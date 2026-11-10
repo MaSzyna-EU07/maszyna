@@ -187,6 +187,7 @@ set(SOURCES
 "vehicle/cab/train.cpp"
 "vehicle/cab/update.cpp"
 "world/TrkFoll.cpp"
+"world/deer.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
 "vehicle/Button.cpp"
