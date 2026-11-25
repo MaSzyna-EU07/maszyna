@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "editor/editorTraceStation.hpp"
+#include "noise.h"
 #include "editor/editorSwitchDesign.hpp"
 
 #include <algorithm>
@@ -73,7 +74,7 @@ struct clicks {
 clicks clicked(trace_station::straight const &Main, trace_station::turnout_shape const &Shape, double const Start, int const Direction, int const Side, double const Before, double const Spacing, double const Beyond,
                double const Sigma, unsigned const Seed) {
 	std::mt19937 random{Seed};
-	std::normal_distribution<double> noise{0.0, Sigma};
+	portable_normal noise{0.0, Sigma};
 	auto const x{Main.direction * static_cast<double>(Direction)};
 	auto const y{left(x) * static_cast<double>(Side)};
 	auto const origin{Main.point(Start)};
@@ -209,7 +210,7 @@ TEST_CASE("trace_station: the spacing rounded to the usual ones, else to 5 cm") 
 TEST_CASE("trace_station: a run of the clicks keeping one spacing from a straight track beside it, the clicks before and after it left out") {
 	std::vector<glm::dvec2> const track{{0.0, 0.0}, {1000.0, 0.0}};
 	std::mt19937 random{7};
-	std::normal_distribution<double> noise{0.0, 0.08};
+	portable_normal noise{0.0, 0.08};
 	std::vector<glm::dvec2> points;
 	std::vector<double> sigmas;
 	// off the track by the turnout and the curve after it, then alongside at 4.73 m, then away again
@@ -253,7 +254,7 @@ TEST_CASE("trace_station: a run alongside a curved track, its arcs concentric") 
 		track.push_back({radius * std::sin(angle), radius * (1.0 - std::cos(angle))});
 	}
 	std::mt19937 random{3};
-	std::normal_distribution<double> noise{0.0, 0.05};
+	portable_normal noise{0.0, 0.05};
 	std::vector<glm::dvec2> points;
 	std::vector<double> sigmas;
 	// on its outside, 5.02 m off
@@ -358,7 +359,7 @@ TEST_CASE("trace_station: the turnout a line ends with told by the few clicks of
 			CAPTURE(name);
 			CAPTURE(seed);
 			std::mt19937 random{seed * 977u};
-			std::normal_distribution<double> noise{0.0, 0.1};
+			portable_normal noise{0.0, 0.1};
 			auto const direction{seed % 2 == 0 ? 1 : -1};
 			auto const side{seed % 3 == 0 ? 1 : -1};
 			auto const x{main.direction * static_cast<double>(direction)};
@@ -391,7 +392,7 @@ TEST_CASE("trace_station: the arc joining the diverging track of a turnout onto 
 	auto const heading{glm::normalize(end - shape.diverging[shape.diverging.size() - 2])};
 	trace_station::straight const alongside{{0.0, 4.75}, {1.0, 0.0}};
 	std::mt19937 random{21};
-	std::normal_distribution<double> noise{0.0, 0.05};
+	portable_normal noise{0.0, 0.05};
 	std::vector<glm::dvec2> points;
 	std::vector<double> sigmas;
 	for (double along = end.x + 4.0; along <= 90.0; along += 5.0) {
