@@ -690,6 +690,10 @@ private:
     // tells in the log, once, of standing with the pantographs up and no voltage (eu07/maszyna#421)
     void report_power_stall( bool const Poweravailable, double const Pantographpressure );
     ai_power::reporter m_powerstall; // the reports of report_power_stall()
+    // a steam locomotive is ready to go with this much in its boiler (gauge Pa), as another is with its line breaker closed
+    static constexpr double steam_ready_pressure { 5.0e5 };
+    static bool is_line_breaker_open( TMoverParameters const &Vehicle );
+    void set_steam_cutoff();
     void close_line_breaker();
     bool ReleaseEngine();
     void Doors( bool const Open, int const Side = 0 );
