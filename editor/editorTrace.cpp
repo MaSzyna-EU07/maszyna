@@ -106,13 +106,15 @@ double norm_between(double const Speed, double const Curvature0, double const Ca
 	return std::max(length, std::abs(unbalanced(Curvature1, Cant1) - unbalanced(Curvature0, Cant0)) * Speed / (3.6 * Norms.jerk));
 }
 
-// the cant the transitions of the length ramp at the speed, of the one the norms ask for at most, in steps of 5 mm
+// the cant the transitions of the length ramp at the speed, of the one the norms ask for at most, in steps of 5 mm: the length as the
+// norms count it, whole 5 m, since they round the length a cant needs up to those (a transition of 52 m ramps the cant of 50 m)
 double ramped_cant(double const Cant, double const Length, double const Speed, alignment::limits const &Norms)
 {
-	if (Length <= 0.0)
+	auto const length{std::floor(Length / 5.0 + 1e-9) * 5.0};
+	if (length <= 0.0)
 		return 0.0;
 	auto const speed{std::max(1.0, Speed)};
-	auto const ramp{std::min({Cant, Length * 1000.0 / (Norms.ramp_factor * speed), Norms.cant_rate * 3.6 * Length / speed})};
+	auto const ramp{std::min({Cant, length * 1000.0 / (Norms.ramp_factor * speed), Norms.cant_rate * 3.6 * length / speed})};
 	return ramp < 5.0 ? 0.0 : std::floor(ramp / 5.0) * 5.0;
 }
 
@@ -964,6 +966,11 @@ struct tracer::impl
 					return result;
 		auto const laid{chain_of(line.start, line.segments)};
 		auto const measured{measure(laid, Indices)};
+		// the last arc of a compound curve open at the end beginning past the point clicked last: none of it shown, its radius free to
+		// run off anywhere, the curve one of an arc less going on (a point in its transition out passing for a sharper arc beyond it)
+		if (false == line.curves.empty() && line.curves.back().shape.open && line.curves.back().curvatures.size() > 1 && false == measured.pieces.empty() &&
+		    measured.pieces.back() + 1 < line.spans.back().second)
+			return result;
 		result.fit = {shape, parameters};
 		result.valid = true;
 		result.cost = *cost;
@@ -2025,12 +2032,27 @@ struct tracer::impl
 			ramp = std::max(starts_curved ? 0.0 : vertex.transition_in, ends_curved ? 0.0 : vertex.transition_out);
 		// the cant a held curve goes on with
 		auto const keeps_cant{starts_curved && held.has_value() && std::abs(held->curvature) > 1e-12 && std::abs(One.radii.front() - 1.0 / std::abs(held->curvature)) <= 0.05 / std::abs(held->curvature)};
+		// a curve the fit begins or ends right off a straight, with no transition: the norms ask for one at any speed, 5 m at the slowest, so
+		// no speed meets them and slowing the curve down would only lay it at the slowest; it gets the one of the norms at the speed tried, the
+		// points telling how far the track is from it. a transition the points show, however short, is kept and the curve slowed down for it
+		auto const none_in{false == starts_curved && vertex.transition_in <= 0.0};
+		auto const none_out{false == ends_curved && vertex.transition_out <= 0.0};
 		auto speed{options.speed};
 		for (;;)
 		{
 			auto const at{allowed_speed(speed, sharpest, norms)};
 			auto laid{vertex};
-			laid.cant = keeps_cant ? std::max(0.0, held->cant) : starts_curved && ends_curved ? alignment::recommend(at, sharpest, norms).cant : ramped_cant(alignment::recommend(at, sharpest, norms).cant, ramp, at, norms);
+			auto const norm_cant_at{alignment::recommend(at, sharpest, norms).cant};
+			if (keeps_cant)
+				laid.cant = std::max(0.0, held->cant);
+			else if ((starts_curved && ends_curved) || (ramp <= 0.0 && (none_in || none_out)))
+				laid.cant = norm_cant_at; // ramped along the transitions of the norms
+			else
+				laid.cant = ramped_cant(norm_cant_at, ramp, at, norms);
+			if (none_in)
+				laid.transition_in = alignment::transition_length(at, One.radii.front(), laid.cant * sharpest / std::max(1.0, One.radii.front()), norms);
+			if (none_out)
+				laid.transition_out = alignment::transition_length(at, One.radii.back(), laid.cant * sharpest / std::max(1.0, One.radii.back()), norms);
 			laid.speed = speed < options.speed - 1e-6 ? speed : 0.0;
 			auto trial{alone(Design, laid, In, Out, starts_curved, ends_curved)};
 			if (ends_curved)
@@ -2051,6 +2073,8 @@ struct tracer::impl
 			}
 			if (meets || speed <= options.speed_least + 1e-6)
 			{
+				result.in = laid.transition_in;
+				result.out = laid.transition_out;
 				result.cant = laid.cant;
 				result.speed = laid.speed;
 				break;
