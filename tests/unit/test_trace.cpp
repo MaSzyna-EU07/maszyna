@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "editor/editorTrace.hpp"
+#include "noise.h"
 
 #include <algorithm>
 #include <chrono>
@@ -95,7 +96,7 @@ clicks sampled(alignment::result const &Line, double const Straight, double cons
 	if (To < 0.0)
 		To = Line.length;
 	std::mt19937 random{Seed}; // NOSONAR: seeded on purpose, the test is repeated the same
-	std::normal_distribution<double> noise{0.0, Sigma};
+	portable_normal noise{0.0, Sigma};
 	auto const curved = [&](double const Chainage) {
 		for (auto const &e : Line.elements)
 			if (e.kind != alignment::element_kind::straight && Chainage >= e.chainage - 1e-6 && Chainage <= e.chainage + e.length + 1e-6)
@@ -192,7 +193,12 @@ TEST_CASE("trace: gentle curves of R 8 and 20 km are curves, nearly straight") {
 				REQUIRE(line.valid);
 				REQUIRE(line.curves.size() == 1);
 				CHECK(line.curves.front().nearly_straight);
-				CHECK(relative(line.curves.front().sharpest(), radius) < 0.25);
+				// the radius within what the points can tell of it: a parabola through n points spread evenly over an arc of the length L,
+				// each off by sigma, has its curvature within 2 sigma sqrt(180 / (n L^4)); at R 20 km over 600 m, a point every 100 m within
+				// 0.2 m, that's 11 % of it. the radius found within three of that, a tenth at least
+				auto const clicked{std::floor(length / 100.0) + 1.0};
+				auto const told{2.0 * sigma * std::sqrt(180.0 / (clicked * std::pow(length, 4.0))) * radius};
+				CHECK(relative(line.curves.front().sharpest(), radius) < std::max(0.1, 3.0 * told));
 			}
 	}
 }
@@ -338,29 +344,36 @@ TEST_CASE("trace: the same points make the same line") {
 }
 
 TEST_CASE("trace: a curve sharper than the norms allow at the speed of the line is slowed down, not refused") {
-	auto const truth{alignment::compute(line_of({{400.0, 50.0, arc(300.0, 50.0, 100.0)}}, 400.0, 70.0))};
-	REQUIRE(truth.valid);
-	auto const points{sampled(truth, 120.0, 25.0, 0.1, 2)};
-	auto settings{settings_at(120.0)};
-	settings.radius_least = 180.0;
-	auto const line{trace::traced(points.points, points.sigmas, settings)};
-	INFO(described(line));
-	REQUIRE(line.valid);
-	REQUIRE(line.curves.size() == 1);
-	auto const &curve{line.curves.front()};
-	CHECK(curve.restricted);
-	CHECK(curve.speed < 120.0);
-	CHECK(curve.speed >= 60.0);
-	CHECK(std::fmod(curve.speed, 10.0) == doctest::Approx(0.0));
-	CHECK_FALSE(line.refused);
-	// the norms met at the speed it's laid for
-	CHECK(line.design.vertices.front().speed == curve.speed);
-	for (auto const &report : line.laid.curves)
-		CHECK(alignment::meets_norms(report, line.design));
-	// below the least radius of the track: refused
-	settings.radius_least = 350.0;
-	auto const refused{trace::traced(points.points, points.sigmas, settings)};
-	CHECK(refused.refused);
+	// R 290 - 320 m with transitions of 50 m and a cant of 100 mm on a line of 120 km/h: transitions of 50 m ramp 80 mm at 60 km/h, which
+	// leaves 0.35 - 0.44 m/s2 unbalanced, and 70 mm at 70 km/h, which leaves 0.73 - 0.85, over the 0.6 the norms allow: laid for 60 km/h
+	for (auto const radius : {290.0, 305.0, 320.0}) {
+		auto const truth{alignment::compute(line_of({{400.0, 50.0, arc(radius, 50.0, 100.0)}}, 400.0, 70.0))};
+		REQUIRE(truth.valid);
+		auto const points{sampled(truth, 120.0, 25.0, 0.1, 2)};
+		auto settings{settings_at(120.0)};
+		settings.radius_least = 180.0;
+		auto const line{trace::traced(points.points, points.sigmas, settings)};
+		INFO("R " << radius << ": " << described(line));
+		REQUIRE(line.valid);
+		REQUIRE(line.curves.size() == 1);
+		auto const &curve{line.curves.front()};
+		CHECK(curve.restricted);
+		CHECK(curve.speed == 60.0);
+		CHECK_FALSE(line.refused);
+		// the line through the points, the exit of the curve too, and the transitions they show: about 50 m, the norms of the line pulling
+		// them longer only as far as the points let them
+		CHECK(line.worst <= 3.0 * 0.1);
+		CHECK(std::abs(curve.vertex.transition_in - 50.0) <= 15.0);
+		CHECK(std::abs(curve.vertex.transition_out - 50.0) <= 15.0);
+		// the norms met at the speed it's laid for
+		CHECK(line.design.vertices.front().speed == curve.speed);
+		for (auto const &report : line.laid.curves)
+			CHECK(alignment::meets_norms(report, line.design));
+		// below the least radius of the track: refused
+		settings.radius_least = 350.0;
+		auto const refused{trace::traced(points.points, points.sigmas, settings)};
+		CHECK(refused.refused);
+	}
 }
 
 TEST_CASE("trace: a click of the worst case, a compound curve of three radii of 60 points, takes 30 ms at most") {
@@ -403,7 +416,7 @@ TEST_CASE("trace: a run beside a neighbour at a constant spacing is parallel") {
 	for (int i = 0; i <= 20; ++i)
 		neighbour.push_back({i * 50.0, 0.0});
 	std::mt19937 random{5}; // NOSONAR: seeded on purpose
-	std::normal_distribution<double> noise{0.0, 0.1};
+	portable_normal noise{0.0, 0.1};
 	std::vector<glm::dvec2> points;
 	std::vector<double> sigmas;
 	for (int i = 1; i < 10; ++i) {
