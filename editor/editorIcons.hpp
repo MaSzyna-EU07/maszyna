@@ -70,6 +70,8 @@ enum class icon
 	work_catenary,
 	gantry,
 	wires,
+	// the check of the geometry of the tracks against the norms, after the catenary for the same reason
+	norms,
 	count
 };
 
