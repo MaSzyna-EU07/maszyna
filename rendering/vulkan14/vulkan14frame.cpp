@@ -2146,6 +2146,12 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 	{
 		return;
 	}
+	if ((m_current_instance_count > 0) && (model_ubs.light_part != 0.f))
+	{
+		// a part of a light of the instanced models with lights (gfx.instancedlights): which instances show it the shaders tell, the
+		// rays can't, so the reflections leave the small parts of the lights out
+		return;
+	}
 	if ((Geometry.bank == 0) || (Geometry.bank > m_banks.size()) || (m_banks[Geometry.bank - 1] == nullptr))
 	{
 		return;

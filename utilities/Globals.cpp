@@ -1915,6 +1915,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_gpucull_models;
     }
+    else if (Token == "gfx.instancedlights")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_instancedlights;
+    }
     else if (Token == "gfx.gpucull.bucketrange")
     {
         Parser.getTokens(1);
@@ -2760,6 +2765,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.gpucull.shadows.lamps", gfx_gpucull_shadows_lamps );
     export_as_text( Output, "gfx.gpucull.sleepers", gfx_gpucull_sleepers );
     export_as_text( Output, "gfx.gpucull.models", gfx_gpucull_models );
+    export_as_text( Output, "gfx.instancedlights", gfx_instancedlights );
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );

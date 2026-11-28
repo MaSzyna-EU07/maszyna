@@ -288,6 +288,8 @@ public:
         mutable float recordradius { -1.f };
         mutable float recordradiusmax { 0.f };
         mutable unsigned int recordsversion { 0 };
+        // the frame the light states of the instances of a model with lights were last put in the records (gfx.instancedlights)
+        mutable unsigned int lightsframe { 0 };
         // place of the records in the record buffer of the gpu culling: first record, room, and the generation of
         // the buffer it is good for. gpustale: the records changed since they were sent
         mutable std::uint32_t gpufirst { 0 };

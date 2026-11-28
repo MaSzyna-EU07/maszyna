@@ -178,6 +178,14 @@ public:
 public:
 // methods
     void RaPrepare(); // ustawienie animacji egzemplarza na wzorcu
+    // RaPrepare() for the instanced draws of a model with lights (gfx.instancedlights): both parts of every light shown, the
+    // shaders hide what each instance doesn't show by instance_light_bits()
+    void RaPrepareInstanced();
+    // the light state of the instance for its matrix in the instanced draws: the bits 0x40000000 when the model has numbered
+    // lights, bits 0-7 the lit parts of the slots shown, bits 8-15 their dark parts, as RaPrepare() shows them. 0 without lights
+    std::uint32_t instance_light_bits() const;
+    bool has_lights() const {
+        return iNumLights > 0; }
     // rotation and scale of the instance as a matrix: rotate y * rotate x * rotate z * scale
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
@@ -238,6 +246,8 @@ public:
     bool m_cameraindependent { false };
     // helper: evaluates current state and updates m_instanceable accordingly.
     void update_instanceable_flag();
+    // whether the lit and the dark part of the light are shown now, as RaPrepare() sets them
+    void light_parts_shown( int Light, bool &Lit, bool &Dark ) const;
     // helper: assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
     void assign_model( std::string &name, std::string const &texture, bool const ter );
 

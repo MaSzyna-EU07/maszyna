@@ -217,7 +217,11 @@ namespace gl
         // 1 for the parts of the occupied cab, which the probe of the cab lights and reflects (gl::scene_ubs::cab_probe_box), 2 for the
         // low poly interiors of the vehicles (gl::scene_ubs::env_params)
         float cab_interior{0.f};
-        UBS_PAD(8);
+        // the part of a numbered light the draw is of, for the instanced draws of the models with lights (gfx.instancedlights):
+        // 0 none, 1 + slot for the part lit (Light_On##), 9 + slot for the part dark (Light_Off##). the shaders hide it for the
+        // instances whose light state (the word in their matrix) doesn't show it
+        float light_part{0.f};
+        UBS_PAD(4);
 
         void set_modelview(const glm::mat4 &mv)
         {

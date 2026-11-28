@@ -242,6 +242,22 @@ Domyślne `modelformat legacy` zostawia pliki `.eu07m` w spokoju.
   strumieni przy pierwszym odczycie.
 - Gwiazdy (`STAR`) trzymają kolor w normalnej, więc idą jako `gfx::basic_vertex` również w Vulkanie.
 
+### Instancjonowanie modeli ze światłami
+
+Z `gfx.instancedlights 1` w `eu07.ini` modele ze światłami (`lights`, `Light_On##` / `Light_Off##`), np. głowice semaforów,
+są rysowane instancjonowane w obu rendererach, z cullingiem GPU i bez niego. Domyślne `0` rysuje je jak dotąd, każdy
+egzemplarz osobno. Dotyczy to modeli EU07M i E3D tak samo.
+
+- Stan świateł egzemplarza to słowo w elemencie `[0][3]` macierzy instancji: bity 0–7 pokazują zapalone części slotów, bity
+  8–15 zgaszone, w mantysie liczby o wykładniku 128 (`0x40000000`). Bez tego znacznika shader rysuje wszystko.
+- Część światła (`model_ubs.light_part`: 0 brak, 1 + slot zapalona, 9 + slot zgaszona) ukryta w danym egzemplarzu dostaje
+  w shaderze macierz zerową (`instance_hides_part()` w `common.glsl`).
+- Egzemplarz pokazuje całą część zapaloną albo całą zgaszoną. Przy miganiu i przy przełączaniu (`ls_On` / `ls_Off` /
+  `ls_Blink`) zamiana następuje w połowie przejścia (krycie 0,5), a nie płynnym przenikaniem jak bez instancjonowania.
+  Stany stałe wyglądają tak samo jak bez instancjonowania.
+- Pomiar (Vulkan, 200 głowic `s4ipcpb_dd`): z `gfx.gpucull 0` klatka 9,2 ms → 1,5–2,5 ms i 2400 → 16 drawcalli,
+  z `gfx.gpucull 1` 9,1 ms → 3,0 ms i 2410 → 26 drawcalli.
+
 ## Zgodność wstecz
 
 E3D i T3D są czytane jak dotąd. Plik `.eu07m` jest wczytywany tylko wtedy, gdy istnieje, za przełącznikiem `modelformat eu07m`
