@@ -95,6 +95,11 @@ struct lazy_random_engine {
 // the engine Random() draws from in the calling thread ahead of the one of set_thread_random_engine(), or none for that one again
 void set_thread_lazy_random_engine(lazy_random_engine *Engine);
 lazy_random_engine *thread_lazy_random_engine();
+// a test run without the assets (test.noassets) has the vehicles and the events draw from engines of their own, so that what one
+// draws doesn't depend on what else the scenery has (the road vehicles). the seeds are made of the run's seed, the frame and the
+// part of the frame drawn in (Phase), and of the name of the one drawing
+std::uint32_t own_draw_seed(std::uint64_t Frame, std::uint32_t Phase);
+std::uint32_t own_draw_key(std::string_view Name);
 
 /// @author lxvia
 /// @brief Returns a random seed from the system's entropy source, if available. Otherwise, falls back to a clock-based seed.

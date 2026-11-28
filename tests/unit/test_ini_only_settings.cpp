@@ -171,4 +171,11 @@ TEST_CASE("ini only settings: a scenery's config block doesn't change what a tes
 		CHECK_FALSE(settings->test.no_assets);
 		CHECK(changed == std::vector<std::string_view>{"test.noassets"});
 	}
+	SUBCASE("nor whether it has the road vehicles (test.roadtraffic)") {
+		ini_only_settings const ini{*settings};
+		settings->test.road_traffic = true;
+		auto const changed{ini.restore(*settings)};
+		CHECK_FALSE(settings->test.road_traffic);
+		CHECK(changed == std::vector<std::string_view>{"test.roadtraffic"});
+	}
 }

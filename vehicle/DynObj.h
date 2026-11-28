@@ -1024,6 +1024,9 @@ public:
         off_track_terrain( glm::dvec2 const &Min, glm::dvec2 const &Max );
     void
         share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
+    // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
+    void
+        restart_draws() { m_drawframe = 0; }
 
 private:
     // maintenance; removes from tracks consists with vehicles marked as disabled
@@ -1058,6 +1061,10 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<TMoverParameters *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
+    // a test run without the assets (test.noassets): each vehicle, or group of the steps of the physics, draws from an engine seeded by
+    // the frame and its name, not by the run's engine, so the trains draw the same whatever else the scenery has (the road vehicles)
+    bool m_owndraws { false };
+    std::uint64_t m_drawframe { 0 }; // the frame of the update, for the seeds of the engines
     std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()
 };
 

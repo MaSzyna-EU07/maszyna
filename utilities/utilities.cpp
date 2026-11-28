@@ -198,6 +198,27 @@ std::mt19937 &random_engine() // NOSONAR: randomness of the simulation, not of a
 }
 } // namespace
 
+std::uint32_t own_draw_seed(std::uint64_t const Frame, std::uint32_t const Phase)
+{
+	// splitmix64
+	auto value{(static_cast<std::uint64_t>(Global.random_seed) << 32) ^ (Frame * 8 + Phase)};
+	value += 0x9e3779b97f4a7c15ull;
+	value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ull;
+	value = (value ^ (value >> 27)) * 0x94d049bb133111ebull;
+	return static_cast<std::uint32_t>(value ^ (value >> 31));
+}
+
+std::uint32_t own_draw_key(std::string_view const Name)
+{
+	// FNV-1a
+	std::uint32_t key{2166136261u};
+	for (auto const character : Name)
+	{
+		key = (key ^ static_cast<std::uint8_t>(character)) * 16777619u;
+	}
+	return key;
+}
+
 void set_thread_lazy_random_engine(lazy_random_engine *Engine)
 {
 	t_lazy_random_engine = Engine;

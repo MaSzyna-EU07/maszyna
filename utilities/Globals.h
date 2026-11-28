@@ -116,6 +116,11 @@ struct global_settings {
         bool no_assets{ false };
         // the assets are left out: test.noassets counts in the test mode only, a game started without --test loads them all
         bool skip_assets() const { return enabled && no_assets; }
+        // test.roadtraffic: the road vehicles of a test run without the assets, left out unless yes. their roads don't join the
+        // rails and nothing of the trains goes by them, they only take time. read from eu07.ini and the -ini files, as test.noassets
+        bool road_traffic{ false };
+        // the road vehicles of the scenery and of its spawn points are left out
+        bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
     };
     test_settings test;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap

@@ -72,7 +72,9 @@ struct scratch_data {
         bool is_open { false };
         bool reversed { false };
         std::unordered_map<std::string, std::string> assignment;
+        int skipped { 0 }; // the road vehicles of the trainset left out (test.roadtraffic)
     } trainset;
+    std::size_t skipped_road_vehicles { 0 }; // the road vehicles of the scenery left out (test.roadtraffic)
 
     std::string name;
     std::string terrain_name;

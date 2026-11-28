@@ -139,6 +139,14 @@ void test_manager::start()
 	}
 	// a pause set by the scenery or the settings would never be lifted, nobody is there to press the key
 	Global.iPause = 0;
+	if (Global.test.skip_assets())
+	{
+		// without the assets the draws of Random() start anew, and the vehicles draw from engines of their own (vehicle_table::update()):
+		// what the loading drew, and how many vehicles it made (the road ones, test.roadtraffic), doesn't change what the trains draw
+		Global.random_engine.seed(Global.random_seed);
+		simulation::Vehicles.restart_draws();
+		simulation::Events.restart_draws();
+	}
 	auto tested { std::string("every vehicle") };
 	if (false == Global.test.vehicles.empty())
 	{

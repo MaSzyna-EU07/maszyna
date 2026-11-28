@@ -630,6 +630,13 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
         return true;
     }
 
+    if (Token == "test.roadtraffic")
+    {
+        // the road vehicles in a test run without the assets; a scenery can't change it, it loads with it (ini_only_settings)
+        ParseOne(Parser, test.road_traffic);
+        return true;
+    }
+
     return false;
 }
 
@@ -2741,6 +2748,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "test.fail_if_stop_overran", test.fail_if_stop_overran );
     export_as_text( Output, "test.no_movement_before_pass", test.no_movement_before_pass );
     export_as_text( Output, "test.noassets", test.no_assets );
+    export_as_text( Output, "test.roadtraffic", test.road_traffic );
     for( auto const &vehicle : test.vehicles ) {
         export_as_text( Output, "test.vehicle", vehicle );
     }

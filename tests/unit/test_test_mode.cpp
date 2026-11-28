@@ -189,6 +189,32 @@ TEST_CASE("test mode: test.noassets counts in the test mode only")
 	}
 }
 
+TEST_CASE("test mode: the road vehicles are left out without the assets, unless test.roadtraffic")
+{
+	global_settings::test_settings settings;
+	SUBCASE("a game started without --test has them")
+	{
+		settings.no_assets = true;
+		CHECK_FALSE(settings.skip_road_traffic());
+	}
+	SUBCASE("a test run with the assets has them")
+	{
+		settings.enabled = true;
+		CHECK_FALSE(settings.skip_road_traffic());
+	}
+	SUBCASE("a test run without the assets leaves them out")
+	{
+		settings.enabled = true;
+		settings.no_assets = true;
+		CHECK(settings.skip_road_traffic());
+		SUBCASE("test.roadtraffic yes keeps them")
+		{
+			settings.road_traffic = true;
+			CHECK_FALSE(settings.skip_road_traffic());
+		}
+	}
+}
+
 TEST_CASE("test mode: a node left out without the assets takes the random numbers of its uuid")
 {
 	// so the simulation draws after it the numbers it would with the node, and a case runs the same with --test-no-assets

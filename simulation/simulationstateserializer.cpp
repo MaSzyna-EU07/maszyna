@@ -245,6 +245,10 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
 	load_cache::enable(false);
 
+	if( Scratchpad.skipped_road_vehicles > 0 ) {
+		WriteLog( std::format( "test: {} road vehicles left out (test.roadtraffic)", Scratchpad.skipped_road_vehicles ) );
+	}
+
 	return false;
 }
 
@@ -1488,6 +1492,13 @@ state_serializer::deserialize_editorterrain(cParser &Input, scene::scratch_data 
 void
 state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    if( true == Scratchpad.trainset.is_open
+     && true == Scratchpad.trainset.vehicles.empty()
+     && Scratchpad.trainset.skipped > 0 ) {
+        // a trainset of road vehicles, left out (test.roadtraffic)
+        Scratchpad.trainset.is_open = false;
+        return;
+    }
     if( false == Scratchpad.trainset.is_open
      || true == Scratchpad.trainset.vehicles.empty() ) {
         // not bloody likely but we better check for it just the same
@@ -1707,6 +1718,21 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
     if( path == nullptr ) {
 
         ErrorLog( "Bad scenario: vehicle \"" + Nodedata.name + "\" placed on nonexistent path \"" + pathname + "\" in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
+        if( false == ended ) {
+            skip_until( Input, "enddynamic" );
+        }
+        return nullptr;
+    }
+    if( Global.test.skip_road_traffic()
+     && ( path->iCategoryFlag & 1 ) == 0
+     && ( path->iCategoryFlag & 2 ) != 0
+     && std::ranges::find( Global.test.vehicles, Nodedata.name ) == std::ranges::end( Global.test.vehicles ) ) {
+        // a road vehicle of a test run without the assets, left out (test.roadtraffic): a road doesn't join the rails, so the
+        // trains neither meet it nor see it
+        ++Scratchpad.skipped_road_vehicles;
+        if( true == Scratchpad.trainset.is_open ) {
+            ++Scratchpad.trainset.skipped;
+        }
         if( false == ended ) {
             skip_until( Input, "enddynamic" );
         }
