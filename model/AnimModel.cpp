@@ -758,6 +758,7 @@ void TAnimModel::RaPrepare()
 	for (auto entry : m_animlist) {
 		entry->PrepareModel();
 	}
+	apply_clips();
 }
 
 // the state of the lit and the dark part of a numbered light, as RaPrepare() shows them
@@ -793,6 +794,51 @@ void TAnimModel::light_parts_shown( int const Light, bool &Lit, bool &Dark ) con
             Lit = false;
             Dark = true;
             return;
+        }
+    }
+}
+
+bool TAnimModel::play_clip( std::string_view const Name, float const Speed ) {
+
+    if( pModel == nullptr ) { return false; }
+    auto const &clips { pModel->clips() };
+    auto const found { std::ranges::find( clips, Name, &animation::clip::name ) };
+    if( found == clips.end() ) { return false; }
+    auto const index { static_cast<std::size_t>( std::distance( clips.begin(), found ) ) };
+    std::erase_if( m_clips, [ index ]( clip_playing const &Playing ) { return Playing.clip == index; } );
+    m_clips.push_back( { index, Timer::GetTime(), Speed } );
+    m_autoplaystarted = true;
+    return true;
+}
+
+void TAnimModel::stop_clips() {
+
+    m_clips.clear();
+    m_autoplaystarted = true;
+}
+
+void TAnimModel::apply_clips() {
+
+    if( ( pModel == nullptr ) || pModel->clips().empty() ) { return; }
+    auto const &clips { pModel->clips() };
+    auto const now { Timer::GetTime() };
+    if( false == m_autoplaystarted ) {
+        // the clips to play on their own start with the first time the instance is drawn, all at the same time
+        m_autoplaystarted = true;
+        for( std::size_t idx = 0; idx < clips.size(); ++idx ) {
+            if( clips[ idx ].autoplay ) {
+                m_clips.push_back( { idx, now, 1.f } );
+            }
+        }
+    }
+    auto *root { pModel->GetSMRoot() };
+    auto const count { pModel->submodel_count() };
+    for( auto const &playing : m_clips ) {
+        auto const &clip { clips[ playing.clip ] };
+        auto const time { animation::clip_time( clip, ( now - playing.start ) * playing.speed ) };
+        for( auto const &node : clip.nodes ) {
+            if( ( node.node < 0 ) || ( node.node >= count ) ) { continue; }
+            root[ node.node ].SetClipTransform( animation::local_transform( clip, node, time ) );
         }
     }
 }

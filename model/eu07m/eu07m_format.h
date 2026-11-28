@@ -59,6 +59,11 @@ constexpr std::uint32_t components{fourcc("CMPT")};
 constexpr std::uint32_t component_data{fourcc("CDAT")};
 constexpr std::uint32_t bounds{fourcc("BNDS")};
 constexpr std::uint32_t edit{fourcc("EDIT")};
+constexpr std::uint32_t clips{fourcc("ACLP")};
+constexpr std::uint32_t clip_tracks{fourcc("ATRK")};
+constexpr std::uint32_t key_times{fourcc("ATIM")};
+constexpr std::uint32_t key_vectors{fourcc("AVEC")};
+constexpr std::uint32_t key_rotations{fourcc("AROT")};
 } // namespace section
 
 // the components
@@ -320,6 +325,56 @@ struct component_record {
 	std::uint32_t data_size{0};
 };
 static_assert(sizeof(component_record) == 20);
+
+// the animation clips (ACLP), their tracks (ATRK) and the keys of the tracks (ATIM, AVEC, AROT)
+namespace clip_flags {
+constexpr std::uint32_t loop{0x1}; // starts over at the end, else it stops at the last key
+constexpr std::uint32_t autoplay{0x2}; // plays from the start of the scenario, without anything starting it
+} // namespace clip_flags
+
+struct clip_record {
+	std::uint32_t name{no_index}; // string
+	std::uint32_t flags{0};
+	std::uint32_t track_first{0}; // in ATRK
+	std::uint32_t track_count{0};
+	float duration{0.f}; // seconds
+	std::array<std::uint32_t, 3> reserved{};
+};
+static_assert(sizeof(clip_record) == 32);
+
+enum class track_path : std::uint8_t {
+	translation = 0, // vectors
+	rotation = 1, // rotations
+	scale = 2, // vectors
+};
+
+enum class track_interpolation : std::uint8_t {
+	step = 0,
+	linear = 1, // lerp of vectors, slerp of rotations
+	cubic = 2, // the Hermite spline of glTF, vectors only: in-tangent, value and out-tangent for each key
+};
+
+// a track sets one part of the transform of a node (translation, rotation or scale) from its keys, replacing that part of the TRS of
+// the node; the parts without a track keep the TRS of the node
+struct track_record {
+	std::uint32_t node{0};
+	track_path path{track_path::translation};
+	track_interpolation interpolation{track_interpolation::linear};
+	std::uint16_t reserved0{0};
+	std::uint32_t key_count{0};
+	std::uint32_t time_first{0}; // in ATIM, key_count times in seconds, not decreasing
+	std::uint32_t value_first{0}; // in AVEC (key_count vectors, three times as many for cubic) or AROT (key_count rotations)
+	std::uint32_t reserved1{0};
+};
+static_assert(sizeof(track_record) == 24);
+
+// a unit quaternion in 8 bytes, "smallest three": the three components other than the largest, scaled by sqrt(2) to the range of
+// snorm16, and the index of the largest (0 x, 1 y, 2 z, 3 w), which is made positive and rebuilt from the other three
+struct packed_rotation {
+	std::array<std::int16_t, 3> components{};
+	std::uint16_t largest{3};
+};
+static_assert(sizeof(packed_rotation) == 8);
 
 struct bounds_record {
 	std::array<float, 3> min{0.f, 0.f, 0.f};

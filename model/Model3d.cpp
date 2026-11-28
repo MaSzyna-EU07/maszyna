@@ -1309,6 +1309,11 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		m = glm::rotate(m, glm::radians((float)Global.fLatitudeDeg), glm::vec3(0.0f, 1.0f, 0.0f)); // ustawienie osi OY na północ
 		m = glm::rotate(m, glm::radians((float)-fmod(Global.fTimeAngleDeg, 360.0)), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
+	case TAnimType::at_Clip:
+		if (iAnimOwner != iInstance)
+			break; // cudza animacja
+		m *= m_clipanimation;
+		break;
 	case TAnimType::at_DigiClk: // animacja zegara cyfrowego
 	{ // ustawienie animacji w submodelach potomnych
 		TSubModel *sm = ChildGet();
@@ -1334,6 +1339,15 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		mAnimMatrix.reset(); // jak animator będzie potrzebował, to ustawi ponownie
 	}
 };
+
+void TSubModel::SetClipTransform(glm::mat4 const &Local)
+{
+	// the walk applies the matrix of the submodel and then the animation: the clip replaces both
+	glm::mat4 const own{fMatrix ? glm::make_mat4(fMatrix->readArray()) : glm::mat4{1.f}};
+	m_clipanimation = glm::inverse(own) * Local;
+	b_aAnim = TAnimType::at_Clip;
+	iAnimOwner = iInstance;
+}
 
 glm::mat4 TSubModel::posed_transform()
 {

@@ -351,6 +351,58 @@ void submodel_builder::fill_geometry() {
 	} // the workers join here
 }
 
+// the track of the file as the game samples it: the rotations unpacked, the vectors as glm
+animation::track make_track(eu07m::model const &Model, eu07m::track_record const &Record) {
+	animation::track track;
+	track.target = static_cast<animation::part>(Record.path);
+	track.interpolation = static_cast<animation::curve>(Record.interpolation);
+	auto const times{std::span{Model.key_times}.subspan(Record.time_first, Record.key_count)};
+	track.times.assign(times.begin(), times.end());
+	if (Record.path == eu07m::track_path::rotation) {
+		for (auto const &packed : std::span{Model.key_rotations}.subspan(Record.value_first, Record.key_count)) {
+			auto const value{eu07m::decode_rotation(packed)};
+			track.rotations.emplace_back(value[3], value[0], value[1], value[2]);
+		}
+		return track;
+	}
+	auto const count{std::size_t{Record.key_count} * (Record.interpolation == eu07m::track_interpolation::cubic ? 3u : 1u)};
+	for (auto const &value : std::span{Model.key_vectors}.subspan(Record.value_first, count))
+		track.vectors.emplace_back(value[0], value[1], value[2]);
+	return track;
+}
+
+// the tracks of the clip gathered by node, with the TRS of the node for the parts without one
+animation::node_tracks &node_entry(animation::clip &Clip, eu07m::model const &Model, std::uint32_t const Node) {
+	if (auto const found{std::ranges::find(Clip.nodes, static_cast<int>(Node), &animation::node_tracks::node)}; found != Clip.nodes.end())
+		return *found;
+	auto const &record{Model.nodes[Node]};
+	animation::node_tracks entry;
+	entry.node = static_cast<int>(Node);
+	entry.rest_translation = {record.translation[0], record.translation[1], record.translation[2]};
+	entry.rest_rotation = glm::quat{record.rotation[3], record.rotation[0], record.rotation[1], record.rotation[2]};
+	entry.rest_scale = {record.scale[0], record.scale[1], record.scale[2]};
+	return Clip.nodes.emplace_back(entry);
+}
+
+animation::clip make_clip(eu07m::model const &Model, eu07m::clip_record const &Record) {
+	animation::clip clip;
+	clip.name = Model.string(Record.name);
+	clip.duration = Record.duration;
+	clip.loop = (Record.flags & eu07m::clip_flags::loop) != 0;
+	clip.autoplay = (Record.flags & eu07m::clip_flags::autoplay) != 0;
+	for (auto const &record : std::span{Model.clip_tracks}.subspan(Record.track_first, Record.track_count)) {
+		auto const index{static_cast<int>(clip.tracks.size())};
+		clip.tracks.push_back(make_track(Model, record));
+		auto &node{node_entry(clip, Model, record.node)};
+		switch (record.path) {
+			case eu07m::track_path::translation: node.translation = index; break;
+			case eu07m::track_path::rotation: node.rotation = index; break;
+			case eu07m::track_path::scale: node.scale = index; break;
+		}
+	}
+	return clip;
+}
+
 } // namespace
 
 bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
@@ -395,6 +447,14 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 			                               glm::vec4{bind[9], bind[10], bind[11], 1.f});
 		}
 		m_skins.push_back(std::move(skin));
+	}
+	// the clips; the nodes they move keep a transform of their own, as animated ones (0x4000)
+	m_clips.clear();
+	for (auto const &record : model.clips) {
+		auto clip{make_clip(model, record)};
+		for (auto const &node : clip.nodes)
+			Root[node.node].WillBeAnimated();
+		m_clips.push_back(std::move(clip));
 	}
 	m_vertexcount += builder.vertex_count;
 	m_indexcount += builder.index_count;

@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <cmath>
 #include <filesystem>
@@ -192,6 +193,33 @@ TEST_CASE("skinning: the skinned tube is a valid EU07M file") {
 	CHECK(read.primitives[0].skin == 0);
 	// kept in the scratch folder for a look in the game
 	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "skinned_tube.eu07m"};
+	std::ofstream output{path, std::ios::binary};
+	output.write(reinterpret_cast<char const *>(file.data()), static_cast<std::streamsize>(file.size()));
+	CHECK(output.good());
+}
+
+TEST_CASE("skinning: the tube bent by a clip of its own") {
+	// the tip swings to 60 degrees about x and back in 2 s, looped, from the start of the scenario
+	auto model{skinned_tube()};
+	eu07m::clip_record clip;
+	clip.name = model.intern("bend");
+	clip.flags = eu07m::clip_flags::loop | eu07m::clip_flags::autoplay;
+	clip.track_count = 1;
+	clip.duration = 2.f;
+	model.clips.push_back(clip);
+	eu07m::track_record track;
+	track.node = 3; // tube_tip
+	track.path = eu07m::track_path::rotation;
+	track.key_count = 3;
+	model.clip_tracks.push_back(track);
+	model.key_times = {0.f, 1.f, 2.f};
+	for (auto const degrees : {0.f, 60.f, 0.f}) {
+		auto const rotation{glm::angleAxis(glm::radians(degrees), glm::vec3{1.f, 0.f, 0.f})};
+		model.key_rotations.push_back(eu07m::encode_rotation({rotation.x, rotation.y, rotation.z, rotation.w}));
+	}
+	CHECK(eu07m::validate(model, 16).empty());
+	auto const file{eu07m::write(model, {true, 9})};
+	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "clip_tube.eu07m"};
 	std::ofstream output{path, std::ios::binary};
 	output.write(reinterpret_cast<char const *>(file.data()), static_cast<std::streamsize>(file.size()));
 	CHECK(output.good());

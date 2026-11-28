@@ -800,6 +800,7 @@ set(CORE_SOURCES
 "model/eu07m/eu07m_build.cpp"
 "model/eu07m/eu07m_dump.cpp"
 "model/skinning.cpp"
+"model/clip.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
