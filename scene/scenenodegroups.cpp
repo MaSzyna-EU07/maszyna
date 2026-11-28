@@ -16,6 +16,9 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "widgets/map_objects.h"
 
+#include <algorithm>
+#include <string_view>
+
 namespace scene {
 
 node_groups Groups;
@@ -118,11 +121,22 @@ node_groups::update_map()
 
 	for (auto const &pair : m_groupmap) {
 		auto const &group = pair.second;
-		// named models of the group, collected once the group turns out to hold a semaphore.
-		// nested groups are flattened, so a group can hold millions of nodes, most of them nameless scenery;
-		// going through all of them for each semaphore took minutes
-		std::vector<TAnimModel *> namedmodels;
+		// named models and the events of the group by their names, sorted once the group turns out to hold a semaphore, each
+		// with its place in the group. nested groups are flattened, so a group can hold millions of nodes, most of them nameless
+		// scenery, and tens of thousands of events; going through all of them for each semaphore took minutes (45 s of the
+		// loading of tomaszewo). the ones whose names start with the name of the semaphore are a range of the sorted list
+		std::vector<std::pair<std::string_view, std::size_t>> namedmodels;
+		std::vector<std::pair<std::string_view, std::size_t>> eventsbyname;
 		bool namedmodelscollected = false;
+		// the indices of the entries of a sorted list whose names start with Prefix, in the order of the group
+		auto const starting_with = [](std::vector<std::pair<std::string_view, std::size_t>> const &Sorted, std::string_view const Prefix) {
+			std::vector<std::size_t> found;
+			for (auto it { std::lower_bound(Sorted.begin(), Sorted.end(), std::pair<std::string_view, std::size_t> { Prefix, 0 }) };
+			     it != Sorted.end() && it->first.starts_with(Prefix); ++it)
+				found.push_back(it->second);
+			std::sort(found.begin(), found.end());
+			return found;
+		};
 
 		for (basic_node *node : group.nodes) {
 			std::string postfix { "_sem_mem" };
@@ -137,24 +151,27 @@ node_groups::update_map()
 				sem_info->memcell = static_cast<TMemCell*>(node);
 				sem_info->name = sem_name;
 
-				for (basic_event *event : group.events) {
-					if (event->name().starts_with(sem_name)
-					        && event->name().substr(sem_name.length()).find("sem") == std::string::npos) {
+				if (false == namedmodelscollected) {
+					for (std::size_t index = 0; index < group.nodes.size(); ++index)
+						if (false == group.nodes[index]->name().empty())
+							if (dynamic_cast<TAnimModel*>(group.nodes[index]) != nullptr)
+								namedmodels.emplace_back(group.nodes[index]->name(), index);
+					std::sort(namedmodels.begin(), namedmodels.end());
+					for (std::size_t index = 0; index < group.events.size(); ++index)
+						eventsbyname.emplace_back(group.events[index]->name(), index);
+					std::sort(eventsbyname.begin(), eventsbyname.end());
+					namedmodelscollected = true;
+				}
+
+				for (auto const index : starting_with(eventsbyname, sem_name)) {
+					auto *event { group.events[index] };
+					if (event->name().substr(sem_name.length()).find("sem") == std::string::npos) {
 						sem_info->events.push_back(event);
 					}
 				}
 
-				if (false == namedmodelscollected) {
-					for (basic_node *groupnode : group.nodes)
-						if (false == groupnode->name().empty())
-							if (auto *model = dynamic_cast<TAnimModel*>(groupnode))
-								namedmodels.push_back(model);
-					namedmodelscollected = true;
-				}
-
-				for (auto *model : namedmodels)
-					if (model->name().starts_with(sem_name))
-						sem_info->models.push_back(model);
+				for (auto const index : starting_with(namedmodels, sem_name))
+					sem_info->models.push_back(static_cast<TAnimModel *>(group.nodes[index]));
 			}
 
             if (Global.map_manualswitchcontrol) {
