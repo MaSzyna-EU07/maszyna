@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
@@ -61,6 +62,13 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	{
 		// the file is read in one go, tokens are then extracted straight from the memory
 		std::filesystem::path const name{Path + Stream};
+		// read before in the loading of a test run (load_cache)
+		if (auto const kept{load_cache::file(Path + Stream)}; kept != nullptr)
+		{
+			mBuffer = *kept;
+		}
+		else
+		{
 		std::ifstream file(name, std::ios_base::binary);
 		if (file.fail())
 		{
@@ -90,6 +98,11 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 				// not a file which can be read, e.g. a directory, which some systems allow to open
 				mFailBit = true;
 			}
+		}
+		if (false == mFailBit)
+		{
+			load_cache::keep_file(Path + Stream, std::make_shared<std::string const>(mBuffer));
+		}
 		}
 		// content of *.inc files is potentially grouped together
 		if (Stream.size() >= 4 && ToLower(Stream.substr(Stream.size() - 4)) == ".inc")

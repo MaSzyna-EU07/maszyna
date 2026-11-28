@@ -701,9 +701,68 @@ template <> bool extract_value(bool &Variable, std::string const &Key, std::stri
 	}
 }
 
+namespace load_cache {
+namespace {
+std::mutex lock;
+bool active{false};
+std::unordered_map<std::string, std::shared_ptr<std::string const>> files;
+std::unordered_map<std::string, bool> existing;
+} // namespace
+
+void enable(bool const Enable)
+{
+	std::scoped_lock guard{lock};
+	active = Enable;
+	files.clear();
+	existing.clear();
+}
+
+bool enabled()
+{
+	std::scoped_lock guard{lock};
+	return active;
+}
+
+std::shared_ptr<std::string const> file(std::string const &Name)
+{
+	std::scoped_lock guard{lock};
+	if (false == active)
+		return {};
+	auto const found{files.find(Name)};
+	return found != files.end() ? found->second : nullptr;
+}
+
+void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content)
+{
+	std::scoped_lock guard{lock};
+	if (active)
+		files.insert_or_assign(Name, std::move(Content));
+}
+
+std::optional<bool> exists(std::string const &Name)
+{
+	std::scoped_lock guard{lock};
+	if (false == active)
+		return std::nullopt;
+	auto const found{existing.find(Name)};
+	return found != existing.end() ? std::optional<bool>{found->second} : std::nullopt;
+}
+
+void keep_exists(std::string const &Name, bool const Exists)
+{
+	std::scoped_lock guard{lock};
+	if (active)
+		existing.insert_or_assign(Name, Exists);
+}
+} // namespace load_cache
+
 bool FileExists(std::string const &Filename)
 {
-	return std::filesystem::exists(Filename);
+	if (auto const known{load_cache::exists(Filename)})
+		return *known;
+	auto const result{std::filesystem::exists(Filename)};
+	load_cache::keep_exists(Filename, result);
+	return result;
 }
 
 #ifndef _WIN32
@@ -843,8 +902,20 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 std::string FileCased(std::filesystem::path const &Filename)
 {
 	std::error_code error;
+#ifdef _WIN32
+	{
+		auto const name{Filename.string()};
+		if (auto const known{load_cache::exists(name)})
+			return *known ? name : std::string{};
+		auto const found{std::filesystem::exists(Filename, error)};
+		load_cache::keep_exists(name, found);
+		if (found)
+			return name;
+	}
+#else
 	if (std::filesystem::exists(Filename, error))
 		return Filename.string();
+#endif
 #ifdef _WIN32
 	// the names there are found in any case already: no folder to go through for every file missing, nor names outside of the
 	// code page to throw on

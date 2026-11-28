@@ -258,6 +258,21 @@ template <typename Type_> bool extract_value(Type_ &Variable, std::string const 
 template <> bool extract_value(bool &Variable, std::string const &Key, std::string const &Input, std::string const &Default);
 
 bool FileExists(std::string const &Filename);
+// what the scenery loading of a test run reads of the disk, kept until the loading ends: the files the parser reads (the
+// templates, the .fiz and .mmd files of the vehicles, read again for each use) and whether the files looked for exist (the sounds
+// of each vehicle looked for in its folder, then among the common ones, in five formats). nothing writes the files a test run
+// reads while it loads, and opening a file took ~1 ms here; outside a test run the editor and the conversion of the models do
+namespace load_cache {
+// starts keeping (true) or forgets all and stops (false)
+void enable(bool Enable);
+bool enabled();
+// the content of the file, if it was read
+std::shared_ptr<std::string const> file(std::string const &Name);
+void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content);
+// whether the file exists, if it was looked for
+std::optional<bool> exists(std::string const &Name);
+void keep_exists(std::string const &Name, bool Exists);
+} // namespace load_cache
 // the file as it's named on the disk when only the case of its name or of its folders differs, as in the sceneries made on Windows;
 // empty when there's none. on Windows, finding the names in any case itself, the file given or none
 std::string FileCased(std::filesystem::path const &Filename);

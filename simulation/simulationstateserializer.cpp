@@ -125,6 +125,9 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	if( false == state->input.ok() )
 		throw invalid_scenery_exception();
 
+	// a test run keeps what it reads of the disk until the loading ends (load_cache)
+	load_cache::enable(Global.test.enabled);
+
 	// prepare deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
 	using deserializefunction = void( state_serializer::*)(cParser &, scene::scratch_data &);
@@ -239,6 +242,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Junctions.create_geometry( Scratchpad );
 	simulation::Roadpoints.create_geometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
+
+	load_cache::enable(false);
 
 	return false;
 }
