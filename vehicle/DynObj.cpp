@@ -9727,10 +9727,14 @@ std::uint32_t frame_draw_seed( std::uint64_t const Frame, std::uint32_t const Ph
     return own_draw_seed( Frame, Phase );
 }
 
-// the part of the seed of a vehicle's engine which is its own: of its name, the same whatever else the scenery has
+// the part of the seed of a vehicle's engine which is its own: of its name, the same whatever else the scenery has. made once,
+// the hash of the names of all the vehicles in each frame took a fiftieth of it
 std::uint32_t vehicle_draw_key( TDynamicObject const &Vehicle ) {
 
-    return own_draw_key( Vehicle.name() );
+    if( false == Vehicle.m_drawkey.has_value() ) {
+        Vehicle.m_drawkey = own_draw_key( Vehicle.name() );
+    }
+    return *Vehicle.m_drawkey;
 }
 
 } // namespace
