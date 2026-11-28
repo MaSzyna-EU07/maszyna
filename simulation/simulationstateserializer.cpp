@@ -1694,17 +1694,22 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
     // load amount and type
     auto loadcount { Input.getToken<int>( false ) };
     auto loadtype = loadcount ? Input.getToken<std::string>() : "";
+    // the end of the entry, read already in place of the type of the load: the input isn't skipped to the next one
+    auto ended { false };
     if( loadtype == "enddynamic" ) {
         // idiotoodporność: ładunek bez podanego typu nie liczy się jako ładunek
         loadcount = 0;
         loadtype = "";
+        ended = true;
     }
 
     auto *path = Scratchpad.trainset.path != nullptr ? Scratchpad.trainset.path : simulation::Paths.find( pathname );
     if( path == nullptr ) {
 
         ErrorLog( "Bad scenario: vehicle \"" + Nodedata.name + "\" placed on nonexistent path \"" + pathname + "\" in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
-        skip_until( Input, "enddynamic" );
+        if( false == ended ) {
+            skip_until( Input, "enddynamic" );
+        }
         return nullptr;
     }
 
@@ -1765,11 +1770,13 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
             vehicle->MyTrack->RemoveDynamicObject( vehicle );
         }
         delete vehicle;
-        skip_until( Input, "enddynamic" );
+        if( false == ended ) {
+            skip_until( Input, "enddynamic" );
+        }
         return nullptr;
     }
 
-    auto const destination { Input.getToken<std::string>() };
+    auto const destination { ended ? std::string { "enddynamic" } : Input.getToken<std::string>() };
     if( destination != "enddynamic" ) {
         // optional vehicle destination parameter
         vehicle->asDestination = Input.getToken<std::string>();
