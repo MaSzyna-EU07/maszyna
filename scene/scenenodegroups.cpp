@@ -9,15 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenenodegroups.h"
+#include "scene/sortednames.h"
 
 #include "world/Event.h"
 #include "world/MemCell.h"
 
 #include "model/AnimModel.h"
 #include "widgets/map_objects.h"
-
-#include <algorithm>
-#include <string_view>
 
 namespace scene {
 
@@ -125,18 +123,9 @@ node_groups::update_map()
 		// with its place in the group. nested groups are flattened, so a group can hold millions of nodes, most of them nameless
 		// scenery, and tens of thousands of events; going through all of them for each semaphore took minutes (45 s of the
 		// loading of tomaszewo). the ones whose names start with the name of the semaphore are a range of the sorted list
-		std::vector<std::pair<std::string_view, std::size_t>> namedmodels;
-		std::vector<std::pair<std::string_view, std::size_t>> eventsbyname;
+		sorted_names namedmodels;
+		sorted_names eventsbyname;
 		bool namedmodelscollected = false;
-		// the indices of the entries of a sorted list whose names start with Prefix, in the order of the group
-		auto const starting_with = [](std::vector<std::pair<std::string_view, std::size_t>> const &Sorted, std::string_view const Prefix) {
-			std::vector<std::size_t> found;
-			for (auto it { std::lower_bound(Sorted.begin(), Sorted.end(), std::pair<std::string_view, std::size_t> { Prefix, 0 }) };
-			     it != Sorted.end() && it->first.starts_with(Prefix); ++it)
-				found.push_back(it->second);
-			std::sort(found.begin(), found.end());
-			return found;
-		};
 
 		for (basic_node *node : group.nodes) {
 			std::string postfix { "_sem_mem" };
@@ -163,14 +152,14 @@ node_groups::update_map()
 					namedmodelscollected = true;
 				}
 
-				for (auto const index : starting_with(eventsbyname, sem_name)) {
+				for (auto const index : places_starting_with(eventsbyname, sem_name)) {
 					auto *event { group.events[index] };
 					if (event->name().substr(sem_name.length()).find("sem") == std::string::npos) {
 						sem_info->events.push_back(event);
 					}
 				}
 
-				for (auto const index : starting_with(namedmodels, sem_name))
+				for (auto const index : places_starting_with(namedmodels, sem_name))
 					sem_info->models.push_back(static_cast<TAnimModel *>(group.nodes[index]));
 			}
 
