@@ -2862,11 +2862,15 @@ bool starts_with_folder(std::string const &File, std::string_view const Folder)
 }
 } // namespace
 
+// set while a model whose geometry nobody needs in a test run without the assets is loaded (the low poly interior of a
+// vehicle): it's read for its layout only, as the models of the scenery are
+thread_local bool g_model_layout_only_request{false};
+
 void TModel3d::LoadFromBinFile(std::string const &FileName, bool dynamic)
 { // wczytanie modelu z pliku binarnego
 	WriteLog("Loading binary format 3d model data from \"" + FileName + "\"...", logtype::model);
 
-	if (Global.test.skip_assets() && false == dynamic && false == starts_with_folder(FileName, "dynamic/"))
+	if (Global.test.skip_assets() && (g_model_layout_only_request || (false == dynamic && false == starts_with_folder(FileName, "dynamic/"))))
 	{
 		// a test run without the assets (test.noassets) takes of a model of the scenery what the simulation goes by: the
 		// submodels, their names and transforms (the animated parts, the lights, the turntables). the chunks of the

@@ -40,6 +40,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
+
+// Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
+extern thread_local bool g_model_layout_only_request;
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
@@ -6084,7 +6087,11 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     erase_leading_slashes( asModel );
                     asModel = asBaseDir + asModel; // McZapkie-200702 - dynamics maja swoje modele w dynamic/basedir
                     Global.asCurrentTexturePath = asBaseDir; // biezaca sciezka do tekstur to dynamic/...
+                    // a test run without the assets needs of the interior the names and places of its parts only: the
+                    // compartments, the driver figures, the doors. the geometry is drawn and nothing else
+                    g_model_layout_only_request = Global.test.skip_assets();
                     mdLowPolyInt = TModelsManager::GetModel(asModel, true);
+                    g_model_layout_only_request = false;
                 }
 
                 else if(token == "coupleradapter:") {
