@@ -387,6 +387,7 @@ set(SOURCES
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
+"rendering/common/skincache.cpp"
 "rendering/common/texturealpha.cpp"
 "rendering/common/terrainmaterials.cpp"
 "rendering/common/grassfield.cpp"
@@ -798,6 +799,7 @@ set(CORE_SOURCES
 "model/eu07m/eu07m_io.cpp"
 "model/eu07m/eu07m_build.cpp"
 "model/eu07m/eu07m_dump.cpp"
+"model/skinning.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"

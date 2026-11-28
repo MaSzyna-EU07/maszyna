@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
+#include "rendering/common/skincache.h"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -2236,6 +2237,17 @@ void scene_walk::prepare_group_instance(scene_walk &Walk, TAnimModel *Instance, 
 	Instance->RaPrepare();
 }
 
+gfx::geometry_handle scene_walk::submodel_geometry(TSubModel *Submodel)
+{
+	if ((Submodel->m_skin == nullptr) || (TSubModel::pRoot == nullptr))
+	{
+		return Submodel->m_geometry.handle;
+	}
+	// the pose of the joints may be another in the next frame: the walk isn't kept (Record_Indirect_Draws())
+	m_indirectchanging = true;
+	return gfx::skin_cache::instance().geometry(*Submodel, *TSubModel::pRoot, m_framestamp);
+}
+
 void scene_walk::Render(TSubModel *Submodel)
 {
 	glDebug("Render TSubModel");
@@ -2314,7 +2326,7 @@ void scene_walk::Render(TSubModel *Submodel)
 						model_ubs.emission = Submodel->f4Emision.a;
 
 					// main draw call
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 
 					// post-draw reset
 					model_ubs.emission = 0.0f;
@@ -2344,13 +2356,13 @@ void scene_walk::Render(TSubModel *Submodel)
 						// również 0
 						walk_shadow_material(Submodel->m_material);
 					}
-                    walk_draw(Submodel->m_geometry.handle);
+                    walk_draw(submodel_geometry(Submodel));
                     break;
 				}
 				case rendermode::pickscenery:
 				{
 					walk_program( walk_shader::pick );
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 					break;
 				}
 				case rendermode::pickcontrols:
@@ -2368,7 +2380,7 @@ void scene_walk::Render(TSubModel *Submodel)
                         model_ubs.param[0] = glm::vec4(pick_color(m_pickcontrolsitems.size()), 1.0f);
                     }
 
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 					break;
 				}
 				default:
@@ -2395,7 +2407,7 @@ void scene_walk::Render(TSubModel *Submodel)
 					// main draw call
                     model_ubs.param[1].x = 8.0f;
 
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 				}
 				break;
 			}
@@ -3348,7 +3360,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 						model_ubs.emission = Submodel->f4Emision.a;
 
 					// main draw call
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 
 					model_ubs.emission = 0.0f;
 					break;
@@ -3373,7 +3385,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					{
 						walk_shadow_material(Submodel->m_material);
 					}
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 					break;
 				}
 				default:
@@ -3491,14 +3503,14 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
                         model_ubs.param[1].x = pointsize * fogfactor * 4.0f;
 						model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * std::min(1.f, lightlevel) * 0.5f);
 
-						walk_draw(Submodel->m_geometry.handle);
+						walk_draw(submodel_geometry(Submodel));
 					}
                     model_ubs.param[1].x = pointsize * 4.0f;
 					model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * std::min(1.f, lightlevel));
 
                     walk_light_query(Submodel, true);
 
-					walk_draw(Submodel->m_geometry.handle);
+					walk_draw(submodel_geometry(Submodel));
 
                     walk_light_query(Submodel, false);
 

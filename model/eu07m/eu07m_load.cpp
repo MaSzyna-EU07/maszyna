@@ -116,6 +116,7 @@ class submodel_builder {
 	void geometry(eu07m::primitive_record const &Primitive, legacy_parts const &Parts, TSubModel &Submodel);
 	void fill(geometry_job const &Job) const;
 	void indices(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const;
+	void skinned(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const;
 	int texture(std::string_view Name);
 
 	eu07m::model const &m_model;
@@ -141,7 +142,8 @@ void submodel_builder::build(std::uint32_t const Index, TSubModel &Submodel) {
 	}
 	Submodel.iFlags = node.legacy_flags;
 	Submodel.fSquareMinDist = node.range_min_sq;
-	Submodel.fSquareMaxDist = node.range_max_sq;
+	// 0 is no limit (a model made anew); a converted one carries the range of its E3D submodel. the submodel keeps its default
+	Submodel.fSquareMaxDist = node.range_max_sq > 0.f ? node.range_max_sq : Submodel.fSquareMaxDist;
 	transform(Index, Submodel);
 	auto const parts{parts_of(m_model, node)};
 	Submodel.b_Anim = parts.animation;
@@ -254,6 +256,8 @@ void submodel_builder::fill(geometry_job const &Job) const {
 		submodel.CompactAttributes.resize(primitive.vertex_count);
 		std::memcpy(submodel.CompactPositions.data(), m_model.positions.data() + primitive.base_vertex, primitive.vertex_count * sizeof(glm::vec3));
 		std::memcpy(submodel.CompactAttributes.data(), m_model.vertex_attributes.data() + primitive.base_vertex, primitive.vertex_count * sizeof(gfx::compact_attributes));
+		if (primitive.skin >= 0)
+			skinned(primitive, submodel);
 		return;
 	}
 	// the stars keep their colours in the normals of basic_vertex. each vertex is written once: reserved and appended, without the
@@ -285,6 +289,39 @@ void submodel_builder::indices(eu07m::primitive_record const &Primitive, TSubMod
 		auto const source{std::span{m_model.indices16}.subspan(Primitive.first_index, Primitive.index_count)};
 		Submodel.Indices.assign(source.begin(), source.end());
 	}
+}
+
+// the bind pose and the weights of a skinned primitive, which the renderer moves by the joints of each instance. the bind pose goes to the
+// renderer as well (Insert_Compact()), drawn as long as the joints stay in it
+void submodel_builder::skinned(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const {
+	auto skin{std::make_shared<skinning::skinned_geometry>()};
+	skin->skin = Primitive.skin;
+	skin->indices = Submodel.Indices;
+	skin->rest.reserve(Primitive.vertex_count);
+	skin->weights.reserve(Primitive.vertex_count);
+	auto const wide{m_model.weights.size() != m_model.vertex_count()};
+	for (std::uint32_t idx = 0; idx < Primitive.vertex_count; ++idx) {
+		auto const source{std::size_t{Primitive.base_vertex} + idx};
+		auto const &position{m_model.positions[source]};
+		auto const &attribute{m_model.vertex_attributes[source]};
+		auto const frame{eu07m::decode_qtangent(attribute.qtangent)};
+		gfx::basic_vertex vertex;
+		vertex.position = {position[0], position[1], position[2]};
+		vertex.normal = frame.normal;
+		vertex.tangent = glm::vec4{frame.tangent, frame.handedness};
+		vertex.texture = {attribute.uv[0], attribute.uv[1]};
+		skin->rest.push_back(vertex);
+		if (wide) {
+			auto const &weights{m_model.weights_wide[source]};
+			skin->weights.push_back(skinning::unpack(weights.joints, weights.weights));
+		}
+		else {
+			auto const &weights{m_model.weights[source]};
+			std::array<std::uint16_t, 4> const joints{weights.joints[0], weights.joints[1], weights.joints[2], weights.joints[3]};
+			skin->weights.push_back(skinning::unpack(joints, weights.weights));
+		}
+	}
+	Submodel.m_skin = std::move(skin);
 }
 
 void submodel_builder::fill_geometry() {
@@ -347,6 +384,18 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 	for (std::uint32_t idx = 0; idx < model.nodes.size(); ++idx)
 		builder.build(idx, Root[idx]);
 	builder.fill_geometry();
+	// the skins, with their joints as the submodels of the nodes
+	m_skins.clear();
+	for (auto const &record : model.skins) {
+		skinning::skin skin;
+		for (auto const &joint : std::span{model.skin_joints}.subspan(record.joint_first, record.joint_count)) {
+			skin.joints.push_back(&Root[joint.node]);
+			auto const &bind{joint.inverse_bind};
+			skin.inverse_bind.emplace_back(glm::vec4{bind[0], bind[1], bind[2], 0.f}, glm::vec4{bind[3], bind[4], bind[5], 0.f}, glm::vec4{bind[6], bind[7], bind[8], 0.f},
+			                               glm::vec4{bind[9], bind[10], bind[11], 1.f});
+		}
+		m_skins.push_back(std::move(skin));
+	}
 	m_vertexcount += builder.vertex_count;
 	m_indexcount += builder.index_count;
 	// the tangents come with the vertices

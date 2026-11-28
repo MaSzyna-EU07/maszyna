@@ -242,6 +242,28 @@ Domyślne `modelformat legacy` zostawia pliki `.eu07m` w spokoju.
   strumieni przy pierwszym odczycie.
 - Gwiazdy (`STAR`) trzymają kolor w normalnej, więc idą jako `gfx::basic_vertex` również w Vulkanie.
 
+### Skinning
+
+Prymityw ze skórą (`skin` ≥ 0, wagi w `VSKN` albo `VSKW`) jest rysowany przez jointy swojej skóry, w obu rendererach.
+
+- **Układ.** Wierzchołki leżą w pozie bindu, w przestrzeni modelu, a transform węzła siatki jest pomijany, jak w glTF.
+  Macierz jointu to `świat(joint) · odwrotny bind(joint)`, gdzie świat to transform węzła jointu od korzenia modelu, z
+  animacjami egzemplarza. Odwrotny bind w `SKJT` odwraca więc świat jointu w pozie bindu.
+- **Pozy.** Jointy to zwykłe węzły modelu, więc ustawia się je jak dotąd: eventy `animation`, animacje z `.mmd` i kod
+  pojazdów (`GetFromName`, `SetRotate`, `SetTranslate`). Osobne API nie jest potrzebne.
+- **Wierzchołki.** Przejście renderera, które pierwsze w klatce rysuje skinowany submodel egzemplarza, liczy na CPU
+  paletę jointów i, jeśli zmieniła się od poprzedniej klatki, przesuwa wierzchołki (`gfx::skin_cache`,
+  `rendering/common/skincache.cpp`, matematyka w `model/skinning.cpp`). Pozycje idą przez mieszaną macierz, a normalne i
+  tangensy przez jej obrót. Geometria egzemplarza jest robiona i podmieniana przed przejściami następnej klatki, bo w
+  trakcie przejść nic, co rysują, się nie zmienia (`gfx::walk_sync`). Wierzchołki nadążają więc za jointami z
+  opóźnieniem jednej klatki, a w pierwszej klatce egzemplarz jest w pozie bindu.
+- Dopóki jointy są w pozie bindu, rysowana jest geometria modelu, wspólna dla wszystkich egzemplarzy. Egzemplarz
+  niewidziany przez 600 klatek oddaje swoją geometrię.
+- **Ograniczenia tej wersji:** skinning na CPU (compute shader to następny krok), granice submodelu z pozy bindu,
+  wektory ruchu i ray tracing bez ruchu jointów.
+- Węzeł z `range_max_sq` 0 nie ma limitu odległości; wcześniej taki węzeł (model zrobiony od nowa, nie przekonwertowany
+  z E3D) nie był w ogóle rysowany.
+
 ### Instancjonowanie modeli ze światłami
 
 Z `gfx.instancedlights 1` w `eu07.ini` modele ze światłami (`lights`, `Light_On##` / `Light_Off##`), np. głowice semaforów,

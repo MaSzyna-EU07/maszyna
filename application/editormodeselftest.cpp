@@ -99,6 +99,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   key <S|W|CTRL|RMB> <press|release> [ctrl]  a key or right button event, as the window gives it
 //   lineside <vehicle|hekto|fouling|parallel>  the tab of the objects along the track in the track window
 //   event <name>                         queues the event
+//   animate <node> <submodel> <x> <y> <z>   turns a submodel of a model instance to the angles, as an animation event does (the
+//                                        editor doesn't run the events); the animation goes by the simulation time
 //   memcell <name>                       logs the memory cell
 //   bendpanel                            unfolds the bend section of the toolset
 //   openscenerypopup                     the window of File / Open scenery, its list searched for zz_
