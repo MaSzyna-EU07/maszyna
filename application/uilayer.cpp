@@ -572,7 +572,15 @@ void ui_layer::begin_ui_frame()
 void ui_layer::begin_ui_frame_internal()
 {
 	GfxRenderer->GetImguiRenderer()->BeginFrame();
-	ImGui_ImplGlfw_NewFrame();
+	// a test run without the assets (test.noassets) shows its interface to nobody and takes no input: the part of the frame of the
+	// window system (its size, the mouse, the keyboard, the gamepads; a twentieth of a frame of a big scenery) is taken once, the
+	// frames after it keep what it gave
+	static bool platformframe{false};
+	if (false == Global.test.skip_assets() || false == platformframe)
+	{
+		ImGui_ImplGlfw_NewFrame();
+		platformframe = true;
+	}
 	ImGui::NewFrame();
 }
 
