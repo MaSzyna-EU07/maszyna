@@ -909,6 +909,14 @@ void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string 
 						for (int i = 0; i < iAnimType[ANIM_WIPERS]; i++) // zebranie wszystkich submodeli wycieraczek
 						{
 							dWiperPos.emplace_back(0.0); // dodajemy na koniec zeby sie miejsce tam zrobilo i nie bylo invalid addressow potem
+							if (wiperOutTimer.size() < dWiperPos.size())
+							{
+								// more wipers than the state of the wipers has room for at the start
+								wiperOutTimer.resize(dWiperPos.size(), 0.0);
+								wiperParkTimer.resize(dWiperPos.size(), 0.0);
+								workingSwitchPos.resize(dWiperPos.size(), 0);
+								wiperDirection.resize(dWiperPos.size(), false);
+							}
 
 							asAnimName = token + std::to_string(i + 1);
                             // element wycieraczki nr 1
@@ -1149,7 +1157,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     m_powertrainsounds.radiator_fan.owner( this );
                 }
 
-                else if( token == "radiatorfan2" ) {
+                else if( token == "radiatorfan2:" || token == "radiatorfan2" ) {
                     // auxiliary circuit radiator fan
                     m_powertrainsounds.radiator_fan_aux.deserialize( parser, sound_type::single );
                     m_powertrainsounds.radiator_fan_aux.owner( this );

@@ -450,7 +450,7 @@ void TTrain::updateUnitStates()
 			iUnits[i] = iUnitNo;
 			cCode[i] = p->MoverParameters->TypeName[p->MoverParameters->TypeName.length() - 1];
 			asCarName[i] = p->name();
-			if (p->MoverParameters->EnginePowerSource.SourceType == TPowerSource::CurrentCollector)
+			if (p->MoverParameters->EnginePowerSource.SourceType == TPowerSource::CurrentCollector && iUnitNo <= 8)
 			{
 				bPants[iUnitNo - 1][VehicleEnd::front] = bPants[iUnitNo - 1][VehicleEnd::front] || p->MoverParameters->Pantographs[VehicleEnd::front].is_active;
 				bPants[iUnitNo - 1][VehicleEnd::rear] = bPants[iUnitNo - 1][VehicleEnd::rear] || p->MoverParameters->Pantographs[VehicleEnd::rear].is_active;
@@ -527,6 +527,7 @@ void TTrain::updateUnitStates()
 			fPress[i][3] = 0;
 			fPress[i][4] = 0;
 			fPress[i][5] = 0;
+			fPress[i][6] = 0;
 			bDoors[i][0] = false;
 			bDoors[i][1] = false;
 			bDoors[i][2] = false;
@@ -608,7 +609,7 @@ void TTrain::updateConverterOverload(double const Deltatime)
 		fConverterTimer += static_cast<float>(Deltatime);
 		if (mvControlled->CompressorFlag == true && mvControlled->CompressorPower == 1 && (mvControlled->EngineType == TEngineType::ElectricSeriesMotor || mvControlled->TrainType == train_type::emu) &&
 		    DynamicObject->Controller == Humandriver // hunter-110212: poprawka dla EZT
-		    && false == DynamicObject->Mechanik->AIControllFlag)
+		    && DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag)
 		{ // hunter-091012: poprawka (zmiana warunku z CompressorPower /rozne od 0/ na /rowne 1/)
 			if (fConverterTimer < fConverterPrzekaznik)
 			{

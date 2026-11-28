@@ -938,7 +938,7 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
             }
             else {
                 if( pantograph->hvPowerWire != nullptr
-                 && true == MoverParameters->Pantographs[VehicleEnd::front].is_active
+                 && true == MoverParameters->Pantographs[PantographEnd( idx )].is_active
                  && pantograph->PantTraction - pantograph->PantWys < 0.01 ) { // tolerancja niedolegania
                     ++activepantographs;
                 }
@@ -1115,7 +1115,7 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
         }
         else
             MoverParameters->PantFrontVolt = 0.0;
-        ( fPantCurrent > 0.0 ? MoverParameters->EnergyMeter.first : MoverParameters->EnergyMeter.second ) += MoverParameters->PantRearVolt * fPantCurrent * dt1 / 3600000.0;
+        ( fPantCurrent > 0.0 ? MoverParameters->EnergyMeter.first : MoverParameters->EnergyMeter.second ) += MoverParameters->PantFrontVolt * fPantCurrent * dt1 / 3600000.0;
         break;
     case 1:
         if( false == Global.bLiveTraction
@@ -1160,7 +1160,7 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
 //            Global.iPause ^= 2;
             MoverParameters->PantRearVolt = 0.0;
         }
-        ( fPantCurrent > 0.0 ? MoverParameters->EnergyMeter.first : MoverParameters->EnergyMeter.second ) += MoverParameters->PantFrontVolt * fPantCurrent * dt1 / 3600000.0;
+        ( fPantCurrent > 0.0 ? MoverParameters->EnergyMeter.first : MoverParameters->EnergyMeter.second ) += MoverParameters->PantRearVolt * fPantCurrent * dt1 / 3600000.0;
         break;
     } // pozostałe na razie nie obsługiwane
 }

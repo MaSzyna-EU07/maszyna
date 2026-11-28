@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <string>
 
 #include "utilities/enumset.h"
@@ -184,6 +185,28 @@ constexpr VehicleEnd EndOf(int const number)
 constexpr VehicleSide SideOf(int const number)
 {
 	return static_cast<VehicleSide>(number);
+}
+
+/// <summary>The end of the vehicle the cab of the given number is at (CabActive, CabOccupied): cab 1 at the front,
+/// cab -1 at the rear; none for 0, no cab.</summary>
+constexpr std::optional<VehicleEnd> CabEnd(int const cab)
+{
+	if (cab > 0)
+	{
+		return VehicleEnd::front;
+	}
+	if (cab < 0)
+	{
+		return VehicleEnd::rear;
+	}
+	return std::nullopt;
+}
+
+/// <summary>The end a pantograph of the model counts for, by its number among the pantograph animations: the even
+/// ones the front (Pantographs[front], PantFrontVolt), the odd ones the rear.</summary>
+constexpr VehicleEnd PantographEnd(int const index)
+{
+	return (index & 1) != 0 ? VehicleEnd::rear : VehicleEnd::front;
 }
 
 /// <summary>Two values, one for each end or side of a vehicle, indexed by the enum; by a number too, where a loop

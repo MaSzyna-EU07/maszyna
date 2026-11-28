@@ -131,30 +131,15 @@ void TDynamicObject::RaLightsSet(int head, int rear)
 				//MoverParameters->iLights[vehicleend] &= 0 | light::rearendsignals; // zostawiamy tylko tabliczki jesli sa
 				HighBeamLights = false;
 				DimHeadlights = false;
-                switch (MoverParameters->CabActive)
-                {
-                    case NumberOf(VehicleEnd::front):
-					    HeadlightsAoff = true;
-                        break;
-				    case NumberOf(VehicleEnd::rear):
-					    HeadlightsBoff = true;
-					    break;
-                    default:
-					    break;
+                // the headlights at the end of the active cab: A at the front, B at the rear
+                if( auto const cabend { CabEnd( MoverParameters->CabActive ) }; cabend.has_value() ) {
+                    ( *cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff ) = true;
                 }
 			}
             else
             {
-				switch (MoverParameters->CabActive)
-				{
-				case NumberOf(VehicleEnd::front):
-					HeadlightsAoff = false;
-					break;
-				case NumberOf(VehicleEnd::rear):
-					HeadlightsBoff = false;
-					break;
-				default:
-					break;
+				if( auto const cabend { CabEnd( MoverParameters->CabActive ) }; cabend.has_value() ) {
+					( *cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff ) = false;
 				}
             }
 
