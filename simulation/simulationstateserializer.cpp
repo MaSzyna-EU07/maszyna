@@ -549,6 +549,73 @@ state_serializer::deserialize_light( cParser &Input, scene::scratch_data &Scratc
     skip_until( Input, "endlight" );
 }
 
+namespace {
+
+// moves the parser past the next token equal to Token straight in the text, the way skip_until() gets there token by token,
+// for the definitions a test run without the assets leaves out (the terrain, the decoration, the geometry of the switches in
+// the files included with parameters). returns: false, the parser left where it was, if the text can't be taken that way
+// (cParser::remainingText()), or a quote, a block comment, an include directive, a comment mark in the middle of a token, or a
+// parameter whose value could make up Token comes first: things the parser may take otherwise than as they're written
+bool skip_text_until( cParser &Input, std::string_view const Token ) {
+
+    std::vector<std::string const *> parameters;
+    auto const text { Input.remainingText( &parameters ) };
+    // a token with a parameter in it becomes the value put in: it can be Token only if a value is a part of Token
+    auto const parameterrisk { std::ranges::any_of( parameters, [ & ]( std::string const *Parameter ) {
+        auto value { *Parameter };
+        for( auto &character : value ) {
+            if( character >= 'A' && character <= 'Z' ) { character = static_cast<char>( character - 'A' + 'a' ); }
+        }
+        return Token.find( value ) != std::string_view::npos; } ) };
+    auto const size { text.size() };
+    auto const separator = []( char const Character ) {
+        return Character == ' ' || Character == '\n' || Character == '\r' || Character == '\t' || Character == ';'; };
+    std::size_t position { 0 };
+    std::size_t linebreaks { 0 };
+    while( position < size ) {
+        auto const character { text[ position ] };
+        if( separator( character ) ) {
+            if( character == '\n' ) { ++linebreaks; }
+            ++position;
+            continue;
+        }
+        if( character == '/' && position + 1 < size && text[ position + 1 ] == '/' ) {
+            // a line comment, up to the line break
+            position = text.find( '\n', position );
+            if( position == std::string_view::npos ) { return false; }
+            continue;
+        }
+        auto const begin { position };
+        while( position < size && false == separator( text[ position ] ) ) {
+            auto const tokencharacter { text[ position ] };
+            if( tokencharacter == '"'
+             || ( tokencharacter == '/' && position + 1 < size && ( text[ position + 1 ] == '/' || text[ position + 1 ] == '*' ) ) ) {
+                return false;
+            }
+            ++position;
+        }
+        auto const token { text.substr( begin, position - begin ) };
+        auto const lowered = []( std::string_view const Text, std::string_view const Keyword ) {
+            return Text.size() == Keyword.size()
+                && std::equal( Text.begin(), Text.end(), Keyword.begin(), []( char const Left, char const Right ) {
+                       return ( ( Left >= 'A' && Left <= 'Z' ) ? static_cast<char>( Left - 'A' + 'a' ) : Left ) == Right; } ); };
+        if( lowered( token, "include" )
+         || ( parameterrisk && token.find( "(p" ) != std::string_view::npos ) ) {
+            return false;
+        }
+        if( token.size() == Token.size()
+         && std::equal( token.begin(), token.end(), Token.begin(), []( char const Left, char const Right ) {
+                // the parser gives the tokens in lower case, which goes only for the ascii letters
+                return ( ( Left >= 'A' && Left <= 'Z' ) ? static_cast<char>( Left - 'A' + 'a' ) : Left ) == Right; } ) ) {
+            Input.skipText( position, linebreaks, Token.size() );
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 void
 state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -753,7 +820,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
           && nodedata.range_min < 0.0
           && true == Global.test.skip_assets() ) {
         // 3d terrain, which a test run without the assets (test.noassets) leaves out
-        skip_until( Input, "endmodel" );
+        if( false == skip_text_until( Input, "endmodel" ) ) {
+            skip_until( Input, "endmodel" );
+        }
     }
     else if( nodedata.type == "model" ) {
 
@@ -795,7 +864,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         else if( true == nodedata.name.empty() && true == Global.test.skip_assets() ) {
             // decoration, which a test run without the assets (test.noassets) leaves out, see deserialize_models()
             UID::pass_over();
-            skip_until( Input, "endmodel" );
+            if( false == skip_text_until( Input, "endmodel" ) ) {
+                skip_until( Input, "endmodel" );
+            }
         }
         else {
             // regular instance of 3d mesh
@@ -811,13 +882,17 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             || nodedata.type == "triangle_fan" )
           && true == Global.test.skip_assets() ) {
         // the terrain and other static geometry, which a test run without the assets (test.noassets) leaves out
-        skip_until( Input, "endtri" );
+        if( false == skip_text_until( Input, "endtri" ) ) {
+            skip_until( Input, "endtri" );
+        }
     }
     else if( ( nodedata.type == "lines"
             || nodedata.type == "line_strip"
             || nodedata.type == "line_loop" )
           && true == Global.test.skip_assets() ) {
-        skip_until( Input, "endline" );
+        if( false == skip_text_until( Input, "endline" ) ) {
+            skip_until( Input, "endline" );
+        }
     }
     else if( nodedata.type == "triangles"
           || nodedata.type == "triangle_strip"

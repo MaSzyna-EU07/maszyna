@@ -868,7 +868,7 @@ bool cParser::InLayerFile() const
 	return mIncludeParser ? mIncludeParser->InLayerFile() : (false == mFile.empty() && false == mIncFile);
 }
 
-std::string_view cParser::remainingText() const
+std::string_view cParser::remainingText(std::vector<std::string const *> *Parameters) const
 {
 	if (false == tokens.empty())
 	{
@@ -878,9 +878,16 @@ std::string_view cParser::remainingText() const
 	auto const *source{this};
 	while (true)
 	{
-		if (false == source->parameters.empty() || false == source->skipComments || source->mComments.size() != 2)
+		if ((false == source->parameters.empty() && Parameters == nullptr) || false == source->skipComments || source->mComments.size() != 2)
 		{
 			return {};
+		}
+		if (Parameters != nullptr)
+		{
+			for (auto const &parameter : source->parameters)
+			{
+				Parameters->push_back(&parameter);
+			}
 		}
 		if (source->mIncludeParser == nullptr)
 		{
