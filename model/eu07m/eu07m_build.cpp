@@ -9,14 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 
-#include "model/e4d/e4d_build.h"
+#include "model/eu07m/eu07m_build.h"
 
 #include <glm/gtc/quaternion.hpp>
 
 #include <limits>
 #include <unordered_map>
 
-namespace e4d {
+namespace eu07m {
 
 namespace {
 
@@ -271,4 +271,4 @@ void compute_bounds(model &Model) {
 	Model.bounds.push_back(to_bounds(whole, whole.empty() ? 0.f : glm::length(whole.max - whole.centre())));
 }
 
-} // namespace e4d
+} // namespace eu07m

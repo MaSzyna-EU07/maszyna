@@ -159,7 +159,7 @@ public: // chwilowo
     gfx::vertex_array Vertices;
 	gfx::userdata_array Userdata;
     gfx::index_array Indices;
-    // the compact streams of a submodel loaded from E4D, in place of Vertices till they go to the renderer (Insert_Compact())
+    // the compact streams of a submodel loaded from EU07M, in place of Vertices till they go to the renderer (Insert_Compact())
     gfx::position_array CompactPositions;
     gfx::compact_array CompactAttributes;
     float m_boundingradius { 0 };
@@ -341,9 +341,9 @@ public:
 	void AddTo(TSubModel *tmp, TSubModel *SubModel);
 	void LoadFromTextFile(std::string const &FileName, bool dynamic);
 	void LoadFromBinFile(std::string const &FileName, bool dynamic);
-	// the model from an E4D file (model/e4d/e4d_load.cpp), as LoadFromBinFile builds it from E3D. returns false, with the reason
+	// the model from an EU07M file (model/eu07m/eu07m_load.cpp), as LoadFromBinFile builds it from E3D. returns false, with the reason
 	// in the log and nothing loaded, when the file can't be read or isn't valid
-	bool LoadFromE4D(std::string const &FileName, bool dynamic);
+	bool LoadFromEU07M(std::string const &FileName, bool dynamic);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
     TSubModel *AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
 	void SaveToBinFile(std::string const &FileName);

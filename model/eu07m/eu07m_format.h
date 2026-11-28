@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// the records of the E4D model format, as they lie in the file. docs/e4d-format.md describes them; the sizes and offsets
+// the records of the EU07M model format, as they lie in the file. docs/eu07m-format.md describes them; the sizes and offsets
 // below are the format, and the static_asserts keep the two the same
 
 #include <array>
@@ -18,9 +18,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <string_view>
 
-namespace e4d {
+namespace eu07m {
 
-static_assert(std::endian::native == std::endian::little, "the E4D records are read and uploaded to the gpu as they lie in the file, little-endian");
+static_assert(std::endian::native == std::endian::little, "the EU07M records are read and uploaded to the gpu as they lie in the file, little-endian");
 
 constexpr std::uint32_t fourcc(std::string_view const Code) {
 	return static_cast<std::uint32_t>(static_cast<unsigned char>(Code[0])) | (static_cast<std::uint32_t>(static_cast<unsigned char>(Code[1])) << 8) |
@@ -82,7 +82,7 @@ constexpr std::uint32_t legacy_material{fourcc("LMAT")};
 } // namespace component
 
 struct file_header {
-	std::array<char, 4> magic{'E', '4', 'D', '\0'};
+	std::array<char, 4> magic{'E', 'U', '7', 'M'}; // the name of the format, EU07M, in four bytes
 	std::uint16_t major{version_major};
 	std::uint16_t minor{version_minor};
 	std::uint32_t flags{0};
@@ -575,4 +575,4 @@ static_assert(sizeof(legacy_material) == 4);
 
 } // namespace payload
 
-} // namespace e4d
+} // namespace eu07m

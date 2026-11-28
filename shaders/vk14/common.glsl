@@ -458,7 +458,7 @@ mat3 effective_modelviewnormal()
 }
 
 #ifdef COMPACT_VERTEX
-// the vertex of the compact layout of the E4D models (gfx::compact_attributes, vertex_kind::scene_compact): the tangent frame as a
+// the vertex of the compact layout of the EU07M models (gfx::compact_attributes, vertex_kind::scene_compact): the tangent frame as a
 // quaternion (x, y, z, w), read as snorm16 at location 5; its w is negative where the bitangent is flipped. the normal is the third
 // column of its rotation matrix and the tangent the first, made unit by 2 / |q|^2 (gfx::decode_compact())
 layout(location = 5) in vec4 v_qtangent;

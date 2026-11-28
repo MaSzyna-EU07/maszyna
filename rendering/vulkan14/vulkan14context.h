@@ -66,7 +66,7 @@ enum class vertex_kind : std::uint8_t
 	particle, // position, colour and texture coordinates in one stream, the smoke
 	position_uv, // position and texture coordinates in two streams, the precipitation
 	particle_instance, // three vec4 of gl::particle_draw for each instance, the particles of the gpu
-	scene_compact // the compact streams of the E4D models: positions, user data, tangent quaternions with texture coordinates
+	scene_compact // the compact streams of the EU07M models: positions, user data, tangent quaternions with texture coordinates
 };
 
 // the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)

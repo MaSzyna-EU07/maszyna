@@ -1875,9 +1875,9 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 			Init();
 		assign_lod_ranges(Root, name);
 	}
-	else if (auto const e4dfile{Global.modelformat_e4d ? FileCased(name + ".e4d") : std::string{}}; (false == e4dfile.empty()) && LoadFromE4D(e4dfile, dynamic))
+	else if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(name + ".eu07m") : std::string{}}; (false == eu07mfile.empty()) && LoadFromEU07M(eu07mfile, dynamic))
 	{
-		// modelformat e4d: the .e4d made from the model takes its place; one which doesn't load leaves the .e3d / .t3d to go on
+		// modelformat eu07m: the .eu07m made from the model takes its place; one which doesn't load leaves the .e3d / .t3d to go on
 		asBinary = "";
 		Init();
 		assign_lod_ranges(Root, name);
@@ -2651,7 +2651,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 	finish_binary(dynamic, hastangents);
 }
 
-// the submodels read from a file (E3D or E4D) tied together, their materials looked up and their geometry handed to the renderer
+// the submodels read from a file (E3D or EU07M) tied together, their materials looked up and their geometry handed to the renderer
 void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 {
 	for (size_t i = 0; (int)i < iSubModelsCount; ++i)
@@ -2681,7 +2681,7 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 		}
 		if (false == Root[i].CompactPositions.empty())
 		{
-			// a submodel of an E4D model: its compact streams as they are, the renderer keeps them or makes basic_vertex of them
+			// a submodel of an EU07M model: its compact streams as they are, the renderer keeps them or makes basic_vertex of them
 			Root[i].m_geometry.handle = GfxRenderer->Insert_Compact(Root[i].Indices, Root[i].CompactPositions, Root[i].CompactAttributes, Root[i].Userdata, m_geometrybank, type);
 			continue;
 		}

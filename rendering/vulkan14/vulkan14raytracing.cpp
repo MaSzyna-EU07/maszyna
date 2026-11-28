@@ -52,7 +52,7 @@ std::uint64_t constexpr bottom_lifetime{1800};
 std::uint64_t constexpr texture_lifetime{600};
 // the size of the vertices of the banks (gfx::basic_vertex)
 VkDeviceSize constexpr vertex_stride{48};
-// a bank of the compact layout (the E4D models): the positions apart (12 bytes), the attributes (gfx::compact_attributes, 16 bytes)
+// a bank of the compact layout (the EU07M models): the positions apart (12 bytes), the attributes (gfx::compact_attributes, 16 bytes)
 VkDeviceSize constexpr compact_position_stride{sizeof(glm::vec3)};
 VkDeviceSize constexpr compact_attribute_stride{sizeof(gfx::compact_attributes)};
 // the vertices of the record are the attributes of the compact layout (rt_reflections.glsl, RT_FLAG_COMPACT)

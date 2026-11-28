@@ -307,7 +307,7 @@ decode_compact( position_array const &Positions, compact_array const &Attributes
     auto const count { std::min( Positions.size(), Attributes.size() ) };
     vertices.reserve( count );
     for( std::size_t idx = 0; idx < count; ++idx ) {
-        // the first and the third column of the rotation matrix of the quaternion, made unit by 2 / |q|^2 (e4d::decode_qtangent)
+        // the first and the third column of the rotation matrix of the quaternion, made unit by 2 / |q|^2 (eu07m::decode_qtangent)
         auto const &packed { Attributes[ idx ].qtangent };
         auto const x { packed[ 0 ] / 32767.f };
         auto const y { packed[ 1 ] / 32767.f };

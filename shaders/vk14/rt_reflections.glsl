@@ -43,7 +43,7 @@ const uint RT_FLAG_ALPHA = 1U;
 // a chunk of the heightmap terrain: texindex its first weights, the bits of cutoff its second weights, the bits of glow the table
 // of its layers, colour its placement (param[2] of its material)
 const uint RT_FLAG_TERRAIN = 2U;
-// the vertices of the record are the attributes of the compact layout of the E4D models (gfx::compact_attributes, 4 words: the tangent
+// the vertices of the record are the attributes of the compact layout of the EU07M models (gfx::compact_attributes, 4 words: the tangent
 // quaternion as snorm16 x 4, then the texture coordinates)
 const uint RT_FLAG_COMPACT = 4U;
 const uint RT_VERTEX_FLOATS = 12U;

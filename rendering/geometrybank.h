@@ -79,7 +79,7 @@ using vertex_array = std::vector<basic_vertex>;
 using userdata_array = std::vector<vertex_userdata>;
 using index_array = std::vector<basic_index>;
 
-// the attributes of a vertex in the compact layout of the E4D models: the tangent frame as a snorm16 quaternion (its w is negative
+// the attributes of a vertex in the compact layout of the EU07M models: the tangent frame as a snorm16 quaternion (its w is negative
 // where the bitangent is flipped), then the texture coordinates. with the position in a stream of its own a vertex takes 28 bytes
 // against the 48 of basic_vertex, and the depth and shadow passes read 12 of them
 struct compact_attributes {

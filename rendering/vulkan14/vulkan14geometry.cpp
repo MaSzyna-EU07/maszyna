@@ -149,7 +149,7 @@ bool vulkan14_geometrybank::build()
 	}
 	release_();
 
-	// the compact layout when every chunk of the bank is of it (an E4D model); otherwise its chunks go as basic_vertex
+	// the compact layout when every chunk of the bank is of it (an EU07M model); otherwise its chunks go as basic_vertex
 	m_compact = (false == m_chunks.empty()) && std::ranges::all_of(m_chunks, [](geometry_chunk const &Chunk) { return Chunk.compact(); });
 	if (false == m_compact)
 	{

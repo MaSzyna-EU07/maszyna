@@ -9,11 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 
-#include "model/e4d/e4d_convert.h"
+#include "model/eu07m/eu07m_convert.h"
 
-#include "model/e4d/e4d_build.h"
-#include "model/e4d/e4d_dump.h"
-#include "model/e4d/e4d_io.h"
+#include "model/eu07m/eu07m_build.h"
+#include "model/eu07m/eu07m_dump.h"
+#include "model/eu07m/eu07m_io.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "utilities/Globals.h"
@@ -27,11 +27,11 @@ http://mozilla.org/MPL/2.0/.
 #include <iostream>
 #include <tuple>
 
-namespace e4d {
+namespace eu07m {
 
 namespace {
 
-// the E3D kinds of geometry are the primitive types of OpenGL, which the topologies of E4D take over
+// the E3D kinds of geometry are the primitive types of OpenGL, which the topologies of EU07M take over
 constexpr int gl_primitive_last{6};
 
 std::uint32_t pack_colour(glm::vec3 const &Colour) {
@@ -290,8 +290,8 @@ bool load_source(std::string const &Input, bool const Dynamic, TModel3d &Source,
 	auto const start{std::chrono::steady_clock::now()};
 	if (extension_of(Input) == ".e3d")
 		Source.LoadFromBinFile(Input, Dynamic);
-	else if (extension_of(Input) == ".e4d")
-		Source.LoadFromE4D(Input, Dynamic);
+	else if (extension_of(Input) == ".eu07m")
+		Source.LoadFromEU07M(Input, Dynamic);
 	else
 		Source.LoadFromTextFile(Input, Dynamic);
 	if (Milliseconds != nullptr)
@@ -443,7 +443,7 @@ void model_diff::geometry(TSubModel const &Left, TSubModel const &Right) {
 
 int command_diff(int const Argc, char *Argv[]) {
 	if (Argc < 5) {
-		std::cerr << "usage: -e4d diff <model.e3d|model.t3d> <model.e4d> [dynamic 0|1]\n";
+		std::cerr << "usage: -eu07m diff <model.e3d|model.t3d> <model.eu07m> [dynamic 0|1]\n";
 		return 2;
 	}
 	start_tools(Argc, Argv);
@@ -461,13 +461,13 @@ int command_diff(int const Argc, char *Argv[]) {
 	std::cout << std::format("{}: {} submodels, {} vertices, {} differences; transforms within {:.2g}, normals within {:.3f} deg ({} past 0.5 deg), tangents within {:.3f} deg\n", Argv[4],
 	    diff.submodels, diff.vertices, diff.differences.size(), diff.matrix, diff.normal, diff.bent, diff.tangent);
 	// with the files in the system's cache or not, as they came: a run right after another one of the same files finds them there
-	std::cout << std::format("load: source {:.2f} ms, e4d {:.2f} ms\n", sourcetime, convertedtime);
+	std::cout << std::format("load: source {:.2f} ms, eu07m {:.2f} ms\n", sourcetime, convertedtime);
 	return diff.differences.empty() ? 0 : 1;
 }
 
 int command_convert(int const Argc, char *Argv[]) {
 	if (Argc < 5) {
-		std::cerr << "usage: -e4d convert <model.e3d|model.t3d> <model.e4d> [dynamic 0|1] [convertmodels flags]\n";
+		std::cerr << "usage: -eu07m convert <model.e3d|model.t3d> <model.eu07m> [dynamic 0|1] [convertmodels flags]\n";
 		return 2;
 	}
 	std::string const input{Argv[3]};
@@ -483,7 +483,7 @@ int command_convert(int const Argc, char *Argv[]) {
 		std::cerr << std::format("{}: {}\n", input, fault);
 	auto const file{read_whole_file(input)};
 	converted.source_hash = hash_bytes(std::as_bytes(std::span{file.data.get(), file.size}));
-	converted.edit.push_back({converted.intern(input), converted.intern("eu07 -e4d convert"), {}});
+	converted.edit.push_back({converted.intern(input), converted.intern("eu07 -eu07m convert"), {}});
 	if (auto const problems{validate(converted)}; false == problems.empty()) {
 		for (auto const &problem : problems)
 			std::cerr << std::format("the converted model is invalid: {}\n", problem);
@@ -502,7 +502,7 @@ int command_convert(int const Argc, char *Argv[]) {
 
 int command_read(int const Argc, char *Argv[], bool const Dump) {
 	if (Argc < 4) {
-		std::cerr << std::format("usage: -e4d {} <model.e4d>\n", Dump ? "dump" : "validate");
+		std::cerr << std::format("usage: -eu07m {} <model.eu07m>\n", Dump ? "dump" : "validate");
 		return 2;
 	}
 	auto const file{read_whole_file(Argv[3])};
@@ -539,8 +539,8 @@ int run_command_line(int const Argc, char *Argv[]) {
 		return command_read(Argc, Argv, false);
 	if (command == "diff")
 		return command_diff(Argc, Argv);
-	std::cerr << "usage: -e4d convert|dump|validate|diff ...\n";
+	std::cerr << "usage: -eu07m convert|dump|validate|diff ...\n";
 	return 2;
 }
 
-} // namespace e4d
+} // namespace eu07m
