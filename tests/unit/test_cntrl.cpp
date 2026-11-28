@@ -5,7 +5,7 @@
 using test::definition;
 using test::vehicle;
 
-// the Cntrl. section of the vehicle definition, as read by TMoverParameters::LoadFIZ_Cntrl()
+// the Cntrl. section of the vehicle definition, as read by physics::Vehicle::LoadFIZ_Cntrl()
 
 TEST_CASE("cntrl: the brake delays of the settings come from BDelay1 to BDelay4") {
 	vehicle wagon{definition::load("wagon").set("Cntrl", "BDelay1", 10.0).set("Cntrl", "BDelay2", 20.0).set("Cntrl", "BDelay3", 30.0).set("Cntrl", "BDelay4", 40.0)};
@@ -41,7 +41,7 @@ TEST_CASE("cntrl: the relays of a multiple unit start on their own, of other veh
 namespace {
 
 // the first position of the master controller after Position without the starting resistors in the circuit
-int resistance_free_position(TMoverParameters const &Vehicle, int Position = 0) {
+int resistance_free_position(physics::Vehicle const &Vehicle, int Position = 0) {
 	for (auto position{Position + 1}; position <= Vehicle.MainCtrlPosNo; ++position) {
 		if (Vehicle.RList[position].R < 0.01) {
 			return position;
@@ -65,7 +65,7 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 		vehicle locked{definition::fiz(path).set("Cntrl", "ScndCtrlResistiveLock", "Yes"), 0.0, "test", 1};
 		REQUIRE(locked->ScndCtrlResistiveLock);
 		REQUIRE(locked->ScndCtrlPosNo > 0);
-		auto const resistancefree{resistance_free_position(locked.mover())};
+		auto const resistancefree{resistance_free_position(locked.physics())};
 		REQUIRE(resistancefree > 1);
 		if (resistancefree <= 1) {
 			continue; // not reached, the REQUIRE above ends the test; tells the static analysis the index below is in range
@@ -88,7 +88,7 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 			}
 		}
 		SUBCASE("every resistance-free position") {
-			for (auto position{resistancefree}; position > 0; position = resistance_free_position(locked.mover(), position)) {
+			for (auto position{resistancefree}; position > 0; position = resistance_free_position(locked.physics(), position)) {
 				CAPTURE(position);
 				controllers_at(locked, position);
 				CHECK_FALSE(locked->IsScndCtrlLockedByMainCtrl());
@@ -142,7 +142,7 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 		SUBCASE("the master controller moved up from a shunt step onto a resistive position drops the shunt") {
 			// the last series position, followed by the resistive parallel ones
 			auto lastseries{0};
-			for (auto position{resistancefree}; position > 0 && position < locked->MainCtrlPosNo; position = resistance_free_position(locked.mover(), position)) {
+			for (auto position{resistancefree}; position > 0 && position < locked->MainCtrlPosNo; position = resistance_free_position(locked.physics(), position)) {
 				if (locked->RList[position + 1].R >= 0.01) {
 					lastseries = position;
 					break;

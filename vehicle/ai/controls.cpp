@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -59,23 +59,23 @@ TController::increase_train_brake() {
     d = pVehicles[0]; // pojazd na czele składu
     while (d)
     { // przeliczanie dodatkowego potrzebnego spadku ciśnienia
-        if( ( d->MoverParameters->Hamulec->GetBrakeStatus() & b_dmg ) == 0 ) {
-            pos_corr -= ( std::min( 5.0, d->MoverParameters->Hamulec->GetCRP() ) - 5.0 ) * d->MoverParameters->TotalMass;
+        if( ( d->physics->Hamulec->GetBrakeStatus() & b_dmg ) == 0 ) {
+            pos_corr -= ( std::min( 5.0, d->physics->Hamulec->GetCRP() ) - 5.0 ) * d->physics->TotalMass;
         }
         d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
     }
     pos_corr = pos_corr / fMass * 2.5;
 
-    if (mvOccupied->BrakeHandle == TBrakeHandle::FV4a)
+    if (occupied->BrakeHandle == TBrakeHandle::FV4a)
     {
-        pos_corr += mvOccupied->Handle->GetCP()*0.2;
+        pos_corr += occupied->Handle->GetCP()*0.2;
 
     }
-    if( double const deltaAcc = -AccDesired*BrakeAccFactor() - (fBrake_a0[0] + 4.0 * (/*GBH mvOccupied->BrakeCtrlPosR*/BrakeCtrlPosition - 1 - pos_corr)*fBrake_a1[0]);
+    if( double const deltaAcc = -AccDesired*BrakeAccFactor() - (fBrake_a0[0] + 4.0 * (/*GBH occupied->BrakeCtrlPosR*/BrakeCtrlPosition - 1 - pos_corr)*fBrake_a1[0]);
         deltaAcc > brake_increase_margin() )
     {
-        if( /*GBH mvOccupied->BrakeCtrlPosR*/BrakeCtrlPosition < 0.1 ) {
-            auto const OK { /*mvOccupied->*/BrakeLevelAdd( BrakingInitialLevel ) }; //GBH
+        if( /*GBH occupied->BrakeCtrlPosR*/BrakeCtrlPosition < 0.1 ) {
+            auto const OK { /*occupied->*/BrakeLevelAdd( BrakingInitialLevel ) }; //GBH
             // HACK: stronger braking to overcome SA134 engine behaviour
             if( is_dmu()
              && VelNext == 0.0
@@ -87,27 +87,27 @@ TController::increase_train_brake() {
             }
             return OK;
         }
-        auto const OK { /*mvOccupied->*/BrakeLevelAdd( BrakingLevelIncrease ) }; //GBH
+        auto const OK { /*occupied->*/BrakeLevelAdd( BrakingLevelIncrease ) }; //GBH
         // brake harder if the acceleration is much higher than desired
         /*if( ( deltaAcc > 2 * fBrake_a1[ 0 ] )
-         && ( mvOccupied->BrakeCtrlPosR + BrakingLevelIncrease <= 5.0 ) ) {
-            mvOccupied->BrakeLevelAdd( BrakingLevelIncrease );
+         && ( occupied->BrakeCtrlPosR + BrakingLevelIncrease <= 5.0 ) ) {
+            occupied->BrakeLevelAdd( BrakingLevelIncrease );
         }  GBH */
         if( deltaAcc > 2 * fBrake_a1[0]
          && BrakeCtrlPosition + BrakingLevelIncrease <= 5.0 ) {
-            /*mvOccupied->*/BrakeLevelAdd( BrakingLevelIncrease );
+            /*occupied->*/BrakeLevelAdd( BrakingLevelIncrease );
         }
         return OK;
     }
     if( BrakeCtrlPosition > 0.0
      && AccDesired < 0.0 // only while braking is asked for, not when called for a train slipping back while starting
      && ( fBrakeHeldTime > (
-             mvOccupied->BrakeDelayFlag > bdelay_G ?
-                 mvOccupied->BrakeDelay[ 1 ] :
-                 mvOccupied->BrakeDelay[ 3 ] )
+             occupied->BrakeDelayFlag > bdelay_G ?
+                 occupied->BrakeDelay[ 1 ] :
+                 occupied->BrakeDelay[ 3 ] )
        // a train falling further behind needs no full fill time to be seen not to get enough
        || ( ( fShortfall > 0.02 )
-         && ( fBrakeHeldTime > brake_response_horizon( mvOccupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) ) {
+         && ( fBrakeHeldTime > brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) ) {
         // the table says the present position is enough, but the brake has had its full fill
         // time since the handle last moved and the train is still not slowing down as asked:
         // believe the train rather than the table
@@ -125,34 +125,34 @@ bool TController::IncBrake()
             BrakeSystem };
     switch( bs ) {
         case TBrakeSystem::Individual: {
-            if( mvOccupied->LocalBrake == TLocalBrake::ManualBrake ) {
-                OK = mvOccupied->IncManualBrakeLevel( 1 + static_cast<int>( std::floor( 0.5 + std::fabs( AccDesired ) ) ) );
+            if( occupied->LocalBrake == TLocalBrake::ManualBrake ) {
+                OK = occupied->IncManualBrakeLevel( 1 + static_cast<int>( std::floor( 0.5 + std::fabs( AccDesired ) ) ) );
             }
             else {
-                OK = mvOccupied->IncLocalBrakeLevel( std::floor( 1.5 + std::abs( AccDesired ) ) );
+                OK = occupied->IncLocalBrakeLevel( std::floor( 1.5 + std::abs( AccDesired ) ) );
             }
             break;
         }
         case TBrakeSystem::Pneumatic: {
-			if (bs != mvOccupied->BrakeSystem)
+			if (bs != occupied->BrakeSystem)
 			{
-				while (mvOccupied->BrakeOpModeFlag > bom_PN)
+				while (occupied->BrakeOpModeFlag > bom_PN)
 				{
-					mvOccupied->BrakeOpModeFlag >>= 1;
+					occupied->BrakeOpModeFlag >>= 1;
 				}
 			}
             // NOTE: can't perform just test whether connected vehicle == nullptr, due to virtual couplers formed with nearby vehicles
             auto standalone { true };
-            if( mvOccupied->TrainType == train_type::et41
-             || mvOccupied->TrainType == train_type::et42 ) {
+            if( occupied->TrainType == train_type::et41
+             || occupied->TrainType == train_type::et42 ) {
                 // NOTE: we're doing simplified checks full of presuptions here.
                 // they'll break if someone does strange thing like turning around the second unit
-                if( mvOccupied->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::permanent
-                 && mvOccupied->Couplers[VehicleEnd::rear].Connected->Couplers[VehicleEnd::rear].Connected != nullptr ) {
+                if( occupied->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::permanent
+                 && occupied->Couplers[VehicleEnd::rear].Connected->Couplers[VehicleEnd::rear].Connected != nullptr ) {
                     standalone = false;
                 }
-                if( mvOccupied->Couplers[VehicleEnd::front].CouplingFlag & Coupling::permanent
-                 && mvOccupied->Couplers[VehicleEnd::front].Connected->Couplers[VehicleEnd::front].Connected != nullptr ) {
+                if( occupied->Couplers[VehicleEnd::front].CouplingFlag & Coupling::permanent
+                 && occupied->Couplers[VehicleEnd::front].Connected->Couplers[VehicleEnd::front].Connected != nullptr ) {
                     standalone = false;
                 }
             }
@@ -161,15 +161,15 @@ bool TController::IncBrake()
                 standalone = false;
             }
             else if( OrderCurrentGet().HasAny(DriverOrder::looseShunt)
-                  && mvOccupied->Vel - VelDesired < fVelPlus + fVelMinus ) {
+                  && occupied->Vel - VelDesired < fVelPlus + fVelMinus ) {
                 // try to reduce train brake use in loose shunting mode
                 standalone = true;
             }
             else {
 /*
                 standalone =
-                    ( ( mvOccupied->Couplers[ 0 ].CouplingFlag.Empty() )
-                   && ( mvOccupied->Couplers[ 1 ].CouplingFlag.Empty() ) );
+                    ( ( occupied->Couplers[ 0 ].CouplingFlag.Empty() )
+                   && ( occupied->Couplers[ 1 ].CouplingFlag.Empty() ) );
 */
                 if( pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] ) {
                     // more detailed version, will use manual braking also for coupled sets of controlled vehicles
@@ -179,10 +179,10 @@ bool TController::IncBrake()
                         // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
                         // TODO: add easier ways to access front/rear coupler taking into account vehicle's direction
                         standalone =
-                            (vehicle->MoverParameters->Couplers[VehicleEnd::front].Connected == nullptr ||
-					                  (vehicle->MoverParameters->Couplers[VehicleEnd::front].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[VehicleEnd::front].Connected->Power > 1)) &&
-					                 (vehicle->MoverParameters->Couplers[VehicleEnd::rear].Connected == nullptr ||
-					                  (vehicle->MoverParameters->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[VehicleEnd::rear].Connected->Power > 1));
+                            (vehicle->physics->Couplers[VehicleEnd::front].Connected == nullptr ||
+					                  (vehicle->physics->Couplers[VehicleEnd::front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[VehicleEnd::front].Connected->Power > 1)) &&
+					                 (vehicle->physics->Couplers[VehicleEnd::rear].Connected == nullptr ||
+					                  (vehicle->physics->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::control && vehicle->physics->Couplers[VehicleEnd::rear].Connected->Power > 1));
                         vehicle = vehicle->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
                     }
                 }
@@ -195,14 +195,14 @@ bool TController::IncBrake()
                     OK = IncBrakeEIM();
                 }
                 else {
-                    OK = mvOccupied->IncLocalBrakeLevel(
+                    OK = occupied->IncLocalBrakeLevel(
                         1 + static_cast<int>( std::floor( 0.5 + std::fabs( AccDesired ) ) ) ); // hamowanie lokalnym bo luzem jedzie
                 }
             }
             else {
-                if( /*GBH mvOccupied->BrakeCtrlPos*/ BrakeCtrlPosition + 1 == gbh_MAX ) {
+                if( /*GBH occupied->BrakeCtrlPos*/ BrakeCtrlPosition + 1 == gbh_MAX ) {
 					if (AccDesired < -1.5) // hamowanie nagle
-						OK = /*mvOccupied->*/BrakeLevelAdd(1.0); //GBH
+						OK = /*occupied->*/BrakeLevelAdd(1.0); //GBH
                     else
                         OK = false;
                 }
@@ -210,48 +210,48 @@ bool TController::IncBrake()
                     OK = increase_train_brake();
                 }
             }
-            if( /*GBH mvOccupied->BrakeCtrlPos*/
-		        /*GBH mvOccupied->BrakeCtrlPos*/ BrakeCtrlPosition > 0 && mvOccupied->Hamulec->Releaser() ) {
-			    mvOccupied->BrakeReleaser(0);
+            if( /*GBH occupied->BrakeCtrlPos*/
+		        /*GBH occupied->BrakeCtrlPos*/ BrakeCtrlPosition > 0 && occupied->Hamulec->Releaser() ) {
+			    occupied->BrakeReleaser(0);
 		    }
             break;
         }
         case TBrakeSystem::ElectroPneumatic: {
-            while( mvOccupied->BrakeOpModeFlag << 1 <= mvOccupied->BrakeOpModes ) {
-                mvOccupied->BrakeOpModeFlag <<= 1;
+            while( occupied->BrakeOpModeFlag << 1 <= occupied->BrakeOpModes ) {
+                occupied->BrakeOpModeFlag <<= 1;
             }
-            if( mvOccupied->EngineType == TEngineType::ElectricInductionMotor ) {
-				if (mvOccupied->BrakeHandle == TBrakeHandle::MHZ_EN57) {
-					if (mvOccupied->BrakeCtrlPos < mvOccupied->Handle->GetPos(bh_FB))
-						OK = mvOccupied->BrakeLevelAdd(1.0);
+            if( occupied->EngineType == TEngineType::ElectricInductionMotor ) {
+				if (occupied->BrakeHandle == TBrakeHandle::MHZ_EN57) {
+					if (occupied->BrakeCtrlPos < occupied->Handle->GetPos(bh_FB))
+						OK = occupied->BrakeLevelAdd(1.0);
 				}
 				else {
 					OK = IncBrakeEIM();
 				}
             }
-            else if( mvOccupied->Handle->TimeEP == false ) {
-                auto const initialbrakeposition { mvOccupied->fBrakeCtrlPos };
-                auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], mvOccupied->MED_amax ) };
-                mvOccupied->BrakeLevelSet(
+            else if( occupied->Handle->TimeEP == false ) {
+                auto const initialbrakeposition { occupied->fBrakeCtrlPos };
+                auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], occupied->MED_amax ) };
+                occupied->BrakeLevelSet(
                     std::lerp(
-                        mvOccupied->Handle->GetPos( bh_EPR ),
-                        mvOccupied->Handle->GetPos( bh_EPB ),
-                        std::clamp( -AccDesired / AccMax * mvOccupied->AIHintLocalBrakeAccFactor, 0.0, 1.0 ) ) );
-                OK = mvOccupied->fBrakeCtrlPos != initialbrakeposition;
+                        occupied->Handle->GetPos( bh_EPR ),
+                        occupied->Handle->GetPos( bh_EPB ),
+                        std::clamp( -AccDesired / AccMax * occupied->AIHintLocalBrakeAccFactor, 0.0, 1.0 ) ) );
+                OK = occupied->fBrakeCtrlPos != initialbrakeposition;
             }
-            else if( mvOccupied->fBrakeCtrlPos != mvOccupied->Handle->GetPos( bh_EPB ) ) {
-                mvOccupied->BrakeLevelSet( mvOccupied->Handle->GetPos( bh_EPB ) );
-                if( mvOccupied->Handle->GetPos( bh_EPR ) - mvOccupied->Handle->GetPos( bh_EPN ) < 0.1 )
-                    mvOccupied->SwitchEPBrake( 1 ); // to nie chce działać
+            else if( occupied->fBrakeCtrlPos != occupied->Handle->GetPos( bh_EPB ) ) {
+                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_EPB ) );
+                if( occupied->Handle->GetPos( bh_EPR ) - occupied->Handle->GetPos( bh_EPN ) < 0.1 )
+                    occupied->SwitchEPBrake( 1 ); // to nie chce działać
                 OK = true;
             }
-            else if( ( mvOccupied->Handle->GetPos( bh_EPR ) - mvOccupied->Handle->GetPos( bh_EPN ) < 0.1 )
-                  && ( mvOccupied->EpForce <= 0.0 )
-                  && ( mvOccupied->EPBrakeControlPowered() ) ) {
+            else if( ( occupied->Handle->GetPos( bh_EPR ) - occupied->Handle->GetPos( bh_EPN ) < 0.1 )
+                  && ( occupied->EpForce <= 0.0 )
+                  && ( occupied->EPBrakeControlPowered() ) ) {
                 // the handle already in the EP brake position, but the EP brake dropped out with the control's
                 // supply (e.g. the EP fuse off in the running brake test): switch it on again
-                mvOccupied->SwitchEPBrake( 1 );
-                OK = ( mvOccupied->EpForce > 0.0 );
+                occupied->SwitchEPBrake( 1 );
+                OK = ( occupied->EpForce > 0.0 );
             }
             else
                 OK = false;
@@ -265,44 +265,44 @@ bool TController::IncBrake()
 bool TController::IncBrakeEIM()
 { // zwiększenie hamowania
 	bool OK = false;
-	switch (mvOccupied->EIMCtrlType)
+	switch (occupied->EIMCtrlType)
 	{
         case 0: {
-            if( mvOccupied->MED_amax != 9.81 ) {
-                auto const maxpos{mvOccupied->EIMCtrlEmergency ? 0.9 : 1.0 };
+            if( occupied->MED_amax != 9.81 ) {
+                auto const maxpos{occupied->EIMCtrlEmergency ? 0.9 : 1.0 };
                 auto const brakelimit{ -2.2 * AccDesired / fMedAmax - 1.0}; //additional limit when hinted is too low
-				auto const brakehinted{ -1.0 * mvOccupied->AIHintLocalBrakeAccFactor * AccDesired / fMedAmax }; //preffered by AI
+				auto const brakehinted{ -1.0 * occupied->AIHintLocalBrakeAccFactor * AccDesired / fMedAmax }; //preffered by AI
                 auto const brakeposition{ maxpos * std::clamp(std::max(brakelimit, brakehinted), 0.0, 1.0)};
-                OK = brakeposition != mvOccupied->LocalBrakePosA;
-                mvOccupied->LocalBrakePosA = brakeposition;
+                OK = brakeposition != occupied->LocalBrakePosA;
+                occupied->LocalBrakePosA = brakeposition;
             }
             else {
-                OK = mvOccupied->IncLocalBrakeLevel( 1 );
+                OK = occupied->IncLocalBrakeLevel( 1 );
             }
             break;
         }
         case 1: {
-            OK = mvOccupied->MainCtrlPos > 0;
+            OK = occupied->MainCtrlPos > 0;
             if( OK )
-                mvOccupied->MainCtrlPos = 0;
+                occupied->MainCtrlPos = 0;
             break;
         }
         case 2: {
             // the braking position, above the emergency brake one where the controller has it
-            auto const brakepos{1 + mvOccupied->EIMCtrlEmergencyPositions()};
-            OK = mvOccupied->MainCtrlPos > brakepos;
+            auto const brakepos{1 + occupied->EIMCtrlEmergencyPositions()};
+            OK = occupied->MainCtrlPos > brakepos;
             if( OK )
-                mvOccupied->MainCtrlPos = brakepos;
+                occupied->MainCtrlPos = brakepos;
             break;
         }
         case 3: {
-            if( mvOccupied->UniCtrlIntegratedLocalBrakeCtrl ) {
-                OK = mvOccupied->MainCtrlPos > 0;
+            if( occupied->UniCtrlIntegratedLocalBrakeCtrl ) {
+                OK = occupied->MainCtrlPos > 0;
                 if( OK )
-                    mvOccupied->MainCtrlPos = 0;
+                    occupied->MainCtrlPos = 0;
             }
             else {
-                OK = mvOccupied->IncLocalBrakeLevel( 1 );
+                OK = occupied->IncLocalBrakeLevel( 1 );
             }
             break;
         }
@@ -324,7 +324,7 @@ bool TController::DecBrake() {
     switch( bs ) {
         case TBrakeSystem::Individual: {
             auto const positionchange { 1 + std::floor( 0.5 + std::abs( AccDesired ) ) };
-            OK = mvOccupied->LocalBrake == TLocalBrake::ManualBrake ? mvOccupied->DecManualBrakeLevel(positionchange) : mvOccupied->DecLocalBrakeLevel(positionchange);
+            OK = occupied->LocalBrake == TLocalBrake::ManualBrake ? occupied->DecManualBrakeLevel(positionchange) : occupied->DecLocalBrakeLevel(positionchange);
             break;
         }
         case TBrakeSystem::Pneumatic: {
@@ -347,72 +347,72 @@ bool TController::DecBrake() {
                 break;
             }
             if( brake_charge::holds_application(
-                    bBrakeChargeHold, IsConsistCharged, mvOccupied->Vel < EU07_AI_NOMOVEMENT, BrakeCtrlPosition ) ) {
+                    bBrakeChargeHold, IsConsistCharged, occupied->Vel < EU07_AI_NOMOVEMENT, BrakeCtrlPosition ) ) {
                 // the order to go came while the train still charges: released now, the wagons let go as their
                 // reservoirs fill and the train stands on a locomotive brake that doesn't hold it. the locomotive
                 // brake stays on with it
                 break;
             }
-		    if (deltaAcc < 0 && /*GBH mvOccupied->BrakeCtrlPosR*/ BrakeCtrlPosition > 0) {
-			    OK = /*mvOccupied->*/ BrakeLevelAdd(-0.25);
-			    // if ((deltaAcc < 5 * fBrake_a1[0]) && (mvOccupied->BrakeCtrlPosR >= 1.2))
-			    //	mvOccupied->BrakeLevelAdd(-1.0);
-			    /* if (mvOccupied->BrakeCtrlPosR < 0.74) GBH */
+		    if (deltaAcc < 0 && /*GBH occupied->BrakeCtrlPosR*/ BrakeCtrlPosition > 0) {
+			    OK = /*occupied->*/ BrakeLevelAdd(-0.25);
+			    // if ((deltaAcc < 5 * fBrake_a1[0]) && (occupied->BrakeCtrlPosR >= 1.2))
+			    //	occupied->BrakeLevelAdd(-1.0);
+			    /* if (occupied->BrakeCtrlPosR < 0.74) GBH */
 			    if (BrakeCtrlPosition < 0.74)
-				    /*mvOccupied->*/ BrakeLevelSet(gbh_RP);
+				    /*occupied->*/ BrakeLevelSet(gbh_RP);
 		    }
             // standing, the locomotive brake holds the train until its brakes are charged: off before, a train
             // released on a gradient rolls with no air to brake with. nor through DecBrakeEIM(), which takes it off
             // as well (the locomotive brake of a vehicle without the integrated handle)
             auto const holdlocomotive {
                 ( false == IsConsistCharged )
-             && ( mvOccupied->Vel < EU07_AI_NOMOVEMENT ) };
+             && ( occupied->Vel < EU07_AI_NOMOVEMENT ) };
             if( ( !OK ) && ( false == holdlocomotive ) ) {
-                OK = mvOccupied->DecLocalBrakeLevel(2);
+                OK = occupied->DecLocalBrakeLevel(2);
             }
             if( ( !OK ) && ( false == holdlocomotive ) ) {
 			    OK = DecBrakeEIM();
 		    }
     /*
     // NOTE: disabled, duplicate of AI's behaviour in UpdateSituation()
-            if (mvOccupied->PipePress < 3.0)
+            if (occupied->PipePress < 3.0)
                 Need_BrakeRelease = true;
     */
             break;
         }
         case TBrakeSystem::ElectroPneumatic: {
-            if( mvOccupied->EngineType == TEngineType::ElectricInductionMotor ) {
-                if( mvOccupied->BrakeHandle == TBrakeHandle::MHZ_EN57 ) {
-                    if( mvOccupied->BrakeCtrlPos > mvOccupied->Handle->GetPos( bh_RP ) ) {
-                        OK = mvOccupied->BrakeLevelAdd( -1.0 );
+            if( occupied->EngineType == TEngineType::ElectricInductionMotor ) {
+                if( occupied->BrakeHandle == TBrakeHandle::MHZ_EN57 ) {
+                    if( occupied->BrakeCtrlPos > occupied->Handle->GetPos( bh_RP ) ) {
+                        OK = occupied->BrakeLevelAdd( -1.0 );
                     }
                 }
                 else {
                     OK = DecBrakeEIM();
                 }
             }
-            else if( mvOccupied->Handle->TimeEP == false ) {
-                auto const initialbrakeposition { mvOccupied->fBrakeCtrlPos };
-                auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], mvOccupied->MED_amax ) };
-                mvOccupied->BrakeLevelSet(
+            else if( occupied->Handle->TimeEP == false ) {
+                auto const initialbrakeposition { occupied->fBrakeCtrlPos };
+                auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], occupied->MED_amax ) };
+                occupied->BrakeLevelSet(
                     std::lerp(
-                        mvOccupied->Handle->GetPos( bh_EPR ),
-                        mvOccupied->Handle->GetPos( bh_EPB ),
-                        std::clamp( -AccDesired / AccMax * mvOccupied->AIHintLocalBrakeAccFactor, 0.0, 1.0 ) ) );
-                OK = mvOccupied->fBrakeCtrlPos != initialbrakeposition;
+                        occupied->Handle->GetPos( bh_EPR ),
+                        occupied->Handle->GetPos( bh_EPB ),
+                        std::clamp( -AccDesired / AccMax * occupied->AIHintLocalBrakeAccFactor, 0.0, 1.0 ) ) );
+                OK = occupied->fBrakeCtrlPos != initialbrakeposition;
             }
             else {
 				OK = false;
-				if (mvOccupied->fBrakeCtrlPos != mvOccupied->Handle->GetPos(bh_EPR)) {
-					mvOccupied->BrakeLevelSet(mvOccupied->Handle->GetPos(bh_EPR));
+				if (occupied->fBrakeCtrlPos != occupied->Handle->GetPos(bh_EPR)) {
+					occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_EPR));
 					OK = true;
 				}
-				if (mvOccupied->Handle->GetPos(bh_EPR) - mvOccupied->Handle->GetPos(bh_EPN) < 0.1) {
-					OK = OK || mvOccupied->SwitchEPBrake(1);
+				if (occupied->Handle->GetPos(bh_EPR) - occupied->Handle->GetPos(bh_EPN) < 0.1) {
+					OK = OK || occupied->SwitchEPBrake(1);
 				}
             }
             if( !OK ) {
-                OK = mvOccupied->DecLocalBrakeLevel( 2 );
+                OK = occupied->DecLocalBrakeLevel( 2 );
             }
             break;
         }
@@ -425,62 +425,62 @@ bool TController::DecBrake() {
 
 void TController::LapBrake() {
 
-    if( mvOccupied->Handle->TimeEP ) {
-        if( mvOccupied->Handle->GetPos( bh_EPR ) - mvOccupied->Handle->GetPos( bh_EPN ) < 0.1 ) {
-            mvOccupied->SwitchEPBrake( 0 );
+    if( occupied->Handle->TimeEP ) {
+        if( occupied->Handle->GetPos( bh_EPR ) - occupied->Handle->GetPos( bh_EPN ) < 0.1 ) {
+            occupied->SwitchEPBrake( 0 );
         }
         else {
-            mvOccupied->BrakeLevelSet( mvOccupied->Handle->GetPos( bh_EPN ) );
+            occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_EPN ) );
         }
     }
 }
 
 void TController::ZeroLocalBrake() {
 
-    if( mvOccupied->UniCtrlIntegratedLocalBrakeCtrl ) {
+    if( occupied->UniCtrlIntegratedLocalBrakeCtrl ) {
         while( DecBrakeEIM() ) {
             ;
         }
     }
     else {
-        mvOccupied->DecLocalBrakeLevel( LocalBrakePosNo );
+        occupied->DecLocalBrakeLevel( LocalBrakePosNo );
     }
 }
 
 bool TController::DecBrakeEIM()
 { // zmniejszenie siły hamowania
 	bool OK = false;
-	switch (mvOccupied->EIMCtrlType)
+	switch (occupied->EIMCtrlType)
 	{
         case 0: {
-            if( mvOccupied->MED_amax != 9.81 ) {
-                auto const desiredacceleration { ( mvOccupied->Vel > EU07_AI_NOMOVEMENT ? AccDesired : std::max( 0.0, AccDesired ) ) };
-                auto const brakeposition { std::clamp( -1.0 * mvOccupied->AIHintLocalBrakeAccFactor * desiredacceleration / mvOccupied->MED_amax, 0.0, 1.0 ) };
-                OK = brakeposition != mvOccupied->LocalBrakePosA;
-                mvOccupied->LocalBrakePosA = brakeposition;
+            if( occupied->MED_amax != 9.81 ) {
+                auto const desiredacceleration { ( occupied->Vel > EU07_AI_NOMOVEMENT ? AccDesired : std::max( 0.0, AccDesired ) ) };
+                auto const brakeposition { std::clamp( -1.0 * occupied->AIHintLocalBrakeAccFactor * desiredacceleration / occupied->MED_amax, 0.0, 1.0 ) };
+                OK = brakeposition != occupied->LocalBrakePosA;
+                occupied->LocalBrakePosA = brakeposition;
             }
             else {
-                OK = mvOccupied->DecLocalBrakeLevel( 1 );
+                OK = occupied->DecLocalBrakeLevel( 1 );
             }
             break;
         }
         case 1: {
-            OK = mvOccupied->MainCtrlPos < 2;
+            OK = occupied->MainCtrlPos < 2;
             if( OK )
-                mvOccupied->MainCtrlPos = 2;
+                occupied->MainCtrlPos = 2;
             break;
         }
         case 2: {
-            auto const neutralpos{mvOccupied->MainCtrlNoPowerPos()};
-            OK = mvOccupied->MainCtrlPos < neutralpos;
+            auto const neutralpos{occupied->MainCtrlNoPowerPos()};
+            OK = occupied->MainCtrlPos < neutralpos;
             if( OK )
-                mvOccupied->MainCtrlPos = neutralpos;
+                occupied->MainCtrlPos = neutralpos;
             break;
         }
         case 3: {
-            OK = mvOccupied->MainCtrlPos < mvOccupied->MainCtrlMaxDirChangePos;
+            OK = occupied->MainCtrlPos < occupied->MainCtrlMaxDirChangePos;
             if( OK )
-                mvOccupied->MainCtrlPos = mvOccupied->MainCtrlMaxDirChangePos;
+                occupied->MainCtrlPos = occupied->MainCtrlMaxDirChangePos;
             break;
         }
     }
@@ -490,14 +490,14 @@ bool TController::DecBrakeEIM()
 bool TController::IncSpeed()
 { // zwiększenie prędkości; zwraca false, jeśli dalej się nie da zwiększać
     auto OK { false };
-    switch (mvOccupied->EngineType)
+    switch (occupied->EngineType)
     {
     case TEngineType::None: // McZapkie-041003: wagon sterowniczy
         if (mvControlling->MainCtrlPosNo > 0) // jeśli ma czym kręcić
             drivingFlags.incSpeed = true; // ustawienie flagi jazdy
         return false;
     case TEngineType::ElectricSeriesMotor:
-        if (mvPantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector) // jeśli pantografujący
+        if (pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector) // jeśli pantografujący
         {
             if (fOverhead2 >= 0.0) // a jazda bezprądowa ustawiana eventami (albo opuszczenie)
                 return false; // to nici z ruszania
@@ -512,7 +512,7 @@ bool TController::IncSpeed()
 			// youBy polecił dodać 2012-09-08 v367
 			// na pozycji 0 przejdzie, a na pozostałych będzie czekać, aż się załączą liniowe (zgaśnie DelayCtrlFlag)
 			auto const usehighoverloadrelaythreshold{mvControlling->TrainType != train_type::et42 // ET42 uses these variables for different purpose. TODO: fix this
-			                                         && mvControlling->ImaxHi > mvControlling->ImaxLo && mvOccupied->Vel < (mvControlling->IsMotorOverloadRelayHighThresholdOn() ? 30.0 : 20.0) &&
+			                                         && mvControlling->ImaxHi > mvControlling->ImaxLo && occupied->Vel < (mvControlling->IsMotorOverloadRelayHighThresholdOn() ? 30.0 : 20.0) &&
 			                                         iVehicles - ControlledEnginesCount > 0
 			                                         //                     && ( std::fabs( mvControlling->Im ) > 0.85 * mvControlling->Imax )
 			                                         && mvControlling->Imax * mvControlling->EngineVoltage * ControlledEnginesCount /
@@ -528,17 +528,17 @@ bool TController::IncSpeed()
 			auto const sufficientacceleration{AbsAccS >= (IsHeavyCargoTrain ? 0.03 : IsCargoTrain ? 0.06 : 0.09)};
 			auto const seriesmodefieldshunting{mvControlling->ScndCtrlPos > 0 && mvControlling->RList[mvControlling->MainCtrlPos].Bn == 1};
 			auto const parallelmodefieldshunting{mvControlling->ScndCtrlPos > 0 && mvControlling->RList[mvControlling->MainCtrlPos].Bn > 1};
-			auto const minvoltage{(mvPantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? mvPantographUnit->EnginePowerSource.CollectorParameters.MinV : 0.0)};
-			auto const maxvoltage{(mvPantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? mvPantographUnit->EnginePowerSource.CollectorParameters.MaxV : 0.0)};
+			auto const minvoltage{(pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? pantographUnit->EnginePowerSource.CollectorParameters.MinV : 0.0)};
+			auto const maxvoltage{(pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? pantographUnit->EnginePowerSource.CollectorParameters.MaxV : 0.0)};
 			auto const seriesmodevoltage{std::lerp(minvoltage, maxvoltage, IsHeavyCargoTrain ? 0.35 : 0.40)};
 			auto const useseriesmode = mvControlling->Imax > mvControlling->ImaxLo || true == usehighoverloadrelaythreshold || fVoltage < seriesmodevoltage ||
 			                           (true == sufficientacceleration && true == sufficienttractionforce &&
-			                            mvOccupied->Vel <= (IsCargoTrain ? 40 : 30) + (seriesmodefieldshunting ? 5 : 0) - (fAccGravity < -0.025 ? 10 : 0));
+			                            occupied->Vel <= (IsCargoTrain ? 40 : 30) + (seriesmodefieldshunting ? 5 : 0) - (fAccGravity < -0.025 ? 10 : 0));
 			// when not in series mode use the first available parallel mode configuration until 50/60 km/h for passenger/cargo train
 			// (if there's only one parallel mode configuration it'll be used regardless of current speed)
 			auto const usefieldshunting = mvControlling->StLinFlag && mvControlling->RList[mvControlling->MainCtrlPos].R < 0.01 && false == mvControlling->IsScndCtrlLockedByMainCtrl() &&
 			                              (useseriesmode ? mvControlling->RList[mvControlling->MainCtrlPos].Bn == 1 :
-			                               true == sufficientacceleration && true == sufficienttractionforce && mvOccupied->Vel <= (IsCargoTrain ? 60 : 50) + (parallelmodefieldshunting ? 5 : 0) ?
+			                               true == sufficientacceleration && true == sufficienttractionforce && occupied->Vel <= (IsCargoTrain ? 60 : 50) + (parallelmodefieldshunting ? 5 : 0) ?
 			                                               mvControlling->RList[mvControlling->MainCtrlPos].Bn > 1 :
 			                                               mvControlling->MainCtrlPos == mvControlling->MainCtrlPosNo);
 
@@ -655,7 +655,7 @@ bool TController::IncSpeed()
 		}
         break;
     case TEngineType::ElectricInductionMotor:
-        if( !IsAnyMotorOverloadRelayOpen && (Ready || drivingFlags.press || mvOccupied->ShuntMode) ) {
+        if( !IsAnyMotorOverloadRelayOpen && (Ready || drivingFlags.press || occupied->ShuntMode) ) {
 			//{(BrakePress<=0.01*MaxBrakePress)}
 			OK = IncSpeedEIM();
 			if (mvControlling->SpeedCtrl && mvControlling->Mains)
@@ -747,7 +747,7 @@ void TController::ZeroSpeed( bool const Enforce ) {
 bool TController::DecSpeed(bool force)
 { // zmniejszenie prędkości (ale nie hamowanie)
     bool OK = false; // domyślnie false, aby wyszło z pętli while
-    switch (mvOccupied->EngineType)
+    switch (occupied->EngineType)
     {
     case TEngineType::None: // McZapkie-041003: wagon sterowniczy
         drivingFlags.incSpeed = false; // usunięcie flagi jazdy
@@ -908,7 +908,7 @@ void TController::SpeedSet() {
 
     if( false == AIControllFlag ) { return; }
 
-    switch (mvOccupied->EngineType)
+    switch (occupied->EngineType)
     {
     case TEngineType::None: { // McZapkie-041003: wagon sterowniczy
         if (mvControlling->MainCtrlPosNo > 0)
@@ -930,8 +930,8 @@ void TController::SpeedSet() {
                 if( fActionTime < 0.0 ) { break; }
                 if( false == Ready )    { break; }
 
-                if( mvOccupied->DirActive > 0 ) {
-                    mvOccupied->DirectionForward(); //żeby EN57 jechały na drugiej nastawie
+                if( occupied->DirActive > 0 ) {
+                    occupied->DirectionForward(); //żeby EN57 jechały na drugiej nastawie
                 }
 
                 if( mvControlling->MainCtrlPos > 0
@@ -1013,7 +1013,7 @@ void TController::SpeedSet() {
 //            else // gdy nie jedzie ambitnie pod górę
             { // sprawdzenie, czy rozruch wysoki jest potrzebny
                 if( ( mvControlling->Imax > mvControlling->ImaxLo )
-                 && ( mvOccupied->Vel >= 30.0 ) ) { // jak się rozpędził
+                 && ( occupied->Vel >= 30.0 ) ) { // jak się rozpędził
 //                        if (fAccGravity > -0.02) // a i pochylenie mnijsze niż 2‰
                     mvControlling->CurrentSwitch( false ); // rozruch wysoki wyłącz
                 }
@@ -1097,7 +1097,7 @@ void TController::SpeedCntrl(double DesiredSpeed)
 		mvControlling->IncScndCtrl(1);
 		mvControlling->RunCommand(VehicleCommand::speedControl, DesiredSpeed, mvControlling->CabActive);
 	}
-	else if (mvControlling->ScndCtrlPosNo > 1 && !mvOccupied->SpeedCtrlTypeTime)
+	else if (mvControlling->ScndCtrlPosNo > 1 && !occupied->SpeedCtrlTypeTime)
 	{
 		int DesiredPos = 1 + mvControlling->ScndCtrlPosNo * ((DesiredSpeed - 1.0) / mvControlling->Vmax);
         while( mvControlling->ScndCtrlPos > DesiredPos && true == mvControlling->DecScndCtrl(1) ) { ; } // all work is done in the condition loop
@@ -1115,47 +1115,47 @@ void TController::SpeedCntrl(double DesiredSpeed)
 void TController::SetTimeControllers()
 {
     // TBD, TODO: rework this method to use hint system and regardless of driver type
-    if( false == AIControllFlag || 0 == mvOccupied->CabActive ) { return; }
+    if( false == AIControllFlag || 0 == occupied->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
     if( BrakeSystem == TBrakeSystem::Pneumatic || ForcePNBrake )
     {
-		if (mvOccupied->Handle->Time)
+		if (occupied->Handle->Time)
 		{
-            auto const pressuredifference { mvOccupied->Handle->GetCP() - ( mvOccupied->HighPipePress - BrakeCtrlPosition * 0.25*mvOccupied->DeltaPipePress ) };
+            auto const pressuredifference { occupied->Handle->GetCP() - ( occupied->HighPipePress - BrakeCtrlPosition * 0.25*occupied->DeltaPipePress ) };
 			if (BrakeCtrlPosition > 0 && pressuredifference > 0.05)
-				mvOccupied->BrakeLevelSet(mvOccupied->Handle->GetPos(bh_FB));
+				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_FB));
 			else if (BrakeCtrlPosition > 0 && pressuredifference < -0.05)
-				mvOccupied->BrakeLevelSet(mvOccupied->Handle->GetPos(bh_RP));
+				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_RP));
 			else if (BrakeCtrlPosition == 0)
-				mvOccupied->BrakeLevelSet(mvOccupied->Handle->GetPos(bh_RP));
+				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_RP));
 			else if (BrakeCtrlPosition == -1)
-				mvOccupied->BrakeLevelSet(mvOccupied->Handle->GetPos(bh_FS));
+				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_FS));
 			else if (BrakeCtrlPosition == -2)
-				mvOccupied->BrakeLevelSet(mvOccupied->Handle->GetPos(bh_NP));
+				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_NP));
 		}
-        if( mvOccupied->BrakeHandle == TBrakeHandle::FV4a ) {
-            mvOccupied->BrakeLevelSet( BrakeCtrlPosition );
+        if( occupied->BrakeHandle == TBrakeHandle::FV4a ) {
+            occupied->BrakeLevelSet( BrakeCtrlPosition );
         }
-        if( mvOccupied->BrakeHandle == TBrakeHandle::MHZ_K8P
-         || mvOccupied->BrakeHandle == TBrakeHandle::MHZ_EN57 ) {
+        if( occupied->BrakeHandle == TBrakeHandle::MHZ_K8P
+         || occupied->BrakeHandle == TBrakeHandle::MHZ_EN57 ) {
             if( BrakeCtrlPosition == 0 ) {
-                mvOccupied->BrakeLevelSet( mvOccupied->Handle->GetPos( bh_RP ) );
+                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_RP ) );
             }
             else if( BrakeCtrlPosition == -1 ) {
-                mvOccupied->BrakeLevelSet( mvOccupied->Handle->GetPos( bh_FS ) );
+                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_FS ) );
             }
             else if( BrakeCtrlPosition == -2 ) {
-                mvOccupied->BrakeLevelSet( mvOccupied->Handle->GetPos( bh_NP ) );
+                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_NP ) );
             }
             else if( BrakeCtrlPosition > 4.5 ) {
-                mvOccupied->BrakeLevelSet( 10 );
+                occupied->BrakeLevelSet( 10 );
             }
             else if( BrakeCtrlPosition > 3.70 ) {
-                mvOccupied->BrakeLevelSet( 9 );
+                occupied->BrakeLevelSet( 9 );
             }
             else {
-                mvOccupied->BrakeLevelSet( round( ( BrakeCtrlPosition * 0.4 - 0.1 ) / 0.15 ) );
+                occupied->BrakeLevelSet( round( ( BrakeCtrlPosition * 0.4 - 0.1 ) / 0.15 ) );
             }
 		}
 	}
@@ -1163,37 +1163,37 @@ void TController::SetTimeControllers()
 
 	//3. Check the type od EIMCtrlType
 /*
-	if (mvOccupied->EIMCtrlType > 0)
+	if (occupied->EIMCtrlType > 0)
 	{
-		if (mvOccupied->EIMCtrlType == 1) //traxx
+		if (occupied->EIMCtrlType == 1) //traxx
 		{
-			if (mvOccupied->LocalBrakePosA > 0.95) mvOccupied->MainCtrlPos = 0;
+			if (occupied->LocalBrakePosA > 0.95) occupied->MainCtrlPos = 0;
 		}
-		else if (mvOccupied->EIMCtrlType == 2) //elf
+		else if (occupied->EIMCtrlType == 2) //elf
 		{
-			if (mvOccupied->LocalBrakePosA > 0.95) mvOccupied->MainCtrlPos = 1;
+			if (occupied->LocalBrakePosA > 0.95) occupied->MainCtrlPos = 1;
 		}
 	}
 */
-    if( mvOccupied->UniCtrlIntegratedLocalBrakeCtrl
-     && mvOccupied->LocalBrakePosA > 0.95 ) {
+    if( occupied->UniCtrlIntegratedLocalBrakeCtrl
+     && occupied->LocalBrakePosA > 0.95 ) {
         while( IncBrakeEIM() ) { ; }
     }
 
 	//4. Check Speed Control System
-	if (mvOccupied->EngineType == TEngineType::ElectricInductionMotor && mvOccupied->ScndCtrlPosNo > 1 && mvOccupied->SpeedCtrlTypeTime)
+	if (occupied->EngineType == TEngineType::ElectricInductionMotor && occupied->ScndCtrlPosNo > 1 && occupied->SpeedCtrlTypeTime)
 	{
 		double SpeedCntrlVel =
 			ActualProximityDist > std::max(50.0, fMaxProximityDist) ?
 			VelDesired :
 			min_speed(VelDesired, VelNext);
 		SpeedCntrlVel = 10 * std::floor(SpeedCntrlVel*0.1);
-		if (mvOccupied->ScndCtrlPosNo == 4)
+		if (occupied->ScndCtrlPosNo == 4)
 		{
-			if (mvOccupied->NewSpeed + 0.1 < SpeedCntrlVel)
-				mvOccupied->ScndCtrlPos = 3;
-			if (mvOccupied->NewSpeed - 0.1 > SpeedCntrlVel)
-				mvOccupied->ScndCtrlPos = 1;
+			if (occupied->NewSpeed + 0.1 < SpeedCntrlVel)
+				occupied->ScndCtrlPos = 3;
+			if (occupied->NewSpeed - 0.1 > SpeedCntrlVel)
+				occupied->ScndCtrlPos = 1;
 		}
 	}
 	//5. Check Main Controller in Dizels
@@ -1254,7 +1254,7 @@ void TController::SetTimeControllers()
             while( mvControlling->MainCtrlPos < DesiredPos ) { mvControlling->IncMainCtrl( 1 ); }
 		}
 		if (BrakeCtrlPosition < 0.1) //jesli nie hamuje
-			mvOccupied->BrakeLevelSet(mvControlling->UniCtrlList[mvControlling->MainCtrlPos].mode); //zeby nie bruzdzilo machanie zespolonym
+			occupied->BrakeLevelSet(mvControlling->UniCtrlList[mvControlling->MainCtrlPos].mode); //zeby nie bruzdzilo machanie zespolonym
 	}
 	else
 	//5.2. Analog direct controller
@@ -1322,7 +1322,7 @@ void TController::SetTimeControllers()
 	}
 	//6.2. Setting buttons
 	for (int i = 0; i < 3; i++) {
-		mvOccupied->UniversalBrakeButton(i, UniversalBrakeButtons & mvOccupied->UniversalBrakeButtonFlag[i]);
+		occupied->UniversalBrakeButton(i, UniversalBrakeButtons & occupied->UniversalBrakeButtonFlag[i]);
 	}
 };
 
@@ -1332,38 +1332,38 @@ void TController::CheckTimeControllers()
     if( false == AIControllFlag || 0 == mvControlling->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
-    if( BrakeSystem == TBrakeSystem::ElectroPneumatic && mvOccupied->Handle->TimeEP && !ForcePNBrake )
+    if( BrakeSystem == TBrakeSystem::ElectroPneumatic && occupied->Handle->TimeEP && !ForcePNBrake )
     {
-		mvOccupied->BrakeLevelSet(mvOccupied->Handle->GetPos(bh_EPN));
+		occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_EPN));
 	}
-    if( ( BrakeSystem == TBrakeSystem::Pneumatic || ForcePNBrake ) && mvOccupied->Handle->Time )
+    if( ( BrakeSystem == TBrakeSystem::Pneumatic || ForcePNBrake ) && occupied->Handle->Time )
     {
 		if (BrakeCtrlPosition > 0)
-			mvOccupied->BrakeLevelSet(mvOccupied->Handle->GetPos(bh_MB));
+			occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_MB));
 		else
-			mvOccupied->BrakeLevelSet(mvOccupied->Handle->GetPos(bh_RP));
+			occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_RP));
 	}
 	//2. Check the type of Secondary Brake Handle
 
 	//3. Check the type od EIMCtrlType
-	if (mvOccupied->EIMCtrlType > 0)
+	if (occupied->EIMCtrlType > 0)
 	{
-		if (mvOccupied->EIMCtrlType == 1) //traxx
+		if (occupied->EIMCtrlType == 1) //traxx
 		{
-			if (mvOccupied->MainCtrlPos > 3) mvOccupied->MainCtrlPos = 5;
-			if (mvOccupied->MainCtrlPos < 3) mvOccupied->MainCtrlPos = 1;
+			if (occupied->MainCtrlPos > 3) occupied->MainCtrlPos = 5;
+			if (occupied->MainCtrlPos < 3) occupied->MainCtrlPos = 1;
 		}
-		else if (mvOccupied->EIMCtrlType == 2) //elf
+		else if (occupied->EIMCtrlType == 2) //elf
 		{
-			auto const emergencypositions{mvOccupied->EIMCtrlEmergencyPositions()};
-			if (mvOccupied->eimic > 0) mvOccupied->MainCtrlPos = 3 + emergencypositions;
-			if (mvOccupied->eimic < 0) mvOccupied->MainCtrlPos = 2 + emergencypositions;
+			auto const emergencypositions{occupied->EIMCtrlEmergencyPositions()};
+			if (occupied->eimic > 0) occupied->MainCtrlPos = 3 + emergencypositions;
+			if (occupied->eimic < 0) occupied->MainCtrlPos = 2 + emergencypositions;
 		}
 	}
 	//4. Check Speed Control System
-	if (mvOccupied->EngineType == TEngineType::ElectricInductionMotor && mvOccupied->ScndCtrlPosNo > 1 && mvOccupied->SpeedCtrlTypeTime && mvOccupied->ScndCtrlPosNo == 4)
+	if (occupied->EngineType == TEngineType::ElectricInductionMotor && occupied->ScndCtrlPosNo > 1 && occupied->SpeedCtrlTypeTime && occupied->ScndCtrlPosNo == 4)
 	{
-		mvOccupied->ScndCtrlPos = 2;
+		occupied->ScndCtrlPos = 2;
 	}
 
 	//5. Check Main Controller in Dizels
@@ -1384,7 +1384,7 @@ void TController::CheckTimeControllers()
 				while (mvControlling->MainCtrlPos > NeutralPos) mvControlling->DecMainCtrl(1);
 			if (DizelActualPercentage <= DizelPercentage_Speed && mvControlling->MainCtrlPos < NeutralPos)
 				while (mvControlling->MainCtrlPos < NeutralPos) mvControlling->IncMainCtrl(1);
-			mvOccupied->BrakeLevelSet(mvControlling->UniCtrlList[mvControlling->MainCtrlPos].mode); //zeby nie bruzdzilo machanie zespolonym
+			occupied->BrakeLevelSet(mvControlling->UniCtrlList[mvControlling->MainCtrlPos].mode); //zeby nie bruzdzilo machanie zespolonym
 		}
 	}
 };

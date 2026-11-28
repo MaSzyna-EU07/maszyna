@@ -269,8 +269,8 @@ namespace {
 
 // couples the facing ends of the two vehicles, as the scenery does
 void join(vehicle &First, VehicleEnd FirstEnd, vehicle &Second, VehicleEnd SecondEnd, CouplingSet const couplings = Coupling::coupler) {
-	REQUIRE(First->Attach(FirstEnd, SecondEnd, &Second.mover(), couplings, true, false));
-	REQUIRE(Second->Attach(SecondEnd, FirstEnd, &First.mover(), couplings, true, false));
+	REQUIRE(First->Attach(FirstEnd, SecondEnd, &Second.physics(), couplings, true, false));
+	REQUIRE(Second->Attach(SecondEnd, FirstEnd, &First.physics(), couplings, true, false));
 }
 
 // the wagon of data/wagon.json with the given play of its screw couplings
@@ -500,7 +500,7 @@ TEST_CASE("couplers: a broken coupler is repaired alone, with the one of the veh
 	CHECK_FALSE(second->AlarmChainFlag);
 	// repaired, not coupled: the vehicles are coupled again as usual
 	CHECK(second->Couplers[VehicleEnd::rear].CouplingFlag == Coupling::none);
-	CHECK(second->Attach(VehicleEnd::rear, VehicleEnd::front, &third.mover(), Coupling::coupler, true, false));
+	CHECK(second->Attach(VehicleEnd::rear, VehicleEnd::front, &third.physics(), Coupling::coupler, true, false));
 }
 
 TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehicle covered take the physical model") {

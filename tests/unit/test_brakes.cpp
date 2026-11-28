@@ -107,7 +107,7 @@ TEST_CASE("brakes: a dead EN57 hauled with the brake hose alone charges from the
 	train.add(definition::fiz("en57_v1/5bgaiii_led_spot"));
 	// a unit standing dead: no air anywhere, nothing in its main reservoir pipe
 	for (std::size_t i = 1; i < train.size(); ++i) {
-		auto &car{train[i].mover()};
+		auto &car{train[i].physics()};
 		REQUIRE(car.BrakeValve == TBrakeValve::EP2);
 		car.Hamulec->ForceEmptiness();
 		car.Pipe->CreatePress(0.0);
@@ -120,7 +120,7 @@ TEST_CASE("brakes: a dead EN57 hauled with the brake hose alone charges from the
 	train.run(900.0);
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		CAPTURE(i);
-		auto &car{train[i].mover()};
+		auto &car{train[i].physics()};
 		REQUIRE(car.ScndPipePress < 0.1); // no main reservoir pipe
 		CHECK(car.Hamulec->GetBRP() > 4.8);
 		CHECK(car.Hamulec->GetCRP() > 4.8);

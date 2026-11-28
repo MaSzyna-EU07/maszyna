@@ -107,12 +107,12 @@ Code that isn't otherwise touched keeps its names; renaming a member goes togeth
 scripts and the log read stays byte for byte the same whatever the C++ names are: the keywords of the `.fiz` and the scenery, the
 keys of the dictionaries of the Python screens, the texts of the log and of `STR(...)`.
 
-The vehicle code is in `physics/` (the physics of the vehicles: `mover.h` and `physics/components/*.cpp` by subsystem, `brakes.*`,
+The vehicle code is in `physics/` (the physics of the vehicles: `vehicle.h` with the class `physics::Vehicle`, and `physics/components/*.cpp` by subsystem, `brakes.*`,
 couplers, collisions, derailment) and `vehicle/` (the vehicle in the scenery, the cab, the AI). Keep it that way:
 
 - `physics/vehicletypes.h` holds the vocabulary the rest of the simulator passes around (vehicle ends, sides, couplings, lights,
-  sounds, the types of drive and brake). A header that only names these includes it, not `physics/mover.h`; a header that only
-  points at a `TMoverParameters` or a `TDynamicObject` declares it (`utilities/Classes.h`) and includes neither.
+  sounds, the types of drive and brake). A header that only names these includes it, not `physics/vehicle.h`; a header that only
+  points at a `physics::Vehicle` or a `TDynamicObject` declares it (`utilities/Classes.h`) and includes neither.
 - A state of several mutually exclusive values is an `enum class`, a set of independent conditions is named fields, not the bits of
   an `int`. Numbers of the formats (`.scn`, events, the network) are read into these where they come in and written where they go out.
 - The commands between the vehicles are `VehicleCommand` (`physics/vehiclecommand.h`); their text names only matter where a command

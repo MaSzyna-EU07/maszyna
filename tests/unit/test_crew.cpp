@@ -191,7 +191,7 @@ TEST_CASE("crew: a locomotive under power left by its driver stops and stays bra
 	consist train;
 	train.add(definition::fiz("4e_v1/4e"), 1);
 	get_under_way(train, 20, 30.0);
-	auto &eu07{train[0].mover()};
+	auto &eu07{train[0].physics()};
 	REQUIRE(train[0].speed() > 20.0);
 	REQUIRE(eu07.MainCtrlPos > 0);
 	REQUIRE(eu07.Mains);
@@ -227,7 +227,7 @@ TEST_CASE("crew: what the AI held is let go when the driver leaves") {
 	REQUIRE(cab->DepartureSignal);
 	REQUIRE(cab->SandDose);
 
-	crew::secure(cab.mover(), cab.mover());
+	crew::secure(cab.physics(), cab.physics());
 
 	CHECK(cab->WarningSignal == 0);
 	CHECK_FALSE(cab->DepartureSignal);
@@ -241,8 +241,8 @@ TEST_CASE("crew: a train left by its driver is braked through the whole of it") 
 	train.add(definition::fiz("11xa_v2/93a"));
 	train.add(definition::fiz("11xa_v2/93a"));
 	get_under_way(train, 20, 40.0);
-	auto &eu07{train[0].mover()};
-	auto &last{train[2].mover()};
+	auto &eu07{train[0].physics()};
+	auto &last{train[2].physics()};
 	REQUIRE(train[0].speed() > 15.0);
 	REQUIRE(last.BrakePress < 0.1);
 
@@ -263,7 +263,7 @@ TEST_CASE("crew: a standing locomotive left by its driver is braked too") {
 	auto driver{test::driving(train)};
 	REQUIRE(test::start_up(driver, line));
 	test::release_brakes(driver.cab);
-	auto &eu07{train[0].mover()};
+	auto &eu07{train[0].physics()};
 	// the cylinders of a locomotive started up cold take their time to empty
 	for (int i = 0; i < 180 && eu07.BrakePress >= 0.1; ++i) {
 		test::drive(driver, line, 1.0);
@@ -288,7 +288,7 @@ TEST_CASE("crew: the power an integrated handle asked for goes when the driver l
 	impuls->eimic = 0.8;
 	impuls->eimic_real = 0.8;
 
-	crew::secure(impuls.mover(), impuls.mover());
+	crew::secure(impuls.physics(), impuls.physics());
 
 	CHECK(impuls->MainCtrlPos == impuls->MainCtrlNoPowerPos());
 	CHECK(impuls->eimic == 0.0);
@@ -304,7 +304,7 @@ TEST_CASE("crew: a road vehicle left by its driver gets the brake the driver sto
 	REQUIRE(bus->LocalBrakePosA == 0.0);
 	bus->CabActivisation();
 
-	crew::secure(bus.mover(), bus.mover());
+	crew::secure(bus.physics(), bus.physics());
 
 	CHECK(bus->LocalBrakePosA == 1.0);
 	CHECK(bus->MainCtrlPos == bus->MainCtrlNoPowerPos());

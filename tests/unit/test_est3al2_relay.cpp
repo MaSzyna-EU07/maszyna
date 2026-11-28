@@ -68,7 +68,7 @@ times measure(int const Delay, int const Lever) {
 	if (wagon->BrakeDelayFlag != Delay) {
 		REQUIRE(wagon->BrakeDelaySwitch(Delay));
 	}
-	// an empty wagon starts with the lever at empty (TMoverParameters::CheckLocomotiveParameters)
+	// an empty wagon starts with the lever at empty (physics::Vehicle::CheckLocomotiveParameters)
 	REQUIRE(wagon->LoadFlag == 1);
 	while (wagon->LoadFlag < Lever) {
 		REQUIRE(wagon->IncBrakeMult());

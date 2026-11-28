@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -65,24 +65,24 @@ std::string TController::physicslog_line() const {
     std::ostringstream line;
     line << std::fixed << std::setprecision( 4 )
         << ElapsedTime << " "
-        << fabs(11.31 * mvOccupied->WheelDiameter * mvOccupied->nrot) << " "
+        << fabs(11.31 * occupied->WheelDiameter * occupied->nrot) << " "
         << mvControlling->AccS << " "
-        << mvOccupied->Couplers[1].Dist << " "
-        << mvOccupied->Couplers[1].CForce << " "
-        << mvOccupied->Ft << " "
-        << mvOccupied->Ff << " "
-        << mvOccupied->Fb << " "
-        << mvOccupied->BrakePress << " "
-        << mvOccupied->PipePress << " "
+        << occupied->Couplers[1].Dist << " "
+        << occupied->Couplers[1].CForce << " "
+        << occupied->Ft << " "
+        << occupied->Ff << " "
+        << occupied->Fb << " "
+        << occupied->BrakePress << " "
+        << occupied->PipePress << " "
         << mvControlling->Im << " "
         << int(mvControlling->MainCtrlPos) << " "
         << int(mvControlling->ScndCtrlPos) << " "
-        << mvOccupied->fBrakeCtrlPos << " "
-        << mvOccupied->LocalBrakePosA << " "
+        << occupied->fBrakeCtrlPos << " "
+        << occupied->LocalBrakePosA << " "
         << int(mvControlling->DirActive) << " "
-        << ( mvOccupied->CommandIn.Text.empty() ? "none" : mvOccupied->CommandIn.Text.c_str() ) << " "
-        << mvOccupied->CommandIn.Value1 << " "
-        << mvOccupied->CommandIn.Value2 << " "
+        << ( occupied->CommandIn.Text.empty() ? "none" : occupied->CommandIn.Text.c_str() ) << " "
+        << occupied->CommandIn.Value1 << " "
+        << occupied->CommandIn.Value2 << " "
         << int(mvControlling->SecuritySystem.is_blinking()) << " "
         << int(mvControlling->SlippingWheels) << " "
         << mvControlling->diesel.heat.Ts << " "
@@ -90,7 +90,7 @@ std::string TController::physicslog_line() const {
         << mvControlling->diesel.heat.temperatura1 << " "
         << mvControlling->diesel.heat.temperatura2 << " "
         // vehicle speed [km/h], the second column is the wheel speed, which stays at 0 while the wheels are locked in a skid
-        << mvOccupied->V * 3.6
+        << occupied->V * 3.6
         << "\r\n";
     return line.str();
 }
@@ -114,12 +114,12 @@ void TController::PhysicsLog()
 #endif
 #if LOGPRESS == 1
     std::ostringstream line;
-    line << ElapsedTime << "\t" << fabs(11.31 * mvOccupied->WheelDiameter * mvOccupied->nrot)
+    line << ElapsedTime << "\t" << fabs(11.31 * occupied->WheelDiameter * occupied->nrot)
          << "\t";
     line << mvControlling->AccS << "\t";
-    line << mvOccupied->PipePress << "\t" << mvOccupied->CntrlPipePress << "\t"
-         << mvOccupied->BrakePress << "\t";
-    line << mvOccupied->Volume << "\t" << mvOccupied->Hamulec->GetCRP() << "\n";
+    line << occupied->PipePress << "\t" << occupied->CntrlPipePress << "\t"
+         << occupied->BrakePress << "\t";
+    line << occupied->Volume << "\t" << occupied->Hamulec->GetCRP() << "\n";
     PhysicsLogs.append( VehicleName, line.str() );
 #endif
 };

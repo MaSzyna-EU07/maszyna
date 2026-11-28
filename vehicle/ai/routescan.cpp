@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -211,7 +211,7 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
         fTrackLength -= glm::length(
             pVehicle->AxlePositionGet()
             - pVehicle->RearPosition()
-            + pVehicle->VectorLeft() * pVehicle->MoverParameters->OffsetTrackH );
+            + pVehicle->VectorLeft() * pVehicle->physics->OffsetTrackH );
         // aktualna odległość ma być ujemna gdyż jesteśmy na końcu składu
         fCurrentDistance = -fLength - fTrackLength;
         fTrackLength = pTrack->Length(); //skasowanie zmian w zmiennej żeby poprawnie liczyło w dalszych krokach
@@ -297,7 +297,7 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
 						typeid( *pEvent ) == typeid( road_order ) ?
 							fCurrentDistance + ProjectEventOnTrack( pEvent, pTrack, fLastDir ) :
 							GetDistanceToEvent( pTrack, pEvent, fLastDir, fCurrentDistance ) };
-					if (newspeedpoint.Set(pEvent, eventdistance, fLength, OrderCurrentGet(), mvOccupied->Vel < EU07_AI_NOMOVEMENT))
+					if (newspeedpoint.Set(pEvent, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT))
 					{
 
 						fDistance = newspeedpoint.fDist; // jeśli sygnał stop, to nie ma potrzeby dalej skanować
@@ -498,7 +498,7 @@ void TController::TableCheck(double fDistance)
 						sSpeedTable[i].ResetFlags(); // to nie ma go po co trzymać (odtykacz usunie ze środka)
 					}
                 }
-                else if (sSpeedTable[i].flags & SpeedPointFlag::event && false == sSpeedTable[i].flags.HasAny(SpeedPointFlag::pointSpeed) && sSpeedTable[i].fDist < (typeid(*sSpeedTable[i].evEvent) == typeid(putvalues_event) ? -fLength : 0) && mvOccupied->CategoryFlag == 2 &&
+                else if (sSpeedTable[i].flags & SpeedPointFlag::event && false == sSpeedTable[i].flags.HasAny(SpeedPointFlag::pointSpeed) && sSpeedTable[i].fDist < (typeid(*sSpeedTable[i].evEvent) == typeid(putvalues_event) ? -fLength : 0) && occupied->CategoryFlag == 2 &&
 				         sSpeedTable[i].fDist < -0.75) // jeśli event
                 {
 					// jeśli jest z tyłu
@@ -566,7 +566,7 @@ void TController::CheckSignalPassed( TSpeedPos const &Point, bool const Passedbe
 {
     // not bSeenAhead: found already behind the head, the train stood across it or past it, it didn't pass it
     if( false == signal_passing::passed_now( Passedbefore, Point.flags.HasAll(SpeedPointFlag::elapsed), Point.bSeenAhead )
-     || ( mvOccupied->CategoryFlag & 1 ) == 0 ) { // railway only
+     || ( occupied->CategoryFlag & 1 ) == 0 ) { // railway only
         return;
     }
     if( is_signal_at_stop( Point ) ) {
@@ -580,7 +580,7 @@ void TController::CheckSignalPassed( TSpeedPos const &Point, bool const Passedbe
         simulation::Blackbox.signal_passed(
             pVehicles[ VehicleEnd::front ], *Point.evEvent,
             speedatsignal, Point.evEvent->input_value( 2 ),
-            mvOccupied->Vel, -Point.fDist,
+            occupied->Vel, -Point.fDist,
             passing_flags_of( Point, speedatsignal, false == OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt ) ) );
     }
 }
@@ -617,7 +617,7 @@ TController::train_proximity_margins( bool const Passengerstop ) const {
         minproximity += 5.0;
         maxproximity += 5.0;
     }
-    if( mvOccupied->Vel < 0.1 ) {
+    if( occupied->Vel < 0.1 ) {
         // jak stanie za daleko, to niech nie dociąga paru metrów
         maxproximity = std::max( maxproximity, 50.0 );
     }

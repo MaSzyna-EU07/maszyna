@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 
 auto const EU07_CONTROLLER_MOUSESLIDERSIZE{ 0.6 };
@@ -34,7 +34,7 @@ mouse_slider::bind( user_command const &Command ) {
     m_universaldrag.reset();
 
     auto const *train { simulation::Train };
-    TMoverParameters const *vehicle { nullptr };
+    physics::Vehicle const *vehicle { nullptr };
     switch( m_command ) {
         using enum user_command;
         case jointcontrollerset:

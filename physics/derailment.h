@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 // the criteria of a vehicle leaving the rails, as plain functions of what the vehicle and the track under it are
 // like, so the collisions and the buckled track can use them as well as the speed in a curve does
-// (physics.derailment new in eu07.ini, see TMoverParameters::check_derailment()). two ways off the rails:
+// (physics.derailment new in eu07.ini, see physics::Vehicle::check_derailment()). two ways off the rails:
 //
 // overturning: the lateral acceleration the cant doesn't balance, a = v^2 / R - g * sin(cant), takes the load off the
 //   inner wheels; the unloading ratio D = dQ / Q = 2 / s * a / g * (h + s_flex * (h - h_c)) reaches 1 when they lift.
@@ -112,7 +112,7 @@ struct vehicle_state {
 	std::array<end_force, 2> ends{};
 };
 
-// the dtrack_* flags of the track (mover.h) the criteria look at
+// the dtrack_* flags of the track (vehicle.h) the criteria look at
 namespace track_damage {
 inline constexpr int railwear{2};
 inline constexpr int freerail{4};

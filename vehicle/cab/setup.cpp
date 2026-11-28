@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -75,10 +75,10 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 	    {"localbrakesound2:", {rsSBHissU, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, sound_parameters::amplitude, 100.0}},
 	    {"brakesound:", {rsBrake, internal, -1, single, sound_parameters::amplitude | sound_parameters::frequency, 100.0}},
 	    {"fadesound:", {rsFadeSound, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
-	    {"runningnoise:", {rsRunningNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, mvOccupied->Vmax}},
-	    {"resonancenoise:", {rsResonanceNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, mvOccupied->Vmax}},
-	    {"windsound:", {rsWindSound, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, mvOccupied->Vmax}},
-	    {"huntingnoise:", {rsHuntingNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, mvOccupied->Vmax}},
+	    {"runningnoise:", {rsRunningNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax}},
+	    {"resonancenoise:", {rsResonanceNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax}},
+	    {"windsound:", {rsWindSound, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax}},
+	    {"huntingnoise:", {rsHuntingNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax}},
 	    {"rainsound:", {m_rainsound, internal, -1, single, 0, 100.0}},
 	};
 	for (auto &[soundname, soundsource] : internalsounds)
@@ -143,23 +143,23 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 		}
 		if (rsBrake)
 		{
-			rsBrake->m_frequencyfactor /= static_cast<float>(1 + mvOccupied->Vmax);
+			rsBrake->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
 		}
 		if (rsResonanceNoise)
 		{
-			rsResonanceNoise->m_frequencyfactor /= static_cast<float>(1 + mvOccupied->Vmax);
+			rsResonanceNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
 		}
 		if (rsWindSound)
 		{
-			rsWindSound->m_frequencyfactor /= static_cast<float>(1 + mvOccupied->Vmax);
+			rsWindSound->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
 		}
 		if (rsRunningNoise)
 		{
-			rsRunningNoise->m_frequencyfactor /= static_cast<float>(1 + mvOccupied->Vmax);
+			rsRunningNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
 		}
 		if (rsHuntingNoise)
 		{
-			rsHuntingNoise->m_frequencyfactor /= static_cast<float>(1 + mvOccupied->Vmax);
+			rsHuntingNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
 		}
 	}
 	std::vector<std::reference_wrapper<std::optional<sound_source>>> sounds = {
@@ -552,7 +552,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		DynamicObject->mdKabina->Init(); // obrócenie modelu oraz optymalizacja, również zapisanie binarnego
 		// the vehicle has a cab, a player is in it: the odometer store keeps the vehicle also when its type has no
 		// driver's brake valve (eu07/maszyna#72)
-		DynamicObject->MoverParameters->Odometer.shown = true;
+		DynamicObject->physics->Odometer.shown = true;
 	}
 
 	set_cab_controls(NewCabNo < 0 ? 2 : NewCabNo);
@@ -573,7 +573,7 @@ glm::dvec3 TTrain::MirrorPosition(bool lewe)
 	auto const shiftdirection{(lewe ? -1 : 1) * (iCabn == 2 ? 1 : -1)};
 
 	return DynamicObject->mMatrix *
-	       glm::dvec4(mvOccupied->Dim.W * (0.5 * shiftdirection) + 0.2 * shiftdirection, 1.5 + Cabine[iCabn].CabPos1.y, std::lerp(Cabine[iCabn].CabPos1.z, Cabine[iCabn].CabPos2.z, 0.5), 1.0);
+	       glm::dvec4(occupied->Dim.W * (0.5 * shiftdirection) + 0.2 * shiftdirection, 1.5 + Cabine[iCabn].CabPos1.y, std::lerp(Cabine[iCabn].CabPos1.z, Cabine[iCabn].CabPos2.z, 0.5), 1.0);
 };
 
 // clears state of all cabin controls
@@ -587,11 +587,11 @@ void TTrain::clear_cab_controls()
 	btLampkaNadmSil.Clear(4);
 	btLampkaStyczn.Clear(5);
 	btLampkaPoslizg.Clear(6);
-	btLampkaNadmPrzetw.Clear(mvControlled->TrainType == train_type::emu ? -1 : 7); // EN57 nie ma tej lampki
-	btLampkaPrzetwOff.Clear(mvControlled->TrainType == train_type::emu ? 7 : -1); // za to ma tę
+	btLampkaNadmPrzetw.Clear(controlled->TrainType == train_type::emu ? -1 : 7); // EN57 nie ma tej lampki
+	btLampkaPrzetwOff.Clear(controlled->TrainType == train_type::emu ? 7 : -1); // za to ma tę
 	btLampkaNadmSpr.Clear(8);
 	btLampkaNadmWent.Clear(9);
-	btLampkaWysRozr.Clear(mvControlled->TrainType == train_type::et22 ? -1 : 10); // ET22 nie ma tej lampki
+	btLampkaWysRozr.Clear(controlled->TrainType == train_type::et22 ? -1 : 10); // ET22 nie ma tej lampki
 	btLampkaOgrzewanieSkladu.Clear(11);
 	// overheat indicator lamps
 	btLampkaOilOverheat.Clear(-1);
@@ -888,9 +888,9 @@ void TTrain::set_cab_controls(int const Cab)
 {
 	// switches
 	// battery
-	ggBatteryButton.PutValue(ggBatteryButton.type() == TGaugeType::push ? 0.5f : mvOccupied->Power24vIsAvailable ? 1.f : 0.f);
+	ggBatteryButton.PutValue(ggBatteryButton.type() == TGaugeType::push ? 0.5f : occupied->Power24vIsAvailable ? 1.f : 0.f);
 	// activation
-	ggCabActivationButton.PutValue(ggCabActivationButton.type() == TGaugeType::push ? 0.5f : mvOccupied->IsCabMaster() ? 1.f : 0.f);
+	ggCabActivationButton.PutValue(ggCabActivationButton.type() == TGaugeType::push ? 0.5f : occupied->IsCabMaster() ? 1.f : 0.f);
 	// line breaker
 	if (ggMainButton.SubModel != nullptr)
 	{ // instead of single main button there can be on/off pair
@@ -915,8 +915,8 @@ void TTrain::set_cab_controls(int const Cab)
 
 	if (ggModernLightDimSw.SubModel != nullptr)
 	{
-		mvOccupied->modernDimmerPosition = mvOccupied->modernDimmerDefaultPosition;
-		ggModernLightDimSw.PutValue(static_cast<float>(mvOccupied->modernDimmerDefaultPosition));
+		occupied->modernDimmerPosition = occupied->modernDimmerDefaultPosition;
+		ggModernLightDimSw.PutValue(static_cast<float>(occupied->modernDimmerDefaultPosition));
 	}
 
 	// Init separate buttons
@@ -930,35 +930,35 @@ void TTrain::set_cab_controls(int const Cab)
 	}
 
 	// motor connectors
-	ggStLinOffButton.PutValue(mvControlled->StLinSwitchOff ? 1.f : 0.f);
+	ggStLinOffButton.PutValue(controlled->StLinSwitchOff ? 1.f : 0.f);
 	// radio
 	ggRadioChannelSelector.PutValue(static_cast<float>((Dynamic()->Mechanik ? Dynamic()->Mechanik->iRadioChannel : 1) - 1));
 	// pantographs
 	/*
-	    if( mvOccupied->PantSwitchType != "impulse" ) {
+	    if( occupied->PantSwitchType != "impulse" ) {
 	        if( ggPantFrontButton.SubModel ) {
 	            ggPantFrontButton.PutValue(
-	                ( mvControlled->Pantographs[VehicleEnd::front].valve.is_enabled ?
+	                ( controlled->Pantographs[VehicleEnd::front].valve.is_enabled ?
 	                    1.f :
 	                    0.f ) );
 	        }
 	        if( ggPantFrontButtonOff.SubModel ) {
 	            ggPantFrontButtonOff.PutValue(
-	                ( mvControlled->Pantographs[VehicleEnd::front].valve.is_disabled ?
+	                ( controlled->Pantographs[VehicleEnd::front].valve.is_disabled ?
 	                    1.f :
 	                    0.f ) );
 	        }
 	    }
-	    if( mvOccupied->PantSwitchType != "impulse" ) {
+	    if( occupied->PantSwitchType != "impulse" ) {
 	        if( ggPantRearButton.SubModel ) {
 	            ggPantRearButton.PutValue(
-	                ( mvControlled->Pantographs[VehicleEnd::rear].valve.is_enabled ?
+	                ( controlled->Pantographs[VehicleEnd::rear].valve.is_enabled ?
 	                    1.f :
 	                    0.f ) );
 	        }
 	        if( ggPantRearButtonOff.SubModel ) {
 	            ggPantRearButtonOff.PutValue(
-	                ( mvControlled->Pantographs[VehicleEnd::rear].valve.is_disabled ?
+	                ( controlled->Pantographs[VehicleEnd::rear].valve.is_disabled ?
 	                    1.f :
 	                    0.f ) );
 	        }
@@ -967,7 +967,7 @@ void TTrain::set_cab_controls(int const Cab)
 	// front/end pantograph selection is relative to occupied cab
 	if (ggPantSelectedButton.type() == TGaugeType::toggle)
 	{
-		ggPantSelectedButton.PutValue(mvPantographUnit->PantsValve.is_enabled ? 1.f : 0.f);
+		ggPantSelectedButton.PutValue(pantographUnit->PantsValve.is_enabled ? 1.f : 0.f);
 	}
 	else
 	{
@@ -979,47 +979,47 @@ void TTrain::set_cab_controls(int const Cab)
 	}
 	if (ggPantSelectedDownButton.type() == TGaugeType::toggle)
 	{
-		ggPantSelectedDownButton.PutValue(mvPantographUnit->PantsValve.is_disabled ? 1.f : 0.f);
+		ggPantSelectedDownButton.PutValue(pantographUnit->PantsValve.is_disabled ? 1.f : 0.f);
 	}
 
 	ggPantValvesButton.PutValue(0.5f);
 
 	// auxiliary compressor
-	ggPantCompressorValve.PutValue(mvControlled->bPantKurek3 ? 0.f : // default setting is pantographs connected with primary tank
+	ggPantCompressorValve.PutValue(controlled->bPantKurek3 ? 0.f : // default setting is pantographs connected with primary tank
 	                                                           1.f);
-	ggPantCompressorButton.PutValue(mvPantographUnit->PantCompFlag ? 1.f : 0.f);
+	ggPantCompressorButton.PutValue(pantographUnit->PantCompFlag ? 1.f : 0.f);
 	// converter
-	if (mvOccupied->ConvSwitchType != "impulse")
+	if (occupied->ConvSwitchType != "impulse")
 	{
-		ggConverterButton.PutValue(mvOccupied->ConverterAllow ? 1.f : 0.f);
+		ggConverterButton.PutValue(occupied->ConverterAllow ? 1.f : 0.f);
 	}
-	ggConverterLocalButton.PutValue(mvOccupied->ConverterAllowLocal ? 1.f : 0.f);
+	ggConverterLocalButton.PutValue(occupied->ConverterAllowLocal ? 1.f : 0.f);
 	// compressor
-	ggCompressorButton.PutValue(mvControlled->CompressorAllow ? 1.f : 0.f);
-	ggCompressorLocalButton.PutValue(mvControlled->CompressorAllowLocal ? 1.f : 0.f);
-	ggCompressorListButton.PutValue(static_cast<float>(mvOccupied->CompressorListPos - 1));
+	ggCompressorButton.PutValue(controlled->CompressorAllow ? 1.f : 0.f);
+	ggCompressorLocalButton.PutValue(controlled->CompressorAllowLocal ? 1.f : 0.f);
+	ggCompressorListButton.PutValue(static_cast<float>(occupied->CompressorListPos - 1));
 	// motor overload relay threshold / shunt mode
-	ggMaxCurrentCtrl.PutValue(true == mvControlled->ShuntModeAllow ? (true == mvControlled->ShuntMode ? 1.f : 0.f) : mvControlled->MotorOverloadRelayHighThreshold ? 1.f : 0.f);
+	ggMaxCurrentCtrl.PutValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold ? 1.f : 0.f);
 	// automatic relays (AutoRelay)
-	ggAutoRelayButton.PutValue(mvOccupied->AutoRelayFlag ? 1.f : 0.f);
+	ggAutoRelayButton.PutValue(occupied->AutoRelayFlag ? 1.f : 0.f);
 	// lights
-	ggLightsButton.PutValue(static_cast<float>(mvOccupied->LightsPos - 1));
+	ggLightsButton.PutValue(static_cast<float>(occupied->LightsPos - 1));
 
 	auto const vehicleend{cab_to_end(Cab)};
 
-	if ((mvOccupied->iLights[vehicleend] & light::headlight_left) != 0)
+	if ((occupied->iLights[vehicleend] & light::headlight_left) != 0)
 	{
 		ggLeftLightButton.PutValue(1.f);
 	}
-	if ((mvOccupied->iLights[vehicleend] & light::headlight_right) != 0)
+	if ((occupied->iLights[vehicleend] & light::headlight_right) != 0)
 	{
 		ggRightLightButton.PutValue(1.f);
 	}
-	if ((mvOccupied->iLights[vehicleend] & light::headlight_upper) != 0)
+	if ((occupied->iLights[vehicleend] & light::headlight_upper) != 0)
 	{
 		ggUpperLightButton.PutValue(1.f);
 	}
-	if ((mvOccupied->iLights[vehicleend] & light::redmarker_left) != 0)
+	if ((occupied->iLights[vehicleend] & light::redmarker_left) != 0)
 	{
 		if (ggLeftEndLightButton.SubModel != nullptr)
 		{
@@ -1030,7 +1030,7 @@ void TTrain::set_cab_controls(int const Cab)
 			ggLeftLightButton.PutValue(-1.f);
 		}
 	}
-	if ((mvOccupied->iLights[vehicleend] & light::redmarker_right) != 0)
+	if ((occupied->iLights[vehicleend] & light::redmarker_right) != 0)
 	{
 		if (ggRightEndLightButton.SubModel != nullptr)
 		{
@@ -1041,9 +1041,9 @@ void TTrain::set_cab_controls(int const Cab)
 			ggRightLightButton.PutValue(-1.f);
 		}
 	}
-	if (1 == DynamicObject->MoverParameters->modernDimmerPosition)
+	if (1 == DynamicObject->physics->modernDimmerPosition)
 	{
-		ggDimHeadlightsButton.PutValue(static_cast<float>(DynamicObject->MoverParameters->modernDimmerPosition));
+		ggDimHeadlightsButton.PutValue(static_cast<float>(DynamicObject->physics->modernDimmerPosition));
 	}
 	// cab lights
 	if (true == Cabine[Cab].bLightDim)
@@ -1051,7 +1051,7 @@ void TTrain::set_cab_controls(int const Cab)
 		ggCabLightDimButton.PutValue(1.f);
 	}
 	// compartment lights
-	ggCompartmentLightsButton.PutValue(ggCompartmentLightsButton.type() == TGaugeType::push ? 0.5f : mvOccupied->CompartmentLights.is_enabled ? 1.f : 0.f);
+	ggCompartmentLightsButton.PutValue(ggCompartmentLightsButton.type() == TGaugeType::push ? 0.5f : occupied->CompartmentLights.is_enabled ? 1.f : 0.f);
 	// instrument lights
 	ggInstrumentLightButton.PutValue(InstrumentLightActive ? 1.f : 0.f);
 	ggDashboardLightButton.PutValue(DashboardLightActive ? 1.f : 0.f);
@@ -1059,100 +1059,100 @@ void TTrain::set_cab_controls(int const Cab)
 	// doors permits
 	if (false == ggDoorLeftPermitButton.is_push())
 	{
-		ggDoorLeftPermitButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].open_permit ? 1.f : 0.f);
+		ggDoorLeftPermitButton.PutValue(occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].open_permit ? 1.f : 0.f);
 	}
 	if (false == ggDoorRightPermitButton.is_push())
 	{
-		ggDoorRightPermitButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].open_permit ? 1.f : 0.f);
+		ggDoorRightPermitButton.PutValue(occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].open_permit ? 1.f : 0.f);
 	}
-	ggDoorPermitPresetButton.PutValue(static_cast<float>(mvOccupied->Doors.permit_preset));
+	ggDoorPermitPresetButton.PutValue(static_cast<float>(occupied->Doors.permit_preset));
 	// door controls
-	ggDoorLeftButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].is_closed ? 0.f : 1.f);
-	ggDoorRightButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].is_closed ? 0.f : 1.f);
+	ggDoorLeftButton.PutValue(occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].is_closed ? 0.f : 1.f);
+	ggDoorRightButton.PutValue(occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].is_closed ? 0.f : 1.f);
 	// door lock
-	ggDoorSignallingButton.PutValue(mvOccupied->Doors.lock_enabled ? 1.f : 0.f);
+	ggDoorSignallingButton.PutValue(occupied->Doors.lock_enabled ? 1.f : 0.f);
 	// door step
 	if (false == ggDoorStepButton.is_push())
 	{
-		ggDoorStepButton.PutValue(mvOccupied->Doors.step_enabled ? 1.f : 0.f);
+		ggDoorStepButton.PutValue(occupied->Doors.step_enabled ? 1.f : 0.f);
 	}
 	// heating
-	if (false == ggTrainHeatingButton.is_push() && false == mvOccupied->HeatingSwitchImpulse)
+	if (false == ggTrainHeatingButton.is_push() && false == occupied->HeatingSwitchImpulse)
 	{
-		ggTrainHeatingButton.PutValue(mvControlled->Heating ? 1.f : 0.f);
+		ggTrainHeatingButton.PutValue(controlled->Heating ? 1.f : 0.f);
 	}
 	// brake acting time
 	if (ggBrakeProfileCtrl.SubModel != nullptr)
 	{
-		ggBrakeProfileCtrl.PutValue((mvOccupied->BrakeDelayFlag & bdelay_R) != 0 ? 2.f : static_cast<float>(mvOccupied->BrakeDelayFlag - 1));
+		ggBrakeProfileCtrl.PutValue((occupied->BrakeDelayFlag & bdelay_R) != 0 ? 2.f : static_cast<float>(occupied->BrakeDelayFlag - 1));
 	}
 	if (ggBrakeProfileG.SubModel != nullptr)
 	{
-		ggBrakeProfileG.PutValue(mvOccupied->BrakeDelayFlag == bdelay_G ? 1.f : 0.f);
+		ggBrakeProfileG.PutValue(occupied->BrakeDelayFlag == bdelay_G ? 1.f : 0.f);
 	}
 	if (ggBrakeProfileR.SubModel != nullptr)
 	{
-		ggBrakeProfileR.PutValue((mvOccupied->BrakeDelayFlag & bdelay_R) != 0 ? 1.f : 0.f);
+		ggBrakeProfileR.PutValue((occupied->BrakeDelayFlag & bdelay_R) != 0 ? 1.f : 0.f);
 	}
 
 	if (ggWiperSw.SubModel != nullptr)
 	{
-		ggWiperSw.PutValue(static_cast<float>(mvOccupied->wiperSwitchPos));
+		ggWiperSw.PutValue(static_cast<float>(occupied->wiperSwitchPos));
 	}
 
 	if (ggBrakeOperationModeCtrl.SubModel != nullptr)
 	{
-		ggBrakeOperationModeCtrl.PutValue(mvOccupied->BrakeOpModeFlag > 0 ? static_cast<float>(std::log2(mvOccupied->BrakeOpModeFlag)) : 0);
+		ggBrakeOperationModeCtrl.PutValue(occupied->BrakeOpModeFlag > 0 ? static_cast<float>(std::log2(occupied->BrakeOpModeFlag)) : 0);
 	}
 	// alarm chain
-	ggAlarmChain.PutValue(mvControlled->AlarmChainFlag ? 1.f : 0.f);
+	ggAlarmChain.PutValue(controlled->AlarmChainFlag ? 1.f : 0.f);
 	// brake signalling
-	ggSignallingButton.PutValue(mvControlled->Signalling ? 1.f : 0.f);
+	ggSignallingButton.PutValue(controlled->Signalling ? 1.f : 0.f);
 	// multiple-unit current indicator source
 	ggNextCurrentButton.PutValue(ShowNextCurrent ? 1.f : 0.f);
 	// water pump
-	ggWaterPumpBreakerButton.PutValue(mvControlled->WaterPump.breaker ? 1.f : 0.f);
+	ggWaterPumpBreakerButton.PutValue(controlled->WaterPump.breaker ? 1.f : 0.f);
 	if (ggWaterPumpButton.type() != TGaugeType::push)
 	{
-		ggWaterPumpButton.PutValue(mvControlled->WaterPump.is_enabled ? 1.f : 0.f);
+		ggWaterPumpButton.PutValue(controlled->WaterPump.is_enabled ? 1.f : 0.f);
 	}
 	// water heater
-	ggWaterHeaterBreakerButton.PutValue(mvControlled->WaterHeater.breaker ? 1.f : 0.f);
-	ggWaterHeaterButton.PutValue(mvControlled->WaterHeater.is_enabled ? 1.f : 0.f);
-	ggWaterCircuitsLinkButton.PutValue(mvControlled->WaterCircuitsLink ? 1.f : 0.f);
+	ggWaterHeaterBreakerButton.PutValue(controlled->WaterHeater.breaker ? 1.f : 0.f);
+	ggWaterHeaterButton.PutValue(controlled->WaterHeater.is_enabled ? 1.f : 0.f);
+	ggWaterCircuitsLinkButton.PutValue(controlled->WaterCircuitsLink ? 1.f : 0.f);
 	// fuel pump
 	if (ggFuelPumpButton.type() != TGaugeType::push)
 	{
-		ggFuelPumpButton.PutValue(mvControlled->FuelPump.is_enabled ? 1.f : 0.f);
+		ggFuelPumpButton.PutValue(controlled->FuelPump.is_enabled ? 1.f : 0.f);
 	}
 	// oil pump
 	if (ggOilPumpButton.type() != TGaugeType::push)
 	{
-		ggOilPumpButton.PutValue(mvControlled->OilPump.is_enabled ? 1.f : 0.f);
+		ggOilPumpButton.PutValue(controlled->OilPump.is_enabled ? 1.f : 0.f);
 	}
 	// joint oil and fuel pump
 	if (ggOilFuelPumpButton.type() != TGaugeType::push)
 	{
-		ggOilFuelPumpButton.PutValue(mvControlled->OilFuelPumpsEnabled() ? 1.f : 0.f);
+		ggOilFuelPumpButton.PutValue(controlled->OilFuelPumpsEnabled() ? 1.f : 0.f);
 	}
 	// traction selector and genset of a dual-mode vehicle
-	ggTractionModeSwitch.PutValue(mvControlled->GensetSelected() ? 1.f : 0.f);
+	ggTractionModeSwitch.PutValue(controlled->GensetSelected() ? 1.f : 0.f);
 	if (ggGensetButton.type() != TGaugeType::push)
 	{
-		ggGensetButton.PutValue(mvControlled->Genset.is_enabled ? 1.f : 0.f);
+		ggGensetButton.PutValue(controlled->Genset.is_enabled ? 1.f : 0.f);
 	}
 	// traction motor fans
 	if (ggMotorBlowersFrontButton.type() != TGaugeType::push)
 	{
-		ggMotorBlowersFrontButton.PutValue(mvControlled->MotorBlowers[VehicleEnd::front].is_enabled ? 1.f : 0.f);
+		ggMotorBlowersFrontButton.PutValue(controlled->MotorBlowers[VehicleEnd::front].is_enabled ? 1.f : 0.f);
 	}
 	if (ggMotorBlowersRearButton.type() != TGaugeType::push)
 	{
-		ggMotorBlowersRearButton.PutValue(mvControlled->MotorBlowers[VehicleEnd::rear].is_enabled ? 1.f : 0.f);
+		ggMotorBlowersRearButton.PutValue(controlled->MotorBlowers[VehicleEnd::rear].is_enabled ? 1.f : 0.f);
 	}
 	if (ggMotorBlowersAllOffButton.type() != TGaugeType::push)
 	{
-		ggMotorBlowersAllOffButton.PutValue(mvControlled->MotorBlowers[VehicleEnd::front].is_disabled || mvControlled->MotorBlowers[VehicleEnd::rear].is_disabled ? 1.f : 0.f);
+		ggMotorBlowersAllOffButton.PutValue(controlled->MotorBlowers[VehicleEnd::front].is_disabled || controlled->MotorBlowers[VehicleEnd::rear].is_disabled ? 1.f : 0.f);
 	}
 	// second controller
 	if (ggScndCtrl.is_push())
@@ -1163,38 +1163,38 @@ void TTrain::set_cab_controls(int const Cab)
 	// tempomat
 	if (false == ggScndCtrlButton.is_push())
 	{
-		ggScndCtrlButton.PutValue(mvControlled->IsSpeedCtrlEngaged() ? 1.f : 0.f);
+		ggScndCtrlButton.PutValue(controlled->IsSpeedCtrlEngaged() ? 1.f : 0.f);
 	}
 	// sandbox
 	if (ggAutoSandButton.type() != TGaugeType::push)
 	{
-		ggAutoSandButton.PutValue(mvControlled->SandDoseAutoAllow ? 1.f : 0.f);
+		ggAutoSandButton.PutValue(controlled->SandDoseAutoAllow ? 1.f : 0.f);
 	}
 	// radio
 	ggRadioVolumeSelector.PutValue(m_radiovolume);
 
 	// finding each inverter - not so optimal, but action ins performed only during changing cabin
-	bool kier = DynamicObject->DirectionGet() * mvOccupied->CabOccupied > 0;
-	auto const flag{CouplingSet::FromBits(DynamicObject->MoverParameters->inductionMotor.inverterControlCouplings)};
+	bool kier = DynamicObject->DirectionGet() * occupied->CabOccupied > 0;
+	auto const flag{CouplingSet::FromBits(DynamicObject->physics->inductionMotor.inverterControlCouplings)};
 	int itemstart = 0;
 	for ([[maybe_unused]] auto const &item : ggInverterToggleButtons) // for each button
 	{
 		int itemindex = itemstart;
 		itemstart++;
-		TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
+		TDynamicObject *p = DynamicObject->GetFirstDynamic(occupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
 		while (p)
 		{
-			if (p->MoverParameters->inductionMotor.traction.maxPower > 1)
+			if (p->physics->inductionMotor.traction.maxPower > 1)
 			{
-				if (itemindex < p->MoverParameters->inductionMotor.inverterCount)
+				if (itemindex < p->physics->inductionMotor.inverterCount)
 				{
 					// visual feedback
-					ggInverterToggleButtons[itemstart - 1].PutValue(p->MoverParameters->inductionMotor.inverters[itemindex].Activate ? 1.0 : 0.0);
+					ggInverterToggleButtons[itemstart - 1].PutValue(p->physics->inductionMotor.inverters[itemindex].Activate ? 1.0 : 0.0);
 					break;
 				}
 				else
 				{
-					itemindex -= p->MoverParameters->inductionMotor.inverterCount;
+					itemindex -= p->physics->inductionMotor.inverterCount;
 				}
 			}
 			p = kier ? p->Next(flag) : p->Prev(flag);
@@ -1338,11 +1338,11 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 	    {"i-doorpermit_left:", &m_doorspermitleft},
 	    {"i-doorpermit_right:", &m_doorspermitright},
 	    {"i-doorpermit_any:", &m_doorpermits},
-	    {"i-doorstep:", &mvOccupied->Doors.step_enabled},
-	    {"i-mainpipelock:", &mvOccupied->LockPipe},
-	    {"i-battery:", &mvOccupied->Power24vIsAvailable},
+	    {"i-doorstep:", &occupied->Doors.step_enabled},
+	    {"i-mainpipelock:", &occupied->LockPipe},
+	    {"i-battery:", &occupied->Power24vIsAvailable},
 	    {"i-cablight:", &Cabine[iCabn].bLight},
-	    {"i-compartmentlights:", &mvOccupied->CompartmentLights.is_active},
+	    {"i-compartmentlights:", &occupied->CompartmentLights.is_active},
 	};
 	{
 		auto lookup = autolights.find(Label);
@@ -1613,26 +1613,26 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	// TODO: move viable gauges here
 	// TODO: convert dedicated gauges to auto-allocated ones, replace dedicated references in command handlers to mapper lookups
 	std::unordered_map<std::string, std::tuple<TGauge &, bool const *>> const stategauges = {
-	    {"tempomat_sw:", {ggScndCtrlButton, &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"tempomatoff_sw:", {ggScndCtrlOffButton, &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedinc_bt:", {ggSpeedControlIncreaseButton, &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speeddec_bt:", {ggSpeedControlDecreaseButton, &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedctrlpowerinc_bt:", {ggSpeedControlPowerIncreaseButton, &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedctrlpowerdec_bt:", {ggSpeedControlPowerDecreaseButton, &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton0:", {ggSpeedCtrlButtons[0], &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton1:", {ggSpeedCtrlButtons[1], &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton2:", {ggSpeedCtrlButtons[2], &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton3:", {ggSpeedCtrlButtons[3], &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton4:", {ggSpeedCtrlButtons[4], &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton5:", {ggSpeedCtrlButtons[5], &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton6:", {ggSpeedCtrlButtons[6], &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton7:", {ggSpeedCtrlButtons[7], &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton8:", {ggSpeedCtrlButtons[8], &mvOccupied->SpeedCtrlUnit.IsActive}},
-	    {"speedbutton9:", {ggSpeedCtrlButtons[9], &mvOccupied->SpeedCtrlUnit.IsActive}},
+	    {"tempomat_sw:", {ggScndCtrlButton, &occupied->SpeedCtrlUnit.IsActive}},
+	    {"tempomatoff_sw:", {ggScndCtrlOffButton, &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedinc_bt:", {ggSpeedControlIncreaseButton, &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speeddec_bt:", {ggSpeedControlDecreaseButton, &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedctrlpowerinc_bt:", {ggSpeedControlPowerIncreaseButton, &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedctrlpowerdec_bt:", {ggSpeedControlPowerDecreaseButton, &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton0:", {ggSpeedCtrlButtons[0], &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton1:", {ggSpeedCtrlButtons[1], &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton2:", {ggSpeedCtrlButtons[2], &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton3:", {ggSpeedCtrlButtons[3], &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton4:", {ggSpeedCtrlButtons[4], &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton5:", {ggSpeedCtrlButtons[5], &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton6:", {ggSpeedCtrlButtons[6], &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton7:", {ggSpeedCtrlButtons[7], &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton8:", {ggSpeedCtrlButtons[8], &occupied->SpeedCtrlUnit.IsActive}},
+	    {"speedbutton9:", {ggSpeedCtrlButtons[9], &occupied->SpeedCtrlUnit.IsActive}},
 	    {"doorleftpermit_sw:", {ggDoorLeftPermitButton, &m_doorspermitleft}},
 	    {"doorrightpermit_sw:", {ggDoorRightPermitButton, &m_doorspermitright}},
 	    {"dooralloff_sw:", {ggDoorAllOffButton, &m_doors}},
-	    {"doorstep_sw:", {ggDoorStepButton, &mvOccupied->Doors.step_enabled}},
+	    {"doorstep_sw:", {ggDoorStepButton, &occupied->Doors.step_enabled}},
 	    {"dirforward_bt:", {ggDirForwardButton, &m_dirforward}},
 	    {"dirneutral_bt:", {ggDirNeutralButton, &m_dirneutral}},
 	    {"dirbackward_bt:", {ggDirBackwardButton, &m_dirbackward}},
@@ -1650,19 +1650,19 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	}
 	// TODO: move viable dedicated gauges to the automatic array
 	std::unordered_map<std::string, bool *> const autoboolgauges = {
-	    {"doormode_sw:", &mvOccupied->Doors.remote_only},
-	    {"coolingfans_sw:", &mvControlled->RVentForceOn},
-	    {"pantfront_sw:", &mvPantographUnit->Pantographs[VehicleEnd::front].valve.is_enabled},
-	    {"pantrear_sw:", &mvPantographUnit->Pantographs[VehicleEnd::rear].valve.is_enabled},
-	    {"pantfrontoff_sw:", &mvPantographUnit->Pantographs[VehicleEnd::front].valve.is_disabled},
-	    {"pantrearoff_sw:", &mvPantographUnit->Pantographs[VehicleEnd::rear].valve.is_disabled},
-	    {"radio_sw:", &mvOccupied->Radio},
-	    {"radiofuse_sw:", &mvOccupied->RadioFuse},
+	    {"doormode_sw:", &occupied->Doors.remote_only},
+	    {"coolingfans_sw:", &controlled->RVentForceOn},
+	    {"pantfront_sw:", &pantographUnit->Pantographs[VehicleEnd::front].valve.is_enabled},
+	    {"pantrear_sw:", &pantographUnit->Pantographs[VehicleEnd::rear].valve.is_enabled},
+	    {"pantfrontoff_sw:", &pantographUnit->Pantographs[VehicleEnd::front].valve.is_disabled},
+	    {"pantrearoff_sw:", &pantographUnit->Pantographs[VehicleEnd::rear].valve.is_disabled},
+	    {"radio_sw:", &occupied->Radio},
+	    {"radiofuse_sw:", &occupied->RadioFuse},
 	    {"cablight_sw:", &Cabine[iCabn].bLight},
-	    {"springbraketoggle_bt:", &mvOccupied->SpringBrake.Activate},
+	    {"springbraketoggle_bt:", &occupied->SpringBrake.Activate},
 	    {"couplingdisconnect_sw:", &m_couplingdisconnect},
 	    {"couplingdisconnectback_sw:", &m_couplingdisconnectback},
-	    {"mirrors_sw:", &mvOccupied->MirrorForbidden},
+	    {"mirrors_sw:", &occupied->MirrorForbidden},
 	};
 	{
 		auto lookup = autoboolgauges.find(Label);
@@ -1677,8 +1677,8 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	}
 	// TODO: move viable dedicated gauges to the automatic array
 	std::unordered_map<std::string, int *> const autointgauges = {
-	    {"manualbrake:", &mvOccupied->ManualBrakePos},
-	    {"pantselect_sw:", &mvOccupied->PantsPreset.second[cab_to_end()]},
+	    {"manualbrake:", &occupied->ManualBrakePos},
+	    {"pantselect_sw:", &occupied->PantsPreset.second[cab_to_end()]},
 	};
 	{
 		auto lookup = autointgauges.find(Label);
@@ -1817,21 +1817,21 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// Ra 2014-08: przeniesione do TCab
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&mvOccupied->BrakePress);
+		gauge.AssignDouble(&occupied->BrakePress);
 	}
 	else if (Label == "pipepress:" || Label == "pipepressb:")
 	{
 		// manometr przewodu hamulcowego
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&mvOccupied->PipePress);
+		gauge.AssignDouble(&occupied->PipePress);
 	}
 	else if (Label == "scndpress:")
 	{
 		// manometr przewodu hamulcowego
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&mvOccupied->ScndPipePress);
+		gauge.AssignDouble(&occupied->ScndPipePress);
 	}
 	else if (Label == "limpipepress:")
 	{
@@ -1845,63 +1845,63 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// manometr zbiornika kontrolnego/rorzďż˝du
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&mvPantographUnit->PantPress);
+		gauge.AssignDouble(&pantographUnit->PantPress);
 	}
 	else if (Label == "springbrakepress:")
 	{
 		// manometr cylindra hamulca sprężynowego
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&mvOccupied->SpringBrake.SBP);
+		gauge.AssignDouble(&occupied->SpringBrake.SBP);
 	}
 	else if (Label == "epctrlvalue:")
 	{
 		// wskazowka sterowania sila hamulca ep
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&mvOccupied->EpForce);
+		gauge.AssignDouble(&occupied->EpForce);
 	}
 	else if (Label == "compressor:" || Label == "compressorb:")
 	{
 		// manometr sprezarki/zbiornika glownego
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&mvOccupied->Compressor);
+		gauge.AssignDouble(&occupied->Compressor);
 	}
 	else if (Label == "oilpress:")
 	{
 		// oil pressure
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(&mvControlled->OilPump.pressure);
+		gauge.AssignFloat(&controlled->OilPump.pressure);
 	}
 	else if (Label == "oiltemp:")
 	{
 		// oil temperature
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(&mvControlled->diesel.heat.To);
+		gauge.AssignFloat(&controlled->diesel.heat.To);
 	}
 	else if (Label == "water1temp:")
 	{
 		// main circuit water temperature
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(&mvControlled->diesel.heat.temperatura1);
+		gauge.AssignFloat(&controlled->diesel.heat.temperatura1);
 	}
 	else if (Label == "water2temp:")
 	{
 		// auxiliary circuit water temperature
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(&mvControlled->diesel.heat.temperatura2);
+		gauge.AssignFloat(&controlled->diesel.heat.temperatura2);
 	}
 	else if (Label == "pantpress:")
 	{
 		// pantograph tank pressure
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&mvPantographUnit->PantPress);
+		gauge.AssignDouble(&pantographUnit->PantPress);
 	}
 	// yB - dla drugiej sekcji
 	else if (Label == "hvbcurrent1:")
@@ -1982,7 +1982,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// np. ciśnienie sterownika sprzęgła
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignDouble(&mvControlled->diesel.clutchPressure);
+		gauge.AssignDouble(&controlled->diesel.clutchPressure);
 	} // ggEngageRatio.Load(Parser,DynamicObject->mdKabina);
 	else if (Label == "maingearstatus:")
 	{
@@ -2001,35 +2001,35 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// the counter shows the odometer of the vehicle, kept between the sessions (eu07/maszyna#72). its offset
 		// was the state it started each session with, now it is that only for a vehicle with no known state
 		if (auto const seed{odometer::counter_seed(gauge.offset(), gauge.scale())}; seed.has_value())
-			mvControlled->Odometer.seed(*seed);
+			controlled->Odometer.seed(*seed);
 		gauge.offset(0.f);
-		gauge.AssignDouble(&mvControlled->Odometer.km);
+		gauge.AssignDouble(&controlled->Odometer.km);
 		// the vehicle the counter counts for is one the odometer store keeps, also in the sessions the counter seeds
 		// nothing (its state is a saved one by then) and when it's the motor car of the unit the cab is in
-		mvControlled->Odometer.shown = true;
+		controlled->Odometer.shown = true;
 	}
 	else if (Label == "shuntmodepower:")
 	{
 		// shunt mode power slider
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignDouble(&mvControlled->AnPos);
+		gauge.AssignDouble(&controlled->AnPos);
 		m_controlmapper.insert(gauge, "shuntmodepower:");
 	}
 	else if (Label == "heatingvoltage:")
 	{
-		if (mvControlled->HeatingPowerSource.SourceType == TPowerSource::Generator)
+		if (controlled->HeatingPowerSource.SourceType == TPowerSource::Generator)
 		{
 			auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 			gauge.Load(Parser, DynamicObject);
-			gauge.AssignDouble(&mvControlled->HeatingPowerSource.EngineGenerator.voltage);
+			gauge.AssignDouble(&controlled->HeatingPowerSource.EngineGenerator.voltage);
 		}
 	}
 	else if (Label == "heatingcurrent:")
 	{
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignDouble(&mvControlled->TotalCurrent);
+		gauge.AssignDouble(&controlled->TotalCurrent);
 	}
 	else
 	{

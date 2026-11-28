@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -108,7 +108,7 @@ const double EasyReactionTime = 0.5; //[s] przebłyski świadomości dla zwykłe
 
 const double PrepareTime = 2.0; //[s] przebłyski świadomości przy odpalaniu
 
-double brake_response_horizon( TMoverParameters const *Vehicle, TBrakeSystem const Brakesystem, double const Acceleration, double const Brakea0 );
+double brake_response_horizon( physics::Vehicle const *Vehicle, TBrakeSystem const Brakesystem, double const Acceleration, double const Brakea0 );
 
 double
 uphill_stopping_distance( double const Velocity, double const Gravity );

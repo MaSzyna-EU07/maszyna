@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -150,19 +150,19 @@ glm::dvec3 level_left_of( glm::dvec3 const &Front ) {
 // and the buffers of the side it rolled to miss those of an upright one
 derail_motion::end_point end_point_of( TDynamicObject const &Vehicle, VehicleEnd const End ) {
     auto const facing { End == VehicleEnd::front ? 1.0 : -1.0 };
-    auto const &motion { Vehicle.MoverParameters->OffTrack };
+    auto const &motion { Vehicle.physics->OffTrack };
     glm::dvec3 const front { Vehicle.VectorFront().x, 0.0, Vehicle.VectorFront().z };
     auto const length { glm::length( front ) };
     auto const axis { length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 } };
     auto const middle { motion.active() ? motion.base() : Vehicle.GetPosition() };
     return derail_motion::end_point {
-        middle + glm::dvec3 { 0.0, derail_motion::buffer_height, 0.0 } + axis * ( facing * 0.5 * Vehicle.MoverParameters->Dim.L ),
+        middle + glm::dvec3 { 0.0, derail_motion::buffer_height, 0.0 } + axis * ( facing * 0.5 * Vehicle.physics->Dim.L ),
         axis * facing,
         motion.active() ? motion.tipping() : 0.0 };
 }
 
 // the push of the buffers on the end of the vehicle [N], negative the pull of its coupling
-double compression_of( TMoverParameters const &Vehicle, VehicleEnd const End ) {
+double compression_of( physics::Vehicle const &Vehicle, VehicleEnd const End ) {
     return ( End == VehicleEnd::front ? -1.0 : 1.0 ) * Vehicle.Couplers[ End ].CForce;
 }
 
@@ -185,16 +185,16 @@ std::string_view side_name( int const Side ) {
 
 double TDynamicObject::off_track_gap( VehicleEnd const End ) const {
 
-    auto const *neighbour { MoverParameters->Neighbours[ End ].vehicle };
+    auto const *neighbour { physics->Neighbours[ End ].vehicle };
     if( neighbour == nullptr ) {
         return 0.0;
     }
-    return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, MoverParameters->Neighbours[ End ].FacingEnd() ) ).gap;
+    return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, physics->Neighbours[ End ].FacingEnd() ) ).gap;
 }
 
 double TDynamicObject::off_track_offset() const {
 
-    if( false == MoverParameters->OffTrack.active() ) {
+    if( false == physics->OffTrack.active() ) {
         return 0.0;
     }
     auto const middle { 0.5 * ( Axle0.pPosition + Axle1.pPosition ) };
@@ -228,7 +228,7 @@ int TDynamicObject::outward_side() const {
     // buckle bends the line the other way more than the curve does (the criteria of derailment, physics/derailment.h)
     if( auto const design { std::sin( Axle1.vAngles.z - Axle0.vAngles.z ) }; std::abs( design ) >= 1e-4 ) {
         auto const outside { design > 0.0 ? -1 : 1 };
-        return MoverParameters->DerailAcceleration < 0.0 ? -outside : outside;
+        return physics->DerailAcceleration < 0.0 ? -outside : outside;
     }
     // a straight track: the path under the vehicle as it is, a buckle on it, turns from the rear axle to the front one
     auto const front { Axle0.PathDirection() };
@@ -244,22 +244,21 @@ int TDynamicObject::outward_side() const {
 
 void TDynamicObject::gather_off_track_terrain() {
 
-    auto const &mover { *MoverParameters };
-    auto const &position { mover.OffTrack.active() ? mover.OffTrack.current().position : vPosition };
+    auto const &position { physics->OffTrack.active() ? physics->OffTrack.current().position : vPosition };
     // as far as it may slide, and some
-    auto const slide { derail_motion::stopping_distance( mover.V, derailment::off_rails_friction ).value_or( 0.0 ) };
-    auto const reach { std::min( slide + mover.Dim.L + 50.0, 600.0 ) };
+    auto const slide { derail_motion::stopping_distance( physics->V, derailment::off_rails_friction ).value_or( 0.0 ) };
+    auto const reach { std::min( slide + physics->Dim.L + 50.0, 600.0 ) };
     m_offtrackgathered = m_offtracktotal;
     m_offtrackcropped = false;
     // the terrain of another vehicle, where it covers the way this one goes: around it and around where it stops going
     // straight on, by its length and the margin the terrain is gathered again at
     glm::dvec3 heading { vFront.x, 0.0, vFront.z };
-    if( mover.OffTrack.active() ) {
-        heading = mover.OffTrack.heading();
+    if( physics->OffTrack.active() ) {
+        heading = physics->OffTrack.heading();
     }
     auto const length { glm::length( heading ) };
-    auto const stop { length > 1e-6 ? position + heading * ( std::copysign( std::max( reach - mover.Dim.L - 50.0, 0.0 ), mover.V ) / length ) : position };
-    auto const margin { mover.Dim.L + 30.0 };
+    auto const stop { length > 1e-6 ? position + heading * ( std::copysign( std::max( reach - physics->Dim.L - 50.0, 0.0 ), physics->V ) / length ) : position };
+    auto const margin { physics->Dim.L + 30.0 };
     if( auto shared { simulation::Vehicles.off_track_terrain(
             glm::dvec2 { std::min( position.x, stop.x ) - margin, std::min( position.z, stop.z ) - margin },
             glm::dvec2 { std::max( position.x, stop.x ) + margin, std::max( position.z, stop.z ) + margin } ) };
@@ -284,7 +283,7 @@ void TDynamicObject::gather_off_track_terrain() {
                     return std::max( std::abs( middle.x - position.x ), std::abs( middle.z - position.z ) ); };
                 return distance( Left ) < distance( Right ); } );
         triangles.resize( off_track_triangles );
-        ErrorLog( std::format( "derailment: warning: {} found more than {} triangles of terrain around it, took the nearest", MoverParameters->Name, off_track_triangles ) );
+        ErrorLog( std::format( "derailment: warning: {} found more than {} triangles of terrain around it, took the nearest", physics->Name, off_track_triangles ) );
     }
     if( triangles.empty() ) {
         // a scenery without terrain: level with the top of the ballast
@@ -300,7 +299,7 @@ void TDynamicObject::gather_off_track_terrain() {
     m_offtracksite.terrain( m_offtrackterrain.get() );
     auto const took { seconds_since( started ) };
     if( took > off_track_slow ) {
-        ErrorLog( std::format( "derailment: warning: gathering the terrain of {:.0f} m around {} took {:.0f} ms ({} triangles)", reach, MoverParameters->Name, took * 1000.0, triangles.size() ) );
+        ErrorLog( std::format( "derailment: warning: gathering the terrain of {:.0f} m around {} took {:.0f} ms ({} triangles)", reach, physics->Name, took * 1000.0, triangles.size() ) );
     }
 }
 
@@ -311,8 +310,8 @@ void TDynamicObject::crop_off_track_terrain() {
     }
     m_offtrackcropped = true;
     // the ground under it, and as far around as it gathers the terrain anew once it moves again
-    auto const &position { MoverParameters->OffTrack.current().position };
-    auto const reach { 0.5 * MoverParameters->Dim.L + 40.0 };
+    auto const &position { physics->OffTrack.current().position };
+    auto const reach { 0.5 * physics->Dim.L + 40.0 };
     m_offtrackmin = glm::dvec2 { position.x - reach, position.z - reach };
     m_offtrackmax = glm::dvec2 { position.x + reach, position.z + reach };
     m_offtrackterrain = std::make_shared<derail_motion::mesh_ground const>( m_offtrackterrain->cropped( m_offtrackmin, m_offtrackmax ) );
@@ -321,40 +320,39 @@ void TDynamicObject::crop_off_track_terrain() {
 
 void TDynamicObject::begin_off_track() {
 
-    auto &mover { *MoverParameters };
     derail_motion::vehicle_shape shape;
-    shape.length = mover.Dim.L;
-    shape.width = mover.Dim.W > 0.5 ? mover.Dim.W : 3.0;
+    shape.length = physics->Dim.L;
+    shape.width = physics->Dim.W > 0.5 ? physics->Dim.W : 3.0;
     // a height up to 2 m in the definition is the height of the floor, the older meaning of the key
-    shape.height = mover.Dim.H > 2.0 ? mover.Dim.H : 4.0;
-    shape.centre_of_gravity = mover.centre_of_gravity();
-    shape.contact_spacing = derailment::contact_spacing( mover.TrackW );
+    shape.height = physics->Dim.H > 2.0 ? physics->Dim.H : 4.0;
+    shape.centre_of_gravity = physics->centre_of_gravity();
+    shape.contact_spacing = derailment::contact_spacing( physics->TrackW );
     shape.base = std::max( static_cast<double>( fAxleDist ), 1.0 );
-    shape.mass = mover.TotalMass;
+    shape.mass = physics->TotalMass;
 
     derail_motion::start start;
     start.position = vPosition;
     start.front = vFront;
     start.line = track_front();
-    start.speed = mover.V;
-    start.reason = mover.DerailCause;
-    start.outward = ( mover.DerailSide != 0 ? mover.DerailSide : outward_side() );
-    start.acceleration = mover.DerailAcceleration;
+    start.speed = physics->V;
+    start.reason = physics->DerailCause;
+    start.outward = ( physics->DerailSide != 0 ? physics->DerailSide : outward_side() );
+    start.acceleration = physics->DerailAcceleration;
 
     // the terrain as far as it may slide, and some
     m_offtracktotal = 0.0;
     gather_off_track_terrain();
     m_offtracksite = derail_motion::site { m_offtrackterrain.get(), track_bed() };
     // each vehicle its own way of going off, from the seed of the run (the same seed, the same way)
-    auto const scatter { derail_motion::draw_scatter( derail_motion::seed_of( Global.random_seed, mover.Name ) ) };
-    mover.OffTrack.begin( start, shape, m_offtracksite, scatter );
+    auto const scatter { derail_motion::draw_scatter( derail_motion::seed_of( Global.random_seed, physics->Name ) ) };
+    physics->OffTrack.begin( start, shape, m_offtracksite, scatter );
     m_pulledoff = {};
     m_offtracklogdue = 0.0;
     m_offtrackslowdue = 0.0;
     m_offtrackaxles = 0.0;
-    m_offtrackfrom = mover.OffTrack.current().position;
+    m_offtrackfrom = physics->OffTrack.current().position;
 
-    auto const heading { mover.OffTrack.heading() };
+    auto const heading { physics->OffTrack.heading() };
     auto const front { glm::dvec3 { vFront.x, 0.0, vFront.z } };
     auto const turn { std::asin( std::clamp( glm::dot( heading, level_left_of( glm::normalize( front ) ) ), -1.0, 1.0 ) ) };
     std::string terrain { "no terrain, level ground" };
@@ -363,18 +361,18 @@ void TDynamicObject::begin_off_track() {
     }
     WriteLog( std::format(
         "derailment: {} leaves the track at {:.0f} km/h on track {}, heading turned {:.1f} deg to the {}, the outside of the curve to the {}; {} around it",
-        mover.Name, std::abs( mover.V ) * 3.6, MyTrack != nullptr ? MyTrack->name() : std::string { "(none)" },
+        physics->Name, std::abs( physics->V ) * 3.6, MyTrack != nullptr ? MyTrack->name() : std::string { "(none)" },
         std::abs( glm::degrees( turn ) ), side_name( turn >= 0.0 ? 1 : -1 ), side_name( start.outward ), terrain ) );
     WriteLog( std::format(
         "derailment: {} scattered by {:+.2f} deg of departure, {:+.2f} deg of yaw at {:+.3f} rad/s, the friction under its ends x{:.2f} / x{:.2f}{}",
-        mover.Name, glm::degrees( scatter.departure ), glm::degrees( scatter.yaw ), scatter.yaw_rate, scatter.friction_front, scatter.friction_rear,
+        physics->Name, glm::degrees( scatter.departure ), glm::degrees( scatter.yaw ), scatter.yaw_rate, scatter.friction_front, scatter.friction_rear,
         scatter.dig_in >= 0.0 ? std::format( ", its leading end digs in after {:.2f} s, x{:.2f} for {:.2f} s", scatter.dig_in, scatter.dig_in_friction, scatter.dig_in_time ) : std::string {} ) );
 }
 
 void TDynamicObject::move_off_track( double const Distance ) {
 
     auto const started { off_track_clock::now() };
-    auto &motion { MoverParameters->OffTrack };
+    auto &motion { physics->OffTrack };
     auto const time { std::exchange( m_offtracktime, 0.0 ) };
     m_offtracktotal += time;
     // near the edge of the terrain gathered, the terrain further on; not more than once a second, whatever happens
@@ -390,19 +388,19 @@ void TDynamicObject::move_off_track( double const Distance ) {
     // the buffers and the couplings of its ends push and pull it, at an angle to it where the vehicle coupled there is
     std::array<derail_motion::end_force, 2> ends {};
     for (auto const end : VehicleEnds) {
-        auto const *neighbour { MoverParameters->Neighbours[ end ].vehicle };
-        auto const compression { compression_of( *MoverParameters, end ) };
+        auto const *neighbour { physics->Neighbours[ end ].vehicle };
+        auto const compression { compression_of( *physics, end ) };
         if( neighbour == nullptr || compression == 0.0 ) {
             continue;
         }
         ends[ NumberOf( end ) ] = derail_motion::force_on(
-            derail_motion::meet( end_point_of( *this, end ), end_point_of( *neighbour, MoverParameters->Neighbours[ end ].FacingEnd() ) ), compression );
+            derail_motion::meet( end_point_of( *this, end ), end_point_of( *neighbour, physics->Neighbours[ end ].FacingEnd() ) ), compression );
     }
     auto const reversals { motion.reversals() };
-    motion.step( time, Distance, MoverParameters->V, m_offtracksite, ends );
+    motion.step( time, Distance, physics->V, m_offtracksite, ends );
     if( ( motion.reversals() - reversals ) % 2 != 0 ) {
         // the body turned about against the way it goes: the vehicle goes rear first, its speed the other way along it
-        MoverParameters->V = -MoverParameters->V;
+        physics->V = -physics->V;
     }
     auto const &pose { motion.current() };
     // the axles go along the track as far as the vehicle went along it, for the track nearest to it: the vehicles on it
@@ -426,20 +424,20 @@ void TDynamicObject::move_off_track( double const Distance ) {
     m_offtrackslowdue -= time;
     if( took > off_track_slow && m_offtrackslowdue <= 0.0 ) {
         m_offtrackslowdue = 1.0;
-        ErrorLog( std::format( "derailment: warning: moving {} off the track took {:.0f} ms in a frame of {:.3f} s", MoverParameters->Name, took * 1000.0, time ) );
+        ErrorLog( std::format( "derailment: warning: moving {} off the track took {:.0f} ms in a frame of {:.3f} s", physics->Name, took * 1000.0, time ) );
     }
 }
 
 void TDynamicObject::place_off_track() {
 
-    auto const &pose { MoverParameters->OffTrack.current() };
+    auto const &pose { physics->OffTrack.current() };
     vPosition = pose.position;
     vFront = pose.front;
     vLeft = pose.left;
     vUp = pose.up;
     modelRot.z = std::atan2( -vFront.x, vFront.z );
     mMatrix = glm::inverse( BasisChange( vLeft, vUp, vFront ) );
-    auto const half { 0.5 * MoverParameters->Dim.L * vFront };
+    auto const half { 0.5 * physics->Dim.L * vFront };
     vCoulpler[ VehicleEnd::front ] = vPosition + half;
     vCoulpler[ VehicleEnd::rear ] = vPosition - half;
     m_offtrackplaced = true;
@@ -448,15 +446,15 @@ void TDynamicObject::place_off_track() {
 void TDynamicObject::pull_neighbours( double const Distance ) {
 
     for (auto const end : VehicleEnds) {
-        auto const &coupler { MoverParameters->Couplers[ end ] };
-        auto *neighbour { MoverParameters->Neighbours[ end ].vehicle };
-        if( coupler.CouplingFlag == Coupling::none || neighbour == nullptr || neighbour->MoverParameters->OffTrack.active()
-         || neighbour->MoverParameters->DamageFlag.HasAll(VehicleDamage::derailed) ) {
+        auto const &coupler { physics->Couplers[ end ] };
+        auto *neighbour { physics->Neighbours[ end ].vehicle };
+        if( coupler.CouplingFlag == Coupling::none || neighbour == nullptr || neighbour->physics->OffTrack.active()
+         || neighbour->physics->DamageFlag.HasAll(VehicleDamage::derailed) ) {
             m_pulledoff[ end ].reset();
             continue;
         }
-        auto &other { *neighbour->MoverParameters };
-        auto const otherend { MoverParameters->Neighbours[ end ].FacingEnd() };
+        auto &other { *neighbour->physics };
+        auto const otherend { physics->Neighbours[ end ].FacingEnd() };
         glm::dvec3 const otherfront { neighbour->vFront.x, 0.0, neighbour->vFront.z };
         if( glm::length( otherfront ) < 1e-6 ) {
             continue;
@@ -479,14 +477,14 @@ void TDynamicObject::pull_neighbours( double const Distance ) {
         other.pull_off(
             side,
             mass > 0.0 ? std::abs( across ) / mass : 0.0,
-            std::format( "Y/Q {:.2f} from the {} of {} at {:.0f} deg, {:.0f} kN", ratio, compression > 0.0 ? "buffers" : "coupling", MoverParameters->Name, glm::degrees( angle ), magnitude / 1000.0 ) );
+            std::format( "Y/Q {:.2f} from the {} of {} at {:.0f} deg, {:.0f} kN", ratio, compression > 0.0 ? "buffers" : "coupling", physics->Name, glm::degrees( angle ), magnitude / 1000.0 ) );
         m_pulledoff[ end ].reset();
     }
 }
 
 void TDynamicObject::update_off_track( double const Deltatime ) {
 
-    auto const &motion { MoverParameters->OffTrack };
+    auto const &motion { physics->OffTrack };
     if( false == motion.active() || m_offtracklogdue < 0.0 ) {
         // on the track, or came to rest and told so
         return;
@@ -499,6 +497,6 @@ void TDynamicObject::update_off_track( double const Deltatime ) {
     m_offtracklogdue = ( resting ? -1.0 : 1.0 );
     WriteLog( std::format(
         "derailment: {} {} {:.1f} m from where it left the rails, {:.1f} m from the axis of the track, at {:.1f} km/h, sliding sideways at {:.1f} m/s, tipped {:.0f} deg, roll {:.0f} deg, yaw {:+.1f} deg turning at {:+.1f} deg/s{}",
-        MoverParameters->Name, resting ? "came to rest" : "off the track", motion.travelled(), off_track_offset(), std::abs( MoverParameters->V ) * 3.6, motion.sideways(),
+        physics->Name, resting ? "came to rest" : "off the track", motion.travelled(), off_track_offset(), std::abs( physics->V ) * 3.6, motion.sideways(),
         glm::degrees( motion.tipping() ), glm::degrees( motion.roll() ), glm::degrees( motion.yaw() ), glm::degrees( motion.yaw_rate() ), motion.lying() ? ", lying on its side" : "" ) );
 }

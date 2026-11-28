@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -66,9 +66,9 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
         pVehicles[ VehicleEnd::rear ] = nullptr;
     }
     ControllingSet(); // utworzenie połączenia do sterowanego pojazdu
-    if( mvOccupied != nullptr ) {
-        iDirectionOrder = mvOccupied->CabActive; // 1=do przodu (w kierunku sprzęgu 0)
-        VehicleName = mvOccupied->Name;
+    if( occupied != nullptr ) {
+        iDirectionOrder = occupied->CabActive; // 1=do przodu (w kierunku sprzęgu 0)
+        VehicleName = occupied->Name;
 
         if( is_car() ) { // samochody: na podst. http://www.prawko-kwartnik.info/hamowanie.html
             // fDriverBraking=0.0065; //mnożone przez (v^2+40*v) [km/h] daje prawie drogę hamowania [m]
@@ -89,7 +89,7 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
         fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
 /*
         // HACK: emu with induction motors need to start their braking a bit sooner than the ones with series motors
-        if( ( mvOccupied->TrainType == train_type::emu )
+        if( ( occupied->TrainType == train_type::emu )
          && ( mvControlling->EngineType == TEngineType::ElectricInductionMotor ) ) {
             fAccThreshold += 0.10;
         }
@@ -108,7 +108,7 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
         drivingFlags.primary = true; // aktywnie prowadzące pojazd
     }
 
-    if( mvOccupied != nullptr ) {
+    if( occupied != nullptr ) {
         SetDriverPsyche(); // na końcu, bo wymaga ustawienia zmiennych
     }
     TableClear();
@@ -130,7 +130,7 @@ TController::~TController()
 
 TBrakeSystem TController::consist_brake_system() const {
 
-    if( mvOccupied->BrakeSystem != TBrakeSystem::ElectroPneumatic ) { return mvOccupied->BrakeSystem; }
+    if( occupied->BrakeSystem != TBrakeSystem::ElectroPneumatic ) { return occupied->BrakeSystem; }
 
     auto isepcapable = true;
     if( pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] ) {
@@ -140,10 +140,10 @@ TBrakeSystem TController::consist_brake_system() const {
             && vehicle != nullptr ) {
             // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
             // TODO: add easier ways to access front/rear coupler taking into account vehicle's direction
-            isepcapable = (vehicle->MoverParameters->Couplers[VehicleEnd::front].Connected == nullptr ||
-			               (vehicle->MoverParameters->Couplers[VehicleEnd::front].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[VehicleEnd::front].Connected->Power > -1)) &&
-			              (vehicle->MoverParameters->Couplers[VehicleEnd::rear].Connected == nullptr ||
-			               (vehicle->MoverParameters->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[VehicleEnd::rear].Connected->Power > -1));
+            isepcapable = (vehicle->physics->Couplers[VehicleEnd::front].Connected == nullptr ||
+			               (vehicle->physics->Couplers[VehicleEnd::front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[VehicleEnd::front].Connected->Power > -1)) &&
+			              (vehicle->physics->Couplers[VehicleEnd::rear].Connected == nullptr ||
+			               (vehicle->physics->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::control && vehicle->physics->Couplers[VehicleEnd::rear].Connected->Power > -1));
             vehicle = vehicle->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
         }
     }
@@ -216,7 +216,7 @@ blackbox::ai_reference TController::ai_reference() const {
     ai.acceleration = static_cast<float>( AccDesired );
     ai.braking_distance = static_cast<float>( fBrakeDist );
     ai.timetable_vmax_kmh = ( TrainParams.TTVmax > 0.0 ? static_cast<float>( TrainParams.TTVmax ) : -1.0f );
-    ai.track_vmax_kmh = static_cast<float>( mvOccupied->RunningTrack.Velmax );
+    ai.track_vmax_kmh = static_cast<float>( occupied->RunningTrack.Velmax );
     return ai;
 }
 
@@ -261,7 +261,7 @@ void TController::SetVelocity(double NewVel, double NewVelNext, TStopReason r)
          && OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank | DriverOrder::connect | DriverOrder::prepareEngine) // jeśli jedzie w dowolnym trybie
          && drivingFlags.startHorn // jezeli trąbienie włączone
          && ( false == drivingFlags.startHornDone && false == drivingFlags.connect ) // jeśli nie zatrąbione i nie jest to moment podłączania składu
-         && mvOccupied->Vel < 1.0 // jesli stoi (na razie, bo chyba powinien też, gdy hamuje przed semaforem)
+         && occupied->Vel < 1.0 // jesli stoi (na razie, bo chyba powinien też, gdy hamuje przed semaforem)
          && ( NewVel >= 1.0 || NewVel < 0.0 ) ) { // o ile prędkość jest znacząca zatrąb po odhamowaniu
             drivingFlags.startHornNow = true;
         }
@@ -277,12 +277,12 @@ double TController::BrakeAccFactor() const
     if( fAccThreshold != 0.0
      && AccDesired < 0.0
      && ( ActualProximityDist > fMinProximityDist
-       || mvOccupied->Vel > VelDesired + fVelPlus ) ) {
-        Factor += fBrakeReaction * (/*mvOccupied->BrakeCtrlPosR*/ BrakeCtrlPosition < 0.5 ? 1.5 : 1) * mvOccupied->Vel / ( std::max( 0.0, ActualProximityDist ) + 1 ) * ( ( AccDesired - AbsAccS ) / fAccThreshold );
+       || occupied->Vel > VelDesired + fVelPlus ) ) {
+        Factor += fBrakeReaction * (/*occupied->BrakeCtrlPosR*/ BrakeCtrlPosition < 0.5 ? 1.5 : 1) * occupied->Vel / ( std::max( 0.0, ActualProximityDist ) + 1 ) * ( ( AccDesired - AbsAccS ) / fAccThreshold );
     }
 /*
-	if (mvOccupied->TrainType == train_type::dmu && mvOccupied->Vel > 40 && VelNext<40)
-		Factor *= 1 + 0.25 * ( (1600 - VelNext * VelNext) / (mvOccupied->Vel * mvOccupied->Vel) );
+	if (occupied->TrainType == train_type::dmu && occupied->Vel > 40 && VelNext<40)
+		Factor *= 1 + 0.25 * ( (1600 - VelNext * VelNext) / (occupied->Vel * occupied->Vel) );
 */
 	return Factor;
 }
@@ -331,12 +331,12 @@ TController::Update( double const Timedelta ) {
     // NOTE: this section moved all cars to the edge of their respective roads
     // it may have some use eventually for collision avoidance,
     // but when enabled all the time it produces silly effect
-    if( mvOccupied->Vel > 1.0 ) {
+    if( occupied->Vel > 1.0 ) {
         // przy prowadzeniu samochodu trzeba każdą oś odsuwać oddzielnie, inaczej kicha wychodzi
-        if (mvOccupied->CategoryFlag & 2) // jeśli samochód
-            // if (fabs(mvOccupied->OffsetTrackH)<mvOccupied->Dim.W) //Ra: szerokość drogi tu powinna być?
-            if (!mvOccupied->ChangeOffsetH(-0.01 * mvOccupied->Vel * dt)) // ruch w poprzek drogi
-                mvOccupied->ChangeOffsetH(0.01 * mvOccupied->Vel * dt); // Ra: co to miało być, to nie wiem
+        if (occupied->CategoryFlag & 2) // jeśli samochód
+            // if (fabs(occupied->OffsetTrackH)<occupied->Dim.W) //Ra: szerokość drogi tu powinna być?
+            if (!occupied->ChangeOffsetH(-0.01 * occupied->Vel * dt)) // ruch w poprzek drogi
+                occupied->ChangeOffsetH(0.01 * occupied->Vel * dt); // Ra: co to miało być, to nie wiem
     }
 */
     update_hints();
@@ -348,7 +348,7 @@ TController::Update( double const Timedelta ) {
     auto const awarenessrange {
         std::max(
             750.0,
-            mvOccupied->Vel > EU07_AI_MOVEMENT ?
+            occupied->Vel > EU07_AI_MOVEMENT ?
                 400 + fBrakeDist :
                 30.0 * fDriverDist ) }; // 1500m dla stojących pociągów;
     if( is_active() ) {
@@ -405,7 +405,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         pVehicle->DimHeadlights = false;
         pVehicle->HighBeamLights = false;
 		control_lights();   // reinicjalizacja swiatel
-		mvOccupied->CabActivisation(true);
+		occupied->CabActivisation(true);
         iDirection = 0; // kierunek jazdy trzeba dopiero zgadnąć
         TableClear(); // ponowne utworzenie tabelki, bo człowiek mógł pojechać niezgodnie z sygnałami
         if( action() != TAction::actSleep ) {
@@ -419,18 +419,18 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
             else {
                 // jeśli nic nie robi
                 OrderNext( DriverOrder::prepareEngine );
-                if( pVehicle->MoverParameters->iLights[ ( mvOccupied->CabActive < 0 ?
+                if( pVehicle->physics->iLights[ ( occupied->CabActive < 0 ?
                         VehicleEnd::rear :
                         VehicleEnd::front ) ]
                     & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) // któreś ze świateł zapalone?
                 { // od wersji 357 oczekujemy podania komend dla AI przez scenerię
 /*
-                    if( pVehicle->MoverParameters->iLights[ mvOccupied->CabActive < 0 ? VehicleEnd::rear : VehicleEnd::front ] & light::headlight_upper ) // górne światło zapalone
+                    if( pVehicle->physics->iLights[ occupied->CabActive < 0 ? VehicleEnd::rear : VehicleEnd::front ] & light::headlight_upper ) // górne światło zapalone
                         OrderNext( DriverOrder::obeyTrain ); // jazda pociągowa
                     else
                         OrderNext( DriverOrder::shunt ); // jazda manewrowa
 */
-                    if( mvOccupied->Vel >= 1.0 ) // jeśli jedzie (dla 0.1 ma stać)
+                    if( occupied->Vel >= 1.0 ) // jeśli jedzie (dla 0.1 ma stać)
                         drivingFlags.stopHere = false; // to ma nie czekać na sygnał, tylko jechać
                     else
                         drivingFlags.stopHere = true; // a jak stoi, to niech czeka
@@ -446,7 +446,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         auto const aiwasdriving { AIControllFlag == AIdriver };
         if( aiwasdriving ) {
             // the horn, sandbox, departure signal and brake releaser the AI may have latched are momentary for the human driver
-            handover::release_ai_controls( *mvOccupied, *mvControlling );
+            handover::release_ai_controls( *occupied, *mvControlling );
             fWarningDuration = 0.0;
             remove_hint( driver_hint::hornon );
             // the AI sets the lights directly, leave the selector in matching position so it doesn't revert them later
@@ -532,7 +532,7 @@ void TController::RouteSwitch(int d)
     if( ( d != 0 )
      && ( iRouteWanted != d ) ) { // nowy kierunek
         iRouteWanted = d; // zapamiętanie
-        if( mvOccupied->CategoryFlag & 2 ) {
+        if( occupied->CategoryFlag & 2 ) {
             // jeśli samochód
             for( std::size_t i = 0; i < sSpeedTable.size(); ++i ) {
                 // szukanie pierwszego skrzyżowania i resetowanie kierunku na nim
@@ -559,14 +559,14 @@ void TController::RouteSwitch(int d)
 */
 std::string TController::OwnerName() const
 {
-    return pVehicle ? pVehicle->MoverParameters->Name : "none";
+    return pVehicle ? pVehicle->physics->Name : "none";
 };
 
 bool TController::is_train() const {
-    return TestFlag( mvOccupied->CategoryFlag, 1 ); }
+    return TestFlag( occupied->CategoryFlag, 1 ); }
 
 bool TController::is_car() const {
-    return TestFlag( mvOccupied->CategoryFlag, 2 ); }
+    return TestFlag( occupied->CategoryFlag, 2 ); }
 
 bool TController::is_emu() const {
     return mvControlling->TrainType == train_type::emu; }
@@ -578,7 +578,7 @@ bool TController::has_diesel_engine() const {
     return mvControlling->EngineType == TEngineType::DieselElectric || mvControlling->EngineType == TEngineType::DieselEngine; }
 
 double TController::DirectionalVel() const {
-    return mvOccupied->Vel * sign( iDirection * mvOccupied->V ); }
+    return occupied->Vel * sign( iDirection * occupied->V ); }
 
 std::vector<std::string_view> DrivingFlags::ActiveNames() const {
     std::vector<std::pair<bool, std::string_view>> const flags {

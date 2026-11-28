@@ -36,7 +36,7 @@ braking_result brake_to_stop_then_stand(vehicle &Coach, track const &Braking, tr
 
 } // namespace
 
-// the engine doesn't let a stopped, braked vehicle slip (the Vel > 0.1 trap in TMoverParameters::ComputeTotalForce),
+// the engine doesn't let a stopped, braked vehicle slip (the Vel > 0.1 trap in physics::Vehicle::ComputeTotalForce),
 // so a wagon which stopped in a skid should be no different from one which stopped without it. it used to stay
 // skidding instead, with its brakes capped by the sliding adhesion, and slid or crept away (eu07/maszyna#479)
 TEST_CASE("wheelslip: a wagon which stopped in a skid holds like one which stopped without it") {

@@ -84,7 +84,7 @@ TEST_CASE("main ctrl act: the marker of a diesel locomotive with a scaletable: f
 	for (auto const *path : {"st44_v2/m62-1151", "sm42_v1/6d1", "su45_v2/301d"}) {
 		CAPTURE(path);
 		consist train;
-		auto &locomotive{train.add(definition::fiz(path), 1).mover()};
+		auto &locomotive{train.add(definition::fiz(path), 1).physics()};
 		REQUIRE((locomotive.EngineType == TEngineType::DieselElectric || locomotive.EngineType == TEngineType::DieselEngine));
 		REQUIRE(locomotive.EIMCtrlType == 0);
 		locomotive.MainCtrlPos = 5;
@@ -101,7 +101,7 @@ TEST_CASE("main ctrl act: the marker of a diesel locomotive without a scaletable
 	for (auto const *path : {"st44_v2/m62-1151", "sm42_v1/6d1", "su45_v2/301d"}) {
 		CAPTURE(path);
 		consist train;
-		auto &locomotive{train.add(definition::fiz(path), 1).mover()};
+		auto &locomotive{train.add(definition::fiz(path), 1).physics()};
 		REQUIRE(locomotive.EIMCtrlType == 0);
 		locomotive.MainCtrlPos = 5;
 		locomotive.ScndCtrlPos = 1;
@@ -117,7 +117,7 @@ TEST_CASE("main ctrl act: the marker of an electric locomotive shows its actual 
 	for (auto const scaletable : {false, true}) {
 		CAPTURE(scaletable);
 		consist train;
-		auto &locomotive{train.add(definition::fiz("et22_v3/201e-w"), 1).mover()};
+		auto &locomotive{train.add(definition::fiz("et22_v3/201e-w"), 1).physics()};
 		locomotive.MainCtrlPos = 10;
 		locomotive.MainCtrlActualPos = 3;
 		locomotive.ScndCtrlPos = 2;

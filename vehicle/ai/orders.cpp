@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -155,7 +155,7 @@ void TController::OrdersClear()
 
 void TController::RecognizeCommand()
 { // odczytuje i wykonuje komendę przekazaną lokomotywie
-    TCommand *c = &mvOccupied->CommandIn;
+    TCommand *c = &occupied->CommandIn;
     PutCommand(c->Text, c->Value1, c->Value2, c->Location, stopComm);
     c->Command = VehicleCommand::none;
     c->Argument.clear();
@@ -167,7 +167,7 @@ void TController::PutCommand(std::string NewCommand, double NewValue1, double Ne
     // zamiana na współrzędne scenerii
     glm::dvec3 sl { -NewLocation.X, NewLocation.Z, NewLocation.Y };
     if (!PutCommand(NewCommand, NewValue1, NewValue2, &sl, reason))
-        mvOccupied->PutCommand(NewCommand, NewValue1, NewValue2, NewLocation);
+        occupied->PutCommand(NewCommand, NewValue1, NewValue2, NewLocation);
 }
 
 bool TController::PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason )
@@ -176,8 +176,8 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
     { // SHP wyzwalane jest przez człon z obsadą, ale obsługiwane przez silnikowy
         // nie jest to najlepiej zrobione, ale bez symulacji obwodów lepiej nie będzie
         // Ra 2014-04: jednak przeniosłem do rozrządczego
-        mvOccupied->PutCommand(NewCommand, NewValue1, NewValue2, mvOccupied->Loc);
-        mvOccupied->RunInternalCommand(); // rozpoznaj komende bo lokomotywa jej nie rozpoznaje
+        occupied->PutCommand(NewCommand, NewValue1, NewValue2, occupied->Loc);
+        occupied->RunInternalCommand(); // rozpoznaj komende bo lokomotywa jej nie rozpoznaje
         return true; // załatwione
     }
 
@@ -192,7 +192,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
     if (NewCommand == "Emergency_brake") // wymuszenie zatrzymania, niezależnie kto prowadzi
     { // Ra: no nadal nie jest zbyt pięknie
 //        SetVelocity(0, 0, reason);
-        mvOccupied->PutCommand("Emergency_brake", 1.0, 1.0, mvOccupied->Loc);
+        occupied->PutCommand("Emergency_brake", 1.0, 1.0, occupied->Loc);
         return true; // załatwione
     }
 
@@ -224,14 +224,14 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
                 if( true == AIControllFlag ) {
                     // simplified door closing procedure, to sync actual door state with the door state flag
                     // NOTE: this may result in visually ugly quick switch between closing and opening the doors, but eh
-                    if( pVehicle->MoverParameters->Doors.close_control == control_t::driver
-                     || pVehicle->MoverParameters->Doors.close_control == control_t::mixed ) {
-                        pVehicle->MoverParameters->OperateDoors( VehicleSide::right, false );
-                        pVehicle->MoverParameters->OperateDoors( VehicleSide::left, false );
+                    if( pVehicle->physics->Doors.close_control == control_t::driver
+                     || pVehicle->physics->Doors.close_control == control_t::mixed ) {
+                        pVehicle->physics->OperateDoors( VehicleSide::right, false );
+                        pVehicle->physics->OperateDoors( VehicleSide::left, false );
                     }
-                    if( pVehicle->MoverParameters->Doors.permit_needed ) {
-                        pVehicle->MoverParameters->PermitDoors( VehicleSide::right, false );
-                        pVehicle->MoverParameters->PermitDoors( VehicleSide::left, false );
+                    if( pVehicle->physics->Doors.permit_needed ) {
+                        pVehicle->physics->PermitDoors( VehicleSide::right, false );
+                        pVehicle->physics->PermitDoors( VehicleSide::left, false );
                     }
                 }
                 drivingFlags.doorOpened = false;
@@ -301,16 +301,16 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
           else
            if (!iDirectionOrder)
           {//jeśli nie ma kierunku, trzeba ustalić
-           if (mvOccupied->V!=0.0)
-            iDirectionOrder=mvOccupied->V>0?1:-1;
+           if (occupied->V!=0.0)
+            iDirectionOrder=occupied->V>0?1:-1;
            else
-            iDirectionOrder=mvOccupied->CabOccupied;
+            iDirectionOrder=occupied->CabOccupied;
            if (!iDirectionOrder) iDirectionOrder=1;
           }
         */
         // jeśli wysyłane z Trainset, to wszystko jest już odpowiednio ustawione
         // if (!NewLocation) //jeśli wysyłane z Trainset
-        // if (mvOccupied->CabActive*mvOccupied->V*NewValue1<0) //jeśli zadana prędkość niezgodna z
+        // if (occupied->CabActive*occupied->V*NewValue1<0) //jeśli zadana prędkość niezgodna z
         // aktualnym kierunkiem jazdy
         //  DirectionForward(false); //jedziemy do tyłu (nawrotnik do tyłu)
         // CheckVehicles(); //sprawdzenie składu, AI zapali światła
@@ -434,7 +434,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
             OrderNext(o); // to samo robić po zmianie
         else if (!o) // jeśli wcześniej było czekanie
             OrderNext(DriverOrder::shunt); // to dalej jazda manewrowa
-        if (mvOccupied->Vel >= EU07_AI_MOVEMENT) // jeśli jedzie
+        if (occupied->Vel >= EU07_AI_MOVEMENT) // jeśli jedzie
             drivingFlags.startHorn = false; // to bez trąbienia po ruszeniu z zatrzymania
         // Change_direction wykona się samo i następnie przejdzie do kolejnej komendy
         return true;
@@ -505,13 +505,13 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
             if( NewValue1 >= 0.0 ) {
                 // jeśli ilość wagonów inna niż wszystkie będzie odczepianie,
                 // ale jeśli wagony są z przodu, to trzeba najpierw zmienić kierunek
-                if( mvOccupied->Couplers[mvOccupied->DirAbsolute > 0 ? VehicleEnd::rear : VehicleEnd::front].Connected == nullptr // z tyłu nic
-                 && mvOccupied->Couplers[mvOccupied->DirAbsolute > 0 ? VehicleEnd::front : VehicleEnd::rear].Connected != nullptr ) { // a z przodu skład
+                if( occupied->Couplers[occupied->DirAbsolute > 0 ? VehicleEnd::rear : VehicleEnd::front].Connected == nullptr // z tyłu nic
+                 && occupied->Couplers[occupied->DirAbsolute > 0 ? VehicleEnd::front : VehicleEnd::rear].Connected != nullptr ) { // a z przodu skład
                     iDirectionOrder = -iDirection; // zmiana na ciągnięcie
                     OrderNext( DriverOrder::changeDirection ); // najpierw zmień kierunek (zastąpi Disconnect)
                     OrderPush( DriverOrder::disconnect ); // a odczep już po zmianie kierunku
                 }
-                else if( mvOccupied->Couplers[ mvOccupied->DirAbsolute > 0 ? VehicleEnd::rear : VehicleEnd::front ].Connected != nullptr ) { // z tyłu coś
+                else if( occupied->Couplers[ occupied->DirAbsolute > 0 ? VehicleEnd::rear : VehicleEnd::front ].Connected != nullptr ) { // z tyłu coś
                     OrderNext( DriverOrder::disconnect ); // jak ciągnie, to tylko odczep (NewValue1) wagonów
                 }
                 else {
@@ -881,14 +881,14 @@ TController::UpdateChangeDirection() {
     // TODO: rework into driver mode independent routine
     if( false == OrderCurrentGet().HasAll(DriverOrder::changeDirection) ) { return; }
 
-    if( true == AIControllFlag && mvOccupied->Vel < EU07_AI_NOMOVEMENT ) {
+    if( true == AIControllFlag && occupied->Vel < EU07_AI_NOMOVEMENT ) {
         // sprobuj zmienic kierunek (może być zmieszane z jeszcze jakąś komendą)
 		// jeśli się zatrzymał, to zmieniamy kierunek jazdy, a nawet kabinę/człon
 		Activation(); // ustawienie zadanego wcześniej kierunku i ewentualne przemieszczenie AI
 		// Change_direction (tylko dla AI)
     }
     // shared part of the routine, implement if direction matches what was requested
-    if( mvOccupied->Vel < EU07_AI_NOMOVEMENT
+    if( occupied->Vel < EU07_AI_NOMOVEMENT
      && iDirection == iDirectionOrder ) {
         // NOTE: we can't be sure there's a visible signal within scan range after direction change
         // which would normally overwrite the old limit, so we reset signal value manually here
@@ -915,14 +915,14 @@ TController::UpdateLooseShunt() {
     if( autobrakerelease
      && Obstacle.distance < 1.0
      && AccDesired > 0.1
-     && mvOccupied->Vel < 1.0 ) {
+     && occupied->Vel < 1.0 ) {
 
         auto *vehicle { Obstacle.vehicle };
         auto const direction { ( vehicle->Prev() != nullptr ? VehicleEnd::front : VehicleEnd::rear ) };
         while( vehicle != nullptr ) {
-            if( vehicle->MoverParameters->BrakePress > 0.2 ) {
-                vehicle->MoverParameters->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
-                vehicle->MoverParameters->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
+            if( vehicle->physics->BrakePress > 0.2 ) {
+                vehicle->physics->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
+                vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
             }
             // NOTE: we trust the consist to be arranged in a valid chain
             // TBD, TODO: traversal direction validation?
@@ -952,7 +952,7 @@ TController::UpdateObeyTrain() {
                 // jeśli nie przez radio
                 tsGuardSignal.owner( pVehicle );
                 // place virtual conductor some distance away
-                tsGuardSignal.offset( { pVehicle->MoverParameters->Dim.W * -0.75f, 1.7f, std::min( -20.0, -0.2 * fLength ) } );
+                tsGuardSignal.offset( { pVehicle->physics->Dim.W * -0.75f, 1.7f, std::min( -20.0, -0.2 * fLength ) } );
                 tsGuardSignal.play( sound_flags::exclusive );
                 // NOTE: we can't rely on is_playing() check as sound playback is based on distance from local camera
                 fActionTime = -5.0; // niech trochę potrzyma
@@ -961,7 +961,7 @@ TController::UpdateObeyTrain() {
                 // radio message
                 tsGuardSignal.owner( pVehicle );
 /*
-                tsGuardSignal.offset( { 0.f, 2.f, pVehicle->MoverParameters->Dim.L * 0.4f * ( pVehicle->MoverParameters->CabOccupied < 0 ? -1 : 1 ) } );
+                tsGuardSignal.offset( { 0.f, 2.f, pVehicle->physics->Dim.L * 0.4f * ( pVehicle->physics->CabOccupied < 0 ? -1 : 1 ) } );
                 tsGuardSignal.play( sound_flags::exclusive );
 */
                 simulation::radio_message( &tsGuardSignal, iGuardRadio );
@@ -979,13 +979,13 @@ TController::UpdateConnect() {
         // sprzęgi sprawdzamy w pierwszej kolejności, bo jak połączony, to koniec
         auto *vehicle { iCouplingVehicle.value().first };
         auto const couplingend { iCouplingVehicle.value().second };
-        auto *vehicleparameters { vehicle->MoverParameters };
+        auto *vehicleparameters { vehicle->physics };
         auto const &neighbour { vehicleparameters->Neighbours[ couplingend ] };
         // vehicles which can't share their control get coupled without the control connection (eu07/maszyna#520)
         auto expectedcoupling { iCoupler };
         if( neighbour.vehicle != nullptr ) {
             auto const neighbourend { neighbour.vehicle_end != 2 ? neighbour.vehicle_end : vehicleparameters->Couplers[ couplingend ].ConnectedNr };
-            expectedcoupling = vehicleparameters->CompatibleCoupling( EndOf( couplingend ), *neighbour.vehicle->MoverParameters, EndOf( neighbourend ), iCoupler );
+            expectedcoupling = vehicleparameters->CompatibleCoupling( EndOf( couplingend ), *neighbour.vehicle->physics, EndOf( neighbourend ), iCoupler );
         }
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag != expectedcoupling ) {
             if( neighbour.vehicle != nullptr && neighbour.distance < 10 ) {
@@ -994,7 +994,7 @@ TController::UpdateConnect() {
 				auto const &coupler{vehicleparameters->Couplers[couplingend]};
 				if (coupler.type() != TCouplerType::Automatic)
 				{
-					auto const &othercoupler = neighbour.vehicle->MoverParameters->Couplers[(neighbour.vehicle_end != 2 ? neighbour.vehicle_end : coupler.ConnectedNr)];
+					auto const &othercoupler = neighbour.vehicle->physics->Couplers[(neighbour.vehicle_end != 2 ? neighbour.vehicle_end : coupler.ConnectedNr)];
 					if (othercoupler.type() == TCouplerType::Automatic)
 					{
 						coupleriscompatible = false;
@@ -1004,7 +1004,7 @@ TController::UpdateConnect() {
 				// próba podczepienia
 				if ((AIControllFlag || Global.AITrainman) && coupleriscompatible && neighbour.distance < 2)
 				{
-					vehicleparameters->Attach(couplingend, neighbour.vehicle_end, neighbour.vehicle->MoverParameters, iCoupler);
+					vehicleparameters->Attach(couplingend, neighbour.vehicle_end, neighbour.vehicle->physics, iCoupler);
 				}
 			}
         }
@@ -1039,7 +1039,7 @@ TController::unit_count( int const Threshold ) const {
         auto const decoupledend{ ( vehicle->DirectionGet() > 0 ? // numer sprzęgu od strony czoła składu
             VehicleEnd::rear :
             VehicleEnd::front ) };
-        auto const coupling { vehicle->MoverParameters->Couplers[ decoupledend ].CouplingFlag };
+        auto const coupling { vehicle->physics->Couplers[ decoupledend ].CouplingFlag };
         if( coupling == Coupling::none ) {
             break;
         }
@@ -1072,12 +1072,12 @@ TController::UpdateDisconnect() {
         if( drivingFlags.press && iDirection == iDirectionOrder ) {
             if( iVehicleCount >= 0 ) {
                 // zmieni się po odczepieniu
-                WriteLog( "Uncoupling [" + mvOccupied->Name + "]: actuating and compressing buffers..." );
+                WriteLog( "Uncoupling [" + occupied->Name + "]: actuating and compressing buffers..." );
                 cue_action( driver_hint::independentbrakerelease );
                 cue_action( driver_hint::bufferscompress );
             }
 
-            WriteLog( "Uncoupling [" + mvOccupied->Name + "]: from " + ( mvOccupied->DirAbsolute > 0 ? "front" : "rear" ) );
+            WriteLog( "Uncoupling [" + occupied->Name + "]: from " + ( occupied->DirAbsolute > 0 ? "front" : "rear" ) );
             auto *decoupledvehicle { pVehicle }; // pojazd do odczepienia, w (pVehicle) siedzi AI
             int decoupledend; // numer sprzęgu, który sprawdzamy albo odczepiamy
             auto vehiclecount { iVehicleCount }; // ile wagonów ma zostać
@@ -1087,11 +1087,11 @@ TController::UpdateDisconnect() {
                     VehicleEnd::front :
                     VehicleEnd::rear );
                 // jeżeli sprzęg zablokowany to liczymy człony jako jeden
-                if( decoupledvehicle->MoverParameters->Couplers[ decoupledend ].CouplingFlag & Coupling::permanent ) {
+                if( decoupledvehicle->physics->Couplers[ decoupledend ].CouplingFlag & Coupling::permanent ) {
                     ++vehiclecount;
                 }
                 if( decoupledvehicle != pVehicle ) {
-                    decoupledvehicle->MoverParameters->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
+                    decoupledvehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
                 }
                 if( vehiclecount ) { // jeśli jeszcze nie koniec
                     decoupledvehicle = decoupledvehicle->Prev(); // kolejny w stronę czoła składu (licząc od tyłu), bo dociskamy
@@ -1102,7 +1102,7 @@ TController::UpdateDisconnect() {
             } while( vehiclecount-- );
             if( decoupledvehicle == nullptr ) {
                 // no target, or already just virtual coupling
-                WriteLog( "Uncoupling [" + mvOccupied->Name + "]: didn't find anything to disconnect" );
+                WriteLog( "Uncoupling [" + occupied->Name + "]: didn't find anything to disconnect" );
                 iVehicleCount = -2; // odczepiono, co było do odczepienia
             }
             else {
@@ -1110,18 +1110,18 @@ TController::UpdateDisconnect() {
                     decoupledvehicle->Dettach( decoupledend );
                 }
                 // tylko jeśli odepnie
-                if( decoupledvehicle->MoverParameters->Couplers[ decoupledend ].CouplingFlag == Coupling::none ) {
-                    WriteLog( "Uncoupling [" + mvOccupied->Name + "]: uncoupled" );
+                if( decoupledvehicle->physics->Couplers[ decoupledend ].CouplingFlag == Coupling::none ) {
+                    WriteLog( "Uncoupling [" + occupied->Name + "]: uncoupled" );
                     iVehicleCount = -2;
                     // update trainset state
                     CheckVehicles( DriverOrder::disconnect );
                     // potentially remove coupler adapter
 /*
-                    if( decoupledvehicle->MoverParameters->Couplers[ decoupledend ].has_adapter() ) {
+                    if( decoupledvehicle->physics->Couplers[ decoupledend ].has_adapter() ) {
                         decoupledvehicle->remove_coupler_adapter( decoupledend );
                     }
 */
-                    if( pVehicles[ VehicleEnd::front ]->MoverParameters->Couplers[ decoupledend ].has_adapter() ) {
+                    if( pVehicles[ VehicleEnd::front ]->physics->Couplers[ decoupledend ].has_adapter() ) {
                         cue_action( driver_hint::couplingadapterremove, decoupledend );
                     }
                 }
@@ -1134,16 +1134,16 @@ TController::UpdateDisconnect() {
                 iDirectionBackup = iDirection;
             }
             if( false == IsConsistBraked ) {
-                WriteLog( "Uncoupling [" + mvOccupied->Name + "]: applying consist brakes..." );
+                WriteLog( "Uncoupling [" + occupied->Name + "]: applying consist brakes..." );
                 cue_action( driver_hint::trainbrakeapply );
             }
             // jeśli w miarę został zahamowany (ciśnienie mniejsze niż podane na pozycji 3, zwyle 0.37)
             else {
-                WriteLog( "Uncoupling [" + mvOccupied->Name + "]: direction change" );
+                WriteLog( "Uncoupling [" + occupied->Name + "]: direction change" );
 /* // TODO: test if this block is needed
                 if( BrakeSystem == TBrakeSystem::ElectroPneumatic ) {
                     // wyłączenie EP, gdy wystarczy (może nie być potrzebne, bo na początku jest)
-                    mvOccupied->BrakeLevelSet( 0 );
+                    occupied->BrakeLevelSet( 0 );
                 }
 */
                 iDirectionOrder = -iDirection; // zmiana kierunku jazdy na przeciwny (dociskanie)
@@ -1158,7 +1158,7 @@ TController::UpdateDisconnect() {
             iDirectionBackup.reset();
         }
         if( iDirection != iDirectionOrder ) {
-            WriteLog( "Uncoupling [" + mvOccupied->Name + "]: second direction change" );
+            WriteLog( "Uncoupling [" + occupied->Name + "]: second direction change" );
             cue_action( driver_hint::mastercontrollersetreverserunlock );
             cue_action( driver_hint::directionother ); // zmiana kierunku jazdy na właściwy
         }
@@ -1178,7 +1178,7 @@ TController::handle_engine() {
     if( OrderCurrentGet() == DriverOrder::waitForOrders
      && false == iEngineActive
 //     && ( false == AIControllFlag )
-     && true == mvOccupied->Power24vIsAvailable ) {
+     && true == occupied->Power24vIsAvailable ) {
         OrderNext( DriverOrder::prepareEngine );
     }
     // basic engine preparation

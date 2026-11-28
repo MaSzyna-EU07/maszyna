@@ -49,7 +49,7 @@ private:
 
 	std::vector<std::unique_ptr<vehicle>> m_vehicles;
 	std::vector<double> m_positions; // of the vehicles' middles along the track
-	// the physics reaches a neighbouring vehicle through its TDynamicObject, for its MoverParameters alone.
+	// the physics reaches a neighbouring vehicle through its TDynamicObject, for its physics alone.
 	// the game's object can't be made without the rest of the game, so it's a stand-in: storage of its size
 	// with that one member set, never constructed, which only the physics ever looks into
 	std::vector<std::vector<std::byte>> m_objects;

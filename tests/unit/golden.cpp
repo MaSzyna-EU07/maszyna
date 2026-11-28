@@ -266,7 +266,7 @@ bool same(std::string const &Recorded, std::string const &Now, bool const Exact)
 trace::trace(std::string Name, std::vector<channel> Channels, int Every, bool Figures)
     : m_name(std::move(Name)), m_channels(std::move(Channels)), m_every(Every), m_keep_figures(Figures) {}
 
-void trace::sample(double Time, TMoverParameters const &Vehicle) {
+void trace::sample(double Time, physics::Vehicle const &Vehicle) {
 	// the invariants on every step, the first time each is broken
 	for (auto const &invariant : invariants()) {
 		if (std::ranges::find(m_broken, invariant.name) != m_broken.end()) {

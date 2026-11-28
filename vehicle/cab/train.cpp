@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -103,7 +103,7 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 		ErrorLog( "Bad config: can't take control of inactive vehicle \"" + NewDynamicObject->asName + "\"" );
 		return false;
 		*/
-		auto const activecab{(NewDynamicObject->MoverParameters->CabOccupied > 0 ? "1" : NewDynamicObject->MoverParameters->CabOccupied < 0 ? "2" : "p")};
+		auto const activecab{(NewDynamicObject->physics->CabOccupied > 0 ? "1" : NewDynamicObject->physics->CabOccupied < 0 ? "2" : "p")};
 		NewDynamicObject->create_controller(activecab, NewDynamicObject->ctOwner != nullptr);
 	}
 
@@ -115,14 +115,14 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 
 	fMainRelayTimer = 0; // Hunter, do k...y nędzy, ustawiaj wartości początkowe zmiennych!
 
-	iCabn = mvOccupied->CabOccupied > 0 ? 1 : mvOccupied->CabOccupied < 0 ? 2 : 0;
+	iCabn = occupied->CabOccupied > 0 ? 1 : occupied->CabOccupied < 0 ? 2 : 0;
 
 	{
 		Global.CurrentMaxTextureSize = Global.iMaxCabTextureSize;
 
-		auto const filename{mvOccupied->TypeName + ".mmd"};
+		auto const filename{occupied->TypeName + ".mmd"};
 		LoadMMediaFile(filename);
-		InitializeCab(mvOccupied->CabOccupied, filename);
+		InitializeCab(occupied->CabOccupied, filename);
 
 		Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
 
@@ -135,15 +135,15 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 
 	// Ra: taka proteza - przesłanie kierunku do członów connected
 	/*
-	if (mvControlled->DirActive > 0)
+	if (controlled->DirActive > 0)
 	{ // było do przodu
-	    mvControlled->DirectionBackward();
-	    mvControlled->DirectionForward();
+	    controlled->DirectionBackward();
+	    controlled->DirectionForward();
 	}
-	else if (mvControlled->DirActive < 0)
+	else if (controlled->DirActive < 0)
 	{
-	    mvControlled->DirectionForward();
-	    mvControlled->DirectionBackward();
+	    controlled->DirectionForward();
+	    controlled->DirectionBackward();
 	}
 	*/
 	if (false == DynamicObject->Mechanik->AIControllFlag)
@@ -157,7 +157,7 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const &Extraparameters)
 {
 
-	if (mvOccupied == nullptr || mvControlled == nullptr)
+	if (occupied == nullptr || controlled == nullptr)
 	{
 		return nullptr;
 	}
@@ -169,22 +169,22 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	}
 
 	dict->insert("name", DynamicObject->asName);
-	dict->insert("cab", mvOccupied->CabOccupied);
-	dict->insert("cabactive", mvOccupied->CabActive);
-	dict->insert("master", mvOccupied->CabMaster);
+	dict->insert("cab", occupied->CabOccupied);
+	dict->insert("cabactive", occupied->CabActive);
+	dict->insert("master", occupied->CabMaster);
 	// basic systems state data
-	dict->insert("battery", mvOccupied->Power24vIsAvailable);
-	dict->insert("linebreaker", mvControlled->Mains);
-	dict->insert("main_init", mvControlled->MainsInitTimeCountdown < mvControlled->MainsInitTime && mvControlled->MainsInitTimeCountdown > 0.0);
-	dict->insert("main_ready", false == mvControlled->Mains && fHVoltage > 0.0 && mvControlled->MainsInitTimeCountdown <= 0.0);
-	dict->insert("converter", mvOccupied->Power110vIsAvailable);
-	dict->insert("converter_overload", mvControlled->ConvOvldFlag);
-	dict->insert("compress", mvControlled->CompressorFlag);
-	dict->insert("pant_compressor", mvPantographUnit->PantCompFlag);
-	dict->insert("lights_front", mvOccupied->iLights[VehicleEnd::front]);
-	dict->insert("lights_rear", mvOccupied->iLights[VehicleEnd::rear]);
-	dict->insert("off_from_dimmer", mvOccupied->currentDimPosition().isOff);
-	dict->insert("lights_compartments", mvOccupied->CompartmentLights.is_active || mvOccupied->CompartmentLights.is_disabled);
+	dict->insert("battery", occupied->Power24vIsAvailable);
+	dict->insert("linebreaker", controlled->Mains);
+	dict->insert("main_init", controlled->MainsInitTimeCountdown < controlled->MainsInitTime && controlled->MainsInitTimeCountdown > 0.0);
+	dict->insert("main_ready", false == controlled->Mains && fHVoltage > 0.0 && controlled->MainsInitTimeCountdown <= 0.0);
+	dict->insert("converter", occupied->Power110vIsAvailable);
+	dict->insert("converter_overload", controlled->ConvOvldFlag);
+	dict->insert("compress", controlled->CompressorFlag);
+	dict->insert("pant_compressor", pantographUnit->PantCompFlag);
+	dict->insert("lights_front", occupied->iLights[VehicleEnd::front]);
+	dict->insert("lights_rear", occupied->iLights[VehicleEnd::rear]);
+	dict->insert("off_from_dimmer", occupied->currentDimPosition().isOff);
+	dict->insert("lights_compartments", occupied->CompartmentLights.is_active || occupied->CompartmentLights.is_disabled);
 	if (Dynamic()->Mechanik)
 	{
 		auto const *controller{Dynamic()->Mechanik};
@@ -194,55 +194,55 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 		auto const *rearvehicle{controller->Vehicle(traindirection >= 0 ? VehicleEnd::rear : VehicleEnd::front)};
 		auto const frontvehicledirection{(frontvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
 		auto const rearvehicledirection{(rearvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
-		auto const fronttrainlights{frontvehicle->MoverParameters->iLights[frontvehicledirection * cabmodifier >= 0 ? VehicleEnd::front : VehicleEnd::rear]};
-		auto const reartrainlights{rearvehicle->MoverParameters->iLights[rearvehicledirection * cabmodifier >= 0 ? VehicleEnd::rear : VehicleEnd::front]};
+		auto const fronttrainlights{frontvehicle->physics->iLights[frontvehicledirection * cabmodifier >= 0 ? VehicleEnd::front : VehicleEnd::rear]};
+		auto const reartrainlights{rearvehicle->physics->iLights[rearvehicledirection * cabmodifier >= 0 ? VehicleEnd::rear : VehicleEnd::front]};
 		dict->insert("lights_train_front", fronttrainlights);
 		dict->insert("lights_train_rear", reartrainlights);
 	}
 	else
 	{
 		// fallback, in the unlikely case we lose the controller
-		dict->insert("lights_train_front", mvOccupied->iLights[VehicleEnd::front]);
-		dict->insert("lights_train_rear", mvOccupied->iLights[VehicleEnd::rear]);
+		dict->insert("lights_train_front", occupied->iLights[VehicleEnd::front]);
+		dict->insert("lights_train_rear", occupied->iLights[VehicleEnd::rear]);
 	}
 	// reverser
-	dict->insert("direction", mvOccupied->DirActive);
+	dict->insert("direction", occupied->DirActive);
 	// throttle
-	dict->insert("mainctrl_pos", mvControlled->MainCtrlPos);
-	dict->insert("mainctrl_pos_count", mvControlled->MainCtrlPosNo);
-	dict->insert("main_ctrl_actual_pos", mvControlled->MainCtrlActualPos);
-	dict->insert("scndctrl_pos", mvControlled->ScndCtrlPos);
-	dict->insert("dynamicbrake_pos", mvControlled->DynamicBrakeCtrlPos);
-	dict->insert("scnd_ctrl_actual_pos", mvControlled->ScndCtrlActualPos);
-	dict->insert("brakectrl_pos", mvControlled->fBrakeCtrlPos);
-	dict->insert("localbrake_pos", mvControlled->LocalBrakePosA);
-	dict->insert("new_speed", mvOccupied->NewSpeed);
-	dict->insert("speedctrl", mvOccupied->SpeedCtrlValue);
-	dict->insert("speedctrlpower", mvOccupied->SpeedCtrlUnit.DesiredPower);
-	dict->insert("speedctrlactive", mvOccupied->SpeedCtrlUnit.IsActive);
-	dict->insert("speedctrlstandby", mvOccupied->SpeedCtrlUnit.Standby);
+	dict->insert("mainctrl_pos", controlled->MainCtrlPos);
+	dict->insert("mainctrl_pos_count", controlled->MainCtrlPosNo);
+	dict->insert("main_ctrl_actual_pos", controlled->MainCtrlActualPos);
+	dict->insert("scndctrl_pos", controlled->ScndCtrlPos);
+	dict->insert("dynamicbrake_pos", controlled->DynamicBrakeCtrlPos);
+	dict->insert("scnd_ctrl_actual_pos", controlled->ScndCtrlActualPos);
+	dict->insert("brakectrl_pos", controlled->fBrakeCtrlPos);
+	dict->insert("localbrake_pos", controlled->LocalBrakePosA);
+	dict->insert("new_speed", occupied->NewSpeed);
+	dict->insert("speedctrl", occupied->SpeedCtrlValue);
+	dict->insert("speedctrlpower", occupied->SpeedCtrlUnit.DesiredPower);
+	dict->insert("speedctrlactive", occupied->SpeedCtrlUnit.IsActive);
+	dict->insert("speedctrlstandby", occupied->SpeedCtrlUnit.Standby);
 	// brakes
-	dict->insert("manual_brake", mvOccupied->ManualBrakePos > 0);
-	bool const bEP = mvControlled->LocHandle->GetCP() > 0.2 || fEIMParams[0][5] > 0.01;
+	dict->insert("manual_brake", occupied->ManualBrakePos > 0);
+	bool const bEP = controlled->LocHandle->GetCP() > 0.2 || fEIMParams[0][5] > 0.01;
 	dict->insert("dir_brake", bEP);
 	bool bPN{false};
-	auto const &brakevalve{*mvOccupied->Hamulec};
+	auto const &brakevalve{*occupied->Hamulec};
 	if (auto const &brakevalvetype{typeid(brakevalve)}; brakevalvetype == typeid(TLSt) || brakevalvetype == typeid(TEStED))
 	{
 
-		TBrake *temp_ham = mvOccupied->Hamulec.get();
+		TBrake *temp_ham = occupied->Hamulec.get();
 		bPN = static_cast<TLSt *>(temp_ham)->GetEDBCP() > 0.2;
 	}
 	dict->insert("indir_brake", bPN);
-	dict->insert("emergency_brake", mvOccupied->AlarmChainFlag);
-	dict->insert("brake_delay_flag", mvOccupied->BrakeDelayFlag);
-	dict->insert("brake_op_mode_flag", mvOccupied->BrakeOpModeFlag);
-	dict->insert("pipelock", mvOccupied->LockPipe);
+	dict->insert("emergency_brake", occupied->AlarmChainFlag);
+	dict->insert("brake_delay_flag", occupied->BrakeDelayFlag);
+	dict->insert("brake_op_mode_flag", occupied->BrakeOpModeFlag);
+	dict->insert("pipelock", occupied->LockPipe);
 	// other controls
-	dict->insert("ca", mvOccupied->SecuritySystem.is_vigilance_blinking());
-	dict->insert("shp", mvOccupied->SecuritySystem.is_cabsignal_blinking());
+	dict->insert("ca", occupied->SecuritySystem.is_vigilance_blinking());
+	dict->insert("shp", occupied->SecuritySystem.is_cabsignal_blinking());
 	dict->insert("distance_counter", m_distancecounter);
-	dict->insert("pantpress", std::abs(mvPantographUnit->PantPress));
+	dict->insert("pantpress", std::abs(pantographUnit->PantPress));
 	dict->insert("universal3", InstrumentLightActive);
 	for (auto idx = 0; idx < ggUniversals.size(); idx++)
 	{
@@ -251,29 +251,29 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 			dict->insert("universal" + std::to_string(idx), ggUniversals[idx].GetValue() > 0.5);
 		}
 	}
-	dict->insert("radio", mvOccupied->Radio);
-	dict->insert("radio_fuse", mvOccupied->RadioFuse);
+	dict->insert("radio", occupied->Radio);
+	dict->insert("radio_fuse", occupied->RadioFuse);
 	dict->insert("radio_channel", RadioChannel());
 	dict->insert("radio_volume", m_radiovolume);
-	dict->insert("door_lock", mvOccupied->Doors.lock_enabled);
-	dict->insert("door_step", mvOccupied->Doors.step_enabled);
-	dict->insert("door_permit_left", mvOccupied->Doors.instances[VehicleSide::left].open_permit);
-	dict->insert("door_permit_right", mvOccupied->Doors.instances[VehicleSide::right].open_permit);
+	dict->insert("door_lock", occupied->Doors.lock_enabled);
+	dict->insert("door_step", occupied->Doors.step_enabled);
+	dict->insert("door_permit_left", occupied->Doors.instances[VehicleSide::left].open_permit);
+	dict->insert("door_permit_right", occupied->Doors.instances[VehicleSide::right].open_permit);
 	// movement data
-	dict->insert("velocity", std::abs(mvOccupied->Vel));
-	dict->insert("tractionforce", std::abs(mvOccupied->Ft));
-	dict->insert("slipping_wheels", mvOccupied->SlippingWheels);
-	dict->insert("sanding", mvOccupied->SandDose);
-	dict->insert("odometer", mvOccupied->DistCounter); // distance run in the session, km
-	dict->insert("odometer_total", mvOccupied->Odometer.km); // the vehicle's odometer, kept between the sessions
+	dict->insert("velocity", std::abs(occupied->Vel));
+	dict->insert("tractionforce", std::abs(occupied->Ft));
+	dict->insert("slipping_wheels", occupied->SlippingWheels);
+	dict->insert("sanding", occupied->SandDose);
+	dict->insert("odometer", occupied->DistCounter); // distance run in the session, km
+	dict->insert("odometer_total", occupied->Odometer.km); // the vehicle's odometer, kept between the sessions
 	// electric current data
-	dict->insert("traction_voltage", std::abs(mvPantographUnit->PantographVoltage));
-	dict->insert("voltage", std::abs(mvControlled->EngineVoltage));
-	dict->insert("im", std::abs(mvControlled->Im));
-	dict->insert("fuse", mvControlled->FuseFlag);
-	dict->insert("epfuse", mvOccupied->EpFuse);
-	dict->insert("power_drawn", mvOccupied->EnergyMeter.first);
-	dict->insert("power_returned", mvOccupied->EnergyMeter.second);
+	dict->insert("traction_voltage", std::abs(pantographUnit->PantographVoltage));
+	dict->insert("voltage", std::abs(controlled->EngineVoltage));
+	dict->insert("im", std::abs(controlled->Im));
+	dict->insert("fuse", controlled->FuseFlag);
+	dict->insert("epfuse", occupied->EpFuse);
+	dict->insert("power_drawn", occupied->EnergyMeter.first);
+	dict->insert("power_returned", occupied->EnergyMeter.second);
 
 	// induction motor state data
 	std::array<char const *, 10> const TXTT{"fd", "fdt", "fdb", "pd", "pdt", "pdb", "itothv", "1", "2", "3"};
@@ -314,20 +314,20 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 		dict->insert("compressors_" + idx + "_car_no", std::get<2>(bCompressors[i]));
 	}
 
-	bool kier = DynamicObject->DirectionGet() * mvOccupied->CabOccupied > 0;
-	TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
+	bool kier = DynamicObject->DirectionGet() * occupied->CabOccupied > 0;
+	TDynamicObject *p = DynamicObject->GetFirstDynamic(occupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
 	int in = 0;
 	while (p && in < 8)
 	{
-		if (p->MoverParameters->inductionMotor.traction.maxPower > 1)
+		if (p->physics->inductionMotor.traction.maxPower > 1)
 		{
 			in++;
-			dict->insert("eimp_c" + std::to_string(in) + "_invno", p->MoverParameters->inductionMotor.inverterCount);
-			for (int j = 0; j < p->MoverParameters->inductionMotor.inverterCount; j++)
+			dict->insert("eimp_c" + std::to_string(in) + "_invno", p->physics->inductionMotor.inverterCount);
+			for (int j = 0; j < p->physics->inductionMotor.inverterCount; j++)
 			{
-				dict->insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_act", p->MoverParameters->inductionMotor.inverters[j].IsActive);
-				dict->insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_error", p->MoverParameters->inductionMotor.inverters[j].Error);
-				dict->insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_allow", p->MoverParameters->inductionMotor.inverters[j].Activate);
+				dict->insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_act", p->physics->inductionMotor.inverters[j].IsActive);
+				dict->insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_error", p->physics->inductionMotor.inverters[j].Error);
+				dict->insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_allow", p->physics->inductionMotor.inverters[j].Activate);
 			}
 		}
 		p = kier ? p->Next(Coupling::control) : p->Prev(Coupling::control);
@@ -408,30 +408,30 @@ TTrain::state_t TTrain::get_state() const
 	    static_cast<std::uint8_t>(iCabn),
 	    btHaslerBrakes.GetValue(),
 	    btHaslerCurrent.GetValue(),
-	    mvOccupied->SecuritySystem.is_beeping(),
+	    occupied->SecuritySystem.is_beeping(),
 	    btLampkaHVoltageB.GetValue(),
 	    fTachoVelocity,
-	    static_cast<float>(mvOccupied->Compressor),
-	    static_cast<float>(mvOccupied->PipePress),
-	    static_cast<float>(mvOccupied->BrakePress),
-	    static_cast<float>(mvPantographUnit->PantPress),
+	    static_cast<float>(occupied->Compressor),
+	    static_cast<float>(occupied->PipePress),
+	    static_cast<float>(occupied->BrakePress),
+	    static_cast<float>(pantographUnit->PantPress),
 	    fHVoltage,
-	    {fHCurrent[mvControlled->TrainType == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
+	    {fHCurrent[controlled->TrainType == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
 	    ggLVoltage.GetValue(),
-	    mvOccupied->DistCounter,
+	    occupied->DistCounter,
 	    static_cast<std::uint8_t>(RadioChannel()),
 	    btLampkaSpringBrakeActive.GetValue(),
 	    btLampkaNapNastHam.GetValue(),
-	    mvOccupied->DirActive > 0,
-	    mvOccupied->DirActive < 0,
-	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? VehicleSide::right : VehicleSide::left].open_permit,
-	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? VehicleSide::right : VehicleSide::left].is_open,
-	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].open_permit,
-	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].is_open,
-	    mvOccupied->Doors.step_enabled,
-	    mvOccupied->Power24vIsAvailable,
+	    occupied->DirActive > 0,
+	    occupied->DirActive < 0,
+	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::right : VehicleSide::left].open_permit,
+	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::right : VehicleSide::left].is_open,
+	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].open_permit,
+	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].is_open,
+	    occupied->Doors.step_enabled,
+	    occupied->Power24vIsAvailable,
 	    0,
-	    mvOccupied->LockPipe,
+	    occupied->LockPipe,
 	    btLampkaRadioMessage.GetValue(),
 	};
 }
@@ -439,21 +439,21 @@ TTrain::state_t TTrain::get_state() const
 bool TTrain::is_eztoer() const
 {
 
-	return mvControlled->TrainType == train_type::emu && mvOccupied->BrakeSubsystem == TBrakeSubSystem::ss_ESt && mvControlled->Power24vIsAvailable == true && mvControlled->EpFuse == true &&
-	       mvControlled->DirActive != 0; // od yB
+	return controlled->TrainType == train_type::emu && occupied->BrakeSubsystem == TBrakeSubSystem::ss_ESt && controlled->Power24vIsAvailable == true && controlled->EpFuse == true &&
+	       controlled->DirActive != 0; // od yB
 }
 
-// mover master controller to specified position
+// physics master controller to specified position
 void TTrain::set_master_controller(double const Position)
 {
 
-	auto positionchange{std::min<int>(static_cast<int>(Position), mvControlled->CoupledCtrl ? mvControlled->MainCtrlPosNo + mvControlled->ScndCtrlPosNo : mvControlled->MainCtrlPosNo) -
-	                    (mvControlled->CoupledCtrl ? mvControlled->MainCtrlPos + mvControlled->ScndCtrlPos : mvControlled->MainCtrlPos)};
-	while (positionchange < 0 && true == mvControlled->DecMainCtrl(1))
+	auto positionchange{std::min<int>(static_cast<int>(Position), controlled->CoupledCtrl ? controlled->MainCtrlPosNo + controlled->ScndCtrlPosNo : controlled->MainCtrlPosNo) -
+	                    (controlled->CoupledCtrl ? controlled->MainCtrlPos + controlled->ScndCtrlPos : controlled->MainCtrlPos)};
+	while (positionchange < 0 && true == controlled->DecMainCtrl(1))
 	{
 		++positionchange;
 	}
-	while (positionchange > 0 && true == mvControlled->IncMainCtrl(1))
+	while (positionchange > 0 && true == controlled->IncMainCtrl(1))
 	{
 		--positionchange;
 	}
@@ -463,16 +463,16 @@ void TTrain::set_master_controller(double const Position)
 void TTrain::set_train_brake(double const Position)
 {
 
-	auto const originalbrakeposition{static_cast<int>(100.0 * mvOccupied->fBrakeCtrlPos)};
-	mvOccupied->BrakeLevelSet(Position);
+	auto const originalbrakeposition{static_cast<int>(100.0 * occupied->fBrakeCtrlPos)};
+	occupied->BrakeLevelSet(Position);
 
-	if (static_cast<int>(100.0 * mvOccupied->fBrakeCtrlPos) == originalbrakeposition)
+	if (static_cast<int>(100.0 * occupied->fBrakeCtrlPos) == originalbrakeposition)
 	{
 		return;
 	}
 
 	// sound feedback if the lever movement activates one of the switches
-	if (true == is_eztoer() && false == ((originalbrakeposition / 100 == 0 || originalbrakeposition / 100 >= 5) && (mvOccupied->BrakeCtrlPos == 0 || mvOccupied->BrakeCtrlPos >= 5)) && dsbPneumaticSwitch)
+	if (true == is_eztoer() && false == ((originalbrakeposition / 100 == 0 || originalbrakeposition / 100 >= 5) && (occupied->BrakeCtrlPos == 0 || occupied->BrakeCtrlPos >= 5)) && dsbPneumaticSwitch)
 	{
 		dsbPneumaticSwitch->play();
 	}
@@ -482,8 +482,8 @@ void TTrain::zero_charging_train_brake()
 {
 	using enum TBrakeHandle;
 
-	if (mvOccupied->BrakeCtrlPos == -1 && DynamicObject->Controller != AIdriver && Global.iFeedbackMode < 3 &&
-	    (mvOccupied->BrakeHandle == FVel6 || mvOccupied->BrakeHandle == MHZ_EN57 || mvOccupied->BrakeHandle == MHZ_K8P))
+	if (occupied->BrakeCtrlPos == -1 && DynamicObject->Controller != AIdriver && Global.iFeedbackMode < 3 &&
+	    (occupied->BrakeHandle == FVel6 || occupied->BrakeHandle == MHZ_EN57 || occupied->BrakeHandle == MHZ_K8P))
 	{
 		// Odskakiwanie hamulce EP
 		set_train_brake(0);
@@ -495,19 +495,19 @@ void TTrain::set_train_brake_speed(TDynamicObject *Vehicle, int const Speed)
 
 	// visual feedback
 	// TODO: add setting indicator to vehicle class, for external lever/indicator
-	if (true == Vehicle->MoverParameters->BrakeDelaySwitch(Speed) && Vehicle == DynamicObject)
+	if (true == Vehicle->physics->BrakeDelaySwitch(Speed) && Vehicle == DynamicObject)
 	{
 		if (ggBrakeProfileCtrl.SubModel != nullptr)
 		{
-			ggBrakeProfileCtrl.UpdateValue((mvOccupied->BrakeDelayFlag & bdelay_R) != 0 ? 2.0 : static_cast<float>(mvOccupied->BrakeDelayFlag - 1), dsbSwitch);
+			ggBrakeProfileCtrl.UpdateValue((occupied->BrakeDelayFlag & bdelay_R) != 0 ? 2.0 : static_cast<float>(occupied->BrakeDelayFlag - 1), dsbSwitch);
 		}
 		if (ggBrakeProfileG.SubModel != nullptr)
 		{
-			ggBrakeProfileG.UpdateValue(mvOccupied->BrakeDelayFlag == bdelay_G ? 1.0 : 0.0, dsbSwitch);
+			ggBrakeProfileG.UpdateValue(occupied->BrakeDelayFlag == bdelay_G ? 1.0 : 0.0, dsbSwitch);
 		}
 		if (ggBrakeProfileR.SubModel != nullptr)
 		{
-			ggBrakeProfileR.UpdateValue((mvOccupied->BrakeDelayFlag & bdelay_R) != 0 ? 1.0 : 0.0, dsbSwitch);
+			ggBrakeProfileR.UpdateValue((occupied->BrakeDelayFlag & bdelay_R) != 0 ? 1.0 : 0.0, dsbSwitch);
 		}
 	}
 }
@@ -515,17 +515,17 @@ void TTrain::set_train_brake_speed(TDynamicObject *Vehicle, int const Speed)
 void TTrain::set_paired_open_motor_connectors_button(bool const State)
 {
 
-	if (mvControlled->TrainType == train_type::et41 || mvControlled->TrainType == train_type::et42)
+	if (controlled->TrainType == train_type::et41 || controlled->TrainType == train_type::et42)
 	{
 		// crude implementation of the button affecting entire unit for multi-unit engines
 		// TODO: rework it into part of standard command propagation system
-		if (mvControlled->Couplers[VehicleEnd::front].Connected != nullptr && true == mvControlled->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::permanent))
+		if (controlled->Couplers[VehicleEnd::front].Connected != nullptr && true == controlled->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			mvControlled->Couplers[VehicleEnd::front].Connected->StLinSwitchOff = State;
+			controlled->Couplers[VehicleEnd::front].Connected->StLinSwitchOff = State;
 		}
-		if (mvControlled->Couplers[VehicleEnd::rear].Connected != nullptr && true == mvControlled->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::permanent))
+		if (controlled->Couplers[VehicleEnd::rear].Connected != nullptr && true == controlled->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			mvControlled->Couplers[VehicleEnd::rear].Connected->StLinSwitchOff = State;
+			controlled->Couplers[VehicleEnd::rear].Connected->StLinSwitchOff = State;
 		}
 	}
 }
@@ -551,18 +551,18 @@ void TTrain::UpdateCab()
 	// Ra: przesiadka, jeśli AI zmieniło kabinę (a człon?)...
 	if (DynamicObject->Mechanik // może nie być?
 	    && DynamicObject->Mechanik->AIControllFlag && iCabn != ( // numer kabiny (-1: kabina B)
-		                 mvOccupied->CabOccupied == -1 ? 2 : mvOccupied->CabOccupied))
+		                 occupied->CabOccupied == -1 ? 2 : occupied->CabOccupied))
 	{
 
-		InitializeCab(mvOccupied->CabOccupied, mvOccupied->TypeName + ".mmd");
+		InitializeCab(occupied->CabOccupied, occupied->TypeName + ".mmd");
 	}
-	iCabn = mvOccupied->CabOccupied == -1 ? 2 : mvOccupied->CabOccupied;
+	iCabn = occupied->CabOccupied == -1 ? 2 : occupied->CabOccupied;
 }
 
 void TTrain::add_distance(double const Distance)
 {
 
-	auto const meterenabled{m_distancecounter >= 0 && (mvOccupied->Power24vIsAvailable || mvOccupied->Power110vIsAvailable)};
+	auto const meterenabled{m_distancecounter >= 0 && (occupied->Power24vIsAvailable || occupied->Power110vIsAvailable)};
 
 	if (true == meterenabled)
 	{
@@ -580,22 +580,22 @@ bool TTrain::CabChange(int iDirection)
 	{
 		// jeśli prowadzi AI albo jest w innym członie
 		// jak AI prowadzi, to nie można mu mieszać
-		if (std::abs(mvOccupied->CabOccupied + iDirection) > 1)
+		if (std::abs(occupied->CabOccupied + iDirection) > 1)
 			return false; // ewentualna zmiana pojazdu
-		mvOccupied->CabOccupied += iDirection;
+		occupied->CabOccupied += iDirection;
 	}
 	else
 	{ // jeśli pojazd prowadzony ręcznie albo wcale (wagon)
-		mvOccupied->CabDeactivisationAuto();
-		if (mvOccupied->ChangeCab(iDirection) && InitializeCab(mvOccupied->CabOccupied, mvOccupied->TypeName + ".mmd"))
+		occupied->CabDeactivisationAuto();
+		if (occupied->ChangeCab(iDirection) && InitializeCab(occupied->CabOccupied, occupied->TypeName + ".mmd"))
 		{
 			// zmiana kabiny w ramach tego samego pojazdu
-			mvOccupied->CabActivisationAuto(); // załączenie rozrządu (wirtualne kabiny)
+			occupied->CabActivisationAuto(); // załączenie rozrządu (wirtualne kabiny)
 			DynamicObject->Mechanik->DirectionChange();
 			return true; // udało się zmienić kabinę
 		}
 		// aktywizacja poprzedniej, bo jeszcze nie wiadomo, czy jakiś pojazd jest
-		mvOccupied->CabActivisationAuto();
+		occupied->CabActivisationAuto();
 	}
 	return false; // ewentualna zmiana pojazdu
 }
@@ -616,36 +616,36 @@ void TTrain::DynamicSet(TDynamicObject *d)
 	// jeździć dobrze
 	// również hamowanie wykonuje się zaworem w członie, a nie w silnikowym...
 	DynamicObject = d; // jedyne miejsce zmiany
-	mvControlled = d ? DynamicObject->MoverParameters : nullptr; // albo silnikowy w EZT
-	mvOccupied = mvControlled;
+	controlled = d ? DynamicObject->physics : nullptr; // albo silnikowy w EZT
+	occupied = controlled;
 
 	if (DynamicObject == nullptr)
 	{
 		return;
 	}
 
-	mvControlled = DynamicObject->FindPowered()->MoverParameters;
-	mvSecond = nullptr; // gdyby się nic nie znalazło
-	if (mvOccupied->Power > 1.0) // dwuczłonowe lub ukrotnienia, żeby nie szukać każdorazowo
+	controlled = DynamicObject->FindPowered()->physics;
+	secondUnit = nullptr; // gdyby się nic nie znalazło
+	if (occupied->Power > 1.0) // dwuczłonowe lub ukrotnienia, żeby nie szukać każdorazowo
 	{
-		if (mvOccupied->Couplers[1].Connected != nullptr && mvOccupied->Couplers[1].AllowedFlag.HasAny(Coupling::control))
+		if (occupied->Couplers[1].Connected != nullptr && occupied->Couplers[1].AllowedFlag.HasAny(Coupling::control))
 		{ // gdy jest człon od sprzęgu 1, a sprzęg łączony
 			// warsztatowo (powiedzmy)
-			if (mvOccupied->Couplers[1].Connected->Power > 1.0) // ten drugi ma moc
-				mvSecond = mvOccupied->Couplers[1].Connected; // wskaźnik na drugiego
+			if (occupied->Couplers[1].Connected->Power > 1.0) // ten drugi ma moc
+				secondUnit = occupied->Couplers[1].Connected; // wskaźnik na drugiego
 		}
-		else if (mvOccupied->Couplers[0].Connected != nullptr && mvOccupied->Couplers[0].AllowedFlag.HasAny(Coupling::control))
+		else if (occupied->Couplers[0].Connected != nullptr && occupied->Couplers[0].AllowedFlag.HasAny(Coupling::control))
 		{ // gdy jest człon od sprzęgu 0, a sprzęg łączony
 			// warsztatowo (powiedzmy)
-			if (mvOccupied->Couplers[0].Connected->Power > 1.0) // ale ten drugi ma moc
-				mvSecond = mvOccupied->Couplers[0].Connected; // wskaźnik na drugiego
+			if (occupied->Couplers[0].Connected->Power > 1.0) // ale ten drugi ma moc
+				secondUnit = occupied->Couplers[0].Connected; // wskaźnik na drugiego
 		}
 	}
 	// cache nearest unit equipped with pantographs
 	{
 		auto *lookup{DynamicObject->FindPantographCarrier()};
 		// HACK: set pointer to existing vehicle to avoid error checking all over the place
-		mvPantographUnit = lookup != nullptr ? lookup->MoverParameters : mvControlled;
+		pantographUnit = lookup != nullptr ? lookup->physics : controlled;
 	}
 };
 
@@ -813,7 +813,7 @@ void TTrain::radio_message(sound_source *Message, int const Channel)
 	m_radiomessages.emplace_back(Channel, std::make_shared<sound_source>(m_radiosound));
 	// assign sound to the template and play it
 	auto &message = *m_radiomessages.back().second.get();
-	auto const radioenabled{mvOccupied->RadioPowered()};
+	auto const radioenabled{occupied->RadioPowered()};
 	auto const volume{true == radioenabled && Dynamic()->Mechanik != nullptr && Channel == RadioChannel() ? 1.0 : 0.0};
 	message.copy_sounds(*Message).gain(static_cast<float>(volume)).play();
 }

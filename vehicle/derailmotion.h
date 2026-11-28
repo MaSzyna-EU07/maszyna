@@ -22,7 +22,7 @@ http://mozilla.org/MPL/2.0/.
 // a rail vehicle off the rails (physics.derailment new, see physics/derailment.h for when it derails): from then on
 // it doesn't follow the track any more, it moves on the ground by itself until the friction stops it.
 //
-// along: the longitudinal motion stays with the physics of the vehicle (TMoverParameters), which brakes it with the
+// along: the longitudinal motion stays with the physics of the vehicle (physics::Vehicle), which brakes it with the
 //   friction() of this one, takes the grade() under it and passes the forces of the couplings on; each step gives
 //   the distance travelled along the heading of the vehicle
 // the heading: the way it travels; the one the vehicle had when it derailed, turned out of the curve by the sideways
@@ -382,7 +382,7 @@ public:
 	double yaw_rate() const { return m_yawrate; }
 	// how many times the heading was turned about, the body having turned more than a right angle off the way it
 	// goes: the heading stays within a right angle of the front of the body, so the speed along the heading (of
-	// TMoverParameters, of its couplers at its ends) goes with the body; the speed changes its sign with each
+	// physics::Vehicle, of its couplers at its ends) goes with the body; the speed changes its sign with each
 	int reversals() const { return m_reversals; }
 	cause reason() const { return m_reason; }
 	// the vehicle the motion was begun with

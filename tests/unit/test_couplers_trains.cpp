@@ -33,9 +33,9 @@ private:
 
 TEST_CASE("couplers: coupled by hand, touching or apart, of the same kind or not") {
 	consist train;
-	auto &locomotive{train.add(definition::fiz("4e_v1/4e")).mover()};
+	auto &locomotive{train.add(definition::fiz("4e_v1/4e")).physics()};
 	// the wagon's buffers touch the locomotive's, the unit's car stands a metre away
-	auto &wagon{train.add(definition::fiz("3wl_v2/3wl"), 0, Coupling::none).mover()};
+	auto &wagon{train.add(definition::fiz("3wl_v2/3wl"), 0, Coupling::none).physics()};
 	train.step();
 
 	// nothing to couple to, or nothing to couple
@@ -86,8 +86,8 @@ TEST_CASE("couplers: a screw coupler uncoupled with the buffers apart, or with t
 	     }) {
 		CAPTURE(name);
 		consist train;
-		auto &locomotive{train.add(definition::fiz("4e_v1/4e")).mover()};
-		auto &wagon{train.add(definition::fiz("3wl_v2/3wl"), 0, Coupling::none, 0.0, gap).mover()};
+		auto &locomotive{train.add(definition::fiz("4e_v1/4e")).physics()};
+		auto &wagon{train.add(definition::fiz("3wl_v2/3wl"), 0, Coupling::none, 0.0, gap).physics()};
 		REQUIRE(locomotive.Attach(VehicleEnd::rear, VehicleEnd::front, &wagon, couplingtype, true));
 		if (damaged) {
 			locomotive.DamageFlag.Set(VehicleDamage::coupling);
@@ -101,8 +101,8 @@ TEST_CASE("couplers: a screw coupler uncoupled with the buffers apart, or with t
 	}
 	// couplers of different kinds don't couple, unless forced
 	consist train;
-	auto &locomotive{train.add(definition::fiz("4e_v1/4e")).mover()};
-	auto &unit{train.add(definition::fiz("en57_v1/5bgb"), 0, Coupling::none).mover()};
+	auto &locomotive{train.add(definition::fiz("4e_v1/4e")).physics()};
+	auto &unit{train.add(definition::fiz("en57_v1/5bgb"), 0, Coupling::none).physics()};
 	train.step();
 	CHECK_FALSE(locomotive.Attach(VehicleEnd::rear, VehicleEnd::front, &unit, Coupling::coupler));
 	CHECK(locomotive.Attach(VehicleEnd::rear, VehicleEnd::front, &unit, Coupling::coupler, true));
@@ -141,8 +141,8 @@ TEST_CASE("couplers: automatic couplers coupling on contact") {
 
 TEST_CASE("couplers: a coupler broken, with its brake hose torn off") {
 	consist train;
-	auto &locomotive{train.add(definition::fiz("4e_v1/4e")).mover()};
-	auto &wagon{train.add(definition::fiz("3wl_v2/3wl")).mover()};
+	auto &locomotive{train.add(definition::fiz("4e_v1/4e")).physics()};
+	auto &wagon{train.add(definition::fiz("3wl_v2/3wl")).physics()};
 	REQUIRE(locomotive.Couplers[VehicleEnd::rear].Connected == &wagon);
 	locomotive.damage_coupler(VehicleEnd::rear);
 	CHECK(locomotive.DamageFlag.HasAll(VehicleDamage::coupling));
@@ -155,7 +155,7 @@ TEST_CASE("couplers: a coupler broken, with its brake hose torn off") {
 	CHECK_FALSE(wagon.AlarmChainFlag);
 	// articulated couplers don't break
 	consist articulated;
-	auto &unit{articulated.add(definition::fiz("impuls_v1/31we-a_pr")).mover()};
+	auto &unit{articulated.add(definition::fiz("impuls_v1/31we-a_pr")).physics()};
 	articulated.add(definition::fiz("impuls_v1/31we-b_pr"));
 	unit.damage_coupler(VehicleEnd::rear);
 	CHECK_FALSE(unit.DamageFlag.HasAll(VehicleDamage::coupling));

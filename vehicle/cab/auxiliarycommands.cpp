@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -69,7 +69,7 @@ void TTrain::OnCommand_fuelpumptoggle(TTrain *Train, command_data const &Command
 			return;
 		}
 
-		if (false == Train->mvControlled->FuelPump.is_enabled)
+		if (false == Train->controlled->FuelPump.is_enabled)
 		{
 			// turn on
 			OnCommand_fuelpumpenable(Train, Command);
@@ -97,13 +97,13 @@ void TTrain::OnCommand_fuelpumpenable(TTrain *Train, command_data const &Command
 		{
 			// visual feedback
 			Train->ggFuelPumpButton.UpdateValue(1.0, Train->dsbSwitch);
-			Train->mvControlled->FuelPumpSwitch(true);
+			Train->controlled->FuelPumpSwitch(true);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggFuelPumpButton.UpdateValue(0.0, Train->dsbSwitch);
-			Train->mvControlled->FuelPumpSwitch(false);
+			Train->controlled->FuelPumpSwitch(false);
 		}
 	}
 	else
@@ -113,8 +113,8 @@ void TTrain::OnCommand_fuelpumpenable(TTrain *Train, command_data const &Command
 		{
 			// visual feedback
 			Train->ggFuelPumpButton.UpdateValue(1.0, Train->dsbSwitch);
-			Train->mvControlled->FuelPumpSwitch(true);
-			Train->mvControlled->FuelPumpSwitchOff(false);
+			Train->controlled->FuelPumpSwitch(true);
+			Train->controlled->FuelPumpSwitchOff(false);
 		}
 	}
 }
@@ -140,8 +140,8 @@ void TTrain::OnCommand_fuelpumpdisable(TTrain *Train, command_data const &Comman
 		{
 			// visual feedback
 			Train->ggFuelPumpButton.UpdateValue(0.0, Train->dsbSwitch);
-			Train->mvControlled->FuelPumpSwitch(false);
-			Train->mvControlled->FuelPumpSwitchOff(true);
+			Train->controlled->FuelPumpSwitch(false);
+			Train->controlled->FuelPumpSwitchOff(true);
 		}
 	}
 }
@@ -168,7 +168,7 @@ void TTrain::OnCommand_oilpumptoggle(TTrain *Train, command_data const &Command)
 			return;
 		}
 
-		if (false == Train->mvControlled->OilPump.is_enabled)
+		if (false == Train->controlled->OilPump.is_enabled)
 		{
 			// turn on
 			OnCommand_oilpumpenable(Train, Command);
@@ -196,13 +196,13 @@ void TTrain::OnCommand_oilpumpenable(TTrain *Train, command_data const &Command)
 		{
 			// visual feedback
 			Train->ggOilPumpButton.UpdateValue(1.0, Train->dsbSwitch);
-			Train->mvControlled->OilPumpSwitch(true);
+			Train->controlled->OilPumpSwitch(true);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggOilPumpButton.UpdateValue(0.0, Train->dsbSwitch);
-			Train->mvControlled->OilPumpSwitch(false);
+			Train->controlled->OilPumpSwitch(false);
 		}
 	}
 	else
@@ -212,8 +212,8 @@ void TTrain::OnCommand_oilpumpenable(TTrain *Train, command_data const &Command)
 		{
 			// visual feedback
 			Train->ggOilPumpButton.UpdateValue(1.0, Train->dsbSwitch);
-			Train->mvControlled->OilPumpSwitch(true);
-			Train->mvControlled->OilPumpSwitchOff(false);
+			Train->controlled->OilPumpSwitch(true);
+			Train->controlled->OilPumpSwitchOff(false);
 		}
 	}
 }
@@ -239,8 +239,8 @@ void TTrain::OnCommand_oilpumpdisable(TTrain *Train, command_data const &Command
 		{
 			// visual feedback
 			Train->ggOilPumpButton.UpdateValue(0.0, Train->dsbSwitch);
-			Train->mvControlled->OilPumpSwitch(false);
-			Train->mvControlled->OilPumpSwitchOff(true);
+			Train->controlled->OilPumpSwitch(false);
+			Train->controlled->OilPumpSwitchOff(true);
 		}
 	}
 }
@@ -252,7 +252,7 @@ void TTrain::OnCommand_oilfuelpumptoggle(TTrain *Train, command_data const &Comm
 		return;
 	}
 
-	auto *vehicle{Train->mvControlled};
+	auto *vehicle{Train->controlled};
 	if (Train->ggOilFuelPumpButton.type() == TGaugeType::push)
 	{
 		// impulse switch, as the separate ones: held to start both pumps
@@ -283,7 +283,7 @@ void TTrain::OnCommand_tractionmodetoggle(TTrain *Train, command_data const &Com
 	{
 		return;
 	}
-	if (Train->mvControlled->GensetSelected())
+	if (Train->controlled->GensetSelected())
 	{
 		OnCommand_tractionmodecatenary(Train, Command);
 	}
@@ -300,8 +300,8 @@ void TTrain::OnCommand_tractionmodecatenary(TTrain *Train, command_data const &C
 		return;
 	}
 	// refused with the line breaker closed: then the switch doesn't move
-	Train->mvControlled->TractionModeSwitch(TMoverParameters::traction_mode::catenary, range_t::consist);
-	if (false == Train->mvControlled->GensetSelected())
+	Train->controlled->TractionModeSwitch(physics::Vehicle::traction_mode::catenary, range_t::consist);
+	if (false == Train->controlled->GensetSelected())
 	{
 		Train->ggTractionModeSwitch.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -314,8 +314,8 @@ void TTrain::OnCommand_tractionmodegenset(TTrain *Train, command_data const &Com
 		return;
 	}
 	// refused with the line breaker closed, or without a genset: then the switch doesn't move
-	Train->mvControlled->TractionModeSwitch(TMoverParameters::traction_mode::genset, range_t::consist);
-	if (Train->mvControlled->GensetSelected())
+	Train->controlled->TractionModeSwitch(physics::Vehicle::traction_mode::genset, range_t::consist);
+	if (Train->controlled->GensetSelected())
 	{
 		Train->ggTractionModeSwitch.UpdateValue(1.0, Train->dsbSwitch);
 	}
@@ -328,7 +328,7 @@ void TTrain::OnCommand_gensettoggle(TTrain *Train, command_data const &Command)
 	{
 		return;
 	}
-	if (false == Train->mvControlled->Genset.is_enabled)
+	if (false == Train->controlled->Genset.is_enabled)
 	{
 		OnCommand_gensetenable(Train, Command);
 	}
@@ -345,8 +345,8 @@ void TTrain::OnCommand_gensetenable(TTrain *Train, command_data const &Command)
 		return;
 	}
 	// ignored by a genset which starts on its own: then the switch doesn't move
-	Train->mvControlled->GensetSwitch(true, range_t::consist);
-	if (Train->mvControlled->Genset.is_enabled)
+	Train->controlled->GensetSwitch(true, range_t::consist);
+	if (Train->controlled->Genset.is_enabled)
 	{
 		Train->ggGensetButton.UpdateValue(1.0, Train->dsbSwitch);
 	}
@@ -358,8 +358,8 @@ void TTrain::OnCommand_gensetdisable(TTrain *Train, command_data const &Command)
 	{
 		return;
 	}
-	Train->mvControlled->GensetSwitch(false, range_t::consist);
-	if (false == Train->mvControlled->Genset.is_enabled)
+	Train->controlled->GensetSwitch(false, range_t::consist);
+	if (false == Train->controlled->Genset.is_enabled)
 	{
 		Train->ggGensetButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -371,7 +371,7 @@ void TTrain::OnCommand_waterheaterbreakertoggle(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->mvControlled->WaterHeater.breaker)
+		if (false == Train->controlled->WaterHeater.breaker)
 		{
 			// turn on
 			OnCommand_waterheaterbreakerclose(Train, Command);
@@ -392,12 +392,12 @@ void TTrain::OnCommand_waterheaterbreakerclose(TTrain *Train, command_data const
 		// visual feedback
 		Train->ggWaterHeaterBreakerButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		if (true == Train->mvControlled->WaterHeater.breaker)
+		if (true == Train->controlled->WaterHeater.breaker)
 		{
 			return;
 		} // already enabled
 
-		Train->mvControlled->WaterHeaterBreakerSwitch(true);
+		Train->controlled->WaterHeaterBreakerSwitch(true);
 	}
 }
 
@@ -409,12 +409,12 @@ void TTrain::OnCommand_waterheaterbreakeropen(TTrain *Train, command_data const 
 		// visual feedback
 		Train->ggWaterHeaterBreakerButton.UpdateValue(0.0, Train->dsbSwitch);
 
-		if (false == Train->mvControlled->WaterHeater.breaker)
+		if (false == Train->controlled->WaterHeater.breaker)
 		{
 			return;
 		} // already enabled
 
-		Train->mvControlled->WaterHeaterBreakerSwitch(false);
+		Train->controlled->WaterHeaterBreakerSwitch(false);
 	}
 }
 
@@ -424,7 +424,7 @@ void TTrain::OnCommand_waterheatertoggle(TTrain *Train, command_data const &Comm
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->mvControlled->WaterHeater.is_enabled)
+		if (false == Train->controlled->WaterHeater.is_enabled)
 		{
 			// turn on
 			OnCommand_waterheaterenable(Train, Command);
@@ -445,12 +445,12 @@ void TTrain::OnCommand_waterheaterenable(TTrain *Train, command_data const &Comm
 		// visual feedback
 		Train->ggWaterHeaterButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		if (true == Train->mvControlled->WaterHeater.is_enabled)
+		if (true == Train->controlled->WaterHeater.is_enabled)
 		{
 			return;
 		} // already enabled
 
-		Train->mvControlled->WaterHeaterSwitch(true);
+		Train->controlled->WaterHeaterSwitch(true);
 	}
 }
 
@@ -462,12 +462,12 @@ void TTrain::OnCommand_waterheaterdisable(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggWaterHeaterButton.UpdateValue(0.0, Train->dsbSwitch);
 
-		if (false == Train->mvControlled->WaterHeater.is_enabled)
+		if (false == Train->controlled->WaterHeater.is_enabled)
 		{
 			return;
 		} // already disabled
 
-		Train->mvControlled->WaterHeaterSwitch(false);
+		Train->controlled->WaterHeaterSwitch(false);
 	}
 }
 
@@ -477,7 +477,7 @@ void TTrain::OnCommand_waterpumpbreakertoggle(TTrain *Train, command_data const 
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->mvControlled->WaterPump.breaker)
+		if (false == Train->controlled->WaterPump.breaker)
 		{
 			// turn on
 			OnCommand_waterpumpbreakerclose(Train, Command);
@@ -498,12 +498,12 @@ void TTrain::OnCommand_waterpumpbreakerclose(TTrain *Train, command_data const &
 		// visual feedback
 		Train->ggWaterPumpBreakerButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		if (true == Train->mvControlled->WaterPump.breaker)
+		if (true == Train->controlled->WaterPump.breaker)
 		{
 			return;
 		} // already enabled
 
-		Train->mvControlled->WaterPumpBreakerSwitch(true);
+		Train->controlled->WaterPumpBreakerSwitch(true);
 	}
 }
 
@@ -515,12 +515,12 @@ void TTrain::OnCommand_waterpumpbreakeropen(TTrain *Train, command_data const &C
 		// visual feedback
 		Train->ggWaterPumpBreakerButton.UpdateValue(0.0, Train->dsbSwitch);
 
-		if (false == Train->mvControlled->WaterPump.breaker)
+		if (false == Train->controlled->WaterPump.breaker)
 		{
 			return;
 		} // already enabled
 
-		Train->mvControlled->WaterPumpBreakerSwitch(false);
+		Train->controlled->WaterPumpBreakerSwitch(false);
 	}
 }
 
@@ -546,7 +546,7 @@ void TTrain::OnCommand_waterpumptoggle(TTrain *Train, command_data const &Comman
 			return;
 		}
 
-		if (false == Train->mvControlled->WaterPump.is_enabled)
+		if (false == Train->controlled->WaterPump.is_enabled)
 		{
 			// turn on
 			OnCommand_waterpumpenable(Train, Command);
@@ -574,13 +574,13 @@ void TTrain::OnCommand_waterpumpenable(TTrain *Train, command_data const &Comman
 		{
 			// visual feedback
 			Train->ggWaterPumpButton.UpdateValue(1.0, Train->dsbSwitch);
-			Train->mvControlled->WaterPumpSwitch(true);
+			Train->controlled->WaterPumpSwitch(true);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggWaterPumpButton.UpdateValue(0.0, Train->dsbSwitch);
-			Train->mvControlled->WaterPumpSwitch(false);
+			Train->controlled->WaterPumpSwitch(false);
 		}
 	}
 	else
@@ -590,8 +590,8 @@ void TTrain::OnCommand_waterpumpenable(TTrain *Train, command_data const &Comman
 		{
 			// visual feedback
 			Train->ggWaterPumpButton.UpdateValue(1.0, Train->dsbSwitch);
-			Train->mvControlled->WaterPumpSwitch(true);
-			Train->mvControlled->WaterPumpSwitchOff(false);
+			Train->controlled->WaterPumpSwitch(true);
+			Train->controlled->WaterPumpSwitchOff(false);
 		}
 	}
 }
@@ -617,8 +617,8 @@ void TTrain::OnCommand_waterpumpdisable(TTrain *Train, command_data const &Comma
 		{
 			// visual feedback
 			Train->ggWaterPumpButton.UpdateValue(0.0, Train->dsbSwitch);
-			Train->mvControlled->WaterPumpSwitch(false);
-			Train->mvControlled->WaterPumpSwitchOff(true);
+			Train->controlled->WaterPumpSwitch(false);
+			Train->controlled->WaterPumpSwitchOff(true);
 		}
 	}
 }
@@ -629,7 +629,7 @@ void TTrain::OnCommand_watercircuitslinktoggle(TTrain *Train, command_data const
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->mvControlled->WaterCircuitsLink)
+		if (false == Train->controlled->WaterCircuitsLink)
 		{
 			// turn on
 			OnCommand_watercircuitslinkenable(Train, Command);
@@ -650,12 +650,12 @@ void TTrain::OnCommand_watercircuitslinkenable(TTrain *Train, command_data const
 		// visual feedback
 		Train->ggWaterCircuitsLinkButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		if (true == Train->mvControlled->WaterCircuitsLink)
+		if (true == Train->controlled->WaterCircuitsLink)
 		{
 			return;
 		} // already enabled
 
-		Train->mvControlled->WaterCircuitsLinkSwitch(true);
+		Train->controlled->WaterCircuitsLinkSwitch(true);
 	}
 }
 
@@ -667,12 +667,12 @@ void TTrain::OnCommand_watercircuitslinkdisable(TTrain *Train, command_data cons
 		// visual feedback
 		Train->ggWaterCircuitsLinkButton.UpdateValue(0.0, Train->dsbSwitch);
 
-		if (false == Train->mvControlled->WaterCircuitsLink)
+		if (false == Train->controlled->WaterCircuitsLink)
 		{
 			return;
 		} // already disabled
 
-		Train->mvControlled->WaterCircuitsLinkSwitch(false);
+		Train->controlled->WaterCircuitsLinkSwitch(false);
 	}
 }
 
@@ -682,9 +682,9 @@ void TTrain::OnCommand_convertertoggle(TTrain *Train, command_data const &Comman
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		auto const overloadrelayisopen{(Train->Dynamic()->Mechanik != nullptr ? Train->Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : Train->mvOccupied->ConvOvldFlag)};
+		auto const overloadrelayisopen{(Train->Dynamic()->Mechanik != nullptr ? Train->Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : Train->occupied->ConvOvldFlag)};
 
-		if (Train->mvOccupied->ConvSwitchType != "impulse" ? Train->ggConverterButton.GetValue() < 0.5 : false == Train->mvOccupied->Power110vIsAvailable && false == overloadrelayisopen)
+		if (Train->occupied->ConvSwitchType != "impulse" ? Train->ggConverterButton.GetValue() < 0.5 : false == Train->occupied->Power110vIsAvailable && false == overloadrelayisopen)
 		{
 			// turn on
 			OnCommand_converterenable(Train, Command);
@@ -698,7 +698,7 @@ void TTrain::OnCommand_convertertoggle(TTrain *Train, command_data const &Comman
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// on button release...
-		if (Train->mvOccupied->ConvSwitchType == "impulse")
+		if (Train->occupied->ConvSwitchType == "impulse")
 		{
 			// ...return switches to start position if applicable
 			Train->ggConverterButton.UpdateValue(0.0, Train->dsbSwitch);
@@ -717,10 +717,10 @@ void TTrain::OnCommand_converterenable(TTrain *Train, command_data const &Comman
 
 		// impulse type switch has no effect if there's no power
 		// NOTE: this is most likely setup wrong, but the whole thing is smoke and mirrors anyway
-		if (Train->mvOccupied->ConvSwitchType != "impulse" || Train->mvControlled->Mains)
+		if (Train->occupied->ConvSwitchType != "impulse" || Train->controlled->Mains)
 		{
 			// won't start if the line breaker button is still held
-			Train->mvOccupied->ConverterSwitch(true);
+			Train->occupied->ConverterSwitch(true);
 		}
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -742,7 +742,7 @@ void TTrain::OnCommand_converterdisable(TTrain *Train, command_data const &Comma
 			Train->ggConverterOffButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
 
-		Train->mvOccupied->ConverterSwitch(false);
+		Train->occupied->ConverterSwitch(false);
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
@@ -754,7 +754,7 @@ void TTrain::OnCommand_converterdisable(TTrain *Train, command_data const &Comma
 void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->mvOccupied->ConverterStart == start_t::automatic)
+	if (Train->occupied->ConverterStart == start_t::automatic)
 	{
 		// let the automatic thing do its automatic thing...
 		return;
@@ -767,20 +767,20 @@ void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &C
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->mvOccupied->ConverterAllowLocal && Train->ggConverterLocalButton.GetValue() < 0.5)
+		if (false == Train->occupied->ConverterAllowLocal && Train->ggConverterLocalButton.GetValue() < 0.5)
 		{
 			// turn on
 			// visual feedback
 			Train->ggConverterLocalButton.UpdateValue(1.0, Train->dsbSwitch);
 			// effect
-			Train->mvOccupied->ConverterAllowLocal = true;
+			Train->occupied->ConverterAllowLocal = true;
 			/*
-			            if( true == Train->mvControlled->ConverterSwitch( true, range::local ) ) {
+			            if( true == Train->controlled->ConverterSwitch( true, range::local ) ) {
 			                // side effects
 			                // control the compressor, if it's paired with the converter
-			                if( Train->mvControlled->CompressorPower == 2 ) {
+			                if( Train->controlled->CompressorPower == 2 ) {
 			                    // hunter-091012: tak jest poprawnie
-			                    Train->mvControlled->CompressorSwitch( true, range::local );
+			                    Train->controlled->CompressorSwitch( true, range::local );
 			                }
 			            }
 			*/
@@ -791,19 +791,19 @@ void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &C
 			//  visual feedback
 			Train->ggConverterLocalButton.UpdateValue(0.0, Train->dsbSwitch);
 			// effect
-			Train->mvOccupied->ConverterAllowLocal = false;
+			Train->occupied->ConverterAllowLocal = false;
 			/*
-			            if( true == Train->mvControlled->ConverterSwitch( false, range::local ) ) {
+			            if( true == Train->controlled->ConverterSwitch( false, range::local ) ) {
 			                // side effects
 			                // control the compressor, if it's paired with the converter
-			                if( Train->mvControlled->CompressorPower == 2 ) {
+			                if( Train->controlled->CompressorPower == 2 ) {
 			                    // hunter-091012: tak jest poprawnie
-			                    Train->mvControlled->CompressorSwitch( false, range::local );
+			                    Train->controlled->CompressorSwitch( false, range::local );
 			                }
 			                // if there's no (low voltage) power source left, drop pantographs
-			                if( false == Train->mvControlled->Battery ) {
-			                    Train->mvControlled->PantFront( false, range::local );
-			                    Train->mvControlled->PantRear( false, range::local );
+			                if( false == Train->controlled->Battery ) {
+			                    Train->controlled->PantFront( false, range::local );
+			                    Train->controlled->PantRear( false, range::local );
 			                }
 			            }
 			*/
@@ -828,7 +828,7 @@ void TTrain::OnCommand_converteroverloadrelayreset(TTrain *Train, command_data c
 		// visual feedback
 		Train->ggConverterFuseButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		Train->mvControlled->RelayReset(relay_t::primaryconverteroverload);
+		Train->controlled->RelayReset(relay_t::primaryconverteroverload);
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
@@ -843,7 +843,7 @@ void TTrain::OnCommand_compressortoggle(TTrain *Train, command_data const &Comma
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		auto const compressorisenabled{(Train->Dynamic()->Mechanik ? Train->Dynamic()->Mechanik->IsAnyCompressorEnabled : Train->mvOccupied->CompressorAllow)};
+		auto const compressorisenabled{(Train->Dynamic()->Mechanik ? Train->Dynamic()->Mechanik->IsAnyCompressorEnabled : Train->occupied->CompressorAllow)};
 
 		if (false == compressorisenabled)
 		{
@@ -860,7 +860,7 @@ void TTrain::OnCommand_compressortoggle(TTrain *Train, command_data const &Comma
 	    // disabled because we don't have yet support for compressor switch type definition
 	    else if( Command.action == GLFW_RELEASE ) {
 	        // on button release...
-	        if( Train->mvOccupied->CompSwitchType == "impulse" ) {
+	        if( Train->occupied->CompSwitchType == "impulse" ) {
 	            // ...return switches to start position if applicable
 	            Train->ggCompressorButton.UpdateValue( 0.0, Train->dsbSwitch );
 	            Train->ggCompressorOffButton.UpdateValue( 0.0, Train->dsbSwitch );
@@ -879,10 +879,10 @@ void TTrain::OnCommand_compressorenable(TTrain *Train, command_data const &Comma
 
 		// impulse type switch has no effect if there's no power
 		// NOTE: this is most likely setup wrong, but the whole thing is smoke and mirrors anyway
-		//        if( ( Train->mvOccupied->CompSwitchType != "impulse" )
-		//         || ( Train->mvControlled->Mains ) ) {
+		//        if( ( Train->occupied->CompSwitchType != "impulse" )
+		//         || ( Train->controlled->Mains ) ) {
 
-		Train->mvOccupied->CompressorSwitch(true);
+		Train->occupied->CompressorSwitch(true);
 		//        }
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -895,7 +895,7 @@ void TTrain::OnCommand_compressorenable(TTrain *Train, command_data const &Comma
 void TTrain::OnCommand_compressordisable(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->mvControlled->CompressorPower >= 2)
+	if (Train->controlled->CompressorPower >= 2)
 	{
 		return;
 	}
@@ -909,7 +909,7 @@ void TTrain::OnCommand_compressordisable(TTrain *Train, command_data const &Comm
 		            Train->ggCompressorOffButton.UpdateValue( 1.0, Train->dsbSwitch );
 		        }
 		*/
-		Train->mvOccupied->CompressorSwitch(false);
+		Train->occupied->CompressorSwitch(false);
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
@@ -921,7 +921,7 @@ void TTrain::OnCommand_compressordisable(TTrain *Train, command_data const &Comm
 void TTrain::OnCommand_compressortogglelocal(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->mvOccupied->CompressorPower >= 2)
+	if (Train->occupied->CompressorPower >= 2)
 	{
 		return;
 	}
@@ -933,13 +933,13 @@ void TTrain::OnCommand_compressortogglelocal(TTrain *Train, command_data const &
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->mvOccupied->CompressorAllowLocal)
+		if (false == Train->occupied->CompressorAllowLocal)
 		{
 			// turn on
 			// visual feedback
 			Train->ggCompressorLocalButton.UpdateValue(1.0, Train->dsbSwitch);
 			// effect
-			Train->mvOccupied->CompressorAllowLocal = true;
+			Train->occupied->CompressorAllowLocal = true;
 		}
 		else
 		{
@@ -947,7 +947,7 @@ void TTrain::OnCommand_compressortogglelocal(TTrain *Train, command_data const &
 			// visual feedback
 			Train->ggCompressorLocalButton.UpdateValue(0.0, Train->dsbSwitch);
 			// effect
-			Train->mvOccupied->CompressorAllowLocal = false;
+			Train->occupied->CompressorAllowLocal = false;
 		}
 	}
 }
@@ -955,7 +955,7 @@ void TTrain::OnCommand_compressortogglelocal(TTrain *Train, command_data const &
 void TTrain::OnCommand_compressorpresetactivatenext(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->mvOccupied->CompressorListPosNo == 0)
+	if (Train->occupied->CompressorListPosNo == 0)
 	{
 		return;
 	}
@@ -967,14 +967,14 @@ void TTrain::OnCommand_compressorpresetactivatenext(TTrain *Train, command_data 
 	if (Train->ggCompressorListButton.type() == TGaugeType::push)
 	{
 		// impulse switch
-		if (Train->mvOccupied->CompressorListPosNo < Train->mvOccupied->CompressorListDefPos + 1)
+		if (Train->occupied->CompressorListPosNo < Train->occupied->CompressorListDefPos + 1)
 		{
 			return;
 		}
 
-		Train->mvOccupied->ChangeCompressorPreset(Command.action == GLFW_PRESS ? Train->mvOccupied->CompressorListDefPos + 1 : Train->mvOccupied->CompressorListDefPos);
+		Train->occupied->ChangeCompressorPreset(Command.action == GLFW_PRESS ? Train->occupied->CompressorListDefPos + 1 : Train->occupied->CompressorListDefPos);
 		// visual feedback
-		Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->mvOccupied->CompressorListPos - 1), Train->dsbSwitch);
+		Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->CompressorListPos - 1), Train->dsbSwitch);
 	}
 	else
 	{
@@ -984,12 +984,12 @@ void TTrain::OnCommand_compressorpresetactivatenext(TTrain *Train, command_data 
 			return;
 		}
 
-		if (Train->mvOccupied->CompressorListPos < Train->mvOccupied->CompressorListPosNo || true == Train->mvOccupied->CompressorListWrap)
+		if (Train->occupied->CompressorListPos < Train->occupied->CompressorListPosNo || true == Train->occupied->CompressorListWrap)
 		{
 			// active light preset is stored as value in range 1-LigthPosNo
-			Train->mvOccupied->ChangeCompressorPreset(Train->mvOccupied->CompressorListPos < Train->mvOccupied->CompressorListPosNo ? Train->mvOccupied->CompressorListPos + 1 : 1); // wrap mode
+			Train->occupied->ChangeCompressorPreset(Train->occupied->CompressorListPos < Train->occupied->CompressorListPosNo ? Train->occupied->CompressorListPos + 1 : 1); // wrap mode
 			// visual feedback
-			Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->mvOccupied->CompressorListPos - 1), Train->dsbSwitch);
+			Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->CompressorListPos - 1), Train->dsbSwitch);
 		}
 	}
 }
@@ -997,7 +997,7 @@ void TTrain::OnCommand_compressorpresetactivatenext(TTrain *Train, command_data 
 void TTrain::OnCommand_compressorpresetactivateprevious(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->mvOccupied->CompressorListPosNo == 0)
+	if (Train->occupied->CompressorListPosNo == 0)
 	{
 		return;
 	}
@@ -1012,15 +1012,15 @@ void TTrain::OnCommand_compressorpresetactivateprevious(TTrain *Train, command_d
 		return;
 	}
 
-	if (Train->mvOccupied->CompressorListPos > 1 || true == Train->mvOccupied->CompressorListWrap)
+	if (Train->occupied->CompressorListPos > 1 || true == Train->occupied->CompressorListWrap)
 	{
 		// active light preset is stored as value in range 1-LigthPosNo
-		Train->mvOccupied->ChangeCompressorPreset(Train->mvOccupied->CompressorListPos > 1 ? Train->mvOccupied->CompressorListPos - 1 : Train->mvOccupied->CompressorListPosNo); // wrap mode
+		Train->occupied->ChangeCompressorPreset(Train->occupied->CompressorListPos > 1 ? Train->occupied->CompressorListPos - 1 : Train->occupied->CompressorListPosNo); // wrap mode
 
 		// visual feedback
 		if (Train->ggCompressorListButton.SubModel != nullptr)
 		{
-			Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->mvOccupied->CompressorListPos - 1), Train->dsbSwitch);
+			Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->CompressorListPos - 1), Train->dsbSwitch);
 		}
 	}
 }
@@ -1028,7 +1028,7 @@ void TTrain::OnCommand_compressorpresetactivateprevious(TTrain *Train, command_d
 void TTrain::OnCommand_compressorpresetactivatedefault(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->mvOccupied->CompressorListPosNo == 0)
+	if (Train->occupied->CompressorListPosNo == 0)
 	{
 		return;
 	}
@@ -1037,12 +1037,12 @@ void TTrain::OnCommand_compressorpresetactivatedefault(TTrain *Train, command_da
 		return;
 	} // one change per key press
 
-	Train->mvOccupied->ChangeCompressorPreset(Train->mvOccupied->CompressorListDefPos);
+	Train->occupied->ChangeCompressorPreset(Train->occupied->CompressorListDefPos);
 
 	// visual feedback
 	if (Train->ggCompressorListButton.SubModel != nullptr)
 	{
-		Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->mvOccupied->CompressorListPos - 1), Train->dsbSwitch);
+		Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->CompressorListPos - 1), Train->dsbSwitch);
 	}
 }
 
@@ -1068,7 +1068,7 @@ void TTrain::OnCommand_motorblowerstogglefront(TTrain *Train, command_data const
 			return;
 		}
 
-		if (false == Train->mvControlled->MotorBlowers[VehicleEnd::front].is_enabled)
+		if (false == Train->controlled->MotorBlowers[VehicleEnd::front].is_enabled)
 		{
 			// turn on
 			OnCommand_motorblowersenablefront(Train, Command);
@@ -1096,13 +1096,13 @@ void TTrain::OnCommand_motorblowersenablefront(TTrain *Train, command_data const
 		{
 			// visual feedback
 			Train->ggMotorBlowersFrontButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(true, VehicleEnd::front);
+			Train->controlled->MotorBlowersSwitch(true, VehicleEnd::front);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggMotorBlowersFrontButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(false, VehicleEnd::front);
+			Train->controlled->MotorBlowersSwitch(false, VehicleEnd::front);
 		}
 	}
 	else
@@ -1112,8 +1112,8 @@ void TTrain::OnCommand_motorblowersenablefront(TTrain *Train, command_data const
 		{
 			// visual feedback
 			Train->ggMotorBlowersFrontButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(true, VehicleEnd::front);
-			Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
+			Train->controlled->MotorBlowersSwitch(true, VehicleEnd::front);
+			Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
 		}
 	}
 }
@@ -1139,8 +1139,8 @@ void TTrain::OnCommand_motorblowersdisablefront(TTrain *Train, command_data cons
 		{
 			// visual feedback
 			Train->ggMotorBlowersFrontButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(false, VehicleEnd::front);
-			Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
+			Train->controlled->MotorBlowersSwitch(false, VehicleEnd::front);
+			Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
 		}
 	}
 }
@@ -1167,7 +1167,7 @@ void TTrain::OnCommand_motorblowerstogglerear(TTrain *Train, command_data const 
 			return;
 		}
 
-		if (false == Train->mvControlled->MotorBlowers[VehicleEnd::rear].is_enabled)
+		if (false == Train->controlled->MotorBlowers[VehicleEnd::rear].is_enabled)
 		{
 			// turn on
 			OnCommand_motorblowersenablerear(Train, Command);
@@ -1195,13 +1195,13 @@ void TTrain::OnCommand_motorblowersenablerear(TTrain *Train, command_data const 
 		{
 			// visual feedback
 			Train->ggMotorBlowersRearButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(true, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitch(true, VehicleEnd::rear);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggMotorBlowersRearButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(false, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitch(false, VehicleEnd::rear);
 		}
 	}
 	else
@@ -1211,8 +1211,8 @@ void TTrain::OnCommand_motorblowersenablerear(TTrain *Train, command_data const 
 		{
 			// visual feedback
 			Train->ggMotorBlowersRearButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(true, VehicleEnd::rear);
-			Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitch(true, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
 		}
 	}
 }
@@ -1238,8 +1238,8 @@ void TTrain::OnCommand_motorblowersdisablerear(TTrain *Train, command_data const
 		{
 			// visual feedback
 			Train->ggMotorBlowersRearButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(false, VehicleEnd::rear);
-			Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitch(false, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
 		}
 	}
 }
@@ -1259,15 +1259,15 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 		{
 			// visual feedback
 			Train->ggMotorBlowersAllOffButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
-			Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
+			Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggMotorBlowersAllOffButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
-			Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
+			Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
+			Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
 		}
 	}
 	else
@@ -1279,16 +1279,16 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 			if (Train->ggMotorBlowersAllOffButton.GetDesiredValue() < 0.5f)
 			{
 				// switch is off, activate
-				Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
-				Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
+				Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
+				Train->controlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
 				// visual feedback
 				Train->ggMotorBlowersRearButton.UpdateValue(1.f, Train->dsbSwitch);
 			}
 			else
 			{
 				// deactivate
-				Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
-				Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
+				Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
+				Train->controlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
 				// visual feedback
 				Train->ggMotorBlowersRearButton.UpdateValue(0.f, Train->dsbSwitch);
 			}
@@ -1304,5 +1304,5 @@ void TTrain::OnCommand_coolingfanstoggle(TTrain *Train, command_data const &Comm
 		return;
 	}
 
-	Train->mvControlled->RVentForceOn = !Train->mvControlled->RVentForceOn;
+	Train->controlled->RVentForceOn = !Train->controlled->RVentForceOn;
 }

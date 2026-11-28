@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -131,7 +131,7 @@ void TTrain::OnCommand_linebreakeropen(TTrain *Train, command_data const &Comman
 		{
 			Train->ggMainButton.UpdateValue(0.0, Train->dsbSwitch);
 		}
-		else if (Train->ggMainOnButton.SubModel != nullptr && false == Train->mvControlled->MainCircuitOpensWithStarterOnly())
+		else if (Train->ggMainOnButton.SubModel != nullptr && false == Train->controlled->MainCircuitOpensWithStarterOnly())
 		{
 			// NOTE: legacy behaviour, for vehicles equipped only with impulse close switch
 			// it doesn't make any real sense to animate this one, but some people can't get over how there's no visual reaction to their keypress
@@ -147,10 +147,10 @@ void TTrain::OnCommand_linebreakeropen(TTrain *Train, command_data const &Comman
 			return;
 		} // already in the desired state
 
-		if (true == Train->mvControlled->MainSwitch(false, Train->mvControlled->MainSwitchRange()))
+		if (true == Train->controlled->MainSwitch(false, Train->controlled->MainSwitchRange()))
 		{
 			Train->m_linebreakerstate = linebreaker::state::open;
-			if (Train->mvControlled->MainSwitchRange() != range_t::local)
+			if (Train->controlled->MainSwitchRange() != range_t::local)
 			{
 				// the engines of the vehicles in multiple stopped along: their two-state switches go off too, left on
 				// they'd start them again after the delay
@@ -232,10 +232,10 @@ void TTrain::OnCommand_linebreakerclose(TTrain *Train, command_data const &Comma
 		// we don't need to start the diesel twice, but the other types (with impulse switch setup) still need to be launched
 		// NOTE: this behaviour should depend on MainOnButton presence and type_delayed
 		// TODO: change it when/if vehicle definition files get their proper switch types
-		if (Train->m_linebreakerstate == linebreaker::state::closing && Train->mvControlled->EngineType == TEngineType::ElectricSeriesMotor)
+		if (Train->m_linebreakerstate == linebreaker::state::closing && Train->controlled->EngineType == TEngineType::ElectricSeriesMotor)
 		{
 			// try to finalize state change of the line breaker, set the state based on the outcome
-			Train->m_linebreakerstate = Train->mvControlled->MainSwitch(true, Train->mvControlled->MainSwitchRange()) ? linebreaker::state::closed : linebreaker::state::open;
+			Train->m_linebreakerstate = Train->controlled->MainSwitch(true, Train->controlled->MainSwitchRange()) ? linebreaker::state::closed : linebreaker::state::open;
 		}
 		// on button release reset the closing timer
 		Train->fMainRelayTimer = 0.0f;
@@ -272,9 +272,9 @@ void release_remote_linebreaker(TTrain::remote_linebreaker &Controls, std::optio
 
 } // namespace
 
-TMoverParameters *TTrain::remote_engine(std::size_t const Index) const
+physics::Vehicle *TTrain::remote_engine(std::size_t const Index) const
 {
-	return engine_start::engine(*mvOccupied, *mvControlled, static_cast<int>(Index) + 2);
+	return engine_start::engine(*occupied, *controlled, static_cast<int>(Index) + 2);
 }
 
 void TTrain::OnCommand_linebreakertoggleremote(TTrain *Train, command_data const &Command)
@@ -403,13 +403,13 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 		// button works while it's held down but we can ignore repeats
-		if (false == Train->mvControlled->StLinSwitchOff)
+		if (false == Train->controlled->StLinSwitchOff)
 		{
 			// open the connectors
 			// visual feedback
 			Train->ggStLinOffButton.UpdateValue(1.0, Train->dsbSwitch);
 
-			Train->mvControlled->StLinSwitchOff = true;
+			Train->controlled->StLinSwitchOff = true;
 			Train->set_paired_open_motor_connectors_button(true);
 		}
 		else
@@ -421,13 +421,13 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// button released
-		if (Train->mvControlled->StLinSwitchType != "toggle")
+		if (Train->controlled->StLinSwitchType != "toggle")
 		{
 			// default button type (impulse) ceases its work on button release
 			// visual feedback
 			Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
 
-			Train->mvControlled->StLinSwitchOff = false;
+			Train->controlled->StLinSwitchOff = false;
 			Train->set_paired_open_motor_connectors_button(false);
 		}
 	}
@@ -448,19 +448,19 @@ void TTrain::OnCommand_motorconnectorsclose(TTrain *Train, command_data const &C
 
 	if (Command.action == GLFW_PRESS)
 	{
-		if (Train->mvControlled->StLinSwitchType == "toggle")
+		if (Train->controlled->StLinSwitchType == "toggle")
 		{
 			// default type of button (impulse) has only one effect on press, but the toggle type can toggle the state
 			// visual feedback
 			Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
 		}
 
-		if (false == Train->mvControlled->StLinSwitchOff)
+		if (false == Train->controlled->StLinSwitchOff)
 		{
 			return;
 		} // already closed
 
-		Train->mvControlled->StLinSwitchOff = false;
+		Train->controlled->StLinSwitchOff = false;
 		Train->set_paired_open_motor_connectors_button(false);
 	}
 }
@@ -468,7 +468,7 @@ void TTrain::OnCommand_motorconnectorsclose(TTrain *Train, command_data const &C
 void TTrain::OnCommand_motordisconnect(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->mvControlled->TrainType == train_type::emu ? Train->mvControlled != Train->mvOccupied : Train->iCabn != 0)
+	if (Train->controlled->TrainType == train_type::emu ? Train->controlled != Train->occupied : Train->iCabn != 0)
 	{
 		// tylko w maszynowym
 		return;
@@ -476,7 +476,7 @@ void TTrain::OnCommand_motordisconnect(TTrain *Train, command_data const &Comman
 
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->mvControlled->CutOffEngine();
+		Train->controlled->CutOffEngine();
 	}
 }
 
@@ -485,7 +485,7 @@ void TTrain::OnCommand_motoroverloadrelaythresholdtoggle(TTrain *Train, command_
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (true == Train->mvControlled->ShuntModeAllow ? false == Train->mvControlled->ShuntMode : false == Train->mvControlled->MotorOverloadRelayHighThreshold)
+		if (true == Train->controlled->ShuntModeAllow ? false == Train->controlled->ShuntMode : false == Train->controlled->MotorOverloadRelayHighThreshold)
 		{
 			// turn on
 			OnCommand_motoroverloadrelaythresholdsethigh(Train, Command);
@@ -504,9 +504,9 @@ void TTrain::OnCommand_motoroverloadrelaythresholdsetlow(TTrain *Train, command_
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		Train->mvControlled->CurrentSwitch(false);
+		Train->controlled->CurrentSwitch(false);
 		// visual feedback
-		Train->ggMaxCurrentCtrl.UpdateValue(Train->mvControlled->MotorOverloadRelayHighThreshold ? 1 : 0, Train->dsbSwitch);
+		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold ? 1 : 0, Train->dsbSwitch);
 	}
 }
 
@@ -516,9 +516,9 @@ void TTrain::OnCommand_motoroverloadrelaythresholdsethigh(TTrain *Train, command
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		Train->mvControlled->CurrentSwitch(true);
+		Train->controlled->CurrentSwitch(true);
 		// visual feedback
-		Train->ggMaxCurrentCtrl.UpdateValue(Train->mvControlled->MotorOverloadRelayHighThreshold ? 1 : 0, Train->dsbSwitch);
+		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold ? 1 : 0, Train->dsbSwitch);
 	}
 }
 
@@ -539,7 +539,7 @@ void TTrain::OnCommand_motoroverloadrelayreset(TTrain *Train, command_data const
 		// visual feedback
 		Train->ggFuseButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		Train->mvControlled->FuseOn();
+		Train->controlled->FuseOn();
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
@@ -557,7 +557,7 @@ void TTrain::OnCommand_universalrelayreset(TTrain *Train, command_data const &Co
 	// NOTE: relay reset switches are impulse-only
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->mvOccupied->UniversalResetButton(itemindex);
+		Train->occupied->UniversalResetButton(itemindex);
 		// visual feedback
 		item.UpdateValue(1.0);
 	}

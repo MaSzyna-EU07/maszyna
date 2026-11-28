@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // attaching and detaching, the forces in the couplers and the automatic coupling
 
 #include "stdafx.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
@@ -29,23 +29,23 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include "physics/components/internal.h"
 
-// Ra: tu należy przenosić funcje z mover.pas, które nie są z niego wywoływane.
-// Jeśli jakieś zmienne nie są używane w mover.pas, też można je przenosić.
+// Ra: tu należy przenosić funcje z physics.pas, które nie są z niego wywoływane.
+// Jeśli jakieś zmienne nie są używane w physics.pas, też można je przenosić.
 // Przeniesienie wszystkiego na raz zrobiło by zbyt wielki chaos do ogarnięcia.
 
 const double dEpsilon = 0.01; // 1cm (zależy od typu sprzęgu...)
 
-double TMoverParameters::Distance(const TLocation &Loc1, const TLocation &Loc2, const TDimension &Dim1, const TDimension &Dim2)
+double physics::Vehicle::Distance(const TLocation &Loc1, const TLocation &Loc2, const TDimension &Dim1, const TDimension &Dim2)
 { // zwraca odległość pomiędzy pojazdami (Loc1) i (Loc2) z uwzględnieneim ich długości (kule!)
 	return hypot(Loc2.X - Loc1.X, Loc1.Y - Loc2.Y) - 0.5 * (Dim2.L + Dim1.L);
 };
 
-double TMoverParameters::CouplerDist(TMoverParameters const *Left, TMoverParameters const *Right)
+double physics::Vehicle::CouplerDist(physics::Vehicle const *Left, physics::Vehicle const *Right)
 { // obliczenie odległości pomiędzy sprzęgami (kula!)
 	return Distance(Left->Loc, Right->Loc, Left->Dim, Right->Dim); // odległość pomiędzy sprzęgami (kula!)
 };
 
-bool TMoverParameters::Attach(int ConnectNo, int ConnectToNr, TMoverParameters *ConnectTo, CouplingSet CouplingType, bool Enforce, bool Audible)
+bool physics::Vehicle::Attach(int ConnectNo, int ConnectToNr, physics::Vehicle *ConnectTo, CouplingSet CouplingType, bool Enforce, bool Audible)
 { // łączenie do swojego sprzęgu (ConnectNo) pojazdu (ConnectTo) stroną (ConnectToNr)
 	// Ra: zwykle wykonywane dwukrotnie, dla każdego pojazdu oddzielnie
 	// Ra: trzeba by odróżnić wymóg dociśnięcia od uszkodzenia sprzęgu przy podczepianiu AI do składu
@@ -119,7 +119,7 @@ bool TMoverParameters::Attach(int ConnectNo, int ConnectToNr, TMoverParameters *
 	return true;
 }
 
-int TMoverParameters::DettachStatus(int ConnectNo)
+int physics::Vehicle::DettachStatus(int ConnectNo)
 { // Ra: sprawdzenie, czy odległość jest dobra do rozłączania
 	// powinny być 3 informacje: =0 sprzęg już rozłączony, <0 da się rozłączyć. >0 nie da się rozłączyć
 	if (!Couplers[ConnectNo].Connected)
@@ -134,7 +134,7 @@ int TMoverParameters::DettachStatus(int ConnectNo)
 	return Neighbours[ConnectNo].distance > 0.2 ? -Couplers[ConnectNo].CouplingFlag.Bits() : Couplers[ConnectNo].CouplingFlag.Bits();
 };
 
-bool TMoverParameters::Dettach(int ConnectNo)
+bool physics::Vehicle::Dettach(int ConnectNo)
 { // rozlaczanie
 
 	auto &thiscoupler{Couplers[ConnectNo]};
@@ -183,21 +183,21 @@ bool TMoverParameters::Dettach(int ConnectNo)
 // *************************************************************************************************
 // prędkość zbliżania się stykających się końców pojazdów przy zderzeniu, w km/h
 // *************************************************************************************************
-double TMoverParameters::CollisionVelocity(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const
+double physics::Vehicle::CollisionVelocity(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const
 {
 	auto const velocitydifference{CouplerVelocityDifference(End, Other, OtherEnd)};
 	// the front end closes in on the other vehicle when this one moves forward faster, the rear end when it's slower
 	return (End == VehicleEnd::front ? velocitydifference : -velocitydifference) * 3.6; // m/s -> km/h
 }
 
-double TMoverParameters::CouplerVelocityDifference(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const
+double physics::Vehicle::CouplerVelocityDifference(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const
 {
 	// V runs along the vehicle's own axis, towards its front; the other vehicle's velocity is turned around when the
 	// vehicles face each other (touch with the same ends)
 	return V - Other.V * DirPatch(End, OtherEnd);
 }
 
-bool TMoverParameters::AutomaticCouplingSafe(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const
+bool physics::Vehicle::AutomaticCouplingSafe(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const
 {
 	return false == Global.crash_damage || CollisionVelocity(End, Other, OtherEnd) <= SafeCollisionVelocity;
 }
@@ -230,7 +230,7 @@ traction_kind traction_of(TEngineType const Engine)
 
 } // namespace
 
-bool TMoverParameters::ControlCouplingAllowed(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const
+bool physics::Vehicle::ControlCouplingAllowed(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const
 {
 	if (false == Global.control_coupling_engine_check)
 	{
@@ -246,7 +246,7 @@ bool TMoverParameters::ControlCouplingAllowed(VehicleEnd const End, TMoverParame
 	return traction == traction_kind::none || othertraction == traction_kind::none || traction == othertraction;
 }
 
-CouplingSet TMoverParameters::CompatibleCoupling(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const
+CouplingSet physics::Vehicle::CompatibleCoupling(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const
 {
 	if (false == CouplingType.HasAny(Coupling::control) || CouplingType.HasAny(Coupling::permanent) || ControlCouplingAllowed(End, Other, OtherEnd))
 	{
@@ -259,7 +259,7 @@ CouplingSet TMoverParameters::CompatibleCoupling(VehicleEnd const End, TMoverPar
 // Q: 20160713
 // Obliczanie sił dzialających na sprzęgach
 // *************************************************************************************************
-double TMoverParameters::CouplerForce(VehicleEnd const End, double dt)
+double physics::Vehicle::CouplerForce(VehicleEnd const End, double dt)
 {
 	if (coupler_physics_at(End))
 	{
@@ -267,7 +267,7 @@ double TMoverParameters::CouplerForce(VehicleEnd const End, double dt)
 	}
 
 	auto &thiscoupler{Couplers[End]};
-	auto *othervehicle{Neighbours[End].vehicle->MoverParameters};
+	auto *othervehicle{Neighbours[End].vehicle->physics};
 	auto const otherend{Neighbours[End].FacingEnd()};
 	auto const &othercoupler{othervehicle->Couplers[otherend]};
 
@@ -385,7 +385,7 @@ double TMoverParameters::CouplerForce(VehicleEnd const End, double dt)
 }
 
 // a coupler stretched with more than its strength for over a second breaks, the more likely the longer, with crash damage on
-void TMoverParameters::CouplerStretchCheck(VehicleEnd const End, double const CF, double dt)
+void physics::Vehicle::CouplerStretchCheck(VehicleEnd const End, double const CF, double dt)
 {
 	auto &thiscoupler{Couplers[End]};
 	if (std::abs(CF) > thiscoupler.FmaxC)
@@ -405,7 +405,7 @@ void TMoverParameters::CouplerStretchCheck(VehicleEnd const End, double const CF
 	}
 }
 
-bool TMoverParameters::coupler_physics_at(VehicleEnd const End) const
+bool physics::Vehicle::coupler_physics_at(VehicleEnd const End) const
 {
 	if (false == Global.coupler_physics)
 	{
@@ -417,10 +417,10 @@ bool TMoverParameters::coupler_physics_at(VehicleEnd const End) const
 	}
 	// either vehicle of the pair covered takes the pair in, so both of them compute it the same way
 	auto const *other{Neighbours[End].vehicle};
-	return other != nullptr && other->MoverParameters->CouplerPhysics;
+	return other != nullptr && other->physics->CouplerPhysics;
 }
 
-void TMoverParameters::automatic_coupling(VehicleEnd const End, TMoverParameters &Other, VehicleEnd const OtherEnd)
+void physics::Vehicle::automatic_coupling(VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd)
 {
 	auto &thiscoupler{Couplers[End]};
 	auto &othercoupler{Other.Couplers[OtherEnd]};
@@ -490,10 +490,10 @@ int coupler_sounds(coupler_sound_input const &Input)
 
 } // namespace
 
-double TMoverParameters::coupler_force_physical(VehicleEnd const End, double const dt)
+double physics::Vehicle::coupler_force_physical(VehicleEnd const End, double const dt)
 {
 	auto &thiscoupler{Couplers[End]};
-	auto *othervehicle{Neighbours[End].vehicle->MoverParameters};
+	auto *othervehicle{Neighbours[End].vehicle->physics};
 	auto const otherend{Neighbours[End].FacingEnd()};
 	auto &othercoupler{othervehicle->Couplers[otherend]};
 	auto &state{thiscoupler.physics_state};
@@ -547,7 +547,7 @@ double TMoverParameters::coupler_force_physical(VehicleEnd const End, double con
 	return force;
 }
 
-bool TMoverParameters::coupler_stop_hit(VehicleEnd const End, TMoverParameters &Other, VehicleEnd const OtherEnd)
+bool physics::Vehicle::coupler_stop_hit(VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd)
 {
 	auto &thiscoupler{Couplers[End]};
 	auto &othercoupler{Other.Couplers[OtherEnd]};

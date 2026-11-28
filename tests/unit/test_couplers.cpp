@@ -74,9 +74,9 @@ TEST_CASE("couplers: automatic couplers catch a standing wagon hit at a walking 
 	REQUIRE(moving.speed() == doctest::Approx(10.0));
 
 	// the front of the moving wagon runs into the rear of the standing one
-	CHECK(moving->CollisionVelocity(VehicleEnd::front, standing.mover(), VehicleEnd::rear) == doctest::Approx(10.0));
-	CHECK(moving->AutomaticCouplingSafe(VehicleEnd::front, standing.mover(), VehicleEnd::rear));
-	CHECK(standing->AutomaticCouplingSafe(VehicleEnd::rear, moving.mover(), VehicleEnd::front));
+	CHECK(moving->CollisionVelocity(VehicleEnd::front, standing.physics(), VehicleEnd::rear) == doctest::Approx(10.0));
+	CHECK(moving->AutomaticCouplingSafe(VehicleEnd::front, standing.physics(), VehicleEnd::rear));
+	CHECK(standing->AutomaticCouplingSafe(VehicleEnd::rear, moving.physics(), VehicleEnd::front));
 }
 
 TEST_CASE("couplers: automatic couplers don't catch a wagon hit too fast, the wagons collide instead") {
@@ -85,9 +85,9 @@ TEST_CASE("couplers: automatic couplers don't catch a wagon hit too fast, the wa
 	auto standing{automatic_wagon(0.0, "standing")};
 	REQUIRE(moving.speed() == doctest::Approx(30.0));
 
-	CHECK(moving->CollisionVelocity(VehicleEnd::front, standing.mover(), VehicleEnd::rear) > TMoverParameters::SafeCollisionVelocity);
-	CHECK_FALSE(moving->AutomaticCouplingSafe(VehicleEnd::front, standing.mover(), VehicleEnd::rear));
-	CHECK_FALSE(standing->AutomaticCouplingSafe(VehicleEnd::rear, moving.mover(), VehicleEnd::front));
+	CHECK(moving->CollisionVelocity(VehicleEnd::front, standing.physics(), VehicleEnd::rear) > physics::Vehicle::SafeCollisionVelocity);
+	CHECK_FALSE(moving->AutomaticCouplingSafe(VehicleEnd::front, standing.physics(), VehicleEnd::rear));
+	CHECK_FALSE(standing->AutomaticCouplingSafe(VehicleEnd::rear, moving.physics(), VehicleEnd::front));
 }
 
 TEST_CASE("couplers: automatic couplers catch a wagon running ahead only a little slower") {
@@ -95,9 +95,9 @@ TEST_CASE("couplers: automatic couplers catch a wagon running ahead only a littl
 	auto faster{automatic_wagon(60.0, "faster")};
 	auto slower{automatic_wagon(50.0, "slower")};
 
-	CHECK(faster->CollisionVelocity(VehicleEnd::front, slower.mover(), VehicleEnd::rear) == doctest::Approx(10.0));
-	CHECK(slower->CollisionVelocity(VehicleEnd::rear, faster.mover(), VehicleEnd::front) == doctest::Approx(10.0));
-	CHECK(faster->AutomaticCouplingSafe(VehicleEnd::front, slower.mover(), VehicleEnd::rear));
+	CHECK(faster->CollisionVelocity(VehicleEnd::front, slower.physics(), VehicleEnd::rear) == doctest::Approx(10.0));
+	CHECK(slower->CollisionVelocity(VehicleEnd::rear, faster.physics(), VehicleEnd::front) == doctest::Approx(10.0));
+	CHECK(faster->AutomaticCouplingSafe(VehicleEnd::front, slower.physics(), VehicleEnd::rear));
 }
 
 TEST_CASE("couplers: without crash damage automatic couplers catch at any speed") {
@@ -105,7 +105,7 @@ TEST_CASE("couplers: without crash damage automatic couplers catch at any speed"
 	auto moving{automatic_wagon(30.0, "moving")};
 	auto standing{automatic_wagon(0.0, "standing")};
 
-	CHECK(moving->AutomaticCouplingSafe(VehicleEnd::front, standing.mover(), VehicleEnd::rear));
+	CHECK(moving->AutomaticCouplingSafe(VehicleEnd::front, standing.physics(), VehicleEnd::rear));
 }
 
 // the closing speed used to treat the speed of each vehicle as a vector turned by half its heading, so for vehicles
@@ -116,16 +116,16 @@ TEST_CASE("couplers: the closing speed of a rear-end collision is the difference
 	auto slower{automatic_wagon(25.0, "slower")};
 
 	// running forwards, the front of the faster wagon hits the rear of the slower one
-	CHECK(faster->CollisionVelocity(VehicleEnd::front, slower.mover(), VehicleEnd::rear) == doctest::Approx(15.0));
-	CHECK(slower->CollisionVelocity(VehicleEnd::rear, faster.mover(), VehicleEnd::front) == doctest::Approx(15.0));
+	CHECK(faster->CollisionVelocity(VehicleEnd::front, slower.physics(), VehicleEnd::rear) == doctest::Approx(15.0));
+	CHECK(slower->CollisionVelocity(VehicleEnd::rear, faster.physics(), VehicleEnd::front) == doctest::Approx(15.0));
 	// the wagons running ahead of each other are parting
-	CHECK(slower->CollisionVelocity(VehicleEnd::front, faster.mover(), VehicleEnd::rear) == doctest::Approx(-15.0));
+	CHECK(slower->CollisionVelocity(VehicleEnd::front, faster.physics(), VehicleEnd::rear) == doctest::Approx(-15.0));
 
 	// backing up, the rear of the faster wagon hits the front of the slower one
 	auto backingfaster{automatic_wagon(-40.0, "backing faster")};
 	auto backingslower{automatic_wagon(-25.0, "backing slower")};
-	CHECK(backingfaster->CollisionVelocity(VehicleEnd::rear, backingslower.mover(), VehicleEnd::front) == doctest::Approx(15.0));
-	CHECK(backingslower->CollisionVelocity(VehicleEnd::front, backingfaster.mover(), VehicleEnd::rear) == doctest::Approx(15.0));
+	CHECK(backingfaster->CollisionVelocity(VehicleEnd::rear, backingslower.physics(), VehicleEnd::front) == doctest::Approx(15.0));
+	CHECK(backingslower->CollisionVelocity(VehicleEnd::front, backingfaster.physics(), VehicleEnd::rear) == doctest::Approx(15.0));
 }
 
 TEST_CASE("couplers: the closing speed of a head-on collision is the sum of the speeds") {
@@ -134,27 +134,27 @@ TEST_CASE("couplers: the closing speed of a head-on collision is the sum of the 
 	auto second{automatic_wagon(10.0, "second")};
 
 	// both wagons run forwards, their fronts meet
-	CHECK(first->CollisionVelocity(VehicleEnd::front, second.mover(), VehicleEnd::front) == doctest::Approx(20.0));
-	CHECK(second->CollisionVelocity(VehicleEnd::front, first.mover(), VehicleEnd::front) == doctest::Approx(20.0));
+	CHECK(first->CollisionVelocity(VehicleEnd::front, second.physics(), VehicleEnd::front) == doctest::Approx(20.0));
+	CHECK(second->CollisionVelocity(VehicleEnd::front, first.physics(), VehicleEnd::front) == doctest::Approx(20.0));
 	// 20 km/h is above the limit, the couplers don't catch (the old formula gave 14.1 km/h and coupled them)
-	CHECK(first->CollisionVelocity(VehicleEnd::front, second.mover(), VehicleEnd::front) > TMoverParameters::SafeCollisionVelocity);
-	CHECK_FALSE(first->AutomaticCouplingSafe(VehicleEnd::front, second.mover(), VehicleEnd::front));
-	CHECK_FALSE(second->AutomaticCouplingSafe(VehicleEnd::front, first.mover(), VehicleEnd::front));
+	CHECK(first->CollisionVelocity(VehicleEnd::front, second.physics(), VehicleEnd::front) > physics::Vehicle::SafeCollisionVelocity);
+	CHECK_FALSE(first->AutomaticCouplingSafe(VehicleEnd::front, second.physics(), VehicleEnd::front));
+	CHECK_FALSE(second->AutomaticCouplingSafe(VehicleEnd::front, first.physics(), VehicleEnd::front));
 
 	// both wagons back up, their rears meet
 	auto firstbacking{automatic_wagon(-10.0, "first backing")};
 	auto secondbacking{automatic_wagon(-10.0, "second backing")};
-	CHECK(firstbacking->CollisionVelocity(VehicleEnd::rear, secondbacking.mover(), VehicleEnd::rear) == doctest::Approx(20.0));
+	CHECK(firstbacking->CollisionVelocity(VehicleEnd::rear, secondbacking.physics(), VehicleEnd::rear) == doctest::Approx(20.0));
 
 	// running back to back, the wagons part
-	CHECK(first->CollisionVelocity(VehicleEnd::rear, second.mover(), VehicleEnd::rear) == doctest::Approx(-20.0));
-	CHECK(first->AutomaticCouplingSafe(VehicleEnd::rear, second.mover(), VehicleEnd::rear));
+	CHECK(first->CollisionVelocity(VehicleEnd::rear, second.physics(), VehicleEnd::rear) == doctest::Approx(-20.0));
+	CHECK(first->AutomaticCouplingSafe(VehicleEnd::rear, second.physics(), VehicleEnd::rear));
 
 	// slow enough, the couplers catch
 	auto slowfirst{automatic_wagon(5.0, "slow first")};
 	auto slowsecond{automatic_wagon(5.0, "slow second")};
-	CHECK(slowfirst->CollisionVelocity(VehicleEnd::front, slowsecond.mover(), VehicleEnd::front) == doctest::Approx(10.0));
-	CHECK(slowfirst->AutomaticCouplingSafe(VehicleEnd::front, slowsecond.mover(), VehicleEnd::front));
+	CHECK(slowfirst->CollisionVelocity(VehicleEnd::front, slowsecond.physics(), VehicleEnd::front) == doctest::Approx(10.0));
+	CHECK(slowfirst->AutomaticCouplingSafe(VehicleEnd::front, slowsecond.physics(), VehicleEnd::front));
 }
 
 TEST_CASE("couplers: the closing speed of a hit on a standing vehicle is the speed of the moving one, whichever way it faces") {
@@ -162,17 +162,17 @@ TEST_CASE("couplers: the closing speed of a hit on a standing vehicle is the spe
 	auto standing{automatic_wagon(0.0, "standing")};
 
 	// the standing wagon faces away from the moving one
-	CHECK(moving->CollisionVelocity(VehicleEnd::front, standing.mover(), VehicleEnd::rear) == doctest::Approx(20.0));
-	CHECK(standing->CollisionVelocity(VehicleEnd::rear, moving.mover(), VehicleEnd::front) == doctest::Approx(20.0));
+	CHECK(moving->CollisionVelocity(VehicleEnd::front, standing.physics(), VehicleEnd::rear) == doctest::Approx(20.0));
+	CHECK(standing->CollisionVelocity(VehicleEnd::rear, moving.physics(), VehicleEnd::front) == doctest::Approx(20.0));
 	// the standing wagon faces the moving one
-	CHECK(moving->CollisionVelocity(VehicleEnd::front, standing.mover(), VehicleEnd::front) == doctest::Approx(20.0));
-	CHECK(standing->CollisionVelocity(VehicleEnd::front, moving.mover(), VehicleEnd::front) == doctest::Approx(20.0));
+	CHECK(moving->CollisionVelocity(VehicleEnd::front, standing.physics(), VehicleEnd::front) == doctest::Approx(20.0));
+	CHECK(standing->CollisionVelocity(VehicleEnd::front, moving.physics(), VehicleEnd::front) == doctest::Approx(20.0));
 	// the moving wagon backs up into the standing one
 	auto backing{automatic_wagon(-20.0, "backing")};
-	CHECK(backing->CollisionVelocity(VehicleEnd::rear, standing.mover(), VehicleEnd::front) == doctest::Approx(20.0));
-	CHECK(backing->CollisionVelocity(VehicleEnd::rear, standing.mover(), VehicleEnd::rear) == doctest::Approx(20.0));
+	CHECK(backing->CollisionVelocity(VehicleEnd::rear, standing.physics(), VehicleEnd::front) == doctest::Approx(20.0));
+	CHECK(backing->CollisionVelocity(VehicleEnd::rear, standing.physics(), VehicleEnd::rear) == doctest::Approx(20.0));
 	// the moving wagon runs away from the standing one
-	CHECK(moving->CollisionVelocity(VehicleEnd::rear, standing.mover(), VehicleEnd::front) == doctest::Approx(-20.0));
+	CHECK(moving->CollisionVelocity(VehicleEnd::rear, standing.physics(), VehicleEnd::front) == doctest::Approx(-20.0));
 }
 
 // the coupling as the simulation runs it: two vehicles on a track, closing in on each other until the couplers (or
@@ -183,14 +183,14 @@ TEST_CASE("couplers: automatic couplers catch right up to the safe closing speed
 	auto standing{automatic_wagon(0.0, "standing")};
 
 	auto below{automatic_wagon(14.9, "below")};
-	CHECK(below->CollisionVelocity(VehicleEnd::front, standing.mover(), VehicleEnd::rear) == doctest::Approx(14.9));
-	CHECK(below->AutomaticCouplingSafe(VehicleEnd::front, standing.mover(), VehicleEnd::rear));
+	CHECK(below->CollisionVelocity(VehicleEnd::front, standing.physics(), VehicleEnd::rear) == doctest::Approx(14.9));
+	CHECK(below->AutomaticCouplingSafe(VehicleEnd::front, standing.physics(), VehicleEnd::rear));
 
 	auto above{automatic_wagon(15.1, "above")};
-	CHECK(above->CollisionVelocity(VehicleEnd::front, standing.mover(), VehicleEnd::rear) == doctest::Approx(15.1));
-	CHECK_FALSE(above->AutomaticCouplingSafe(VehicleEnd::front, standing.mover(), VehicleEnd::rear));
+	CHECK(above->CollisionVelocity(VehicleEnd::front, standing.physics(), VehicleEnd::rear) == doctest::Approx(15.1));
+	CHECK_FALSE(above->AutomaticCouplingSafe(VehicleEnd::front, standing.physics(), VehicleEnd::rear));
 	auto faster{automatic_wagon(15.5, "faster")};
-	CHECK_FALSE(faster->AutomaticCouplingSafe(VehicleEnd::front, standing.mover(), VehicleEnd::rear));
+	CHECK_FALSE(faster->AutomaticCouplingSafe(VehicleEnd::front, standing.physics(), VehicleEnd::rear));
 }
 
 TEST_CASE("couplers: a wagon rolling slowly into a standing one couples with it") {
@@ -204,7 +204,7 @@ TEST_CASE("couplers: a wagon rolling slowly into a standing one couples with it"
 	REQUIRE(pair.coupled());
 	CHECK(moving->Couplers[VehicleEnd::front].CouplingFlag == (Coupling::coupler | Coupling::brakeHose));
 	CHECK(standing->Couplers[VehicleEnd::rear].CouplingFlag == (Coupling::coupler | Coupling::brakeHose));
-	CHECK(moving->Couplers[VehicleEnd::front].Connected == &standing.mover());
+	CHECK(moving->Couplers[VehicleEnd::front].Connected == &standing.physics());
 	CHECK_FALSE(derailed(moving));
 	CHECK_FALSE(derailed(standing));
 	// coupled, they run on together
@@ -488,8 +488,8 @@ vehicle articulated_wagon(double Velocity, std::string const &Name) {
 
 // couples the facing ends of the two vehicles for good, as the scenery does for an articulated set
 void join(vehicle &First, VehicleEnd FirstEnd, vehicle &Second, VehicleEnd SecondEnd) {
-	REQUIRE(First->Attach(FirstEnd, SecondEnd, &Second.mover(), Coupling::coupler, true, false));
-	REQUIRE(Second->Attach(SecondEnd, FirstEnd, &First.mover(), Coupling::coupler, true, false));
+	REQUIRE(First->Attach(FirstEnd, SecondEnd, &Second.physics(), Coupling::coupler, true, false));
+	REQUIRE(Second->Attach(SecondEnd, FirstEnd, &First.physics(), Coupling::coupler, true, false));
 }
 
 } // namespace
@@ -565,7 +565,7 @@ constexpr CouplingSet scenario_coupling{Coupling::coupler | Coupling::brakeHose 
 // couples the rear of the first vehicle to the front of the second one the way the scenery does (forced, from the
 // first one only), returns the coupling the pair got
 CouplingSet scenario_couple(vehicle &First, vehicle &Second, CouplingSet const couplings = scenario_coupling) {
-	REQUIRE(First->Attach(VehicleEnd::rear, VehicleEnd::front, &Second.mover(), couplings, true, false));
+	REQUIRE(First->Attach(VehicleEnd::rear, VehicleEnd::front, &Second.physics(), couplings, true, false));
 	CHECK(Second->Couplers[VehicleEnd::front].CouplingFlag == First->Couplers[VehicleEnd::rear].CouplingFlag);
 	return First->Couplers[VehicleEnd::rear].CouplingFlag;
 }
@@ -581,13 +581,13 @@ TEST_CASE("couplers: an electric and a diesel locomotive don't share their contr
 	SUBCASE("a diesel-electric one with its own control system") {
 		auto diesel{vehicle{definition::fiz("sm42_v1/6d1"), 0.0, "diesel"}};
 		REQUIRE(diesel->EngineType == TEngineType::DieselElectric);
-		CHECK_FALSE(electric->ControlCouplingAllowed(VehicleEnd::rear, diesel.mover(), VehicleEnd::front));
+		CHECK_FALSE(electric->ControlCouplingAllowed(VehicleEnd::rear, diesel.physics(), VehicleEnd::front));
 		CHECK(scenario_couple(electric, diesel) == scenario_coupling.Without(Coupling::control));
 	}
 	SUBCASE("a diesel-mechanical one without a control system named, either") {
 		auto diesel{vehicle{definition::fiz("sm03_v1/sm03"), 0.0, "diesel"}};
 		REQUIRE(diesel->EngineType == TEngineType::DieselEngine);
-		CHECK_FALSE(diesel->ControlCouplingAllowed(VehicleEnd::front, electric.mover(), VehicleEnd::rear));
+		CHECK_FALSE(diesel->ControlCouplingAllowed(VehicleEnd::front, electric.physics(), VehicleEnd::rear));
 		CHECK(scenario_couple(diesel, electric) == scenario_coupling.Without(Coupling::control));
 	}
 	SUBCASE("unless both name the same control system") {
@@ -603,7 +603,7 @@ TEST_CASE("couplers: an electric and a diesel locomotive don't share their contr
 	SUBCASE("unless the check is turned off") {
 		control_coupling_check_setting const off{false};
 		auto diesel{vehicle{definition::fiz("sm42_v1/6d1"), 0.0, "diesel"}};
-		CHECK(electric->ControlCouplingAllowed(VehicleEnd::rear, diesel.mover(), VehicleEnd::front));
+		CHECK(electric->ControlCouplingAllowed(VehicleEnd::rear, diesel.physics(), VehicleEnd::front));
 		CHECK(scenario_couple(electric, diesel) == scenario_coupling);
 	}
 }
@@ -664,8 +664,8 @@ TEST_CASE("couplers: the AI and the player get the coupling the vehicles can tak
 	auto diesel{vehicle{definition::fiz("sm42_v1/6d1"), 0.0, "diesel"}};
 	auto other{vehicle{definition::fiz("ep09_v2/104e"), 0.0, "other"}};
 
-	CHECK(electric->CompatibleCoupling(VehicleEnd::rear, diesel.mover(), VehicleEnd::front, scenario_coupling) == scenario_coupling.Without(Coupling::control));
-	CHECK(electric->CompatibleCoupling(VehicleEnd::rear, other.mover(), VehicleEnd::front, scenario_coupling) == scenario_coupling);
+	CHECK(electric->CompatibleCoupling(VehicleEnd::rear, diesel.physics(), VehicleEnd::front, scenario_coupling) == scenario_coupling.Without(Coupling::control));
+	CHECK(electric->CompatibleCoupling(VehicleEnd::rear, other.physics(), VehicleEnd::front, scenario_coupling) == scenario_coupling);
 	// nothing to take away without the control connection asked for
-	CHECK(electric->CompatibleCoupling(VehicleEnd::rear, diesel.mover(), VehicleEnd::front, Coupling::coupler) == Coupling::coupler);
+	CHECK(electric->CompatibleCoupling(VehicleEnd::rear, diesel.physics(), VehicleEnd::front, Coupling::coupler) == Coupling::coupler);
 }

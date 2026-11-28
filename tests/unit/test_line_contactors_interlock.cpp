@@ -117,8 +117,8 @@ TEST_CASE("line contactors interlock: a blower starting with the speed needs to 
 
 namespace {
 
-bool blowers_run(TMoverParameters const &Mover) {
-	return Mover.MotorBlowers[VehicleEnd::front].is_active && Mover.MotorBlowers[VehicleEnd::rear].is_active;
+bool blowers_run(physics::Vehicle const &Physics) {
+	return Physics.MotorBlowers[VehicleEnd::front].is_active && Physics.MotorBlowers[VehicleEnd::rear].is_active;
 }
 
 // the driver's first power position, held until the line contactors close (their delay, the pressure switch)
@@ -153,34 +153,34 @@ TEST_CASE("line contactors interlock: with blowers starting with the speed the v
 	                 .set("Engine", "MotorBlowersStartVelocity", 5.0)
 	                 .set("Engine", "MotorBlowersSustainTime", 10.0),
 	             0.0, "test", 1};
-	auto &mover{eu07.mover()};
-	REQUIRE(mover.LineContactorsInterlock == line_contactors_interlock::motor_blowers);
-	REQUIRE(mover.MotorBlowers[VehicleEnd::front].min_start_velocity == doctest::Approx(5.0));
-	REQUIRE(mover.MotorBlowers[VehicleEnd::rear].sustain_time == doctest::Approx(10.0));
+	auto &physics{eu07.physics()};
+	REQUIRE(physics.LineContactorsInterlock == line_contactors_interlock::motor_blowers);
+	REQUIRE(physics.MotorBlowers[VehicleEnd::front].min_start_velocity == doctest::Approx(5.0));
+	REQUIRE(physics.MotorBlowers[VehicleEnd::rear].sustain_time == doctest::Approx(10.0));
 	auto driven{test::driving(eu07)};
 	REQUIRE(test::start_up(driven, line));
 	release(driven);
 
 	// standing, the blowers don't run; the line contactors close all the same and the motors take current
 	REQUIRE(std::abs(eu07.speed()) < 0.1);
-	REQUIRE_FALSE(blowers_run(mover));
+	REQUIRE_FALSE(blowers_run(physics));
 	CHECK(close_line_contactors(driven));
-	CHECK(std::abs(mover.Im) > 0.5);
+	CHECK(std::abs(physics.Im) > 0.5);
 
 	// the blowers come on once the vehicle moves
 	for (int i = 0; i < 6; ++i) {
-		mover.IncMainCtrl(1);
+		physics.IncMainCtrl(1);
 		test::drive(driven, line, 2.0);
 	}
 	for (int i = 0; i < 60 && eu07.speed() < 10.0; ++i) {
 		test::drive(driven, line, 1.0);
 	}
 	REQUIRE(eu07.speed() >= 10.0);
-	CHECK(blowers_run(mover));
-	CHECK(mover.StLinFlag);
+	CHECK(blowers_run(physics));
+	CHECK(physics.StLinFlag);
 
 	// a stop longer than the blowers keep running for
-	while (mover.DecMainCtrl(1)) {
+	while (physics.DecMainCtrl(1)) {
 		// down to zero
 	}
 	driven.cab.BrakeLevelSet(driven.cab.Handle->GetPos(bh_FB));
@@ -189,22 +189,22 @@ TEST_CASE("line contactors interlock: with blowers starting with the speed the v
 	}
 	REQUIRE(std::abs(eu07.speed()) <= 0.1);
 	test::drive(driven, line, 15.0);
-	REQUIRE_FALSE(blowers_run(mover));
-	REQUIRE_FALSE(mover.StLinFlag);
+	REQUIRE_FALSE(blowers_run(physics));
+	REQUIRE_FALSE(physics.StLinFlag);
 
 	// and the vehicle starts again
 	release(driven);
 	CHECK(close_line_contactors(driven));
-	CHECK(std::abs(mover.Im) > 0.5);
+	CHECK(std::abs(physics.Im) > 0.5);
 	for (int i = 0; i < 6; ++i) {
-		mover.IncMainCtrl(1);
+		physics.IncMainCtrl(1);
 		test::drive(driven, line, 2.0);
 	}
 	for (int i = 0; i < 60 && eu07.speed() < 10.0; ++i) {
 		test::drive(driven, line, 1.0);
 	}
 	CHECK(eu07.speed() >= 10.0);
-	CHECK(blowers_run(mover));
+	CHECK(blowers_run(physics));
 }
 
 TEST_CASE("line contactors interlock: a blower starting with the speed, switched off on the way, opens the contactors") {
@@ -214,31 +214,31 @@ TEST_CASE("line contactors interlock: a blower starting with the speed, switched
 	                 .set("Engine", "MotorBlowersStartVelocity", 5.0)
 	                 .set("Engine", "MotorBlowersSustainTime", 10.0),
 	             0.0, "test", 1};
-	auto &mover{eu07.mover()};
+	auto &physics{eu07.physics()};
 	auto driven{test::driving(eu07)};
 	REQUIRE(test::start_up(driven, line));
 	release(driven);
 	REQUIRE(close_line_contactors(driven));
 
 	// the switch of the rear blower: off, the contactors open and stay open, standing as well as later
-	REQUIRE(mover.MotorBlowersSwitchOff(true, VehicleEnd::rear));
+	REQUIRE(physics.MotorBlowersSwitchOff(true, VehicleEnd::rear));
 	test::drive(driven, line, 2.0);
-	CHECK_FALSE(mover.StLinFlag);
-	CHECK(std::abs(mover.Im) < 0.5);
-	while (mover.DecMainCtrl(1)) {
+	CHECK_FALSE(physics.StLinFlag);
+	CHECK(std::abs(physics.Im) < 0.5);
+	while (physics.DecMainCtrl(1)) {
 		// down to zero
 	}
 	test::drive(driven, line, 2.0);
 	CHECK_FALSE(close_line_contactors(driven));
 
 	// back on, the vehicle starts
-	REQUIRE(mover.MotorBlowersSwitchOff(false, VehicleEnd::rear));
-	while (mover.DecMainCtrl(1)) {
+	REQUIRE(physics.MotorBlowersSwitchOff(false, VehicleEnd::rear));
+	while (physics.DecMainCtrl(1)) {
 		// down to zero
 	}
 	test::drive(driven, line, 2.0);
 	CHECK(close_line_contactors(driven));
-	CHECK(std::abs(mover.Im) > 0.5);
+	CHECK(std::abs(physics.Im) > 0.5);
 }
 
 TEST_CASE("line contactors interlock: held by the local converter switch only where they wait for that converter") {
@@ -262,8 +262,8 @@ TEST_CASE("line contactors interlock: the ET42 section with its fans switched of
 	et42.add(definition::fiz("et42_v2/112e-b").set("Cntrl", "LineContactorsInterlock", "Converter"));
 	auto driven{test::driving(et42)};
 	REQUIRE(test::start_up(driven, line));
-	auto &front{et42[0].mover()};
-	auto &rear{et42[1].mover()};
+	auto &front{et42[0].physics()};
+	auto &rear{et42[1].physics()};
 	REQUIRE(front.ConverterFlag);
 	REQUIRE(rear.ConverterFlag);
 

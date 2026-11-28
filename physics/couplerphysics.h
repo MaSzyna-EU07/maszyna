@@ -4,7 +4,7 @@
 #include <string_view>
 
 // the physical model of the coupling of two vehicles, used with couplerphysics set in eu07.ini (the legacy model of
-// TMoverParameters::CouplerForce() otherwise). each vehicle end brings its buffers and its draw gear: progressive
+// physics::Vehicle::CouplerForce() otherwise). each vehicle end brings its buffers and its draw gear: progressive
 // springs with friction hysteresis, pressed in series against those of the other end. the coupling has play (slack)
 // in tension, or pulls the buffers in when its screw is tightened, and its steel link stretches for good past its
 // yield force and breaks at its ultimate one, under a steady pull or the jerk of a run-out of the slack

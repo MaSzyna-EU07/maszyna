@@ -16,88 +16,88 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <limits>
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/utilities.h"
 
 // the defaults: a drive with no engine model and no engine of revolutions does nothing in the steps
 
-double TractionDrive::UpdateEnginePower(TMoverParameters & /*vehicle*/) const
+double TractionDrive::UpdateEnginePower(physics::Vehicle & /*vehicle*/) const
 {
 	return 0.0;
 }
 
-void TractionDrive::BeforeTractionForce(TMoverParameters & /*vehicle*/, double /*dt*/) const
+void TractionDrive::BeforeTractionForce(physics::Vehicle & /*vehicle*/, double /*dt*/) const
 {
 	// nothing before the force
 }
 
-void TractionDrive::UpdateTractionForce(TMoverParameters & /*vehicle*/, DriveStep const & /*step*/) const
+void TractionDrive::UpdateTractionForce(physics::Vehicle & /*vehicle*/, DriveStep const & /*step*/) const
 {
 	// no force
 }
 
-void TractionDrive::AfterTractionForce(TMoverParameters & /*vehicle*/) const
+void TractionDrive::AfterTractionForce(physics::Vehicle & /*vehicle*/) const
 {
 	// nothing after the force
 }
 
-void TractionDrive::UpdateVentilators(TMoverParameters & /*vehicle*/, double /*dt*/) const
+void TractionDrive::UpdateVentilators(physics::Vehicle & /*vehicle*/, double /*dt*/) const
 {
 	// no ventilators
 }
 
-double TractionDrive::ShowCurrent(TMoverParameters const &vehicle, int const ammeter) const
+double TractionDrive::ShowCurrent(physics::Vehicle const &vehicle, int const ammeter) const
 {
 	return vehicle.ShowCurrentP(ammeter);
 }
 
-double TractionDrive::EngineRpmRatio(TMoverParameters const & /*vehicle*/) const
+double TractionDrive::EngineRpmRatio(physics::Vehicle const & /*vehicle*/) const
 {
 	return 1.0;
 }
 
-double TractionDrive::EngineIdleRpm(TMoverParameters const & /*vehicle*/) const
+double TractionDrive::EngineIdleRpm(physics::Vehicle const & /*vehicle*/) const
 {
 	return std::numeric_limits<double>::max();
 }
 
-double TractionDrive::EngineMaxRpm(TMoverParameters const & /*vehicle*/) const
+double TractionDrive::EngineMaxRpm(physics::Vehicle const & /*vehicle*/) const
 {
 	return std::numeric_limits<double>::max();
 }
 
-double TractionDrive::UpdateEngineRevolutions(TMoverParameters &vehicle, double /*dt*/, double & /*transmission*/, double & /*moment*/) const
+double TractionDrive::UpdateEngineRevolutions(physics::Vehicle &vehicle, double /*dt*/, double & /*transmission*/, double & /*moment*/) const
 {
 	vehicle.enrot = vehicle.Transmision.Ratio * vehicle.nrot;
 	return 0.0;
 }
 
-bool TractionDrive::IncreaseMainController(TMoverParameters & /*vehicle*/, int /*speed*/) const
+bool TractionDrive::IncreaseMainController(physics::Vehicle & /*vehicle*/, int /*speed*/) const
 {
 	return false;
 }
 
-bool TractionDrive::DecreaseMainController(TMoverParameters & /*vehicle*/, int /*speed*/) const
+bool TractionDrive::DecreaseMainController(physics::Vehicle & /*vehicle*/, int /*speed*/) const
 {
 	return false;
 }
 
-bool TractionDrive::MainsPowerAvailable(TMoverParameters const & /*vehicle*/) const
+bool TractionDrive::MainsPowerAvailable(physics::Vehicle const & /*vehicle*/) const
 {
 	return true;
 }
 
-void TractionDrive::CheckVoltageRelays(TMoverParameters & /*vehicle*/) const
+void TractionDrive::CheckVoltageRelays(physics::Vehicle & /*vehicle*/) const
 {
 	// no voltage relays
 }
 
-bool TractionDrive::UpdateEngine(TMoverParameters & /*vehicle*/, double /*dt*/) const
+bool TractionDrive::UpdateEngine(physics::Vehicle & /*vehicle*/, double /*dt*/) const
 {
 	return false;
 }
 
-void TractionDrive::UpdateEngineVoltage(TMoverParameters &vehicle, double /*dt*/) const
+void TractionDrive::UpdateEngineVoltage(physics::Vehicle &vehicle, double /*dt*/) const
 {
 	vehicle.EngineVoltage = vehicle.Power > 1.0 ? vehicle.TractionSupplyVoltage() : 0.0;
 }
@@ -106,7 +106,7 @@ namespace
 {
 
 // the radiator fans of a diesel engine follow their demanded revolutions while the engine runs, and run down without it
-void updateRadiatorFans(TMoverParameters &vehicle, double const dt)
+void updateRadiatorFans(physics::Vehicle &vehicle, double const dt)
 {
 	auto &heat{vehicle.diesel.heat};
 	if (true == vehicle.Mains)
@@ -123,14 +123,14 @@ void updateRadiatorFans(TMoverParameters &vehicle, double const dt)
 
 // the line breaker of the drives fed from the line: closed ahead of the pantographs it runs on the low voltage circuits,
 // else it needs the voltage of the source
-bool linePowerAvailable(TMoverParameters const &vehicle)
+bool linePowerAvailable(physics::Vehicle const &vehicle)
 {
 	return vehicle.PantographsRequireMains ? vehicle.Power24vIsAvailable || vehicle.Power110vIsAvailable : vehicle.EnginePowerSourceVoltage() > 0.5 * vehicle.EnginePowerSource.MaxVoltage;
 }
 
 // a notch of the master controller of the drives without steps of their own (no engine, Dumb, diesel-electric,
 // induction): one position at a time, the speed control let go when the position leaves the one it holds
-bool increaseNotch(TMoverParameters &vehicle, int const speed)
+bool increaseNotch(physics::Vehicle &vehicle, int const speed)
 {
 	if (speed > 1)
 	{
@@ -145,7 +145,7 @@ bool increaseNotch(TMoverParameters &vehicle, int const speed)
 	return true;
 }
 
-bool decreaseNotch(TMoverParameters &vehicle, int const speed)
+bool decreaseNotch(physics::Vehicle &vehicle, int const speed)
 {
 	if (speed == 1)
 	{
@@ -168,11 +168,11 @@ bool decreaseNotch(TMoverParameters &vehicle, int const speed)
 class NoEngineDrive final : public TractionDrive
 {
 public:
-	bool IncreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return increaseNotch(vehicle, speed);
 	}
-	bool DecreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool DecreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return decreaseNotch(vehicle, speed);
 	}
@@ -187,25 +187,25 @@ class UnmodelledDrive final : public TractionDrive
 class DumbDrive final : public TractionDrive
 {
 public:
-	double UpdateEnginePower(TMoverParameters &vehicle) const override
+	double UpdateEnginePower(physics::Vehicle &vehicle) const override
 	{
 		auto const posRatio{(vehicle.MainCtrlPos + vehicle.ScndCtrlPos) / (vehicle.MainCtrlPosNo + vehicle.ScndCtrlPosNo + 0.01)};
 		vehicle.EnginePower = /*1000.0 **/ vehicle.Power * posRatio;
 		return posRatio;
 	}
-	void UpdateTractionForce(TMoverParameters &vehicle, DriveStep const &step) const override
+	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
 		vehicle.DumbTractionForce(step.posRatio);
 	}
-	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
 		return vehicle.Power24vIsAvailable;
 	}
-	bool IncreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return increaseNotch(vehicle, speed);
 	}
-	bool DecreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool DecreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return decreaseNotch(vehicle, speed);
 	}
@@ -215,11 +215,11 @@ public:
 class WheelsDrivenDrive final : public TractionDrive
 {
 public:
-	void UpdateTractionForce(TMoverParameters &vehicle, DriveStep const &step) const override
+	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
 		vehicle.WheelsDrivenTractionForce(step.dt);
 	}
-	bool IncreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return vehicle.AddPulseForce(speed);
 	}
@@ -229,19 +229,19 @@ public:
 class SeriesMotorDrive final : public TractionDrive
 {
 public:
-	void UpdateTractionForce(TMoverParameters &vehicle, DriveStep const &step) const override
+	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
 		vehicle.SeriesMotorTractionForce(step.dt);
 	}
-	bool IncreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return vehicle.IncMainCtrlSeriesMotor(speed);
 	}
-	bool DecreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool DecreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return vehicle.DecMainCtrlSeriesMotor(speed);
 	}
-	void UpdateVentilators(TMoverParameters &vehicle, double const dt) const override
+	void UpdateVentilators(physics::Vehicle &vehicle, double const dt) const override
 	{
 		if (vehicle.MainCircuitPowered())
 		{
@@ -252,11 +252,11 @@ public:
 			vehicle.RventRot *= std::max(0.0, 1.0 - vehicle.RVentSpeed * dt);
 		}
 	}
-	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
 		return linePowerAvailable(vehicle);
 	}
-	void CheckVoltageRelays(TMoverParameters &vehicle) const override
+	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
 		// update the state of voltage relays
 		auto const voltage{std::max(vehicle.GetTrainsetHighVoltage(), vehicle.PantographVoltage)};
@@ -274,12 +274,12 @@ public:
 		vehicle.EventFlag |= true == vehicle.Mains && ((false == vehicle.NoVoltRelay && false == vehicle.PantographsRequireMains) || false == vehicle.OvervoltageRelay) &&
 		                     vehicle.MainSwitch(false, vehicle.TrainType == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
 	}
-	bool UpdateEngine(TMoverParameters &vehicle, double /*dt*/) const override
+	bool UpdateEngine(physics::Vehicle &vehicle, double /*dt*/) const override
 	{
 		// automatyczny rozruch
 		return vehicle.AutoRelayCheck();
 	}
-	void UpdateEngineVoltage(TMoverParameters &vehicle, double const dt) const override
+	void UpdateEngineVoltage(physics::Vehicle &vehicle, double const dt) const override
 	{
 		vehicle.LastRelayTime += dt;
 		// potem ulepszyc! pantogtrafy!
@@ -300,19 +300,19 @@ public:
 class InductionMotorDrive final : public TractionDrive
 {
 public:
-	void UpdateTractionForce(TMoverParameters &vehicle, DriveStep const &step) const override
+	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
 		vehicle.InductionMotorTractionForce(step.dt);
 	}
-	bool IncreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return increaseNotch(vehicle, speed);
 	}
-	bool DecreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool DecreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return decreaseNotch(vehicle, speed);
 	}
-	double ShowCurrent(TMoverParameters const &vehicle, int const ammeter) const override
+	double ShowCurrent(physics::Vehicle const &vehicle, int const ammeter) const override
 	{
 		switch (ammeter)
 		{ // do asynchronicznych
@@ -324,11 +324,11 @@ public:
 			return vehicle.ShowCurrentP(ammeter);
 		}
 	}
-	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
 		return linePowerAvailable(vehicle);
 	}
-	void CheckVoltageRelays(TMoverParameters &vehicle) const override
+	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
 		// TODO: check if we can use instead the code for electricseriesmotor
 		// nie wchodzić w funkcję bez potrzeby
@@ -346,7 +346,7 @@ public:
 class DieselMechanicalDrive final : public TractionDrive
 {
 public:
-	double UpdateEnginePower(TMoverParameters &vehicle) const override
+	double UpdateEnginePower(physics::Vehicle &vehicle) const override
 	{
 		vehicle.diesel.power = vehicle.Mm * vehicle.enrot * (2.0 * M_PI / 1000.0);
 		vehicle.EnginePower = (vehicle.diesel.standingMoment + vehicle.Mm) * vehicle.enrot * (2.0 * M_PI / 1000.0);
@@ -357,11 +357,11 @@ public:
 		}
 		return 0.0;
 	}
-	void UpdateTractionForce(TMoverParameters &vehicle, DriveStep const &step) const override
+	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
 		vehicle.DieselEngineTractionForce(step.dt, step.moment, step.transmission);
 	}
-	double UpdateEngineRevolutions(TMoverParameters &vehicle, double const dt, double &transmission, double &moment) const override
+	double UpdateEngineRevolutions(physics::Vehicle &vehicle, double const dt, double &transmission, double &moment) const override
 	{
 		if (vehicle.ShuntMode) // dodatkowa przekładnia np. dla 2Ls150
 			transmission = vehicle.AnPos * vehicle.Transmision.Ratio * vehicle.motor_param(vehicle.ScndCtrlActualPos).mIsat;
@@ -371,7 +371,7 @@ public:
 		moment = vehicle.dizel_Momentum(vehicle.diesel.fill, transmission * vehicle.nrot * vehicle.DirActive, dt); // oblicza tez enrot
 		return 0.0;
 	}
-	bool IncreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		if (speed > 1)
 		{
@@ -387,7 +387,7 @@ public:
 		vehicle.CompressorAllow = vehicle.MainCtrlPowerPos() > 0;
 		return true;
 	}
-	bool DecreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool DecreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		if (speed == 1)
 		{
@@ -402,28 +402,28 @@ public:
 		}
 		return false;
 	}
-	void UpdateVentilators(TMoverParameters &vehicle, double const dt) const override
+	void UpdateVentilators(physics::Vehicle &vehicle, double const dt) const override
 	{
 		// NOTE: we update only radiator fans, as vehicles with diesel engine don't have other ventilators
 		updateRadiatorFans(vehicle, dt);
 	}
-	double EngineRpmRatio(TMoverParameters const &vehicle) const override
+	double EngineRpmRatio(physics::Vehicle const &vehicle) const override
 	{
 		return std::clamp(std::abs(vehicle.enrot) / vehicle.nmax, 0.0, 1.0);
 	}
-	double EngineIdleRpm(TMoverParameters const &vehicle) const override
+	double EngineIdleRpm(physics::Vehicle const &vehicle) const override
 	{
 		return vehicle.diesel.minRevolutions * 60;
 	}
-	double EngineMaxRpm(TMoverParameters const &vehicle) const override
+	double EngineMaxRpm(physics::Vehicle const &vehicle) const override
 	{
 		return vehicle.diesel.maxRevolutions * 60;
 	}
-	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
 		return vehicle.Power24vIsAvailable;
 	}
-	bool UpdateEngine(TMoverParameters &vehicle, double const dt) const override
+	bool UpdateEngine(physics::Vehicle &vehicle, double const dt) const override
 	{
 		return vehicle.dizel_Update(dt);
 	}
@@ -433,19 +433,19 @@ public:
 class DieselElectricDrive final : public TractionDrive
 {
 public:
-	double UpdateEnginePower(TMoverParameters &vehicle) const override
+	double UpdateEnginePower(physics::Vehicle &vehicle) const override
 	{
 		vehicle.EnginePower = 0; // the actual calculation is done in two steps later in the method
 		return 0.0;
 	}
-	void BeforeTractionForce(TMoverParameters &vehicle, double const dt) const override
+	void BeforeTractionForce(physics::Vehicle &vehicle, double const dt) const override
 	{
-		if (vehicle.DEDynamicBrake.source != TMoverParameters::diesel_electric_dynamic_brake::control::none)
+		if (vehicle.DEDynamicBrake.source != physics::Vehicle::diesel_electric_dynamic_brake::control::none)
 		{
 			vehicle.update_dieselelectric_dynamic_brake(dt);
 		}
 	}
-	void UpdateTractionForce(TMoverParameters &vehicle, DriveStep const &step) const override
+	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
 		vehicle.DieselElectricTractionForce(step.revolutions);
 		if (vehicle.DEDynamicBrake.level > 0.0)
@@ -454,7 +454,7 @@ public:
 			vehicle.apply_dieselelectric_dynamic_brake(step.dt);
 		}
 	}
-	double UpdateEngineRevolutions(TMoverParameters &vehicle, double const dt, double & /*transmission*/, double & /*moment*/) const override
+	double UpdateEngineRevolutions(physics::Vehicle &vehicle, double const dt, double & /*transmission*/, double & /*moment*/) const override
 	{
 		double target{0.0};
 		if (true == vehicle.Mains && true == vehicle.FuelPump.is_active)
@@ -478,20 +478,20 @@ public:
 		}
 		return target;
 	}
-	bool IncreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return increaseNotch(vehicle, speed);
 	}
-	bool DecreaseMainController(TMoverParameters &vehicle, int const speed) const override
+	bool DecreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
 		return decreaseNotch(vehicle, speed);
 	}
-	void AfterTractionForce(TMoverParameters &vehicle) const override
+	void AfterTractionForce(physics::Vehicle &vehicle) const override
 	{
 		// rough approximation of extra effort to overcome friction etc
 		vehicle.EnginePower += EngineRpmRatio(vehicle) * 0.15 * vehicle.DElist[vehicle.MainCtrlPosNo].GenPower;
 	}
-	void UpdateVentilators(TMoverParameters &vehicle, double const dt) const override
+	void UpdateVentilators(physics::Vehicle &vehicle, double const dt) const override
 	{
 		// NOTE: for this type RventRot is the speed of motor blowers; we also update radiator fans while at it
 		if (true == vehicle.Mains)
@@ -505,34 +505,34 @@ public:
 		}
 		updateRadiatorFans(vehicle, dt);
 	}
-	double ShowCurrent(TMoverParameters const &vehicle, int const /*ammeter*/) const override
+	double ShowCurrent(physics::Vehicle const &vehicle, int const /*ammeter*/) const override
 	{
 		return std::fabs(vehicle.Im);
 	}
-	double EngineRpmRatio(TMoverParameters const &vehicle) const override
+	double EngineRpmRatio(physics::Vehicle const &vehicle) const override
 	{
 		return std::clamp(60.0 * std::abs(vehicle.enrot) / vehicle.DElist[vehicle.MainCtrlPosNo].RPM, 0.0, 1.0);
 	}
-	double EngineIdleRpm(TMoverParameters const &vehicle) const override
+	double EngineIdleRpm(physics::Vehicle const &vehicle) const override
 	{
 		return vehicle.DElist[vehicle.MainCtrlNoPowerPos()].RPM;
 	}
-	double EngineMaxRpm(TMoverParameters const &vehicle) const override
+	double EngineMaxRpm(physics::Vehicle const &vehicle) const override
 	{
 		return vehicle.DElist[vehicle.MainCtrlPosNo].RPM;
 	}
-	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
 		return vehicle.Power24vIsAvailable;
 	}
-	void CheckVoltageRelays(TMoverParameters &vehicle) const override
+	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
 		// TODO: move this to the auto relay check when the electric engine code paths are unified
 		vehicle.StLinFlag |= vehicle.Mains && false == vehicle.StLinFlag && vehicle.MainCtrlPowerPos() == 1;
 		vehicle.StLinFlag &= vehicle.MotorConnectorsCheck();
 		vehicle.StLinFlag &= vehicle.MainCtrlPowerPos() > 0;
 	}
-	bool UpdateEngine(TMoverParameters &vehicle, double const dt) const override
+	bool UpdateEngine(physics::Vehicle &vehicle, double const dt) const override
 	{
 		return vehicle.dizel_Update(dt);
 	}

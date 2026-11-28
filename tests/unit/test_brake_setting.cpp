@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "physics/brakes.h"
 #include "vehicle.h"
 #include "vehicle/brakesetting.h"
@@ -209,18 +209,18 @@ void charge_and_apply(test::vehicle &Vehicle) {
 // running it as a train or shunting it, standing or on the run
 int inspect_heavy_train(test::vehicle &Vehicle, bool const Train = as_train, bool const Standstill = standstill) {
 	auto consist{train(locomotive(), 30, freight_wagon(15.0, 80.0))};
-	consist.emplace_back(brake_setting::describe(Vehicle.mover(), false));
+	consist.emplace_back(brake_setting::describe(Vehicle.physics(), false));
 	auto const setting{brake_setting::choose(consist, Train).back()};
-	brake_setting::apply(Vehicle.mover(), setting, Standstill);
+	brake_setting::apply(Vehicle.physics(), setting, Standstill);
 	return setting;
 }
 
 // the same on a light train, which runs on P
 int inspect_light_train(test::vehicle &Vehicle) {
 	auto consist{train(locomotive(), 4, freight_wagon())};
-	consist.emplace_back(brake_setting::describe(Vehicle.mover(), false));
+	consist.emplace_back(brake_setting::describe(Vehicle.physics(), false));
 	auto const setting{brake_setting::choose(consist, as_train).back()};
-	brake_setting::apply(Vehicle.mover(), setting, standstill);
+	brake_setting::apply(Vehicle.physics(), setting, standstill);
 	return setting;
 }
 
@@ -229,13 +229,13 @@ int inspect_light_train(test::vehicle &Vehicle) {
 bool inspection_pending(std::vector<test::vehicle *> const &Vehicles, bool const Train, bool const Standstill) {
 	auto consist{train(locomotive(), 30, freight_wagon(15.0, 80.0))};
 	for (auto *vehicle : Vehicles) {
-		consist.emplace_back(brake_setting::describe(vehicle->mover(), false));
+		consist.emplace_back(brake_setting::describe(vehicle->physics(), false));
 	}
 	auto const settings{brake_setting::choose(consist, Train)};
 	auto setting{settings.end() - static_cast<std::ptrdiff_t>(Vehicles.size())};
 	auto pending{false};
 	for (auto *vehicle : Vehicles) {
-		if (brake_setting::apply(vehicle->mover(), *setting++, Standstill)) {
+		if (brake_setting::apply(vehicle->physics(), *setting++, Standstill)) {
 			pending = true;
 		}
 	}
@@ -251,7 +251,7 @@ TEST_CASE("brake setting: the inspector cuts the brake out in a train on G and p
 
 	// made up into a heavy train on G: the brake is cut out and released
 	REQUIRE(inspect_heavy_train(car) == brake_setting::cut_out);
-	CHECK(brake_setting::is_cut_out(car.mover()));
+	CHECK(brake_setting::is_cut_out(car.physics()));
 	CHECK(car->BrakeCutOutByInspector);
 	car.run(30.0);
 	CHECK(car->BrakePress < 0.1);
@@ -265,13 +265,13 @@ TEST_CASE("brake setting: the inspector cuts the brake out in a train on G and p
 	car.run(20.0);
 	CHECK(car->BrakePress < 0.1);
 	// to the inspector looking at the train again it's a car like any other, and the train needs it cut out still
-	CHECK(false == brake_setting::describe(car.mover(), false).cut_out);
+	CHECK(false == brake_setting::describe(car.physics(), false).cut_out);
 	REQUIRE(inspect_heavy_train(car) == brake_setting::cut_out);
 	CHECK(car->BrakeCutOutByInspector);
 
 	// made up into a light train: the brake is back on P, charges and brakes again
 	CHECK(inspect_light_train(car) == P);
-	CHECK(false == brake_setting::is_cut_out(car.mover()));
+	CHECK(false == brake_setting::is_cut_out(car.physics()));
 	CHECK(false == car->BrakeCutOutByInspector);
 	CHECK(car->BrakeDelayFlag == P);
 	// the reservoirs emptied when it was cut out take some five minutes to charge from the brake pipe
@@ -288,14 +288,14 @@ TEST_CASE("brake setting: the inspector never puts back a brake cut out for anot
 	// cut out the way the scenery's '0' does it
 	car->Hamulec->ForceEmptiness();
 	car->Hamulec->SetBrakeStatus(car->Hamulec->GetBrakeStatus() | b_dmg);
-	CHECK(brake_setting::describe(car.mover(), false).cut_out);
+	CHECK(brake_setting::describe(car.physics(), false).cut_out);
 
 	// a train on G wants it cut out anyway: it isn't the inspector's to put back
 	CHECK(inspect_heavy_train(car) == brake_setting::cut_out);
 	CHECK(false == car->BrakeCutOutByInspector);
 	// a train on P would want it working: it stays cut out
 	CHECK(inspect_light_train(car) == P);
-	CHECK(brake_setting::is_cut_out(car.mover()));
+	CHECK(brake_setting::is_cut_out(car.physics()));
 	charge_and_apply(car);
 	CHECK(car->BrakePress < 0.1);
 
@@ -310,7 +310,7 @@ TEST_CASE("brake setting: the inspector never puts back a brake cut out for anot
 	CHECK(false == other->BrakeCutOutByInspector);
 	other->Hamulec->SetBrakeStatus(other->Hamulec->GetBrakeStatus() | b_dmg);
 	CHECK(inspect_light_train(other) == P);
-	CHECK(brake_setting::is_cut_out(other.mover()));
+	CHECK(brake_setting::is_cut_out(other.physics()));
 }
 
 TEST_CASE("brake setting: shunting puts back a brake the inspector cut out, and cuts none out") {
@@ -318,7 +318,7 @@ TEST_CASE("brake setting: shunting puts back a brake the inspector cut out, and 
 	charge_and_apply(car);
 	// shunted in a heavy consist: nothing is cut out, the car is on P and brakes
 	CHECK(inspect_heavy_train(car, shunting) == P);
-	CHECK(false == brake_setting::is_cut_out(car.mover()));
+	CHECK(false == brake_setting::is_cut_out(car.physics()));
 	CHECK(car->BrakeDelayFlag == P);
 	CHECK(car->BrakePress > 1.0);
 
@@ -326,7 +326,7 @@ TEST_CASE("brake setting: shunting puts back a brake the inspector cut out, and 
 	REQUIRE(inspect_heavy_train(car) == brake_setting::cut_out);
 	REQUIRE(car->BrakeCutOutByInspector);
 	CHECK(inspect_heavy_train(car, shunting) == P);
-	CHECK(false == brake_setting::is_cut_out(car.mover()));
+	CHECK(false == brake_setting::is_cut_out(car.physics()));
 	CHECK(false == car->BrakeCutOutByInspector);
 	car.hold_brake_pipe(5.0);
 	car.run(300.0);
@@ -337,7 +337,7 @@ TEST_CASE("brake setting: shunting puts back a brake the inspector cut out, and 
 	test::vehicle other{passenger_car_definition()};
 	other->Hamulec->SetBrakeStatus(other->Hamulec->GetBrakeStatus() | b_dmg);
 	CHECK(inspect_heavy_train(other, shunting) == P);
-	CHECK(brake_setting::is_cut_out(other.mover()));
+	CHECK(brake_setting::is_cut_out(other.physics()));
 }
 
 TEST_CASE("brake setting: the inspector doesn't cut a brake out on the run, it waits for a standstill") {
@@ -347,20 +347,20 @@ TEST_CASE("brake setting: the inspector doesn't cut a brake out on the run, it w
 	// the train checked on the run (the order changed mid-run): the car keeps its brake and its setting
 	auto const setting{car->BrakeDelayFlag};
 	CHECK(inspect_heavy_train(car, as_train, moving) == brake_setting::cut_out);
-	CHECK(false == brake_setting::is_cut_out(car.mover()));
+	CHECK(false == brake_setting::is_cut_out(car.physics()));
 	CHECK(false == car->BrakeCutOutByInspector);
 	CHECK(car->BrakeDelayFlag == setting);
 	car.run(5.0);
 	CHECK(car->BrakePress > 1.0);
 	// the next check, standing, cuts it out
 	CHECK(inspect_heavy_train(car) == brake_setting::cut_out);
-	CHECK(brake_setting::is_cut_out(car.mover()));
+	CHECK(brake_setting::is_cut_out(car.physics()));
 	CHECK(car->BrakeCutOutByInspector);
 	// a brake cut out already stays cut out on the run, and one put back on the run is back
 	CHECK(inspect_heavy_train(car, as_train, moving) == brake_setting::cut_out);
 	CHECK(car->BrakeCutOutByInspector);
 	CHECK(inspect_heavy_train(car, shunting, moving) == P);
-	CHECK(false == brake_setting::is_cut_out(car.mover()));
+	CHECK(false == brake_setting::is_cut_out(car.physics()));
 	CHECK(false == car->BrakeCutOutByInspector);
 }
 
@@ -378,8 +378,8 @@ TEST_CASE("brake setting: a cut-out skipped on the run is reported, and done at 
 	// moving: nothing is cut out, and the inspector tells it has to come back
 	CHECK(inspection_pending(vehicles, as_train, brake_setting::at_standstill(3.0)));
 	for (auto *vehicle : vehicles) {
-		CHECK(false == brake_setting::is_cut_out(vehicle->mover()));
-		CHECK(false == vehicle->mover().BrakeCutOutByInspector);
+		CHECK(false == brake_setting::is_cut_out(vehicle->physics()));
+		CHECK(false == vehicle->physics().BrakeCutOutByInspector);
 	}
 	CHECK(first->BrakeDelayFlag == setting);
 	CHECK(wagon->BrakeDelayFlag == G);
@@ -387,14 +387,14 @@ TEST_CASE("brake setting: a cut-out skipped on the run is reported, and done at 
 	CHECK(inspection_pending(vehicles, as_train, moving));
 	// the train stands (its brake pipe charging after the coupling): the cars get cut out, nothing is left
 	CHECK(false == inspection_pending(vehicles, as_train, brake_setting::at_standstill(0.0)));
-	CHECK(brake_setting::is_cut_out(first.mover()));
+	CHECK(brake_setting::is_cut_out(first.physics()));
 	CHECK(first->BrakeCutOutByInspector);
-	CHECK(brake_setting::is_cut_out(second.mover()));
+	CHECK(brake_setting::is_cut_out(second.physics()));
 	CHECK(second->BrakeCutOutByInspector);
-	CHECK(false == brake_setting::is_cut_out(wagon.mover()));
+	CHECK(false == brake_setting::is_cut_out(wagon.physics()));
 	// and nothing is pending when the train moves off
 	CHECK(false == inspection_pending(vehicles, as_train, moving));
-	CHECK(brake_setting::is_cut_out(first.mover()));
+	CHECK(brake_setting::is_cut_out(first.physics()));
 }
 
 TEST_CASE("brake setting: an inspection on the run with nothing to cut out leaves nothing pending") {
@@ -405,7 +405,7 @@ TEST_CASE("brake setting: an inspection on the run with nothing to cut out leave
 	// a car without G in a consist being shunted: it keeps its brake, on P
 	test::vehicle car{passenger_car_definition()};
 	CHECK(false == inspection_pending({&car}, shunting, moving));
-	CHECK(false == brake_setting::is_cut_out(car.mover()));
+	CHECK(false == brake_setting::is_cut_out(car.physics()));
 	// a car whose brake is cut out already, for a reason of its own or by the inspector
 	test::vehicle damaged{passenger_car_definition()};
 	damaged->Hamulec->SetBrakeStatus(damaged->Hamulec->GetBrakeStatus() | b_dmg);
@@ -417,14 +417,14 @@ TEST_CASE("brake setting: an inspection on the run with nothing to cut out leave
 	CHECK(false == inspection_pending({&done}, as_train, moving));
 	// a brake put back on the run (the train became a consist being shunted) leaves nothing either
 	CHECK(false == inspection_pending({&done}, shunting, moving));
-	CHECK(false == brake_setting::is_cut_out(done.mover()));
+	CHECK(false == brake_setting::is_cut_out(done.physics()));
 	// a single vehicle's apply() tells the same
 	test::vehicle single{passenger_car_definition()};
-	CHECK(brake_setting::apply(single.mover(), brake_setting::cut_out, moving));
-	CHECK(false == brake_setting::apply(single.mover(), P, moving));
-	CHECK(false == brake_setting::apply(single.mover(), 0, moving));
-	CHECK(false == brake_setting::apply(single.mover(), brake_setting::cut_out, standstill));
-	CHECK(false == brake_setting::apply(single.mover(), brake_setting::cut_out, moving));
+	CHECK(brake_setting::apply(single.physics(), brake_setting::cut_out, moving));
+	CHECK(false == brake_setting::apply(single.physics(), P, moving));
+	CHECK(false == brake_setting::apply(single.physics(), 0, moving));
+	CHECK(false == brake_setting::apply(single.physics(), brake_setting::cut_out, standstill));
+	CHECK(false == brake_setting::apply(single.physics(), brake_setting::cut_out, moving));
 }
 
 TEST_CASE("brake setting: a train creeping to a stop counts as standing, one on the run or coupling doesn't") {
@@ -443,13 +443,13 @@ TEST_CASE("brake setting: a train creeping to a stop counts as standing, one on 
 	test::vehicle creeping{passenger_car_definition()};
 	charge_and_apply(creeping);
 	CHECK(inspect_heavy_train(creeping, as_train, brake_setting::at_standstill(0.9)) == brake_setting::cut_out);
-	CHECK(brake_setting::is_cut_out(creeping.mover()));
+	CHECK(brake_setting::is_cut_out(creeping.physics()));
 	CHECK(creeping->BrakeCutOutByInspector);
 	// checked at 30 km/h: the car keeps its brake
 	test::vehicle running{passenger_car_definition()};
 	charge_and_apply(running);
 	CHECK(inspect_heavy_train(running, as_train, brake_setting::at_standstill(30.0)) == brake_setting::cut_out);
-	CHECK(false == brake_setting::is_cut_out(running.mover()));
+	CHECK(false == brake_setting::is_cut_out(running.physics()));
 	CHECK(false == running->BrakeCutOutByInspector);
 	running.run(5.0);
 	CHECK(running->BrakePress > 1.0);
@@ -468,10 +468,10 @@ TEST_CASE("brake setting: a bank engine's run counts as a train, shunting doesn'
 	test::vehicle car{passenger_car_definition()};
 	charge_and_apply(car);
 	CHECK(inspect_heavy_train(car, brake_setting::runs_as_train(DriverOrder::bank)) == brake_setting::cut_out);
-	CHECK(brake_setting::is_cut_out(car.mover()));
+	CHECK(brake_setting::is_cut_out(car.physics()));
 	// shunted: it's back on P
 	CHECK(inspect_heavy_train(car, brake_setting::runs_as_train(DriverOrder::shunt)) == P);
-	CHECK(false == brake_setting::is_cut_out(car.mover()));
+	CHECK(false == brake_setting::is_cut_out(car.physics()));
 }
 
 TEST_CASE("brake setting: the AI looks at its train under the orders it drives it under, Connect included") {

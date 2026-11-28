@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -62,11 +62,11 @@ void TTrain::OnCommand_doorlocktoggle(TTrain *Train, command_data const &Command
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the sound can loop uninterrupted
-		if (false == Train->mvOccupied->Doors.lock_enabled)
+		if (false == Train->occupied->Doors.lock_enabled)
 		{
 			// turn on
 			// TODO: door lock command to send through consist
-			Train->mvOccupied->LockDoors(true);
+			Train->occupied->LockDoors(true);
 			// visual feedback
 			Train->ggDoorSignallingButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
@@ -74,7 +74,7 @@ void TTrain::OnCommand_doorlocktoggle(TTrain *Train, command_data const &Command
 		{
 			// turn off
 			// TODO: door lock command to send through consist
-			Train->mvOccupied->LockDoors(false);
+			Train->occupied->LockDoors(false);
 			// visual feedback
 			Train->ggDoorSignallingButton.UpdateValue(0.0, Train->dsbSwitch);
 		}
@@ -113,7 +113,7 @@ void TTrain::OnCommand_doortoggleleft(TTrain *Train, command_data const &Command
 		if (true == (Train->ggDoorLeftButton.GetDesiredValue() > 0.5 || Train->ggDoorLeftOnButton.GetDesiredValue() > 0.5))
 		{
 			// open
-			if (Train->mvOccupied->Doors.has_autowarning && Train->mvOccupied->DepartureSignal)
+			if (Train->occupied->Doors.has_autowarning && Train->occupied->DepartureSignal)
 			{
 				// complete closing the doors
 				if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorLeftOffButton.SubModel == nullptr)
@@ -163,7 +163,7 @@ void TTrain::OnCommand_doorpermitleft(TTrain *Train, command_data const &Command
 	{
 		return;
 	}
-	if (false == Train->mvOccupied->Doors.permit_presets.empty())
+	if (false == Train->occupied->Doors.permit_presets.empty())
 	{
 		return;
 	}
@@ -176,18 +176,18 @@ void TTrain::OnCommand_doorpermitleft(TTrain *Train, command_data const &Command
 		if (Train->ggDoorLeftPermitButton.is_push())
 		{
 			// impulse switch
-			Train->mvOccupied->PermitDoors(side);
+			Train->occupied->PermitDoors(side);
 			// visual feedback
 			Train->ggDoorLeftPermitButton.UpdateValue(1.0, Train->dsbSwitch);
 			// start potential timer for remote door control
-			Train->m_doorpermittimers[side] = Train->mvOccupied->DoorsOpenWithPermitAfter;
+			Train->m_doorpermittimers[side] = Train->occupied->DoorsOpenWithPermitAfter;
 		}
 		else
 		{
 			// two-state switch
 			auto const newstate{!(Train->ggDoorLeftPermitButton.GetDesiredValue() > 0.5)};
 
-			Train->mvOccupied->PermitDoors(side, newstate);
+			Train->occupied->PermitDoors(side, newstate);
 			// visual feedback
 			Train->ggDoorLeftPermitButton.UpdateValue(newstate ? 1.0 : 0.0, Train->dsbSwitch);
 		}
@@ -209,7 +209,7 @@ void TTrain::OnCommand_doorpermitright(TTrain *Train, command_data const &Comman
 	{
 		return;
 	}
-	if (false == Train->mvOccupied->Doors.permit_presets.empty())
+	if (false == Train->occupied->Doors.permit_presets.empty())
 	{
 		return;
 	}
@@ -222,18 +222,18 @@ void TTrain::OnCommand_doorpermitright(TTrain *Train, command_data const &Comman
 		if (Train->ggDoorRightPermitButton.type() == TGaugeType::push)
 		{
 			// impulse switch
-			Train->mvOccupied->PermitDoors(side);
+			Train->occupied->PermitDoors(side);
 			// visual feedback
 			Train->ggDoorRightPermitButton.UpdateValue(1.0, Train->dsbSwitch);
 			// start potential timer for remote door control
-			Train->m_doorpermittimers[side] = Train->mvOccupied->DoorsOpenWithPermitAfter;
+			Train->m_doorpermittimers[side] = Train->occupied->DoorsOpenWithPermitAfter;
 		}
 		else
 		{
 			// two-state switch
 			auto const newstate{!(Train->ggDoorRightPermitButton.GetDesiredValue() > 0.5)};
 
-			Train->mvOccupied->PermitDoors(side, newstate);
+			Train->occupied->PermitDoors(side, newstate);
 			// visual feedback
 			Train->ggDoorRightPermitButton.UpdateValue(newstate ? 1.0 : 0.0, Train->dsbSwitch);
 		}
@@ -254,9 +254,9 @@ void TTrain::OnCommand_doorpermitpresetactivatenext(TTrain *Train, command_data 
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->mvOccupied->ChangeDoorPermitPreset(1);
+		Train->occupied->ChangeDoorPermitPreset(1);
 		// visual feedback
-		Train->ggDoorPermitPresetButton.UpdateValue(static_cast<float>(Train->mvOccupied->Doors.permit_preset), Train->dsbSwitch);
+		Train->ggDoorPermitPresetButton.UpdateValue(static_cast<float>(Train->occupied->Doors.permit_preset), Train->dsbSwitch);
 	}
 }
 
@@ -266,9 +266,9 @@ void TTrain::OnCommand_doorpermitpresetactivateprevious(TTrain *Train, command_d
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->mvOccupied->ChangeDoorPermitPreset(-1);
+		Train->occupied->ChangeDoorPermitPreset(-1);
 		// visual feedback
-		Train->ggDoorPermitPresetButton.UpdateValue(static_cast<float>(Train->mvOccupied->Doors.permit_preset), Train->dsbSwitch);
+		Train->ggDoorPermitPresetButton.UpdateValue(static_cast<float>(Train->occupied->Doors.permit_preset), Train->dsbSwitch);
 	}
 }
 
@@ -276,7 +276,7 @@ void TTrain::OnCommand_dooropenleft(TTrain *Train, command_data const &Command)
 {
 
 
-	if (auto const remoteopencontrol{Train->mvOccupied->Doors.open_control == control_t::driver || Train->mvOccupied->Doors.open_control == control_t::mixed}; false == remoteopencontrol)
+	if (auto const remoteopencontrol{Train->occupied->Doors.open_control == control_t::driver || Train->occupied->Doors.open_control == control_t::mixed}; false == remoteopencontrol)
 	{
 		return;
 	}
@@ -289,7 +289,7 @@ void TTrain::OnCommand_dooropenleft(TTrain *Train, command_data const &Command)
 
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right, true);
+		Train->occupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right, true);
 		// visual feedback
 		if (Train->ggDoorLeftOnButton.SubModel != nullptr)
 		{
@@ -317,7 +317,7 @@ void TTrain::OnCommand_doorcloseleft(TTrain *Train, command_data const &Command)
 {
 
 
-	if (auto const remoteclosecontrol{Train->mvOccupied->Doors.close_control == control_t::driver || Train->mvOccupied->Doors.close_control == control_t::mixed}; false == remoteclosecontrol)
+	if (auto const remoteclosecontrol{Train->occupied->Doors.close_control == control_t::driver || Train->occupied->Doors.close_control == control_t::mixed}; false == remoteclosecontrol)
 	{
 		return;
 	}
@@ -331,15 +331,15 @@ void TTrain::OnCommand_doorcloseleft(TTrain *Train, command_data const &Command)
 	if (Command.action == GLFW_PRESS)
 	{
 
-		if (Train->mvOccupied->Doors.has_autowarning)
+		if (Train->occupied->Doors.has_autowarning)
 		{
 			// automatic departure signal delays actual door closing until the button is released
-			Train->mvOccupied->signal_departure(true);
+			Train->occupied->signal_departure(true);
 		}
 		else
 		{
 			// TODO: move door opening/closing to the update, so the switch animation doesn't hinge on door working
-			Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right, false);
+			Train->occupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right, false);
 		}
 		// visual feedback
 		if (Train->ggDoorLeftOffButton.SubModel != nullptr)
@@ -356,12 +356,12 @@ void TTrain::OnCommand_doorcloseleft(TTrain *Train, command_data const &Command)
 	else if (Command.action == GLFW_RELEASE)
 	{
 
-		if (Train->mvOccupied->Doors.has_autowarning)
+		if (Train->occupied->Doors.has_autowarning)
 		{
 			// automatic departure signal delays actual door closing until the button is released
-			Train->mvOccupied->signal_departure(false);
+			Train->occupied->signal_departure(false);
 			// now we can actually close the door
-			Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right, false);
+			Train->occupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right, false);
 		}
 		// visual feedback
 		// dedicated closing buttons are presumed to be impulse switches and return automatically to neutral position
@@ -402,7 +402,7 @@ void TTrain::OnCommand_doortoggleright(TTrain *Train, command_data const &Comman
 		if (true == (Train->ggDoorRightButton.GetDesiredValue() > 0.5 || Train->ggDoorRightOnButton.GetDesiredValue() > 0.5))
 		{
 			// open
-			if (Train->mvOccupied->Doors.has_autowarning && Train->mvOccupied->DepartureSignal)
+			if (Train->occupied->Doors.has_autowarning && Train->occupied->DepartureSignal)
 			{
 				// complete closing the doors
 				if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorRightOffButton.SubModel == nullptr)
@@ -449,7 +449,7 @@ void TTrain::OnCommand_dooropenright(TTrain *Train, command_data const &Command)
 {
 
 
-	if (auto const remoteopencontrol{Train->mvOccupied->Doors.open_control == control_t::driver || Train->mvOccupied->Doors.open_control == control_t::mixed}; false == remoteopencontrol)
+	if (auto const remoteopencontrol{Train->occupied->Doors.open_control == control_t::driver || Train->occupied->Doors.open_control == control_t::mixed}; false == remoteopencontrol)
 	{
 		return;
 	}
@@ -463,7 +463,7 @@ void TTrain::OnCommand_dooropenright(TTrain *Train, command_data const &Command)
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left, true);
+		Train->occupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left, true);
 		// visual feedback
 		if (Train->ggDoorRightOnButton.SubModel != nullptr)
 		{
@@ -491,7 +491,7 @@ void TTrain::OnCommand_doorcloseright(TTrain *Train, command_data const &Command
 {
 
 
-	if (auto const remoteclosecontrol{Train->mvOccupied->Doors.close_control == control_t::driver || Train->mvOccupied->Doors.close_control == control_t::mixed}; false == remoteclosecontrol)
+	if (auto const remoteclosecontrol{Train->occupied->Doors.close_control == control_t::driver || Train->occupied->Doors.close_control == control_t::mixed}; false == remoteclosecontrol)
 	{
 		return;
 	}
@@ -505,14 +505,14 @@ void TTrain::OnCommand_doorcloseright(TTrain *Train, command_data const &Command
 	if (Command.action == GLFW_PRESS)
 	{
 
-		if (Train->mvOccupied->Doors.has_autowarning)
+		if (Train->occupied->Doors.has_autowarning)
 		{
 			// automatic departure signal delays actual door closing until the button is released
-			Train->mvOccupied->signal_departure(true);
+			Train->occupied->signal_departure(true);
 		}
 		else
 		{
-			Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left, false);
+			Train->occupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left, false);
 		}
 		// visual feedback
 		if (Train->ggDoorRightOffButton.SubModel != nullptr)
@@ -529,12 +529,12 @@ void TTrain::OnCommand_doorcloseright(TTrain *Train, command_data const &Command
 	else if (Command.action == GLFW_RELEASE)
 	{
 
-		if (Train->mvOccupied->Doors.has_autowarning)
+		if (Train->occupied->Doors.has_autowarning)
 		{
 			// automatic departure signal delays actual door closing until the button is released
-			Train->mvOccupied->signal_departure(false);
+			Train->occupied->signal_departure(false);
 			// now we can actually close the door
-			Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left, false);
+			Train->occupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left, false);
 		}
 		// visual feedback
 		// dedicated closing buttons are presumed to be impulse switches and return automatically to neutral position
@@ -547,7 +547,7 @@ void TTrain::OnCommand_dooropenall(TTrain *Train, command_data const &Command)
 {
 
 
-	if (auto const remoteopencontrol{Train->mvOccupied->Doors.open_control == control_t::driver || Train->mvOccupied->Doors.open_control == control_t::mixed}; false == remoteopencontrol)
+	if (auto const remoteopencontrol{Train->occupied->Doors.open_control == control_t::driver || Train->occupied->Doors.open_control == control_t::mixed}; false == remoteopencontrol)
 	{
 		return;
 	}
@@ -565,8 +565,8 @@ void TTrain::OnCommand_dooropenall(TTrain *Train, command_data const &Command)
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->mvOccupied->OperateDoors(VehicleSide::right, true);
-		Train->mvOccupied->OperateDoors(VehicleSide::left, true);
+		Train->occupied->OperateDoors(VehicleSide::right, true);
+		Train->occupied->OperateDoors(VehicleSide::left, true);
 		// visual feedback
 		Train->ggDoorAllOnButton.UpdateValue(1.0, Train->dsbSwitch);
 	}
@@ -581,7 +581,7 @@ void TTrain::OnCommand_doorcloseall(TTrain *Train, command_data const &Command)
 {
 
 
-	if (auto const remoteclosecontrol{Train->mvOccupied->Doors.close_control == control_t::driver || Train->mvOccupied->Doors.close_control == control_t::mixed}; false == remoteclosecontrol)
+	if (auto const remoteclosecontrol{Train->occupied->Doors.close_control == control_t::driver || Train->occupied->Doors.close_control == control_t::mixed}; false == remoteclosecontrol)
 	{
 		return;
 	}
@@ -599,15 +599,15 @@ void TTrain::OnCommand_doorcloseall(TTrain *Train, command_data const &Command)
 	if (Command.action == GLFW_PRESS)
 	{
 
-		if (Train->mvOccupied->Doors.has_autowarning)
+		if (Train->occupied->Doors.has_autowarning)
 		{
-			Train->mvOccupied->signal_departure(true);
+			Train->occupied->signal_departure(true);
 		}
 		if (Train->ggDoorAllOffButton.type() != TGaugeType::push_delayed)
 		{
 			// delays the action until the button is released
-			Train->mvOccupied->OperateDoors(VehicleSide::right, false);
-			Train->mvOccupied->OperateDoors(VehicleSide::left, false);
+			Train->occupied->OperateDoors(VehicleSide::right, false);
+			Train->occupied->OperateDoors(VehicleSide::left, false);
 		}
 		// visual feedback
 		Train->ggDoorLeftButton.UpdateValue(0.0, Train->dsbSwitch);
@@ -617,15 +617,15 @@ void TTrain::OnCommand_doorcloseall(TTrain *Train, command_data const &Command)
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
-		if (Train->mvOccupied->Doors.has_autowarning)
+		if (Train->occupied->Doors.has_autowarning)
 		{
-			Train->mvOccupied->signal_departure(false);
+			Train->occupied->signal_departure(false);
 		}
 		if (Train->ggDoorAllOffButton.type() == TGaugeType::push_delayed)
 		{
 			// now we can actually close the door
-			Train->mvOccupied->OperateDoors(VehicleSide::right, false);
-			Train->mvOccupied->OperateDoors(VehicleSide::left, false);
+			Train->occupied->OperateDoors(VehicleSide::right, false);
+			Train->occupied->OperateDoors(VehicleSide::left, false);
 		}
 		// visual feedback
 		if (Train->ggDoorAllOffButton.SubModel)
@@ -641,11 +641,11 @@ void TTrain::OnCommand_doorsteptoggle(TTrain *Train, command_data const &Command
 		// effect
 		if (false == Train->ggDoorStepButton.is_delayed())
 		{
-			Train->mvOccupied->PermitDoorStep(false == Train->mvOccupied->Doors.step_enabled);
+			Train->occupied->PermitDoorStep(false == Train->occupied->Doors.step_enabled);
 		}
 		// visual feedback
 		auto const isactive{(Train->ggDoorStepButton.is_push() // always press push button
-		                     || Train->mvOccupied->Doors.step_enabled)}; // for toggle buttons indicate item state
+		                     || Train->occupied->Doors.step_enabled)}; // for toggle buttons indicate item state
 		Train->ggDoorStepButton.UpdateValue(isactive ? 1 : 0);
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -653,7 +653,7 @@ void TTrain::OnCommand_doorsteptoggle(TTrain *Train, command_data const &Command
 		// effect
 		if (Train->ggDoorStepButton.is_delayed())
 		{
-			Train->mvOccupied->PermitDoorStep(false == Train->mvOccupied->Doors.step_enabled);
+			Train->occupied->PermitDoorStep(false == Train->occupied->Doors.step_enabled);
 		}
 		// visual feedback
 		if (Train->ggDoorStepButton.is_push())
@@ -668,7 +668,7 @@ void TTrain::OnCommand_doormodetoggle(TTrain *Train, command_data const &Command
 
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->mvOccupied->ChangeDoorControlMode(false == Train->mvOccupied->Doors.remote_only);
+		Train->occupied->ChangeDoorControlMode(false == Train->occupied->Doors.remote_only);
 	}
 }
 
@@ -681,14 +681,14 @@ void TTrain::OnCommand_mirrorstoggle(TTrain *Train, command_data const &Command)
 	}
 
 	// only reacting to press, so the sound can loop uninterrupted
-	if (false == Train->mvOccupied->MirrorForbidden)
+	if (false == Train->occupied->MirrorForbidden)
 	{
 		// turn on
-		Train->mvOccupied->MirrorForbidden = true;
+		Train->occupied->MirrorForbidden = true;
 	}
 	else
 	{
 		// turn off
-		Train->mvOccupied->MirrorForbidden = false;
+		Train->occupied->MirrorForbidden = false;
 	}
 }

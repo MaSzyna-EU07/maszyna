@@ -69,16 +69,16 @@ bool released(scenario &Scenario, double Pressure = 0.1) {
 	return true;
 }
 
-bool open(TMoverParameters const &Vehicle, VehicleSide Side) {
+bool open(physics::Vehicle const &Vehicle, VehicleSide Side) {
 	return Vehicle.Doors.instances[Side].is_open;
 }
 
 // the leaf shut, whatever the step does (closed, is_closed, wants the step folded too)
-bool shut(TMoverParameters const &Vehicle, VehicleSide Side) {
+bool shut(physics::Vehicle const &Vehicle, VehicleSide Side) {
 	return Vehicle.Doors.instances[Side].position <= 0.f;
 }
 
-bool closed(TMoverParameters const &Vehicle, VehicleSide Side) {
+bool closed(physics::Vehicle const &Vehicle, VehicleSide Side) {
 	return Vehicle.Doors.instances[Side].is_closed;
 }
 

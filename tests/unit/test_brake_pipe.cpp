@@ -1,12 +1,12 @@
 #include "stdafx.h"
 #include "doctest.h"
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "physics/brakes.h"
 #include "consist.h"
 #include "vehicle.h"
 
-// the air exchange through the brake hoses between the vehicles of a train (TMoverParameters::UpdatePipeCouplers()).
+// the air exchange through the brake hoses between the vehicles of a train (physics::Vehicle::UpdatePipeCouplers()).
 // taken in one explicit step of 0.01 s, the hose between two short freight wagons carried twice the air which evens
 // out their pipes: the pipes overshot each other in turns, and an ESt3 distributor saw the pipe pressure up to
 // 0.28 bar off what was in it, lapped at the first stage of braking and kept the AI's train from leaving
@@ -70,7 +70,7 @@ TEST_CASE("brake pipe: the distributors of a standing freight train see the pres
 	train.run(300.0);
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		CAPTURE(i);
-		auto &wagon{train[i].mover()};
+		auto &wagon{train[i].physics()};
 		// the distributor's valve chamber follows the pressure the distributor works with: the pipe's own
 		CHECK(std::abs(wagon.Hamulec->GetVRP() - wagon.PipePress) < 0.005);
 		CHECK(wagon.PipePress > 4.9);
@@ -105,7 +105,7 @@ TEST_CASE("brake pipe: a passenger train, whose exchange was stable in one step,
 	train.run(300.0);
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		CAPTURE(i);
-		auto &car{train[i].mover()};
+		auto &car{train[i].physics()};
 		CHECK(std::abs(car.Hamulec->GetVRP() - car.PipePress) < 0.005);
 		CHECK((car.Hamulec->GetBrakeStatus() & (b_on | b_hld)) == 0);
 		CHECK(car.BrakePress < 0.1);

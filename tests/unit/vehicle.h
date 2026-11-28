@@ -9,7 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 
 namespace test {
 
@@ -87,8 +87,8 @@ class vehicle {
 public:
 	explicit vehicle(definition const &Definition, double Velocity = 0.0, std::string const &Name = "test", int Cab = 0);
 
-	TMoverParameters &mover() { return *m_mover; }
-	TMoverParameters *operator->() { return m_mover.get(); }
+	physics::Vehicle &physics() { return *m_physics; }
+	physics::Vehicle *operator->() { return m_physics.get(); }
 
 	// keeps the brake pipe at the given pressure [bar], as a locomotive coupled to the vehicle would;
 	// a negative value leaves the pipe alone
@@ -116,10 +116,10 @@ public:
 	double move(track const &Track, double Dt, TLocation const &Location, double Trainpipe);
 
 	// vehicle speed in kilometres per hour, negative when moving backwards
-	double speed() const { return m_mover->V * 3.6; }
+	double speed() const { return m_physics->V * 3.6; }
 
 private:
-	std::unique_ptr<TMoverParameters> m_mover;
+	std::unique_ptr<physics::Vehicle> m_physics;
 	int m_cab{0};
 	double m_pipepressure{-1.0};
 	double m_reservoirpressure{-1.0};

@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -212,10 +212,10 @@ void TTrain::OnCommand_departureannounce(TTrain *Train, command_data const &Comm
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the sound can loop uninterrupted
-		if (false == Train->mvOccupied->DepartureSignal)
+		if (false == Train->occupied->DepartureSignal)
 		{
 			// turn on
-			Train->mvOccupied->signal_departure(true);
+			Train->occupied->signal_departure(true);
 			// visual feedback
 			Train->ggDepartureSignalButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
@@ -223,7 +223,7 @@ void TTrain::OnCommand_departureannounce(TTrain *Train, command_data const &Comm
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// turn off
-		Train->mvOccupied->signal_departure(false);
+		Train->occupied->signal_departure(false);
 		// visual feedback
 		Train->ggDepartureSignalButton.UpdateValue(0.0, Train->dsbSwitch);
 	}

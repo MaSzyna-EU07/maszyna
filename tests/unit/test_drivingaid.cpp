@@ -27,16 +27,16 @@ constexpr drivingaid::cab_controls jointctrl_cab{false, true};
 constexpr drivingaid::cab_controls elf_cab{false, false};
 
 drivingaid::readout read(vehicle &Vehicle, drivingaid::cab_controls const &Cab) {
-	return drivingaid::compute(drivingaid::from_movers(Vehicle.mover(), Vehicle.mover(), Cab));
+	return drivingaid::compute(drivingaid::from_vehicles(Vehicle.physics(), Vehicle.physics(), Cab));
 }
 
 // what the panel showed before: the throttle and brakes numbers, and the local brake always
-drivingaid::readout before(TMoverParameters const &Mover) {
+drivingaid::readout before(physics::Vehicle const &Physics) {
 	drivingaid::readout result;
-	result.throttle_first = Mover.EIMCtrlType > 0 ? std::max(0, static_cast<int>(100.4 * Mover.eimic_real)) : Mover.MainCtrlPos;
-	result.throttle_second = Mover.EIMCtrlType > 0 ? Mover.MainCtrlPos : Mover.ScndCtrlPos;
-	result.brake_first = Mover.UniCtrlIntegratedBrakeCtrl ? std::max(0.0, -100.0 * Mover.eimic_real) : Mover.fBrakeCtrlPos;
-	result.local_brake = Mover.LocalBrakePosA * LocalBrakePosNo;
+	result.throttle_first = Physics.EIMCtrlType > 0 ? std::max(0, static_cast<int>(100.4 * Physics.eimic_real)) : Physics.MainCtrlPos;
+	result.throttle_second = Physics.EIMCtrlType > 0 ? Physics.MainCtrlPos : Physics.ScndCtrlPos;
+	result.brake_first = Physics.UniCtrlIntegratedBrakeCtrl ? std::max(0.0, -100.0 * Physics.eimic_real) : Physics.fBrakeCtrlPos;
+	result.local_brake = Physics.LocalBrakePosA * LocalBrakePosNo;
 	return result;
 }
 
@@ -165,7 +165,7 @@ TEST_CASE("driving aid: every real vehicle with a local brake control shows the 
 			real->LocalBrakePosA = localbrake;
 			real->eimic_real = eimic;
 			auto const now{read(real, lever_cab)};
-			auto const was{before(real.mover())};
+			auto const was{before(real.physics())};
 			CHECK(now.throttle_first == was.throttle_first);
 			CHECK(now.throttle_second == was.throttle_second);
 			CHECK(now.brake_first == doctest::Approx(was.brake_first));

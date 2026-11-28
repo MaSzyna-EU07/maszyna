@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -55,17 +55,17 @@ void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data cons
 
 		// when SplitEDPneumaticBrake is active the local brake key always operates
 		// the pneumatic local brake directly, never piggy-backing on the joint controller
-		auto const splitMode{Train->mvControlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
 		auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
-		if (Train->mvOccupied->LocalBrake != TLocalBrake::ManualBrake)
+		if (Train->occupied->LocalBrake != TLocalBrake::ManualBrake)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->mvOccupied->MainCtrlPos > 0)
+			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos > 0)
 			{
 				OnCommand_mastercontrollerdecrease(Train, Command);
 			}
 			else
 			{
-				Train->mvOccupied->IncLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
+				Train->occupied->IncLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
 				if (useStepped)
 				{
 					Train->m_mastercontrollerinuse = true;
@@ -81,17 +81,17 @@ void TTrain::OnCommand_independentbrakeincreasefast(TTrain *Train, command_data 
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		auto const splitMode{Train->mvControlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
 		auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
-		if (Train->mvOccupied->LocalBrake != TLocalBrake::ManualBrake)
+		if (Train->occupied->LocalBrake != TLocalBrake::ManualBrake)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->mvOccupied->MainCtrlPos > 0)
+			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos > 0)
 			{
 				OnCommand_mastercontrollerdecreasefast(Train, Command);
 			}
 			else
 			{
-				Train->mvOccupied->IncLocalBrakeLevel(LocalBrakePosNo);
+				Train->occupied->IncLocalBrakeLevel(LocalBrakePosNo);
 				if (useJointAnim)
 				{
 					Train->m_mastercontrollerinuse = true;
@@ -107,20 +107,20 @@ void TTrain::OnCommand_independentbrakedecrease(TTrain *Train, command_data cons
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		auto const splitMode{Train->mvControlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
 		auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
-		if (Train->mvOccupied->LocalBrake != TLocalBrake::ManualBrake
+		if (Train->occupied->LocalBrake != TLocalBrake::ManualBrake
 		    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
 		    // TODO: sort AI out so it doesn't do things it doesn't have equipment for
-		    || Train->mvOccupied->LocalBrakePosA > 0)
+		    || Train->occupied->LocalBrakePosA > 0)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->mvOccupied->LocalBrakePosA == 0.0)
+			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->LocalBrakePosA == 0.0)
 			{
 				OnCommand_mastercontrollerincrease(Train, Command);
 			}
 			else
 			{
-				Train->mvOccupied->DecLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
+				Train->occupied->DecLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
 				if (useStepped)
 				{
 					Train->m_mastercontrollerinuse = true;
@@ -136,20 +136,20 @@ void TTrain::OnCommand_independentbrakedecreasefast(TTrain *Train, command_data 
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		auto const splitMode{Train->mvControlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
 		auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
-		if (Train->mvOccupied->LocalBrake != TLocalBrake::ManualBrake
+		if (Train->occupied->LocalBrake != TLocalBrake::ManualBrake
 		    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
 		    // TODO: sort AI out so it doesn't do things it doesn't have equipment for
-		    || Train->mvOccupied->LocalBrakePosA > 0)
+		    || Train->occupied->LocalBrakePosA > 0)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->mvOccupied->LocalBrakePosA == 0.0)
+			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->LocalBrakePosA == 0.0)
 			{
 				OnCommand_mastercontrollerincreasefast(Train, Command);
 			}
 			else
 			{
-				Train->mvOccupied->DecLocalBrakeLevel(LocalBrakePosNo);
+				Train->occupied->DecLocalBrakeLevel(LocalBrakePosNo);
 				if (useJointAnim)
 				{
 					Train->m_mastercontrollerinuse = true;
@@ -165,10 +165,10 @@ void TTrain::OnCommand_independentbrakeset(TTrain *Train, command_data const &Co
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		Train->mvOccupied->LocalBrakePosA = std::clamp(Command.param1, 0.0, 1.0);
+		Train->occupied->LocalBrakePosA = std::clamp(Command.param1, 0.0, 1.0);
 	}
 	/*
-	    Train->mvControlled->LocalBrakePos = (
+	    Train->controlled->LocalBrakePos = (
 	        std::round(
 	            interpolate<double>(
 	                0.0,
@@ -186,10 +186,10 @@ void TTrain::OnCommand_independentbrakebailoff(TTrain *Train, command_data const
 	{
 		// TODO: check if this set of conditions can be simplified.
 		// it'd be more flexible to have an attribute indicating whether bail off position is supported
-		if (Train->mvControlled->TrainType != train_type::emu &&
-		    (Train->mvControlled->EngineType == TEngineType::ElectricSeriesMotor || Train->mvControlled->EngineType == TEngineType::DieselElectric ||
-		     Train->mvControlled->EngineType == TEngineType::ElectricInductionMotor) &&
-		    Train->mvOccupied->BrakeCtrlPosNo > 0)
+		if (Train->controlled->TrainType != train_type::emu &&
+		    (Train->controlled->EngineType == TEngineType::ElectricSeriesMotor || Train->controlled->EngineType == TEngineType::DieselElectric ||
+		     Train->controlled->EngineType == TEngineType::ElectricInductionMotor) &&
+		    Train->occupied->BrakeCtrlPosNo > 0)
 		{
 
 			if (Command.action == GLFW_PRESS)
@@ -198,7 +198,7 @@ void TTrain::OnCommand_independentbrakebailoff(TTrain *Train, command_data const
 				// visual feedback
 				Train->ggReleaserButton.UpdateValue(1.0, Train->dsbSwitch);
 
-				Train->mvOccupied->BrakeReleaser(1);
+				Train->occupied->BrakeReleaser(1);
 			}
 			else if (Command.action == GLFW_RELEASE)
 			{
@@ -206,7 +206,7 @@ void TTrain::OnCommand_independentbrakebailoff(TTrain *Train, command_data const
 				// visual feedback
 				Train->ggReleaserButton.UpdateValue(0.0, Train->dsbSwitch);
 
-				Train->mvOccupied->BrakeReleaser(0);
+				Train->occupied->BrakeReleaser(0);
 			}
 		}
 	}
@@ -219,12 +219,12 @@ void TTrain::OnCommand_independentbrakebailoff(TTrain *Train, command_data const
 			if (Command.action == GLFW_PRESS)
 			{
 				// press or hold
-				vehicle->MoverParameters->BrakeReleaser(1);
+				vehicle->physics->BrakeReleaser(1);
 			}
 			else if (Command.action == GLFW_RELEASE)
 			{
 				// release
-				vehicle->MoverParameters->BrakeReleaser(0);
+				vehicle->physics->BrakeReleaser(0);
 			}
 		}
 	}
@@ -239,7 +239,7 @@ void TTrain::OnCommand_universalbrakebutton1(TTrain *Train, command_data const &
 		// visual feedback
 		Train->ggUniveralBrakeButton1.UpdateValue(1.0, Train->dsbSwitch);
 
-		Train->mvOccupied->UniversalBrakeButton(0, 1);
+		Train->occupied->UniversalBrakeButton(0, 1);
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
@@ -247,7 +247,7 @@ void TTrain::OnCommand_universalbrakebutton1(TTrain *Train, command_data const &
 		// visual feedback
 		Train->ggUniveralBrakeButton1.UpdateValue(0.0, Train->dsbSwitch);
 
-		Train->mvOccupied->UniversalBrakeButton(0, 0);
+		Train->occupied->UniversalBrakeButton(0, 0);
 	}
 }
 
@@ -260,7 +260,7 @@ void TTrain::OnCommand_universalbrakebutton2(TTrain *Train, command_data const &
 		// visual feedback
 		Train->ggUniveralBrakeButton2.UpdateValue(1.0, Train->dsbSwitch);
 
-		Train->mvOccupied->UniversalBrakeButton(1, 1);
+		Train->occupied->UniversalBrakeButton(1, 1);
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
@@ -268,7 +268,7 @@ void TTrain::OnCommand_universalbrakebutton2(TTrain *Train, command_data const &
 		// visual feedback
 		Train->ggUniveralBrakeButton2.UpdateValue(0.0, Train->dsbSwitch);
 
-		Train->mvOccupied->UniversalBrakeButton(1, 0);
+		Train->occupied->UniversalBrakeButton(1, 0);
 	}
 }
 
@@ -281,7 +281,7 @@ void TTrain::OnCommand_universalbrakebutton3(TTrain *Train, command_data const &
 		// visual feedback
 		Train->ggUniveralBrakeButton3.UpdateValue(1.0, Train->dsbSwitch);
 
-		Train->mvOccupied->UniversalBrakeButton(2, 1);
+		Train->occupied->UniversalBrakeButton(2, 1);
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
@@ -289,24 +289,24 @@ void TTrain::OnCommand_universalbrakebutton3(TTrain *Train, command_data const &
 		// visual feedback
 		Train->ggUniveralBrakeButton3.UpdateValue(0.0, Train->dsbSwitch);
 
-		Train->mvOccupied->UniversalBrakeButton(2, 0);
+		Train->occupied->UniversalBrakeButton(2, 0);
 	}
 }
 
 void TTrain::OnCommand_trainbrakeincrease(TTrain *Train, command_data const &Command)
 {
-	if (Command.action == GLFW_REPEAT && Train->mvOccupied->BrakeHandle == TBrakeHandle::FV4a)
-		Train->mvOccupied->BrakeLevelAdd(Global.brake_speed * Command.time_delta * Train->mvOccupied->BrakeCtrlPosNo);
-	else if (Command.action == GLFW_PRESS && Train->mvOccupied->BrakeHandle != TBrakeHandle::FV4a)
-		Train->set_train_brake(Train->mvOccupied->fBrakeCtrlPos + Global.fBrakeStep);
+	if (Command.action == GLFW_REPEAT && Train->occupied->BrakeHandle == TBrakeHandle::FV4a)
+		Train->occupied->BrakeLevelAdd(Global.brake_speed * Command.time_delta * Train->occupied->BrakeCtrlPosNo);
+	else if (Command.action == GLFW_PRESS && Train->occupied->BrakeHandle != TBrakeHandle::FV4a)
+		Train->set_train_brake(Train->occupied->fBrakeCtrlPos + Global.fBrakeStep);
 }
 
 void TTrain::OnCommand_trainbrakedecrease(TTrain *Train, command_data const &Command)
 {
-	if (Command.action == GLFW_REPEAT && Train->mvOccupied->BrakeHandle == TBrakeHandle::FV4a)
-		Train->mvOccupied->BrakeLevelAdd(-Global.brake_speed * Command.time_delta * Train->mvOccupied->BrakeCtrlPosNo);
-	else if (Command.action == GLFW_PRESS && Train->mvOccupied->BrakeHandle != TBrakeHandle::FV4a)
-		Train->set_train_brake(Train->mvOccupied->fBrakeCtrlPos - Global.fBrakeStep);
+	if (Command.action == GLFW_REPEAT && Train->occupied->BrakeHandle == TBrakeHandle::FV4a)
+		Train->occupied->BrakeLevelAdd(-Global.brake_speed * Command.time_delta * Train->occupied->BrakeCtrlPosNo);
+	else if (Command.action == GLFW_PRESS && Train->occupied->BrakeHandle != TBrakeHandle::FV4a)
+		Train->set_train_brake(Train->occupied->fBrakeCtrlPos - Global.fBrakeStep);
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// release
@@ -320,7 +320,7 @@ void TTrain::OnCommand_trainbrakeset(TTrain *Train, command_data const &Command)
 	if (Command.action != GLFW_RELEASE)
 	{
 		// press or hold
-		Train->mvOccupied->BrakeLevelSet(std::lerp(Train->mvOccupied->Handle->GetPos(bh_MIN), Train->mvOccupied->Handle->GetPos(bh_MAX), std::clamp(Command.param1, 0.0, 1.0)));
+		Train->occupied->BrakeLevelSet(std::lerp(Train->occupied->Handle->GetPos(bh_MIN), Train->occupied->Handle->GetPos(bh_MAX), std::clamp(Command.param1, 0.0, 1.0)));
 	}
 	else
 	{
@@ -370,7 +370,7 @@ void TTrain::OnCommand_trainbrakeservice(TTrain *Train, command_data const &Comm
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->set_train_brake(Train->mvOccupied->BrakeCtrlPosNo / 2 + (Train->mvOccupied->BrakeHandle == TBrakeHandle::FV4a ? 1 : 0));
+		Train->set_train_brake(Train->occupied->BrakeCtrlPosNo / 2 + (Train->occupied->BrakeHandle == TBrakeHandle::FV4a ? 1 : 0));
 	}
 }
 
@@ -380,7 +380,7 @@ void TTrain::OnCommand_trainbrakefullservice(TTrain *Train, command_data const &
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->set_train_brake(Train->mvOccupied->BrakeCtrlPosNo - 1);
+		Train->set_train_brake(Train->occupied->BrakeCtrlPosNo - 1);
 	}
 }
 
@@ -390,7 +390,7 @@ void TTrain::OnCommand_trainbrakehandleoff(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->set_train_brake(Train->mvOccupied->Handle->GetPos(bh_NP));
+		Train->set_train_brake(Train->occupied->Handle->GetPos(bh_NP));
 	}
 }
 
@@ -400,11 +400,11 @@ void TTrain::OnCommand_trainbrakeemergency(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->set_train_brake(Train->mvOccupied->Handle->GetPos(bh_EB));
+		Train->set_train_brake(Train->occupied->Handle->GetPos(bh_EB));
 		/*
-		        if( Train->mvOccupied->BrakeCtrlPosNo <= 0.1 ) {
+		        if( Train->occupied->BrakeCtrlPosNo <= 0.1 ) {
 		            // hamulec bezpieczeństwa dla wagonów
-		            Train->mvOccupied->RadioStopFlag = true;
+		            Train->occupied->RadioStopFlag = true;
 		        }
 		*/
 	}
@@ -416,13 +416,13 @@ void TTrain::OnCommand_trainbrakebasepressureincrease(TTrain *Train, command_dat
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		if (Train->mvOccupied->BrakeHandle == TBrakeHandle::FV4a)
+		if (Train->occupied->BrakeHandle == TBrakeHandle::FV4a)
 		{
-			Train->mvOccupied->BrakeCtrlPos2 = std::clamp(Train->mvOccupied->BrakeCtrlPos2 - 0.01, -1.5, 2.0);
+			Train->occupied->BrakeCtrlPos2 = std::clamp(Train->occupied->BrakeCtrlPos2 - 0.01, -1.5, 2.0);
 		}
 		else
 		{
-			Train->mvOccupied->BrakeLevelAdd(0.01);
+			Train->occupied->BrakeLevelAdd(0.01);
 		}
 	}
 }
@@ -433,13 +433,13 @@ void TTrain::OnCommand_trainbrakebasepressuredecrease(TTrain *Train, command_dat
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		if (Train->mvOccupied->BrakeHandle == TBrakeHandle::FV4a)
+		if (Train->occupied->BrakeHandle == TBrakeHandle::FV4a)
 		{
-			Train->mvOccupied->BrakeCtrlPos2 = std::clamp(Train->mvOccupied->BrakeCtrlPos2 + 0.01, -1.5, 2.0);
+			Train->occupied->BrakeCtrlPos2 = std::clamp(Train->occupied->BrakeCtrlPos2 + 0.01, -1.5, 2.0);
 		}
 		else
 		{
-			Train->mvOccupied->BrakeLevelAdd(-0.01);
+			Train->occupied->BrakeLevelAdd(-0.01);
 		}
 	}
 }
@@ -450,7 +450,7 @@ void TTrain::OnCommand_trainbrakebasepressurereset(TTrain *Train, command_data c
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->mvOccupied->BrakeCtrlPos2 = 0;
+		Train->occupied->BrakeCtrlPos2 = 0;
 	}
 }
 
@@ -466,9 +466,9 @@ void TTrain::OnCommand_trainbrakeoperationtoggle(TTrain *Train, command_data con
 			return;
 		}
 
-		vehicle->MoverParameters->Hamulec->SetBrakeStatus(vehicle->MoverParameters->Hamulec->GetBrakeStatus() ^ b_dmg);
+		vehicle->physics->Hamulec->SetBrakeStatus(vehicle->physics->Hamulec->GetBrakeStatus() ^ b_dmg);
 		// the brake is the player's now, the wagon inspector won't put it back on its own
-		vehicle->MoverParameters->BrakeCutOutByInspector = false;
+		vehicle->physics->BrakeCutOutByInspector = false;
 	}
 }
 
@@ -484,10 +484,10 @@ void TTrain::OnCommand_manualbrakeincrease(TTrain *Train, command_data const &Co
 			return;
 		}
 
-		if (vehicle->MoverParameters->LocalBrake == TLocalBrake::ManualBrake || vehicle->MoverParameters->MBrake == true)
+		if (vehicle->physics->LocalBrake == TLocalBrake::ManualBrake || vehicle->physics->MBrake == true)
 		{
 
-			vehicle->MoverParameters->IncManualBrakeLevel(1);
+			vehicle->physics->IncManualBrakeLevel(1);
 		}
 	}
 }
@@ -504,10 +504,10 @@ void TTrain::OnCommand_manualbrakedecrease(TTrain *Train, command_data const &Co
 			return;
 		}
 
-		if (vehicle->MoverParameters->LocalBrake == TLocalBrake::ManualBrake || vehicle->MoverParameters->MBrake == true)
+		if (vehicle->physics->LocalBrake == TLocalBrake::ManualBrake || vehicle->physics->MBrake == true)
 		{
 
-			vehicle->MoverParameters->DecManualBrakeLevel(1);
+			vehicle->physics->DecManualBrakeLevel(1);
 		}
 	}
 }
@@ -518,7 +518,7 @@ void TTrain::OnCommand_alarmchaintoggle(TTrain *Train, command_data const &Comma
 	if (Command.action == GLFW_PRESS)
 	{
 
-		if (false == Train->mvOccupied->AlarmChainFlag)
+		if (false == Train->occupied->AlarmChainFlag)
 		{
 			OnCommand_alarmchainenable(Train, Command);
 		}
@@ -535,7 +535,7 @@ void TTrain::OnCommand_alarmchainenable(TTrain *Train, command_data const &Comma
 	{
 
 		// pull
-		Train->mvOccupied->AlarmChainSwitch(true);
+		Train->occupied->AlarmChainSwitch(true);
 		// visual feedback
 		Train->ggAlarmChain.UpdateValue(1.0);
 	}
@@ -547,7 +547,7 @@ void TTrain::OnCommand_alarmchaindisable(TTrain *Train, command_data const &Comm
 	{
 
 		// release
-		Train->mvOccupied->AlarmChainSwitch(false);
+		Train->occupied->AlarmChainSwitch(false);
 		// visual feedback
 		Train->ggAlarmChain.UpdateValue(0.0);
 	}
@@ -566,7 +566,7 @@ void TTrain::OnCommand_wheelspinbrakeactivate(TTrain *Train, command_data const 
 		return;
 	}
 
-	if (Train->mvOccupied->BrakeSystem != TBrakeSystem::ElectroPneumatic)
+	if (Train->occupied->BrakeSystem != TBrakeSystem::ElectroPneumatic)
 	{
 		// standard behaviour
 		if (Command.action == GLFW_PRESS)
@@ -590,11 +590,11 @@ void TTrain::OnCommand_wheelspinbrakeactivate(TTrain *Train, command_data const 
 			// visual feedback
 			Train->ggAntiSlipButton.UpdateValue(1.0, Train->dsbPneumaticSwitch);
 
-			// the EP fuse is the cab car's (Ctrl+Z switches mvOccupied's), checked by SwitchEPBrake with the rest of
+			// the EP fuse is the cab car's (Ctrl+Z switches occupied's), checked by SwitchEPBrake with the rest of
 			// the control's supply
-			if (Train->mvOccupied->BrakeHandle == TBrakeHandle::St113)
+			if (Train->occupied->BrakeHandle == TBrakeHandle::St113)
 			{
-				Train->mvOccupied->SwitchEPBrake(1);
+				Train->occupied->SwitchEPBrake(1);
 			}
 		}
 		else if (Command.action == GLFW_RELEASE)
@@ -602,7 +602,7 @@ void TTrain::OnCommand_wheelspinbrakeactivate(TTrain *Train, command_data const 
 			// visual feedback
 			Train->ggAntiSlipButton.UpdateValue(0.0);
 
-			Train->mvOccupied->SwitchEPBrake(0);
+			Train->occupied->SwitchEPBrake(0);
 		}
 	}
 }
@@ -625,14 +625,14 @@ void TTrain::OnCommand_sandboxactivate(TTrain *Train, command_data const &Comman
 		// visual feedback
 		Train->ggSandButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		Train->mvControlled->SandboxManual(true);
+		Train->controlled->SandboxManual(true);
 	}
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// visual feedback
 		Train->ggSandButton.UpdateValue(0.0);
 
-		Train->mvControlled->SandboxManual(false);
+		Train->controlled->SandboxManual(false);
 	}
 }
 
@@ -642,7 +642,7 @@ void TTrain::OnCommand_autosandboxtoggle(TTrain *Train, command_data const &Comm
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->mvOccupied->SandDoseAutoAllow)
+		if (false == Train->occupied->SandDoseAutoAllow)
 		{
 			// turn on
 			OnCommand_autosandboxactivate(Train, Command);
@@ -660,7 +660,7 @@ void TTrain::OnCommand_autosandboxactivate(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		Train->mvOccupied->SandboxAutoAllow(true);
+		Train->occupied->SandboxAutoAllow(true);
 		Train->ggAutoSandButton.UpdateValue(1.0, Train->dsbSwitch);
 	}
 };
@@ -670,7 +670,7 @@ void TTrain::OnCommand_autosandboxdeactivate(TTrain *Train, command_data const &
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		Train->mvOccupied->SandboxAutoAllow(false);
+		Train->occupied->SandboxAutoAllow(false);
 		Train->ggAutoSandButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
 };
@@ -681,7 +681,7 @@ void TTrain::OnCommand_epbrakecontrolenable(TTrain *Train, command_data const &C
 	// command only works for bistable switch
 	if (Command.action == GLFW_PRESS && istoggle)
 	{
-		if (Train->mvOccupied->EpFuseSwitch(true))
+		if (Train->occupied->EpFuseSwitch(true))
 		{
 			// audio feedback
 			if (Train->dsbPneumaticSwitch)
@@ -699,7 +699,7 @@ void TTrain::OnCommand_epbrakecontroldisable(TTrain *Train, command_data const &
 	// command only works for bistable switch
 	if (Command.action == GLFW_PRESS && istoggle)
 	{
-		if (Train->mvOccupied->EpFuseSwitch(false))
+		if (Train->occupied->EpFuseSwitch(false))
 		{
 			Train->ggEPFuseButton.UpdateValue(0.0f, Train->dsbSwitch);
 		}
@@ -722,11 +722,11 @@ void TTrain::OnCommand_epbrakecontroltoggle(TTrain *Train, command_data const &C
 		if (istoggle)
 		{
 			// switch state
-			if (false == Train->mvOccupied->EpFuse)
+			if (false == Train->occupied->EpFuse)
 			{
 				// turn on
 				// audio feedback
-				if (Train->mvOccupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
+				if (Train->occupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
 				{
 					Train->dsbPneumaticSwitch->play();
 				}
@@ -734,21 +734,21 @@ void TTrain::OnCommand_epbrakecontroltoggle(TTrain *Train, command_data const &C
 			else
 			{
 				// turn off
-				Train->mvOccupied->EpFuseSwitch(false);
+				Train->occupied->EpFuseSwitch(false);
 			}
 		}
 		else if (ispush)
 		{
 			// potentially turn on
 			// audio feedback
-			if (Train->mvOccupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
+			if (Train->occupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
 			{
 				Train->dsbPneumaticSwitch->play();
 			}
 		}
 		// visual feedback
 		Train->ggEPFuseButton.UpdateValue(ispush ? 1.0f : // push or pushtoggle
-		                                      Train->mvOccupied->EpFuse ? 1.0f :
+		                                      Train->occupied->EpFuse ? 1.0f :
 		                                                                  0.0f, // toggle
 		                                  Train->dsbSwitch);
 	}
@@ -763,12 +763,12 @@ void TTrain::OnCommand_trainbrakeoperationmodeincrease(TTrain *Train, command_da
 {
 
 	// only reacting to press, so the switch doesn't flip back and forth if key is held down
-	if (Command.action == GLFW_PRESS && (Train->mvOccupied->BrakeOpModeFlag << 1 & Train->mvOccupied->BrakeOpModes) != 0)
+	if (Command.action == GLFW_PRESS && (Train->occupied->BrakeOpModeFlag << 1 & Train->occupied->BrakeOpModes) != 0)
 	{
 		// next mode
-		Train->mvOccupied->BrakeOpModeFlag <<= 1;
+		Train->occupied->BrakeOpModeFlag <<= 1;
 		// visual feedback
-		Train->ggBrakeOperationModeCtrl.UpdateValue(Train->mvOccupied->BrakeOpModeFlag > 0 ? static_cast<float>(std::log2(Train->mvOccupied->BrakeOpModeFlag)) : 0); // audio fallback
+		Train->ggBrakeOperationModeCtrl.UpdateValue(Train->occupied->BrakeOpModeFlag > 0 ? static_cast<float>(std::log2(Train->occupied->BrakeOpModeFlag)) : 0); // audio fallback
 	}
 }
 
@@ -776,12 +776,12 @@ void TTrain::OnCommand_trainbrakeoperationmodedecrease(TTrain *Train, command_da
 {
 
 	// only reacting to press, so the switch doesn't flip back and forth if key is held down
-	if (Command.action == GLFW_PRESS && (Train->mvOccupied->BrakeOpModeFlag >> 1 & Train->mvOccupied->BrakeOpModes) != 0)
+	if (Command.action == GLFW_PRESS && (Train->occupied->BrakeOpModeFlag >> 1 & Train->occupied->BrakeOpModes) != 0)
 	{
 		// previous mode
-		Train->mvOccupied->BrakeOpModeFlag >>= 1;
+		Train->occupied->BrakeOpModeFlag >>= 1;
 		// visual feedback
-		Train->ggBrakeOperationModeCtrl.UpdateValue(Train->mvOccupied->BrakeOpModeFlag > 0 ? static_cast<float>(std::log2(Train->mvOccupied->BrakeOpModeFlag)) : 0);
+		Train->ggBrakeOperationModeCtrl.UpdateValue(Train->occupied->BrakeOpModeFlag > 0 ? static_cast<float>(std::log2(Train->occupied->BrakeOpModeFlag)) : 0);
 	}
 }
 
@@ -797,12 +797,12 @@ void TTrain::OnCommand_brakeactingspeedincrease(TTrain *Train, command_data cons
 			return;
 		}
 
-		if ((vehicle->MoverParameters->BrakeDelayFlag & bdelay_M) != 0)
+		if ((vehicle->physics->BrakeDelayFlag & bdelay_M) != 0)
 		{
 			// can't speed it up any more than this
 			return;
 		}
-		auto const fasterbrakesetting = vehicle->MoverParameters->BrakeDelayFlag < bdelay_R ? vehicle->MoverParameters->BrakeDelayFlag << 1 : vehicle->MoverParameters->BrakeDelayFlag | bdelay_M;
+		auto const fasterbrakesetting = vehicle->physics->BrakeDelayFlag < bdelay_R ? vehicle->physics->BrakeDelayFlag << 1 : vehicle->physics->BrakeDelayFlag | bdelay_M;
 
 		Train->set_train_brake_speed(vehicle, fasterbrakesetting);
 	}
@@ -820,12 +820,12 @@ void TTrain::OnCommand_brakeactingspeeddecrease(TTrain *Train, command_data cons
 			return;
 		}
 
-		if (vehicle->MoverParameters->BrakeDelayFlag == bdelay_G)
+		if (vehicle->physics->BrakeDelayFlag == bdelay_G)
 		{
 			// can't slow it down any more than this
 			return;
 		}
-		auto const slowerbrakesetting = vehicle->MoverParameters->BrakeDelayFlag < bdelay_M ? vehicle->MoverParameters->BrakeDelayFlag >> 1 : vehicle->MoverParameters->BrakeDelayFlag ^ bdelay_M;
+		auto const slowerbrakesetting = vehicle->physics->BrakeDelayFlag < bdelay_M ? vehicle->physics->BrakeDelayFlag >> 1 : vehicle->physics->BrakeDelayFlag ^ bdelay_M;
 
 		Train->set_train_brake_speed(vehicle, slowerbrakesetting);
 	}
@@ -887,7 +887,7 @@ void TTrain::OnCommand_brakeloadcompensationincrease(TTrain *Train, command_data
 		auto *vehicle{Train->find_nearest_consist_vehicle(Command.freefly, Command.location)};
 		if (vehicle != nullptr)
 		{
-			vehicle->MoverParameters->IncBrakeMult();
+			vehicle->physics->IncBrakeMult();
 		}
 	}
 }
@@ -900,7 +900,7 @@ void TTrain::OnCommand_brakeloadcompensationdecrease(TTrain *Train, command_data
 		auto *vehicle{Train->find_nearest_consist_vehicle(Command.freefly, Command.location)};
 		if (vehicle != nullptr)
 		{
-			vehicle->MoverParameters->DecBrakeMult();
+			vehicle->physics->DecBrakeMult();
 		}
 	}
 }
@@ -916,7 +916,7 @@ void TTrain::OnCommand_mubrakingindicatortoggle(TTrain *Train, command_data cons
 		}
 		return;
 	}
-	if (Train->mvControlled->TrainType != train_type::emu)
+	if (Train->controlled->TrainType != train_type::emu)
 	{
 		//
 		return;
@@ -925,17 +925,17 @@ void TTrain::OnCommand_mubrakingindicatortoggle(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->mvControlled->Signalling)
+		if (false == Train->controlled->Signalling)
 		{
 			// turn on
-			Train->mvControlled->Signalling = true;
+			Train->controlled->Signalling = true;
 			// visual feedback
 			Train->ggSignallingButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
 		else
 		{
 			// turn off
-			Train->mvControlled->Signalling = false;
+			Train->controlled->Signalling = false;
 			// visual feedback
 			Train->ggSignallingButton.UpdateValue(0.0, Train->dsbSwitch);
 		}

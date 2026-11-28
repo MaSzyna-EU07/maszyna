@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // the security system (vigilance, cab signalling, radio-stop)
 
 #include "stdafx.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
@@ -234,7 +234,7 @@ void TSecuritySystem::load(std::string const &line, double Vmax)
 // zbicie czuwaka / SHP
 // *****************************************************************************
 // hunter-091012: rozbicie alarmow, dodanie testu czuwaka
-void TMoverParameters::SecuritySystemReset(void) // zbijanie czuwaka/SHP
+void physics::Vehicle::SecuritySystemReset(void) // zbijanie czuwaka/SHP
 {
 	// reset all, used by AI
 	SecuritySystem.acknowledge_press();
@@ -246,7 +246,7 @@ void TMoverParameters::SecuritySystemReset(void) // zbijanie czuwaka/SHP
 // Q: 20160711
 // sprawdzanie stanu CA/SHP
 // *************************************************************************************************
-void TMoverParameters::SecuritySystemCheck(double dt)
+void physics::Vehicle::SecuritySystemCheck(double dt)
 {
 	bool isPower = Power24vIsAvailable || Power110vIsAvailable;
 	// the shunt mode of the SM42 switches its vigilance device (CA) off, on the vehicles with AwareOffInShuntMode=Yes (eu07/maszyna#457)
@@ -263,7 +263,7 @@ void TMoverParameters::SecuritySystemCheck(double dt)
 // Q: 20160711
 // włączenie / wyłączenie hamowania awaryjnego
 // *************************************************************************************************
-bool TMoverParameters::RadiostopSwitch(bool Switch)
+bool physics::Vehicle::RadiostopSwitch(bool Switch)
 {
 	bool EBS;
 	if (BrakeSystem != TBrakeSystem::Individual && BrakeCtrlPosNo > 0)

@@ -3,7 +3,7 @@
 #include "vehicle.h"
 #include "vehicle/derailmotion.h"
 #include "physics/derailment.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 
 #include <cmath>
@@ -14,7 +14,7 @@
 #include <vector>
 
 // a vehicle off the rails moving on the ground by itself (physics.derailment new): vehicle/derailmotion.h, and what
-// the vehicle of TMoverParameters makes of it
+// the vehicle of physics::Vehicle makes of it
 
 using test::definition;
 using test::vehicle;
@@ -102,7 +102,7 @@ struct outcome {
 	double lying_at{-1.0}; // the time it came to lie on its side, -1 never
 };
 
-// the vehicle slides as TMoverParameters drives it: its speed along the heading falls with the friction of the motion
+// the vehicle slides as physics::Vehicle drives it: its speed along the heading falls with the friction of the motion
 // and the gravity of the grade under it, the distance of each step goes to the motion
 outcome slide(dm::start const &Start, dm::ground const &Ground, double const Dt = 0.01, dm::vehicle_shape const &Shape = eu07(), double const Seconds = 60.0) {
 	dm::body body;
@@ -522,7 +522,7 @@ struct car {
 	double gap{0.0}; // of the coupling behind it
 };
 
-// the train of bodies off the track on level ground as TMoverParameters and TDynamicObject drive it: their buffers and
+// the train of bodies off the track on level ground as physics::Vehicle and TDynamicObject drive it: their buffers and
 // couplings a spring of 2 MN/m with its damping, the longitudinal motion of each from the forces of its couplings along
 // its heading and the friction of its motion; the forces across turn them. Dt the step [s]; till all stop or 30 s
 std::vector<car> run_train(std::vector<std::pair<dm::start, dm::scatter>> const &Starts, dm::vehicle_shape const &Shape, double const Dt = 0.01) {
@@ -838,7 +838,7 @@ TEST_CASE("derail motion: the scatter") {
 
 namespace {
 
-// a body off the track and the speed its vehicle goes with along its heading, as TMoverParameters keeps it
+// a body off the track and the speed its vehicle goes with along its heading, as physics::Vehicle keeps it
 struct slider {
 	dm::body body;
 	double speed{0.0};

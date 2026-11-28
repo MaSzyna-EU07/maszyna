@@ -28,6 +28,10 @@ http://mozilla.org/MPL/2.0/.
 class TractionDrive;
 
 class cParser;
+namespace physics
+{
+class Vehicle;
+}
 /*
 MaSzyna EU07 locomotive simulator
 Copyright (C) 2001-2004  Maciej Czapkiewicz and others
@@ -202,8 +206,8 @@ enum class TPowerSource
 struct engine_generator
 {
 	// ld inputs
-	/// <summary>Pointer to the prime-mover revolutions [rev/s].</summary>
-	double *engine_revolutions; // revs per second of the prime mover
+	/// <summary>Pointer to the prime-physics revolutions [rev/s].</summary>
+	double *engine_revolutions; // revs per second of the prime physics
 	// config
 	/// <summary>Minimum working rev rate [rev/s].</summary>
 	double revolutions_min; // min working revolutions rate, in revs per second
@@ -227,7 +231,7 @@ struct TAccumulator
 	double MaxCapacity;
 	/// <summary>Source used to recharge the battery.</summary>
 	TPowerSource RechargeSource;
-	// inline _mover__1() {
+	// inline _vehicle__1() {
 	//     MaxCapacity = 0.0;
 	//     RechargeSource = NotDefined;
 	// }
@@ -240,7 +244,7 @@ struct TPowerCable
 	TPowerType PowerTrans;
 	/// <summary>Steam pressure (when SteamPower is transmitted) [bar].</summary>
 	double SteamPressure;
-	// inline _mover__2() {
+	// inline _vehicle__2() {
 	//     SteamPressure = 0.0;
 	//     PowerTrans = NoPower;
 	// }
@@ -488,7 +492,7 @@ struct TCoupling
 	/*zmienne*/
 	bool AutomaticCouplingAllowed{true}; // whether automatic coupling can be currently performed
 	CouplingSet CouplingFlag; // what the coupling joins; none: the vehicles only see each other
-	class TMoverParameters *Connected = nullptr; /*co jest podlaczone*/
+	class physics::Vehicle *Connected = nullptr; /*co jest podlaczone*/
 	int ConnectedNr = 0; // Ra: od której strony podłączony do (Connected): 0=przód, 1=tył
 	// the end of the vehicle connected to, while there is one
 	VehicleEnd ConnectedEnd() const
@@ -604,7 +608,10 @@ struct speed_control
 	double PowerDownSpeed = 1000;
 };
 
-class TMoverParameters
+namespace physics
+{
+
+class Vehicle
 { // Ra: wrapper na kod pascalowy, przejmujący jego funkcje  Q: 20160824 - juz nie wrapper a klasa bazowa :)
   private:
 	// types
@@ -1303,7 +1310,7 @@ class TMoverParameters
 	bool PantAllDown{false};
 	double PantFrontVolt = 0.0; // pantograf pod napieciem? 'Winger 160404
 	double PantRearVolt = 0.0;
-	// TODO converter parameters, for when we start cleaning up mover parameters
+	// TODO converter parameters, for when we start cleaning up physics parameters
 	start_t ConverterStart{start_t::manual}; // whether converter is started manually, or by other means
 	float ConverterStartDelay{0.0f}; // delay (in seconds) before the converter is started, once its activation conditions are met
 	double ConverterStartDelayTimer{0.0}; // helper, for tracking whether converter start delay passed
@@ -1599,11 +1606,11 @@ class TMoverParameters
 	bool AIHintPantUpIfIdle{true}; // whether raise both pantographs if idling for a while
 	double AIHintLocalBrakeAccFactor{1.05}; // suggested acceleration weight for local brake operation
 
-	TMoverParameters(double VelInitial, std::string const &TypeNameInit, std::string const &NameInit, int Cab);
+	Vehicle(double VelInitial, std::string const &TypeNameInit, std::string const &NameInit, int Cab);
 	// obsługa sprzęgów
-	static double CouplerDist(TMoverParameters const *Left, TMoverParameters const *Right);
+	static double CouplerDist(physics::Vehicle const *Left, physics::Vehicle const *Right);
 	static double Distance(const TLocation &Loc1, const TLocation &Loc2, const TDimension &Dim1, const TDimension &Dim2);
-	bool Attach(int ConnectNo, int ConnectToNr, TMoverParameters *ConnectTo, CouplingSet CouplingType, bool Enforce = false, bool Audible = true);
+	bool Attach(int ConnectNo, int ConnectToNr, physics::Vehicle *ConnectTo, CouplingSet CouplingType, bool Enforce = false, bool Audible = true);
 	int DettachStatus(int ConnectNo);
 	int DettachStatus(VehicleEnd const ConnectNo)
 	{
@@ -1611,7 +1618,7 @@ class TMoverParameters
 	}
 	bool Dettach(int ConnectNo);
 	// the same by the ends, where they are known to be ends
-	bool Attach(VehicleEnd const ConnectNo, VehicleEnd const ConnectToNr, TMoverParameters *ConnectTo, CouplingSet CouplingType, bool Enforce = false, bool Audible = true)
+	bool Attach(VehicleEnd const ConnectNo, VehicleEnd const ConnectToNr, physics::Vehicle *ConnectTo, CouplingSet CouplingType, bool Enforce = false, bool Audible = true)
 	{
 		return Attach(NumberOf(ConnectNo), NumberOf(ConnectToNr), ConnectTo, CouplingType, Enforce, Audible);
 	}
@@ -1873,7 +1880,7 @@ class TMoverParameters
 	double GetScndDVc(double dt);
 	int ScndPipeCouplersSubsteps(double dt) const;
 	// the air exchange through the brake and main reservoir hoses, after the vehicles stepped
-	static void UpdatePipeCouplers(std::vector<TMoverParameters *> const &Vehicles, double dt);
+	static void UpdatePipeCouplers(std::vector<physics::Vehicle *> const &Vehicles, double dt);
 
 	/*funkcje obliczajace sily*/
 	void ComputeConstans(void); // ABu: wczesniejsze wyznaczenie stalych dla liczenia sil
@@ -1936,30 +1943,30 @@ class TMoverParameters
 	double coupler_force_physical(VehicleEnd const End, double const dt);
 	// with the physical model: whether the vehicles at the end hit the stop of their springs at the last update and
 	// still close in on it, so that they collide; a hit hard enough breaks the coupling or crushes the buffers
-	bool coupler_stop_hit(VehicleEnd const End, TMoverParameters &Other, VehicleEnd const OtherEnd);
+	bool coupler_stop_hit(VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd);
 	// couples the automatic couplers of the end and of the other vehicle pressed against each other, unless the hit
 	// is too fast for them to catch
-	void automatic_coupling(VehicleEnd const End, TMoverParameters &Other, VehicleEnd const OtherEnd);
+	void automatic_coupling(VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd);
 	void CollisionDetect(VehicleEnd const End, double const dt);
 	// closing speed of a collision [km/h] above which the vehicles involved may derail, adjusted for their mass ratio
 	static constexpr double SafeCollisionVelocity{15.0};
 	// closing speed [km/h] of the End of this vehicle and the OtherEnd of the other vehicle it touches, along the coupler
 	// axis: the sum of the speeds in a head-on collision, the difference in a rear-end one, negative when they part
-	double CollisionVelocity(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const;
+	double CollisionVelocity(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const;
 	// velocity [m/s] of this vehicle relative to the other vehicle it touches with its End and the OtherEnd of the
 	// other one, along this vehicle's axis
-	double CouplerVelocityDifference(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const;
+	double CouplerVelocityDifference(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const;
 	// whether the automatic couplers at the End of this vehicle and the OtherEnd of the other one can catch each other on
 	// contact, rather than the vehicles colliding (with crash damage enabled, only at a closing speed which doesn't derail them)
-	bool AutomaticCouplingSafe(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const;
+	bool AutomaticCouplingSafe(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const;
 	// whether the control coupling (multiple-unit control) can join the End of this vehicle and the OtherEnd of the other
 	// one: not between an electric and a diesel traction vehicle, unless both couplers name the same control system
 	// (ControlType). Vehicles without own traction (cars, control trailers) take any. Global.control_coupling_engine_check
 	// off allows it always (eu07/maszyna#520)
-	bool ControlCouplingAllowed(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const;
+	bool ControlCouplingAllowed(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const;
 	// the CouplingType to join the End of this vehicle and the OtherEnd of the other one with, without the control coupling
 	// when ControlCouplingAllowed() rules it out. a permanent coupling (of the vehicles of one unit) is kept whole
-	CouplingSet CompatibleCoupling(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const;
+	CouplingSet CompatibleCoupling(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const;
 	// the horns of the Signal (WarningSignal bits) which have the air or the voltage they need to sound
 	int SoundingHorns(int const Signal) const;
 	// whether the signal lamps of the main circuit (line contactors, ground relay, motor overload relays) can light:
@@ -2307,6 +2314,8 @@ class TMoverParameters
 	void BrakeValveDecode(std::string const &s); // Q 20160719
 	void BrakeSubsystemDecode(); // Q 20160719
 };
+
+} // namespace physics
 
 // double Distance(TLocation Loc1, TLocation Loc2, TDimension Dim1, TDimension Dim2);
 

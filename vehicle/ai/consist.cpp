@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -55,28 +55,28 @@ void TController::Activation()
     { // jeśli jest ustalony kierunek
         auto *initialvehicle { pVehicle };
 /*
-        auto const initiallocalbrakelevel { mvOccupied->LocalBrakePosA };
+        auto const initiallocalbrakelevel { occupied->LocalBrakePosA };
 */
-        auto const initialspringbrakestate { mvOccupied->SpringBrake.Activate };
+        auto const initialspringbrakestate { occupied->SpringBrake.Activate };
         // switch off tempomat
         SpeedCntrl( 0.0 );
         mvControlling->DecScndCtrl( 2 );
         // reset controls
         ZeroSpeed();
         ZeroDirection();
-        mvOccupied->CabOccupied = mvOccupied->CabActive; // użytkownik moze zmienić CabOccupied wychodząc
-        mvOccupied->CabDeactivisation(); // tak jest w Train.cpp
-        if (pVehicle->MoverParameters->Couplers[iDirectionOrder < 0 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)) {
+        occupied->CabOccupied = occupied->CabActive; // użytkownik moze zmienić CabOccupied wychodząc
+        occupied->CabDeactivisation(); // tak jest w Train.cpp
+        if (pVehicle->physics->Couplers[iDirectionOrder < 0 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)) {
             ZeroLocalBrake();
             if( initialspringbrakestate ) {
-                mvOccupied->SpringBrakeActivate( false );
+                occupied->SpringBrakeActivate( false );
             }
             // odcięcie na zaworze maszynisty, FVel6 po drugiej stronie nie luzuje
-            mvOccupied->BrakeLevelSet( mvOccupied->Handle->GetPos(bh_NP) ); // odcięcie na zaworze maszynisty
-			BrakeLevelSet( mvOccupied->BrakeCtrlPos ); //ustawienie zmiennej GBH
+            occupied->BrakeLevelSet( occupied->Handle->GetPos(bh_NP) ); // odcięcie na zaworze maszynisty
+			BrakeLevelSet( occupied->BrakeCtrlPos ); //ustawienie zmiennej GBH
         }
         // przejście AI na drugą stronę EN57, ET41 itp.
-        // TODO: clean this up, there's lot of redundancy with TMoverParameters::ChangeCab() and TTrain::MoveToVehicle()
+        // TODO: clean this up, there's lot of redundancy with physics::Vehicle::ChangeCab() and TTrain::MoveToVehicle()
         {
             int movedirection { NumberOf( iDirection < 0 ? VehicleEnd::rear : VehicleEnd::front ) };
             auto *targetvehicle { pVehicle->FirstFind( movedirection, Coupling::control ) };
@@ -84,7 +84,7 @@ void TController::Activation()
                 auto *targetvehicledriver { targetvehicle->Mechanik }; // zapamiętanie tego, co ewentualnie tam siedzi, żeby w razie dwóch zamienić miejscami
                 // move to the new vehicle
                 targetvehicle->Mechanik = this; // na razie bilokacja
-                targetvehicle->MoverParameters->SetInternalCommand(VehicleCommand::none, 0, 0); // usunięcie ewentualnie zalegającej komendy (Change_direction?)
+                targetvehicle->physics->SetInternalCommand(VehicleCommand::none, 0, 0); // usunięcie ewentualnie zalegającej komendy (Change_direction?)
                 if( targetvehicle->DirectionGet() != pVehicle->DirectionGet() ) {
                     // jeśli są przeciwne do siebie to będziemy jechać w drugą stronę względem zasiedzianego pojazdu
                     iDirection = -iDirection;
@@ -93,9 +93,9 @@ void TController::Activation()
                 pVehicle->Mechanik = targetvehicledriver; // wsadzamy tego, co ewentualnie był (podwójna trakcja)
                 // NOTE: having caboccupied != 0 (by swapping in the driver from the target vehicle) may lead to dysfunctional brake
                 // TODO: investigate and resolve if necessary
-                pVehicle->MoverParameters->CabOccupied = targetvehicle->MoverParameters->CabOccupied;
+                pVehicle->physics->CabOccupied = targetvehicle->physics->CabOccupied;
                 if( pVehicle->Mechanik ) { // not guaranteed, as target vehicle can be empty
-                    pVehicle->Mechanik->BrakeLevelSet( pVehicle->MoverParameters->BrakeCtrlPos );
+                    pVehicle->Mechanik->BrakeLevelSet( pVehicle->physics->BrakeCtrlPos );
                 }
                 // finish driver swap
                 pVehicle = targetvehicle;
@@ -104,28 +104,28 @@ void TController::Activation()
         if (pVehicle != initialvehicle)
         { // jeśli zmieniony został pojazd prowadzony
             ControllingSet(); // utworzenie połączenia do sterowanego pojazdu (może się zmienić) - silnikowy dla EZT
-            if( mvOccupied->BrakeCtrlPosNo > 0
+            if( occupied->BrakeCtrlPosNo > 0
              && ( BrakeSystem == TBrakeSystem::Pneumatic
                || BrakeSystem == TBrakeSystem::ElectroPneumatic ) ) {
-                mvOccupied->LimPipePress = mvOccupied->PipePress;
-                mvOccupied->ActFlowSpeed = 0;
+                occupied->LimPipePress = occupied->PipePress;
+                occupied->ActFlowSpeed = 0;
             }
-            BrakeLevelSet( mvOccupied->BrakeCtrlPos );
+            BrakeLevelSet( occupied->BrakeCtrlPos );
         }
         if( mvControlling->EngineType == TEngineType::DieselEngine && mvControlling->ShuntModeAllow ) {
             // dla 2Ls150 - przed ustawieniem kierunku - można zmienić tryb pracy
 			mvControlling->CurrentSwitch(OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt) || fMass > 224000.0); // do tego na wzniesieniu może nie dać rady na liniowym
 		}
         // Ra: to przełączanie poniżej jest tu bez sensu
-        mvOccupied->CabOccupied = iDirection; // aktywacja kabiny w prowadzonym pojeżdzie (silnikowy może być odwrotnie?)
-        mvOccupied->CabActivisation(); // uruchomienie kabin w członach
+        occupied->CabOccupied = iDirection; // aktywacja kabiny w prowadzonym pojeżdzie (silnikowy może być odwrotnie?)
+        occupied->CabActivisation(); // uruchomienie kabin w członach
         DirectionForward(true); // nawrotnik do przodu
-        mvOccupied->SpringBrakeActivate( initialspringbrakestate );
+        occupied->SpringBrakeActivate( initialspringbrakestate );
 /*
         // NOTE: this won't restore local brake if the vehicle has integrated local brake control
         // TBD, TODO: fix or let the ai activate the brake again as part of its standard logic?
         if (initiallocalbrakelevel > 0.0) // hamowanie tylko jeśli był wcześniej zahamowany (bo możliwe, że jedzie!)
-            mvOccupied->LocalBrakePosA = initiallocalbrakelevel; // zahamuj jak wcześniej
+            occupied->LocalBrakePosA = initiallocalbrakelevel; // zahamuj jak wcześniej
 */
         if( pVehicle != initialvehicle ) {
             auto *train { simulation::Trains.find( initialvehicle->name() ) };
@@ -144,7 +144,7 @@ void TController::AutoRewident()
     // 1. Zebranie informacji o składzie pociągu, od czoła do końca
     std::vector<brake_setting::vehicle> consist;
     for (auto const *d = pVehicles[0]; d != nullptr; d = d->Next()) {
-        consist.emplace_back(brake_setting::describe(*d->MoverParameters, d == pVehicle));
+        consist.emplace_back(brake_setting::describe(*d->physics, d == pVehicle));
     }
     // 2. Określenie typu pociągu i nastaw: by the brake instruction Cw-1 (eu07/maszyna#350), or as the releases before it did.
     // brakes are cut out (Cw-1 §19.9) only in a train (a bank engine's run included), not in a consist being shunted
@@ -152,7 +152,7 @@ void TController::AutoRewident()
     auto const settings{Global.AIBrakeSettingCw1 ? brake_setting::choose(consist, train) : brake_setting::choose_legacy(consist)};
     // and only at a standstill, the train creeping to a stop included: a check on the run (the order changed mid-run, or
     // the train was just formed by coupling, which the AI does above that speed) leaves them to reinspect_brakes()
-    auto const standstill{brake_setting::at_standstill(mvOccupied->Vel)};
+    auto const standstill{brake_setting::at_standstill(occupied->Vel)};
     auto reinspect{false};
     // a light engine counts as a passenger train for the braking below
     auto const passengertrain{brake_setting::passenger(brake_setting::choose_train_setting(consist))};
@@ -164,21 +164,21 @@ void TController::AutoRewident()
             continue;
         }
         // the setting, a brake cut out in a train on G (Cw-1 §19.9) or put back when the train no longer needs it cut out
-        if (brake_setting::apply(*d->MoverParameters, *setting, standstill)) {
+        if (brake_setting::apply(*d->physics, *setting, standstill)) {
             // a brake to cut out, with the train moving: left for the next standstill
             reinspect = true;
         }
         // potentially release manual brake
-        d->MoverParameters->DecManualBrakeLevel( ManualBrakePosNo );
-        d->MoverParameters->SpringBrake.Activate = false;
+        d->physics->DecManualBrakeLevel( ManualBrakePosNo );
+        d->physics->SpringBrake.Activate = false;
     }
     BrakeReinspectionPending = reinspect;
     //ustawianie trybu pracy zadajnika hamulca, wystarczy raz po inicjalizacji AI
     if( true == AIControllFlag ) {
         // if a human is in charge leave the brake mode up to them, otherwise do as you like
         for( int i = 1; i <= 8; i *= 2 ) {
-            if( ( mvOccupied->BrakeOpModes & i ) > 0 ) {
-                mvOccupied->BrakeOpModeFlag = i;
+            if( ( occupied->BrakeOpModes & i ) > 0 ) {
+                occupied->BrakeOpModeFlag = i;
             }
         }
     }
@@ -204,20 +204,20 @@ void TController::AutoRewident()
     BrakeSystem = consist_brake_system();
 	// Change the EP fuse state only when AI is in charge, don't fiddle with controls when the user is controlling the vehicle
     if (AIControllFlag) {
-	    mvOccupied->EpFuseSwitch(BrakeSystem == TBrakeSystem::ElectroPneumatic);
+	    occupied->EpFuseSwitch(BrakeSystem == TBrakeSystem::ElectroPneumatic);
     }
 
     if( OrderCurrentGet() & ( DriverOrder::obeyTrain | DriverOrder::bank ) ) {
         // 4. Przeliczanie siły hamowania
-        double const velstep = mvOccupied->Vmax * 0.5 / BrakeAccTableSize;
+        double const velstep = occupied->Vmax * 0.5 / BrakeAccTableSize;
         auto *d = pVehicles[0]; // pojazd na czele składu
 	    while (d) {
             // a vehicle with its brake cut out (by the inspector above or for a reason of its own) adds its mass only;
             // the inspector of the earlier releases counted its brake in
-            auto const brakes{false == Global.AIBrakeSettingCw1 || false == brake_setting::is_cut_out(*d->MoverParameters)};
+            auto const brakes{false == Global.AIBrakeSettingCw1 || false == brake_setting::is_cut_out(*d->physics)};
             for( int i = 0; i < BrakeAccTableSize && brakes; ++i ) {
-                fBrake_a0[ i + 1 ] += d->MoverParameters->BrakeForceR( 0.25, velstep*( 1 + 2 * i ) );
-                fBrake_a1[ i + 1 ] += d->MoverParameters->BrakeForceR( 1.00, velstep*( 1 + 2 * i ) );
+                fBrake_a0[ i + 1 ] += d->physics->BrakeForceR( 0.25, velstep*( 1 + 2 * i ) );
+                fBrake_a1[ i + 1 ] += d->physics->BrakeForceR( 1.00, velstep*( 1 + 2 * i ) );
 		    }
 		    d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
 	    }
@@ -229,8 +229,8 @@ void TController::AutoRewident()
 		    fBrake_a1[i+1] /= 12 * fMass;
 	    }
 
-        IsPassengerTrain = is_train() && false == is_emu() && false == is_dmu() && (mvOccupied->BrakeDelayFlag & bdelay_G) == 0;
-        IsCargoTrain = is_train() && (mvOccupied->BrakeDelayFlag & bdelay_G) != 0;
+        IsPassengerTrain = is_train() && false == is_emu() && false == is_dmu() && (occupied->BrakeDelayFlag & bdelay_G) == 0;
+        IsCargoTrain = is_train() && (occupied->BrakeDelayFlag & bdelay_G) != 0;
         IsHeavyCargoTrain = true == IsCargoTrain && fBrake_a0[1] > 0.4 && iVehicles - ControlledEnginesCount > 0 && fMass / iVehicles > 50000;
 
         BrakingInitialLevel = IsHeavyCargoTrain ? 1.25 : IsCargoTrain ? 1.25 : 1.00;
@@ -278,7 +278,7 @@ void TController::reinspect_brakes()
         BrakeReinspectionPending = false;
         return;
     }
-    if (brake_setting::at_standstill(mvOccupied->Vel)) {
+    if (brake_setting::at_standstill(occupied->Vel)) {
         // standing, the inspector leaves nothing for later: this clears the flag
         AutoRewident();
     }
@@ -286,10 +286,10 @@ void TController::reinspect_brakes()
 
 int TController::CheckDirection() {
 
-    int d = mvOccupied->DirAbsolute; // który sprzęg jest z przodu
+    int d = occupied->DirAbsolute; // który sprzęg jest z przodu
     if( !d ) {
         // jeśli nie ma ustalonego kierunku to jedziemy wg aktualnej kabiny
-        d = mvOccupied->CabActive;
+        d = occupied->CabActive;
     }
     return d;
 }
@@ -319,13 +319,13 @@ bool TController::CheckVehicles(DriverOrders user)
 		    && p->Mechanik != this && p->Mechanik->drivingFlags.primary ) { // ale chodzi o inny pojazd, niż aktualnie sprawdzający
 			// a tamten ma priorytet
 			// TODO: take into account drivers' operating modes, one or more of them might be on banking duty
-			if (drivingFlags.primary && mvOccupied->DirAbsolute && mvOccupied->BrakeCtrlPos >= -1)
+			if (drivingFlags.primary && occupied->DirAbsolute && occupied->BrakeCtrlPos >= -1)
 			{
 				// jeśli rządzi i ma kierunek
 				p->Mechanik->primary(false); // dezaktywuje tamtego
 				p->Mechanik->ZeroLocalBrake();
-				p->MoverParameters->BrakeLevelSet(p->MoverParameters->Handle->GetPos(bh_NP)); // odcięcie na zaworze maszynisty
-				p->Mechanik->BrakeLevelSet(p->MoverParameters->BrakeCtrlPos); // ustawienie zmiennej GBH
+				p->physics->BrakeLevelSet(p->physics->Handle->GetPos(bh_NP)); // odcięcie na zaworze maszynisty
+				p->Mechanik->BrakeLevelSet(p->physics->BrakeCtrlPos); // ustawienie zmiennej GBH
 			}
 			else
 			{
@@ -334,12 +334,12 @@ bool TController::CheckVehicles(DriverOrders user)
 		}
         ++iVehicles; // jest jeden pojazd więcej
         pVehicles[VehicleEnd::rear] = p; // zapamiętanie ostatniego
-        fLength += p->MoverParameters->Dim.L; // dodanie długości pojazdu
-        fMass += p->MoverParameters->TotalMass; // dodanie masy łącznie z ładunkiem
-        fVelMax = min_speed( fVelMax, p->MoverParameters->Vmax ); // ustalenie maksymalnej prędkości dla składu
+        fLength += p->physics->Dim.L; // dodanie długości pojazdu
+        fMass += p->physics->TotalMass; // dodanie masy łącznie z ładunkiem
+        fVelMax = min_speed( fVelMax, p->physics->Vmax ); // ustalenie maksymalnej prędkości dla składu
         // reset oerlikon brakes consist flag as different type was detected
-        if( p->MoverParameters->BrakeSubsystem != TBrakeSubSystem::ss_ESt
-         && p->MoverParameters->BrakeSubsystem != TBrakeSubSystem::ss_LSt ) {
+        if( p->physics->BrakeSubsystem != TBrakeSubSystem::ss_ESt
+         && p->physics->BrakeSubsystem != TBrakeSubSystem::ss_LSt ) {
             drivingFlags.oerlikons = false;
         }
         p = p->Neighbour(dir); // pojazd podłączony od wskazanej strony
@@ -357,7 +357,7 @@ bool TController::CheckVehicles(DriverOrders user)
         // establish ownership and vehicle order
         while (p)
         {
-            if (p->MoverParameters->EnginePowerSource.SourceType == TPowerSource::CurrentCollector)
+            if (p->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector)
             { // jeśli pojazd posiada pantograf, to przydzielamy mu maskę, którą będzie informował o jeździe bezprądowej
                 p->iOverheadMask = pantmask;
                 pantmask = pantmask << 1; // przesunięcie bitów, max. 32 pojazdy z pantografami w składzie
@@ -369,7 +369,7 @@ bool TController::CheckVehicles(DriverOrders user)
         }
         // with the order established the virtual train manager can do their work
         p = frontvehicle;
-        ControlledEnginesCount = p->MoverParameters->Power > 1.0 ? 1 : 0;
+        ControlledEnginesCount = p->physics->Power > 1.0 ? 1 : 0;
         auto hasheaters { false };
         while (p)
         {
@@ -377,16 +377,16 @@ bool TController::CheckVehicles(DriverOrders user)
                 if( false == p->is_connected( pVehicle, Coupling::control ) ) {
                     // NOTE: don't set battery in controllable vehicles, let the user/ai do it explicitly
                     // HACK: wagony muszą mieć baterię załączoną do otwarcia drzwi...
-                    p->MoverParameters->BatterySwitch( true );
+                    p->physics->BatterySwitch( true );
                     // enable heating and converter in carriages with can be heated
-                    if( p->MoverParameters->HeatingPower > 0 ) {
-                        p->MoverParameters->HeatingAllow = true;
-                        p->MoverParameters->ConverterSwitch( true, range_t::local );
+                    if( p->physics->HeatingPower > 0 ) {
+                        p->physics->HeatingAllow = true;
+                        p->physics->ConverterSwitch( true, range_t::local );
                         hasheaters = true;
                     }
                 }
                 else {
-                    if( p->MoverParameters->Power > 1.0 ) {
+                    if( p->physics->Power > 1.0 ) {
                         ++ControlledEnginesCount;
                     }
                 }
@@ -408,9 +408,9 @@ bool TController::CheckVehicles(DriverOrders user)
                 sync_consist_reversers();
             }
             // potentially sync compartment lighting state for the newly connected vehicles
-            if( mvOccupied->CompartmentLights.start_type == start_t::manual ) {
-                mvOccupied->CompartmentLightsSwitchOff( mvOccupied->CompartmentLights.is_disabled );
-                mvOccupied->CompartmentLightsSwitch( mvOccupied->CompartmentLights.is_enabled );
+            if( occupied->CompartmentLights.start_type == start_t::manual ) {
+                occupied->CompartmentLightsSwitchOff( occupied->CompartmentLights.is_disabled );
+                occupied->CompartmentLightsSwitch( occupied->CompartmentLights.is_enabled );
             }
         }
 
@@ -451,7 +451,7 @@ bool TController::CheckVehicles(DriverOrders user)
         }
 
         // HACK: ensure vehicle lights are active from the beginning, if it had pre-activated battery
-        if( mvOccupied->LightsPosNo > 0 ) {
+        if( occupied->LightsPosNo > 0 ) {
             pVehicle->SetLights();
         }
         if( iEngineActive ) {
@@ -460,7 +460,7 @@ bool TController::CheckVehicles(DriverOrders user)
             // custom ai action for disconnect mode: switch off lights on disconnected vehicle(s)
             if( is_train() && true == OrderCurrentGet().HasAll(DriverOrder::disconnect) && AIControllFlag ) {
 				// światła manewrowe (Tb1) tylko z przodu, aby nie pozostawić odczepionego ze światłem
-				if (mvOccupied->DirActive >= 0)
+				if (occupied->DirActive >= 0)
 				{ // jak ma kierunek do przodu
 					pVehicles[VehicleEnd::rear]->RaLightsSet(-1, 0);
 				}
@@ -511,12 +511,12 @@ void TController::Lights(int head, int rear)
 
 void TController::DirectionInitial()
 { // ustawienie kierunku po wczytaniu trainset (może jechać na wstecznym
-    mvOccupied->CabActivisationAuto(); // załączenie rozrządu (wirtualne kabiny)
-    if (mvOccupied->Vel > EU07_AI_NOMOVEMENT)
+    occupied->CabActivisationAuto(); // załączenie rozrządu (wirtualne kabiny)
+    if (occupied->Vel > EU07_AI_NOMOVEMENT)
     { // jeśli na starcie jedzie
         iDirection = iDirectionOrder =
-            mvOccupied->V > 0 ? 1 : -1; // początkowa prędkość wymusza kierunek jazdy
-        DirectionForward(mvOccupied->V * mvOccupied->CabActive >= 0.0); // a dalej ustawienie nawrotnika
+            occupied->V > 0 ? 1 : -1; // początkowa prędkość wymusza kierunek jazdy
+        DirectionForward(occupied->V * occupied->CabActive >= 0.0); // a dalej ustawienie nawrotnika
     }
     CheckVehicles(); // sprawdzenie świateł oraz skrajnych pojazdów do skanowania
 };
@@ -530,7 +530,7 @@ void TController::DirectionChange() {
     }
 }
 
-int TController::OrderDirectionChange(int newdir, TMoverParameters *Vehicle)
+int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle)
 { // zmiana kierunku jazdy, niezależnie od kabiny
     int testd = newdir;
     if (Vehicle->Vel < 0.5)
@@ -568,21 +568,21 @@ void TController::DirectionForward(bool forward)
 
     if( forward ) {
         // do przodu w obecnej kabinie
-        while( mvOccupied->DirActive <= 0
-            && mvOccupied->DirectionForward() ) {
+        while( occupied->DirActive <= 0
+            && occupied->DirectionForward() ) {
             // force scan table update
             iTableDirection = 0;
         }
     }
     else {
         // do tyłu w obecnej kabinie
-        while( mvOccupied->DirActive >= 0
-            && mvOccupied->DirectionBackward() ) {
+        while( occupied->DirActive >= 0
+            && occupied->DirectionBackward() ) {
             // force scan table update
             iTableDirection = 0;
         }
     }
-    if( mvOccupied->TrainType == train_type::sn61 ) {
+    if( occupied->TrainType == train_type::sn61 ) {
         // specjalnie dla SN61 żeby nie zgasł
         while( mvControlling->RList[mvControlling->MainCtrlPos].Mn == 0
             && mvControlling->IncMainCtrl(1) ) {
@@ -593,39 +593,39 @@ void TController::DirectionForward(bool forward)
 
 void TController::ZeroDirection() {
 
-    while( mvOccupied->DirActive > 0 && mvOccupied->DirectionBackward() ) { ; }
-    while( mvOccupied->DirActive < 0 && mvOccupied->DirectionForward() ) { ; }
+    while( occupied->DirActive > 0 && occupied->DirectionBackward() ) { ; }
+    while( occupied->DirActive < 0 && occupied->DirectionForward() ) { ; }
 }
 
 void TController::sync_consist_reversers() {
 
-    auto const currentdirection { mvOccupied->DirActive };
-    auto const fastforward { is_emu() && mvOccupied->EngineType != TEngineType::ElectricInductionMotor
-     && mvOccupied->Imin == mvOccupied->IminHi };
+    auto const currentdirection { occupied->DirActive };
+    auto const fastforward { is_emu() && occupied->EngineType != TEngineType::ElectricInductionMotor
+     && occupied->Imin == occupied->IminHi };
 
     // move reverser all way in the opposite direction...
     for( auto idx = 0; idx < 3; ++idx ) {
         if( currentdirection >= 0 ) {
-            mvOccupied->DirectionBackward();
+            occupied->DirectionBackward();
         }
         else {
-            mvOccupied->DirectionForward();
+            occupied->DirectionForward();
 
         }
     }
     // ...then restore original setting
-    while( mvOccupied->DirActive != currentdirection ) {
+    while( occupied->DirActive != currentdirection ) {
         if( false == (
             currentdirection >= 0 ?
-                mvOccupied->DirectionForward() :
-                mvOccupied->DirectionBackward() ) ) {
+                occupied->DirectionForward() :
+                occupied->DirectionBackward() ) ) {
             // sanity check for potential endless loop
             break;
         }
     }
     // potentially restore 'fast forward' setting
     if( currentdirection > 0 && true == fastforward ) {
-        mvOccupied->DirectionForward();
+        occupied->DirectionForward();
     }
 }
 
@@ -665,12 +665,12 @@ void TController::ControllingSet()
         // a driver of no vehicle has nothing to control
         return;
     }
-    mvOccupied = pVehicle->MoverParameters; // domyślny skrót do obiektu parametrów
-	BrakeSystem = mvOccupied->BrakeSystem; // domyślny sposób hamowania
-    mvControlling = pVehicle->FindPowered()->MoverParameters; // poszukiwanie członu sterowanego
+    occupied = pVehicle->physics; // domyślny skrót do obiektu parametrów
+	BrakeSystem = occupied->BrakeSystem; // domyślny sposób hamowania
+    mvControlling = pVehicle->FindPowered()->physics; // poszukiwanie członu sterowanego
     {
         auto *lookup { pVehicle->FindPantographCarrier() };
-        mvPantographUnit = lookup != nullptr ? lookup->MoverParameters : mvControlling;
+        pantographUnit = lookup != nullptr ? lookup->physics : mvControlling;
     }
     BrakeSystem = consist_brake_system();
 };
@@ -680,30 +680,30 @@ TController::determine_consist_state() {
     // ABu-160305 testowanie gotowości do jazdy
     // Ra: przeniesione z DynObj, skład użytkownika też jest testowany, żeby mu przekazać, że ma odhamować
 
-	if (mvOccupied->CabActive == 0 && mvOccupied->Power24vIsAvailable)
+	if (occupied->CabActive == 0 && occupied->Power24vIsAvailable)
 	{
 		cue_action( driver_hint::cabactivation );
 	}
-	else if (!mvOccupied->AutomaticCabActivation
-			 && ( mvOccupied->CabActive == -mvOccupied->CabOccupied || !mvOccupied->CabMaster || !mvOccupied->Power24vIsAvailable ) )
+	else if (!occupied->AutomaticCabActivation
+			 && ( occupied->CabActive == -occupied->CabOccupied || !occupied->CabMaster || !occupied->Power24vIsAvailable ) )
 	{
 		cue_action( driver_hint::cabdeactivation );
 	}
 
-	int index = double(BrakeAccTableSize) * (mvOccupied->Vel / mvOccupied->Vmax);
+	int index = double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax);
 	index = std::min(BrakeAccTableSize, std::max(1, index));
 	fBrake_a0[0] = fBrake_a0[index];
 	fBrake_a1[0] = fBrake_a1[index];
 
 	if (is_emu() || is_dmu()) {
-		auto Coeff = std::clamp( mvOccupied->Vel*0.015 , 0.5 , 1.0);
+		auto Coeff = std::clamp( occupied->Vel*0.015 , 0.5 , 1.0);
 		fAccThreshold = fNominalAccThreshold * Coeff - fBrake_a0[BrakeAccTableSize] * (1.0 - Coeff);
 	}
 
     Ready = true; // wstępnie gotowy
     fReady = 0.0; // założenie, że odhamowany
-    IsConsistBraked = mvOccupied->BrakeSystem == TBrakeSystem::ElectroPneumatic && false == ForcePNBrake ? mvOccupied->BrakePress > 2.0 :
-	                                                                                                       mvOccupied->PipePress < std::max(3.9, mvOccupied->BrakePressureActual.PipePressureVal) + 0.1;
+    IsConsistBraked = occupied->BrakeSystem == TBrakeSystem::ElectroPneumatic && false == ForcePNBrake ? occupied->BrakePress > 2.0 :
+	                                                                                                       occupied->PipePress < std::max(3.9, occupied->BrakePressureActual.PipePressureVal) + 0.1;
     fAccGravity = 0.0; // przyspieszenie wynikające z pochylenia
     IsAnyCouplerStretched = false;
     IsAnyDoorOnlyOpen[ VehicleSide::right ] = IsAnyDoorOnlyOpen[ VehicleSide::left ] = false;
@@ -722,7 +722,7 @@ TController::determine_consist_state() {
     auto chargelevel { std::numeric_limits<double>::max() }; // the lowest pipe or auxiliary reservoir pressure of a working brake
     while (p)
     { // sprawdzenie odhamowania wszystkich połączonych pojazdów
-        auto *vehicle { p->MoverParameters };
+        auto *vehicle { p->physics };
         auto const bp { std::max( 0.0, vehicle->BrakePress - ( vehicle->SpeedCtrlUnit.Parking ? vehicle->MaxBrakePress[ 0 ] * vehicle->StopBrakeDecc : 0.0 ) ) };
         momentum += vehicle->TotalMass * vehicle->V * ( p->DirectionGet() == iDirection ? 1 : -1 );
         mostapplied = std::max( bp, mostapplied );
@@ -749,9 +749,9 @@ TController::determine_consist_state() {
         }
         if( wasready ) {
             // Ra: odluźnianie przeładowanych lokomotyw, ciągniętych na zimno - prowizorka...
-            if( bp >= 0.4 && (AIControllFlag || Global.AITrainman && mvOccupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
+            if( bp >= 0.4 && (AIControllFlag || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
 			    && false == TestFlag(vehicle->Hamulec->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->PipePress - mvOccupied->Handle->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
+			    && vehicle->PipePress - occupied->Handle->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
 			    && vehicle->Hamulec->GetCRP() > vehicle->PipePress + 0.12 ) { // wg UIC określone sztywno na 0.04
 				// za dużo w zbiorniku
 				// indywidualne luzowanko
@@ -778,7 +778,7 @@ TController::determine_consist_state() {
             || vehicle->Couplers[VehicleEnd::rear].stretch_duration > 0.0;
         // check door state
         {
-			auto const switchsides{ p->DirectionGet() != (iDirection == 0 ? mvOccupied->CabOccupied : iDirection) };
+			auto const switchsides{ p->DirectionGet() != (iDirection == 0 ? occupied->CabOccupied : iDirection) };
             auto const &rightdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::left : VehicleSide::right ) ] };
             auto const &leftdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::right : VehicleSide::left ) ] };
             if( vehicle->Doors.close_control != control_t::autonomous ) {
@@ -821,7 +821,7 @@ TController::determine_consist_state() {
     pVehicle->for_each(
         Coupling::control,
         [this, &islocalconverterswitchoff]( TDynamicObject * Vehicle ) {
-            auto const *vehicle { Vehicle->MoverParameters };
+            auto const *vehicle { Vehicle->physics };
             islocalconverterswitchoff |= vehicle->LineContactorsHeldByLocalConverterSwitch();
             IsAnyConverterOverloadRelayOpen |= vehicle->ConvOvldFlag;
             IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag;
@@ -840,11 +840,11 @@ TController::determine_consist_state() {
     fAccGravity /= fMass;
     {
         auto absaccs { fAccGravity }; // Ra 2014-03: jesli skład stoi, to działa na niego składowa styczna grawitacji
-        if( mvOccupied->Vel > EU07_AI_NOMOVEMENT ) {
+        if( occupied->Vel > EU07_AI_NOMOVEMENT ) {
             absaccs = 0;
             auto *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
             while( d ) {
-                absaccs += d->MoverParameters->TotalMass * d->MoverParameters->AccS * ( d->DirectionGet() == iDirection ? 1 : -1 );
+                absaccs += d->physics->TotalMass * d->physics->AccS * ( d->DirectionGet() == iDirection ? 1 : -1 );
                 d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
             }
             absaccs *= iDirection >= 0 ? 1 : -1;
@@ -873,7 +873,7 @@ TController::determine_consist_state() {
     // reservoirs refill as the brake releases, and waiting for the last tenths of a bar there only delays the train and
     // those behind it.
     // and only the pneumatic brake: multiple units with the electro-pneumatic one start as before
-    if( mvOccupied->Vel > 1.0 ) {
+    if( occupied->Vel > 1.0 ) {
         // the start is made. a shunting engine coupling wagons moves at a walking pace: a higher speed would leave its
         // every start the first, waiting for each cut of wagons placed cold to charge
         bBrakeChargeStart = false;
@@ -882,7 +882,7 @@ TController::determine_consist_state() {
     }
     auto const chargeable {
         ( BrakeSystem == TBrakeSystem::Pneumatic )
-     && ( mvOccupied->Vel < EU07_AI_NOMOVEMENT )
+     && ( occupied->Vel < EU07_AI_NOMOVEMENT )
      && ( chargelevel < std::numeric_limits<double>::max() ) };
     if( chargeable && ( chargelevel < brake_charge::empty_level ) ) {
         bBrakeChargeStart = true;
@@ -896,22 +896,22 @@ TController::determine_consist_state() {
             AIControllFlag ?
                 BrakeCtrlPosition > 0.0 :
                 // a human driver's handle, which BrakeCtrlPosition doesn't follow
-                mvOccupied->fBrakeCtrlPos > mvOccupied->Handle->GetPos( bh_RP ) + 0.2 };
+                occupied->fBrakeCtrlPos > occupied->Handle->GetPos( bh_RP ) + 0.2 };
         auto const reference {
-            brake_charge::reference( mvOccupied->PipePress, std::min( mvOccupied->Handle->GetRP(), 5.0 ), trainbrakeapplied ) };
+            brake_charge::reference( occupied->PipePress, std::min( occupied->Handle->GetRP(), 5.0 ), trainbrakeapplied ) };
         // air to charge with: the engine prepared, the main reservoir above what the pipe charges to, and the driver's
         // brake valve feeding the pipe at the head of the train. a train still being prepared from cold can't charge,
         // nor one whose pipe is locked (unlocked by control_releaser()): it waits without that counting as a stall, held
         // by its brakes as it can't release them either
         auto const supplied {
             iEngineActive
-         && ( std::max( mvControlling->Compressor, mvOccupied->Compressor ) > reference )
-         && ( mvOccupied->PipePress >= reference - brake_charge::margin ) };
+         && ( std::max( mvControlling->Compressor, occupied->Compressor ) > reference )
+         && ( occupied->PipePress >= reference - brake_charge::margin ) };
         auto const wasstalled { BrakeCharge.stalled };
         IsConsistCharged = brake_charge::charged( BrakeCharge, chargelevel, reference, ElapsedTime, supplied );
         if( BrakeCharge.stalled && ( false == wasstalled ) ) {
             WriteLog(
-                "AI: " + mvOccupied->Name + " stopped charging its brakes at " + to_string( chargelevel, 2 )
+                "AI: " + occupied->Name + " stopped charging its brakes at " + to_string( chargelevel, 2 )
                 + " bar of " + to_string( reference, 2 ) + ", starting all the same" );
         }
         if( false == IsConsistCharged ) {
@@ -930,7 +930,7 @@ TController::determine_consist_state() {
     }
     auto const departblocked {
         AIControllFlag
-     && mvOccupied->Vel < EU07_AI_NOMOVEMENT
+     && occupied->Vel < EU07_AI_NOMOVEMENT
      && VelDesired > 0.0
      && ( false == Ready || fReady > 0.4 ) };
     if( false == departblocked ) {
@@ -945,7 +945,7 @@ TController::determine_consist_state() {
     while( true == Ready
         && p != nullptr ) {
 
-        auto const *vehicle { p->MoverParameters };
+        auto const *vehicle { p->physics };
 
         if( has_diesel_engine() ) {
 

@@ -37,7 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "editor/editorTerrainStreamer.hpp"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 
 #include <format>
 
@@ -47,7 +47,7 @@ namespace {
 
 double vehicle_length( std::string const &Folder, std::string const &Type ) {
 
-    TMoverParameters probe( 0.0, Type, Type, 0 );
+    physics::Vehicle probe( 0.0, Type, Type, 0 );
     return probe.LoadFIZ( paths::dynamic + Folder + "/" ) ? probe.Dim.L : 0.0;
 }
 
@@ -579,7 +579,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             ErrorLog( "Bad scenario: duplicate vehicle name \"" + vehicle->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
 
-        if( vehicle->MoverParameters->CategoryFlag == 1 // trains only
+        if( vehicle->physics->CategoryFlag == 1 // trains only
          && ( (vehicle->LightList(VehicleEnd::front) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0
            || (vehicle->LightList(VehicleEnd::rear) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0 ) ) {
             simulation::Lights.insert( vehicle );
@@ -1692,7 +1692,7 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         }
         // automatically establish permanent connections for couplers which specify them in their definitions
         if( coupling != 0
-         && vehicle->MoverParameters->Couplers[(offset == -1.0 ? VehicleEnd::front : VehicleEnd::rear)].AllowedFlag & Coupling::permanent ) {
+         && vehicle->physics->Couplers[(offset == -1.0 ? VehicleEnd::front : VehicleEnd::rear)].AllowedFlag & Coupling::permanent ) {
             coupling = ( CouplingSet::FromBits( coupling ) | Coupling::permanent ).Bits();
         }
         if( true == Scratchpad.trainset.is_open ) {

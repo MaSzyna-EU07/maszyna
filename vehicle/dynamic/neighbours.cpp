@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -165,7 +165,7 @@ void TDynamicObject::ABuBogies()
 { // Obracanie wozkow na zakretach. Na razie
     // uwzględnia tylko zakręty,
     // bez zadnych gorek i innych przeszkod.
-    if( smBogie[ 0 ] != nullptr && smBogie[ 1 ] != nullptr && MoverParameters->OffTrack.active() ) {
+    if( smBogie[ 0 ] != nullptr && smBogie[ 1 ] != nullptr && physics->OffTrack.active() ) {
         // off the track the bogies stay straight under the body, they don't follow the track any more
         bogieRot[ 0 ] = glm::vec3 { 0.f };
         bogieRot[ 1 ] = glm::vec3 { 0.f };
@@ -252,12 +252,12 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
 
         if( dynamic == this ) { continue; } // szukający się nie liczy
         // physics.derailment new: one of the two off the track beside the other one, they don't meet
-        if( InLine && ( MoverParameters->OffTrack.active() || dynamic->MoverParameters->OffTrack.active() ) && false == in_line_with( *dynamic ) ) {
+        if( InLine && ( physics->OffTrack.active() || dynamic->physics->OffTrack.active() ) && false == in_line_with( *dynamic ) ) {
             continue;
         }
 /*
-        if( ( ( dynamic == PrevConnected ) && ( MoverParameters->Couplers[ TMoverParameters::side::front ].CouplingFlag != Coupling::none ) )
-         || ( ( dynamic == NextConnected ) && ( MoverParameters->Couplers[ TMoverParameters::side::rear  ].CouplingFlag != Coupling::none ) )  ){
+        if( ( ( dynamic == PrevConnected ) && ( physics->Couplers[ physics::Vehicle::side::front ].CouplingFlag != Coupling::none ) )
+         || ( ( dynamic == NextConnected ) && ( physics->Couplers[ physics::Vehicle::side::rear  ].CouplingFlag != Coupling::none ) )  ){
             // stop-gap check to prevent 'detection' of attached vehicles
             // which seems to be a side-effect of inaccurate location calculation in 'simple' mode?
             // TODO: investigate actual cause
@@ -293,12 +293,12 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
             double relativeoffset; // wzajemna odległość poprzeczna
             if( Foundcoupler != Mycoupler ) {
                 // facing the same direction
-                relativeoffset = std::abs( MoverParameters->OffsetTrackH - dynamic->MoverParameters->OffsetTrackH );
+                relativeoffset = std::abs( physics->OffsetTrackH - dynamic->physics->OffsetTrackH );
             }
             else {
-                relativeoffset = std::abs( MoverParameters->OffsetTrackH + dynamic->MoverParameters->OffsetTrackH );
+                relativeoffset = std::abs( physics->OffsetTrackH + dynamic->physics->OffsetTrackH );
             }
-            if( relativeoffset + relativeoffset > MoverParameters->Dim.W + dynamic->MoverParameters->Dim.W ) {
+            if( relativeoffset + relativeoffset > physics->Dim.W + dynamic->physics->Dim.W ) {
                 // odległość większa od połowy sumy szerokości - kolizji nie będzie
                 continue;
             }

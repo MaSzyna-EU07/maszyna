@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -153,7 +153,7 @@ void TController::SetProximityVelocity( double dist, double vel, glm::dvec3 cons
       dist-=10.0;
      };
      if (dist<0.0) dist=0.0;
-     if ((vel<0)?true:dist>0.1*(MoverParameters->Vel*MoverParameters->Vel-vel*vel)+50)
+     if ((vel<0)?true:dist>0.1*(physics->Vel*physics->Vel-vel*vel)+50)
      {//jeśli jest dalej od umownej drogi hamowania
     */
     PutCommand( "SetProximityVelocity", dist, vel, pos );
@@ -249,7 +249,7 @@ TCommandType TController::BackwardScan( double const Range )
             // ruszać stop trzeba powtarzać, bo inaczej zatrąbi i pojedzie sam
 #if LOGBACKSCAN
             if (scandist > fMinProximityDist &&
-                mvOccupied->Vel > EU07_AI_NOMOVEMENT && false == OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt))
+                occupied->Vel > EU07_AI_NOMOVEMENT && false == OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt))
             {
                 WriteLog(edir);
             }
@@ -268,12 +268,12 @@ TCommandType TController::BackwardScan( double const Range )
 		// jeśli powyżej było SetVelocity 0 0, to dociągamy pod S1
 		/*
 		            if ((scandist > fMinProximityDist) &&
-		                ((mvOccupied->Vel > EU07_AI_NOMOVEMENT) || (scanvel == 0.0)))
+		                ((occupied->Vel > EU07_AI_NOMOVEMENT) || (scanvel == 0.0)))
 		            {
 		                // jeśli tarcza jest daleko, to:
 		                //- jesli pojazd jedzie, to informujemy o zmianie prędkości
 		                //- jeśli stoi, to z własnej inicjatywy może podjechać pod zamkniętą tarczę
-		                if (mvOccupied->Vel > EU07_AI_NOMOVEMENT) // tylko jeśli jedzie
+		                if (occupied->Vel > EU07_AI_NOMOVEMENT) // tylko jeśli jedzie
 		                { // Mechanik->PutCommand("SetProximityVelocity",scandist,scanvel,sl);
 		#if LOGBACKSCAN
 		                  // WriteLog(edir+"SetProximityVelocity "+AnsiString(scandist)+"
@@ -292,7 +292,7 @@ TCommandType TController::BackwardScan( double const Range )
 		            {
 		                // ustawiamy prędkość tylko wtedy, gdy ma ruszyć, albo stanąć albo ma stać pod
 		                // tarczą stop trzeba powtarzać, bo inaczej zatrąbi i pojedzie sam if
-		                // ((MoverParameters->Vel==0.0)||(scanvel==0.0)) //jeśli jedzie lub ma stanąć/stać
+		                // ((physics->Vel==0.0)||(scanvel==0.0)) //jeśli jedzie lub ma stanąć/stać
 		                { // nie dostanie komendy jeśli jedzie i ma jechać
 		                  // PutCommand("ShuntVelocity",scanvel,e->Params[9].asMemCell->Value2(),&sl,stopSem);
 		#if LOGBACKSCAN
@@ -373,12 +373,12 @@ TController::scan_obstacles( double const Range ) {
     // HACK: vehicle order in the consist is based on intended travel direction
     // if our actual travel direction doesn't match that, we should be scanning from the other end of the consist
     // we cast to int to avoid getting confused by microstutters
-    auto *frontvehicle { pVehicles[ ( static_cast<int>( mvOccupied->V ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
+    auto *frontvehicle { pVehicles[ ( static_cast<int>( occupied->V ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
 
     int routescandirection;
     // for moving vehicle determine heading from velocity; for standing fall back on the set direction
-    if( std::abs(frontvehicle->MoverParameters->V) > 0.5 ? // ignore potential micro-stutters in oposite direction during "almost stop"
-	        frontvehicle->MoverParameters->V > 0.0 :
+    if( std::abs(frontvehicle->physics->V) > 0.5 ? // ignore potential micro-stutters in oposite direction during "almost stop"
+	        frontvehicle->physics->V > 0.0 :
 	        pVehicle->DirectionGet() == frontvehicle->DirectionGet() ? iDirection >= 0 : iDirection <= 0 ) {
         // towards coupler 0
         routescandirection = NumberOf( VehicleEnd::front );
@@ -388,7 +388,7 @@ TController::scan_obstacles( double const Range ) {
         routescandirection = NumberOf( VehicleEnd::rear );
     }
 /*
-    if( pVehicle->MoverParameters->CabOccupied < 0 ) {
+    if( pVehicle->physics->CabOccupied < 0 ) {
         // flip the scan direction in the rear cab
         routescandirection ^= routescandirection;
     }
@@ -405,7 +405,7 @@ TController::scan_obstacles( double const Range ) {
 
         if( Obstacle.distance < ( is_car() ? 50 : 100 ) ) {
             // at short distances (re)calculate range between couplers directly
-            Obstacle.distance = TMoverParameters::CouplerDist( frontvehicle->MoverParameters, Obstacle.vehicle->MoverParameters );
+            Obstacle.distance = physics::Vehicle::CouplerDist( frontvehicle->physics, Obstacle.vehicle->physics );
         }
     }
 }
@@ -446,7 +446,7 @@ TController::check_route_ahead( double const Range ) {
         break;
     }
     case TCommandType::cm_Command: { // komenda z komórki
-        if( OrderCurrentGet().Without(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank).Empty() && mvOccupied->Vel < 0.1 ) {
+        if( OrderCurrentGet().Without(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank).Empty() && occupied->Vel < 0.1 ) {
             // jedzie w dowolnym trybie albo Wait_for_orders
 			// dopiero jak stanie
 			/*

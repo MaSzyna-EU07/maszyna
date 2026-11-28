@@ -2,7 +2,7 @@
 # File structure
 | Directory| Description|
 |--|--|
-| physics/ | Vehicle physics: the mover, brakes, couplers, collisions, derailment |
+| physics/ | Vehicle physics: the physics, brakes, couplers, collisions, derailment |
 | gl/ |  OpenGL Abstraction Layer|
 | network/ |  Multiplayer Support
 | launcher/ |  Scenario/Vehicle Selection (built in starter)|

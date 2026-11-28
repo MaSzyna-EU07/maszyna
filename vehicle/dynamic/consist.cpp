@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -68,7 +68,7 @@ TDynamicObject * TDynamicObject::FirstFind(int &coupler_nr, CouplingSet const cf
     {
         if (!temp)
             return nullptr; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-        if (false == temp->MoverParameters->Couplers[coupler_nr].CouplingFlag.HasAll(cf))
+        if (false == temp->physics->Couplers[coupler_nr].CouplingFlag.HasAll(cf))
             return temp; // nic nie ma już dalej podłączone sprzęgiem cf
         if (EndOf(coupler_nr) == VehicleEnd::front)
         { // jeżeli szukamy od sprzęgu 0
@@ -109,9 +109,9 @@ float TDynamicObject::GetEPP()
     {
         if (!temp)
             break; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-        eq += temp->MoverParameters->PipePress * temp->MoverParameters->Dim.L;
-        am += temp->MoverParameters->Dim.L;
-        if ((temp->MoverParameters->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
+        eq += temp->physics->PipePress * temp->physics->Dim.L;
+        am += temp->physics->Dim.L;
+        if ((temp->physics->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
             break; // nic nie ma już dalej podłączone
         if (coupler_nr == 0)
         { // jeżeli szukamy od sprzęgu 0
@@ -143,9 +143,9 @@ float TDynamicObject::GetEPP()
     {
         if (!temp)
             break; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-        eq += temp->MoverParameters->PipePress * temp->MoverParameters->Dim.L;
-        am += temp->MoverParameters->Dim.L;
-        if ((temp->MoverParameters->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
+        eq += temp->physics->PipePress * temp->physics->Dim.L;
+        am += temp->physics->Dim.L;
+        if ((temp->physics->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
             break; // nic nie ma już dalej podłączone
         if (coupler_nr == 0)
         { // jeżeli szukamy od sprzęgu 0
@@ -170,8 +170,8 @@ float TDynamicObject::GetEPP()
                 break; // jeśli jednak z tyłu nic nie ma
         }
     }
-    eq -= MoverParameters->PipePress * MoverParameters->Dim.L;
-    am -= MoverParameters->Dim.L;
+    eq -= physics->PipePress * physics->Dim.L;
+    am -= physics->Dim.L;
     return eq / am;
 };
 
@@ -209,13 +209,13 @@ int TDynamicObject::DirectionSet(int d)
 
 // wskaźnik na poprzedni, nawet wirtualny
 TDynamicObject * TDynamicObject::PrevAny() const {
-    return MoverParameters->Neighbours[ iDirection ^ 1 ].vehicle;
+    return physics->Neighbours[ iDirection ^ 1 ].vehicle;
 }
 TDynamicObject * TDynamicObject::Prev(CouplingSet const couplings) const {
-	return MoverParameters->Couplers[iDirection ^ 1].CouplingFlag.HasAny(couplings) ? MoverParameters->Neighbours[iDirection ^ 1].vehicle : nullptr;// gdy sprzęg wirtualny, to jakby nic nie było
+	return physics->Couplers[iDirection ^ 1].CouplingFlag.HasAny(couplings) ? physics->Neighbours[iDirection ^ 1].vehicle : nullptr;// gdy sprzęg wirtualny, to jakby nic nie było
 }
 TDynamicObject * TDynamicObject::Next(CouplingSet const couplings) const {
-	return MoverParameters->Couplers[iDirection].CouplingFlag.HasAny(couplings) ? MoverParameters->Neighbours[iDirection].vehicle : nullptr;// gdy sprzęg wirtualny, to jakby nic nie było
+	return physics->Couplers[iDirection].CouplingFlag.HasAny(couplings) ? physics->Neighbours[iDirection].vehicle : nullptr;// gdy sprzęg wirtualny, to jakby nic nie było
 }
 
 // checks whether there's unbroken connection of specified type to specified vehicle
@@ -253,11 +253,11 @@ TDynamicObject *
 TDynamicObject::Neighbour(int &dir) {
 
     auto *neighbour { (
-        MoverParameters->Couplers[ dir ].CouplingFlag != Coupling::none ?
-            MoverParameters->Neighbours[ dir ].vehicle :
+        physics->Couplers[ dir ].CouplingFlag != Coupling::none ?
+            physics->Neighbours[ dir ].vehicle :
             nullptr ) };
     // nowa wartość
-    dir = 1 - MoverParameters->Neighbours[ dir ].vehicle_end;
+    dir = 1 - physics->Neighbours[ dir ].vehicle_end;
 
     return neighbour;
 };
@@ -268,22 +268,22 @@ TDynamicObject::update_neighbours() {
 
     for (auto const end : VehicleEnds) {
 
-        auto &neighbour { MoverParameters->Neighbours[ end ] };
-        auto const &coupler { MoverParameters->Couplers[ end ] };
+        auto &neighbour { physics->Neighbours[ end ] };
+        auto const &coupler { physics->Couplers[ end ] };
 
         if( coupler.Connected != nullptr
          && neighbour.vehicle != nullptr ) {
             // physical connection with another vehicle locks down collision source on this end
 //            neighbour.vehicle = coupler.Connected;
 //            neighbour.vehicle_end = coupler.ConnectedNr;
-            neighbour.distance = TMoverParameters::CouplerDist( MoverParameters, coupler.Connected );
-            if( MoverParameters->OffTrack.active() || neighbour.vehicle->MoverParameters->OffTrack.active() ) {
+            neighbour.distance = physics::Vehicle::CouplerDist( physics, coupler.Connected );
+            if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
                 // physics.derailment new: off the track the bodies turn against each other, the ends meet where they are
                 // (the distance between the middles less the half lengths would press the buffers of a bent pair)
                 neighbour.distance = off_track_gap( end );
             }
             // take into account potential adapters attached to the couplers
-            auto const &othercoupler { neighbour.vehicle->MoverParameters->Couplers[ neighbour.vehicle_end ] };
+            auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
             neighbour.distance -= coupler.adapter_length;
             neighbour.distance -= othercoupler.adapter_length;
         }
@@ -292,7 +292,7 @@ TDynamicObject::update_neighbours() {
             // NOTE: we perform a new scan on each update to ensure we always locate the nearest potential source
             neighbour = neighbour_data();
             // 10m ~= 140 km/h at 4 fps + safety margin, potential distance between outer axles of involved vehicles
-            auto const scanrange { std::max( 10.0, std::abs( MoverParameters->V ) ) + 40.0 };
+            auto const scanrange { std::max( 10.0, std::abs( physics->V ) ) + 40.0 };
             // physics.derailment new: a vehicle off the track beside the other one doesn't run into it, the scan goes on
             // past it to the vehicles beyond
             auto const lookup { find_vehicle( NumberOf( end ), scanrange, true ) };
@@ -304,15 +304,15 @@ TDynamicObject::update_neighbours() {
             neighbour.distance = std::get<double>( lookup );
 
             if( neighbour.vehicle
-             && neighbour.distance < (neighbour.vehicle->MoverParameters->CategoryFlag == 2 ? 50 : 100) ) {
+             && neighbour.distance < (neighbour.vehicle->physics->CategoryFlag == 2 ? 50 : 100) ) {
                 // at short distances (re)calculate range between couplers directly
-                neighbour.distance = TMoverParameters::CouplerDist( MoverParameters, neighbour.vehicle->MoverParameters );
-                if( MoverParameters->OffTrack.active() || neighbour.vehicle->MoverParameters->OffTrack.active() ) {
+                neighbour.distance = physics::Vehicle::CouplerDist( physics, neighbour.vehicle->physics );
+                if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
                     // physics.derailment new: the ends where they are, as for a coupled pair
                     neighbour.distance = off_track_gap( end );
                 }
                 // take into account potential adapters attached to the couplers
-                auto const &othercoupler { neighbour.vehicle->MoverParameters->Couplers[ neighbour.vehicle_end ] };
+                auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
                 neighbour.distance -= coupler.adapter_length;
                 neighbour.distance -= othercoupler.adapter_length;
             }
@@ -325,7 +325,7 @@ TDynamicObject::in_line_with( TDynamicObject const &Other ) const {
 
     // the middle of the other one off the axis of this one, and this one off the axis of the other one, by less than
     // the half widths of both: their ends can meet
-    auto const reach { 0.5 * ( MoverParameters->Dim.W + Other.MoverParameters->Dim.W ) };
+    auto const reach { 0.5 * ( physics->Dim.W + Other.physics->Dim.W ) };
     auto const apart { Other.vPosition - vPosition };
     return std::abs( glm::dot( apart, vLeft ) ) < reach && std::abs( glm::dot( apart, Other.vLeft ) ) < reach;
 }
@@ -400,8 +400,8 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
 
     if( foundobject == nullptr ) { return {}; }
 /*
-    auto const *vehicle { MoverParameters };
-    auto const *foundvehicle { foundobject->MoverParameters };
+    auto const *vehicle { physics };
+    auto const *foundvehicle { foundobject->physics };
     if( ( false == TestFlag( track->iCategoryFlag, 1 ) )
      && ( distance > 50.0 ) ) {
         // Ra: jeśli dwa samochody się mijają na odcinku przed zawrotką, to odległość między nimi nie może być liczona w linii prostej!
@@ -411,7 +411,7 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     else if( distance < 100.0 ) {
         // at short distances start to calculate range between couplers directly
         // odległość do najbliższego pojazdu w linii prostej
-        distance = TMoverParameters::CouplerDist( vehicle, foundvehicle );
+        distance = physics::Vehicle::CouplerDist( vehicle, foundvehicle );
     }
 */
     return { foundobject, foundcoupler, distance, true };
@@ -428,7 +428,7 @@ TDynamicObject * TDynamicObject::FindPowered()
     // problematyczna może być kwestia wybranej kabiny (w silnikowym...)
     // jeśli silnikowy będzie zapięty odwrotnie (tzn. -1), to i tak powinno jeździć dobrze
     // również hamowanie wykonuje się zaworem w członie, a nie w silnikowym...
-    auto const coupling { MoverParameters->is_multiple_unit() ?
+    auto const coupling { physics->is_multiple_unit() ?
             Coupling::permanent :
             Coupling::control };
 
@@ -436,7 +436,7 @@ TDynamicObject * TDynamicObject::FindPowered()
         find_vehicle(
             coupling,
             []( TDynamicObject * vehicle ) {
-                return vehicle->MoverParameters->Power > 1.0; } ) };
+                return vehicle->physics->Power > 1.0; } ) };
 
     return lookup != nullptr ? lookup : this; // always return valid vehicle for backward compatibility
 }
@@ -452,7 +452,7 @@ TDynamicObject::FindPantographCarrier() {
             find_vehicle(
                 coupling,
                 []( TDynamicObject * vehicle ) {
-                    return vehicle->MoverParameters->EnginePowerSource.SourceType == TPowerSource::CurrentCollector && vehicle->MoverParameters->EnginePowerSource.CollectorParameters.CollectorsNo > 0; } );
+                    return vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector && vehicle->physics->EnginePowerSource.CollectorParameters.CollectorsNo > 0; } );
         if( result != nullptr ) {
             return result;
         }
@@ -471,7 +471,7 @@ void TDynamicObject::ParamSet(int what, int into)
         // dla 8 różnych
         if (what & 1) // na razie mamy lewe oraz prawe, czyli używamy maskę 1=lewe,
             // 2=prawe, 3=wszystkie
-            if( MoverParameters->Doors.instances[VehicleSide::left].is_open )
+            if( physics->Doors.instances[VehicleSide::left].is_open )
             { // są otwarte
                 if (!into) // jeśli zamykanie
                 {
@@ -486,7 +486,7 @@ void TDynamicObject::ParamSet(int what, int into)
                 }
             }
         if (what & 2) // prawe działają niezależnie od lewych
-            if( MoverParameters->Doors.instances[VehicleSide::right].is_open )
+            if( physics->Doors.instances[VehicleSide::right].is_open )
             { // są otwarte
                 if (!into) // jeśli zamykanie
                 {
@@ -512,17 +512,17 @@ int TDynamicObject::RouteWish(TTrack *tr)
 };
 
 // the vehicles coupled at the ends, and the ends of theirs facing this one
-TDynamicObject *TDynamicObject::NextConnected() { return MoverParameters->Neighbours[ VehicleEnd::rear ].vehicle; }
-TDynamicObject *TDynamicObject::PrevConnected() { return MoverParameters->Neighbours[ VehicleEnd::front ].vehicle; }
-TDynamicObject *TDynamicObject::NextConnected() const { return MoverParameters->Neighbours[ VehicleEnd::rear ].vehicle; }
-TDynamicObject *TDynamicObject::PrevConnected() const { return MoverParameters->Neighbours[ VehicleEnd::front ].vehicle; }
-int TDynamicObject::NextConnectedNo() const { return MoverParameters->Neighbours[ VehicleEnd::rear ].vehicle_end; }
-int TDynamicObject::PrevConnectedNo() const { return MoverParameters->Neighbours[ VehicleEnd::front ].vehicle_end; }
+TDynamicObject *TDynamicObject::NextConnected() { return physics->Neighbours[ VehicleEnd::rear ].vehicle; }
+TDynamicObject *TDynamicObject::PrevConnected() { return physics->Neighbours[ VehicleEnd::front ].vehicle; }
+TDynamicObject *TDynamicObject::NextConnected() const { return physics->Neighbours[ VehicleEnd::rear ].vehicle; }
+TDynamicObject *TDynamicObject::PrevConnected() const { return physics->Neighbours[ VehicleEnd::front ].vehicle; }
+int TDynamicObject::NextConnectedNo() const { return physics->Neighbours[ VehicleEnd::rear ].vehicle_end; }
+int TDynamicObject::PrevConnectedNo() const { return physics->Neighbours[ VehicleEnd::front ].vehicle_end; }
 
-void TDynamicObject::SetdMoveLen( double dMoveLen ) { MoverParameters->dMoveLen = dMoveLen; }
-void TDynamicObject::ResetdMoveLen() { MoverParameters->dMoveLen = 0; }
-double TDynamicObject::GetdMoveLen() { return MoverParameters->dMoveLen; }
+void TDynamicObject::SetdMoveLen( double dMoveLen ) { physics->dMoveLen = dMoveLen; }
+void TDynamicObject::ResetdMoveLen() { physics->dMoveLen = 0; }
+double TDynamicObject::GetdMoveLen() { return physics->dMoveLen; }
 
-double TDynamicObject::GetVelocity() const { return MoverParameters->Vel; }
-double TDynamicObject::GetLength() const { return MoverParameters->Dim.L; }
-double TDynamicObject::GetWidth() const { return MoverParameters->Dim.W; }
+double TDynamicObject::GetVelocity() const { return physics->Vel; }
+double TDynamicObject::GetLength() const { return physics->Dim.L; }
+double TDynamicObject::GetWidth() const { return physics->Dim.W; }

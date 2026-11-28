@@ -140,7 +140,7 @@ public:
 // destructor
     ~TAnim();
 // methods
-	int TypeSet(int i, TMoverParameters currentMover, int fl = 0); // ustawienie typu
+	int TypeSet(int i, physics::Vehicle currentPhysics, int fl = 0); // ustawienie typu
 	    // members
     union
     {
@@ -220,7 +220,7 @@ public:
     std::string asTrack; // nazwa toru początkowego; wywalić?
     std::string asDestination; // dokąd pojazd ma być kierowany "(stacja):(tor)"
 	glm::dmat4 mMatrix; // macierz przekształcenia do renderowania modeli
-    TMoverParameters *MoverParameters; // parametry fizyki ruchu oraz przeliczanie
+    physics::Vehicle *physics; // parametry fizyki ruchu oraz przeliczanie
     TDynamicObject *NextConnected(); // pojazd podłączony od strony sprzęgu 1 (kabina -1)
     TDynamicObject *PrevConnected(); // pojazd podłączony od strony sprzęgu 0 (kabina 1)
     TDynamicObject *NextConnected() const; // pojazd podłączony od strony sprzęgu 1 (kabina -1)
@@ -476,21 +476,21 @@ private:
 		sound_source retarder { sound_placement::engine };
 
         void position( glm::vec3 const Location );
-		void render( TMoverParameters const &Vehicle, double const Deltatime );
+		void render( physics::Vehicle const &Vehicle, double const Deltatime );
     private:
         // the parts of render(), by subsystem
-        void renderPumpSounds( TMoverParameters const &Vehicle );
-        void renderIgnitionSounds( TMoverParameters const &Vehicle );
-        void renderEngineSounds( TMoverParameters const &Vehicle, double const Deltatime );
-        void renderTurboSound( TMoverParameters const &Vehicle, double const Deltatime );
-        void renderClutchSound( TMoverParameters const &Vehicle );
-        void renderRetarderSound( TMoverParameters const &Vehicle );
-        void renderTractionMotorSounds( TMoverParameters const &Vehicle, double const Deltatime );
-        void renderMotorBlowerSounds( TMoverParameters const &Vehicle );
-        void renderInverterSound( TMoverParameters const &Vehicle );
-        void renderFanSounds( TMoverParameters const &Vehicle );
-        void renderRelaySounds( TMoverParameters const &Vehicle );
-        void renderTransmissionSound( TMoverParameters const &Vehicle );
+        void renderPumpSounds( physics::Vehicle const &Vehicle );
+        void renderIgnitionSounds( physics::Vehicle const &Vehicle );
+        void renderEngineSounds( physics::Vehicle const &Vehicle, double const Deltatime );
+        void renderTurboSound( physics::Vehicle const &Vehicle, double const Deltatime );
+        void renderClutchSound( physics::Vehicle const &Vehicle );
+        void renderRetarderSound( physics::Vehicle const &Vehicle );
+        void renderTractionMotorSounds( physics::Vehicle const &Vehicle, double const Deltatime );
+        void renderMotorBlowerSounds( physics::Vehicle const &Vehicle );
+        void renderInverterSound( physics::Vehicle const &Vehicle );
+        void renderFanSounds( physics::Vehicle const &Vehicle );
+        void renderRelaySounds( physics::Vehicle const &Vehicle );
+        void renderTransmissionSound( physics::Vehicle const &Vehicle );
     };
     // single source per door (pair) on the centreline
     struct doorspeaker_sounds {
@@ -861,7 +861,7 @@ private:
     void renderWheelFlatSound();
     void renderCurveSound();
     void renderStartJoltSound();
-    void renderMoverEventSounds();
+    void renderPhysicsEventSounds();
     void renderCouplerSounds();
     void renderDerailmentSounds();
 public:
@@ -1142,7 +1142,7 @@ private:
     std::string m_overlappair;
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
-    std::vector<TMoverParameters *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
+    std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
     std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()
 };
 

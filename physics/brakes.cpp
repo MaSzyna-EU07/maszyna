@@ -15,7 +15,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 #include "stdafx.h"
 #include "physics/brakes.h"
 #include <typeinfo>
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/utilities.h"
 
 //---FUNKCJE OGOLNE---

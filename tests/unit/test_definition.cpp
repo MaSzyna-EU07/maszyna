@@ -59,7 +59,7 @@ TEST_CASE("definition: lines the loader skips or trims: comments, a hash anywher
 		}
 		crlf += c;
 	}
-	TMoverParameters wagon(0.0, "wagon", "test", 0);
+	physics::Vehicle wagon(0.0, "wagon", "test", 0);
 	REQUIRE(wagon.LoadFIZ_Text(crlf));
 	CHECK(wagon.Mass == doctest::Approx(42200.0));
 	CHECK(wagon.Vmax == doctest::Approx(120.0));

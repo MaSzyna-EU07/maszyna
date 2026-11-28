@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // the diesel engine: its revolutions, the gearbox, the clutch, the hydraulic transmission, its heat and pumps
 
 #include "stdafx.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
@@ -31,23 +31,23 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/drive.h"
 
 
-double TMoverParameters::EngineRPMRatio() const
+double physics::Vehicle::EngineRPMRatio() const
 {
 	return Drive().EngineRpmRatio(*this);
 }
 
-double TMoverParameters::EngineIdleRPM() const
+double physics::Vehicle::EngineIdleRPM() const
 {
 	return Drive().EngineIdleRpm(*this);
 }
 
-double TMoverParameters::EngineMaxRPM() const
+double physics::Vehicle::EngineMaxRPM() const
 {
 	return Drive().EngineMaxRpm(*this);
 }
 
 // water pump status check
-void TMoverParameters::WaterPumpCheck(double const /*Timestep*/)
+void physics::Vehicle::WaterPumpCheck(double const /*Timestep*/)
 {
 	// NOTE: breaker override with start type is sm42 specific hack, replace with ability to define the presence of the breaker
 	WaterPump.is_active = true == (Power24vIsAvailable || Power110vIsAvailable) && true == WaterPump.breaker && false == WaterPump.is_disabled &&
@@ -55,7 +55,7 @@ void TMoverParameters::WaterPumpCheck(double const /*Timestep*/)
 }
 
 // water heater status check
-void TMoverParameters::WaterHeaterCheck(double const /*Timestep*/)
+void physics::Vehicle::WaterHeaterCheck(double const /*Timestep*/)
 {
 
 	WaterHeater.is_active = false == WaterHeater.is_damaged && true == (Power24vIsAvailable || Power110vIsAvailable) && true == WaterHeater.is_enabled && true == WaterHeater.breaker &&
@@ -70,7 +70,7 @@ void TMoverParameters::WaterHeaterCheck(double const /*Timestep*/)
 }
 
 // fuel pump status update
-void TMoverParameters::FuelPumpCheck(double const /*Timestep*/)
+void physics::Vehicle::FuelPumpCheck(double const /*Timestep*/)
 {
 	using enum start_t;
 
@@ -82,7 +82,7 @@ void TMoverParameters::FuelPumpCheck(double const /*Timestep*/)
 }
 
 // oil pump status update
-void TMoverParameters::OilPumpCheck(double const Timestep)
+void physics::Vehicle::OilPumpCheck(double const Timestep)
 {
 
 	OilPump.is_active = true == (Power24vIsAvailable || Power110vIsAvailable) && false == Mains && false == OilPump.is_disabled &&
@@ -110,7 +110,7 @@ void TMoverParameters::OilPumpCheck(double const Timestep)
 }
 
 // water pump breaker state toggle
-bool TMoverParameters::WaterPumpBreakerSwitch(bool State, range_t const Notify)
+bool physics::Vehicle::WaterPumpBreakerSwitch(bool State, range_t const Notify)
 {
 	/*
 	    if( FuelPump.start_type == start::automatic ) {
@@ -131,7 +131,7 @@ bool TMoverParameters::WaterPumpBreakerSwitch(bool State, range_t const Notify)
 }
 
 // water pump state toggle
-bool TMoverParameters::WaterPumpSwitch(bool State, range_t const Notify)
+bool physics::Vehicle::WaterPumpSwitch(bool State, range_t const Notify)
 {
 
 	if (WaterPump.start_type == start_t::battery)
@@ -153,7 +153,7 @@ bool TMoverParameters::WaterPumpSwitch(bool State, range_t const Notify)
 }
 
 // water pump state toggle
-bool TMoverParameters::WaterPumpSwitchOff(bool State, range_t const Notify)
+bool physics::Vehicle::WaterPumpSwitchOff(bool State, range_t const Notify)
 {
 
 	if (WaterPump.start_type == start_t::battery)
@@ -175,7 +175,7 @@ bool TMoverParameters::WaterPumpSwitchOff(bool State, range_t const Notify)
 }
 
 // water heater breaker state toggle
-bool TMoverParameters::WaterHeaterBreakerSwitch(bool State, range_t const Notify)
+bool physics::Vehicle::WaterHeaterBreakerSwitch(bool State, range_t const Notify)
 {
 	/*
 	    if( FuelPump.start_type == start::automatic ) {
@@ -196,7 +196,7 @@ bool TMoverParameters::WaterHeaterBreakerSwitch(bool State, range_t const Notify
 }
 
 // water heater state toggle
-bool TMoverParameters::WaterHeaterSwitch(bool State, range_t const Notify)
+bool physics::Vehicle::WaterHeaterSwitch(bool State, range_t const Notify)
 {
 	/*
 	    if( FuelPump.start_type == start::automatic ) {
@@ -217,7 +217,7 @@ bool TMoverParameters::WaterHeaterSwitch(bool State, range_t const Notify)
 }
 
 // water circuits link state toggle
-bool TMoverParameters::WaterCircuitsLinkSwitch(bool State, range_t const Notify)
+bool physics::Vehicle::WaterCircuitsLinkSwitch(bool State, range_t const Notify)
 {
 
 	if (false == diesel.heat.auxiliary_water_circuit)
@@ -239,7 +239,7 @@ bool TMoverParameters::WaterCircuitsLinkSwitch(bool State, range_t const Notify)
 }
 
 // fuel pump state toggle
-bool TMoverParameters::FuelPumpSwitch(bool State, range_t const Notify)
+bool physics::Vehicle::FuelPumpSwitch(bool State, range_t const Notify)
 {
 
 	if (FuelPump.start_type == start_t::automatic)
@@ -260,7 +260,7 @@ bool TMoverParameters::FuelPumpSwitch(bool State, range_t const Notify)
 	return FuelPump.is_enabled != initialstate;
 }
 
-bool TMoverParameters::FuelPumpSwitchOff(bool State, range_t const Notify)
+bool physics::Vehicle::FuelPumpSwitchOff(bool State, range_t const Notify)
 {
 
 	if (FuelPump.start_type == start_t::automatic)
@@ -282,7 +282,7 @@ bool TMoverParameters::FuelPumpSwitchOff(bool State, range_t const Notify)
 }
 
 // oil pump state toggle
-bool TMoverParameters::OilPumpSwitch(bool State, range_t const Notify)
+bool physics::Vehicle::OilPumpSwitch(bool State, range_t const Notify)
 {
 
 	if (OilPump.start_type == start_t::automatic)
@@ -303,7 +303,7 @@ bool TMoverParameters::OilPumpSwitch(bool State, range_t const Notify)
 	return OilPump.is_enabled != initialstate;
 }
 
-bool TMoverParameters::OilPumpSwitchOff(bool State, range_t const Notify)
+bool physics::Vehicle::OilPumpSwitchOff(bool State, range_t const Notify)
 {
 
 	if (OilPump.start_type == start_t::automatic)
@@ -326,13 +326,13 @@ bool TMoverParameters::OilPumpSwitchOff(bool State, range_t const Notify)
 
 // the revolutions of the engine; returns those a diesel-electric engine aims at [1/s], 0 for the others.
 // for a diesel engine, the ratio of the transmission and the engine's moment
-double TMoverParameters::UpdateEngineRevolutions(double dt, double &dtrans, double &dmoment)
+double physics::Vehicle::UpdateEngineRevolutions(double dt, double &dtrans, double &dmoment)
 {
 	return Drive().UpdateEngineRevolutions(*this, dt, dtrans, dmoment);
 }
 
 // the revolutions a diesel-electric's engine aims at [1/s], by the controller and the heating; the fill shown by the smoke
-double TMoverParameters::DieselElectricTargetRevolutions()
+double physics::Vehicle::DieselElectricTargetRevolutions()
 {
 	double tmp;
 
@@ -351,7 +351,7 @@ double TMoverParameters::DieselElectricTargetRevolutions()
 	return tmp;
 }
 
-void TMoverParameters::DieselEngineTractionForce(double dt, double const dmoment, double const dtrans)
+void physics::Vehicle::DieselEngineTractionForce(double dt, double const dmoment, double const dtrans)
 {
 	Mw = dmoment * dtrans * Transmision.Efficiency; // dmoment i dtrans policzone przy okazji enginerotation
 	if (retarder.present && retarder.placement == 0)
@@ -362,7 +362,7 @@ void TMoverParameters::DieselEngineTractionForce(double dt, double const dmoment
 }
 
 // tmp: the revolutions the engine aims at [1/s], see UpdateEngineRevolutions()
-void TMoverParameters::DieselElectricTractionForce(double tmp)
+void physics::Vehicle::DieselElectricTractionForce(double tmp)
 {
 	double PosRatio;
 	//       tmpV:=V*CabActive*DirActive;
@@ -446,7 +446,7 @@ void TMoverParameters::DieselElectricTractionForce(double tmp)
 
 // the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller AnPos;
 // tmp, the power the generator gives
-void TMoverParameters::DieselElectricShuntForce(double const tmpV, double &tmp)
+void physics::Vehicle::DieselElectricShuntForce(double const tmpV, double &tmp)
 {
 	if (true == StLinFlag)
 	{
@@ -465,7 +465,7 @@ void TMoverParameters::DieselElectricShuntForce(double const tmpV, double &tmp)
 
 // the tractive force of a diesel-electric set by the integrated controller, at the speed tmpV; the generator's
 // voltage and current limits too. returns the power the generator gives
-double TMoverParameters::DieselElectricDigitalForce(double const tmpV, double &tempUmax, double &tempImax)
+double physics::Vehicle::DieselElectricDigitalForce(double const tmpV, double &tempUmax, double &tempImax)
 {
 	auto eimic_positive = std::max(0.0, eimic_real);
 	auto const rpmratio{EngineRPMRatio()};
@@ -481,7 +481,7 @@ double TMoverParameters::DieselElectricDigitalForce(double const tmpV, double &t
 
 // the tractive force of a diesel-electric at the speed tmpV: on the straight part of its characteristic under the speed
 // Vhyp gives at the power LinePower, at the share Ratio of it, on the hyperbola of the power HyperbolaPower over it
-double TMoverParameters::DieselElectricForce(double const tmpV, double const LinePower, double const Ratio, double const HyperbolaPower) const
+double physics::Vehicle::DieselElectricForce(double const tmpV, double const LinePower, double const Ratio, double const HyperbolaPower) const
 {
 	if (tmpV < Vhyp * LinePower / DElist[MainCtrlPosNo].GenPower)
 	{
@@ -494,7 +494,7 @@ double TMoverParameters::DieselElectricForce(double const tmpV, double const Lin
 }
 
 // in the shunting mode, the generator's power limited to tmp, the power the engine gives
-void TMoverParameters::DieselElectricShuntPower(double const tmp)
+void physics::Vehicle::DieselElectricShuntPower(double const tmp)
 {
 	EnginePower = EngineVoltage * Im / 1000.0;
 	if (EnginePower > tmp)
@@ -509,7 +509,7 @@ void TMoverParameters::DieselElectricShuntPower(double const tmp)
 }
 
 // the generator's current limited to tempImax and its voltage by its characteristic, under tempUmax and the power tmp
-void TMoverParameters::DieselElectricGenerator(double const tmp, double const tempUmax, double const tempImax)
+void physics::Vehicle::DieselElectricGenerator(double const tmp, double const tempUmax, double const tempImax)
 {
 	if (abs(Im) > tempImax)
 	{ // nie ma nadmiarowego, tylko Imax i zwarcie na pradnicy
@@ -555,7 +555,7 @@ void TMoverParameters::DieselElectricGenerator(double const tmp, double const te
 }
 
 // the current of a diesel-electric vehicle's traction motors giving the moment [N m] of one motor
-double TMoverParameters::dieselelectric_motor_current(double const Moment) const
+double physics::Vehicle::dieselelectric_motor_current(double const Moment) const
 {
 	// with MotorParam[ScndCtrlPos] do
 	if (abs(Moment) > motor_param(ScndCtrlPos).fi)
@@ -565,7 +565,7 @@ double TMoverParameters::dieselelectric_motor_current(double const Moment) const
 }
 
 // the effort of a diesel-electric vehicle's dynamic brake the driver asks for, 0..1
-double TMoverParameters::dieselelectric_dynamic_brake_demand() const
+double physics::Vehicle::dieselelectric_dynamic_brake_demand() const
 {
 	switch (DEDynamicBrake.source)
 	{
@@ -582,7 +582,7 @@ double TMoverParameters::dieselelectric_dynamic_brake_demand() const
 // (the current), above the speed where the resistors' power takes over, the power; under EDBrakeV1 it fades, down to
 // nothing at EDBrakeV0. a brake of direct current motors, whose force grows with the speed (the voltage they generate
 // into the resistors), fades from 0 to the speed of its whole force; an inverter's only at the stop
-double TMoverParameters::dieselelectric_dynamic_brake_limit() const
+double physics::Vehicle::dieselelectric_dynamic_brake_limit() const
 {
 	auto const &brake{DEDynamicBrake};
 	auto limit{brake.max_force};
@@ -605,7 +605,7 @@ double TMoverParameters::dieselelectric_dynamic_brake_limit() const
 // is the share of the most at the speed. the motors brake while the engine runs (it excites them, or keeps the
 // control of the inverters going), with the direction set, the overload relay closed, no power asked for and the
 // wheels rolling; otherwise there's no brake at once
-void TMoverParameters::update_dieselelectric_dynamic_brake(double const dt)
+void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 {
 	auto &brake{DEDynamicBrake};
 	auto const nopower{brake.source == diesel_electric_dynamic_brake::control::controller ? eimic_real <= 0.0 : IsMainCtrlNoPowerPos()};
@@ -630,7 +630,7 @@ void TMoverParameters::update_dieselelectric_dynamic_brake(double const dt)
 // work as generators into the resistors, the ammeter shows their current, the main generator gives nothing. near the
 // stop no more than what stops the vehicle within the step dt: with no fade (EDBrakeV0 = EDBrakeV1 = 0) the whole force
 // would turn round each time the speed crosses zero, and in FTrain it never lets the stop of ComputeMovement() catch it
-void TMoverParameters::apply_dieselelectric_dynamic_brake(double const dt)
+void physics::Vehicle::apply_dieselelectric_dynamic_brake(double const dt)
 {
 	auto const force{dt > 0.0 ? std::min(DEDynamicBrake.force, TotalMass * std::abs(V) / dt) : DEDynamicBrake.force};
 	Ft = V > 0.0 ? -force : V < 0.0 ? force : 0.0;
@@ -646,7 +646,7 @@ void TMoverParameters::apply_dieselelectric_dynamic_brake(double const dt)
 // Q: 20160715
 // Zmienia parametr do którego dąży sprzęgło
 // *************************************************************************************************
-bool TMoverParameters::dizel_EngageSwitch(double state)
+bool physics::Vehicle::dizel_EngageSwitch(double state)
 {
 	if (EngineType == TEngineType::DieselEngine && state <= 1 && state >= 0 && state != diesel.clutchState)
 	{
@@ -661,7 +661,7 @@ bool TMoverParameters::dizel_EngageSwitch(double state)
 // Q: 20160715
 // Zmienia parametr do którego dąży sprzęgło
 // *************************************************************************************************
-bool TMoverParameters::dizel_EngageChange(double dt)
+bool physics::Vehicle::dizel_EngageChange(double dt)
 {
 	double engagespeed = 0; // OK:boolean;
 	bool DEC;
@@ -695,7 +695,7 @@ bool TMoverParameters::dizel_EngageChange(double dt)
 // Q: 20160715
 // Automatyczna zmiana biegów gdy prędkość przekroczy widełki
 // *************************************************************************************************
-bool TMoverParameters::dizel_AutoGearCheck(void)
+bool physics::Vehicle::dizel_AutoGearCheck(void)
 {
 	auto OK{false};
 
@@ -718,7 +718,7 @@ bool TMoverParameters::dizel_AutoGearCheck(void)
 }
 
 // the automatic gearbox: a gear up over VelUp, down under VelDown, changed once the clutch is out; returns whether it acted
-bool TMoverParameters::dizel_GearShiftCheck(double const VelUp, double const VelDown)
+bool physics::Vehicle::dizel_GearShiftCheck(double const VelUp, double const VelDown)
 {
 	auto OK{false};
 	if (RList[MainCtrlPos].Mn == 0 && !torqueConverter.present)
@@ -746,7 +746,7 @@ bool TMoverParameters::dizel_GearShiftCheck(double const VelUp, double const Vel
 }
 
 // a gear up asked over VelUp, down under VelDown, where the gearbox shifts by itself; returns whether one is
-bool TMoverParameters::dizel_GearShiftRequest(double const VelUp, double const VelDown)
+bool physics::Vehicle::dizel_GearShiftRequest(double const VelUp, double const VelDown)
 {
 	auto OK{false};
 	if (motor_param(ScndCtrlActualPos).AutoSwitch && diesel.automaticGearShift == 0) // sprawdz czy zmienic biegi
@@ -774,7 +774,7 @@ bool TMoverParameters::dizel_GearShiftRequest(double const VelUp, double const V
 }
 
 // the pressure in the clutch's cylinder, by the controller's position or the integrated controller
-void TMoverParameters::dizel_ClutchCheck()
+void physics::Vehicle::dizel_ClutchCheck()
 {
 	if (EIMCtrlType > 0) // sterowanie komputerowe
 	{
@@ -791,7 +791,7 @@ void TMoverParameters::dizel_ClutchCheck()
 }
 
 // the clutch by the controller's position: half or fully in, fully over the speed of the full engagement
-void TMoverParameters::dizel_ClutchByController()
+void physics::Vehicle::dizel_ClutchByController()
 {
 	switch (RList[MainCtrlPos].Mn)
 	{
@@ -828,7 +828,7 @@ void TMoverParameters::dizel_ClutchByController()
 }
 
 // the clutch of the integrated controller: in with the converter filled or the power asked, half in for the retarder
-void TMoverParameters::dizel_ClutchByIntegratedController()
+void physics::Vehicle::dizel_ClutchByIntegratedController()
 {
 	if (diesel.automaticGearShift == 0)
 	{
@@ -844,7 +844,7 @@ void TMoverParameters::dizel_ClutchByIntegratedController()
 }
 
 // performs diesel engine startup procedure; potentially clears startup switch; returns: true if the engine can be started, false otherwise
-bool TMoverParameters::dizel_StartupCheck()
+bool physics::Vehicle::dizel_StartupCheck()
 {
 
 	auto engineisready{true}; // make inital optimistic presumption, then watch the reality crush it
@@ -884,7 +884,7 @@ bool TMoverParameters::dizel_StartupCheck()
 // Q: 20160715
 // Aktualizacja stanu silnika
 // *************************************************************************************************
-bool TMoverParameters::dizel_Update(double dt)
+bool physics::Vehicle::dizel_Update(double dt)
 {
 
 	WaterPumpCheck(dt);
@@ -944,7 +944,7 @@ bool TMoverParameters::dizel_Update(double dt)
 // Q: 20160715
 // oblicza napelnienie, uzwglednia regulator obrotow
 // *************************************************************************************************
-double TMoverParameters::dizel_fillcheck(int mcp, double dt)
+double physics::Vehicle::dizel_fillcheck(int mcp, double dt)
 {
 	auto realfill{0.0};
 
@@ -981,7 +981,7 @@ double TMoverParameters::dizel_fillcheck(int mcp, double dt)
 }
 
 // the fill set by the integrated controller, and the idle and top revolutions the governor keeps to
-double TMoverParameters::dizel_DigitalFill(double dt)
+double physics::Vehicle::dizel_DigitalFill(double dt)
 {
 	double realfill;
 		realfill = std::max(0.0, std::min(eimic_real, 1 - motor_param(ScndCtrlActualPos).Isat));
@@ -1008,7 +1008,7 @@ double TMoverParameters::dizel_DigitalFill(double dt)
 }
 
 // the fill cut off over the revolutions the governor allows at the controller's position, or full under the idle ones
-double TMoverParameters::dizel_GovernorFill(int const mcp, double realfill) const
+double physics::Vehicle::dizel_GovernorFill(int const mcp, double realfill) const
 {
 	auto nreg{0.0};
 	if (EIMCtrlType > 0)
@@ -1024,7 +1024,7 @@ double TMoverParameters::dizel_GovernorFill(int const mcp, double realfill) cons
 
 // the revolutions the governor allows at the controller's position, the gearbox and the speed; the fill cut off at
 // a position the governor doesn't know
-double TMoverParameters::dizel_GovernorRevolutions(int const mcp, double &realfill) const
+double physics::Vehicle::dizel_GovernorRevolutions(int const mcp, double &realfill) const
 {
 	auto nreg{0.0};
 	switch (RList[MainCtrlPos].Mn)
@@ -1068,7 +1068,7 @@ double TMoverParameters::dizel_GovernorRevolutions(int const mcp, double &realfi
 // Q: 20160715
 // Oblicza moment siły wytwarzany przez silnik spalinowy
 // *************************************************************************************************
-double TMoverParameters::dizel_Momentum(double Fill, double n, double dt)
+double physics::Vehicle::dizel_Momentum(double Fill, double n, double dt)
 { // liczy moment sily wytwarzany przez silnik spalinowy}
 	double Moment = 0;
 	double enMoment = 0;
@@ -1197,7 +1197,7 @@ double TMoverParameters::dizel_Momentum(double Fill, double n, double dt)
 }
 
 // the torque converter filled and emptied, and its lockup clutch engaged and released, by the power and the speed
-void TMoverParameters::hydro_TCFillCheck(double dt)
+void physics::Vehicle::hydro_TCFillCheck(double dt)
 {
 	if (torqueConverter.present) // jesli przetwornik momentu
 	{
@@ -1234,7 +1234,7 @@ void TMoverParameters::hydro_TCFillCheck(double dt)
 }
 
 // the torque converter's moments on its input and output shafts, by their revolutions and its fill
-void TMoverParameters::hydro_TCTorque()
+void physics::Vehicle::hydro_TCTorque()
 {
 	double HydroTorque = 0;
 	HydroTorque += torqueConverter.revolutionsIn * torqueConverter.revolutionsIn * torqueConverter.torqueInIn;
@@ -1264,7 +1264,7 @@ void TMoverParameters::hydro_TCTorque()
 	}
 }
 
-double TMoverParameters::dizel_MomentumRetarder(double n, double dt)
+double physics::Vehicle::dizel_MomentumRetarder(double n, double dt)
 {
 	double RetarderRequest = Mains ? std::max(0.0, -eimic_real) : 0;
 	if (retarder.withIndividual)
@@ -1312,7 +1312,7 @@ double TMoverParameters::dizel_MomentumRetarder(double n, double dt)
 }
 
 // sets component temperatures to specified value
-void TMoverParameters::dizel_HeatSet(float const Value)
+void physics::Vehicle::dizel_HeatSet(float const Value)
 {
 
 	// TODO: don't include ambient temperature, pull it from environment data instead
@@ -1330,7 +1330,7 @@ void TMoverParameters::dizel_HeatSet(float const Value)
 // calculates diesel engine temperature and heat transfers
 // adapted from scripts written by adamst
 // NOTE: originally executed twice per second
-void TMoverParameters::dizel_Heat(double const dt)
+void physics::Vehicle::dizel_Heat(double const dt)
 {
 
 	auto const qs{44700.0};

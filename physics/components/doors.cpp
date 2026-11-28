@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // the doors and the exchange of the load
 
 #include "stdafx.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
@@ -30,7 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/internal.h"
 
 
-bool TMoverParameters::AssignLoad(std::string const &Loadname, float const Amount)
+bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amount)
 {
 
 	if (Loadname == "pantstate")
@@ -104,7 +104,7 @@ bool TMoverParameters::AssignLoad(std::string const &Loadname, float const Amoun
 // Q: 20160713
 // Test zakończenia załadunku / rozładunku
 // *************************************************************************************************
-bool TMoverParameters::LoadingDone(double const LSpeed, std::string_view Loadname)
+bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadname)
 {
 
 	if (LSpeed == 0.0)
@@ -170,7 +170,7 @@ bool TMoverParameters::LoadingDone(double const LSpeed, std::string_view Loadnam
 	return LoadStatus >= 4;
 }
 
-bool TMoverParameters::ChangeDoorPermitPreset(int const Change, range_t const Notify)
+bool physics::Vehicle::ChangeDoorPermitPreset(int const Change, range_t const Notify)
 {
 
 	auto const initialstate{Doors.permit_preset};
@@ -190,7 +190,7 @@ bool TMoverParameters::ChangeDoorPermitPreset(int const Change, range_t const No
 	return Doors.permit_preset != initialstate;
 }
 
-bool TMoverParameters::PermitDoorStep(bool const State, range_t const Notify)
+bool physics::Vehicle::PermitDoorStep(bool const State, range_t const Notify)
 {
 
 	auto const initialstate{Doors.step_enabled};
@@ -205,7 +205,7 @@ bool TMoverParameters::PermitDoorStep(bool const State, range_t const Notify)
 	return Doors.step_enabled != initialstate;
 }
 
-bool TMoverParameters::PermitDoors(VehicleSide const Door, bool const State, range_t const Notify)
+bool physics::Vehicle::PermitDoors(VehicleSide const Door, bool const State, range_t const Notify)
 {
 
 	bool const initialstate{Doors.instances[Door].open_permit};
@@ -226,7 +226,7 @@ bool TMoverParameters::PermitDoors(VehicleSide const Door, bool const State, ran
 	return Doors.instances[Door].open_permit != initialstate;
 }
 
-void TMoverParameters::PermitDoors_(VehicleSide const Door, bool const State)
+void physics::Vehicle::PermitDoors_(VehicleSide const Door, bool const State)
 {
 
 	if (State && State != Doors.instances[Door].open_permit)
@@ -236,7 +236,7 @@ void TMoverParameters::PermitDoors_(VehicleSide const Door, bool const State)
 	Doors.instances[Door].open_permit = State;
 }
 
-bool TMoverParameters::ChangeDoorControlMode(bool const State, range_t const Notify)
+bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Notify)
 {
 
 	auto const initialstate{Doors.remote_only};
@@ -259,7 +259,7 @@ bool TMoverParameters::ChangeDoorControlMode(bool const State, range_t const Not
 	return Doors.remote_only != initialstate;
 }
 
-bool TMoverParameters::OperateDoors(VehicleSide const Door, bool const State, range_t const Notify)
+bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, range_t const Notify)
 {
 
 	auto &door{Doors.instances[Door]};
@@ -303,7 +303,7 @@ bool TMoverParameters::OperateDoors(VehicleSide const Door, bool const State, ra
 }
 
 // toggle door lock
-bool TMoverParameters::LockDoors(bool const State, range_t const Notify)
+bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 {
 
 	auto const initialstate{Doors.lock_enabled};
@@ -319,7 +319,7 @@ bool TMoverParameters::LockDoors(bool const State, range_t const Notify)
 }
 
 // toggles departure warning
-bool TMoverParameters::signal_departure(bool const State, range_t const Notify)
+bool physics::Vehicle::signal_departure(bool const State, range_t const Notify)
 {
 
 	if (DepartureSignal == State)
@@ -341,7 +341,7 @@ bool TMoverParameters::signal_departure(bool const State, range_t const Notify)
 // state of the door closure signalling (SOD) of this vehicle: open while a door isn't fully closed, released while
 // the closed doors can be opened (a permit given, or, for doors that need none, no lock engaged), locked otherwise.
 // doors the crew doesn't close (autonomous) aren't signalled, the same as for the door lights of the consist
-door_closure_t TMoverParameters::door_closure() const
+door_closure_t physics::Vehicle::door_closure() const
 {
 	if (Doors.range == 0.f || Doors.close_control == control_t::autonomous)
 	{
@@ -362,7 +362,7 @@ door_closure_t TMoverParameters::door_closure() const
 	return door_closure_t::released;
 }
 
-bool TMoverParameters::door_closure_lamp_lit(door_closure_t const Consist, bool const BlinkLit) const
+bool physics::Vehicle::door_closure_lamp_lit(door_closure_t const Consist, bool const BlinkLit) const
 {
 	return Doors.closure_signal ? door_closure_lamp(Consist, BlinkLit) : Doors.is_locked;
 }
@@ -381,7 +381,7 @@ bool door_closure_lamp(door_closure_t const State, bool const BlinkLit)
 }
 
 // automatic door controller update
-void TMoverParameters::update_doors(double const Deltatime)
+void physics::Vehicle::update_doors(double const Deltatime)
 {
 
 	if (Doors.range == 0.f)
@@ -429,7 +429,7 @@ void TMoverParameters::update_doors(double const Deltatime)
 }
 
 // the permit, the state and the requests of a door, and whether it and its step open or close
-void TMoverParameters::update_door_requests(basic_door &door, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol)
+void physics::Vehicle::update_door_requests(basic_door &door, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol)
 {
 	// revoke permit if...
 	door.open_permit = true == door.open_permit // ...we already have one...
@@ -462,7 +462,7 @@ void TMoverParameters::update_door_requests(basic_door &door, bool const localop
 }
 
 // whether the door is asked to open, by the passengers, from afar or by itself
-bool TMoverParameters::door_open_request(basic_door const &door, bool const localopencontrol, bool const remoteopencontrol) const
+bool physics::Vehicle::door_open_request(basic_door const &door, bool const localopencontrol, bool const remoteopencontrol) const
 {
 	auto const autoopenrequest{Doors.open_control == control_t::autonomous && (false == Doors.permit_needed || door.open_permit)};
 	return (localopencontrol && door.local_open) || (remoteopencontrol && door.remote_open) || (autoopenrequest && false == door.is_open);
@@ -470,7 +470,7 @@ bool TMoverParameters::door_open_request(basic_door const &door, bool const loca
 
 // whether the door is asked to close, by the passengers, from afar, or by itself: over the speed, after its time or
 // with its permit taken back
-bool TMoverParameters::door_close_request(basic_door const &door, bool const localclosecontrol, bool const remoteclosecontrol) const
+bool physics::Vehicle::door_close_request(basic_door const &door, bool const localclosecontrol, bool const remoteclosecontrol) const
 {
 	auto const autocloserequest{(Doors.auto_velocity != -1.f && Vel > Doors.auto_velocity) || (door.auto_timer != -1.f && door.auto_timer <= 0.f) ||
 	                            (Doors.permit_needed && false == door.open_permit)};
@@ -478,7 +478,7 @@ bool TMoverParameters::door_close_request(basic_door const &door, bool const loc
 }
 
 // whether the doors have the voltage they work on
-bool TMoverParameters::doors_powered() const
+bool physics::Vehicle::doors_powered() const
 {
 	if (Doors.voltage == 0)
 	{
@@ -493,7 +493,7 @@ bool TMoverParameters::doors_powered() const
 
 // whether the unfolded step folds: without the permission to stay out, or with the door closing, once it's about to
 // close or closed
-bool TMoverParameters::door_step_folding(basic_door const &door) const
+bool physics::Vehicle::door_step_folding(basic_door const &door) const
 {
 	auto const unfolded{door.step_position > 0.f};
 	auto const mayfold{false == Doors.step_enabled || (Doors.permit_needed ? false == door.open_permit : door.is_closing)};
@@ -502,7 +502,7 @@ bool TMoverParameters::door_step_folding(basic_door const &door) const
 
 // how long the opening door stays open: the time of the doors, for the passengers' opening and, if it counts, the
 // opening from afar; none otherwise
-float TMoverParameters::door_open_duration(basic_door const &door, bool const localopencontrol, bool const remoteopencontrol) const
+float physics::Vehicle::door_open_duration(basic_door const &door, bool const localopencontrol, bool const remoteopencontrol) const
 {
 	if (localopencontrol && door.local_open)
 	{
@@ -516,7 +516,7 @@ float TMoverParameters::door_open_duration(basic_door const &door, bool const lo
 }
 
 // a door and its step moved as they open or close
-void TMoverParameters::move_door(basic_door &door, double const Deltatime)
+void physics::Vehicle::move_door(basic_door &door, double const Deltatime)
 {
 	// doors
 	if (true == door.is_opening)
@@ -568,7 +568,7 @@ void TMoverParameters::move_door(basic_door &door, double const Deltatime)
 }
 
 // the timers of the open doors which close after a while, kept running while the load is exchanged
-void TMoverParameters::update_door_timers(double const Deltatime)
+void physics::Vehicle::update_door_timers(double const Deltatime)
 {
 	// update door timers if the door close after defined time
 	for (auto &door : Doors.instances)

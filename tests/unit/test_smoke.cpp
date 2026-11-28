@@ -35,12 +35,12 @@ TEST_CASE("smoke: a vehicle taken off the tracks puffs no more (#90)") {
 		vehicle->Im = 400.0;
 	}
 	// on the tracks the engine puffs
-	REQUIRE(smoke::vehicle_spawn_count(vehicle.mover(), true, source, update) >= 1.f);
+	REQUIRE(smoke::vehicle_spawn_count(vehicle.physics(), true, source, update) >= 1.f);
 
 	// gone through a portal, the pending particles are dropped too
 	auto pending{source};
 	pending.pending = 5.f;
-	CHECK(smoke::vehicle_spawn_count(vehicle.mover(), false, pending, update) == 0.f);
+	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), false, pending, update) == 0.f);
 }
 
 TEST_CASE("smoke: a road vehicle back on the road from the pool puffs again") {
@@ -48,11 +48,11 @@ TEST_CASE("smoke: a road vehicle back on the road from the pool puffs again") {
 	// waiting in the pool, the count stays at zero update after update
 	auto rate{source};
 	for (auto i{0}; i < 10; ++i) {
-		rate.pending = smoke::vehicle_spawn_count(vehicle.mover(), false, rate, update);
+		rate.pending = smoke::vehicle_spawn_count(vehicle.physics(), false, rate, update);
 	}
 	REQUIRE(rate.pending == 0.f);
 
-	CHECK(smoke::vehicle_spawn_count(vehicle.mover(), true, rate, update) >= 1.f);
+	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), true, rate, update) >= 1.f);
 }
 
 TEST_CASE("smoke: the engine adds to the steady rate of the source") {
@@ -61,18 +61,18 @@ TEST_CASE("smoke: the engine adds to the steady rate of the source") {
 	auto const steady{source.rate * update}; // the rate of a source of the scenery
 
 	vehicle->EnginePower = 0.0;
-	CHECK(smoke::vehicle_spawn_count(vehicle.mover(), true, source, update) == doctest::Approx(steady));
+	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), true, source, update) == doctest::Approx(steady));
 
 	vehicle->EnginePower = 400.0;
-	auto const working{smoke::vehicle_spawn_count(vehicle.mover(), true, source, update)};
+	auto const working{smoke::vehicle_spawn_count(vehicle.physics(), true, source, update)};
 	CHECK(working > steady);
 
 	// the faster the starting engine turns, the more it puffs
 	vehicle->diesel.spinningUp = true;
 	vehicle->enrot = 100.0;
-	auto const slow{smoke::vehicle_spawn_count(vehicle.mover(), true, source, update)};
+	auto const slow{smoke::vehicle_spawn_count(vehicle.physics(), true, source, update)};
 	vehicle->enrot = 400.0;
-	CHECK(smoke::vehicle_spawn_count(vehicle.mover(), true, source, update) > slow);
+	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), true, source, update) > slow);
 }
 
 TEST_CASE("smoke: the pending particles never outgrow the room of the source") {
@@ -82,7 +82,7 @@ TEST_CASE("smoke: the pending particles never outgrow the room of the source") {
 	auto rate{source};
 	rate.pending = 99.f;
 
-	CHECK(smoke::vehicle_spawn_count(vehicle.mover(), true, rate, 10.0) == rate.limit);
+	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), true, rate, 10.0) == rate.limit);
 }
 
 TEST_CASE("smoke: an engine the starter turns lets out no smoke until it fires (#523)") {
@@ -92,10 +92,10 @@ TEST_CASE("smoke: an engine the starter turns lets out no smoke until it fires (
 	pending.pending = 5.f;
 
 	vehicle->diesel.firingCountdown = 0.5;
-	CHECK(smoke::vehicle_spawn_count(vehicle.mover(), true, pending, update) == 0.f);
+	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), true, pending, update) == 0.f);
 
 	vehicle->diesel.firingCountdown = 0.0;
-	CHECK(smoke::vehicle_spawn_count(vehicle.mover(), true, pending, update) >= 1.f);
+	CHECK(smoke::vehicle_spawn_count(vehicle.physics(), true, pending, update) >= 1.f);
 }
 
 namespace {
@@ -123,12 +123,12 @@ TEST_CASE("smoke: a real diesel smokes only once its engine has fired, SmokeDela
 			REQUIRE(start_engine(driven, track));
 			// the engine started less than a second ago: the starter still turns it
 			CHECK(locomotive->diesel.firingCountdown > 0.5);
-			CHECK(smoke::vehicle_spawn_count(locomotive.mover(), true, source, update) == 0.f);
+			CHECK(smoke::vehicle_spawn_count(locomotive.physics(), true, source, update) == 0.f);
 			// it has fired since
 			test::drive(driven, track, 3.0);
 			CHECK(locomotive->Mains);
 			CHECK(locomotive->diesel.firingCountdown == 0.0);
-			CHECK(smoke::vehicle_spawn_count(locomotive.mover(), true, source, update) >= 1.f);
+			CHECK(smoke::vehicle_spawn_count(locomotive.physics(), true, source, update) >= 1.f);
 		}
 		{
 			// a longer delay from the .fiz
@@ -136,9 +136,9 @@ TEST_CASE("smoke: a real diesel smokes only once its engine has fired, SmokeDela
 			auto const driven{test::driving(locomotive)};
 			REQUIRE(start_engine(driven, track));
 			test::drive(driven, track, 3.0);
-			CHECK(smoke::vehicle_spawn_count(locomotive.mover(), true, source, update) == 0.f);
+			CHECK(smoke::vehicle_spawn_count(locomotive.physics(), true, source, update) == 0.f);
 			test::drive(driven, track, 3.0);
-			CHECK(smoke::vehicle_spawn_count(locomotive.mover(), true, source, update) >= 1.f);
+			CHECK(smoke::vehicle_spawn_count(locomotive.physics(), true, source, update) >= 1.f);
 		}
 	}
 }
@@ -156,6 +156,6 @@ TEST_CASE("smoke: without SmokeDelay in its .fiz a diesel smokes as soon as the 
 		auto const driven{test::driving(locomotive)};
 		REQUIRE(start_engine(driven, track));
 		CHECK(locomotive->diesel.firingCountdown == 0.0);
-		CHECK(smoke::vehicle_spawn_count(locomotive.mover(), true, source, update) >= 1.f);
+		CHECK(smoke::vehicle_spawn_count(locomotive.physics(), true, source, update) >= 1.f);
 	}
 }

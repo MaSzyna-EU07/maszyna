@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 
 const double CouplerTune = 0.1; // skalowanie tlumiennosci
 

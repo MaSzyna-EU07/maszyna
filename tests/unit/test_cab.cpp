@@ -21,9 +21,9 @@ using namespace test::channels;
 
 TEST_CASE("cab: the engine rotation of up to three vehicles in multiple, on the tachometers of the SN61") {
 	consist train;
-	auto &first{train.add(definition::fiz("sn61_v2/sn61"), 1).mover()};
-	auto &second{train.add(definition::fiz("sn61_v2/sn61")).mover()};
-	auto &third{train.add(definition::fiz("sn61_v2/sn61")).mover()};
+	auto &first{train.add(definition::fiz("sn61_v2/sn61"), 1).physics()};
+	auto &second{train.add(definition::fiz("sn61_v2/sn61")).physics()};
+	auto &third{train.add(definition::fiz("sn61_v2/sn61")).physics()};
 	first.enrot = -10.0;
 	second.enrot = 20.0;
 	third.enrot = 30.0;
@@ -37,15 +37,15 @@ TEST_CASE("cab: the engine rotation of up to three vehicles in multiple, on the 
 	CHECK(third.ShowEngineRotation(3) == doctest::Approx(10.0));
 	// no control cable, no reading
 	consist apart;
-	auto const &alone{apart.add(definition::fiz("sn61_v2/sn61"), 1).mover()};
+	auto const &alone{apart.add(definition::fiz("sn61_v2/sn61"), 1).physics()};
 	apart.add(definition::fiz("sn61_v2/sn61"), 0, Coupling::coupler | Coupling::brakeHose);
 	CHECK(alone.ShowEngineRotation(2) == doctest::Approx(0.0));
 }
 
 TEST_CASE("cab: the lamps of the overload relay and the starting resistors, read through the control cable") {
 	consist unit;
-	auto &trailer{unit.add(definition::fiz("ed72_v1/5bs-ra"), 1).mover()};
-	auto &motor{unit.add(definition::fiz("ed72_v1/6bs-sa")).mover()};
+	auto &trailer{unit.add(definition::fiz("ed72_v1/5bs-ra"), 1).physics()};
+	auto &motor{unit.add(definition::fiz("ed72_v1/6bs-sa")).physics()};
 	REQUIRE(trailer.Power < 0.01);
 	REQUIRE(motor.Power > 0.01);
 	CHECK_FALSE(trailer.FuseFlagCheck());
@@ -91,7 +91,7 @@ TEST_CASE("cab: the controller of the electrodynamic brake apart from the local 
 	CHECK_FALSE(eu47.IncDynamicBrakeLevel(1.f));
 	CHECK(eu47.DynamicBrakeRatio() == doctest::Approx(0.0));
 
-	scenario.train()[0].mover().SplitEDPneumaticBrake = true;
+	scenario.train()[0].physics().SplitEDPneumaticBrake = true;
 	REQUIRE(scenario.start_up());
 	REQUIRE(eu47.DynamicBrakeCtrlPosNo == 10);
 	CHECK(eu47.DynamicBrakeAvailable());

@@ -25,7 +25,7 @@ ESt3, ESt3AL2, ESt4R, LSt, FV4a, FD1, EP2, prosty westinghouse
 duzo wersji żeliwa
 KE
 Tarcze od 152A
-Magnetyki (implementacja w mover.pas)
+Magnetyki (implementacja w physics.pas)
 Matrosow 394
 H14K1 (zasadniczy), H1405 (pomocniczy), St113 (ep)
 Knorr/West EP - żeby był

@@ -59,7 +59,7 @@ constexpr double pipe_back{4.9};
 
 } // namespace
 
-void figures::sample(double Time, TMoverParameters const &Vehicle) {
+void figures::sample(double Time, physics::Vehicle const &Vehicle) {
 	auto &part{m_parts.back()};
 	auto const speed{Vehicle.V * 3.6};
 	auto const pipe{Vehicle.PipePress};

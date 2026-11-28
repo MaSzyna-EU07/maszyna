@@ -125,32 +125,32 @@ std::string definition::text() const {
 vehicle::vehicle(definition const &Definition, double Velocity, std::string const &Name, int Cab) : m_cab(Cab) {
 	// the same steps as TDynamicObject::Init(), for a vehicle set the usual way round (iDirection 1)
 	auto const typename_{Definition.type_name().empty() ? Name : Definition.type_name()};
-	m_mover = std::make_unique<TMoverParameters>(Velocity, typename_, Name, Cab);
-	if (false == m_mover->LoadFIZ_Text(Definition.text())) {
+	m_physics = std::make_unique<physics::Vehicle>(Velocity, typename_, Name, Cab);
+	if (false == m_physics->LoadFIZ_Text(Definition.text())) {
 		throw definition_error("the test vehicle definition didn't load");
 	}
-	m_mover->AssignLoad("", 0.f);
-	m_mover->ComputeMass();
+	m_physics->AssignLoad("", 0.f);
+	m_physics->ComputeMass();
 	auto const driveractive{Velocity != 0.0};
-	if (false == m_mover->CheckLocomotiveParameters(driveractive, (Velocity > 0 ? 1 : -1) * Cab)) {
+	if (false == m_physics->CheckLocomotiveParameters(driveractive, (Velocity > 0 ? 1 : -1) * Cab)) {
 		throw definition_error("parameters mismatch in the test vehicle definition");
 	}
-	m_mover->MainCtrlPos = m_mover->MainCtrlNoPowerPos();
-	m_mover->LocalBrakePosA = 0.0;
+	m_physics->MainCtrlPos = m_physics->MainCtrlNoPowerPos();
+	m_physics->LocalBrakePosA = 0.0;
 	if (driveractive) {
-		m_mover->BrakeCtrlPos = static_cast<int>(std::floor(m_mover->Handle->GetPos(Cab == 0 ? bh_NP : bh_RP)));
+		m_physics->BrakeCtrlPos = static_cast<int>(std::floor(m_physics->Handle->GetPos(Cab == 0 ? bh_NP : bh_RP)));
 		// a driver keeps a vehicle on standby on its independent brake
-		if (Cab != 0 && m_mover->LocalBrake != TLocalBrake::ManualBrake && Velocity < 1.0) {
-			m_mover->IncLocalBrakeLevel(LocalBrakePosNo);
-			if (m_mover->EIMCtrlEmergency) {
-				m_mover->DecLocalBrakeLevel(1);
+		if (Cab != 0 && m_physics->LocalBrake != TLocalBrake::ManualBrake && Velocity < 1.0) {
+			m_physics->IncLocalBrakeLevel(LocalBrakePosNo);
+			if (m_physics->EIMCtrlEmergency) {
+				m_physics->DecLocalBrakeLevel(1);
 			}
 		}
 	}
 	else {
-		m_mover->BrakeCtrlPos = static_cast<int>(std::floor(m_mover->Handle->GetPos(bh_NP)));
+		m_physics->BrakeCtrlPos = static_cast<int>(std::floor(m_physics->Handle->GetPos(bh_NP)));
 	}
-	m_mover->BrakeLevelSet(m_mover->BrakeCtrlPos);
+	m_physics->BrakeLevelSet(m_physics->BrakeCtrlPos);
 }
 
 void vehicle::step(track const &Track, double Dt) {
@@ -161,7 +161,7 @@ void vehicle::step(track const &Track, double Dt) {
 		fast_move(Track, Dt, location);
 	}
 	forces(Dt);
-	move(Track, Dt, location, m_mover->PipePress);
+	move(Track, Dt, location, m_physics->PipePress);
 }
 
 namespace {
@@ -175,7 +175,7 @@ TTrackShape shape_of(track const &Track) {
 	return shape;
 }
 
-TTrackParam parameters_of(track const &Track, TMoverParameters const &Mover) {
+TTrackParam parameters_of(track const &Track, physics::Vehicle const &Physics) {
 	TTrackParam param;
 	param.Width = Track.width;
 	param.friction = Track.friction;
@@ -185,7 +185,7 @@ TTrackParam parameters_of(track const &Track, TMoverParameters const &Mover) {
 		param.CategoryFlag = Track.category;
 	}
 	else {
-		param.CategoryFlag = Mover.CategoryFlag != 0 ? Mover.CategoryFlag : 1;
+		param.CategoryFlag = Physics.CategoryFlag != 0 ? Physics.CategoryFlag : 1;
 	}
 	return param;
 }
@@ -194,71 +194,71 @@ TTrackParam parameters_of(track const &Track, TMoverParameters const &Mover) {
 
 double vehicle::fast_move(track const &Track, double Dt, TLocation const &Location) {
 	// TDynamicObject::FastUpdate(), the iterations of a frame before the last one
-	auto param{parameters_of(Track, *m_mover)};
+	auto param{parameters_of(Track, *m_physics)};
 	param.DamageFlag = m_trackdamage;
-	return m_mover->FastComputeMovement(Dt, shape_of(Track), param, Location, TRotation{0.0, 0.0, 0.0});
+	return m_physics->FastComputeMovement(Dt, shape_of(Track), param, Location, TRotation{0.0, 0.0, 0.0});
 }
 
 void vehicle::begin_step() {
 	// the conditions the test keeps
 	if (m_pipepressure >= 0.0) {
-		m_mover->Pipe->CreatePress(m_pipepressure);
+		m_physics->Pipe->CreatePress(m_pipepressure);
 	}
-	if (m_reservoirpressure >= 0.0 && m_mover->VeselVolume > 0.0) {
-		m_mover->CompressedVolume = m_reservoirpressure * m_mover->VeselVolume;
+	if (m_reservoirpressure >= 0.0 && m_physics->VeselVolume > 0.0) {
+		m_physics->CompressedVolume = m_reservoirpressure * m_physics->VeselVolume;
 	}
 	// vehicle_table::update(), before the forces
-	m_mover->ComputeConstans();
+	m_physics->ComputeConstans();
 }
 
 void vehicle::forces(double Dt) {
 	// TDynamicObject::UpdateForce()
-	m_mover->ComputeTotalForce(Dt);
+	m_physics->ComputeTotalForce(Dt);
 }
 
 double vehicle::move(track const &Track, double Dt, TLocation const &Location, double Trainpipe) {
 	auto const shape{shape_of(Track)};
-	auto param{parameters_of(Track, *m_mover)};
+	auto param{parameters_of(Track, *m_physics)};
 	param.DamageFlag = m_trackdamage;
 	TRotation const rotation{0.0, 0.0, 0.0};
 
 	// what TDynamicObject::Update() does before the movement. a raised pantograph touches the wire at once,
 	// the game animates its rise
-	auto &mover{*m_mover};
-	mover.PantFrontVolt = mover.Pantographs[VehicleEnd::front].is_active ? Track.voltage : 0.0;
-	mover.PantRearVolt = mover.Pantographs[VehicleEnd::rear].is_active ? Track.voltage : 0.0;
+	auto &physics{*m_physics};
+	physics.PantFrontVolt = physics.Pantographs[VehicleEnd::front].is_active ? Track.voltage : 0.0;
+	physics.PantRearVolt = physics.Pantographs[VehicleEnd::rear].is_active ? Track.voltage : 0.0;
 	TTractionParam traction;
 	traction.TractionVoltage =
-	    mover.EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? std::max(std::abs(mover.PantRearVolt), std::abs(mover.PantFrontVolt)) : 0.95 * mover.EnginePowerSource.MaxVoltage;
+	    physics.EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? std::max(std::abs(physics.PantRearVolt), std::abs(physics.PantFrontVolt)) : 0.95 * physics.EnginePowerSource.MaxVoltage;
 	traction.TractionFreq = 0;
 	traction.TractionMaxCurrent = 7500;
 	traction.TractionResistivity = 0.3;
-	mover.PantographVoltage = traction.TractionVoltage;
+	physics.PantographVoltage = traction.TractionVoltage;
 	if (m_cab != 0) {
 		using enum TEngineType;
 		// the driver's own vehicle, which gets the average pressure of the train's brake pipe
-		mover.EqvtPipePress = Trainpipe;
-		if (auto const diesel{mover.EngineType == DieselEngine || mover.EngineType == DieselElectric}; diesel && mover.EIMCtrlType > 0) {
-			mover.CheckEIMIC(Dt);
-			if (mover.SpeedCtrl) {
-				mover.CheckSpeedCtrl(Dt);
+		physics.EqvtPipePress = Trainpipe;
+		if (auto const diesel{physics.EngineType == DieselEngine || physics.EngineType == DieselElectric}; diesel && physics.EIMCtrlType > 0) {
+			physics.CheckEIMIC(Dt);
+			if (physics.SpeedCtrl) {
+				physics.CheckSpeedCtrl(Dt);
 			}
-			mover.eimic_real = std::min(mover.eimic, mover.eimicSpeedCtrl);
+			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl);
 		}
-		if (mover.EngineType == ElectricInductionMotor) {
+		if (physics.EngineType == ElectricInductionMotor) {
 			// the share of the electric and pneumatic brake over the train (TDynamicObject's MED) isn't here
-			mover.CheckEIMIC(Dt);
-			mover.CheckSpeedCtrl(Dt);
-			mover.eimic_real = std::min(mover.eimic, mover.eimicSpeedCtrl);
+			physics.CheckEIMIC(Dt);
+			physics.CheckSpeedCtrl(Dt);
+			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl);
 		}
 	}
 
 	// the whole frame's time, of all its iterations
 	auto const frame{Dt * Track.iterations};
-	auto const distance{m_mover->ComputeMovement(Dt, frame, shape, param, traction, Location, rotation)};
+	auto const distance{m_physics->ComputeMovement(Dt, frame, shape, param, traction, Location, rotation)};
 	m_time += frame;
 	if (m_trace != nullptr) {
-		m_trace->sample(m_time, *m_mover);
+		m_trace->sample(m_time, *m_physics);
 	}
 	return distance;
 }
@@ -271,7 +271,7 @@ void vehicle::run(double Seconds, track const &Track, double Dt) {
 	}
 }
 
-// the physics reaches the vehicle next to it through TDynamicObject::MoverParameters only (neighbour_data). the
+// the physics reaches the vehicle next to it through TDynamicObject::physics only (neighbour_data). the
 // tests can't make a TDynamicObject, whose constructor and members come with the rest of the engine, so the
 // neighbour is a zeroed block of its size with just that pointer set: enough for the physics, which reads nothing
 // else of it, and never used as a whole object
@@ -279,9 +279,9 @@ static_assert(alignof(TDynamicObject) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
 
 namespace {
 
-std::vector<std::byte> make_standin(TMoverParameters &Mover) {
+std::vector<std::byte> make_standin(physics::Vehicle &Physics) {
 	std::vector<std::byte> standin(sizeof(TDynamicObject)); // zeroed
-	reinterpret_cast<TDynamicObject *>(standin.data())->MoverParameters = &Mover; // NOSONAR see above
+	reinterpret_cast<TDynamicObject *>(standin.data())->physics = &Physics; // NOSONAR see above
 	return standin;
 }
 
@@ -292,17 +292,17 @@ TDynamicObject *as_neighbour(std::byte *Standin) {
 } // namespace
 
 pair::pair(vehicle &First, VehicleEnd FirstEnd, vehicle &Second, VehicleEnd SecondEnd, double Gap) {
-	auto const &first{First.mover()};
-	auto const &second{Second.mover()};
+	auto const &first{First.physics()};
+	auto const &second{Second.physics()};
 	// the first vehicle in the middle, its FirstEnd towards the second one
-	m_vehicles[0] = {&First, FirstEnd, 0.0, FirstEnd == VehicleEnd::front ? 1.0 : -1.0, make_standin(First.mover())};
-	m_vehicles[1] = {&Second, SecondEnd, 0.5 * first.Dim.L + Gap + 0.5 * second.Dim.L, SecondEnd == VehicleEnd::front ? -1.0 : 1.0, make_standin(Second.mover())};
+	m_vehicles[0] = {&First, FirstEnd, 0.0, FirstEnd == VehicleEnd::front ? 1.0 : -1.0, make_standin(First.physics())};
+	m_vehicles[1] = {&Second, SecondEnd, 0.5 * first.Dim.L + Gap + 0.5 * second.Dim.L, SecondEnd == VehicleEnd::front ? -1.0 : 1.0, make_standin(Second.physics())};
 }
 
 pair::~pair() {
 	for (auto const &placed : m_vehicles) {
 		// the vehicles outlive the pair, they mustn't point at its stand-ins
-		for (auto &neighbour : placed.owner->mover().Neighbours) {
+		for (auto &neighbour : placed.owner->physics().Neighbours) {
 			neighbour = neighbour_data();
 		}
 	}
@@ -311,19 +311,19 @@ pair::~pair() {
 void pair::find_neighbours() {
 	// as TDynamicObject::update_neighbours()
 	for (auto const &placed : m_vehicles) {
-		placed.owner->mover().Loc = TLocation{placed.position, 0.0, 0.0};
+		placed.owner->physics().Loc = TLocation{placed.position, 0.0, 0.0};
 	}
 	for (int i = 0; i < 2; ++i) {
 		auto const &self{m_vehicles[i]};
 		auto &other{m_vehicles[1 - i]}; // its stand-in is what this one points at
-		auto &mover{self.owner->mover()};
-		auto const &othermover{other.owner->mover()};
-		auto &neighbour{mover.Neighbours[self.end]};
+		auto &physics{self.owner->physics()};
+		auto const &otherPhysics{other.owner->physics()};
+		auto &neighbour{physics.Neighbours[self.end]};
 		neighbour.vehicle = as_neighbour(other.standin.data());
 		neighbour.vehicle_end = NumberOf(other.end);
-		neighbour.distance = static_cast<float>(TMoverParameters::CouplerDist(&mover, &othermover) - mover.Couplers[self.end].adapter_length -
-		                                        othermover.Couplers[other.end].adapter_length);
-		mover.Neighbours[Opposite(self.end)] = neighbour_data();
+		neighbour.distance = static_cast<float>(physics::Vehicle::CouplerDist(&physics, &otherPhysics) - physics.Couplers[self.end].adapter_length -
+		                                        otherPhysics.Couplers[other.end].adapter_length);
+		physics.Neighbours[Opposite(self.end)] = neighbour_data();
 	}
 }
 
@@ -334,11 +334,11 @@ void pair::step(track const &Track, double Dt) {
 		placed.owner->forces(Dt);
 	}
 	for (auto &placed : m_vehicles) {
-		auto const &mover{placed.owner->mover()};
-		placed.position += placed.heading * placed.owner->move(Track, Dt, TLocation{placed.position, 0.0, 0.0}, mover.PipePress);
+		auto const &physics{placed.owner->physics()};
+		placed.position += placed.heading * placed.owner->move(Track, Dt, TLocation{placed.position, 0.0, 0.0}, physics.PipePress);
 	}
 	// vehicle_table::update_brake_pipes()
-	TMoverParameters::UpdatePipeCouplers({&m_vehicles[0].owner->mover(), &m_vehicles[1].owner->mover()}, Dt);
+	physics::Vehicle::UpdatePipeCouplers({&m_vehicles[0].owner->physics(), &m_vehicles[1].owner->physics()}, Dt);
 }
 
 void pair::run(double Seconds, track const &Track, double Dt) {
@@ -350,13 +350,13 @@ void pair::run(double Seconds, track const &Track, double Dt) {
 }
 
 double pair::gap() const {
-	auto const &first{m_vehicles[0].owner->mover()};
-	auto const &second{m_vehicles[1].owner->mover()};
+	auto const &first{m_vehicles[0].owner->physics()};
+	auto const &second{m_vehicles[1].owner->physics()};
 	return std::abs(m_vehicles[1].position - m_vehicles[0].position) - 0.5 * (first.Dim.L + second.Dim.L);
 }
 
 CouplingSet pair::coupling() const {
-	return m_vehicles[0].owner->mover().Couplers[m_vehicles[0].end].CouplingFlag;
+	return m_vehicles[0].owner->physics().Couplers[m_vehicles[0].end].CouplingFlag;
 }
 
 void reseed_random() {

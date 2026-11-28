@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/crew.h"
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/handover.h"
 
 namespace crew {
@@ -23,7 +23,7 @@ char lower_ascii(char const Character) {
 }
 
 // the controllers of the vehicle to the positions giving no power, and the vehicles it controls told so
-void cut_power(TMoverParameters &Vehicle) {
+void cut_power(physics::Vehicle &Vehicle) {
 	Vehicle.MainCtrlPos = Vehicle.MainCtrlNoPowerPos();
 	Vehicle.ScndCtrlPos = 0;
 	// what the integrated handle and the cruise control asked for last stays in force until somebody drives
@@ -110,7 +110,7 @@ std::string_view describe(action const Action) {
 	}
 }
 
-void secure(TMoverParameters &Occupied, TMoverParameters &Controlling) {
+void secure(physics::Vehicle &Occupied, physics::Vehicle &Controlling) {
 	handover::release_ai_controls(Occupied, Controlling);
 	cut_power(Controlling);
 	if (&Occupied != &Controlling) {

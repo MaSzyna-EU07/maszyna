@@ -80,7 +80,7 @@ private:
         TDynamicObject const *controlled;
         TCamera const *camera;
         TDynamicObject const *vehicle;
-        TMoverParameters *mover;
+        physics::Vehicle *physics;
         TController const *mechanik;
     };
 // methods

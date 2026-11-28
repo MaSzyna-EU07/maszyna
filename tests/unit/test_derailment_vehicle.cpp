@@ -2,13 +2,13 @@
 #include "doctest.h"
 #include "vehicle.h"
 #include "physics/derailment.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 
 #include <cmath>
 
 // a vehicle too fast in a curve with physics.derailment of eu07.ini: the criteria of physics/derailment.h checked by
-// TMoverParameters::check_derailment(), and what the vehicle comes to off the rails
+// physics::Vehicle::check_derailment(), and what the vehicle comes to off the rails
 
 using test::definition;
 using test::vehicle;

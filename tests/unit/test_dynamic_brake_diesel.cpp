@@ -51,15 +51,15 @@ definition st44_braking() {
 }
 
 // the force of the brakes above at full effort at the speed of the vehicle
-double br285_limit(TMoverParameters const &Vehicle) {
+double br285_limit(physics::Vehicle const &Vehicle) {
 	return std::min(150000.0, 2000000.0 / std::abs(Vehicle.V)) * std::clamp((Vehicle.Vel - 2.0) / 4.0, 0.0, 1.0);
 }
-double st44_limit(TMoverParameters const &Vehicle) {
+double st44_limit(physics::Vehicle const &Vehicle) {
 	return std::min(120000.0, 1200000.0 / std::abs(Vehicle.V)) * std::clamp(Vehicle.Vel / 40.0, 0.0, 1.0);
 }
 
 // the controller of the BR285 down to the given position, a step a time
-void controller_to(TMoverParameters &Locomotive, int Position) {
+void controller_to(physics::Vehicle &Locomotive, int Position) {
 	while (Locomotive.MainCtrlPos > Position && Locomotive.DecMainCtrl(1)) {}
 	while (Locomotive.MainCtrlPos < Position && Locomotive.IncMainCtrl(1)) {}
 }
@@ -71,7 +71,7 @@ TEST_CASE("diesel-electric dynamic brake: none without its definition") {
 	for (auto const &path : test::real_vehicles()) {
 		CAPTURE(path);
 		test::vehicle vehicle{definition::fiz(path)};
-		CHECK(vehicle->DEDynamicBrake.source == TMoverParameters::diesel_electric_dynamic_brake::control::none);
+		CHECK(vehicle->DEDynamicBrake.source == physics::Vehicle::diesel_electric_dynamic_brake::control::none);
 	}
 	scenario scenario{"dynamic brake/diesel electric/br285 without", motion() + traction() + dynamic_brake()};
 	scenario.add("br285_v1/br285", 1);
@@ -99,7 +99,7 @@ TEST_CASE("diesel-electric dynamic brake: the BR285's controller") {
 	scenario scenario{"dynamic brake/diesel electric/br285", motion() + traction() + brakes() + dynamic_brake()};
 	scenario.train().add(br285_braking(), 1);
 	auto &locomotive{scenario.cab()};
-	REQUIRE(locomotive.DEDynamicBrake.source == TMoverParameters::diesel_electric_dynamic_brake::control::controller);
+	REQUIRE(locomotive.DEDynamicBrake.source == physics::Vehicle::diesel_electric_dynamic_brake::control::controller);
 	CHECK(locomotive.DEDynamicBrake.max_force == doctest::Approx(150000.0));
 	CHECK(locomotive.DEDynamicBrake.max_power == doctest::Approx(2000000.0));
 	REQUIRE(scenario.start_up());
@@ -164,7 +164,7 @@ TEST_CASE("diesel-electric dynamic brake: a resistor brake with its own lever") 
 	scenario scenario{"dynamic brake/diesel electric/st44 lever", motion() + traction() + brakes() + dynamic_brake()};
 	scenario.train().add(st44_braking(), 1);
 	auto &locomotive{scenario.cab()};
-	REQUIRE(locomotive.DEDynamicBrake.source == TMoverParameters::diesel_electric_dynamic_brake::control::lever);
+	REQUIRE(locomotive.DEDynamicBrake.source == physics::Vehicle::diesel_electric_dynamic_brake::control::lever);
 	CHECK(locomotive.SplitEDPneumaticBrake);
 	CHECK(locomotive.DynamicBrakeCtrlPosNo == 8);
 	REQUIRE(scenario.start_up());

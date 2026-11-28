@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -57,12 +57,12 @@ void TController::Doors( bool const Open, int const Side ) {
         auto const prawe = 3 - lewe;
         // doorsteps as the timetable asks, before the doors open (eu07/maszyna#95)
         if( auto const doorstep { timetable::doorstep( m_stopflags ) };
-            doorstep.has_value() && mvOccupied->Doors.step_enabled != *doorstep ) {
+            doorstep.has_value() && occupied->Doors.step_enabled != *doorstep ) {
             cue_action( *doorstep ? driver_hint::doorstepon : driver_hint::doorstepoff );
         }
         // grant door control permission if it's not automatic
         // TBD: stricter requirements?
-        if( true == pVehicle->MoverParameters->Doors.permit_needed ) {
+        if( true == pVehicle->physics->Doors.permit_needed ) {
             if( Side & prawe ) {
                 cue_action( driver_hint::doorrightpermiton );
             }
@@ -73,7 +73,7 @@ void TController::Doors( bool const Open, int const Side ) {
         // consist-wide remote signals to open doors doors
         // NOTE: mixed controls are left up to passengers to open doors by themselves, unless the timetable has
         // the driver open all the doors
-        if( true == timetable::opens_doors( *pVehicle->MoverParameters, m_stopflags ) ) {
+        if( true == timetable::opens_doors( *pVehicle->physics, m_stopflags ) ) {
             if( Side & prawe ) {
                 cue_action( driver_hint::doorrightopen );
             }
@@ -92,9 +92,9 @@ void TController::Doors( bool const Open, int const Side ) {
             return;
         }
 
-    	if (mvOccupied->Doors.has_warning && !drivingFlags.departureWarned)
+    	if (occupied->Doors.has_warning && !drivingFlags.departureWarned)
     	{
-    		if (!mvOccupied->DepartureSignal)
+    		if (!occupied->DepartureSignal)
     		{
     			// Not warned yet, not warning yet - start the warning signal.
     			cue_action( driver_hint::departuresignalon ); // załącenie bzyczka
@@ -108,8 +108,8 @@ void TController::Doors( bool const Open, int const Side ) {
     		return;
     	}
 
-        if( true == doors_open() && (pVehicle->MoverParameters->Doors.close_control == control_t::conductor || pVehicle->MoverParameters->Doors.close_control == control_t::driver ||
-		                             pVehicle->MoverParameters->Doors.close_control == control_t::mixed) ) {
+        if( true == doors_open() && (pVehicle->physics->Doors.close_control == control_t::conductor || pVehicle->physics->Doors.close_control == control_t::driver ||
+		                             pVehicle->physics->Doors.close_control == control_t::mixed) ) {
             // consist-wide remote signals to close doors
 			cue_action(driver_hint::doorrightclose);
 			cue_action(driver_hint::doorleftclose);
@@ -124,15 +124,15 @@ void TController::Doors( bool const Open, int const Side ) {
             while( vehicle != nullptr ) {
                 // zamykanie drzwi w pojazdach - flaga zezwolenia była by lepsza
                 auto const ismanualdoor {
-                    vehicle->MoverParameters->Doors.auto_velocity == -1.f
-                 && ( vehicle->MoverParameters->Doors.close_control == control_t::passenger
-                   || vehicle->MoverParameters->Doors.close_control == control_t::mixed ) };
+                    vehicle->physics->Doors.auto_velocity == -1.f
+                 && ( vehicle->physics->Doors.close_control == control_t::passenger
+                   || vehicle->physics->Doors.close_control == control_t::mixed ) };
 
                 if( true == ismanualdoor
                  && ( vehicle->LoadExchangeTime() == 0.f
-                   || vehicle->MoverParameters->Vel > EU07_AI_MOVEMENT ) ) {
-                    vehicle->MoverParameters->OperateDoors( VehicleSide::right, false, range_t::local );
-                    vehicle->MoverParameters->OperateDoors( VehicleSide::left, false, range_t::local );
+                   || vehicle->physics->Vel > EU07_AI_MOVEMENT ) ) {
+                    vehicle->physics->OperateDoors( VehicleSide::right, false, range_t::local );
+                    vehicle->physics->OperateDoors( VehicleSide::left, false, range_t::local );
                 }
                 vehicle = vehicle->Next(); // pojazd podłączony z tyłu (patrząc od czoła)
             }
@@ -179,7 +179,7 @@ TController::control_doors() {
     if( false == doors_open() ) { return; }
     // jeżeli jedzie
     // nie zamykać drzwi przy drganiach, bo zatrzymanie na W4 akceptuje niewielkie prędkości
-    if( mvOccupied->Vel > EU07_AI_MOVEMENT ) {
+    if( occupied->Vel > EU07_AI_MOVEMENT ) {
         Doors( false );
         return;
     }
@@ -202,7 +202,7 @@ TController::check_departure() {
     // automatyczne ruszanie po odstaniu albo spod SBL
     if( VelSignal == 0.0
      && WaitingTime > 0.0
-     && mvOccupied->RunningTrack.Velmax != 0.0 ) {
+     && occupied->RunningTrack.Velmax != 0.0 ) {
         // jeśli stoi, a upłynął czas oczekiwania i tor ma niezerową prędkość
         if( OrderCurrentGet() & (DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank)
          && drivingFlags.stopHere ) {
@@ -210,7 +210,7 @@ TController::check_departure() {
             WaitingTime = -WaitingExpireTime;
         }
         else {
-            if( mvOccupied->CategoryFlag & 1 ) { // jeśli pociąg
+            if( occupied->CategoryFlag & 1 ) { // jeśli pociąg
                 PrepareDirection(); // zmieni ustawiony kierunek
                 SetVelocity( 20, 20 ); // jak się nastał, to niech jedzie 20km/h
                 WaitingTime = 0.0;
@@ -226,7 +226,7 @@ TController::check_departure() {
             }
         }
     }
-    else if( VelSignal == 0.0 && VelNext > 0.0 && mvOccupied->Vel < 1.0 && (false == iCoupler.Empty() || ( false == drivingFlags.stopHere )) ) {
+    else if( VelSignal == 0.0 && VelNext > 0.0 && occupied->Vel < 1.0 && (false == iCoupler.Empty() || ( false == drivingFlags.stopHere )) ) {
 		// Ra: tu jest coś nie tak, bo bez tego warunku ruszało w manewrowym !!!!
 		SetVelocity(VelNext, VelNext, stopSem); // omijanie SBL
 	}
@@ -274,17 +274,17 @@ void
 TController::GuardOpenDoor() {
 	if (drivingFlags.guardOpenDoor) {
 		auto *vehicle{ pVehicles[VehicleEnd::front] };
-		while (vehicle != nullptr && vehicle->MoverParameters->Doors.range == 0) {
+		while (vehicle != nullptr && vehicle->physics->Doors.range == 0) {
 			vehicle = vehicle->Next();
 		}
-		if (vehicle != nullptr && vehicle->MoverParameters->Doors.range > 0) {
+		if (vehicle != nullptr && vehicle->physics->Doors.range > 0) {
 			auto const lewe = vehicle->DirectionGet() > 0 ? 1 : 2;
 			auto const prawe = 3 - lewe;
 			if (m_lastexchangeplatforms & lewe) {
-				vehicle->MoverParameters->OperateDoors(VehicleSide::left, true, range_t::local);
+				vehicle->physics->OperateDoors(VehicleSide::left, true, range_t::local);
 			}
 			if (m_lastexchangeplatforms & prawe) {
-				vehicle->MoverParameters->OperateDoors(VehicleSide::right, true, range_t::local);
+				vehicle->physics->OperateDoors(VehicleSide::right, true, range_t::local);
 			}
 		}
 		else {

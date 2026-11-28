@@ -108,9 +108,9 @@ TEST_CASE("horn: a vehicle without any air, a road vehicle say, sounds its pneum
 
 TEST_CASE("horn: a pneumatic horn sounds from the threshold pressure up") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon"))};
-	vehicle->Compressor = TMoverParameters::HornMinPressure;
+	vehicle->Compressor = physics::Vehicle::HornMinPressure;
 	CHECK(vehicle->SoundingHorns(horn::low) == horn::low);
-	vehicle->Compressor = TMoverParameters::HornMinPressure - 0.01;
+	vehicle->Compressor = physics::Vehicle::HornMinPressure - 0.01;
 	CHECK(vehicle->SoundingHorns(horn::low) == 0);
 }
 

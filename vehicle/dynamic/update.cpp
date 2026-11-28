@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -83,7 +83,7 @@ bool TDynamicObject::Update(double dt, double dt1)
             vehicle->m_offtrackupdatedue -= frame;
             if( took > off_track_slow && vehicle->m_offtrackupdatedue <= 0.0 ) {
                 vehicle->m_offtrackupdatedue = 1.0;
-                ErrorLog( std::format( "derailment: warning: the update of {} off the track took {:.0f} ms in a frame of {:.3f} s", vehicle->MoverParameters->Name, took * 1000.0, frame ) );
+                ErrorLog( std::format( "derailment: warning: the update of {} off the track took {:.0f} ms in a frame of {:.3f} s", vehicle->physics->Name, took * 1000.0, frame ) );
             }
         }
     private:
@@ -91,17 +91,17 @@ bool TDynamicObject::Update(double dt, double dt1)
         double frame;
         off_track_clock::time_point started {};
     };
-    off_track_watch const watch { MoverParameters->OffTrack.active() ? this : nullptr, dt1 };
-    if( m_offtrackterrain != nullptr && false == MoverParameters->OffTrack.active() ) {
+    off_track_watch const watch { physics->OffTrack.active() ? this : nullptr, dt1 };
+    if( m_offtrackterrain != nullptr && false == physics->OffTrack.active() ) {
         // physics.derailment new: back on the rails (rerail()), the terrain it slid over is let go
         m_offtrackterrain.reset();
         m_offtracksite.terrain( nullptr );
     }
-    if (!MoverParameters->PhysicActivation &&
+    if (!physics->PhysicActivation &&
         !MechInside) { // to drugie, bo będąc w maszynowym blokuje się fizyka
         // physics.derailment new: a vehicle off the track stopped along its heading still settles: it slides down a
         // slope, falls over, or comes to rest after the step its physics stopped in
-        if( MoverParameters->OffTrack.active() && false == MoverParameters->OffTrack.at_rest() && bEnabled ) {
+        if( physics->OffTrack.active() && false == physics->OffTrack.at_rest() && bEnabled ) {
             m_offtracktime = dt1;
             Move( 0.0 );
             update_off_track( dt1 );
@@ -139,20 +139,20 @@ bool TDynamicObject::Update(double dt, double dt1)
     updateAxleClatter( dDOMoveLen );
 
     // fragment z EXE Kursa
-    /* if (MoverParameters->TrainType==train_type::et42)
+    /* if (physics->TrainType==train_type::et42)
          {
-         if ((MoverParameters->DynamicBrakeType=dbrake_switch) &&
-       ((MoverParameters->BrakePress >
-       0.2) || ( MoverParameters->PipePress < 0.36 )))
+         if ((physics->DynamicBrakeType=dbrake_switch) &&
+       ((physics->BrakePress >
+       0.2) || ( physics->PipePress < 0.36 )))
                       {
-                      MoverParameters->StLinFlag=true;
+                      physics->StLinFlag=true;
                       }
          else
-         if ((MoverParameters->DynamicBrakeType=dbrake_switch) &&
-       (MoverParameters->BrakePress <
+         if ((physics->DynamicBrakeType=dbrake_switch) &&
+       (physics->BrakePress <
        0.1))
                       {
-                      MoverParameters->StLinFlag=false;
+                      physics->StLinFlag=false;
 
                       }
          }   */
@@ -164,19 +164,19 @@ bool TDynamicObject::Update(double dt, double dt1)
 
     // compartment lights
     // if the vehicle has a controller, we base the light state on state of the controller otherwise we check the vehicle itself
-    if( ctOwner != nullptr  ? SectionLightsActive != MoverParameters->CompartmentLights.is_active :
-	    Mechanik != nullptr ? SectionLightsActive != MoverParameters->CompartmentLights.is_active :
+    if( ctOwner != nullptr  ? SectionLightsActive != physics->CompartmentLights.is_active :
+	    Mechanik != nullptr ? SectionLightsActive != physics->CompartmentLights.is_active :
 	                          SectionLightsActive ) { // without controller switch the lights off
         toggle_lights();
     }
 
-	if (MoverParameters->InactiveCabPantsCheck)
+	if (physics->InactiveCabPantsCheck)
 	{
 		pants_up();
-		MoverParameters->InactiveCabPantsCheck = false;
+		physics->InactiveCabPantsCheck = false;
 	}
 
-    if( MoverParameters->LoadStatus ) {
+    if( physics->LoadStatus ) {
         LoadUpdate(); // zmiana modelu ładunku
     }
     update_exchange( dt );
@@ -202,7 +202,7 @@ void TDynamicObject::updateTrackParameters()
 
             if( ts.R != 0.0 ) {
                 // sin(0) results in division by zero
-                ts.R = -0.5 * MoverParameters->BDist / sin( ts.R * 0.5 );
+                ts.R = -0.5 * physics->BDist / sin( ts.R * 0.5 );
             }
         }
     }
@@ -211,7 +211,7 @@ void TDynamicObject::updateTrackParameters()
     // ts.R=ComputeRadius(Axle1.pPosition,Axle2.pPosition,Axle3.pPosition,Axle0.pPosition);
     // Ra: składową pochylenia wzdłużnego mamy policzoną w jednostkowym wektorze
     // vFront
-    ts.Len = 1.0; // std::max(MoverParameters->BDist,MoverParameters->ADist);
+    ts.Len = 1.0; // std::max(physics->BDist,physics->ADist);
     ts.dHtrack = -vFront.y; // Axle1.pPosition.y-Axle0.pPosition.y; //wektor
     // między skrajnymi osiami
     // (!!!odwrotny)
@@ -220,7 +220,7 @@ void TDynamicObject::updateTrackParameters()
     ts.uneven_curvature = glm::dot( 0.5 * ( Axle0.UnevenBend() + Axle1.UnevenBend() ), vLeft );
     ts.uneven_cross = MyTrack->uneven_underway().cross;
     // a buckle of the track under the body: the mean of the curvatures at the outer axles, each over the wheelbase of its bogie
-    ts.buckle_curvature = 0.5 * ( Axle0.BuckleCurvature( MoverParameters->ADist ) + Axle1.BuckleCurvature( MoverParameters->ADist ) );
+    ts.buckle_curvature = 0.5 * ( Axle0.BuckleCurvature( physics->ADist ) + Axle1.BuckleCurvature( physics->ADist ) );
     // TTrackParam tp;
     tp.Width = MyTrack->fTrackWidth;
     // McZapkie-250202
@@ -235,19 +235,19 @@ void TDynamicObject::updateTrackParameters()
 void TDynamicObject::updateCouplingState()
 {
     // couplers
-    if( MoverParameters->Couplers[0].CouplingFlag != Coupling::none
-     && MoverParameters->Couplers[1].CouplingFlag != Coupling::none ) {
-        MoverParameters->InsideConsist = true;
+    if( physics->Couplers[0].CouplingFlag != Coupling::none
+     && physics->Couplers[1].CouplingFlag != Coupling::none ) {
+        physics->InsideConsist = true;
     }
     else {
-        MoverParameters->InsideConsist = false;
+        physics->InsideConsist = false;
     }
-    if( TestFlag( MoverParameters->AIFlag, sound::attachcoupler ) ) {
+    if( TestFlag( physics->AIFlag, sound::attachcoupler ) ) {
         auto *driver{ ctOwner ? ctOwner : Mechanik };
         if( driver != nullptr ) {
             driver->CheckVehicles( DriverOrder::connect );
         }
-        ClearFlag( MoverParameters->AIFlag, sound::attachcoupler );
+        ClearFlag( physics->AIFlag, sound::attachcoupler );
     }
 }
 
@@ -255,9 +255,9 @@ void TDynamicObject::updateCouplingState()
 void TDynamicObject::updateTractionVoltage( double const dt1 )
 {
     // napiecie sieci trakcyjnej
-    if (MoverParameters->EnginePowerSource.SourceType == TPowerSource::CurrentCollector) { // dla EZT tylko silnikowy
+    if (physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector) { // dla EZT tylko silnikowy
 
-        tmpTraction.TractionVoltage = std::max( std::abs( MoverParameters->PantRearVolt ), std::abs( MoverParameters->PantFrontVolt ) );
+        tmpTraction.TractionVoltage = std::max( std::abs( physics->PantRearVolt ), std::abs( physics->PantFrontVolt ) );
         // jeśli brak zasilania dłużej niż 0.2 sekundy (25km/h pod izolatorem daje 0.15s)
         // Ra 2F1H: prowizorka, trzeba przechować napięcie, żeby nie wywalało WS pod izolatorem
         if( tmpTraction.TractionVoltage > 0.0) {
@@ -266,20 +266,20 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
         else {
             NoVoltTime += dt1;
             if( NoVoltTime <= 0.2 ) {
-                tmpTraction.TractionVoltage = MoverParameters->PantographVoltage;
+                tmpTraction.TractionVoltage = physics->PantographVoltage;
             }
             else {
                 // jeśli jedzie
-                if( MoverParameters->Vel > 0.5 ) {
+                if( physics->Vel > 0.5 ) {
                     // Ra 2014-07: doraźna blokada logowania zimnych lokomotyw - zrobić to trzeba inaczej
-                    if( MoverParameters->Pantographs[VehicleEnd::front].is_active
-                     || MoverParameters->Pantographs[VehicleEnd::rear].is_active ) {
-                        if( MoverParameters->Mains // Ra 15-01: logować tylko, jeśli WS załączony
-                         && MoverParameters->GetTrainsetHighVoltage() < 0.1f // yB 16-03: i nie jest to asynchron zasilany z daleka
-                         && false == MoverParameters->GensetSelected() ) { // nor a dual-mode vehicle running on its genset
+                    if( physics->Pantographs[VehicleEnd::front].is_active
+                     || physics->Pantographs[VehicleEnd::rear].is_active ) {
+                        if( physics->Mains // Ra 15-01: logować tylko, jeśli WS załączony
+                         && physics->GetTrainsetHighVoltage() < 0.1f // yB 16-03: i nie jest to asynchron zasilany z daleka
+                         && false == physics->GensetSelected() ) { // nor a dual-mode vehicle running on its genset
                             // Ra 15-01: bezwzględne współrzędne pantografu nie są dostępne więc lepiej się tego nie zaloguje
                             ErrorLog(
-                                "Bad traction: " + MoverParameters->Name
+                                "Bad traction: " + physics->Name
                                 + " lost power for " + to_string( NoVoltTime, 2 ) + " sec. at "
                                 + to_string(vPosition) );
                         }
@@ -289,33 +289,33 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
         }
     }
     else {
-        tmpTraction.TractionVoltage = 0.95 * MoverParameters->EnginePowerSource.MaxVoltage;
+        tmpTraction.TractionVoltage = 0.95 * physics->EnginePowerSource.MaxVoltage;
     }
     tmpTraction.TractionFreq = 0;
     tmpTraction.TractionMaxCurrent = 7500; // Ra: chyba za dużo? powinno wywalać przy 1500
     tmpTraction.TractionResistivity = 0.3;
 
-    MoverParameters->PantographVoltage = tmpTraction.TractionVoltage;
+    physics->PantographVoltage = tmpTraction.TractionVoltage;
 }
 
 // the driver of the vehicle: the integrated controller, the brakes blended over a consist with induction motors, the AI
 void TDynamicObject::updateDriver( double const dt1 )
 {
     if( Mechanik->primary() ) {
-        MoverParameters->EqvtPipePress = GetEPP(); // srednie cisnienie w PG
+        physics->EqvtPipePress = GetEPP(); // srednie cisnienie w PG
     }
     if (Mechanik->primary() &&
-        (MoverParameters->EngineType == TEngineType::DieselEngine ||
-         MoverParameters->EngineType == TEngineType::DieselElectric)
-        && MoverParameters->EIMCtrlType > 0) {
-        MoverParameters->CheckEIMIC(dt1);
-        if (MoverParameters->SpeedCtrl)
-            MoverParameters->CheckSpeedCtrl(dt1);
-        MoverParameters->eimic_real = std::min(MoverParameters->eimic,MoverParameters->eimicSpeedCtrl);
-        MoverParameters->SendCtrlToNext(VehicleCommand::integratedController, MoverParameters->eimic_real, MoverParameters->CabActive);
+        (physics->EngineType == TEngineType::DieselEngine ||
+         physics->EngineType == TEngineType::DieselElectric)
+        && physics->EIMCtrlType > 0) {
+        physics->CheckEIMIC(dt1);
+        if (physics->SpeedCtrl)
+            physics->CheckSpeedCtrl(dt1);
+        physics->eimic_real = std::min(physics->eimic,physics->eimicSpeedCtrl);
+        physics->SendCtrlToNext(VehicleCommand::integratedController, physics->eimic_real, physics->CabActive);
     }
     if( Mechanik->primary()
-     && MoverParameters->EngineType == TEngineType::ElectricInductionMotor ) {
+     && physics->EngineType == TEngineType::ElectricInductionMotor ) {
         // jesli glowny i z asynchronami, to niech steruje hamulcem i napedem lacznie dla calego pociagu/ezt
         distributeInductionBraking( dt1 );
     }
@@ -351,7 +351,7 @@ struct TDynamicObject::InductionBrakeState {
 void TDynamicObject::distributeInductionBraking( double const dt1 )
 {
     InductionBrakeState state;
-    state.kier = DirectionGet() * MoverParameters->CabOccupied > 0;
+    state.kier = DirectionGet() * physics->CabOccupied > 0;
     setInductionControl( state, dt1 );
     sumConsistBrakeForces( state );
     computeBrakeDeceleration( state );
@@ -369,23 +369,23 @@ void TDynamicObject::distributeInductionBraking( double const dt1 )
 void TDynamicObject::setInductionControl( InductionBrakeState &state, double const dt1 )
 {
     // 0a. ustal aktualna nastawe zadania sily napedowej i hamowania
-    if( MoverParameters->Power < 1
+    if( physics->Power < 1
      && ctOwner != nullptr ) {
-        MoverParameters->MainCtrlPos = ctOwner->Controlling()->MainCtrlPos*MoverParameters->MainCtrlPosNo / std::max(1, ctOwner->Controlling()->MainCtrlPosNo);
-        MoverParameters->SpeedCtrlValue = ctOwner->Controlling()->SpeedCtrlValue;
-        MoverParameters->SpeedCtrlUnit.IsActive = ctOwner->Controlling()->SpeedCtrlUnit.IsActive;
+        physics->MainCtrlPos = ctOwner->Controlling()->MainCtrlPos*physics->MainCtrlPosNo / std::max(1, ctOwner->Controlling()->MainCtrlPosNo);
+        physics->SpeedCtrlValue = ctOwner->Controlling()->SpeedCtrlValue;
+        physics->SpeedCtrlUnit.IsActive = ctOwner->Controlling()->SpeedCtrlUnit.IsActive;
     }
-    MoverParameters->CheckEIMIC(dt1);
-    MoverParameters->CheckSpeedCtrl(dt1);
+    physics->CheckEIMIC(dt1);
+    physics->CheckSpeedCtrl(dt1);
 
-    state.eimic = std::min(MoverParameters->eimic, MoverParameters->eimicSpeedCtrl);
-    MoverParameters->eimic_real = state.eimic;
+    state.eimic = std::min(physics->eimic, physics->eimicSpeedCtrl);
+    physics->eimic_real = state.eimic;
     // Elf: full braking at once in the lowest position, and in the emergency brake position below it
-    if (MoverParameters->EIMCtrlType == 2 && MoverParameters->MainCtrlPos <= MoverParameters->EIMCtrlEmergencyPositions())
+    if (physics->EIMCtrlType == 2 && physics->MainCtrlPos <= physics->EIMCtrlEmergencyPositions())
         state.eimic = -1.0;
-    MoverParameters->SendCtrlToNext(VehicleCommand::integratedController, std::max(0., state.eimic), MoverParameters->CabActive);
+    physics->SendCtrlToNext(VehicleCommand::integratedController, std::max(0., state.eimic), physics->CabActive);
     state.LBR = std::max(-state.eimic, 0.);
-    state.eim_lb = Mechanik->AIControllFlag || !MoverParameters->LocHandleTimeTraxx ? 0 : MoverParameters->eim_localbrake;
+    state.eim_lb = Mechanik->AIControllFlag || !physics->LocHandleTimeTraxx ? 0 : physics->eim_localbrake;
 }
 
 // steps 1-2 of the blending: the masses and the most braking forces, pneumatic and ED, summed over the consist
@@ -401,39 +401,39 @@ void TDynamicObject::sumConsistBrakeForces( InductionBrakeState &state )
 
     // 2. ustal mozliwa do realizacji sile hamowania ED
     //   - w szczegolnosci powinien brac pod uwage rozne sily hamowania
-    for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
+    for (TDynamicObject *p = GetFirstDynamic(physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
         state.kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
     {
         ++state.np;
         state.masamax +=
-            p->MoverParameters->MBPM
-            + ( p->MoverParameters->MBPM > 1.0 ?
+            p->physics->MBPM
+            + ( p->physics->MBPM > 1.0 ?
                 0.0 :
-                p->MoverParameters->Mass )
-            + p->MoverParameters->Mred;
-        auto const Nmax = ((p->MoverParameters->P2FTrans * p->MoverParameters->MaxBrakePress[0] -
-                       p->MoverParameters->BrakeCylSpring) *
-                          p->MoverParameters->BrakeCylMult[0] -
-                      p->MoverParameters->BrakeSlckAdj) *
-                     p->MoverParameters->BrakeCylNo * p->MoverParameters->BrakeRigEff;
-        state.FmaxPN += Nmax * p->MoverParameters->Hamulec->GetFC(
-                      Nmax / (p->MoverParameters->NAxles * p->MoverParameters->NBpA),
-                      p->MoverParameters->MED_Vref) *
+                p->physics->Mass )
+            + p->physics->Mred;
+        auto const Nmax = ((p->physics->P2FTrans * p->physics->MaxBrakePress[0] -
+                       p->physics->BrakeCylSpring) *
+                          p->physics->BrakeCylMult[0] -
+                      p->physics->BrakeSlckAdj) *
+                     p->physics->BrakeCylNo * p->physics->BrakeRigEff;
+        state.FmaxPN += Nmax * p->physics->Hamulec->GetFC(
+                      Nmax / (p->physics->NAxles * p->physics->NBpA),
+                      p->physics->MED_Vref) *
                   1000; // sila hamowania pn
-        state.FmaxED += p->MoverParameters->Mains && p->MoverParameters->DirActive != 0 && p->MoverParameters->inductionMotor.inverterRatio == 1.0 &&
-                          p->MoverParameters->inductionMotor.braking.maxForce * p->MoverParameters->NPoweredAxles > 0 ?
-                      p->MoverParameters->inductionMotor.braking.maxForce * 1000 :
+        state.FmaxED += p->physics->Mains && p->physics->DirActive != 0 && p->physics->inductionMotor.inverterRatio == 1.0 &&
+                          p->physics->inductionMotor.braking.maxForce * p->physics->NPoweredAxles > 0 ?
+                      p->physics->inductionMotor.braking.maxForce * 1000 :
                       0; // chwilowy max ED -> do rozdzialu sil
-        FED -= std::min(p->MoverParameters->inductionMotor.state.maxForce, 0.0) *
+        FED -= std::min(p->physics->inductionMotor.state.maxForce, 0.0) *
                1000; // chwilowy max ED -> do rozdzialu sil
-        state.FfulED = std::min(p->MoverParameters->inductionMotor.state.fullForce, 0.0) *
+        state.FfulED = std::min(p->physics->inductionMotor.state.fullForce, 0.0) *
             1000; // chwilowy max ED -> do rozdzialu sil
-        state.FrED -= std::min(p->MoverParameters->inductionMotor.state.maxForce, 0.0) *
+        state.FrED -= std::min(p->physics->inductionMotor.state.maxForce, 0.0) *
                 1000; // chwilowo realizowane ED -> do pneumatyki
-        Frj += std::max(p->MoverParameters->inductionMotor.state.maxForce, 0.0) *
+        Frj += std::max(p->physics->inductionMotor.state.maxForce, 0.0) *
             1000;// chwilowo realizowany napęd -> do utrzymującego
-        state.masa += p->MoverParameters->TotalMass;
-        state.osie += p->MoverParameters->NAxles;
+        state.masa += p->physics->TotalMass;
+        state.osie += p->physics->NAxles;
     }
 }
 
@@ -441,11 +441,11 @@ void TDynamicObject::sumConsistBrakeForces( InductionBrakeState &state )
 void TDynamicObject::computeBrakeDeceleration( InductionBrakeState &state )
 {
     double RapidMult = 1.0;
-    if ((MoverParameters->BrakeDelays & bdelay_P + bdelay_R) == bdelay_P + bdelay_R
-        && MoverParameters->BrakeDelayFlag & bdelay_P)
-        RapidMult = MoverParameters->RapidMult;
+    if ((physics->BrakeDelays & bdelay_P + bdelay_R) == bdelay_P + bdelay_R
+        && physics->BrakeDelayFlag & bdelay_P)
+        RapidMult = physics->RapidMult;
 
-    state.amax = RapidMult * std::min(state.FmaxPN / state.masamax, MoverParameters->MED_amax);
+    state.amax = RapidMult * std::min(state.FmaxPN / state.masamax, physics->MED_amax);
 
     Mechanik->fMedAmax = state.amax;
 }
@@ -454,26 +454,26 @@ void TDynamicObject::computeBrakeDeceleration( InductionBrakeState &state )
 void TDynamicObject::updateShuntMode( InductionBrakeState &state )
 {
     state.doorisopen =
-        false == MoverParameters->Doors.instances[VehicleSide::left].is_closed
-     || false == MoverParameters->Doors.instances[VehicleSide::right].is_closed
-     || ( MoverParameters->Doors.permit_needed
-       && ( MoverParameters->Doors.instances[ VehicleSide::left ].open_permit
-         || MoverParameters->Doors.instances[ VehicleSide::right ].open_permit ) );
-    state.doorisopen &= !(MoverParameters->ReleaseParkingBySpringBrakeWhenDoorIsOpen && MoverParameters->SpringBrake.IsActive);
+        false == physics->Doors.instances[VehicleSide::left].is_closed
+     || false == physics->Doors.instances[VehicleSide::right].is_closed
+     || ( physics->Doors.permit_needed
+       && ( physics->Doors.instances[ VehicleSide::left ].open_permit
+         || physics->Doors.instances[ VehicleSide::right ].open_permit ) );
+    state.doorisopen &= !(physics->ReleaseParkingBySpringBrakeWhenDoorIsOpen && physics->SpringBrake.IsActive);
 
-    if (MoverParameters->Vel < 0.5 && (state.eimic < 0 || state.doorisopen || MoverParameters->Hamulec->GetEDBCP()))
+    if (physics->Vel < 0.5 && (state.eimic < 0 || state.doorisopen || physics->Hamulec->GetEDBCP()))
     {
-        MoverParameters->ShuntMode = true;
+        physics->ShuntMode = true;
     }
-    if (MoverParameters->ShuntMode)
+    if (physics->ShuntMode)
     {
-        MoverParameters->ShuntModeAllow = false == state.doorisopen &&
+        physics->ShuntModeAllow = false == state.doorisopen &&
                                           state.LBR < 0.01;
     }
-    if( MoverParameters->Vel > 1 && false == state.doorisopen )
+    if( physics->Vel > 1 && false == state.doorisopen )
     {
-        MoverParameters->ShuntMode = false;
-        MoverParameters->ShuntModeAllow = MoverParameters->BrakePress > 0.2 &&
+        physics->ShuntMode = false;
+        physics->ShuntModeAllow = physics->BrakePress > 0.2 &&
                                           state.LBR < 0.01;
     }
 }
@@ -481,21 +481,21 @@ void TDynamicObject::updateShuntMode( InductionBrakeState &state )
 void TDynamicObject::computeBrakeDemand( InductionBrakeState &state, double const dt1 )
 {
     state.Fzad = state.amax * state.LBR * state.masa;
-    if ((MoverParameters->BrakeCtrlPos == MoverParameters->Handle->GetPos(bh_EB)
-        && MoverParameters->inductionMotor.braking.cylinderPressureGain < 0.001) ||
-        MoverParameters->EmergencyValveFlow > 0)
+    if ((physics->BrakeCtrlPos == physics->Handle->GetPos(bh_EB)
+        && physics->inductionMotor.braking.cylinderPressureGain < 0.001) ||
+        physics->EmergencyValveFlow > 0)
         state.Fzad = state.amax * state.masa; //pętla bezpieczeństwa - pełne służbowe
-    if (MoverParameters->ScndS &&
-        MoverParameters->Vel > MoverParameters->inductionMotor.braking.fullSpeed && state.FmaxED > 0)
+    if (physics->ScndS &&
+        physics->Vel > physics->inductionMotor.braking.fullSpeed && state.FmaxED > 0)
     {
         state.Fzad = std::min(state.LBR * state.FmaxED, state.FfulED);
     }
     // the holding brake lets go once power has been demanded for its delay (SBDReleaseDelay, none by default)
-    auto const holdingbrakereleased { MoverParameters->UpdateStopBrakeRelease( state.eimic, dt1 ) };
-    if (MoverParameters->ShuntMode && false == holdingbrakereleased || state.doorisopen /*||
-        (MoverParameters->V * MoverParameters->DirAbsolute < -0.2)*/)
+    auto const holdingbrakereleased { physics->UpdateStopBrakeRelease( state.eimic, dt1 ) };
+    if (physics->ShuntMode && false == holdingbrakereleased || state.doorisopen /*||
+        (physics->V * physics->DirAbsolute < -0.2)*/)
     {
-        auto const sbd { ( MoverParameters->SpringBrake.IsActive && MoverParameters->ReleaseParkingBySpringBrake ? 0.0 : MoverParameters->StopBrakeDecc ) };
+        auto const sbd { ( physics->SpringBrake.IsActive && physics->ReleaseParkingBySpringBrake ? 0.0 : physics->StopBrakeDecc ) };
         state.Fzad = std::max( state.Fzad, sbd * state.masa );
     }
 }
@@ -503,10 +503,10 @@ void TDynamicObject::computeBrakeDemand( InductionBrakeState &state, double cons
 // the log of the braking of the consist opened, once it brakes while moving
 void TDynamicObject::openMedLog( InductionBrakeState const &state )
 {
-    if (state.Fzad > 1 && !MEDLogFile.is_open() && MoverParameters->Vel > 1)
+    if (state.Fzad > 1 && !MEDLogFile.is_open() && physics->Vel > 1)
     {
         MEDLogFile.open(
-            "MEDLOGS/" + MoverParameters->Name + "_" + std::to_string( ++MEDLogCount ) + ".csv",
+            "MEDLOGS/" + physics->Name + "_" + std::to_string( ++MEDLogCount ) + ".csv",
             std::ios::in | std::ios::out | std::ios::trunc );
         MEDLogFile << "t\tVel\tMasa\tOsie\tFmaxPN\tFmaxED\tFfulED\tFrED\tFzad\tFzadED\tFzadPN";
         for(int k=1;k<=state.np;k++)
@@ -524,23 +524,23 @@ void TDynamicObject::openMedLog( InductionBrakeState const &state )
 void TDynamicObject::computeElectrodynamicDemand( InductionBrakeState &state, double const dt1 )
 {
     state.FzadED = 0.0;
-    if( state.LBR > MoverParameters->MED_MinBrakeReqED
-     && ( MoverParameters->BrakeHandle == TBrakeHandle::MHZ_EN57 ?
-            (MoverParameters->BrakeOpModeFlag & bom_MED) != 0 :
-            MoverParameters->EpFuse ) ) {
+    if( state.LBR > physics->MED_MinBrakeReqED
+     && ( physics->BrakeHandle == TBrakeHandle::MHZ_EN57 ?
+            (physics->BrakeOpModeFlag & bom_MED) != 0 :
+            physics->EpFuse ) ) {
         state.FzadED = std::min( state.Fzad, state.FmaxED );
     }
     /*/ELF - wdrazanie ED po powrocie na utrzymanie hamowania - do usuniecia
-    if (MoverParameters->EIMCtrlType == 2 && MoverParameters->MainCtrlPos < 2 && MoverParameters->eimic > -0.999)
+    if (physics->EIMCtrlType == 2 && physics->MainCtrlPos < 2 && physics->eimic > -0.999)
     {
         FzadED = std::min(FzadED, MED_oldFED);
     } //*/
     //opoznienie wdrazania ED
     if (state.FzadED > MED_oldFED)
     {
-        if (MoverParameters->MED_ED_DelayTimer <= 0) {
-            MoverParameters->MED_ED_DelayTimer += dt1;
-            if (MoverParameters->MED_ED_DelayTimer > 0) {
+        if (physics->MED_ED_DelayTimer <= 0) {
+            physics->MED_ED_DelayTimer += dt1;
+            if (physics->MED_ED_DelayTimer > 0) {
 
             }
             else {
@@ -550,13 +550,13 @@ void TDynamicObject::computeElectrodynamicDemand( InductionBrakeState &state, do
         else
         {
             state.FzadED = std::min(state.FzadED, MED_oldFED);
-            MoverParameters->MED_ED_DelayTimer = state.FrED > 0 ? -MoverParameters->MED_ED_Delay2 : -MoverParameters->MED_ED_Delay1;
+            physics->MED_ED_DelayTimer = state.FrED > 0 ? -physics->MED_ED_Delay2 : -physics->MED_ED_Delay1;
         }
     }
-    if (MoverParameters->BrakeCtrlPos == MoverParameters->Handle->GetPos(bh_EB)
-        && MoverParameters->inductionMotor.braking.cylinderPressureGain < 0.001)
+    if (physics->BrakeCtrlPos == physics->Handle->GetPos(bh_EB)
+        && physics->inductionMotor.braking.cylinderPressureGain < 0.001)
         state.FzadED = 0; //pętla bezpieczeństwa - bez ED
-    state.FzadPN = state.Fzad - state.FrED * MoverParameters->MED_FrED_factor;
+    state.FzadPN = state.Fzad - state.FrED * physics->MED_FrED_factor;
 }
 // steps 3-6 of the blending: the ED and the pneumatic braking forces set to the vehicles of the consist
 void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double const dt1 )
@@ -577,49 +577,49 @@ void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double c
     // 6. ustaw pojazdom sile hamowania ep
     //   - proporcjonalnie do masy, do liczby osi, rowne cisnienia - jak
     //   bedzie, tak bedzie dobrze
-    float Fpoj = 0; // MoverParameters->CabOccupied < 0
+    float Fpoj = 0; // physics->CabOccupied < 0
     ////ALGORYTM 2 - KAZDEMU PO ROWNO, ale nie wiecej niz eped * masa
     // 1. najpierw daj kazdemu tyle samo
     int i = 0;
-    for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
+    for (TDynamicObject *p = GetFirstDynamic(physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
         p = state.kier == true ? p->Next(Coupling::control) : p->Prev(Coupling::control) )
     {
-        auto const Nmax = ((p->MoverParameters->P2FTrans * p->MoverParameters->MaxBrakePress[0] -
-                       p->MoverParameters->BrakeCylSpring) *
-                          p->MoverParameters->BrakeCylMult[0] -
-                      p->MoverParameters->BrakeSlckAdj) *
-                     p->MoverParameters->BrakeCylNo * p->MoverParameters->BrakeRigEff;
+        auto const Nmax = ((p->physics->P2FTrans * p->physics->MaxBrakePress[0] -
+                       p->physics->BrakeCylSpring) *
+                          p->physics->BrakeCylMult[0] -
+                      p->physics->BrakeSlckAdj) *
+                     p->physics->BrakeCylNo * p->physics->BrakeRigEff;
         FmaxEP[i] = Nmax *
-                    p->MoverParameters->Hamulec->GetFC(
-                        Nmax / (p->MoverParameters->NAxles * p->MoverParameters->NBpA),
-                        p->MoverParameters->MED_Vref) *
+                    p->physics->Hamulec->GetFC(
+                        Nmax / (p->physics->NAxles * p->physics->NBpA),
+                        p->physics->MED_Vref) *
                     1000; // sila hamowania pn
 
         PrzekrF[i] = false;
         FzED[i] = state.FmaxED > 0 ? state.FzadED / state.FmaxED : 0;
-        p->MoverParameters->AnPos =
-            MoverParameters->ScndS ? state.LBR : FzED[i];
-        FzEP[ i ] = static_cast<float>( state.FzadPN * p->MoverParameters->NAxles ) / static_cast<float>( state.osie );
+        p->physics->AnPos =
+            physics->ScndS ? state.LBR : FzED[i];
+        FzEP[ i ] = static_cast<float>( state.FzadPN * p->physics->NAxles ) / static_cast<float>( state.osie );
         ++i;
-        p->MoverParameters->ShuntMode = MoverParameters->ShuntMode;
-        p->MoverParameters->ShuntModeAllow = MoverParameters->ShuntModeAllow;
+        p->physics->ShuntMode = physics->ShuntMode;
+        p->physics->ShuntModeAllow = physics->ShuntModeAllow;
     }
     while (test)
     {
         test = false;
         i = 0;
         float przek = 0;
-        for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
+        for (TDynamicObject *p = GetFirstDynamic(physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
              p = state.kier == true ? p->Next(Coupling::control) : p->Prev(Coupling::control) )
         {
             if (FzEP[i] > 0.01 &&
-                FzEP[i] > p->MoverParameters->TotalMass * p->MoverParameters->inductionMotor.braking.maxEpDeceleration + std::min(p->MoverParameters->inductionMotor.state.maxForce, 0.) * 1000 &&
+                FzEP[i] > p->physics->TotalMass * p->physics->inductionMotor.braking.maxEpDeceleration + std::min(p->physics->inductionMotor.state.maxForce, 0.) * 1000 &&
                 !PrzekrF[i])
             {
-                float przek1 = -std::min(p->MoverParameters->inductionMotor.state.maxForce, 0.) * 1000 +
+                float przek1 = -std::min(p->physics->inductionMotor.state.maxForce, 0.) * 1000 +
                                FzEP[i] -
-                               p->MoverParameters->TotalMass *
-                                   p->MoverParameters->inductionMotor.braking.maxEpDeceleration * 0.999;
+                               p->physics->TotalMass *
+                                   p->physics->inductionMotor.braking.maxEpDeceleration * 0.999;
                 PrzekrF[i] = true;
                 test = true;
                 state.nPrzekrF++;
@@ -633,7 +633,7 @@ void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double c
         }
         i = 0;
         przek = przek / (state.np - state.nPrzekrF);
-        for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
+        for (TDynamicObject *p = GetFirstDynamic(physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
              true == state.kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
         {
             if (!PrzekrF[i])
@@ -644,42 +644,42 @@ void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double c
         }
     }
     i = 0;
-    for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
+    for (TDynamicObject *p = GetFirstDynamic(physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
          true == state.kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
     {
-        float Nmax = ((p->MoverParameters->P2FTrans * p->MoverParameters->MaxBrakePress[0] -
-                       p->MoverParameters->BrakeCylSpring) *
-                          p->MoverParameters->BrakeCylMult[0] -
-                      p->MoverParameters->BrakeSlckAdj) *
-                     p->MoverParameters->BrakeCylNo * p->MoverParameters->BrakeRigEff;
+        float Nmax = ((p->physics->P2FTrans * p->physics->MaxBrakePress[0] -
+                       p->physics->BrakeCylSpring) *
+                          p->physics->BrakeCylMult[0] -
+                      p->physics->BrakeSlckAdj) *
+                     p->physics->BrakeCylNo * p->physics->BrakeRigEff;
         if (state.FrED > 0.1)
-            p->MoverParameters->MED_EPVC_CurrentTime = 0;
+            p->physics->MED_EPVC_CurrentTime = 0;
         else
-            p->MoverParameters->MED_EPVC_CurrentTime += dt1;
-        bool EPVC = p->MoverParameters->MED_EPVC && (p->MoverParameters->MED_EPVC_Time < 0 || p->MoverParameters->MED_EPVC_CurrentTime < p->MoverParameters->MED_EPVC_Time);
-        float VelC = EPVC ? safe_clamp(p->MoverParameters->Vel, p->MoverParameters->MED_Vmin, p->MoverParameters->MED_Vmax) : p->MoverParameters->MED_Vref;//korekcja EP po prędkości
+            p->physics->MED_EPVC_CurrentTime += dt1;
+        bool EPVC = p->physics->MED_EPVC && (p->physics->MED_EPVC_Time < 0 || p->physics->MED_EPVC_CurrentTime < p->physics->MED_EPVC_Time);
+        float VelC = EPVC ? safe_clamp(p->physics->Vel, p->physics->MED_Vmin, p->physics->MED_Vmax) : p->physics->MED_Vref;//korekcja EP po prędkości
         float FmaxPoj = Nmax *
-            p->MoverParameters->Hamulec->GetFC(
-                Nmax / (p->MoverParameters->NAxles * p->MoverParameters->NBpA), VelC) *
+            p->physics->Hamulec->GetFC(
+                Nmax / (p->physics->NAxles * p->physics->NBpA), VelC) *
             1000; // sila hamowania pn
-        p->MoverParameters->LocalBrakePosAEIM = FzEP[i] / FmaxPoj;
-        if (p->MoverParameters->LocalBrakePosAEIM>0.009)
-            if (p->MoverParameters->P2FTrans * p->MoverParameters->BrakeCylMult[0] *
-                p->MoverParameters->MaxBrakePress[0] != 0)
+        p->physics->LocalBrakePosAEIM = FzEP[i] / FmaxPoj;
+        if (p->physics->LocalBrakePosAEIM>0.009)
+            if (p->physics->P2FTrans * p->physics->BrakeCylMult[0] *
+                p->physics->MaxBrakePress[0] != 0)
             {
-                float x = (p->MoverParameters->BrakeSlckAdj / p->MoverParameters->BrakeCylMult[0] +
-                    p->MoverParameters->BrakeCylSpring) / (p->MoverParameters->P2FTrans *
-                        p->MoverParameters->MaxBrakePress[0]);
-                p->MoverParameters->LocalBrakePosAEIM = x + (1 - x) * p->MoverParameters->LocalBrakePosAEIM;
+                float x = (p->physics->BrakeSlckAdj / p->physics->BrakeCylMult[0] +
+                    p->physics->BrakeCylSpring) / (p->physics->P2FTrans *
+                        p->physics->MaxBrakePress[0]);
+                p->physics->LocalBrakePosAEIM = x + (1 - x) * p->physics->LocalBrakePosAEIM;
             }
             else
-                p->MoverParameters->LocalBrakePosAEIM = p->MoverParameters->LocalBrakePosAEIM;
+                p->physics->LocalBrakePosAEIM = p->physics->LocalBrakePosAEIM;
         else
-            p->MoverParameters->LocalBrakePosAEIM = 0;
-        if (p->MoverParameters->LocHandleTimeTraxx)
+            p->physics->LocalBrakePosAEIM = 0;
+        if (p->physics->LocHandleTimeTraxx)
         {
-            p->MoverParameters->eim_localbrake = state.eim_lb;
-            p->MoverParameters->LocalBrakePosAEIM = std::max(p->MoverParameters->LocalBrakePosAEIM, state.eim_lb);
+            p->physics->eim_localbrake = state.eim_lb;
+            p->physics->LocalBrakePosAEIM = std::max(p->physics->LocalBrakePosAEIM, state.eim_lb);
         }
         ++i;
     }
@@ -699,12 +699,12 @@ void TDynamicObject::recordMedState( InductionBrakeState const &state, double co
 
     if (MEDLogFile.is_open())
     {
-        MEDLogFile << MEDLogTime << "\t" << MoverParameters->Vel << "\t" << state.masa*0.001 << "\t" << state.osie << "\t" << state.FmaxPN*0.001 << "\t" << state.FmaxED*0.001 << "\t"
+        MEDLogFile << MEDLogTime << "\t" << physics->Vel << "\t" << state.masa*0.001 << "\t" << state.osie << "\t" << state.FmaxPN*0.001 << "\t" << state.FmaxED*0.001 << "\t"
             << state.FfulED*0.001 << "\t" << state.FrED*0.001 << "\t" << state.Fzad*0.001 << "\t" << state.FzadED*0.001 << "\t" << state.FzadPN*0.001;
-        for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
+        for (TDynamicObject *p = GetFirstDynamic(physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
             true == state.kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
         {
-            MEDLogFile << "\t" << p->MoverParameters->BrakePress;
+            MEDLogFile << "\t" << p->physics->BrakePress;
         }
         MEDLogFile << "\n";
         if (floor(MEDLogTime + dt1) > floor(MEDLogTime))
@@ -713,7 +713,7 @@ void TDynamicObject::recordMedState( InductionBrakeState const &state, double co
         }
         MEDLogTime += dt1;
 
-        if (MoverParameters->Vel < 0.1 || MoverParameters->MainCtrlPowerPos() > 0)
+        if (physics->Vel < 0.1 || physics->MainCtrlPowerPos() > 0)
         {
             MEDLogInactiveTime += dt1;
         }
@@ -734,25 +734,25 @@ void TDynamicObject::recordMedState( InductionBrakeState const &state, double co
 void TDynamicObject::switchOffMainsWithoutBattery()
 {
     // fragment "z EXE Kursa"
-    if( MoverParameters->Mains ) { // nie wchodzić w funkcję bez potrzeby
-        if( false == (MoverParameters->Power24vIsAvailable || MoverParameters->Power110vIsAvailable)
+    if( physics->Mains ) { // nie wchodzić w funkcję bez potrzeby
+        if( false == (physics->Power24vIsAvailable || physics->Power110vIsAvailable)
 /*
           // NOTE: disabled on account of multi-unit setups, where the unmanned unit wouldn't be affected
             && ( Controller == Humandriver )
 */
-            && MoverParameters->EngineType != TEngineType::DieselEngine
-            && MoverParameters->EngineType != TEngineType::WheelsDriven ) { // jeśli bateria wyłączona, a nie diesel ani drezyna reczna
-            if( MoverParameters->MainSwitch( false, MoverParameters->TrainType == train_type::emu ? range_t::unit : range_t::local ) ) {
+            && physics->EngineType != TEngineType::DieselEngine
+            && physics->EngineType != TEngineType::WheelsDriven ) { // jeśli bateria wyłączona, a nie diesel ani drezyna reczna
+            if( physics->MainSwitch( false, physics->TrainType == train_type::emu ? range_t::unit : range_t::local ) ) {
                 // wyłączyć zasilanie
                 // NOTE: we turn off entire EMU, but only the affected unit for other multi-unit consists
-                MoverParameters->EventFlag = true;
+                physics->EventFlag = true;
                 // drop pantographs
                 // NOTE: this isn't universal behaviour
                 // TODO: have this dependant on .fiz-driven flag
                 // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
 /*
-                MoverParameters->PantFront( false, ( MoverParameters->TrainType == train_type::emu ? range::unit : range::local ) );
-                MoverParameters->PantRear( false, ( MoverParameters->TrainType == train_type::emu ? range::unit : range::local ) );
+                physics->PantFront( false, ( physics->TrainType == train_type::emu ? range::unit : range::local ) );
+                physics->PantRear( false, ( physics->TrainType == train_type::emu ? range::unit : range::local ) );
 */
             }
         }
@@ -774,7 +774,7 @@ double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
         0.0,
         modelRot.z };
     // McZapkie-260202 - dMoveLen przyda sie przy stukocie kol
-    double const dDOMoveLen = GetdMoveLen() + MoverParameters->ComputeMovement(dt, dt1, ts, tp, tmpTraction, l, r);
+    double const dDOMoveLen = GetdMoveLen() + physics->ComputeMovement(dt, dt1, ts, tp, tmpTraction, l, r);
     if( Mechanik ) {
         // dodanie aktualnego przemieszczenia
         Mechanik->MoveDistanceAdd( dDOMoveLen );
@@ -782,11 +782,11 @@ double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
     if( simulation::Train != nullptr
      && simulation::Train->Dynamic() == this ) {
         // update distance meter in user-controlled cab
-        // TBD: place the meter on mover logic level?
+        // TBD: place the meter on physics logic level?
         simulation::Train->add_distance( dDOMoveLen );
     }
     // physics.derailment new: derailed, the vehicle leaves the track and goes on the ground
-    if( MoverParameters->leaves_track() ) {
+    if( physics->leaves_track() ) {
         begin_off_track();
     }
     m_offtracktime = dt1;
@@ -815,7 +815,7 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
             dRailLength = MyTrack->fSoundDistance;
         }
         if( dRailLength > 0.0 ) {
-            if( MoverParameters->Vel > 0 ) {
+            if( physics->Vel > 0 ) {
                 // TODO: track quality and/or environment factors as separate subroutine
                 auto volume =
                     std::lerp(
@@ -844,9 +844,9 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
                             ctOwner->Vehicle()->DirectionGet() == DirectionGet() ? 1 : -1 ) };
                     for( auto &axle : m_axlesounds ) {
                         if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
-                         && MoverParameters->Vel > 0.1 ) {
+                         && physics->Vel > 0.1 ) {
                             // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
-                            auto const frequency = true == axle.clatter.is_combined() ? MoverParameters->Vel * 0.01 : 1.0;
+                            auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
                             axle.clatter
                                 .pitch( frequency )
                                 .gain( volume )
@@ -867,37 +867,37 @@ void TDynamicObject::applyJointJolt( int const axleindex )
 {
     // crude bump simulation, drop down on even axles, move back up on
     // the odd ones
-    // MoverParameters->AccVert += (MoverParameters->Vel*0.1f) *
+    // physics->AccVert += (physics->Vel*0.1f) *
     // the arguments keep the order they had up to 26.05.1, 0 in place of the value and the figure in place of the
     // upper limit, so they work out as the old clamp worked them out up to 26.05.1: the headroom is
     // Vmax - (Vel + 0.32 Vmax) whatever its sign, and the bump is capped from above only
-    double const headroom = safe_clamp( 0.0, MoverParameters->Vmax, MoverParameters->Vmax - ( MoverParameters->Vel + MoverParameters->Vmax * 0.32f ) );
+    double const headroom = safe_clamp( 0.0, physics->Vmax, physics->Vmax - ( physics->Vel + physics->Vmax * 0.32f ) );
     double const jolt = headroom * .05f * ( MyTrack->iDamageFlag * 0.25f );
     if (MyTrack->eType == tt_Normal)
     {
-        MoverParameters->AccVert += safe_clamp( 0.0, 4.0, jolt );
+        physics->AccVert += safe_clamp( 0.0, 4.0, jolt );
     }
     else if (MyTrack->eType == tt_Switch)
     {
         double const accHorizontal = safe_clamp( 0.0, 1.0, jolt ) * ((axleindex % 2) != 0 ? 1 : -1);
-        MoverParameters->AccS += accHorizontal;
-        MoverParameters->AccN += accHorizontal;
-        MoverParameters->AccVert += safe_clamp( 0.0, 2.0, jolt );
+        physics->AccS += accHorizontal;
+        physics->AccN += accHorizontal;
+        physics->AccVert += safe_clamp( 0.0, 2.0, jolt );
     }
 }
 
 // the wheels turned by the distance the vehicle went
 void TDynamicObject::updateWheelAngles( double const dt1 )
 {
-    if (MoverParameters->Vel != 0)
+    if (physics->Vel != 0)
     { // McZapkie-050402: krecenie kolami:
         glm::dvec3 old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
 
-        dWheelAngle[0] += 114.59155902616464175359630962821 * MoverParameters->V * dt1 /
-                          MoverParameters->WheelDiameterL; // przednie toczne
-        dWheelAngle[1] += MoverParameters->nrot * dt1 * 360.0; // napędne
-        dWheelAngle[2] += 114.59155902616464175359630962821 * MoverParameters->V * dt1 /
-                          MoverParameters->WheelDiameterT; // tylne toczne
+        dWheelAngle[0] += 114.59155902616464175359630962821 * physics->V * dt1 /
+                          physics->WheelDiameterL; // przednie toczne
+        dWheelAngle[1] += physics->nrot * dt1 * 360.0; // napędne
+        dWheelAngle[2] += 114.59155902616464175359630962821 * physics->V * dt1 /
+                          physics->WheelDiameterT; // tylne toczne
 
 
 		m_future_wheels_angle = (glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]) - old_wheels) / dt1 * Timer::GetDeltaRenderTime();
@@ -915,8 +915,8 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
     { // przeliczanie kątów dla pantografów
         // prąd pobierany przez pojazd z sieci: trakcyjny (on the genset of a dual-mode vehicle none) i TotalCurrent
         // TotalCurrent to bedzie prad nietrakcyjny (niezwiazany z napedem)
-        double fCurrent = MoverParameters->CatenaryCurrent();
-        // fCurrent+=fabs(MoverParameters->Voltage)*1e-6; //prąd płynący przez woltomierz, rozładowuje kondensator orgromowy 4µF
+        double fCurrent = physics->CatenaryCurrent();
+        // fCurrent+=fabs(physics->Voltage)*1e-6; //prąd płynący przez woltomierz, rozładowuje kondensator orgromowy 4µF
 /*
         double fPantCurrent = fCurrent; // normalnie cały prąd przez jeden pantograf
         if (iAnimType[ANIM_PANTS] > 1) { // a jeśli są dwa pantografy //Ra 1014-11: proteza, trzeba zrobić sensowniej
@@ -938,7 +938,7 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
             }
             else {
                 if( pantograph->hvPowerWire != nullptr
-                 && true == MoverParameters->Pantographs[PantographEnd( idx )].is_active
+                 && true == physics->Pantographs[PantographEnd( idx )].is_active
                  && pantograph->PantTraction - pantograph->PantWys < 0.01 ) { // tolerancja niedolegania
                     ++activepantographs;
                 }
@@ -952,8 +952,8 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
         } // koniec pętli po pantografach
         playPantographDropSounds();
     }
-    else if (MoverParameters->EnginePowerSource.SourceType == TPowerSource::InternalSource)
-        if (MoverParameters->EnginePowerSource.PowerType == TPowerType::SteamPower)
+    else if (physics->EnginePowerSource.SourceType == TPowerSource::InternalSource)
+        if (physics->EnginePowerSource.PowerType == TPowerType::SteamPower)
         // if (smPatykird1[0])
         { // Ra: animacja rozrządu parowozu, na razie nieoptymalizowane
             /* //Ra: tymczasowo wyłączone ze względu na porządkowanie animacji
@@ -1035,10 +1035,10 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
             */
         }
 
-	if (MoverParameters->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
-	        && MoverParameters->EnginePowerSource.CollectorParameters.FakePower) {
-		MoverParameters->PantRearVolt = 0.95 * MoverParameters->EnginePowerSource.MaxVoltage;
-		MoverParameters->PantFrontVolt = 0.95 * MoverParameters->EnginePowerSource.MaxVoltage;
+	if (physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
+	        && physics->EnginePowerSource.CollectorParameters.FakePower) {
+		physics->PantRearVolt = 0.95 * physics->EnginePowerSource.MaxVoltage;
+		physics->PantFrontVolt = 0.95 * physics->EnginePowerSource.MaxVoltage;
 	}
 }
 
@@ -1059,9 +1059,9 @@ void TDynamicObject::updatePantograph( int const i, double const fPantCurrent, d
         if (p->fAngleU > M_PI)
             p->fAngleU = M_PI;
         if (i & 1) // zgłoszono, że po połamaniu potrafi zostać zasilanie
-            MoverParameters->PantRearVolt = 0.0;
+            physics->PantRearVolt = 0.0;
         else
-            MoverParameters->PantFrontVolt = 0.0;
+            physics->PantFrontVolt = 0.0;
         return; // reszta wtedy nie jest wykonywana
     }
     PantDiff = p->PantTraction - p->PantWys; // docelowy-aktualny
@@ -1078,30 +1078,30 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
         if (Global.bLiveTraction == false
          && p->hvPowerWire == nullptr ) {
             // jeśli nie ma drutu, może pooszukiwać
-            MoverParameters->PantFrontVolt =
+            physics->PantFrontVolt =
                 p->PantWys >= 1.2 ?
-                    0.95 * MoverParameters->EnginePowerSource.MaxVoltage :
+                    0.95 * physics->EnginePowerSource.MaxVoltage :
                     0.0;
         }
-        else if( true == MoverParameters->Pantographs[VehicleEnd::front].is_active
+        else if( true == physics->Pantographs[VehicleEnd::front].is_active
               && PantDiff < 0.01 ) // tolerancja niedolegania
         {
             if (p->hvPowerWire) {
-                auto const lastvoltage { MoverParameters->PantFrontVolt };
+                auto const lastvoltage { physics->PantFrontVolt };
                 // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
                     // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    MoverParameters->PantFrontVolt = p->hvPowerWire->VoltageGet( MoverParameters->PantographVoltage, 0.0 );
+                    physics->PantFrontVolt = p->hvPowerWire->VoltageGet( physics->PantographVoltage, 0.0 );
                 }
                 else {
-                    MoverParameters->PantFrontVolt = p->hvPowerWire->VoltageGet( MoverParameters->PantographVoltage, fPantCurrent );
-                    if( MoverParameters->PantFrontVolt > 0.0 ) {
+                    physics->PantFrontVolt = p->hvPowerWire->VoltageGet( physics->PantographVoltage, fPantCurrent );
+                    if( physics->PantFrontVolt > 0.0 ) {
                         fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
                     }
                 }
-                // TODO: refactor reaction to voltage change to mover as sound event for specific pantograph
+                // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
                 if( lastvoltage == 0.0
-                 && MoverParameters->PantFrontVolt > 0.0 ) {
+                 && physics->PantFrontVolt > 0.0 ) {
                     for( auto &pantograph : m_pantographsounds ) {
                         if( pantograph.sPantUp.offset().z > 0 ) {
                             // limit to pantographs located in the front half of the vehicle
@@ -1111,40 +1111,40 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
                 }
             }
             else
-                MoverParameters->PantFrontVolt = 0.0;
+                physics->PantFrontVolt = 0.0;
         }
         else
-            MoverParameters->PantFrontVolt = 0.0;
-        ( fPantCurrent > 0.0 ? MoverParameters->EnergyMeter.first : MoverParameters->EnergyMeter.second ) += MoverParameters->PantFrontVolt * fPantCurrent * dt1 / 3600000.0;
+            physics->PantFrontVolt = 0.0;
+        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->PantFrontVolt * fPantCurrent * dt1 / 3600000.0;
         break;
     case 1:
         if( false == Global.bLiveTraction
          && nullptr == p->hvPowerWire ) {
             // jeśli nie ma drutu, może pooszukiwać
-            MoverParameters->PantRearVolt =
+            physics->PantRearVolt =
                 p->PantWys >= 1.2 ?
-                    0.95 * MoverParameters->EnginePowerSource.MaxVoltage :
+                    0.95 * physics->EnginePowerSource.MaxVoltage :
                     0.0;
         }
-        else if ( true == MoverParameters->Pantographs[VehicleEnd::rear].is_active
+        else if ( true == physics->Pantographs[VehicleEnd::rear].is_active
                && PantDiff < 0.01 )
         {
             if (p->hvPowerWire) {
-                auto const lastvoltage { MoverParameters->PantRearVolt };
+                auto const lastvoltage { physics->PantRearVolt };
                 // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
                     // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    MoverParameters->PantRearVolt = p->hvPowerWire->VoltageGet( MoverParameters->PantographVoltage, 0.0 );
+                    physics->PantRearVolt = p->hvPowerWire->VoltageGet( physics->PantographVoltage, 0.0 );
                 }
                 else {
-                    MoverParameters->PantRearVolt = p->hvPowerWire->VoltageGet( MoverParameters->PantographVoltage, fPantCurrent );
-                    if( MoverParameters->PantRearVolt > 0.0 ) {
+                    physics->PantRearVolt = p->hvPowerWire->VoltageGet( physics->PantographVoltage, fPantCurrent );
+                    if( physics->PantRearVolt > 0.0 ) {
                         fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
                     }
                 }
-                // TODO: refactor reaction to voltage change to mover as sound event for specific pantograph
+                // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
                 if( lastvoltage == 0.0
-                 && MoverParameters->PantRearVolt > 0.0 ) {
+                 && physics->PantRearVolt > 0.0 ) {
                     for( auto &pantograph : m_pantographsounds ) {
                         if( pantograph.sPantUp.offset().z < 0 ) {
                             // limit to pantographs located in the rear half of the vehicle
@@ -1154,13 +1154,13 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
                 }
             }
             else
-                MoverParameters->PantRearVolt = 0.0;
+                physics->PantRearVolt = 0.0;
         }
         else {
 //            Global.iPause ^= 2;
-            MoverParameters->PantRearVolt = 0.0;
+            physics->PantRearVolt = 0.0;
         }
-        ( fPantCurrent > 0.0 ? MoverParameters->EnergyMeter.first : MoverParameters->EnergyMeter.second ) += MoverParameters->PantRearVolt * fPantCurrent * dt1 / 3600000.0;
+        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->PantRearVolt * fPantCurrent * dt1 / 3600000.0;
         break;
     } // pozostałe na razie nie obsługiwane
 }
@@ -1169,24 +1169,24 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
 void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double const PantDiff, double const dt1 )
 {
     double k; // tymczasowy kąt
-    if( MoverParameters->PantPress > (
-            MoverParameters->TrainType == train_type::emu ?
+    if( physics->PantPress > (
+            physics->TrainType == train_type::emu ?
                 2.45 : // Ra 2013-12: Niebugocław mówi, że w EZT podnoszą się przy 2.5
                 3.45 ) ) {
         // z EXE Kursa
         // Ra: wysokość zależy od ciśnienia !!!
-        pantspeedfactor = 0.015 * MoverParameters->PantPress * dt1;
+        pantspeedfactor = 0.015 * physics->PantPress * dt1;
     }
     else {
         pantspeedfactor = 0.0;
     }
-    if( false == ( MoverParameters->Power24vIsAvailable || MoverParameters->Power110vIsAvailable ) ) {
+    if( false == ( physics->Power24vIsAvailable || physics->Power110vIsAvailable ) ) {
         pantspeedfactor = 0.0;
     }
     pantspeedfactor = std::max( 0.0, pantspeedfactor );
     k = p->fAngleL;
     if( pantspeedfactor > 0.0
-     && MoverParameters->Pantographs[i].is_active )// jeśli ma być podniesiony
+     && physics->Pantographs[i].is_active )// jeśli ma być podniesiony
     {
         if (PantDiff > 0.001) // jeśli nie dolega do drutu
         { // jeśli poprzednia wysokość jest mniejsza niż pożądana, zwiększyć kąt dolnego
@@ -1234,9 +1234,9 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
 // the sound of the pantographs dropping, at the end whose pantograph went down
 void TDynamicObject::playPantographDropSounds()
 {
-    // TBD, TODO: generate sound event during mover update instead?
-    if( MoverParameters->Pantographs[VehicleEnd::front].sound_event != MoverParameters->Pantographs[ VehicleEnd::front ].is_active ) {
-        if( MoverParameters->Pantographs[ VehicleEnd::front ].is_active ) {
+    // TBD, TODO: generate sound event during physics update instead?
+    if( physics->Pantographs[VehicleEnd::front].sound_event != physics->Pantographs[ VehicleEnd::front ].is_active ) {
+        if( physics->Pantographs[ VehicleEnd::front ].is_active ) {
             // pantograph moving up
             // TBD: add a sound?
         }
@@ -1249,10 +1249,10 @@ void TDynamicObject::playPantographDropSounds()
                 }
             }
         }
-        MoverParameters->Pantographs[ VehicleEnd::front ].sound_event = MoverParameters->Pantographs[ VehicleEnd::front ].is_active;
+        physics->Pantographs[ VehicleEnd::front ].sound_event = physics->Pantographs[ VehicleEnd::front ].is_active;
     }
-    if( MoverParameters->Pantographs[ VehicleEnd::rear ].sound_event != MoverParameters->Pantographs[ VehicleEnd::rear ].is_active ) {
-        if( MoverParameters->Pantographs[ VehicleEnd::rear ].is_active ) {
+    if( physics->Pantographs[ VehicleEnd::rear ].sound_event != physics->Pantographs[ VehicleEnd::rear ].is_active ) {
+        if( physics->Pantographs[ VehicleEnd::rear ].is_active ) {
             // pantograph moving up
             // TBD: add a sound?
         }
@@ -1265,7 +1265,7 @@ void TDynamicObject::playPantographDropSounds()
                 }
             }
         }
-        MoverParameters->Pantographs[ VehicleEnd::rear ].sound_event = MoverParameters->Pantographs[ VehicleEnd::rear ].is_active;
+        physics->Pantographs[ VehicleEnd::rear ].sound_event = physics->Pantographs[ VehicleEnd::rear ].is_active;
     }
 }
 
@@ -1278,22 +1278,22 @@ void TDynamicObject::updateWipers( double const dt1 )
 		for (int i = 0; i < dWiperPos.size(); i++) // iteracja po kazdej wycieraczce
 		{
 			bool wipersActive;
-			auto const bytesum = MoverParameters->WiperList[MoverParameters->wiperSwitchPos].byteSum;
+			auto const bytesum = physics->WiperList[physics->wiperSwitchPos].byteSum;
             // rozroznienie kabinowe
-            if (MoverParameters->CabActive == 1)
+            if (physics->CabActive == 1)
             {
-				wipersActive = (bytesum & 1 << i) != 0 && MoverParameters->Battery;
+				wipersActive = (bytesum & 1 << i) != 0 && physics->Battery;
             }
-			else if (MoverParameters->CabActive == -1)
+			else if (physics->CabActive == -1)
             {
                 // odwroconie indexow wycieraczek
-				wipersActive = (bytesum & 1 << dWiperPos.size() - 1 - i) != 0 && MoverParameters->Battery;
+				wipersActive = (bytesum & 1 << dWiperPos.size() - 1 - i) != 0 && physics->Battery;
             }
             else {
 				wipersActive = false;
             }
 
-			auto const currentWiperParams = MoverParameters->WiperList[workingSwitchPos[i]];
+			auto const currentWiperParams = physics->WiperList[workingSwitchPos[i]];
 
             wiperOutTimer[i] += dt1; // aktualizujemy zegarek
 			wiperParkTimer[i] += dt1; // aktualizujemy zegarek
@@ -1340,7 +1340,7 @@ void TDynamicObject::updateWipers( double const dt1 )
 						sWiperToParkPlayed = false;
 						wiperOutTimer[i] = 0.0;
 						wiperDirection[i] = false;
-						workingSwitchPos[i] = MoverParameters->wiperSwitchPos; // update configuration
+						workingSwitchPos[i] = physics->wiperSwitchPos; // update configuration
 					}
 
                 }
@@ -1355,9 +1355,9 @@ void TDynamicObject::updateMirrors( double const dt1 )
     // mirrors
     auto const mirrorleft { dMirrorMoveL };
     auto const mirrorright { dMirrorMoveR };
-    if( MoverParameters->Vel > MoverParameters->MirrorVelClose
-		|| MoverParameters->CabActive == 0 && activation::mirrors
-		|| MoverParameters->MirrorForbidden ) {
+    if( physics->Vel > physics->MirrorVelClose
+		|| physics->CabActive == 0 && activation::mirrors
+		|| physics->MirrorForbidden ) {
         // automatically fold mirrors when above velocity threshold
         if( dMirrorMoveL > 0.0 ) {
             dMirrorMoveL = std::max(
@@ -1373,13 +1373,13 @@ void TDynamicObject::updateMirrors( double const dt1 )
     else {
         // unfold mirror on the side with open doors, if not moving too fast
         if( dMirrorMoveL < 1.0
-         && true == MoverParameters->Doors.instances[VehicleSide::left].open_permit ) {
+         && true == physics->Doors.instances[VehicleSide::left].open_permit ) {
             dMirrorMoveL = std::min(
                 1.0,
                 dMirrorMoveL + 1.0 * dt1 );
         }
         if( dMirrorMoveR < 1.0
-         && true == MoverParameters->Doors.instances[VehicleSide::right].open_permit ) {
+         && true == physics->Doors.instances[VehicleSide::right].open_permit ) {
             dMirrorMoveR = std::min(
                 1.0,
                 dMirrorMoveR + 1.0 * dt1 );
@@ -1394,7 +1394,7 @@ void TDynamicObject::pants_up()
 	TDynamicObject *d = this;
 	bool isAnyPantUp = false;
 	while (d) {
-		for (auto &item : d->MoverParameters->Pantographs)
+		for (auto &item : d->physics->Pantographs)
 		{
 			isAnyPantUp |= item.is_active;
 		}
@@ -1402,7 +1402,7 @@ void TDynamicObject::pants_up()
 	}
 	d = Prev(Coupling::control);
 	while (d) {
-		for (auto &item : d->MoverParameters->Pantographs)
+		for (auto &item : d->physics->Pantographs)
 		{
 			isAnyPantUp |= item.is_active;
 		}
@@ -1412,14 +1412,14 @@ void TDynamicObject::pants_up()
 	{
 		d = this;
 		while (d) {
-			d->MoverParameters->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
-			d->MoverParameters->OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
+			d->physics->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
+			d->physics->OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
 			d = d->Next(Coupling::control); // pozostałe też
 		}
 		d = Prev(Coupling::control);
 		while (d) {
-			d->MoverParameters->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
-			d->MoverParameters->OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
+			d->physics->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
+			d->physics->OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
 			d = d->Prev(Coupling::control); // w drugą stronę też
 		}
 	}
@@ -1482,9 +1482,9 @@ void TDynamicObject::RadioStop()
 { // zatrzymanie pojazdu
     if( Mechanik ) {
         // o ile ktoś go prowadzi
-		if( MoverParameters->SecuritySystem.radiostop_available()
-         && MoverParameters->Radio
-         && MoverParameters->RadioFuse ) {
+		if( physics->SecuritySystem.radiostop_available()
+         && physics->Radio
+         && physics->RadioFuse ) {
             // jeśli pojazd ma RadioStop i jest on aktywny
             // HACK cast until math types unification
 			glm::dvec3 pos = static_cast<glm::dvec3>(vPosition);
@@ -1503,8 +1503,8 @@ void TDynamicObject::Damage(char flag)
 {
 	if (flag & 1)  //różnicówka nie robi nic
 	{
-		MoverParameters->MainSwitch(false);
-		MoverParameters->FuseOff();
+		physics->MainSwitch(false);
+		physics->FuseOff();
 	}
 	else
 	{
@@ -1512,20 +1512,20 @@ void TDynamicObject::Damage(char flag)
 
 	if (flag & 2)  //usterka sterowania
 	{
-		MoverParameters->StLinFlag = false;
-		if (MoverParameters->InitialCtrlDelay<100000000)
-			MoverParameters->InitialCtrlDelay += 100000001;
+		physics->StLinFlag = false;
+		if (physics->InitialCtrlDelay<100000000)
+			physics->InitialCtrlDelay += 100000001;
 	}
 	else
 	{
-		if (MoverParameters->InitialCtrlDelay>100000000)
-			MoverParameters->InitialCtrlDelay -= 100000001;
+		if (physics->InitialCtrlDelay>100000000)
+			physics->InitialCtrlDelay -= 100000001;
 	}
 
 	if (flag & 4)  //blokada przetwornicy
 	{
-        if( MoverParameters->ConverterStart != start_t::disabled ) {
-            MoverParameters->ConvOvldFlag = true;
+        if( physics->ConverterStart != start_t::disabled ) {
+            physics->ConvOvldFlag = true;
         }
 	}
 	else
@@ -1534,32 +1534,32 @@ void TDynamicObject::Damage(char flag)
 
 	if (flag & 8)  //blokada sprezarki
 	{
-		if (MoverParameters->MinCompressor>0)
-			MoverParameters->MinCompressor -= 100000001;
-		if (MoverParameters->MaxCompressor>0)
-			MoverParameters->MaxCompressor -= 100000001;
+		if (physics->MinCompressor>0)
+			physics->MinCompressor -= 100000001;
+		if (physics->MaxCompressor>0)
+			physics->MaxCompressor -= 100000001;
 	}
 	else
 	{
-		if (MoverParameters->MinCompressor<0)
-			MoverParameters->MinCompressor += 100000001;
-		if (MoverParameters->MaxCompressor<0)
-			MoverParameters->MaxCompressor += 100000001;
+		if (physics->MinCompressor<0)
+			physics->MinCompressor += 100000001;
+		if (physics->MaxCompressor<0)
+			physics->MaxCompressor += 100000001;
 	}
 
 	if (flag & 16)  //blokada wału
 	{
-		if (MoverParameters->CtrlDelay<100000000)
-			MoverParameters->CtrlDelay += 100000001;
-		if (MoverParameters->CtrlDownDelay<100000000)
-			MoverParameters->CtrlDownDelay += 100000001;
+		if (physics->CtrlDelay<100000000)
+			physics->CtrlDelay += 100000001;
+		if (physics->CtrlDownDelay<100000000)
+			physics->CtrlDownDelay += 100000001;
 	}
 	else
 	{
-		if (MoverParameters->CtrlDelay>100000000)
-			MoverParameters->CtrlDelay -= 100000001;
-		if (MoverParameters->CtrlDownDelay>100000000)
-			MoverParameters->CtrlDownDelay -= 100000001;
+		if (physics->CtrlDelay>100000000)
+			physics->CtrlDelay -= 100000001;
+		if (physics->CtrlDownDelay>100000000)
+			physics->CtrlDownDelay -= 100000001;
 	}
 
 	if (flag & 32)  //hamowanie nagŁe
@@ -1569,7 +1569,7 @@ void TDynamicObject::Damage(char flag)
 	{
 	}
 
-	MoverParameters->EngDmgFlag = flag;
+	physics->EngDmgFlag = flag;
 };
 
 void TDynamicObject::OverheadTrack(float o)

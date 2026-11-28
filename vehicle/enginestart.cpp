@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/enginestart.h"
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/utilities.h"
 
 namespace engine_start {
@@ -18,13 +18,13 @@ namespace engine_start {
 namespace {
 
 // whether the vehicle has an engine the cab can start, the same test the tachometers of the vehicles in multiple make
-bool has_engine(TMoverParameters const &Vehicle) {
+bool has_engine(physics::Vehicle const &Vehicle) {
 	return Vehicle.Power > 0.01;
 }
 
 // walks from Start through its coupler Side along the control cable, and returns the Number-th vehicle with an engine
 // other than Skipped it meets; Number is lowered by the ones it met when it doesn't get that far
-TMoverParameters *find_along(TMoverParameters const &Start, int const Side, TMoverParameters const &Skipped, int &Number) {
+physics::Vehicle *find_along(physics::Vehicle const &Start, int const Side, physics::Vehicle const &Skipped, int &Number) {
 	auto const *vehicle{&Start};
 	auto side{Side};
 	// a train can't loop back on itself, the limit only guards against a broken chain of couplers
@@ -49,7 +49,7 @@ TMoverParameters *find_along(TMoverParameters const &Start, int const Side, TMov
 
 } // namespace
 
-TMoverParameters *engine(TMoverParameters const &Occupied, TMoverParameters &Controlled, int Number) {
+physics::Vehicle *engine(physics::Vehicle const &Occupied, physics::Vehicle &Controlled, int Number) {
 	if (Number < 1) {
 		return nullptr;
 	}
@@ -66,7 +66,7 @@ TMoverParameters *engine(TMoverParameters const &Occupied, TMoverParameters &Con
 	return find_along(Occupied, 1 - behind, Controlled, others);
 }
 
-void remote_switch::update(TMoverParameters *Engine, bool const Closeheld, bool const Openheld, double const Deltatime, bool const Closesonrelease) {
+void remote_switch::update(physics::Vehicle *Engine, bool const Closeheld, bool const Openheld, double const Deltatime, bool const Closesonrelease) {
 	if (Engine != m_engine) {
 		// another vehicle under the switch, after a change in the train
 		m_engine = Engine;
@@ -98,11 +98,11 @@ void remote_switch::update(TMoverParameters *Engine, bool const Closeheld, bool 
 	}
 }
 
-bool remote_switch::open(TMoverParameters &Engine) {
+bool remote_switch::open(physics::Vehicle &Engine) {
 	return Engine.MainSwitch(false, range_t::local);
 }
 
-bool remote_switch::is_running(TMoverParameters const &Engine) {
+bool remote_switch::is_running(physics::Vehicle const &Engine) {
 	return Engine.Mains || Engine.diesel.startupRequested;
 }
 

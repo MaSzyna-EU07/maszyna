@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -63,10 +63,10 @@ int TDynamicObject::DettachStatus(int dir)
     // rzeczywistych od strony (dir):
     // 0=przód,1=tył
     // Ra: dziwne, że ta funkcja nie jest używana
-    if( MoverParameters->Couplers[ dir ].CouplingFlag == Coupling::none ) {
+    if( physics->Couplers[ dir ].CouplingFlag == Coupling::none ) {
         return 0; // jeśli nic nie podłączone, to jest OK
     }
-    return MoverParameters->DettachStatus(dir); // czy jest w odpowiedniej odległości?
+    return physics->DettachStatus(dir); // czy jest w odpowiedniej odległości?
 }
 
 int TDynamicObject::Dettach(int dir)
@@ -89,11 +89,11 @@ int TDynamicObject::Dettach(int dir)
             d = d->Next(); // i w drugą stronę
         }
     }
-    if( MoverParameters->Couplers[ dir ].CouplingFlag ) {
+    if( physics->Couplers[ dir ].CouplingFlag ) {
         // odczepianie, o ile coś podłączone
-        MoverParameters->Dettach( dir );
+        physics->Dettach( dir );
 /*
-        if( true == MoverParameters->Dettach( dir ) ) {
+        if( true == physics->Dettach( dir ) ) {
             auto *othervehicle { dir ? NextConnected : PrevConnected };
             auto const othercoupler { dir ? NextConnectedNo() : PrevConnectedNo() };
             ( othercoupler ? othervehicle->NextConnected : othervehicle->PrevConnected ) = nullptr;
@@ -102,19 +102,19 @@ int TDynamicObject::Dettach(int dir)
 */
     }
     // sprzęg po rozłączaniu (czego się nie da odpiąć
-    return MoverParameters->Couplers[dir].CouplingFlag.Bits();
+    return physics->Couplers[dir].CouplingFlag.Bits();
 }
 
 void
 TDynamicObject::couple( VehicleEnd const Side ) {
 
-    auto const &neighbour { MoverParameters->Neighbours[ Side ] };
+    auto const &neighbour { physics->Neighbours[ Side ] };
 
     if( neighbour.vehicle == nullptr ) { return; }
 
-    auto const &coupler { MoverParameters->Couplers[ Side ] };
+    auto const &coupler { physics->Couplers[ Side ] };
     auto *othervehicle { neighbour.vehicle };
-    auto *othervehicleparams{ othervehicle->MoverParameters };
+    auto *othervehicleparams{ othervehicle->physics };
     auto const &othercoupler { othervehicleparams->Couplers[ neighbour.vehicle_end ] };
 
     if( coupler.CouplingFlag == Coupling::none ) {
@@ -122,7 +122,7 @@ TDynamicObject::couple( VehicleEnd const Side ) {
         if( ( coupler.AllowedFlag
             & othercoupler.AllowedFlag
             & Coupling::coupler ) == Coupling::coupler ) {
-            if( MoverParameters->Attach(
+            if( physics->Attach(
                     Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     Coupling::coupler ) ) {
@@ -134,12 +134,12 @@ TDynamicObject::couple( VehicleEnd const Side ) {
             }
         }
     }
-    if( false == MoverParameters->Couplers[ Side ].CouplingFlag.HasAll(Coupling::brakeHose) ) {
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::brakeHose) ) {
         // pneumatyka
         if( ( coupler.AllowedFlag
             & othercoupler.AllowedFlag
             & Coupling::brakeHose ) == Coupling::brakeHose ) {
-            if( MoverParameters->Attach(
+            if( physics->Attach(
                     Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::brakeHose ) ) {
@@ -150,12 +150,12 @@ TDynamicObject::couple( VehicleEnd const Side ) {
             }
         }
     }
-    if( false == MoverParameters->Couplers[ Side ].CouplingFlag.HasAll(Coupling::mainHose) ) {
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::mainHose) ) {
         // zasilajacy
         if( ( coupler.AllowedFlag
             & othercoupler.AllowedFlag
             & Coupling::mainHose ) == Coupling::mainHose ) {
-            if( MoverParameters->Attach(
+            if( physics->Attach(
                     Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::mainHose ) ) {
@@ -166,12 +166,12 @@ TDynamicObject::couple( VehicleEnd const Side ) {
             }
         }
     }
-    if( false == MoverParameters->Couplers[ Side ].CouplingFlag.HasAll(Coupling::control) ) {
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::control) ) {
         // ukrotnionko
         if( (coupler.AllowedFlag & othercoupler.AllowedFlag & Coupling::control) == Coupling::control
          && coupler.control_type == othercoupler.control_type
-         && MoverParameters->CompatibleCoupling( Side, *othervehicleparams, neighbour.FacingEnd(), coupler.CouplingFlag | Coupling::control ).HasAny( Coupling::control ) ) {
-            if( MoverParameters->Attach(
+         && physics->CompatibleCoupling( Side, *othervehicleparams, neighbour.FacingEnd(), coupler.CouplingFlag | Coupling::control ).HasAny( Coupling::control ) ) {
+            if( physics->Attach(
                     Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::control ) ) {
@@ -180,12 +180,12 @@ TDynamicObject::couple( VehicleEnd const Side ) {
             }
         }
     }
-    if( false == MoverParameters->Couplers[ Side ].CouplingFlag.HasAll(Coupling::gangway) ) {
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::gangway) ) {
         // mostek
         if( ( coupler.AllowedFlag
             & othercoupler.AllowedFlag
             & Coupling::gangway ) == Coupling::gangway ) {
-            if( MoverParameters->Attach(
+            if( physics->Attach(
                     Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::gangway ) ) {
@@ -194,12 +194,12 @@ TDynamicObject::couple( VehicleEnd const Side ) {
             }
         }
     }
-    if( false == MoverParameters->Couplers[ Side ].CouplingFlag.HasAll(Coupling::heating) ) {
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::heating) ) {
         // heating
         if( ( coupler.AllowedFlag
             & othercoupler.AllowedFlag
             & Coupling::heating ) == Coupling::heating ) {
-            if( MoverParameters->Attach(
+            if( physics->Attach(
                     Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::heating ) ) {
@@ -215,9 +215,9 @@ int
 TDynamicObject::uncouple( VehicleEnd const Side ) {
 
     if( DettachStatus( NumberOf( Side ) ) >= 0
-     || true == MoverParameters->Couplers[Side].CouplingFlag.HasAll(Coupling::permanent) ) {
+     || true == physics->Couplers[Side].CouplingFlag.HasAll(Coupling::permanent) ) {
         // can't uncouple, return existing coupling state
-        return MoverParameters->Couplers[ Side ].CouplingFlag.Bits();
+        return physics->Couplers[ Side ].CouplingFlag.Bits();
     }
     // jeżeli sprzęg niezablokowany, jest co odczepić i się da
     auto const couplingflag { Dettach( NumberOf( Side ) ) };
@@ -227,12 +227,12 @@ TDynamicObject::uncouple( VehicleEnd const Side ) {
 bool
 TDynamicObject::attach_coupler_adapter( VehicleEnd const Side, bool const Enforce ) {
 
-    auto &coupler { MoverParameters->Couplers[ Side ] };
+    auto &coupler { physics->Couplers[ Side ] };
     // sanity check(s)
     if( coupler.type() == TCouplerType::Automatic ) { return false; }
-    auto const *neighbour { MoverParameters->Neighbours[ Side ].vehicle };
+    auto const *neighbour { physics->Neighbours[ Side ].vehicle };
     if( neighbour == nullptr
-     || MoverParameters->Neighbours[Side].distance > 25.0 ) {
+     || physics->Neighbours[Side].distance > 25.0 ) {
         // can only acquire the adapter from a nearby enough vehicle
         return false;
     }
@@ -245,7 +245,7 @@ TDynamicObject::attach_coupler_adapter( VehicleEnd const Side, bool const Enforc
         // explicit coupler adapter definition overrides default parameters
         adapterdata = neighbour->m_coupleradapter;
     }
-    if( MoverParameters->Neighbours[Side].distance - adapterdata.position.x < 0.5
+    if( physics->Neighbours[Side].distance - adapterdata.position.x < 0.5
      && false == Enforce ) {
         // arbitrary amount of free room required to install the adapter
         // NOTE: this also covers cases with established physical connection
@@ -265,7 +265,7 @@ TDynamicObject::attach_coupler_adapter( VehicleEnd const Side, bool const Enforc
 bool
 TDynamicObject::remove_coupler_adapter( VehicleEnd const Side ) {
 
-    auto &coupler{ MoverParameters->Couplers[ Side ] };
+    auto &coupler{ physics->Couplers[ Side ] };
 
     if( coupler.adapter_type == TCouplerType::NoCoupler ) { return false; }
     // TODO: sanity check(s)
@@ -289,15 +289,15 @@ void TDynamicObject::AttachNext(TDynamicObject *Object, int iType)
     auto const vehicleend { iDirection };
     auto const othervehicleend { Object->iDirection ^ 1 };
 
-    MoverParameters->Attach( vehicleend, othervehicleend, Object->MoverParameters, CouplingSet::FromBits( iType ), true, false );
+    physics->Attach( vehicleend, othervehicleend, Object->physics, CouplingSet::FromBits( iType ), true, false );
     // update neighbour data for both affected vehicles
     update_neighbours();
     Object->update_neighbours();
 
     // potentially attach automatic coupler adapter to allow the connection
     // HACK: we're doing it after establishin actual connection, as the method needs valid neighbour data
-    auto &coupler { MoverParameters->Couplers[ vehicleend ] };
-    auto &othercoupler { Object->MoverParameters->Couplers[ ( othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr ) ] };
+    auto &coupler { physics->Couplers[ vehicleend ] };
+    auto &othercoupler { Object->physics->Couplers[ ( othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr ) ] };
 
     if( coupler.type() != othercoupler.type() ) {
         if( othercoupler.type() == TCouplerType::Automatic ) {
@@ -317,11 +317,11 @@ void TDynamicObject::AttachNext(TDynamicObject *Object, int iType)
         Object->update_neighbours();
     }
     // potentially adjust vehicle position to avoid collision at the simulation start
-    if( MoverParameters->Neighbours[ vehicleend ].distance > -0.001 ) { return; }
+    if( physics->Neighbours[ vehicleend ].distance > -0.001 ) { return; }
 
-    Object->Move( MoverParameters->Neighbours[ vehicleend ].distance * Object->DirectionGet() );
+    Object->Move( physics->Neighbours[ vehicleend ].distance * Object->DirectionGet() );
     // HACK: manually update vehicle position as it's used by neighbour distance update we do next
-    Object->MoverParameters->Loc = {
+    Object->physics->Loc = {
         -Object->vPosition.x,
          Object->vPosition.z,
          Object->vPosition.y };

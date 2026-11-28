@@ -19,7 +19,7 @@ using test::vehicle;
 
 namespace {
 
-// a figure read from a line the way TMoverParameters::LoadFIZ_EngineInductionMotor() reads fcfu
+// a figure read from a line the way physics::Vehicle::LoadFIZ_EngineInductionMotor() reads fcfu
 double read_fcfu(std::string const &Text) {
 	double fcfu{0.0};
 	extract_value(fcfu, "fcfu", "fcfu=" + Text, "");

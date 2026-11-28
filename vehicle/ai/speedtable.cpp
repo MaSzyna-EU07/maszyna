@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -78,7 +78,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
     IsAtPassengerStop = false;
     bStopTargetIsPassengerStop = false;
     IsScheduledPassengerStopVisible = false;
-    mvOccupied->SecuritySystem.set_cabsignal_lock(false);
+    occupied->SecuritySystem.set_cabsignal_lock(false);
     // te flagi są ustawiane tutaj, w razie potrzeby
     drivingFlags.trackEnd = false;
     drivingFlags.switchFound = false;
@@ -121,7 +121,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                  && ( false == point.flags.HasAll(SpeedPointFlag::elapsed) || ispointlimit ) ) {
                     // sygnał lub ograniczenie z przodu (+32=przejechane)
                     // 2014-02: jeśli stoi, a ma do przejechania kawałek, to niech jedzie
-                    if( mvOccupied->Vel < 0.01
+                    if( occupied->Vel < 0.01
                      && true == point.flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::event | SpeedPointFlag::passengerStop)
                      && false == IsAtPassengerStop ) {
                         // ma podjechać bliżej - czy na pewno w tym miejscu taki warunek?
@@ -130,8 +130,8 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                     else {
                         // przyspieszenie: ujemne, gdy trzeba hamować
                         if( v >= 0.0 ) {
-                            a = ( v * v - mvOccupied->Vel * mvOccupied->Vel ) / ( 25.92 * d );
-                            if( mvOccupied->Vel < v
+                            a = ( v * v - occupied->Vel * occupied->Vel ) / ( 25.92 * d );
+                            if( occupied->Vel < v
                              || v == 0.0 ) {
                                 // if we're going slower than the target velocity and there's enough room for safe stop, speed up
                                 auto const brakingdistance { 1.2 * fBrakeDist * braking_distance_multiplier( v ) };
@@ -174,7 +174,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                     // event trzyma tylko jeśli VelNext=0, nawet po przejechaniu (nie powinno dotyczyć samochodów?)
                     a = v > 0.0 ?
                         fAcc :
-                        mvOccupied->Vel < 0.01 ?
+                        occupied->Vel < 0.01 ?
                             0.0 : // already standing still so no need to bother with brakes
                            -2.0; // ruszanie albo hamowanie
                 }
@@ -184,7 +184,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
             if( railwaytrackend ) {
                 // if the railway track ends here set the velnext accordingly as well
                 // TODO: test this with turntables and such
-                auto const stopatendacceleration = -1.0 * mvOccupied->Vel * mvOccupied->Vel / ( 25.92 * ( d + point.trTrack->Length() ) );
+                auto const stopatendacceleration = -1.0 * occupied->Vel * occupied->Vel / ( 25.92 * ( d + point.trTrack->Length() ) );
                 if( stopatendacceleration < a ) {
                     a = stopatendacceleration;
                     v = 0.0;
@@ -279,7 +279,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
 
     //analiza spisanych z tabelki ograniczeń i nadpisanie aktualnego
     // if stopped at a valid passenger stop, hold there
-    if( true == IsAtPassengerStop && mvOccupied->Vel < 0.01 ) {
+    if( true == IsAtPassengerStop && occupied->Vel < 0.01 ) {
         fVelDes = 0.0;
     }
     else {
@@ -350,7 +350,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                     pVehicle->asName, TrainParams.TrainName, simulation::Time.data().wHour, simulation::Time.data().wMinute, asNextStop)); // informacja
 #endif
                 // przy jakim dystansie (stanie licznika) ma przesunąć na następny postój
-                fLastStopExpDist = mvOccupied->DistCounter + 0.250 + 0.001 * fLength;
+                fLastStopExpDist = occupied->DistCounter + 0.250 + 0.001 * fLength;
                 TrainParams.UpdateMTable( simulation::Time, asNextStop );
                 record_station( Point, blackbox::station_kinds::passed );
                 UpdateDelayFlag();
@@ -427,7 +427,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                 //jeśli nie widzi następnego sygnału ustawia dotychczasową
                 eSignNext = Point.evEvent;
             }
-            if( mvOccupied->Vel > EU07_AI_MOVEMENT ) {
+            if( occupied->Vel > EU07_AI_MOVEMENT ) {
                 // jeśli jedzie (nie trzeba czekać, aż się drgania wytłumią - drzwi zamykane od 1.0) to będzie zatrzymanie
                 Point.fVelNext = 0;
                 // potentially announce pending stop
@@ -517,7 +517,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                         IsAtPassengerStop = false;
                         record_station( Point, blackbox::station_kinds::ready );
                         // przy jakim dystansie (stanie licznika) ma przesunąć na następny postój
-                        fLastStopExpDist = mvOccupied->DistCounter + 0.050 + 0.001 * fLength;
+                        fLastStopExpDist = occupied->DistCounter + 0.050 + 0.001 * fLength;
                         TrainParams.StationIndexInc(); // przejście do następnej
                         asNextStop = TrainParams.NextStop(); // pobranie kolejnego miejsca zatrzymania
 #if LOGSTOPS
@@ -619,7 +619,7 @@ bool
 TController::is_road_velocity_held( TSpeedPos const &Point ) const {
 
     return Point.flags.HasAll(SpeedPointFlag::roadSpeed)
-        && mvOccupied->CategoryFlag != 2
+        && occupied->CategoryFlag != 2
         && Point.fDist >= -fLength;
 }
 
@@ -659,7 +659,7 @@ TController::TableUpdateRoadVelocity( TSpeedPos &Point ) {
 
     if( Point.fDist >= 0.0 ) { return false; }
 
-    if( mvOccupied->CategoryFlag == 2 ) {
+    if( occupied->CategoryFlag == 2 ) {
         VelRoad = Point.fVelNext;
         return false;
     }
@@ -845,8 +845,8 @@ void TController::apply_point_limits( double &Velocity, double &Distance, double
         // the same as for a point of the speed table ahead
         auto const v { limit.velocity };
         auto const d { limit.distance };
-        auto a { ( v * v - mvOccupied->Vel * mvOccupied->Vel ) / ( 25.92 * d ) };
-        if( mvOccupied->Vel < v ) {
+        auto a { ( v * v - occupied->Vel * occupied->Vel ) / ( 25.92 * d ) };
+        if( occupied->Vel < v ) {
             auto const brakingdistance { 1.2 * fBrakeDist * braking_distance_multiplier( v ) };
             if( brakingdistance > 0.0 ) {
                 a = std::lerp( a, AccPreferred, std::clamp( ( d - brakingdistance ) / brakingdistance, 0.0, 1.0 ) );
@@ -869,7 +869,7 @@ double TController::point_limit_approach() const {
     // a point limit holds at its point and not a metre beyond, so the braking curve alone leaves a slow consist
     // coasting above it (the deceleration asked for is below what makes the driver brake). within the final
     // approach, and five seconds of the present speed before it, the speed is held down to it already
-    return fMaxProximityDist + mvOccupied->Vel / 3.6 * 5.0;
+    return fMaxProximityDist + occupied->Vel / 3.6 * 5.0;
 }
 
 glm::dvec3 TController::travel_direction() const {
@@ -943,19 +943,19 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
             case TCommandType::cm_SecuritySystemMagnet: {
                 // NOTE: magnet induction calculation presumes the driver is located in the front vehicle
                 // TBD, TODO: take into account actual position of controlled/occupied vehicle in the consist, whichever comes first
-                auto const magnetlocation { pVehicles[ VehicleEnd::front ]->MoverParameters->SecuritySystem.MagnetLocation };
+                auto const magnetlocation { pVehicles[ VehicleEnd::front ]->physics->SecuritySystem.MagnetLocation };
                 auto const magnetrange { 1.0 };
                 auto const ismagnetpassed { Point.fDist < -( magnetlocation + magnetrange ) };
-                if( Point.fDist < -magnetlocation && (mvOccupied->Vel > EU07_AI_NOMOVEMENT || false == ismagnetpassed) ) {
+                if( Point.fDist < -magnetlocation && (occupied->Vel > EU07_AI_NOMOVEMENT || false == ismagnetpassed) ) {
                     // NOTE: normally we'd activate the magnet once the leading vehicle passes it
                     // but on a fresh scan after direction change it would be detected as long as it's under consist, and meet the (simple) activation condition
                     // thus we're doing a more precise check in such situation (we presume direction change takes place only if the vehicle is standing still)
-				    mvOccupied->SecuritySystem.set_cabsignal_lock(!AIControllFlag); // don't make life difficult for the ai, but a human driver is a fair game
+				    occupied->SecuritySystem.set_cabsignal_lock(!AIControllFlag); // don't make life difficult for the ai, but a human driver is a fair game
 				    PutCommand(Point.evEvent->input_text(), Point.evEvent->input_value(1), Point.evEvent->input_value(2), nullptr);
 			    }
                 if( ismagnetpassed ) {
                     Point.Clear();
-                    mvOccupied->SecuritySystem.set_cabsignal_lock(false);
+                    occupied->SecuritySystem.set_cabsignal_lock(false);
                 }
                 return true;
             }
@@ -986,7 +986,7 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
             if( is_car()
              && Point.fVelNext != -1.0
              && Point.fVelNext < 1.0
-             && Point.fDist < -0.5 + std::min(fBrakeDist * 0.2, mvOccupied->Vel * 0.2) ) {
+             && Point.fDist < -0.5 + std::min(fBrakeDist * 0.2, occupied->Vel * 0.2) ) {
                 Point.Clear();
                 return true;
             }
@@ -1038,7 +1038,7 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
     }
     else if ( Point.flags & SpeedPointFlag::stopOnAutomaticBlock) {
         // jeśli S1 na SBL
-        if( mvOccupied->Vel < 2.0 && Point.fDist < fMaxProximityDist && Obstacle.distance > 1000 ) {
+        if( occupied->Vel < 2.0 && Point.fDist < fMaxProximityDist && Obstacle.distance > 1000 ) {
             // stanąć nie musi, ale zwolnić przynajmniej
             // jest w maksymalnym zasięgu to można go pominąć (wziąć drugą prędkosć)
             // as long as there isn't any obstacle in arbitrary view range

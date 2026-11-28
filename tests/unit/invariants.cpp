@@ -18,11 +18,11 @@ std::string values(std::initializer_list<std::pair<char const *, double>> Values
 	return result;
 }
 
-bool electric(TMoverParameters const &M) {
+bool electric(physics::Vehicle const &M) {
 	return M.EngineType == TEngineType::ElectricSeriesMotor || M.EngineType == TEngineType::ElectricInductionMotor;
 }
 
-double max_brake_press(TMoverParameters const &M) {
+double max_brake_press(physics::Vehicle const &M) {
 	auto result{0.0};
 	for (auto const press : M.MaxBrakePress) {
 		result = std::max(result, press);

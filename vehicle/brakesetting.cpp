@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/brakesetting.h"
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "physics/brakes.h"
 #include "vehicle/Driver.h"
 
@@ -248,11 +248,11 @@ std::vector<int> choose_legacy(std::vector<vehicle> const &Consist) {
 	return settings;
 }
 
-bool is_cut_out(TMoverParameters const &Vehicle) {
+bool is_cut_out(physics::Vehicle const &Vehicle) {
 	return (Vehicle.Hamulec->GetBrakeStatus() & b_dmg) == b_dmg;
 }
 
-vehicle describe(TMoverParameters const &Vehicle, bool const Driven) {
+vehicle describe(physics::Vehicle const &Vehicle, bool const Driven) {
 	vehicle described;
 	described.delays = Vehicle.BrakeDelays;
 	// a locomotive has Power > 1, though it may be a dead one at the end of the train
@@ -264,7 +264,7 @@ vehicle describe(TMoverParameters const &Vehicle, bool const Driven) {
 	return described;
 }
 
-bool apply(TMoverParameters &Vehicle, int const Setting, bool const Standstill) {
+bool apply(physics::Vehicle &Vehicle, int const Setting, bool const Standstill) {
 	auto &brake{*Vehicle.Hamulec};
 	if (Vehicle.BrakeCutOutByInspector && false == is_cut_out(Vehicle)) {
 		// someone put the brake back in the meantime, it's theirs now

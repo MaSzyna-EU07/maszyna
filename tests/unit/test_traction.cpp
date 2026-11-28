@@ -24,7 +24,7 @@ TEST_CASE("traction: every real powered vehicle started up, driven to full power
 		CAPTURE(path);
 		test::reseed_random();
 		vehicle real{definition::fiz(path), 0.0, "test", 1};
-		if (false == test::is_powered(real.mover())) {
+		if (false == test::is_powered(real.physics())) {
 			continue;
 		}
 		using namespace test::channels;

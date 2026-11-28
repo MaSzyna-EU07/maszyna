@@ -10,11 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/timetableservice.h"
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 
 namespace timetable {
 
-bool opens_doors(TMoverParameters const &Vehicle, service_flags const &Flags) {
+bool opens_doors(physics::Vehicle const &Vehicle, service_flags const &Flags) {
 	switch (Vehicle.Doors.open_control) {
 		case control_t::conductor:
 		case control_t::driver:

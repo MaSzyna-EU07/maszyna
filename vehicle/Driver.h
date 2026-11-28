@@ -244,11 +244,11 @@ public:
     bool primary() const {
         return drivingFlags.primary; };
     inline
-    TMoverParameters const *Controlling() const {
+    physics::Vehicle const *Controlling() const {
         return mvControlling; }
     inline
-    TMoverParameters const *Occupied() const {
-        return mvOccupied; }
+    physics::Vehicle const *Occupied() const {
+        return occupied; }
     void DirectionInitial();
     void DirectionChange();
     inline
@@ -310,7 +310,7 @@ private:
     void WaitingSet( double Seconds );
     void DirectionForward( bool forward );
     void ZeroDirection();
-    int OrderDirectionChange( int newdir, TMoverParameters *Vehicle );
+    int OrderDirectionChange( int newdir, physics::Vehicle *Vehicle );
     void sync_consist_reversers();
     void Lights( int head, int rear );
     std::string StopReasonText() const;
@@ -420,9 +420,9 @@ private:
     bool Psyche = false;
     int HelperState = 0; //stan pomocnika maszynisty
     TDynamicObject *pVehicle = nullptr; // pojazd w którym siedzi sterujący
-    TMoverParameters *mvControlling = nullptr; // jakim pojazdem steruje (może silnikowym w EZT)
-    TMoverParameters *mvOccupied = nullptr; // jakim pojazdem hamuje
-    TMoverParameters *mvPantographUnit = nullptr; //pantograph equipped vehicle in the occupied/controlled set
+    physics::Vehicle *mvControlling = nullptr; // jakim pojazdem steruje (może silnikowym w EZT)
+    physics::Vehicle *occupied = nullptr; // jakim pojazdem hamuje
+    physics::Vehicle *pantographUnit = nullptr; //pantograph equipped vehicle in the occupied/controlled set
     std::string VehicleName;
     ByEnd<int> m_lighthints = { -1, -1 }; // suggested light patterns
     double AccPreferred = 0.0; // preferowane przyspieszenie (wg psychiki kierującego, zmniejszana przy wykryciu kolizji)

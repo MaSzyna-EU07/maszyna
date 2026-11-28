@@ -147,7 +147,7 @@ struct global_settings {
     std::string Weather{ "cloudy:" }; // current weather
     std::string Period{}; // time of the day, based on sun position
     bool FullPhysics{ true }; // full calculations performed for each simulation step
-    bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see TMoverParameters::accelerating()
+    bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see physics::Vehicle::accelerating()
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
@@ -360,7 +360,7 @@ struct global_settings {
 	enum class track_buckling_mode { off, scenery, automatic };
 	track_buckling_mode track_buckling = track_buckling_mode::scenery;
 	// the physical model of the couplings (physics/couplerphysics.h): progressive buffers and draw gear with hysteresis,
-	// the play of the coupling, its yield and breaking; the legacy model of TMoverParameters::CouplerForce() without it.
+	// the play of the coupling, its yield and breaking; the legacy model of physics::Vehicle::CouplerForce() without it.
 	// it covers the player's train and the trains it closes in on (vehicle_table::update_coupler_physics()), or every
 	// train with coupler_physics_all
 	bool coupler_physics = false;

@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -60,12 +60,12 @@ http://mozilla.org/MPL/2.0/.
 
 void TDynamicObject::FastMove(double fDistance)
 {
-    MoverParameters->dMoveLen = MoverParameters->dMoveLen + fDistance;
+    physics->dMoveLen = physics->dMoveLen + fDistance;
 }
 
 void TDynamicObject::Move(double fDistance)
 {
-    if( MoverParameters->OffTrack.active() ) {
+    if( physics->OffTrack.active() ) {
         // physics.derailment new: off the track it goes on the ground
         move_off_track( fDistance );
         return;
@@ -88,9 +88,9 @@ void TDynamicObject::move_axles(double fDistance)
     if (Axle0.GetTrack() == Axle1.GetTrack()) // przed przesunięciem
     { // powiązanie pojazdu z osią można zmienić tylko wtedy, gdy skrajne osie są
         // na tym samym torze
-        if (MoverParameters->Vel >
+        if (physics->Vel >
             2) //|[km/h]| nie ma sensu zmiana osi, jesli pojazd drga na postoju
-            iAxleFirst = MoverParameters->V >= 0.0 ?
+            iAxleFirst = physics->V >= 0.0 ?
                              1 :
                              0; //[m/s] ?1:0 - aktywna druga oś w kierunku jazdy
         // aktualnie eventy aktywuje druga oś, żeby AI nie wyłączało sobie semafora
@@ -146,15 +146,15 @@ void TDynamicObject::place_by_axles()
         }
 		mMatrix = BasisChange(vLeft, vUp, vFront); // to też można by od razu policzyć, ale potrzebne jest do wyświetlania // przesuwanie jest jednak rzadziej niż renderowanie
         mMatrix = glm::inverse(mMatrix); // wyliczenie macierzy dla pojazdu (potrzebna tylko do wyświetlania?)
-        // if (MoverParameters->CategoryFlag&2)
+        // if (physics->CategoryFlag&2)
         { // przesunięcia są używane po wyrzuceniu pociągu z toru
-            vPosition.x += MoverParameters->OffsetTrackH * vLeft.x; // dodanie przesunięcia w bok
-            vPosition.z += MoverParameters->OffsetTrackH * vLeft.z; // vLeft jest wektorem poprzecznym
+            vPosition.x += physics->OffsetTrackH * vLeft.x; // dodanie przesunięcia w bok
+            vPosition.z += physics->OffsetTrackH * vLeft.z; // vLeft jest wektorem poprzecznym
             // if () na przechyłce będzie dodatkowo zmiana wysokości samochodu
-            vPosition.y += MoverParameters->OffsetTrackV; // te offsety są liczone przez moverparam
+            vPosition.y += physics->OffsetTrackV; // te offsety są liczone przez the physics
         }
         // obliczanie pozycji sprzęgów do liczenia zderzeń
-        auto dir = 0.5 * MoverParameters->Dim.L * vFront; // wektor sprzęgu
+        auto dir = 0.5 * physics->Dim.L * vFront; // wektor sprzęgu
         vCoulpler[VehicleEnd::front] = vPosition + dir; // współrzędne sprzęgu na początku
         vCoulpler[VehicleEnd::rear] = vPosition - dir; // współrzędne sprzęgu na końcu
         // bCameraNear=
@@ -232,7 +232,7 @@ bool TDynamicObject::UpdateForce(double dt)
         return false;
     if( dt > 0 ) {
         // wywalenie WS zależy od ustawienia kierunku
-        MoverParameters->ComputeTotalForce( dt );
+        physics->ComputeTotalForce( dt );
     }
     return true;
 }
@@ -261,7 +261,7 @@ bool TDynamicObject::FastUpdate(double dt)
     if (dt == 0.0)
         return true; // Ra: pauza
     double dDOMoveLen;
-    if (!MoverParameters->PhysicActivation)
+    if (!physics->PhysicActivation)
         return true; // McZapkie: wylaczanie fizyki gdy nie potrzeba
 
     if (!bEnabled)
@@ -279,7 +279,7 @@ bool TDynamicObject::FastUpdate(double dt)
         modelRot.z };
     // McZapkie: parametry powinny byc pobierane z toru
     // ts.R=MyTrack->fRadius;
-    // ts.Len= std::max(MoverParameters->BDist,MoverParameters->ADist);
+    // ts.Len= std::max(physics->BDist,physics->ADist);
     // ts.dHtrack=Axle1.pPosition.y-Axle0.pPosition.y;
     // ts.dHrail=((Axle1.GetRoll())+(Axle0.GetRoll()))*0.5f;
     // tp.Width=MyTrack->fTrackWidth;
@@ -288,12 +288,12 @@ bool TDynamicObject::FastUpdate(double dt)
     // tp.CategoryFlag= MyTrack->iCategoryFlag&15;
     // tp.DamageFlag=MyTrack->iDamageFlag;
     // tp.QualityFlag=MyTrack->iQualityFlag;
-    dDOMoveLen = MoverParameters->FastComputeMovement(dt, ts, tp, l, r); // ,ts,tp,tmpTraction);
+    dDOMoveLen = physics->FastComputeMovement(dt, ts, tp, l, r); // ,ts,tp,tmpTraction);
     // Move(dDOMoveLen);
     // ResetdMoveLen();
     FastMove(dDOMoveLen);
 
-    if( MoverParameters->LoadStatus ) {
+    if( physics->LoadStatus ) {
         LoadUpdate(); // zmiana modelu ładunku
     }
     update_exchange( dt );
@@ -314,8 +314,8 @@ double
 TDynamicObject::radius() const {
 
     glm::vec3 diagonal(
-        static_cast<float>( MoverParameters->Dim.L ),
-        static_cast<float>( MoverParameters->Dim.H ),
-        static_cast<float>( MoverParameters->Dim.W ) );
+        static_cast<float>( physics->Dim.L ),
+        static_cast<float>( physics->Dim.H ),
+        static_cast<float>( physics->Dim.W ) );
     return glm::length( diagonal ) * 0.5f;
 }

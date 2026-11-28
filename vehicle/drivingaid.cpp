@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/drivingaid.h"
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "physics/brakes.h"
 
 #include <algorithm>
@@ -59,7 +59,7 @@ readout compute(input const &Input) {
 	return result;
 }
 
-input from_movers(TMoverParameters const &Vehicle, TMoverParameters const &Controlling, cab_controls const &Cab) {
+input from_vehicles(physics::Vehicle const &Vehicle, physics::Vehicle const &Controlling, cab_controls const &Cab) {
 	input result;
 	result.eim = Vehicle.EngineType == TEngineType::ElectricInductionMotor || Vehicle.EIMCtrlType > 0;
 	result.eimctrltype = Vehicle.EIMCtrlType;

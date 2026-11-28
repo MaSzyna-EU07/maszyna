@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -106,7 +106,7 @@ void TDynamicObject::update_destinations() {
 
     if( DestinationSign.sign == nullptr ) { return; }
 
-    auto const lowvoltagepower { ( MoverParameters->Power24vIsAvailable || MoverParameters->Power110vIsAvailable ) };
+    auto const lowvoltagepower { ( physics->Power24vIsAvailable || physics->Power110vIsAvailable ) };
 
     DestinationSign.sign->fLight = DestinationSign.has_light && lowvoltagepower ? 2.0 : -1.0;
 
@@ -184,8 +184,8 @@ std::string TDynamicObject::destination_request( std::string const &Script, std:
         if( Mechanik != nullptr ) { return Mechanik->TrainName(); }
         return "none"; } }; // shouldn't get here but, eh
     auto const instance { [this, &Instancing]() -> std::string {
-        if( Instancing == "name" ) { return MoverParameters->Name; }
-        if( Instancing == "type" ) { return MoverParameters->TypeName; }
+        if( Instancing == "name" ) { return physics->Name; }
+        if( Instancing == "type" ) { return physics->TypeName; }
         return "none"; } };
 
     std::string signrequest {
@@ -195,8 +195,8 @@ std::string TDynamicObject::destination_request( std::string const &Script, std:
         // timetable include
         + "$timetable=" + (
             ctOwner == nullptr ?
-                MoverParameters->Name : // leading vehicle, can point to it directly
-                ctOwner->Vehicle()->MoverParameters->Name ) // owned vehicle, safer to point to owner as carriages can have identical names
+                physics->Name : // leading vehicle, can point to it directly
+                ctOwner->Vehicle()->physics->Name ) // owned vehicle, safer to point to owner as carriages can have identical names
         // basic instancing string
         // NOTE: underscore doesn't have any magic meaning for the time being, it's just less likely to conflict with regular dictionary keys
         + "&_id1=" + trainname() };
@@ -303,7 +303,7 @@ material_handle TDynamicObject::DestinationFind( std::string Destination ) {
         Destination = Bezogonkow( Destination ); // do szukania pliku obcinamy ogonki
         // now see if we can find any version of the texture
         std::vector<std::string> const destinations {
-            Destination + '@' + MoverParameters->TypeName,
+            Destination + '@' + physics->TypeName,
             Destination };
 
         for( auto const &destination : destinations ) {

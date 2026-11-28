@@ -10,11 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/handover.h"
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 
 namespace handover {
 
-void release_ai_controls(TMoverParameters &Occupied, TMoverParameters &Controlling) {
+void release_ai_controls(physics::Vehicle &Occupied, physics::Vehicle &Controlling) {
 	// the AI's hornoff action touches the horn only while the AI drives
 	Occupied.WarningSignal = 0;
 	// the AI drives the sandbox directly, bypassing the manual and automatic sanding states
@@ -29,7 +29,7 @@ void release_ai_controls(TMoverParameters &Occupied, TMoverParameters &Controlli
 	}
 }
 
-int light_selector_position(TMoverParameters const &Occupied, int const Lightstable, int const Headlights, int const Inventory) {
+int light_selector_position(physics::Vehicle const &Occupied, int const Lightstable, int const Headlights, int const Inventory) {
 	// the selector size comes from the vehicle definition, the table holds a fixed number of positions
 	auto const positioncount{std::min(Occupied.LightsPosNo, static_cast<int>(std::size(Occupied.Lights[0])))};
 	if (positioncount <= 0 || Lightstable < 0 || Lightstable >= static_cast<int>(std::size(Occupied.Lights))) {
@@ -48,7 +48,7 @@ int light_selector_position(TMoverParameters const &Occupied, int const Lightsta
 	return Occupied.LightsPos;
 }
 
-int dimmer_position(TMoverParameters const &Occupied, bool const Headlightson) {
+int dimmer_position(physics::Vehicle const &Occupied, bool const Headlightson) {
 	auto const &positions{Occupied.dimPositions};
 	auto const current{Occupied.modernDimmerPosition};
 	auto const count{static_cast<int>(positions.size())};

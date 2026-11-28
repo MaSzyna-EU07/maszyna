@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 
 // the lights the light preset selector (programmer) of the occupied cab gives one vehicle of the consist
 namespace lights_programmer {

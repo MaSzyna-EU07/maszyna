@@ -38,7 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include <future>
 #include <thread>
 #include <cmath>
@@ -62,10 +62,10 @@ void TTrain::OnCommand_hornlowactivate(TTrain *Train, command_data const &Comman
 	if (Command.action == GLFW_PRESS)
 	{
 		// only need to react to press, sound will continue until stopped
-		if (false == TestFlag(Train->mvOccupied->WarningSignal, horn::low))
+		if (false == TestFlag(Train->occupied->WarningSignal, horn::low))
 		{
 			// turn on
-			Train->mvOccupied->WarningSignal = horn::pressed(Train->mvOccupied->WarningSignal, horn::low, Train->has_single_horn_lever());
+			Train->occupied->WarningSignal = horn::pressed(Train->occupied->WarningSignal, horn::low, Train->has_single_horn_lever());
 			// visual feedback
 			Train->ggHornButton.UpdateValue(-1.0);
 			Train->ggHornLowButton.UpdateValue(1.0);
@@ -74,9 +74,9 @@ void TTrain::OnCommand_hornlowactivate(TTrain *Train, command_data const &Comman
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// turn off
-		Train->mvOccupied->WarningSignal = horn::released(Train->mvOccupied->WarningSignal, horn::low);
+		Train->occupied->WarningSignal = horn::released(Train->occupied->WarningSignal, horn::low);
 		// visual feedback
-		if (false == (Train->has_single_horn_lever() && TestFlag(Train->mvOccupied->WarningSignal, horn::high)))
+		if (false == (Train->has_single_horn_lever() && TestFlag(Train->occupied->WarningSignal, horn::high)))
 		{
 			// leave the single lever alone if it was moved to the other tone in the meantime
 			Train->ggHornButton.UpdateValue(0.0);
@@ -100,10 +100,10 @@ void TTrain::OnCommand_hornhighactivate(TTrain *Train, command_data const &Comma
 	if (Command.action == GLFW_PRESS)
 	{
 		// only need to react to press, sound will continue until stopped
-		if (false == TestFlag(Train->mvOccupied->WarningSignal, horn::high))
+		if (false == TestFlag(Train->occupied->WarningSignal, horn::high))
 		{
 			// turn on
-			Train->mvOccupied->WarningSignal = horn::pressed(Train->mvOccupied->WarningSignal, horn::high, Train->has_single_horn_lever());
+			Train->occupied->WarningSignal = horn::pressed(Train->occupied->WarningSignal, horn::high, Train->has_single_horn_lever());
 			// visual feedback
 			Train->ggHornButton.UpdateValue(1.0);
 			Train->ggHornHighButton.UpdateValue(1.0);
@@ -112,9 +112,9 @@ void TTrain::OnCommand_hornhighactivate(TTrain *Train, command_data const &Comma
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// turn off
-		Train->mvOccupied->WarningSignal = horn::released(Train->mvOccupied->WarningSignal, horn::high);
+		Train->occupied->WarningSignal = horn::released(Train->occupied->WarningSignal, horn::high);
 		// visual feedback
-		if (false == (Train->has_single_horn_lever() && TestFlag(Train->mvOccupied->WarningSignal, horn::low)))
+		if (false == (Train->has_single_horn_lever() && TestFlag(Train->occupied->WarningSignal, horn::low)))
 		{
 			// leave the single lever alone if it was moved to the other tone in the meantime
 			Train->ggHornButton.UpdateValue(0.0);
@@ -138,10 +138,10 @@ void TTrain::OnCommand_whistleactivate(TTrain *Train, command_data const &Comman
 	if (Command.action == GLFW_PRESS)
 	{
 		// only need to react to press, sound will continue until stopped
-		if (false == TestFlag(Train->mvOccupied->WarningSignal, 4))
+		if (false == TestFlag(Train->occupied->WarningSignal, 4))
 		{
 			// turn on
-			Train->mvOccupied->WarningSignal |= 4;
+			Train->occupied->WarningSignal |= 4;
 			// visual feedback
 			Train->ggWhistleButton.UpdateValue(1.0);
 		}
@@ -149,7 +149,7 @@ void TTrain::OnCommand_whistleactivate(TTrain *Train, command_data const &Comman
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// turn off
-		Train->mvOccupied->WarningSignal &= ~4;
+		Train->occupied->WarningSignal &= ~4;
 		// visual feedback
 		Train->ggWhistleButton.UpdateValue(0.0);
 	}
@@ -165,14 +165,14 @@ void TTrain::OnCommand_radiotoggle(TTrain *Train, command_data const &Command)
 	// NOTE: works without the switch in the 3d model too, to allow system reset after receiving radio-stop signal
 	// only reacting to press, so the sound can loop uninterrupted
 	// NOTE: flips the state directly rather than through radioenable/radiodisable, so it doesn't move the radioon_sw:/radiooff_sw: buttons
-	Train->mvOccupied->Radio = (false == Train->mvOccupied->Radio);
+	Train->occupied->Radio = (false == Train->occupied->Radio);
 }
 
 void TTrain::OnCommand_radioenable(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->mvOccupied->Radio = true;
+		Train->occupied->Radio = true;
 		// visual feedback
 		if (Train->m_controlmapper.contains("radioon_sw:"))
 		{
@@ -192,7 +192,7 @@ void TTrain::OnCommand_radiodisable(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->mvOccupied->Radio = false;
+		Train->occupied->Radio = false;
 		// visual feedback
 		if (Train->m_controlmapper.contains("radiooff_sw:"))
 		{
@@ -219,14 +219,14 @@ void TTrain::OnCommand_radiofusetoggle(TTrain *Train, command_data const &Comman
 
 	// NOTE: flips the state directly rather than through radiofuseenable/radiofusedisable, so it doesn't move the
 	// radiofuseon_sw:/radiofuseoff_sw: buttons
-	Train->mvOccupied->RadioFuse = (false == Train->mvOccupied->RadioFuse);
+	Train->occupied->RadioFuse = (false == Train->occupied->RadioFuse);
 }
 
 void TTrain::OnCommand_radiofuseenable(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->mvOccupied->RadioFuse = true;
+		Train->occupied->RadioFuse = true;
 		// visual feedback
 		if (Train->m_controlmapper.contains("radiofuseon_sw:"))
 		{
@@ -246,7 +246,7 @@ void TTrain::OnCommand_radiofusedisable(TTrain *Train, command_data const &Comma
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->mvOccupied->RadioFuse = false;
+		Train->occupied->RadioFuse = false;
 		// visual feedback
 		if (Train->m_controlmapper.contains("radiofuseoff_sw:"))
 		{
@@ -268,7 +268,7 @@ void TTrain::OnCommand_radiochannelincrease(TTrain *Train, command_data const &C
 	if (Command.action == GLFW_PRESS)
 	{
 		// the channel buttons of a radio switched off or without power do nothing
-		if (Train->mvOccupied->RadioPowered())
+		if (Train->occupied->RadioPowered())
 		{
 			command_data newCommand = Command;
 			newCommand.param1 = Train->RadioChannel() + 1;
@@ -289,7 +289,7 @@ void TTrain::OnCommand_radiochanneldecrease(TTrain *Train, command_data const &C
 
 	if (Command.action == GLFW_PRESS)
 	{
-		if (Train->mvOccupied->RadioPowered())
+		if (Train->occupied->RadioPowered())
 		{
 			command_data newCommand = Command;
 			newCommand.param1 = Train->RadioChannel() - 1;
@@ -320,7 +320,7 @@ void TTrain::OnCommand_radiostopsend(TTrain *Train, command_data const &Command)
 
 	if (Command.action == GLFW_PRESS)
 	{
-		if (Train->mvOccupied->RadioPowered())
+		if (Train->occupied->RadioPowered())
 		{
 			simulation::Region->RadioStop(Train->Dynamic()->GetPosition());
 		}
@@ -338,7 +338,7 @@ void TTrain::OnCommand_radiostopenable(TTrain *Train, command_data const &Comman
 {
 	if (Command.action == GLFW_PRESS && Train->ggRadioStop.GetValue() == 0)
 	{
-		if (Train->mvOccupied->RadioPowered())
+		if (Train->occupied->RadioPowered())
 		{
 			simulation::Region->RadioStop(Train->Dynamic()->GetPosition());
 		}
@@ -361,7 +361,7 @@ void TTrain::OnCommand_radiostoptest(TTrain *Train, command_data const &Command)
 
 	if (Command.action == GLFW_PRESS)
 	{
-		if (Train->RadioChannel() == 10 && Train->mvOccupied->RadioPowered())
+		if (Train->RadioChannel() == 10 && Train->occupied->RadioPowered())
 		{
 			Train->Dynamic()->RadioStop();
 		}
@@ -379,7 +379,7 @@ void TTrain::OnCommand_radiocall1send(TTrain *Train, command_data const &Command
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		if (Train->RadioChannel() != 10 && Train->mvOccupied->RadioPowered())
+		if (Train->RadioChannel() != 10 && Train->occupied->RadioPowered())
 		{
 			simulation::Events.queue_receivers(radio_message::call1, Train->Dynamic()->GetPosition());
 		}
@@ -398,7 +398,7 @@ void TTrain::OnCommand_radiocall3send(TTrain *Train, command_data const &Command
 
 	if (Command.action == GLFW_PRESS)
 	{
-		if (Train->RadioChannel() != 10 && Train->mvOccupied->RadioPowered())
+		if (Train->RadioChannel() != 10 && Train->occupied->RadioPowered())
 		{
 			simulation::Events.queue_receivers(radio_message::call3, Train->Dynamic()->GetPosition());
 		}
@@ -418,7 +418,7 @@ void TTrain::OnCommand_radiovolumeincrease(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 		// so do the volume buttons
-		if (Train->mvOccupied->RadioPowered())
+		if (Train->occupied->RadioPowered())
 		{
 			command_data newCommand = Command;
 			newCommand.param1 = Train->m_radiovolume + 0.125;
@@ -438,7 +438,7 @@ void TTrain::OnCommand_radiovolumedecrease(TTrain *Train, command_data const &Co
 
 	if (Command.action == GLFW_PRESS)
 	{
-		if (Train->mvOccupied->RadioPowered())
+		if (Train->occupied->RadioPowered())
 		{
 			command_data newCommand = Command;
 			newCommand.param1 = Train->m_radiovolume - 0.125;

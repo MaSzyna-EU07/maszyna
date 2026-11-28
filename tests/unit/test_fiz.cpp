@@ -23,7 +23,7 @@ TEST_CASE("fiz: every real vehicle loads and keeps its parameters") {
 		test::reseed_random();
 		vehicle real{definition::fiz(path)};
 		test::trace trace{"fiz/" + path, test::channels::parameters(), 1};
-		trace.sample(0.0, real.mover());
+		trace.sample(0.0, real.physics());
 		// what every vehicle has, the rest of its parameters are in the golden trace
 		CHECK(real->Mass > 0.0);
 		CHECK(real->TotalMass >= real->Mass);

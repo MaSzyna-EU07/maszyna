@@ -10,23 +10,23 @@ consist::~consist() = default;
 
 vehicle &consist::add(definition const &Definition, int Cab, CouplingSet const couplings, double Velocity, double Gap) {
 	auto added{std::make_unique<vehicle>(Definition, Velocity, std::format("test{}", m_vehicles.size()), Cab)};
-	auto &mover{added->mover()};
+	auto &physics{added->physics()};
 
 	std::vector<std::byte> object(sizeof(TDynamicObject));
-	reinterpret_cast<TDynamicObject *>(object.data())->MoverParameters = &mover; // NOSONAR see m_objects
+	reinterpret_cast<TDynamicObject *>(object.data())->physics = &physics; // NOSONAR see m_objects
 
 	auto position{0.0};
 	if (false == m_vehicles.empty()) {
-		auto &last{m_vehicles.back()->mover()};
-		position = m_positions.back() - 0.5 * (last.Dim.L + mover.Dim.L) - Gap;
-		mover.Loc = TLocation{position, 0.0, 0.0};
+		auto &last{m_vehicles.back()->physics()};
+		position = m_positions.back() - 0.5 * (last.Dim.L + physics.Dim.L) - Gap;
+		physics.Loc = TLocation{position, 0.0, 0.0};
 		if (false == couplings.Empty()) {
-			last.Attach(VehicleEnd::rear, VehicleEnd::front, &mover, couplings, true, false);
-			mover.Attach(VehicleEnd::front, VehicleEnd::rear, &last, couplings, true, false);
+			last.Attach(VehicleEnd::rear, VehicleEnd::front, &physics, couplings, true, false);
+			physics.Attach(VehicleEnd::front, VehicleEnd::rear, &last, couplings, true, false);
 		}
 	}
 	else {
-		mover.Loc = TLocation{position, 0.0, 0.0};
+		physics.Loc = TLocation{position, 0.0, 0.0};
 	}
 	m_vehicles.push_back(std::move(added));
 	m_positions.push_back(position);
@@ -38,20 +38,20 @@ vehicle &consist::add(definition const &Definition, int Cab, CouplingSet const c
 void consist::update_neighbours() {
 	// TDynamicObject::update_neighbours(), for vehicles coupled in a line
 	for (std::size_t i = 0; i < m_vehicles.size(); ++i) {
-		auto &mover{m_vehicles[i]->mover()};
+		auto &physics{m_vehicles[i]->physics()};
 		for (auto const end : VehicleEnds) {
-			auto &neighbour{mover.Neighbours[end]};
+			auto &neighbour{physics.Neighbours[end]};
 			auto const other{end == VehicleEnd::front ? static_cast<std::ptrdiff_t>(i) - 1 : static_cast<std::ptrdiff_t>(i) + 1};
 			if (other < 0 || other >= static_cast<std::ptrdiff_t>(m_vehicles.size())) {
 				neighbour = neighbour_data();
 				continue;
 			}
-			auto const &othermover{m_vehicles[other]->mover()};
+			auto const &otherPhysics{m_vehicles[other]->physics()};
 			auto const otherend{Opposite(end)};
-			auto const distance{TMoverParameters::CouplerDist(&mover, &othermover) - mover.Couplers[end].adapter_length -
-			                    othermover.Couplers[otherend].adapter_length};
+			auto const distance{physics::Vehicle::CouplerDist(&physics, &otherPhysics) - physics.Couplers[end].adapter_length -
+			                    otherPhysics.Couplers[otherend].adapter_length};
 			// a vehicle not coupled is a collision source when it's within the range the game scans
-			if (mover.Couplers[end].Connected == nullptr && distance > std::max(10.0, std::abs(mover.V)) + 40.0) {
+			if (physics.Couplers[end].Connected == nullptr && distance > std::max(10.0, std::abs(physics.V)) + 40.0) {
 				neighbour = neighbour_data();
 				continue;
 			}
@@ -84,8 +84,8 @@ void consist::step(track const &Track, double Dt) {
 	auto pipe{0.0};
 	auto length{0.0};
 	for (auto const &vehicle : m_vehicles) {
-		pipe += vehicle->mover().PipePress * vehicle->mover().Dim.L;
-		length += vehicle->mover().Dim.L;
+		pipe += vehicle->physics().PipePress * vehicle->physics().Dim.L;
+		length += vehicle->physics().Dim.L;
 	}
 	pipe /= length;
 	for (std::size_t i = 0; i < m_vehicles.size(); ++i) {
@@ -96,11 +96,11 @@ void consist::step(track const &Track, double Dt) {
 
 void consist::update_brake_pipes(double Dt) const {
 	// vehicle_table::update_brake_pipes()
-	std::vector<TMoverParameters *> movers;
+	std::vector<physics::Vehicle *> vehicles;
 	for (auto const &vehicle : m_vehicles) {
-		movers.push_back(&vehicle->mover());
+		vehicles.push_back(&vehicle->physics());
 	}
-	TMoverParameters::UpdatePipeCouplers(movers, Dt);
+	physics::Vehicle::UpdatePipeCouplers(vehicles, Dt);
 }
 
 void consist::run(double Seconds, track const &Track, double Dt) {
@@ -111,7 +111,7 @@ void consist::run(double Seconds, track const &Track, double Dt) {
 }
 
 double consist::gap(std::size_t Index) const {
-	return TMoverParameters::CouplerDist(&m_vehicles[Index]->mover(), &m_vehicles[Index + 1]->mover());
+	return physics::Vehicle::CouplerDist(&m_vehicles[Index]->physics(), &m_vehicles[Index + 1]->physics());
 }
 
 } // namespace test

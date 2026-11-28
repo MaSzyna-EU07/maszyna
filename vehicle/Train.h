@@ -248,7 +248,7 @@ class TTrain {
         return ggHornButton.SubModel != nullptr && ggHornLowButton.SubModel == nullptr && ggHornHighButton.SubModel == nullptr; }
     // locates nearest vehicle belonging to the consist
 	TDynamicObject *find_nearest_consist_vehicle(bool freefly, glm::vec3 pos) const;
-    // mover master controller to specified position
+    // physics master controller to specified position
     void set_master_controller( double const Position );
     // moves train brake lever to specified position, potentially emits switch sound if conditions are met
     void set_train_brake( double const Position );
@@ -263,7 +263,7 @@ class TTrain {
     // helper, common part of pantograh valves state update methods
     void update_pantograph_valves();
     // the Index-th other vehicle in multiple whose engine the cab starts with its own switches (0: mainb_*, 1: mainc_*)
-    TMoverParameters *remote_engine( std::size_t const Index ) const;
+    physics::Vehicle *remote_engine( std::size_t const Index ) const;
     // the switches starting the engines of the other vehicles in multiple, for Deltatime seconds
     void update_remote_linebreakers( double const Deltatime );
     // update function subroutines
@@ -592,11 +592,11 @@ class TTrain {
 
 // members
     TDynamicObject *DynamicObject { nullptr }; // przestawia zmiana pojazdu [F5]
-    TMoverParameters *mvControlled { nullptr }; // człon, w którym sterujemy silnikiem
-    TMoverParameters *mvOccupied { nullptr }; // człon, w którym sterujemy hamulcem
-    TMoverParameters *mvSecond { nullptr }; // drugi człon (ET40, ET41, ET42, ukrotnienia)
-    TMoverParameters *mvThird { nullptr }; // trzeci człon (SN61)
-    TMoverParameters *mvPantographUnit { nullptr }; // nearest pantograph equipped unit
+    physics::Vehicle *controlled { nullptr }; // człon, w którym sterujemy silnikiem
+    physics::Vehicle *occupied { nullptr }; // człon, w którym sterujemy hamulcem
+    physics::Vehicle *secondUnit { nullptr }; // drugi człon (ET40, ET41, ET42, ukrotnienia)
+    physics::Vehicle *thirdUnit { nullptr }; // trzeci człon (SN61)
+    physics::Vehicle *pantographUnit { nullptr }; // nearest pantograph equipped unit
     // helper variable, to prevent immediate switch between closing and opening line breaker circuit
     linebreaker::state m_linebreakerstate { linebreaker::state::open };
     static const commandhandler_map m_commandhandlers;
@@ -1046,10 +1046,10 @@ private:
     inline auto &RadioChannel() { return Dynamic()->Mechanik->iRadioChannel; }
     inline TDynamicObject *Dynamic() { return DynamicObject; };
     inline TDynamicObject const *Dynamic() const { return DynamicObject; };
-    inline TMoverParameters *Controlled() { return mvControlled; };
-    inline TMoverParameters const *Controlled() const { return mvControlled; };
-    inline TMoverParameters *Occupied() { return mvOccupied; };
-    inline TMoverParameters const *Occupied() const { return mvOccupied; };
+    inline physics::Vehicle *Controlled() { return controlled; };
+    inline physics::Vehicle const *Controlled() const { return controlled; };
+    inline physics::Vehicle *Occupied() { return occupied; };
+    inline physics::Vehicle const *Occupied() const { return occupied; };
     void DynamicSet(TDynamicObject *d);
     void MoveToVehicle( TDynamicObject *target );
     // checks whether specified point is within boundaries of the active cab

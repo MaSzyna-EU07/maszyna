@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/derailment.h"
 
 // what a collision of two vehicles does to them past their buffers (physics.collisions new in eu07.ini, see
-// TMoverParameters::CollisionDetect()), as plain functions of the vehicles and the hit:
+// physics::Vehicle::CollisionDetect()), as plain functions of the vehicles and the hit:
 //
 // crush: once the buffers of the pair are pressed all the way, the underframes carry the rest of the hit, up to the
 //   force the weaker end gives at. only the energy the hit brings past what the buffers of EN 15551 of both ends take

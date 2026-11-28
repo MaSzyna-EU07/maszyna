@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -141,7 +141,7 @@ void TAnimPant::DSAx()
 	common_pantograph_settings();
 };
 //---------------------------------------------------------------------------
-int TAnim::TypeSet(int i, TMoverParameters currentMover, int fl)
+int TAnim::TypeSet(int i, physics::Vehicle currentPhysics, int fl)
 { // ustawienie typu animacji i zależnej od niego ilości animowanych submodeli
     fMaxDist = -1.0; // normalnie nie pokazywać
     switch (i)
@@ -170,7 +170,7 @@ int TAnim::TypeSet(int i, TMoverParameters currentMover, int fl)
     case 5: // 5-pantograf - 5 submodeli
         iFlags = 0x055;
         fParamPants = new TAnimPant();
-        switch (currentMover.EnginePowerSource.CollectorParameters.PantographType) {
+        switch (currentPhysics.EnginePowerSource.CollectorParameters.PantographType) {
 		    case TPantType::AKP_4E:
 			    fParamPants->AKP_4E();
                 break;
@@ -279,7 +279,7 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
             x = 3;
             break; // mamy prawy skos, dać prawe skosy
         case 3: // wszystkie cztery na prosto
-            if (MoverParameters->Couplers[front ? VehicleEnd::front : VehicleEnd::rear].Render)
+            if (physics->Couplers[front ? VehicleEnd::front : VehicleEnd::rear].Render)
                 x = 1;
             else
                 x = 4;
@@ -351,9 +351,9 @@ namespace
 
 
 // the position of the door the animated wing belongs to: its shift or angle from closed
-float door_position( TMoverParameters const &Mover, TAnim const *Animation ) {
+float door_position( physics::Vehicle const &Physics, TAnim const *Animation ) {
 
-    return Mover.Doors.instances[ (
+    return Physics.Doors.instances[ (
         door_wings::on_right_side( Animation->iNumber ) ?
             VehicleSide::right :
             VehicleSide::left ) ].position;
@@ -388,7 +388,7 @@ void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const shift { door_wings::slide( door_position( *MoverParameters, pAnim ) ) };
+    auto const shift { door_wings::slide( door_position( *physics, pAnim ) ) };
     for( auto *wing : wing_parts( pAnim ) ) {
         if( wing != nullptr ) {
             wing->SetTranslate( shift );
@@ -401,7 +401,7 @@ void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const angle { door_position( *MoverParameters, pAnim ) };
+    auto const angle { door_position( *physics, pAnim ) };
     for( auto *wing : wing_parts( pAnim ) ) {
         if( wing != nullptr ) {
             wing->SetRotate( float3( 1, 0, 0 ), angle );
@@ -414,7 +414,7 @@ void TDynamicObject::UpdateDoorFold(TAnim *pAnim) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const angles { door_wings::fold( door_position( *MoverParameters, pAnim ) ) };
+    auto const angles { door_wings::fold( door_position( *physics, pAnim ) ) };
     for( auto *wing : wing_parts( pAnim ) ) {
         fold_wing( wing, angles );
     }
@@ -425,7 +425,7 @@ void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const shift { door_wings::plug( door_position( *MoverParameters, pAnim ), MoverParameters->Doors.range_out ) };
+    auto const shift { door_wings::plug( door_position( *physics, pAnim ), physics->Doors.range_out ) };
     for( auto *wing : wing_parts( pAnim ) ) {
         if( wing != nullptr ) {
             wing->SetTranslate( shift );
@@ -438,7 +438,7 @@ void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const position { door_wings::wing_position( door_position( *MoverParameters, pAnim ), MoverParameters->Doors.range, Spec.range ) };
+    auto const position { door_wings::wing_position( door_position( *physics, pAnim ), physics->Doors.range, Spec.range ) };
     for( auto *wing : wing_parts( pAnim ) ) {
         if( wing == nullptr ) { continue; }
         switch( Spec.type ) {
@@ -471,7 +471,7 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
         Animation.yUpdate = [ this, spec = *spec ]( TAnim *pAnim ) { UpdateDoorWing( pAnim, spec ); };
         return;
     }
-    switch( MoverParameters->Doors.type ) { // od razu zapinamy potrzebny typ animacji
+    switch( physics->Doors.type ) { // od razu zapinamy potrzebny typ animacji
         case 1:
             Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorTranslate, this, std::placeholders::_1 );
             break;
@@ -512,14 +512,14 @@ void TDynamicObject::UpdatePlatformTranslate( TAnim *pAnim ) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const &door { MoverParameters->Doors.instances[ (
+    auto const &door { physics->Doors.instances[ (
         ( pAnim->iNumber & 1 ) == 0 ?
             VehicleSide::right :
             VehicleSide::left ) ] };
 
     pAnim->smAnimated->SetTranslate(
         glm::vec3{
-            std::lerp( 0.f, MoverParameters->Doors.step_range, door.step_position ),
+            std::lerp( 0.f, physics->Doors.step_range, door.step_position ),
             0.0,
             0.0 } );
 }
@@ -529,14 +529,14 @@ void TDynamicObject::UpdatePlatformRotate( TAnim *pAnim ) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const &door { MoverParameters->Doors.instances[ (
+    auto const &door { physics->Doors.instances[ (
         ( pAnim->iNumber & 1 ) == 0 ?
             VehicleSide::right :
             VehicleSide::left ) ] };
 
     pAnim->smAnimated->SetRotate(
         float3( 0, 1, 0 ),
-        std::lerp( 0.f, MoverParameters->Doors.step_range, door.step_position ) );
+        std::lerp( 0.f, physics->Doors.step_range, door.step_position ) );
 }
 
 // mirror animation, rotate
@@ -546,18 +546,18 @@ void TDynamicObject::UpdateMirror( TAnim *pAnim ) {
 
     // only animate the mirror if it's located on the same end of the vehicle as the active cab
     auto const isactive { (
-        MoverParameters->CabOccupied > 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::front ? 1.0 : 0.0 ) :
-        MoverParameters->CabOccupied < 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::rear  ? 1.0 : 0.0 ) :
+        physics->CabOccupied > 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::front ? 1.0 : 0.0 ) :
+        physics->CabOccupied < 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::rear  ? 1.0 : 0.0 ) :
         0.0 ) };
 
     if( pAnim->iNumber & 1 )
         pAnim->smAnimated->SetRotate(
             float3( 0, 1, 0 ),
-            std::lerp( 0.0, MoverParameters->MirrorMaxShift, dMirrorMoveR * isactive ) );
+            std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveR * isactive ) );
     else
         pAnim->smAnimated->SetRotate(
             float3( 0, 1, 0 ),
-            std::lerp( 0.0, MoverParameters->MirrorMaxShift, dMirrorMoveL * isactive ) );
+            std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveL * isactive ) );
 }
 
 // wipers
@@ -568,7 +568,7 @@ void TDynamicObject::UpdateWiper(TAnim* pAnim)
 
 	int i = pAnim->iNumber; 
     // odwaramy animacje dla parzystych indexow
-	const double rotateAngle = (i + 1) % 2 == 0 ? -MoverParameters->WiperAngle : MoverParameters->WiperAngle;
+	const double rotateAngle = (i + 1) % 2 == 0 ? -physics->WiperAngle : physics->WiperAngle;
 
 	if (pAnim->smElement[0]) // ramie 1
 		pAnim->smElement[0]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, dWiperPos[i]));

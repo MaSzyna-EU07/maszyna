@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -55,7 +55,7 @@ void TController::close_line_breaker()
     // consist-wide ground relay reset
     cue_action( driver_hint::maincircuitgroundreset );
     cue_action( driver_hint::tractionnmotoroverloadreset );
-    if( mvOccupied->EngineType == TEngineType::DieselEngine ) {
+    if( occupied->EngineType == TEngineType::DieselEngine ) {
         // specjalnie dla SN61 żeby nie zgasł
         cue_action( driver_hint::mastercontrollersetidle );
     }
@@ -65,10 +65,10 @@ void TController::close_line_breaker()
 bool TController::PrepareEngine()
 { // odpalanie silnika
     // HACK: don't immediately activate inert vehicle in case the simulation is about to replace us with human driver
-    if( mvOccupied->Vel < 1.0 && fActionTime < 0.0 ) { return false; }
+    if( occupied->Vel < 1.0 && fActionTime < 0.0 ) { return false; }
 
     LastReactionTime = 0.0;
-    ReactionTime = mvOccupied->Vel < 5 ? PrepareTime : EasyReactionTime; // react faster with rolling start
+    ReactionTime = occupied->Vel < 5 ? PrepareTime : EasyReactionTime; // react faster with rolling start
 
     cue_action( driver_hint::batteryon );
 	cue_action( driver_hint::cabactivation);
@@ -99,24 +99,24 @@ bool TController::PrepareEngine()
             3.5 )
         + 0.1 }; // leeway margin
 
-    if( mvPantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
-     && mvPantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
+    if( pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
+     && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
         // if our pantograph unit isn't a pantograph-devoid fallback
-        if (mvPantographUnit->PantPress < sufficientpantographpressure) {
+        if (pantographUnit->PantPress < sufficientpantographpressure) {
             // załączenie małej sprężarki
-            if( false == mvPantographUnit->PantAutoValve ) {
+            if( false == pantographUnit->PantAutoValve ) {
                 // odłączenie zbiornika głównego, bo z nim nie da rady napompować
                 cue_action( driver_hint::pantographairsourcesetauxiliary );
             }
             cue_action( driver_hint::pantographcompressoron ); // załączenie sprężarki pantografów
-            if( mvPantographUnit->PantCompFlag ) {
+            if( pantographUnit->PantCompFlag ) {
                 cue_action( driver_hint::waitpantographpressuretoolow );
             }
         }
         else {
             // jeżeli jest wystarczające ciśnienie w pantografach
-            if( false == mvPantographUnit->bPantKurek3
-             || mvPantographUnit->PantPress <= mvPantographUnit->ScndPipePress ) { // kurek przełączony albo główna już pompuje
+            if( false == pantographUnit->bPantKurek3
+             || pantographUnit->PantPress <= pantographUnit->ScndPipePress ) { // kurek przełączony albo główna już pompuje
                 cue_action( driver_hint::pantographcompressoroff ); // sprężarkę pantografów można już wyłączyć
             }
         }
@@ -167,43 +167,43 @@ bool TController::PrepareEngine()
                     cue_action( driver_hint::waitpressuretoolow );
                 }
                 // enable motor blowers
-                if( mvOccupied->MotorBlowers[ VehicleEnd::front ].speed != 0 ) {
+                if( occupied->MotorBlowers[ VehicleEnd::front ].speed != 0 ) {
                     cue_action( driver_hint::frontmotorblowerson );
                 }
-                if( mvOccupied->MotorBlowers[ VehicleEnd::rear ].speed != 0 ) {
+                if( occupied->MotorBlowers[ VehicleEnd::rear ].speed != 0 ) {
                     cue_action( driver_hint::rearmotorblowerson );
                 }
             }
             control_field_shunting();
             // sync virtual brake state with the 'real' one
-            if( mvOccupied->BrakeHandle != TBrakeHandle::NoHandle ) {
+            if( occupied->BrakeHandle != TBrakeHandle::NoHandle ) {
                 std::unordered_map<int, int> const brakepositions{
-                    { static_cast<int>( mvOccupied->Handle->GetPos( bh_RP ) ), gbh_RP },
-                    { static_cast<int>( mvOccupied->Handle->GetPos( bh_NP ) ), gbh_NP },
-                    { static_cast<int>( mvOccupied->Handle->GetPos( bh_FS ) ), gbh_FS } };
-                auto const lookup{ brakepositions.find( static_cast<int>( mvOccupied->fBrakeCtrlPos ) ) };
+                    { static_cast<int>( occupied->Handle->GetPos( bh_RP ) ), gbh_RP },
+                    { static_cast<int>( occupied->Handle->GetPos( bh_NP ) ), gbh_NP },
+                    { static_cast<int>( occupied->Handle->GetPos( bh_FS ) ), gbh_FS } };
+                auto const lookup{ brakepositions.find( static_cast<int>( occupied->fBrakeCtrlPos ) ) };
                 if( lookup != brakepositions.end() ) {
                     BrakeLevelSet( lookup->second ); // GBH
                 }
             }
             // set up train brake
-            if( mvOccupied->Vel < EU07_AI_NOMOVEMENT ) {
+            if( occupied->Vel < EU07_AI_NOMOVEMENT ) {
                 // standing: the locomotive brake first, then the pipe is filled
                 secure_standing_train();
             }
-            else if( ( mvOccupied->fBrakeCtrlPos != mvOccupied->Handle->GetPos( bh_RP ) )
-                  && ( ( false == mvOccupied->Handle->Time )
-                    || ( mvOccupied->Handle->GetCP() < mvOccupied->HighPipePress - 0.05 ) ) ) {
+            else if( ( occupied->fBrakeCtrlPos != occupied->Handle->GetPos( bh_RP ) )
+                  && ( ( false == occupied->Handle->Time )
+                    || ( occupied->Handle->GetCP() < occupied->HighPipePress - 0.05 ) ) ) {
                 cue_action( driver_hint::trainbrakerelease );
             }
             // sync spring brake state across consist
             cue_action(
-                mvOccupied->SpringBrake.Activate ?
+                occupied->SpringBrake.Activate ?
                     driver_hint::springbrakeon :
                     driver_hint::springbrakeoff );
         }
         isready = false == IsAnyConverterOverloadRelayOpen
-               && mvOccupied->DirActive != 0
+               && occupied->DirActive != 0
                && false == IsAnyLineBreakerOpen
                && ( false == IsAnyConverterPresent || true == IsAnyConverterEnabled )
                && ( false == IsAnyCompressorPresent || true == IsAnyCompressorEnabled )
@@ -234,18 +234,18 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
     ai_power::state state;
     state.collector = mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector;
     state.power = Poweravailable;
-    state.standing = mvOccupied->Vel < EU07_AI_NOMOVEMENT;
-    if( mvPantographUnit->PantPress >= Pantographpressure ) {
+    state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
+    if( pantographUnit->PantPress >= Pantographpressure ) {
         state.pantographs_up =
-            mvPantographUnit->Pantographs[ VehicleEnd::front ].is_active
-         || mvPantographUnit->Pantographs[ VehicleEnd::rear ].is_active;
+            pantographUnit->Pantographs[ VehicleEnd::front ].is_active
+         || pantographUnit->Pantographs[ VehicleEnd::rear ].is_active;
     }
     // the pantographs of the vehicle carrying them hold the wire they found above them
     if( auto const *carrier { pVehicle->FindPantographCarrier() };
-        carrier != nullptr && carrier->MoverParameters == mvPantographUnit ) {
-        auto const pantographcount { std::min<int>( carrier->iAnimType[ ANIM_PANTS ], static_cast<int>( carrier->MoverParameters->Pantographs.size() ) ) };
+        carrier != nullptr && carrier->physics == pantographUnit ) {
+        auto const pantographcount { std::min<int>( carrier->iAnimType[ ANIM_PANTS ], static_cast<int>( carrier->physics->Pantographs.size() ) ) };
         for( auto index { 0 }; index < pantographcount; ++index ) {
-            if( true == carrier->MoverParameters->Pantographs[ index ].is_active
+            if( true == carrier->physics->Pantographs[ index ].is_active
              && carrier->pants[ index ].fParamPants->hvPowerWire != nullptr ) {
                 state.wire = true;
             }
@@ -261,7 +261,7 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
 // wyłączanie silnika (test wyłączenia, a część wykonawcza tylko jeśli steruje komputer)
 bool TController::ReleaseEngine() {
 /*
-    if( mvOccupied->Vel > 0.01 ) {
+    if( occupied->Vel > 0.01 ) {
         VelDesired = 0.0;
         AccDesired = std::min( AccDesired, -1.25 ); // hamuj solidnie
         if( true == AIControllFlag ) {
@@ -275,7 +275,7 @@ bool TController::ReleaseEngine() {
     }
 */
     // don't bother with the rest until we're standing still
-    if( mvOccupied->Vel > EU07_AI_NOMOVEMENT ) { return false; }
+    if( occupied->Vel > EU07_AI_NOMOVEMENT ) { return false; }
 
     LastReactionTime = 0.0;
     ReactionTime = PrepareTime;
@@ -325,8 +325,8 @@ bool TController::ReleaseEngine() {
         // activate parking brake
         // TBD: do it earlier?
         cue_action( driver_hint::springbrakeon );
-        if( mvOccupied->LocalBrake == TLocalBrake::ManualBrake
-         || mvOccupied->MBrake == true ) {
+        if( occupied->LocalBrake == TLocalBrake::ManualBrake
+         || occupied->MBrake == true ) {
             cue_action( driver_hint::manualbrakon );
         }
         // switch off remaining power
@@ -335,11 +335,11 @@ bool TController::ReleaseEngine() {
     }
 
     auto const OK {
-               mvOccupied->DirActive == 0
+               occupied->DirActive == 0
 //            && ( false == IsAnyCompressorEnabled )
 //            && ( false == IsAnyConverterEnabled )
             && false == mvControlling->Mains
-            && false == mvOccupied->Power24vIsAvailable };
+            && false == occupied->Power24vIsAvailable };
 
     if (OK) {
         // jeśli się zatrzymał
@@ -419,16 +419,16 @@ TController::PrepareDirection() {
 
     if( iDirection == 0 ) {
         // jeśli nie ma ustalonego kierunku
-        if( mvOccupied->Vel < EU07_AI_NOMOVEMENT ) { // ustalenie kierunku, gdy stoi
-            iDirection = mvOccupied->CabActive; // wg wybranej kabiny
+        if( occupied->Vel < EU07_AI_NOMOVEMENT ) { // ustalenie kierunku, gdy stoi
+            iDirection = occupied->CabActive; // wg wybranej kabiny
 /*
             if( iDirection == 0 ) {
                 // jeśli nie ma ustalonego kierunku
-                if( mvOccupied->Couplers[ VehicleEnd::rear ].Connected == nullptr ) {
+                if( occupied->Couplers[ VehicleEnd::rear ].Connected == nullptr ) {
                     // jeśli z tyłu nie ma nic
                     iDirection = -1; // jazda w kierunku sprzęgu 1
                 }
-                if( mvOccupied->Couplers[ VehicleEnd::front ].Connected == nullptr ) {
+                if( occupied->Couplers[ VehicleEnd::front ].Connected == nullptr ) {
                     // jeśli z przodu nie ma nic
                     iDirection = 1; // jazda w kierunku sprzęgu 0
                 }
@@ -437,7 +437,7 @@ TController::PrepareDirection() {
         }
         else {
             // ustalenie kierunku, gdy jedzie
-            iDirection = mvOccupied->V >= 0 ? 1 : // jazda w kierunku sprzęgu 0
+            iDirection = occupied->V >= 0 ? 1 : // jazda w kierunku sprzęgu 0
 			                                  -1; // jazda w kierunku sprzęgu 1
         }
     }

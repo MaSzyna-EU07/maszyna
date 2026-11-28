@@ -5,7 +5,7 @@
 #include <string_view>
 #include <vector>
 
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 
 namespace test {
 
@@ -23,9 +23,9 @@ struct snapshot {
 struct invariant {
 	std::string name;
 	// Before is null at the first step of a trace
-	std::function<bool(TMoverParameters const &Now, double Time, snapshot const *Before)> holds;
+	std::function<bool(physics::Vehicle const &Now, double Time, snapshot const *Before)> holds;
 	// the values the rule looks at, shown when it's broken
-	std::function<std::string(TMoverParameters const &Now)> explain;
+	std::function<std::string(physics::Vehicle const &Now)> explain;
 };
 
 std::vector<invariant> const &invariants();

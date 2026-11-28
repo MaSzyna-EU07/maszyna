@@ -11,7 +11,7 @@ namespace {
 // switch is on when the controller leaves zero doesn't close its line contactors until the controller is back at zero
 bool start_cut_off(consist &Train) {
 	for (std::size_t i = 0; i < Train.size(); ++i) {
-		if (Train[i].mover().ControlPressureSwitch) {
+		if (Train[i].physics().ControlPressureSwitch) {
 			return true;
 		}
 	}

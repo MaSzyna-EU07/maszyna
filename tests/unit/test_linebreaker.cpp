@@ -16,7 +16,7 @@ namespace {
 // the line breaker lever of the EP05 (main_sw), a single two-state lever, the way TTrain works it: the state
 // the cab keeps of the line breaker follows the vehicle, the breaker closes while the lever is on and can close
 struct lever {
-	TMoverParameters &mover;
+	physics::Vehicle &physics;
 	state breaker{state::open}; // as TTrain::m_linebreakerstate
 	bool on{false};
 
@@ -27,7 +27,7 @@ struct lever {
 			break;
 		case linebreaker::toggle::open:
 			on = false;
-			if (breaker == state::closed && mover.MainSwitch(false)) {
+			if (breaker == state::closed && physics.MainSwitch(false)) {
 				breaker = state::open;
 			}
 			break;
@@ -37,14 +37,14 @@ struct lever {
 	}
 	// TTrain::Update()
 	void update() {
-		if (breaker == state::open && mover.Mains) {
+		if (breaker == state::open && physics.Mains) {
 			breaker = state::closed;
 		}
-		if (breaker == state::closed && false == mover.Mains) {
+		if (breaker == state::closed && false == physics.Mains) {
 			breaker = state::open;
 		}
-		if (on && breaker == state::open && mover.MainSwitchCheck()) {
-			breaker = mover.MainSwitch(true) ? state::closed : state::open;
+		if (on && breaker == state::open && physics.MainSwitchCheck()) {
+			breaker = physics.MainSwitch(true) ? state::closed : state::open;
 		}
 	}
 };
@@ -67,7 +67,7 @@ TEST_CASE("line breaker: a press of the toggle closes an open breaker and opens 
 
 TEST_CASE("line breaker: the EP05's lever goes off with the converter overload relay tripped (eu07/maszyna#394)") {
 	consist train;
-	auto &ep05{train.add(definition::fiz("ep05_v2/ep05"), 1).mover()};
+	auto &ep05{train.add(definition::fiz("ep05_v2/ep05"), 1).physics()};
 	test::track const line{0.15, 0.0, test::catenary_3kv};
 	auto const driver{test::driving(train)};
 	REQUIRE(test::start_up(driver, line));

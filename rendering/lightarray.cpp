@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/lightarray.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 
 void
 light_array::insert( TDynamicObject const *Owner ) {
@@ -52,11 +52,11 @@ light_array::update() {
             light.direction.z = -light.direction.z;
         }
         // determine intensity of this light set
-        if( ( true == light.owner->MoverParameters->Power24vIsAvailable )
-         || ( true == light.owner->MoverParameters->Power110vIsAvailable ) ) {
+        if( ( true == light.owner->physics->Power24vIsAvailable )
+         || ( true == light.owner->physics->Power110vIsAvailable ) ) {
             // with power on, the intensity depends on the state of activated switches
             // first we cross-check the list of enabled lights with the lights installed in the vehicle...
-            auto const lights { light.owner->MoverParameters->iLights[ light.index ] & light.owner->LightList( static_cast<VehicleEnd>( light.index ) ) };
+            auto const lights { light.owner->physics->iLights[ light.index ] & light.owner->LightList( static_cast<VehicleEnd>( light.index ) ) };
             // ...then check their individual state
             light.count = 0
                 + ( ( lights & light::headlight_left  ) ? 1 : 0 )
@@ -71,13 +71,13 @@ light_array::update() {
 
 				light.intensity = std::max(0.0f, std::log((float)light.count + 1.0f));
 				if (light.owner->DimHeadlights && !light.owner->HighBeamLights && isEnabled) // tylko przyciemnione
-					light.intensity *= static_cast<float>(light.owner->MoverParameters->dimMultiplier);
+					light.intensity *= static_cast<float>(light.owner->physics->dimMultiplier);
 				else if (!light.owner->DimHeadlights && !light.owner->HighBeamLights && isEnabled) // normalne
-					light.intensity *= static_cast<float>(light.owner->MoverParameters->normMultiplier);
+					light.intensity *= static_cast<float>(light.owner->physics->normMultiplier);
 				else if (light.owner->DimHeadlights && light.owner->HighBeamLights && isEnabled) // przyciemnione dlugie
-					light.intensity *= static_cast<float>(light.owner->MoverParameters->highDimMultiplier);
+					light.intensity *= static_cast<float>(light.owner->physics->highDimMultiplier);
 				else if (!light.owner->DimHeadlights && light.owner->HighBeamLights && isEnabled) // dlugie zwykle
-					light.intensity *= static_cast<float>(light.owner->MoverParameters->highMultiplier);
+					light.intensity *= static_cast<float>(light.owner->physics->highMultiplier);
 				else if (!isEnabled)
                 {
 					light.intensity = 0.0f;
@@ -90,19 +90,19 @@ light_array::update() {
                     ( ( lights & light::headlight_right | light::highbeamlight_right) ? 1.f : 0.f ) };
 
                 light.color = {
-                    static_cast<float>(light.owner->MoverParameters->refR) / 255.0f,
-                    static_cast<float>(light.owner->MoverParameters->refG) / 255.0f,
-                    static_cast<float>(light.owner->MoverParameters->refB) / 255.0f
+                    static_cast<float>(light.owner->physics->refR) / 255.0f,
+                    static_cast<float>(light.owner->physics->refG) / 255.0f,
+                    static_cast<float>(light.owner->physics->refB) / 255.0f
                 };
 
 				if (light.owner->DimHeadlights && !light.owner->HighBeamLights) // tylko przyciemnione
-					light.state *= light.owner->MoverParameters->dimMultiplier;
+					light.state *= light.owner->physics->dimMultiplier;
 				else if (!light.owner->DimHeadlights && !light.owner->HighBeamLights) // normalne
-					light.state *= light.owner->MoverParameters->normMultiplier;
+					light.state *= light.owner->physics->normMultiplier;
 				else if (light.owner->DimHeadlights && light.owner->HighBeamLights) // przyciemnione dlugie
-					light.state *= light.owner->MoverParameters->highDimMultiplier;
+					light.state *= light.owner->physics->highDimMultiplier;
 				else if (!light.owner->DimHeadlights && light.owner->HighBeamLights) // dlugie zwykle
-					light.state *= light.owner->MoverParameters->highMultiplier;
+					light.state *= light.owner->physics->highMultiplier;
 				else if (!isEnabled)
 				{
 					light.state = glm::vec3{0.f};

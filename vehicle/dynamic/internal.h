@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"

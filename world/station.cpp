@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 
 namespace simulation {
 
@@ -43,7 +43,7 @@ basic_station::update_load( TDynamicObject *First, Mtable::TTrainParameters &Sch
     auto *vehicle { First };
     while( vehicle != nullptr ) {
 
-        auto &parameters { *vehicle->MoverParameters };
+        auto &parameters { *vehicle->physics };
 
         if( parameters.Doors.range == 0.f ) { goto next; }
 

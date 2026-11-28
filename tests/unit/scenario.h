@@ -28,8 +28,8 @@ public:
 	scenario &add(std::string const &Path, int Cab = 0, CouplingSet couplings = consist::full_coupling, double Velocity = 0.0, double Gap = 0.0);
 
 	consist &train() { return m_train; }
-	TMoverParameters &vehicle(std::size_t Index) { return m_train[Index].mover(); }
-	TMoverParameters &cab() { return m_train[0].mover(); }
+	physics::Vehicle &vehicle(std::size_t Index) { return m_train[Index].physics(); }
+	physics::Vehicle &cab() { return m_train[0].physics(); }
 	driven driver() { return driving(m_train); }
 	track &line() { return m_track; }
 

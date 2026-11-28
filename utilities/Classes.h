@@ -32,7 +32,7 @@ class TTraction; // drut
 class TTractionPowerSource; // zasilanie drutów
 class TCamera;
 class scenario_time;
-class TMoverParameters;
+namespace physics { class Vehicle; }
 class ui_layer;
 class editor_ui;
 class itemproperties_panel;

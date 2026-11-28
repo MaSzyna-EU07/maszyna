@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -56,14 +56,14 @@ TController::update_timers( double dt ) {
     WaitingTime += dt;
     fBrakeTime -= dt; // wpisana wartość jest zmniejszana do 0, gdy ujemna należy zmienić nastawę hamulca
     fBrakeHeldTime += dt;
-    if( mvOccupied->fBrakeCtrlPos != mvOccupied->Handle->GetPos( bh_FS ) ) {
+    if( occupied->fBrakeCtrlPos != occupied->Handle->GetPos( bh_FS ) ) {
         // brake charging timeout starts after charging ends
         BrakeChargingCooldown += dt;
     }
     fStopTime += dt; // zliczanie czasu postoju, nie ruszy dopóki ujemne
     fActionTime += dt; // czas używany przy regulacji prędkości i zamykaniu drzwi
     LastReactionTime += dt;
-    if( mvOccupied->Vel < 0.05
+    if( occupied->Vel < 0.05
      && OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank) ) {
         IdleTime += dt;
     }
@@ -98,7 +98,7 @@ TController::control_wheelslip() {
     // a start that has slipped once keeps the sand on until the train is under way. with the sand off as soon as the
     // wheels grip again, the next notch slips again, and a heavy train on poor rails slips, grips and snatches over
     // and over, and may never get going (#187). a vehicle without sand starts as before
-    auto const velocity { std::abs( mvOccupied->Vel ) };
+    auto const velocity { std::abs( occupied->Vel ) };
     if( mvControlling->SlippingWheels
      && velocity < EU07_AI_SANDEDSTARTVELOCITY
      && false == mvControlling->IsMainCtrlNoPowerPos()
@@ -140,10 +140,10 @@ TController::control_wheelslip() {
 void
 TController::control_pantographs() {
 
-    if( mvPantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) { return; }
+    if( pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) { return; }
 
-    if( false == mvPantographUnit->PantAutoValve
-     && mvOccupied->ScndPipePress > 4.3 ) {
+    if( false == pantographUnit->PantAutoValve
+     && occupied->ScndPipePress > 4.3 ) {
         // gdy główna sprężarka bezpiecznie nabije ciśnienie to można przestawić kurek na zasilanie pantografów z głównej pneumatyki
         cue_action( driver_hint::pantographairsourcesetmain );
     }
@@ -160,7 +160,7 @@ TController::control_pantographs() {
     // or the vehicle isn't shunting
     auto const shuntpantographsetup {
         OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt ) ?
-            mvOccupied->AIHintShuntPantstate :
+            occupied->AIHintShuntPantstate :
             0 };
 
     // raise/lower pantographs as needed
@@ -169,7 +169,7 @@ TController::control_pantographs() {
      || is_emu() // special case
      || mvControlling->TrainType == train_type::et41 }; // special case
 
-    if( mvOccupied->Vel > EU07_AI_NOMOVEMENT ) {
+    if( occupied->Vel > EU07_AI_NOMOVEMENT ) {
 
         if( fOverhead2 >= 0.0 || iOverheadZero ) {
             // jeśli jazda bezprądowa albo z opuszczonym pantografem
@@ -178,10 +178,10 @@ TController::control_pantographs() {
 
         if( fOverhead2 > 0.0 || iOverheadDown ) {
             // jazda z opuszczonymi pantografami
-            if( mvPantographUnit->Pantographs[ VehicleEnd::front ].is_active ) {
+            if( pantographUnit->Pantographs[ VehicleEnd::front ].is_active ) {
                 cue_action( driver_hint::frontpantographvalveoff );
             }
-            if( mvPantographUnit->Pantographs[ VehicleEnd::rear ].is_active ) {
+            if( pantographUnit->Pantographs[ VehicleEnd::rear ].is_active ) {
                 cue_action( driver_hint::rearpantographvalveoff );
             }
         }
@@ -193,39 +193,39 @@ TController::control_pantographs() {
                     // shunting with the pantograph setup the .fiz suggests for it
                     control_pantographs_setup( shuntpantographsetup );
                 }
-                else if( mvOccupied->AIHintPantstate == 0 ) {
+                else if( occupied->AIHintPantstate == 0 ) {
                     // jazda na tylnym
                     if( iDirection >= 0 && useregularpantographlayout ) {
                         // jak jedzie w kierunku sprzęgu 0
-                        if( mvPantographUnit->PantRearVolt == 0.0
+                        if( pantographUnit->PantRearVolt == 0.0
                             // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
-                         && ( mvPantographUnit->PantographVoltage == 0.0
-                           || mvPantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
+                         && ( pantographUnit->PantographVoltage == 0.0
+                           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
                             cue_action( driver_hint::rearpantographvalveon );
                         }
                     }
                     else {
                         // jak jedzie w kierunku sprzęgu 0
-                        if( mvPantographUnit->PantFrontVolt == 0.0
+                        if( pantographUnit->PantFrontVolt == 0.0
                             // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
-                         && ( mvPantographUnit->PantographVoltage == 0.0
-                           || mvPantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
+                         && ( pantographUnit->PantographVoltage == 0.0
+                           || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
                             cue_action( driver_hint::frontpantographvalveon );
                         }
                     }
 
-                    if( mvOccupied->Vel > 5 && mvPantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) {
+                    if( occupied->Vel > 5 && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) {
                         // opuszczenie przedniego po rozpędzeniu się o ile jest więcej niż jeden
 						if (iDirection >= 0 && useregularpantographlayout) // jak jedzie w kierunku sprzęgu 0
 						{ // poczekać na podniesienie tylnego
-							if (mvPantographUnit->PantFrontVolt != 0.0 && mvPantographUnit->PantRearVolt != 0.0)
+							if (pantographUnit->PantFrontVolt != 0.0 && pantographUnit->PantRearVolt != 0.0)
 							{ // czy jest napięcie zasilające na tylnym?
 								cue_action(driver_hint::frontpantographvalveoff); // opuszcza od sprzęgu 0
 							}
 						}
 						else
 						{ // poczekać na podniesienie przedniego
-							if (mvPantographUnit->PantRearVolt != 0.0 && mvPantographUnit->PantFrontVolt != 0.0)
+							if (pantographUnit->PantRearVolt != 0.0 && pantographUnit->PantFrontVolt != 0.0)
 							{ // czy jest napięcie zasilające na przednim?
 								cue_action(driver_hint::rearpantographvalveoff); // opuszcza od sprzęgu 1
 							}
@@ -235,8 +235,8 @@ TController::control_pantographs() {
                 }
                 else {
                     // use suggested pantograph setup
-                    if( mvOccupied->Vel > 5 ) {
-                        auto const pantographsetup{ mvOccupied->AIHintPantstate };
+                    if( occupied->Vel > 5 ) {
+                        auto const pantographsetup{ occupied->AIHintPantstate };
                         cue_action(
                             pantographsetup & 1 << 0 ? driver_hint::frontpantographvalveon : driver_hint::frontpantographvalveoff );
                         cue_action(
@@ -253,7 +253,7 @@ TController::control_pantographs() {
         }
     }
     else {
-        if( !mvOccupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || mvPantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
+        if( !occupied->AIHintPantUpIfIdle || IdleTime <= 45.0 || std::abs(fStopTime) <= 15.0 || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo <= 1 )
 		{
 		}
 		else
@@ -262,14 +262,14 @@ TController::control_pantographs() {
 			if (iDirection >= 0 && useregularpantographlayout)
 			{
 				// jak jedzie w kierunku sprzęgu 0
-				if (mvPantographUnit->PantFrontVolt == 0.0)
+				if (pantographUnit->PantFrontVolt == 0.0)
 				{
 					cue_action(driver_hint::frontpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
 				}
 			}
 			else
 			{
-				if (mvPantographUnit->PantRearVolt == 0.0)
+				if (pantographUnit->PantRearVolt == 0.0)
 				{
 					cue_action(driver_hint::rearpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
 				}
@@ -291,7 +291,7 @@ TController::control_pantographs_setup( int const Setup ) {
     if( rear ) {
         cue_action( driver_hint::rearpantographvalveon );
     }
-    if( auto const setuplive { ( front && mvPantographUnit->PantFrontVolt != 0.0 ) || ( rear && mvPantographUnit->PantRearVolt != 0.0 ) };
+    if( auto const setuplive { ( front && pantographUnit->PantFrontVolt != 0.0 ) || ( rear && pantographUnit->PantRearVolt != 0.0 ) };
         false == setuplive ) {
         return;
     }
@@ -308,16 +308,16 @@ TController::control_horns( double const Timedelta ) {
     // horn control
     if( fWarningDuration > 0.0 ) {
         // jeśli pozostało coś do wytrąbienia trąbienie trwa nadal
-        if( mvOccupied->WarningSignal == 0 ) {
+        if( occupied->WarningSignal == 0 ) {
             cue_action( driver_hint::hornon, 1 ); // low tone horn by default
         }
     }
     else {
-        if( mvOccupied->WarningSignal != 0 ) {
+        if( occupied->WarningSignal != 0 ) {
             cue_action( driver_hint::hornoff ); // a tu się kończy
         }
     }
-    if( mvOccupied->Vel > EU07_AI_MOVEMENT ) {
+    if( occupied->Vel > EU07_AI_MOVEMENT ) {
         // jesli jedzie, można odblokować trąbienie, bo się wtedy nie włączy
         drivingFlags.startHornDone = false; // zatrąbi dopiero jak następnym razem stanie
         drivingFlags.startHorn = true; // i trąbić przed następnym ruszeniem
@@ -337,37 +337,37 @@ TController::control_horns( double const Timedelta ) {
 
 void
 TController::control_security_system( double const Timedelta ) {
-    if( mvOccupied->SecuritySystem.is_cabsignal_blinking() && mvOccupied->SecuritySystem.has_separate_acknowledge()) {
+    if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
         // jak zadziałało SHP
         if( false == is_emu()
-         && mvOccupied->DirActive == 0 ) {
+         && occupied->DirActive == 0 ) {
             cue_action( driver_hint::directionforward );
         }
         cue_action( driver_hint::shpsystemreset ); // to skasuj
         if( BrakeCtrlPosition == 0 // TODO: verify whether it's 0 in all vehicle types
          && AccDesired > 0.0
-         && mvOccupied->SecuritySystem.is_braking() ) {
+         && occupied->SecuritySystem.is_braking() ) {
             cue_action( driver_hint::trainbrakerelease );
         }
     }
 
-    if( mvOccupied->SecuritySystem.is_blinking() ) {
+    if( occupied->SecuritySystem.is_blinking() ) {
         // jak zadziałało CA/SHP
         if( false == is_emu()
-         && mvOccupied->DirActive == 0 ) {
+         && occupied->DirActive == 0 ) {
             cue_action( driver_hint::directionforward );
         }
         cue_action( driver_hint::securitysystemreset ); // to skasuj
         if( BrakeCtrlPosition == 0 // TODO: verify whether it's 0 in all vehicle types
          && AccDesired > 0.0
-         && mvOccupied->SecuritySystem.is_braking() ) {
+         && occupied->SecuritySystem.is_braking() ) {
             cue_action( driver_hint::trainbrakerelease );
         }
     }
     // basic emergency stop handling, while at it
-    if( true == mvOccupied->RadioStopFlag // radio-stop
-     && mvOccupied->Vel < 0.01 // and actual stop
-     && true == mvOccupied->Radio ) { // and we didn't touch the radio yet
+    if( true == occupied->RadioStopFlag // radio-stop
+     && occupied->Vel < 0.01 // and actual stop
+     && true == occupied->Radio ) { // and we didn't touch the radio yet
         // turning off the radio should reset the flag, during security system check
         if( m_radiocontroltime > 5.0 ) { // arbitrary delay between stop and disabling the radio
             cue_action( driver_hint::radiooff );
@@ -377,17 +377,17 @@ TController::control_security_system( double const Timedelta ) {
         }
     }
     if( iEngineActive
-     && ( false == mvOccupied->Radio || false == mvOccupied->RadioFuse )
-     && false == mvOccupied->RadioStopFlag ) {
+     && ( false == occupied->Radio || false == occupied->RadioFuse )
+     && false == occupied->RadioStopFlag ) {
         // otherwise if it's safe to do so, turn the radio back on
         // arbitrary 5 sec delay before switching radio back on
         m_radiocontroltime = std::min( m_radiocontroltime, 5.0 );
         if( m_radiocontroltime < 0.0 ) {
             // hint at whichever of the two is open, the radio's switch or the cut-off in its power supply
-            if( false == mvOccupied->RadioFuse ) {
+            if( false == occupied->RadioFuse ) {
                 cue_action( driver_hint::radiofuseon );
             }
-            if( false == mvOccupied->Radio ) {
+            if( false == occupied->Radio ) {
                 cue_action( driver_hint::radioon );
             }
         }
@@ -449,19 +449,19 @@ TController::control_handles() {
 void
 TController::sync_lights_selector() {
 
-    if( mvOccupied->LightsPosNo <= 0 ) { return; }
+    if( occupied->LightsPosNo <= 0 ) { return; }
 
     auto const *headvehicle { pVehicles[ VehicleEnd::front ] };
     if( headvehicle == nullptr ) { return; }
     // same choice of the light table as in TDynamicObject::SetLights()
-    auto const lightstable { ( mvOccupied->CabOccupied * pVehicle->DirectionGet() >= 0 ? VehicleEnd::front : VehicleEnd::rear ) };
+    auto const lightstable { ( occupied->CabOccupied * pVehicle->DirectionGet() >= 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     // same choice of the lit vehicle end as in TDynamicObject::RaLightsSet()
     auto const headend { ( headvehicle->iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     auto const position { handover::light_selector_position(
-        *mvOccupied, NumberOf( lightstable ), headvehicle->MoverParameters->iLights[ headend ], headvehicle->LightList( headend ) ) };
-    if( position == mvOccupied->LightsPos ) { return; }
+        *occupied, NumberOf( lightstable ), headvehicle->physics->iLights[ headend ], headvehicle->LightList( headend ) ) };
+    if( position == occupied->LightsPos ) { return; }
 
-    mvOccupied->LightsPos = position;
+    occupied->LightsPos = position;
     // visual feedback
     auto *train { simulation::Trains.find( pVehicle->name() ) };
     if( train != nullptr ) {
@@ -474,24 +474,24 @@ TController::sync_lights_selector() {
 void
 TController::sync_lights_dimmer() {
 
-    if( mvOccupied->dimPositions.empty() ) { return; }
+    if( occupied->dimPositions.empty() ) { return; }
 
     auto const *headvehicle { pVehicles[ VehicleEnd::front ] };
     auto const headend { ( headvehicle != nullptr && headvehicle->iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     auto const headlightson {
         headvehicle != nullptr
-     && ( headvehicle->MoverParameters->iLights[ headend ] & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) != 0 };
+     && ( headvehicle->physics->iLights[ headend ] & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) != 0 };
 
-    auto const position { handover::dimmer_position( *mvOccupied, headlightson ) };
-    if( position != mvOccupied->modernDimmerPosition ) {
-        mvOccupied->modernDimmerPosition = position;
+    auto const position { handover::dimmer_position( *occupied, headlightson ) };
+    if( position != occupied->modernDimmerPosition ) {
+        occupied->modernDimmerPosition = position;
         // visual feedback
         auto *train { simulation::Trains.find( pVehicle->name() ) };
         if( train != nullptr ) {
             train->ggModernLightDimSw.PutValue( static_cast<float>( position ) );
         }
     }
-    if( position < 0 || position >= static_cast<int>( mvOccupied->dimPositions.size() ) ) { return; } // SetLightDimmings() doesn't check the range
+    if( position < 0 || position >= static_cast<int>( occupied->dimPositions.size() ) ) { return; } // SetLightDimmings() doesn't check the range
     pVehicle->SetLightDimmings();
 }
 
@@ -540,9 +540,9 @@ TController::control_lights() {
 void
 TController::control_compartment_lights() {
     // compartment lights
-    if( mvOccupied->CompartmentLights.start_type != start_t::manual ) { return; }
+    if( occupied->CompartmentLights.start_type != start_t::manual ) { return; }
 
-    auto const currentlightstate { mvOccupied->CompartmentLights.is_enabled };
+    auto const currentlightstate { occupied->CompartmentLights.is_enabled };
     auto const lightlevel { Global.fLuminance * ConsistShade };
     auto const desiredlightstate{ (
         currentlightstate ?
@@ -556,7 +556,7 @@ TController::control_compartment_lights() {
 void
 TController::UpdateCommand() {
 
-    if( mvOccupied->CommandIn.Command != VehicleCommand::none && false == mvOccupied->RunInternalCommand() ) {
+    if( occupied->CommandIn.Command != VehicleCommand::none && false == occupied->RunInternalCommand() ) {
 		// rozpoznaj komende bo lokomotywa jej nie rozpoznaje
 		RecognizeCommand(); // samo czyta komendę wstawioną do pojazdu?
 	}
@@ -566,7 +566,7 @@ void
 TController::UpdateNextStop() {
 
     if( fLastStopExpDist > 0.0
-     && mvOccupied->DistCounter > fLastStopExpDist ) {
+     && occupied->DistCounter > fLastStopExpDist ) {
         // zaktualizować wyświetlanie rozkładu
         TrainParams.StationStart = TrainParams.StationIndex;
         fLastStopExpDist = -1.0; // usunąć licznik
@@ -581,21 +581,21 @@ void
 TController::determine_braking_distance() {
     // przybliżona droga hamowania
     // NOTE: we're ensuring some minimal braking distance to reduce ai flipping states between starting and braking
-    auto const velceil { std::max( 2.0, std::ceil( mvOccupied->Vel ) ) };
+    auto const velceil { std::max( 2.0, std::ceil( occupied->Vel ) ) };
     fBrakeDist = fDriverBraking * velceil * ( 40.0 + velceil );
     if( fMass > 1000000.0 ) {
         // korekta dla ciężkich, bo przeżynają - da to coś?
         fBrakeDist *= 2.0;
     }
     if( -fAccThreshold > 0.05
-     && mvOccupied->CategoryFlag == 1 ) {
+     && occupied->CategoryFlag == 1 ) {
         fBrakeDist = velceil *	velceil / 25.92 / -fAccThreshold;
     }
-    if( mvOccupied->BrakeDelayFlag == bdelay_G ) {
+    if( occupied->BrakeDelayFlag == bdelay_G ) {
         // dla nastawienia G koniecznie należy wydłużyć drogę na czas reakcji
         fBrakeDist += 2 * velceil;
     }
-    if( mvOccupied->Vel > 15.0
+    if( occupied->Vel > 15.0
      && mvControlling->EngineType == TEngineType::ElectricInductionMotor
      && is_emu() ) {
         // HACK: make the induction motor powered EMUs start braking slightly earlier
@@ -702,8 +702,8 @@ TController::determine_proximity_ranges() {
         }
         // samochod (sokista też)
         else {
-            fMinProximityDist = std::max( 3.5, mvOccupied->Vel * 0.2   );
-            fMaxProximityDist = std::max( 9.5, mvOccupied->Vel * 0.375 ); //[m]
+            fMinProximityDist = std::max( 3.5, occupied->Vel * 0.2   );
+            fMaxProximityDist = std::max( 9.5, occupied->Vel * 0.375 ); //[m]
             if( Global.FrictionWeatherFactor < 1.f ) {
                 // take into account weather conditions
                 fMinProximityDist += 0.75;
@@ -712,7 +712,7 @@ TController::determine_proximity_ranges() {
             // margines prędkości powodujący załączenie napędu
             fVelMinus = 2.0;
             // dopuszczalne przekroczenie prędkości na ograniczeniu bez hamowania
-            fVelPlus = std::min( 10.0, mvOccupied->Vel * 0.1 );
+            fVelPlus = std::min( 10.0, occupied->Vel * 0.1 );
         }
         break;
     }

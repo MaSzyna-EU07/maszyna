@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -92,7 +92,7 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
         // preliminary check whether the file exists
         cParser parser( TypeName + ".mmd", cParser::buffer_FILE, asBaseDir );
         if( false == parser.ok() ) {
-            ErrorLog( "Failed to load appearance data for vehicle " + MoverParameters->Name );
+            ErrorLog( "Failed to load appearance data for vehicle " + physics->Name );
             return;
         }
     }
@@ -173,13 +173,13 @@ void TDynamicObject::loadModelsSection( cParser &parser, std::string &token, std
 			} while( token != ""
 	              && token != "endmodels" );
 
-            if( false == MoverParameters->LoadAttributes.empty() ) {
+            if( false == physics->LoadAttributes.empty() ) {
                 // Ra: tu wczytywanie modelu ładunku jest w porządku
 
                 // bieżąca ścieżka do tekstur to dynamic/...
                 Global.asCurrentTexturePath = asBaseDir;
 
-                mdLoad = LoadMMediaFile_mdload( MoverParameters->LoadType.name );
+                mdLoad = LoadMMediaFile_mdload( physics->LoadType.name );
 
                 // z powrotem defaultowa sciezka do tekstur
                 Global.asCurrentTexturePath = std::string( paths::textures );
@@ -239,7 +239,7 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
 										if (iAnimType[ANIM_WIPERS])
 											wipers = &pAnimations[k];
                                 pAnimations[k].iShift = sm; // przesunięcie do przydzielenia wskaźnika
-								sm += pAnimations[k++].TypeSet(j, *MoverParameters); // ustawienie typu animacji i zliczanie tablicowanych submodeli
+								sm += pAnimations[k++].TypeSet(j, *physics); // ustawienie typu animacji i zliczanie tablicowanych submodeli
 							}
                         if (sm) // o ile są bardziej złożone animacje
                         {
@@ -341,7 +341,7 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                         { //++iAnimatedAxles;
                             pAnimations[i].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
 							pAnimations[i].yUpdate = std::bind( &TDynamicObject::UpdateAxle, this, std::placeholders::_1 );
-							pAnimations[i].fMaxDist = Global.fDistanceFactor * MoverParameters->WheelDiameter * 200;
+							pAnimations[i].fMaxDist = Global.fDistanceFactor * physics->WheelDiameter * 200;
 							pAnimations[i].fMaxDist *= pAnimations[i].fMaxDist;
                         }
                     }
@@ -352,11 +352,11 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                     j = 1;
                     k = 0;
                     m = 0; // numer osi; kolejny znak; ile osi danego typu; która średnica
-                    if (MoverParameters->WheelDiameterL != MoverParameters->WheelDiameter ||
-                        MoverParameters->WheelDiameterT != MoverParameters->WheelDiameter)
+                    if (physics->WheelDiameterL != physics->WheelDiameter ||
+                        physics->WheelDiameterT != physics->WheelDiameter)
                     { // obsługa różnych średnic, o ile występują
                         while (i < iAnimType[ANIM_WHEELS] &&
-                               j <= MoverParameters->AxleArangement.length())
+                               j <= physics->AxleArangement.length())
                         { // wersja ze wskaźnikami jest bardziej elastyczna na nietypowe układy
                             if (k >= 'A' && k <= 'J') // 10 chyba maksimum?
                             {
@@ -370,7 +370,7 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                                 --k; // następna będzie albo taka sama, albo bierzemy kolejny znak
                             }
                             else
-                                k = MoverParameters->AxleArangement[j++]; // pobranie kolejnego znaku
+                                k = physics->AxleArangement[j++]; // pobranie kolejnego znaku
                         }
                     }
                 }
@@ -626,12 +626,12 @@ bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::str
                             // pants[i].fParamPants->vPos.y=panty-panth-pants[i].fParamPants->PantWys; //np. 4.429-0.097=4.332=~4.335
                             if( pantograph.vPos.y == 0.0 ) {
                                 // crude fallback, place the pantograph(s) atop of the vehicle-sized box
-                                pantograph.vPos.y = MoverParameters->Dim.H - pantograph.fHeight - pantograph.PantWys;
+                                pantograph.vPos.y = physics->Dim.H - pantograph.fHeight - pantograph.PantWys;
                             }
                             // pants[i].fParamPants->vPos.z=0; //niezerowe dla pantografów asymetrycznych
                             pantograph.PantTraction = pantograph.PantWys;
                             // połowa szerokości ślizgu; jest w "Power: CSW="
-                            pantograph.fWidth = 0.5 * MoverParameters->EnginePowerSource.CollectorParameters.CSW;
+                            pantograph.fWidth = 0.5 * physics->EnginePowerSource.CollectorParameters.CSW;
 
                             // create sound emitters for the pantograph
                             m_pantographsounds.emplace_back();
@@ -685,7 +685,7 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
                              panth=Parser->GetNextSymbol().ToDouble(); //długoś korbowodu
                        (k)
                     */
-                    MoverParameters->EnginePowerSource.PowerType =
+                    physics->EnginePowerSource.PowerType =
                         TPowerType::SteamPower; // Ra: po chamsku, ale z CHK nie działa
                 }
 
@@ -799,9 +799,9 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                     // the keys left out keep the values of the .fiz. the wing still follows the door of its side
                     door_wings::wing_spec spec {
                         0,
-                        MoverParameters->Doors.type,
-                        MoverParameters->Doors.range,
-                        MoverParameters->Doors.range_out };
+                        physics->Doors.type,
+                        physics->Doors.range,
+                        physics->Doors.range_out };
                     auto error { door_wings::read_spec( parser, spec ) };
                     if( error.empty()
                      && ( spec.number < 1 || spec.number > iAnimType[ ANIM_DOORS ] ) ) {
@@ -835,7 +835,7 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                         if (pAnimations[i + j].smAnimated)
                         { //++iAnimatedDoors;
                             pAnimations[i + j].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
-                            switch( MoverParameters->Doors.step_type )
+                            switch( physics->Doors.step_type )
                             { // od razu zapinamy potrzebny typ animacji
                             case 1: // shift
 								pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdatePlatformTranslate, this, std::placeholders::_1 );
@@ -1002,14 +1002,14 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                 }
 
 				else if( token == "engine:"
-					  && MoverParameters->Power > 0 ) {
+					  && physics->Power > 0 ) {
 					// plik z dzwiekiem silnika, mnozniki i ofsety amp. i czest.
                     m_powertrainsounds.engine.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     m_powertrainsounds.engine.owner( this );
 
-                    auto const amplitudedivisor = static_cast<float>( MoverParameters->EngineType == TEngineType::DieselEngine   ? 1 :
-					                                                 MoverParameters->EngineType == TEngineType::DieselElectric ? 1 :
-					                                                                                                              MoverParameters->nmax * 60 + MoverParameters->Power * 3 );
+                    auto const amplitudedivisor = static_cast<float>( physics->EngineType == TEngineType::DieselEngine   ? 1 :
+					                                                 physics->EngineType == TEngineType::DieselElectric ? 1 :
+					                                                                                                              physics->nmax * 60 + physics->Power * 3 );
                     m_powertrainsounds.engine.m_amplitudefactor /= amplitudedivisor;
 
 				} else if (token == "fakeengine:") {
@@ -1051,11 +1051,11 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
 
 // the sounds of the traction motors, their blowers, the inverter, the fans and the transmission in the sounds: section; false when the token is none of them
 bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view token ) {
-                if( token == "tractionmotor:" && MoverParameters->Power > 0 ) {
+                if( token == "tractionmotor:" && physics->Power > 0 ) {
                     // plik z dzwiekiem silnika, mnozniki i ofsety amp. i czest.
                     sound_source motortemplate { sound_placement::external };
                     motortemplate.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
-                    auto const amplitudedivisor { static_cast<float>( MoverParameters->nmax * 60 + MoverParameters->Power * 3 ) };
+                    auto const amplitudedivisor { static_cast<float>( physics->nmax * 60 + physics->Power * 3 ) };
                     motortemplate.m_amplitudefactor /= amplitudedivisor;
                     motortemplate.owner( this );
 
@@ -1079,7 +1079,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     }
                 }
 
-                else if( token == "tractionacmotor:" && MoverParameters->Power > 0 ) {
+                else if( token == "tractionacmotor:" && physics->Power > 0 ) {
                     // plik z dzwiekiem silnika, mnozniki i ofsety amp. i czest.
                     sound_source motortemplate { sound_placement::external };
                     motortemplate.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
@@ -1112,9 +1112,9 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     blowertemplate.owner( this );
 
                     auto const amplitudedivisor { static_cast<float>(
-                        MoverParameters->MotorBlowers[ VehicleEnd::front ].speed > 0 ? MoverParameters->MotorBlowers[ VehicleEnd::front ].speed * MoverParameters->nmax * 60 + MoverParameters->Power * 3 :
+                        physics->MotorBlowers[ VehicleEnd::front ].speed > 0 ? physics->MotorBlowers[ VehicleEnd::front ].speed * physics->nmax * 60 + physics->Power * 3 :
                         blowertemplate.has_bookends() ? 1 : // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
-                        MoverParameters->MotorBlowers[ VehicleEnd::front ].speed * -1 ) };
+                        physics->MotorBlowers[ VehicleEnd::front ].speed * -1 ) };
                     blowertemplate.m_amplitudefactor /= amplitudedivisor;
                     blowertemplate.m_frequencyfactor /= amplitudedivisor;
 
@@ -1147,8 +1147,8 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     m_powertrainsounds.rsWentylator.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     m_powertrainsounds.rsWentylator.owner( this );
 
-                    m_powertrainsounds.rsWentylator.m_amplitudefactor /= MoverParameters->RVentnmax;
-                    m_powertrainsounds.rsWentylator.m_frequencyfactor /= MoverParameters->RVentnmax;
+                    m_powertrainsounds.rsWentylator.m_amplitudefactor /= physics->RVentnmax;
+                    m_powertrainsounds.rsWentylator.m_frequencyfactor /= physics->RVentnmax;
 				}
 
                 else if( token == "radiatorfan1:" ) {
@@ -1189,7 +1189,7 @@ bool TDynamicObject::loadSoundsBrakeKeyword( cParser &parser, std::string_view t
                     rsBrake.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency );
                     rsBrake.owner( this );
                     // NOTE: can't pre-calculate amplitude normalization based on max brake force, as this varies depending on vehicle speed
-                    rsBrake.m_frequencyfactor /= 1 + MoverParameters->Vmax;
+                    rsBrake.m_frequencyfactor /= 1 + physics->Vmax;
                 }
 
 				else if( token == "brake:"  ) {
@@ -1494,13 +1494,13 @@ bool TDynamicObject::loadSoundsDoorKeyword( cParser &parser, std::string_view to
 // the sounds of the load exchange, the sanders, the releaser and the running noise in the sounds: section; false when the token is none of them
 bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view token ) {
                 if( token == "unloading:" ) {
-                    m_exchangesounds.unloading.range( MoverParameters->Dim.L * 0.5f * -1 );
+                    m_exchangesounds.unloading.range( physics->Dim.L * 0.5f * -1 );
                     m_exchangesounds.unloading.deserialize( parser, sound_type::single );
                     m_exchangesounds.unloading.owner( this );
                 }
 
                 else if( token == "loading:" ) {
-                    m_exchangesounds.loading.range( MoverParameters->Dim.L * 0.5f * -1 );
+                    m_exchangesounds.loading.range( physics->Dim.L * 0.5f * -1 );
                     m_exchangesounds.loading.deserialize( parser, sound_type::single );
                     m_exchangesounds.loading.owner( this );
                 }
@@ -1519,11 +1519,11 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
                 else if( token == "outernoise:" ) {
                     // szum podczas jazdy:
                     sound_source noisetemplate{ sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-                    noisetemplate.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency, MoverParameters->Vmax );
+                    noisetemplate.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency, physics->Vmax );
                     noisetemplate.owner( this );
 
-                    noisetemplate.m_amplitudefactor /= 1 + MoverParameters->Vmax;
-                    noisetemplate.m_frequencyfactor /= 1 + MoverParameters->Vmax;
+                    noisetemplate.m_amplitudefactor /= 1 + physics->Vmax;
+                    noisetemplate.m_frequencyfactor /= 1 + physics->Vmax;
 #ifdef EU07_SOUND_BOGIESOUNDS
                     if( true == m_bogiesounds.empty() ) {
                         // fallback for cases without specified noise locations, convert sound template to a single sound source
@@ -1655,7 +1655,7 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                         if( sides == "both"
                          || sides == "left" ) {
                             // left...
-                            auto const location { glm::vec3 { MoverParameters->Dim.W * 0.5f, MoverParameters->Dim.H * 0.5f, offset } };
+                            auto const location { glm::vec3 { physics->Dim.W * 0.5f, physics->Dim.H * 0.5f, offset } };
                             door.placement = VehicleSide::left;
                             door.rsDoorClose.offset( location );
                             door.rsDoorOpen.offset( location );
@@ -1669,7 +1669,7 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                         if( sides == "both"
                          || sides == "right" ) {
                             // ...and right
-                            auto const location { glm::vec3 { MoverParameters->Dim.W * -0.5f, 2.f, offset } };
+                            auto const location { glm::vec3 { physics->Dim.W * -0.5f, 2.f, offset } };
                             door.placement = VehicleSide::right;
                             door.rsDoorClose.offset( location );
                             door.rsDoorOpen.offset( location );
@@ -1697,8 +1697,8 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                         mirror.end = offset >= 0.f ? VehicleEnd::front : VehicleEnd::rear;
                         for( auto const mirrorside : { VehicleSide::left, VehicleSide::right } ) {
                             auto const location { glm::vec3 {
-                                MoverParameters->Dim.W * ( mirrorside == VehicleSide::left ? 0.5f : -0.5f ),
-                                MoverParameters->Dim.H * 0.5f,
+                                physics->Dim.W * ( mirrorside == VehicleSide::left ? 0.5f : -0.5f ),
+                                physics->Dim.H * 0.5f,
                                 offset } };
                             mirror.placement = mirrorside;
                             mirror.unfold.offset( location );
@@ -1796,7 +1796,7 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
                     m_powertrainsounds.rsEngageSlippery.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency );
                     m_powertrainsounds.rsEngageSlippery.owner( this );
 
-                    m_powertrainsounds.rsEngageSlippery.m_frequencyfactor /= 1 + MoverParameters->nmax;
+                    m_powertrainsounds.rsEngageSlippery.m_frequencyfactor /= 1 + physics->nmax;
                 }
 
                 // dzwieki wycieraczkuf
@@ -1869,7 +1869,7 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
                     rsSlippery.deserialize( parser, sound_type::single, sound_parameters::amplitude );
                     rsSlippery.owner( this );
 
-                    rsSlippery.m_amplitudefactor /= 1 + MoverParameters->Vmax;
+                    rsSlippery.m_amplitudefactor /= 1 + physics->Vmax;
                 }
                 else {
                     return false;
@@ -2175,10 +2175,10 @@ void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std
 // assigns the default samples to the sound emitters the .mmd file left out
 void TDynamicObject::assignDefaultMMediaSounds() {
     // assign default samples to sound emitters which weren't included in the config file
-    if( TestFlag( MoverParameters->CategoryFlag, 1 ) ) {
+    if( TestFlag( physics->CategoryFlag, 1 ) ) {
         // rail vehicles:
         // engine
-        if( MoverParameters->Power > 0 ) {
+        if( physics->Power > 0 ) {
             if( true == m_powertrainsounds.dsbWejscie_na_bezoporow.empty() ) {
                 // hunter-111211: domyslne, gdy brak
                 m_powertrainsounds.dsbWejscie_na_bezoporow.deserialize( "wejscie_na_bezoporow", sound_type::single );
@@ -2246,7 +2246,7 @@ void TDynamicObject::initMMediaModels() {
 void TDynamicObject::positionMMediaSoundEmitters() {
     // position sound emitters which weren't defined in the config file
     // engine sounds, centre of the vehicle
-    auto const enginelocation { glm::vec3 {0.f, MoverParameters->Dim.H * 0.5f, 0.f } };
+    auto const enginelocation { glm::vec3 {0.f, physics->Dim.H * 0.5f, 0.f } };
     m_powertrainsounds.position( enginelocation );
     // other engine compartment sounds
     auto const nullvector { glm::vec3() };
@@ -2280,7 +2280,7 @@ void TDynamicObject::positionMMediaSoundEmitters() {
         dooranimationfirstindex += iAnimType[ i ];
     }
     // couplers
-    auto const frontcoupleroffset { glm::vec3{ 0.f, 1.f, MoverParameters->Dim.L * 0.5f } };
+    auto const frontcoupleroffset { glm::vec3{ 0.f, 1.f, physics->Dim.L * 0.5f } };
     m_couplersounds[ VehicleEnd::front ].attach_coupler.offset( frontcoupleroffset );
     m_couplersounds[ VehicleEnd::front ].attach_brakehose.offset( frontcoupleroffset );
     m_couplersounds[ VehicleEnd::front ].attach_mainhose.offset( frontcoupleroffset );
@@ -2299,7 +2299,7 @@ void TDynamicObject::positionMMediaSoundEmitters() {
     m_couplersounds[ VehicleEnd::front ].dsbBufferClamp_loud.offset( frontcoupleroffset );
     m_couplersounds[ VehicleEnd::front ].dsbAdapterAttach.offset( frontcoupleroffset );
     m_couplersounds[ VehicleEnd::front ].dsbAdapterRemove.offset( frontcoupleroffset );
-    auto const rearcoupleroffset { glm::vec3{ 0.f, 1.f, MoverParameters->Dim.L * -0.5f } };
+    auto const rearcoupleroffset { glm::vec3{ 0.f, 1.f, physics->Dim.L * -0.5f } };
     m_couplersounds[ VehicleEnd::rear ].attach_coupler.offset( rearcoupleroffset );
     m_couplersounds[ VehicleEnd::rear ].attach_brakehose.offset( rearcoupleroffset );
     m_couplersounds[ VehicleEnd::rear ].attach_mainhose.offset( rearcoupleroffset );
@@ -2338,7 +2338,7 @@ TDynamicObject::LoadMMediaFile_mdload( std::string const &Name ) const {
     // try first specialized version of the load model, vehiclename_loadname
     if ( loadmodel == nullptr )
     {
-        auto const specializedloadfilename { asBaseDir + MoverParameters->TypeName + "_" + loadname };
+        auto const specializedloadfilename { asBaseDir + physics->TypeName + "_" + loadname };
         loadmodel = TModelsManager::GetModel( specializedloadfilename, true, false );
     }
     // try generic version of the load model next, loadname

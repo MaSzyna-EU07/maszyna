@@ -15,40 +15,40 @@ void mark(trace *Trace, std::string const &Event) {
 	}
 }
 
-bool is_powered(TMoverParameters const &Vehicle) {
+bool is_powered(physics::Vehicle const &Vehicle) {
 	using enum TEngineType;
 	auto const type{Vehicle.EngineType};
 	return Vehicle.Power > 1.0 && (type == ElectricSeriesMotor || type == ElectricInductionMotor || type == DieselEngine || type == DieselElectric);
 }
 
 driven driving(vehicle &Vehicle) {
-	return {Vehicle.mover(), Vehicle.mover(), Vehicle.mover(), [&Vehicle](double Seconds, track const &Track) { Vehicle.run(Seconds, Track); }};
+	return {Vehicle.physics(), Vehicle.physics(), Vehicle.physics(), [&Vehicle](double Seconds, track const &Track) { Vehicle.run(Seconds, Track); }};
 }
 
 driven driving(consist &Consist) {
-	// the AI's mvControlling and mvPantographUnit: the first vehicle with an engine, and with pantographs
-	auto *controlling{&Consist[0].mover()};
-	auto *pantographs{&Consist[0].mover()};
+	// the AI's mvControlling and pantographUnit: the first vehicle with an engine, and with pantographs
+	auto *controlling{&Consist[0].physics()};
+	auto *pantographs{&Consist[0].physics()};
 	for (auto i = Consist.size(); i-- > 0;) {
-		auto &mover{Consist[i].mover()};
-		if (is_powered(mover)) {
-			controlling = &mover;
+		auto &physics{Consist[i].physics()};
+		if (is_powered(physics)) {
+			controlling = &physics;
 		}
-		if (mover.EnginePowerSource.SourceType == TPowerSource::CurrentCollector && mover.EnginePowerSource.CollectorParameters.CollectorsNo > 0) {
-			pantographs = &mover;
+		if (physics.EnginePowerSource.SourceType == TPowerSource::CurrentCollector && physics.EnginePowerSource.CollectorParameters.CollectorsNo > 0) {
+			pantographs = &physics;
 		}
 	}
-	return {Consist[0].mover(), *controlling, *pantographs, [&Consist](double Seconds, track const &Track) { Consist.run(Seconds, Track); }};
+	return {Consist[0].physics(), *controlling, *pantographs, [&Consist](double Seconds, track const &Track) { Consist.run(Seconds, Track); }};
 }
 
 namespace {
 
-void attend(TMoverParameters &Mover) {
-	if (Mover.SecuritySystem.is_cabsignal_blinking() && Mover.SecuritySystem.has_separate_acknowledge()) {
-		Mover.SecuritySystem.cabsignal_reset();
+void attend(physics::Vehicle &Physics) {
+	if (Physics.SecuritySystem.is_cabsignal_blinking() && Physics.SecuritySystem.has_separate_acknowledge()) {
+		Physics.SecuritySystem.cabsignal_reset();
 	}
-	if (Mover.SecuritySystem.is_blinking()) {
-		Mover.SecuritySystemReset();
+	if (Physics.SecuritySystem.is_blinking()) {
+		Physics.SecuritySystemReset();
 	}
 }
 
@@ -62,7 +62,7 @@ void drive(driven Driven, track const &Track, double Seconds) {
 	}
 }
 
-void release_brakes(TMoverParameters &Cab) {
+void release_brakes(physics::Vehicle &Cab) {
 	Cab.BrakeLevelSet(Cab.Handle->GetPos(bh_RP));
 	Cab.DecLocalBrakeLevel(LocalBrakePosNo);
 	Cab.DecManualBrakeLevel(ManualBrakePosNo);
@@ -85,12 +85,12 @@ void release_brakes(TMoverParameters &Cab) {
 }
 
 bool is_ready(driven const &Driven) {
-	auto const &mover{Driven.controlling};
-	auto const air{mover.VeselVolume <= 0.0 || mover.ScndPipePress >= 4.5};
+	auto const &physics{Driven.controlling};
+	auto const air{physics.VeselVolume <= 0.0 || physics.ScndPipePress >= 4.5};
 	// the converter feeds the 110 V circuits (the electrodynamic brake's control among them); the AI switches
 	// it on once the line breaker is closed, so a train already charged with air isn't ready before it runs
-	auto const converter{mover.ConverterStart != start_t::manual || mover.ConverterFlag};
-	return mover.Mains && air && converter;
+	auto const converter{physics.ConverterStart != start_t::manual || physics.ConverterFlag};
+	return physics.Mains && air && converter;
 }
 
 namespace {
@@ -140,7 +140,7 @@ void close_line_breaker(driven const &Driven) {
 
 // the converter, the compressor and the motor blowers, once the line breaker is closed; and the switch of the
 // field shunting of a diesel-electric that has one (AutoRelay=Optional with FieldShuntSwitch=Yes), as the AI does
-void switch_auxiliaries_on(TMoverParameters &Cab) {
+void switch_auxiliaries_on(physics::Vehicle &Cab) {
 	Cab.ConverterSwitch(true);
 	Cab.CompressorSwitch(true);
 	for (auto const side : VehicleEnds) {

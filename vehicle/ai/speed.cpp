@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -62,10 +62,10 @@ TController::braking_distance_multiplier( float const Targetvelocity ) const {
     if( Targetvelocity < 5.f ) {
         // HACK: engaged automatic transmission means extra/earlier braking effort is needed for the last leg before full stop
         if( is_dmu()
-         && mvOccupied->Vel < 40.0
+         && occupied->Vel < 40.0
          && Targetvelocity == 0.f ) {
             auto const multiplier { std::clamp( 1.f + iVehicles * 0.5f, 2.f, 4.f ) };
-            return std::lerp(multiplier, 1.f, static_cast<float>(mvOccupied->Vel / 40.0)) * frictionmultiplier;
+            return std::lerp(multiplier, 1.f, static_cast<float>(occupied->Vel / 40.0)) * frictionmultiplier;
         }
         // HACK: cargo trains or trains going downhill with high braking threshold need more distance to come to a full stop
         if( fBrake_a0[1] > 0.2
@@ -170,7 +170,7 @@ TController::hold_train_coming_to_stand_uphill() {
      || ( ( BrakeSystem == TBrakeSystem::Pneumatic )
        // not for a train that is short of where it is to stop and is to pull up further
        && ( AccDesired <= 0.0 )
-       && ( vel / 3.6 / -fAccGravity <= 0.5 * brake_response_horizon( mvOccupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) {
+       && ( vel / 3.6 / -fAccGravity <= 0.5 * brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) {
         // the gradient alone already slows the train down nearly this much; ask for enough on top of it that
         // the brake is applied for sure, not held back by the margin against small corrections
         AccDesired = std::min( AccDesired, fAccGravity - std::max( 0.15, fBrake_a0[ 0 ] ) - brake_increase_margin() );
@@ -284,7 +284,7 @@ TController::adjust_desired_speed_for_obstacles() {
     if( Obstacle.distance < 5000 ) {
         // mamy coś z przodu
         // prędkość pojazdu z przodu (zakładając, że jedzie w tę samą stronę!!!)
-        auto const k { Obstacle.vehicle->MoverParameters->Vel };
+        auto const k { Obstacle.vehicle->physics->Vel };
 
         if( k - vel < 5 ) {
             // porównanie modułów prędkości [km/h]
@@ -298,7 +298,7 @@ TController::adjust_desired_speed_for_obstacles() {
                 Obstacle.distance );
 
             if( Obstacle.distance <= (
-                mvOccupied->CategoryFlag & 2 ?
+                occupied->CategoryFlag & 2 ?
                     100.0 : // cars
                     250.0 ) ) { // others
                 // regardless of driving mode at close distance take precaution measures:
@@ -308,13 +308,13 @@ TController::adjust_desired_speed_for_obstacles() {
                         VelDesired,
                         std::max(
                             k,
-                            mvOccupied->CategoryFlag & 2 ?
+                            occupied->CategoryFlag & 2 ?
                                 40.0 : // cars
                                 20.0 ) ); // others
                 if( vel > VelDesired + fVelPlus ) {
                     // if going too fast force some prompt braking
                     AccPreferred = std::min(
-                        mvOccupied->CategoryFlag & 2 ? -0.65 : // cars
+                        occupied->CategoryFlag & 2 ? -0.65 : // cars
 					                                                       -0.30, // others
                         AccPreferred );
                 }
@@ -343,7 +343,7 @@ TController::adjust_desired_speed_for_obstacles() {
                             VelDesired = 0.0;
                         }
 
-                        if( mvOccupied->CategoryFlag & 1
+                        if( occupied->CategoryFlag & 1
                             && OrderCurrentGet() & DriverOrder::obeyTrain ) {
                             // trains which move normally should try to stop at safe margin
                             ActualProximityDist -= fDriverDist;
@@ -353,14 +353,14 @@ TController::adjust_desired_speed_for_obstacles() {
                 else {
                     // jeśli oba jadą, to przyhamuj lekko i ogranicz prędkość
                     if( Obstacle.distance < (
-                            mvOccupied->CategoryFlag & 2 ?
+                            occupied->CategoryFlag & 2 ?
                                 fMaxProximityDist + 0.5 * vel : // cars
                                 2.0 * fMaxProximityDist + 2.0 * vel ) ) { //others
                         // jak tamten jedzie wolniej a jest w drodze hamowania
                         AccPreferred = std::min( -0.9, AccPreferred );
                         VelNext = min_speed( std::round( k ) - 5.0, VelDesired );
                         if( Obstacle.distance <= (
-                            mvOccupied->CategoryFlag & 2 ?
+                            occupied->CategoryFlag & 2 ?
                                 fMaxProximityDist : // cars
                                 2.0 * fMaxProximityDist ) ) { //others
                             // try to force speed change if obstacle is really close
@@ -368,7 +368,7 @@ TController::adjust_desired_speed_for_obstacles() {
                         }
                     }
                 }
-                ReactionTime = mvOccupied->Vel > EU07_AI_NOMOVEMENT ? 0.1 : // orientuj się, bo jest goraco
+                ReactionTime = occupied->Vel > EU07_AI_NOMOVEMENT ? 0.1 : // orientuj się, bo jest goraco
 				                                                      2.0; // we're already standing still, so take it easy
             }
             else {
@@ -395,12 +395,12 @@ TController::adjust_desired_speed_for_limits() {
                 VelDesired,
                 VelSignal );
     }
-    if( mvOccupied->RunningTrack.Velmax >= 0 ) {
+    if( occupied->RunningTrack.Velmax >= 0 ) {
         // ograniczenie prędkości z trajektorii ruchu
         VelDesired =
             min_speed(
                 VelDesired,
-                mvOccupied->RunningTrack.Velmax ); // uwaga na ograniczenia szlakowej!
+                occupied->RunningTrack.Velmax ); // uwaga na ograniczenia szlakowej!
     }
     if( VelforDriver >= 0 ) {
         // tu jest zero przy zmianie kierunku jazdy
@@ -414,7 +414,7 @@ TController::adjust_desired_speed_for_limits() {
     // recalculate potential load exchange duration
     check_load_exchange();
     if( ExchangeTime > 0
-     || mvOccupied->Vel > 2.0 ) { // HACK: force timer reset if the load exchange is cancelled due to departure
+     || occupied->Vel > 2.0 ) { // HACK: force timer reset if the load exchange is cancelled due to departure
         WaitingSet( ExchangeTime );
     }
     if( fStopTime < 0 ) {
@@ -423,7 +423,7 @@ TController::adjust_desired_speed_for_limits() {
         return; // speed limit can't get any lower
     }
 
-    if( OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank) && drivingFlags.stopHere && mvOccupied->Vel < 0.01 && VelSignalNext == 0.0 ) {
+    if( OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank) && drivingFlags.stopHere && occupied->Vel < 0.01 && VelSignalNext == 0.0 ) {
         // w Connect nie, bo moveStopHere odnosi się do stanu po połączeniu
 		// jeśli ma czekać na wolną drogę, stoi a wyjazdu nie ma, to ma stać
 		VelDesired = 0.0;
@@ -441,7 +441,7 @@ TController::adjust_desired_speed_for_limits() {
 // its pneumatic brake takes to apply (while speeding up) or to release (while slowing down), which in G
 // is tens of seconds; never shorter than the look-ahead the AI has always used
 double
-brake_response_horizon( TMoverParameters const *Vehicle, TBrakeSystem const Brakesystem, double const Acceleration, double const Brakea0 ) {
+brake_response_horizon( physics::Vehicle const *Vehicle, TBrakeSystem const Brakesystem, double const Acceleration, double const Brakea0 ) {
 
     auto horizon { ( 1.0 - Brakea0 ) * 30.0 / 3.6 };
     if( Brakesystem == TBrakeSystem::Pneumatic ) {
@@ -477,7 +477,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
     // allow to coast at reasonably low speed
     auto const brakingdistance { fBrakeDist * braking_distance_multiplier( VelNext ) };
     if( auto const slowdowndistance { (
-            mvOccupied->CategoryFlag == 2 ? // cars can stop on a dime, for bigger vehicles we enforce some minimal braking distance
+            occupied->CategoryFlag == 2 ? // cars can stop on a dime, for bigger vehicles we enforce some minimal braking distance
                 brakingdistance :
                 std::max(
                     false == OrderCurrentGet().HasAny(DriverOrder::connect) ? 100.0 : 25.0,
@@ -493,7 +493,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
             VelNext * braking_distance_multiplier( static_cast<float>( VelNext ) ) );
     // both plans of a pneumatic brake are made from the brake table of the consist; with none (in shunting it isn't
     // worked out) the braking curve is the constant deceleration over the distance left, as before them
-    braking_curve::brake_table const braketable { fBrake_a0, fBrake_a1, BrakeAccTableSize, mvOccupied->Vmax };
+    braking_curve::brake_table const braketable { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax };
     // making for a passenger stop only the time the brake takes to fill: the look-ahead the horizon
     // keeps as its floor was set for the stops at a signal, and a vehicle that brakes with its
     // independent brake, which leaves the train brake handle where it is, kept braking earlier
@@ -506,11 +506,11 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
         braking_curve::brake_acting(
             BrakeCtrlPosition,
             // IncLocalBrakeLevel() moves the independent brake handle on a vehicle without one too
-            ( mvOccupied->LocalBrake == TLocalBrake::PneumaticBrake || mvOccupied->LocalBrake == TLocalBrake::HydraulicBrake ) ?
-                mvOccupied->LocalBrakePosA :
+            ( occupied->LocalBrake == TLocalBrake::PneumaticBrake || occupied->LocalBrake == TLocalBrake::HydraulicBrake ) ?
+                occupied->LocalBrakePosA :
                 0.0 ),
-        brake_response_horizon( mvOccupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ),
-        brake_response_horizon( mvOccupied, BrakeSystem, 1.0, fillbrakea0 ) };
+        brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ),
+        brake_response_horizon( occupied, BrakeSystem, 1.0, fillbrakea0 ) };
     auto const deceleration { braking_curve::demand( approach, BrakeSystem == TBrakeSystem::Pneumatic ? &braketable : nullptr ) };
     AccDesired = std::min( AccDesired, deceleration ); // najpierw hamuje mocniej, potem zluzuje
     if( Vel <= VelNext ) {
@@ -535,7 +535,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
 void
 TController::adjust_desired_speed_for_final_approach( double const Vel ) {
 
-    if( ( mvOccupied->CategoryFlag & 1 ) == 0 ) {
+    if( ( occupied->CategoryFlag & 1 ) == 0 ) {
         // for cars (and others) coast at low speed until we hit min proximity range
         VelDesired = min_speed( VelDesired, 5.0 );
         return;
@@ -564,7 +564,7 @@ TController::adjust_desired_speed_for_final_approach( double const Vel ) {
             // cast iron blocks grip harder as the train comes to a stand
             braking_curve::shaped_demand(
                 Vel, VelNext, stoppingroom, fAccGravity,
-                { fBrake_a0, fBrake_a1, BrakeAccTableSize, mvOccupied->Vmax } ) :
+                { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax } ) :
             ( VelNext * VelNext - Vel * Vel ) / ( 25.92 * stoppingroom ) );
     if( ( fAccGravity < -0.025 )
      && ( AccDesired >= fAccGravity - 0.001 ) // no brake needed at all
@@ -653,7 +653,7 @@ TController::adjust_desired_speed_for_target_speed( double const Range ) {
             else {
                 // jeśli daleko jechać nie można
                 if( ActualProximityDist > (
-                        mvOccupied->CategoryFlag & 2 ?
+                        occupied->CategoryFlag & 2 ?
                             fMinProximityDist : // cars
                             fMaxProximityDist ) ) { // trains and others
                     // ale ma kawałek do sygnalizatora
@@ -709,7 +709,7 @@ TController::adjust_desired_speed_for_current_speed() {
             // look ahead for as long as the brake takes to respond, since that is how long the
             // present acceleration will last whatever is done with the handle now; a pneumatic
             // brake applies and releases on its own time scale, which in G is tens of seconds
-            auto const horizon { brake_response_horizon( mvOccupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ) };
+            auto const horizon { brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ) };
             auto const speedestimate = vel + 3.6 * horizon * AbsAccS;
             // already below a lower limit ahead, the train has no business speeding up towards it
             auto holdlimit { VelDesired };
@@ -763,7 +763,7 @@ TController::adjust_desired_speed_for_current_speed() {
             }
         }
         // HACK: limit acceleration for cargo trains, to reduce probability of breaking couplers on sudden jolts
-		auto MaxAcc{ 0.5 * mvOccupied->Couplers[(mvOccupied->DirAbsolute >= 0 ? VehicleEnd::rear : VehicleEnd::front)].FmaxC / fMass };
+		auto MaxAcc{ 0.5 * occupied->Couplers[(occupied->DirAbsolute >= 0 ? VehicleEnd::rear : VehicleEnd::front)].FmaxC / fMass };
         if( iVehicles - ControlledEnginesCount > 0 ) {
             MaxAcc *= std::clamp( vel * 0.025, 0.2, 1.0 );
         }
@@ -821,7 +821,7 @@ TController::adjust_desired_speed_for_braking_test() {
     if( ( DynamicBrakeTest == 0 )
      && ( false == timetable::makes_brake_test( TrainParams.run_flags() ) ) ) { return; } // the timetable says there's none (eu07/maszyna#95)
     if( false == is_train() ) { return; } // not applicable
-    if( mvOccupied->BrakeHandle == TBrakeHandle::FVel6 ) { return; } // leads to bugs in DecBrake, disable for now
+    if( occupied->BrakeHandle == TBrakeHandle::FVel6 ) { return; } // leads to bugs in DecBrake, disable for now
     if( false == OrderCurrentGet().HasAll(DriverOrder::obeyTrain) ) { return; } // not applicable
     if( false == AIControllFlag ) { return; } // TBD: add notification about braking test and enable it for human driver as well?
 
@@ -851,7 +851,7 @@ TController::adjust_desired_speed_for_braking_test() {
             VelDesired = DBT_VelocityBrake;
             if( ElapsedTime - DBT_BrakingTime > 1 ) {
                 ForcePNBrake = true;
-                mvOccupied->EpFuseSwitch( false );
+                occupied->EpFuseSwitch( false );
                 DynamicBrakeTest = 2;
             }
             break;
@@ -883,7 +883,7 @@ TController::adjust_desired_speed_for_braking_test() {
         case 4: {
             if( Ready ) {
                 if( BrakeSystem == TBrakeSystem::ElectroPneumatic ) {
-                    mvOccupied->EpFuseSwitch( true );
+                    occupied->EpFuseSwitch( true );
                 }
                 ForcePNBrake = false;
                 DynamicBrakeTest = 5;

@@ -87,7 +87,7 @@ TEST_CASE("lights preset cab light: a stray note after the two columns is not re
 	auto const rowend{text.find('\n', row)};
 	REQUIRE(rowend != std::string::npos);
 	text.insert(rowend, " / A");
-	TMoverParameters wagon(0.0, "wagon", "test", 0);
+	physics::Vehicle wagon(0.0, "wagon", "test", 0);
 	REQUIRE(wagon.LoadFIZ_Text(text));
 	REQUIRE(wagon.LightsPosNo == 2);
 	CHECK(wagon.Lights[VehicleEnd::front][1] == 38);

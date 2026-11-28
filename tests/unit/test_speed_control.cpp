@@ -32,7 +32,7 @@ constexpr int dg_lower{4};
 constexpr int dg_hold{5};
 constexpr int dg_raise{6};
 
-void move_to(TMoverParameters &Vehicle, int const Position) {
+void move_to(physics::Vehicle &Vehicle, int const Position) {
 	while (Vehicle.MainCtrlPos < Position && Vehicle.IncMainCtrl(1)) {
 		// all the work is done in the condition
 	}
@@ -260,7 +260,7 @@ TEST_CASE("speed control apart: which vehicles' cruise control has a switch of i
 namespace {
 
 // Seconds of the scenario going on, a second at a time, counting the seconds with the field shunted and not
-void count_shunting(scenario &Scenario, TMoverParameters const &Vehicle, int const Seconds, int &Shunted, int &Unshunted) {
+void count_shunting(scenario &Scenario, physics::Vehicle const &Vehicle, int const Seconds, int &Shunted, int &Unshunted) {
 	for (int second = 0; second < Seconds; ++second) {
 		Scenario.wait(1.0);
 		++(Vehicle.ScndCtrlPos > 0 ? Shunted : Unshunted);

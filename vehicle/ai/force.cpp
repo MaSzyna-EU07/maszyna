@@ -16,7 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
-#include "physics/mover.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
@@ -74,8 +74,8 @@ TController::control_tractive_and_braking_force() {
     control_motor_connectors();
 
     // if the radio-stop was issued don't waste effort trying to fight it
-    if( true == mvOccupied->RadioStopFlag // radio-stop
-     && mvOccupied->Vel > EU07_AI_NOMOVEMENT ) { // and still moving
+    if( true == occupied->RadioStopFlag // radio-stop
+     && occupied->Vel > EU07_AI_NOMOVEMENT ) { // and still moving
         cue_action( driver_hint::mastercontrollersetzerospeed ); // just throttle down...
         return; // ...and don't touch any other controls
     }
@@ -95,7 +95,7 @@ TController::control_tractive_and_braking_force() {
     control_braking_force();
 
 #if LOGVELOCITY
-    WriteLog("BrakePos=" + AnsiString(mvOccupied->BrakeCtrlPos) + ", MainCtrl=" +
+    WriteLog("BrakePos=" + AnsiString(occupied->BrakeCtrlPos) + ", MainCtrl=" +
                 AnsiString(mvControlling->MainCtrlPos));
 #endif
 }
@@ -148,7 +148,7 @@ void TController::control_tractive_force() {
     auto const velocity { DirectionalVel() };
     // jeśli przyspieszenie pojazdu jest mniejsze niż żądane oraz...
     if( AccDesired > EU07_AI_NOACCELERATION // don't add power if not asked for actual speed-up
-	    && (AbsAccS < AccDesired /*- std::min( 0.05, 0.01 * iDriverFailCount )*/ || mvOccupied->SpeedCtrlUnit.IsActive && velocity < mvOccupied->SpeedCtrlUnit.FullPowerVelocity) &&
+	    && (AbsAccS < AccDesired /*- std::min( 0.05, 0.01 * iDriverFailCount )*/ || occupied->SpeedCtrlUnit.IsActive && velocity < occupied->SpeedCtrlUnit.FullPowerVelocity) &&
 	    false == drivingFlags.press &&
 	    // starting uphill against the releasing brake, the power that holds the train is enough: the brake coming off
 	    // speeds the train up, more power only drags the brake and slips the wheels. nor is a notch past that taken
@@ -247,7 +247,7 @@ void TController::control_uphill_start() {
     fUphillTractiveForce = 0.0;
     for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         // Ft is signed in the vehicle's own frame, and turned into the direction of travel as AbsAccS is
-        fUphillTractiveForce += std::max( 0.0, vehicle->MoverParameters->Ft * ( vehicle->DirectionGet() == iDirection ? 1 : -1 ) * ( iDirection >= 0 ? 1 : -1 ) );
+        fUphillTractiveForce += std::max( 0.0, vehicle->physics->Ft * ( vehicle->DirectionGet() == iDirection ? 1 : -1 ) * ( iDirection >= 0 ? 1 : -1 ) );
     }
     fUphillHoldingForce = fMass * -fAccGravity;
     bUphillBrakeTopUp = false;
@@ -256,8 +256,8 @@ void TController::control_uphill_start() {
         if( bUphillBrakeTopUp ) {
             return;
         }
-        if( ( mvOccupied->LocalBrake != TLocalBrake::ManualBrake )
-         && ( mvOccupied->LocalBrakePosA > 0.0 ) ) {
+        if( ( occupied->LocalBrake != TLocalBrake::ManualBrake )
+         && ( occupied->LocalBrakePosA > 0.0 ) ) {
             cue_action( driver_hint::independentbrakerelease );
         }
         if( ( velocity > 1.0 )
@@ -287,8 +287,8 @@ bool TController::uphill_brake_top_up() {
     auto trainbrakeforce { 0.0 };
     auto haswagons { false };
     for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
-        if( vehicle->MoverParameters->Power < 0.01 ) {
-            trainbrakeforce += vehicle->MoverParameters->Fb;
+        if( vehicle->physics->Power < 0.01 ) {
+            trainbrakeforce += vehicle->physics->Fb;
             haswagons = true;
         }
     }
@@ -297,7 +297,7 @@ bool TController::uphill_brake_top_up() {
     }
     auto const action { uphill_start::brake_top_up(
         UphillTopUp, trainbrakeforce, fUphillHoldingForce, BrakeCtrlPosition, fBrakeHeldTime,
-        mvOccupied->BrakeDelay[ mvOccupied->BrakeDelayFlag > bdelay_G ? 1 : 3 ] ) };
+        occupied->BrakeDelay[ occupied->BrakeDelayFlag > bdelay_G ? 1 : 3 ] ) };
     if( action == uphill_start::top_up_action::none ) {
         return false;
     }
@@ -334,7 +334,7 @@ void TController::secure_standing_train() {
     if( false == bHasRun ) {
         bBrakeChargeStart = true;
     }
-    if( mvOccupied->LocalBrake != TLocalBrake::ManualBrake ) {
+    if( occupied->LocalBrake != TLocalBrake::ManualBrake ) {
         cue_action( driver_hint::independentbrakeapply );
     }
     if( false == brake_charge::locomotive_brake_holds( locomotive_brake_force(), fMass * fAccGravity ) ) {
@@ -356,13 +356,13 @@ void TController::secure_standing_train() {
 // no other, not on a second section or a locomotive in multiple control either, let alone one hauled dead
 double TController::locomotive_brake_force() const {
 
-    if( ( mvOccupied->LocalBrake == TLocalBrake::ManualBrake )
-     || ( mvOccupied->MaxBrakePress[ 0 ] <= 0.0 ) ) {
+    if( ( occupied->LocalBrake == TLocalBrake::ManualBrake )
+     || ( occupied->MaxBrakePress[ 0 ] <= 0.0 ) ) {
         return 0.0;
     }
     return brake_charge::locomotive_brake_force(
-        mvOccupied->BrakeForceP( mvOccupied->MaxBrakePress[ 0 ], 0.0 ),
-        mvOccupied->TotalMassxg );
+        occupied->BrakeForceP( occupied->MaxBrakePress[ 0 ], 0.0 ),
+        occupied->TotalMassxg );
 }
 
 void TController::increase_tractive_force() {
@@ -370,7 +370,7 @@ void TController::increase_tractive_force() {
     if( fActionTime < 0.0 )     { return; } // gdy jest nakaz poczekać z jazdą, to nie ruszać
     if( IsAnyCouplerStretched ) { return; } // train is already stretched past its limits, don't pull even harder
 
-    if( mvOccupied->SpringBrake.Activate ) {
+    if( occupied->SpringBrake.Activate ) {
         cue_action( driver_hint::springbrakeoff );
     }
     if( VelDesired > 0.0 // to prevent door shuffle on stop
@@ -380,7 +380,7 @@ void TController::increase_tractive_force() {
         // Doors() call can potentially adjust fActionTime
         if( fActionTime < 0.0 ) { return; }
     }
-    if( true == mvOccupied->DepartureSignal ) {
+    if( true == occupied->DepartureSignal ) {
         cue_action( driver_hint::departuresignaloff );
     }
 
@@ -427,7 +427,7 @@ TController::uphill_brake_committed( double const Velocity ) const {
         ( BrakeSystem == TBrakeSystem::Pneumatic )
      && ( BrakeCtrlPosition > 0.0 )
      && ( fAccGravity < EU07_AI_UPHILLGRAVITY )
-     && ( Velocity / 3.6 / -fAccGravity < brake_response_horizon( mvOccupied, BrakeSystem, -1.0, fBrake_a0[ 0 ] ) ) );
+     && ( Velocity / 3.6 / -fAccGravity < brake_response_horizon( occupied, BrakeSystem, -1.0, fBrake_a0[ 0 ] ) ) );
 }
 
 void TController::control_braking_force() {
@@ -474,7 +474,7 @@ void TController::control_braking_force() {
             fAccGravity < 0.025 ? // HACK: when going downhill be more responsive to desired deceleration
                 fAccThreshold :
                 std::max( -0.2, fAccThreshold ) ) };
-		auto const AccMax{ std::min(fBrake_a0[0] + 12 * fBrake_a1[0], mvOccupied->MED_amax) };
+		auto const AccMax{ std::min(fBrake_a0[0] + 12 * fBrake_a1[0], occupied->MED_amax) };
 		auto const accmargin = AccMax > 1.1 * AccDesired && fAccGravity < 0.025 ?
 							0.05 : 0.0;
         if( ( AccDesired < accthreshold // jeśli hamować - u góry ustawia się hamowanie na fAccThreshold
@@ -511,14 +511,14 @@ void TController::control_braking_force() {
 			// TODO: check whether brake delay variable still has any purpose
 			cue_action(driver_hint::brakingforceincrease,
 			           // Ra: ten czas należy zmniejszyć, jeśli czas dojazdu do zatrzymania jest mniejszy
-			           (3.0 + 0.5 * ((mvOccupied->BrakeDelayFlag > bdelay_G ? mvOccupied->BrakeDelay[1] : mvOccupied->BrakeDelay[3]) - 3.0)) * 0.5); // Ra: tymczasowo, bo przeżyna S1
+			           (3.0 + 0.5 * ((occupied->BrakeDelayFlag > bdelay_G ? occupied->BrakeDelay[1] : occupied->BrakeDelay[3]) - 3.0)) * 0.5); // Ra: tymczasowo, bo przeżyna S1
 		}
         else if( ( BrakeSystem == TBrakeSystem::Pneumatic )
               && ( AccDesired < 0.0 )
               && ( BrakeCtrlPosition > 0.0 )
               && ( fShortfall > 0.02 )
               && ( iShortfallGrowth >= 2 )
-              && ( fBrakeHeldTime > brake_response_horizon( mvOccupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) {
+              && ( fBrakeHeldTime > brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) {
             // the train has been falling further behind the demand for a while at a handle left alone for longer than
             // the brake takes to respond: a small step now, while it still is small, rather than the deep one the
             // margin above would allow only once the train is far behind
@@ -533,20 +533,20 @@ void TController::control_braking_force() {
             && ( AIControllFlag
               || ( false == brake_charge::release_waits(
                       IsConsistCharged,
-                      mvOccupied->Vel < EU07_AI_NOMOVEMENT,
-                      mvOccupied->fBrakeCtrlPos > mvOccupied->Handle->GetPos( bh_RP ) + 0.2 ) ) ) ) { // the human driver's handle
+                      occupied->Vel < EU07_AI_NOMOVEMENT,
+                      occupied->fBrakeCtrlPos > occupied->Handle->GetPos( bh_RP ) + 0.2 ) ) ) ) { // the human driver's handle
             // jak hamuje, to nie tykaj kranu za często
             // yB: luzuje hamulec dopiero przy różnicy opóźnień rzędu 0.2
 			// przy odłączaniu nie zwalniamy tu hamulca
 			// sanity check to prevent unintended brake release on sharp slopes
 			// TODO: check whether brake delay variable still has any purpose
 			cue_action(driver_hint::brakingforcedecrease,
-			           (mvOccupied->BrakeDelayFlag > bdelay_G ? mvOccupied->BrakeDelay[0] : mvOccupied->BrakeDelay[2]) / 3.0 * 0.5); // Ra: tymczasowo, bo przeżyna S1
+			           (occupied->BrakeDelayFlag > bdelay_G ? occupied->BrakeDelay[0] : occupied->BrakeDelay[2]) / 3.0 * 0.5); // Ra: tymczasowo, bo przeżyna S1
 		}
         // uphill, the locomotive brake acts at once while the train brake of a long train takes many seconds to apply:
         // put it on as the train comes to a stand, and at once if the train has started to roll back
-        if( ( mvOccupied->LocalBrake != TLocalBrake::ManualBrake )
-         && ( mvOccupied->LocalBrakePosA < 1.0 )
+        if( ( occupied->LocalBrake != TLocalBrake::ManualBrake )
+         && ( occupied->LocalBrakePosA < 1.0 )
          && ( ( uphill_stop_hold() && ( std::abs( velocity ) < 3.0 )
              // a train that has slowed down short of where it is to stop and is to pull up further does not get it
              && ( VelDesired <= std::abs( velocity ) + 0.5 )
@@ -556,13 +556,13 @@ void TController::control_braking_force() {
         }
         // stop-gap measure to ensure cars actually brake to stop even when above calculactions go awry
         // instead of releasing the brakes and creeping into obstacle at 1-2 km/h
-        if( is_car() && VelDesired == 0.0 && velocity > VelDesired && ActualProximityDist <= fMinProximityDist && mvOccupied->LocalBrakePosA < 0.01 ) {
+        if( is_car() && VelDesired == 0.0 && velocity > VelDesired && ActualProximityDist <= fMinProximityDist && occupied->LocalBrakePosA < 0.01 ) {
 			cue_action(driver_hint::brakingforceincrease);
 		}
     }
 
     // odhamowywanie składu po zatrzymaniu i zabezpieczanie lokomotywy
-    if( mvOccupied->Vel < EU07_AI_NOMOVEMENT
+    if( occupied->Vel < EU07_AI_NOMOVEMENT
      && ( VelDesired == 0.0
        || AccDesired <= EU07_AI_NOACCELERATION ) ) {
 
@@ -579,9 +579,9 @@ void TController::control_braking_force() {
 
 void TController::apply_independent_brake_only() {
 
-    if( mvOccupied->LocalBrake != TLocalBrake::ManualBrake ) {
-        if( false == mvOccupied->ShuntMode // no need for independent brake if autobrake is active
-         && is_equal(mvOccupied->fBrakeCtrlPos, mvOccupied->Handle->GetPos(bh_RP), 0.2) ) {
+    if( occupied->LocalBrake != TLocalBrake::ManualBrake ) {
+        if( false == occupied->ShuntMode // no need for independent brake if autobrake is active
+         && is_equal(occupied->fBrakeCtrlPos, occupied->Handle->GetPos(bh_RP), 0.2) ) {
             cue_action( driver_hint::independentbrakeapply );
         }
         else {
@@ -592,27 +592,27 @@ void TController::apply_independent_brake_only() {
 
 void TController::control_releaser() {
     // HACK: don't immediately touch releaser in inert vehicle, in case the simulation is about to replace us with human driver
-    if( mvOccupied->Vel < 1.0 && fActionTime < 0.0 ) { return; }
+    if( occupied->Vel < 1.0 && fActionTime < 0.0 ) { return; }
     // TODO: combine all releaser handling in single decision tree instead of having bits all over the place
     // TODO: replace handle and system conditions with flag indicating releaser presence
     if( BrakeSystem != TBrakeSystem::Pneumatic ) { return; }
 
     auto const hasreleaser {
         false == (is_dmu() || is_emu()) // TODO: a more refined test than rejecting these types wholesale
-     && ( mvOccupied->BrakeHandle == TBrakeHandle::FV4a
-       || mvOccupied->BrakeHandle == TBrakeHandle::MHZ_6P
-       || mvOccupied->BrakeHandle == TBrakeHandle::MHZ_K5P
-       || mvOccupied->BrakeHandle == TBrakeHandle::MHZ_K8P
-       || mvOccupied->BrakeHandle == TBrakeHandle::M394 ) };
+     && ( occupied->BrakeHandle == TBrakeHandle::FV4a
+       || occupied->BrakeHandle == TBrakeHandle::MHZ_6P
+       || occupied->BrakeHandle == TBrakeHandle::MHZ_K5P
+       || occupied->BrakeHandle == TBrakeHandle::MHZ_K8P
+       || occupied->BrakeHandle == TBrakeHandle::M394 ) };
 
     if( false == hasreleaser ) { return; }
 
     brake_releaser::conditions state;
     state.acceleration_desired = AccDesired;
-    state.pipe_pressure = mvOccupied->PipePress;
-    state.cylinder_pressure = mvOccupied->BrakePress;
-    state.control_pressure = mvOccupied->Hamulec->GetCRP();
-    state.velocity = mvOccupied->Vel;
+    state.pipe_pressure = occupied->PipePress;
+    state.cylinder_pressure = occupied->BrakePress;
+    state.control_pressure = occupied->Hamulec->GetCRP();
+    state.velocity = occupied->Vel;
     state.uphill_start = bUphillStart;
     state.pressing = drivingFlags.press;
     // stage 3 of uncoupling (UpdateDisconnect), from the direction change until the coupler lets go
@@ -624,29 +624,29 @@ void TController::control_releaser() {
     // a handle which has to be moved to unlock is left where it holds the train with the train brake
     state.charging_standing =
         bBrakeChargeStart
-     && ( mvOccupied->Vel < EU07_AI_NOMOVEMENT )
-     && ( ( mvOccupied->HandleUnlock == -3 ) || ( BrakeCtrlPosition <= 0.0 ) );
+     && ( occupied->Vel < EU07_AI_NOMOVEMENT )
+     && ( ( occupied->HandleUnlock == -3 ) || ( BrakeCtrlPosition <= 0.0 ) );
     auto const wanted { brake_releaser::decide( state ) };
     auto const actuate { wanted.actuate };
     auto isbrakehandleinrightposition { true };
 
     // some vehicles require brake handle to be moved to specific position to fill up the brake pipe
     if( wanted.fill_pipe
-     && mvOccupied->HandleUnlock != -3 ) {
+     && occupied->HandleUnlock != -3 ) {
         cue_action( driver_hint::trainbrakesetpipeunlock );
-        isbrakehandleinrightposition = ( BrakeCtrlPosition == mvOccupied->HandleUnlock );
+        isbrakehandleinrightposition = ( BrakeCtrlPosition == occupied->HandleUnlock );
     }
 
     if( actuate ) {
         // some vehicles may require master controller in neutral position
         cue_action( driver_hint::mastercontrollersetzerospeed );
-        if( false == mvOccupied->Hamulec->Releaser()
+        if( false == occupied->Hamulec->Releaser()
          && isbrakehandleinrightposition ) {
             cue_action( driver_hint::releaseron );
         }
     }
     else {
-        if( true == mvOccupied->Hamulec->Releaser() ) {
+        if( true == occupied->Hamulec->Releaser() ) {
             cue_action( driver_hint::releaseroff );
         }
     }
@@ -657,30 +657,30 @@ void TController::control_main_pipe() {
     // unlocking main pipe
 	if( ( AccDesired > -0.03
        // standing to charge before the first start, as in control_releaser()
-       || ( bBrakeChargeStart && ( mvOccupied->Vel < EU07_AI_NOMOVEMENT ) ) )
-     && true == mvOccupied->LockPipe ) {
+       || ( bBrakeChargeStart && ( occupied->Vel < EU07_AI_NOMOVEMENT ) ) )
+     && true == occupied->LockPipe ) {
 		UniversalBrakeButtons |= TUniversalBrake::ub_UnlockPipe;
 	}
-	else if (false == mvOccupied->LockPipe ) {
+	else if (false == occupied->LockPipe ) {
 		UniversalBrakeButtons &= ~TUniversalBrake::ub_UnlockPipe;
 	}
 
     // napełnianie uderzeniowe
     if( BrakeSystem != TBrakeSystem::Pneumatic ) { return; }
 
-    if( mvOccupied->BrakeHandle == TBrakeHandle::FV4a
-     || mvOccupied->BrakeHandle == TBrakeHandle::MHZ_6P
-     || mvOccupied->BrakeHandle == TBrakeHandle::MHZ_K5P
-     || mvOccupied->BrakeHandle == TBrakeHandle::MHZ_K8P
-     || mvOccupied->BrakeHandle == TBrakeHandle::M394 ) {
+    if( occupied->BrakeHandle == TBrakeHandle::FV4a
+     || occupied->BrakeHandle == TBrakeHandle::MHZ_6P
+     || occupied->BrakeHandle == TBrakeHandle::MHZ_K5P
+     || occupied->BrakeHandle == TBrakeHandle::MHZ_K8P
+     || occupied->BrakeHandle == TBrakeHandle::M394 ) {
 
         auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) };
-        if( (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - mvOccupied->Vel > 2.0 && fReady > 0.35 &&
-		    ( mvOccupied->EqvtPipePress < 4.5 || departblocked ) // don't charge with a risk of overcharging the main pipe
-		    && mvOccupied->Compressor >= 7.5 // don't charge without sufficient pressure in the tank
+        if( (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
+		    ( occupied->EqvtPipePress < 4.5 || departblocked ) // don't charge with a risk of overcharging the main pipe
+		    && occupied->Compressor >= 7.5 // don't charge without sufficient pressure in the tank
 		    && BrakeChargingCooldown >= 0.0 // don't charge while cooldown is active
 		    && (ActualProximityDist > 100.0 // don't charge if we're about to be braking soon
-		        || min_speed(mvOccupied->Vel, VelNext) >= mvOccupied->Vel) ) {
+		        || min_speed(occupied->Vel, VelNext) >= occupied->Vel) ) {
 
 			BrakeLevelSet(gbh_FS);
 			// don't charge the brakes too often, or we risk overcharging
@@ -689,12 +689,12 @@ void TController::control_main_pipe() {
 
         update_brake_charging();
 
-        if( ( mvOccupied->Compressor < 5.0
+        if( ( occupied->Compressor < 5.0
            || ( BrakeCtrlPosition < gbh_RP
-             && ( mvOccupied->EqvtPipePress > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() ) ) )
+             && ( occupied->EqvtPipePress > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() ) ) )
          // the light application a charging train stands on stays, as in DecBrake()
          && ( false == brake_charge::holds_application(
-                bBrakeChargeHold, IsConsistCharged, mvOccupied->Vel < EU07_AI_NOMOVEMENT, BrakeCtrlPosition ) ) ) {
+                bBrakeChargeHold, IsConsistCharged, occupied->Vel < EU07_AI_NOMOVEMENT, BrakeCtrlPosition ) ) ) {
             cue_action( driver_hint::trainbrakerelease );
         }
     }
@@ -712,8 +712,8 @@ void TController::update_brake_charging() {
     }
     for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         auto const isovercharged {
-            vehicle->MoverParameters != mvOccupied
-         && vehicle->MoverParameters->PipePress > FSOverchargePipePress };
+            vehicle->physics != occupied
+         && vehicle->physics->PipePress > FSOverchargePipePress };
         if( isovercharged ) {
             BrakeChargingPipeOverchargeStart.try_emplace( vehicle, ElapsedTime );
         }
@@ -733,7 +733,7 @@ double TController::consist_max_crp() const {
 
     auto result { 0.0 };
     for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
-        result = std::max( result, vehicle->MoverParameters->Hamulec->GetCRP() );
+        result = std::max( result, vehicle->physics->Hamulec->GetCRP() );
     }
     return result;
 }
@@ -744,7 +744,7 @@ bool TController::is_brake_charging_done() const {
         return false;
     }
     return ElapsedTime - BrakeChargingStart > FSMaxTime
-        || consist_max_crp() > mvOccupied->HighPipePress + FSOverchargeCRP
+        || consist_max_crp() > occupied->HighPipePress + FSOverchargeCRP
         || std::ranges::any_of(
             BrakeChargingPipeOverchargeStart,
             [this]( auto const &Vehicle ) { return ElapsedTime - Vehicle.second > FSOverchargeTime; } );
@@ -753,7 +753,7 @@ bool TController::is_brake_charging_done() const {
 void
 TController::UpdateBrakingHelper() {
 
-	if (HelperState > 0 && -AccDesired < fBrake_a0[0] + 2 * fBrake_a1[0] && mvOccupied->Vel > EU07_AI_NOMOVEMENT) {
+	if (HelperState > 0 && -AccDesired < fBrake_a0[0] + 2 * fBrake_a1[0] && occupied->Vel > EU07_AI_NOMOVEMENT) {
 		HelperState = 0;
 	}
 

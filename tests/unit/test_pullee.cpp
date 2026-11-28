@@ -11,7 +11,7 @@ using test::definition;
 using test::vehicle;
 
 // the pullee mode ("jazda ciągniona", MaSzyna-EU07/maszyna#64): a vehicle prepared for being hauled dead in a
-// train, TMoverParameters::PulleeModeSwitch(). the trains here are an EU07 and the vehicle behind it, coupled with
+// train, physics::Vehicle::PulleeModeSwitch(). the trains here are an EU07 and the vehicle behind it, coupled with
 // the hook and the brake hose alone, as with coupling 3 of a scenery. every test has both sides: what the vehicle
 // does as it is (unchanged by the mode being there), and what it does prepared for hauling.
 // pressures in bar, the brake pipe runs at 5.0
@@ -40,7 +40,7 @@ struct hauled_train {
 };
 
 // no air in the main reservoir and the feed pipe, as after standing dead for some hours
-void drain_feed_air(TMoverParameters &Vehicle) {
+void drain_feed_air(physics::Vehicle &Vehicle) {
 	Vehicle.Pipe2->CreatePress(0.0);
 	Vehicle.Pipe2->Act();
 	Vehicle.CompressedVolume = 0.0;
@@ -147,9 +147,9 @@ TEST_CASE("pullee: the spring brake of a dead locomotive without air stops the t
 			CAPTURE(pullee);
 			test::reseed_random();
 			hauled_train train{definition::fiz(path), 60.0, pullee};
-			auto const &hauled{train.hauled.mover()};
+			auto const &hauled{train.hauled.physics()};
 			REQUIRE(hauled.SpringBrake.MaxBrakeForce > 0.0);
-			drain_feed_air(train.hauled.mover());
+			drain_feed_air(train.hauled.physics());
 			train.run(60.0);
 			// no air came from anywhere: the cylinder of the spring brake is empty either way
 			REQUIRE(hauled.SpringBrake.SBP < 0.1);
@@ -171,7 +171,7 @@ TEST_CASE("pullee: a dead EU47 starts to drag once its main reservoir has leaked
 		CAPTURE(pullee);
 		test::reseed_random();
 		hauled_train train{definition::fiz("e186_v2/eu47"), 0.0, pullee};
-		auto &hauled{train.hauled.mover()};
+		auto &hauled{train.hauled.physics()};
 		// what the driver of the train does on its inspection, TController::AutoRewident()
 		hauled.DecManualBrakeLevel(ManualBrakePosNo);
 		hauled.SpringBrake.Activate = false;
@@ -199,9 +199,9 @@ TEST_CASE("pullee: a vehicle prepared for hauling brakes and releases with the t
 			CAPTURE(feedair);
 			test::reseed_random();
 			hauled_train train{definition::fiz(path), 60.0, true};
-			auto const &hauled{train.hauled.mover()};
+			auto const &hauled{train.hauled.physics()};
 			if (false == feedair) {
-				drain_feed_air(train.hauled.mover());
+				drain_feed_air(train.hauled.physics());
 			}
 			train.run(30.0);
 			CHECK(hauled.BrakePress < 0.1);
@@ -227,10 +227,10 @@ TEST_CASE("pullee: the spring brake of an Impuls prepared for hauling doesn't ca
 		CAPTURE(pullee);
 		test::reseed_random();
 		hauled_train train{impuls, 60.0, pullee};
-		auto const &hauled{train.hauled.mover()};
+		auto const &hauled{train.hauled.physics()};
 		REQUIRE(hauled.InactiveCabFlag == 0);
 		REQUIRE(hauled.SpringBrakeDriveEmergencyVel == doctest::Approx(2.0));
-		drain_feed_air(train.hauled.mover());
+		drain_feed_air(train.hauled.physics());
 		train.run(10.0);
 		REQUIRE(hauled.Vel > 2.0);
 		REQUIRE(hauled.SpringBrake.IsActive);
@@ -415,8 +415,8 @@ TEST_CASE("pullee: every real vehicle prepared for hauling runs free behind a lo
 		}
 		test::reseed_random();
 		hauled_train train{definition::fiz(path), 60.0, true};
-		auto const &hauled{train.hauled.mover()};
-		drain_feed_air(train.hauled.mover());
+		auto const &hauled{train.hauled.physics()};
+		drain_feed_air(train.hauled.physics());
 		train.run(60.0);
 		CHECK(hauled.EmergencyValveFlow == 0.0);
 		CHECK(hauled.BrakePress < 0.1);
@@ -436,7 +436,7 @@ TEST_CASE("pullee: every real vehicle standing braked releases once prepared for
 		test::reseed_random();
 		// hand brakes on, spring brakes switched on, cylinders half full, the pipe at 3.5
 		hauled_train train{definition::fiz(path), 0.0, true};
-		auto const &hauled{train.hauled.mover()};
+		auto const &hauled{train.hauled.physics()};
 		CHECK(hauled.ManualBrakePos == 0);
 		CHECK_FALSE(hauled.SpringBrake.Activate);
 		CHECK_FALSE(hauled.Battery);
