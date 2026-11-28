@@ -86,6 +86,15 @@ int RandomInt(int min, int max);
 void set_thread_random_engine(std::mt19937 *Engine); // NOSONAR: randomness of the simulation, not of anything security-relevant
 // the engine set for the calling thread by set_thread_random_engine(), or none
 std::mt19937 *thread_random_engine(); // NOSONAR: randomness of the simulation, not of anything security-relevant
+// an engine seeded from two numbers (std::seed_seq) only when the first draw needs it: seeding a std::mt19937 takes longer than
+// most of the work it's made for, a step of a group of vehicles of which most don't draw at all
+struct lazy_random_engine {
+    std::uint32_t seed[ 2 ] {};
+    std::optional<std::mt19937> engine; // NOSONAR: randomness of the simulation, not of anything security-relevant
+};
+// the engine Random() draws from in the calling thread ahead of the one of set_thread_random_engine(), or none for that one again
+void set_thread_lazy_random_engine(lazy_random_engine *Engine);
+lazy_random_engine *thread_lazy_random_engine();
 
 /// @author lxvia
 /// @brief Returns a random seed from the system's entropy source, if available. Otherwise, falls back to a clock-based seed.
