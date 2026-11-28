@@ -860,6 +860,12 @@ inline std::string_view name_of( global_settings::derailment_model const Model )
     }
 }
 
-extern global_settings& GetGlobalSettings();
+// the settings, made at the first use. inline: Global is read all over the simulation, a call for each read took a fiftieth of a
+// frame of a big scenery
+inline global_settings &GetGlobalSettings()
+{
+	static global_settings global{};
+	return global;
+}
 
 #define Global (GetGlobalSettings())

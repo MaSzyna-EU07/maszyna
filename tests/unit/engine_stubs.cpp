@@ -17,14 +17,6 @@
 #include <string>
 #include <vector>
 
-// settings ---------------------------------------------------------------------------------------
-
-global_settings &GetGlobalSettings() {
-	// defaults, as before reading eu07.ini
-	static global_settings settings;
-	return settings;
-}
-
 // timers of the debug panel, which the physics counts its switching in ---------------------------------
 
 namespace Timer {

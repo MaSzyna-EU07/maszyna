@@ -2942,9 +2942,3 @@ template <> void global_settings::export_as_text(std::ostream &Output, std::stri
 
 	Output << Key << " " << (Value ? "yes" : "no") << "\n";
 }
-
-global_settings &GetGlobalSettings()
-{
-	static global_settings global{};
-	return global;
-}
