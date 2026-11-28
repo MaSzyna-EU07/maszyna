@@ -477,6 +477,20 @@ private:
 
         void position( glm::vec3 const Location );
 		void render( TMoverParameters const &Vehicle, double const Deltatime );
+    private:
+        // the parts of render(), by subsystem
+        void renderPumpSounds( TMoverParameters const &Vehicle );
+        void renderIgnitionSounds( TMoverParameters const &Vehicle );
+        void renderEngineSounds( TMoverParameters const &Vehicle, double const Deltatime );
+        void renderTurboSound( TMoverParameters const &Vehicle, double const Deltatime );
+        void renderClutchSound( TMoverParameters const &Vehicle );
+        void renderRetarderSound( TMoverParameters const &Vehicle );
+        void renderTractionMotorSounds( TMoverParameters const &Vehicle, double const Deltatime );
+        void renderMotorBlowerSounds( TMoverParameters const &Vehicle );
+        void renderInverterSound( TMoverParameters const &Vehicle );
+        void renderFanSounds( TMoverParameters const &Vehicle );
+        void renderRelaySounds( TMoverParameters const &Vehicle );
+        void renderTransmissionSound( TMoverParameters const &Vehicle );
     };
     // single source per door (pair) on the centreline
     struct doorspeaker_sounds {
@@ -739,6 +753,36 @@ private:
     // feeds the script destination sign with fresh data, when it is shown and due
     void update_script_destination();
     bool Update(double dt, double dt1);
+private:
+    // the steps of Update() (vehicle/dynamic/update.cpp)
+    struct InductionBrakeState;
+    void updateTrackParameters();
+    void updateCouplingState();
+    void updateTractionVoltage( double dt1 );
+    void updateDriver( double dt1 );
+    void distributeInductionBraking( double dt1 );
+    void setInductionControl( InductionBrakeState &state, double dt1 );
+    void sumConsistBrakeForces( InductionBrakeState &state );
+    void computeBrakeDeceleration( InductionBrakeState &state );
+    void updateShuntMode( InductionBrakeState &state );
+    void computeBrakeDemand( InductionBrakeState &state, double dt1 );
+    void openMedLog( InductionBrakeState const &state );
+    void computeElectrodynamicDemand( InductionBrakeState &state, double dt1 );
+    void distributeBrakeForces( InductionBrakeState &state, double dt1 );
+    void recordMedState( InductionBrakeState const &state, double dt1 );
+    void switchOffMainsWithoutBattery();
+    double moveByPhysics( double dt, double dt1 );
+    void updateAxleClatter( double dDOMoveLen );
+    void applyJointJolt( int axleindex );
+    void updateWheelAngles( double dt1 );
+    void updateCurrentCollectors( double dt1 );
+    void updatePantograph( int i, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantographVoltage( int i, TAnimPant const *p, double PantDiff, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
+    void playPantographDropSounds();
+    void updateWipers( double dt1 );
+    void updateMirrors( double dt1 );
+public:
     bool FastUpdate(double dt);
     void Move(double fDistance);
     void FastMove(double fDistance);
@@ -798,6 +842,29 @@ private:
     void place_off_track();
 public:
     void RenderSounds();
+private:
+    // the parts of RenderSounds(), by subsystem
+    void renderAuxiliarySounds();
+    void renderBrakeCylinderSounds( double const brakepressureratio );
+    void renderEpBrakeSounds( double const dt );
+    void renderEmergencyBrakeSound();
+    void renderAirReleaseSounds( double const dt, double const brakepressureratio );
+    void renderSlipAndSandSounds();
+    double renderBrakeFrictionSounds( double const dt );
+    void renderSpringBrakeSounds();
+    void renderLoadExchangeSounds();
+    void renderDepartureSignalSounds();
+    void renderAnnouncementSounds();
+    void renderDoorSounds();
+    void renderHornSounds();
+    void renderRunningNoise( double const brakeforceratio );
+    void renderWheelFlatSound();
+    void renderCurveSound();
+    void renderStartJoltSound();
+    void renderMoverEventSounds();
+    void renderCouplerSounds();
+    void renderDerailmentSounds();
+public:
     // plays the sounds of the mirrors on the Side, of the occupied cab, starting the Event
     void play_mirror_sounds( VehicleSide const Side, mirror_moves::event const Event );
     inline glm::dvec3 GetPosition() const {
@@ -850,6 +917,38 @@ public:
 
     // McZapkie-260202
     void LoadMMediaFile(std::string const &TypeName, std::string const &ReplacableSkin);
+    // the parts of LoadMMediaFile (vehicle/dynamic/mmd.cpp): the sections of the .mmd file, their groups of keywords and the end of loading
+private:
+    void loadModelsSection( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName, std::string const &ReplacableSkin );
+    void loadModelsKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    bool loadModelsGeneralKeyword( cParser &parser, std::string &token, std::string &asAnimName );
+    bool loadModelsWheelKeyword( cParser &parser, std::string &token, std::string &asAnimName );
+    bool loadModelsPantographLowerKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    bool loadModelsPantographUpperKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    bool loadModelsLinkageKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    bool loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    void loadModelsMirrorWiperKeyword( cParser &parser, std::string &token, std::string &asAnimName );
+    void loadSoundsSection( cParser &parser, std::string &token );
+    void loadSoundsKeyword( cParser &parser, std::string &token );
+    bool loadSoundsEngineKeyword( cParser &parser, std::string &token );
+    bool loadSoundsMotorKeyword( cParser &parser, std::string_view token );
+    bool loadSoundsBrakeKeyword( cParser &parser, std::string_view token );
+    bool loadSoundsDeviceKeyword( cParser &parser, std::string_view token );
+    bool loadSoundsDoorKeyword( cParser &parser, std::string_view token );
+    bool loadSoundsOtherKeyword( cParser &parser, std::string_view token );
+    void loadSoundsAnnouncementKeyword( cParser &parser, std::string &token );
+    void loadLocationsSection( cParser &parser, std::string &token );
+    void loadInternalDataSection( cParser &parser, std::string &token );
+    void loadInternalDataKeyword( cParser &parser, std::string &token );
+    bool loadInternalDataDeviceKeyword( cParser &parser, std::string &token );
+    bool loadInternalDataCouplerKeyword( cParser &parser, std::string_view token );
+    bool loadInternalDataBufferKeyword( cParser &parser, std::string_view token );
+    void loadInternalDataCabKeyword( cParser &parser, std::string_view token );
+    void finishLoadingMMediaFile( std::string const &asFileName, std::string const &ReplacableSkin );
+    void assignDefaultMMediaSounds();
+    void initMMediaModels();
+    void positionMMediaSoundEmitters();
+public:
     TModel3d *LoadMMediaFile_mdload( std::string const &Name ) const;
 
     inline double ABuGetDirection() const { // ABu.

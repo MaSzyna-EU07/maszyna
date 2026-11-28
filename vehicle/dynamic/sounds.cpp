@@ -74,7 +74,44 @@ void TDynamicObject::RenderSounds() {
     auto const dt{ Timer::GetDeltaRenderTime() };
     m_powertrainsounds.render( *MoverParameters, dt );
 
-    auto volume{ 0.0 };
+    renderAuxiliarySounds();
+
+    // brake system and braking sounds:
+
+    // brake cylinder piston
+    auto const brakepressureratio { std::max( 0.0, MoverParameters->BrakePress ) / std::max( 1.0, MoverParameters->MaxBrakePress[ 3 ] ) };
+    renderBrakeCylinderSounds( brakepressureratio );
+    renderEpBrakeSounds( dt );
+    renderEmergencyBrakeSound();
+    renderAirReleaseSounds( dt, brakepressureratio );
+    renderSlipAndSandSounds();
+    auto const brakeforceratio { renderBrakeFrictionSounds( dt ) };
+    renderSpringBrakeSounds();
+
+    // other sounds
+    renderLoadExchangeSounds();
+    renderDepartureSignalSounds();
+    renderAnnouncementSounds();
+    renderDoorSounds();
+    renderHornSounds();
+    renderRunningNoise( brakeforceratio );
+    renderWheelFlatSound();
+    renderCurveSound();
+    renderStartJoltSound();
+
+    // McZapkie! - to wazne - SoundFlag wystawiane jest przez moje moduly gdy zachodza pewne wydarzenia komentowane dzwiekiem.
+    renderMoverEventSounds();
+    renderCouplerSounds();
+
+    MoverParameters->SoundFlag = 0;
+    // McZapkie! - koniec obslugi dzwiekow z mover.pas
+
+    renderDerailmentSounds();
+}
+
+// the sounds of the converter, the braking resistor fans, the compressors, the heater and the battery
+void TDynamicObject::renderAuxiliarySounds() {
+
     auto frequency{ 1.0 };
 
     // NBMX dzwiek przetwornicy
@@ -181,11 +218,11 @@ void TDynamicObject::RenderSounds() {
     else {
         m_batterysound.stop();
     }
+}
 
-    // brake system and braking sounds:
+// the sounds of the brake cylinder piston as the pressure in the cylinder rises or falls
+void TDynamicObject::renderBrakeCylinderSounds( double const brakepressureratio ) {
 
-    // brake cylinder piston
-    auto const brakepressureratio { std::max( 0.0, MoverParameters->BrakePress ) / std::max( 1.0, MoverParameters->MaxBrakePress[ 3 ] ) };
     if( m_lastbrakepressure != -1.f ) {
         // HACK: potentially reset playback of opening bookend sounds
         if( false == m_brakecylinderpistonadvance.is_playing() ) {
@@ -214,6 +251,10 @@ void TDynamicObject::RenderSounds() {
                 .play();
         }
     }
+}
+
+// the sounds of the electro-pneumatic brake as its pressure rises or falls
+void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 
 	// epbrake - epcompact
 	if (MoverParameters->BrakeSystem == TBrakeSystem::ElectroPneumatic && MoverParameters->LocHandle) {
@@ -257,6 +298,10 @@ void TDynamicObject::RenderSounds() {
 		m_lastepbrakepressure = std::min( MoverParameters->LocHandle->GetCP(),
 										  MoverParameters->LocalBrakePosAEIM * std::max( 1.0, MoverParameters->MaxBrakePress[0] ) );
 	}
+}
+
+// the sound of the air flowing out through the emergency brake valve
+void TDynamicObject::renderEmergencyBrakeSound() {
 
     // emergency brake
     if( MoverParameters->EmergencyValveFlow > 0.025 ) {
@@ -273,6 +318,12 @@ void TDynamicObject::RenderSounds() {
         m_emergencybrakeflow = 0.0;
         m_emergencybrake.stop();
     }
+}
+
+// the sounds of the air released from the brake cylinder and of the releaser
+void TDynamicObject::renderAirReleaseSounds( double const dt, double const brakepressureratio ) {
+
+    auto volume{ 0.0 };
 
     // air release
     if( m_lastbrakepressure != -1.f ) {
@@ -309,6 +360,10 @@ void TDynamicObject::RenderSounds() {
     else {
         sReleaser.stop();
     }
+}
+
+// the sounds of the slipping wheels and of the sander
+void TDynamicObject::renderSlipAndSandSounds() {
 
     // slipping wheels
     if( MoverParameters->SlippingWheels ) {
@@ -333,6 +388,12 @@ void TDynamicObject::RenderSounds() {
     else {
         sSand.stop();
     }
+}
+
+// the sounds of the brake shoes, of the brake accelerator and the squeal of tight brakes; returns the brake force ratio
+double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
+
+    auto volume{ 0.0 };
 
     // brakes
     auto brakeforceratio{ 0.0 };
@@ -383,6 +444,12 @@ void TDynamicObject::RenderSounds() {
         rsPisk.stop();
     }
 
+    return brakeforceratio;
+}
+
+// the sounds of the spring brake being activated or released
+void TDynamicObject::renderSpringBrakeSounds() {
+
     // spring brake
     if( m_springbrakesounds.state != MoverParameters->SpringBrake.Activate ) {
         m_springbrakesounds.state = MoverParameters->SpringBrake.Activate;
@@ -395,8 +462,11 @@ void TDynamicObject::RenderSounds() {
             m_springbrakesounds.release.play( sound_flags::exclusive );
         }
     }
+}
 
-    // other sounds
+// the sounds of the load being loaded or unloaded
+void TDynamicObject::renderLoadExchangeSounds() {
+
     // load exchange
     if( MoverParameters->LoadStatus & 1 ) {
         m_exchangesounds.unloading.play( sound_flags::exclusive );
@@ -410,6 +480,11 @@ void TDynamicObject::RenderSounds() {
     else {
         m_exchangesounds.loading.stop();
     }
+}
+
+// the departure signal of the door speakers
+void TDynamicObject::renderDepartureSignalSounds() {
+
     // NBMX sygnal odjazdu
     if( MoverParameters->Doors.has_warning ) {
         auto const lowvoltagepower { MoverParameters->Power24vIsAvailable || MoverParameters->Power110vIsAvailable };
@@ -432,6 +507,11 @@ void TDynamicObject::RenderSounds() {
             }
         }
     }
+}
+
+// the queued announcements of the passenger information system
+void TDynamicObject::renderAnnouncementSounds() {
+
     // announcements
     {
         auto const lowvoltagepower { MoverParameters->Power24vIsAvailable || MoverParameters->Power110vIsAvailable };
@@ -457,6 +537,11 @@ void TDynamicObject::RenderSounds() {
             m_pasystem.announcement_queue.clear();
         }
     }
+}
+
+// the sounds of the doors, the doorsteps and the door locks
+void TDynamicObject::renderDoorSounds() {
+
     // NBMX Obsluga drzwi, MC: zuniwersalnione
     auto const &sides { VehicleSides };
     for( auto const side : sides ) {
@@ -525,6 +610,10 @@ void TDynamicObject::RenderSounds() {
             }
         }
     }
+}
+
+// the sounds of the horns
+void TDynamicObject::renderHornSounds() {
 
     // horns
     {
@@ -555,6 +644,14 @@ void TDynamicObject::RenderSounds() {
             sHorn3.stop();
         }
     }
+}
+
+// the outer noise of the running vehicle, louder with the brakes applied by brakeforceratio
+void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
+
+    auto volume{ 0.0 };
+    auto frequency{ 1.0 };
+
     // szum w czasie jazdy
     if( GetVelocity() > 0.5
 #ifdef EU07_SOUND_BOGIESOUNDS
@@ -657,6 +754,11 @@ void TDynamicObject::RenderSounds() {
         m_outernoise.stop( false == FreeFlyModeFlag );
 #endif
     }
+}
+
+// the sound of the flat spots on the wheels
+void TDynamicObject::renderWheelFlatSound() {
+
     // flat spot sound
     if( MoverParameters->CategoryFlag == 1 ) {
         // trains only
@@ -671,6 +773,12 @@ void TDynamicObject::RenderSounds() {
             m_wheelflat.stop();
         }
     }
+}
+
+// the squeal of the wheels in sharp curves and on switches
+void TDynamicObject::renderCurveSound() {
+
+    auto volume{ 0.0 };
 
     // youBy: dzwiek ostrych lukow i ciasnych zwrotek
     if( MoverParameters->Vel > 5.0
@@ -701,6 +809,10 @@ void TDynamicObject::RenderSounds() {
     else {
         rscurve.stop();
     }
+}
+
+// the jolt of the vehicle starting to move
+void TDynamicObject::renderStartJoltSound() {
 
     // movement start jolt
     if( false == m_startjoltplayed ) {
@@ -712,8 +824,11 @@ void TDynamicObject::RenderSounds() {
             m_startjoltplayed = true;
         }
     }
+}
 
-    // McZapkie! - to wazne - SoundFlag wystawiane jest przez moje moduly gdy zachodza pewne wydarzenia komentowane dzwiekiem.
+// the sounds of the pneumatic relay and of the door permit, set in the sound flags of the mover
+void TDynamicObject::renderMoverEventSounds() {
+
     // pneumatic relay
     if( TestFlag( MoverParameters->SoundFlag, sound::pneumatic ) ) {
         dsbPneumaticRelay
@@ -732,6 +847,10 @@ void TDynamicObject::RenderSounds() {
             door.permit_granted.play( sound_flags::exclusive );
         }
     }
+}
+
+// the sounds of the buffers, of the couplers stretching and of the couplings attached or detached, and clears their sound flags
+void TDynamicObject::renderCouplerSounds() {
 
     // couplers
     int couplerindex { 0 };
@@ -846,9 +965,10 @@ void TDynamicObject::RenderSounds() {
         ++couplerindex;
         coupler.sounds = 0;
     }
+}
 
-    MoverParameters->SoundFlag = 0;
-    // McZapkie! - koniec obslugi dzwiekow z mover.pas
+// the scraping of the vehicle off the track and the sounds of the special events (derailment), and clears the event flag
+void TDynamicObject::renderDerailmentSounds() {
 
     // physics.derailment new: off the track the vehicle scrapes along the ground until it stops, or until it is put back
     // on the rails (rerail()) while still sliding
@@ -910,8 +1030,23 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
 
     if( Vehicle.Power == 0 ) { return; }
 
-    double frequency { 1.0 };
-    double volume { 0.0 };
+    renderPumpSounds( Vehicle );
+    renderIgnitionSounds( Vehicle );
+    renderEngineSounds( Vehicle, Deltatime );
+    renderTurboSound( Vehicle, Deltatime );
+    renderClutchSound( Vehicle );
+    renderRetarderSound( Vehicle );
+    renderTractionMotorSounds( Vehicle, Deltatime );
+    renderMotorBlowerSounds( Vehicle );
+    renderInverterSound( Vehicle );
+    renderFanSounds( Vehicle );
+    renderRelaySounds( Vehicle );
+    renderTransmissionSound( Vehicle );
+}
+
+// the sounds of the oil, fuel and water pumps and of the water heater
+void
+TDynamicObject::powertrain_sounds::renderPumpSounds( TMoverParameters const &Vehicle ) {
 
     // oil pump
     if( true == Vehicle.OilPump.is_active ) {
@@ -953,6 +1088,12 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
     else {
         water_heater.stop();
     }
+}
+
+// the sounds of the engine and the main circuit being switched on or off
+void
+TDynamicObject::powertrain_sounds::renderIgnitionSounds( TMoverParameters const &Vehicle ) {
+
     // engine sounds
     // ignition
     if( engine_state_last != Vehicle.Mains ) {
@@ -985,6 +1126,15 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
         }
         engine_state_last = Vehicle.Mains;
     }
+}
+
+// the sounds of the running engine, of its revving and of the fake engine, and the smoothed engine volume
+void
+TDynamicObject::powertrain_sounds::renderEngineSounds( TMoverParameters const &Vehicle, double const Deltatime ) {
+
+    double frequency { 1.0 };
+    double volume { 0.0 };
+
     // main engine sound
     if( true == Vehicle.Mains ) {
 
@@ -1104,6 +1254,13 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
     if( engine_volume < 0.05 ) {
         engine.stop();
     }
+}
+
+// the sound of the turbocharger
+void
+TDynamicObject::powertrain_sounds::renderTurboSound( TMoverParameters const &Vehicle, double const Deltatime ) {
+
+    double volume { 0.0 };
 
     // youBy - przenioslem, bo diesel tez moze miec turbo
     if( Vehicle.TurboTest > 0 ) {
@@ -1132,6 +1289,14 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
             engine_turbo.stop();
         }
     }
+}
+
+// the sound of the slipping clutch
+void
+TDynamicObject::powertrain_sounds::renderClutchSound( TMoverParameters const &Vehicle ) {
+
+    double frequency { 1.0 };
+    double volume { 0.0 };
 
     if( Vehicle.diesel.clutchPressure > 0.1 ) {
         if( std::abs( Vehicle.diesel.clutchSlip ) > 0.2 ) {
@@ -1151,6 +1316,11 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
     else {
         rsEngageSlippery.stop();
     }
+}
+
+// the sound of the retarder
+void
+TDynamicObject::powertrain_sounds::renderRetarderSound( TMoverParameters const &Vehicle ) {
 
 	if (Vehicle.retarder.present) {
 		float speed = std::abs(Vehicle.retarder.revolutions);
@@ -1166,6 +1336,14 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
 			retarder.stop();
 		}
 	}
+}
+
+// the sounds of the traction motors, the generic ones and the inverter-specific ones
+void
+TDynamicObject::powertrain_sounds::renderTractionMotorSounds( TMoverParameters const &Vehicle, double const Deltatime ) {
+
+    double frequency { 1.0 };
+    double volume { 0.0 };
 
     // motor sounds
     volume = 0.0;
@@ -1279,6 +1457,12 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
             }
         }
     }
+}
+
+// the sounds of the motor blowers, each matched with the blower at its end of the vehicle
+void
+TDynamicObject::powertrain_sounds::renderMotorBlowerSounds( TMoverParameters const &Vehicle ) {
+
     // motor blowers
     if( false == motorblowers.empty() ) {
         for( auto &blowersound : motorblowers ) {
@@ -1301,6 +1485,14 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
             }
         }
     }
+}
+
+// the sound of the inverter
+void
+TDynamicObject::powertrain_sounds::renderInverterSound( TMoverParameters const &Vehicle ) {
+
+    double volume { 0.0 };
+
     // inverter sounds
     if( Vehicle.EngineType == TEngineType::ElectricInductionMotor ) {
         if( Vehicle.inductionMotor.inverterFrequency > 0.001 ) {
@@ -1316,6 +1508,12 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
             inverter.stop();
         }
     }
+}
+
+// the sounds of the ventilator and of the radiator fans
+void
+TDynamicObject::powertrain_sounds::renderFanSounds( TMoverParameters const &Vehicle ) {
+
     // ventillator sounds
     if( Vehicle.RventRot > 0.1 ) {
 
@@ -1356,6 +1554,11 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
             radiator_fan_aux.stop();
         }
     }
+}
+
+// the sounds of the relays, set in the sound flags of the vehicle
+void
+TDynamicObject::powertrain_sounds::renderRelaySounds( TMoverParameters const &Vehicle ) {
 
     // relay sounds
     auto const soundflags { Vehicle.SoundFlag };
@@ -1401,6 +1604,11 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
                 .play();
         }
     }
+}
+
+// the sound of the transmission
+void
+TDynamicObject::powertrain_sounds::renderTransmissionSound( TMoverParameters const &Vehicle ) {
 
     if( Vehicle.Vel > 0.1 ) {
         transmission

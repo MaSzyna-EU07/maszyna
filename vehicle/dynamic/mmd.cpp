@@ -112,6 +112,28 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
 		parser.getTokens(); parser >> token;
 
 		if( token == "models:" ) {
+            loadModelsSection( parser, token, asAnimName, asFileName, ReplacableSkin );
+        } // models
+
+		else if( token == "sounds:" ) {
+            loadSoundsSection( parser, token );
+        } // sounds:
+
+        else if( token == "locations:" ) {
+            loadLocationsSection( parser, token );
+        } // locations:
+
+        else if( token == "internaldata:" ) {
+            loadInternalDataSection( parser, token );
+        } // internaldata:
+
+	} while( token != "" );
+
+    finishLoadingMMediaFile( asFileName, ReplacableSkin );
+}
+
+// the models: section of the .mmd file: the 3d models of the vehicle and the submodels of its animations
+void TDynamicObject::loadModelsSection( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName, std::string const &ReplacableSkin ) {
 			// modele i podmodele
             m_materialdata.multi_textures = 0; // czy jest wiele tekstur wymiennych?
 			parser.getTokens();
@@ -146,6 +168,37 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
 				token = "";
 				parser.getTokens(); parser >> token;
 
+				loadModelsKeyword( parser, token, asAnimName, asFileName );
+
+			} while( token != ""
+	              && token != "endmodels" );
+
+            if( false == MoverParameters->LoadAttributes.empty() ) {
+                // Ra: tu wczytywanie modelu ładunku jest w porządku
+
+                // bieżąca ścieżka do tekstur to dynamic/...
+                Global.asCurrentTexturePath = asBaseDir;
+
+                mdLoad = LoadMMediaFile_mdload( MoverParameters->LoadType.name );
+
+                // z powrotem defaultowa sciezka do tekstur
+                Global.asCurrentTexturePath = std::string( paths::textures );
+            }
+}
+
+// a keyword of the models: section, read by the first group of keywords that knows it
+void TDynamicObject::loadModelsKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
+    if( loadModelsGeneralKeyword( parser, token, asAnimName ) ) { return; }
+    if( loadModelsWheelKeyword( parser, token, asAnimName ) ) { return; }
+    if( loadModelsPantographLowerKeyword( parser, token, asAnimName, asFileName ) ) { return; }
+    if( loadModelsPantographUpperKeyword( parser, token, asAnimName, asFileName ) ) { return; }
+    if( loadModelsLinkageKeyword( parser, token, asAnimName, asFileName ) ) { return; }
+    if( loadModelsDoorKeyword( parser, token, asAnimName, asFileName ) ) { return; }
+    loadModelsMirrorWiperKeyword( parser, token, asAnimName );
+}
+
+// the animation counts, the other models, the loads and the knobs in the models: section; false when the token is none of them
+bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &token, std::string &asAnimName ) {
 				if( token == "animations:" ) {
 					// Ra: ustawienie ilości poszczególnych animacji - musi być jako pierwsze, inaczej ilości będą domyślne
 /*
@@ -267,8 +320,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     smLoadMode = GetSubmodelFromName( mdModel, asAnimName );
                     // jeszcze wczytać kąty obrotu dla poszczególnych ustawień
                 }
+                else {
+                    return false;
+                }
+                return true;
+}
 
-                else if (token == "animwheelprefix:") {
+// the wheels in the models: section; false when the token is another one
+bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token, std::string &asAnimName ) {
+                if (token == "animwheelprefix:") {
 					// prefiks kręcących się kół
                     int i, k, m;
 					unsigned int j;
@@ -325,7 +385,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                 //  }
                 // }
 
-				else if( token == "animpantprefix:" ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the lower arms of the pantographs in the models: section; false when the token is none of them
+bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
+				if( token == "animpantprefix:" ) {
                  // Ra: pantografy po nowemu mają literki i numerki
                 }
                 // Pantografy - Winger 160204
@@ -445,7 +513,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     }
                 }
 
-				else if( token == "animpantrg1prefix:" ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the upper arms and the shoes of the pantographs and their factors in the models: section; false when the token is none of them
+bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
+				if( token == "animpantrg1prefix:" ) {
                  // prefiks ramion górnych 1
 					parser.getTokens(); parser >> token;
                     if( pants ) {
@@ -563,7 +639,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     }
                 }
 
-                else if (token == "animpistonprefix:") {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the pistons, the rods, the pendulums and the slotted levers in the models: section; false when the token is none of them
+bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
+                if (token == "animpistonprefix:") {
 					// prefiks tłoczysk - na razie uzywamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
 					for( int i = 1; i <= 2; ++i )
@@ -675,7 +759,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     }
                 }
 
-				else if( token == "animdoorprefix:" ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the doors and the door steps in the models: section; false when the token is none of them
+bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
+				if( token == "animdoorprefix:" ) {
                     // nazwa animowanych drzwi
 					int i, j;
 					parser.getTokens(1, false); parser >> token;
@@ -765,7 +857,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     }
                 }
 
-                else if( token == "animmirrorprefix:" ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the mirrors and the wipers in the models: section
+void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string &token, std::string &asAnimName ) {
+                if( token == "animmirrorprefix:" ) {
                     // animated mirror submodel name prefix
                     int i, j;
                     parser.getTokens( 1, false ); parser >> token;
@@ -843,29 +943,32 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
 						}
                     }
                 }
+}
 
-			} while( token != ""
-	              && token != "endmodels" );
-
-            if( false == MoverParameters->LoadAttributes.empty() ) {
-                // Ra: tu wczytywanie modelu ładunku jest w porządku
-
-                // bieżąca ścieżka do tekstur to dynamic/...
-                Global.asCurrentTexturePath = asBaseDir;
-
-                mdLoad = LoadMMediaFile_mdload( MoverParameters->LoadType.name );
-
-                // z powrotem defaultowa sciezka do tekstur
-                Global.asCurrentTexturePath = std::string( paths::textures );
-            }
-
-        } // models
-
-		else if( token == "sounds:" ) {
+// the sounds: section of the .mmd file: the sounds of the vehicle
+void TDynamicObject::loadSoundsSection( cParser &parser, std::string &token ) {
 			// dzwieki
 			do {
 				token = "";
 				parser.getTokens(); parser >> token;
+				loadSoundsKeyword( parser, token );
+			} while( token != ""
+				  && token != "endsounds" );
+}
+
+// a keyword of the sounds: section, read by the first group of keywords that knows it
+void TDynamicObject::loadSoundsKeyword( cParser &parser, std::string &token ) {
+    if( loadSoundsEngineKeyword( parser, token ) ) { return; }
+    if( loadSoundsMotorKeyword( parser, token ) ) { return; }
+    if( loadSoundsBrakeKeyword( parser, token ) ) { return; }
+    if( loadSoundsDeviceKeyword( parser, token ) ) { return; }
+    if( loadSoundsDoorKeyword( parser, token ) ) { return; }
+    if( loadSoundsOtherKeyword( parser, token ) ) { return; }
+    loadSoundsAnnouncementKeyword( parser, token );
+}
+
+// the clatter of the wheels and the sounds of the engine and its pumps in the sounds: section; false when the token is none of them
+bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &token ) {
 				if( token == "wheel_clatter:" ){
 					// polozenia osi w/m srodka pojazdu
                     double dSDist;
@@ -932,7 +1035,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     m_powertrainsounds.water_heater.owner( this );
                 }
 
-                else if( token == "tractionmotor:" && MoverParameters->Power > 0 ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the sounds of the traction motors, their blowers, the inverter, the fans and the transmission in the sounds: section; false when the token is none of them
+bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view token ) {
+                if( token == "tractionmotor:" && MoverParameters->Power > 0 ) {
                     // plik z dzwiekiem silnika, mnozniki i ofsety amp. i czest.
                     sound_source motortemplate { sound_placement::external };
                     motortemplate.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
@@ -1057,7 +1168,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     sound.owner( this );
                 }
 
-                else if( token == "brakesound:" ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the sounds of the brakes in the sounds: section; false when the token is none of them
+bool TDynamicObject::loadSoundsBrakeKeyword( cParser &parser, std::string_view token ) {
+                if( token == "brakesound:" ) {
                     // hamowanie zwykle:
                     rsBrake.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency );
                     rsBrake.owner( this );
@@ -1132,7 +1251,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     m_springbrakesounds.release.owner( this );
                 }
 
-				else if( token == "derail:"  ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the sounds of the derailment, the curves, the horns, the pantographs, the compressors and other devices in the sounds: section; false when the token is none of them
+bool TDynamicObject::loadSoundsDeviceKeyword( cParser &parser, std::string_view token ) {
+				if( token == "derail:"  ) {
 					// dzwiek przy wykolejeniu
                     rsDerailment.deserialize( parser, sound_type::single, sound_parameters::range );
                     rsDerailment.owner( this );
@@ -1234,7 +1361,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     sSmallCompressor.owner( this );
                 }
 
-                else if( token == "departuresignal:" ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the sounds of the doors, the door steps and the mirrors in the sounds: section; false when the token is none of them
+bool TDynamicObject::loadSoundsDoorKeyword( cParser &parser, std::string_view token ) {
+                if( token == "departuresignal:" ) {
 					// pliki z sygnalem odjazdu
                     sound_source soundtemplate { sound_placement::general, 25.f };
                     soundtemplate.deserialize( parser, sound_type::multipart, sound_parameters::range );
@@ -1342,7 +1477,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     }
                 }
 
-                else if( token == "unloading:" ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the sounds of the load exchange, the sanders, the releaser and the running noise in the sounds: section; false when the token is none of them
+bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view token ) {
+                if( token == "unloading:" ) {
                     m_exchangesounds.unloading.range( MoverParameters->Dim.L * 0.5f * -1 );
                     m_exchangesounds.unloading.deserialize( parser, sound_type::single );
                     m_exchangesounds.unloading.owner( this );
@@ -1411,7 +1554,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     m_wheelflat.owner( this );
                 }
 
-                else if(token == "announcements:") {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the announcements of the passenger information system in the sounds: section
+void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string &token ) {
+                if(token == "announcements:") {
 					// announcement sounds
                     // content provided as "key: value" pairs together enclosed in "{}"
                     // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
@@ -1474,13 +1625,10 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                         }
                     }
                 }
+}
 
-			} while( token != ""
-				  && token != "endsounds" );
-
-        } // sounds:
-
-        else if( token == "locations:" ) {
+// the locations: section of the .mmd file: the places of the doors, the mirrors, the motors and the bogies for their sounds
+void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token ) {
             do {
                 token = "";
                 parser.getTokens(); parser >> token;
@@ -1592,15 +1740,29 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
 
             } while( token != ""
                   && token != "endlocations" );
+}
 
-        } // locations:
-
-        else if( token == "internaldata:" ) {
+// the internaldata: section of the .mmd file: the cabs, the sounds of the devices, the couplers and the cab
+void TDynamicObject::loadInternalDataSection( cParser &parser, std::string &token ) {
             // dalej nie czytaj
             do {
                 // zbieranie informacji o kabinach
                 token = "";
                 parser.getTokens(); parser >> token;
+                loadInternalDataKeyword( parser, token );
+            } while( token != "" );
+}
+
+// a keyword of the internaldata: section, read by the first group of keywords that knows it
+void TDynamicObject::loadInternalDataKeyword( cParser &parser, std::string &token ) {
+    if( loadInternalDataDeviceKeyword( parser, token ) ) { return; }
+    if( loadInternalDataCouplerKeyword( parser, token ) ) { return; }
+    if( loadInternalDataBufferKeyword( parser, token ) ) { return; }
+    loadInternalDataCabKeyword( parser, token );
+}
+
+// the cab models and the sounds of the engine and its devices in the internaldata: section; false when the token is none of them
+bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string &token ) {
                 if( token == "cab0model:" ) {
                     parser.getTokens(); parser >> token;
                     if( token != "none" ) { iCabs |= 0x2; }
@@ -1701,8 +1863,16 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
 
                     rsSlippery.m_amplitudefactor /= 1 + MoverParameters->Vmax;
                 }
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the sounds of attaching and detaching the couplers and the connections in the internaldata: section; false when the token is none of them
+bool TDynamicObject::loadInternalDataCouplerKeyword( cParser &parser, std::string_view token ) {
                 // coupler sounds
-                else if( token == "couplerattach:" ) {
+                if( token == "couplerattach:" ) {
                     sound_source soundtemplate { sound_placement::external };
                     soundtemplate.deserialize( parser, sound_type::single );
                     soundtemplate.owner( this );
@@ -1809,7 +1979,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                         couplersounds.detach_heating = soundtemplate;
                     }
                 }
-                else if( token == "couplerstretch:" ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the sounds of the stretched couplers, the buffers and the coupler adapters in the internaldata: section; false when the token is none of them
+bool TDynamicObject::loadInternalDataBufferKeyword( cParser &parser, std::string_view token ) {
+                if( token == "couplerstretch:" ) {
                     // coupler stretching
                     sound_source couplerstretch { sound_placement::external };
                     couplerstretch.deserialize( parser, sound_type::single );
@@ -1863,7 +2041,15 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                         couplersounds.dsbAdapterRemove = adapterremove;
                     }
                 }
-                else if( token == "startjolt:" ) {
+                else {
+                    return false;
+                }
+                return true;
+}
+
+// the start jolt, the shaking, the soundproofing, the light and the destination sign of the cab in the internaldata: section
+void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_view token ) {
+                if( token == "startjolt:" ) {
                     // movement start jolt
                     m_startjolt.deserialize( parser, sound_type::single );
                     m_startjolt.owner( this );
@@ -1954,13 +2140,10 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     parser.getTokens();
                     parser >> DestinationSign.background;
                 }
+}
 
-            } while( token != "" );
-
-        } // internaldata:
-
-	} while( token != "" );
-
+// the end of loading the .mmd file: the checks, the destination sign and what the file left out
+void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std::string const &ReplacableSkin ) {
     if( !iAnimations ) {
         // if the animations weren't defined the model is likely to be non-functional. warrants a warning.
         ErrorLog( "Animations tag is missing from the .mmd file \"" + asFileName + "\"" );
@@ -1976,6 +2159,13 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
         DestinationSign.background_sign = draw_script_texture( background, DestinationSign.destination_off );
     }
 
+    assignDefaultMMediaSounds();
+    initMMediaModels();
+    positionMMediaSoundEmitters();
+}
+
+// assigns the default samples to the sound emitters the .mmd file left out
+void TDynamicObject::assignDefaultMMediaSounds() {
     // assign default samples to sound emitters which weren't included in the config file
     if( TestFlag( MoverParameters->CategoryFlag, 1 ) ) {
         // rail vehicles:
@@ -2026,7 +2216,10 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
             rscurve.owner( this );
         }
     }
+}
 
+// initialises the loaded 3d models and restores the default paths
+void TDynamicObject::initMMediaModels() {
     if (mdModel)
         mdModel->Init(); // obrócenie modelu oraz optymalizacja, również zapisanie binarnego
     if (mdLoad)
@@ -2039,7 +2232,10 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
 
     Global.asCurrentTexturePath = paths::textures; // kiedyś uproszczone wnętrze mieszało tekstury nieba
     Global.asCurrentDynamicPath = "";
+}
 
+// places the sound emitters the .mmd file left without a location
+void TDynamicObject::positionMMediaSoundEmitters() {
     // position sound emitters which weren't defined in the config file
     // engine sounds, centre of the vehicle
     auto const enginelocation { glm::vec3 {0.f, MoverParameters->Dim.H * 0.5f, 0.f } };

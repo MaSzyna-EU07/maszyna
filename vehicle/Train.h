@@ -180,6 +180,36 @@ class TTrain {
     float universal_position( int const Index ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
+    // the parts of Update, in the order it calls them (vehicle/cab/update.cpp)
+  private:
+    void updateLineBreakerState( double const Deltatime );
+    void updateTimers( double const Deltatime );
+    void updateDoorAndDirectionStates();
+    void processReceivedCommands();
+    void returnMasterController( double const Deltatime );
+    void updateTachometer( double const Deltatime );
+    void updateVoltagesAndCurrents();
+    void resetUnitStates();
+    void updateUnitStates();
+    void completeUnitStates( int const in );
+    void updateFeedbackGauges() const;
+    void updateConverterOverload( double const Deltatime );
+    void updateSecondUnitGauges();
+    void updateClock();
+    void updateEngineGauges();
+    void updateBasicLamps();
+    void updateCircuitLamps( double const Deltatime );
+    void updateTrainLamps();
+    void turnOffLamps();
+    void updateSecondUnitLamps( bool const lowvoltagepower );
+    void updateMasterControllers( bool const lowvoltagepower );
+    void updateBrakeControllers();
+    void updateCabSwitches( bool const lowvoltagepower );
+    void updateHeatingAndInstrumentLights();
+    void updateButtons();
+    void updateAuxiliaryButtons( bool const lowvoltagepower );
+    void updateCabLightLevels();
+  public:
 	void UpdateDirectionRelays();
 	void SetupDirectionRelays();
 	bool prevBatState = false;

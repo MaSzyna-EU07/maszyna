@@ -50,6 +50,95 @@ http://mozilla.org/MPL/2.0/.
 bool TTrain::Update(double const Deltatime)
 {
 	// train state update
+	updateLineBreakerState(Deltatime);
+	// the switches of the other vehicles in multiple
+	update_remote_linebreakers(Deltatime);
+	updateTimers(Deltatime);
+	updateDoorAndDirectionStates();
+	processReceivedCommands();
+
+	UpdateCab();
+
+	returnMasterController(Deltatime);
+	updateTachometer(Deltatime);
+	updateVoltagesAndCurrents();
+	updateUnitStates();
+	updateFeedbackGauges();
+	updateConverterOverload(Deltatime);
+	auto const lowvoltagepower{mvOccupied->Power24vIsAvailable || mvOccupied->Power110vIsAvailable};
+
+	updateSecondUnitGauges();
+	updateClock();
+
+	Cabine[iCabn].Update(lowvoltagepower); // nowy sposób ustawienia animacji
+	/*
+	    if (ggZbS.SubModel)
+	    {
+	        ggZbS.UpdateValue(mvOccupied->Handle->GetCP());
+	        ggZbS.Update();
+	    }
+	*/
+	// replacement for the above. TODO: move it to a more suitable place
+	m_brakehandlecp = mvOccupied->Handle->GetCP();
+
+	updateEngineGauges();
+	updateBasicLamps();
+
+	if (true == lowvoltagepower)
+	{
+		updateCircuitLamps(Deltatime);
+		updateTrainLamps();
+	}
+	else
+	{
+		turnOffLamps();
+	}
+
+	updateSecondUnitLamps(lowvoltagepower);
+	updateMasterControllers(lowvoltagepower);
+	updateBrakeControllers();
+	updateCabSwitches(lowvoltagepower);
+	updateHeatingAndInstrumentLights();
+	updateButtons();
+	updateAuxiliaryButtons(lowvoltagepower);
+
+	// wyprowadzenie sygnałów dla haslera na PoKeys (zaznaczanie na taśmie)
+	btHaslerBrakes.Turn(mvOccupied->BrakePress > 0.4); // ciśnienie w cylindrach
+	btHaslerCurrent.Turn(mvOccupied->Im != 0.0); // prąd na silnikach
+
+	updateCabLightLevels();
+
+	// anti slip system activation, maintained while the control button is down
+	if (mvOccupied->BrakeSystem != TBrakeSystem::ElectroPneumatic && ggAntiSlipButton.GetDesiredValue() > 0.95)
+	{
+		mvControlled->AntiSlippingBrake();
+	}
+	// screens
+
+	if (!FreeFlyModeFlag && simulation::Train == this) // don't bother if we're outside
+	{
+		update_screens(Deltatime);
+		update_script_screens();
+	}
+
+	// update direction relay
+	if (prevBatState != mvOccupied->Power24vIsAvailable)
+		SetupDirectionRelays();
+	if (prevDirection != mvOccupied->DirActive)
+		UpdateDirectionRelays();
+
+	prevBatState = mvOccupied->Power24vIsAvailable;
+	prevDirection = mvOccupied->DirActive;
+
+	// sounds
+	update_sounds(Deltatime);
+
+	return true; //(DynamicObject->Update(dt));
+} // koniec update
+
+// keeps the state of the line breaker in step with the vehicle and with the buttons that close and open it
+void TTrain::updateLineBreakerState(double const Deltatime)
+{
 	// line breaker:
 	if (m_linebreakerstate == linebreaker::state::open && true == mvControlled->Mains)
 	{
@@ -110,8 +199,11 @@ bool TTrain::Update(double const Deltatime)
 		// try to finalize state change of the line breaker, set the state based on the outcome
 		m_linebreakerstate = mvControlled->MainSwitch(true, mvControlled->MainSwitchRange()) ? linebreaker::state::closed : linebreaker::state::open;
 	}
-	// the switches of the other vehicles in multiple
-	update_remote_linebreakers(Deltatime);
+}
+
+// counts down the door permit, the train length measurement and the battery timers
+void TTrain::updateTimers(double const Deltatime)
+{
 	// door permits
 	for (auto idx = 0; idx < 2; ++idx)
 	{
@@ -142,7 +234,11 @@ bool TTrain::Update(double const Deltatime)
 		if (fBatteryTimer < 0.f)
 			fBatteryTimer = -1.f;
 	}
+}
 
+// sets the helper flags of the open doors, the door permits and the direction of travel
+void TTrain::updateDoorAndDirectionStates()
+{
 	// helper variables
 	if (DynamicObject->Mechanik != nullptr)
 	{
@@ -160,7 +256,11 @@ bool TTrain::Update(double const Deltatime)
 	m_dirforward = mvControlled->DirActive > 0;
 	m_dirneutral = mvControlled->DirActive == 0;
 	m_dirbackward = mvControlled->DirActive < 0;
+}
 
+// passes the user commands received by the vehicle to their handlers
+void TTrain::processReceivedCommands()
+{
 	// check for received user commands
 	// NOTE: this is a temporary arrangement, for the transition period from old command setup to the new one
 	// eventually commands are going to be retrieved directly by the vehicle, filtered through active control stand
@@ -182,9 +282,11 @@ bool TTrain::Update(double const Deltatime)
 			lookup->second(this, commanddata);
 		}
 	}
+}
 
-	UpdateCab();
-
+// moves the master controller a step towards the actual position of the switch group when the driver leaves it (ET40, EP05, camshaft)
+void TTrain::returnMasterController(double const Deltatime)
+{
 	// nie blokujemy AI
 	if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag && (mvOccupied->TrainType == train_type::et40 || mvOccupied->TrainType == train_type::ep05 || mvOccupied->HasCamshaft))
 	{
@@ -214,7 +316,11 @@ bool TTrain::Update(double const Deltatime)
 			}
 		}
 	}
+}
 
+// sets the speed shown by the tachometer, its jumps and the ticking of the speed recorder
+void TTrain::updateTachometer(double const Deltatime)
+{
 	// McZapkie: predkosc wyswietlana na tachometrze brana jest z obrotow kol
 	auto const maxtacho{3.0};
 
@@ -247,7 +353,11 @@ bool TTrain::Update(double const Deltatime)
 		// schodz powoli - niektore haslery to ze 4 sekundy potrafia stukac
 		fTachoCount = static_cast<float>(std::max(0.0, fTachoCount - Deltatime * 0.66));
 	}
+}
 
+// sets the high voltage and the currents shown in the cab, of the controlled vehicle or of the second unit
+void TTrain::updateVoltagesAndCurrents()
+{
 	// Ra 2014-09: napięcia i prądy muszą być ustalone najpierw, bo wysyłane są ewentualnie na PoKeys
 	if (mvControlled->EngineType != TEngineType::DieselElectric && mvControlled->EngineType != TEngineType::ElectricInductionMotor)
 	{ // Ra 2014-09: czy taki rozdzia? ma sens?
@@ -283,15 +393,11 @@ bool TTrain::Update(double const Deltatime)
 		fHCurrent[2] = static_cast<float>(mvControlled->ShowCurrent(2));
 		fHCurrent[3] = static_cast<float>(mvControlled->ShowCurrent(3));
 	}
+}
 
-	bool kier = DynamicObject->DirectionGet() * mvOccupied->CabOccupied > 0;
-	TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
-	int in = 0;
-	fEIMParams[0][6] = 0;
-	iCarNo = 0;
-	iPowerNo = 0;
-	iUnitNo = 1;
-
+// clears the states of the units in multiple before they are read again
+void TTrain::resetUnitStates()
+{
 	for (int i = 0; i < 8; i++)
 	{
 		bMains[i] = false;
@@ -308,6 +414,20 @@ bool TTrain::Update(double const Deltatime)
 		bHeat[i] = false;
 	}
 	bCompressors.clear();
+}
+
+// reads the states of the vehicles and the units in multiple, from the cab along the control coupling
+void TTrain::updateUnitStates()
+{
+	bool kier = DynamicObject->DirectionGet() * mvOccupied->CabOccupied > 0;
+	TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
+	int in = 0;
+	fEIMParams[0][6] = 0;
+	iCarNo = 0;
+	iPowerNo = 0;
+	iUnitNo = 1;
+
+	resetUnitStates();
 	for (int i = 0; i < 20; i++)
 	{
 		if (p)
@@ -421,6 +541,12 @@ bool TTrain::Update(double const Deltatime)
 		}
 	}
 
+	completeUnitStates(in);
+}
+
+// sets the induction motor values of the whole train and clears the slots of the units after the first in ones
+void TTrain::completeUnitStates(int const in)
+{
 	//        if (mvControlled == mvOccupied)
 	//            fEIMParams[0][3] = mvControlled->inductionMotor.state.forceDemand; // procent zadany
 	//        else
@@ -444,6 +570,11 @@ bool TTrain::Update(double const Deltatime)
 			fDieselParams[1 + i][j] = 0;
 		}
 	}
+}
+
+// sets the gauges of the PoKeys desk from the state of the cab
+void TTrain::updateFeedbackGauges() const
+{
 #ifdef _WIN32
 	if (Global.iFeedbackMode == 4)
 	{
@@ -464,6 +595,11 @@ bool TTrain::Update(double const Deltatime)
 		Console::ValueSet(6, fTachoVelocity);
 	}
 #endif
+}
+
+// trips the converter overload relay when the compressor starts too soon after the converter, in the vehicles driven by hand
+void TTrain::updateConverterOverload(double const Deltatime)
+{
 	//------------------
 	// hunter-261211: nadmiarowy przetwornicy i ogrzewania
 	// Ra 15-01: to musi stąd wylecieć - zależności nie mogą być w kabinie
@@ -490,8 +626,11 @@ bool TTrain::Update(double const Deltatime)
 	else
 		fConverterTimer = 0;
 	//------------------
-	auto const lowvoltagepower{mvOccupied->Power24vIsAvailable || mvOccupied->Power110vIsAvailable};
+}
 
+// sets the current, the water temperature and the oil pressure gauges of the second unit
+void TTrain::updateSecondUnitGauges()
+{
 	// youBy - prad w drugim czlonie: galaz lub calosc
 	{
 		TDynamicObject const *tmp{nullptr};
@@ -533,6 +672,11 @@ bool TTrain::Update(double const Deltatime)
 			}
 		}
 	}
+}
+
+// sets the hands of the cab clock
+void TTrain::updateClock()
+{
 	// McZapkie-300302: zegarek
 	if (ggClockMInd.SubModel)
 	{
@@ -543,18 +687,11 @@ bool TTrain::Update(double const Deltatime)
 		ggClockHInd.UpdateValue(static_cast<float>(simulation::Time.data().wHour + simulation::Time.data().wMinute / 60.0));
 		ggClockHInd.Update();
 	}
+}
 
-	Cabine[iCabn].Update(lowvoltagepower); // nowy sposób ustawienia animacji
-	/*
-	    if (ggZbS.SubModel)
-	    {
-	        ggZbS.UpdateValue(mvOccupied->Handle->GetCP());
-	        ggZbS.Update();
-	    }
-	*/
-	// replacement for the above. TODO: move it to a more suitable place
-	m_brakehandlecp = mvOccupied->Handle->GetCP();
-
+// sets the gauges of the motor and the low voltage, and the gauges and the ignition key of a diesel engine
+void TTrain::updateEngineGauges()
+{
 	// youBy - napiecie na silnikach
 	if (ggEngineVoltage.SubModel)
 	{
@@ -618,7 +755,11 @@ bool TTrain::Update(double const Deltatime)
 		}
 		ggIgnitionKey.Update();
 	}
+}
 
+// sets the lamps of the wheel slip, the compressors, the dynamic brake permit and the active cab
+void TTrain::updateBasicLamps()
+{
 	if (mvControlled->SlippingWheels)
 	{
 		// Ra 2014-12: lokomotywy 181/182 dostają SlippingWheels po zahamowaniu powyżej 2.85 bara i buczały
@@ -660,281 +801,292 @@ bool TTrain::Update(double const Deltatime)
 		btAKLVents.Turn(true);
 	else
 		btAKLVents.Turn(false);
+}
 
-	if (true == lowvoltagepower)
+// sets the lamps of the vigilance, the line breaker, the converter, the circuits and the controllers, with the low voltage on
+void TTrain::updateCircuitLamps(double const Deltatime)
+{
+	// McZapkie-141102: SHP i czuwak, TODO: sygnalizacja kabinowa
+	if (mvOccupied->SecuritySystem.is_vigilance_blinking())
 	{
-		// McZapkie-141102: SHP i czuwak, TODO: sygnalizacja kabinowa
-		if (mvOccupied->SecuritySystem.is_vigilance_blinking())
-		{
-			if (fBlinkTimer > fCzuwakBlink)
-				fBlinkTimer = -fCzuwakBlink;
-			else
-				fBlinkTimer += Deltatime;
-
-			btLampkaCzuwaka.Turn(fBlinkTimer > 0);
-		}
+		if (fBlinkTimer > fCzuwakBlink)
+			fBlinkTimer = -fCzuwakBlink;
 		else
+			fBlinkTimer += Deltatime;
+
+		btLampkaCzuwaka.Turn(fBlinkTimer > 0);
+	}
+	else
+	{
+		fBlinkTimer = 0.0;
+		btLampkaCzuwaka.Turn(false);
+	}
+
+	btLampkaSHP.Turn(mvOccupied->SecuritySystem.is_cabsignal_blinking());
+	btLampkaCzuwakaSHP.Turn(btLampkaSHP.GetValue() || btLampkaCzuwaka.GetValue());
+
+	btLampkaWylSzybki.Turn(m_linebreakerstate == linebreaker::state::closing || mvControlled->Mains);
+	btLampkaWylSzybkiOff.Turn(m_linebreakerstate != linebreaker::state::closing && !mvControlled->Mains);
+	btLampkaMainBreakerReady.Turn(mvControlled->MainsInitTimeCountdown <= 0.0 && m_linebreakerstate != linebreaker::state::closing && !mvControlled->Mains);
+	btLampkaMainBreakerBlinkingIfReady.Turn(m_linebreakerstate == linebreaker::state::closing || mvControlled->Mains || mvControlled->MainsInitTimeCountdown < 0.0 && simulation::Time.data().wMilliseconds > 500);
+
+	btLampkaPrzetw.Turn(mvOccupied->Power110vIsAvailable);
+	btLampkaPrzetwOff.Turn(!mvOccupied->Power110vIsAvailable);
+	btLampkaPrzetwAOff.Turn(!mvControlled->ConverterFlag);
+	btLampkaNadmPrzetw.Turn(Dynamic()->Mechanik ? Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : mvControlled->ConvOvldFlag);
+
+	btLampkaOpory.Turn(mvControlled->StLinFlag && mvControlled->ResistorsFlagCheck());
+	btLampkaBezoporowa.Turn(mvControlled->ResistorsFlagCheck() || mvControlled->MainCtrlActualPos == 0); // do EU04
+	btLampkaStyczn.Turn(mvControlled->LineContactorsLampLit()); // mozna prowadzic rozruch
+	btLampkaPrzekRozn.Turn(!mvControlled->GroundRelay && mvControlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
+	btLampkaNadmSil.Turn(mvControlled->FuseFlagCheck() && mvControlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
+	btLampkaUkrotnienie.Turn(mvControlled->Couplers[mvControlled->CabOccupied == 1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control));
+	btLampkaHamPosp.Turn(TestFlag(mvOccupied->Hamulec->GetBrakeStatus(), 1)); // lampka drugiego stopnia hamowania
+	// TODO: youBy wyciągnąć flagę wysokiego stopnia
+	btLampkaNadmWent.Turn(mvControlled->RventRot < 5.0 && mvControlled->ResistorsFlagCheck()); // hunter-121211: lampka zanikowo-pradowego wentylatorow
+	btLampkaWysRozr.Turn(mvControlled->Imax >= mvControlled->ImaxHi);
+
+	btLampkaNapNastHam.Turn(mvControlled->DirActive != 0); // napiecie na nastawniku hamulcowym
+	btLampkaSprezarka.Turn(mvControlled->CompressorFlag); // mutopsitka dziala
+	btLampkaSprezarkaOff.Turn(!mvControlled->CompressorFlag);
+	btLampkaFuelPumpOff.Turn(!mvControlled->FuelPump.is_active);
+	btLampkaOilPump.Turn(mvControlled->OilPump.is_active); // pre-lubrication pump, goes off once the engine is started
+
+	// boczniki
+	// Ra: w SU45 boczniki wchodzą na ScndCtrlPos, a nie na ScndCtrlActualPos
+	// - pokićkał ktoś?
+	int scp = mvControlled->RList[mvControlled->MainCtrlPos].ScndAct;
+	scp = scp == 255 ? 0 : scp; // Ra: whatta hella is this?
+	btLampkaBoczniki.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlActualPos > 0 || scp > 0);
+	btLampkaBocznik1.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlPos > 0 || mvControlled->ScndCtrlActualPos > 0 || scp > 0);
+	btLampkaBocznik2.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlPos > 1 || mvControlled->ScndCtrlActualPos > 1 || scp > 1);
+	btLampkaBocznik3.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlPos > 2 || mvControlled->ScndCtrlActualPos > 2 || scp > 2);
+	btLampkaBocznik4.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlPos > 3 || mvControlled->ScndCtrlActualPos > 3 || scp > 3);
+
+	// biegi dla motoraka
+	btLampkaGear1.Turn(mvControlled->ScndCtrlActualPos == 1 && mvControlled->diesel.clutchState > 0); // bieg 1
+	btLampkaGear2.Turn(mvControlled->ScndCtrlActualPos == 2 && mvControlled->diesel.clutchState > 0); // bieg 2
+	btLampkaHydroLockup.Turn(mvControlled->torqueConverter.lockedUp); // zblokowanie skrzyni z silnikiem
+
+	if (mvControlled->Signalling == true)
+	{
+		if (mvOccupied->BrakePress >= 1.45f)
 		{
-			fBlinkTimer = 0.0;
-			btLampkaCzuwaka.Turn(false);
+			btLampkaHamowanie1zes.Turn(true);
 		}
-
-		btLampkaSHP.Turn(mvOccupied->SecuritySystem.is_cabsignal_blinking());
-		btLampkaCzuwakaSHP.Turn(btLampkaSHP.GetValue() || btLampkaCzuwaka.GetValue());
-
-		btLampkaWylSzybki.Turn(m_linebreakerstate == linebreaker::state::closing || mvControlled->Mains);
-		btLampkaWylSzybkiOff.Turn(m_linebreakerstate != linebreaker::state::closing && !mvControlled->Mains);
-		btLampkaMainBreakerReady.Turn(mvControlled->MainsInitTimeCountdown <= 0.0 && m_linebreakerstate != linebreaker::state::closing && !mvControlled->Mains);
-		btLampkaMainBreakerBlinkingIfReady.Turn(m_linebreakerstate == linebreaker::state::closing || mvControlled->Mains || mvControlled->MainsInitTimeCountdown < 0.0 && simulation::Time.data().wMilliseconds > 500);
-
-		btLampkaPrzetw.Turn(mvOccupied->Power110vIsAvailable);
-		btLampkaPrzetwOff.Turn(!mvOccupied->Power110vIsAvailable);
-		btLampkaPrzetwAOff.Turn(!mvControlled->ConverterFlag);
-		btLampkaNadmPrzetw.Turn(Dynamic()->Mechanik ? Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : mvControlled->ConvOvldFlag);
-
-		btLampkaOpory.Turn(mvControlled->StLinFlag && mvControlled->ResistorsFlagCheck());
-		btLampkaBezoporowa.Turn(mvControlled->ResistorsFlagCheck() || mvControlled->MainCtrlActualPos == 0); // do EU04
-		btLampkaStyczn.Turn(mvControlled->LineContactorsLampLit()); // mozna prowadzic rozruch
-		btLampkaPrzekRozn.Turn(!mvControlled->GroundRelay && mvControlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
-		btLampkaNadmSil.Turn(mvControlled->FuseFlagCheck() && mvControlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
-		btLampkaUkrotnienie.Turn(mvControlled->Couplers[mvControlled->CabOccupied == 1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control));
-		btLampkaHamPosp.Turn(TestFlag(mvOccupied->Hamulec->GetBrakeStatus(), 1)); // lampka drugiego stopnia hamowania
-		// TODO: youBy wyciągnąć flagę wysokiego stopnia
-		btLampkaNadmWent.Turn(mvControlled->RventRot < 5.0 && mvControlled->ResistorsFlagCheck()); // hunter-121211: lampka zanikowo-pradowego wentylatorow
-		btLampkaWysRozr.Turn(mvControlled->Imax >= mvControlled->ImaxHi);
-
-		btLampkaNapNastHam.Turn(mvControlled->DirActive != 0); // napiecie na nastawniku hamulcowym
-		btLampkaSprezarka.Turn(mvControlled->CompressorFlag); // mutopsitka dziala
-		btLampkaSprezarkaOff.Turn(!mvControlled->CompressorFlag);
-		btLampkaFuelPumpOff.Turn(!mvControlled->FuelPump.is_active);
-		btLampkaOilPump.Turn(mvControlled->OilPump.is_active); // pre-lubrication pump, goes off once the engine is started
-
-		// boczniki
-		// Ra: w SU45 boczniki wchodzą na ScndCtrlPos, a nie na ScndCtrlActualPos
-		// - pokićkał ktoś?
-		int scp = mvControlled->RList[mvControlled->MainCtrlPos].ScndAct;
-		scp = scp == 255 ? 0 : scp; // Ra: whatta hella is this?
-		btLampkaBoczniki.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlActualPos > 0 || scp > 0);
-		btLampkaBocznik1.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlPos > 0 || mvControlled->ScndCtrlActualPos > 0 || scp > 0);
-		btLampkaBocznik2.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlPos > 1 || mvControlled->ScndCtrlActualPos > 1 || scp > 1);
-		btLampkaBocznik3.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlPos > 2 || mvControlled->ScndCtrlActualPos > 2 || scp > 2);
-		btLampkaBocznik4.Turn(!mvControlled->DelayCtrlFlag && mvControlled->ScndCtrlPos > 3 || mvControlled->ScndCtrlActualPos > 3 || scp > 3);
-
-		// biegi dla motoraka
-		btLampkaGear1.Turn(mvControlled->ScndCtrlActualPos == 1 && mvControlled->diesel.clutchState > 0); // bieg 1
-		btLampkaGear2.Turn(mvControlled->ScndCtrlActualPos == 2 && mvControlled->diesel.clutchState > 0); // bieg 2
-		btLampkaHydroLockup.Turn(mvControlled->torqueConverter.lockedUp); // zblokowanie skrzyni z silnikiem
-
-		if (mvControlled->Signalling == true)
-		{
-			if (mvOccupied->BrakePress >= 1.45f)
-			{
-				btLampkaHamowanie1zes.Turn(true);
-			}
-			if (mvControlled->BrakePress < 0.75f)
-			{
-				btLampkaHamowanie1zes.Turn(false);
-			}
-		}
-		else
+		if (mvControlled->BrakePress < 0.75f)
 		{
 			btLampkaHamowanie1zes.Turn(false);
-		}
-
-		switch (mvControlled->TrainType)
-		{
-		// zależnie od typu lokomotywy
-		case train_type::emu:
-		{
-			btLampkaHamienie.Turn(mvControlled->BrakePress >= 0.2 && mvControlled->Signalling);
-			break;
-		}
-		case train_type::et41:
-		{
-			// odhamowanie drugiego członu
-			if (mvSecond)
-			{
-				// bo może komuś przyjść do głowy jeżdżenie jednym członem
-				btLampkaHamienie.Turn(mvSecond->BrakePress < 0.4);
-			}
-			break;
-		}
-		default:
-		{
-			btLampkaHamienie.Turn(mvOccupied->BrakePress >= 0.1 || mvControlled->DynamicBrakeFlag);
-			btLampkaBrakingOff.Turn(mvOccupied->BrakePress < 0.1 && !mvControlled->DynamicBrakeFlag);
-			break;
-		}
-		}
-		// KURS90
-		btLampkaMaxSila.Turn(abs(mvControlled->Im) >= 350);
-		btLampkaPrzekrMaxSila.Turn(abs(mvControlled->Im) >= 450);
-		btLampkaRadio.Turn(mvOccupied->Radio && mvOccupied->RadioFuse);
-		btLampkaRadioMessage.Turn(radio_message_played);
-		btLampkaRadioStop.Turn(mvOccupied->Radio && mvOccupied->RadioFuse && mvOccupied->RadioStopFlag);
-		btLampkaHamulecReczny.Turn(mvOccupied->ManualBrakePos > 0);
-		// NBMX wrzesien 2003 - drzwi oraz sygnał odjazdu
-		if (DynamicObject->Mechanik != nullptr)
-		{
-			btLampkaDoorLeft.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]);
-			btLampkaDoorRight.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]);
-		}
-		if (DynamicObject->Mechanik != nullptr)
-		{
-			// with DoorClosureSignal in the definition of the cab's vehicle, the door closure signalling (SOD) of the whole
-			// consist: lit with all doors closed and locked, blinking with them closed but released, dark with a door open.
-			// without it, the lock of the vehicle's own doors, as before
-			btLampkaBlokadaDrzwi.Turn(mvOccupied->door_closure_lamp_lit(DynamicObject->Mechanik->DoorClosure, simulation::Time.data().wSecond % 2 < 1));
-		}
-		else
-		{
-			btLampkaBlokadaDrzwi.Turn(mvOccupied->Doors.is_locked);
-		}
-		btLampkaDoorLockOff.Turn(false == mvOccupied->Doors.lock_enabled);
-		btLampkaDepartureSignal.Turn(mvControlled->DepartureSignal);
-		btLampkaNapNastHam.Turn(mvControlled->DirActive != 0 && mvOccupied->EpFuse); // napiecie na nastawniku hamulcowym
-
-		// Wylaczanie lampek kierunku gdy jedziemy
-		// Feature uruchamiany z fiz z sekcji Ctrl. wpisem HideDirStatusWhenMoving=Yes (domyslnie No)
-		if (mvOccupied->HideDirStatusWhenMoving && // Czy ta funkcja jest w ogole wlaczona
-		    mvOccupied->Vel > mvOccupied->HideDirStatusSpeed) // Uzaleznienie od predkosci
-		{
-			btLampkaForward.Turn(false);
-			btLampkaBackward.Turn(false);
-			btLampkaNeutral.Turn(false);
-		}
-		else
-		{
-			btLampkaForward.Turn(mvControlled->DirActive > 0); // jazda do przodu
-			btLampkaBackward.Turn(mvControlled->DirActive < 0); // jazda do tyłu
-			btLampkaNeutral.Turn(mvControlled->DirActive == 0); // kierunek neutral
-		}
-
-		btLampkaED.Turn(mvControlled->DynamicBrakeFlag); // hamulec ED
-		btLampkaBrakeProfileG.Turn(TestFlag(mvOccupied->BrakeDelayFlag, bdelay_G));
-		btLampkaBrakeProfileP.Turn(TestFlag(mvOccupied->BrakeDelayFlag, bdelay_P));
-		btLampkaBrakeProfileR.Turn(TestFlag(mvOccupied->BrakeDelayFlag, bdelay_R));
-		btLampkaSpringBrakeActive.Turn(mvOccupied->SpringBrake.IsActive);
-		btLampkaSpringBrakeInactive.Turn(!mvOccupied->SpringBrake.IsActive);
-		// light indicators
-		// NOTE: sides are hardcoded to deal with setups where single cab is equipped with all indicators
-		btLampkaUpperLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::headlight_upper) != 0);
-		btLampkaLeftLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::headlight_left) != 0);
-		btLampkaRightLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::headlight_right) != 0);
-		btLampkaLeftEndLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::redmarker_left) != 0);
-		btLampkaRightEndLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::redmarker_right) != 0);
-		btLampkaRearUpperLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::headlight_upper) != 0);
-		btLampkaRearLeftLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::headlight_left) != 0);
-		btLampkaRearRightLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::headlight_right) != 0);
-		btLampkaRearLeftEndLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::redmarker_left) != 0);
-		btLampkaRearRightEndLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::redmarker_right) != 0);
-		// others
-		btLampkaMalfunction.Turn(mvControlled->diesel.heat.PA);
-		// overheat indicator lamps
-		btLampkaOilOverheat.Turn(mvControlled->diesel.heat.oil.is_hot);
-		btLampkaWaterOverheat.Turn(mvControlled->diesel.heat.water.is_hot);
-		btLampkaWaterAuxOverheat.Turn(mvControlled->diesel.heat.water_aux.is_hot);
-		btLampkaEngineOverheat.Turn(mvControlled->diesel.heat.engine_is_hot);
-		btLampkaMotorBlowers.Turn(mvControlled->MotorBlowers[VehicleEnd::front].is_active && mvControlled->MotorBlowers[VehicleEnd::rear].is_active);
-		btLampkaCoolingFans.Turn(mvControlled->RventRot > 1.0);
-		btLampkaLouvresClosed.Turn(mvControlled->LouvresClosed());
-		btLampkaTempomat.Turn(mvOccupied->SpeedCtrlUnit.IsActive);
-		btLampkaDistanceCounter.Turn(m_distancecounter >= 0.f);
-		// universal devices state indicators
-		for (auto idx = 0; idx < btUniversals.size(); ++idx)
-		{
-			btUniversals[idx].Turn(ggUniversals[idx].GetValue() > 0.5);
 		}
 	}
 	else
 	{
-		// wylaczone
-		btLampkaCzuwaka.Turn(false);
-		btLampkaSHP.Turn(false);
-		btLampkaCzuwakaSHP.Turn(false);
-		btLampkaWylSzybki.Turn(false);
-		btLampkaWylSzybkiOff.Turn(false);
-		btLampkaMainBreakerReady.Turn(false);
-		btLampkaMainBreakerBlinkingIfReady.Turn(false);
-		btLampkaWysRozr.Turn(false);
-		btLampkaOpory.Turn(false);
-		btLampkaStyczn.Turn(false);
-		btLampkaPrzekRozn.Turn(false);
-		btLampkaNadmSil.Turn(false);
-		btLampkaUkrotnienie.Turn(false);
-		btLampkaHamPosp.Turn(false);
-		btLampkaBoczniki.Turn(false);
-		btLampkaBocznik1.Turn(false);
-		btLampkaBocznik2.Turn(false);
-		btLampkaBocznik3.Turn(false);
-		btLampkaBocznik4.Turn(false);
-		btLampkaGear1.Turn(false);
-		btLampkaGear2.Turn(false);
-		btLampkaHydroLockup.Turn(false);
-		btLampkaNapNastHam.Turn(false);
-		btLampkaPrzetw.Turn(false);
-		btLampkaPrzetwOff.Turn(false);
-		btLampkaPrzetwAOff.Turn(false);
-		btLampkaNadmPrzetw.Turn(false);
-		btLampkaSprezarka.Turn(false);
-		btLampkaSprezarkaOff.Turn(false);
-		btLampkaFuelPumpOff.Turn(false);
-		btLampkaOilPump.Turn(false);
-		btLampkaBezoporowa.Turn(false);
 		btLampkaHamowanie1zes.Turn(false);
-		btLampkaHamienie.Turn(false);
-		btLampkaBrakingOff.Turn(false);
-		btLampkaBrakeProfileG.Turn(false);
-		btLampkaBrakeProfileP.Turn(false);
-		btLampkaBrakeProfileR.Turn(false);
-		btLampkaSpringBrakeActive.Turn(false);
-		btLampkaSpringBrakeInactive.Turn(false);
-		// overheat indicator lamps off
-		btLampkaOilOverheat.Turn(false);
-		btLampkaWaterOverheat.Turn(false);
-		btLampkaWaterAuxOverheat.Turn(false);
-		btLampkaEngineOverheat.Turn(false);
-		btLampkaMaxSila.Turn(false);
-		btLampkaPrzekrMaxSila.Turn(false);
-		btLampkaRadio.Turn(false);
-		btLampkaRadioMessage.Turn(false);
-		btLampkaRadioStop.Turn(false);
-		btLampkaHamulecReczny.Turn(false);
-		btLampkaDoorLeft.Turn(false);
-		btLampkaDoorRight.Turn(false);
-		btLampkaBlokadaDrzwi.Turn(false);
-		btLampkaDoorLockOff.Turn(false);
-		btLampkaDepartureSignal.Turn(false);
-		btLampkaNapNastHam.Turn(false);
+	}
+}
+
+// sets the lamps of the braking, the radio, the doors, the direction, the lights and the overheating, with the low voltage on
+void TTrain::updateTrainLamps()
+{
+	switch (mvControlled->TrainType)
+	{
+	// zależnie od typu lokomotywy
+	case train_type::emu:
+	{
+		btLampkaHamienie.Turn(mvControlled->BrakePress >= 0.2 && mvControlled->Signalling);
+		break;
+	}
+	case train_type::et41:
+	{
+		// odhamowanie drugiego członu
+		if (mvSecond)
+		{
+			// bo może komuś przyjść do głowy jeżdżenie jednym członem
+			btLampkaHamienie.Turn(mvSecond->BrakePress < 0.4);
+		}
+		break;
+	}
+	default:
+	{
+		btLampkaHamienie.Turn(mvOccupied->BrakePress >= 0.1 || mvControlled->DynamicBrakeFlag);
+		btLampkaBrakingOff.Turn(mvOccupied->BrakePress < 0.1 && !mvControlled->DynamicBrakeFlag);
+		break;
+	}
+	}
+	// KURS90
+	btLampkaMaxSila.Turn(abs(mvControlled->Im) >= 350);
+	btLampkaPrzekrMaxSila.Turn(abs(mvControlled->Im) >= 450);
+	btLampkaRadio.Turn(mvOccupied->Radio && mvOccupied->RadioFuse);
+	btLampkaRadioMessage.Turn(radio_message_played);
+	btLampkaRadioStop.Turn(mvOccupied->Radio && mvOccupied->RadioFuse && mvOccupied->RadioStopFlag);
+	btLampkaHamulecReczny.Turn(mvOccupied->ManualBrakePos > 0);
+	// NBMX wrzesien 2003 - drzwi oraz sygnał odjazdu
+	if (DynamicObject->Mechanik != nullptr)
+	{
+		btLampkaDoorLeft.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]);
+		btLampkaDoorRight.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]);
+	}
+	if (DynamicObject->Mechanik != nullptr)
+	{
+		// with DoorClosureSignal in the definition of the cab's vehicle, the door closure signalling (SOD) of the whole
+		// consist: lit with all doors closed and locked, blinking with them closed but released, dark with a door open.
+		// without it, the lock of the vehicle's own doors, as before
+		btLampkaBlokadaDrzwi.Turn(mvOccupied->door_closure_lamp_lit(DynamicObject->Mechanik->DoorClosure, simulation::Time.data().wSecond % 2 < 1));
+	}
+	else
+	{
+		btLampkaBlokadaDrzwi.Turn(mvOccupied->Doors.is_locked);
+	}
+	btLampkaDoorLockOff.Turn(false == mvOccupied->Doors.lock_enabled);
+	btLampkaDepartureSignal.Turn(mvControlled->DepartureSignal);
+	btLampkaNapNastHam.Turn(mvControlled->DirActive != 0 && mvOccupied->EpFuse); // napiecie na nastawniku hamulcowym
+
+	// Wylaczanie lampek kierunku gdy jedziemy
+	// Feature uruchamiany z fiz z sekcji Ctrl. wpisem HideDirStatusWhenMoving=Yes (domyslnie No)
+	if (mvOccupied->HideDirStatusWhenMoving && // Czy ta funkcja jest w ogole wlaczona
+	    mvOccupied->Vel > mvOccupied->HideDirStatusSpeed) // Uzaleznienie od predkosci
+	{
 		btLampkaForward.Turn(false);
 		btLampkaBackward.Turn(false);
 		btLampkaNeutral.Turn(false);
-		btLampkaED.Turn(false);
-		// light indicators
-		btLampkaUpperLight.Turn(false);
-		btLampkaLeftLight.Turn(false);
-		btLampkaRightLight.Turn(false);
-		btLampkaLeftEndLight.Turn(false);
-		btLampkaRightEndLight.Turn(false);
-		btLampkaRearUpperLight.Turn(false);
-		btLampkaRearLeftLight.Turn(false);
-		btLampkaRearRightLight.Turn(false);
-		btLampkaRearLeftEndLight.Turn(false);
-		btLampkaRearRightEndLight.Turn(false);
-		// others
-		btLampkaMalfunction.Turn(false);
-		btLampkaMotorBlowers.Turn(false);
-		btLampkaCoolingFans.Turn(false);
-		btLampkaLouvresClosed.Turn(false);
-		btLampkaTempomat.Turn(false);
-		btLampkaDistanceCounter.Turn(false);
-		// universal devices state indicators
-		for (auto &universal : btUniversals)
-		{
-			universal.Turn(false);
-		}
+	}
+	else
+	{
+		btLampkaForward.Turn(mvControlled->DirActive > 0); // jazda do przodu
+		btLampkaBackward.Turn(mvControlled->DirActive < 0); // jazda do tyłu
+		btLampkaNeutral.Turn(mvControlled->DirActive == 0); // kierunek neutral
 	}
 
+	btLampkaED.Turn(mvControlled->DynamicBrakeFlag); // hamulec ED
+	btLampkaBrakeProfileG.Turn(TestFlag(mvOccupied->BrakeDelayFlag, bdelay_G));
+	btLampkaBrakeProfileP.Turn(TestFlag(mvOccupied->BrakeDelayFlag, bdelay_P));
+	btLampkaBrakeProfileR.Turn(TestFlag(mvOccupied->BrakeDelayFlag, bdelay_R));
+	btLampkaSpringBrakeActive.Turn(mvOccupied->SpringBrake.IsActive);
+	btLampkaSpringBrakeInactive.Turn(!mvOccupied->SpringBrake.IsActive);
+	// light indicators
+	// NOTE: sides are hardcoded to deal with setups where single cab is equipped with all indicators
+	btLampkaUpperLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::headlight_upper) != 0);
+	btLampkaLeftLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::headlight_left) != 0);
+	btLampkaRightLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::headlight_right) != 0);
+	btLampkaLeftEndLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::redmarker_left) != 0);
+	btLampkaRightEndLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::redmarker_right) != 0);
+	btLampkaRearUpperLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::headlight_upper) != 0);
+	btLampkaRearLeftLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::headlight_left) != 0);
+	btLampkaRearRightLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::headlight_right) != 0);
+	btLampkaRearLeftEndLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::redmarker_left) != 0);
+	btLampkaRearRightEndLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::redmarker_right) != 0);
+	// others
+	btLampkaMalfunction.Turn(mvControlled->diesel.heat.PA);
+	// overheat indicator lamps
+	btLampkaOilOverheat.Turn(mvControlled->diesel.heat.oil.is_hot);
+	btLampkaWaterOverheat.Turn(mvControlled->diesel.heat.water.is_hot);
+	btLampkaWaterAuxOverheat.Turn(mvControlled->diesel.heat.water_aux.is_hot);
+	btLampkaEngineOverheat.Turn(mvControlled->diesel.heat.engine_is_hot);
+	btLampkaMotorBlowers.Turn(mvControlled->MotorBlowers[VehicleEnd::front].is_active && mvControlled->MotorBlowers[VehicleEnd::rear].is_active);
+	btLampkaCoolingFans.Turn(mvControlled->RventRot > 1.0);
+	btLampkaLouvresClosed.Turn(mvControlled->LouvresClosed());
+	btLampkaTempomat.Turn(mvOccupied->SpeedCtrlUnit.IsActive);
+	btLampkaDistanceCounter.Turn(m_distancecounter >= 0.f);
+	// universal devices state indicators
+	for (auto idx = 0; idx < btUniversals.size(); ++idx)
+	{
+		btUniversals[idx].Turn(ggUniversals[idx].GetValue() > 0.5);
+	}
+}
+
+// turns off the lamps of the cab when there's no low voltage
+void TTrain::turnOffLamps()
+{
+	// wylaczone
+	btLampkaCzuwaka.Turn(false);
+	btLampkaSHP.Turn(false);
+	btLampkaCzuwakaSHP.Turn(false);
+	btLampkaWylSzybki.Turn(false);
+	btLampkaWylSzybkiOff.Turn(false);
+	btLampkaMainBreakerReady.Turn(false);
+	btLampkaMainBreakerBlinkingIfReady.Turn(false);
+	btLampkaWysRozr.Turn(false);
+	btLampkaOpory.Turn(false);
+	btLampkaStyczn.Turn(false);
+	btLampkaPrzekRozn.Turn(false);
+	btLampkaNadmSil.Turn(false);
+	btLampkaUkrotnienie.Turn(false);
+	btLampkaHamPosp.Turn(false);
+	btLampkaBoczniki.Turn(false);
+	btLampkaBocznik1.Turn(false);
+	btLampkaBocznik2.Turn(false);
+	btLampkaBocznik3.Turn(false);
+	btLampkaBocznik4.Turn(false);
+	btLampkaGear1.Turn(false);
+	btLampkaGear2.Turn(false);
+	btLampkaHydroLockup.Turn(false);
+	btLampkaNapNastHam.Turn(false);
+	btLampkaPrzetw.Turn(false);
+	btLampkaPrzetwOff.Turn(false);
+	btLampkaPrzetwAOff.Turn(false);
+	btLampkaNadmPrzetw.Turn(false);
+	btLampkaSprezarka.Turn(false);
+	btLampkaSprezarkaOff.Turn(false);
+	btLampkaFuelPumpOff.Turn(false);
+	btLampkaOilPump.Turn(false);
+	btLampkaBezoporowa.Turn(false);
+	btLampkaHamowanie1zes.Turn(false);
+	btLampkaHamienie.Turn(false);
+	btLampkaBrakingOff.Turn(false);
+	btLampkaBrakeProfileG.Turn(false);
+	btLampkaBrakeProfileP.Turn(false);
+	btLampkaBrakeProfileR.Turn(false);
+	btLampkaSpringBrakeActive.Turn(false);
+	btLampkaSpringBrakeInactive.Turn(false);
+	// overheat indicator lamps off
+	btLampkaOilOverheat.Turn(false);
+	btLampkaWaterOverheat.Turn(false);
+	btLampkaWaterAuxOverheat.Turn(false);
+	btLampkaEngineOverheat.Turn(false);
+	btLampkaMaxSila.Turn(false);
+	btLampkaPrzekrMaxSila.Turn(false);
+	btLampkaRadio.Turn(false);
+	btLampkaRadioMessage.Turn(false);
+	btLampkaRadioStop.Turn(false);
+	btLampkaHamulecReczny.Turn(false);
+	btLampkaDoorLeft.Turn(false);
+	btLampkaDoorRight.Turn(false);
+	btLampkaBlokadaDrzwi.Turn(false);
+	btLampkaDoorLockOff.Turn(false);
+	btLampkaDepartureSignal.Turn(false);
+	btLampkaNapNastHam.Turn(false);
+	btLampkaForward.Turn(false);
+	btLampkaBackward.Turn(false);
+	btLampkaNeutral.Turn(false);
+	btLampkaED.Turn(false);
+	// light indicators
+	btLampkaUpperLight.Turn(false);
+	btLampkaLeftLight.Turn(false);
+	btLampkaRightLight.Turn(false);
+	btLampkaLeftEndLight.Turn(false);
+	btLampkaRightEndLight.Turn(false);
+	btLampkaRearUpperLight.Turn(false);
+	btLampkaRearLeftLight.Turn(false);
+	btLampkaRearRightLight.Turn(false);
+	btLampkaRearLeftEndLight.Turn(false);
+	btLampkaRearRightEndLight.Turn(false);
+	// others
+	btLampkaMalfunction.Turn(false);
+	btLampkaMotorBlowers.Turn(false);
+	btLampkaCoolingFans.Turn(false);
+	btLampkaLouvresClosed.Turn(false);
+	btLampkaTempomat.Turn(false);
+	btLampkaDistanceCounter.Turn(false);
+	// universal devices state indicators
+	for (auto &universal : btUniversals)
+	{
+		universal.Turn(false);
+	}
+}
+
+// sets the lamps of the second unit, from the vehicle coupled behind the cab with the control coupling
+void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
+{
 	{ // yB - wskazniki drugiego czlonu
 		TDynamicObject const *tmp{nullptr}; //=mvControlled->mvSecond; //Ra 2014-07: trzeba to jeszcze wyjąć z kabiny...
 		// Ra 2014-07: no nie ma potrzeby szukać tego w każdej klatce
@@ -1018,6 +1170,11 @@ bool TTrain::Update(double const Deltatime)
 			}
 		}
 	}
+}
+
+// sets the master and the secondary controllers, the speed control buttons and the reverser
+void TTrain::updateMasterControllers(bool const lowvoltagepower)
+{
 	// McZapkie-080602: obroty (albo translacje) regulatorow
 	if (ggJointCtrl.SubModel != nullptr)
 	{
@@ -1106,6 +1263,11 @@ bool TTrain::Update(double const Deltatime)
 		}
 		ggDirKey.Update();
 	}
+}
+
+// sets the train brake and the local brake handles, from the PoKeys desk when it drives them
+void TTrain::updateBrakeControllers()
+{
 	if (ggBrakeCtrl.SubModel != nullptr)
 	{
 #ifdef _WIN32
@@ -1168,6 +1330,11 @@ bool TTrain::Update(double const Deltatime)
 		}
 		ggLocalBrake.Update();
 	}
+}
+
+// updates the direction, the brake setting, the door and the compressor switches and buttons
+void TTrain::updateCabSwitches(bool const lowvoltagepower)
+{
 	ggDirForwardButton.Update(lowvoltagepower);
 	ggDirNeutralButton.Update(lowvoltagepower);
 	ggDirBackwardButton.Update(lowvoltagepower);
@@ -1199,7 +1366,11 @@ bool TTrain::Update(double const Deltatime)
 	ggCompressorButton.Update();
 	ggCompressorLocalButton.Update();
 	ggCompressorListButton.Update();
+}
 
+// sets the train heating lamp and the instrument, the dashboard and the timetable lights
+void TTrain::updateHeatingAndInstrumentLights()
+{
 	//---------
 	// hunter-080812: poprawka na ogrzewanie w elektrykach - usuniete uzaleznienie od przetwornicy
 	if (mvControlled->Heating == true && mvControlled->ConvOvldFlag == false)
@@ -1222,7 +1393,11 @@ bool TTrain::Update(double const Deltatime)
 	btInstrumentLight.Turn(InstrumentLightActive && lightpower);
 	btDashboardLight.Turn(DashboardLightActive && lightpower);
 	btTimetableLight.Turn(TimetableLightActive && lightpower);
+}
 
+// updates the buttons of the line breaker, the brakes, the radio, the pantographs and the lights
+void TTrain::updateButtons()
+{
 	// guziki:
 	ggMainOffButton.Update();
 	ggMainOnButton.Update();
@@ -1294,6 +1469,11 @@ bool TTrain::Update(double const Deltatime)
 	ggRearRightEndLightButton.Update();
 	ggDimHeadlightsButton.Update();
 	ggDimHeadlightsButton.Update();
+}
+
+// updates the buttons of the converter, the horns, the speed control, the universal devices, the cab and the engine auxiliaries
+void TTrain::updateAuxiliaryButtons(bool const lowvoltagepower)
+{
 	//------------
 	// the converter switches follow the vehicle when something else flips them (the AI driver, the other cab,
 	// the pressure switch of an EMU), not only when the cab is entered (set_cab_controls())
@@ -1379,11 +1559,11 @@ bool TTrain::Update(double const Deltatime)
 	ggMotorBlowersFrontButton.Update();
 	ggMotorBlowersRearButton.Update();
 	ggMotorBlowersAllOffButton.Update();
+}
 
-	// wyprowadzenie sygnałów dla haslera na PoKeys (zaznaczanie na taśmie)
-	btHaslerBrakes.Turn(mvOccupied->BrakePress > 0.4); // ciśnienie w cylindrach
-	btHaslerCurrent.Turn(mvOccupied->Im != 0.0); // prąd na silnikach
-
+// sets the light level of each cab and of the interior of the vehicle
+void TTrain::updateCabLightLevels()
+{
 	// calculate current level of interior illumination
 	{
 		// TODO: organize it along with rest of train update in a more sensible arrangement
@@ -1408,34 +1588,7 @@ bool TTrain::Update(double const Deltatime)
 			++cabidx;
 		}
 	}
-
-	// anti slip system activation, maintained while the control button is down
-	if (mvOccupied->BrakeSystem != TBrakeSystem::ElectroPneumatic && ggAntiSlipButton.GetDesiredValue() > 0.95)
-	{
-		mvControlled->AntiSlippingBrake();
-	}
-	// screens
-
-	if (!FreeFlyModeFlag && simulation::Train == this) // don't bother if we're outside
-	{
-		update_screens(Deltatime);
-		update_script_screens();
-	}
-
-	// update direction relay
-	if (prevBatState != mvOccupied->Power24vIsAvailable)
-		SetupDirectionRelays();
-	if (prevDirection != mvOccupied->DirActive)
-		UpdateDirectionRelays();
-
-	prevBatState = mvOccupied->Power24vIsAvailable;
-	prevDirection = mvOccupied->DirActive;
-
-	// sounds
-	update_sounds(Deltatime);
-
-	return true; //(DynamicObject->Update(dt));
-} // koniec update
+}
 
 void TTrain::UpdateDirectionRelays()
 {
