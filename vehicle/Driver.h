@@ -275,7 +275,7 @@ public:
     // what the AI would do at this place and speed, worked out also while a human drives, for the black box
     blackbox::ai_reference ai_reference() const;
     // the light pattern the timetable or the scenery asks for at an end of the train, -1 the usual one
-    int light_hint( int const End ) const { return m_lighthints[ End ]; }
+    int light_hint( VehicleEnd const End ) const { return m_lighthints[ End ]; }
     // the order the driver goes by now: a train run, shunting and the like
     DriverOrders order_current() const { return OrderCurrentGet(); }
 private:
@@ -424,7 +424,7 @@ private:
     TMoverParameters *mvOccupied = nullptr; // jakim pojazdem hamuje
     TMoverParameters *mvPantographUnit = nullptr; //pantograph equipped vehicle in the occupied/controlled set
     std::string VehicleName;
-    std::array<int, 2> m_lighthints = { -1, -1 }; // suggested light patterns
+    ByEnd<int> m_lighthints = { -1, -1 }; // suggested light patterns
     double AccPreferred = 0.0; // preferowane przyspieszenie (wg psychiki kierującego, zmniejszana przy wykryciu kolizji)
     double AccDesired = 0.0; // przyspieszenie, jakie ma utrzymywać (<0:nie przyspieszaj,<-0.1:hamuj)
     double VelDesired = 0.0; // predkość, z jaką ma jechać, wynikająca z analizy tableki; <=VelSignal
@@ -618,8 +618,8 @@ private:
     int TableDirection() { return iTableDirection; }
     // Ra: stare funkcje skanujące, używane do szukania sygnalizatora z tyłu
     bool IsOccupiedByAnotherConsist( TTrack *Track, double const Distance = 0 );
-    basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, end const End = end::rear );
-    TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, end const End = end::rear, bool const Untiloccupied = true );
+    basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
+    TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
     void SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos );
     TCommandType BackwardScan( double const Range );
     std::string TableText( std::size_t const Index ) const;
@@ -718,11 +718,11 @@ private:
     bool Ready = false; // ABu: stan gotowosci do odjazdu - sprawdzenie odhamowania wagonow
     bool IsConsistBraked { false };
     double ConsistShade{ 1.0 }; // averaged amount of sunlight received by the consist
-    TDynamicObject *pVehicles[ 2 ]; // skrajne pojazdy w składzie (niekoniecznie bezpośrednio sterowane)
+    ByEnd<TDynamicObject *> pVehicles; // skrajne pojazdy w składzie (niekoniecznie bezpośrednio sterowane)
     bool DoesAnyDoorNeedOpening{ false };
-    bool IsAnyDoorOpen[ 2 ]; // state of door in the consist
-	bool IsAnyDoorOnlyOpen[ 2 ]; // state of door in the consist regardless of step
-    bool IsAnyDoorPermitActive[ 2 ]; // state of door permit in the consist
+    BySide<bool> IsAnyDoorOpen; // state of door in the consist
+	BySide<bool> IsAnyDoorOnlyOpen; // state of door in the consist regardless of step
+    BySide<bool> IsAnyDoorPermitActive; // state of door permit in the consist
     door_closure_t DoorClosure{ door_closure_t::none }; // state of the door closure signalling (SOD) of the consist
     bool IsAnyLineBreakerOpen{ false }; // state of line breaker in all powered vehicles under control
     bool IsAnyConverterOverloadRelayOpen{ false }; // state of converter overload relays in all vehicles under control
@@ -762,7 +762,7 @@ public:
         return WriteLogFlag || ( WriteTrainLogFlag && is_train() && primary() ); }
     static std::string_view physicslog_header();
     std::string physicslog_line() const;
-    TDynamicObject *Vehicle( end const Side ) const {
+    TDynamicObject *Vehicle( VehicleEnd const Side ) const {
         return pVehicles[ Side ]; }
 private:
     std::string OwnerName() const;

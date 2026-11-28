@@ -70,11 +70,11 @@ TDynamicObject * TDynamicObject::FirstFind(int &coupler_nr, CouplingSet const cf
             return nullptr; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
         if (false == temp->MoverParameters->Couplers[coupler_nr].CouplingFlag.HasAll(cf))
             return temp; // nic nie ma już dalej podłączone sprzęgiem cf
-        if (coupler_nr == end::front)
+        if (EndOf(coupler_nr) == VehicleEnd::front)
         { // jeżeli szukamy od sprzęgu 0
             if (temp->PrevConnected()) // jeśli mamy coś z przodu
             {
-                if (temp->PrevConnectedNo() == end::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
+                if (EndOf(temp->PrevConnectedNo()) == VehicleEnd::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
                     coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
                 temp = temp->PrevConnected(); // ten jest od strony 0
             }
@@ -85,7 +85,7 @@ TDynamicObject * TDynamicObject::FirstFind(int &coupler_nr, CouplingSet const cf
         {
             if (temp->NextConnected())
             {
-                if (temp->NextConnectedNo() == end::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
+                if (EndOf(temp->NextConnectedNo()) == VehicleEnd::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
                     coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
                 temp = temp->NextConnected(); // ten pojazd jest od strony 1
             }
@@ -117,7 +117,7 @@ float TDynamicObject::GetEPP()
         { // jeżeli szukamy od sprzęgu 0
             if (temp->PrevConnected()) // jeśli mamy coś z przodu
             {
-                if (temp->PrevConnectedNo() == end::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
+                if (EndOf(temp->PrevConnectedNo()) == VehicleEnd::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
                     coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
                 temp = temp->PrevConnected(); // ten jest od strony 0
             }
@@ -128,7 +128,7 @@ float TDynamicObject::GetEPP()
         {
             if (temp->NextConnected())
             {
-                if (temp->NextConnectedNo() == end::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
+                if (EndOf(temp->NextConnectedNo()) == VehicleEnd::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
                     coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
                 temp = temp->NextConnected(); // ten pojazd jest od strony 1
             }
@@ -151,7 +151,7 @@ float TDynamicObject::GetEPP()
         { // jeżeli szukamy od sprzęgu 0
             if (temp->PrevConnected()) // jeśli mamy coś z przodu
             {
-                if (temp->PrevConnectedNo() == end::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
+                if (EndOf(temp->PrevConnectedNo()) == VehicleEnd::front) // jeśli pojazd od strony sprzęgu 0 jest odwrócony
                     coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
                 temp = temp->PrevConnected(); // ten jest od strony 0
             }
@@ -162,7 +162,7 @@ float TDynamicObject::GetEPP()
         {
             if (temp->NextConnected())
             {
-                if (temp->NextConnectedNo() == end::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
+                if (EndOf(temp->NextConnectedNo()) == VehicleEnd::rear) // jeśli pojazd od strony sprzęgu 1 jest odwrócony
                     coupler_nr = 1 - coupler_nr; // to zmieniamy kierunek sprzęgu
                 temp = temp->NextConnected(); // ten pojazd jest od strony 1
             }
@@ -176,11 +176,12 @@ float TDynamicObject::GetEPP()
 };
 
 //---------------------------------------------------------------------------
-TDynamicObject * TDynamicObject::GetFirstDynamic(int cpl_type, CouplingSet const cf)
+TDynamicObject * TDynamicObject::GetFirstDynamic(VehicleEnd const cpl_type, CouplingSet const cf)
 { // Szukanie skrajnego połączonego pojazdu w pociagu
     // od strony sprzegu (cpl_type) obiektu szukajacego
     // Ra: wystarczy jedna funkcja do szukania w obu kierunkach
-    return FirstFind(cpl_type, cf); // używa referencji
+    int coupler { NumberOf( cpl_type ) };
+    return FirstFind(coupler, cf); // używa referencji
 };
 
 int TDynamicObject::DirectionSet(int d)
@@ -265,7 +266,7 @@ TDynamicObject::Neighbour(int &dir) {
 void
 TDynamicObject::update_neighbours() {
 
-    for( int end = end::front; end <= end::rear; ++end ) {
+    for (auto const end : VehicleEnds) {
 
         auto &neighbour { MoverParameters->Neighbours[ end ] };
         auto const &coupler { MoverParameters->Couplers[ end ] };
@@ -294,7 +295,7 @@ TDynamicObject::update_neighbours() {
             auto const scanrange { std::max( 10.0, std::abs( MoverParameters->V ) ) + 40.0 };
             // physics.derailment new: a vehicle off the track beside the other one doesn't run into it, the scan goes on
             // past it to the vehicles beyond
-            auto const lookup { find_vehicle( end, scanrange, true ) };
+            auto const lookup { find_vehicle( NumberOf( end ), scanrange, true ) };
 
             if( false == std::get<bool>( lookup ) ) { continue; }
 
@@ -334,7 +335,7 @@ TDynamicObject::in_line_with( TDynamicObject const &Other ) const {
 std::tuple<TDynamicObject *, int, double, bool>
 TDynamicObject::find_vehicle( int const Direction, double const Distance, bool const InLine ) const {
 
-    auto direction { ( Direction == end::front ? 1 : -1 ) };
+    auto direction { ( EndOf( Direction ) == VehicleEnd::front ? 1 : -1 ) };
     auto const initialdirection { direction }; // zapamiętanie kierunku poszukiwań na torze początkowym, względem sprzęgów
 
     auto const *track { RaTrackGet() };
@@ -344,7 +345,7 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     }
 
     // (teraz względem toru)
-    auto const mycoupler { ( initialdirection < 0 ? end::rear : end::front ) }; // numer sprzęgu do podłączenia w obiekcie szukajacym
+    auto const mycoupler { NumberOf( initialdirection < 0 ? VehicleEnd::rear : VehicleEnd::front ) }; // numer sprzęgu do podłączenia w obiekcie szukajacym
     auto foundcoupler { -1 }; // numer sprzęgu w znalezionym obiekcie (znaleziony wypełni)
     auto distance { 0.0 }; // przeskanowana odleglość; odległość do zawalidrogi
     auto *foundobject { ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine ) }; // zaczynamy szukać na tym samym torze
@@ -470,7 +471,7 @@ void TDynamicObject::ParamSet(int what, int into)
         // dla 8 różnych
         if (what & 1) // na razie mamy lewe oraz prawe, czyli używamy maskę 1=lewe,
             // 2=prawe, 3=wszystkie
-            if( MoverParameters->Doors.instances[side::left].is_open )
+            if( MoverParameters->Doors.instances[VehicleSide::left].is_open )
             { // są otwarte
                 if (!into) // jeśli zamykanie
                 {
@@ -485,7 +486,7 @@ void TDynamicObject::ParamSet(int what, int into)
                 }
             }
         if (what & 2) // prawe działają niezależnie od lewych
-            if( MoverParameters->Doors.instances[side::right].is_open )
+            if( MoverParameters->Doors.instances[VehicleSide::right].is_open )
             { // są otwarte
                 if (!into) // jeśli zamykanie
                 {
@@ -511,12 +512,12 @@ int TDynamicObject::RouteWish(TTrack *tr)
 };
 
 // the vehicles coupled at the ends, and the ends of theirs facing this one
-TDynamicObject *TDynamicObject::NextConnected() { return MoverParameters->Neighbours[ end::rear ].vehicle; }
-TDynamicObject *TDynamicObject::PrevConnected() { return MoverParameters->Neighbours[ end::front ].vehicle; }
-TDynamicObject *TDynamicObject::NextConnected() const { return MoverParameters->Neighbours[ end::rear ].vehicle; }
-TDynamicObject *TDynamicObject::PrevConnected() const { return MoverParameters->Neighbours[ end::front ].vehicle; }
-int TDynamicObject::NextConnectedNo() const { return MoverParameters->Neighbours[ end::rear ].vehicle_end; }
-int TDynamicObject::PrevConnectedNo() const { return MoverParameters->Neighbours[ end::front ].vehicle_end; }
+TDynamicObject *TDynamicObject::NextConnected() { return MoverParameters->Neighbours[ VehicleEnd::rear ].vehicle; }
+TDynamicObject *TDynamicObject::PrevConnected() { return MoverParameters->Neighbours[ VehicleEnd::front ].vehicle; }
+TDynamicObject *TDynamicObject::NextConnected() const { return MoverParameters->Neighbours[ VehicleEnd::rear ].vehicle; }
+TDynamicObject *TDynamicObject::PrevConnected() const { return MoverParameters->Neighbours[ VehicleEnd::front ].vehicle; }
+int TDynamicObject::NextConnectedNo() const { return MoverParameters->Neighbours[ VehicleEnd::rear ].vehicle_end; }
+int TDynamicObject::PrevConnectedNo() const { return MoverParameters->Neighbours[ VehicleEnd::front ].vehicle_end; }
 
 void TDynamicObject::SetdMoveLen( double dMoveLen ) { MoverParameters->dMoveLen = dMoveLen; }
 void TDynamicObject::ResetdMoveLen() { MoverParameters->dMoveLen = 0; }

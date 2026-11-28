@@ -555,11 +555,11 @@ void TTrain::OnCommand_cabchangeforward(TTrain *Train, command_data const &Comma
 	{
 		if (auto const movedirection{1}; false == Train->CabChange(movedirection))
 		{
-			auto const exitdirection{(movedirection > 0 ? end::front : end::rear)};
+			auto const exitdirection{(movedirection > 0 ? VehicleEnd::front : VehicleEnd::rear)};
 			if (Train->mvOccupied->Couplers[exitdirection].CouplingFlag.HasAll(Coupling::gangway))
 			{
 				// przejscie do nastepnego pojazdu
-				auto *targetvehicle = exitdirection == end::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
+				auto *targetvehicle = exitdirection == VehicleEnd::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
 				targetvehicle->MoverParameters->CabOccupied = Train->mvOccupied->Neighbours[exitdirection].vehicle_end ? -1 : 1;
 				Train->MoveToVehicle(targetvehicle);
 			}
@@ -585,11 +585,11 @@ void TTrain::OnCommand_cabchangebackward(TTrain *Train, command_data const &Comm
 		if (auto const movedirection{-1}; false == Train->CabChange(movedirection))
 		{
 			// current vehicle doesn't extend any farther in this direction, check if we there's one connected we can move to
-			auto const exitdirection{(movedirection > 0 ? end::front : end::rear)};
+			auto const exitdirection{(movedirection > 0 ? VehicleEnd::front : VehicleEnd::rear)};
 			if (Train->mvOccupied->Couplers[exitdirection].CouplingFlag.HasAll(Coupling::gangway))
 			{
 				// przejscie do nastepnego pojazdu
-				auto *targetvehicle = exitdirection == end::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
+				auto *targetvehicle = exitdirection == VehicleEnd::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
 				targetvehicle->MoverParameters->CabOccupied = Train->mvOccupied->Neighbours[exitdirection].vehicle_end ? -1 : 1;
 				Train->MoveToVehicle(targetvehicle);
 			}

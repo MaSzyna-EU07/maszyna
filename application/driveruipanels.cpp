@@ -55,13 +55,13 @@ namespace {
 constexpr float coupler_repair_radius { 5.f };
 
 // the broken coupler nearest to the camera, within reach: the vehicle and its end, or no vehicle
-std::pair<TDynamicObject const *, int> broken_coupler_nearby( glm::dvec3 const &Camera ) {
+std::pair<TDynamicObject const *, VehicleEnd> broken_coupler_nearby( glm::dvec3 const &Camera ) {
     auto const *vehicle { std::get<TDynamicObject *>( simulation::Region->find_vehicle( Camera, coupler_repair_radius, false, true ) ) };
-    if( vehicle == nullptr || vehicle->MoverParameters == nullptr ) { return { nullptr, end::front }; }
-    auto const front { glm::distance( vehicle->CouplerPosition( end::front ), Camera ) };
-    auto const rear { glm::distance( vehicle->CouplerPosition( end::rear ), Camera ) };
-    auto const nearest { front <= rear ? end::front : end::rear };
-    if( std::min( front, rear ) > coupler_repair_radius || false == vehicle->MoverParameters->Couplers[ nearest ].broken ) { return { nullptr, end::front }; }
+    if( vehicle == nullptr || vehicle->MoverParameters == nullptr ) { return { nullptr, VehicleEnd::front }; }
+    auto const front { glm::distance( vehicle->CouplerPosition( VehicleEnd::front ), Camera ) };
+    auto const rear { glm::distance( vehicle->CouplerPosition( VehicleEnd::rear ), Camera ) };
+    auto const nearest { front <= rear ? VehicleEnd::front : VehicleEnd::rear };
+    if( std::min( front, rear ) > coupler_repair_radius || false == vehicle->MoverParameters->Couplers[ nearest ].broken ) { return { nullptr, VehicleEnd::front }; }
     return { vehicle, nearest };
 }
 
@@ -232,7 +232,7 @@ drivingaid_panel::render_contents() {
     // only the coupler the camera is next to, and the one of the vehicle it was coupled with
     if( m_brokenvehicle != nullptr && ImGui::Button( STR_C( "Repair coupler" ) ) ) {
         command_relay commandrelay;
-        commandrelay.post( user_command::repaircoupler, m_brokenend, 0.0, GLFW_PRESS, 0, glm::vec3( 0.0f ), &m_brokenvehicle->name() );
+        commandrelay.post( user_command::repaircoupler, NumberOf( m_brokenend ), 0.0, GLFW_PRESS, 0, glm::vec3( 0.0f ), &m_brokenvehicle->name() );
     }
 
     ui_panel::render_contents();
@@ -807,8 +807,8 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         mover.EngineDescription( 0 ).c_str(),
         // TODO: put wheel flat reporting in the enginedescription()
         std::string( mover.WheelFlat > 0.01 ? " Flat: " + to_string( mover.WheelFlat, 1 ) + " mm" : "" ).c_str(),
-        update_vehicle_coupler( end::front ).c_str(),
-        update_vehicle_coupler( end::rear ).c_str() );
+        update_vehicle_coupler( VehicleEnd::front ).c_str(),
+        update_vehicle_coupler( VehicleEnd::rear ).c_str() );
 
     Output.emplace_back( std::string{ m_buffer.data() }, Global.UITextColor );
 
@@ -818,11 +818,11 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         // devices
         mover.Battery ? 'B' : '.',
         mover.PantsValve.is_active ? '+' : '.',
-        mover.Pantographs[end::rear].valve.is_active  ? 'O' :
-	              mover.Pantographs[end::rear].valve.is_enabled ? 'o' :
+        mover.Pantographs[VehicleEnd::rear].valve.is_active  ? 'O' :
+	              mover.Pantographs[VehicleEnd::rear].valve.is_enabled ? 'o' :
 	                                                              '.',
-        mover.Pantographs[end::front].valve.is_active  ? 'P' :
-	              mover.Pantographs[end::front].valve.is_enabled ? 'p' :
+        mover.Pantographs[VehicleEnd::front].valve.is_active  ? 'P' :
+	              mover.Pantographs[VehicleEnd::front].valve.is_enabled ? 'p' :
 	                                                               '.',
         mover.PantPressLockActive   ? '!' :
 	              mover.PantPressSwitchActive ? '*' :
@@ -866,21 +866,21 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         std::string( isdieselenginepowered ? STR(" oil pressure: ") + to_string( mover.OilPump.pressure, 2 )  : "" ).c_str(),
         // power transfers
         // 3000v
-        mover.Couplers[ end::front ].power_high.voltage,
-        mover.Couplers[ end::front ].power_high.current,
-        std::string( mover.Couplers[ end::front ].power_high.is_local ? ":" : ":=" ).c_str(),
+        mover.Couplers[ VehicleEnd::front ].power_high.voltage,
+        mover.Couplers[ VehicleEnd::front ].power_high.current,
+        std::string( mover.Couplers[ VehicleEnd::front ].power_high.is_local ? ":" : ":=" ).c_str(),
         mover.EngineVoltage,
-        std::string( mover.Couplers[ end::rear ].power_high.is_local ? ":" : "=:" ).c_str(),
-        mover.Couplers[ end::rear ].power_high.voltage,
-        mover.Couplers[ end::rear ].power_high.current,
+        std::string( mover.Couplers[ VehicleEnd::rear ].power_high.is_local ? ":" : "=:" ).c_str(),
+        mover.Couplers[ VehicleEnd::rear ].power_high.voltage,
+        mover.Couplers[ VehicleEnd::rear ].power_high.current,
         // 110v
-        mover.Couplers[ end::front ].power_110v.voltage,
-        mover.Couplers[ end::front ].power_110v.current,
-        std::string( mover.Couplers[ end::front ].power_110v.is_local ? ":" : ":=" ).c_str(),
+        mover.Couplers[ VehicleEnd::front ].power_110v.voltage,
+        mover.Couplers[ VehicleEnd::front ].power_110v.current,
+        std::string( mover.Couplers[ VehicleEnd::front ].power_110v.is_local ? ":" : ":=" ).c_str(),
         mover.PowerCircuits[ 1 ].first,
-        std::string( mover.Couplers[ end::rear ].power_110v.is_local ? ":" : "=:" ).c_str(),
-        mover.Couplers[ end::rear ].power_110v.voltage,
-        mover.Couplers[ end::rear ].power_110v.current );
+        std::string( mover.Couplers[ VehicleEnd::rear ].power_110v.is_local ? ":" : "=:" ).c_str(),
+        mover.Couplers[ VehicleEnd::rear ].power_110v.voltage,
+        mover.Couplers[ VehicleEnd::rear ].power_110v.current );
 
     Output.emplace_back( m_buffer.data(), Global.UITextColor );
 
@@ -898,8 +898,8 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         std::abs( mover.enrot ) * 60,
         std::abs( mover.nrot ) * mover.Transmision.Ratio * 60,
         mover.RventRot * 60,
-        std::abs( mover.MotorBlowers[end::front].revolutions ),
-        std::abs( mover.MotorBlowers[end::rear].revolutions ),
+        std::abs( mover.MotorBlowers[VehicleEnd::front].revolutions ),
+        std::abs( mover.MotorBlowers[VehicleEnd::rear].revolutions ),
         mover.diesel.heat.rpmw,
         mover.diesel.heat.rpmw2 );
 
@@ -1033,7 +1033,7 @@ void debug_panel::graph_data::render() {
 }
 
 std::string
-debug_panel::update_vehicle_coupler( int const Side ) {
+debug_panel::update_vehicle_coupler( VehicleEnd const Side ) {
     // NOTE: mover and vehicle are guaranteed to be valid by the caller
     auto const &mover { *m_input.mover };
 
@@ -1613,8 +1613,8 @@ debug_panel::update_section_coupler( std::vector<text_line> &Output ) {
         Output.emplace_back( std::format( "No coupler within {:.0f} m of the camera", coupler_pick_radius ), Global.UITextColor );
         return;
     }
-    auto const nearerfront { glm::distance( vehicle->CouplerPosition( end::front ), camera ) <= glm::distance( vehicle->CouplerPosition( end::rear ), camera ) };
-    m_coupler = { vehicle, nearerfront ? end::front : end::rear };
+    auto const nearerfront { glm::distance( vehicle->CouplerPosition( VehicleEnd::front ), camera ) <= glm::distance( vehicle->CouplerPosition( VehicleEnd::rear ), camera ) };
+    m_coupler = { vehicle, nearerfront ? VehicleEnd::front : VehicleEnd::rear };
 
     auto const &mover { *vehicle->MoverParameters };
     auto const &coupler { mover.Couplers[ m_coupler.end ] };
@@ -1634,7 +1634,7 @@ debug_panel::update_section_coupler( std::vector<text_line> &Output ) {
         Global.UITextColor );
     if( neighbour.vehicle != nullptr ) {
         Output.emplace_back(
-            std::format( "Neighbour: {} ({} end), coupling [{}], gap {:.1f} mm", neighbour.vehicle->name(), neighbour.vehicle_end == end::front ? "front" : "rear", coupler.CouplingFlag.Bits(), neighbour.distance * 1000.0 ),
+            std::format( "Neighbour: {} ({} end), coupling [{}], gap {:.1f} mm", neighbour.vehicle->name(), neighbour.FacingEnd() == VehicleEnd::front ? "front" : "rear", coupler.CouplingFlag.Bits(), neighbour.distance * 1000.0 ),
             Global.UITextColor );
     }
     else {

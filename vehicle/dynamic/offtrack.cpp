@@ -148,8 +148,8 @@ glm::dvec3 level_left_of( glm::dvec3 const &Front ) {
 // the end of the vehicle where it meets the one coupled to it: the middle of its buffer beam, the way it faces. off the
 // track, over its base on the ground as it stands: rolled over, its ends go with it as far as the coupling holds them,
 // and the buffers of the side it rolled to miss those of an upright one
-derail_motion::end_point end_point_of( TDynamicObject const &Vehicle, int const End ) {
-    auto const facing { End == end::front ? 1.0 : -1.0 };
+derail_motion::end_point end_point_of( TDynamicObject const &Vehicle, VehicleEnd const End ) {
+    auto const facing { End == VehicleEnd::front ? 1.0 : -1.0 };
     auto const &motion { Vehicle.MoverParameters->OffTrack };
     glm::dvec3 const front { Vehicle.VectorFront().x, 0.0, Vehicle.VectorFront().z };
     auto const length { glm::length( front ) };
@@ -162,8 +162,8 @@ derail_motion::end_point end_point_of( TDynamicObject const &Vehicle, int const 
 }
 
 // the push of the buffers on the end of the vehicle [N], negative the pull of its coupling
-double compression_of( TMoverParameters const &Vehicle, int const End ) {
-    return ( End == end::front ? -1.0 : 1.0 ) * Vehicle.Couplers[ End ].CForce;
+double compression_of( TMoverParameters const &Vehicle, VehicleEnd const End ) {
+    return ( End == VehicleEnd::front ? -1.0 : 1.0 ) * Vehicle.Couplers[ End ].CForce;
 }
 
 } // namespace
@@ -183,13 +183,13 @@ std::string_view side_name( int const Side ) {
 
 } // namespace
 
-double TDynamicObject::off_track_gap( int const End ) const {
+double TDynamicObject::off_track_gap( VehicleEnd const End ) const {
 
     auto const *neighbour { MoverParameters->Neighbours[ End ].vehicle };
     if( neighbour == nullptr ) {
         return 0.0;
     }
-    return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, MoverParameters->Neighbours[ End ].vehicle_end ) ).gap;
+    return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, MoverParameters->Neighbours[ End ].FacingEnd() ) ).gap;
 }
 
 double TDynamicObject::off_track_offset() const {
@@ -389,14 +389,14 @@ void TDynamicObject::move_off_track( double const Distance ) {
     m_offtracksite.bed( track_bed() );
     // the buffers and the couplings of its ends push and pull it, at an angle to it where the vehicle coupled there is
     std::array<derail_motion::end_force, 2> ends {};
-    for( int end = end::front; end <= end::rear; ++end ) {
+    for (auto const end : VehicleEnds) {
         auto const *neighbour { MoverParameters->Neighbours[ end ].vehicle };
         auto const compression { compression_of( *MoverParameters, end ) };
         if( neighbour == nullptr || compression == 0.0 ) {
             continue;
         }
-        ends[ end ] = derail_motion::force_on(
-            derail_motion::meet( end_point_of( *this, end ), end_point_of( *neighbour, MoverParameters->Neighbours[ end ].vehicle_end ) ), compression );
+        ends[ NumberOf( end ) ] = derail_motion::force_on(
+            derail_motion::meet( end_point_of( *this, end ), end_point_of( *neighbour, MoverParameters->Neighbours[ end ].FacingEnd() ) ), compression );
     }
     auto const reversals { motion.reversals() };
     motion.step( time, Distance, MoverParameters->V, m_offtracksite, ends );
@@ -440,14 +440,14 @@ void TDynamicObject::place_off_track() {
     modelRot.z = std::atan2( -vFront.x, vFront.z );
     mMatrix = glm::inverse( BasisChange( vLeft, vUp, vFront ) );
     auto const half { 0.5 * MoverParameters->Dim.L * vFront };
-    vCoulpler[ end::front ] = vPosition + half;
-    vCoulpler[ end::rear ] = vPosition - half;
+    vCoulpler[ VehicleEnd::front ] = vPosition + half;
+    vCoulpler[ VehicleEnd::rear ] = vPosition - half;
     m_offtrackplaced = true;
 }
 
 void TDynamicObject::pull_neighbours( double const Distance ) {
 
-    for( int end = end::front; end <= end::rear; ++end ) {
+    for (auto const end : VehicleEnds) {
         auto const &coupler { MoverParameters->Couplers[ end ] };
         auto *neighbour { MoverParameters->Neighbours[ end ].vehicle };
         if( coupler.CouplingFlag == Coupling::none || neighbour == nullptr || neighbour->MoverParameters->OffTrack.active()
@@ -456,7 +456,7 @@ void TDynamicObject::pull_neighbours( double const Distance ) {
             continue;
         }
         auto &other { *neighbour->MoverParameters };
-        auto const otherend { MoverParameters->Neighbours[ end ].vehicle_end };
+        auto const otherend { MoverParameters->Neighbours[ end ].FacingEnd() };
         glm::dvec3 const otherfront { neighbour->vFront.x, 0.0, neighbour->vFront.z };
         if( glm::length( otherfront ) < 1e-6 ) {
             continue;

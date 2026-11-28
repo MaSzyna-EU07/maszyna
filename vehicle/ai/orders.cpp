@@ -226,12 +226,12 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
                     // NOTE: this may result in visually ugly quick switch between closing and opening the doors, but eh
                     if( pVehicle->MoverParameters->Doors.close_control == control_t::driver
                      || pVehicle->MoverParameters->Doors.close_control == control_t::mixed ) {
-                        pVehicle->MoverParameters->OperateDoors( side::right, false );
-                        pVehicle->MoverParameters->OperateDoors( side::left, false );
+                        pVehicle->MoverParameters->OperateDoors( VehicleSide::right, false );
+                        pVehicle->MoverParameters->OperateDoors( VehicleSide::left, false );
                     }
                     if( pVehicle->MoverParameters->Doors.permit_needed ) {
-                        pVehicle->MoverParameters->PermitDoors( side::right, false );
-                        pVehicle->MoverParameters->PermitDoors( side::left, false );
+                        pVehicle->MoverParameters->PermitDoors( VehicleSide::right, false );
+                        pVehicle->MoverParameters->PermitDoors( VehicleSide::left, false );
                     }
                 }
                 drivingFlags.doorOpened = false;
@@ -269,7 +269,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
                 NewCommand = TrainParams.Relation2; // relacja docelowa z rozkładu
             }
             // jeszcze poustawiać tekstury na wyświetlaczach
-            TDynamicObject *p = pVehicles[end::front];
+            TDynamicObject *p = pVehicles[VehicleEnd::front];
             while (p)
             {
                 p->DestinationSet(NewCommand, TrainParams.TrainName); // relacja docelowa
@@ -505,13 +505,13 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
             if( NewValue1 >= 0.0 ) {
                 // jeśli ilość wagonów inna niż wszystkie będzie odczepianie,
                 // ale jeśli wagony są z przodu, to trzeba najpierw zmienić kierunek
-                if( mvOccupied->Couplers[mvOccupied->DirAbsolute > 0 ? end::rear : end::front].Connected == nullptr // z tyłu nic
-                 && mvOccupied->Couplers[mvOccupied->DirAbsolute > 0 ? end::front : end::rear].Connected != nullptr ) { // a z przodu skład
+                if( mvOccupied->Couplers[mvOccupied->DirAbsolute > 0 ? VehicleEnd::rear : VehicleEnd::front].Connected == nullptr // z tyłu nic
+                 && mvOccupied->Couplers[mvOccupied->DirAbsolute > 0 ? VehicleEnd::front : VehicleEnd::rear].Connected != nullptr ) { // a z przodu skład
                     iDirectionOrder = -iDirection; // zmiana na ciągnięcie
                     OrderNext( DriverOrder::changeDirection ); // najpierw zmień kierunek (zastąpi Disconnect)
                     OrderPush( DriverOrder::disconnect ); // a odczep już po zmianie kierunku
                 }
-                else if( mvOccupied->Couplers[ mvOccupied->DirAbsolute > 0 ? end::rear : end::front ].Connected != nullptr ) { // z tyłu coś
+                else if( mvOccupied->Couplers[ mvOccupied->DirAbsolute > 0 ? VehicleEnd::rear : VehicleEnd::front ].Connected != nullptr ) { // z tyłu coś
                     OrderNext( DriverOrder::disconnect ); // jak ciągnie, to tylko odczep (NewValue1) wagonów
                 }
                 else {
@@ -573,7 +573,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
             fWarningDuration = NewValue1; // czas trąbienia
             cue_action( driver_hint::hornon, NewValue2 ); // horn combination flag
             simulation::Blackbox.horn_requested(
-                pVehicles[ end::front ], NewValue1, NewValue2, NewLocation != nullptr ? *NewLocation : pVehicles[ end::front ]->GetPosition() );
+                pVehicles[ VehicleEnd::front ], NewValue1, NewValue2, NewLocation != nullptr ? *NewLocation : pVehicles[ VehicleEnd::front ]->GetPosition() );
         }
         return true;
     }
@@ -597,8 +597,8 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
 
     if( NewCommand == "SetLights" ) {
         // set consist lights pattern hints
-        m_lighthints[ end::front ] = static_cast<int>( NewValue1 );
-        m_lighthints[ end::rear ] = static_cast<int>( NewValue2 );
+        m_lighthints[ VehicleEnd::front ] = static_cast<int>( NewValue1 );
+        m_lighthints[ VehicleEnd::rear ] = static_cast<int>( NewValue2 );
         if( true == OrderCurrentGet().HasAll(DriverOrder::obeyTrain) ) {
             // light hints only apply in the obey_train mode
             CheckVehicles();
@@ -664,7 +664,7 @@ void TController::OrderCheck()
 
     if( OrderCurrentGet() != DriverOrder::obeyTrain ) {
         // reset light hints
-        m_lighthints[ end::front ] = m_lighthints[ end::rear ] = -1;
+        m_lighthints[ VehicleEnd::front ] = m_lighthints[ VehicleEnd::rear ] = -1;
     }
     if( OrderCurrentGet() & ( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect | DriverOrder::obeyTrain | DriverOrder::bank ) ) {
         CheckVehicles(); // sprawdzić światła
@@ -918,7 +918,7 @@ TController::UpdateLooseShunt() {
      && mvOccupied->Vel < 1.0 ) {
 
         auto *vehicle { Obstacle.vehicle };
-        auto const direction { ( vehicle->Prev() != nullptr ? end::front : end::rear ) };
+        auto const direction { ( vehicle->Prev() != nullptr ? VehicleEnd::front : VehicleEnd::rear ) };
         while( vehicle != nullptr ) {
             if( vehicle->MoverParameters->BrakePress > 0.2 ) {
                 vehicle->MoverParameters->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
@@ -926,7 +926,7 @@ TController::UpdateLooseShunt() {
             }
             // NOTE: we trust the consist to be arranged in a valid chain
             // TBD, TODO: traversal direction validation?
-            vehicle = direction == end::front ? vehicle->Prev() : vehicle->Next();
+            vehicle = direction == VehicleEnd::front ? vehicle->Prev() : vehicle->Next();
         }
     }
 }
@@ -985,7 +985,7 @@ TController::UpdateConnect() {
         auto expectedcoupling { iCoupler };
         if( neighbour.vehicle != nullptr ) {
             auto const neighbourend { neighbour.vehicle_end != 2 ? neighbour.vehicle_end : vehicleparameters->Couplers[ couplingend ].ConnectedNr };
-            expectedcoupling = vehicleparameters->CompatibleCoupling( couplingend, *neighbour.vehicle->MoverParameters, neighbourend, iCoupler );
+            expectedcoupling = vehicleparameters->CompatibleCoupling( EndOf( couplingend ), *neighbour.vehicle->MoverParameters, EndOf( neighbourend ), iCoupler );
         }
         if( vehicleparameters->Couplers[ couplingend ].CouplingFlag != expectedcoupling ) {
             if( neighbour.vehicle != nullptr && neighbour.distance < 10 ) {
@@ -1024,7 +1024,7 @@ TController::UpdateConnect() {
         if( Obstacle.distance <= 20.0 && !iCouplingVehicle ) {
 			// write down which vehicle should be coupled with the target consist,
 			// so we don't lose track of it if the user does something unexpected
-			iCouplingVehicle = {pVehicles[end::front], (pVehicles[end::front]->DirectionGet() > 0 ? end::front : end::rear)};
+			iCouplingVehicle = {pVehicles[VehicleEnd::front], NumberOf(pVehicles[VehicleEnd::front]->DirectionGet() > 0 ? VehicleEnd::front : VehicleEnd::rear)};
 			drivingFlags.connect = true;
 		}
     }
@@ -1037,8 +1037,8 @@ TController::unit_count( int const Threshold ) const {
     auto unitcount { 1 };
     do {
         auto const decoupledend{ ( vehicle->DirectionGet() > 0 ? // numer sprzęgu od strony czoła składu
-            end::rear :
-            end::front ) };
+            VehicleEnd::rear :
+            VehicleEnd::front ) };
         auto const coupling { vehicle->MoverParameters->Couplers[ decoupledend ].CouplingFlag };
         if( coupling == Coupling::none ) {
             break;
@@ -1083,9 +1083,9 @@ TController::UpdateDisconnect() {
             auto vehiclecount { iVehicleCount }; // ile wagonów ma zostać
             // szukanie pojazdu do odczepienia
             do {
-                decoupledend = decoupledvehicle->DirectionGet() > 0 ? // numer sprzęgu od strony czoła składu
-                    end::front :
-                    end::rear;
+                decoupledend = NumberOf( decoupledvehicle->DirectionGet() > 0 ? // numer sprzęgu od strony czoła składu
+                    VehicleEnd::front :
+                    VehicleEnd::rear );
                 // jeżeli sprzęg zablokowany to liczymy człony jako jeden
                 if( decoupledvehicle->MoverParameters->Couplers[ decoupledend ].CouplingFlag & Coupling::permanent ) {
                     ++vehiclecount;
@@ -1121,7 +1121,7 @@ TController::UpdateDisconnect() {
                         decoupledvehicle->remove_coupler_adapter( decoupledend );
                     }
 */
-                    if( pVehicles[ end::front ]->MoverParameters->Couplers[ decoupledend ].has_adapter() ) {
+                    if( pVehicles[ VehicleEnd::front ]->MoverParameters->Couplers[ decoupledend ].has_adapter() ) {
                         cue_action( driver_hint::couplingadapterremove, decoupledend );
                     }
                 }

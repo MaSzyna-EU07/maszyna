@@ -1215,7 +1215,7 @@ void TMoverParameters::EIMICLimit()
 	auto const eimicpowerenabled{(MainCircuitPowered() || Power == 0.0) && (!SpringBrake.IsActive || !SpringBrakeCutsOffDrive) && !LockPipe && DirAbsolute != 0};
 	auto const eimicdoorenabled{(SpringBrake.IsActive && ReleaseParkingBySpringBrakeWhenDoorIsOpen)};
 	double eimic_max = 0.0;
-	if (Doors.instances[side::left].open_permit == false && Doors.instances[side::right].open_permit == false)
+	if (Doors.instances[VehicleSide::left].open_permit == false && Doors.instances[VehicleSide::right].open_permit == false)
 	{
 		if (eimicpowerenabled)
 		{

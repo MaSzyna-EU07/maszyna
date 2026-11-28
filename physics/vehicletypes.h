@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <map>
 #include <string>
 
@@ -126,8 +128,9 @@ enum DerailReason
 /// <summary>Fuzzy-logic probability weight: damage caused by wheel slip.</summary>
 #define p_slippdmg (1e-03)
 
-/// <summary>Vehicle ends — front or rear (mutually exclusive).</summary>
-enum end
+/// <summary>Vehicle ends — front or rear (mutually exclusive). The numbers are the ones of the formats (the
+/// couplers of the .scn, the network) and the places in a <see cref="ByEnd"/>.</summary>
+enum class VehicleEnd : int
 {
 	/// <summary>Front end.</summary>
 	front = 0,
@@ -135,14 +138,74 @@ enum end
 	rear = 1
 };
 
-/// <summary>Vehicle sides — right or left (mutually exclusive).</summary>
-enum side
+/// <summary>Vehicle sides — right or left (mutually exclusive), the places in a <see cref="BySide"/>.</summary>
+enum class VehicleSide : int
 {
 	/// <summary>Right side.</summary>
 	right = 0,
 	/// <summary>Left side.</summary>
 	left = 1
 };
+
+/// <summary>Both ends and both sides, to go through them.</summary>
+constexpr std::array VehicleEnds{VehicleEnd::front, VehicleEnd::rear};
+constexpr std::array VehicleSides{VehicleSide::right, VehicleSide::left};
+
+/// <summary>The other end of the vehicle.</summary>
+constexpr VehicleEnd Opposite(VehicleEnd const vehicleEnd)
+{
+	return vehicleEnd == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front;
+}
+
+/// <summary>The other side of the vehicle.</summary>
+constexpr VehicleSide Opposite(VehicleSide const vehicleSide)
+{
+	return vehicleSide == VehicleSide::right ? VehicleSide::left : VehicleSide::right;
+}
+
+/// <summary>The number of the end or the side, where a format or a count needs it.</summary>
+constexpr int NumberOf(VehicleEnd const vehicleEnd)
+{
+	return static_cast<int>(vehicleEnd);
+}
+
+constexpr int NumberOf(VehicleSide const vehicleSide)
+{
+	return static_cast<int>(vehicleSide);
+}
+
+/// <summary>The end of the given number (0 front, 1 rear), as the formats have it; the number is kept as it is.</summary>
+constexpr VehicleEnd EndOf(int const number)
+{
+	return static_cast<VehicleEnd>(number);
+}
+
+/// <summary>The side of the given number (0 right, 1 left); the number is kept as it is.</summary>
+constexpr VehicleSide SideOf(int const number)
+{
+	return static_cast<VehicleSide>(number);
+}
+
+/// <summary>Two values, one for each end or side of a vehicle, indexed by the enum; by a number too, where a loop
+/// counts them.</summary>
+template <typename Key, typename Value>
+struct EnumPair : std::array<Value, 2>
+{
+	using std::array<Value, 2>::operator[];
+	constexpr Value &operator[](Key const key)
+	{
+		return std::array<Value, 2>::operator[](static_cast<std::size_t>(key));
+	}
+	constexpr Value const &operator[](Key const key) const
+	{
+		return std::array<Value, 2>::operator[](static_cast<std::size_t>(key));
+	}
+};
+
+template <typename Value>
+using ByEnd = EnumPair<VehicleEnd, Value>;
+template <typename Value>
+using BySide = EnumPair<VehicleSide, Value>;
 
 /// <summary>The kinds of connection a coupling between two vehicles makes. The numbers are the ones of the scenery
 /// files and the vehicle definitions (AllowedFlag, the coupling of a vehicle in a train), where they add up.</summary>
@@ -710,4 +773,10 @@ struct neighbour_data
 	TDynamicObject *vehicle{nullptr}; // detected obstacle
 	int vehicle_end{-1}; // facing end of the obstacle
 	float distance{10000.f}; // distance to the obstacle // NOTE: legacy value. TBD, TODO: use standard -1 instead?
+
+	// the facing end of the obstacle there is
+	VehicleEnd FacingEnd() const
+	{
+		return static_cast<VehicleEnd>(vehicle_end);
+	}
 };

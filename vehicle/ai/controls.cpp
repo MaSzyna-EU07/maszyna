@@ -147,12 +147,12 @@ bool TController::IncBrake()
              || mvOccupied->TrainType == train_type::et42 ) {
                 // NOTE: we're doing simplified checks full of presuptions here.
                 // they'll break if someone does strange thing like turning around the second unit
-                if( mvOccupied->Couplers[end::rear].CouplingFlag & Coupling::permanent
-                 && mvOccupied->Couplers[end::rear].Connected->Couplers[end::rear].Connected != nullptr ) {
+                if( mvOccupied->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::permanent
+                 && mvOccupied->Couplers[VehicleEnd::rear].Connected->Couplers[VehicleEnd::rear].Connected != nullptr ) {
                     standalone = false;
                 }
-                if( mvOccupied->Couplers[end::front].CouplingFlag & Coupling::permanent
-                 && mvOccupied->Couplers[end::front].Connected->Couplers[end::front].Connected != nullptr ) {
+                if( mvOccupied->Couplers[VehicleEnd::front].CouplingFlag & Coupling::permanent
+                 && mvOccupied->Couplers[VehicleEnd::front].Connected->Couplers[VehicleEnd::front].Connected != nullptr ) {
                     standalone = false;
                 }
             }
@@ -171,18 +171,18 @@ bool TController::IncBrake()
                     ( ( mvOccupied->Couplers[ 0 ].CouplingFlag.Empty() )
                    && ( mvOccupied->Couplers[ 1 ].CouplingFlag.Empty() ) );
 */
-                if( pVehicles[ end::front ] != pVehicles[ end::rear ] ) {
+                if( pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] ) {
                     // more detailed version, will use manual braking also for coupled sets of controlled vehicles
-                    auto *vehicle = pVehicles[ end::front ]; // start from first
+                    auto *vehicle = pVehicles[ VehicleEnd::front ]; // start from first
                     while( true == standalone
                         && vehicle != nullptr ) {
                         // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
                         // TODO: add easier ways to access front/rear coupler taking into account vehicle's direction
                         standalone =
-                            (vehicle->MoverParameters->Couplers[end::front].Connected == nullptr ||
-					                  (vehicle->MoverParameters->Couplers[end::front].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[end::front].Connected->Power > 1)) &&
-					                 (vehicle->MoverParameters->Couplers[end::rear].Connected == nullptr ||
-					                  (vehicle->MoverParameters->Couplers[end::rear].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[end::rear].Connected->Power > 1));
+                            (vehicle->MoverParameters->Couplers[VehicleEnd::front].Connected == nullptr ||
+					                  (vehicle->MoverParameters->Couplers[VehicleEnd::front].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[VehicleEnd::front].Connected->Power > 1)) &&
+					                 (vehicle->MoverParameters->Couplers[VehicleEnd::rear].Connected == nullptr ||
+					                  (vehicle->MoverParameters->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[VehicleEnd::rear].Connected->Power > 1));
                         vehicle = vehicle->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
                     }
                 }

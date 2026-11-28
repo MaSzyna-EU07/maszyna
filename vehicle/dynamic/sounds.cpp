@@ -458,7 +458,7 @@ void TDynamicObject::RenderSounds() {
         }
     }
     // NBMX Obsluga drzwi, MC: zuniwersalnione
-    std::array<side, 2> const sides { side::right, side::left };
+    auto const &sides { VehicleSides };
     for( auto const side : sides ) {
 
         auto const &door { MoverParameters->Doors.instances[ side ] };
@@ -873,12 +873,12 @@ void TDynamicObject::RenderSounds() {
     }
 }
 
-void TDynamicObject::play_mirror_sounds( side const Side, mirror_moves::event const Event ) {
+void TDynamicObject::play_mirror_sounds( VehicleSide const Side, mirror_moves::event const Event ) {
 
     if( Event == mirror_moves::event::none ) { return; }
     // as UpdateMirror(), only the mirrors of the occupied cab move
     if( MoverParameters->CabOccupied == 0 ) { return; }
-    auto const cabend { MoverParameters->CabOccupied > 0 ? end::front : end::rear };
+    auto const cabend { MoverParameters->CabOccupied > 0 ? VehicleEnd::front : VehicleEnd::rear };
     for( auto &mirror : m_mirrorsounds ) {
         if( mirror.placement != Side || mirror.end != cabend ) { continue; }
         auto &sound { Event == mirror_moves::event::unfolding ? mirror.unfold : mirror.fold };
@@ -1283,11 +1283,11 @@ TDynamicObject::powertrain_sounds::render( TMoverParameters const &Vehicle, doub
     if( false == motorblowers.empty() ) {
         for( auto &blowersound : motorblowers ) {
             // match the motor blower and the sound source based on whether they're located in the front or the back of the vehicle
-            auto const &blower { Vehicle.MotorBlowers[ ( blowersound.offset().z > 0 ? end::front : end::rear ) ] };
+            auto const &blower { Vehicle.MotorBlowers[ ( blowersound.offset().z > 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
             // TODO: for the sounds with provided bookends invoke stop() when the stop is triggered and revolutions start dropping, instead of after full stop
             if( blower.revolutions > 1 ) {
                 // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
-                auto const revolutionmodifier { Vehicle.MotorBlowers[end::front].speed < 0.f && blowersound.has_bookends() ? 1.f : blower.revolutions };
+                auto const revolutionmodifier { Vehicle.MotorBlowers[VehicleEnd::front].speed < 0.f && blowersound.has_bookends() ? 1.f : blower.revolutions };
                 blowersound
                     .pitch(
                         true == blowersound.is_combined() ?

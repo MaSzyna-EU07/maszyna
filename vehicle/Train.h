@@ -243,10 +243,10 @@ class TTrain {
     void update_sounds_radio();
     void update_sounds_fmradio( double const Deltatime );
     inline
-    end cab_to_end( int const End ) const {
-        return End == 2 ? end::rear : end::front; }
+    VehicleEnd cab_to_end( int const End ) const {
+        return End == 2 ? VehicleEnd::rear : VehicleEnd::front; }
     inline
-    end cab_to_end() const {
+    VehicleEnd cab_to_end() const {
         return cab_to_end( iCabn ); }
 	void update_screens(double dt);
 	void update_script_screens();
@@ -961,7 +961,7 @@ private:
     std::string asCarName[20]; // nazwa czlonu
     bool bMains[8]; // WSy
     float fCntVol[8]; // napiecie NN
-    bool bPants[8][2]; // podniesienie pantografow
+    std::array<ByEnd<bool>, 8> bPants; // podniesienie pantografow
     bool bFuse[8]; // nadmiarowe
     bool bBatt[8]; // baterie
     bool bConv[8]; // przetwornice
@@ -985,7 +985,7 @@ private:
     bool m_dirneutral{ false }; // helper, true if direction set to neutral
     bool m_dirbackward{ false }; // helper, true if direction set to backward
     bool m_doorpermits{ false }; // helper, true if any door permit is active
-    float m_doorpermittimers[2] = { -1.f, -1.f };
+    BySide<float> m_doorpermittimers = { -1.f, -1.f };
 	float trainLenghtMeasureTimer = { -1.f };
     // ld substitute
     bool m_couplingdisconnect { false };

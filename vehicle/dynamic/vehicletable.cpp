@@ -72,7 +72,7 @@ std::vector<TDynamicObject *>
 coupled_train( TDynamicObject *Vehicle ) {
 
     std::vector<TDynamicObject *> train { Vehicle };
-    for( int direction = end::front; direction <= end::rear; ++direction ) {
+    for (auto const direction : VehicleEnds) {
         auto *vehicle { Vehicle };
         auto side { direction };
         // a train of more vehicles than are on the tracks would be one coupled into a ring
@@ -86,7 +86,7 @@ coupled_train( TDynamicObject *Vehicle ) {
             }
             train.emplace_back( next );
             // onwards from the end of the next vehicle away from this one
-            side = 1 - mover.Neighbours[ side ].vehicle_end;
+            side = EndOf( 1 - mover.Neighbours[ side ].vehicle_end );
             vehicle = next;
         }
     }
@@ -99,7 +99,7 @@ trains_closing_in( std::vector<TDynamicObject *> const &Train ) {
 
     std::vector<TDynamicObject *> trains;
     for( auto *vehicle : Train ) {
-        for( int side = end::front; side <= end::rear; ++side ) {
+        for (auto const side : VehicleEnds) {
             auto const &mover { *vehicle->MoverParameters };
             auto const &neighbour { mover.Neighbours[ side ] };
             if( neighbour.vehicle == nullptr
@@ -220,7 +220,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
                 if( mover->accelerating() ) { ++awake.acceleration; }
                 if( mover->LastSwitchingTime < 5 ) { ++awake.switching; }
                 if( mover->is_multiple_unit() ) { ++awake.multipleunit; }
-                if( moving( mover->Neighbours[ end::front ] ) || moving( mover->Neighbours[ end::rear ] ) ) { ++awake.neighbour; }
+                if( moving( mover->Neighbours[ VehicleEnd::front ] ) || moving( mover->Neighbours[ VehicleEnd::rear ] ) ) { ++awake.neighbour; }
             }
         }
     }
@@ -397,7 +397,7 @@ derail_motion::contact_body contact_body_of( TDynamicObject const &Vehicle ) {
 std::string_view overlap_kind( TDynamicObject const &First, TDynamicObject const &Second ) {
 
     auto const offtrack { First.MoverParameters->OffTrack.active() && Second.MoverParameters->OffTrack.active() };
-    for( int end = end::front; end <= end::rear; ++end ) {
+    for (auto const end : VehicleEnds) {
         if( First.MoverParameters->Couplers[ end ].Connected == Second.MoverParameters
          && First.MoverParameters->Couplers[ end ].CouplingFlag != Coupling::none ) {
             return offtrack ? "coupled, both off the track" : "coupled, one on the rails";
@@ -609,7 +609,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         return Index; };
     for( std::size_t index = 0; index < itemcount; ++index ) {
         auto const *mover { m_items[ index ]->MoverParameters };
-        for( auto const end : { end::front, end::rear } ) {
+        for (auto const end : VehicleEnds) {
             auto const *neighbour { mover->Neighbours[ end ].vehicle };
             if( ( mover->Couplers[ end ].Connected != nullptr )
              && ( ( neighbour == nullptr ) || ( neighbour->MoverParameters != mover->Couplers[ end ].Connected ) ) ) {

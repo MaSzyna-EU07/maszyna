@@ -442,7 +442,7 @@ void TController::TableCheck(double fDistance)
 { // przeliczenie odległości w tabelce, ewentualnie doskanowanie (bez analizy prędkości itp.)
     if( iTableDirection != iDirection ) {
         // jak zmiana kierunku, to skanujemy od końca składu
-        TableTraceRoute( fDistance, pVehicles[ end::rear ] );
+        TableTraceRoute( fDistance, pVehicles[ VehicleEnd::rear ] );
         TableSort();
     }
     else if (iTableDirection)
@@ -479,7 +479,7 @@ void TController::TableCheck(double fDistance)
                         SemNextStopIndex = npos;
                     }
                     tLast = sSpeedTable[ i ].trTrack;
-                    TableTraceRoute( fDistance, pVehicles[ end::rear ] );
+                    TableTraceRoute( fDistance, pVehicles[ VehicleEnd::rear ] );
                     TableSort();
                     // nie kontynuujemy pętli, trzeba doskanować ciąg dalszy
                     break;
@@ -515,7 +515,7 @@ void TController::TableCheck(double fDistance)
         CheckSignalPassed( sSpeedTable[ iLast ], lastpassedbefore );
         // WriteLog("TableCheck: Upate last track. Dist=" + AnsiString(sSpeedTable[iLast].fDist));
         if( sSpeedTable[ iLast ].fDist < fDistance ) {
-            TableTraceRoute( fDistance, pVehicles[ end::rear ] ); // doskanowanie dalszego odcinka
+            TableTraceRoute( fDistance, pVehicles[ VehicleEnd::rear ] ); // doskanowanie dalszego odcinka
             TableSort();
         }
         // garbage collection
@@ -578,7 +578,7 @@ void TController::CheckSignalPassed( TSpeedPos const &Point, bool const Passedbe
         // automatic block signal is kept as the speed allowed after it, with a flag of its own
         auto const speedatsignal { Point.flags.HasAll(SpeedPointFlag::stopOnAutomaticBlock) ? 0.0 : Point.fVelNext };
         simulation::Blackbox.signal_passed(
-            pVehicles[ end::front ], *Point.evEvent,
+            pVehicles[ VehicleEnd::front ], *Point.evEvent,
             speedatsignal, Point.evEvent->input_value( 2 ),
             mvOccupied->Vel, -Point.fDist,
             passing_flags_of( Point, speedatsignal, false == OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt ) ) );

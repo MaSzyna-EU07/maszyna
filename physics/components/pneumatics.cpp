@@ -828,8 +828,8 @@ void TMoverParameters::CompressorCheck(double dt)
 	// NOTE: this is crude implementation, limited only to adjacent vehicles
 	// TODO: re-implement when a more elegant/flexible system is in place
 	auto const coupledgovernorlock{
-	    (Couplers[end::rear].Connected != nullptr && true == Couplers[end::rear].CouplingFlag.HasAll(Coupling::permanent) && Couplers[end::rear].Connected->CompressorGovernorLock) ||
-	    (Couplers[end::front].Connected != nullptr && true == Couplers[end::front].CouplingFlag.HasAll(Coupling::permanent) && Couplers[end::front].Connected->CompressorGovernorLock)};
+	    (Couplers[VehicleEnd::rear].Connected != nullptr && true == Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::permanent) && Couplers[VehicleEnd::rear].Connected->CompressorGovernorLock) ||
+	    (Couplers[VehicleEnd::front].Connected != nullptr && true == Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::permanent) && Couplers[VehicleEnd::front].Connected->CompressorGovernorLock)};
 	auto const governorlock{CompressorGovernorLock || coupledgovernorlock};
 
 	auto const compressorflag{CompressorFlag};

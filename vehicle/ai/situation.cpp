@@ -178,10 +178,10 @@ TController::control_pantographs() {
 
         if( fOverhead2 > 0.0 || iOverheadDown ) {
             // jazda z opuszczonymi pantografami
-            if( mvPantographUnit->Pantographs[ end::front ].is_active ) {
+            if( mvPantographUnit->Pantographs[ VehicleEnd::front ].is_active ) {
                 cue_action( driver_hint::frontpantographvalveoff );
             }
-            if( mvPantographUnit->Pantographs[ end::rear ].is_active ) {
+            if( mvPantographUnit->Pantographs[ VehicleEnd::rear ].is_active ) {
                 cue_action( driver_hint::rearpantographvalveoff );
             }
         }
@@ -451,14 +451,14 @@ TController::sync_lights_selector() {
 
     if( mvOccupied->LightsPosNo <= 0 ) { return; }
 
-    auto const *headvehicle { pVehicles[ end::front ] };
+    auto const *headvehicle { pVehicles[ VehicleEnd::front ] };
     if( headvehicle == nullptr ) { return; }
     // same choice of the light table as in TDynamicObject::SetLights()
-    auto const lightstable { ( mvOccupied->CabOccupied * pVehicle->DirectionGet() >= 0 ? end::front : end::rear ) };
+    auto const lightstable { ( mvOccupied->CabOccupied * pVehicle->DirectionGet() >= 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     // same choice of the lit vehicle end as in TDynamicObject::RaLightsSet()
-    auto const headend { ( headvehicle->iDirection > 0 ? end::front : end::rear ) };
+    auto const headend { ( headvehicle->iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     auto const position { handover::light_selector_position(
-        *mvOccupied, lightstable, headvehicle->MoverParameters->iLights[ headend ], headvehicle->LightList( headend ) ) };
+        *mvOccupied, NumberOf( lightstable ), headvehicle->MoverParameters->iLights[ headend ], headvehicle->LightList( headend ) ) };
     if( position == mvOccupied->LightsPos ) { return; }
 
     mvOccupied->LightsPos = position;
@@ -476,8 +476,8 @@ TController::sync_lights_dimmer() {
 
     if( mvOccupied->dimPositions.empty() ) { return; }
 
-    auto const *headvehicle { pVehicles[ end::front ] };
-    auto const headend { ( headvehicle != nullptr && headvehicle->iDirection > 0 ? end::front : end::rear ) };
+    auto const *headvehicle { pVehicles[ VehicleEnd::front ] };
+    auto const headend { ( headvehicle != nullptr && headvehicle->iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     auto const headlightson {
         headvehicle != nullptr
      && ( headvehicle->MoverParameters->iLights[ headend ] & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) != 0 };
@@ -503,25 +503,25 @@ TController::control_lights() {
         // jeśli jazda pociągowa
         if( true == OrderCurrentGet().HasAll(DriverOrder::obeyTrain) ) {
             // head lights
-            if( m_lighthints[ end::front ] == -1 ) {
+            if( m_lighthints[ VehicleEnd::front ] == -1 ) {
                 cue_action( driver_hint::headcodepc1 );
             }
-            else if( m_lighthints[ end::front ] == ( light::redmarker_left | light::headlight_right | light::headlight_upper ) ) {
+            else if( m_lighthints[ VehicleEnd::front ] == ( light::redmarker_left | light::headlight_right | light::headlight_upper ) ) {
                 cue_action( driver_hint::headcodepc2 );
             }
             else {
                 // custom light pattern
                 if( AIControllFlag ) {
-                    pVehicles[ end::front ]->RaLightsSet( m_lighthints[ end::front ], -1 );
+                    pVehicles[ VehicleEnd::front ]->RaLightsSet( m_lighthints[ VehicleEnd::front ], -1 );
                 }
             }
             // tail lights
-            if( m_lighthints[ end::rear ] == -1 ) {
+            if( m_lighthints[ VehicleEnd::rear ] == -1 ) {
                 cue_action( driver_hint::headcodepc5 );
             }
             else {
                 if( AIControllFlag ) {
-                    pVehicles[ end::rear ]->RaLightsSet( -1, m_lighthints[ end::rear ] );
+                    pVehicles[ VehicleEnd::rear ]->RaLightsSet( -1, m_lighthints[ VehicleEnd::rear ] );
                 }
             }
         }

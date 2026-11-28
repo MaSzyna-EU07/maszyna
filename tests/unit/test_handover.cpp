@@ -95,17 +95,17 @@ TEST_CASE("handover: the light selector moves to the position giving the head li
 	REQUIRE(cab->LightsPos == 1); // untouched selector: lights off
 
 	SUBCASE("Pc1") {
-		CHECK(handover::light_selector_position(cab.mover(), end::front, pc1, allheadlights) == 2);
+		CHECK(handover::light_selector_position(cab.mover(), NumberOf(VehicleEnd::front), pc1, allheadlights) == 2);
 	}
 	SUBCASE("lights off") {
-		CHECK(handover::light_selector_position(cab.mover(), end::front, 0, allheadlights) == 1);
+		CHECK(handover::light_selector_position(cab.mover(), NumberOf(VehicleEnd::front), 0, allheadlights) == 1);
 	}
 	SUBCASE("vehicle without the upper headlight, which the AI's Pc1 can't light") {
 		auto const inventory{allheadlights & ~light::headlight_upper};
-		CHECK(handover::light_selector_position(cab.mover(), end::front, pc1 & inventory, inventory) == 2);
+		CHECK(handover::light_selector_position(cab.mover(), NumberOf(VehicleEnd::front), pc1 & inventory, inventory) == 2);
 	}
 	SUBCASE("no position matches: the selector stays") {
-		CHECK(handover::light_selector_position(cab.mover(), end::front, light::headlight_left, allheadlights) == 1);
+		CHECK(handover::light_selector_position(cab.mover(), NumberOf(VehicleEnd::front), light::headlight_left, allheadlights) == 1);
 	}
 }
 
@@ -118,8 +118,8 @@ TEST_CASE("handover: the light selector stays within its table") {
 			std::fill(std::begin(table) + cab->LightsPosNo, std::end(table), 0);
 		}
 		cab->LightsPosNo = 100;
-		CHECK(handover::light_selector_position(cab.mover(), end::front, pc1, allheadlights) == 2);
-		CHECK(handover::light_selector_position(cab.mover(), end::front, light::headlight_left, allheadlights) == 1);
+		CHECK(handover::light_selector_position(cab.mover(), NumberOf(VehicleEnd::front), pc1, allheadlights) == 2);
+		CHECK(handover::light_selector_position(cab.mover(), NumberOf(VehicleEnd::front), light::headlight_left, allheadlights) == 1);
 	}
 	SUBCASE("table other than the front or rear one: the selector stays") {
 		CHECK(handover::light_selector_position(cab.mover(), -1, pc1, allheadlights) == 1);
@@ -131,7 +131,7 @@ TEST_CASE("handover: the light selector already matching the lights stays") {
 	auto cab{cab_vehicle()};
 	cab->LightsPos = 2; // Pc1
 
-	CHECK(handover::light_selector_position(cab.mover(), end::front, pc1, allheadlights) == 2);
+	CHECK(handover::light_selector_position(cab.mover(), NumberOf(VehicleEnd::front), pc1, allheadlights) == 2);
 }
 
 TEST_CASE("handover: the headlight dimmer leaves the off position when the head lights are lit") {

@@ -938,13 +938,13 @@ void TTrain::set_cab_controls(int const Cab)
 	    if( mvOccupied->PantSwitchType != "impulse" ) {
 	        if( ggPantFrontButton.SubModel ) {
 	            ggPantFrontButton.PutValue(
-	                ( mvControlled->Pantographs[end::front].valve.is_enabled ?
+	                ( mvControlled->Pantographs[VehicleEnd::front].valve.is_enabled ?
 	                    1.f :
 	                    0.f ) );
 	        }
 	        if( ggPantFrontButtonOff.SubModel ) {
 	            ggPantFrontButtonOff.PutValue(
-	                ( mvControlled->Pantographs[end::front].valve.is_disabled ?
+	                ( mvControlled->Pantographs[VehicleEnd::front].valve.is_disabled ?
 	                    1.f :
 	                    0.f ) );
 	        }
@@ -952,13 +952,13 @@ void TTrain::set_cab_controls(int const Cab)
 	    if( mvOccupied->PantSwitchType != "impulse" ) {
 	        if( ggPantRearButton.SubModel ) {
 	            ggPantRearButton.PutValue(
-	                ( mvControlled->Pantographs[end::rear].valve.is_enabled ?
+	                ( mvControlled->Pantographs[VehicleEnd::rear].valve.is_enabled ?
 	                    1.f :
 	                    0.f ) );
 	        }
 	        if( ggPantRearButtonOff.SubModel ) {
 	            ggPantRearButtonOff.PutValue(
-	                ( mvControlled->Pantographs[end::rear].valve.is_disabled ?
+	                ( mvControlled->Pantographs[VehicleEnd::rear].valve.is_disabled ?
 	                    1.f :
 	                    0.f ) );
 	        }
@@ -1059,16 +1059,16 @@ void TTrain::set_cab_controls(int const Cab)
 	// doors permits
 	if (false == ggDoorLeftPermitButton.is_push())
 	{
-		ggDoorLeftPermitButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == end::front ? side::left : side::right].open_permit ? 1.f : 0.f);
+		ggDoorLeftPermitButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].open_permit ? 1.f : 0.f);
 	}
 	if (false == ggDoorRightPermitButton.is_push())
 	{
-		ggDoorRightPermitButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == end::front ? side::right : side::left].open_permit ? 1.f : 0.f);
+		ggDoorRightPermitButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].open_permit ? 1.f : 0.f);
 	}
 	ggDoorPermitPresetButton.PutValue(static_cast<float>(mvOccupied->Doors.permit_preset));
 	// door controls
-	ggDoorLeftButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == end::front ? side::left : side::right].is_closed ? 0.f : 1.f);
-	ggDoorRightButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == end::front ? side::right : side::left].is_closed ? 0.f : 1.f);
+	ggDoorLeftButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].is_closed ? 0.f : 1.f);
+	ggDoorRightButton.PutValue(mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].is_closed ? 0.f : 1.f);
 	// door lock
 	ggDoorSignallingButton.PutValue(mvOccupied->Doors.lock_enabled ? 1.f : 0.f);
 	// door step
@@ -1144,15 +1144,15 @@ void TTrain::set_cab_controls(int const Cab)
 	// traction motor fans
 	if (ggMotorBlowersFrontButton.type() != TGaugeType::push)
 	{
-		ggMotorBlowersFrontButton.PutValue(mvControlled->MotorBlowers[end::front].is_enabled ? 1.f : 0.f);
+		ggMotorBlowersFrontButton.PutValue(mvControlled->MotorBlowers[VehicleEnd::front].is_enabled ? 1.f : 0.f);
 	}
 	if (ggMotorBlowersRearButton.type() != TGaugeType::push)
 	{
-		ggMotorBlowersRearButton.PutValue(mvControlled->MotorBlowers[end::rear].is_enabled ? 1.f : 0.f);
+		ggMotorBlowersRearButton.PutValue(mvControlled->MotorBlowers[VehicleEnd::rear].is_enabled ? 1.f : 0.f);
 	}
 	if (ggMotorBlowersAllOffButton.type() != TGaugeType::push)
 	{
-		ggMotorBlowersAllOffButton.PutValue(mvControlled->MotorBlowers[end::front].is_disabled || mvControlled->MotorBlowers[end::rear].is_disabled ? 1.f : 0.f);
+		ggMotorBlowersAllOffButton.PutValue(mvControlled->MotorBlowers[VehicleEnd::front].is_disabled || mvControlled->MotorBlowers[VehicleEnd::rear].is_disabled ? 1.f : 0.f);
 	}
 	// second controller
 	if (ggScndCtrl.is_push())
@@ -1181,7 +1181,7 @@ void TTrain::set_cab_controls(int const Cab)
 	{
 		int itemindex = itemstart;
 		itemstart++;
-		TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? end::rear : end::front, flag);
+		TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
 		while (p)
 		{
 			if (p->MoverParameters->inductionMotor.traction.maxPower > 1)
@@ -1652,10 +1652,10 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	std::unordered_map<std::string, bool *> const autoboolgauges = {
 	    {"doormode_sw:", &mvOccupied->Doors.remote_only},
 	    {"coolingfans_sw:", &mvControlled->RVentForceOn},
-	    {"pantfront_sw:", &mvPantographUnit->Pantographs[end::front].valve.is_enabled},
-	    {"pantrear_sw:", &mvPantographUnit->Pantographs[end::rear].valve.is_enabled},
-	    {"pantfrontoff_sw:", &mvPantographUnit->Pantographs[end::front].valve.is_disabled},
-	    {"pantrearoff_sw:", &mvPantographUnit->Pantographs[end::rear].valve.is_disabled},
+	    {"pantfront_sw:", &mvPantographUnit->Pantographs[VehicleEnd::front].valve.is_enabled},
+	    {"pantrear_sw:", &mvPantographUnit->Pantographs[VehicleEnd::rear].valve.is_enabled},
+	    {"pantfrontoff_sw:", &mvPantographUnit->Pantographs[VehicleEnd::front].valve.is_disabled},
+	    {"pantrearoff_sw:", &mvPantographUnit->Pantographs[VehicleEnd::rear].valve.is_disabled},
 	    {"radio_sw:", &mvOccupied->Radio},
 	    {"radiofuse_sw:", &mvOccupied->RadioFuse},
 	    {"cablight_sw:", &Cabine[iCabn].bLight},

@@ -17,7 +17,7 @@ namespace test {
 //   scenario.add("elf_v1/21we-a", 1).add("elf_v1/21we-b").add("elf_v1/21we-c");
 //   scenario.start_up();
 //   scenario.act("open left");
-//   scenario.cab().OperateDoors(side::left, true);
+//   scenario.cab().OperateDoors(VehicleSide::left, true);
 //   scenario.wait(10.0);
 //   scenario.check();
 class scenario {

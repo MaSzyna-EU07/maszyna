@@ -518,37 +518,37 @@ bool TMoverParameters::RunBlowersCommand(VehicleCommand const Command, double CV
 {
 	if (Command == VehicleCommand::motorBlowersFrontSwitch)
 	{
-		if (MotorBlowers[end::front].start_type != start_t::manual && MotorBlowers[end::front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[VehicleEnd::front].start_type != start_t::manual && MotorBlowers[VehicleEnd::front].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[end::front].is_enabled = CValue1 == 1;
+			MotorBlowers[VehicleEnd::front].is_enabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::motorBlowersFrontSwitchOff)
 	{
-		if (MotorBlowers[end::front].start_type != start_t::manual && MotorBlowers[end::front].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[VehicleEnd::front].start_type != start_t::manual && MotorBlowers[VehicleEnd::front].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[end::front].is_disabled = CValue1 == 1;
+			MotorBlowers[VehicleEnd::front].is_disabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitch)
 	{
-		if (MotorBlowers[end::rear].start_type != start_t::manual && MotorBlowers[end::rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[VehicleEnd::rear].start_type != start_t::manual && MotorBlowers[VehicleEnd::rear].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[end::rear].is_enabled = CValue1 == 1;
+			MotorBlowers[VehicleEnd::rear].is_enabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::motorBlowersRearSwitchOff)
 	{
-		if (MotorBlowers[end::rear].start_type != start_t::manual && MotorBlowers[end::rear].start_type != start_t::manualwithautofallback)
+		if (MotorBlowers[VehicleEnd::rear].start_type != start_t::manual && MotorBlowers[VehicleEnd::rear].start_type != start_t::manualwithautofallback)
 		{
 			// automatic device ignores 'manual' state commands
-			MotorBlowers[end::rear].is_disabled = CValue1 == 1;
+			MotorBlowers[VehicleEnd::rear].is_disabled = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -598,12 +598,12 @@ bool TMoverParameters::RunPowerCommand(VehicleCommand const Command, double CVal
 		auto const inputcab{(static_cast<int>(CValue1) & 0x40) != 0 ? 1 : 0};
 		auto const inputoperation{static_cast<int>(CValue1) & ~(0x80 | 0x40)};
 		auto const noswap{TrainType == train_type::emu || TrainType == train_type::et41};
-		auto swap{false == noswap && Couplers[CValue2 == -1 ? end::rear : end::front].CouplingFlag.HasAll(Coupling::control)};
+		auto swap{false == noswap && Couplers[CValue2 == -1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)};
 		if (auto const reversed{inputcab != (CabActive != -1 ? 1 : 0)}; reversed)
 		{
 			swap = !swap;
 		} // TODO: check whether this part has RL equivalent
-		OperatePantographValve(static_cast<end>(swap ? 1 - inputend : inputend), static_cast<operation_t>(inputoperation), range_t::local);
+		OperatePantographValve(static_cast<VehicleEnd>(swap ? 1 - inputend : inputend), static_cast<operation_t>(inputoperation), range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::pantographsValve)
@@ -680,11 +680,11 @@ void TMoverParameters::DoorPermitCommand(double const CValue1, double const CVal
 	auto const leftside{CValue2 > 0 ? 1 : 2};
 	if (auto const rightside{3 - leftside}; std::abs(static_cast<int>(CValue1)) & rightside)
 	{
-		PermitDoors_(side::right, CValue1 > 0);
+		PermitDoors_(VehicleSide::right, CValue1 > 0);
 	}
 	if (std::abs(static_cast<int>(CValue1)) & leftside)
 	{
-		PermitDoors_(side::left, CValue1 > 0);
+		PermitDoors_(VehicleSide::left, CValue1 > 0);
 	}
 }
 
@@ -700,13 +700,13 @@ void TMoverParameters::DoorRemoteCommand(bool const Open, double const CValue1, 
 	auto const leftside{CValue2 > 0 ? 1 : 2};
 	if (auto const rightside{3 - leftside}; static_cast<int>(CValue1) & rightside)
 	{
-		Doors.instances[side::right].remote_open = Open;
-		Doors.instances[side::right].remote_close = false == Open;
+		Doors.instances[VehicleSide::right].remote_open = Open;
+		Doors.instances[VehicleSide::right].remote_close = false == Open;
 	}
 	if (static_cast<int>(CValue1) & leftside)
 	{
-		Doors.instances[side::left].remote_open = Open;
-		Doors.instances[side::left].remote_close = false == Open;
+		Doors.instances[VehicleSide::left].remote_open = Open;
+		Doors.instances[VehicleSide::left].remote_close = false == Open;
 	}
 }
 

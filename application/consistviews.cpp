@@ -37,9 +37,9 @@ cameraviews::vehicle_pose pose_of(TDynamicObject const *Vehicle) {
 
 // the end of the Vehicle the Other vehicle is beyond, -1 when it's beyond neither
 int end_towards(TDynamicObject const *Vehicle, TDynamicObject const *Other) {
-	for (auto const side : {end::front, end::rear}) {
+	for (auto const side : VehicleEnds) {
 		if (Vehicle->MoverParameters->Neighbours[side].vehicle == Other) {
-			return side;
+			return NumberOf(side);
 		}
 	}
 	return -1;
@@ -54,10 +54,10 @@ int outer_end(TDynamicObject const *Vehicle, TDynamicObject const *Inner, int co
 	return inner < 0 ? Alone : 1 - inner;
 }
 
-cameraviews::coupler coupler_of(TDynamicObject const *Vehicle, int const End) {
+cameraviews::coupler coupler_of(TDynamicObject const *Vehicle, VehicleEnd const End) {
 	cameraviews::coupler coupler;
-	coupler.position = Vehicle->CouplerPosition(static_cast<end>(End));
-	coupler.outward = Vehicle->VectorFront() * (End == end::front ? 1.0 : -1.0);
+	coupler.position = Vehicle->CouplerPosition(End);
+	coupler.outward = Vehicle->VectorFront() * (End == VehicleEnd::front ? 1.0 : -1.0);
 	coupler.width = Vehicle->MoverParameters->Dim.W;
 	return coupler;
 }
@@ -71,8 +71,8 @@ int driven_way(TDynamicObject const *Driven) {
 
 // the coupler of the Vehicle furthest along the Way (or furthest back, with a negative Way)
 glm::dvec3 end_along(TDynamicObject const *Vehicle, glm::dvec3 const &Way) {
-	auto const front{Vehicle->CouplerPosition(end::front)};
-	auto const rear{Vehicle->CouplerPosition(end::rear)};
+	auto const front{Vehicle->CouplerPosition(VehicleEnd::front)};
+	auto const rear{Vehicle->CouplerPosition(VehicleEnd::rear)};
 	return glm::dot(front - rear, Way) >= 0.0 ? front : rear;
 }
 
@@ -103,7 +103,7 @@ std::vector<TDynamicObject *> consist_views::train_of(TDynamicObject *Driven) {
 		return train;
 	}
 	auto const *controller{Driven->Mechanik != nullptr ? Driven->Mechanik : Driven->ctOwner};
-	auto *first{controller != nullptr ? controller->Vehicle(end::front) : nullptr};
+	auto *first{controller != nullptr ? controller->Vehicle(VehicleEnd::front) : nullptr};
 	if (first == nullptr) {
 		first = Driven;
 	}
@@ -142,7 +142,7 @@ TDynamicObject *consist_views::pick(std::vector<TDynamicObject *> const &Train, 
 	return m_vehicle;
 }
 
-double consist_views::gap_beyond(TDynamicObject const *Vehicle, int const End) {
+double consist_views::gap_beyond(TDynamicObject const *Vehicle, VehicleEnd const End) {
 	auto const &neighbour{Vehicle->MoverParameters->Neighbours[End]};
 	if (neighbour.vehicle == nullptr || false == Vehicle->MoverParameters->Couplers[End].CouplingFlag.Empty()) {
 		return -1.0;
@@ -163,23 +163,23 @@ consist_views::coupling_place consist_views::coupling_at(std::vector<TDynamicObj
 		auto const aheadend{end_towards(ahead, behind)};
 		auto const behindend{end_towards(behind, ahead)};
 		place.vehicle = ahead;
-		place.coupler = coupler_of(ahead, aheadend < 0 ? end::rear : aheadend);
+		place.coupler = coupler_of(ahead, aheadend < 0 ? VehicleEnd::rear : EndOf(aheadend));
 		place.other = true;
-		place.otherposition = behind->CouplerPosition(static_cast<end>(behindend < 0 ? end::front : behindend));
+		place.otherposition = behind->CouplerPosition(behindend < 0 ? VehicleEnd::front : EndOf(behindend));
 		return place;
 	}
 	// an end of the train, perhaps with another vehicle coming closer to it
 	auto const front{Index <= 0};
 	auto *vehicle{front ? Train.front() : Train.back()};
 	auto const *inner{count > 1 ? Train[front ? 1 : count - 2] : nullptr};
-	auto const outer{outer_end(vehicle, inner, front ? end::front : end::rear)};
+	auto const outer{outer_end(vehicle, inner, NumberOf(front ? VehicleEnd::front : VehicleEnd::rear))};
 	place.vehicle = vehicle;
-	place.coupler = coupler_of(vehicle, outer);
+	place.coupler = coupler_of(vehicle, EndOf(outer));
 	auto const &neighbour{vehicle->MoverParameters->Neighbours[outer]};
-	place.gap = gap_beyond(vehicle, outer);
-	if (place.gap >= 0.0 && (neighbour.vehicle_end == end::front || neighbour.vehicle_end == end::rear)) {
+	place.gap = gap_beyond(vehicle, EndOf(outer));
+	if (place.gap >= 0.0 && (neighbour.FacingEnd() == VehicleEnd::front || neighbour.FacingEnd() == VehicleEnd::rear)) {
 		place.other = true;
-		place.otherposition = neighbour.vehicle->CouplerPosition(static_cast<end>(neighbour.vehicle_end));
+		place.otherposition = neighbour.vehicle->CouplerPosition(neighbour.FacingEnd());
 	}
 	return place;
 }

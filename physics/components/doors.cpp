@@ -47,22 +47,22 @@ bool TMoverParameters::AssignLoad(std::string const &Loadname, float const Amoun
 			{
 				if (DoubleTr == 1)
 				{
-					OperatePantographValve(end::front, operation_t::enable, range_t::local);
+					OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
 				}
 				else
 				{
-					OperatePantographValve(end::rear, operation_t::enable, range_t::local);
+					OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
 				}
 			}
 			if (pantographsetup & 1 << 1)
 			{
 				if (DoubleTr == 1)
 				{
-					OperatePantographValve(end::rear, operation_t::enable, range_t::local);
+					OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
 				}
 				else
 				{
-					OperatePantographValve(end::front, operation_t::enable, range_t::local);
+					OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
 				}
 			}
 			return true;
@@ -183,8 +183,8 @@ bool TMoverParameters::ChangeDoorPermitPreset(int const Change, range_t const No
 		auto const permitleft{((doors & 1) != 0)};
 		auto const permitright{((doors & 2) != 0)};
 
-		PermitDoors(CabActive > 0 ? side::left : side::right, permitleft, Notify);
-		PermitDoors(CabActive > 0 ? side::right : side::left, permitright, Notify);
+		PermitDoors(CabActive > 0 ? VehicleSide::left : VehicleSide::right, permitleft, Notify);
+		PermitDoors(CabActive > 0 ? VehicleSide::right : VehicleSide::left, permitright, Notify);
 	}
 
 	return Doors.permit_preset != initialstate;
@@ -205,7 +205,7 @@ bool TMoverParameters::PermitDoorStep(bool const State, range_t const Notify)
 	return Doors.step_enabled != initialstate;
 }
 
-bool TMoverParameters::PermitDoors(side const Door, bool const State, range_t const Notify)
+bool TMoverParameters::PermitDoors(VehicleSide const Door, bool const State, range_t const Notify)
 {
 
 	bool const initialstate{Doors.instances[Door].open_permit};
@@ -217,7 +217,7 @@ bool TMoverParameters::PermitDoors(side const Door, bool const State, range_t co
 
 		SendCtrlToNext(VehicleCommand::doorPermit,
 		               (State ? 1 : -1) // positive: grant, negative: revoke
-		                   * (Door == (CabActive > 0 ? side::left : side::right) ? // 1=lewe, 2=prawe (swap if reversed)
+		                   * (Door == (CabActive > 0 ? VehicleSide::left : VehicleSide::right) ? // 1=lewe, 2=prawe (swap if reversed)
 		                          1 :
 		                          2),
 		               CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
@@ -226,7 +226,7 @@ bool TMoverParameters::PermitDoors(side const Door, bool const State, range_t co
 	return Doors.instances[Door].open_permit != initialstate;
 }
 
-void TMoverParameters::PermitDoors_(side const Door, bool const State)
+void TMoverParameters::PermitDoors_(VehicleSide const Door, bool const State)
 {
 
 	if (State && State != Doors.instances[Door].open_permit)
@@ -252,14 +252,14 @@ bool TMoverParameters::ChangeDoorControlMode(bool const State, range_t const Not
 	{
 		// when door are put in remote control mode they're automatically open
 		// TBD, TODO: make it dependant on config switch?
-		OperateDoors(side::left, true);
-		OperateDoors(side::right, true);
+		OperateDoors(VehicleSide::left, true);
+		OperateDoors(VehicleSide::right, true);
 	}
 
 	return Doors.remote_only != initialstate;
 }
 
-bool TMoverParameters::OperateDoors(side const Door, bool const State, range_t const Notify)
+bool TMoverParameters::OperateDoors(VehicleSide const Door, bool const State, range_t const Notify)
 {
 
 	auto &door{Doors.instances[Door]};
@@ -293,7 +293,7 @@ bool TMoverParameters::OperateDoors(side const Door, bool const State, range_t c
 	{
 
 		SendCtrlToNext(State == true ? VehicleCommand::doorOpen : VehicleCommand::doorClose,
-		               Door == (CabActive > 0 ? side::left : side::right) ? // 1=lewe, 2=prawe (swap if reversed)
+		               Door == (CabActive > 0 ? VehicleSide::left : VehicleSide::right) ? // 1=lewe, 2=prawe (swap if reversed)
 		                   1 :
 		                   2,
 		               CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
@@ -403,7 +403,7 @@ void TMoverParameters::update_doors(double const Deltatime)
 		move_door(door, Deltatime);
 	}
 
-	if (false == Doors.instances[side::right].is_open && false == Doors.instances[side::left].is_open)
+	if (false == Doors.instances[VehicleSide::right].is_open && false == Doors.instances[VehicleSide::left].is_open)
 	{
 		return;
 	}
@@ -414,7 +414,7 @@ void TMoverParameters::update_doors(double const Deltatime)
 	}
 	/*
 	    // the door are closed if their timer goes below 0, or if the vehicle is moving faster than defined threshold
-	    std::array<side, 2> const doorids { side::right, side::left };
+	    std::array<side, 2> const doorids { VehicleSide::right, VehicleSide::left };
 	    for( auto const doorid : doorids ) {
 	        auto const &door { Doors.instances[ doorid ] };
 	        if( true == door.is_open ) {

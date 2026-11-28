@@ -31,7 +31,7 @@ constexpr int consist_walk_limit{300};
 // alone, as the driver's own check of the consist does, so it works for a consist nobody has put in order
 template <typename Function_>
 void for_each_in_consist(TDynamicObject &Vehicle, Function_ const Function) {
-	auto side{static_cast<int>(end::front)};
+	auto side{static_cast<int>(VehicleEnd::front)};
 	auto *vehicle{Vehicle.FirstFind(side)};
 	side = 1 - side;
 	auto count{0};

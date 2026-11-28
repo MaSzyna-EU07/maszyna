@@ -155,8 +155,8 @@ void TDynamicObject::place_by_axles()
         }
         // obliczanie pozycji sprzęgów do liczenia zderzeń
         auto dir = 0.5 * MoverParameters->Dim.L * vFront; // wektor sprzęgu
-        vCoulpler[end::front] = vPosition + dir; // współrzędne sprzęgu na początku
-        vCoulpler[end::rear] = vPosition - dir; // współrzędne sprzęgu na końcu
+        vCoulpler[VehicleEnd::front] = vPosition + dir; // współrzędne sprzęgu na początku
+        vCoulpler[VehicleEnd::rear] = vPosition - dir; // współrzędne sprzęgu na końcu
         // bCameraNear=
         // if (bCameraNear) //jeśli istotne są szczegóły (blisko kamery)
         { // przeliczenie cienia

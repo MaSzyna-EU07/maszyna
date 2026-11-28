@@ -106,7 +106,7 @@ int TDynamicObject::Dettach(int dir)
 }
 
 void
-TDynamicObject::couple( int const Side ) {
+TDynamicObject::couple( VehicleEnd const Side ) {
 
     auto const &neighbour { MoverParameters->Neighbours[ Side ] };
 
@@ -123,7 +123,7 @@ TDynamicObject::couple( int const Side ) {
             & othercoupler.AllowedFlag
             & Coupling::coupler ) == Coupling::coupler ) {
             if( MoverParameters->Attach(
-                    Side, neighbour.vehicle_end,
+                    Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     Coupling::coupler ) ) {
                 // one coupling type per key press
@@ -140,11 +140,11 @@ TDynamicObject::couple( int const Side ) {
             & othercoupler.AllowedFlag
             & Coupling::brakeHose ) == Coupling::brakeHose ) {
             if( MoverParameters->Attach(
-                    Side, neighbour.vehicle_end,
+                    Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::brakeHose ) ) {
-                SetPneumatic( Side != 0, true );
-                othervehicle->SetPneumatic( Side != 0, true );
+                SetPneumatic( Side != VehicleEnd::front, true );
+                othervehicle->SetPneumatic( Side != VehicleEnd::front, true );
                 // one coupling type per key press
                 return;
             }
@@ -156,11 +156,11 @@ TDynamicObject::couple( int const Side ) {
             & othercoupler.AllowedFlag
             & Coupling::mainHose ) == Coupling::mainHose ) {
             if( MoverParameters->Attach(
-                    Side, neighbour.vehicle_end,
+                    Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::mainHose ) ) {
-                SetPneumatic( Side != 0, false );
-                othervehicle->SetPneumatic( Side != 0, false );
+                SetPneumatic( Side != VehicleEnd::front, false );
+                othervehicle->SetPneumatic( Side != VehicleEnd::front, false );
                 // one coupling type per key press
                 return;
             }
@@ -170,9 +170,9 @@ TDynamicObject::couple( int const Side ) {
         // ukrotnionko
         if( (coupler.AllowedFlag & othercoupler.AllowedFlag & Coupling::control) == Coupling::control
          && coupler.control_type == othercoupler.control_type
-         && MoverParameters->CompatibleCoupling( Side, *othervehicleparams, neighbour.vehicle_end, coupler.CouplingFlag | Coupling::control ).HasAny( Coupling::control ) ) {
+         && MoverParameters->CompatibleCoupling( Side, *othervehicleparams, neighbour.FacingEnd(), coupler.CouplingFlag | Coupling::control ).HasAny( Coupling::control ) ) {
             if( MoverParameters->Attach(
-                    Side, neighbour.vehicle_end,
+                    Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::control ) ) {
                 // one coupling type per key press
@@ -186,7 +186,7 @@ TDynamicObject::couple( int const Side ) {
             & othercoupler.AllowedFlag
             & Coupling::gangway ) == Coupling::gangway ) {
             if( MoverParameters->Attach(
-                    Side, neighbour.vehicle_end,
+                    Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::gangway ) ) {
                 // one coupling type per key press
@@ -200,7 +200,7 @@ TDynamicObject::couple( int const Side ) {
             & othercoupler.AllowedFlag
             & Coupling::heating ) == Coupling::heating ) {
             if( MoverParameters->Attach(
-                    Side, neighbour.vehicle_end,
+                    Side, neighbour.FacingEnd(),
                     othervehicleparams,
                     coupler.CouplingFlag | Coupling::heating ) ) {
                 // one coupling type per key press
@@ -212,20 +212,20 @@ TDynamicObject::couple( int const Side ) {
 }
 
 int
-TDynamicObject::uncouple( int const Side ) {
+TDynamicObject::uncouple( VehicleEnd const Side ) {
 
-    if( DettachStatus(Side) >= 0
+    if( DettachStatus( NumberOf( Side ) ) >= 0
      || true == MoverParameters->Couplers[Side].CouplingFlag.HasAll(Coupling::permanent) ) {
         // can't uncouple, return existing coupling state
         return MoverParameters->Couplers[ Side ].CouplingFlag.Bits();
     }
     // jeżeli sprzęg niezablokowany, jest co odczepić i się da
-    auto const couplingflag { Dettach( Side ) };
+    auto const couplingflag { Dettach( NumberOf( Side ) ) };
     return couplingflag;
 }
 
 bool
-TDynamicObject::attach_coupler_adapter( int const Side, bool const Enforce ) {
+TDynamicObject::attach_coupler_adapter( VehicleEnd const Side, bool const Enforce ) {
 
     auto &coupler { MoverParameters->Couplers[ Side ] };
     // sanity check(s)
@@ -263,7 +263,7 @@ TDynamicObject::attach_coupler_adapter( int const Side, bool const Enforce ) {
 }
 
 bool
-TDynamicObject::remove_coupler_adapter( int const Side ) {
+TDynamicObject::remove_coupler_adapter( VehicleEnd const Side ) {
 
     auto &coupler{ MoverParameters->Couplers[ Side ] };
 
@@ -303,13 +303,13 @@ void TDynamicObject::AttachNext(TDynamicObject *Object, int iType)
         if( othercoupler.type() == TCouplerType::Automatic ) {
             // try to attach adapter to the vehicle
             attach_coupler_adapter(
-                vehicleend,
+                EndOf( vehicleend ),
                 true );
         }
         else if( coupler.type() == TCouplerType::Automatic ) {
             // try to attach adapter to the other vehicle
             Object->attach_coupler_adapter(
-                othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr,
+                EndOf( othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr ),
                 true );
         }
         // update distance to neighbours on account of potentially attached adapter

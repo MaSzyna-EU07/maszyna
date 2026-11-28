@@ -133,12 +133,12 @@ private:
 // vehicles of a scene (vehicle_table::update()): each one finds its neighbour, then both take the forces, the
 // coupler and buffer ones among them (CouplerForce()), then both move and handle the collisions (CollisionDetect()).
 // they couple and part on their own, as the couplers let them; the speed of each runs along its own axis
-//   test::pair pair{moving, end::front, standing, end::rear, 1.0}; // 1 m apart
+//   test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 1.0}; // 1 m apart
 //   pair.run(5.0); // for 5 s
 //   CHECK(pair.coupled());
 class pair {
 public:
-	pair(vehicle &First, int FirstEnd, vehicle &Second, int SecondEnd, double Gap);
+	pair(vehicle &First, VehicleEnd FirstEnd, vehicle &Second, VehicleEnd SecondEnd, double Gap);
 	~pair();
 	pair(pair const &) = delete;
 	pair &operator=(pair const &) = delete;
@@ -159,7 +159,7 @@ public:
 private:
 	struct placement {
 		vehicle *owner{nullptr};
-		int end{0}; // the end facing the other vehicle
+		VehicleEnd end{VehicleEnd::front}; // the end facing the other vehicle
 		double position{0.0}; // of the middle of the vehicle along the track [m]
 		double heading{1.0}; // +1 when the vehicle runs forwards towards the growing position, -1 otherwise
 		std::vector<std::byte> standin; // what the other vehicle sees as this one, see vehicle.cpp

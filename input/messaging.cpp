@@ -302,8 +302,8 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
                 + Vehicle->MoverParameters->DoorLeftOpened * 16
                 + Vehicle->MoverParameters->DoorRightOpened * 32
 #else
-                + ( false == Vehicle->MoverParameters->Doors.instances[side::left].is_closed ) * 16
-                + ( false == Vehicle->MoverParameters->Doors.instances[side::right].is_closed ) * 32
+                + ( false == Vehicle->MoverParameters->Doors.instances[VehicleSide::left].is_closed ) * 16
+                + ( false == Vehicle->MoverParameters->Doors.instances[VehicleSide::right].is_closed ) * 32
 #endif
                 + Vehicle->MoverParameters->FuseFlag * 64
                 + Vehicle->MoverParameters->DepartureSignal * 128;

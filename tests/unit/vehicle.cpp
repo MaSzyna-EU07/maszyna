@@ -225,8 +225,8 @@ double vehicle::move(track const &Track, double Dt, TLocation const &Location, d
 	// what TDynamicObject::Update() does before the movement. a raised pantograph touches the wire at once,
 	// the game animates its rise
 	auto &mover{*m_mover};
-	mover.PantFrontVolt = mover.Pantographs[end::front].is_active ? Track.voltage : 0.0;
-	mover.PantRearVolt = mover.Pantographs[end::rear].is_active ? Track.voltage : 0.0;
+	mover.PantFrontVolt = mover.Pantographs[VehicleEnd::front].is_active ? Track.voltage : 0.0;
+	mover.PantRearVolt = mover.Pantographs[VehicleEnd::rear].is_active ? Track.voltage : 0.0;
 	TTractionParam traction;
 	traction.TractionVoltage =
 	    mover.EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? std::max(std::abs(mover.PantRearVolt), std::abs(mover.PantFrontVolt)) : 0.95 * mover.EnginePowerSource.MaxVoltage;
@@ -291,12 +291,12 @@ TDynamicObject *as_neighbour(std::byte *Standin) {
 
 } // namespace
 
-pair::pair(vehicle &First, int FirstEnd, vehicle &Second, int SecondEnd, double Gap) {
+pair::pair(vehicle &First, VehicleEnd FirstEnd, vehicle &Second, VehicleEnd SecondEnd, double Gap) {
 	auto const &first{First.mover()};
 	auto const &second{Second.mover()};
 	// the first vehicle in the middle, its FirstEnd towards the second one
-	m_vehicles[0] = {&First, FirstEnd, 0.0, FirstEnd == end::front ? 1.0 : -1.0, make_standin(First.mover())};
-	m_vehicles[1] = {&Second, SecondEnd, 0.5 * first.Dim.L + Gap + 0.5 * second.Dim.L, SecondEnd == end::front ? -1.0 : 1.0, make_standin(Second.mover())};
+	m_vehicles[0] = {&First, FirstEnd, 0.0, FirstEnd == VehicleEnd::front ? 1.0 : -1.0, make_standin(First.mover())};
+	m_vehicles[1] = {&Second, SecondEnd, 0.5 * first.Dim.L + Gap + 0.5 * second.Dim.L, SecondEnd == VehicleEnd::front ? -1.0 : 1.0, make_standin(Second.mover())};
 }
 
 pair::~pair() {
@@ -320,10 +320,10 @@ void pair::find_neighbours() {
 		auto const &othermover{other.owner->mover()};
 		auto &neighbour{mover.Neighbours[self.end]};
 		neighbour.vehicle = as_neighbour(other.standin.data());
-		neighbour.vehicle_end = other.end;
+		neighbour.vehicle_end = NumberOf(other.end);
 		neighbour.distance = static_cast<float>(TMoverParameters::CouplerDist(&mover, &othermover) - mover.Couplers[self.end].adapter_length -
 		                                        othermover.Couplers[other.end].adapter_length);
-		mover.Neighbours[1 - self.end] = neighbour_data();
+		mover.Neighbours[Opposite(self.end)] = neighbour_data();
 	}
 }
 

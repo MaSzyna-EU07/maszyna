@@ -410,7 +410,7 @@ double TMoverParameters::InitialScndPipePress(double const HosePressure) const
 	{
 		return CompressedVolume / VeselVolume;
 	}
-	if (Couplers[end::front].AllowedFlag.HasAny(Coupling::mainHose) || Couplers[end::rear].AllowedFlag.HasAny(Coupling::mainHose))
+	if (Couplers[VehicleEnd::front].AllowedFlag.HasAny(Coupling::mainHose) || Couplers[VehicleEnd::rear].AllowedFlag.HasAny(Coupling::mainHose))
 	{
 		return HosePressure;
 	}

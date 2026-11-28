@@ -181,29 +181,29 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("converter_overload", mvControlled->ConvOvldFlag);
 	dict->insert("compress", mvControlled->CompressorFlag);
 	dict->insert("pant_compressor", mvPantographUnit->PantCompFlag);
-	dict->insert("lights_front", mvOccupied->iLights[end::front]);
-	dict->insert("lights_rear", mvOccupied->iLights[end::rear]);
+	dict->insert("lights_front", mvOccupied->iLights[VehicleEnd::front]);
+	dict->insert("lights_rear", mvOccupied->iLights[VehicleEnd::rear]);
 	dict->insert("off_from_dimmer", mvOccupied->currentDimPosition().isOff);
 	dict->insert("lights_compartments", mvOccupied->CompartmentLights.is_active || mvOccupied->CompartmentLights.is_disabled);
 	if (Dynamic()->Mechanik)
 	{
 		auto const *controller{Dynamic()->Mechanik};
-		auto const cabmodifier{cab_to_end() == end::front ? 1 : -1};
+		auto const cabmodifier{cab_to_end() == VehicleEnd::front ? 1 : -1};
 		auto const traindirection{controller->Direction() * cabmodifier};
-		auto const *frontvehicle{controller->Vehicle(traindirection >= 0 ? end::front : end::rear)};
-		auto const *rearvehicle{controller->Vehicle(traindirection >= 0 ? end::rear : end::front)};
+		auto const *frontvehicle{controller->Vehicle(traindirection >= 0 ? VehicleEnd::front : VehicleEnd::rear)};
+		auto const *rearvehicle{controller->Vehicle(traindirection >= 0 ? VehicleEnd::rear : VehicleEnd::front)};
 		auto const frontvehicledirection{(frontvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
 		auto const rearvehicledirection{(rearvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
-		auto const fronttrainlights{frontvehicle->MoverParameters->iLights[frontvehicledirection * cabmodifier >= 0 ? end::front : end::rear]};
-		auto const reartrainlights{rearvehicle->MoverParameters->iLights[rearvehicledirection * cabmodifier >= 0 ? end::rear : end::front]};
+		auto const fronttrainlights{frontvehicle->MoverParameters->iLights[frontvehicledirection * cabmodifier >= 0 ? VehicleEnd::front : VehicleEnd::rear]};
+		auto const reartrainlights{rearvehicle->MoverParameters->iLights[rearvehicledirection * cabmodifier >= 0 ? VehicleEnd::rear : VehicleEnd::front]};
 		dict->insert("lights_train_front", fronttrainlights);
 		dict->insert("lights_train_rear", reartrainlights);
 	}
 	else
 	{
 		// fallback, in the unlikely case we lose the controller
-		dict->insert("lights_train_front", mvOccupied->iLights[end::front]);
-		dict->insert("lights_train_rear", mvOccupied->iLights[end::rear]);
+		dict->insert("lights_train_front", mvOccupied->iLights[VehicleEnd::front]);
+		dict->insert("lights_train_rear", mvOccupied->iLights[VehicleEnd::rear]);
 	}
 	// reverser
 	dict->insert("direction", mvOccupied->DirActive);
@@ -257,8 +257,8 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("radio_volume", m_radiovolume);
 	dict->insert("door_lock", mvOccupied->Doors.lock_enabled);
 	dict->insert("door_step", mvOccupied->Doors.step_enabled);
-	dict->insert("door_permit_left", mvOccupied->Doors.instances[side::left].open_permit);
-	dict->insert("door_permit_right", mvOccupied->Doors.instances[side::right].open_permit);
+	dict->insert("door_permit_left", mvOccupied->Doors.instances[VehicleSide::left].open_permit);
+	dict->insert("door_permit_right", mvOccupied->Doors.instances[VehicleSide::right].open_permit);
 	// movement data
 	dict->insert("velocity", std::abs(mvOccupied->Vel));
 	dict->insert("tractionforce", std::abs(mvOccupied->Ft));
@@ -315,7 +315,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	}
 
 	bool kier = DynamicObject->DirectionGet() * mvOccupied->CabOccupied > 0;
-	TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? end::rear : end::front, Coupling::control);
+	TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
 	int in = 0;
 	while (p && in < 8)
 	{
@@ -424,10 +424,10 @@ TTrain::state_t TTrain::get_state() const
 	    btLampkaNapNastHam.GetValue(),
 	    mvOccupied->DirActive > 0,
 	    mvOccupied->DirActive < 0,
-	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? side::right : side::left].open_permit,
-	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? side::right : side::left].is_open,
-	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? side::left : side::right].open_permit,
-	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? side::left : side::right].is_open,
+	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? VehicleSide::right : VehicleSide::left].open_permit,
+	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? VehicleSide::right : VehicleSide::left].is_open,
+	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].open_permit,
+	    mvOccupied->Doors.instances[mvOccupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].is_open,
 	    mvOccupied->Doors.step_enabled,
 	    mvOccupied->Power24vIsAvailable,
 	    0,
@@ -519,13 +519,13 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 	{
 		// crude implementation of the button affecting entire unit for multi-unit engines
 		// TODO: rework it into part of standard command propagation system
-		if (mvControlled->Couplers[end::front].Connected != nullptr && true == mvControlled->Couplers[end::front].CouplingFlag.HasAll(Coupling::permanent))
+		if (mvControlled->Couplers[VehicleEnd::front].Connected != nullptr && true == mvControlled->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			mvControlled->Couplers[end::front].Connected->StLinSwitchOff = State;
+			mvControlled->Couplers[VehicleEnd::front].Connected->StLinSwitchOff = State;
 		}
-		if (mvControlled->Couplers[end::rear].Connected != nullptr && true == mvControlled->Couplers[end::rear].CouplingFlag.HasAll(Coupling::permanent))
+		if (mvControlled->Couplers[VehicleEnd::rear].Connected != nullptr && true == mvControlled->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			mvControlled->Couplers[end::rear].Connected->StLinSwitchOff = State;
+			mvControlled->Couplers[VehicleEnd::rear].Connected->StLinSwitchOff = State;
 		}
 	}
 }

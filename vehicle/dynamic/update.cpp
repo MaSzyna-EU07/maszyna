@@ -191,8 +191,8 @@ bool TDynamicObject::Update(double dt, double dt1)
                 // jeśli jedzie
                 if( MoverParameters->Vel > 0.5 ) {
                     // Ra 2014-07: doraźna blokada logowania zimnych lokomotyw - zrobić to trzeba inaczej
-                    if( MoverParameters->Pantographs[end::front].is_active
-                     || MoverParameters->Pantographs[end::rear].is_active ) {
+                    if( MoverParameters->Pantographs[VehicleEnd::front].is_active
+                     || MoverParameters->Pantographs[VehicleEnd::rear].is_active ) {
                         if( MoverParameters->Mains // Ra 15-01: logować tylko, jeśli WS załączony
                          && MoverParameters->GetTrainsetHighVoltage() < 0.1f // yB 16-03: i nie jest to asynchron zasilany z daleka
                          && false == MoverParameters->GensetSelected() ) { // nor a dual-mode vehicle running on its genset
@@ -274,7 +274,7 @@ bool TDynamicObject::Update(double dt, double dt1)
 
             // 2. ustal mozliwa do realizacji sile hamowania ED
             //   - w szczegolnosci powinien brac pod uwage rozne sily hamowania
-            for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? 1 : 0, Coupling::control); p;
+            for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
 				kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
             {
                 ++np;
@@ -317,11 +317,11 @@ bool TDynamicObject::Update(double dt, double dt1)
 
 			Mechanik->fMedAmax = amax;
             auto doorisopen {
-                false == MoverParameters->Doors.instances[side::left].is_closed
-             || false == MoverParameters->Doors.instances[side::right].is_closed
+                false == MoverParameters->Doors.instances[VehicleSide::left].is_closed
+             || false == MoverParameters->Doors.instances[VehicleSide::right].is_closed
              || ( MoverParameters->Doors.permit_needed
-               && ( MoverParameters->Doors.instances[ side::left ].open_permit
-                 || MoverParameters->Doors.instances[ side::right ].open_permit ) ) };
+               && ( MoverParameters->Doors.instances[ VehicleSide::left ].open_permit
+                 || MoverParameters->Doors.instances[ VehicleSide::right ].open_permit ) ) };
 			doorisopen &= !(MoverParameters->ReleaseParkingBySpringBrakeWhenDoorIsOpen && MoverParameters->SpringBrake.IsActive);
 
             if (MoverParameters->Vel < 0.5 && (eimic < 0 || doorisopen || MoverParameters->Hamulec->GetEDBCP()))
@@ -426,7 +426,7 @@ bool TDynamicObject::Update(double dt, double dt1)
             ////ALGORYTM 2 - KAZDEMU PO ROWNO, ale nie wiecej niz eped * masa
             // 1. najpierw daj kazdemu tyle samo
             int i = 0;
-			for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? 1 : 0, Coupling::control); p;
+			for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
 				p = kier == true ? p->Next(Coupling::control) : p->Prev(Coupling::control) )
 			{
                 auto const Nmax = ((p->MoverParameters->P2FTrans * p->MoverParameters->MaxBrakePress[0] -
@@ -454,7 +454,7 @@ bool TDynamicObject::Update(double dt, double dt1)
                 test = false;
                 i = 0;
                 float przek = 0;
-                for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? 1 : 0, Coupling::control); p;
+                for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
                      p = kier == true ? p->Next(Coupling::control) : p->Prev(Coupling::control) )
                 {
                     if (FzEP[i] > 0.01 &&
@@ -478,7 +478,7 @@ bool TDynamicObject::Update(double dt, double dt1)
                 }
                 i = 0;
                 przek = przek / (np - nPrzekrF);
-                for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? 1 : 0, Coupling::control); p;
+                for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
                      true == kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
                 {
                     if (!PrzekrF[i])
@@ -489,7 +489,7 @@ bool TDynamicObject::Update(double dt, double dt1)
                 }
             }
             i = 0;
-            for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? 1 : 0, Coupling::control); p;
+            for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
                  true == kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
             {
                 float Nmax = ((p->MoverParameters->P2FTrans * p->MoverParameters->MaxBrakePress[0] -
@@ -542,7 +542,7 @@ bool TDynamicObject::Update(double dt, double dt1)
 			{
 				MEDLogFile << MEDLogTime << "\t" << MoverParameters->Vel << "\t" << masa*0.001 << "\t" << osie << "\t" << FmaxPN*0.001 << "\t" << FmaxED*0.001 << "\t"
 					<< FfulED*0.001 << "\t" << FrED*0.001 << "\t" << Fzad*0.001 << "\t" << FzadED*0.001 << "\t" << FzadPN*0.001;
-				for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? 1 : 0, Coupling::control); p;
+				for (TDynamicObject *p = GetFirstDynamic(MoverParameters->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
 					true == kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
 				{
 					MEDLogFile << "\t" << p->MoverParameters->BrakePress;
@@ -788,7 +788,7 @@ bool TDynamicObject::Update(double dt, double dt1)
             }
             else {
                 if( pantograph->hvPowerWire != nullptr
-                 && true == MoverParameters->Pantographs[end::front].is_active
+                 && true == MoverParameters->Pantographs[VehicleEnd::front].is_active
                  && pantograph->PantTraction - pantograph->PantWys < 0.01 ) { // tolerancja niedolegania
                     ++activepantographs;
                 }
@@ -827,7 +827,7 @@ bool TDynamicObject::Update(double dt, double dt1)
                             0.95 * MoverParameters->EnginePowerSource.MaxVoltage :
                             0.0;
                 }
-                else if( true == MoverParameters->Pantographs[end::front].is_active
+                else if( true == MoverParameters->Pantographs[VehicleEnd::front].is_active
                       && PantDiff < 0.01 ) // tolerancja niedolegania
                 {
                     if (p->hvPowerWire) {
@@ -870,7 +870,7 @@ bool TDynamicObject::Update(double dt, double dt1)
                             0.95 * MoverParameters->EnginePowerSource.MaxVoltage :
                             0.0;
                 }
-                else if ( true == MoverParameters->Pantographs[end::rear].is_active
+                else if ( true == MoverParameters->Pantographs[VehicleEnd::rear].is_active
                        && PantDiff < 0.01 )
                 {
                     if (p->hvPowerWire) {
@@ -969,8 +969,8 @@ bool TDynamicObject::Update(double dt, double dt1)
             }
         } // koniec pętli po pantografach
         // TBD, TODO: generate sound event during mover update instead?
-        if( MoverParameters->Pantographs[end::front].sound_event != MoverParameters->Pantographs[ end::front ].is_active ) {
-            if( MoverParameters->Pantographs[ end::front ].is_active ) {
+        if( MoverParameters->Pantographs[VehicleEnd::front].sound_event != MoverParameters->Pantographs[ VehicleEnd::front ].is_active ) {
+            if( MoverParameters->Pantographs[ VehicleEnd::front ].is_active ) {
                 // pantograph moving up
                 // TBD: add a sound?
             }
@@ -983,10 +983,10 @@ bool TDynamicObject::Update(double dt, double dt1)
                     }
                 }
             }
-            MoverParameters->Pantographs[ end::front ].sound_event = MoverParameters->Pantographs[ end::front ].is_active;
+            MoverParameters->Pantographs[ VehicleEnd::front ].sound_event = MoverParameters->Pantographs[ VehicleEnd::front ].is_active;
         }
-        if( MoverParameters->Pantographs[ end::rear ].sound_event != MoverParameters->Pantographs[ end::rear ].is_active ) {
-            if( MoverParameters->Pantographs[ end::rear ].is_active ) {
+        if( MoverParameters->Pantographs[ VehicleEnd::rear ].sound_event != MoverParameters->Pantographs[ VehicleEnd::rear ].is_active ) {
+            if( MoverParameters->Pantographs[ VehicleEnd::rear ].is_active ) {
                 // pantograph moving up
                 // TBD: add a sound?
             }
@@ -999,7 +999,7 @@ bool TDynamicObject::Update(double dt, double dt1)
                     }
                 }
             }
-            MoverParameters->Pantographs[ end::rear ].sound_event = MoverParameters->Pantographs[ end::rear ].is_active;
+            MoverParameters->Pantographs[ VehicleEnd::rear ].sound_event = MoverParameters->Pantographs[ VehicleEnd::rear ].is_active;
         }
     }
     else if (MoverParameters->EnginePowerSource.SourceType == TPowerSource::InternalSource)
@@ -1190,20 +1190,20 @@ bool TDynamicObject::Update(double dt, double dt1)
     else {
         // unfold mirror on the side with open doors, if not moving too fast
         if( dMirrorMoveL < 1.0
-         && true == MoverParameters->Doors.instances[side::left].open_permit ) {
+         && true == MoverParameters->Doors.instances[VehicleSide::left].open_permit ) {
             dMirrorMoveL = std::min(
                 1.0,
                 dMirrorMoveL + 1.0 * dt1 );
         }
         if( dMirrorMoveR < 1.0
-         && true == MoverParameters->Doors.instances[side::right].open_permit ) {
+         && true == MoverParameters->Doors.instances[VehicleSide::right].open_permit ) {
             dMirrorMoveR = std::min(
                 1.0,
                 dMirrorMoveR + 1.0 * dt1 );
         }
     }
-    play_mirror_sounds( side::left, m_mirrormotion[ side::left ].update( dMirrorMoveL - mirrorleft ) );
-    play_mirror_sounds( side::right, m_mirrormotion[ side::right ].update( dMirrorMoveR - mirrorright ) );
+    play_mirror_sounds( VehicleSide::left, m_mirrormotion[ VehicleSide::left ].update( dMirrorMoveL - mirrorleft ) );
+    play_mirror_sounds( VehicleSide::right, m_mirrormotion[ VehicleSide::right ].update( dMirrorMoveR - mirrorright ) );
 
     // compartment lights
     // if the vehicle has a controller, we base the light state on state of the controller otherwise we check the vehicle itself
@@ -1250,14 +1250,14 @@ void TDynamicObject::pants_up()
 	{
 		d = this;
 		while (d) {
-			d->MoverParameters->OperatePantographValve(end::front, operation_t::enable, range_t::local);
-			d->MoverParameters->OperatePantographValve(end::rear, operation_t::enable, range_t::local);
+			d->MoverParameters->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
+			d->MoverParameters->OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
 			d = d->Next(Coupling::control); // pozostałe też
 		}
 		d = Prev(Coupling::control);
 		while (d) {
-			d->MoverParameters->OperatePantographValve(end::front, operation_t::enable, range_t::local);
-			d->MoverParameters->OperatePantographValve(end::rear, operation_t::enable, range_t::local);
+			d->MoverParameters->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
+			d->MoverParameters->OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
 			d = d->Prev(Coupling::control); // w drugą stronę też
 		}
 	}

@@ -462,7 +462,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                         m_lastexchangestop = asNextStop;
                         m_lastexchangedirection = pVehicle->DirectionGet();
                         m_lastexchangeplatforms = static_cast<int>( std::floor( std::abs( Point.evEvent->input_value( 2 ) ) ) ) % 10;
-                        auto const exchangetime { simulation::Station.update_load( pVehicles[ end::front ], TrainParams, m_lastexchangeplatforms ) };
+                        auto const exchangetime { simulation::Station.update_load( pVehicles[ VehicleEnd::front ], TrainParams, m_lastexchangeplatforms ) };
                         WaitingSet( exchangetime );
                         // announce the stop name while at it
                         announce( announcement_t::current );
@@ -573,7 +573,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                     asNextStop = TrainParams.NextStop(); // informacja o końcu trasy
                     TrainParams.NewName("none"); // czyszczenie nieaktualnego rozkładu
                     // koniec kursu, gasimy wyświetlacze relacji (tablice blaszane zostają)
-                    for( auto *vehicle { pVehicles[ end::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+                    for( auto *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
                         vehicle->DestinationClear();
                     }
                     // ma nie podjeżdżać pod W4 i ma je pomijać
@@ -723,9 +723,9 @@ double TController::point_limit_end( glm::dvec3 const &Heading ) const {
     auto const origin { pVehicle->GetPosition() };
     auto result { 0.0 };
     auto first { true };
-    for( auto const *vehicle : { pVehicles[ end::front ], pVehicles[ end::rear ] } ) {
+    for( auto const *vehicle : { pVehicles[ VehicleEnd::front ], pVehicles[ VehicleEnd::rear ] } ) {
         if( vehicle == nullptr ) { continue; }
-        for( auto const side : { end::front, end::rear } ) {
+        for (auto const side : VehicleEnds) {
             auto const along { glm::dot( vehicle->CouplerPosition( side ) - origin, Heading ) };
             result = ( first ? along : std::max( result, along ) );
             first = false;
@@ -779,8 +779,8 @@ void TController::update_point_limits() {
     m_pointlimitsvehicle = pVehicle;
     m_pointlimitsposition = position;
     // the consist, as its end vehicles and its length
-    auto const *front { pVehicles[ end::front ] };
-    auto const *rear { pVehicles[ end::rear ] };
+    auto const *front { pVehicles[ VehicleEnd::front ] };
+    auto const *rear { pVehicles[ VehicleEnd::rear ] };
     auto const consistchanged {
         false == ( ( front == m_pointlimitsends[ 0 ] && rear == m_pointlimitsends[ 1 ] )
                 || ( front == m_pointlimitsends[ 1 ] && rear == m_pointlimitsends[ 0 ] ) )
@@ -877,7 +877,7 @@ glm::dvec3 TController::travel_direction() const {
     if( pVehicle == nullptr || iDirection == 0 ) { return glm::dvec3 { 0.0 }; }
     // the direction is given against the couplers of the vehicle the driver is in, which is the vehicle measured;
     // along its own length it follows the track, where the chord of a long consist on a curve doesn't
-    auto const along { pVehicle->CouplerPosition( end::front ) - pVehicle->CouplerPosition( end::rear ) };
+    auto const along { pVehicle->CouplerPosition( VehicleEnd::front ) - pVehicle->CouplerPosition( VehicleEnd::rear ) };
     auto const length { glm::length( along ) };
     if( length < 0.001 ) { return glm::dvec3 { 0.0 }; }
     return ( iDirection > 0 ? along : -along ) / length;
@@ -943,7 +943,7 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
             case TCommandType::cm_SecuritySystemMagnet: {
                 // NOTE: magnet induction calculation presumes the driver is located in the front vehicle
                 // TBD, TODO: take into account actual position of controlled/occupied vehicle in the consist, whichever comes first
-                auto const magnetlocation { pVehicles[ end::front ]->MoverParameters->SecuritySystem.MagnetLocation };
+                auto const magnetlocation { pVehicles[ VehicleEnd::front ]->MoverParameters->SecuritySystem.MagnetLocation };
                 auto const magnetrange { 1.0 };
                 auto const ismagnetpassed { Point.fDist < -( magnetlocation + magnetrange ) };
                 if( Point.fDist < -magnetlocation && (mvOccupied->Vel > EU07_AI_NOMOVEMENT || false == ismagnetpassed) ) {
@@ -1026,9 +1026,9 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
                 basic_event *foundevent = nullptr;
                 if( Point.fDist - fMaxProximityDist > 0 ) {
                     auto scandistance{ Point.fDist + fLength - fMaxProximityDist };
-                    auto *scanvehicle{ pVehicles[ end::rear ] };
+                    auto *scanvehicle{ pVehicles[ VehicleEnd::rear ] };
                     auto scandirection{ scanvehicle->DirectionGet() * scanvehicle->RaDirectionGet() };
-                    auto *foundtrack = BackwardTraceRoute( scandistance, scandirection, scanvehicle, foundevent, -1, end::front, false );
+                    auto *foundtrack = BackwardTraceRoute( scandistance, scandirection, scanvehicle, foundevent, -1, VehicleEnd::front, false );
                 }
                 if( foundevent == nullptr ) {
                     drivingFlags.trackEnd = true; // to dalsza jazda trwale ograniczona (W5, koniec toru)

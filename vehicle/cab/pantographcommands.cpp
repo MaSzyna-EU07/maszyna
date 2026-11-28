@@ -59,7 +59,7 @@ void TTrain::OnCommand_pantographtogglefront(TTrain *Train, command_data const &
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		auto const &pantograph{Train->mvPantographUnit->Pantographs[end::front]};
+		auto const &pantograph{Train->mvPantographUnit->Pantographs[VehicleEnd::front]};
 		auto const state{pantograph.valve.is_enabled || pantograph.is_active}; // fallback for impulse switches
 		if (state)
 		{
@@ -76,7 +76,7 @@ void TTrain::OnCommand_pantographtogglefront(TTrain *Train, command_data const &
 		if (Train->mvOccupied->PantSwitchType == "impulse")
 		{
 			auto const ismanual{Train->iCabn == 0};
-			Train->mvOccupied->OperatePantographValve(end::front, operation_t::none, ismanual ? range_t::local : range_t::consist);
+			Train->mvOccupied->OperatePantographValve(VehicleEnd::front, operation_t::none, ismanual ? range_t::local : range_t::consist);
 		}
 	}
 }
@@ -93,7 +93,7 @@ void TTrain::OnCommand_pantographtogglerear(TTrain *Train, command_data const &C
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		auto const &pantograph{Train->mvPantographUnit->Pantographs[end::rear]};
+		auto const &pantograph{Train->mvPantographUnit->Pantographs[VehicleEnd::rear]};
 		auto const state{pantograph.valve.is_enabled || pantograph.is_active}; // fallback for impulse switches
 		if (state)
 		{
@@ -110,7 +110,7 @@ void TTrain::OnCommand_pantographtogglerear(TTrain *Train, command_data const &C
 		if (Train->mvOccupied->PantSwitchType == "impulse")
 		{
 			auto const ismanual{Train->iCabn == 0};
-			Train->mvOccupied->OperatePantographValve(end::rear, operation_t::none, ismanual ? range_t::local : range_t::consist);
+			Train->mvOccupied->OperatePantographValve(VehicleEnd::rear, operation_t::none, ismanual ? range_t::local : range_t::consist);
 		}
 	}
 }
@@ -134,7 +134,7 @@ void TTrain::OnCommand_pantographraisefront(TTrain *Train, command_data const &C
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		// HACK: don't propagate pantograph commands issued from engine compartment, these are presumed to be manually moved levers
 		auto const ismanual{Train->iCabn == 0};
-		Train->mvOccupied->OperatePantographValve(end::front, Train->mvOccupied->PantSwitchType == "impulse" ? operation_t::enable_on : operation_t::enable,
+		Train->mvOccupied->OperatePantographValve(VehicleEnd::front, Train->mvOccupied->PantSwitchType == "impulse" ? operation_t::enable_on : operation_t::enable,
 		                                          ismanual ? range_t::local : range_t::consist);
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -163,7 +163,7 @@ void TTrain::OnCommand_pantographraiserear(TTrain *Train, command_data const &Co
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		// HACK: don't propagate pantograph commands issued from engine compartment, these are presumed to be manually moved levers
 		auto const ismanual{Train->iCabn == 0};
-		Train->mvOccupied->OperatePantographValve(end::rear, Train->mvOccupied->PantSwitchType == "impulse" ? operation_t::enable_on : operation_t::enable,
+		Train->mvOccupied->OperatePantographValve(VehicleEnd::rear, Train->mvOccupied->PantSwitchType == "impulse" ? operation_t::enable_on : operation_t::enable,
 		                                          ismanual ? range_t::local : range_t::consist);
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -192,7 +192,7 @@ void TTrain::OnCommand_pantographlowerfront(TTrain *Train, command_data const &C
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		// HACK: don't propagate pantograph commands issued from engine compartment, these are presumed to be manually moved levers
 		auto const ismanual{Train->iCabn == 0};
-		Train->mvOccupied->OperatePantographValve(end::front, Train->mvOccupied->PantSwitchType == "impulse" ? operation_t::disable_on : operation_t::disable,
+		Train->mvOccupied->OperatePantographValve(VehicleEnd::front, Train->mvOccupied->PantSwitchType == "impulse" ? operation_t::disable_on : operation_t::disable,
 		                                          ismanual ? range_t::local : range_t::consist);
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -221,7 +221,7 @@ void TTrain::OnCommand_pantographlowerrear(TTrain *Train, command_data const &Co
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		// HACK: don't propagate pantograph commands issued from engine compartment, these are presumed to be manually moved levers
 		auto const ismanual{Train->iCabn == 0};
-		Train->mvOccupied->OperatePantographValve(end::rear, Train->mvOccupied->PantSwitchType == "impulse" ? operation_t::disable_on : operation_t::disable,
+		Train->mvOccupied->OperatePantographValve(VehicleEnd::rear, Train->mvOccupied->PantSwitchType == "impulse" ? operation_t::disable_on : operation_t::disable,
 		                                          ismanual ? range_t::local : range_t::consist);
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -419,12 +419,12 @@ void TTrain::update_pantograph_valves()
 	auto const &selection{mvOccupied->PantsPreset.second[cab_to_end()]};
 
 	auto const preset{presets[selection] - '0'};
-	auto const swapends{cab_to_end() != end::front};
+	auto const swapends{cab_to_end() != VehicleEnd::front};
 	// check desired states for both pantographs; value: whether the pantograph should be raised
 	auto const frontstate{preset & (swapends ? 2 : 1)};
 	auto const rearstate{preset & (swapends ? 1 : 2)};
-	mvOccupied->OperatePantographValve(end::front, frontstate ? enable : disable);
-	mvOccupied->OperatePantographValve(end::rear, rearstate ? enable : disable);
+	mvOccupied->OperatePantographValve(VehicleEnd::front, frontstate ? enable : disable);
+	mvOccupied->OperatePantographValve(VehicleEnd::rear, rearstate ? enable : disable);
 }
 
 void TTrain::change_pantograph_selection(int const Change)
@@ -500,8 +500,8 @@ void TTrain::OnCommand_pantographvalvesoff(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 		// implement action
-		Train->mvOccupied->OperatePantographValve(end::front, operation_t::disable);
-		Train->mvOccupied->OperatePantographValve(end::rear, operation_t::disable);
+		Train->mvOccupied->OperatePantographValve(VehicleEnd::front, operation_t::disable);
+		Train->mvOccupied->OperatePantographValve(VehicleEnd::rear, operation_t::disable);
 		// visual feedback
 		if (hasSeparateSwitches)
 			Train->ggPantValvesOff.UpdateValue(1.0, Train->dsbSwitch);

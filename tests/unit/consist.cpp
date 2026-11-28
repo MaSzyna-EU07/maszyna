@@ -21,8 +21,8 @@ vehicle &consist::add(definition const &Definition, int Cab, CouplingSet const c
 		position = m_positions.back() - 0.5 * (last.Dim.L + mover.Dim.L) - Gap;
 		mover.Loc = TLocation{position, 0.0, 0.0};
 		if (false == couplings.Empty()) {
-			last.Attach(end::rear, end::front, &mover, couplings, true, false);
-			mover.Attach(end::front, end::rear, &last, couplings, true, false);
+			last.Attach(VehicleEnd::rear, VehicleEnd::front, &mover, couplings, true, false);
+			mover.Attach(VehicleEnd::front, VehicleEnd::rear, &last, couplings, true, false);
 		}
 	}
 	else {
@@ -39,15 +39,15 @@ void consist::update_neighbours() {
 	// TDynamicObject::update_neighbours(), for vehicles coupled in a line
 	for (std::size_t i = 0; i < m_vehicles.size(); ++i) {
 		auto &mover{m_vehicles[i]->mover()};
-		for (int end = end::front; end <= end::rear; ++end) {
+		for (auto const end : VehicleEnds) {
 			auto &neighbour{mover.Neighbours[end]};
-			auto const other{end == end::front ? static_cast<std::ptrdiff_t>(i) - 1 : static_cast<std::ptrdiff_t>(i) + 1};
+			auto const other{end == VehicleEnd::front ? static_cast<std::ptrdiff_t>(i) - 1 : static_cast<std::ptrdiff_t>(i) + 1};
 			if (other < 0 || other >= static_cast<std::ptrdiff_t>(m_vehicles.size())) {
 				neighbour = neighbour_data();
 				continue;
 			}
 			auto const &othermover{m_vehicles[other]->mover()};
-			auto const otherend{end == end::front ? end::rear : end::front};
+			auto const otherend{Opposite(end)};
 			auto const distance{TMoverParameters::CouplerDist(&mover, &othermover) - mover.Couplers[end].adapter_length -
 			                    othermover.Couplers[otherend].adapter_length};
 			// a vehicle not coupled is a collision source when it's within the range the game scans
@@ -56,7 +56,7 @@ void consist::update_neighbours() {
 				continue;
 			}
 			neighbour.vehicle = reinterpret_cast<TDynamicObject *>(m_objects[other].data()); // NOSONAR see m_objects
-			neighbour.vehicle_end = otherend;
+			neighbour.vehicle_end = NumberOf(otherend);
 			neighbour.distance = static_cast<float>(distance);
 		}
 	}

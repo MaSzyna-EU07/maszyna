@@ -38,8 +38,8 @@ TEST_CASE("auxiliaries: the battery drained by the lights and the pantographs' c
 	REQUIRE(eu07.BatteryVoltage == doctest::Approx(eu07.NominalBatteryVoltage));
 	scenario.act("converter off, lights on, small compressor on");
 	eu07.ConverterSwitch(false);
-	eu07.iLights[end::front] = 1 | 2 | 4;
-	eu07.iLights[end::rear] = 16;
+	eu07.iLights[VehicleEnd::front] = 1 | 2 | 4;
+	eu07.iLights[VehicleEnd::rear] = 16;
 	eu07.PantCompFlag = true;
 	scenario.wait(30.0);
 	CHECK(eu07.BatteryVoltage < 0.83 * eu07.NominalBatteryVoltage);

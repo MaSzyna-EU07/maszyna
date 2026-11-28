@@ -1242,7 +1242,7 @@ void driver_mode::ExternalView()
 	case view::consistfront:
 	{
 		// bind camera with the vehicle
-		auto *owner{vehicle->Mechanik->Vehicle(end::front)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
 
 		Camera.m_owner = owner;
 
@@ -1272,7 +1272,7 @@ void driver_mode::ExternalView()
 	case view::consistrear:
 	{
 		// bind camera with the vehicle
-		auto *owner{vehicle->Mechanik->Vehicle(end::rear)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::rear)};
 
 		Camera.m_owner = owner;
 
@@ -1300,7 +1300,7 @@ void driver_mode::ExternalView()
 	}
 	case view::bogie:
 	{
-		auto *owner{vehicle->Mechanik->Vehicle(end::front)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
 
 		Camera.m_owner = owner;
 

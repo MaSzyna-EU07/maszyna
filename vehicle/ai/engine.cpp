@@ -167,10 +167,10 @@ bool TController::PrepareEngine()
                     cue_action( driver_hint::waitpressuretoolow );
                 }
                 // enable motor blowers
-                if( mvOccupied->MotorBlowers[ end::front ].speed != 0 ) {
+                if( mvOccupied->MotorBlowers[ VehicleEnd::front ].speed != 0 ) {
                     cue_action( driver_hint::frontmotorblowerson );
                 }
-                if( mvOccupied->MotorBlowers[ end::rear ].speed != 0 ) {
+                if( mvOccupied->MotorBlowers[ VehicleEnd::rear ].speed != 0 ) {
                     cue_action( driver_hint::rearmotorblowerson );
                 }
             }
@@ -237,8 +237,8 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
     state.standing = mvOccupied->Vel < EU07_AI_NOMOVEMENT;
     if( mvPantographUnit->PantPress >= Pantographpressure ) {
         state.pantographs_up =
-            mvPantographUnit->Pantographs[ end::front ].is_active
-         || mvPantographUnit->Pantographs[ end::rear ].is_active;
+            mvPantographUnit->Pantographs[ VehicleEnd::front ].is_active
+         || mvPantographUnit->Pantographs[ VehicleEnd::rear ].is_active;
     }
     // the pantographs of the vehicle carrying them hold the wire they found above them
     if( auto const *carrier { pVehicle->FindPantographCarrier() };
@@ -424,11 +424,11 @@ TController::PrepareDirection() {
 /*
             if( iDirection == 0 ) {
                 // jeśli nie ma ustalonego kierunku
-                if( mvOccupied->Couplers[ end::rear ].Connected == nullptr ) {
+                if( mvOccupied->Couplers[ VehicleEnd::rear ].Connected == nullptr ) {
                     // jeśli z tyłu nie ma nic
                     iDirection = -1; // jazda w kierunku sprzęgu 1
                 }
-                if( mvOccupied->Couplers[ end::front ].Connected == nullptr ) {
+                if( mvOccupied->Couplers[ VehicleEnd::front ].Connected == nullptr ) {
                     // jeśli z przodu nie ma nic
                     iDirection = 1; // jazda w kierunku sprzęgu 0
                 }

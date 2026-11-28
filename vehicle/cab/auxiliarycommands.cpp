@@ -1068,7 +1068,7 @@ void TTrain::OnCommand_motorblowerstogglefront(TTrain *Train, command_data const
 			return;
 		}
 
-		if (false == Train->mvControlled->MotorBlowers[end::front].is_enabled)
+		if (false == Train->mvControlled->MotorBlowers[VehicleEnd::front].is_enabled)
 		{
 			// turn on
 			OnCommand_motorblowersenablefront(Train, Command);
@@ -1096,13 +1096,13 @@ void TTrain::OnCommand_motorblowersenablefront(TTrain *Train, command_data const
 		{
 			// visual feedback
 			Train->ggMotorBlowersFrontButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(true, end::front);
+			Train->mvControlled->MotorBlowersSwitch(true, VehicleEnd::front);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggMotorBlowersFrontButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(false, end::front);
+			Train->mvControlled->MotorBlowersSwitch(false, VehicleEnd::front);
 		}
 	}
 	else
@@ -1112,8 +1112,8 @@ void TTrain::OnCommand_motorblowersenablefront(TTrain *Train, command_data const
 		{
 			// visual feedback
 			Train->ggMotorBlowersFrontButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(true, end::front);
-			Train->mvControlled->MotorBlowersSwitchOff(false, end::front);
+			Train->mvControlled->MotorBlowersSwitch(true, VehicleEnd::front);
+			Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
 		}
 	}
 }
@@ -1139,8 +1139,8 @@ void TTrain::OnCommand_motorblowersdisablefront(TTrain *Train, command_data cons
 		{
 			// visual feedback
 			Train->ggMotorBlowersFrontButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(false, end::front);
-			Train->mvControlled->MotorBlowersSwitchOff(true, end::front);
+			Train->mvControlled->MotorBlowersSwitch(false, VehicleEnd::front);
+			Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
 		}
 	}
 }
@@ -1167,7 +1167,7 @@ void TTrain::OnCommand_motorblowerstogglerear(TTrain *Train, command_data const 
 			return;
 		}
 
-		if (false == Train->mvControlled->MotorBlowers[end::rear].is_enabled)
+		if (false == Train->mvControlled->MotorBlowers[VehicleEnd::rear].is_enabled)
 		{
 			// turn on
 			OnCommand_motorblowersenablerear(Train, Command);
@@ -1195,13 +1195,13 @@ void TTrain::OnCommand_motorblowersenablerear(TTrain *Train, command_data const 
 		{
 			// visual feedback
 			Train->ggMotorBlowersRearButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(true, end::rear);
+			Train->mvControlled->MotorBlowersSwitch(true, VehicleEnd::rear);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggMotorBlowersRearButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(false, end::rear);
+			Train->mvControlled->MotorBlowersSwitch(false, VehicleEnd::rear);
 		}
 	}
 	else
@@ -1211,8 +1211,8 @@ void TTrain::OnCommand_motorblowersenablerear(TTrain *Train, command_data const 
 		{
 			// visual feedback
 			Train->ggMotorBlowersRearButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(true, end::rear);
-			Train->mvControlled->MotorBlowersSwitchOff(false, end::rear);
+			Train->mvControlled->MotorBlowersSwitch(true, VehicleEnd::rear);
+			Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
 		}
 	}
 }
@@ -1238,8 +1238,8 @@ void TTrain::OnCommand_motorblowersdisablerear(TTrain *Train, command_data const
 		{
 			// visual feedback
 			Train->ggMotorBlowersRearButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitch(false, end::rear);
-			Train->mvControlled->MotorBlowersSwitchOff(true, end::rear);
+			Train->mvControlled->MotorBlowersSwitch(false, VehicleEnd::rear);
+			Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
 		}
 	}
 }
@@ -1259,15 +1259,15 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 		{
 			// visual feedback
 			Train->ggMotorBlowersAllOffButton.UpdateValue(1.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitchOff(true, end::front);
-			Train->mvControlled->MotorBlowersSwitchOff(true, end::rear);
+			Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
+			Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
 			// visual feedback
 			Train->ggMotorBlowersAllOffButton.UpdateValue(0.f, Train->dsbSwitch);
-			Train->mvControlled->MotorBlowersSwitchOff(false, end::front);
-			Train->mvControlled->MotorBlowersSwitchOff(false, end::rear);
+			Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
+			Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
 		}
 	}
 	else
@@ -1279,16 +1279,16 @@ void TTrain::OnCommand_motorblowersdisableall(TTrain *Train, command_data const 
 			if (Train->ggMotorBlowersAllOffButton.GetDesiredValue() < 0.5f)
 			{
 				// switch is off, activate
-				Train->mvControlled->MotorBlowersSwitchOff(true, end::front);
-				Train->mvControlled->MotorBlowersSwitchOff(true, end::rear);
+				Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::front);
+				Train->mvControlled->MotorBlowersSwitchOff(true, VehicleEnd::rear);
 				// visual feedback
 				Train->ggMotorBlowersRearButton.UpdateValue(1.f, Train->dsbSwitch);
 			}
 			else
 			{
 				// deactivate
-				Train->mvControlled->MotorBlowersSwitchOff(false, end::front);
-				Train->mvControlled->MotorBlowersSwitchOff(false, end::rear);
+				Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::front);
+				Train->mvControlled->MotorBlowersSwitchOff(false, VehicleEnd::rear);
 				// visual feedback
 				Train->ggMotorBlowersRearButton.UpdateValue(0.f, Train->dsbSwitch);
 			}

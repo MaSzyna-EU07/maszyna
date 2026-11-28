@@ -82,7 +82,7 @@ int TMoverParameters::SoundingHorns(int const Signal) const
 		}
 		// a vehicle without a main reservoir of its own takes the air from the main pipe, a vehicle without either
 		// (a road vehicle, say) has no air to check
-		auto const mainpipe{(Couplers[end::front].AllowedFlag | Couplers[end::rear].AllowedFlag).HasAny(Coupling::mainHose)};
+		auto const mainpipe{(Couplers[VehicleEnd::front].AllowedFlag | Couplers[VehicleEnd::rear].AllowedFlag).HasAny(Coupling::mainHose)};
 		return false == mainpipe || ScndPipePress >= HornMinPressure;
 	}};
 	auto horns{0};
@@ -154,8 +154,8 @@ bool TMoverParameters::CabDeactivisation(bool const Enforce)
 		}
 		if (InactiveCabFlag & activation::doorpermition)
 		{
-			PermitDoors(side::right, true, range_t::consist);
-			PermitDoors(side::left, true, range_t::consist);
+			PermitDoors(VehicleSide::right, true, range_t::consist);
+			PermitDoors(VehicleSide::left, true, range_t::consist);
 		}
 		if (InactiveCabFlag & activation::neutraldirection)
 		{

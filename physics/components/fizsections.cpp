@@ -660,11 +660,11 @@ void TMoverParameters::LoadFIZ_BuffCoupl(std::string const &line, int const Inde
 		Couplers[1] = Couplers[0];
 	}
 	// each coupling as made is a little stronger than its rated force, a different one at each end
-	for (int end = end::front; end <= end::rear; ++end)
+	for (auto const end : VehicleEnds)
 	{
-		if (Index == 0 || end == (Index == 2 ? end::rear : end::front))
+		if (Index == 0 || end == (Index == 2 ? VehicleEnd::rear : VehicleEnd::front))
 		{
-			scale_strength(Couplers[end].physics.link, coupler_physics::strength_scatter(Name, end));
+			scale_strength(Couplers[end].physics.link, coupler_physics::strength_scatter(Name, NumberOf(end)));
 		}
 	}
 }
@@ -986,8 +986,8 @@ void TMoverParameters::LoadFIZ_CntrlStarts(std::string const &line)
 	// traction motor fans
 	{
 		auto lookup = starts.find(extract_value("MotorBlowersStart", line));
-		MotorBlowers[end::rear].start_type = lookup != starts.end() ? lookup->second : manual;
-		MotorBlowers[end::front].start_type = MotorBlowers[end::rear].start_type;
+		MotorBlowers[VehicleEnd::rear].start_type = lookup != starts.end() ? lookup->second : manual;
+		MotorBlowers[VehicleEnd::front].start_type = MotorBlowers[VehicleEnd::rear].start_type;
 	}
 	// what else the line contactors need to close
 	{
@@ -1256,10 +1256,10 @@ void TMoverParameters::LoadFIZ_Engine(std::string const &Input)
 	}
 
 	// traction motors
-	extract_value(MotorBlowers[end::front].speed, "MotorBlowersSpeed", Input, "");
-	extract_value(MotorBlowers[end::front].sustain_time, "MotorBlowersSustainTime", Input, "");
-	extract_value(MotorBlowers[end::front].min_start_velocity, "MotorBlowersStartVelocity", Input, "");
-	MotorBlowers[end::rear] = MotorBlowers[end::front];
+	extract_value(MotorBlowers[VehicleEnd::front].speed, "MotorBlowersSpeed", Input, "");
+	extract_value(MotorBlowers[VehicleEnd::front].sustain_time, "MotorBlowersSustainTime", Input, "");
+	extract_value(MotorBlowers[VehicleEnd::front].min_start_velocity, "MotorBlowersStartVelocity", Input, "");
+	MotorBlowers[VehicleEnd::rear] = MotorBlowers[VehicleEnd::front];
 	// pressure switch
 	extract_value(HasControlPressureSwitch, "PressureSwitch", Input, TrainType != train_type::emu ? "yes" : "no");
 	// its brake cylinder half; the brake pipe one stays

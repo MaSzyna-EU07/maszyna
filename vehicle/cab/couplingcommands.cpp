@@ -61,7 +61,7 @@ void TTrain::OnCommand_nearestcarcouplingincrease(TTrain *Train, command_data co
 		if (couplerindex != -1 && vehicle != nullptr)
 		{
 
-			vehicle->couple(couplerindex);
+			vehicle->couple(EndOf(couplerindex));
 		}
 		if (Train->DynamicObject->Mechanik)
 		{
@@ -85,7 +85,7 @@ void TTrain::OnCommand_nearestcarcouplingdisconnect(TTrain *Train, command_data 
 		if (couplerindex != -1 && vehicle != nullptr)
 		{
 
-			vehicle->uncouple(couplerindex);
+			vehicle->uncouple(EndOf(couplerindex));
 		}
 		if (Train->DynamicObject->Mechanik)
 		{
@@ -108,7 +108,7 @@ void TTrain::OnCommand_nearestcarcoupleradapterattach(TTrain * /*Train*/, comman
 		}
 
 		auto const couplerindex =
-		    glm::length2(glm::vec3{vehicle->CouplerPosition(end::front)} - Command.location) < glm::length2(glm::vec3{vehicle->CouplerPosition(end::rear)} - Command.location) ? end::front : end::rear;
+		    glm::length2(glm::vec3{vehicle->CouplerPosition(VehicleEnd::front)} - Command.location) < glm::length2(glm::vec3{vehicle->CouplerPosition(VehicleEnd::rear)} - Command.location) ? VehicleEnd::front : VehicleEnd::rear;
 
 		vehicle->attach_coupler_adapter(couplerindex);
 	}
@@ -127,7 +127,7 @@ void TTrain::OnCommand_nearestcarcoupleradapterremove(TTrain * /*Train*/, comman
 		}
 
 		auto const couplerindex =
-		    glm::length2(glm::vec3{vehicle->CouplerPosition(end::front)} - Command.location) < glm::length2(glm::vec3{vehicle->CouplerPosition(end::rear)} - Command.location) ? end::front : end::rear;
+		    glm::length2(glm::vec3{vehicle->CouplerPosition(VehicleEnd::front)} - Command.location) < glm::length2(glm::vec3{vehicle->CouplerPosition(VehicleEnd::rear)} - Command.location) ? VehicleEnd::front : VehicleEnd::rear;
 
 		vehicle->remove_coupler_adapter(couplerindex);
 	}
@@ -182,7 +182,7 @@ void TTrain::OnCommand_occupiedcarcouplingdisconnectback(TTrain *Train, command_
 
 		if (Train->DynamicObject)
 		{
-			Train->DynamicObject->uncouple(1 - Train->cab_to_end());
+			Train->DynamicObject->uncouple(Opposite(Train->cab_to_end()));
 			if (Train->DynamicObject->Mechanik)
 			{
 				// aktualizacja flag kierunku w składzie

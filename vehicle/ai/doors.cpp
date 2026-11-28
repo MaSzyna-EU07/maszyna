@@ -120,7 +120,7 @@ void TController::Doors( bool const Open, int const Side ) {
         }
         // if applicable close manually-operated doors in vehicles which may ignore remote signals
         {
-			const auto *vehicle = pVehicles[ end::front ]; // pojazd na czole składu
+			const auto *vehicle = pVehicles[ VehicleEnd::front ]; // pojazd na czole składu
             while( vehicle != nullptr ) {
                 // zamykanie drzwi w pojazdach - flaga zezwolenia była by lepsza
                 auto const ismanualdoor {
@@ -131,8 +131,8 @@ void TController::Doors( bool const Open, int const Side ) {
                 if( true == ismanualdoor
                  && ( vehicle->LoadExchangeTime() == 0.f
                    || vehicle->MoverParameters->Vel > EU07_AI_MOVEMENT ) ) {
-                    vehicle->MoverParameters->OperateDoors( side::right, false, range_t::local );
-                    vehicle->MoverParameters->OperateDoors( side::left, false, range_t::local );
+                    vehicle->MoverParameters->OperateDoors( VehicleSide::right, false, range_t::local );
+                    vehicle->MoverParameters->OperateDoors( VehicleSide::left, false, range_t::local );
                 }
                 vehicle = vehicle->Next(); // pojazd podłączony z tyłu (patrząc od czoła)
             }
@@ -147,13 +147,13 @@ void TController::Doors( bool const Open, int const Side ) {
 bool
 TController::doors_open() const {
 
-    return IsAnyDoorOpen[side::right] || IsAnyDoorOpen[side::left];
+    return IsAnyDoorOpen[VehicleSide::right] || IsAnyDoorOpen[VehicleSide::left];
 }
 
 bool
 TController::doors_permit_active() const {
 
-    return IsAnyDoorPermitActive[side::right] || IsAnyDoorPermitActive[side::left];
+    return IsAnyDoorPermitActive[VehicleSide::right] || IsAnyDoorPermitActive[VehicleSide::left];
 }
 
 void
@@ -166,7 +166,7 @@ TController::announce( announcement_t const Announcement ) {
         return;
     }
 
-    auto *vehicle { pVehicles[ end::front ] };
+    auto *vehicle { pVehicles[ VehicleEnd::front ] };
     while( vehicle ) {
         vehicle->announce( Announcement );
         vehicle = vehicle->Next();
@@ -242,7 +242,7 @@ TController::check_load_exchange() {
     if( fStopTime > 0 ) { return; }
 
     // czas postoju przed dalszą jazdą (np. na przystanku)
-    auto *vehicle { pVehicles[ end::front ] };
+    auto *vehicle { pVehicles[ VehicleEnd::front ] };
     while( vehicle != nullptr ) {
         auto const vehicleexchangetime { vehicle->LoadExchangeTime() };
         DoesAnyDoorNeedOpening |= vehicleexchangetime > 0 && vehicle->LoadExchangeSpeed() == 0;
@@ -273,7 +273,7 @@ TController::check_load_exchange() {
 void
 TController::GuardOpenDoor() {
 	if (drivingFlags.guardOpenDoor) {
-		auto *vehicle{ pVehicles[end::front] };
+		auto *vehicle{ pVehicles[VehicleEnd::front] };
 		while (vehicle != nullptr && vehicle->MoverParameters->Doors.range == 0) {
 			vehicle = vehicle->Next();
 		}
@@ -281,10 +281,10 @@ TController::GuardOpenDoor() {
 			auto const lewe = vehicle->DirectionGet() > 0 ? 1 : 2;
 			auto const prawe = 3 - lewe;
 			if (m_lastexchangeplatforms & lewe) {
-				vehicle->MoverParameters->OperateDoors(side::left, true, range_t::local);
+				vehicle->MoverParameters->OperateDoors(VehicleSide::left, true, range_t::local);
 			}
 			if (m_lastexchangeplatforms & prawe) {
-				vehicle->MoverParameters->OperateDoors(side::right, true, range_t::local);
+				vehicle->MoverParameters->OperateDoors(VehicleSide::right, true, range_t::local);
 			}
 		}
 		else {

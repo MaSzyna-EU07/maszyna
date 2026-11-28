@@ -62,10 +62,10 @@ TEST_CASE("line contactors interlock: on the converter, they close only with the
 
 TEST_CASE("line contactors interlock: on the motor blowers, they close only with all of them running") {
 	auto locomotive{ready("MotorBlowers")};
-	locomotive->MotorBlowers[end::front].is_active = true;
-	locomotive->MotorBlowers[end::rear].is_active = false;
+	locomotive->MotorBlowers[VehicleEnd::front].is_active = true;
+	locomotive->MotorBlowers[VehicleEnd::rear].is_active = false;
 	CHECK_FALSE(locomotive->MotorConnectorsCheck());
-	locomotive->MotorBlowers[end::rear].is_active = true;
+	locomotive->MotorBlowers[VehicleEnd::rear].is_active = true;
 	CHECK(locomotive->MotorConnectorsCheck());
 }
 
@@ -80,10 +80,10 @@ TEST_CASE("line contactors interlock: a blower starting with the speed needs to 
 		blower.is_enabled = true; // switched on by the driver
 		blower.is_active = false; // the vehicle stands
 	}
-	REQUIRE(locomotive->MotorBlowers[end::front].start_type == start_t::manual);
+	REQUIRE(locomotive->MotorBlowers[VehicleEnd::front].start_type == start_t::manual);
 	CHECK(locomotive->MotorConnectorsCheck());
 
-	auto &rear{locomotive->MotorBlowers[end::rear]};
+	auto &rear{locomotive->MotorBlowers[VehicleEnd::rear]};
 	SUBCASE("switched off, it holds the contactors open") {
 		rear.is_disabled = true;
 		CHECK_FALSE(locomotive->MotorConnectorsCheck());
@@ -118,7 +118,7 @@ TEST_CASE("line contactors interlock: a blower starting with the speed needs to 
 namespace {
 
 bool blowers_run(TMoverParameters const &Mover) {
-	return Mover.MotorBlowers[end::front].is_active && Mover.MotorBlowers[end::rear].is_active;
+	return Mover.MotorBlowers[VehicleEnd::front].is_active && Mover.MotorBlowers[VehicleEnd::rear].is_active;
 }
 
 // the driver's first power position, held until the line contactors close (their delay, the pressure switch)
@@ -155,8 +155,8 @@ TEST_CASE("line contactors interlock: with blowers starting with the speed the v
 	             0.0, "test", 1};
 	auto &mover{eu07.mover()};
 	REQUIRE(mover.LineContactorsInterlock == line_contactors_interlock::motor_blowers);
-	REQUIRE(mover.MotorBlowers[end::front].min_start_velocity == doctest::Approx(5.0));
-	REQUIRE(mover.MotorBlowers[end::rear].sustain_time == doctest::Approx(10.0));
+	REQUIRE(mover.MotorBlowers[VehicleEnd::front].min_start_velocity == doctest::Approx(5.0));
+	REQUIRE(mover.MotorBlowers[VehicleEnd::rear].sustain_time == doctest::Approx(10.0));
 	auto driven{test::driving(eu07)};
 	REQUIRE(test::start_up(driven, line));
 	release(driven);
@@ -221,7 +221,7 @@ TEST_CASE("line contactors interlock: a blower starting with the speed, switched
 	REQUIRE(close_line_contactors(driven));
 
 	// the switch of the rear blower: off, the contactors open and stay open, standing as well as later
-	REQUIRE(mover.MotorBlowersSwitchOff(true, end::rear));
+	REQUIRE(mover.MotorBlowersSwitchOff(true, VehicleEnd::rear));
 	test::drive(driven, line, 2.0);
 	CHECK_FALSE(mover.StLinFlag);
 	CHECK(std::abs(mover.Im) < 0.5);
@@ -232,7 +232,7 @@ TEST_CASE("line contactors interlock: a blower starting with the speed, switched
 	CHECK_FALSE(close_line_contactors(driven));
 
 	// back on, the vehicle starts
-	REQUIRE(mover.MotorBlowersSwitchOff(false, end::rear));
+	REQUIRE(mover.MotorBlowersSwitchOff(false, VehicleEnd::rear));
 	while (mover.DecMainCtrl(1)) {
 		// down to zero
 	}

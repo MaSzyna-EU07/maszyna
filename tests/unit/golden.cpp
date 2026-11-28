@@ -112,8 +112,8 @@ std::vector<channel> doors() {
 	std::vector<channel> result{
 	    {"DoorsLocked", [](auto const &M) { return M.Doors.is_locked ? 1.0 : 0.0; }},
 	};
-	for (int side : {side::right, side::left}) {
-		auto const name{std::string{side == side::right ? "Right" : "Left"}};
+	for (auto const side : VehicleSides) {
+		auto const name{std::string{side == VehicleSide::right ? "Right" : "Left"}};
 		result.emplace_back(name + "Position", [side](auto const &M) { return M.Doors.instances[side].position; });
 		result.emplace_back(name + "Step", [side](auto const &M) { return M.Doors.instances[side].step_position; });
 		result.emplace_back(name + "Open", [side](auto const &M) { return M.Doors.instances[side].is_open ? 1.0 : 0.0; });

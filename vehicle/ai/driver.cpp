@@ -58,12 +58,12 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
               AIControllFlag( AI ),     pVehicle( NewControll )
 {
     if( pVehicle != nullptr ) {
-        pVehicles[ end::front ] = pVehicle->GetFirstDynamic( end::front ); // pierwszy w kierunku jazdy (Np. Pc1)
-        pVehicles[ end::rear ] = pVehicle->GetFirstDynamic( end::rear ); // ostatni w kierunku jazdy (końcówki)
+        pVehicles[ VehicleEnd::front ] = pVehicle->GetFirstDynamic( VehicleEnd::front ); // pierwszy w kierunku jazdy (Np. Pc1)
+        pVehicles[ VehicleEnd::rear ] = pVehicle->GetFirstDynamic( VehicleEnd::rear ); // ostatni w kierunku jazdy (końcówki)
     }
     else {
-        pVehicles[ end::front ] = nullptr;
-        pVehicles[ end::rear ] = nullptr;
+        pVehicles[ VehicleEnd::front ] = nullptr;
+        pVehicles[ VehicleEnd::rear ] = nullptr;
     }
     ControllingSet(); // utworzenie połączenia do sterowanego pojazdu
     if( mvOccupied != nullptr ) {
@@ -133,17 +133,17 @@ TBrakeSystem TController::consist_brake_system() const {
     if( mvOccupied->BrakeSystem != TBrakeSystem::ElectroPneumatic ) { return mvOccupied->BrakeSystem; }
 
     auto isepcapable = true;
-    if( pVehicles[ end::front ] != pVehicles[ end::rear ] ) {
+    if( pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] ) {
         // more detailed version, will use manual braking also for coupled sets of controlled vehicles
-        auto *vehicle = pVehicles[ end::front ]; // start from first
+        auto *vehicle = pVehicles[ VehicleEnd::front ]; // start from first
         while( true == isepcapable
             && vehicle != nullptr ) {
             // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
             // TODO: add easier ways to access front/rear coupler taking into account vehicle's direction
-            isepcapable = (vehicle->MoverParameters->Couplers[end::front].Connected == nullptr ||
-			               (vehicle->MoverParameters->Couplers[end::front].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[end::front].Connected->Power > -1)) &&
-			              (vehicle->MoverParameters->Couplers[end::rear].Connected == nullptr ||
-			               (vehicle->MoverParameters->Couplers[end::rear].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[end::rear].Connected->Power > -1));
+            isepcapable = (vehicle->MoverParameters->Couplers[VehicleEnd::front].Connected == nullptr ||
+			               (vehicle->MoverParameters->Couplers[VehicleEnd::front].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[VehicleEnd::front].Connected->Power > -1)) &&
+			              (vehicle->MoverParameters->Couplers[VehicleEnd::rear].Connected == nullptr ||
+			               (vehicle->MoverParameters->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::control && vehicle->MoverParameters->Couplers[VehicleEnd::rear].Connected->Power > -1));
             vehicle = vehicle->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
         }
     }
@@ -239,7 +239,7 @@ void TController::record_station( TSpeedPos const &Point, std::uint8_t const Kin
         entry.arrival = ( line.Ah >= 0 ? static_cast<float>( line.Ah * 60 ) + line.Am : -1.0f );
         entry.departure = ( line.Dh >= 0 ? static_cast<float>( line.Dh * 60 ) + line.Dm : -1.0f );
     }
-    simulation::Blackbox.station( pVehicles[ end::front ], std::move( entry ) );
+    simulation::Blackbox.station( pVehicles[ VehicleEnd::front ], std::move( entry ) );
 }
 
 void TController::WaitingSet(double Seconds)
@@ -420,12 +420,12 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
                 // jeśli nic nie robi
                 OrderNext( DriverOrder::prepareEngine );
                 if( pVehicle->MoverParameters->iLights[ ( mvOccupied->CabActive < 0 ?
-                        end::rear :
-                        end::front ) ]
+                        VehicleEnd::rear :
+                        VehicleEnd::front ) ]
                     & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) // któreś ze świateł zapalone?
                 { // od wersji 357 oczekujemy podania komend dla AI przez scenerię
 /*
-                    if( pVehicle->MoverParameters->iLights[ mvOccupied->CabActive < 0 ? end::rear : end::front ] & light::headlight_upper ) // górne światło zapalone
+                    if( pVehicle->MoverParameters->iLights[ mvOccupied->CabActive < 0 ? VehicleEnd::rear : VehicleEnd::front ] & light::headlight_upper ) // górne światło zapalone
                         OrderNext( DriverOrder::obeyTrain ); // jazda pociągowa
                     else
                         OrderNext( DriverOrder::shunt ); // jazda manewrowa

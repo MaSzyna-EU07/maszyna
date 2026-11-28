@@ -21,13 +21,13 @@ inline double square(double val) // SQR() zle liczylo w current() ...
 	return val * val;
 }
 
-int DirPatch(int Coupler1, int Coupler2);
+int DirPatch(VehicleEnd Coupler1, VehicleEnd Coupler2);
 
-int DirF(int CouplerN);
+int DirF(VehicleEnd CouplerN);
 
 double TableInterpolation(std::map<double, double> &Map, double Parameter);
 
-double compression_at(TCoupling const &Coupler, int const End);
+double compression_at(TCoupling const &Coupler, VehicleEnd const End);
 
 bool issection(std::string_view Name, std::string_view Input);
 

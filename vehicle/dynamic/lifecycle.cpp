@@ -622,31 +622,31 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     m_headsignal22.Init( "headsignal22", mdModel );
     m_headsignal23.Init( "headsignal23", mdModel );
     // informacja, czy ma poszczególne światła
-    iInventory[ end::front ] |= m_endsignal12.Active() ? light::redmarker_right : 0;
-    iInventory[ end::front ] |= m_endsignal13.Active() ? light::redmarker_left : 0;
-    iInventory[ end::rear ]  |= m_endsignal22.Active() ? light::redmarker_right : 0;
-    iInventory[ end::rear ]  |= m_endsignal23.Active() ? light::redmarker_left : 0;
-    iInventory[ end::front ] |= m_endsignals1.Active() ? light::redmarker_left | light::redmarker_right : 0;
-    iInventory[ end::rear ]  |= m_endsignals2.Active() ? light::redmarker_left | light::redmarker_right : 0;
-    iInventory[ end::front ] |= m_endtab1.Active() ? light::rearendsignals : 0; // tabliczki blaszane
-    iInventory[ end::rear ]  |= m_endtab2.Active() ? light::rearendsignals : 0;
-    iInventory[ end::front ] |= m_headlamp11.Active() ? light::headlight_upper : 0;
-    iInventory[ end::front ] |= m_headlamp12.Active() ? light::headlight_right : 0;
-    iInventory[ end::front ] |= m_headlamp13.Active() ? light::headlight_left : 0;
+    iInventory[ VehicleEnd::front ] |= m_endsignal12.Active() ? light::redmarker_right : 0;
+    iInventory[ VehicleEnd::front ] |= m_endsignal13.Active() ? light::redmarker_left : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_endsignal22.Active() ? light::redmarker_right : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_endsignal23.Active() ? light::redmarker_left : 0;
+    iInventory[ VehicleEnd::front ] |= m_endsignals1.Active() ? light::redmarker_left | light::redmarker_right : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_endsignals2.Active() ? light::redmarker_left | light::redmarker_right : 0;
+    iInventory[ VehicleEnd::front ] |= m_endtab1.Active() ? light::rearendsignals : 0; // tabliczki blaszane
+    iInventory[ VehicleEnd::rear ]  |= m_endtab2.Active() ? light::rearendsignals : 0;
+    iInventory[ VehicleEnd::front ] |= m_headlamp11.Active() ? light::headlight_upper : 0;
+    iInventory[ VehicleEnd::front ] |= m_headlamp12.Active() ? light::headlight_right : 0;
+    iInventory[ VehicleEnd::front ] |= m_headlamp13.Active() ? light::headlight_left : 0;
 
-    iInventory[end::front] |= m_highbeam12.Active() ? light::highbeamlight_right : 0;
-	iInventory[end::front] |= m_highbeam13.Active() ? light::highbeamlight_left : 0;
+    iInventory[VehicleEnd::front] |= m_highbeam12.Active() ? light::highbeamlight_right : 0;
+	iInventory[VehicleEnd::front] |= m_highbeam13.Active() ? light::highbeamlight_left : 0;
 
-    iInventory[ end::rear ]  |= m_headlamp21.Active() ? light::headlight_upper : 0;
-    iInventory[ end::rear ]  |= m_headlamp22.Active() ? light::headlight_right : 0;
-    iInventory[ end::rear ]  |= m_headlamp23.Active() ? light::headlight_left : 0;
-    iInventory[ end::front ] |= m_headsignal12.Active() ? light::auxiliary_right : 0;
-    iInventory[ end::front ] |= m_headsignal13.Active() ? light::auxiliary_left : 0;
-    iInventory[ end::rear ]  |= m_headsignal22.Active() ? light::auxiliary_right : 0;
-    iInventory[ end::rear ]  |= m_headsignal23.Active() ? light::auxiliary_left : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_headlamp21.Active() ? light::headlight_upper : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_headlamp22.Active() ? light::headlight_right : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_headlamp23.Active() ? light::headlight_left : 0;
+    iInventory[ VehicleEnd::front ] |= m_headsignal12.Active() ? light::auxiliary_right : 0;
+    iInventory[ VehicleEnd::front ] |= m_headsignal13.Active() ? light::auxiliary_left : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_headsignal22.Active() ? light::auxiliary_right : 0;
+    iInventory[ VehicleEnd::rear ]  |= m_headsignal23.Active() ? light::auxiliary_left : 0;
 
-    iInventory[end::rear] |= m_highbeam22.Active() ? light::highbeamlight_right : 0;
-	iInventory[end::rear] |= m_highbeam23.Active() ? light::highbeamlight_left : 0;
+    iInventory[VehicleEnd::rear] |= m_highbeam22.Active() ? light::highbeamlight_right : 0;
+	iInventory[VehicleEnd::rear] |= m_highbeam23.Active() ? light::highbeamlight_left : 0;
 
     btExteriorOnly.Init("external_only", mdModel, false);
 

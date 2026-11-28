@@ -490,6 +490,11 @@ struct TCoupling
 	CouplingSet CouplingFlag; // what the coupling joins; none: the vehicles only see each other
 	class TMoverParameters *Connected = nullptr; /*co jest podlaczone*/
 	int ConnectedNr = 0; // Ra: od której strony podłączony do (Connected): 0=przód, 1=tył
+	// the end of the vehicle connected to, while there is one
+	VehicleEnd ConnectedEnd() const
+	{
+		return static_cast<VehicleEnd>(ConnectedNr);
+	}
 	double CForce = 0.0; /*sila z jaka dzialal*/
 	double Dist = 0.0; /*strzalka ugiecia zderzaków*/
 	bool CheckCollision = false; /*czy sprawdzac sile czy pedy*/
@@ -778,7 +783,7 @@ class TMoverParameters
 		// internal data
 		int permit_preset{-1}; // curent position of preset selection switch
 		// vehicle parts
-		std::array<basic_door, 2> instances; // door on the right and left side of the vehicle
+		BySide<basic_door> instances; // door on the right and left side of the vehicle
 		// ld outputs
 		bool is_locked{false};
 		double doorLockSpeed = 10.0; // predkosc przy ktorej wyzwalana jest blokada drzwi
@@ -981,7 +986,7 @@ class TMoverParameters
 	int LightsPosNo = 0;
 	int LightsDefPos = 1;
 	bool LightsWrap = false;
-	int Lights[2][18]; // pozycje świateł, przód - tył, 1 .. 16 (17 do lightsset)
+	ByEnd<std::array<int, 18>> Lights; // pozycje świateł, przód - tył, 1 .. 16 (17 do lightsset)
 	// the cab interior light each light preset sets, from the optional third column of LightsList (bits of
 	// lights_preset_cablight::flag); -1: the preset leaves the cab light as it is (eu07/maszyna#529)
 	std::array<int, 18> LightsCabLight{[] {
@@ -1021,7 +1026,7 @@ class TMoverParameters
 	// 5% steps of the 6Dg), one at once when moved to a raising or lowering position, then one each time its SpeedUp / SpeedDown
 	// covers a step; 0 (the default) changes it continuously
 	double UniCtrlValStep{0.0};
-	std::pair<std::string, std::array<int, 2>> PantsPreset{"0132", {0, 0}}; // pantograph preset switches; .first holds possible setups as chars, .second holds currently selected preset in each cab
+	std::pair<std::string, ByEnd<int>> PantsPreset{"0132", {0, 0}}; // pantograph preset switches; .first holds possible setups as chars, .second holds currently selected preset in each cab
 
 	/*-sekcja parametrow dla lokomotywy elektrycznej*/
 	TSchemeTable RList; /*lista rezystorow rozruchowych i polaczen silnikow, dla dizla: napelnienia*/
@@ -1216,11 +1221,11 @@ class TMoverParameters
 	TRotation Rot{0.0, 0.0, 0.0};
 	glm::vec3 Front{};
 	std::string Name; /*nazwa wlasna*/
-	TCoupling Couplers[2]; // urzadzenia zderzno-sprzegowe, polaczenia miedzy wagonami
+	ByEnd<TCoupling> Couplers; // urzadzenia zderzno-sprzegowe, polaczenia miedzy wagonami
 	// the physical coupler model covers the vehicle: it's in the player's train or in one the player's train closes in on
 	// (vehicle_table::update_coupler_physics()); with couplerphysics all in eu07.ini every vehicle is covered
 	bool CouplerPhysics{false};
-	std::array<neighbour_data, 2> Neighbours; // potential collision sources
+	ByEnd<neighbour_data> Neighbours; // potential collision sources
 	bool Power110vIsAvailable = false; // cached availability of 110v power
 	bool Power24vIsAvailable = false; // cached availability of 110v power
 	double Power24vVoltage{0.0}; // cached battery voltage
@@ -1294,7 +1299,7 @@ class TMoverParameters
 	start_t CompressorStart{start_t::manual}; // whether the compressor is started manually, or another way
 	start_t PantographCompressorStart{start_t::manual};
 	basic_valve PantsValve;
-	std::array<basic_pantograph, 2> Pantographs;
+	ByEnd<basic_pantograph> Pantographs;
 	bool PantAllDown{false};
 	double PantFrontVolt = 0.0; // pantograf pod napieciem? 'Winger 160404
 	double PantRearVolt = 0.0;
@@ -1318,7 +1323,7 @@ class TMoverParameters
 	water_pump WaterPump;
 	water_heater WaterHeater;
 	bool WaterCircuitsLink{false}; // optional connection between water circuits
-	std::array<cooling_fan, 2> MotorBlowers;
+	ByEnd<cooling_fan> MotorBlowers;
 	door_data Doors;
 	float DoorsOpenWithPermitAfter{-1.f}; // remote open if permit button is held for specified time. NOTE: separate from door data as its cab control thing
 	int DoorsPermitLightBlinking{0}; // when the doors permit signal light is blinking
@@ -1541,7 +1546,7 @@ class TMoverParameters
 	bool bPantKurek3 = true; // kurek trójdrogowy (pantografu): true=połączenie z ZG, false=połączenie z małą sprężarką // domyślnie zbiornik pantografu połączony jest ze zbiornikiem głównym
 	bool PantAutoValve{false}; // type of installed pantograph compressor valve
 	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać
-	int iLights[2]; // bity zapalonych świateł tutaj, żeby dało się liczyć pobór prądu
+	ByEnd<int> iLights; // bity zapalonych świateł tutaj, żeby dało się liczyć pobór prądu
 
 	// Status nowszego hebelka od przyciemniania swiatel/swiatel dlugich
 	// 0 - swiatla wylaczone (opcja dziala tylko gdy w fiz zdefiniowano OffState w sekcji Switches; w przeciwnym wypadku pstryk startuje z wartoscia == 1
@@ -1600,12 +1605,25 @@ class TMoverParameters
 	static double Distance(const TLocation &Loc1, const TLocation &Loc2, const TDimension &Dim1, const TDimension &Dim2);
 	bool Attach(int ConnectNo, int ConnectToNr, TMoverParameters *ConnectTo, CouplingSet CouplingType, bool Enforce = false, bool Audible = true);
 	int DettachStatus(int ConnectNo);
+	int DettachStatus(VehicleEnd const ConnectNo)
+	{
+		return DettachStatus(NumberOf(ConnectNo));
+	}
 	bool Dettach(int ConnectNo);
-	void damage_coupler(int const End);
+	// the same by the ends, where they are known to be ends
+	bool Attach(VehicleEnd const ConnectNo, VehicleEnd const ConnectToNr, TMoverParameters *ConnectTo, CouplingSet CouplingType, bool Enforce = false, bool Audible = true)
+	{
+		return Attach(NumberOf(ConnectNo), NumberOf(ConnectToNr), ConnectTo, CouplingType, Enforce, Audible);
+	}
+	bool Dettach(VehicleEnd const ConnectNo)
+	{
+		return Dettach(NumberOf(ConnectNo));
+	}
+	void damage_coupler(VehicleEnd const End);
 	// repairs the broken coupler of the end, and the one of the vehicle it was coupled with, so they can be coupled
 	// again; the vehicles clear their coupler damage once neither of their couplers is broken. returns: whether there
 	// was a broken coupler to repair
-	bool repair_coupler(int const End);
+	bool repair_coupler(VehicleEnd const End);
 	void Derail(DerailReason Reason);
 	// the velocity of the vehicles coupled to this one changes by the Change along the axis of this one [m/s], as the
 	// legacy derailment changes the velocity of this one (physics.collisions new)
@@ -1645,8 +1663,8 @@ class TMoverParameters
 	// physics.collisions new: what the vehicle is for the defaults of its crush and its buffers, the crush curve and the
 	// height of the buffers of an end, and how long the push of its ends held its wheels over the climbing limit
 	collision::vehicle_kind collision_kind() const;
-	collision::crush_curve crush_curve_at(int End) const;
-	double buffer_height_at(int End) const;
+	collision::crush_curve crush_curve_at(VehicleEnd End) const;
+	double buffer_height_at(VehicleEnd End) const;
 	collision::pushed_monitor pushed_off_monitor;
 	// how the vehicle left the rails in a collision (physics.collisions new): overriding or pushed off, NONE otherwise
 	DerailReason CollisionDerail{NONE};
@@ -1656,7 +1674,7 @@ class TMoverParameters
 	// weaker end and may let one vehicle climb onto the other one, see collision.h. returns: whether it did, and the
 	// velocities took the hit; the legacy collision takes the rest. physics.collisions monitor: the log tells what the
 	// crush of the whole hit would be, once for a hit, nothing changes, and it returns false
-	bool crush_hit(int End, double dt);
+	bool crush_hit(VehicleEnd End, double dt);
 	// the force pressing the ends pushes the vehicle off the track (physics.collisions new), the step travelled the
 	// Distance [m]: the flange climbs while the wheels roll on
 	void check_pushed_off(double dt, double Distance);
@@ -1909,39 +1927,39 @@ class TMoverParameters
 	double BrakeForceR(double ratio, double velocity) const;
 	double BrakeForceP(double press, double velocity) const;
 	double BrakeForce(const TTrackParam &Track);
-	double CouplerForce(int const End, double dt);
-	void CouplerStretchCheck(int End, double CF, double dt);
+	double CouplerForce(VehicleEnd const End, double dt);
+	void CouplerStretchCheck(VehicleEnd End, double CF, double dt);
 	// whether the coupling at the end is computed by the physical model: couplerphysics set in eu07.ini, and this
 	// vehicle or the one at the end covered by it (CouplerPhysics), or every vehicle with couplerphysics all
-	bool coupler_physics_at(int const End) const;
+	bool coupler_physics_at(VehicleEnd const End) const;
 	// the force of the coupling at the end by the physical model (couplerphysics in eu07.ini), see couplerphysics.h
-	double coupler_force_physical(int const End, double const dt);
+	double coupler_force_physical(VehicleEnd const End, double const dt);
 	// with the physical model: whether the vehicles at the end hit the stop of their springs at the last update and
 	// still close in on it, so that they collide; a hit hard enough breaks the coupling or crushes the buffers
-	bool coupler_stop_hit(int const End, TMoverParameters &Other, int const OtherEnd);
+	bool coupler_stop_hit(VehicleEnd const End, TMoverParameters &Other, VehicleEnd const OtherEnd);
 	// couples the automatic couplers of the end and of the other vehicle pressed against each other, unless the hit
 	// is too fast for them to catch
-	void automatic_coupling(int const End, TMoverParameters &Other, int const OtherEnd);
-	void CollisionDetect(int const End, double const dt);
+	void automatic_coupling(VehicleEnd const End, TMoverParameters &Other, VehicleEnd const OtherEnd);
+	void CollisionDetect(VehicleEnd const End, double const dt);
 	// closing speed of a collision [km/h] above which the vehicles involved may derail, adjusted for their mass ratio
 	static constexpr double SafeCollisionVelocity{15.0};
 	// closing speed [km/h] of the End of this vehicle and the OtherEnd of the other vehicle it touches, along the coupler
 	// axis: the sum of the speeds in a head-on collision, the difference in a rear-end one, negative when they part
-	double CollisionVelocity(int const End, TMoverParameters const &Other, int const OtherEnd) const;
+	double CollisionVelocity(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const;
 	// velocity [m/s] of this vehicle relative to the other vehicle it touches with its End and the OtherEnd of the
 	// other one, along this vehicle's axis
-	double CouplerVelocityDifference(int const End, TMoverParameters const &Other, int const OtherEnd) const;
+	double CouplerVelocityDifference(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const;
 	// whether the automatic couplers at the End of this vehicle and the OtherEnd of the other one can catch each other on
 	// contact, rather than the vehicles colliding (with crash damage enabled, only at a closing speed which doesn't derail them)
-	bool AutomaticCouplingSafe(int const End, TMoverParameters const &Other, int const OtherEnd) const;
+	bool AutomaticCouplingSafe(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const;
 	// whether the control coupling (multiple-unit control) can join the End of this vehicle and the OtherEnd of the other
 	// one: not between an electric and a diesel traction vehicle, unless both couplers name the same control system
 	// (ControlType). Vehicles without own traction (cars, control trailers) take any. Global.control_coupling_engine_check
 	// off allows it always (eu07/maszyna#520)
-	bool ControlCouplingAllowed(int const End, TMoverParameters const &Other, int const OtherEnd) const;
+	bool ControlCouplingAllowed(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd) const;
 	// the CouplingType to join the End of this vehicle and the OtherEnd of the other one with, without the control coupling
 	// when ControlCouplingAllowed() rules it out. a permanent coupling (of the vehicles of one unit) is kept whole
-	CouplingSet CompatibleCoupling(int const End, TMoverParameters const &Other, int const OtherEnd, CouplingSet const CouplingType) const;
+	CouplingSet CompatibleCoupling(VehicleEnd const End, TMoverParameters const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const;
 	// the horns of the Signal (WarningSignal bits) which have the air or the voltage they need to sound
 	int SoundingHorns(int const Signal) const;
 	// whether the signal lamps of the main circuit (line contactors, ground relay, motor overload relays) can light:
@@ -2026,8 +2044,8 @@ class TMoverParameters
 	bool FuelPumpSwitchOff(bool State, range_t const Notify = range_t::consist); // fuel pump state toggle
 	bool OilPumpSwitch(bool State, range_t const Notify = range_t::consist); // oil pump state toggle
 	bool OilPumpSwitchOff(bool State, range_t const Notify = range_t::consist); // oil pump state toggle
-	bool MotorBlowersSwitch(bool State, end const Side, range_t const Notify = range_t::consist); // traction motor fan state toggle
-	bool MotorBlowersSwitchOff(bool State, end const Side, range_t const Notify = range_t::consist); // traction motor fan state toggle
+	bool MotorBlowersSwitch(bool State, VehicleEnd const Side, range_t const Notify = range_t::consist); // traction motor fan state toggle
+	bool MotorBlowersSwitchOff(bool State, VehicleEnd const Side, range_t const Notify = range_t::consist); // traction motor fan state toggle
 	bool CompartmentLightsSwitch(bool State, range_t const Notify = range_t::consist); // compartment lights state toggle
 	bool CompartmentLightsSwitchOff(bool State, range_t const Notify = range_t::consist); // compartment lights state toggle
 	bool MainSwitch(bool const State, range_t const Notify = range_t::consist); /*! wylacznik glowny*/
@@ -2115,7 +2133,7 @@ class TMoverParameters
 	bool ResistorsFlagCheck(void) const; // sprawdzenie kontrolki oporow rozruchowych NBMX
 
 	bool OperatePantographsValve(operation_t const State, range_t const Notify = range_t::consist);
-	bool OperatePantographValve(end const End, operation_t const State, range_t const Notify = range_t::consist);
+	bool OperatePantographValve(VehicleEnd const End, operation_t const State, range_t const Notify = range_t::consist);
 	bool DropAllPantographs(bool const State, range_t const Notify = range_t::consist);
 
 	void CheckEIMIC(double dt); // sprawdzenie i zmiana nastawy zintegrowanego nastawnika jazdy/hamowania
@@ -2171,12 +2189,12 @@ class TMoverParameters
 	/* funckje dla wagonow*/
 	bool AssignLoad(std::string const &Name, float const Amount = 0.f);
 	bool LoadingDone(double LSpeed, std::string_view Loadname);
-	bool PermitDoors(side const Door, bool const State = true, range_t const Notify = range_t::consist);
-	void PermitDoors_(side const Door, bool const State = true);
+	bool PermitDoors(VehicleSide const Door, bool const State = true, range_t const Notify = range_t::consist);
+	void PermitDoors_(VehicleSide const Door, bool const State = true);
 	bool ChangeDoorPermitPreset(int const Change, range_t const Notify = range_t::consist);
 	bool PermitDoorStep(bool const State, range_t const Notify = range_t::consist);
 	bool ChangeDoorControlMode(bool const State, range_t const Notify = range_t::consist);
-	bool OperateDoors(side const Door, bool const State, range_t const Notify = range_t::consist);
+	bool OperateDoors(VehicleSide const Door, bool const State, range_t const Notify = range_t::consist);
 	bool LockDoors(bool const State, range_t const Notify = range_t::consist);
 	bool signal_departure(bool const State, range_t const Notify = range_t::consist); // toggles departure warning
 	void update_doors(double const Deltatime); // door controller update

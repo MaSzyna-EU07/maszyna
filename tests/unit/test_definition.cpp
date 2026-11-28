@@ -42,7 +42,7 @@ TEST_CASE("definition: rows of a table section reach the vehicle") {
 
 	CHECK(wagon->LightsPosNo == 2);
 	CHECK(wagon->LightsPos == 1);
-	CHECK(wagon->Lights[end::front][1] == pc1);
+	CHECK(wagon->Lights[VehicleEnd::front][1] == pc1);
 }
 
 TEST_CASE("definition: lines the loader skips or trims: comments, a hash anywhere, leading spaces, carriage returns") {

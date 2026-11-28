@@ -784,9 +784,9 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                             // we don't expect more than 2-4 mirrors, so it should be safe to store submodel location (front/rear) in the higher bits
                             // parzyste działają inaczej niż nieparzyste
                             pAnimations[ i + j ].iNumber =
-                                ( ( pAnimations[ i + j ].smAnimated->offset().z > 0 ?
-                                    end::front :
-                                    end::rear ) << 4 )
+                                ( NumberOf( pAnimations[ i + j ].smAnimated->offset().z > 0 ?
+                                    VehicleEnd::front :
+                                    VehicleEnd::rear ) << 4 )
                                 + i;
                             pAnimations[ i + j ].fMaxDist = 150 * 150; // drzwi to z daleka widać
 /*
@@ -993,9 +993,9 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     blowertemplate.owner( this );
 
                     auto const amplitudedivisor { static_cast<float>(
-                        MoverParameters->MotorBlowers[ end::front ].speed > 0 ? MoverParameters->MotorBlowers[ end::front ].speed * MoverParameters->nmax * 60 + MoverParameters->Power * 3 :
+                        MoverParameters->MotorBlowers[ VehicleEnd::front ].speed > 0 ? MoverParameters->MotorBlowers[ VehicleEnd::front ].speed * MoverParameters->nmax * 60 + MoverParameters->Power * 3 :
                         blowertemplate.has_bookends() ? 1 : // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
-                        MoverParameters->MotorBlowers[ end::front ].speed * -1 ) };
+                        MoverParameters->MotorBlowers[ VehicleEnd::front ].speed * -1 ) };
                     blowertemplate.m_amplitudefactor /= amplitudedivisor;
                     blowertemplate.m_frequencyfactor /= amplitudedivisor;
 
@@ -1500,7 +1500,7 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                          || sides == "left" ) {
                             // left...
                             auto const location { glm::vec3 { MoverParameters->Dim.W * 0.5f, MoverParameters->Dim.H * 0.5f, offset } };
-                            door.placement = side::left;
+                            door.placement = VehicleSide::left;
                             door.rsDoorClose.offset( location );
                             door.rsDoorOpen.offset( location );
                             door.lock.offset( location );
@@ -1514,7 +1514,7 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                          || sides == "right" ) {
                             // ...and right
                             auto const location { glm::vec3 { MoverParameters->Dim.W * -0.5f, 2.f, offset } };
-                            door.placement = side::right;
+                            door.placement = VehicleSide::right;
                             door.rsDoorClose.offset( location );
                             door.rsDoorOpen.offset( location );
                             door.lock.offset( location );
@@ -1538,10 +1538,10 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                         // vehicle faces +Z in 'its' space, as for the doors negative value means ahead of centre
                         auto const offset { std::atof( token.c_str() ) * -1.f };
                         mirror_sounds mirror;
-                        mirror.end = offset >= 0.f ? end::front : end::rear;
-                        for( auto const mirrorside : { side::left, side::right } ) {
+                        mirror.end = offset >= 0.f ? VehicleEnd::front : VehicleEnd::rear;
+                        for( auto const mirrorside : { VehicleSide::left, VehicleSide::right } ) {
                             auto const location { glm::vec3 {
-                                MoverParameters->Dim.W * ( mirrorside == side::left ? 0.5f : -0.5f ),
+                                MoverParameters->Dim.W * ( mirrorside == VehicleSide::left ? 0.5f : -0.5f ),
                                 MoverParameters->Dim.H * 0.5f,
                                 offset } };
                             mirror.placement = mirrorside;
@@ -2077,43 +2077,43 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
     }
     // couplers
     auto const frontcoupleroffset { glm::vec3{ 0.f, 1.f, MoverParameters->Dim.L * 0.5f } };
-    m_couplersounds[ end::front ].attach_coupler.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].attach_brakehose.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].attach_mainhose.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].attach_control.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].attach_gangway.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].attach_heating.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].detach_coupler.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].detach_brakehose.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].detach_mainhose.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].detach_control.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].detach_gangway.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].detach_heating.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].dsbCouplerStretch.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].dsbCouplerStretch_loud.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].dsbBufferClamp.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].dsbBufferClamp_loud.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].dsbAdapterAttach.offset( frontcoupleroffset );
-    m_couplersounds[ end::front ].dsbAdapterRemove.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].attach_coupler.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].attach_brakehose.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].attach_mainhose.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].attach_control.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].attach_gangway.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].attach_heating.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].detach_coupler.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].detach_brakehose.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].detach_mainhose.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].detach_control.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].detach_gangway.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].detach_heating.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].dsbCouplerStretch.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].dsbCouplerStretch_loud.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].dsbBufferClamp.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].dsbBufferClamp_loud.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].dsbAdapterAttach.offset( frontcoupleroffset );
+    m_couplersounds[ VehicleEnd::front ].dsbAdapterRemove.offset( frontcoupleroffset );
     auto const rearcoupleroffset { glm::vec3{ 0.f, 1.f, MoverParameters->Dim.L * -0.5f } };
-    m_couplersounds[ end::rear ].attach_coupler.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].attach_brakehose.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].attach_mainhose.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].attach_control.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].attach_gangway.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].attach_heating.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].detach_coupler.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].detach_brakehose.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].detach_mainhose.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].detach_control.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].detach_gangway.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].detach_heating.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].dsbCouplerStretch.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].dsbCouplerStretch_loud.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].dsbBufferClamp.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].dsbBufferClamp_loud.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].dsbAdapterAttach.offset( rearcoupleroffset );
-    m_couplersounds[ end::rear ].dsbAdapterRemove.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].attach_coupler.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].attach_brakehose.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].attach_mainhose.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].attach_control.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].attach_gangway.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].attach_heating.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].detach_coupler.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].detach_brakehose.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].detach_mainhose.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].detach_control.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].detach_gangway.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].detach_heating.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].dsbCouplerStretch.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].dsbCouplerStretch_loud.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].dsbBufferClamp.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].dsbBufferClamp_loud.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].dsbAdapterAttach.offset( rearcoupleroffset );
+    m_couplersounds[ VehicleEnd::rear ].dsbAdapterRemove.offset( rearcoupleroffset );
 }
 
 TModel3d *

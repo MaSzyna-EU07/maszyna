@@ -67,10 +67,10 @@ void TDynamicObject::LoadExchange( int const Disembark, int const Embark, int co
         auto const lewe = ( DirectionGet() > 0 ) ? 1 : 2;
         auto const prawe = 3 - lewe;
         if( Platform & lewe ) {
-            MoverParameters->OperateDoors( side::left, true, range_t::local );
+            MoverParameters->OperateDoors( VehicleSide::left, true, range_t::local );
         }
         if( Platform & prawe ) {
-            MoverParameters->OperateDoors( side::right, true, range_t::local );
+            MoverParameters->OperateDoors( VehicleSide::right, true, range_t::local );
         }
     }
 */
@@ -108,10 +108,10 @@ float TDynamicObject::LoadExchangeSpeed() const {
     auto const lewe { DirectionGet() > 0 ? 1 : 2 };
     auto const prawe { 3 - lewe };
     if( m_exchange.platforms & lewe ) {
-        exchangespeedfactor += MoverParameters->Doors.instances[side::left].is_open ? 1.f : 0.f;
+        exchangespeedfactor += MoverParameters->Doors.instances[VehicleSide::left].is_open ? 1.f : 0.f;
     }
     if( m_exchange.platforms & prawe ) {
-        exchangespeedfactor += MoverParameters->Doors.instances[side::right].is_open ? 1.f : 0.f;
+        exchangespeedfactor += MoverParameters->Doors.instances[VehicleSide::right].is_open ? 1.f : 0.f;
     }
 
     return exchangespeedfactor;
@@ -134,14 +134,14 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
             auto const lewe { DirectionGet() > 0 ? 1 : 2 };
             auto const prawe { 3 - lewe };
             if( m_exchange.platforms & lewe
-             && false == (MoverParameters->Doors.instances[side::left].is_open || MoverParameters->Doors.instances[side::left].is_opening) ) {
+             && false == (MoverParameters->Doors.instances[VehicleSide::left].is_open || MoverParameters->Doors.instances[VehicleSide::left].is_opening) ) {
                 // try to open left door
-                MoverParameters->OperateDoors( side::left, true, range_t::local );
+                MoverParameters->OperateDoors( VehicleSide::left, true, range_t::local );
             }
             if( m_exchange.platforms & prawe
-             && false == (MoverParameters->Doors.instances[side::right].is_open || MoverParameters->Doors.instances[side::right].is_opening) ) {
+             && false == (MoverParameters->Doors.instances[VehicleSide::right].is_open || MoverParameters->Doors.instances[VehicleSide::right].is_opening) ) {
                 // try to open right door
-                MoverParameters->OperateDoors( side::right, true, range_t::local );
+                MoverParameters->OperateDoors( VehicleSide::right, true, range_t::local );
             }
         }
 
@@ -197,8 +197,8 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
 			                                                 // remotely controlled door are more likely to be left open
 			                                                 MoverParameters->Doors.close_control == control_t::passenger ? 0.75 : 0.50) ) {
 
-                MoverParameters->OperateDoors( side::left, false, range_t::local );
-                MoverParameters->OperateDoors( side::right, false, range_t::local );
+                MoverParameters->OperateDoors( VehicleSide::left, false, range_t::local );
+                MoverParameters->OperateDoors( VehicleSide::right, false, range_t::local );
             }
         }
         // if the vehicle was emptied potentially switch load visualization model

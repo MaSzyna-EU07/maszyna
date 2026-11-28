@@ -200,7 +200,7 @@ public:
 
 //private: // położenie pojazdu w świecie oraz parametry ruchu
     glm::dvec3 vPosition; // Ra: pozycja pojazdu liczona zaraz po przesunięciu
-	glm::dvec3 vCoulpler[2]; // współrzędne sprzęgów do liczenia zderzeń czołowych
+	ByEnd<glm::dvec3> vCoulpler; // współrzędne sprzęgów do liczenia zderzeń czołowych
 	glm::dvec3 vUp, vFront, vLeft; // wektory jednostkowe ustawienia pojazdu
     int iDirection; // kierunek pojazdu względem czoła składu (1=zgodny,0=przeciwny)
     TTrackShape ts; // parametry toru przekazywane do fizyki
@@ -415,14 +415,14 @@ private:
         sound_source step_open { sound_placement::general };
         sound_source step_close { sound_placement::general };
         sound_source permit_granted { sound_placement::general };
-        side placement {};
+        VehicleSide placement {};
     };
 
     struct mirror_sounds {
         sound_source unfold { sound_placement::general };
         sound_source fold { sound_placement::general };
-        side placement {};
-        int end {}; // of the vehicle, the mirror moves with the cab at this end occupied
+        VehicleSide placement {};
+        VehicleEnd end {}; // of the vehicle, the mirror moves with the cab at this end occupied
     };
 
     struct exchange_sounds {
@@ -509,7 +509,7 @@ private:
 // members
     AirCoupler btCoupler1; // sprzegi
     AirCoupler btCoupler2;
-    std::array<TModel3d *, 2> m_coupleradapters = { nullptr, nullptr };
+    ByEnd<TModel3d *> m_coupleradapters = { nullptr, nullptr };
     AirCoupler btCPneumatic1; // sprzegi powietrzne //yB - zmienione z Button na AirCoupler - krzyzyki
     AirCoupler btCPneumatic2;
     AirCoupler btCPneumatic1r; // ABu: to zeby nie bylo problemow przy laczeniu wagonow,
@@ -598,12 +598,12 @@ private:
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
-    std::array<coupler_sounds, 2> m_couplersounds; // always front and rear
+    ByEnd<coupler_sounds> m_couplersounds; // always front and rear
     std::vector<pantograph_sounds> m_pantographsounds; // typically 2 but can be less (or more?)
     std::vector<door_sounds> m_doorsounds; // can expect symmetrical arrangement, but don't count on it
     bool m_doorlocks { false }; // sound helper, current state of door locks
     std::vector<mirror_sounds> m_mirrorsounds;
-    std::array<mirror_moves::motion, 2> m_mirrormotion; // indexed by side: right, left
+    BySide<mirror_moves::motion> m_mirrormotion; // indexed by side: right, left
     sound_source sHorn1 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn2 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn3 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
@@ -636,7 +636,7 @@ private:
 
     bool renderme; // yB - czy renderowac
     float ModCamRot;
-    int iInventory[ 2 ] { 0, 0 }; // flagi bitowe posiadanych submodeli (np. świateł)
+    ByEnd<int> iInventory { 0, 0 }; // flagi bitowe posiadanych submodeli (np. świateł)
 	bool btnOn; // ABu: czy byly uzywane buttony, jesli tak, to po renderingu wylacz
                 // bo ten sam model moze byc jeszcze wykorzystany przez inny obiekt!
 
@@ -687,7 +687,7 @@ private:
 
 	TDynamicObject * ABuScanNearestObject(glm::vec3 pos, TTrack *Track, double ScanDir, double ScanDist,
 	                                                int &CouplNr);
-    TDynamicObject * GetFirstDynamic(int cpl_type, CouplingSet cf = Coupling::coupler);
+    TDynamicObject * GetFirstDynamic(VehicleEnd cpl_type, CouplingSet cf = Coupling::coupler);
 	void ABuSetModelShake(glm::dvec3 mShake);
 
     // place in vehicle_table::m_items, set by its update for the groups of the physics steps on many threads
@@ -747,7 +747,7 @@ private:
     double off_track_offset() const;
     // the gap between the ends of the vehicle and the one at its End, as they meet off the track [m]: negative the
     // buffers pressed in
-    double off_track_gap( int End ) const;
+    double off_track_gap( VehicleEnd End ) const;
 private:
     // the axles moved along their tracks by the distance
     void move_axles( double Distance );
@@ -792,14 +792,14 @@ private:
     // the most triangles of terrain taken around the vehicle off the track
     static constexpr std::size_t off_track_triangles { 400000 };
     bool m_offtrackplaced { false }; // placed off the track: placed on it again once it's back on the rails
-    std::array<derailment::stretch, 2> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
+    ByEnd<derailment::stretch> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
     derailment::stretch m_struck; // on the rails: the distance a body off the track pushed it sideways over the climbing limit
     // the model, the axes and the coupling points placed by the motion off the track
     void place_off_track();
 public:
     void RenderSounds();
     // plays the sounds of the mirrors on the Side, of the occupied cab, starting the Event
-    void play_mirror_sounds( side const Side, mirror_moves::event const Event );
+    void play_mirror_sounds( VehicleSide const Side, mirror_moves::event const Event );
     inline glm::dvec3 GetPosition() const {
         return vPosition; };
     // converts location from vehicle coordinates frame to world frame
@@ -811,7 +811,7 @@ public:
     // pobranie współrzędnych tyłu
     inline glm::dvec3 RearPosition() const {
         return vCoulpler[iDirection]; };
-    inline glm::dvec3 CouplerPosition( end const End ) const {
+    inline glm::dvec3 CouplerPosition( VehicleEnd const End ) const {
         return vCoulpler[ End ]; }
     inline glm::dvec3 AxlePositionGet() {
         return iAxleFirst ?
@@ -870,21 +870,21 @@ public:
             Axle1.GetTrack() :
             Axle0.GetTrack(); };
 
-    void couple( int const Side );
-    int uncouple( int const Side );
-    bool attach_coupler_adapter( int const Side, bool const Enforce = false );
-    bool remove_coupler_adapter( int const Side );
+    void couple( VehicleEnd const Side );
+    int uncouple( VehicleEnd const Side );
+    bool attach_coupler_adapter( VehicleEnd const Side, bool const Enforce = false );
+    bool remove_coupler_adapter( VehicleEnd const Side );
     void RadioStop();
 	void Damage(char flag);
 	void pants_up();
     void SetLights();
     void SetLightDimmings();
     void RaLightsSet(int head, int rear);
-    int LightList( end const Side ) const { return iInventory[ Side ]; }
+    int LightList( VehicleEnd const Side ) const { return iInventory[ Side ]; }
     bool has_signal_pc1_on() const;
     bool has_signal_pc2_on() const;
     bool has_signal_pc5_on() const;
-    bool has_signal_on( int const Side, int const Pattern ) const;
+    bool has_signal_on( VehicleEnd const Side, int const Pattern ) const;
     void set_cab_lights( int const Cab, float const Level );
     TDynamicObject * FirstFind(int &coupler_nr, CouplingSet cf = Coupling::coupler);
     float GetEPP(); // wyliczanie sredniego cisnienia w PG

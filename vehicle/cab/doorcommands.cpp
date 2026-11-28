@@ -168,7 +168,7 @@ void TTrain::OnCommand_doorpermitleft(TTrain *Train, command_data const &Command
 		return;
 	}
 
-	auto const side{(Train->cab_to_end() == end::front ? side::left : side::right)};
+	auto const side{(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right)};
 
 	if (Command.action == GLFW_PRESS)
 	{
@@ -214,7 +214,7 @@ void TTrain::OnCommand_doorpermitright(TTrain *Train, command_data const &Comman
 		return;
 	}
 
-	auto const side{(Train->cab_to_end() == end::front ? side::right : side::left)};
+	auto const side{(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left)};
 
 	if (Command.action == GLFW_PRESS)
 	{
@@ -289,7 +289,7 @@ void TTrain::OnCommand_dooropenleft(TTrain *Train, command_data const &Command)
 
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->mvOccupied->OperateDoors(Train->cab_to_end() == end::front ? side::left : side::right, true);
+		Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right, true);
 		// visual feedback
 		if (Train->ggDoorLeftOnButton.SubModel != nullptr)
 		{
@@ -339,7 +339,7 @@ void TTrain::OnCommand_doorcloseleft(TTrain *Train, command_data const &Command)
 		else
 		{
 			// TODO: move door opening/closing to the update, so the switch animation doesn't hinge on door working
-			Train->mvOccupied->OperateDoors(Train->cab_to_end() == end::front ? side::left : side::right, false);
+			Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right, false);
 		}
 		// visual feedback
 		if (Train->ggDoorLeftOffButton.SubModel != nullptr)
@@ -361,7 +361,7 @@ void TTrain::OnCommand_doorcloseleft(TTrain *Train, command_data const &Command)
 			// automatic departure signal delays actual door closing until the button is released
 			Train->mvOccupied->signal_departure(false);
 			// now we can actually close the door
-			Train->mvOccupied->OperateDoors(Train->cab_to_end() == end::front ? side::left : side::right, false);
+			Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right, false);
 		}
 		// visual feedback
 		// dedicated closing buttons are presumed to be impulse switches and return automatically to neutral position
@@ -463,7 +463,7 @@ void TTrain::OnCommand_dooropenright(TTrain *Train, command_data const &Command)
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->mvOccupied->OperateDoors(Train->cab_to_end() == end::front ? side::right : side::left, true);
+		Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left, true);
 		// visual feedback
 		if (Train->ggDoorRightOnButton.SubModel != nullptr)
 		{
@@ -512,7 +512,7 @@ void TTrain::OnCommand_doorcloseright(TTrain *Train, command_data const &Command
 		}
 		else
 		{
-			Train->mvOccupied->OperateDoors(Train->cab_to_end() == end::front ? side::right : side::left, false);
+			Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left, false);
 		}
 		// visual feedback
 		if (Train->ggDoorRightOffButton.SubModel != nullptr)
@@ -534,7 +534,7 @@ void TTrain::OnCommand_doorcloseright(TTrain *Train, command_data const &Command
 			// automatic departure signal delays actual door closing until the button is released
 			Train->mvOccupied->signal_departure(false);
 			// now we can actually close the door
-			Train->mvOccupied->OperateDoors(Train->cab_to_end() == end::front ? side::right : side::left, false);
+			Train->mvOccupied->OperateDoors(Train->cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left, false);
 		}
 		// visual feedback
 		// dedicated closing buttons are presumed to be impulse switches and return automatically to neutral position
@@ -565,8 +565,8 @@ void TTrain::OnCommand_dooropenall(TTrain *Train, command_data const &Command)
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->mvOccupied->OperateDoors(side::right, true);
-		Train->mvOccupied->OperateDoors(side::left, true);
+		Train->mvOccupied->OperateDoors(VehicleSide::right, true);
+		Train->mvOccupied->OperateDoors(VehicleSide::left, true);
 		// visual feedback
 		Train->ggDoorAllOnButton.UpdateValue(1.0, Train->dsbSwitch);
 	}
@@ -606,8 +606,8 @@ void TTrain::OnCommand_doorcloseall(TTrain *Train, command_data const &Command)
 		if (Train->ggDoorAllOffButton.type() != TGaugeType::push_delayed)
 		{
 			// delays the action until the button is released
-			Train->mvOccupied->OperateDoors(side::right, false);
-			Train->mvOccupied->OperateDoors(side::left, false);
+			Train->mvOccupied->OperateDoors(VehicleSide::right, false);
+			Train->mvOccupied->OperateDoors(VehicleSide::left, false);
 		}
 		// visual feedback
 		Train->ggDoorLeftButton.UpdateValue(0.0, Train->dsbSwitch);
@@ -624,8 +624,8 @@ void TTrain::OnCommand_doorcloseall(TTrain *Train, command_data const &Command)
 		if (Train->ggDoorAllOffButton.type() == TGaugeType::push_delayed)
 		{
 			// now we can actually close the door
-			Train->mvOccupied->OperateDoors(side::right, false);
-			Train->mvOccupied->OperateDoors(side::left, false);
+			Train->mvOccupied->OperateDoors(VehicleSide::right, false);
+			Train->mvOccupied->OperateDoors(VehicleSide::left, false);
 		}
 		// visual feedback
 		if (Train->ggDoorAllOffButton.SubModel)

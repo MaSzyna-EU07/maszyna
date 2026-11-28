@@ -265,10 +265,10 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
     ten = GetPneumatic(front, red); // 1=lewy skos,2=prawy skos,3=dwa proste
     if (front)
         if (PrevConnected()) // pojazd od strony sprzęgu 0
-            tamten = PrevConnected()->GetPneumatic(PrevConnectedNo() == end::front ? true : false, red);
+            tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
     if (!front)
         if (NextConnected()) // pojazd od strony sprzęgu 1
-            tamten = NextConnected()->GetPneumatic(NextConnectedNo() == end::front ? true : false, red);
+            tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
     if (ten == tamten) // jeśli układ jest symetryczny
         switch (ten)
         {
@@ -279,7 +279,7 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
             x = 3;
             break; // mamy prawy skos, dać prawe skosy
         case 3: // wszystkie cztery na prosto
-            if (MoverParameters->Couplers[front ? end::front : end::rear].Render)
+            if (MoverParameters->Couplers[front ? VehicleEnd::front : VehicleEnd::rear].Render)
                 x = 1;
             else
                 x = 4;
@@ -355,8 +355,8 @@ float door_position( TMoverParameters const &Mover, TAnim const *Animation ) {
 
     return Mover.Doors.instances[ (
         door_wings::on_right_side( Animation->iNumber ) ?
-            side::right :
-            side::left ) ].position;
+            VehicleSide::right :
+            VehicleSide::left ) ].position;
 }
 
 // the wing in the main model, and its namesake in the low poly interior; either can be missing
@@ -514,8 +514,8 @@ void TDynamicObject::UpdatePlatformTranslate( TAnim *pAnim ) {
 
     auto const &door { MoverParameters->Doors.instances[ (
         ( pAnim->iNumber & 1 ) == 0 ?
-            side::right :
-            side::left ) ] };
+            VehicleSide::right :
+            VehicleSide::left ) ] };
 
     pAnim->smAnimated->SetTranslate(
         glm::vec3{
@@ -531,8 +531,8 @@ void TDynamicObject::UpdatePlatformRotate( TAnim *pAnim ) {
 
     auto const &door { MoverParameters->Doors.instances[ (
         ( pAnim->iNumber & 1 ) == 0 ?
-            side::right :
-            side::left ) ] };
+            VehicleSide::right :
+            VehicleSide::left ) ] };
 
     pAnim->smAnimated->SetRotate(
         float3( 0, 1, 0 ),
@@ -546,8 +546,8 @@ void TDynamicObject::UpdateMirror( TAnim *pAnim ) {
 
     // only animate the mirror if it's located on the same end of the vehicle as the active cab
     auto const isactive { (
-        MoverParameters->CabOccupied > 0 ? ( pAnim->iNumber >> 4 == end::front ? 1.0 : 0.0 ) :
-        MoverParameters->CabOccupied < 0 ? ( pAnim->iNumber >> 4 == end::rear  ? 1.0 : 0.0 ) :
+        MoverParameters->CabOccupied > 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::front ? 1.0 : 0.0 ) :
+        MoverParameters->CabOccupied < 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::rear  ? 1.0 : 0.0 ) :
         0.0 ) };
 
     if( pAnim->iNumber & 1 )

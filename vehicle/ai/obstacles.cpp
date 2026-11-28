@@ -48,12 +48,12 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/ai/internal.h"
 
 
-basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection, end const End)
+basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection, VehicleEnd const End)
 { // sprawdzanie eventu w torze, czy jest sygnałowym - skanowanie do tyłu
     // NOTE: this method returns only one event which meets the conditions, due to limitations in the caller
     // TBD, TODO: clean up the caller and return all suitable events, as in theory things will go awry if the track has more than one signal
     auto const dir{ Vehicle->VectorFront() * (double)Vehicle->DirectionGet() };
-    auto const pos{ End == end::front ? Vehicle->RearPosition() : Vehicle->HeadPosition() };
+    auto const pos{ End == VehicleEnd::front ? Vehicle->RearPosition() : Vehicle->HeadPosition() };
     auto const &eventsequence { ( fDirection * Eventdirection > 0 ? Track->m_events2 : Track->m_events1 ) };
     for( auto const &event : eventsequence ) {
         if( event.second != nullptr
@@ -63,7 +63,7 @@ basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Tr
             auto const sl{ event.second->input_location() }; // położenie komórki pamięci
             auto const sem{ sl - pos }; // wektor do komórki pamięci od końca składu
             auto const isahead { dir.x * sem.x + dir.z * sem.z > 0 };
-            if( End == end::front ? isahead : !isahead ) {
+            if( End == VehicleEnd::front ? isahead : !isahead ) {
                 // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
                 return event.second;
             }
@@ -72,7 +72,7 @@ basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Tr
     return nullptr;
 };
 
-TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection, end const End, bool const Untiloccupied )
+TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection, VehicleEnd const End, bool const Untiloccupied )
 { // szukanie sygnalizatora w kierunku przeciwnym jazdy (eventu odczytu komórki pamięci)
     auto *Track = Vehicle->GetTrack();
     double fCurrentDistance = Vehicle->RaTranslationGet(); // aktualna pozycja na torze
@@ -192,9 +192,9 @@ TCommandType TController::BackwardScan( double const Range )
     basic_event *e = nullptr; // event potencjalnie od semafora
     // opcjonalnie może być skanowanie od "wskaźnika" z przodu, np. W5, Tm=Ms1, koniec toru wg
     // drugiej osi w kierunku ruchu
-    auto const *scantrack{BackwardTraceRoute(scandist, scandir, pVehicles[end::front], e)};
+    auto const *scantrack{BackwardTraceRoute(scandist, scandir, pVehicles[VehicleEnd::front], e)};
     auto const dir{(double)startdir *
-                   pVehicles[end::front]->VectorFront()}; // wektor w kierunku jazdy/szukania
+                   pVehicles[VehicleEnd::front]->VectorFront()}; // wektor w kierunku jazdy/szukania
 
     // jeśli wstecz wykryto koniec toru to raczej nic się nie da w takiej sytuacji zrobić
     if (e == nullptr)
@@ -216,7 +216,7 @@ TCommandType TController::BackwardScan( double const Range )
     {
         // najpierw sprawdzamy, czy semafor czy inny znak został przejechany
         auto const sl{e->input_location()}; // położenie komórki pamięci
-        auto const pos{pVehicles[end::rear]->RearPosition()}; // pozycja tyłu
+        auto const pos{pVehicles[VehicleEnd::rear]->RearPosition()}; // pozycja tyłu
         if (auto const sem{sl - pos}; dir.x * sem.x + dir.z * sem.z < 0) // wektor do komórki pamięci od końca składu
         {
             // jeśli został minięty
@@ -373,7 +373,7 @@ TController::scan_obstacles( double const Range ) {
     // HACK: vehicle order in the consist is based on intended travel direction
     // if our actual travel direction doesn't match that, we should be scanning from the other end of the consist
     // we cast to int to avoid getting confused by microstutters
-    auto *frontvehicle { pVehicles[ ( static_cast<int>( mvOccupied->V ) * iDirection >= 0 ? end::front : end::rear ) ] };
+    auto *frontvehicle { pVehicles[ ( static_cast<int>( mvOccupied->V ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
 
     int routescandirection;
     // for moving vehicle determine heading from velocity; for standing fall back on the set direction
@@ -381,11 +381,11 @@ TController::scan_obstacles( double const Range ) {
 	        frontvehicle->MoverParameters->V > 0.0 :
 	        pVehicle->DirectionGet() == frontvehicle->DirectionGet() ? iDirection >= 0 : iDirection <= 0 ) {
         // towards coupler 0
-        routescandirection = end::front;
+        routescandirection = NumberOf( VehicleEnd::front );
     }
     else {
         // towards coupler 1
-        routescandirection = end::rear;
+        routescandirection = NumberOf( VehicleEnd::rear );
     }
 /*
     if( pVehicle->MoverParameters->CabOccupied < 0 ) {

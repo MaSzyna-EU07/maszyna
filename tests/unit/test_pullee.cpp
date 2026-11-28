@@ -49,7 +49,7 @@ void drain_feed_air(TMoverParameters &Vehicle) {
 // whether the real vehicle can go in a train at all: the road vehicles can't, nor can the draisine, which has no coupler
 bool can_be_hauled(std::string const &Path) {
 	vehicle probe{definition::fiz(Path)};
-	return (probe->CategoryFlag & 1) != 0 && probe->Couplers[end::front].CouplerType != TCouplerType::NoCoupler;
+	return (probe->CategoryFlag & 1) != 0 && probe->Couplers[VehicleEnd::front].CouplerType != TCouplerType::NoCoupler;
 }
 
 } // namespace

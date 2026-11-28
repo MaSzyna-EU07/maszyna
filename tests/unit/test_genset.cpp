@@ -527,7 +527,7 @@ TEST_CASE("genset: one genset feeds the next car through the high voltage coupli
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 1).mover()};
 	auto &second{train.add(dragon().set("BuffCoupl", "AllowedFlag", 47)).mover()};
-	REQUIRE(first.Couplers[end::rear].CouplingFlag.HasAny(Coupling::highVoltage));
+	REQUIRE(first.Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::highVoltage));
 	wake(first);
 	REQUIRE(first.TractionModeSwitch(traction_mode::genset));
 	first.GensetSwitch(true);
@@ -557,7 +557,7 @@ TEST_CASE("genset: the selector command travels along the train") {
 	consist train;
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 1).mover()};
 	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, coupling).mover()};
-	REQUIRE(first.Couplers[end::rear].CouplingFlag.HasAny(Coupling::control));
+	REQUIRE(first.Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::control));
 	wake(first);
 	train.run(1.0, no_wire);
 	CHECK(first.TractionModeSwitch(traction_mode::genset, range_t::consist));

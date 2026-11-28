@@ -394,7 +394,7 @@ double TMoverParameters::ShowCurrent(int AmpN) const
 	return Drive().ShowCurrent(*this, AmpN);
 };
 
-bool TMoverParameters::MotorBlowersSwitch(bool State, end const Side, range_t const Notify)
+bool TMoverParameters::MotorBlowersSwitch(bool State, VehicleEnd const Side, range_t const Notify)
 {
 
 	auto &fan{MotorBlowers[Side]};
@@ -411,14 +411,14 @@ bool TMoverParameters::MotorBlowersSwitch(bool State, end const Side, range_t co
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(Side == end::front ? VehicleCommand::motorBlowersFrontSwitch : VehicleCommand::motorBlowersRearSwitch, fan.is_enabled ? 1 : 0, CabActive,
+		SendCtrlToNext(Side == VehicleEnd::front ? VehicleCommand::motorBlowersFrontSwitch : VehicleCommand::motorBlowersRearSwitch, fan.is_enabled ? 1 : 0, CabActive,
 		               Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
 	return fan.is_enabled != initialstate;
 }
 
-bool TMoverParameters::MotorBlowersSwitchOff(bool State, end const Side, range_t const Notify)
+bool TMoverParameters::MotorBlowersSwitchOff(bool State, VehicleEnd const Side, range_t const Notify)
 {
 
 	auto &fan{MotorBlowers[Side]};
@@ -435,7 +435,7 @@ bool TMoverParameters::MotorBlowersSwitchOff(bool State, end const Side, range_t
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(Side == end::front ? VehicleCommand::motorBlowersFrontSwitchOff : VehicleCommand::motorBlowersRearSwitchOff, fan.is_disabled ? 1 : 0, CabActive,
+		SendCtrlToNext(Side == VehicleEnd::front ? VehicleCommand::motorBlowersFrontSwitchOff : VehicleCommand::motorBlowersRearSwitchOff, fan.is_disabled ? 1 : 0, CabActive,
 		               Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
@@ -1179,8 +1179,8 @@ void TMoverParameters::InductionMotorDynamicBrakeFlag()
 	// zalaczenia hamulca elektrodynamicznego - ED jest sterowany wlasnym nastawnikiem
 	auto const dynbrakectrlactive{SplitEDPneumaticBrake && DynamicBrakeRatio() > 0.01 && DynamicBrakeAvailable()};
 	auto const localbrakeforED{SplitEDPneumaticBrake ? false : localbrakeactive};
-	if (false == Doors.instances[side::left].is_closed || false == Doors.instances[side::right].is_closed ||
-	    (Doors.permit_needed && (Doors.instances[side::left].open_permit || Doors.instances[side::right].open_permit)))
+	if (false == Doors.instances[VehicleSide::left].is_closed || false == Doors.instances[VehicleSide::right].is_closed ||
+	    (Doors.permit_needed && (Doors.instances[VehicleSide::left].open_permit || Doors.instances[VehicleSide::right].open_permit)))
 	{
 		DynamicBrakeFlag = true;
 	}

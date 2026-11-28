@@ -126,8 +126,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             // display _xon if connected with another vehicle and not the coupling owner
             // display _xon if not connected, but equipped with coupling adapter
             // display _off if not connected, not equipped with coupling adapter or if _xon model is missing
-            if( MoverParameters->Couplers[ end::front ].CouplingFlag.HasAll(Coupling::coupler) ) {
-                if( MoverParameters->Couplers[ end::front ].Render ) {
+            if( MoverParameters->Couplers[ VehicleEnd::front ].CouplingFlag.HasAll(Coupling::coupler) ) {
+                if( MoverParameters->Couplers[ VehicleEnd::front ].Render ) {
                     btCoupler1.TurnOn();
                 }
                 else {
@@ -136,13 +136,13 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                 btnOn = true;
             }
             else {
-                if( true == MoverParameters->Couplers[ end::front ].has_adapter() ) {
+                if( true == MoverParameters->Couplers[ VehicleEnd::front ].has_adapter() ) {
                     btCoupler1.TurnxOnWithOffAsFallback();
                     btnOn = true;
                 }
             }
-            if( MoverParameters->Couplers[ end::rear ].CouplingFlag.HasAll(Coupling::coupler) ) {
-                if( MoverParameters->Couplers[ end::rear ].Render ) {
+            if( MoverParameters->Couplers[ VehicleEnd::rear ].CouplingFlag.HasAll(Coupling::coupler) ) {
+                if( MoverParameters->Couplers[ VehicleEnd::rear ].Render ) {
                     btCoupler2.TurnOn();
                 }
                 else {
@@ -151,7 +151,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                 btnOn = true;
             }
             else {
-                if( true == MoverParameters->Couplers[ end::rear ].has_adapter() ) {
+                if( true == MoverParameters->Couplers[ VehicleEnd::rear ].has_adapter() ) {
                     btCoupler2.TurnxOnWithOffAsFallback();
                     btnOn = true;
                 }
@@ -168,7 +168,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                 SetPneumatic(true, true); // ktore z nich nalezy
                 SetPneumatic(false, true); // wyswietlic w tej klatce
 
-                if (MoverParameters->Couplers[end::front].CouplingFlag.HasAll(Coupling::brakeHose))
+                if (MoverParameters->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::brakeHose))
                 {
                     switch (cp1)
                     {
@@ -188,7 +188,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                     btnOn = true;
                 }
 
-                if (MoverParameters->Couplers[end::rear].CouplingFlag.HasAll(Coupling::brakeHose))
+                if (MoverParameters->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::brakeHose))
                 {
                     switch (cp2)
                     {
@@ -209,7 +209,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                 }
 
                 // przewody zasilajace, j.w. (yB)
-                if (MoverParameters->Couplers[end::front].CouplingFlag.HasAll(Coupling::mainHose))
+                if (MoverParameters->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::mainHose))
                 {
                     switch (sp1)
                     {
@@ -229,7 +229,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                     btnOn = true;
                 }
 
-                if (MoverParameters->Couplers[end::rear].CouplingFlag.HasAll(Coupling::mainHose))
+                if (MoverParameters->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::mainHose))
                 {
                     switch (sp2)
                     {
@@ -254,18 +254,18 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             {
                 // przewody powietrzne j.w., ABu: decyzja czy rysowac tylko na podstawie
                 // 'render'
-                if (MoverParameters->Couplers[end::front].CouplingFlag.HasAll(Coupling::brakeHose))
+                if (MoverParameters->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::brakeHose))
                 {
-                    if (MoverParameters->Couplers[end::front].Render)
+                    if (MoverParameters->Couplers[VehicleEnd::front].Render)
                         btCPneumatic1.TurnOn();
                     else
                         btCPneumatic1r.TurnOn();
                     btnOn = true;
                 }
 
-                if (MoverParameters->Couplers[end::rear].CouplingFlag.HasAll(Coupling::brakeHose))
+                if (MoverParameters->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::brakeHose))
                 {
-                    if (MoverParameters->Couplers[end::rear].Render)
+                    if (MoverParameters->Couplers[VehicleEnd::rear].Render)
                         btCPneumatic2.TurnOn();
                     else
                         btCPneumatic2r.TurnOn();
@@ -348,36 +348,36 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
         if (MoverParameters->Power24vIsAvailable || MoverParameters->Power110vIsAvailable)
         { // sygnaly konca pociagu
             if (m_endsignals1.Active()) {
-                if (TestFlag(MoverParameters->iLights[end::front], light::redmarker_left | light::redmarker_right ) ) {
+                if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::redmarker_left | light::redmarker_right ) ) {
                     m_endsignals1.Turn( true );
                     btnOn = true;
                 }
             }
             else {
-                if (TestFlag(MoverParameters->iLights[end::front], light::redmarker_left) && !HeadlightsAoff) 
+                if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::redmarker_left) && !HeadlightsAoff) 
                 {
                     m_endsignal13.Turn( true );
                     btnOn = true;
                 }
-				if (TestFlag(MoverParameters->iLights[end::front], light::redmarker_right) && !HeadlightsAoff)
+				if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::redmarker_right) && !HeadlightsAoff)
 				{
                     m_endsignal12.Turn( true );
                     btnOn = true;
                 }
             }
             if (m_endsignals2.Active()) {
-                if (TestFlag(MoverParameters->iLights[end::rear], light::redmarker_left | light::redmarker_right ) ) {
+                if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::redmarker_left | light::redmarker_right ) ) {
                     m_endsignals2.Turn( true );
                     btnOn = true;
                 }
             }
             else {
-				if (TestFlag(MoverParameters->iLights[end::rear], light::redmarker_left) && !HeadlightsBoff)
+				if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::redmarker_left) && !HeadlightsBoff)
 				{
                     m_endsignal23.Turn( true );
                     btnOn = true;
                 }
-				if (TestFlag(MoverParameters->iLights[end::rear], light::redmarker_right) && !HeadlightsBoff)
+				if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::redmarker_right) && !HeadlightsBoff)
 				{
                     m_endsignal22.Turn( true );
                     btnOn = true;
@@ -385,12 +385,12 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
         }
         // tablice blaszane:
-        if (TestFlag(MoverParameters->iLights[end::front], light::rearendsignals)) {
+        if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::rearendsignals)) {
             m_endtab1.Turn( true );
             btnOn = true;
         }
         // else btEndSignalsTab1.TurnOff();
-        if (TestFlag(MoverParameters->iLights[end::rear], light::rearendsignals)) {
+        if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::rearendsignals)) {
             m_endtab2.Turn( true );
             btnOn = true;
         }
@@ -438,7 +438,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
         // ograniczeń odległości, by były widoczne z
         // daleka
 
-        if (TestFlag(MoverParameters->iLights[end::front], light::headlight_left) 
+        if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::headlight_left) 
             && !HeadlightsAoff && !HighBeamLights)
         {
             if( DimHeadlights ) {
@@ -449,7 +449,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
-		if (TestFlag(MoverParameters->iLights[end::front], light::headlight_upper) 
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::headlight_upper) 
             && !HeadlightsAoff)
         {
             if( DimHeadlights ) {
@@ -460,7 +460,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
-		if (TestFlag(MoverParameters->iLights[end::front], light::headlight_right) 
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::headlight_right) 
             && !HeadlightsAoff && !HighBeamLights)
         {
             if( DimHeadlights ) {
@@ -472,7 +472,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             btnOn = true;
         }
         // else btHeadSignals13.TurnOff();
-		if (TestFlag(MoverParameters->iLights[end::rear], light::headlight_left) 
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::headlight_left) 
             && !HeadlightsBoff && !HighBeamLights)
         {
             if( DimHeadlights ) {
@@ -483,7 +483,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
-		if (TestFlag(MoverParameters->iLights[end::rear], light::headlight_upper) 
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::headlight_upper) 
             && !HeadlightsBoff)
         {
             if( DimHeadlights ) {
@@ -494,7 +494,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
-		if (TestFlag(MoverParameters->iLights[end::rear], light::headlight_right) 
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::headlight_right) 
             && !HeadlightsBoff && !HighBeamLights)
         {
             if( DimHeadlights ) {
@@ -506,7 +506,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             btnOn = true;
         }
         // auxiliary lights
-		if (TestFlag(MoverParameters->iLights[end::front], light::auxiliary_left) && !HeadlightsAoff)
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::auxiliary_left) && !HeadlightsAoff)
         {
             if( DimHeadlights ) {
                 m_headsignal13.TurnxOnWithOnAsFallback();
@@ -516,7 +516,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
-		if (TestFlag(MoverParameters->iLights[end::front], light::auxiliary_right) && !HeadlightsAoff)
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::auxiliary_right) && !HeadlightsAoff)
         {
             if( DimHeadlights ) {
                 m_headsignal12.TurnxOnWithOnAsFallback();
@@ -526,7 +526,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
-		if (TestFlag(MoverParameters->iLights[end::rear], light::auxiliary_left) && !HeadlightsBoff)
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::auxiliary_left) && !HeadlightsBoff)
         {
             if( DimHeadlights ) {
                 m_headsignal23.TurnxOnWithOnAsFallback();
@@ -536,7 +536,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
-		if (TestFlag(MoverParameters->iLights[end::rear], light::auxiliary_right) && !HeadlightsBoff)
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::auxiliary_right) && !HeadlightsBoff)
         {
             if( DimHeadlights ) {
                 m_headsignal22.TurnxOnWithOnAsFallback();
@@ -548,26 +548,26 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
         }
 
         // logika dlugich
-		if (TestFlag(MoverParameters->iLights[end::front], light::headlight_left) 
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::headlight_left) 
             && !HeadlightsAoff && HighBeamLights)
 			m_highbeam13.TurnxOnWithOnAsFallback();
 		else
 			m_highbeam13.TurnOff();
 
-        if (TestFlag(MoverParameters->iLights[end::front], light::headlight_right) 
+        if (TestFlag(MoverParameters->iLights[VehicleEnd::front], light::headlight_right) 
             && !HeadlightsAoff && HighBeamLights)
 			m_highbeam12.TurnxOnWithOnAsFallback();
 		else
 			m_highbeam12.TurnOff();
 
         // i to samo od dupy strony
-		if (TestFlag(MoverParameters->iLights[end::rear], light::headlight_left) 
+		if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::headlight_left) 
             && !HeadlightsBoff && HighBeamLights)
 			m_highbeam23.TurnxOnWithOnAsFallback();
 		else
 			m_highbeam23.TurnOff();
 
-        if (TestFlag(MoverParameters->iLights[end::rear], light::headlight_right) 
+        if (TestFlag(MoverParameters->iLights[VehicleEnd::rear], light::headlight_right) 
             && !HeadlightsBoff && HighBeamLights)
 			m_highbeam22.TurnxOnWithOnAsFallback();
 		else

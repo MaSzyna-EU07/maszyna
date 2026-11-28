@@ -23,8 +23,8 @@ light_array::insert( TDynamicObject const *Owner ) {
 
     // we're only storing lights for locos, which have two sets of lights, front and rear
     // for a more generic role this function would have to be tweaked to add vehicle type-specific light combinations
-    data.emplace_back( Owner, end::front );
-    data.emplace_back( Owner, end::rear );
+    data.emplace_back( Owner, NumberOf( VehicleEnd::front ) );
+    data.emplace_back( Owner, NumberOf( VehicleEnd::rear ) );
 }
 
 void
@@ -39,7 +39,7 @@ light_array::update() {
 
     for( auto &light : data ) {
         // update light parameters to match current data of the owner
-        if( light.index == end::front ) {
+        if( EndOf( light.index ) == VehicleEnd::front ) {
             // front light set
             light.position = light.owner->GetPosition() + ( light.owner->VectorFront() * ( std::max( 0.0, light.owner->GetLength() * 0.5 - 2.0 ) ) );// +( light.owner->VectorUp() * 0.25 );
             light.direction = glm::make_vec3( glm::value_ptr(light.owner->VectorFront()) ); // TODO: It is needed to get value_ptr and then make_vec3?
@@ -56,7 +56,7 @@ light_array::update() {
          || ( true == light.owner->MoverParameters->Power110vIsAvailable ) ) {
             // with power on, the intensity depends on the state of activated switches
             // first we cross-check the list of enabled lights with the lights installed in the vehicle...
-            auto const lights { light.owner->MoverParameters->iLights[ light.index ] & light.owner->LightList( static_cast<end>( light.index ) ) };
+            auto const lights { light.owner->MoverParameters->iLights[ light.index ] & light.owner->LightList( static_cast<VehicleEnd>( light.index ) ) };
             // ...then check their individual state
             light.count = 0
                 + ( ( lights & light::headlight_left  ) ? 1 : 0 )
@@ -67,7 +67,7 @@ light_array::update() {
 
             // set intensity
             if( light.count > 0 ) {
-				bool isEnabled = light.index == end::front ? !light.owner->HeadlightsAoff : !light.owner->HeadlightsBoff;
+				bool isEnabled = EndOf( light.index ) == VehicleEnd::front ? !light.owner->HeadlightsAoff : !light.owner->HeadlightsBoff;
 
 				light.intensity = std::max(0.0f, std::log((float)light.count + 1.0f));
 				if (light.owner->DimHeadlights && !light.owner->HighBeamLights && isEnabled) // tylko przyciemnione

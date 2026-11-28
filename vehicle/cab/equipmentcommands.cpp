@@ -414,7 +414,7 @@ void TTrain::OnCommand_inverterenable(TTrain *Train, command_data const &Command
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		bool kier = Train->DynamicObject->DirectionGet() * Train->mvOccupied->CabOccupied > 0;
 		auto const flag{CouplingSet::FromBits(Train->DynamicObject->MoverParameters->inductionMotor.inverterControlCouplings)};
-		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->mvOccupied->CabOccupied < 0 ? end::rear : end::front, flag);
+		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
 		while (p)
 		{
 			if (p->MoverParameters->inductionMotor.traction.maxPower > 1)
@@ -453,7 +453,7 @@ void TTrain::OnCommand_inverterdisable(TTrain *Train, command_data const &Comman
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		bool kier = Train->DynamicObject->DirectionGet() * Train->mvOccupied->CabOccupied > 0;
 		auto const flag{CouplingSet::FromBits(Train->DynamicObject->MoverParameters->inductionMotor.inverterControlCouplings)};
-		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->mvOccupied->CabOccupied < 0 ? end::rear : end::front, flag);
+		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
 		while (p)
 		{
 			if (p->MoverParameters->inductionMotor.traction.maxPower > 1)
@@ -492,7 +492,7 @@ void TTrain::OnCommand_invertertoggle(TTrain *Train, command_data const &Command
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		bool kier = Train->DynamicObject->DirectionGet() * Train->mvOccupied->CabOccupied > 0;
 		auto const flag{CouplingSet::FromBits(Train->DynamicObject->MoverParameters->inductionMotor.inverterControlCouplings)};
-		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->mvOccupied->CabOccupied < 0 ? end::rear : end::front, flag);
+		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
 		while (p)
 		{
 			if (p->MoverParameters->inductionMotor.traction.maxPower > 1)

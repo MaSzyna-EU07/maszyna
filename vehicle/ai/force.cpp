@@ -245,7 +245,7 @@ void TController::control_uphill_start() {
         return;
     }
     fUphillTractiveForce = 0.0;
-    for( auto const *vehicle { pVehicles[ end::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+    for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         // Ft is signed in the vehicle's own frame, and turned into the direction of travel as AbsAccS is
         fUphillTractiveForce += std::max( 0.0, vehicle->MoverParameters->Ft * ( vehicle->DirectionGet() == iDirection ? 1 : -1 ) * ( iDirection >= 0 ? 1 : -1 ) );
     }
@@ -286,7 +286,7 @@ bool TController::uphill_brake_top_up() {
 
     auto trainbrakeforce { 0.0 };
     auto haswagons { false };
-    for( auto const *vehicle { pVehicles[ end::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+    for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         if( vehicle->MoverParameters->Power < 0.01 ) {
             trainbrakeforce += vehicle->MoverParameters->Fb;
             haswagons = true;
@@ -710,7 +710,7 @@ void TController::update_brake_charging() {
     if( BrakeChargingStart < 0.0 ) {
         BrakeChargingStart = ElapsedTime;
     }
-    for( auto const *vehicle { pVehicles[ end::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+    for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         auto const isovercharged {
             vehicle->MoverParameters != mvOccupied
          && vehicle->MoverParameters->PipePress > FSOverchargePipePress };
@@ -732,7 +732,7 @@ bool TController::is_departure_blocked( double const Delay ) const {
 double TController::consist_max_crp() const {
 
     auto result { 0.0 };
-    for( auto const *vehicle { pVehicles[ end::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
+    for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         result = std::max( result, vehicle->MoverParameters->Hamulec->GetCRP() );
     }
     return result;

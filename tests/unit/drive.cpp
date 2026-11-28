@@ -118,7 +118,7 @@ void raise_pantographs(driven const &Driven) {
 		pantographs.PantCompFlag = false;
 	}
 	Driven.cab.OperatePantographsValve(operation_t::enable);
-	Driven.cab.OperatePantographValve(end::rear, operation_t::enable);
+	Driven.cab.OperatePantographValve(VehicleEnd::rear, operation_t::enable);
 }
 
 // the line breaker closed, which it does only with the controller at zero, and after the relays are reset
@@ -143,7 +143,7 @@ void close_line_breaker(driven const &Driven) {
 void switch_auxiliaries_on(TMoverParameters &Cab) {
 	Cab.ConverterSwitch(true);
 	Cab.CompressorSwitch(true);
-	for (auto const side : {end::front, end::rear}) {
+	for (auto const side : VehicleEnds) {
 		if (Cab.MotorBlowers[side].speed != 0) {
 			Cab.MotorBlowersSwitchOff(false, side);
 			Cab.MotorBlowersSwitch(true, side);

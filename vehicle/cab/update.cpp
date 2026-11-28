@@ -123,7 +123,7 @@ bool TTrain::Update(double const Deltatime)
 		doorpermittimer -= static_cast<float>(Deltatime);
 		if (doorpermittimer < 0.f)
 		{
-			mvOccupied->OperateDoors(static_cast<side>(idx), true);
+			mvOccupied->OperateDoors(static_cast<VehicleSide>(idx), true);
 		}
 	}
 
@@ -146,16 +146,16 @@ bool TTrain::Update(double const Deltatime)
 	// helper variables
 	if (DynamicObject->Mechanik != nullptr)
 	{
-		m_doors = DynamicObject->Mechanik->IsAnyDoorOpen[side::right] || DynamicObject->Mechanik->IsAnyDoorOpen[side::left];
-		m_doorpermits = DynamicObject->Mechanik->IsAnyDoorPermitActive[side::right] || DynamicObject->Mechanik->IsAnyDoorPermitActive[side::left];
-		m_doorspermitleft = mvOccupied->Doors.instances[cab_to_end() == end::front ? side::left : side::right].open_permit &&
+		m_doors = DynamicObject->Mechanik->IsAnyDoorOpen[VehicleSide::right] || DynamicObject->Mechanik->IsAnyDoorOpen[VehicleSide::left];
+		m_doorpermits = DynamicObject->Mechanik->IsAnyDoorPermitActive[VehicleSide::right] || DynamicObject->Mechanik->IsAnyDoorPermitActive[VehicleSide::left];
+		m_doorspermitleft = mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].open_permit &&
 		                    (simulation::Time.data().wSecond % 2 < 1 || mvOccupied->DoorsPermitLightBlinking < 1 ||
-		                     mvOccupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == end::front ? side::left : side::right] ||
-		                     (mvOccupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->IsAnyDoorOnlyOpen[cab_to_end() == end::front ? side::left : side::right]));
-		m_doorspermitright = mvOccupied->Doors.instances[cab_to_end() == end::front ? side::right : side::left].open_permit &&
+		                     mvOccupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right] ||
+		                     (mvOccupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->IsAnyDoorOnlyOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]));
+		m_doorspermitright = mvOccupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].open_permit &&
 		                     (simulation::Time.data().wSecond % 2 < 1 || mvOccupied->DoorsPermitLightBlinking < 1 ||
-		                      mvOccupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == end::front ? side::right : side::left] ||
-		                      (mvOccupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->IsAnyDoorOnlyOpen[cab_to_end() == end::front ? side::right : side::left]));
+		                      mvOccupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left] ||
+		                      (mvOccupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->IsAnyDoorOnlyOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]));
 	}
 	m_dirforward = mvControlled->DirActive > 0;
 	m_dirneutral = mvControlled->DirActive == 0;
@@ -285,7 +285,7 @@ bool TTrain::Update(double const Deltatime)
 	}
 
 	bool kier = DynamicObject->DirectionGet() * mvOccupied->CabOccupied > 0;
-	TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? end::rear : end::front, Coupling::control);
+	TDynamicObject *p = DynamicObject->GetFirstDynamic(mvOccupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
 	int in = 0;
 	fEIMParams[0][6] = 0;
 	iCarNo = 0;
@@ -321,10 +321,10 @@ bool TTrain::Update(double const Deltatime)
 			fPress[i][6] = static_cast<float>(p->MoverParameters->SpringBrake.SBP);
 			bBrakes[i][0] = p->MoverParameters->SpringBrake.IsActive;
 			bBrakes[i][1] = p->MoverParameters->SpringBrake.ShuttOff;
-			bDoors[i][1] = p->MoverParameters->Doors.instances[side::left].position > 0.f;
-			bDoors[i][2] = p->MoverParameters->Doors.instances[side::right].position > 0.f;
-			bDoors[i][3] = p->MoverParameters->Doors.instances[side::left].step_position > 0.f;
-			bDoors[i][4] = p->MoverParameters->Doors.instances[side::right].step_position > 0.f;
+			bDoors[i][1] = p->MoverParameters->Doors.instances[VehicleSide::left].position > 0.f;
+			bDoors[i][2] = p->MoverParameters->Doors.instances[VehicleSide::right].position > 0.f;
+			bDoors[i][3] = p->MoverParameters->Doors.instances[VehicleSide::left].step_position > 0.f;
+			bDoors[i][4] = p->MoverParameters->Doors.instances[VehicleSide::right].step_position > 0.f;
 			bDoors[i][0] = bDoors[i][1] || bDoors[i][2];
 			iDoorNo[i] = p->iAnimType[ANIM_DOORS];
 			iUnits[i] = iUnitNo;
@@ -332,8 +332,8 @@ bool TTrain::Update(double const Deltatime)
 			asCarName[i] = p->name();
 			if (p->MoverParameters->EnginePowerSource.SourceType == TPowerSource::CurrentCollector)
 			{
-				bPants[iUnitNo - 1][end::front] = bPants[iUnitNo - 1][end::front] || p->MoverParameters->Pantographs[end::front].is_active;
-				bPants[iUnitNo - 1][end::rear] = bPants[iUnitNo - 1][end::rear] || p->MoverParameters->Pantographs[end::rear].is_active;
+				bPants[iUnitNo - 1][VehicleEnd::front] = bPants[iUnitNo - 1][VehicleEnd::front] || p->MoverParameters->Pantographs[VehicleEnd::front].is_active;
+				bPants[iUnitNo - 1][VehicleEnd::rear] = bPants[iUnitNo - 1][VehicleEnd::rear] || p->MoverParameters->Pantographs[VehicleEnd::rear].is_active;
 			}
 			// TBD, TODO: clean up compressor data arrangement?
 			if (iUnitNo <= 8)
@@ -495,9 +495,9 @@ bool TTrain::Update(double const Deltatime)
 	// youBy - prad w drugim czlonie: galaz lub calosc
 	{
 		TDynamicObject const *tmp{nullptr};
-		if (DynamicObject->NextConnected() && mvControlled->Couplers[end::rear].CouplingFlag.HasAll(Coupling::control) && mvOccupied->CabOccupied == 1)
+		if (DynamicObject->NextConnected() && mvControlled->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::control) && mvOccupied->CabOccupied == 1)
 			tmp = DynamicObject->NextConnected();
-		if (DynamicObject->PrevConnected() && mvControlled->Couplers[end::front].CouplingFlag.HasAll(Coupling::control) && mvOccupied->CabOccupied == -1)
+		if (DynamicObject->PrevConnected() && mvControlled->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::control) && mvOccupied->CabOccupied == -1)
 			tmp = DynamicObject->PrevConnected();
 		if (tmp && tmp->MoverParameters->Power > 0)
 		{
@@ -697,7 +697,7 @@ bool TTrain::Update(double const Deltatime)
 		btLampkaStyczn.Turn(mvControlled->LineContactorsLampLit()); // mozna prowadzic rozruch
 		btLampkaPrzekRozn.Turn(!mvControlled->GroundRelay && mvControlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
 		btLampkaNadmSil.Turn(mvControlled->FuseFlagCheck() && mvControlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
-		btLampkaUkrotnienie.Turn(mvControlled->Couplers[mvControlled->CabOccupied == 1 ? rear : front].CouplingFlag.HasAll(Coupling::control));
+		btLampkaUkrotnienie.Turn(mvControlled->Couplers[mvControlled->CabOccupied == 1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control));
 		btLampkaHamPosp.Turn(TestFlag(mvOccupied->Hamulec->GetBrakeStatus(), 1)); // lampka drugiego stopnia hamowania
 		// TODO: youBy wyciągnąć flagę wysokiego stopnia
 		btLampkaNadmWent.Turn(mvControlled->RventRot < 5.0 && mvControlled->ResistorsFlagCheck()); // hunter-121211: lampka zanikowo-pradowego wentylatorow
@@ -776,8 +776,8 @@ bool TTrain::Update(double const Deltatime)
 		// NBMX wrzesien 2003 - drzwi oraz sygnał odjazdu
 		if (DynamicObject->Mechanik != nullptr)
 		{
-			btLampkaDoorLeft.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == end::front ? side::left : side::right]);
-			btLampkaDoorRight.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == end::front ? side::right : side::left]);
+			btLampkaDoorLeft.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]);
+			btLampkaDoorRight.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]);
 		}
 		if (DynamicObject->Mechanik != nullptr)
 		{
@@ -818,16 +818,16 @@ bool TTrain::Update(double const Deltatime)
 		btLampkaSpringBrakeInactive.Turn(!mvOccupied->SpringBrake.IsActive);
 		// light indicators
 		// NOTE: sides are hardcoded to deal with setups where single cab is equipped with all indicators
-		btLampkaUpperLight.Turn((mvOccupied->iLights[end::front] & light::headlight_upper) != 0);
-		btLampkaLeftLight.Turn((mvOccupied->iLights[end::front] & light::headlight_left) != 0);
-		btLampkaRightLight.Turn((mvOccupied->iLights[end::front] & light::headlight_right) != 0);
-		btLampkaLeftEndLight.Turn((mvOccupied->iLights[end::front] & light::redmarker_left) != 0);
-		btLampkaRightEndLight.Turn((mvOccupied->iLights[end::front] & light::redmarker_right) != 0);
-		btLampkaRearUpperLight.Turn((mvOccupied->iLights[end::rear] & light::headlight_upper) != 0);
-		btLampkaRearLeftLight.Turn((mvOccupied->iLights[end::rear] & light::headlight_left) != 0);
-		btLampkaRearRightLight.Turn((mvOccupied->iLights[end::rear] & light::headlight_right) != 0);
-		btLampkaRearLeftEndLight.Turn((mvOccupied->iLights[end::rear] & light::redmarker_left) != 0);
-		btLampkaRearRightEndLight.Turn((mvOccupied->iLights[end::rear] & light::redmarker_right) != 0);
+		btLampkaUpperLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::headlight_upper) != 0);
+		btLampkaLeftLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::headlight_left) != 0);
+		btLampkaRightLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::headlight_right) != 0);
+		btLampkaLeftEndLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::redmarker_left) != 0);
+		btLampkaRightEndLight.Turn((mvOccupied->iLights[VehicleEnd::front] & light::redmarker_right) != 0);
+		btLampkaRearUpperLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::headlight_upper) != 0);
+		btLampkaRearLeftLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::headlight_left) != 0);
+		btLampkaRearRightLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::headlight_right) != 0);
+		btLampkaRearLeftEndLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::redmarker_left) != 0);
+		btLampkaRearRightEndLight.Turn((mvOccupied->iLights[VehicleEnd::rear] & light::redmarker_right) != 0);
 		// others
 		btLampkaMalfunction.Turn(mvControlled->diesel.heat.PA);
 		// overheat indicator lamps
@@ -835,7 +835,7 @@ bool TTrain::Update(double const Deltatime)
 		btLampkaWaterOverheat.Turn(mvControlled->diesel.heat.water.is_hot);
 		btLampkaWaterAuxOverheat.Turn(mvControlled->diesel.heat.water_aux.is_hot);
 		btLampkaEngineOverheat.Turn(mvControlled->diesel.heat.engine_is_hot);
-		btLampkaMotorBlowers.Turn(mvControlled->MotorBlowers[end::front].is_active && mvControlled->MotorBlowers[end::rear].is_active);
+		btLampkaMotorBlowers.Turn(mvControlled->MotorBlowers[VehicleEnd::front].is_active && mvControlled->MotorBlowers[VehicleEnd::rear].is_active);
 		btLampkaCoolingFans.Turn(mvControlled->RventRot > 1.0);
 		btLampkaLouvresClosed.Turn(mvControlled->LouvresClosed());
 		btLampkaTempomat.Turn(mvOccupied->SpeedCtrlUnit.IsActive);
@@ -1217,7 +1217,7 @@ bool TTrain::Update(double const Deltatime)
 	                       InstrumentLightType == 4 ? mvOccupied->Power24vIsAvailable || mvOccupied->Power110vIsAvailable :
 	                                                  false)};
 	InstrumentLightActive = InstrumentLightType == 3 ? true : // TODO: link the light state with the state of the master key
-	                            InstrumentLightType == 4 ? mvOccupied->iLights[end::front] != 0 || mvOccupied->iLights[end::rear] != 0 :
+	                            InstrumentLightType == 4 ? mvOccupied->iLights[VehicleEnd::front] != 0 || mvOccupied->iLights[VehicleEnd::rear] != 0 :
 	                                                       InstrumentLightActive;
 	btInstrumentLight.Turn(InstrumentLightActive && lightpower);
 	btDashboardLight.Turn(DashboardLightActive && lightpower);

@@ -66,7 +66,7 @@ void TController::Activation()
         ZeroDirection();
         mvOccupied->CabOccupied = mvOccupied->CabActive; // użytkownik moze zmienić CabOccupied wychodząc
         mvOccupied->CabDeactivisation(); // tak jest w Train.cpp
-        if (pVehicle->MoverParameters->Couplers[iDirectionOrder < 0 ? end::rear : end::front].CouplingFlag.HasAll(Coupling::control)) {
+        if (pVehicle->MoverParameters->Couplers[iDirectionOrder < 0 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)) {
             ZeroLocalBrake();
             if( initialspringbrakestate ) {
                 mvOccupied->SpringBrakeActivate( false );
@@ -78,7 +78,7 @@ void TController::Activation()
         // przejście AI na drugą stronę EN57, ET41 itp.
         // TODO: clean this up, there's lot of redundancy with TMoverParameters::ChangeCab() and TTrain::MoveToVehicle()
         {
-            int movedirection { ( iDirection < 0 ? end::rear : end::front ) };
+            int movedirection { NumberOf( iDirection < 0 ? VehicleEnd::rear : VehicleEnd::front ) };
             auto *targetvehicle { pVehicle->FirstFind( movedirection, Coupling::control ) };
             if( pVehicle != targetvehicle ) {
                 auto *targetvehicledriver { targetvehicle->Mechanik }; // zapamiętanie tego, co ewentualnie tam siedzi, żeby w razie dwóch zamienić miejscami
@@ -304,7 +304,7 @@ bool TController::CheckVehicles(DriverOrders user)
     if (!p)
         p = pVehicle;
     auto *const frontvehicle { p }; // stays the consist head for the rest of this check
-    pVehicles[end::front] = frontvehicle;
+    pVehicles[VehicleEnd::front] = frontvehicle;
     // liczenie pojazdów w składzie i ustalenie parametrów
     auto dir = d = 1 - d; // a dalej będziemy zliczać od czoła do tyłu
     fLength = 0.0; // długość składu do badania wyjechania za ograniczenie
@@ -333,7 +333,7 @@ bool TController::CheckVehicles(DriverOrders user)
 			}
 		}
         ++iVehicles; // jest jeden pojazd więcej
-        pVehicles[end::rear] = p; // zapamiętanie ostatniego
+        pVehicles[VehicleEnd::rear] = p; // zapamiętanie ostatniego
         fLength += p->MoverParameters->Dim.L; // dodanie długości pojazdu
         fMass += p->MoverParameters->TotalMass; // dodanie masy łącznie z ładunkiem
         fVelMax = min_speed( fVelMax, p->MoverParameters->Vmax ); // ustalenie maksymalnej prędkości dla składu
@@ -441,7 +441,7 @@ bool TController::CheckVehicles(DriverOrders user)
         }
 
         // detect push-pull train configurations and mark them accordingly
-        if( frontvehicle->is_connected( pVehicles[ end::rear ], Coupling::control ) ) {
+        if( frontvehicle->is_connected( pVehicles[ VehicleEnd::rear ], Coupling::control ) ) {
             // zmiana czoła przez zmianę kabiny
             drivingFlags.pushPull = true;
         }
@@ -462,7 +462,7 @@ bool TController::CheckVehicles(DriverOrders user)
 				// światła manewrowe (Tb1) tylko z przodu, aby nie pozostawić odczepionego ze światłem
 				if (mvOccupied->DirActive >= 0)
 				{ // jak ma kierunek do przodu
-					pVehicles[end::rear]->RaLightsSet(-1, 0);
+					pVehicles[VehicleEnd::rear]->RaLightsSet(-1, 0);
 				}
 				else
 				{ // jak dociska
@@ -477,7 +477,7 @@ bool TController::CheckVehicles(DriverOrders user)
                 // TODO: replace connection test with connection check between last engine and first car, specifically
                 auto const isheatingcouplingactive { (
                     ControlledEnginesCount == 1 ?
-                        frontvehicle->is_connected( pVehicles[ end::rear ], Coupling::heating ) :
+                        frontvehicle->is_connected( pVehicles[ VehicleEnd::rear ], Coupling::heating ) :
                         true ) };
                 auto const isheatingneeded {
                     (is_emu() || is_dmu() ? true :
@@ -505,8 +505,8 @@ bool TController::CheckVehicles(DriverOrders user)
 
 void TController::Lights(int head, int rear)
 { // zapalenie świateł w skłądzie
-    pVehicles[ end::front ]->RaLightsSet(head, -1); // zapalenie przednich w pierwszym
-    pVehicles[ end::rear ]->RaLightsSet(-1, rear); // zapalenie końcówek w ostatnim
+    pVehicles[ VehicleEnd::front ]->RaLightsSet(head, -1); // zapalenie przednich w pierwszym
+    pVehicles[ VehicleEnd::rear ]->RaLightsSet(-1, rear); // zapalenie końcówek w ostatnim
 }
 
 void TController::DirectionInitial()
@@ -706,12 +706,12 @@ TController::determine_consist_state() {
 	                                                                                                       mvOccupied->PipePress < std::max(3.9, mvOccupied->BrakePressureActual.PipePressureVal) + 0.1;
     fAccGravity = 0.0; // przyspieszenie wynikające z pochylenia
     IsAnyCouplerStretched = false;
-    IsAnyDoorOnlyOpen[ side::right ] = IsAnyDoorOnlyOpen[ side::left ] = false;
-	IsAnyDoorOpen[ side::right ] = IsAnyDoorOpen[ side::left ] = false;
-    IsAnyDoorPermitActive[ side::right ] = IsAnyDoorPermitActive[ side::left ] = false;
+    IsAnyDoorOnlyOpen[ VehicleSide::right ] = IsAnyDoorOnlyOpen[ VehicleSide::left ] = false;
+	IsAnyDoorOpen[ VehicleSide::right ] = IsAnyDoorOpen[ VehicleSide::left ] = false;
+    IsAnyDoorPermitActive[ VehicleSide::right ] = IsAnyDoorPermitActive[ VehicleSide::left ] = false;
     auto doorclosure { door_closure_t::none };
     ConsistShade = 0.0;
-    auto *p { pVehicles[ end::front ] }; // pojazd na czole składu
+    auto *p { pVehicles[ VehicleEnd::front ] }; // pojazd na czole składu
     double dy; // składowa styczna grawitacji, w przedziale <0,1>
     // starting uphill the power is applied against the train brake on purpose, until the power holds the train and
     // then while the brake releases
@@ -774,24 +774,24 @@ TController::determine_consist_state() {
         // check coupler state
         IsAnyCouplerStretched =
             IsAnyCouplerStretched
-            || vehicle->Couplers[end::front].stretch_duration > 0.0
-            || vehicle->Couplers[end::rear].stretch_duration > 0.0;
+            || vehicle->Couplers[VehicleEnd::front].stretch_duration > 0.0
+            || vehicle->Couplers[VehicleEnd::rear].stretch_duration > 0.0;
         // check door state
         {
 			auto const switchsides{ p->DirectionGet() != (iDirection == 0 ? mvOccupied->CabOccupied : iDirection) };
-            auto const &rightdoor { vehicle->Doors.instances[ ( switchsides ? side::left : side::right ) ] };
-            auto const &leftdoor { vehicle->Doors.instances[ ( switchsides ? side::right : side::left ) ] };
+            auto const &rightdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::left : VehicleSide::right ) ] };
+            auto const &leftdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::right : VehicleSide::left ) ] };
             if( vehicle->Doors.close_control != control_t::autonomous ) {
-                IsAnyDoorOpen[ side::right ] |= false == rightdoor.is_closed;
-                IsAnyDoorOpen[ side::left  ] |= false == leftdoor.is_closed;
+                IsAnyDoorOpen[ VehicleSide::right ] |= false == rightdoor.is_closed;
+                IsAnyDoorOpen[ VehicleSide::left  ] |= false == leftdoor.is_closed;
             }
 			if (vehicle->Doors.close_control != control_t::autonomous) {
-				IsAnyDoorOnlyOpen[ side::right ] |= false == rightdoor.is_door_closed;
-				IsAnyDoorOnlyOpen[ side::left  ] |= false == leftdoor.is_door_closed;
+				IsAnyDoorOnlyOpen[ VehicleSide::right ] |= false == rightdoor.is_door_closed;
+				IsAnyDoorOnlyOpen[ VehicleSide::left  ] |= false == leftdoor.is_door_closed;
 			}
             if( vehicle->Doors.permit_needed ) {
-                IsAnyDoorPermitActive[ side::right ] |= rightdoor.open_permit;
-                IsAnyDoorPermitActive[ side::left  ] |= leftdoor.open_permit;
+                IsAnyDoorPermitActive[ VehicleSide::right ] |= rightdoor.open_permit;
+                IsAnyDoorPermitActive[ VehicleSide::left  ] |= leftdoor.open_permit;
             }
             doorclosure = std::max( doorclosure, vehicle->door_closure() );
         }
@@ -842,7 +842,7 @@ TController::determine_consist_state() {
         auto absaccs { fAccGravity }; // Ra 2014-03: jesli skład stoi, to działa na niego składowa styczna grawitacji
         if( mvOccupied->Vel > EU07_AI_NOMOVEMENT ) {
             absaccs = 0;
-            auto *d = pVehicles[ end::front ]; // pojazd na czele składu
+            auto *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
             while( d ) {
                 absaccs += d->MoverParameters->TotalMass * d->MoverParameters->AccS * ( d->DirectionGet() == iDirection ? 1 : -1 );
                 d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
@@ -941,7 +941,7 @@ TController::determine_consist_state() {
     }
     // second pass, for diesel engines verify the (live) engines are fully started
     // TODO: cache presence of diesel engines in the consist, to skip this test if there isn't any
-    p = pVehicles[ end::front ]; // pojazd na czole składu
+    p = pVehicles[ VehicleEnd::front ]; // pojazd na czole składu
     while( true == Ready
         && p != nullptr ) {
 

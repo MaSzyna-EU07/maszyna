@@ -59,7 +59,7 @@ TMoverParameters *engine(TMoverParameters const &Occupied, TMoverParameters &Con
 	// the cab's own vehicle is the first one
 	auto others{Number - 1};
 	// behind the cab is the rear end of a vehicle driven from its front cab, and the other way round
-	int const behind{Occupied.CabOccupied < 0 ? end::front : end::rear};
+	int const behind{NumberOf(Occupied.CabOccupied < 0 ? VehicleEnd::front : VehicleEnd::rear)};
 	if (auto *found{find_along(Occupied, behind, Controlled, others)}; found != nullptr) {
 		return found;
 	}

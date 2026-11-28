@@ -31,7 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/drive.h"
 
 
-int DirPatch(int Coupler1, int Coupler2)
+int DirPatch(VehicleEnd const Coupler1, VehicleEnd const Coupler2)
 { // poprawka dla liczenia sil przy ustawieniu przeciwnym obiektow
 	return Coupler1 != Coupler2 ? 1 : -1;
 }
@@ -51,13 +51,13 @@ bool legacy_derailed_slides(TMoverParameters const &Vehicle)
 
 } // namespace
 
-int DirF(int CouplerN)
+int DirF(VehicleEnd CouplerN)
 {
 	switch (CouplerN)
 	{
-	case 0:
+	case VehicleEnd::front:
 		return -1;
-	case 1:
+	case VehicleEnd::rear:
 		return 1;
 	default:
 		return 0;
@@ -173,7 +173,7 @@ void TMoverParameters::change_train_velocity(double const Change)
 	for (std::size_t i = 0; i < train.size(); ++i)
 	{
 		auto const [vehicle, direction] = train[i];
-		for (int end = end::front; end <= end::rear; ++end)
+		for (auto const end : VehicleEnds)
 		{
 			auto const &coupler{vehicle->Couplers[end]};
 			auto *other{coupler.Connected};
@@ -181,7 +181,7 @@ void TMoverParameters::change_train_velocity(double const Change)
 			{
 				continue;
 			}
-			auto const otherdirection{direction * DirPatch(end, coupler.ConnectedNr)};
+			auto const otherdirection{direction * DirPatch(end, coupler.ConnectedEnd())};
 			other->V += Change * otherdirection;
 			train.emplace_back(other, otherdirection);
 		}
@@ -308,7 +308,7 @@ double TMoverParameters::ComputeMovement(double dt, double dt1, const TTrackShap
 		}
 		derailment_distance = 0.0;
 		// ale jesli jest kolizja (zas. zach. pedu) to...}
-		for (int b = 0; b < 2; b++)
+		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
 				CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
 		check_pushed_off(dt, std::abs(dL));
@@ -386,7 +386,7 @@ double TMoverParameters::FastComputeMovement(double dt, const TTrackShape & /*Sh
 		// the criteria of derailment go by the distance, checked in the full step which ends the frame
 		derailment_distance += std::abs(dL);
 		// ale jesli jest kolizja (zas. zach. pedu) to...
-		for (int b = 0; b < 2; b++)
+		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
 				CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
 		check_pushed_off(dt, std::abs(dL));
@@ -501,13 +501,13 @@ void TMoverParameters::compute_movement_(double const Deltatime)
 	UpdateBatteryVoltage(Deltatime);
 	UpdateScndPipePressure(Deltatime); // druga rurka, youBy
 
-	if ((DCEMUED_CC & 1) != 0 && Couplers[end::front].CouplingFlag.HasAny(Coupling::control))
+	if ((DCEMUED_CC & 1) != 0 && Couplers[VehicleEnd::front].CouplingFlag.HasAny(Coupling::control))
 	{
-		DynamicBrakeEMUStatus &= Couplers[end::front].Connected->DynamicBrakeEMUStatus;
+		DynamicBrakeEMUStatus &= Couplers[VehicleEnd::front].Connected->DynamicBrakeEMUStatus;
 	}
-	if ((DCEMUED_CC & 2) != 0 && Couplers[end::rear].CouplingFlag.HasAny(Coupling::control))
+	if ((DCEMUED_CC & 2) != 0 && Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::control))
 	{
-		DynamicBrakeEMUStatus &= Couplers[end::rear].Connected->DynamicBrakeEMUStatus;
+		DynamicBrakeEMUStatus &= Couplers[VehicleEnd::rear].Connected->DynamicBrakeEMUStatus;
 	}
 
 	if (BrakeSlippingTimer > 0.8 && ASBType != 128)
@@ -721,7 +721,7 @@ void TMoverParameters::ComputeConstans(void)
 	// drag calculation
 	{
 		// NOTE: draft effect of previous vehicle is simplified and doesn't have much to do with reality
-		auto const *previousvehicle{Couplers[V >= 0.0 ? end::front : end::rear].Connected};
+		auto const *previousvehicle{Couplers[V >= 0.0 ? VehicleEnd::front : VehicleEnd::rear].Connected};
 		auto dragarea{Dim.W * Dim.H};
 		if (previousvehicle)
 		{
@@ -797,11 +797,11 @@ void TMoverParameters::ComputeTotalForce(double dt)
 
 		auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
 
-		auto const movingvehicleahead{Neighbours[end::front].vehicle != nullptr &&
-		                              (Neighbours[end::front].vehicle->MoverParameters->Vel > 0.0001 || Neighbours[end::front].vehicle->MoverParameters->accelerating())};
+		auto const movingvehicleahead{Neighbours[VehicleEnd::front].vehicle != nullptr &&
+		                              (Neighbours[VehicleEnd::front].vehicle->MoverParameters->Vel > 0.0001 || Neighbours[VehicleEnd::front].vehicle->MoverParameters->accelerating())};
 
-		auto const movingvehiclebehind{Neighbours[end::rear].vehicle != nullptr &&
-		                               (Neighbours[end::rear].vehicle->MoverParameters->Vel > 0.0001 || Neighbours[end::rear].vehicle->MoverParameters->accelerating())};
+		auto const movingvehiclebehind{Neighbours[VehicleEnd::rear].vehicle != nullptr &&
+		                               (Neighbours[VehicleEnd::rear].vehicle->MoverParameters->Vel > 0.0001 || Neighbours[VehicleEnd::rear].vehicle->MoverParameters->accelerating())};
 
 		auto const calculatephysics{vehicleisactive || movingvehicleahead || movingvehiclebehind};
 
@@ -914,7 +914,7 @@ void TMoverParameters::ComputeTotalForce(double dt)
 	}
 	nrot_eps = (abs(nrot) - old_nrot) / dt;
 	// doliczenie sił z innych pojazdów
-	for (int end = end::front; end <= end::rear; ++end)
+	for (auto const end : VehicleEnds)
 	{
 		// a new step: the hit of the pair not taken by either vehicle yet
 		Couplers[end].hit_handled = false;
@@ -924,7 +924,7 @@ void TMoverParameters::ComputeTotalForce(double dt)
 		if (Neighbours[end].vehicle != nullptr)
 		{
 			// the velocities before the step, the forces of all the vehicles come before their movement
-			Couplers[end].closing = -CouplerVelocityDifference(end, *Neighbours[end].vehicle->MoverParameters, Neighbours[end].vehicle_end) * DirF(end);
+			Couplers[end].closing = -CouplerVelocityDifference(end, *Neighbours[end].vehicle->MoverParameters, Neighbours[end].FacingEnd()) * DirF(end);
 			Couplers[end].CForce = CouplerForce(end, dt);
 			FTrain += Couplers[end].CForce;
 			// what the buffers of the pair take in, for the budget of the crush (physics.collisions new and monitor)
