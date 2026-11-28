@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <functional>
 #include <optional>
 #include <span>
@@ -31,6 +32,12 @@ http://mozilla.org/MPL/2.0/.
 // TModel3d::LoadFromBinFile() makes of the E3D the model was converted from
 
 namespace {
+
+// the vertex streams of the file are the compact layout of the renderer, byte for byte
+static_assert(sizeof(e4d::position) == sizeof(glm::vec3));
+static_assert(sizeof(e4d::attributes) == sizeof(gfx::compact_attributes));
+static_assert(offsetof(e4d::attributes, qtangent) == offsetof(gfx::compact_attributes, qtangent));
+static_assert(offsetof(e4d::attributes, uv) == offsetof(gfx::compact_attributes, texture));
 
 // what E3D keeps in the submodel and E4D in the components of the node
 struct legacy_parts {
@@ -234,7 +241,23 @@ void submodel_builder::fill(geometry_job const &Job) const {
 	auto &submodel{*Job.submodel};
 	auto const stars{false == Job.stars.empty()};
 	auto const userdata{m_model.vertex_userdata.size() == m_model.vertex_count()};
-	// each vertex is written once: reserved and appended, without the zeroes resize() would write first
+	if (userdata) {
+		submodel.Userdata.clear();
+		submodel.Userdata.reserve(primitive.vertex_count);
+		for (auto const &data : std::span{m_model.vertex_userdata}.subspan(primitive.base_vertex, primitive.vertex_count))
+			submodel.Userdata.push_back({glm::vec4{data[0], data[1], data[2], data[3]}});
+	}
+	indices(primitive, submodel);
+	if (false == stars) {
+		// the streams of the file are the compact layout of the renderer: copied as they are (Insert_Compact())
+		submodel.CompactPositions.resize(primitive.vertex_count);
+		submodel.CompactAttributes.resize(primitive.vertex_count);
+		std::memcpy(submodel.CompactPositions.data(), m_model.positions.data() + primitive.base_vertex, primitive.vertex_count * sizeof(glm::vec3));
+		std::memcpy(submodel.CompactAttributes.data(), m_model.vertex_attributes.data() + primitive.base_vertex, primitive.vertex_count * sizeof(gfx::compact_attributes));
+		return;
+	}
+	// the stars keep their colours in the normals of basic_vertex. each vertex is written once: reserved and appended, without the
+	// zeroes resize() would write first
 	submodel.Vertices.clear();
 	submodel.Vertices.reserve(primitive.vertex_count);
 	for (std::uint32_t idx = 0; idx < primitive.vertex_count; ++idx) {
@@ -244,18 +267,11 @@ void submodel_builder::fill(geometry_job const &Job) const {
 		auto const frame{e4d::decode_qtangent(attribute.qtangent)};
 		gfx::basic_vertex vertex;
 		vertex.position = {position[0], position[1], position[2]};
-		vertex.normal = stars ? unpack_colour(Job.stars, idx) : frame.normal;
+		vertex.normal = unpack_colour(Job.stars, idx);
 		vertex.tangent = glm::vec4{frame.tangent, frame.handedness};
 		vertex.texture = {attribute.uv[0], attribute.uv[1]};
 		submodel.Vertices.push_back(vertex);
 	}
-	if (userdata) {
-		submodel.Userdata.clear();
-		submodel.Userdata.reserve(primitive.vertex_count);
-		for (auto const &data : std::span{m_model.vertex_userdata}.subspan(primitive.base_vertex, primitive.vertex_count))
-			submodel.Userdata.push_back({glm::vec4{data[0], data[1], data[2], data[3]}});
-	}
-	indices(primitive, submodel);
 }
 
 void submodel_builder::indices(e4d::primitive_record const &Primitive, TSubModel &Submodel) const {

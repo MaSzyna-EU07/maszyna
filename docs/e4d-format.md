@@ -5,7 +5,8 @@ Vulkana 1.4. Niesie węzły TRS, skinning, typowane komponenty i metadane węzł
 podnoszenia wersji. Rekordy, rozmiary i offsety są w `model/e4d/e4d_format.h`, a `static_assert` pilnują, żeby kod i ten
 opis się nie rozjechały.
 
-Stan: wersja 1.0, etap 1 (format, czytnik, pisarz, konwersja z E3D/T3D). Gra jeszcze nie wczytuje `.e4d`; to etap 2.
+Stan: wersja 1.0. Format, czytnik, pisarz i konwersja z E3D/T3D (etap 1), wczytywanie w grze za przełącznikiem (etap 2),
+strumienie kompaktowe w rendererze Vulkan (etap 3, sekcja „W grze”).
 
 ## Zasady
 
@@ -227,7 +228,21 @@ go w E4D:
 Pozostałe polecenia: `eu07 -e4d dump <plik.e4d>` (zawartość jako tekst) i `eu07 -e4d validate <plik.e4d>` (sprawdzenie
 pliku wraz z hashem zawartości).
 
+## W grze
+
+Z `modelformat e4d` w `eu07.ini` model z plikiem `.e4d` obok `.e3d` / `.t3d` jest wczytywany z niego (`TModel3d::LoadFromE4D`).
+Domyślne `modelformat legacy` zostawia pliki `.e4d` w spokoju.
+
+- **Renderer Vulkan** trzyma strumienie modelu E4D tak, jak leżą w pliku: pozycje (12 B), atrybuty z `VATT` (16 B), dane
+  użytkownika i indeksy, każde w osobnym buforze banku (`vertex_kind::scene_compact`). Shadery czytają pozycję i UV jak dotąd,
+  a normalną i tangens wyliczają z kwaternionu (`compact_frame()` w `shaders/vk14/common.glsl`, wariant `COMPACT_VERTEX`
+  programu). Ray tracing buduje BLAS z pozycji o kroku 12 B i czyta normalne oraz UV z atrybutów (`RT_FLAG_COMPACT`).
+- **Renderer OpenGL 4.6** dostaje te same modele jako `gfx::basic_vertex` (48 B), jak modele E3D.
+- Kod gry, który czyta wierzchołki modelu (pantograf, granice, picking, edytor), dostaje je jako `gfx::basic_vertex`, zrobione ze
+  strumieni przy pierwszym odczycie.
+- Gwiazdy (`STAR`) trzymają kolor w normalnej, więc idą jako `gfx::basic_vertex` również w Vulkanie.
+
 ## Zgodność wstecz
 
-E3D i T3D są czytane jak dotąd. Gra zacznie wczytywać `.e4d` w etapie 2, i tylko wtedy, gdy plik istnieje, za
-przełącznikiem w `eu07.ini`. Obecne wydanie nie czyta `.e4d`.
+E3D i T3D są czytane jak dotąd. Plik `.e4d` jest wczytywany tylko wtedy, gdy istnieje, za przełącznikiem `modelformat e4d`
+w `eu07.ini`. Obecne wydanie nie czyta `.e4d`.

@@ -159,6 +159,9 @@ public: // chwilowo
     gfx::vertex_array Vertices;
 	gfx::userdata_array Userdata;
     gfx::index_array Indices;
+    // the compact streams of a submodel loaded from E4D, in place of Vertices till they go to the renderer (Insert_Compact())
+    gfx::position_array CompactPositions;
+    gfx::compact_array CompactAttributes;
     float m_boundingradius { 0 };
     std::uintptr_t iAnimOwner{ 0 }; // roboczy numer egzemplarza, który ustawił animację
     TAnimType b_aAnim{ TAnimType::at_None }; // kody animacji oddzielnie, bo zerowane

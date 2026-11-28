@@ -300,6 +300,61 @@ geometry_bank::create( gfx::index_array &Indices, gfx::vertex_array &Vertices, u
     return chunkhandle;
 }
 
+auto
+decode_compact( position_array const &Positions, compact_array const &Attributes ) -> vertex_array {
+
+    vertex_array vertices;
+    auto const count { std::min( Positions.size(), Attributes.size() ) };
+    vertices.reserve( count );
+    for( std::size_t idx = 0; idx < count; ++idx ) {
+        // the first and the third column of the rotation matrix of the quaternion, made unit by 2 / |q|^2 (e4d::decode_qtangent)
+        auto const &packed { Attributes[ idx ].qtangent };
+        auto const x { packed[ 0 ] / 32767.f };
+        auto const y { packed[ 1 ] / 32767.f };
+        auto const z { packed[ 2 ] / 32767.f };
+        auto const w { packed[ 3 ] / 32767.f };
+        auto const norm { x * x + y * y + z * z + w * w };
+        auto const s { norm > 1e-12f ? 2.f / norm : 0.f };
+        basic_vertex vertex;
+        vertex.position = Positions[ idx ];
+        vertex.normal = norm > 1e-12f ? glm::vec3 { s * ( x * z + w * y ), s * ( y * z - w * x ), 1.f - s * ( x * x + y * y ) } : glm::vec3 { 0.f, 0.f, 1.f };
+        vertex.tangent = glm::vec4 {
+            norm > 1e-12f ? glm::vec3 { 1.f - s * ( y * y + z * z ), s * ( x * y + w * z ), s * ( x * z - w * y ) } : glm::vec3 { 1.f, 0.f, 0.f },
+            w < 0.f ? -1.f : 1.f };
+        vertex.texture = Attributes[ idx ].texture;
+        vertices.push_back( vertex );
+    }
+    return vertices;
+}
+
+// creates a new chunk of the compact layout
+gfx::geometry_handle
+geometry_bank::create_compact( gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, unsigned int const Type ) {
+
+    if( Positions.empty() || ( Positions.size() != Attributes.size() ) ) { return { 0, 0 }; }
+
+    gfx::vertex_array none;
+    m_chunks.emplace_back( Indices, none, Userdata, Type );
+    auto &chunk { m_chunks.back() };
+    chunk.positions.swap( Positions );
+    chunk.attributes.swap( Attributes );
+    gfx::geometry_handle chunkhandle { 0, static_cast<std::uint32_t>( m_chunks.size() ) };
+    create_( chunkhandle );
+    return chunkhandle;
+}
+
+void
+geometry_bank::make_plain( geometry_chunk &Chunk ) const {
+
+    if( false == Chunk.compact() ) { return; }
+    std::scoped_lock lock { m_decodemutex };
+    if( Chunk.vertices.empty() ) {
+        Chunk.vertices = decode_compact( Chunk.positions, Chunk.attributes );
+    }
+    gfx::position_array().swap( Chunk.positions );
+    gfx::compact_array().swap( Chunk.attributes );
+}
+
 // replaces data of specified chunk with the supplied vertex data, starting from specified offset
 bool
 geometry_bank::replace( gfx::vertex_array &Vertices, userdata_array &Userdata, gfx::geometry_handle const &Geometry, std::size_t const Offset ) {
@@ -307,6 +362,7 @@ geometry_bank::replace( gfx::vertex_array &Vertices, userdata_array &Userdata, g
     if( ( Geometry.chunk == 0 ) || ( Geometry.chunk > m_chunks.size() ) ) { return false; }
 
     auto &chunk = gfx::geometry_bank::chunk( Geometry );
+    make_plain( chunk );
 
     if( ( Offset == 0 )
      && ( Vertices.size() == chunk.vertices.size() ) ) {
@@ -336,6 +392,7 @@ geometry_bank::replace( gfx::index_array &Indices, gfx::vertex_array &Vertices, 
     if( ( Geometry.chunk == 0 ) || ( Geometry.chunk > m_chunks.size() ) ) { return false; }
 
     auto &chunk = gfx::geometry_bank::chunk( Geometry );
+    make_plain( chunk );
     // the place of the chunk in the buffers of the bank is kept, so the sizes have to stay
     if( ( Indices.size() != chunk.indices.size() )
      || ( Vertices.size() != chunk.vertices.size() )
@@ -356,6 +413,7 @@ geometry_bank::append( gfx::vertex_array &Vertices, userdata_array &Userdata, gf
 
     if( ( Geometry.chunk == 0 ) || ( Geometry.chunk > m_chunks.size() ) ) { return false; }
 
+    make_plain( gfx::geometry_bank::chunk( Geometry ) );
     return replace( Vertices, Userdata, Geometry, gfx::geometry_bank::chunk( Geometry ).vertices.size() );
 }
 
@@ -365,8 +423,10 @@ geometry_bank::erase( gfx::geometry_handle const &Geometry ) {
     if( ( Geometry.chunk == 0 ) || ( Geometry.chunk > m_chunks.size() ) ) { return; }
 
     auto &chunk = gfx::geometry_bank::chunk( Geometry );
-    if( chunk.vertices.empty() && chunk.indices.empty() ) { return; }
+    if( chunk.vertices.empty() && chunk.indices.empty() && ( false == chunk.compact() ) ) { return; }
 
+    gfx::position_array().swap( chunk.positions );
+    gfx::compact_array().swap( chunk.attributes );
     gfx::vertex_array().swap( chunk.vertices );
     gfx::index_array().swap( chunk.indices );
     gfx::userdata_array().swap( chunk.userdata );
@@ -440,7 +500,14 @@ geometry_bank::indices( gfx::geometry_handle const &Geometry ) const {
 vertex_array const &
 geometry_bank::vertices( gfx::geometry_handle const &Geometry ) const {
 
-    return geometry_bank::chunk( Geometry ).vertices;
+    auto const &chunk { geometry_bank::chunk( Geometry ) };
+    // made from the compact streams the first time something reads them (the simulation, the editor, the picking). under the lock
+    // also for a chunk which isn't compact (any more): make_plain() may be turning it into basic_vertex on a thread drawing the bank
+    std::scoped_lock lock { m_decodemutex };
+    if( chunk.compact() && chunk.vertices.empty() ) {
+        chunk.vertices = decode_compact( chunk.positions, chunk.attributes );
+    }
+    return chunk.vertices;
 }
 
 // primitive type of specified chunk, 0 if there's no such chunk
@@ -476,7 +543,7 @@ geometry_bank::count_memory( memory_count &Vertices, memory_count &Indices, memo
 
     for( auto const &chunk : m_chunks ) {
         ++Vertices.count;
-        Vertices.bytes += memory_of( chunk.vertices );
+        Vertices.bytes += memory_of( chunk.vertices ) + memory_of( chunk.positions ) + memory_of( chunk.attributes );
         Indices.bytes += memory_of( chunk.indices );
         Userdata.bytes += memory_of( chunk.userdata );
     }
@@ -526,6 +593,16 @@ gfx::geometry_handle
 geometrybank_manager::create_chunk( gfx::index_array &Indices, gfx::vertex_array &Vertices, userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, unsigned int const Type ) {
 
     auto const newchunkhandle = bank( Geometry ).first->create( Indices, Vertices, Userdata, Type );
+
+    if( newchunkhandle.chunk != 0 ) { return { Geometry.bank, newchunkhandle.chunk }; }
+    else                            { return { 0, 0 }; }
+}
+
+// creates a new chunk of the compact layout in specified bank. returns: handle to the chunk or NULL
+gfx::geometry_handle
+geometrybank_manager::create_chunk_compact( gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, unsigned int const Type ) {
+
+    auto const newchunkhandle = bank( Geometry ).first->create_compact( Indices, Positions, Attributes, Userdata, Type );
 
     if( newchunkhandle.chunk != 0 ) { return { Geometry.bank, newchunkhandle.chunk }; }
     else                            { return { 0, 0 }; }

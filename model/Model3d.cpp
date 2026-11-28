@@ -2679,6 +2679,12 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 			break;
 		}
 		}
+		if (false == Root[i].CompactPositions.empty())
+		{
+			// a submodel of an E4D model: its compact streams as they are, the renderer keeps them or makes basic_vertex of them
+			Root[i].m_geometry.handle = GfxRenderer->Insert_Compact(Root[i].Indices, Root[i].CompactPositions, Root[i].CompactAttributes, Root[i].Userdata, m_geometrybank, type);
+			continue;
+		}
 		if (false == hastangents)
 		{
 			gfx::calculate_tangents(Root[i].Vertices, Root[i].Indices, type);

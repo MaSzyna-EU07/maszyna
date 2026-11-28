@@ -31,8 +31,13 @@ struct resources;
 // where the data of a chunk is in the buffers of its bank
 struct chunk_source
 {
+	// basic_vertex, or for a bank of the compact layout the positions alone (12 bytes a vertex)
 	VkBuffer vertices{VK_NULL_HANDLE};
 	VkBuffer userdata{VK_NULL_HANDLE};
+	// the compact layout: the tangent quaternions and the texture coordinates (gfx::compact_attributes), drawn with the
+	// vertex_kind::scene_compact variant of the program; null for basic_vertex
+	VkBuffer attributes{VK_NULL_HANDLE};
+	bool compact{false};
 	VkBuffer indices{VK_NULL_HANDLE}; // null for a chunk without indices
 	std::uint32_t count{0}; // vertices, or indices
 	std::uint32_t first{0}; // first index, or vertex
@@ -43,6 +48,7 @@ struct chunk_source
 	std::uint32_t vertexfirst{0};
 	std::uint32_t vertexcount{0};
 	VkDeviceAddress vertex_address{0};
+	VkDeviceAddress attribute_address{0}; // the compact layout
 	VkDeviceAddress index_address{0};
 	std::uint64_t generation{0};
 };
@@ -91,10 +97,20 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	void update();
 	// the vertices of a chunk as they go to the gpu
 	void gpu_vertices(geometry_chunk const &Chunk, std::vector<gfx::basic_vertex> &Vertices, std::vector<gfx::vertex_userdata> &Userdata) const;
+	// the same for a chunk of the compact layout
+	static void gpu_compact(geometry_chunk const &Chunk, gfx::position_array &Positions, gfx::compact_array &Attributes, std::vector<gfx::vertex_userdata> &Userdata);
+	// the user data of a chunk as it goes to the gpu, for its first Count vertices
+	static void gpu_userdata(geometry_chunk const &Chunk, std::size_t Count, std::vector<gfx::vertex_userdata> &Userdata);
+	// the vertex streams of the gpu made of the chunks, in place of the buffers made before
+	bool make_buffers(void const *Vertices, VkDeviceSize VertexBytes, std::vector<gfx::vertex_userdata> const &Userdata, gfx::compact_array const *Attributes, std::vector<gfx::basic_index> const &Indices);
 
 	resources const &m_resources;
+	// basic_vertex, or the positions of the compact layout
 	std::shared_ptr<buffer> m_vertices;
 	std::shared_ptr<buffer> m_userdata;
+	// the compact layout (every chunk of the bank made with create_compact()): the tangent quaternions and the texture coordinates
+	std::shared_ptr<buffer> m_attributes;
+	bool m_compact{false};
 	std::shared_ptr<buffer> m_indices;
 	std::vector<chunk_place> m_places;
 	bool m_layoutdirty{true}; // the buffers have to be made anew
