@@ -82,6 +82,26 @@ bool TractionDrive::DecreaseMainController(TMoverParameters & /*vehicle*/, int /
 	return false;
 }
 
+bool TractionDrive::MainsPowerAvailable(TMoverParameters const & /*vehicle*/) const
+{
+	return true;
+}
+
+void TractionDrive::CheckVoltageRelays(TMoverParameters & /*vehicle*/) const
+{
+	// no voltage relays
+}
+
+bool TractionDrive::UpdateEngine(TMoverParameters & /*vehicle*/, double /*dt*/) const
+{
+	return false;
+}
+
+void TractionDrive::UpdateEngineVoltage(TMoverParameters &vehicle, double /*dt*/) const
+{
+	vehicle.EngineVoltage = vehicle.Power > 1.0 ? vehicle.TractionSupplyVoltage() : 0.0;
+}
+
 namespace
 {
 
@@ -99,6 +119,13 @@ void updateRadiatorFans(TMoverParameters &vehicle, double const dt)
 		heat.rpmw *= static_cast<float>(std::max(0.0, 1.0 - heat.rpmw * dt));
 		heat.rpmw2 *= static_cast<float>(std::max(0.0, 1.0 - heat.rpmw2 * dt));
 	}
+}
+
+// the line breaker of the drives fed from the line: closed ahead of the pantographs it runs on the low voltage circuits,
+// else it needs the voltage of the source
+bool linePowerAvailable(TMoverParameters const &vehicle)
+{
+	return vehicle.PantographsRequireMains ? vehicle.Power24vIsAvailable || vehicle.Power110vIsAvailable : vehicle.EnginePowerSourceVoltage() > 0.5 * vehicle.EnginePowerSource.MaxVoltage;
 }
 
 // a notch of the master controller of the drives without steps of their own (no engine, Dumb, diesel-electric,
@@ -170,6 +197,10 @@ public:
 	{
 		vehicle.DumbTractionForce(step.posRatio);
 	}
+	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	{
+		return vehicle.Power24vIsAvailable;
+	}
 	bool IncreaseMainController(TMoverParameters &vehicle, int const speed) const override
 	{
 		return increaseNotch(vehicle, speed);
@@ -221,6 +252,48 @@ public:
 			vehicle.RventRot *= std::max(0.0, 1.0 - vehicle.RVentSpeed * dt);
 		}
 	}
+	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	{
+		return linePowerAvailable(vehicle);
+	}
+	void CheckVoltageRelays(TMoverParameters &vehicle) const override
+	{
+		// update the state of voltage relays
+		auto const voltage{std::max(vehicle.GetTrainsetHighVoltage(), vehicle.PantographVoltage)};
+		// where the line breaker holds without voltage (closed ahead of the pantographs) the undervoltage relay opens the
+		// line contactors instead, see MotorConnectorsCheck(). it picks up again only with the master controller back
+		// where a start begins, as the line breaker it stands in for wouldn't close on a running position either: at
+		// zero, or at the first position, which is the first resistance step, where the line contactors close on any
+		// start, and where the AI waits for them rather than going back to zero
+		auto const novoltrelaypicksup{false == vehicle.PantographsRequireMains || vehicle.NoVoltRelay || vehicle.MainCtrlPowerPos() <= 1};
+		auto const &source{vehicle.EnginePowerSource};
+		vehicle.NoVoltRelay = source.SourceType != TPowerSource::CurrentCollector || (voltage >= source.CollectorParameters.MinV && novoltrelaypicksup);
+		vehicle.OvervoltageRelay = source.SourceType != TPowerSource::CurrentCollector || voltage <= source.CollectorParameters.MaxV || false == source.CollectorParameters.OVP;
+		// wywalanie szybkiego z powodu niewłaściwego napięcia
+		// (a line breaker closed ahead of the pantographs holds without voltage)
+		vehicle.EventFlag |= true == vehicle.Mains && ((false == vehicle.NoVoltRelay && false == vehicle.PantographsRequireMains) || false == vehicle.OvervoltageRelay) &&
+		                     vehicle.MainSwitch(false, vehicle.TrainType == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
+	}
+	bool UpdateEngine(TMoverParameters &vehicle, double /*dt*/) const override
+	{
+		// automatyczny rozruch
+		return vehicle.AutoRelayCheck();
+	}
+	void UpdateEngineVoltage(TMoverParameters &vehicle, double const dt) const override
+	{
+		vehicle.LastRelayTime += dt;
+		// potem ulepszyc! pantogtrafy!
+		// Ra 2014-03: uwzględnienie kierunku jazdy w napięciu na silnikach, a powinien być zdefiniowany nawrotnik
+		vehicle.EngineVoltage = vehicle.Mains ? vehicle.EnginePowerSourceVoltage() : 0.0;
+		if (vehicle.CabActive == 0)
+		{
+			vehicle.EngineVoltage *= vehicle.DirActive;
+		}
+		else
+		{
+			vehicle.EngineVoltage *= vehicle.DirAbsolute; // the reverser of the active cab, relative to the couplers
+		}
+	}
 };
 
 // asynchronous motors fed by inverters
@@ -249,6 +322,22 @@ public:
 			return vehicle.inductionMotor.forceShare * vehicle.WindingRes;
 		default:
 			return vehicle.ShowCurrentP(ammeter);
+		}
+	}
+	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	{
+		return linePowerAvailable(vehicle);
+	}
+	void CheckVoltageRelays(TMoverParameters &vehicle) const override
+	{
+		// TODO: check if we can use instead the code for electricseriesmotor
+		// nie wchodzić w funkcję bez potrzeby
+		// (a line breaker closed ahead of the pantographs holds without voltage)
+		// (the source by the traction selector of a dual-mode vehicle: the pantographs or the genset)
+		if (vehicle.Mains && ((vehicle.TractionSupplyVoltage() < vehicle.TractionSupplyMinVoltage() && false == vehicle.PantographsRequireMains) ||
+		                      vehicle.TractionSupplyVoltage() > vehicle.EnginePowerSource.CollectorParameters.MaxV + 200))
+		{
+			vehicle.MainSwitch(false, vehicle.TrainType == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
 		}
 	}
 };
@@ -329,6 +418,14 @@ public:
 	double EngineMaxRpm(TMoverParameters const &vehicle) const override
 	{
 		return vehicle.diesel.maxRevolutions * 60;
+	}
+	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	{
+		return vehicle.Power24vIsAvailable;
+	}
+	bool UpdateEngine(TMoverParameters &vehicle, double const dt) const override
+	{
+		return vehicle.dizel_Update(dt);
 	}
 };
 
@@ -423,6 +520,21 @@ public:
 	double EngineMaxRpm(TMoverParameters const &vehicle) const override
 	{
 		return vehicle.DElist[vehicle.MainCtrlPosNo].RPM;
+	}
+	bool MainsPowerAvailable(TMoverParameters const &vehicle) const override
+	{
+		return vehicle.Power24vIsAvailable;
+	}
+	void CheckVoltageRelays(TMoverParameters &vehicle) const override
+	{
+		// TODO: move this to the auto relay check when the electric engine code paths are unified
+		vehicle.StLinFlag |= vehicle.Mains && false == vehicle.StLinFlag && vehicle.MainCtrlPowerPos() == 1;
+		vehicle.StLinFlag &= vehicle.MotorConnectorsCheck();
+		vehicle.StLinFlag &= vehicle.MainCtrlPowerPos() > 0;
+	}
+	bool UpdateEngine(TMoverParameters &vehicle, double const dt) const override
+	{
+		return vehicle.dizel_Update(dt);
 	}
 };
 

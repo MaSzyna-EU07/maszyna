@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
+#include "physics/components/drive.h"
 
 
 int DirPatch(int Coupler1, int Coupler2)
@@ -453,13 +454,8 @@ void TMoverParameters::compute_movement_(double const Deltatime)
 
 	// the master controller set directly, not through IncMainCtrl()/DecMainCtrl() (AI, consist): the locked shunt follows it as well
 	ScndCtrlResistiveLockCheck();
-	// automatyczny rozruch
-	if (EngineType == TEngineType::ElectricSeriesMotor && AutoRelayCheck())
-	{
-		SetFlag(SoundFlag, sound::relay);
-	}
-
-	if ((EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric) && dizel_Update(Deltatime))
+	// automatyczny rozruch, silnik spalinowy
+	if (Drive().UpdateEngine(*this, Deltatime))
 	{
 		SetFlag(SoundFlag, sound::relay);
 	}
@@ -855,27 +851,7 @@ void TMoverParameters::ComputeTotalForce(double dt)
 	// w charakterystykach jest wartość siły hamowania zamiast nacisku
 
 	LastSwitchingTime += dt;
-	if (EngineType == TEngineType::ElectricSeriesMotor)
-	{
-		LastRelayTime += dt;
-	}
-
-	if (EngineType == TEngineType::ElectricSeriesMotor) // potem ulepszyc! pantogtrafy!
-	{ // Ra 2014-03: uwzględnienie kierunku jazdy w napięciu na silnikach, a powinien być zdefiniowany nawrotnik
-		EngineVoltage = Mains ? EnginePowerSourceVoltage() : 0.0;
-		if (CabActive == 0)
-		{
-			EngineVoltage *= DirActive;
-		}
-		else
-		{
-			EngineVoltage *= DirAbsolute; // the reverser of the active cab, relative to the couplers
-		}
-	} // bo nie dzialalo
-	else
-	{
-		EngineVoltage = Power > 1.0 ? TractionSupplyVoltage() : 0.0;
-	}
+	Drive().UpdateEngineVoltage(*this, dt);
 
 	FTrain = Power > 0 ? TractionForce(dt) : 0;
 	double FT_factor = 1.0;

@@ -663,58 +663,7 @@ double TMoverParameters::UpdateEnginePower()
 // the line breaker opened by a voltage out of the motors' range, and the line contactors of a diesel-electric
 void TMoverParameters::VoltageRelaysCheck()
 {
-	switch (EngineType)
-	{
-
-	case TEngineType::ElectricSeriesMotor:
-	{
-		// update the state of voltage relays
-		auto const voltage{std::max(GetTrainsetHighVoltage(), PantographVoltage)};
-		// where the line breaker holds without voltage (closed ahead of the pantographs) the undervoltage relay opens the
-		// line contactors instead, see MotorConnectorsCheck(). it picks up again only with the master controller back
-		// where a start begins, as the line breaker it stands in for wouldn't close on a running position either: at
-		// zero, or at the first position, which is the first resistance step, where the line contactors close on any
-		// start, and where the AI waits for them rather than going back to zero
-		auto const novoltrelaypicksup{false == PantographsRequireMains || NoVoltRelay || MainCtrlPowerPos() <= 1};
-		NoVoltRelay = EnginePowerSource.SourceType != TPowerSource::CurrentCollector || (voltage >= EnginePowerSource.CollectorParameters.MinV && novoltrelaypicksup);
-		OvervoltageRelay =
-		    EnginePowerSource.SourceType != TPowerSource::CurrentCollector || voltage <= EnginePowerSource.CollectorParameters.MaxV || false == EnginePowerSource.CollectorParameters.OVP;
-		// wywalanie szybkiego z powodu niewłaściwego napięcia
-		// (a line breaker closed ahead of the pantographs holds without voltage)
-		EventFlag |= true == Mains && ((false == NoVoltRelay && false == PantographsRequireMains) || false == OvervoltageRelay) &&
-		             MainSwitch(false, TrainType == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
-		break;
-	}
-
-	case TEngineType::ElectricInductionMotor:
-	{
-		// TODO: check if we can use instead the code for electricseriesmotor
-		// nie wchodzić w funkcję bez potrzeby
-		// (a line breaker closed ahead of the pantographs holds without voltage)
-		// (the source by the traction selector of a dual-mode vehicle: the pantographs or the genset)
-		if (Mains && ((TractionSupplyVoltage() < TractionSupplyMinVoltage() && false == PantographsRequireMains) ||
-			    TractionSupplyVoltage() > EnginePowerSource.CollectorParameters.MaxV + 200))
-		{
-			MainSwitch(false, TrainType == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
-		}
-		break;
-	}
-
-	case TEngineType::DieselElectric:
-	{
-		// TODO: move this to the auto relay check when the electric engine code paths are unified
-		StLinFlag |= Mains && false == StLinFlag && MainCtrlPowerPos() == 1;
-		StLinFlag &= MotorConnectorsCheck();
-		StLinFlag &= MainCtrlPowerPos() > 0;
-
-		break;
-	}
-
-	default:
-	{
-		break;
-	}
-	}
+	Drive().CheckVoltageRelays(*this);
 }
 
 void TMoverParameters::DumbTractionForce(double const PosRatio)

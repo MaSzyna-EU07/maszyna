@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
+#include "physics/components/drive.h"
 
 
 // KURS90 - sprężarka pantografów; Ra 2014-07: teraz jest to zbiornik rozrządu, chociaż to jeszcze nie tak
@@ -983,30 +984,7 @@ bool TMoverParameters::MainSwitchCheck() const
 
 	// prevent the switch from working if there's no power
 	// TODO: consider whether it makes sense for diesel engines and such
-	bool powerisavailable{true};
-
-	switch (EngineType)
-	{
-	case DieselElectric:
-	case DieselEngine:
-	case Dumb:
-	{
-		powerisavailable = Power24vIsAvailable;
-		break;
-	}
-	case ElectricSeriesMotor:
-	case ElectricInductionMotor:
-	{
-		// TODO: check whether we can simplify this check and skip the outer EngineType switch
-		// closed ahead of the pantographs, the line breaker runs on the low voltage circuits
-		powerisavailable = PantographsRequireMains ? Power24vIsAvailable || Power110vIsAvailable : EnginePowerSourceVoltage() > 0.5 * EnginePowerSource.MaxVoltage;
-		break;
-	}
-	default:
-	{
-		break;
-	}
-	}
+	bool powerisavailable{Drive().MainsPowerAvailable(*this)};
 	if (GensetSelected())
 	{
 		// on the genset of a dual-mode vehicle the line breaker closes only on a running one, whatever the pantographs give

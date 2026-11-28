@@ -56,6 +56,15 @@ public:
 	// a notch up and down of the master controller, as the kind of the engine takes it; return whether it moved
 	virtual bool IncreaseMainController(TMoverParameters &vehicle, int speed) const;
 	virtual bool DecreaseMainController(TMoverParameters &vehicle, int speed) const;
+	// whether the line breaker has the power it needs to close, before the genset of a dual-mode vehicle has its say
+	virtual bool MainsPowerAvailable(TMoverParameters const &vehicle) const;
+	// the relays that open the line breaker at a voltage out of range, or the line contactors
+	virtual void CheckVoltageRelays(TMoverParameters &vehicle) const;
+	// the engine in the step of the vehicle: the automatic start of the series motors, the diesel engine; returns
+	// whether a relay clicked
+	virtual bool UpdateEngine(TMoverParameters &vehicle, double dt) const;
+	// the voltage of the traction motors in the step (EngineVoltage)
+	virtual void UpdateEngineVoltage(TMoverParameters &vehicle, double dt) const;
 };
 
 // the drive of the given kind of engine
