@@ -9786,6 +9786,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     // a test run without the assets draws from engines of the vehicles' own, see m_owndraws
     m_owndraws = Global.test.skip_assets();
     ++m_drawframe;
+    m_groupsvalid = false;
     auto &counts { Timer::subsystem.vehicles };
     counts.all = static_cast<unsigned int>( m_items.size() );
     counts.enabled = counts.road = counts.ai = counts.active = 0;
@@ -9891,6 +9892,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         threads <= 1 ? std::string{ "too little work" } :
         std::string{} );
     counts.threads = 1;
+    m_pipethreads = threads;
     // with the engines of their own the groups are made with one thread too: the draws are the same whether it is one or more
     auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) };
     if( parallel ) {
@@ -10198,10 +10200,40 @@ vehicle_table::share_off_track_terrain( std::shared_ptr<derail_motion::mesh_grou
 void
 vehicle_table::update_brake_pipes( double const Deltatime ) {
 
+    auto const pending = []( TDynamicObject const *Vehicle ) {
+        return ( true == Vehicle->MoverParameters->PipeCouplersPending )
+            || ( true == Vehicle->MoverParameters->ScndPipeCouplersPending ); };
+    if( true == m_groupsvalid ) {
+        // the hoses join only the vehicles coupled with each other, which are in one group of update_steps_parallel(): the air of a
+        // train stays in it, so each group is exchanged on its own (on the threads), in the order of the table as all of them in one
+        // call would be. one call for all of them goes through all the vehicles for each train, a third of a frame of a big scenery
+        // NOTE: Update() couples a vehicle only with its neighbour, which is in its group
+        m_groupsvalid = false;
+        if( m_items.size() == m_groupof.size() ) {
+            m_grouppipes.resize( std::max( m_grouppipes.size(), m_groupcount ) );
+            m_pipegroups.clear();
+            for( std::size_t group = 0; group < m_groupcount; ++group ) {
+                auto &pipes { m_grouppipes[ group ] };
+                pipes.clear();
+                for( auto const index : m_groups[ group ] ) {
+                    if( pending( m_items[ index ] ) ) {
+                        pipes.push_back( m_items[ index ]->MoverParameters );
+                    }
+                }
+                if( false == pipes.empty() ) {
+                    m_pipegroups.push_back( static_cast<std::uint32_t>( group ) );
+                }
+            }
+            Workers().run(
+                m_pipegroups.size(), m_pipethreads,
+                [ & ]( std::size_t const Index ) {
+                    TMoverParameters::UpdatePipeCouplers( m_grouppipes[ m_pipegroups[ Index ] ], Deltatime ); } );
+            return;
+        }
+    }
     m_brakepipes.clear();
     for( auto *vehicle : m_items ) {
-        if( ( true == vehicle->MoverParameters->PipeCouplersPending )
-         || ( true == vehicle->MoverParameters->ScndPipeCouplersPending ) ) {
+        if( pending( vehicle ) ) {
             m_brakepipes.push_back( vehicle->MoverParameters );
         }
     }
@@ -10296,6 +10328,8 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         [ this ]( std::uint32_t const Left, std::uint32_t const Right ) {
             return m_groups[ Left ].size() > m_groups[ Right ].size(); } );
     auto &counts { Timer::subsystem.vehicles };
+    m_groupcount = groupcount;
+    m_groupsvalid = true;
     counts.groups = static_cast<unsigned int>( groupcount );
     counts.largestgroup = static_cast<unsigned int>( largest );
     counts.maingroups = static_cast<unsigned int>( m_maingroups.size() );

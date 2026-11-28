@@ -1039,6 +1039,12 @@ private:
     std::vector<std::vector<std::uint32_t>> m_groups;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
+    std::size_t m_groupcount { 0 }; // the groups of the last call, the first ones of m_groups
+    // the groups are those of the vehicles of this update(), which update_brake_pipes() exchanges the air of one by one
+    bool m_groupsvalid { false };
+    std::size_t m_pipethreads { 1 }; // the threads update_brake_pipes() may use
+    std::vector<std::vector<TMoverParameters *>> m_grouppipes; // the vehicles of each group exchanging the air, kept for the memory
+    std::vector<std::uint32_t> m_pipegroups; // the groups with any
 
     // marks the vehicles the physical coupler model covers (couplerphysics yes in eu07.ini): the player's train and
     // the trains it closes in on
