@@ -76,7 +76,7 @@ void release_brakes(physics::Vehicle &Cab) {
 		for (auto const &thiscoupler : vehicle->Couplers) {
 			if (thiscoupler.Connected != nullptr && thiscoupler.CouplingFlag != Coupling::none && std::ranges::find(train, thiscoupler.Connected) == train.end()) {
 				thiscoupler.Connected->DecManualBrakeLevel(ManualBrakePosNo);
-				thiscoupler.Connected->SpringBrake.Activate = false;
+				thiscoupler.Connected->brakes.spring.activate = false;
 				train.push_back(thiscoupler.Connected);
 				pending.push_back(thiscoupler.Connected);
 			}

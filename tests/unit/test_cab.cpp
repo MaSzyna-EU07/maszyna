@@ -130,10 +130,10 @@ TEST_CASE("cab: the spring brake shut off and released by hand, the ep brake's f
 	scenario.act("spring brake on");
 	railbus.SpringBrakeActivate(true);
 	scenario.wait(10.0);
-	CHECK(railbus.SpringBrake.IsActive);
+	CHECK(railbus.brakes.spring.isActive);
 	// released by hand only with its cylinder empty of the air holding it off
-	auto const pressure{railbus.SpringBrake.Cylinder->P()};
-	CHECK(railbus.SpringBrakeRelease() == (pressure < railbus.SpringBrake.MinForcePressure));
+	auto const pressure{railbus.brakes.spring.cylinder->P()};
+	CHECK(railbus.SpringBrakeRelease() == (pressure < railbus.brakes.spring.minForcePressure));
 	scenario.act("shut off");
 	CHECK(railbus.SpringBrakeShutOff(true));
 	CHECK_FALSE(railbus.SpringBrakeShutOff(true));

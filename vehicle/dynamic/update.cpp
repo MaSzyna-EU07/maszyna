@@ -418,7 +418,7 @@ void TDynamicObject::sumConsistBrakeForces( InductionBrakeState &state )
                      p->physics->BrakeCylNo * p->physics->BrakeRigEff;
         state.FmaxPN += Nmax * p->physics->Hamulec->GetFC(
                       Nmax / (p->physics->NAxles * p->physics->NBpA),
-                      p->physics->MED_Vref) *
+                      p->physics->brakes.blending.referenceSpeed) *
                   1000; // sila hamowania pn
         state.FmaxED += p->physics->Mains && p->physics->DirActive != 0 && p->physics->inductionMotor.inverterRatio == 1.0 &&
                           p->physics->inductionMotor.braking.maxForce * p->physics->NPoweredAxles > 0 ?
@@ -445,7 +445,7 @@ void TDynamicObject::computeBrakeDeceleration( InductionBrakeState &state )
         && physics->BrakeDelayFlag & bdelay_P)
         RapidMult = physics->RapidMult;
 
-    state.amax = RapidMult * std::min(state.FmaxPN / state.masamax, physics->MED_amax);
+    state.amax = RapidMult * std::min(state.FmaxPN / state.masamax, physics->brakes.blending.maxDeceleration);
 
     Mechanik->fMedAmax = state.amax;
 }
@@ -459,7 +459,7 @@ void TDynamicObject::updateShuntMode( InductionBrakeState &state )
      || ( physics->Doors.permit_needed
        && ( physics->Doors.instances[ VehicleSide::left ].open_permit
          || physics->Doors.instances[ VehicleSide::right ].open_permit ) );
-    state.doorisopen &= !(physics->ReleaseParkingBySpringBrakeWhenDoorIsOpen && physics->SpringBrake.IsActive);
+    state.doorisopen &= !(physics->brakes.spring.releasesParkingWithDoorOpen && physics->brakes.spring.isActive);
 
     if (physics->Vel < 0.5 && (state.eimic < 0 || state.doorisopen || physics->Hamulec->GetEDBCP()))
     {
@@ -495,7 +495,7 @@ void TDynamicObject::computeBrakeDemand( InductionBrakeState &state, double cons
     if (physics->ShuntMode && false == holdingbrakereleased || state.doorisopen /*||
         (physics->V * physics->DirAbsolute < -0.2)*/)
     {
-        auto const sbd { ( physics->SpringBrake.IsActive && physics->ReleaseParkingBySpringBrake ? 0.0 : physics->StopBrakeDecc ) };
+        auto const sbd { ( physics->brakes.spring.isActive && physics->brakes.spring.releasesParking ? 0.0 : physics->brakes.holding.deceleration ) };
         state.Fzad = std::max( state.Fzad, sbd * state.masa );
     }
 }
@@ -524,7 +524,7 @@ void TDynamicObject::openMedLog( InductionBrakeState const &state )
 void TDynamicObject::computeElectrodynamicDemand( InductionBrakeState &state, double const dt1 )
 {
     state.FzadED = 0.0;
-    if( state.LBR > physics->MED_MinBrakeReqED
+    if( state.LBR > physics->brakes.blending.minEdDemand
      && ( physics->BrakeHandle == TBrakeHandle::MHZ_EN57 ?
             (physics->BrakeOpModeFlag & bom_MED) != 0 :
             physics->EpFuse ) ) {
@@ -538,9 +538,9 @@ void TDynamicObject::computeElectrodynamicDemand( InductionBrakeState &state, do
     //opoznienie wdrazania ED
     if (state.FzadED > MED_oldFED)
     {
-        if (physics->MED_ED_DelayTimer <= 0) {
-            physics->MED_ED_DelayTimer += dt1;
-            if (physics->MED_ED_DelayTimer > 0) {
+        if (physics->brakes.blending.edDelayTimer <= 0) {
+            physics->brakes.blending.edDelayTimer += dt1;
+            if (physics->brakes.blending.edDelayTimer > 0) {
 
             }
             else {
@@ -550,13 +550,13 @@ void TDynamicObject::computeElectrodynamicDemand( InductionBrakeState &state, do
         else
         {
             state.FzadED = std::min(state.FzadED, MED_oldFED);
-            physics->MED_ED_DelayTimer = state.FrED > 0 ? -physics->MED_ED_Delay2 : -physics->MED_ED_Delay1;
+            physics->brakes.blending.edDelayTimer = state.FrED > 0 ? -physics->brakes.blending.edNextDelay : -physics->brakes.blending.edFirstDelay;
         }
     }
     if (physics->BrakeCtrlPos == physics->Handle->GetPos(bh_EB)
         && physics->inductionMotor.braking.cylinderPressureGain < 0.001)
         state.FzadED = 0; //pętla bezpieczeństwa - bez ED
-    state.FzadPN = state.Fzad - state.FrED * physics->MED_FrED_factor;
+    state.FzadPN = state.Fzad - state.FrED * physics->brakes.blending.edForceFactor;
 }
 // steps 3-6 of the blending: the ED and the pneumatic braking forces set to the vehicles of the consist
 void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double const dt1 )
@@ -592,7 +592,7 @@ void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double c
         FmaxEP[i] = Nmax *
                     p->physics->Hamulec->GetFC(
                         Nmax / (p->physics->NAxles * p->physics->NBpA),
-                        p->physics->MED_Vref) *
+                        p->physics->brakes.blending.referenceSpeed) *
                     1000; // sila hamowania pn
 
         PrzekrF[i] = false;
@@ -653,11 +653,11 @@ void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double c
                       p->physics->BrakeSlckAdj) *
                      p->physics->BrakeCylNo * p->physics->BrakeRigEff;
         if (state.FrED > 0.1)
-            p->physics->MED_EPVC_CurrentTime = 0;
+            p->physics->brakes.blending.epCorrectionTimer = 0;
         else
-            p->physics->MED_EPVC_CurrentTime += dt1;
-        bool EPVC = p->physics->MED_EPVC && (p->physics->MED_EPVC_Time < 0 || p->physics->MED_EPVC_CurrentTime < p->physics->MED_EPVC_Time);
-        float VelC = EPVC ? safe_clamp(p->physics->Vel, p->physics->MED_Vmin, p->physics->MED_Vmax) : p->physics->MED_Vref;//korekcja EP po prędkości
+            p->physics->brakes.blending.epCorrectionTimer += dt1;
+        bool EPVC = p->physics->brakes.blending.epCorrection && (p->physics->brakes.blending.epCorrectionTime < 0 || p->physics->brakes.blending.epCorrectionTimer < p->physics->brakes.blending.epCorrectionTime);
+        float VelC = EPVC ? safe_clamp(p->physics->Vel, p->physics->brakes.blending.minSpeed, p->physics->brakes.blending.maxSpeed) : p->physics->brakes.blending.referenceSpeed;//korekcja EP po prędkości
         float FmaxPoj = Nmax *
             p->physics->Hamulec->GetFC(
                 Nmax / (p->physics->NAxles * p->physics->NBpA), VelC) *

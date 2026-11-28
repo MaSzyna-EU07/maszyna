@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicletypes.h"
 #include "physics/components/dieselengine.h"
 #include "physics/components/inductionmotor.h"
+#include "physics/components/braking.h"
 
 class TractionDrive;
 
@@ -813,31 +814,6 @@ class Vehicle
 		bool is_damaged{false}; // device is damaged
 	};
 
-	struct spring_brake
-	{
-		std::shared_ptr<TReservoir> Cylinder;
-		bool Activate{false}; // Input: switching brake on/off in exploitation - main valve/switch
-		bool ShuttOff{true}; // Input: shutting brake off during failure - valve in pneumatic container
-		bool Release{false}; // Input: emergency releasing rod
-
-		bool IsReady{false}; // Output: readyness to braking - cylinder is armed, spring is tentioned
-		bool IsActive{false}; // Output: brake is working
-		double SBP{0.0}; // Output: pressure in spring brake cylinder
-
-		bool PNBrakeConnection{false}; // Conf: connection to pneumatic brake cylinders
-		double MaxSetPressure{0.0}; // Conf: Maximal pressure for switched off brake
-		double ResetPressure{0.0}; // Conf: Pressure for arming brake cylinder
-		double MinForcePressure{0.1}; // Conf: Minimal pressure for zero force
-		double MaxBrakeForce{0.0}; // Conf: Maximal tension for brake pads/shoes
-		double PressureOn{-2.0}; // Conf: Pressure changing ActiveFlag to "On"
-		double PressureOff{-1.0}; // Conf: Pressure changing ActiveFlag to "Off"
-		double ValveOffArea{0.0}; // Conf: Area of filling valve
-		double ValveOnArea{0.0}; // Conf: Area of dumping valve
-		double ValvePNBrakeArea{0.0}; // Conf: Area of bypass to brake cylinders
-
-		int MultiTractionCoupler{127}; // Conf: Coupling flag necessary for transmitting the command
-	};
-
   public:
 	std::string chkPath;
 	bool reload_FIZ();
@@ -915,7 +891,7 @@ class Vehicle
 	std::shared_ptr<TDriverHandle> LocHandle;
 	std::shared_ptr<TReservoir> Pipe;
 	std::shared_ptr<TReservoir> Pipe2;
-	spring_brake SpringBrake;
+	Braking brakes; // the blending, the holding brake, the spring brake (physics/components/braking.h)
 
 	TLocalBrake LocalBrake = TLocalBrake::NoBrake; /*rodzaj hamulca indywidualnego*/
 	TBrakePressureTable BrakePressureTable; /*wyszczegolnienie cisnien w rurze*/
@@ -1004,15 +980,6 @@ class Vehicle
 	int ScndInMain{0}; /*zaleznosc bocznika od nastawnika*/
 	bool MBrake = false; /*Czy jest hamulec reczny*/
 	double maxTachoSpeed = {0.0}; // maksymalna predkosc na tarczce predkosciomierza analogowego
-	double StopBrakeDecc = 0.0;
-	// the holding brake (StopBrakeDecc) of a unit with the MED lets go only once power has been demanded for this long (SBDReleaseDelay, s);
-	// 0 lets it go at the first demand
-	double StopBrakeReleaseDelay = 0.0;
-	double StopBrakeReleaseTimer = 0.0; // how long power has been demanded without a break, s
-	bool ReleaseParkingBySpringBrake{false};
-	bool ReleaseParkingBySpringBrakeWhenDoorIsOpen{false};
-	bool SpringBrakeCutsOffDrive{true};
-	double SpringBrakeDriveEmergencyVel{-1};
 	bool HideDirStatusWhenMoving{false}; // Czy gasic lampki kierunku powyzej predkosci zdefiniowanej przez HideDirStatusSpeed
 	int HideDirStatusSpeed{1}; // Predkosc od ktorej lampki kierunku sa wylaczane
 	bool isDoubleClickForMeasureNeeded = {false}; // czy rozpoczecie pomiaru odleglosci odbywa sie po podwojnym wcisnienciu przycisku?
@@ -1163,23 +1130,6 @@ class Vehicle
 	int Imaxrpc = 0; // Maksymalny prad rezystora hamowania chlodzonego pasywnie
 	int BRVto = 0; // Czas jaki wentylatory jeszcze dodatkowo schladzaja rezystor
 	double BRVtimer = 0; // Timer dla podtrzymania wentylatora
-	/* -dla pojazdów z blendingiem EP/ED (MED) */
-	double MED_Vmax = 0; // predkosc maksymalna dla obliczen chwilowej sily hamowania EP w MED
-	double MED_Vmin = 0; // predkosc minimalna dla obliczen chwilowej sily hamowania EP w MED
-	double MED_Vref = 0; // predkosc referencyjna dla obliczen dostepnej sily hamowania EP w MED
-	double MED_amax{9.81}; // maksymalne opoznienie hamowania sluzbowego MED
-	bool MED_EPVC = false; // czy korekcja sily hamowania EP, gdy nie ma dostepnego ED
-	double MED_EPVC_Time = 7; // czas korekcji sily hamowania EP, gdy nie ma dostepnego ED
-	bool MED_Ncor = false; // czy korekcja sily hamowania z uwzglednieniem nacisku
-	double MED_MinBrakeReqED = 0; // minimalne zadanie sily hamowania uruchamiajace ED - ponizej tylko EP
-	double MED_FrED_factor = 1; // mnoznik sily hamowania ED do korekty blendingu
-	double MED_ED_Delay1 = 0; // opoznienie wdrazania hamowania ED (pierwszy raz)
-	double MED_ED_Delay2 = 0; // opoznienie zwiekszania sily hamowania ED (kolejne razy)
-
-	int DCEMUED_CC{0}; // na którym sprzęgu sprawdzać działanie ED
-	double DCEMUED_EP_max_Vel{0.0}; // maksymalna prędkość, przy której działa EP przy włączonym ED w jednostce (dla tocznych)
-	double DCEMUED_EP_min_Im{0.0}; // minimalny prąd, przy którym EP nie działa przy włączonym ED w członie (dla silnikowych)
-	double DCEMUED_EP_delay{0.0}; // opóźnienie włączenia hamulca EP przy hamowaniu ED - zwłoka wstępna
 
 	/*-dla wagonow*/
 	struct load_attributes
@@ -1495,8 +1445,6 @@ class Vehicle
 	double eimicSpeedCtrl = 1; /*pozycja sugerowana przez tempomat*/
 	double eimicSpeedCtrlIntegral = 0; /*calkowany blad ustawienia predkosci*/
 	double NewSpeed = 0; /*nowa predkosc do zadania*/
-	double MED_EPVC_CurrentTime = 0; /*aktualny czas licznika czasu korekcji siły EP*/
-	double MED_ED_DelayTimer = 0; /*aktualny czas licznika opoznienia hamowania ED*/
 
 	/*-zmienne dla drezyny*/
 	double PulseForce = 0.0; /*przylozona sila*/
@@ -1538,7 +1486,7 @@ class Vehicle
 	struct
 	{
 		double cylinder{0.0}; // BrakePress
-		double spring{0.0}; // SpringBrake.SBP
+		double spring{0.0}; // brakes.spring.pressure
 		int manual{0}; // ManualBrakePos
 		double local{0.0}; // LocalBrakePosA
 	} sleep_brakes;
@@ -2152,8 +2100,8 @@ class Vehicle
 	void UniversalControllerTrainBrake();
 	void EIMICTraxxLocalBrake(double dt);
 	void EIMICLimit();
-	// whether the holding brake (StopBrakeDecc) lets go at the power demand (eimic, above 0 when power is demanded) of this step of
-	// Dt seconds: once the demand has stayed above 0 for StopBrakeReleaseDelay. a demand of 0 or less starts the count again
+	// whether the holding brake (brakes.holding) lets go at the power demand (eimic, above 0 when power is demanded) of this step of
+	// Dt seconds: once the demand has stayed above 0 for brakes.holding.releaseDelay. a demand of 0 or less starts the count again
 	bool UpdateStopBrakeRelease(double Demand, double Dt);
 	void CheckSpeedCtrl(double dt);
 	void SpeedCtrlRegulator(double dt, double accfactor);

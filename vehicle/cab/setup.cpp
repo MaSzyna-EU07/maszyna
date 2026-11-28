@@ -1659,7 +1659,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	    {"radio_sw:", &occupied->Radio},
 	    {"radiofuse_sw:", &occupied->RadioFuse},
 	    {"cablight_sw:", &Cabine[iCabn].bLight},
-	    {"springbraketoggle_bt:", &occupied->SpringBrake.Activate},
+	    {"springbraketoggle_bt:", &occupied->brakes.spring.activate},
 	    {"couplingdisconnect_sw:", &m_couplingdisconnect},
 	    {"couplingdisconnectback_sw:", &m_couplingdisconnectback},
 	    {"mirrors_sw:", &occupied->MirrorForbidden},
@@ -1852,7 +1852,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// manometr cylindra hamulca sprężynowego
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&occupied->SpringBrake.SBP);
+		gauge.AssignDouble(&occupied->brakes.spring.pressure);
 	}
 	else if (Label == "epctrlvalue:")
 	{

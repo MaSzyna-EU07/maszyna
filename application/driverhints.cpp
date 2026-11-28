@@ -467,7 +467,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    return occupied->SpringBrake.Activate == true; } );
+                    return occupied->brakes.spring.activate == true; } );
             break;
         }
         case driver_hint::springbrakeoff: {
@@ -478,7 +478,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    return occupied->SpringBrake.Activate == false; } );
+                    return occupied->brakes.spring.activate == false; } );
             break;
         }
         // manual brake

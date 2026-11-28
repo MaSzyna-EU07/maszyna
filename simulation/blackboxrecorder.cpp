@@ -79,7 +79,7 @@ std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle cons
 	       on(Controlling.FuseFlag, device::overload_relay) | on(Controlling.SandDose, device::sanding) | on(Occupied.WarningSignal != 0, device::horn) |
 	       on(false == Occupied.Doors.instances[VehicleSide::left].is_closed, device::doors_left) |
 	       on(false == Occupied.Doors.instances[VehicleSide::right].is_closed, device::doors_right) | on(Occupied.Radio, device::radio) |
-	       on(Controlling.Heating, device::heating) | on(Occupied.SpringBrake.IsActive, device::spring_brake) | on(Controlling.ShuntMode, device::shunt_mode) |
+	       on(Controlling.Heating, device::heating) | on(Occupied.brakes.spring.isActive, device::spring_brake) | on(Controlling.ShuntMode, device::shunt_mode) |
 	       // the doors as the cab works them: the permits, the departure signal, the steps and the lock
 	       on(Occupied.DepartureSignal, device::departure_signal) | on(Occupied.Doors.instances[VehicleSide::left].open_permit, device::door_permit_left) |
 	       on(Occupied.Doors.instances[VehicleSide::right].open_permit, device::door_permit_right) | on(Occupied.Doors.step_enabled, device::door_step) |

@@ -930,7 +930,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.LocalBrakePosA,
         physics.LocalBrakePosAEIM,
         static_cast<float>(physics.ManualBrakePos) / static_cast<float>(ManualBrakePosNo),
-        physics.SpringBrake.Activate ? 1.f : 0.f,
+        physics.brakes.spring.activate ? 1.f : 0.f,
         // cylinders
         physics.BrakePress,
         physics.LocBrakePress,

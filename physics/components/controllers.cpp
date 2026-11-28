@@ -1212,8 +1212,8 @@ void physics::Vehicle::EIMICTraxxLocalBrake(double dt)
 // the value limited by the power, the spring brake, the pipe lock, the direction and the doors' permits
 void physics::Vehicle::EIMICLimit()
 {
-	auto const eimicpowerenabled{(MainCircuitPowered() || Power == 0.0) && (!SpringBrake.IsActive || !SpringBrakeCutsOffDrive) && !LockPipe && DirAbsolute != 0};
-	auto const eimicdoorenabled{(SpringBrake.IsActive && ReleaseParkingBySpringBrakeWhenDoorIsOpen)};
+	auto const eimicpowerenabled{(MainCircuitPowered() || Power == 0.0) && (!brakes.spring.isActive || !brakes.spring.cutsOffDrive) && !LockPipe && DirAbsolute != 0};
+	auto const eimicdoorenabled{(brakes.spring.isActive && brakes.spring.releasesParkingWithDoorOpen)};
 	double eimic_max = 0.0;
 	if (Doors.instances[VehicleSide::left].open_permit == false && Doors.instances[VehicleSide::right].open_permit == false)
 	{

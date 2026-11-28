@@ -73,7 +73,7 @@ std::vector<test::channel> state() {
 	    {"LoadStatus", [](auto const &M) { return M.LoadStatus; }},
 	    {"SpeedCtrlValue", [](auto const &M) { return M.SpeedCtrlValue; }},
 	    {"SpeedCtrlParking", [](auto const &M) { return flag(M.SpeedCtrlUnit.Parking); }},
-	    {"SpringBrakeActivate", [](auto const &M) { return flag(M.SpringBrake.Activate); }},
+	    {"SpringBrakeActivate", [](auto const &M) { return flag(M.brakes.spring.activate); }},
 	};
 	for (auto const end : VehicleEnds) {
 		auto const name{std::string{end == VehicleEnd::front ? "Front" : "Rear"}};

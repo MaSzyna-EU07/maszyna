@@ -288,7 +288,7 @@ template <typename Action> double release_time(elf &Unit, double Seconds, Action
 	return -1.0;
 }
 
-// the holding brake of TDynamicObject::Update() at standstill: StopBrakeDecc times the mass of the train, shared out
+// the holding brake of TDynamicObject::Update() at standstill: brakes.holding.deceleration (SBD) times the mass of the train, shared out
 // by the axles, each car's share made a position of its brake valve (LocalBrakePosAEIM) as there. at standstill the
 // electric brake makes no part of it
 void hold(elf &Unit, bool Hold) {
@@ -298,11 +298,11 @@ void hold(elf &Unit, bool Hold) {
 		mass += Unit.car(i).TotalMass;
 		axles += Unit.car(i).NAxles;
 	}
-	auto const force{Unit.cab().StopBrakeDecc * mass};
+	auto const force{Unit.cab().brakes.holding.deceleration * mass};
 	for (std::size_t i = 0; i < Unit.unit.size(); ++i) {
 		auto &car{Unit.car(i)};
 		auto const nmax{((car.P2FTrans * car.MaxBrakePress[0] - car.BrakeCylSpring) * car.BrakeCylMult[0] - car.BrakeSlckAdj) * car.BrakeCylNo * car.BrakeRigEff};
-		auto const fmax{nmax * car.Hamulec->GetFC(nmax / (car.NAxles * car.NBpA), car.MED_Vref) * 1000};
+		auto const fmax{nmax * car.Hamulec->GetFC(nmax / (car.NAxles * car.NBpA), car.brakes.blending.referenceSpeed) * 1000};
 		auto position{Hold ? force * car.NAxles / axles / fmax : 0.0};
 		if (position > 0.009) {
 			auto const slack{(car.BrakeSlckAdj / car.BrakeCylMult[0] + car.BrakeCylSpring) / (car.P2FTrans * car.MaxBrakePress[0])};
@@ -366,8 +366,8 @@ void flick(elf &Unit, double Time) {
 
 TEST_CASE("elf holding brake: without SBDReleaseDelay it lets go at the first demand, as it always did") {
 	vehicle car{definition::fiz("elf_v1/21we-a")};
-	CHECK(car->StopBrakeDecc == doctest::Approx(0.6));
-	CHECK(car->StopBrakeReleaseDelay == 0.0);
+	CHECK(car->brakes.holding.deceleration == doctest::Approx(0.6));
+	CHECK(car->brakes.holding.releaseDelay == 0.0);
 	CHECK_FALSE(car->UpdateStopBrakeRelease(0.0, step_time));
 	CHECK_FALSE(car->UpdateStopBrakeRelease(-0.5, step_time));
 	CHECK(car->UpdateStopBrakeRelease(0.001, step_time));
@@ -378,7 +378,7 @@ TEST_CASE("elf holding brake: without SBDReleaseDelay it lets go at the first de
 
 TEST_CASE("elf holding brake: SBDReleaseDelay holds it for that long of a demand") {
 	vehicle car{definition::fiz("elf_v1/21we-a").set("Cntrl", "SBDReleaseDelay", 1.0)};
-	REQUIRE(car->StopBrakeReleaseDelay == doctest::Approx(1.0));
+	REQUIRE(car->brakes.holding.releaseDelay == doctest::Approx(1.0));
 	// the demand rises above 0 in the step of time 0
 	long held{0};
 	while (held < 500 && false == car->UpdateStopBrakeRelease(0.01, step_time)) {
@@ -387,7 +387,7 @@ TEST_CASE("elf holding brake: SBDReleaseDelay holds it for that long of a demand
 	CHECK(held * step_time == doctest::Approx(1.0).epsilon(0.015));
 	// it holds again once there's no demand, and waits the whole delay again for the next one
 	CHECK_FALSE(car->UpdateStopBrakeRelease(0.0, step_time));
-	CHECK(car->StopBrakeReleaseTimer == 0.0);
+	CHECK(car->brakes.holding.releaseTimer == 0.0);
 	CHECK_FALSE(car->UpdateStopBrakeRelease(0.01, step_time));
 }
 
@@ -528,7 +528,7 @@ TEST_CASE("elf holding brake: the force of the motors at 1% against the holding 
 	unit.unit.step(unit.line);
 	unit.set_controller(3);
 	unit.wait(5.0);
-	auto const holding{cab.StopBrakeDecc * mass};
+	auto const holding{cab.brakes.holding.deceleration * mass};
 	MESSAGE("mass " << mass << " kg, holding " << holding << " N, cars with motors " << powered << ", demand " << cab.eimic_real << ", cab car Ft " << cab.Ft
 	                << " N, Fful " << cab.inductionMotor.state.fullForce << " kN, speed " << cab.Vel << " km/h after 5 s");
 	CHECK(cab.eimic_real == doctest::Approx(0.01).epsilon(0.02));

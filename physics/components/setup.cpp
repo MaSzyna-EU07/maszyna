@@ -396,10 +396,10 @@ void physics::Vehicle::CreateBrakePipes()
 	Pipe2 = std::make_shared<TReservoir>(); // zabezpieczenie, bo sie PG wywala... :(
 	Pipe->CreateCap((std::max(Dim.L, 14.0) + 0.5) * Spg * 1); // dlugosc x przekroj x odejscia i takie tam
 	Pipe2->CreateCap((std::max(Dim.L, 14.0) + 0.5) * Spg * 1);
-	if (!SpringBrake.Cylinder)
+	if (!brakes.spring.cylinder)
 	{
-		SpringBrake.Cylinder = std::make_shared<TReservoir>();
-		SpringBrake.Cylinder->CreateCap(1);
+		brakes.spring.cylinder = std::make_shared<TReservoir>();
+		brakes.spring.cylinder->CreateCap(1);
 	}
 }
 
@@ -464,8 +464,8 @@ void physics::Vehicle::SetBraked()
 	{
 		IncManualBrakeLevel(ManualBrakePosNo);
 	}
-	if (SpringBrake.MaxBrakeForce > 0.0)
+	if (brakes.spring.maxForce > 0.0)
 	{
-		SpringBrake.Activate = true;
+		brakes.spring.activate = true;
 	}
 }

@@ -451,8 +451,8 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
 void TDynamicObject::renderSpringBrakeSounds() {
 
     // spring brake
-    if( m_springbrakesounds.state != physics->SpringBrake.Activate ) {
-        m_springbrakesounds.state = physics->SpringBrake.Activate;
+    if( m_springbrakesounds.state != physics->brakes.spring.activate ) {
+        m_springbrakesounds.state = physics->brakes.spring.activate;
         if( m_springbrakesounds.state ) {
             m_springbrakesounds.activate.play( sound_flags::exclusive );
             m_springbrakesounds.release.stop();

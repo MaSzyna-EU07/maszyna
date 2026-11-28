@@ -438,9 +438,9 @@ void TTrain::updateUnitStates()
 			fPress[i][3] = static_cast<float>(p->physics->CntrlPipePress);
 			fPress[i][4] = static_cast<float>(p->physics->Hamulec->GetBRP());
 			fPress[i][5] = static_cast<float>((p->physics->TotalMass - p->physics->Mred) * 0.001);
-			fPress[i][6] = static_cast<float>(p->physics->SpringBrake.SBP);
-			bBrakes[i][0] = p->physics->SpringBrake.IsActive;
-			bBrakes[i][1] = p->physics->SpringBrake.ShuttOff;
+			fPress[i][6] = static_cast<float>(p->physics->brakes.spring.pressure);
+			bBrakes[i][0] = p->physics->brakes.spring.isActive;
+			bBrakes[i][1] = p->physics->brakes.spring.shutOff;
 			bDoors[i][1] = p->physics->Doors.instances[VehicleSide::left].position > 0.f;
 			bDoors[i][2] = p->physics->Doors.instances[VehicleSide::right].position > 0.f;
 			bDoors[i][3] = p->physics->Doors.instances[VehicleSide::left].step_position > 0.f;
@@ -962,8 +962,8 @@ void TTrain::updateTrainLamps()
 	btLampkaBrakeProfileG.Turn(TestFlag(occupied->BrakeDelayFlag, bdelay_G));
 	btLampkaBrakeProfileP.Turn(TestFlag(occupied->BrakeDelayFlag, bdelay_P));
 	btLampkaBrakeProfileR.Turn(TestFlag(occupied->BrakeDelayFlag, bdelay_R));
-	btLampkaSpringBrakeActive.Turn(occupied->SpringBrake.IsActive);
-	btLampkaSpringBrakeInactive.Turn(!occupied->SpringBrake.IsActive);
+	btLampkaSpringBrakeActive.Turn(occupied->brakes.spring.isActive);
+	btLampkaSpringBrakeInactive.Turn(!occupied->brakes.spring.isActive);
 	// light indicators
 	// NOTE: sides are hardcoded to deal with setups where single cab is equipped with all indicators
 	btLampkaUpperLight.Turn((occupied->iLights[VehicleEnd::front] & light::headlight_upper) != 0);

@@ -182,7 +182,7 @@ std::vector<channel> parameters() {
 	    {"ScndCtrlPosNo", [](auto const &M) { return M.ScndCtrlPosNo; }},
 	    {"LightsPosNo", [](auto const &M) { return M.LightsPosNo; }},
 	    {"MBrake", [](auto const &M) { return M.MBrake ? 1.0 : 0.0; }},
-	    {"StopBrakeDecc", [](auto const &M) { return M.StopBrakeDecc; }},
+	    {"StopBrakeDecc", [](auto const &M) { return M.brakes.holding.deceleration; }},
 	    {"BrakeDelays", [](auto const &M) { return M.BrakeDelays; }},
 	    {"BrakeOpModes", [](auto const &M) { return M.BrakeOpModes; }},
 	    {"Imin", [](auto const &M) { return M.Imin; }},

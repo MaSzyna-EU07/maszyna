@@ -202,7 +202,7 @@ bool physics::Vehicle::PulleeModeSwitch(bool const State)
 	if (PulleeMode)
 	{
 		DecManualBrakeLevel(ManualBrakePosNo);
-		SpringBrake.Activate = false;
+		brakes.spring.activate = false;
 		SecuritySystem.set_enabled(false);
 		Battery = false;
 	}

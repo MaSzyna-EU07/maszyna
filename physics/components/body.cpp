@@ -501,11 +501,11 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 	UpdateBatteryVoltage(Deltatime);
 	UpdateScndPipePressure(Deltatime); // druga rurka, youBy
 
-	if ((DCEMUED_CC & 1) != 0 && Couplers[VehicleEnd::front].CouplingFlag.HasAny(Coupling::control))
+	if ((brakes.emuDynamic.checkedCoupler & 1) != 0 && Couplers[VehicleEnd::front].CouplingFlag.HasAny(Coupling::control))
 	{
 		DynamicBrakeEMUStatus &= Couplers[VehicleEnd::front].Connected->DynamicBrakeEMUStatus;
 	}
-	if ((DCEMUED_CC & 2) != 0 && Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::control))
+	if ((brakes.emuDynamic.checkedCoupler & 2) != 0 && Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::control))
 	{
 		DynamicBrakeEMUStatus &= Couplers[VehicleEnd::rear].Connected->DynamicBrakeEMUStatus;
 	}
@@ -1019,8 +1019,8 @@ double physics::Vehicle::BrakeForce(TTrackParam const & /*Track*/)
 	}
 
 	// the spring brake of a vehicle prepared for hauling (PulleeMode) is released by hand: no force, whatever its cylinder has
-	if (SpringBrake.IsReady && false == PulleeMode)
-		K += std::max(0.0, SpringBrake.MinForcePressure - SpringBrake.Cylinder->P()) * SpringBrake.MaxBrakeForce;
+	if (brakes.spring.isReady && false == PulleeMode)
+		K += std::max(0.0, brakes.spring.minForcePressure - brakes.spring.cylinder->P()) * brakes.spring.maxForce;
 
 	u = (BrakePress * P2FTrans - BrakeCylSpring) * BrakeCylMult[0] - BrakeSlckAdj;
 	if (u * BrakeRigEff > Ntotal) // histereza na nacisku klockow
@@ -1273,7 +1273,7 @@ bool physics::Vehicle::brakes_changed_asleep() const
 	if (PhysicActivation)
 		return false;
 	constexpr double pressure_change{0.05}; // [bar]
-	return std::abs(BrakePress - sleep_brakes.cylinder) > pressure_change || std::abs(SpringBrake.SBP - sleep_brakes.spring) > pressure_change ||
+	return std::abs(BrakePress - sleep_brakes.cylinder) > pressure_change || std::abs(brakes.spring.pressure - sleep_brakes.spring) > pressure_change ||
 	       ManualBrakePos != sleep_brakes.manual || std::abs(LocalBrakePosA - sleep_brakes.local) > 0.01;
 }
 
@@ -1296,7 +1296,7 @@ bool physics::Vehicle::switch_physics(bool const State, wake_cause const Cause) 
 	else
 	{
 		// what the brake force of the last step came from, which it keeps while asleep (brakes_changed_asleep())
-		sleep_brakes = {BrakePress, SpringBrake.SBP, ManualBrakePos, LocalBrakePosA};
+		sleep_brakes = {BrakePress, brakes.spring.pressure, ManualBrakePos, LocalBrakePosA};
 	}
 
 	return true;

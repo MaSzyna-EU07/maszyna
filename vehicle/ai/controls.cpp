@@ -231,7 +231,7 @@ bool TController::IncBrake()
             }
             else if( occupied->Handle->TimeEP == false ) {
                 auto const initialbrakeposition { occupied->fBrakeCtrlPos };
-                auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], occupied->MED_amax ) };
+                auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], occupied->brakes.blending.maxDeceleration ) };
                 occupied->BrakeLevelSet(
                     std::lerp(
                         occupied->Handle->GetPos( bh_EPR ),
@@ -268,7 +268,7 @@ bool TController::IncBrakeEIM()
 	switch (occupied->EIMCtrlType)
 	{
         case 0: {
-            if( occupied->MED_amax != 9.81 ) {
+            if( occupied->brakes.blending.maxDeceleration != 9.81 ) {
                 auto const maxpos{occupied->EIMCtrlEmergency ? 0.9 : 1.0 };
                 auto const brakelimit{ -2.2 * AccDesired / fMedAmax - 1.0}; //additional limit when hinted is too low
 				auto const brakehinted{ -1.0 * occupied->AIHintLocalBrakeAccFactor * AccDesired / fMedAmax }; //preffered by AI
@@ -393,7 +393,7 @@ bool TController::DecBrake() {
             }
             else if( occupied->Handle->TimeEP == false ) {
                 auto const initialbrakeposition { occupied->fBrakeCtrlPos };
-                auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], occupied->MED_amax ) };
+                auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], occupied->brakes.blending.maxDeceleration ) };
                 occupied->BrakeLevelSet(
                     std::lerp(
                         occupied->Handle->GetPos( bh_EPR ),
@@ -453,9 +453,9 @@ bool TController::DecBrakeEIM()
 	switch (occupied->EIMCtrlType)
 	{
         case 0: {
-            if( occupied->MED_amax != 9.81 ) {
+            if( occupied->brakes.blending.maxDeceleration != 9.81 ) {
                 auto const desiredacceleration { ( occupied->Vel > EU07_AI_NOMOVEMENT ? AccDesired : std::max( 0.0, AccDesired ) ) };
-                auto const brakeposition { std::clamp( -1.0 * occupied->AIHintLocalBrakeAccFactor * desiredacceleration / occupied->MED_amax, 0.0, 1.0 ) };
+                auto const brakeposition { std::clamp( -1.0 * occupied->AIHintLocalBrakeAccFactor * desiredacceleration / occupied->brakes.blending.maxDeceleration, 0.0, 1.0 ) };
                 OK = brakeposition != occupied->LocalBrakePosA;
                 occupied->LocalBrakePosA = brakeposition;
             }

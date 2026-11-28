@@ -370,7 +370,7 @@ void TController::increase_tractive_force() {
     if( fActionTime < 0.0 )     { return; } // gdy jest nakaz poczekać z jazdą, to nie ruszać
     if( IsAnyCouplerStretched ) { return; } // train is already stretched past its limits, don't pull even harder
 
-    if( occupied->SpringBrake.Activate ) {
+    if( occupied->brakes.spring.activate ) {
         cue_action( driver_hint::springbrakeoff );
     }
     if( VelDesired > 0.0 // to prevent door shuffle on stop
@@ -474,7 +474,7 @@ void TController::control_braking_force() {
             fAccGravity < 0.025 ? // HACK: when going downhill be more responsive to desired deceleration
                 fAccThreshold :
                 std::max( -0.2, fAccThreshold ) ) };
-		auto const AccMax{ std::min(fBrake_a0[0] + 12 * fBrake_a1[0], occupied->MED_amax) };
+		auto const AccMax{ std::min(fBrake_a0[0] + 12 * fBrake_a1[0], occupied->brakes.blending.maxDeceleration) };
 		auto const accmargin = AccMax > 1.1 * AccDesired && fAccGravity < 0.025 ?
 							0.05 : 0.0;
         if( ( AccDesired < accthreshold // jeśli hamować - u góry ustawia się hamowanie na fAccThreshold

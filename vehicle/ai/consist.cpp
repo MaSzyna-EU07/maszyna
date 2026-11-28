@@ -57,7 +57,7 @@ void TController::Activation()
 /*
         auto const initiallocalbrakelevel { occupied->LocalBrakePosA };
 */
-        auto const initialspringbrakestate { occupied->SpringBrake.Activate };
+        auto const initialspringbrakestate { occupied->brakes.spring.activate };
         // switch off tempomat
         SpeedCntrl( 0.0 );
         mvControlling->DecScndCtrl( 2 );
@@ -170,7 +170,7 @@ void TController::AutoRewident()
         }
         // potentially release manual brake
         d->physics->DecManualBrakeLevel( ManualBrakePosNo );
-        d->physics->SpringBrake.Activate = false;
+        d->physics->brakes.spring.activate = false;
     }
     BrakeReinspectionPending = reinspect;
     //ustawianie trybu pracy zadajnika hamulca, wystarczy raz po inicjalizacji AI
@@ -723,7 +723,7 @@ TController::determine_consist_state() {
     while (p)
     { // sprawdzenie odhamowania wszystkich połączonych pojazdów
         auto *vehicle { p->physics };
-        auto const bp { std::max( 0.0, vehicle->BrakePress - ( vehicle->SpeedCtrlUnit.Parking ? vehicle->MaxBrakePress[ 0 ] * vehicle->StopBrakeDecc : 0.0 ) ) };
+        auto const bp { std::max( 0.0, vehicle->BrakePress - ( vehicle->SpeedCtrlUnit.Parking ? vehicle->MaxBrakePress[ 0 ] * vehicle->brakes.holding.deceleration : 0.0 ) ) };
         momentum += vehicle->TotalMass * vehicle->V * ( p->DirectionGet() == iDirection ? 1 : -1 );
         mostapplied = std::max( bp, mostapplied );
         if( ( vehicle->BrakeSystem != TBrakeSystem::Individual )

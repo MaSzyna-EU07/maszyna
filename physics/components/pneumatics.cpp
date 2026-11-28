@@ -248,11 +248,11 @@ bool physics::Vehicle::SpringBrakeActivate(bool State)
 {
 	if (Power24vIsAvailable || Power110vIsAvailable)
 	{
-		SendCtrlToNext(VehicleCommand::springBrakeActivate, int(State), CabActive, CouplingSet::FromBits(SpringBrake.MultiTractionCoupler));
+		SendCtrlToNext(VehicleCommand::springBrakeActivate, int(State), CabActive, CouplingSet::FromBits(brakes.spring.controlCouplings));
 
-		if (SpringBrake.Activate != State)
+		if (brakes.spring.activate != State)
 		{
-			SpringBrake.Activate = State;
+			brakes.spring.activate = State;
 			wake_for_brake();
 			return true;
 		}
@@ -266,9 +266,9 @@ bool physics::Vehicle::SpringBrakeActivate(bool State)
 // *************************************************************************************************
 bool physics::Vehicle::SpringBrakeShutOff(bool State)
 {
-	if (SpringBrake.ShuttOff != State)
+	if (brakes.spring.shutOff != State)
 	{
-		SpringBrake.ShuttOff = State;
+		brakes.spring.shutOff = State;
 		return true;
 	}
 	else
@@ -281,9 +281,9 @@ bool physics::Vehicle::SpringBrakeShutOff(bool State)
 // *************************************************************************************************
 bool physics::Vehicle::SpringBrakeRelease()
 {
-	if (SpringBrake.IsReady && SpringBrake.Cylinder->P() < SpringBrake.MinForcePressure)
+	if (brakes.spring.isReady && brakes.spring.cylinder->P() < brakes.spring.minForcePressure)
 	{
-		SpringBrake.IsReady = false;
+		brakes.spring.isReady = false;
 		wake_for_brake();
 		return true;
 	}
@@ -988,7 +988,7 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 		}
 		if (SpeedCtrlUnit.Parking)
 		{
-			lbpa = std::max(lbpa, StopBrakeDecc);
+			lbpa = std::max(lbpa, brakes.holding.deceleration);
 		}
 		dpLocalValve = LocHandle->GetPF(PulleeMode ? 0.0 : std::max(lbpa, LocalBrakePosAEIM), Hamulec->GetBCP(), ScndPipePress, dt, 0);
 	}
@@ -1097,7 +1097,7 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 	// a vehicle prepared for hauling (PulleeMode) vents it for nothing of its own, only for the alarm chain,
 	// which a train parting sets too
 	auto const ownemergency{RadioStopFlag || (EIMCtrlEmergency && LocalBrakePosA >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() ||
-	                        (SpringBrakeDriveEmergencyVel >= 0 && Vel > SpringBrakeDriveEmergencyVel && SpringBrake.IsActive) ||
+	                        (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
 	                        (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
 	if (AlarmChainFlag || (ownemergency && false == PulleeMode))
 	{
@@ -1229,9 +1229,9 @@ void physics::Vehicle::UpdateEPBrake()
 	DynamicBrakeEMUStatus = EpForce > 0.001 ? Power110vIsAvailable : true;
 
 	double temp1 = EpForce;
-	if (DCEMUED_EP_max_Vel > 0.001 && Vel > DCEMUED_EP_max_Vel && DynamicBrakeEMUStatus)
+	if (brakes.emuDynamic.epMaxSpeed > 0.001 && Vel > brakes.emuDynamic.epMaxSpeed && DynamicBrakeEMUStatus)
 		temp1 = 0;
-	if (DCEMUED_EP_min_Im > 0.001 && abs(Im) > DCEMUED_EP_min_Im && DynamicBrakeEMUStatus)
+	if (brakes.emuDynamic.epMinCurrent > 0.001 && abs(Im) > brakes.emuDynamic.epMinCurrent && DynamicBrakeEMUStatus)
 		temp1 = 0;
 	Hamulec->SetEPS(temp1);
 	TUHEX_StageActual = static_cast<int>(EpForce);
@@ -1283,28 +1283,28 @@ void physics::Vehicle::UpdateScndPipePressure(double dt)
 // *************************************************************************************************
 void physics::Vehicle::UpdateSpringBrake(double /*dt*/)
 {
-	double BP = SpringBrake.PNBrakeConnection ? BrakePress : 0;
-	double MSP = SpringBrake.ShuttOff ? 0 : SpringBrake.MaxSetPressure;
-	if (!SpringBrake.Activate)
+	double BP = brakes.spring.pneumaticConnection ? BrakePress : 0;
+	double MSP = brakes.spring.shutOff ? 0 : brakes.spring.maxSetPressure;
+	if (!brakes.spring.activate)
 	{
 		double desired_press = std::min(std::max(MSP, BP), Pipe2->P());
-		double dv = PF(desired_press, SpringBrake.SBP, SpringBrake.ValveOffArea);
-		SpringBrake.Cylinder->Flow(-dv);
+		double dv = PF(desired_press, brakes.spring.pressure, brakes.spring.valveOffArea);
+		brakes.spring.cylinder->Flow(-dv);
 		Pipe2->Flow(std::max(dv, 0.0));
 	}
 	else
 	{
-		double dv = PF(BP, SpringBrake.SBP, SpringBrake.ValveOnArea);
-		SpringBrake.Cylinder->Flow(-dv);
+		double dv = PF(BP, brakes.spring.pressure, brakes.spring.valveOnArea);
+		brakes.spring.cylinder->Flow(-dv);
 	}
-	if (SpringBrake.SBP > SpringBrake.ResetPressure)
-		SpringBrake.IsReady = true;
+	if (brakes.spring.pressure > brakes.spring.resetPressure)
+		brakes.spring.isReady = true;
 
-	SpringBrake.IsActive = SpringBrake.SBP < (SpringBrake.IsActive ? SpringBrake.PressureOff : SpringBrake.PressureOn);
+	brakes.spring.isActive = brakes.spring.pressure < (brakes.spring.isActive ? brakes.spring.pressureOff : brakes.spring.pressureOn);
 
-	SpringBrake.Release = false;
-	SpringBrake.Cylinder->Act();
-	SpringBrake.SBP = SpringBrake.Cylinder->P();
+	brakes.spring.release = false;
+	brakes.spring.cylinder->Act();
+	brakes.spring.pressure = brakes.spring.cylinder->P();
 }
 namespace
 {
@@ -1611,11 +1611,11 @@ bool physics::Vehicle::UpdateStopBrakeRelease(double const Demand, double const 
 {
 	if (Demand <= 0.0)
 	{
-		StopBrakeReleaseTimer = 0.0;
+		brakes.holding.releaseTimer = 0.0;
 		return false;
 	}
 	// the step the demand rises above 0 is time 0 of it, so without the delay the brake lets go at once, as it always did
-	auto const released{StopBrakeReleaseTimer >= StopBrakeReleaseDelay};
-	StopBrakeReleaseTimer += Dt;
+	auto const released{brakes.holding.releaseTimer >= brakes.holding.releaseDelay};
+	brakes.holding.releaseTimer += Dt;
 	return released;
 }

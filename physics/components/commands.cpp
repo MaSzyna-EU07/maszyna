@@ -275,9 +275,9 @@ bool physics::Vehicle::RunBrakeCommand(VehicleCommand const Command, double CVal
 		if (CValue1 < 0.001)
 			DynamicBrakeEMUStatus = true;
 		double temp1 = CValue1;
-		if (DCEMUED_EP_max_Vel > 0.001 && Vel > DCEMUED_EP_max_Vel && DynamicBrakeEMUStatus)
+		if (brakes.emuDynamic.epMaxSpeed > 0.001 && Vel > brakes.emuDynamic.epMaxSpeed && DynamicBrakeEMUStatus)
 			temp1 = 0;
-		if (DCEMUED_EP_min_Im > 0.001 && abs(Im) > DCEMUED_EP_min_Im && DynamicBrakeEMUStatus)
+		if (brakes.emuDynamic.epMinCurrent > 0.001 && abs(Im) > brakes.emuDynamic.epMinCurrent && DynamicBrakeEMUStatus)
 			temp1 = 0;
 		Hamulec->SetEPS(temp1);
 		TUHEX_StageActual = static_cast<int>(CValue1);
@@ -327,7 +327,7 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 	{
 		if (Power24vIsAvailable || Power110vIsAvailable)
 		{
-			SpringBrake.Activate = CValue1 > 0;
+			brakes.spring.activate = CValue1 > 0;
 			OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 		}
 		else

@@ -883,12 +883,12 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	extract_value(AutomaticCabActivation, "AutomaticCabActivation", line, "");
 	extract_value(InactiveCabFlag, "InactiveCabFlag", line, "");
 
-	extract_value(StopBrakeDecc, "SBD", line, "");
-	extract_value(StopBrakeReleaseDelay, "SBDReleaseDelay", line, ""); // the holding brake waits for the power demand this long, s
-	extract_value(ReleaseParkingBySpringBrake, "ReleaseParkingBySpringBrake", line, "");
-	extract_value(ReleaseParkingBySpringBrakeWhenDoorIsOpen, "ReleaseParkingBySpringBrakeWhenDoorIsOpen", line, "");
-	extract_value(SpringBrakeCutsOffDrive, "SpringBrakeCutsOffDrive", line, "");
-	extract_value(SpringBrakeDriveEmergencyVel, "SpringBrakeDriveEmergencyVel", line, "");
+	extract_value(brakes.holding.deceleration, "SBD", line, "");
+	extract_value(brakes.holding.releaseDelay, "SBDReleaseDelay", line, ""); // the holding brake waits for the power demand this long, s
+	extract_value(brakes.spring.releasesParking, "ReleaseParkingBySpringBrake", line, "");
+	extract_value(brakes.spring.releasesParkingWithDoorOpen, "ReleaseParkingBySpringBrakeWhenDoorIsOpen", line, "");
+	extract_value(brakes.spring.cutsOffDrive, "SpringBrakeCutsOffDrive", line, "");
+	extract_value(brakes.spring.driveEmergencySpeed, "SpringBrakeDriveEmergencyVel", line, "");
 
 	extract_value(HideDirStatusWhenMoving, "HideDirStatusWhenMoving", line, "");
 	extract_value(HideDirStatusSpeed, "HideDirStatusSpeed", line, "");
@@ -1020,25 +1020,25 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 void physics::Vehicle::LoadFIZ_Blending(std::string const &line)
 {
 
-	extract_value(MED_Vmax, "MED_Vmax", line, std::to_string(Vmax));
-	extract_value(MED_Vmin, "MED_Vmin", line, "0");
-	extract_value(MED_Vref, "MED_Vref", line, std::to_string(Vmax));
-	extract_value(MED_amax, "MED_amax", line, "9.81");
-	extract_value(MED_EPVC, "MED_EPVC", line, "");
-	extract_value(MED_Ncor, "MED_Ncor", line, "");
-	extract_value(MED_MinBrakeReqED, "MED_MinBrakeReqED", line, "");
-	extract_value(MED_FrED_factor, "MED_FrEDFactor", line, "");
-	extract_value(MED_ED_Delay1, "MED_FirstDelayED", line, "");
-	extract_value(MED_ED_Delay2, "MED_ScndDelayED", line, "");
+	extract_value(brakes.blending.maxSpeed, "MED_Vmax", line, std::to_string(Vmax));
+	extract_value(brakes.blending.minSpeed, "MED_Vmin", line, "0");
+	extract_value(brakes.blending.referenceSpeed, "MED_Vref", line, std::to_string(Vmax));
+	extract_value(brakes.blending.maxDeceleration, "MED_amax", line, "9.81");
+	extract_value(brakes.blending.epCorrection, "MED_EPVC", line, "");
+	extract_value(brakes.blending.loadCorrection, "MED_Ncor", line, "");
+	extract_value(brakes.blending.minEdDemand, "MED_MinBrakeReqED", line, "");
+	extract_value(brakes.blending.edForceFactor, "MED_FrEDFactor", line, "");
+	extract_value(brakes.blending.edFirstDelay, "MED_FirstDelayED", line, "");
+	extract_value(brakes.blending.edNextDelay, "MED_ScndDelayED", line, "");
 }
 
 void physics::Vehicle::LoadFIZ_DCEMUED(std::string const &line)
 {
 
-	extract_value(DCEMUED_CC, "CouplerCheck", line, "0");
-	extract_value(DCEMUED_EP_max_Vel, "EP_max_Vel", line, "0");
-	extract_value(DCEMUED_EP_min_Im, "EP_min_Im", line, "0");
-	extract_value(DCEMUED_EP_delay, "EP_delay", line, "0");
+	extract_value(brakes.emuDynamic.checkedCoupler, "CouplerCheck", line, "0");
+	extract_value(brakes.emuDynamic.epMaxSpeed, "EP_max_Vel", line, "0");
+	extract_value(brakes.emuDynamic.epMinCurrent, "EP_min_Im", line, "0");
+	extract_value(brakes.emuDynamic.epDelay, "EP_delay", line, "0");
 }
 
 void physics::Vehicle::LoadFIZ_SpringBrake(std::string const &line)
@@ -1046,23 +1046,23 @@ void physics::Vehicle::LoadFIZ_SpringBrake(std::string const &line)
 
 	double vol{1.0};
 	extract_value(vol, "Volume", line, "1");
-	if (!SpringBrake.Cylinder)
-		SpringBrake.Cylinder = std::make_shared<TReservoir>();
-	SpringBrake.Cylinder->CreateCap(vol);
-	extract_value(SpringBrake.MaxBrakeForce, "MBF", line, "");
-	extract_value(SpringBrake.MaxSetPressure, "MaxSP", line, "");
-	extract_value(SpringBrake.ResetPressure, "ResetP", line, "");
-	extract_value(SpringBrake.MinForcePressure, "MinFP", line, "");
-	extract_value(SpringBrake.PressureOff, "PressOff", line, "");
-	extract_value(SpringBrake.PressureOn, "PressOn", line, "");
-	extract_value(SpringBrake.ValveOffArea, "ValveOnArea", line, "");
-	extract_value(SpringBrake.ValveOnArea, "ValveOffArea", line, "");
-	extract_value(SpringBrake.ValvePNBrakeArea, "ValvePNBArea", line, "");
-	SpringBrake.PNBrakeConnection = SpringBrake.ValvePNBrakeArea > 0;
-	extract_value(SpringBrake.MultiTractionCoupler, "MTC", line, "");
-	SpringBrake.ShuttOff = false;
-	SpringBrake.Activate = false;
-	SpringBrake.IsReady = true;
+	if (!brakes.spring.cylinder)
+		brakes.spring.cylinder = std::make_shared<TReservoir>();
+	brakes.spring.cylinder->CreateCap(vol);
+	extract_value(brakes.spring.maxForce, "MBF", line, "");
+	extract_value(brakes.spring.maxSetPressure, "MaxSP", line, "");
+	extract_value(brakes.spring.resetPressure, "ResetP", line, "");
+	extract_value(brakes.spring.minForcePressure, "MinFP", line, "");
+	extract_value(brakes.spring.pressureOff, "PressOff", line, "");
+	extract_value(brakes.spring.pressureOn, "PressOn", line, "");
+	extract_value(brakes.spring.valveOffArea, "ValveOnArea", line, "");
+	extract_value(brakes.spring.valveOnArea, "ValveOffArea", line, "");
+	extract_value(brakes.spring.valvePneumaticArea, "ValvePNBArea", line, "");
+	brakes.spring.pneumaticConnection = brakes.spring.valvePneumaticArea > 0;
+	extract_value(brakes.spring.controlCouplings, "MTC", line, "");
+	brakes.spring.shutOff = false;
+	brakes.spring.activate = false;
+	brakes.spring.isReady = true;
 }
 
 void physics::Vehicle::LoadFIZ_Light(std::string const &line)

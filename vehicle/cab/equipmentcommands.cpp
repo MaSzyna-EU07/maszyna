@@ -209,7 +209,7 @@ void TTrain::OnCommand_springbraketoggle(TTrain *Train, command_data const &Comm
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->occupied->SpringBrake.Activate)
+		if (false == Train->occupied->brakes.spring.activate)
 		{
 			// turn on
 			OnCommand_springbrakeenable(Train, Command);
@@ -270,7 +270,7 @@ void TTrain::OnCommand_springbrakeshutofftoggle(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->occupied->SpringBrake.ShuttOff)
+		if (false == Train->occupied->brakes.spring.shutOff)
 		{
 			// turn on
 			OnCommand_springbrakeshutoffenable(Train, Command);

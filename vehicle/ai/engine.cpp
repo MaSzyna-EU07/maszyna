@@ -198,7 +198,7 @@ bool TController::PrepareEngine()
             }
             // sync spring brake state across consist
             cue_action(
-                occupied->SpringBrake.Activate ?
+                occupied->brakes.spring.activate ?
                     driver_hint::springbrakeon :
                     driver_hint::springbrakeoff );
         }

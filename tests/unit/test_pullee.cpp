@@ -148,11 +148,11 @@ TEST_CASE("pullee: the spring brake of a dead locomotive without air stops the t
 			test::reseed_random();
 			hauled_train train{definition::fiz(path), 60.0, pullee};
 			auto const &hauled{train.hauled.physics()};
-			REQUIRE(hauled.SpringBrake.MaxBrakeForce > 0.0);
+			REQUIRE(hauled.brakes.spring.maxForce > 0.0);
 			drain_feed_air(train.hauled.physics());
 			train.run(60.0);
 			// no air came from anywhere: the cylinder of the spring brake is empty either way
-			REQUIRE(hauled.SpringBrake.SBP < 0.1);
+			REQUIRE(hauled.brakes.spring.pressure < 0.1);
 			if (pullee) {
 				CHECK(hauled.Fb < 1.0);
 				CHECK(train.hauled.speed() > 45.0);
@@ -174,13 +174,13 @@ TEST_CASE("pullee: a dead EU47 starts to drag once its main reservoir has leaked
 		auto &hauled{train.hauled.physics()};
 		// what the driver of the train does on its inspection, TController::AutoRewident()
 		hauled.DecManualBrakeLevel(ManualBrakePosNo);
-		hauled.SpringBrake.Activate = false;
+		hauled.brakes.spring.activate = false;
 		train.run(180.0);
 		// charged and released: nothing holds it yet
 		CHECK(hauled.BrakePress < 0.1);
 		CHECK(hauled.Fb < 1.0);
 		train.run(1020.0); // 20 minutes since the start
-		CHECK(hauled.ScndPipePress < hauled.SpringBrake.MinForcePressure);
+		CHECK(hauled.ScndPipePress < hauled.brakes.spring.minForcePressure);
 		if (pullee) {
 			CHECK(hauled.Fb < 1.0);
 		}
@@ -229,11 +229,11 @@ TEST_CASE("pullee: the spring brake of an Impuls prepared for hauling doesn't ca
 		hauled_train train{impuls, 60.0, pullee};
 		auto const &hauled{train.hauled.physics()};
 		REQUIRE(hauled.InactiveCabFlag == 0);
-		REQUIRE(hauled.SpringBrakeDriveEmergencyVel == doctest::Approx(2.0));
+		REQUIRE(hauled.brakes.spring.driveEmergencySpeed == doctest::Approx(2.0));
 		drain_feed_air(train.hauled.physics());
 		train.run(10.0);
 		REQUIRE(hauled.Vel > 2.0);
-		REQUIRE(hauled.SpringBrake.IsActive);
+		REQUIRE(hauled.brakes.spring.isActive);
 		if (pullee) {
 			CHECK(hauled.EmergencyValveFlow == 0.0);
 			CHECK(hauled.BrakePress < 0.1);
@@ -319,11 +319,11 @@ TEST_CASE("pullee: the local brake of a vehicle prepared for hauling stays relea
 TEST_CASE("pullee: entering the mode lets go of the hand brake and the spring brake switch, and switches the battery off") {
 	SUBCASE("a locomotive standing braked, its spring brake switched on") {
 		vehicle vectron{definition::fiz("vectron_v1/wariant_7w")};
-		REQUIRE(vectron->SpringBrake.Activate);
+		REQUIRE(vectron->brakes.spring.activate);
 		REQUIRE_FALSE(vectron->PulleeMode);
 		CHECK(vectron->PulleeModeSwitch(true));
 		CHECK(vectron->PulleeMode);
-		CHECK_FALSE(vectron->SpringBrake.Activate);
+		CHECK_FALSE(vectron->brakes.spring.activate);
 		// already in it
 		CHECK_FALSE(vectron->PulleeModeSwitch(true));
 	}
@@ -438,7 +438,7 @@ TEST_CASE("pullee: every real vehicle standing braked releases once prepared for
 		hauled_train train{definition::fiz(path), 0.0, true};
 		auto const &hauled{train.hauled.physics()};
 		CHECK(hauled.ManualBrakePos == 0);
-		CHECK_FALSE(hauled.SpringBrake.Activate);
+		CHECK_FALSE(hauled.brakes.spring.activate);
 		CHECK_FALSE(hauled.Battery);
 		train.run(180.0);
 		CHECK(hauled.EmergencyValveFlow == 0.0);
