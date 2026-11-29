@@ -9,7 +9,7 @@
 #include "real_vehicles.h"
 #include "scenario.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 
 using test::definition;
 using test::vehicle;
@@ -24,7 +24,7 @@ TEST_CASE("traction: every real powered vehicle started up, driven to full power
 		CAPTURE(path);
 		test::reseed_random();
 		vehicle real{definition::fiz(path), 0.0, "test", 1};
-		if (false == test::is_powered(real.mover())) {
+		if (false == test::is_powered(real.physics())) {
 			continue;
 		}
 		using namespace test::channels;
@@ -33,9 +33,9 @@ TEST_CASE("traction: every real powered vehicle started up, driven to full power
 		test::drive_cycle(test::driving(real), test::track{0.15, 0.0, test::catenary_3kv}, trace);
 		// every vehicle getting its line breaker closed runs off and is braked to a stop. the SM31 and the TEM2
 		// barely move (COVERAGE.md); the cars of a unit taking their power from another car don't start alone
-		if (real->Mains) {
+		if (real->lineBreaker.IsClosed()) {
 			auto const crawls{path == "sm31_v1/411d" || path == "tem2_v2/tem2a"};
-			CHECK((real->DistCounter > 0.2 /* km */) != crawls);
+			CHECK((real->DistCounter() > 0.2 /* km */) != crawls);
 			// but the road vehicle, which a minute of full service only slows down
 			CHECK((real->Vel < 0.5) != (path == "road/man/nl293"));
 		}
@@ -51,7 +51,7 @@ using namespace test::channels;
 void stop(scenario &Scenario) {
 	Scenario.notch_back(0);
 	Scenario.act("brake");
-	Scenario.cab().BrakeLevelSet(Scenario.cab().Handle->GetPos(bh_FB));
+	Scenario.cab().BrakeLevelSet(Scenario.cab().brakes.driverValve->GetPos(bh_FB));
 	Scenario.wait(60.0);
 }
 
@@ -72,11 +72,11 @@ TEST_CASE("traction: the line breaker opened by the catenary lost, and by too hi
 		scenario.get_going();
 		auto &controlling{scenario.driver().controlling};
 		scenario.full_power(10.0);
-		REQUIRE(controlling.Mains);
+		REQUIRE(controlling.lineBreaker.IsClosed());
 		scenario.act("catenary lost");
 		scenario.line().voltage = 0.0;
 		scenario.wait(5.0);
-		CHECK_FALSE(controlling.Mains);
+		CHECK_FALSE(controlling.lineBreaker.IsClosed());
 		CHECK(controlling.Im == doctest::Approx(0.0));
 		scenario.act("catenary back");
 		scenario.line().voltage = test::catenary_3kv;
@@ -86,7 +86,7 @@ TEST_CASE("traction: the line breaker opened by the catenary lost, and by too hi
 		scenario.act("overvoltage");
 		scenario.line().voltage = controlling.EnginePowerSource.CollectorParameters.MaxV + 300.0;
 		scenario.wait(5.0);
-		CHECK(controlling.Mains == (controlling.EngineType == TEngineType::ElectricSeriesMotor && false == controlling.EnginePowerSource.CollectorParameters.OVP));
+		CHECK(controlling.lineBreaker.IsClosed() == (controlling.EngineType == TEngineType::ElectricSeriesMotor && false == controlling.EnginePowerSource.CollectorParameters.OVP));
 		scenario.line().voltage = test::catenary_3kv;
 		stop(scenario);
 		scenario.check();
@@ -104,11 +104,11 @@ TEST_CASE("traction: the ET42 at the high current setting, its halves in series,
 		CHECK(et42.CurrentSwitch(high) == high);
 		// the relay takes the setting at the next step, with the controller at zero
 		scenario.get_going();
-		CHECK((et42.Imax == et42.ImaxHi) == high);
+		CHECK((et42.Imax == et42.ImaxHi()) == high);
 		scenario.full_power(60.0);
 		// at the high current setting the controller stops at the last series position: the halves' motors stay
 		// in series, at half the voltage each, for a heavy start, and the train crawls
-		CHECK((et42.RList[et42.MainCtrlPos].Bn > 1) != high);
+		CHECK((et42.RList[et42.MainCtrlPos()].Bn > 1) != high);
 		CHECK(et42.Vel > (high ? 30.0 : 90.0));
 		CHECK(et42.Vel < (high ? 50.0 : 110.0));
 		scenario.act("controller to zero");
@@ -154,14 +154,14 @@ TEST_CASE("traction: the field shunting relays of the diesel-electric locomotive
 		CHECK(controlling.RelayType == relaytype);
 		scenario.get_going();
 		scenario.full_power(120.0);
-		CHECK(controlling.ScndCtrlPos == controlling.ScndCtrlPosNo);
+		CHECK(controlling.ScndCtrlPos() == controlling.ScndCtrlPosNo());
 		auto expected{shunting.begin()};
 		for (auto const position : {11, 10, 7, 3}) {
 			CAPTURE(position);
 			scenario.act(std::format("notch back to {}", position));
 			scenario.notch_back(position);
 			scenario.wait(15.0);
-			CHECK(controlling.ScndCtrlPos == *expected++);
+			CHECK(controlling.ScndCtrlPos() == *expected++);
 		}
 		stop(scenario);
 		scenario.check();
@@ -183,11 +183,11 @@ TEST_CASE("traction: the stages of the EW58's electrodynamic brake, set by the p
 		ew58.BrakeLevelSet(position);
 		scenario.wait(6.0);
 		CHECK(ew58.TUHEX_StageActual == stage);
-		CHECK(ew58.DynamicBrakeFlag);
+		CHECK(ew58.brakes.electrodynamic.on);
 		CHECK(ew58.Im < 0.0);
 	}
 	scenario.act("release");
-	ew58.BrakeLevelSet(ew58.Handle->GetPos(bh_RP));
+	ew58.BrakeLevelSet(ew58.brakes.driverValve->GetPos(bh_RP));
 	scenario.wait(10.0);
 	CHECK(ew58.TUHEX_StageActual == 0);
 	scenario.check();
@@ -201,8 +201,8 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 	scenario.get_going();
 	// the second controller of the EU47 sets the speed to hold (SpeedCtrlType=Time): position 2 keeps the speed
 	// set, 3 raises it by 10 km/h every SpeedCtrlDelay, 4 sets the top speed, 1 lowers it, 0 drops it
-	REQUIRE(eu47.ScndCtrlPosNo == 4);
-	REQUIRE(eu47.SpeedCtrlTypeTime);
+	REQUIRE(eu47.ScndCtrlPosNo() == 4);
+	REQUIRE(eu47.SpeedCtrlTypeTime());
 	scenario.full_power(0.0);
 	scenario.act("speed up");
 	for (int i = 0; i < 3; ++i) {
@@ -227,7 +227,7 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 	scenario.act("top speed");
 	eu47.IncScndCtrl(2);
 	scenario.wait(5.0);
-	CHECK(eu47.SpeedCtrlValue == doctest::Approx(eu47.Vmax));
+	CHECK(eu47.SpeedCtrlValue == doctest::Approx(eu47.Vmax()));
 	scenario.act("speed control off");
 	while (eu47.DecScndCtrl(1)) {
 		// down to zero
@@ -240,9 +240,9 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 	scenario.act("local brake");
 	eu47.IncLocalBrakeLevel(LocalBrakePosNo);
 	scenario.wait(5.0);
-	CHECK(eu47.DynamicBrakeFlag);
+	CHECK(eu47.brakes.electrodynamic.on);
 	CHECK(eu47.Im == doctest::Approx(0.0));
-	CHECK(eu47.BrakePress > 2.0);
+	CHECK(eu47.brakes.cylinderPressure > 2.0);
 	scenario.act("local brake off");
 	eu47.DecLocalBrakeLevel(LocalBrakePosNo);
 	scenario.wait(10.0);
@@ -252,12 +252,12 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 		CAPTURE(voltage);
 		scenario.line().voltage = voltage;
 		scenario.act(std::format("service brake at {} V", static_cast<int>(voltage)));
-		eu47.BrakeLevelSet(eu47.Handle->GetPos(bh_FB));
+		eu47.BrakeLevelSet(eu47.brakes.driverValve->GetPos(bh_FB));
 		scenario.wait(6.0);
-		CHECK(eu47.DynamicBrakeFlag);
+		CHECK(eu47.brakes.electrodynamic.on);
 		CHECK(eu47.Im < -100.0);
 		CHECK((eu47.Vadd > 1.0) == (voltage > eu47.EnginePowerSource.CollectorParameters.MaxV));
-		eu47.BrakeLevelSet(eu47.Handle->GetPos(bh_RP));
+		eu47.BrakeLevelSet(eu47.brakes.driverValve->GetPos(bh_RP));
 		scenario.wait(6.0);
 	}
 	scenario.line().voltage = test::catenary_3kv;

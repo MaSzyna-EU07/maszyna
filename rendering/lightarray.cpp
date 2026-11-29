@@ -22,8 +22,8 @@ light_array::insert( TDynamicObject const *Owner ) {
 
     // we're only storing lights for locos, which have two sets of lights, front and rear
     // for a more generic role this function would have to be tweaked to add vehicle type-specific light combinations
-    data.emplace_back( Owner, end::front );
-    data.emplace_back( Owner, end::rear );
+    data.emplace_back( Owner, NumberOf( VehicleEnd::front ) );
+    data.emplace_back( Owner, NumberOf( VehicleEnd::rear ) );
 }
 
 void
@@ -38,7 +38,7 @@ light_array::update() {
 
     for( auto &light : data ) {
         // update light parameters to match current data of the owner
-        if( light.index == end::front ) {
+        if( EndOf( light.index ) == VehicleEnd::front ) {
             // front light set
             light.position = light.owner->GetPosition() + ( light.owner->VectorFront() * ( std::max( 0.0, light.owner->GetLength() * 0.5 - 2.0 ) ) );// +( light.owner->VectorUp() * 0.25 );
             light.direction = glm::make_vec3( glm::value_ptr(light.owner->VectorFront()) ); // TODO: It is needed to get value_ptr and then make_vec3?
@@ -51,11 +51,10 @@ light_array::update() {
             light.direction.z = -light.direction.z;
         }
         // determine intensity of this light set
-        if( ( true == light.owner->MoverParameters->Power24vIsAvailable )
-         || ( true == light.owner->MoverParameters->Power110vIsAvailable ) ) {
+        if( true == light.owner->LowVoltagePowered() ) {
             // with power on, the intensity depends on the state of activated switches
             // first we cross-check the list of enabled lights with the lights installed in the vehicle...
-            auto const lights { light.owner->MoverParameters->iLights[ light.index ] & light.owner->LightList( static_cast<end>( light.index ) ) };
+            auto const lights { light.owner->LightsSwitchedOn( static_cast<VehicleEnd>( light.index ) ) & light.owner->LightList( static_cast<VehicleEnd>( light.index ) ) };
             // ...then check their individual state
             light.count = 0
                 + ( ( lights & light::headlight_left  ) ? 1 : 0 )
@@ -66,21 +65,14 @@ light_array::update() {
 
             // set intensity
             if( light.count > 0 ) {
-				bool isEnabled = light.index == end::front ? !light.owner->HeadlightsAoff : !light.owner->HeadlightsBoff;
+				bool isEnabled = EndOf( light.index ) == VehicleEnd::front ? !light.owner->HeadlightsAoff : !light.owner->HeadlightsBoff;
 
 				light.intensity = std::max(0.0f, std::log((float)light.count + 1.0f));
-				if (light.owner->DimHeadlights && !light.owner->HighBeamLights && isEnabled) // tylko przyciemnione
-					light.intensity *= static_cast<float>(light.owner->MoverParameters->dimMultiplier);
-				else if (!light.owner->DimHeadlights && !light.owner->HighBeamLights && isEnabled) // normalne
-					light.intensity *= static_cast<float>(light.owner->MoverParameters->normMultiplier);
-				else if (light.owner->DimHeadlights && light.owner->HighBeamLights && isEnabled) // przyciemnione dlugie
-					light.intensity *= static_cast<float>(light.owner->MoverParameters->highDimMultiplier);
-				else if (!light.owner->DimHeadlights && light.owner->HighBeamLights && isEnabled) // dlugie zwykle
-					light.intensity *= static_cast<float>(light.owner->MoverParameters->highMultiplier);
-				else if (!isEnabled)
-                {
+				auto const multiplier{light.owner->HeadlightsMultiplier()};
+				if (isEnabled)
+					light.intensity *= static_cast<float>(multiplier);
+				else
 					light.intensity = 0.0f;
-                }
 
                 // TBD, TODO: intensity can be affected further by other factors
                 light.state = {
@@ -88,24 +80,9 @@ light_array::update() {
                     ( ( lights & light::headlight_upper ) ? 1.f : 0.f ), 
                     ( ( lights & light::headlight_right | light::highbeamlight_right) ? 1.f : 0.f ) };
 
-                light.color = {
-                    static_cast<float>(light.owner->MoverParameters->refR) / 255.0f,
-                    static_cast<float>(light.owner->MoverParameters->refG) / 255.0f,
-                    static_cast<float>(light.owner->MoverParameters->refB) / 255.0f
-                };
+                light.color = light.owner->HeadlightsColor();
 
-				if (light.owner->DimHeadlights && !light.owner->HighBeamLights) // tylko przyciemnione
-					light.state *= light.owner->MoverParameters->dimMultiplier;
-				else if (!light.owner->DimHeadlights && !light.owner->HighBeamLights) // normalne
-					light.state *= light.owner->MoverParameters->normMultiplier;
-				else if (light.owner->DimHeadlights && light.owner->HighBeamLights) // przyciemnione dlugie
-					light.state *= light.owner->MoverParameters->highDimMultiplier;
-				else if (!light.owner->DimHeadlights && light.owner->HighBeamLights) // dlugie zwykle
-					light.state *= light.owner->MoverParameters->highMultiplier;
-				else if (!isEnabled)
-				{
-					light.state = glm::vec3{0.f};
-				}
+				light.state *= multiplier;
             }
             else {
                 light.intensity = 0.0f;
