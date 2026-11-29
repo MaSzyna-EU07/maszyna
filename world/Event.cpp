@@ -1576,6 +1576,10 @@ animation_event::init() {
     // animacja modelu
     init_targets( simulation::Instances, "model instance" );
     // custom target initialization code
+    if( m_animationtype == clip_animation ) {
+        // clips go by the model, not by its submodels
+        return;
+    }
     if( m_animationtype == 4 ) {
         // vmd animations target whole model
         return;
@@ -1657,6 +1661,14 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             >> m_animationparams[ 2 ]
             >> m_animationparams[ 3 ];
     }
+    else if( token == "clip" ) {
+        // an animation clip of the model (EU07M): its name and pace; a pace of 0 stops the clips playing
+        Input.getTokens();
+        Input >> m_animationsubmodel;
+        m_animationtype = clip_animation;
+        Input.getTokens( 1 );
+        Input >> m_animationparams[ 0 ];
+    }
     else if( token.ends_with(".vmd") ) // na razie tu, może będzie inaczej
     { // animacja z pliku VMD
         {
@@ -1692,6 +1704,10 @@ void
 animation_event::run_() {
 
     WriteLog( "Type: Animation" );
+    if( m_animationtype == clip_animation ) {
+        run_clips();
+        return;
+    }
 	// animation modes target specific submodels
 	m_animationcontainers.remove_if([this](std::weak_ptr<TAnimContainer> ptr)
 	{
@@ -1722,6 +1738,21 @@ animation_event::run_() {
 }
 
 void
+animation_event::run_clips() const {
+
+    for( auto const &target : m_targets ) {
+        auto *model { static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) ) };
+        if( model == nullptr ) { continue; }
+        if( m_animationparams[ 0 ] <= 0.0 ) {
+            model->stop_clips();
+        }
+        else if( false == model->play_clip( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find clip " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+        }
+    }
+}
+
+void
 animation_event::finish() const {
 
     for (auto const &container : m_animationcontainers) {
@@ -1735,6 +1766,10 @@ animation_event::finish() const {
 void
 animation_event::export_as_text_( std::ostream &Output ) const {
 
+    if( m_animationtype == clip_animation ) {
+        Output << "clip " << m_animationsubmodel << ' ' << m_animationparams[ 0 ] << ' ';
+        return;
+    }
     // animation type
     Output << (
         m_animationtype == 1 ? "rotate" :
