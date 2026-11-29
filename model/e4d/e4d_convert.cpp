@@ -22,10 +22,13 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/wholefile.h"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <format>
 #include <iostream>
+#include <optional>
 #include <tuple>
+#include <unordered_map>
 
 namespace e4d {
 
@@ -67,7 +70,15 @@ class converter {
 	model m_model;
 	bool m_userdata{false};
 	std::vector<std::uint32_t> m_stars; // the nodes whose STAR components wait for their meshes
+	std::unordered_map<TSubModel const *, std::uint32_t> m_nodeof; // the node made of each submodel
 };
+
+// the pass bits of the submodel as they come from the model file: the ones BinInit guessed from a material are left out, so
+// where the model is drawn the guess is made again with the real material (the converter loads through the null renderer,
+// whose materials all guess opaque)
+std::uint32_t file_flags(TSubModel const &Submodel) {
+	return Submodel.m_passguessed ? Submodel.iFlags & ~0x30u : Submodel.iFlags;
+}
 
 bool converter::any_userdata(TSubModel const *First) const {
 	for (auto const *submodel{First}; submodel != nullptr; submodel = submodel->Next) {
@@ -99,7 +110,8 @@ void converter::node(TSubModel &Submodel, std::int32_t const Parent) {
 	auto &record{m_model.nodes.back()};
 	record.name = Submodel.pName.empty() ? no_index : m_model.intern(Submodel.pName);
 	record.parent = Parent;
-	record.legacy_flags = Submodel.iFlags;
+	record.legacy_flags = file_flags(Submodel);
+	m_nodeof.try_emplace(&Submodel, index);
 	record.range_min_sq = Submodel.fSquareMinDist;
 	record.range_max_sq = Submodel.fSquareMaxDist;
 	if ((Submodel.iFlags & 0x4000) != 0)
@@ -170,8 +182,12 @@ bool converter::has_geometry(TSubModel const &Submodel) {
 
 std::uint32_t converter::material(TSubModel const &Submodel) {
 	material_record record;
-	if (Submodel.m_material < 0)
+	if (Submodel.m_material < 0) {
 		record.replaceable = std::max(Submodel.m_material, -4);
+		// the pass of a replaceable skin: bit k-1 of the E3D flags for the skin -k
+		if ((Submodel.iFlags & (1u << (-record.replaceable - 1))) != 0)
+			record.flags |= material_flags::translucent;
+	}
 	else if (false == Submodel.m_materialname.empty())
 		record.name = m_model.intern(Submodel.m_materialname);
 	record.selfillum = Submodel.fLight;
@@ -239,7 +255,8 @@ void converter::geometry(TSubModel const &Submodel, std::uint32_t const Node) {
 	primitive.node = Node;
 	primitive.material = material(Submodel);
 	auto const kind{Submodel.eType == TP_STARS ? 0u : static_cast<std::uint32_t>(Submodel.eType)};
-	primitive.flags = kind | ((Submodel.iFlags & 0x10) != 0 ? primitive_flags::opaque : 0u) | ((Submodel.iFlags & 0x20) != 0 ? primitive_flags::translucent : 0u);
+	auto const flags{file_flags(Submodel)};
+	primitive.flags = kind | ((flags & 0x10) != 0 ? primitive_flags::opaque : 0u) | ((flags & 0x20) != 0 ? primitive_flags::translucent : 0u);
 	vertices(Submodel, vertexdata, GfxRenderer->UserData(Submodel.m_geometry.handle));
 	if (auto const &indexdata{GfxRenderer->Indices(Submodel.m_geometry.handle)}; false == indexdata.empty())
 		indices(Submodel, indexdata, primitive);
@@ -259,22 +276,30 @@ void converter::geometry(TSubModel const &Submodel, std::uint32_t const Node) {
 
 void converter::light_slots() {
 	// the numbered lights the lights event of the scenery switches (TModel3d::instance_parts)
+	// the submodel the game finds by the name (GetFromName, which looks at the following submodels before the children), so
+	// with two of one name the same one counts
+	auto const found{[this](std::string const &Name) -> std::optional<std::uint32_t> {
+		auto const *submodel{m_source.GetFromName(Name)};
+		if (submodel == nullptr)
+			return std::nullopt;
+		auto const lookup{m_nodeof.find(submodel)};
+		return lookup == m_nodeof.end() ? std::nullopt : std::optional{lookup->second};
+	}};
 	for (int slot = 0; slot < 8; ++slot) {
-		auto const on{find_nodes(m_model, std::format("Light_On{:02}", slot))};
-		auto const off{find_nodes(m_model, std::format("Light_Off{:02}", slot))};
-		if (on.empty() && off.empty())
+		auto const on{found(std::format("Light_On{:02}", slot))};
+		auto const off{found(std::format("Light_Off{:02}", slot))};
+		if (false == on.has_value() && false == off.has_value())
 			continue;
 		payload::light_slot record;
 		record.slot = static_cast<std::uint16_t>(slot);
-		// as GetFromName, the first submodel of the name counts
-		record.on_count = on.empty() ? 0 : 1;
-		record.off_count = off.empty() ? 0 : 1;
+		record.on_count = on.has_value() ? 1 : 0;
+		record.off_count = off.has_value() ? 1 : 0;
 		payload_writer writer;
 		writer.put(record);
-		if (false == on.empty())
-			writer.put(on.front());
-		if (false == off.empty())
-			writer.put(off.front());
+		if (on.has_value())
+			writer.put(*on);
+		if (off.has_value())
+			writer.put(*off);
 		m_model.add_component(component::light_slot, target_kind::model, 0, writer.data());
 	}
 }
@@ -304,10 +329,18 @@ bool load_source(std::string const &Input, bool const Dynamic, TModel3d &Source,
 	return true;
 }
 
-void start_tools(int const Argc, char *Argv[]) {
-	Global.iConvertModels = Argc > 6 ? std::stoi(Argv[6]) : 0;
+bool start_tools(int const Argc, char *Argv[]) {
+	Global.iConvertModels = 0;
+	if (Argc > 6) {
+		auto const flags{std::string_view{Argv[6]}};
+		if (auto const [end, error]{std::from_chars(flags.data(), flags.data() + flags.size(), Global.iConvertModels)}; error != std::errc{} || end != flags.data() + flags.size()) {
+			std::cerr << std::format("the convertmodels flags \"{}\" aren't a number\n", flags);
+			return false;
+		}
+	}
 	Global.iWriteLogEnabled = 2;
 	GfxRenderer = gfx_renderer_factory::get_instance()->create("null");
+	return true;
 }
 
 // the differences between two loaded models, submodel by submodel in the order of the tree
@@ -446,7 +479,8 @@ int command_diff(int const Argc, char *Argv[]) {
 		std::cerr << "usage: -e4d diff <model.e3d|model.t3d> <model.e4d> [dynamic 0|1]\n";
 		return 2;
 	}
-	start_tools(Argc, Argv);
+	if (false == start_tools(Argc, Argv))
+		return 2;
 	auto const dynamic{Argc > 5 && std::string_view{Argv[5]} == "1"};
 	TModel3d source;
 	TModel3d converted;
@@ -473,7 +507,14 @@ int command_convert(int const Argc, char *Argv[]) {
 	std::string const input{Argv[3]};
 	std::string const output{Argv[4]};
 	auto const dynamic{Argc > 5 && std::string_view{Argv[5]} == "1"};
-	start_tools(Argc, Argv);
+	if (dynamic && extension_of(input) != ".e3d") {
+		// the game prepares a vehicle's text model only after the vehicle marked its animated parts (WillBeAnimated); made here
+		// at once, their vertices would be turned into the frame of the model instead of keeping their matrices
+		std::cerr << "a vehicle's model is converted from the .e3d the game makes of it (convertmodels), not from its .t3d\n";
+		return 2;
+	}
+	if (false == start_tools(Argc, Argv))
+		return 2;
 	TModel3d source;
 	if (false == load_source(input, dynamic, source))
 		return 1;
