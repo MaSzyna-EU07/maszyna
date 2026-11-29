@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/applicationmode.h"
+#include "application/scriptedinput.h"
 
 #include "input/driverkeyboardinput.h"
 #include "input/drivermouseinput.h"
@@ -117,4 +118,7 @@ private:
 	command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update
+	// the keys, the mouse, the waits and the screenshots of the file EU07_DRIVER_SELFTEST names, for testing without a person
+	// (the commands of scripted_input, as the launcher has them); none without it
+	input_script m_script { "EU07_DRIVER_SELFTEST" };
 };

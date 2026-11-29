@@ -163,6 +163,7 @@ bool driver_mode::init()
 bool driver_mode::update()
 {
 
+	m_script.step();
 	Timer::UpdateTimers(Global.iPause != 0);
 	Timer::subsystem.sim_total.start();
 
@@ -611,6 +612,7 @@ void driver_mode::on_scroll(double const Xoffset, double const Yoffset)
 void driver_mode::on_event_poll()
 {
 
+	m_script.deliver();
 	m_input.poll();
 }
 
