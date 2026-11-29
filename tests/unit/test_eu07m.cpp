@@ -300,6 +300,17 @@ TEST_CASE("eu07m: broken files are refused with a reason, and leave the model em
 		        rehash(File);
 	        },
 	        "don't hold together"},
+	    {"a header that claims fewer bytes than itself",
+	        [](std::vector<std::byte> &File) { put_at(File, offsetof(eu07m::file_header, file_size), std::uint64_t{32}); },
+	        "less than its header"},
+	    {"a node in the subtree of another node than its parent",
+	        [&section](std::vector<std::byte> &File) {
+		        // the body (node 1) reaches over the hose (node 2), whose parent is the root
+		        put_at(File, section(eu07m::section::nodes).offset + sizeof(eu07m::table_header) + sizeof(eu07m::node_record) + offsetof(eu07m::node_record, subtree_end),
+		            std::uint32_t{5});
+		        rehash(File);
+	        },
+	        "lies in the subtree of node 1"},
 	    {"a record too short for its table",
 	        [&section](std::vector<std::byte> &File) {
 		        put_at(File, section(eu07m::section::primitives).offset + 4, std::uint32_t{20});
@@ -506,13 +517,49 @@ TEST_CASE("eu07m: the streams in the codecs of meshoptimizer, with and without z
 	CHECK(loaded.nodes.empty());
 }
 
+TEST_CASE("eu07m: a section the reader doesn't know is passed over unless the tools keep it")
+{
+	auto const file{sample_file()};
+	eu07m::model kept;
+	REQUIRE(eu07m::read(file, kept, {true, true}).ok);
+	CHECK(kept.unknown.size() == 1);
+	eu07m::model skipped;
+	auto const result{eu07m::read(file, skipped, {true, false})};
+	REQUIRE_MESSAGE(result.ok, result.error);
+	CHECK(skipped.unknown.empty());
+	kept.unknown.clear();
+	CHECK(eu07m::dump(skipped) == eu07m::dump(kept));
+}
+
+TEST_CASE("eu07m: an unknown section in the codec of the streams doesn't stop the reading, unless the model needs it")
+{
+	// a later version may put a new optional stream in the codec; this one passes it over, the tools too
+	auto file{sample_file(false)};
+	auto const offset{entry_offset(file, eu07m::fourcc("ZZZZ"))};
+	auto entry{get_at<eu07m::section_entry>(file, offset)};
+	entry.flags |= eu07m::section_flags::meshopt;
+	put_at(file, offset, entry);
+	rehash(file);
+	eu07m::model loaded;
+	auto const result{eu07m::read(file, loaded, {true, true})};
+	REQUIRE_MESSAGE(result.ok, result.error);
+	CHECK(loaded.unknown.empty());
+	// one the model needs is refused as unknown, not for its codec
+	entry.flags |= eu07m::section_flags::required;
+	put_at(file, offset, entry);
+	rehash(file);
+	auto const required{eu07m::read(file, loaded, {true, true})};
+	CHECK_FALSE(required.ok);
+	CHECK(required.error.find("doesn't know") != std::string::npos);
+}
+
 TEST_CASE("eu07m: a file with random bytes changed is read or refused, never more")
 {
 	// the sample, too small for the codecs, and the grid, in them
 	for (auto const variant : {0, 1, 2}) {
 		auto const compress{variant == 1};
 		auto const good{variant < 2 ? sample_file(compress) : eu07m::write(grid_model(), {true, 9, true})};
-		std::mt19937 random{static_cast<unsigned>(7 + variant * 4)};
+		std::mt19937 random{static_cast<unsigned>(7 + variant * 4)}; // NOSONAR: seeded on purpose, the test changes the same bytes every run; nothing secret
 		std::uniform_int_distribution<std::size_t> position{0, good.size() - 1};
 		std::uniform_int_distribution<int> value{0, 255};
 		for (int attempt = 0; attempt < 3000; ++attempt) {
@@ -533,7 +580,7 @@ TEST_CASE("eu07m: a file with random bytes changed is read or refused, never mor
 
 TEST_CASE("eu07m: the tangent frame survives its packing")
 {
-	std::mt19937 random{3};
+	std::mt19937 random{3}; // NOSONAR: seeded on purpose, the test packs the same frames every run; nothing secret
 	std::uniform_real_distribution<float> coordinate{-1.f, 1.f};
 	for (int attempt = 0; attempt < 2000; ++attempt) {
 		glm::vec3 normal{coordinate(random), coordinate(random), coordinate(random)};
