@@ -816,7 +816,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         m_buffer.data(), m_buffer.size(),
         STR_C("Devices: %c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%s%s\nPower transfers: %.0f@%.0f%s[%.0f]%s%.0f@%.0f :: %.0f@%.0f%s[%.0f]%s%.0f@%.0f"),
         // devices
-        physics.Battery ? 'B' : '.',
+        physics.lowVoltage.batteryOn ? 'B' : '.',
         physics.pantographAir.valve.is_active ? '+' : '.',
         physics.pantographs[VehicleEnd::rear].valve.is_active  ? 'O' :
 	              physics.pantographs[VehicleEnd::rear].valve.is_enabled ? 'o' :
@@ -858,8 +858,8 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
 	              physics.protection.pressureSwitch ? '!' :
 	              physics.lineContactors.closed             ? '+' :
 	                                            '.',
-        physics.Heating      ? 'H' :
-	              physics.HeatingAllow ? 'h' :
+        physics.trainHeating.on      ? 'H' :
+	              physics.trainHeating.allow ? 'h' :
 	                                   '.',
         physics.brakes.distributor->Releaser() ? '^' : '.',
         std::string( m_input.mechanik ? STR(" R") + ( physics.Radio && physics.RadioFuse ? std::to_string( m_input.mechanik->iRadioChannel ) : "-" ) : "" ).c_str(),

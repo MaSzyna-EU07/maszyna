@@ -63,11 +63,11 @@ input from_vehicles(physics::Vehicle const &Vehicle, physics::Vehicle const &Con
 	input result;
 	result.eim = Vehicle.EngineType == TEngineType::ElectricInductionMotor || Vehicle.EIMCtrlType > 0;
 	result.eimctrltype = Vehicle.EIMCtrlType;
-	result.splited = Controlling.SplitEDPneumaticBrake;
+	result.splited = Controlling.brakes.electrodynamic.splitFromPneumatic;
 	result.integratedbrake = Vehicle.UniCtrlIntegratedBrakeCtrl;
 	result.eimic_real = Vehicle.eimic_real;
-	result.dynamicbrakepos = Controlling.DynamicBrakeCtrlPos;
-	result.dynamicbrakeposno = Controlling.DynamicBrakeCtrlPosNo;
+	result.dynamicbrakepos = Controlling.brakes.electrodynamic.controllerPosition;
+	result.dynamicbrakeposno = Controlling.brakes.electrodynamic.controllerPositions;
 	result.mainctrlpos = Controlling.MainCtrlPos;
 	result.scndctrlpos = Controlling.ScndCtrlPos;
 	result.brakectrlpos = Vehicle.brakes.handlePositionSmooth;

@@ -89,7 +89,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return occupied->BatteryStart != start_t::manual || occupied->Power24vIsAvailable == true; } );
+                    return occupied->lowVoltage.batteryStart != start_t::manual || occupied->lowVoltage.power24vAvailable == true; } );
             break;
         }
         case driver_hint::batteryoff: {
@@ -100,12 +100,12 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return occupied->BatteryStart != start_t::manual || occupied->Power24vIsAvailable == false; } );
+                    return occupied->lowVoltage.batteryStart != start_t::manual || occupied->lowVoltage.power24vAvailable == false; } );
             break;
         }
 		// battery
 		case driver_hint::cabactivation: {
-			if (AIControllFlag && occupied->Power24vIsAvailable) {
+			if (AIControllFlag && occupied->lowVoltage.power24vAvailable) {
 				occupied->CabActivisation();
 				CheckVehicles();
 			}
@@ -1218,7 +1218,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return occupied->HeatingAllow == true; } );
+                    return occupied->trainHeating.allow == true; } );
             break;
         }
         case driver_hint::consistheatingoff: {
@@ -1229,7 +1229,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return occupied->HeatingAllow == false; } );
+                    return occupied->trainHeating.allow == false; } );
             break;
         }
 

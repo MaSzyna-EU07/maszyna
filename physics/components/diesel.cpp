@@ -50,7 +50,7 @@ double physics::Vehicle::EngineMaxRPM() const
 void physics::Vehicle::WaterPumpCheck(double const /*Timestep*/)
 {
 	// NOTE: breaker override with start type is sm42 specific hack, replace with ability to define the presence of the breaker
-	WaterPump.is_active = true == (Power24vIsAvailable || Power110vIsAvailable) && true == WaterPump.breaker && false == WaterPump.is_disabled &&
+	WaterPump.is_active = true == (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable) && true == WaterPump.breaker && false == WaterPump.is_disabled &&
 	                      (true == WaterPump.is_active || true == WaterPump.is_enabled || WaterPump.start_type == start_t::battery);
 }
 
@@ -58,7 +58,7 @@ void physics::Vehicle::WaterPumpCheck(double const /*Timestep*/)
 void physics::Vehicle::WaterHeaterCheck(double const /*Timestep*/)
 {
 
-	WaterHeater.is_active = false == WaterHeater.is_damaged && true == (Power24vIsAvailable || Power110vIsAvailable) && true == WaterHeater.is_enabled && true == WaterHeater.breaker &&
+	WaterHeater.is_active = false == WaterHeater.is_damaged && true == (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable) && true == WaterHeater.is_enabled && true == WaterHeater.breaker &&
 	                        (WaterHeater.is_active || WaterHeater.config.temp_min < 0 || diesel.heat.temperatura1 < WaterHeater.config.temp_min);
 
 	WaterHeater.is_damaged = true == WaterHeater.is_damaged || (true == WaterHeater.is_active && false == WaterPump.is_active);
@@ -74,7 +74,7 @@ void physics::Vehicle::FuelPumpCheck(double const /*Timestep*/)
 {
 	using enum start_t;
 
-	FuelPump.is_active = true == (Power24vIsAvailable || Power110vIsAvailable) && false == FuelPump.is_disabled &&
+	FuelPump.is_active = true == (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable) && false == FuelPump.is_disabled &&
 	                     (FuelPump.is_active || (FuelPump.start_type == manual                 ? FuelPump.is_enabled :
 	                                             FuelPump.start_type == automatic              ? diesel.startupRequested || lineBreaker.closed :
 	                                             FuelPump.start_type == manualwithautofallback ? FuelPump.is_enabled || diesel.startupRequested || lineBreaker.closed :
@@ -85,7 +85,7 @@ void physics::Vehicle::FuelPumpCheck(double const /*Timestep*/)
 void physics::Vehicle::OilPumpCheck(double const Timestep)
 {
 
-	OilPump.is_active = true == (Power24vIsAvailable || Power110vIsAvailable) && false == lineBreaker.closed && false == OilPump.is_disabled &&
+	OilPump.is_active = true == (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable) && false == lineBreaker.closed && false == OilPump.is_disabled &&
 	                    (OilPump.is_active || (OilPump.start_type == start_t::manual                 ? OilPump.is_enabled :
 	                                           OilPump.start_type == start_t::automatic              ? diesel.startupRequested :
 	                                           OilPump.start_type == start_t::manualwithautofallback ? OilPump.is_enabled || diesel.startupRequested :
@@ -341,10 +341,10 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 	else
 		tmp = DElist[protection.pressureSwitch ? MainCtrlNoPowerPos() : MainCtrlPos].RPM / 60.0;
 
-	if (true == HeatingAllow && HeatingPower > 0 && EngineHeatingRPM > 0)
+	if (true == trainHeating.allow && trainHeating.power > 0 && trainHeating.engineRpm > 0)
 	{
 		// bump engine revolutions up if needed, when heating is on
-		tmp = std::max(tmp, std::min(EngineMaxRPM(), EngineHeatingRPM) / 60.0);
+		tmp = std::max(tmp, std::min(EngineMaxRPM(), trainHeating.engineRpm) / 60.0);
 	}
 	// NOTE: fake diesel.fill calculation for the sake of smoke emitter which uses this parameter to determine smoke opacity
 	diesel.fill = std::clamp(0.2 + 0.35 * (tmp - enrot) + 0.5 * (std::abs(Im) / DElist[MainCtrlPosNo].Imax), 0.05, 1.0);
@@ -385,9 +385,9 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 		auto power = Power;
 		tempImax = DElist[MainCtrlPos].Imax;
 		tempUmax = DElist[MainCtrlPos].Umax;
-		if (true == Heating)
+		if (true == trainHeating.on)
 		{
-			power -= HeatingPower;
+			power -= trainHeating.power;
 		}
 		power = std::max(power, 0.0);
 		// NOTE: very crude way to approximate power generated at current rpm instead of instant top output
@@ -618,7 +618,7 @@ void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 		brake.level = 0.0;
 	}
 	brake.force = brake.level * dieselelectric_dynamic_brake_limit();
-	DynamicBrakeFlag = brake.force > 0.0;
+	brakes.electrodynamic.on = brake.force > 0.0;
 	if (brake.blending)
 	{
 		// the train brake of the locomotive lets off by the share of the dynamic brake's force (LSt, EStED)
@@ -1373,7 +1373,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	// engine heat transfers
 	auto const Ge{engineon * (0.21 * diesel.heat.powerfactor * EnginePower + 12) / 3600};
 	// TODO: replace fixed heating power cost with more accurate calculation
-	auto const obciazenie{engineon * (diesel.heat.powerfactor * EnginePower / 950 + (Heating ? HeatingPower : 0) + 70)};
+	auto const obciazenie{engineon * (diesel.heat.powerfactor * EnginePower / 950 + (trainHeating.on ? trainHeating.power : 0) + 70)};
 	auto const Qd{qs * Ge - obciazenie};
 	// silnik oddaje czesc ciepla do wody chlodzacej, a takze pewna niewielka czesc do otoczenia, modyfikowane przez okienko
 	auto const Qs{(Qd - diesel.heat.kfs * (diesel.heat.Ts - diesel.heat.Tsr) - diesel.heat.kfe * /* ( 0.3 + 0.7 * ( diesel.heat.okienko ? 1 : 0 ) ) * */ (diesel.heat.Ts - diesel.heat.Te))};
@@ -1400,7 +1400,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	{
 		// auxiliary water circuit setup
 		diesel.heat.water_aux.is_warm = true == diesel.heat.cooling ||
-		                               (true == lineBreaker.closed && BatteryVoltage > 0.75 * NominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
+		                               (true == lineBreaker.closed && lowVoltage.batteryVoltage > 0.75 * lowVoltage.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
 		                                && diesel.heat.water_aux.config.temp_cooling > 0 && diesel.heat.temperatura2 > diesel.heat.water_aux.config.temp_cooling - (diesel.heat.water_aux.is_warm ? 8 : 0));
 		auto const PTC2{(diesel.heat.water_aux.is_warm /*or PTC2p*/ ? 1 : 0)};
 		diesel.heat.rpmwz2 = static_cast<float>(PTC2 * (diesel.heat.fan_speed >= 0 ? rpm * diesel.heat.fan_speed : diesel.heat.fan_speed * -1));
@@ -1423,7 +1423,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	diesel.heat.water.is_flowing = diesel.heat.water.config.temp_flow < 0 || diesel.heat.temperatura1 > diesel.heat.water.config.temp_flow - (diesel.heat.water.is_flowing ? 5 : 0);
 	auto const obieg{(diesel.heat.water.is_flowing ? 1 : 0)};
 	diesel.heat.water.is_warm =
-	    true == diesel.heat.cooling || (true == lineBreaker.closed && BatteryVoltage > 0.75 * NominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
+	    true == diesel.heat.cooling || (true == lineBreaker.closed && lowVoltage.batteryVoltage > 0.75 * lowVoltage.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
 	                                   && diesel.heat.water.config.temp_cooling > 0 && diesel.heat.temperatura1 > diesel.heat.water.config.temp_cooling - (diesel.heat.water.is_warm ? 8 : 0));
 	auto const PTC1{(diesel.heat.water.is_warm /*or PTC1p*/ ? 1 : 0)};
 	diesel.heat.rpmwz = static_cast<float>(PTC1 * (diesel.heat.fan_speed >= 0 ? rpm * diesel.heat.fan_speed : diesel.heat.fan_speed * -1));

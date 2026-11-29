@@ -590,7 +590,7 @@ void TTrain::OnCommand_pantographcompressoractivate(TTrain *Train, command_data 
 	if (Command.action != GLFW_RELEASE)
 	{
 		// press or hold to activate
-		if (Train->pantographUnit->pantographAir.pressure < 4.8 && true == Train->pantographUnit->Power24vIsAvailable)
+		if (Train->pantographUnit->pantographAir.pressure < 4.8 && true == Train->pantographUnit->lowVoltage.power24vAvailable)
 		{
 			// needs live power source and low enough pressure to work
 			Train->pantographUnit->pantographAir.compressorRunning = true;

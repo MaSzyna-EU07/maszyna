@@ -281,7 +281,7 @@ bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, ra
 	else
 	{
 		// remote door operation signals require power to propagate
-		if (Power24vIsAvailable || Power110vIsAvailable)
+		if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
 		{
 			door.remote_open = State;
 			door.remote_close = false == State;
@@ -486,9 +486,9 @@ bool physics::Vehicle::doors_powered() const
 	}
 	if (Doors.voltage == 24)
 	{
-		return Power24vIsAvailable || Power110vIsAvailable;
+		return lowVoltage.power24vAvailable || lowVoltage.power110vAvailable;
 	}
-	return Doors.voltage == 110 && Power110vIsAvailable;
+	return Doors.voltage == 110 && lowVoltage.power110vAvailable;
 }
 
 // whether the unfolded step folds: without the permission to stay out, or with the door closing, once it's about to

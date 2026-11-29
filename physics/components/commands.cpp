@@ -273,17 +273,17 @@ bool physics::Vehicle::RunBrakeCommand(VehicleCommand const Command, double CVal
 	if (Command == VehicleCommand::brake) // youBy - jak sie EP hamuje, to trza sygnal wyslac...
 	{
 		if (CValue1 < 0.001)
-			DynamicBrakeEMUStatus = true;
+			brakes.electrodynamic.emuWorking = true;
 		double temp1 = CValue1;
-		if (brakes.emuDynamic.epMaxSpeed > 0.001 && Vel > brakes.emuDynamic.epMaxSpeed && DynamicBrakeEMUStatus)
+		if (brakes.emuDynamic.epMaxSpeed > 0.001 && Vel > brakes.emuDynamic.epMaxSpeed && brakes.electrodynamic.emuWorking)
 			temp1 = 0;
-		if (brakes.emuDynamic.epMinCurrent > 0.001 && abs(Im) > brakes.emuDynamic.epMinCurrent && DynamicBrakeEMUStatus)
+		if (brakes.emuDynamic.epMinCurrent > 0.001 && abs(Im) > brakes.emuDynamic.epMinCurrent && brakes.electrodynamic.emuWorking)
 			temp1 = 0;
 		brakes.distributor->SetEPS(temp1);
 		TUHEX_StageActual = static_cast<int>(CValue1);
 		TUHEX_Active = TUHEX_StageActual > 0;
 		if (CValue1 < 0.001)
-			DynamicBrakeEMUStatus = true;
+			brakes.electrodynamic.emuWorking = true;
 		// fBrakeCtrlPos:=BrakeCtrlPos; //to powinnno być w jednym miejscu, aktualnie w C++!!!
 		brakes.actualPressure = brakes.pressureTable[brakes.handlePosition];
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
@@ -325,7 +325,7 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 	}
 	else if (Command == VehicleCommand::springBrakeActivate)
 	{
-		if (Power24vIsAvailable || Power110vIsAvailable)
+		if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
 		{
 			brakes.spring.activate = CValue1 > 0;
 			OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
@@ -373,9 +373,9 @@ bool physics::Vehicle::RunAuxiliariesCommand(VehicleCommand const Command, doubl
 	else if (Command == VehicleCommand::batterySwitch) /*NBMX*/
 	{
 		// the battery of a vehicle prepared for hauling (PulleeMode) stays off
-		if (BatteryStart == start_t::manual && (false == PulleeMode || CValue1 <= 0.0))
+		if (lowVoltage.batteryStart == start_t::manual && (false == PulleeMode || CValue1 <= 0.0))
 		{
-			Battery = CValue1 > 0.0;
+			lowVoltage.batteryOn = CValue1 > 0.0;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -693,7 +693,7 @@ void physics::Vehicle::DoorRemoteCommand(bool const Open, double const CValue1, 
 {
 	using enum control_t;
 	if (auto const doorcontrol{Open ? Doors.open_control : Doors.close_control};
-	    (doorcontrol != conductor && doorcontrol != driver && doorcontrol != mixed) || (false == Power24vIsAvailable && false == Power110vIsAvailable))
+	    (doorcontrol != conductor && doorcontrol != driver && doorcontrol != mixed) || (false == lowVoltage.power24vAvailable && false == lowVoltage.power110vAvailable))
 	{
 		return;
 	}

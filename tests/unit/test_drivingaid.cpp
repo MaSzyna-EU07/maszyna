@@ -46,8 +46,8 @@ test::track const line{0.15, 0.0, test::catenary_3kv};
 
 TEST_CASE("driving aid: the Vectron's ED lever shows as a negative throttle step, and its ED braking") {
 	vehicle vectron{definition::fiz("vectron_v1/wariant_7w"), 80.0 /* km/h */, "vectron", 1};
-	REQUIRE(vectron->SplitEDPneumaticBrake);
-	REQUIRE(vectron->DynamicBrakeCtrlPosNo == 15);
+	REQUIRE(vectron->brakes.electrodynamic.splitFromPneumatic);
+	REQUIRE(vectron->brakes.electrodynamic.controllerPositions == 15);
 	REQUIRE(vectron->EIMCtrlType == 0);
 
 	// lever at zero: the master controller, as before, and no ED braking
@@ -79,7 +79,7 @@ TEST_CASE("driving aid: the Vectron's ED lever shows as a negative throttle step
 TEST_CASE("driving aid: the Traxx's ED braking from its master controller") {
 	vehicle traxx{definition::fiz("e186_v2/eu47"), 80.0 /* km/h */, "traxx", 1};
 	REQUIRE(traxx->EIMCtrlType == 1);
-	REQUIRE_FALSE(traxx->SplitEDPneumaticBrake);
+	REQUIRE_FALSE(traxx->brakes.electrodynamic.splitFromPneumatic);
 
 	CHECK_FALSE(read(traxx, lever_cab).ed_percent.has_value());
 	// B+: the braking demand ramps towards full

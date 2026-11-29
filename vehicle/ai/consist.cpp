@@ -379,8 +379,8 @@ bool TController::CheckVehicles(DriverOrders user)
                     // HACK: wagony muszą mieć baterię załączoną do otwarcia drzwi...
                     p->physics->BatterySwitch( true );
                     // enable heating and converter in carriages with can be heated
-                    if( p->physics->HeatingPower > 0 ) {
-                        p->physics->HeatingAllow = true;
+                    if( p->physics->trainHeating.power > 0 ) {
+                        p->physics->trainHeating.allow = true;
                         p->physics->ConverterSwitch( true, range_t::local );
                         hasheaters = true;
                     }
@@ -485,7 +485,7 @@ bool TController::CheckVehicles(DriverOrders user)
                     false == isheatingcouplingactive ? false :
                     ispassengertrain ? hasheaters :
                     false) };
-                if( mvControlling->HeatingAllow != isheatingneeded ) {
+                if( mvControlling->trainHeating.allow != isheatingneeded ) {
                     cue_action(
                         isheatingneeded ?
                             driver_hint::consistheatingon :
@@ -680,12 +680,12 @@ TController::determine_consist_state() {
     // ABu-160305 testowanie gotowości do jazdy
     // Ra: przeniesione z DynObj, skład użytkownika też jest testowany, żeby mu przekazać, że ma odhamować
 
-	if (occupied->CabActive == 0 && occupied->Power24vIsAvailable)
+	if (occupied->CabActive == 0 && occupied->lowVoltage.power24vAvailable)
 	{
 		cue_action( driver_hint::cabactivation );
 	}
 	else if (!occupied->AutomaticCabActivation
-			 && ( occupied->CabActive == -occupied->CabOccupied || !occupied->CabMaster || !occupied->Power24vIsAvailable ) )
+			 && ( occupied->CabActive == -occupied->CabOccupied || !occupied->CabMaster || !occupied->lowVoltage.power24vAvailable ) )
 	{
 		cue_action( driver_hint::cabdeactivation );
 	}

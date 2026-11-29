@@ -40,7 +40,7 @@ void physics::Vehicle::UpdatePantVolume(double dt)
 	pantographAir.compressorRunning |= pantographAir.pressure < 4.2 && true == (pantographs[VehicleEnd::front].is_active | pantographs[VehicleEnd::rear].is_active) // TODO: any_pantograph_is_active method
 	                && (pantographAir.compressorStart == start_t::automatic || pantographAir.compressorStart == start_t::manualwithautofallback);
 
-	auto const lowvoltagepower{Power24vIsAvailable || Power110vIsAvailable};
+	auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable};
 	pantographAir.compressorRunning &= lowvoltagepower;
 
 	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector // tylko jeśli pantografujący
@@ -96,7 +96,7 @@ void physics::Vehicle::PantPressureSwitchCheck()
 	{
 		// NOTE: we require active low power source to prime the pressure switch
 		// this is a work-around for potential isssues caused by the switch activating on otherwise idle vehicles, but should check whether it's accurate
-		if (true == Power24vIsAvailable || true == Power110vIsAvailable)
+		if (true == lowVoltage.power24vAvailable || true == lowVoltage.power110vAvailable)
 		{
 			// prime the pressure switch
 			pantographAir.pressureSwitchActive = true;
@@ -143,41 +143,41 @@ void physics::Vehicle::PantPressureSwitchTrip()
 void physics::Vehicle::UpdateBatteryVoltage(double dt)
 { // przeliczenie obciążenia baterii
 	using enum TEngineType;
-	if (BatteryVoltage > 0 && EngineType != DieselEngine && EngineType != WheelsDriven && NominalBatteryVoltage > 0)
+	if (lowVoltage.batteryVoltage > 0 && EngineType != DieselEngine && EngineType != WheelsDriven && lowVoltage.nominalBatteryVoltage > 0)
 	{
 
 		// HACK: allow to draw power also from adjacent converter, applicable for EMUs
 		// TODO: expand power cables system to include low voltage power transfers
 		// HACK: emulate low voltage generator powered directly by the diesel engine
-		auto const converteractive{Power110vIsAvailable || (EngineType == DieselElectric && true == lineBreaker.closed) || (EngineType == DieselEngine && true == lineBreaker.closed)};
+		auto const converteractive{lowVoltage.power110vAvailable || (EngineType == DieselElectric && true == lineBreaker.closed) || (EngineType == DieselEngine && true == lineBreaker.closed)};
 
-		BatteryVoltage -= BatteryDrain(dt, converteractive);
-		if (NominalBatteryVoltage / BatteryVoltage > 1.57 && MainSwitch(false) && EngineType != DieselEngine && EngineType != WheelsDriven)
+		lowVoltage.batteryVoltage -= BatteryDrain(dt, converteractive);
+		if (lowVoltage.nominalBatteryVoltage / lowVoltage.batteryVoltage > 1.57 && MainSwitch(false) && EngineType != DieselEngine && EngineType != WheelsDriven)
 			EventFlag = true; // wywalanie szybkiego z powodu zbyt niskiego napiecia
-		if (BatteryVoltage > NominalBatteryVoltage)
-			BatteryVoltage = NominalBatteryVoltage; // wstrzymanie ładowania pow. 110V
-		if (BatteryVoltage < 0.01)
-			BatteryVoltage = 0.01;
+		if (lowVoltage.batteryVoltage > lowVoltage.nominalBatteryVoltage)
+			lowVoltage.batteryVoltage = lowVoltage.nominalBatteryVoltage; // wstrzymanie ładowania pow. 110V
+		if (lowVoltage.batteryVoltage < 0.01)
+			lowVoltage.batteryVoltage = 0.01;
 	}
 	else
 	{
 		// TODO: check and implement proper way to handle this for diesel engines
-		BatteryVoltage = NominalBatteryVoltage;
+		lowVoltage.batteryVoltage = lowVoltage.nominalBatteryVoltage;
 	}
 };
 
 // the drop of the battery's voltage in dt, by what draws from it, or its rise by the converter charging it
 double physics::Vehicle::BatteryDrain(double dt, bool const converteractive) const
 {
-	if (NominalBatteryVoltage / BatteryVoltage < 1.22 && Battery)
+	if (lowVoltage.nominalBatteryVoltage / lowVoltage.batteryVoltage < 1.22 && lowVoltage.batteryOn)
 	{ // 110V
 		return BatteryDrainCharged(dt, converteractive);
 	}
-	if (NominalBatteryVoltage / BatteryVoltage >= 1.22 && Battery)
+	if (lowVoltage.nominalBatteryVoltage / lowVoltage.batteryVoltage >= 1.22 && lowVoltage.batteryOn)
 	{ // 90V
 		return BatteryDrainLow(dt, converteractive);
 	}
-	if (!Battery)
+	if (!lowVoltage.batteryOn)
 	{
 		return BatteryDrainSwitchedOff(dt);
 	}
@@ -254,7 +254,7 @@ double physics::Vehicle::BatteryDrainSwitchedOff(double dt) const
 	double sn3;
 	double sn4;
 	double sn5;
-	if (NominalBatteryVoltage / BatteryVoltage < 1.22)
+	if (lowVoltage.nominalBatteryVoltage / lowVoltage.batteryVoltage < 1.22)
 		sn1 = dt * 50;
 	else
 		sn1 = 0;
@@ -281,7 +281,7 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 	}
 	case TPowerSource::Accumulator:
 	{
-		localvoltage = std::max(localvoltage, Power24vVoltage);
+		localvoltage = std::max(localvoltage, lowVoltage.power24vVoltage);
 		break;
 	}
 	default:
@@ -295,7 +295,7 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 		localvoltage = Genset.voltage;
 	}
 	// a line breaker closed ahead of the pantographs gets ready on the low voltage circuits
-	auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.pantographsRequireIt && (Power24vIsAvailable || Power110vIsAvailable))};
+	auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.pantographsRequireIt && (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable))};
 
 	if (true == maincircuitpowersupply)
 	{
@@ -331,7 +331,7 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 void physics::Vehicle::LowVoltagePowerCheck(double const /*Deltatime*/)
 {
 
-	auto const lowvoltagepower{Power24vIsAvailable || Power110vIsAvailable};
+	auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable};
 
 	if (EngineType == TEngineType::ElectricSeriesMotor)
 	{
@@ -394,7 +394,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 	case Coupling::highVoltage:
 	{
 		// heating power sources
-		if (Heating)
+		if (trainHeating.on)
 		{
 			switch (HeatingPowerSource.SourceType)
 			{
@@ -433,7 +433,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 	{
 		if (converter.running)
 		{
-			localvoltage = NominalBatteryVoltage;
+			localvoltage = lowVoltage.nominalBatteryVoltage;
 		}
 		// TBD, TODO: reduce by current draw?
 		PowerCircuits[1].first = localvoltage;
@@ -442,9 +442,9 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 
 	case Coupling::power24v:
 	{
-		if (Battery)
+		if (lowVoltage.batteryOn)
 		{
-			localvoltage = BatteryVoltage;
+			localvoltage = lowVoltage.batteryVoltage;
 		}
 		// TBD, TODO: reduce by current draw?
 		PowerCircuits[0].first = localvoltage;
@@ -487,7 +487,7 @@ void physics::Vehicle::PowerCouplersVoltage(Coupling const kind, double const ab
 			auto const oppositeheatingcoupling{oppositecoupler.CouplingFlag.HasAny(Coupling::heating)};
 
 			oppositecouplingispresent = oppositehighvoltagecoupling || oppositeheatingcoupling;
-			localpowerexportisenabled = oppositehighvoltagecoupling || (oppositeheatingcoupling && localpowersource && Heating);
+			localpowerexportisenabled = oppositehighvoltagecoupling || (oppositeheatingcoupling && localpowersource && trainHeating.on);
 			break;
 		}
 
@@ -593,7 +593,7 @@ void physics::Vehicle::ConverterCheck(double const Timestep)
 	// TODO: move other converter checks here, to have it all in one place for potential device object
 	if (converter.start != start_t::disabled && converter.overloadRelayOffWithLineBreaker)
 	{
-		converter.overloaded |= !lineBreaker.closed && Power24vIsAvailable;
+		converter.overloaded |= !lineBreaker.closed && lowVoltage.power24vAvailable;
 	}
 
 	switch (converter.start)
@@ -663,7 +663,7 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 			generator.revolutions = *generator.engine_revolutions;
 
 			auto const absrevolutions{std::abs(generator.revolutions)};
-			generator.voltage = (false == HeatingAllow ? 0.0 :
+			generator.voltage = (false == trainHeating.allow ? 0.0 :
 			                                             // TODO: add support for desired voltage selector
 			                         absrevolutions < generator.revolutions_min ?
 			                                             generator.voltage_min * absrevolutions / generator.revolutions_min :
@@ -675,9 +675,9 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 
 	// quick check first to avoid unnecessary calls...
-	if (false == HeatingAllow)
+	if (false == trainHeating.allow)
 	{
-		Heating = false;
+		trainHeating.on = false;
 		return;
 	}
 	// ...detailed check if we're still here
@@ -717,11 +717,11 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 	}
 
-	Heating = voltage > heatingpowerthreshold;
+	trainHeating.on = voltage > heatingpowerthreshold;
 
-	if (Heating)
+	if (trainHeating.on)
 	{
-		TotalCurrent += 1000 * HeatingPower / voltage; // heater power cost presumably specified in kilowatts
+		TotalCurrent += 1000 * trainHeating.power / voltage; // heater power cost presumably specified in kilowatts
 	}
 }
 
@@ -731,7 +731,7 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 
 	{
 		auto const &valve{pantographAir.valve};
-		auto const lowvoltagepower{valve.solenoid ? Power24vIsAvailable || Power110vIsAvailable : true};
+		auto const lowvoltagepower{valve.solenoid ? lowVoltage.power24vAvailable || lowVoltage.power110vAvailable : true};
 		auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
 		auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
 
@@ -747,7 +747,7 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 	{
 
 		auto &valve{pantograph.valve};
-		auto const lowvoltagepower{valve.solenoid ? Power24vIsAvailable || Power110vIsAvailable : true};
+		auto const lowvoltagepower{valve.solenoid ? lowVoltage.power24vAvailable || lowVoltage.power110vAvailable : true};
 		auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
 		auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
 
@@ -775,7 +775,7 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	}
 	auto &genset{Genset};
 	auto const wasactive{genset.is_active};
-	auto const lowvoltagepower{Power24vIsAvailable || Power110vIsAvailable};
+	auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable};
 	auto const requested{lowvoltagepower && false == genset.is_disabled && (genset.start_type == start_t::automatic ? GensetSelected() : genset.is_enabled)};
 	if (false == requested)
 	{
@@ -829,13 +829,13 @@ void physics::Vehicle::LightsCheck(double const /*Timestep*/)
 
 	light.is_active =
 	    // TODO: bind properly power source when ld is in place
-	    (Power24vIsAvailable || Power110vIsAvailable) // power source
+	    (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable) // power source
 	    && false == light.is_disabled && (true == light.is_active || (light.start_type == start_t::manual ? light.is_enabled : true));
 
 	light.intensity = (light.is_active ? 1.0f : 0.0f)
 	                  // TODO: bind properly power source when ld is in place
-	                  * (Power110vIsAvailable ? 1.0f :
-	                     Power24vIsAvailable  ? 0.5f :
+	                  * (lowVoltage.power110vAvailable ? 1.0f :
+	                     lowVoltage.power24vAvailable  ? 0.5f :
 	                                            0.0f) *
 	                  light.dimming;
 }
@@ -852,12 +852,12 @@ bool physics::Vehicle::BatterySwitch(bool State, range_t const Notify)
 		// the battery of a vehicle prepared for hauling stays off
 		return false;
 	}
-	auto const initialstate{Battery};
+	auto const initialstate{lowVoltage.batteryOn};
 
 	// Ra: ukrotnienie załączania baterii jest jakąś fikcją...
-	if (BatteryStart == start_t::manual)
+	if (lowVoltage.batteryStart == start_t::manual)
 	{
-		Battery = State;
+		lowVoltage.batteryOn = State;
 	}
 
 	// switching batteries does not require activation
@@ -867,7 +867,7 @@ bool physics::Vehicle::BatterySwitch(bool State, range_t const Notify)
 		SendCtrlToNext(VehicleCommand::batterySwitch, State ? 1 : 0, -1, Notify == unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
-	return Battery != initialstate;
+	return lowVoltage.batteryOn != initialstate;
 }
 
 bool physics::Vehicle::CompartmentLightsSwitch(bool State, range_t const Notify)
@@ -1025,7 +1025,7 @@ bool physics::Vehicle::ConverterSwitch(bool State, range_t const Notify)
 bool physics::Vehicle::HeatingSwitch(bool const State, range_t const Notify)
 {
 
-	bool const initialstate{HeatingAllow};
+	bool const initialstate{trainHeating.allow};
 
 	HeatingSwitch_(State);
 
@@ -1036,14 +1036,14 @@ bool physics::Vehicle::HeatingSwitch(bool const State, range_t const Notify)
 		SendCtrlToNext(VehicleCommand::heatingSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
-	return HeatingAllow != initialstate;
+	return trainHeating.allow != initialstate;
 }
 
 void physics::Vehicle::HeatingSwitch_(bool const State)
 {
 
 	// TBD, TODO: activation dependencies?
-	HeatingAllow = State;
+	trainHeating.allow = State;
 }
 
 // the start request of the genset of a dual-mode vehicle; one which starts on its own ignores it, but passes it on to
@@ -1100,7 +1100,7 @@ double physics::Vehicle::CatenaryCurrent() const
 	{
 		return HeatingPowerSource.SourceType == TPowerSource::CurrentCollector ? TotalCurrent : 0.0;
 	}
-	return (DynamicBrakeFlag && ResistorsFlag ? 0 : std::abs(Itot) * IsVehicleEIMBrakingFactor()) + TotalCurrent;
+	return (brakes.electrodynamic.on && ResistorsFlag ? 0 : std::abs(Itot) * IsVehicleEIMBrakingFactor()) + TotalCurrent;
 }
 
 // returns voltage of defined main engine power source
@@ -1108,7 +1108,7 @@ double physics::Vehicle::EnginePowerSourceVoltage() const
 {
 
 	return EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? TractionSupplyVoltage() :
-	       EnginePowerSource.SourceType == TPowerSource::Accumulator      ? Power24vVoltage :
+	       EnginePowerSource.SourceType == TPowerSource::Accumulator      ? lowVoltage.power24vVoltage :
 	                                                                        0.0;
 }
 
@@ -1304,7 +1304,7 @@ double physics::Vehicle::GetTrainsetVoltage(CouplingSet const couplings) const
 double physics::Vehicle::GetTrainsetHighVoltage() const
 {
 
-	return std::max(GetTrainsetVoltage(Coupling::highVoltage), HeatingAllow ? GetTrainsetVoltage(Coupling::heating) : 0.0);
+	return std::max(GetTrainsetVoltage(Coupling::highVoltage), trainHeating.allow ? GetTrainsetVoltage(Coupling::heating) : 0.0);
 }
 
 int physics::Vehicle::clampDimmerPosition(int const Position) const

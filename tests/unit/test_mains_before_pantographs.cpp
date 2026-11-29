@@ -175,7 +175,7 @@ TEST_CASE("mains before pantographs: with the flag the converter and the compres
 	CHECK(loco->lineBreaker.closed);
 	CHECK_FALSE(loco->MainCircuitPowered());
 	CHECK_FALSE(loco->converter.running);
-	CHECK_FALSE(loco->Power110vIsAvailable);
+	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
 	CHECK_FALSE(loco->air.compressor.running);
 
 	// the pantograph up: the converter starts, and the compressor on its 110 V
@@ -184,7 +184,7 @@ TEST_CASE("mains before pantographs: with the flag the converter and the compres
 	CHECK(reservoir_gain(loco, 10.0, line) > 0.1);
 	CHECK(loco->MainCircuitPowered());
 	CHECK(loco->converter.running);
-	CHECK(loco->Power110vIsAvailable);
+	CHECK(loco->lowVoltage.power110vAvailable);
 	CHECK(loco->air.compressor.running);
 
 	// the voltage gone they stop, behind the line breaker which stays closed
@@ -208,7 +208,7 @@ TEST_CASE("mains before pantographs: with the flag the converter and the compres
 	CHECK(loco->lineBreaker.closed);
 	CHECK_FALSE(loco->MainCircuitPowered());
 	CHECK_FALSE(loco->converter.running);
-	CHECK_FALSE(loco->Power110vIsAvailable);
+	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
 	CHECK_FALSE(loco->air.compressor.running);
 }
 
@@ -231,7 +231,7 @@ TEST_CASE("mains before pantographs: with the flag whatever else the main circui
 	CHECK_FALSE(loco->air.compressor.running);
 	CHECK_FALSE(loco->MotorBlowers[VehicleEnd::front].is_active);
 	CHECK(loco->RventRot == 0.0);
-	CHECK_FALSE(loco->Heating);
+	CHECK_FALSE(loco->trainHeating.on);
 
 	SUBCASE("nor do they run on a voltage below the one the locomotive works on") {
 		raise_pantograph(loco, weak);
@@ -241,7 +241,7 @@ TEST_CASE("mains before pantographs: with the flag whatever else the main circui
 		CHECK_FALSE(loco->air.compressor.running);
 		CHECK_FALSE(loco->MotorBlowers[VehicleEnd::front].is_active);
 		CHECK(loco->RventRot == 0.0);
-		CHECK_FALSE(loco->Heating);
+		CHECK_FALSE(loco->trainHeating.on);
 	}
 	SUBCASE("with the voltage they do") {
 		raise_pantograph(loco);
@@ -250,7 +250,7 @@ TEST_CASE("mains before pantographs: with the flag whatever else the main circui
 		CHECK(loco->air.compressor.running);
 		CHECK(loco->MotorBlowers[VehicleEnd::front].is_active);
 		CHECK(loco->RventRot > 0.0);
-		CHECK(loco->Heating);
+		CHECK(loco->trainHeating.on);
 	}
 }
 
@@ -264,14 +264,14 @@ TEST_CASE("mains before pantographs: without the flag the converter and the comp
 	CHECK(reservoir_gain(loco, 10.0, line) > 0.1);
 	CHECK(loco->MainCircuitPowered());
 	CHECK(loco->converter.running);
-	CHECK(loco->Power110vIsAvailable);
+	CHECK(loco->lowVoltage.power110vAvailable);
 	CHECK(loco->air.compressor.running);
 	// too low a voltage opens the line breaker, and they stop with it
 	loco.run(5.0, weak);
 	CHECK_FALSE(loco->lineBreaker.closed);
 	CHECK_FALSE(loco->MainCircuitPowered());
 	CHECK_FALSE(loco->converter.running);
-	CHECK_FALSE(loco->Power110vIsAvailable);
+	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
 	CHECK_FALSE(loco->air.compressor.running);
 }
 

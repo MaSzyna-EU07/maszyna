@@ -167,7 +167,7 @@ bool physics::Vehicle::IncMainCtrlSeriesMotor(int const CtrlSpeed)
 		//}
 	}
 
-	if (TrainType == train_type::et42 && true == DynamicBrakeFlag && MainCtrlPos > 20)
+	if (TrainType == train_type::et42 && true == brakes.electrodynamic.on && MainCtrlPos > 20)
 	{
 		MainCtrlPos = 20;
 		OK = false;
@@ -350,11 +350,11 @@ bool physics::Vehicle::IncScndCtrl(int CtrlSpeed)
 {
 	bool OK = false;
 
-	if (DynamicBrakeFlag && TrainType == train_type::et42 && CabActive != 0 && IsMainCtrlNoPowerPos() && ScndCtrlPos == 0)
+	if (brakes.electrodynamic.on && TrainType == train_type::et42 && CabActive != 0 && IsMainCtrlNoPowerPos() && ScndCtrlPos == 0)
 	{
 		OK = DynamicBrakeSwitch(false);
 	}
-	else if (ScndCtrlPosNo > 0 && CabActive != 0 && !(TrainType == train_type::et42 && (Imax == ImaxHi || (DynamicBrakeFlag && MainCtrlPowerPos() > 0))))
+	else if (ScndCtrlPosNo > 0 && CabActive != 0 && !(TrainType == train_type::et42 && (Imax == ImaxHi || (brakes.electrodynamic.on && MainCtrlPowerPos() > 0))))
 	{
 		//     if (RList[MainCtrlPos].R=0) and (MainCtrlPos>0) and (ScndCtrlPos<ScndCtrlPosNo) and
 		//     (not CoupledCtrl) then
@@ -423,7 +423,7 @@ bool physics::Vehicle::DecScndCtrl(int CtrlSpeed)
 {
 	bool OK = false;
 
-	if (IsMainCtrlNoPowerPos() && CabActive != 0 && TrainType == train_type::et42 && ScndCtrlPos == 0 && !DynamicBrakeFlag && CtrlSpeed == 1)
+	if (IsMainCtrlNoPowerPos() && CabActive != 0 && TrainType == train_type::et42 && ScndCtrlPos == 0 && !brakes.electrodynamic.on && CtrlSpeed == 1)
 	{
 		// Ra: AI wywołuje z CtrlSpeed=2 albo gdy ScndCtrlPos>0
 		OK = DynamicBrakeSwitch(true);
@@ -498,7 +498,7 @@ void physics::Vehicle::ScndCtrlResistiveLockCheck()
 
 int physics::Vehicle::GetVirtualScndPos() const
 {
-	if (TrainType == train_type::et42 && DynamicBrakeFlag && !ScndCtrlPos)
+	if (TrainType == train_type::et42 && brakes.electrodynamic.on && !ScndCtrlPos)
 		return -1;
 	return ScndCtrlPos;
 }
@@ -550,7 +550,7 @@ bool physics::Vehicle::AutoRelayCheck(void)
 	if (motorconnectorsoff || (HasCamshaft ? IsMainCtrlActualNoPowerPos() : IsMainCtrlNoPowerPos()))
 	{
 		lineContactors.closed = false;
-		if (false == DynamicBrakeFlag)
+		if (false == brakes.electrodynamic.on)
 		{
 			Im = 0;
 			Itot = 0;
@@ -999,8 +999,8 @@ void physics::Vehicle::CheckEIMIC(double dt)
 	// Dodatkowo zapotrzebowanie ED jest ograniczone przez strefe Vh0..Vh1: powyzej Vh1 - pelny ED,
 	// pomiedzy Vh1 a Vh0 - liniowe zanikanie, ponizej Vh0 - zerowe (brak hamowania pneumatycznego
 	// jako uzupelnienia, poniewaz LocalBrake jest oddzielny i operuje wylacznie pneumatyka).
-	double brakeDemand = SplitEDPneumaticBrake ? DynamicBrakeRatio() : LocalBrakeRatio();
-	if (SplitEDPneumaticBrake)
+	double brakeDemand = brakes.electrodynamic.splitFromPneumatic ? DynamicBrakeRatio() : LocalBrakeRatio();
+	if (brakes.electrodynamic.splitFromPneumatic)
 	{
 		double const vh0 = inductionMotor.braking.offSpeed;
 		double const vh1 = inductionMotor.braking.fullSpeed;

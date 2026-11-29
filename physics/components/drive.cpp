@@ -125,7 +125,7 @@ void updateRadiatorFans(physics::Vehicle &vehicle, double const dt)
 // else it needs the voltage of the source
 bool linePowerAvailable(physics::Vehicle const &vehicle)
 {
-	return vehicle.lineBreaker.pantographsRequireIt ? vehicle.Power24vIsAvailable || vehicle.Power110vIsAvailable : vehicle.EnginePowerSourceVoltage() > 0.5 * vehicle.EnginePowerSource.MaxVoltage;
+	return vehicle.lineBreaker.pantographsRequireIt ? vehicle.lowVoltage.power24vAvailable || vehicle.lowVoltage.power110vAvailable : vehicle.EnginePowerSourceVoltage() > 0.5 * vehicle.EnginePowerSource.MaxVoltage;
 }
 
 // a notch of the master controller of the drives without steps of their own (no engine, Dumb, diesel-electric,
@@ -199,7 +199,7 @@ public:
 	}
 	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
-		return vehicle.Power24vIsAvailable;
+		return vehicle.lowVoltage.power24vAvailable;
 	}
 	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
@@ -421,7 +421,7 @@ public:
 	}
 	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
-		return vehicle.Power24vIsAvailable;
+		return vehicle.lowVoltage.power24vAvailable;
 	}
 	bool UpdateEngine(physics::Vehicle &vehicle, double const dt) const override
 	{
@@ -523,7 +523,7 @@ public:
 	}
 	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
-		return vehicle.Power24vIsAvailable;
+		return vehicle.lowVoltage.power24vAvailable;
 	}
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{

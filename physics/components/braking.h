@@ -94,6 +94,25 @@ struct SpringBrake
 };
 
 // the braking of a vehicle beside its air brake valves
+// the electrodynamic brake of the traction motors and its resistors
+struct ElectrodynamicBrake
+{
+	int type = 0; // dbrake_*
+	int ammeters = 2; // the ammeters it shows on
+	bool splitFromPneumatic = false; // its controller is apart from the one of the independent air brake
+	int controllerPositions = 10; // DBPN: the positions of its controller
+	double controllerPosition = 0.0; // the position of its controller, 0..1, with splitFromPneumatic only
+	double resistance = 5.8; // of the braking resistors
+	double resistance1 = 5.8; // of the first mode
+	double resistance2 = 5.8; // of the second mode
+	bool on = false; // braking
+	bool emuWorking = true; // it works, in a multiple unit
+	bool resistorFansRunning = false; // the fans of the braking resistor
+	int resistorFansSustain = 0; // how long the fans still cool the resistor after it stops [s]
+	double resistorFansTimer = 0; // the timer of that
+	int resistorPassiveMaxCurrent = 0; // the most current of the resistor cooled passively
+};
+
 // the settings of the driver's brake valve (the Handle_* keys of the .fiz)
 struct DriverValveSettings
 {
@@ -209,12 +228,15 @@ struct Braking
 	bool alarmChain = false; // the manual emergency brake
 	int delaySetting = 0; // the delay set (bdelay_*)
 	int availableDelays = 0; // the delays it can be set to
+	// the AI wagon inspector cut the brake out (b_dmg) and puts it back when the train no longer needs it cut out
+	// (brake_setting::apply). Anyone else cutting it out or putting it back takes it over
 	bool cutOutByInspector = false;
 	int operatingMode = 0; // the mode set (bom_*: PS/PN/EP/MED 1/2/4/8)
 	int availableOperatingModes = 0;
 	double unitForce = 0.0; // the braking force of one braked element
 	double antiSlipTimer = 0.0; // to switch the anti-slip brake off
 
+	ElectrodynamicBrake electrodynamic;
 	BrakeBlending blending;
 	EmuDynamicBrake emuDynamic;
 	HoldingBrake holding;

@@ -55,7 +55,7 @@ void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data cons
 
 		// when SplitEDPneumaticBrake is active the local brake key always operates
 		// the pneumatic local brake directly, never piggy-backing on the joint controller
-		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 		auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 		if (Train->occupied->brakes.localKind != TLocalBrake::ManualBrake)
 		{
@@ -81,7 +81,7 @@ void TTrain::OnCommand_independentbrakeincreasefast(TTrain *Train, command_data 
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 		auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 		if (Train->occupied->brakes.localKind != TLocalBrake::ManualBrake)
 		{
@@ -107,7 +107,7 @@ void TTrain::OnCommand_independentbrakedecrease(TTrain *Train, command_data cons
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 		auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 		if (Train->occupied->brakes.localKind != TLocalBrake::ManualBrake
 		    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
@@ -136,7 +136,7 @@ void TTrain::OnCommand_independentbrakedecreasefast(TTrain *Train, command_data 
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 		auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 		if (Train->occupied->brakes.localKind != TLocalBrake::ManualBrake
 		    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba

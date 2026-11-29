@@ -339,7 +339,7 @@ bool TController::ReleaseEngine() {
 //            && ( false == IsAnyCompressorEnabled )
 //            && ( false == IsAnyConverterEnabled )
             && false == mvControlling->lineBreaker.closed
-            && false == occupied->Power24vIsAvailable };
+            && false == occupied->lowVoltage.power24vAvailable };
 
     if (OK) {
         // jeśli się zatrzymał

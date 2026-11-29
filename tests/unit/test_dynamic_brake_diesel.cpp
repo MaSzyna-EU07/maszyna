@@ -22,9 +22,9 @@ std::vector<test::channel> dynamic_brake() {
 	return {
 	    {"EDLevel", [](auto const &M) { return M.DEDynamicBrake.level; }},
 	    {"EDForce", [](auto const &M) { return M.DEDynamicBrake.force; }},
-	    {"DynamicBrakeFlag", [](auto const &M) { return M.DynamicBrakeFlag ? 1.0 : 0.0; }},
+	    {"DynamicBrakeFlag", [](auto const &M) { return M.brakes.electrodynamic.on ? 1.0 : 0.0; }},
 	    {"eimic_real", [](auto const &M) { return M.eimic_real; }},
-	    {"DynamicBrakeCtrlPos", [](auto const &M) { return M.DynamicBrakeCtrlPos; }},
+	    {"DynamicBrakeCtrlPos", [](auto const &M) { return M.brakes.electrodynamic.controllerPosition; }},
 	};
 }
 
@@ -86,7 +86,7 @@ TEST_CASE("diesel-electric dynamic brake: none without its definition") {
 	scenario.wait(15.0);
 	CHECK(locomotive.eimic_real == doctest::Approx(-1.0));
 	CHECK(locomotive.Ft == doctest::Approx(0.0));
-	CHECK_FALSE(locomotive.DynamicBrakeFlag);
+	CHECK_FALSE(locomotive.brakes.electrodynamic.on);
 	// coasting: braking with the power of the resistors above, it would lose more than 30 km/h
 	CHECK(locomotive.Vel > speed - 12.0);
 	scenario.check();
@@ -112,7 +112,7 @@ TEST_CASE("diesel-electric dynamic brake: the BR285's controller") {
 	scenario.wait(10.0);
 	CHECK(locomotive.eimic_real == doctest::Approx(-1.0));
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(1.0));
-	CHECK(locomotive.DynamicBrakeFlag);
+	CHECK(locomotive.brakes.electrodynamic.on);
 	REQUIRE(locomotive.Vel > 6.0);
 	CHECK(-locomotive.Ft == doctest::Approx(br285_limit(locomotive)).epsilon(0.01));
 	CHECK(locomotive.Im > 0.0);
@@ -151,7 +151,7 @@ TEST_CASE("diesel-electric dynamic brake: the BR285's controller") {
 		scenario.wait(1.0);
 	}
 	CHECK(locomotive.Ft == doctest::Approx(0.0));
-	CHECK_FALSE(locomotive.DynamicBrakeFlag);
+	CHECK_FALSE(locomotive.brakes.electrodynamic.on);
 	// it doesn't hold the train: the air brake does
 	CHECK(locomotive.Vel > 0.1);
 	scenario.check();
@@ -165,8 +165,8 @@ TEST_CASE("diesel-electric dynamic brake: a resistor brake with its own lever") 
 	scenario.train().add(st44_braking(), 1);
 	auto &locomotive{scenario.cab()};
 	REQUIRE(locomotive.DEDynamicBrake.source == physics::Vehicle::diesel_electric_dynamic_brake::control::lever);
-	CHECK(locomotive.SplitEDPneumaticBrake);
-	CHECK(locomotive.DynamicBrakeCtrlPosNo == 8);
+	CHECK(locomotive.brakes.electrodynamic.splitFromPneumatic);
+	CHECK(locomotive.brakes.electrodynamic.controllerPositions == 8);
 	REQUIRE(scenario.start_up());
 	scenario.get_going();
 	scenario.full_power(90.0);
@@ -178,19 +178,19 @@ TEST_CASE("diesel-electric dynamic brake: a resistor brake with its own lever") 
 	// the master controller at a power position keeps it off
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(0.0));
 	CHECK(locomotive.Ft > 0.0);
-	CHECK_FALSE(locomotive.DynamicBrakeFlag);
+	CHECK_FALSE(locomotive.brakes.electrodynamic.on);
 
 	scenario.act("power off");
 	scenario.notch_back(0);
 	scenario.wait(4.0);
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(1.0));
-	CHECK(locomotive.DynamicBrakeFlag);
+	CHECK(locomotive.brakes.electrodynamic.on);
 	CHECK(-locomotive.Ft == doctest::Approx(st44_limit(locomotive)).epsilon(0.01));
 	CHECK(locomotive.ShowCurrent(0) > 0.0);
 
 	scenario.act("half the lever");
 	locomotive.DecDynamicBrakeLevel(4.0f);
-	CHECK(locomotive.DynamicBrakeCtrlPos == doctest::Approx(0.5));
+	CHECK(locomotive.brakes.electrodynamic.controllerPosition == doctest::Approx(0.5));
 	for (int i = 0; i < 300 && locomotive.Vel > 20.0; ++i) {
 		scenario.wait(1.0);
 	}
@@ -204,7 +204,7 @@ TEST_CASE("diesel-electric dynamic brake: a resistor brake with its own lever") 
 	scenario.wait(1.0);
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(0.0));
 	CHECK(locomotive.Ft == doctest::Approx(0.0));
-	CHECK_FALSE(locomotive.DynamicBrakeFlag);
+	CHECK_FALSE(locomotive.brakes.electrodynamic.on);
 	scenario.check();
 }
 

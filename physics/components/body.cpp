@@ -440,16 +440,16 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 	// Prad oddawany na rezystor
 
 	// Wlacz wentylator jesli prad rekuperacji przekroczy maksymalny dla pasywnego chlodzenia rezystora
-	if (double Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent); Irh > Imaxrpc && inductionMotor.state.lineCurrent < 0)
+	if (double Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent); Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0)
 	{
-		BRVtimer = 0;
-		BRVentilators = true;
+		brakes.electrodynamic.resistorFansTimer = 0;
+		brakes.electrodynamic.resistorFansRunning = true;
 	}
 	else
 	{
-		BRVtimer += Deltatime;
-		if (BRVtimer > BRVto)
-			BRVentilators = false;
+		brakes.electrodynamic.resistorFansTimer += Deltatime;
+		if (brakes.electrodynamic.resistorFansTimer > brakes.electrodynamic.resistorFansSustain)
+			brakes.electrodynamic.resistorFansRunning = false;
 	}
 
 	// the master controller set directly, not through IncMainCtrl()/DecMainCtrl() (AI, consist): the locked shunt follows it as well
@@ -503,11 +503,11 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 
 	if ((brakes.emuDynamic.checkedCoupler & 1) != 0 && Couplers[VehicleEnd::front].CouplingFlag.HasAny(Coupling::control))
 	{
-		DynamicBrakeEMUStatus &= Couplers[VehicleEnd::front].Connected->DynamicBrakeEMUStatus;
+		brakes.electrodynamic.emuWorking &= Couplers[VehicleEnd::front].Connected->brakes.electrodynamic.emuWorking;
 	}
 	if ((brakes.emuDynamic.checkedCoupler & 2) != 0 && Couplers[VehicleEnd::rear].CouplingFlag.HasAny(Coupling::control))
 	{
-		DynamicBrakeEMUStatus &= Couplers[VehicleEnd::rear].Connected->DynamicBrakeEMUStatus;
+		brakes.electrodynamic.emuWorking &= Couplers[VehicleEnd::rear].Connected->brakes.electrodynamic.emuWorking;
 	}
 
 	if (brakes.antiSlipTimer > 0.8 && brakes.antiSlipType != 128)
@@ -525,9 +525,9 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 	PowerCouplersCheck(Deltatime, Coupling::power110v);
 	PowerCouplersCheck(Deltatime, Coupling::power24v);
 
-	Power24vVoltage = std::max(PowerCircuits[0].first, GetTrainsetVoltage(Coupling::power24v));
-	Power24vIsAvailable = Power24vVoltage > 0;
-	Power110vIsAvailable = PowerCircuits[1].first > 0 || GetTrainsetVoltage(Coupling::power110v) > 0;
+	lowVoltage.power24vVoltage = std::max(PowerCircuits[0].first, GetTrainsetVoltage(Coupling::power24v));
+	lowVoltage.power24vAvailable = lowVoltage.power24vVoltage > 0;
+	lowVoltage.power110vAvailable = PowerCircuits[1].first > 0 || GetTrainsetVoltage(Coupling::power110v) > 0;
 }
 
 // *************************************************************************************************
@@ -963,7 +963,7 @@ double physics::Vehicle::BrakeForceR(double ratio, double velocity) const
 		else
 		{
 			press = brakes.maxCylinderPressure[3];
-			if (DynamicBrakeType == dbrake_automatic)
+			if (brakes.electrodynamic.type == dbrake_automatic)
 				ratio = ratio + (1.5 - ratio) * std::min(1.0, Vel * 0.02);
 			if (brakes.delaySetting & bdelay_R && brakes.method % 128 != bp_Cosid && brakes.method % 128 != bp_D1 && brakes.method % 128 != bp_D2 && Power < 1)
 				ratio *= brakes.distributor->GetRapidRatio(velocity);

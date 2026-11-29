@@ -65,7 +65,7 @@ bool TTrain::Update(double const Deltatime)
 	updateUnitStates();
 	updateFeedbackGauges();
 	updateConverterOverload(Deltatime);
-	auto const lowvoltagepower{occupied->Power24vIsAvailable || occupied->Power110vIsAvailable};
+	auto const lowvoltagepower{occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable};
 
 	updateSecondUnitGauges();
 	updateClock();
@@ -122,12 +122,12 @@ bool TTrain::Update(double const Deltatime)
 	}
 
 	// update direction relay
-	if (prevBatState != occupied->Power24vIsAvailable)
+	if (prevBatState != occupied->lowVoltage.power24vAvailable)
 		SetupDirectionRelays();
 	if (prevDirection != occupied->DirActive)
 		UpdateDirectionRelays();
 
-	prevBatState = occupied->Power24vIsAvailable;
+	prevBatState = occupied->lowVoltage.power24vAvailable;
 	prevDirection = occupied->DirActive;
 
 	// sounds
@@ -483,11 +483,11 @@ void TTrain::updateUnitStates()
 				fEIMParams[1 + in][9] = static_cast<float>(p->physics->EngineVoltage);
 				fEIMParams[0][6] += fEIMParams[1 + in][8];
 				bMains[in] = p->physics->lineBreaker.closed;
-				fCntVol[in] = static_cast<float>(p->physics->BatteryVoltage);
+				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.batteryVoltage);
 				bFuse[in] = p->physics->FuseFlag;
-				bBatt[in] = p->physics->Battery;
+				bBatt[in] = p->physics->lowVoltage.batteryOn;
 				bConv[in] = p->physics->converter.running;
-				bHeat[in] = p->physics->Heating;
+				bHeat[in] = p->physics->trainHeating.on;
 				// bComp[in][2] = (p->physics->CompressorAllow || (p->physics->CompressorStart == start_t::automatic));
 				// bComp[in][3] = (p->physics->CompressorFlag);
 				in++;
@@ -506,11 +506,11 @@ void TTrain::updateUnitStates()
 				fDieselParams[1 + in][8] = p->physics->diesel.heat.Ts;
 				fDieselParams[1 + in][9] = static_cast<float>(p->physics->retarder.fill);
 				bMains[in] = p->physics->lineBreaker.closed;
-				fCntVol[in] = static_cast<float>(p->physics->BatteryVoltage);
+				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.batteryVoltage);
 				bFuse[in] = p->physics->FuseFlag;
-				bBatt[in] = p->physics->Battery;
+				bBatt[in] = p->physics->lowVoltage.batteryOn;
 				bConv[in] = p->physics->converter.running;
-				bHeat[in] = p->physics->Heating;
+				bHeat[in] = p->physics->trainHeating.on;
 				in++;
 				iPowerNo = in;
 			}
@@ -696,7 +696,7 @@ void TTrain::updateEngineGauges()
 	// youBy - napiecie na silnikach
 	if (ggEngineVoltage.SubModel)
 	{
-		if (controlled->DynamicBrakeFlag)
+		if (controlled->brakes.electrodynamic.on)
 		{
 			ggEngineVoltage.UpdateValue(static_cast<float>(std::abs(controlled->Im * 5)));
 		}
@@ -725,7 +725,7 @@ void TTrain::updateEngineGauges()
 	{
 		// NOTE: since we don't have functional converter object, we're faking it here by simple check whether converter is on
 		// TODO: implement object-based circuits and power systems model so we can have this working more properly
-		ggLVoltage.UpdateValue(static_cast<float>(std::max(occupied->Power110vIsAvailable ? occupied->NominalBatteryVoltage : 0.0, occupied->Power24vIsAvailable ? occupied->BatteryVoltage : 0.0)));
+		ggLVoltage.UpdateValue(static_cast<float>(std::max(occupied->lowVoltage.power110vAvailable ? occupied->lowVoltage.nominalBatteryVoltage : 0.0, occupied->lowVoltage.power24vAvailable ? occupied->lowVoltage.batteryVoltage : 0.0)));
 		ggLVoltage.Update();
 	}
 
@@ -798,7 +798,7 @@ void TTrain::updateBasicLamps()
 		btCabActived.Turn(false);
 	}
 
-	if (controlled->Battery && controlled->CabActive != 0)
+	if (controlled->lowVoltage.batteryOn && controlled->CabActive != 0)
 		btAKLVents.Turn(true);
 	else
 		btAKLVents.Turn(false);
@@ -831,8 +831,8 @@ void TTrain::updateCircuitLamps(double const Deltatime)
 	btLampkaMainBreakerReady.Turn(controlled->lineBreaker.initCountdown <= 0.0 && m_linebreakerstate != linebreaker::state::closing && !controlled->lineBreaker.closed);
 	btLampkaMainBreakerBlinkingIfReady.Turn(m_linebreakerstate == linebreaker::state::closing || controlled->lineBreaker.closed || controlled->lineBreaker.initCountdown < 0.0 && simulation::Time.data().wMilliseconds > 500);
 
-	btLampkaPrzetw.Turn(occupied->Power110vIsAvailable);
-	btLampkaPrzetwOff.Turn(!occupied->Power110vIsAvailable);
+	btLampkaPrzetw.Turn(occupied->lowVoltage.power110vAvailable);
+	btLampkaPrzetwOff.Turn(!occupied->lowVoltage.power110vAvailable);
 	btLampkaPrzetwAOff.Turn(!controlled->converter.running);
 	btLampkaNadmPrzetw.Turn(Dynamic()->Mechanik ? Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : controlled->converter.overloaded);
 
@@ -909,8 +909,8 @@ void TTrain::updateTrainLamps()
 	}
 	default:
 	{
-		btLampkaHamienie.Turn(occupied->brakes.cylinderPressure >= 0.1 || controlled->DynamicBrakeFlag);
-		btLampkaBrakingOff.Turn(occupied->brakes.cylinderPressure < 0.1 && !controlled->DynamicBrakeFlag);
+		btLampkaHamienie.Turn(occupied->brakes.cylinderPressure >= 0.1 || controlled->brakes.electrodynamic.on);
+		btLampkaBrakingOff.Turn(occupied->brakes.cylinderPressure < 0.1 && !controlled->brakes.electrodynamic.on);
 		break;
 	}
 	}
@@ -958,7 +958,7 @@ void TTrain::updateTrainLamps()
 		btLampkaNeutral.Turn(controlled->DirActive == 0); // kierunek neutral
 	}
 
-	btLampkaED.Turn(controlled->DynamicBrakeFlag); // hamulec ED
+	btLampkaED.Turn(controlled->brakes.electrodynamic.on); // hamulec ED
 	btLampkaBrakeProfileG.Turn(TestFlag(occupied->brakes.delaySetting, bdelay_G));
 	btLampkaBrakeProfileP.Turn(TestFlag(occupied->brakes.delaySetting, bdelay_P));
 	btLampkaBrakeProfileR.Turn(TestFlag(occupied->brakes.delaySetting, bdelay_R));
@@ -1189,8 +1189,8 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 		                                1};
 		// when SplitEDPneumaticBrake is active the negative range of the joint controller
 		// represents the dedicated dynamic-brake lever (DBPN steps), not the pneumatic local brake
-		auto const negativePart{controlled->SplitEDPneumaticBrake ?
-		                            (controlled->DynamicBrakeCtrlPos > 0.0 ? controlled->DynamicBrakeCtrlPos * controlled->DynamicBrakeCtrlPosNo * -1 * brakerangemultiplier : 0.0) :
+		auto const negativePart{controlled->brakes.electrodynamic.splitFromPneumatic ?
+		                            (controlled->brakes.electrodynamic.controllerPosition > 0.0 ? controlled->brakes.electrodynamic.controllerPosition * controlled->brakes.electrodynamic.controllerPositions * -1 * brakerangemultiplier : 0.0) :
 		                            occupied->brakes.independentPosition > 0.0 ? occupied->brakes.independentPosition * LocalBrakePosNo * -1 * brakerangemultiplier :
 		                                                           0.0};
 		ggJointCtrl.UpdateValue(negativePart < 0.0        ? static_cast<float>(negativePart) :
@@ -1232,7 +1232,7 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 		// Ra: od byte odejmowane boolean i konwertowane potem na double?
 		if (false == ggScndCtrl.is_push())
 		{
-			ggScndCtrl.UpdateValue(static_cast<float>(double(controlled->ScndCtrlPos - (controlled->TrainType == train_type::et42 && controlled->DynamicBrakeFlag))), dsbNastawnikBocz);
+			ggScndCtrl.UpdateValue(static_cast<float>(double(controlled->ScndCtrlPos - (controlled->TrainType == train_type::et42 && controlled->brakes.electrodynamic.on))), dsbNastawnikBocz);
 		}
 		ggScndCtrl.Update();
 	}
@@ -1374,7 +1374,7 @@ void TTrain::updateHeatingAndInstrumentLights()
 {
 	//---------
 	// hunter-080812: poprawka na ogrzewanie w elektrykach - usuniete uzaleznienie od przetwornicy
-	if (controlled->Heating == true && controlled->converter.overloaded == false)
+	if (controlled->trainHeating.on == true && controlled->converter.overloaded == false)
 		btLampkaOgrzewanieSkladu.Turn(true);
 	else
 		btLampkaOgrzewanieSkladu.Turn(false);
@@ -1382,11 +1382,11 @@ void TTrain::updateHeatingAndInstrumentLights()
 	//----------
 
 	// lights
-	auto const lightpower{(InstrumentLightType == 0 ? occupied->Power24vIsAvailable || occupied->Power110vIsAvailable :
+	auto const lightpower{(InstrumentLightType == 0 ? occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable :
 	                       InstrumentLightType == 1 ? controlled->lineBreaker.closed :
-	                       InstrumentLightType == 2 ? occupied->Power110vIsAvailable :
-	                       InstrumentLightType == 3 ? occupied->Power24vIsAvailable || occupied->Power110vIsAvailable :
-	                       InstrumentLightType == 4 ? occupied->Power24vIsAvailable || occupied->Power110vIsAvailable :
+	                       InstrumentLightType == 2 ? occupied->lowVoltage.power110vAvailable :
+	                       InstrumentLightType == 3 ? occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable :
+	                       InstrumentLightType == 4 ? occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable :
 	                                                  false)};
 	InstrumentLightActive = InstrumentLightType == 3 ? true : // TODO: link the light state with the state of the master key
 	                            InstrumentLightType == 4 ? occupied->iLights[VehicleEnd::front] != 0 || occupied->iLights[VehicleEnd::rear] != 0 :
@@ -1574,7 +1574,7 @@ void TTrain::updateCabLightLevels()
 		for (auto &cab : Cabine)
 		{
 
-			auto const cablightlevel = (cab.bLight == false ? 0.f : cab.bLightDim == true ? 0.4f : 1.f) * (occupied->Power110vIsAvailable ? 1.f : 0.5f);
+			auto const cablightlevel = (cab.bLight == false ? 0.f : cab.bLightDim == true ? 0.4f : 1.f) * (occupied->lowVoltage.power110vAvailable ? 1.f : 0.5f);
 
 			if (cab.LightLevel != cablightlevel)
 			{
@@ -1593,21 +1593,21 @@ void TTrain::updateCabLightLevels()
 
 void TTrain::UpdateDirectionRelays()
 {
-	if (occupied->DirActive < 0 && occupied->Power24vIsAvailable) // wstecz
+	if (occupied->DirActive < 0 && occupied->lowVoltage.power24vAvailable) // wstecz
 		Dynamic()->sDirectionRelayR.play();
-	if (occupied->DirActive == 0 && occupied->Power24vIsAvailable) // neutral
+	if (occupied->DirActive == 0 && occupied->lowVoltage.power24vAvailable) // neutral
 		Dynamic()->sDirectionRelayN.play();
-	if (occupied->DirActive > 0 && occupied->Power24vIsAvailable) // przod
+	if (occupied->DirActive > 0 && occupied->lowVoltage.power24vAvailable) // przod
 		Dynamic()->sDirectionRelayD.play();
 }
 
 void TTrain::SetupDirectionRelays()
 {
-	if (occupied->Power24vIsAvailable)
+	if (occupied->lowVoltage.power24vAvailable)
 	{
-		if (occupied->DirActive < 0 && occupied->Power24vIsAvailable) // wstecz
+		if (occupied->DirActive < 0 && occupied->lowVoltage.power24vAvailable) // wstecz
 			Dynamic()->sDirectionRelayR.play();
-		if (occupied->DirActive > 0 && occupied->Power24vIsAvailable) // przod
+		if (occupied->DirActive > 0 && occupied->lowVoltage.power24vAvailable) // przod
 			Dynamic()->sDirectionRelayD.play();
 	}
 	else if (occupied->DirActive != 0) // neutral

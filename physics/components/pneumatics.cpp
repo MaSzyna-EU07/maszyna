@@ -246,7 +246,7 @@ bool physics::Vehicle::EpFuseSwitch(bool State)
 // *************************************************************************************************
 bool physics::Vehicle::SpringBrakeActivate(bool State)
 {
-	if (Power24vIsAvailable || Power110vIsAvailable)
+	if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
 	{
 		SendCtrlToNext(VehicleCommand::springBrakeActivate, int(State), CabActive, CouplingSet::FromBits(brakes.spring.controlCouplings));
 
@@ -541,7 +541,7 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	bool OK = true; // false tylko jeśli nie uda się wysłać, GF 20161124
 	brakes.universalButtonPressed[button] = state > 0;
 	int flag = 0;
-	if (Power24vIsAvailable || Power110vIsAvailable)
+	if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
 	{
 		for (int i = 0; i < 3; i++)
 		{
@@ -588,7 +588,7 @@ bool physics::Vehicle::SwitchEPBrake(int state)
 
 bool physics::Vehicle::EPBrakeControlPowered() const
 {
-	return Power24vIsAvailable && DirActive != 0 && EpFuse;
+	return lowVoltage.power24vAvailable && DirActive != 0 && EpFuse;
 }
 
 // *************************************************************************************************
@@ -600,11 +600,11 @@ bool physics::Vehicle::IncBrakePress(double &brake, double PressLimit, double dp
 	bool IBP;
 	//  if (DynamicBrakeType<>dbrake_switch) and (DynamicBrakeType<>dbrake_none) and
 	//  ((BrakePress>2.0) or (PipePress<3.7{(LowPipePress+0.5)})) then
-	if (DynamicBrakeType != dbrake_switch && DynamicBrakeType != dbrake_none && brakes.cylinderPressure > 2.0 && TrainType != train_type::emu) // yB radzi nie sprawdzać ciśnienia w przewodzie
+	if (brakes.electrodynamic.type != dbrake_switch && brakes.electrodynamic.type != dbrake_none && brakes.cylinderPressure > 2.0 && TrainType != train_type::emu) // yB radzi nie sprawdzać ciśnienia w przewodzie
 	// hunter-301211: dla EN57 silnikow nie odlaczamy
 	{
-		DynamicBrakeFlag = true; // uruchamianie hamulca ED albo odlaczanie silnikow
-		if (DynamicBrakeType == dbrake_automatic && abs(Im) > 60) // nie napelniaj wiecej, jak na EP09
+		brakes.electrodynamic.on = true; // uruchamianie hamulca ED albo odlaczanie silnikow
+		if (brakes.electrodynamic.type == dbrake_automatic && abs(Im) > 60) // nie napelniaj wiecej, jak na EP09
 			dp = 0.0;
 	}
 	if (brake + dp < PressLimit)
@@ -640,8 +640,8 @@ bool physics::Vehicle::DecBrakePress(double &brake, double PressLimit, double dp
 	}
 	//  if ((DynamicBrakeType != dbrake_switch) && ((BrakePress < 0.1) && (PipePress > 0.45
 	//  /*(LowPipePress+0.06)*/ )))
-	if (DynamicBrakeType != dbrake_switch && brakes.cylinderPressure < 0.1) // yB radzi nie sprawdzać ciśnienia w przewodzie
-		DynamicBrakeFlag = false; // wylaczanie hamulca ED i/albo zalaczanie silnikow
+	if (brakes.electrodynamic.type != dbrake_switch && brakes.cylinderPressure < 0.1) // yB radzi nie sprawdzać ciśnienia w przewodzie
+		brakes.electrodynamic.on = false; // wylaczanie hamulca ED i/albo zalaczanie silnikow
 
 	return DBP;
 }
@@ -810,7 +810,7 @@ void physics::Vehicle::CompressorCheck(double dt)
 	}
 
 	// the main circuit, also for a compressor driven by the engine, otherwise the low voltage
-	auto const compressorpower{air.compressor.supply == CompressorSupply::mainCircuit || air.compressor.supply == CompressorSupply::engine ? MainCircuitPowered() : Power110vIsAvailable};
+	auto const compressorpower{air.compressor.supply == CompressorSupply::mainCircuit || air.compressor.supply == CompressorSupply::engine ? MainCircuitPowered() : lowVoltage.power110vAvailable};
 	air.compressor.powerTime = compressorpower ? air.compressor.powerTime + dt : 0.0;
 	auto const compressorready{compressorpower && air.compressor.powerTime >= air.compressor.startDelay};
 	// TBD: split CompressorAllow into separate enable/disable flags, inherit compressor from basic_device
@@ -1003,7 +1003,7 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 		{
 			lbpa = eim_localbrake;
 		}
-		else if (SplitEDPneumaticBrake) // When LocHandleTimeTraxx and SplitEDPneumaticBrake are both active, lbpa is taken from LocHandleTimeTraxx, which is the desired behavior.
+		else if (brakes.electrodynamic.splitFromPneumatic) // When LocHandleTimeTraxx and SplitEDPneumaticBrake are both active, lbpa is taken from LocHandleTimeTraxx, which is the desired behavior.
 		{
 			lbpa = brakes.independentPosition;
 		}
@@ -1226,12 +1226,12 @@ void physics::Vehicle::UpdateEPBrake()
 	else
 		EpForce = 0.0;
 
-	DynamicBrakeEMUStatus = EpForce > 0.001 ? Power110vIsAvailable : true;
+	brakes.electrodynamic.emuWorking = EpForce > 0.001 ? lowVoltage.power110vAvailable : true;
 
 	double temp1 = EpForce;
-	if (brakes.emuDynamic.epMaxSpeed > 0.001 && Vel > brakes.emuDynamic.epMaxSpeed && DynamicBrakeEMUStatus)
+	if (brakes.emuDynamic.epMaxSpeed > 0.001 && Vel > brakes.emuDynamic.epMaxSpeed && brakes.electrodynamic.emuWorking)
 		temp1 = 0;
-	if (brakes.emuDynamic.epMinCurrent > 0.001 && abs(Im) > brakes.emuDynamic.epMinCurrent && DynamicBrakeEMUStatus)
+	if (brakes.emuDynamic.epMinCurrent > 0.001 && abs(Im) > brakes.emuDynamic.epMinCurrent && brakes.electrodynamic.emuWorking)
 		temp1 = 0;
 	brakes.distributor->SetEPS(temp1);
 	TUHEX_StageActual = static_cast<int>(EpForce);

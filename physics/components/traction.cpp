@@ -74,7 +74,7 @@ double physics::Vehicle::Current(double n, double U)
 	UpdateSeriesMotorDynamicBrakeFlag();
 
 	ResistorsFlag = RList[MainCtrlActualPos].R > 0.01; // and (!DelayCtrlFlag)
-	ResistorsFlag = ResistorsFlag || (DynamicBrakeFlag == true && DynamicBrakeType == dbrake_automatic);
+	ResistorsFlag = ResistorsFlag || (brakes.electrodynamic.on == true && brakes.electrodynamic.type == dbrake_automatic);
 
 	if (TrainType == train_type::et22 && DelayCtrlFlag && MainCtrlActualPos > 1)
 		Bn = 1.0 - 1.0 / RList[MainCtrlActualPos].Bn;
@@ -97,10 +97,10 @@ double physics::Vehicle::Current(double n, double U)
 		}
 	}
 
-	if (DynamicBrakeFlag && !FuseFlag && DynamicBrakeType == dbrake_automatic && Power110vIsAvailable && lineBreaker.closed) // hamowanie EP09   //TUHEX
+	if (brakes.electrodynamic.on && !FuseFlag && brakes.electrodynamic.type == dbrake_automatic && lowVoltage.power110vAvailable && lineBreaker.closed) // hamowanie EP09   //TUHEX
 	{
 		// TODO: zrobic bardziej uniwersalne nie tylko dla EP09
-		MotorCurrent = -std::max(motor_param(0).fi * (Vadd / (Vadd + motor_param(0).Isat) - motor_param(0).fi0), 0.) * n * 2.0 / DynamicBrakeRes;
+		MotorCurrent = -std::max(motor_param(0).fi * (Vadd / (Vadd + motor_param(0).Isat) - motor_param(0).fi0), 0.) * n * 2.0 / brakes.electrodynamic.resistance;
 	}
 	else if (RList[MainCtrlActualPos].Bn == 0 || false == lineContactors.closed)
 	{
@@ -113,7 +113,7 @@ double physics::Vehicle::Current(double n, double U)
 	}
 	//  writepaslog("MotorCurrent   ", FloatToStr(MotorCurrent));
 
-	if (DynamicBrakeType == dbrake_switch && (brakes.cylinderPressure > 2.0 || brakePipe.pressure < 3.6))
+	if (brakes.electrodynamic.type == dbrake_switch && (brakes.cylinderPressure > 2.0 || brakePipe.pressure < 3.6))
 	{
 		Im = 0;
 		// Im:=0;
@@ -133,17 +133,17 @@ double physics::Vehicle::Current(double n, double U)
 void physics::Vehicle::UpdateSeriesMotorDynamicBrakeFlag()
 {
 	// i dzialanie hamulca ED w EP09
-	if (DynamicBrakeType == dbrake_automatic && TrainType != train_type::emu)
+	if (brakes.electrodynamic.type == dbrake_automatic && TrainType != train_type::emu)
 	{
 		if ((brakes.distributor->GetEDBCP() < 0.25 && Vadd < 1) || brakes.cylinderPressure > 2.1)
-			DynamicBrakeFlag = false;
+			brakes.electrodynamic.on = false;
 		else if (brakes.cylinderPressure > 0.25 && brakes.distributor->GetEDBCP() > 0.25)
-			DynamicBrakeFlag = true;
-		DynamicBrakeFlag = DynamicBrakeFlag && Power110vIsAvailable;
+			brakes.electrodynamic.on = true;
+		brakes.electrodynamic.on = brakes.electrodynamic.on && lowVoltage.power110vAvailable;
 	}
-	if (DynamicBrakeType == dbrake_automatic && TrainType == train_type::emu)
+	if (brakes.electrodynamic.type == dbrake_automatic && TrainType == train_type::emu)
 	{
-		DynamicBrakeFlag = Power110vIsAvailable && (TUHEX_Active || Vadd > TUHEX_MinIw) && DynamicBrakeEMUStatus;
+		brakes.electrodynamic.on = lowVoltage.power110vAvailable && (TUHEX_Active || Vadd > TUHEX_MinIw) && brakes.electrodynamic.emuWorking;
 	}
 
 	// wylacznik cisnieniowy yBARC - to jest chyba niepotrzebne tutaj   Q: no to usuwam...
@@ -151,7 +151,7 @@ void physics::Vehicle::UpdateSeriesMotorDynamicBrakeFlag()
 	// BrakeSubsystem = ss_LSt;
 	// if (BrakeSubsystem == ss_LSt) WriteLog("LSt");
 	// if (BrakeSubsystem == ss_LSt) // zrobiona funkcja virtualna
-	if (DynamicBrakeFlag)
+	if (brakes.electrodynamic.on)
 	{
 		brakes.distributor->SetED(abs(Im / 350)); // hamulec ED na EP09 dziala az do zatrzymania lokomotywy
 		//-     WriteLog("A");
@@ -180,7 +180,7 @@ double physics::Vehicle::SeriesMotorCurrent(double const n, double const U, doub
 
 		Rz = Mn * WindingRes + R;
 
-		if (DynamicBrakeFlag) // hamowanie
+		if (brakes.electrodynamic.on) // hamowanie
 		{
 			// if DynamicBrakeType<>dbrake_automatic then
 			// MotorCurrent:=-fi*n/Rz  {hamowanie silnikiem na oporach rozruchowych}
@@ -191,7 +191,7 @@ double physics::Vehicle::SeriesMotorCurrent(double const n, double const U, doub
 			MotorCurrent:=(U-Isf*Rz-Mn*fi*n+SQRT(Delta))/(2*Rz)
 			end*/
 			// only the ET42's switched brake brakes on the starting resistors, otherwise the current is cut off (0)
-			if (DynamicBrakeType == dbrake_switch && TrainType == train_type::et42)
+			if (brakes.electrodynamic.type == dbrake_switch && TrainType == train_type::et42)
 			{ // z Megapacka
 				Rz = WindingRes + R;
 				MotorCurrent = -motor_param(SP).fi * n / Rz; //{hamowanie silnikiem na oporach rozruchowych}
@@ -381,9 +381,9 @@ bool physics::Vehicle::MotorBlowerPowerIsAvailable(cooling_fan const &Blower) co
 	switch (Blower.start_type)
 	{
 	case start_t::battery:
-		return Power24vIsAvailable;
+		return lowVoltage.power24vAvailable;
 	case start_t::converter:
-		return Power110vIsAvailable;
+		return lowVoltage.power110vAvailable;
 	default:
 		return MainCircuitPowered();
 	}
@@ -468,13 +468,13 @@ bool physics::Vehicle::TractionModeSwitch(traction_mode const Mode, range_t cons
 // *************************************************************************************************
 bool physics::Vehicle::IncDynamicBrakeLevel(float const CtrlSpeed)
 {
-	if (false == SplitEDPneumaticBrake)
+	if (false == brakes.electrodynamic.splitFromPneumatic)
 		return false;
-	if (DynamicBrakeCtrlPosNo < 1)
+	if (brakes.electrodynamic.controllerPositions < 1)
 		return false;
-	if (DynamicBrakeCtrlPos < 1.0)
+	if (brakes.electrodynamic.controllerPosition < 1.0)
 	{
-		DynamicBrakeCtrlPos = std::min(1.0, DynamicBrakeCtrlPos + (double)CtrlSpeed / (double)DynamicBrakeCtrlPosNo);
+		brakes.electrodynamic.controllerPosition = std::min(1.0, brakes.electrodynamic.controllerPosition + (double)CtrlSpeed / (double)brakes.electrodynamic.controllerPositions);
 		return true;
 	}
 	return false;
@@ -485,13 +485,13 @@ bool physics::Vehicle::IncDynamicBrakeLevel(float const CtrlSpeed)
 // *************************************************************************************************
 bool physics::Vehicle::DecDynamicBrakeLevel(float const CtrlSpeed)
 {
-	if (false == SplitEDPneumaticBrake)
+	if (false == brakes.electrodynamic.splitFromPneumatic)
 		return false;
-	if (DynamicBrakeCtrlPosNo < 1)
+	if (brakes.electrodynamic.controllerPositions < 1)
 		return false;
-	if (DynamicBrakeCtrlPos > 0.0)
+	if (brakes.electrodynamic.controllerPosition > 0.0)
 	{
-		DynamicBrakeCtrlPos = std::max(0.0, DynamicBrakeCtrlPos - (double)CtrlSpeed / (double)DynamicBrakeCtrlPosNo);
+		brakes.electrodynamic.controllerPosition = std::max(0.0, brakes.electrodynamic.controllerPosition - (double)CtrlSpeed / (double)brakes.electrodynamic.controllerPositions);
 		return true;
 	}
 	return false;
@@ -502,9 +502,9 @@ bool physics::Vehicle::DecDynamicBrakeLevel(float const CtrlSpeed)
 // *************************************************************************************************
 bool physics::Vehicle::DynamicBrakeLevelSet(double Position)
 {
-	if (false == SplitEDPneumaticBrake)
+	if (false == brakes.electrodynamic.splitFromPneumatic)
 		return false;
-	DynamicBrakeCtrlPos = std::clamp(Position, 0.0, 1.0);
+	brakes.electrodynamic.controllerPosition = std::clamp(Position, 0.0, 1.0);
 	return true;
 }
 
@@ -514,9 +514,9 @@ bool physics::Vehicle::DynamicBrakeLevelSet(double Position)
 // *************************************************************************************************
 double physics::Vehicle::DynamicBrakeRatio(void) const
 {
-	if (false == SplitEDPneumaticBrake)
+	if (false == brakes.electrodynamic.splitFromPneumatic)
 		return 0.0;
-	return std::clamp(DynamicBrakeCtrlPos, 0.0, 1.0);
+	return std::clamp(brakes.electrodynamic.controllerPosition, 0.0, 1.0);
 }
 
 // *************************************************************************************************
@@ -542,14 +542,14 @@ bool physics::Vehicle::DynamicBrakeSwitch(bool Switch)
 {
 	bool DBS;
 
-	if (DynamicBrakeType == dbrake_switch && IsMainCtrlNoPowerPos())
+	if (brakes.electrodynamic.type == dbrake_switch && IsMainCtrlNoPowerPos())
 	{
-		DynamicBrakeFlag = Switch;
+		brakes.electrodynamic.on = Switch;
 		DBS = true;
 		for (auto &thiscoupler : Couplers)
 			//  with Couplers[b] do
 			if (thiscoupler.CouplingFlag.HasAll(Coupling::control))
-				thiscoupler.Connected->DynamicBrakeFlag = Switch;
+				thiscoupler.Connected->brakes.electrodynamic.on = Switch;
 		// end;
 		// if (DynamicBrakeType=dbrake_passive) and (TrainType=train_type::et42) then
 		// begin
@@ -632,7 +632,7 @@ void physics::Vehicle::UpdateResistorBlowers(double dt)
 
 			RventRot += (RVentnmax * std::min(1.0, motorcurrent / NPoweredAxles / RVentMinI) * motorcurrent / ImaxLo - RventRot) * RVentSpeed * dt;
 		}
-		else if (DynamicBrakeType == dbrake_automatic && true == DynamicBrakeFlag)
+		else if (brakes.electrodynamic.type == dbrake_automatic && true == brakes.electrodynamic.on)
 		{
 			RventRot += (RVentnmax * motorcurrent / ImaxLo - RventRot) * RVentSpeed * dt;
 		}
@@ -712,10 +712,10 @@ void physics::Vehicle::SeriesMotorTractionForce(double dt)
 	{
 		if (Imax == ImaxHi)
 			EngineVoltage = EngineVoltage * 2;
-		if (DynamicBrakeFlag && abs(Im) > 300) // przeiesione do physics.cpp
+		if (brakes.electrodynamic.on && abs(Im) > 300) // przeiesione do physics.cpp
 			FuseOff();
 	}
-	if (DynamicBrakeType == dbrake_automatic && DynamicBrakeFlag)
+	if (brakes.electrodynamic.type == dbrake_automatic && brakes.electrodynamic.on)
 	{
 		SeriesMotorDynamicBrake(dt);
 	}
@@ -730,7 +730,7 @@ void physics::Vehicle::SeriesMotorTractionForce(double dt)
 	if (Vhyp > CtrlDelay / 2) // jesli czas oddzialywania przekroczony
 		FuseOff(); // wywalanie bezpiecznika z powodu przetezenia silnikow
 
-	if ((DynamicBrakeType == dbrake_automatic || DynamicBrakeType == dbrake_switch) && DynamicBrakeFlag)
+	if ((brakes.electrodynamic.type == dbrake_automatic || brakes.electrodynamic.type == dbrake_switch) && brakes.electrodynamic.on)
 		Itot = Im * 2; // 2x2 silniki w EP09
 	else if (TrainType == train_type::emu && Imin == IminLo && ScndS) // yBARC - boczniki na szeregu poprawnie
 		Itot = Im;
@@ -752,24 +752,24 @@ void physics::Vehicle::SeriesMotorDynamicBrake(double dt)
 		{
 		case 1:
 			TUHEX_Sum = TUHEX_Sum1;
-			DynamicBrakeRes = DynamicBrakeRes1;
+			brakes.electrodynamic.resistance = brakes.electrodynamic.resistance1;
 			break;
 		case 2:
 			TUHEX_Sum = TUHEX_Sum2;
-			DynamicBrakeRes = DynamicBrakeRes1;
+			brakes.electrodynamic.resistance = brakes.electrodynamic.resistance1;
 			break;
 		case 3:
 			TUHEX_Sum = TUHEX_Sum3;
-			if (Vadd > 0.99 * TUHEX_MaxIw && DynamicBrakeRes == DynamicBrakeRes1)
+			if (Vadd > 0.99 * TUHEX_MaxIw && brakes.electrodynamic.resistance == brakes.electrodynamic.resistance1)
 				TUHEX_ResChange = true;
 			if (TUHEX_ResChange && Vadd < 0.5 * TUHEX_MaxIw)
 			{
 				TUHEX_ResChange = false;
-				DynamicBrakeRes = DynamicBrakeRes2;
+				brakes.electrodynamic.resistance = brakes.electrodynamic.resistance2;
 			}
 			break;
 		default:
-			DynamicBrakeRes = DynamicBrakeRes1;
+			brakes.electrodynamic.resistance = brakes.electrodynamic.resistance1;
 			TUHEX_Sum = 0;
 			break;
 		}
@@ -780,10 +780,10 @@ void physics::Vehicle::SeriesMotorDynamicBrake(double dt)
 		if (Vadd < TUHEX_MinIw)
 		{
 			Vadd = 0;
-			DynamicBrakeFlag = false;
+			brakes.electrodynamic.on = false;
 		}
 	}
-	else if (DynamicBrakeFlag && Vadd + abs(Im) < TUHEX_Sum - TUHEX_Diff)
+	else if (brakes.electrodynamic.on && Vadd + abs(Im) < TUHEX_Sum - TUHEX_Diff)
 	{
 		Vadd += 70.0 * dt;
 		Vadd = std::min(std::max(Vadd, TUHEX_MinIw), TUHEX_MaxIw);
@@ -1145,7 +1145,7 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 {
 	InductionMotorDynamicBrakeFlag();
 	auto const edBCP{brakes.distributor->GetEDBCP() * inductionMotor.braking.cylinderPressureGain}; // stala napedu
-	if (DynamicBrakeFlag)
+	if (brakes.electrodynamic.on)
 	{
 		PosRatio = InductionMotorBrakeRatio(ActiveInverters, edBCP);
 		tmp = 5;
@@ -1177,18 +1177,18 @@ void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 	auto const localbrakeactive{CabOccupied != 0 && brakes.independentValve->GetCP() > 0.25};
 	// gdy SplitEDPneumaticBrake jest aktywne, hamulec pomocniczy (LocalBrake) NIE wymusza
 	// zalaczenia hamulca elektrodynamicznego - ED jest sterowany wlasnym nastawnikiem
-	auto const dynbrakectrlactive{SplitEDPneumaticBrake && DynamicBrakeRatio() > 0.01 && DynamicBrakeAvailable()};
-	auto const localbrakeforED{SplitEDPneumaticBrake ? false : localbrakeactive};
+	auto const dynbrakectrlactive{brakes.electrodynamic.splitFromPneumatic && DynamicBrakeRatio() > 0.01 && DynamicBrakeAvailable()};
+	auto const localbrakeforED{brakes.electrodynamic.splitFromPneumatic ? false : localbrakeactive};
 	if (false == Doors.instances[VehicleSide::left].is_closed || false == Doors.instances[VehicleSide::right].is_closed ||
 	    (Doors.permit_needed && (Doors.instances[VehicleSide::left].open_permit || Doors.instances[VehicleSide::right].open_permit)))
 	{
-		DynamicBrakeFlag = true;
+		brakes.electrodynamic.on = true;
 	}
 	else if ((edBCP < 0.25 && false == localbrakeforED && false == dynbrakectrlactive && AnPos < 0.01) ||
 	         (edBCP < 0.25 && ShuntModeAllow && false == dynbrakectrlactive && brakes.independentPosition < 0.01))
-		DynamicBrakeFlag = false;
+		brakes.electrodynamic.on = false;
 	else if (brakes.cylinderPressure > 0.25 && edBCP > 0.25 || localbrakeforED || AnPos > 0.02 || dynbrakectrlactive)
-		DynamicBrakeFlag = true;
+		brakes.electrodynamic.on = true;
 }
 
 // the share of the electrodynamic brake (negative), and the distributor told how much of the air to let out; none
@@ -1220,7 +1220,7 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 	{
 		// strefa wylaczenia ED (Vh0..Vh1) - mnoznik 0..1 zaleznie od predkosci
 		double const vhRamp = std::max(0.0, std::min(1.0, (Vel - inductionMotor.braking.offSpeed) / (inductionMotor.braking.fullSpeed - inductionMotor.braking.offSpeed)));
-		if (SplitEDPneumaticBrake)
+		if (brakes.electrodynamic.splitFromPneumatic)
 		{
 			// w trybie split LocalBrake nie zaleca ED; uzywany jest DynamicBrakeCtrl
 			// oraz zwykle zapotrzebowanie z hamulca zespolonego (edBCP)
@@ -1241,12 +1241,12 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 void physics::Vehicle::InductionMotorDrive(double dt)
 {
 	double tmp;
-	if (DynamicBrakeFlag)
+	if (brakes.electrodynamic.on)
 		tmp = inductionMotor.converter.brakingLinkVoltage;
 	else
 		tmp = inductionMotor.converter.maxLinkVoltage;
 
-	auto f_cfu{DynamicBrakeFlag ? inductionMotor.converter.brakingVoltsPerHertz : inductionMotor.converter.voltsPerHertz};
+	auto f_cfu{brakes.electrodynamic.on ? inductionMotor.converter.brakingVoltsPerHertz : inductionMotor.converter.voltsPerHertz};
 
 	inductionMotor.state.linkVoltage = std::min(EngineVoltage - inductionMotor.converter.voltageDrop, tmp);
 	inductionMotor.state.criticalFrequency = inductionMotor.state.linkVoltage / f_cfu;
@@ -1347,7 +1347,7 @@ void physics::Vehicle::InductionMotorForceLimits()
 void physics::Vehicle::UpdateInverterFrequency()
 {
 	auto const tmpV{std::abs(inductionMotor.state.supplyFrequency)};
-	auto const useFFEDList = FFEDListSize > 0 && DynamicBrakeFlag;
+	auto const useFFEDList = FFEDListSize > 0 && brakes.electrodynamic.on;
 	auto const list = useFFEDList ? FFEDlist : FFlist;
 
 	if (auto const listSize = useFFEDList ? FFEDListSize : FFListSize; listSize > 0 && std::abs(inductionMotor.state.fieldCurrent) > 1.0 && tmpV > 0.0001)
@@ -1437,7 +1437,7 @@ void physics::Vehicle::FuseOff(void)
 bool physics::Vehicle::UniversalResetButton(int const Button, range_t const Notify)
 {
 
-	if (auto const lowvoltagepower{Power24vIsAvailable || Power110vIsAvailable}; false == lowvoltagepower)
+	if (auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable}; false == lowvoltagepower)
 	{
 		return false;
 	}
@@ -1457,7 +1457,7 @@ bool physics::Vehicle::UniversalResetButton(int const Button, range_t const Noti
 bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 {
 
-	auto const lowvoltagepower{Power24vIsAvailable || Power110vIsAvailable};
+	auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable};
 	bool reset{false};
 
 	if (TestFlag(Relays, relay_t::maincircuitground) && (EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselElectric) &&
@@ -1651,8 +1651,8 @@ double physics::Vehicle::ShowCurrentP(int AmpN) const
 	Grupowy = DelayCtrlFlag && TrainType == train_type::et22; // przerzucanie walu grupowego w ET22;
 	Bn = RList[MainCtrlActualPos].Bn; // ile równoległych gałęzi silników
 
-	if (DynamicBrakeType == dbrake_automatic && DynamicBrakeFlag)
-		Bn = DynamicBrakeAmpmeters;
+	if (brakes.electrodynamic.type == dbrake_automatic && brakes.electrodynamic.on)
+		Bn = brakes.electrodynamic.ammeters;
 	if (Power > 0.01)
 	{
 		if (AmpN > 0) // podać prąd w gałęzi

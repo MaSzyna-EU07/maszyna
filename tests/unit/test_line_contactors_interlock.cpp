@@ -52,7 +52,7 @@ TEST_CASE("line contactors interlock: without one the converter and the blowers 
 TEST_CASE("line contactors interlock: on the converter, they close only with the vehicle's own converter running") {
 	auto locomotive{ready("Converter")};
 	locomotive->converter.running = false;
-	locomotive->Power110vIsAvailable = true; // the 110 V from the other section doesn't run this one's fans
+	locomotive->lowVoltage.power110vAvailable = true; // the 110 V from the other section doesn't run this one's fans
 	CHECK_FALSE(locomotive->MotorConnectorsCheck());
 	locomotive->converter.running = true;
 	CHECK(locomotive->MotorConnectorsCheck());
@@ -95,16 +95,16 @@ TEST_CASE("line contactors interlock: a blower starting with the speed needs to 
 	SUBCASE("off the converter, it needs the 110 V") {
 		rear.start_type = start_t::converter;
 		rear.is_enabled = false; // nothing for the driver to switch on
-		locomotive->Power110vIsAvailable = false;
+		locomotive->lowVoltage.power110vAvailable = false;
 		CHECK_FALSE(locomotive->MotorConnectorsCheck());
-		locomotive->Power110vIsAvailable = true;
+		locomotive->lowVoltage.power110vAvailable = true;
 		CHECK(locomotive->MotorConnectorsCheck());
 	}
 	SUBCASE("off the battery, it needs the 24 V") {
 		rear.start_type = start_t::battery;
-		locomotive->Power24vIsAvailable = false;
+		locomotive->lowVoltage.power24vAvailable = false;
 		CHECK_FALSE(locomotive->MotorConnectorsCheck());
-		locomotive->Power24vIsAvailable = true;
+		locomotive->lowVoltage.power24vAvailable = true;
 		CHECK(locomotive->MotorConnectorsCheck());
 	}
 	SUBCASE("one without a start velocity still has to run") {
@@ -271,7 +271,7 @@ TEST_CASE("line contactors interlock: the ET42 section with its fans switched of
 	rear.converter.allowLocal = false;
 	test::drive(driven, line, 2.0);
 	REQUIRE_FALSE(rear.converter.running);
-	CHECK(rear.Power110vIsAvailable);
+	CHECK(rear.lowVoltage.power110vAvailable);
 
 	test::release_brakes(driven.cab);
 	for (int i = 0; i < 3 && driven.cab.DirActive <= 0; ++i) {

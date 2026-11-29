@@ -456,13 +456,13 @@ TEST_CASE("controls: train heating from the locomotive") {
 	scenario.act("heating on");
 	cab.HeatingSwitch(true);
 	scenario.wait(30.0);
-	CHECK(cab.Heating);
-	CHECK(scenario.vehicle(2).Heating);
+	CHECK(cab.trainHeating.on);
+	CHECK(scenario.vehicle(2).trainHeating.on);
 	scenario.act("heating off");
 	cab.HeatingSwitch(false);
 	scenario.wait(10.0);
-	CHECK_FALSE(cab.Heating);
-	CHECK_FALSE(scenario.vehicle(2).Heating);
+	CHECK_FALSE(cab.trainHeating.on);
+	CHECK_FALSE(scenario.vehicle(2).trainHeating.on);
 	scenario.check();
 }
 
@@ -552,11 +552,11 @@ TEST_CASE("controls: the automatic electrodynamic brake of the EP09, in service 
 		scenario.add("bdhpumn_v3/bdhpumn", 0, test::consist::full_coupling, 120.0);
 		REQUIRE(scenario.start_up());
 		auto &ep09{scenario.cab()};
-		REQUIRE(ep09.Power110vIsAvailable);
+		REQUIRE(ep09.lowVoltage.power110vAvailable);
 		scenario.act(std::string{"brake "} + name);
 		ep09.BrakeLevelSet(ep09.brakes.driverValve->GetPos(bh_MB) + steps);
 		scenario.wait(10.0);
-		CHECK(ep09.DynamicBrakeFlag);
+		CHECK(ep09.brakes.electrodynamic.on);
 		CHECK(ep09.Im < -100.0);
 		CHECK(ep09.brakes.cylinderPressure < 0.25 * ep09.brakes.distributor->GetEDBCP());
 		scenario.wait(110.0);
@@ -564,7 +564,7 @@ TEST_CASE("controls: the automatic electrodynamic brake of the EP09, in service 
 		// less than 2.1 bar, though the motors give nothing; a stronger application drops it before the stop
 		CHECK(ep09.Vel == doctest::Approx(0.0));
 		CHECK(ep09.Im == doctest::Approx(0.0));
-		CHECK(ep09.DynamicBrakeFlag == (ep09.brakes.cylinderPressure <= 2.1));
+		CHECK(ep09.brakes.electrodynamic.on == (ep09.brakes.cylinderPressure <= 2.1));
 		CHECK(ep09.brakes.cylinderPressure == doctest::Approx(ep09.brakes.distributor->GetEDBCP()).epsilon(0.05));
 		scenario.act("release");
 		ep09.BrakeLevelSet(ep09.brakes.driverValve->GetPos(bh_RP));
@@ -601,7 +601,7 @@ TEST_CASE("controls: the automatic electrodynamic brake under ep and service bra
 			scenario.wait(Seconds);
 		}};
 		brake("ep brake", cab.brakes.driverValve->GetPos(bh_EPB), 15.0);
-		CHECK(cab.DynamicBrakeFlag == epelectric);
+		CHECK(cab.brakes.electrodynamic.on == epelectric);
 		CHECK((cab.Im < -100.0) == epelectric);
 		brake("ep hold", cab.brakes.driverValve->GetPos(bh_EPN), 5.0);
 		brake("first step", cab.brakes.driverValve->GetPos(bh_MB), 20.0);

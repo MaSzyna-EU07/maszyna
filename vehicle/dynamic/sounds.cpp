@@ -137,7 +137,7 @@ void TDynamicObject::renderAuxiliarySounds() {
 
     // Odtworzenie dzwieku wentylatora rezystora hamowania
 
-	if (physics->BRVentilators)
+	if (physics->brakes.electrodynamic.resistorFansRunning)
 	{
 		sBRVent.play(sound_flags::exclusive | sound_flags::looping);
 	}
@@ -197,7 +197,7 @@ void TDynamicObject::renderAuxiliarySounds() {
     // heater sound
     {
         auto const isdieselenginepowered { physics->EngineType == TEngineType::DieselElectric || physics->EngineType == TEngineType::DieselEngine };
-        if( true == physics->Heating
+        if( true == physics->trainHeating.on
          && ( false == isdieselenginepowered
            || std::abs(physics->enrot) > 0.01 ) ) {
             sHeater
@@ -212,7 +212,7 @@ void TDynamicObject::renderAuxiliarySounds() {
     }
 
     // battery sound
-    if( physics->Battery ) {
+    if( physics->lowVoltage.batteryOn ) {
         m_batterysound.play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -487,7 +487,7 @@ void TDynamicObject::renderDepartureSignalSounds() {
 
     // NBMX sygnal odjazdu
     if( physics->Doors.has_warning ) {
-        auto const lowvoltagepower { physics->Power24vIsAvailable || physics->Power110vIsAvailable };
+        auto const lowvoltagepower { physics->lowVoltage.power24vAvailable || physics->lowVoltage.power110vAvailable };
         for( auto &doorspeaker : m_doorspeakers ) {
             // TBD, TODO: per-location door state triggers?
             if( physics->DepartureSignal
@@ -514,7 +514,7 @@ void TDynamicObject::renderAnnouncementSounds() {
 
     // announcements
     {
-        auto const lowvoltagepower { physics->Power24vIsAvailable || physics->Power110vIsAvailable };
+        auto const lowvoltagepower { physics->lowVoltage.power24vAvailable || physics->lowVoltage.power110vAvailable };
         if( lowvoltagepower ) {
             // system is powered up, can play queued announcements
             if( false == m_pasystem.announcement_queue.empty()
@@ -1398,7 +1398,7 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
                     }
                 }
 
-                if( Vehicle.DynamicBrakeFlag
+                if( Vehicle.brakes.electrodynamic.on
                     && Vehicle.EnginePower > 0.1 ) {
                     // Szociu - 29012012 - jeżeli uruchomiony jest hamulec elektrodynamiczny, odtwarzany jest dźwięk silnika
                     volume += 0.8;

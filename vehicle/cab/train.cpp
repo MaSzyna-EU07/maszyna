@@ -173,11 +173,11 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("cabactive", occupied->CabActive);
 	dict->insert("master", occupied->CabMaster);
 	// basic systems state data
-	dict->insert("battery", occupied->Power24vIsAvailable);
+	dict->insert("battery", occupied->lowVoltage.power24vAvailable);
 	dict->insert("linebreaker", controlled->lineBreaker.closed);
 	dict->insert("main_init", controlled->lineBreaker.initCountdown < controlled->lineBreaker.initTime && controlled->lineBreaker.initCountdown > 0.0);
 	dict->insert("main_ready", false == controlled->lineBreaker.closed && fHVoltage > 0.0 && controlled->lineBreaker.initCountdown <= 0.0);
-	dict->insert("converter", occupied->Power110vIsAvailable);
+	dict->insert("converter", occupied->lowVoltage.power110vAvailable);
 	dict->insert("converter_overload", controlled->converter.overloaded);
 	dict->insert("compress", controlled->air.compressor.running);
 	dict->insert("pant_compressor", pantographUnit->pantographAir.compressorRunning);
@@ -212,7 +212,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("mainctrl_pos_count", controlled->MainCtrlPosNo);
 	dict->insert("main_ctrl_actual_pos", controlled->MainCtrlActualPos);
 	dict->insert("scndctrl_pos", controlled->ScndCtrlPos);
-	dict->insert("dynamicbrake_pos", controlled->DynamicBrakeCtrlPos);
+	dict->insert("dynamicbrake_pos", controlled->brakes.electrodynamic.controllerPosition);
 	dict->insert("scnd_ctrl_actual_pos", controlled->ScndCtrlActualPos);
 	dict->insert("brakectrl_pos", controlled->brakes.handlePositionSmooth);
 	dict->insert("localbrake_pos", controlled->brakes.independentPosition);
@@ -429,7 +429,7 @@ TTrain::state_t TTrain::get_state() const
 	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].open_permit,
 	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].is_open,
 	    occupied->Doors.step_enabled,
-	    occupied->Power24vIsAvailable,
+	    occupied->lowVoltage.power24vAvailable,
 	    0,
 	    occupied->brakes.pipeLock.locked,
 	    btLampkaRadioMessage.GetValue(),
@@ -439,7 +439,7 @@ TTrain::state_t TTrain::get_state() const
 bool TTrain::is_eztoer() const
 {
 
-	return controlled->TrainType == train_type::emu && occupied->brakes.subsystem == TBrakeSubSystem::ss_ESt && controlled->Power24vIsAvailable == true && controlled->EpFuse == true &&
+	return controlled->TrainType == train_type::emu && occupied->brakes.subsystem == TBrakeSubSystem::ss_ESt && controlled->lowVoltage.power24vAvailable == true && controlled->EpFuse == true &&
 	       controlled->DirActive != 0; // od yB
 }
 
@@ -562,7 +562,7 @@ void TTrain::UpdateCab()
 void TTrain::add_distance(double const Distance)
 {
 
-	auto const meterenabled{m_distancecounter >= 0 && (occupied->Power24vIsAvailable || occupied->Power110vIsAvailable)};
+	auto const meterenabled{m_distancecounter >= 0 && (occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable)};
 
 	if (true == meterenabled)
 	{

@@ -183,7 +183,7 @@ TEST_CASE("traction: the stages of the EW58's electrodynamic brake, set by the p
 		ew58.BrakeLevelSet(position);
 		scenario.wait(6.0);
 		CHECK(ew58.TUHEX_StageActual == stage);
-		CHECK(ew58.DynamicBrakeFlag);
+		CHECK(ew58.brakes.electrodynamic.on);
 		CHECK(ew58.Im < 0.0);
 	}
 	scenario.act("release");
@@ -240,7 +240,7 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 	scenario.act("local brake");
 	eu47.IncLocalBrakeLevel(LocalBrakePosNo);
 	scenario.wait(5.0);
-	CHECK(eu47.DynamicBrakeFlag);
+	CHECK(eu47.brakes.electrodynamic.on);
 	CHECK(eu47.Im == doctest::Approx(0.0));
 	CHECK(eu47.brakes.cylinderPressure > 2.0);
 	scenario.act("local brake off");
@@ -254,7 +254,7 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 		scenario.act(std::format("service brake at {} V", static_cast<int>(voltage)));
 		eu47.BrakeLevelSet(eu47.brakes.driverValve->GetPos(bh_FB));
 		scenario.wait(6.0);
-		CHECK(eu47.DynamicBrakeFlag);
+		CHECK(eu47.brakes.electrodynamic.on);
 		CHECK(eu47.Im < -100.0);
 		CHECK((eu47.Vadd > 1.0) == (voltage > eu47.EnginePowerSource.CollectorParameters.MaxV));
 		eu47.BrakeLevelSet(eu47.brakes.driverValve->GetPos(bh_RP));

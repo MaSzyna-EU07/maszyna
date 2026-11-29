@@ -735,7 +735,7 @@ void TDynamicObject::switchOffMainsWithoutBattery()
 {
     // fragment "z EXE Kursa"
     if( physics->lineBreaker.closed ) { // nie wchodzić w funkcję bez potrzeby
-        if( false == (physics->Power24vIsAvailable || physics->Power110vIsAvailable)
+        if( false == (physics->lowVoltage.power24vAvailable || physics->lowVoltage.power110vAvailable)
 /*
           // NOTE: disabled on account of multi-unit setups, where the unmanned unit wouldn't be affected
             && ( Controller == Humandriver )
@@ -1180,7 +1180,7 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
     else {
         pantspeedfactor = 0.0;
     }
-    if( false == ( physics->Power24vIsAvailable || physics->Power110vIsAvailable ) ) {
+    if( false == ( physics->lowVoltage.power24vAvailable || physics->lowVoltage.power110vAvailable ) ) {
         pantspeedfactor = 0.0;
     }
     pantspeedfactor = std::max( 0.0, pantspeedfactor );
@@ -1282,12 +1282,12 @@ void TDynamicObject::updateWipers( double const dt1 )
             // rozroznienie kabinowe
             if (physics->CabActive == 1)
             {
-				wipersActive = (bytesum & 1 << i) != 0 && physics->Battery;
+				wipersActive = (bytesum & 1 << i) != 0 && physics->lowVoltage.batteryOn;
             }
 			else if (physics->CabActive == -1)
             {
                 // odwroconie indexow wycieraczek
-				wipersActive = (bytesum & 1 << dWiperPos.size() - 1 - i) != 0 && physics->Battery;
+				wipersActive = (bytesum & 1 << dWiperPos.size() - 1 - i) != 0 && physics->lowVoltage.batteryOn;
             }
             else {
 				wipersActive = false;

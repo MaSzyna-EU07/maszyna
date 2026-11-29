@@ -52,8 +52,8 @@ light_array::update() {
             light.direction.z = -light.direction.z;
         }
         // determine intensity of this light set
-        if( ( true == light.owner->physics->Power24vIsAvailable )
-         || ( true == light.owner->physics->Power110vIsAvailable ) ) {
+        if( ( true == light.owner->physics->lowVoltage.power24vAvailable )
+         || ( true == light.owner->physics->lowVoltage.power110vAvailable ) ) {
             // with power on, the intensity depends on the state of activated switches
             // first we cross-check the list of enabled lights with the lights installed in the vehicle...
             auto const lights { light.owner->physics->iLights[ light.index ] & light.owner->LightList( static_cast<VehicleEnd>( light.index ) ) };

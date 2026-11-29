@@ -79,9 +79,9 @@ TEST_CASE("horn: an electric horn sounds on the low voltage, whatever the air") 
 	REQUIRE(vehicle->Horn3Supply == horn_supply::electric); // the third horn follows the others unless told otherwise
 
 	vehicle->air.mainReservoirPressure = 0.0;
-	vehicle->Power24vIsAvailable = true;
+	vehicle->lowVoltage.power24vAvailable = true;
 	CHECK(vehicle->SoundingHorns(allhorns) == allhorns);
-	vehicle->Power24vIsAvailable = false;
+	vehicle->lowVoltage.power24vAvailable = false;
 	CHECK(vehicle->SoundingHorns(allhorns) == 0);
 }
 
@@ -91,10 +91,10 @@ TEST_CASE("horn: the third horn can have a supply of its own, an electric horn o
 	REQUIRE(vehicle->Horn3Supply == horn_supply::electric);
 
 	vehicle->air.mainReservoirPressure = 0.0;
-	vehicle->Power24vIsAvailable = true;
+	vehicle->lowVoltage.power24vAvailable = true;
 	CHECK(vehicle->SoundingHorns(allhorns) == 4);
 	vehicle->air.mainReservoirPressure = 6.5;
-	vehicle->Power24vIsAvailable = false;
+	vehicle->lowVoltage.power24vAvailable = false;
 	CHECK(vehicle->SoundingHorns(allhorns) == (horn::low | horn::high));
 }
 
@@ -116,6 +116,6 @@ TEST_CASE("horn: a pneumatic horn sounds from the threshold pressure up") {
 
 TEST_CASE("horn: an electric horn sounds on 110 V too") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon").set("Cntrl", "HornType", "Electric"))};
-	vehicle->Power110vIsAvailable = true;
+	vehicle->lowVoltage.power110vAvailable = true;
 	CHECK(vehicle->SoundingHorns(horn::high) == horn::high);
 }

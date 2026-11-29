@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/devices.h"
 #include "physics/components/pantographs.h"
 #include "physics/components/maincircuit.h"
+#include "physics/components/lowvoltage.h"
 
 class TractionDrive;
 
@@ -645,12 +646,7 @@ class Vehicle
 	double Power = 0.0; /*max. predkosc kontrukcyjna, masa wlasna, moc*/
 	double Mred = 0.0; /*Ra: zredukowane masy wirujące; potrzebne do obliczeń hamowania*/
 	double TotalMass = 0.0; /*wyliczane przez ComputeMass*/
-	double HeatingPower = 0.0;
-	double EngineHeatingRPM{0.0}; // guaranteed engine revolutions with heating enabled
 	double LightPower = 0.0; /*moc pobierana na ogrzewanie/oswietlenie*/
-	double BatteryVoltage = 0.0; /*Winger - baterie w elektrykach*/
-	bool Battery = false; /*Czy sa zalaczone baterie*/
-	start_t BatteryStart = start_t::manual;
 	bool EpFuse = true; /*Czy jest wlaczony hamulec EP*/
 	double EpForce = 0.0; /*Poziom zadanej sily EP*/
 	bool Signalling = false; /*Czy jest zalaczona sygnalizacja hamowania ostatniego wagonu*/
@@ -658,7 +654,6 @@ class Vehicle
 	// the cut-off in the radio's power supply: a fuse in the cabinet, a lever on the desk or the switch on the radio's power
 	// supply (eu07/maszyna#438). Closed unless the driver opens it, so vehicles without such a switch work as before
 	bool RadioFuse = true;
-	float NominalBatteryVoltage = 0.f; /*Winger - baterie w elektrykach*/
 	TDimension Dim; /*wymiary*/
 	double Cx = 0.0; /*wsp. op. aerodyn.*/
 	float Floor = 0.96f; // poziom podłogi dla ładunków
@@ -681,6 +676,8 @@ class Vehicle
 	int wiperSwitchPos = 0; // pozycja przelacznika wycieraczek
 	double WiperAngle = {45.0}; // kat pracy wycieraczek
 
+	LowVoltageSupply lowVoltage; // the battery and the low voltage circuits (physics/components/lowvoltage.h)
+	TrainHeating trainHeating;
 	LineBreaker lineBreaker; // the main circuit (physics/components/maincircuit.h)
 	LineContactors lineContactors;
 	ProtectionRelays protection;
@@ -695,10 +692,6 @@ class Vehicle
 
 	int UniversalResetButtonFlag[3] = {0, 0, 0}; // customizable reset buttons assignments
 	int TurboTest = 0;
-	bool batterySwAlreadyFired = false; // czy przycisk baterii juz zostal wcisniety
-	bool isBatteryButtonImpulse = false; // czy przelacznik baterii traktowac jako pojedynczy przycisk
-	bool shouldHoldBatteryButton = false; // czy nalezy przytrzymac przycisk baterii aby wlaczyc/wylaczyc baterie
-	float BatteryButtonHoldTime = 1.f; // minimalny czas przytrzymania przycisku baterii
 	/*nastawniki:*/
 	int MainCtrlPosNo = 0; /*ilosc pozycji nastawnika*/
 	int ScndCtrlPosNo = 0;
@@ -777,10 +770,6 @@ class Vehicle
 	bool FieldShuntSwitch = false;
 	bool CoupledCtrl = false; /*czy mainctrl i scndctrl sa sprzezone*/
 	bool HasCamshaft{false};
-	int DynamicBrakeType = 0; /*patrz dbrake_**/
-	int DynamicBrakeAmpmeters = 2; /*liczba amperomierzy przy hamowaniu ED*/
-	bool SplitEDPneumaticBrake = false; /*czy hamulec ED i pneumatyczny pomocniczy są rozdzielone na osobne nastawniki*/
-	int DynamicBrakeCtrlPosNo = 10; /*ilosc pozycji nastawnika hamulca ED (DBPN, domyslnie 10)*/
 	// the dynamic brake of a diesel-electric vehicle (Engine: EDBrake=...): the traction motors brake into resistors while
 	// the engine runs, with the force of the definition rather than from a circuit, as the drive of these vehicles is
 	// computed from the generator's power. no definition, no dynamic brake (MaSzyna-EU07/maszyna#82)
@@ -804,9 +793,6 @@ class Vehicle
 		double force{0.0}; // [N] the braking force, against the motion
 	};
 	diesel_electric_dynamic_brake DEDynamicBrake;
-	double DynamicBrakeRes = 5.8; /*rezystancja oporników przy hamowaniu ED*/
-	double DynamicBrakeRes1 = 5.8; /*rezystancja oporników przy hamowaniu ED - 1 tryb*/
-	double DynamicBrakeRes2 = 5.8; /*rezystancja oporników przy hamowaniu ED - 2 tryb*/
 	double TUHEX_Sum = 750; /*nastawa sterownika hamowania ED - aktualna*/
 	double TUHEX_Diff = 10; /*histereza działania sterownika hamowania ED*/
 	double TUHEX_MinIw = 60; /*minimalny prąd wzbudzenia przy hamowaniu ED - wynika z chk silnika*/
@@ -859,9 +845,6 @@ class Vehicle
 	/*- dla lokomotyw z silnikami indukcyjnymi -*/
 	// the drive of induction motors (physics/components/inductionmotor.h)
 	InductionMotor inductionMotor;
-	int Imaxrpc = 0; // Maksymalny prad rezystora hamowania chlodzonego pasywnie
-	int BRVto = 0; // Czas jaki wentylatory jeszcze dodatkowo schladzaja rezystor
-	double BRVtimer = 0; // Timer dla podtrzymania wentylatora
 
 	/*-dla wagonow*/
 	struct load_attributes
@@ -915,9 +898,6 @@ class Vehicle
 	// (vehicle_table::update_coupler_physics()); with couplerphysics all in eu07.ini every vehicle is covered
 	bool CouplerPhysics{false};
 	ByEnd<neighbour_data> Neighbours; // potential collision sources
-	bool Power110vIsAvailable = false; // cached availability of 110v power
-	bool Power24vIsAvailable = false; // cached availability of 110v power
-	double Power24vVoltage{0.0}; // cached battery voltage
 	bool EventFlag = false; /*!o true jesli cos nietypowego sie wydarzy*/
 	int SoundFlag = 0; /*!o patrz stale sound_ */
 	int AIFlag{0}; // HACK: events of interest for consist owner
@@ -957,7 +937,6 @@ class Vehicle
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
 	/*! przyrosty cisnienia w kroku czasowym*/
-	bool BRVentilators = false; /* Czy rezystor hamowania pracuje */
 	fuel_pump FuelPump;
 	oil_pump OilPump;
 	genset_device Genset; // of a dual-mode vehicle, fitted() only with GensetPower
@@ -973,14 +952,9 @@ class Vehicle
 	float DoorsOpenWithPermitAfter{-1.f}; // remote open if permit button is held for specified time. NOTE: separate from door data as its cab control thing
 	int DoorsPermitLightBlinking{0}; // when the doors permit signal light is blinking
 
-	double DynamicBrakeCtrlPos = 0.0; /*nastawa nastawnika hamulca elektrodynamicznego (0..1) - aktywne tylko gdy SplitEDPneumaticBrake*/
 	/*
 	*/
 	bool RadioStopFlag = false; /*hamowanie nagle*/
-	// the AI wagon inspector cut the brake out (b_dmg) and puts it back when the train no longer needs it
-	// cut out (brake_setting::apply). Anyone else cutting it out or putting it back takes it over
-	bool DynamicBrakeFlag = false; /*czy wlaczony hamulec elektrodymiczny*/
-	bool DynamicBrakeEMUStatus = true; /*czy hamulec ED dziala w ezt*/
 	int TUHEX_StageActual = 0; /*aktualny stopien tuhexa*/
 	bool TUHEX_ResChange = false; /*czy zmiana rezystancji hamowania ED - odwzbudzanie*/
 	bool TUHEX_Active = false; /*czy hamowanie ED wywołane z zewnątrz*/
@@ -1100,10 +1074,7 @@ class Vehicle
 	bool DoorRightOpened = false;
 	double DoorRightOpenTimer{-1.0}; // right door closing timer for automatic door type
 #endif
-	bool HeatingSwitchImpulse{false}; // the train heating switch springs back to its middle position
 
-	bool Heating = false; // ogrzewanie 'Winger 020304
-	bool HeatingAllow{false}; // heating switch // TODO: wrap heating in a basic device
 	int DoubleTr = 1; // trakcja ukrotniona - przedni pojazd 'Winger 160304
 	basic_light CompartmentLights;
 
@@ -1265,7 +1236,7 @@ class Vehicle
 	bool EIMDirectionChangeAllow(void) const;
 	inline double IsVehicleEIMBrakingFactor() const
 	{
-		return DynamicBrakeFlag && ResistorsFlag ? 0.0 : inductionMotor.state.lineCurrent < 0 ? -1.0 : 1.0;
+		return brakes.electrodynamic.on && ResistorsFlag ? 0.0 : inductionMotor.state.lineCurrent < 0 ? -1.0 : 1.0;
 	}
 	void BrakeLevelSet(double b);
 	bool BrakeLevelAdd(double b);
@@ -1607,7 +1578,7 @@ class Vehicle
 	// whether the radio is switched on, its power supply isn't cut off and it has the low voltage to work
 	bool RadioPowered() const
 	{
-		return Radio && RadioFuse && (Power24vIsAvailable || Power110vIsAvailable);
+		return Radio && RadioFuse && (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable);
 	}
 	/*obrot kol uwzgledniajacy poslizg*/
 	double ComputeRotatingWheel(double WForce, double dt, double n) const;

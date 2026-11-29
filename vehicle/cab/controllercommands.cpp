@@ -91,7 +91,7 @@ void TTrain::OnCommand_jointcontrollerset(TTrain *Train, command_data const &Com
 			Train->m_mastercontrollerinuse = true;
 			// when SplitEDPneumaticBrake is active the joint controller's negative range
 			// commands the dedicated dynamic-brake lever instead of the local pneumatic brake
-			if (Train->controlled->SplitEDPneumaticBrake)
+			if (Train->controlled->brakes.electrodynamic.splitFromPneumatic)
 			{
 				Train->controlled->DynamicBrakeLevelSet(0.0);
 			}
@@ -103,11 +103,11 @@ void TTrain::OnCommand_jointcontrollerset(TTrain *Train, command_data const &Com
 		else
 		{
 			auto const negativeRange{std::clamp(1.0 - Command.param1 * 2, 0.0, 1.0)};
-			if (Train->controlled->SplitEDPneumaticBrake)
+			if (Train->controlled->brakes.electrodynamic.splitFromPneumatic)
 			{
 				// negative range of jointctrl drives only ED braking, local pneumatic brake stays untouched.
 				// snap to DBPN discrete stops so the lever animates step-by-step
-				auto const stepCount{std::max(1, Train->controlled->DynamicBrakeCtrlPosNo)};
+				auto const stepCount{std::max(1, Train->controlled->brakes.electrodynamic.controllerPositions)};
 				auto const snapped{std::round(negativeRange * stepCount) / stepCount};
 				Train->controlled->DynamicBrakeLevelSet(snapped);
 			}
@@ -135,10 +135,10 @@ void TTrain::OnCommand_mastercontrollerincrease(TTrain *Train, command_data cons
 	if (Command.action != GLFW_RELEASE)
 	{
 		// on press or hold
-		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 		// when SplitEDPneumaticBrake is true the joint controller's negative range maps
 		// to the dedicated dynamic-brake lever (DynamicBrakeCtrl) rather than to LocalBrake
-		auto const negativeRangeActive{splitMode ? Train->controlled->DynamicBrakeCtrlPos > 0.0 : Train->occupied->brakes.independentPosition > 0.0};
+		auto const negativeRangeActive{splitMode ? Train->controlled->brakes.electrodynamic.controllerPosition > 0.0 : Train->occupied->brakes.independentPosition > 0.0};
 		if (Train->ggJointCtrl.SubModel != nullptr && negativeRangeActive)
 		{
 			if (splitMode)
@@ -171,8 +171,8 @@ void TTrain::OnCommand_mastercontrollerincreasefast(TTrain *Train, command_data 
 	if (Command.action != GLFW_RELEASE)
 	{
 		// on press or hold
-		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
-		auto const negativeRangeActive{splitMode ? Train->controlled->DynamicBrakeCtrlPos > 0.0 : Train->occupied->brakes.independentPosition > 0.0};
+		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
+		auto const negativeRangeActive{splitMode ? Train->controlled->brakes.electrodynamic.controllerPosition > 0.0 : Train->occupied->brakes.independentPosition > 0.0};
 		if (Train->ggJointCtrl.SubModel != nullptr && negativeRangeActive)
 		{
 			if (splitMode)
@@ -205,7 +205,7 @@ void TTrain::OnCommand_mastercontrollerdecrease(TTrain *Train, command_data cons
 	if (Command.action != GLFW_RELEASE)
 	{
 		// on press or hold
-		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 		if (Train->ggJointCtrl.SubModel != nullptr && Train->controlled->IsMainCtrlNoPowerPos())
 		{
 			// negative range of jointctrl: ED brake when split, otherwise pneumatic local brake
@@ -239,7 +239,7 @@ void TTrain::OnCommand_mastercontrollerdecreasefast(TTrain *Train, command_data 
 	if (Command.action != GLFW_RELEASE)
 	{
 		// on press or hold
-		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
+		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 		if (Train->ggJointCtrl.SubModel != nullptr && Train->controlled->IsMainCtrlNoPowerPos())
 		{
 			if (splitMode)
@@ -288,7 +288,7 @@ void TTrain::OnCommand_DynamicBrakeControllerIncrease(TTrain *Train, command_dat
 	{
 		return;
 	}
-	if (false == Train->controlled->SplitEDPneumaticBrake)
+	if (false == Train->controlled->brakes.electrodynamic.splitFromPneumatic)
 	{
 		return;
 	}
@@ -303,12 +303,12 @@ void TTrain::OnCommand_DynamicBrakeControllerIncreaseFast(TTrain *Train, command
 	{
 		return;
 	}
-	if (false == Train->controlled->SplitEDPneumaticBrake)
+	if (false == Train->controlled->brakes.electrodynamic.splitFromPneumatic)
 	{
 		return;
 	}
 
-	Train->controlled->IncDynamicBrakeLevel(static_cast<float>(Train->controlled->DynamicBrakeCtrlPosNo));
+	Train->controlled->IncDynamicBrakeLevel(static_cast<float>(Train->controlled->brakes.electrodynamic.controllerPositions));
 }
 
 void TTrain::OnCommand_DynamicBrakeControllerDecrease(TTrain *Train, command_data const &Command)
@@ -317,7 +317,7 @@ void TTrain::OnCommand_DynamicBrakeControllerDecrease(TTrain *Train, command_dat
 	{
 		return;
 	}
-	if (false == Train->controlled->SplitEDPneumaticBrake)
+	if (false == Train->controlled->brakes.electrodynamic.splitFromPneumatic)
 	{
 		return;
 	}
@@ -332,12 +332,12 @@ void TTrain::OnCommand_DynamicBrakeControllerDecreaseFast(TTrain *Train, command
 	{
 		return;
 	}
-	if (false == Train->controlled->SplitEDPneumaticBrake)
+	if (false == Train->controlled->brakes.electrodynamic.splitFromPneumatic)
 	{
 		return;
 	}
 
-	Train->controlled->DecDynamicBrakeLevel(static_cast<float>(Train->controlled->DynamicBrakeCtrlPosNo));
+	Train->controlled->DecDynamicBrakeLevel(static_cast<float>(Train->controlled->brakes.electrodynamic.controllerPositions));
 }
 
 void TTrain::OnCommand_DynamicBrakeControllerSet(TTrain *Train, command_data const &Command)
@@ -346,14 +346,14 @@ void TTrain::OnCommand_DynamicBrakeControllerSet(TTrain *Train, command_data con
 	{
 		return;
 	}
-	if (false == Train->controlled->SplitEDPneumaticBrake)
+	if (false == Train->controlled->brakes.electrodynamic.splitFromPneumatic)
 	{
 		return;
 	}
 
 	// when input source uses raw 0..1 value, snap to nearest DBPN step
 	auto const target{std::clamp(Command.param1, 0.0, 1.0)};
-	auto const stepCount{std::max(1, Train->controlled->DynamicBrakeCtrlPosNo)};
+	auto const stepCount{std::max(1, Train->controlled->brakes.electrodynamic.controllerPositions)};
 	auto const snapped{std::round(target * stepCount) / stepCount};
 	Train->controlled->DynamicBrakeLevelSet(snapped);
 }

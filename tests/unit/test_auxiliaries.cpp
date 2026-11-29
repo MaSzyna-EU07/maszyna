@@ -14,10 +14,10 @@ namespace {
 
 std::vector<test::channel> auxiliaries() {
 	return {
-	    {"BatteryVoltage", [](auto const &M) { return M.BatteryVoltage; }},
-	    {"Battery", [](auto const &M) { return M.Battery ? 1.0 : 0.0; }},
+	    {"BatteryVoltage", [](auto const &M) { return M.lowVoltage.batteryVoltage; }},
+	    {"Battery", [](auto const &M) { return M.lowVoltage.batteryOn ? 1.0 : 0.0; }},
 	    {"ConverterFlag", [](auto const &M) { return M.converter.running ? 1.0 : 0.0; }},
-	    {"Power110vIsAvailable", [](auto const &M) { return M.Power110vIsAvailable ? 1.0 : 0.0; }},
+	    {"Power110vIsAvailable", [](auto const &M) { return M.lowVoltage.power110vAvailable ? 1.0 : 0.0; }},
 	    {"PantPress", [](auto const &M) { return M.pantographAir.pressure; }},
 	    {"PantVolume", [](auto const &M) { return M.pantographAir.volume; }},
 	    {"PantCompFlag", [](auto const &M) { return M.pantographAir.compressorRunning ? 1.0 : 0.0; }},
@@ -35,21 +35,21 @@ TEST_CASE("auxiliaries: the battery drained by the lights and the pantographs' c
 	scenario.add("4e_v1/4e", 1);
 	REQUIRE(scenario.start_up());
 	auto &eu07{scenario.cab()};
-	REQUIRE(eu07.BatteryVoltage == doctest::Approx(eu07.NominalBatteryVoltage));
+	REQUIRE(eu07.lowVoltage.batteryVoltage == doctest::Approx(eu07.lowVoltage.nominalBatteryVoltage));
 	scenario.act("converter off, lights on, small compressor on");
 	eu07.ConverterSwitch(false);
 	eu07.iLights[VehicleEnd::front] = 1 | 2 | 4;
 	eu07.iLights[VehicleEnd::rear] = 16;
 	eu07.pantographAir.compressorRunning = true;
 	scenario.wait(30.0);
-	CHECK(eu07.BatteryVoltage < 0.83 * eu07.NominalBatteryVoltage);
+	CHECK(eu07.lowVoltage.batteryVoltage < 0.83 * eu07.lowVoltage.nominalBatteryVoltage);
 	CHECK(eu07.lineBreaker.closed);
 	scenario.wait(5000.0);
-	CHECK(eu07.BatteryVoltage < eu07.NominalBatteryVoltage / 1.57);
+	CHECK(eu07.lowVoltage.batteryVoltage < eu07.lowVoltage.nominalBatteryVoltage / 1.57);
 	CHECK_FALSE(eu07.lineBreaker.closed);
 	scenario.act("start up again");
 	CHECK_FALSE(scenario.start_up());
-	CHECK(eu07.BatteryVoltage < eu07.NominalBatteryVoltage / 1.57);
+	CHECK(eu07.lowVoltage.batteryVoltage < eu07.lowVoltage.nominalBatteryVoltage / 1.57);
 	scenario.check();
 }
 
@@ -61,20 +61,20 @@ TEST_CASE("auxiliaries: the battery switched off, and charged by the converter")
 	scenario.act("converter off");
 	eu07.ConverterSwitch(false);
 	scenario.wait(10.0);
-	auto const discharged{eu07.BatteryVoltage};
-	CHECK(discharged < 0.83 * eu07.NominalBatteryVoltage);
+	auto const discharged{eu07.lowVoltage.batteryVoltage};
+	CHECK(discharged < 0.83 * eu07.lowVoltage.nominalBatteryVoltage);
 	// the converter charges it back at once
 	scenario.act("converter on");
 	eu07.ConverterSwitch(true);
 	scenario.wait(10.0);
-	CHECK(eu07.BatteryVoltage == doctest::Approx(eu07.NominalBatteryVoltage));
+	CHECK(eu07.lowVoltage.batteryVoltage == doctest::Approx(eu07.lowVoltage.nominalBatteryVoltage));
 	// switched off, the battery falls to 90 V at once, then holds
 	scenario.act("battery off");
 	eu07.MainSwitch(false);
 	eu07.ConverterSwitch(false);
 	eu07.BatterySwitch(false);
 	scenario.wait(10.0);
-	CHECK(eu07.BatteryVoltage == doctest::Approx(discharged).epsilon(0.01));
+	CHECK(eu07.lowVoltage.batteryVoltage == doctest::Approx(discharged).epsilon(0.01));
 	scenario.check();
 }
 

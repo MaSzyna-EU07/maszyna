@@ -68,7 +68,7 @@ TEST_CASE("cab: the engine's idle speed, and the ET42's second controller shown 
 
 	vehicle et42{definition::fiz("et42_v2/112e-a")};
 	CHECK(et42->GetVirtualScndPos() == 0);
-	et42->DynamicBrakeFlag = true;
+	et42->brakes.electrodynamic.on = true;
 	CHECK(et42->GetVirtualScndPos() == -1);
 	et42->ScndCtrlPos = 1;
 	CHECK(et42->GetVirtualScndPos() == 1);
@@ -91,9 +91,9 @@ TEST_CASE("cab: the controller of the electrodynamic brake apart from the local 
 	CHECK_FALSE(eu47.IncDynamicBrakeLevel(1.f));
 	CHECK(eu47.DynamicBrakeRatio() == doctest::Approx(0.0));
 
-	scenario.train()[0].physics().SplitEDPneumaticBrake = true;
+	scenario.train()[0].physics().brakes.electrodynamic.splitFromPneumatic = true;
 	REQUIRE(scenario.start_up());
-	REQUIRE(eu47.DynamicBrakeCtrlPosNo == 10);
+	REQUIRE(eu47.brakes.electrodynamic.controllerPositions == 10);
 	CHECK(eu47.DynamicBrakeAvailable());
 	scenario.act("dynamic brake up");
 	for (int i = 0; i < 5; ++i) {
@@ -101,7 +101,7 @@ TEST_CASE("cab: the controller of the electrodynamic brake apart from the local 
 	}
 	CHECK(eu47.DynamicBrakeRatio() == doctest::Approx(0.5));
 	scenario.wait(10.0);
-	CHECK(eu47.DynamicBrakeFlag);
+	CHECK(eu47.brakes.electrodynamic.on);
 	CHECK(eu47.Im < -50.0);
 	CHECK(eu47.brakes.cylinderPressure < 0.1);
 	scenario.act("dynamic brake full");

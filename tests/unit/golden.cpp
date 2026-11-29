@@ -68,7 +68,7 @@ std::vector<channel> traction() {
 	    {"enrot", [](auto const &M) { return M.enrot; }},
 	    {"dizel_fill", [](auto const &M) { return M.diesel.fill; }},
 	    {"eimv_pr", [](auto const &M) { return M.inductionMotor.forceShare; }},
-	    {"DynamicBrakeFlag", [](auto const &M) { return M.DynamicBrakeFlag ? 1.0 : 0.0; }},
+	    {"DynamicBrakeFlag", [](auto const &M) { return M.brakes.electrodynamic.on ? 1.0 : 0.0; }},
 	};
 }
 
@@ -133,9 +133,9 @@ std::vector<channel> parameters() {
 	    {"TotalMass", [](auto const &M) { return M.TotalMass; }},
 	    {"Mred", [](auto const &M) { return M.Mred; }},
 	    {"Power", [](auto const &M) { return M.Power; }},
-	    {"HeatingPower", [](auto const &M) { return M.HeatingPower; }},
+	    {"HeatingPower", [](auto const &M) { return M.trainHeating.power; }},
 	    {"LightPower", [](auto const &M) { return M.LightPower; }},
-	    {"BatteryVoltage", [](auto const &M) { return M.BatteryVoltage; }},
+	    {"BatteryVoltage", [](auto const &M) { return M.lowVoltage.batteryVoltage; }},
 	    {"Cx", [](auto const &M) { return M.Cx; }},
 	    {"WheelDiameter", [](auto const &M) { return M.WheelDiameter; }},
 	    {"TrackW", [](auto const &M) { return M.TrackW; }},

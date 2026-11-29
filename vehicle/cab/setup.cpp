@@ -888,7 +888,7 @@ void TTrain::set_cab_controls(int const Cab)
 {
 	// switches
 	// battery
-	ggBatteryButton.PutValue(ggBatteryButton.type() == TGaugeType::push ? 0.5f : occupied->Power24vIsAvailable ? 1.f : 0.f);
+	ggBatteryButton.PutValue(ggBatteryButton.type() == TGaugeType::push ? 0.5f : occupied->lowVoltage.power24vAvailable ? 1.f : 0.f);
 	// activation
 	ggCabActivationButton.PutValue(ggCabActivationButton.type() == TGaugeType::push ? 0.5f : occupied->IsCabMaster() ? 1.f : 0.f);
 	// line breaker
@@ -1077,9 +1077,9 @@ void TTrain::set_cab_controls(int const Cab)
 		ggDoorStepButton.PutValue(occupied->Doors.step_enabled ? 1.f : 0.f);
 	}
 	// heating
-	if (false == ggTrainHeatingButton.is_push() && false == occupied->HeatingSwitchImpulse)
+	if (false == ggTrainHeatingButton.is_push() && false == occupied->trainHeating.switchImpulse)
 	{
-		ggTrainHeatingButton.PutValue(controlled->Heating ? 1.f : 0.f);
+		ggTrainHeatingButton.PutValue(controlled->trainHeating.on ? 1.f : 0.f);
 	}
 	// brake acting time
 	if (ggBrakeProfileCtrl.SubModel != nullptr)
@@ -1340,7 +1340,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 	    {"i-doorpermit_any:", &m_doorpermits},
 	    {"i-doorstep:", &occupied->Doors.step_enabled},
 	    {"i-mainpipelock:", &occupied->brakes.pipeLock.locked},
-	    {"i-battery:", &occupied->Power24vIsAvailable},
+	    {"i-battery:", &occupied->lowVoltage.power24vAvailable},
 	    {"i-cablight:", &Cabine[iCabn].bLight},
 	    {"i-compartmentlights:", &occupied->CompartmentLights.is_active},
 	};

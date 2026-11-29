@@ -506,7 +506,7 @@ bool TController::IncSpeed()
         }
         // TODO: move all fVoltage assignments to a single, more generic place
         if( mvControlling->EnginePowerSource.SourceType == TPowerSource::Accumulator ) {
-            fVoltage = mvControlling->BatteryVoltage;
+            fVoltage = mvControlling->lowVoltage.batteryVoltage;
         }
         if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.pressureSwitch && (mvControlling->IsMainCtrlNoPowerPos() || mvControlling->lineContactors.closed) && (Ready || drivingFlags.press)) {
 			// youBy polecił dodać 2012-09-08 v367

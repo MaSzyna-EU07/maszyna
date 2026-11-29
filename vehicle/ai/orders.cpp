@@ -1178,7 +1178,7 @@ TController::handle_engine() {
     if( OrderCurrentGet() == DriverOrder::waitForOrders
      && false == iEngineActive
 //     && ( false == AIControllFlag )
-     && true == occupied->Power24vIsAvailable ) {
+     && true == occupied->lowVoltage.power24vAvailable ) {
         OrderNext( DriverOrder::prepareEngine );
     }
     // basic engine preparation

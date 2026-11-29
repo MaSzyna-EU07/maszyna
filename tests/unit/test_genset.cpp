@@ -430,7 +430,7 @@ TEST_CASE("genset: no battery, no start") {
 	REQUIRE(cab.TractionModeSwitch(traction_mode::genset));
 	cab.GensetSwitch(true);
 	run(dragon6, 20.0);
-	CHECK_FALSE(cab.Power24vIsAvailable);
+	CHECK_FALSE(cab.lowVoltage.power24vAvailable);
 	CHECK_FALSE(cab.Genset.is_cranking);
 	CHECK_FALSE(cab.Genset.is_active);
 	CHECK(cab.Genset.revolutions == 0.0);
