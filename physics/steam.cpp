@@ -296,9 +296,12 @@ void run_cylinders(parameters const &Parameters, state &State, controls const &C
 	    Controls.cylinder_cocks,
 	};
 	State.chest_pressure = chest_pressure(Parameters, conditions, std::clamp(Controls.regulator, 0.0, 1.0), State.boiler_pressure);
+	// with the regulator shut the chest holds no steam (atmospheric pressure): the pistons drift, pumping air, and take
+	// nothing from the boiler
+	auto const steamless{State.chest_pressure <= atmosphere};
 	auto const admission{admission_pressure(Parameters, State.chest_pressure, Revolutions)};
 	State.cylinder_flow = Revolutions * steam_per_revolution(Parameters, conditions, admission);
-	if (conditions.cutoff <= 0.0)
+	if (conditions.cutoff <= 0.0 || steamless)
 	{
 		State.cylinder_flow = 0.0;
 	}
@@ -312,8 +315,8 @@ void run_cylinders(parameters const &Parameters, state &State, controls const &C
 	pressure *= 1.0 - State.priming;
 	State.power = pressure * Parameters.swept_volume() * Revolutions;
 	State.force = rim_force(Parameters, pressure) * pulsation(Parameters, Revolutions, Crankangle);
-	// what goes out of the chimney, with what blows out of the cocks
-	auto const outflow{cylinder_demand(Parameters, conditions, State.chest_pressure)};
+	// what goes out of the chimney, with what blows out of the cocks; with no steam in the chest no more than leaks
+	auto const outflow{steamless ? leakage * (State.chest_pressure - atmosphere) : cylinder_demand(Parameters, conditions, State.chest_pressure)};
 	State.exhaust_flow = follow(State.exhaust_flow, outflow, exhaust_delay, Deltatime);
 }
 

@@ -101,6 +101,29 @@ TEST_CASE("steam: the Steam section of the definition") {
 	CHECK(parameters.cutoff_max == doctest::Approx(steam::parameters{}.cutoff_max));
 }
 
+TEST_CASE("steam: coasting at 60 km/h with the regulator shut takes no steam and gives no exhaust") {
+	// in full gear, where the secondary controller is by default, the pistons drift with the chest at the atmosphere
+	auto coasting{ty2_in_steam()};
+	coasting.Controls.regulator = 0.0;
+	coasting.Controls.cutoff = coasting.Parameters.cutoff_max;
+	run(coasting, revolutions(60.0), 600.0);
+	CHECK(coasting.State.chest_pressure == doctest::Approx(steam::atmosphere));
+	CHECK(coasting.State.cylinder_flow == 0.0);
+	CHECK(coasting.State.exhaust_flow == doctest::Approx(0.0));
+	CHECK(coasting.State.force >= 0.0);
+	// so the boiler keeps its pressure and water as it would standing
+	auto standing{ty2_in_steam()};
+	standing.Controls.cutoff = standing.Parameters.cutoff_max;
+	run(standing, 0.0, 600.0);
+	CHECK(coasting.pressure() == doctest::Approx(standing.pressure()).epsilon(0.001));
+	CHECK(coasting.State.water_mass == doctest::Approx(standing.State.water_mass).epsilon(0.001));
+	// the regulator cracked open, the cylinders take steam and it goes up the chimney
+	coasting.Controls.regulator = 0.1;
+	run(coasting, revolutions(60.0), 10.0);
+	CHECK(coasting.State.cylinder_flow > 0.0);
+	CHECK(coasting.State.exhaust_flow > 0.0);
+}
+
 TEST_CASE("steam: a locomotive standing in steam, looked after by the automatic fireman") {
 	auto engine{ty2_in_steam()};
 	run(engine, 0.0, 1800.0);

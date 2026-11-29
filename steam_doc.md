@@ -31,7 +31,9 @@ coal of the tender.
   loses a part with speed (wire drawing). The diagram factor stands in for release, compression and throttling.
   The steam taken per revolution is the steam admitted (an ideal gas at the superheated temperature) less what is
   kept in the clearance, plus the initial condensation. In mid gear (the reverser at 0) no steam is taken. With the
-  chest pressure low the pressure equalisers open and the pistons drift without pumping.
+  chest pressure low the pressure equalisers open and the pistons drift without pumping. With the regulator shut the
+  chest is at the atmosphere: the cylinders take no steam from the boiler and nothing goes up the chimney, so a train
+  coasting doesn't beat at the chimney nor draw on the boiler.
 - **Force.** The force at the rims is the mean effective pressure on the swept volume per revolution, divided by the
   circumference of the driving wheels and the mechanical efficiency. At low speed it swings with the angle of the
   cranks (two cylinders at 90°: 0.79 to 1.11 of the mean), which makes the wheels slip more easily starting.
