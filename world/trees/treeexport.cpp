@@ -165,7 +165,8 @@ void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part,
 
 glm::vec4 sway_of(float const Up, float const Flex, float const Phase, float const Height, float const Stiffness)
 {
-	// a model without userdata reads the default of the attribute, w 1, and stays still: a vertex of a tree is marked with 2
+	// w 2 as the models of the generator always had it; nothing reads it any more: what sways is told by the model drawn
+	// (TModel3d::sways(), gl::model_ubs::swaying), not by a mark in the vertices, which the userdata of other geometry met
 	auto const stiff{std::max(Stiffness, 0.2f)};
 	auto const up{std::clamp(Up / std::max(Height, 1.f), 0.f, 1.f)};
 	auto const bend{0.012f * Height * up * up / stiff};
@@ -175,7 +176,8 @@ glm::vec4 sway_of(float const Up, float const Flex, float const Phase, float con
 
 float sway_reach(glm::vec4 const &Userdata)
 {
-	if ((std::abs(Userdata.w - 2.f) > 0.5f) || (Userdata.x + Userdata.y <= 0.f))
+	// for the vertices of a tree only (TModel3d::sways()), as tree_sway.glsl
+	if (Userdata.x + Userdata.y <= 0.f)
 		return 0.f;
 	// the bend at its most along the wind and the flutter at its most across it, as if they went the same way
 	return std::max(Userdata.x, 0.f) * sway_bend_most + std::max(Userdata.y, 0.f) * sway_flutter_most;
@@ -184,7 +186,7 @@ float sway_reach(glm::vec4 const &Userdata)
 glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float const Time, glm::vec2 const &Place)
 {
 	// tree_sway.glsl, line by line
-	if ((std::abs(Userdata.w - 2.f) > 0.5f) || (Userdata.x + Userdata.y <= 0.f))
+	if (Userdata.x + Userdata.y <= 0.f)
 		return glm::vec3{0.f};
 	auto const speed{glm::length(Wind)};
 	if (speed < 0.05f)

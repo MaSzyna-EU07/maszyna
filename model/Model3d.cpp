@@ -15,6 +15,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "stdafx.h"
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
+#include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -1861,6 +1862,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 	auto const name{FileName};
 	// cache the file name, in case someone wants it later
 	m_filename = name;
+	m_sways = trees::is_tree_model(m_filename);
 
 	asBinary = name + ".e3d";
 	// the files as they're named on the disk, the name given is in lowercase

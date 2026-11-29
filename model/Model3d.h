@@ -302,6 +302,7 @@ private:
     int iSubModelsCount { 0 }; // Ra: używane do tworzenia binarnych
 	std::string asBinary; // nazwa pod którą zapisać model binarny
     std::string m_filename;
+    bool m_sways{false};
     nameoffset_sequence m_smokesources; // list of particle sources defined in the model
     instance_submodels m_instancesubmodels; // filled on first use, see instance_parts()
     bool m_instancesubmodelslocated { false };
@@ -349,6 +350,8 @@ public:
 	// assigns each top level branch of the model, and everything below it, its own variant group id
 	void assign_variant_groups();
 	std::string NameGet() const { return m_filename; };
+	// a tree of TreeGenX, which sways in the wind (gl::model_ubs::swaying): told by the file it was loaded from, never by its vertices
+	bool sways() const { return m_sways; }
     nameoffset_sequence const & smoke_sources() const {
         return m_smokesources; }
 	int TerrainCount() const;

@@ -39,6 +39,11 @@ struct pool_settings
 	float share{0.4f}; // of the leaves of the full tree: thousands of trees in a scenery carry fewer, larger leaves
 };
 
+// whether the model of the file (as the model manager names it: models/treegenx/summer_40/dab_szypulkowy_h14_o_v2, or as a scenery
+// does: treegenx/...) is a tree the generator made. such a model, and no other, sways in the wind (gl::model_ubs::swaying,
+// tree_sway.glsl)
+bool is_tree_model(std::string_view Filename);
+
 // a variant of the pool
 struct variant
 {

@@ -1,7 +1,9 @@
 // the wind swaying a tree of TreeGenX. the generator writes how each vertex goes in the wind into the userdata of the model
 // (world/trees/treeexport.cpp, sway_of()): x m it goes along a wind of 10 m/s, the crown bending the more the higher it is; y m its
-// leaves and twigs flutter; z the phase of the flutter, 0..1; w 2 for a tree. every other model stays still: one without userdata
-// reads the default of the attribute, (0, 0, 0, 1), which is why the mark is 2 and not 1.
+// leaves and twigs flutter; z the phase of the flutter, 0..1. what sways is told by the draw, not by the vertices: swaying of the model
+// block is 1 only while a tree of TreeGenX is drawn (TModel3d::sways()). the userdata of other geometry hold other things (the
+// blending of the tracks: the distances from their ends, w passing 2 and y 10000 at a switch), and a mark in the vertices met them:
+// a switch flew kilometres across the view.
 // tree_wind (gl::scene_ubs): xyz the wind in the world, m/s, none with treegenx.wind off; w the time, s, wrapped where every
 // motion below is at the beginning of its cycle. set once a frame: each pass turns the sway into the space of its own view with
 // inv_view, which every pass drawing the scenery sets together with the place of its camera (camera_hi, camera_lo), so the colour
@@ -14,7 +16,7 @@
 // the displacement of a vertex in the space of the view, m. Userdata: the userdata of the vertex; Mv: the modelview of its instance
 vec3 tree_sway(vec4 userdata, mat4 mv)
 {
-	if ((abs(userdata.w - 2.0) > 0.5) || (userdata.x + userdata.y <= 0.0))
+	if ((swaying < 0.5) || (userdata.x + userdata.y <= 0.0))
 		return vec3(0.0);
 	float speed = length(tree_wind.xyz);
 	if (speed < 0.05)

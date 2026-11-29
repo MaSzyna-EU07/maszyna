@@ -266,7 +266,10 @@ namespace gl
         // 1 for the parts of the occupied cab, which the probe of the cab lights and reflects (gl::scene_ubs::cab_probe_box), 2 for the
         // low poly interiors of the vehicles (gl::scene_ubs::env_params)
         float cab_interior{0.f};
-        UBS_PAD(8);
+        // 1 while a tree of TreeGenX is drawn (TModel3d::sways()): its vertices sway in the wind by their userdata (tree_sway.glsl).
+        // a flag of the draw, not a mark in the vertices: the userdata of other geometry (the blending of the tracks) holds anything
+        float swaying{0.f};
+        UBS_PAD(4);
 
         void set_modelview(const glm::mat4 &mv)
         {

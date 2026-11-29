@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <charconv>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -71,6 +72,18 @@ float share_of(std::uint32_t const Seed, std::uint32_t const Salt)
 }
 
 } // namespace
+
+bool is_tree_model(std::string_view const Filename)
+{
+	std::string name;
+	name.reserve(Filename.size());
+	for (char const c : Filename)
+	{
+		auto const lower{static_cast<char>(std::tolower(static_cast<unsigned char>(c)))};
+		name.push_back(lower == '\\' ? '/' : lower);
+	}
+	return name.starts_with("models/" + std::string{pool_folder}) || name.starts_with(pool_folder);
+}
 
 std::string variant::name() const
 {

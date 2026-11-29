@@ -880,7 +880,7 @@ TEST_CASE("treegenx: the wind never takes a vertex further than the bounds of th
 	// a model which isn't a tree (no userdata: the attribute reads 0 0 0 1) stays where it is
 	CHECK(trees::sway_reach(glm::vec4{0.f, 0.f, 0.f, 1.f}) == 0.f);
 	CHECK(trees::sway_shift(glm::vec4{0.f, 0.f, 0.f, 1.f}, glm::vec3{20.f, 0.f, 0.f}, 3.f, glm::vec2{0.f}) == glm::vec3{0.f});
-	CHECK(trees::sway_shift(glm::vec4{0.5f, 0.05f, 0.3f, 1.f}, glm::vec3{20.f, 0.f, 0.f}, 3.f, glm::vec2{0.f}) == glm::vec3{0.f});
+	// whether a model sways at all is told by the model, not by a mark in its userdata (test_tree_sway.cpp)
 }
 
 TEST_CASE("treegenx: the sway is the same wherever the camera is, begins anew where the time wraps, and no two trees go together")

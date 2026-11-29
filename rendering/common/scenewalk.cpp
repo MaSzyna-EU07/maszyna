@@ -85,6 +85,27 @@ bool is_listed_glow(std::string_view const Name, std::string_view const List)
 	return false;
 }
 
+// the flag of the draws of a model, set while it's drawn: 1 for a tree of TreeGenX, whose vertices then sway in the wind
+// (gl::model_ubs::swaying, tree_sway.glsl). every other draw keeps what was there before, 0
+class sway_scope
+{
+public:
+	sway_scope(float &Flag, TModel3d const *Model) : m_flag{Flag}, m_before{Flag}
+	{
+		m_flag = ((Model != nullptr) && Model->sways()) ? 1.f : 0.f;
+	}
+	~sway_scope()
+	{
+		m_flag = m_before;
+	}
+	sway_scope(sway_scope const &) = delete;
+	sway_scope &operator=(sway_scope const &) = delete;
+
+private:
+	float &m_flag;
+	float m_before;
+};
+
 } // namespace
 
 bool scene_walk::drawn_in_phase(TSubModel const *Submodel, int const Mask)
@@ -1229,6 +1250,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	if( Instances.empty() ) { return; }
 	// the first instance drawn prepares the model the instances share, held till the bands are drawn (walk_sync)
 	gfx::walk_sync::model_hold hold { Model };
+	sway_scope const swaying { model_ubs.swaying, Model };
 
 	// LOD: a submodel is drawn only while fSquareDist lies inside its [fSquareMinDist, fSquareMaxDist)
 	// range, so the distinct range bounds split distance into bands with constant LOD. The bucket
@@ -2113,6 +2135,7 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	Model->Root->pRoot = Model;
 
 	// render
+	sway_scope const swaying{model_ubs.swaying, Model};
 	Render(Model->Root);
 
 	// post-render cleanup
