@@ -4050,6 +4050,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool busy{false}; // the crossings being laid: their own step isn't a change to look at
 		bool armed{false}; // the scenery is open: the tracks committed while it loads don't count
 		std::string last; // what the last crossing laid told, for the self-test
+		road_node *fixed{nullptr}; // the road whose refusal had its fix applied: its outcome told first by the next look
 		// a crossing refused for the cant of a track: the fix offered, the cant of the track lowered to what the crossing allows
 		struct cant_fix
 		{
