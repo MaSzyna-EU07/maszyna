@@ -225,15 +225,15 @@ double vehicle::move(track const &Track, double Dt, TLocation const &Location, d
 	// what TDynamicObject::Update() does before the movement. a raised pantograph touches the wire at once,
 	// the game animates its rise
 	auto &physics{*m_physics};
-	physics.pantographCircuit.frontVoltage = physics.pantographs[VehicleEnd::front].is_active ? Track.voltage : 0.0;
-	physics.pantographCircuit.rearVoltage = physics.pantographs[VehicleEnd::rear].is_active ? Track.voltage : 0.0;
+	physics.pantographCircuit.SetFrontVoltage(physics.pantographs[VehicleEnd::front].is_active ? Track.voltage : 0.0);
+	physics.pantographCircuit.SetRearVoltage(physics.pantographs[VehicleEnd::rear].is_active ? Track.voltage : 0.0);
 	TTractionParam traction;
 	traction.TractionVoltage =
-	    physics.EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? std::max(std::abs(physics.pantographCircuit.rearVoltage), std::abs(physics.pantographCircuit.frontVoltage)) : 0.95 * physics.EnginePowerSource.MaxVoltage;
+	    physics.EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? std::max(std::abs(physics.pantographCircuit.RearVoltage()), std::abs(physics.pantographCircuit.FrontVoltage())) : 0.95 * physics.EnginePowerSource.MaxVoltage;
 	traction.TractionFreq = 0;
 	traction.TractionMaxCurrent = 7500;
 	traction.TractionResistivity = 0.3;
-	physics.pantographCircuit.supplyVoltage = traction.TractionVoltage;
+	physics.pantographCircuit.SetSupplyVoltage(traction.TractionVoltage);
 	if (m_cab != 0) {
 		using enum TEngineType;
 		// the driver's own vehicle, which gets the average pressure of the train's brake pipe

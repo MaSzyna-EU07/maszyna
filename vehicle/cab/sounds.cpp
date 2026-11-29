@@ -340,7 +340,7 @@ void TTrain::update_sounds(double const Deltatime)
 	}
 
 	// power-reliant sounds
-	if (occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable)
+	if (occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable())
 	{
 
 		// buzzer shp

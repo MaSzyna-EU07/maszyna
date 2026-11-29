@@ -816,7 +816,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         m_buffer.data(), m_buffer.size(),
         STR_C("Devices: %c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%s%s\nPower transfers: %.0f@%.0f%s[%.0f]%s%.0f@%.0f :: %.0f@%.0f%s[%.0f]%s%.0f@%.0f"),
         // devices
-        physics.lowVoltage.batteryOn ? 'B' : '.',
+        physics.lowVoltage.IsBatteryOn() ? 'B' : '.',
         physics.pantographAir.valve.is_active ? '+' : '.',
         physics.pantographs[VehicleEnd::rear].valve.is_active  ? 'O' :
 	              physics.pantographs[VehicleEnd::rear].valve.is_enabled ? 'o' :
@@ -824,8 +824,8 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.pantographs[VehicleEnd::front].valve.is_active  ? 'P' :
 	              physics.pantographs[VehicleEnd::front].valve.is_enabled ? 'p' :
 	                                                               '.',
-        physics.pantographAir.pressureLockActive   ? '!' :
-	              physics.pantographAir.pressureSwitchActive ? '*' :
+        physics.pantographAir.IsPressureLockActive()   ? '!' :
+	              physics.pantographAir.IsPressureSwitchPrimed() ? '*' :
 	                                            '.',
         physics.WaterPump.is_active        ? 'W' :
 	              false == physics.WaterPump.breaker ? '-' :
@@ -858,8 +858,8 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
 	              physics.protection.PressureSwitchTripped() ? '!' :
 	              physics.lineContactors.IsClosed()             ? '+' :
 	                                            '.',
-        physics.trainHeating.on      ? 'H' :
-	              physics.trainHeating.allow ? 'h' :
+        physics.trainHeating.IsOn()      ? 'H' :
+	              physics.trainHeating.IsAllowed() ? 'h' :
 	                                   '.',
         physics.brakes.distributor->Releaser() ? '^' : '.',
         std::string( m_input.mechanik ? STR(" R") + ( physics.Radio && physics.RadioFuse ? std::to_string( m_input.mechanik->iRadioChannel ) : "-" ) : "" ).c_str(),
@@ -951,8 +951,8 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         std::snprintf(
             m_buffer.data(), m_buffer.size(),
 		    STR_C(" pantograph: %.2f%cMT"),
-            physics.pantographAir.pressure,
-            physics.pantographAir.connectedToMainReservoir ? '-' : '|' );
+            physics.pantographAir.Pressure(),
+            physics.pantographAir.IsConnectedToMainReservoir() ? '-' : '|' );
         textline += m_buffer.data();
     }
 

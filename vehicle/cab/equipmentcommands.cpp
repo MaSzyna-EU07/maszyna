@@ -62,7 +62,7 @@ void TTrain::OnCommand_heatingtoggle(TTrain *Train, command_data const &Command)
 	if (Command.action == GLFW_PRESS)
 	{
 		// ignore repeats so the switch doesn't flip back and forth if key is held down
-		if (false == Train->controlled->trainHeating.allow)
+		if (false == Train->controlled->trainHeating.IsAllowed())
 		{
 			// turn on
 			OnCommand_heatingenable(Train, Command);
@@ -73,7 +73,7 @@ void TTrain::OnCommand_heatingtoggle(TTrain *Train, command_data const &Command)
 			OnCommand_heatingdisable(Train, Command);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE && (Train->ggTrainHeatingButton.type() == TGaugeType::push || Train->occupied->trainHeating.switchImpulse))
+	else if (Command.action == GLFW_RELEASE && (Train->ggTrainHeatingButton.type() == TGaugeType::push || Train->occupied->trainHeating.config.switchImpulse))
 	{
 		// impulse switch
 		// visual feedback
@@ -91,7 +91,7 @@ void TTrain::OnCommand_heatingenable(TTrain *Train, command_data const &Command)
 		// visual feedback
 		Train->ggTrainHeatingButton.UpdateValue(1.0, Train->dsbSwitch);
 	}
-	else if (Command.action == GLFW_RELEASE && Train->occupied->trainHeating.switchImpulse)
+	else if (Command.action == GLFW_RELEASE && Train->occupied->trainHeating.config.switchImpulse)
 	{
 		// the switch springs back to the middle
 		Train->ggTrainHeatingButton.UpdateValue(0.0, Train->dsbSwitch);
@@ -107,7 +107,7 @@ void TTrain::OnCommand_heatingdisable(TTrain *Train, command_data const &Command
 		Train->occupied->HeatingSwitch(false);
 		// visual feedback: an impulse switch is pushed the other way, down
 		auto position{0.0};
-		if (Train->occupied->trainHeating.switchImpulse)
+		if (Train->occupied->trainHeating.config.switchImpulse)
 		{
 			position = -1.0;
 		}
@@ -117,7 +117,7 @@ void TTrain::OnCommand_heatingdisable(TTrain *Train, command_data const &Command
 		}
 		Train->ggTrainHeatingButton.UpdateValue(position, Train->dsbSwitch);
 	}
-	else if (Command.action == GLFW_RELEASE && Train->occupied->trainHeating.switchImpulse)
+	else if (Command.action == GLFW_RELEASE && Train->occupied->trainHeating.config.switchImpulse)
 	{
 		Train->ggTrainHeatingButton.UpdateValue(0.0, Train->dsbSwitch);
 	}

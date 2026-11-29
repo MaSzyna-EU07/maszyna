@@ -1416,6 +1416,8 @@ class Vehicle
 	void UpdatePantVolume(double dt); // Ra
 	void PantPressureSwitchCheck();
 	void PantPressureSwitchTrip();
+	// what the air of the pantographs needs to know in the step
+	PantographAirSupply PantographAirSupplyNow() const;
 	void UpdateScndPipePressure(double dt);
 	void UpdateSpringBrake(double dt);
 	double GetDVc(double dt);
@@ -1578,7 +1580,7 @@ class Vehicle
 	// whether the radio is switched on, its power supply isn't cut off and it has the low voltage to work
 	bool RadioPowered() const
 	{
-		return Radio && RadioFuse && (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable);
+		return Radio && RadioFuse && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
 	}
 	/*obrot kol uwzgledniajacy poslizg*/
 	double ComputeRotatingWheel(double WForce, double dt, double n) const;

@@ -117,7 +117,7 @@ void TDynamicObject::renderAuxiliarySounds() {
     // NBMX dzwiek przetwornicy
     if( physics->converter.IsRunning() ) {
         if( physics->EngineType == TEngineType::ElectricSeriesMotor ) {
-            auto const voltage { std::max( physics->GetTrainsetHighVoltage(), physics->pantographCircuit.supplyVoltage ) };
+            auto const voltage { std::max( physics->GetTrainsetHighVoltage(), physics->pantographCircuit.SupplyVoltage() ) };
             if( voltage > 0.0 ) {
                 // NOTE: we do sound modulation here to avoid sudden jump on voltage loss
                 frequency = voltage / (physics->NominalVoltage * physics->RList[physics->RlistSize].Mn);
@@ -187,7 +187,7 @@ void TDynamicObject::renderAuxiliarySounds() {
     }
 
     // Winger 160404 - dzwiek malej sprezarki
-    if( physics->pantographAir.compressorRunning ) {
+    if( physics->pantographAir.IsCompressorRunning() ) {
         sSmallCompressor.play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -197,7 +197,7 @@ void TDynamicObject::renderAuxiliarySounds() {
     // heater sound
     {
         auto const isdieselenginepowered { physics->EngineType == TEngineType::DieselElectric || physics->EngineType == TEngineType::DieselEngine };
-        if( true == physics->trainHeating.on
+        if( true == physics->trainHeating.IsOn()
          && ( false == isdieselenginepowered
            || std::abs(physics->enrot) > 0.01 ) ) {
             sHeater
@@ -212,7 +212,7 @@ void TDynamicObject::renderAuxiliarySounds() {
     }
 
     // battery sound
-    if( physics->lowVoltage.batteryOn ) {
+    if( physics->lowVoltage.IsBatteryOn() ) {
         m_batterysound.play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -487,7 +487,7 @@ void TDynamicObject::renderDepartureSignalSounds() {
 
     // NBMX sygnal odjazdu
     if( physics->Doors.has_warning ) {
-        auto const lowvoltagepower { physics->lowVoltage.power24vAvailable || physics->lowVoltage.power110vAvailable };
+        auto const lowvoltagepower { physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() };
         for( auto &doorspeaker : m_doorspeakers ) {
             // TBD, TODO: per-location door state triggers?
             if( physics->DepartureSignal
@@ -514,7 +514,7 @@ void TDynamicObject::renderAnnouncementSounds() {
 
     // announcements
     {
-        auto const lowvoltagepower { physics->lowVoltage.power24vAvailable || physics->lowVoltage.power110vAvailable };
+        auto const lowvoltagepower { physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() };
         if( lowvoltagepower ) {
             // system is powered up, can play queued announcements
             if( false == m_pasystem.announcement_queue.empty()

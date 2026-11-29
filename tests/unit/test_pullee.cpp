@@ -114,13 +114,13 @@ TEST_CASE("pullee: an EU07 with a driver can't release the brakes of a dead Vect
 		test::drive(driven, track, 60.0);
 		if (false == pullee) {
 			// the Vectron has emptied the brake pipe, and both locomotives stand on an emergency application
-			CHECK(hauled->lowVoltage.batteryOn);
+			CHECK(hauled->lowVoltage.IsBatteryOn());
 			CHECK(locomotive->brakePipe.pressure < 1.0);
 			CHECK(locomotive->brakes.cylinderPressure > 3.0);
 			CHECK(hauled->brakes.cylinderPressure > 3.0);
 			continue;
 		}
-		CHECK_FALSE(hauled->lowVoltage.batteryOn);
+		CHECK_FALSE(hauled->lowVoltage.IsBatteryOn());
 		CHECK(locomotive->brakePipe.pressure > 4.9);
 		CHECK(locomotive->brakes.cylinderPressure < 0.1);
 		CHECK(hauled->brakes.cylinderPressure < 0.1);
@@ -335,9 +335,9 @@ TEST_CASE("pullee: entering the mode lets go of the hand brake and the spring br
 	}
 	SUBCASE("a locomotive ready to depart, its battery on") {
 		vehicle vectron{definition::fiz("vectron_v1/wariant_7w"), 0.1};
-		REQUIRE(vectron->lowVoltage.batteryOn);
+		REQUIRE(vectron->lowVoltage.IsBatteryOn());
 		CHECK(vectron->PulleeModeSwitch(true));
-		CHECK_FALSE(vectron->lowVoltage.batteryOn);
+		CHECK_FALSE(vectron->lowVoltage.IsBatteryOn());
 	}
 }
 
@@ -345,7 +345,7 @@ TEST_CASE("pullee: the battery and the cabs of a vehicle prepared for hauling st
 	vehicle vectron{definition::fiz("vectron_v1/wariant_7w"), 0.0, "test", 1};
 	REQUIRE(vectron->PulleeModeSwitch(true));
 	CHECK_FALSE(vectron->BatterySwitch(true));
-	CHECK_FALSE(vectron->lowVoltage.batteryOn);
+	CHECK_FALSE(vectron->lowVoltage.IsBatteryOn());
 	CHECK_FALSE(vectron->CabActivisation());
 	CHECK_FALSE(vectron->CabActivisation(true));
 	CHECK(vectron->CabActive == 0);
@@ -357,7 +357,7 @@ TEST_CASE("pullee: the battery and the cabs of a vehicle prepared for hauling st
 	REQUIRE(vectron->PulleeModeSwitch(false));
 	CHECK_FALSE(vectron->PulleeMode);
 	CHECK(vectron->BatterySwitch(true));
-	CHECK(vectron->lowVoltage.batteryOn);
+	CHECK(vectron->lowVoltage.IsBatteryOn());
 	CHECK(vectron->CabActivisation());
 	CHECK(vectron->CabActive == 1);
 	// a vehicle driven from isn't one to haul
@@ -394,14 +394,14 @@ TEST_CASE("pullee: the battery and cab commands of the train's driver pass a veh
 		if (pullee) {
 			REQUIRE(hauled->PulleeModeSwitch(true));
 		}
-		REQUIRE_FALSE(hauled->lowVoltage.batteryOn);
+		REQUIRE_FALSE(hauled->lowVoltage.IsBatteryOn());
 		locomotive->BatterySwitch(true);
 		locomotive->CabActivisation();
 		train.run(2.0);
-		CHECK(hauled->lowVoltage.batteryOn == (false == pullee));
+		CHECK(hauled->lowVoltage.IsBatteryOn() == (false == pullee));
 		CHECK(hauled->CabActive == (pullee ? 0 : 1));
 		// the vehicle behind it gets them either way
-		CHECK(last->lowVoltage.batteryOn);
+		CHECK(last->lowVoltage.IsBatteryOn());
 		CHECK(last->CabActive == 1);
 	}
 }
@@ -439,7 +439,7 @@ TEST_CASE("pullee: every real vehicle standing braked releases once prepared for
 		auto const &hauled{train.hauled.physics()};
 		CHECK(hauled.brakes.handBrakePosition == 0);
 		CHECK_FALSE(hauled.brakes.spring.activate);
-		CHECK_FALSE(hauled.lowVoltage.batteryOn);
+		CHECK_FALSE(hauled.lowVoltage.IsBatteryOn());
 		train.run(180.0);
 		CHECK(hauled.brakes.emergencyValve.flow == 0.0);
 		CHECK(hauled.brakes.cylinderPressure < 0.1);

@@ -346,7 +346,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             btnOn = true;
         }
         // else btCPass2.TurnOff();
-        if (physics->lowVoltage.power24vAvailable || physics->lowVoltage.power110vAvailable)
+        if (physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable())
         { // sygnaly konca pociagu
             if (m_endsignals1.Active()) {
                 if (TestFlag(physics->iLights[VehicleEnd::front], light::redmarker_left | light::redmarker_right ) ) {
@@ -441,7 +441,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
 
     } // vehicle within 400m
 
-    if( physics->lowVoltage.power24vAvailable || physics->lowVoltage.power110vAvailable )
+    if( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() )
     { // sygnały czoła pociagu //Ra: wyświetlamy bez
         // ograniczeń odległości, by były widoczne z
         // daleka

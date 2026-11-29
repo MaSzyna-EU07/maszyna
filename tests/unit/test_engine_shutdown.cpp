@@ -39,7 +39,7 @@ TEST_CASE("engine shutdown: neither the fuel pump switch nor the battery switch 
 	CHECK(shunter->lineBreaker.IsClosed());
 	shunter->BatterySwitch(false);
 	shunter.run(10.0);
-	CHECK(shunter->lowVoltage.power110vAvailable); // the converter run by the engine keeps feeding the fuel pump
+	CHECK(shunter->lowVoltage.Is110vAvailable()); // the converter run by the engine keeps feeding the fuel pump
 	CHECK(shunter->lineBreaker.IsClosed());
 	CHECK(shunter->enrot > 0.9 * shunter->diesel.minRevolutions);
 }

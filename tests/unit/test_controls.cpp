@@ -456,13 +456,13 @@ TEST_CASE("controls: train heating from the locomotive") {
 	scenario.act("heating on");
 	cab.HeatingSwitch(true);
 	scenario.wait(30.0);
-	CHECK(cab.trainHeating.on);
-	CHECK(scenario.vehicle(2).trainHeating.on);
+	CHECK(cab.trainHeating.IsOn());
+	CHECK(scenario.vehicle(2).trainHeating.IsOn());
 	scenario.act("heating off");
 	cab.HeatingSwitch(false);
 	scenario.wait(10.0);
-	CHECK_FALSE(cab.trainHeating.on);
-	CHECK_FALSE(scenario.vehicle(2).trainHeating.on);
+	CHECK_FALSE(cab.trainHeating.IsOn());
+	CHECK_FALSE(scenario.vehicle(2).trainHeating.IsOn());
 	scenario.check();
 }
 
@@ -552,7 +552,7 @@ TEST_CASE("controls: the automatic electrodynamic brake of the EP09, in service 
 		scenario.add("bdhpumn_v3/bdhpumn", 0, test::consist::full_coupling, 120.0);
 		REQUIRE(scenario.start_up());
 		auto &ep09{scenario.cab()};
-		REQUIRE(ep09.lowVoltage.power110vAvailable);
+		REQUIRE(ep09.lowVoltage.Is110vAvailable());
 		scenario.act(std::string{"brake "} + name);
 		ep09.BrakeLevelSet(ep09.brakes.driverValve->GetPos(bh_MB) + steps);
 		scenario.wait(10.0);

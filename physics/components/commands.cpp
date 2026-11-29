@@ -325,7 +325,7 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 	}
 	else if (Command == VehicleCommand::springBrakeActivate)
 	{
-		if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
+		if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
 		{
 			brakes.spring.activate = CValue1 > 0;
 			OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
@@ -370,9 +370,9 @@ bool physics::Vehicle::RunAuxiliariesCommand(VehicleCommand const Command, doubl
 	else if (Command == VehicleCommand::batterySwitch) /*NBMX*/
 	{
 		// the battery of a vehicle prepared for hauling (PulleeMode) stays off
-		if (lowVoltage.batteryStart == start_t::manual && (false == PulleeMode || CValue1 <= 0.0))
+		if (false == PulleeMode || CValue1 <= 0.0)
 		{
-			lowVoltage.batteryOn = CValue1 > 0.0;
+			lowVoltage.SwitchBattery(CValue1 > 0.0);
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -690,7 +690,7 @@ void physics::Vehicle::DoorRemoteCommand(bool const Open, double const CValue1, 
 {
 	using enum control_t;
 	if (auto const doorcontrol{Open ? Doors.open_control : Doors.close_control};
-	    (doorcontrol != conductor && doorcontrol != driver && doorcontrol != mixed) || (false == lowVoltage.power24vAvailable && false == lowVoltage.power110vAvailable))
+	    (doorcontrol != conductor && doorcontrol != driver && doorcontrol != mixed) || (false == lowVoltage.Is24vAvailable() && false == lowVoltage.Is110vAvailable()))
 	{
 		return;
 	}

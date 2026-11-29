@@ -41,9 +41,9 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 
 	AutoRelayFlag = AutoRelayType == 1;
 
-	if (lowVoltage.nominalBatteryVoltage == 0.0)
+	if (lowVoltage.config.nominalBatteryVoltage == 0.0)
 	{
-		lowVoltage.batteryStart = start_t::disabled;
+		lowVoltage.config.batteryStart = start_t::disabled;
 	}
 
 	Sand = SandCapacity;
@@ -111,7 +111,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	{
 		HeatingPowerSource.SourceType = TPowerSource::Main;
 	}
-	if (HeatingPowerSource.SourceType == TPowerSource::NotDefined && trainHeating.power > 0)
+	if (HeatingPowerSource.SourceType == TPowerSource::NotDefined && trainHeating.config.power > 0)
 	{
 		HeatingPowerSource.SourceType = TPowerSource::PowerCable;
 		HeatingPowerSource.PowerType = TPowerType::ElectricPower;
@@ -441,7 +441,7 @@ void physics::Vehicle::SetReadyToDepart()
 	DirAbsolute = DirActive * CabActive; // kierunek jazdy względem sprzęgów
 	brakes.pipeLimiterPressure = brakes.controlReservoirPressure;
 
-	lowVoltage.batteryOn = lowVoltage.batteryStart != start_t::disabled;
+	lowVoltage.ResetBattery();
 }
 
 // the air and the brakes of a vehicle standing braked

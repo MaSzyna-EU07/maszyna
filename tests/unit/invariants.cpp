@@ -42,13 +42,13 @@ std::vector<invariant> const &invariants() {
 	    {"every value a number",
 	     [](auto const &M, double, auto const *) {
 		     std::initializer_list<double> const values{M.V,          M.AccS,          M.Ft,         M.Fb,         M.Im,          M.Itot,      M.EngineVoltage,
-		                                                M.enrot,      M.brakePipe.pressure,     M.brakes.cylinderPressure, M.brakes.independentCylinderPressure, M.mainPipe.pressure, M.air.mainReservoirPressure, M.lowVoltage.batteryVoltage};
+		                                                M.enrot,      M.brakePipe.pressure,     M.brakes.cylinderPressure, M.brakes.independentCylinderPressure, M.mainPipe.pressure, M.air.mainReservoirPressure, M.lowVoltage.BatteryVoltage()};
 		     return std::ranges::all_of(values, [](double const Value) { return std::isfinite(Value); });
 	     },
 	     [](auto const &M) {
 		     return values({{"V", M.V}, {"AccS", M.AccS}, {"Ft", M.Ft}, {"Fb", M.Fb}, {"Im", M.Im}, {"Itot", M.Itot}, {"EngineVoltage", M.EngineVoltage},
 		                    {"enrot", M.enrot}, {"PipePress", M.brakePipe.pressure}, {"BrakePress", M.brakes.cylinderPressure}, {"LocBrakePress", M.brakes.independentCylinderPressure},
-		                    {"ScndPipePress", M.mainPipe.pressure}, {"Compressor", M.air.mainReservoirPressure}, {"BatteryVoltage", M.lowVoltage.batteryVoltage}});
+		                    {"ScndPipePress", M.mainPipe.pressure}, {"Compressor", M.air.mainReservoirPressure}, {"BatteryVoltage", M.lowVoltage.BatteryVoltage()}});
 	     }},
 	    {"brake cylinders between empty and the vehicle's highest pressure",
 	     [](auto const &M, double, auto const *) {
@@ -93,8 +93,8 @@ std::vector<invariant> const &invariants() {
 	     },
 	     [](auto const &M) { return values({{"enrot", M.enrot}, {"dizel_nmax", M.diesel.maxRevolutions}}); }},
 	    {"battery no higher than its nominal voltage",
-	     [](auto const &M, double, auto const *) { return M.lowVoltage.nominalBatteryVoltage <= 0.0 || M.lowVoltage.batteryVoltage <= 1.05 * M.lowVoltage.nominalBatteryVoltage; },
-	     [](auto const &M) { return values({{"BatteryVoltage", M.lowVoltage.batteryVoltage}, {"NominalBatteryVoltage", M.lowVoltage.nominalBatteryVoltage}}); }},
+	     [](auto const &M, double, auto const *) { return M.lowVoltage.config.nominalBatteryVoltage <= 0.0 || M.lowVoltage.BatteryVoltage() <= 1.05 * M.lowVoltage.config.nominalBatteryVoltage; },
+	     [](auto const &M) { return values({{"BatteryVoltage", M.lowVoltage.BatteryVoltage()}, {"NominalBatteryVoltage", M.lowVoltage.config.nominalBatteryVoltage}}); }},
 	    {"distance counted as the speed runs",
 	     [](auto const &M, double Time, auto const *Before) {
 		     if (Before == nullptr) {

@@ -169,7 +169,7 @@ TEST_CASE("pressure switch: an emergency application with the master controller 
 	CHECK_FALSE(loco->lineBreaker.IsClosed());
 	CHECK_FALSE(loco->pantographs[VehicleEnd::front].is_active);
 	CHECK_FALSE(loco->pantographs[VehicleEnd::rear].is_active);
-	CHECK(loco->pantographCircuit.supplyVoltage == 0.0);
+	CHECK(loco->pantographCircuit.SupplyVoltage() == 0.0);
 	CHECK_FALSE(loco->lineContactors.IsClosed());
 	CHECK(loco->Im == 0.0);
 
@@ -193,7 +193,7 @@ TEST_CASE("pressure switch: an emergency application with the master controller 
 	emergency_application(loco, driven);
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
-	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 	CHECK(loco->Im == 0.0);
 
 	// and the master controller moved with the pipe empty is the same as the application made with it moved
@@ -234,7 +234,7 @@ TEST_CASE("pressure switch: without the key an emergency application leaves the 
 	REQUIRE(loco->MainCtrlPos == 5);
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
-	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 	// the pressure switch cuts the motors off
 	CHECK(loco->protection.PressureSwitchTripped());
 	CHECK_FALSE(loco->lineContactors.IsClosed());
@@ -250,7 +250,7 @@ TEST_CASE("pressure switch: where the pantographs don't hang on the line breaker
 	emergency_application(loco, driven);
 	CHECK_FALSE(loco->lineBreaker.IsClosed());
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
-	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 	CHECK_FALSE(loco->lineContactors.IsClosed());
 	CHECK(loco->Im == 0.0);
 }
@@ -272,7 +272,7 @@ TEST_CASE("pressure switch: after the emergency application the driver's start-u
 	CHECK(loco->MainCtrlPos == 0);
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
-	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 	REQUIRE(loco->brakePipe.pressure < emergency_pressure);
 	// and it stays so
 	test::drive(driven, line, 30.0);

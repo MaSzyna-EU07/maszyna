@@ -125,7 +125,7 @@ void updateRadiatorFans(physics::Vehicle &vehicle, double const dt)
 // else it needs the voltage of the source
 bool linePowerAvailable(physics::Vehicle const &vehicle)
 {
-	return vehicle.lineBreaker.config.pantographsRequireIt ? vehicle.lowVoltage.power24vAvailable || vehicle.lowVoltage.power110vAvailable : vehicle.EnginePowerSourceVoltage() > 0.5 * vehicle.EnginePowerSource.MaxVoltage;
+	return vehicle.lineBreaker.config.pantographsRequireIt ? vehicle.lowVoltage.Is24vAvailable() || vehicle.lowVoltage.Is110vAvailable() : vehicle.EnginePowerSourceVoltage() > 0.5 * vehicle.EnginePowerSource.MaxVoltage;
 }
 
 // a notch of the master controller of the drives without steps of their own (no engine, Dumb, diesel-electric,
@@ -199,7 +199,7 @@ public:
 	}
 	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
-		return vehicle.lowVoltage.power24vAvailable;
+		return vehicle.lowVoltage.Is24vAvailable();
 	}
 	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
 	{
@@ -259,7 +259,7 @@ public:
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
 		// update the state of voltage relays
-		auto const voltage{std::max(vehicle.GetTrainsetHighVoltage(), vehicle.pantographCircuit.supplyVoltage)};
+		auto const voltage{std::max(vehicle.GetTrainsetHighVoltage(), vehicle.pantographCircuit.SupplyVoltage())};
 		// where the line breaker holds without voltage (closed ahead of the pantographs) the undervoltage relay opens the
 		// line contactors instead, see MotorConnectorsCheck(). it picks up again only with the master controller back
 		// where a start begins, as the line breaker it stands in for wouldn't close on a running position either: at
@@ -422,7 +422,7 @@ public:
 	}
 	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
-		return vehicle.lowVoltage.power24vAvailable;
+		return vehicle.lowVoltage.Is24vAvailable();
 	}
 	bool UpdateEngine(physics::Vehicle &vehicle, double const dt) const override
 	{
@@ -524,7 +524,7 @@ public:
 	}
 	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
 	{
-		return vehicle.lowVoltage.power24vAvailable;
+		return vehicle.lowVoltage.Is24vAvailable();
 	}
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{

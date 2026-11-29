@@ -525,9 +525,7 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 	PowerCouplersCheck(Deltatime, Coupling::power110v);
 	PowerCouplersCheck(Deltatime, Coupling::power24v);
 
-	lowVoltage.power24vVoltage = std::max(PowerCircuits[0].first, GetTrainsetVoltage(Coupling::power24v));
-	lowVoltage.power24vAvailable = lowVoltage.power24vVoltage > 0;
-	lowVoltage.power110vAvailable = PowerCircuits[1].first > 0 || GetTrainsetVoltage(Coupling::power110v) > 0;
+	lowVoltage.SetSupply(std::max(PowerCircuits[0].first, GetTrainsetVoltage(Coupling::power24v)), PowerCircuits[1].first > 0 || GetTrainsetVoltage(Coupling::power110v) > 0);
 }
 
 // *************************************************************************************************

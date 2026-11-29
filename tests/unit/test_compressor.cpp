@@ -89,7 +89,7 @@ TEST_CASE("compressor: a compressor fed from the low voltage waits from the low 
 	run_compressor(vehicle, 10.0);
 	REQUIRE_FALSE(vehicle->air.compressor.running);
 
-	vehicle->lowVoltage.power110vAvailable = true;
+	vehicle->lowVoltage.Set110vAvailableForTest(true);
 	run_compressor(vehicle, 4.9);
 	CHECK_FALSE(vehicle->air.compressor.running);
 	run_compressor(vehicle, 0.2);
@@ -178,15 +178,15 @@ TEST_CASE("compressor: fed from the converter it waits for the converter start d
 	REQUIRE(loco->converter.config.startDelay == doctest::Approx(30.0));
 
 	loco.run(1.0); // engine off
-	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
+	CHECK_FALSE(loco->lowVoltage.Is110vAvailable());
 
 	loco->lineBreaker.Close(); // engine started
 	loco.run(25.0);
-	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
+	CHECK_FALSE(loco->lowVoltage.Is110vAvailable());
 	CHECK_FALSE(loco->air.compressor.running);
 
 	loco.run(10.0);
-	CHECK(loco->lowVoltage.power110vAvailable);
+	CHECK(loco->lowVoltage.Is110vAvailable());
 	CHECK(loco->air.compressor.running);
 }
 
@@ -197,7 +197,7 @@ TEST_CASE("compressor: fed from the converter the start delay counts from the co
 	loco.run(1.0); // engine off
 	loco->lineBreaker.Close(); // engine started
 	loco.run(25.0);
-	REQUIRE(loco->lowVoltage.power110vAvailable); // the converter is up
+	REQUIRE(loco->lowVoltage.Is110vAvailable()); // the converter is up
 	CHECK_FALSE(loco->air.compressor.running); // but the compressor waits for its own delay as well
 
 	loco.run(10.0);

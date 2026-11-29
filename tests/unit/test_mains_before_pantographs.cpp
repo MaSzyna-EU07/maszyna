@@ -26,7 +26,7 @@ test::definition ep05(bool const Mainsfirst) {
 // battery and cab on, direction set and the relays reset, the pantographs on the main reservoir's air
 void prepare(test::vehicle &Loco) {
 	Loco.hold_main_reservoir(6.0);
-	Loco->pantographAir.connectedToMainReservoir = true;
+	Loco->pantographAir.ConnectToMainReservoir(true);
 	Loco->BatterySwitch(true);
 	Loco->CabActivisation();
 	for (int i = 0; i < 3 && Loco->DirActive <= 0; ++i) {
@@ -94,7 +94,7 @@ TEST_CASE("mains before pantographs: without the flag the line breaker needs the
 	CHECK_FALSE(loco->lineBreaker.IsClosed());
 	raise_pantograph(loco);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
-	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 	close_line_breaker(loco);
 	CHECK(loco->lineBreaker.IsClosed());
 	// the pantographs stay up with the line breaker open, and the line breaker opens without voltage
@@ -115,20 +115,20 @@ TEST_CASE("mains before pantographs: with the flag the pantographs rise only thr
 	// the pantographs stay down while the line breaker is open
 	raise_pantograph(loco);
 	CHECK_FALSE(loco->pantographs[VehicleEnd::rear].is_active);
-	CHECK(loco->pantographCircuit.supplyVoltage == 0.0);
+	CHECK(loco->pantographCircuit.SupplyVoltage() == 0.0);
 	// the line breaker closes without voltage, and the pantograph rises through it
 	close_line_breaker(loco);
 	CHECK(loco->lineBreaker.IsClosed());
 	raise_pantograph(loco);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
-	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 	CHECK(loco->lineBreaker.IsClosed());
 	// opening the line breaker drops the pantograph, which stays down until the line breaker closes again
 	loco->MainSwitch(false);
 	loco.run(2.0, line);
 	CHECK_FALSE(loco->lineBreaker.IsClosed());
 	CHECK_FALSE(loco->pantographs[VehicleEnd::rear].is_active);
-	CHECK(loco->pantographCircuit.supplyVoltage == 0.0);
+	CHECK(loco->pantographCircuit.SupplyVoltage() == 0.0);
 	// a pantograph lowered under the closed line breaker leaves it closed
 	close_line_breaker(loco);
 	raise_pantograph(loco);
@@ -153,7 +153,7 @@ TEST_CASE("mains before pantographs: with the flag the driver's start-up gets th
 	auto driven{test::driving(loco)};
 	REQUIRE(test::start_up(driven, line));
 	CHECK(loco->lineBreaker.IsClosed());
-	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 	CHECK(test::is_ready(driven));
 }
 
@@ -165,7 +165,7 @@ TEST_CASE("mains before pantographs: with the flag the converter and the compres
 	prepare(loco);
 	close_line_breaker(loco);
 	REQUIRE(loco->lineBreaker.IsClosed());
-	REQUIRE(loco->pantographCircuit.supplyVoltage == 0.0);
+	REQUIRE(loco->pantographCircuit.SupplyVoltage() == 0.0);
 	switch_auxiliaries_on(loco);
 	REQUIRE(loco->converter.IsAllowed());
 	REQUIRE(loco->air.compressor.allow);
@@ -175,16 +175,16 @@ TEST_CASE("mains before pantographs: with the flag the converter and the compres
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK_FALSE(loco->MainCircuitPowered());
 	CHECK_FALSE(loco->converter.IsRunning());
-	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
+	CHECK_FALSE(loco->lowVoltage.Is110vAvailable());
 	CHECK_FALSE(loco->air.compressor.running);
 
 	// the pantograph up: the converter starts, and the compressor on its 110 V
 	raise_pantograph(loco);
-	REQUIRE(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+	REQUIRE(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 	CHECK(reservoir_gain(loco, 10.0, line) > 0.1);
 	CHECK(loco->MainCircuitPowered());
 	CHECK(loco->converter.IsRunning());
-	CHECK(loco->lowVoltage.power110vAvailable);
+	CHECK(loco->lowVoltage.Is110vAvailable());
 	CHECK(loco->air.compressor.running);
 
 	// the voltage gone they stop, behind the line breaker which stays closed
@@ -202,13 +202,13 @@ TEST_CASE("mains before pantographs: with the flag the converter and the compres
 	SUBCASE("the voltage in the catenary below the one the locomotive works on") {
 		track = &weak;
 		loco.run(5.0, weak);
-		REQUIRE(loco->pantographCircuit.supplyVoltage == doctest::Approx(weak.voltage));
+		REQUIRE(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(weak.voltage));
 	}
 	CHECK(reservoir_gain(loco, 10.0, *track) < 0.01);
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK_FALSE(loco->MainCircuitPowered());
 	CHECK_FALSE(loco->converter.IsRunning());
-	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
+	CHECK_FALSE(loco->lowVoltage.Is110vAvailable());
 	CHECK_FALSE(loco->air.compressor.running);
 }
 
@@ -231,26 +231,26 @@ TEST_CASE("mains before pantographs: with the flag whatever else the main circui
 	CHECK_FALSE(loco->air.compressor.running);
 	CHECK_FALSE(loco->MotorBlowers[VehicleEnd::front].is_active);
 	CHECK(loco->RventRot == 0.0);
-	CHECK_FALSE(loco->trainHeating.on);
+	CHECK_FALSE(loco->trainHeating.IsOn());
 
 	SUBCASE("nor do they run on a voltage below the one the locomotive works on") {
 		raise_pantograph(loco, weak);
-		REQUIRE(loco->pantographCircuit.supplyVoltage == doctest::Approx(weak.voltage));
+		REQUIRE(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(weak.voltage));
 		CHECK(reservoir_gain(loco, 10.0, weak) < 0.01);
 		CHECK(loco->lineBreaker.IsClosed());
 		CHECK_FALSE(loco->air.compressor.running);
 		CHECK_FALSE(loco->MotorBlowers[VehicleEnd::front].is_active);
 		CHECK(loco->RventRot == 0.0);
-		CHECK_FALSE(loco->trainHeating.on);
+		CHECK_FALSE(loco->trainHeating.IsOn());
 	}
 	SUBCASE("with the voltage they do") {
 		raise_pantograph(loco);
-		REQUIRE(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+		REQUIRE(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 		CHECK(reservoir_gain(loco, 10.0, line) > 0.1);
 		CHECK(loco->air.compressor.running);
 		CHECK(loco->MotorBlowers[VehicleEnd::front].is_active);
 		CHECK(loco->RventRot > 0.0);
-		CHECK(loco->trainHeating.on);
+		CHECK(loco->trainHeating.IsOn());
 	}
 }
 
@@ -264,14 +264,14 @@ TEST_CASE("mains before pantographs: without the flag the converter and the comp
 	CHECK(reservoir_gain(loco, 10.0, line) > 0.1);
 	CHECK(loco->MainCircuitPowered());
 	CHECK(loco->converter.IsRunning());
-	CHECK(loco->lowVoltage.power110vAvailable);
+	CHECK(loco->lowVoltage.Is110vAvailable());
 	CHECK(loco->air.compressor.running);
 	// too low a voltage opens the line breaker, and they stop with it
 	loco.run(5.0, weak);
 	CHECK_FALSE(loco->lineBreaker.IsClosed());
 	CHECK_FALSE(loco->MainCircuitPowered());
 	CHECK_FALSE(loco->converter.IsRunning());
-	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
+	CHECK_FALSE(loco->lowVoltage.Is110vAvailable());
 	CHECK_FALSE(loco->air.compressor.running);
 }
 
@@ -296,7 +296,7 @@ TEST_CASE("mains before pantographs: with the flag the line contactors open when
 	// the voltage back, with the master controller still where it was: the camshaft went down to zero and stays
 	// there, the motors still cut off; the converter is back on its own
 	test::drive(driven, line, 10.0);
-	REQUIRE(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
+	REQUIRE(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
 	REQUIRE(loco->MainCtrlPos == 5);
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK(loco->converter.IsRunning());

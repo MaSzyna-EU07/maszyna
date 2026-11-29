@@ -888,7 +888,7 @@ void TTrain::set_cab_controls(int const Cab)
 {
 	// switches
 	// battery
-	ggBatteryButton.PutValue(ggBatteryButton.type() == TGaugeType::push ? 0.5f : occupied->lowVoltage.power24vAvailable ? 1.f : 0.f);
+	ggBatteryButton.PutValue(ggBatteryButton.type() == TGaugeType::push ? 0.5f : occupied->lowVoltage.Is24vAvailable() ? 1.f : 0.f);
 	// activation
 	ggCabActivationButton.PutValue(ggCabActivationButton.type() == TGaugeType::push ? 0.5f : occupied->IsCabMaster() ? 1.f : 0.f);
 	// line breaker
@@ -985,9 +985,9 @@ void TTrain::set_cab_controls(int const Cab)
 	ggPantValvesButton.PutValue(0.5f);
 
 	// auxiliary compressor
-	ggPantCompressorValve.PutValue(controlled->pantographAir.connectedToMainReservoir ? 0.f : // default setting is pantographs connected with primary tank
+	ggPantCompressorValve.PutValue(controlled->pantographAir.IsConnectedToMainReservoir() ? 0.f : // default setting is pantographs connected with primary tank
 	                                                           1.f);
-	ggPantCompressorButton.PutValue(pantographUnit->pantographAir.compressorRunning ? 1.f : 0.f);
+	ggPantCompressorButton.PutValue(pantographUnit->pantographAir.IsCompressorRunning() ? 1.f : 0.f);
 	// converter
 	if (occupied->converter.config.switchType != "impulse")
 	{
@@ -1077,9 +1077,9 @@ void TTrain::set_cab_controls(int const Cab)
 		ggDoorStepButton.PutValue(occupied->Doors.step_enabled ? 1.f : 0.f);
 	}
 	// heating
-	if (false == ggTrainHeatingButton.is_push() && false == occupied->trainHeating.switchImpulse)
+	if (false == ggTrainHeatingButton.is_push() && false == occupied->trainHeating.config.switchImpulse)
 	{
-		ggTrainHeatingButton.PutValue(controlled->trainHeating.on ? 1.f : 0.f);
+		ggTrainHeatingButton.PutValue(controlled->trainHeating.IsOn() ? 1.f : 0.f);
 	}
 	// brake acting time
 	if (ggBrakeProfileCtrl.SubModel != nullptr)
@@ -1340,7 +1340,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 	    {"i-doorpermit_any:", &m_doorpermits},
 	    {"i-doorstep:", &occupied->Doors.step_enabled},
 	    {"i-mainpipelock:", &occupied->brakes.pipeLock.locked},
-	    {"i-battery:", &occupied->lowVoltage.power24vAvailable},
+	    {"i-battery:", &occupied->lowVoltage.Is24vAvailable()},
 	    {"i-cablight:", &Cabine[iCabn].bLight},
 	    {"i-compartmentlights:", &occupied->CompartmentLights.is_active},
 	};
@@ -1845,7 +1845,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// manometr zbiornika kontrolnego/rorzďż˝du
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&pantographUnit->pantographAir.pressure);
+		gauge.AssignDouble(&pantographUnit->pantographAir.Pressure());
 	}
 	else if (Label == "springbrakepress:")
 	{
@@ -1901,7 +1901,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// pantograph tank pressure
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&pantographUnit->pantographAir.pressure);
+		gauge.AssignDouble(&pantographUnit->pantographAir.Pressure());
 	}
 	// yB - dla drugiej sekcji
 	else if (Label == "hvbcurrent1:")

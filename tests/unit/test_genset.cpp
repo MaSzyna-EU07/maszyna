@@ -133,8 +133,8 @@ TEST_CASE("genset: a vehicle without the keys has none and stays on the catenary
 	CHECK(cab.TractionMode == traction_mode::catenary);
 	CHECK_FALSE(cab.GensetSelected());
 	REQUIRE(test::start_up(test::driving(dragon6), wire));
-	CHECK(cab.pantographCircuit.supplyVoltage > 2900.0);
-	CHECK(cab.TractionSupplyVoltage() == std::max(cab.GetTrainsetHighVoltage(), cab.pantographCircuit.supplyVoltage));
+	CHECK(cab.pantographCircuit.SupplyVoltage() > 2900.0);
+	CHECK(cab.TractionSupplyVoltage() == std::max(cab.GetTrainsetHighVoltage(), cab.pantographCircuit.SupplyVoltage()));
 	CHECK(cab.TractionSupplyMinVoltage() == cab.EnginePowerSource.CollectorParameters.MinV);
 	CHECK(cab.GensetTractionPowerLimit() == std::numeric_limits<double>::max());
 	// a start request does nothing without a genset
@@ -230,7 +230,7 @@ TEST_CASE("genset: started, it closes the line breaker without a catenary") {
 		run(dragon6, 1.0);
 	}
 	REQUIRE(cab.lineBreaker.IsClosed());
-	CHECK(cab.pantographCircuit.supplyVoltage == 0.0);
+	CHECK(cab.pantographCircuit.SupplyVoltage() == 0.0);
 	dragon6.step(no_wire);
 	CHECK(cab.EngineVoltage == 3000.0);
 	CHECK(cab.MainCircuitPowered());
@@ -263,7 +263,7 @@ TEST_CASE("genset: on the genset position the catenary feeds nothing") {
 	REQUIRE(cab.TractionModeSwitch(traction_mode::genset));
 	// the pantographs up under the wire, the genset stopped: the line breaker never closes
 	CHECK_FALSE(test::start_up(test::driving(dragon6), wire, 120.0));
-	REQUIRE(cab.pantographCircuit.supplyVoltage > 2900.0);
+	REQUIRE(cab.pantographCircuit.SupplyVoltage() > 2900.0);
 	CHECK_FALSE(cab.lineBreaker.IsClosed());
 	CHECK_FALSE(cab.MainSwitchCheck());
 	dragon6.step(wire);
@@ -430,7 +430,7 @@ TEST_CASE("genset: no battery, no start") {
 	REQUIRE(cab.TractionModeSwitch(traction_mode::genset));
 	cab.GensetSwitch(true);
 	run(dragon6, 20.0);
-	CHECK_FALSE(cab.lowVoltage.power24vAvailable);
+	CHECK_FALSE(cab.lowVoltage.Is24vAvailable());
 	CHECK_FALSE(cab.Genset.is_cranking);
 	CHECK_FALSE(cab.Genset.is_active);
 	CHECK(cab.Genset.revolutions == 0.0);
@@ -445,8 +445,7 @@ TEST_CASE("genset: the pantographs' pressure switch leaves the genset's line bre
 		vehicle dragon6{dragon_genset(), 0.0, "test", 1};
 		auto &cab{dragon6.physics()};
 		REQUIRE(start_on_genset(dragon6));
-		cab.pantographAir.pressureSwitchActive = true;
-		cab.pantographAir.pressure = 0.0;
+		cab.pantographAir.SetForTest(0.0, true);
 		cab.PantPressureSwitchCheck();
 		CHECK(cab.lineBreaker.IsClosed());
 	}
@@ -456,8 +455,7 @@ TEST_CASE("genset: the pantographs' pressure switch leaves the genset's line bre
 		REQUIRE(test::start_up(test::driving(dragon6), wire));
 		REQUIRE(cab.lineBreaker.IsClosed());
 		// the pressure switch looks at the voltage through the couplers, not the pantographs'
-		cab.pantographAir.pressureSwitchActive = true;
-		cab.pantographAir.pressure = 0.0;
+		cab.pantographAir.SetForTest(0.0, true);
 		cab.PantPressureSwitchCheck();
 		CHECK_FALSE(cab.lineBreaker.IsClosed());
 	}
@@ -536,7 +534,7 @@ TEST_CASE("genset: one genset feeds the next car through the high voltage coupli
 	train.run(10.0, no_wire);
 	REQUIRE(first.Genset.is_active);
 	CHECK(second.GetTrainsetHighVoltage() > 2900.0);
-	CHECK(second.pantographCircuit.supplyVoltage == 0.0);
+	CHECK(second.pantographCircuit.SupplyVoltage() == 0.0);
 	// the second one, on its catenary position with the pantographs down, takes it as the catenary's
 	second.BatterySwitch(true);
 	train.run(10.0, no_wire);

@@ -106,7 +106,7 @@ void TDynamicObject::update_destinations() {
 
     if( DestinationSign.sign == nullptr ) { return; }
 
-    auto const lowvoltagepower { ( physics->lowVoltage.power24vAvailable || physics->lowVoltage.power110vAvailable ) };
+    auto const lowvoltagepower { ( physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() ) };
 
     DestinationSign.sign->fLight = DestinationSign.has_light && lowvoltagepower ? 2.0 : -1.0;
 

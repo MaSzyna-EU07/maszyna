@@ -97,7 +97,7 @@ double physics::Vehicle::Current(double n, double U)
 		}
 	}
 
-	if (brakes.electrodynamic.on && !FuseFlag && brakes.electrodynamic.type == dbrake_automatic && lowVoltage.power110vAvailable && lineBreaker.IsClosed()) // hamowanie EP09   //TUHEX
+	if (brakes.electrodynamic.on && !FuseFlag && brakes.electrodynamic.type == dbrake_automatic && lowVoltage.Is110vAvailable() && lineBreaker.IsClosed()) // hamowanie EP09   //TUHEX
 	{
 		// TODO: zrobic bardziej uniwersalne nie tylko dla EP09
 		MotorCurrent = -std::max(motor_param(0).fi * (Vadd / (Vadd + motor_param(0).Isat) - motor_param(0).fi0), 0.) * n * 2.0 / brakes.electrodynamic.resistance;
@@ -139,11 +139,11 @@ void physics::Vehicle::UpdateSeriesMotorDynamicBrakeFlag()
 			brakes.electrodynamic.on = false;
 		else if (brakes.cylinderPressure > 0.25 && brakes.distributor->GetEDBCP() > 0.25)
 			brakes.electrodynamic.on = true;
-		brakes.electrodynamic.on = brakes.electrodynamic.on && lowVoltage.power110vAvailable;
+		brakes.electrodynamic.on = brakes.electrodynamic.on && lowVoltage.Is110vAvailable();
 	}
 	if (brakes.electrodynamic.type == dbrake_automatic && TrainType == train_type::emu)
 	{
-		brakes.electrodynamic.on = lowVoltage.power110vAvailable && (TUHEX_Active || Vadd > TUHEX_MinIw) && brakes.electrodynamic.emuWorking;
+		brakes.electrodynamic.on = lowVoltage.Is110vAvailable() && (TUHEX_Active || Vadd > TUHEX_MinIw) && brakes.electrodynamic.emuWorking;
 	}
 
 	// wylacznik cisnieniowy yBARC - to jest chyba niepotrzebne tutaj   Q: no to usuwam...
@@ -381,9 +381,9 @@ bool physics::Vehicle::MotorBlowerPowerIsAvailable(cooling_fan const &Blower) co
 	switch (Blower.start_type)
 	{
 	case start_t::battery:
-		return lowVoltage.power24vAvailable;
+		return lowVoltage.Is24vAvailable();
 	case start_t::converter:
-		return lowVoltage.power110vAvailable;
+		return lowVoltage.Is110vAvailable();
 	default:
 		return MainCircuitPowered();
 	}
@@ -1437,7 +1437,7 @@ void physics::Vehicle::FuseOff(void)
 bool physics::Vehicle::UniversalResetButton(int const Button, range_t const Notify)
 {
 
-	if (auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable}; false == lowvoltagepower)
+	if (auto const lowvoltagepower{lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()}; false == lowvoltagepower)
 	{
 		return false;
 	}
@@ -1457,7 +1457,7 @@ bool physics::Vehicle::UniversalResetButton(int const Button, range_t const Noti
 bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 {
 
-	auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable};
+	auto const lowvoltagepower{lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()};
 	bool reset{false};
 
 	if (TestFlag(Relays, relay_t::maincircuitground) && (EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselElectric) &&

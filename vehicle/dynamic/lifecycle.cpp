@@ -354,8 +354,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 physics->brakePipe.pressure = 0.0;
                 physics->mainPipe.reservoir->CreatePress(0.0);
                 physics->mainPipe.pressure = 0.0;
-                physics->pantographAir.volume = 0.1;
-                physics->pantographAir.pressure = 0.0;
+                physics->pantographAir.Empty();
                 physics->air.compressedVolume = 0.0;
             }
 

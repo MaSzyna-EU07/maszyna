@@ -34,87 +34,40 @@ http://mozilla.org/MPL/2.0/.
 // KURS90 - sprężarka pantografów; Ra 2014-07: teraz jest to zbiornik rozrządu, chociaż to jeszcze nie tak
 void physics::Vehicle::UpdatePantVolume(double dt)
 {
-	// check the pantograph compressor while at it
-	// TODO: move the check to a separate method
-	// automatic start if the pressure is too low
-	pantographAir.compressorRunning |= pantographAir.pressure < 4.2 && true == (pantographs[VehicleEnd::front].is_active | pantographs[VehicleEnd::rear].is_active) // TODO: any_pantograph_is_active method
-	                && (pantographAir.compressorStart == start_t::automatic || pantographAir.compressorStart == start_t::manualwithautofallback);
-
-	auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable};
-	pantographAir.compressorRunning &= lowvoltagepower;
-
-	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector // tylko jeśli pantografujący
-	    && EnginePowerSource.CollectorParameters.CollectorsNo > 0)
+	if (pantographAir.Update(PantographAirSupplyNow(), dt))
 	{
-		// Ra 2014-07: zasadniczo, to istnieje zbiornik rozrządu i zbiornik pantografów - na razie mamy razem
-		// Ra 2014-07: kurek trójdrogowy łączy spr.pom. z pantografami i wyłącznikiem ciśnieniowym WS
-		// Ra 2014-07: zbiornika rozrządu nie pompuje się tu, tylko pantografy; potem można zamknąć
-		// WS i odpalić resztę
-		if (pantographAir.autoValve ? pantographAir.pressure < mainPipe.pressure : pantographAir.connectedToMainReservoir) // kurek zamyka połączenie z ZG
-		{ // zbiornik pantografu połączony ze zbiornikiem głównym - małą sprężarką się tego nie napompuje
-			// Ra 2013-12: Niebugocław mówi, że w EZT nie ma potrzeby odcinać kurkiem
-			pantographAir.pressure = mainPipe.pressure;
-			// ograniczenie ciśnienia do MaxPress (tylko w pantografach!)
-			pantographAir.pressure = safe_clamp(mainPipe.pressure, 0.0, EnginePowerSource.CollectorParameters.MaxPress);
-			pantographAir.volume = (pantographAir.pressure + 1.0) * 0.1; // objętość, na wypadek odcięcia kurkiem
-		}
-		else
-		{ // zbiornik główny odcięty, można pompować pantografy
-			if (pantographAir.compressorRunning)
-			{
-				// włączona mała sprężarka
-				pantographAir.volume += dt
-				              // Ra 2013-12: Niebugocław mówi, że w EZT nabija 1.5 raz wolniej niż jak było 0.005
-				              * (TrainType == train_type::emu ? 0.003 : 0.005) / std::max(1.0, pantographAir.pressure) * (0.45 - (0.1 / pantographAir.volume / 10 - 0.1)) / 0.45;
-			}
-			pantographAir.pressure = safe_clamp(10.0 * pantographAir.volume - 1.0, 0.0, EnginePowerSource.CollectorParameters.MaxPress); // tu by się przydała objętość zbiornika
-		}
-		if (!pantographAir.compressorRunning && pantographAir.volume > 0.1)
-			pantographAir.volume -= dt * 0.0003 * std::max(1.0, pantographAir.pressure * 0.5); // nieszczelności: 0.0003=0.3l/s
+		PantPressureSwitchTrip();
+	}
+}
 
-		PantPressureSwitchCheck();
-	}
-	else
-	{ // a tu coś dla SM42 i SM31, aby pokazywać na manometrze
-		pantographAir.pressure = brakes.controlReservoirPressure;
-	}
-};
+// what the air of the pantographs needs to know in the step
+physics::PantographAirSupply physics::Vehicle::PantographAirSupplyNow() const
+{
+	PantographAirSupply supply;
+	supply.anyPantographActive = pantographs[VehicleEnd::front].is_active || pantographs[VehicleEnd::rear].is_active;
+	supply.lowVoltage = lowVoltage.IsAvailable();
+	// tylko jeśli pantografujący
+	supply.collectors = EnginePowerSource.SourceType == TPowerSource::CurrentCollector && EnginePowerSource.CollectorParameters.CollectorsNo > 0;
+	supply.multipleUnit = TrainType == train_type::emu;
+	supply.mainReservoirPressure = mainPipe.pressure;
+	supply.controlReservoirPressure = brakes.controlReservoirPressure;
+	supply.maxPressure = EnginePowerSource.CollectorParameters.MaxPress;
+	supply.minPressure = EnginePowerSource.CollectorParameters.MinPress;
+	return supply;
+}
 
 // the pantographs' pressure switch: low, it opens the line breaker (or locks the converter of a unit) once;
 // primed again over 4.6 bar, where the pantographs' compressor stops at 4.8
 void physics::Vehicle::PantPressureSwitchCheck()
 {
-	if (pantographAir.pressure < EnginePowerSource.CollectorParameters.MinPress)
+	if (pantographAir.UpdatePressureSwitch(PantographAirSupplyNow()))
 	{
-		// 3.5 wg http://www.transportszynowy.pl/eu06-07pneumat.php
-		if (true == pantographAir.pressureSwitchActive)
-		{
-			PantPressureSwitchTrip();
-		}
-	}
-	else if (pantographAir.pressure >= 4.6)
-	{
-		// NOTE: we require active low power source to prime the pressure switch
-		// this is a work-around for potential isssues caused by the switch activating on otherwise idle vehicles, but should check whether it's accurate
-		if (true == lowVoltage.power24vAvailable || true == lowVoltage.power110vAvailable)
-		{
-			// prime the pressure switch
-			pantographAir.pressureSwitchActive = true;
-			// turn off the subsystems lock
-			pantographAir.pressureLockActive = false;
-		}
-
-		if (pantographAir.pressure >= 4.8)
-		{
-			// Winger - automatyczne wylaczanie malej sprezarki
-			// TODO: governor lock, disables usage until pressure drop below 3.8 (should really make compressor object we could reuse)
-			pantographAir.compressorRunning = false;
-		}
+		PantPressureSwitchTrip();
 	}
 }
 
-// the pantographs' pressure switch tripped by the low pressure: the line breaker opened, unless the voltage comes from
-// elsewhere, or the converter of a unit locked; spent until primed again
+// the pantographs' pressure switch tripped by the low pressure (pantographAir spent the switch, and locked a unit): the line
+// breaker opened, unless the voltage comes from elsewhere, or the converter of a unit switched off
 void physics::Vehicle::PantPressureSwitchTrip()
 {
 	// opuszczenie pantografów przy niskim ciśnieniu
@@ -132,52 +85,44 @@ void physics::Vehicle::PantPressureSwitchTrip()
 	{
 		// specialized variant for EMU -- pwr system disables converter and heating,
 		// and prevents their activation until pressure switch is set again
-		pantographAir.pressureLockActive = true;
 		// TODO: separate 'heating allowed' from actual heating flag, so we can disable it here without messing up heating toggle
 		ConverterSwitch(false, range_t::unit);
 	}
-	// mark the pressure switch as spent
-	pantographAir.pressureSwitchActive = false;
 }
 
 void physics::Vehicle::UpdateBatteryVoltage(double dt)
 { // przeliczenie obciążenia baterii
 	using enum TEngineType;
-	if (lowVoltage.batteryVoltage > 0 && EngineType != DieselEngine && EngineType != WheelsDriven && lowVoltage.nominalBatteryVoltage > 0)
+	if (lowVoltage.BatteryVoltage() > 0 && EngineType != DieselEngine && EngineType != WheelsDriven && lowVoltage.config.nominalBatteryVoltage > 0)
 	{
 
 		// HACK: allow to draw power also from adjacent converter, applicable for EMUs
 		// TODO: expand power cables system to include low voltage power transfers
 		// HACK: emulate low voltage generator powered directly by the diesel engine
-		auto const converteractive{lowVoltage.power110vAvailable || (EngineType == DieselElectric && true == lineBreaker.IsClosed()) || (EngineType == DieselEngine && true == lineBreaker.IsClosed())};
+		auto const converteractive{lowVoltage.Is110vAvailable() || (EngineType == DieselElectric && true == lineBreaker.IsClosed()) || (EngineType == DieselEngine && true == lineBreaker.IsClosed())};
 
-		lowVoltage.batteryVoltage -= BatteryDrain(dt, converteractive);
-		if (lowVoltage.nominalBatteryVoltage / lowVoltage.batteryVoltage > 1.57 && MainSwitch(false) && EngineType != DieselEngine && EngineType != WheelsDriven)
+		if (lowVoltage.DrainBattery(BatteryDrain(dt, converteractive)) && MainSwitch(false) && EngineType != DieselEngine && EngineType != WheelsDriven)
 			EventFlag = true; // wywalanie szybkiego z powodu zbyt niskiego napiecia
-		if (lowVoltage.batteryVoltage > lowVoltage.nominalBatteryVoltage)
-			lowVoltage.batteryVoltage = lowVoltage.nominalBatteryVoltage; // wstrzymanie ładowania pow. 110V
-		if (lowVoltage.batteryVoltage < 0.01)
-			lowVoltage.batteryVoltage = 0.01;
 	}
 	else
 	{
 		// TODO: check and implement proper way to handle this for diesel engines
-		lowVoltage.batteryVoltage = lowVoltage.nominalBatteryVoltage;
+		lowVoltage.KeepBatteryCharged();
 	}
 };
 
 // the drop of the battery's voltage in dt, by what draws from it, or its rise by the converter charging it
 double physics::Vehicle::BatteryDrain(double dt, bool const converteractive) const
 {
-	if (lowVoltage.nominalBatteryVoltage / lowVoltage.batteryVoltage < 1.22 && lowVoltage.batteryOn)
+	if (lowVoltage.config.nominalBatteryVoltage / lowVoltage.BatteryVoltage() < 1.22 && lowVoltage.IsBatteryOn())
 	{ // 110V
 		return BatteryDrainCharged(dt, converteractive);
 	}
-	if (lowVoltage.nominalBatteryVoltage / lowVoltage.batteryVoltage >= 1.22 && lowVoltage.batteryOn)
+	if (lowVoltage.config.nominalBatteryVoltage / lowVoltage.BatteryVoltage() >= 1.22 && lowVoltage.IsBatteryOn())
 	{ // 90V
 		return BatteryDrainLow(dt, converteractive);
 	}
-	if (!lowVoltage.batteryOn)
+	if (!lowVoltage.IsBatteryOn())
 	{
 		return BatteryDrainSwitchedOff(dt);
 	}
@@ -223,7 +168,7 @@ double physics::Vehicle::BatteryDrainLow(double dt, bool const converteractive) 
 	double sn3;
 	double sn4;
 	double sn5;
-	if (pantographAir.compressorRunning)
+	if (pantographAir.IsCompressorRunning())
 		sn1 = dt * 0.0046;
 	else
 		sn1 = 0;
@@ -254,7 +199,7 @@ double physics::Vehicle::BatteryDrainSwitchedOff(double dt) const
 	double sn3;
 	double sn4;
 	double sn5;
-	if (lowVoltage.nominalBatteryVoltage / lowVoltage.batteryVoltage < 1.22)
+	if (lowVoltage.config.nominalBatteryVoltage / lowVoltage.BatteryVoltage() < 1.22)
 		sn1 = dt * 50;
 	else
 		sn1 = 0;
@@ -276,12 +221,12 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 	{
 	case TPowerSource::CurrentCollector:
 	{
-		localvoltage = std::max(localvoltage, pantographCircuit.supplyVoltage);
+		localvoltage = std::max(localvoltage, pantographCircuit.SupplyVoltage());
 		break;
 	}
 	case TPowerSource::Accumulator:
 	{
-		localvoltage = std::max(localvoltage, lowVoltage.power24vVoltage);
+		localvoltage = std::max(localvoltage, lowVoltage.Voltage24v());
 		break;
 	}
 	default:
@@ -295,7 +240,7 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 		localvoltage = Genset.voltage;
 	}
 	// a line breaker closed ahead of the pantographs gets ready on the low voltage circuits
-	auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.config.pantographsRequireIt && (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable))};
+	auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.config.pantographsRequireIt && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()))};
 
 	// optional automatic circuit start, once the circuit is initialised
 	if (lineBreaker.UpdateInitialisation(maincircuitpowersupply, Deltatime) && lineBreaker.config.start != start_t::manual && false == (lineBreaker.IsClosed() || diesel.startupRequested))
@@ -313,7 +258,7 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 void physics::Vehicle::LowVoltagePowerCheck(double const /*Deltatime*/)
 {
 
-	auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable};
+	auto const lowvoltagepower{lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()};
 
 	if (EngineType == TEngineType::ElectricSeriesMotor)
 	{
@@ -370,7 +315,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 	case Coupling::highVoltage:
 	{
 		// heating power sources
-		if (trainHeating.on)
+		if (trainHeating.IsOn())
 		{
 			switch (HeatingPowerSource.SourceType)
 			{
@@ -381,7 +326,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 			}
 			case TPowerSource::CurrentCollector:
 			{
-				localvoltage = pantographCircuit.supplyVoltage;
+				localvoltage = pantographCircuit.SupplyVoltage();
 				break;
 			}
 			case TPowerSource::Main:
@@ -409,7 +354,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 	{
 		if (converter.IsRunning())
 		{
-			localvoltage = lowVoltage.nominalBatteryVoltage;
+			localvoltage = lowVoltage.config.nominalBatteryVoltage;
 		}
 		// TBD, TODO: reduce by current draw?
 		PowerCircuits[1].first = localvoltage;
@@ -418,9 +363,9 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 
 	case Coupling::power24v:
 	{
-		if (lowVoltage.batteryOn)
+		if (lowVoltage.IsBatteryOn())
 		{
-			localvoltage = lowVoltage.batteryVoltage;
+			localvoltage = lowVoltage.BatteryVoltage();
 		}
 		// TBD, TODO: reduce by current draw?
 		PowerCircuits[0].first = localvoltage;
@@ -463,7 +408,7 @@ void physics::Vehicle::PowerCouplersVoltage(Coupling const kind, double const ab
 			auto const oppositeheatingcoupling{oppositecoupler.CouplingFlag.HasAny(Coupling::heating)};
 
 			oppositecouplingispresent = oppositehighvoltagecoupling || oppositeheatingcoupling;
-			localpowerexportisenabled = oppositehighvoltagecoupling || (oppositeheatingcoupling && localpowersource && trainHeating.on);
+			localpowerexportisenabled = oppositehighvoltagecoupling || (oppositeheatingcoupling && localpowersource && trainHeating.IsOn());
 			break;
 		}
 
@@ -568,9 +513,9 @@ void physics::Vehicle::ConverterCheck(double const Timestep)
 {
 	ConverterSupply supply;
 	supply.lineBreakerClosed = lineBreaker.IsClosed();
-	supply.lowVoltage24v = lowVoltage.power24vAvailable;
+	supply.lowVoltage24v = lowVoltage.Is24vAvailable();
 	supply.directionActive = DirActive != 0;
-	supply.pantographPressureLock = pantographAir.pressureLockActive;
+	supply.pantographPressureLock = pantographAir.IsPressureLockActive();
 	// HACK: allow carriages to operate converter without (missing) fuse prerequisite
 	supply.highVoltage = Power > 1.0 ? MainCircuitPowered() : GetTrainsetHighVoltage() > 0.0;
 	supply.damaged = TestFlag(EngDmgFlag, 4);
@@ -593,7 +538,7 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 			generator.revolutions = *generator.engine_revolutions;
 
 			auto const absrevolutions{std::abs(generator.revolutions)};
-			generator.voltage = (false == trainHeating.allow ? 0.0 :
+			generator.voltage = (false == trainHeating.IsAllowed() ? 0.0 :
 			                                             // TODO: add support for desired voltage selector
 			                         absrevolutions < generator.revolutions_min ?
 			                                             generator.voltage_min * absrevolutions / generator.revolutions_min :
@@ -605,9 +550,9 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 
 	// quick check first to avoid unnecessary calls...
-	if (false == trainHeating.allow)
+	if (false == trainHeating.IsAllowed())
 	{
-		trainHeating.on = false;
+		trainHeating.SetOn(false);
 		return;
 	}
 	// ...detailed check if we're still here
@@ -624,7 +569,7 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 	case TPowerSource::CurrentCollector:
 	{
-		voltage = pantographCircuit.supplyVoltage;
+		voltage = pantographCircuit.SupplyVoltage();
 		break;
 	}
 	case TPowerSource::PowerCable:
@@ -647,11 +592,11 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 	}
 
-	trainHeating.on = voltage > heatingpowerthreshold;
+	trainHeating.SetOn(voltage > heatingpowerthreshold);
 
-	if (trainHeating.on)
+	if (trainHeating.IsOn())
 	{
-		TotalCurrent += 1000 * trainHeating.power / voltage; // heater power cost presumably specified in kilowatts
+		TotalCurrent += 1000 * trainHeating.config.power / voltage; // heater power cost presumably specified in kilowatts
 	}
 }
 
@@ -661,7 +606,7 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 
 	{
 		auto const &valve{pantographAir.valve};
-		auto const lowvoltagepower{valve.solenoid ? lowVoltage.power24vAvailable || lowVoltage.power110vAvailable : true};
+		auto const lowvoltagepower{valve.solenoid ? lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable() : true};
 		auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
 		auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
 
@@ -677,13 +622,13 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 	{
 
 		auto &valve{pantograph.valve};
-		auto const lowvoltagepower{valve.solenoid ? lowVoltage.power24vAvailable || lowVoltage.power110vAvailable : true};
+		auto const lowvoltagepower{valve.solenoid ? lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable() : true};
 		auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
 		auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
 
 		valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
 		                  && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state, without it just pass through
-		                  && (manualcontrol && lowvoltagepower ? false == pantographCircuit.allDown : true) &&
+		                  && (manualcontrol && lowvoltagepower ? false == pantographCircuit.AllDown() : true) &&
 		                  (lineBreaker.IsClosed() || false == lineBreaker.config.pantographsRequireIt) // fed through the closed line breaker, where it comes first
 		                  && (valve.is_active || (manualcontrol && lowvoltagepower && valve.is_enabled) || (autostart && lowvoltagepower)); // shouldn't ever get this far but, eh
 
@@ -705,7 +650,7 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	}
 	auto &genset{Genset};
 	auto const wasactive{genset.is_active};
-	auto const lowvoltagepower{lowVoltage.power24vAvailable || lowVoltage.power110vAvailable};
+	auto const lowvoltagepower{lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()};
 	auto const requested{lowvoltagepower && false == genset.is_disabled && (genset.start_type == start_t::automatic ? GensetSelected() : genset.is_enabled)};
 	if (false == requested)
 	{
@@ -759,13 +704,13 @@ void physics::Vehicle::LightsCheck(double const /*Timestep*/)
 
 	light.is_active =
 	    // TODO: bind properly power source when ld is in place
-	    (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable) // power source
+	    (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) // power source
 	    && false == light.is_disabled && (true == light.is_active || (light.start_type == start_t::manual ? light.is_enabled : true));
 
 	light.intensity = (light.is_active ? 1.0f : 0.0f)
 	                  // TODO: bind properly power source when ld is in place
-	                  * (lowVoltage.power110vAvailable ? 1.0f :
-	                     lowVoltage.power24vAvailable  ? 0.5f :
+	                  * (lowVoltage.Is110vAvailable() ? 1.0f :
+	                     lowVoltage.Is24vAvailable()  ? 0.5f :
 	                                            0.0f) *
 	                  light.dimming;
 }
@@ -782,13 +727,10 @@ bool physics::Vehicle::BatterySwitch(bool State, range_t const Notify)
 		// the battery of a vehicle prepared for hauling stays off
 		return false;
 	}
-	auto const initialstate{lowVoltage.batteryOn};
+	auto const initialstate{lowVoltage.IsBatteryOn()};
 
 	// Ra: ukrotnienie załączania baterii jest jakąś fikcją...
-	if (lowVoltage.batteryStart == start_t::manual)
-	{
-		lowVoltage.batteryOn = State;
-	}
+	lowVoltage.SwitchBattery(State);
 
 	// switching batteries does not require activation
 	if (Notify != local)
@@ -797,7 +739,7 @@ bool physics::Vehicle::BatterySwitch(bool State, range_t const Notify)
 		SendCtrlToNext(VehicleCommand::batterySwitch, State ? 1 : 0, -1, Notify == unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
-	return lowVoltage.batteryOn != initialstate;
+	return lowVoltage.IsBatteryOn() != initialstate;
 }
 
 bool physics::Vehicle::CompartmentLightsSwitch(bool State, range_t const Notify)
@@ -952,7 +894,7 @@ bool physics::Vehicle::ConverterSwitch(bool State, range_t const Notify)
 bool physics::Vehicle::HeatingSwitch(bool const State, range_t const Notify)
 {
 
-	bool const initialstate{trainHeating.allow};
+	bool const initialstate{trainHeating.IsAllowed()};
 
 	HeatingSwitch_(State);
 
@@ -963,14 +905,14 @@ bool physics::Vehicle::HeatingSwitch(bool const State, range_t const Notify)
 		SendCtrlToNext(VehicleCommand::heatingSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
-	return trainHeating.allow != initialstate;
+	return trainHeating.IsAllowed() != initialstate;
 }
 
 void physics::Vehicle::HeatingSwitch_(bool const State)
 {
 
 	// TBD, TODO: activation dependencies?
-	trainHeating.allow = State;
+	trainHeating.Allow(State);
 }
 
 // the start request of the genset of a dual-mode vehicle; one which starts on its own ignores it, but passes it on to
@@ -996,7 +938,7 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 // genset of a dual-mode vehicle
 double physics::Vehicle::TractionSourceVoltage() const
 {
-	return GensetSelected() ? Genset.voltage : pantographCircuit.supplyVoltage;
+	return GensetSelected() ? Genset.voltage : pantographCircuit.SupplyVoltage();
 }
 
 // the voltage the traction circuit gets: from the vehicle's own source, or through the train's high voltage line
@@ -1035,7 +977,7 @@ double physics::Vehicle::EnginePowerSourceVoltage() const
 {
 
 	return EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? TractionSupplyVoltage() :
-	       EnginePowerSource.SourceType == TPowerSource::Accumulator      ? lowVoltage.power24vVoltage :
+	       EnginePowerSource.SourceType == TPowerSource::Accumulator      ? lowVoltage.Voltage24v() :
 	                                                                        0.0;
 }
 
@@ -1185,9 +1127,9 @@ bool physics::Vehicle::OperatePantographValve(VehicleEnd const End, operation_t 
 bool physics::Vehicle::DropAllPantographs(bool const State, range_t const Notify)
 {
 
-	auto const initialstate{pantographCircuit.allDown};
+	auto const initialstate{pantographCircuit.AllDown()};
 
-	pantographCircuit.allDown = State;
+	pantographCircuit.SetAllDown(State);
 
 	if (Notify != range_t::local)
 	{
@@ -1231,7 +1173,7 @@ double physics::Vehicle::GetTrainsetVoltage(CouplingSet const couplings) const
 double physics::Vehicle::GetTrainsetHighVoltage() const
 {
 
-	return std::max(GetTrainsetVoltage(Coupling::highVoltage), trainHeating.allow ? GetTrainsetVoltage(Coupling::heating) : 0.0);
+	return std::max(GetTrainsetVoltage(Coupling::highVoltage), trainHeating.IsAllowed() ? GetTrainsetVoltage(Coupling::heating) : 0.0);
 }
 
 int physics::Vehicle::clampDimmerPosition(int const Position) const

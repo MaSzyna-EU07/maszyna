@@ -173,14 +173,14 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("cabactive", occupied->CabActive);
 	dict->insert("master", occupied->CabMaster);
 	// basic systems state data
-	dict->insert("battery", occupied->lowVoltage.power24vAvailable);
+	dict->insert("battery", occupied->lowVoltage.Is24vAvailable());
 	dict->insert("linebreaker", controlled->lineBreaker.IsClosed());
 	dict->insert("main_init", controlled->lineBreaker.RemainingInitTime() < controlled->lineBreaker.config.initTime && controlled->lineBreaker.RemainingInitTime() > 0.0);
 	dict->insert("main_ready", false == controlled->lineBreaker.IsClosed() && fHVoltage > 0.0 && controlled->lineBreaker.IsInitialised());
-	dict->insert("converter", occupied->lowVoltage.power110vAvailable);
+	dict->insert("converter", occupied->lowVoltage.Is110vAvailable());
 	dict->insert("converter_overload", controlled->converter.IsOverloaded());
 	dict->insert("compress", controlled->air.compressor.running);
-	dict->insert("pant_compressor", pantographUnit->pantographAir.compressorRunning);
+	dict->insert("pant_compressor", pantographUnit->pantographAir.IsCompressorRunning());
 	dict->insert("lights_front", occupied->iLights[VehicleEnd::front]);
 	dict->insert("lights_rear", occupied->iLights[VehicleEnd::rear]);
 	dict->insert("off_from_dimmer", occupied->currentDimPosition().isOff);
@@ -242,7 +242,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("ca", occupied->SecuritySystem.is_vigilance_blinking());
 	dict->insert("shp", occupied->SecuritySystem.is_cabsignal_blinking());
 	dict->insert("distance_counter", m_distancecounter);
-	dict->insert("pantpress", std::abs(pantographUnit->pantographAir.pressure));
+	dict->insert("pantpress", std::abs(pantographUnit->pantographAir.Pressure()));
 	dict->insert("universal3", InstrumentLightActive);
 	for (auto idx = 0; idx < ggUniversals.size(); idx++)
 	{
@@ -267,7 +267,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("odometer", occupied->DistCounter); // distance run in the session, km
 	dict->insert("odometer_total", occupied->Odometer.km); // the vehicle's odometer, kept between the sessions
 	// electric current data
-	dict->insert("traction_voltage", std::abs(pantographUnit->pantographCircuit.supplyVoltage));
+	dict->insert("traction_voltage", std::abs(pantographUnit->pantographCircuit.SupplyVoltage()));
 	dict->insert("voltage", std::abs(controlled->EngineVoltage));
 	dict->insert("im", std::abs(controlled->Im));
 	dict->insert("fuse", controlled->FuseFlag);
@@ -414,7 +414,7 @@ TTrain::state_t TTrain::get_state() const
 	    static_cast<float>(occupied->air.mainReservoirPressure),
 	    static_cast<float>(occupied->brakePipe.pressure),
 	    static_cast<float>(occupied->brakes.cylinderPressure),
-	    static_cast<float>(pantographUnit->pantographAir.pressure),
+	    static_cast<float>(pantographUnit->pantographAir.Pressure()),
 	    fHVoltage,
 	    {fHCurrent[controlled->TrainType == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
 	    ggLVoltage.GetValue(),
@@ -429,7 +429,7 @@ TTrain::state_t TTrain::get_state() const
 	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].open_permit,
 	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].is_open,
 	    occupied->Doors.step_enabled,
-	    occupied->lowVoltage.power24vAvailable,
+	    occupied->lowVoltage.Is24vAvailable(),
 	    0,
 	    occupied->brakes.pipeLock.locked,
 	    btLampkaRadioMessage.GetValue(),
@@ -439,7 +439,7 @@ TTrain::state_t TTrain::get_state() const
 bool TTrain::is_eztoer() const
 {
 
-	return controlled->TrainType == train_type::emu && occupied->brakes.subsystem == TBrakeSubSystem::ss_ESt && controlled->lowVoltage.power24vAvailable == true && controlled->EpFuse == true &&
+	return controlled->TrainType == train_type::emu && occupied->brakes.subsystem == TBrakeSubSystem::ss_ESt && controlled->lowVoltage.Is24vAvailable() == true && controlled->EpFuse == true &&
 	       controlled->DirActive != 0; // od yB
 }
 
@@ -562,7 +562,7 @@ void TTrain::UpdateCab()
 void TTrain::add_distance(double const Distance)
 {
 
-	auto const meterenabled{m_distancecounter >= 0 && (occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable)};
+	auto const meterenabled{m_distancecounter >= 0 && (occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable())};
 
 	if (true == meterenabled)
 	{

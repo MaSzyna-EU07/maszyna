@@ -248,12 +248,12 @@ void physics::Vehicle::SecuritySystemReset(void) // zbijanie czuwaka/SHP
 // *************************************************************************************************
 void physics::Vehicle::SecuritySystemCheck(double dt)
 {
-	bool isPower = lowVoltage.power24vAvailable || lowVoltage.power110vAvailable;
+	bool isPower = lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable();
 	// the shunt mode of the SM42 switches its vigilance device (CA) off, on the vehicles with AwareOffInShuntMode=Yes (eu07/maszyna#457)
 	SecuritySystem.set_shunt_mode(ShuntMode);
 	SecuritySystem.update(dt, Vel, isPower, CabActive);
 
-	if (!lowVoltage.batteryOn || !Radio || !RadioFuse)
+	if (!lowVoltage.IsBatteryOn() || !Radio || !RadioFuse)
 	{ // wyłączenie baterii deaktywuje sprzęt
 		RadiostopSwitch(false);
 	}

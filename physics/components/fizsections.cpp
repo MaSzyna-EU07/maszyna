@@ -62,7 +62,7 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 	extract_value(Vmax, "Vmax", line, "0");
 	extract_value(Power, "PWR", line, "0");
 	extract_value(SandCapacity, "SandCap", line, "0");
-	extract_value(trainHeating.power, "HeatingP", line, "0");
+	extract_value(trainHeating.config.power, "HeatingP", line, "0");
 	extract_value(LightPower, "LightP", line, "0");
 
 	{
@@ -896,9 +896,9 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	extract_value(isDoubleClickForMeasureNeeded, "DCMB", line, "");
 	extract_value(DistanceCounterDoublePressPeriod, "DCDPP", line, "");
 
-	extract_value(lowVoltage.batteryButtonImpulse, "IBTB", line, "");
-	extract_value(lowVoltage.batteryButtonHeld, "SBBBH", line, "");
-	extract_value(lowVoltage.batteryButtonHoldTime, "BBHT", line, "");
+	extract_value(lowVoltage.config.batteryButtonImpulse, "IBTB", line, "");
+	extract_value(lowVoltage.config.batteryButtonHeld, "SBBBH", line, "");
+	extract_value(lowVoltage.config.batteryButtonHoldTime, "BBHT", line, "");
 }
 
 // Cntrl.: how the devices start (MainStart, BatteryStart, ...) and their relays
@@ -921,7 +921,7 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	// battery
 	{
 		auto lookup = starts.find(extract_value("BatteryStart", line));
-		lowVoltage.batteryStart = lookup != starts.end() ? lookup->second : manual;
+		lowVoltage.config.batteryStart = lookup != starts.end() ? lookup->second : manual;
 	}
 	// converter
 	{
@@ -938,11 +938,11 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	// pantograph compressor
 	{
 		auto lookup = starts.find(extract_value("PantCompressorStart", line));
-		pantographAir.compressorStart = lookup != starts.end() ? lookup->second : manual;
+		pantographAir.config.compressorStart = lookup != starts.end() ? lookup->second : manual;
 	}
 	// pantograph compressor valve
-	pantographAir.autoValve = TrainType == train_type::emu; // legacy code behaviour, automatic valve was initially installed in all EMUs
-	extract_value(pantographAir.autoValve, "PantAutoValve", line, "");
+	pantographAir.config.autoValve = TrainType == train_type::emu; // legacy code behaviour, automatic valve was initially installed in all EMUs
+	extract_value(pantographAir.config.autoValve, "PantAutoValve", line, "");
 	// pantographs valve
 	{
 		auto lookup = starts.find(extract_value("PantEPValveStart", line));
@@ -1076,8 +1076,9 @@ void physics::Vehicle::LoadFIZ_Light(std::string const &line)
 	LoadFIZ_PowerParamsDecode(AlterLightPowerSource, "AlterL", line);
 
 	extract_value(NominalVoltage, "Volt", line, "");
-	extract_value(lowVoltage.batteryVoltage, "LMaxVoltage", line, "");
-	lowVoltage.nominalBatteryVoltage = static_cast<float>(lowVoltage.batteryVoltage);
+	auto batteryvoltage{lowVoltage.BatteryVoltage()};
+	extract_value(batteryvoltage, "LMaxVoltage", line, "");
+	lowVoltage.SetBattery(batteryvoltage);
 }
 
 void physics::Vehicle::LoadFIZ_Clima(std::string const &line)
@@ -1368,7 +1369,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 		ImaxHi = 2;
 		ImaxLo = 1;
 	}
-	extract_value(trainHeating.engineRpm, "HeatingRPM", Input, "");
+	extract_value(trainHeating.config.engineRpm, "HeatingRPM", Input, "");
 	extract_value(diesel.shaftInertia, "AIM", Input, "1.25");
 	extract_value(diesel.revolutionsDecreaseRate, "RPMDecRate", Input, "");
 	LoadFIZ_DieselElectricDynamicBrake(Input);
@@ -1468,12 +1469,12 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 void physics::Vehicle::LoadFIZ_Switches(std::string const &Input)
 {
 
-	extract_value(pantographCircuit.switchType, "Pantograph", Input, "");
+	extract_value(pantographCircuit.config.switchType, "Pantograph", Input, "");
 	extract_value(converter.config.switchType, "Converter", Input, "");
 	extract_value(lineContactors.config.switchType, "MotorConnectors", Input, "");
-	trainHeating.switchImpulse = ToLower(extract_value("TrainHeating", Input)) == "impulse";
+	trainHeating.config.switchImpulse = ToLower(extract_value("TrainHeating", Input)) == "impulse";
 	// because people can't make up their minds whether it's "impulse" or "Impulse"...
-	pantographCircuit.switchType = ToLower(pantographCircuit.switchType);
+	pantographCircuit.config.switchType = ToLower(pantographCircuit.config.switchType);
 	converter.config.switchType = ToLower(converter.config.switchType);
 	lineContactors.config.switchType = ToLower(lineContactors.config.switchType);
 	// universal reset buttons assignments

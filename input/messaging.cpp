@@ -329,7 +329,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
             Vehicle->physics->ShowCurrent(p + 1); // amperomierze kolejnych grup
     // WriteLog("zapisalem prady");
     r.iPar[30] = Vehicle->physics->WarningSignal; // trabienie
-    r.fPar[31] = Vehicle->physics->pantographCircuit.supplyVoltage; // napiecie WN
+    r.fPar[31] = Vehicle->physics->pantographCircuit.SupplyVoltage(); // napiecie WN
     // WriteLog("Parametry gotowe");
     i <<= 2; // ilość bajtów
     r.cString[i] = char(j); // na końcu nazwa, żeby jakoś zidentyfikować

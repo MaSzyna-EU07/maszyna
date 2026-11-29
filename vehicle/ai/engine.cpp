@@ -102,21 +102,21 @@ bool TController::PrepareEngine()
     if( pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
      && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
         // if our pantograph unit isn't a pantograph-devoid fallback
-        if (pantographUnit->pantographAir.pressure < sufficientpantographpressure) {
+        if (pantographUnit->pantographAir.Pressure() < sufficientpantographpressure) {
             // załączenie małej sprężarki
-            if( false == pantographUnit->pantographAir.autoValve ) {
+            if( false == pantographUnit->pantographAir.config.autoValve ) {
                 // odłączenie zbiornika głównego, bo z nim nie da rady napompować
                 cue_action( driver_hint::pantographairsourcesetauxiliary );
             }
             cue_action( driver_hint::pantographcompressoron ); // załączenie sprężarki pantografów
-            if( pantographUnit->pantographAir.compressorRunning ) {
+            if( pantographUnit->pantographAir.IsCompressorRunning() ) {
                 cue_action( driver_hint::waitpantographpressuretoolow );
             }
         }
         else {
             // jeżeli jest wystarczające ciśnienie w pantografach
-            if( false == pantographUnit->pantographAir.connectedToMainReservoir
-             || pantographUnit->pantographAir.pressure <= pantographUnit->mainPipe.pressure ) { // kurek przełączony albo główna już pompuje
+            if( false == pantographUnit->pantographAir.IsConnectedToMainReservoir()
+             || pantographUnit->pantographAir.Pressure() <= pantographUnit->mainPipe.pressure ) { // kurek przełączony albo główna już pompuje
                 cue_action( driver_hint::pantographcompressoroff ); // sprężarkę pantografów można już wyłączyć
             }
         }
@@ -130,7 +130,7 @@ bool TController::PrepareEngine()
 
     auto const ispoweravailable =
         mvControlling->EnginePowerSource.SourceType != TPowerSource::CurrentCollector
-     || std::max(mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.supplyVoltage) > mvControlling->EnginePowerSource.CollectorParameters.MinV;
+     || std::max(mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.SupplyVoltage()) > mvControlling->EnginePowerSource.CollectorParameters.MinV;
     // standing with the pantographs up and no voltage, nothing the driver does starts the vehicle. it says so, and keeps
     // trying: towed back under the wire, or with the power switched on, the vehicle gets prepared after all
     report_power_stall( ispoweravailable, sufficientpantographpressure );
@@ -235,7 +235,7 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
     state.collector = mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector;
     state.power = Poweravailable;
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
-    if( pantographUnit->pantographAir.pressure >= Pantographpressure ) {
+    if( pantographUnit->pantographAir.Pressure() >= Pantographpressure ) {
         state.pantographs_up =
             pantographUnit->pantographs[ VehicleEnd::front ].is_active
          || pantographUnit->pantographs[ VehicleEnd::rear ].is_active;
@@ -339,7 +339,7 @@ bool TController::ReleaseEngine() {
 //            && ( false == IsAnyCompressorEnabled )
 //            && ( false == IsAnyConverterEnabled )
             && false == mvControlling->lineBreaker.IsClosed()
-            && false == occupied->lowVoltage.power24vAvailable };
+            && false == occupied->lowVoltage.Is24vAvailable() };
 
     if (OK) {
         // jeśli się zatrzymał

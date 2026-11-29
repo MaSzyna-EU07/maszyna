@@ -108,14 +108,14 @@ void prepare_diesel(driven const &Driven) {
 // the pantographs' own air topped up by their compressor, and the pantographs raised
 void raise_pantographs(driven const &Driven) {
 	auto &pantographs{Driven.pantographs};
-	if (auto const enough{(pantographs.TrainType == train_type::emu ? 2.5 : 3.5) + 0.1}; pantographs.pantographAir.pressure < enough) {
-		if (false == pantographs.pantographAir.autoValve) {
-			pantographs.pantographAir.connectedToMainReservoir = false; // the pantographs on their own air
+	if (auto const enough{(pantographs.TrainType == train_type::emu ? 2.5 : 3.5) + 0.1}; pantographs.pantographAir.Pressure() < enough) {
+		if (false == pantographs.pantographAir.config.autoValve) {
+			pantographs.pantographAir.ConnectToMainReservoir(false); // the pantographs on their own air
 		}
-		pantographs.pantographAir.compressorRunning = true;
+		pantographs.pantographAir.SwitchCompressor(true);
 	}
-	else if (false == pantographs.pantographAir.connectedToMainReservoir || pantographs.pantographAir.pressure <= pantographs.mainPipe.pressure) {
-		pantographs.pantographAir.compressorRunning = false;
+	else if (false == pantographs.pantographAir.IsConnectedToMainReservoir() || pantographs.pantographAir.Pressure() <= pantographs.mainPipe.pressure) {
+		pantographs.pantographAir.SwitchCompressor(false);
 	}
 	Driven.cab.OperatePantographsValve(operation_t::enable);
 	Driven.cab.OperatePantographValve(VehicleEnd::rear, operation_t::enable);
@@ -184,7 +184,7 @@ bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
 		if (collector) {
 			raise_pantographs(Driven);
 		}
-		if (false == collector || std::max(controlling.GetTrainsetHighVoltage(), controlling.pantographCircuit.supplyVoltage) > controlling.EnginePowerSource.CollectorParameters.MinV) {
+		if (false == collector || std::max(controlling.GetTrainsetHighVoltage(), controlling.pantographCircuit.SupplyVoltage()) > controlling.EnginePowerSource.CollectorParameters.MinV) {
 			// a direction first, as in TController::PrepareDirection(): the relays reset only with one set
 			for (int i = 0; i < 3 && cab.DirActive <= 0; ++i) {
 				cab.DirectionForward();

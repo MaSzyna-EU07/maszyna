@@ -12,7 +12,7 @@ using test::vehicle;
 TEST_CASE("oil pump: the pre-lubrication pump works before the engine start and stops once the engine runs") {
 	vehicle loco{definition::load("cab_vehicle").set("Cntrl", "OilStart", "Manual")};
 	REQUIRE(loco->OilPump.start_type == start_t::manual);
-	loco->lowVoltage.power24vAvailable = true; // battery on
+	loco->lowVoltage.Set24vAvailableForTest(true); // battery on
 
 	loco->OilPumpCheck(0.01);
 	CHECK_FALSE(loco->OilPump.is_active); // not switched on yet
@@ -29,7 +29,7 @@ TEST_CASE("oil pump: the pre-lubrication pump works before the engine start and 
 TEST_CASE("oil pump: the pump started with the engine start procedure stops once the engine runs") {
 	vehicle loco{definition::load("cab_vehicle").set("Cntrl", "OilStart", "Automatic")};
 	REQUIRE(loco->OilPump.start_type == start_t::automatic);
-	loco->lowVoltage.power24vAvailable = true;
+	loco->lowVoltage.Set24vAvailableForTest(true);
 
 	loco->diesel.startupRequested = true; // starter button pressed
 	loco->OilPumpCheck(0.01);
@@ -46,8 +46,8 @@ TEST_CASE("oil pump: the pump started with the engine start procedure stops once
 
 TEST_CASE("oil pump: without power the pump and its lamp stay off") {
 	vehicle loco{definition::load("cab_vehicle")};
-	loco->lowVoltage.power24vAvailable = false;
-	loco->lowVoltage.power110vAvailable = false;
+	loco->lowVoltage.Set24vAvailableForTest(false);
+	loco->lowVoltage.Set110vAvailableForTest(false);
 
 	loco->OilPump.is_enabled = true;
 	loco->OilPumpCheck(0.01);

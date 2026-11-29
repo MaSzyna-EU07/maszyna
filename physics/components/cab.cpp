@@ -74,7 +74,7 @@ int physics::Vehicle::SoundingHorns(int const Signal) const
 	auto const supplied{[this](horn_supply const Supply) {
 		if (Supply == horn_supply::electric)
 		{
-			return lowVoltage.power24vAvailable || lowVoltage.power110vAvailable;
+			return lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable();
 		}
 		if (air.mainReservoirVolume > 0.0)
 		{
@@ -204,7 +204,7 @@ bool physics::Vehicle::PulleeModeSwitch(bool const State)
 		DecManualBrakeLevel(ManualBrakePosNo);
 		brakes.spring.activate = false;
 		SecuritySystem.set_enabled(false);
-		lowVoltage.batteryOn = false;
+		lowVoltage.DisconnectBattery();
 	}
 	return true;
 }

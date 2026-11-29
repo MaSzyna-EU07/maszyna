@@ -133,9 +133,9 @@ std::vector<channel> parameters() {
 	    {"TotalMass", [](auto const &M) { return M.TotalMass; }},
 	    {"Mred", [](auto const &M) { return M.Mred; }},
 	    {"Power", [](auto const &M) { return M.Power; }},
-	    {"HeatingPower", [](auto const &M) { return M.trainHeating.power; }},
+	    {"HeatingPower", [](auto const &M) { return M.trainHeating.config.power; }},
 	    {"LightPower", [](auto const &M) { return M.LightPower; }},
-	    {"BatteryVoltage", [](auto const &M) { return M.lowVoltage.batteryVoltage; }},
+	    {"BatteryVoltage", [](auto const &M) { return M.lowVoltage.BatteryVoltage(); }},
 	    {"Cx", [](auto const &M) { return M.Cx; }},
 	    {"WheelDiameter", [](auto const &M) { return M.WheelDiameter; }},
 	    {"TrackW", [](auto const &M) { return M.TrackW; }},
@@ -189,7 +189,7 @@ std::vector<channel> parameters() {
 	    {"Imax", [](auto const &M) { return M.Imax; }},
 	    {"EIMCtrlType", [](auto const &M) { return M.EIMCtrlType; }},
 	    {"Volume", [](auto const &M) { return M.brakes.reservoirAir; }},
-	    {"PantVolume", [](auto const &M) { return M.pantographAir.volume; }},
+	    {"PantVolume", [](auto const &M) { return M.pantographAir.Volume(); }},
 	};
 	for (int i = 0; i < 5; ++i) {
 		result.emplace_back(std::format("MaxBrakePress{}", i), [i](auto const &M) { return M.brakes.maxCylinderPressure[i]; });

@@ -142,14 +142,14 @@ TController::control_pantographs() {
 
     if( pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) { return; }
 
-    if( false == pantographUnit->pantographAir.autoValve
+    if( false == pantographUnit->pantographAir.config.autoValve
      && occupied->mainPipe.pressure > 4.3 ) {
         // gdy główna sprężarka bezpiecznie nabije ciśnienie to można przestawić kurek na zasilanie pantografów z głównej pneumatyki
         cue_action( driver_hint::pantographairsourcesetmain );
     }
 
     // uśrednione napięcie sieci: przy spadku poniżej wartości minimalnej opóźnić rozruch o losowy czas
-    fVoltage = 0.5 * (fVoltage + std::max( mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.supplyVoltage ) );
+    fVoltage = 0.5 * (fVoltage + std::max( mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.SupplyVoltage() ) );
     if( fVoltage < mvControlling->EnginePowerSource.CollectorParameters.MinV && fActionTime >= PrepareTime ) {
         // gdy rozłączenie WS z powodu niskiego napięcia
 		// jeśli czas oczekiwania nie został ustawiony, losowy czas oczekiwania przed ponownym załączeniem jazdy
@@ -197,18 +197,18 @@ TController::control_pantographs() {
                     // jazda na tylnym
                     if( iDirection >= 0 && useregularpantographlayout ) {
                         // jak jedzie w kierunku sprzęgu 0
-                        if( pantographUnit->pantographCircuit.rearVoltage == 0.0
+                        if( pantographUnit->pantographCircuit.RearVoltage() == 0.0
                             // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
-                         && ( pantographUnit->pantographCircuit.supplyVoltage == 0.0
+                         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
                            || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
                             cue_action( driver_hint::rearpantographvalveon );
                         }
                     }
                     else {
                         // jak jedzie w kierunku sprzęgu 0
-                        if( pantographUnit->pantographCircuit.frontVoltage == 0.0
+                        if( pantographUnit->pantographCircuit.FrontVoltage() == 0.0
                             // filter out cases with single _other_ working pantograph so we don't try to raise something we can't
-                         && ( pantographUnit->pantographCircuit.supplyVoltage == 0.0
+                         && ( pantographUnit->pantographCircuit.SupplyVoltage() == 0.0
                            || pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 1 ) ) {
                             cue_action( driver_hint::frontpantographvalveon );
                         }
@@ -218,14 +218,14 @@ TController::control_pantographs() {
                         // opuszczenie przedniego po rozpędzeniu się o ile jest więcej niż jeden
 						if (iDirection >= 0 && useregularpantographlayout) // jak jedzie w kierunku sprzęgu 0
 						{ // poczekać na podniesienie tylnego
-							if (pantographUnit->pantographCircuit.frontVoltage != 0.0 && pantographUnit->pantographCircuit.rearVoltage != 0.0)
+							if (pantographUnit->pantographCircuit.FrontVoltage() != 0.0 && pantographUnit->pantographCircuit.RearVoltage() != 0.0)
 							{ // czy jest napięcie zasilające na tylnym?
 								cue_action(driver_hint::frontpantographvalveoff); // opuszcza od sprzęgu 0
 							}
 						}
 						else
 						{ // poczekać na podniesienie przedniego
-							if (pantographUnit->pantographCircuit.rearVoltage != 0.0 && pantographUnit->pantographCircuit.frontVoltage != 0.0)
+							if (pantographUnit->pantographCircuit.RearVoltage() != 0.0 && pantographUnit->pantographCircuit.FrontVoltage() != 0.0)
 							{ // czy jest napięcie zasilające na przednim?
 								cue_action(driver_hint::rearpantographvalveoff); // opuszcza od sprzęgu 1
 							}
@@ -262,14 +262,14 @@ TController::control_pantographs() {
 			if (iDirection >= 0 && useregularpantographlayout)
 			{
 				// jak jedzie w kierunku sprzęgu 0
-				if (pantographUnit->pantographCircuit.frontVoltage == 0.0)
+				if (pantographUnit->pantographCircuit.FrontVoltage() == 0.0)
 				{
 					cue_action(driver_hint::frontpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
 				}
 			}
 			else
 			{
-				if (pantographUnit->pantographCircuit.rearVoltage == 0.0)
+				if (pantographUnit->pantographCircuit.RearVoltage() == 0.0)
 				{
 					cue_action(driver_hint::rearpantographvalveon, 5); // discard the hint if speed exceeds 5 km/h
 				}
@@ -291,7 +291,7 @@ TController::control_pantographs_setup( int const Setup ) {
     if( rear ) {
         cue_action( driver_hint::rearpantographvalveon );
     }
-    if( auto const setuplive { ( front && pantographUnit->pantographCircuit.frontVoltage != 0.0 ) || ( rear && pantographUnit->pantographCircuit.rearVoltage != 0.0 ) };
+    if( auto const setuplive { ( front && pantographUnit->pantographCircuit.FrontVoltage() != 0.0 ) || ( rear && pantographUnit->pantographCircuit.RearVoltage() != 0.0 ) };
         false == setuplive ) {
         return;
     }

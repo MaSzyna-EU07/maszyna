@@ -246,7 +246,7 @@ bool physics::Vehicle::EpFuseSwitch(bool State)
 // *************************************************************************************************
 bool physics::Vehicle::SpringBrakeActivate(bool State)
 {
-	if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
+	if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
 	{
 		SendCtrlToNext(VehicleCommand::springBrakeActivate, int(State), CabActive, CouplingSet::FromBits(brakes.spring.controlCouplings));
 
@@ -541,7 +541,7 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	bool OK = true; // false tylko jeśli nie uda się wysłać, GF 20161124
 	brakes.universalButtonPressed[button] = state > 0;
 	int flag = 0;
-	if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
+	if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
 	{
 		for (int i = 0; i < 3; i++)
 		{
@@ -588,7 +588,7 @@ bool physics::Vehicle::SwitchEPBrake(int state)
 
 bool physics::Vehicle::EPBrakeControlPowered() const
 {
-	return lowVoltage.power24vAvailable && DirActive != 0 && EpFuse;
+	return lowVoltage.Is24vAvailable() && DirActive != 0 && EpFuse;
 }
 
 // *************************************************************************************************
@@ -810,7 +810,7 @@ void physics::Vehicle::CompressorCheck(double dt)
 	}
 
 	// the main circuit, also for a compressor driven by the engine, otherwise the low voltage
-	auto const compressorpower{air.compressor.supply == CompressorSupply::mainCircuit || air.compressor.supply == CompressorSupply::engine ? MainCircuitPowered() : lowVoltage.power110vAvailable};
+	auto const compressorpower{air.compressor.supply == CompressorSupply::mainCircuit || air.compressor.supply == CompressorSupply::engine ? MainCircuitPowered() : lowVoltage.Is110vAvailable()};
 	air.compressor.powerTime = compressorpower ? air.compressor.powerTime + dt : 0.0;
 	auto const compressorready{compressorpower && air.compressor.powerTime >= air.compressor.startDelay};
 	// TBD: split CompressorAllow into separate enable/disable flags, inherit compressor from basic_device
@@ -1226,7 +1226,7 @@ void physics::Vehicle::UpdateEPBrake()
 	else
 		EpForce = 0.0;
 
-	brakes.electrodynamic.emuWorking = EpForce > 0.001 ? lowVoltage.power110vAvailable : true;
+	brakes.electrodynamic.emuWorking = EpForce > 0.001 ? lowVoltage.Is110vAvailable() : true;
 
 	double temp1 = EpForce;
 	if (brakes.emuDynamic.epMaxSpeed > 0.001 && Vel > brakes.emuDynamic.epMaxSpeed && brakes.electrodynamic.emuWorking)

@@ -238,7 +238,7 @@ collision::vehicle_kind physics::Vehicle::collision_kind() const
 	auto const unit{is_multiple_unit()};
 	auto const passengers{std::any_of(LoadAttributes.begin(), LoadAttributes.end(), [](auto const &Load) { return ToLower(Load.name).starts_with("passenger"); })};
 	// a coach heats its compartments; the crash zone is a matter of each end (crush_of())
-	return collision::kind_of(powered, unit || passengers || (false == powered && trainHeating.power > 0.0), false);
+	return collision::kind_of(powered, unit || passengers || (false == powered && trainHeating.config.power > 0.0), false);
 }
 
 collision::crush_curve physics::Vehicle::crush_curve_at(VehicleEnd const End) const
