@@ -107,7 +107,7 @@ void TController::Activation()
             if( occupied->brakes.handlePositions > 0
              && ( BrakeSystem == TBrakeSystem::Pneumatic
                || BrakeSystem == TBrakeSystem::ElectroPneumatic ) ) {
-                occupied->brakes.pipeLimiterPressure = occupied->brakePipe.pressure;
+                occupied->brakes.pipeLimiterPressure = occupied->brakePipe.Pressure();
                 occupied->ActFlowSpeed = 0;
             }
             BrakeLevelSet( occupied->brakes.handlePosition );
@@ -703,7 +703,7 @@ TController::determine_consist_state() {
     Ready = true; // wstępnie gotowy
     fReady = 0.0; // założenie, że odhamowany
     IsConsistBraked = occupied->brakes.kind == TBrakeSystem::ElectroPneumatic && false == ForcePNBrake ? occupied->brakes.cylinderPressure > 2.0 :
-	                                                                                                       occupied->brakePipe.pressure < std::max(3.9, occupied->brakes.actualPressure.PipePressureVal) + 0.1;
+	                                                                                                       occupied->brakePipe.Pressure() < std::max(3.9, occupied->brakes.actualPressure.PipePressureVal) + 0.1;
     fAccGravity = 0.0; // przyspieszenie wynikające z pochylenia
     IsAnyCouplerStretched = false;
     IsAnyDoorOnlyOpen[ VehicleSide::right ] = IsAnyDoorOnlyOpen[ VehicleSide::left ] = false;
@@ -729,7 +729,7 @@ TController::determine_consist_state() {
         if( ( vehicle->brakes.kind != TBrakeSystem::Individual )
          && ( vehicle->brakes.maxCylinderPressure[ 3 ] > 0.0 )
          && ( false == TestFlag( vehicle->brakes.distributor->GetBrakeStatus(), b_dmg ) ) ) { // a brake cut out doesn't count
-            chargelevel = std::min( { chargelevel, vehicle->brakePipe.pressure, vehicle->brakes.distributor->GetBRP() } );
+            chargelevel = std::min( { chargelevel, vehicle->brakePipe.Pressure(), vehicle->brakes.distributor->GetBRP() } );
         }
         auto const wasready { Ready };
         if( released || Ready ) {
@@ -751,14 +751,14 @@ TController::determine_consist_state() {
             // Ra: odluźnianie przeładowanych lokomotyw, ciągniętych na zimno - prowizorka...
             if( bp >= 0.4 && (AIControllFlag || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
 			    && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->brakePipe.pressure - occupied->brakes.driverValve->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
-			    && vehicle->brakes.distributor->GetCRP() > vehicle->brakePipe.pressure + 0.12 ) { // wg UIC określone sztywno na 0.04
+			    && vehicle->brakePipe.Pressure() - occupied->brakes.driverValve->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
+			    && vehicle->brakes.distributor->GetCRP() > vehicle->brakePipe.Pressure() + 0.12 ) { // wg UIC określone sztywno na 0.04
 				// za dużo w zbiorniku
 				// indywidualne luzowanko
 				vehicle->BrakeReleaser(1);
 			}
 			if (bp < 0.1 && (AIControllFlag || Global.AITrainman) && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->brakes.distributor->GetCRP() < vehicle->brakePipe.pressure - 0.1) {
+			    && vehicle->brakes.distributor->GetCRP() < vehicle->brakePipe.Pressure() - 0.1) {
 				// już nie jest za dużo w zbiorniku
 				// koniec indywidualnego luzowanka
 				vehicle->BrakeReleaser(0);
@@ -826,9 +826,9 @@ TController::determine_consist_state() {
             IsAnyConverterOverloadRelayOpen |= vehicle->converter.IsOverloaded();
             IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag;
             IsAnyGroundRelayOpen |= !vehicle->protection.GroundHolds();
-            IsAnyCompressorPresent |= vehicle->air.compressor.speed > 0.0;
-            IsAnyCompressorEnabled |= vehicle->air.compressor.speed > 0.0 ? (vehicle->air.compressor.allow || vehicle->air.compressor.start == start_t::automatic) && vehicle->air.compressor.allowLocal : false;
-            IsAnyCompressorExplicitlyEnabled |= vehicle->air.compressor.speed > 0.0 ? vehicle->air.compressor.allow && vehicle->air.compressor.allowLocal : false;
+            IsAnyCompressorPresent |= vehicle->air.compressor.config.speed > 0.0;
+            IsAnyCompressorEnabled |= vehicle->air.compressor.config.speed > 0.0 ? (vehicle->air.compressor.IsAllowed() || vehicle->air.compressor.config.start == start_t::automatic) && vehicle->air.compressor.LocalSwitchOn() : false;
+            IsAnyCompressorExplicitlyEnabled |= vehicle->air.compressor.config.speed > 0.0 ? vehicle->air.compressor.IsAllowed() && vehicle->air.compressor.LocalSwitchOn() : false;
             IsAnyConverterPresent |= vehicle->converter.config.start != start_t::disabled;
             IsAnyConverterEnabled |= ( vehicle->converter.IsAllowed() || vehicle->converter.config.start == start_t::automatic ) && vehicle->converter.LocalSwitchOn();
             IsAnyConverterExplicitlyEnabled |= vehicle->converter.IsAllowed() && vehicle->converter.LocalSwitchOn();
@@ -898,15 +898,15 @@ TController::determine_consist_state() {
                 // a human driver's handle, which BrakeCtrlPosition doesn't follow
                 occupied->brakes.handlePositionSmooth > occupied->brakes.driverValve->GetPos( bh_RP ) + 0.2 };
         auto const reference {
-            brake_charge::reference( occupied->brakePipe.pressure, std::min( occupied->brakes.driverValve->GetRP(), 5.0 ), trainbrakeapplied ) };
+            brake_charge::reference( occupied->brakePipe.Pressure(), std::min( occupied->brakes.driverValve->GetRP(), 5.0 ), trainbrakeapplied ) };
         // air to charge with: the engine prepared, the main reservoir above what the pipe charges to, and the driver's
         // brake valve feeding the pipe at the head of the train. a train still being prepared from cold can't charge,
         // nor one whose pipe is locked (unlocked by control_releaser()): it waits without that counting as a stall, held
         // by its brakes as it can't release them either
         auto const supplied {
             iEngineActive
-         && ( std::max( mvControlling->air.mainReservoirPressure, occupied->air.mainReservoirPressure ) > reference )
-         && ( occupied->brakePipe.pressure >= reference - brake_charge::margin ) };
+         && ( std::max( mvControlling->air.MainReservoirPressure(), occupied->air.MainReservoirPressure() ) > reference )
+         && ( occupied->brakePipe.Pressure() >= reference - brake_charge::margin ) };
         auto const wasstalled { BrakeCharge.stalled };
         IsConsistCharged = brake_charge::charged( BrakeCharge, chargelevel, reference, ElapsedTime, supplied );
         if( BrakeCharge.stalled && ( false == wasstalled ) ) {

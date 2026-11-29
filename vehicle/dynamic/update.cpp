@@ -1530,20 +1530,7 @@ void TDynamicObject::Damage(char flag)
 	{
 	}
 
-	if (flag & 8)  //blokada sprezarki
-	{
-		if (physics->air.compressor.minPressure>0)
-			physics->air.compressor.minPressure -= 100000001;
-		if (physics->air.compressor.maxPressure>0)
-			physics->air.compressor.maxPressure -= 100000001;
-	}
-	else
-	{
-		if (physics->air.compressor.minPressure<0)
-			physics->air.compressor.minPressure += 100000001;
-		if (physics->air.compressor.maxPressure<0)
-			physics->air.compressor.maxPressure += 100000001;
-	}
+	physics->air.compressor.SetFault((flag & 8) != 0); //blokada sprezarki
 
 	if (flag & 16)  //blokada wału
 	{

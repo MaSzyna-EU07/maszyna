@@ -351,11 +351,11 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             {
                 physics->brakes.distributor->ForceEmptiness();
                 physics->brakePipe.reservoir->CreatePress(0.0);
-                physics->brakePipe.pressure = 0.0;
+                physics->brakePipe.SetPressure(0.0);
                 physics->mainPipe.reservoir->CreatePress(0.0);
-                physics->mainPipe.pressure = 0.0;
+                physics->mainPipe.SetPressure(0.0);
                 physics->pantographAir.Empty();
-                physics->air.compressedVolume = 0.0;
+                physics->air.Fill(0.0);
             }
 
             if ( contains( ActPar, '1' ) ) // wylaczanie 10%

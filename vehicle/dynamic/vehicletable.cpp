@@ -562,8 +562,8 @@ vehicle_table::update_brake_pipes( double const Deltatime ) {
 
     m_brakepipes.clear();
     for( auto *vehicle : m_items ) {
-        if( ( true == vehicle->physics->brakePipe.couplersPending )
-         || ( true == vehicle->physics->mainPipe.couplersPending ) ) {
+        if( ( true == vehicle->physics->brakePipe.CouplersPending() )
+         || ( true == vehicle->physics->mainPipe.CouplersPending() ) ) {
             m_brakepipes.push_back( vehicle->physics );
         }
     }
@@ -690,7 +690,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
                 pipes.clear();
                 for( auto const index : members ) {
                     auto *physics { m_items[ index ]->physics };
-                    if( physics->brakePipe.couplersPending || physics->mainPipe.couplersPending ) {
+                    if( physics->brakePipe.CouplersPending() || physics->mainPipe.CouplersPending() ) {
                         pipes.push_back( physics );
                     }
                 }

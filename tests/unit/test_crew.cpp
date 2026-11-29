@@ -208,7 +208,7 @@ TEST_CASE("crew: a locomotive under power left by its driver stops and stays bra
 	auto const stoppedafter{seconds_to_stop(train, 120.0)};
 	CAPTURE(stoppedafter);
 	CHECK(std::abs(train[0].speed()) <= 0.01);
-	CHECK(eu07.brakePipe.pressure < 1.0); // vented by the emergency position
+	CHECK(eu07.brakePipe.Pressure() < 1.0); // vented by the emergency position
 	CHECK(eu07.brakes.cylinderPressure > 2.0);
 	// it keeps standing, also on a slope, with the engine as the driver left it
 	train.run(120.0, track{0.15, 0.02, test::catenary_3kv});
@@ -252,7 +252,7 @@ TEST_CASE("crew: a train left by its driver is braked through the whole of it") 
 	CAPTURE(stoppedafter);
 	CHECK(std::abs(train[0].speed()) <= 0.01);
 	CHECK(std::abs(train[2].speed()) <= 0.01);
-	CHECK(last.brakePipe.pressure < 1.0);
+	CHECK(last.brakePipe.Pressure() < 1.0);
 	CHECK(last.brakes.cylinderPressure > 1.0);
 }
 

@@ -894,7 +894,7 @@ bool physics::Vehicle::MotorConnectorsCheck()
 
 	// hunter-111211: wylacznik cisnieniowy
 	// (on some vehicles it watches the brake pipe alone)
-	protection.UpdatePressureSwitch(brakes.cylinderPressure, brakePipe.pressure);
+	protection.UpdatePressureSwitch(brakes.cylinderPressure, brakePipe.Pressure());
 
 	if (true == protection.PressureSwitchTripped())
 	{
@@ -1253,7 +1253,7 @@ void physics::Vehicle::CheckSpeedCtrl(double dt)
 		{
 			SpeedCtrlUnit.Standby = false;
 		}
-		if (!SpeedCtrlUnit.BrakeIntervention && (brakes.distributor->GetEDBCP() > 0.4 || brakePipe.pressure < brakes.pipeHighPressure - 0.2))
+		if (!SpeedCtrlUnit.BrakeIntervention && (brakes.distributor->GetEDBCP() > 0.4 || brakePipe.Pressure() < brakes.pipeHighPressure - 0.2))
 			SpeedCtrlUnit.Standby = true;
 		if (EIMCtrlType >= 3 && UniCtrlList[MainCtrlPos].SpeedUp <= 0)
 		{

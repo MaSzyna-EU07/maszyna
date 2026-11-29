@@ -284,10 +284,10 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.fPar[9] = Vehicle->physics->AccN; // przyspieszenie Y //na razie nie
     r.fPar[10] = Vehicle->physics->AccVert; // przyspieszenie Z
     r.fPar[11] = Vehicle->physics->DistCounter; // przejechana odległość w km
-    r.fPar[12] = Vehicle->physics->brakePipe.pressure; // ciśnienie w PG
-    r.fPar[13] = Vehicle->physics->mainPipe.pressure; // ciśnienie w PZ
+    r.fPar[12] = Vehicle->physics->brakePipe.Pressure(); // ciśnienie w PG
+    r.fPar[13] = Vehicle->physics->mainPipe.Pressure(); // ciśnienie w PZ
     r.fPar[14] = Vehicle->physics->brakes.cylinderPressure; // ciśnienie w CH
-    r.fPar[15] = Vehicle->physics->air.mainReservoirPressure; // ciśnienie w ZG
+    r.fPar[15] = Vehicle->physics->air.MainReservoirPressure(); // ciśnienie w ZG
     r.fPar[16] = Vehicle->physics->Itot; // Prąd całkowity
     r.iPar[17] = Vehicle->physics->MainCtrlPos; // Pozycja NJ
     r.iPar[18] = Vehicle->physics->ScndCtrlPos; // Pozycja NB
@@ -296,7 +296,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.iPar[21] = Vehicle->physics->ScndCtrlActualPos; // Pozycja bocznikowania
     r.iPar[22] = Vehicle->physics->ResistorsFlag * 1
                 + Vehicle->physics->converter.IsRunning() * 2
-                + Vehicle->physics->air.compressor.running * 4
+                + Vehicle->physics->air.compressor.IsRunning() * 4
                 + Vehicle->physics->lineBreaker.IsClosed() * 8
 #ifdef EU07_USEOLDDOORCODE
                 + Vehicle->physics->DoorLeftOpened * 16

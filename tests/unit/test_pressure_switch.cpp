@@ -74,13 +74,13 @@ void apply_independent_brake(test::vehicle &Loco, test::driven const &Driven) {
 	Loco->IncLocalBrakeLevel(LocalBrakePosNo);
 	test::drive(Driven, line, 20.0);
 	REQUIRE(Loco->brakes.cylinderPressure == doctest::Approx(3.8).epsilon(0.03));
-	REQUIRE(Loco->brakePipe.pressure > 4.8);
+	REQUIRE(Loco->brakePipe.Pressure() > 4.8);
 }
 
 void emergency_application(test::vehicle &Loco, test::driven const &Driven) {
 	Loco->BrakeLevelSet(Loco->brakes.driverValve->GetPos(bh_EB));
 	test::drive(Driven, line, 10.0);
-	REQUIRE(Loco->brakePipe.pressure < 1.0);
+	REQUIRE(Loco->brakePipe.Pressure() < 1.0);
 }
 
 } // namespace
@@ -138,8 +138,8 @@ TEST_CASE("pressure switch: without its brake cylinder half the brake pipe still
 	SUBCASE("a service application") {
 		loco->BrakeLevelSet(loco->brakes.driverValve->GetPos(bh_FB));
 		test::drive(driven, line, 15.0);
-		REQUIRE(loco->brakePipe.pressure < 3.6);
-		REQUIRE(loco->brakePipe.pressure > 3.0);
+		REQUIRE(loco->brakePipe.Pressure() < 3.6);
+		REQUIRE(loco->brakePipe.Pressure() > 3.0);
 	}
 	SUBCASE("an emergency application") {
 		emergency_application(loco, driven);
@@ -164,7 +164,7 @@ TEST_CASE("pressure switch: an emergency application with the master controller 
 		loco->AlarmChainSwitch(true);
 	}
 	test::drive(driven, line, 10.0);
-	REQUIRE(loco->brakePipe.pressure < emergency_pressure);
+	REQUIRE(loco->brakePipe.Pressure() < emergency_pressure);
 	REQUIRE(loco->MainCtrlPos == 5);
 	CHECK_FALSE(loco->lineBreaker.IsClosed());
 	CHECK_FALSE(loco->pantographs[VehicleEnd::front].is_active);
@@ -210,10 +210,10 @@ TEST_CASE("pressure switch: a service application with the master controller on 
 
 	// the last service position of the FV4a, 2.8 bar in the pipe
 	loco->BrakeLevelSet(5.0);
-	auto lowest{loco->brakePipe.pressure};
+	auto lowest{loco->brakePipe.Pressure()};
 	for (int second = 0; second < 60; ++second) {
 		test::drive(driven, line, 1.0);
-		lowest = std::min(lowest, loco->brakePipe.pressure);
+		lowest = std::min(lowest, loco->brakePipe.Pressure());
 	}
 	MESSAGE("the lowest brake pipe pressure of the service application: " << lowest << " bar");
 	REQUIRE(lowest < 3.0);
@@ -273,7 +273,7 @@ TEST_CASE("pressure switch: after the emergency application the driver's start-u
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
-	REQUIRE(loco->brakePipe.pressure < emergency_pressure);
+	REQUIRE(loco->brakePipe.Pressure() < emergency_pressure);
 	// and it stays so
 	test::drive(driven, line, 30.0);
 	CHECK(loco->lineBreaker.IsClosed());
@@ -283,7 +283,7 @@ TEST_CASE("pressure switch: after the emergency application the driver's start-u
 	// the pressure switch lets the start be made
 	test::release_brakes(driven.cab);
 	for (int i = 0; i < 180 && loco->protection.PressureSwitchTripped(); ++i) {
-		loco->BrakeReleaser(loco->brakePipe.pressure < 3.0 ? 1 : 0);
+		loco->BrakeReleaser(loco->brakePipe.Pressure() < 3.0 ? 1 : 0);
 		test::drive(driven, line, 1.0);
 	}
 	loco->BrakeReleaser(0);

@@ -995,9 +995,9 @@ void TTrain::set_cab_controls(int const Cab)
 	}
 	ggConverterLocalButton.PutValue(occupied->converter.LocalSwitchOn() ? 1.f : 0.f);
 	// compressor
-	ggCompressorButton.PutValue(controlled->air.compressor.allow ? 1.f : 0.f);
-	ggCompressorLocalButton.PutValue(controlled->air.compressor.allowLocal ? 1.f : 0.f);
-	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.listPosition - 1));
+	ggCompressorButton.PutValue(controlled->air.compressor.IsAllowed() ? 1.f : 0.f);
+	ggCompressorLocalButton.PutValue(controlled->air.compressor.LocalSwitchOn() ? 1.f : 0.f);
+	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.ListPosition() - 1));
 	// motor overload relay threshold / shunt mode
 	ggMaxCurrentCtrl.PutValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold ? 1.f : 0.f);
 	// automatic relays (AutoRelay)
@@ -1824,14 +1824,14 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// manometr przewodu hamulcowego
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&occupied->brakePipe.pressure);
+		gauge.AssignDouble(&occupied->brakePipe.Pressure());
 	}
 	else if (Label == "scndpress:")
 	{
 		// manometr przewodu hamulcowego
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&occupied->mainPipe.pressure);
+		gauge.AssignDouble(&occupied->mainPipe.Pressure());
 	}
 	else if (Label == "limpipepress:")
 	{
@@ -1866,7 +1866,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// manometr sprezarki/zbiornika glownego
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&occupied->air.mainReservoirPressure);
+		gauge.AssignDouble(&occupied->air.MainReservoirPressure());
 	}
 	else if (Label == "oilpress:")
 	{

@@ -223,7 +223,7 @@ TEST_CASE("cab: the lamps and the buzzer of the security system left unattended"
 	CHECK(blinked);
 	CHECK(beeped);
 	CHECK_FALSE(security.is_cabsignal_beeping());
-	CHECK(eu07.brakePipe.pressure < 1.0);
+	CHECK(eu07.brakePipe.Pressure() < 1.0);
 	CHECK(security.radiostop_available());
 	scenario.check();
 }
@@ -269,7 +269,7 @@ TEST_CASE("cab: the SM42's vigilance device switched off in the shunt mode, wher
 	}
 	CHECK(sm42.Vel > 1.0);
 	CHECK_FALSE(blinked);
-	CHECK(sm42.brakePipe.pressure > 3.5);
+	CHECK(sm42.brakePipe.Pressure() > 3.5);
 	scenario.act("shunt mode off");
 	scenario.notch_back(0);
 	REQUIRE(sm42.CurrentSwitch(false));
@@ -293,7 +293,7 @@ TEST_CASE("cab: the vigilance device of the SM42 kept in the shunt mode, by defa
 	scenario.act("unattended in shunt mode");
 	CHECK(unattended(scenario, 120));
 	CHECK(sm42.ShuntMode);
-	CHECK(sm42.brakePipe.pressure < 1.0);
+	CHECK(sm42.brakePipe.Pressure() < 1.0);
 	scenario.check();
 }
 
@@ -324,7 +324,7 @@ TEST_CASE("cab: the SM42's vigilance alarm on, not cleared by switching into the
 	CHECK(security.is_vigilance_blinking());
 	CHECK(security.is_beeping());
 	CHECK(security.is_braking());
-	CHECK(sm42.brakePipe.pressure < 1.0);
+	CHECK(sm42.brakePipe.Pressure() < 1.0);
 	scenario.act("acknowledged");
 	sm42.SecuritySystemReset();
 	scenario.train().run(1.0, scenario.line());

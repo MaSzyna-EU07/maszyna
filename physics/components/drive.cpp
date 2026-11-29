@@ -385,7 +385,7 @@ public:
 		{
 			++vehicle.MainCtrlPos;
 		}
-		vehicle.air.compressor.allow = vehicle.MainCtrlPowerPos() > 0;
+		vehicle.air.compressor.Allow(vehicle.MainCtrlPowerPos() > 0);
 		return true;
 	}
 	bool DecreaseMainController(physics::Vehicle &vehicle, int const speed) const override

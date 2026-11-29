@@ -843,7 +843,7 @@ void TTrain::OnCommand_compressortoggle(TTrain *Train, command_data const &Comma
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		auto const compressorisenabled{(Train->Dynamic()->Mechanik ? Train->Dynamic()->Mechanik->IsAnyCompressorEnabled : Train->occupied->air.compressor.allow)};
+		auto const compressorisenabled{(Train->Dynamic()->Mechanik ? Train->Dynamic()->Mechanik->IsAnyCompressorEnabled : Train->occupied->air.compressor.IsAllowed())};
 
 		if (false == compressorisenabled)
 		{
@@ -895,7 +895,7 @@ void TTrain::OnCommand_compressorenable(TTrain *Train, command_data const &Comma
 void TTrain::OnCommand_compressordisable(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->controlled->air.compressor.supply >= physics::CompressorSupply::converter)
+	if (Train->controlled->air.compressor.config.supply >= physics::CompressorSupply::converter)
 	{
 		return;
 	}
@@ -921,7 +921,7 @@ void TTrain::OnCommand_compressordisable(TTrain *Train, command_data const &Comm
 void TTrain::OnCommand_compressortogglelocal(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->occupied->air.compressor.supply >= physics::CompressorSupply::converter)
+	if (Train->occupied->air.compressor.config.supply >= physics::CompressorSupply::converter)
 	{
 		return;
 	}
@@ -933,13 +933,13 @@ void TTrain::OnCommand_compressortogglelocal(TTrain *Train, command_data const &
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->occupied->air.compressor.allowLocal)
+		if (false == Train->occupied->air.compressor.LocalSwitchOn())
 		{
 			// turn on
 			// visual feedback
 			Train->ggCompressorLocalButton.UpdateValue(1.0, Train->dsbSwitch);
 			// effect
-			Train->occupied->air.compressor.allowLocal = true;
+			Train->occupied->air.compressor.SetLocalSwitch(true);
 		}
 		else
 		{
@@ -947,7 +947,7 @@ void TTrain::OnCommand_compressortogglelocal(TTrain *Train, command_data const &
 			// visual feedback
 			Train->ggCompressorLocalButton.UpdateValue(0.0, Train->dsbSwitch);
 			// effect
-			Train->occupied->air.compressor.allowLocal = false;
+			Train->occupied->air.compressor.SetLocalSwitch(false);
 		}
 	}
 }
@@ -955,7 +955,7 @@ void TTrain::OnCommand_compressortogglelocal(TTrain *Train, command_data const &
 void TTrain::OnCommand_compressorpresetactivatenext(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->occupied->air.compressor.listPositions == 0)
+	if (Train->occupied->air.compressor.config.listPositions == 0)
 	{
 		return;
 	}
@@ -967,14 +967,14 @@ void TTrain::OnCommand_compressorpresetactivatenext(TTrain *Train, command_data 
 	if (Train->ggCompressorListButton.type() == TGaugeType::push)
 	{
 		// impulse switch
-		if (Train->occupied->air.compressor.listPositions < Train->occupied->air.compressor.listDefaultPosition + 1)
+		if (Train->occupied->air.compressor.config.listPositions < Train->occupied->air.compressor.config.listDefaultPosition + 1)
 		{
 			return;
 		}
 
-		Train->occupied->ChangeCompressorPreset(Command.action == GLFW_PRESS ? Train->occupied->air.compressor.listDefaultPosition + 1 : Train->occupied->air.compressor.listDefaultPosition);
+		Train->occupied->ChangeCompressorPreset(Command.action == GLFW_PRESS ? Train->occupied->air.compressor.config.listDefaultPosition + 1 : Train->occupied->air.compressor.config.listDefaultPosition);
 		// visual feedback
-		Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->air.compressor.listPosition - 1), Train->dsbSwitch);
+		Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->air.compressor.ListPosition() - 1), Train->dsbSwitch);
 	}
 	else
 	{
@@ -984,12 +984,12 @@ void TTrain::OnCommand_compressorpresetactivatenext(TTrain *Train, command_data 
 			return;
 		}
 
-		if (Train->occupied->air.compressor.listPosition < Train->occupied->air.compressor.listPositions || true == Train->occupied->air.compressor.listWraps)
+		if (Train->occupied->air.compressor.ListPosition() < Train->occupied->air.compressor.config.listPositions || true == Train->occupied->air.compressor.config.listWraps)
 		{
 			// active light preset is stored as value in range 1-LigthPosNo
-			Train->occupied->ChangeCompressorPreset(Train->occupied->air.compressor.listPosition < Train->occupied->air.compressor.listPositions ? Train->occupied->air.compressor.listPosition + 1 : 1); // wrap mode
+			Train->occupied->ChangeCompressorPreset(Train->occupied->air.compressor.ListPosition() < Train->occupied->air.compressor.config.listPositions ? Train->occupied->air.compressor.ListPosition() + 1 : 1); // wrap mode
 			// visual feedback
-			Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->air.compressor.listPosition - 1), Train->dsbSwitch);
+			Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->air.compressor.ListPosition() - 1), Train->dsbSwitch);
 		}
 	}
 }
@@ -997,7 +997,7 @@ void TTrain::OnCommand_compressorpresetactivatenext(TTrain *Train, command_data 
 void TTrain::OnCommand_compressorpresetactivateprevious(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->occupied->air.compressor.listPositions == 0)
+	if (Train->occupied->air.compressor.config.listPositions == 0)
 	{
 		return;
 	}
@@ -1012,15 +1012,15 @@ void TTrain::OnCommand_compressorpresetactivateprevious(TTrain *Train, command_d
 		return;
 	}
 
-	if (Train->occupied->air.compressor.listPosition > 1 || true == Train->occupied->air.compressor.listWraps)
+	if (Train->occupied->air.compressor.ListPosition() > 1 || true == Train->occupied->air.compressor.config.listWraps)
 	{
 		// active light preset is stored as value in range 1-LigthPosNo
-		Train->occupied->ChangeCompressorPreset(Train->occupied->air.compressor.listPosition > 1 ? Train->occupied->air.compressor.listPosition - 1 : Train->occupied->air.compressor.listPositions); // wrap mode
+		Train->occupied->ChangeCompressorPreset(Train->occupied->air.compressor.ListPosition() > 1 ? Train->occupied->air.compressor.ListPosition() - 1 : Train->occupied->air.compressor.config.listPositions); // wrap mode
 
 		// visual feedback
 		if (Train->ggCompressorListButton.SubModel != nullptr)
 		{
-			Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->air.compressor.listPosition - 1), Train->dsbSwitch);
+			Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->air.compressor.ListPosition() - 1), Train->dsbSwitch);
 		}
 	}
 }
@@ -1028,7 +1028,7 @@ void TTrain::OnCommand_compressorpresetactivateprevious(TTrain *Train, command_d
 void TTrain::OnCommand_compressorpresetactivatedefault(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->occupied->air.compressor.listPositions == 0)
+	if (Train->occupied->air.compressor.config.listPositions == 0)
 	{
 		return;
 	}
@@ -1037,12 +1037,12 @@ void TTrain::OnCommand_compressorpresetactivatedefault(TTrain *Train, command_da
 		return;
 	} // one change per key press
 
-	Train->occupied->ChangeCompressorPreset(Train->occupied->air.compressor.listDefaultPosition);
+	Train->occupied->ChangeCompressorPreset(Train->occupied->air.compressor.config.listDefaultPosition);
 
 	// visual feedback
 	if (Train->ggCompressorListButton.SubModel != nullptr)
 	{
-		Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->air.compressor.listPosition - 1), Train->dsbSwitch);
+		Train->ggCompressorListButton.UpdateValue(static_cast<float>(Train->occupied->air.compressor.ListPosition() - 1), Train->dsbSwitch);
 	}
 }
 

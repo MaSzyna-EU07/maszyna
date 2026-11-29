@@ -73,7 +73,7 @@ std::string TController::physicslog_line() const {
         << occupied->Ff << " "
         << occupied->Fb << " "
         << occupied->brakes.cylinderPressure << " "
-        << occupied->brakePipe.pressure << " "
+        << occupied->brakePipe.Pressure() << " "
         << mvControlling->Im << " "
         << int(mvControlling->MainCtrlPos) << " "
         << int(mvControlling->ScndCtrlPos) << " "
@@ -117,7 +117,7 @@ void TController::PhysicsLog()
     line << ElapsedTime << "\t" << fabs(11.31 * occupied->WheelDiameter * occupied->nrot)
          << "\t";
     line << mvControlling->AccS << "\t";
-    line << occupied->brakePipe.pressure << "\t" << occupied->brakes.controlReservoirPressure << "\t"
+    line << occupied->brakePipe.Pressure() << "\t" << occupied->brakes.controlReservoirPressure << "\t"
          << occupied->brakes.cylinderPressure << "\t";
     line << occupied->brakes.reservoirAir << "\t" << occupied->brakes.distributor->GetCRP() << "\n";
     PhysicsLogs.append( VehicleName, line.str() );

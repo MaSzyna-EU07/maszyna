@@ -71,7 +71,7 @@ void running(physics::Vehicle &Locomotive, int const Direction, int const Positi
 	Locomotive.CabActive = 1;
 	Locomotive.DirActive = Direction;
 	Locomotive.lineBreaker.Close();
-	Locomotive.brakePipe.pressure = 5.0; // bar, the pressure switch lets the line contactors close
+	Locomotive.brakePipe.SetPressure(5.0); // bar, the pressure switch lets the line contactors close
 	Locomotive.brakes.cylinderPressure = 0.0;
 	Locomotive.lineContactors.Close();
 	Locomotive.MainCtrlActualPos = Position;

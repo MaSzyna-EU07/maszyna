@@ -1524,7 +1524,7 @@ class Vehicle
 	// (EmergencyBrakeMainOffPressure) while the master controller is on a power position
 	bool EmergencyBrakeHoldsMainOff() const
 	{
-		return lineBreaker.config.emergencyOffPressure > 0.0 && brakePipe.pressure < lineBreaker.config.emergencyOffPressure && false == IsMainCtrlNoPowerPos();
+		return lineBreaker.config.emergencyOffPressure > 0.0 && brakePipe.Pressure() < lineBreaker.config.emergencyOffPressure && false == IsMainCtrlNoPowerPos();
 	}
 	// whether the lamp of the open line contactors is lit. on the electric locomotives it tells the start can be made, so
 	// it goes out with the start cut off; on the diesel-electric ones (the SU45 and SU46 family) it just tells the
@@ -1546,7 +1546,7 @@ class Vehicle
 	// whether the pneumatic louvres of the motor fans are still closed, the main reservoir short of the pressure that opens them
 	bool LouvresClosed() const
 	{
-		return air.mainReservoirPressure < LouvresOpenPressure;
+		return air.MainReservoirPressure() < LouvresOpenPressure;
 	}
 	// whether the devices the line contactors are interlocked with (LineContactorsInterlock) let them close
 	bool LineContactorsInterlockReleased() const;

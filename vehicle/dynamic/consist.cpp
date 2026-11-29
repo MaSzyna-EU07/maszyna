@@ -109,7 +109,7 @@ float TDynamicObject::GetEPP()
     {
         if (!temp)
             break; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-        eq += temp->physics->brakePipe.pressure * temp->physics->Dim.L;
+        eq += temp->physics->brakePipe.Pressure() * temp->physics->Dim.L;
         am += temp->physics->Dim.L;
         if ((temp->physics->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
             break; // nic nie ma już dalej podłączone
@@ -143,7 +143,7 @@ float TDynamicObject::GetEPP()
     {
         if (!temp)
             break; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-        eq += temp->physics->brakePipe.pressure * temp->physics->Dim.L;
+        eq += temp->physics->brakePipe.Pressure() * temp->physics->Dim.L;
         am += temp->physics->Dim.L;
         if ((temp->physics->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
             break; // nic nie ma już dalej podłączone
@@ -170,7 +170,7 @@ float TDynamicObject::GetEPP()
                 break; // jeśli jednak z tyłu nic nie ma
         }
     }
-    eq -= physics->brakePipe.pressure * physics->Dim.L;
+    eq -= physics->brakePipe.Pressure() * physics->Dim.L;
     am -= physics->Dim.L;
     return eq / am;
 };

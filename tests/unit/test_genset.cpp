@@ -90,7 +90,7 @@ bool start_on_genset(vehicle &Vehicle, track const &Track = no_wire, double cons
 			cab.CompressorSwitch(true);
 		}
 		run(Vehicle, 1.0, Track);
-		if (cab.lineBreaker.IsClosed() && cab.converter.IsRunning() && cab.mainPipe.pressure >= 4.5) {
+		if (cab.lineBreaker.IsClosed() && cab.converter.IsRunning() && cab.mainPipe.Pressure() >= 4.5) {
 			// and the brakes let go
 			test::release_brakes(cab);
 			for (auto wait = 0; wait < 120 && cab.brakes.cylinderPressure > 0.05; ++wait) {

@@ -150,7 +150,7 @@ drivingaid_panel::update() {
                 m_buffer.data(), m_buffer.size(),
 			    STR_C(" Pressure: %.2f kPa (train pipe: %.2f kPa)"),
                 physics->brakes.cylinderPressure * 100,
-                physics->brakePipe.pressure * 100 );
+                physics->brakePipe.Pressure() * 100 );
             expandedtext = m_buffer.data();
         }
         if( readout.ed_percent ) {
@@ -849,11 +849,11 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
 	              physics.converter.IsAllowed()               ? 'x' :
 	                                                   '.',
         physics.converter.IsOverloaded() ? '!' : '.',
-        physics.air.compressor.running                                                                                  ? 'C' :
-	              false == physics.air.compressor.allowLocal                                                                   ? '-' :
-	              physics.air.compressor.allow || (physics.air.compressor.start == start_t::automatic && physics.air.compressor.speed > 0.0) ? 'c' :
+        physics.air.compressor.IsRunning()                                                                                  ? 'C' :
+	              false == physics.air.compressor.LocalSwitchOn()                                                                   ? '-' :
+	              physics.air.compressor.IsAllowed() || (physics.air.compressor.config.start == start_t::automatic && physics.air.compressor.config.speed > 0.0) ? 'c' :
 	                                                                                                                      '.',
-        physics.air.compressor.governorLock ? '!' : '.',
+        physics.air.compressor.IsGovernorLocked() ? '!' : '.',
         physics.lineContactors.IsForcedOpen()        ? '-' :
 	              physics.protection.PressureSwitchTripped() ? '!' :
 	              physics.lineContactors.IsClosed()             ? '+' :
@@ -936,13 +936,13 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.brakes.independentCylinderPressure,
         physics.brakes.distributor->GetBrakeStatus(),
         // pipes
-        physics.brakePipe.pressure,
+        physics.brakePipe.Pressure(),
         physics.brakes.handleCapPosition,
-        physics.mainPipe.pressure,
+        physics.mainPipe.Pressure(),
         physics.brakes.controlReservoirPressure,
         // tanks
         physics.brakes.distributor->GetBRP(),
-        physics.air.mainReservoirPressure,
+        physics.air.MainReservoirPressure(),
         physics.brakes.distributor->GetCRP() );
 
     textline = m_buffer.data();

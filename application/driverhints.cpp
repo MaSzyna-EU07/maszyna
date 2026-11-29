@@ -752,7 +752,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->mainPipe.pressure > 4.5 || mvControlling->air.mainReservoirVolume == 0.0; } );
+                    return mvControlling->mainPipe.Pressure() > 4.5 || mvControlling->air.config.mainReservoirVolume == 0.0; } );
             break;
         }
         case driver_hint::waitpantographpressuretoolow: {

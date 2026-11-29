@@ -433,8 +433,8 @@ void TTrain::updateUnitStates()
 		if (p)
 		{
 			fPress[i][0] = static_cast<float>(p->physics->brakes.cylinderPressure);
-			fPress[i][1] = static_cast<float>(p->physics->brakePipe.pressure);
-			fPress[i][2] = static_cast<float>(p->physics->mainPipe.pressure);
+			fPress[i][1] = static_cast<float>(p->physics->brakePipe.Pressure());
+			fPress[i][2] = static_cast<float>(p->physics->mainPipe.Pressure());
 			fPress[i][3] = static_cast<float>(p->physics->brakes.controlReservoirPressure);
 			fPress[i][4] = static_cast<float>(p->physics->brakes.distributor->GetBRP());
 			fPress[i][5] = static_cast<float>((p->physics->TotalMass - p->physics->Mred) * 0.001);
@@ -458,15 +458,15 @@ void TTrain::updateUnitStates()
 			// TBD, TODO: clean up compressor data arrangement?
 			if (iUnitNo <= 8)
 			{
-				bComp[iUnitNo - 1][0] = bComp[iUnitNo - 1][0] || p->physics->air.compressor.allow || p->physics->air.compressor.start == start_t::automatic;
+				bComp[iUnitNo - 1][0] = bComp[iUnitNo - 1][0] || p->physics->air.compressor.IsAllowed() || p->physics->air.compressor.config.start == start_t::automatic;
 			}
-			if (p->physics->air.compressor.speed > 0.00001)
+			if (p->physics->air.compressor.config.speed > 0.00001)
 			{
 				if (iUnitNo <= 8)
 				{
-					bComp[iUnitNo - 1][1] = bComp[iUnitNo - 1][1] || p->physics->air.compressor.running;
+					bComp[iUnitNo - 1][1] = bComp[iUnitNo - 1][1] || p->physics->air.compressor.IsRunning();
 				}
-				bCompressors.emplace_back(p->physics->air.compressor.allow || p->physics->air.compressor.start == start_t::automatic, p->physics->air.compressor.running, i);
+				bCompressors.emplace_back(p->physics->air.compressor.IsAllowed() || p->physics->air.compressor.config.start == start_t::automatic, p->physics->air.compressor.IsRunning(), i);
 			}
 			bSlip[i] = p->physics->SlippingWheels;
 			if (in < 8 && p->physics->inductionMotor.traction.maxPower > 1)
@@ -581,9 +581,9 @@ void TTrain::updateFeedbackGauges() const
 	{
 		// wykonywać tylko gdy wyprowadzone na pulpit
 		// Ra: sterowanie miernikiem: zbiornik główny
-		Console::ValueSet(0, occupied->air.mainReservoirPressure);
+		Console::ValueSet(0, occupied->air.MainReservoirPressure());
 		// Ra: sterowanie miernikiem: przewód główny
-		Console::ValueSet(1, occupied->brakePipe.pressure);
+		Console::ValueSet(1, occupied->brakePipe.Pressure());
 		// Ra: sterowanie miernikiem: cylinder hamulcowy
 		Console::ValueSet(2, occupied->brakes.cylinderPressure);
 		// woltomierz wysokiego napięcia
@@ -607,7 +607,7 @@ void TTrain::updateConverterOverload(double const Deltatime)
 	if (controlled->converter.IsRunning() == true)
 	{
 		fConverterTimer += static_cast<float>(Deltatime);
-		if (controlled->air.compressor.running == true && controlled->air.compressor.supply == physics::CompressorSupply::converterManual && (controlled->EngineType == TEngineType::ElectricSeriesMotor || controlled->TrainType == train_type::emu) &&
+		if (controlled->air.compressor.IsRunning() == true && controlled->air.compressor.config.supply == physics::CompressorSupply::converterManual && (controlled->EngineType == TEngineType::ElectricSeriesMotor || controlled->TrainType == train_type::emu) &&
 		    DynamicObject->Controller == Humandriver // hunter-110212: poprawka dla EZT
 		    && DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag)
 		{ // hunter-091012: poprawka (zmiana warunku z CompressorPower /rozne od 0/ na /rowne 1/)
@@ -620,7 +620,7 @@ void TTrain::updateConverterOverload(double const Deltatime)
 			else if (fConverterTimer >= fConverterPrzekaznik)
 			{
 				// changed switch from always true to take into account state of the compressor switch
-				controlled->CompressorSwitch(controlled->air.compressor.allow);
+				controlled->CompressorSwitch(controlled->air.compressor.IsAllowed());
 			}
 		}
 	}
@@ -777,7 +777,7 @@ void TTrain::updateBasicLamps()
 	}
 
 	// Lampka pracujacej sprezacki
-	if (controlled->air.compressor.running || occupied->air.compressor.running)
+	if (controlled->air.compressor.IsRunning() || occupied->air.compressor.IsRunning())
 		btCompressors.Turn(true);
 	else
 		btCompressors.Turn(false);
@@ -848,8 +848,8 @@ void TTrain::updateCircuitLamps(double const Deltatime)
 	btLampkaWysRozr.Turn(controlled->Imax >= controlled->ImaxHi);
 
 	btLampkaNapNastHam.Turn(controlled->DirActive != 0); // napiecie na nastawniku hamulcowym
-	btLampkaSprezarka.Turn(controlled->air.compressor.running); // mutopsitka dziala
-	btLampkaSprezarkaOff.Turn(!controlled->air.compressor.running);
+	btLampkaSprezarka.Turn(controlled->air.compressor.IsRunning()); // mutopsitka dziala
+	btLampkaSprezarkaOff.Turn(!controlled->air.compressor.IsRunning());
 	btLampkaFuelPumpOff.Turn(!controlled->FuelPump.is_active);
 	btLampkaOilPump.Turn(controlled->OilPump.is_active); // pre-lubrication pump, goes off once the engine is started
 
@@ -1125,8 +1125,8 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 					}
 				}
 
-				btLampkaSprezarkaB.Turn(physics->air.compressor.running); // mutopsitka dziala
-				btLampkaSprezarkaBOff.Turn(false == physics->air.compressor.running);
+				btLampkaSprezarkaB.Turn(physics->air.compressor.IsRunning()); // mutopsitka dziala
+				btLampkaSprezarkaBOff.Turn(false == physics->air.compressor.IsRunning());
 				if (controlled->Signalling == true)
 				{
 					if (physics->brakes.cylinderPressure >= 1.45f)

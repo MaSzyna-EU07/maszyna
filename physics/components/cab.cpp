@@ -57,7 +57,7 @@ bool physics::Vehicle::ChangeCab(int direction)
 		if (brakes.handlePositions > 0 && (brakes.kind == TBrakeSystem::Pneumatic || brakes.kind == TBrakeSystem::ElectroPneumatic))
 		{
 			BrakeLevelSet(brakes.driverValve->GetPos(bh_NP));
-			brakes.pipeLimiterPressure = brakePipe.pressure;
+			brakes.pipeLimiterPressure = brakePipe.Pressure();
 			ActFlowSpeed = 0;
 		}
 		else
@@ -76,14 +76,14 @@ int physics::Vehicle::SoundingHorns(int const Signal) const
 		{
 			return lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable();
 		}
-		if (air.mainReservoirVolume > 0.0)
+		if (air.config.mainReservoirVolume > 0.0)
 		{
-			return air.mainReservoirPressure >= HornMinPressure;
+			return air.MainReservoirPressure() >= HornMinPressure;
 		}
 		// a vehicle without a main reservoir of its own takes the air from the main pipe, a vehicle without either
 		// (a road vehicle, say) has no air to check
 		auto const mainpipe{(Couplers[VehicleEnd::front].AllowedFlag | Couplers[VehicleEnd::rear].AllowedFlag).HasAny(Coupling::mainHose)};
-		return false == mainpipe || mainPipe.pressure >= HornMinPressure;
+		return false == mainpipe || mainPipe.Pressure() >= HornMinPressure;
 	}};
 	auto horns{0};
 	if (supplied(HornSupply))

@@ -546,7 +546,7 @@ bool physics::Vehicle::readCompressorList(std::string const &Input)
 		return false;
 	}
 	// NOTE: content of slot [x][0] is hardcoded elsewhere
-	parser >> air.compressor.list[0][idx + 1] >> air.compressor.list[1][idx + 1] >> air.compressor.list[2][idx + 1] >> air.compressor.list[3][idx + 1];
+	parser >> air.compressor.config.list[0][idx + 1] >> air.compressor.config.list[1][idx + 1] >> air.compressor.config.list[2][idx + 1] >> air.compressor.config.list[3][idx + 1];
 
 	return true;
 }

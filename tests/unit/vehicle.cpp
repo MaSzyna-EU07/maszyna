@@ -161,7 +161,7 @@ void vehicle::step(track const &Track, double Dt) {
 		fast_move(Track, Dt, location);
 	}
 	forces(Dt);
-	move(Track, Dt, location, m_physics->brakePipe.pressure);
+	move(Track, Dt, location, m_physics->brakePipe.Pressure());
 }
 
 namespace {
@@ -204,8 +204,8 @@ void vehicle::begin_step() {
 	if (m_pipepressure >= 0.0) {
 		m_physics->brakePipe.reservoir->CreatePress(m_pipepressure);
 	}
-	if (m_reservoirpressure >= 0.0 && m_physics->air.mainReservoirVolume > 0.0) {
-		m_physics->air.compressedVolume = m_reservoirpressure * m_physics->air.mainReservoirVolume;
+	if (m_reservoirpressure >= 0.0 && m_physics->air.config.mainReservoirVolume > 0.0) {
+		m_physics->air.Fill(m_reservoirpressure * m_physics->air.config.mainReservoirVolume);
 	}
 	// vehicle_table::update(), before the forces
 	m_physics->ComputeConstans();
@@ -335,7 +335,7 @@ void pair::step(track const &Track, double Dt) {
 	}
 	for (auto &placed : m_vehicles) {
 		auto const &physics{placed.owner->physics()};
-		placed.position += placed.heading * placed.owner->move(Track, Dt, TLocation{placed.position, 0.0, 0.0}, physics.brakePipe.pressure);
+		placed.position += placed.heading * placed.owner->move(Track, Dt, TLocation{placed.position, 0.0, 0.0}, physics.brakePipe.Pressure());
 	}
 	// vehicle_table::update_brake_pipes()
 	physics::Vehicle::UpdatePipeCouplers({&m_vehicles[0].owner->physics(), &m_vehicles[1].owner->physics()}, Dt);

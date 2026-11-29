@@ -49,7 +49,7 @@ physics::PantographAirSupply physics::Vehicle::PantographAirSupplyNow() const
 	// tylko jeśli pantografujący
 	supply.collectors = EnginePowerSource.SourceType == TPowerSource::CurrentCollector && EnginePowerSource.CollectorParameters.CollectorsNo > 0;
 	supply.multipleUnit = TrainType == train_type::emu;
-	supply.mainReservoirPressure = mainPipe.pressure;
+	supply.mainReservoirPressure = mainPipe.Pressure();
 	supply.controlReservoirPressure = brakes.controlReservoirPressure;
 	supply.maxPressure = EnginePowerSource.CollectorParameters.MaxPress;
 	supply.minPressure = EnginePowerSource.CollectorParameters.MinPress;

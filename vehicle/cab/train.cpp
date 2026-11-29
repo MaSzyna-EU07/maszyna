@@ -179,7 +179,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("main_ready", false == controlled->lineBreaker.IsClosed() && fHVoltage > 0.0 && controlled->lineBreaker.IsInitialised());
 	dict->insert("converter", occupied->lowVoltage.Is110vAvailable());
 	dict->insert("converter_overload", controlled->converter.IsOverloaded());
-	dict->insert("compress", controlled->air.compressor.running);
+	dict->insert("compress", controlled->air.compressor.IsRunning());
 	dict->insert("pant_compressor", pantographUnit->pantographAir.IsCompressorRunning());
 	dict->insert("lights_front", occupied->iLights[VehicleEnd::front]);
 	dict->insert("lights_rear", occupied->iLights[VehicleEnd::rear]);
@@ -411,8 +411,8 @@ TTrain::state_t TTrain::get_state() const
 	    occupied->SecuritySystem.is_beeping(),
 	    btLampkaHVoltageB.GetValue(),
 	    fTachoVelocity,
-	    static_cast<float>(occupied->air.mainReservoirPressure),
-	    static_cast<float>(occupied->brakePipe.pressure),
+	    static_cast<float>(occupied->air.MainReservoirPressure()),
+	    static_cast<float>(occupied->brakePipe.Pressure()),
 	    static_cast<float>(occupied->brakes.cylinderPressure),
 	    static_cast<float>(pantographUnit->pantographAir.Pressure()),
 	    fHVoltage,
@@ -677,7 +677,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			if (Dynamic()->Mechanik)
 				Dynamic()->Mechanik->MoveTo(target);
 
-			target_train->Occupied()->brakes.pipeLimiterPressure = target_train->Occupied()->brakePipe.pressure;
+			target_train->Occupied()->brakes.pipeLimiterPressure = target_train->Occupied()->brakePipe.Pressure();
 			target_train->Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
 			target_train->Dynamic()->MechInside = true;
 			if (target_train->Dynamic()->Mechanik)
@@ -748,7 +748,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 				Dynamic()->Controller = Humandriver;
 			}
 
-			Occupied()->brakes.pipeLimiterPressure = Occupied()->brakePipe.pressure;
+			Occupied()->brakes.pipeLimiterPressure = Occupied()->brakePipe.Pressure();
 			Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
 		}
 		else

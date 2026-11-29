@@ -84,7 +84,7 @@ void consist::step(track const &Track, double Dt) {
 	auto pipe{0.0};
 	auto length{0.0};
 	for (auto const &vehicle : m_vehicles) {
-		pipe += vehicle->physics().brakePipe.pressure * vehicle->physics().Dim.L;
+		pipe += vehicle->physics().brakePipe.Pressure() * vehicle->physics().Dim.L;
 		length += vehicle->physics().Dim.L;
 	}
 	pipe /= length;

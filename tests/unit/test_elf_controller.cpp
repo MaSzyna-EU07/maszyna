@@ -61,7 +61,7 @@ struct elf {
 		}
 		test::release_brakes(cab());
 		recharge();
-		charged = cab().brakePipe.pressure > 4.5;
+		charged = cab().brakePipe.Pressure() > 4.5;
 	}
 	// the pipe charged again after an emergency stop: the Elf locks its emptied pipe off the brake handle (LPOn,
 	// LPOff) until the unlock button (UBB1, the first universal brake button) is held, the handle at running
@@ -105,7 +105,7 @@ TEST_CASE("elf controller: without EIMCtrlMainEmergency the positions stay as th
 	CHECK_FALSE(physics.IsMainCtrlEmergencyPos());
 	unit.wait(10.0);
 	CHECK(physics.eimic == doctest::Approx(-1.0));
-	CHECK(physics.brakePipe.pressure > 4.5);
+	CHECK(physics.brakePipe.Pressure() > 4.5);
 }
 
 TEST_CASE("elf controller: EIMCtrlMainEmergency shifts the positions up by the emergency brake one") {
@@ -127,14 +127,14 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency shifts the positions up by the e
 		physics.MainCtrlPos = 1;
 		unit.wait(10.0);
 		CHECK(physics.eimic == doctest::Approx(-1.0));
-		CHECK(physics.brakePipe.pressure > 4.5);
+		CHECK(physics.brakePipe.Pressure() > 4.5);
 	}
 	SUBCASE("the braking position, formerly 1, ramps the braking up") {
 		physics.MainCtrlPos = 2;
 		unit.wait(1.0);
 		CHECK(physics.eimic < 0.0);
 		CHECK(physics.eimic > -1.0);
-		CHECK(physics.brakePipe.pressure > 4.5);
+		CHECK(physics.brakePipe.Pressure() > 4.5);
 	}
 	SUBCASE("the emergency brake position brakes fully at once and empties the pipe") {
 		physics.MainCtrlPos = 0;
@@ -143,13 +143,13 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency shifts the positions up by the e
 		unit.unit.step(unit.line);
 		CHECK(physics.eimic == doctest::Approx(-1.0));
 		unit.wait(10.0);
-		CHECK(physics.brakePipe.pressure < 0.5);
+		CHECK(physics.brakePipe.Pressure() < 0.5);
 		CHECK(physics.brakes.cylinderPressure > 1.0);
 		// out of it the pipe charges again
 		physics.MainCtrlPos = physics.MainCtrlNoPowerPos();
 		CHECK_FALSE(physics.IsMainCtrlEmergencyPos());
 		unit.recharge();
-		CHECK(physics.brakePipe.pressure > 4.5);
+		CHECK(physics.brakePipe.Pressure() > 4.5);
 	}
 }
 
@@ -195,8 +195,8 @@ TEST_CASE("elf controller: the emergency brake position vents the pipe only from
 	CHECK(rear.IsMainCtrlEmergencyPos());
 	CHECK_FALSE(rear.IsCabMaster());
 	unit.wait(10.0);
-	CHECK(unit.cab().brakePipe.pressure > 4.5);
-	CHECK(rear.brakePipe.pressure > 4.5);
+	CHECK(unit.cab().brakePipe.Pressure() > 4.5);
+	CHECK(rear.brakePipe.Pressure() > 4.5);
 }
 
 TEST_CASE("elf controller: an Elf with the emergency brake position leading one without it") {
@@ -217,15 +217,15 @@ TEST_CASE("elf controller: an Elf with the emergency brake position leading one 
 		unit.set_controller(1);
 		CHECK(other.MainCtrlPos == 0);
 		unit.wait(10.0);
-		CHECK(lead.brakePipe.pressure > 4.5);
+		CHECK(lead.brakePipe.Pressure() > 4.5);
 	}
 	SUBCASE("the emergency brake: the other one at its full braking, the pipe vented by the lead") {
 		unit.set_controller(0);
 		REQUIRE(lead.IsMainCtrlEmergencyPos());
 		CHECK(other.MainCtrlPos == 0);
 		unit.wait(10.0);
-		CHECK(lead.brakePipe.pressure < 0.5);
-		CHECK(other.brakePipe.pressure < 0.5);
+		CHECK(lead.brakePipe.Pressure() < 0.5);
+		CHECK(other.brakePipe.Pressure() < 0.5);
 	}
 }
 
@@ -247,8 +247,8 @@ TEST_CASE("elf controller: an Elf without the emergency brake position leading o
 		CHECK(other.MainCtrlPos == 1);
 		CHECK_FALSE(other.IsMainCtrlEmergencyPos());
 		unit.wait(10.0);
-		CHECK(lead.brakePipe.pressure > 4.5);
-		CHECK(other.brakePipe.pressure > 4.5);
+		CHECK(lead.brakePipe.Pressure() > 4.5);
+		CHECK(other.brakePipe.Pressure() > 4.5);
 	}
 }
 
