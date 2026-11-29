@@ -6,6 +6,7 @@
 #include <string>
 #include <algorithm>
 #include <cstdint>
+#include <mutex>
 #include "utilities/utilities.h"
 #include "utilities/Globals.h"
 
@@ -14,10 +15,17 @@ public:
     std::array<uint8_t,16> bytes;
 
 
+    // the uuid of each scene node, which only the editor goes by. drawn from an engine of its own: from the one of the
+    // simulation (Global.random_engine) each node made took two of the numbers the run's seed gives, and a node added to
+    // the scenery, or made by the program before it (a memory cell of the scripting interface), changed every random
+    // number drawn after it, the physics of the vehicles among them
     static UID random() {
+        static std::mt19937 engine(static_cast<std::mt19937::result_type>(true_random_seed())); // NOSONAR: an identifier, not anything security-relevant
+        static std::mutex mutex;
         UID u;
-        uint64_t a = Global.random_engine();
-        uint64_t b = Global.random_engine();
+        std::scoped_lock lock(mutex);
+        uint64_t a = engine();
+        uint64_t b = engine();
         for (int i = 0; i < 8; ++i) u.bytes[i] = uint8_t(a >> (i * 8) & 0xFF);
         for (int i = 0; i < 8; ++i) u.bytes[8 + i] = uint8_t(b >> (i * 8) & 0xFF);
 

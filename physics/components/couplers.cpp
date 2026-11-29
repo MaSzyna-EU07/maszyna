@@ -490,6 +490,19 @@ int coupler_sounds(coupler_sound_input const &Input)
 
 } // namespace
 
+double physics::Vehicle::coupler_gap_change(VehicleEnd const End, double const Own, double const Other) const
+{
+	auto const &neighbour{Neighbours[End]};
+	if (neighbour.off_track)
+	{
+		return neighbour.own_share * Own + neighbour.other_share * Other;
+	}
+	// the gap opens up when the front end falls behind the vehicle ahead of it, or the rear end runs ahead of the one
+	// behind; the other vehicle's move turned around when the vehicles face each other
+	auto const other{Other * DirPatch(End, neighbour.FacingEnd())};
+	return End == VehicleEnd::front ? other - Own : Own - other;
+}
+
 double physics::Vehicle::coupler_force_physical(VehicleEnd const End, double const dt)
 {
 	auto &thiscoupler{Couplers[End]};
@@ -498,11 +511,12 @@ double physics::Vehicle::coupler_force_physical(VehicleEnd const End, double con
 	auto &othercoupler{othervehicle->Couplers[otherend]};
 	auto &state{thiscoupler.physics_state};
 
-	// the gap as it is now: the distance found at the start of the frame, and the movement of both vehicles since
-	auto const othervehiclemove{othervehicle->moveLength * DirPatch(End, otherend)};
-	auto const gap{Neighbours[End].distance + (End == VehicleEnd::front ? othervehiclemove - moveLength : moveLength - othervehiclemove)};
-	// the gap opens up when the front end falls behind the vehicle ahead of it, or the rear end runs ahead of the one behind
-	auto const gaprate{CouplerVelocityDifference(End, *othervehicle, otherend) * DirF(End)};
+	// the gap as it is now: the distance found at the start of the frame, and the movement of both vehicles since.
+	// off the track the ends of a pair may have gone past each other, where a move along the track that would close
+	// them on it opens the gap; taken as along the track, the draw gear unloaded while the gap grew far past its travel,
+	// and the coupling neither held nor broke
+	auto const gap{Neighbours[End].distance + coupler_gap_change(End, moveLength, othervehicle->moveLength)};
+	auto const gaprate{coupler_gap_change(End, travelSpeed, othervehicle->travelSpeed)};
 	auto const coupled{thiscoupler.CouplingFlag != Coupling::none};
 	auto const adapter{thiscoupler.has_adapter() || othercoupler.has_adapter()};
 
@@ -554,7 +568,7 @@ bool physics::Vehicle::coupler_stop_hit(VehicleEnd const End, physics::Vehicle &
 	auto &state{thiscoupler.physics_state};
 
 	// the draw gear went solid with the gap opening up, the buffers with it closing
-	auto const gaprate{CouplerVelocityDifference(End, Other, OtherEnd) * DirF(End)};
+	auto const gaprate{coupler_gap_change(End, travelSpeed, Other.travelSpeed)};
 	auto const closing{state.stop > 0 ? gaprate : -gaprate};
 	if (state.stop == 0 || closing <= 0.0)
 	{

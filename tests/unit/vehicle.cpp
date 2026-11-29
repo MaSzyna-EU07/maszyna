@@ -180,6 +180,7 @@ TTrackParam parameters_of(track const &Track, physics::Vehicle const &Physics) {
 	param.Width = Track.width;
 	param.friction = Track.friction;
 	param.Name = &Track.name;
+	param.Velmax = Track.velocity;
 	// the vehicle's own kind of way: a road vehicle on rails derails as soon as it moves
 	if (Track.category != 0) {
 		param.CategoryFlag = Track.category;
@@ -324,6 +325,9 @@ void pair::find_neighbours() {
 		neighbour.distance = static_cast<float>(physics::Vehicle::CouplerDist(&physics, &otherPhysics) - physics.Couplers[self.end].adapter_length -
 		                                        otherPhysics.Couplers[other.end].adapter_length);
 		physics.Neighbours[Opposite(self.end)] = neighbour_data();
+	}
+	if (neighbours_found) {
+		neighbours_found();
 	}
 }
 

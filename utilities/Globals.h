@@ -165,6 +165,7 @@ struct global_settings {
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
+    float debug_perflog{ 0.f }; // every so many seconds the times and the counts of the renderer (its debug panel) go to perf.txt beside the log; 0: never
     bool debug_memorystats{ false }; // the memory of the parts of the program in the debug panel, with new and delete counted (start_heap_counting()). slows the loading down
     bool bnewAirCouplers{ true };
     float fMoveLight{ 0.f }; // numer dnia w roku albo -1
@@ -389,6 +390,11 @@ struct global_settings {
 	// tracks allow more than the reference vehicle survives there): new is opt-in until then
 	enum class derailment_model { off, old, physical, monitor };
 	derailment_model derailment = derailment_model::monitor;
+	// physics.derailment.trustlimits, with new: under the speed limit of a track (and 10 % and 5 km/h over it) the curve
+	// and the cant alone derail nothing, the limit is a defect of the scenery, told once in the log (derailment monitor:
+	// data:). what the couplings, a buckle or the damage of the track bring about derails at any speed, see
+	// derailment::limited_verdict(). no: the criteria decide at any speed
+	bool derailment_trust_limits = true;
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
 	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe
 	// closing speed weighed by the masses; monitor, the legacy rule decides and the log tells what the crush would be

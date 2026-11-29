@@ -713,19 +713,27 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 	{
 		return;
 	}
-	if (Global.derailment == global_settings::derailment_model::physical)
+	auto const physical{Global.derailment == global_settings::derailment_model::physical};
+	// physics.derailment.trustlimits: under the trusted speed of the limit of the track the curve alone derails nothing,
+	// the limit is a defect of the scenery (derailment.h)
+	auto const trusted{physical && Global.derailment_trust_limits &&
+	                   derailment::limited_verdict(verdict, derailment::from_track_alone(verdict, vehicle, track, travelSpeed), travelSpeed, Track.Velmax).result == derailment::outcome::none};
+	if (physical && false == trusted)
 	{
 		derail(verdict, vehicle, track, Track.Name);
 		return;
 	}
-	// physics.derailment monitor: the legacy draw decides, the log tells what the criteria would do, once on a track
+	// physics.derailment monitor: the legacy draw decides, the log tells what the criteria would do; or the verdict held
+	// back. once on a track
 	if (derailment_reported.has_value() && *derailment_reported == Track.Name)
 	{
 		return;
 	}
 	derailment_reported = Track.Name;
 	++derailmentreportsValue;
-	WriteLog("derailment monitor: " + Name + " " + derailment::report(verdict, vehicle, track, travelSpeed, Track.Name != nullptr ? *Track.Name : std::string{}));
+	auto const trackname{Track.Name != nullptr ? *Track.Name : std::string{}};
+	WriteLog(trusted ? "derailment monitor: data: " + Name + " " + derailment::held_back_report(verdict, vehicle, track, travelSpeed, Track.Velmax, trackname)
+	                 : "derailment monitor: " + Name + " " + derailment::report(verdict, vehicle, track, travelSpeed, trackname));
 }
 
 void physics::Vehicle::derail(derailment::verdict const &Verdict, derailment::vehicle_state const &Vehicle, derailment::track_state const &Track, std::string const *TrackName)
