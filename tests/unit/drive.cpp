@@ -4,7 +4,8 @@
 #include "golden.h"
 #include "doctest.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
+#include "vehicle/fieldshunting.h"
 
 namespace test {
 
@@ -14,40 +15,40 @@ void mark(trace *Trace, std::string const &Event) {
 	}
 }
 
-bool is_powered(TMoverParameters const &Vehicle) {
+bool is_powered(physics::Vehicle const &Vehicle) {
 	using enum TEngineType;
 	auto const type{Vehicle.EngineType};
 	return Vehicle.Power > 1.0 && (type == ElectricSeriesMotor || type == ElectricInductionMotor || type == DieselEngine || type == DieselElectric);
 }
 
 driven driving(vehicle &Vehicle) {
-	return {Vehicle.mover(), Vehicle.mover(), Vehicle.mover(), [&Vehicle](double Seconds, track const &Track) { Vehicle.run(Seconds, Track); }};
+	return {Vehicle.physics(), Vehicle.physics(), Vehicle.physics(), [&Vehicle](double Seconds, track const &Track) { Vehicle.run(Seconds, Track); }};
 }
 
 driven driving(consist &Consist) {
-	// the AI's mvControlling and mvPantographUnit: the first vehicle with an engine, and with pantographs
-	auto *controlling{&Consist[0].mover()};
-	auto *pantographs{&Consist[0].mover()};
+	// the AI's mvControlling and pantographUnit: the first vehicle with an engine, and with pantographs
+	auto *controlling{&Consist[0].physics()};
+	auto *pantographs{&Consist[0].physics()};
 	for (auto i = Consist.size(); i-- > 0;) {
-		auto &mover{Consist[i].mover()};
-		if (is_powered(mover)) {
-			controlling = &mover;
+		auto &physics{Consist[i].physics()};
+		if (is_powered(physics)) {
+			controlling = &physics;
 		}
-		if (mover.EnginePowerSource.SourceType == TPowerSource::CurrentCollector && mover.EnginePowerSource.CollectorParameters.CollectorsNo > 0) {
-			pantographs = &mover;
+		if (physics.EnginePowerSource.SourceType == TPowerSource::CurrentCollector && physics.EnginePowerSource.CollectorParameters.CollectorsNo > 0) {
+			pantographs = &physics;
 		}
 	}
-	return {Consist[0].mover(), *controlling, *pantographs, [&Consist](double Seconds, track const &Track) { Consist.run(Seconds, Track); }};
+	return {Consist[0].physics(), *controlling, *pantographs, [&Consist](double Seconds, track const &Track) { Consist.run(Seconds, Track); }};
 }
 
 namespace {
 
-void attend(TMoverParameters &Mover) {
-	if (Mover.SecuritySystem.is_cabsignal_blinking() && Mover.SecuritySystem.has_separate_acknowledge()) {
-		Mover.SecuritySystem.cabsignal_reset();
+void attend(physics::Vehicle &Physics) {
+	if (Physics.SecuritySystem.is_cabsignal_blinking() && Physics.SecuritySystem.has_separate_acknowledge()) {
+		Physics.SecuritySystem.cabsignal_reset();
 	}
-	if (Mover.SecuritySystem.is_blinking()) {
-		Mover.SecuritySystemReset();
+	if (Physics.SecuritySystem.is_blinking()) {
+		Physics.SecuritySystemReset();
 	}
 }
 
@@ -61,8 +62,8 @@ void drive(driven Driven, track const &Track, double Seconds) {
 	}
 }
 
-void release_brakes(TMoverParameters &Cab) {
-	Cab.BrakeLevelSet(Cab.Handle->GetPos(bh_RP));
+void release_brakes(physics::Vehicle &Cab) {
+	Cab.BrakeLevelSet(Cab.brakes.driverValve->GetPos(bh_RP));
 	Cab.DecLocalBrakeLevel(LocalBrakePosNo);
 	Cab.DecManualBrakeLevel(ManualBrakePosNo);
 	Cab.SpringBrakeActivate(false);
@@ -73,9 +74,9 @@ void release_brakes(TMoverParameters &Cab) {
 		auto const *vehicle{pending.back()};
 		pending.pop_back();
 		for (auto const &thiscoupler : vehicle->Couplers) {
-			if (thiscoupler.Connected != nullptr && thiscoupler.CouplingFlag != coupling::faux && std::ranges::find(train, thiscoupler.Connected) == train.end()) {
+			if (thiscoupler.Connected != nullptr && thiscoupler.CouplingFlag != Coupling::none && std::ranges::find(train, thiscoupler.Connected) == train.end()) {
 				thiscoupler.Connected->DecManualBrakeLevel(ManualBrakePosNo);
-				thiscoupler.Connected->SpringBrake.Activate = false;
+				thiscoupler.Connected->brakes.spring.activate = false;
 				train.push_back(thiscoupler.Connected);
 				pending.push_back(thiscoupler.Connected);
 			}
@@ -84,12 +85,12 @@ void release_brakes(TMoverParameters &Cab) {
 }
 
 bool is_ready(driven const &Driven) {
-	auto const &mover{Driven.controlling};
-	auto const air{mover.VeselVolume <= 0.0 || mover.ScndPipePress >= 4.5};
+	auto const &physics{Driven.controlling};
+	auto const air{physics.air.config.mainReservoirVolume <= 0.0 || physics.mainPipe.Pressure() >= 4.5};
 	// the converter feeds the 110 V circuits (the electrodynamic brake's control among them); the AI switches
 	// it on once the line breaker is closed, so a train already charged with air isn't ready before it runs
-	auto const converter{mover.ConverterStart != start_t::manual || mover.ConverterFlag};
-	return mover.Mains && air && converter;
+	auto const converter{physics.converter.config.start != start_t::manual || physics.converter.IsRunning()};
+	return physics.lineBreaker.IsClosed() && air && converter;
 }
 
 namespace {
@@ -107,17 +108,17 @@ void prepare_diesel(driven const &Driven) {
 // the pantographs' own air topped up by their compressor, and the pantographs raised
 void raise_pantographs(driven const &Driven) {
 	auto &pantographs{Driven.pantographs};
-	if (auto const enough{(pantographs.TrainType == dt_EZT ? 2.5 : 3.5) + 0.1}; pantographs.PantPress < enough) {
-		if (false == pantographs.PantAutoValve) {
-			pantographs.bPantKurek3 = false; // the pantographs on their own air
+	if (auto const enough{(pantographs.TrainType() == train_type::emu ? 2.5 : 3.5) + 0.1}; pantographs.pantographAir.Pressure() < enough) {
+		if (false == pantographs.pantographAir.config.autoValve) {
+			pantographs.pantographAir.ConnectToMainReservoir(false); // the pantographs on their own air
 		}
-		pantographs.PantCompFlag = true;
+		pantographs.pantographAir.SwitchCompressor(true);
 	}
-	else if (false == pantographs.bPantKurek3 || pantographs.PantPress <= pantographs.ScndPipePress) {
-		pantographs.PantCompFlag = false;
+	else if (false == pantographs.pantographAir.IsConnectedToMainReservoir() || pantographs.pantographAir.Pressure() <= pantographs.mainPipe.Pressure()) {
+		pantographs.pantographAir.SwitchCompressor(false);
 	}
 	Driven.cab.OperatePantographsValve(operation_t::enable);
-	Driven.cab.OperatePantographValve(end::rear, operation_t::enable);
+	Driven.cab.OperatePantographValve(VehicleEnd::rear, operation_t::enable);
 }
 
 // the line breaker closed, which it does only with the controller at zero, and after the relays are reset
@@ -130,22 +131,26 @@ void close_line_breaker(driven const &Driven) {
 	Driven.cab.RelayReset(relay_t::maincircuitground | relay_t::tractionnmotoroverload | relay_t::primaryconverteroverload);
 	if (controlling.EngineType == TEngineType::DieselEngine) {
 		// a mechanical diesel starts at idle, the first position giving the engine fuel
-		while (controlling.RList[controlling.MainCtrlPos].Mn == 0 && controlling.IncMainCtrl(1)) {
+		while (controlling.RList[controlling.MainCtrlPos()].Mn == 0 && controlling.IncMainCtrl(1)) {
 			// up to the first position with fuel
 		}
 	}
 	Driven.cab.MainSwitch(true);
 }
 
-// the converter, the compressor and the motor blowers, once the line breaker is closed
-void switch_auxiliaries_on(TMoverParameters &Cab) {
+// the converter, the compressor and the motor blowers, once the line breaker is closed; and the switch of the
+// field shunting of a diesel-electric that has one (AutoRelay=Optional with FieldShuntSwitch=Yes), as the AI does
+void switch_auxiliaries_on(physics::Vehicle &Cab) {
 	Cab.ConverterSwitch(true);
 	Cab.CompressorSwitch(true);
-	for (auto const side : {end::front, end::rear}) {
+	for (auto const side : VehicleEnds) {
 		if (Cab.MotorBlowers[side].speed != 0) {
 			Cab.MotorBlowersSwitchOff(false, side);
 			Cab.MotorBlowersSwitch(true, side);
 		}
+	}
+	if (Cab.EngineType == TEngineType::DieselElectric && fieldshunting::has_switch(Cab.AutoRelayType(), Cab.FieldShuntSwitch())) {
+		Cab.AutoRelaySwitch(true);
 	}
 }
 
@@ -169,7 +174,7 @@ bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
 		if (diesel) {
 			prepare_diesel(Driven);
 		}
-		if (controlling.PantographsRequireMains && false == controlling.Mains) {
+		if (controlling.lineBreaker.config.pantographsRequireIt && false == controlling.lineBreaker.IsClosed()) {
 			// the pantographs rise only through the closed line breaker, which closes without their voltage
 			for (int i = 0; i < 3 && cab.DirActive <= 0; ++i) {
 				cab.DirectionForward();
@@ -179,12 +184,12 @@ bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
 		if (collector) {
 			raise_pantographs(Driven);
 		}
-		if (false == collector || std::max(controlling.GetTrainsetHighVoltage(), controlling.PantographVoltage) > controlling.EnginePowerSource.CollectorParameters.MinV) {
+		if (false == collector || std::max(controlling.GetTrainsetHighVoltage(), controlling.pantographCircuit.SupplyVoltage()) > controlling.EnginePowerSource.CollectorParameters.MinV) {
 			// a direction first, as in TController::PrepareDirection(): the relays reset only with one set
 			for (int i = 0; i < 3 && cab.DirActive <= 0; ++i) {
 				cab.DirectionForward();
 			}
-			if (false == controlling.Mains) {
+			if (false == controlling.lineBreaker.IsClosed()) {
 				close_line_breaker(Driven);
 			}
 			else {
@@ -205,7 +210,7 @@ void drive_cycle(driven Driven, track const &Track, trace &Trace) {
 	auto &cab{Driven.cab};
 	auto &controlling{Driven.controlling};
 	if (false == start_up(Driven, Track, 300.0, &Trace)) {
-		MESSAGE("didn't get ready: Mains " << controlling.Mains << ", main reservoir " << controlling.ScndPipePress);
+		MESSAGE("didn't get ready: Mains " << controlling.lineBreaker.IsClosed() << ", main reservoir " << controlling.mainPipe.Pressure());
 	}
 	Trace.mark("release brakes");
 	release_brakes(cab);
@@ -243,10 +248,10 @@ void drive_cycle(driven Driven, track const &Track, trace &Trace) {
 	drive(Driven, Track, 10.0);
 
 	Trace.mark("brake");
-	cab.BrakeLevelSet(cab.Handle->GetPos(bh_FB));
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
 	drive(Driven, Track, 60.0);
 	Trace.mark("release");
-	cab.BrakeLevelSet(cab.Handle->GetPos(bh_RP));
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_RP));
 	drive(Driven, Track, 20.0);
 }
 
