@@ -129,6 +129,13 @@ std::string describe_exception(std::exception_ptr const &Exception)
 	}
 }
 
+double test_frame_step(double const Configured)
+{
+	if (false == (Configured > 0.0))
+		return default_test_frame_step;
+	return std::clamp(Configured, 0.01, longest_test_frame_step);
+}
+
 double wall_clock_limit(std::optional<double> const Given, double const Simulationtimeout)
 {
 	if (Given.has_value())

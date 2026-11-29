@@ -598,6 +598,13 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
         return true;
     }
 
+    if (Token == "test.step")
+    {
+        // the length of a frame of the test, see simulation::test_frame_step()
+        ParseOne(Parser, test.step);
+        return true;
+    }
+
     if (Token == "test.standstill")
     {
         ParseOne(Parser, test.standstill);
@@ -2743,6 +2750,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     if( test.wall_timeout.has_value() ) {
         export_as_text( Output, "test.wall_timeout", *test.wall_timeout );
     }
+    export_as_text( Output, "test.step", test.step );
     export_as_text( Output, "test.standstill", test.standstill );
     export_as_text( Output, "test.pass_on_standstill", test.pass_on_standstill );
     export_as_text( Output, "test.fail_if_stop_overran", test.fail_if_stop_overran );

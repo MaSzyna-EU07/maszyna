@@ -110,6 +110,9 @@ struct global_settings {
         bool timeout_from_command_line{ false }; // --test-timeout given, the scenery doesn't override it
         std::optional<double> wall_timeout; // [s] of real time since the start; none = test.timeout + time for the loading, 0 = no limit
         bool wall_timeout_from_command_line{ false }; // --test-wall-timeout given, the scenery doesn't override it
+        // test.step: [s] the simulation time of a frame of the test, 0 = the default (simulation::default_test_frame_step). a longer
+        // frame makes fewer frames of the same physics steps of 10 ms: faster, the results change but repeat run to run
+        double step{ 0.0 };
         // test.noassets, --test-no-assets (eu07/maszyna#507): no textures, sounds, terrain nor models of the scenery are loaded
         // (a model is read for the layout of its parts when an event animates one; the vehicles are read whole), and the model
         // instances without a name are left out. read from eu07.ini and the -ini files, not from a scenery, which loads with it

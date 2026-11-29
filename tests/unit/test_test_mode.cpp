@@ -229,6 +229,25 @@ TEST_CASE("test mode: a node left out without the assets takes the random number
 	CHECK(withnode == withoutnode);
 }
 
+TEST_CASE("test mode: the length of a frame (test.step)")
+{
+	SUBCASE("not set, the default")
+	{
+		CHECK(simulation::test_frame_step(0.0) == doctest::Approx(simulation::default_test_frame_step));
+		CHECK(simulation::test_frame_step(-1.0) == doctest::Approx(simulation::default_test_frame_step));
+	}
+	SUBCASE("set, as set")
+	{
+		CHECK(simulation::test_frame_step(0.05) == doctest::Approx(0.05));
+		CHECK(simulation::test_frame_step(0.1) == doctest::Approx(0.1));
+	}
+	SUBCASE("kept between a physics step and the most physics steps of a frame")
+	{
+		CHECK(simulation::test_frame_step(0.001) == doctest::Approx(0.01));
+		CHECK(simulation::test_frame_step(1.0) == doctest::Approx(simulation::longest_test_frame_step));
+	}
+}
+
 TEST_CASE("test mode: the real time limit")
 {
 	SUBCASE("given, it is the limit, 0 turns it off")

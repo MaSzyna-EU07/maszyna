@@ -155,11 +155,13 @@ void test_manager::start()
 			tested += " " + name;
 	}
 	auto const walllimit { m_walllimit.load() };
-	WriteLog(std::format("test: started, testing {}, timeout {:.0f} s, real time limit {}, standstill {:.0f} s{}{}{}", tested, Global.test.timeout,
+	auto const step { test_frame_step(Global.test.step) };
+	WriteLog(std::format("test: started, testing {}, timeout {:.0f} s, real time limit {}, standstill {:.0f} s{}{}{}{}", tested, Global.test.timeout,
 	                     walllimit > 0.0 ? std::format("{:.0f} s", walllimit) : std::string("none"), Global.test.standstill,
 	                     Global.test.pass_on_standstill ? ", standstill passes" : "",
 	                     Global.test.fail_if_stop_overran ? "" : ", signals passed at danger allowed",
-	                     Global.test.no_movement_before_pass ? "" : ", pass without waiting for a stop"));
+	                     Global.test.no_movement_before_pass ? "" : ", pass without waiting for a stop",
+	                     step != default_test_frame_step ? std::format(", frames of {:.3f} s (test.step)", step) : std::string{}));
 }
 
 void test_manager::update(double const Deltatime)
