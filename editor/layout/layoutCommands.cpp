@@ -411,6 +411,10 @@ bool merge_at(transaction &Change, node_id const Node)
 	merged.end_continues = second->end_continues;
 	for (auto const &point : second->shape.grades)
 		merged.shape.grades.push_back({point.chainage + a.length, point.elevation, point.vertical_radius});
+	// the part of a line with no old track where it starts stays out of the old tracks: else the last old track of the first line ran
+	// on over it, its name and its isolated circuit with it
+	if (false == first->hard_splits.empty() && (second->hard_splits.empty() || second->hard_splits.front().chainage > 1e-6))
+		merged.hard_splits.push_back({a.length, old_track{}});
 	for (auto const &split : second->hard_splits)
 		merged.hard_splits.push_back({split.chainage + a.length, split.track});
 	auto const &before{first->shape.vertices};
@@ -1558,18 +1562,21 @@ outcome model::execute(command const &Command, edit_policy const Policy)
 	std::optional<network> earlier;
 	if (Policy == edit_policy::no_new_block)
 		earlier = m_network;
-	// the line laid as it was, for its joints of old tracks to follow it
-	auto const line{reshaped(Command)};
-	std::optional<solved_line> before;
-	if (auto const *shaped{line.has_value() ? m_network.find(*line) : nullptr}; shaped != nullptr && false == shaped->hard_splits.empty())
-		before = shaped->solved;
+	// the lines with joints of old tracks laid as they were, for the joints to follow them: the one the command reshapes, and the ones
+	// settle() lays again with it, a line going on from the diverging end of a turnout on it say
+	std::map<line_id, solved_line> before;
+	if (reshaped(Command).has_value())
+		for (auto const &[id, each] : m_network.lines())
+			if (false == each.hard_splits.empty())
+				before.emplace(id, each.solved);
 	transaction change{m_network};
 	auto why{std::visit([&](auto const &Each) { return propose(change, result, Each); }, Command)};
 	if (why.empty())
 	{
 		settle(change);
-		if (before.has_value())
-			follow_joints(change, *line, *before);
+		for (auto const id : change.touched_lines())
+			if (auto const laid{before.find(id)}; laid != before.end())
+				follow_joints(change, id, laid->second);
 		auto judged{check(m_network, change.touched_lines(), change.touched_nodes(), change.touched_turnouts())};
 		if (earlier.has_value() && judged.reasons.empty() && false == judged.blocks.empty())
 		{

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -706,6 +707,9 @@ read_result read(std::string_view const Text)
 				words.expect("attributes");
 				split.track.attributes = unword(words.next("the attributes"));
 				words.finish();
+				// the joints along the line in their order: the generator looks them up so
+				if (false == words.failed() && (false == std::isfinite(split.chainage) || split.chainage < 0.0 || (false == line->hard_splits.empty() && split.chainage < line->hard_splits.back().chainage)))
+					words.fail(std::format("the old track {} at {} m is off the line, or out of the order of the ones before it", split.track.name, split.chainage));
 				line->hard_splits.push_back(std::move(split));
 			}
 			else if (keyword == "end")

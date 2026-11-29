@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <string>
 
 namespace layout
@@ -471,9 +472,32 @@ std::string without_events(std::string_view const Attributes)
 // the pieces of the stretches of the old tracks named and written as each old track was: its name on the piece it ran into first, with
 // its events, <name>_2... on the others, its surface and its attributes, the path the way it ran; a piece out of any stretch as the generator
 // names and writes it
+// the letters made small, as the simulator makes the names
+std::string small_letters(std::string_view const Text)
+{
+	std::string result;
+	std::ranges::transform(Text, std::back_inserter(result), [](char const C) { return static_cast<char>(std::tolower(static_cast<unsigned char>(C))); });
+	return result;
+}
+
+// the name of a piece of an old track after its first one, <name>_<number>, the number on past the names taken: by an old track of the
+// line called so, or by a piece named before
+std::string piece_name(std::string const &Name, std::size_t Number, std::set<std::string> &Taken)
+{
+	auto name{std::format("{}_{}", Name, Number)};
+	while (Taken.contains(small_letters(name)))
+		name = std::format("{}_{}", Name, ++Number);
+	Taken.insert(small_letters(name));
+	return name;
+}
+
 void keep_old_tracks(line const &Line, std::vector<generated_piece> &Pieces, generator_options const &Options)
 {
 	auto const &splits{Line.hard_splits};
+	std::set<std::string> taken;
+	for (auto const &split : splits)
+		if (false == split.track.name.empty())
+			taken.insert(small_letters(split.track.name));
 	auto const stretch_of = [&splits](generated_piece const &Piece) {
 		auto const after{std::ranges::upper_bound(splits, Piece.from + 1e-6, {}, &hard_split::chainage)};
 		return after == splits.begin() ? splits.size() : static_cast<std::size_t>(after - splits.begin()) - 1;
@@ -495,7 +519,7 @@ void keep_old_tracks(line const &Line, std::vector<generated_piece> &Pieces, gen
 				// 0 at the Point1 of the old track
 				auto const order{old.reversed ? last - 1 - i : i - first};
 				if (false == old.name.empty() && false == old.continued)
-					piece.name = order == 0 ? old.name : std::format("{}_{}", old.name, order + 1);
+					piece.name = order == 0 ? old.name : piece_name(old.name, order + 1, taken);
 				if (old.reversed)
 					piece.path = geometry::reversed(piece.path);
 				auto attributes{old.continued ? without_events(old.attributes) : attributes_of_piece(old.attributes, {true, order == 0, order + 1 == count})};
