@@ -458,7 +458,7 @@ TController::sync_lights_selector() {
     // same choice of the lit vehicle end as in TDynamicObject::RaLightsSet()
     auto const headend { ( headvehicle->iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     auto const position { handover::light_selector_position(
-        *occupied, NumberOf( lightstable ), headvehicle->physics->iLights[ headend ], headvehicle->LightList( headend ) ) };
+        *occupied, NumberOf( lightstable ), headvehicle->physics->LitLights()[ headend ], headvehicle->LightList( headend ) ) };
     if( position == occupied->LightsPos() ) { return; }
 
     occupied->SetLightsPos(position);
@@ -480,7 +480,7 @@ TController::sync_lights_dimmer() {
     auto const headend { ( headvehicle != nullptr && headvehicle->iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     auto const headlightson {
         headvehicle != nullptr
-     && ( headvehicle->physics->iLights[ headend ] & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) != 0 };
+     && ( headvehicle->physics->LitLights()[ headend ] & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) != 0 };
 
     auto const position { handover::dimmer_position( *occupied, headlightson ) };
     if( position != occupied->DimmerPosition() ) {

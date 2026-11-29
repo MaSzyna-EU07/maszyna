@@ -293,7 +293,7 @@ bool TDynamicObject::FastUpdate(double dt)
     // ResetdMoveLen();
     FastMove(dDOMoveLen);
 
-    if( physics->LoadStatus ) {
+    if( physics->LoadStatus() ) {
         LoadUpdate(); // zmiana modelu ładunku
     }
     update_exchange( dt );

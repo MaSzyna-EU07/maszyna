@@ -419,13 +419,13 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
             else {
                 // jeśli nic nie robi
                 OrderNext( DriverOrder::prepareEngine );
-                if( pVehicle->physics->iLights[ ( occupied->CabActive < 0 ?
+                if( pVehicle->physics->LitLights()[ ( occupied->CabActive < 0 ?
                         VehicleEnd::rear :
                         VehicleEnd::front ) ]
                     & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) // któreś ze świateł zapalone?
                 { // od wersji 357 oczekujemy podania komend dla AI przez scenerię
 /*
-                    if( pVehicle->physics->iLights[ occupied->CabActive < 0 ? VehicleEnd::rear : VehicleEnd::front ] & light::headlight_upper ) // górne światło zapalone
+                    if( pVehicle->physics->LitLights()[ occupied->CabActive < 0 ? VehicleEnd::rear : VehicleEnd::front ] & light::headlight_upper ) // górne światło zapalone
                         OrderNext( DriverOrder::obeyTrain ); // jazda pociągowa
                     else
                         OrderNext( DriverOrder::shunt ); // jazda manewrowa

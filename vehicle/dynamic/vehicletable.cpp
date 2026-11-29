@@ -650,7 +650,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
             std::begin( m_groups[ group ] ), std::end( m_groups[ group ] ),
             [ this ]( std::uint32_t const Index ) {
                 auto const *vehicle { m_items[ Index ] };
-                return ( vehicle->physics->LoadStatus != 0 ) || ( vehicle->LoadExchangeTime() > 0.f ); } ) };
+                return ( vehicle->physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f ); } ) };
         ( loading ? m_maingroups : m_threadgroups ).push_back( static_cast<std::uint32_t>( group ) );
     }
     std::sort(

@@ -181,8 +181,8 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("converter_overload", controlled->converter.IsOverloaded());
 	dict->insert("compress", controlled->air.compressor.IsRunning());
 	dict->insert("pant_compressor", pantographUnit->pantographAir.IsCompressorRunning());
-	dict->insert("lights_front", occupied->iLights[VehicleEnd::front]);
-	dict->insert("lights_rear", occupied->iLights[VehicleEnd::rear]);
+	dict->insert("lights_front", occupied->LitLights()[VehicleEnd::front]);
+	dict->insert("lights_rear", occupied->LitLights()[VehicleEnd::rear]);
 	dict->insert("off_from_dimmer", occupied->currentDimPosition().isOff);
 	dict->insert("lights_compartments", occupied->CompartmentLights.is_active || occupied->CompartmentLights.is_disabled);
 	if (Dynamic()->Mechanik)
@@ -194,16 +194,16 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 		auto const *rearvehicle{controller->Vehicle(traindirection >= 0 ? VehicleEnd::rear : VehicleEnd::front)};
 		auto const frontvehicledirection{(frontvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
 		auto const rearvehicledirection{(rearvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
-		auto const fronttrainlights{frontvehicle->physics->iLights[frontvehicledirection * cabmodifier >= 0 ? VehicleEnd::front : VehicleEnd::rear]};
-		auto const reartrainlights{rearvehicle->physics->iLights[rearvehicledirection * cabmodifier >= 0 ? VehicleEnd::rear : VehicleEnd::front]};
+		auto const fronttrainlights{frontvehicle->physics->LitLights()[frontvehicledirection * cabmodifier >= 0 ? VehicleEnd::front : VehicleEnd::rear]};
+		auto const reartrainlights{rearvehicle->physics->LitLights()[rearvehicledirection * cabmodifier >= 0 ? VehicleEnd::rear : VehicleEnd::front]};
 		dict->insert("lights_train_front", fronttrainlights);
 		dict->insert("lights_train_rear", reartrainlights);
 	}
 	else
 	{
 		// fallback, in the unlikely case we lose the controller
-		dict->insert("lights_train_front", occupied->iLights[VehicleEnd::front]);
-		dict->insert("lights_train_rear", occupied->iLights[VehicleEnd::rear]);
+		dict->insert("lights_train_front", occupied->LitLights()[VehicleEnd::front]);
+		dict->insert("lights_train_rear", occupied->LitLights()[VehicleEnd::rear]);
 	}
 	// reverser
 	dict->insert("direction", occupied->DirActive);

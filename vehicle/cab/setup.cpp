@@ -1007,19 +1007,19 @@ void TTrain::set_cab_controls(int const Cab)
 
 	auto const vehicleend{cab_to_end(Cab)};
 
-	if ((occupied->iLights[vehicleend] & light::headlight_left) != 0)
+	if ((occupied->LitLights()[vehicleend] & light::headlight_left) != 0)
 	{
 		ggLeftLightButton.PutValue(1.f);
 	}
-	if ((occupied->iLights[vehicleend] & light::headlight_right) != 0)
+	if ((occupied->LitLights()[vehicleend] & light::headlight_right) != 0)
 	{
 		ggRightLightButton.PutValue(1.f);
 	}
-	if ((occupied->iLights[vehicleend] & light::headlight_upper) != 0)
+	if ((occupied->LitLights()[vehicleend] & light::headlight_upper) != 0)
 	{
 		ggUpperLightButton.PutValue(1.f);
 	}
-	if ((occupied->iLights[vehicleend] & light::redmarker_left) != 0)
+	if ((occupied->LitLights()[vehicleend] & light::redmarker_left) != 0)
 	{
 		if (ggLeftEndLightButton.SubModel != nullptr)
 		{
@@ -1030,7 +1030,7 @@ void TTrain::set_cab_controls(int const Cab)
 			ggLeftLightButton.PutValue(-1.f);
 		}
 	}
-	if ((occupied->iLights[vehicleend] & light::redmarker_right) != 0)
+	if ((occupied->LitLights()[vehicleend] & light::redmarker_right) != 0)
 	{
 		if (ggRightEndLightButton.SubModel != nullptr)
 		{

@@ -789,7 +789,7 @@ void physics::Vehicle::CompressorCheck(double dt)
 	}
 	if (step.vented)
 	{
-		SetFlag(SoundFlag, sound::relay | sound::loud);
+		SetFlag(soundFlag, sound::relay | sound::loud);
 	}
 	// a compressor not driven by the engine doesn't draw power (some 5 A) from the high- or low voltage circuit yet
 }

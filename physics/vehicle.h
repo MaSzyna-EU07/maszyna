@@ -862,7 +862,8 @@ class Vehicle
 		load_attributes(std::string const &Name, float const Offsetmin) : name(Name), offset_min(Offsetmin) {}
 	};
 	std::vector<load_attributes> LoadAttributes;
-	float MaxLoad = 0.f; /*masa w T lub ilosc w sztukach - ladownosc*/
+	float const &MaxLoad() const { return maxLoad; } /*masa w T lub ilosc w sztukach - ladownosc*/
+	void SetMaxLoad(float const Value) { maxLoad = Value; }
 	double OverLoadFactor = 0.0; /*ile razy moze byc przekroczona ladownosc*/
 	float LoadSpeed = 0.f;
 	float UnLoadSpeed = 0.f; /*szybkosc na- i rozladunku jednostki/s*/
@@ -905,8 +906,13 @@ class Vehicle
 	// (vehicle_table::update_coupler_physics()); with couplerphysics all in eu07.ini every vehicle is covered
 	bool CouplerPhysics{false};
 	ByEnd<neighbour_data> Neighbours; // potential collision sources
-	bool EventFlag = false; /*!o true jesli cos nietypowego sie wydarzy*/
-	int SoundFlag = 0; /*!o patrz stale sound_ */
+	// something out of the ordinary happened (the line breaker knocked out, a derailment), for the sounds to follow up
+	bool EventFlag() const { return eventFlag; }
+	void RaiseEventFlag() { eventFlag = true; }
+	void ClearEventFlag() { eventFlag = false; }
+	// the events of the step the sounds are to follow up (sound::), cleared once they did
+	int SoundFlag() const { return soundFlag; }
+	void ClearSoundFlags() { soundFlag = 0; }
 	int AIFlag{0}; // HACK: events of interest for consist owner
 	double DistCounter = 0.0; /*! licznik kilometrow */
 	// the criteria of derailment (physics.derailment new), and the distance travelled since they were checked [m]
@@ -1073,11 +1079,27 @@ class Vehicle
 	double eAngle = M_PI * 0.5;
 
 	/*-dla wagonow*/
-	float LoadAmount = 0.f; /*masa w T lub ilosc w sztukach - zaladowane*/
+	float const &LoadAmount() const { return loadAmount; } /*masa w T lub ilosc w sztukach - zaladowane*/
+	void SetLoadAmount(float const Value) { loadAmount = Value; }
 	load_attributes LoadType;
 	std::string LoadQuantity; // jednostki miary
-	int LoadStatus = 0; //+1=trwa rozladunek,+2=trwa zaladunek,+4=zakończono,0=zaktualizowany model
-	bool LoadTypeChange{false}; // indicates load type was changed
+	// the exchange of the load: +1 unloading, +2 loading, +4 finished, 0 the model of the load updated
+	int LoadStatus() const { return loadStatus; }
+	// a step of the exchange: so much taken out, or put in up to the capacity, and the mass with it
+	void UnloadStep(float Amount);
+	void LoadStep(float Amount);
+	void FinishLoadExchange() { loadStatus = 4; }
+	// the end of the exchange seen to, the model of the load updated
+	void AcknowledgeLoadExchange() { loadStatus &= 1 | 2; }
+	void SetLoadStatusForTest(int const Value) { loadStatus = Value; }
+	// the kind of the load changed, for the model of the load to follow; true once, until changed again
+	bool LoadTypeChange() const { return loadTypeChange; }
+	bool TakeLoadTypeChange()
+	{
+		auto const changed{loadTypeChange};
+		loadTypeChange = false;
+		return changed;
+	}
 	double LastLoadChangeTime = 0.0; // raz (roz)ładowania
 #ifdef EU07_USEOLDDOORCODE
 	bool DoorBlocked = false; // Czy jest blokada drzwi
@@ -1109,7 +1131,9 @@ class Vehicle
 	double TotalMassxg = 0.0; /*TotalMass*g*/
 
 	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać
-	ByEnd<int> iLights; // bity zapalonych świateł tutaj, żeby dało się liczyć pobór prądu
+	// the lights switched on at each end (light::), from which the current they draw is counted
+	ByEnd<int> const &LitLights() const { return litLights; }
+	void SetLitLights(VehicleEnd const End, int const Lights) { litLights[End] = Lights; }
 
 	// Status nowszego hebelka od przyciemniania swiatel/swiatel dlugich
 	// 0 - swiatla wylaczone (opcja dziala tylko gdy w fiz zdefiniowano OffState w sekcji Switches; w przeciwnym wypadku pstryk startuje z wartoscia == 1
@@ -1793,6 +1817,13 @@ class Vehicle
 
   private:
 	// the switches and the controllers the cab, the AI and the scenery change only through the operations above
+	float maxLoad = 0.f;
+	bool eventFlag = false;
+	int soundFlag = 0;
+	float loadAmount = 0.f;
+	int loadStatus = 0;
+	bool loadTypeChange{false};
+	ByEnd<int> litLights;
 	bool signalling = false;
 	bool radio = false;
 	bool radioFuse = true;

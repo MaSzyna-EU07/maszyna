@@ -103,7 +103,7 @@ void TDynamicObject::RenderSounds() {
     renderPhysicsEventSounds();
     renderCouplerSounds();
 
-    physics->SoundFlag = 0;
+    physics->ClearSoundFlags();
     // McZapkie! - koniec obslugi dzwiekow z physics.pas
 
     renderDerailmentSounds();
@@ -468,13 +468,13 @@ void TDynamicObject::renderSpringBrakeSounds() {
 void TDynamicObject::renderLoadExchangeSounds() {
 
     // load exchange
-    if( physics->LoadStatus & 1 ) {
+    if( physics->LoadStatus() & 1 ) {
         m_exchangesounds.unloading.play( sound_flags::exclusive );
     }
     else {
         m_exchangesounds.unloading.stop();
     }
-    if( physics->LoadStatus & 2 ) {
+    if( physics->LoadStatus() & 2 ) {
         m_exchangesounds.loading.play( sound_flags::exclusive );
     }
     else {
@@ -830,16 +830,16 @@ void TDynamicObject::renderStartJoltSound() {
 void TDynamicObject::renderPhysicsEventSounds() {
 
     // pneumatic relay
-    if( TestFlag( physics->SoundFlag, sound::pneumatic ) ) {
+    if( TestFlag( physics->SoundFlag(), sound::pneumatic ) ) {
         dsbPneumaticRelay
             .gain(
-                true == TestFlag( physics->SoundFlag, sound::loud ) ?
+                true == TestFlag( physics->SoundFlag(), sound::loud ) ?
                     1.0f :
                     0.8f )
             .play();
     }
     // door permit
-    if( TestFlag( physics->SoundFlag, sound::doorpermit ) ) {
+    if( TestFlag( physics->SoundFlag(), sound::doorpermit ) ) {
         // NOTE: current implementation doesn't discern between permit for left/right side,
         // which may be undesired in weird setups with doors only on one side
         // TBD, TODO: rework into dedicated sound event flag for each door location instance?
@@ -983,13 +983,13 @@ void TDynamicObject::renderDerailmentSounds() {
     }
 
 // special events
-    if( physics->EventFlag ) {
+    if( physics->EventFlag() ) {
         // McZapkie: w razie wykolejenia
         if( true == physics->DamageFlag.HasAll(VehicleDamage::derailed) ) {
             rsDerailment.play( sound_flags::exclusive );
         }
 
-        physics->EventFlag = false;
+        physics->ClearEventFlag();
     }
 }
 
@@ -1561,7 +1561,7 @@ void
 TDynamicObject::powertrain_sounds::renderRelaySounds( physics::Vehicle const &Vehicle ) {
 
     // relay sounds
-    auto const soundflags { Vehicle.SoundFlag };
+    auto const soundflags { Vehicle.SoundFlag() };
     if( TestFlag( soundflags, sound::relay ) ) {
         // przekaznik - gdy bezpiecznik, automatyczny rozruch itp
         if( true == TestFlag( soundflags, sound::shuntfield ) ) {

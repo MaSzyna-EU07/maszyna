@@ -69,8 +69,8 @@ std::vector<test::channel> state() {
 	    {"BrakeDelayFlag", [](auto const &M) { return M.brakes.delaySetting; }},
 	    {"SandDose", [](auto const &M) { return flag(M.SandDose); }},
 	    {"CabSignal", [](auto const &M) { return flag(M.SecuritySystem.is_cabsignal_blinking()); }},
-	    {"LoadAmount", [](auto const &M) { return M.LoadAmount; }},
-	    {"LoadStatus", [](auto const &M) { return M.LoadStatus; }},
+	    {"LoadAmount", [](auto const &M) { return M.LoadAmount(); }},
+	    {"LoadStatus", [](auto const &M) { return M.LoadStatus(); }},
 	    {"SpeedCtrlValue", [](auto const &M) { return M.SpeedCtrlValue; }},
 	    {"SpeedCtrlParking", [](auto const &M) { return flag(M.SpeedCtrlUnit.Parking); }},
 	    {"SpringBrakeActivate", [](auto const &M) { return flag(M.brakes.spring.activate); }},
@@ -508,7 +508,7 @@ TEST_CASE("commands: don't pass a coupling without the control cable") {
 
 TEST_CASE("commands: a wagon loaded and unloaded by commands, which repeat until done") {
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
-	REQUIRE(wagon->MaxLoad > 0);
+	REQUIRE(wagon->MaxLoad() > 0);
 	test::trace trace{"commands/loading", state(), 100};
 	wagon.record(trace);
 
@@ -517,27 +517,27 @@ TEST_CASE("commands: a wagon loaded and unloaded by commands, which repeat until
 		trace.mark("load");
 		wagon->PutCommand("Load=Coal", 12, 0, wagon->Loc);
 		wagon.run(30.0);
-		CHECK(wagon->LoadAmount == doctest::Approx(12.0).epsilon(0.1));
+		CHECK(wagon->LoadAmount() == doctest::Approx(12.0).epsilon(0.1));
 		CHECK(wagon->LoadType.name == "coal");
 		CHECK(wagon->CommandIn.Command == VehicleCommand::none);
 
 		trace.mark("unload");
 		wagon->PutCommand("UnLoad=Coal", 20, 0, wagon->Loc);
 		wagon.run(200.0);
-		CHECK(wagon->LoadAmount == doctest::Approx(0.0));
+		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
 		CHECK(wagon->LoadType.name.empty());
 		trace.check();
 	}
 	SUBCASE("a load the wagon doesn't take stays a command, not done") {
 		wagon->PutCommand("Load=passengers", 12, 0, wagon->Loc);
 		wagon.run(10.0);
-		CHECK(wagon->LoadAmount == doctest::Approx(0.0));
+		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
 		CHECK_FALSE(wagon->CommandIn.Command == VehicleCommand::none);
 	}
 	SUBCASE("away from the place of the command nothing is loaded") {
 		wagon->PutCommand("Load=Coal", 12, 5.0, TLocation{100.0, 0.0, 0.0});
 		wagon.run(10.0);
-		CHECK(wagon->LoadAmount == doctest::Approx(0.0));
+		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
 		CHECK(wagon->LastLoadChangeTime == doctest::Approx(0.0));
 	}
 	SUBCASE("unloading an empty wagon isn't done either") {

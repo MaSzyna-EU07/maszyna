@@ -112,7 +112,7 @@ std::uint16_t outward_lights(TDynamicObject const *Vehicle, bool const Head) {
 	if (Vehicle == nullptr || Vehicle->physics == nullptr)
 		return 0;
 	auto const along{Vehicle->iDirection > 0};
-	return static_cast<std::uint16_t>(Vehicle->physics->iLights[Head == along ? VehicleEnd::front : VehicleEnd::rear]);
+	return static_cast<std::uint16_t>(Vehicle->physics->LitLights()[Head == along ? VehicleEnd::front : VehicleEnd::rear]);
 }
 
 // the lamps the vehicle has at that end: the driver checks a pattern against those of it there are

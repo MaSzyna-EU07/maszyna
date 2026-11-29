@@ -176,7 +176,7 @@ bool TDynamicObject::Update(double dt, double dt1)
 		physics->InactiveCabPantsCheck = false;
 	}
 
-    if( physics->LoadStatus ) {
+    if( physics->LoadStatus() ) {
         LoadUpdate(); // zmiana modelu ładunku
     }
     update_exchange( dt );
@@ -356,7 +356,7 @@ void TDynamicObject::switchOffMainsWithoutBattery()
             if( physics->MainSwitch( false, physics->TrainType == train_type::emu ? range_t::unit : range_t::local ) ) {
                 // wyłączyć zasilanie
                 // NOTE: we turn off entire EMU, but only the affected unit for other multi-unit consists
-                physics->EventFlag = true;
+                physics->RaiseEventFlag();
                 // drop pantographs
                 // NOTE: this isn't universal behaviour
                 // TODO: have this dependant on .fiz-driven flag

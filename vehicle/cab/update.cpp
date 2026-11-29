@@ -966,16 +966,16 @@ void TTrain::updateTrainLamps()
 	btLampkaSpringBrakeInactive.Turn(!occupied->brakes.spring.isActive);
 	// light indicators
 	// NOTE: sides are hardcoded to deal with setups where single cab is equipped with all indicators
-	btLampkaUpperLight.Turn((occupied->iLights[VehicleEnd::front] & light::headlight_upper) != 0);
-	btLampkaLeftLight.Turn((occupied->iLights[VehicleEnd::front] & light::headlight_left) != 0);
-	btLampkaRightLight.Turn((occupied->iLights[VehicleEnd::front] & light::headlight_right) != 0);
-	btLampkaLeftEndLight.Turn((occupied->iLights[VehicleEnd::front] & light::redmarker_left) != 0);
-	btLampkaRightEndLight.Turn((occupied->iLights[VehicleEnd::front] & light::redmarker_right) != 0);
-	btLampkaRearUpperLight.Turn((occupied->iLights[VehicleEnd::rear] & light::headlight_upper) != 0);
-	btLampkaRearLeftLight.Turn((occupied->iLights[VehicleEnd::rear] & light::headlight_left) != 0);
-	btLampkaRearRightLight.Turn((occupied->iLights[VehicleEnd::rear] & light::headlight_right) != 0);
-	btLampkaRearLeftEndLight.Turn((occupied->iLights[VehicleEnd::rear] & light::redmarker_left) != 0);
-	btLampkaRearRightEndLight.Turn((occupied->iLights[VehicleEnd::rear] & light::redmarker_right) != 0);
+	btLampkaUpperLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::headlight_upper) != 0);
+	btLampkaLeftLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::headlight_left) != 0);
+	btLampkaRightLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::headlight_right) != 0);
+	btLampkaLeftEndLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::redmarker_left) != 0);
+	btLampkaRightEndLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::redmarker_right) != 0);
+	btLampkaRearUpperLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::headlight_upper) != 0);
+	btLampkaRearLeftLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::headlight_left) != 0);
+	btLampkaRearRightLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::headlight_right) != 0);
+	btLampkaRearLeftEndLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::redmarker_left) != 0);
+	btLampkaRearRightEndLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::redmarker_right) != 0);
 	// others
 	btLampkaMalfunction.Turn(controlled->diesel.heat.PA);
 	// overheat indicator lamps
@@ -1389,7 +1389,7 @@ void TTrain::updateHeatingAndInstrumentLights()
 	                       InstrumentLightType == 4 ? occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable() :
 	                                                  false)};
 	InstrumentLightActive = InstrumentLightType == 3 ? true : // TODO: link the light state with the state of the master key
-	                            InstrumentLightType == 4 ? occupied->iLights[VehicleEnd::front] != 0 || occupied->iLights[VehicleEnd::rear] != 0 :
+	                            InstrumentLightType == 4 ? occupied->LitLights()[VehicleEnd::front] != 0 || occupied->LitLights()[VehicleEnd::rear] != 0 :
 	                                                       InstrumentLightActive;
 	btInstrumentLight.Turn(InstrumentLightActive && lightpower);
 	btDashboardLight.Turn(DashboardLightActive && lightpower);

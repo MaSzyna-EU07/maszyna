@@ -249,12 +249,12 @@ void physics::Vehicle::MotorFailuresCheck(double const n)
 	if (MotorCurrent > 0)
 	{
 		if (FuzzyLogic(abs(n), nmax * 1.1, p_elengproblem) && MainSwitch(false))
-			EventFlag = true; /*zbyt duze obroty - wywalanie wskutek ognia okreznego*/
+			eventFlag = true; /*zbyt duze obroty - wywalanie wskutek ognia okreznego*/
 		if (DamageFlag.HasAll(VehicleDamage::engine) && FuzzyLogic(MotorCurrent, (double)ImaxLo / 10.0, p_elengproblem) && MainSwitch(false))
-			EventFlag = true; /*uszkodzony silnik (uplywy)*/
+			eventFlag = true; /*uszkodzony silnik (uplywy)*/
 		/*       or FuzzyLogic(Abs(U/Mn),2*NominalVoltage,1)) then */ /*poprawic potem*/
 		if ((FuzzyLogic(abs(Im), Imax * 2, p_elengproblem) || FuzzyLogic(abs(n), nmax * 1.11, p_elengproblem)) && DamageFlag.Set(VehicleDamage::engine))
-			EventFlag = true;
+			eventFlag = true;
 		/*! dorobic grzanie oporow rozruchowych i silnika*/
 	}
 }
@@ -856,7 +856,7 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 
 	if (scndCtrlPos != shuntfieldstate)
 	{
-		SetFlag(SoundFlag, sound::relay | sound::shuntfield);
+		SetFlag(soundFlag, sound::relay | sound::shuntfield);
 	}
 }
 
@@ -1428,8 +1428,8 @@ void physics::Vehicle::FuseOff(void)
 	if (!FuseFlag)
 	{
 		FuseFlag = true;
-		EventFlag = true;
-		SetFlag(SoundFlag, sound::relay | sound::loud);
+		eventFlag = true;
+		SetFlag(soundFlag, sound::relay | sound::loud);
 	}
 }
 
@@ -1490,7 +1490,7 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 
 	if (reset)
 	{
-		SetFlag(SoundFlag, sound::relay | sound::loud);
+		SetFlag(soundFlag, sound::relay | sound::loud);
 	}
 
 	if (Notify != range_t::local)
@@ -1520,9 +1520,9 @@ double physics::Vehicle::v2n(void)
 	if (SlippingWheels) // nie ma zwiazku z predkoscia liniowa V
 	{ // McZapkie-221103: uszkodzenia kol podczas poslizgu
 		if (deltan > dmgn && FuzzyLogic(deltan, dmgn, p_slippdmg) && DamageFlag.Set(VehicleDamage::wheelWear)) // podkucie
-			EventFlag = true;
+			eventFlag = true;
 		if (deltan < -dmgn && FuzzyLogic(-deltan, dmgn, p_slippdmg) && DamageFlag.Set(VehicleDamage::thinWheel)) // wycieranie sie obreczy
-			EventFlag = true;
+			eventFlag = true;
 		n = nrot; // predkosc obrotowa nie zalezy od predkosci liniowej
 	}
 	return n;

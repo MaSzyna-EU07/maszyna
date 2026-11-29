@@ -507,7 +507,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             {
                 auto const indexstart { 0 };
                 auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-                physics->MaxLoad = std::atoi( ActPar.substr( indexstart, indexend ).c_str() );
+                physics->SetMaxLoad(std::atoi( ActPar.substr( indexstart, indexend ).c_str() ));
                 ActPar.erase( 0, indexend );
             }
             while( false == ActPar.empty() ) {

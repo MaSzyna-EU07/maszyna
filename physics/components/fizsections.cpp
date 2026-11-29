@@ -131,7 +131,7 @@ void physics::Vehicle::LoadFIZ_Load(std::string const &line)
 		LoadAttributes.emplace_back(ToLower(load), minoffset);
 	}
 
-	extract_value(MaxLoad, "MaxLoad", line, "");
+	extract_value(maxLoad, "MaxLoad", line, "");
 	extract_value(LoadQuantity, "LoadQ", line, "");
 	extract_value(OverLoadFactor, "OverLoadFactor", line, "");
 	extract_value(LoadSpeed, "LoadSpeed", line, "");

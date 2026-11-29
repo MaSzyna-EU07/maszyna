@@ -102,7 +102,7 @@ void physics::Vehicle::UpdateBatteryVoltage(double dt)
 		auto const converteractive{lowVoltage.Is110vAvailable() || (EngineType == DieselElectric && true == lineBreaker.IsClosed()) || (EngineType == DieselEngine && true == lineBreaker.IsClosed())};
 
 		if (lowVoltage.DrainBattery(BatteryDrain(dt, converteractive)) && MainSwitch(false) && EngineType != DieselEngine && EngineType != WheelsDriven)
-			EventFlag = true; // wywalanie szybkiego z powodu zbyt niskiego napiecia
+			eventFlag = true; // wywalanie szybkiego z powodu zbyt niskiego napiecia
 	}
 	else
 	{
@@ -149,11 +149,11 @@ double physics::Vehicle::BatteryDrainCharged(double dt, bool const converteracti
 		sn3 = dt * 0.05;
 	else
 		sn3 = 0;
-	if (iLights[0] & 63) // 64=blachy, nie ciągną prądu //rozpisać na poszczególne żarówki...
+	if (litLights[0] & 63) // 64=blachy, nie ciągną prądu //rozpisać na poszczególne żarówki...
 		sn4 = dt * 0.003;
 	else
 		sn4 = 0;
-	if (iLights[1] & 63) // 64=blachy, nie ciągną prądu
+	if (litLights[1] & 63) // 64=blachy, nie ciągną prądu
 		sn5 = dt * 0.001;
 	else
 		sn5 = 0;
@@ -180,11 +180,11 @@ double physics::Vehicle::BatteryDrainLow(double dt, bool const converteractive) 
 		sn3 = dt * 0.001;
 	else
 		sn3 = 0;
-	if (iLights[0] & 63) // 64=blachy, nie ciągną prądu
+	if (litLights[0] & 63) // 64=blachy, nie ciągną prądu
 		sn4 = dt * 0.0030;
 	else
 		sn4 = 0;
-	if (iLights[1] & 63) // 64=blachy, nie ciągną prądu
+	if (litLights[1] & 63) // 64=blachy, nie ciągną prądu
 		sn5 = dt * 0.0010;
 	else
 		sn5 = 0;

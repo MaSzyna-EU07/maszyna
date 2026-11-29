@@ -76,13 +76,13 @@ bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amoun
 	if (Loadname.empty())
 	{
 		// empty the vehicle if requested
-		LoadTypeChange = LoadType.name != Loadname;
+		loadTypeChange = LoadType.name != Loadname;
 		LoadType = load_attributes();
-		LoadAmount = 0.f;
+		loadAmount = 0.f;
 		return true;
 	}
 	// can't mix load types, at least for the time being
-	if (LoadAmount > 0 && LoadType.name != Loadname)
+	if (loadAmount > 0 && LoadType.name != Loadname)
 	{
 		return false;
 	}
@@ -93,11 +93,27 @@ bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amoun
 		// didn't find matching load configuration, this type is unsupported
 		return false;
 	}
-	LoadTypeChange = LoadType.name != Loadname;
+	loadTypeChange = LoadType.name != Loadname;
 	LoadType = *loadattributes;
-	LoadAmount = safe_clamp(Amount, 0.f, MaxLoad);
+	loadAmount = safe_clamp(Amount, 0.f, maxLoad);
 	ComputeMass();
 	return true;
+}
+
+// a step of the exchange of the load: so much taken out, the mass with it
+void physics::Vehicle::UnloadStep(float const Amount)
+{
+	loadStatus = 1;
+	loadAmount = std::max(0.f, loadAmount - Amount);
+	ComputeMass();
+}
+
+// a step of the exchange of the load: so much put in, up to the capacity, the mass with it
+void physics::Vehicle::LoadStep(float const Amount)
+{
+	loadStatus = 2;
+	loadAmount = std::min(maxLoad, loadAmount + Amount); // std::max not strictly needed but, eh
+	ComputeMass();
 }
 
 // *************************************************************************************************
@@ -110,39 +126,39 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 	if (LSpeed == 0.0)
 	{
 		// zerowa prędkość zmiany, to koniec
-		LoadStatus = 4;
+		loadStatus = 4;
 		return true;
 	}
 
 	if (Loadname.empty())
 	{
-		return LoadStatus >= 4;
+		return loadStatus >= 4;
 	}
 	if (Loadname != LoadType.name)
 	{
-		return LoadStatus >= 4;
+		return loadStatus >= 4;
 	}
 
 	// test zakończenia załadunku/rozładunku
 	// load exchange speed is reduced if the wagon is overloaded
-	auto const loadchange{static_cast<float>(std::abs(LSpeed * LastLoadChangeTime) * (LoadAmount > MaxLoad ? 0.5 : 1.0))};
+	auto const loadchange{static_cast<float>(std::abs(LSpeed * LastLoadChangeTime) * (loadAmount > maxLoad ? 0.5 : 1.0))};
 
 	if (LSpeed < 0)
 	{
 		// gdy rozładunek
-		LoadStatus = 2; // trwa rozładunek (włączenie naliczania czasu)
+		loadStatus = 2; // trwa rozładunek (włączenie naliczania czasu)
 		if (loadchange > 0) // jeśli coś przeładowano
 		{
 			LastLoadChangeTime = 0; // naliczony czas został zużyty
-			LoadAmount -= loadchange; // zmniejszenie ilości ładunku
+			loadAmount -= loadchange; // zmniejszenie ilości ładunku
 			CommandIn.Value1 -= loadchange; // zmniejszenie ilości do rozładowania
-			if (LoadAmount <= 0 || CommandIn.Value1 <= 0)
+			if (loadAmount <= 0 || CommandIn.Value1 <= 0)
 			{
 				// pusto lub rozładowano żądaną ilość
-				LoadStatus = 4; // skończony rozładunek
-				LoadAmount = safe_clamp(LoadAmount, 0.f, MaxLoad); // ładunek nie może być ujemny
+				loadStatus = 4; // skończony rozładunek
+				loadAmount = safe_clamp(loadAmount, 0.f, maxLoad); // ładunek nie może być ujemny
 			}
-			if (LoadAmount == 0.f)
+			if (loadAmount == 0.f)
 			{
 				AssignLoad(""); // jak nic nie ma, to nie ma też nazwy
 			}
@@ -152,22 +168,22 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 	else if (LSpeed > 0)
 	{
 		// gdy załadunek
-		LoadStatus = 1; // trwa załadunek (włączenie naliczania czasu)
+		loadStatus = 1; // trwa załadunek (włączenie naliczania czasu)
 		if (loadchange > 0) // jeśli coś przeładowano
 		{
 			LastLoadChangeTime = 0; // naliczony czas został zużyty
-			LoadAmount += loadchange; // zwiększenie ładunku
+			loadAmount += loadchange; // zwiększenie ładunku
 			CommandIn.Value1 -= loadchange;
-			if (LoadAmount >= MaxLoad * (1.0 + OverLoadFactor) || CommandIn.Value1 <= 0)
+			if (loadAmount >= maxLoad * (1.0 + OverLoadFactor) || CommandIn.Value1 <= 0)
 			{
-				LoadStatus = 4; // skończony załadunek
-				LoadAmount = std::min<float>(static_cast<float>(MaxLoad * (1.0 + OverLoadFactor)), LoadAmount);
+				loadStatus = 4; // skończony załadunek
+				loadAmount = std::min<float>(static_cast<float>(maxLoad * (1.0 + OverLoadFactor)), loadAmount);
 			}
 			ComputeMass();
 		}
 	}
 
-	return LoadStatus >= 4;
+	return loadStatus >= 4;
 }
 
 bool physics::Vehicle::ChangeDoorPermitPreset(int const Change, range_t const Notify)
@@ -231,7 +247,7 @@ void physics::Vehicle::PermitDoors_(VehicleSide const Door, bool const State)
 
 	if (State && State != Doors.instances[Door].open_permit)
 	{
-		SetFlag(SoundFlag, sound::doorpermit);
+		SetFlag(soundFlag, sound::doorpermit);
 	}
 	Doors.instances[Door].open_permit = State;
 }
@@ -392,7 +408,7 @@ void physics::Vehicle::update_doors(double const Deltatime)
 	inputs.velocity = Vel;
 	inputs.powered = doors_powered();
 	inputs.multipleUnit = is_multiple_unit();
-	inputs.exchangingLoad = (LoadStatus & (2 | 1)) != 0;
+	inputs.exchangingLoad = (loadStatus & (2 | 1)) != 0;
 	Doors.Update(inputs, Deltatime);
 }
 

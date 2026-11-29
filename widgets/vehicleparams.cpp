@@ -80,17 +80,17 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 		if (physics.WarningSignal())
 			draw_infobutton(STR_C("horn"), ImVec2(361, 11));
 
-		if (physics.iLights[VehicleEnd::front] & light::redmarker_left)
+		if (physics.LitLights()[VehicleEnd::front] & light::redmarker_left)
 			draw_infobutton("o", ImVec2(490, 71), ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
-		else if (physics.iLights[VehicleEnd::front] & light::headlight_left)
+		else if (physics.LitLights()[VehicleEnd::front] & light::headlight_left)
 			draw_infobutton("O", ImVec2(490, 71), ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 
-		if (physics.iLights[VehicleEnd::front] & light::redmarker_right)
+		if (physics.LitLights()[VehicleEnd::front] & light::redmarker_right)
 			draw_infobutton("o", ImVec2(443, 71), ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
-		else if (physics.iLights[VehicleEnd::front] & light::headlight_right)
+		else if (physics.LitLights()[VehicleEnd::front] & light::headlight_right)
 			draw_infobutton("O", ImVec2(443, 71), ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 
-		if (physics.iLights[VehicleEnd::front] & light::headlight_upper)
+		if (physics.LitLights()[VehicleEnd::front] & light::headlight_upper)
 			draw_infobutton("O", ImVec2(467, 18), ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
 	}
 	ImGui::EndChild();

@@ -802,7 +802,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
 	    STR_C("Name: %s%s\nLoad: %.0f %s\nStatus: %s%s\nCouplers:\n front: %s\n rear:  %s"),
         physics.Name.c_str(),
         std::string( isowned ? STR(", owned by: ") + vehicle.ctOwner->OwnerName() : "" ).c_str(),
-        physics.LoadAmount,
+        physics.LoadAmount(),
         physics.LoadType.name.c_str(),
         physics.EngineDescription( 0 ).c_str(),
         // TODO: put wheel flat reporting in the enginedescription()

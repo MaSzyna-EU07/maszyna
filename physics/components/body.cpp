@@ -73,8 +73,8 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 	WriteLog("init default physic values for " + NameInit + ", [" + TypeNameInit + "]");
 
 	// BrakeLevelSet(-2); //Pascal ustawia na 0, przestawimy na odcięcie (CHK jest jeszcze nie wczytane!)
-	iLights[0] = 0;
-	iLights[1] = 0; // światła zgaszone
+	litLights[0] = 0;
+	litLights[1] = 0; // światła zgaszone
 
 	// inicjalizacja stalych
 	for (auto &scheme : RList)
@@ -410,7 +410,7 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 {
 
 	// sprawdzanie i ewentualnie wykonywanie->kasowanie poleceń
-	if (LoadStatus > 0) // czas doliczamy tylko jeśli trwa (roz)ładowanie
+	if (loadStatus > 0) // czas doliczamy tylko jeśli trwa (roz)ładowanie
 		LastLoadChangeTime += Deltatime; // czas (roz)ładunku
 
 	RunInternalCommand();
@@ -457,7 +457,7 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 	// automatyczny rozruch, silnik spalinowy
 	if (Drive().UpdateEngine(*this, Deltatime))
 	{
-		SetFlag(SoundFlag, sound::relay);
+		SetFlag(soundFlag, sound::relay);
 	}
 
 	// TODO: gather and move current calculations to dedicated method
@@ -747,7 +747,7 @@ void physics::Vehicle::ComputeMass()
 	// Ra: na razie tak, ale nie wszędzie masy wirujące się wliczają
 	TotalMass = Mass + Mred;
 
-	if (LoadAmount == 0)
+	if (loadAmount == 0)
 	{
 		return;
 	}
@@ -765,7 +765,7 @@ void physics::Vehicle::ComputeMass()
 		loadtypeunitweight = lookup != simulation::Weights.end() ? lookup->second : 1000.f; // legacy default unit weight value
 	}
 
-	TotalMass += LoadAmount * loadtypeunitweight;
+	TotalMass += loadAmount * loadtypeunitweight;
 }
 
 // *************************************************************************************************

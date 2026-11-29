@@ -734,16 +734,16 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 	{
 		OK = false; // będzie powtarzane aż się załaduje
 		if (Vel < 0.1 // tolerance margin for small vehicle movements in the consist
-		    && MaxLoad > 0 && LoadAmount < MaxLoad * (1.0 + OverLoadFactor) && Distance(Loc, CommandIn.Location, Dim, Dim) < (CValue2 > 1.0 ? CValue2 : 10.0))
+		    && maxLoad > 0 && loadAmount < maxLoad * (1.0 + OverLoadFactor) && Distance(Loc, CommandIn.Location, Dim, Dim) < (CValue2 > 1.0 ? CValue2 : 10.0))
 		{ // ten peron/rampa
 
 			auto const loadname{ToLower(std::string{Argument})};
-			if (LoadAmount == 0.f)
+			if (loadAmount == 0.f)
 			{
 				AssignLoad(loadname);
 			}
 			OK = LoadingDone(LoadSpeed,
-			                 loadname); // zmienia LoadStatus
+			                 loadname); // zmienia loadStatus
 		}
 		else
 		{
@@ -755,7 +755,7 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 	{
 		OK = false; // będzie powtarzane aż się rozładuje
 		if (Vel < 0.1 // tolerance margin for small vehicle movements in the consist
-		    && LoadAmount > 0 // czy jest co rozladowac?
+		    && loadAmount > 0 // czy jest co rozladowac?
 		    && Distance(Loc, CommandIn.Location, Dim, Dim) < (CValue2 > 1.0 ? CValue2 : 10.0))
 		{ // ten peron
 			/*mozna to rozladowac*/

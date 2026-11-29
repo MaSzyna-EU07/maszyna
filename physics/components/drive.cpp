@@ -272,8 +272,11 @@ public:
 		    source.SourceType != TPowerSource::CurrentCollector || voltage <= source.CollectorParameters.MaxV || false == source.CollectorParameters.OVP);
 		// wywalanie szybkiego z powodu niewłaściwego napięcia
 		// (a line breaker closed ahead of the pantographs holds without voltage)
-		vehicle.EventFlag |= true == vehicle.lineBreaker.IsClosed() && ((false == vehicle.protection.UndervoltageHolds() && false == vehicle.lineBreaker.config.pantographsRequireIt) || false == vehicle.protection.OvervoltageHolds()) &&
-		                     vehicle.MainSwitch(false, vehicle.TrainType == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
+		if (true == vehicle.lineBreaker.IsClosed() && ((false == vehicle.protection.UndervoltageHolds() && false == vehicle.lineBreaker.config.pantographsRequireIt) || false == vehicle.protection.OvervoltageHolds()) &&
+		    vehicle.MainSwitch(false, vehicle.TrainType == train_type::emu ? range_t::unit : range_t::local)) // TODO: check whether we need to send this EMU-wide
+		{
+			vehicle.RaiseEventFlag();
+		}
 	}
 	bool UpdateEngine(physics::Vehicle &vehicle, double /*dt*/) const override
 	{

@@ -147,18 +147,18 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	if (brakes.loadSetting > 0)
 	{
 
-		if (LoadAmount < MaxLoad * 0.45)
+		if (loadAmount < maxLoad * 0.45)
 		{
 			IncBrakeMult();
 			IncBrakeMult();
 			DecBrakeMult(); // TODO: przeinesiono do physics.cpp
-			if (LoadAmount < MaxLoad * 0.35)
+			if (loadAmount < maxLoad * 0.35)
 				DecBrakeMult();
 		}
 		else
 		{
 			IncBrakeMult(); // TODO: przeinesiono do physics.cpp
-			if (LoadAmount >= MaxLoad * 0.55)
+			if (loadAmount >= maxLoad * 0.55)
 				IncBrakeMult();
 		}
 	}

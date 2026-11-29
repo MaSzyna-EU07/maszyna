@@ -199,7 +199,7 @@ void physics::Vehicle::damage_coupler(VehicleEnd const End)
 	} // HACK: don't break articulated couplings no matter what
 
 	if (DamageFlag.Set(VehicleDamage::coupling))
-		EventFlag = true;
+		eventFlag = true;
 
 	auto const hosetorn{thiscoupler.CouplingFlag.HasAll(Coupling::brakeHose)};
 	if (hosetorn)
@@ -248,7 +248,7 @@ collision::crush_curve physics::Vehicle::crush_curve_at(VehicleEnd const End) co
 
 double physics::Vehicle::buffer_height_at(VehicleEnd const End) const
 {
-	auto const loadshare{MaxLoad > 0.f ? LoadAmount / MaxLoad : 0.0};
+	auto const loadshare{maxLoad > 0.f ? loadAmount / maxLoad : 0.0};
 	return collision::buffer_height(Couplers[End].collision, collision_kind(), loadshare);
 }
 
@@ -264,7 +264,7 @@ void physics::Vehicle::derail_in_collision(DerailReason const Reason, std::strin
 	DerailAcceleration = 0.0;
 	DerailSide = 0;
 	CollisionDerail = Reason;
-	EventFlag = true;
+	eventFlag = true;
 	MainSwitch(false, range_t::local);
 	if (Vel < 5.0)
 	{
@@ -671,7 +671,7 @@ double physics::Vehicle::centre_of_gravity() const
 	auto const kind{EngineType == TEngineType::None ? derailment::vehicle_class::unpowered : derailment::vehicle_class::powered};
 	auto const empty{CentreOfGravity > 0.0 ? CentreOfGravity : derailment::default_centre_of_gravity(Dim.H, kind)};
 	auto const loadmass{TotalMass - Mass - Mred};
-	auto const loadshare{MaxLoad > 0.f ? LoadAmount / MaxLoad : 1.0};
+	auto const loadshare{maxLoad > 0.f ? loadAmount / maxLoad : 1.0};
 	return derailment::loaded_centre_of_gravity(empty, Mass, loadmass, loadshare, Floor, Dim.H);
 }
 
@@ -739,7 +739,7 @@ void physics::Vehicle::derail(derailment::verdict const &Verdict, derailment::ve
 	// out of the curve; a buckle bending the line against the curve more than the curve does throws it into the curve
 	DerailAcceleration = std::abs(Track.radius) > 1e-3 && derailment::line_curvature(Track) < 0.0 ? -Verdict.acceleration : Verdict.acceleration;
 	DerailSide = 0;
-	EventFlag = true;
+	eventFlag = true;
 	MainSwitch(false, range_t::local);
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
@@ -797,7 +797,7 @@ void physics::Vehicle::Derail(DerailReason const Reason)
 {
 	if (DamageFlag.Set(VehicleDamage::derailed))
 	{
-		EventFlag = true;
+		eventFlag = true;
 		MainSwitch(false, range_t::local);
 
 		auto const velocity{V};
@@ -861,7 +861,7 @@ void physics::Vehicle::pull_off(int const Side, double const Acceleration, std::
 	DerailCause = derail_motion::cause::pulled_off;
 	DerailAcceleration = Acceleration;
 	DerailSide = Side;
-	EventFlag = true;
+	eventFlag = true;
 	MainSwitch(false, range_t::local);
 	tear_brake_hoses(*this);
 	derailment_monitor.reset();
