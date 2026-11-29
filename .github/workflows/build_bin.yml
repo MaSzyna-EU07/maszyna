@@ -24,6 +24,80 @@ env:
 jobs:
 
   # ============================================================
+  # Whether the binaries are built at all
+  # ============================================================
+
+  # Every push to a branch of this repository runs this workflow, and a pull request from such a branch would run it
+  # once more for the same commit. The push run builds and publishes the download of the branch, so the pull request
+  # run of a branch of this repository builds nothing (the merge with the base is compiled by the Build and Coverage
+  # workflows); a pull request from a fork has no push run here and builds as before. A push that changes only
+  # documentation or the data of the scenario tests (which the binaries don't contain) builds nothing either: the
+  # download of the branch stays at its last build, of the same binaries. Pushes to staging and master and manual runs
+  # always build. The checks are job-level conditions, not `paths-ignore` or `branches-ignore` on the trigger: a skipped
+  # job counts as passed, a workflow that doesn't start would leave a required check pending for ever (none is
+  # required today). Anything this job can't decide builds.
+  changes:
+    name: Whether to build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - name: Decide from the event and the changed files
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          build() { echo "$1"; echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          case "$EVENT_NAME" in
+            pull_request)
+              if [ "$PR_HEAD_REPO" = "$REPO" ]; then
+                echo "A branch of this repository: its push run builds this commit."
+                echo "build=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              files="$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')" \
+                || build "The files of the pull request are not available, building." ;;
+            push)
+              case "$REF" in
+                refs/heads/staging|refs/heads/master) build "A push to staging or master, building." ;;
+              esac
+              # a new branch (before = zeros) against staging, then master; a later push against the commit before it
+              if [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+                bases="$BEFORE"
+              else
+                bases="staging master"
+              fi
+              files=""
+              for base in $bases; do
+                # the compare lists at most 300 files: more than that, or no list, builds
+                if out="$(gh api "repos/$REPO/compare/$base...$SHA" --jq 'if (.files | length) < 300 then (.files[] | .filename, (.previous_filename // empty)) else error("too many files") end')"; then
+                  files="$out"
+                  break
+                fi
+              done ;;
+            *) build "A manual run, building." ;;
+          esac
+          [ -n "$files" ] || build "The list of changed files is not available or empty, building."
+          # what the binaries don't contain: *.md, docs/, LICENSE and the scenario tests (cases and their runner)
+          # (not *.txt: CMakeLists.txt is code; tests/unit is built into the binaries' test run)
+          if printf '%s\n' "$files" | grep -Evq '(\.md$|^docs/|^LICENSE|^tests/scenarios/)'; then
+            build "Code changed, building."
+          fi
+          echo "Only documentation or scenario test data changed, the binaries are not built."
+          echo "build=false" >> "$GITHUB_OUTPUT"
+
+  # ============================================================
   # Windows / MSVC
   # ============================================================
 
@@ -37,6 +111,8 @@ jobs:
 
   windows:
     name: Windows x64 / MSVC / ${{ matrix.variant.name }}
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: windows-2022
     concurrency:
       group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
@@ -45,11 +121,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # a pull request from a branch of this repository builds the AVX2 variant only; the variant without AVX2
-        # (the same sources, one compiler switch) is built by the push of that branch, by the pushes to staging
-        # and master and by a manual run. a pull request from a fork has no push run here, so it builds both.
-        # so the "No AVX2" jobs of a pull request of this repository never run: don't make them a required check
-        variant: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && '[{"name":"AVX2","suffix":"avx2","cmake_flags":"-DENABLE_AVX2=ON"}]' || '[{"name":"AVX2","suffix":"avx2","cmake_flags":"-DENABLE_AVX2=ON"},{"name":"No AVX2","suffix":"noavx2","cmake_flags":"-DENABLE_AVX2=OFF"}]') }}
+        variant:
+          - name: "AVX2"
+            suffix: "avx2"
+            cmake_flags: "-DENABLE_AVX2=ON"
+          - name: "No AVX2"
+            suffix: "noavx2"
+            cmake_flags: "-DENABLE_AVX2=OFF"
 
     steps:
       - name: Checkout repository
@@ -204,6 +282,8 @@ jobs:
 
   linux:
     name: Linux x64 / GCC / ${{ matrix.variant.name }}
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
     # the key of a compiler cache saved here, one output per variant (a matrix job's outputs are shared by its legs):
     # the job linux-ccache-cleanup deletes the older ones, so this job needs no write access
@@ -218,11 +298,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # a pull request from a branch of this repository builds the AVX2 variant only; the variant without AVX2
-        # (the same sources, one compiler switch) is built by the push of that branch, by the pushes to staging
-        # and master and by a manual run. a pull request from a fork has no push run here, so it builds both.
-        # so the "No AVX2" jobs of a pull request of this repository never run: don't make them a required check
-        variant: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && '[{"name":"AVX2","suffix":"avx2","cmake_flags":"-DENABLE_AVX2=ON"}]' || '[{"name":"AVX2","suffix":"avx2","cmake_flags":"-DENABLE_AVX2=ON"},{"name":"No AVX2","suffix":"noavx2","cmake_flags":"-DENABLE_AVX2=OFF"}]') }}
+        variant:
+          - name: "AVX2"
+            suffix: "avx2"
+            cmake_flags: "-DENABLE_AVX2=ON"
+          - name: "No AVX2"
+            suffix: "noavx2"
+            cmake_flags: "-DENABLE_AVX2=OFF"
 
     steps:
       - name: Checkout repository
