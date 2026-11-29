@@ -16334,3 +16334,207 @@ msgstr "Nie udało się zapisać terenu: %s. Pliki sieci trakcyjnej są już zap
 
 msgid "Files of the terrain or of the catenary may be written already, the scenery files aren't: save again once it's fixed"
 msgstr "Pliki terenu lub sieci trakcyjnej mogą być już zapisane, pliki scenerii nie: zapisz ponownie po usunięciu przyczyny"
+
+msgid "The data of the component is cut short"
+msgstr "Dane komponentu są ucięte"
+
+msgid "Role"
+msgstr "Rola"
+
+msgid "End of the vehicle"
+msgstr "Koniec pojazdu"
+
+msgid "front"
+msgstr "przód"
+
+msgid "rear"
+msgstr "tył"
+
+msgid "Index"
+msgstr "Indeks"
+
+msgid "Position"
+msgstr "Położenie"
+
+msgid "hinge"
+msgstr "zawias"
+
+msgid "ball"
+msgstr "kulisty"
+
+msgid "slider"
+msgstr "przesuw"
+
+msgid "screw"
+msgstr "śruba"
+
+msgid "Limited"
+msgstr "Ograniczony"
+
+msgid "Axis"
+msgstr "Oś"
+
+msgid "Minimum"
+msgstr "Minimum"
+
+msgid "Maximum"
+msgstr "Maksimum"
+
+msgid "Rest"
+msgstr "Spoczynek"
+
+msgid "Pitch, m a turn"
+msgstr "Skok, m na obrót"
+
+msgid "Initial value"
+msgstr "Wartość początkowa"
+
+msgid "Bound to"
+msgstr "Powiązany z"
+
+msgid "joint"
+msgstr "joint"
+
+msgid "clip"
+msgstr "klip"
+
+msgid "variants"
+msgstr "warianty"
+
+msgid "light slot"
+msgstr "slot światła"
+
+msgid "Target (component or clip, -1 none)"
+msgstr "Cel (komponent albo klip, -1 brak)"
+
+msgid "Offset"
+msgstr "Przesunięcie"
+
+msgid "point"
+msgstr "punkt"
+
+msgid "spot"
+msgstr "reflektor"
+
+msgid "Lights itself"
+msgstr "Oświetla siebie"
+
+msgid "No shadows"
+msgstr "Bez cieni"
+
+msgid "Soft falloff"
+msgstr "Miękkie wygaszanie"
+
+msgid "Light only"
+msgstr "Tylko oświetlenie"
+
+msgid "Colour"
+msgstr "Kolor"
+
+msgid "Intensity"
+msgstr "Natężenie"
+
+msgid "Cosine of the cone"
+msgstr "Cosinus stożka"
+
+msgid "Cosine of the hotspot"
+msgstr "Cosinus plamy"
+
+msgid "Slot"
+msgstr "Slot"
+
+msgid "Initial state"
+msgstr "Stan początkowy"
+
+msgid "Colour (negative: of the sources)"
+msgstr "Kolor (ujemny: kolor źródeł)"
+
+msgid "smoke"
+msgstr "dym"
+
+msgid "steam"
+msgstr "para"
+
+msgid "sparks"
+msgstr "iskry"
+
+msgid "Direction"
+msgstr "Kierunek"
+
+msgid "Shape"
+msgstr "Kształt"
+
+msgid "box"
+msgstr "prostopadłościan"
+
+msgid "sphere"
+msgstr "kula"
+
+msgid "capsule"
+msgstr "kapsuła"
+
+msgid "Centre"
+msgstr "Środek"
+
+msgid "Half extents"
+msgstr "Połowy wymiarów"
+
+msgid "Model path"
+msgstr "Ścieżka modelu"
+
+msgid "{} bytes, not edited here"
+msgstr "{} B, nie edytowane tutaj"
+
+msgid "Binding {}"
+msgstr "Powiązanie {}"
+
+msgid "EU07M model"
+msgstr "Model EU07M"
+
+msgid "Nodes and their components"
+msgstr "Węzły i ich komponenty"
+
+msgid "{} nodes, {} components, {} clips, {} vertices"
+msgstr "węzły: {}, komponenty: {}, klipy: {}, wierzchołki: {}"
+
+msgid "Save the model"
+msgstr "Zapisz model"
+
+msgid "Read it again"
+msgstr "Wczytaj ponownie"
+
+msgid " [{} components]"
+msgstr " [komponenty: {}]"
+
+msgid "Components of the model"
+msgstr "Komponenty modelu"
+
+msgid "Animation clips"
+msgstr "Klipy animacji"
+
+msgid "Looped"
+msgstr "Zapętlony"
+
+msgid "Plays on its own"
+msgstr "Gra sam"
+
+msgid "Time, s"
+msgstr "Czas, s"
+
+msgid "Stop the clips"
+msgstr "Zatrzymaj klipy"
+
+msgid "Channels"
+msgstr "Kanały"
+
+msgid "The channels and the clips are tried on the instance; the model as the file had it when it was loaded"
+msgstr "Kanały i klipy są próbowane na egzemplarzu, w modelu takim, jaki plik miał przy wczytaniu"
+
+msgid "Not saved: {}"
+msgstr "Nie zapisano: {}"
+
+msgid "Not saved: the file can't be written"
+msgstr "Nie zapisano: nie można zapisać pliku"
+
+msgid "Saved. The game uses the change once it loads the model again"
+msgstr "Zapisano. Gra użyje zmiany, gdy wczyta model ponownie"

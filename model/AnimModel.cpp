@@ -802,7 +802,7 @@ void TAnimModel::light_parts_shown( int const Light, bool &Lit, bool &Dark ) con
     }
 }
 
-bool TAnimModel::play_clip( std::string_view const Name, float const Speed ) {
+bool TAnimModel::play_clip( std::string_view const Name, float const Speed, float const From ) {
 
     if( pModel == nullptr ) { return false; }
     auto const &clips { pModel->clips() };
@@ -810,7 +810,9 @@ bool TAnimModel::play_clip( std::string_view const Name, float const Speed ) {
     if( found == clips.end() ) { return false; }
     auto const index { static_cast<std::size_t>( std::distance( clips.begin(), found ) ) };
     std::erase_if( m_clips, [ index ]( clip_playing const &Playing ) { return Playing.clip == index; } );
-    m_clips.push_back( { index, Timer::GetTime(), Speed } );
+    // started as long before now as From takes at the pace
+    auto const pace { std::max( Speed, 1e-3f ) };
+    m_clips.push_back( { index, Timer::GetTime() - static_cast<double>( From / pace ), pace } );
     m_autoplaystarted = true;
     return true;
 }

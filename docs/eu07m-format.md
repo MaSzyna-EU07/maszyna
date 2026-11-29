@@ -284,6 +284,21 @@ With `modelformat eu07m` in `eu07.ini`, a model with an `.eu07m` file beside its
 - A node with `range_max_sq` 0 has no distance limit; before, such a node (of a model made anew, not converted from E3D) wasn't
   drawn at all.
 
+### In the editor
+
+Selecting a scenery model loaded from an `.eu07m` file opens the "EU07M model" window (`application/editoruimodel.cpp`):
+
+- the file, and the tree of the nodes with their transforms and the components aimed at each of them, then the components of the
+  model;
+- the fields of the common components to edit: `SOCK`, `JOIN`, `CHNL` with its bindings, `LGHT`, `LSLT`, `EMIT`, `COLL`, `MREF`;
+  the others are shown by their size. Strings are edited by their text;
+- the clips, with their flags to edit and a time to hold the instance at (the time stands still in the editor), and the channels of
+  the model, set on the instance with a slider, which tries them without changing the file;
+- "Save the model" checks the model and writes the file again (the store of the family is kept); the game uses the change once it
+  loads the model again. "Read it again" drops the changes.
+
+The geometry, the mapping and the materials aren't edited there; that is the work of the exporter.
+
 ### Animation clips
 
 A clip (`ACLP`) is a set of tracks (`ATRK`), each of which sets one part of the TRS of a node: translation, rotation or scale. The

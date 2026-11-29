@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/uilayer.h"
 #include "application/editoruipanels.h"
+#include "application/editoruimodel.h"
 
 namespace scene
 {
@@ -268,6 +269,7 @@ class editor_ui : public ui_layer
 	std::function<void()> m_bendoptions;
 	bool m_bendexpand{false};
 	scene::basic_node *m_node{nullptr}; // currently bound scene node, if any
+	eu07m_model_panel m_modelpanel; // the EU07M model of the selected instance, its components
 	bool m_track{false};
 	// windows of an unpinned dock, and the edge they're hidden at
 	struct autohide_group

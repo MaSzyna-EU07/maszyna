@@ -189,9 +189,10 @@ public:
     // rotation and scale of the instance as a matrix: rotate y * rotate x * rotate z * scale
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
-    // starts the animation clip of the model (EU07M) with the name from its beginning, at Speed times its pace; a clip already playing
-    // starts over. false when the model has no clip of the name
-    bool play_clip( std::string_view Name, float Speed = 1.f );
+    // starts the animation clip of the model (EU07M) with the name at From seconds of it (its beginning by default), at Speed times its
+    // pace; a clip already playing starts over. with the time stopped (the editor) it holds the pose of From. false when the model has
+    // no clip of the name
+    bool play_clip( std::string_view Name, float Speed = 1.f, float From = 0.f );
     // stops the clips playing, the nodes they moved stay where they were last put till the next clip moves them
     void stop_clips();
     // sets the channel of the model (EU07M) with the name to Value, kept within its range; the joints and the clips it's bound to

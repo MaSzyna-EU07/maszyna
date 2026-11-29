@@ -637,6 +637,7 @@ void editor_ui::render_()
 	render_tool_options();
 	render_inspector();
 	render_scene();
+	m_modelpanel.render(m_node);
 	// status bar: the outcome of the last operation, and the selected node
 	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags))
 	{
