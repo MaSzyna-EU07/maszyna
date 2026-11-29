@@ -1,12 +1,12 @@
 #include "stdafx.h"
 #include "doctest.h"
 
-#include "McZapkie/MOVER.h"
-#include "McZapkie/hamulce.h"
+#include "physics/vehicle.h"
+#include "physics/brakes.h"
 #include "consist.h"
 #include "vehicle.h"
 
-// the air exchange through the main reservoir hoses between the vehicles of a train (TMoverParameters::UpdatePipeCouplers()).
+// the air exchange through the main reservoir hoses between the vehicles of a train (physics::Vehicle::UpdatePipeCouplers()).
 // taken in one explicit step of 0.01 s, a hose carried about 1.5 times the air which evens out the pipes on its ends,
 // and the vehicles' own main reservoirs fed the pipe in the same step: the pipes of the middle vehicles of a multiple
 // unit, or of locomotives in multiple traction, kept jumping 0.8 bar to and fro between the steps, with the main
@@ -48,7 +48,7 @@ double off_pressure(test::consist &Train, double const Pressure, double const Se
 	for (int step = 0; step < steps; ++step) {
 		Train.step({}, Dt);
 		for (std::size_t i = 0; i < Train.size(); ++i) {
-			off = std::max(off, std::abs(Train[i]->ScndPipePress - Pressure));
+			off = std::max(off, std::abs(Train[i]->mainPipe.Pressure() - Pressure));
 		}
 	}
 	return off;
@@ -66,37 +66,37 @@ evening_out even_out(Builder Train, int const Count, double const Pressure, doub
 	test::consist train;
 	Train(train, Count);
 	for (std::size_t i = 0; i < train.size(); ++i) {
-		auto &mover{train[i].mover()};
-		REQUIRE(mover.VeselVolume > 0.0);
+		auto &physics{train[i].physics()};
+		REQUIRE(physics.air.config.mainReservoirVolume > 0.0);
 		auto const pressure{i == 0 ? Pressure : Pressure - 1.0};
-		mover.CompressedVolume = pressure * mover.VeselVolume;
-		mover.Compressor = pressure;
-		mover.Pipe2->CreatePress(pressure);
-		mover.Pipe2->Act();
-		mover.ScndPipePress = pressure;
+		physics.air.Fill(pressure * physics.air.config.mainReservoirVolume);
+		physics.air.SetPressureForTest(pressure);
+		physics.mainPipe.reservoir->CreatePress(pressure);
+		physics.mainPipe.reservoir->Act();
+		physics.mainPipe.SetPressure(pressure);
 	}
 	evening_out result;
-	auto const &first{train[0].mover()};
-	auto const &last{train[train.size() - 1].mover()};
+	auto const &first{train[0].physics()};
+	auto const &last{train[train.size() - 1].physics()};
 	std::vector<double> previous(train.size());
 	std::vector<double> change(train.size());
 	for (std::size_t i = 0; i < train.size(); ++i) {
-		previous[i] = train[i]->ScndPipePress;
+		previous[i] = train[i]->mainPipe.Pressure();
 	}
 	auto time{0.0};
 	while (time < 60.0) {
 		train.step({}, Dt);
 		time += Dt;
 		for (std::size_t i = 0; i < train.size(); ++i) {
-			auto const step{train[i]->ScndPipePress - previous[i]};
+			auto const step{train[i]->mainPipe.Pressure() - previous[i]};
 			if (step * change[i] < 0.0) {
 				// turned back
 				result.zigzag = std::max(result.zigzag, std::min(std::abs(step), std::abs(change[i])));
 			}
 			change[i] = step;
-			previous[i] = train[i]->ScndPipePress;
+			previous[i] = train[i]->mainPipe.Pressure();
 		}
-		if (std::abs(first.Compressor - last.Compressor) < 0.05) {
+		if (std::abs(first.air.MainReservoirPressure() - last.air.MainReservoirPressure()) < 0.05) {
 			result.time = time;
 			break;
 		}
@@ -112,16 +112,16 @@ double charging_time(Builder Train, int const Count, double const Pressure, doub
 	Train(train, Count);
 	train[0].hold_main_reservoir(Pressure);
 	for (std::size_t i = 1; i < train.size(); ++i) {
-		auto &mover{train[i].mover()};
-		REQUIRE(mover.VeselVolume == 0.0);
-		mover.Pipe2->CreatePress(0.0);
-		mover.Pipe2->Act();
-		mover.ScndPipePress = 0.0;
+		auto &physics{train[i].physics()};
+		REQUIRE(physics.air.config.mainReservoirVolume == 0.0);
+		physics.mainPipe.reservoir->CreatePress(0.0);
+		physics.mainPipe.reservoir->Act();
+		physics.mainPipe.SetPressure(0.0);
 	}
-	auto const &first{train[0].mover()};
-	auto const &last{train[train.size() - 1].mover()};
+	auto const &first{train[0].physics()};
+	auto const &last{train[train.size() - 1].physics()};
 	auto time{0.0};
-	while ((last.ScndPipePress < 1.0 || std::abs(last.ScndPipePress - first.ScndPipePress) > 0.2) && time < 60.0) {
+	while ((last.mainPipe.Pressure() < 1.0 || std::abs(last.mainPipe.Pressure() - first.mainPipe.Pressure()) > 0.2) && time < 60.0) {
 		train.step({}, Dt);
 		time += Dt;
 	}

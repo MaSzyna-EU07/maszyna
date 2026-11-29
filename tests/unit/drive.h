@@ -15,12 +15,12 @@ class consist;
 // (Cab != 0): a lone one, or the first one of a consist, and drives the whole of it
 
 // what the driver drives: the vehicle with the driver in it, the vehicles the driver controls the engine and
-// the pantographs of (the AI's mvOccupied, mvControlling, mvPantographUnit; all the same one in a lone
+// the pantographs of (the AI's occupied, mvControlling, pantographUnit; all the same one in a lone
 // vehicle or a locomotive), and the way to run the whole of it
 struct driven {
-	TMoverParameters &cab;
-	TMoverParameters &controlling;
-	TMoverParameters &pantographs;
+	physics::Vehicle &cab;
+	physics::Vehicle &controlling;
+	physics::Vehicle &pantographs;
 	std::function<void(double Seconds, track const &Track)> run;
 };
 driven driving(vehicle &Vehicle);
@@ -37,13 +37,13 @@ void drive(driven Driven, track const &Track, double Seconds);
 
 // releases every brake the driver has a hand on: the train brake to running, the independent brake, the
 // hand brake and the spring brake; and the hand and spring brakes of the vehicles coupled to the cab's
-void release_brakes(TMoverParameters &Cab);
+void release_brakes(physics::Vehicle &Cab);
 
 // whether the vehicle is ready to run: line breaker closed (or the engine running), air in the main reservoir
 bool is_ready(driven const &Driven);
 
 // whether the vehicle drives itself
-bool is_powered(TMoverParameters const &Vehicle);
+bool is_powered(physics::Vehicle const &Vehicle);
 
 // a trace mark, when there's a trace
 void mark(trace *Trace, std::string const &Event);
