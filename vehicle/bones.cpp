@@ -864,4 +864,19 @@ glm::dmat3 model_file_frame()
 	return glm::dmat3{{-1.0, 0.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 1.0, 0.0}};
 }
 
+std::array<double, 2> buffers_pressed(buffer_ends const &Ends, double const Deflection, double const Limit)
+{
+	// the gap of the two ends on their axis, as the gaps of the buffers are measured
+	auto const centre{glm::dot(Ends.their_centre - Ends.our_centre, Ends.outwards)};
+	std::array<double, 2> pressed{};
+	for (std::size_t side = 0; side < pressed.size(); ++side)
+	{
+		auto const &here{Ends.ours[side]};
+		auto const &facing{glm::distance(here, Ends.theirs[0]) < glm::distance(here, Ends.theirs[1]) ? Ends.theirs[0] : Ends.theirs[1]};
+		auto const gap{glm::dot(facing - here, Ends.outwards)};
+		pressed[side] = std::min(std::max(Deflection + (gap - centre) / 2.0, -Limit), 0.0);
+	}
+	return pressed;
+}
+
 } // namespace bones

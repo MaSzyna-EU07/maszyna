@@ -555,6 +555,33 @@ TEST_CASE("bones: the sway of a joint, the part of the pitch and roll of the nex
 	CHECK_FALSE(bones::add_bend(rig, {"miech", "root", "joint", "sway"}).empty());
 }
 
+TEST_CASE("bones: the buffers of two coupled ends pressed on the straight and on a curve") {
+	// two ends 1 m apart along y, the buffers 0.875 m to each side of the axis, the coupling deflected 2 cm
+	bones::buffer_ends straight;
+	straight.our_centre = {0.0, 0.0, 0.0};
+	straight.their_centre = {0.0, 1.0, 0.0};
+	straight.outwards = {0.0, 1.0, 0.0};
+	straight.ours = {glm::dvec3{-0.875, 0.0, 0.0}, glm::dvec3{0.875, 0.0, 0.0}};
+	straight.theirs = {glm::dvec3{0.875, 1.0, 0.0}, glm::dvec3{-0.875, 1.0, 0.0}};
+	// on the straight both as the end: the deflection, as the buffers were pressed before
+	auto const level{bones::buffers_pressed(straight, -0.02, 0.1)};
+	CHECK(level[0] == doctest::Approx(-0.02));
+	CHECK(level[1] == doctest::Approx(-0.02));
+	// round a curve to the left the heads on the left 2 cm nearer, on the right 2 cm farther: the left pressed in a
+	// centimetre more, the right a centimetre less
+	auto curve{straight};
+	curve.theirs = {glm::dvec3{0.875, 1.02, 0.0}, glm::dvec3{-0.875, 0.98, 0.0}};
+	auto const pressed{bones::buffers_pressed(curve, -0.02, 0.1)};
+	CHECK(pressed[0] == doctest::Approx(-0.03));
+	CHECK(pressed[1] == doctest::Approx(-0.01));
+	// pressed no farther than the stroke, and never pulled out
+	auto sharp{straight};
+	sharp.theirs = {glm::dvec3{0.875, 1.4, 0.0}, glm::dvec3{-0.875, 0.6, 0.0}};
+	auto const limited{bones::buffers_pressed(sharp, -0.02, 0.1)};
+	CHECK(limited[0] == doctest::Approx(-0.1));
+	CHECK(limited[1] == doctest::Approx(0.0));
+}
+
 TEST_CASE("bones: a stiff joint turns only about the vertical, level and as long as made") {
 	std::vector<glm::dvec3> const rest{{0.0, 0.0, 2.0}, {0.0, 0.2, 2.0}, {0.0, 0.4, 2.0}};
 	// the next car 3 cm farther, a little round a curve and 2 cm higher at the far end

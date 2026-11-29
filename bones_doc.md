@@ -94,8 +94,9 @@ bonebend: <submodel> <point> <point> ... [head <point> <point> [<point>]] [sway 
   its end as the coupling has it (half the distance of the couplers, or that of the end in the physical model of the
   coupling, by the springs of both ends), and by half of what its head stands nearer to the head it meets than the axis
   of the vehicle does, up to `DmaxB`: on a curve those on the inside press in more, those on the outside less or not at
-  all, and on the straight both as before. `gfx.buffers.curve no` in `eu07.ini` presses both buffers
-  of an end alike, by half the distance of the couplers, as before.
+  all, and on the straight both as before (`bones::buffers_pressed()`). It changes how every coupled vehicle with
+  buffers looks on a curve, so it is off by default: `gfx.buffers.curve yes` in `eu07.ini` turns it on, and off both
+  buffers of an end are pressed in alike, by half the distance of the couplers, as before.
 
 ## Examples
 

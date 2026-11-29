@@ -715,24 +715,19 @@ std::optional<std::array<double, 2>> TDynamicObject::buffers_pressed( int const 
     auto const head = [ &frame ]( TDynamicObject const &Vehicle, int const Vehicleend, glm::dvec2 const &Head ) {
         auto const along { ( EndOf( Vehicleend ) == VehicleEnd::front ? 0.5 : -0.5 ) * Vehicle.physics->Dim.L };
         return Vehicle.GetWorldPosition( frame * glm::dvec3 { Head.x, along, Head.y } ); };
+    bones::buffer_ends ends;
+    ends.our_centre = head( *this, End, { 0.0, 0.0 } );
+    ends.their_centre = head( *neighbour.vehicle, neighbour.vehicle_end, { 0.0, 0.0 } );
     // outwards from our end
-    auto const outwards { glm::normalize( head( *this, End, { 0.0, 0.0 } ) - GetWorldPosition( glm::dvec3 { 0.0 } ) ) };
-    auto const &coupler { physics->Couplers[ End ] };
-    auto const first { head( *neighbour.vehicle, neighbour.vehicle_end, *theirs[ 0 ] ) };
-    auto const second { head( *neighbour.vehicle, neighbour.vehicle_end, *theirs[ 1 ] ) };
-    // the gap of the two ends on their axis, as the gaps of the buffers are measured
-    auto const centre { glm::dot( head( *neighbour.vehicle, neighbour.vehicle_end, { 0.0, 0.0 } ) - head( *this, End, { 0.0, 0.0 } ), outwards ) };
-    std::array<double, 2> pressed {};
-    for( std::size_t side = 0; side < pressed.size(); ++side ) {
-        auto const here { head( *this, End, *ours[ side ] ) };
-        auto const &facing { ( glm::distance( here, first ) < glm::distance( here, second ) ? first : second ) };
-        // the deflection of our end as the coupling has it (half the distance of the couplers, or ours of the physical
-        // model of the coupling), and half of what this buffer stands nearer to or farther from its pair than the axis
-        // does: on a curve the inside presses in more, the outside less or not at all
-        auto const gap { glm::dot( facing - here, outwards ) };
-        pressed[ side ] = safe_clamp( coupler.Dist / 2.0 + ( gap - centre ) / 2.0, -coupler.DmaxB, 0.0 );
+    ends.outwards = glm::normalize( ends.our_centre - GetWorldPosition( glm::dvec3 { 0.0 } ) );
+    for( std::size_t side = 0; side < ends.ours.size(); ++side ) {
+        ends.ours[ side ] = head( *this, End, *ours[ side ] );
+        ends.theirs[ side ] = head( *neighbour.vehicle, neighbour.vehicle_end, *theirs[ side ] );
     }
-    return pressed;
+    // the deflection of our end as the coupling has it (half the distance of the couplers, or ours of the physical model
+    // of the coupling)
+    auto const &coupler { physics->Couplers[ End ] };
+    return bones::buffers_pressed( ends, coupler.Dist / 2.0, coupler.DmaxB );
 }
 
 // whether the control cables of the given end are modelled whole from socket to socket by both coupled vehicles (each

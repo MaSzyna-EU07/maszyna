@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -257,5 +258,20 @@ struct binding {
 // the frame of the model file from the frame of the loaded model: x the other way, y and z swapped
 // (float4x4::InitialRotate()); it is its own inverse
 glm::dmat3 model_file_frame();
+
+// the buffers of two coupled ends, where they stand in the world: the heads of the two buffers of our end (left, right) and
+// of the other vehicle's facing end, the middle of each end on its axis, and the direction out of our end
+struct buffer_ends {
+	std::array<glm::dvec3, 2> ours{};
+	std::array<glm::dvec3, 2> theirs{};
+	glm::dvec3 our_centre{0.0};
+	glm::dvec3 their_centre{0.0};
+	glm::dvec3 outwards{0.0, 1.0, 0.0};
+};
+
+// how far each buffer of our end (left, right) is pressed in, 0 to -Limit: the Deflection of the end as the coupling has
+// it, and half of what the buffer stands nearer to or farther from the one it meets than the axis does, measured along
+// Outwards. on a curve the inside presses in more, the outside less or not at all; on straight track both as the end
+std::array<double, 2> buffers_pressed(buffer_ends const &Ends, double Deflection, double Limit);
 
 } // namespace bones
