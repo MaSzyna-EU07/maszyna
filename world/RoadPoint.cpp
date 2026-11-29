@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
 
 namespace
 {
@@ -859,7 +860,7 @@ void roadpoint_node::prepare()
 		}
 		pooled_vehicle entry;
 		entry.vehicle = vehicle;
-		entry.velocity = vehicle->MoverParameters->V;
+		entry.velocity = vehicle->physics->V();
 		m_pool.emplace_back(entry);
 		// ...which is taken off the road right away, the way the vehicles leaving the scenery are, to wait for its turn
 		if (vehicle->MyTrack != nullptr)
@@ -997,7 +998,7 @@ void roadpoint_node::update_spawn(double const Deltatime)
 			entry.standing = 0.0;
 			continue;
 		}
-		auto const speed{vehicle->MoverParameters->V};
+		auto const speed{vehicle->physics->V()};
 		// forward is the way it went when it was put on the road
 		auto const backwards{speed * entry.velocity < 0.0 && std::abs(speed) > reverse_speed};
 		if (std::abs(speed) > stuck_speed || simulation::Roadpoints.holds(*vehicle))
@@ -1060,9 +1061,9 @@ void roadpoint_node::update_spawn(double const Deltatime)
 	auto *vehicle{entry.vehicle};
 	// it comes back the way it was made: whole, at speed, with the driver told to drive on
 	vehicle->bEnabled = true;
-	vehicle->MoverParameters->repair_damage();
-	vehicle->MoverParameters->V = entry.velocity;
-	vehicle->place_on_track(m_lanes.front(), m_offset + 0.5 * vehicle->MoverParameters->Dim.L, false);
+	vehicle->physics->repair_damage();
+	vehicle->physics->SetV(entry.velocity);
+	vehicle->place_on_track(m_lanes.front(), m_offset + 0.5 * vehicle->physics->Dim.L, false);
 	if (vehicle->Mechanik != nullptr)
 	{
 		// the same order a vehicle put in the scenery gets; it has the driver forget the road they knew
@@ -1078,7 +1079,7 @@ void roadpoint_node::update_despawn()
 	{
 		for (auto *vehicle : lane->Dynamics)
 		{
-			if (vehicle == nullptr || false == vehicle->bEnabled || vehicle->MoverParameters->CategoryFlag != 2)
+			if (vehicle == nullptr || false == vehicle->bEnabled || vehicle->physics->CategoryFlag != 2)
 			{
 				continue;
 			}
@@ -1087,7 +1088,7 @@ void roadpoint_node::update_despawn()
 				// not the one the user sits in
 				continue;
 			}
-			if (planar_distance(vehicle->GetPosition(), m_state.position) > m_state.radius + 0.5 * vehicle->MoverParameters->Dim.L)
+			if (planar_distance(vehicle->GetPosition(), m_state.position) > m_state.radius + 0.5 * vehicle->physics->Dim.L)
 			{
 				continue;
 			}

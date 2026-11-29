@@ -11,7 +11,7 @@ using test::vehicle;
 
 // the field shunting step a position of the master controller selects (RList, its sixth column ScndAct) indexes the
 // motor parameter table, MotorParam, which has MotorParametersArraySize + 1 entries. The loader takes ScndAct from the
-// .fiz as it is, so the readers of the table (TMoverParameters::Momentum(), MomentumF(), TController::ESMVelocity())
+// .fiz as it is, so the readers of the table (physics::Vehicle::Momentum(), MomentumF(), TController::ESMVelocity())
 // go through motor_param(), which keeps the index inside the table
 
 namespace {
