@@ -2729,6 +2729,7 @@ void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, 
 				float opacity = mat->get_or_guess_opacity();
 
 				// set phase flag based on material opacity
+				m_passguessed = true;
 				if (opacity == 0.0f)
 					iFlags |= 0x20; // translucent
 				else

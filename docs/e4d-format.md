@@ -215,7 +215,10 @@ go w E4D:
 - `iFlags`, zakres widoczności i kolory zostają w węźle i w slocie materiału.
 - `TP_FREESPOTLIGHT` → `LGHT`; `Light_On##` / `Light_Off##` → `LSLT`; `smokesource_*` → `EMIT`; animacja `anim:` → `LANM`;
   `TP_TEXT` → `LTXT`; `TP_STARS` → `STAR`.
-- Indeksy są zapisywane jako `u16`, gdy prymityw ma mniej niż 65 536 wierzchołków.
+- Indeksy są zapisywane jako `u16`, gdy prymityw ma co najwyżej 65 536 wierzchołków (indeksy 0–65 535).
+- Bity fazy rysowania (0x30) zgadnięte przy wczytaniu E3D z materiału nie trafiają do `legacy_flags` ani do flag prymitywu:
+  zgaduje je na nowo gra, z prawdziwym materiałem. Model pojazdu konwertuje się z `.e3d`, który robi z niego gra, nie z `.t3d`.
+- Wymienna skóra `-k` w przebiegu przezroczystym (bit k−1 flag E3D) ma w `MATL` flagę `translucent`.
 
 Pozostałe polecenia: `eu07 -e4d dump <plik.e4d>` (zawartość jako tekst) i `eu07 -e4d validate <plik.e4d>` (sprawdzenie
 pliku wraz z hashem zawartości).

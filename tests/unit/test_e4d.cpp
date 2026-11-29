@@ -300,6 +300,17 @@ TEST_CASE("e4d: broken files are refused with a reason, and leave the model empt
 		        rehash(File);
 	        },
 	        "don't hold together"},
+	    {"a header that claims fewer bytes than itself",
+	        [](std::vector<std::byte> &File) { put_at(File, offsetof(e4d::file_header, file_size), std::uint64_t{32}); },
+	        "less than its header"},
+	    {"a node in the subtree of another node than its parent",
+	        [&section](std::vector<std::byte> &File) {
+		        // the body (node 1) reaches over the hose (node 2), whose parent is the root
+		        put_at(File, section(e4d::section::nodes).offset + sizeof(e4d::table_header) + sizeof(e4d::node_record) + offsetof(e4d::node_record, subtree_end),
+		            std::uint32_t{5});
+		        rehash(File);
+	        },
+	        "lies in the subtree of node 1"},
 	    {"a record too short for its table",
 	        [&section](std::vector<std::byte> &File) {
 		        put_at(File, section(e4d::section::primitives).offset + 4, std::uint32_t{20});
@@ -406,11 +417,25 @@ TEST_CASE("e4d: parts of several nodes and light slots merged into one primitive
 	}
 }
 
+TEST_CASE("e4d: a section the reader doesn't know is passed over unless the tools keep it")
+{
+	auto const file{sample_file()};
+	e4d::model kept;
+	REQUIRE(e4d::read(file, kept, {true, true}).ok);
+	CHECK(kept.unknown.size() == 1);
+	e4d::model skipped;
+	auto const result{e4d::read(file, skipped, {true, false})};
+	REQUIRE_MESSAGE(result.ok, result.error);
+	CHECK(skipped.unknown.empty());
+	kept.unknown.clear();
+	CHECK(e4d::dump(skipped) == e4d::dump(kept));
+}
+
 TEST_CASE("e4d: a file with random bytes changed is read or refused, never more")
 {
 	for (auto const compress : {false, true}) {
 		auto const good{sample_file(compress)};
-		std::mt19937 random{compress ? 7u : 11u};
+		std::mt19937 random{compress ? 7u : 11u}; // NOSONAR: seeded on purpose, the test changes the same bytes every run; nothing secret
 		std::uniform_int_distribution<std::size_t> position{0, good.size() - 1};
 		std::uniform_int_distribution<int> value{0, 255};
 		for (int attempt = 0; attempt < 3000; ++attempt) {
@@ -431,7 +456,7 @@ TEST_CASE("e4d: a file with random bytes changed is read or refused, never more"
 
 TEST_CASE("e4d: the tangent frame survives its packing")
 {
-	std::mt19937 random{3};
+	std::mt19937 random{3}; // NOSONAR: seeded on purpose, the test packs the same frames every run; nothing secret
 	std::uniform_real_distribution<float> coordinate{-1.f, 1.f};
 	for (int attempt = 0; attempt < 2000; ++attempt) {
 		glm::vec3 normal{coordinate(random), coordinate(random), coordinate(random)};
