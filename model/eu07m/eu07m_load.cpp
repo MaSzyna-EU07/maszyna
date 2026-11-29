@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/wholefile.h"
 
+#include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
@@ -398,6 +399,20 @@ animation::node_tracks &node_entry(animation::clip &Clip, eu07m::model const &Mo
 	entry.rest_translation = {record.translation[0], record.translation[1], record.translation[2]};
 	entry.rest_rotation = glm::quat{record.rotation[3], record.rotation[0], record.rotation[1], record.rotation[2]};
 	entry.rest_scale = {record.scale[0], record.scale[1], record.scale[2]};
+	if ((record.flags & eu07m::node_flags::matrix) != 0) {
+		// the TRS fields of a node with a matrix (XFRM) are only an approximation of it: the parts the tracks leave are taken from
+		// the matrix itself, so the node doesn't jump when a clip starts moving one of its parts
+		auto const matrix{eu07m::local_transform(Model, Node)};
+		glm::vec3 scale{glm::length(glm::vec3{matrix[0]}), glm::length(glm::vec3{matrix[1]}), glm::length(glm::vec3{matrix[2]})};
+		if (glm::determinant(glm::mat3{matrix}) < 0.f)
+			scale.x = -scale.x; // a mirroring matrix: the rotation stays a proper one
+		if ((scale.x != 0.f) && (scale.y != 0.f) && (scale.z != 0.f)) {
+			glm::mat3 const rotation{glm::vec3{matrix[0]} / scale.x, glm::vec3{matrix[1]} / scale.y, glm::vec3{matrix[2]} / scale.z};
+			entry.rest_translation = glm::vec3{matrix[3]};
+			entry.rest_rotation = glm::normalize(glm::quat_cast(rotation));
+			entry.rest_scale = scale;
+		}
+	}
 	return Clip.nodes.emplace_back(entry);
 }
 
