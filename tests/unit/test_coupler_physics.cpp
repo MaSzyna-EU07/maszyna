@@ -345,8 +345,8 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 	flag_setting const everywhere{Global.coupler_physics_all, true};
 	auto running{loose_wagon(0.05, 30.0, "running")};
 	auto lying{loose_wagon(0.05, 0.0, "lying")};
-	join(running, end::front, lying, end::rear);
-	test::pair pair{running, end::front, lying, end::rear, 0.0};
+	join(running, VehicleEnd::front, lying, VehicleEnd::rear);
+	test::pair pair{running, VehicleEnd::front, lying, VehicleEnd::rear, 0.0};
 	running.hold_brake_pipe(5.0);
 	lying.hold_brake_pipe(5.0);
 	// as TDynamicObject::update_neighbours() measures the ends where they are: gone past each other, the run of the
@@ -359,12 +359,12 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 			start = running->Loc.X - lying->Loc.X;
 		}
 		auto const gap{(running->Loc.X - lying->Loc.X) - *start};
-		auto &fromrunning{running->Neighbours[end::front]};
+		auto &fromrunning{running->Neighbours[VehicleEnd::front]};
 		fromrunning.distance = static_cast<float>(gap);
 		fromrunning.off_track = true;
 		fromrunning.own_share = 1.0;
 		fromrunning.other_share = -1.0;
-		auto &fromlying{lying->Neighbours[end::rear]};
+		auto &fromlying{lying->Neighbours[VehicleEnd::rear]};
 		fromlying.distance = static_cast<float>(gap);
 		fromlying.off_track = true;
 		fromlying.own_share = -1.0;
@@ -383,7 +383,7 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 		auto widest{0.0};
 		for (int i = 0; i < 300; ++i) {
 			pair.step();
-			pulled = pulled || running->Couplers[end::front].CForce != 0.0;
+			pulled = pulled || running->Couplers[VehicleEnd::front].CForce != 0.0;
 			widest = std::max(widest, gap());
 		}
 		CHECK(pulled);
