@@ -16,7 +16,7 @@ namespace {
 // the line breaker lever of the EP05 (main_sw), a single two-state lever, the way TTrain works it: the state
 // the cab keeps of the line breaker follows the vehicle, the breaker closes while the lever is on and can close
 struct lever {
-	TMoverParameters &mover;
+	physics::Vehicle &physics;
 	state breaker{state::open}; // as TTrain::m_linebreakerstate
 	bool on{false};
 
@@ -27,7 +27,7 @@ struct lever {
 			break;
 		case linebreaker::toggle::open:
 			on = false;
-			if (breaker == state::closed && mover.MainSwitch(false)) {
+			if (breaker == state::closed && physics.MainSwitch(false)) {
 				breaker = state::open;
 			}
 			break;
@@ -37,14 +37,14 @@ struct lever {
 	}
 	// TTrain::Update()
 	void update() {
-		if (breaker == state::open && mover.Mains) {
+		if (breaker == state::open && physics.lineBreaker.closed) {
 			breaker = state::closed;
 		}
-		if (breaker == state::closed && false == mover.Mains) {
+		if (breaker == state::closed && false == physics.lineBreaker.closed) {
 			breaker = state::open;
 		}
-		if (on && breaker == state::open && mover.MainSwitchCheck()) {
-			breaker = mover.MainSwitch(true) ? state::closed : state::open;
+		if (on && breaker == state::open && physics.MainSwitchCheck()) {
+			breaker = physics.MainSwitch(true) ? state::closed : state::open;
 		}
 	}
 };
@@ -67,20 +67,20 @@ TEST_CASE("line breaker: a press of the toggle closes an open breaker and opens 
 
 TEST_CASE("line breaker: the EP05's lever goes off with the converter overload relay tripped (eu07/maszyna#394)") {
 	consist train;
-	auto &ep05{train.add(definition::fiz("ep05_v2/ep05"), 1).mover()};
+	auto &ep05{train.add(definition::fiz("ep05_v2/ep05"), 1).physics()};
 	test::track const line{0.15, 0.0, test::catenary_3kv};
 	auto const driver{test::driving(train)};
 	REQUIRE(test::start_up(driver, line));
-	REQUIRE(ep05.Mains);
-	REQUIRE(ep05.ConverterFlag);
+	REQUIRE(ep05.lineBreaker.closed);
+	REQUIRE(ep05.converter.running);
 	lever ws{ep05, state::closed, true};
 
 	// the converter overload relay knocks the line breaker out, as the cab does it when the converter is
 	// switched on together with the compressor; the lever stays on
-	ep05.ConvOvldFlag = true;
+	ep05.converter.overloaded = true;
 	ep05.MainSwitch(false, range_t::local);
 	ws.update();
-	REQUIRE_FALSE(ep05.Mains);
+	REQUIRE_FALSE(ep05.lineBreaker.closed);
 	REQUIRE(ws.breaker == state::open);
 	CHECK(ws.on);
 	// with the relay tripped the breaker doesn't close
@@ -93,7 +93,7 @@ TEST_CASE("line breaker: the EP05's lever goes off with the converter overload r
 	ws.press();
 	CHECK(ws.on);
 	ws.update();
-	CHECK_FALSE(ep05.Mains);
+	CHECK_FALSE(ep05.lineBreaker.closed);
 	ws.press();
 	CHECK_FALSE(ws.on);
 
@@ -101,15 +101,15 @@ TEST_CASE("line breaker: the EP05's lever goes off with the converter overload r
 	ep05.ConverterSwitch(false, range_t::local);
 	test::drive(driver, line, 1.0);
 	CHECK(ep05.RelayReset(relay_t::primaryconverteroverload, range_t::local));
-	CHECK_FALSE(ep05.ConvOvldFlag);
+	CHECK_FALSE(ep05.converter.overloaded);
 	ws.update();
-	CHECK_FALSE(ep05.Mains); // the lever is off
+	CHECK_FALSE(ep05.lineBreaker.closed); // the lever is off
 	ws.press();
 	ws.update();
-	CHECK(ep05.Mains);
+	CHECK(ep05.lineBreaker.closed);
 	CHECK(ws.breaker == state::closed);
 	// and the next press opens it
 	ws.press();
 	CHECK_FALSE(ws.on);
-	CHECK_FALSE(ep05.Mains);
+	CHECK_FALSE(ep05.lineBreaker.closed);
 }

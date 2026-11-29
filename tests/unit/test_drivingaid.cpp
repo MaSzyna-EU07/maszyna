@@ -4,7 +4,7 @@
 #include "real_vehicles.h"
 
 #include "vehicle/drivingaid.h"
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -27,16 +27,16 @@ constexpr drivingaid::cab_controls jointctrl_cab{false, true};
 constexpr drivingaid::cab_controls elf_cab{false, false};
 
 drivingaid::readout read(vehicle &Vehicle, drivingaid::cab_controls const &Cab) {
-	return drivingaid::compute(drivingaid::from_movers(Vehicle.mover(), Vehicle.mover(), Cab));
+	return drivingaid::compute(drivingaid::from_vehicles(Vehicle.physics(), Vehicle.physics(), Cab));
 }
 
 // what the panel showed before: the throttle and brakes numbers, and the local brake always
-drivingaid::readout before(TMoverParameters const &Mover) {
+drivingaid::readout before(physics::Vehicle const &Physics) {
 	drivingaid::readout result;
-	result.throttle_first = Mover.EIMCtrlType > 0 ? std::max(0, static_cast<int>(100.4 * Mover.eimic_real)) : Mover.MainCtrlPos;
-	result.throttle_second = Mover.EIMCtrlType > 0 ? Mover.MainCtrlPos : Mover.ScndCtrlPos;
-	result.brake_first = Mover.UniCtrlIntegratedBrakeCtrl ? std::max(0.0, -100.0 * Mover.eimic_real) : Mover.fBrakeCtrlPos;
-	result.local_brake = Mover.LocalBrakePosA * LocalBrakePosNo;
+	result.throttle_first = Physics.EIMCtrlType > 0 ? std::max(0, static_cast<int>(100.4 * Physics.eimic_real)) : Physics.MainCtrlPos;
+	result.throttle_second = Physics.EIMCtrlType > 0 ? Physics.MainCtrlPos : Physics.ScndCtrlPos;
+	result.brake_first = Physics.UniCtrlIntegratedBrakeCtrl ? std::max(0.0, -100.0 * Physics.eimic_real) : Physics.brakes.handlePositionSmooth;
+	result.local_brake = Physics.brakes.independentPosition * LocalBrakePosNo;
 	return result;
 }
 
@@ -46,8 +46,8 @@ test::track const line{0.15, 0.0, test::catenary_3kv};
 
 TEST_CASE("driving aid: the Vectron's ED lever shows as a negative throttle step, and its ED braking") {
 	vehicle vectron{definition::fiz("vectron_v1/wariant_7w"), 80.0 /* km/h */, "vectron", 1};
-	REQUIRE(vectron->SplitEDPneumaticBrake);
-	REQUIRE(vectron->DynamicBrakeCtrlPosNo == 15);
+	REQUIRE(vectron->brakes.electrodynamic.splitFromPneumatic);
+	REQUIRE(vectron->brakes.electrodynamic.controllerPositions == 15);
 	REQUIRE(vectron->EIMCtrlType == 0);
 
 	// lever at zero: the master controller, as before, and no ED braking
@@ -68,7 +68,7 @@ TEST_CASE("driving aid: the Vectron's ED lever shows as a negative throttle step
 	REQUIRE(braking.ed_percent.has_value());
 	CHECK(*braking.ed_percent == 40);
 	// the train brake handle and the local brake, as before
-	CHECK(braking.brake_first == doctest::Approx(vectron->fBrakeCtrlPos));
+	CHECK(braking.brake_first == doctest::Approx(vectron->brakes.handlePositionSmooth));
 	CHECK(braking.show_local_brake);
 	CHECK(braking.local_brake == doctest::Approx(0.0));
 
@@ -79,7 +79,7 @@ TEST_CASE("driving aid: the Vectron's ED lever shows as a negative throttle step
 TEST_CASE("driving aid: the Traxx's ED braking from its master controller") {
 	vehicle traxx{definition::fiz("e186_v2/eu47"), 80.0 /* km/h */, "traxx", 1};
 	REQUIRE(traxx->EIMCtrlType == 1);
-	REQUIRE_FALSE(traxx->SplitEDPneumaticBrake);
+	REQUIRE_FALSE(traxx->brakes.electrodynamic.splitFromPneumatic);
 
 	CHECK_FALSE(read(traxx, lever_cab).ed_percent.has_value());
 	// B+: the braking demand ramps towards full
@@ -99,7 +99,7 @@ TEST_CASE("driving aid: the Elf leaves out the local brake it has no control of,
 	vehicle elf{definition::fiz("elf_v1/21we-a"), 60.0 /* km/h */, "elf", 1};
 	REQUIRE(elf->EIMCtrlType == 2);
 	// the definition has a local brake (LocalBrake=PneumaticBrake, LocBrakeHandle=FD1), the cab no control of it
-	REQUIRE(elf->LocalBrake == TLocalBrake::PneumaticBrake);
+	REQUIRE(elf->brakes.localKind == TLocalBrake::PneumaticBrake);
 
 	auto const idle{read(elf, elf_cab)};
 	CHECK_FALSE(idle.show_local_brake);
@@ -117,7 +117,7 @@ TEST_CASE("driving aid: the Elf leaves out the local brake it has no control of,
 	CHECK_FALSE(braking.show_local_brake);
 
 	// applied after all (the AI, or the keys), it shows
-	elf->LocalBrakePosA = 0.3;
+	elf->brakes.independentPosition = 0.3;
 	auto const applied{read(elf, elf_cab)};
 	CHECK(applied.show_local_brake);
 	CHECK(applied.local_brake == doctest::Approx(3.0));
@@ -126,7 +126,7 @@ TEST_CASE("driving aid: the Elf leaves out the local brake it has no control of,
 TEST_CASE("driving aid: a vehicle without an EIM controller shows what it did") {
 	vehicle eu07{definition::fiz("4e_v1/4e"), 60.0 /* km/h */, "eu07", 1};
 	eu07->MainCtrlPos = 5;
-	eu07->LocalBrakePosA = 0.2;
+	eu07->brakes.independentPosition = 0.2;
 	auto const readout{read(eu07, lever_cab)};
 	CHECK(readout.throttle_first == 5);
 	CHECK(readout.throttle_second == eu07->ScndCtrlPos);
@@ -162,10 +162,10 @@ TEST_CASE("driving aid: every real vehicle with a local brake control shows the 
 		vehicle real{definition::fiz(path), 40.0 /* km/h */, "real", 1};
 		for (auto const &[mainctrl, localbrake, eimic] : {std::tuple{0, 0.0, 0.0}, std::tuple{1, 0.4, -0.25}, std::tuple{1, 0.0, 0.6}}) {
 			real->MainCtrlPos = std::min(mainctrl, real->MainCtrlPosNo);
-			real->LocalBrakePosA = localbrake;
+			real->brakes.independentPosition = localbrake;
 			real->eimic_real = eimic;
 			auto const now{read(real, lever_cab)};
-			auto const was{before(real.mover())};
+			auto const was{before(real.physics())};
 			CHECK(now.throttle_first == was.throttle_first);
 			CHECK(now.throttle_second == was.throttle_second);
 			CHECK(now.brake_first == doctest::Approx(was.brake_first));

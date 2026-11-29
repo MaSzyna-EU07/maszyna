@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "utilities/color.h"
+#include "physics/vehicle.h"
 
 #include <chrono>
 
@@ -1562,16 +1563,16 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 			// vehicle (V is along the front of the vehicle)
 			glm::dvec3 air{glm::dvec3{simulation::Environment.wind()} * 0.5};
 			if (TDynamicObject const *owner = Global.pCamera.m_owner)
-				air -= owner->VectorFront() * owner->MoverParameters->V;
+				air -= owner->VectorFront() * owner->physics->V;
 			scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
 		}
-		if (TDynamicObject const *owner = Global.pCamera.m_owner; owner && !!owner->MoverParameters->CabActive)
+		if (TDynamicObject const *owner = Global.pCamera.m_owner; owner && !!owner->physics->CabActive)
 		{
 			for (int i = 0; i < 4; ++i)
 			{
 				if (i < owner->dWiperPos.size())
 				{
-					int index = owner->MoverParameters->CabActive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
+					int index = owner->physics->CabActive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
 					scene_ubs.wiper_pos[i] = owner->dWiperPos[index];
 					if (owner->dWiperPos[index] > 0. && owner->wiperDirection[index])
 					{
@@ -4152,7 +4153,7 @@ void vulkan14_renderer::write_local_light(gl::light_element &Light, gfx::local_l
 
 void vulkan14_renderer::headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview)
 {
-	auto const &ownerdimensions{Light.owner->MoverParameters->Dim};
+	auto const &ownerdimensions{Light.owner->physics->Dim};
 	auto const up{static_cast<glm::dvec3>(Light.owner->VectorUp())};
 	auto const size{static_cast<float>(std::max(ownerdimensions.W, ownerdimensions.H) * 1.0)};
 	auto const cone{5.f};

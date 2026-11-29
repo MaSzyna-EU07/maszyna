@@ -2,7 +2,7 @@
 #include "doctest.h"
 #include "vehicle.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 
 #include <format>
 #include <vector>
@@ -64,28 +64,28 @@ struct times {
 times measure(int const Delay, int const Lever) {
 	test::reseed_random();
 	vehicle wagon{fas_413s()};
-	REQUIRE(wagon->BrakeValve == TBrakeValve::ESt3AL2);
-	if (wagon->BrakeDelayFlag != Delay) {
+	REQUIRE(wagon->brakes.distributorType == TBrakeValve::ESt3AL2);
+	if (wagon->brakes.delaySetting != Delay) {
 		REQUIRE(wagon->BrakeDelaySwitch(Delay));
 	}
-	// an empty wagon starts with the lever at empty (TMoverParameters::CheckLocomotiveParameters)
-	REQUIRE(wagon->LoadFlag == 1);
-	while (wagon->LoadFlag < Lever) {
+	// an empty wagon starts with the lever at empty (physics::Vehicle::CheckLocomotiveParameters)
+	REQUIRE(wagon->brakes.loadSetting == 1);
+	while (wagon->brakes.loadSetting < Lever) {
 		REQUIRE(wagon->IncBrakeMult());
 	}
-	REQUIRE(wagon->LoadFlag == Lever);
+	REQUIRE(wagon->brakes.loadSetting == Lever);
 
 	times result{};
 	wagon.hold_brake_pipe(5.0);
 	wagon.run(180.0);
-	result.charged = wagon->BrakePress;
+	result.charged = wagon->brakes.cylinderPressure;
 
 	double constexpr step{0.01};
 	std::vector<double> cylinder;
 	wagon.hold_brake_pipe(0.0);
 	for (int i = 0; i < 6000; ++i) {
 		wagon.step();
-		cylinder.push_back(wagon->BrakePress);
+		cylinder.push_back(wagon->brakes.cylinderPressure);
 	}
 	result.applied = cylinder.back();
 	result.fill = -1.0;
@@ -100,7 +100,7 @@ times measure(int const Delay, int const Lever) {
 	result.release = -1.0;
 	for (int i = 0; i < 18000; ++i) {
 		wagon.step();
-		if (wagon->BrakePress <= 0.4) {
+		if (wagon->brakes.cylinderPressure <= 0.4) {
 			result.release = static_cast<double>(i + 1) * step;
 			break;
 		}

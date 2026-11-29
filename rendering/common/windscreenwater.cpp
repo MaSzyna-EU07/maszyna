@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
+#include "physics/vehicle.h"
 
 namespace gfx
 {
@@ -339,7 +340,7 @@ void windscreen_water::update(double const Seconds)
 	// the blades of the wipers of the vehicle, as the glasses read them (the channels of the mask follow the wipers of the cab
 	// the vehicle is driven from)
 	glm::vec4 blades{-1.f};
-	if (auto const cabactive{vehicle->MoverParameters->CabActive}; cabactive != 0)
+	if (auto const cabactive{vehicle->physics->CabActive}; cabactive != 0)
 	{
 		auto const count{static_cast<int>(vehicle->dWiperPos.size())};
 		for (int i = 0; i < 4; ++i)
@@ -355,7 +356,7 @@ void windscreen_water::update(double const Seconds)
 	auto const toworld{glm::dmat3{vehicle->mMatrix}};
 	auto const tomodel{glm::inverse(toworld)};
 	auto const up{glm::normalize(glm::vec3{tomodel * glm::dvec3{0.0, 1.0, 0.0}})};
-	auto const air{glm::vec3{tomodel * (glm::dvec3{simulation::Environment.wind()} * WIND_SHARE - vehicle->VectorFront() * vehicle->MoverParameters->V)}};
+	auto const air{glm::vec3{tomodel * (glm::dvec3{simulation::Environment.wind()} * WIND_SHARE - vehicle->VectorFront() * vehicle->physics->V)}};
 	auto const heavy{std::clamp(Global.Overcast - 1.f, 0.f, 1.f)};
 	auto const snow{Global.Weather == "snow:"};
 	auto const fall{snow ? SNOW_FALL : RAIN_FALL};
