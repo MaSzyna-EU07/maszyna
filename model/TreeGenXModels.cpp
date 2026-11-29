@@ -10,21 +10,21 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "model/TreeGenXModels.h"
 
-#include "model/AnimModel.h"
-#include "model/MdlMngr.h"
-#include "scene/scene.h"
-#include "simulation/simulation.h"
+#include "model/Model3d.h"
+#include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
-#include "world/trees/treepool.h"
+#include "world/trees/treemodels.h"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <optional>
+#include <unordered_set>
+#include <vector>
 
 namespace treegenx
 {
@@ -35,23 +35,19 @@ namespace
 // the profiles of species which the game takes before the ones it knows: a file a species, named by its id
 constexpr char const *profiles_folder{"data/treegenx/"};
 
-// the day of the year the simulation was last set to (follow_day()), 0 before it is
-int set_day{0};
-// the time of the year the trees were last made for (resolve()), none before any was
-std::optional<trees::season> made_for;
-// the trees of the scenery turning to another time of the year (follow()): whether they are, the next instance to look at and how
-// many have turned
-bool turning{false};
-std::size_t turned_next{0};
-std::size_t turned_count{0};
-// the models made so far, which tells follow() that a model it asked for had to be made
-std::size_t made_count{0};
-// the day of the year the scenery starts on. the clock of the simulation is set only once the scenery is loaded, so till then it's
-// worked out as it will be: the day the scenery sets, or the date it starts at
+// the variants the scenery asked for, with the time of the year and the share of the leaves it was loaded with
+trees::session_models models;
+// whether the folder of the models made can be written to: not known till a model has to be made, and found out once a scenery
+std::optional<bool> folder_writable;
+// the variants left without a model because the folder can't be written to: told of once, not one by one
+std::size_t unwritten{0};
+// the species whose profiles (data/treegenx/) were told to have slips in them: once a species, not for each of its variants
+std::unordered_set<std::string> told_profiles;
+
+// the day of the year the scenery starts on: the one the scenery or eu07.ini sets, else the date it starts at. the clock of the
+// simulation is set only once the scenery is loaded, so it isn't asked
 int starting_day()
 {
-	if (set_day > 0)
-		return set_day;
 	if (Global.fMoveLight > 0.0)
 		return static_cast<int>(Global.fMoveLight);
 	auto const date{utc_tm(Global.starting_timestamp)};
@@ -59,7 +55,7 @@ int starting_day()
 }
 
 // the time of the year set in eu07.ini, else the one of the day the scenery starts on
-trees::season season()
+trees::season season_now()
 {
 	using enum trees::season;
 	for (auto const chosen : {spring, summer, autumn, winter})
@@ -68,136 +64,147 @@ trees::season season()
 	return trees::season_of(starting_day());
 }
 
-bool on_disk(std::string const &Name)
+trees::session_models &session()
 {
-	return false == FileCased(Name + ".e3d").empty() || false == FileCased(Name + ".t3d").empty();
+	if (false == models.begun())
+	{
+		models.begin(season_now(), Global.treegenx_share);
+	}
+	return models;
+}
+
+// whether files can be made in a folder, made first if it isn't there: tried with one, as nothing else tells for sure
+bool can_write(std::filesystem::path const &Folder)
+{
+	std::error_code error;
+	std::filesystem::create_directories(Folder, error);
+	auto const probe{Folder / ".treegenx_probe"};
+	{
+		std::ofstream out{probe, std::ios::binary | std::ios::trunc};
+		if (false == out.good())
+			return false;
+	}
+	std::filesystem::remove(probe, error);
+	return true;
+}
+
+// the model of a variant where it isn't there yet (trees::session_models::maker): called once a variant and scenery
+bool make(trees::variant const &Variant, std::string const &Made, std::string &Error)
+{
+	auto const path{std::string{paths::models} + Made};
+	auto const binary{FileCased(path + ".e3d")};
+	auto const text{FileCased(path + ".t3d")};
+	if (false == binary.empty())
+	{
+		// the text model made once the game has its binary copy: the copy is read, the text only takes the room
+		if (false == text.empty())
+		{
+			std::error_code error;
+			std::filesystem::remove(text, error);
+		}
+		return true;
+	}
+	if (false == text.empty())
+		return true;
+	// growing a tree takes a third of a second: where its model couldn't be written anyway it isn't grown
+	if (false == folder_writable.has_value())
+		folder_writable = can_write(std::filesystem::path{path}.parent_path());
+	if (false == *folder_writable)
+	{
+		Error = std::format("the folder {} can't be written to", std::filesystem::path{path}.parent_path().generic_string());
+		return false;
+	}
+	auto const start{std::chrono::steady_clock::now()};
+	std::vector<std::string> warnings;
+	auto written{false};
+	try
+	{
+		written = trees::write_variant(Variant, models.time(), models.share(), profiles_folder, path + ".t3d", Error, &warnings);
+	}
+	catch (std::exception const &fault)
+	{
+		// the disk full, a path the system refuses: the tree is left out, the scenery loads
+		Error = fault.what();
+	}
+	if ((false == warnings.empty()) && told_profiles.insert(Variant.species).second)
+		for (auto const &warning : warnings)
+			ErrorLog("TreeGenX: " + warning, logtype::model);
+	if (false == written)
+		return false;
+	auto const took{std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()};
+	WriteLog(std::format("TreeGenX: made the model of {} for the {} in {:.2f} s", Variant.name(), trees::season_name(models.time()), took), logtype::model);
+	return true;
+}
+
+// a variant left without its model (trees::session_models::reporter): once a variant, and once for all those a folder which
+// can't be written to leaves out
+void failed(trees::variant const &Variant, std::string const &Error)
+{
+	if (folder_writable.has_value() && (false == *folder_writable))
+	{
+		if (0 == unwritten++)
+			ErrorLog(std::format("TreeGenX: {}; the trees whose models aren't there yet are left out ({} the first of them)", Error, Variant.name()), logtype::model);
+		return;
+	}
+	ErrorLog(std::format("TreeGenX: the model of {} can't be made, its trees are left out: {}", Variant.name(), Error), logtype::model);
 }
 
 } // namespace
 
 float share()
 {
-	return std::clamp(Global.treegenx_share, 0.05f, 1.f);
+	return session().share();
 }
 
 std::string_view season_name()
 {
-	return trees::season_name(season());
+	return trees::season_name(session().time());
 }
 
-std::string variant_of(std::string_view Name)
+std::string variant_of(std::string_view const Name)
 {
-	// a variant is named straight in the folder of the pool; the models made sit a folder deeper, in the folder of a time of the
-	// year (a scenery saved before the variants were written out names them so)
-	if (Name.starts_with(paths::models))
-		Name.remove_prefix(std::string_view{paths::models}.size());
-	if (false == Name.starts_with(trees::pool_folder))
-		return {};
-	auto rest{Name.substr(trees::pool_folder.size())};
-	if (auto const slash{rest.find('/')}; slash != std::string_view::npos)
-	{
-		auto const folder{rest.substr(0, slash)};
-		auto const made{std::ranges::any_of(std::array{trees::season::spring, trees::season::summer, trees::season::autumn, trees::season::winter},
-		                                    [&folder](trees::season const Season) { return folder.starts_with(std::string{trees::season_name(Season)} + '_'); })};
-		if (false == made)
-			return {};
-		rest.remove_prefix(slash + 1);
-	}
-	if ((rest.find('/') != std::string_view::npos) || (false == trees::parse_variant(rest).has_value()))
-		return {};
-	return std::string{trees::pool_folder} + std::string{rest};
+	return trees::variant_of(Name, paths::models);
 }
 
-void follow_day(int const Yearday)
+bool is_tree(std::string_view const Name)
 {
-	if (Yearday <= 0)
-		return;
-	set_day = Yearday;
-	if ((false == made_for.has_value()) || (*made_for == season()))
-		return;
-	// the trees turn a few a frame (follow()): a model of a variant takes a third of a second to make, the pool has hundreds of them
-	turning = true;
-	turned_next = 0;
-	turned_count = 0;
-	made_for = season();
-}
-
-void follow()
-{
-	if ((false == turning) || (simulation::Region == nullptr))
-		return;
-	// the trees of the scenery get the models of the new time of the year, as many a frame as fit in the time given to them, and of the
-	// models not made yet one a frame, so the window keeps answering. a cell keeps its models in the order of their models (the
-	// buckets of the instanced drawing), so a model changed is taken out of its cell and put back
-	using namespace std::chrono_literals;
-	auto const start{std::chrono::steady_clock::now()};
-	auto const &instances{simulation::Instances.sequence()};
-	while (turned_next < instances.size())
-	{
-		if (std::chrono::steady_clock::now() - start > 8ms)
-			return;
-		auto *instance{instances[turned_next]};
-		if ((instance == nullptr) || (instance->Model() == nullptr))
-		{
-			++turned_next;
-			continue;
-		}
-		auto const variant{variant_of(ToLower(instance->Model()->NameGet()))};
-		if (variant.empty())
-		{
-			++turned_next;
-			continue;
-		}
-		auto const made{made_count};
-		auto *model{TModelsManager::GetModel(variant)};
-		++turned_next;
-		if ((model != nullptr) && (model != instance->Model()))
-		{
-			simulation::Region->erase(instance);
-			instance->replace_model(model);
-			simulation::Region->insert(instance);
-			++turned_count;
-		}
-		if (made_count != made)
-			return;
-	}
-	turning = false;
-	WriteLog(std::format("TreeGenX: {} trees of the scenery given the models of the {}", turned_count, season_name()), logtype::model);
+	return trees::is_tree(Name);
 }
 
 std::string resolve(std::string const &Name)
 {
-	auto const named{variant_of(Name)};
-	if (named.empty())
+	// most models aren't trees: told by the beginning of the name, before anything is looked up
+	if ((false == Name.starts_with(trees::pool_folder)) && (false == Name.starts_with(paths::models)))
 		return Name;
-	auto const variant{trees::parse_variant(std::string_view{named}.substr(trees::pool_folder.size()))};
-	if (false == variant.has_value())
-		return Name;
-	auto const time{season()};
-	made_for = time;
-	auto const made{trees::made_folder(time, share()) + variant->name()};
-	auto const path{std::string{paths::models} + made};
-	if (on_disk(path))
+	return session().resolve(Name, make, failed);
+}
+
+float sway_reach(TModel3d const &Model)
+{
+	auto reach{0.f};
+	std::vector<TSubModel const *> pending{Model.Root};
+	while (false == pending.empty())
 	{
-		// the text model made once the game has its binary copy: the copy is read, the text only takes the room
-		if (auto const text{FileCased(path + ".t3d")}; false == text.empty() && false == FileCased(path + ".e3d").empty())
-		{
-			std::error_code error;
-			std::filesystem::remove(text, error);
-		}
-		return made;
+		auto const *submodel{pending.back()};
+		pending.pop_back();
+		if (submodel == nullptr)
+			continue;
+		pending.push_back(submodel->Next);
+		pending.push_back(submodel->Child);
+		if (submodel->m_geometry.handle == gfx::geometry_handle{0, 0})
+			continue;
+		for (auto const &vertex : GfxRenderer->UserData(submodel->m_geometry.handle))
+			reach = std::max(reach, trees::sway_reach(vertex.data));
 	}
-	auto const start{std::chrono::steady_clock::now()};
-	std::string error;
-	if (false == trees::write_variant(*variant, time, share(), profiles_folder, path + ".t3d", error))
-	{
-		ErrorLog(std::format("TreeGenX: the model of {} can't be made: {}", variant->name(), error), logtype::model);
-		return Name;
-	}
-	++made_count;
-	auto const took{std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()};
-	WriteLog(std::format("TreeGenX: made the model of {} for the {} in {:.2f} s", variant->name(), trees::season_name(time), took), logtype::model);
-	return made;
+	return reach;
+}
+
+void reset()
+{
+	models.reset();
+	folder_writable.reset();
+	unwritten = 0;
+	told_profiles.clear();
 }
 
 } // namespace treegenx

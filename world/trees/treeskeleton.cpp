@@ -23,7 +23,8 @@ namespace trees
 namespace
 {
 
-constexpr glm::vec3 up{0.f, 1.f, 0.f};
+// not constexpr: with the swizzles of the game (utilities/glmconfig.h) a vector of GLM is no literal type
+const glm::vec3 up{0.f, 1.f, 0.f};
 constexpr float two_pi{2.f * std::numbers::pi_v<float>};
 // the most points of one tree, whatever the profile asks for
 constexpr std::size_t nodes_most{20000};

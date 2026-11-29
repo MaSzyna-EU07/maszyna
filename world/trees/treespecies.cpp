@@ -12,8 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <format>
 #include <utility>
+#include <vector>
 
 namespace trees
 {
@@ -52,16 +54,25 @@ std::vector<std::string_view> words_of(std::string_view Line)
 	return words;
 }
 
+// a number read whole; "nan" and "inf", which from_chars reads as numbers, aren't any
 bool number_of(std::string_view const Word, float &Value)
 {
-	auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), Value)};
-	return result.ec == std::errc{} && result.ptr == Word.data() + Word.size();
+	auto read{0.f};
+	auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), read)};
+	if (result.ec != std::errc{} || result.ptr != Word.data() + Word.size() || false == std::isfinite(read))
+		return false;
+	Value = read;
+	return true;
 }
 
 bool number_of(std::string_view const Word, int &Value)
 {
-	auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), Value)};
-	return result.ec == std::errc{} && result.ptr == Word.data() + Word.size();
+	auto read{0};
+	auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), read)};
+	if (result.ec != std::errc{} || result.ptr != Word.data() + Word.size())
+		return false;
+	Value = read;
+	return true;
 }
 
 template <typename Enum, std::size_t Count> bool choice_of(std::string_view const Word, std::array<std::pair<std::string_view, Enum>, Count> const &Choices, Enum &Value)
@@ -89,43 +100,55 @@ constexpr std::array foliages{std::pair{std::string_view{"oval"}, foliage::oval}
                               std::pair{std::string_view{"needle_brush"}, foliage::needle_brush},
                               std::pair{std::string_view{"needle_flat"}, foliage::needle_flat}};
 
-// the keys of one number
-using number_key = std::pair<std::string_view, float species::*>;
-constexpr std::array numbers{number_key{"stem_spread", &species::stem_spread},
-                             number_key{"crown_base", &species::crown_base},
-                             number_key{"crown_width", &species::crown_width},
-                             number_key{"trunk_radius", &species::trunk_radius},
-                             number_key{"trunk_wobble", &species::trunk_wobble},
-                             number_key{"trunk_lean", &species::trunk_lean},
-                             number_key{"attractors", &species::attractors},
-                             number_key{"influence", &species::influence},
-                             number_key{"kill", &species::kill},
-                             number_key{"tropism_up", &species::tropism_up},
-                             number_key{"droop", &species::droop},
-                             number_key{"wander", &species::wander},
-                             number_key{"clumps", &species::clumps},
-                             number_key{"twigs", &species::twigs},
-                             number_key{"twig_length", &species::twig_length},
-                             number_key{"hang", &species::hang},
-                             number_key{"whorl_step", &species::whorl_step},
-                             number_key{"whorl_branches", &species::whorl_branches},
-                             number_key{"branch_angle", &species::branch_angle},
-                             number_key{"branch_droop", &species::branch_droop},
-                             number_key{"branch_upturn", &species::branch_upturn},
-                             number_key{"side_branches", &species::side_branches},
-                             number_key{"leaf_size", &species::leaf_size},
-                             number_key{"leaf_density", &species::leaf_density},
-                             number_key{"leaf_budget", &species::leaf_budget},
-                             number_key{"twig_radius", &species::twig_radius},
-                             number_key{"flower_size", &species::flower_size},
-                             number_key{"fruit_size", &species::fruit_size},
-                             number_key{"bud_day", &species::bud_day},
-                             number_key{"flower_day", &species::flower_day},
-                             number_key{"full_leaf_day", &species::full_leaf_day},
-                             number_key{"fruit_day", &species::fruit_day},
-                             number_key{"colour_day", &species::colour_day},
-                             number_key{"fall_day", &species::fall_day},
-                             number_key{"stiffness", &species::stiffness}};
+// the keys of one number, with the least and the most it can be: a number beyond is brought to the nearer of them. the bounds are
+// wide, far beyond any tree there is; they're there so a slip of the hand in a profile (a zero, a number a thousand times too
+// large) gives a tree odd to look at and not a division by nothing or a tree which takes all the memory to grow
+struct number_key
+{
+	std::string_view first;
+	float species::*second;
+	float least;
+	float most;
+};
+constexpr std::array numbers{number_key{"stem_spread", &species::stem_spread, 0.f, 1.f},
+                             number_key{"crown_base", &species::crown_base, 0.f, 0.95f},
+                             number_key{"crown_width", &species::crown_width, 0.05f, 3.f},
+                             number_key{"trunk_radius", &species::trunk_radius, 0.002f, 0.2f},
+                             number_key{"trunk_wobble", &species::trunk_wobble, 0.f, 0.5f},
+                             number_key{"trunk_lean", &species::trunk_lean, 0.f, 0.5f},
+                             number_key{"attractors", &species::attractors, 50.f, 20000.f},
+                             number_key{"influence", &species::influence, 1.f, 40.f},
+                             number_key{"kill", &species::kill, 0.2f, 20.f},
+                             number_key{"tropism_up", &species::tropism_up, -1.f, 1.f},
+                             number_key{"droop", &species::droop, 0.f, 2.f},
+                             number_key{"wander", &species::wander, 0.f, 1.f},
+                             number_key{"clumps", &species::clumps, 0.f, 12.f},
+                             number_key{"twigs", &species::twigs, 0.f, 12.f},
+                             number_key{"twig_length", &species::twig_length, 0.02f, 3.f},
+                             number_key{"hang", &species::hang, 0.f, 10.f},
+                             number_key{"whorl_step", &species::whorl_step, 0.05f, 5.f},
+                             number_key{"whorl_branches", &species::whorl_branches, 1.f, 16.f},
+                             number_key{"branch_angle", &species::branch_angle, 5.f, 175.f},
+                             number_key{"branch_droop", &species::branch_droop, -1.f, 2.f},
+                             number_key{"branch_upturn", &species::branch_upturn, -1.f, 2.f},
+                             number_key{"side_branches", &species::side_branches, 0.f, 40.f},
+                             number_key{"leaf_size", &species::leaf_size, 0.005f, 1.f},
+                             number_key{"leaf_density", &species::leaf_density, 0.1f, 400.f},
+                             number_key{"leaf_budget", &species::leaf_budget, 100.f, 60000.f},
+                             number_key{"twig_radius", &species::twig_radius, 0.001f, 0.2f},
+                             number_key{"flower_size", &species::flower_size, 0.f, 0.5f},
+                             number_key{"fruit_size", &species::fruit_size, 0.f, 0.5f},
+                             number_key{"bud_day", &species::bud_day, 1.f, 366.f},
+                             number_key{"flower_day", &species::flower_day, 0.f, 366.f},
+                             number_key{"full_leaf_day", &species::full_leaf_day, 1.f, 366.f},
+                             number_key{"fruit_day", &species::fruit_day, 0.f, 366.f},
+                             number_key{"colour_day", &species::colour_day, 1.f, 366.f},
+                             number_key{"fall_day", &species::fall_day, 1.f, 366.f},
+                             number_key{"stiffness", &species::stiffness, 0.2f, 5.f}};
+// of the height of a grown tree, metres, and of the stems
+constexpr float height_least{0.3f};
+constexpr float height_most{80.f};
+constexpr int stems_most{12};
 
 // the keys of a colour
 using colour_key = std::pair<std::string_view, glm::ivec3 species::*>;
@@ -141,54 +164,125 @@ constexpr std::array colours{colour_key{"bark", &species::bark},
 using flag_key = std::pair<std::string_view, bool species::*>;
 constexpr std::array flags{flag_key{"evergreen", &species::evergreen}, flag_key{"keeps_dry_leaves", &species::keeps_dry_leaves}};
 
-// one line read into the profile; the fault, or an empty text
-std::string read_line(std::vector<std::string_view> const &Words, species &Species)
+// what a line of a profile did to it
+struct line_result
 {
+	std::string fault; // the line can't be read and was left out: why
+	std::vector<std::string> brought; // the numbers of the line brought into their bounds
+};
+
+// a number within its bounds; told of where it wasn't
+template <typename Number> Number within(std::string_view const Key, Number const Value, Number const Least, Number const Most, std::vector<std::string> &Brought)
+{
+	auto const kept{std::clamp(Value, Least, Most)};
+	if (kept != Value)
+		Brought.push_back(std::format("{} {} is out of {}..{}, taken as {}", Key, Value, Least, Most, kept));
+	return kept;
+}
+
+// one line read into the profile. a line which can't be read (a word which isn't a number, nan and inf among them, too few or too
+// many words, a key unknown) leaves the profile as it was, with what it had for the key before
+line_result read_line(std::vector<std::string_view> const &Words, species &Species)
+{
+	line_result result;
 	auto const key{Words.front()};
 	auto const count{Words.size() - 1};
+	auto const fault{[&result](std::string Text)
+	                 {
+		                 result.fault = std::move(Text);
+		                 return result;
+	                 }};
 	if (key == "id" || key == "name")
 	{
 		if (count != 1)
-			return std::format("{} takes one word", key);
+			return fault(std::format("{} takes one word", key));
 		(key == "id" ? Species.id : Species.name) = std::string{Words[1]};
-		return {};
+		return result;
 	}
 	if (key == "growth")
-		return count == 1 && choice_of(Words[1], growths, Species.kind) ? std::string{} : std::string{"growth is colonisation or whorls"};
+		return count == 1 && choice_of(Words[1], growths, Species.kind) ? result : fault("growth is colonisation or whorls");
 	if (key == "crown")
-		return count == 1 && choice_of(Words[1], crowns, Species.shape) ? std::string{} : std::string{"unknown crown"};
+		return count == 1 && choice_of(Words[1], crowns, Species.shape) ? result : fault("unknown crown");
 	if (key == "leaves")
-		return count == 1 && choice_of(Words[1], foliages, Species.leaves) ? std::string{} : std::string{"unknown leaves"};
+		return count == 1 && choice_of(Words[1], foliages, Species.leaves) ? result : fault("unknown leaves");
 	if (key == "height")
-		return count == 2 && number_of(Words[1], Species.height_min) && number_of(Words[2], Species.height_max) && Species.height_min > 0.f && Species.height_min <= Species.height_max ?
-		           std::string{} :
-		           std::string{"height takes the least and the most, metres"};
+	{
+		auto least{0.f};
+		auto most{0.f};
+		if (count != 2 || false == number_of(Words[1], least) || false == number_of(Words[2], most))
+			return fault("height takes the least and the most, metres");
+		if (least > most)
+		{
+			result.brought.push_back(std::format("height {} {} has the most first, taken as {} {}", least, most, most, least));
+			std::swap(least, most);
+		}
+		Species.height_min = within("height", least, height_least, height_most, result.brought);
+		Species.height_max = within("height", most, height_least, height_most, result.brought);
+		return result;
+	}
 	if (key == "stems")
-		return count == 2 && number_of(Words[1], Species.stems_min) && number_of(Words[2], Species.stems_max) && Species.stems_min >= 1 && Species.stems_min <= Species.stems_max &&
-		               Species.stems_max <= 12 ?
-		           std::string{} :
-		           std::string{"stems takes the least and the most, 1..12"};
+	{
+		auto least{0};
+		auto most{0};
+		if (count != 2 || false == number_of(Words[1], least) || false == number_of(Words[2], most))
+			return fault("stems takes the least and the most, 1..12");
+		Species.stems_min = within("stems", least, 1, stems_most, result.brought);
+		Species.stems_max = within("stems", most, 1, stems_most, result.brought);
+		if (Species.stems_min > Species.stems_max)
+		{
+			result.brought.push_back(std::format("stems {} {} has the most first, taken as {} {}", Species.stems_min, Species.stems_max, Species.stems_max, Species.stems_max));
+			Species.stems_min = Species.stems_max;
+		}
+		return result;
+	}
 	if (auto const number{std::ranges::find(numbers, key, &number_key::first)}; number != numbers.end())
-		return count == 1 && number_of(Words[1], Species.*(number->second)) ? std::string{} : std::format("{} takes one number", key);
+	{
+		auto value{0.f};
+		if (count != 1 || false == number_of(Words[1], value))
+			return fault(std::format("{} takes one number", key));
+		Species.*(number->second) = within(key, value, number->least, number->most, result.brought);
+		return result;
+	}
 	if (auto const colour{std::ranges::find(colours, key, &colour_key::first)}; colour != colours.end())
 	{
-		auto &value{Species.*(colour->second)};
-		return count == 3 && number_of(Words[1], value.r) && number_of(Words[2], value.g) && number_of(Words[3], value.b) ? std::string{} : std::format("{} takes red, green and blue", key);
+		glm::ivec3 value{0};
+		if (count != 3 || false == number_of(Words[1], value.r) || false == number_of(Words[2], value.g) || false == number_of(Words[3], value.b))
+			return fault(std::format("{} takes red, green and blue", key));
+		for (auto channel = 0; channel < 3; ++channel)
+			value[channel] = within(key, value[channel], 0, 255, result.brought);
+		Species.*(colour->second) = value;
+		return result;
 	}
 	if (auto const flag{std::ranges::find(flags, key, &flag_key::first)}; flag != flags.end())
 	{
 		int value{0};
 		if (count != 1 || false == number_of(Words[1], value))
-			return std::format("{} takes 0 or 1", key);
+			return fault(std::format("{} takes 0 or 1", key));
 		Species.*(flag->second) = value != 0;
-		return {};
+		return result;
 	}
-	return std::format("unknown key {}", key);
+	return fault(std::format("unknown key {}", key));
+}
+
+// the days of the year in their order: the buds, the full leaf, the colours, the fall. a day before the one it follows is moved to it
+void order_days(species &Species, std::vector<std::string> *const Warnings)
+{
+	auto const follow{[Warnings](std::string_view const Key, float &Day, std::string_view const After, float const Least)
+	                  {
+		                  if (Day >= Least)
+			                  return;
+		                  if (Warnings != nullptr)
+			                  Warnings->push_back(std::format("{} {} is before {} {}, taken as {}", Key, Day, After, Least, Least));
+		                  Day = Least;
+	                  }};
+	follow("full_leaf_day", Species.full_leaf_day, "bud_day", Species.bud_day);
+	follow("colour_day", Species.colour_day, "full_leaf_day", Species.full_leaf_day);
+	follow("fall_day", Species.fall_day, "colour_day", Species.colour_day);
 }
 
 } // namespace
 
-std::optional<species> parse_species(std::string_view Text, std::string &Error)
+std::optional<species> parse_species(std::string_view Text, std::string &Error, std::vector<std::string> *const Warnings)
 {
 	species result;
 	int number{0};
@@ -201,11 +295,13 @@ std::optional<species> parse_species(std::string_view Text, std::string &Error)
 		auto const words{words_of(line)};
 		if (words.empty())
 			continue;
-		if (auto fault{read_line(words, result)}; false == fault.empty())
-		{
-			Error = std::format("line {}: {}", number, fault);
-			return std::nullopt;
-		}
+		auto const read{read_line(words, result)};
+		if (Warnings == nullptr)
+			continue;
+		if (false == read.fault.empty())
+			Warnings->push_back(std::format("line {}: {}, the line is left out", number, read.fault));
+		for (auto const &brought : read.brought)
+			Warnings->push_back(std::format("line {}: {}", number, brought));
 	}
 	if (result.id.empty())
 	{
@@ -214,6 +310,7 @@ std::optional<species> parse_species(std::string_view Text, std::string &Error)
 	}
 	if (result.name.empty())
 		result.name = result.id;
+	order_days(result, Warnings);
 	return result;
 }
 

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/trees/treeexport.h"
 #include "world/trees/treetexture.h"
+#include "world/trees/treemath.h"
 
 #include <algorithm>
 #include <array>
@@ -49,7 +50,7 @@ glm::ivec3 mix(glm::ivec3 const &From, glm::ivec3 const &To, float const Share)
 {
 	glm::vec3 const from{From};
 	glm::vec3 const to{To};
-	return glm::ivec3{glm::vec3{std::lerp(from.r, to.r, Share), std::lerp(from.g, to.g, Share), std::lerp(from.b, to.b, Share)} + 0.5f};
+	return glm::ivec3{glm::vec3{lerp(from.r, to.r, Share), lerp(from.g, to.g, Share), lerp(from.b, to.b, Share)} + 0.5f};
 }
 
 // the colour of the branches: given, or the bark darker and greyer
@@ -88,16 +89,9 @@ struct submodel
 	float stiffness{1.f};
 };
 
-// how a vertex goes in the wind, the userdata of the model the vertex shaders sway it by (tree_sway.glsl): x m it goes along a wind
-// of 10 m/s, the crown bending the more the higher it is; y m its leaves and twigs flutter; z the phase of the flutter, 0..1; w 2,
-// a vertex of a tree (a model without userdata reads the default of the attribute, w 1, and stays still)
 glm::vec4 sway_of(vertex const &Vertex, submodel const &Model)
 {
-	auto const stiff{std::max(Model.stiffness, 0.2f)};
-	auto const up{std::clamp(Vertex.position.y / std::max(Model.height, 1.f), 0.f, 1.f)};
-	auto const bend{0.012f * Model.height * up * up / stiff};
-	auto const flutter{0.05f * std::clamp(Vertex.flex, 0.f, 1.f) / stiff};
-	return {bend, flutter, Vertex.phase, 2.f};
+	return trees::sway_of(Vertex.position.y, Vertex.flex, Vertex.phase, Model.height, Model.stiffness);
 }
 
 // the triangles of a part the filter keeps, as a submodel; nothing is written when none is kept
@@ -168,6 +162,46 @@ void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part,
 }
 
 } // namespace
+
+glm::vec4 sway_of(float const Up, float const Flex, float const Phase, float const Height, float const Stiffness)
+{
+	// a model without userdata reads the default of the attribute, w 1, and stays still: a vertex of a tree is marked with 2
+	auto const stiff{std::max(Stiffness, 0.2f)};
+	auto const up{std::clamp(Up / std::max(Height, 1.f), 0.f, 1.f)};
+	auto const bend{0.012f * Height * up * up / stiff};
+	auto const flutter{0.05f * std::clamp(Flex, 0.f, 1.f) / stiff};
+	return {bend, flutter, Phase, 2.f};
+}
+
+float sway_reach(glm::vec4 const &Userdata)
+{
+	if ((std::abs(Userdata.w - 2.f) > 0.5f) || (Userdata.x + Userdata.y <= 0.f))
+		return 0.f;
+	// the bend at its most along the wind and the flutter at its most across it, as if they went the same way
+	return std::max(Userdata.x, 0.f) * sway_bend_most + std::max(Userdata.y, 0.f) * sway_flutter_most;
+}
+
+glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float const Time, glm::vec2 const &Place)
+{
+	// tree_sway.glsl, line by line
+	if ((std::abs(Userdata.w - 2.f) > 0.5f) || (Userdata.x + Userdata.y <= 0.f))
+		return glm::vec3{0.f};
+	auto const speed{glm::length(Wind)};
+	if (speed < 0.05f)
+		return glm::vec3{0.f};
+	auto const along{Wind / speed};
+	constexpr float turn{6.2831853f / 64.f};
+	auto const apart{glm::dot(Place, glm::vec2{17.f, 23.f} * turn) + 1.7f * std::sin(glm::dot(Place, glm::vec2{-29.f, 13.f} * turn))};
+	auto const pace{glm::dot(Place, glm::vec2{11.f, -31.f} * turn)};
+	auto const strength{std::min(speed * speed / 100.f, sway_bend_most)};
+	auto const gust{0.8f + 0.2f * std::sin(Time * 0.31f + apart)};
+	auto const swing{std::sin(Time * 1.4f + apart + 0.9f * std::sin(Time * 0.23f + pace))};
+	auto shift{along * (Userdata.x * strength * gust * (0.6f + 0.4f * swing))};
+	auto const side{glm::cross(glm::vec3{0.f, 1.f, 0.f}, along)};
+	auto const flutter{Userdata.y * std::min(speed / 8.f, sway_flutter_most) * std::sin(Time * 7.f + 18.849556f * Userdata.z + apart)};
+	shift += (side * 0.6f + glm::vec3{0.f, 0.8f, 0.f}) * flutter;
+	return shift;
+}
 
 season_look look_of(species const &Species, season const Season)
 {
@@ -260,7 +294,13 @@ void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species 
 
 bool write_textures(species const &Species, season const Season, std::string const &Folder, std::string &Error)
 {
-	auto const missing{[&Folder, &Species](std::string_view const Part) { return false == std::filesystem::exists(Folder + texture_name(Species, Part) + ".tga"); }};
+	// a path the system can't tell of (a name it refuses, a folder it won't look into) is a texture missing, to be written and to
+	// fail there with its reason: nothing is thrown
+	auto const missing{[&Folder, &Species](std::string_view const Part)
+	                   {
+		                   std::error_code error;
+		                   return false == std::filesystem::exists(Folder + texture_name(Species, Part) + ".tga", error);
+	                   }};
 	auto const write{[&Folder, &Species, &Error](std::string_view const Part, image const &Image) { return write_tga(Image, Folder + texture_name(Species, Part) + ".tga", Error); }};
 	if (missing("bark") && false == write("bark", bark_image(Species, Species.bark, false)))
 		return false;

@@ -20,10 +20,16 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <string_view>
 
-#include <glm/glm.hpp>
+#include "utilities/glmconfig.h"
 
 namespace trees
 {
+
+// From at 0, To at 1. std::lerp is computed differently by the standard libraries, and a tree and its textures must not depend on it
+constexpr float lerp(float const From, float const To, float const Share)
+{
+	return From + (To - From) * Share; // NOSONAR(cpp:S6179) see above
+}
 
 // a permuted congruential generator (PCG32, XSH RR): small, fast and the same on every platform
 class random

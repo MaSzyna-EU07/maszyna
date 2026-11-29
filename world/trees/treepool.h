@@ -15,10 +15,12 @@ http://mozilla.org/MPL/2.0/.
 // "treegenx/dab_szypulkowy_h14_o_v2" needs nothing else: the game makes the model of the variant the first time it's asked for,
 // for the time of the year of the scenery, and keeps it. engine-free
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "world/trees/treeexport.h"
 
@@ -79,11 +81,29 @@ std::string_view season_name(season Season);
 // the models of the variants made for a time of the year and a share of the leaves: treegenx/summer_40_g2/
 std::string made_folder(season Season, float Share);
 
-// the variant grown and written as a text model, the levels of detail drawn up to their distances. returns: false with Error set
-// for a species unknown (Profiles: a folder of profiles of species tried first, before those the game knows)
-bool write_variant(variant const &Variant, season Season, float Share, std::string_view Profiles, std::string const &Path, std::string &Error);
+// how far each level of detail of a model of the pool is drawn, metres: the levels change as the leaves of a tree get smaller on
+// the screen, one by one till a leaf is a few pixels, clumps beyond, the far one as far as a tree can be told from the others; a
+// scenery's own range of the node limits it more. the one place they're set: the models are written with them, and whoever
+// picks a level of a model by a distance (the sky occlusion) asks here
+inline constexpr std::array<float, levels> pool_distances{300.f, 700.f, 1500.f, 3000.f};
+// a distance a level is drawn at, the middle of its range
+constexpr float level_distance(int const Level)
+{
+	auto const level{static_cast<std::size_t>(Level < 0 ? 0 : Level >= levels ? levels - 1 : Level)};
+	return 0.5f * ((level == 0 ? 0.f : pool_distances[level - 1]) + pool_distances[level]);
+}
+// the level a tree shades the sky with (rendering/common/skyocclusion.cpp): its crown as full as the nearest, of a thousand
+// triangles and not of tens of thousands, which a wood over a tile would make millions of to gather on the main thread
+inline constexpr int occlusion_level{2};
 
-// the profile of a species: from the folder of profiles if it's there, else one the game knows
-std::optional<species> species_named(std::string_view Id, std::string_view Profiles);
+// the variant grown and written as a text model, the levels of detail drawn up to their distances. returns: false with Error set
+// for a species unknown (Profiles: a folder of profiles of species tried first, before those the game knows) and for a model which
+// can't be written. Warnings: what the profile of the species was read with (species_named())
+bool write_variant(variant const &Variant, season Season, float Share, std::string_view Profiles, std::string const &Path, std::string &Error, std::vector<std::string> *Warnings = nullptr);
+
+// the profile of a species: from the folder of profiles if it's there, else one the game knows. Warnings: the lines of the file
+// left out and the numbers brought into their bounds (parse_species()), and a file which is no profile at all, the species then
+// being the one the game knows
+std::optional<species> species_named(std::string_view Id, std::string_view Profiles, std::vector<std::string> *Warnings = nullptr);
 
 } // namespace trees

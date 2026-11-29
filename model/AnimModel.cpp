@@ -860,7 +860,8 @@ TAnimModel::radius_() const {
 
     if( pModel == nullptr ) { return 0.f; }
     float const max_scale = std::max( { m_scale.x, m_scale.y, m_scale.z } );
-    return pModel->bounding_radius() * max_scale;
+    // what the wind can take a tree of TreeGenX beyond its bounds isn't scaled with the node
+    return pModel->bounding_radius() * max_scale + pModel->sway_reach();
 }
 
 // serialize() subclass details, sends content of the subclass to provided stream

@@ -310,12 +310,19 @@ private:
     std::vector<float> m_lodbounds; // filled on first use, see lod_bounds()
     bool m_lodboundsfound { false };
     std::uint32_t m_stateversion { 0 }; // see state_version()
+    float m_swayreach { 0.f }; // see sway_reach()
 
 public:
     TModel3d() = default;
     ~TModel3d();
     float bounding_radius() const {
         return Root ? Root->m_boundingradius : 0.f; }
+    // how far beyond its bounds the vertex shaders can take the model, metres in the world whatever the scale of its node: the
+    // sway of a tree of TreeGenX in the wind (model/TreeGenXModels.cpp). the instances are culled with bounds this much larger
+    float sway_reach() const {
+        return m_swayreach; }
+    void sway_reach( float const Reach ) {
+        m_swayreach = Reach; }
 	inline TSubModel * GetSMRoot() { return Root; };
 	TSubModel * GetFromName(std::string const &Name) const;
     // returns submodels which scenery instances of the model refer to by name. the search for a name goes through the whole

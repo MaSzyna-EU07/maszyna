@@ -220,8 +220,8 @@ namespace gl
         // haze come back with the rain fallen since. (the moments the blades were at the ends of their sweep, which the pixel took
         // the one of by the way the blade went, gave the rain of a whole sweep back to the place a blade had just wiped)
         glm::vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
-        // the wind swaying the trees of TreeGenX (tree_sway.glsl): xyz the wind in the space of the view of the pass, m/s (none with
-        // treegenx.wind off), w the time, seconds
+        // the wind swaying the trees of TreeGenX (tree_sway.glsl): xyz the wind in the world, m/s (none with treegenx.wind off), w
+        // the time, seconds, wrapped every trees::sway_period. the same in every pass of a frame
         glm::vec4 tree_wind;
     };
 

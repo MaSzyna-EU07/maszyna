@@ -18,7 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
-#include <glm/glm.hpp>
+#include "utilities/glmconfig.h"
 
 namespace trees
 {
@@ -125,8 +125,11 @@ struct species
 	float stiffness{1.f}; // to the wind; the aspen is less, the oak more
 };
 
-// reads a profile; on a fault Error says which line and why
-std::optional<species> parse_species(std::string_view Text, std::string &Error);
+// reads a profile. a profile with a slip in it is still a profile: a line which can't be read is left out, the profile keeping what
+// it had for the key (what a species has without a profile, for a key not set before), and a number beyond its bounds is brought
+// to the nearer of them; each is told of in Warnings, with its line. nothing is returned only for a profile without an id, Error
+// saying so. no text makes it throw
+std::optional<species> parse_species(std::string_view Text, std::string &Error, std::vector<std::string> *Warnings = nullptr);
 
 // the profiles the game has without files
 std::vector<std::string> builtin_species();

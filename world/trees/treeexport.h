@@ -54,6 +54,24 @@ struct export_settings
 // isn't there yet; on a fault Error says which and why
 bool write_textures(species const &Species, season Season, std::string const &Folder, std::string &Error);
 
+// the wind (shaders/ogl46/tree_sway.glsl sways the vertices by the userdata of the model; the functions below are its sums on the
+// cpu, kept with it).
+// how a vertex goes in the wind, the userdata it's written with: x m it goes along a wind of 10 m/s, the crown bending the more
+// the higher it is; y m its leaves and twigs flutter; z the phase of the flutter, 0..1; w 2, a vertex of a tree. Up: the height of
+// the vertex, m; Flex: how much it flutters, 0..1; Height: of the tree, m; Stiffness: of its species
+glm::vec4 sway_of(float Up, float Flex, float Phase, float Height, float Stiffness);
+// the most a wind bends a tree beyond the bend at 10 m/s, and flutters it beyond the flutter at 8 m/s: however hard it blows
+inline constexpr float sway_bend_most{1.6f};
+inline constexpr float sway_flutter_most{1.5f};
+// the time the sway is given wraps every so many seconds, where each of its motions begins anew: their paces are whole hundredths
+// of a radian a second
+inline constexpr float sway_period{628.318530718f};
+// the farthest the wind takes a vertex from where it stands, m, whatever the wind and the time: what the bounds a tree is culled
+// with are widened by
+float sway_reach(glm::vec4 const &Userdata);
+// where the wind takes a vertex, m, in the world (y up). Wind: m/s; Time: s; Place: of the tree in the world, x and z
+glm::vec3 sway_shift(glm::vec4 const &Userdata, glm::vec3 const &Wind, float Time, glm::vec2 const &Place);
+
 // the levels of detail of one tree in the text model format
 void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species const &Species, export_settings const &Settings);
 

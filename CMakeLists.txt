@@ -1266,7 +1266,10 @@ if (MSVC)
 endif()
 
 # the tree generator (world/trees): engine-free, so the unit tests and eu07_treegen use it as it is. a seed gives the same tree on
-# every compiler only if a*b+c is never contracted into one instruction, which GCC and Clang do by default where there's FMA
+# every compiler only if a*b+c is never contracted into one instruction, which GCC and Clang do by default where there's FMA.
+# its headers are read by the game as well, so it's built with the switches of GLM the game has (utilities/glmconfig.h) and for the
+# same instruction set, which GLM takes its own switches from: built otherwise it would bring a second body of each inline function
+# of GLM into the game
 add_library(eu07_trees STATIC
 	"world/trees/treespecies.cpp"
 	"world/trees/treespeciesbuiltin.cpp"
@@ -1274,6 +1277,7 @@ add_library(eu07_trees STATIC
 	"world/trees/treemesh.cpp"
 	"world/trees/treeexport.cpp"
 	"world/trees/treepool.cpp"
+	"world/trees/treemodels.cpp"
 	"world/trees/treehabitat.cpp"
 	"world/trees/treetexture.cpp")
 target_include_directories(eu07_trees PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" ${GLM_INCLUDE_DIR})
@@ -1282,9 +1286,17 @@ if (MSVC)
 else()
 	target_compile_options(eu07_trees PRIVATE -ffp-contract=off)
 endif()
+if(EU07_AVX2_TARGET)
+	if (MSVC)
+		target_compile_options(eu07_trees PUBLIC /arch:AVX2)
+	else()
+		target_compile_options(eu07_trees PUBLIC -mavx2)
+	endif()
+endif()
 set_target_properties(eu07_trees PROPERTIES FOLDER "trees")
 
-option(WITH_TREEGEN "Build eu07_treegen, which writes trees of the generator as .t3d models" ON)
+# a tool of those who tune the species, not a part of the game: built where asked for (the builds of the CI ask)
+option(WITH_TREEGEN "Build eu07_treegen, which writes trees of the generator as .t3d models" OFF)
 if(WITH_TREEGEN)
 	add_executable(eu07_treegen "tools/treegen/treegen.cpp")
 	target_link_libraries(eu07_treegen PRIVATE eu07_trees)

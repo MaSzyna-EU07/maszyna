@@ -21,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
-#include <glm/glm.hpp>
+#include "utilities/glmconfig.h"
 
 namespace trees
 {

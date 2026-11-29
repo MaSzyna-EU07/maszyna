@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 
 #include "simulation/simulationsounds.h"
-#include "model/TreeGenXModels.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
@@ -70,8 +69,6 @@ world_environment::compute_season( int const Yearday ) {
             {}, &dayseasonpair::first );
     
     Global.Season = lookup->second;
-    // the trees of TreeGenX are made for the time of the year
-    treegenx::follow_day( Yearday );
     // season can affect the weather so if it changes, re-calculate weather as well
     compute_weather();
 }

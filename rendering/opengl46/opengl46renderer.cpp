@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/editoroverlay.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "world/trees/treeexport.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
 
@@ -741,6 +742,8 @@ bool opengl46_renderer::Render()
 	if (simulation::is_ready)
 	{
 		m_sunlight = Global.DayLight;
+		// the wind swaying the trees of TreeGenX, the same in every pass of the frame
+		setup_tree_wind();
 		// quantize sun angle to reduce shadow crawl
 		auto const quantizationstep{0.004f};
 		m_sunlight.direction = glm::normalize(quantizationstep * glm::roundEven(m_sunlight.direction * (1.f / quantizationstep)));
@@ -1808,7 +1811,6 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
         scene_ubs.inv_view = glm::inverse( glm::mat4{ glm::mat3{ m_colorpass.pass_camera.modelview() } } );
         scene_camera_place( scene_ubs, m_colorpass.pass_camera.position() );
-        setup_tree_wind( m_colorpass.pass_camera.modelview() );
         scene_ubo->update(scene_ubs);
 		scene_ubo->bind_uniform();
 		// the water on the windscreens of the cab: a step of its simulation once a frame, its storage for the glasses of every view
@@ -2008,7 +2010,6 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// back to the rotation of the camera after the faces of the environment map, which are drawn with their own
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
 		scene_camera_place(scene_ubs, m_colorpass.pass_camera.position());
-		setup_tree_wind(m_colorpass.pass_camera.modelview());
 		scene_ubo->update(scene_ubs);
 		Render(&simulation::Environment);
 
@@ -2406,8 +2407,6 @@ if (!Global.gfx_skippipeline)
                 (csmstageboundaries[ idx + 1 ])
               + ( m_shadowpass.size() - idx ) }; // we can fairly safely add some extra padding in the early stages
             scene_ubs.cascade_end[ idx ] = csmstagezfar * csmstagezfar; // store squared to allow semi-optimized length2 comparisons in the shader
-            // the trees sway in the shadows as in the view
-            setup_tree_wind( m_renderpass.pass_camera.modelview() );
             scene_ubo->update( scene_ubs );
 
             if( m_shadowcolor != colors::white ) {
@@ -2463,7 +2462,6 @@ if (!Global.gfx_skippipeline)
 		// world space directions of the shading of the face (the sky, the directional ambient light)
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_renderpass.pass_camera.modelview()}});
 		scene_camera_place(scene_ubs, m_renderpass.pass_camera.position());
-		setup_tree_wind(m_renderpass.pass_camera.modelview());
 		scene_ubo->update(scene_ubs);
 		Render(&simulation::Environment);
 		// the passes after this one expect the state the opaque scenery left behind (depth writes on, no blending)
@@ -2982,10 +2980,12 @@ void opengl46_renderer::setup_shadow_bind_map()
 	scene_ubo->update(scene_ubs);
 }
 
-void opengl46_renderer::setup_tree_wind( glm::mat4 const &View ) {
+void opengl46_renderer::setup_tree_wind() {
 
     auto const wind { Global.treegenx_wind ? glm::vec3{ simulation::Environment.wind() } : glm::vec3{ 0.f } };
-    scene_ubs.tree_wind = glm::vec4{ glm::mat3{ View } * wind, static_cast<float>( Timer::GetTime() ) };
+    // the time of the simulation (it stands while the game is paused), wrapped where the sway begins anew: after hours of a
+    // session a float no longer tells the frames apart, and the leaves would flutter in steps
+    scene_ubs.tree_wind = glm::vec4{ wind, static_cast<float>( std::fmod( Timer::GetTime(), static_cast<double>( trees::sway_period ) ) ) };
 }
 
 void opengl46_renderer::setup_shadow_color( glm::vec4 const &Shadowcolor ) {

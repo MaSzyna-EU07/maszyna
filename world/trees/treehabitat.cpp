@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <format>
 #include <utility>
 
@@ -135,7 +136,8 @@ bool read_entry(std::vector<std::string_view> const &Words, mix_entry &Entry)
 	auto const number{[](std::string_view const Word, float &Value)
 	                  {
 		                  auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), Value)};
-		                  return result.ec == std::errc{} && result.ptr == Word.data() + Word.size();
+		                  // from_chars reads "nan" and "inf" as numbers: neither is a weight, a height or a distance
+		                  return result.ec == std::errc{} && result.ptr == Word.data() + Word.size() && std::isfinite(Value);
 	                  }};
 	if (Words.size() != 2 && Words.size() != 4)
 		return false;
@@ -172,7 +174,8 @@ std::string read_mix_line(std::vector<std::string_view> const &Words, mixes &Mix
 	auto const number{[](std::string_view const Word, float &Value)
 	                  {
 		                  auto const result{std::from_chars(Word.data(), Word.data() + Word.size(), Value)};
-		                  return result.ec == std::errc{} && result.ptr == Word.data() + Word.size();
+		                  // from_chars reads "nan" and "inf" as numbers: neither is a weight, a height or a distance
+		                  return result.ec == std::errc{} && result.ptr == Word.data() + Word.size() && std::isfinite(Value);
 	                  }};
 	if (key == "mix")
 	{
@@ -189,7 +192,12 @@ std::string read_mix_line(std::vector<std::string_view> const &Words, mixes &Mix
 		           std::string{} :
 		           std::string{"near takes the metres of the water, the tracks and a road"};
 	if (key == "dominant")
-		return Words.size() == 2 && number(Words[1], Mixes.dominant) ? std::string{} : std::string{"dominant takes a share 0..1"};
+	{
+		if (Words.size() != 2 || false == number(Words[1], Mixes.dominant))
+			return "dominant takes a share 0..1";
+		Mixes.dominant = std::clamp(Mixes.dominant, 0.f, 1.f);
+		return {};
+	}
 	if (false == Current.has_value())
 		return "a species before any mix";
 	mix_entry entry;

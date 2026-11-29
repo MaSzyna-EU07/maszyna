@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "world/trees/treetexture.h"
+#include "world/trees/treemath.h"
 
 #include <algorithm>
 #include <array>
@@ -59,7 +60,7 @@ float noise(glm::vec2 const &At, glm::ivec2 const &Cells, std::uint32_t const Se
 	auto const d{corner(x + 1, y + 1, Cells, Seed)};
 	auto const u{smooth(f.x)};
 	auto const v{smooth(f.y)};
-	return std::lerp(std::lerp(a, b, u), std::lerp(c, d, u), v);
+	return lerp(lerp(a, b, u), lerp(c, d, u), v);
 }
 
 // a few octaves of it, 0..1

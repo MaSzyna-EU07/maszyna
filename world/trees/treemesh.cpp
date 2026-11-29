@@ -24,7 +24,8 @@ namespace trees
 namespace
 {
 
-constexpr glm::vec3 up{0.f, 1.f, 0.f};
+// not constexpr: with the swizzles of the game (utilities/glmconfig.h) a vector of GLM is no literal type
+const glm::vec3 up{0.f, 1.f, 0.f};
 constexpr float two_pi{2.f * std::numbers::pi_v<float>};
 constexpr float golden_angle{2.39996323f}; // radians, the turn between two leaves of a spiral
 constexpr float bark_tile{0.6f}; // metres of bark one repeat of its texture covers

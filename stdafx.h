@@ -89,19 +89,8 @@
 #define glfwFocusWindow(w)
 #endif
 
-#if defined(__aarch64__) || defined(__arm64__)
-#define GLM_FORCE_NEON
-#elif defined(__AVX2__) // set by /arch:AVX2 or -mavx2 (ENABLE_AVX2); without it GLM falls back to SSE2
-#define GLM_FORCE_AVX2
-#endif
-#define GLM_FORCE_SWIZZLE
-#define GLM_ENABLE_EXPERIMENTAL
-#define GLM_FORCE_CTOR_INIT
-#ifdef _MSC_VER
-#define GLM_FORCE_INLINE
-#endif
-#define GLM_FORCE_INTRINSICS
-#include <glm/glm.hpp>
+// the switches of GLM, shared with the libraries built without this header
+#include "utilities/glmconfig.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/matrix_transform_2d.hpp>
 #include <glm/gtc/matrix_access.hpp>

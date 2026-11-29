@@ -14,6 +14,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "stdafx.h"
 #include "model/Model3d.h"
+#include "model/TreeGenXModels.h"
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -3089,7 +3090,7 @@ void TModel3d::Init()
 
 		// the trees of TreeGenX (model/TreeGenXModels.cpp) are made by the game itself, as text: their binary copy is kept whatever
 		// convertmodels says, so they're made and read as text only once
-		auto const made_tree{m_filename.find("treegenx/") != std::string::npos};
+		auto const made_tree{treegenx::is_tree(m_filename)};
 		if ((Global.iConvertModels & 1 || made_tree) && false == asBinary.empty())
 		{
 			SaveToBinFile(asBinary);

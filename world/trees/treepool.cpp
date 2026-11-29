@@ -182,26 +182,41 @@ std::string made_folder(season const Season, float const Share)
 	return std::format("{}{}_{}_g{}/", pool_folder, season_name(Season), static_cast<int>(std::clamp(Share, 0.05f, 1.f) * 100.f + 0.5f), generator_version);
 }
 
-std::optional<species> species_named(std::string_view const Id, std::string_view const Profiles)
+std::optional<species> species_named(std::string_view const Id, std::string_view const Profiles, std::vector<std::string> *const Warnings)
 {
 	if (false == Profiles.empty())
 	{
-		std::ifstream file{std::filesystem::path{Profiles} / (std::string{Id} + ".txt"), std::ios::binary};
+		auto const path{std::filesystem::path{Profiles} / (std::string{Id} + ".txt")};
+		std::ifstream file{path, std::ios::binary};
 		if (file.good())
 		{
 			std::stringstream text;
 			text << file.rdbuf();
 			std::string error;
-			if (auto read{parse_species(text.str(), error)}; read.has_value())
+			std::vector<std::string> warnings;
+			auto read{parse_species(text.str(), error, &warnings)};
+			if (Warnings != nullptr)
+			{
+				for (auto const &warning : warnings)
+					Warnings->push_back(std::format("{}: {}", path.generic_string(), warning));
+				if (false == read.has_value())
+					Warnings->push_back(std::format("{}: {}, the species is taken as the game knows it", path.generic_string(), error));
+			}
+			if (read.has_value())
+			{
+				// the file is the profile of the species it's named after, whatever id it gives itself
+				read->id = std::string{Id};
 				return read;
+			}
 		}
 	}
 	return builtin_species(Id);
 }
 
-bool write_variant(variant const &Variant, season const Season, float const Share, std::string_view const Profiles, std::string const &Path, std::string &Error)
+bool write_variant(variant const &Variant, season const Season, float const Share, std::string_view const Profiles, std::string const &Path, std::string &Error,
+                   std::vector<std::string> *const Warnings)
 {
-	auto const profile{species_named(Variant.species, Profiles)};
+	auto const profile{species_named(Variant.species, Profiles, Warnings)};
 	if (false == profile.has_value())
 	{
 		Error = std::format("no species {}", Variant.species);
@@ -231,9 +246,7 @@ bool write_variant(variant const &Variant, season const Season, float const Shar
 		export_settings settings;
 		settings.time = Season;
 		settings.textured = true;
-		// the levels changing as the leaves of a tree get smaller on the screen: one by one till a leaf is a few pixels, clumps beyond,
-		// the far one as far as a tree can be told from the others; a scenery's own range of the node limits it more
-		settings.distances = {300.f, 700.f, 1500.f, 3000.f};
+		settings.distances.assign(pool_distances.begin(), pool_distances.end());
 		write_t3d(out, meshes, *profile, settings);
 		if (false == out.good())
 		{

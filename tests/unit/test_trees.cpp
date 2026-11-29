@@ -5,6 +5,7 @@
 #include "world/trees/treeexport.h"
 #include "world/trees/treehabitat.h"
 #include "world/trees/treemath.h"
+#include "world/trees/treemodels.h"
 #include "world/trees/treepool.h"
 #include "world/trees/treetexture.h"
 
@@ -82,14 +83,26 @@ TEST_CASE("trees: every species the game knows reads, with a name and sensible n
 	}
 }
 
-TEST_CASE("trees: a fault in a profile is told with its line")
+TEST_CASE("trees: a fault in a profile is told with its line, and the profile is read without the line")
 {
 	std::string error;
-	CHECK_FALSE(trees::parse_species("id test\nheight 5\n", error).has_value());
-	CHECK(error.find("line 2") != std::string::npos);
-	CHECK_FALSE(trees::parse_species("id test\nbranches 4\n", error).has_value());
-	CHECK(error.find("unknown key") != std::string::npos);
+	std::vector<std::string> warnings;
+	// too few numbers: the line is left out, the species keeps the heights it has without a profile
+	auto const short_line{trees::parse_species("id test\nheight 5\n", error, &warnings)};
+	REQUIRE(short_line.has_value());
+	REQUIRE(warnings.size() == 1);
+	CHECK(warnings.front().find("line 2") != std::string::npos);
+	CHECK(short_line->height_min == doctest::Approx(trees::species{}.height_min));
+	CHECK(short_line->height_max == doctest::Approx(trees::species{}.height_max));
+	warnings.clear();
+	auto const unknown{trees::parse_species("id test\nbranches 4\nleaf_size 0.1\n", error, &warnings)};
+	REQUIRE(unknown.has_value());
+	REQUIRE(warnings.size() == 1);
+	CHECK(warnings.front().find("unknown key") != std::string::npos);
+	CHECK(unknown->leaf_size == doctest::Approx(0.1f));
+	// the one thing a profile can't do without
 	CHECK_FALSE(trees::parse_species("name \"Bez id\"\n", error).has_value());
+	CHECK(error.find("no id") != std::string::npos);
 	auto const read{trees::parse_species("# a comment\nid test # and another\nname \"Drzewo testowe\"\nheight 4 9\nleaf_summer 1 2 3\nevergreen 1\n", error)};
 	REQUIRE(read.has_value());
 	CHECK(read->name == "Drzewo testowe");
@@ -568,4 +581,343 @@ TEST_CASE("trees: the leaves are lit out of the crown on both sides, and deeper 
 	trees::write_t3d(text, std::vector<trees::tree_mesh>{mesh}, lime, settings);
 	CHECK(text.str().find("Name: lod0_leaves0") != std::string::npos);
 	CHECK(text.str().find("Name: lod0_leaves2") != std::string::npos);
+}
+
+TEST_CASE("trees: a number of a profile out of its bounds is brought into them, one which isn't a number leaves what was there")
+{
+	std::string error;
+	std::vector<std::string> warnings;
+	auto const read{trees::parse_species("id test\n"
+	                                     "influence 0\n" // what the growth divides by
+	                                     "attractors 1e12\n" // points to make room for
+	                                     "twigs 100000\n"
+	                                     "leaf_size -3\n"
+	                                     "stiffness nan\n"
+	                                     "kill inf\n"
+	                                     "crown_width 1e999\n" // too large for a float
+	                                     "height 30 12\n"
+	                                     "stems 5 2\n"
+	                                     "leaf_summer 300 -4 128\n"
+	                                     "bud_day 200\nfull_leaf_day 150\ncolour_day 100\nfall_day 50\n",
+	                                     error, &warnings)};
+	REQUIRE(read.has_value());
+	trees::species const plain;
+	CHECK(read->influence == doctest::Approx(1.f));
+	CHECK(read->attractors == doctest::Approx(20000.f));
+	CHECK(read->twigs == doctest::Approx(12.f));
+	CHECK(read->leaf_size == doctest::Approx(0.005f));
+	// nothing to bring into the bounds: the species keeps what it has without a profile
+	CHECK(read->stiffness == doctest::Approx(plain.stiffness));
+	CHECK(read->kill == doctest::Approx(plain.kill));
+	CHECK(read->crown_width == doctest::Approx(plain.crown_width));
+	// the least and the most the other way round
+	CHECK(read->height_min == doctest::Approx(12.f));
+	CHECK(read->height_max == doctest::Approx(30.f));
+	CHECK(read->stems_min <= read->stems_max);
+	CHECK(read->leaf_summer == glm::ivec3{255, 0, 128});
+	// the days of the year in their order
+	CHECK(read->bud_day <= read->full_leaf_day);
+	CHECK(read->full_leaf_day <= read->colour_day);
+	CHECK(read->colour_day <= read->fall_day);
+	// each of them told of, with its line
+	CHECK(warnings.size() >= 13);
+	for (auto const &warning : warnings)
+		CAPTURE(warning);
+	CHECK(std::ranges::any_of(warnings, [](std::string const &Warning) { return Warning.find("line 2:") != std::string::npos && Warning.find("influence") != std::string::npos; }));
+	CHECK(std::ranges::any_of(warnings, [](std::string const &Warning) { return Warning.find("line 6:") != std::string::npos && Warning.find("left out") != std::string::npos; }));
+	// and the tree of such a profile grows, with every number of it finite
+	trees::instance tree;
+	tree.seed = 5;
+	tree.height = 14.f;
+	auto const skeleton{trees::grow(*read, tree)};
+	auto const mesh{trees::build_mesh(skeleton, *read, tree, 0)};
+	CHECK(mesh.triangles() > 0);
+	for (auto const &part : mesh.parts)
+		for (auto const &point : part.vertices)
+			REQUIRE(finite(point.position));
+}
+
+TEST_CASE("trees: no text makes the reading of a profile throw, and the profiles the game knows read without a word")
+{
+	std::string error;
+	for (auto const text : {"", "\n\n\n", "id", "id a b c", "height", "height x y", "stems 1", "stems 99999999999999999999 1", "leaf_summer 1 2", "evergreen yes", "\"", "id \"unclosed",
+	                        "id t\nattractors -1e38\nwhorl_step 0\nleaf_density 1e38\nheight 0 0\nheight 1e9 1e10\nstems -5 -9\n", "\xff\xfe\x00garbage\t\t#"})
+	{
+		CAPTURE(text);
+		std::vector<std::string> warnings;
+		CHECK_NOTHROW(trees::parse_species(text, error, &warnings));
+	}
+	// the last but one grows as well
+	auto const odd{trees::parse_species("id t\nattractors -1e38\nwhorl_step 0\nleaf_density 1e38\nheight 0 0\nheight 1e9 1e10\nstems -5 -9\ngrowth whorls\n", error)};
+	REQUIRE(odd.has_value());
+	trees::instance tree;
+	tree.seed = 3;
+	tree.height = odd->height_max;
+	CHECK_NOTHROW(trees::build_mesh(trees::grow(*odd, tree), *odd, tree, 0));
+	for (auto const &id : trees::builtin_species())
+	{
+		CAPTURE(id);
+		std::vector<std::string> warnings;
+		REQUIRE(trees::parse_species(trees::builtin_species_text(id), error, &warnings).has_value());
+		for (auto const &warning : warnings)
+			CAPTURE(warning);
+		CHECK(warnings.empty());
+	}
+}
+
+TEST_CASE("treegenx: a file of mixes with a number which isn't one is refused")
+{
+	std::string error;
+	CHECK_FALSE(trees::mixes::read("mix forest_mixed\nsosna_zwyczajna nan\n", error).has_value());
+	CHECK_FALSE(trees::mixes::read("mix forest_mixed\nsosna_zwyczajna inf\n", error).has_value());
+	CHECK_FALSE(trees::mixes::read("dominant nan\n", error).has_value());
+	auto const read{trees::mixes::read("dominant 7\nmix forest_mixed\nsosna_zwyczajna 2\n", error)};
+	REQUIRE_MESSAGE(read.has_value(), error);
+	CHECK(read->dominant == doctest::Approx(1.f));
+}
+
+TEST_CASE("treegenx: the name of the variant is told of a model as a scenery names it and as it was made")
+{
+	CHECK(trees::variant_of("treegenx/dab_szypulkowy_h14_o_v2") == "treegenx/dab_szypulkowy_h14_o_v2");
+	CHECK(trees::variant_of("models/treegenx/dab_szypulkowy_h14_o_v2") == "treegenx/dab_szypulkowy_h14_o_v2");
+	CHECK(trees::variant_of(trees::made_folder(trees::season::winter, 0.4f) + "dab_szypulkowy_h14_o_v2") == "treegenx/dab_szypulkowy_h14_o_v2");
+	CHECK(trees::variant_of("models/" + trees::made_folder(trees::season::spring, 1.f) + "tarnina_h3_e_v1") == "treegenx/tarnina_h3_e_v1");
+	// not of the pool: another folder, a folder which isn't of a time of the year, a folder too deep, a name which isn't a variant
+	for (auto const name : {"", "treegenx/", "drzewa/dab_szypulkowy_h14_o_v2", "treegenx/other/dab_szypulkowy_h14_o_v2", "treegenx/summer/dab_szypulkowy_h14_o_v2",
+	                        "treegenx/summer_40_g1/more/dab_szypulkowy_h14_o_v2", "treegenx/dab_szypulkowy", "treegenx/dab_szypulkowy_h14_x_v2", "treegenx/dab_szypulkowy_h999_o_v2",
+	                        "models/drzewa/treegenx/dab_szypulkowy_h14_o_v2"})
+	{
+		CAPTURE(name);
+		CHECK(trees::variant_of(name).empty());
+	}
+	CHECK(trees::is_tree("models/treegenx/summer_100_g13/dab_szypulkowy_h14_o_v2.e3d"));
+	CHECK(trees::is_tree("TreeGenX\\Dab_Szypulkowy_h14_o_v2.T3D"));
+	CHECK_FALSE(trees::is_tree("models/drzewa/dab.e3d"));
+	CHECK_FALSE(trees::is_tree("treegenx/readme.txt"));
+}
+
+TEST_CASE("treegenx: a variant is looked at once a scenery, whether its model is made or can't be")
+{
+	trees::session_models models;
+	models.begin(trees::season::autumn, 0.4f);
+	int asked{0};
+	int told{0};
+	std::string made_as;
+	trees::session_models::maker const make{[&asked, &made_as](trees::variant const &Variant, std::string const &Made, std::string &Error)
+	                                        {
+		                                        ++asked;
+		                                        if (Variant.species == "brak")
+		                                        {
+			                                        Error = "no species brak";
+			                                        return false;
+		                                        }
+		                                        made_as = Made;
+		                                        return true;
+	                                        }};
+	trees::session_models::reporter const failed{[&told](trees::variant const &, std::string const &Error)
+	                                             {
+		                                             ++told;
+		                                             CHECK(Error == "no species brak");
+	                                             }};
+	// a model which isn't a tree goes through as it is, nobody asked
+	CHECK(models.resolve("drzewa/dab", make, failed) == "drzewa/dab");
+	CHECK(asked == 0);
+	// a tree: made the first time, answered from memory after, however the scenery names it
+	auto const expected{trees::made_folder(trees::season::autumn, 0.4f) + "dab_szypulkowy_h14_o_v2"};
+	for (int instance = 0; instance < 1000; ++instance)
+		CHECK(models.resolve("treegenx/dab_szypulkowy_h14_o_v2", make, failed) == expected);
+	CHECK(models.resolve("models/treegenx/dab_szypulkowy_h14_o_v2", make, failed) == expected);
+	CHECK(models.resolve(trees::made_folder(trees::season::winter, 1.f) + "dab_szypulkowy_h14_o_v2", make, failed) == expected);
+	CHECK(asked == 1);
+	CHECK(made_as == expected);
+	// a tree which can't be made: tried once and told of once, the ten thousand of its kind in the scenery cost nothing more; the
+	// name goes back as it came, which the model manager finds nowhere, once
+	for (int instance = 0; instance < 10000; ++instance)
+		CHECK(models.resolve("treegenx/brak_h14_o_v1", make, failed) == "treegenx/brak_h14_o_v1");
+	CHECK(asked == 2);
+	CHECK(told == 1);
+	CHECK(models.made() == 1);
+	CHECK(models.failed() == 1);
+	// another variant is another model
+	CHECK(models.resolve("treegenx/dab_szypulkowy_h14_o_v3", make, failed) != expected);
+	CHECK(asked == 3);
+}
+
+TEST_CASE("treegenx: a scenery loaded anew remembers nothing of the one before")
+{
+	trees::session_models models;
+	CHECK_FALSE(models.begun());
+	models.begin(trees::season::summer, 1.f);
+	int asked{0};
+	auto fails{true};
+	trees::session_models::maker const make{[&asked, &fails](trees::variant const &, std::string const &, std::string &)
+	                                        {
+		                                        ++asked;
+		                                        return false == fails;
+	                                        }};
+	CHECK(models.resolve("treegenx/dab_szypulkowy_h14_o_v2", make) == "treegenx/dab_szypulkowy_h14_o_v2");
+	CHECK(models.resolve("treegenx/dab_szypulkowy_h14_o_v2", make) == "treegenx/dab_szypulkowy_h14_o_v2");
+	CHECK(asked == 1);
+	models.reset();
+	CHECK_FALSE(models.begun());
+	CHECK(models.made() == 0);
+	CHECK(models.failed() == 0);
+	// the next scenery, in the winter and with the folder writable again: the variant is tried again, for the new time of the year
+	models.begin(trees::season::winter, 0.25f);
+	fails = false;
+	CHECK(models.resolve("treegenx/dab_szypulkowy_h14_o_v2", make) == trees::made_folder(trees::season::winter, 0.25f) + "dab_szypulkowy_h14_o_v2");
+	CHECK(asked == 2);
+	CHECK(models.time() == trees::season::winter);
+	// a share out of its bounds is brought into them
+	models.reset();
+	models.begin(trees::season::summer, 7.f);
+	CHECK(models.share() == doctest::Approx(1.f));
+}
+
+TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its nearest, by the distances the models are written with")
+{
+	// the distances rise, and the one the occlusion asks with falls within its level
+	for (std::size_t level = 1; level < trees::pool_distances.size(); ++level)
+		CHECK(trees::pool_distances[level] > trees::pool_distances[level - 1]);
+	REQUIRE(trees::occlusion_level > 0);
+	REQUIRE(trees::occlusion_level < trees::levels);
+	auto const asked{trees::level_distance(trees::occlusion_level)};
+	CHECK(asked > trees::pool_distances[static_cast<std::size_t>(trees::occlusion_level) - 1]);
+	CHECK(asked < trees::pool_distances[static_cast<std::size_t>(trees::occlusion_level)]);
+	// the model of a variant as it's written: the submodels the occlusion takes (sky_occlusion::gather_submodel(): those drawn at
+	// the distance) are those of that level, none of the nearest, and far fewer triangles than it
+	auto const folder{std::filesystem::temp_directory_path() / "treegenx_occlusion_test"};
+	std::filesystem::remove_all(folder);
+	auto const path{(folder / "dab_szypulkowy_h14_o_v1.t3d").string()};
+	std::string error;
+	REQUIRE_MESSAGE(trees::write_variant(*trees::parse_variant("dab_szypulkowy_h14_o_v1"), trees::season::summer, 1.f, "", path, error), error);
+	std::ifstream file{path};
+	std::string line;
+	std::string name;
+	float farthest{0.f};
+	std::size_t taken{0};
+	std::size_t nearest{0};
+	std::set<std::string> levels_taken;
+	while (std::getline(file, line))
+	{
+		if (line.starts_with("Name: "))
+			name = line.substr(6);
+		else if (line.starts_with("MaxDistance: "))
+			farthest = std::stof(line.substr(13));
+		else if (line.starts_with("MinDistance: "))
+		{
+			auto const closest{std::stof(line.substr(13))};
+			// the distances written are those of the pool
+			CHECK(std::ranges::find(trees::pool_distances, farthest) != trees::pool_distances.end());
+			if (closest <= asked && farthest > asked)
+				levels_taken.insert(name.substr(0, 4));
+		}
+		else if (line.starts_with("NumIndices: "))
+		{
+			auto const triangles{static_cast<std::size_t>(std::stoul(line.substr(12))) / 3};
+			if (name.starts_with("lod0"))
+				nearest += triangles;
+			if (levels_taken.contains(name.substr(0, 4)) && name.starts_with(std::format("lod{}", trees::occlusion_level)))
+				taken += triangles;
+		}
+	}
+	file.close();
+	std::filesystem::remove_all(folder);
+	REQUIRE(levels_taken.size() == 1);
+	CHECK(*levels_taken.begin() == std::format("lod{}", trees::occlusion_level));
+	CHECK(taken > 0);
+	CHECK(taken * 8 < nearest);
+}
+
+TEST_CASE("treegenx: the wind never takes a vertex further than the bounds of the tree are widened by")
+{
+	// every species the game knows, a small tree and a tall one, as its vertices are written; winds from none to a hurricane from
+	// every side, at many moments and places
+	std::vector<glm::vec3> winds;
+	for (auto const speed : {0.f, 0.04f, 0.5f, 3.f, 8.f, 10.f, 12.65f, 13.f, 20.f, 27.f, 40.f})
+		for (auto const turn : {0.f, 1.1f, 2.3f, 4.f, 5.5f})
+			winds.emplace_back(speed * std::cos(turn), 0.f, speed * std::sin(turn));
+	auto reach_most{0.f};
+	for (auto const &id : trees::builtin_species())
+	{
+		CAPTURE(id);
+		auto const species{species_named(id)};
+		for (auto const share : {0.f, 1.f})
+		{
+			auto const tree{tree_of(species, 11, share)};
+			auto const mesh{trees::build_mesh(trees::grow(species, tree), species, tree, 0)};
+			auto height{0.f};
+			for (auto const &part : mesh.parts)
+				for (auto const &point : part.vertices)
+					height = std::max(height, point.position.y);
+			std::size_t index{0};
+			for (auto const &part : mesh.parts)
+			{
+				for (auto const &point : part.vertices)
+				{
+					// every vertex is bounded; the sway is tried at one in seven
+					auto const userdata{trees::sway_of(point.position.y, point.flex, point.phase, height, species.stiffness)};
+					auto const reach{trees::sway_reach(userdata)};
+					REQUIRE(std::isfinite(reach));
+					reach_most = std::max(reach_most, reach);
+					if (++index % 7 != 0)
+						continue;
+					for (auto const &wind : winds)
+					{
+						auto const time{static_cast<float>(index % 613) * 1.027f};
+						glm::vec2 const place{static_cast<float>(index % 97) * 13.7f - 600.f, static_cast<float>(index % 89) * 9.1f};
+						auto const shift{trees::sway_shift(userdata, wind, time, place)};
+						REQUIRE(finite(shift));
+						REQUIRE(glm::length(shift) <= reach + 1e-4f);
+					}
+				}
+			}
+		}
+	}
+	// the tallest of them go a metre or so, not tens of them
+	CHECK(reach_most > 0.2f);
+	CHECK(reach_most < 6.f);
+	// a model which isn't a tree (no userdata: the attribute reads 0 0 0 1) stays where it is
+	CHECK(trees::sway_reach(glm::vec4{0.f, 0.f, 0.f, 1.f}) == 0.f);
+	CHECK(trees::sway_shift(glm::vec4{0.f, 0.f, 0.f, 1.f}, glm::vec3{20.f, 0.f, 0.f}, 3.f, glm::vec2{0.f}) == glm::vec3{0.f});
+	CHECK(trees::sway_shift(glm::vec4{0.5f, 0.05f, 0.3f, 1.f}, glm::vec3{20.f, 0.f, 0.f}, 3.f, glm::vec2{0.f}) == glm::vec3{0.f});
+}
+
+TEST_CASE("treegenx: the sway is the same wherever the camera is, begins anew where the time wraps, and no two trees go together")
+{
+	glm::vec4 const leaf{0.4f, 0.05f, 0.37f, 2.f};
+	glm::vec3 const wind{6.f, 0.f, -8.f};
+	// along the wind and up, never out of the ground plane of the wind's side
+	auto const shift{trees::sway_shift(leaf, wind, 12.f, glm::vec2{31.f, -7.f})};
+	CHECK(glm::length(shift) > 0.01f);
+	CHECK(glm::dot(shift, wind) > 0.f);
+	// the place of a tree comes to the shader less the whole 64 m of the place of the camera: any number of them is the same tree
+	for (auto const time : {0.f, 1.f, 77.7f, 400.f})
+	{
+		auto const here{trees::sway_shift(leaf, wind, time, glm::vec2{31.f, -7.f})};
+		auto const there{trees::sway_shift(leaf, wind, time, glm::vec2{31.f + 64.f * 3.f, -7.f - 64.f * 11.f})};
+		CHECK(glm::distance(here, there) < 2e-3f);
+		// the last bits of a place change as the camera moves: the tree doesn't jump
+		auto const nudged{trees::sway_shift(leaf, wind, time, glm::vec2{31.0004f, -7.0003f})};
+		CHECK(glm::distance(here, nudged) < 2e-3f);
+		// the time wrapped
+		auto const wrapped{trees::sway_shift(leaf, wind, time + trees::sway_period, glm::vec2{31.f, -7.f})};
+		CHECK(glm::distance(here, wrapped) < 5e-3f);
+	}
+	// trees of one variant side by side, none scaled: each in its own time (they went together, told apart only by their scale)
+	std::vector<float> leans;
+	for (int tree = 0; tree < 12; ++tree)
+		leans.push_back(trees::sway_shift(leaf, wind, 50.f, glm::vec2{4.f * static_cast<float>(tree), 3.f * static_cast<float>(tree % 3)}).x);
+	std::ranges::sort(leans);
+	CHECK(leans.back() - leans.front() > 0.05f);
+	CHECK(std::ranges::adjacent_find(leans, [](float const One, float const Other) { return std::abs(One - Other) < 1e-5f; }) == leans.end());
+}
+
+TEST_CASE("trees: the mixing of two numbers is the generator's own, the same on every compiler")
+{
+	// bit for bit what the sum gives: std::lerp, which the standard libraries work out each its own way, gave other last bits
+	CHECK(trees::lerp(0.1f, 0.7f, 0.3f) == 0.1f + (0.7f - 0.1f) * 0.3f);
+	CHECK(trees::lerp(3.f, 3.f, 0.9f) == 3.f);
+	CHECK(trees::lerp(-2.f, 6.f, 0.f) == -2.f);
+	CHECK(trees::lerp(-2.f, 6.f, 1.f) == 6.f);
 }

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include "model/TreeGenXModels.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
 #include "utilities/Globals.h"
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
 #include "world/Track.h"
+#include "world/trees/treepool.h"
 
 namespace gfx
 {
@@ -806,10 +808,10 @@ void sky_occlusion::gather_model(TModel3d *Model, std::uint32_t const Alpha, glm
 		return;
 	if (0 == (Alpha & Model->iFlags & 0x1F1F001F))
 		return;
-	// a tree of TreeGenX shades the sky as the crown it has from 200 m: its nearest level has tens of thousands of triangles of
-	// leaves, which would make a tile of a wood a million triangles to gather on the main thread
-	auto const tree{Model->NameGet().find("treegenx/") != std::string::npos};
-	gather_submodel(Model->Root, Alpha, Transform, Corner, Far, Triangles, tree ? 200.f * 200.f : 0.f);
+	// a tree of TreeGenX shades the sky as the crown of one of its far levels of detail: its nearest level has tens of thousands of
+	// triangles of leaves, which would make a tile of a wood millions of triangles to gather on the main thread
+	auto const distance{treegenx::is_tree(Model->NameGet()) ? trees::level_distance(trees::occlusion_level) : 0.f};
+	gather_submodel(Model->Root, Alpha, Transform, Corner, Far, Triangles, distance * distance);
 }
 
 void sky_occlusion::gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles, float const SquareDistance)

@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <vector>
 
-#include <glm/glm.hpp>
+#include "utilities/glmconfig.h"
 
 #include "world/trees/treeskeleton.h"
 
