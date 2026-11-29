@@ -508,6 +508,15 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		WriteLog(format("SELFTEST laysigma: %.3f m", m_lay.sigma_given));
 		return selftest_result::handled;
 	}
+	if (command == "laysettings")
+	{
+		// as a click on the line of their summary while the points are clicked: the settings shown under it, or folded into it again
+		int open{0};
+		words >> open;
+		m_lay.settings_open = open != 0;
+		WriteLog(format("SELFTEST laysettings %d", open));
+		return selftest_result::handled;
+	}
 	if (command == "laytrace")
 	{
 		int straights{1};

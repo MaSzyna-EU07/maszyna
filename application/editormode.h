@@ -1992,6 +1992,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		};
 		std::optional<worked_out> shown;
 		std::vector<double> traced_key; // what the line traced shown was worked out for: its points, the free end reached, the edits
+		trace::settings traced_with; // and the settings of the trace: the setup, the norms
 		// the cursor the line is being worked out for, kept till all its fits are done: what it was worked out from
 		struct settling_cursor
 		{
@@ -2166,6 +2167,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	mutable alignment::stretch_fitter m_stretch_fitter;
 	// a fit the line asked the thread for isn't done yet: the line is one of the fits meanwhile
 	mutable bool m_fits_waiting{false};
+	mutable bool m_grades_waiting{false}; // the grade line of the line shown not fitted yet, a stopgap shown meanwhile
 	// how much more the curve at the cursor was turned last to reach it, the first one tried for the next line
 	mutable double m_turned_last{0.0};
 	void render_switch_ui();
@@ -3497,6 +3499,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		glm::dvec3 offset{0.0}; // of the placement the coordinates of the text are in
 		std::string baseline; // its own export as it was made: another one tells a change by the other tools
 		std::string kind{"track"}; // "switch": a switch track of a turnout, kept by the main track of the turnout (line)
+		std::size_t of{0}; // the tracks the line was made of with it: fewer of them there, the others were taken away by another tool
 	};
 	// how a run of commands goes on: the lines the user let write over, what's done after the last one
 	struct model_context
@@ -3505,6 +3508,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string surface; // of the tracks made, else the one of the tracks of the line, else the lay tool's
 		std::function<void(std::vector<TTrack *> const &)> done; // with the tracks the last command made
 		std::vector<TTrack *> replaced; // old tracks the line made takes the place of, taken away in its step
+		bool joined{false}; // the step joined to the one before it: the commands of a batch after the first
 	};
 	// the project, the managed tracks, the question waiting for an answer, the scenario index (editormodemodel.cpp); made as it's needed
 	friend struct editor_model;
@@ -3519,6 +3523,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void model_plan_drop();
 	// the setting is on and the project of the map is open
 	bool model_on() const;
+	bool model_taken() const; // the setting as it was taken when the scenery was opened, for the session
 	// opens the project of the map once the scenery is there, and looks after the questions waiting for the scenario index
 	void model_update();
 	void model_open();
@@ -3616,6 +3621,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool model_plan_commands(layout::line_id const Line, std::vector<layout::command> &Commands, std::string &Why) const;
 	// a handle of the route design dragged on a line of the model: tried as it goes, drawn by the line and the mouse
 	void model_plan_preview();
+	std::string model_plan_key() const; // the design of the route as the preview of the model was worked out for it
 	void draw_model_plan_preview() const;
 	bool m_model_delete_confirmed{false}; // the old delete let through, the scenarios looked through
 	selftest_result selftest_dispatch(std::string const &command, std::istringstream &words);

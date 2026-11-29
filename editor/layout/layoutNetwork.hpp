@@ -113,7 +113,7 @@ struct turnout
 {
 	turnout_id id{turnout_id::none};
 	std::string type; // of the catalogue, "Rz 60E1-500-1:12"
-	int hand{1}; // the side the diverging track leaves to as the turnout runs from its start: 1 left, -1 right
+	int hand{1}; // the side the diverging track leaves to as the turnout runs from its start: 1 right, -1 left (the R of a switch record)
 	int direction{1}; // 1: its main track runs as the line it was laid into does, from the start of the turnout; -1 against it
 	node_id start{node_id::none};
 	node_id main_end{node_id::none};

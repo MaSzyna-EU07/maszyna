@@ -776,6 +776,8 @@ void editor_mode::profile_open(TTrack *From, TTrack *To)
 	auto &state{m_profile};
 	state.open = true;
 	state.status.clear();
+	// what was wrong with the route opened before isn't of this one
+	state.error.clear();
 	editor_track::route route;
 	if (false == editor_track::find_route(From, To, route, state.error))
 		return;

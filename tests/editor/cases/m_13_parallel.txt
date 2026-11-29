@@ -17,9 +17,9 @@ expect modellines 2
 expect managed @2.0 2
 expect modelends
 expect steps 2
-# 4.5 m on the straight and in the arc, concentric (no widening of the gauge in a curve of R 250 m or more)
-expect modelspacing 1 2 10 4.4999 4.5001
-expect modelspacing 1 2 400 4.498 4.502
+# 4.5 m to its right on the straight and in the arc, concentric (no widening of the gauge in a curve of R 250 m or more)
+expect modelspacing 1 2 10 -4.5001 -4.4999
+expect modelspacing 1 2 400 -4.502 -4.498
 undo
 wait 2
 expect modellines 1
