@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 // the line breaker (main switch, WS) controls of the cab
 namespace linebreaker {
 
-// the state the cab keeps of the line breaker, besides the vehicle's own (TMoverParameters::Mains)
+// the state the cab keeps of the line breaker, besides the vehicle's own (physics::Vehicle::Mains)
 enum class state : int {
 	open,
 	closed,

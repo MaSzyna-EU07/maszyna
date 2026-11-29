@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Logs.h"
 #include "vehicle/smoke.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
 
 
 void
@@ -174,7 +176,7 @@ smoke_source::accumulate_spawns( double const Timedelta, bool const Onlydespawn 
 
     if( m_ownertype == owner_type::vehicle ) {
 
-        auto const &mover { *m_owner.vehicle->MoverParameters };
+        auto const &physics { *m_owner.vehicle->physics };
         // NOTE: the smoke keeps the colour of its template, cold engine or not. a grey for a cold engine was once meant
         // here, but the line compared instead of assigning; made an assignment, it set 128 on the 0-1 scale of the
         // emitter colour, so the smoke turned pure white, glowing at night, and never changed back
@@ -183,7 +185,7 @@ smoke_source::accumulate_spawns( double const Timedelta, bool const Onlydespawn 
         m_spawncount = (
             ( true == spawning ) ?
                 smoke::vehicle_spawn_count(
-                    mover, m_owner.vehicle->bEnabled,
+                    physics, m_owner.vehicle->bEnabled,
                     { m_spawncount, m_spawnrate, Global.SmokeFidelity, static_cast<float>( m_max_particles ) },
                     Timedelta ) :
                 0.f );
@@ -344,19 +346,19 @@ smoke_source::launch_scales( float &Velocity, float &Opacity ) const {
     Opacity = 1.f;
     if( m_ownertype != owner_type::vehicle ) { return; }
 
-    Opacity = static_cast<float>(m_owner.vehicle->MoverParameters->dizel_fill);
-        if (m_owner.vehicle->MoverParameters->EngineType == TEngineType::DieselElectric)
+    Opacity = static_cast<float>(m_owner.vehicle->physics->diesel.fill);
+        if (m_owner.vehicle->physics->EngineType == TEngineType::DieselElectric)
         {
-                if (m_owner.vehicle->MoverParameters->dizel_spinup == true)
+                if (m_owner.vehicle->physics->diesel.spinningUp == true)
                 {
-                Velocity = static_cast<float>(0.38*(((m_owner.vehicle->MoverParameters->enrot)/2)*0.5));  // / m_owner.vehicle->MoverParameters->dizel_fill *0.01)) ; 
+                Velocity = static_cast<float>(0.38*(((m_owner.vehicle->physics->enrot)/2)*0.5));  // / m_owner.vehicle->physics->diesel.fill *0.01)) ; 
                 
                 }
                 else 
                 {
               
-                Velocity = static_cast<float>((((m_owner.vehicle->MoverParameters->enrot)/60)*0.6) * (m_owner.vehicle->MoverParameters->EnginePower *0.03));  // / m_owner.vehicle->MoverParameters->dizel_fill *0.01)) ; 
-                //Particle.velocity *= m_owner.vehicle->GetVelocity();  // / m_owner.vehicle->MoverParameters->dizel_fill *0.01)) ; 
+                Velocity = static_cast<float>((((m_owner.vehicle->physics->enrot)/60)*0.6) * (m_owner.vehicle->physics->EnginePower *0.03));  // / m_owner.vehicle->physics->diesel.fill *0.01)) ; 
+                //Particle.velocity *= m_owner.vehicle->GetVelocity();  // / m_owner.vehicle->physics->diesel.fill *0.01)) ; 
                 }
 
         }

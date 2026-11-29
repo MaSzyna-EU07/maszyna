@@ -23,8 +23,8 @@ TEST_CASE("loads: the pantographs of an electric vehicle set up by the amount of
 		vehicle et42{definition::fiz("et42_v2/112e-a")};
 		CHECK(et42->AssignLoad("pantstate", static_cast<float>(amount)));
 		CHECK(et42->DoubleTr == ((amount & 4) != 0 ? -1 : 1));
-		CHECK(et42->Pantographs[end::front].valve.is_enabled == frontraised);
-		CHECK(et42->Pantographs[end::rear].valve.is_enabled == rearraised);
+		CHECK(et42->pantographs[VehicleEnd::front].valve.is_enabled == frontraised);
+		CHECK(et42->pantographs[VehicleEnd::rear].valve.is_enabled == rearraised);
 		// the load itself stays as it was
 		CHECK(et42->LoadAmount == doctest::Approx(0.0));
 	}
