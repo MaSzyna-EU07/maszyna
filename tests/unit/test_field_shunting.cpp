@@ -55,7 +55,7 @@ TEST_CASE("field shunting: the SU45 with its switch, off at full power and switc
 	scenario.get_going();
 	scenario.full_power(120.0);
 	CHECK(su45.IsMainCtrlMaxPowerPos());
-	CHECK(su45.StLinFlag);
+	CHECK(su45.lineContactors.closed);
 	CHECK(su45.ScndCtrlPos == 0);
 	CHECK_FALSE(su45.IncScndCtrl(1));
 	scenario.wait(1.0);
@@ -87,7 +87,7 @@ TEST_CASE("field shunting: a diesel-electric with AutoRelay=Optional alone shunt
 	scenario.get_going();
 	scenario.full_power(120.0);
 	CHECK(su45.IsMainCtrlMaxPowerPos());
-	CHECK(su45.StLinFlag);
+	CHECK(su45.lineContactors.closed);
 	// over 50 km/h: the relays don't shunt, the driver does
 	CHECK(su45.Vel > 50.0);
 	CHECK(su45.ScndCtrlPos == 0);

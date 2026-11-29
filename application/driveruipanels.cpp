@@ -842,21 +842,21 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.OilPump.is_active  ? 'O' :
 	              physics.OilPump.is_enabled ? 'o' :
 	                                         '.',
-        physics.Mains ? 'M' : '.',
+        physics.lineBreaker.closed ? 'M' : '.',
         physics.FuseFlag ? '!' : '.',
-        physics.ConverterFlag                ? 'X' :
-	              false == physics.ConverterAllowLocal ? '-' :
-	              physics.ConverterAllow               ? 'x' :
+        physics.converter.running                ? 'X' :
+	              false == physics.converter.allowLocal ? '-' :
+	              physics.converter.allow               ? 'x' :
 	                                                   '.',
-        physics.ConvOvldFlag ? '!' : '.',
+        physics.converter.overloaded ? '!' : '.',
         physics.air.compressor.running                                                                                  ? 'C' :
 	              false == physics.air.compressor.allowLocal                                                                   ? '-' :
 	              physics.air.compressor.allow || (physics.air.compressor.start == start_t::automatic && physics.air.compressor.speed > 0.0) ? 'c' :
 	                                                                                                                      '.',
         physics.air.compressor.governorLock ? '!' : '.',
-        physics.StLinSwitchOff        ? '-' :
-	              physics.ControlPressureSwitch ? '!' :
-	              physics.StLinFlag             ? '+' :
+        physics.lineContactors.forcedOpen        ? '-' :
+	              physics.protection.pressureSwitch ? '!' :
+	              physics.lineContactors.closed             ? '+' :
 	                                            '.',
         physics.Heating      ? 'H' :
 	              physics.HeatingAllow ? 'h' :

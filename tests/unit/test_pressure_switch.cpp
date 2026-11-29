@@ -45,11 +45,11 @@ void get_ready(test::vehicle &Loco, test::driven const &Driven) {
 	REQUIRE(test::start_up(Driven, line));
 	test::release_brakes(Driven.cab);
 	test::drive(Driven, line, 20.0);
-	for (int i = 0; i < 120 && Loco->ControlPressureSwitch; ++i) {
+	for (int i = 0; i < 120 && Loco->protection.pressureSwitch; ++i) {
 		test::drive(Driven, line, 1.0);
 	}
-	REQUIRE_FALSE(Loco->ControlPressureSwitch);
-	REQUIRE(Loco->Mains);
+	REQUIRE_FALSE(Loco->protection.pressureSwitch);
+	REQUIRE(Loco->lineBreaker.closed);
 	REQUIRE(Loco->pantographs[VehicleEnd::rear].is_active);
 }
 
@@ -65,7 +65,7 @@ void notch_up(test::vehicle &Loco, test::driven const &Driven, int const Positio
 void get_under_power(test::vehicle &Loco, test::driven const &Driven, int const Position) {
 	get_ready(Loco, Driven);
 	notch_up(Loco, Driven, Position);
-	REQUIRE(Loco->StLinFlag);
+	REQUIRE(Loco->lineContactors.closed);
 	REQUIRE(std::abs(Loco->Im) > 10.0);
 }
 
@@ -87,14 +87,14 @@ void emergency_application(test::vehicle &Loco, test::driven const &Driven) {
 
 TEST_CASE("pressure switch: the keys are off by default") {
 	test::vehicle loco{ep05({}), 0.0, "test", 1};
-	CHECK(loco->HasControlPressureSwitch);
-	CHECK(loco->PressureSwitchBrakeCylinder);
-	CHECK(loco->EmergencyBrakeMainOffPressure == 0.0);
+	CHECK(loco->protection.hasPressureSwitch);
+	CHECK(loco->protection.pressureSwitchWatchesCylinders);
+	CHECK(loco->lineBreaker.emergencyOffPressure == 0.0);
 
 	test::vehicle changed{ep05({.brakecylinder = false, .mainoff = true}), 0.0, "test", 1};
-	CHECK(changed->HasControlPressureSwitch);
-	CHECK_FALSE(changed->PressureSwitchBrakeCylinder);
-	CHECK(changed->EmergencyBrakeMainOffPressure == doctest::Approx(emergency_pressure));
+	CHECK(changed->protection.hasPressureSwitch);
+	CHECK_FALSE(changed->protection.pressureSwitchWatchesCylinders);
+	CHECK(changed->lineBreaker.emergencyOffPressure == doctest::Approx(emergency_pressure));
 }
 
 TEST_CASE("pressure switch: with the brake cylinders at 3.8 bar the EP05 takes no current, as before") {
@@ -102,13 +102,13 @@ TEST_CASE("pressure switch: with the brake cylinders at 3.8 bar the EP05 takes n
 	auto driven{test::driving(loco)};
 	get_ready(loco, driven);
 	apply_independent_brake(loco, driven);
-	CHECK(loco->ControlPressureSwitch);
+	CHECK(loco->protection.pressureSwitch);
 	CHECK_FALSE(loco->MainCircuitLampsEnabled());
 
 	notch_up(loco, driven, 3);
-	CHECK_FALSE(loco->StLinFlag);
+	CHECK_FALSE(loco->lineContactors.closed);
 	CHECK(loco->Im == 0.0);
-	CHECK(loco->Mains);
+	CHECK(loco->lineBreaker.closed);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 }
 
@@ -117,13 +117,13 @@ TEST_CASE("pressure switch: without its brake cylinder half the EP05 takes curre
 	auto driven{test::driving(loco)};
 	get_ready(loco, driven);
 	apply_independent_brake(loco, driven);
-	CHECK_FALSE(loco->ControlPressureSwitch);
+	CHECK_FALSE(loco->protection.pressureSwitch);
 	// the lamps of the main circuit tell the start can be made
 	CHECK(loco->MainCircuitLampsEnabled());
 	CHECK(loco->LineContactorsLampLit());
 
 	notch_up(loco, driven, 3);
-	CHECK(loco->StLinFlag);
+	CHECK(loco->lineContactors.closed);
 	CHECK(loco->MainCtrlActualPos == 3);
 	CHECK(std::abs(loco->Im) > 100.0);
 	CHECK(loco->brakes.cylinderPressure == doctest::Approx(3.8).epsilon(0.03));
@@ -144,11 +144,11 @@ TEST_CASE("pressure switch: without its brake cylinder half the brake pipe still
 	SUBCASE("an emergency application") {
 		emergency_application(loco, driven);
 	}
-	CHECK(loco->ControlPressureSwitch);
-	CHECK_FALSE(loco->StLinFlag);
+	CHECK(loco->protection.pressureSwitch);
+	CHECK_FALSE(loco->lineContactors.closed);
 	CHECK(loco->Im == 0.0);
 	// nothing else lets go without the other key
-	CHECK(loco->Mains);
+	CHECK(loco->lineBreaker.closed);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 }
 
@@ -166,17 +166,17 @@ TEST_CASE("pressure switch: an emergency application with the master controller 
 	test::drive(driven, line, 10.0);
 	REQUIRE(loco->brakePipe.pressure < emergency_pressure);
 	REQUIRE(loco->MainCtrlPos == 5);
-	CHECK_FALSE(loco->Mains);
+	CHECK_FALSE(loco->lineBreaker.closed);
 	CHECK_FALSE(loco->pantographs[VehicleEnd::front].is_active);
 	CHECK_FALSE(loco->pantographs[VehicleEnd::rear].is_active);
 	CHECK(loco->pantographCircuit.supplyVoltage == 0.0);
-	CHECK_FALSE(loco->StLinFlag);
+	CHECK_FALSE(loco->lineContactors.closed);
 	CHECK(loco->Im == 0.0);
 
 	// the line breaker doesn't close again while the master controller is where it was
 	loco->MainSwitch(true);
 	test::drive(driven, line, 2.0);
-	CHECK_FALSE(loco->Mains);
+	CHECK_FALSE(loco->lineBreaker.closed);
 	CHECK_FALSE(loco->pantographs[VehicleEnd::rear].is_active);
 }
 
@@ -191,7 +191,7 @@ TEST_CASE("pressure switch: an emergency application with the master controller 
 	REQUIRE(loco->MainCtrlPos == 0);
 
 	emergency_application(loco, driven);
-	CHECK(loco->Mains);
+	CHECK(loco->lineBreaker.closed);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
 	CHECK(loco->Im == 0.0);
@@ -199,7 +199,7 @@ TEST_CASE("pressure switch: an emergency application with the master controller 
 	// and the master controller moved with the pipe empty is the same as the application made with it moved
 	loco->IncMainCtrl(1);
 	test::drive(driven, line, 2.0);
-	CHECK_FALSE(loco->Mains);
+	CHECK_FALSE(loco->lineBreaker.closed);
 	CHECK_FALSE(loco->pantographs[VehicleEnd::rear].is_active);
 }
 
@@ -218,10 +218,10 @@ TEST_CASE("pressure switch: a service application with the master controller on 
 	MESSAGE("the lowest brake pipe pressure of the service application: " << lowest << " bar");
 	REQUIRE(lowest < 3.0);
 	CHECK(lowest > emergency_pressure);
-	CHECK(loco->Mains);
+	CHECK(loco->lineBreaker.closed);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 	// the pressure switch has cut the motors off
-	CHECK_FALSE(loco->StLinFlag);
+	CHECK_FALSE(loco->lineContactors.closed);
 	CHECK(loco->Im == 0.0);
 }
 
@@ -232,26 +232,26 @@ TEST_CASE("pressure switch: without the key an emergency application leaves the 
 
 	emergency_application(loco, driven);
 	REQUIRE(loco->MainCtrlPos == 5);
-	CHECK(loco->Mains);
+	CHECK(loco->lineBreaker.closed);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
 	// the pressure switch cuts the motors off
-	CHECK(loco->ControlPressureSwitch);
-	CHECK_FALSE(loco->StLinFlag);
+	CHECK(loco->protection.pressureSwitch);
+	CHECK_FALSE(loco->lineContactors.closed);
 	CHECK(loco->Im == 0.0);
 }
 
 TEST_CASE("pressure switch: where the pantographs don't hang on the line breaker the emergency application opens only the line breaker") {
 	test::vehicle loco{ep05({.brakecylinder = false, .mainoff = true, .mainsfirst = false}), 0.0, "test", 1};
-	REQUIRE_FALSE(loco->PantographsRequireMains);
+	REQUIRE_FALSE(loco->lineBreaker.pantographsRequireIt);
 	auto driven{test::driving(loco)};
 	get_under_power(loco, driven, 5);
 
 	emergency_application(loco, driven);
-	CHECK_FALSE(loco->Mains);
+	CHECK_FALSE(loco->lineBreaker.closed);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
-	CHECK_FALSE(loco->StLinFlag);
+	CHECK_FALSE(loco->lineContactors.closed);
 	CHECK(loco->Im == 0.0);
 }
 
@@ -263,33 +263,33 @@ TEST_CASE("pressure switch: after the emergency application the driver's start-u
 	auto driven{test::driving(loco)};
 	get_under_power(loco, driven, 5);
 	emergency_application(loco, driven);
-	REQUIRE_FALSE(loco->Mains);
+	REQUIRE_FALSE(loco->lineBreaker.closed);
 	REQUIRE_FALSE(loco->pantographs[VehicleEnd::rear].is_active);
 	REQUIRE(loco->pantographs[VehicleEnd::rear].valve.is_enabled);
 
 	// with the brake pipe still empty
 	REQUIRE(test::start_up(driven, line, 60.0));
 	CHECK(loco->MainCtrlPos == 0);
-	CHECK(loco->Mains);
+	CHECK(loco->lineBreaker.closed);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 	CHECK(loco->pantographCircuit.supplyVoltage == doctest::Approx(test::catenary_3kv));
 	REQUIRE(loco->brakePipe.pressure < emergency_pressure);
 	// and it stays so
 	test::drive(driven, line, 30.0);
-	CHECK(loco->Mains);
+	CHECK(loco->lineBreaker.closed);
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 
 	// the brakes released (the AI fills an emptied pipe with the releaser held, TController::control_releaser()),
 	// the pressure switch lets the start be made
 	test::release_brakes(driven.cab);
-	for (int i = 0; i < 180 && loco->ControlPressureSwitch; ++i) {
+	for (int i = 0; i < 180 && loco->protection.pressureSwitch; ++i) {
 		loco->BrakeReleaser(loco->brakePipe.pressure < 3.0 ? 1 : 0);
 		test::drive(driven, line, 1.0);
 	}
 	loco->BrakeReleaser(0);
-	REQUIRE_FALSE(loco->ControlPressureSwitch);
+	REQUIRE_FALSE(loco->protection.pressureSwitch);
 	notch_up(loco, driven, 3);
-	CHECK(loco->Mains);
-	CHECK(loco->StLinFlag);
+	CHECK(loco->lineBreaker.closed);
+	CHECK(loco->lineContactors.closed);
 	CHECK(std::abs(loco->Im) > 10.0);
 }

@@ -403,7 +403,7 @@ TController::control_handles() {
     switch( mvControlling->EngineType ) {
     case TEngineType::ElectricSeriesMotor: {
         // styczniki liniowe rozłączone    yBARC
-        if( false == mvControlling->StLinFlag
+        if( false == mvControlling->lineContactors.closed
          && false == mvControlling->DelayCtrlFlag
          && mvControlling->MainCtrlPowerPos() > 1 ) {
             cue_action( driver_hint::mastercontrollersetzerospeed );
@@ -427,7 +427,7 @@ TController::control_handles() {
     }
     case TEngineType::DieselElectric: {
         // styczniki liniowe rozłączone    yBARC
-        if( false == mvControlling->StLinFlag
+        if( false == mvControlling->lineContactors.closed
          && false == mvControlling->DelayCtrlFlag
          && mvControlling->MainCtrlPowerPos() > 1 ) {
             cue_action( driver_hint::mastercontrollersetzerospeed );

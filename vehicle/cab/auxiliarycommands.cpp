@@ -682,9 +682,9 @@ void TTrain::OnCommand_convertertoggle(TTrain *Train, command_data const &Comman
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		auto const overloadrelayisopen{(Train->Dynamic()->Mechanik != nullptr ? Train->Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : Train->occupied->ConvOvldFlag)};
+		auto const overloadrelayisopen{(Train->Dynamic()->Mechanik != nullptr ? Train->Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : Train->occupied->converter.overloaded)};
 
-		if (Train->occupied->ConvSwitchType != "impulse" ? Train->ggConverterButton.GetValue() < 0.5 : false == Train->occupied->Power110vIsAvailable && false == overloadrelayisopen)
+		if (Train->occupied->converter.switchType != "impulse" ? Train->ggConverterButton.GetValue() < 0.5 : false == Train->occupied->Power110vIsAvailable && false == overloadrelayisopen)
 		{
 			// turn on
 			OnCommand_converterenable(Train, Command);
@@ -698,7 +698,7 @@ void TTrain::OnCommand_convertertoggle(TTrain *Train, command_data const &Comman
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// on button release...
-		if (Train->occupied->ConvSwitchType == "impulse")
+		if (Train->occupied->converter.switchType == "impulse")
 		{
 			// ...return switches to start position if applicable
 			Train->ggConverterButton.UpdateValue(0.0, Train->dsbSwitch);
@@ -717,7 +717,7 @@ void TTrain::OnCommand_converterenable(TTrain *Train, command_data const &Comman
 
 		// impulse type switch has no effect if there's no power
 		// NOTE: this is most likely setup wrong, but the whole thing is smoke and mirrors anyway
-		if (Train->occupied->ConvSwitchType != "impulse" || Train->controlled->Mains)
+		if (Train->occupied->converter.switchType != "impulse" || Train->controlled->lineBreaker.closed)
 		{
 			// won't start if the line breaker button is still held
 			Train->occupied->ConverterSwitch(true);
@@ -754,7 +754,7 @@ void TTrain::OnCommand_converterdisable(TTrain *Train, command_data const &Comma
 void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->occupied->ConverterStart == start_t::automatic)
+	if (Train->occupied->converter.start == start_t::automatic)
 	{
 		// let the automatic thing do its automatic thing...
 		return;
@@ -767,13 +767,13 @@ void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &C
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->occupied->ConverterAllowLocal && Train->ggConverterLocalButton.GetValue() < 0.5)
+		if (false == Train->occupied->converter.allowLocal && Train->ggConverterLocalButton.GetValue() < 0.5)
 		{
 			// turn on
 			// visual feedback
 			Train->ggConverterLocalButton.UpdateValue(1.0, Train->dsbSwitch);
 			// effect
-			Train->occupied->ConverterAllowLocal = true;
+			Train->occupied->converter.allowLocal = true;
 			/*
 			            if( true == Train->controlled->ConverterSwitch( true, range::local ) ) {
 			                // side effects
@@ -791,7 +791,7 @@ void TTrain::OnCommand_convertertogglelocal(TTrain *Train, command_data const &C
 			//  visual feedback
 			Train->ggConverterLocalButton.UpdateValue(0.0, Train->dsbSwitch);
 			// effect
-			Train->occupied->ConverterAllowLocal = false;
+			Train->occupied->converter.allowLocal = false;
 			/*
 			            if( true == Train->controlled->ConverterSwitch( false, range::local ) ) {
 			                // side effects

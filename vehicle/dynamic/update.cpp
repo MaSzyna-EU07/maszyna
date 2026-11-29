@@ -274,7 +274,7 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
                     // Ra 2014-07: doraźna blokada logowania zimnych lokomotyw - zrobić to trzeba inaczej
                     if( physics->pantographs[VehicleEnd::front].is_active
                      || physics->pantographs[VehicleEnd::rear].is_active ) {
-                        if( physics->Mains // Ra 15-01: logować tylko, jeśli WS załączony
+                        if( physics->lineBreaker.closed // Ra 15-01: logować tylko, jeśli WS załączony
                          && physics->GetTrainsetHighVoltage() < 0.1f // yB 16-03: i nie jest to asynchron zasilany z daleka
                          && false == physics->GensetSelected() ) { // nor a dual-mode vehicle running on its genset
                             // Ra 15-01: bezwzględne współrzędne pantografu nie są dostępne więc lepiej się tego nie zaloguje
@@ -420,7 +420,7 @@ void TDynamicObject::sumConsistBrakeForces( InductionBrakeState &state )
                       Nmax / (p->physics->NAxles * p->physics->brakes.blocksPerAxle),
                       p->physics->brakes.blending.referenceSpeed) *
                   1000; // sila hamowania pn
-        state.FmaxED += p->physics->Mains && p->physics->DirActive != 0 && p->physics->inductionMotor.inverterRatio == 1.0 &&
+        state.FmaxED += p->physics->lineBreaker.closed && p->physics->DirActive != 0 && p->physics->inductionMotor.inverterRatio == 1.0 &&
                           p->physics->inductionMotor.braking.maxForce * p->physics->NPoweredAxles > 0 ?
                       p->physics->inductionMotor.braking.maxForce * 1000 :
                       0; // chwilowy max ED -> do rozdzialu sil
@@ -734,7 +734,7 @@ void TDynamicObject::recordMedState( InductionBrakeState const &state, double co
 void TDynamicObject::switchOffMainsWithoutBattery()
 {
     // fragment "z EXE Kursa"
-    if( physics->Mains ) { // nie wchodzić w funkcję bez potrzeby
+    if( physics->lineBreaker.closed ) { // nie wchodzić w funkcję bez potrzeby
         if( false == (physics->Power24vIsAvailable || physics->Power110vIsAvailable)
 /*
           // NOTE: disabled on account of multi-unit setups, where the unmanned unit wouldn't be affected
@@ -1512,7 +1512,7 @@ void TDynamicObject::Damage(char flag)
 
 	if (flag & 2)  //usterka sterowania
 	{
-		physics->StLinFlag = false;
+		physics->lineContactors.closed = false;
 		if (physics->InitialCtrlDelay<100000000)
 			physics->InitialCtrlDelay += 100000001;
 	}
@@ -1524,8 +1524,8 @@ void TDynamicObject::Damage(char flag)
 
 	if (flag & 4)  //blokada przetwornicy
 	{
-        if( physics->ConverterStart != start_t::disabled ) {
-            physics->ConvOvldFlag = true;
+        if( physics->converter.start != start_t::disabled ) {
+            physics->converter.overloaded = true;
         }
 	}
 	else

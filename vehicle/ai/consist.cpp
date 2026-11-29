@@ -823,17 +823,17 @@ TController::determine_consist_state() {
         [this, &islocalconverterswitchoff]( TDynamicObject * Vehicle ) {
             auto const *vehicle { Vehicle->physics };
             islocalconverterswitchoff |= vehicle->LineContactorsHeldByLocalConverterSwitch();
-            IsAnyConverterOverloadRelayOpen |= vehicle->ConvOvldFlag;
+            IsAnyConverterOverloadRelayOpen |= vehicle->converter.overloaded;
             IsAnyMotorOverloadRelayOpen |= vehicle->FuseFlag;
-            IsAnyGroundRelayOpen |= !vehicle->GroundRelay;
+            IsAnyGroundRelayOpen |= !vehicle->protection.ground;
             IsAnyCompressorPresent |= vehicle->air.compressor.speed > 0.0;
             IsAnyCompressorEnabled |= vehicle->air.compressor.speed > 0.0 ? (vehicle->air.compressor.allow || vehicle->air.compressor.start == start_t::automatic) && vehicle->air.compressor.allowLocal : false;
             IsAnyCompressorExplicitlyEnabled |= vehicle->air.compressor.speed > 0.0 ? vehicle->air.compressor.allow && vehicle->air.compressor.allowLocal : false;
-            IsAnyConverterPresent |= vehicle->ConverterStart != start_t::disabled;
-            IsAnyConverterEnabled |= ( vehicle->ConverterAllow || vehicle->ConverterStart == start_t::automatic ) && vehicle->ConverterAllowLocal;
-            IsAnyConverterExplicitlyEnabled |= vehicle->ConverterAllow && vehicle->ConverterAllowLocal;
+            IsAnyConverterPresent |= vehicle->converter.start != start_t::disabled;
+            IsAnyConverterEnabled |= ( vehicle->converter.allow || vehicle->converter.start == start_t::automatic ) && vehicle->converter.allowLocal;
+            IsAnyConverterExplicitlyEnabled |= vehicle->converter.allow && vehicle->converter.allowLocal;
             if( vehicle->Power > 0.01 ) {
-                IsAnyLineBreakerOpen |= !vehicle->Mains; } } );
+                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.closed; } } );
 
     // siłę generują pojazdy na pochyleniu ale działa ona całość składu, więc a=F/m
     fAccGravity *= iDirection >= 0 ? 1 : -1;
@@ -950,7 +950,7 @@ TController::determine_consist_state() {
         if( has_diesel_engine() ) {
 
             Ready = vehicle->Vel > EU07_AI_MOVEMENT // already moving
-			        || false == vehicle->Mains // deadweight vehicle
+			        || false == vehicle->lineBreaker.closed // deadweight vehicle
 			        || vehicle->enrot > 0.8 * (vehicle->EngineType == TEngineType::DieselEngine ? vehicle->diesel.minRevolutions : vehicle->DElist[0].RPM / 60.0);
         }
         p = p->Next(); // pojazd podłączony z tyłu (patrząc od czoła)

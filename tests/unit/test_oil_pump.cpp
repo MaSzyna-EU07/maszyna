@@ -21,7 +21,7 @@ TEST_CASE("oil pump: the pre-lubrication pump works before the engine start and 
 	loco->OilPumpCheck(0.01);
 	CHECK(loco->OilPump.is_active);
 
-	loco->Mains = true; // engine started
+	loco->lineBreaker.closed = true; // engine started
 	loco->OilPumpCheck(0.01);
 	CHECK_FALSE(loco->OilPump.is_active);
 }
@@ -39,7 +39,7 @@ TEST_CASE("oil pump: the pump started with the engine start procedure stops once
 	loco->OilPumpCheck(0.01);
 	CHECK(loco->OilPump.is_active);
 
-	loco->Mains = true;
+	loco->lineBreaker.closed = true;
 	loco->OilPumpCheck(0.01);
 	CHECK_FALSE(loco->OilPump.is_active);
 }

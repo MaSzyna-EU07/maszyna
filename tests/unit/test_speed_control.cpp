@@ -57,7 +57,7 @@ void get_6dg_going(scenario &Scenario) {
 	Scenario.wait(1.0);
 	move_to(loco, dg_hold);
 	Scenario.wait(5.0);
-	REQUIRE(loco.StLinFlag);
+	REQUIRE(loco.lineContactors.closed);
 }
 
 } // namespace
@@ -309,7 +309,7 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	CHECK(higher == doctest::Approx(held + 10.0).epsilon(0.1));
 	count_shunting(scenario, loco, 60, shunted, unshunted);
 	CHECK(loco.Vel == doctest::Approx(higher).epsilon(0.03));
-	CHECK(loco.StLinFlag);
+	CHECK(loco.lineContactors.closed);
 	CHECK(shunted > 0);
 	CHECK(unshunted > 0);
 	CHECK_FALSE(loco.IncScndCtrl(1)); // still not the driver's
@@ -321,13 +321,13 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	// it brakes down with the air (BrakeIntervention), which opens the line contactors (the pressure switch), and
 	// they close again only through the first power position of the controller, as without the cruise control
 	CHECK(loco.Vel < 35.0);
-	CHECK_FALSE(loco.StLinFlag);
+	CHECK_FALSE(loco.lineContactors.closed);
 	scenario.act("controller to the first power position and back up");
 	move_to(loco, dg_lower);
 	scenario.wait(2.0);
 	move_to(loco, dg_raise);
 	scenario.wait(60.0);
-	CHECK(loco.StLinFlag);
+	CHECK(loco.lineContactors.closed);
 	CHECK(loco.Vel == doctest::Approx(30.0).epsilon(0.05));
 	CHECK(loco.ScndCtrlPos == 0); // out at this speed
 
@@ -356,7 +356,7 @@ TEST_CASE("speed control apart: the ST45's cruise control on its own switch, wit
 	CHECK(loco.SpeedCtrlValue == doctest::Approx(60.0));
 	scenario.wait(90.0);
 	CHECK(loco.Vel == doctest::Approx(60.0).epsilon(0.03));
-	CHECK(loco.StLinFlag);
+	CHECK(loco.lineContactors.closed);
 	scenario.act("step up, power down");
 	loco.SpeedCtrlInc();
 	CHECK(loco.SpeedCtrlValue == doctest::Approx(65.0));

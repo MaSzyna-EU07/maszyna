@@ -518,7 +518,7 @@ bool physics::Vehicle::BrakeReleaser(int state)
 	if (state != 0)
 	{
 		// additional limitations imposed by pressure switch
-		if (false == ControlPressureSwitch || false == ReleaserEnabledOnlyAtNoPowerPos || true == IsMainCtrlNoPowerPos())
+		if (false == protection.pressureSwitch || false == ReleaserEnabledOnlyAtNoPowerPos || true == IsMainCtrlNoPowerPos())
 		{
 			brakes.distributor->Releaser(state);
 		}
@@ -794,7 +794,7 @@ void physics::Vehicle::CompressorCheck(double dt)
 	{
 	case CompressorSupply::converter:
 	{
-		air.compressor.allow = ConverterAllow;
+		air.compressor.allow = converter.allow;
 		break;
 	}
 	case CompressorSupply::engine:

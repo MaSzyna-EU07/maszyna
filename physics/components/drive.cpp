@@ -109,7 +109,7 @@ namespace
 void updateRadiatorFans(physics::Vehicle &vehicle, double const dt)
 {
 	auto &heat{vehicle.diesel.heat};
-	if (true == vehicle.Mains)
+	if (true == vehicle.lineBreaker.closed)
 	{
 		heat.rpmw += static_cast<float>(std::clamp(heat.rpmwz - heat.rpmw, -100.f, 50.f) * dt);
 		heat.rpmw2 += static_cast<float>(std::clamp(heat.rpmwz2 - heat.rpmw2, -100.f, 50.f) * dt);
@@ -125,7 +125,7 @@ void updateRadiatorFans(physics::Vehicle &vehicle, double const dt)
 // else it needs the voltage of the source
 bool linePowerAvailable(physics::Vehicle const &vehicle)
 {
-	return vehicle.PantographsRequireMains ? vehicle.Power24vIsAvailable || vehicle.Power110vIsAvailable : vehicle.EnginePowerSourceVoltage() > 0.5 * vehicle.EnginePowerSource.MaxVoltage;
+	return vehicle.lineBreaker.pantographsRequireIt ? vehicle.Power24vIsAvailable || vehicle.Power110vIsAvailable : vehicle.EnginePowerSourceVoltage() > 0.5 * vehicle.EnginePowerSource.MaxVoltage;
 }
 
 // a notch of the master controller of the drives without steps of their own (no engine, Dumb, diesel-electric,
@@ -265,13 +265,13 @@ public:
 		// where a start begins, as the line breaker it stands in for wouldn't close on a running position either: at
 		// zero, or at the first position, which is the first resistance step, where the line contactors close on any
 		// start, and where the AI waits for them rather than going back to zero
-		auto const novoltrelaypicksup{false == vehicle.PantographsRequireMains || vehicle.NoVoltRelay || vehicle.MainCtrlPowerPos() <= 1};
+		auto const novoltrelaypicksup{false == vehicle.lineBreaker.pantographsRequireIt || vehicle.protection.noVoltage || vehicle.MainCtrlPowerPos() <= 1};
 		auto const &source{vehicle.EnginePowerSource};
-		vehicle.NoVoltRelay = source.SourceType != TPowerSource::CurrentCollector || (voltage >= source.CollectorParameters.MinV && novoltrelaypicksup);
-		vehicle.OvervoltageRelay = source.SourceType != TPowerSource::CurrentCollector || voltage <= source.CollectorParameters.MaxV || false == source.CollectorParameters.OVP;
+		vehicle.protection.noVoltage = source.SourceType != TPowerSource::CurrentCollector || (voltage >= source.CollectorParameters.MinV && novoltrelaypicksup);
+		vehicle.protection.overvoltage = source.SourceType != TPowerSource::CurrentCollector || voltage <= source.CollectorParameters.MaxV || false == source.CollectorParameters.OVP;
 		// wywalanie szybkiego z powodu niewłaściwego napięcia
 		// (a line breaker closed ahead of the pantographs holds without voltage)
-		vehicle.EventFlag |= true == vehicle.Mains && ((false == vehicle.NoVoltRelay && false == vehicle.PantographsRequireMains) || false == vehicle.OvervoltageRelay) &&
+		vehicle.EventFlag |= true == vehicle.lineBreaker.closed && ((false == vehicle.protection.noVoltage && false == vehicle.lineBreaker.pantographsRequireIt) || false == vehicle.protection.overvoltage) &&
 		                     vehicle.MainSwitch(false, vehicle.TrainType == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
 	}
 	bool UpdateEngine(physics::Vehicle &vehicle, double /*dt*/) const override
@@ -281,10 +281,10 @@ public:
 	}
 	void UpdateEngineVoltage(physics::Vehicle &vehicle, double const dt) const override
 	{
-		vehicle.LastRelayTime += dt;
+		vehicle.lineContactors.lastSwitchTime += dt;
 		// potem ulepszyc! pantogtrafy!
 		// Ra 2014-03: uwzględnienie kierunku jazdy w napięciu na silnikach, a powinien być zdefiniowany nawrotnik
-		vehicle.EngineVoltage = vehicle.Mains ? vehicle.EnginePowerSourceVoltage() : 0.0;
+		vehicle.EngineVoltage = vehicle.lineBreaker.closed ? vehicle.EnginePowerSourceVoltage() : 0.0;
 		if (vehicle.CabActive == 0)
 		{
 			vehicle.EngineVoltage *= vehicle.DirActive;
@@ -334,7 +334,7 @@ public:
 		// nie wchodzić w funkcję bez potrzeby
 		// (a line breaker closed ahead of the pantographs holds without voltage)
 		// (the source by the traction selector of a dual-mode vehicle: the pantographs or the genset)
-		if (vehicle.Mains && ((vehicle.TractionSupplyVoltage() < vehicle.TractionSupplyMinVoltage() && false == vehicle.PantographsRequireMains) ||
+		if (vehicle.lineBreaker.closed && ((vehicle.TractionSupplyVoltage() < vehicle.TractionSupplyMinVoltage() && false == vehicle.lineBreaker.pantographsRequireIt) ||
 		                      vehicle.TractionSupplyVoltage() > vehicle.EnginePowerSource.CollectorParameters.MaxV + 200))
 		{
 			vehicle.MainSwitch(false, vehicle.TrainType == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
@@ -457,7 +457,7 @@ public:
 	double UpdateEngineRevolutions(physics::Vehicle &vehicle, double const dt, double & /*transmission*/, double & /*moment*/) const override
 	{
 		double target{0.0};
-		if (true == vehicle.Mains && true == vehicle.FuelPump.is_active)
+		if (true == vehicle.lineBreaker.closed && true == vehicle.FuelPump.is_active)
 		{
 			target = vehicle.DieselElectricTargetRevolutions();
 		}
@@ -494,7 +494,7 @@ public:
 	void UpdateVentilators(physics::Vehicle &vehicle, double const dt) const override
 	{
 		// NOTE: for this type RventRot is the speed of motor blowers; we also update radiator fans while at it
-		if (true == vehicle.Mains)
+		if (true == vehicle.lineBreaker.closed)
 		{
 			// TBD, TODO: currently ignores RVentType, fix this?
 			vehicle.RventRot += std::clamp(vehicle.enrot - vehicle.RventRot, -100.0, 50.0) * dt;
@@ -528,9 +528,9 @@ public:
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
 		// TODO: move this to the auto relay check when the electric engine code paths are unified
-		vehicle.StLinFlag |= vehicle.Mains && false == vehicle.StLinFlag && vehicle.MainCtrlPowerPos() == 1;
-		vehicle.StLinFlag &= vehicle.MotorConnectorsCheck();
-		vehicle.StLinFlag &= vehicle.MainCtrlPowerPos() > 0;
+		vehicle.lineContactors.closed |= vehicle.lineBreaker.closed && false == vehicle.lineContactors.closed && vehicle.MainCtrlPowerPos() == 1;
+		vehicle.lineContactors.closed &= vehicle.MotorConnectorsCheck();
+		vehicle.lineContactors.closed &= vehicle.MainCtrlPowerPos() > 0;
 	}
 	bool UpdateEngine(physics::Vehicle &vehicle, double const dt) const override
 	{

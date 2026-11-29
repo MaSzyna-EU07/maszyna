@@ -508,7 +508,7 @@ bool TController::IncSpeed()
         if( mvControlling->EnginePowerSource.SourceType == TPowerSource::Accumulator ) {
             fVoltage = mvControlling->BatteryVoltage;
         }
-        if (!IsAnyMotorOverloadRelayOpen && !mvControlling->ControlPressureSwitch && (mvControlling->IsMainCtrlNoPowerPos() || mvControlling->StLinFlag) && (Ready || drivingFlags.press)) {
+        if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.pressureSwitch && (mvControlling->IsMainCtrlNoPowerPos() || mvControlling->lineContactors.closed) && (Ready || drivingFlags.press)) {
 			// youBy polecił dodać 2012-09-08 v367
 			// na pozycji 0 przejdzie, a na pozostałych będzie czekać, aż się załączą liniowe (zgaśnie DelayCtrlFlag)
 			auto const usehighoverloadrelaythreshold{mvControlling->TrainType != train_type::et42 // ET42 uses these variables for different purpose. TODO: fix this
@@ -536,7 +536,7 @@ bool TController::IncSpeed()
 			                            occupied->Vel <= (IsCargoTrain ? 40 : 30) + (seriesmodefieldshunting ? 5 : 0) - (fAccGravity < -0.025 ? 10 : 0));
 			// when not in series mode use the first available parallel mode configuration until 50/60 km/h for passenger/cargo train
 			// (if there's only one parallel mode configuration it'll be used regardless of current speed)
-			auto const usefieldshunting = mvControlling->StLinFlag && mvControlling->RList[mvControlling->MainCtrlPos].R < 0.01 && false == mvControlling->IsScndCtrlLockedByMainCtrl() &&
+			auto const usefieldshunting = mvControlling->lineContactors.closed && mvControlling->RList[mvControlling->MainCtrlPos].R < 0.01 && false == mvControlling->IsScndCtrlLockedByMainCtrl() &&
 			                              (useseriesmode ? mvControlling->RList[mvControlling->MainCtrlPos].Bn == 1 :
 			                               true == sufficientacceleration && true == sufficienttractionforce && occupied->Vel <= (IsCargoTrain ? 60 : 50) + (parallelmodefieldshunting ? 5 : 0) ?
 			                                               mvControlling->RList[mvControlling->MainCtrlPos].Bn > 1 :
@@ -607,7 +607,7 @@ bool TController::IncSpeed()
 
 					OK = sufficientpowermargin && false == mvControlling->DelayCtrlFlag ? mvControlling->IncMainCtrl(1) : true;
 					// czekaj na 1 pozycji, zanim się nie włączą liniowe
-					if (true == mvControlling->StLinFlag)
+					if (true == mvControlling->lineContactors.closed)
 					{
 						drivingFlags.incSpeed = true;
 					}
@@ -643,7 +643,7 @@ bool TController::IncSpeed()
 		}
 		break;
     case TEngineType::DieselElectric:
-        if (!IsAnyMotorOverloadRelayOpen && !mvControlling->ControlPressureSwitch && (mvControlling->IsMainCtrlNoPowerPos() || mvControlling->StLinFlag) && (Ready || drivingFlags.press)) {
+        if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.pressureSwitch && (mvControlling->IsMainCtrlNoPowerPos() || mvControlling->lineContactors.closed) && (Ready || drivingFlags.press)) {
 			// youBy polecił dodać 2012-09-08 v367
 			// na pozycji 0 przejdzie, a na pozostałych będzie czekać, aż się załączą liniowe (zgaśnie DelayCtrlFlag)
 			//{(BrakePress<=0.01*MaxBrakePress)}
@@ -658,7 +658,7 @@ bool TController::IncSpeed()
         if( !IsAnyMotorOverloadRelayOpen && (Ready || drivingFlags.press || occupied->ShuntMode) ) {
 			//{(BrakePress<=0.01*MaxBrakePress)}
 			OK = IncSpeedEIM();
-			if (mvControlling->SpeedCtrl && mvControlling->Mains)
+			if (mvControlling->SpeedCtrl && mvControlling->lineBreaker.closed)
 			{
 				// cruise control
 				auto const couplinginprogress{true == drivingFlags.connect && true == OrderCurrentGet().HasAll(DriverOrder::connect)};
@@ -689,7 +689,7 @@ bool TController::IncSpeed()
         { // dla 2Ls150 można zmienić tryb pracy, jeśli jest w liniowym i nie daje rady (wymaga zerowania kierunku)
             // mvControlling->ShuntMode=(OrderList[OrderPos]&Shunt)||(fMass>224000.0);
         }
-		if (mvControlling->SpeedCtrl && mvControlling->Mains) {// cruise control
+		if (mvControlling->SpeedCtrl && mvControlling->lineBreaker.closed) {// cruise control
             auto const couplinginprogress { true == drivingFlags.connect && true == OrderCurrentGet().HasAll(DriverOrder::connect) };
             auto const SpeedCntrlVel { (
                 ActualProximityDist > std::max(50.0, fMaxProximityDist) || couplinginprogress ?
@@ -725,7 +725,7 @@ bool TController::IncSpeed()
             }
         }
         // TODO: move this check to a more suitable place, or scrap it
-        if( false == mvControlling->Mains ) {
+        if( false == mvControlling->lineBreaker.closed ) {
 			SpeedCntrl(0.0);
             mvControlling->DecScndCtrl( 2 );
             cue_action( driver_hint::linebreakerclose );
@@ -935,7 +935,7 @@ void TController::SpeedSet() {
                 }
 
                 if( mvControlling->MainCtrlPos > 0
-                 && false == mvControlling->StLinFlag ) {
+                 && false == mvControlling->lineContactors.closed ) {
                     // jak niby jedzie, ale ma rozłączone liniowe to na zero i czekać na przewalenie kułakowego
                     mvControlling->DecMainCtrl( 2 );
                 }
@@ -1278,7 +1278,7 @@ void TController::SetTimeControllers()
 		}
 	}
     // 5.5 universal control for diesel electric vehicles
-	if (mvControlling->EngineType == TEngineType::DieselElectric && mvControlling->EIMCtrlType == 3 && AccDesired >= 0.0 && mvControlling->StLinFlag)
+	if (mvControlling->EngineType == TEngineType::DieselElectric && mvControlling->EIMCtrlType == 3 && AccDesired >= 0.0 && mvControlling->lineContactors.closed)
 	{
         // NOTE: partial implementation for speedinc/dec
         // TBD, TODO: implement fully?

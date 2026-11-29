@@ -61,8 +61,8 @@ void get_ready(vehicle &Loco, test::track const &Track) {
 	test::drive(driven, Track, 1.0);
 	move_to(Loco, hold);
 	test::drive(driven, Track, 5.0);
-	REQUIRE(Loco->Mains); // the engine running
-	REQUIRE(Loco->StLinFlag); // the line contactors closed
+	REQUIRE(Loco->lineBreaker.closed); // the engine running
+	REQUIRE(Loco->lineContactors.closed); // the line contactors closed
 	REQUIRE(false == Loco->SpeedCtrlUnit.IsActive); // the demand of the controller drives, not the speed control
 	REQUIRE(Loco->eimic == doctest::Approx(0.0));
 }

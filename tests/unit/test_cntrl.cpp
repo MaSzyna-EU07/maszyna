@@ -23,18 +23,18 @@ TEST_CASE("cntrl: the relays of a multiple unit start on their own, of other veh
 	SUBCASE("multiple unit") {
 		vehicle unit{definition::load("wagon").set("Param", "Type", "ezt")};
 		REQUIRE(unit->TrainType == train_type::emu);
-		CHECK(unit->GroundRelayStart == start_t::automatic);
-		CHECK(unit->ConverterOverloadRelayStart == start_t::converter); // activates when the converter is switched off
+		CHECK(unit->protection.groundStart == start_t::automatic);
+		CHECK(unit->converter.overloadRelayStart == start_t::converter); // activates when the converter is switched off
 	}
 	SUBCASE("other vehicle") {
 		vehicle wagon{definition::load("wagon")};
-		CHECK(wagon->GroundRelayStart == start_t::manual);
-		CHECK(wagon->ConverterOverloadRelayStart == start_t::manual);
+		CHECK(wagon->protection.groundStart == start_t::manual);
+		CHECK(wagon->converter.overloadRelayStart == start_t::manual);
 	}
 	SUBCASE("given in the definition") {
 		vehicle unit{definition::load("wagon").set("Param", "Type", "ezt").set("Cntrl", "GroundRelayStart", "Manual").set("Cntrl", "ConverterOverloadRelayStart", "Automatic")};
-		CHECK(unit->GroundRelayStart == start_t::manual);
-		CHECK(unit->ConverterOverloadRelayStart == start_t::automatic);
+		CHECK(unit->protection.groundStart == start_t::manual);
+		CHECK(unit->converter.overloadRelayStart == start_t::automatic);
 	}
 }
 

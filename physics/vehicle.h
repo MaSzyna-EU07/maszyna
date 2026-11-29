@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/airsupply.h"
 #include "physics/components/devices.h"
 #include "physics/components/pantographs.h"
+#include "physics/components/maincircuit.h"
 
 class TractionDrive;
 
@@ -680,6 +681,10 @@ class Vehicle
 	int wiperSwitchPos = 0; // pozycja przelacznika wycieraczek
 	double WiperAngle = {45.0}; // kat pracy wycieraczek
 
+	LineBreaker lineBreaker; // the main circuit (physics/components/maincircuit.h)
+	LineContactors lineContactors;
+	ProtectionRelays protection;
+	PowerConverter converter;
 	ByEnd<basic_pantograph> pantographs;
 	PantographCircuit pantographCircuit; // their voltages, switches, presets (physics/components/pantographs.h)
 	PantographAir pantographAir; // their reservoir, the small compressor, the valves
@@ -952,16 +957,7 @@ class Vehicle
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
 	/*! przyrosty cisnienia w kroku czasowym*/
-	// TODO converter parameters, for when we start cleaning up physics parameters
-	start_t ConverterStart{start_t::manual}; // whether converter is started manually, or by other means
-	float ConverterStartDelay{0.0f}; // delay (in seconds) before the converter is started, once its activation conditions are met
-	double ConverterStartDelayTimer{0.0}; // helper, for tracking whether converter start delay passed
-	bool ConverterAllow = false; /*zezwolenie na prace przetwornicy NBMX*/
-	bool ConverterAllowLocal{true}; // local device state override (most units don't have this fitted so it's set to true not to intefere)
-	bool ConverterFlag = false; /*!  czy wlaczona przetwornica NBMX*/
 	bool BRVentilators = false; /* Czy rezystor hamowania pracuje */
-	start_t ConverterOverloadRelayStart{start_t::manual}; // whether overload relay reset responds to dedicated button
-	bool ConverterOverloadRelayOffWhenMainIsOff{false};
 	fuel_pump FuelPump;
 	oil_pump OilPump;
 	genset_device Genset; // of a dual-mode vehicle, fitted() only with GensetPower
@@ -1006,30 +1002,6 @@ class Vehicle
 	double OffsetTrackV = 0.0; /*przesuniecie poz. i pion. w/m osi toru*/
 
 	/*-zmienne dla lokomotyw*/
-	bool Mains = false; /*polozenie glownego wylacznika*/
-	double MainsInitTime{0.0}; // config, initialization time (in seconds) of the main circuit after it receives power, before it can be closed
-	double MainsInitTimeCountdown{0.0}; // current state of main circuit initialization, remaining time (in seconds) until it's ready
-	start_t MainsStart{start_t::manual};
-	// config, Engine:JointEngineStart. whether the cab's line breaker / engine start switch works the vehicles in multiple
-	// too; when it doesn't, the cab has separate switches for them (mainb_*, mainc_*)
-	bool JointEngineStart{true};
-	// config, .fiz Cntrl.PantRequiresMain: the line breaker closes without traction voltage and holds without it, and the
-	// pantographs rise and stay up only while it's closed (EU05, EP05, ČD 181 family); off, the pantographs come first and the line
-	// breaker needs their voltage. what the main circuit feeds still needs the voltage (MainCircuitPowered()), and without
-	// it the undervoltage relay opens the line contactors (NoVoltRelay)
-	bool PantographsRequireMains{false};
-	bool LineBreakerClosesOnlyAtNoPowerPos{false};
-	bool ControlPressureSwitch{false}; // activates if the main pipe and/or brake cylinder pressure aren't within operational levels
-	bool HasControlPressureSwitch{true};
-	// config, .fiz Engine:PressureSwitchBrakeCylinder. whether the pressure switch watches the brake cylinders (it cuts the
-	// start off above 2 bar there) as well as the brake pipe (below 3.6 bar). off, it's left with the brake pipe alone,
-	// and the vehicle takes current whatever the pressure in its brake cylinders (EP05)
-	bool PressureSwitchBrakeCylinder{true};
-	// config, .fiz Cntrl.EmergencyBrakeMainOff. the brake pipe pressure [bar] taken for an emergency brake application:
-	// below it, with the master controller on a power position, the line breaker opens and doesn't close again. where
-	// the pantographs stay up only through the closed line breaker (PantographsRequireMains) they drop with it (EP05).
-	// 0: an emergency application leaves the line breaker alone
-	double EmergencyBrakeMainOffPressure{0.0};
 	bool ReleaserEnabledOnlyAtNoPowerPos{false};
 	int MainCtrlPos = 0; /*polozenie glownego nastawnika*/
 	int ScndCtrlPos = 0; /*polozenie dodatkowego nastawnika*/
@@ -1080,22 +1052,11 @@ class Vehicle
 	int MainCtrlActualPos = 0; /*wskaznik RList*/
 	int ScndCtrlActualPos = 0; /*wskaznik MotorParam*/
 	bool DelayCtrlFlag = false; // czy czekanie na 1. pozycji na załączenie?
-	double LastRelayTime = 0.0; /*czas ostatniego przelaczania stycznikow*/
 	bool AutoRelayFlag = false; /*mozna zmieniac jesli AutoRelayType=2*/
 	bool FuseFlag = false; /*!o bezpiecznik nadmiarowy*/
-	bool ConvOvldFlag = false; /*!  nadmiarowy przetwornicy i ogrzewania*/
-	bool GroundRelay{true}; // switches off to protect against damage from earths
-	start_t GroundRelayStart{start_t::manual}; // relay activation method
-	bool StLinFlag = false; /*!o styczniki liniowe*/
-	bool StLinSwitchOff{false}; // state of the button forcing motor connectors open
-	line_contactors_interlock LineContactorsInterlock{line_contactors_interlock::none}; // what else the line contactors need to close
 	double LouvresOpenPressure{5.0}; // main reservoir pressure [bar] at which the pneumatic louvres of the motor fans open (ET22)
 	bool ResistorsFlag = false; /*!o jazda rezystorowa*/
 	double RventRot = 0.0; /*!s obroty wentylatorow rozruchowych*/
-	// switches off if the power level drops below threshold, which opens the line breaker; with PantographsRequireMains
-	// it opens the line contactors instead, and switches back on only with the master controller at zero or the first position
-	bool NoVoltRelay{true};
-	bool OvervoltageRelay{true}; // switches off if the power level goes above threshold
 	bool s_CAtestebrake = false; // hunter-091012: zmienna dla testu ca
 	std::array<std::pair<double, double>, 4> PowerCircuits; // 24v, 110v, 3x400v and 3000v power circuits, voltage from local sources and current draw pairs
 
@@ -1139,10 +1100,7 @@ class Vehicle
 	bool DoorRightOpened = false;
 	double DoorRightOpenTimer{-1.0}; // right door closing timer for automatic door type
 #endif
-	// TODO: move these switch types where they belong, cabin definition
-	std::string ConvSwitchType;
 	bool HeatingSwitchImpulse{false}; // the train heating switch springs back to its middle position
-	std::string StLinSwitchType;
 
 	bool Heating = false; // ogrzewanie 'Winger 020304
 	bool HeatingAllow{false}; // heating switch // TODO: wrap heating in a basic device
@@ -1587,13 +1545,13 @@ class Vehicle
 	// the pressure switch, when fitted, cuts the start off and puts them out, otherwise they go out once the brakes are applied
 	bool MainCircuitLampsEnabled() const
 	{
-		return false == ControlPressureSwitch && (HasControlPressureSwitch || brakes.cylinderPressure < 1.0);
+		return false == protection.pressureSwitch && (protection.hasPressureSwitch || brakes.cylinderPressure < 1.0);
 	}
 	// whether an emergency brake application holds the line breaker open: the brake pipe below the pressure taken for one
 	// (EmergencyBrakeMainOffPressure) while the master controller is on a power position
 	bool EmergencyBrakeHoldsMainOff() const
 	{
-		return EmergencyBrakeMainOffPressure > 0.0 && brakePipe.pressure < EmergencyBrakeMainOffPressure && false == IsMainCtrlNoPowerPos();
+		return lineBreaker.emergencyOffPressure > 0.0 && brakePipe.pressure < lineBreaker.emergencyOffPressure && false == IsMainCtrlNoPowerPos();
 	}
 	// whether the lamp of the open line contactors is lit. on the electric locomotives it tells the start can be made, so
 	// it goes out with the start cut off; on the diesel-electric ones (the SU45 and SU46 family) it just tells the
@@ -1602,15 +1560,15 @@ class Vehicle
 	{
 		if (EngineType == TEngineType::DieselElectric)
 		{
-			return false == StLinFlag;
+			return false == lineContactors.closed;
 		}
-		return false == StLinFlag && MainCircuitLampsEnabled();
+		return false == lineContactors.closed && MainCircuitLampsEnabled();
 	}
 	// the vehicles the line breaker / engine start switch of this vehicle works, and its engine stopping on its own
 	// stops: the whole consist, or with JointEngineStart=No this vehicle alone (eu07/maszyna#80)
 	range_t MainSwitchRange() const
 	{
-		return JointEngineStart ? range_t::consist : range_t::local;
+		return lineBreaker.jointStart ? range_t::consist : range_t::local;
 	}
 	// whether the pneumatic louvres of the motor fans are still closed, the main reservoir short of the pressure that opens them
 	bool LouvresClosed() const
@@ -1623,7 +1581,7 @@ class Vehicle
 	// the AI driver doesn't leave it so: the converters of the other vehicles running, it would wait for the contactors forever
 	bool LineContactorsHeldByLocalConverterSwitch() const
 	{
-		return LineContactorsInterlock == line_contactors_interlock::converter && false == ConverterAllowLocal;
+		return lineContactors.interlock == line_contactors_interlock::converter && false == converter.allowLocal;
 	}
 	// whether the vehicle has a driver's cab: it has the driver's brake valve (BrakeHandle in the Cntrl. section of the
 	// .fiz), which the wagons and most cars of the units without a cab don't (a few copy the Cntrl. section of the cab

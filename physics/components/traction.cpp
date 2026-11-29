@@ -97,12 +97,12 @@ double physics::Vehicle::Current(double n, double U)
 		}
 	}
 
-	if (DynamicBrakeFlag && !FuseFlag && DynamicBrakeType == dbrake_automatic && Power110vIsAvailable && Mains) // hamowanie EP09   //TUHEX
+	if (DynamicBrakeFlag && !FuseFlag && DynamicBrakeType == dbrake_automatic && Power110vIsAvailable && lineBreaker.closed) // hamowanie EP09   //TUHEX
 	{
 		// TODO: zrobic bardziej uniwersalne nie tylko dla EP09
 		MotorCurrent = -std::max(motor_param(0).fi * (Vadd / (Vadd + motor_param(0).Isat) - motor_param(0).fi0), 0.) * n * 2.0 / DynamicBrakeRes;
 	}
-	else if (RList[MainCtrlActualPos].Bn == 0 || false == StLinFlag)
+	else if (RList[MainCtrlActualPos].Bn == 0 || false == lineContactors.closed)
 	{
 		// wylaczone
 		MotorCurrent = 0;
@@ -447,7 +447,7 @@ bool physics::Vehicle::TractionModeSwitch(traction_mode const Mode, range_t cons
 {
 	auto const initialstate{TractionMode};
 	// refused with the line breaker closed, and then not passed on either, so the train stays on one source
-	auto const accepted{false == Mains};
+	auto const accepted{false == lineBreaker.closed};
 
 	if (Genset.fitted() && accepted)
 	{
@@ -668,7 +668,7 @@ void physics::Vehicle::VoltageRelaysCheck()
 
 void physics::Vehicle::DumbTractionForce(double const PosRatio)
 {
-	if (Mains && CabActive != 0)
+	if (lineBreaker.closed && CabActive != 0)
 	{
 		if (Vel > 0.1)
 		{
@@ -1461,12 +1461,12 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 	bool reset{false};
 
 	if (TestFlag(Relays, relay_t::maincircuitground) && (EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselElectric) &&
-		    (GroundRelayStart == start_t::manual || GroundRelayStart == start_t::manualwithautofallback) && IsMainCtrlNoPowerPos() && ScndCtrlPos == 0 && DirActive != 0 &&
+		    (protection.groundStart == start_t::manual || protection.groundStart == start_t::manualwithautofallback) && IsMainCtrlNoPowerPos() && ScndCtrlPos == 0 && DirActive != 0 &&
 		    !TestFlag(EngDmgFlag, 1))
 	{
 		// NOTE: true means the relay is operational
-		reset |= !GroundRelay && lowvoltagepower;
-		GroundRelay |= lowvoltagepower;
+		reset |= !protection.ground && lowvoltagepower;
+		protection.ground |= lowvoltagepower;
 	}
 
 	if (TestFlag(Relays, relay_t::tractionnmotoroverload) && (EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselElectric) && IsMainCtrlNoPowerPos() && ScndCtrlPos == 0 && DirActive != 0 &&
@@ -1479,15 +1479,15 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 		FuseFlag &= !lowvoltagepower;
 	}
 
-	if (TestFlag(Relays, relay_t::primaryconverteroverload) && ConverterOverloadRelayStart == start_t::manual
+	if (TestFlag(Relays, relay_t::primaryconverteroverload) && converter.overloadRelayStart == start_t::manual
 		    //         && ( false == Mains )
-		    && false == ConverterAllow)
+		    && false == converter.allow)
 	{
 		// NOTE: false means the relay is operational
 		// TODO: cleanup, flip the FuseFlag code to match other relays
 		// TODO: check whether the power is required, TBD, TODO: make it configurable?
-		reset |= ConvOvldFlag && lowvoltagepower;
-		ConvOvldFlag &= !lowvoltagepower;
+		reset |= converter.overloaded && lowvoltagepower;
+		converter.overloaded &= !lowvoltagepower;
 	}
 
 	if (reset)

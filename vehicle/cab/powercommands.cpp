@@ -403,13 +403,13 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 		// button works while it's held down but we can ignore repeats
-		if (false == Train->controlled->StLinSwitchOff)
+		if (false == Train->controlled->lineContactors.forcedOpen)
 		{
 			// open the connectors
 			// visual feedback
 			Train->ggStLinOffButton.UpdateValue(1.0, Train->dsbSwitch);
 
-			Train->controlled->StLinSwitchOff = true;
+			Train->controlled->lineContactors.forcedOpen = true;
 			Train->set_paired_open_motor_connectors_button(true);
 		}
 		else
@@ -421,13 +421,13 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// button released
-		if (Train->controlled->StLinSwitchType != "toggle")
+		if (Train->controlled->lineContactors.switchType != "toggle")
 		{
 			// default button type (impulse) ceases its work on button release
 			// visual feedback
 			Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
 
-			Train->controlled->StLinSwitchOff = false;
+			Train->controlled->lineContactors.forcedOpen = false;
 			Train->set_paired_open_motor_connectors_button(false);
 		}
 	}
@@ -448,19 +448,19 @@ void TTrain::OnCommand_motorconnectorsclose(TTrain *Train, command_data const &C
 
 	if (Command.action == GLFW_PRESS)
 	{
-		if (Train->controlled->StLinSwitchType == "toggle")
+		if (Train->controlled->lineContactors.switchType == "toggle")
 		{
 			// default type of button (impulse) has only one effect on press, but the toggle type can toggle the state
 			// visual feedback
 			Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
 		}
 
-		if (false == Train->controlled->StLinSwitchOff)
+		if (false == Train->controlled->lineContactors.forcedOpen)
 		{
 			return;
 		} // already closed
 
-		Train->controlled->StLinSwitchOff = false;
+		Train->controlled->lineContactors.forcedOpen = false;
 		Train->set_paired_open_motor_connectors_button(false);
 	}
 }

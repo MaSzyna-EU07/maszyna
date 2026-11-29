@@ -59,7 +59,7 @@ TEST_CASE("derailment: a vehicle too fast in a curve") {
 		}
 		REQUIRE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
 		CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
-		CHECK_FALSE(eu07vehicle->Mains);
+		CHECK_FALSE(eu07vehicle->lineBreaker.closed);
 		// not stopped dead as the legacy model has it: it slows down at half of g on the 80 of its 96 t
 		auto const start{eu07vehicle->V};
 		CHECK(start > 0.95 * (critical + 5.0) * kmh);

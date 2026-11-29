@@ -930,7 +930,7 @@ void TTrain::set_cab_controls(int const Cab)
 	}
 
 	// motor connectors
-	ggStLinOffButton.PutValue(controlled->StLinSwitchOff ? 1.f : 0.f);
+	ggStLinOffButton.PutValue(controlled->lineContactors.forcedOpen ? 1.f : 0.f);
 	// radio
 	ggRadioChannelSelector.PutValue(static_cast<float>((Dynamic()->Mechanik ? Dynamic()->Mechanik->iRadioChannel : 1) - 1));
 	// pantographs
@@ -989,11 +989,11 @@ void TTrain::set_cab_controls(int const Cab)
 	                                                           1.f);
 	ggPantCompressorButton.PutValue(pantographUnit->pantographAir.compressorRunning ? 1.f : 0.f);
 	// converter
-	if (occupied->ConvSwitchType != "impulse")
+	if (occupied->converter.switchType != "impulse")
 	{
-		ggConverterButton.PutValue(occupied->ConverterAllow ? 1.f : 0.f);
+		ggConverterButton.PutValue(occupied->converter.allow ? 1.f : 0.f);
 	}
-	ggConverterLocalButton.PutValue(occupied->ConverterAllowLocal ? 1.f : 0.f);
+	ggConverterLocalButton.PutValue(occupied->converter.allowLocal ? 1.f : 0.f);
 	// compressor
 	ggCompressorButton.PutValue(controlled->air.compressor.allow ? 1.f : 0.f);
 	ggCompressorLocalButton.PutValue(controlled->air.compressor.allowLocal ? 1.f : 0.f);

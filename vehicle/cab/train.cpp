@@ -174,11 +174,11 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("master", occupied->CabMaster);
 	// basic systems state data
 	dict->insert("battery", occupied->Power24vIsAvailable);
-	dict->insert("linebreaker", controlled->Mains);
-	dict->insert("main_init", controlled->MainsInitTimeCountdown < controlled->MainsInitTime && controlled->MainsInitTimeCountdown > 0.0);
-	dict->insert("main_ready", false == controlled->Mains && fHVoltage > 0.0 && controlled->MainsInitTimeCountdown <= 0.0);
+	dict->insert("linebreaker", controlled->lineBreaker.closed);
+	dict->insert("main_init", controlled->lineBreaker.initCountdown < controlled->lineBreaker.initTime && controlled->lineBreaker.initCountdown > 0.0);
+	dict->insert("main_ready", false == controlled->lineBreaker.closed && fHVoltage > 0.0 && controlled->lineBreaker.initCountdown <= 0.0);
 	dict->insert("converter", occupied->Power110vIsAvailable);
-	dict->insert("converter_overload", controlled->ConvOvldFlag);
+	dict->insert("converter_overload", controlled->converter.overloaded);
 	dict->insert("compress", controlled->air.compressor.running);
 	dict->insert("pant_compressor", pantographUnit->pantographAir.compressorRunning);
 	dict->insert("lights_front", occupied->iLights[VehicleEnd::front]);
@@ -521,11 +521,11 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 		// TODO: rework it into part of standard command propagation system
 		if (controlled->Couplers[VehicleEnd::front].Connected != nullptr && true == controlled->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			controlled->Couplers[VehicleEnd::front].Connected->StLinSwitchOff = State;
+			controlled->Couplers[VehicleEnd::front].Connected->lineContactors.forcedOpen = State;
 		}
 		if (controlled->Couplers[VehicleEnd::rear].Connected != nullptr && true == controlled->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			controlled->Couplers[VehicleEnd::rear].Connected->StLinSwitchOff = State;
+			controlled->Couplers[VehicleEnd::rear].Connected->lineContactors.forcedOpen = State;
 		}
 	}
 }

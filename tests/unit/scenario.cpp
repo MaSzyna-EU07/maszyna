@@ -11,7 +11,7 @@ namespace {
 // switch is on when the controller leaves zero doesn't close its line contactors until the controller is back at zero
 bool start_cut_off(consist &Train) {
 	for (std::size_t i = 0; i < Train.size(); ++i) {
-		if (Train[i].physics().ControlPressureSwitch) {
+		if (Train[i].physics().protection.pressureSwitch) {
 			return true;
 		}
 	}
@@ -74,7 +74,7 @@ void scenario::full_power(double Seconds) {
 		wait(1.0);
 	}
 	controlling.IncMainCtrl(1);
-	for (int i = 0; i < 90 && false == controlling.StLinFlag; ++i) {
+	for (int i = 0; i < 90 && false == controlling.lineContactors.closed; ++i) {
 		wait(1.0);
 	}
 	for (int i = 0; i < 60 && false == controlling.IsMainCtrlMaxPowerPos(); ++i) {

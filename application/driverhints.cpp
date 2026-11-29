@@ -181,7 +181,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
                 Action,
                 [this](float const /*Parameter*/) {
                     auto const &device { occupied->OilPump };
-                    return device.start_type != start_t::manual || device.is_enabled == true || device.is_active == true || occupied->Mains; } );
+                    return device.start_type != start_t::manual || device.is_enabled == true || device.is_active == true || occupied->lineBreaker.closed; } );
             break;
         }
         case driver_hint::oilpumpoff: {
@@ -334,7 +334,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
                     []( TDynamicObject * Vehicle ) {
                         auto *vehicle { Vehicle->physics };
                         if( vehicle->LineContactorsHeldByLocalConverterSwitch() ) {
-                            vehicle->ConverterAllowLocal = true; } } );
+                            vehicle->converter.allowLocal = true; } } );
             }
             remove_hint( driver_hint::converteroff );
             hint(
@@ -362,7 +362,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return occupied->ConverterOverloadRelayStart != start_t::manual || occupied->ConvOvldFlag == false; } );
+                    return occupied->converter.overloadRelayStart != start_t::manual || occupied->converter.overloaded == false; } );
             break;
         }
         case driver_hint::maincircuitgroundreset: {
@@ -372,7 +372,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return occupied->GroundRelayStart != start_t::manual || occupied->GroundRelay == true; } );
+                    return occupied->protection.groundStart != start_t::manual || occupied->protection.ground == true; } );
             break;
         }
         case driver_hint::tractionnmotoroverloadreset: {
@@ -406,7 +406,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
                 Action,
                 [this](float const /*Parameter*/) {
                     // TBD, TODO: replace with consist-wide flag set true if any line breaker is closed?
-                    return mvControlling->Mains == false; } );
+                    return mvControlling->lineBreaker.closed == false; } );
             break;
         }
         // compressor

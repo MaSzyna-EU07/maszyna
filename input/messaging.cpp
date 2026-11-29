@@ -295,9 +295,9 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.iPar[20] = Vehicle->physics->ScndCtrlActualPos; // Pozycja bocznikowania
     r.iPar[21] = Vehicle->physics->ScndCtrlActualPos; // Pozycja bocznikowania
     r.iPar[22] = Vehicle->physics->ResistorsFlag * 1
-                + Vehicle->physics->ConverterFlag * 2
+                + Vehicle->physics->converter.running * 2
                 + Vehicle->physics->air.compressor.running * 4
-                + Vehicle->physics->Mains * 8
+                + Vehicle->physics->lineBreaker.closed * 8
 #ifdef EU07_USEOLDDOORCODE
                 + Vehicle->physics->DoorLeftOpened * 16
                 + Vehicle->physics->DoorRightOpened * 32

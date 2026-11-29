@@ -80,7 +80,7 @@ bool start_on_genset(vehicle &Vehicle, track const &Track = no_wire, double cons
 		wake(cab);
 		cab.TractionModeSwitch(traction_mode::genset);
 		cab.GensetSwitch(true);
-		if (false == cab.Mains) {
+		if (false == cab.lineBreaker.closed) {
 			if (cab.MainSwitchCheck()) {
 				close_line_breaker(cab);
 			}
@@ -90,7 +90,7 @@ bool start_on_genset(vehicle &Vehicle, track const &Track = no_wire, double cons
 			cab.CompressorSwitch(true);
 		}
 		run(Vehicle, 1.0, Track);
-		if (cab.Mains && cab.ConverterFlag && cab.mainPipe.pressure >= 4.5) {
+		if (cab.lineBreaker.closed && cab.converter.running && cab.mainPipe.pressure >= 4.5) {
 			// and the brakes let go
 			test::release_brakes(cab);
 			for (auto wait = 0; wait < 120 && cab.brakes.cylinderPressure > 0.05; ++wait) {
@@ -193,13 +193,13 @@ TEST_CASE("genset: the selector moves only with the line breaker open") {
 	vehicle dragon6{dragon_genset(), 0.0, "test", 1};
 	auto &cab{dragon6.physics()};
 	REQUIRE(test::start_up(test::driving(dragon6), wire));
-	REQUIRE(cab.Mains);
+	REQUIRE(cab.lineBreaker.closed);
 	CHECK_FALSE(cab.TractionModeSwitch(traction_mode::genset));
 	CHECK(cab.TractionMode == traction_mode::catenary);
 	run(dragon6, 2.0, wire);
-	CHECK(cab.Mains);
+	CHECK(cab.lineBreaker.closed);
 	cab.MainSwitch(false);
-	REQUIRE_FALSE(cab.Mains);
+	REQUIRE_FALSE(cab.lineBreaker.closed);
 	CHECK(cab.TractionModeSwitch(traction_mode::genset));
 	CHECK(cab.GensetSelected());
 	CHECK(cab.TractionModeSwitch(traction_mode::catenary));
@@ -223,19 +223,19 @@ TEST_CASE("genset: started, it closes the line breaker without a catenary") {
 	CHECK(cab.Genset.revolutions == cab.Genset.revolutions_idle);
 	CHECK(cab.Genset.voltage == 3000.0);
 	// the line breaker gets ready MainInitTime after the voltage came
-	for (auto second = 0; second < 10 && false == cab.Mains; ++second) {
+	for (auto second = 0; second < 10 && false == cab.lineBreaker.closed; ++second) {
 		if (cab.MainSwitchCheck()) {
 			close_line_breaker(cab);
 		}
 		run(dragon6, 1.0);
 	}
-	REQUIRE(cab.Mains);
+	REQUIRE(cab.lineBreaker.closed);
 	CHECK(cab.pantographCircuit.supplyVoltage == 0.0);
 	dragon6.step(no_wire);
 	CHECK(cab.EngineVoltage == 3000.0);
 	CHECK(cab.MainCircuitPowered());
 	run(dragon6, 5.0);
-	CHECK(cab.Mains);
+	CHECK(cab.lineBreaker.closed);
 }
 
 TEST_CASE("genset: on the catenary position the genset feeds nothing") {
@@ -248,7 +248,7 @@ TEST_CASE("genset: on the catenary position the genset feeds nothing") {
 	CHECK(cab.TractionMode == traction_mode::catenary);
 	CHECK_FALSE(cab.MainSwitchCheck());
 	close_line_breaker(cab);
-	CHECK_FALSE(cab.Mains);
+	CHECK_FALSE(cab.lineBreaker.closed);
 	dragon6.step(no_wire);
 	CHECK(cab.EngineVoltage == 0.0);
 	CHECK(cab.TractionSupplyVoltage() == 0.0);
@@ -264,7 +264,7 @@ TEST_CASE("genset: on the genset position the catenary feeds nothing") {
 	// the pantographs up under the wire, the genset stopped: the line breaker never closes
 	CHECK_FALSE(test::start_up(test::driving(dragon6), wire, 120.0));
 	REQUIRE(cab.pantographCircuit.supplyVoltage > 2900.0);
-	CHECK_FALSE(cab.Mains);
+	CHECK_FALSE(cab.lineBreaker.closed);
 	CHECK_FALSE(cab.MainSwitchCheck());
 	dragon6.step(wire);
 	CHECK(cab.EngineVoltage == 0.0);
@@ -280,7 +280,7 @@ TEST_CASE("genset: the power at the wheels stays within the genset's") {
 	auto revolutions{0.0};
 	auto over{0L};
 	auto step_count{0L};
-	for (; step_count < 60000 && cab.Vel < 80.0 && cab.Mains; ++step_count) {
+	for (; step_count < 60000 && cab.Vel < 80.0 && cab.lineBreaker.closed; ++step_count) {
 		step(dragon6, step_count);
 		auto const power{wheel_power(cab)};
 		peak = std::max(peak, power);
@@ -291,7 +291,7 @@ TEST_CASE("genset: the power at the wheels stays within the genset's") {
 	}
 	CAPTURE(step_count);
 	CAPTURE(peak);
-	CHECK(cab.Mains);
+	CHECK(cab.lineBreaker.closed);
 	CHECK(cab.Vel >= 80.0);
 	CHECK(over == 0);
 	CHECK(peak <= genset_traction_power * 1.02);
@@ -382,13 +382,13 @@ TEST_CASE("genset: stopped, it opens the line breaker") {
 	REQUIRE(cab.Genset.revolutions == doctest::Approx(cab.Genset.revolutions_idle));
 	cab.GensetSwitch(false);
 	auto step_count{0L};
-	for (; step_count < 1000 && cab.Mains; ++step_count) {
+	for (; step_count < 1000 && cab.lineBreaker.closed; ++step_count) {
 		step(dragon6, step_count);
 	}
 	// coasting down from idle, the voltage falls to half, the undervoltage limit, in spinup_time * ln 2
 	auto const seconds{step_count * 0.01};
 	CAPTURE(seconds);
-	CHECK_FALSE(cab.Mains);
+	CHECK_FALSE(cab.lineBreaker.closed);
 	CHECK(seconds == doctest::Approx(3.0 * std::log(2.0)).epsilon(0.05));
 	CHECK_FALSE(cab.Genset.is_active);
 	// and it doesn't close again
@@ -396,7 +396,7 @@ TEST_CASE("genset: stopped, it opens the line breaker") {
 		close_line_breaker(cab);
 		run(dragon6, 1.0);
 	}
-	CHECK_FALSE(cab.Mains);
+	CHECK_FALSE(cab.lineBreaker.closed);
 	// coasting down to a stop, with the time constant spinup_time
 	CHECK(cab.Genset.revolutions < 0.01 * cab.Genset.revolutions_idle);
 	CHECK(cab.Genset.voltage < 0.01 * cab.Genset.voltage_nominal);
@@ -448,18 +448,18 @@ TEST_CASE("genset: the pantographs' pressure switch leaves the genset's line bre
 		cab.pantographAir.pressureSwitchActive = true;
 		cab.pantographAir.pressure = 0.0;
 		cab.PantPressureSwitchCheck();
-		CHECK(cab.Mains);
+		CHECK(cab.lineBreaker.closed);
 	}
 	SUBCASE("on the pantographs it opens the line breaker, the check the genset is spared") {
 		vehicle dragon6{dragon_genset(), 0.0, "test", 1};
 		auto &cab{dragon6.physics()};
 		REQUIRE(test::start_up(test::driving(dragon6), wire));
-		REQUIRE(cab.Mains);
+		REQUIRE(cab.lineBreaker.closed);
 		// the pressure switch looks at the voltage through the couplers, not the pantographs'
 		cab.pantographAir.pressureSwitchActive = true;
 		cab.pantographAir.pressure = 0.0;
 		cab.PantPressureSwitchCheck();
-		CHECK_FALSE(cab.Mains);
+		CHECK_FALSE(cab.lineBreaker.closed);
 	}
 }
 
@@ -508,7 +508,7 @@ TEST_CASE("genset: braking electrodynamically on the genset sends nothing back")
 		REQUIRE(braked.electrodynamic);
 		CHECK(braked.lowest_current >= -1e-6);
 		CHECK(braked.speed_lost > 5.0);
-		CHECK(dragon6->Mains);
+		CHECK(dragon6->lineBreaker.closed);
 	}
 	SUBCASE("on the catenary the same braking feeds the line, the check the genset is spared") {
 		vehicle dragon6{dragon_genset(), 0.0, "test", 1};
@@ -543,12 +543,12 @@ TEST_CASE("genset: one genset feeds the next car through the high voltage coupli
 	second.RelayReset(relay_t::maincircuitground | relay_t::tractionnmotoroverload | relay_t::primaryconverteroverload, range_t::local);
 	CHECK(second.MainSwitchCheck());
 	second.MainSwitch(true, range_t::local);
-	CHECK(second.Mains);
+	CHECK(second.lineBreaker.closed);
 	// stopped, the genset takes the voltage away
 	first.GensetSwitch(false);
 	train.run(30.0, no_wire);
 	CHECK(second.GetTrainsetHighVoltage() < 1.0);
-	CHECK_FALSE(second.Mains);
+	CHECK_FALSE(second.lineBreaker.closed);
 }
 
 TEST_CASE("genset: the selector command travels along the train") {
@@ -580,10 +580,10 @@ TEST_CASE("genset: a selector command refused with the line breaker closed isn't
 	auto &first{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 1).physics()};
 	auto &second{train.add(dragon_genset().set("BuffCoupl", "AllowedFlag", 47), 0, coupling).physics()};
 	REQUIRE(test::start_up(test::driving(train), wire));
-	REQUIRE(first.Mains);
+	REQUIRE(first.lineBreaker.closed);
 	// the second one's line breaker opened by itself, the lead's is closed
 	second.MainSwitch(false, range_t::local);
-	REQUIRE_FALSE(second.Mains);
+	REQUIRE_FALSE(second.lineBreaker.closed);
 	CHECK_FALSE(first.TractionModeSwitch(traction_mode::genset, range_t::consist));
 	CHECK_FALSE(first.GensetSelected());
 	CHECK_FALSE(second.GensetSelected());

@@ -144,11 +144,11 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 			MainCtrlPos = position;
 			if (DelayCtrlFlag)
 			{
-				if (LastRelayTime >= InitialCtrlDelay && MainCtrlPos == 1)
-					LastRelayTime = 0;
+				if (lineContactors.lastSwitchTime >= InitialCtrlDelay && MainCtrlPos == 1)
+					lineContactors.lastSwitchTime = 0;
 			}
-			else if (LastRelayTime > CtrlDelay)
-				LastRelayTime = 0;
+			else if (lineContactors.lastSwitchTime > CtrlDelay)
+				lineContactors.lastSwitchTime = 0;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -157,8 +157,8 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 		if (ScndCtrlPosNo >= floor(CValue1))
 		{
 			ScndCtrlPos = static_cast<int>(floor(CValue1));
-			if (LastRelayTime > CtrlDelay)
-				LastRelayTime = 0;
+			if (lineContactors.lastSwitchTime > CtrlDelay)
+				lineContactors.lastSwitchTime = 0;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -364,9 +364,9 @@ bool physics::Vehicle::RunAuxiliariesCommand(VehicleCommand const Command, doubl
 	}
 	else if (Command == VehicleCommand::converterSwitch) /*NBMX*/
 	{
-		if (ConverterStart == start_t::manual)
+		if (converter.start == start_t::manual)
 		{
-			ConverterAllow = CValue1 > 0.0;
+			converter.allow = CValue1 > 0.0;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
