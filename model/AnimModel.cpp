@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "model/AnimModel.h"
 
+#include <algorithm>
+
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
 #include "simulation/simulation.h"
@@ -569,6 +571,9 @@ void TAnimModel::update_instanceable_flag() {
     // gfx.instancedlights: the lights go with the matrix of each instance (instance_light_bits()), and the instanced walk
     // animates each instance (RaAnimate) and prepares the model with all the parts of the lights shown (RaPrepareInstanced)
     if( ( iNumLights != 0 ) && ( false == Global.gfx_instancedlights ) ) { ++s_rejected_lights; return; }
+    // light colours of its own (lightcolors of the node) go onto the shared submodels as the instance is prepared (RaPrepare),
+    // which the instances of a bucket don't each get: such an instance is drawn on its own
+    if( std::ranges::any_of( m_lightcolors, []( glm::vec3 const &Colour ) { return Colour.r >= 0.f; } ) ) { ++s_rejected_lights; return; }
     if( !m_animlist.empty() ) { ++s_rejected_animlist; return; }
     if( submodel_tree_blocks_instancing( pModel->Root ) ) { ++s_rejected_animated_submodel; return; }
     m_instanceable = true;

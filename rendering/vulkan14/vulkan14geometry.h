@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 namespace vk14
 {
@@ -55,6 +56,12 @@ struct chunk_source
 
 // the vulkan primitive of a primitive of opengl (GL_TRIANGLES ...)
 VkPrimitiveTopology topology_of(unsigned int Type);
+
+// a variant of a scene program for the compact layout didn't compile: the banks of EU07M models are made of basic_vertex
+// from then on, those made already when they are drawn next, so the models stay in sight. told once in the log
+void compact_layout_failed(std::string_view Program);
+// false once compact_layout_failed() was called
+bool compact_layout_usable();
 
 class vulkan14_geometrybank : public gfx::geometry_bank
 {
