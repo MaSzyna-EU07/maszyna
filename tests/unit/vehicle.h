@@ -72,6 +72,7 @@ struct track {
 	double width{1.435};
 	double radius{0.0}; // of a curve [m], 0 straight
 	double cant{0.0}; // [rad]
+	double velocity{-1.0}; // the speed limit [km/h], negative without one
 	std::string name; // for the log
 };
 
