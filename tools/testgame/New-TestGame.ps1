@@ -11,6 +11,9 @@ take no space. Whatever a run may write into goes into real folders of its own:
 - textures, terrain, dynamic: the same, with -CopyTextures, -CopyTerrain and -CopyDynamic. The editor saves a
   heightmap terrain into terrain\<name>, and tests\scenarios\run.py writes its vehicle variants into
   dynamic\<vehicle dir>, so those are to be copied for such a test;
+- a name may be a path of subfolders, such as -CopyDynamic pkp\e6act_v2: the folders on the way (pkp) are real
+  folders with their files copied and their other subfolders junctions, and only the last one is copied whole. Name
+  the vehicle folder rather than pkp, which would copy every vehicle of it;
 - appdata and localappdata: the profile and the caches of the run (Start-TestGame.ps1 points APPDATA and LOCALAPPDATA
   at them), so the player's own %APPDATA%\MaSzyna\eu07.ini is never read and nothing is written into the player's
   profile;
@@ -52,10 +55,24 @@ if ($Binaries -ne '' -and -not (Test-Path $Binaries)) { throw "no folder $Binari
 $Data = (Resolve-Path $Data).Path
 $Shaders = (Resolve-Path $Shaders).Path
 
-# the mark goes in before the first junction, so Remove-TestGame.ps1 takes a half made folder off as well
-New-Item -ItemType Directory $Destination | Out-Null
-$Destination = (Resolve-Path $Destination).Path
-[System.IO.File]::WriteAllText((Join-Path $Destination '.testgame'), "data=$Data`r`nshaders=$Shaders`r`n")
+# a test folder inside the data would get a junction to itself, and the check after each run would find its own files
+$full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination).TrimEnd('\')
+foreach ($root in $Data, $Shaders) {
+    $inside = $full.StartsWith($root.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)
+    if ($inside -or $full.Equals($root.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "$Destination is inside $root, so it would link to itself and every run would fail its check; pick a folder outside it"
+    }
+}
+
+# a name of -Copy*: a subfolder, or a path of them such as pkp\e6act_v2, and nothing that leads out of the folder
+function ConvertTo-CopyPath([string] $Name, [string] $Path) {
+    $clean = ($Path -replace '/', '\').Trim('\')
+    $parts = $clean -split '\\'
+    if ($clean -eq '' -or [System.IO.Path]::IsPathRooted($clean) -or $parts -contains '..' -or $parts -contains '.') {
+        throw "'$Path' isn't a subfolder of $Name; name one, or a path of them such as pkp\e6act_v2"
+    }
+    $clean
+}
 
 # folders filled the way scenery is, with the subfolders to copy and the root files to leave out
 $split = [ordered]@{
@@ -64,32 +81,38 @@ $split = [ordered]@{
     'terrain'  = @{ Copied = $CopyTerrain; Excluded = @() }
     'dynamic'  = @{ Copied = $CopyDynamic; Excluded = @() }
 }
+foreach ($name in $split.Keys) {
+    $split[$name].Copied = @(foreach ($copy in $split[$name].Copied) { ConvertTo-CopyPath $name $copy })
+}
 # folders of a run's own output, and the Python of the build
 $skip = @('shaders', 'logs', 'screenshots', 'crashdumps', 'physicslog', 'python64', '.svn')
 
-# a real folder: the root files and the named subfolders copied, the other subfolders junctions
-function New-SplitFolder([string] $Name, [string[]] $Copied, [string[]] $Excluded) {
-    $source = Join-Path $Data $Name
-    $target = Join-Path $Destination $Name
-    New-Item -ItemType Directory $target | Out-Null
-    if (-not (Test-Path $source)) { return }
-    foreach ($file in Get-ChildItem $source -File -Force) {
+# a real folder: its files copied (but the excluded ones), the subfolders named in $Copied copied whole, the ones on the
+# way to a named subfolder made the same way, the other subfolders junctions
+function New-SplitFolder([string] $Source, [string] $Target, [string[]] $Copied, [string[]] $Excluded) {
+    New-Item -ItemType Directory $Target | Out-Null
+    if (-not (Test-Path -LiteralPath $Source)) { return }
+    foreach ($file in Get-ChildItem -LiteralPath $Source -File -Force) {
         $left = $false
         foreach ($pattern in $Excluded) { if ($file.Name -like $pattern) { $left = $true } }
-        if (-not $left) { Copy-Item $file.FullName $target }
+        if (-not $left) { Copy-Item -LiteralPath $file.FullName $Target }
     }
-    foreach ($folder in Get-ChildItem $source -Directory -Force) {
-        if ($Copied -contains $folder.Name) {
-            Copy-Item $folder.FullName (Join-Path $target $folder.Name) -Recurse
-        }
-        else {
-            New-Item -ItemType Junction -Path (Join-Path $target $folder.Name) -Target $folder.FullName | Out-Null
-        }
-    }
-    foreach ($copy in $Copied) {
-        if (-not (Test-Path (Join-Path $source $copy))) { Write-Warning "$Name\$copy isn't in the data, nothing copied" }
+    foreach ($folder in Get-ChildItem -LiteralPath $Source -Directory -Force) {
+        $path = Join-Path $Target $folder.Name
+        $prefix = $folder.Name + '\'
+        $within = @(foreach ($copy in $Copied) {
+                if ($copy.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { $copy.Substring($prefix.Length) }
+            })
+        if ($Copied -contains $folder.Name) { Copy-Item -LiteralPath $folder.FullName $path -Recurse }
+        elseif ($within.Count -gt 0) { New-SplitFolder $folder.FullName $path $within @() }
+        else { New-Item -ItemType Junction -Path $path -Target $folder.FullName | Out-Null }
     }
 }
+
+# the mark goes in before the first junction, so Remove-TestGame.ps1 takes a half made folder off as well
+New-Item -ItemType Directory $Destination | Out-Null
+$Destination = (Resolve-Path $Destination).Path
+[System.IO.File]::WriteAllText((Join-Path $Destination '.testgame'), "data=$Data`r`nshaders=$Shaders`r`n")
 
 try {
     foreach ($folder in Get-ChildItem $Data -Directory -Force) {
@@ -98,7 +121,13 @@ try {
     }
     New-Item -ItemType Junction -Path (Join-Path $Destination 'shaders') -Target $Shaders | Out-Null
 
-    foreach ($name in $split.Keys) { New-SplitFolder $name $split[$name].Copied $split[$name].Excluded }
+    foreach ($name in $split.Keys) {
+        $source = Join-Path $Data $name
+        New-SplitFolder $source (Join-Path $Destination $name) $split[$name].Copied $split[$name].Excluded
+        foreach ($copy in $split[$name].Copied) {
+            if (-not (Test-Path -LiteralPath (Join-Path $source $copy))) { Write-Warning "$name\$copy isn't in the data, nothing copied" }
+        }
+    }
 
     New-Item -ItemType Directory (Join-Path $Destination 'appdata') | Out-Null
     New-Item -ItemType Directory (Join-Path $Destination 'localappdata') | Out-Null

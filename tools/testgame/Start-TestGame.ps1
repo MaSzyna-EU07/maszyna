@@ -16,9 +16,15 @@ memory of the machine. The logs, errors.txt and the screenshots go to -Output, a
 (SELFTEST ...) are printed at the end.
 
 After the run the data and the shaders the junctions lead to are walked (without going into links) for files and
-folders changed since the start. Any there are listed and the script ends with exit code 1. A change made by
-something else at the same time, such as an SVN update, shows up the same way. A file deleted from a folder shows as
-a change of that folder.
+folders changed since the start, and any there are listed. A change made by something else at the same time, such as
+an SVN update, shows up the same way. A file deleted from a folder shows as a change of that folder.
+
+The exit code of the script:
+- 0: the game ended by itself with exit code 0, and the data is unchanged;
+- 1: the data changed, whatever else happened;
+- 2: the run was ended past -TimeoutMinutes;
+- 3: the run was ended over -MemoryLimitGB;
+- 4: the game ended by itself with another exit code (a crash, or a library not found).
 
 The run is in real time with the renderer on (-s, or -edit), which is what a measurement needs. A check that is to
 give the same result every time runs in --test mode (a fixed step and seed) through tests\scenarios\run.py.
@@ -85,6 +91,7 @@ $limit = [long]($MemoryLimitGB * 1GB)
 [long] $peak = 0
 [long] $peakWorkingSet = 0
 $ended = 'exited'
+$code = 0
 while (-not $process.HasExited) {
     Start-Sleep -Seconds 2
     try {
@@ -93,10 +100,11 @@ while (-not $process.HasExited) {
         if ($process.WorkingSet64 -gt $peakWorkingSet) { $peakWorkingSet = $process.WorkingSet64 }
     }
     catch { }
-    if ($peak -gt $limit) { $process.Kill(); $ended = "ended: committed memory over $MemoryLimitGB GB"; break }
-    if ((Get-Date) -gt $deadline) { $process.Kill(); $ended = "ended: over $TimeoutMinutes minutes"; break }
+    if ($peak -gt $limit) { $process.Kill(); $ended = "ended: committed memory over $MemoryLimitGB GB"; $code = 3; break }
+    if ((Get-Date) -gt $deadline) { $process.Kill(); $ended = "ended: over $TimeoutMinutes minutes"; $code = 2; break }
 }
 $process.WaitForExit()
+if ($code -eq 0 -and $process.ExitCode -ne 0) { $code = 4 }
 '{0}, exit code {1}, peak committed memory {2:N1} GB, peak working set {3:N1} GB' -f $ended, $process.ExitCode, ($peak / 1GB), ($peakWorkingSet / 1GB)
 
 foreach ($file in Get-ChildItem $Game -File -Filter '*.txt') { Copy-Item $file.FullName $Output }
@@ -127,3 +135,4 @@ if ($watched.Count -gt 0) {
     }
     "the data is unchanged ($($watched -join ', '))"
 }
+exit $code
