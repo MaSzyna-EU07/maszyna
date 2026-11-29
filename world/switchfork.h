@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 // two ways of the switch. an axle (TTrackFollower) keeps the way of the switch it ran onto and leaves the switch at the
 // end of that way, not at the end of the way the switch is set to now; the axles behind it take the way set now. where
 // two axles that follow each other in the train took two ways, the vehicle between them, or the coupling of two
-// vehicles, runs forked, and it derails once the ways are too far apart for it (McZapkie/derailment.h, physics.derailment
+// vehicles, runs forked, and it derails once the ways are too far apart for it (physics/derailment.h, physics.derailment
 // new), or the log tells (monitor)
 namespace switch_fork {
 
