@@ -3369,6 +3369,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string text; // its entry as written while it's as it was made: the generator's, or the file's it was read from
 		glm::dvec3 offset{0.0}; // of the placement the coordinates of the text are in
 		std::string baseline; // its own export as it was made: another one tells a change by the other tools
+		std::size_t of{0}; // the tracks the line was made of with it: fewer of them there, the others were taken away by another tool
 	};
 	// how a run of commands goes on: the lines the user let write over, what's done after the last one
 	struct model_context
@@ -3377,6 +3378,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string surface; // of the tracks made, else the one of the tracks of the line, else the lay tool's
 		std::function<void(std::vector<TTrack *> const &)> done; // with the tracks the last command made
 		std::vector<TTrack *> replaced; // old tracks the line made takes the place of, taken away in its step
+		bool joined{false}; // the step joined to the one before it: the commands of a batch after the first
 	};
 	// the project, the managed tracks, the question waiting for an answer, the scenario index (editormodemodel.cpp); made as it's needed
 	friend struct editor_model;
@@ -3391,6 +3393,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void model_plan_drop();
 	// the setting is on and the project of the map is open
 	bool model_on() const;
+	bool model_taken() const; // the setting as it was taken when the scenery was opened, for the session
 	// opens the project of the map once the scenery is there, and looks after the questions waiting for the scenario index
 	void model_update();
 	void model_open();
