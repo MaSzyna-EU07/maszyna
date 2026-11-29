@@ -259,8 +259,11 @@ struct notice {
 	std::string track; // name of the track it derailed on, empty for a track without one
 	double velocity{0.0}; // [km/h] as it derailed
 };
-// the text of the memory cell __simulation.derailment: "<vehicle> <cause> <track>", "none" for a track without a name
+// the text of the memory cell __simulation.derailment, and of <vehicle>:derailed: "<vehicle> <cause> <track>", "none"
+// for a track without a name
 std::string cell_text(notice const &Notice);
+// the name of the memory cell and of the event of the derailment of that one vehicle: "<vehicle>:derailed"
+std::string derailed_name(std::string_view Vehicle);
 // for the log and the verdict of a test: "<vehicle> derailed (<cause>) on track <track> at <speed> km/h"
 std::string describe(notice const &Notice);
 

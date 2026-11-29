@@ -376,6 +376,10 @@ TEST_CASE("derailment: what the scenery and the test mode are told") {
 		notice.track.clear();
 		CHECK(dr::cell_text(notice) == "ep07-424 overturned none");
 	}
+	SUBCASE("the memory cell and the event of one vehicle: <vehicle>:derailed") {
+		CHECK(dr::derailed_name("ep07-424") == "ep07-424:derailed");
+		CHECK(dr::derailed_name("autotest_x_w1") == "autotest_x_w1:derailed");
+	}
 	SUBCASE("the log and the verdict of a test") {
 		dr::notice notice{"autotest_x", dr::reason::buckle, "tdo_n222", 46.4};
 		CHECK(dr::describe(notice) == "autotest_x derailed (buckle) on track tdo_n222 at 46 km/h");

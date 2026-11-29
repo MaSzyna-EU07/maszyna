@@ -306,6 +306,10 @@ std::string cell_text(notice const &Notice) {
 	return std::format("{} {} {}", Notice.vehicle, reason_name(Notice.why), Notice.track.empty() ? std::string_view{"none"} : std::string_view{Notice.track});
 }
 
+std::string derailed_name(std::string_view const Vehicle) {
+	return std::string{Vehicle} + ":derailed";
+}
+
 std::string describe(notice const &Notice) {
 	return std::format("{} derailed ({}) {} at {:.0f} km/h", Notice.vehicle, reason_name(Notice.why),
 	                   Notice.track.empty() ? std::string{"on a track without a name"} : "on track " + Notice.track, std::abs(Notice.velocity));

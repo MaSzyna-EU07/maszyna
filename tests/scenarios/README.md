@@ -132,16 +132,22 @@ it needs, nothing is made for it otherwise:
 
 ```
 node -1 0 __simulation.derailment memcell 0 0 0 none 0 0 none endmemcell
+node -1 0 ep07-424:derailed memcell 0 0 0 none 0 0 none endmemcell
 event __simulation.derailment multiple 0 none stop_the_line endevent
-event ep07-424:derailed UpdateValues 0 __test.result derailed 0 * endevent
+event ep07-424:derailed multiple 0 ep07-424:derailed send_the_crane condition memcompare * * 2 endevent
 ```
 
 - the memory cell `__simulation.derailment` gets, before the events run: the text `<vehicle> <cause> <track>`
   (`none` for a track without a name), value 1 the speed [km/h] as it derailed (in a collision: after the hit), value 2 the code of the cause.
   A `memcompare` can test the vehicle by the start of the text (`ep07-424*`) and the cause by value 2;
+- the memory cell `<vehicle>:derailed`, if the scenery declares it, gets the same of that one vehicle, the same way (above, `send_the_crane` runs if the EP07 overturned: code 2);
 - the event `__simulation.derailment` runs for a derailment of any vehicle, `<vehicle>:derailed` for that vehicle
-  (like `<track>:busy`); the vehicle is their activator (`whois`). Two vehicles derailing in the same frame run
-  the first one once, the cell holds the second.
+  (like `<track>:busy`); the vehicle is their activator (`whois`).
+
+The cells are written at once and the events run later, in the update of the events. Two vehicles derailing in the
+same frame (a collision derails both at once) run the event `__simulation.derailment` once, for the first one, and the
+cell `__simulation.derailment` holds the last one: it keeps only the last derailment of a frame. An event of one
+vehicle reads the cell of that vehicle, `<vehicle>:derailed`, not `__simulation.derailment`.
 
 | code | cause | |
 | --- | --- | --- |
@@ -441,7 +447,7 @@ on at 1:5).
 
 `eu07_td_off_track_end_scenery_told` is `eu07_td_off_track_end` with the memory cell and the events of a derailment
 declared in `vars.track_nodes` (see *A derailment, for the scenery*): the event `<vehicle>:derailed` of the locomotive
-checks the cell and marks a cell of the case, which the log shows. `eu07_td_buckle_derails_ends_test` is `eu07_td_buckle_derails` with
+checks the cell `<vehicle>:derailed` of the locomotive and marks a cell of the case, which the log shows with both cells. `eu07_td_buckle_derails_ends_test` is `eu07_td_buckle_derails` with
 `test.fail_on_derailment yes`: the derailment of the EU07 under test ends the run with `derailment`. The runner's
 summary tells the derailment of the train under test after the case, from the verdict line.
 
