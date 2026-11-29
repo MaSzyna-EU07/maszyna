@@ -468,7 +468,7 @@ void TTrain::OnCommand_trainbrakeoperationtoggle(TTrain *Train, command_data con
 
 		vehicle->physics->brakes.distributor->SetBrakeStatus(vehicle->physics->brakes.distributor->GetBrakeStatus() ^ b_dmg);
 		// the brake is the player's now, the wagon inspector won't put it back on its own
-		vehicle->physics->brakes.cutOutByInspector = false;
+		vehicle->physics->ClaimBrakeCutOut();
 	}
 }
 

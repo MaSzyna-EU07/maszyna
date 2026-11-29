@@ -1710,6 +1710,26 @@ class Vehicle
 	void FuseOff(void); // wylaczenie nadmiarowego
 	// the faults of the equipment the scenery or the network sets: each sets its fault, or clears it where it was set
 	void SetEquipmentFaults(EquipmentFaultSet Faults);
+	// the stabiliser of the brake pipe set to the pressure the pipe has, as a driver taking over a cab finds it
+	void ResetPipeStabiliser()
+	{
+		brakes.pipeLimiterPressure = brakePipe.Pressure();
+		actFlowSpeed = 0;
+	}
+	// the spring brake released by hand, without the command to the other vehicles (SpringBrakeActivate())
+	void ReleaseSpringBrake() { brakes.spring.activate = false; }
+	// the mode of the brake (bom_*: PS/PN/EP/MED) set at the selector
+	void SetBrakeOperatingMode(int const Mode) { brakes.operatingMode = Mode; }
+	// the brake cut out or put back by the player, which the AI's wagon inspector no longer puts back on its own
+	void ClaimBrakeCutOut() { brakes.cutOutByInspector = false; }
+	// the pressure of the brake pipe of the consist, as the driver's vehicle measures it
+	void SetEquivalentPipePressure(double const Pressure) { brakes.equivalentPipePressure = Pressure; }
+	// the inverters of an induction motor drive, switched in and out from the cab
+	bool InverterActivated(std::size_t const Index) const { return inductionMotor.inverters[Index].Activate; }
+	void SwitchInverter(std::size_t const Index, bool const State) { inductionMotor.inverters[Index].Activate = State; }
+	// the distance run, kept between the sessions, and whether a cab shows it
+	void SetOdometer(odometer::reading const &Reading) { Odometer = Reading; }
+	void ShowOdometer() { Odometer.shown = true; }
 	bool UniversalResetButton(int const Button, range_t const Notify = range_t::consist);
 	bool RelayReset(int const Relays, range_t const Notify = range_t::consist); // resets specified relays
 	// the drive of the kind of engine of the vehicle (physics/components/drive.h)

@@ -552,7 +552,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		DynamicObject->mdKabina->Init(); // obrócenie modelu oraz optymalizacja, również zapisanie binarnego
 		// the vehicle has a cab, a player is in it: the odometer store keeps the vehicle also when its type has no
 		// driver's brake valve (eu07/maszyna#72)
-		DynamicObject->physics->Odometer.shown = true;
+		DynamicObject->physics->ShowOdometer();
 	}
 
 	set_cab_controls(NewCabNo < 0 ? 2 : NewCabNo);
@@ -2006,7 +2006,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		gauge.AssignDouble(&controlled->Odometer.km);
 		// the vehicle the counter counts for is one the odometer store keeps, also in the sessions the counter seeds
 		// nothing (its state is a saved one by then) and when it's the motor car of the unit the cab is in
-		controlled->Odometer.shown = true;
+		controlled->ShowOdometer();
 	}
 	else if (Label == "shuntmodepower:")
 	{

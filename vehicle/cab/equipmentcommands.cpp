@@ -421,7 +421,7 @@ void TTrain::OnCommand_inverterenable(TTrain *Train, command_data const &Command
 			{
 				if (itemindex < p->physics->inductionMotor.inverterCount)
 				{
-					p->physics->inductionMotor.inverters[itemindex].Activate = true;
+					p->physics->SwitchInverter(itemindex, true);
 					break;
 				}
 				else
@@ -460,7 +460,7 @@ void TTrain::OnCommand_inverterdisable(TTrain *Train, command_data const &Comman
 			{
 				if (itemindex < p->physics->inductionMotor.inverterCount)
 				{
-					p->physics->inductionMotor.inverters[itemindex].Activate = false;
+					p->physics->SwitchInverter(itemindex, false);
 					break;
 				}
 				else
@@ -499,7 +499,7 @@ void TTrain::OnCommand_invertertoggle(TTrain *Train, command_data const &Command
 			{
 				if (itemindex < p->physics->inductionMotor.inverterCount)
 				{
-					p->physics->inductionMotor.inverters[itemindex].Activate = !p->physics->inductionMotor.inverters[itemindex].Activate;
+					p->physics->SwitchInverter(itemindex, !p->physics->InverterActivated(itemindex));
 					// visual feedback
 					item.UpdateValue(p->physics->inductionMotor.inverters[itemindex].Activate ? 1.0 : 0.0, Train->dsbSwitch);
 					break;

@@ -107,8 +107,7 @@ void TController::Activation()
             if( occupied->brakes.config.handlePositions > 0
              && ( BrakeSystem == TBrakeSystem::Pneumatic
                || BrakeSystem == TBrakeSystem::ElectroPneumatic ) ) {
-                occupied->brakes.pipeLimiterPressure = occupied->brakePipe.Pressure();
-                occupied->SetActFlowSpeed(0);
+                occupied->ResetPipeStabiliser();
             }
             BrakeLevelSet( occupied->brakes.HandlePosition() );
         }
@@ -170,7 +169,7 @@ void TController::AutoRewident()
         }
         // potentially release manual brake
         d->physics->DecManualBrakeLevel( ManualBrakePosNo );
-        d->physics->brakes.spring.activate = false;
+        d->physics->ReleaseSpringBrake();
     }
     BrakeReinspectionPending = reinspect;
     //ustawianie trybu pracy zadajnika hamulca, wystarczy raz po inicjalizacji AI
@@ -178,7 +177,7 @@ void TController::AutoRewident()
         // if a human is in charge leave the brake mode up to them, otherwise do as you like
         for( int i = 1; i <= 8; i *= 2 ) {
             if( ( occupied->brakes.config.availableOperatingModes & i ) > 0 ) {
-                occupied->brakes.operatingMode = i;
+                occupied->SetBrakeOperatingMode(i);
             }
         }
     }

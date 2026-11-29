@@ -1046,6 +1046,8 @@ public:
 
     // the blending of the ED and EP brakes of the consist this vehicle leads, with induction motors
     physics::ConsistBrakeBlending brakeBlending;
+    // the state of each pantograph the sounds last followed, up or down
+    ByEnd<bool> m_pantographsoundstate{ false, false };
 
 // vehicle shaking calculations
 // TBD, TODO: make an object out of it

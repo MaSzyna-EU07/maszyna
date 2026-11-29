@@ -302,7 +302,7 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
 void TDynamicObject::updateDriver( double const dt1 )
 {
     if( Mechanik->primary() ) {
-        physics->brakes.equivalentPipePressure = GetEPP(); // srednie cisnienie w PG
+        physics->SetEquivalentPipePressure( GetEPP() ); // srednie cisnienie w PG
     }
     if (Mechanik->primary() &&
         (physics->EngineType == TEngineType::DieselEngine ||
@@ -843,7 +843,7 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
 void TDynamicObject::playPantographDropSounds()
 {
     // TBD, TODO: generate sound event during physics update instead?
-    if( physics->pantographs[VehicleEnd::front].sound_event != physics->pantographs[ VehicleEnd::front ].is_active ) {
+    if( m_pantographsoundstate[ VehicleEnd::front ] != physics->pantographs[ VehicleEnd::front ].is_active ) {
         if( physics->pantographs[ VehicleEnd::front ].is_active ) {
             // pantograph moving up
             // TBD: add a sound?
@@ -857,9 +857,9 @@ void TDynamicObject::playPantographDropSounds()
                 }
             }
         }
-        physics->pantographs[ VehicleEnd::front ].sound_event = physics->pantographs[ VehicleEnd::front ].is_active;
+        m_pantographsoundstate[ VehicleEnd::front ] = physics->pantographs[ VehicleEnd::front ].is_active;
     }
-    if( physics->pantographs[ VehicleEnd::rear ].sound_event != physics->pantographs[ VehicleEnd::rear ].is_active ) {
+    if( m_pantographsoundstate[ VehicleEnd::rear ] != physics->pantographs[ VehicleEnd::rear ].is_active ) {
         if( physics->pantographs[ VehicleEnd::rear ].is_active ) {
             // pantograph moving up
             // TBD: add a sound?
@@ -873,7 +873,7 @@ void TDynamicObject::playPantographDropSounds()
                 }
             }
         }
-        physics->pantographs[ VehicleEnd::rear ].sound_event = physics->pantographs[ VehicleEnd::rear ].is_active;
+        m_pantographsoundstate[ VehicleEnd::rear ] = physics->pantographs[ VehicleEnd::rear ].is_active;
     }
 }
 

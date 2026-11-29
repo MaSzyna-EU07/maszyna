@@ -132,7 +132,6 @@ struct basic_pantograph
 	basic_valve valve; // associated pneumatic valve
 	// ld outputs
 	bool is_active{false}; // device is working
-	bool sound_event{false}; // indicates last state which generated sound event
 	double voltage{0.0};
 };
 

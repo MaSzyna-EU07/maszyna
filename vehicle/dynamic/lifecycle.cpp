@@ -237,7 +237,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // utworzenie parametrów fizyki
     physics = new physics::Vehicle(iDirection ? fVel : -fVel, Type_Name, asName, Cab);
     // the vehicle carries on with the odometer state of its earlier sessions (eu07/maszyna#72)
-    physics->Odometer = odometer::starting_state( odometer::states(), asName, asBaseDir );
+    physics->SetOdometer( odometer::starting_state( odometer::states(), asName, asBaseDir ) );
     // McZapkie: TypeName musi byc nazwą CHK/MMD pojazdu
     if (!physics->LoadFIZ(asBaseDir))
     { // jak wczytanie CHK się nie uda, to błąd
