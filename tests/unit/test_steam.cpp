@@ -8,9 +8,9 @@
 #include <cmath>
 #include <numbers>
 
-#include "McZapkie/steam.h"
+#include "physics/steam.h"
 
-// the steam locomotive (McZapkie/steam.h): the steam tables, the cylinders and the boiler on their own, then the
+// the steam locomotive (physics/steam.h): the steam tables, the cylinders and the boiler on their own, then the
 // Ty2 of data/steam_ty2.json running a train. the figures it is held to are those of the Ty2 (DRB class 52): about
 // 214 kN starting, 1192 kW indicated, 1200 t at 65 km/h on the level
 
@@ -196,7 +196,7 @@ struct freight_train {
 		train.run(30.0);
 	}
 
-	TMoverParameters &mover() { return locomotive->mover(); }
+	physics::Vehicle &mover() { return locomotive->physics(); }
 
 	// a driver keeping the regulator wide open and notching up the cutoff as far as the boiler keeps its pressure
 	void drive(double Seconds) {
@@ -206,7 +206,7 @@ struct freight_train {
 			if (cab.Vel > 15.0 && cab.Steam.pressure() < 13.0 * bar) {
 				cab.IncScndCtrl(1);
 			}
-			else if (cab.Steam.pressure() > 15.0 * bar && cab.ScndCtrlPos > 0) {
+			else if (cab.Steam.pressure() > 15.0 * bar && cab.ScndCtrlPos() > 0) {
 				cab.DecScndCtrl(1);
 			}
 			train.run(5.0);
@@ -224,7 +224,7 @@ TEST_CASE("steam: the Ty2 loads as a steam locomotive in steam") {
 	CHECK(locomotive->steam_InSteam());
 	// the master controller works the regulator, the secondary one notches up from full gear
 	CHECK(locomotive->steam_Cutoff() == doctest::Approx(locomotive->Steam.Parameters.cutoff_max));
-	locomotive->ScndCtrlPos = locomotive->ScndCtrlPosNo;
+	locomotive->SetScndCtrlPos(locomotive->ScndCtrlPosNo());
 	CHECK(locomotive->steam_Cutoff() == doctest::Approx(locomotive->Steam.Parameters.cutoff_min));
 }
 
@@ -232,14 +232,14 @@ TEST_CASE("steam: the Ty2 starts 1200 t and takes it up to speed on the level") 
 	freight_train freight{24};
 	auto &cab{freight.mover()};
 	REQUIRE(cab.DirectionForward());
-	while (cab.MainCtrlPos < cab.MainCtrlPosNo) {
+	while (cab.MainCtrlPos() < cab.MainCtrlPosNo) {
 		REQUIRE(cab.IncMainCtrl(1));
 	}
 	freight.train.run(10.0);
 	// moving off, at full gear
 	CHECK(cab.Vel > 1.0);
 	freight.drive(1200.0);
-	MESSAGE("after 20 min: " << cab.Vel << " km/h, " << cab.Steam.pressure() / bar << " bar, notch " << cab.ScndCtrlPos << ", "
+	MESSAGE("after 20 min: " << cab.Vel << " km/h, " << cab.Steam.pressure() / bar << " bar, notch " << cab.ScndCtrlPos() << ", "
 	                         << cab.Steam.State.power / 1000.0 << " kW");
 	// the 1200 t at about the 65 km/h of the Ty2's design
 	CHECK(cab.Vel > 55.0);
@@ -247,7 +247,7 @@ TEST_CASE("steam: the Ty2 starts 1200 t and takes it up to speed on the level") 
 	CHECK(cab.Steam.pressure() > 11.0 * bar);
 	CHECK(cab.Steam.water_level() > 0.0);
 	// the cutoff notched up from full gear
-	CHECK(cab.ScndCtrlPos > 0);
+	CHECK(cab.ScndCtrlPos() > 0);
 }
 
 TEST_CASE("steam: in mid gear the Ty2 takes no steam and gives no force") {
@@ -255,13 +255,13 @@ TEST_CASE("steam: in mid gear the Ty2 takes no steam and gives no force") {
 	locomotive->CabActivisation();
 	locomotive.hold_brake_pipe(5.0);
 	locomotive.hold_main_reservoir(8.0);
-	test::release_brakes(locomotive.mover());
-	locomotive->MainCtrlPos = locomotive->MainCtrlPosNo;
+	test::release_brakes(locomotive.physics());
+	locomotive->SetMainCtrlPos(locomotive->MainCtrlPosNo);
 	locomotive.run(10.0);
 	CHECK(locomotive->DirActive == 0);
 	CHECK(locomotive->Vel < 0.01);
 	CHECK(locomotive->Steam.State.cylinder_flow == 0.0);
-	CHECK(locomotive->Ft == 0.0);
+	CHECK(locomotive->Ft() == 0.0);
 }
 
 TEST_CASE("steam: the Ty23 of its drawings, with no more than its data") {

@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "rendering/lightarray.h"
 #include "world/TractionPower.h"
+#include "world/catenary_scene.h"
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
@@ -36,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "editor/editorTerrainStreamer.hpp"
+#include "physics/vehicle.h"
 
 #include <format>
 
@@ -45,8 +47,15 @@ namespace {
 
 double vehicle_length( std::string const &Folder, std::string const &Type ) {
 
-    TMoverParameters probe( 0.0, Type, Type, 0 );
+    physics::Vehicle probe( 0.0, Type, Type, 0 );
     return probe.LoadFIZ( paths::dynamic + Folder + "/" ) ? probe.Dim.L : 0.0;
+}
+
+// the catenary straight in the scenery file belongs to the file (layer) it's in, the scenery save writes it there
+std::string catenary_file( cParser const &Input ) {
+
+    auto const layer { scene::Layers.handle() };
+    return ( ( layer != null_handle && Input.InLayerFile() ) ? scene::Layers.layer( layer ).name : Input.Name() );
 }
 
 } // namespace
@@ -61,11 +70,16 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     EditorTerrain.reset();
     scene::terrain_file::references().clear();
 
+    // podwieszenia sieci trakcyjnej poprzedniej scenerii
+    catenary_scene_clear();
+
     // TODO: move initialization to separate routine so we can reuse it
     SafeDelete( Region );
     Region = new scene::basic_region();
 
     simulation::State.init_scripting_interface();
+    // the weather section of the previous scenery doesn't carry over
+    simulation::Environment.weather().reset();
 
 	// NOTE: for the time being import from text format is a given, since we don't have full binary serialization
 	std::shared_ptr<deserializer_state> state =
@@ -136,6 +150,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	            { "test",        &state_serializer::deserialize_test },
 	            { "time",        &state_serializer::deserialize_time },
 	            { "trainset",    &state_serializer::deserialize_trainset },
+	            { "weather",     &state_serializer::deserialize_weather },
 	            { "terrain",     &state_serializer::deserialize_terrain },
 	            { "heightmap_terrain", &state_serializer::deserialize_heightmapterrain },
 	            { "editorterrain", &state_serializer::deserialize_editorterrain },
@@ -167,6 +182,14 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		auto lookup = state->functionmap.find( token );
 		if( lookup != state->functionmap.end() ) {
             lookup->second();
+        }
+        else if( token == "catenary" ) {
+            // sieć trakcyjna: plik z podwieszeniami, "catenary <plik> endcatenary"
+            catenary_scene_load( Input );
+        }
+        else if( token == "skin" ) {
+            // domyślna tekstura podwieszeń sieci z tego pliku: plik sieci z dyrektywy "catenary" dołączony jako warstwa
+            catenary_scene_skin( Input, catenary_file( Input ) );
         }
         else {
             ErrorLog( "Bad scenario: unexpected token \"" + token + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( Input.Line() - 1 ) + ")" );
@@ -463,7 +486,10 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     simulation::Roads.InitRoads();
     // crossings and traffic points go by the lanes, which are complete at this point
     simulation::Roadpoints.InitRoadpoints();
+    // the catenary entries of the scenery files make their spans before these get tied together
+    catenary_scene_loaded();
     simulation::Traction.InitTraction();
+    catenary_scene_resolve();
     simulation::Events.InitEvents();
     simulation::Events.InitLaunchers();
     simulation::Memory.InitCells();
@@ -521,6 +547,8 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
     // a run of plain model instances is taken straight from the text, instead of token by token
     if( true == deserialize_models( Input, Scratchpad, nodedata, inputline, sourcebegin ) ) { return; }
+    // the text of the header as written, for the entries which need the case of their names
+    auto const header { Input.remainingText() };
     // common data and node type indicator
     Input.getTokens( 4 );
     Input
@@ -551,9 +579,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             ErrorLog( "Bad scenario: duplicate vehicle name \"" + vehicle->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
 
-        if( vehicle->MoverParameters->CategoryFlag == 1 // trains only
-         && ( (vehicle->LightList(end::front) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0
-           || (vehicle->LightList(end::rear) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0 ) ) {
+        if( vehicle->physics->CategoryFlag == 1 // trains only
+         && ( (vehicle->LightList(VehicleEnd::front) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0
+           || (vehicle->LightList(VehicleEnd::rear) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0 ) ) {
             simulation::Lights.insert( vehicle );
         }
     }
@@ -594,6 +622,29 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // the lanes are regular paths, registered right away so they get joined with their neighbours along with the tracks
         road->create_lanes();
         scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
+    }
+    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" ) {
+        // the names are referred to by the other entries as they're written, the parser gives them in lower case
+        auto name { nodedata.name };
+        if( false == header.empty() ) {
+            std::string_view words[ 4 ];
+            auto const breaks { std::string_view { "\n\r\t ;" } };
+            std::size_t position { 0 };
+            for( auto &word : words ) {
+                position = std::min( header.find_first_not_of( breaks, position ), header.size() );
+                auto const end { std::min( header.find_first_of( breaks, position ), header.size() ) };
+                word = header.substr( position, end - position );
+                position = end;
+            }
+            auto lower { std::string { words[ 2 ] } };
+            std::transform( lower.begin(), lower.end(), lower.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+            auto type { std::string { words[ 3 ] } };
+            std::transform( type.begin(), type.end(), type.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+            if( false == name.empty() && lower == name && type == nodedata.type ) {
+                name = words[ 2 ];
+            }
+        }
+        catenary_scene_node( Input, nodedata.type, nodedata.range_max, nodedata.range_min, name, catenary_file( Input ) );
     }
     else if( nodedata.type == "sweep" ) {
 
@@ -1066,6 +1117,13 @@ state_serializer::deserialize_sky( cParser &Input, scene::scratch_data &Scratchp
 }
 
 void
+state_serializer::deserialize_weather( cParser &Input, scene::scratch_data &Scratchpad ) {
+
+    // clouds, fog and precipitation, see environment/weather.h. wins over the atmo section
+    simulation::Environment.weather().deserialize( Input );
+}
+
+void
 state_serializer::deserialize_test( cParser &Input, scene::scratch_data &Scratchpad ) {
 
     // legacy section, no longer supported;
@@ -1420,7 +1478,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
                 0,
                 nullptr );
     }
-    if( Scratchpad.trainset.couplings.back() == coupling::faux ) {
+    if( Scratchpad.trainset.couplings.back() == 0 ) { // no coupling
         // jeśli ostatni pojazd ma sprzęg 0 to założymy mu końcówki blaszane (jak AI się odpali, to sobie poprawi)
         // place end signals only on trains without a driver, activate markers otherwise
         Scratchpad.trainset.vehicles.back()->RaLightsSet(
@@ -1567,12 +1625,12 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
     auto coupling = couplingdatawithparams != std::string::npos ? std::atoi(couplingdata.substr(0, couplingdatawithparams).c_str()) : std::atoi(couplingdata.c_str());
     if( coupling < 0 ) {
         // sprzęg zablokowany (pojazdy nierozłączalne przy manewrach)
-        coupling = -coupling | coupling::permanent;
+        coupling = ( CouplingSet::FromBits( -coupling ) | Coupling::permanent ).Bits();
     }
     if( offset != -1.0
      && std::abs(offset) > 0.5 ) { // maksymalna odległość między sprzęgami - do przemyślenia
         // likwidacja sprzęgu, jeśli odległość zbyt duża - to powinno być uwzględniane w fizyce sprzęgów...
-        coupling = coupling::faux; 
+        coupling = 0; // no coupling
     }
     auto const params = couplingdatawithparams != std::string::npos ? couplingdata.substr(couplingdatawithparams + 1) : "";
     // load amount and type
@@ -1634,8 +1692,8 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         }
         // automatically establish permanent connections for couplers which specify them in their definitions
         if( coupling != 0
-         && vehicle->MoverParameters->Couplers[(offset == -1.0 ? end::front : end::rear)].AllowedFlag & coupling::permanent ) {
-            coupling |= coupling::permanent;
+         && vehicle->physics->Couplers[(offset == -1.0 ? VehicleEnd::front : VehicleEnd::rear)].AllowedFlag & Coupling::permanent ) {
+            coupling = ( CouplingSet::FromBits( coupling ) | Coupling::permanent ).Bits();
         }
         if( true == Scratchpad.trainset.is_open ) {
             Scratchpad.trainset.vehicles.emplace_back( vehicle );
@@ -1893,7 +1951,7 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 	}
 }
 
-TAnimModel *state_serializer::create_model(const std::string &src, const std::string &name, const glm::dvec3 &position) {
+TAnimModel *state_serializer::create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle const Layer) {
 	cParser parser(src);
 	parser.getTokens(); // "node"
 	parser.getTokens(2); // ranges
@@ -1904,7 +1962,8 @@ TAnimModel *state_serializer::create_model(const std::string &src, const std::st
 	parser.getTokens(2); // name, type
 	nodedata.name = name;
 	nodedata.type = "model";
-	nodedata.layer = scene::Layers.active(); // null_handle unless the scenery was opened for editing
+	// null_handle unless the scenery was opened for editing
+	nodedata.layer = Layer != null_handle ? Layer : scene::Layers.active();
 
 	scene::scratch_data scratch;
 
@@ -1951,7 +2010,7 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 	static std::unordered_map<std::string, std::string> const statementends {
 	    { "event", "endevent" }, { "trainset", "endtrainset" }, { "isolated", "endisolated" }, { "area", "endarea" }, { "assignment", "endassignment" },
 	    { "atmo", "endatmo" }, { "camera", "endcamera" }, { "config", "endconfig" }, { "description", "enddescription" }, { "light", "endlight" },
-	    { "sky", "endsky" }, { "test", "endtest" }, { "time", "endtime" }, { "terrain", "endterrain" }, { "heightmap_terrain", "endheightmap_terrain" }, { "editorterrain", "endeditorterrain" } };
+	    { "sky", "endsky" }, { "weather", "endweather" }, { "test", "endtest" }, { "time", "endtime" }, { "terrain", "endterrain" }, { "heightmap_terrain", "endheightmap_terrain" }, { "editorterrain", "endeditorterrain" } };
 
 	cParser parser(Directive, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction);
 	// the template is processed with the placement its directive is going to be loaded with

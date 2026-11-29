@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build under Build Wrapper
+    name: Compilation database for SonarQube Cloud
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -73,23 +73,26 @@ jobs:
             ref/glm/glm/gtx/string_cast.inl
           grep -n "std::string format(const char\* message" ref/glm/glm/gtx/string_cast.inl
 
-      - name: Install SonarQube Cloud Build Wrapper
-        uses: SonarSource/sonarqube-scan-action/install-build-wrapper@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6.0.0
-
+      # The analyzer needs the compile command of every file and the headers they include, not the objects: the
+      # compilation database CMake writes at configure time is enough, so nothing is compiled here. The headers the
+      # project generates (version_info.h, the editor icons) are written by the configure step too.
       - name: Configure (CMake)
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
-            -DWITH_BETTER_RENDERER=OFF \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DWITH_ZMQ=OFF -DWITH_OPENVR=OFF -DUSE_LTO=OFF \
             -DCMAKE_CXX_FLAGS="-Wno-attributes -fno-inline-functions-called-once" \
             -DPython3_EXECUTABLE="$(which python3)"
 
-      - name: Build under Build Wrapper
+      # glslang writes its build_info.h at build time; its sources are excluded from the analysis, but the target
+      # is cheap and makes the include available should a header of ours reach it
+      - name: Compilation database
         run: |
-          build-wrapper-linux-x86-64 \
-            --out-dir "${BUILD_WRAPPER_OUT_DIR}" \
-            cmake --build build --config Release -j"$(nproc)"
+          cmake --build build --target glslang-build-info || echo "no glslang-build-info target, nothing generated"
+          mkdir -p "${BUILD_WRAPPER_OUT_DIR}"
+          cp build/compile_commands.json "${BUILD_WRAPPER_OUT_DIR}/compile_commands.json"
+          echo "$(grep -c '"file"' "${BUILD_WRAPPER_OUT_DIR}/compile_commands.json") compile commands"
 
       # Metadata the trusted workflow needs to identify the PR.
       # Treated as UNVERIFIED input there and re-checked against the API.
@@ -106,13 +109,14 @@ jobs:
           printf '%s\n' "$PR_HEAD_SHA"  > .sonar-meta/head_sha
           printf '%s\n' "$COMMIT_SHA"   > .sonar-meta/sha
 
-      # The C/C++ analyzer needs the sources AND the build-wrapper output.
-      # compile_commands.json holds absolute paths, so the trusted workflow must
-      # unpack this at the same $GITHUB_WORKSPACE path — same repo, so it matches.
+      # The C/C++ analyzer needs the sources AND the compilation database (kept in bw-output/, where the
+      # trusted workflow reads it). compile_commands.json holds absolute paths, so the trusted workflow must
+      # unpack this at the same $GITHUB_WORKSPACE path — same repo, so it matches. build/CMakeFiles stays in:
+      # with nothing compiled it is small, and it holds cmake_pch.hxx, which every command of the targets with
+      # the precompiled header includes (-include).
       - name: Pack analysis input
         run: |
           tar -czf /tmp/workspace.tar.gz \
-            --exclude='./build/CMakeFiles' \
             --exclude='*.o' \
             --exclude='*.a' \
             --exclude='*.so' \
