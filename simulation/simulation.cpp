@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
 #include "simulation/blackboxrecorder.h"
+#include "model/TreeGenXModels.h"
 
 #include "utilities/Globals.h"
 #include "world/Event.h"
@@ -165,6 +166,8 @@ state_manager::update_clocks() {
     Global.fClockAngleDeg[ 3 ] = 36.0 * ( time.wMinute / 10 ); // dziesiątki minut
     Global.fClockAngleDeg[ 4 ] = 36.0 * ( time.wHour % 10 ); // jednostki godzin
     Global.fClockAngleDeg[ 5 ] = 36.0 * ( time.wHour / 10 ); // dziesiątki godzin
+    // the trees of TreeGenX turning to another time of the year, a few a frame
+    treegenx::follow();
 }
 
 void

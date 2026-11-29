@@ -3087,7 +3087,10 @@ void TModel3d::Init()
 
 		assign_variant_groups();
 
-		if (Global.iConvertModels & 1 && false == asBinary.empty())
+		// the trees of TreeGenX (model/TreeGenXModels.cpp) are made by the game itself, as text: their binary copy is kept whatever
+		// convertmodels says, so they're made and read as text only once
+		auto const made_tree{m_filename.find("treegenx/") != std::string::npos};
+		if ((Global.iConvertModels & 1 || made_tree) && false == asBinary.empty())
 		{
 			SaveToBinFile(asBinary);
 			asBinary = ""; // zablokowanie powtórnego zapisu

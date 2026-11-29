@@ -142,6 +142,10 @@ public:
     TModel3d *
         Model() const {
             return pModel; }
+    // the model drawn in place of the one the instance has (a tree of TreeGenX turning to another time of the year); the caller
+    // takes the instance out of its cell before and puts it back after
+    void replace_model( TModel3d *Replacement ) {
+        pModel = Replacement; }
     inline
     void
         Angles( glm::vec3 const &Angles ) {

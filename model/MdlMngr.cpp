@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/MdlMngr.h"
 
 #include "model/Model3d.h"
+#include "model/TreeGenXModels.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
@@ -113,6 +114,12 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
     }
     erase_extension( filename );
     filename = ToLower( filename );
+    // a tree of TreeGenX: the model of its variant for the time of the year, made the first time
+    if( auto const resolved { treegenx::resolve( filename ) }; resolved != filename ) {
+        // its textures are made beside the model, in the folder of the time of the year
+        Global.asCurrentTexturePath = std::string{ paths::models } + resolved.substr( 0, resolved.rfind( '/' ) + 1 );
+        filename = resolved;
+    }
 	std::string postfix;
 	if (uid != 0)
 		postfix = "^^" + std::to_string(uid);
