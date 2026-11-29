@@ -88,6 +88,7 @@ float rw_since;  // seconds since a blade last cleaned the place
 float rw_period; // seconds between the small drops landing on a place of one
 float rw_grow;   // seconds the drops need after a wipe to grow big enough to slide
 float rw_rate;   // how fast the glass gathers the rain against a standing vertical glass in the heaviest rain
+float rw_snowshare; // the share of the flakes the glass gets: those the air brings at it, a few of the eddies when it doesn't
 float rw_push;   // the force on a drop along the glass, in units of its weight
 vec2 rw_down;    // the way gravity pulls along the glass (coordinates of the glass, unit)
 vec2 rw_flow;    // the way the air goes along the glass (unit, 0 in still air)
@@ -730,6 +731,9 @@ void main()
 		float fall = snow ? RW_SNOW_FALL : RW_RAIN_FALL;
 		float hits = max(-dot(air - up * fall, normal), 0.0);
 		rw_rate = heavy * clamp(0.7 + hits / fall, 0.7, 6.0);
+		// the snow comes only at a glass the air brings it at: with the air from behind (a wind from the back of a standing vehicle,
+		// or one faster than the vehicle) the flakes go past it, the eddies behind the cab bring a few
+		rw_snowshare = clamp(0.05 + hits / fall, 0.05, 1.0);
 		rw_period = clamp((snow ? 10.0 : 5.0) / rw_rate, 0.4, 300.0);
 		rw_grow = 2.0 * rw_period;
 		vec3 gravity = -up - normal * dot(-up, normal);
@@ -983,7 +987,7 @@ void main()
 			float cell = 0.016 * rw_scale;
 			vec2 laid = rw_turn(glass, 0.83) + vec2(0.07, 0.61);
 			ivec2 home = ivec2(floor(laid / cell));
-			float density = mix(0.5, 0.9, heavy);
+			float density = mix(0.5, 0.9, heavy) * rw_snowshare;
 			for (int y = -1; y <= 1; ++y)
 			{
 				for (int x = -1; x <= 1; ++x)
