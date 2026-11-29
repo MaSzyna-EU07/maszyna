@@ -164,7 +164,7 @@ double legacy_track::velocity() const
 	std::istringstream words{attributes};
 	std::string word;
 	while (words >> word)
-		if (word == "velocity")
+		if (lowered(word) == "velocity")
 		{
 			double value{0.0};
 			if (words >> value)
@@ -304,7 +304,7 @@ takeover_plan plan_takeover(std::vector<legacy_track> const &Tracks, std::vector
 			auto const &track{Tracks[chain.links[k].track]};
 			fastest = std::max(fastest, std::abs(track.velocity()));
 			old_track old;
-			old.name = track.name == "none" ? std::string{} : track.name;
+			old.name = lowered(track.name) == "none" ? std::string{} : track.name;
 			old.surface = track.surface;
 			old.attributes = track.attributes;
 			old.reversed = false == chain.links[k].forward;

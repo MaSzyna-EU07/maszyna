@@ -1,5 +1,5 @@
 # Laying flow: the panel of the lay tool goes through its states, each with its step at its top. Nothing clicked: its settings shown.
-# Points clicked: the settings folded to the line of their summary. The line laid with Enter: told in one line over the settings
+# Points clicked: the settings folded to the line of their summary, opened by a click on it and folded again. The line laid with Enter: told in one line over the settings
 # shown again. Taken back with Ctrl+Z: ready, the line laid no more told. The same traced on the photo. The points go on
 # the empty ground between the turntable tt1 and the curves (x 220..270), the camera straight above them
 wait 5
@@ -14,6 +14,12 @@ layp 225 120
 wait 2
 expect laypanel clicking folded
 layp 235 165 250 185
+wait 2
+expect laypanel clicking folded
+laysettings 1
+wait 2
+expect laypanel clicking shown
+laysettings 0
 wait 2
 expect laypanel clicking folded
 layenter

@@ -373,7 +373,15 @@ void editor_mode::crossings_update()
 			continue;
 		level_crossing::design_result result;
 		std::string reason;
-		if (editor_road::settle_crossing(*road, record, result, reason))
+		auto const laid{editor_road::settle_crossing(*road, record, result, reason)};
+		// a road refused is told, with its fix, whatever comes of the roads after it: the last one's outcome told, a road laid after it
+		// took the refusal and its window away, and the road refused stayed as it was with nothing told
+		if (refusal)
+		{
+			WriteLog(format("Editor: crossing of %s %s, the refusal of another road told", road->name().c_str(), laid ? "laid" : "refused"));
+			continue;
+		}
+		if (laid)
 		{
 			text = crossing_summary(result);
 			refusal = false;

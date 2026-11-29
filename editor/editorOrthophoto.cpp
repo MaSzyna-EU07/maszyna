@@ -858,12 +858,27 @@ void editor_orthophoto::restart_prefetch()
 	std::sort(keys.begin(), keys.end(), [&](tile_key const &A, tile_key const &B) { return distance(A) < distance(B); });
 	{
 		std::lock_guard<std::mutex> lock(m_mutex);
+		source const now{m_config.year, m_config.hires, m_config.service, m_config.layers};
+		// the area grown, the photos the same: the tiles which failed keep their tries, and the ones waiting for the next one go on
+		// waiting, not asked for again all at once. Cleared, every growth started the backoff over, offline over and over
+		std::map<tile_key, std::pair<int, double>> kept;
+		if (now == m_prefetch_source)
+		{
+			std::set<tile_key> const area(keys.begin(), keys.end());
+			for (auto const &[key, retry] : m_prefetch_retry)
+				if (area.contains(key))
+					kept.emplace(key, retry);
+		}
+		m_prefetch_failed.clear();
+		for (auto const &[key, retry] : kept)
+			if (retry.second != std::numeric_limits<double>::max())
+				m_prefetch_failed.insert(key);
+		std::erase_if(keys, [this](tile_key const &Key) { return m_prefetch_failed.contains(Key); });
 		m_prefetch = std::move(keys);
 		m_prefetch_next = 0;
-		m_prefetch_failed.clear();
-		m_prefetch_retry.clear();
+		m_prefetch_retry = std::move(kept);
 		m_prefetch_cached.clear();
-		m_prefetch_source = source{m_config.year, m_config.hires, m_config.service, m_config.layers};
+		m_prefetch_source = now;
 		++m_prefetch_generation;
 	}
 	m_wakeup.notify_all();
@@ -968,6 +983,8 @@ void editor_orthophoto::retry_failed()
 	// the tiles of the area which failed taken again
 	{
 		std::lock_guard<std::mutex> lock(m_mutex);
+		m_prefetch.erase(m_prefetch.begin(), m_prefetch.begin() + static_cast<std::ptrdiff_t>(m_prefetch_next));
+		m_prefetch_next = 0;
 		for (auto const &key : m_prefetch_failed)
 			m_prefetch.push_back(key);
 		m_prefetch_failed.clear();
@@ -1636,11 +1653,17 @@ void editor_orthophoto::update(glm::dvec3 const &Camera)
 			m_camera_tile = centre;
 			m_focus = centre;
 		}
-		// the tiles of the area which failed, tried again once their time comes
+		// the tiles of the area which failed, tried again once their time comes; the ones fetched already go from the queue first, so it
+		// doesn't grow by each retry
 		bool again{false};
 		for (auto it = m_prefetch_retry.begin(); it != m_prefetch_retry.end(); ++it)
 			if (it->second.second <= now && m_prefetch_failed.erase(it->first) > 0)
 			{
+				if (m_prefetch_next > 0)
+				{
+					m_prefetch.erase(m_prefetch.begin(), m_prefetch.begin() + static_cast<std::ptrdiff_t>(m_prefetch_next));
+					m_prefetch_next = 0;
+				}
 				m_prefetch.push_back(it->first);
 				it->second.second = std::numeric_limits<double>::max();
 				again = true;
@@ -1804,27 +1827,33 @@ void editor_orthophoto::worker()
 			auto const ok{prefetch_tile(client, request, error, stopping)};
 			if (m_stop)
 				return;
-			if (!ok)
-				ErrorLog("Editor orthophoto: tile " + std::to_string(prefetch->second) + "_" + std::to_string(prefetch->first) + " of the download area failed: " + error);
-			std::lock_guard<std::mutex> lock(m_mutex);
-			if (prefetchgeneration == m_prefetch_generation)
+			// a tile failing again and again, offline say, is logged the first time: each retry logged, the log grew by the whole area
+			// every 5 min
+			bool again{false};
 			{
-				if (ok)
+				std::lock_guard<std::mutex> lock(m_mutex);
+				if (prefetchgeneration == m_prefetch_generation)
 				{
-					m_prefetch_cached.insert(*prefetch);
-					m_prefetch_retry.erase(*prefetch);
-				}
-				else
-				{
-					// tried again later and later, up to 5 min apart, never given up
-					m_prefetch_failed.insert(*prefetch);
-					auto &retry{m_prefetch_retry[*prefetch]};
-					++retry.first;
-					retry.second = steady_seconds() + photo_rules::retry_delay(retry.first);
-					if (error != "cancelled")
-						m_last_error = error;
+					if (ok)
+					{
+						m_prefetch_cached.insert(*prefetch);
+						m_prefetch_retry.erase(*prefetch);
+					}
+					else
+					{
+						// tried again later and later, up to 5 min apart, never given up
+						m_prefetch_failed.insert(*prefetch);
+						auto &retry{m_prefetch_retry[*prefetch]};
+						again = retry.first > 0;
+						++retry.first;
+						retry.second = steady_seconds() + photo_rules::retry_delay(retry.first);
+						if (error != "cancelled")
+							m_last_error = error;
+					}
 				}
 			}
+			if (false == ok && false == again)
+				ErrorLog("Editor orthophoto: tile " + std::to_string(prefetch->second) + "_" + std::to_string(prefetch->first) + " of the download area failed: " + error);
 			continue;
 		}
 
