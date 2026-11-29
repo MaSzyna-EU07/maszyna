@@ -665,7 +665,7 @@ read_result file_reader::run(model &Model) {
 		}
 	}
 	// the geometry kept in the store of the family goes back in its place in the streams
-	if (std::string error; false == insert_blocks(Model, m_options.blocks, error)) {
+	if (std::string error; false == insert_blocks(Model, m_options.blocks, error, m_options.verify_hash)) {
 		Model = model{};
 		return {false, error};
 	}

@@ -50,15 +50,24 @@ std::vector<std::byte> read_file(std::filesystem::path const &Path) {
 bool write_file(std::filesystem::path const &Path, std::span<std::byte const> Data) {
 	// next to it first, so a failed write leaves the file as it was
 	auto const temporary{std::filesystem::path{Path}.concat(".tmp")};
+	std::error_code error;
 	{
 		std::ofstream file{temporary, std::ios::binary};
 		file.write(reinterpret_cast<char const *>(Data.data()), static_cast<std::streamsize>(Data.size()));
-		if (false == file.good())
+		// closed before the check: what still sat in the buffer of the stream is written by the close
+		file.close();
+		if (file.fail()) {
+			std::filesystem::remove(temporary, error);
 			return false;
+		}
 	}
-	std::error_code error;
 	std::filesystem::rename(temporary, Path, error);
-	return false == bool(error);
+	if (error) {
+		std::error_code ignored;
+		std::filesystem::remove(temporary, ignored);
+		return false;
+	}
+	return true;
 }
 
 bool is_model(std::filesystem::directory_entry const &Entry) {
@@ -167,6 +176,29 @@ bool write_checked(folder_model const &Item, model const &Packed, geometry_store
 	return true;
 }
 
+// the store of the folder made of the blocks it has (when it has one which can be read) and the new ones
+bool write_bridge_store(std::filesystem::path const &Folder, std::vector<std::vector<std::byte>> const &Blocks, std::ostream &Log) {
+	auto all{Blocks};
+	std::error_code error;
+	if (auto const path{Folder / store_file_name}; std::filesystem::exists(path, error)) {
+		geometry_store old;
+		if (std::string reason; old.open(path, reason)) {
+			for (auto const &id : old.blocks()) {
+				if (std::vector<std::byte> block; old.block(id, block))
+					all.push_back(std::move(block));
+			}
+		}
+		else {
+			Log << std::format("the old store can't be read ({}), its blocks aren't kept\n", reason);
+		}
+	}
+	if (false == write_file(Folder / store_file_name, write_store(all))) {
+		Log << "can't write the store\n";
+		return false;
+	}
+	return true;
+}
+
 } // namespace
 
 pack_result pack_folder(std::filesystem::path const &Folder, std::size_t const MinBytes, std::ostream &Log) {
@@ -187,7 +219,11 @@ pack_result pack_folder(std::filesystem::path const &Folder, std::size_t const M
 		Log << std::format("the store made isn't valid: {}\n", reason);
 		return result;
 	}
-	// the models first, each checked against the store; the store replaces the old one once they all are written
+	// first a store with the blocks of the old one and the new ones together: while the models are written one by one, the folder
+	// holds models packed against either, and a write failing half way leaves them all loading
+	if (false == write_bridge_store(Folder, blocks, Log))
+		return result;
+	// then the models, each checked against the store; the store of the new blocks alone replaces the other once they all are
 	for (auto const &item : models) {
 		auto packed{item.loaded};
 		packed.geometry_references = references(packed, candidates, MinBytes);

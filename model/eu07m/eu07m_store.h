@@ -57,8 +57,9 @@ block_id block_hash(std::span<std::byte const> Block);
 // gives the block of a reference; false when there's none
 using block_source = std::function<bool(geometry_reference_record const &Reference, std::vector<std::byte> &Block)>;
 // the blocks of the references of the model put back in the places of their primitives in the streams, which the file has without
-// them. false with the reason when a block is missing or doesn't fit
-bool insert_blocks(model &Model, block_source const &Source, std::string &Error);
+// them. false with the reason when a block is missing or doesn't fit. Verify: the bytes of each block hashed again against the
+// reference (the tools); the game finds the block by the hash and checks its counts only
+bool insert_blocks(model &Model, block_source const &Source, std::string &Error, bool Verify = true);
 // the streams of the model without the ranges of the primitives it refers to, as the file keeps them
 model remove_referenced(model const &Model);
 

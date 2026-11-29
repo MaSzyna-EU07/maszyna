@@ -152,6 +152,7 @@ TEST_CASE("gref: a block which isn't the one referred to is refused") {
 	REQUIRE(store.open(eu07m::write_store({block}), error));
 	eu07m::model read;
 	eu07m::read_options options;
+	options.verify_hash = true; // the game finds a block by its hash and checks its counts, the tools hash its bytes again
 	options.blocks = [&store, &block](eu07m::geometry_reference_record const &, std::vector<std::byte> &Out) { return store.block(eu07m::block_hash(block), Out); };
 	CHECK_FALSE(eu07m::read(file, read, options).ok);
 }
