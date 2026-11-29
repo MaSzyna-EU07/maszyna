@@ -202,6 +202,8 @@ class editor_orthophoto
 		bool hires{false};
 		std::string service;
 		std::string layers;
+
+		bool operator==(source const &) const = default;
 	};
 
 	struct job
