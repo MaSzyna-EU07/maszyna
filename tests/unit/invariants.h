@@ -12,8 +12,8 @@ namespace test {
 // what the rules over time need of the step before
 struct snapshot {
 	double time;
-	double V;
-	double DistCounter;
+	double v;
+	double distCounter;
 };
 
 // a rule of physics or of the vehicle's circuits, which holds for every vehicle after every step, whatever

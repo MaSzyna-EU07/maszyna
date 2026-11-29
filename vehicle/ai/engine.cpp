@@ -437,7 +437,7 @@ TController::PrepareDirection() {
         }
         else {
             // ustalenie kierunku, gdy jedzie
-            iDirection = occupied->V >= 0 ? 1 : // jazda w kierunku sprzęgu 0
+            iDirection = occupied->V() >= 0 ? 1 : // jazda w kierunku sprzęgu 0
 			                                  -1; // jazda w kierunku sprzęgu 1
         }
     }

@@ -149,7 +149,7 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 	}
 
 	Vel = abs(VelInitial);
-	V = VelInitial / 3.6;
+	travelSpeed = VelInitial / 3.6;
 
 	RunningShape.Len = 1.0;
 
@@ -182,7 +182,7 @@ void physics::Vehicle::change_train_velocity(double const Change)
 				continue;
 			}
 			auto const otherdirection{direction * DirPatch(end, coupler.ConnectedEnd())};
-			other->V += Change * otherdirection;
+			other->travelSpeed += Change * otherdirection;
 			train.emplace_back(other, otherdirection);
 		}
 	}
@@ -217,56 +217,56 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 	}
 
 	if (CategoryFlag == 4)
-		OffsetTrackV = TotalMass / (Dim.L * Dim.W * 1000.0);
+		offsetTrackV = TotalMass / (Dim.L * Dim.W * 1000.0);
 	else if (TestFlag(CategoryFlag, 1) && TestFlag(RunningTrack.CategoryFlag, 1) && DamageFlag.HasAll(VehicleDamage::derailed))
 	{
-		OffsetTrackV = -0.2;
-		OffsetTrackH = Sign(RunningShape.R) * 0.2;
+		offsetTrackV = -0.2;
+		offsetTrackH = Sign(RunningShape.R) * 0.2;
 	}
 
 	// TODO: investigate, seems supplied NewRot is always 0 although the code here suggests some actual values are expected
-	Loc = NewLoc;
+	location = NewLoc;
 	Rot = NewRot;
 
 	if (dL == 0) // oblicz przesuniecie}
 	{
-		auto const AccSprev{AccS};
+		auto const AccSprev{accS};
 		// przyspieszenie styczne
-		AccS = std::lerp(AccSprev, FTotal / TotalMass, 0.5);
+		accS = std::lerp(AccSprev, FTotal / TotalMass, 0.5);
 		// std::clamp( dt * 3.0, 0.0, 1.0 ) ); // prawo Newtona ale z wygladzaniem (średnia z poprzednim)
 
 		// a vehicle derailed by the physical criteria slides on with the friction of ComputeTotalForce(), and so does one
 		// derailed the legacy way with physics.collisions new
 		if (DamageFlag.HasAll(VehicleDamage::derailed) && Derailed == derailment::outcome::none && false == legacy_derailed_slides(*this))
-			AccS = -Sign(V) * g * 1; // random(0.0, 0.1)
+			accS = -Sign(travelSpeed) * g * 1; // random(0.0, 0.1)
 		// stuck in the ballast: the friction holds a derailed vehicle once it stopped, until the forces on it are larger
-		auto const stuck{(Derailed != derailment::outcome::none || legacy_derailed_slides(*this)) && V == 0.0 && std::abs(FTrain) <= std::abs(FStand)};
+		auto const stuck{(Derailed != derailment::outcome::none || legacy_derailed_slides(*this)) && travelSpeed == 0.0 && std::abs(FTrain) <= std::abs(FStand)};
 		if (stuck)
-			AccS = 0.0;
+			accS = 0.0;
 
 		// przyspieszenie normalne
 		if (abs(Shape.R) > 0.01)
-			AccN = square(V) / Shape.R + g * Shape.dHrail / TrackW; // Q: zamieniam SQR() na sqr()
+			accN = square(travelSpeed) / Shape.R + g * Shape.dHrail / TrackW; // Q: zamieniam SQR() na sqr()
 		else
-			AccN = g * Shape.dHrail / TrackW;
+			accN = g * Shape.dHrail / TrackW;
 
 		// velocity change
-		auto const Vprev{V};
-		V += (3.0 * AccS - AccSprev) * dt / 2.0; // przyrost predkosci
+		auto const Vprev{travelSpeed};
+		travelSpeed += (3.0 * accS - AccSprev) * dt / 2.0; // przyrost predkosci
 		if (stuck)
-			V = 0.0;
-		if (V * Vprev <= 0 && std::abs(FStand) > std::abs(FTrain))
+			travelSpeed = 0.0;
+		if (travelSpeed * Vprev <= 0 && std::abs(FStand) > std::abs(FTrain))
 		{
 			// tlumienie predkosci przy hamowaniu
 			// zahamowany
-			V = 0;
+			travelSpeed = 0;
 		}
 
 		// tangential acceleration, from velocity change
-		AccSVBased = std::lerp(AccSVBased, (V - Vprev) / dt, std::clamp(dt * 3.0, 0.0, 1.0));
+		AccSVBased = std::lerp(AccSVBased, (travelSpeed - Vprev) / dt, std::clamp(dt * 3.0, 0.0, 1.0));
 
 		// vertical acceleration
-		AccVert = std::abs(AccVert) < 0.01 ? 0.0 : AccVert * 0.5;
+		accVert = std::abs(accVert) < 0.01 ? 0.0 : accVert * 0.5;
 		// szarpanie
 		/*
 		#ifdef EU07_USE_FUZZYLOGIC
@@ -279,7 +279,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		            AccV = AccV / 2.0;
 
 		        if (AccV > 1.0)
-		            AccN += (7.0 - Random(5)) * (100.0 + Track.DamageFlag / 2.0) * AccV / 2000.0;
+		            accN += (7.0 - Random(5)) * (100.0 + Track.DamageFlag / 2.0) * AccV / 2000.0;
 		*/
 		// wykolejanie na luku oraz z braku szyn
 		if (TestFlag(CategoryFlag, 1))
@@ -288,7 +288,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 				Derail(END_OF_TRACK);
 			// too fast in a curve: the legacy draw in every step (physics.derailment old), or the physical criteria
 			// once the step's distance is known, below
-			if ((Global.derailment == global_settings::derailment_model::old || Global.derailment == global_settings::derailment_model::monitor) && FuzzyLogic(AccN / g * (1.0 + 0.1 * (Track.DamageFlag & dtrack_freerail)), TrackW / Dim.H, 1))
+			if ((Global.derailment == global_settings::derailment_model::old || Global.derailment == global_settings::derailment_model::monitor) && FuzzyLogic(accN / g * (1.0 + 0.1 * (Track.DamageFlag & dtrack_freerail)), TrackW / Dim.H, 1))
 				Derail(TOO_HIGH_SPEED);
 			// wykolejanie na poszerzeniu toru
 			if (FuzzyLogic(abs(Track.Width - TrackW), TrackW / 10.0, 1))
@@ -300,13 +300,13 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 
 		// dL:=(V+AccS*dt/2)*dt;
 		// przyrost dlugosci czyli przesuniecie
-		dL = (3.0 * V - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha}
+		dL = (3.0 * travelSpeed - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha}
 		if (Global.derailment == global_settings::derailment_model::physical || Global.derailment == global_settings::derailment_model::monitor)
 		{
 			// over the distance of this step and of the simpler ones of the frame before it
-			check_derailment(Shape, Track, derailment_distance + std::abs(dL));
+			check_derailment(Shape, Track, derailmentDistance + std::abs(dL));
 		}
-		derailment_distance = 0.0;
+		derailmentDistance = 0.0;
 		// ale jesli jest kolizja (zas. zach. pedu) to...}
 		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
@@ -318,7 +318,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 	auto const d{(EngineType == TEngineType::WheelsDriven ? dL * CabActive : // na chwile dla testu
 	                                                        dL)};
 
-	DistCounter += fabs(dL) / 1000.0;
+	distCounter += fabs(dL) / 1000.0;
 	Odometer.run(dL);
 	dL = 0;
 
@@ -339,52 +339,52 @@ double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Sh
 {
 	// physics::Vehicle::FastComputeMovement(dt, Shape, Track, NewLoc, NewRot);
 
-	Loc = NewLoc;
+	location = NewLoc;
 	Rot = NewRot;
 
 	if (dL == 0) // oblicz przesuniecie
 	{
-		auto const AccSprev{AccS};
+		auto const AccSprev{accS};
 		// przyspieszenie styczne
-		AccS = std::lerp(AccSprev, FTotal / TotalMass, 0.5);
+		accS = std::lerp(AccSprev, FTotal / TotalMass, 0.5);
 		// std::clamp( dt * 3.0, 0.0, 1.0 ) ); // prawo Newtona ale z wygladzaniem (średnia z poprzednim)
 
 		if (DamageFlag.HasAll(VehicleDamage::derailed) && Derailed == derailment::outcome::none && false == legacy_derailed_slides(*this))
-			AccS = -Sign(V) * g * 1; // * random(0.0, 0.1)
-		auto const stuck{(Derailed != derailment::outcome::none || legacy_derailed_slides(*this)) && V == 0.0 && std::abs(FTrain) <= std::abs(FStand)};
+			accS = -Sign(travelSpeed) * g * 1; // * random(0.0, 0.1)
+		auto const stuck{(Derailed != derailment::outcome::none || legacy_derailed_slides(*this)) && travelSpeed == 0.0 && std::abs(FTrain) <= std::abs(FStand)};
 		if (stuck)
-			AccS = 0.0;
+			accS = 0.0;
 
 		// simple mode skips calculation of normal acceleration
 
 		// velocity change
-		auto const Vprev{V};
-		V += (3.0 * AccS - AccSprev) * dt / 2.0; // przyrost predkosci
+		auto const Vprev{travelSpeed};
+		travelSpeed += (3.0 * accS - AccSprev) * dt / 2.0; // przyrost predkosci
 		if (stuck)
-			V = 0.0;
-		if (V * Vprev <= 0 && std::abs(FStand) > std::abs(FTrain))
+			travelSpeed = 0.0;
+		if (travelSpeed * Vprev <= 0 && std::abs(FStand) > std::abs(FTrain))
 		{
 			// tlumienie predkosci przy hamowaniu
 			// zahamowany
-			V = 0;
+			travelSpeed = 0;
 		}
 
 		// simple mode skips calculation of tangential acceleration
 
 		// simple mode skips calculation of vertical acceleration
-		AccVert = 0.0;
+		accVert = 0.0;
 
 		// a vehicle derailed by the physical criteria slides on with the friction of ComputeTotalForce(), and so does one
 		// derailed the legacy way with physics.collisions new
 		if (true == DamageFlag.HasAll(VehicleDamage::derailed) && Derailed == derailment::outcome::none && false == legacy_derailed_slides(*this) && Vel < 1.0)
 		{
-			V = 0.0;
-			AccS = 0.0;
+			travelSpeed = 0.0;
+			accS = 0.0;
 		}
 
-		dL = (3.0 * V - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha
+		dL = (3.0 * travelSpeed - Vprev) * dt / 2.0; // metoda Adamsa-Bashfortha
 		// the criteria of derailment go by the distance, checked in the full step which ends the frame
-		derailment_distance += std::abs(dL);
+		derailmentDistance += std::abs(dL);
 		// ale jesli jest kolizja (zas. zach. pedu) to...
 		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
@@ -395,7 +395,7 @@ double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Sh
 	auto const d{(EngineType == TEngineType::WheelsDriven ? dL * CabActive : // na chwile dla testu
 	                                                        dL)};
 
-	DistCounter += fabs(dL) / 1000.0;
+	distCounter += fabs(dL) / 1000.0;
 	Odometer.run(dL);
 	dL = 0;
 
@@ -534,7 +534,7 @@ bool physics::Vehicle::AddPulseForce(int Multipler)
 		DirActive = CabActive;
 		DirAbsolute = DirActive * CabActive;
 		if (Vel > 0)
-			PulseForce = std::min(1000.0 * Power / (abs(V) + 0.1), Ftmax);
+			PulseForce = std::min(1000.0 * Power / (abs(travelSpeed) + 0.1), Ftmax);
 		else
 			PulseForce = Ftmax;
 		if (PulseForceCount > 1000.0)
@@ -707,13 +707,13 @@ void physics::Vehicle::ComputeConstans(void)
 		//       if (Ft * Ft < 1)
 		//         HideModifier = HideModifier - 3;
 	}
-	Ff = TotalMassxg * (BearingF + RollF * V * V / 10.0) / 1000.0;
+	Ff = TotalMassxg * (BearingF + RollF * travelSpeed * travelSpeed / 10.0) / 1000.0;
 	// dorobic liczenie temperatury lozyska!
 	FrictConst1 = TotalMassxg * RollF / 10000.0;
 	// drag calculation
 	{
 		// NOTE: draft effect of previous vehicle is simplified and doesn't have much to do with reality
-		auto const *previousvehicle{Couplers[V >= 0.0 ? VehicleEnd::front : VehicleEnd::rear].Connected};
+		auto const *previousvehicle{Couplers[travelSpeed >= 0.0 ? VehicleEnd::front : VehicleEnd::rear].Connected};
 		auto dragarea{Dim.W * Dim.H};
 		if (previousvehicle)
 		{
@@ -776,7 +776,7 @@ void physics::Vehicle::ComputeMass()
 void physics::Vehicle::ComputeTotalForce(double dt)
 {
 
-	Vel = std::abs(V) * 3.6; // prędkość w km/h
+	Vel = std::abs(travelSpeed) * 3.6; // prędkość w km/h
 
 	// McZapkie-031103: sprawdzanie czy warto liczyc fizyke i inne updaty
 	// ABu 300105: cos tu mieszalem , dziala teraz troche lepiej, wiec zostawiam
@@ -855,51 +855,51 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 
 	Fb = BrakeForce(RunningTrack);
 	// poslizg
-	auto Fwheels{FTrain - Fb * Sign(V)};
+	auto Fwheels{FTrain - Fb * Sign(travelSpeed)};
 	if (Vel > 0.1 // crude trap, to prevent braked stationary vehicles from passing fb > mass * adhesive test
 	    && std::abs(Fwheels) > TotalMassxg * Adhesive(RunningTrack.friction))
 	{
 		SlippingWheels = true;
 	}
 	if (true == SlippingWheels && Vel < 0.1 // the same crude trap: (nearly) stopped vehicle...
-	    && std::abs(nrot * M_PI * WheelDiameter - V) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
+	    && std::abs(nrot * M_PI * WheelDiameter - travelSpeed) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
 	{
 		// locked wheels never pass the rotation speed test below once the vehicle stops, and a skidding vehicle
 		// keeps its braking force capped by the sliding adhesion, so the rest of the consist could push it around
 		SlippingWheels = false;
-		nrot = V / M_PI / WheelDiameter;
+		nrot = travelSpeed / M_PI / WheelDiameter;
 	}
 	double temp_nrot = nrot;
 	if (true == SlippingWheels)
 	{
 
-		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrot * M_PI * WheelDiameter - V) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrot);
-		if (Sign(nrot * M_PI * WheelDiameter - V) * Sign(temp_nrot * M_PI * WheelDiameter - V) < 0)
+		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrot * M_PI * WheelDiameter - travelSpeed) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrot);
+		if (Sign(nrot * M_PI * WheelDiameter - travelSpeed) * Sign(temp_nrot * M_PI * WheelDiameter - travelSpeed) < 0)
 		{
 			SlippingWheels = false;
-			temp_nrot = V / M_PI / WheelDiameter;
+			temp_nrot = travelSpeed / M_PI / WheelDiameter;
 		}
 	}
 	if (true == SlippingWheels)
 	{
-		Fwheels = Sign(temp_nrot * M_PI * WheelDiameter - V) * TotalMassxg * Adhesive(RunningTrack.friction);
-		if (Fwheels * Sign(V) > 0)
+		Fwheels = Sign(temp_nrot * M_PI * WheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
+		if (Fwheels * Sign(travelSpeed) > 0)
 		{
-			FTrain = Fwheels + Fb * Sign(V);
+			FTrain = Fwheels + Fb * Sign(travelSpeed);
 		}
-		else if (FTrain * Sign(V) > 0)
+		else if (FTrain * Sign(travelSpeed) > 0)
 		{
-			Fb = FTrain * Sign(V) - Fwheels * Sign(V);
+			Fb = FTrain * Sign(travelSpeed) - Fwheels * Sign(travelSpeed);
 		}
 		else
 		{
-			double factor = FTrain - Fb * Sign(V) != 0 ? Fwheels / (FTrain - Fb * Sign(V)) : 1.0;
+			double factor = FTrain - Fb * Sign(travelSpeed) != 0 ? Fwheels / (FTrain - Fb * Sign(travelSpeed)) : 1.0;
 			Fb *= factor;
 			FTrain *= factor;
 		}
 		if (std::abs(nrot) < 0.1)
 		{
-			WheelFlat = sqrt(square(WheelFlat) + abs(Fwheels) / NAxles * Vel * 0.000002);
+			wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / NAxles * Vel * 0.000002);
 		}
 
 		nrot = temp_nrot;
@@ -935,7 +935,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	FTrain /= FT_factor;
 	FTrain += TotalMassxg * RunningShape.dHtrack;
 	//! niejawne przypisanie zmiennej!
-	FTotal = FTrain - Sign(V) * FStand;
+	FTotal = FTrain - Sign(travelSpeed) * FStand;
 }
 
 double physics::Vehicle::BrakeForceR(double ratio, double velocity) const
@@ -1058,10 +1058,10 @@ double physics::Vehicle::FrictionForce() const
 {
 	double FF = 0;
 	// ABu 240205: chyba juz ekstremalnie zoptymalizowana funkcja liczaca sily tarcia
-	if (abs(V) > 0.01)
-		FF = FrictConst1 * V * V + FrictConst2d;
+	if (abs(travelSpeed) > 0.01)
+		FF = FrictConst1 * travelSpeed * travelSpeed + FrictConst2d;
 	else
-		FF = FrictConst1 * V * V + FrictConst2s;
+		FF = FrictConst1 * travelSpeed * travelSpeed + FrictConst2s;
 	return FF;
 }
 
@@ -1112,7 +1112,7 @@ double physics::Vehicle::Adhesive(double staticfriction) const
 	*/
 	// wersja3 by youBy - uwzględnia naturalne mikropoślizgi i wpływ piasecznicy, usuwa losowość z pojazdu
 	double Vwheels = nrot * M_PI * WheelDiameter; // predkosc liniowa koła wynikająca z obrotowej
-	double deltaV = V - Vwheels; // poślizg - różnica prędkości w punkcie styku koła i szyny
+	double deltaV = travelSpeed - Vwheels; // poślizg - różnica prędkości w punkcie styku koła i szyny
 	deltaV = std::max(0.0, std::abs(deltaV) - 0.25); // mikropoślizgi do ok. 0,25 m/s nie zrywają przyczepności
 	Vwheels = std::abs(Vwheels);
 	adhesion = staticfriction * (28 + Vwheels) / (14 + Vwheels) * ((SandDose ? sandfactor : 1) - (1 - adh_factor) * (deltaV / (deltaV + slipfactor)));
@@ -1128,7 +1128,7 @@ double physics::Vehicle::ComputeRotatingWheel(double WForce, double dt, double n
 {
 	double newn = 0;
 	double eps = 0;
-	if (n == 0 && WForce * Sign(V) < 0)
+	if (n == 0 && WForce * Sign(travelSpeed) < 0)
 		newn = 0;
 	else
 	{
@@ -1149,9 +1149,9 @@ bool physics::Vehicle::ChangeOffsetH(double DeltaOffset)
 	bool COH = false;
 	if (TestFlag(CategoryFlag, 2) && TestFlag(RunningTrack.CategoryFlag, 2))
 	{
-		OffsetTrackH = OffsetTrackH + DeltaOffset;
+		offsetTrackH = offsetTrackH + DeltaOffset;
 		//     if (abs(OffsetTrackH) > (RunningTrack.Width / 1.95 - TrackW / 2.0))
-		if (abs(OffsetTrackH) > 0.5 * (RunningTrack.Width - Dim.W) - 0.05) // Ra: może pół pojazdu od brzegu?
+		if (abs(offsetTrackH) > 0.5 * (RunningTrack.Width - Dim.W) - 0.05) // Ra: może pół pojazdu od brzegu?
 			COH = false; // kola na granicy drogi
 		else
 			COH = true;
@@ -1184,7 +1184,7 @@ std::string physics::Vehicle::EngineDescription(int what) const
 				else
 					outstr = "Load shifted";
 			}
-			if (WheelFlat > 5.0 || DamageFlag.HasAll(VehicleDamage::wheelWear))
+			if (wheelFlat > 5.0 || DamageFlag.HasAll(VehicleDamage::wheelWear))
 			{
 				outstr = "Wheel wear";
 			}
@@ -1232,7 +1232,7 @@ std::string physics::Vehicle::EngineDescription(int what) const
 // *************************************************************************************************
 bool physics::Vehicle::accelerating() const
 {
-	if (std::abs(AccS) <= 0.0001)
+	if (std::abs(accS) <= 0.0001)
 		return false;
 	// standing still and held by the brakes and the resistance, against the slope and the couplers: the test ComputeMovement()
 	// sets the speed to zero by. the forces are of the last ComputeTotalForce(), the ones the movement went by. a vehicle whose

@@ -350,7 +350,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                     pVehicle->asName, TrainParams.TrainName, simulation::Time.data().wHour, simulation::Time.data().wMinute, asNextStop)); // informacja
 #endif
                 // przy jakim dystansie (stanie licznika) ma przesunąć na następny postój
-                fLastStopExpDist = occupied->DistCounter + 0.250 + 0.001 * fLength;
+                fLastStopExpDist = occupied->DistCounter() + 0.250 + 0.001 * fLength;
                 TrainParams.UpdateMTable( simulation::Time, asNextStop );
                 record_station( Point, blackbox::station_kinds::passed );
                 UpdateDelayFlag();
@@ -517,7 +517,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                         IsAtPassengerStop = false;
                         record_station( Point, blackbox::station_kinds::ready );
                         // przy jakim dystansie (stanie licznika) ma przesunąć na następny postój
-                        fLastStopExpDist = occupied->DistCounter + 0.050 + 0.001 * fLength;
+                        fLastStopExpDist = occupied->DistCounter() + 0.050 + 0.001 * fLength;
                         TrainParams.StationIndexInc(); // przejście do następnej
                         asNextStop = TrainParams.NextStop(); // pobranie kolejnego miejsca zatrzymania
 #if LOGSTOPS

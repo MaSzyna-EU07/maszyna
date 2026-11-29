@@ -334,7 +334,7 @@ TController::Update( double const Timedelta ) {
     if( occupied->Vel > 1.0 ) {
         // przy prowadzeniu samochodu trzeba każdą oś odsuwać oddzielnie, inaczej kicha wychodzi
         if (occupied->CategoryFlag & 2) // jeśli samochód
-            // if (fabs(occupied->OffsetTrackH)<occupied->Dim.W) //Ra: szerokość drogi tu powinna być?
+            // if (fabs(occupied->OffsetTrackH())<occupied->Dim.W) //Ra: szerokość drogi tu powinna być?
             if (!occupied->ChangeOffsetH(-0.01 * occupied->Vel * dt)) // ruch w poprzek drogi
                 occupied->ChangeOffsetH(0.01 * occupied->Vel * dt); // Ra: co to miało być, to nie wiem
     }
@@ -578,7 +578,7 @@ bool TController::has_diesel_engine() const {
     return mvControlling->EngineType == TEngineType::DieselElectric || mvControlling->EngineType == TEngineType::DieselEngine; }
 
 double TController::DirectionalVel() const {
-    return occupied->Vel * sign( iDirection * occupied->V ); }
+    return occupied->Vel * sign( iDirection * occupied->V() ); }
 
 std::vector<std::string_view> DrivingFlags::ActiveNames() const {
     std::vector<std::pair<bool, std::string_view>> const flags {

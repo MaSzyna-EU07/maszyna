@@ -622,7 +622,8 @@ class Vehicle
   public:
 	std::string chkPath;
 	bool reload_FIZ();
-	double dMoveLen = 0.0;
+	double const &MoveLength() const { return moveLength; }
+	void SetMoveLength(double const Value) { moveLength = Value; }
 	/*---opis lokomotywy, wagonu itp*/
 	/*--opis serii--*/
 	int CategoryFlag = 1; /*1 - pociag, 2 - samochod, 4 - statek, 8 - samolot*/
@@ -897,14 +898,16 @@ class Vehicle
 	double SpeedCtrlValue = 0; /*wybrana predkosc jazdy na tempomacie*/
 	/*--sekcja zmiennych*/
 	/*--opis konkretnego egzemplarza taboru*/
-	TLocation Loc{0.0, 0.0, 0.0}; // pozycja pojazdów do wyznaczenia odległości pomiędzy sprzęgami
+	TLocation const &Loc() const { return location; } // pozycja pojazdów do wyznaczenia odległości pomiędzy sprzęgami
+	void SetLoc(TLocation const Value) { location = Value; }
 	TRotation Rot{0.0, 0.0, 0.0};
 	glm::vec3 Front{};
 	std::string Name; /*nazwa wlasna*/
 	ByEnd<TCoupling> Couplers; // urzadzenia zderzno-sprzegowe, polaczenia miedzy wagonami
 	// the physical coupler model covers the vehicle: it's in the player's train or in one the player's train closes in on
 	// (vehicle_table::update_coupler_physics()); with couplerphysics all in eu07.ini every vehicle is covered
-	bool CouplerPhysics{false};
+	bool const &CouplerPhysics() const { return couplerPhysics; }
+	void SetCouplerPhysics(bool const Value) { couplerPhysics = Value; }
 	ByEnd<neighbour_data> Neighbours; // potential collision sources
 	// something out of the ordinary happened (the line breaker knocked out, a derailment), for the sounds to follow up
 	bool EventFlag() const { return eventFlag; }
@@ -914,26 +917,41 @@ class Vehicle
 	int SoundFlag() const { return soundFlag; }
 	void ClearSoundFlags() { soundFlag = 0; }
 	int AIFlag{0}; // HACK: events of interest for consist owner
-	double DistCounter = 0.0; /*! licznik kilometrow */
+	double const &DistCounter() const { return distCounter; } /*! licznik kilometrow */
+	void SetDistCounter(double const Value) { distCounter = Value; }
 	// the criteria of derailment (physics.derailment new), and the distance travelled since they were checked [m]
 	derailment::monitor derailment_monitor;
-	double derailment_distance = 0.0;
+	double const &DerailmentDistance() const { return derailmentDistance; }
+	void SetDerailmentDistance(double const Value) { derailmentDistance = Value; }
 	// physics.derailment monitor: the name of the track the criteria were last reported on (one report on a track), and
 	// how many reports there were
 	std::optional<std::string const *> derailment_reported;
 	int derailment_reports = 0;
 	odometer::reading Odometer; // total distance run, kept between the sessions (eu07/maszyna#72)
 	std::pair<double, double> EnergyMeter; // energy <drawn, returned> from grid [kWh]
-	double V = 0.0; // predkosc w [m/s] względem sprzęgów (dodania gdy jedzie w stronę 0)
+	double const &V() const { return travelSpeed; } // predkosc w [m/s] względem sprzęgów (dodania gdy jedzie w stronę 0)
+	void SetV(double const Value) { travelSpeed = Value; }
 	double Vel = 0.0; // moduł prędkości w [km/h], używany przez AI
-	double AccS = 0.0; // efektywne przyspieszenie styczne w [m/s^2] (wszystkie siły)
+	double const &AccS() const { return accS; } // efektywne przyspieszenie styczne w [m/s^2] (wszystkie siły)
+	void SetAccS(double const Value) { accS = Value; }
 	double AccSVBased{}; // tangential acceleration calculated from velocity change
-	double AccN = 0.0; // przyspieszenie normalne w [m/s^2]
-	double AccVert = 0.0; // vertical acceleration
+	double const &AccN() const { return accN; } // przyspieszenie normalne w [m/s^2]
+	void SetAccN(double const Value) { accN = Value; }
+	double const &AccVert() const { return accVert; } // vertical acceleration
+	void SetAccVert(double const Value) { accVert = Value; }
+	// a jolt of the track under the vehicle: up and down, or along and across (a switch)
+	void ShakeVertically(double const Acceleration) { accVert += Acceleration; }
+	void ShakeHorizontally(double const Acceleration)
+	{
+		accS += Acceleration;
+		accN += Acceleration;
+	}
 	double nrot = 0.0; // predkosc obrotowa kol (obrotow na sekunde)
 	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
-	double WheelFlat = 0.0;
-	bool TruckHunting{true}; // enable/disable truck hunting calculation
+	double const &WheelFlat() const { return wheelFlat; }
+	void SetWheelFlat(double const Value) { wheelFlat = Value; }
+	bool const &TruckHunting() const { return truckHunting; } // enable/disable truck hunting calculation
+	void SetTruckHunting(bool const Value) { truckHunting = Value; }
 	/*! rotacja kol [obr/s]*/
 	double EnginePower = 0.0; /*! chwilowa moc silnikow*/
 	double dL = 0.0;
@@ -973,7 +991,8 @@ class Vehicle
 	bool TUHEX_ResChange = false; /*czy zmiana rezystancji hamowania ED - odwzbudzanie*/
 	bool TUHEX_Active = false; /*czy hamowanie ED wywołane z zewnątrz*/
 	//                NapUdWsp: integer;
-	double ActFlowSpeed = 0.0; /*szybkosc stabilizatora*/
+	double const &ActFlowSpeed() const { return actFlowSpeed; } /*szybkosc stabilizatora*/
+	void SetActFlowSpeed(double const Value) { actFlowSpeed = Value; }
 
 	DamageSet DamageFlag; // the damage of the vehicle
 	EquipmentFaultSet equipmentFaults; // the faults of the equipment set on the vehicle (SetEquipmentFaults())
@@ -986,8 +1005,10 @@ class Vehicle
 
 	TTrackShape RunningShape; /*geometria toru po ktorym jedzie pojazd*/
 	TTrackParam RunningTrack; /*parametry toru po ktorym jedzie pojazd*/
-	double OffsetTrackH = 0.0;
-	double OffsetTrackV = 0.0; /*przesuniecie poz. i pion. w/m osi toru*/
+	double const &OffsetTrackH() const { return offsetTrackH; }
+	void SetOffsetTrackH(double const Value) { offsetTrackH = Value; }
+	double const &OffsetTrackV() const { return offsetTrackV; } /*przesuniecie poz. i pion. w/m osi toru*/
+	void SetOffsetTrackV(double const Value) { offsetTrackV = Value; }
 
 	/*-zmienne dla lokomotyw*/
 	bool ReleaserEnabledOnlyAtNoPowerPos{false};
@@ -1013,12 +1034,14 @@ class Vehicle
 	} // czy aktualna kabina jest na pewno tą, z której można sterować
 	bool AutomaticCabActivation = true; // czy zmostkowany rozrzad przelacza sie sam przy zmianie kabiny
 	int InactiveCabFlag = 0; // co sie dzieje przy dezaktywacji kabiny
-	bool InactiveCabPantsCheck = false; // niech DynamicObject sprawdzi pantografy
+	bool const &InactiveCabPantsCheck() const { return inactiveCabPantsCheck; } // niech DynamicObject sprawdzi pantografy
+	void SetInactiveCabPantsCheck(bool const Value) { inactiveCabPantsCheck = Value; }
 	double LastSwitchingTime = 0.0; /*czas ostatniego przelaczania czegos*/
 	int const &WarningSignal() const { return warningSignal; } // 0: nie trabi, 1,2,4: trabi
 	void SetWarningSignal(int const Value) { warningSignal = Value; }
 	bool DepartureSignal = false; /*sygnal odjazdu*/
-	bool InsideConsist = false;
+	bool const &InsideConsist() const { return insideConsist; }
+	void SetInsideConsist(bool const Value) { insideConsist = Value; }
 	/*-zmienne dla lokomotywy elektrycznej*/
 	TTractionParam RunningTraction; /*parametry sieci trakcyjnej najblizej lokomotywy*/
 	double enrot = 0.0; // ilosc obrotow silnika
@@ -1055,7 +1078,8 @@ class Vehicle
 
 	/*- zmienne dla lokomotyw z silnikami indukcyjnymi -*/
 	double eimic = 0; /*aktualna pozycja zintegrowanego sterowania jazda i hamowaniem*/
-	double eimic_analog = 0; /*pozycja zadajnika analogowa*/
+	double const &EimicAnalog() const { return eimicAnalog; } /*pozycja zadajnika analogowa*/
+	void SetEimicAnalog(double const Value) { eimicAnalog = Value; }
 	double eimic_real = 0; /*faktycznie uzywana pozycja zintegrowanego sterowania jazda i hamowaniem*/
 	double eimic_step_progress{0.0}; // the part of the next UniCtrlValStep the controller has covered so far
 	double eim_localbrake = 0; /*nastawa hamowania dodatkowego pneumatycznego lokomotywy*/
@@ -1817,6 +1841,23 @@ class Vehicle
 
   private:
 	// the switches and the controllers the cab, the AI and the scenery change only through the operations above
+	double travelSpeed = 0.0;
+	TLocation location{0.0, 0.0, 0.0};
+	double offsetTrackH = 0.0;
+	double offsetTrackV = 0.0;
+	double accS = 0.0;
+	double accN = 0.0;
+	double accVert = 0.0;
+	double distCounter = 0.0;
+	double moveLength = 0.0;
+	double wheelFlat = 0.0;
+	bool truckHunting{true};
+	double derailmentDistance = 0.0;
+	bool insideConsist = false;
+	bool couplerPhysics{false};
+	bool inactiveCabPantsCheck = false;
+	double eimicAnalog = 0;
+	double actFlowSpeed = 0.0;
 	float maxLoad = 0.f;
 	bool eventFlag = false;
 	int soundFlag = 0;

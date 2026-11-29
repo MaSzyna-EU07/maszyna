@@ -276,7 +276,7 @@ bool physics::Vehicle::RadiostopSwitch(bool Switch)
 		}
 		else
 		{
-			if (Switch == false && std::abs(V) < 0.1)
+			if (Switch == false && std::abs(travelSpeed) < 0.1)
 			{
 				// odblokowanie hamulca bezpieczenistwa tylko po zatrzymaniu
 				radioStopFlag = Switch;

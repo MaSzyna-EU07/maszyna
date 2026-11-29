@@ -420,14 +420,14 @@ TEST_CASE("derail motion: the vehicle leaves the track with physics.derailment n
 		CHECK(eu07vehicle->DerailCause == dm::cause::overturned);
 		CHECK(eu07vehicle->DerailAcceleration > eu07_tipping);
 		CHECK(eu07vehicle->leaves_track());
-		eu07vehicle->OffTrack.begin(leaving(eu07vehicle->V, eu07vehicle->DerailCause, 1, eu07vehicle->DerailAcceleration), eu07(), ballast);
+		eu07vehicle->OffTrack.begin(leaving(eu07vehicle->V(), eu07vehicle->DerailCause, 1, eu07vehicle->DerailAcceleration), eu07(), ballast);
 		CHECK_FALSE(eu07vehicle->leaves_track());
 		// tipping over on its outer wheels it hardly slows down
-		auto const start{eu07vehicle->V};
+		auto const start{eu07vehicle->V()};
 		for (int step = 0; step < 20; ++step) {
 			eu07vehicle.step(curve);
 		}
-		auto const deceleration{(start - eu07vehicle->V) / 0.2};
+		auto const deceleration{(start - eu07vehicle->V()) / 0.2};
 		CHECK(deceleration == doctest::Approx(dm::guided_friction * dr::gravity * 80.0 / 96.0).epsilon(0.1));
 		// back on the rails, not off the track any more, and what derailed it forgotten
 		eu07vehicle->repair_damage();
@@ -478,7 +478,7 @@ TEST_CASE("derail motion: with physics.derailment monitor and old the vehicle st
 		CHECK_FALSE(fast->leaves_track());
 		CHECK_FALSE(fast->OffTrack.active());
 		// stopped dead by the legacy model
-		CHECK(fast->V == doctest::Approx(0.0).epsilon(0.01));
+		CHECK(fast->V() == doctest::Approx(0.0).epsilon(0.01));
 		vehicle ending{definition::fiz("4e_v1/4e"), 40.0};
 		ending.damage_track(dtrack_norail);
 		ending.step();

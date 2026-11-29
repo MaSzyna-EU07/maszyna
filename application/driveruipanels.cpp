@@ -806,7 +806,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.LoadType.name.c_str(),
         physics.EngineDescription( 0 ).c_str(),
         // TODO: put wheel flat reporting in the enginedescription()
-        std::string( physics.WheelFlat > 0.01 ? " Flat: " + to_string( physics.WheelFlat, 1 ) + " mm" : "" ).c_str(),
+        std::string( physics.WheelFlat() > 0.01 ? " Flat: " + to_string( physics.WheelFlat(), 1 ) + " mm" : "" ).c_str(),
         update_vehicle_coupler( VehicleEnd::front ).c_str(),
         update_vehicle_coupler( VehicleEnd::rear ).c_str() );
 
@@ -968,11 +968,11 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.SlippingWheels ? " (!)" : "",
         // acceleration
         physics.AccSVBased,
-        physics.AccN + 0.001f,
+        physics.AccN() + 0.001f,
         std::string( std::abs( physics.RunningShape.R ) > 15000.0 ? "~0" : to_string( physics.RunningShape.R, 0 ) ).c_str(),
         // velocity
         vehicle.GetVelocity(),
-        physics.DistCounter,
+        physics.DistCounter(),
         // position
         vehicle.GetPosition().x,
         vehicle.GetPosition().y,
@@ -1007,11 +1007,11 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
 
 	if (!std::isnan(last_time)) {
 		double dt = Timer::GetTime() - last_time;
-		AccN_jerk_graph.update(static_cast<float>((physics.AccN - last_AccN) / dt));
-		AccN_acc_graph.update(static_cast<float>(physics.AccN));
+		AccN_jerk_graph.update(static_cast<float>((physics.AccN() - last_AccN) / dt));
+		AccN_acc_graph.update(static_cast<float>(physics.AccN()));
 	}
 
-	last_AccN = static_cast<float>(physics.AccN);
+	last_AccN = static_cast<float>(physics.AccN());
 	last_time = Timer::GetTime();
 }
 
@@ -1123,8 +1123,8 @@ debug_panel::update_section_engine( std::vector<text_line> &Output ) const {
     if( physics.EngineType == TEngineType::DieselEngine ) {
 
 		double fuel_mean = 0.0;
-		if (physics.DistCounter > 0.5) {
-			fuel_mean = 100 * physics.diesel.fuelConsumedTotal / physics.DistCounter;
+		if (physics.DistCounter() > 0.5) {
+			fuel_mean = 100 * physics.diesel.fuelConsumedTotal / physics.DistCounter();
 		}
 
         std::string parameterstext = "param       value";
@@ -1629,7 +1629,7 @@ debug_panel::update_section_coupler( std::vector<text_line> &Output ) {
             "Model: {} (couplerphysics {}, vehicle {}covered), crash damage {}",
             physics.coupler_physics_at( m_coupler.end ) ? "physical" : "legacy",
             coupler_physics_setting(),
-            physics.CouplerPhysics ? "" : "not ",
+            physics.CouplerPhysics() ? "" : "not ",
             Global.crash_damage ? "on" : "off" ),
         Global.UITextColor );
     if( neighbour.vehicle != nullptr ) {

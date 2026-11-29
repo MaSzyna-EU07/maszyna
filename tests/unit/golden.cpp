@@ -42,9 +42,9 @@ namespace channels {
 
 std::vector<channel> motion() {
 	return {
-	    {"V", [](auto const &M) { return M.V; }},
-	    {"DistCounter", [](auto const &M) { return M.DistCounter; }},
-	    {"AccS", [](auto const &M) { return M.AccS; }},
+	    {"V", [](auto const &M) { return M.V(); }},
+	    {"DistCounter", [](auto const &M) { return M.DistCounter(); }},
+	    {"AccS", [](auto const &M) { return M.AccS(); }},
 	    {"nrot", [](auto const &M) { return M.nrot; }},
 	    {"Ft", [](auto const &M) { return M.Ft; }},
 	    {"Fb", [](auto const &M) { return M.Fb; }},
@@ -278,7 +278,7 @@ void trace::sample(double Time, physics::Vehicle const &Vehicle) {
 			                                   m_last_event.empty() ? std::string{} : std::format(", after \"{}\"", m_last_event), invariant.explain(Vehicle)));
 		}
 	}
-	m_before = {Time, Vehicle.V, Vehicle.DistCounter};
+	m_before = {Time, Vehicle.V(), Vehicle.DistCounter()};
 	m_sampled = true;
 	m_figures.sample(Time, Vehicle);
 

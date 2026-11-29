@@ -672,7 +672,7 @@ void physics::Vehicle::DumbTractionForce(double const PosRatio)
 	{
 		if (Vel > 0.1)
 		{
-			Ft = std::min(1000.0 * Power / std::abs(V), Ftmax) * PosRatio;
+			Ft = std::min(1000.0 * Power / std::abs(travelSpeed), Ftmax) * PosRatio;
 		}
 		else
 		{
@@ -1197,9 +1197,9 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 {
 	double PosRatio;
 	// ustalanie współczynnika blendingu do luzowania hamulca PN
-	if (inductionMotor.state.maxForce * Sign(V) * DirAbsolute < -1)
+	if (inductionMotor.state.maxForce * Sign(travelSpeed) * DirAbsolute < -1)
 	{
-		PosRatio = -Sign(V) * DirAbsolute * inductionMotor.state.force / (inductionMotor.braking.maxForce * std::max(edBCP, std::max(0.01, brakes.distributor->GetEDBCP())) / brakes.config.maxCylinderPressure[0]);
+		PosRatio = -Sign(travelSpeed) * DirAbsolute * inductionMotor.state.force / (inductionMotor.braking.maxForce * std::max(edBCP, std::max(0.01, brakes.distributor->GetEDBCP())) / brakes.config.maxCylinderPressure[0]);
 		PosRatio = std::clamp(PosRatio, 0.0, 1.0);
 	}
 	else
@@ -1320,11 +1320,11 @@ void physics::Vehicle::InductionMotorForceLimits()
 	if (inductionMotor.forceShare < 0)
 	{
 		inductionMotor.state.fullForce = std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(inductionMotor.braking.maxForce, inductionMotor.state.absoluteMaxForce));
-		inductionMotor.state.maxForce = -Sign(V) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * inductionMotor.forceShare, inductionMotor.state.absoluteMaxForce));
+		inductionMotor.state.maxForce = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * inductionMotor.forceShare, inductionMotor.state.absoluteMaxForce));
 		double pr = inductionMotor.forceShare;
 		if (inductionMotor.logForce)
 			pr = -log(1 - 4 * pr) / log(5);
-		inductionMotor.state.force = -Sign(V) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
+		inductionMotor.state.force = -Sign(travelSpeed) * DirAbsolute*std::min(inductionMotor.braking.maxPower * 3.6 / (Vel != 0.0 ? Vel : 0.001), std::min(-inductionMotor.braking.maxForce * pr, inductionMotor.state.absoluteMaxForce));
 		if (inductionMotor.inverterRatio < 1.0)
 			inductionMotor.state.fullForce = 0;
 		//*std::min(1,(Vel-inductionMotor.braking.offSpeed)/(inductionMotor.braking.fullSpeed-inductionMotor.braking.offSpeed))
@@ -1512,7 +1512,7 @@ double physics::Vehicle::v2n(void)
 	double n;
 	double deltan = 0;
 
-	n = V / (M_PI * WheelDiameter); // predkosc obrotowa wynikajaca z liniowej [obr/s]
+	n = travelSpeed / (M_PI * WheelDiameter); // predkosc obrotowa wynikajaca z liniowej [obr/s]
 	deltan = n - nrot; //"pochodna" prędkości obrotowej
 	/* if (SlippingWheels)
 	    if (std::abs(deltan) < 0.001)

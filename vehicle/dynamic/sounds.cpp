@@ -763,10 +763,10 @@ void TDynamicObject::renderWheelFlatSound() {
     if( physics->CategoryFlag == 1 ) {
         // trains only
         if( GetVelocity() > 1.0
-         && physics->WheelFlat > 5.0 ) {
+         && physics->WheelFlat() > 5.0 ) {
             m_wheelflat
                 .pitch( m_wheelflat.m_frequencyoffset + std::abs( physics->nrot ) * m_wheelflat.m_frequencyfactor )
-                .gain( m_wheelflat.m_amplitudeoffset + m_wheelflat.m_amplitudefactor * ( ( 1.0 + physics->Vel / physics->Vmax + std::clamp( physics->WheelFlat / 60.0, 0.0, 1.0 ) ) / 3.0 ) )
+                .gain( m_wheelflat.m_amplitudeoffset + m_wheelflat.m_amplitudefactor * ( ( 1.0 + physics->Vel / physics->Vmax + std::clamp( physics->WheelFlat() / 60.0, 0.0, 1.0 ) ) / 3.0 ) )
                 .play( sound_flags::exclusive | sound_flags::looping );
         }
         else {
@@ -786,7 +786,7 @@ void TDynamicObject::renderCurveSound() {
      && std::abs(ts.R) < 15000.0 ) {
         // scale volume with curve radius and vehicle speed
         volume =
-            std::abs( physics->AccN ) // * physics->AccN
+            std::abs( physics->AccN() ) // * physics->AccN()
             * std::lerp(
                 0.5, 1.0,
                 std::clamp(
@@ -817,7 +817,7 @@ void TDynamicObject::renderStartJoltSound() {
     // movement start jolt
     if( false == m_startjoltplayed ) {
         auto const velocity { GetVelocity() };
-        if( ( physics->V > 0.0 ? physics->AccSVBased > 0.1 : physics->AccSVBased < 0.1 )
+        if( ( physics->V() > 0.0 ? physics->AccSVBased > 0.1 : physics->AccSVBased < 0.1 )
          && velocity > 1.0
          && velocity < 15.0 ) {
             m_startjolt.play( sound_flags::exclusive );

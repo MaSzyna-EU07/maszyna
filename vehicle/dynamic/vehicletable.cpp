@@ -147,10 +147,10 @@ vehicle_table::update_coupler_physics() const {
     std::unordered_set<TDynamicObject *> checked;
     for( auto *vehicle : m_items ) {
         if( covered.contains( vehicle ) ) {
-            vehicle->physics->CouplerPhysics = true;
+            vehicle->physics->SetCouplerPhysics(true);
             continue;
         }
-        if( false == vehicle->physics->CouplerPhysics
+        if( false == vehicle->physics->CouplerPhysics()
          || checked.contains( vehicle ) ) {
             continue;
         }
@@ -159,7 +159,7 @@ vehicle_table::update_coupler_physics() const {
         checked.insert( other.begin(), other.end() );
         if( false == trains_within( other, train, coupler_physics_release ) ) {
             for( auto *othervehicle : other ) {
-                othervehicle->physics->CouplerPhysics = false;
+                othervehicle->physics->SetCouplerPhysics(false);
             }
         }
     }
@@ -388,7 +388,7 @@ derail_motion::contact_body contact_body_of( TDynamicObject const &Vehicle ) {
         body.guided = true;
         body.guide = length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
         body.base = Vehicle.GetPosition();
-        body.velocity = body.guide * physics.V;
+        body.velocity = body.guide * physics.V();
     }
     return body;
 }
@@ -471,7 +471,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             auto const correction { derail_motion::contact_correction * std::max( 0.0, hit->depth - derail_motion::contact_slop ) };
             if( glm::length( impulse ) > 0.0 ) {
                 motion.kick( velocity, yawrate );
-                vehicle->physics->V = motion.speed();
+                vehicle->physics->SetV(motion.speed());
             }
             if( correction > 0.0 ) {
                 motion.nudge( -hit->normal * ( share * correction ) );
@@ -482,7 +482,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
                 auto &othermotion { other->physics->OffTrack };
                 if( glm::length( impulse ) > 0.0 ) {
                     othermotion.kick( othervelocity, otheryawrate );
-                    other->physics->V = othermotion.speed();
+                    other->physics->SetV(othermotion.speed());
                 }
                 if( correction > 0.0 ) {
                     othermotion.nudge( hit->normal * ( share * correction ) );
@@ -492,7 +492,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             }
             // one on the rails: along them into its speed, across them on its wheels, as a coupling pulls them off
             auto &otherPhysics { *other->physics };
-            otherPhysics.V += glm::dot( impulse, otherbody.guide ) / std::max( otherPhysics.TotalMass, 1.0 );
+            otherPhysics.SetV( otherPhysics.V() + glm::dot( impulse, otherbody.guide ) / std::max( otherPhysics.TotalMass, 1.0 ) );
             if( otherPhysics.DamageFlag.HasAll(VehicleDamage::derailed) ) {
                 continue;
             }

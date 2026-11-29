@@ -183,7 +183,7 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
     // the holding brake lets go once power has been demanded for its delay (SBDReleaseDelay, none by default)
     auto const holdingbrakereleased { Lead.UpdateStopBrakeRelease( state.eimic, dt1 ) };
     if (Lead.ShuntMode && false == holdingbrakereleased || state.doorisopen /*||
-        (Lead.V * Lead.DirAbsolute < -0.2)*/)
+        (Lead.V() * Lead.DirAbsolute < -0.2)*/)
     {
         auto const sbd { ( Lead.brakes.spring.isActive && Lead.brakes.spring.releasesParking ? 0.0 : Lead.brakes.holding.deceleration ) };
         state.Fzad = std::max( state.Fzad, sbd * state.masa );

@@ -264,7 +264,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("tractionforce", std::abs(occupied->Ft));
 	dict->insert("slipping_wheels", occupied->SlippingWheels);
 	dict->insert("sanding", occupied->SandDose);
-	dict->insert("odometer", occupied->DistCounter); // distance run in the session, km
+	dict->insert("odometer", occupied->DistCounter()); // distance run in the session, km
 	dict->insert("odometer_total", occupied->Odometer.km); // the vehicle's odometer, kept between the sessions
 	// electric current data
 	dict->insert("traction_voltage", std::abs(pantographUnit->pantographCircuit.SupplyVoltage()));
@@ -418,7 +418,7 @@ TTrain::state_t TTrain::get_state() const
 	    fHVoltage,
 	    {fHCurrent[controlled->TrainType == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
 	    ggLVoltage.GetValue(),
-	    occupied->DistCounter,
+	    occupied->DistCounter(),
 	    static_cast<std::uint8_t>(RadioChannel()),
 	    btLampkaSpringBrakeActive.GetValue(),
 	    btLampkaNapNastHam.GetValue(),

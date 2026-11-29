@@ -52,10 +52,10 @@ definition st44_braking() {
 
 // the force of the brakes above at full effort at the speed of the vehicle
 double br285_limit(physics::Vehicle const &Vehicle) {
-	return std::min(150000.0, 2000000.0 / std::abs(Vehicle.V)) * std::clamp((Vehicle.Vel - 2.0) / 4.0, 0.0, 1.0);
+	return std::min(150000.0, 2000000.0 / std::abs(Vehicle.V())) * std::clamp((Vehicle.Vel - 2.0) / 4.0, 0.0, 1.0);
 }
 double st44_limit(physics::Vehicle const &Vehicle) {
-	return std::min(120000.0, 1200000.0 / std::abs(Vehicle.V)) * std::clamp(Vehicle.Vel / 40.0, 0.0, 1.0);
+	return std::min(120000.0, 1200000.0 / std::abs(Vehicle.V())) * std::clamp(Vehicle.Vel / 40.0, 0.0, 1.0);
 }
 
 // the controller of the BR285 down to the given position, a step a time
@@ -249,14 +249,14 @@ TEST_CASE("diesel-electric dynamic brake: without a fade it brings the vehicle t
 
 	scenario.act("EB+ to the stop");
 	controller_to(locomotive, 0);
-	for (int i = 0; i < 120 && locomotive.V != 0.0; ++i) {
+	for (int i = 0; i < 120 && locomotive.V() != 0.0; ++i) {
 		scenario.wait(1.0);
 	}
 	CHECK(locomotive.brakes.cylinderPressure < 0.1);
 	// at rest, and staying there: no speed either way, no force
 	for (int i = 0; i < 5; ++i) {
 		scenario.wait(1.0);
-		CHECK(locomotive.V == 0.0);
+		CHECK(locomotive.V() == 0.0);
 		CHECK(locomotive.Ft == doctest::Approx(0.0));
 	}
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(1.0));

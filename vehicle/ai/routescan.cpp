@@ -211,7 +211,7 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
         fTrackLength -= glm::length(
             pVehicle->AxlePositionGet()
             - pVehicle->RearPosition()
-            + pVehicle->VectorLeft() * pVehicle->physics->OffsetTrackH );
+            + pVehicle->VectorLeft() * pVehicle->physics->OffsetTrackH() );
         // aktualna odległość ma być ujemna gdyż jesteśmy na końcu składu
         fCurrentDistance = -fLength - fTrackLength;
         fTrackLength = pTrack->Length(); //skasowanie zmian w zmiennej żeby poprawnie liczyło w dalszych krokach

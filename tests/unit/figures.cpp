@@ -61,20 +61,20 @@ constexpr double pipe_back{4.9};
 
 void figures::sample(double Time, physics::Vehicle const &Vehicle) {
 	auto &part{m_parts.back()};
-	auto const speed{Vehicle.V * 3.6};
+	auto const speed{Vehicle.V() * 3.6};
 	auto const pipe{Vehicle.brakePipe.Pressure()};
 	if (false == part.sampled) {
 		part.sampled = true;
 		// from the last step of the part before, so the parts add up to the run
 		part.start = m_last_time < 0.0 ? Time : m_last_time;
 		part.speed_start = m_last_time < 0.0 ? speed : m_last_speed;
-		part.distance_start = m_last_time < 0.0 ? Vehicle.DistCounter : m_last_distance;
+		part.distance_start = m_last_time < 0.0 ? Vehicle.DistCounter() : m_last_distance;
 		part.pipe_lowest = pipe;
 	}
 	part.end = Time;
 	part.speed_end = speed;
 	part.speed_peak = std::max(part.speed_peak, std::abs(speed));
-	part.distance_end = Vehicle.DistCounter;
+	part.distance_end = Vehicle.DistCounter();
 	if (part.stopped < 0.0 && std::abs(part.speed_start) > 1.0 && std::abs(speed) < 0.05) {
 		part.stopped = Time - part.start;
 	}
@@ -92,7 +92,7 @@ void figures::sample(double Time, physics::Vehicle const &Vehicle) {
 
 	m_last_time = Time;
 	m_last_speed = speed;
-	m_last_distance = Vehicle.DistCounter;
+	m_last_distance = Vehicle.DistCounter();
 	// which figures the vehicle has, over the whole run, so each part has the same ones
 	m_moved |= std::abs(speed) >= 0.05;
 	m_piped |= pipe >= 0.1;

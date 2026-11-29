@@ -195,7 +195,7 @@ TEST_CASE("cab: a road vehicle moved across its road") {
 	bus.step(test::track{0.15, 0.0, 0.0, 2, 1, 7.0});
 	REQUIRE(TestFlag(bus->CategoryFlag, 2));
 	CHECK(bus->ChangeOffsetH(0.5));
-	CHECK(bus->OffsetTrackH == doctest::Approx(0.5));
+	CHECK(bus->OffsetTrackH() == doctest::Approx(0.5));
 	// off the edge of the road
 	CHECK_FALSE(bus->ChangeOffsetH(100.0));
 	vehicle eu07{definition::fiz("4e_v1/4e")};

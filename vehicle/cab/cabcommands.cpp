@@ -638,13 +638,13 @@ void TTrain::OnCommand_vehicleboost(TTrain *Train, const command_data &Command)
 	auto *vehicle{Train->DynamicObject};
 	while (vehicle)
 	{
-		vehicle->physics->V += vehicle->DirectionGet() * boost;
+		vehicle->physics->SetV(vehicle->physics->V() + vehicle->DirectionGet() * boost);
 		vehicle = vehicle->Next(); // pozostałe też
 	}
 	vehicle = Train->DynamicObject->Prev();
 	while (vehicle)
 	{
-		vehicle->physics->V += vehicle->DirectionGet() * boost;
+		vehicle->physics->SetV(vehicle->physics->V() + vehicle->DirectionGet() * boost);
 		vehicle = vehicle->Prev(); // w drugą stronę też
 	}
 }

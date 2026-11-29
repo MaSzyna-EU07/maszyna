@@ -96,7 +96,7 @@ TEST_CASE("consist braking: with the controller at neutral and the train release
 	unit.step(10.0);
 	REQUIRE(unit.cab().eimic == doctest::Approx(0.0));
 	for (auto *car : unit.cars) {
-		car->V = 10.0; // [m/s], above the speed the holding brake comes in at
+		car->SetV(10.0); // [m/s], above the speed the holding brake comes in at
 		car->Vel = 36.0;
 	}
 	unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);

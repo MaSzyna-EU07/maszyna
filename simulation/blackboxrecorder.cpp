@@ -225,7 +225,7 @@ blackbox::vehicle_state state_of(TDynamicObject const &Vehicle, std::uint32_t co
 	state.position = glm::vec3{Vehicle.GetPosition()};
 	auto const front{Vehicle.VectorFront()};
 	state.heading = static_cast<float>(std::atan2(front.x, front.z));
-	state.speed_kmh = static_cast<float>(Vehicle.physics->V * 3.6);
+	state.speed_kmh = static_cast<float>(Vehicle.physics->V() * 3.6);
 	state.driving = driver_of(Vehicle);
 	return state;
 }
@@ -424,7 +424,7 @@ void blackbox_recorder::write_cab() {
 	sample.time = m_time;
 	sample.vehicle = vehicle_id(vehicle);
 	sample.position = vehicle->GetPosition();
-	sample.speed_kmh = static_cast<float>(occupied->V * 3.6);
+	sample.speed_kmh = static_cast<float>(occupied->V() * 3.6);
 	// of the wheels as they turn, which the speedometer shows: apart from that of the vehicle when they slip or skid.
 	// those of the powered vehicle, as the speedometer has it (TTrain::DynamicSet), which in a unit driven from an
 	// unpowered car is another one, maybe facing the other way: signed as the occupied one's speed
@@ -432,8 +432,8 @@ void blackbox_recorder::write_cab() {
 	auto const *powered{train->Dynamic()->FindPowered()};
 	auto const facing{powered->DirectionGet() * vehicle->DirectionGet()};
 	sample.wheel_speed_kmh = static_cast<float>(facing * M_PI * powered->physics->WheelDiameter * powered->physics->nrot * 3.6);
-	sample.acceleration = static_cast<float>(controlling->AccS);
-	sample.lateral_acceleration = static_cast<float>(occupied->AccN);
+	sample.acceleration = static_cast<float>(controlling->AccS());
+	sample.lateral_acceleration = static_cast<float>(occupied->AccN());
 	if (owner != nullptr && owner->is_train()) {
 		auto const order{owner->order_current()};
 		sample.movement = order.HasAny(DriverOrder::obeyTrain) ? blackbox::movements::train :
@@ -441,7 +441,7 @@ void blackbox_recorder::write_cab() {
 		sample.light_hint_head = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::front));
 		sample.light_hint_tail = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::rear));
 	}
-	sample.odometer_km = static_cast<float>(occupied->DistCounter);
+	sample.odometer_km = static_cast<float>(occupied->DistCounter());
 	sample.driving = driver_of(*vehicle);
 	sample.flags = (FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (owner != nullptr && owner->is_active() ? blackbox::cab_flags::ai_valid : 0) |
 	               (controlling->SecuritySystem.is_blinking() ? blackbox::cab_flags::alerter_blinking : 0) |
@@ -598,7 +598,7 @@ void blackbox_recorder::look_at_derailments() {
 		state.cause = cause_of(motion.reason());
 		state.position = vehicle->GetPosition();
 		state.heading = static_cast<float>(std::atan2(vehicle->VectorFront().x, vehicle->VectorFront().z));
-		state.speed_kmh = static_cast<float>(vehicle->physics->V * 3.6);
+		state.speed_kmh = static_cast<float>(vehicle->physics->V() * 3.6);
 		state.offset = static_cast<float>(vehicle->off_track_offset());
 		state.roll = static_cast<float>(motion.roll());
 		state.travelled = static_cast<float>(motion.travelled());

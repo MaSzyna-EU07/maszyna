@@ -586,9 +586,9 @@ double physics::Vehicle::dieselelectric_dynamic_brake_limit() const
 {
 	auto const &brake{DEDynamicBrake};
 	auto limit{brake.max_force};
-	if (brake.max_power > 0.0 && std::abs(V) > 0.0)
+	if (brake.max_power > 0.0 && std::abs(travelSpeed) > 0.0)
 	{
-		limit = std::min(limit, brake.max_power / std::abs(V));
+		limit = std::min(limit, brake.max_power / std::abs(travelSpeed));
 	}
 	if (brake.fade_high > brake.fade_low)
 	{
@@ -632,8 +632,8 @@ void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 // would turn round each time the speed crosses zero, and in FTrain it never lets the stop of ComputeMovement() catch it
 void physics::Vehicle::apply_dieselelectric_dynamic_brake(double const dt)
 {
-	auto const force{dt > 0.0 ? std::min(DEDynamicBrake.force, TotalMass * std::abs(V) / dt) : DEDynamicBrake.force};
-	Ft = V > 0.0 ? -force : V < 0.0 ? force : 0.0;
+	auto const force{dt > 0.0 ? std::min(DEDynamicBrake.force, TotalMass * std::abs(travelSpeed) / dt) : DEDynamicBrake.force};
+	Ft = travelSpeed > 0.0 ? -force : travelSpeed < 0.0 ? force : 0.0;
 	Fw = Ft / NPoweredAxles;
 	Mw = Fw * WheelDiameter / 2.0;
 	Mm = Mw / Transmision.Ratio;

@@ -42,7 +42,7 @@ double physics::Vehicle::Distance(const TLocation &Loc1, const TLocation &Loc2, 
 
 double physics::Vehicle::CouplerDist(physics::Vehicle const *Left, physics::Vehicle const *Right)
 { // obliczenie odległości pomiędzy sprzęgami (kula!)
-	return Distance(Left->Loc, Right->Loc, Left->Dim, Right->Dim); // odległość pomiędzy sprzęgami (kula!)
+	return Distance(Left->location, Right->location, Left->Dim, Right->Dim); // odległość pomiędzy sprzęgami (kula!)
 };
 
 bool physics::Vehicle::Attach(int ConnectNo, int ConnectToNr, physics::Vehicle *ConnectTo, CouplingSet CouplingType, bool Enforce, bool Audible)
@@ -194,7 +194,7 @@ double physics::Vehicle::CouplerVelocityDifference(VehicleEnd const End, physics
 {
 	// V runs along the vehicle's own axis, towards its front; the other vehicle's velocity is turned around when the
 	// vehicles face each other (touch with the same ends)
-	return V - Other.V * DirPatch(End, OtherEnd);
+	return travelSpeed - Other.travelSpeed * DirPatch(End, OtherEnd);
 }
 
 bool physics::Vehicle::AutomaticCouplingSafe(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const
@@ -271,9 +271,9 @@ double physics::Vehicle::CouplerForce(VehicleEnd const End, double dt)
 	auto const otherend{Neighbours[End].FacingEnd()};
 	auto const &othercoupler{othervehicle->Couplers[otherend]};
 
-	auto const othervehiclemove{(othervehicle->dMoveLen * DirPatch(End, otherend))};
+	auto const othervehiclemove{(othervehicle->moveLength * DirPatch(End, otherend))};
 	auto const initialdistance{Neighbours[End].distance}; // odległość od sprzęgu sąsiada
-	auto const distancedelta{(End == VehicleEnd::front ? othervehiclemove - dMoveLen : dMoveLen - othervehiclemove)};
+	auto const distancedelta{(End == VehicleEnd::front ? othervehiclemove - moveLength : moveLength - othervehiclemove)};
 
 	// the ends crushed for good (physics.collisions new, see collision.h) let the buffers meet that much closer
 	auto const crushed{thiscoupler.crush + othercoupler.crush};
@@ -411,13 +411,13 @@ bool physics::Vehicle::coupler_physics_at(VehicleEnd const End) const
 	{
 		return false;
 	}
-	if (Global.coupler_physics_all || CouplerPhysics)
+	if (Global.coupler_physics_all || couplerPhysics)
 	{
 		return true;
 	}
 	// either vehicle of the pair covered takes the pair in, so both of them compute it the same way
 	auto const *other{Neighbours[End].vehicle};
-	return other != nullptr && other->physics->CouplerPhysics;
+	return other != nullptr && other->physics->couplerPhysics;
 }
 
 void physics::Vehicle::automatic_coupling(VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd)
@@ -499,8 +499,8 @@ double physics::Vehicle::coupler_force_physical(VehicleEnd const End, double con
 	auto &state{thiscoupler.physics_state};
 
 	// the gap as it is now: the distance found at the start of the frame, and the movement of both vehicles since
-	auto const othervehiclemove{othervehicle->dMoveLen * DirPatch(End, otherend)};
-	auto const gap{Neighbours[End].distance + (End == VehicleEnd::front ? othervehiclemove - dMoveLen : dMoveLen - othervehiclemove)};
+	auto const othervehiclemove{othervehicle->moveLength * DirPatch(End, otherend)};
+	auto const gap{Neighbours[End].distance + (End == VehicleEnd::front ? othervehiclemove - moveLength : moveLength - othervehiclemove)};
 	// the gap opens up when the front end falls behind the vehicle ahead of it, or the rear end runs ahead of the one behind
 	auto const gaprate{CouplerVelocityDifference(End, *othervehicle, otherend) * DirF(End)};
 	auto const coupled{thiscoupler.CouplingFlag != Coupling::none};

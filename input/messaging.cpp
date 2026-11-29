@@ -273,17 +273,17 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
 	size_t j = Vehicle->asName.length();
     r.iPar[0] = i; // ilość danych liczbowych
     r.fPar[1] = Global.fTimeAngleDeg / 360.0; // aktualny czas (1.0=doba)
-    r.fPar[2] = Vehicle->physics->Loc.X; // pozycja X
-    r.fPar[3] = Vehicle->physics->Loc.Y; // pozycja Y
-    r.fPar[4] = Vehicle->physics->Loc.Z; // pozycja Z
-    r.fPar[5] = Vehicle->physics->V; // prędkość ruchu X
+    r.fPar[2] = Vehicle->physics->Loc().X; // pozycja X
+    r.fPar[3] = Vehicle->physics->Loc().Y; // pozycja Y
+    r.fPar[4] = Vehicle->physics->Loc().Z; // pozycja Z
+    r.fPar[5] = Vehicle->physics->V(); // prędkość ruchu X
     r.fPar[6] = Vehicle->physics->nrot * M_PI *
                 Vehicle->physics->WheelDiameter; // prędkość obrotowa kóŁ
     r.fPar[7] = 0; // prędkość ruchu Z
-    r.fPar[8] = Vehicle->physics->AccS; // przyspieszenie X
-    r.fPar[9] = Vehicle->physics->AccN; // przyspieszenie Y //na razie nie
-    r.fPar[10] = Vehicle->physics->AccVert; // przyspieszenie Z
-    r.fPar[11] = Vehicle->physics->DistCounter; // przejechana odległość w km
+    r.fPar[8] = Vehicle->physics->AccS(); // przyspieszenie X
+    r.fPar[9] = Vehicle->physics->AccN(); // przyspieszenie Y //na razie nie
+    r.fPar[10] = Vehicle->physics->AccVert(); // przyspieszenie Z
+    r.fPar[11] = Vehicle->physics->DistCounter(); // przejechana odległość w km
     r.fPar[12] = Vehicle->physics->brakePipe.Pressure(); // ciśnienie w PG
     r.fPar[13] = Vehicle->physics->mainPipe.Pressure(); // ciśnienie w PZ
     r.fPar[14] = Vehicle->physics->brakes.cylinderPressure; // ciśnienie w CH

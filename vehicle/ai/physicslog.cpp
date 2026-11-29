@@ -66,7 +66,7 @@ std::string TController::physicslog_line() const {
     line << std::fixed << std::setprecision( 4 )
         << ElapsedTime << " "
         << fabs(11.31 * occupied->WheelDiameter * occupied->nrot) << " "
-        << mvControlling->AccS << " "
+        << mvControlling->AccS() << " "
         << occupied->Couplers[1].Dist << " "
         << occupied->Couplers[1].CForce << " "
         << occupied->Ft << " "
@@ -90,7 +90,7 @@ std::string TController::physicslog_line() const {
         << mvControlling->diesel.heat.temperatura1 << " "
         << mvControlling->diesel.heat.temperatura2 << " "
         // vehicle speed [km/h], the second column is the wheel speed, which stays at 0 while the wheels are locked in a skid
-        << occupied->V * 3.6
+        << occupied->V() * 3.6
         << "\r\n";
     return line.str();
 }
@@ -116,7 +116,7 @@ void TController::PhysicsLog()
     std::ostringstream line;
     line << ElapsedTime << "\t" << fabs(11.31 * occupied->WheelDiameter * occupied->nrot)
          << "\t";
-    line << mvControlling->AccS << "\t";
+    line << mvControlling->AccS() << "\t";
     line << occupied->brakePipe.Pressure() << "\t" << occupied->brakes.controlReservoirPressure << "\t"
          << occupied->brakes.cylinderPressure << "\t";
     line << occupied->brakes.reservoirAir << "\t" << occupied->brakes.distributor->GetCRP() << "\n";

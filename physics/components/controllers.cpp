@@ -1036,7 +1036,7 @@ void physics::Vehicle::CheckEIMIC(double dt)
 // the controller (EIMCtrlType 0): the position of the main controller, or the analog one, or the brake asked
 void physics::Vehicle::EIMICFromController(double const brakeDemand, double const offset, double const multiplier)
 {
-	eimic = brakeDemand > 0.01 ? -brakeDemand : eimic_analog > 0.01 ? eimic_analog : (double)mainCtrlPos / (double)MainCtrlPosNo;
+	eimic = brakeDemand > 0.01 ? -brakeDemand : eimicAnalog > 0.01 ? eimicAnalog : (double)mainCtrlPos / (double)MainCtrlPosNo;
 	if (EIMCtrlAdditionalZeros || EIMCtrlEmergency)
 	{
 		if (eimic > 0.001)

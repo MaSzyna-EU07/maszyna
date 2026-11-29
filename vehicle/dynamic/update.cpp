@@ -170,10 +170,10 @@ bool TDynamicObject::Update(double dt, double dt1)
         toggle_lights();
     }
 
-	if (physics->InactiveCabPantsCheck)
+	if (physics->InactiveCabPantsCheck())
 	{
 		pants_up();
-		physics->InactiveCabPantsCheck = false;
+		physics->SetInactiveCabPantsCheck(false);
 	}
 
     if( physics->LoadStatus() ) {
@@ -237,10 +237,10 @@ void TDynamicObject::updateCouplingState()
     // couplers
     if( physics->Couplers[0].CouplingFlag != Coupling::none
      && physics->Couplers[1].CouplingFlag != Coupling::none ) {
-        physics->InsideConsist = true;
+        physics->SetInsideConsist(true);
     }
     else {
-        physics->InsideConsist = false;
+        physics->SetInsideConsist(false);
     }
     if( TestFlag( physics->AIFlag, sound::attachcoupler ) ) {
         auto *driver{ ctOwner ? ctOwner : Mechanik };
@@ -478,7 +478,7 @@ void TDynamicObject::applyJointJolt( int const axleindex )
 {
     // crude bump simulation, drop down on even axles, move back up on
     // the odd ones
-    // physics->AccVert += (physics->Vel*0.1f) *
+    // physics->AccVert() += (physics->Vel*0.1f) *
     // the arguments keep the order they had up to 26.05.1, 0 in place of the value and the figure in place of the
     // upper limit, so they work out as the old clamp worked them out up to 26.05.1: the headroom is
     // Vmax - (Vel + 0.32 Vmax) whatever its sign, and the bump is capped from above only
@@ -486,14 +486,13 @@ void TDynamicObject::applyJointJolt( int const axleindex )
     double const jolt = headroom * .05f * ( MyTrack->iDamageFlag * 0.25f );
     if (MyTrack->eType == tt_Normal)
     {
-        physics->AccVert += safe_clamp( 0.0, 4.0, jolt );
+        physics->ShakeVertically( safe_clamp( 0.0, 4.0, jolt ) );
     }
     else if (MyTrack->eType == tt_Switch)
     {
         double const accHorizontal = safe_clamp( 0.0, 1.0, jolt ) * ((axleindex % 2) != 0 ? 1 : -1);
-        physics->AccS += accHorizontal;
-        physics->AccN += accHorizontal;
-        physics->AccVert += safe_clamp( 0.0, 2.0, jolt );
+        physics->ShakeHorizontally( accHorizontal );
+        physics->ShakeVertically( safe_clamp( 0.0, 2.0, jolt ) );
     }
 }
 
@@ -504,10 +503,10 @@ void TDynamicObject::updateWheelAngles( double const dt1 )
     { // McZapkie-050402: krecenie kolami:
         glm::dvec3 old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
 
-        dWheelAngle[0] += 114.59155902616464175359630962821 * physics->V * dt1 /
+        dWheelAngle[0] += 114.59155902616464175359630962821 * physics->V() * dt1 /
                           physics->WheelDiameterL; // przednie toczne
         dWheelAngle[1] += physics->nrot * dt1 * 360.0; // napędne
-        dWheelAngle[2] += 114.59155902616464175359630962821 * physics->V * dt1 /
+        dWheelAngle[2] += 114.59155902616464175359630962821 * physics->V() * dt1 /
                           physics->WheelDiameterT; // tylne toczne
 
 

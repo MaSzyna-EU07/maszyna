@@ -176,7 +176,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
     { // SHP wyzwalane jest przez człon z obsadą, ale obsługiwane przez silnikowy
         // nie jest to najlepiej zrobione, ale bez symulacji obwodów lepiej nie będzie
         // Ra 2014-04: jednak przeniosłem do rozrządczego
-        occupied->PutCommand(NewCommand, NewValue1, NewValue2, occupied->Loc);
+        occupied->PutCommand(NewCommand, NewValue1, NewValue2, occupied->Loc());
         occupied->RunInternalCommand(); // rozpoznaj komende bo lokomotywa jej nie rozpoznaje
         return true; // załatwione
     }
@@ -192,7 +192,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
     if (NewCommand == "Emergency_brake") // wymuszenie zatrzymania, niezależnie kto prowadzi
     { // Ra: no nadal nie jest zbyt pięknie
 //        SetVelocity(0, 0, reason);
-        occupied->PutCommand("Emergency_brake", 1.0, 1.0, occupied->Loc);
+        occupied->PutCommand("Emergency_brake", 1.0, 1.0, occupied->Loc());
         return true; // załatwione
     }
 
@@ -301,8 +301,8 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
           else
            if (!iDirectionOrder)
           {//jeśli nie ma kierunku, trzeba ustalić
-           if (occupied->V!=0.0)
-            iDirectionOrder=occupied->V>0?1:-1;
+           if (occupied->V()!=0.0)
+            iDirectionOrder=occupied->V()>0?1:-1;
            else
             iDirectionOrder=occupied->CabOccupied();
            if (!iDirectionOrder) iDirectionOrder=1;
@@ -310,7 +310,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
         */
         // jeśli wysyłane z Trainset, to wszystko jest już odpowiednio ustawione
         // if (!NewLocation) //jeśli wysyłane z Trainset
-        // if (occupied->CabActive*occupied->V*NewValue1<0) //jeśli zadana prędkość niezgodna z
+        // if (occupied->CabActive*occupied->V()*NewValue1<0) //jeśli zadana prędkość niezgodna z
         // aktualnym kierunkiem jazdy
         //  DirectionForward(false); //jedziemy do tyłu (nawrotnik do tyłu)
         // CheckVehicles(); //sprawdzenie składu, AI zapali światła

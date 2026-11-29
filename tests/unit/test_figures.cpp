@@ -16,14 +16,14 @@ TEST_CASE("figures: a run split into parts by the events, each from the last ste
 	vehicle eu07{definition::fiz("4e_v1/4e")};
 	test::figures figures;
 	auto &physics{eu07.physics()};
-	physics.V = 10.0;
+	physics.SetV(10.0);
 	physics.brakePipe.SetPressure(5.0);
 	figures.sample(0.0, physics);
 	figures.mark("brake");
 	figures.mark("hard");
 	for (int i = 1; i <= 10; ++i) {
-		physics.V = 10.0 - i;
-		physics.DistCounter += 0.005;
+		physics.SetV(10.0 - i);
+		physics.SetDistCounter(physics.DistCounter() + 0.005);
 		physics.brakePipe.SetPressure(3.5);
 		physics.brakes.cylinderPressure = 0.4 * i;
 		figures.sample(i, physics);

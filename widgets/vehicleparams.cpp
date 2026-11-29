@@ -228,9 +228,9 @@ void ui::vehicleparams_panel::render_contents()
 	                  0.001f,
 	              physics.Fb * 0.001f, physics.Adhesive(physics.RunningTrack.friction), (physics.SlippingWheels ? " (!)" : ""),
 	              // acceleration
-	              physics.AccSVBased, physics.AccN + 0.001f, std::string(std::abs(physics.RunningShape.R) > 10000.0 ? "~0" : to_string(physics.RunningShape.R, 0)).c_str(),
+	              physics.AccSVBased, physics.AccN() + 0.001f, std::string(std::abs(physics.RunningShape.R) > 10000.0 ? "~0" : to_string(physics.RunningShape.R, 0)).c_str(),
 	              // velocity
-	              vehicle.GetVelocity(), physics.DistCounter,
+	              vehicle.GetVelocity(), physics.DistCounter(),
 	              // position
 	              vehicle.GetPosition().x, vehicle.GetPosition().y, vehicle.GetPosition().z);
 
@@ -293,7 +293,7 @@ void ui::vehicleparams_panel::render_contents()
 	if (ImGui::IsItemDeactivated())
 		m_relay.post(user_command::consistreleaser, 0.0, 0.0, GLFW_RELEASE, 0, glm::vec3(0.0f), &vehicle_ptr->name());
 
-	if (vehicle_ptr->physics->V < 0.01)
+	if (vehicle_ptr->physics->V() < 0.01)
 	{
 		if (ImGui::Button(STR_C("Move +500m")))
 			m_relay.post(user_command::dynamicmove, 500.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &vehicle_ptr->name());

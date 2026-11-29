@@ -41,12 +41,12 @@ std::vector<invariant> const &invariants() {
 	static std::vector<invariant> const rules{
 	    {"every value a number",
 	     [](auto const &M, double, auto const *) {
-		     std::initializer_list<double> const values{M.V,          M.AccS,          M.Ft,         M.Fb,         M.Im,          M.Itot,      M.EngineVoltage,
+		     std::initializer_list<double> const values{M.V(),          M.AccS(),          M.Ft,         M.Fb,         M.Im,          M.Itot,      M.EngineVoltage,
 		                                                M.enrot,      M.brakePipe.Pressure(),     M.brakes.cylinderPressure, M.brakes.independentCylinderPressure, M.mainPipe.Pressure(), M.air.MainReservoirPressure(), M.lowVoltage.BatteryVoltage()};
 		     return std::ranges::all_of(values, [](double const Value) { return std::isfinite(Value); });
 	     },
 	     [](auto const &M) {
-		     return values({{"V", M.V}, {"AccS", M.AccS}, {"Ft", M.Ft}, {"Fb", M.Fb}, {"Im", M.Im}, {"Itot", M.Itot}, {"EngineVoltage", M.EngineVoltage},
+		     return values({{"V", M.V()}, {"AccS", M.AccS()}, {"Ft", M.Ft}, {"Fb", M.Fb}, {"Im", M.Im}, {"Itot", M.Itot}, {"EngineVoltage", M.EngineVoltage},
 		                    {"enrot", M.enrot}, {"PipePress", M.brakePipe.Pressure()}, {"BrakePress", M.brakes.cylinderPressure}, {"LocBrakePress", M.brakes.independentCylinderPressure},
 		                    {"ScndPipePress", M.mainPipe.Pressure()}, {"Compressor", M.air.MainReservoirPressure()}, {"BatteryVoltage", M.lowVoltage.BatteryVoltage()}});
 	     }},
@@ -103,20 +103,20 @@ std::vector<invariant> const &invariants() {
 		     // the speed of the step is between the speeds at its ends, or a bit off it, as the movement is integrated;
 		     // through a standstill, down to none
 		     auto const dt{Time - Before->time};
-		     auto const covered{(M.DistCounter - Before->DistCounter) * 1000.0};
-		     auto const lowest{M.V * Before->V > 0.0 ? std::min(std::abs(M.V), std::abs(Before->V)) : 0.0};
-		     auto const highest{std::max(std::abs(M.V), std::abs(Before->V))};
+		     auto const covered{(M.DistCounter() - Before->distCounter) * 1000.0};
+		     auto const lowest{M.V() * Before->v > 0.0 ? std::min(std::abs(M.V()), std::abs(Before->v)) : 0.0};
+		     auto const highest{std::max(std::abs(M.V()), std::abs(Before->v))};
 		     return covered >= lowest * dt * 0.9 - 0.01 && covered <= highest * dt * 1.1 + 0.01;
 	     },
-	     [](auto const &M) { return values({{"V", M.V}, {"DistCounter", M.DistCounter}}); }},
+	     [](auto const &M) { return values({{"V", M.V()}, {"DistCounter", M.DistCounter()}}); }},
 	    {"no acceleration over 5 g",
 	     [](auto const &M, double Time, auto const *Before) {
-		     return Before == nullptr || std::abs(M.V - Before->V) <= highest_acceleration * (Time - Before->time) + 0.01;
+		     return Before == nullptr || std::abs(M.V() - Before->v) <= highest_acceleration * (Time - Before->time) + 0.01;
 	     },
-	     [](auto const &M) { return values({{"V", M.V}, {"AccS", M.AccS}}); }},
+	     [](auto const &M) { return values({{"V", M.V()}, {"AccS", M.AccS()}}); }},
 	    {"hand brake applied, the wheels braked on the move",
-	     [](auto const &M, double, auto const *) { return false == M.brakes.config.hasHandBrake || M.brakes.HandBrakePosition() == 0 || std::abs(M.V) < 0.5 || std::abs(M.Fb) > 0.0; },
-	     [](auto const &M) { return values({{"ManualBrakePos", M.brakes.HandBrakePosition()}, {"V", M.V}, {"Fb", M.Fb}}); }},
+	     [](auto const &M, double, auto const *) { return false == M.brakes.config.hasHandBrake || M.brakes.HandBrakePosition() == 0 || std::abs(M.V()) < 0.5 || std::abs(M.Fb) > 0.0; },
+	     [](auto const &M) { return values({{"ManualBrakePos", M.brakes.HandBrakePosition()}, {"V", M.V()}, {"Fb", M.Fb}}); }},
 	};
 	return rules;
 }

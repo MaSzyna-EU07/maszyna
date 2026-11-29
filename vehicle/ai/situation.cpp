@@ -566,7 +566,7 @@ void
 TController::UpdateNextStop() {
 
     if( fLastStopExpDist > 0.0
-     && occupied->DistCounter > fLastStopExpDist ) {
+     && occupied->DistCounter() > fLastStopExpDist ) {
         // zaktualizować wyświetlanie rozkładu
         TrainParams.StationStart = TrainParams.StationIndex;
         fLastStopExpDist = -1.0; // usunąć licznik

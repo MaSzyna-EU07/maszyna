@@ -239,7 +239,7 @@ TEST_CASE("commands: every command run on every real vehicle") {
 		vehicle real{definition::fiz(path), 0.0, "test", 1};
 		// loading takes place where the command was given, which comes with the command (PutCommand). a
 		// vehicle gets none before its first one, TCommand::Location is left uninitialised
-		real->CommandIn.Location = real->Loc;
+		real->CommandIn.Location = real->Loc();
 		auto done{false};
 		auto channels{state()};
 		channels.emplace_back("Done", [&done](auto const &) { return flag(done); });
@@ -515,21 +515,21 @@ TEST_CASE("commands: a wagon loaded and unloaded by commands, which repeat until
 	// the game gives the commands of loading through PutCommand, with the place of the platform or the ramp
 	SUBCASE("loading 12 tonnes of coal") {
 		trace.mark("load");
-		wagon->PutCommand("Load=Coal", 12, 0, wagon->Loc);
+		wagon->PutCommand("Load=Coal", 12, 0, wagon->Loc());
 		wagon.run(30.0);
 		CHECK(wagon->LoadAmount() == doctest::Approx(12.0).epsilon(0.1));
 		CHECK(wagon->LoadType.name == "coal");
 		CHECK(wagon->CommandIn.Command == VehicleCommand::none);
 
 		trace.mark("unload");
-		wagon->PutCommand("UnLoad=Coal", 20, 0, wagon->Loc);
+		wagon->PutCommand("UnLoad=Coal", 20, 0, wagon->Loc());
 		wagon.run(200.0);
 		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
 		CHECK(wagon->LoadType.name.empty());
 		trace.check();
 	}
 	SUBCASE("a load the wagon doesn't take stays a command, not done") {
-		wagon->PutCommand("Load=passengers", 12, 0, wagon->Loc);
+		wagon->PutCommand("Load=passengers", 12, 0, wagon->Loc());
 		wagon.run(10.0);
 		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
 		CHECK_FALSE(wagon->CommandIn.Command == VehicleCommand::none);
@@ -541,7 +541,7 @@ TEST_CASE("commands: a wagon loaded and unloaded by commands, which repeat until
 		CHECK(wagon->LastLoadChangeTime == doctest::Approx(0.0));
 	}
 	SUBCASE("unloading an empty wagon isn't done either") {
-		wagon->PutCommand("UnLoad=Coal", 12, 0, wagon->Loc);
+		wagon->PutCommand("UnLoad=Coal", 12, 0, wagon->Loc());
 		wagon.run(10.0);
 		CHECK_FALSE(wagon->CommandIn.Command == VehicleCommand::none);
 	}

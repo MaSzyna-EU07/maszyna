@@ -311,7 +311,7 @@ pair::~pair() {
 void pair::find_neighbours() {
 	// as TDynamicObject::update_neighbours()
 	for (auto const &placed : m_vehicles) {
-		placed.owner->physics().Loc = TLocation{placed.position, 0.0, 0.0};
+		placed.owner->physics().SetLoc(TLocation{placed.position, 0.0, 0.0});
 	}
 	for (int i = 0; i < 2; ++i) {
 		auto const &self{m_vehicles[i]};

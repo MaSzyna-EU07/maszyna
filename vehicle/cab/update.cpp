@@ -1208,7 +1208,7 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 		{
 
 			set_master_controller(Console::AnalogCalibrateGet(2) * occupied->MainCtrlPosNo);
-			occupied->eimic_analog = Console::AnalogCalibrateGet(2);
+			occupied->SetEimicAnalog(Console::AnalogCalibrateGet(2));
 		}
 #endif
 

@@ -256,7 +256,7 @@ TDimension const &TDynamicObject::Dimensions() const {
 }
 
 double TDynamicObject::Speed() const {
-    return physics->V;
+    return physics->V();
 }
 
 int TDynamicObject::ActiveCab() const {

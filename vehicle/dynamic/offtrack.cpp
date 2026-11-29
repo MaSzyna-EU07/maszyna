@@ -246,7 +246,7 @@ void TDynamicObject::gather_off_track_terrain() {
 
     auto const &position { physics->OffTrack.active() ? physics->OffTrack.current().position : vPosition };
     // as far as it may slide, and some
-    auto const slide { derail_motion::stopping_distance( physics->V, derailment::off_rails_friction ).value_or( 0.0 ) };
+    auto const slide { derail_motion::stopping_distance( physics->V(), derailment::off_rails_friction ).value_or( 0.0 ) };
     auto const reach { std::min( slide + physics->Dim.L + 50.0, 600.0 ) };
     m_offtrackgathered = m_offtracktotal;
     m_offtrackcropped = false;
@@ -257,7 +257,7 @@ void TDynamicObject::gather_off_track_terrain() {
         heading = physics->OffTrack.heading();
     }
     auto const length { glm::length( heading ) };
-    auto const stop { length > 1e-6 ? position + heading * ( std::copysign( std::max( reach - physics->Dim.L - 50.0, 0.0 ), physics->V ) / length ) : position };
+    auto const stop { length > 1e-6 ? position + heading * ( std::copysign( std::max( reach - physics->Dim.L - 50.0, 0.0 ), physics->V() ) / length ) : position };
     auto const margin { physics->Dim.L + 30.0 };
     if( auto shared { simulation::Vehicles.off_track_terrain(
             glm::dvec2 { std::min( position.x, stop.x ) - margin, std::min( position.z, stop.z ) - margin },
@@ -334,7 +334,7 @@ void TDynamicObject::begin_off_track() {
     start.position = vPosition;
     start.front = vFront;
     start.line = track_front();
-    start.speed = physics->V;
+    start.speed = physics->V();
     start.reason = physics->DerailCause;
     start.outward = ( physics->DerailSide != 0 ? physics->DerailSide : outward_side() );
     start.acceleration = physics->DerailAcceleration;
@@ -361,7 +361,7 @@ void TDynamicObject::begin_off_track() {
     }
     WriteLog( std::format(
         "derailment: {} leaves the track at {:.0f} km/h on track {}, heading turned {:.1f} deg to the {}, the outside of the curve to the {}; {} around it",
-        physics->Name, std::abs( physics->V ) * 3.6, MyTrack != nullptr ? MyTrack->name() : std::string { "(none)" },
+        physics->Name, std::abs( physics->V() ) * 3.6, MyTrack != nullptr ? MyTrack->name() : std::string { "(none)" },
         std::abs( glm::degrees( turn ) ), side_name( turn >= 0.0 ? 1 : -1 ), side_name( start.outward ), terrain ) );
     WriteLog( std::format(
         "derailment: {} scattered by {:+.2f} deg of departure, {:+.2f} deg of yaw at {:+.3f} rad/s, the friction under its ends x{:.2f} / x{:.2f}{}",
@@ -397,10 +397,10 @@ void TDynamicObject::move_off_track( double const Distance ) {
             derail_motion::meet( end_point_of( *this, end ), end_point_of( *neighbour, physics->Neighbours[ end ].FacingEnd() ) ), compression );
     }
     auto const reversals { motion.reversals() };
-    motion.step( time, Distance, physics->V, m_offtracksite, ends );
+    motion.step( time, Distance, physics->V(), m_offtracksite, ends );
     if( ( motion.reversals() - reversals ) % 2 != 0 ) {
         // the body turned about against the way it goes: the vehicle goes rear first, its speed the other way along it
-        physics->V = -physics->V;
+        physics->SetV(-physics->V());
     }
     auto const &pose { motion.current() };
     // the axles go along the track as far as the vehicle went along it, for the track nearest to it: the vehicles on it
@@ -497,6 +497,6 @@ void TDynamicObject::update_off_track( double const Deltatime ) {
     m_offtracklogdue = ( resting ? -1.0 : 1.0 );
     WriteLog( std::format(
         "derailment: {} {} {:.1f} m from where it left the rails, {:.1f} m from the axis of the track, at {:.1f} km/h, sliding sideways at {:.1f} m/s, tipped {:.0f} deg, roll {:.0f} deg, yaw {:+.1f} deg turning at {:+.1f} deg/s{}",
-        physics->Name, resting ? "came to rest" : "off the track", motion.travelled(), off_track_offset(), std::abs( physics->V ) * 3.6, motion.sideways(),
+        physics->Name, resting ? "came to rest" : "off the track", motion.travelled(), off_track_offset(), std::abs( physics->V() ) * 3.6, motion.sideways(),
         glm::degrees( motion.tipping() ), glm::degrees( motion.roll() ), glm::degrees( motion.yaw() ), glm::degrees( motion.yaw_rate() ), motion.lying() ? ", lying on its side" : "" ) );
 }

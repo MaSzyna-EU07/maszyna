@@ -108,7 +108,7 @@ void TController::Activation()
              && ( BrakeSystem == TBrakeSystem::Pneumatic
                || BrakeSystem == TBrakeSystem::ElectroPneumatic ) ) {
                 occupied->brakes.pipeLimiterPressure = occupied->brakePipe.Pressure();
-                occupied->ActFlowSpeed = 0;
+                occupied->SetActFlowSpeed(0);
             }
             BrakeLevelSet( occupied->brakes.HandlePosition() );
         }
@@ -508,8 +508,8 @@ void TController::DirectionInitial()
     if (occupied->Vel > EU07_AI_NOMOVEMENT)
     { // jeśli na starcie jedzie
         iDirection = iDirectionOrder =
-            occupied->V > 0 ? 1 : -1; // początkowa prędkość wymusza kierunek jazdy
-        DirectionForward(occupied->V * occupied->CabActive >= 0.0); // a dalej ustawienie nawrotnika
+            occupied->V() > 0 ? 1 : -1; // początkowa prędkość wymusza kierunek jazdy
+        DirectionForward(occupied->V() * occupied->CabActive >= 0.0); // a dalej ustawienie nawrotnika
     }
     CheckVehicles(); // sprawdzenie świateł oraz skrajnych pojazdów do skanowania
 };
@@ -717,7 +717,7 @@ TController::determine_consist_state() {
     { // sprawdzenie odhamowania wszystkich połączonych pojazdów
         auto *vehicle { p->physics };
         auto const bp { std::max( 0.0, vehicle->brakes.cylinderPressure - ( vehicle->SpeedCtrlUnit.Parking ? vehicle->brakes.config.maxCylinderPressure[ 0 ] * vehicle->brakes.holding.deceleration : 0.0 ) ) };
-        momentum += vehicle->TotalMass * vehicle->V * ( p->DirectionGet() == iDirection ? 1 : -1 );
+        momentum += vehicle->TotalMass * vehicle->V() * ( p->DirectionGet() == iDirection ? 1 : -1 );
         mostapplied = std::max( bp, mostapplied );
         if( ( vehicle->brakes.config.kind != TBrakeSystem::Individual )
          && ( vehicle->brakes.config.maxCylinderPressure[ 3 ] > 0.0 )
@@ -837,7 +837,7 @@ TController::determine_consist_state() {
             absaccs = 0;
             auto *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
             while( d ) {
-                absaccs += d->physics->TotalMass * d->physics->AccS * ( d->DirectionGet() == iDirection ? 1 : -1 );
+                absaccs += d->physics->TotalMass * d->physics->AccS() * ( d->DirectionGet() == iDirection ? 1 : -1 );
                 d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
             }
             absaccs *= iDirection >= 0 ? 1 : -1;

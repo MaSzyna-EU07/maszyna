@@ -35,7 +35,7 @@ TEST_CASE("traction: every real powered vehicle started up, driven to full power
 		// barely move (COVERAGE.md); the cars of a unit taking their power from another car don't start alone
 		if (real->lineBreaker.IsClosed()) {
 			auto const crawls{path == "sm31_v1/411d" || path == "tem2_v2/tem2a"};
-			CHECK((real->DistCounter > 0.2 /* km */) != crawls);
+			CHECK((real->DistCounter() > 0.2 /* km */) != crawls);
 			// but the road vehicle, which a minute of full service only slows down
 			CHECK((real->Vel < 0.5) != (path == "road/man/nl293"));
 		}

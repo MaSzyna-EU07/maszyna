@@ -127,7 +127,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		SetBraked();
 	}
 
-	ActFlowSpeed = 0.0;
+	actFlowSpeed = 0.0;
 	brakes.SetHandlePositionReal(brakes.HandlePosition());
 
 	if (brakes.config.independentValveType == TBrakeHandle::Knorr)

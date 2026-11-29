@@ -671,7 +671,7 @@ TDynamicObject::update_shake( double const Timedelta ) {
         }
 
         if( HuntingShake.fadein_begin > 0.f
-         && true == physics->TruckHunting ) {
+         && true == physics->TruckHunting() ) {
             // hunting oscillation
             HuntingAngle = clamp_circular( HuntingAngle + 4.0 * HuntingShake.frequency * Timedelta * physics->Vel, 360.0 );
             auto const huntingamount =
@@ -695,11 +695,11 @@ TDynamicObject::update_shake( double const Timedelta ) {
         if( iVel > 0.5 ) {
             // acceleration-driven base shake
 			shakevector += glm::dvec3(
-                replaced.sway ? 0.0 : -physics->AccN * Timedelta * 5.0 * Global.ShakingMultiplierRL, // highlight side sway
-                -physics->AccVert * Timedelta * Global.ShakingMultiplierUD,
+                replaced.sway ? 0.0 : -physics->AccN() * Timedelta * 5.0 * Global.ShakingMultiplierRL, // highlight side sway
+                -physics->AccVert() * Timedelta * Global.ShakingMultiplierUD,
                 -physics->AccSVBased * Timedelta * 1.5 * Global.ShakingMultiplierBF); // accent acceleration/deceleration
             // unevenness of the track under the outer axles
-            auto const ride { 0.5 * ( Axle0.UnevenBend() + Axle1.UnevenBend() ) * ( physics->V * physics->V ) };
+            auto const ride { 0.5 * ( Axle0.UnevenBend() + Axle1.UnevenBend() ) * ( physics->V() * physics->V() ) };
             shakevector += glm::dvec3(
                 -glm::dot( ride, vLeft ) * Timedelta * 5.0 * Global.ShakingMultiplierRL,
                 -ride.y * Timedelta * Global.ShakingMultiplierUD,

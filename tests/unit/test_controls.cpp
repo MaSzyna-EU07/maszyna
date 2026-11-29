@@ -211,7 +211,7 @@ TEST_CASE("controls: reversing and changing the cab of a locomotive") {
 	// the speed along the vehicle, its front ahead
 	notch_up(scenario, 10, 1.5);
 	scenario.wait(10.0);
-	CHECK(cab.V > 3.0);
+	CHECK(cab.V() > 3.0);
 	notch_down(scenario);
 	brake_to_stop(scenario);
 	CHECK(stopped(scenario));
@@ -222,7 +222,7 @@ TEST_CASE("controls: reversing and changing the cab of a locomotive") {
 	CHECK(cab.DirActive < 0);
 	notch_up(scenario, 10, 1.5);
 	scenario.wait(10.0);
-	CHECK(cab.V < -3.0);
+	CHECK(cab.V() < -3.0);
 	notch_down(scenario);
 	brake_to_stop(scenario);
 	CHECK(stopped(scenario));
@@ -241,7 +241,7 @@ TEST_CASE("controls: reversing and changing the cab of a locomotive") {
 	notch_up(scenario, 10, 1.5);
 	scenario.wait(10.0);
 	// forward from the rear cab is the vehicle's backward
-	CHECK(cab.V < -3.0);
+	CHECK(cab.V() < -3.0);
 	notch_down(scenario);
 	brake_to_stop(scenario);
 	CHECK(stopped(scenario));
@@ -515,7 +515,7 @@ TEST_CASE("controls: a locomotive running into a standing wagon") {
 		// the wagon derails where it stands
 		auto const derailed{speed > 30.0};
 		CHECK(wagon.DamageFlag.HasAll(VehicleDamage::derailed) == derailed);
-		CHECK((std::abs(wagon.DistCounter) > 0.0001) != derailed);
+		CHECK((std::abs(wagon.DistCounter()) > 0.0001) != derailed);
 		CHECK(stopped(scenario));
 		scenario.check();
 	}

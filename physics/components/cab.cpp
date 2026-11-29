@@ -58,7 +58,7 @@ bool physics::Vehicle::ChangeCab(int direction)
 		{
 			BrakeLevelSet(brakes.driverValve->GetPos(bh_NP));
 			brakes.pipeLimiterPressure = brakePipe.Pressure();
-			ActFlowSpeed = 0;
+			actFlowSpeed = 0;
 		}
 		else
 			BrakeLevelSet(brakes.driverValve->GetPos(bh_NP));
@@ -150,7 +150,7 @@ bool physics::Vehicle::CabDeactivisation(bool const Enforce)
 		}
 		if (InactiveCabFlag & activation::pantographsup)
 		{
-			InactiveCabPantsCheck = true;
+			inactiveCabPantsCheck = true;
 		}
 		if (InactiveCabFlag & activation::doorpermition)
 		{

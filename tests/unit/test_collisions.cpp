@@ -587,7 +587,7 @@ TEST_CASE("collisions: a locomotive at its starting effort against a braked trai
 		locomotive->DirectionForward();
 	}
 	test::drive(driver, line, 10.0);
-	auto const start{empty->DistCounter};
+	auto const start{empty->DistCounter()};
 	auto pushed{0.0};
 	auto worst{0.0};
 	auto const watch = [&]() {
@@ -608,7 +608,7 @@ TEST_CASE("collisions: a locomotive at its starting effort against a braked trai
 		test::drive(driver, line, 1.0);
 		watch();
 	}
-	auto const rolled{(empty->DistCounter - start) * 1000.0};
+	auto const rolled{(empty->DistCounter() - start) * 1000.0};
 	MESSAGE(std::format("ST44 pushing at up to {:.0f} kN, the empty 3WL at Y/Q {:.2f}, rolled {:.3f} m", pushed / 1000.0, worst, rolled));
 	REQUIRE(worst >= derailment::climbing_limit);
 	CHECK(rolled < 0.5);
@@ -666,10 +666,10 @@ TEST_CASE("collisions: a train propelling an empty wagon into a braked one in a 
 	for (int i = 0; i < 6; ++i) {
 		add_loaded(train, consist::full_coupling, 15.0, 0.0);
 	}
-	auto const start{empty->DistCounter};
+	auto const start{empty->DistCounter()};
 	train.run(10.0, curve);
 	MESSAGE(std::format("the empty 3WL: derailed {}, {}, rolled {:.2f} m", derailed(empty.physics()), empty->CollisionDerail == COLLISION_PUSHED_OFF ? "pushed off" : "not pushed off",
-	                    (empty->DistCounter - start) * 1000.0));
+	                    (empty->DistCounter() - start) * 1000.0));
 	CHECK(empty->CollisionDerail == COLLISION_PUSHED_OFF);
 }
 
@@ -900,10 +900,10 @@ TEST_CASE("collisions: a vehicle off the rails by the new model stays in the cha
 	auto &locomotive{train.add(definition::fiz("4e_v1/4e"), 0, Coupling::none, 10.0, 0.5)};
 	wagon->derail_in_collision(COLLISION_PUSHED_OFF, "for the test");
 	REQUIRE(derailed(wagon.physics()));
-	auto const before{wagon->TotalMass * wagon->V + locomotive->TotalMass * locomotive->V};
+	auto const before{wagon->TotalMass * wagon->V() + locomotive->TotalMass * locomotive->V()};
 	// the hit is over within a second, the friction of the derailed wagon slows the pair down over it
 	train.run(1.0);
-	auto const after{wagon->TotalMass * wagon->V + locomotive->TotalMass * locomotive->V};
+	auto const after{wagon->TotalMass * wagon->V() + locomotive->TotalMass * locomotive->V()};
 	// pushed along, not a wall the locomotive bounces off
 	CHECK(wagon.speed() > 1.0);
 	CHECK(locomotive.speed() > 0.0);
@@ -1346,7 +1346,7 @@ train_damage damage_of(consist &Train) {
 double kinetic_of(consist &Train) {
 	auto energy{0.0};
 	for (std::size_t i = 0; i < Train.size(); ++i) {
-		energy += 0.5 * Train[i]->TotalMass * Train[i]->V * Train[i]->V;
+		energy += 0.5 * Train[i]->TotalMass * Train[i]->V() * Train[i]->V();
 	}
 	return energy;
 }
@@ -1488,15 +1488,15 @@ TEST_CASE("collisions: a pair parting at the start of the step isn't crushed (l0
 			vehicle->forces(dt);
 		}
 		REQUIRE((front->Couplers[VehicleEnd::rear].closing < 0.0) == parting);
-		back->V = 25.0 * kmh;
+		back->SetV(25.0 * kmh);
 		for (auto *vehicle : {&front, &back}) {
-			vehicle->move({}, dt, (*vehicle)->Loc, 5.0);
+			vehicle->move({}, dt, (*vehicle)->Loc(), 5.0);
 		}
 		auto const crush{front->Couplers[VehicleEnd::rear].crush + back->Couplers[VehicleEnd::front].crush};
 		if (parting) {
 			CHECK(crush == 0.0);
 			// the legacy collision pushed them apart
-			CHECK(back->V < 25.0 * kmh);
+			CHECK(back->V() < 25.0 * kmh);
 		}
 		else {
 			// closing in from a stand, the knock is a hit past the energy of the buffers

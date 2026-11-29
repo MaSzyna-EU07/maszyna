@@ -169,7 +169,7 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 	}
 	// the stretches the criteria of derailment held over were on the track the vehicle left (consistteleport)
 	physics->derailment_monitor.reset();
-	physics->derailment_distance = 0.0;
+	physics->SetDerailmentDistance(0.0);
 	// potrzebne do wyliczenia aktualnej pozycji; nie może być zero, bo nie przeliczy pozycji
 	// teraz jeszcze trzeba przypisać pojazdy do nowego toru, bo przesuwanie początkowe osi nie
 	// zrobiło tego
@@ -454,7 +454,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                         auto const indexstart { 1 };
                         auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
                         auto const huntingchance { std::atoi( ActPar.substr( indexstart, indexend ).c_str() ) };
-                        physics->TruckHunting = Random(0, 100) < huntingchance;
+                        physics->SetTruckHunting(Random(0, 100) < huntingchance);
                         ActPar.erase( 0, indexend );
                         break;
                     }
@@ -466,7 +466,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 }
             }
             if( Random( 0, 100 ) <= flatchance ) {
-                physics->WheelFlat += fixedflatsize + Random( 0, randomflatsize );
+                physics->SetWheelFlat( physics->WheelFlat() + ( fixedflatsize + Random( 0, randomflatsize ) ) );
             }
         } // wheel
         else if( ActPar.size() >= 2
@@ -534,23 +534,22 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     { // ustawianie samochodow na poboczu albo na środku drogi
         if( Track->fTrackWidth < 3.5 // jeśli droga wąska
          || Track->m_road != nullptr ) // a lane of a road node is one-way, the vehicle keeps to its middle
-            physics->OffsetTrackH = 0.0; // to stawiamy na środku, niezależnie od stanu
+            physics->SetOffsetTrackH(0.0); // to stawiamy na środku, niezależnie od stanu
         // ruchu
         else if( driveractive ) {// od 3.5m do 8.0m jedzie po środku pasa, dla
             // szerszych w odległości
             // 1.5m
             auto const lanefreespace = 0.5 * Track->fTrackWidth - physics->Dim.W;
-            physics->OffsetTrackH = lanefreespace > 1.5 ?
+            physics->SetOffsetTrackH(lanefreespace > 1.5 ?
                 -0.5 * physics->Dim.W - 0.75 : // wide road, keep near centre with safe margin
                 lanefreespace > 0.1 ?
                     -0.25 * Track->fTrackWidth : // narrow fit, stay on the middle
-                    -0.5 * physics->Dim.W  - 0.075; // too narrow, just keep some minimal clearance
+                    -0.5 * physics->Dim.W  - 0.075); // too narrow, just keep some minimal clearance
         }
         else // jak stoi, to kołem na poboczu i pobieramy szerokość razem z
             // poboczem, ale nie z
             // chodnikiem
-            physics->OffsetTrackH =
-                -0.5 * (Track->WidthTotal() - physics->Dim.W) + 0.05;
+            physics->SetOffsetTrackH(-0.5 * (Track->WidthTotal() - physics->Dim.W) + 0.05);
         iHornWarning = 0; // nie będzie trąbienia po podaniu zezwolenia na jazdę
         if (fDist < 0.0) //-0.5*physics->Dim.L) //jeśli jest przesunięcie do tyłu
             if (!Track->CurrentPrev()) // a nie ma tam odcinka i trzeba by coś
@@ -754,10 +753,10 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     Move( 0.0001 );
     ABuCheckMyTrack(); // zmiana toru na ten, co oś Axle0 (oś z przodu)
     // Ra: ustawienie pozycji do obliczania sprzęgów
-    physics->Loc = {
+    physics->SetLoc({
         -vPosition.x,
          vPosition.z,
-         vPosition.y }; // normalnie przesuwa ComputeMovement() w Update()
+         vPosition.y }); // normalnie przesuwa ComputeMovement() w Update()
     // ABuWozki 060504
     if (mdModel) // jeśli ma w czym szukać
     {
@@ -869,7 +868,7 @@ TDynamicObject::create_controller( std::string const Type, bool const Trainset )
             // tryb pociągowy z ustaloną prędkością (względem sprzęgów)
             Mechanik->PutCommand(
                 "Timetable:",
-                physics->V * 3.6 * ( iDirection ? -1.0 : 1.0 ),
+                physics->V() * 3.6 * ( iDirection ? -1.0 : 1.0 ),
                 0,
                 nullptr );
         }
