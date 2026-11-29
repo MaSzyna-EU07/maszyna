@@ -231,7 +231,11 @@ it as EU07M:
 - The `iFlags`, the visibility range and the colours stay in the node and in the material slot.
 - `TP_FREESPOTLIGHT` → `LGHT`; `Light_On##` / `Light_Off##` → `LSLT`; `smokesource_*` → `EMIT`; an `anim:` animation → `LANM`;
   `TP_TEXT` → `LTXT`; `TP_STARS` → `STAR`.
-- The indices are written as `u16` when a primitive has fewer than 65 536 vertices.
+- The indices are written as `u16` when a primitive has at most 65 536 vertices (indices 0–65 535).
+- The pass bits (0x30) guessed from a material when an E3D is loaded go neither into `legacy_flags` nor into the flags of
+  the primitive: the game guesses them again, with the real material. A vehicle's model is converted from the `.e3d` the
+  game makes of it, not from its `.t3d`.
+- A replaceable skin `-k` drawn in the translucent pass (bit k−1 of the E3D flags) has the `translucent` flag in `MATL`.
 
 The other commands: `eu07 -eu07m dump <file.eu07m>` (the content as text, clips included) and `eu07 -eu07m validate <file.eu07m>`
 (a check of the file with the hash of its content).
