@@ -101,6 +101,37 @@ TEST_CASE("steam: the Steam section of the definition") {
 	CHECK(parameters.cutoff_max == doctest::Approx(steam::parameters{}.cutoff_max));
 }
 
+TEST_CASE("steam: a value of the Steam section which isn't a number, or is out of its range, keeps the default") {
+	SteamEngine engine;
+	engine.load("Steam: SteamRate=abc FireMass=0 GlassWater=-5 BoilerPressure=0 Grate=4x FiringRateMax=0 InjectorFlow1=0 "
+	            "InjectorFlow2=-60 CutoffMax=1.5 CutoffMin=-0.1 CutoffMaxReverse=2 CylD=0.65 CylS=+0.72");
+	steam::parameters const defaults;
+	auto const &parameters{engine.Parameters};
+	CHECK(parameters.steam_rate == doctest::Approx(defaults.steam_rate));
+	CHECK(parameters.fire_mass == doctest::Approx(defaults.fire_mass));
+	CHECK(parameters.glass_mass == doctest::Approx(defaults.glass_mass));
+	CHECK(parameters.working_pressure == doctest::Approx(defaults.working_pressure));
+	CHECK(parameters.grate_area == doctest::Approx(defaults.grate_area));
+	CHECK(parameters.firing_rate_max == doctest::Approx(defaults.firing_rate_max));
+	CHECK(parameters.injector_flow[0] == doctest::Approx(defaults.injector_flow[0]));
+	CHECK(parameters.injector_flow[1] == doctest::Approx(defaults.injector_flow[1]));
+	CHECK(parameters.cutoff_max == doctest::Approx(defaults.cutoff_max));
+	CHECK(parameters.cutoff_min == doctest::Approx(defaults.cutoff_min));
+	CHECK(parameters.cutoff_max_reverse == doctest::Approx(defaults.cutoff_max_reverse));
+	// the good values beside them are taken
+	CHECK(parameters.bore == doctest::Approx(0.65));
+	CHECK(parameters.stroke == doctest::Approx(0.72));
+	// and the engine works, with no NaN from a divisor of 0
+	engine.Parameters.wheel_diameter = 1.4;
+	engine.raise_steam();
+	engine.Controls.regulator = 1.0;
+	engine.Controls.cutoff = engine.Parameters.cutoff_max;
+	run(engine, revolutions(20.0), 60.0);
+	CHECK(std::isfinite(engine.State.force));
+	CHECK(engine.State.force > 0.0);
+	CHECK(std::isfinite(engine.pressure()));
+}
+
 TEST_CASE("steam: coasting at 60 km/h with the regulator shut takes no steam and gives no exhaust") {
 	// in full gear, where the secondary controller is by default, the pistons drift with the chest at the atmosphere
 	auto coasting{ty2_in_steam()};

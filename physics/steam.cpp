@@ -11,11 +11,17 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/steam.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <format>
 #include <iterator>
 #include <numbers>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
 
+#include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
 namespace steam {
@@ -412,12 +418,73 @@ void run_fire(parameters const &Parameters, state &State, double const Firing, d
 	State.fire_heat = follow(State.fire_heat, heat, Parameters.fire_delay, Deltatime);
 }
 
-void read(double &Variable, std::string const &Key, std::string const &Line, double const Scale = 1.0)
+// what a value of the Steam: section has to be: any number, one over 0 (the values the model divides by), or a part of
+// the stroke, 0..1 (the cutoffs)
+enum class range
 {
-	if (auto value{0.0}; extract_value(value, Key, Line, ""))
+	any,
+	positive,
+	fraction
+};
+
+bool in_range(double const Value, range const Range)
+{
+	switch (Range)
 	{
-		Variable = value * Scale;
+	case range::positive:
+		return Value > 0.0;
+	case range::fraction:
+		return Value >= 0.0 && Value <= 1.0;
+	default:
+		return std::isfinite(Value);
 	}
+}
+
+std::string_view range_name(range const Range)
+{
+	switch (Range)
+	{
+	case range::positive:
+		return "a number over 0";
+	case range::fraction:
+		return "a number from 0 to 1";
+	default:
+		return "a number";
+	}
+}
+
+// the number of the text, the whole of it; none for a text which isn't one
+std::optional<double> parse_number(std::string_view Text)
+{
+	if (Text.starts_with('+'))
+	{
+		Text.remove_prefix(1);
+	}
+	auto value{0.0};
+	auto const *const end{Text.data() + Text.size()};
+	if (auto const [last, error]{std::from_chars(Text.data(), end, value)}; error != std::errc{} || last != end || false == std::isfinite(value))
+	{
+		return std::nullopt;
+	}
+	return value;
+}
+
+// the value of Key in the Steam: line, times Scale. a value which isn't a number, or is out of its Range, leaves the
+// default, with a line in the error log
+void read(double &Variable, std::string const &Key, std::string const &Line, double const Scale = 1.0, range const Range = range::any)
+{
+	auto const text{extract_value(Key, Line)};
+	if (text.empty())
+	{
+		return;
+	}
+	auto const value{parse_number(text)};
+	if (false == value.has_value() || false == in_range(*value, Range))
+	{
+		ErrorLog(std::format("Bad steam engine: {}={} is not {}, the default {} kept", Key, text, range_name(Range), Variable / Scale));
+		return;
+	}
+	Variable = *value * Scale;
 }
 
 } // namespace
@@ -478,9 +545,9 @@ void SteamEngine::load(std::string_view const Line)
 	steam::read(Parameters.bore, "CylD", line);
 	steam::read(Parameters.stroke, "CylS", line);
 	steam::read(Parameters.clearance, "CylClearance", line);
-	steam::read(Parameters.cutoff_max, "CutoffMax", line);
-	steam::read(Parameters.cutoff_min, "CutoffMin", line);
-	steam::read(Parameters.cutoff_max_reverse, "CutoffMaxReverse", line);
+	steam::read(Parameters.cutoff_max, "CutoffMax", line, 1.0, steam::range::fraction);
+	steam::read(Parameters.cutoff_min, "CutoffMin", line, 1.0, steam::range::fraction);
+	steam::read(Parameters.cutoff_max_reverse, "CutoffMaxReverse", line, 1.0, steam::range::fraction);
 	steam::read(Parameters.diagram_factor, "DiagramFactor", line);
 	steam::read(Parameters.mechanical_efficiency, "MechEff", line);
 	steam::read(Parameters.wire_drawing, "WireDrawing", line);
@@ -490,19 +557,19 @@ void SteamEngine::load(std::string_view const Line)
 	steam::read(Parameters.cocks_flow, "CocksFlow", line);
 	steam::read(Parameters.torque_pulsation, "TorquePulsation", line);
 	steam::read(Parameters.equaliser_pressure, "EqualiserPressure", line, steam::bar);
-	steam::read(Parameters.working_pressure, "BoilerPressure", line, steam::bar);
+	steam::read(Parameters.working_pressure, "BoilerPressure", line, steam::bar, steam::range::positive);
 	steam::read(Parameters.safety_valve_flow, "SafetyValveFlow", line);
 	steam::read(Parameters.water_mass, "BoilerWater", line);
-	steam::read(Parameters.glass_mass, "GlassWater", line);
+	steam::read(Parameters.glass_mass, "GlassWater", line, 1.0, steam::range::positive);
 	steam::read(Parameters.crown_mass, "CrownWater", line);
 	steam::read(Parameters.swell, "Swell", line);
 	steam::read(Parameters.steel_heat, "BoilerSteelHeat", line, 1.0e6);
 	steam::read(Parameters.heat_loss, "BoilerHeatLoss", line);
 	steam::read(Parameters.superheat_max, "Superheat", line);
-	steam::read(Parameters.steam_rate, "SteamRate", line);
-	steam::read(Parameters.grate_area, "Grate", line);
-	steam::read(Parameters.fire_mass, "FireMass", line);
-	steam::read(Parameters.firing_rate_max, "FiringRateMax", line);
+	steam::read(Parameters.steam_rate, "SteamRate", line, 1.0, steam::range::positive);
+	steam::read(Parameters.grate_area, "Grate", line, 1.0, steam::range::positive);
+	steam::read(Parameters.fire_mass, "FireMass", line, 1.0, steam::range::positive);
+	steam::read(Parameters.firing_rate_max, "FiringRateMax", line, 1.0, steam::range::positive);
 	steam::read(Parameters.coal_heat, "CoalHeat", line, 1.0e6);
 	steam::read(Parameters.efficiency_max, "BoilerEfficiency", line);
 	steam::read(Parameters.efficiency_min, "BoilerEfficiencyMin", line);
@@ -512,8 +579,8 @@ void SteamEngine::load(std::string_view const Line)
 	steam::read(Parameters.blower_draught, "BlowerDraught", line);
 	steam::read(Parameters.blower_flow, "BlowerFlow", line);
 	// l/min of water
-	steam::read(Parameters.injector_flow[0], "InjectorFlow1", line, 1.0 / 60.0);
-	steam::read(Parameters.injector_flow[1], "InjectorFlow2", line, 1.0 / 60.0);
+	steam::read(Parameters.injector_flow[0], "InjectorFlow1", line, 1.0 / 60.0, steam::range::positive);
+	steam::read(Parameters.injector_flow[1], "InjectorFlow2", line, 1.0 / 60.0, steam::range::positive);
 	steam::read(Parameters.feed_temperature, "FeedTemperature", line);
 	// m³ of water, t of coal
 	steam::read(Parameters.tender_water, "TenderWater", line, 1000.0);

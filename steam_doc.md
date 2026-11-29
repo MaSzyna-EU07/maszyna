@@ -58,7 +58,10 @@ For now the model sits on the controls every locomotive has:
 
 ## The `Steam:` section
 
-Every key is optional; the defaults are the Ty2's.
+Every key is optional; the defaults are the Ty2's. A value which isn't a number keeps the default, with a line in
+the error log, and so does a value of 0 or less of the keys the model divides by (`SteamRate`, `FireMass`,
+`GlassWater`, `BoilerPressure`, `Grate`, `FiringRateMax`, `InjectorFlow1`, `InjectorFlow2`) and a cutoff
+(`CutoffMax`, `CutoffMin`, `CutoffMaxReverse`) outside 0..1.
 
 | Key | Default | Unit | Meaning |
 | --- | --- | --- | --- |
