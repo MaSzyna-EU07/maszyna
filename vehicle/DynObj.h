@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/materialdata.h"
 #include "physics/vehicletypes.h"
 #include "physics/derailment.h"
+#include "physics/consistbraking.h"
 #include "vehicle/derailmotion.h"
 #include "world/TrkFoll.h"
 #include "vehicle/Button.h"
@@ -757,21 +758,11 @@ private:
     bool Update(double dt, double dt1);
 private:
     // the steps of Update() (vehicle/dynamic/update.cpp)
-    struct InductionBrakeState;
     void updateTrackParameters();
     void updateCouplingState();
     void updateTractionVoltage( double dt1 );
     void updateDriver( double dt1 );
     void distributeInductionBraking( double dt1 );
-    void setInductionControl( InductionBrakeState &state, double dt1 );
-    void sumConsistBrakeForces( InductionBrakeState &state );
-    void computeBrakeDeceleration( InductionBrakeState &state );
-    void updateShuntMode( InductionBrakeState &state );
-    void computeBrakeDemand( InductionBrakeState &state, double dt1 );
-    void openMedLog( InductionBrakeState const &state );
-    void computeElectrodynamicDemand( InductionBrakeState &state, double dt1 );
-    void distributeBrakeForces( InductionBrakeState &state, double dt1 );
-    void recordMedState( InductionBrakeState const &state, double dt1 );
     void switchOffMainsWithoutBattery();
     double moveByPhysics( double dt, double dt1 );
     void updateAxleClatter( double dDOMoveLen );
@@ -815,9 +806,9 @@ private:
     derail_motion::formation track_bed() const;
     glm::dvec3 track_front() const;
     int outward_side() const;
-    // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, the step
-    // having travelled the distance
-    void pull_neighbours( double Distance );
+    // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, over the step
+    // of the time [s]
+    void pull_neighbours( double Time );
     // the scraping of the vehicle off the track, until it stops, and its state to the log every second
     void update_off_track( double Deltatime );
 
@@ -911,6 +902,23 @@ public:
     double GetVelocity() const;
     double GetLength() const;
     double GetWidth() const;
+    // what the renderer reads of the physics of the vehicle (vehicle/dynamic/lights.cpp), so that it doesn't reach into it
+    TDimension const &Dimensions() const;
+    double Speed() const; // along the vehicle, signed [m/s]
+    int ActiveCab() const; // the cab the vehicle is driven from: 1 the front one, -1 the rear one, 0 none
+    float CompartmentLightIntensity() const;
+    double CouplerAdapterHeight( VehicleEnd End ) const;
+    double CouplerAdapterLength( VehicleEnd End ) const;
+    // the shares of the launch velocity and of the opacity of the smoke of the engine's exhaust, from the engine
+    void ExhaustScales( float &Velocity, float &Opacity ) const;
+    // the low voltage circuits have their power, for the lights
+    bool LowVoltagePowered() const;
+    // the lights switched on at an end, as the bits of light::
+    int LightsSwitchedOn( VehicleEnd End ) const;
+    // the factor of the intensity of the headlights by the dimming and the high beam switches (DimHeadlights, HighBeamLights)
+    double HeadlightsMultiplier() const;
+    // the colour of the headlights, 0..1
+    glm::vec3 HeadlightsColor() const;
     double radius() const;
     // calculates distance between event-starting axle and front of the vehicle
     double tracing_offset() const;
@@ -1036,13 +1044,10 @@ public:
     float soundproofing( int const Placement, int const Listener ) const {
         return m_soundproofing[ Placement - 1 ][ Listener + 1 ]; }
 
-    double MED[9][8]; // lista zmiennych do debugowania hamulca ED
-    static std::string const MED_labels[ 8 ];
-	std::ofstream MEDLogFile; // zapis parametrów hamowania
-	double MEDLogTime = 0;
-	double MEDLogInactiveTime = 0;
-	int MEDLogCount = 0;
-	double MED_oldFED = 0;
+    // the blending of the ED and EP brakes of the consist this vehicle leads, with induction motors
+    physics::ConsistBrakeBlending brakeBlending;
+    // the state of each pantograph the sounds last followed, up or down
+    ByEnd<bool> m_pantographsoundstate{ false, false };
 
 // vehicle shaking calculations
 // TBD, TODO: make an object out of it

@@ -76,13 +76,13 @@ bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amoun
 	if (Loadname.empty())
 	{
 		// empty the vehicle if requested
-		LoadTypeChange = LoadType.name != Loadname;
+		loadTypeChange = LoadType.name != Loadname;
 		LoadType = load_attributes();
-		LoadAmount = 0.f;
+		loadAmount = 0.f;
 		return true;
 	}
 	// can't mix load types, at least for the time being
-	if (LoadAmount > 0 && LoadType.name != Loadname)
+	if (loadAmount > 0 && LoadType.name != Loadname)
 	{
 		return false;
 	}
@@ -93,11 +93,27 @@ bool physics::Vehicle::AssignLoad(std::string const &Loadname, float const Amoun
 		// didn't find matching load configuration, this type is unsupported
 		return false;
 	}
-	LoadTypeChange = LoadType.name != Loadname;
+	loadTypeChange = LoadType.name != Loadname;
 	LoadType = *loadattributes;
-	LoadAmount = safe_clamp(Amount, 0.f, MaxLoad);
+	loadAmount = safe_clamp(Amount, 0.f, maxLoad);
 	ComputeMass();
 	return true;
+}
+
+// a step of the exchange of the load: so much taken out, the mass with it
+void physics::Vehicle::UnloadStep(float const Amount)
+{
+	loadStatus = 1;
+	loadAmount = std::max(0.f, loadAmount - Amount);
+	ComputeMass();
+}
+
+// a step of the exchange of the load: so much put in, up to the capacity, the mass with it
+void physics::Vehicle::LoadStep(float const Amount)
+{
+	loadStatus = 2;
+	loadAmount = std::min(maxLoad, loadAmount + Amount); // std::max not strictly needed but, eh
+	ComputeMass();
 }
 
 // *************************************************************************************************
@@ -110,39 +126,39 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 	if (LSpeed == 0.0)
 	{
 		// zerowa prędkość zmiany, to koniec
-		LoadStatus = 4;
+		loadStatus = 4;
 		return true;
 	}
 
 	if (Loadname.empty())
 	{
-		return LoadStatus >= 4;
+		return loadStatus >= 4;
 	}
 	if (Loadname != LoadType.name)
 	{
-		return LoadStatus >= 4;
+		return loadStatus >= 4;
 	}
 
 	// test zakończenia załadunku/rozładunku
 	// load exchange speed is reduced if the wagon is overloaded
-	auto const loadchange{static_cast<float>(std::abs(LSpeed * LastLoadChangeTime) * (LoadAmount > MaxLoad ? 0.5 : 1.0))};
+	auto const loadchange{static_cast<float>(std::abs(LSpeed * LastLoadChangeTime) * (loadAmount > maxLoad ? 0.5 : 1.0))};
 
 	if (LSpeed < 0)
 	{
 		// gdy rozładunek
-		LoadStatus = 2; // trwa rozładunek (włączenie naliczania czasu)
+		loadStatus = 2; // trwa rozładunek (włączenie naliczania czasu)
 		if (loadchange > 0) // jeśli coś przeładowano
 		{
 			LastLoadChangeTime = 0; // naliczony czas został zużyty
-			LoadAmount -= loadchange; // zmniejszenie ilości ładunku
+			loadAmount -= loadchange; // zmniejszenie ilości ładunku
 			CommandIn.Value1 -= loadchange; // zmniejszenie ilości do rozładowania
-			if (LoadAmount <= 0 || CommandIn.Value1 <= 0)
+			if (loadAmount <= 0 || CommandIn.Value1 <= 0)
 			{
 				// pusto lub rozładowano żądaną ilość
-				LoadStatus = 4; // skończony rozładunek
-				LoadAmount = safe_clamp(LoadAmount, 0.f, MaxLoad); // ładunek nie może być ujemny
+				loadStatus = 4; // skończony rozładunek
+				loadAmount = safe_clamp(loadAmount, 0.f, maxLoad); // ładunek nie może być ujemny
 			}
-			if (LoadAmount == 0.f)
+			if (loadAmount == 0.f)
 			{
 				AssignLoad(""); // jak nic nie ma, to nie ma też nazwy
 			}
@@ -152,22 +168,22 @@ bool physics::Vehicle::LoadingDone(double const LSpeed, std::string_view Loadnam
 	else if (LSpeed > 0)
 	{
 		// gdy załadunek
-		LoadStatus = 1; // trwa załadunek (włączenie naliczania czasu)
+		loadStatus = 1; // trwa załadunek (włączenie naliczania czasu)
 		if (loadchange > 0) // jeśli coś przeładowano
 		{
 			LastLoadChangeTime = 0; // naliczony czas został zużyty
-			LoadAmount += loadchange; // zwiększenie ładunku
+			loadAmount += loadchange; // zwiększenie ładunku
 			CommandIn.Value1 -= loadchange;
-			if (LoadAmount >= MaxLoad * (1.0 + OverLoadFactor) || CommandIn.Value1 <= 0)
+			if (loadAmount >= maxLoad * (1.0 + OverLoadFactor) || CommandIn.Value1 <= 0)
 			{
-				LoadStatus = 4; // skończony załadunek
-				LoadAmount = std::min<float>(static_cast<float>(MaxLoad * (1.0 + OverLoadFactor)), LoadAmount);
+				loadStatus = 4; // skończony załadunek
+				loadAmount = std::min<float>(static_cast<float>(maxLoad * (1.0 + OverLoadFactor)), loadAmount);
 			}
 			ComputeMass();
 		}
 	}
 
-	return LoadStatus >= 4;
+	return loadStatus >= 4;
 }
 
 bool physics::Vehicle::ChangeDoorPermitPreset(int const Change, range_t const Notify)
@@ -231,7 +247,7 @@ void physics::Vehicle::PermitDoors_(VehicleSide const Door, bool const State)
 
 	if (State && State != Doors.instances[Door].open_permit)
 	{
-		SetFlag(SoundFlag, sound::doorpermit);
+		SetFlag(soundFlag, sound::doorpermit);
 	}
 	Doors.instances[Door].open_permit = State;
 }
@@ -281,7 +297,7 @@ bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, ra
 	else
 	{
 		// remote door operation signals require power to propagate
-		if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
+		if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
 		{
 			door.remote_open = State;
 			door.remote_close = false == State;
@@ -322,13 +338,13 @@ bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 bool physics::Vehicle::signal_departure(bool const State, range_t const Notify)
 {
 
-	if (DepartureSignal == State)
+	if (departureSignalOn == State)
 	{
 		// TBD: should the command be passed to other vehicles regardless of whether it affected the primary target?
 		return false;
 	}
 
-	DepartureSignal = State;
+	departureSignalOn = State;
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?
@@ -341,25 +357,30 @@ bool physics::Vehicle::signal_departure(bool const State, range_t const Notify)
 // state of the door closure signalling (SOD) of this vehicle: open while a door isn't fully closed, released while
 // the closed doors can be opened (a permit given, or, for doors that need none, no lock engaged), locked otherwise.
 // doors the crew doesn't close (autonomous) aren't signalled, the same as for the door lights of the consist
-door_closure_t physics::Vehicle::door_closure() const
+door_closure_t physics::door_data::Closure() const
 {
-	if (Doors.range == 0.f || Doors.close_control == control_t::autonomous)
+	if (range == 0.f || close_control == control_t::autonomous)
 	{
 		return door_closure_t::none;
 	}
-	if (std::ranges::any_of(Doors.instances, [](basic_door const &Door) { return false == Door.is_closed; }))
+	if (std::ranges::any_of(instances, [](basic_door const &Door) { return false == Door.is_closed; }))
 	{
 		return door_closure_t::open;
 	}
-	if (Doors.is_locked)
+	if (is_locked)
 	{
 		return door_closure_t::locked;
 	}
-	if (Doors.permit_needed && std::ranges::none_of(Doors.instances, [](basic_door const &Door) { return Door.open_permit; }))
+	if (permit_needed && std::ranges::none_of(instances, [](basic_door const &Door) { return Door.open_permit; }))
 	{
 		return door_closure_t::locked;
 	}
 	return door_closure_t::released;
+}
+
+door_closure_t physics::Vehicle::door_closure() const
+{
+	return Doors.Closure();
 }
 
 bool physics::Vehicle::door_closure_lamp_lit(door_closure_t const Consist, bool const BlinkLit) const
@@ -383,98 +404,12 @@ bool door_closure_lamp(door_closure_t const State, bool const BlinkLit)
 // automatic door controller update
 void physics::Vehicle::update_doors(double const Deltatime)
 {
-
-	if (Doors.range == 0.f)
-	{
-		return;
-	} // HACK: crude way to distinguish vehicles with actual doors
-
-	// NBMX Obsluga drzwi, MC: zuniwersalnione
-	auto const localopencontrol{false == Doors.remote_only && (Doors.open_control == control_t::passenger || Doors.open_control == control_t::mixed)};
-	auto const remoteopencontrol{Doors.open_control == control_t::driver || Doors.open_control == control_t::conductor || Doors.open_control == control_t::mixed};
-	auto const localclosecontrol{false == Doors.remote_only && (Doors.close_control == control_t::passenger || Doors.close_control == control_t::mixed)};
-	auto const remoteclosecontrol{Doors.close_control == control_t::driver || Doors.close_control == control_t::conductor || Doors.close_control == control_t::mixed};
-
-	Doors.is_locked = true == Doors.has_lock && true == Doors.lock_enabled && Vel >= Doors.doorLockSpeed;
-
-	for (auto &door : Doors.instances)
-	{
-		update_door_requests(door, localopencontrol, remoteopencontrol, localclosecontrol, remoteclosecontrol);
-		move_door(door, Deltatime);
-	}
-
-	if (false == Doors.instances[VehicleSide::right].is_open && false == Doors.instances[VehicleSide::left].is_open)
-	{
-		return;
-	}
-
-	if (Doors.auto_duration > 0.f)
-	{
-		update_door_timers(Deltatime);
-	}
-	/*
-	    // the door are closed if their timer goes below 0, or if the vehicle is moving faster than defined threshold
-	    std::array<side, 2> const doorids { VehicleSide::right, VehicleSide::left };
-	    for( auto const doorid : doorids ) {
-	        auto const &door { Doors.instances[ doorid ] };
-	        if( true == door.is_open ) {
-	            if( ( ( Doors.auto_velocity != -1.f ) && ( Vel > Doors.auto_velocity ) )
-	             || ( ( door.auto_timer != -1.f ) && ( door.auto_timer <= 0.f ) ) ) {
-	                // close the door and set the timer to expired state (closing may happen sooner if vehicle starts moving)
-	                OperateDoors( doorid, false, range_t::local );
-	            }
-	        }
-	    }
-	*/
-}
-
-// the permit, the state and the requests of a door, and whether it and its step open or close
-void physics::Vehicle::update_door_requests(basic_door &door, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol)
-{
-	// revoke permit if...
-	door.open_permit = true == door.open_permit // ...we already have one...
-	                   && (false == Doors.permit_presets.empty() // ...there's no preset switch controlling permit state...
-	                       || (false == Doors.is_locked // ...and the door lock is engaged...
-	                           && false == door.remote_close)); // ...or the door is about to be closed
-
-	door.is_open = door.position >= Doors.range && (false == Doors.step_enabled || door.step_position >= (Doors.step_range != 0.f ? 1.f : 0.f));
-	door.is_closed = door.position <= 0.f && door.step_position <= 0.f;
-	door.is_door_closed = door.position <= 0.f;
-
-	door.local_open = door.local_open && false == door.is_open && (false == Doors.permit_needed || door.open_permit);
-	door.remote_open = (door.remote_open || Doors.remote_only) && false == door.is_open && (false == Doors.permit_needed || door.open_permit);
-	door.local_close = door.local_close && false == door.is_closed && (false == remoteopencontrol || false == door.remote_open);
-	door.remote_close = door.remote_close && false == door.is_closed && (false == localopencontrol || false == door.local_open);
-
-	auto const openrequest{door_open_request(door, localopencontrol, remoteopencontrol)};
-	auto const closerequest{door_close_request(door, localclosecontrol, remoteclosecontrol)};
-	auto const ispowered{doors_powered()};
-
-	door.is_opening = false == door.is_open && true == ispowered && false == closerequest && (true == door.is_opening || (true == openrequest && false == Doors.is_locked));
-	door.is_closing = false == door.is_closed && true == ispowered && false == openrequest && (door.is_closing || closerequest);
-	door.step_unfolding = Doors.step_range != 0.f && Doors.step_enabled && false == Doors.is_locked && door.step_position < 1.f && door.is_opening;
-	door.step_folding = door_step_folding(door);
-
-	if (true == door.is_opening)
-	{
-		door.auto_timer = door_open_duration(door, localopencontrol, remoteopencontrol);
-	}
-}
-
-// whether the door is asked to open, by the passengers, from afar or by itself
-bool physics::Vehicle::door_open_request(basic_door const &door, bool const localopencontrol, bool const remoteopencontrol) const
-{
-	auto const autoopenrequest{Doors.open_control == control_t::autonomous && (false == Doors.permit_needed || door.open_permit)};
-	return (localopencontrol && door.local_open) || (remoteopencontrol && door.remote_open) || (autoopenrequest && false == door.is_open);
-}
-
-// whether the door is asked to close, by the passengers, from afar, or by itself: over the speed, after its time or
-// with its permit taken back
-bool physics::Vehicle::door_close_request(basic_door const &door, bool const localclosecontrol, bool const remoteclosecontrol) const
-{
-	auto const autocloserequest{(Doors.auto_velocity != -1.f && Vel > Doors.auto_velocity) || (door.auto_timer != -1.f && door.auto_timer <= 0.f) ||
-	                            (Doors.permit_needed && false == door.open_permit)};
-	return (door.remote_close && remoteclosecontrol) || (door.local_close && localclosecontrol) || (autocloserequest && door.is_open);
+	door_data::StepInputs inputs;
+	inputs.velocity = Vel;
+	inputs.powered = doors_powered();
+	inputs.multipleUnit = is_multiple_unit();
+	inputs.exchangingLoad = (loadStatus & (2 | 1)) != 0;
+	Doors.Update(inputs, Deltatime);
 }
 
 // whether the doors have the voltage they work on
@@ -486,49 +421,146 @@ bool physics::Vehicle::doors_powered() const
 	}
 	if (Doors.voltage == 24)
 	{
-		return lowVoltage.power24vAvailable || lowVoltage.power110vAvailable;
+		return lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable();
 	}
-	return Doors.voltage == 110 && lowVoltage.power110vAvailable;
+	return Doors.voltage == 110 && lowVoltage.Is110vAvailable();
+}
+
+// the step of the doors: the lock, the requests, the movement of the doors and their steps, the timers
+void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime)
+{
+
+	if (range == 0.f)
+	{
+		return;
+	} // HACK: crude way to distinguish vehicles with actual doors
+
+	// NBMX Obsluga drzwi, MC: zuniwersalnione
+	auto const localopencontrol{false == remote_only && (open_control == control_t::passenger || open_control == control_t::mixed)};
+	auto const remoteopencontrol{open_control == control_t::driver || open_control == control_t::conductor || open_control == control_t::mixed};
+	auto const localclosecontrol{false == remote_only && (close_control == control_t::passenger || close_control == control_t::mixed)};
+	auto const remoteclosecontrol{close_control == control_t::driver || close_control == control_t::conductor || close_control == control_t::mixed};
+
+	is_locked = true == has_lock && true == lock_enabled && Inputs.velocity >= doorLockSpeed;
+
+	for (auto &door : instances)
+	{
+		UpdateRequests(door, Inputs, localopencontrol, remoteopencontrol, localclosecontrol, remoteclosecontrol);
+		Move(door, Inputs, Deltatime);
+	}
+
+	if (false == instances[VehicleSide::right].is_open && false == instances[VehicleSide::left].is_open)
+	{
+		return;
+	}
+
+	if (auto_duration > 0.f)
+	{
+		UpdateTimers(Inputs, Deltatime);
+	}
+	/*
+	    // the door are closed if their timer goes below 0, or if the vehicle is moving faster than defined threshold
+	    std::array<side, 2> const doorids { VehicleSide::right, VehicleSide::left };
+	    for( auto const doorid : doorids ) {
+	        auto const &door { instances[ doorid ] };
+	        if( true == door.is_open ) {
+	            if( ( ( auto_velocity != -1.f ) && ( Inputs.velocity > auto_velocity ) )
+	             || ( ( door.auto_timer != -1.f ) && ( door.auto_timer <= 0.f ) ) ) {
+	                // close the door and set the timer to expired state (closing may happen sooner if vehicle starts moving)
+	                OperateDoors( doorid, false, range_t::local );
+	            }
+	        }
+	    }
+	*/
+}
+
+// the permit, the state and the requests of a door, and whether it and its step open or close
+void physics::door_data::UpdateRequests(basic_door &door, StepInputs const &Inputs, bool const localopencontrol, bool const remoteopencontrol, bool const localclosecontrol, bool const remoteclosecontrol)
+{
+	// revoke permit if...
+	door.open_permit = true == door.open_permit // ...we already have one...
+	                   && (false == permit_presets.empty() // ...there's no preset switch controlling permit state...
+	                       || (false == is_locked // ...and the door lock is engaged...
+	                           && false == door.remote_close)); // ...or the door is about to be closed
+
+	door.is_open = door.position >= range && (false == step_enabled || door.step_position >= (step_range != 0.f ? 1.f : 0.f));
+	door.is_closed = door.position <= 0.f && door.step_position <= 0.f;
+	door.is_door_closed = door.position <= 0.f;
+
+	door.local_open = door.local_open && false == door.is_open && (false == permit_needed || door.open_permit);
+	door.remote_open = (door.remote_open || remote_only) && false == door.is_open && (false == permit_needed || door.open_permit);
+	door.local_close = door.local_close && false == door.is_closed && (false == remoteopencontrol || false == door.remote_open);
+	door.remote_close = door.remote_close && false == door.is_closed && (false == localopencontrol || false == door.local_open);
+
+	auto const openrequest{OpenRequest(door, localopencontrol, remoteopencontrol)};
+	auto const closerequest{CloseRequest(door, Inputs, localclosecontrol, remoteclosecontrol)};
+	auto const ispowered{Inputs.powered};
+
+	door.is_opening = false == door.is_open && true == ispowered && false == closerequest && (true == door.is_opening || (true == openrequest && false == is_locked));
+	door.is_closing = false == door.is_closed && true == ispowered && false == openrequest && (door.is_closing || closerequest);
+	door.step_unfolding = step_range != 0.f && step_enabled && false == is_locked && door.step_position < 1.f && door.is_opening;
+	door.step_folding = StepFolding(door);
+
+	if (true == door.is_opening)
+	{
+		door.auto_timer = OpenDuration(door, localopencontrol, remoteopencontrol);
+	}
+}
+
+// whether the door is asked to open, by the passengers, from afar or by itself
+bool physics::door_data::OpenRequest(basic_door const &door, bool const localopencontrol, bool const remoteopencontrol) const
+{
+	auto const autoopenrequest{open_control == control_t::autonomous && (false == permit_needed || door.open_permit)};
+	return (localopencontrol && door.local_open) || (remoteopencontrol && door.remote_open) || (autoopenrequest && false == door.is_open);
+}
+
+// whether the door is asked to close, by the passengers, from afar, or by itself: over the speed, after its time or
+// with its permit taken back
+bool physics::door_data::CloseRequest(basic_door const &door, StepInputs const &Inputs, bool const localclosecontrol, bool const remoteclosecontrol) const
+{
+	auto const autocloserequest{(auto_velocity != -1.f && Inputs.velocity > auto_velocity) || (door.auto_timer != -1.f && door.auto_timer <= 0.f) ||
+	                            (permit_needed && false == door.open_permit)};
+	return (door.remote_close && remoteclosecontrol) || (door.local_close && localclosecontrol) || (autocloserequest && door.is_open);
 }
 
 // whether the unfolded step folds: without the permission to stay out, or with the door closing, once it's about to
 // close or closed
-bool physics::Vehicle::door_step_folding(basic_door const &door) const
+bool physics::door_data::StepFolding(basic_door const &door) const
 {
 	auto const unfolded{door.step_position > 0.f};
-	auto const mayfold{false == Doors.step_enabled || (Doors.permit_needed ? false == door.open_permit : door.is_closing)};
-	return unfolded && mayfold && (door.close_delay > Doors.close_delay || door.position <= 0.f);
+	auto const mayfold{false == step_enabled || (permit_needed ? false == door.open_permit : door.is_closing)};
+	return unfolded && mayfold && (door.close_delay > close_delay || door.position <= 0.f);
 }
 
 // how long the opening door stays open: the time of the doors, for the passengers' opening and, if it counts, the
 // opening from afar; none otherwise
-float physics::Vehicle::door_open_duration(basic_door const &door, bool const localopencontrol, bool const remoteopencontrol) const
+float physics::door_data::OpenDuration(basic_door const &door, bool const localopencontrol, bool const remoteopencontrol) const
 {
 	if (localopencontrol && door.local_open)
 	{
-		return Doors.auto_duration;
+		return auto_duration;
 	}
-	if (remoteopencontrol && door.remote_open && Doors.auto_include_remote)
+	if (remoteopencontrol && door.remote_open && auto_include_remote)
 	{
-		return Doors.auto_duration;
+		return auto_duration;
 	}
 	return -1.f;
 }
 
 // a door and its step moved as they open or close
-void physics::Vehicle::move_door(basic_door &door, double const Deltatime)
+void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double const Deltatime)
 {
 	// doors
 	if (true == door.is_opening)
 	{
 		// open door
 		if (false == door.step_unfolding // no wait if no doorstep
-		    || Doors.step_type == 2)
+		    || step_type == 2)
 		{ // no wait for rotating doorstep
 			door.open_delay += static_cast<float>(Deltatime);
-			if (door.open_delay > Doors.open_delay)
+			if (door.open_delay > open_delay)
 			{
-				door.position = std::min<float>(Doors.range, static_cast<float>(door.position + Doors.open_rate * Deltatime));
+				door.position = std::min<float>(range, static_cast<float>(door.position + open_rate * Deltatime));
 			}
 		}
 		door.close_delay = 0.f;
@@ -537,9 +569,9 @@ void physics::Vehicle::move_door(basic_door &door, double const Deltatime)
 	{
 		// close door
 		door.close_delay += static_cast<float>(Deltatime);
-		if (door.close_delay > Doors.close_delay)
+		if (door.close_delay > close_delay)
 		{
-			door.position = std::max<float>(0.f, static_cast<float>(door.position - Doors.close_rate * Deltatime));
+			door.position = std::max<float>(0.f, static_cast<float>(door.position - close_rate * Deltatime));
 		}
 		door.open_delay = 0.f;
 	}
@@ -547,31 +579,31 @@ void physics::Vehicle::move_door(basic_door &door, double const Deltatime)
 	if (door.step_unfolding)
 	{
 		// unfold left doorstep
-		door.step_position = std::min<float>(1.f, static_cast<float>(door.step_position + Doors.step_rate * Deltatime));
+		door.step_position = std::min<float>(1.f, static_cast<float>(door.step_position + step_rate * Deltatime));
 	}
 	if (door.step_folding)
 	{
 		// fold left doorstep
-		if (is_multiple_unit())
+		if (Inputs.multipleUnit)
 		{
 			// multi-unit vehicles typically fold the doorstep only after closing the door
 			if (door.position <= 0.f)
 			{
-				door.step_position = std::max<float>(0.f, static_cast<float>(door.step_position - Doors.step_rate * Deltatime));
+				door.step_position = std::max<float>(0.f, static_cast<float>(door.step_position - step_rate * Deltatime));
 			}
 		}
 		else
 		{
-			door.step_position = std::max<float>(0.f, static_cast<float>(door.step_position - Doors.step_rate * Deltatime));
+			door.step_position = std::max<float>(0.f, static_cast<float>(door.step_position - step_rate * Deltatime));
 		}
 	}
 }
 
 // the timers of the open doors which close after a while, kept running while the load is exchanged
-void physics::Vehicle::update_door_timers(double const Deltatime)
+void physics::door_data::UpdateTimers(StepInputs const &Inputs, double const Deltatime)
 {
 	// update door timers if the door close after defined time
-	for (auto &door : Doors.instances)
+	for (auto &door : instances)
 	{
 
 		if (false == door.is_open)
@@ -584,9 +616,9 @@ void physics::Vehicle::update_door_timers(double const Deltatime)
 			door.auto_timer -= static_cast<float>(Deltatime);
 		}
 		// if there's load exchange in progress, reset the timer(s) for already open doors
-		if (door.auto_timer != -1.f && (LoadStatus & (2 | 1)) != 0)
+		if (door.auto_timer != -1.f && Inputs.exchangingLoad)
 		{
-			door.auto_timer = Doors.auto_duration;
+			door.auto_timer = auto_duration;
 		}
 	}
 }

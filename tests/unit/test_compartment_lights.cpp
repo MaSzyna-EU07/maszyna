@@ -20,32 +20,32 @@ void lights_check(vehicle &Car) {
 TEST_CASE("compartment lights: the lights need low voltage power and the switch") {
 	vehicle car{definition::fiz("elf_v1/21we-a")};
 	REQUIRE(car->CompartmentLights.start_type == start_t::manual);
-	car->lowVoltage.power24vAvailable = false;
-	car->lowVoltage.power110vAvailable = false;
+	car->lowVoltage.Set24vAvailableForTest(false);
+	car->lowVoltage.Set110vAvailableForTest(false);
 
 	car->CompartmentLightsSwitch(true, range_t::local); // switch on, no power
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active);
 
-	car->lowVoltage.power110vAvailable = true; // converter on
+	car->lowVoltage.Set110vAvailableForTest(true); // converter on
 	lights_check(car);
 	CHECK(car->CompartmentLights.is_active);
 	CHECK(car->CompartmentLights.intensity == doctest::Approx(1.0));
 
-	car->lowVoltage.power110vAvailable = false; // battery only: the lights stay on, dimmed
-	car->lowVoltage.power24vAvailable = true;
+	car->lowVoltage.Set110vAvailableForTest(false); // battery only: the lights stay on, dimmed
+	car->lowVoltage.Set24vAvailableForTest(true);
 	lights_check(car);
 	CHECK(car->CompartmentLights.is_active);
 	CHECK(car->CompartmentLights.intensity == doctest::Approx(0.5));
 
-	car->lowVoltage.power24vAvailable = false; // no power at all
+	car->lowVoltage.Set24vAvailableForTest(false); // no power at all
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active);
 }
 
 TEST_CASE("compartment lights: the off switch turns the lights off, the on switch back on") {
 	vehicle car{definition::fiz("elf_v1/21we-a")};
-	car->lowVoltage.power110vAvailable = true;
+	car->lowVoltage.Set110vAvailableForTest(true);
 
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active); // manual start: off until switched on
@@ -68,13 +68,13 @@ TEST_CASE("compartment lights: the off switch turns the lights off, the on switc
 TEST_CASE("compartment lights: lights started automatically come on with the power alone") {
 	vehicle car{definition::fiz("elf_v1/21we-a").set("Cntrl", "CompartmentLightsStart", "Automatic")};
 	REQUIRE(car->CompartmentLights.start_type == start_t::automatic);
-	car->lowVoltage.power24vAvailable = false;
-	car->lowVoltage.power110vAvailable = false;
+	car->lowVoltage.Set24vAvailableForTest(false);
+	car->lowVoltage.Set110vAvailableForTest(false);
 
 	lights_check(car);
 	CHECK_FALSE(car->CompartmentLights.is_active);
 
-	car->lowVoltage.power110vAvailable = true;
+	car->lowVoltage.Set110vAvailableForTest(true);
 	lights_check(car);
 	CHECK(car->CompartmentLights.is_active);
 }

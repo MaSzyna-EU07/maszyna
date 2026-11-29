@@ -1042,7 +1042,7 @@ whois_event::run_() {
                         m_activator->ctOwner ) };
                 auto const consistbrakelevel { (
                     owner != nullptr ?
-                        owner->fReady :
+                        owner->BrakesReleaseLevel() :
                         -1.0 ) };
                 auto const collisiondistance { (
                     owner != nullptr ?
@@ -1065,15 +1065,15 @@ whois_event::run_() {
                 // jeśli parametry ładunku
                 targetcell->UpdateValues(
                     m_activator->physics->LoadType.name, // nazwa ładunku
-                    m_activator->physics->LoadAmount, // aktualna ilość
-                    m_activator->physics->MaxLoad, // maksymalna ilość
+                    m_activator->physics->LoadAmount(), // aktualna ilość
+                    m_activator->physics->MaxLoad(), // maksymalna ilość
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
                 WriteLog(
                     "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
                     + "[load type: " + m_activator->physics->LoadType.name + "], "
-                    + "[current load: " + to_string( m_activator->physics->LoadAmount, 2 ) + "], "
-                    + "[max load: " + to_string( m_activator->physics->MaxLoad, 2 ) + "]" );
+                    + "[current load: " + to_string( m_activator->physics->LoadAmount(), 2 ) + "], "
+                    + "[max load: " + to_string( m_activator->physics->MaxLoad(), 2 ) + "]" );
             }
         }
         // +8

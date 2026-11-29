@@ -211,7 +211,7 @@ TEST_CASE("controls: reversing and changing the cab of a locomotive") {
 	// the speed along the vehicle, its front ahead
 	notch_up(scenario, 10, 1.5);
 	scenario.wait(10.0);
-	CHECK(cab.V > 3.0);
+	CHECK(cab.V() > 3.0);
 	notch_down(scenario);
 	brake_to_stop(scenario);
 	CHECK(stopped(scenario));
@@ -222,7 +222,7 @@ TEST_CASE("controls: reversing and changing the cab of a locomotive") {
 	CHECK(cab.DirActive < 0);
 	notch_up(scenario, 10, 1.5);
 	scenario.wait(10.0);
-	CHECK(cab.V < -3.0);
+	CHECK(cab.V() < -3.0);
 	notch_down(scenario);
 	brake_to_stop(scenario);
 	CHECK(stopped(scenario));
@@ -241,7 +241,7 @@ TEST_CASE("controls: reversing and changing the cab of a locomotive") {
 	notch_up(scenario, 10, 1.5);
 	scenario.wait(10.0);
 	// forward from the rear cab is the vehicle's backward
-	CHECK(cab.V < -3.0);
+	CHECK(cab.V() < -3.0);
 	notch_down(scenario);
 	brake_to_stop(scenario);
 	CHECK(stopped(scenario));
@@ -259,10 +259,10 @@ TEST_CASE("controls: wheel slip on a slippery track, sand and the anti-slip brak
 		// a notch a second: the controller put to full power at once never gets the line contactors closed
 		scenario.act("full power");
 		scenario.full_power(0.0);
-		auto slipped{cab.SlippingWheels};
+		auto slipped{cab.SlippingWheels()};
 		for (int i = 0; i < 10; ++i) {
 			scenario.wait(1.0);
-			slipped = slipped || cab.SlippingWheels;
+			slipped = slipped || cab.SlippingWheels();
 		}
 		// the electric locomotives slip at full power, the SM42, of less power for its weight, doesn't
 		CHECK(slipped == (std::string{path} != "sm42_v1/6d1"));
@@ -301,16 +301,16 @@ TEST_CASE("controls: emergency stops by the alarm chain and the radio-stop") {
 	scenario.wait(40.0);
 	// the pipe emptied, the whole train braked to a stop
 	CHECK(stopped(scenario));
-	CHECK(cab.brakePipe.pressure < 0.5);
+	CHECK(cab.brakePipe.Pressure() < 0.5);
 	CHECK(scenario.vehicle(2).brakes.cylinderPressure > 1.0);
 	scenario.act("alarm chain reset");
 	scenario.vehicle(1).AlarmChainSwitch(false);
 	scenario.wait(10.0);
 	// the FV4a handle stays cut off the emptied pipe of an LSt locomotive (lock_old in UpdatePipePressure)
 	// until the releaser is held
-	CHECK(cab.brakePipe.pressure < 0.5);
+	CHECK(cab.brakePipe.Pressure() < 0.5);
 	recharge(scenario);
-	CHECK(cab.brakePipe.pressure > 4.5);
+	CHECK(cab.brakePipe.Pressure() > 4.5);
 	scenario.get_going();
 	notch_up(scenario, 20, 1.0);
 	scenario.wait(20.0);
@@ -320,12 +320,12 @@ TEST_CASE("controls: emergency stops by the alarm chain and the radio-stop") {
 	cab.RadiostopSwitch(true);
 	scenario.wait(40.0);
 	CHECK(stopped(scenario));
-	CHECK(cab.brakePipe.pressure < 0.5);
+	CHECK(cab.brakePipe.Pressure() < 0.5);
 	scenario.act("radio-stop reset");
 	cab.RadiostopSwitch(false);
 	scenario.wait(10.0);
 	recharge(scenario);
-	CHECK(cab.brakePipe.pressure > 4.5);
+	CHECK(cab.brakePipe.Pressure() > 4.5);
 	scenario.check();
 }
 
@@ -353,7 +353,7 @@ TEST_CASE("controls: releasers and the universal brake buttons") {
 	CHECK(cab.brakes.cylinderPressure < 0.5);
 	CHECK(coach.brakes.cylinderPressure < coachbraked - 1.0);
 	CHECK(wagon.brakes.cylinderPressure < wagonbraked - 0.5);
-	CHECK(cab.brakePipe.pressure < 4.0); // the pipe stays where the service application left it
+	CHECK(cab.brakePipe.Pressure() < 4.0); // the pipe stays where the service application left it
 	wagonbraked = wagon.brakes.cylinderPressure;
 	scenario.act("releaser of the wagon");
 	wagon.BrakeReleaser(1);
@@ -370,7 +370,7 @@ TEST_CASE("controls: releasers and the universal brake buttons") {
 	scenario.act("running");
 	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_RP));
 	scenario.wait(60.0);
-	CHECK(cab.brakePipe.pressure > 4.8);
+	CHECK(cab.brakePipe.Pressure() > 4.8);
 	CHECK(released(scenario));
 	scenario.check();
 }
@@ -403,7 +403,7 @@ TEST_CASE("controls: the ep brake of electric units") {
 			if (i == 3) {
 				// the ep brake works the cylinders of every car by wire, the pipe stays charged (by the first
 				// application the EW58's pipe is still charging after the start-up)
-				CHECK(cab.brakePipe.pressure > 4.8);
+				CHECK(cab.brakePipe.Pressure() > 4.8);
 				CHECK(cab.brakes.cylinderPressure > 1.0);
 				CHECK(last.brakes.cylinderPressure > 1.0);
 			}
@@ -456,13 +456,13 @@ TEST_CASE("controls: train heating from the locomotive") {
 	scenario.act("heating on");
 	cab.HeatingSwitch(true);
 	scenario.wait(30.0);
-	CHECK(cab.trainHeating.on);
-	CHECK(scenario.vehicle(2).trainHeating.on);
+	CHECK(cab.trainHeating.IsOn());
+	CHECK(scenario.vehicle(2).trainHeating.IsOn());
 	scenario.act("heating off");
 	cab.HeatingSwitch(false);
 	scenario.wait(10.0);
-	CHECK_FALSE(cab.trainHeating.on);
-	CHECK_FALSE(scenario.vehicle(2).trainHeating.on);
+	CHECK_FALSE(cab.trainHeating.IsOn());
+	CHECK_FALSE(scenario.vehicle(2).trainHeating.IsOn());
 	scenario.check();
 }
 
@@ -477,11 +477,11 @@ TEST_CASE("controls: a freight wagon loaded and braked") {
 		CHECK(wagon.AssignLoad(load, 30.f) == (known || std::string{load}.empty()));
 		wagon.ComputeMass();
 		if (*load == '\0') {
-			emptymass = wagon.TotalMass;
+			emptymass = wagon.TotalMass();
 		}
 		else {
 			// 30 t of a load the wagon takes, none of one it doesn't
-			CHECK(wagon.TotalMass == doctest::Approx(emptymass + (known ? 30000.0 : 0.0)).epsilon(0.01));
+			CHECK(wagon.TotalMass() == doctest::Approx(emptymass + (known ? 30000.0 : 0.0)).epsilon(0.01));
 		}
 		scenario.start_up();
 		scenario.get_going();
@@ -515,7 +515,7 @@ TEST_CASE("controls: a locomotive running into a standing wagon") {
 		// the wagon derails where it stands
 		auto const derailed{speed > 30.0};
 		CHECK(wagon.DamageFlag.HasAll(VehicleDamage::derailed) == derailed);
-		CHECK((std::abs(wagon.DistCounter) > 0.0001) != derailed);
+		CHECK((std::abs(wagon.DistCounter()) > 0.0001) != derailed);
 		CHECK(stopped(scenario));
 		scenario.check();
 	}
@@ -552,7 +552,7 @@ TEST_CASE("controls: the automatic electrodynamic brake of the EP09, in service 
 		scenario.add("bdhpumn_v3/bdhpumn", 0, test::consist::full_coupling, 120.0);
 		REQUIRE(scenario.start_up());
 		auto &ep09{scenario.cab()};
-		REQUIRE(ep09.lowVoltage.power110vAvailable);
+		REQUIRE(ep09.lowVoltage.Is110vAvailable());
 		scenario.act(std::string{"brake "} + name);
 		ep09.BrakeLevelSet(ep09.brakes.driverValve->GetPos(bh_MB) + steps);
 		scenario.wait(10.0);

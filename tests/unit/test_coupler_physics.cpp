@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 // the physical model of the couplings (physics/couplerphysics.h, couplerphysics in eu07.ini): progressive buffers and
 // draw gear with friction hysteresis, pressed in series, the play of the coupling, its yield and its breaking
@@ -336,6 +337,63 @@ TEST_CASE("coupler physics: a coupling with play pulls only once the play is tak
 	CHECK(front.speed() < 2.5);
 }
 
+TEST_CASE("coupler physics: off the track, ends gone past each other pull the coupling taut, it holds or breaks") {
+	// eu07_td_off_track_buckle: the locomotive lay at rest beside the track, the coach coupled to it ran on past it along
+	// the rails. the gap between their ends grew with the run of the coach, but the model took the run along the track,
+	// as closing the gap: the draw gear unloaded, the coupling carried 0 N while the gap grew to 30 m, and it never broke
+	flag_setting const physics{Global.coupler_physics, true};
+	flag_setting const everywhere{Global.coupler_physics_all, true};
+	auto running{loose_wagon(0.05, 30.0, "running")};
+	auto lying{loose_wagon(0.05, 0.0, "lying")};
+	join(running, VehicleEnd::front, lying, VehicleEnd::rear);
+	test::pair pair{running, VehicleEnd::front, lying, VehicleEnd::rear, 0.0};
+	running.hold_brake_pipe(5.0);
+	lying.hold_brake_pipe(5.0);
+	// as TDynamicObject::update_neighbours() measures the ends where they are: gone past each other, the run of the
+	// running wagon forwards opens the gap, the other one running after it closes it. from where the pair stands at
+	// the first step, the ends at one place
+	std::optional<double> start;
+	auto const gap = [&]() { return (running->Loc().X - lying->Loc().X) - start.value_or(running->Loc().X - lying->Loc().X); };
+	pair.neighbours_found = [&]() {
+		if (false == start.has_value()) {
+			start = running->Loc().X - lying->Loc().X;
+		}
+		auto const gap{(running->Loc().X - lying->Loc().X) - *start};
+		auto &fromrunning{running->Neighbours[VehicleEnd::front]};
+		fromrunning.distance = static_cast<float>(gap);
+		fromrunning.off_track = true;
+		fromrunning.own_share = 1.0;
+		fromrunning.other_share = -1.0;
+		auto &fromlying{lying->Neighbours[VehicleEnd::rear]};
+		fromlying.distance = static_cast<float>(gap);
+		fromlying.off_track = true;
+		fromlying.own_share = -1.0;
+		fromlying.other_share = 1.0;
+	};
+
+	SUBCASE("with crash damage, the jerk breaks it") {
+		flag_setting const crashdamage{Global.crash_damage, true};
+		pair.run(1.0);
+		CHECK_FALSE(pair.coupled());
+		CHECK((coupler_damaged(running) || coupler_damaged(lying)));
+	}
+	SUBCASE("without it, the coupling holds: the wagon running past is held back, the gap stays within the draw gear") {
+		flag_setting const crashdamage{Global.crash_damage, false};
+		auto pulled{false};
+		auto widest{0.0};
+		for (int i = 0; i < 300; ++i) {
+			pair.step();
+			pulled = pulled || running->Couplers[VehicleEnd::front].CForce != 0.0;
+			widest = std::max(widest, gap());
+		}
+		CHECK(pulled);
+		CHECK(pair.coupled());
+		// it ran 25 m on past the other one, the coupling carrying nothing
+		CHECK(widest < 0.5);
+		CHECK(running.speed() == doctest::Approx(lying.speed()).epsilon(0.2));
+	}
+}
+
 TEST_CASE("coupler physics: buffers hit at a walking pace give back less than they took") {
 	flag_setting const physics{Global.coupler_physics, true};
 	flag_setting const everywhere{Global.coupler_physics_all, true};
@@ -519,7 +577,7 @@ TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehic
 	}
 	SUBCASE("one covered: both compute the pair physically") {
 		// as the player's train closing in on the other one
-		moving->CouplerPhysics = true;
+		moving->SetCouplerPhysics(true);
 		pair.run(1.0);
 		CHECK(moving->coupler_physics_at(VehicleEnd::front));
 		CHECK(standing->coupler_physics_at(VehicleEnd::rear));
@@ -528,7 +586,7 @@ TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehic
 	}
 	SUBCASE("the setting off: the legacy model, covered or not") {
 		flag_setting const off{Global.coupler_physics, false};
-		moving->CouplerPhysics = true;
+		moving->SetCouplerPhysics(true);
 		CHECK_FALSE(moving->coupler_physics_at(VehicleEnd::front));
 	}
 }

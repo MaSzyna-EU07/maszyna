@@ -59,7 +59,7 @@ physics::Vehicle *engine(physics::Vehicle const &Occupied, physics::Vehicle &Con
 	// the cab's own vehicle is the first one
 	auto others{Number - 1};
 	// behind the cab is the rear end of a vehicle driven from its front cab, and the other way round
-	int const behind{NumberOf(Occupied.CabOccupied < 0 ? VehicleEnd::front : VehicleEnd::rear)};
+	int const behind{NumberOf(Occupied.CabOccupied() < 0 ? VehicleEnd::front : VehicleEnd::rear)};
 	if (auto *found{find_along(Occupied, behind, Controlled, others)}; found != nullptr) {
 		return found;
 	}
@@ -85,7 +85,7 @@ void remote_switch::update(physics::Vehicle *Engine, bool const Closeheld, bool 
 	if (Closeheld && Engine->MainSwitchCheck()) {
 		m_heldtime += Deltatime;
 	}
-	if (m_heldtime > Engine->InitialCtrlDelay) {
+	if (m_heldtime > Engine->InitialCtrlDelay()) {
 		m_ready = true;
 	}
 	if (m_ready && false == (Closesonrelease && Closeheld)) {
@@ -103,7 +103,7 @@ bool remote_switch::open(physics::Vehicle &Engine) {
 }
 
 bool remote_switch::is_running(physics::Vehicle const &Engine) {
-	return Engine.lineBreaker.closed || Engine.diesel.startupRequested;
+	return Engine.lineBreaker.IsClosed() || Engine.diesel.startupRequested;
 }
 
 } // namespace engine_start

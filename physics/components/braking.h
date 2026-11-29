@@ -164,48 +164,54 @@ struct Braking
 	std::shared_ptr<TDriverHandle> driverValve; // the driver's brake valve of the train brake
 	std::shared_ptr<TDriverHandle> independentValve; // the driver's valve of the independent brake
 
-	// the definition
-	TBrakeSystem kind = TBrakeSystem::Individual; // the kind of the train brake
-	TBrakeSubSystem subsystem = TBrakeSubSystem::ss_None;
-	TBrakeValve distributorType = TBrakeValve::NoValve;
-	int distributorSize = 0;
-	std::string distributorParameters;
-	TBrakeHandle driverValveType = TBrakeHandle::NoHandle;
-	TBrakeHandle independentValveType = TBrakeHandle::NoHandle;
-	bool independentTraxx = false; // the independent brake of the Traxx kind
-	DriverValveSettings driverValveSettings;
-	TLocalBrake localKind = TLocalBrake::NoBrake; // the kind of the individual brake
-	TBrakePressureTable pressureTable; // the pressures in the pipe of the positions of the driver's valve
-	TBrakePressure actualPressure; // their values weighted for the present position of the valve
-	int antiSlipType = 0; // 0: no anti-slip brake, 1: by hand, 2: automatic
-	std::array<int, 3> universalButtonActions{}; // what the universal brake buttons do
-	std::array<bool, 3> universalButtonPressed{}; // the universal brake buttons pressed
-	double maxForce = 0.0; // the most force of the brake
-	std::array<double, 5> maxCylinderPressure{}; // by the load setting: auxiliary, empty, medium, loaded, anti-slip
-	int loadSetting = 0; // the index of maxCylinderPressure the brake takes
-	double pressureToForce = 0.0; // P2FTrans
-	double trackBrakeForce = 0.0; // the force of the track brake
-	int method = 0; // the friction material and its flags (bp_*)
-	int blocksPerAxle = 0; // NBpA: 0, 1, 2 or 4
-	double maxPressureMass = 1.0; // MBPM: the mass of the highest pressure
-	double pipeHighPressure = 0.0; // the highest working pressure of the brake pipe
-	double pipeLowPressure = 0.0; // the lowest one
-	double pipePressureRange = 0.0; // the difference between them
-	double controlReservoirPressure = 0.0; // the pressure in the control reservoir
-	double cylinderVolume = 0.0; // the volume of the brake cylinders
-	double valveVolume = 0.0; // BVV
-	BrakeCylinders cylinders;
-	double rapidRatio = 1.0; // the ratio of the rapid brake
-	double rapidSpeed = 55.0; // the speed the rapid brake switches at
-	double pipeSection = 0.0; // Spg: the cross-section of the brake pipe
-	EmergencyValve emergencyValve;
-	PipeLock pipeLock;
-	bool emergencyCutsOffDriverValve = false; // EmergencyCutsOffHandle
-	TBrakeDelayTable delays; // the delays of applying and releasing
-	int handlePositions = 0; // the positions of the driver's valve
-	bool hasHandBrake = false;
+	// the definition, what the .fiz gives: set as the vehicle loads, not changed after
+	struct Config
+	{
+		TBrakeSystem kind = TBrakeSystem::Individual; // the kind of the train brake
+		TBrakeSubSystem subsystem = TBrakeSubSystem::ss_None;
+		TBrakeValve distributorType = TBrakeValve::NoValve;
+		int distributorSize = 0;
+		std::string distributorParameters;
+		TBrakeHandle driverValveType = TBrakeHandle::NoHandle;
+		TBrakeHandle independentValveType = TBrakeHandle::NoHandle;
+		bool independentTraxx = false; // the independent brake of the Traxx kind
+		DriverValveSettings driverValveSettings;
+		TLocalBrake localKind = TLocalBrake::NoBrake; // the kind of the individual brake
+		TBrakePressureTable pressureTable; // the pressures in the pipe of the positions of the driver's valve
+		int antiSlipType = 0; // 0: no anti-slip brake, 1: by hand, 2: automatic
+		std::array<int, 3> universalButtonActions{}; // what the universal brake buttons do
+		double maxForce = 0.0; // the most force of the brake
+		std::array<double, 5> maxCylinderPressure{}; // by the load setting: auxiliary, empty, medium, loaded, anti-slip
+		double pressureToForce = 0.0; // P2FTrans
+		double trackBrakeForce = 0.0; // the force of the track brake
+		int method = 0; // the friction material and its flags (bp_*)
+		int blocksPerAxle = 0; // NBpA: 0, 1, 2 or 4
+		double maxPressureMass = 1.0; // MBPM: the mass of the highest pressure
+		double pipeHighPressure = 0.0; // the highest working pressure of the brake pipe
+		double pipeLowPressure = 0.0; // the lowest one
+		double pipePressureRange = 0.0; // the difference between them
+		double cylinderVolume = 0.0; // the volume of the brake cylinders
+		double valveVolume = 0.0; // BVV
+		BrakeCylinders cylinders;
+		double rapidRatio = 1.0; // the ratio of the rapid brake
+		double rapidSpeed = 55.0; // the speed the rapid brake switches at
+		double pipeSection = 0.0; // Spg: the cross-section of the brake pipe
+		bool emergencyCutsOffDriverValve = false; // EmergencyCutsOffHandle
+		TBrakeDelayTable delays; // the delays of applying and releasing
+		int handlePositions = 0; // the positions of the driver's valve
+		bool hasHandBrake = false;
+		int availableDelays = 0; // the delays it can be set to
+		int availableOperatingModes = 0;
+	};
+	Config config;
 
 	// the state
+	TBrakePressure actualPressure; // their values weighted for the present position of the valve
+	std::array<bool, 3> universalButtonPressed{}; // the universal brake buttons pressed
+	int loadSetting = 0; // the index of maxCylinderPressure the brake takes
+	double controlReservoirPressure = 0.0; // the pressure in the control reservoir
+	EmergencyValve emergencyValve;
+	PipeLock pipeLock;
 	double cylinderPressure = 0.0; // the pressure in the brake cylinders
 	double cylinderPressureRate = 0.0; // how fast it changes, averaged over about a second [bar/s], see accelerating()
 	double independentCylinderPressure = 0.0; // the pressure in the cylinders from the independent brake
@@ -217,22 +223,27 @@ struct Braking
 	double pipeFlow = 0.0; // of the brake pipe,
 	double driverValveFlow = 0.0; // through the driver's valve,
 	double independentValveFlow = 0.0; // through the valve of the independent brake
-	int handlePosition = -2; // the position of the driver's valve
-	double handlePositionReal = 0.0; // the same, continuous, of the FV4a
-	double handleCapPosition = 0.0; // the cap of the FV4a
-	double handlePositionSmooth = -2.0; // the continuous position of the driver's valve
-	double independentPosition = 0.0; // the position of the independent brake
-	double independentPositionEim = 0.0; // the position of the EP independent brake of the asynchronous EMUs
-	int handBrakePosition = 0;
+	int const &HandlePosition() const { return handlePosition; } // the position of the driver's valve
+	void SetHandlePosition(int const Value) { handlePosition = Value; }
+	double const &HandlePositionReal() const { return handlePositionReal; } // the same, continuous, of the FV4a
+	void SetHandlePositionReal(double const Value) { handlePositionReal = Value; }
+	double const &HandleCapPosition() const { return handleCapPosition; } // the cap of the FV4a
+	void SetHandleCapPosition(double const Value) { handleCapPosition = Value; }
+	double const &HandlePositionSmooth() const { return handlePositionSmooth; } // the continuous position of the driver's valve
+	void SetHandlePositionSmooth(double const Value) { handlePositionSmooth = Value; }
+	double const &IndependentPosition() const { return independentPosition; } // the position of the independent brake
+	void SetIndependentPosition(double const Value) { independentPosition = Value; }
+	double const &IndependentPositionEim() const { return independentPositionEim; } // the position of the EP independent brake of the asynchronous EMUs
+	void SetIndependentPositionEim(double const Value) { independentPositionEim = Value; }
+	int const &HandBrakePosition() const { return handBrakePosition; }
+	void SetHandBrakePosition(int const Value) { handBrakePosition = Value; }
 	int status = 0; // the bits b_* (b_off 0, b_on, b_dmg, b_rls, b_asb, b_ep ...)
 	bool alarmChain = false; // the manual emergency brake
 	int delaySetting = 0; // the delay set (bdelay_*)
-	int availableDelays = 0; // the delays it can be set to
 	// the AI wagon inspector cut the brake out (b_dmg) and puts it back when the train no longer needs it cut out
 	// (brake_setting::apply). Anyone else cutting it out or putting it back takes it over
 	bool cutOutByInspector = false;
 	int operatingMode = 0; // the mode set (bom_*: PS/PN/EP/MED 1/2/4/8)
-	int availableOperatingModes = 0;
 	double unitForce = 0.0; // the braking force of one braked element
 	double antiSlipTimer = 0.0; // to switch the anti-slip brake off
 
@@ -241,6 +252,16 @@ struct Braking
 	EmuDynamicBrake emuDynamic;
 	HoldingBrake holding;
 	SpringBrake spring;
+
+  private:
+	// the positions of the handles: the driver, the cab and the AI move them through the operations above
+	int handlePosition = -2;
+	double handlePositionReal = 0.0;
+	double handleCapPosition = 0.0;
+	double handlePositionSmooth = -2.0;
+	double independentPosition = 0.0;
+	double independentPositionEim = 0.0;
+	int handBrakePosition = 0;
 };
 
 } // namespace physics

@@ -14,15 +14,15 @@ namespace {
 
 std::vector<test::channel> auxiliaries() {
 	return {
-	    {"BatteryVoltage", [](auto const &M) { return M.lowVoltage.batteryVoltage; }},
-	    {"Battery", [](auto const &M) { return M.lowVoltage.batteryOn ? 1.0 : 0.0; }},
-	    {"ConverterFlag", [](auto const &M) { return M.converter.running ? 1.0 : 0.0; }},
-	    {"Power110vIsAvailable", [](auto const &M) { return M.lowVoltage.power110vAvailable ? 1.0 : 0.0; }},
-	    {"PantPress", [](auto const &M) { return M.pantographAir.pressure; }},
-	    {"PantVolume", [](auto const &M) { return M.pantographAir.volume; }},
-	    {"PantCompFlag", [](auto const &M) { return M.pantographAir.compressorRunning ? 1.0 : 0.0; }},
-	    {"PantPressSwitchActive", [](auto const &M) { return M.pantographAir.pressureSwitchActive ? 1.0 : 0.0; }},
-	    {"PantPressLockActive", [](auto const &M) { return M.pantographAir.pressureLockActive ? 1.0 : 0.0; }},
+	    {"BatteryVoltage", [](auto const &M) { return M.lowVoltage.BatteryVoltage(); }},
+	    {"Battery", [](auto const &M) { return M.lowVoltage.IsBatteryOn() ? 1.0 : 0.0; }},
+	    {"ConverterFlag", [](auto const &M) { return M.converter.IsRunning() ? 1.0 : 0.0; }},
+	    {"Power110vIsAvailable", [](auto const &M) { return M.lowVoltage.Is110vAvailable() ? 1.0 : 0.0; }},
+	    {"PantPress", [](auto const &M) { return M.pantographAir.Pressure(); }},
+	    {"PantVolume", [](auto const &M) { return M.pantographAir.Volume(); }},
+	    {"PantCompFlag", [](auto const &M) { return M.pantographAir.IsCompressorRunning() ? 1.0 : 0.0; }},
+	    {"PantPressSwitchActive", [](auto const &M) { return M.pantographAir.IsPressureSwitchPrimed() ? 1.0 : 0.0; }},
+	    {"PantPressLockActive", [](auto const &M) { return M.pantographAir.IsPressureLockActive() ? 1.0 : 0.0; }},
 	};
 }
 
@@ -35,21 +35,21 @@ TEST_CASE("auxiliaries: the battery drained by the lights and the pantographs' c
 	scenario.add("4e_v1/4e", 1);
 	REQUIRE(scenario.start_up());
 	auto &eu07{scenario.cab()};
-	REQUIRE(eu07.lowVoltage.batteryVoltage == doctest::Approx(eu07.lowVoltage.nominalBatteryVoltage));
+	REQUIRE(eu07.lowVoltage.BatteryVoltage() == doctest::Approx(eu07.lowVoltage.config.nominalBatteryVoltage));
 	scenario.act("converter off, lights on, small compressor on");
 	eu07.ConverterSwitch(false);
-	eu07.iLights[VehicleEnd::front] = 1 | 2 | 4;
-	eu07.iLights[VehicleEnd::rear] = 16;
-	eu07.pantographAir.compressorRunning = true;
+	eu07.SetLitLights(VehicleEnd::front, 1 | 2 | 4);
+	eu07.SetLitLights(VehicleEnd::rear, 16);
+	eu07.pantographAir.SwitchCompressor(true);
 	scenario.wait(30.0);
-	CHECK(eu07.lowVoltage.batteryVoltage < 0.83 * eu07.lowVoltage.nominalBatteryVoltage);
-	CHECK(eu07.lineBreaker.closed);
+	CHECK(eu07.lowVoltage.BatteryVoltage() < 0.83 * eu07.lowVoltage.config.nominalBatteryVoltage);
+	CHECK(eu07.lineBreaker.IsClosed());
 	scenario.wait(5000.0);
-	CHECK(eu07.lowVoltage.batteryVoltage < eu07.lowVoltage.nominalBatteryVoltage / 1.57);
-	CHECK_FALSE(eu07.lineBreaker.closed);
+	CHECK(eu07.lowVoltage.BatteryVoltage() < eu07.lowVoltage.config.nominalBatteryVoltage / 1.57);
+	CHECK_FALSE(eu07.lineBreaker.IsClosed());
 	scenario.act("start up again");
 	CHECK_FALSE(scenario.start_up());
-	CHECK(eu07.lowVoltage.batteryVoltage < eu07.lowVoltage.nominalBatteryVoltage / 1.57);
+	CHECK(eu07.lowVoltage.BatteryVoltage() < eu07.lowVoltage.config.nominalBatteryVoltage / 1.57);
 	scenario.check();
 }
 
@@ -61,20 +61,20 @@ TEST_CASE("auxiliaries: the battery switched off, and charged by the converter")
 	scenario.act("converter off");
 	eu07.ConverterSwitch(false);
 	scenario.wait(10.0);
-	auto const discharged{eu07.lowVoltage.batteryVoltage};
-	CHECK(discharged < 0.83 * eu07.lowVoltage.nominalBatteryVoltage);
+	auto const discharged{eu07.lowVoltage.BatteryVoltage()};
+	CHECK(discharged < 0.83 * eu07.lowVoltage.config.nominalBatteryVoltage);
 	// the converter charges it back at once
 	scenario.act("converter on");
 	eu07.ConverterSwitch(true);
 	scenario.wait(10.0);
-	CHECK(eu07.lowVoltage.batteryVoltage == doctest::Approx(eu07.lowVoltage.nominalBatteryVoltage));
+	CHECK(eu07.lowVoltage.BatteryVoltage() == doctest::Approx(eu07.lowVoltage.config.nominalBatteryVoltage));
 	// switched off, the battery falls to 90 V at once, then holds
 	scenario.act("battery off");
 	eu07.MainSwitch(false);
 	eu07.ConverterSwitch(false);
 	eu07.BatterySwitch(false);
 	scenario.wait(10.0);
-	CHECK(eu07.lowVoltage.batteryVoltage == doctest::Approx(discharged).epsilon(0.01));
+	CHECK(eu07.lowVoltage.BatteryVoltage() == doctest::Approx(discharged).epsilon(0.01));
 	scenario.check();
 }
 
@@ -90,23 +90,23 @@ TEST_CASE("auxiliaries: the pantographs on their own tank, leaking until the pre
 	auto &eu07{scenario.cab()};
 	// started up on the small compressor, the tank gets joined to the main reservoir, which primes the switch
 	scenario.act("tank joined to the main reservoir");
-	eu07.pantographAir.connectedToMainReservoir = true;
+	eu07.pantographAir.ConnectToMainReservoir(true);
 	scenario.wait(30.0);
-	REQUIRE(eu07.pantographAir.pressureSwitchActive);
+	REQUIRE(eu07.pantographAir.IsPressureSwitchPrimed());
 	scenario.act("tank cut off the main reservoir");
-	eu07.pantographAir.connectedToMainReservoir = false;
-	eu07.pantographAir.compressorRunning = false;
+	eu07.pantographAir.ConnectToMainReservoir(false);
+	eu07.pantographAir.SwitchCompressor(false);
 	scenario.wait(600.0);
-	CHECK(eu07.pantographAir.pressure < eu07.EnginePowerSource.CollectorParameters.MinPress);
-	CHECK_FALSE(eu07.pantographAir.pressureSwitchActive);
-	CHECK_FALSE(eu07.lineBreaker.closed);
+	CHECK(eu07.pantographAir.Pressure() < eu07.EnginePowerSource.CollectorParameters.MinPress);
+	CHECK_FALSE(eu07.pantographAir.IsPressureSwitchPrimed());
+	CHECK_FALSE(eu07.lineBreaker.IsClosed());
 	scenario.act("small compressor on");
-	eu07.pantographAir.compressorRunning = true;
-	for (int i = 0; i < 60 && eu07.pantographAir.compressorRunning; ++i) {
+	eu07.pantographAir.SwitchCompressor(true);
+	for (int i = 0; i < 60 && eu07.pantographAir.IsCompressorRunning(); ++i) {
 		scenario.wait(10.0);
 	}
-	CHECK_FALSE(eu07.pantographAir.compressorRunning);
-	CHECK(eu07.pantographAir.pressure >= 4.6); // stopped at 4.8, leaking since
-	CHECK(eu07.pantographAir.pressureSwitchActive);
+	CHECK_FALSE(eu07.pantographAir.IsCompressorRunning());
+	CHECK(eu07.pantographAir.Pressure() >= 4.6); // stopped at 4.8, leaking since
+	CHECK(eu07.pantographAir.IsPressureSwitchPrimed());
 	scenario.check();
 }

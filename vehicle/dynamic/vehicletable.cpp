@@ -147,10 +147,10 @@ vehicle_table::update_coupler_physics() const {
     std::unordered_set<TDynamicObject *> checked;
     for( auto *vehicle : m_items ) {
         if( covered.contains( vehicle ) ) {
-            vehicle->physics->CouplerPhysics = true;
+            vehicle->physics->SetCouplerPhysics(true);
             continue;
         }
-        if( false == vehicle->physics->CouplerPhysics
+        if( false == vehicle->physics->CouplerPhysics()
          || checked.contains( vehicle ) ) {
             continue;
         }
@@ -159,7 +159,7 @@ vehicle_table::update_coupler_physics() const {
         checked.insert( other.begin(), other.end() );
         if( false == trains_within( other, train, coupler_physics_release ) ) {
             for( auto *othervehicle : other ) {
-                othervehicle->physics->CouplerPhysics = false;
+                othervehicle->physics->SetCouplerPhysics(false);
             }
         }
     }
@@ -208,7 +208,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         auto const *physics { vehicle->physics };
         if( physics->Vel < 0.01 ) {
             ++counts.standing[ kinds[ index ] ];
-            if( ( false == road ) && physics->PhysicActivation ) {
+            if( ( false == road ) && physics->PhysicActivation() ) {
                 // the test of physics::Vehicle::ComputeTotalForce(), part by part
                 auto const moving = []( neighbour_data const &Neighbour ) {
                     return ( Neighbour.vehicle != nullptr )
@@ -235,8 +235,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         if( false == vehicle->bEnabled ) { continue; }
         ++counts.enabled;
         if( vehicle->physics->CategoryFlag & 2 ) { ++counts.road; }
-        if( ( vehicle->Mechanik != nullptr ) && vehicle->Mechanik->AIControllFlag ) { ++counts.ai; }
-        if( vehicle->physics->PhysicActivation || vehicle->MechInside ) { ++counts.active; }
+        if( ( vehicle->Mechanik != nullptr ) && vehicle->Mechanik->AIControllFlag() ) { ++counts.ai; }
+        if( vehicle->physics->PhysicActivation() || vehicle->MechInside ) { ++counts.active; }
     }
 
     Timer::subsystem.vehicles_prepare.start();
@@ -261,7 +261,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     std::size_t work { 0 };
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
         auto const *vehicle { m_items[ index ] };
-        if( vehicle->physics->PhysicActivation || vehicle->MechInside ) {
+        if( vehicle->physics->PhysicActivation() || vehicle->MechInside ) {
             work += ( coarse[ index ] != 0 ? 1 : static_cast<std::size_t>( std::max( Iterationcount, 1 ) ) );
         }
     }
@@ -374,7 +374,7 @@ derail_motion::contact_body contact_body_of( TDynamicObject const &Vehicle ) {
 
     auto const &physics { *Vehicle.physics };
     derail_motion::contact_body body;
-    body.mass = physics.TotalMass;
+    body.mass = physics.TotalMass();
     if( physics.OffTrack.active() ) {
         body.base = physics.OffTrack.base();
         body.velocity = physics.OffTrack.velocity();
@@ -388,7 +388,7 @@ derail_motion::contact_body contact_body_of( TDynamicObject const &Vehicle ) {
         body.guided = true;
         body.guide = length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
         body.base = Vehicle.GetPosition();
-        body.velocity = body.guide * physics.V;
+        body.velocity = body.guide * physics.V();
     }
     return body;
 }
@@ -471,7 +471,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             auto const correction { derail_motion::contact_correction * std::max( 0.0, hit->depth - derail_motion::contact_slop ) };
             if( glm::length( impulse ) > 0.0 ) {
                 motion.kick( velocity, yawrate );
-                vehicle->physics->V = motion.speed();
+                vehicle->physics->SetV(motion.speed());
             }
             if( correction > 0.0 ) {
                 motion.nudge( -hit->normal * ( share * correction ) );
@@ -482,7 +482,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
                 auto &othermotion { other->physics->OffTrack };
                 if( glm::length( impulse ) > 0.0 ) {
                     othermotion.kick( othervelocity, otheryawrate );
-                    other->physics->V = othermotion.speed();
+                    other->physics->SetV(othermotion.speed());
                 }
                 if( correction > 0.0 ) {
                     othermotion.nudge( hit->normal * ( share * correction ) );
@@ -492,14 +492,14 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             }
             // one on the rails: along them into its speed, across them on its wheels, as a coupling pulls them off
             auto &otherPhysics { *other->physics };
-            otherPhysics.V += glm::dot( impulse, otherbody.guide ) / std::max( otherPhysics.TotalMass, 1.0 );
+            otherPhysics.SetV( otherPhysics.V() + glm::dot( impulse, otherbody.guide ) / std::max( otherPhysics.TotalMass(), 1.0 ) );
             if( otherPhysics.DamageFlag.HasAll(VehicleDamage::derailed) ) {
                 continue;
             }
             glm::dvec3 const otherleft { otherbody.guide.z, 0.0, -otherbody.guide.x };
             auto const across { glm::dot( impulse, otherleft ) / Deltatime };
-            auto const mass { otherPhysics.TotalMass - otherPhysics.Mred };
-            auto const ratio { derail_motion::pull_ratio( std::abs( across ), 0.5 * std::numbers::pi, mass, otherPhysics.NAxles ) };
+            auto const mass { otherPhysics.TotalMass() - otherPhysics.Mred() };
+            auto const ratio { derail_motion::pull_ratio( std::abs( across ), 0.5 * std::numbers::pi, mass, otherPhysics.NAxles() ) };
             // held over the window of the climbing as the bodies slide along each other, or a hit three times as hard
             // at once: the wheels jump the rail
             auto const sliding { glm::length( derail_motion::velocity_at( body, hit->point ) - otherbody.velocity ) * Deltatime };
@@ -562,8 +562,8 @@ vehicle_table::update_brake_pipes( double const Deltatime ) {
 
     m_brakepipes.clear();
     for( auto *vehicle : m_items ) {
-        if( ( true == vehicle->physics->brakePipe.couplersPending )
-         || ( true == vehicle->physics->mainPipe.couplersPending ) ) {
+        if( ( true == vehicle->physics->brakePipe.CouplersPending() )
+         || ( true == vehicle->physics->mainPipe.CouplersPending() ) ) {
             m_brakepipes.push_back( vehicle->physics );
         }
     }
@@ -650,7 +650,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
             std::begin( m_groups[ group ] ), std::end( m_groups[ group ] ),
             [ this ]( std::uint32_t const Index ) {
                 auto const *vehicle { m_items[ Index ] };
-                return ( vehicle->physics->LoadStatus != 0 ) || ( vehicle->LoadExchangeTime() > 0.f ); } ) };
+                return ( vehicle->physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f ); } ) };
         ( loading ? m_maingroups : m_threadgroups ).push_back( static_cast<std::uint32_t>( group ) );
     }
     std::sort(
@@ -690,7 +690,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
                 pipes.clear();
                 for( auto const index : members ) {
                     auto *physics { m_items[ index ]->physics };
-                    if( physics->brakePipe.couplersPending || physics->mainPipe.couplersPending ) {
+                    if( physics->brakePipe.CouplersPending() || physics->mainPipe.CouplersPending() ) {
                         pipes.push_back( physics );
                     }
                 }

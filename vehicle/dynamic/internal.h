@@ -78,6 +78,10 @@ using off_track_clock = std::chrono::steady_clock;
 namespace vehicle_dynamic {
 
 double seconds_since( off_track_clock::time_point const Start );
+// physics.derailment new, either vehicle of the pair off the track: the distance between their ends where they are, and
+// the shares the moves of both vehicles along their own axes have in it (physics::Vehicle::coupler_gap_change()): along
+// the direction they are apart in, which for ends gone past each other is the other way than along the track
+void measure_off_track( neighbour_data &Neighbour, TDynamicObject const &Self, VehicleEnd End );
 
 } // namespace vehicle_dynamic
 

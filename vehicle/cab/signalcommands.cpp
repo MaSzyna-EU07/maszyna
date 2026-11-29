@@ -62,10 +62,10 @@ void TTrain::OnCommand_hornlowactivate(TTrain *Train, command_data const &Comman
 	if (Command.action == GLFW_PRESS)
 	{
 		// only need to react to press, sound will continue until stopped
-		if (false == TestFlag(Train->occupied->WarningSignal, horn::low))
+		if (false == TestFlag(Train->occupied->WarningSignal(), horn::low))
 		{
 			// turn on
-			Train->occupied->WarningSignal = horn::pressed(Train->occupied->WarningSignal, horn::low, Train->has_single_horn_lever());
+			Train->occupied->SetWarningSignal(horn::pressed(Train->occupied->WarningSignal(), horn::low, Train->has_single_horn_lever()));
 			// visual feedback
 			Train->ggHornButton.UpdateValue(-1.0);
 			Train->ggHornLowButton.UpdateValue(1.0);
@@ -74,9 +74,9 @@ void TTrain::OnCommand_hornlowactivate(TTrain *Train, command_data const &Comman
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// turn off
-		Train->occupied->WarningSignal = horn::released(Train->occupied->WarningSignal, horn::low);
+		Train->occupied->SetWarningSignal(horn::released(Train->occupied->WarningSignal(), horn::low));
 		// visual feedback
-		if (false == (Train->has_single_horn_lever() && TestFlag(Train->occupied->WarningSignal, horn::high)))
+		if (false == (Train->has_single_horn_lever() && TestFlag(Train->occupied->WarningSignal(), horn::high)))
 		{
 			// leave the single lever alone if it was moved to the other tone in the meantime
 			Train->ggHornButton.UpdateValue(0.0);
@@ -100,10 +100,10 @@ void TTrain::OnCommand_hornhighactivate(TTrain *Train, command_data const &Comma
 	if (Command.action == GLFW_PRESS)
 	{
 		// only need to react to press, sound will continue until stopped
-		if (false == TestFlag(Train->occupied->WarningSignal, horn::high))
+		if (false == TestFlag(Train->occupied->WarningSignal(), horn::high))
 		{
 			// turn on
-			Train->occupied->WarningSignal = horn::pressed(Train->occupied->WarningSignal, horn::high, Train->has_single_horn_lever());
+			Train->occupied->SetWarningSignal(horn::pressed(Train->occupied->WarningSignal(), horn::high, Train->has_single_horn_lever()));
 			// visual feedback
 			Train->ggHornButton.UpdateValue(1.0);
 			Train->ggHornHighButton.UpdateValue(1.0);
@@ -112,9 +112,9 @@ void TTrain::OnCommand_hornhighactivate(TTrain *Train, command_data const &Comma
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// turn off
-		Train->occupied->WarningSignal = horn::released(Train->occupied->WarningSignal, horn::high);
+		Train->occupied->SetWarningSignal(horn::released(Train->occupied->WarningSignal(), horn::high));
 		// visual feedback
-		if (false == (Train->has_single_horn_lever() && TestFlag(Train->occupied->WarningSignal, horn::low)))
+		if (false == (Train->has_single_horn_lever() && TestFlag(Train->occupied->WarningSignal(), horn::low)))
 		{
 			// leave the single lever alone if it was moved to the other tone in the meantime
 			Train->ggHornButton.UpdateValue(0.0);
@@ -138,10 +138,10 @@ void TTrain::OnCommand_whistleactivate(TTrain *Train, command_data const &Comman
 	if (Command.action == GLFW_PRESS)
 	{
 		// only need to react to press, sound will continue until stopped
-		if (false == TestFlag(Train->occupied->WarningSignal, 4))
+		if (false == TestFlag(Train->occupied->WarningSignal(), 4))
 		{
 			// turn on
-			Train->occupied->WarningSignal |= 4;
+			Train->occupied->SetWarningSignal(Train->occupied->WarningSignal() | 4);
 			// visual feedback
 			Train->ggWhistleButton.UpdateValue(1.0);
 		}
@@ -149,7 +149,7 @@ void TTrain::OnCommand_whistleactivate(TTrain *Train, command_data const &Comman
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// turn off
-		Train->occupied->WarningSignal &= ~4;
+		Train->occupied->SetWarningSignal(Train->occupied->WarningSignal() & ~4);
 		// visual feedback
 		Train->ggWhistleButton.UpdateValue(0.0);
 	}
@@ -165,14 +165,14 @@ void TTrain::OnCommand_radiotoggle(TTrain *Train, command_data const &Command)
 	// NOTE: works without the switch in the 3d model too, to allow system reset after receiving radio-stop signal
 	// only reacting to press, so the sound can loop uninterrupted
 	// NOTE: flips the state directly rather than through radioenable/radiodisable, so it doesn't move the radioon_sw:/radiooff_sw: buttons
-	Train->occupied->Radio = (false == Train->occupied->Radio);
+	Train->occupied->SetRadio((false == Train->occupied->Radio()));
 }
 
 void TTrain::OnCommand_radioenable(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->Radio = true;
+		Train->occupied->SetRadio(true);
 		// visual feedback
 		if (Train->m_controlmapper.contains("radioon_sw:"))
 		{
@@ -192,7 +192,7 @@ void TTrain::OnCommand_radiodisable(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->Radio = false;
+		Train->occupied->SetRadio(false);
 		// visual feedback
 		if (Train->m_controlmapper.contains("radiooff_sw:"))
 		{
@@ -219,14 +219,14 @@ void TTrain::OnCommand_radiofusetoggle(TTrain *Train, command_data const &Comman
 
 	// NOTE: flips the state directly rather than through radiofuseenable/radiofusedisable, so it doesn't move the
 	// radiofuseon_sw:/radiofuseoff_sw: buttons
-	Train->occupied->RadioFuse = (false == Train->occupied->RadioFuse);
+	Train->occupied->SetRadioFuse((false == Train->occupied->RadioFuse()));
 }
 
 void TTrain::OnCommand_radiofuseenable(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->RadioFuse = true;
+		Train->occupied->SetRadioFuse(true);
 		// visual feedback
 		if (Train->m_controlmapper.contains("radiofuseon_sw:"))
 		{
@@ -246,7 +246,7 @@ void TTrain::OnCommand_radiofusedisable(TTrain *Train, command_data const &Comma
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->RadioFuse = false;
+		Train->occupied->SetRadioFuse(false);
 		// visual feedback
 		if (Train->m_controlmapper.contains("radiofuseoff_sw:"))
 		{
@@ -310,7 +310,7 @@ void TTrain::OnCommand_radiochannelset(TTrain *Train, command_data const &Comman
 	if (Command.action != GLFW_RELEASE)
 	{
 		// on press or hold
-		Train->RadioChannel() = std::clamp((int)Command.param1, 1, 10);
+		Train->SetRadioChannel(std::clamp((int)Command.param1, 1, 10));
 		Train->ggRadioChannelSelector.UpdateValue(static_cast<float>(Train->RadioChannel() - 1));
 	}
 }
