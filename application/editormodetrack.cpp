@@ -516,12 +516,8 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 	// what was going on in the mode left stays behind
 	cancel_track_tools();
 	m_straights.tool = 0;
-	m_lay.points.clear();
-	m_lay.modes.clear();
-	m_lay.plan = {};
-	m_lay.start = {};
-	m_lay.preview.clear();
-	m_lay.status.clear();
+	// the wait for the terrain under the points with them: left behind, it laid a stale end with no points when the tool was back
+	lay_cancel();
 	m_lay.active = Tab == track_tab::lay;
 	m_switch.armed = -1;
 	m_signal.armed = false;

@@ -1992,6 +1992,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		};
 		std::optional<worked_out> shown;
 		std::vector<double> traced_key; // what the line traced shown was worked out for: its points, the free end reached, the edits
+		trace::settings traced_with; // and the settings of the trace: the setup, the norms
 		// the cursor the line is being worked out for, kept till all its fits are done: what it was worked out from
 		struct settling_cursor
 		{
@@ -2166,6 +2167,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	mutable alignment::stretch_fitter m_stretch_fitter;
 	// a fit the line asked the thread for isn't done yet: the line is one of the fits meanwhile
 	mutable bool m_fits_waiting{false};
+	mutable bool m_grades_waiting{false}; // the grade line of the line shown not fitted yet, a stopgap shown meanwhile
 	// how much more the curve at the cursor was turned last to reach it, the first one tried for the next line
 	mutable double m_turned_last{0.0};
 	void render_switch_ui();

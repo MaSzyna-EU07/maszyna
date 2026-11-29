@@ -15531,3 +15531,11 @@ msgstr "Esc anuluje · Enter układa bez czekania"
 
 msgid "Not laid: the points stay, Enter lays them"
 msgstr "Nie ułożono: punkty zostają, Enter je układa"
+
+# scenery editor: the trace on the photo, after the review
+
+msgid "No line follows the points clicked to the free end: click nearer to it, or lay the line to the last point"
+msgstr "Żadna linia nie prowadzi przez kliknięte punkty do wolnego końca: kliknij bliżej niego albo połóż linię do ostatniego punktu"
+
+msgid "Laid for %.0f km/h, slower than the line: a change of its radius lays it at the speed of the line"
+msgstr "Położony na %.0f km/h, wolniej niż linia: zmiana jego promienia kładzie go na prędkość linii"

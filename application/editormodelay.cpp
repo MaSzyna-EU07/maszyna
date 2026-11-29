@@ -263,7 +263,8 @@ void editor_mode::update_build_tools()
 		for (auto const &point : points)
 			traced_key.insert(traced_key.end(), {point.x, point.y, point.z});
 		traced_key.insert(traced_key.end(), {end.track != nullptr ? 1.0 : 0.0, static_cast<double>(m_track_edits), static_cast<double>(lay_heights_now()), lay.style.velocity});
-		if (lay.shown.has_value() && traced_key == lay.traced_key)
+		// the setup and the norms the curves are checked by: "It's a side track" lays again a curve refused on a main one
+		if (lay.shown.has_value() && traced_key == lay.traced_key && trace_settings() == lay.traced_with)
 		{
 			auto const &shown{*lay.shown};
 			lay.preview = shown.preview;
@@ -276,10 +277,15 @@ void editor_mode::update_build_tools()
 		}
 	}
 	m_fits_waiting = false;
+	m_grades_waiting = false;
 	m_follow_preview = true;
 	lay.preview = lay_pieces(points, modes, end, lay.preview_length, lay.preview_error, &lay.plan);
 	m_follow_preview = false;
-	lay.traced_key = traced_key;
+	// shown with a stopgap grade line while the fitter works on it: worked out again the next frame, not kept for these points, so the
+	// grade line fitted is taken once it's done rather than at the next click
+	lay.traced_key = m_grades_waiting ? std::vector<double>{} : traced_key;
+	if (false == traced_key.empty())
+		lay.traced_with = trace_settings();
 	if (false == m_fits_waiting || false == lay.whole)
 	{
 		lay.shown = lay_tool::worked_out{lay.preview, lay.preview_error, lay.preview_length, lay.plan, m_eased_last, m_join_last, lay.points};
@@ -2100,6 +2106,12 @@ bool editor_mode::traced_line(std::vector<glm::dvec3> const &Points, editor_trac
 		Error = line.error == "points" ? STR_C("Click at least two points") : STR_C("No line follows the points clicked along it");
 		return false;
 	}
+	// no candidate reaching the free end, the line open at the last point: laid so, the end was taken for joined and a gap left
+	if (double constexpr kReached{0.05}; joined && plan_distance(line.design.end, End.position) > kReached)
+	{
+		Error = STR_C("No line follows the points clicked to the free end: click nearer to it, or lay the line to the last point");
+		return false;
+	}
 	Plan.traced = line;
 	Plan.design = line.design;
 	Plan.design.start.y = Points.front().y;
@@ -2312,7 +2324,6 @@ void editor_mode::lay_click()
 	tool.modes.push_back(tool.mode);
 	tool.sigmas.push_back(click_sigma_at(point));
 	tool.heights.push_back(tool.mouse_height);
-	tool.continuing = false;
 	if (lay_traced() && tool.points.size() >= 3)
 		first_step_done(first_step::trace_points);
 	// a point clicked near the edge of the view: the view glides on to bring it nearer to the middle
@@ -2671,7 +2682,9 @@ bool editor_mode::lay_terrain_coming_at(std::size_t const Index) const
 
 editorSettings::lay_heights editor_mode::lay_heights_now() const
 {
-	return click_heights::heights_for(EditorSettings.heights(), m_lay.mode == lay_mode::traced, m_lay.heights_chosen);
+	// the points traced on the photo are sparse, the ground rising and falling between them; a track dragged out of a free end isn't
+	// made of them, so it keeps the setting while the clicks are traced
+	return click_heights::heights_for(EditorSettings.heights(), m_lay.mode == lay_mode::traced && false == m_extend.active, m_lay.heights_chosen);
 }
 
 bool editor_mode::lay_terrain_coming() const
