@@ -261,8 +261,13 @@ Części węzła bez ścieżki zostają takie, jak w jego TRS.
 - **Czas.** Klip idzie po czasie symulacji od chwili startu, z tempem `speed`. Zapętlony zaczyna od nowa po swojej
   długości, inny zatrzymuje się na końcu. Klip z flagą 0x2 startuje sam, gdy egzemplarz jest rysowany pierwszy raz.
 - **W grze.** `TAnimModel::play_clip(nazwa, tempo)` startuje klip (komenda self-testu `clip <węzeł> <nazwa> [tempo]`),
-  a `stop_clips()` zatrzymuje wszystkie. Przy każdym rysowaniu egzemplarza `RaPrepare()` próbkuje grające klipy i
-  ustawia transformy węzłów (`TSubModel::SetClipTransform()`, animacja `at_Clip`), tak jak inne animacje egzemplarza.
+  a `stop_clips()` zatrzymuje wszystkie: każdy zostaje wstrzymany w chwili zatrzymania i dalej ustawia swoje węzły, bo
+  poza tym, co ustawia egzemplarz przy rysowaniu, węzły trzymają wspólne submodele wszystkich egzemplarzy. Przy każdym
+  rysowaniu egzemplarza `RaPrepare()` próbkuje klipy i ustawia transformy węzłów (`TSubModel::SetClipTransform()`,
+  animacja `at_Clip`), przed animacjami eventów: event scenerii ruszający węzeł (`rotate`, `translate`…) bierze go od
+  klipu, także zakończonego albo zatrzymanego.
+- Węzeł z macierzą (`XFRM`) ma pola TRS tylko w przybliżeniu: części, których ścieżki klipu nie ruszają, są brane z
+  rozkładu samej macierzy, więc węzeł nie skacze, gdy klip zaczyna ruszać inną jego część.
   Węzły, które klipy przesuwają, są przy wczytaniu oznaczane jako animowane, więc model z klipami nie jest
   instancjonowany. Klip ruszający jointami skóry zgina skinowane części (sekcja „Skinning”).
 - **Jeszcze nie:** event scenerii, który startuje klip, oraz powiązanie kanałów `CHNL` z czasem klipu. Obecne wydanie
@@ -308,7 +313,10 @@ egzemplarz osobno. Dotyczy to modeli EU07M i E3D tak samo.
   w shaderze macierz zerową (`instance_hides_part()` w `common.glsl`).
 - Egzemplarz pokazuje całą część zapaloną albo całą zgaszoną. Przy miganiu i przy przełączaniu (`ls_On` / `ls_Off` /
   `ls_Blink`) zamiana następuje w połowie przejścia (krycie 0,5), a nie płynnym przenikaniem jak bez instancjonowania.
-  Stany stałe wyglądają tak samo jak bez instancjonowania.
+  Stany stałe wyglądają tak samo jak bez instancjonowania. Tak samo bez płynnego przejścia (`fVisible`) zmieniają się
+  `ls_Dark` i `ls_Home`.
+- Egzemplarz z własnymi kolorami świateł (`lightcolors` węzła) jest rysowany osobno: kolory są nadawane wspólnym
+  submodelom przy przygotowaniu egzemplarza, którego egzemplarze kubełka nie dostają każdy z osobna.
 - Pomiar (Vulkan, 200 głowic `s4ipcpb_dd`): z `gfx.gpucull 0` klatka 9,2 ms → 1,5–2,5 ms i 2400 → 16 drawcalli,
   z `gfx.gpucull 1` 9,1 ms → 3,0 ms i 2410 → 26 drawcalli.
 

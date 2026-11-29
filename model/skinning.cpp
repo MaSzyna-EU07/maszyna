@@ -58,15 +58,18 @@ std::vector<glm::mat4> palette(glm::mat4 const &Mesh, std::span<glm::mat4 const>
 	return result;
 }
 
-bool rest_pose(std::span<glm::mat4 const> const Palette, float const Tolerance)
+bool rest_pose(std::span<glm::mat4 const> const Palette, float const Tolerance, float const Scale)
 {
 	glm::mat4 const identity{1.f};
-	return std::ranges::all_of(Palette, [&](glm::mat4 const &Matrix) {
+	// the translation is rounded in proportion to the distances the palette was made of
+	auto const translation{Tolerance * std::max(1.f, Scale)};
+	return std::ranges::all_of(Palette, [&identity, Tolerance, translation](glm::mat4 const &Matrix) {
 		for (int column = 0; column < 4; ++column)
 		{
+			auto const limit{column == 3 ? translation : Tolerance};
 			for (int row = 0; row < 4; ++row)
 			{
-				if (std::abs(Matrix[column][row] - identity[column][row]) > Tolerance)
+				if (std::abs(Matrix[column][row] - identity[column][row]) > limit)
 				{
 					return false;
 				}
@@ -74,6 +77,17 @@ bool rest_pose(std::span<glm::mat4 const> const Palette, float const Tolerance)
 		}
 		return true;
 	});
+}
+
+float palette_scale(glm::mat4 const &Mesh, std::span<glm::mat4 const> const Joints)
+{
+	auto const reach{[](glm::mat4 const &Matrix) { return std::max({std::abs(Matrix[3][0]), std::abs(Matrix[3][1]), std::abs(Matrix[3][2])}); }};
+	auto scale{reach(Mesh)};
+	for (auto const &joint : Joints)
+	{
+		scale = std::max(scale, reach(joint));
+	}
+	return scale;
 }
 
 namespace
@@ -102,6 +116,15 @@ glm::vec3 direction(glm::mat3 const &Rotation, glm::vec3 const &Vector)
 	return length > 0.f ? moved / length : Vector;
 }
 
+// what moves the normals: the inverse transpose of the rotation, here as its cofactors (the same direction, without the
+// division), with the sign of the determinant so a mirroring matrix keeps the normals facing out. the rotation itself would
+// tilt the normals of a part squashed by a scale
+glm::mat3 normal_matrix(glm::mat3 const &Rotation)
+{
+	glm::mat3 const cofactors{glm::cross(Rotation[1], Rotation[2]), glm::cross(Rotation[2], Rotation[0]), glm::cross(Rotation[0], Rotation[1])};
+	return glm::dot(Rotation[0], cofactors[0]) < 0.f ? -cofactors : cofactors;
+}
+
 } // namespace
 
 void skin_vertices(std::span<gfx::basic_vertex const> const Rest, std::span<vertex_weights const> const Weights, std::span<glm::mat4 const> const Palette, std::span<gfx::basic_vertex> const Out)
@@ -119,7 +142,7 @@ void skin_vertices(std::span<gfx::basic_vertex const> const Rest, std::span<vert
 		auto const matrix{blended(Weights[idx], Palette)};
 		glm::mat3 const rotation{matrix};
 		out.position = glm::vec3{matrix * glm::vec4{rest.position, 1.f}};
-		out.normal = direction(rotation, rest.normal);
+		out.normal = direction(normal_matrix(rotation), rest.normal);
 		out.tangent = glm::vec4{direction(rotation, glm::vec3{rest.tangent}), rest.tangent.w};
 	}
 }
