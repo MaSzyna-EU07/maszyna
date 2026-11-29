@@ -583,7 +583,7 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 			if (std::max(beam.r, std::max(beam.g, beam.b)) <= 0.f)
 				continue;
 			// the part of the beam the shadows are cast in: from the end of the vehicle to the reach ahead of it
-			auto const &dimensions{light.owner->MoverParameters->Dim};
+			auto const &dimensions{light.owner->Dimensions()};
 			auto const radius{range * 0.5 + std::max(dimensions.W, dimensions.H) + 2.0};
 			auto const centre{light.position + glm::dvec3{light.direction} * (range * 0.5 + 2.0)};
 			if (glm::length(centre - camera) - radius > range)

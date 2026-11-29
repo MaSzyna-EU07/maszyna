@@ -7,6 +7,7 @@
 #include "simulation/simulation.h"
 #include "scripting/luasandbox.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
 
 lua::lua()
 {
@@ -350,7 +351,7 @@ int lua::scriptapi_dynobj_putvalues(lua_State *L)
 	if (dyn->Mechanik)
 		dyn->Mechanik->PutCommand(str, num1, num2, loc);
 	else
-		dyn->MoverParameters->PutCommand(str, num1, num2, loc);
+		dyn->physics->PutCommand(str, num1, num2, loc);
 	return 0;
 }
 

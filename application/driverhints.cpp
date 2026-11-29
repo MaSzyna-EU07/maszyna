@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
 
 void
 TController::hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter ) {
@@ -81,75 +82,75 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
     switch( Action ) {
         // battery
         case driver_hint::batteryon: {
-            if( AIControllFlag ) {
-                mvOccupied->BatterySwitch( true );
+            if( aiControlled ) {
+                occupied->BatterySwitch( true );
             }
             remove_hint( driver_hint::batteryoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->BatteryStart != start_t::manual || mvOccupied->Power24vIsAvailable == true; } );
+                    return occupied->lowVoltage.config.batteryStart != start_t::manual || occupied->lowVoltage.Is24vAvailable() == true; } );
             break;
         }
         case driver_hint::batteryoff: {
-            if( AIControllFlag ) {
-                mvOccupied->BatterySwitch( false );
+            if( aiControlled ) {
+                occupied->BatterySwitch( false );
             }
             remove_hint( driver_hint::batteryon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->BatteryStart != start_t::manual || mvOccupied->Power24vIsAvailable == false; } );
+                    return occupied->lowVoltage.config.batteryStart != start_t::manual || occupied->lowVoltage.Is24vAvailable() == false; } );
             break;
         }
 		// battery
 		case driver_hint::cabactivation: {
-			if (AIControllFlag && mvOccupied->Power24vIsAvailable) {
-				mvOccupied->CabActivisation();
+			if (aiControlled && occupied->lowVoltage.Is24vAvailable()) {
+				occupied->CabActivisation();
 				CheckVehicles();
 			}
 			remove_hint( driver_hint::cabdeactivation );
 			hint(
 				Action,
 				[this](float const /*Parameter*/) {
-				return mvOccupied->AutomaticCabActivation || mvOccupied->IsCabMaster(); } );
+				return occupied->AutomaticCabActivation || occupied->IsCabMaster(); } );
 			break;
 		}
 		case driver_hint::cabdeactivation: {
-			if (AIControllFlag) {
-				mvOccupied->CabDeactivisation();
+			if (aiControlled) {
+				occupied->CabDeactivisation();
 			}
 			remove_hint( driver_hint::cabactivation );
 			hint(
 				Action,
 				[this](float const /*Parameter*/) {
-				return mvOccupied->AutomaticCabActivation || (mvOccupied->CabMaster == false && mvOccupied->CabActive == 0); } );
+				return occupied->AutomaticCabActivation || (occupied->CabMaster() == false && occupied->CabActive == 0); } );
 			break;
 		}
         // radio
         case driver_hint::radioon: {
-            if( AIControllFlag ) {
-                mvOccupied->Radio = true;
+            if( aiControlled ) {
+                occupied->SetRadio(true);
             }
             remove_hint( driver_hint::radiooff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->Radio == true; } );
+                    return occupied->Radio() == true; } );
             break;
         }
         case driver_hint::radiofuseon: {
-            if( AIControllFlag ) {
-                mvOccupied->RadioFuse = true;
+            if( aiControlled ) {
+                occupied->SetRadioFuse(true);
             }
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->RadioFuse == true; } );
+                    return occupied->RadioFuse() == true; } );
             break;
         }
         case driver_hint::radiochannel: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 iRadioChannel = static_cast<int>( Actionparameter );
             }
             hint(
@@ -160,180 +161,180 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::radiooff: {
-            if( AIControllFlag ) {
-                mvOccupied->Radio = false;
+            if( aiControlled ) {
+                occupied->SetRadio(false);
             }
             remove_hint( driver_hint::radioon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->Radio == false; } );
+                    return occupied->Radio() == false; } );
             break;
         }
         // oil pump
         case  driver_hint::oilpumpon: {
-            if( AIControllFlag ) {
-                mvOccupied->OilPumpSwitch( true );
+            if( aiControlled ) {
+                occupied->OilPumpSwitch( true );
             }
             remove_hint( driver_hint::oilpumpoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const &device { mvOccupied->OilPump };
-                    return device.start_type != start_t::manual || device.is_enabled == true || device.is_active == true || mvOccupied->Mains; } );
+                    auto const &device { occupied->OilPump };
+                    return device.start_type != start_t::manual || device.is_enabled == true || device.is_active == true || occupied->lineBreaker.IsClosed(); } );
             break;
         }
         case driver_hint::oilpumpoff: {
-            if( AIControllFlag ) {
-                mvOccupied->OilPumpSwitch( false );
+            if( aiControlled ) {
+                occupied->OilPumpSwitch( false );
             }
             remove_hint( driver_hint::oilpumpon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const &device { mvOccupied->OilPump };
+                    auto const &device { occupied->OilPump };
                     return device.start_type != start_t::manual || (device.is_enabled == false && device.is_active == false); } );
             break;
         }
         // fuel pump
         case driver_hint::fuelpumpon: {
-            if( AIControllFlag ) {
-                mvOccupied->FuelPumpSwitch( true );
+            if( aiControlled ) {
+                occupied->FuelPumpSwitch( true );
             }
             remove_hint( driver_hint::fuelpumpoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const &device { mvOccupied->FuelPump };
+                    auto const &device { occupied->FuelPump };
                     return device.start_type != start_t::manual || device.is_enabled == true || device.is_active == true; } );
             break;
         }
         case driver_hint::fuelpumpoff: {
-            if( AIControllFlag ) {
-                mvOccupied->FuelPumpSwitch( false );
+            if( aiControlled ) {
+                occupied->FuelPumpSwitch( false );
             }
             remove_hint( driver_hint::fuelpumpon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const &device { mvOccupied->FuelPump };
+                    auto const &device { occupied->FuelPump };
                     return device.start_type != start_t::manual || (device.is_enabled == false && device.is_active == false); } );
             break;
         }
         // pantographs
         case driver_hint::pantographairsourcesetmain: {
-            if( AIControllFlag ) {
-                mvPantographUnit->bPantKurek3 = true;
+            if( aiControlled ) {
+                pantographUnit->pantographAir.ConnectToMainReservoir(true);
             }
             remove_hint( driver_hint::pantographairsourcesetauxiliary );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvPantographUnit->bPantKurek3 == true; } );
+                    return pantographUnit->pantographAir.IsConnectedToMainReservoir() == true; } );
             break;
         }
         case driver_hint::pantographairsourcesetauxiliary: {
-            if( AIControllFlag ) {
-                mvPantographUnit->bPantKurek3 = false;
+            if( aiControlled ) {
+                pantographUnit->pantographAir.ConnectToMainReservoir(false);
             }
             remove_hint( driver_hint::pantographcompressoron );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvPantographUnit->bPantKurek3 == false; } );
+                    return pantographUnit->pantographAir.IsConnectedToMainReservoir() == false; } );
             break;
         }
         case driver_hint::pantographcompressoron: {
-            if( AIControllFlag ) {
-                mvPantographUnit->PantCompFlag = true;
+            if( aiControlled ) {
+                pantographUnit->pantographAir.SwitchCompressor(true);
             }
             remove_hint( driver_hint::pantographcompressoroff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvPantographUnit->PantCompFlag == true; } );
+                    return pantographUnit->pantographAir.IsCompressorRunning() == true; } );
             break;
         }
         case driver_hint::pantographcompressoroff: {
-            if( AIControllFlag ) {
-                mvPantographUnit->PantCompFlag = false;
+            if( aiControlled ) {
+                pantographUnit->pantographAir.SwitchCompressor(false);
             }
             remove_hint( driver_hint::pantographcompressoron );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvPantographUnit->PantCompFlag == false; } );
+                    return pantographUnit->pantographAir.IsCompressorRunning() == false; } );
             break;
         }
         case driver_hint::pantographsvalveon: {
-            if( AIControllFlag ) {
-                mvOccupied->OperatePantographsValve( operation_t::enable );
+            if( aiControlled ) {
+                occupied->OperatePantographsValve( operation_t::enable );
             }
             remove_hint( driver_hint::pantographsvalveoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvPantographUnit->PantsValve.is_active == true; } );
+                    return pantographUnit->pantographAir.valve.is_active == true; } );
             break;
         }
         case driver_hint::frontpantographvalveon: {
-            if( AIControllFlag ) {
-                mvOccupied->OperatePantographValve( end::front, operation_t::enable );
+            if( aiControlled ) {
+                occupied->OperatePantographValve( VehicleEnd::front, operation_t::enable );
             }
             remove_hint( driver_hint::frontpantographvalveoff );
             hint(
                 Action,
                 [ this ]( float const Parameter ) {
-                    return mvPantographUnit->Pantographs[end::front].valve.is_active == true || (Parameter > 0 && mvOccupied->Vel > Parameter); },
+                    return pantographUnit->pantographs[VehicleEnd::front].valve.is_active == true || (Parameter > 0 && occupied->Vel > Parameter); },
                 Actionparameter );
             break;
         }
         case driver_hint::frontpantographvalveoff: {
-            if( AIControllFlag ) {
-                mvOccupied->OperatePantographValve( end::front, operation_t::disable );
+            if( aiControlled ) {
+                occupied->OperatePantographValve( VehicleEnd::front, operation_t::disable );
             }
             remove_hint( driver_hint::frontpantographvalveon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvPantographUnit->Pantographs[end::front].valve.is_active == false; } );
+                    return pantographUnit->pantographs[VehicleEnd::front].valve.is_active == false; } );
             break;
         }
         case driver_hint::rearpantographvalveon: {
-            if( AIControllFlag ) {
-                mvOccupied->OperatePantographValve( end::rear, operation_t::enable );
+            if( aiControlled ) {
+                occupied->OperatePantographValve( VehicleEnd::rear, operation_t::enable );
             }
             remove_hint( driver_hint::rearpantographvalveoff );
             hint(
                 Action,
                 [ this ]( float const Parameter ) {
-                    return mvPantographUnit->Pantographs[end::rear].valve.is_active == true || (Parameter > 0 && mvOccupied->Vel > Parameter); },
+                    return pantographUnit->pantographs[VehicleEnd::rear].valve.is_active == true || (Parameter > 0 && occupied->Vel > Parameter); },
                 Actionparameter );
             break;
         }
         case driver_hint::rearpantographvalveoff: {
-            if( AIControllFlag ) {
-                mvOccupied->OperatePantographValve( end::rear, operation_t::disable );
+            if( aiControlled ) {
+                occupied->OperatePantographValve( VehicleEnd::rear, operation_t::disable );
             }
             remove_hint( driver_hint::rearpantographvalveon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvPantographUnit->Pantographs[end::rear].valve.is_active == false; } );
+                    return pantographUnit->pantographs[VehicleEnd::rear].valve.is_active == false; } );
             break;
         }
         // converter
         case driver_hint::converteron: {
-            if( AIControllFlag ) {
-                mvOccupied->ConverterSwitch( true );
+            if( aiControlled ) {
+                occupied->ConverterSwitch( true );
                 // the local switch of the converter too, where the line contactors wait for the vehicle's own converter
                 // (LineContactorsInterlock): left off by the human driver, that vehicle would never take power
                 pVehicle->for_each(
-                    coupling::control,
+                    Coupling::control,
                     []( TDynamicObject * Vehicle ) {
-                        auto *vehicle { Vehicle->MoverParameters };
+                        auto *vehicle { Vehicle->physics };
                         if( vehicle->LineContactorsHeldByLocalConverterSwitch() ) {
-                            vehicle->ConverterAllowLocal = true; } } );
+                            vehicle->converter.SetLocalSwitch(true); } } );
             }
             remove_hint( driver_hint::converteroff );
             hint(
@@ -343,8 +344,8 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::converteroff: {
-            if( AIControllFlag ) {
-                mvOccupied->ConverterSwitch( false );
+            if( aiControlled ) {
+                occupied->ConverterSwitch( false );
             }
             remove_hint( driver_hint::converteron );
             hint(
@@ -355,39 +356,39 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         }
         // relays
         case driver_hint::primaryconverteroverloadreset: {
-            if( AIControllFlag ) {
-                mvOccupied->RelayReset( relay_t::primaryconverteroverload );
+            if( aiControlled ) {
+                occupied->RelayReset( relay_t::primaryconverteroverload );
             }
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->ConverterOverloadRelayStart != start_t::manual || mvOccupied->ConvOvldFlag == false; } );
+                    return occupied->converter.config.overloadRelayStart != start_t::manual || occupied->converter.IsOverloaded() == false; } );
             break;
         }
         case driver_hint::maincircuitgroundreset: {
-            if( AIControllFlag ) {
-                mvOccupied->RelayReset( relay_t::maincircuitground );
+            if( aiControlled ) {
+                occupied->RelayReset( relay_t::maincircuitground );
             }
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->GroundRelayStart != start_t::manual || mvOccupied->GroundRelay == true; } );
+                    return occupied->protection.config.groundStart != start_t::manual || occupied->protection.GroundHolds() == true; } );
             break;
         }
         case driver_hint::tractionnmotoroverloadreset: {
-            if( AIControllFlag ) {
-                mvOccupied->RelayReset( relay_t::tractionnmotoroverload );
+            if( aiControlled ) {
+                occupied->RelayReset( relay_t::tractionnmotoroverload );
             }
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->FuseFlag == false; } );
+                    return occupied->FuseFlag == false; } );
             break;
         }
         // line breaker
         case driver_hint::linebreakerclose: {
-            if( AIControllFlag ) {
-                mvOccupied->MainSwitch( true );
+            if( aiControlled ) {
+                occupied->MainSwitch( true );
             }
             remove_hint( driver_hint::linebreakeropen );
             hint(
@@ -397,21 +398,21 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::linebreakeropen: {
-            if( AIControllFlag ) {
-                mvOccupied->MainSwitch( false );
+            if( aiControlled ) {
+                occupied->MainSwitch( false );
             }
             remove_hint( driver_hint::linebreakerclose );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
                     // TBD, TODO: replace with consist-wide flag set true if any line breaker is closed?
-                    return mvControlling->Mains == false; } );
+                    return mvControlling->lineBreaker.IsClosed() == false; } );
             break;
         }
         // compressor
         case driver_hint::compressoron: {
-            if( AIControllFlag ) {
-                mvOccupied->CompressorSwitch( true );
+            if( aiControlled ) {
+                occupied->CompressorSwitch( true );
             }
             remove_hint( driver_hint::compressoroff );
             hint(
@@ -421,8 +422,8 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::compressoroff: {
-            if( AIControllFlag ) {
-                mvOccupied->CompressorSwitch( false );
+            if( aiControlled ) {
+                occupied->CompressorSwitch( false );
             }
             remove_hint( driver_hint::compressoron );
             hint(
@@ -432,81 +433,81 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::frontmotorblowerson: {
-            if( AIControllFlag ) {
-                mvOccupied->MotorBlowersSwitchOff( false, end::front );
-                mvOccupied->MotorBlowersSwitch( true, end::front );
+            if( aiControlled ) {
+                occupied->MotorBlowersSwitchOff( false, VehicleEnd::front );
+                occupied->MotorBlowersSwitch( true, VehicleEnd::front );
             }
             remove_hint( driver_hint::frontmotorblowersoff );
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    auto const &device { mvOccupied->MotorBlowers[ end::front ] };
+                    auto const &device { occupied->MotorBlowers[ VehicleEnd::front ] };
                     return device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false); } );
             break;
         }
         case driver_hint::rearmotorblowerson: {
-            if( AIControllFlag ) {
-                mvOccupied->MotorBlowersSwitchOff( false, end::rear );
-                mvOccupied->MotorBlowersSwitch( true, end::rear );
+            if( aiControlled ) {
+                occupied->MotorBlowersSwitchOff( false, VehicleEnd::rear );
+                occupied->MotorBlowersSwitch( true, VehicleEnd::rear );
             }
             remove_hint( driver_hint::rearmotorblowersoff );
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    auto const &device { mvOccupied->MotorBlowers[ end::rear ] };
+                    auto const &device { occupied->MotorBlowers[ VehicleEnd::rear ] };
                     return device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false); } );
             break;
         }
         // spring brake
         case driver_hint::springbrakeon: {
-            if( AIControllFlag ) {
-                mvOccupied->SpringBrakeActivate( true );
+            if( aiControlled ) {
+                occupied->SpringBrakeActivate( true );
             }
             remove_hint( driver_hint::springbrakeoff );
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    return mvOccupied->SpringBrake.Activate == true; } );
+                    return occupied->brakes.spring.activate == true; } );
             break;
         }
         case driver_hint::springbrakeoff: {
-            if( AIControllFlag ) {
-                mvOccupied->SpringBrakeActivate( false );
+            if( aiControlled ) {
+                occupied->SpringBrakeActivate( false );
             }
             remove_hint( driver_hint::springbrakeon );
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    return mvOccupied->SpringBrake.Activate == false; } );
+                    return occupied->brakes.spring.activate == false; } );
             break;
         }
         // manual brake
         case driver_hint::manualbrakon: {
-            if( AIControllFlag ) {
-                mvOccupied->IncManualBrakeLevel( ManualBrakePosNo );
+            if( aiControlled ) {
+                occupied->IncManualBrakeLevel( ManualBrakePosNo );
             }
             remove_hint( driver_hint::manualbrakoff );
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    return mvOccupied->LocalBrake != TLocalBrake::ManualBrake || mvOccupied->MBrake == false || mvOccupied->ManualBrakePos == ManualBrakePosNo; } );
+                    return occupied->brakes.config.localKind != TLocalBrake::ManualBrake || occupied->brakes.config.hasHandBrake == false || occupied->brakes.HandBrakePosition() == ManualBrakePosNo; } );
             break;
         }
         case driver_hint::manualbrakoff: {
-            if( AIControllFlag ) {
-                mvOccupied->DecManualBrakeLevel( ManualBrakePosNo );
+            if( aiControlled ) {
+                occupied->DecManualBrakeLevel( ManualBrakePosNo );
             }
             remove_hint( driver_hint::manualbrakon );
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    return mvOccupied->LocalBrake != TLocalBrake::ManualBrake || mvOccupied->MBrake == false || mvOccupied->ManualBrakePos == 0; } );
+                    return occupied->brakes.config.localKind != TLocalBrake::ManualBrake || occupied->brakes.config.hasHandBrake == false || occupied->brakes.HandBrakePosition() == 0; } );
             break;
         }
         // master controller
         case driver_hint::mastercontrollersetidle: {
-            if( AIControllFlag ) {
-                while( mvControlling->RList[mvControlling->MainCtrlPos].Mn == 0
+            if( aiControlled ) {
+                while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn == 0
                     && mvControlling->IncMainCtrl(1) ) {
                     // all work is done in the loop header
                 }
@@ -515,16 +516,16 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    return mvControlling->RList[mvControlling->MainCtrlPos].Mn > 0; } );
+                    return mvControlling->RList[mvControlling->MainCtrlPos()].Mn > 0; } );
             break;
         }
         case driver_hint::mastercontrollersetseriesmode: {
-            if (AIControllFlag && mvControlling->RList[ mvControlling->MainCtrlPos ].Bn > 1) {
+            if (aiControlled && mvControlling->RList[ mvControlling->MainCtrlPos() ].Bn > 1) {
                 // limit yourself to series mode
-                if( mvControlling->ScndCtrlPos ) {
+                if( mvControlling->ScndCtrlPos() ) {
                     mvControlling->DecScndCtrl( 2 );
                 }
-                while( mvControlling->RList[mvControlling->MainCtrlPos].Bn > 1
+                while( mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1
                     && mvControlling->DecMainCtrl(1) ) {
                     // all work is performed in the header
                 }
@@ -533,11 +534,11 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this]( float const /*Parameter*/ ) {
-                    return mvControlling->RList[mvControlling->MainCtrlPos].Bn < 2; } );
+                    return mvControlling->RList[mvControlling->MainCtrlPos()].Bn < 2; } );
             break;
         }
         case driver_hint::mastercontrollersetzerospeed: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 ZeroSpeed();
             }
             remove_master_controller_hints();
@@ -548,7 +549,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::mastercontrollersetreverserunlock: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 while( false == mvControlling->EIMDirectionChangeAllow()
                     && mvControlling->DecMainCtrl(1) ) {
                     // all work is done in the loop header
@@ -559,27 +560,27 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
                 Action,
                 [this](float const /*Parameter*/) {
                     return mvControlling->EIMDirectionChangeAllow(); },
-                static_cast<float>(mvControlling->MainCtrlMaxDirChangePos) );
+                static_cast<float>(mvControlling->MainCtrlMaxDirChangePos()) );
             break;
         }
         case driver_hint::tractiveforcedecrease: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 DecSpeed();
             }
             remove_master_controller_hints();
             hint(
                 Action,
                 [this](float const Parameter) {
-                    return std::abs(mvControlling->Ft) <= Parameter; },
+                    return std::abs(mvControlling->Ft()) <= Parameter; },
                 static_cast<float>(std::min(
                     0.0,
                     std::max(
-                        std::abs( mvControlling->Ft ) * 0.95,
-                        std::abs( mvControlling->Ft ) - 5.0 ) )) );
+                        std::abs( mvControlling->Ft() ) * 0.95,
+                        std::abs( mvControlling->Ft() ) - 5.0 ) )) );
             break;
         }
         case driver_hint::tractiveforceincrease: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 IncSpeed();
             }
             remove_master_controller_hints();
@@ -592,24 +593,24 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return AccDesired <= EU07_AI_NOACCELERATION || (false == Ready && false == mvOccupied->ShuntMode) || AccDesired - AbsAccS <= 0.05 ||
-			                (mvOccupied->EIMCtrlType > 0 ? mvControlling->eimic_real >= 1.0 : mvControlling->IsScndCtrlMaxPowerPos() && mvControlling->IsMainCtrlMaxPowerPos()); } );
+                    return AccDesired <= EU07_AI_NOACCELERATION || (false == Ready && false == occupied->ShuntMode) || AccDesired - AbsAccS <= 0.05 ||
+			                (occupied->EIMCtrlType > 0 ? mvControlling->EimicReal() >= 1.0 : mvControlling->IsScndCtrlMaxPowerPos() && mvControlling->IsMainCtrlMaxPowerPos()); } );
             break;
         }
         case driver_hint::bufferscompress: {
-            if (AIControllFlag && std::abs( mvControlling->Ft ) < 50000.0) {
+            if (aiControlled && std::abs( mvControlling->Ft() ) < 50000.0) {
                 IncSpeed();
             }
             remove_master_controller_hints();
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return std::abs(mvControlling->Ft) > 30.0 || (OrderCurrentGet() & Disconnect) == 0; } );
+                    return std::abs(mvControlling->Ft()) > 30.0 || false == OrderCurrentGet().HasAny(DriverOrder::disconnect); } );
             break;
         }
 
         case driver_hint::secondcontrollersetzero: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->DecScndCtrl( 2 );
             }
             remove_master_controller_hints();
@@ -621,7 +622,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         }
 
         case driver_hint::waterpumpon: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterPumpSwitch( true );
             }
             remove_hint( driver_hint::waterpumpoff );
@@ -633,7 +634,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::waterpumpoff: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterPumpSwitch( false );
             }
             remove_hint( driver_hint::waterpumpon );
@@ -645,7 +646,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::waterpumpbreakeron: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterPumpBreakerSwitch( true );
             }
             remove_hint( driver_hint::waterpumpbreakeroff );
@@ -657,7 +658,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::waterpumpbreakeroff: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterPumpBreakerSwitch( false );
             }
             remove_hint( driver_hint::waterpumpbreakeron );
@@ -669,7 +670,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::waterheateron: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterHeaterSwitch( true );
             }
             remove_hint( driver_hint::waterheateroff );
@@ -681,7 +682,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::waterheateroff: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterHeaterSwitch( false );
             }
             remove_hint( driver_hint::waterheateron );
@@ -693,7 +694,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::waterheaterbreakeron: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterHeaterBreakerSwitch( true );
             }
             remove_hint( driver_hint::waterheaterbreakeroff );
@@ -705,7 +706,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::waterheaterbreakeroff: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterHeaterBreakerSwitch( false );
             }
             remove_hint( driver_hint::waterheaterbreakeron );
@@ -717,25 +718,25 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::watercircuitslinkon: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterCircuitsLinkSwitch( true );
             }
             remove_hint( driver_hint::watercircuitslinkoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->dizel_heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink == true; } );
+                    return mvControlling->diesel.heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink() == true; } );
             break;
         }
         case driver_hint::watercircuitslinkoff: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->WaterCircuitsLinkSwitch( false );
             }
             remove_hint( driver_hint::watercircuitslinkon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->dizel_heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink == false; } );
+                    return mvControlling->diesel.heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink() == false; } );
             break;
         }
         case driver_hint::waittemperaturetoolow: {
@@ -751,7 +752,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->ScndPipePress > 4.5 || mvControlling->VeselVolume == 0.0; } );
+                    return mvControlling->mainPipe.Pressure() > 4.5 || mvControlling->air.config.mainReservoirVolume == 0.0; } );
             break;
         }
         case driver_hint::waitpantographpressuretoolow: {
@@ -759,7 +760,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvPantographUnit->PantPress >= (is_emu() ? (mvPantographUnit->PantPressLockActive ? 4.6 : 2.6) : 4.2); } );
+                    return pantographUnit->pantographAir.Pressure() >= (is_emu() ? (pantographUnit->pantographAir.IsPressureLockActive() ? 4.6 : 2.6) : 4.2); } );
             break;
         }
         case driver_hint::waitbrakecharge: {
@@ -795,8 +796,8 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         // driver_hint_brakingforcesetzero
         // driver_hint_brakingforcelap
         case driver_hint::trainbrakesetpipeunlock: {
-            if (AIControllFlag && mvOccupied->HandleUnlock != -3) {
-                while( BrakeCtrlPosition >= mvOccupied->HandleUnlock
+            if (aiControlled && occupied->brakes.pipeLock.unlockHandlePosition != -3) {
+                while( BrakeCtrlPosition >= occupied->brakes.pipeLock.unlockHandlePosition
                     && BrakeLevelAdd(-1) ) {
                     // all work is done in the header
                 }
@@ -805,27 +806,27 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->HandleUnlock == -3 || BrakeCtrlPosition == mvOccupied->HandleUnlock; } );
+                    return occupied->brakes.pipeLock.unlockHandlePosition == -3 || BrakeCtrlPosition == occupied->brakes.pipeLock.unlockHandlePosition; } );
             break;
         }
         case driver_hint::trainbrakerelease: {
-            if( AIControllFlag ) {
-//                mvOccupied->BrakeLevelSet( mvOccupied->Handle->GetPos( bh_RP ) );
+            if( aiControlled ) {
+//                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_RP ) );
                 BrakeLevelSet( gbh_RP );
             }
             remove_train_brake_hints();
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return is_equal(mvOccupied->fBrakeCtrlPos, mvOccupied->Handle->GetPos(bh_RP), 0.2) || (mvOccupied->Handle->Time && mvOccupied->Handle->GetCP() > mvOccupied->HighPipePress - 0.05); } );
+                    return is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_RP), 0.2) || (occupied->brakes.driverValve->Time && occupied->brakes.driverValve->GetCP() > occupied->brakes.config.pipeHighPressure - 0.05); } );
 //                    return ( BrakeCtrlPosition == gbh_RP ); } );
             break;
         }
         case driver_hint::trainbrakeapply: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 // za radą yB ustawiamy pozycję 3 kranu (ruszanie kranem w innych miejscach powino zostać wyłączone)
                 if( BrakeSystem == TBrakeSystem::ElectroPneumatic && false == ForcePNBrake ) {
-                    mvOccupied->BrakeLevelSet( mvOccupied->Handle->GetPos( bh_EPB ) );
+                    occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos( bh_EPB ) );
                 }
                 else {
                     BrakeCtrlPosition = 3;
@@ -835,11 +836,11 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return IsConsistBraked /*|| ( ( OrderCurrentGet() & Disconnect ) == 0 ) */; } );
+                    return IsConsistBraked /*|| ( false == OrderCurrentGet().HasAny(DriverOrder::disconnect) ) */; } );
             break;
         }
         case driver_hint::brakingforcedecrease: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 auto const brakingcontrolschange { DecBrake() };
                 // set optional delay between brake adjustments
                 if( brakingcontrolschange && Actionparameter > 0 ) {
@@ -850,12 +851,12 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const Parameter) {
-                    return std::abs(mvControlling->Fb) <= Parameter; },
-                static_cast<float>(std::min( 0.0, 0.95 * std::abs( mvControlling->Fb ) )) ); // keep hint until 5% decrease
+                    return std::abs(mvControlling->Fb()) <= Parameter; },
+                static_cast<float>(std::min( 0.0, 0.95 * std::abs( mvControlling->Fb() ) )) ); // keep hint until 5% decrease
             break;
         }
         case driver_hint::brakingforceincrease: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 auto const brakingcontrolschange { IncBrake() };
                 // set optional delay between brake adjustments
                 if( brakingcontrolschange && Actionparameter > 0 ) {
@@ -866,16 +867,16 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const Parameter) {
-                    return std::abs(mvControlling->Fb) > Parameter || is_equal(mvOccupied->fBrakeCtrlPos, mvOccupied->Handle->GetPos(bh_EB), 0.2); },
+                    return std::abs(mvControlling->Fb()) > Parameter || is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_EB), 0.2); },
                 static_cast<float>(std::max(
                     0.0,
                     std::max(
-                        std::abs( mvControlling->Fb ) * 1.05,
-                        std::abs( mvControlling->Fb ) + 5.0 ) )) );
+                        std::abs( mvControlling->Fb() ) * 1.05,
+                        std::abs( mvControlling->Fb() ) + 5.0 ) )) );
             break;
         }
         case driver_hint::brakingforcesetzero: { // releases both train and independent brake
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 while( true == DecBrake() ) {
                     // all work is done in the loop condition
                 }
@@ -884,11 +885,11 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return Ready && fReady < 0.4 && is_equal(mvOccupied->fBrakeCtrlPos, mvOccupied->Handle->GetPos(bh_RP), 0.2); } );
+                    return Ready && fReady < 0.4 && is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_RP), 0.2); } );
             break;
         }
         case driver_hint::brakingforcelap: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 LapBrake();
             }
             remove_train_brake_hints();
@@ -898,58 +899,58 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         }
         // independent brake
         case driver_hint::independentbrakeapply: {
-            if (AIControllFlag && mvOccupied->LocalBrakePosA < 1.0) {
-                mvOccupied->IncLocalBrakeLevel( LocalBrakePosNo );
-                if (mvOccupied->EIMCtrlEmergency) {
-                    mvOccupied->DecLocalBrakeLevel(1);
+            if (aiControlled && occupied->brakes.IndependentPosition() < 1.0) {
+                occupied->IncLocalBrakeLevel( LocalBrakePosNo );
+                if (occupied->EIMCtrlEmergency()) {
+                    occupied->DecLocalBrakeLevel(1);
 					}
             }
             remove_hint( driver_hint::independentbrakerelease );
             hint(
                 Action,
                 [this](float const Parameter) {
-                    return mvOccupied->LocalBrakePosA >= Parameter; },
-                ( LocalBrakePosNo - ( mvOccupied->EIMCtrlEmergency ? 1 : 0 ) ) / LocalBrakePosNo );
+                    return occupied->brakes.IndependentPosition() >= Parameter; },
+                ( LocalBrakePosNo - ( occupied->EIMCtrlEmergency() ? 1 : 0 ) ) / LocalBrakePosNo );
             break;
         }
         case driver_hint::independentbrakerelease: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 ZeroLocalBrake();
             }
             remove_hint( driver_hint::independentbrakeapply );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->LocalBrakePosA < 0.05; } );
+                    return occupied->brakes.IndependentPosition() < 0.05; } );
             break;
         }
         // reverser
         case driver_hint::directionforward: {
-            if( AIControllFlag ) {
-                OrderDirectionChange( 1, mvOccupied );
+            if( aiControlled ) {
+                OrderDirectionChange( 1, occupied );
             }
             remove_reverser_hints();
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->DirActive * mvOccupied->CabActive > 0; } );
+                    return occupied->DirActive * occupied->CabActive > 0; } );
             break;
         }
         case driver_hint::directionbackward: {
-            if( AIControllFlag ) {
-                OrderDirectionChange( -1, mvOccupied );
+            if( aiControlled ) {
+                OrderDirectionChange( -1, occupied );
             }
             remove_reverser_hints();
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->DirActive * mvOccupied->CabActive < 0; } );
+                    return occupied->DirActive * occupied->CabActive < 0; } );
             break;
         }
         case driver_hint::directionother: {
-            if( AIControllFlag ) {
-//                DirectionForward( mvOccupied->DirAbsolute < 0 );
-                OrderDirectionChange( iDirectionOrder, mvOccupied );
+            if( aiControlled ) {
+//                DirectionForward( occupied->DirAbsolute < 0 );
+                OrderDirectionChange( iDirectionOrder, occupied );
                 DirectionChange();
             }
             remove_reverser_hints();
@@ -960,65 +961,65 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::directionnone: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 ZeroDirection();
             }
             remove_reverser_hints();
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->DirActive == 0; } );
+                    return occupied->DirActive == 0; } );
             break;
         }
         // anti-slip systems
         case driver_hint::sandingon: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->Sandbox( true );
             }
             remove_hint( driver_hint::sandingoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->Sand == 0 || mvControlling->SandDose == true || mvControlling->SlippingWheels == false; } );
+                    return mvControlling->Sand == 0 || mvControlling->SandDose() == true || mvControlling->SlippingWheels() == false; } );
             break;
         }
         case driver_hint::sandingoff: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->Sandbox( false );
             }
             remove_hint( driver_hint::sandingon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->Sand == 0 || mvControlling->SandDose == false; } );
+                    return mvControlling->Sand == 0 || mvControlling->SandDose() == false; } );
             break;
         }
         case driver_hint::antislip: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 mvControlling->AntiSlippingButton();
             }
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->ASBType != 1 || (mvControlling->Hamulec->GetBrakeStatus() & b_asb) != 0 || mvControlling->SlippingWheels == false; } );
+                    return mvControlling->brakes.config.antiSlipType != 1 || (mvControlling->brakes.distributor->GetBrakeStatus() & b_asb) != 0 || mvControlling->SlippingWheels() == false; } );
             break;
         }
         // horns
         case driver_hint::hornon: {
-            if( AIControllFlag ) {
-                mvOccupied->WarningSignal = static_cast<int>( Actionparameter );
+            if( aiControlled ) {
+                occupied->SetWarningSignal(static_cast<int>( Actionparameter ));
             }
             remove_hint( driver_hint::hornoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
                     // NOTE: we provide slightly larger horn activation window for human driver
-                    return fWarningDuration + 5.0 < 0.05 || mvOccupied->WarningSignal != 0; } );
+                    return fWarningDuration + 5.0 < 0.05 || occupied->WarningSignal() != 0; } );
             break;
         }
         case driver_hint::hornoff: {
-            if( AIControllFlag ) {
-                mvOccupied->WarningSignal = 0;
+            if( aiControlled ) {
+                occupied->SetWarningSignal(0);
             }
 /*
             // NOTE: for human driver the hint to switch horn on will disappear automatically
@@ -1026,257 +1027,257 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const Parameter) -> bool {
-                    return ( mvOccupied->WarningSignal == 0 ); } );
+                    return ( occupied->WarningSignal() == 0 ); } );
 */
             break;
         }
         // door locks
         case driver_hint::consistdoorlockson: {
-            if( AIControllFlag ) {
-                mvOccupied->LockDoors( true );
+            if( aiControlled ) {
+                occupied->LockDoors( true );
             }
             // TODO: remove other door lock hints
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->Doors.has_lock == false || mvOccupied->Doors.lock_enabled == true; } );
+                    return occupied->Doors.has_lock == false || occupied->Doors.lock_enabled == true; } );
             break;
         }
         // departure signal
         case driver_hint::departuresignalon: {
-            if( AIControllFlag ) {
-                mvOccupied->signal_departure( true );
+            if( aiControlled ) {
+                occupied->signal_departure( true );
             }
             remove_hint( driver_hint::departuresignaloff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->Doors.has_warning == false || mvOccupied->Doors.has_autowarning == true || mvOccupied->DepartureSignal == true || mvOccupied->Vel > 5.0; } );
+                    return occupied->Doors.has_warning == false || occupied->Doors.has_autowarning == true || occupied->DepartureSignal() == true || occupied->Vel > 5.0; } );
             break;
         }
         case driver_hint::departuresignaloff: {
-            if( AIControllFlag ) {
-                mvOccupied->signal_departure( false );
+            if( aiControlled ) {
+                occupied->signal_departure( false );
             }
             remove_hint( driver_hint::departuresignalon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->Doors.has_warning == false || mvOccupied->Doors.has_autowarning == true || mvOccupied->DepartureSignal == false; } );
+                    return occupied->Doors.has_warning == false || occupied->Doors.has_autowarning == true || occupied->DepartureSignal() == false; } );
             break;
         }
         // consist doors
         case driver_hint::doorrightopen: {
-            if( AIControllFlag
-             || pVehicle->MoverParameters->Doors.open_control == control_t::conductor ) {
-                pVehicle->MoverParameters->OperateDoors( side::right, true );
+            if( aiControlled
+             || pVehicle->physics->Doors.open_control == control_t::conductor ) {
+                pVehicle->physics->OperateDoors( VehicleSide::right, true );
             }
             remove_hint( driver_hint::doorrightclose );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return IsAnyDoorOpen[side::right] == true; } );
+                    return IsAnyDoorOpen[VehicleSide::right] == true; } );
             break;
         }
         case driver_hint::doorrightclose: {
-            if( AIControllFlag
-             || pVehicle->MoverParameters->Doors.open_control == control_t::conductor ) {
-                pVehicle->MoverParameters->OperateDoors( side::right, false );
+            if( aiControlled
+             || pVehicle->physics->Doors.open_control == control_t::conductor ) {
+                pVehicle->physics->OperateDoors( VehicleSide::right, false );
             }
             remove_hint( driver_hint::doorrightopen );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return IsAnyDoorOpen[side::right] == false; } );
+                    return IsAnyDoorOpen[VehicleSide::right] == false; } );
             break;
         }
         case driver_hint::doorleftopen: {
-            if( AIControllFlag
-             || pVehicle->MoverParameters->Doors.open_control == control_t::conductor ) {
-                pVehicle->MoverParameters->OperateDoors( side::left, true );
+            if( aiControlled
+             || pVehicle->physics->Doors.open_control == control_t::conductor ) {
+                pVehicle->physics->OperateDoors( VehicleSide::left, true );
             }
             remove_hint( driver_hint::doorleftclose );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return IsAnyDoorOpen[side::left] == true; } );
+                    return IsAnyDoorOpen[VehicleSide::left] == true; } );
             break;
         }
         case driver_hint::doorleftclose: {
-            if( AIControllFlag
-             || pVehicle->MoverParameters->Doors.open_control == control_t::conductor ) {
-                pVehicle->MoverParameters->OperateDoors( side::left, false );
+            if( aiControlled
+             || pVehicle->physics->Doors.open_control == control_t::conductor ) {
+                pVehicle->physics->OperateDoors( VehicleSide::left, false );
             }
             remove_hint( driver_hint::doorleftopen );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return IsAnyDoorOpen[side::left] == false; } );
+                    return IsAnyDoorOpen[VehicleSide::left] == false; } );
             break;
         }
         case driver_hint::doorrightpermiton: {
-            if( AIControllFlag ) {
-                pVehicle->MoverParameters->PermitDoors( side::right, true );
+            if( aiControlled ) {
+                pVehicle->physics->PermitDoors( VehicleSide::right, true );
             }
             remove_hint( driver_hint::doorrightpermitoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return IsAnyDoorPermitActive[side::right] == true; } );
+                    return IsAnyDoorPermitActive[VehicleSide::right] == true; } );
             break;
         }
         case driver_hint::doorrightpermitoff: {
-            if( AIControllFlag ) {
-                pVehicle->MoverParameters->PermitDoors( side::right, false );
+            if( aiControlled ) {
+                pVehicle->physics->PermitDoors( VehicleSide::right, false );
             }
             remove_hint( driver_hint::doorrightpermiton );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return IsAnyDoorPermitActive[side::right] == false; } );
+                    return IsAnyDoorPermitActive[VehicleSide::right] == false; } );
             break;
         }
         case driver_hint::doorleftpermiton: {
-            if( AIControllFlag ) {
-                pVehicle->MoverParameters->PermitDoors( side::left, true );
+            if( aiControlled ) {
+                pVehicle->physics->PermitDoors( VehicleSide::left, true );
             }
             remove_hint( driver_hint::doorleftpermitoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return IsAnyDoorPermitActive[side::left] == true; } );
+                    return IsAnyDoorPermitActive[VehicleSide::left] == true; } );
             break;
         }
         case driver_hint::doorleftpermitoff: {
-            if( AIControllFlag ) {
-                pVehicle->MoverParameters->PermitDoors( side::left, false );
+            if( aiControlled ) {
+                pVehicle->physics->PermitDoors( VehicleSide::left, false );
             }
             remove_hint( driver_hint::doorleftpermiton );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return IsAnyDoorPermitActive[side::left] == false; } );
+                    return IsAnyDoorPermitActive[VehicleSide::left] == false; } );
             break;
         }
         // doorsteps, as the timetable asks (eu07/maszyna#95)
         case driver_hint::doorstepon: {
-            if( AIControllFlag ) {
-                mvOccupied->PermitDoorStep( true );
+            if( aiControlled ) {
+                occupied->PermitDoorStep( true );
             }
             remove_hint( driver_hint::doorstepoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->Doors.step_enabled == true; } );
+                    return occupied->Doors.step_enabled == true; } );
             break;
         }
         case driver_hint::doorstepoff: {
-            if( AIControllFlag ) {
-                mvOccupied->PermitDoorStep( false );
+            if( aiControlled ) {
+                occupied->PermitDoorStep( false );
             }
             remove_hint( driver_hint::doorstepon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->Doors.step_enabled == false; } );
+                    return occupied->Doors.step_enabled == false; } );
             break;
         }
         // consist lights
         case driver_hint::consistlightson: {
-            if( AIControllFlag ) {
-                mvOccupied->CompartmentLightsSwitch( true );
-                mvOccupied->CompartmentLightsSwitchOff( false );
+            if( aiControlled ) {
+                occupied->CompartmentLightsSwitch( true );
+                occupied->CompartmentLightsSwitchOff( false );
             }
             remove_hint( driver_hint::consistlightsoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const &device { mvOccupied->CompartmentLights };
+                    auto const &device { occupied->CompartmentLights };
                     return Global.fLuminance * ConsistShade > 0.40 || device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false) || device.is_active == true; } );
             break;
         }
         case driver_hint::consistlightsoff: {
-            if( AIControllFlag ) {
-                mvOccupied->CompartmentLightsSwitch( false );
-                mvOccupied->CompartmentLightsSwitchOff( true );
+            if( aiControlled ) {
+                occupied->CompartmentLightsSwitch( false );
+                occupied->CompartmentLightsSwitchOff( true );
             }
             remove_hint( driver_hint::consistlightson );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const &device { mvOccupied->CompartmentLights };
+                    auto const &device { occupied->CompartmentLights };
                     return Global.fLuminance * ConsistShade < 0.35 || device.start_type != start_t::manual || (device.is_enabled == false && device.is_active == false); } );
             break;
         }
         // consist heating
         case driver_hint::consistheatingon: {
-            if( AIControllFlag ) {
-                mvOccupied->HeatingSwitch( true );
+            if( aiControlled ) {
+                occupied->HeatingSwitch( true );
             }
             remove_hint( driver_hint::consistheatingoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->HeatingAllow == true; } );
+                    return occupied->trainHeating.IsAllowed() == true; } );
             break;
         }
         case driver_hint::consistheatingoff: {
-            if( AIControllFlag ) {
-                mvOccupied->HeatingSwitch( false );
+            if( aiControlled ) {
+                occupied->HeatingSwitch( false );
             }
             remove_hint( driver_hint::consistheatingon );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvOccupied->HeatingAllow == false; } );
+                    return occupied->trainHeating.IsAllowed() == false; } );
             break;
         }
 
         case driver_hint::securitysystemreset: {
-            if (AIControllFlag && mvOccupied->SecuritySystem.is_blinking())
-                mvOccupied->SecuritySystemReset();
+            if (aiControlled && occupied->SecuritySystem.is_blinking())
+                occupied->SecuritySystemReset();
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return !mvOccupied->SecuritySystem.is_vigilance_blinking(); } );
+                    return !occupied->SecuritySystem.is_vigilance_blinking(); } );
             break;
         }
         case driver_hint::shpsystemreset: {
-            if (AIControllFlag && mvOccupied->SecuritySystem.is_cabsignal_blinking())
-                mvOccupied->SecuritySystem.cabsignal_reset();
+            if (aiControlled && occupied->SecuritySystem.is_cabsignal_blinking())
+                occupied->SecuritySystem.cabsignal_reset();
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return !mvOccupied->SecuritySystem.is_cabsignal_blinking(); } );
+                    return !occupied->SecuritySystem.is_cabsignal_blinking(); } );
             break;
         }
         case driver_hint::couplingadapterattach: {
             // TODO: run also for potential settings-based virtual assistant
-            if( AIControllFlag ) {
-                pVehicles[ end::front ]->attach_coupler_adapter( static_cast<int>(Actionparameter) );
+            if( aiControlled ) {
+                pVehicles[ VehicleEnd::front ]->attach_coupler_adapter( EndOf( static_cast<int>(Actionparameter) ) );
             }
             hint(
                 Action,
                 [this](float const Parameter) {
-                    auto const &device { pVehicles[ end::front ]->MoverParameters->Couplers[ static_cast<int>( Parameter ) ] };
+                    auto const &device { pVehicles[ VehicleEnd::front ]->physics->Couplers[ static_cast<int>( Parameter ) ] };
                     return device.type() == TCouplerType::Automatic; } );
             break;
         }
         case driver_hint::couplingadapterremove: {
-            if( AIControllFlag || Global.AITrainman ) {
-                pVehicles[ end::front ]->remove_coupler_adapter( static_cast<int>(Actionparameter) );
+            if( aiControlled || Global.AITrainman ) {
+                pVehicles[ VehicleEnd::front ]->remove_coupler_adapter( EndOf( static_cast<int>(Actionparameter) ) );
             }
             hint(
                 Action,
                 [this](float const Parameter) {
-                    auto const &device { pVehicles[ end::front ]->MoverParameters->Couplers[ static_cast<int>( Parameter ) ] };
+                    auto const &device { pVehicles[ VehicleEnd::front ]->physics->Couplers[ static_cast<int>( Parameter ) ] };
                     return false == device.has_adapter(); } );
             break;
         }
         // lights
         case driver_hint::headcodepc1: {
-            if( AIControllFlag ) {
-                pVehicles[ end::front ]->RaLightsSet( light::headlight_left | light::headlight_right | light::headlight_upper, -1 );
+            if( aiControlled ) {
+                pVehicles[ VehicleEnd::front ]->RaLightsSet( light::headlight_left | light::headlight_right | light::headlight_upper, -1 );
             }
             remove_hint( driver_hint::headcodepc2 );
             remove_hint( driver_hint::headcodetb1 );
@@ -1284,12 +1285,12 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pVehicles[end::front]->has_signal_pc1_on(); } );
+                    return pVehicles[VehicleEnd::front]->has_signal_pc1_on(); } );
             break;
         }
         case driver_hint::headcodepc2: {
-            if( AIControllFlag ) {
-                pVehicles[ end::front ]->RaLightsSet( light::redmarker_left | light::headlight_right | light::headlight_upper, -1 );
+            if( aiControlled ) {
+                pVehicles[ VehicleEnd::front ]->RaLightsSet( light::redmarker_left | light::headlight_right | light::headlight_upper, -1 );
             }
             remove_hint( driver_hint::headcodepc1 );
             remove_hint( driver_hint::headcodetb1 );
@@ -1297,14 +1298,14 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pVehicles[end::front]->has_signal_pc2_on(); } );
+                    return pVehicles[VehicleEnd::front]->has_signal_pc2_on(); } );
             break;
         }
         case driver_hint::headcodetb1: {
             // HACK: the 'front' and 'rear' of the consist is determined by current consist direction
             // since direction shouldn't affect Tb1 light configuration, we 'counter' this behaviour by virtually swapping end vehicles
-            if( AIControllFlag ) {
-                if( mvOccupied->DirActive >= 0 ) { Lights( light::headlight_right, light::headlight_left ); }
+            if( aiControlled ) {
+                if( occupied->DirActive >= 0 ) { Lights( light::headlight_right, light::headlight_left ); }
                 else                             { Lights( light::headlight_left, light::headlight_right ); }
             }
             remove_hint( driver_hint::headcodepc1 );
@@ -1314,26 +1315,26 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const activeend { mvOccupied->CabActive >= 0 ? end::front : end::rear };
-                    auto const consistfront { mvOccupied->DirActive >= 0 ? end::front : end::rear };
-                    return pVehicles[consistfront]->has_signal_on(activeend, light::headlight_right) && pVehicles[1 - consistfront]->has_signal_on(1 - activeend, light::headlight_left); } );
+                    auto const activeend { occupied->CabActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
+                    auto const consistfront { occupied->DirActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
+                    return pVehicles[consistfront]->has_signal_on(activeend, light::headlight_right) && pVehicles[Opposite(consistfront)]->has_signal_on(Opposite(activeend), light::headlight_left); } );
             break;
         }
         case driver_hint::headcodepc5: {
-            if( AIControllFlag
-             || ( Global.AITrainman && false == pVehicles[end::rear]->is_connected(pVehicle, coupling::control) ) ) {
-                pVehicles[ end::rear ]->RaLightsSet( -1, light::redmarker_left | light::redmarker_right | light::rearendsignals );
+            if( aiControlled
+             || ( Global.AITrainman && false == pVehicles[VehicleEnd::rear]->is_connected(pVehicle, Coupling::control) ) ) {
+                pVehicles[ VehicleEnd::rear ]->RaLightsSet( -1, light::redmarker_left | light::redmarker_right | light::rearendsignals );
             }
             remove_hint( driver_hint::headcodetb1 );
             remove_hint( driver_hint::lightsoff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pVehicles[end::rear]->has_signal_pc5_on(); } );
+                    return pVehicles[VehicleEnd::rear]->has_signal_pc5_on(); } );
             break;
         }
         case driver_hint::lightsoff: {
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 Lights( 0, 0 );
             }
             remove_hint( driver_hint::headcodepc1 );
@@ -1343,32 +1344,32 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    auto const activeend { mvOccupied->CabActive >= 0 ? end::front : end::rear };
-                    auto const consistfront { mvOccupied->DirActive >= 0 ? end::front : end::rear };
-                    return pVehicles[consistfront]->has_signal_on(activeend, 0) && pVehicles[1 - consistfront]->has_signal_on(1 - activeend, 0); } );
+                    auto const activeend { occupied->CabActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
+                    auto const consistfront { occupied->DirActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
+                    return pVehicles[consistfront]->has_signal_on(activeend, 0) && pVehicles[Opposite(consistfront)]->has_signal_on(Opposite(activeend), 0); } );
             break;
         }
         // releaser
         case driver_hint::releaseron: {
-            if( AIControllFlag ) {
-                mvOccupied->BrakeReleaser( 1 );
+            if( aiControlled ) {
+                occupied->BrakeReleaser( 1 );
             }
             remove_hint( driver_hint::releaseroff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return true == mvOccupied->Hamulec->Releaser(); } );
+                    return true == occupied->brakes.distributor->Releaser(); } );
             break;
         }
         case driver_hint::releaseroff: {
-            if( AIControllFlag ) {
-                mvOccupied->BrakeReleaser( 0 );
+            if( aiControlled ) {
+                occupied->BrakeReleaser( 0 );
             }
             remove_hint( driver_hint::releaseron );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return false == mvOccupied->Hamulec->Releaser(); } );
+                    return false == occupied->brakes.distributor->Releaser(); } );
             break;
         }
 
