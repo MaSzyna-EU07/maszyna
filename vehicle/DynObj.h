@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/materialdata.h"
 #include "physics/vehicletypes.h"
 #include "physics/derailment.h"
+#include "physics/consistbraking.h"
 #include "vehicle/derailmotion.h"
 #include "world/TrkFoll.h"
 #include "vehicle/Button.h"
@@ -757,21 +758,11 @@ private:
     bool Update(double dt, double dt1);
 private:
     // the steps of Update() (vehicle/dynamic/update.cpp)
-    struct InductionBrakeState;
     void updateTrackParameters();
     void updateCouplingState();
     void updateTractionVoltage( double dt1 );
     void updateDriver( double dt1 );
     void distributeInductionBraking( double dt1 );
-    void setInductionControl( InductionBrakeState &state, double dt1 );
-    void sumConsistBrakeForces( InductionBrakeState &state );
-    void computeBrakeDeceleration( InductionBrakeState &state );
-    void updateShuntMode( InductionBrakeState &state );
-    void computeBrakeDemand( InductionBrakeState &state, double dt1 );
-    void openMedLog( InductionBrakeState const &state );
-    void computeElectrodynamicDemand( InductionBrakeState &state, double dt1 );
-    void distributeBrakeForces( InductionBrakeState &state, double dt1 );
-    void recordMedState( InductionBrakeState const &state, double dt1 );
     void switchOffMainsWithoutBattery();
     double moveByPhysics( double dt, double dt1 );
     void updateAxleClatter( double dDOMoveLen );
@@ -1036,13 +1027,8 @@ public:
     float soundproofing( int const Placement, int const Listener ) const {
         return m_soundproofing[ Placement - 1 ][ Listener + 1 ]; }
 
-    double MED[9][8]; // lista zmiennych do debugowania hamulca ED
-    static std::string const MED_labels[ 8 ];
-	std::ofstream MEDLogFile; // zapis parametrów hamowania
-	double MEDLogTime = 0;
-	double MEDLogInactiveTime = 0;
-	int MEDLogCount = 0;
-	double MED_oldFED = 0;
+    // the blending of the ED and EP brakes of the consist this vehicle leads, with induction motors
+    physics::ConsistBrakeBlending brakeBlending;
 
 // vehicle shaking calculations
 // TBD, TODO: make an object out of it

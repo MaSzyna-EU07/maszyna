@@ -1112,7 +1112,7 @@ debug_panel::update_section_engine( std::vector<text_line> &Output ) const {
 				parameters += "        med:";
 			}
 			else if( i >= 13 ) {
-				parameters += " | " + TDynamicObject::MED_labels[ i - 13 ] + to_string( vehicle.MED[ 0 ][ i - 13 ], 2, 9 );
+				parameters += " | " + std::string( physics::ConsistBrakeBlending::Labels[ i - 13 ] ) + to_string( vehicle.brakeBlending.Figures()[ i - 13 ], 2, 9 );
 			}
 
             Output.emplace_back( parameters, Global.UITextColor );

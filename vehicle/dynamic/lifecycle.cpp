@@ -59,10 +59,6 @@ http://mozilla.org/MPL/2.0/.
 
 const float maxrot = (float)(M_PI / 3.0); // 60°
 
-std::string const TDynamicObject::MED_labels[] = {
-    "masa: ", "amax: ", "Fzad: ", "FmPN: ", "FmED: ", "FrED: ", "FzPN: ", "nPrF: "
-};
-
 bool TDynamicObject::bDynamicRemove { false };
 
 // helper, locates submodel with specified name in specified 3d model; returns: pointer to the submodel, or null
