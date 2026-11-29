@@ -279,7 +279,10 @@ egzemplarz osobno. Dotyczy to modeli EU07M i E3D tak samo.
   w shaderze macierz zerową (`instance_hides_part()` w `common.glsl`).
 - Egzemplarz pokazuje całą część zapaloną albo całą zgaszoną. Przy miganiu i przy przełączaniu (`ls_On` / `ls_Off` /
   `ls_Blink`) zamiana następuje w połowie przejścia (krycie 0,5), a nie płynnym przenikaniem jak bez instancjonowania.
-  Stany stałe wyglądają tak samo jak bez instancjonowania.
+  Stany stałe wyglądają tak samo jak bez instancjonowania. Tak samo bez płynnego przejścia (`fVisible`) zmieniają się
+  `ls_Dark` i `ls_Home`.
+- Egzemplarz z własnymi kolorami świateł (`lightcolors` węzła) jest rysowany osobno: kolory są nadawane wspólnym
+  submodelom przy przygotowaniu egzemplarza, którego egzemplarze kubełka nie dostają każdy z osobna.
 - Pomiar (Vulkan, 200 głowic `s4ipcpb_dd`): z `gfx.gpucull 0` klatka 9,2 ms → 1,5–2,5 ms i 2400 → 16 drawcalli,
   z `gfx.gpucull 1` 9,1 ms → 3,0 ms i 2410 → 26 drawcalli.
 

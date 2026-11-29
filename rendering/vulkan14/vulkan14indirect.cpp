@@ -320,6 +320,11 @@ std::shared_ptr<vk14::scene_program> make_variant(vk14::shader_library &Shaders,
 	catch (gfx::shader_exception const &Exception)
 	{
 		vk14::log_error(Exception.what());
+		if (Kind.compact)
+		{
+			// without the variant the chunks of the compact layout would be left out for good: their banks go back to basic_vertex
+			vk14::compact_layout_failed(Name);
+		}
 	}
 	return nullptr;
 }

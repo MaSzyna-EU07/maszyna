@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14texture.h"
 
 #include <atomic>
+#include <format>
 
 namespace vk14
 {
@@ -25,7 +26,23 @@ gfx::vertex_userdata const no_userdata{glm::vec4{0.f, 0.f, 0.f, 1.f}};
 // the numbers the data of the banks get, unique across the banks (a bank made where another one was gets a new one)
 std::atomic<std::uint64_t> g_generation{0};
 
+// set when a variant of a program for the compact layout didn't compile (compact_layout_failed())
+std::atomic<bool> g_compactfailed{false};
+
 } // namespace
+
+void compact_layout_failed(std::string_view const Program)
+{
+	if (false == g_compactfailed.exchange(true))
+	{
+		log_error(std::format("the compact vertex variant of \"{}\" didn't compile; EU07M models are drawn from basic_vertex from now on", Program));
+	}
+}
+
+bool compact_layout_usable()
+{
+	return false == g_compactfailed.load();
+}
 
 VkPrimitiveTopology topology_of(unsigned int const Type)
 {
@@ -150,7 +167,7 @@ bool vulkan14_geometrybank::build()
 	release_();
 
 	// the compact layout when every chunk of the bank is of it (an EU07M model); otherwise its chunks go as basic_vertex
-	m_compact = (false == m_chunks.empty()) && std::ranges::all_of(m_chunks, [](geometry_chunk const &Chunk) { return Chunk.compact(); });
+	m_compact = compact_layout_usable() && (false == m_chunks.empty()) && std::ranges::all_of(m_chunks, [](geometry_chunk const &Chunk) { return Chunk.compact(); });
 	if (false == m_compact)
 	{
 		for (auto &chunk : m_chunks)
@@ -297,7 +314,8 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 		return false;
 	}
 	std::lock_guard<std::mutex> lock(m_mutex);
-	if (m_layoutdirty)
+	// a bank of the compact layout whose programs can't be had is made anew of basic_vertex
+	if (m_layoutdirty || (m_compact && (false == compact_layout_usable())))
 	{
 		build();
 	}
