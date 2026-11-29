@@ -8,10 +8,13 @@
 #include "scratch.h"
 #include "editor/editorAlignment.hpp"
 #include "editor/editorRecords.hpp"
+#include "editor/editorSwitchDesign.hpp"
 #include "editor/project/projectMigration.hpp"
 #include "layout_fixture.h"
 
+#include <algorithm>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -332,4 +335,61 @@ TEST_CASE("project migration: the //$r switches on the lines made of the alignme
 	// all of the lines of the block in the project, written and read back the same
 	CHECK(editor_records::read_switches(kept.lines, {}, 0).size() == 3);
 	round_trip(project);
+}
+
+// the first alignment of data/records with a //$r block of the switches, up to the end of its record
+std::string alignment_with(std::vector<std::string> const &Switches) {
+	auto alignment{file_text(std::string{EU07_UNIT_TESTS_DATA} + "/records/alignment.scn")};
+	auto const end{alignment.find("//$h end\r\n") != std::string::npos ? alignment.find("//$h end\r\n") : alignment.find("//$h end\n")};
+	REQUIRE(end != std::string::npos);
+	std::string text{alignment.substr(0, end + 8) + "\n//$r # switches placed in the track editor, the simulation skips these lines\n"};
+	for (auto const &line : Switches) {
+		text += "//$r " + line + "\n";
+	}
+	return text;
+}
+
+TEST_CASE("project migration: a switch bent into a curve, written as Rlj by the editor, is taken for the Rz of the catalogue it's bent from") {
+	// as switch_store::classify() writes a bent switch: Rlj with the radius of the ordinary one; on the straight of the alignment
+	std::vector<std::string> const switches{
+	    "switch z5 Rlj 60E1 500.000 12.000 L 20.797 20.797 0.000 parts 1 z5 start 0.0000 0.0000 200.0000 dir 0.000000000 1.000000000 km - number - source designed"};
+	auto const migrated{project::migrate({{"bent.scn", {}, project::marked_lines(alignment_with(switches))}})};
+	CAPTURE(notes_of(migrated.notes));
+	auto const &network{migrated.project.network};
+	REQUIRE(network.turnouts().size() == 1);
+	auto const &turnout{network.turnouts().begin()->second};
+	CHECK(turnout.type == "Rz 60E1-500-1:12");
+	CHECK(turnout.hand == -1);
+	test::layout_fixture::check_structure(network);
+	round_trip(migrated.project);
+}
+
+TEST_CASE("project migration: a switch record two types of the catalogue fit isn't taken for either of them, why kept with it") {
+	// two entries of the catalogue the record can't tell apart: the double switches of one geometry with their seconds staggered
+	// otherwise, say; the ordinary frog is taken over the movable nose, so two with the same frog
+	auto const &entries{switch_design::catalogue_entries()};
+	switch_design::design const *first{nullptr};
+	switch_design::design const *second{nullptr};
+	for (auto const &one : entries) {
+		for (auto const &other : entries) {
+			if (&one != &other && one.type == "Rpd" && other.type == one.type && one.rail == other.rail && one.movable == other.movable && std::abs(one.ratio - other.ratio) <= 0.01 &&
+			    std::abs(one.radius - other.radius) <= 0.5 && std::abs(one.a - other.a) <= 0.002 && first == nullptr) {
+				first = &one;
+				second = &other;
+			}
+		}
+	}
+	REQUIRE_MESSAGE(first != nullptr, "the catalogue has no two Rpd alike in what a record tells");
+	CAPTURE(first->name);
+	CAPTURE(second->name);
+	std::vector<std::string> const switches{std::format("switch z6 Rpd {} {:.3f} {:.3f} L {:.3f} {:.3f} 0.000 parts 1 z6 start 0.0000 0.0000 200.0000 dir 0.000000000 1.000000000 km - number - source designed",
+	                                                    first->rail, first->radius, first->ratio, first->a, first->b)};
+	auto const migrated{project::migrate({{"double.scn", {}, project::marked_lines(alignment_with(switches))}})};
+	CAPTURE(notes_of(migrated.notes));
+	CHECK(migrated.project.network.turnouts().empty());
+	auto const *kept{legacy_of(migrated.project, 'r')};
+	REQUIRE(kept != nullptr);
+	CAPTURE(kept->why);
+	CHECK(kept->why.find("z6: Rpd fits ") != std::string::npos);
+	CHECK(kept->lines.back() == switches.front());
 }

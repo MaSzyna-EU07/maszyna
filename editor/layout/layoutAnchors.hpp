@@ -92,9 +92,9 @@ struct placement
 };
 std::optional<placement> place(network const &Network, anchor const &Anchor);
 
-// the anchors following a change of the network from Before to After: an anchor whose line is there still keeps its chainage (on the
-// length the line has now); one whose line is gone (split, joined, taken by a turnout) is anchored again where it stood before, to the line
-// there now. The anchors whose objects move, with where to, in the order of the anchors; the anchors updated
+// the anchors following a change of the network from Before to After: an anchor whose line is there still keeps its chainage; one whose
+// line is gone (joined, taken by a turnout), or ends before it now (split, the head part keeping the id), is anchored again where it stood
+// before, to the line there now. The anchors whose objects move, with where to, in the order of the anchors; the anchors updated
 struct moved
 {
 	std::size_t anchor{0};
