@@ -50,7 +50,11 @@ struct model_question
 struct editor_model
 {
 	project::session session;
-	bool tried{false}; // the project opened for the scenery, or failed to
+	bool tried{false}; // the setting taken for the scenery opened, the project opened if it's on, or failed to
+	// the setting as it was when the scenery was opened, kept for the session: turned on later, an edit made the old way before was
+	// written back as the file had it; turned off before a save, the scenery was saved without its project. A change of it takes
+	// effect with the next scenery opened
+	bool on{false};
 	std::string error;
 	std::unordered_map<scene::basic_node const *, editor_mode::managed_track> tracks;
 	project::index_cache index;
@@ -75,6 +79,7 @@ struct editor_model
 		glm::dvec3 offset{0.0};
 	};
 	std::vector<written_track> written;
+	std::vector<std::string> made_errors; // of the generator, by the tracks of the last command
 	std::map<std::string, layout::network> marks; // the self-test's copies of the network, for expect modelsame
 	std::string shown; // the message as the user reads it, in the language of the editor
 	std::vector<std::string> shown_notices; // the notices so
