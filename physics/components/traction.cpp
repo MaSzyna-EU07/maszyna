@@ -1462,14 +1462,14 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 
 	if (TestFlag(Relays, relay_t::maincircuitground) && (EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselElectric) &&
 		    (protection.config.groundStart == start_t::manual || protection.config.groundStart == start_t::manualwithautofallback) && IsMainCtrlNoPowerPos() && ScndCtrlPos == 0 && DirActive != 0 &&
-		    !TestFlag(EngDmgFlag, 1))
+		    false == equipmentFaults.HasAll(EquipmentFault::differentialRelay))
 	{
 		// NOTE: true means the relay is operational
 		reset |= protection.ResetGround(lowvoltagepower);
 	}
 
 	if (TestFlag(Relays, relay_t::tractionnmotoroverload) && (EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselElectric) && IsMainCtrlNoPowerPos() && ScndCtrlPos == 0 && DirActive != 0 &&
-		    !TestFlag(EngDmgFlag, 1))
+		    false == equipmentFaults.HasAll(EquipmentFault::differentialRelay))
 	{
 		// NOTE: false means the relay is operational
 		// TODO: cleanup, flip the FuseFlag code to match other relays

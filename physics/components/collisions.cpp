@@ -782,7 +782,7 @@ void physics::Vehicle::rerail()
 void physics::Vehicle::repair_damage()
 {
 	DamageFlag = {};
-	EngDmgFlag = 0;
+	equipmentFaults = {};
 	WheelFlat = 0.0;
 	brakes.alarmChain = false;
 	// the crushed ends rebuilt

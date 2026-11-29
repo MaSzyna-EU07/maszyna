@@ -36,11 +36,11 @@ class PantographCircuit
 	double Voltage(VehicleEnd const End) const { return End == VehicleEnd::front ? frontVoltage : rearVoltage; }
 	double FrontVoltage() const { return frontVoltage; }
 	double RearVoltage() const { return rearVoltage; }
-	void SetFrontVoltage(double const Voltage) { frontVoltage = Voltage; }
-	void SetRearVoltage(double const Voltage) { rearVoltage = Voltage; }
+	void SetFrontVoltage(double const Value) { frontVoltage = Value; }
+	void SetRearVoltage(double const Value) { rearVoltage = Value; }
 	// the voltage supplied to the pantographs, from the overhead line the vehicle is under
 	double SupplyVoltage() const { return supplyVoltage; }
-	void SetSupplyVoltage(double const Voltage) { supplyVoltage = Voltage; }
+	void SetSupplyVoltage(double const Value) { supplyVoltage = Value; }
 
 	// the switch that lowers all of them
 	bool AllDown() const { return allDown; }
@@ -195,9 +195,9 @@ class PantographAir
 	}
 
 	// for the tests: the reservoirs at the given pressure, with the pressure switch primed or not
-	void SetForTest(double const Pressure, bool const PressureSwitchPrimed)
+	void SetForTest(double const Value, bool const PressureSwitchPrimed)
 	{
-		pressure = Pressure;
+		pressure = Value;
 		pressureSwitchActive = PressureSwitchPrimed;
 	}
 

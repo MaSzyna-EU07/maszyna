@@ -1300,3 +1300,47 @@ namespace simulation
 weights_table Weights;
 
 } // namespace simulation
+
+void physics::Vehicle::SetEquipmentFaults(EquipmentFaultSet const Faults)
+{
+	if (Faults.HasAll(EquipmentFault::differentialRelay)) // różnicówka nie robi nic
+	{
+		MainSwitch(false);
+		FuseOff();
+	}
+	// the faults of the control and of the camshaft hold the start, or the steps of the controller, by delays that never
+	// pass: the delays of the definition moved out of reach, and back when the fault clears
+	constexpr double faultoffset{100000001};
+	constexpr double faultthreshold{100000000};
+	if (Faults.HasAll(EquipmentFault::control)) // usterka sterowania
+	{
+		lineContactors.Open();
+		if (InitialCtrlDelay < faultthreshold)
+			InitialCtrlDelay += faultoffset;
+	}
+	else if (InitialCtrlDelay > faultthreshold)
+	{
+		InitialCtrlDelay -= faultoffset;
+	}
+	if (Faults.HasAll(EquipmentFault::converter) && converter.config.start != start_t::disabled) // blokada przetwornicy
+	{
+		converter.Overload();
+	}
+	air.compressor.SetFault(Faults.HasAll(EquipmentFault::compressor)); // blokada sprezarki
+	if (Faults.HasAll(EquipmentFault::camshaft)) // blokada wału
+	{
+		if (CtrlDelay < faultthreshold)
+			CtrlDelay += faultoffset;
+		if (CtrlDownDelay < faultthreshold)
+			CtrlDownDelay += faultoffset;
+	}
+	else
+	{
+		if (CtrlDelay > faultthreshold)
+			CtrlDelay -= faultoffset;
+		if (CtrlDownDelay > faultthreshold)
+			CtrlDownDelay -= faultoffset;
+	}
+	// hamowanie nagłe (emergencyBrake): nothing yet
+	equipmentFaults = Faults;
+}

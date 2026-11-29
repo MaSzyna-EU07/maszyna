@@ -962,7 +962,7 @@ class Vehicle
 	double ActFlowSpeed = 0.0; /*szybkosc stabilizatora*/
 
 	DamageSet DamageFlag; // the damage of the vehicle
-	int EngDmgFlag = 0; // kombinacja bitowa stalych usterek}
+	EquipmentFaultSet equipmentFaults; // the faults of the equipment set on the vehicle (SetEquipmentFaults())
 
 	// EndSignalsFlag: byte;  {ABu 060205: zmiany - koncowki: 1/16 - swiatla prz/tyl, 2/31 - blachy prz/tyl}
 	// HeadSignalsFlag: byte; {ABu 060205: zmiany - swiatla: 1/2/4 - przod, 16/32/63 - tyl}
@@ -1646,6 +1646,8 @@ class Vehicle
 	bool FuseOn(range_t const Notify = range_t::consist); // bezpiecznik nadamiary
 	bool FuseFlagCheck(void) const; // sprawdzanie flagi nadmiarowego
 	void FuseOff(void); // wylaczenie nadmiarowego
+	// the faults of the equipment the scenery or the network sets: each sets its fault, or clears it where it was set
+	void SetEquipmentFaults(EquipmentFaultSet Faults);
 	bool UniversalResetButton(int const Button, range_t const Notify = range_t::consist);
 	bool RelayReset(int const Relays, range_t const Notify = range_t::consist); // resets specified relays
 	// the drive of the kind of engine of the vehicle (physics/components/drive.h)

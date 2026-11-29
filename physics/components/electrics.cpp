@@ -518,7 +518,7 @@ void physics::Vehicle::ConverterCheck(double const Timestep)
 	supply.pantographPressureLock = pantographAir.IsPressureLockActive();
 	// HACK: allow carriages to operate converter without (missing) fuse prerequisite
 	supply.highVoltage = Power > 1.0 ? MainCircuitPowered() : GetTrainsetHighVoltage() > 0.0;
-	supply.damaged = TestFlag(EngDmgFlag, 4);
+	supply.damaged = equipmentFaults.HasAll(EquipmentFault::converter);
 	converter.Update(supply, Timestep);
 }
 
@@ -869,7 +869,7 @@ bool physics::Vehicle::MainSwitchCheck() const
 	       (HasCamshaft                       ? IsMainCtrlActualNoPowerPos() :
 	        lineBreaker.config.closesOnlyAtNoPower ? IsMainCtrlNoPowerPos() :
 	                                            true) &&
-	       false == DamageFlag.HasAll(VehicleDamage::derailed) && false == TestFlag(EngDmgFlag, 1) && false == EmergencyBrakeHoldsMainOff();
+	       false == DamageFlag.HasAll(VehicleDamage::derailed) && false == equipmentFaults.HasAll(EquipmentFault::differentialRelay) && false == EmergencyBrakeHoldsMainOff();
 }
 
 // *************************************************************************************************

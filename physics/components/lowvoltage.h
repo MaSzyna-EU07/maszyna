@@ -33,10 +33,10 @@ class LowVoltageSupply
 	Config config;
 
 	// the battery of the definition (LMaxVoltage), charged
-	void SetBattery(double const Voltage)
+	void SetBattery(double const Value)
 	{
-		batteryVoltage = Voltage;
-		config.nominalBatteryVoltage = static_cast<float>(Voltage);
+		batteryVoltage = Value;
+		config.nominalBatteryVoltage = static_cast<float>(Value);
 	}
 
 	bool IsBatteryOn() const { return batteryOn; }
@@ -85,9 +85,9 @@ class LowVoltageSupply
 	// the voltage of the battery circuit
 	double Voltage24v() const { return power24vVoltage; }
 	// the circuits in the step: the 24 V one from its voltage, the 110 V one as given
-	void SetSupply(double const Voltage24v, bool const Available110v)
+	void SetSupply(double const Volts24, bool const Available110v)
 	{
-		power24vVoltage = Voltage24v;
+		power24vVoltage = Volts24;
 		power24vAvailable = power24vVoltage > 0;
 		power110vAvailable = Available110v;
 	}

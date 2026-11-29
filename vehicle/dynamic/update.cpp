@@ -1110,63 +1110,9 @@ void TDynamicObject::RadioStop()
 //---------------------------------------------------------------------------
 void TDynamicObject::Damage(char flag)
 {
-	if (flag & 1)  //różnicówka nie robi nic
-	{
-		physics->MainSwitch(false);
-		physics->FuseOff();
-	}
-	else
-	{
-	}
-
-	if (flag & 2)  //usterka sterowania
-	{
-		physics->lineContactors.Open();
-		if (physics->InitialCtrlDelay<100000000)
-			physics->InitialCtrlDelay += 100000001;
-	}
-	else
-	{
-		if (physics->InitialCtrlDelay>100000000)
-			physics->InitialCtrlDelay -= 100000001;
-	}
-
-	if (flag & 4)  //blokada przetwornicy
-	{
-        if( physics->converter.config.start != start_t::disabled ) {
-            physics->converter.Overload();
-        }
-	}
-	else
-	{
-	}
-
-	physics->air.compressor.SetFault((flag & 8) != 0); //blokada sprezarki
-
-	if (flag & 16)  //blokada wału
-	{
-		if (physics->CtrlDelay<100000000)
-			physics->CtrlDelay += 100000001;
-		if (physics->CtrlDownDelay<100000000)
-			physics->CtrlDownDelay += 100000001;
-	}
-	else
-	{
-		if (physics->CtrlDelay>100000000)
-			physics->CtrlDelay -= 100000001;
-		if (physics->CtrlDownDelay>100000000)
-			physics->CtrlDownDelay -= 100000001;
-	}
-
-	if (flag & 32)  //hamowanie nagŁe
-	{
-	}
-	else
-	{
-	}
-
-	physics->EngDmgFlag = flag;
-};
+	// the number of the message, as a char (sign extended as the number was)
+	physics->SetEquipmentFaults(EquipmentFaultSet::FromBits(flag));
+}
 
 void TDynamicObject::OverheadTrack(float o)
 { // ewentualne wymuszanie jazdy

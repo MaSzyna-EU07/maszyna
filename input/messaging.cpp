@@ -188,7 +188,7 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
                     d->Damage( pRozkaz->cString[ 0 ] );
                     d = d->Prev(); // w drugą stronę też
                 }
-                WyslijUszkodzenia( lookup->asName, static_cast<char>(lookup->physics->EngDmgFlag) ); // zwrot informacji o pojeździe
+                WyslijUszkodzenia( lookup->asName, static_cast<char>(lookup->physics->equipmentFaults.Bits()) ); // zwrot informacji o pojeździe
             }
 			break;
         default:

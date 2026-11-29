@@ -33,7 +33,7 @@ class TrainPipe
 	// the pressure in the pipe [bar], as it was last taken from its reservoir
 	double const &Pressure() const { return pressure; }
 	// the pressure taken from the reservoir of the pipe, after the flows of a step
-	void SetPressure(double const Pressure) { pressure = Pressure; }
+	void SetPressure(double const Value) { pressure = Value; }
 
 	// the pipe stepped, its exchange of air through the hoses is yet to come (UpdatePipeCouplers())
 	bool CouplersPending() const { return couplersPending; }
@@ -316,7 +316,7 @@ class AirSupply
 	}
 
 	// for the tests: the pressure in the reservoir as given, whatever its air
-	void SetPressureForTest(double const Pressure) { mainReservoirPressure = Pressure; }
+	void SetPressureForTest(double const Value) { mainReservoirPressure = Value; }
 
   private:
 	double mainReservoirPressure{0.0};
