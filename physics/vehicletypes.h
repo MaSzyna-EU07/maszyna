@@ -812,6 +812,12 @@ struct neighbour_data
 	TDynamicObject *vehicle{nullptr}; // detected obstacle
 	int vehicle_end{-1}; // facing end of the obstacle
 	float distance{10000.f}; // distance to the obstacle // NOTE: legacy value. TBD, TODO: use standard -1 instead?
+	// physics.derailment new, either vehicle off the track: the distance is between the ends where they are, and it
+	// changes with the moves of the vehicles (along their own axes, as V() and MoveLength() go) by these shares of them,
+	// rather than as along a track. see physics::Vehicle::coupler_gap_change()
+	bool off_track{false};
+	double own_share{0.0};
+	double other_share{0.0};
 
 	// the facing end of the obstacle there is
 	VehicleEnd FacingEnd() const

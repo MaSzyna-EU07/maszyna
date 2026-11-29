@@ -326,6 +326,9 @@ void pair::find_neighbours() {
 		                                        otherPhysics.Couplers[other.end].adapter_length);
 		physics.Neighbours[Opposite(self.end)] = neighbour_data();
 	}
+	if (neighbours_found) {
+		neighbours_found();
+	}
 }
 
 void pair::step(track const &Track, double Dt) {

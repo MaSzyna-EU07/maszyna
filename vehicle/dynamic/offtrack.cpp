@@ -181,7 +181,25 @@ std::string_view side_name( int const Side ) {
     return Side < 0 ? "right" : "none";
 }
 
+// the level unit vector the vehicle moves along with a positive V, its front
+glm::dvec3 level_front_of( TDynamicObject const &Vehicle ) {
+    glm::dvec3 const front { Vehicle.VectorFront().x, 0.0, Vehicle.VectorFront().z };
+    auto const length { glm::length( front ) };
+    return length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
+}
+
 } // namespace
+
+void vehicle_dynamic::measure_off_track( neighbour_data &Neighbour, TDynamicObject const &Self, VehicleEnd const End ) {
+    auto const &other { *Neighbour.vehicle };
+    auto const meeting { derail_motion::meet( end_point_of( Self, End ), end_point_of( other, Neighbour.FacingEnd() ) ) };
+    // pressed into each other the buffers give along the bisector of the bend, apart the coupling between the beams
+    auto const direction { meeting.gap < 0.0 ? meeting.push : meeting.pull };
+    Neighbour.distance = static_cast<float>( meeting.gap );
+    Neighbour.off_track = true;
+    Neighbour.own_share = -glm::dot( direction, level_front_of( Self ) );
+    Neighbour.other_share = glm::dot( direction, level_front_of( other ) );
+}
 
 double TDynamicObject::off_track_gap( VehicleEnd const End ) const {
 
@@ -417,7 +435,7 @@ void TDynamicObject::move_off_track( double const Distance ) {
         crop_off_track_terrain();
     }
 
-    pull_neighbours( Distance );
+    pull_neighbours( time );
 
     // what it cost: a frame of the vehicle off the track should take well under a millisecond
     auto const took { vehicle_dynamic::seconds_since( started ) };
@@ -443,7 +461,7 @@ void TDynamicObject::place_off_track() {
     m_offtrackplaced = true;
 }
 
-void TDynamicObject::pull_neighbours( double const Distance ) {
+void TDynamicObject::pull_neighbours( double const Time ) {
 
     for (auto const end : VehicleEnds) {
         auto const &coupler { physics->Couplers[ end ] };
@@ -469,7 +487,10 @@ void TDynamicObject::pull_neighbours( double const Distance ) {
         auto const magnitude { glm::length( glm::dvec3 { force.x, 0.0, force.z } ) };
         auto const mass { other.TotalMass() - other.Mred() };
         auto const ratio { derail_motion::pull_ratio( magnitude, angle, mass, other.NAxles() ) };
-        if( false == m_pulledoff[ end ].update( ratio >= derailment::climbing_limit, Distance ) ) {
+        // the flange climbs the rail over the distance the wheels of the vehicle pulled run along it, whatever this one
+        // does: lying at rest beside the track, it went on pulling the vehicle running past it, which then never got
+        // the distance the climb takes
+        if( false == m_pulledoff[ end ].update( ratio >= derailment::climbing_limit, std::abs( other.V() ) * Time ) ) {
             continue;
         }
         // the way the force across it goes: towards this one pulled, away from it pushed

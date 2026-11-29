@@ -576,6 +576,12 @@ TController::adjust_desired_speed_for_final_approach( double const Vel ) {
         AccDesired = std::min( 0.0, AccPreferred );
         VelDesired = min_speed( VelDesired, uphill_coasting_speed( ActualProximityDist - stopping_margin(), fAccGravity ) );
     }
+    if( ( BrakeSystem == TBrakeSystem::Pneumatic )
+     && ( braking_curve::stops_where_it_is( Vel, ActualProximityDist - stopping_margin(), fAccGravity ) ) ) {
+        // down a gradient at walking pace in the last metres before the point it aims at, or past it: it stops here,
+        // rather than lets off the brake to creep on, which lets the gradient take it again
+        VelDesired = 0.0;
+    }
 }
 
 void
