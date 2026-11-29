@@ -64,7 +64,9 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
 
     Input.getTokens( 1, true, "\n\r\t ,;" );
     if( Input.peek() == "{" ) {
-        // block type config
+        // block type config. a definition read again (a key given twice in the .mmd, the last one wins) starts without the
+        // inside variant of the one before: its own inside: block, if it has one, is the only variant
+        m_variants.clear();
         while( true == deserialize_mapping( Input, Chunkrange ) ) {
             // all work done by while()
         }
