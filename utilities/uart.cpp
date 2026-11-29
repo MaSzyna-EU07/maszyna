@@ -9,6 +9,7 @@
 #include "utilities/utilities.h"
 #include "simulation/simulationtime.h"
 #include "application/application.h"
+#include "physics/vehicle.h"
 
 const char* const uart_baudrates_list[] = {
     "300",
@@ -451,7 +452,7 @@ void uart_input::poll()
 					GLFW_PRESS,
 					// TODO: pass correct entity id once the missing systems are in place
 					0);
-				simulation::Train->Occupied()->eimic_analog = desiredpercent;
+				simulation::Train->Occupied()->SetEimicAnalog(desiredpercent);
 			}
         }
         if( true == conf.scndenable ) {
