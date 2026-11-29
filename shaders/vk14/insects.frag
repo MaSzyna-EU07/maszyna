@@ -2,7 +2,8 @@
 #define STAGE_FRAGMENT 1
 #include "common.glsl"
 // butterflies and flies over the grass (insects.vert): the wings from the atlas fx/butterflies (rgb, a magenta background keyed
-// out), the flies drawn here, lit like the rest of the scene
+// out), the flies drawn here; and the moths at the lamps (moths.vert), the texture of their material at the same unit. lit like
+// the rest of the scene
 
 layout(location = 0) in vec3 f_normal;
 layout(location = 2) in vec2 f_coord;
@@ -31,7 +32,14 @@ const vec3 KEY = vec3(1.0, 0.0, 1.0);
 void main()
 {
 	vec3 albedo;
-	if (f_insect.x < 0.5)
+	float specular = 0.15;
+	if (f_insect.x > 1.5)
+	{
+		// a moth (moths.vert): the diffuse texture of animals/cmy, as its material has it, no gloss (Specular: 0 0 0)
+		albedo = texture(butterflies, f_coord).rgb;
+		specular = 0.0;
+	}
+	else if (f_insect.x < 0.5)
 	{
 		// a wing of a butterfly: its picture, the magenta around it left out; along the edges the picture is a blend with the
 		// magenta (the filtering), taken out of the colour
@@ -57,7 +65,7 @@ void main()
 	vec3 fragnormal = normalize(f_normal);
 	glossiness = phong_glossiness(12.0);
 	metalic = 0.0;
-	vec3 fragcolor = apply_lights(ambient, fragnormal, albedo, 0.0, 0.15, shadow_tone);
+	vec3 fragcolor = apply_lights(ambient, fragnormal, albedo, 0.0, specular, shadow_tone);
 
 	vec4 color = vec4(apply_fog(fragcolor), 1.0);
 	if (POSTFX_ENABLED)

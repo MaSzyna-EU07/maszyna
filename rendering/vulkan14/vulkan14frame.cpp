@@ -1902,6 +1902,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		ctx.passes.begin_pass("grass");
 		render_grass(future);
 		render_insect_places(future);
+		render_moths(future);
 	}
 
 	// ...translucent parts
@@ -3308,6 +3309,125 @@ void vulkan14_renderer::render_insect_places(glm::mat4 const &Future)
 			++draw.draws;
 			m_renderpass.draw_stats.triangles += place.butterflies * 4 + place.flies * 2;
 		}
+	}
+	// the textures of the next material go in place of these
+	draw.textures_dirty = true;
+	draw.cullface = cullface;
+	apply_draw_state();
+}
+
+// the swarms of moths at the lit lamps (gfx::moths, opengl46_renderer::Render_moths()): a draw of the mesh of animals/cmy (480
+// vertices made of their numbers, moths.vert) for each swarm, the textures of the material pushed: the animation at units 1 .. 3,
+// the picture at unit 4 (insects.frag)
+void vulkan14_renderer::render_moths(glm::mat4 const &Future)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &draw{*m_draw};
+	auto const &swarms{gfx::Moths.swarms()};
+	if (swarms.empty() || (false == bool(ctx.textures)))
+	{
+		return;
+	}
+	if ((scene.moths_program == nullptr) && (false == scene.moths_tried))
+	{
+		scene.moths_tried = true;
+		try
+		{
+			auto program{std::make_shared<vk14::scene_program>()};
+			program->vertex = ctx.shaders.get("moths.vert");
+			program->fragment = ctx.shaders.get("insects.frag");
+			program->fragment_name = "insects.frag";
+			program->vertex_name = "moths.vert";
+			program->vertices = vk14::vertex_kind::none;
+			program->name = "moths.vert + insects.frag";
+			scene.moths_program = program;
+		}
+		catch (gfx::shader_exception const &e)
+		{
+			ErrorLog("can't use the shader of the moths: " + std::string(e.what()));
+		}
+	}
+	if (scene.moths_program == nullptr)
+	{
+		return;
+	}
+	if (false == m_mothstried)
+	{
+		m_mothstried = true;
+		m_mothmaterial = Fetch_Material("animals/cmy");
+	}
+	IMaterial const *material{(m_mothmaterial != null_handle) ? GfxRenderer->Material(m_mothmaterial) : nullptr};
+	if (material == nullptr)
+	{
+		return;
+	}
+	// the textures of the material: all of them made, or no swarm yet
+	std::array<VkDescriptorImageInfo, gl::MAX_TEXTURES> descriptors;
+	for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
+	{
+		descriptors[unit] = VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	}
+	for (auto slot = 0; slot < 4; ++slot)
+	{
+		auto const handle{material->GetTexture(slot)};
+		if (handle == null_handle)
+		{
+			return;
+		}
+		auto &source{used_texture(handle)};
+		if (false == texture_ready(source))
+		{
+			return;
+		}
+		auto const *entry{ctx.images.find(source.get_id())};
+		if (entry == nullptr)
+		{
+			return;
+		}
+		// the picture (slot 0) at unit 4, the animation at its own units
+		descriptors[(slot == 0) ? 4 : slot] = VkDescriptorImageInfo{entry->sampler, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	}
+	// as a model of the material (Diffuse 255, Specular 0)
+	model_ubs.future = Future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 0.f, 0.f, 1.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	if (false == bind_scene_pipeline(*scene.moths_program, *draw.targets, vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
+	{
+		return;
+	}
+	// the wings are two-sided by their faces, as the model has them
+	auto const cullface{draw.cullface};
+	draw.cullface = true;
+	apply_draw_state();
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	auto const camera{m_renderpass.pass_camera.position()};
+	for (auto const &swarm : swarms)
+	{
+		model_ubs.set_modelview(glm::translate(view, glm::vec3{swarm.position - camera}));
+		auto const block{push_draw_block()};
+		if (block == ~0u)
+		{
+			break;
+		}
+		if (draw.set_dirty)
+		{
+			bind_pass_set();
+		}
+		scene.material_set.push(draw.commands, scene.scene_layout, descriptors.data());
+		vk14::draw_constants constants;
+		constants.draw = block;
+		constants.flags = swarm.seed;
+		constants.pad0 = 0;
+		constants.pad1 = 0;
+		push_constants(&constants);
+		draw.commands->draw(480, 1, 0, 0);
+		++draw.draws;
+		m_renderpass.draw_stats.triangles += 160;
 	}
 	// the textures of the next material go in place of these
 	draw.textures_dirty = true;

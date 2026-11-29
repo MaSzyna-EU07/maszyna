@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/freecameramotion.h"
 #include "rendering/common/screenreflections.h"
 #include "rendering/common/fieldinsects.h"
+#include "rendering/common/moths.h"
 #include "rendering/particles.h"
 #include "model/material.h"
 #include "vehicle/Camera.h"
@@ -521,6 +522,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void render_insects(gfx::field_insects const &Insects);
 	// the butterflies and the flies at the places of the classic terrain near the camera (gfx::insect_places)
 	void render_insect_places(glm::mat4 const &Future);
+	// the swarms of moths at the lit lamps (gfx::moths), of the mesh and the animation of the model animals/cmy
+	void render_moths(glm::mat4 const &Future);
 	// the program of the insects and the atlas of the butterflies, made or looked for the first time
 	bool insects_ready(VkDescriptorImageInfo &Atlas, bool &AtlasReady);
 	// a pass of the post-processing: the fragment shader drawn over the whole of the target, reading the images (Pass: a pass of
@@ -629,6 +632,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	texture_handle m_butterflies{null_handle};
 	bool m_butterfliestried{false};
 	gfx::insect_places m_insectplaces; // the places of the insects on the classic terrain (render_insect_places())
+	material_handle m_mothmaterial{null_handle}; // animals/cmy: the mesh of a swarm of moths animated by its textures (render_moths())
+	bool m_mothstried{false};
 	texture_handle m_headlightstexture{-1};
 	texture_handle m_precipitationtexture{-1};
 	float m_precipitationovercast{-1.f};

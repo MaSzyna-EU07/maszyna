@@ -95,6 +95,28 @@ bool opengl46_grass::init_insects()
 	return true;
 }
 
+bool opengl46_grass::init_moths()
+{
+	if (m_mothstate != 0)
+		return m_mothstate > 0;
+	m_mothstate = -1;
+	try
+	{
+		gl::shader const vertex("moths.vert");
+		gl::shader const fragment("insects.frag");
+		m_mothprogram = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
+	}
+	catch (gl::shader_exception const &e)
+	{
+		ErrorLog("can't use the shader of the moths: " + std::string(e.what()));
+		return false;
+	}
+	if (m_vao == nullptr)
+		m_vao = std::make_unique<gl::vao>();
+	m_mothstate = 1;
+	return true;
+}
+
 void opengl46_grass::gpu_release(std::uint64_t const Id)
 {
 	auto const lookup{m_textures.find(Id)};
@@ -256,6 +278,28 @@ std::size_t opengl46_grass::render_insect_places(glm::mat4 const &View, std::fun
 		triangles += static_cast<std::size_t>(place.butterflies) * 4 + static_cast<std::size_t>(place.flies) * 2;
 	}
 	::glEnable(GL_CULL_FACE);
+	gl::vao::unbind();
+	return triangles;
+}
+
+std::size_t opengl46_grass::render_moths(glm::mat4 const &View, glm::dvec3 const &Camera, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::moths::drawn> const &Swarms)
+{
+	if (Swarms.empty() || (false == init_moths()))
+		return 0;
+	GLint constexpr seed{0};
+	GLsizei constexpr vertices{480}; // the mesh of animals/cmy (moths.vert)
+	m_mothprogram->bind();
+	m_vao->bind();
+	// the wings are two-sided by their faces, as the model has them
+	::glEnable(GL_CULL_FACE);
+	std::size_t triangles{0};
+	for (auto const &swarm : Swarms)
+	{
+		Modelview(glm::translate(View, glm::vec3{swarm.position - Camera}));
+		::glUniform1ui(seed, swarm.seed);
+		::glDrawArrays(GL_TRIANGLES, 0, vertices);
+		triangles += vertices / 3;
+	}
 	gl::vao::unbind();
 	return triangles;
 }

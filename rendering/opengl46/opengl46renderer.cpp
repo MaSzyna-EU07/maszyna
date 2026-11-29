@@ -2100,6 +2100,8 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			Render_grass(future);
 			gpupart("insects");
 			Render_insect_places(future);
+			gpupart("moths");
+			Render_moths(future);
 		}
 
         Render_vr_models();
@@ -5578,6 +5580,47 @@ void opengl46_renderer::Render_grass(glm::mat4 const &Future)
 			m_textures.bind(4, m_butterflies);
 		m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.render_insects(view, modelview, insects, atlas));
 	}
+}
+
+// the swarms of moths at the lit lamps (gfx::moths), drawn of the mesh and the animation of the model animals/cmy
+void opengl46_renderer::Render_moths(glm::mat4 const &Future)
+{
+	auto const &swarms{gfx::Moths.swarms()};
+	if (swarms.empty())
+		return;
+	if (false == m_mothstried)
+	{
+		m_mothstried = true;
+		m_mothmaterial = Fetch_Material("animals/cmy");
+	}
+	IMaterial const *material{(m_mothmaterial != null_handle) ? GfxRenderer->Material(m_mothmaterial) : nullptr};
+	if (material == nullptr)
+		return;
+	for (auto unit = 0; unit < 4; ++unit)
+	{
+		if (material->GetTexture(unit) == null_handle)
+			return;
+	}
+	glDebug("render moths");
+	// as a model of the material (Diffuse 255, Specular 0)
+	model_ubs.future = Future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 0.f, 0.f, 1.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	// the animation at units 1 .. 3 (moths.vert), the picture at unit 4 (insects.frag)
+	for (auto unit = 1; unit < 4; ++unit)
+		m_textures.bind(unit, material->GetTexture(unit));
+	m_textures.bind(4, material->GetTexture(0));
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.render_moths(view, m_renderpass.pass_camera.position(),
+	                                                                            [this](glm::mat4 const &Modelview) {
+		                                                                            model_ubs.set_modelview(Modelview);
+		                                                                            model_ubo->update(model_ubs);
+	                                                                            },
+	                                                                            swarms));
 }
 
 // the butterflies and the flies at the places of the classic terrain painted with grass or water near the camera
