@@ -39,3 +39,4 @@
 [submodule "ref/meshoptimizer"]
 	path = ref/meshoptimizer
 	url = https://github.com/zeux/meshoptimizer.git
+	shallow = true

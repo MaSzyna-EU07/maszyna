@@ -103,6 +103,9 @@ public:
 				// bit 13: =1 wystarczy przesunięcie zamiast mnożenia macierzy (trzy jedynki)
 				// bit 14: =1 wymagane przechowanie macierzy (animacje)
 				// bit 15: =1 wymagane przechowanie macierzy (transform niejedynkowy)
+	// the pass bits (0x30) weren't in the file but guessed on load from the material (BinInit); a converter keeps them out,
+	// so the guess is made again with the real material where the model is drawn
+	bool m_passguessed{false};
 	union
 	{ // transform, nie każdy submodel musi mieć
 		float4x4 *fMatrix = nullptr; // pojedyncza precyzja wystarcza
