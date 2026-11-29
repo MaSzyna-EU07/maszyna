@@ -1749,7 +1749,8 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 					m_glasswet += (1.0 - m_glasswet) * (1.0 - std::exp(-fill_rate * dt * meet));
 				else
 					m_glasswet = 0.0;
-				scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), 0.f};
+				// w: the cells of the rain worked out in this frame (set again once they are, below), the glasses read them only then
+				scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), m_windscreenwater.rain_cells_valid() ? 1.f : 0.f};
 			}
 			if (owner != nullptr)
 			{
@@ -1815,6 +1816,13 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			// (the drops a cell may hold: as many as the glass is wet)
 			// (none for a cab without a glass of the rain)
 			m_windscreenwater.update_rain_cells(scene_ubs.time, ((scene_ubs.rain_state.y > 0.001f) && m_windscreenwater.wants_rain_cells()) ? std::min(scene_ubs.rain_state.y + 0.01f, 1.f) : 0.f);
+			// whether the glasses read the cells: as they are now
+			auto const cellsvalid{m_windscreenwater.rain_cells_valid() ? 1.f : 0.f};
+			if (scene_ubs.rain_state.w != cellsvalid)
+			{
+				scene_ubs.rain_state.w = cellsvalid;
+				scene_ubo->update(scene_ubs);
+			}
 		}
 		m_windscreenwater.bind();
 
@@ -1887,15 +1895,16 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		auto const freecameramovement{(vp.main && (Global.pCamera.m_owner == nullptr)) ? m_freecamera.next_frame(Global.pCamera.Pos) : glm::vec3{0.f}};
 		// the motion is blurred only when something in the view moves: the vehicle of the camera, the camera with no vehicle of its
 		// own, or a vehicle drawn in the last frame (a vehicle setting off is blurred from its second frame, when its velocity is
-		// still far below a pixel). the pass itself runs in every frame: the windscreens (mat_rain_windscreen, mat_bugs_windscreen)
-		// ask it in the velocity target for the picture in their drops and the haze, also standing still, with the motion blur off
-		// and with any anti-aliasing (the motion is then blurred by 0)
+		// still far below a pixel). the pass itself runs also when a glass in the view may ask it in the velocity target for the
+		// picture in its drops and its haze (mat_rain_windscreen, mat_bugs_windscreen, mat_snow_windscreen), standing still, with the
+		// motion blur off and with any anti-aliasing: the motion is then blurred by 0. with neither the velocities aren't drawn
+		// (but for the taa), the pass is left out
 		auto const moving{
 		    Global.gfx_postfx_motionblur_enabled
 		    && (m_vehiclesmoved
 		        || (freecameramovement != glm::vec3{0.f})
 		        || ((Global.pCamera.m_owner != nullptr) && (Global.pCamera.m_owner->get_future_movement() != glm::dvec3{0.0})))};
-		auto const motionblur{Global.gfx_motion_vectors() && (vp.main_texv != nullptr)};
+		auto const motionblur{Global.gfx_motion_vectors() && (vp.main_texv != nullptr) && (moving || m_windscreenwater.wants_glass_requests())};
 
 		if (!Global.gfx_skippipeline)
 		{

@@ -488,8 +488,10 @@ struct global_settings {
     bool gfx_bufferstreaming = true;
     bool gfx_postfx_motionblur_enabled = true;
     // the colour pass writes the velocities of the pixels: for the motion blur, the temporal anti-aliasing or dlss
-    // the velocity target is always drawn: the windscreens (mat_rain_windscreen, mat_bugs_windscreen) send the post-processing their
-    // drops and haze through it, whatever the motion blur and the anti-aliasing (not without the pipeline: no post-processing there)
+    // the velocity target is there also without them: the windscreens (mat_rain_windscreen, mat_bugs_windscreen, mat_snow_windscreen)
+    // send the post-processing their drops and haze through it (not without the pipeline: no post-processing there). the renderers
+    // draw it and run the pass of the motion blur only in the frames which need it: with something moving and the motion blur on,
+    // with the anti-aliasing which takes it, or with a glass of the kind in the view (windscreen_water::wants_glass_requests())
     bool gfx_motion_vectors() const { return ( false == gfx_skippipeline ) || gfx_postfx_motionblur_enabled; }
     float gfx_postfx_motionblur_shutter = 0.01f;
     GLenum gfx_postfx_motionblur_format = GL_RG16F;

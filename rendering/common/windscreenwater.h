@@ -66,6 +66,10 @@ class windscreen_water
 	// whether the glasses need the cells of the rain worked out: the cab of the train has a glass with drops, not of the snow (or
 	// the simulation isn't used, the cab not looked at)
 	bool wants_rain_cells();
+	// whether a glass in the view may ask the post-processing for its drops and haze in the velocity target (mat_rain_windscreen,
+	// mat_bugs_windscreen, mat_snow_windscreen): the cab seen from inside has such a glass, or the view is not from the cab
+	// (the glasses of any vehicle may be seen then), or the cab isn't looked at
+	bool wants_glass_requests();
 	// the materials let go of their slots, the glasses forgotten (the storage stays as it is, unused)
 	void release();
 	std::string info() const;

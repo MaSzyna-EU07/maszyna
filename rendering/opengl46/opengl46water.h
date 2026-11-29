@@ -25,11 +25,18 @@ class opengl46_windscreen_water : public gfx::windscreen_water
 	opengl46_windscreen_water() = default;
 	~opengl46_windscreen_water() override = default;
 
-	// the storage bound to its point for the glasses drawn next (the bindings are kept by every context of its own)
-	void bind() const;
+	// the storage bound to its point for the glasses drawn next (the bindings are kept by every context of its own). the cells
+	// of the rain are always there and bound, made at the first call
+	void bind();
 	// the drops and the rivulets of the cells of the glasses with rain (mat_rain_windscreen, rain_cells.comp) worked out for the
 	// time of the frame (scene_ubs.time), once a frame before the passes; nothing while it doesn't rain
 	void update_rain_cells(float Time, float Rain);
+	// whether the cells were worked out in this frame (the last update_rain_cells()): only then the glasses read them
+	// (scene_ubs.rain_state.w)
+	bool rain_cells_valid() const
+	{
+		return m_raincellsvalid;
+	}
 	// the next of the programs of the simulation compiled ahead of its first step (a few seconds each where the driver has none
 	// of them kept, at the first start of a new version), so the loading screen stays while they're made. false once all are
 	bool prepare_next();
@@ -65,8 +72,11 @@ class opengl46_windscreen_water : public gfx::windscreen_water
 	std::unique_ptr<gl::program> m_raincellprogram;
 	std::unique_ptr<gl::ssbo> m_raincells;
 	bool m_raincelltried{false};
+	bool m_raincellsvalid{false}; // the cells worked out in this frame
 	bool m_nosnow{false}; // a pass of the snow didn't compile: the snow is left out
 
 	bool make_program(std::size_t Index);
 	void make_rain_cells_program();
+	// the storage of the cells made, once, cleared
+	void make_rain_cells_storage();
 };

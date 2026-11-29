@@ -716,7 +716,9 @@ void main()
     vec2  sCell = floor(sUVl / vec2(sCW, sCH));
     bool  sweepOn = streak_sweep > 0.0 && streak_density > 0.0 && (wind_streaks > 0.0 || wsWindShare < 1.0) && (WS_PROFILE != 2);
 
-    if ((rain_state.y > 0.001) && (WS_PROFILE != 5))
+    // the cells (rain_cells) are read only when worked out in this frame (rain_state.w): before the first rain, or without their
+    // storage, there is nothing in them
+    if ((rain_state.y > 0.001) && (rain_state.w > 0.5) && (WS_PROFILE != 5))
     {
         // ===================================================================
         // 1. drops from the atlas: this cell and its 8 neighbours

@@ -393,7 +393,7 @@ bool make_targets(vk14::allocator &Memory, vk14::deletion_queue &Deletions, std:
 	{
 		ok = ok && make(Targets.motion_image, velocity, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "scene velocity");
 	}
-	// the pass of the motion blur runs in every frame: the windscreens ask it for their drops and haze (see render_post())
+	// the pass of the motion blur runs also without the motion blur: the windscreens ask it for their drops and haze (see render_post())
 	if (motion)
 	{
 		ok = ok && make(Targets.blurred, hdr, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "motion blurred", outputextent);
@@ -1622,7 +1622,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 				m_glasswet += (1.0 - m_glasswet) * (1.0 - std::exp(-fill_rate * dt * meet));
 			else
 				m_glasswet = 0.0;
-			scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), 0.f};
+			// w: the cells of the rain worked out in this frame (render_scene(), before the viewports), the glasses read them only then
+			scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), scene.water.rain_cells_valid() ? 1.f : 0.f};
 		}
 		if (owner != nullptr)
 		{
@@ -1733,7 +1734,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	if (vp.main && (Global.pCamera.m_owner != nullptr))
 		m_freecamera.reset();
 	auto const freecameramovement{(vp.main && (Global.pCamera.m_owner == nullptr)) ? m_freecamera.next_frame(Global.pCamera.Pos) : glm::vec3{0.f}};
-	// the motion blurred only when something in the view moves (see opengl46_renderer::Render_pass()); the pass runs anyway
+	// the motion blurred only when something in the view moves (see opengl46_renderer::Render_pass()); the pass runs also for the
+	// glasses which ask it (render_post())
 	auto const motionblur{Global.gfx_postfx_motionblur_enabled && targets.motion &&
 	                      (m_vehiclesmoved || (freecameramovement != glm::vec3{0.f}) ||
 	                       ((Global.pCamera.m_owner != nullptr) && (Global.pCamera.m_owner->get_future_movement() != glm::dvec3{0.0})))};
@@ -3872,10 +3874,10 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 		store_ssr_history(Index, *hdr);
 	}
 	m_ssrframe = false;
-	// the pass of the motion blur in every frame: the windscreens (mat_rain_windscreen, mat_bugs_windscreen) ask it in the velocity
-	// target for the picture in their drops and the haze, also standing still, with the motion blur off and with any anti-aliasing.
-	// the motion is blurred only with Motionblur (by 0 otherwise)
-	if (targets.blurred && targets.motion_image)
+	// the pass of the motion blur: with Motionblur, and also when a glass in the view may ask it in the velocity target for the
+	// picture in its drops and its haze (mat_rain_windscreen, mat_bugs_windscreen, mat_snow_windscreen), standing still, with the
+	// motion blur off and with any anti-aliasing. the motion is blurred only with Motionblur (by 0 otherwise)
+	if (targets.blurred && targets.motion_image && (Motionblur || ctx.scene.water.wants_glass_requests()))
 	{
 		vk14::draw_constants constants;
 		constants.data[0].x = Motionblur ? m_framerate / (1.0 / Global.gfx_postfx_motionblur_shutter) : 0.0;

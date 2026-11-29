@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
 #include "physics/vehicle.h"
@@ -374,6 +375,17 @@ bool windscreen_water::wants_rain_cells()
 		auto const *opengl{m_host.material(Material)};
 		return (opengl != nullptr) && (opengl->shader != nullptr) && (opengl->shader->texture_conf.count("raindropsatlas") > 0) &&
 		       (opengl->shader->param_conf.count("snow_slot") == 0);
+	});
+}
+
+bool windscreen_water::wants_glass_requests()
+{
+	if ((m_state <= 0) || (false == bool(m_host.material)) || FreeFlyModeFlag || (false == Global.render_cab) || (simulation::Train == nullptr))
+		return true;
+	// the glasses of the rain, of the insects and of the snow all have the atlas of the drops
+	return std::ranges::any_of(m_cabmaterials, [this](material_handle const Material) {
+		auto const *opengl{m_host.material(Material)};
+		return (opengl != nullptr) && (opengl->shader != nullptr) && (opengl->shader->texture_conf.count("raindropsatlas") > 0);
 	});
 }
 

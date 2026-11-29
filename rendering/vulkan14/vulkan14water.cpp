@@ -95,6 +95,7 @@ void windscreen_water::destroy()
 	m_raincellkernel.destroy(m_device);
 	m_raincelltried = false;
 	m_raincellsfull = false;
+	m_raincellsvalid = false;
 	m_raincells.reset();
 	m_storage.reset();
 	m_device = VK_NULL_HANDLE;
@@ -209,6 +210,7 @@ void windscreen_water::gpu_setup(std::size_t const Slot, std::vector<glm::vec4> 
 
 void windscreen_water::update_rain_cells(float const Time, float const Rain)
 {
+	m_raincellsvalid = false;
 	if ((m_device == VK_NULL_HANDLE) || (false == bool(m_raincells)) || (false == m_raincellsfull) || (Rain <= 0.f) || (false == bool(m_host.commands)))
 	{
 		return;
@@ -254,6 +256,7 @@ void windscreen_water::update_rain_cells(float const Time, float const Rain)
 	compute_barrier(commands);
 	m_raincellkernel.dispatch(commands, descriptors, constants{Time, Rain, 1, 0.f}, groups(gl::RAIN_CELLS_COUNT - gl::RAIN_MASK_BASE));
 	compute_barrier(commands);
+	m_raincellsvalid = true;
 }
 
 ring_slice windscreen_water::block(gl::water_ubs const &Block)

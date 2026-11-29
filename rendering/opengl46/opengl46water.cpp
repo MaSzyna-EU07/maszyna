@@ -73,7 +73,7 @@ bool opengl46_windscreen_water::make_program(std::size_t const Index)
 	}
 }
 
-// the program of the cells of the rain (rain_cells.comp) made, once; its storage waits for the first rain (update_rain_cells())
+// the program of the cells of the rain (rain_cells.comp) made, once; its storage is made with the first bind()
 void opengl46_windscreen_water::make_rain_cells_program()
 {
 	if (m_raincelltried)
@@ -129,24 +129,32 @@ bool opengl46_windscreen_water::gpu_init()
 	return true;
 }
 
-void opengl46_windscreen_water::bind() const
+void opengl46_windscreen_water::make_rain_cells_storage()
+{
+	if (m_raincells)
+		return;
+	m_raincells = std::make_unique<gl::ssbo>(static_cast<GLsizeiptr>(gl::RAIN_CELLS_COUNT * 16), gl::RAIN_CELLS_SSBO_BINDING);
+	::glClearNamedBufferData(*m_raincells, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+}
+
+void opengl46_windscreen_water::bind()
 {
 	if (m_storage)
 		m_storage->bind_base();
-	if (m_raincells)
-		m_raincells->bind_base();
+	// the glasses of the rain always find the cells at their point (they read them only when worked out in the frame)
+	make_rain_cells_storage();
+	m_raincells->bind_base();
 }
 
 void opengl46_windscreen_water::update_rain_cells(float const Time, float const Rain)
 {
+	m_raincellsvalid = false;
 	if (Rain <= 0.f)
 		return;
 	make_rain_cells_program();
 	if (!m_raincellprogram)
 		return;
-	// the storage of the cells made at the first rain
-	if (!m_raincells)
-		m_raincells = std::make_unique<gl::ssbo>(static_cast<GLsizeiptr>(gl::RAIN_CELLS_COUNT * 16), gl::RAIN_CELLS_SSBO_BINDING);
+	make_rain_cells_storage();
 	// the glasses of the frame before read the cells, this one writes them
 	::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 	m_raincells->bind_base();
@@ -161,6 +169,7 @@ void opengl46_windscreen_water::update_rain_cells(float const Time, float const 
 	m_raincellprogram->dispatch(groups(gl::RAIN_CELLS_COUNT - gl::RAIN_MASK_BASE));
 	::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 	gl::program::unbind();
+	m_raincellsvalid = true;
 }
 
 void opengl46_windscreen_water::gpu_setup(std::size_t const Slot, std::vector<glm::vec4> const &Axes)
