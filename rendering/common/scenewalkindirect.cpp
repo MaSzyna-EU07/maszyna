@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // the part of the shared walk of the scene which feeds the gpu culling of the instances and records the draws made from its
-// result (stage N6c of claude/vulkan14-renderer-plan.md): the records of the sleepers and of the models drawn on their own, the
+// result: the records of the sleepers and of the models drawn on their own, the
 // queueing of buckets, the walks of the submodel trees of the culled groups and the order of the recorded draws
 
 #include "stdafx.h"
@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
+#include "vehicle/DynObj.h"
 
 #include <cassert>
 
@@ -282,10 +283,10 @@ bool scene_walk::Queue_Model(TAnimModel *Instance, bool const Inrange)
 
 	auto &records{m_modelrecords[Instance]};
 	auto &bucket{records.bucket};
-	if ((bucket.recordsversion != m_instancerecordsversion) || (bucket.records.size() != 1))
+	if ((bucket.recordsversion != m_instancerecordsversion) || (bucket.records.size() != 1) || (records.area.center != Instance->location()))
 	{
 		// the key, the instance and the record anew: the editor may have given the instance another model or skins, or
-		// another instance may have taken the place of a deleted one
+		// another instance may have taken the place of a deleted one, or the game moved it (world/deer.cpp)
 		auto &key{records.key};
 		key = {};
 		key.pModel = Instance->Model();
@@ -865,9 +866,11 @@ void scene_walk::Replay_Walk(walk_band const &Walk, bool const Shadows)
 		draw.ubs = model_ubs;
 		draw.ubs.modelview = walked.modelview;
 		draw.ubs.modelviewnormal = walked.modelviewnormal;
+		// the parameters of the material go with the shadows too: a material which moves its vertices in a vertex shader of its own
+		// reads them there (vat_speed of mat_vat.vert, without which its shadow stands still); the common shadow programs don't
+		std::memcpy(&draw.ubs.param[0], &walked.param[0], sizeof(draw.ubs.param));
 		if (false == Shadows)
 		{
-			std::memcpy(&draw.ubs.param[0], &walked.param[0], sizeof(draw.ubs.param));
 			draw.ubs.opacity = walked.opacity;
 			draw.ubs.alpha_mult = walked.alpha_mult;
 		}

@@ -101,13 +101,7 @@ glm::mat4 ortho_frustumtest_projection(float l, float r, float b, float t, float
 glm::mat4 const coordmove{0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.5, 0.0, 1.0};
 
 // the vertices of a particle of the smoke (opengl46_particles)
-struct particle_vertex
-{
-	glm::vec3 position;
-	glm::vec4 color;
-	glm::vec2 texture;
-};
-static_assert(sizeof(particle_vertex) == 36, "the layout of the vertices of the particles");
+using vk14::particle_vertex;
 
 std::vector<std::pair<glm::vec3, glm::vec2>> const billboard_vertices{
     {{-0.5f, -0.5f, 0.f}, {0.f, 0.f}}, {{0.5f, -0.5f, 0.f}, {1.f, 0.f}}, {{0.5f, 0.5f, 0.f}, {1.f, 1.f}}, {{-0.5f, -0.5f, 0.f}, {0.f, 0.f}}, {{0.5f, 0.5f, 0.f}, {1.f, 1.f}}, {{-0.5f, 0.5f, 0.f}, {0.f, 1.f}},
@@ -331,16 +325,27 @@ bool make_targets(vk14::allocator &Memory, vk14::deletion_queue &Deletions, std:
 	VkExtent2D const extent{static_cast<std::uint32_t>(std::max(Width, 1)), static_cast<std::uint32_t>(std::max(Height, 1))};
 	// the images after the upscaling of dlss have the size of the window, the others that of the scene
 	VkExtent2D const outputextent{Dlss ? VkExtent2D{static_cast<std::uint32_t>(std::max(OutputWidth, 1)), static_cast<std::uint32_t>(std::max(OutputHeight, 1))} : extent};
-	if ((Targets.extent.width == extent.width) && (Targets.extent.height == extent.height) && (Targets.output_extent.width == outputextent.width) && (Targets.output_extent.height == outputextent.height) &&
-	    (Targets.samples == samples) && (Targets.motion == motion) && (Targets.taa == Taa) && (Targets.dlss == Dlss) && (Targets.aberration == aberration) && (Targets.srgb == Srgb) && (Targets.reflections == Reflections) && Targets.output)
+	auto const unchanged{(Targets.extent.width == extent.width) && (Targets.extent.height == extent.height) && (Targets.output_extent.width == outputextent.width) && (Targets.output_extent.height == outputextent.height) &&
+	                (Targets.samples == samples) && (Targets.motion == motion) && (Targets.taa == Taa) && (Targets.dlss == Dlss) && (Targets.aberration == aberration) && (Targets.srgb == Srgb) && (Targets.reflections == Reflections)};
+	if (unchanged && Targets.output)
 	{
 		return true;
 	}
-	Deletions.push(Value, [old = std::move(Targets)]() {});
+	// the same images couldn't be made a moment ago (no memory for them): tried again after a while, not with every frame
+	auto const now{std::chrono::steady_clock::now()};
+	auto const failedbefore{unchanged && Targets.failed};
+	if (failedbefore && (now - Targets.failed_at < std::chrono::seconds{1}))
+	{
+		return false;
+	}
 	auto const oldformats{Targets.formats};
 	auto const oldoutput{Targets.output_formats};
 	auto const oldpost{Targets.post_formats};
 	auto const olddepth{Targets.depth_formats};
+	// the ambient occlusion made once stays with the images made anew for another reason: it can be switched on again in the debug
+	// window only where its images are
+	auto const hadocclusion{bool(Targets.ssao)};
+	Deletions.push(Value, [old = std::move(Targets)]() {});
 	Targets = vk14::viewport_targets{};
 	Targets.extent = extent;
 	Targets.output_extent = outputextent;
@@ -387,7 +392,8 @@ bool make_targets(vk14::allocator &Memory, vk14::deletion_queue &Deletions, std:
 	{
 		ok = ok && make(Targets.motion_image, velocity, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "scene velocity");
 	}
-	if (motion && Global.gfx_postfx_motionblur_enabled)
+	// the pass of the motion blur runs also without the motion blur: the windscreens ask it for their drops and haze (see render_post())
+	if (motion)
 	{
 		ok = ok && make(Targets.blurred, hdr, sampledcolour, VK_SAMPLE_COUNT_1_BIT, "motion blurred", outputextent);
 	}
@@ -425,7 +431,7 @@ bool make_targets(vk14::allocator &Memory, vk14::deletion_queue &Deletions, std:
 		     make(Targets.dlss_output, hdr, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | historysource, VK_SAMPLE_COUNT_1_BIT, "dlss output", outputextent);
 	}
 	// the ambient occlusion, half the size, when it's on
-	if (ok && (Global.gfx_postfx_ao != 0))
+	if (ok && ((Global.gfx_postfx_ao != 0) || hadocclusion))
 	{
 		auto makehalf = [&](std::shared_ptr<vk14::image> &Image, char const *Name) {
 			vk14::image_desc desc;
@@ -486,8 +492,28 @@ bool make_targets(vk14::allocator &Memory, vk14::deletion_queue &Deletions, std:
 	}
 	if (false == ok)
 	{
-		vk14::log_error("the images of a viewport of " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + " can't be made");
-		Targets.output.reset();
+		if (false == failedbefore)
+		{
+			vk14::log_error("the images of a viewport of " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + " can't be made, trying again every second");
+		}
+		// what was made of them goes: the viewport isn't drawn without all of them
+		Deletions.push(Value, [partial = std::move(Targets)]() {});
+		Targets = vk14::viewport_targets{};
+		Targets.extent = extent;
+		Targets.output_extent = outputextent;
+		Targets.dlss = Dlss;
+		Targets.samples = samples;
+		Targets.motion = motion;
+		Targets.taa = Taa;
+		Targets.aberration = aberration;
+		Targets.srgb = Srgb;
+		Targets.reflections = Reflections;
+		Targets.formats = oldformats;
+		Targets.output_formats = oldoutput;
+		Targets.post_formats = oldpost;
+		Targets.depth_formats = olddepth;
+		Targets.failed = true;
+		Targets.failed_at = now;
 		return false;
 	}
 	Targets.formats.colour = {hdr, motion ? velocity : VK_FORMAT_UNDEFINED};
@@ -585,6 +611,7 @@ bool vulkan14_renderer::Render()
 	m_draw->instances_cache.reset(&scene.instances.ring, vk14::instance_ring_part);
 	m_draw->draws_window = {};
 	m_draw->instances_window = {};
+	m_draw->instances_lost = false;
 	// the draws which aren't instanced read the identity at the start of the window from the first draw of the frame on
 	open_instance_window();
 	// the occlusion queries of the lamps the slot made the last time
@@ -644,9 +671,22 @@ bool vulkan14_renderer::Render()
 		{
 			texture->apply_pending();
 		}
+		// the copies of the textures made are spread over the frames when many come at once: those the frame has no budget left for
+		// wait for the next one, before the ones made meanwhile
+		ctx.pending.upload_budget = vk14::pending_textures::upload_budget_frame;
+		std::vector<vk14::vulkan14_texture *> waiting;
 		for (auto *texture : made)
 		{
 			texture->publish();
+			if (texture->made_waiting())
+			{
+				waiting.push_back(texture);
+			}
+		}
+		if (false == waiting.empty())
+		{
+			std::scoped_lock const lock{ctx.pending.mutex};
+			ctx.pending.made.insert(ctx.pending.made.begin(), waiting.begin(), waiting.end());
 		}
 	}
 
@@ -851,11 +891,13 @@ bool vulkan14_renderer::Render()
 	if (drawscene)
 	{
 		render_scene();
-		if (m_pickcontrolswanted && simulation::Train)
+		// nothing is picked in a main window which is minimized: its scene wasn't drawn
+		auto const picking{(false == ctx.windows.empty()) && (false == ctx.windows.front()->minimized())};
+		if (picking && m_pickcontrolswanted && simulation::Train)
 		{
 			render_picking(rendermode::pickcontrols);
 		}
-		if (m_picknodewanted)
+		if (picking && m_picknodewanted)
 		{
 			render_picking(rendermode::pickscenery);
 		}
@@ -1030,6 +1072,15 @@ bool vulkan14_renderer::Render()
 			report_device_lost(failure);
 			return false;
 		}
+		if (job.skipped)
+		{
+			// the frame was left out: its images aren't presented (SwapBuffers())
+			for (auto *window : ctx.acquired)
+			{
+				window->drop_images();
+			}
+			ctx.acquired.clear();
+		}
 		frame.done = ctx.timelinevalue = value;
 	}
 
@@ -1039,41 +1090,70 @@ bool vulkan14_renderer::Render()
 	return true;
 }
 
+bool vulkan14_renderer::make_viewport_targets(std::size_t const Index)
+{
+	if (m_context == nullptr)
+	{
+		return false;
+	}
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	if (scene.targets.size() < m_viewports.size())
+	{
+		scene.targets.resize(m_viewports.size());
+	}
+	auto const &viewport{m_viewports[Index]};
+	auto &targets{scene.targets[Index]};
+	auto const srgb{false == Global.gfx_shadergamma};
+	auto const *history{targets.taa_history[0].get()};
+	auto const *upscaled{targets.dlss_output.get()};
+	auto const *reflections{targets.ssr_history.get()};
+	auto const dlss{viewport.main && dlss_active() && (viewport.output_width > 0) && (viewport.output_height > 0)};
+	if (false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
+	                          scene.history_format, targets, viewport.width, viewport.height, viewport.output_width, viewport.output_height, srgb, viewport.main && Global.gfx_taa(),
+	                          viewport.main && (false == Global.gfx_skippipeline) && ((Global.gfx_ssr > 0) || (m_raytracingon && scene.raytracing)), dlss))
+	{
+		return false;
+	}
+	if (viewport.main && ((targets.taa_history[0].get() != history) || (targets.dlss_output.get() != upscaled)))
+	{
+		// new images of the history, nothing in them yet
+		m_taa.reset();
+		m_dlssreset = true;
+	}
+	if (targets.ssr_history.get() != reflections)
+	{
+		m_ssr.reset();
+	}
+	return true;
+}
+
 void vulkan14_renderer::render_scene()
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	// the water on the windscreens of the cab: a step of its simulation once a frame, before the passes which draw the glasses
 	scene.water.update(Timer::GetDeltaTime());
+	// the drops and the rivulets of the glasses with rain, for the time the block of the scene gets (scene_ubs.time)
+	// (the drops a cell may hold: as many as the glass is wet, a little more, since it's the wetness of the frame before)
+	// (none for a cab without a glass of the rain)
+	scene.water.update_rain_cells(static_cast<float>(Timer::GetTime()), ((m_glasswet > 0.001) && scene.water.wants_rain_cells()) ? static_cast<float>(std::min(m_glasswet + 0.01, 1.0)) : 0.f);
 	if (scene.targets.size() < m_viewports.size())
 	{
 		scene.targets.resize(m_viewports.size());
 	}
 	for (std::size_t i = 0; i < m_viewports.size(); ++i)
 	{
-		auto const &viewport{m_viewports[i]};
-		auto const srgb{false == Global.gfx_shadergamma};
-		auto const *history{scene.targets[i].taa_history[0].get()};
-		auto const *upscaled{scene.targets[i].dlss_output.get()};
-		auto const *reflections{scene.targets[i].ssr_history.get()};
-		auto const dlss{viewport.main && dlss_active() && (viewport.output_width > 0) && (viewport.output_height > 0)};
-		if (false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
-		                          scene.history_format, scene.targets[i], viewport.width, viewport.height, viewport.output_width, viewport.output_height, srgb, viewport.main && Global.gfx_taa(),
-		                          viewport.main && (false == Global.gfx_skippipeline) && ((Global.gfx_ssr > 0) || (m_raytracingon && scene.raytracing)), dlss))
+		if (auto const &viewport{m_viewports[i]}; (viewport.window < ctx.windows.size()) && ctx.windows[viewport.window]->minimized())
+		{
+			// nothing of it is shown, and a window without a size has no projection to draw with
+			continue;
+		}
+		if (false == make_viewport_targets(i))
 		{
 			continue;
 		}
-		if (viewport.main && ((scene.targets[i].taa_history[0].get() != history) || (scene.targets[i].dlss_output.get() != upscaled)))
-		{
-			// new images of the history, nothing in them yet
-			m_taa.reset();
-			m_dlssreset = true;
-		}
 		auto &targets{scene.targets[i]};
-		if (targets.ssr_history.get() != reflections)
-		{
-			m_ssr.reset();
-		}
 		if (targets.ssr_history && (false == targets.ssr_cleared))
 		{
 			// the pass sets hold the history from now on, it's read (by none of the pixels) before the first frame goes to it
@@ -1273,7 +1353,8 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		{
 			float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 			// setup virtual screen
-			glm::vec2 screen_h = glm::vec2(Global.window_size) / 2.0f;
+			// a minimized window has no size: its projection would be made of nothing but NaN
+			glm::vec2 screen_h = glm::vec2(glm::max(Global.window_size, glm::ivec2{1})) / 2.0f;
 			float const dist = screen_h.y / glm::tan(fovy / 2.0f);
 			Viewport.projection.pa = glm::vec3(-screen_h.x, -screen_h.y, -dist);
 			Viewport.projection.pb = glm::vec3(screen_h.x, -screen_h.y, -dist);
@@ -1486,16 +1567,77 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 			// vehicle (V is along the front of the vehicle)
 			glm::dvec3 air{glm::dvec3{simulation::Environment.wind()} * 0.5};
 			if (TDynamicObject const *owner = Global.pCamera.m_owner)
-				air -= owner->VectorFront() * owner->MoverParameters->V;
+				air -= owner->VectorFront() * owner->Speed();
 			scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
 		}
-		if (TDynamicObject const *owner = Global.pCamera.m_owner; owner && !!owner->MoverParameters->CabActive)
+		// the wipers of the vehicle the camera is in, or of the train driven when the camera is outside it: the moments the blades
+		// were at the ends of their sweep (the drops on the glass come back from then) are kept while the camera is away, so the glass
+		// looks as the blades left it when it's back in the cab. they're forgotten only for another vehicle. the views from outside
+		// (freefly, the views of the consist) put the camera at any vehicle of the train, one with an active cab of its own too: they
+		// follow the train driven, so going round them doesn't wipe the insects and the memory of the blades
+		TDynamicObject const *owner = FreeFlyModeFlag ? nullptr : Global.pCamera.m_owner;
+		if ((owner == nullptr) || (owner->ActiveCab() == 0))
+			owner = (simulation::Train != nullptr) ? simulation::Train->Dynamic() : nullptr;
+		if (owner != m_wipervehicle)
 		{
+			m_wipervehicle = owner;
+			scene_ubs.wiper_timer_out = glm::vec4{-1000.};
+			scene_ubs.wiper_timer_return = glm::vec4{-1000.};
+			scene_ubs.wiper_bugs_out = glm::vec4{-1.};
+			scene_ubs.wiper_bugs_return = glm::vec4{-1.};
+			for (auto &pass : scene_ubs.wiper_rain_pass)
+				pass = glm::vec4{-1.f};
+			m_wiperlastpos.fill(-1.0);
+			m_wiperbugs = 0.0;
+		}
+		// the insects the vehicle meets (mat_bugs_windscreen): none below 20 km/h, above it the more the faster, counted in seconds of
+		// driving at 100 km/h. none in winter, and the rain or the snow washes them off: once it stops (and out of winter) the glass
+		// gets them anew from none, and what the blades left of them before is forgotten
+		// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
+		auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
+		m_glasssteptime = scene_ubs.time;
+		auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
+		if (false == insects)
+		{
+			if (m_wiperbugs > 0.0)
+			{
+				scene_ubs.wiper_bugs_out = glm::vec4{-1.};
+				scene_ubs.wiper_bugs_return = glm::vec4{-1.};
+			}
+			m_wiperbugs = 0.0;
+		}
+		else if (owner != nullptr)
+			m_wiperbugs += glassstep * std::max(std::abs(owner->Speed()) * 3.6 - 20.0, 0.0) / 80.0;
+		scene_ubs.rain_wind.w = static_cast<float>(m_wiperbugs);
+		// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
+		// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
+		// it rains, and is clear at once when it doesn't (the rain stopped, or the glass holds snow)
+		{
+			constexpr double fill_rate{0.3};      // per second of the heaviest rain: 95% full in 10 s (20 s at cloud cover 1.5)
+			constexpr double fill_speed{1.5};     // at 100 km/h and more the glass meets x (1 + fill_speed) as much rain
+			auto const dt{glassstep};
+			auto const speed{(owner != nullptr) ? std::min(std::abs(owner->Speed()) * 3.6 / 100.0, 1.0) : 0.0};
+			auto const meet{static_cast<double>(percipitation_intensity) * (1.0 + fill_speed * speed)};
+			m_wiperrain += dt * meet;
+			if ((percipitation_intensity > 0.f) && (Global.Weather == "rain:"))
+				m_glasswet += (1.0 - m_glasswet) * (1.0 - std::exp(-fill_rate * dt * meet));
+			else
+				m_glasswet = 0.0;
+			// w: the cells of the rain worked out in this frame (render_scene(), before the viewports), the glasses read them only then
+			scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), scene.water.rain_cells_valid() ? 1.f : 0.f};
+		}
+		if (owner != nullptr)
+		{
+			auto const cabactive{owner->ActiveCab() != 0 ? owner->ActiveCab() : 1};
 			for (int i = 0; i < 4; ++i)
 			{
 				if (i < owner->dWiperPos.size())
 				{
-					int index = owner->MoverParameters->CabActive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
+					int index = cabactive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
+					// the places of its sweep the blade went over since the last frame get the rain fallen now
+					auto const position{owner->dWiperPos[index]};
+					gl::wiper_pass_mark(scene_ubs, i, (m_wiperlastpos[i] < 0.0) ? position : m_wiperlastpos[i], position, static_cast<float>(m_wiperrain));
+					m_wiperlastpos[i] = position;
 					scene_ubs.wiper_pos[i] = owner->dWiperPos[index];
 					if (owner->dWiperPos[index] > 0. && owner->wiperDirection[index])
 					{
@@ -1504,10 +1646,12 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 					if (owner->dWiperPos[index] < .025)
 					{
 						scene_ubs.wiper_timer_out[i] = scene_ubs.time;
+						scene_ubs.wiper_bugs_out[i] = static_cast<float>(m_wiperbugs);
 					}
 					if (owner->dWiperPos[index] > .975)
 					{
 						scene_ubs.wiper_timer_return[i] = scene_ubs.time;
+						scene_ubs.wiper_bugs_return[i] = static_cast<float>(m_wiperbugs);
 					}
 				}
 				else
@@ -1515,14 +1659,16 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 					scene_ubs.wiper_pos[i] = 0.;
 					scene_ubs.wiper_timer_out[i] = -1000.;
 					scene_ubs.wiper_timer_return[i] = -1000.;
+					scene_ubs.wiper_bugs_out[i] = -1.;
+					scene_ubs.wiper_bugs_return[i] = -1.;
+					gl::wiper_pass_mark(scene_ubs, i, 0.0, 1.0, -1.f);
+					m_wiperlastpos[i] = -1.0;
 				}
 			}
 		}
 		else
 		{
 			scene_ubs.wiper_pos = glm::vec4{0.};
-			scene_ubs.wiper_timer_out = glm::vec4{-1000.};
-			scene_ubs.wiper_timer_return = glm::vec4{-1000.};
 		}
 	}
 	// the stages after D: no contact shadows, no cascades fitted to the depth, no shadow maps of headlights
@@ -1589,7 +1735,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	if (vp.main && (Global.pCamera.m_owner != nullptr))
 		m_freecamera.reset();
 	auto const freecameramovement{(vp.main && (Global.pCamera.m_owner == nullptr)) ? m_freecamera.next_frame(Global.pCamera.Pos) : glm::vec3{0.f}};
-	// the motion blur only when something in the view moves (see opengl46_renderer::Render_pass())
+	// the motion blurred only when something in the view moves (see opengl46_renderer::Render_pass()); the pass runs also for the
+	// glasses which ask it (render_post())
 	auto const motionblur{Global.gfx_postfx_motionblur_enabled && targets.motion &&
 	                      (m_vehiclesmoved || (freecameramovement != glm::vec3{0.f}) ||
 	                       ((Global.pCamera.m_owner != nullptr) && (Global.pCamera.m_owner->get_future_movement() != glm::dvec3{0.0})))};
@@ -1624,6 +1771,12 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	}
 	auto const clustered{clusters && Global.gfx_lights_clustered && (scene.clusters.params.valid != 0)};
 	update_lights(simulation::Lights, true, clustered);
+	if (false == clustered)
+	{
+		// the lights of the view for the kernels of its clouds and its fog, which run before its rendering begins: without the clusters
+		// update_lights() leaves the header to the first draw, and the kernels would read the one of an earlier pass
+		upload_light_header();
+	}
 	ctx.passes.end_pass();
 
 	// the clouds of the view and the fog volume, which take the lights of the clusters and the shadow map of the pass
@@ -1633,6 +1786,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		scene.skyocclusion.setup_scene(scene_ubs, m_colorpass.pass_camera.position());
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
+		gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
 		setup_shadow_matrices();
 		upload_scene_block();
 		if (clustered)
@@ -1668,6 +1822,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	walk_blending(true);
 	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
+	gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
 	upload_scene_block();
 	render_environment(&simulation::Environment);
 
@@ -1785,6 +1940,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	}
 	commands->end_rendering();
 	end_draws();
+	resolve_colour(Index);
 	if (m_contactshadows || m_ssractive || m_aolighting || m_cabprobelit)
 	{
 		// the depth they read is of this view only, and so is the probe of the cab
@@ -1884,8 +2040,9 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 	auto const colourstats{m_renderpass.draw_stats};
 	m_renderpass.draw_stats = {};
 	walk_blending(false);
-	// the conditions of the cab drawn early by the colour pass
-	if ((false == FreeFlyModeFlag) && (Global.Overcast <= 1.0f) && Global.render_cab && simulation::Train)
+	// the cab first, also in the rain: the colour pass draws it after the rain then (the rain inside it hidden), but with its depth here
+	// nothing the cab hides is shaded by the opaque pass (in a station seen from the cab: about a third of the time of the opaque pass)
+	if ((false == FreeFlyModeFlag) && Global.render_cab && simulation::Train)
 	{
 		model_ubs.future = m_cabfuture;
 		auto const *vehicle{simulation::Train->Dynamic()};
@@ -1997,7 +2154,9 @@ void vulkan14_renderer::setup_screen_reflections(std::size_t const Index, bool c
 // the ray traced reflections, of the main view only (as the screen space ones, which they fill in)
 bool vulkan14_renderer::raytracing_wanted(viewport_config const &Viewport) const
 {
-	if ((false == m_raytracingon) || (false == bool(m_context->scene.raytracing)) || (false == Viewport.main) || Global.bWireFrame || Global.gfx_skippipeline)
+	// not while the set of the frame has no structure to trace through (ray_tracing::begin_frame() without memory for it)
+	if ((false == m_raytracingon) || (false == bool(m_context->scene.raytracing)) || (false == m_context->scene.raytracing->traceable(m_context->slot)) || (false == Viewport.main) || Global.bWireFrame ||
+	    Global.gfx_skippipeline)
 	{
 		return false;
 	}
@@ -2088,8 +2247,10 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 		{
 			return 0;
 		}
-		auto &texture{m_context->textures->mark_as_used(Texture)};
-		return ((texture.create() && (m_context->images.find(texture.get_id()) != nullptr)) ? texture.get_id() : 0);
+		// made by the background threads as the ones of the draws are (gfx.vulkan.asyncresources; made now without them): what the rays
+		// hit goes without its texture till it's there, the frame doesn't wait for the files of everything within their range
+		auto &texture{static_cast<vk14::vulkan14_texture &>(m_context->textures->mark_as_used(Texture))};
+		return ((texture.request_background() && (m_context->images.find(texture.get_id()) != nullptr)) ? texture.get_id() : 0);
 	};
 	if ((draw.program != nullptr) && ((draw.program == m_rtterrain[0]) || (draw.program == m_rtterrain[1])))
 	{
@@ -2200,6 +2361,39 @@ void vulkan14_renderer::store_ssr_history(std::size_t const Index, vk14::image &
 	m_ssr.end_frame();
 }
 
+// the colour and the velocity of a viewport drawn with more than one sample resolved to the images the post-processing reads, once
+// its colour pass is over: a rendering of them with nothing drawn, which resolves them when it ends
+void vulkan14_renderer::resolve_colour(std::size_t const Index)
+{
+	auto &targets{m_context->scene.targets[Index]};
+	if (targets.samples == VK_SAMPLE_COUNT_1_BIT)
+	{
+		return;
+	}
+	VkClearValue const none{};
+	std::array<VkRenderingAttachmentInfo, 2> colours{};
+	colours[0] = attachment_info(targets.msaa_colour->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, none);
+	colours[0].resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+	colours[0].resolveImageView = targets.colour->view();
+	colours[0].resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	if (targets.motion)
+	{
+		colours[1] = attachment_info(targets.msaa_motion->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, none);
+		colours[1].resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+		colours[1].resolveImageView = targets.motion_image->view();
+		colours[1].resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	}
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, targets.extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = targets.formats.colours;
+	rendering.pColorAttachments = colours.data();
+	// the images are in the layouts the colour pass left them in (colour_target_uses())
+	m_commands->begin_rendering(&rendering);
+	m_commands->end_rendering();
+}
+
 // the rendering of the colour of a viewport: begun with the images cleared, or again after the depth under the cursor was read
 void vulkan14_renderer::begin_colour_rendering(std::size_t const Index, bool const Clear)
 {
@@ -2211,27 +2405,19 @@ void vulkan14_renderer::begin_colour_rendering(std::size_t const Index, bool con
 	VkClearValue depthclear{};
 	depthclear.depthStencil = {0.f, 0};
 	std::array<VkRenderingAttachmentInfo, 2> colours{};
+	// with more than one sample the colour and the velocity are resolved once, when the pass is over (resolve_colour()): the
+	// rendering is ended and begun again several times in a pass (the depth of the scene, the culling, the particles), and nothing
+	// reads the resolved images till it's over
 	colours[0] = attachment_info((msaa ? targets.msaa_colour : targets.colour)->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, Clear, colourclear);
-	if (msaa)
-	{
-		colours[0].resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-		colours[0].resolveImageView = targets.colour->view();
-		colours[0].resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	}
 	if (targets.motion)
 	{
 		colours[1] = attachment_info((msaa ? targets.msaa_motion : targets.motion_image)->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, Clear, colourclear);
-		if (msaa)
-		{
-			colours[1].resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-			colours[1].resolveImageView = targets.motion_image->view();
-			colours[1].resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-		}
 	}
 	auto depth{attachment_info((msaa ? targets.msaa_depth : targets.depth)->view(), VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, Clear, depthclear)};
 	if (msaa)
 	{
-		// the depth of the first sample, for the motion blur and the cursor of the editor
+		// the depth of the first sample, for the motion blur and the cursor of the editor; resolved each time the rendering ends, what
+		// reads it in the middle of the pass (the depth pyramid of the culling, the particles) takes it from there
 		depth.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
 		depth.resolveImageView = targets.depth->view();
 		depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
@@ -2330,6 +2516,10 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 		ensure_cull();
 	}
 	static char const *const parts[] = {"sun shadows 1", "sun shadows 2", "sun shadows 3"};
+	// the camera of the view, given back to the scene block after the cascades (walk_cascade() puts the one of each in it)
+	auto const colorinvview{scene_ubs.inv_view};
+	auto const colorcamerahi{scene_ubs.camera_hi};
+	auto const colorcameralo{scene_ubs.camera_lo};
 	for (std::size_t idx = 0; idx < m_shadowpass.size(); ++idx)
 	{
 		ctx.passes.begin_pass(parts[idx], {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
@@ -2353,6 +2543,9 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 		}
 		ctx.passes.end_pass();
 	}
+	scene_ubs.inv_view = colorinvview;
+	scene_ubs.camera_hi = colorcamerahi;
+	scene_ubs.camera_lo = colorcameralo;
 	vk14::barriers(commands, {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 }
 
@@ -2377,6 +2570,10 @@ void vulkan14_renderer::walk_cascade(std::size_t const Index)
 	start_draws(scene.shadow_formats, static_cast<int>(scene.shadow_size), static_cast<int>(scene.shadow_size), vk14::scene_state::set_plain, true);
 	m_shadowcascade = static_cast<int>(Index);
 	walk_blending(false);
+	// the rotation and the place of the camera of the cascade (the sun's): the shaders which put the model in the world (mat_vat.vert,
+	// the moment of the animation of every one of the animals and people from its place and turn) see the same as in the colour pass
+	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_renderpass.pass_camera.modelview()}});
+	gl::set_camera_place(scene_ubs, m_renderpass.pass_camera.position());
 	upload_scene_block();
 	if (m_shadowcolor != colors::white)
 	{
@@ -2411,7 +2608,9 @@ bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 	{
 		// no update in progress, check whether it's time for another one
 		auto const timestamp{Timer::GetRenderTime()};
-		if ((timestamp - m_environmentupdatetime < Global.reflectiontune.update_interval) && (glm::length2(m_renderpass.pass_camera.position() - m_environmentupdatelocation) < sq(1000.0)))
+		// the first one doesn't wait: the map holds nothing till then
+		if (m_environmentready && (timestamp - m_environmentupdatetime < Global.reflectiontune.update_interval) &&
+		    (glm::length2(m_renderpass.pass_camera.position() - m_environmentupdatelocation) < sq(1000.0)))
 		{
 			return false;
 		}
@@ -2539,6 +2738,7 @@ void vulkan14_renderer::render_reflection_face(viewport_config &Viewport)
 	walk_blending(true);
 	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_renderpass.pass_camera.modelview()}});
+	gl::set_camera_place(scene_ubs, m_renderpass.pass_camera.position());
 	upload_scene_block();
 	// the sky and the clouds alone: the scenery is reflected by the screen space reflections (gfx.ssr) and the ray tracing, the
 	// environment map gives what they don't find
@@ -3675,10 +3875,13 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 		store_ssr_history(Index, *hdr);
 	}
 	m_ssrframe = false;
-	if (Motionblur && targets.blurred)
+	// the pass of the motion blur: with Motionblur, and also when a glass in the view may ask it in the velocity target for the
+	// picture in its drops and its haze (mat_rain_windscreen, mat_bugs_windscreen, mat_snow_windscreen), standing still, with the
+	// motion blur off and with any anti-aliasing. the motion is blurred only with Motionblur (by 0 otherwise)
+	if (targets.blurred && targets.motion_image && (Motionblur || ctx.scene.water.wants_glass_requests()))
 	{
 		vk14::draw_constants constants;
-		constants.data[0].x = m_framerate / (1.0 / Global.gfx_postfx_motionblur_shutter);
+		constants.data[0].x = Motionblur ? m_framerate / (1.0 / Global.gfx_postfx_motionblur_shutter) : 0.0;
 		// with the frames generated by dlss each frame drawn is shown for a part of its time: the blur as much shorter (the guide of
 		// the frame generation)
 		if (m_generationinputs && m_viewports[Index].main)
@@ -4038,7 +4241,7 @@ void vulkan14_renderer::write_local_light(gl::light_element &Light, gfx::local_l
 
 void vulkan14_renderer::headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview)
 {
-	auto const &ownerdimensions{Light.owner->MoverParameters->Dim};
+	auto const &ownerdimensions{Light.owner->Dimensions()};
 	auto const up{static_cast<glm::dvec3>(Light.owner->VectorUp())};
 	auto const size{static_cast<float>(std::max(ownerdimensions.W, ownerdimensions.H) * 1.0)};
 	auto const cone{5.f};
@@ -4317,6 +4520,7 @@ scene::basic_node const *vulkan14_renderer::Pick_Node() const
 
 void vulkan14_renderer::Forget_Node(scene::basic_node const *Node)
 {
+	m_locallights.forget(Node);
 	if (m_picksceneryitem == Node)
 	{
 		m_picksceneryitem = nullptr;

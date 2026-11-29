@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorgestures.h"
 #include "scene/scenenodegroups.h"
 #include "application/editoruilayer.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
 #ifndef _WIN32
 #include <spawn.h>
 #include <unistd.h>
@@ -35,6 +37,7 @@ extern char **environ;
 #include "editor/editorIncludeInfo.hpp"
 #include "editor/editorGroundMesh.hpp"
 #include "editor/editorFormat.hpp"
+#include "editor/editorCatenaryFile.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
 #include "world/catenary_scene.h"
@@ -583,7 +586,16 @@ editor_mode::editor_mode() {
 	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
 	ui()->set_memcell_focus([this](scene::basic_node *Node) { start_focus(Node); });
 	ui()->set_edit_menu([this]() { render_edit_menu(); });
-	ui()->set_tools_menu([this]() { render_track_presets_menu(); });
+	ui()->set_tools_menu([this]() {
+		render_track_presets_menu();
+		if (ImGui::MenuItem(STR_C("Track names outside of ASCII..."), nullptr, m_track_names_open))
+		{
+			check_track_names(false);
+			m_track_names_open = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The tracks whose names have Polish letters or other characters outside of ASCII, and what an ASCII name would collide with; nothing is changed"));
+	});
 	ui()->set_menu_options([this]() {
 		render_object_menu();
 		render_view_menu();
@@ -1714,6 +1726,7 @@ bool editor_mode::update()
     m_gauge.update();
     m_gauge.render_windows();
     m_minimap.render_windows();
+    render_track_names_window();
 
     // roads: trajectories of the lanes, and the tools of the road window
     update_road_tool();
@@ -3314,33 +3327,16 @@ bool editor_mode::save()
     }
     first_step_done(first_step::save);
 
-    // the heightmap terrain is kept in files of its own, the scenery only needs the directive which loads it, in a layer of its own
-    std::vector<std::string> rootstatements;
-    std::map<scene::layer_handle, std::vector<std::string>> statements;
-    if (m_streamer.active())
+    // what can refuse the save is checked before anything is written, and the catenary files go first, all of them or none:
+    // a save refused there leaves the files on the disk as they were
+    for (auto const &file : catenary_scene_new_files())
     {
-        std::string error;
-        if (false == m_streamer.save(&error))
-        {
-            ui()->set_status(format(STR_C("The terrain couldn't be saved: %s"), error.c_str()), true);
-            return false;
-        }
-        if (false == scene::Layers.terrain_directive())
-        {
-            auto const directive{"heightmap_terrain " + m_streamer.name() + " endheightmap_terrain"};
-            if (auto const layer{output_layer("teren")}; layer != null_handle)
-                statements[layer].push_back(directive);
-            else
-                rootstatements.push_back(directive);
-        }
+        if (catenary_file_name_valid(file))
+            continue;
+        ui()->set_status(format(STR_C("The catenary in \"%s\" couldn't be saved: %s"), file.c_str(), STR_C("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it")), true);
+        return false;
     }
-
-    auto const terrainadded{false == rootstatements.empty() || false == statements.empty()};
-    if (m_profile.changed)
-        profile_store();
-    switch_store::tidy();
-    switch_store::settle();
-    infra_store();
+    bool catenarywritten{false};
     // the catenary (cantilevers on the poles) lives in files of its own; a file made in the editor needs the directive, in the file
     // of the layer it was made on (the scenario file when that layer can't take it)
     std::vector<std::string> catenarynew;
@@ -3383,8 +3379,40 @@ bool editor_mode::save()
             ui()->set_status(format(STR_C("The catenary couldn't be saved: %s"), message.c_str()), true);
             return false;
         }
+        catenarywritten = false == message.empty();
         WriteLog("Editor: catenary written: " + message, logtype::generic);
     }
+
+    // the heightmap terrain is kept in files of its own, the scenery only needs the directive which loads it, in a layer of its own
+    std::vector<std::string> rootstatements;
+    std::map<scene::layer_handle, std::vector<std::string>> statements;
+    if (m_streamer.active())
+    {
+        std::string error;
+        if (false == m_streamer.save(&error))
+        {
+            if (catenarywritten)
+                ui()->set_status(format(STR_C("The terrain couldn't be saved: %s. The catenary files are written already, the scenery files aren't: save again once it's fixed"), error.c_str()), true);
+            else
+                ui()->set_status(format(STR_C("The terrain couldn't be saved: %s"), error.c_str()), true);
+            return false;
+        }
+        if (false == scene::Layers.terrain_directive())
+        {
+            auto const directive{"heightmap_terrain " + m_streamer.name() + " endheightmap_terrain"};
+            if (auto const layer{output_layer("teren")}; layer != null_handle)
+                statements[layer].push_back(directive);
+            else
+                rootstatements.push_back(directive);
+        }
+    }
+
+    auto const terrainadded{false == rootstatements.empty() || false == statements.empty()};
+    if (m_profile.changed)
+        profile_store();
+    switch_store::tidy();
+    switch_store::settle();
+    infra_store();
     for (auto const &file : catenary_scene_new_files())
     {
         auto const layer{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))};
@@ -3444,6 +3472,13 @@ bool editor_mode::save()
     if (result.success)
         for (auto const &file : catenarynew)
             catenary_scene_file_included(file);
+    if (false == result.success && (catenarywritten || m_streamer.active()))
+    {
+        // the files of the terrain and of the catenary went before the scenery files
+        ui()->set_status(format("%s %s", result.message.c_str(), STR_C("Files of the terrain or of the catenary may be written already, the scenery files aren't: save again once it's fixed")), true);
+        WriteLog("Editor: " + result.message, logtype::generic);
+        return false;
+    }
     ui()->set_status(result.message, false == result.success);
     WriteLog("Editor: " + result.message, logtype::generic);
     return result.success;
@@ -7573,7 +7608,7 @@ void editor_mode::enter()
         auto const *vehicle = Camera.m_owner;
         if (vehicle)
         {
-            const int cab = vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied;
+            const int cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
             const glm::dvec3 left = vehicle->VectorLeft() * (double)cab;
             Camera.Pos = glm::dvec3(Camera.Pos.x, vehicle->GetPosition().y, Camera.Pos.z) + left * vehicle->GetWidth() + glm::dvec3(1.25f * left.x, 1.6f, 1.25f * left.z);
             Camera.m_owner = nullptr;
@@ -7586,6 +7621,7 @@ void editor_mode::enter()
     if (Global.editor_session && false == m_opened_at_track)
     {
         m_opened_at_track = true;
+        check_track_names(true);
         auto const saved{scene::Layers.empty() ? std::vector<std::string>{} : scene::Layers.marked(scene::layer_handle{1}, "//$c")};
         if (false == saved.empty())
         {
@@ -8027,7 +8063,12 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         }
         if (is_press(Action))
         {
+            // in the road window the first Esc gives up the road being drawn, the next one goes back to the selection
+            auto const &road{m_roadtool};
+            auto const next{editor_road::tool_after_escape(road.tool, road.chain || road.branchroad != nullptr || road.branchjunction != nullptr, road.lifting)};
             road_cancel();
+            if (road.window && ui()->mode() != nodebank_panel::TRACK)
+                road_choose_tool(next);
         }
         // the first Esc drops what is going on in the track mode, the next one goes back to the selection
         if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK)
