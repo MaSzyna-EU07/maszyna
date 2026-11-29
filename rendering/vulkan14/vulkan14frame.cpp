@@ -1573,8 +1573,10 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		}
 		// the wipers of the vehicle the camera is in, or of the train driven when the camera is outside it: the moments the blades
 		// were at the ends of their sweep (the drops on the glass come back from then) are kept while the camera is away, so the glass
-		// looks as the blades left it when it's back in the cab. they're forgotten only for another vehicle
-		TDynamicObject const *owner = Global.pCamera.m_owner;
+		// looks as the blades left it when it's back in the cab. they're forgotten only for another vehicle. the views from outside
+		// (freefly, the views of the consist) put the camera at any vehicle of the train, one with an active cab of its own too: they
+		// follow the train driven, so going round them doesn't wipe the insects and the memory of the blades
+		TDynamicObject const *owner = FreeFlyModeFlag ? nullptr : Global.pCamera.m_owner;
 		if ((owner == nullptr) || (owner->physics->CabActive == 0))
 			owner = (simulation::Train != nullptr) ? simulation::Train->Dynamic() : nullptr;
 		if (owner != m_wipervehicle)
