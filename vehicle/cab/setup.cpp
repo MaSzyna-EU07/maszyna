@@ -75,10 +75,10 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 	    {"localbrakesound2:", {rsSBHissU, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, sound_parameters::amplitude, 100.0}},
 	    {"brakesound:", {rsBrake, internal, -1, single, sound_parameters::amplitude | sound_parameters::frequency, 100.0}},
 	    {"fadesound:", {rsFadeSound, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
-	    {"runningnoise:", {rsRunningNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax}},
-	    {"resonancenoise:", {rsResonanceNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax}},
-	    {"windsound:", {rsWindSound, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax}},
-	    {"huntingnoise:", {rsHuntingNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax}},
+	    {"runningnoise:", {rsRunningNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax()}},
+	    {"resonancenoise:", {rsResonanceNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax()}},
+	    {"windsound:", {rsWindSound, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax()}},
+	    {"huntingnoise:", {rsHuntingNoise, internal, EU07_SOUND_GLOBALRANGE, single, sound_parameters::amplitude | sound_parameters::frequency, occupied->Vmax()}},
 	    {"rainsound:", {m_rainsound, internal, -1, single, 0, 100.0}},
 	};
 	for (auto &[soundname, soundsource] : internalsounds)
@@ -143,23 +143,23 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 		}
 		if (rsBrake)
 		{
-			rsBrake->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
+			rsBrake->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
 		}
 		if (rsResonanceNoise)
 		{
-			rsResonanceNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
+			rsResonanceNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
 		}
 		if (rsWindSound)
 		{
-			rsWindSound->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
+			rsWindSound->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
 		}
 		if (rsRunningNoise)
 		{
-			rsRunningNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
+			rsRunningNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
 		}
 		if (rsHuntingNoise)
 		{
-			rsHuntingNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax);
+			rsHuntingNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
 		}
 	}
 	std::vector<std::reference_wrapper<std::optional<sound_source>>> sounds = {
@@ -587,11 +587,11 @@ void TTrain::clear_cab_controls()
 	btLampkaNadmSil.Clear(4);
 	btLampkaStyczn.Clear(5);
 	btLampkaPoslizg.Clear(6);
-	btLampkaNadmPrzetw.Clear(controlled->TrainType == train_type::emu ? -1 : 7); // EN57 nie ma tej lampki
-	btLampkaPrzetwOff.Clear(controlled->TrainType == train_type::emu ? 7 : -1); // za to ma tę
+	btLampkaNadmPrzetw.Clear(controlled->TrainType() == train_type::emu ? -1 : 7); // EN57 nie ma tej lampki
+	btLampkaPrzetwOff.Clear(controlled->TrainType() == train_type::emu ? 7 : -1); // za to ma tę
 	btLampkaNadmSpr.Clear(8);
 	btLampkaNadmWent.Clear(9);
-	btLampkaWysRozr.Clear(controlled->TrainType == train_type::et22 ? -1 : 10); // ET22 nie ma tej lampki
+	btLampkaWysRozr.Clear(controlled->TrainType() == train_type::et22 ? -1 : 10); // ET22 nie ma tej lampki
 	btLampkaOgrzewanieSkladu.Clear(11);
 	// overheat indicator lamps
 	btLampkaOilOverheat.Clear(-1);
@@ -999,9 +999,9 @@ void TTrain::set_cab_controls(int const Cab)
 	ggCompressorLocalButton.PutValue(controlled->air.compressor.LocalSwitchOn() ? 1.f : 0.f);
 	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.ListPosition() - 1));
 	// motor overload relay threshold / shunt mode
-	ggMaxCurrentCtrl.PutValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold ? 1.f : 0.f);
+	ggMaxCurrentCtrl.PutValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
 	// automatic relays (AutoRelay)
-	ggAutoRelayButton.PutValue(occupied->AutoRelayFlag ? 1.f : 0.f);
+	ggAutoRelayButton.PutValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
 	// lights
 	ggLightsButton.PutValue(static_cast<float>(occupied->LightsPos() - 1));
 
@@ -1119,7 +1119,7 @@ void TTrain::set_cab_controls(int const Cab)
 	// water heater
 	ggWaterHeaterBreakerButton.PutValue(controlled->WaterHeater.breaker ? 1.f : 0.f);
 	ggWaterHeaterButton.PutValue(controlled->WaterHeater.is_enabled ? 1.f : 0.f);
-	ggWaterCircuitsLinkButton.PutValue(controlled->WaterCircuitsLink ? 1.f : 0.f);
+	ggWaterCircuitsLinkButton.PutValue(controlled->WaterCircuitsLink() ? 1.f : 0.f);
 	// fuel pump
 	if (ggFuelPumpButton.type() != TGaugeType::push)
 	{

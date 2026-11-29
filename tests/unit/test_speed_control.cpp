@@ -21,7 +21,7 @@ std::vector<test::channel> cruise() {
 	    {"SpeedCtrlStandby", [](auto const &M) { return M.SpeedCtrlUnit.Standby ? 1.0 : 0.0; }},
 	    {"SpeedCtrlValue", [](auto const &M) { return M.SpeedCtrlValue; }},
 	    {"eimic", [](auto const &M) { return M.eimic; }},
-	    {"eimicSpeedCtrl", [](auto const &M) { return M.eimicSpeedCtrl; }},
+	    {"eimicSpeedCtrl", [](auto const &M) { return M.eimicSpeedCtrl(); }},
 	    {"eimic_real", [](auto const &M) { return M.eimic_real; }},
 	};
 }
@@ -73,8 +73,8 @@ TEST_CASE("speed control: the field shunting of the vehicles without a cruise co
 			scenario scenario{std::string{"speed control/shunting/"} + path, motion() + traction() + cruise()};
 			scenario.add(path, 1);
 			auto &loco{scenario.cab()};
-			REQUIRE_FALSE(loco.SpeedCtrl);
-			REQUIRE_FALSE(loco.AutoRelayFlag);
+			REQUIRE_FALSE(loco.SpeedCtrl());
+			REQUIRE_FALSE(loco.AutoRelayFlag());
 			REQUIRE(scenario.start_up());
 			scenario.get_going();
 			scenario.full_power(60.0);
@@ -99,8 +99,8 @@ TEST_CASE("speed control: the field shunting of the vehicles without a cruise co
 		scenario scenario{"speed control/shunting/su45_v2/301d", motion() + traction() + cruise()};
 		scenario.add("su45_v2/301d", 1);
 		auto &loco{scenario.cab()};
-		REQUIRE_FALSE(loco.SpeedCtrl);
-		REQUIRE(loco.AutoRelayFlag);
+		REQUIRE_FALSE(loco.SpeedCtrl());
+		REQUIRE(loco.AutoRelayFlag());
 		REQUIRE(scenario.start_up());
 		scenario.get_going();
 		scenario.full_power(5.0);
@@ -109,7 +109,7 @@ TEST_CASE("speed control: the field shunting of the vehicles without a cruise co
 			scenario.wait(10.0);
 			most = std::max(most, loco.ScndCtrlPos());
 		}
-		CHECK(most == loco.ScndCtrlPosNo);
+		CHECK(most == loco.ScndCtrlPosNo());
 		// the driver can't move it
 		CHECK_FALSE(loco.DecScndCtrl(2));
 		CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
@@ -126,8 +126,8 @@ TEST_CASE("speed control: the vehicles whose secondary controller is the cruise 
 		scenario scenario{"speed control/cruise/impuls_v1/31we-a_pr", motion() + traction() + cruise()};
 		scenario.add("impuls_v1/31we-a_pr", 1).add("impuls_v1/31we-b_pr").add("impuls_v1/31we-c_pr").add("impuls_v1/31we-d_pr");
 		auto &unit{scenario.cab()};
-		REQUIRE(unit.SpeedCtrl);
-		REQUIRE(unit.ScndCtrlPosNo == 1);
+		REQUIRE(unit.SpeedCtrl());
+		REQUIRE(unit.ScndCtrlPosNo() == 1);
 		REQUIRE(scenario.start_up());
 		scenario.get_going();
 		scenario.full_power(40.0);
@@ -151,9 +151,9 @@ TEST_CASE("speed control: the vehicles whose secondary controller is the cruise 
 		scenario scenario{"speed control/cruise/e186_v2/eu47", motion() + traction() + cruise()};
 		scenario.add("e186_v2/eu47", 1);
 		auto &loco{scenario.cab()};
-		REQUIRE(loco.SpeedCtrl);
-		REQUIRE(loco.SpeedCtrlTypeTime);
-		REQUIRE(loco.ScndCtrlPosNo == 4);
+		REQUIRE(loco.SpeedCtrl());
+		REQUIRE(loco.SpeedCtrlTypeTime());
+		REQUIRE(loco.ScndCtrlPosNo() == 4);
 		REQUIRE(scenario.start_up());
 		scenario.get_going();
 		scenario.act("raise");
@@ -162,11 +162,11 @@ TEST_CASE("speed control: the vehicles whose secondary controller is the cruise 
 		}
 		REQUIRE(loco.ScndCtrlPos() == 3);
 		scenario.wait(10.0);
-		CHECK(loco.NewSpeed > 0.0);
+		CHECK(loco.NewSpeed() > 0.0);
 		scenario.act("set");
 		CHECK(loco.DecScndCtrl(1));
 		scenario.wait(1.0);
-		CHECK(loco.SpeedCtrlValue == doctest::Approx(loco.NewSpeed));
+		CHECK(loco.SpeedCtrlValue == doctest::Approx(loco.NewSpeed()));
 		CHECK(loco.SpeedCtrlUnit.IsActive);
 		scenario.full_power(60.0);
 		CHECK(loco.Vel == doctest::Approx(loco.SpeedCtrlValue).epsilon(0.1));
@@ -185,9 +185,9 @@ TEST_CASE("speed control: the field shunting of the vehicles with a cruise contr
 		scenario scenario{"speed control/both/6dg_v1/6dg", motion() + traction() + cruise(), test::track{}};
 		scenario.add("6dg_v1/6dg", 1);
 		auto &loco{scenario.cab()};
-		REQUIRE(loco.SpeedCtrl);
-		REQUIRE(loco.AutoRelayFlag);
-		REQUIRE(loco.ScndCtrlPosNo == 1);
+		REQUIRE(loco.SpeedCtrl());
+		REQUIRE(loco.AutoRelayFlag());
+		REQUIRE(loco.ScndCtrlPosNo() == 1);
 		get_6dg_going(scenario);
 		scenario.act("raise");
 		move_to(loco, dg_raise);
@@ -209,8 +209,8 @@ TEST_CASE("speed control: the field shunting of the vehicles with a cruise contr
 		scenario scenario{"speed control/both/st45_v2/301dd", motion() + traction() + cruise(), test::track{}};
 		scenario.add("st45_v2/301dd", 1);
 		auto &loco{scenario.cab()};
-		REQUIRE(loco.SpeedCtrl);
-		REQUIRE(loco.AutoRelayFlag);
+		REQUIRE(loco.SpeedCtrl());
+		REQUIRE(loco.AutoRelayFlag());
 		REQUIRE(scenario.start_up());
 		scenario.get_going();
 		scenario.full_power(5.0);

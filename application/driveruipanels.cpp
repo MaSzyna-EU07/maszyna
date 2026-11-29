@@ -167,7 +167,7 @@ drivingaid_panel::update() {
                 STR_C("Brakes: %5.1f+%-2.0f%c%s"),
                 readout.brake_first,
                 readout.local_brake,
-                physics->SlippingWheels ? '!' : ' ',
+                physics->SlippingWheels() ? '!' : ' ',
                 expandedtext.c_str() );
         }
         else {
@@ -176,7 +176,7 @@ drivingaid_panel::update() {
                 m_buffer.data(), m_buffer.size(),
                 STR_C("Brakes: %5.1f%c%s"),
                 readout.brake_first,
-                physics->SlippingWheels ? '!' : ' ',
+                physics->SlippingWheels() ? '!' : ' ',
                 expandedtext.c_str() );
         }
 
@@ -386,11 +386,11 @@ timetable_panel::update() {
             if( false == owner->is_dmu()
              && false == owner->is_emu() ) {
 				//odejmij lokomotywy czynne, a przynajmniej aktualną
-				consistmass -= owner->pVehicle->physics->TotalMass;
+				consistmass -= owner->pVehicle->physics->TotalMass();
 				// subtract potential other half of a two-part vehicle
-				if( auto const *previous { owner->pVehicle->Prev( Coupling::permanent ) }; previous != nullptr ) { consistmass -= previous->physics->TotalMass; }
+				if( auto const *previous { owner->pVehicle->Prev( Coupling::permanent ) }; previous != nullptr ) { consistmass -= previous->physics->TotalMass(); }
 				auto const *next { owner->pVehicle->Next( Coupling::permanent ) };
-				if( next != nullptr ) { consistmass -= next->physics->TotalMass; }
+				if( next != nullptr ) { consistmass -= next->physics->TotalMass(); }
 			}
             std::snprintf(
                 m_buffer.data(), m_buffer.size(),
@@ -893,10 +893,10 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         std::string( isdieselinshuntmode ? to_string( physics.AnPos(), 2 ) + STR(" (shunt mode)") : std::to_string( physics.ScndCtrlPos() ) + "(" + std::to_string( physics.ScndCtrlActualPos ) + ")" ).c_str(),
         // engine
         physics.EnginePower,
-        std::abs( physics.TrainType == train_type::emu ? physics.ShowCurrent( 0 ) : physics.Im ),
+        std::abs( physics.TrainType() == train_type::emu ? physics.ShowCurrent( 0 ) : physics.Im ),
         // revolutions
         std::abs( physics.enrot ) * 60,
-        std::abs( physics.nrot ) * physics.Transmision.Ratio * 60,
+        std::abs( physics.nrot() ) * physics.Transmision.Ratio * 60,
         physics.RventRot * 60,
         std::abs( physics.MotorBlowers[VehicleEnd::front].revolutions ),
         std::abs( physics.MotorBlowers[VehicleEnd::rear].revolutions ),
@@ -912,7 +912,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
             physics.diesel.heat.Ts,
             physics.diesel.heat.To,
             physics.diesel.heat.temperatura1,
-            physics.WaterCircuitsLink ? '-' : '|',
+            physics.WaterCircuitsLink() ? '-' : '|',
             physics.diesel.heat.temperatura2 );
         textline += m_buffer.data();
     }
@@ -962,12 +962,12 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         m_buffer.data(), m_buffer.size(),
 	    STR_C("Forces:\n tractive: %.1f, brake: %.1f, drag: %.2f%s\nAcceleration:\n tangential: %.2f, normal: %.2f (path radius: %s)\nVelocity: %.2f, distance traveled: %.2f\nPosition: [%.2f, %.2f, %.2f]"),
         // forces
-        physics.Ft * 0.001f * ( physics.CabOccupied() ? physics.CabOccupied() : vehicle.ctOwner ? vehicle.ctOwner->Controlling()->CabOccupied() : 1 ) + 0.001f,
+        physics.Ft() * 0.001f * ( physics.CabOccupied() ? physics.CabOccupied() : vehicle.ctOwner ? vehicle.ctOwner->Controlling()->CabOccupied() : 1 ) + 0.001f,
         physics.Fb * 0.001f,
 	    physics.FrictionForce() * 0.001f,
-        physics.SlippingWheels ? " (!)" : "",
+        physics.SlippingWheels() ? " (!)" : "",
         // acceleration
-        physics.AccSVBased,
+        physics.AccSVBased(),
         physics.AccN() + 0.001f,
         std::string( std::abs( physics.RunningShape.R ) > 15000.0 ? "~0" : to_string( physics.RunningShape.R, 0 ) ).c_str(),
         // velocity

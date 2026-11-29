@@ -219,9 +219,9 @@ void TTrain::update_sounds(double const Deltatime)
 		{
 
 			auto const brakeforceratio{
-			    std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->brakes.config.blocksPerAxle))), 0.0, 1.0)};
+			    std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles() * std::max(1, occupied->brakes.config.blocksPerAxle))), 0.0, 1.0)};
 			// HACK: in external view mute the sound rather than stop it, in case there's an opening bookend it'd (re)play on sound restart after returning inside
-			volume = FreeFlyModeFlag ? 0.0 : rsBrake->m_amplitudeoffset + std::sqrt(brakeforceratio * std::lerp(0.4, 1.0, occupied->Vel / (1 + occupied->Vmax))) * rsBrake->m_amplitudefactor;
+			volume = FreeFlyModeFlag ? 0.0 : rsBrake->m_amplitudeoffset + std::sqrt(brakeforceratio * std::lerp(0.4, 1.0, occupied->Vel / (1 + occupied->Vmax()))) * rsBrake->m_amplitudefactor;
 			rsBrake->pitch(static_cast<float>(rsBrake->m_frequencyoffset + occupied->Vel * rsBrake->m_frequencyfactor));
 			rsBrake->gain(static_cast<float>(volume));
 			rsBrake->play(sound_flags::exclusive | sound_flags::looping);
@@ -242,7 +242,7 @@ void TTrain::update_sounds(double const Deltatime)
 	if (dsbSlipAlarm)
 	{
 		// alarm przy poslizgu dla 181/182 - BOMBARDIER
-		if (controlled->SlippingWheels && DynamicObject->GetVelocity() > 1.0)
+		if (controlled->SlippingWheels() && DynamicObject->GetVelocity() > 1.0)
 		{
 			dsbSlipAlarm->play(sound_flags::exclusive | sound_flags::looping);
 		}
@@ -429,11 +429,11 @@ void TTrain::update_sounds(double const Deltatime)
 void TTrain::update_sounds_resonancenoise(sound_source &Sound) const
 {
 	// frequency calculation
-	auto const normalizer{occupied->Vmax * 0.01f};
+	auto const normalizer{occupied->Vmax() * 0.01f};
 	auto const soundfrequency{Sound.m_frequencyoffset + Sound.m_frequencyfactor * occupied->Vel * normalizer};
 
 	// volume calculation
-	auto volume = Sound.m_amplitudeoffset + Sound.m_amplitudefactor * std::lerp(occupied->Vel / (1 + occupied->Vmax), 1.0, 0.5); // scale base volume between 0.5-1.0
+	auto volume = Sound.m_amplitudeoffset + Sound.m_amplitudefactor * std::lerp(occupied->Vel / (1 + occupied->Vmax()), 1.0, 0.5); // scale base volume between 0.5-1.0
 
 	if (volume > 0.05)
 	{
@@ -448,16 +448,16 @@ void TTrain::update_sounds_resonancenoise(sound_source &Sound) const
 void TTrain::update_sounds_runningnoise(sound_source &Sound)
 {
 	// frequency calculation
-	auto const normalizer{(true == Sound.is_combined() ? occupied->Vmax * 0.01f : 1.f)};
+	auto const normalizer{(true == Sound.is_combined() ? occupied->Vmax() * 0.01f : 1.f)};
 	auto const soundfrequency{Sound.m_frequencyoffset + Sound.m_frequencyfactor * occupied->Vel * normalizer};
 
 	// volume calculation
-	auto volume = Sound.m_amplitudeoffset + Sound.m_amplitudefactor * std::lerp(occupied->Vel / (1 + occupied->Vmax), 1.0,
+	auto volume = Sound.m_amplitudeoffset + Sound.m_amplitudefactor * std::lerp(occupied->Vel / (1 + occupied->Vmax()), 1.0,
 	                                                                              0.5); // scale base volume between 0.5-1.0
-	if (std::abs(occupied->nrot) > 0.01)
+	if (std::abs(occupied->nrot()) > 0.01)
 	{
 		// hamulce wzmagaja halas
-		auto const brakeforceratio{(std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->brakes.config.blocksPerAxle))), 0.0, 1.0))};
+		auto const brakeforceratio{(std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles() * std::max(1, occupied->brakes.config.blocksPerAxle))), 0.0, 1.0))};
 
 		volume *= 1 + 0.125 * brakeforceratio;
 	}

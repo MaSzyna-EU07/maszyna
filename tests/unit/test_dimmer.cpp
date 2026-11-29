@@ -63,7 +63,7 @@ TEST_CASE("dimmer: a DefaultPos past the end of the list starts the dimmer at it
 
 TEST_CASE("dimmer: without the modern dimmer a DefaultPos past the end of the list puts the dimmer at its last position") {
 	vehicle cab{dimmer_list(nlohmann::ordered_json::array({plain, dimmed}), 7).set("Switches", "ModernDimmer", "No")};
-	REQUIRE_FALSE(cab->enableModernDimmer);
+	REQUIRE_FALSE(cab->enableModernDimmer());
 
 	CHECK(cab->DimmerPosition() == 1);
 	CHECK(cab->currentDimPosition().isDimmed);

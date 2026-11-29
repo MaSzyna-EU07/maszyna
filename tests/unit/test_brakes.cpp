@@ -167,14 +167,14 @@ TEST_CASE("brakes: a wagon standing braked on a gradient sleeps while the brakes
 	wagon.run(30.0, slope);
 	REQUIRE(wagon->brakes.cylinderPressure > 1.0);
 	CHECK(std::abs(wagon.speed()) < 0.01);
-	CHECK_FALSE(wagon->PhysicActivation);
+	CHECK_FALSE(wagon->PhysicActivation());
 
 	// the brakes holding as they are, it sleeps on
 	auto wakes{0};
 	for (int step = 0; step < 12000; ++step) {
-		auto const asleep{false == wagon->PhysicActivation};
+		auto const asleep{false == wagon->PhysicActivation()};
 		wagon.step(slope);
-		if (asleep && wagon->PhysicActivation) {
+		if (asleep && wagon->PhysicActivation()) {
 			++wakes;
 		}
 	}
@@ -187,7 +187,7 @@ TEST_CASE("brakes: a wagon standing braked on a gradient sleeps while the brakes
 	CHECK(wagon->brakes.cylinderPressure < 0.1);
 	CHECK(wagon->Fb < 1.0);
 	CHECK(std::abs(wagon.speed()) > 1.0);
-	CHECK(wagon->PhysicActivation);
+	CHECK(wagon->PhysicActivation());
 }
 
 TEST_CASE("brakes: a wagon held by its hand brake on a gradient wakes and rolls away once the hand brake is released") {
@@ -202,7 +202,7 @@ TEST_CASE("brakes: a wagon held by its hand brake on a gradient wakes and rolls 
 	wagon.run(90.0, slope);
 	REQUIRE(wagon->brakes.cylinderPressure < 0.1);
 	CHECK(std::abs(wagon.speed()) < 0.01);
-	CHECK_FALSE(wagon->PhysicActivation);
+	CHECK_FALSE(wagon->PhysicActivation());
 
 	wagon->DecManualBrakeLevel(ManualBrakePosNo);
 	wagon.run(30.0, slope);

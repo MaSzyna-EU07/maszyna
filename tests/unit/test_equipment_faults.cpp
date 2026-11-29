@@ -16,18 +16,18 @@ TEST_CASE("equipment faults: the number of a message comes back as it went in") 
 
 TEST_CASE("equipment faults: the fault of the control opens the line contactors and holds the start until it clears") {
 	test::vehicle loco{test::definition::fiz("4e_v1/4e")};
-	auto const delay{loco->InitialCtrlDelay};
+	auto const delay{loco->InitialCtrlDelay()};
 	loco->lineContactors.Close();
 	loco->SetEquipmentFaults(EquipmentFault::control);
 	CHECK(loco->equipmentFaults.HasAll(EquipmentFault::control));
 	CHECK_FALSE(loco->lineContactors.IsClosed());
-	CHECK(loco->InitialCtrlDelay > 100000000.0);
+	CHECK(loco->InitialCtrlDelay() > 100000000.0);
 	// set again, it doesn't move the delay further
 	loco->SetEquipmentFaults(EquipmentFault::control);
-	CHECK(loco->InitialCtrlDelay < 200000000.0);
+	CHECK(loco->InitialCtrlDelay() < 200000000.0);
 	loco->SetEquipmentFaults({});
 	CHECK(loco->equipmentFaults.Empty());
-	CHECK(loco->InitialCtrlDelay == doctest::Approx(delay));
+	CHECK(loco->InitialCtrlDelay() == doctest::Approx(delay));
 }
 
 TEST_CASE("equipment faults: the fault of the compressor moves its pressures out of reach, and back") {

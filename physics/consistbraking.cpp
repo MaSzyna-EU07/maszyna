@@ -70,7 +70,7 @@ void physics::ConsistBrakeBlending::SetControl(Step &state, Vehicle &Lead, Input
     Lead.CheckEIMIC(dt1);
     Lead.CheckSpeedCtrl(dt1);
 
-    state.eimic = std::min(Lead.eimic, Lead.eimicSpeedCtrl);
+    state.eimic = std::min(Lead.eimic, Lead.eimicSpeedCtrl());
     Lead.eimic_real = state.eimic;
     // Elf: full braking at once in the lowest position, and in the emergency brake position below it
     if (Lead.EIMCtrlType == 2 && Lead.MainCtrlPos() <= Lead.EIMCtrlEmergencyPositions())
@@ -101,18 +101,18 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
             + ( vehicle->brakes.config.maxPressureMass > 1.0 ?
                 0.0 :
                 vehicle->Mass )
-            + vehicle->Mred;
+            + vehicle->Mred();
         auto const Nmax = ((vehicle->brakes.config.pressureToForce * vehicle->brakes.config.maxCylinderPressure[0] -
                        vehicle->brakes.config.cylinders.springForce) *
                           vehicle->brakes.config.cylinders.leverRatio[0] -
                       vehicle->brakes.config.cylinders.slackAdjusterForce) *
                      vehicle->brakes.config.cylinders.count * vehicle->brakes.config.cylinders.riggingEfficiency;
         state.FmaxPN += Nmax * vehicle->brakes.distributor->GetFC(
-                      Nmax / (vehicle->NAxles * vehicle->brakes.config.blocksPerAxle),
+                      Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle),
                       vehicle->brakes.blending.referenceSpeed) *
                   1000; // sila hamowania pn
         state.FmaxED += vehicle->lineBreaker.IsClosed() && vehicle->DirActive != 0 && vehicle->inductionMotor.inverterRatio == 1.0 &&
-                          vehicle->inductionMotor.braking.maxForce * vehicle->NPoweredAxles > 0 ?
+                          vehicle->inductionMotor.braking.maxForce * vehicle->NPoweredAxles() > 0 ?
                       vehicle->inductionMotor.braking.maxForce * 1000 :
                       0; // chwilowy max ED -> do rozdzialu sil
         FED -= std::min(vehicle->inductionMotor.state.maxForce, 0.0) *
@@ -123,8 +123,8 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
                 1000; // chwilowo realizowane ED -> do pneumatyki
         Frj += std::max(vehicle->inductionMotor.state.maxForce, 0.0) *
             1000;// chwilowo realizowany napęd -> do utrzymującego
-        state.masa += vehicle->TotalMass;
-        state.osie += vehicle->NAxles;
+        state.masa += vehicle->TotalMass();
+        state.osie += vehicle->NAxles();
     }
 }
 
@@ -217,7 +217,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
     if( state.LBR > Lead.brakes.blending.minEdDemand
      && ( Lead.brakes.config.driverValveType == TBrakeHandle::MHZ_EN57 ?
             (Lead.brakes.operatingMode & bom_MED) != 0 :
-            Lead.EpFuse ) ) {
+            Lead.EpFuse() ) ) {
         state.FzadED = std::min( state.Fzad, state.FmaxED );
     }
     /*/ELF - wdrazanie ED po powrocie na utrzymanie hamowania - do usuniecia
@@ -280,14 +280,14 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
                      vehicle->brakes.config.cylinders.count * vehicle->brakes.config.cylinders.riggingEfficiency;
         FmaxEP[i] = Nmax *
                     vehicle->brakes.distributor->GetFC(
-                        Nmax / (vehicle->NAxles * vehicle->brakes.config.blocksPerAxle),
+                        Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle),
                         vehicle->brakes.blending.referenceSpeed) *
                     1000; // sila hamowania pn
 
         PrzekrF[i] = false;
         FzED[i] = state.FmaxED > 0 ? state.FzadED / state.FmaxED : 0;
         vehicle->SetAnPos(Lead.ScndS ? state.LBR : FzED[i]);
-        FzEP[ i ] = static_cast<float>( state.FzadPN * vehicle->NAxles ) / static_cast<float>( state.osie );
+        FzEP[ i ] = static_cast<float>( state.FzadPN * vehicle->NAxles() ) / static_cast<float>( state.osie );
         ++i;
         vehicle->ShuntMode = Lead.ShuntMode;
         vehicle->ShuntModeAllow = Lead.ShuntModeAllow;
@@ -300,12 +300,12 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
         for (auto *vehicle : Consist)
         {
             if (FzEP[i] > 0.01 &&
-                FzEP[i] > vehicle->TotalMass * vehicle->inductionMotor.braking.maxEpDeceleration + std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 &&
+                FzEP[i] > vehicle->TotalMass() * vehicle->inductionMotor.braking.maxEpDeceleration + std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 &&
                 !PrzekrF[i])
             {
                 float przek1 = -std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 +
                                FzEP[i] -
-                               vehicle->TotalMass *
+                               vehicle->TotalMass() *
                                    vehicle->inductionMotor.braking.maxEpDeceleration * 0.999;
                 PrzekrF[i] = true;
                 test = true;
@@ -345,7 +345,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
         float VelC = EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed;//korekcja EP po prędkości
         float FmaxPoj = Nmax *
             vehicle->brakes.distributor->GetFC(
-                Nmax / (vehicle->NAxles * vehicle->brakes.config.blocksPerAxle), VelC) *
+                Nmax / (vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle), VelC) *
             1000; // sila hamowania pn
         vehicle->brakes.SetIndependentPositionEim(FzEP[i] / FmaxPoj);
         if (vehicle->brakes.IndependentPositionEim()>0.009)

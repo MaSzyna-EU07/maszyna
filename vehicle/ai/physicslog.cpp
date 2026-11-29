@@ -65,11 +65,11 @@ std::string TController::physicslog_line() const {
     std::ostringstream line;
     line << std::fixed << std::setprecision( 4 )
         << ElapsedTime << " "
-        << fabs(11.31 * occupied->WheelDiameter * occupied->nrot) << " "
+        << fabs(11.31 * occupied->WheelDiameter() * occupied->nrot()) << " "
         << mvControlling->AccS() << " "
         << occupied->Couplers[1].Dist << " "
         << occupied->Couplers[1].CForce << " "
-        << occupied->Ft << " "
+        << occupied->Ft() << " "
         << occupied->Ff << " "
         << occupied->Fb << " "
         << occupied->brakes.cylinderPressure << " "
@@ -84,7 +84,7 @@ std::string TController::physicslog_line() const {
         << occupied->CommandIn.Value1 << " "
         << occupied->CommandIn.Value2 << " "
         << int(mvControlling->SecuritySystem.is_blinking()) << " "
-        << int(mvControlling->SlippingWheels) << " "
+        << int(mvControlling->SlippingWheels()) << " "
         << mvControlling->diesel.heat.Ts << " "
         << mvControlling->diesel.heat.To << " "
         << mvControlling->diesel.heat.temperatura1 << " "
@@ -114,7 +114,7 @@ void TController::PhysicsLog()
 #endif
 #if LOGPRESS == 1
     std::ostringstream line;
-    line << ElapsedTime << "\t" << fabs(11.31 * occupied->WheelDiameter * occupied->nrot)
+    line << ElapsedTime << "\t" << fabs(11.31 * occupied->WheelDiameter() * occupied->nrot())
          << "\t";
     line << mvControlling->AccS() << "\t";
     line << occupied->brakePipe.Pressure() << "\t" << occupied->brakes.controlReservoirPressure << "\t"

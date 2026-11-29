@@ -99,7 +99,7 @@ TController::control_wheelslip() {
     // wheels grip again, the next notch slips again, and a heavy train on poor rails slips, grips and snatches over
     // and over, and may never get going (#187). a vehicle without sand starts as before
     auto const velocity { std::abs( occupied->Vel ) };
-    if( mvControlling->SlippingWheels
+    if( mvControlling->SlippingWheels()
      && velocity < EU07_AI_SANDEDSTARTVELOCITY
      && false == mvControlling->IsMainCtrlNoPowerPos()
      && mvControlling->Sand > 0.0 ) {
@@ -110,7 +110,7 @@ TController::control_wheelslip() {
         sandedStart.active = false;
     }
     // wheel slip
-    if( mvControlling->SlippingWheels ) {
+    if( mvControlling->SlippingWheels() ) {
         cue_action( driver_hint::sandingon ); // piasku!
         if( false == sandedStart.active ) {
             cue_action( driver_hint::tractiveforcedecrease );
@@ -125,13 +125,13 @@ TController::control_wheelslip() {
         cue_action( driver_hint::brakingforcedecrease );
         ++iDriverFailCount;
     }
-    else if( ( std::fabs( mvControlling->Im ) > 0.75 * mvControlling->ImaxHi )
+    else if( ( std::fabs( mvControlling->Im ) > 0.75 * mvControlling->ImaxHi() )
           || ( sandedStart.active && false == mvControlling->IsMainCtrlNoPowerPos() ) ) {
         cue_action( driver_hint::sandingon ); // piaskujemy tory, coby się nie ślizgać
     }
     else {
         // deactivate sandbox if we aren't slipping
-        if( mvControlling->SandDose ) {
+        if( mvControlling->SandDose() ) {
             cue_action( driver_hint::sandingoff );
         }
     }
@@ -160,14 +160,14 @@ TController::control_pantographs() {
     // or the vehicle isn't shunting
     auto const shuntpantographsetup {
         OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt ) ?
-            occupied->AIHintShuntPantstate :
+            occupied->AIHintShuntPantstate() :
             0 };
 
     // raise/lower pantographs as needed
     auto const useregularpantographlayout {
         pVehicle->Next(Coupling::control) == nullptr // standalone
      || is_emu() // special case
-     || mvControlling->TrainType == train_type::et41 }; // special case
+     || mvControlling->TrainType() == train_type::et41 }; // special case
 
     if( occupied->Vel > EU07_AI_NOMOVEMENT ) {
 
@@ -193,7 +193,7 @@ TController::control_pantographs() {
                     // shunting with the pantograph setup the .fiz suggests for it
                     control_pantographs_setup( shuntpantographsetup );
                 }
-                else if( occupied->AIHintPantstate == 0 ) {
+                else if( occupied->AIHintPantstate() == 0 ) {
                     // jazda na tylnym
                     if( iDirection >= 0 && useregularpantographlayout ) {
                         // jak jedzie w kierunku sprzęgu 0
@@ -236,7 +236,7 @@ TController::control_pantographs() {
                 else {
                     // use suggested pantograph setup
                     if( occupied->Vel > 5 ) {
-                        auto const pantographsetup{ occupied->AIHintPantstate };
+                        auto const pantographsetup{ occupied->AIHintPantstate() };
                         cue_action(
                             pantographsetup & 1 << 0 ? driver_hint::frontpantographvalveon : driver_hint::frontpantographvalveoff );
                         cue_action(
@@ -404,7 +404,7 @@ TController::control_handles() {
     case TEngineType::ElectricSeriesMotor: {
         // styczniki liniowe rozłączone    yBARC
         if( false == mvControlling->lineContactors.IsClosed()
-         && false == mvControlling->DelayCtrlFlag
+         && false == mvControlling->DelayCtrlFlag()
          && mvControlling->MainCtrlPowerPos() > 1 ) {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }
@@ -428,7 +428,7 @@ TController::control_handles() {
     case TEngineType::DieselElectric: {
         // styczniki liniowe rozłączone    yBARC
         if( false == mvControlling->lineContactors.IsClosed()
-         && false == mvControlling->DelayCtrlFlag
+         && false == mvControlling->DelayCtrlFlag()
          && mvControlling->MainCtrlPowerPos() > 1 ) {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }

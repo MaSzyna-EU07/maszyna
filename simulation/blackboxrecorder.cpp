@@ -76,7 +76,7 @@ std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle cons
 	return on(Occupied.lowVoltage.IsBatteryOn() || Controlling.lowVoltage.IsBatteryOn(), device::battery) | on(Controlling.lineBreaker.IsClosed(), device::main_breaker) |
 	       on(Controlling.pantographs[VehicleEnd::front].is_active, device::pantograph_front) | on(Controlling.pantographs[VehicleEnd::rear].is_active, device::pantograph_rear) |
 	       on(Controlling.converter.IsRunning(), device::converter) | on(Controlling.air.compressor.IsRunning(), device::compressor) | on(Controlling.lineContactors.IsClosed(), device::line_contactors) |
-	       on(Controlling.FuseFlag, device::overload_relay) | on(Controlling.SandDose, device::sanding) | on(Occupied.WarningSignal() != 0, device::horn) |
+	       on(Controlling.FuseFlag, device::overload_relay) | on(Controlling.SandDose(), device::sanding) | on(Occupied.WarningSignal() != 0, device::horn) |
 	       on(false == Occupied.Doors.instances[VehicleSide::left].is_closed, device::doors_left) |
 	       on(false == Occupied.Doors.instances[VehicleSide::right].is_closed, device::doors_right) | on(Occupied.Radio(), device::radio) |
 	       on(Controlling.trainHeating.IsOn(), device::heating) | on(Occupied.brakes.spring.isActive, device::spring_brake) | on(Controlling.ShuntMode, device::shunt_mode) |
@@ -87,7 +87,7 @@ std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle cons
 	       on(Occupied.brakes.distributor != nullptr && Occupied.brakes.distributor->Releaser(), device::brake_releaser) | on(Controlling.FuelPump.is_active, device::fuel_pump) |
 	       on(Controlling.OilPump.is_active, device::oil_pump) |
 	       on(Controlling.MotorBlowers[VehicleEnd::front].is_active || Controlling.MotorBlowers[VehicleEnd::rear].is_active, device::motor_blowers) |
-	       on(Controlling.diesel.heat.engine_is_hot, device::engine_hot) | on(Controlling.SpeedCtrl && Controlling.SpeedCtrlUnit.IsActive, device::speed_control);
+	       on(Controlling.diesel.heat.engine_is_hot, device::engine_hot) | on(Controlling.SpeedCtrl() && Controlling.SpeedCtrlUnit.IsActive, device::speed_control);
 }
 
 std::uint8_t engine_of(physics::Vehicle const &Physics) {
@@ -431,7 +431,7 @@ void blackbox_recorder::write_cab() {
 	// the vehicle itself, if none in the unit is powered
 	auto const *powered{train->Dynamic()->FindPowered()};
 	auto const facing{powered->DirectionGet() * vehicle->DirectionGet()};
-	sample.wheel_speed_kmh = static_cast<float>(facing * M_PI * powered->physics->WheelDiameter * powered->physics->nrot * 3.6);
+	sample.wheel_speed_kmh = static_cast<float>(facing * M_PI * powered->physics->WheelDiameter() * powered->physics->nrot() * 3.6);
 	sample.acceleration = static_cast<float>(controlling->AccS());
 	sample.lateral_acceleration = static_cast<float>(occupied->AccN());
 	if (owner != nullptr && owner->is_train()) {
@@ -445,7 +445,7 @@ void blackbox_recorder::write_cab() {
 	sample.driving = driver_of(*vehicle);
 	sample.flags = (FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (owner != nullptr && owner->is_active() ? blackbox::cab_flags::ai_valid : 0) |
 	               (controlling->SecuritySystem.is_blinking() ? blackbox::cab_flags::alerter_blinking : 0) |
-	               (controlling->SecuritySystem.is_beeping() ? blackbox::cab_flags::alerter_beeping : 0) | (controlling->SlippingWheels ? blackbox::cab_flags::wheel_slip : 0) |
+	               (controlling->SecuritySystem.is_beeping() ? blackbox::cab_flags::alerter_beeping : 0) | (controlling->SlippingWheels() ? blackbox::cab_flags::wheel_slip : 0) |
 	               (occupied->RadioStopFlag() ? blackbox::cab_flags::radio_stop : 0) | (occupied->brakes.alarmChain ? blackbox::cab_flags::alarm_chain : 0);
 	sample.main_controller = static_cast<std::int8_t>(controlling->MainCtrlPos());
 	sample.scnd_controller = static_cast<std::int8_t>(controlling->ScndCtrlPos());
@@ -483,7 +483,7 @@ void blackbox_recorder::write_cab() {
 	sample.water_temperature = controlling->diesel.heat.Twy;
 	sample.oil_temperature = controlling->diesel.heat.To;
 	sample.engine_temperature = controlling->diesel.heat.Ts;
-	sample.speed_control_kmh = controlling->SpeedCtrl ? static_cast<float>(controlling->SpeedCtrlUnit.DesiredVelocity) : 0.0f;
+	sample.speed_control_kmh = controlling->SpeedCtrl() ? static_cast<float>(controlling->SpeedCtrlUnit.DesiredVelocity) : 0.0f;
 	sample.engine_power = static_cast<float>(controlling->EnginePower);
 	sample.hand_brake = static_cast<std::int8_t>(std::clamp(occupied->brakes.HandBrakePosition(), -128, 127));
 	sample.brake_mode = static_cast<std::uint8_t>(occupied->brakes.operatingMode);

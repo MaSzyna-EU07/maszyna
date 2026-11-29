@@ -18,7 +18,7 @@ void release_ai_controls(physics::Vehicle &Occupied, physics::Vehicle &Controlli
 	// the AI's hornoff action touches the horn only while the AI drives
 	Occupied.SetWarningSignal(0);
 	// the AI drives the sandbox directly, bypassing the manual and automatic sanding states
-	if (Controlling.SandDose && false == (Controlling.SandDoseManual || Controlling.SandDoseAuto)) {
+	if (Controlling.SandDose() && false == (Controlling.SandDoseManual || Controlling.SandDoseAuto)) {
 		Controlling.Sandbox(false);
 	}
 	if (Occupied.DepartureSignal) {
@@ -54,7 +54,7 @@ int dimmer_position(physics::Vehicle const &Occupied, bool const Headlightson) {
 	auto const count{static_cast<int>(positions.size())};
 	auto const isoff{[&positions, count](int const Position) { return Position < 0 || Position >= count || positions[Position].isOff; }};
 
-	if (false == Occupied.enableModernDimmer || false == Headlightson || false == isoff(current)) {
+	if (false == Occupied.enableModernDimmer() || false == Headlightson || false == isoff(current)) {
 		return current;
 	}
 	if (false == isoff(Occupied.modernDimmerDefaultPosition)) {

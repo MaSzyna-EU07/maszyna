@@ -100,7 +100,7 @@ TEST_CASE("6Dg: the shipped definition sets the controller's power demand in ste
 	vehicle loco{shipped(), 0.0, "test", 1};
 	// the key as the game data has it, on the controller it acts on
 	REQUIRE(loco->EIMCtrlType == 3);
-	CHECK(loco->UniCtrlValStep == doctest::Approx(0.05));
+	CHECK(loco->UniCtrlValStep() == doctest::Approx(0.05));
 	// the ends of the table: raising goes up to 1, lowering down to 0, 20 steps of 0.05 between them
 	auto const top{loco->UniCtrlList[raise].SetCtrlVal};
 	auto const bottom{loco->UniCtrlList[lower].SetCtrlVal};
@@ -180,7 +180,7 @@ TEST_CASE("6Dg: the diesel-electric drive follows the stepped demand") {
 		REQUIRE(loco->eimic == doctest::Approx(0.05 * taps));
 		REQUIRE(loco->eimic_real == doctest::Approx(0.05 * taps));
 		test::drive(test::driving(loco), line, 10.0);
-		readings.emplace_back(loco->eimic_real, loco->enrot, std::abs(loco->Ft), loco->EnginePower, std::abs(loco.speed()));
+		readings.emplace_back(loco->eimic_real, loco->enrot, std::abs(loco->Ft()), loco->EnginePower, std::abs(loco.speed()));
 	}
 	// at 0.25, 0.5, 0.75 and 1: the engine at 897, 1198, 1499 and (still running up to) 1800 rpm as the WWList table
 	// gives, about 28, 37, 48 and 59 kN, 87, 261, 445 and 663 kW, 14, 24, 28 and 30 km/h
@@ -200,7 +200,7 @@ TEST_CASE("6Dg: the diesel-electric drive follows the stepped demand") {
 TEST_CASE("6Dg: without CtrlValStep the demand moves continuously between the rows of the table, as before") {
 	test::track const line{0.15, 0.0};
 	vehicle loco{shipped().remove("UCList", "CtrlValStep"), 0.0, "test", 1};
-	REQUIRE(loco->UniCtrlValStep == 0.0);
+	REQUIRE(loco->UniCtrlValStep() == 0.0);
 	get_ready(loco, line);
 	// a tap moves it by 0.01 only
 	tap(loco, raise, line);

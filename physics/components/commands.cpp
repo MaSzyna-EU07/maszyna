@@ -142,9 +142,9 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 		if (auto const position{MainCtrlPosFromCoupled(static_cast<int>(floor(CValue1)))}; MainCtrlPosNo >= position)
 		{
 			mainCtrlPos = position;
-			if (DelayCtrlFlag)
+			if (delayCtrlFlag)
 			{
-				if (lineContactors.TimeSinceSwitch() >= InitialCtrlDelay && mainCtrlPos == 1)
+				if (lineContactors.TimeSinceSwitch() >= initialCtrlDelay && mainCtrlPos == 1)
 					lineContactors.RestartSwitchTimer();
 			}
 			else if (lineContactors.TimeSinceSwitch() > CtrlDelay)
@@ -154,7 +154,7 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 	}
 	else if (Command == VehicleCommand::secondaryController)
 	{
-		if (ScndCtrlPosNo >= floor(CValue1))
+		if (scndCtrlPosNo >= floor(CValue1))
 		{
 			scndCtrlPos = static_cast<int>(floor(CValue1));
 			if (lineContactors.TimeSinceSwitch() > CtrlDelay)
@@ -193,10 +193,10 @@ bool physics::Vehicle::RunRelaysCommand(VehicleCommand const Command, double CVa
 	}
 	else if (Command == VehicleCommand::autoRelaySwitch)
 	{
-		if (CValue1 == 1 && AutoRelayType == 2)
-			AutoRelayFlag = true;
+		if (CValue1 == 1 && autoRelayType == 2)
+			autoRelayFlag = true;
 		else
-			AutoRelayFlag = false;
+			autoRelayFlag = false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::maxCurrentSwitch)
@@ -240,18 +240,18 @@ bool physics::Vehicle::RunCabCommand(VehicleCommand const Command, double CValue
 			break;
 		}
 		}
-		if (PulleeMode)
+		if (pulleeMode)
 		{
 			// a vehicle prepared for hauling takes no cab, the command only passes through it
 			CabActive = 0;
 		}
 		DirAbsolute = DirActive * CabActive;
-		CabMaster = false;
+		cabMaster = false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::speedControl)
 	{
-		if (EngineType == TEngineType::ElectricInductionMotor || SpeedCtrl)
+		if (EngineType == TEngineType::ElectricInductionMotor || speedCtrl)
 			SpeedCtrlValue = static_cast<int>(round(CValue1));
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -370,7 +370,7 @@ bool physics::Vehicle::RunAuxiliariesCommand(VehicleCommand const Command, doubl
 	else if (Command == VehicleCommand::batterySwitch) /*NBMX*/
 	{
 		// the battery of a vehicle prepared for hauling (PulleeMode) stays off
-		if (false == PulleeMode || CValue1 <= 0.0)
+		if (false == pulleeMode || CValue1 <= 0.0)
 		{
 			lowVoltage.SwitchBattery(CValue1 > 0.0);
 		}
@@ -463,7 +463,7 @@ bool physics::Vehicle::RunPumpsCommand(VehicleCommand const Command, double CVal
 		if (true == diesel.heat.auxiliary_water_circuit)
 		{
 			// can only link circuits if the vehicle has more than one of them
-			WaterCircuitsLink = CValue1 == 1;
+			waterCircuitsLink = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -594,7 +594,7 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 		auto const inputend{(static_cast<int>(CValue1) & 0x80) != 0 ? 1 : 0};
 		auto const inputcab{(static_cast<int>(CValue1) & 0x40) != 0 ? 1 : 0};
 		auto const inputoperation{static_cast<int>(CValue1) & ~(0x80 | 0x40)};
-		auto const noswap{TrainType == train_type::emu || TrainType == train_type::et41};
+		auto const noswap{trainType == train_type::emu || trainType == train_type::et41};
 		auto swap{false == noswap && Couplers[CValue2 == -1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)};
 		if (auto const reversed{inputcab != (CabActive != -1 ? 1 : 0)}; reversed)
 		{

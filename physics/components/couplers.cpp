@@ -448,7 +448,7 @@ void physics::Vehicle::automatic_coupling(VehicleEnd const End, physics::Vehicle
 	auto const safe{AutomaticCouplingSafe(End, Other, OtherEnd)};
 	auto const caught{safe && Attach(End, OtherEnd, &Other, couplingtype)};
 	// HACK: we're reusing sound enum to mark whether vehicle was connected to another
-	AIFlag |= (caught ? sound::attachcoupler : 0);
+	aiFlag |= (caught ? sound::attachcoupler : 0);
 	// coupled, or locked until the vehicles part, so they don't couple as soon as the collision slows them down
 	thiscoupler.AutomaticCouplingAllowed = safe && false == caught;
 	othercoupler.AutomaticCouplingAllowed = safe && false == caught;
@@ -565,7 +565,7 @@ bool physics::Vehicle::coupler_stop_hit(VehicleEnd const End, physics::Vehicle &
 	{
 		return true;
 	}
-	auto const hit{coupler_physics::impact(thiscoupler.physics, othercoupler.physics, state, closing, TotalMass, Other.TotalMass)};
+	auto const hit{coupler_physics::impact(thiscoupler.physics, othercoupler.physics, state, closing, totalMass, Other.totalMass)};
 	// the other vehicle keeps the state of the pair alike
 	othercoupler.physics_state.elongation = state.elongation;
 	// with physics.collisions new the crush of the ends past the buffers is crush_hit()'s

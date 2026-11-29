@@ -80,7 +80,7 @@ TController::control_tractive_and_braking_force() {
         return; // ...and don't touch any other controls
     }
     // if we're slipping leave the controls alone, there's a separate logic section trying to deal with it
-    if( true == mvControlling->SlippingWheels ) {
+    if( true == mvControlling->SlippingWheels() ) {
         return;
     }
 
@@ -107,8 +107,8 @@ void TController::control_field_shunting() {
 
     if( aiControlled
      && mvControlling->EngineType == TEngineType::DieselElectric
-     && fieldshunting::has_switch( mvControlling->AutoRelayType, mvControlling->FieldShuntSwitch )
-     && false == mvControlling->AutoRelayFlag ) {
+     && fieldshunting::has_switch( mvControlling->AutoRelayType(), mvControlling->FieldShuntSwitch() )
+     && false == mvControlling->AutoRelayFlag() ) {
         mvControlling->AutoRelaySwitch( true );
     }
 }
@@ -216,7 +216,7 @@ void TController::control_uphill_start() {
     uphillStart.tractiveForce = 0.0;
     for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         // Ft is signed in the vehicle's own frame, and turned into the direction of travel as AbsAccS is
-        uphillStart.tractiveForce += std::max( 0.0, vehicle->physics->Ft * ( vehicle->DirectionGet() == iDirection ? 1 : -1 ) * ( iDirection >= 0 ? 1 : -1 ) );
+        uphillStart.tractiveForce += std::max( 0.0, vehicle->physics->Ft() * ( vehicle->DirectionGet() == iDirection ? 1 : -1 ) * ( iDirection >= 0 ? 1 : -1 ) );
     }
     uphillStart.holdingForce = fMass * -fAccGravity;
     uphill_start::situation const now {

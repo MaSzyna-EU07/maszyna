@@ -253,13 +253,13 @@ TEST_CASE("derailment: monitor tells again on the same track after a repair") {
 	for (int step = 0; step < 100; ++step) {
 		eu07vehicle.step(curve);
 	}
-	REQUIRE(eu07vehicle->derailment_reports == 1);
+	REQUIRE(eu07vehicle->derailment_reports() == 1);
 	eu07vehicle->repair_damage();
 	CHECK_FALSE(eu07vehicle->derailment_reported.has_value());
 	for (int step = 0; step < 100; ++step) {
 		eu07vehicle.step(curve);
 	}
-	CHECK(eu07vehicle->derailment_reports == 2);
+	CHECK(eu07vehicle->derailment_reports() == 2);
 }
 
 TEST_CASE("derailment: monitor, the legacy draw decides and the log tells what the criteria would do") {
@@ -277,7 +277,7 @@ TEST_CASE("derailment: monitor, the legacy draw decides and the log tells what t
 	CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
 	CHECK(eu07vehicle->Derailed == dr::outcome::none);
 	// once on a track, however long it stays over the criteria
-	CHECK(eu07vehicle->derailment_reports == 1);
+	CHECK(eu07vehicle->derailment_reports() == 1);
 	REQUIRE(eu07vehicle->derailment_reported.has_value());
 	CHECK(*eu07vehicle->derailment_reported == &curve.name);
 	// and once more on the next one
@@ -286,7 +286,7 @@ TEST_CASE("derailment: monitor, the legacy draw decides and the log tells what t
 	for (int step = 0; step < 100; ++step) {
 		eu07vehicle.step(next);
 	}
-	CHECK(eu07vehicle->derailment_reports == 2);
+	CHECK(eu07vehicle->derailment_reports() == 2);
 	CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
 
 	SUBCASE("under the criteria nothing is told") {
@@ -294,7 +294,7 @@ TEST_CASE("derailment: monitor, the legacy draw decides and the log tells what t
 		for (int step = 0; step < 100; ++step) {
 			slower.step(curve);
 		}
-		CHECK(slower->derailment_reports == 0);
+		CHECK(slower->derailment_reports() == 0);
 	}
 	SUBCASE("far over the legacy threshold the legacy draw derails it, the legacy way") {
 		vehicle faster{definition::fiz("4e_v1/4e"), 160.0};

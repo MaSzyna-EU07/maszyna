@@ -85,7 +85,7 @@ TEST_CASE("diesel-electric dynamic brake: none without its definition") {
 	controller_to(locomotive, 0);
 	scenario.wait(15.0);
 	CHECK(locomotive.eimic_real == doctest::Approx(-1.0));
-	CHECK(locomotive.Ft == doctest::Approx(0.0));
+	CHECK(locomotive.Ft() == doctest::Approx(0.0));
 	CHECK_FALSE(locomotive.brakes.electrodynamic.on);
 	// coasting: braking with the power of the resistors above, it would lose more than 30 km/h
 	CHECK(locomotive.Vel > speed - 12.0);
@@ -114,7 +114,7 @@ TEST_CASE("diesel-electric dynamic brake: the BR285's controller") {
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(1.0));
 	CHECK(locomotive.brakes.electrodynamic.on);
 	REQUIRE(locomotive.Vel > 6.0);
-	CHECK(-locomotive.Ft == doctest::Approx(br285_limit(locomotive)).epsilon(0.01));
+	CHECK(-locomotive.Ft() == doctest::Approx(br285_limit(locomotive)).epsilon(0.01));
 	CHECK(locomotive.Im > 0.0);
 	CHECK(locomotive.EngineVoltage == doctest::Approx(0.0));
 	CHECK(locomotive.brakes.cylinderPressure < 0.1);
@@ -141,16 +141,16 @@ TEST_CASE("diesel-electric dynamic brake: the BR285's controller") {
 	// under the power limit the force holds
 	REQUIRE(locomotive.Vel < 40.0);
 	REQUIRE(locomotive.Vel > 6.0);
-	CHECK(-locomotive.Ft == doctest::Approx(150000.0).epsilon(0.01));
+	CHECK(-locomotive.Ft() == doctest::Approx(150000.0).epsilon(0.01));
 	for (int i = 0; i < 120 && locomotive.Vel > 4.0; ++i) {
 		scenario.wait(1.0);
 	}
 	// fading out
-	CHECK(-locomotive.Ft < 150000.0 * 0.6);
+	CHECK(-locomotive.Ft() < 150000.0 * 0.6);
 	for (int i = 0; i < 120 && locomotive.Vel > 1.5; ++i) {
 		scenario.wait(1.0);
 	}
-	CHECK(locomotive.Ft == doctest::Approx(0.0));
+	CHECK(locomotive.Ft() == doctest::Approx(0.0));
 	CHECK_FALSE(locomotive.brakes.electrodynamic.on);
 	// it doesn't hold the train: the air brake does
 	CHECK(locomotive.Vel > 0.1);
@@ -177,7 +177,7 @@ TEST_CASE("diesel-electric dynamic brake: a resistor brake with its own lever") 
 	scenario.wait(5.0);
 	// the master controller at a power position keeps it off
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(0.0));
-	CHECK(locomotive.Ft > 0.0);
+	CHECK(locomotive.Ft() > 0.0);
 	CHECK_FALSE(locomotive.brakes.electrodynamic.on);
 
 	scenario.act("power off");
@@ -185,7 +185,7 @@ TEST_CASE("diesel-electric dynamic brake: a resistor brake with its own lever") 
 	scenario.wait(4.0);
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(1.0));
 	CHECK(locomotive.brakes.electrodynamic.on);
-	CHECK(-locomotive.Ft == doctest::Approx(st44_limit(locomotive)).epsilon(0.01));
+	CHECK(-locomotive.Ft() == doctest::Approx(st44_limit(locomotive)).epsilon(0.01));
 	CHECK(locomotive.ShowCurrent(0) > 0.0);
 
 	scenario.act("half the lever");
@@ -197,13 +197,13 @@ TEST_CASE("diesel-electric dynamic brake: a resistor brake with its own lever") 
 	REQUIRE(locomotive.Vel < 21.0);
 	REQUIRE(locomotive.Vel > 10.0);
 	// on the rising part, half the excitation
-	CHECK(-locomotive.Ft == doctest::Approx(0.5 * st44_limit(locomotive)).epsilon(0.01));
+	CHECK(-locomotive.Ft() == doctest::Approx(0.5 * st44_limit(locomotive)).epsilon(0.01));
 
 	scenario.act("engine off");
 	locomotive.MainSwitch(false);
 	scenario.wait(1.0);
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(0.0));
-	CHECK(locomotive.Ft == doctest::Approx(0.0));
+	CHECK(locomotive.Ft() == doctest::Approx(0.0));
 	CHECK_FALSE(locomotive.brakes.electrodynamic.on);
 	scenario.check();
 }
@@ -257,7 +257,7 @@ TEST_CASE("diesel-electric dynamic brake: without a fade it brings the vehicle t
 	for (int i = 0; i < 5; ++i) {
 		scenario.wait(1.0);
 		CHECK(locomotive.V() == 0.0);
-		CHECK(locomotive.Ft == doctest::Approx(0.0));
+		CHECK(locomotive.Ft() == doctest::Approx(0.0));
 	}
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(1.0));
 	scenario.check();

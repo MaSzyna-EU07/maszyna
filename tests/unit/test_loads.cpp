@@ -35,11 +35,11 @@ TEST_CASE("loads: the pantographs of an electric vehicle set up by the amount of
 
 TEST_CASE("loads: a load assigned, of one kind at a time, up to the vehicle's capacity, and emptied") {
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
-	auto const empty{wagon->TotalMass};
+	auto const empty{wagon->TotalMass()};
 	REQUIRE(wagon->AssignLoad("coal", 10.f));
 	CHECK(wagon->LoadTypeChange());
 	CHECK(wagon->LoadType.name == "coal");
-	CHECK(wagon->TotalMass > empty);
+	CHECK(wagon->TotalMass() > empty);
 	// more of the same: the amount set, not added, and no more than the vehicle takes
 	wagon->TakeLoadTypeChange();
 	REQUIRE(wagon->AssignLoad("coal", 1000.f));

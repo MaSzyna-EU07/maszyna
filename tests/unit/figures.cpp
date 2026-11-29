@@ -88,7 +88,7 @@ void figures::sample(double Time, physics::Vehicle const &Vehicle) {
 	}
 	part.cylinders_peak = std::max(part.cylinders_peak, Vehicle.brakes.cylinderPressure);
 	part.current_peak = std::max(part.current_peak, std::abs(Vehicle.Im));
-	part.force_peak = std::max(part.force_peak, std::abs(Vehicle.Ft) / 1000.0);
+	part.force_peak = std::max(part.force_peak, std::abs(Vehicle.Ft()) / 1000.0);
 
 	m_last_time = Time;
 	m_last_speed = speed;
@@ -98,7 +98,7 @@ void figures::sample(double Time, physics::Vehicle const &Vehicle) {
 	m_piped |= pipe >= 0.1;
 	m_braked |= Vehicle.brakes.cylinderPressure >= 0.005;
 	m_current |= std::abs(Vehicle.Im) >= 0.5;
-	m_force |= std::abs(Vehicle.Ft) >= 50.0;
+	m_force |= std::abs(Vehicle.Ft()) >= 50.0;
 }
 
 void figures::mark(std::string const &Event) {

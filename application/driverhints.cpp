@@ -124,7 +124,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
 			hint(
 				Action,
 				[this](float const /*Parameter*/) {
-				return occupied->AutomaticCabActivation || (occupied->CabMaster == false && occupied->CabActive == 0); } );
+				return occupied->AutomaticCabActivation || (occupied->CabMaster() == false && occupied->CabActive == 0); } );
 			break;
 		}
         // radio
@@ -560,7 +560,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
                 Action,
                 [this](float const /*Parameter*/) {
                     return mvControlling->EIMDirectionChangeAllow(); },
-                static_cast<float>(mvControlling->MainCtrlMaxDirChangePos) );
+                static_cast<float>(mvControlling->MainCtrlMaxDirChangePos()) );
             break;
         }
         case driver_hint::tractiveforcedecrease: {
@@ -571,12 +571,12 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const Parameter) {
-                    return std::abs(mvControlling->Ft) <= Parameter; },
+                    return std::abs(mvControlling->Ft()) <= Parameter; },
                 static_cast<float>(std::min(
                     0.0,
                     std::max(
-                        std::abs( mvControlling->Ft ) * 0.95,
-                        std::abs( mvControlling->Ft ) - 5.0 ) )) );
+                        std::abs( mvControlling->Ft() ) * 0.95,
+                        std::abs( mvControlling->Ft() ) - 5.0 ) )) );
             break;
         }
         case driver_hint::tractiveforceincrease: {
@@ -598,14 +598,14 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             break;
         }
         case driver_hint::bufferscompress: {
-            if (aiControlled && std::abs( mvControlling->Ft ) < 50000.0) {
+            if (aiControlled && std::abs( mvControlling->Ft() ) < 50000.0) {
                 IncSpeed();
             }
             remove_master_controller_hints();
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return std::abs(mvControlling->Ft) > 30.0 || false == OrderCurrentGet().HasAny(DriverOrder::disconnect); } );
+                    return std::abs(mvControlling->Ft()) > 30.0 || false == OrderCurrentGet().HasAny(DriverOrder::disconnect); } );
             break;
         }
 
@@ -725,7 +725,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->diesel.heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink == true; } );
+                    return mvControlling->diesel.heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink() == true; } );
             break;
         }
         case driver_hint::watercircuitslinkoff: {
@@ -736,7 +736,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->diesel.heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink == false; } );
+                    return mvControlling->diesel.heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink() == false; } );
             break;
         }
         case driver_hint::waittemperaturetoolow: {
@@ -901,7 +901,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         case driver_hint::independentbrakeapply: {
             if (aiControlled && occupied->brakes.IndependentPosition() < 1.0) {
                 occupied->IncLocalBrakeLevel( LocalBrakePosNo );
-                if (occupied->EIMCtrlEmergency) {
+                if (occupied->EIMCtrlEmergency()) {
                     occupied->DecLocalBrakeLevel(1);
 					}
             }
@@ -910,7 +910,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
                 Action,
                 [this](float const Parameter) {
                     return occupied->brakes.IndependentPosition() >= Parameter; },
-                ( LocalBrakePosNo - ( occupied->EIMCtrlEmergency ? 1 : 0 ) ) / LocalBrakePosNo );
+                ( LocalBrakePosNo - ( occupied->EIMCtrlEmergency() ? 1 : 0 ) ) / LocalBrakePosNo );
             break;
         }
         case driver_hint::independentbrakerelease: {
@@ -980,7 +980,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->Sand == 0 || mvControlling->SandDose == true || mvControlling->SlippingWheels == false; } );
+                    return mvControlling->Sand == 0 || mvControlling->SandDose() == true || mvControlling->SlippingWheels() == false; } );
             break;
         }
         case driver_hint::sandingoff: {
@@ -991,7 +991,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->Sand == 0 || mvControlling->SandDose == false; } );
+                    return mvControlling->Sand == 0 || mvControlling->SandDose() == false; } );
             break;
         }
         case driver_hint::antislip: {
@@ -1001,7 +1001,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return mvControlling->brakes.config.antiSlipType != 1 || (mvControlling->brakes.distributor->GetBrakeStatus() & b_asb) != 0 || mvControlling->SlippingWheels == false; } );
+                    return mvControlling->brakes.config.antiSlipType != 1 || (mvControlling->brakes.distributor->GetBrakeStatus() & b_asb) != 0 || mvControlling->SlippingWheels() == false; } );
             break;
         }
         // horns

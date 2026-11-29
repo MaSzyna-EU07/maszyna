@@ -279,7 +279,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             if( physics->brakes.config.localKind != TLocalBrake::ManualBrake ) {
                 if( fVel < 1.0 ) {
                     physics->IncLocalBrakeLevel( LocalBrakePosNo );
-					if ( physics->EIMCtrlEmergency ) {
+					if ( physics->EIMCtrlEmergency() ) {
 						physics->DecLocalBrakeLevel(1);
 					}
                 }
@@ -566,7 +566,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
 
     // McZapkie-250202
 /*
-    iAxles = std::min( physics->NAxles, MaxAxles ); // ilość osi
+    iAxles = std::min( physics->NAxles(), MaxAxles ); // ilość osi
 */
     // wczytywanie z pliku nazwatypu.mmd, w tym model
     erase_extension( asReplacableSkin );
@@ -717,12 +717,12 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // McZapkie-250202 end.
     Track->AddDynamicObject(this); // wstawiamy do toru na pozycję 0, a potem przesuniemy
     // McZapkie: zmieniono na ilosc osi brane z chk
-    // iNumAxles=(physics->NAxles>3 ? 4 : 2 );
+    // iNumAxles=(physics->NAxles()>3 ? 4 : 2 );
     initial_track = MyTrack;
     iNumAxles = 2;
     // McZapkie-090402: odleglosc miedzy czopami skretu lub osiami
     fAxleDist = safe_clamp(
-            std::max( physics->BDist, physics->ADist ),
+            std::max( physics->BDist(), physics->ADist() ),
             0.2, //żeby się dało wektory policzyć
             physics->Dim.L - 0.2 ); // nie mogą być za daleko bo będzie "walenie w mur"
     double fAxleDistHalf = fAxleDist * 0.5;
@@ -738,13 +738,13 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         break;
     case 4:
         Axle0.Init(Track, this, iDirection ? 1 : -1);
-        Axle0.Move((iDirection ? fDist : -fDist) + (fAxleDistHalf + physics->ADist * 0.5), false);
+        Axle0.Move((iDirection ? fDist : -fDist) + (fAxleDistHalf + physics->ADist() * 0.5), false);
         Axle1.Init(Track, this, iDirection ? 1 : -1);
-        Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist * 0.5), false);
+        Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist() * 0.5), false);
         // Axle2.Init(Track,this,iDirection?1:-1);
-        // Axle2.Move((iDirection?fDist:-fDist)-(fAxleDistHalf-physics->ADist*0.5),false);
+        // Axle2.Move((iDirection?fDist:-fDist)-(fAxleDistHalf-physics->ADist()*0.5),false);
         // Axle3.Init(Track,this,iDirection?1:-1);
-        // Axle3.Move((iDirection?fDist:-fDist)+(fAxleDistHalf-physics->ADist*0.5),false);
+        // Axle3.Move((iDirection?fDist:-fDist)+(fAxleDistHalf-physics->ADist()*0.5),false);
         break;
     }
     // potrzebne do wyliczenia aktualnej pozycji; nie może być zero, bo nie przeliczy pozycji

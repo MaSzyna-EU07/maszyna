@@ -142,7 +142,7 @@ vehicle::vehicle(definition const &Definition, double Velocity, std::string cons
 		// a driver keeps a vehicle on standby on its independent brake
 		if (Cab != 0 && m_physics->brakes.config.localKind != TLocalBrake::ManualBrake && Velocity < 1.0) {
 			m_physics->IncLocalBrakeLevel(LocalBrakePosNo);
-			if (m_physics->EIMCtrlEmergency) {
+			if (m_physics->EIMCtrlEmergency()) {
 				m_physics->DecLocalBrakeLevel(1);
 			}
 		}
@@ -240,16 +240,16 @@ double vehicle::move(track const &Track, double Dt, TLocation const &Location, d
 		physics.brakes.equivalentPipePressure = Trainpipe;
 		if (auto const diesel{physics.EngineType == DieselEngine || physics.EngineType == DieselElectric}; diesel && physics.EIMCtrlType > 0) {
 			physics.CheckEIMIC(Dt);
-			if (physics.SpeedCtrl) {
+			if (physics.SpeedCtrl()) {
 				physics.CheckSpeedCtrl(Dt);
 			}
-			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl);
+			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl());
 		}
 		if (physics.EngineType == ElectricInductionMotor) {
 			// the share of the electric and pneumatic brake over the train (TDynamicObject's MED) isn't here
 			physics.CheckEIMIC(Dt);
 			physics.CheckSpeedCtrl(Dt);
-			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl);
+			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl());
 		}
 	}
 

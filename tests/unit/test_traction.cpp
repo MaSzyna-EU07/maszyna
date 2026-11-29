@@ -104,7 +104,7 @@ TEST_CASE("traction: the ET42 at the high current setting, its halves in series,
 		CHECK(et42.CurrentSwitch(high) == high);
 		// the relay takes the setting at the next step, with the controller at zero
 		scenario.get_going();
-		CHECK((et42.Imax == et42.ImaxHi) == high);
+		CHECK((et42.Imax == et42.ImaxHi()) == high);
 		scenario.full_power(60.0);
 		// at the high current setting the controller stops at the last series position: the halves' motors stay
 		// in series, at half the voltage each, for a heavy start, and the train crawls
@@ -154,7 +154,7 @@ TEST_CASE("traction: the field shunting relays of the diesel-electric locomotive
 		CHECK(controlling.RelayType == relaytype);
 		scenario.get_going();
 		scenario.full_power(120.0);
-		CHECK(controlling.ScndCtrlPos() == controlling.ScndCtrlPosNo);
+		CHECK(controlling.ScndCtrlPos() == controlling.ScndCtrlPosNo());
 		auto expected{shunting.begin()};
 		for (auto const position : {11, 10, 7, 3}) {
 			CAPTURE(position);
@@ -201,8 +201,8 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 	scenario.get_going();
 	// the second controller of the EU47 sets the speed to hold (SpeedCtrlType=Time): position 2 keeps the speed
 	// set, 3 raises it by 10 km/h every SpeedCtrlDelay, 4 sets the top speed, 1 lowers it, 0 drops it
-	REQUIRE(eu47.ScndCtrlPosNo == 4);
-	REQUIRE(eu47.SpeedCtrlTypeTime);
+	REQUIRE(eu47.ScndCtrlPosNo() == 4);
+	REQUIRE(eu47.SpeedCtrlTypeTime());
 	scenario.full_power(0.0);
 	scenario.act("speed up");
 	for (int i = 0; i < 3; ++i) {
@@ -227,7 +227,7 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 	scenario.act("top speed");
 	eu47.IncScndCtrl(2);
 	scenario.wait(5.0);
-	CHECK(eu47.SpeedCtrlValue == doctest::Approx(eu47.Vmax));
+	CHECK(eu47.SpeedCtrlValue == doctest::Approx(eu47.Vmax()));
 	scenario.act("speed control off");
 	while (eu47.DecScndCtrl(1)) {
 		// down to zero

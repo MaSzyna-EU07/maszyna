@@ -65,7 +65,7 @@ void TDynamicObject::RenderSounds() {
     if( Global.iPause != 0 )            { return; }
 
     if( m_startjoltplayed
-     && ( std::abs(physics->AccSVBased) < 0.01
+     && ( std::abs(physics->AccSVBased()) < 0.01
        || GetVelocity() < 0.01 ) ) {
         // if the vehicle comes to a stop set the movement jolt to play when it starts moving again
         m_startjoltplayed = false;
@@ -366,12 +366,12 @@ void TDynamicObject::renderAirReleaseSounds( double const dt, double const brake
 void TDynamicObject::renderSlipAndSandSounds() {
 
     // slipping wheels
-    if( physics->SlippingWheels ) {
+    if( physics->SlippingWheels() ) {
 
         if( physics->brakes.unitForce > 100.0
             && GetVelocity() > 1.0 ) {
 
-            auto const velocitydifference{ GetVelocity() / physics->Vmax };
+            auto const velocitydifference{ GetVelocity() / physics->Vmax() };
             rsSlippery
                 .gain( rsSlippery.m_amplitudeoffset + rsSlippery.m_amplitudefactor * velocitydifference )
                 .play( sound_flags::exclusive | sound_flags::looping );
@@ -382,7 +382,7 @@ void TDynamicObject::renderSlipAndSandSounds() {
     }
 
     // Dzwiek piasecznicy
-    if( physics->SandDose ) {
+    if( physics->SandDose() ) {
         sSand.play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -397,17 +397,17 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
 
     // brakes
     auto brakeforceratio{ 0.0 };
-    if( //( false == occupied->SlippingWheels ) &&
+    if( //( false == occupied->SlippingWheels() ) &&
         physics->brakes.unitForce > 10.0
      && physics->Vel > 0.05 ) {
 
         brakeforceratio =
             std::clamp(
-                physics->brakes.unitForce / std::max( 1.0, physics->BrakeForceR( 1.0, physics->Vel ) / ( physics->NAxles * std::max( 1, physics->brakes.config.blocksPerAxle ) ) ),
+                physics->brakes.unitForce / std::max( 1.0, physics->BrakeForceR( 1.0, physics->Vel ) / ( physics->NAxles() * std::max( 1, physics->brakes.config.blocksPerAxle ) ) ),
                 0.0, 1.0 );
         rsBrake
             .pitch( rsBrake.m_frequencyoffset + physics->Vel * rsBrake.m_frequencyfactor )
-            .gain( rsBrake.m_amplitudeoffset + std::sqrt( brakeforceratio * std::lerp( 0.4, 1.0, physics->Vel / (1 + physics->Vmax) ) ) * rsBrake.m_amplitudefactor )
+            .gain( rsBrake.m_amplitudeoffset + std::sqrt( brakeforceratio * std::lerp( 0.4, 1.0, physics->Vel / (1 + physics->Vmax()) ) ) * rsBrake.m_amplitudefactor )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -672,7 +672,7 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
         // frequency calculation
         auto const normalizer { (
             true == bogiesound.is_combined() ?
-                physics->Vmax * 0.01f :
+                physics->Vmax() * 0.01f :
                 1.f ) };
         frequency =
             bogiesound.m_frequencyoffset
@@ -765,8 +765,8 @@ void TDynamicObject::renderWheelFlatSound() {
         if( GetVelocity() > 1.0
          && physics->WheelFlat() > 5.0 ) {
             m_wheelflat
-                .pitch( m_wheelflat.m_frequencyoffset + std::abs( physics->nrot ) * m_wheelflat.m_frequencyfactor )
-                .gain( m_wheelflat.m_amplitudeoffset + m_wheelflat.m_amplitudefactor * ( ( 1.0 + physics->Vel / physics->Vmax + std::clamp( physics->WheelFlat() / 60.0, 0.0, 1.0 ) ) / 3.0 ) )
+                .pitch( m_wheelflat.m_frequencyoffset + std::abs( physics->nrot() ) * m_wheelflat.m_frequencyfactor )
+                .gain( m_wheelflat.m_amplitudeoffset + m_wheelflat.m_amplitudefactor * ( ( 1.0 + physics->Vel / physics->Vmax() + std::clamp( physics->WheelFlat() / 60.0, 0.0, 1.0 ) ) / 3.0 ) )
                 .play( sound_flags::exclusive | sound_flags::looping );
         }
         else {
@@ -817,7 +817,7 @@ void TDynamicObject::renderStartJoltSound() {
     // movement start jolt
     if( false == m_startjoltplayed ) {
         auto const velocity { GetVelocity() };
-        if( ( physics->V() > 0.0 ? physics->AccSVBased > 0.1 : physics->AccSVBased < 0.1 )
+        if( ( physics->V() > 0.0 ? physics->AccSVBased() > 0.1 : physics->AccSVBased() < 0.1 )
          && velocity > 1.0
          && velocity < 15.0 ) {
             m_startjolt.play( sound_flags::exclusive );
@@ -1350,7 +1350,7 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
     // generic traction motor sounds
     if( false == motors.empty() ) {
 
-        if( std::abs( Vehicle.nrot ) > 0.01 ) {
+        if( std::abs( Vehicle.nrot() ) > 0.01 ) {
 
             auto const &motor { motors.front() };
             // frequency calculation
@@ -1360,7 +1360,7 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
                 // NOTE: we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
                 normalizer = 60.f * 0.01f;
             }
-            auto const motorrevolutions { std::abs( Vehicle.nrot ) * Vehicle.Transmision.Ratio };
+            auto const motorrevolutions { std::abs( Vehicle.nrot() ) * Vehicle.Transmision.Ratio };
             frequency =
                 motor.m_frequencyoffset
                 + motor.m_frequencyfactor * motorrevolutions * normalizer;

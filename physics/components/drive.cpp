@@ -68,7 +68,7 @@ double TractionDrive::EngineMaxRpm(physics::Vehicle const & /*vehicle*/) const
 
 double TractionDrive::UpdateEngineRevolutions(physics::Vehicle &vehicle, double /*dt*/, double & /*transmission*/, double & /*moment*/) const
 {
-	vehicle.enrot = vehicle.Transmision.Ratio * vehicle.nrot;
+	vehicle.enrot = vehicle.Transmision.Ratio * vehicle.nrot();
 	return 0.0;
 }
 
@@ -189,7 +189,7 @@ class DumbDrive final : public TractionDrive
 public:
 	double UpdateEnginePower(physics::Vehicle &vehicle) const override
 	{
-		auto const posRatio{(vehicle.MainCtrlPos() + vehicle.ScndCtrlPos()) / (vehicle.MainCtrlPosNo + vehicle.ScndCtrlPosNo + 0.01)};
+		auto const posRatio{(vehicle.MainCtrlPos() + vehicle.ScndCtrlPos()) / (vehicle.MainCtrlPosNo + vehicle.ScndCtrlPosNo() + 0.01)};
 		vehicle.EnginePower = /*1000.0 **/ vehicle.Power * posRatio;
 		return posRatio;
 	}
@@ -273,7 +273,7 @@ public:
 		// wywalanie szybkiego z powodu niewłaściwego napięcia
 		// (a line breaker closed ahead of the pantographs holds without voltage)
 		if (true == vehicle.lineBreaker.IsClosed() && ((false == vehicle.protection.UndervoltageHolds() && false == vehicle.lineBreaker.config.pantographsRequireIt) || false == vehicle.protection.OvervoltageHolds()) &&
-		    vehicle.MainSwitch(false, vehicle.TrainType == train_type::emu ? range_t::unit : range_t::local)) // TODO: check whether we need to send this EMU-wide
+		    vehicle.MainSwitch(false, vehicle.TrainType() == train_type::emu ? range_t::unit : range_t::local)) // TODO: check whether we need to send this EMU-wide
 		{
 			vehicle.RaiseEventFlag();
 		}
@@ -321,9 +321,9 @@ public:
 		switch (ammeter)
 		{ // do asynchronicznych
 		case 1:
-			return vehicle.WindingRes * vehicle.Mm / vehicle.Vadd;
+			return vehicle.WindingRes() * vehicle.Mm / vehicle.Vadd;
 		case 2:
-			return vehicle.inductionMotor.forceShare * vehicle.WindingRes;
+			return vehicle.inductionMotor.forceShare * vehicle.WindingRes();
 		default:
 			return vehicle.ShowCurrentP(ammeter);
 		}
@@ -341,7 +341,7 @@ public:
 		if (vehicle.lineBreaker.IsClosed() && ((vehicle.TractionSupplyVoltage() < vehicle.TractionSupplyMinVoltage() && false == vehicle.lineBreaker.config.pantographsRequireIt) ||
 		                      vehicle.TractionSupplyVoltage() > vehicle.EnginePowerSource.CollectorParameters.MaxV + 200))
 		{
-			vehicle.MainSwitch(false, vehicle.TrainType == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
+			vehicle.MainSwitch(false, vehicle.TrainType() == train_type::emu ? range_t::unit : range_t::local); // TODO: check whether we need to send this EMU-wide
 		}
 	}
 };
@@ -372,7 +372,7 @@ public:
 		else
 			transmission = vehicle.Transmision.Ratio * vehicle.motor_param(vehicle.ScndCtrlActualPos).mIsat;
 
-		moment = vehicle.dizel_Momentum(vehicle.diesel.fill, transmission * vehicle.nrot * vehicle.DirActive, dt); // oblicza tez enrot
+		moment = vehicle.dizel_Momentum(vehicle.diesel.fill, transmission * vehicle.nrot() * vehicle.DirActive, dt); // oblicza tez enrot
 		return 0.0;
 	}
 	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override

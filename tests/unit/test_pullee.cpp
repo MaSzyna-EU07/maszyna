@@ -76,7 +76,7 @@ TEST_CASE("pullee: a dead Vectron vents the brake pipe of the train hauling it, 
 	SUBCASE("as it is") {
 		hauled_train train{vectron, 60.0, false};
 		REQUIRE((train.hauled->InactiveCabFlag & activation::emergencybrake) != 0);
-		REQUIRE_FALSE(train.hauled->PulleeMode);
+		REQUIRE_FALSE(train.hauled->PulleeMode());
 		train.run(120.0);
 		CHECK(train.hauled->brakes.emergencyValve.flow > 0.0);
 		CHECK(train.locomotive->brakePipe.Pressure() < 4.95); // the pipe sags although the locomotive keeps feeding it
@@ -320,9 +320,9 @@ TEST_CASE("pullee: entering the mode lets go of the hand brake and the spring br
 	SUBCASE("a locomotive standing braked, its spring brake switched on") {
 		vehicle vectron{definition::fiz("vectron_v1/wariant_7w")};
 		REQUIRE(vectron->brakes.spring.activate);
-		REQUIRE_FALSE(vectron->PulleeMode);
+		REQUIRE_FALSE(vectron->PulleeMode());
 		CHECK(vectron->PulleeModeSwitch(true));
-		CHECK(vectron->PulleeMode);
+		CHECK(vectron->PulleeMode());
 		CHECK_FALSE(vectron->brakes.spring.activate);
 		// already in it
 		CHECK_FALSE(vectron->PulleeModeSwitch(true));
@@ -355,14 +355,14 @@ TEST_CASE("pullee: the battery and the cabs of a vehicle prepared for hauling st
 	CHECK(vectron->brakes.emergencyValve.flow == 0.0);
 
 	REQUIRE(vectron->PulleeModeSwitch(false));
-	CHECK_FALSE(vectron->PulleeMode);
+	CHECK_FALSE(vectron->PulleeMode());
 	CHECK(vectron->BatterySwitch(true));
 	CHECK(vectron->lowVoltage.IsBatteryOn());
 	CHECK(vectron->CabActivisation());
 	CHECK(vectron->CabActive == 1);
 	// a vehicle driven from isn't one to haul
 	CHECK_FALSE(vectron->PulleeModeSwitch(true));
-	CHECK_FALSE(vectron->PulleeMode);
+	CHECK_FALSE(vectron->PulleeMode());
 }
 
 TEST_CASE("pullee: a cab activated on a dead battery calls the emergency brake, which the mode keeps from happening") {

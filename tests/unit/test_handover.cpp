@@ -38,11 +38,11 @@ TEST_CASE("handover: the horn the AI was sounding goes quiet (eu07/maszyna#511)"
 TEST_CASE("handover: sanding the AI started stops") {
 	auto cab{cab_vehicle()};
 	cab->Sandbox(true); // the way the AI sands, bypassing the sanding button
-	REQUIRE(cab->SandDose);
+	REQUIRE(cab->SandDose());
 
 	handover::release_ai_controls(cab.physics(), cab.physics());
 
-	CHECK_FALSE(cab->SandDose);
+	CHECK_FALSE(cab->SandDose());
 }
 
 TEST_CASE("handover: sanding the player or the automatic system asked for goes on") {
@@ -52,11 +52,11 @@ TEST_CASE("handover: sanding the player or the automatic system asked for goes o
 		cab->SandboxAutoAllow(true);
 		cab->SandboxAuto(true);
 	}
-	REQUIRE(cab->SandDose);
+	REQUIRE(cab->SandDose());
 
 	handover::release_ai_controls(cab.physics(), cab.physics());
 
-	CHECK(cab->SandDose);
+	CHECK(cab->SandDose());
 }
 
 TEST_CASE("handover: the departure signal the AI was giving stops") {
@@ -85,7 +85,7 @@ TEST_CASE("handover: nothing the AI didn't latch changes") {
 	handover::release_ai_controls(cab.physics(), cab.physics());
 
 	CHECK(cab->WarningSignal() == 0);
-	CHECK_FALSE(cab->SandDose);
+	CHECK_FALSE(cab->SandDose());
 	CHECK_FALSE(cab->DepartureSignal);
 	CHECK_FALSE(cab->brakes.distributor->Releaser());
 }
@@ -136,7 +136,7 @@ TEST_CASE("handover: the light selector already matching the lights stays") {
 
 TEST_CASE("handover: the headlight dimmer leaves the off position when the head lights are lit") {
 	auto cab{cab_vehicle()};
-	REQUIRE(cab->enableModernDimmer);
+	REQUIRE(cab->enableModernDimmer());
 	REQUIRE(cab->dimPositions.size() == 5);
 	cab->SetDimmerPosition(2); // off, left there by the player before the AI took over
 
@@ -163,7 +163,7 @@ TEST_CASE("handover: the headlight dimmer in any other position stays") {
 
 TEST_CASE("handover: a vehicle without the modern dimmer keeps its dimmer state") {
 	vehicle wagon{definition::load("wagon")};
-	REQUIRE_FALSE(wagon->enableModernDimmer);
+	REQUIRE_FALSE(wagon->enableModernDimmer());
 
 	CHECK(handover::dimmer_position(wagon.physics(), true) == wagon->DimmerPosition());
 }

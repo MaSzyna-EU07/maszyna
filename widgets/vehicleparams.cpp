@@ -170,9 +170,9 @@ void ui::vehicleparams_panel::render_contents()
 	              physics.MainCtrlPos(), physics.MainCtrlActualPos,
 	              std::string(isdieselinshuntmode ? to_string(physics.AnPos(), 2) + STR(" (shunt mode)") : std::to_string(physics.ScndCtrlPos()) + "(" + std::to_string(physics.ScndCtrlActualPos) + ")").c_str(),
 	              // engine
-	              physics.EnginePower, std::abs(physics.TrainType == train_type::emu ? physics.ShowCurrent(0) : physics.Im),
+	              physics.EnginePower, std::abs(physics.TrainType() == train_type::emu ? physics.ShowCurrent(0) : physics.Im),
 	              // revolutions
-	              std::abs(physics.enrot) * 60, std::abs(physics.nrot) * physics.Transmision.Ratio * 60, physics.RventRot * 60, std::abs(physics.MotorBlowers[VehicleEnd::front].revolutions),
+	              std::abs(physics.enrot) * 60, std::abs(physics.nrot()) * physics.Transmision.Ratio * 60, physics.RventRot * 60, std::abs(physics.MotorBlowers[VehicleEnd::front].revolutions),
 	              std::abs(physics.MotorBlowers[VehicleEnd::rear].revolutions), physics.diesel.heat.rpmw, physics.diesel.heat.rpmw2);
 
 	ImGui::TextUnformatted(buffer.data());
@@ -180,7 +180,7 @@ void ui::vehicleparams_panel::render_contents()
 	if (isdieselenginepowered)
 	{
 		std::snprintf(buffer.data(), buffer.size(), STR_C("\nTemperatures:\n engine: %.2f, oil: %.2f, water: %.2f%c%.2f"), physics.diesel.heat.Ts, physics.diesel.heat.To, physics.diesel.heat.temperatura1,
-		              (physics.WaterCircuitsLink ? '-' : '|'), physics.diesel.heat.temperatura2);
+		              (physics.WaterCircuitsLink() ? '-' : '|'), physics.diesel.heat.temperatura2);
 		ImGui::TextUnformatted(buffer.data());
 	}
 
@@ -221,14 +221,14 @@ void ui::vehicleparams_panel::render_contents()
 	              STR_C("Forces:\n tractive: %.1f, brake: %.1f, friction: %.2f%s\nAcceleration:\n tangential: %.2f, normal: %.2f (path radius: %s)\nVelocity: %.2f, distance traveled: %.2f\nPosition: "
 	                    "[%.2f, %.2f, %.2f]"),
 	              // forces
-	              physics.Ft * 0.001f *
+	              physics.Ft() * 0.001f *
 	                      (physics.CabActive ? physics.CabActive :
 	                       vehicle.ctOwner ? vehicle.ctOwner->Controlling()->CabActive :
 	                                         1) +
 	                  0.001f,
-	              physics.Fb * 0.001f, physics.Adhesive(physics.RunningTrack.friction), (physics.SlippingWheels ? " (!)" : ""),
+	              physics.Fb * 0.001f, physics.Adhesive(physics.RunningTrack.friction), (physics.SlippingWheels() ? " (!)" : ""),
 	              // acceleration
-	              physics.AccSVBased, physics.AccN() + 0.001f, std::string(std::abs(physics.RunningShape.R) > 10000.0 ? "~0" : to_string(physics.RunningShape.R, 0)).c_str(),
+	              physics.AccSVBased(), physics.AccN() + 0.001f, std::string(std::abs(physics.RunningShape.R) > 10000.0 ? "~0" : to_string(physics.RunningShape.R, 0)).c_str(),
 	              // velocity
 	              vehicle.GetVelocity(), physics.DistCounter(),
 	              // position

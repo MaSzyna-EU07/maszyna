@@ -41,12 +41,12 @@ std::vector<invariant> const &invariants() {
 	static std::vector<invariant> const rules{
 	    {"every value a number",
 	     [](auto const &M, double, auto const *) {
-		     std::initializer_list<double> const values{M.V(),          M.AccS(),          M.Ft,         M.Fb,         M.Im,          M.Itot,      M.EngineVoltage,
+		     std::initializer_list<double> const values{M.V(),          M.AccS(),          M.Ft(),         M.Fb,         M.Im,          M.Itot,      M.EngineVoltage,
 		                                                M.enrot,      M.brakePipe.Pressure(),     M.brakes.cylinderPressure, M.brakes.independentCylinderPressure, M.mainPipe.Pressure(), M.air.MainReservoirPressure(), M.lowVoltage.BatteryVoltage()};
 		     return std::ranges::all_of(values, [](double const Value) { return std::isfinite(Value); });
 	     },
 	     [](auto const &M) {
-		     return values({{"V", M.V()}, {"AccS", M.AccS()}, {"Ft", M.Ft}, {"Fb", M.Fb}, {"Im", M.Im}, {"Itot", M.Itot}, {"EngineVoltage", M.EngineVoltage},
+		     return values({{"V", M.V()}, {"AccS", M.AccS()}, {"Ft", M.Ft()}, {"Fb", M.Fb}, {"Im", M.Im}, {"Itot", M.Itot}, {"EngineVoltage", M.EngineVoltage},
 		                    {"enrot", M.enrot}, {"PipePress", M.brakePipe.Pressure()}, {"BrakePress", M.brakes.cylinderPressure}, {"LocBrakePress", M.brakes.independentCylinderPressure},
 		                    {"ScndPipePress", M.mainPipe.Pressure()}, {"Compressor", M.air.MainReservoirPressure()}, {"BatteryVoltage", M.lowVoltage.BatteryVoltage()}});
 	     }},
@@ -81,8 +81,8 @@ std::vector<invariant> const &invariants() {
 		     return values({{"StLinFlag", M.lineContactors.IsClosed()}, {"DynamicBrakeFlag", M.brakes.electrodynamic.on}, {"Im", M.Im}, {"MainCtrlActualPos", M.MainCtrlActualPos}});
 	     }},
 	    {"no tractive force without power",
-	     [](auto const &M, double, auto const *) { return M.Power >= 0.01 || std::abs(M.Ft) < 1.0; },
-	     [](auto const &M) { return values({{"Power", M.Power}, {"Ft", M.Ft}}); }},
+	     [](auto const &M, double, auto const *) { return M.Power >= 0.01 || std::abs(M.Ft()) < 1.0; },
+	     [](auto const &M) { return values({{"Power", M.Power}, {"Ft", M.Ft()}}); }},
 	    {"engine fill between none and full",
 	     [](auto const &M, double, auto const *) { return M.diesel.fill >= 0.0 && M.diesel.fill <= 1.0; },
 	     [](auto const &M) { return values({{"dizel_fill", M.diesel.fill}}); }},

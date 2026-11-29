@@ -217,7 +217,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 	}
 
 	if (CategoryFlag == 4)
-		offsetTrackV = TotalMass / (Dim.L * Dim.W * 1000.0);
+		offsetTrackV = totalMass / (Dim.L * Dim.W * 1000.0);
 	else if (TestFlag(CategoryFlag, 1) && TestFlag(RunningTrack.CategoryFlag, 1) && DamageFlag.HasAll(VehicleDamage::derailed))
 	{
 		offsetTrackV = -0.2;
@@ -232,7 +232,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 	{
 		auto const AccSprev{accS};
 		// przyspieszenie styczne
-		accS = std::lerp(AccSprev, FTotal / TotalMass, 0.5);
+		accS = std::lerp(AccSprev, FTotal / totalMass, 0.5);
 		// std::clamp( dt * 3.0, 0.0, 1.0 ) ); // prawo Newtona ale z wygladzaniem (średnia z poprzednim)
 
 		// a vehicle derailed by the physical criteria slides on with the friction of ComputeTotalForce(), and so does one
@@ -263,14 +263,14 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		}
 
 		// tangential acceleration, from velocity change
-		AccSVBased = std::lerp(AccSVBased, (travelSpeed - Vprev) / dt, std::clamp(dt * 3.0, 0.0, 1.0));
+		accSVBased = std::lerp(accSVBased, (travelSpeed - Vprev) / dt, std::clamp(dt * 3.0, 0.0, 1.0));
 
 		// vertical acceleration
 		accVert = std::abs(accVert) < 0.01 ? 0.0 : accVert * 0.5;
 		// szarpanie
 		/*
 		#ifdef EU07_USE_FUZZYLOGIC
-		        if( FuzzyLogic( ( 10.0 + Track.DamageFlag ) * Mass * Vel / Vmax, 500000.0, p_accn ) ) {
+		        if( FuzzyLogic( ( 10.0 + Track.DamageFlag ) * Mass * Vel / vmax, 500000.0, p_accn ) ) {
 		            // Ra: czemu tu masa bez ładunku?
 		            AccV /= ( 2.0 * 0.95 + 2.0 * Random() * 0.1 ); // 95-105% of base modifier (2.0)
 		        }
@@ -346,7 +346,7 @@ double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Sh
 	{
 		auto const AccSprev{accS};
 		// przyspieszenie styczne
-		accS = std::lerp(AccSprev, FTotal / TotalMass, 0.5);
+		accS = std::lerp(AccSprev, FTotal / totalMass, 0.5);
 		// std::clamp( dt * 3.0, 0.0, 1.0 ) ); // prawo Newtona ale z wygladzaniem (średnia z poprzednim)
 
 		if (DamageFlag.HasAll(VehicleDamage::derailed) && Derailed == derailment::outcome::none && false == legacy_derailed_slides(*this))
@@ -417,20 +417,20 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 
 	// relay settings
 	// adjust motor overload relay threshold
-	if (EngineType == TEngineType::ElectricSeriesMotor && ImaxHi > ImaxLo)
+	if (EngineType == TEngineType::ElectricSeriesMotor && imaxHi > imaxLo)
 	{
-		if (MotorOverloadRelayHighThreshold)
+		if (motorOverloadRelayHighThreshold)
 		{ // set high threshold
-			if (TrainType != train_type::et42 ? RList[mainCtrlPos].Bn < 2 : mainCtrlPos == 0)
+			if (trainType != train_type::et42 ? RList[mainCtrlPos].Bn < 2 : mainCtrlPos == 0)
 			{
-				Imax = ImaxHi;
+				Imax = imaxHi;
 			}
 		}
 		else
 		{ // set low threshold
-			if (TrainType != train_type::et42 || mainCtrlPos == 0)
+			if (trainType != train_type::et42 || mainCtrlPos == 0)
 			{
-				Imax = ImaxLo;
+				Imax = imaxLo;
 			}
 		}
 	}
@@ -620,21 +620,21 @@ bool physics::Vehicle::Sandbox(bool const State, range_t const Notify)
 {
 	bool result{false};
 
-	if (SandDose != State)
+	if (sandDose != State)
 	{
-		if (SandDose == false)
+		if (sandDose == false)
 		{
 			// switch on
 			if (Sand > 0 && DirActive != 0)
 			{
-				SandDose = true;
+				sandDose = true;
 				result = true;
 			}
 		}
 		else
 		{
 			// switch off
-			SandDose = false;
+			sandDose = false;
 			result = true;
 		}
 	}
@@ -687,7 +687,7 @@ void physics::Vehicle::ComputeConstans(void)
 	double HideModifier;
 	double Curvature; // Ra 2014-07: odwrotność promienia
 
-	TotalMassxg = TotalMass * g; // TotalMass*g
+	TotalMassxg = totalMass * g; // TotalMass*g
 	BearingF = DamageFlag.HasAny(VehicleDamage::bearing) ? 2.0 : 0;
 
 	HideModifier = 0; // int(Couplers[0].CouplingFlag>0)+int(Couplers[1].CouplingFlag>0);
@@ -701,7 +701,7 @@ void physics::Vehicle::ComputeConstans(void)
 	//    if (NPoweredAxles > 0)
 	//     RollF = RollF * 1.5;    //dodatkowe lozyska silnikow
 
-	if (NPoweredAxles > 0) // drobna optymalka
+	if (nPoweredAxles > 0) // drobna optymalka
 	{
 		RollF += 0.025;
 		//       if (Ft * Ft < 1)
@@ -745,7 +745,7 @@ void physics::Vehicle::ComputeConstans(void)
 void physics::Vehicle::ComputeMass()
 {
 	// Ra: na razie tak, ale nie wszędzie masy wirujące się wliczają
-	TotalMass = Mass + Mred;
+	totalMass = Mass + mred;
 
 	if (loadAmount == 0)
 	{
@@ -765,7 +765,7 @@ void physics::Vehicle::ComputeMass()
 		loadtypeunitweight = lookup != simulation::Weights.end() ? lookup->second : 1000.f; // legacy default unit weight value
 	}
 
-	TotalMass += loadAmount * loadtypeunitweight;
+	totalMass += loadAmount * loadtypeunitweight;
 }
 
 // *************************************************************************************************
@@ -803,7 +803,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		                                                                    wake_cause::neighbour);
 	}
 
-	if (false == PhysicActivation)
+	if (false == physicActivation)
 	{
 		return;
 	}
@@ -817,12 +817,12 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 			// off the rails by the physical criteria: the vehicle slides on the sleepers and the ballast, or on its side;
 			// off the track on the ground, as far as it tipped over (physics.derailment new)
 			auto const friction{OffTrack.active() ? OffTrack.friction() : derailment::sliding_friction(Derailed)};
-			FStand = friction * (TotalMass - Mred) * g;
+			FStand = friction * (totalMass - mred) * g;
 		}
 		else if (legacy_derailed_slides(*this))
 		{
 			// derailed the legacy way with physics.collisions new: the deceleration of g of the legacy model, as a friction
-			FStand = TotalMass * g;
+			FStand = totalMass * g;
 		}
 		else
 		{
@@ -831,8 +831,8 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 			FStand *= 1e20;
 		}
 	}
-	double old_nrot = abs(nrot);
-	nrot = v2n(); // przeliczenie prędkości liniowej na obrotową
+	double old_nrot = abs(nrotValue);
+	nrotValue = v2n(); // przeliczenie prędkości liniowej na obrotową
 
 	if (true == TestFlag(brakes.config.method, bp_MHS) && brakePipe.Pressure() < 3.0 // ustawione na sztywno na 3 bar
 	    && Vel > 45 && true == TestFlag(brakes.delaySetting, bdelay_M))
@@ -859,30 +859,30 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	if (Vel > 0.1 // crude trap, to prevent braked stationary vehicles from passing fb > mass * adhesive test
 	    && std::abs(Fwheels) > TotalMassxg * Adhesive(RunningTrack.friction))
 	{
-		SlippingWheels = true;
+		slippingWheels = true;
 	}
-	if (true == SlippingWheels && Vel < 0.1 // the same crude trap: (nearly) stopped vehicle...
-	    && std::abs(nrot * M_PI * WheelDiameter - travelSpeed) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
+	if (true == slippingWheels && Vel < 0.1 // the same crude trap: (nearly) stopped vehicle...
+	    && std::abs(nrotValue * M_PI * wheelDiameter - travelSpeed) < 0.1 / 3.6) // ...with wheels turning at its speed, i.e. locked wheels at the end of a skid
 	{
 		// locked wheels never pass the rotation speed test below once the vehicle stops, and a skidding vehicle
 		// keeps its braking force capped by the sliding adhesion, so the rest of the consist could push it around
-		SlippingWheels = false;
-		nrot = travelSpeed / M_PI / WheelDiameter;
+		slippingWheels = false;
+		nrotValue = travelSpeed / M_PI / wheelDiameter;
 	}
-	double temp_nrot = nrot;
-	if (true == SlippingWheels)
+	double temp_nrot = nrotValue;
+	if (true == slippingWheels)
 	{
 
-		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrot * M_PI * WheelDiameter - travelSpeed) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrot);
-		if (Sign(nrot * M_PI * WheelDiameter - travelSpeed) * Sign(temp_nrot * M_PI * WheelDiameter - travelSpeed) < 0)
+		temp_nrot = ComputeRotatingWheel(Fwheels - Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Adhesive(RunningTrack.friction) * TotalMassxg, dt, nrotValue);
+		if (Sign(nrotValue * M_PI * wheelDiameter - travelSpeed) * Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) < 0)
 		{
-			SlippingWheels = false;
-			temp_nrot = travelSpeed / M_PI / WheelDiameter;
+			slippingWheels = false;
+			temp_nrot = travelSpeed / M_PI / wheelDiameter;
 		}
 	}
-	if (true == SlippingWheels)
+	if (true == slippingWheels)
 	{
-		Fwheels = Sign(temp_nrot * M_PI * WheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
+		Fwheels = Sign(temp_nrot * M_PI * wheelDiameter - travelSpeed) * TotalMassxg * Adhesive(RunningTrack.friction);
 		if (Fwheels * Sign(travelSpeed) > 0)
 		{
 			FTrain = Fwheels + Fb * Sign(travelSpeed);
@@ -897,14 +897,14 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 			Fb *= factor;
 			FTrain *= factor;
 		}
-		if (std::abs(nrot) < 0.1)
+		if (std::abs(nrotValue) < 0.1)
 		{
-			wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / NAxles * Vel * 0.000002);
+			wheelFlat = sqrt(square(wheelFlat) + abs(Fwheels) / nAxles * Vel * 0.000002);
 		}
 
-		nrot = temp_nrot;
+		nrotValue = temp_nrot;
 	}
-	nrot_eps = (abs(nrot) - old_nrot) / dt;
+	nrot_eps = (abs(nrotValue) - old_nrot) / dt;
 	// doliczenie sił z innych pojazdów
 	for (auto const end : VehicleEnds)
 	{
@@ -944,7 +944,7 @@ double physics::Vehicle::BrakeForceR(double ratio, double velocity) const
 	ratio = brakes.distributor->GetBrakeRatio(ratio);
 	if (brakes.config.maxPressureMass > 2)
 	{
-		press = brakes.config.maxCylinderPressure[1] + (brakes.config.maxCylinderPressure[3] - brakes.config.maxCylinderPressure[1]) * std::min(1.0, (TotalMass - Mass) / (brakes.config.maxPressureMass - Mass));
+		press = brakes.config.maxCylinderPressure[1] + (brakes.config.maxCylinderPressure[3] - brakes.config.maxCylinderPressure[1]) * std::min(1.0, (totalMass - Mass) / (brakes.config.maxPressureMass - Mass));
 	}
 	else
 	{
@@ -959,7 +959,7 @@ double physics::Vehicle::BrakeForceR(double ratio, double velocity) const
 				ratio = ratio + (1.5 - ratio) * std::min(1.0, Vel * 0.02);
 			if (brakes.delaySetting & bdelay_R && brakes.config.method % 128 != bp_Cosid && brakes.config.method % 128 != bp_D1 && brakes.config.method % 128 != bp_D2 && Power < 1)
 				ratio *= brakes.distributor->GetRapidRatio(velocity);
-			if (TrainType == train_type::dmu && velocity < 30.0)
+			if (trainType == train_type::dmu && velocity < 30.0)
 			{
 				ratio -= 0.3;
 			}
@@ -972,8 +972,8 @@ double physics::Vehicle::BrakeForceP(double press, double velocity) const
 {
 	double BFP = 0;
 	double K = ((press * brakes.config.pressureToForce - brakes.config.cylinders.springForce) * brakes.config.cylinders.leverRatio[0] - brakes.config.cylinders.slackAdjusterForce) * brakes.config.cylinders.riggingEfficiency;
-	K *= static_cast<double>(brakes.config.cylinders.count) / (NAxles * std::max(1, brakes.config.blocksPerAxle));
-	BFP = brakes.distributor->GetFC(velocity, K) * K * (NAxles * std::max(1, brakes.config.blocksPerAxle)) * 1000;
+	K *= static_cast<double>(brakes.config.cylinders.count) / (nAxles * std::max(1, brakes.config.blocksPerAxle));
+	BFP = brakes.distributor->GetFC(velocity, K) * K * (nAxles * std::max(1, brakes.config.blocksPerAxle)) * 1000;
 	return BFP;
 }
 
@@ -1011,7 +1011,7 @@ double physics::Vehicle::BrakeForce(TTrackParam const & /*Track*/)
 	}
 
 	// the spring brake of a vehicle prepared for hauling (PulleeMode) is released by hand: no force, whatever its cylinder has
-	if (brakes.spring.isReady && false == PulleeMode)
+	if (brakes.spring.isReady && false == pulleeMode)
 		K += std::max(0.0, brakes.spring.minForcePressure - brakes.spring.cylinder->P()) * brakes.spring.maxForce;
 
 	u = (brakes.cylinderPressure * brakes.config.pressureToForce - brakes.config.cylinders.springForce) * brakes.config.cylinders.leverRatio[0] - brakes.config.cylinders.slackAdjusterForce;
@@ -1024,7 +1024,7 @@ double physics::Vehicle::BrakeForce(TTrackParam const & /*Track*/)
 			Ntotal = u * (2.0 - brakes.config.cylinders.riggingEfficiency);
 	}
 
-	auto const NBrakeAxles{NAxles};
+	auto const NBrakeAxles{nAxles};
 
 	if (NBrakeAxles * brakes.config.blocksPerAxle > 0)
 	{
@@ -1078,9 +1078,9 @@ double physics::Vehicle::Adhesive(double staticfriction) const
 	/*
 	    // ABu: male przerobki, tylko czy to da jakikolwiek skutek w FPS?
 	    //     w kazdym razie zaciemni kod na pewno :)
-	    if (SlippingWheels == false)
+	    if (slippingWheels == false)
 	    {
-	        if (SandDose)
+	        if (sandDose)
 	            adhesion = (std::max(staticfriction * (100.0 + Vel) / ((50.0 + Vel) * 11.0), 0.048)) *
 	                       (11.0 - 2.0 * Random(0.0, 1.0));
 	        else
@@ -1089,7 +1089,7 @@ double physics::Vehicle::Adhesive(double staticfriction) const
 	    }
 	    else
 	    {
-	        if (SandDose)
+	        if (sandDose)
 	            adhesion = (0.048) * (11.0 - 2.0 * Random(0.0, 1.0));
 	        else
 	            adhesion = (staticfriction * 0.02) * (11.0 - 2.0 * Random(0.0, 1.0));
@@ -1098,24 +1098,24 @@ double physics::Vehicle::Adhesive(double staticfriction) const
 	    return adhesion;
 
 	    //wersja druga
-	    if( true == SlippingWheels ) {
+	    if( true == slippingWheels ) {
 
-	        if( true == SandDose ) { adhesion = 0.48; }
+	        if( true == sandDose ) { adhesion = 0.48; }
 	        else                   { adhesion = staticfriction * 0.2; }
 	    }
 	    else {
 
-	        if( true == SandDose ) { adhesion = std::max( staticfriction * ( 100.0 + Vel ) / ( 50.0 + Vel ) * 1.1, 0.48 ); }
+	        if( true == sandDose ) { adhesion = std::max( staticfriction * ( 100.0 + Vel ) / ( 50.0 + Vel ) * 1.1, 0.48 ); }
 	        else                   { adhesion = staticfriction * ( 100.0 + Vel ) / ( 50.0 + Vel ); }
 	    }
 	//    adhesion *= ( 0.9 + 0.2 * Random() );
 	*/
 	// wersja3 by youBy - uwzględnia naturalne mikropoślizgi i wpływ piasecznicy, usuwa losowość z pojazdu
-	double Vwheels = nrot * M_PI * WheelDiameter; // predkosc liniowa koła wynikająca z obrotowej
+	double Vwheels = nrotValue * M_PI * wheelDiameter; // predkosc liniowa koła wynikająca z obrotowej
 	double deltaV = travelSpeed - Vwheels; // poślizg - różnica prędkości w punkcie styku koła i szyny
 	deltaV = std::max(0.0, std::abs(deltaV) - 0.25); // mikropoślizgi do ok. 0,25 m/s nie zrywają przyczepności
 	Vwheels = std::abs(Vwheels);
-	adhesion = staticfriction * (28 + Vwheels) / (14 + Vwheels) * ((SandDose ? sandfactor : 1) - (1 - adh_factor) * (deltaV / (deltaV + slipfactor)));
+	adhesion = staticfriction * (28 + Vwheels) / (14 + Vwheels) * ((sandDose ? sandfactor : 1) - (1 - adh_factor) * (deltaV / (deltaV + slipfactor)));
 
 	return adhesion;
 }
@@ -1132,7 +1132,7 @@ double physics::Vehicle::ComputeRotatingWheel(double WForce, double dt, double n
 		newn = 0;
 	else
 	{
-		eps = WForce * WheelDiameter / (2.0 * AxleInertialMoment);
+		eps = WForce * wheelDiameter / (2.0 * AxleInertialMoment);
 		newn = n + eps * dt;
 		if (newn * n <= 0 && eps * n < 0)
 			newn = 0;
@@ -1262,7 +1262,7 @@ void physics::Vehicle::wake_for_brake()
 // *************************************************************************************************
 bool physics::Vehicle::brakes_changed_asleep() const
 {
-	if (PhysicActivation)
+	if (physicActivation)
 		return false;
 	constexpr double pressure_change{0.05}; // [bar]
 	return std::abs(brakes.cylinderPressure - sleep_brakes.cylinder) > pressure_change || std::abs(brakes.spring.pressure - sleep_brakes.spring) > pressure_change ||
@@ -1274,12 +1274,12 @@ bool physics::Vehicle::brakes_changed_asleep() const
 // *************************************************************************************************
 bool physics::Vehicle::switch_physics(bool const State, wake_cause const Cause) // DO PRZETLUMACZENIA NA KONCU
 {
-	if (PhysicActivation == State)
+	if (physicActivation == State)
 	{
 		return false;
 	}
 
-	PhysicActivation = State;
+	physicActivation = State;
 	if (true == State)
 	{
 		LastSwitchingTime = 0;
@@ -1315,12 +1315,12 @@ void physics::Vehicle::SetEquipmentFaults(EquipmentFaultSet const Faults)
 	if (Faults.HasAll(EquipmentFault::control)) // usterka sterowania
 	{
 		lineContactors.Open();
-		if (InitialCtrlDelay < faultthreshold)
-			InitialCtrlDelay += faultoffset;
+		if (initialCtrlDelay < faultthreshold)
+			initialCtrlDelay += faultoffset;
 	}
-	else if (InitialCtrlDelay > faultthreshold)
+	else if (initialCtrlDelay > faultthreshold)
 	{
-		InitialCtrlDelay -= faultoffset;
+		initialCtrlDelay -= faultoffset;
 	}
 	if (Faults.HasAll(EquipmentFault::converter) && converter.config.start != start_t::disabled) // blokada przetwornicy
 	{
@@ -1343,4 +1343,9 @@ void physics::Vehicle::SetEquipmentFaults(EquipmentFaultSet const Faults)
 	}
 	// hamowanie nagłe (emergencyBrake): nothing yet
 	equipmentFaults = Faults;
+}
+
+void physics::Vehicle::ClearAIFlag(int const Flag)
+{
+	ClearFlag(aiFlag, Flag);
 }

@@ -468,7 +468,7 @@ void TTrain::OnCommand_motorconnectorsclose(TTrain *Train, command_data const &C
 void TTrain::OnCommand_motordisconnect(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->controlled->TrainType == train_type::emu ? Train->controlled != Train->occupied : Train->iCabn != 0)
+	if (Train->controlled->TrainType() == train_type::emu ? Train->controlled != Train->occupied : Train->iCabn != 0)
 	{
 		// tylko w maszynowym
 		return;
@@ -485,7 +485,7 @@ void TTrain::OnCommand_motoroverloadrelaythresholdtoggle(TTrain *Train, command_
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (true == Train->controlled->ShuntModeAllow ? false == Train->controlled->ShuntMode : false == Train->controlled->MotorOverloadRelayHighThreshold)
+		if (true == Train->controlled->ShuntModeAllow ? false == Train->controlled->ShuntMode : false == Train->controlled->MotorOverloadRelayHighThreshold())
 		{
 			// turn on
 			OnCommand_motoroverloadrelaythresholdsethigh(Train, Command);
@@ -506,7 +506,7 @@ void TTrain::OnCommand_motoroverloadrelaythresholdsetlow(TTrain *Train, command_
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		Train->controlled->CurrentSwitch(false);
 		// visual feedback
-		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold ? 1 : 0, Train->dsbSwitch);
+		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold() ? 1 : 0, Train->dsbSwitch);
 	}
 }
 
@@ -518,7 +518,7 @@ void TTrain::OnCommand_motoroverloadrelaythresholdsethigh(TTrain *Train, command
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		Train->controlled->CurrentSwitch(true);
 		// visual feedback
-		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold ? 1 : 0, Train->dsbSwitch);
+		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold() ? 1 : 0, Train->dsbSwitch);
 	}
 }
 

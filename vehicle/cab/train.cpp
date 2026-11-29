@@ -171,7 +171,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("name", DynamicObject->asName);
 	dict->insert("cab", occupied->CabOccupied());
 	dict->insert("cabactive", occupied->CabActive);
-	dict->insert("master", occupied->CabMaster);
+	dict->insert("master", occupied->CabMaster());
 	// basic systems state data
 	dict->insert("battery", occupied->lowVoltage.Is24vAvailable());
 	dict->insert("linebreaker", controlled->lineBreaker.IsClosed());
@@ -216,7 +216,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("scnd_ctrl_actual_pos", controlled->ScndCtrlActualPos);
 	dict->insert("brakectrl_pos", controlled->brakes.HandlePositionSmooth());
 	dict->insert("localbrake_pos", controlled->brakes.IndependentPosition());
-	dict->insert("new_speed", occupied->NewSpeed);
+	dict->insert("new_speed", occupied->NewSpeed());
 	dict->insert("speedctrl", occupied->SpeedCtrlValue);
 	dict->insert("speedctrlpower", occupied->SpeedCtrlUnit.DesiredPower);
 	dict->insert("speedctrlactive", occupied->SpeedCtrlUnit.IsActive);
@@ -261,9 +261,9 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("door_permit_right", occupied->Doors.instances[VehicleSide::right].open_permit);
 	// movement data
 	dict->insert("velocity", std::abs(occupied->Vel));
-	dict->insert("tractionforce", std::abs(occupied->Ft));
-	dict->insert("slipping_wheels", occupied->SlippingWheels);
-	dict->insert("sanding", occupied->SandDose);
+	dict->insert("tractionforce", std::abs(occupied->Ft()));
+	dict->insert("slipping_wheels", occupied->SlippingWheels());
+	dict->insert("sanding", occupied->SandDose());
 	dict->insert("odometer", occupied->DistCounter()); // distance run in the session, km
 	dict->insert("odometer_total", occupied->Odometer.km); // the vehicle's odometer, kept between the sessions
 	// electric current data
@@ -271,7 +271,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("voltage", std::abs(controlled->EngineVoltage));
 	dict->insert("im", std::abs(controlled->Im));
 	dict->insert("fuse", controlled->FuseFlag);
-	dict->insert("epfuse", occupied->EpFuse);
+	dict->insert("epfuse", occupied->EpFuse());
 	dict->insert("power_drawn", occupied->EnergyMeter.first);
 	dict->insert("power_returned", occupied->EnergyMeter.second);
 
@@ -416,7 +416,7 @@ TTrain::state_t TTrain::get_state() const
 	    static_cast<float>(occupied->brakes.cylinderPressure),
 	    static_cast<float>(pantographUnit->pantographAir.Pressure()),
 	    fHVoltage,
-	    {fHCurrent[controlled->TrainType == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
+	    {fHCurrent[controlled->TrainType() == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
 	    ggLVoltage.GetValue(),
 	    occupied->DistCounter(),
 	    static_cast<std::uint8_t>(RadioChannel()),
@@ -439,7 +439,7 @@ TTrain::state_t TTrain::get_state() const
 bool TTrain::is_eztoer() const
 {
 
-	return controlled->TrainType == train_type::emu && occupied->brakes.config.subsystem == TBrakeSubSystem::ss_ESt && controlled->lowVoltage.Is24vAvailable() == true && controlled->EpFuse == true &&
+	return controlled->TrainType() == train_type::emu && occupied->brakes.config.subsystem == TBrakeSubSystem::ss_ESt && controlled->lowVoltage.Is24vAvailable() == true && controlled->EpFuse() == true &&
 	       controlled->DirActive != 0; // od yB
 }
 
@@ -447,7 +447,7 @@ bool TTrain::is_eztoer() const
 void TTrain::set_master_controller(double const Position)
 {
 
-	auto positionchange{std::min<int>(static_cast<int>(Position), controlled->CoupledCtrl ? controlled->MainCtrlPosNo + controlled->ScndCtrlPosNo : controlled->MainCtrlPosNo) -
+	auto positionchange{std::min<int>(static_cast<int>(Position), controlled->CoupledCtrl ? controlled->MainCtrlPosNo + controlled->ScndCtrlPosNo() : controlled->MainCtrlPosNo) -
 	                    (controlled->CoupledCtrl ? controlled->MainCtrlPos() + controlled->ScndCtrlPos() : controlled->MainCtrlPos())};
 	while (positionchange < 0 && true == controlled->DecMainCtrl(1))
 	{
@@ -515,7 +515,7 @@ void TTrain::set_train_brake_speed(TDynamicObject *Vehicle, int const Speed)
 void TTrain::set_paired_open_motor_connectors_button(bool const State)
 {
 
-	if (controlled->TrainType == train_type::et41 || controlled->TrainType == train_type::et42)
+	if (controlled->TrainType() == train_type::et41 || controlled->TrainType() == train_type::et42)
 	{
 		// crude implementation of the button affecting entire unit for multi-unit engines
 		// TODO: rework it into part of standard command propagation system

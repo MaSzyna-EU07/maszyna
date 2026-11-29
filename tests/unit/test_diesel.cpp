@@ -95,7 +95,7 @@ TEST_CASE("diesel: the 214M railbus's torque converter, gears and retarder") {
 	CHECK(railbus.MainCtrlPos() == 5);
 	CHECK(railbus.eimic_real == doctest::Approx(1.0));
 	CHECK(railbus.torqueConverter.lockedUp);
-	CHECK(railbus.ScndCtrlActualPos == railbus.ScndCtrlPosNo);
+	CHECK(railbus.ScndCtrlActualPos == railbus.ScndCtrlPosNo());
 	struct position {
 		double eimic;
 		bool retarder;
@@ -118,7 +118,7 @@ TEST_CASE("diesel: the 214M railbus's torque converter, gears and retarder") {
 	scenario.wait(30.0);
 	CHECK(railbus.Vel == doctest::Approx(0.0));
 	// the gearbox shifted down as the railbus slowed
-	CHECK(railbus.ScndCtrlActualPos < railbus.ScndCtrlPosNo);
+	CHECK(railbus.ScndCtrlActualPos < railbus.ScndCtrlPosNo());
 	scenario.check();
 }
 
@@ -130,7 +130,7 @@ TEST_CASE("diesel: the 214M railbus's speed control, up to the speed of a button
 	scenario.add("21xm_v1/214ma", 1);
 	REQUIRE(scenario.start_up());
 	auto &railbus{scenario.cab()};
-	REQUIRE(railbus.SpeedCtrl);
+	REQUIRE(railbus.SpeedCtrl());
 	scenario.get_going();
 	scenario.full_power(10.0);
 	scenario.act("speed control on");

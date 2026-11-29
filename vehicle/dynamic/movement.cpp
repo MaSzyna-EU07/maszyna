@@ -261,7 +261,7 @@ bool TDynamicObject::FastUpdate(double dt)
     if (dt == 0.0)
         return true; // Ra: pauza
     double dDOMoveLen;
-    if (!physics->PhysicActivation)
+    if (!physics->PhysicActivation())
         return true; // McZapkie: wylaczanie fizyki gdy nie potrzeba
 
     if (!bEnabled)
@@ -279,7 +279,7 @@ bool TDynamicObject::FastUpdate(double dt)
         modelRot.z };
     // McZapkie: parametry powinny byc pobierane z toru
     // ts.R=MyTrack->fRadius;
-    // ts.Len= std::max(physics->BDist,physics->ADist);
+    // ts.Len= std::max(physics->BDist(),physics->ADist());
     // ts.dHtrack=Axle1.pPosition.y-Axle0.pPosition.y;
     // ts.dHrail=((Axle1.GetRoll())+(Axle0.GetRoll()))*0.5f;
     // tp.Width=MyTrack->fTrackWidth;

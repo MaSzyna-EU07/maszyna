@@ -629,7 +629,7 @@ void TTrain::OnCommand_watercircuitslinktoggle(TTrain *Train, command_data const
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->controlled->WaterCircuitsLink)
+		if (false == Train->controlled->WaterCircuitsLink())
 		{
 			// turn on
 			OnCommand_watercircuitslinkenable(Train, Command);
@@ -650,7 +650,7 @@ void TTrain::OnCommand_watercircuitslinkenable(TTrain *Train, command_data const
 		// visual feedback
 		Train->ggWaterCircuitsLinkButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		if (true == Train->controlled->WaterCircuitsLink)
+		if (true == Train->controlled->WaterCircuitsLink())
 		{
 			return;
 		} // already enabled
@@ -667,7 +667,7 @@ void TTrain::OnCommand_watercircuitslinkdisable(TTrain *Train, command_data cons
 		// visual feedback
 		Train->ggWaterCircuitsLinkButton.UpdateValue(0.0, Train->dsbSwitch);
 
-		if (false == Train->controlled->WaterCircuitsLink)
+		if (false == Train->controlled->WaterCircuitsLink())
 		{
 			return;
 		} // already disabled

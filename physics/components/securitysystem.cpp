@@ -205,7 +205,7 @@ bool TSecuritySystem::is_engine_blocked() const
 	return velocity < AwareMinSpeed && pressed;
 }
 
-void TSecuritySystem::load(std::string const &line, double Vmax)
+void TSecuritySystem::load(std::string const &line, double vmax)
 {
 	std::string awaresystem = extract_value("AwareSystem", line);
 	if (awaresystem.find("Active") != std::string::npos)
@@ -218,7 +218,7 @@ void TSecuritySystem::load(std::string const &line, double Vmax)
 		separate_acknowledge = true;
 
 	extract_value(AwareDelay, "AwareDelay", line, "");
-	AwareMinSpeed = 0.1 * Vmax; // domyślnie 10% Vmax
+	AwareMinSpeed = 0.1 * vmax; // domyślnie 10% Vmax
 	extract_value(AwareMinSpeed, "AwareMinSpeed", line, "");
 	extract_value(SoundSignalDelay, "SoundSignalDelay", line, "");
 	extract_value(EmergencyBrakeDelay, "EmergencyBrakeDelay", line, "");

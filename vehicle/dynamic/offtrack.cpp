@@ -228,7 +228,7 @@ int TDynamicObject::outward_side() const {
     // buckle bends the line the other way more than the curve does (the criteria of derailment, physics/derailment.h)
     if( auto const design { std::sin( Axle1.vAngles.z - Axle0.vAngles.z ) }; std::abs( design ) >= 1e-4 ) {
         auto const outside { design > 0.0 ? -1 : 1 };
-        return physics->DerailAcceleration < 0.0 ? -outside : outside;
+        return physics->DerailAcceleration() < 0.0 ? -outside : outside;
     }
     // a straight track: the path under the vehicle as it is, a buckle on it, turns from the rear axle to the front one
     auto const front { Axle0.PathDirection() };
@@ -328,16 +328,16 @@ void TDynamicObject::begin_off_track() {
     shape.centre_of_gravity = physics->centre_of_gravity();
     shape.contact_spacing = derailment::contact_spacing( physics->TrackW );
     shape.base = std::max( static_cast<double>( fAxleDist ), 1.0 );
-    shape.mass = physics->TotalMass;
+    shape.mass = physics->TotalMass();
 
     derail_motion::start start;
     start.position = vPosition;
     start.front = vFront;
     start.line = track_front();
     start.speed = physics->V();
-    start.reason = physics->DerailCause;
-    start.outward = ( physics->DerailSide != 0 ? physics->DerailSide : outward_side() );
-    start.acceleration = physics->DerailAcceleration;
+    start.reason = physics->DerailCause();
+    start.outward = ( physics->DerailSide() != 0 ? physics->DerailSide() : outward_side() );
+    start.acceleration = physics->DerailAcceleration();
 
     // the terrain as far as it may slide, and some
     m_offtracktotal = 0.0;
@@ -467,8 +467,8 @@ void TDynamicObject::pull_neighbours( double const Distance ) {
         auto const across { glm::dot( force, level_left_of( axis ) ) };
         auto const angle { std::atan2( std::abs( across ), std::abs( glm::dot( force, axis ) ) ) };
         auto const magnitude { glm::length( glm::dvec3 { force.x, 0.0, force.z } ) };
-        auto const mass { other.TotalMass - other.Mred };
-        auto const ratio { derail_motion::pull_ratio( magnitude, angle, mass, other.NAxles ) };
+        auto const mass { other.TotalMass() - other.Mred() };
+        auto const ratio { derail_motion::pull_ratio( magnitude, angle, mass, other.NAxles() ) };
         if( false == m_pulledoff[ end ].update( ratio >= derailment::climbing_limit, Distance ) ) {
             continue;
         }

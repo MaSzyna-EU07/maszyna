@@ -265,7 +265,7 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		if (Train->occupied->TrainType == train_type::emu || Train->occupied->DirActive != 0)
+		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
 			Train->occupied->SecuritySystem.acknowledge_press();
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -273,7 +273,7 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(0.0);
 
-		if (Train->occupied->TrainType == train_type::emu || Train->occupied->DirActive != 0)
+		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
 			Train->occupied->SecuritySystem.acknowledge_release();
 	}
 }

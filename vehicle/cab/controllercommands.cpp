@@ -87,7 +87,7 @@ void TTrain::OnCommand_jointcontrollerset(TTrain *Train, command_data const &Com
 		if (Command.param1 >= 0.5)
 		{
 			Train->set_master_controller((Command.param1 * 2 - 1) *
-			                             (Train->controlled->CoupledCtrl ? Train->controlled->MainCtrlPosNo + Train->controlled->ScndCtrlPosNo : Train->controlled->MainCtrlPosNo));
+			                             (Train->controlled->CoupledCtrl ? Train->controlled->MainCtrlPosNo + Train->controlled->ScndCtrlPosNo() : Train->controlled->MainCtrlPosNo));
 			Train->m_mastercontrollerinuse = true;
 			// when SplitEDPneumaticBrake is active the joint controller's negative range
 			// commands the dedicated dynamic-brake lever instead of the local pneumatic brake
@@ -426,7 +426,7 @@ void TTrain::OnCommand_notchingrelaytoggle(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->occupied->AutoRelayFlag)
+		if (false == Train->occupied->AutoRelayFlag())
 		{
 			// turn on
 			Train->occupied->AutoRelaySwitch(true);
@@ -437,7 +437,7 @@ void TTrain::OnCommand_notchingrelaytoggle(TTrain *Train, command_data const &Co
 			Train->occupied->AutoRelaySwitch(false);
 		}
 		// visual feedback
-		Train->ggAutoRelayButton.UpdateValue(Train->occupied->AutoRelayFlag ? 1.f : 0.f, Train->dsbSwitch);
+		Train->ggAutoRelayButton.UpdateValue(Train->occupied->AutoRelayFlag() ? 1.f : 0.f, Train->dsbSwitch);
 	}
 }
 
@@ -638,7 +638,7 @@ void TTrain::OnCommand_secondcontrollerdecreasefast(TTrain *Train, command_data 
 void TTrain::OnCommand_secondcontrollerset(TTrain *Train, command_data const &Command)
 {
 
-	auto const targetposition{std::min<int>(static_cast<int>(Command.param1), Train->controlled->ScndCtrlPosNo)};
+	auto const targetposition{std::min<int>(static_cast<int>(Command.param1), Train->controlled->ScndCtrlPosNo())};
 	// HACK: potentially animate push or pushtoggle control
 	if (Train->ggScndCtrl.is_push())
 	{

@@ -26,11 +26,11 @@ TEST_CASE("fiz: every real vehicle loads and keeps its parameters") {
 		trace.sample(0.0, real.physics());
 		// what every vehicle has, the rest of its parameters are in the golden trace
 		CHECK(real->Mass > 0.0);
-		CHECK(real->TotalMass >= real->Mass);
-		CHECK(real->Vmax > 0.0);
-		CHECK(real->NAxles > 0);
-		CHECK(real->WheelDiameter > 0.0);
-		CHECK(real->NPoweredAxles <= real->NAxles);
+		CHECK(real->TotalMass() >= real->Mass);
+		CHECK(real->Vmax() > 0.0);
+		CHECK(real->NAxles() > 0);
+		CHECK(real->WheelDiameter() > 0.0);
+		CHECK(real->NPoweredAxles() <= real->NAxles());
 		trace.check();
 	}
 }
@@ -42,7 +42,7 @@ TEST_CASE("fiz: changes made by a test reach the vehicle") {
 	// a key the file doesn't have is added to its section
 	CHECK(vehicle{definition{eu07}.set("Brake", "MaxBP", 3.5)}->brakes.config.maxCylinderPressure[3] == doctest::Approx(3.5));
 	// removing a key brings its default back
-	CHECK(vehicle{definition{eu07}.remove("Param", "Vmax")}->Vmax != doctest::Approx(125.0));
+	CHECK(vehicle{definition{eu07}.remove("Param", "Vmax")}->Vmax() != doctest::Approx(125.0));
 }
 
 namespace {

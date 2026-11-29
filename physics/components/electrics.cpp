@@ -48,7 +48,7 @@ physics::PantographAirSupply physics::Vehicle::PantographAirSupplyNow() const
 	supply.lowVoltage = lowVoltage.IsAvailable();
 	// tylko jeśli pantografujący
 	supply.collectors = EnginePowerSource.SourceType == TPowerSource::CurrentCollector && EnginePowerSource.CollectorParameters.CollectorsNo > 0;
-	supply.multipleUnit = TrainType == train_type::emu;
+	supply.multipleUnit = trainType == train_type::emu;
 	supply.mainReservoirPressure = mainPipe.Pressure();
 	supply.controlReservoirPressure = brakes.controlReservoirPressure;
 	supply.maxPressure = EnginePowerSource.CollectorParameters.MaxPress;
@@ -71,14 +71,14 @@ void physics::Vehicle::PantPressureSwitchCheck()
 void physics::Vehicle::PantPressureSwitchTrip()
 {
 	// opuszczenie pantografów przy niskim ciśnieniu
-	if (TrainType != train_type::emu)
+	if (trainType != train_type::emu)
 	{
 		// pressure switch safety measure -- open the line breaker, unless there's alternate source of traction voltage
 		// (the genset of a dual-mode vehicle, when the selector is on it, doesn't need the pantographs)
 		if (GetTrainsetHighVoltage() < EnginePowerSource.CollectorParameters.MinV && false == GensetSelected())
 		{
 			// TODO: check whether line breaker should be open EMU-wide
-			MainSwitch(false, TrainType == train_type::emu ? range_t::unit : range_t::local);
+			MainSwitch(false, trainType == train_type::emu ? range_t::unit : range_t::local);
 		}
 	}
 	else
@@ -251,7 +251,7 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 	// an emergency brake application made under power opens the line breaker, where the vehicle has such an interlock
 	if (lineBreaker.IsClosed() && EmergencyBrakeHoldsMainOff())
 	{
-		MainSwitch(false, TrainType == train_type::emu ? range_t::unit : range_t::local);
+		MainSwitch(false, trainType == train_type::emu ? range_t::unit : range_t::local);
 	}
 }
 
@@ -722,7 +722,7 @@ void physics::Vehicle::LightsCheck(double const /*Timestep*/)
 bool physics::Vehicle::BatterySwitch(bool State, range_t const Notify)
 {
 	using enum range_t;
-	if (PulleeMode && State)
+	if (pulleeMode && State)
 	{
 		// the battery of a vehicle prepared for hauling stays off
 		return false;

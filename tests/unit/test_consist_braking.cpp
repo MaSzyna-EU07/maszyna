@@ -65,7 +65,7 @@ TEST_CASE("consist braking: the full braking position demands the most decelerat
 	CHECK(figures[deceleration] == doctest::Approx(amax));
 	auto mass_t{0.0};
 	for (auto const *car : unit.cars) {
-		mass_t += car->TotalMass * 0.001;
+		mass_t += car->TotalMass() * 0.001;
 	}
 	CHECK(figures[mass] == doctest::Approx(mass_t));
 	// the holding brake standing still asks for no more than the service braking does

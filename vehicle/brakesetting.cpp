@@ -258,7 +258,7 @@ vehicle describe(physics::Vehicle const &Vehicle, bool const Driven) {
 	// a locomotive has Power > 1, though it may be a dead one at the end of the train
 	described.powered = Vehicle.Power >= 1.0;
 	described.length = Vehicle.Dim.L;
-	described.mass = Vehicle.TotalMass;
+	described.mass = Vehicle.TotalMass();
 	described.cut_out = is_cut_out(Vehicle) && false == Vehicle.brakes.cutOutByInspector;
 	described.driven = Driven;
 	return described;

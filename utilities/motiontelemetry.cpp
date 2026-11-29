@@ -100,7 +100,7 @@ void motiontelemetry::update()
 	if (conf.fwdposbased)
 		local_acc.z += glm::dot(acc, frontvector);
 	else
-		local_acc.z += t->Occupied()->AccSVBased;
+		local_acc.z += t->Occupied()->AccSVBased();
 
 	local_acc /= 9.81;
 

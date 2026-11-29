@@ -178,7 +178,7 @@ TEST_CASE("engine start: the switch of another vehicle is held for the vehicle's
 	consist train;
 	train.add(sn61(false).set("Cntrl", "IniCDelay", "2.0"), 1);
 	auto &second{train.add(sn61(false).set("Cntrl", "IniCDelay", "2.0")).physics()};
-	REQUIRE(second.InitialCtrlDelay == doctest::Approx(2.0));
+	REQUIRE(second.InitialCtrlDelay() == doctest::Approx(2.0));
 	engine_start::remote_switch switchb;
 
 	// without the battery the switch does nothing, however long it's held

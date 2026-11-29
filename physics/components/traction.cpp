@@ -76,14 +76,14 @@ double physics::Vehicle::Current(double n, double U)
 	ResistorsFlag = RList[MainCtrlActualPos].R > 0.01; // and (!DelayCtrlFlag)
 	ResistorsFlag = ResistorsFlag || (brakes.electrodynamic.on == true && brakes.electrodynamic.type == dbrake_automatic);
 
-	if (TrainType == train_type::et22 && DelayCtrlFlag && MainCtrlActualPos > 1)
+	if (trainType == train_type::et22 && delayCtrlFlag && MainCtrlActualPos > 1)
 		Bn = 1.0 - 1.0 / RList[MainCtrlActualPos].Bn;
 	else
 		Bn = 1; // to jest wykonywane dla EU07
 
 	R = RList[MainCtrlActualPos].R * Bn + CircuitRes;
 
-	if (TrainType != train_type::emu || Imin != IminLo || false == ScndS)
+	if (trainType != train_type::emu || imin != IminLo || false == ScndS)
 	{
 		// yBARC - boczniki na szeregu poprawnie
 		Mn = RList[MainCtrlActualPos].Mn; // to jest wykonywane dla EU07
@@ -133,7 +133,7 @@ double physics::Vehicle::Current(double n, double U)
 void physics::Vehicle::UpdateSeriesMotorDynamicBrakeFlag()
 {
 	// i dzialanie hamulca ED w EP09
-	if (brakes.electrodynamic.type == dbrake_automatic && TrainType != train_type::emu)
+	if (brakes.electrodynamic.type == dbrake_automatic && trainType != train_type::emu)
 	{
 		if ((brakes.distributor->GetEDBCP() < 0.25 && Vadd < 1) || brakes.cylinderPressure > 2.1)
 			brakes.electrodynamic.on = false;
@@ -141,7 +141,7 @@ void physics::Vehicle::UpdateSeriesMotorDynamicBrakeFlag()
 			brakes.electrodynamic.on = true;
 		brakes.electrodynamic.on = brakes.electrodynamic.on && lowVoltage.Is110vAvailable();
 	}
-	if (brakes.electrodynamic.type == dbrake_automatic && TrainType == train_type::emu)
+	if (brakes.electrodynamic.type == dbrake_automatic && trainType == train_type::emu)
 	{
 		brakes.electrodynamic.on = lowVoltage.Is110vAvailable() && (TUHEX_Active || Vadd > TUHEX_MinIw) && brakes.electrodynamic.emuWorking;
 	}
@@ -178,7 +178,7 @@ double physics::Vehicle::SeriesMotorCurrent(double const n, double const U, doub
 			SP = RList[MainCtrlActualPos].ScndAct;
 		}
 
-		Rz = Mn * WindingRes + R;
+		Rz = Mn * windingRes + R;
 
 		if (brakes.electrodynamic.on) // hamowanie
 		{
@@ -191,9 +191,9 @@ double physics::Vehicle::SeriesMotorCurrent(double const n, double const U, doub
 			MotorCurrent:=(U-Isf*Rz-Mn*fi*n+SQRT(Delta))/(2*Rz)
 			end*/
 			// only the ET42's switched brake brakes on the starting resistors, otherwise the current is cut off (0)
-			if (brakes.electrodynamic.type == dbrake_switch && TrainType == train_type::et42)
+			if (brakes.electrodynamic.type == dbrake_switch && trainType == train_type::et42)
 			{ // z Megapacka
-				Rz = WindingRes + R;
+				Rz = windingRes + R;
 				MotorCurrent = -motor_param(SP).fi * n / Rz; //{hamowanie silnikiem na oporach rozruchowych}
 			}
 		}
@@ -250,7 +250,7 @@ void physics::Vehicle::MotorFailuresCheck(double const n)
 	{
 		if (FuzzyLogic(abs(n), nmax * 1.1, p_elengproblem) && MainSwitch(false))
 			eventFlag = true; /*zbyt duze obroty - wywalanie wskutek ognia okreznego*/
-		if (DamageFlag.HasAll(VehicleDamage::engine) && FuzzyLogic(MotorCurrent, (double)ImaxLo / 10.0, p_elengproblem) && MainSwitch(false))
+		if (DamageFlag.HasAll(VehicleDamage::engine) && FuzzyLogic(MotorCurrent, (double)imaxLo / 10.0, p_elengproblem) && MainSwitch(false))
 			eventFlag = true; /*uszkodzony silnik (uplywy)*/
 		/*       or FuzzyLogic(Abs(U/Mn),2*NominalVoltage,1)) then */ /*poprawic potem*/
 		if ((FuzzyLogic(abs(Im), Imax * 2, p_elengproblem) || FuzzyLogic(abs(n), nmax * 1.11, p_elengproblem)) && DamageFlag.Set(VehicleDamage::engine))
@@ -278,7 +278,7 @@ bool physics::Vehicle::CurrentSwitch(bool const State)
 
 	if (MaxCurrentSwitch(State))
 	{
-		if (TrainType != train_type::emu)
+		if (trainType != train_type::emu)
 		{
 			MinCurrentSwitch(State);
 		}
@@ -291,7 +291,7 @@ bool physics::Vehicle::CurrentSwitch(bool const State)
 bool physics::Vehicle::IsMotorOverloadRelayHighThresholdOn() const
 {
 
-	return ImaxHi > ImaxLo && Imax > ImaxLo;
+	return imaxHi > imaxLo && Imax > imaxLo;
 }
 
 double physics::Vehicle::ShowEngineRotation(int VehN) const
@@ -568,18 +568,18 @@ bool physics::Vehicle::DynamicBrakeSwitch(bool Switch)
 // *************************************************************************************************
 double physics::Vehicle::TractionForce(double dt)
 {
-	Ft = 0;
+	ft = 0;
 	double dtrans{0.0};
 	double dmoment{0.0};
 	auto const revolutions{UpdateEngineRevolutions(dt, dtrans, dmoment)};
 
-	eAngle += enrot * dt;
-	if (eAngle > M_PI * 2.0)
-		eAngle = std::fmod(eAngle, M_PI * 2.0);
+	eAngleValue += enrot * dt;
+	if (eAngleValue > M_PI * 2.0)
+		eAngleValue = std::fmod(eAngleValue, M_PI * 2.0);
 	/*
-	    while (eAngle > M_PI * 2.0)
+	    while (eAngleValue > M_PI * 2.0)
 	        // eAngle = Pirazy2 - eAngle; <- ABu: a nie czasem tak, jak nizej?
-	        eAngle -= M_PI * 2.0;
+	        eAngleValue -= M_PI * 2.0;
 	*/
 	// hunter-091012: przeniesione z if DirActive<>0 (zeby po zejsciu z kierunku dalej spadala predkosc wentylatorow)
 	// wentylatory rozruchowe
@@ -596,7 +596,7 @@ double physics::Vehicle::TractionForce(double dt)
 	}
 	drive.AfterTractionForce(*this);
 
-	return Ft;
+	return ft;
 }
 
 // the starting resistors' blowers, and the diesels' radiator fans
@@ -626,15 +626,15 @@ void physics::Vehicle::UpdateResistorBlowers(double dt)
 
 	case 2:
 	{ // automatic
-		auto const motorcurrent{std::min<double>(ImaxHi, std::abs(Im))};
+		auto const motorcurrent{std::min<double>(imaxHi, std::abs(Im))};
 		if (std::abs(Itot) > RVentMinI && RList[MainCtrlActualPos].R > RVentCutOff)
 		{
 
-			RventRot += (RVentnmax * std::min(1.0, motorcurrent / NPoweredAxles / RVentMinI) * motorcurrent / ImaxLo - RventRot) * RVentSpeed * dt;
+			RventRot += (RVentnmax * std::min(1.0, motorcurrent / nPoweredAxles / RVentMinI) * motorcurrent / imaxLo - RventRot) * RVentSpeed * dt;
 		}
 		else if (brakes.electrodynamic.type == dbrake_automatic && true == brakes.electrodynamic.on)
 		{
-			RventRot += (RVentnmax * motorcurrent / ImaxLo - RventRot) * RVentSpeed * dt;
+			RventRot += (RVentnmax * motorcurrent / imaxLo - RventRot) * RVentSpeed * dt;
 		}
 		else if (rventForceOn)
 		{
@@ -672,24 +672,24 @@ void physics::Vehicle::DumbTractionForce(double const PosRatio)
 	{
 		if (Vel > 0.1)
 		{
-			Ft = std::min(1000.0 * Power / std::abs(travelSpeed), Ftmax) * PosRatio;
+			ft = std::min(1000.0 * Power / std::abs(travelSpeed), Ftmax) * PosRatio;
 		}
 		else
 		{
-			Ft = Ftmax * PosRatio;
+			ft = Ftmax * PosRatio;
 		}
-		Ft = Ft * DirAbsolute; // DirActive*CabActive;
+		ft = ft * DirAbsolute; // DirActive*CabActive;
 	}
 	else
 	{
-		Ft = 0;
+		ft = 0;
 	}
 }
 
 void physics::Vehicle::WheelsDrivenTractionForce(double dt)
 {
 	if (EnginePowerSource.SourceType == TPowerSource::InternalSource && EnginePowerSource.PowerType == TPowerType::BioPower)
-		Ft = Sign(sin(eAngle)) * PulseForce * Transmision.Ratio;
+		ft = Sign(sin(eAngleValue)) * PulseForce * Transmision.Ratio;
 	PulseForceTimer = PulseForceTimer + dt;
 	if (PulseForceTimer > CtrlDelay)
 	{
@@ -697,20 +697,20 @@ void physics::Vehicle::WheelsDrivenTractionForce(double dt)
 		if (PulseForceCount > 0)
 			PulseForceCount--;
 	}
-	EnginePower = Ft * (1.0 + Vel);
+	EnginePower = ft * (1.0 + Vel);
 }
 
 void physics::Vehicle::SeriesMotorTractionForce(double dt)
 {
 	//        enrot:=Transmision.Ratio*nrot;
 	// yB: szereg dwoch sekcji w ET42
-	if (TrainType == train_type::et42 && Imax == ImaxHi)
+	if (trainType == train_type::et42 && Imax == imaxHi)
 		EngineVoltage = EngineVoltage / 2.0;
 	Mm = Momentum(Current(enrot, EngineVoltage)); // oblicza tez prad p/slinik
 
-	if (TrainType == train_type::et42)
+	if (trainType == train_type::et42)
 	{
-		if (Imax == ImaxHi)
+		if (Imax == imaxHi)
 			EngineVoltage = EngineVoltage * 2;
 		if (brakes.electrodynamic.on && abs(Im) > 300) // przeiesione do physics.cpp
 			FuseOff();
@@ -720,7 +720,7 @@ void physics::Vehicle::SeriesMotorTractionForce(double dt)
 		SeriesMotorDynamicBrake(dt);
 	}
 
-	if (TrainType == train_type::et22 && DelayCtrlFlag) // szarpanie przy zmianie układu w byku
+	if (trainType == train_type::et22 && delayCtrlFlag) // szarpanie przy zmianie układu w byku
 		Mm = Mm * RList[MainCtrlActualPos].Bn / (RList[MainCtrlActualPos].Bn + 1); // zrobione w momencie, żeby nie dawac elektryki w przeliczaniu sił
 
 	if (abs(Im) > Imax)
@@ -732,13 +732,13 @@ void physics::Vehicle::SeriesMotorTractionForce(double dt)
 
 	if ((brakes.electrodynamic.type == dbrake_automatic || brakes.electrodynamic.type == dbrake_switch) && brakes.electrodynamic.on)
 		Itot = Im * 2; // 2x2 silniki w EP09
-	else if (TrainType == train_type::emu && Imin == IminLo && ScndS) // yBARC - boczniki na szeregu poprawnie
+	else if (trainType == train_type::emu && imin == IminLo && ScndS) // yBARC - boczniki na szeregu poprawnie
 		Itot = Im;
 	else
 		Itot = Im * RList[MainCtrlActualPos].Bn; // prad silnika * ilosc galezi
 	Mw = Mm * Transmision.Ratio * Transmision.Efficiency;
-	Fw = Mw * 2.0 / WheelDiameter;
-	Ft = Fw * NPoweredAxles; // sila trakcyjna
+	Fw = Mw * 2.0 / wheelDiameter;
+	ft = Fw * nPoweredAxles; // sila trakcyjna
 }
 
 // the automatic dynamic brake of the series motors: the excitation current, by the stages of the ep brake (TUHEX)
@@ -804,7 +804,7 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	case 0:
 	{
 
-		if (scndCtrlPos < ScndCtrlPosNo && Im <= MPTRelay[scndCtrlPos].Iup * PosRatio)
+		if (scndCtrlPos < scndCtrlPosNo && Im <= MPTRelay[scndCtrlPos].Iup * PosRatio)
 		{
 			++scndCtrlPos;
 		}
@@ -817,7 +817,7 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	case 1:
 	{
 
-		if (scndCtrlPos < ScndCtrlPosNo && MPTRelay[scndCtrlPos].Iup < Vel)
+		if (scndCtrlPos < scndCtrlPosNo && MPTRelay[scndCtrlPos].Iup < Vel)
 		{
 			++scndCtrlPos;
 		}
@@ -863,7 +863,7 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 // the relays of type 2: up by the speed while the engine has power to spare (tmp, the power it gives), down by the current
 void physics::Vehicle::ShuntFieldRelaysType2(double const tmp)
 {
-	if (scndCtrlPos < ScndCtrlPosNo && MPTRelay[scndCtrlPos].Iup < Vel && EnginePower < tmp * 0.99)
+	if (scndCtrlPos < scndCtrlPosNo && MPTRelay[scndCtrlPos].Iup < Vel && EnginePower < tmp * 0.99)
 	{
 		++scndCtrlPos;
 	}
@@ -876,7 +876,7 @@ void physics::Vehicle::ShuntFieldRelaysType2(double const tmp)
 // the relays of type 41: up by the speed tmpV at full power, the engine slowed down, down by the current
 void physics::Vehicle::ShuntFieldRelaysType41(double const tmpV)
 {
-	if (scndCtrlPos < ScndCtrlPosNo && mainCtrlPos == MainCtrlPosNo && tmpV * 3.6 > MPTRelay[scndCtrlPos].Iup)
+	if (scndCtrlPos < scndCtrlPosNo && mainCtrlPos == MainCtrlPosNo && tmpV * 3.6 > MPTRelay[scndCtrlPos].Iup)
 	{
 		++scndCtrlPos;
 		enrot = enrot * 0.73;
@@ -890,7 +890,7 @@ void physics::Vehicle::ShuntFieldRelaysType41(double const tmpV)
 // the relays of type 45, by the current and the speed: up from the 11th position, at most two under it, none under the 8th
 void physics::Vehicle::ShuntFieldRelaysType45()
 {
-	if (scndCtrlPos < ScndCtrlPosNo && mainCtrlPos >= 11)
+	if (scndCtrlPos < scndCtrlPosNo && mainCtrlPos >= 11)
 	{
 
 		if (Im < MPTRelay[scndCtrlPos].Iup)
@@ -946,7 +946,7 @@ void physics::Vehicle::ShuntFieldRelaysType45()
 void physics::Vehicle::ShuntFieldRelaysType46()
 {
 	// wzrastanie
-	if (mainCtrlPos >= 12 && scndCtrlPos < ScndCtrlPosNo)
+	if (mainCtrlPos >= 12 && scndCtrlPos < scndCtrlPosNo)
 	{
 		ShuntFieldRelaysType46Up();
 	}
@@ -1025,7 +1025,7 @@ void physics::Vehicle::InductionMotorTractionForce(double dt)
 		InductionMotorBrakeBlending(ActiveInverters, PosRatio, tmp);
 		// NOTE: the commands to operate the sandbox are likely to conflict with other similar ai decisions
 		// TODO: gather these in single place so they can be resolved together
-		if (SlippingWheels)
+		if (slippingWheels)
 		{
 			PosRatio = 0;
 			tmp = 10;
@@ -1056,11 +1056,11 @@ void physics::Vehicle::InductionMotorTractionForce(double dt)
 void physics::Vehicle::InductionMotorSpeedControl(double dt)
 {
 	// tempomat
-	if (ScndCtrlPosNo == 4 && SpeedCtrlTypeTime)
+	if (scndCtrlPosNo == 4 && speedCtrlTypeTime)
 	{
 		SpeedControlByTime(dt);
 	}
-	else if (ScndCtrlPosNo > 1)
+	else if (scndCtrlPosNo > 1)
 	{
 		SpeedControlByPosition(dt);
 	}
@@ -1069,18 +1069,18 @@ void physics::Vehicle::InductionMotorSpeedControl(double dt)
 // the speed control set by the position of the second controller, after it's been held for its delay
 void physics::Vehicle::SpeedControlByPosition(double dt)
 {
-	if (scndCtrlPos != NewSpeed)
+	if (scndCtrlPos != newSpeed)
 	{
 
 		SpeedCtrlTimer = 0;
-		NewSpeed = scndCtrlPos;
+		newSpeed = scndCtrlPos;
 	}
 	else
 	{
 		SpeedCtrlTimer += dt;
 		if (SpeedCtrlTimer > SpeedCtrlDelay)
 		{
-			auto NewSCAP = static_cast<int>((float)scndCtrlPos / (float)ScndCtrlPosNo * Vmax);
+			auto NewSCAP = static_cast<int>((float)scndCtrlPos / (float)scndCtrlPosNo * vmax);
 			if (NewSCAP != SpeedCtrlValue)
 			{
 				SpeedCtrlValue = NewSCAP;
@@ -1099,7 +1099,7 @@ void physics::Vehicle::SpeedControlByTime(double dt)
 	switch (scndCtrlPos)
 	{
 	case 0:
-		NewSpeed = 0;
+		newSpeed = 0;
 		SpeedCtrlValue = 0;
 		SpeedCtrlTimer = 10;
 		break;
@@ -1107,31 +1107,31 @@ void physics::Vehicle::SpeedControlByTime(double dt)
 		if (SpeedCtrlTimer > SpeedCtrlDelay)
 		{
 			SpeedCtrlTimer = 0;
-			NewSpeed -= 10;
-			if (NewSpeed < 0)
-				NewSpeed = 0;
+			newSpeed -= 10;
+			if (newSpeed < 0)
+				newSpeed = 0;
 		}
 		else
 			SpeedCtrlTimer += dt;
 		break;
 	case 2:
 		SpeedCtrlTimer = 10;
-		SpeedCtrlValue = NewSpeed;
+		SpeedCtrlValue = newSpeed;
 		break;
 	case 3:
 		if (SpeedCtrlTimer > SpeedCtrlDelay)
 		{
 			SpeedCtrlTimer = 0;
-			NewSpeed += 10;
-			if (NewSpeed > Vmax)
-				NewSpeed = Vmax;
+			newSpeed += 10;
+			if (newSpeed > vmax)
+				newSpeed = vmax;
 		}
 		else
 			SpeedCtrlTimer += dt;
 		break;
 	case 4:
-		NewSpeed = Vmax;
-		SpeedCtrlValue = Vmax;
+		newSpeed = vmax;
+		SpeedCtrlValue = vmax;
 		SpeedCtrlTimer = 10;
 		break;
 	default:
@@ -1157,7 +1157,7 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 		if (Flat && inductionMotor.traction.startingForce * inductionMotor.state.fullForce > 0)
 			PosRatio = std::min(PosRatio * inductionMotor.traction.startingForce / inductionMotor.state.fullForce, 1.);
 		/*                    if (ScndCtrlActualPos > 0) //speed control
-		                        if (Vmax < 250)
+		                        if (vmax < 250)
 		                            PosRatio = std::min(PosRatio, std::max(-1, 0.5 * (ScndCtrlActualPos - Vel)));
 		                        else
 		                            PosRatio =
@@ -1265,7 +1265,7 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	}
 	inductionMotor.state.absoluteMaxForce = 0.001 *
 	                     square(std::min(1.0, inductionMotor.state.criticalFrequency / std::max(abs(enrot) * inductionMotor.motor.polePairs + inductionMotor.motor.maxSlipFrequency * inductionMotor.state.slipShare, inductionMotor.motor.maxSlipFrequency)) * f_cfu / inductionMotor.motor.voltsPerHertz) *
-	                     (inductionMotor.motor.maxSlipFrequency * inductionMotor.motor.currentPerSlip * inductionMotor.motor.torquePerCurrent) * Transmision.Ratio * NPoweredAxles * 2.0 / WheelDiameter;
+	                     (inductionMotor.motor.maxSlipFrequency * inductionMotor.motor.currentPerSlip * inductionMotor.motor.torquePerCurrent) * Transmision.Ratio * nPoweredAxles * 2.0 / wheelDiameter;
 	InductionMotorForceLimits();
 	for (auto &inv : inductionMotor.inverters)
 	{
@@ -1286,8 +1286,8 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 	inductionMotor.state.torqueCurrent = (inductionMotor.state.supplyFrequency - DirAbsolute * enrot * inductionMotor.motor.polePairs) * inductionMotor.motor.currentPerSlip * inductionMotor.state.flux;
 	inductionMotor.state.fieldCurrent = inductionMotor.state.torqueCurrent * inductionMotor.motor.fieldCurrentRatio;
 	inductionMotor.state.torque = inductionMotor.state.flux * inductionMotor.state.torqueCurrent * inductionMotor.motor.torquePerCurrent;
-	inductionMotor.state.lineCurrent = inductionMotor.state.torqueCurrent * NPoweredAxles * inductionMotor.inverterRatio * inductionMotor.state.voltage / (EngineVoltage - inductionMotor.converter.voltageDrop) + inductionMotor.converter.noLoadCurrent;
-	inductionMotor.state.mechanicalPower = DirActive * inductionMotor.state.torque * NPoweredAxles * inductionMotor.inverterRatio * enrot * Pirazy2 / 1000;
+	inductionMotor.state.lineCurrent = inductionMotor.state.torqueCurrent * nPoweredAxles * inductionMotor.inverterRatio * inductionMotor.state.voltage / (EngineVoltage - inductionMotor.converter.voltageDrop) + inductionMotor.converter.noLoadCurrent;
+	inductionMotor.state.mechanicalPower = DirActive * inductionMotor.state.torque * nPoweredAxles * inductionMotor.inverterRatio * enrot * Pirazy2 / 1000;
 	inductionMotor.state.electricalPower = inductionMotor.state.lineCurrent * EngineVoltage / 1000;
 	inductionMotor.state.efficiency = inductionMotor.state.mechanicalPower / inductionMotor.state.electricalPower;
 
@@ -1302,15 +1302,15 @@ void physics::Vehicle::InductionMotorDrive(double dt)
 		Vadd = std::max(Vadd * (1.0 - 0.2 * dt), 0.007 * (std::abs(EngineVoltage) - (EnginePowerSource.CollectorParameters.MaxV - 100)));
 	Itot = inductionMotor.state.lineCurrent * (0.01 + std::min(0.99, 0.99 - Vadd));
 
-	EnginePower = abs(inductionMotor.state.torqueCurrent * inductionMotor.state.voltage * NPoweredAxles) / 1000;
+	EnginePower = abs(inductionMotor.state.torqueCurrent * inductionMotor.state.voltage * nPoweredAxles) / 1000;
 	// power inverters
 	UpdateInverterFrequency();
 
 	Mm = inductionMotor.state.torque * DirAbsolute;
 	Mw = Mm * Transmision.Ratio * Transmision.Efficiency;
-	Fw = Mw * 2.0 / WheelDiameter;
-	Ft = Fw * NPoweredAxles * inductionMotor.inverterRatio;
-	inductionMotor.state.force = DirAbsolute * Ft / 1000;
+	Fw = Mw * 2.0 / wheelDiameter;
+	ft = Fw * nPoweredAxles * inductionMotor.inverterRatio;
+	inductionMotor.state.force = DirAbsolute * ft / 1000;
 }
 
 // the force the motors give at full and at the setting (inductionMotor.forceShare), braking within the power and the force of the
@@ -1378,7 +1378,7 @@ void physics::Vehicle::InductionMotorOff()
 	Mm = 0.0;
 	Mw = 0.0;
 	Fw = 0.0;
-	Ft = 0.0;
+	ft = 0.0;
 	Itot = 0.0;
 	inductionMotor.forceShare = 0.0;
 	EnginePower = 0.0;
@@ -1512,18 +1512,18 @@ double physics::Vehicle::v2n(void)
 	double n;
 	double deltan = 0;
 
-	n = travelSpeed / (M_PI * WheelDiameter); // predkosc obrotowa wynikajaca z liniowej [obr/s]
-	deltan = n - nrot; //"pochodna" prędkości obrotowej
-	/* if (SlippingWheels)
+	n = travelSpeed / (M_PI * wheelDiameter); // predkosc obrotowa wynikajaca z liniowej [obr/s]
+	deltan = n - nrotValue; //"pochodna" prędkości obrotowej
+	/* if (slippingWheels)
 	    if (std::abs(deltan) < 0.001)
-	        SlippingWheels = false; // wygaszenie poslizgu */ //poslizg jest w innym miejscu wygaszany też
-	if (SlippingWheels) // nie ma zwiazku z predkoscia liniowa V
+	        slippingWheels = false; // wygaszenie poslizgu */ //poslizg jest w innym miejscu wygaszany też
+	if (slippingWheels) // nie ma zwiazku z predkoscia liniowa V
 	{ // McZapkie-221103: uszkodzenia kol podczas poslizgu
 		if (deltan > dmgn && FuzzyLogic(deltan, dmgn, p_slippdmg) && DamageFlag.Set(VehicleDamage::wheelWear)) // podkucie
 			eventFlag = true;
 		if (deltan < -dmgn && FuzzyLogic(-deltan, dmgn, p_slippdmg) && DamageFlag.Set(VehicleDamage::thinWheel)) // wycieranie sie obreczy
 			eventFlag = true;
-		n = nrot; // predkosc obrotowa nie zalezy od predkosci liniowej
+		n = nrotValue; // predkosc obrotowa nie zalezy od predkosci liniowej
 	}
 	return n;
 }
@@ -1563,9 +1563,9 @@ double physics::Vehicle::MomentumF(double I, double Iw, int SCP) const
 bool physics::Vehicle::CutOffEngine(void)
 {
 	bool COE = false; // Ra: wartość domyślna, sprawdzić to trzeba
-	if (NPoweredAxles > 0 && CabActive == 0 && EngineType == TEngineType::ElectricSeriesMotor && DamageFlag.Clear(VehicleDamage::engine))
+	if (nPoweredAxles > 0 && CabActive == 0 && EngineType == TEngineType::ElectricSeriesMotor && DamageFlag.Clear(VehicleDamage::engine))
 	{
-		NPoweredAxles = NPoweredAxles / 2; // bylo div czyli mod?
+		nPoweredAxles = nPoweredAxles / 2; // bylo div czyli mod?
 		COE = true;
 	}
 	return COE;
@@ -1577,9 +1577,9 @@ bool physics::Vehicle::CutOffEngine(void)
 // *************************************************************************************************
 bool physics::Vehicle::MaxCurrentSwitch(bool State, range_t const Notify)
 {
-	auto const initialstate{MotorOverloadRelayHighThreshold};
+	auto const initialstate{motorOverloadRelayHighThreshold};
 
-	MotorOverloadRelayHighThreshold = State;
+	motorOverloadRelayHighThreshold = State;
 
 	if (Notify != range_t::local)
 	{
@@ -1596,19 +1596,19 @@ bool physics::Vehicle::MaxCurrentSwitch(bool State, range_t const Notify)
 bool physics::Vehicle::MinCurrentSwitch(bool State)
 {
 	bool MCS = false;
-	if ((EngineType == TEngineType::ElectricSeriesMotor && IminHi > IminLo) || (TrainType == train_type::emu && EngineType != TEngineType::ElectricInductionMotor))
+	if ((EngineType == TEngineType::ElectricSeriesMotor && IminHi > IminLo) || (trainType == train_type::emu && EngineType != TEngineType::ElectricInductionMotor))
 	{
 
-		if (State && Imin == IminLo)
+		if (State && imin == IminLo)
 		{
-			Imin = IminHi;
+			imin = IminHi;
 			MCS = true;
 			if (CabActive != 0)
 				SendCtrlToNext(VehicleCommand::minCurrentSwitch, 1, CabActive);
 		}
-		if (!State && Imin == IminHi)
+		if (!State && imin == IminHi)
 		{
-			Imin = IminLo;
+			imin = IminLo;
 			MCS = true;
 			if (CabActive != 0)
 				SendCtrlToNext(VehicleCommand::minCurrentSwitch, 0, CabActive);
@@ -1646,7 +1646,7 @@ double physics::Vehicle::ShowCurrentP(int AmpN) const
 	bool Grupowy;
 
 	// ClearPendingExceptions;
-	Grupowy = DelayCtrlFlag && TrainType == train_type::et22; // przerzucanie walu grupowego w ET22;
+	Grupowy = delayCtrlFlag && trainType == train_type::et22; // przerzucanie walu grupowego w ET22;
 	Bn = RList[MainCtrlActualPos].Bn; // ile równoległych gałęzi silników
 
 	if (brakes.electrodynamic.type == dbrake_automatic && brakes.electrodynamic.on)

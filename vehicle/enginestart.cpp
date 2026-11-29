@@ -85,7 +85,7 @@ void remote_switch::update(physics::Vehicle *Engine, bool const Closeheld, bool 
 	if (Closeheld && Engine->MainSwitchCheck()) {
 		m_heldtime += Deltatime;
 	}
-	if (m_heldtime > Engine->InitialCtrlDelay) {
+	if (m_heldtime > Engine->InitialCtrlDelay()) {
 		m_ready = true;
 	}
 	if (m_ready && false == (Closesonrelease && Closeheld)) {

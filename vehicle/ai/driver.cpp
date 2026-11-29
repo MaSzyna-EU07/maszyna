@@ -89,7 +89,7 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
         fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
 /*
         // HACK: emu with induction motors need to start their braking a bit sooner than the ones with series motors
-        if( ( occupied->TrainType == train_type::emu )
+        if( ( occupied->TrainType() == train_type::emu )
          && ( mvControlling->EngineType == TEngineType::ElectricInductionMotor ) ) {
             fAccThreshold += 0.10;
         }
@@ -281,7 +281,7 @@ double TController::BrakeAccFactor() const
         Factor += fBrakeReaction * (/*occupied->BrakeCtrlPosR*/ BrakeCtrlPosition < 0.5 ? 1.5 : 1) * occupied->Vel / ( std::max( 0.0, ActualProximityDist ) + 1 ) * ( ( AccDesired - AbsAccS ) / fAccThreshold );
     }
 /*
-	if (occupied->TrainType == train_type::dmu && occupied->Vel > 40 && VelNext<40)
+	if (occupied->TrainType() == train_type::dmu && occupied->Vel > 40 && VelNext<40)
 		Factor *= 1 + 0.25 * ( (1600 - VelNext * VelNext) / (occupied->Vel * occupied->Vel) );
 */
 	return Factor;
@@ -569,10 +569,10 @@ bool TController::is_car() const {
     return TestFlag( occupied->CategoryFlag, 2 ); }
 
 bool TController::is_emu() const {
-    return mvControlling->TrainType == train_type::emu; }
+    return mvControlling->TrainType() == train_type::emu; }
 
 bool TController::is_dmu() const {
-    return mvControlling->TrainType == train_type::dmu; }
+    return mvControlling->TrainType() == train_type::dmu; }
 
 bool TController::has_diesel_engine() const {
     return mvControlling->EngineType == TEngineType::DieselElectric || mvControlling->EngineType == TEngineType::DieselEngine; }

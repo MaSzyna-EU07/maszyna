@@ -56,7 +56,7 @@ bool on_step(double const Value, double const Step) {
 TEST_CASE("controls: the universal controller with CtrlValStep sets its power in whole steps") {
 	test::track const line{0.15, 0.0};
 	vehicle railbus{definition::fiz("21xm_v1/214ma").set("UCList", "CtrlValStep", 0.05), 0.0, "test", 1};
-	REQUIRE(railbus->UniCtrlValStep == doctest::Approx(0.05));
+	REQUIRE(railbus->UniCtrlValStep() == doctest::Approx(0.05));
 	get_ready(railbus, line);
 
 	// a tap on the raising position: one step at once, kept by the holding one
@@ -104,7 +104,7 @@ TEST_CASE("controls: the universal controller with CtrlValStep sets its power in
 TEST_CASE("controls: the universal controller without CtrlValStep sets its power continuously, as before") {
 	test::track const line{0.15, 0.0};
 	vehicle railbus{definition::fiz("21xm_v1/214ma"), 0.0, "test", 1};
-	REQUIRE(railbus->UniCtrlValStep == 0.0);
+	REQUIRE(railbus->UniCtrlValStep() == 0.0);
 	get_ready(railbus, line);
 	// a tap moves it by 0.01, held it goes on at 0.15 a second after the initial delay
 	move_to(railbus, raise);

@@ -203,7 +203,7 @@ TEST_CASE("crew: a locomotive under power left by its driver stops and stays bra
 	CHECK(eu07.brakes.HandlePosition() == static_cast<int>(eu07.brakes.driverValve->GetPos(bh_EB)));
 	CHECK(eu07.CabActive == 0);
 	CHECK(eu07.CabOccupied() == 0);
-	CHECK_FALSE(eu07.CabMaster);
+	CHECK_FALSE(eu07.CabMaster());
 
 	auto const stoppedafter{seconds_to_stop(train, 120.0)};
 	CAPTURE(stoppedafter);
@@ -225,13 +225,13 @@ TEST_CASE("crew: what the AI held is let go when the driver leaves") {
 	cab->signal_departure(true);
 	cab->Sandbox(true);
 	REQUIRE(cab->DepartureSignal);
-	REQUIRE(cab->SandDose);
+	REQUIRE(cab->SandDose());
 
 	crew::secure(cab.physics(), cab.physics());
 
 	CHECK(cab->WarningSignal() == 0);
 	CHECK_FALSE(cab->DepartureSignal);
-	CHECK_FALSE(cab->SandDose);
+	CHECK_FALSE(cab->SandDose());
 }
 
 TEST_CASE("crew: a train left by its driver is braked through the whole of it") {

@@ -403,7 +403,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             for (int i = 0; i < 4; ++i)
                 if (smWahacze[i])
                     smWahacze[i]->SetRotate(float3(1, 0, 0),
-                                            fWahaczeAmp * cos(physics->eAngle));
+                                            fWahaczeAmp * cos(physics->eAngle()));
 
         // cooling shutters
         // NOTE: shutters display _on state when they're closed, _off otherwise
@@ -655,7 +655,7 @@ TDynamicObject::update_shake( double const Timedelta ) {
             if( std::abs( physics->enrot ) > 0.0 ) {
                 // engine vibration
                 shakevector.x +=
-                    std::sin(physics->eAngle * 4.0) * Timedelta *
+                    std::sin(physics->eAngle() * 4.0) * Timedelta *
 				                 EngineShake.scale
                     // fade in with rpm above threshold
                     * std::clamp(
@@ -697,7 +697,7 @@ TDynamicObject::update_shake( double const Timedelta ) {
 			shakevector += glm::dvec3(
                 replaced.sway ? 0.0 : -physics->AccN() * Timedelta * 5.0 * Global.ShakingMultiplierRL, // highlight side sway
                 -physics->AccVert() * Timedelta * Global.ShakingMultiplierUD,
-                -physics->AccSVBased * Timedelta * 1.5 * Global.ShakingMultiplierBF); // accent acceleration/deceleration
+                -physics->AccSVBased() * Timedelta * 1.5 * Global.ShakingMultiplierBF); // accent acceleration/deceleration
             // unevenness of the track under the outer axles
             auto const ride { 0.5 * ( Axle0.UnevenBend() + Axle1.UnevenBend() ) * ( physics->V() * physics->V() ) };
             shakevector += glm::dvec3(

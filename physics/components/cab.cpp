@@ -44,7 +44,7 @@ bool physics::Vehicle::DirectionForward()
 		SendCtrlToNext(VehicleCommand::direction, DirActive, CabActive);
 		return true;
 	}
-	else if (DirActive == 1 && IsMainCtrlNoPowerPos() && TrainType == train_type::emu && EngineType != TEngineType::ElectricInductionMotor)
+	else if (DirActive == 1 && IsMainCtrlNoPowerPos() && trainType == train_type::emu && EngineType != TEngineType::ElectricInductionMotor)
 		return MinCurrentSwitch(true); //"wysoki rozruch" EN57
 	return false;
 };
@@ -86,7 +86,7 @@ int physics::Vehicle::SoundingHorns(int const Signal) const
 		return false == mainpipe || mainPipe.Pressure() >= HornMinPressure;
 	}};
 	auto horns{0};
-	if (supplied(HornSupply))
+	if (supplied(hornSupply))
 	{
 		horns |= Signal & (1 | 2);
 	}
@@ -106,7 +106,7 @@ bool physics::Vehicle::CabActivisation(bool const Enforce)
 	bool OK = false;
 
 	OK = Enforce || CabActive == 0; // numer kabiny, z której jest sterowanie
-	if (PulleeMode)
+	if (pulleeMode)
 	{
 		// nobody drives from a vehicle prepared for hauling
 		OK = false;
@@ -115,7 +115,7 @@ bool physics::Vehicle::CabActivisation(bool const Enforce)
 	{
 		CabActive = cabOccupied; // sterowanie jest z kabiny z obsadą
 		DirAbsolute = DirActive * CabActive;
-		CabMaster = true;
+		cabMaster = true;
 		SecuritySystem.set_enabled(true); // activate the alerter TODO: make it part of control based cab selection
 		SendCtrlToNext(VehicleCommand::cabActivation, 1, CabActive);
 		SendCtrlToNext(VehicleCommand::direction, DirActive, CabActive);
@@ -165,7 +165,7 @@ bool physics::Vehicle::CabDeactivisation(bool const Enforce)
 
 		CabActive = 0;
 		DirAbsolute = DirActive * CabActive;
-		CabMaster = false;
+		cabMaster = false;
 		DepartureSignal = false; // nie buczeć z nieaktywnej kabiny
 		SecuritySystem.set_enabled(false); // deactivate alerter TODO: make it part of control based cab selection
 
@@ -194,12 +194,12 @@ bool physics::Vehicle::CabDeactivisationAuto(bool const Enforce)
 // *************************************************************************************************
 bool physics::Vehicle::PulleeModeSwitch(bool const State)
 {
-	if (PulleeMode == State || (State && CabActive != 0))
+	if (pulleeMode == State || (State && CabActive != 0))
 	{
 		return false;
 	}
-	PulleeMode = State;
-	if (PulleeMode)
+	pulleeMode = State;
+	if (pulleeMode)
 	{
 		DecManualBrakeLevel(ManualBrakePosNo);
 		brakes.spring.activate = false;
@@ -220,7 +220,7 @@ bool physics::Vehicle::DirectionBackward(void)
 		return false;
 	}
 
-	if (DirActive == 1 && mainCtrlPos == 0 && TrainType == train_type::emu && EngineType != TEngineType::ElectricInductionMotor && MinCurrentSwitch(false))
+	if (DirActive == 1 && mainCtrlPos == 0 && trainType == train_type::emu && EngineType != TEngineType::ElectricInductionMotor && MinCurrentSwitch(false))
 	{
 		return true;
 	}
@@ -245,6 +245,6 @@ bool physics::Vehicle::EIMDirectionChangeAllow(void) const
 	    // NOTE: disabled while eimic variables aren't immediately synced with master controller changes inside ai module
 	    OK = (EngineType != TEngineType::ElectricInductionMotor || ((eimic <= 0) && (eimic_real <= 0) && (Vel < 0.1)));
 	*/
-	OK = mainCtrlPos <= MainCtrlMaxDirChangePos;
+	OK = mainCtrlPos <= mainCtrlMaxDirChangePos;
 	return OK;
 }

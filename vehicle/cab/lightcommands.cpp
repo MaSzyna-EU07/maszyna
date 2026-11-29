@@ -822,7 +822,7 @@ void TTrain::OnCommand_headlightdisablerearupper(TTrain *Train, command_data con
 
 void TTrain::OnCommand_modernlightdimmerincrease(TTrain *Train, command_data const &Command)
 {
-	if (!Train->occupied->enableModernDimmer)
+	if (!Train->occupied->enableModernDimmer())
 		return; // if modern dimmer is disabled, skip entire command
 	if (Command.action == GLFW_PRESS)
 	{
@@ -841,7 +841,7 @@ void TTrain::OnCommand_modernlightdimmerincrease(TTrain *Train, command_data con
 }
 void TTrain::OnCommand_modernlightdimmerdecrease(TTrain *Train, command_data const &Command)
 {
-	if (!Train->occupied->enableModernDimmer)
+	if (!Train->occupied->enableModernDimmer())
 		return; // jeśli dimmer jest wyłączony, olewamy
 
 	if (Command.action == GLFW_PRESS)
@@ -1048,7 +1048,7 @@ void TTrain::OnCommand_endsignalstoggle(TTrain * /*Train*/, command_data const &
 
 void TTrain::OnCommand_headlightsdimtoggle(TTrain *Train, command_data const &Command)
 {
-	if (Train->DynamicObject->physics->enableModernDimmer)
+	if (Train->DynamicObject->physics->enableModernDimmer())
 		return;
 	if (Command.action == GLFW_PRESS)
 	{
@@ -1069,7 +1069,7 @@ void TTrain::OnCommand_headlightsdimtoggle(TTrain *Train, command_data const &Co
 void TTrain::OnCommand_headlightsdimenable(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->DynamicObject->physics->enableModernDimmer)
+	if (Train->DynamicObject->physics->enableModernDimmer())
 		return;
 	if (Command.action == GLFW_PRESS)
 	{
@@ -1097,7 +1097,7 @@ void TTrain::OnCommand_headlightsdimenable(TTrain *Train, command_data const &Co
 void TTrain::OnCommand_headlightsdimdisable(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->DynamicObject->physics->enableModernDimmer) // nie wiem dlaczego to tak dziala ze jest odwrocona logika
+	if (Train->DynamicObject->physics->enableModernDimmer()) // nie wiem dlaczego to tak dziala ze jest odwrocona logika
 		return;
 	if (Command.action == GLFW_PRESS)
 	{

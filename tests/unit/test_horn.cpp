@@ -55,7 +55,7 @@ int const allhorns{horn::low | horn::high | 4};
 
 TEST_CASE("horn: a pneumatic horn sounds on the air of the main reservoir only") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon"))};
-	REQUIRE(vehicle->HornSupply == horn_supply::air); // the default
+	REQUIRE(vehicle->HornSupply() == horn_supply::air); // the default
 
 	vehicle->air.SetPressureForTest(6.5);
 	CHECK(vehicle->SoundingHorns(allhorns) == allhorns);
@@ -75,7 +75,7 @@ TEST_CASE("horn: a vehicle without a main reservoir takes the horn air from the 
 
 TEST_CASE("horn: an electric horn sounds on the low voltage, whatever the air") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon").set("Cntrl", "HornType", "Electric"))};
-	REQUIRE(vehicle->HornSupply == horn_supply::electric);
+	REQUIRE(vehicle->HornSupply() == horn_supply::electric);
 	REQUIRE(vehicle->Horn3Supply == horn_supply::electric); // the third horn follows the others unless told otherwise
 
 	vehicle->air.SetPressureForTest(0.0);
@@ -87,7 +87,7 @@ TEST_CASE("horn: an electric horn sounds on the low voltage, whatever the air") 
 
 TEST_CASE("horn: the third horn can have a supply of its own, an electric horn of a diesel say") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon").set("Cntrl", "Horn3Type", "Electric"))};
-	REQUIRE(vehicle->HornSupply == horn_supply::air);
+	REQUIRE(vehicle->HornSupply() == horn_supply::air);
 	REQUIRE(vehicle->Horn3Supply == horn_supply::electric);
 
 	vehicle->air.SetPressureForTest(0.0);

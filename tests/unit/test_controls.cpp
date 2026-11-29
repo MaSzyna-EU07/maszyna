@@ -259,10 +259,10 @@ TEST_CASE("controls: wheel slip on a slippery track, sand and the anti-slip brak
 		// a notch a second: the controller put to full power at once never gets the line contactors closed
 		scenario.act("full power");
 		scenario.full_power(0.0);
-		auto slipped{cab.SlippingWheels};
+		auto slipped{cab.SlippingWheels()};
 		for (int i = 0; i < 10; ++i) {
 			scenario.wait(1.0);
-			slipped = slipped || cab.SlippingWheels;
+			slipped = slipped || cab.SlippingWheels();
 		}
 		// the electric locomotives slip at full power, the SM42, of less power for its weight, doesn't
 		CHECK(slipped == (std::string{path} != "sm42_v1/6d1"));
@@ -477,11 +477,11 @@ TEST_CASE("controls: a freight wagon loaded and braked") {
 		CHECK(wagon.AssignLoad(load, 30.f) == (known || std::string{load}.empty()));
 		wagon.ComputeMass();
 		if (*load == '\0') {
-			emptymass = wagon.TotalMass;
+			emptymass = wagon.TotalMass();
 		}
 		else {
 			// 30 t of a load the wagon takes, none of one it doesn't
-			CHECK(wagon.TotalMass == doctest::Approx(emptymass + (known ? 30000.0 : 0.0)).epsilon(0.01));
+			CHECK(wagon.TotalMass() == doctest::Approx(emptymass + (known ? 30000.0 : 0.0)).epsilon(0.01));
 		}
 		scenario.start_up();
 		scenario.get_going();

@@ -208,7 +208,7 @@ void TController::AutoRewident()
 
     if( OrderCurrentGet() & ( DriverOrder::obeyTrain | DriverOrder::bank ) ) {
         // 4. Przeliczanie siły hamowania
-        double const velstep = occupied->Vmax * 0.5 / BrakeAccTableSize;
+        double const velstep = occupied->Vmax() * 0.5 / BrakeAccTableSize;
         auto *d = pVehicles[0]; // pojazd na czele składu
 	    while (d) {
             // a vehicle with its brake cut out (by the inspector above or for a reason of its own) adds its mass only;
@@ -334,8 +334,8 @@ bool TController::CheckVehicles(DriverOrders user)
         ++iVehicles; // jest jeden pojazd więcej
         pVehicles[VehicleEnd::rear] = p; // zapamiętanie ostatniego
         fLength += p->physics->Dim.L; // dodanie długości pojazdu
-        fMass += p->physics->TotalMass; // dodanie masy łącznie z ładunkiem
-        fVelMax = min_speed( fVelMax, p->physics->Vmax ); // ustalenie maksymalnej prędkości dla składu
+        fMass += p->physics->TotalMass(); // dodanie masy łącznie z ładunkiem
+        fVelMax = min_speed( fVelMax, p->physics->Vmax() ); // ustalenie maksymalnej prędkości dla składu
         // reset oerlikon brakes consist flag as different type was detected
         if( p->physics->brakes.config.subsystem != TBrakeSubSystem::ss_ESt
          && p->physics->brakes.config.subsystem != TBrakeSubSystem::ss_LSt ) {
@@ -556,7 +556,7 @@ void TController::DirectionForward(bool forward)
 { // ustawienie jazdy do przodu dla true i do tyłu dla false (zależy od kabiny)
     ZeroSpeed( true ); // TODO: check if force switch is needed anymore here
     // HACK: make sure the master controller isn't set in position which prevents direction change
-    mvControlling->SetMainCtrlPos(std::min( mvControlling->MainCtrlPos(), mvControlling->MainCtrlMaxDirChangePos ));
+    mvControlling->SetMainCtrlPos(std::min( mvControlling->MainCtrlPos(), mvControlling->MainCtrlMaxDirChangePos() ));
 
     if( forward ) {
         // do przodu w obecnej kabinie
@@ -574,7 +574,7 @@ void TController::DirectionForward(bool forward)
             iTableDirection = 0;
         }
     }
-    if( occupied->TrainType == train_type::sn61 ) {
+    if( occupied->TrainType() == train_type::sn61 ) {
         // specjalnie dla SN61 żeby nie zgasł
         while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn == 0
             && mvControlling->IncMainCtrl(1) ) {
@@ -593,7 +593,7 @@ void TController::sync_consist_reversers() {
 
     auto const currentdirection { occupied->DirActive };
     auto const fastforward { is_emu() && occupied->EngineType != TEngineType::ElectricInductionMotor
-     && occupied->Imin == occupied->IminHi };
+     && occupied->Imin() == occupied->IminHi };
 
     // move reverser all way in the opposite direction...
     for( auto idx = 0; idx < 3; ++idx ) {
@@ -677,12 +677,12 @@ TController::determine_consist_state() {
 		cue_action( driver_hint::cabactivation );
 	}
 	else if (!occupied->AutomaticCabActivation
-			 && ( occupied->CabActive == -occupied->CabOccupied() || !occupied->CabMaster || !occupied->lowVoltage.Is24vAvailable() ) )
+			 && ( occupied->CabActive == -occupied->CabOccupied() || !occupied->CabMaster() || !occupied->lowVoltage.Is24vAvailable() ) )
 	{
 		cue_action( driver_hint::cabdeactivation );
 	}
 
-	int index = double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax);
+	int index = double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax());
 	index = std::min(BrakeAccTableSize, std::max(1, index));
 	fBrake_a0[0] = fBrake_a0[index];
 	fBrake_a1[0] = fBrake_a1[index];
@@ -716,7 +716,7 @@ TController::determine_consist_state() {
     { // sprawdzenie odhamowania wszystkich połączonych pojazdów
         auto *vehicle { p->physics };
         auto const bp { std::max( 0.0, vehicle->brakes.cylinderPressure - ( vehicle->SpeedCtrlUnit.Parking ? vehicle->brakes.config.maxCylinderPressure[ 0 ] * vehicle->brakes.holding.deceleration : 0.0 ) ) };
-        momentum += vehicle->TotalMass * vehicle->V() * ( p->DirectionGet() == iDirection ? 1 : -1 );
+        momentum += vehicle->TotalMass() * vehicle->V() * ( p->DirectionGet() == iDirection ? 1 : -1 );
         mostapplied = std::max( bp, mostapplied );
         if( ( vehicle->brakes.config.kind != TBrakeSystem::Individual )
          && ( vehicle->brakes.config.maxCylinderPressure[ 3 ] > 0.0 )
@@ -836,7 +836,7 @@ TController::determine_consist_state() {
             absaccs = 0;
             auto *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
             while( d ) {
-                absaccs += d->physics->TotalMass * d->physics->AccS() * ( d->DirectionGet() == iDirection ? 1 : -1 );
+                absaccs += d->physics->TotalMass() * d->physics->AccS() * ( d->DirectionGet() == iDirection ? 1 : -1 );
                 d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
             }
             absaccs *= iDirection >= 0 ? 1 : -1;

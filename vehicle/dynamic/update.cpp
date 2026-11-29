@@ -97,7 +97,7 @@ bool TDynamicObject::Update(double dt, double dt1)
         m_offtrackterrain.reset();
         m_offtracksite.terrain( nullptr );
     }
-    if (!physics->PhysicActivation &&
+    if (!physics->PhysicActivation() &&
         !MechInside) { // to drugie, bo będąc w maszynowym blokuje się fizyka
         // physics.derailment new: a vehicle off the track stopped along its heading still settles: it slides down a
         // slope, falls over, or comes to rest after the step its physics stopped in
@@ -139,7 +139,7 @@ bool TDynamicObject::Update(double dt, double dt1)
     updateAxleClatter( dDOMoveLen );
 
     // fragment z EXE Kursa
-    /* if (physics->TrainType==train_type::et42)
+    /* if (physics->TrainType()==train_type::et42)
          {
          if ((physics->DynamicBrakeType=dbrake_switch) &&
        ((physics->BrakePress >
@@ -202,7 +202,7 @@ void TDynamicObject::updateTrackParameters()
 
             if( ts.R != 0.0 ) {
                 // sin(0) results in division by zero
-                ts.R = -0.5 * physics->BDist / sin( ts.R * 0.5 );
+                ts.R = -0.5 * physics->BDist() / sin( ts.R * 0.5 );
             }
         }
     }
@@ -211,7 +211,7 @@ void TDynamicObject::updateTrackParameters()
     // ts.R=ComputeRadius(Axle1.pPosition,Axle2.pPosition,Axle3.pPosition,Axle0.pPosition);
     // Ra: składową pochylenia wzdłużnego mamy policzoną w jednostkowym wektorze
     // vFront
-    ts.Len = 1.0; // std::max(physics->BDist,physics->ADist);
+    ts.Len = 1.0; // std::max(physics->BDist(),physics->ADist());
     ts.dHtrack = -vFront.y; // Axle1.pPosition.y-Axle0.pPosition.y; //wektor
     // między skrajnymi osiami
     // (!!!odwrotny)
@@ -220,7 +220,7 @@ void TDynamicObject::updateTrackParameters()
     ts.uneven_curvature = glm::dot( 0.5 * ( Axle0.UnevenBend() + Axle1.UnevenBend() ), vLeft );
     ts.uneven_cross = MyTrack->uneven_underway().cross;
     // a buckle of the track under the body: the mean of the curvatures at the outer axles, each over the wheelbase of its bogie
-    ts.buckle_curvature = 0.5 * ( Axle0.BuckleCurvature( physics->ADist ) + Axle1.BuckleCurvature( physics->ADist ) );
+    ts.buckle_curvature = 0.5 * ( Axle0.BuckleCurvature( physics->ADist() ) + Axle1.BuckleCurvature( physics->ADist() ) );
     // TTrackParam tp;
     tp.Width = MyTrack->fTrackWidth;
     // McZapkie-250202
@@ -242,12 +242,12 @@ void TDynamicObject::updateCouplingState()
     else {
         physics->SetInsideConsist(false);
     }
-    if( TestFlag( physics->AIFlag, sound::attachcoupler ) ) {
+    if( TestFlag( physics->AIFlag(), sound::attachcoupler ) ) {
         auto *driver{ ctOwner ? ctOwner : Mechanik };
         if( driver != nullptr ) {
             driver->CheckVehicles( DriverOrder::connect );
         }
-        ClearFlag( physics->AIFlag, sound::attachcoupler );
+        physics->ClearAIFlag( sound::attachcoupler );
     }
 }
 
@@ -309,9 +309,9 @@ void TDynamicObject::updateDriver( double const dt1 )
          physics->EngineType == TEngineType::DieselElectric)
         && physics->EIMCtrlType > 0) {
         physics->CheckEIMIC(dt1);
-        if (physics->SpeedCtrl)
+        if (physics->SpeedCtrl())
             physics->CheckSpeedCtrl(dt1);
-        physics->eimic_real = std::min(physics->eimic,physics->eimicSpeedCtrl);
+        physics->eimic_real = std::min(physics->eimic,physics->eimicSpeedCtrl());
         physics->SendCtrlToNext(VehicleCommand::integratedController, physics->eimic_real, physics->CabActive);
     }
     if( Mechanik->primary()
@@ -353,7 +353,7 @@ void TDynamicObject::switchOffMainsWithoutBattery()
 */
             && physics->EngineType != TEngineType::DieselEngine
             && physics->EngineType != TEngineType::WheelsDriven ) { // jeśli bateria wyłączona, a nie diesel ani drezyna reczna
-            if( physics->MainSwitch( false, physics->TrainType == train_type::emu ? range_t::unit : range_t::local ) ) {
+            if( physics->MainSwitch( false, physics->TrainType() == train_type::emu ? range_t::unit : range_t::local ) ) {
                 // wyłączyć zasilanie
                 // NOTE: we turn off entire EMU, but only the affected unit for other multi-unit consists
                 physics->RaiseEventFlag();
@@ -362,8 +362,8 @@ void TDynamicObject::switchOffMainsWithoutBattery()
                 // TODO: have this dependant on .fiz-driven flag
                 // NOTE: moved to pantspeed calculation part a little later in the function. all remarks and todo still apply
 /*
-                physics->PantFront( false, ( physics->TrainType == train_type::emu ? range::unit : range::local ) );
-                physics->PantRear( false, ( physics->TrainType == train_type::emu ? range::unit : range::local ) );
+                physics->PantFront( false, ( physics->TrainType() == train_type::emu ? range::unit : range::local ) );
+                physics->PantRear( false, ( physics->TrainType() == train_type::emu ? range::unit : range::local ) );
 */
             }
         }
@@ -482,7 +482,7 @@ void TDynamicObject::applyJointJolt( int const axleindex )
     // the arguments keep the order they had up to 26.05.1, 0 in place of the value and the figure in place of the
     // upper limit, so they work out as the old clamp worked them out up to 26.05.1: the headroom is
     // Vmax - (Vel + 0.32 Vmax) whatever its sign, and the bump is capped from above only
-    double const headroom = safe_clamp( 0.0, physics->Vmax, physics->Vmax - ( physics->Vel + physics->Vmax * 0.32f ) );
+    double const headroom = safe_clamp( 0.0, physics->Vmax(), physics->Vmax() - ( physics->Vel + physics->Vmax() * 0.32f ) );
     double const jolt = headroom * .05f * ( MyTrack->iDamageFlag * 0.25f );
     if (MyTrack->eType == tt_Normal)
     {
@@ -505,7 +505,7 @@ void TDynamicObject::updateWheelAngles( double const dt1 )
 
         dWheelAngle[0] += 114.59155902616464175359630962821 * physics->V() * dt1 /
                           physics->WheelDiameterL; // przednie toczne
-        dWheelAngle[1] += physics->nrot * dt1 * 360.0; // napędne
+        dWheelAngle[1] += physics->nrot() * dt1 * 360.0; // napędne
         dWheelAngle[2] += 114.59155902616464175359630962821 * physics->V() * dt1 /
                           physics->WheelDiameterT; // tylne toczne
 
@@ -778,7 +778,7 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
 {
     double k; // tymczasowy kąt
     if( physics->pantographAir.Pressure() > (
-            physics->TrainType == train_type::emu ?
+            physics->TrainType() == train_type::emu ?
                 2.45 : // Ra 2013-12: Niebugocław mówi, że w EZT podnoszą się przy 2.5
                 3.45 ) ) {
         // z EXE Kursa

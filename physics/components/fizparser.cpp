@@ -754,7 +754,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	// the DefaultPos of a short or an empty DimmerList would put the dimmer outside of it
 	modernDimmerDefaultPosition = clampDimmerPosition(modernDimmerDefaultPosition);
 	modernDimmerPosition = clampDimmerPosition(modernDimmerPosition);
-	if (!enableModernDimmer)
+	if (!enableModernDimmerValue)
 	{
 		modernDimmerPosition = modernDimmerDefaultPosition;
 	}
@@ -1008,7 +1008,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	{
 		startBPT = false;
 		fizlines.try_emplace("Security", inputline);
-		SecuritySystem.load(inputline, Vmax);
+		SecuritySystem.load(inputline, vmax);
 		extract_value(EmergencyBrakeWarningSignal, "EmergencyBrakeWarningSignal", inputline, "");
 		return true;
 	}

@@ -10,10 +10,10 @@ TEST_CASE("definition: the wagon from data/wagon.json loads with its values") {
 	vehicle wagon{definition::load("wagon")};
 
 	CHECK(wagon->Mass == doctest::Approx(42200.0));
-	CHECK(wagon->Vmax == doctest::Approx(120.0));
+	CHECK(wagon->Vmax() == doctest::Approx(120.0));
 	CHECK(wagon->Dim.L == doctest::Approx(26.8));
-	CHECK(wagon->WheelDiameter == doctest::Approx(0.96));
-	CHECK(wagon->NAxles == 4);
+	CHECK(wagon->WheelDiameter() == doctest::Approx(0.96));
+	CHECK(wagon->NAxles() == 4);
 	CHECK(wagon->brakes.config.maxCylinderPressure[3] == doctest::Approx(3.8));
 	CHECK(wagon->brakes.config.kind == TBrakeSystem::Pneumatic);
 }
@@ -22,7 +22,7 @@ TEST_CASE("definition: keys set by the test reach the vehicle") {
 	vehicle heavy{definition::load("wagon").set("Param", "M", 60000).set("Wheels", "D", 1.0)};
 
 	CHECK(heavy->Mass == doctest::Approx(60000.0));
-	CHECK(heavy->WheelDiameter == doctest::Approx(1.0));
+	CHECK(heavy->WheelDiameter() == doctest::Approx(1.0));
 }
 
 TEST_CASE("definition: an unknown test vehicle is an error, not a silently empty one") {
@@ -62,7 +62,7 @@ TEST_CASE("definition: lines the loader skips or trims: comments, a hash anywher
 	physics::Vehicle wagon(0.0, "wagon", "test", 0);
 	REQUIRE(wagon.LoadFIZ_Text(crlf));
 	CHECK(wagon.Mass == doctest::Approx(42200.0));
-	CHECK(wagon.Vmax == doctest::Approx(120.0));
+	CHECK(wagon.Vmax() == doctest::Approx(120.0));
 	CHECK(wagon.brakes.config.maxCylinderPressure[3] == doctest::Approx(3.8));
 }
 

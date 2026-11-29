@@ -111,7 +111,7 @@ void notch_up(physics::Vehicle &Cab) {
 
 // the power at the wheels [kW]
 double wheel_power(physics::Vehicle const &Vehicle) {
-	return std::abs(Vehicle.Ft * Vehicle.V()) / 1000.0;
+	return std::abs(Vehicle.Ft() * Vehicle.V()) / 1000.0;
 }
 
 // one step of 0.01 s, acknowledging the vigilance once a second
@@ -341,7 +341,7 @@ TEST_CASE("genset: running from the catenary is the same with the keys") {
 	};
 	auto const record = [](values &Values) {
 		return std::vector<test::channel>{
-		    {"Ft", [&Values](physics::Vehicle const &Vehicle) { Values.force.push_back(Vehicle.Ft); return Vehicle.Ft; }},
+		    {"Ft", [&Values](physics::Vehicle const &Vehicle) { Values.force.push_back(Vehicle.Ft()); return Vehicle.Ft(); }},
 		    {"V", [&Values](physics::Vehicle const &Vehicle) { Values.speed.push_back(Vehicle.V()); return Vehicle.V(); }},
 		    {"EngineVoltage", [&Values](physics::Vehicle const &Vehicle) { Values.voltage.push_back(Vehicle.EngineVoltage); return Vehicle.EngineVoltage; }},
 		    {"Itot", [&Values](physics::Vehicle const &Vehicle) { Values.current.push_back(Vehicle.Itot); return Vehicle.Itot; }},

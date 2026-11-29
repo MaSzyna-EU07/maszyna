@@ -186,7 +186,7 @@ void TTrain::OnCommand_independentbrakebailoff(TTrain *Train, command_data const
 	{
 		// TODO: check if this set of conditions can be simplified.
 		// it'd be more flexible to have an attribute indicating whether bail off position is supported
-		if (Train->controlled->TrainType != train_type::emu &&
+		if (Train->controlled->TrainType() != train_type::emu &&
 		    (Train->controlled->EngineType == TEngineType::ElectricSeriesMotor || Train->controlled->EngineType == TEngineType::DieselElectric ||
 		     Train->controlled->EngineType == TEngineType::ElectricInductionMotor) &&
 		    Train->occupied->brakes.config.handlePositions > 0)
@@ -722,7 +722,7 @@ void TTrain::OnCommand_epbrakecontroltoggle(TTrain *Train, command_data const &C
 		if (istoggle)
 		{
 			// switch state
-			if (false == Train->occupied->EpFuse)
+			if (false == Train->occupied->EpFuse())
 			{
 				// turn on
 				// audio feedback
@@ -748,7 +748,7 @@ void TTrain::OnCommand_epbrakecontroltoggle(TTrain *Train, command_data const &C
 		}
 		// visual feedback
 		Train->ggEPFuseButton.UpdateValue(ispush ? 1.0f : // push or pushtoggle
-		                                      Train->occupied->EpFuse ? 1.0f :
+		                                      Train->occupied->EpFuse() ? 1.0f :
 		                                                                  0.0f, // toggle
 		                                  Train->dsbSwitch);
 	}
@@ -916,7 +916,7 @@ void TTrain::OnCommand_mubrakingindicatortoggle(TTrain *Train, command_data cons
 		}
 		return;
 	}
-	if (Train->controlled->TrainType != train_type::emu)
+	if (Train->controlled->TrainType() != train_type::emu)
 	{
 		//
 		return;
