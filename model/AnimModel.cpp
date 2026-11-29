@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
+#include "vehicle/DynObj.h"
 
 std::list<std::weak_ptr<TAnimContainer>> TAnimModel::acAnimList;
 
@@ -579,6 +580,15 @@ void TAnimModel::update_instanceable_flag() {
     if( submodel_tree_blocks_instancing( pModel->Root ) ) { ++s_rejected_animated_submodel; return; }
     m_instanceable = true;
     ++s_instanceable_total;
+}
+
+void TAnimModel::draw_alone() {
+
+    if( m_instanceable ) {
+        ++s_instanceable_revoked;
+        m_instanceable = false;
+        ++scene::node_state_version;
+    }
 }
 
 std::shared_ptr<TAnimContainer> TAnimModel::AddContainer(std::string const &Name)

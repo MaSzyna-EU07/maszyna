@@ -119,10 +119,17 @@ glm::vec3 direction(glm::mat3 const &Rotation, glm::vec3 const &Vector)
 // what moves the normals: the inverse transpose of the rotation, here as its cofactors (the same direction, without the
 // division), with the sign of the determinant so a mirroring matrix keeps the normals facing out. the rotation itself would
 // tilt the normals of a part squashed by a scale
-glm::mat3 normal_matrix(glm::mat3 const &Rotation)
+glm::mat3 normal_matrix(glm::mat3 const &Rotation, bool const Mirrors)
 {
 	glm::mat3 const cofactors{glm::cross(Rotation[1], Rotation[2]), glm::cross(Rotation[2], Rotation[0]), glm::cross(Rotation[0], Rotation[1])};
-	return glm::dot(Rotation[0], cofactors[0]) < 0.f ? -cofactors : cofactors;
+	return Mirrors ? -cofactors : cofactors;
+}
+
+// the rotation turns the space inside out (a negative determinant): the normals take the sign, and so does the handedness of
+// the tangent frame, or the bitangent rebuilt from the normal and the tangent points the other way
+bool mirrors(glm::mat3 const &Rotation)
+{
+	return glm::dot(Rotation[0], glm::cross(Rotation[1], Rotation[2])) < 0.f;
 }
 
 } // namespace
@@ -142,8 +149,9 @@ void skin_vertices(std::span<gfx::basic_vertex const> const Rest, std::span<vert
 		auto const matrix{blended(Weights[idx], Palette)};
 		glm::mat3 const rotation{matrix};
 		out.position = glm::vec3{matrix * glm::vec4{rest.position, 1.f}};
-		out.normal = direction(normal_matrix(rotation), rest.normal);
-		out.tangent = glm::vec4{direction(rotation, glm::vec3{rest.tangent}), rest.tangent.w};
+		auto const mirrored{mirrors(rotation)};
+		out.normal = direction(normal_matrix(rotation, mirrored), rest.normal);
+		out.tangent = glm::vec4{direction(rotation, glm::vec3{rest.tangent}), mirrored ? -rest.tangent.w : rest.tangent.w};
 	}
 }
 

@@ -159,10 +159,13 @@ TEST_CASE("skinning: the normals of a part scaled unevenly stay square to its su
 	std::vector<gfx::basic_vertex> out(1);
 	skinning::skin_vertices(rest, weights, palette, out);
 	CHECK(close_to(out[0].normal, glm::normalize(glm::vec3{0.5f, 1.f, 0.f})));
-	// a mirroring joint keeps the normal facing out
+	CHECK(out[0].tangent.w == doctest::Approx(vertex.tangent.w));
+	// a mirroring joint keeps the normal facing out, and turns the handedness of the tangent frame, so the bitangent rebuilt
+	// from the normal and the tangent mirrors with the surface
 	std::vector<glm::mat4> const mirror{glm::scale(glm::mat4{1.f}, glm::vec3{-1.f, 1.f, 1.f})};
 	skinning::skin_vertices(rest, weights, mirror, out);
 	CHECK(close_to(out[0].normal, glm::normalize(glm::vec3{-1.f, 1.f, 0.f})));
+	CHECK(out[0].tangent.w == doctest::Approx(-vertex.tangent.w));
 }
 
 TEST_CASE("skinning: a joint turned moves its vertices, blended by the weights") {

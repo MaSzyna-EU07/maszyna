@@ -21,7 +21,7 @@ TEST_CASE("lights preset cab light: a table without the column sets no position'
 	                  .set("LightsList", "rows", {{0, 0}, {shunting, shunting}})};
 
 	REQUIRE(wagon->LightsPosNo == 2);
-	CHECK(wagon->Lights[end::front][1] == shunting);
+	CHECK(wagon->Lights[VehicleEnd::front][1] == shunting);
 	CHECK_FALSE(wagon->LightsPresetCabLight(1).has_value());
 	CHECK_FALSE(wagon->LightsPresetCabLight(2).has_value());
 }
@@ -35,9 +35,9 @@ TEST_CASE("lights preset cab light: the third column turns the cab light off, on
 
 	REQUIRE(wagon->LightsPosNo == 5);
 	// the light columns read as before
-	CHECK(wagon->Lights[end::front][2] == shunting);
-	CHECK(wagon->Lights[end::rear][2] == shunting);
-	CHECK(wagon->Lights[end::rear][4] == 0);
+	CHECK(wagon->Lights[VehicleEnd::front][2] == shunting);
+	CHECK(wagon->Lights[VehicleEnd::rear][2] == shunting);
+	CHECK(wagon->Lights[VehicleEnd::rear][4] == 0);
 
 	auto const off{wagon->LightsPresetCabLight(1)};
 	REQUIRE(off.has_value());
@@ -87,10 +87,10 @@ TEST_CASE("lights preset cab light: a stray note after the two columns is not re
 	auto const rowend{text.find('\n', row)};
 	REQUIRE(rowend != std::string::npos);
 	text.insert(rowend, " / A");
-	TMoverParameters wagon(0.0, "wagon", "test", 0);
+	physics::Vehicle wagon(0.0, "wagon", "test", 0);
 	REQUIRE(wagon.LoadFIZ_Text(text));
 	REQUIRE(wagon.LightsPosNo == 2);
-	CHECK(wagon.Lights[end::front][1] == 38);
-	CHECK(wagon.Lights[end::rear][1] == 38);
+	CHECK(wagon.Lights[VehicleEnd::front][1] == 38);
+	CHECK(wagon.Lights[VehicleEnd::rear][1] == 38);
 	CHECK_FALSE(wagon.LightsPresetCabLight(2).has_value());
 }
