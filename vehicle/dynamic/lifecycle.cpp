@@ -268,20 +268,20 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // controller position
     physics->MainCtrlPos = physics->MainCtrlNoPowerPos();
     // ustawienie pozycji hamulca
-    physics->LocalBrakePosA = 0.0;
+    physics->brakes.independentPosition = 0.0;
     if (driveractive)
     {
         if (Cab == 0)
-            physics->BrakeCtrlPos =
-                static_cast<int>( std::floor(physics->Handle->GetPos(bh_NP)) );
+            physics->brakes.handlePosition =
+                static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) );
         else
-            physics->BrakeCtrlPos = static_cast<int>( std::floor(physics->Handle->GetPos(bh_RP)) );
+            physics->brakes.handlePosition = static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_RP)) );
 
         // engage independent brake if applicable, if the vehicle is to be on standby
         // NOTE: with more than one driver in the consist this is likely to go awery, since all but one will be sent to sleep
         // TBD, TODO: have the virtual helper release independent brakes during consist check?
         if( DriverType != "" ) {
-            if( physics->LocalBrake != TLocalBrake::ManualBrake ) {
+            if( physics->brakes.localKind != TLocalBrake::ManualBrake ) {
                 if( fVel < 1.0 ) {
                     physics->IncLocalBrakeLevel( LocalBrakePosNo );
 					if ( physics->EIMCtrlEmergency ) {
@@ -292,12 +292,12 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         }
     }
     else
-        physics->BrakeCtrlPos =
-            static_cast<int>( std::floor(physics->Handle->GetPos(bh_NP)) );
+        physics->brakes.handlePosition =
+            static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) );
 
     // poprawienie hamulca po ewentualnym przestawieniu przez Pascal
     // TODO: check if needed, we're not in Pascal anymore, Toto
-    physics->BrakeLevelSet(physics->BrakeCtrlPos);
+    physics->BrakeLevelSet(physics->brakes.handlePosition);
 
     // dodatkowe parametry yB
     MoreParams += "."; // wykonuje o jedną iterację za mało, więc trzeba mu dodać
@@ -334,22 +334,22 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             // wylaczanie hamulca
             if ( contains( ActPar, "<>") ) // wylaczanie na probe hamowania naglego
             {
-                physics->Hamulec->SetBrakeStatus( physics->Hamulec->GetBrakeStatus() | b_dmg ); // wylacz
+                physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
             }
             if ( contains( ActPar, '0' ) ) // wylaczanie na sztywno
             {
-                physics->Hamulec->ForceEmptiness();
-                physics->Hamulec->SetBrakeStatus( physics->Hamulec->GetBrakeStatus() | b_dmg ); // wylacz
+                physics->brakes.distributor->ForceEmptiness();
+                physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
             }
             if ( contains( ActPar, 'E' ) ) // oprozniony
             {
-                physics->Hamulec->ForceEmptiness();
+                physics->brakes.distributor->ForceEmptiness();
                 physics->brakePipe.reservoir->CreatePress(0);
                 physics->mainPipe.reservoir->CreatePress(0);
             }
             if ( contains( ActPar, 'Q' ) ) // oprozniony
             {
-                physics->Hamulec->ForceEmptiness();
+                physics->brakes.distributor->ForceEmptiness();
                 physics->brakePipe.reservoir->CreatePress(0.0);
                 physics->brakePipe.pressure = 0.0;
                 physics->mainPipe.reservoir->CreatePress(0.0);
@@ -363,39 +363,39 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             {
                 if (Random(10) < 1) // losowanie 1/10
                 {
-                    physics->Hamulec->ForceEmptiness();
-                    physics->Hamulec->SetBrakeStatus( physics->Hamulec->GetBrakeStatus() | b_dmg ); // wylacz
+                    physics->brakes.distributor->ForceEmptiness();
+                    physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
                 }
             }
             if ( contains( ActPar, 'X') ) // agonalny wylaczanie 20%, usrednienie przekladni
             {
                 if (Random(100) < 20) // losowanie 20/100
                 {
-                    physics->Hamulec->ForceEmptiness();
-                    physics->Hamulec->SetBrakeStatus( physics->Hamulec->GetBrakeStatus() | b_dmg ); // wylacz
+                    physics->brakes.distributor->ForceEmptiness();
+                    physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
                 }
-                if (physics->BrakeCylMult[2] * physics->BrakeCylMult[1] >
+                if (physics->brakes.cylinders.leverRatio[2] * physics->brakes.cylinders.leverRatio[1] >
                     0.01) // jesli jest nastawiacz mechaniczny PL
                 {
                     float rnd = Random(100);
                     if (rnd < 20) // losowanie 20/100         usrednienie
                     {
-                        physics->BrakeCylMult[2] = physics->BrakeCylMult[1] =
-                            (physics->BrakeCylMult[2] + physics->BrakeCylMult[1]) /
+                        physics->brakes.cylinders.leverRatio[2] = physics->brakes.cylinders.leverRatio[1] =
+                            (physics->brakes.cylinders.leverRatio[2] + physics->brakes.cylinders.leverRatio[1]) /
                             2;
                     }
                     else if (rnd < 70) // losowanie 70/100-20/100    oslabienie
                     {
-                        physics->BrakeCylMult[1] = physics->BrakeCylMult[1] * 0.50;
-                        physics->BrakeCylMult[2] = physics->BrakeCylMult[2] * 0.75;
+                        physics->brakes.cylinders.leverRatio[1] = physics->brakes.cylinders.leverRatio[1] * 0.50;
+                        physics->brakes.cylinders.leverRatio[2] = physics->brakes.cylinders.leverRatio[2] * 0.75;
                     }
                     else if (rnd < 80) // losowanie 80/100-70/100    tylko prozny
                     {
-                        physics->BrakeCylMult[2] = physics->BrakeCylMult[1];
+                        physics->brakes.cylinders.leverRatio[2] = physics->brakes.cylinders.leverRatio[1];
                     }
                     else // tylko ladowny
                     {
-                        physics->BrakeCylMult[1] = physics->BrakeCylMult[2];
+                        physics->brakes.cylinders.leverRatio[1] = physics->brakes.cylinders.leverRatio[2];
                     }
                 }
             }

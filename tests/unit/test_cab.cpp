@@ -103,7 +103,7 @@ TEST_CASE("cab: the controller of the electrodynamic brake apart from the local 
 	scenario.wait(10.0);
 	CHECK(eu47.DynamicBrakeFlag);
 	CHECK(eu47.Im < -50.0);
-	CHECK(eu47.BrakePress < 0.1);
+	CHECK(eu47.brakes.cylinderPressure < 0.1);
 	scenario.act("dynamic brake full");
 	CHECK(eu47.DynamicBrakeLevelSet(2.0));
 	CHECK(eu47.DynamicBrakeRatio() == doctest::Approx(1.0));
@@ -118,7 +118,7 @@ TEST_CASE("cab: the controller of the electrodynamic brake apart from the local 
 	scenario.act("local brake");
 	eu47.IncLocalBrakeLevel(LocalBrakePosNo);
 	scenario.wait(5.0);
-	CHECK(eu47.BrakePress > 1.0);
+	CHECK(eu47.brakes.cylinderPressure > 1.0);
 	scenario.check();
 }
 
@@ -148,9 +148,9 @@ TEST_CASE("cab: the spring brake shut off and released by hand, the ep brake's f
 	CHECK(railbus.EpFuseSwitch(true));
 	// the train brake handle stepped as the AI does, false at its ends
 	scenario.act("handle stepped");
-	railbus.BrakeLevelSet(railbus.Handle->GetPos(bh_RP));
+	railbus.BrakeLevelSet(railbus.brakes.driverValve->GetPos(bh_RP));
 	CHECK(railbus.BrakeLevelAdd(1.0));
-	CHECK(railbus.BrakeCtrlPos == static_cast<int>(railbus.Handle->GetPos(bh_RP)) + 1);
+	CHECK(railbus.brakes.handlePosition == static_cast<int>(railbus.brakes.driverValve->GetPos(bh_RP)) + 1);
 	CHECK(railbus.BrakeLevelAdd(-1.0));
 	CHECK_FALSE(railbus.BrakeLevelAdd(-10.0));
 	CHECK_FALSE(railbus.BrakeLevelAdd(100.0));

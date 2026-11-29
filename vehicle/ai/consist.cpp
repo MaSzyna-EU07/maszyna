@@ -72,8 +72,8 @@ void TController::Activation()
                 occupied->SpringBrakeActivate( false );
             }
             // odcięcie na zaworze maszynisty, FVel6 po drugiej stronie nie luzuje
-            occupied->BrakeLevelSet( occupied->Handle->GetPos(bh_NP) ); // odcięcie na zaworze maszynisty
-			BrakeLevelSet( occupied->BrakeCtrlPos ); //ustawienie zmiennej GBH
+            occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos(bh_NP) ); // odcięcie na zaworze maszynisty
+			BrakeLevelSet( occupied->brakes.handlePosition ); //ustawienie zmiennej GBH
         }
         // przejście AI na drugą stronę EN57, ET41 itp.
         // TODO: clean this up, there's lot of redundancy with physics::Vehicle::ChangeCab() and TTrain::MoveToVehicle()
@@ -95,7 +95,7 @@ void TController::Activation()
                 // TODO: investigate and resolve if necessary
                 pVehicle->physics->CabOccupied = targetvehicle->physics->CabOccupied;
                 if( pVehicle->Mechanik ) { // not guaranteed, as target vehicle can be empty
-                    pVehicle->Mechanik->BrakeLevelSet( pVehicle->physics->BrakeCtrlPos );
+                    pVehicle->Mechanik->BrakeLevelSet( pVehicle->physics->brakes.handlePosition );
                 }
                 // finish driver swap
                 pVehicle = targetvehicle;
@@ -104,13 +104,13 @@ void TController::Activation()
         if (pVehicle != initialvehicle)
         { // jeśli zmieniony został pojazd prowadzony
             ControllingSet(); // utworzenie połączenia do sterowanego pojazdu (może się zmienić) - silnikowy dla EZT
-            if( occupied->BrakeCtrlPosNo > 0
+            if( occupied->brakes.handlePositions > 0
              && ( BrakeSystem == TBrakeSystem::Pneumatic
                || BrakeSystem == TBrakeSystem::ElectroPneumatic ) ) {
-                occupied->LimPipePress = occupied->brakePipe.pressure;
+                occupied->brakes.pipeLimiterPressure = occupied->brakePipe.pressure;
                 occupied->ActFlowSpeed = 0;
             }
-            BrakeLevelSet( occupied->BrakeCtrlPos );
+            BrakeLevelSet( occupied->brakes.handlePosition );
         }
         if( mvControlling->EngineType == TEngineType::DieselEngine && mvControlling->ShuntModeAllow ) {
             // dla 2Ls150 - przed ustawieniem kierunku - można zmienić tryb pracy
@@ -177,8 +177,8 @@ void TController::AutoRewident()
     if( true == AIControllFlag ) {
         // if a human is in charge leave the brake mode up to them, otherwise do as you like
         for( int i = 1; i <= 8; i *= 2 ) {
-            if( ( occupied->BrakeOpModes & i ) > 0 ) {
-                occupied->BrakeOpModeFlag = i;
+            if( ( occupied->brakes.availableOperatingModes & i ) > 0 ) {
+                occupied->brakes.operatingMode = i;
             }
         }
     }
@@ -229,8 +229,8 @@ void TController::AutoRewident()
 		    fBrake_a1[i+1] /= 12 * fMass;
 	    }
 
-        IsPassengerTrain = is_train() && false == is_emu() && false == is_dmu() && (occupied->BrakeDelayFlag & bdelay_G) == 0;
-        IsCargoTrain = is_train() && (occupied->BrakeDelayFlag & bdelay_G) != 0;
+        IsPassengerTrain = is_train() && false == is_emu() && false == is_dmu() && (occupied->brakes.delaySetting & bdelay_G) == 0;
+        IsCargoTrain = is_train() && (occupied->brakes.delaySetting & bdelay_G) != 0;
         IsHeavyCargoTrain = true == IsCargoTrain && fBrake_a0[1] > 0.4 && iVehicles - ControlledEnginesCount > 0 && fMass / iVehicles > 50000;
 
         BrakingInitialLevel = IsHeavyCargoTrain ? 1.25 : IsCargoTrain ? 1.25 : 1.00;
@@ -319,13 +319,13 @@ bool TController::CheckVehicles(DriverOrders user)
 		    && p->Mechanik != this && p->Mechanik->drivingFlags.primary ) { // ale chodzi o inny pojazd, niż aktualnie sprawdzający
 			// a tamten ma priorytet
 			// TODO: take into account drivers' operating modes, one or more of them might be on banking duty
-			if (drivingFlags.primary && occupied->DirAbsolute && occupied->BrakeCtrlPos >= -1)
+			if (drivingFlags.primary && occupied->DirAbsolute && occupied->brakes.handlePosition >= -1)
 			{
 				// jeśli rządzi i ma kierunek
 				p->Mechanik->primary(false); // dezaktywuje tamtego
 				p->Mechanik->ZeroLocalBrake();
-				p->physics->BrakeLevelSet(p->physics->Handle->GetPos(bh_NP)); // odcięcie na zaworze maszynisty
-				p->Mechanik->BrakeLevelSet(p->physics->BrakeCtrlPos); // ustawienie zmiennej GBH
+				p->physics->BrakeLevelSet(p->physics->brakes.driverValve->GetPos(bh_NP)); // odcięcie na zaworze maszynisty
+				p->Mechanik->BrakeLevelSet(p->physics->brakes.handlePosition); // ustawienie zmiennej GBH
 			}
 			else
 			{
@@ -338,8 +338,8 @@ bool TController::CheckVehicles(DriverOrders user)
         fMass += p->physics->TotalMass; // dodanie masy łącznie z ładunkiem
         fVelMax = min_speed( fVelMax, p->physics->Vmax ); // ustalenie maksymalnej prędkości dla składu
         // reset oerlikon brakes consist flag as different type was detected
-        if( p->physics->BrakeSubsystem != TBrakeSubSystem::ss_ESt
-         && p->physics->BrakeSubsystem != TBrakeSubSystem::ss_LSt ) {
+        if( p->physics->brakes.subsystem != TBrakeSubSystem::ss_ESt
+         && p->physics->brakes.subsystem != TBrakeSubSystem::ss_LSt ) {
             drivingFlags.oerlikons = false;
         }
         p = p->Neighbour(dir); // pojazd podłączony od wskazanej strony
@@ -666,7 +666,7 @@ void TController::ControllingSet()
         return;
     }
     occupied = pVehicle->physics; // domyślny skrót do obiektu parametrów
-	BrakeSystem = occupied->BrakeSystem; // domyślny sposób hamowania
+	BrakeSystem = occupied->brakes.kind; // domyślny sposób hamowania
     mvControlling = pVehicle->FindPowered()->physics; // poszukiwanie członu sterowanego
     {
         auto *lookup { pVehicle->FindPantographCarrier() };
@@ -702,8 +702,8 @@ TController::determine_consist_state() {
 
     Ready = true; // wstępnie gotowy
     fReady = 0.0; // założenie, że odhamowany
-    IsConsistBraked = occupied->BrakeSystem == TBrakeSystem::ElectroPneumatic && false == ForcePNBrake ? occupied->BrakePress > 2.0 :
-	                                                                                                       occupied->brakePipe.pressure < std::max(3.9, occupied->BrakePressureActual.PipePressureVal) + 0.1;
+    IsConsistBraked = occupied->brakes.kind == TBrakeSystem::ElectroPneumatic && false == ForcePNBrake ? occupied->brakes.cylinderPressure > 2.0 :
+	                                                                                                       occupied->brakePipe.pressure < std::max(3.9, occupied->brakes.actualPressure.PipePressureVal) + 0.1;
     fAccGravity = 0.0; // przyspieszenie wynikające z pochylenia
     IsAnyCouplerStretched = false;
     IsAnyDoorOnlyOpen[ VehicleSide::right ] = IsAnyDoorOnlyOpen[ VehicleSide::left ] = false;
@@ -723,18 +723,18 @@ TController::determine_consist_state() {
     while (p)
     { // sprawdzenie odhamowania wszystkich połączonych pojazdów
         auto *vehicle { p->physics };
-        auto const bp { std::max( 0.0, vehicle->BrakePress - ( vehicle->SpeedCtrlUnit.Parking ? vehicle->MaxBrakePress[ 0 ] * vehicle->brakes.holding.deceleration : 0.0 ) ) };
+        auto const bp { std::max( 0.0, vehicle->brakes.cylinderPressure - ( vehicle->SpeedCtrlUnit.Parking ? vehicle->brakes.maxCylinderPressure[ 0 ] * vehicle->brakes.holding.deceleration : 0.0 ) ) };
         momentum += vehicle->TotalMass * vehicle->V * ( p->DirectionGet() == iDirection ? 1 : -1 );
         mostapplied = std::max( bp, mostapplied );
-        if( ( vehicle->BrakeSystem != TBrakeSystem::Individual )
-         && ( vehicle->MaxBrakePress[ 3 ] > 0.0 )
-         && ( false == TestFlag( vehicle->Hamulec->GetBrakeStatus(), b_dmg ) ) ) { // a brake cut out doesn't count
-            chargelevel = std::min( { chargelevel, vehicle->brakePipe.pressure, vehicle->Hamulec->GetBRP() } );
+        if( ( vehicle->brakes.kind != TBrakeSystem::Individual )
+         && ( vehicle->brakes.maxCylinderPressure[ 3 ] > 0.0 )
+         && ( false == TestFlag( vehicle->brakes.distributor->GetBrakeStatus(), b_dmg ) ) ) { // a brake cut out doesn't count
+            chargelevel = std::min( { chargelevel, vehicle->brakePipe.pressure, vehicle->brakes.distributor->GetBRP() } );
         }
         auto const wasready { Ready };
         if( released || Ready ) {
             // bo jak coś nie odhamowane, to dalej nie ma co sprawdzać
-            auto const isbraking { TestFlagAny( vehicle->Hamulec->GetBrakeStatus(), b_hld | b_on ) };
+            auto const isbraking { TestFlagAny( vehicle->brakes.distributor->GetBrakeStatus(), b_hld | b_on ) };
             if( vehicle->Vel < 1.0 ?
                     isbraking || bp > 0.4 : // ensure the brakes are sufficiently released when starting to move
                     // once in motion a brake down to 0.4 bar counts as released (UIC), even if its distributor
@@ -750,15 +750,15 @@ TController::determine_consist_state() {
         if( wasready ) {
             // Ra: odluźnianie przeładowanych lokomotyw, ciągniętych na zimno - prowizorka...
             if( bp >= 0.4 && (AIControllFlag || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
-			    && false == TestFlag(vehicle->Hamulec->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->brakePipe.pressure - occupied->Handle->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
-			    && vehicle->Hamulec->GetCRP() > vehicle->brakePipe.pressure + 0.12 ) { // wg UIC określone sztywno na 0.04
+			    && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
+			    && vehicle->brakePipe.pressure - occupied->brakes.driverValve->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
+			    && vehicle->brakes.distributor->GetCRP() > vehicle->brakePipe.pressure + 0.12 ) { // wg UIC określone sztywno na 0.04
 				// za dużo w zbiorniku
 				// indywidualne luzowanko
 				vehicle->BrakeReleaser(1);
 			}
-			if (bp < 0.1 && (AIControllFlag || Global.AITrainman) && false == TestFlag(vehicle->Hamulec->GetBrakeStatus(), b_dmg) // brake isn't broken
-			    && vehicle->Hamulec->GetCRP() < vehicle->brakePipe.pressure - 0.1) {
+			if (bp < 0.1 && (AIControllFlag || Global.AITrainman) && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
+			    && vehicle->brakes.distributor->GetCRP() < vehicle->brakePipe.pressure - 0.1) {
 				// już nie jest za dużo w zbiorniku
 				// koniec indywidualnego luzowanka
 				vehicle->BrakeReleaser(0);
@@ -896,9 +896,9 @@ TController::determine_consist_state() {
             AIControllFlag ?
                 BrakeCtrlPosition > 0.0 :
                 // a human driver's handle, which BrakeCtrlPosition doesn't follow
-                occupied->fBrakeCtrlPos > occupied->Handle->GetPos( bh_RP ) + 0.2 };
+                occupied->brakes.handlePositionSmooth > occupied->brakes.driverValve->GetPos( bh_RP ) + 0.2 };
         auto const reference {
-            brake_charge::reference( occupied->brakePipe.pressure, std::min( occupied->Handle->GetRP(), 5.0 ), trainbrakeapplied ) };
+            brake_charge::reference( occupied->brakePipe.pressure, std::min( occupied->brakes.driverValve->GetRP(), 5.0 ), trainbrakeapplied ) };
         // air to charge with: the engine prepared, the main reservoir above what the pipe charges to, and the driver's
         // brake valve feeding the pipe at the head of the train. a train still being prepared from cold can't charge,
         // nor one whose pipe is locked (unlocked by control_releaser()): it waits without that counting as a stall, held

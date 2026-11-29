@@ -76,7 +76,7 @@ void physics::Vehicle::UpdatePantVolume(double dt)
 	}
 	else
 	{ // a tu coś dla SM42 i SM31, aby pokazywać na manometrze
-		PantPress = CntrlPipePress;
+		PantPress = brakes.controlReservoirPressure;
 	}
 };
 

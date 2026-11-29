@@ -1084,15 +1084,15 @@ void TTrain::set_cab_controls(int const Cab)
 	// brake acting time
 	if (ggBrakeProfileCtrl.SubModel != nullptr)
 	{
-		ggBrakeProfileCtrl.PutValue((occupied->BrakeDelayFlag & bdelay_R) != 0 ? 2.f : static_cast<float>(occupied->BrakeDelayFlag - 1));
+		ggBrakeProfileCtrl.PutValue((occupied->brakes.delaySetting & bdelay_R) != 0 ? 2.f : static_cast<float>(occupied->brakes.delaySetting - 1));
 	}
 	if (ggBrakeProfileG.SubModel != nullptr)
 	{
-		ggBrakeProfileG.PutValue(occupied->BrakeDelayFlag == bdelay_G ? 1.f : 0.f);
+		ggBrakeProfileG.PutValue(occupied->brakes.delaySetting == bdelay_G ? 1.f : 0.f);
 	}
 	if (ggBrakeProfileR.SubModel != nullptr)
 	{
-		ggBrakeProfileR.PutValue((occupied->BrakeDelayFlag & bdelay_R) != 0 ? 1.f : 0.f);
+		ggBrakeProfileR.PutValue((occupied->brakes.delaySetting & bdelay_R) != 0 ? 1.f : 0.f);
 	}
 
 	if (ggWiperSw.SubModel != nullptr)
@@ -1102,10 +1102,10 @@ void TTrain::set_cab_controls(int const Cab)
 
 	if (ggBrakeOperationModeCtrl.SubModel != nullptr)
 	{
-		ggBrakeOperationModeCtrl.PutValue(occupied->BrakeOpModeFlag > 0 ? static_cast<float>(std::log2(occupied->BrakeOpModeFlag)) : 0);
+		ggBrakeOperationModeCtrl.PutValue(occupied->brakes.operatingMode > 0 ? static_cast<float>(std::log2(occupied->brakes.operatingMode)) : 0);
 	}
 	// alarm chain
-	ggAlarmChain.PutValue(controlled->AlarmChainFlag ? 1.f : 0.f);
+	ggAlarmChain.PutValue(controlled->brakes.alarmChain ? 1.f : 0.f);
 	// brake signalling
 	ggSignallingButton.PutValue(controlled->Signalling ? 1.f : 0.f);
 	// multiple-unit current indicator source
@@ -1339,7 +1339,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 	    {"i-doorpermit_right:", &m_doorspermitright},
 	    {"i-doorpermit_any:", &m_doorpermits},
 	    {"i-doorstep:", &occupied->Doors.step_enabled},
-	    {"i-mainpipelock:", &occupied->LockPipe},
+	    {"i-mainpipelock:", &occupied->brakes.pipeLock.locked},
 	    {"i-battery:", &occupied->Power24vIsAvailable},
 	    {"i-cablight:", &Cabine[iCabn].bLight},
 	    {"i-compartmentlights:", &occupied->CompartmentLights.is_active},
@@ -1677,7 +1677,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	}
 	// TODO: move viable dedicated gauges to the automatic array
 	std::unordered_map<std::string, int *> const autointgauges = {
-	    {"manualbrake:", &occupied->ManualBrakePos},
+	    {"manualbrake:", &occupied->brakes.handBrakePosition},
 	    {"pantselect_sw:", &occupied->PantsPreset.second[cab_to_end()]},
 	};
 	{
@@ -1817,7 +1817,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// Ra 2014-08: przeniesione do TCab
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&occupied->BrakePress);
+		gauge.AssignDouble(&occupied->brakes.cylinderPressure);
 	}
 	else if (Label == "pipepress:" || Label == "pipepressb:")
 	{

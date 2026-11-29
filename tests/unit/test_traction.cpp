@@ -51,7 +51,7 @@ using namespace test::channels;
 void stop(scenario &Scenario) {
 	Scenario.notch_back(0);
 	Scenario.act("brake");
-	Scenario.cab().BrakeLevelSet(Scenario.cab().Handle->GetPos(bh_FB));
+	Scenario.cab().BrakeLevelSet(Scenario.cab().brakes.driverValve->GetPos(bh_FB));
 	Scenario.wait(60.0);
 }
 
@@ -187,7 +187,7 @@ TEST_CASE("traction: the stages of the EW58's electrodynamic brake, set by the p
 		CHECK(ew58.Im < 0.0);
 	}
 	scenario.act("release");
-	ew58.BrakeLevelSet(ew58.Handle->GetPos(bh_RP));
+	ew58.BrakeLevelSet(ew58.brakes.driverValve->GetPos(bh_RP));
 	scenario.wait(10.0);
 	CHECK(ew58.TUHEX_StageActual == 0);
 	scenario.check();
@@ -242,7 +242,7 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 	scenario.wait(5.0);
 	CHECK(eu47.DynamicBrakeFlag);
 	CHECK(eu47.Im == doctest::Approx(0.0));
-	CHECK(eu47.BrakePress > 2.0);
+	CHECK(eu47.brakes.cylinderPressure > 2.0);
 	scenario.act("local brake off");
 	eu47.DecLocalBrakeLevel(LocalBrakePosNo);
 	scenario.wait(10.0);
@@ -252,12 +252,12 @@ TEST_CASE("traction: the induction motor drive's speed control, its electrodynam
 		CAPTURE(voltage);
 		scenario.line().voltage = voltage;
 		scenario.act(std::format("service brake at {} V", static_cast<int>(voltage)));
-		eu47.BrakeLevelSet(eu47.Handle->GetPos(bh_FB));
+		eu47.BrakeLevelSet(eu47.brakes.driverValve->GetPos(bh_FB));
 		scenario.wait(6.0);
 		CHECK(eu47.DynamicBrakeFlag);
 		CHECK(eu47.Im < -100.0);
 		CHECK((eu47.Vadd > 1.0) == (voltage > eu47.EnginePowerSource.CollectorParameters.MaxV));
-		eu47.BrakeLevelSet(eu47.Handle->GetPos(bh_RP));
+		eu47.BrakeLevelSet(eu47.brakes.driverValve->GetPos(bh_RP));
 		scenario.wait(6.0);
 	}
 	scenario.line().voltage = test::catenary_3kv;

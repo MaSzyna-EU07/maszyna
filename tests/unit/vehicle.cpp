@@ -136,11 +136,11 @@ vehicle::vehicle(definition const &Definition, double Velocity, std::string cons
 		throw definition_error("parameters mismatch in the test vehicle definition");
 	}
 	m_physics->MainCtrlPos = m_physics->MainCtrlNoPowerPos();
-	m_physics->LocalBrakePosA = 0.0;
+	m_physics->brakes.independentPosition = 0.0;
 	if (driveractive) {
-		m_physics->BrakeCtrlPos = static_cast<int>(std::floor(m_physics->Handle->GetPos(Cab == 0 ? bh_NP : bh_RP)));
+		m_physics->brakes.handlePosition = static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(Cab == 0 ? bh_NP : bh_RP)));
 		// a driver keeps a vehicle on standby on its independent brake
-		if (Cab != 0 && m_physics->LocalBrake != TLocalBrake::ManualBrake && Velocity < 1.0) {
+		if (Cab != 0 && m_physics->brakes.localKind != TLocalBrake::ManualBrake && Velocity < 1.0) {
 			m_physics->IncLocalBrakeLevel(LocalBrakePosNo);
 			if (m_physics->EIMCtrlEmergency) {
 				m_physics->DecLocalBrakeLevel(1);
@@ -148,9 +148,9 @@ vehicle::vehicle(definition const &Definition, double Velocity, std::string cons
 		}
 	}
 	else {
-		m_physics->BrakeCtrlPos = static_cast<int>(std::floor(m_physics->Handle->GetPos(bh_NP)));
+		m_physics->brakes.handlePosition = static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(bh_NP)));
 	}
-	m_physics->BrakeLevelSet(m_physics->BrakeCtrlPos);
+	m_physics->BrakeLevelSet(m_physics->brakes.handlePosition);
 }
 
 void vehicle::step(track const &Track, double Dt) {
@@ -237,7 +237,7 @@ double vehicle::move(track const &Track, double Dt, TLocation const &Location, d
 	if (m_cab != 0) {
 		using enum TEngineType;
 		// the driver's own vehicle, which gets the average pressure of the train's brake pipe
-		physics.EqvtPipePress = Trainpipe;
+		physics.brakes.equivalentPipePressure = Trainpipe;
 		if (auto const diesel{physics.EngineType == DieselEngine || physics.EngineType == DieselElectric}; diesel && physics.EIMCtrlType > 0) {
 			physics.CheckEIMIC(Dt);
 			if (physics.SpeedCtrl) {

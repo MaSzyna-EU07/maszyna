@@ -117,10 +117,10 @@ void secure(physics::Vehicle &Occupied, physics::Vehicle &Controlling) {
 		cut_power(Occupied);
 	}
 	// the emergency position vents the brake pipe whatever the brake mode, and with nobody in the cab too
-	Occupied.BrakeLevelSet(Occupied.Handle->GetPos(bh_EB));
+	Occupied.BrakeLevelSet(Occupied.brakes.driverValve->GetPos(bh_EB));
 	// a vehicle with no train brake (a car, a draisine) gets the brake its driver stops it with, in full
-	if (Occupied.BrakeSystem == TBrakeSystem::Individual) {
-		if (Occupied.LocalBrake == TLocalBrake::ManualBrake) {
+	if (Occupied.brakes.kind == TBrakeSystem::Individual) {
+		if (Occupied.brakes.localKind == TLocalBrake::ManualBrake) {
 			Occupied.IncManualBrakeLevel(ManualBrakePosNo);
 		}
 		else {

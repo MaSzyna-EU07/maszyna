@@ -146,13 +146,13 @@ TEST_CASE("couplers: a coupler broken, with its brake hose torn off") {
 	REQUIRE(locomotive.Couplers[VehicleEnd::rear].Connected == &wagon);
 	locomotive.damage_coupler(VehicleEnd::rear);
 	CHECK(locomotive.DamageFlag.HasAll(VehicleDamage::coupling));
-	CHECK(locomotive.AlarmChainFlag);
+	CHECK(locomotive.brakes.alarmChain);
 	CHECK(locomotive.Couplers[VehicleEnd::rear].CouplingFlag == Coupling::none);
 	CHECK(wagon.Couplers[VehicleEnd::front].CouplingFlag == Coupling::none);
 	// the front coupler of the wagon, broken on its own: no hose to tear
 	wagon.damage_coupler(VehicleEnd::front);
 	CHECK(wagon.DamageFlag.HasAll(VehicleDamage::coupling));
-	CHECK_FALSE(wagon.AlarmChainFlag);
+	CHECK_FALSE(wagon.brakes.alarmChain);
 	// articulated couplers don't break
 	consist articulated;
 	auto &unit{articulated.add(definition::fiz("impuls_v1/31we-a_pr")).physics()};

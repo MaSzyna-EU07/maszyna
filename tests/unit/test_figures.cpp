@@ -25,7 +25,7 @@ TEST_CASE("figures: a run split into parts by the events, each from the last ste
 		physics.V = 10.0 - i;
 		physics.DistCounter += 0.005;
 		physics.brakePipe.pressure = 3.5;
-		physics.BrakePress = 0.4 * i;
+		physics.brakes.cylinderPressure = 0.4 * i;
 		figures.sample(i, physics);
 	}
 	figures.mark("release");

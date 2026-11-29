@@ -72,13 +72,13 @@ std::string TController::physicslog_line() const {
         << occupied->Ft << " "
         << occupied->Ff << " "
         << occupied->Fb << " "
-        << occupied->BrakePress << " "
+        << occupied->brakes.cylinderPressure << " "
         << occupied->brakePipe.pressure << " "
         << mvControlling->Im << " "
         << int(mvControlling->MainCtrlPos) << " "
         << int(mvControlling->ScndCtrlPos) << " "
-        << occupied->fBrakeCtrlPos << " "
-        << occupied->LocalBrakePosA << " "
+        << occupied->brakes.handlePositionSmooth << " "
+        << occupied->brakes.independentPosition << " "
         << int(mvControlling->DirActive) << " "
         << ( occupied->CommandIn.Text.empty() ? "none" : occupied->CommandIn.Text.c_str() ) << " "
         << occupied->CommandIn.Value1 << " "
@@ -117,9 +117,9 @@ void TController::PhysicsLog()
     line << ElapsedTime << "\t" << fabs(11.31 * occupied->WheelDiameter * occupied->nrot)
          << "\t";
     line << mvControlling->AccS << "\t";
-    line << occupied->brakePipe.pressure << "\t" << occupied->CntrlPipePress << "\t"
-         << occupied->BrakePress << "\t";
-    line << occupied->Volume << "\t" << occupied->Hamulec->GetCRP() << "\n";
+    line << occupied->brakePipe.pressure << "\t" << occupied->brakes.controlReservoirPressure << "\t"
+         << occupied->brakes.cylinderPressure << "\t";
+    line << occupied->brakes.reservoirAir << "\t" << occupied->brakes.distributor->GetCRP() << "\n";
     PhysicsLogs.append( VehicleName, line.str() );
 #endif
 };

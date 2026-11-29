@@ -920,7 +920,7 @@ TController::UpdateLooseShunt() {
         auto *vehicle { Obstacle.vehicle };
         auto const direction { ( vehicle->Prev() != nullptr ? VehicleEnd::front : VehicleEnd::rear ) };
         while( vehicle != nullptr ) {
-            if( vehicle->physics->BrakePress > 0.2 ) {
+            if( vehicle->physics->brakes.cylinderPressure > 0.2 ) {
                 vehicle->physics->BrakeLevelSet( 0 ); // hamulec na zero, aby nie hamował
                 vehicle->physics->BrakeReleaser( 1 ); // wyluzuj pojazd, aby dało się dopychać
             }

@@ -54,14 +54,14 @@ bool physics::Vehicle::ChangeCab(int direction)
 	if (std::abs(CabOccupied + direction) < 2)
 	{
 		CabOccupied = CabOccupied + direction;
-		if (BrakeCtrlPosNo > 0 && (BrakeSystem == TBrakeSystem::Pneumatic || BrakeSystem == TBrakeSystem::ElectroPneumatic))
+		if (brakes.handlePositions > 0 && (brakes.kind == TBrakeSystem::Pneumatic || brakes.kind == TBrakeSystem::ElectroPneumatic))
 		{
-			BrakeLevelSet(Handle->GetPos(bh_NP));
-			LimPipePress = brakePipe.pressure;
+			BrakeLevelSet(brakes.driverValve->GetPos(bh_NP));
+			brakes.pipeLimiterPressure = brakePipe.pressure;
 			ActFlowSpeed = 0;
 		}
 		else
-			BrakeLevelSet(Handle->GetPos(bh_NP));
+			BrakeLevelSet(brakes.driverValve->GetPos(bh_NP));
 		MainCtrlPos = MainCtrlNoPowerPos();
 		ScndCtrlPos = 0;
 		return true;

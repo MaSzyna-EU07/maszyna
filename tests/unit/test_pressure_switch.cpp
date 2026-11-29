@@ -73,12 +73,12 @@ void get_under_power(test::vehicle &Loco, test::driven const &Driven, int const 
 void apply_independent_brake(test::vehicle &Loco, test::driven const &Driven) {
 	Loco->IncLocalBrakeLevel(LocalBrakePosNo);
 	test::drive(Driven, line, 20.0);
-	REQUIRE(Loco->BrakePress == doctest::Approx(3.8).epsilon(0.03));
+	REQUIRE(Loco->brakes.cylinderPressure == doctest::Approx(3.8).epsilon(0.03));
 	REQUIRE(Loco->brakePipe.pressure > 4.8);
 }
 
 void emergency_application(test::vehicle &Loco, test::driven const &Driven) {
-	Loco->BrakeLevelSet(Loco->Handle->GetPos(bh_EB));
+	Loco->BrakeLevelSet(Loco->brakes.driverValve->GetPos(bh_EB));
 	test::drive(Driven, line, 10.0);
 	REQUIRE(Loco->brakePipe.pressure < 1.0);
 }
@@ -126,7 +126,7 @@ TEST_CASE("pressure switch: without its brake cylinder half the EP05 takes curre
 	CHECK(loco->StLinFlag);
 	CHECK(loco->MainCtrlActualPos == 3);
 	CHECK(std::abs(loco->Im) > 100.0);
-	CHECK(loco->BrakePress == doctest::Approx(3.8).epsilon(0.03));
+	CHECK(loco->brakes.cylinderPressure == doctest::Approx(3.8).epsilon(0.03));
 	MESSAGE("current with 3.8 bar in the brake cylinders, position 3: " << std::abs(loco->Im) << " A");
 }
 
@@ -136,7 +136,7 @@ TEST_CASE("pressure switch: without its brake cylinder half the brake pipe still
 	get_under_power(loco, driven, 5);
 
 	SUBCASE("a service application") {
-		loco->BrakeLevelSet(loco->Handle->GetPos(bh_FB));
+		loco->BrakeLevelSet(loco->brakes.driverValve->GetPos(bh_FB));
 		test::drive(driven, line, 15.0);
 		REQUIRE(loco->brakePipe.pressure < 3.6);
 		REQUIRE(loco->brakePipe.pressure > 3.0);
@@ -158,7 +158,7 @@ TEST_CASE("pressure switch: an emergency application with the master controller 
 	get_under_power(loco, driven, 5);
 
 	SUBCASE("made with the brake handle") {
-		loco->BrakeLevelSet(loco->Handle->GetPos(bh_EB));
+		loco->BrakeLevelSet(loco->brakes.driverValve->GetPos(bh_EB));
 	}
 	SUBCASE("made with the emergency brake of the train") {
 		loco->AlarmChainSwitch(true);

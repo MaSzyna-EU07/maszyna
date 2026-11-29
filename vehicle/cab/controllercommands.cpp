@@ -97,7 +97,7 @@ void TTrain::OnCommand_jointcontrollerset(TTrain *Train, command_data const &Com
 			}
 			else
 			{
-				Train->occupied->LocalBrakePosA = 0;
+				Train->occupied->brakes.independentPosition = 0;
 			}
 		}
 		else
@@ -113,7 +113,7 @@ void TTrain::OnCommand_jointcontrollerset(TTrain *Train, command_data const &Com
 			}
 			else
 			{
-				Train->occupied->LocalBrakePosA = negativeRange;
+				Train->occupied->brakes.independentPosition = negativeRange;
 			}
 			if (Train->controlled->MainCtrlPowerPos() > 0)
 			{
@@ -138,7 +138,7 @@ void TTrain::OnCommand_mastercontrollerincrease(TTrain *Train, command_data cons
 		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
 		// when SplitEDPneumaticBrake is true the joint controller's negative range maps
 		// to the dedicated dynamic-brake lever (DynamicBrakeCtrl) rather than to LocalBrake
-		auto const negativeRangeActive{splitMode ? Train->controlled->DynamicBrakeCtrlPos > 0.0 : Train->occupied->LocalBrakePosA > 0.0};
+		auto const negativeRangeActive{splitMode ? Train->controlled->DynamicBrakeCtrlPos > 0.0 : Train->occupied->brakes.independentPosition > 0.0};
 		if (Train->ggJointCtrl.SubModel != nullptr && negativeRangeActive)
 		{
 			if (splitMode)
@@ -172,7 +172,7 @@ void TTrain::OnCommand_mastercontrollerincreasefast(TTrain *Train, command_data 
 	{
 		// on press or hold
 		auto const splitMode{Train->controlled->SplitEDPneumaticBrake};
-		auto const negativeRangeActive{splitMode ? Train->controlled->DynamicBrakeCtrlPos > 0.0 : Train->occupied->LocalBrakePosA > 0.0};
+		auto const negativeRangeActive{splitMode ? Train->controlled->DynamicBrakeCtrlPos > 0.0 : Train->occupied->brakes.independentPosition > 0.0};
 		if (Train->ggJointCtrl.SubModel != nullptr && negativeRangeActive)
 		{
 			if (splitMode)

@@ -59,16 +59,16 @@ TController::increase_train_brake() {
     d = pVehicles[0]; // pojazd na czele składu
     while (d)
     { // przeliczanie dodatkowego potrzebnego spadku ciśnienia
-        if( ( d->physics->Hamulec->GetBrakeStatus() & b_dmg ) == 0 ) {
-            pos_corr -= ( std::min( 5.0, d->physics->Hamulec->GetCRP() ) - 5.0 ) * d->physics->TotalMass;
+        if( ( d->physics->brakes.distributor->GetBrakeStatus() & b_dmg ) == 0 ) {
+            pos_corr -= ( std::min( 5.0, d->physics->brakes.distributor->GetCRP() ) - 5.0 ) * d->physics->TotalMass;
         }
         d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
     }
     pos_corr = pos_corr / fMass * 2.5;
 
-    if (occupied->BrakeHandle == TBrakeHandle::FV4a)
+    if (occupied->brakes.driverValveType == TBrakeHandle::FV4a)
     {
-        pos_corr += occupied->Handle->GetCP()*0.2;
+        pos_corr += occupied->brakes.driverValve->GetCP()*0.2;
 
     }
     if( double const deltaAcc = -AccDesired*BrakeAccFactor() - (fBrake_a0[0] + 4.0 * (/*GBH occupied->BrakeCtrlPosR*/BrakeCtrlPosition - 1 - pos_corr)*fBrake_a1[0]);
@@ -102,9 +102,9 @@ TController::increase_train_brake() {
     if( BrakeCtrlPosition > 0.0
      && AccDesired < 0.0 // only while braking is asked for, not when called for a train slipping back while starting
      && ( fBrakeHeldTime > (
-             occupied->BrakeDelayFlag > bdelay_G ?
-                 occupied->BrakeDelay[ 1 ] :
-                 occupied->BrakeDelay[ 3 ] )
+             occupied->brakes.delaySetting > bdelay_G ?
+                 occupied->brakes.delays[ 1 ] :
+                 occupied->brakes.delays[ 3 ] )
        // a train falling further behind needs no full fill time to be seen not to get enough
        || ( ( fShortfall > 0.02 )
          && ( fBrakeHeldTime > brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) ) {
@@ -125,7 +125,7 @@ bool TController::IncBrake()
             BrakeSystem };
     switch( bs ) {
         case TBrakeSystem::Individual: {
-            if( occupied->LocalBrake == TLocalBrake::ManualBrake ) {
+            if( occupied->brakes.localKind == TLocalBrake::ManualBrake ) {
                 OK = occupied->IncManualBrakeLevel( 1 + static_cast<int>( std::floor( 0.5 + std::fabs( AccDesired ) ) ) );
             }
             else {
@@ -134,11 +134,11 @@ bool TController::IncBrake()
             break;
         }
         case TBrakeSystem::Pneumatic: {
-			if (bs != occupied->BrakeSystem)
+			if (bs != occupied->brakes.kind)
 			{
-				while (occupied->BrakeOpModeFlag > bom_PN)
+				while (occupied->brakes.operatingMode > bom_PN)
 				{
-					occupied->BrakeOpModeFlag >>= 1;
+					occupied->brakes.operatingMode >>= 1;
 				}
 			}
             // NOTE: can't perform just test whether connected vehicle == nullptr, due to virtual couplers formed with nearby vehicles
@@ -211,41 +211,41 @@ bool TController::IncBrake()
                 }
             }
             if( /*GBH occupied->BrakeCtrlPos*/
-		        /*GBH occupied->BrakeCtrlPos*/ BrakeCtrlPosition > 0 && occupied->Hamulec->Releaser() ) {
+		        /*GBH occupied->BrakeCtrlPos*/ BrakeCtrlPosition > 0 && occupied->brakes.distributor->Releaser() ) {
 			    occupied->BrakeReleaser(0);
 		    }
             break;
         }
         case TBrakeSystem::ElectroPneumatic: {
-            while( occupied->BrakeOpModeFlag << 1 <= occupied->BrakeOpModes ) {
-                occupied->BrakeOpModeFlag <<= 1;
+            while( occupied->brakes.operatingMode << 1 <= occupied->brakes.availableOperatingModes ) {
+                occupied->brakes.operatingMode <<= 1;
             }
             if( occupied->EngineType == TEngineType::ElectricInductionMotor ) {
-				if (occupied->BrakeHandle == TBrakeHandle::MHZ_EN57) {
-					if (occupied->BrakeCtrlPos < occupied->Handle->GetPos(bh_FB))
+				if (occupied->brakes.driverValveType == TBrakeHandle::MHZ_EN57) {
+					if (occupied->brakes.handlePosition < occupied->brakes.driverValve->GetPos(bh_FB))
 						OK = occupied->BrakeLevelAdd(1.0);
 				}
 				else {
 					OK = IncBrakeEIM();
 				}
             }
-            else if( occupied->Handle->TimeEP == false ) {
-                auto const initialbrakeposition { occupied->fBrakeCtrlPos };
+            else if( occupied->brakes.driverValve->TimeEP == false ) {
+                auto const initialbrakeposition { occupied->brakes.handlePositionSmooth };
                 auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], occupied->brakes.blending.maxDeceleration ) };
                 occupied->BrakeLevelSet(
                     std::lerp(
-                        occupied->Handle->GetPos( bh_EPR ),
-                        occupied->Handle->GetPos( bh_EPB ),
+                        occupied->brakes.driverValve->GetPos( bh_EPR ),
+                        occupied->brakes.driverValve->GetPos( bh_EPB ),
                         std::clamp( -AccDesired / AccMax * occupied->AIHintLocalBrakeAccFactor, 0.0, 1.0 ) ) );
-                OK = occupied->fBrakeCtrlPos != initialbrakeposition;
+                OK = occupied->brakes.handlePositionSmooth != initialbrakeposition;
             }
-            else if( occupied->fBrakeCtrlPos != occupied->Handle->GetPos( bh_EPB ) ) {
-                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_EPB ) );
-                if( occupied->Handle->GetPos( bh_EPR ) - occupied->Handle->GetPos( bh_EPN ) < 0.1 )
+            else if( occupied->brakes.handlePositionSmooth != occupied->brakes.driverValve->GetPos( bh_EPB ) ) {
+                occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos( bh_EPB ) );
+                if( occupied->brakes.driverValve->GetPos( bh_EPR ) - occupied->brakes.driverValve->GetPos( bh_EPN ) < 0.1 )
                     occupied->SwitchEPBrake( 1 ); // to nie chce działać
                 OK = true;
             }
-            else if( ( occupied->Handle->GetPos( bh_EPR ) - occupied->Handle->GetPos( bh_EPN ) < 0.1 )
+            else if( ( occupied->brakes.driverValve->GetPos( bh_EPR ) - occupied->brakes.driverValve->GetPos( bh_EPN ) < 0.1 )
                   && ( occupied->EpForce <= 0.0 )
                   && ( occupied->EPBrakeControlPowered() ) ) {
                 // the handle already in the EP brake position, but the EP brake dropped out with the control's
@@ -273,8 +273,8 @@ bool TController::IncBrakeEIM()
                 auto const brakelimit{ -2.2 * AccDesired / fMedAmax - 1.0}; //additional limit when hinted is too low
 				auto const brakehinted{ -1.0 * occupied->AIHintLocalBrakeAccFactor * AccDesired / fMedAmax }; //preffered by AI
                 auto const brakeposition{ maxpos * std::clamp(std::max(brakelimit, brakehinted), 0.0, 1.0)};
-                OK = brakeposition != occupied->LocalBrakePosA;
-                occupied->LocalBrakePosA = brakeposition;
+                OK = brakeposition != occupied->brakes.independentPosition;
+                occupied->brakes.independentPosition = brakeposition;
             }
             else {
                 OK = occupied->IncLocalBrakeLevel( 1 );
@@ -324,7 +324,7 @@ bool TController::DecBrake() {
     switch( bs ) {
         case TBrakeSystem::Individual: {
             auto const positionchange { 1 + std::floor( 0.5 + std::abs( AccDesired ) ) };
-            OK = occupied->LocalBrake == TLocalBrake::ManualBrake ? occupied->DecManualBrakeLevel(positionchange) : occupied->DecLocalBrakeLevel(positionchange);
+            OK = occupied->brakes.localKind == TLocalBrake::ManualBrake ? occupied->DecManualBrakeLevel(positionchange) : occupied->DecLocalBrakeLevel(positionchange);
             break;
         }
         case TBrakeSystem::Pneumatic: {
@@ -382,8 +382,8 @@ bool TController::DecBrake() {
         }
         case TBrakeSystem::ElectroPneumatic: {
             if( occupied->EngineType == TEngineType::ElectricInductionMotor ) {
-                if( occupied->BrakeHandle == TBrakeHandle::MHZ_EN57 ) {
-                    if( occupied->BrakeCtrlPos > occupied->Handle->GetPos( bh_RP ) ) {
+                if( occupied->brakes.driverValveType == TBrakeHandle::MHZ_EN57 ) {
+                    if( occupied->brakes.handlePosition > occupied->brakes.driverValve->GetPos( bh_RP ) ) {
                         OK = occupied->BrakeLevelAdd( -1.0 );
                     }
                 }
@@ -391,23 +391,23 @@ bool TController::DecBrake() {
                     OK = DecBrakeEIM();
                 }
             }
-            else if( occupied->Handle->TimeEP == false ) {
-                auto const initialbrakeposition { occupied->fBrakeCtrlPos };
+            else if( occupied->brakes.driverValve->TimeEP == false ) {
+                auto const initialbrakeposition { occupied->brakes.handlePositionSmooth };
                 auto const AccMax { std::min( fBrake_a0[ 0 ] + 12 * fBrake_a1[ 0 ], occupied->brakes.blending.maxDeceleration ) };
                 occupied->BrakeLevelSet(
                     std::lerp(
-                        occupied->Handle->GetPos( bh_EPR ),
-                        occupied->Handle->GetPos( bh_EPB ),
+                        occupied->brakes.driverValve->GetPos( bh_EPR ),
+                        occupied->brakes.driverValve->GetPos( bh_EPB ),
                         std::clamp( -AccDesired / AccMax * occupied->AIHintLocalBrakeAccFactor, 0.0, 1.0 ) ) );
-                OK = occupied->fBrakeCtrlPos != initialbrakeposition;
+                OK = occupied->brakes.handlePositionSmooth != initialbrakeposition;
             }
             else {
 				OK = false;
-				if (occupied->fBrakeCtrlPos != occupied->Handle->GetPos(bh_EPR)) {
-					occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_EPR));
+				if (occupied->brakes.handlePositionSmooth != occupied->brakes.driverValve->GetPos(bh_EPR)) {
+					occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_EPR));
 					OK = true;
 				}
-				if (occupied->Handle->GetPos(bh_EPR) - occupied->Handle->GetPos(bh_EPN) < 0.1) {
+				if (occupied->brakes.driverValve->GetPos(bh_EPR) - occupied->brakes.driverValve->GetPos(bh_EPN) < 0.1) {
 					OK = OK || occupied->SwitchEPBrake(1);
 				}
             }
@@ -425,12 +425,12 @@ bool TController::DecBrake() {
 
 void TController::LapBrake() {
 
-    if( occupied->Handle->TimeEP ) {
-        if( occupied->Handle->GetPos( bh_EPR ) - occupied->Handle->GetPos( bh_EPN ) < 0.1 ) {
+    if( occupied->brakes.driverValve->TimeEP ) {
+        if( occupied->brakes.driverValve->GetPos( bh_EPR ) - occupied->brakes.driverValve->GetPos( bh_EPN ) < 0.1 ) {
             occupied->SwitchEPBrake( 0 );
         }
         else {
-            occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_EPN ) );
+            occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos( bh_EPN ) );
         }
     }
 }
@@ -456,8 +456,8 @@ bool TController::DecBrakeEIM()
             if( occupied->brakes.blending.maxDeceleration != 9.81 ) {
                 auto const desiredacceleration { ( occupied->Vel > EU07_AI_NOMOVEMENT ? AccDesired : std::max( 0.0, AccDesired ) ) };
                 auto const brakeposition { std::clamp( -1.0 * occupied->AIHintLocalBrakeAccFactor * desiredacceleration / occupied->brakes.blending.maxDeceleration, 0.0, 1.0 ) };
-                OK = brakeposition != occupied->LocalBrakePosA;
-                occupied->LocalBrakePosA = brakeposition;
+                OK = brakeposition != occupied->brakes.independentPosition;
+                occupied->brakes.independentPosition = brakeposition;
             }
             else {
                 OK = occupied->DecLocalBrakeLevel( 1 );
@@ -1120,33 +1120,33 @@ void TController::SetTimeControllers()
 	//1. Check the type of Main Brake Handle
     if( BrakeSystem == TBrakeSystem::Pneumatic || ForcePNBrake )
     {
-		if (occupied->Handle->Time)
+		if (occupied->brakes.driverValve->Time)
 		{
-            auto const pressuredifference { occupied->Handle->GetCP() - ( occupied->HighPipePress - BrakeCtrlPosition * 0.25*occupied->DeltaPipePress ) };
+            auto const pressuredifference { occupied->brakes.driverValve->GetCP() - ( occupied->brakes.pipeHighPressure - BrakeCtrlPosition * 0.25*occupied->brakes.pipePressureRange ) };
 			if (BrakeCtrlPosition > 0 && pressuredifference > 0.05)
-				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_FB));
+				occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_FB));
 			else if (BrakeCtrlPosition > 0 && pressuredifference < -0.05)
-				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_RP));
+				occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_RP));
 			else if (BrakeCtrlPosition == 0)
-				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_RP));
+				occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_RP));
 			else if (BrakeCtrlPosition == -1)
-				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_FS));
+				occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_FS));
 			else if (BrakeCtrlPosition == -2)
-				occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_NP));
+				occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_NP));
 		}
-        if( occupied->BrakeHandle == TBrakeHandle::FV4a ) {
+        if( occupied->brakes.driverValveType == TBrakeHandle::FV4a ) {
             occupied->BrakeLevelSet( BrakeCtrlPosition );
         }
-        if( occupied->BrakeHandle == TBrakeHandle::MHZ_K8P
-         || occupied->BrakeHandle == TBrakeHandle::MHZ_EN57 ) {
+        if( occupied->brakes.driverValveType == TBrakeHandle::MHZ_K8P
+         || occupied->brakes.driverValveType == TBrakeHandle::MHZ_EN57 ) {
             if( BrakeCtrlPosition == 0 ) {
-                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_RP ) );
+                occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos( bh_RP ) );
             }
             else if( BrakeCtrlPosition == -1 ) {
-                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_FS ) );
+                occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos( bh_FS ) );
             }
             else if( BrakeCtrlPosition == -2 ) {
-                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_NP ) );
+                occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos( bh_NP ) );
             }
             else if( BrakeCtrlPosition > 4.5 ) {
                 occupied->BrakeLevelSet( 10 );
@@ -1176,7 +1176,7 @@ void TController::SetTimeControllers()
 	}
 */
     if( occupied->UniCtrlIntegratedLocalBrakeCtrl
-     && occupied->LocalBrakePosA > 0.95 ) {
+     && occupied->brakes.independentPosition > 0.95 ) {
         while( IncBrakeEIM() ) { ; }
     }
 
@@ -1322,7 +1322,7 @@ void TController::SetTimeControllers()
 	}
 	//6.2. Setting buttons
 	for (int i = 0; i < 3; i++) {
-		occupied->UniversalBrakeButton(i, UniversalBrakeButtons & occupied->UniversalBrakeButtonFlag[i]);
+		occupied->UniversalBrakeButton(i, UniversalBrakeButtons & occupied->brakes.universalButtonActions[i]);
 	}
 };
 
@@ -1332,16 +1332,16 @@ void TController::CheckTimeControllers()
     if( false == AIControllFlag || 0 == mvControlling->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
-    if( BrakeSystem == TBrakeSystem::ElectroPneumatic && occupied->Handle->TimeEP && !ForcePNBrake )
+    if( BrakeSystem == TBrakeSystem::ElectroPneumatic && occupied->brakes.driverValve->TimeEP && !ForcePNBrake )
     {
-		occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_EPN));
+		occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_EPN));
 	}
-    if( ( BrakeSystem == TBrakeSystem::Pneumatic || ForcePNBrake ) && occupied->Handle->Time )
+    if( ( BrakeSystem == TBrakeSystem::Pneumatic || ForcePNBrake ) && occupied->brakes.driverValve->Time )
     {
 		if (BrakeCtrlPosition > 0)
-			occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_MB));
+			occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_MB));
 		else
-			occupied->BrakeLevelSet(occupied->Handle->GetPos(bh_RP));
+			occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_RP));
 	}
 	//2. Check the type of Secondary Brake Handle
 

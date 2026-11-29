@@ -66,7 +66,7 @@ struct elf {
 	// the pipe charged again after an emergency stop: the Elf locks its emptied pipe off the brake handle (LPOn,
 	// LPOff) until the unlock button (UBB1, the first universal brake button) is held, the handle at running
 	void recharge() {
-		cab().BrakeLevelSet(cab().Handle->GetPos(bh_RP));
+		cab().BrakeLevelSet(cab().brakes.driverValve->GetPos(bh_RP));
 		cab().UniversalBrakeButton(0, 1);
 		wait(30.0);
 		cab().UniversalBrakeButton(0, 0);
@@ -144,7 +144,7 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency shifts the positions up by the e
 		CHECK(physics.eimic == doctest::Approx(-1.0));
 		unit.wait(10.0);
 		CHECK(physics.brakePipe.pressure < 0.5);
-		CHECK(physics.BrakePress > 1.0);
+		CHECK(physics.brakes.cylinderPressure > 1.0);
 		// out of it the pipe charges again
 		physics.MainCtrlPos = physics.MainCtrlNoPowerPos();
 		CHECK_FALSE(physics.IsMainCtrlEmergencyPos());
@@ -301,17 +301,17 @@ void hold(elf &Unit, bool Hold) {
 	auto const force{Unit.cab().brakes.holding.deceleration * mass};
 	for (std::size_t i = 0; i < Unit.unit.size(); ++i) {
 		auto &car{Unit.car(i)};
-		auto const nmax{((car.P2FTrans * car.MaxBrakePress[0] - car.BrakeCylSpring) * car.BrakeCylMult[0] - car.BrakeSlckAdj) * car.BrakeCylNo * car.BrakeRigEff};
-		auto const fmax{nmax * car.Hamulec->GetFC(nmax / (car.NAxles * car.NBpA), car.brakes.blending.referenceSpeed) * 1000};
+		auto const nmax{((car.brakes.pressureToForce * car.brakes.maxCylinderPressure[0] - car.brakes.cylinders.springForce) * car.brakes.cylinders.leverRatio[0] - car.brakes.cylinders.slackAdjusterForce) * car.brakes.cylinders.count * car.brakes.cylinders.riggingEfficiency};
+		auto const fmax{nmax * car.brakes.distributor->GetFC(nmax / (car.NAxles * car.brakes.blocksPerAxle), car.brakes.blending.referenceSpeed) * 1000};
 		auto position{Hold ? force * car.NAxles / axles / fmax : 0.0};
 		if (position > 0.009) {
-			auto const slack{(car.BrakeSlckAdj / car.BrakeCylMult[0] + car.BrakeCylSpring) / (car.P2FTrans * car.MaxBrakePress[0])};
+			auto const slack{(car.brakes.cylinders.slackAdjusterForce / car.brakes.cylinders.leverRatio[0] + car.brakes.cylinders.springForce) / (car.brakes.pressureToForce * car.brakes.maxCylinderPressure[0])};
 			position = slack + (1 - slack) * position;
 		}
 		else {
 			position = 0.0;
 		}
-		car.LocalBrakePosAEIM = position;
+		car.brakes.independentPositionEim = position;
 	}
 }
 
@@ -332,7 +332,7 @@ template <typename Action> start start_off(elf &Unit, double Seconds, Action Act
 	hold(Unit, true);
 	Unit.wait(10.0);
 	start result;
-	result.pressure = cab.BrakePress;
+	result.pressure = cab.brakes.cylinderPressure;
 	auto shuntmode{true};
 	auto const steps{std::lround(Seconds / step_time)};
 	for (long i = 0; i < steps && result.running < 0.0; ++i) {

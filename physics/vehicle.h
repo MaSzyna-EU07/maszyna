@@ -873,84 +873,22 @@ class Vehicle
 	int BearingType = 1; /*lozyska: 0 - slizgowe, 1 - toczne*/
 	double ADist = 0.0;
 	double BDist = 0.0; /*odlegosc osi oraz czopow skretu*/
-	/*hamulce:*/
-	int NBpA = 0; /*ilosc el. ciernych na os: 0 1 2 lub 4*/
 	int SandCapacity = 0; /*zasobnik piasku [kg]*/
-	TBrakeSystem BrakeSystem = TBrakeSystem::Individual; /*rodzaj hamulca zespolonego*/
-	TBrakeSubSystem BrakeSubsystem = TBrakeSubSystem::ss_None;
-	TBrakeValve BrakeValve = TBrakeValve::NoValve;
-	TBrakeHandle BrakeHandle = TBrakeHandle::NoHandle;
-	TBrakeHandle BrakeLocHandle = TBrakeHandle::NoHandle;
-	bool LocHandleTimeTraxx = false; /*hamulec dodatkowy typu traxx*/
-	double MBPM = 1.0; /*masa najwiekszego cisnienia*/
 
 	int wiperSwitchPos = 0; // pozycja przelacznika wycieraczek
 	double WiperAngle = {45.0}; // kat pracy wycieraczek
 
-	std::shared_ptr<TBrake> Hamulec;
-	std::shared_ptr<TDriverHandle> Handle;
-	std::shared_ptr<TDriverHandle> LocHandle;
 	TrainPipe brakePipe; // the brake pipe along the train
 	TrainPipe mainPipe; // the main reservoir pipe along the train
 	AirSupply air; // the compressor and the main reservoir (physics/components/airsupply.h)
 	Braking brakes; // the blending, the holding brake, the spring brake (physics/components/braking.h)
 
-	TLocalBrake LocalBrake = TLocalBrake::NoBrake; /*rodzaj hamulca indywidualnego*/
-	TBrakePressureTable BrakePressureTable; /*wyszczegolnienie cisnien w rurze*/
-	TBrakePressure BrakePressureActual; // wartości ważone dla aktualnej pozycji kranu
-	int ASBType = 0; /*0: brak hamulca przeciwposlizgowego, 1: reczny, 2: automat*/
-	int UniversalBrakeButtonFlag[3] = {0, 0, 0}; /* mozliwe działania przycisków hamulcowych */
 	int UniversalResetButtonFlag[3] = {0, 0, 0}; // customizable reset buttons assignments
 	int TurboTest = 0;
 	bool batterySwAlreadyFired = false; // czy przycisk baterii juz zostal wcisniety
 	bool isBatteryButtonImpulse = false; // czy przelacznik baterii traktowac jako pojedynczy przycisk
 	bool shouldHoldBatteryButton = false; // czy nalezy przytrzymac przycisk baterii aby wlaczyc/wylaczyc baterie
 	float BatteryButtonHoldTime = 1.f; // minimalny czas przytrzymania przycisku baterii
-	double MaxBrakeForce = 0.0; /*maksymalna sila nacisku hamulca*/
-	double MaxBrakePress[5]; // pomocniczy, proz, sred, lad, pp
-	double P2FTrans = 0.0;
-	double TrackBrakeForce = 0.0; /*sila nacisku hamulca szynowego*/
-	int BrakeMethod = 0; /*flaga rodzaju hamulca*/
-	bool Handle_AutomaticOverload = false; // automatyczna asymilacja na pozycji napelniania
-	bool Handle_ManualOverload = false; // reczna asymilacja na guzik
-	double Handle_GenericDoubleParameter1 = 0.0;
-	double Handle_GenericDoubleParameter2 = 0.0;
-	double Handle_OverloadMaxPressure = 1.0; // maksymalne zwiekszenie cisnienia przy asymilacji
-	double Handle_OverloadPressureDecrease = 0.002; // predkosc spadku cisnienia przy asymilacji
-	/*max. cisnienie w cyl. ham., stala proporcjonalnosci p-K*/
-	double HighPipePress = 0.0;
-	double LowPipePress = 0.0;
-	double DeltaPipePress = 0.0;
-	/*max. i min. robocze cisnienie w przewodzie glownym oraz roznica miedzy nimi*/
-	double CntrlPipePress = 0.0; // ciśnienie z zbiorniku sterującym
-	double BrakeVolume = 0.0;
-	double BrakeVVolume = 0.0;
-	/*pojemnosc powietrza w ukladzie hamulcowym, w ukladzie glownej sprezarki [m^3] */
-	int BrakeCylNo = 0; /*ilosc cylindrow ham.*/
-	double BrakeCylRadius = 0.0;
-	double BrakeCylDist = 0.0;
-	double BrakeCylMult[3];
-	int LoadFlag = 0;
-	/*promien cylindra, skok cylindra, przekladnia hamulcowa*/
-	double BrakeCylSpring = 0.0; /*suma nacisku sprezyn powrotnych, kN*/
-	double BrakeSlckAdj = 0.0; /*opor nastawiacza skoku tloka, kN*/
-	double BrakeRigEff = 0.0; /*sprawnosc przekladni dzwigniowej*/
-	double RapidMult = 1.0; /*przelozenie rapidu*/
-	double RapidVel = 55.0; /*szybkosc przelaczania rapidu*/
-	int BrakeValveSize = 0;
-	std::string BrakeValveParams;
-	double Spg = 0.0;
-	double EmergencyValveOn = 0.0;
-	double EmergencyValveOff = 0.0;
-	bool EmergencyValveOpen = false;
-	double EmergencyValveArea = 0.0;
-	double LockPipeOn = -1.0;
-	double LockPipeOff = -1.0;
-	double HandleUnlock = -3.0;
-	bool EmergencyCutsOffHandle = false;
-	/*cisnienie wlaczania, zalaczania sprezarki, wydajnosc sprezarki*/
-	TBrakeDelayTable BrakeDelay; /*opoznienie hamowania/odhamowania t/o*/
-	int BrakeCtrlPosNo = 0; /*ilosc pozycji hamulca*/
 	/*nastawniki:*/
 	int MainCtrlPosNo = 0; /*ilosc pozycji nastawnika*/
 	int ScndCtrlPosNo = 0;
@@ -966,7 +904,6 @@ class Vehicle
 		return positions;
 	}()};
 	int ScndInMain{0}; /*zaleznosc bocznika od nastawnika*/
-	bool MBrake = false; /*Czy jest hamulec reczny*/
 	double maxTachoSpeed = {0.0}; // maksymalna predkosc na tarczce predkosciomierza analogowego
 	bool HideDirStatusWhenMoving{false}; // Czy gasic lampki kierunku powyzej predkosci zdefiniowanej przez HideDirStatusSpeed
 	int HideDirStatusSpeed{1}; // Predkosc od ktorej lampki kierunku sa wylaczane
@@ -1204,7 +1141,6 @@ class Vehicle
 	double FTrain = 0.0;
 	double FStand = 0.0; /*! sila pociagowa i oporow ruchu*/
 	double FTotal = 0.0; /*! calkowita sila dzialajaca na pojazd*/
-	double UnitBrakeForce = 0.0; /*!s siła hamowania przypadająca na jeden element*/
 	double Ntotal = 0.0; /*!s siła nacisku klockow*/
 	bool SlippingWheels = false;
 	bool SandDose = false; /*! poslizg kol, sypanie piasku*/
@@ -1212,19 +1148,7 @@ class Vehicle
 	bool SandDoseAuto = false; /*piaskowanie automatyczne*/
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
-	double BrakeSlippingTimer = 0.0; /*pomocnicza zmienna do wylaczania przeciwposlizgu*/
-	double dpBrake = 0.0;
-	double dpPipe = 0.0;
-	double dpMainValve = 0.0;
-	double dpLocalValve = 0.0;
-	double EmergencyValveFlow = 0.0; // air flow through alerter valve during last simulation step
 	/*! przyrosty cisnienia w kroku czasowym*/
-	double BrakePress = 0.0; /*!o cisnienie w cylindrach hamulcowych*/
-	double BrakePressRate = 0.0; // how fast BrakePress changes, averaged over about a second [bar/s], see accelerating()
-	double LocBrakePress = 0.0; /*!o cisnienie w cylindrach hamulcowych z pomocniczego*/
-	double PipeBrakePress = 0.0; /*!o cisnienie w cylindrach hamulcowych z przewodu*/
-	double EqvtPipePress = 0.0; /*!o cisnienie w przewodzie glownym skladu*/
-	double Volume = 0.0; /*objetosc spr. powietrza w zbiorniku hamulca*/
 	double PantVolume = 0.48; /*objetosc spr. powietrza w ukl. pantografu*/ // aby podniesione pantografy opadły w krótkim czasie przy wyłączonej sprężarce
 	bool PantCompFlag = false; /*!o czy wlaczona sprezarka pantografow*/
 	start_t PantographCompressorStart{start_t::manual};
@@ -1258,35 +1182,18 @@ class Vehicle
 	float DoorsOpenWithPermitAfter{-1.f}; // remote open if permit button is held for specified time. NOTE: separate from door data as its cab control thing
 	int DoorsPermitLightBlinking{0}; // when the doors permit signal light is blinking
 
-	int BrakeCtrlPos = -2; /*nastawa hamulca zespolonego*/
-	double BrakeCtrlPosR = 0.0; /*nastawa hamulca zespolonego - plynna dla FV4a*/
-	double BrakeCtrlPos2 = 0.0; /*nastawa hamulca zespolonego - kapturek dla FV4a*/
-	int ManualBrakePos = 0; /*nastawa hamulca recznego*/
-	double LocalBrakePosA = 0.0; /*nastawa hamulca pomocniczego*/
-	double LocalBrakePosAEIM = 0.0; /*pozycja hamulca pomocniczego ep dla asynchronicznych ezt*/
 	double DynamicBrakeCtrlPos = 0.0; /*nastawa nastawnika hamulca elektrodynamicznego (0..1) - aktywne tylko gdy SplitEDPneumaticBrake*/
-	bool UniversalBrakeButtonActive[3] = {false, false, false}; /* brake button pressed */
 	/*
-	    int BrakeStatus = b_off; //0 - odham, 1 - ham., 2 - uszk., 4 - odluzniacz, 8 - antyposlizg, 16 - uzyte EP, 32 - pozycja R, 64 - powrot z R
 	*/
-	bool AlarmChainFlag = false; // manual emergency brake
 	bool RadioStopFlag = false; /*hamowanie nagle*/
-	bool LockPipe = false; /*locking brake pipe in emergency state*/
-	bool UnlockPipe = false; /*unlockig brake pipe button pressed*/
-	int BrakeDelayFlag = 0; /*nastawa opoznienia ham. osob/towar/posp/exp 0/1/2/4*/
-	int BrakeDelays = 0; /*nastawy mozliwe do uzyskania*/
 	// the AI wagon inspector cut the brake out (b_dmg) and puts it back when the train no longer needs it
 	// cut out (brake_setting::apply). Anyone else cutting it out or putting it back takes it over
-	bool BrakeCutOutByInspector = false;
-	int BrakeOpModeFlag = 0; /*nastawa trybu pracy PS/PN/EP/MED 1/2/4/8*/
-	int BrakeOpModes = 0; /*nastawy mozliwe do uzyskania*/
 	bool DynamicBrakeFlag = false; /*czy wlaczony hamulec elektrodymiczny*/
 	bool DynamicBrakeEMUStatus = true; /*czy hamulec ED dziala w ezt*/
 	int TUHEX_StageActual = 0; /*aktualny stopien tuhexa*/
 	bool TUHEX_ResChange = false; /*czy zmiana rezystancji hamowania ED - odwzbudzanie*/
 	bool TUHEX_Active = false; /*czy hamowanie ED wywołane z zewnątrz*/
 	//                NapUdWsp: integer;
-	double LimPipePress = 0.0; /*stabilizator cisnienia*/
 	double ActFlowSpeed = 0.0; /*szybkosc stabilizatora*/
 
 	DamageSet DamageFlag; // the damage of the vehicle
@@ -1469,7 +1376,6 @@ class Vehicle
 	double FrictConst2d = 0.0;
 	double TotalMassxg = 0.0; /*TotalMass*g*/
 
-	double fBrakeCtrlPos = -2.0; // płynna nastawa hamulca zespolonego
 	bool bPantKurek3 = true; // kurek trójdrogowy (pantografu): true=połączenie z ZG, false=połączenie z małą sprężarką // domyślnie zbiornik pantografu połączony jest ze zbiornikiem głównym
 	bool PantAutoValve{false}; // type of installed pantograph compressor valve
 	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać
@@ -1893,7 +1799,7 @@ class Vehicle
 	// the pressure switch, when fitted, cuts the start off and puts them out, otherwise they go out once the brakes are applied
 	bool MainCircuitLampsEnabled() const
 	{
-		return false == ControlPressureSwitch && (HasControlPressureSwitch || BrakePress < 1.0);
+		return false == ControlPressureSwitch && (HasControlPressureSwitch || brakes.cylinderPressure < 1.0);
 	}
 	// whether an emergency brake application holds the line breaker open: the brake pipe below the pressure taken for one
 	// (EmergencyBrakeMainOffPressure) while the master controller is on a power position
@@ -1936,7 +1842,7 @@ class Vehicle
 	// car, as the EN57 s car does). it's the vehicle type's, unlike the cab the scenario puts a driver in
 	bool HasDriverCab() const
 	{
-		return BrakeHandle != TBrakeHandle::NoHandle;
+		return brakes.driverValveType != TBrakeHandle::NoHandle;
 	}
 	// whether the cab command opening the main circuit opens it where the only cab switch of the circuit is the button
 	// closing it: on a diesel that's the starter button, and the command is the one way to stop an engine whose fuel pump

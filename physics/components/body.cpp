@@ -101,17 +101,17 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 
 	for (int b = -1; b <= MainBrakeMaxPos; ++b)
 	{
-		BrakePressureTable[b].PipePressureVal = 0.0;
-		BrakePressureTable[b].BrakePressureVal = 0.0;
-		BrakePressureTable[b].FlowSpeedVal = 0.0;
+		brakes.pressureTable[b].PipePressureVal = 0.0;
+		brakes.pressureTable[b].BrakePressureVal = 0.0;
+		brakes.pressureTable[b].FlowSpeedVal = 0.0;
 	}
 	// with BrakePressureTable[-2] do  {pozycja odciecia}
 	{
-		BrakePressureTable[-2].PipePressureVal = -1.0;
-		BrakePressureTable[-2].BrakePressureVal = -1.0;
-		BrakePressureTable[-2].FlowSpeedVal = 0.0;
+		brakes.pressureTable[-2].PipePressureVal = -1.0;
+		brakes.pressureTable[-2].BrakePressureVal = -1.0;
+		brakes.pressureTable[-2].FlowSpeedVal = 0.0;
 	}
-	for (auto &delay : BrakeDelay)
+	for (auto &delay : brakes.delays)
 	{
 		delay = 0.0;
 	}
@@ -126,7 +126,7 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 		Couplers[b].DmaxC = 0.1;
 		Couplers[b].FmaxC = 1000.0;
 	}
-	for (auto &cylindermult : BrakeCylMult)
+	for (auto &cylindermult : brakes.cylinders.leverRatio)
 	{
 		cylindermult = 0.0;
 	}
@@ -143,7 +143,7 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 		couplerentry.CheckCollision = false;
 	}
 
-	for (auto &brakepress : MaxBrakePress)
+	for (auto &brakepress : brakes.maxCylinderPressure)
 	{
 		brakepress = 0.0;
 	}
@@ -510,12 +510,12 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 		DynamicBrakeEMUStatus &= Couplers[VehicleEnd::rear].Connected->DynamicBrakeEMUStatus;
 	}
 
-	if (BrakeSlippingTimer > 0.8 && ASBType != 128)
+	if (brakes.antiSlipTimer > 0.8 && brakes.antiSlipType != 128)
 	{ // ASBSpeed=0.8
 		// hamulec antypoślizgowy - wyłączanie
-		Hamulec->ASB(0);
+		brakes.distributor->ASB(0);
 	}
-	BrakeSlippingTimer += Deltatime;
+	brakes.antiSlipTimer += Deltatime;
 	// automatic doors
 	update_doors(Deltatime);
 
@@ -842,11 +842,11 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	double old_nrot = abs(nrot);
 	nrot = v2n(); // przeliczenie prędkości liniowej na obrotową
 
-	if (true == TestFlag(BrakeMethod, bp_MHS) && brakePipe.pressure < 3.0 // ustawione na sztywno na 3 bar
-	    && Vel > 45 && true == TestFlag(BrakeDelayFlag, bdelay_M))
+	if (true == TestFlag(brakes.method, bp_MHS) && brakePipe.pressure < 3.0 // ustawione na sztywno na 3 bar
+	    && Vel > 45 && true == TestFlag(brakes.delaySetting, bdelay_M))
 	{
 		// doliczenie hamowania hamulcem szynowym
-		FStand += TrackBrakeForce;
+		FStand += brakes.trackBrakeForce;
 	}
 	// w charakterystykach jest wartość siły hamowania zamiast nacisku
 
@@ -949,24 +949,24 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 double physics::Vehicle::BrakeForceR(double ratio, double velocity) const
 {
 	double press = 0;
-	ratio = Hamulec->GetBrakeRatio(ratio);
-	if (MBPM > 2)
+	ratio = brakes.distributor->GetBrakeRatio(ratio);
+	if (brakes.maxPressureMass > 2)
 	{
-		press = MaxBrakePress[1] + (MaxBrakePress[3] - MaxBrakePress[1]) * std::min(1.0, (TotalMass - Mass) / (MBPM - Mass));
+		press = brakes.maxCylinderPressure[1] + (brakes.maxCylinderPressure[3] - brakes.maxCylinderPressure[1]) * std::min(1.0, (TotalMass - Mass) / (brakes.maxPressureMass - Mass));
 	}
 	else
 	{
-		if (MaxBrakePress[1] > 0.1)
+		if (brakes.maxCylinderPressure[1] > 0.1)
 		{
-			press = MaxBrakePress[LoadFlag];
+			press = brakes.maxCylinderPressure[brakes.loadSetting];
 		}
 		else
 		{
-			press = MaxBrakePress[3];
+			press = brakes.maxCylinderPressure[3];
 			if (DynamicBrakeType == dbrake_automatic)
 				ratio = ratio + (1.5 - ratio) * std::min(1.0, Vel * 0.02);
-			if (BrakeDelayFlag & bdelay_R && BrakeMethod % 128 != bp_Cosid && BrakeMethod % 128 != bp_D1 && BrakeMethod % 128 != bp_D2 && Power < 1)
-				ratio *= Hamulec->GetRapidRatio(velocity);
+			if (brakes.delaySetting & bdelay_R && brakes.method % 128 != bp_Cosid && brakes.method % 128 != bp_D1 && brakes.method % 128 != bp_D2 && Power < 1)
+				ratio *= brakes.distributor->GetRapidRatio(velocity);
 			if (TrainType == train_type::dmu && velocity < 30.0)
 			{
 				ratio -= 0.3;
@@ -979,9 +979,9 @@ double physics::Vehicle::BrakeForceR(double ratio, double velocity) const
 double physics::Vehicle::BrakeForceP(double press, double velocity) const
 {
 	double BFP = 0;
-	double K = ((press * P2FTrans - BrakeCylSpring) * BrakeCylMult[0] - BrakeSlckAdj) * BrakeRigEff;
-	K *= static_cast<double>(BrakeCylNo) / (NAxles * std::max(1, NBpA));
-	BFP = Hamulec->GetFC(velocity, K) * K * (NAxles * std::max(1, NBpA)) * 1000;
+	double K = ((press * brakes.pressureToForce - brakes.cylinders.springForce) * brakes.cylinders.leverRatio[0] - brakes.cylinders.slackAdjusterForce) * brakes.cylinders.riggingEfficiency;
+	K *= static_cast<double>(brakes.cylinders.count) / (NAxles * std::max(1, brakes.blocksPerAxle));
+	BFP = brakes.distributor->GetFC(velocity, K) * K * (NAxles * std::max(1, brakes.blocksPerAxle)) * 1000;
 	return BFP;
 }
 
@@ -995,16 +995,16 @@ double physics::Vehicle::BrakeForce(TTrackParam const & /*Track*/)
 	double K{0};
 	double brakeforce{0};
 
-	switch (LocalBrake)
+	switch (brakes.localKind)
 	{
 	case TLocalBrake::ManualBrake:
 	{
-		K = MaxBrakeForce * ManualBrakeRatio();
+		K = brakes.maxForce * ManualBrakeRatio();
 		break;
 	}
 	case TLocalBrake::HydraulicBrake:
 	{
-		K = MaxBrakeForce * LocalBrakeRatio();
+		K = brakes.maxForce * LocalBrakeRatio();
 		break;
 	}
 	default:
@@ -1013,45 +1013,45 @@ double physics::Vehicle::BrakeForce(TTrackParam const & /*Track*/)
 	}
 	}
 
-	if (MBrake == true)
+	if (brakes.hasHandBrake == true)
 	{
-		K = MaxBrakeForce * ManualBrakeRatio();
+		K = brakes.maxForce * ManualBrakeRatio();
 	}
 
 	// the spring brake of a vehicle prepared for hauling (PulleeMode) is released by hand: no force, whatever its cylinder has
 	if (brakes.spring.isReady && false == PulleeMode)
 		K += std::max(0.0, brakes.spring.minForcePressure - brakes.spring.cylinder->P()) * brakes.spring.maxForce;
 
-	u = (BrakePress * P2FTrans - BrakeCylSpring) * BrakeCylMult[0] - BrakeSlckAdj;
-	if (u * BrakeRigEff > Ntotal) // histereza na nacisku klockow
-		Ntotal = u * BrakeRigEff;
+	u = (brakes.cylinderPressure * brakes.pressureToForce - brakes.cylinders.springForce) * brakes.cylinders.leverRatio[0] - brakes.cylinders.slackAdjusterForce;
+	if (u * brakes.cylinders.riggingEfficiency > Ntotal) // histereza na nacisku klockow
+		Ntotal = u * brakes.cylinders.riggingEfficiency;
 	else
 	{
-		u = (BrakePress * P2FTrans - BrakeCylSpring) * BrakeCylMult[0] - BrakeSlckAdj;
-		if (u * (2.0 - BrakeRigEff) < Ntotal) // histereza na nacisku klockow
-			Ntotal = u * (2.0 - BrakeRigEff);
+		u = (brakes.cylinderPressure * brakes.pressureToForce - brakes.cylinders.springForce) * brakes.cylinders.leverRatio[0] - brakes.cylinders.slackAdjusterForce;
+		if (u * (2.0 - brakes.cylinders.riggingEfficiency) < Ntotal) // histereza na nacisku klockow
+			Ntotal = u * (2.0 - brakes.cylinders.riggingEfficiency);
 	}
 
 	auto const NBrakeAxles{NAxles};
 
-	if (NBrakeAxles * NBpA > 0)
+	if (NBrakeAxles * brakes.blocksPerAxle > 0)
 	{
 		if (Ntotal > 0) // nie luz
 			K += Ntotal; // w kN
-		K *= static_cast<double>(BrakeCylNo) / (NBrakeAxles * static_cast<double>(NBpA)); // w kN na os
+		K *= static_cast<double>(brakes.cylinders.count) / (NBrakeAxles * static_cast<double>(brakes.blocksPerAxle)); // w kN na os
 	}
-	if (BrakeSystem == TBrakeSystem::Pneumatic || BrakeSystem == TBrakeSystem::ElectroPneumatic)
+	if (brakes.kind == TBrakeSystem::Pneumatic || brakes.kind == TBrakeSystem::ElectroPneumatic)
 	{
-		u = Hamulec->GetFC(Vel, K);
-		UnitBrakeForce = u * K * 1000.0; // sila na jeden klocek w N
+		u = brakes.distributor->GetFC(Vel, K);
+		brakes.unitForce = u * K * 1000.0; // sila na jeden klocek w N
 	}
 	else
-		UnitBrakeForce = K * 1000.0;
+		brakes.unitForce = K * 1000.0;
 	//     if (LocalBrake=ManualBrake)or(MBrake=true)) and (BrakePress<0.3) then
 	//      Fb:=UnitBrakeForce*NBpA {ham. reczny dziala na jedna os}
 	//     else  //yB: to nie do konca ma sens, ponieważ ręczny w wagonie działa na jeden cylinder
 	//     hamulcowy/wózek, dlatego potrzebne są oddzielnie liczone osie
-	brakeforce = UnitBrakeForce * NBrakeAxles * std::max(1, NBpA);
+	brakeforce = brakes.unitForce * NBrakeAxles * std::max(1, brakes.blocksPerAxle);
 
 	//  u:=((BrakePress*P2FTrans)-BrakeCylSpring*BrakeCylMult[BCMFlag]/BrakeCylNo-0.83*BrakeSlckAdj/(BrakeCylNo))*BrakeCylNo;
 	// {  end; }
@@ -1247,7 +1247,7 @@ bool physics::Vehicle::accelerating() const
 	// brake cylinders still fill or release isn't held yet: asleep, it would keep the brake force (and the pressure the AI waits on
 	// to set off) it had when it fell asleep. 0.05 bar/s is less than a distributor moves the cylinder when it applies or releases, and
 	// more than the leaks take
-	auto const held{Global.physics_sleepheld && Vel <= 0.0001 && std::abs(FStand) > std::abs(FTrain) && BrakePressRate <= 0.05};
+	auto const held{Global.physics_sleepheld && Vel <= 0.0001 && std::abs(FStand) > std::abs(FTrain) && brakes.cylinderPressureRate <= 0.05};
 	return false == held;
 }
 
@@ -1273,8 +1273,8 @@ bool physics::Vehicle::brakes_changed_asleep() const
 	if (PhysicActivation)
 		return false;
 	constexpr double pressure_change{0.05}; // [bar]
-	return std::abs(BrakePress - sleep_brakes.cylinder) > pressure_change || std::abs(brakes.spring.pressure - sleep_brakes.spring) > pressure_change ||
-	       ManualBrakePos != sleep_brakes.manual || std::abs(LocalBrakePosA - sleep_brakes.local) > 0.01;
+	return std::abs(brakes.cylinderPressure - sleep_brakes.cylinder) > pressure_change || std::abs(brakes.spring.pressure - sleep_brakes.spring) > pressure_change ||
+	       brakes.handBrakePosition != sleep_brakes.manual || std::abs(brakes.independentPosition - sleep_brakes.local) > 0.01;
 }
 
 // *************************************************************************************************
@@ -1296,7 +1296,7 @@ bool physics::Vehicle::switch_physics(bool const State, wake_cause const Cause) 
 	else
 	{
 		// what the brake force of the last step came from, which it keeps while asleep (brakes_changed_asleep())
-		sleep_brakes = {BrakePress, brakes.spring.pressure, ManualBrakePos, LocalBrakePosA};
+		sleep_brakes = {brakes.cylinderPressure, brakes.spring.pressure, brakes.handBrakePosition, brakes.independentPosition};
 	}
 
 	return true;

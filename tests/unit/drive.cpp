@@ -63,7 +63,7 @@ void drive(driven Driven, track const &Track, double Seconds) {
 }
 
 void release_brakes(physics::Vehicle &Cab) {
-	Cab.BrakeLevelSet(Cab.Handle->GetPos(bh_RP));
+	Cab.BrakeLevelSet(Cab.brakes.driverValve->GetPos(bh_RP));
 	Cab.DecLocalBrakeLevel(LocalBrakePosNo);
 	Cab.DecManualBrakeLevel(ManualBrakePosNo);
 	Cab.SpringBrakeActivate(false);
@@ -248,10 +248,10 @@ void drive_cycle(driven Driven, track const &Track, trace &Trace) {
 	drive(Driven, Track, 10.0);
 
 	Trace.mark("brake");
-	cab.BrakeLevelSet(cab.Handle->GetPos(bh_FB));
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
 	drive(Driven, Track, 60.0);
 	Trace.mark("release");
-	cab.BrakeLevelSet(cab.Handle->GetPos(bh_RP));
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_RP));
 	drive(Driven, Track, 20.0);
 }
 

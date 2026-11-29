@@ -622,7 +622,7 @@ void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 	if (brake.blending)
 	{
 		// the train brake of the locomotive lets off by the share of the dynamic brake's force (LSt, EStED)
-		Hamulec->SetED(brake.max_force > 0.0 ? brake.force / brake.max_force : 0.0);
+		brakes.distributor->SetED(brake.max_force > 0.0 ? brake.force / brake.max_force : 0.0);
 	}
 }
 

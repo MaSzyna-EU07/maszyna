@@ -302,7 +302,7 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
 void TDynamicObject::updateDriver( double const dt1 )
 {
     if( Mechanik->primary() ) {
-        physics->EqvtPipePress = GetEPP(); // srednie cisnienie w PG
+        physics->brakes.equivalentPipePressure = GetEPP(); // srednie cisnienie w PG
     }
     if (Mechanik->primary() &&
         (physics->EngineType == TEngineType::DieselEngine ||
@@ -385,7 +385,7 @@ void TDynamicObject::setInductionControl( InductionBrakeState &state, double con
         state.eimic = -1.0;
     physics->SendCtrlToNext(VehicleCommand::integratedController, std::max(0., state.eimic), physics->CabActive);
     state.LBR = std::max(-state.eimic, 0.);
-    state.eim_lb = Mechanik->AIControllFlag || !physics->LocHandleTimeTraxx ? 0 : physics->eim_localbrake;
+    state.eim_lb = Mechanik->AIControllFlag || !physics->brakes.independentTraxx ? 0 : physics->eim_localbrake;
 }
 
 // steps 1-2 of the blending: the masses and the most braking forces, pneumatic and ED, summed over the consist
@@ -406,18 +406,18 @@ void TDynamicObject::sumConsistBrakeForces( InductionBrakeState &state )
     {
         ++state.np;
         state.masamax +=
-            p->physics->MBPM
-            + ( p->physics->MBPM > 1.0 ?
+            p->physics->brakes.maxPressureMass
+            + ( p->physics->brakes.maxPressureMass > 1.0 ?
                 0.0 :
                 p->physics->Mass )
             + p->physics->Mred;
-        auto const Nmax = ((p->physics->P2FTrans * p->physics->MaxBrakePress[0] -
-                       p->physics->BrakeCylSpring) *
-                          p->physics->BrakeCylMult[0] -
-                      p->physics->BrakeSlckAdj) *
-                     p->physics->BrakeCylNo * p->physics->BrakeRigEff;
-        state.FmaxPN += Nmax * p->physics->Hamulec->GetFC(
-                      Nmax / (p->physics->NAxles * p->physics->NBpA),
+        auto const Nmax = ((p->physics->brakes.pressureToForce * p->physics->brakes.maxCylinderPressure[0] -
+                       p->physics->brakes.cylinders.springForce) *
+                          p->physics->brakes.cylinders.leverRatio[0] -
+                      p->physics->brakes.cylinders.slackAdjusterForce) *
+                     p->physics->brakes.cylinders.count * p->physics->brakes.cylinders.riggingEfficiency;
+        state.FmaxPN += Nmax * p->physics->brakes.distributor->GetFC(
+                      Nmax / (p->physics->NAxles * p->physics->brakes.blocksPerAxle),
                       p->physics->brakes.blending.referenceSpeed) *
                   1000; // sila hamowania pn
         state.FmaxED += p->physics->Mains && p->physics->DirActive != 0 && p->physics->inductionMotor.inverterRatio == 1.0 &&
@@ -441,9 +441,9 @@ void TDynamicObject::sumConsistBrakeForces( InductionBrakeState &state )
 void TDynamicObject::computeBrakeDeceleration( InductionBrakeState &state )
 {
     double RapidMult = 1.0;
-    if ((physics->BrakeDelays & bdelay_P + bdelay_R) == bdelay_P + bdelay_R
-        && physics->BrakeDelayFlag & bdelay_P)
-        RapidMult = physics->RapidMult;
+    if ((physics->brakes.availableDelays & bdelay_P + bdelay_R) == bdelay_P + bdelay_R
+        && physics->brakes.delaySetting & bdelay_P)
+        RapidMult = physics->brakes.rapidRatio;
 
     state.amax = RapidMult * std::min(state.FmaxPN / state.masamax, physics->brakes.blending.maxDeceleration);
 
@@ -461,7 +461,7 @@ void TDynamicObject::updateShuntMode( InductionBrakeState &state )
          || physics->Doors.instances[ VehicleSide::right ].open_permit ) );
     state.doorisopen &= !(physics->brakes.spring.releasesParkingWithDoorOpen && physics->brakes.spring.isActive);
 
-    if (physics->Vel < 0.5 && (state.eimic < 0 || state.doorisopen || physics->Hamulec->GetEDBCP()))
+    if (physics->Vel < 0.5 && (state.eimic < 0 || state.doorisopen || physics->brakes.distributor->GetEDBCP()))
     {
         physics->ShuntMode = true;
     }
@@ -473,7 +473,7 @@ void TDynamicObject::updateShuntMode( InductionBrakeState &state )
     if( physics->Vel > 1 && false == state.doorisopen )
     {
         physics->ShuntMode = false;
-        physics->ShuntModeAllow = physics->BrakePress > 0.2 &&
+        physics->ShuntModeAllow = physics->brakes.cylinderPressure > 0.2 &&
                                           state.LBR < 0.01;
     }
 }
@@ -481,9 +481,9 @@ void TDynamicObject::updateShuntMode( InductionBrakeState &state )
 void TDynamicObject::computeBrakeDemand( InductionBrakeState &state, double const dt1 )
 {
     state.Fzad = state.amax * state.LBR * state.masa;
-    if ((physics->BrakeCtrlPos == physics->Handle->GetPos(bh_EB)
+    if ((physics->brakes.handlePosition == physics->brakes.driverValve->GetPos(bh_EB)
         && physics->inductionMotor.braking.cylinderPressureGain < 0.001) ||
-        physics->EmergencyValveFlow > 0)
+        physics->brakes.emergencyValve.flow > 0)
         state.Fzad = state.amax * state.masa; //pętla bezpieczeństwa - pełne służbowe
     if (physics->ScndS &&
         physics->Vel > physics->inductionMotor.braking.fullSpeed && state.FmaxED > 0)
@@ -525,8 +525,8 @@ void TDynamicObject::computeElectrodynamicDemand( InductionBrakeState &state, do
 {
     state.FzadED = 0.0;
     if( state.LBR > physics->brakes.blending.minEdDemand
-     && ( physics->BrakeHandle == TBrakeHandle::MHZ_EN57 ?
-            (physics->BrakeOpModeFlag & bom_MED) != 0 :
+     && ( physics->brakes.driverValveType == TBrakeHandle::MHZ_EN57 ?
+            (physics->brakes.operatingMode & bom_MED) != 0 :
             physics->EpFuse ) ) {
         state.FzadED = std::min( state.Fzad, state.FmaxED );
     }
@@ -553,7 +553,7 @@ void TDynamicObject::computeElectrodynamicDemand( InductionBrakeState &state, do
             physics->brakes.blending.edDelayTimer = state.FrED > 0 ? -physics->brakes.blending.edNextDelay : -physics->brakes.blending.edFirstDelay;
         }
     }
-    if (physics->BrakeCtrlPos == physics->Handle->GetPos(bh_EB)
+    if (physics->brakes.handlePosition == physics->brakes.driverValve->GetPos(bh_EB)
         && physics->inductionMotor.braking.cylinderPressureGain < 0.001)
         state.FzadED = 0; //pętla bezpieczeństwa - bez ED
     state.FzadPN = state.Fzad - state.FrED * physics->brakes.blending.edForceFactor;
@@ -584,14 +584,14 @@ void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double c
     for (TDynamicObject *p = GetFirstDynamic(physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
         p = state.kier == true ? p->Next(Coupling::control) : p->Prev(Coupling::control) )
     {
-        auto const Nmax = ((p->physics->P2FTrans * p->physics->MaxBrakePress[0] -
-                       p->physics->BrakeCylSpring) *
-                          p->physics->BrakeCylMult[0] -
-                      p->physics->BrakeSlckAdj) *
-                     p->physics->BrakeCylNo * p->physics->BrakeRigEff;
+        auto const Nmax = ((p->physics->brakes.pressureToForce * p->physics->brakes.maxCylinderPressure[0] -
+                       p->physics->brakes.cylinders.springForce) *
+                          p->physics->brakes.cylinders.leverRatio[0] -
+                      p->physics->brakes.cylinders.slackAdjusterForce) *
+                     p->physics->brakes.cylinders.count * p->physics->brakes.cylinders.riggingEfficiency;
         FmaxEP[i] = Nmax *
-                    p->physics->Hamulec->GetFC(
-                        Nmax / (p->physics->NAxles * p->physics->NBpA),
+                    p->physics->brakes.distributor->GetFC(
+                        Nmax / (p->physics->NAxles * p->physics->brakes.blocksPerAxle),
                         p->physics->brakes.blending.referenceSpeed) *
                     1000; // sila hamowania pn
 
@@ -647,11 +647,11 @@ void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double c
     for (TDynamicObject *p = GetFirstDynamic(physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
          true == state.kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
     {
-        float Nmax = ((p->physics->P2FTrans * p->physics->MaxBrakePress[0] -
-                       p->physics->BrakeCylSpring) *
-                          p->physics->BrakeCylMult[0] -
-                      p->physics->BrakeSlckAdj) *
-                     p->physics->BrakeCylNo * p->physics->BrakeRigEff;
+        float Nmax = ((p->physics->brakes.pressureToForce * p->physics->brakes.maxCylinderPressure[0] -
+                       p->physics->brakes.cylinders.springForce) *
+                          p->physics->brakes.cylinders.leverRatio[0] -
+                      p->physics->brakes.cylinders.slackAdjusterForce) *
+                     p->physics->brakes.cylinders.count * p->physics->brakes.cylinders.riggingEfficiency;
         if (state.FrED > 0.1)
             p->physics->brakes.blending.epCorrectionTimer = 0;
         else
@@ -659,27 +659,27 @@ void TDynamicObject::distributeBrakeForces( InductionBrakeState &state, double c
         bool EPVC = p->physics->brakes.blending.epCorrection && (p->physics->brakes.blending.epCorrectionTime < 0 || p->physics->brakes.blending.epCorrectionTimer < p->physics->brakes.blending.epCorrectionTime);
         float VelC = EPVC ? safe_clamp(p->physics->Vel, p->physics->brakes.blending.minSpeed, p->physics->brakes.blending.maxSpeed) : p->physics->brakes.blending.referenceSpeed;//korekcja EP po prędkości
         float FmaxPoj = Nmax *
-            p->physics->Hamulec->GetFC(
-                Nmax / (p->physics->NAxles * p->physics->NBpA), VelC) *
+            p->physics->brakes.distributor->GetFC(
+                Nmax / (p->physics->NAxles * p->physics->brakes.blocksPerAxle), VelC) *
             1000; // sila hamowania pn
-        p->physics->LocalBrakePosAEIM = FzEP[i] / FmaxPoj;
-        if (p->physics->LocalBrakePosAEIM>0.009)
-            if (p->physics->P2FTrans * p->physics->BrakeCylMult[0] *
-                p->physics->MaxBrakePress[0] != 0)
+        p->physics->brakes.independentPositionEim = FzEP[i] / FmaxPoj;
+        if (p->physics->brakes.independentPositionEim>0.009)
+            if (p->physics->brakes.pressureToForce * p->physics->brakes.cylinders.leverRatio[0] *
+                p->physics->brakes.maxCylinderPressure[0] != 0)
             {
-                float x = (p->physics->BrakeSlckAdj / p->physics->BrakeCylMult[0] +
-                    p->physics->BrakeCylSpring) / (p->physics->P2FTrans *
-                        p->physics->MaxBrakePress[0]);
-                p->physics->LocalBrakePosAEIM = x + (1 - x) * p->physics->LocalBrakePosAEIM;
+                float x = (p->physics->brakes.cylinders.slackAdjusterForce / p->physics->brakes.cylinders.leverRatio[0] +
+                    p->physics->brakes.cylinders.springForce) / (p->physics->brakes.pressureToForce *
+                        p->physics->brakes.maxCylinderPressure[0]);
+                p->physics->brakes.independentPositionEim = x + (1 - x) * p->physics->brakes.independentPositionEim;
             }
             else
-                p->physics->LocalBrakePosAEIM = p->physics->LocalBrakePosAEIM;
+                p->physics->brakes.independentPositionEim = p->physics->brakes.independentPositionEim;
         else
-            p->physics->LocalBrakePosAEIM = 0;
-        if (p->physics->LocHandleTimeTraxx)
+            p->physics->brakes.independentPositionEim = 0;
+        if (p->physics->brakes.independentTraxx)
         {
             p->physics->eim_localbrake = state.eim_lb;
-            p->physics->LocalBrakePosAEIM = std::max(p->physics->LocalBrakePosAEIM, state.eim_lb);
+            p->physics->brakes.independentPositionEim = std::max(p->physics->brakes.independentPositionEim, state.eim_lb);
         }
         ++i;
     }
@@ -704,7 +704,7 @@ void TDynamicObject::recordMedState( InductionBrakeState const &state, double co
         for (TDynamicObject *p = GetFirstDynamic(physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control); p;
             true == state.kier ? p = p->Next(Coupling::control) : p = p->Prev(Coupling::control))
         {
-            MEDLogFile << "\t" << p->physics->BrakePress;
+            MEDLogFile << "\t" << p->physics->brakes.cylinderPressure;
         }
         MEDLogFile << "\n";
         if (floor(MEDLogTime + dt1) > floor(MEDLogTime))

@@ -286,7 +286,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.fPar[11] = Vehicle->physics->DistCounter; // przejechana odległość w km
     r.fPar[12] = Vehicle->physics->brakePipe.pressure; // ciśnienie w PG
     r.fPar[13] = Vehicle->physics->mainPipe.pressure; // ciśnienie w PZ
-    r.fPar[14] = Vehicle->physics->BrakePress; // ciśnienie w CH
+    r.fPar[14] = Vehicle->physics->brakes.cylinderPressure; // ciśnienie w CH
     r.fPar[15] = Vehicle->physics->air.mainReservoirPressure; // ciśnienie w ZG
     r.fPar[16] = Vehicle->physics->Itot; // Prąd całkowity
     r.iPar[17] = Vehicle->physics->MainCtrlPos; // Pozycja NJ

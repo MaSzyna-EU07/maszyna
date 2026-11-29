@@ -446,9 +446,9 @@ brake_response_horizon( physics::Vehicle const *Vehicle, TBrakeSystem const Brak
     auto horizon { ( 1.0 - Brakea0 ) * 30.0 / 3.6 };
     if( Brakesystem == TBrakeSystem::Pneumatic ) {
         // BrakeDelay holds the release and the application time in G, then the same two in P
-        auto const delays { Vehicle->BrakeDelayFlag > bdelay_G ? 0 : 2 };
+        auto const delays { Vehicle->brakes.delaySetting > bdelay_G ? 0 : 2 };
         auto const isrelease { Acceleration < 0.0 };
-        horizon = std::max( horizon, 0.5 * Vehicle->BrakeDelay[ delays + ( isrelease ? 0 : 1 ) ] );
+        horizon = std::max( horizon, 0.5 * Vehicle->brakes.delays[ delays + ( isrelease ? 0 : 1 ) ] );
     }
     return horizon;
 }
@@ -506,8 +506,8 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
         braking_curve::brake_acting(
             BrakeCtrlPosition,
             // IncLocalBrakeLevel() moves the independent brake handle on a vehicle without one too
-            ( occupied->LocalBrake == TLocalBrake::PneumaticBrake || occupied->LocalBrake == TLocalBrake::HydraulicBrake ) ?
-                occupied->LocalBrakePosA :
+            ( occupied->brakes.localKind == TLocalBrake::PneumaticBrake || occupied->brakes.localKind == TLocalBrake::HydraulicBrake ) ?
+                occupied->brakes.independentPosition :
                 0.0 ),
         brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ),
         brake_response_horizon( occupied, BrakeSystem, 1.0, fillbrakea0 ) };
@@ -821,7 +821,7 @@ TController::adjust_desired_speed_for_braking_test() {
     if( ( DynamicBrakeTest == 0 )
      && ( false == timetable::makes_brake_test( TrainParams.run_flags() ) ) ) { return; } // the timetable says there's none (eu07/maszyna#95)
     if( false == is_train() ) { return; } // not applicable
-    if( occupied->BrakeHandle == TBrakeHandle::FVel6 ) { return; } // leads to bugs in DecBrake, disable for now
+    if( occupied->brakes.driverValveType == TBrakeHandle::FVel6 ) { return; } // leads to bugs in DecBrake, disable for now
     if( false == OrderCurrentGet().HasAll(DriverOrder::obeyTrain) ) { return; } // not applicable
     if( false == AIControllFlag ) { return; } // TBD: add notification about braking test and enable it for human driver as well?
 

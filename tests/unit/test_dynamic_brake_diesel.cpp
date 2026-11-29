@@ -117,7 +117,7 @@ TEST_CASE("diesel-electric dynamic brake: the BR285's controller") {
 	CHECK(-locomotive.Ft == doctest::Approx(br285_limit(locomotive)).epsilon(0.01));
 	CHECK(locomotive.Im > 0.0);
 	CHECK(locomotive.EngineVoltage == doctest::Approx(0.0));
-	CHECK(locomotive.BrakePress < 0.1);
+	CHECK(locomotive.brakes.cylinderPressure < 0.1);
 
 	scenario.act("EB- to half");
 	controller_to(locomotive, 2);
@@ -223,12 +223,12 @@ TEST_CASE("diesel-electric dynamic brake: blended with the locomotive's air brak
 		scenario.notch_back(0);
 		scenario.act("dynamic and train brake");
 		locomotive.DynamicBrakeLevelSet(1.0);
-		locomotive.BrakeLevelSet(locomotive.Handle->GetPos(bh_FB));
+		locomotive.BrakeLevelSet(locomotive.brakes.driverValve->GetPos(bh_FB));
 		scenario.wait(6.0);
 		REQUIRE(locomotive.Vel > 15.0);
 		CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(1.0));
 		CHECK(locomotive.brakePipe.pressure < 4.6);
-		CHECK((locomotive.BrakePress < 0.2) == blending);
+		CHECK((locomotive.brakes.cylinderPressure < 0.2) == blending);
 		scenario.check();
 	}
 }
@@ -252,7 +252,7 @@ TEST_CASE("diesel-electric dynamic brake: without a fade it brings the vehicle t
 	for (int i = 0; i < 120 && locomotive.V != 0.0; ++i) {
 		scenario.wait(1.0);
 	}
-	CHECK(locomotive.BrakePress < 0.1);
+	CHECK(locomotive.brakes.cylinderPressure < 0.1);
 	// at rest, and staying there: no speed either way, no force
 	for (int i = 0; i < 5; ++i) {
 		scenario.wait(1.0);

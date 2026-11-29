@@ -190,7 +190,7 @@ void ui::vehicleparams_panel::render_contents()
 
 		for (auto const &delay : delays)
 		{
-			if ((physics.BrakeDelayFlag & delay.first) == delay.first)
+			if ((physics.brakes.delaySetting & delay.first) == delay.first)
 			{
 				brakedelay += delay.second;
 			}
@@ -201,13 +201,13 @@ void ui::vehicleparams_panel::render_contents()
 	              STR_C("Brakes:\n train: %.2f, independent: %.2f, mode: %d, delay: %s, load flag: %d\nBrake cylinder pressures:\n train: %.2f, independent: %.2f, status: 0x%.2x\nPipe pressures:\n "
 	                    "brake: %.2f (hat: %.2f), main: %.2f, control: %.2f\nTank pressures:\n auxiliary: %.2f, main: %.2f, control: %.2f"),
 	              // brakes
-	              physics.fBrakeCtrlPos, physics.LocalBrakePosA, physics.BrakeOpModeFlag, brakedelay.c_str(), physics.LoadFlag,
+	              physics.brakes.handlePositionSmooth, physics.brakes.independentPosition, physics.brakes.operatingMode, brakedelay.c_str(), physics.brakes.loadSetting,
 	              // cylinders
-	              physics.BrakePress, physics.LocBrakePress, physics.Hamulec->GetBrakeStatus(),
+	              physics.brakes.cylinderPressure, physics.brakes.independentCylinderPressure, physics.brakes.distributor->GetBrakeStatus(),
 	              // pipes
-	              physics.brakePipe.pressure, physics.BrakeCtrlPos2, physics.mainPipe.pressure, physics.CntrlPipePress,
+	              physics.brakePipe.pressure, physics.brakes.handleCapPosition, physics.mainPipe.pressure, physics.brakes.controlReservoirPressure,
 	              // tanks
-	              physics.Hamulec->GetBRP(), physics.air.mainReservoirPressure, physics.Hamulec->GetCRP());
+	              physics.brakes.distributor->GetBRP(), physics.air.mainReservoirPressure, physics.brakes.distributor->GetCRP());
 
 	ImGui::TextUnformatted(buffer.data());
 

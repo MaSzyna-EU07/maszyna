@@ -25,7 +25,7 @@ vehicle ready(std::string_view const Interlock) {
 	locomotive->Mains = true;
 	locomotive->DirActive = 1;
 	locomotive->brakePipe.pressure = 5.0;
-	locomotive->BrakePress = 0.0;
+	locomotive->brakes.cylinderPressure = 0.0;
 	return locomotive;
 }
 
@@ -133,7 +133,7 @@ bool close_line_contactors(test::driven const &Driven) {
 // the brakes released and the cylinders empty enough for the pressure switch to let the vehicle start
 void release(test::driven const &Driven) {
 	test::release_brakes(Driven.cab);
-	for (int i = 0; i < 90 && (Driven.controlling.BrakePress > 0.1 || Driven.controlling.brakePipe.pressure < 4.8); ++i) {
+	for (int i = 0; i < 90 && (Driven.controlling.brakes.cylinderPressure > 0.1 || Driven.controlling.brakePipe.pressure < 4.8); ++i) {
 		test::drive(Driven, line, 1.0);
 	}
 }
@@ -183,7 +183,7 @@ TEST_CASE("line contactors interlock: with blowers starting with the speed the v
 	while (physics.DecMainCtrl(1)) {
 		// down to zero
 	}
-	driven.cab.BrakeLevelSet(driven.cab.Handle->GetPos(bh_FB));
+	driven.cab.BrakeLevelSet(driven.cab.brakes.driverValve->GetPos(bh_FB));
 	for (int i = 0; i < 120 && std::abs(eu07.speed()) > 0.1; ++i) {
 		test::drive(driven, line, 1.0);
 	}

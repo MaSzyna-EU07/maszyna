@@ -33,9 +33,9 @@ void notch_down(scenario &Scenario) {
 
 void brake_to_stop(scenario &Scenario, double Seconds = 60.0) {
 	Scenario.act("brake to stop");
-	Scenario.cab().BrakeLevelSet(Scenario.cab().Handle->GetPos(bh_FB));
+	Scenario.cab().BrakeLevelSet(Scenario.cab().brakes.driverValve->GetPos(bh_FB));
 	Scenario.wait(Seconds);
-	Scenario.cab().BrakeLevelSet(Scenario.cab().Handle->GetPos(bh_RP));
+	Scenario.cab().BrakeLevelSet(Scenario.cab().brakes.driverValve->GetPos(bh_RP));
 	Scenario.wait(20.0);
 }
 
@@ -43,7 +43,7 @@ void brake_to_stop(scenario &Scenario, double Seconds = 60.0) {
 void recharge(scenario &Scenario) {
 	auto &cab{Scenario.cab()};
 	Scenario.act("releaser held, the pipe charged");
-	cab.BrakeLevelSet(cab.Handle->GetPos(bh_RP));
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_RP));
 	cab.BrakeReleaser(1);
 	Scenario.wait(30.0);
 	cab.BrakeReleaser(0);
@@ -62,7 +62,7 @@ bool stopped(scenario &Scenario) {
 // the brake cylinders of every vehicle of the train under the pressure given
 bool released(scenario &Scenario, double Pressure = 0.1) {
 	for (std::size_t i = 0; i < Scenario.train().size(); ++i) {
-		if (Scenario.vehicle(i).BrakePress > Pressure) {
+		if (Scenario.vehicle(i).brakes.cylinderPressure > Pressure) {
 			return false;
 		}
 	}
@@ -302,7 +302,7 @@ TEST_CASE("controls: emergency stops by the alarm chain and the radio-stop") {
 	// the pipe emptied, the whole train braked to a stop
 	CHECK(stopped(scenario));
 	CHECK(cab.brakePipe.pressure < 0.5);
-	CHECK(scenario.vehicle(2).BrakePress > 1.0);
+	CHECK(scenario.vehicle(2).brakes.cylinderPressure > 1.0);
 	scenario.act("alarm chain reset");
 	scenario.vehicle(1).AlarmChainSwitch(false);
 	scenario.wait(10.0);
@@ -337,29 +337,29 @@ TEST_CASE("controls: releasers and the universal brake buttons") {
 	auto &cab{scenario.cab()};
 	auto &wagon{scenario.vehicle(2)};
 	scenario.act("service brake");
-	cab.BrakeLevelSet(cab.Handle->GetPos(bh_FB));
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
 	scenario.wait(20.0);
-	CHECK(cab.BrakePress > 1.0);
-	CHECK(wagon.BrakePress > 1.0);
-	cab.BrakeLevelSet(cab.Handle->GetPos(bh_NP));
+	CHECK(cab.brakes.cylinderPressure > 1.0);
+	CHECK(wagon.brakes.cylinderPressure > 1.0);
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_NP));
 	auto &coach{scenario.vehicle(1)};
 	// the releaser of the cab is passed along the whole train, a wagon's works on the wagon alone
-	auto const coachbraked{coach.BrakePress};
-	auto wagonbraked{wagon.BrakePress};
+	auto const coachbraked{coach.brakes.cylinderPressure};
+	auto wagonbraked{wagon.brakes.cylinderPressure};
 	scenario.act("releaser of the locomotive");
 	cab.BrakeReleaser(1);
 	scenario.wait(10.0);
 	cab.BrakeReleaser(0);
-	CHECK(cab.BrakePress < 0.5);
-	CHECK(coach.BrakePress < coachbraked - 1.0);
-	CHECK(wagon.BrakePress < wagonbraked - 0.5);
+	CHECK(cab.brakes.cylinderPressure < 0.5);
+	CHECK(coach.brakes.cylinderPressure < coachbraked - 1.0);
+	CHECK(wagon.brakes.cylinderPressure < wagonbraked - 0.5);
 	CHECK(cab.brakePipe.pressure < 4.0); // the pipe stays where the service application left it
-	wagonbraked = wagon.BrakePress;
+	wagonbraked = wagon.brakes.cylinderPressure;
 	scenario.act("releaser of the wagon");
 	wagon.BrakeReleaser(1);
 	scenario.wait(10.0);
 	wagon.BrakeReleaser(0);
-	CHECK(wagon.BrakePress < wagonbraked - 0.5);
+	CHECK(wagon.brakes.cylinderPressure < wagonbraked - 0.5);
 	for (int button = 0; button < 3; ++button) {
 		scenario.act(std::format("universal button {}", button));
 		cab.UniversalBrakeButton(button, 1);
@@ -368,7 +368,7 @@ TEST_CASE("controls: releasers and the universal brake buttons") {
 		scenario.wait(5.0);
 	}
 	scenario.act("running");
-	cab.BrakeLevelSet(cab.Handle->GetPos(bh_RP));
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_RP));
 	scenario.wait(60.0);
 	CHECK(cab.brakePipe.pressure > 4.8);
 	CHECK(released(scenario));
@@ -395,7 +395,7 @@ TEST_CASE("controls: the ep brake of electric units") {
 		for (std::size_t i = 0; i < positions.size(); ++i) {
 			CAPTURE(positions[i]);
 			scenario.act(std::format("handle {}", positions[i]));
-			cab.BrakeLevelSet(cab.Handle->GetPos(positions[i]));
+			cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(positions[i]));
 			scenario.wait(15.0);
 			if (i == 2) {
 				CHECK(released(scenario));
@@ -404,8 +404,8 @@ TEST_CASE("controls: the ep brake of electric units") {
 				// the ep brake works the cylinders of every car by wire, the pipe stays charged (by the first
 				// application the EW58's pipe is still charging after the start-up)
 				CHECK(cab.brakePipe.pressure > 4.8);
-				CHECK(cab.BrakePress > 1.0);
-				CHECK(last.BrakePress > 1.0);
+				CHECK(cab.brakes.cylinderPressure > 1.0);
+				CHECK(last.brakes.cylinderPressure > 1.0);
 			}
 		}
 		// the EW58 releases at the running position, the ED72 holds the ep application there, and with the ep
@@ -437,7 +437,7 @@ TEST_CASE("controls: the electrodynamic brake of locomotives having one") {
 		cab.DynamicBrakeSwitch(true);
 		scenario.wait(5.0);
 		scenario.act("brake");
-		cab.BrakeLevelSet(cab.Handle->GetPos(bh_FB));
+		cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
 		scenario.wait(40.0);
 		CHECK(cab.Vel < speed);
 		scenario.act("dynamic brake off");
@@ -554,20 +554,20 @@ TEST_CASE("controls: the automatic electrodynamic brake of the EP09, in service 
 		auto &ep09{scenario.cab()};
 		REQUIRE(ep09.Power110vIsAvailable);
 		scenario.act(std::string{"brake "} + name);
-		ep09.BrakeLevelSet(ep09.Handle->GetPos(bh_MB) + steps);
+		ep09.BrakeLevelSet(ep09.brakes.driverValve->GetPos(bh_MB) + steps);
 		scenario.wait(10.0);
 		CHECK(ep09.DynamicBrakeFlag);
 		CHECK(ep09.Im < -100.0);
-		CHECK(ep09.BrakePress < 0.25 * ep09.Hamulec->GetEDBCP());
+		CHECK(ep09.brakes.cylinderPressure < 0.25 * ep09.brakes.distributor->GetEDBCP());
 		scenario.wait(110.0);
 		// stopped, held by the air alone. the flag of the electrodynamic brake stays on while the cylinders hold
 		// less than 2.1 bar, though the motors give nothing; a stronger application drops it before the stop
 		CHECK(ep09.Vel == doctest::Approx(0.0));
 		CHECK(ep09.Im == doctest::Approx(0.0));
-		CHECK(ep09.DynamicBrakeFlag == (ep09.BrakePress <= 2.1));
-		CHECK(ep09.BrakePress == doctest::Approx(ep09.Hamulec->GetEDBCP()).epsilon(0.05));
+		CHECK(ep09.DynamicBrakeFlag == (ep09.brakes.cylinderPressure <= 2.1));
+		CHECK(ep09.brakes.cylinderPressure == doctest::Approx(ep09.brakes.distributor->GetEDBCP()).epsilon(0.05));
 		scenario.act("release");
-		ep09.BrakeLevelSet(ep09.Handle->GetPos(bh_RP));
+		ep09.BrakeLevelSet(ep09.brakes.driverValve->GetPos(bh_RP));
 		scenario.wait(30.0);
 		scenario.check();
 	}
@@ -600,17 +600,17 @@ TEST_CASE("controls: the automatic electrodynamic brake under ep and service bra
 			cab.BrakeLevelSet(Position);
 			scenario.wait(Seconds);
 		}};
-		brake("ep brake", cab.Handle->GetPos(bh_EPB), 15.0);
+		brake("ep brake", cab.brakes.driverValve->GetPos(bh_EPB), 15.0);
 		CHECK(cab.DynamicBrakeFlag == epelectric);
 		CHECK((cab.Im < -100.0) == epelectric);
-		brake("ep hold", cab.Handle->GetPos(bh_EPN), 5.0);
-		brake("first step", cab.Handle->GetPos(bh_MB), 20.0);
-		brake("deeper", cab.Handle->GetPos(bh_MB) + 1.0, 15.0);
+		brake("ep hold", cab.brakes.driverValve->GetPos(bh_EPN), 5.0);
+		brake("first step", cab.brakes.driverValve->GetPos(bh_MB), 20.0);
+		brake("deeper", cab.brakes.driverValve->GetPos(bh_MB) + 1.0, 15.0);
 		// the pipe alone doesn't bring the EW58's motors in
 		CHECK((cab.Im < -50.0) != epelectric);
-		brake("release", cab.Handle->GetPos(bh_RP), 20.0);
-		brake("full service", cab.Handle->GetPos(bh_FB), 40.0);
-		brake("release", cab.Handle->GetPos(bh_RP), 20.0);
+		brake("release", cab.brakes.driverValve->GetPos(bh_RP), 20.0);
+		brake("full service", cab.brakes.driverValve->GetPos(bh_FB), 40.0);
+		brake("release", cab.brakes.driverValve->GetPos(bh_RP), 20.0);
 		scenario.check();
 	}
 }

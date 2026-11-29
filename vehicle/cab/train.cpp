@@ -214,30 +214,30 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("scndctrl_pos", controlled->ScndCtrlPos);
 	dict->insert("dynamicbrake_pos", controlled->DynamicBrakeCtrlPos);
 	dict->insert("scnd_ctrl_actual_pos", controlled->ScndCtrlActualPos);
-	dict->insert("brakectrl_pos", controlled->fBrakeCtrlPos);
-	dict->insert("localbrake_pos", controlled->LocalBrakePosA);
+	dict->insert("brakectrl_pos", controlled->brakes.handlePositionSmooth);
+	dict->insert("localbrake_pos", controlled->brakes.independentPosition);
 	dict->insert("new_speed", occupied->NewSpeed);
 	dict->insert("speedctrl", occupied->SpeedCtrlValue);
 	dict->insert("speedctrlpower", occupied->SpeedCtrlUnit.DesiredPower);
 	dict->insert("speedctrlactive", occupied->SpeedCtrlUnit.IsActive);
 	dict->insert("speedctrlstandby", occupied->SpeedCtrlUnit.Standby);
 	// brakes
-	dict->insert("manual_brake", occupied->ManualBrakePos > 0);
-	bool const bEP = controlled->LocHandle->GetCP() > 0.2 || fEIMParams[0][5] > 0.01;
+	dict->insert("manual_brake", occupied->brakes.handBrakePosition > 0);
+	bool const bEP = controlled->brakes.independentValve->GetCP() > 0.2 || fEIMParams[0][5] > 0.01;
 	dict->insert("dir_brake", bEP);
 	bool bPN{false};
-	auto const &brakevalve{*occupied->Hamulec};
+	auto const &brakevalve{*occupied->brakes.distributor};
 	if (auto const &brakevalvetype{typeid(brakevalve)}; brakevalvetype == typeid(TLSt) || brakevalvetype == typeid(TEStED))
 	{
 
-		TBrake *temp_ham = occupied->Hamulec.get();
+		TBrake *temp_ham = occupied->brakes.distributor.get();
 		bPN = static_cast<TLSt *>(temp_ham)->GetEDBCP() > 0.2;
 	}
 	dict->insert("indir_brake", bPN);
-	dict->insert("emergency_brake", occupied->AlarmChainFlag);
-	dict->insert("brake_delay_flag", occupied->BrakeDelayFlag);
-	dict->insert("brake_op_mode_flag", occupied->BrakeOpModeFlag);
-	dict->insert("pipelock", occupied->LockPipe);
+	dict->insert("emergency_brake", occupied->brakes.alarmChain);
+	dict->insert("brake_delay_flag", occupied->brakes.delaySetting);
+	dict->insert("brake_op_mode_flag", occupied->brakes.operatingMode);
+	dict->insert("pipelock", occupied->brakes.pipeLock.locked);
 	// other controls
 	dict->insert("ca", occupied->SecuritySystem.is_vigilance_blinking());
 	dict->insert("shp", occupied->SecuritySystem.is_cabsignal_blinking());
@@ -413,7 +413,7 @@ TTrain::state_t TTrain::get_state() const
 	    fTachoVelocity,
 	    static_cast<float>(occupied->air.mainReservoirPressure),
 	    static_cast<float>(occupied->brakePipe.pressure),
-	    static_cast<float>(occupied->BrakePress),
+	    static_cast<float>(occupied->brakes.cylinderPressure),
 	    static_cast<float>(pantographUnit->PantPress),
 	    fHVoltage,
 	    {fHCurrent[controlled->TrainType == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
@@ -431,7 +431,7 @@ TTrain::state_t TTrain::get_state() const
 	    occupied->Doors.step_enabled,
 	    occupied->Power24vIsAvailable,
 	    0,
-	    occupied->LockPipe,
+	    occupied->brakes.pipeLock.locked,
 	    btLampkaRadioMessage.GetValue(),
 	};
 }
@@ -439,7 +439,7 @@ TTrain::state_t TTrain::get_state() const
 bool TTrain::is_eztoer() const
 {
 
-	return controlled->TrainType == train_type::emu && occupied->BrakeSubsystem == TBrakeSubSystem::ss_ESt && controlled->Power24vIsAvailable == true && controlled->EpFuse == true &&
+	return controlled->TrainType == train_type::emu && occupied->brakes.subsystem == TBrakeSubSystem::ss_ESt && controlled->Power24vIsAvailable == true && controlled->EpFuse == true &&
 	       controlled->DirActive != 0; // od yB
 }
 
@@ -463,16 +463,16 @@ void TTrain::set_master_controller(double const Position)
 void TTrain::set_train_brake(double const Position)
 {
 
-	auto const originalbrakeposition{static_cast<int>(100.0 * occupied->fBrakeCtrlPos)};
+	auto const originalbrakeposition{static_cast<int>(100.0 * occupied->brakes.handlePositionSmooth)};
 	occupied->BrakeLevelSet(Position);
 
-	if (static_cast<int>(100.0 * occupied->fBrakeCtrlPos) == originalbrakeposition)
+	if (static_cast<int>(100.0 * occupied->brakes.handlePositionSmooth) == originalbrakeposition)
 	{
 		return;
 	}
 
 	// sound feedback if the lever movement activates one of the switches
-	if (true == is_eztoer() && false == ((originalbrakeposition / 100 == 0 || originalbrakeposition / 100 >= 5) && (occupied->BrakeCtrlPos == 0 || occupied->BrakeCtrlPos >= 5)) && dsbPneumaticSwitch)
+	if (true == is_eztoer() && false == ((originalbrakeposition / 100 == 0 || originalbrakeposition / 100 >= 5) && (occupied->brakes.handlePosition == 0 || occupied->brakes.handlePosition >= 5)) && dsbPneumaticSwitch)
 	{
 		dsbPneumaticSwitch->play();
 	}
@@ -482,8 +482,8 @@ void TTrain::zero_charging_train_brake()
 {
 	using enum TBrakeHandle;
 
-	if (occupied->BrakeCtrlPos == -1 && DynamicObject->Controller != AIdriver && Global.iFeedbackMode < 3 &&
-	    (occupied->BrakeHandle == FVel6 || occupied->BrakeHandle == MHZ_EN57 || occupied->BrakeHandle == MHZ_K8P))
+	if (occupied->brakes.handlePosition == -1 && DynamicObject->Controller != AIdriver && Global.iFeedbackMode < 3 &&
+	    (occupied->brakes.driverValveType == FVel6 || occupied->brakes.driverValveType == MHZ_EN57 || occupied->brakes.driverValveType == MHZ_K8P))
 	{
 		// Odskakiwanie hamulce EP
 		set_train_brake(0);
@@ -499,15 +499,15 @@ void TTrain::set_train_brake_speed(TDynamicObject *Vehicle, int const Speed)
 	{
 		if (ggBrakeProfileCtrl.SubModel != nullptr)
 		{
-			ggBrakeProfileCtrl.UpdateValue((occupied->BrakeDelayFlag & bdelay_R) != 0 ? 2.0 : static_cast<float>(occupied->BrakeDelayFlag - 1), dsbSwitch);
+			ggBrakeProfileCtrl.UpdateValue((occupied->brakes.delaySetting & bdelay_R) != 0 ? 2.0 : static_cast<float>(occupied->brakes.delaySetting - 1), dsbSwitch);
 		}
 		if (ggBrakeProfileG.SubModel != nullptr)
 		{
-			ggBrakeProfileG.UpdateValue(occupied->BrakeDelayFlag == bdelay_G ? 1.0 : 0.0, dsbSwitch);
+			ggBrakeProfileG.UpdateValue(occupied->brakes.delaySetting == bdelay_G ? 1.0 : 0.0, dsbSwitch);
 		}
 		if (ggBrakeProfileR.SubModel != nullptr)
 		{
-			ggBrakeProfileR.UpdateValue((occupied->BrakeDelayFlag & bdelay_R) != 0 ? 1.0 : 0.0, dsbSwitch);
+			ggBrakeProfileR.UpdateValue((occupied->brakes.delaySetting & bdelay_R) != 0 ? 1.0 : 0.0, dsbSwitch);
 		}
 	}
 }
@@ -665,7 +665,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			// jeśli prowadzi AI, to mu nie robimy dywersji!
 			Occupied()->CabDeactivisation();
 			Occupied()->CabOccupied = 0;
-			Occupied()->BrakeLevelSet(Occupied()->Handle->GetPos(bh_NP)); // rozwala sterowanie hamulcem GF 04-2016
+			Occupied()->BrakeLevelSet(Occupied()->brakes.driverValve->GetPos(bh_NP)); // rozwala sterowanie hamulcem GF 04-2016
 			Occupied()->MainCtrlPos = Occupied()->MainCtrlNoPowerPos();
 			Occupied()->ScndCtrlPos = 0;
 			Dynamic()->MechInside = false;
@@ -677,7 +677,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			if (Dynamic()->Mechanik)
 				Dynamic()->Mechanik->MoveTo(target);
 
-			target_train->Occupied()->LimPipePress = target_train->Occupied()->brakePipe.pressure;
+			target_train->Occupied()->brakes.pipeLimiterPressure = target_train->Occupied()->brakePipe.pressure;
 			target_train->Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
 			target_train->Dynamic()->MechInside = true;
 			if (target_train->Dynamic()->Mechanik)
@@ -723,7 +723,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 
 			Occupied()->CabDeactivisation();
 			Occupied()->CabOccupied = 0;
-			Occupied()->BrakeLevelSet(Occupied()->Handle->GetPos(bh_NP)); // rozwala sterowanie hamulcem GF 04-2016
+			Occupied()->BrakeLevelSet(Occupied()->brakes.driverValve->GetPos(bh_NP)); // rozwala sterowanie hamulcem GF 04-2016
 			Occupied()->MainCtrlPos = Occupied()->MainCtrlNoPowerPos();
 			Occupied()->ScndCtrlPos = 0;
 			Dynamic()->MechInside = false;
@@ -748,7 +748,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 				Dynamic()->Controller = Humandriver;
 			}
 
-			Occupied()->LimPipePress = Occupied()->brakePipe.pressure;
+			Occupied()->brakes.pipeLimiterPressure = Occupied()->brakePipe.pressure;
 			Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
 		}
 		else

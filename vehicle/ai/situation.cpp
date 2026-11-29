@@ -56,7 +56,7 @@ TController::update_timers( double dt ) {
     WaitingTime += dt;
     fBrakeTime -= dt; // wpisana wartość jest zmniejszana do 0, gdy ujemna należy zmienić nastawę hamulca
     fBrakeHeldTime += dt;
-    if( occupied->fBrakeCtrlPos != occupied->Handle->GetPos( bh_FS ) ) {
+    if( occupied->brakes.handlePositionSmooth != occupied->brakes.driverValve->GetPos( bh_FS ) ) {
         // brake charging timeout starts after charging ends
         BrakeChargingCooldown += dt;
     }
@@ -591,7 +591,7 @@ TController::determine_braking_distance() {
      && occupied->CategoryFlag == 1 ) {
         fBrakeDist = velceil *	velceil / 25.92 / -fAccThreshold;
     }
-    if( occupied->BrakeDelayFlag == bdelay_G ) {
+    if( occupied->brakes.delaySetting == bdelay_G ) {
         // dla nastawienia G koniecznie należy wydłużyć drogę na czas reakcji
         fBrakeDist += 2 * velceil;
     }

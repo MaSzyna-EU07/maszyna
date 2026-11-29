@@ -402,8 +402,8 @@ TEST_CASE("coupler physics: a jerk on a coupling with play breaks it, the brake 
 		CHECK_FALSE(pair.coupled());
 		CHECK((coupler_damaged(rear) || coupler_damaged(front)));
 		// both parts of the train brake, their pipe vented through the torn hoses
-		CHECK(rear->AlarmChainFlag);
-		CHECK(front->AlarmChainFlag);
+		CHECK(rear->brakes.alarmChain);
+		CHECK(front->brakes.alarmChain);
 		// the front wagon runs away from the rear one
 		CHECK(front.speed() > rear.speed() + 5.0);
 		CHECK(pair.gap() > 0.3);
@@ -492,12 +492,12 @@ TEST_CASE("couplers: a broken coupler is repaired alone, with the one of the veh
 	CHECK(third->Couplers[VehicleEnd::front].broken);
 	// the second wagon keeps its damage, and its emergency braking, while a coupler of it is broken
 	CHECK(second->DamageFlag.HasAll(VehicleDamage::coupling));
-	CHECK(second->AlarmChainFlag);
+	CHECK(second->brakes.alarmChain);
 
 	CHECK(third->repair_coupler(VehicleEnd::front));
 	CHECK_FALSE(second->Couplers[VehicleEnd::rear].broken);
 	CHECK_FALSE(second->DamageFlag.HasAll(VehicleDamage::coupling));
-	CHECK_FALSE(second->AlarmChainFlag);
+	CHECK_FALSE(second->brakes.alarmChain);
 	// repaired, not coupled: the vehicles are coupled again as usual
 	CHECK(second->Couplers[VehicleEnd::rear].CouplingFlag == Coupling::none);
 	CHECK(second->Attach(VehicleEnd::rear, VehicleEnd::front, &third.physics(), Coupling::coupler, true, false));

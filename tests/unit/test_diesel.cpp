@@ -111,7 +111,7 @@ TEST_CASE("diesel: the 214M railbus's torque converter, gears and retarder") {
 		CHECK(railbus.eimic_real == doctest::Approx(eimic));
 		CHECK((railbus.retarder.fill > 0.99) == retarder);
 		CHECK((railbus.retarder.torque > 1000.0) == retarder);
-		CHECK((railbus.BrakePress > 2.0) == air);
+		CHECK((railbus.brakes.cylinderPressure > 2.0) == air);
 	}
 	scenario.act("position 0");
 	railbus.DecMainCtrl(1);
@@ -161,7 +161,7 @@ TEST_CASE("diesel: the 214M railbus's speed control, up to the speed of a button
 	// the retarder does it at this speed, the air isn't needed
 	CHECK(railbus.eimic_real == doctest::Approx(-1.0));
 	CHECK(railbus.retarder.fill == doctest::Approx(1.0));
-	CHECK(railbus.BrakePress < 0.1);
+	CHECK(railbus.brakes.cylinderPressure < 0.1);
 	CHECK_FALSE(railbus.SpeedCtrlUnit.BrakeInterventionBraking);
 	scenario.wait(60.0);
 	CHECK(railbus.Vel == doctest::Approx(40.0).epsilon(0.05));

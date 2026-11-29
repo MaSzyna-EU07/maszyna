@@ -24,7 +24,7 @@ bool electric(physics::Vehicle const &M) {
 
 double max_brake_press(physics::Vehicle const &M) {
 	auto result{0.0};
-	for (auto const press : M.MaxBrakePress) {
+	for (auto const press : M.brakes.maxCylinderPressure) {
 		result = std::max(result, press);
 	}
 	return result;
@@ -42,21 +42,21 @@ std::vector<invariant> const &invariants() {
 	    {"every value a number",
 	     [](auto const &M, double, auto const *) {
 		     std::initializer_list<double> const values{M.V,          M.AccS,          M.Ft,         M.Fb,         M.Im,          M.Itot,      M.EngineVoltage,
-		                                                M.enrot,      M.brakePipe.pressure,     M.BrakePress, M.LocBrakePress, M.mainPipe.pressure, M.air.mainReservoirPressure, M.BatteryVoltage};
+		                                                M.enrot,      M.brakePipe.pressure,     M.brakes.cylinderPressure, M.brakes.independentCylinderPressure, M.mainPipe.pressure, M.air.mainReservoirPressure, M.BatteryVoltage};
 		     return std::ranges::all_of(values, [](double const Value) { return std::isfinite(Value); });
 	     },
 	     [](auto const &M) {
 		     return values({{"V", M.V}, {"AccS", M.AccS}, {"Ft", M.Ft}, {"Fb", M.Fb}, {"Im", M.Im}, {"Itot", M.Itot}, {"EngineVoltage", M.EngineVoltage},
-		                    {"enrot", M.enrot}, {"PipePress", M.brakePipe.pressure}, {"BrakePress", M.BrakePress}, {"LocBrakePress", M.LocBrakePress},
+		                    {"enrot", M.enrot}, {"PipePress", M.brakePipe.pressure}, {"BrakePress", M.brakes.cylinderPressure}, {"LocBrakePress", M.brakes.independentCylinderPressure},
 		                    {"ScndPipePress", M.mainPipe.pressure}, {"Compressor", M.air.mainReservoirPressure}, {"BatteryVoltage", M.BatteryVoltage}});
 	     }},
 	    {"brake cylinders between empty and the vehicle's highest pressure",
 	     [](auto const &M, double, auto const *) {
 		     // a step overshoots the setting a little: the EU07's LSt fills its cylinders to 4.0 bar of its 3.8
 		     auto const limit{1.1 * max_brake_press(M) + pressure_margin};
-		     return M.BrakePress >= -pressure_margin && M.BrakePress <= limit && M.LocBrakePress >= -pressure_margin && M.LocBrakePress <= limit;
+		     return M.brakes.cylinderPressure >= -pressure_margin && M.brakes.cylinderPressure <= limit && M.brakes.independentCylinderPressure >= -pressure_margin && M.brakes.independentCylinderPressure <= limit;
 	     },
-	     [](auto const &M) { return values({{"BrakePress", M.BrakePress}, {"LocBrakePress", M.LocBrakePress}, {"max(MaxBrakePress)", max_brake_press(M)}}); }},
+	     [](auto const &M) { return values({{"BrakePress", M.brakes.cylinderPressure}, {"LocBrakePress", M.brakes.independentCylinderPressure}, {"max(MaxBrakePress)", max_brake_press(M)}}); }},
 	    {"pipes between empty and the highest governor setting",
 	     [](auto const &M, double, auto const *) {
 		     // all the air comes from the main reservoirs, which the game sets up to 10 bar, some (the Impuls) to 12;
@@ -115,8 +115,8 @@ std::vector<invariant> const &invariants() {
 	     },
 	     [](auto const &M) { return values({{"V", M.V}, {"AccS", M.AccS}}); }},
 	    {"hand brake applied, the wheels braked on the move",
-	     [](auto const &M, double, auto const *) { return false == M.MBrake || M.ManualBrakePos == 0 || std::abs(M.V) < 0.5 || std::abs(M.Fb) > 0.0; },
-	     [](auto const &M) { return values({{"ManualBrakePos", M.ManualBrakePos}, {"V", M.V}, {"Fb", M.Fb}}); }},
+	     [](auto const &M, double, auto const *) { return false == M.brakes.hasHandBrake || M.brakes.handBrakePosition == 0 || std::abs(M.V) < 0.5 || std::abs(M.Fb) > 0.0; },
+	     [](auto const &M) { return values({{"ManualBrakePos", M.brakes.handBrakePosition}, {"V", M.V}, {"Fb", M.Fb}}); }},
 	};
 	return rules;
 }

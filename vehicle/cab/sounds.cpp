@@ -57,14 +57,14 @@ void TTrain::update_sounds(double const Deltatime)
 	if (m_lastlocalbrakepressure != -1.f)
 	{
 		// calculate rate of pressure drop in local brake cylinder, once it's been initialized
-		auto const brakepressuredifference{occupied->LocBrakePress - m_lastlocalbrakepressure};
+		auto const brakepressuredifference{occupied->brakes.independentCylinderPressure - m_lastlocalbrakepressure};
 		m_localbrakepressurechange = static_cast<float>(std::lerp(m_localbrakepressurechange, 10 * (brakepressuredifference / Deltatime), 0.1f));
 	}
-	m_lastlocalbrakepressure = static_cast<float>(occupied->LocBrakePress);
+	m_lastlocalbrakepressure = static_cast<float>(occupied->brakes.independentCylinderPressure);
 	// local brake, release
 	if (rsSBHiss)
 	{
-		if (m_localbrakepressurechange < -0.05f && occupied->LocBrakePress > occupied->BrakePress - 0.05)
+		if (m_localbrakepressurechange < -0.05f && occupied->brakes.independentCylinderPressure > occupied->brakes.cylinderPressure - 0.05)
 		{
 			rsSBHiss->gain(static_cast<float>(std::clamp(rsSBHiss->m_amplitudeoffset + rsSBHiss->m_amplitudefactor * -m_localbrakepressurechange * 0.05, 0.0, 1.5)));
 			rsSBHiss->play(sound_flags::exclusive | sound_flags::looping);
@@ -102,12 +102,12 @@ void TTrain::update_sounds(double const Deltatime)
 
 	// McZapkie-280302 - syczenie
 	// TODO: softer volume reduction than plain abrupt stop, perhaps as reusable wrapper?
-	if (occupied->BrakeHandle == TBrakeHandle::FV4a || occupied->BrakeHandle == TBrakeHandle::FVel6)
+	if (occupied->brakes.driverValveType == TBrakeHandle::FV4a || occupied->brakes.driverValveType == TBrakeHandle::FVel6)
 	{
 		// upuszczanie z PG
 		if (rsHiss)
 		{
-			fPPress = std::lerp(fPPress, static_cast<float>(occupied->Handle->GetSound(s_fv4a_b)), 0.05f);
+			fPPress = std::lerp(fPPress, static_cast<float>(occupied->brakes.driverValve->GetSound(s_fv4a_b)), 0.05f);
 			volume = fPPress > 0 ? rsHiss->m_amplitudefactor * fPPress * 0.25 + rsHiss->m_amplitudeoffset : 0;
 			if (volume * brakevolumescale > 0.05)
 			{
@@ -122,7 +122,7 @@ void TTrain::update_sounds(double const Deltatime)
 		// napelnianie PG
 		if (rsHissU)
 		{
-			fNPress = std::lerp(fNPress, static_cast<float>(occupied->Handle->GetSound(s_fv4a_u)), 0.25f);
+			fNPress = std::lerp(fNPress, static_cast<float>(occupied->brakes.driverValve->GetSound(s_fv4a_u)), 0.25f);
 			volume = fNPress > 0 ? rsHissU->m_amplitudefactor * fNPress + rsHissU->m_amplitudeoffset : 0;
 			if (volume * brakevolumescale > 0.05)
 			{
@@ -137,7 +137,7 @@ void TTrain::update_sounds(double const Deltatime)
 		// upuszczanie przy naglym
 		if (rsHissE)
 		{
-			volume = occupied->Handle->GetSound(s_fv4a_e) * rsHissE->m_amplitudefactor + rsHissE->m_amplitudeoffset;
+			volume = occupied->brakes.driverValve->GetSound(s_fv4a_e) * rsHissE->m_amplitudefactor + rsHissE->m_amplitudeoffset;
 			if (volume * brakevolumescale > 0.05)
 			{
 				rsHissE->gain(static_cast<float>(volume * brakevolumescale));
@@ -151,7 +151,7 @@ void TTrain::update_sounds(double const Deltatime)
 		// upuszczanie sterujacego fala
 		if (rsHissX)
 		{
-			volume = occupied->Handle->GetSound(s_fv4a_x) * rsHissX->m_amplitudefactor + rsHissX->m_amplitudeoffset;
+			volume = occupied->brakes.driverValve->GetSound(s_fv4a_x) * rsHissX->m_amplitudefactor + rsHissX->m_amplitudeoffset;
 			if (volume * brakevolumescale > 0.05)
 			{
 				rsHissX->gain(static_cast<float>(volume * brakevolumescale));
@@ -165,7 +165,7 @@ void TTrain::update_sounds(double const Deltatime)
 		// upuszczanie z czasowego
 		if (rsHissT)
 		{
-			volume = occupied->Handle->GetSound(s_fv4a_t) * rsHissT->m_amplitudefactor + +rsHissT->m_amplitudeoffset;
+			volume = occupied->brakes.driverValve->GetSound(s_fv4a_t) * rsHissT->m_amplitudefactor + +rsHissT->m_amplitudeoffset;
 			if (volume * brakevolumescale > 0.05)
 			{
 				rsHissT->gain(static_cast<float>(volume * brakevolumescale));
@@ -183,7 +183,7 @@ void TTrain::update_sounds(double const Deltatime)
 		// upuszczanie z PG
 		if (rsHiss)
 		{
-			fPPress = static_cast<float>((4.0f * fPPress + std::max(0.0, occupied->dpMainValve)) / (4.0f + 1.0f));
+			fPPress = static_cast<float>((4.0f * fPPress + std::max(0.0, occupied->brakes.driverValveFlow)) / (4.0f + 1.0f));
 			volume = fPPress > 0.0f ? 2.0 * rsHiss->m_amplitudefactor * fPPress + rsHiss->m_amplitudeoffset : 0.0;
 			if (volume > 0.05)
 			{
@@ -198,7 +198,7 @@ void TTrain::update_sounds(double const Deltatime)
 		// napelnianie PG
 		if (rsHissU)
 		{
-			fNPress = static_cast<float>((4.0f * fNPress + std::min(0.0, occupied->dpMainValve)) / (4.0f + 1.0f));
+			fNPress = static_cast<float>((4.0f * fNPress + std::min(0.0, occupied->brakes.driverValveFlow)) / (4.0f + 1.0f));
 			volume = fNPress < 0.0f ? -1.0 * rsHissU->m_amplitudefactor * fNPress + rsHissU->m_amplitudeoffset : 0.0;
 			if (volume > 0.01)
 			{
@@ -215,11 +215,11 @@ void TTrain::update_sounds(double const Deltatime)
 	// brakes
 	if (rsBrake)
 	{
-		if (occupied->UnitBrakeForce > 10.0 && occupied->Vel > 0.05)
+		if (occupied->brakes.unitForce > 10.0 && occupied->Vel > 0.05)
 		{
 
 			auto const brakeforceratio{
-			    std::clamp(occupied->UnitBrakeForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->NBpA))), 0.0, 1.0)};
+			    std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->brakes.blocksPerAxle))), 0.0, 1.0)};
 			// HACK: in external view mute the sound rather than stop it, in case there's an opening bookend it'd (re)play on sound restart after returning inside
 			volume = FreeFlyModeFlag ? 0.0 : rsBrake->m_amplitudeoffset + std::sqrt(brakeforceratio * std::lerp(0.4, 1.0, occupied->Vel / (1 + occupied->Vmax))) * rsBrake->m_amplitudefactor;
 			rsBrake->pitch(static_cast<float>(rsBrake->m_frequencyoffset + occupied->Vel * rsBrake->m_frequencyfactor));
@@ -457,7 +457,7 @@ void TTrain::update_sounds_runningnoise(sound_source &Sound)
 	if (std::abs(occupied->nrot) > 0.01)
 	{
 		// hamulce wzmagaja halas
-		auto const brakeforceratio{(std::clamp(occupied->UnitBrakeForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->NBpA))), 0.0, 1.0))};
+		auto const brakeforceratio{(std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->brakes.blocksPerAxle))), 0.0, 1.0))};
 
 		volume *= 1 + 0.125 * brakeforceratio;
 	}

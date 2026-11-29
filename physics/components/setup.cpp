@@ -71,16 +71,16 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		// WriteLogSS("aa ok", BoolToYN(OK));
 	}
 
-	if (BrakeSystem == TBrakeSystem::Individual && BrakeSubsystem != TBrakeSubSystem::ss_None)
+	if (brakes.kind == TBrakeSystem::Individual && brakes.subsystem != TBrakeSubSystem::ss_None)
 		OK = false; //!
 
-	if (BrakeVVolume == 0 && MaxBrakePress[3] > 0 && BrakeSystem != TBrakeSystem::Individual)
+	if (brakes.valveVolume == 0 && brakes.maxCylinderPressure[3] > 0 && brakes.kind != TBrakeSystem::Individual)
 	{
-		BrakeVVolume = MaxBrakePress[3] / (5.0 - MaxBrakePress[3]) * (BrakeCylRadius * BrakeCylRadius * BrakeCylDist * BrakeCylNo * M_PI) * 1000;
+		brakes.valveVolume = brakes.maxCylinderPressure[3] / (5.0 - brakes.maxCylinderPressure[3]) * (brakes.cylinders.radius * brakes.cylinders.radius * brakes.cylinders.stroke * brakes.cylinders.count * M_PI) * 1000;
 	}
-	if (BrakeVVolume == 0.0)
+	if (brakes.valveVolume == 0.0)
 	{
-		BrakeVVolume = 0.01;
+		brakes.valveVolume = 0.01;
 	}
 	// WriteLog("BVV = "  + FloatToStr(BrakeVVolume));
 
@@ -129,23 +129,23 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	}
 
 	ActFlowSpeed = 0.0;
-	BrakeCtrlPosR = BrakeCtrlPos;
+	brakes.handlePositionReal = brakes.handlePosition;
 
-	if (BrakeLocHandle == TBrakeHandle::Knorr)
-		LocalBrakePosA = 0.5;
+	if (brakes.independentValveType == TBrakeHandle::Knorr)
+		brakes.independentPosition = 0.5;
 
 	brakePipe.reservoir->CreatePress(brakePipe.pressure);
 	mainPipe.reservoir->CreatePress(mainPipe.pressure);
 	brakePipe.reservoir->Act();
 	mainPipe.reservoir->Act();
 
-	EqvtPipePress = brakePipe.pressure;
+	brakes.equivalentPipePressure = brakePipe.pressure;
 
-	Handle->Init(brakePipe.pressure);
+	brakes.driverValve->Init(brakePipe.pressure);
 
 	ComputeConstans();
 
-	if (LoadFlag > 0)
+	if (brakes.loadSetting > 0)
 	{
 
 		if (LoadAmount < MaxLoad * 0.45)
@@ -165,30 +165,30 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	}
 
 	// taki mini automat - powinno byc ladnie dobrze :)
-	BrakeDelayFlag = bdelay_P;
-	if (TestFlag(BrakeDelays, bdelay_G) && !TestFlag(BrakeDelays, bdelay_R))
-		BrakeDelayFlag = bdelay_G;
-	if (TestFlag(BrakeDelays, bdelay_R) && !TestFlag(BrakeDelays, bdelay_G))
-		BrakeDelayFlag = bdelay_R;
+	brakes.delaySetting = bdelay_P;
+	if (TestFlag(brakes.availableDelays, bdelay_G) && !TestFlag(brakes.availableDelays, bdelay_R))
+		brakes.delaySetting = bdelay_G;
+	if (TestFlag(brakes.availableDelays, bdelay_R) && !TestFlag(brakes.availableDelays, bdelay_G))
+		brakes.delaySetting = bdelay_R;
 	/*
 	// disabled, as test mode is used in specific situations and not really a default
 	    if (BrakeOpModes & bom_PS)
 	        BrakeOpModeFlag = bom_PS;
 	    else
 	*/
-	BrakeOpModeFlag = bom_PN;
+	brakes.operatingMode = bom_PN;
 
 	// yB: jesli pojazdy nie maja zadeklarowanych czasow, to wsadz z przepisow +-16,(6)%
 	std::array<int, 8> const DefBrakeTable{15, 4, 25, 25, 13, 3, 12, 2};
 
 	for (int b = 1; b < 4; b++)
 	{
-		if (BrakeDelay[b] == 0)
-			BrakeDelay[b] = DefBrakeTable[b];
-		BrakeDelay[b] = BrakeDelay[b] * (2.5 + Random(0.0, 0.2)) / 3.0;
+		if (brakes.delays[b] == 0)
+			brakes.delays[b] = DefBrakeTable[b];
+		brakes.delays[b] = brakes.delays[b] * (2.5 + Random(0.0, 0.2)) / 3.0;
 	}
 
-	Hamulec->Init(brakePipe.pressure, HighPipePress, LowPipePress, BrakePress, BrakeDelayFlag);
+	brakes.distributor->Init(brakePipe.pressure, brakes.pipeHighPressure, brakes.pipeLowPressure, brakes.cylinderPressure, brakes.delaySetting);
 	/*
 	    ScndPipePress = Compressor;
 	*/
@@ -221,28 +221,28 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 // the distributor valve of the vehicle's kind
 void physics::Vehicle::CreateBrakeValve()
 {
-	switch (BrakeValve)
+	switch (brakes.distributorType)
 	{
 	case TBrakeValve::W:
 	case TBrakeValve::K:
 	{
 		WriteLog("XBT W, K");
-		Hamulec = std::make_shared<TWest>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
-		if (MBPM < 2) // jesli przystawka wazaca
-			Hamulec->SetLP(0, MaxBrakePress[3], 0);
+		brakes.distributor = std::make_shared<TWest>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
+		if (brakes.maxPressureMass < 2) // jesli przystawka wazaca
+			brakes.distributor->SetLP(0, brakes.maxCylinderPressure[3], 0);
 		else
-			Hamulec->SetLP(Mass, MBPM, MaxBrakePress[1]);
+			brakes.distributor->SetLP(Mass, brakes.maxPressureMass, brakes.maxCylinderPressure[1]);
 		break;
 	}
 	case TBrakeValve::KE:
 	{
 		WriteLog("XBT WKE");
-		Hamulec = std::make_shared<TKE>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
-		Hamulec->SetRM(RapidMult);
-		if (MBPM < 2) // jesli przystawka wazaca
-			Hamulec->SetLP(0, MaxBrakePress[3], 0);
+		brakes.distributor = std::make_shared<TKE>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
+		brakes.distributor->SetRM(brakes.rapidRatio);
+		if (brakes.maxPressureMass < 2) // jesli przystawka wazaca
+			brakes.distributor->SetLP(0, brakes.maxCylinderPressure[3], 0);
 		else
-			Hamulec->SetLP(Mass, MBPM, MaxBrakePress[1]);
+			brakes.distributor->SetLP(Mass, brakes.maxPressureMass, brakes.maxCylinderPressure[1]);
 		break;
 	}
 	case TBrakeValve::NESt3:
@@ -251,151 +251,151 @@ void physics::Vehicle::CreateBrakeValve()
 	case TBrakeValve::ESt4:
 	{
 		WriteLog("XBT NESt3, ESt3, ESt3AL2, ESt4");
-		Hamulec = std::make_shared<TNESt3>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
-		static_cast<TNESt3 *>(Hamulec.get())->SetSize(BrakeValveSize, BrakeValveParams);
-		if (MBPM < 2) // jesli przystawka wazaca
-			Hamulec->SetLP(0, MaxBrakePress[3], 0);
+		brakes.distributor = std::make_shared<TNESt3>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
+		static_cast<TNESt3 *>(brakes.distributor.get())->SetSize(brakes.distributorSize, brakes.distributorParameters);
+		if (brakes.maxPressureMass < 2) // jesli przystawka wazaca
+			brakes.distributor->SetLP(0, brakes.maxCylinderPressure[3], 0);
 		else
-			Hamulec->SetLP(Mass, MBPM, MaxBrakePress[1]);
+			brakes.distributor->SetLP(Mass, brakes.maxPressureMass, brakes.maxCylinderPressure[1]);
 		break;
 	}
 	case TBrakeValve::LSt:
 	{
 		WriteLog("XBT LSt");
-		Hamulec = std::make_shared<TLSt>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
-		Hamulec->SetRM(RapidMult);
+		brakes.distributor = std::make_shared<TLSt>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
+		brakes.distributor->SetRM(brakes.rapidRatio);
 		break;
 	}
 	case TBrakeValve::EStED:
 	{
 		WriteLog("XBT EStED");
-		Hamulec = std::make_shared<TEStED>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
-		Hamulec->SetRM(RapidMult);
-		if (MBPM < 2)
+		brakes.distributor = std::make_shared<TEStED>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
+		brakes.distributor->SetRM(brakes.rapidRatio);
+		if (brakes.maxPressureMass < 2)
 		{
 			// jesli przystawka wazaca
-			Hamulec->SetLP(0, MaxBrakePress[3], 0);
+			brakes.distributor->SetLP(0, brakes.maxCylinderPressure[3], 0);
 		}
 		else
 		{
-			Hamulec->SetLP(Mass, MBPM, MaxBrakePress[1]);
+			brakes.distributor->SetLP(Mass, brakes.maxPressureMass, brakes.maxCylinderPressure[1]);
 		}
 		break;
 	}
 	case TBrakeValve::EP2:
 	{
 		WriteLog("XBT EP2");
-		Hamulec = std::make_shared<TEStEP2>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
-		Hamulec->SetLP(Mass, MBPM, MaxBrakePress[1]);
+		brakes.distributor = std::make_shared<TEStEP2>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
+		brakes.distributor->SetLP(Mass, brakes.maxPressureMass, brakes.maxCylinderPressure[1]);
 		break;
 	}
 	case TBrakeValve::EP1:
 	{
 		WriteLog("XBT EP1");
-		Hamulec = std::make_shared<TEStEP1>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
-		Hamulec->SetLP(Mass, MBPM, MaxBrakePress[1]);
-		Hamulec->SetRM(RapidMult);
+		brakes.distributor = std::make_shared<TEStEP1>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
+		brakes.distributor->SetLP(Mass, brakes.maxPressureMass, brakes.maxCylinderPressure[1]);
+		brakes.distributor->SetRM(brakes.rapidRatio);
 		break;
 	}
 	case TBrakeValve::CV1:
 	{
 		WriteLog("XBT CV1");
-		Hamulec = std::make_shared<TCV1>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
+		brakes.distributor = std::make_shared<TCV1>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
 		break;
 	}
 	case TBrakeValve::CV1_L_TR:
 	{
 		WriteLog("XBT CV1_L_T");
-		Hamulec = std::make_shared<TCV1L_TR>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
+		brakes.distributor = std::make_shared<TCV1L_TR>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
 		break;
 	}
 	default:
-		Hamulec = std::make_shared<TBrake>(MaxBrakePress[3], BrakeCylRadius, BrakeCylDist, BrakeVVolume, BrakeCylNo, BrakeDelays, BrakeMethod, NAxles, NBpA);
+		brakes.distributor = std::make_shared<TBrake>(brakes.maxCylinderPressure[3], brakes.cylinders.radius, brakes.cylinders.stroke, brakes.valveVolume, brakes.cylinders.count, brakes.availableDelays, brakes.method, NAxles, brakes.blocksPerAxle);
 	}
 
-	Hamulec->SetASBP(MaxBrakePress[4]);
-	Hamulec->SetRV(RapidVel);
+	brakes.distributor->SetASBP(brakes.maxCylinderPressure[4]);
+	brakes.distributor->SetRV(brakes.rapidSpeed);
 }
 
 // the driver's handle and the local brake handle of the vehicle's kinds
 void physics::Vehicle::CreateBrakeHandles()
 {
-	switch (BrakeHandle)
+	switch (brakes.driverValveType)
 	{
 	using enum TBrakeHandle;
 	case FV4a:
-		Handle = std::make_shared<TFV4aM>();
+		brakes.driverValve = std::make_shared<TFV4aM>();
 		break;
 	case MHZ_EN57:
 	case MHZ_K8P:
-		Handle = std::make_shared<TMHZ_EN57>();
+		brakes.driverValve = std::make_shared<TMHZ_EN57>();
 		break;
 	case FVel6:
-		Handle = std::make_shared<TFVel6>();
+		brakes.driverValve = std::make_shared<TFVel6>();
 		break;
 	case FVE408:
-		Handle = std::make_shared<TFVE408>();
+		brakes.driverValve = std::make_shared<TFVE408>();
 		break;
 	case testH:
-		Handle = std::make_shared<Ttest>();
+		brakes.driverValve = std::make_shared<Ttest>();
 		break;
 	case M394:
-		Handle = std::make_shared<TM394>();
+		brakes.driverValve = std::make_shared<TM394>();
 		break;
 	case Knorr:
-		Handle = std::make_shared<TH14K1>();
+		brakes.driverValve = std::make_shared<TH14K1>();
 		break;
 	case St113:
-		Handle = std::make_shared<TSt113>();
+		brakes.driverValve = std::make_shared<TSt113>();
 		break;
 	case MHZ_K5P:
-		Handle = std::make_shared<TMHZ_K5P>();
+		brakes.driverValve = std::make_shared<TMHZ_K5P>();
 		break;
 	case MHZ_6P:
-		Handle = std::make_shared<TMHZ_6P>();
+		brakes.driverValve = std::make_shared<TMHZ_6P>();
 		break;
 	default:
-		Handle = std::make_shared<TDriverHandle>();
+		brakes.driverValve = std::make_shared<TDriverHandle>();
 	}
-	Handle->SetParams(Handle_AutomaticOverload, Handle_ManualOverload, Handle_GenericDoubleParameter1, Handle_GenericDoubleParameter2, Handle_OverloadMaxPressure, Handle_OverloadPressureDecrease);
+	brakes.driverValve->SetParams(brakes.driverValveSettings.automaticOverload, brakes.driverValveSettings.manualOverload, brakes.driverValveSettings.genericParameter1, brakes.driverValveSettings.genericParameter2, brakes.driverValveSettings.overloadMaxPressure, brakes.driverValveSettings.overloadPressureDecrease);
 
-	switch (BrakeLocHandle)
+	switch (brakes.independentValveType)
 	{
 	case TBrakeHandle::FD1:
 	{
-		LocHandle = std::make_shared<TFD1>();
-		LocHandle->Init(MaxBrakePress[0]);
+		brakes.independentValve = std::make_shared<TFD1>();
+		brakes.independentValve->Init(brakes.maxCylinderPressure[0]);
 		if (TrainType == train_type::emu)
 		{
 
-			dynamic_cast<TFD1 *>(LocHandle.get())->SetSpeed(3.5);
+			dynamic_cast<TFD1 *>(brakes.independentValve.get())->SetSpeed(3.5);
 		}
 		break;
 	}
 	case TBrakeHandle::Knorr:
 	{
-		LocHandle = std::make_shared<TH1405>();
-		LocHandle->Init(MaxBrakePress[0]);
+		brakes.independentValve = std::make_shared<TH1405>();
+		brakes.independentValve->Init(brakes.maxCylinderPressure[0]);
 		break;
 	}
 	default:
-		LocHandle = std::make_shared<TDriverHandle>();
+		brakes.independentValve = std::make_shared<TDriverHandle>();
 	}
 }
 
 // the brake pipe, the main pipe and the spring brake's cylinder
 void physics::Vehicle::CreateBrakePipes()
 {
-	if (true == TestFlag(BrakeDelays, bdelay_G) && (false == TestFlag(BrakeDelays, bdelay_R) || Power > 1.0)) // ustalanie srednicy przewodu glownego (lokomotywa lub napędowy
-		Spg = 0.792;
+	if (true == TestFlag(brakes.availableDelays, bdelay_G) && (false == TestFlag(brakes.availableDelays, bdelay_R) || Power > 1.0)) // ustalanie srednicy przewodu glownego (lokomotywa lub napędowy
+		brakes.pipeSection = 0.792;
 	else
-		Spg = 0.507;
+		brakes.pipeSection = 0.507;
 	// WriteLog("SPG = " + FloatToStr(Spg));
 
 	brakePipe.reservoir = std::make_shared<TReservoir>();
 	mainPipe.reservoir = std::make_shared<TReservoir>(); // zabezpieczenie, bo sie PG wywala... :(
-	brakePipe.reservoir->CreateCap((std::max(Dim.L, 14.0) + 0.5) * Spg * 1); // dlugosc x przekroj x odejscia i takie tam
-	mainPipe.reservoir->CreateCap((std::max(Dim.L, 14.0) + 0.5) * Spg * 1);
+	brakePipe.reservoir->CreateCap((std::max(Dim.L, 14.0) + 0.5) * brakes.pipeSection * 1); // dlugosc x przekroj x odejscia i takie tam
+	mainPipe.reservoir->CreateCap((std::max(Dim.L, 14.0) + 0.5) * brakes.pipeSection * 1);
 	if (!brakes.spring.cylinder)
 	{
 		brakes.spring.cylinder = std::make_shared<TReservoir>();
@@ -423,13 +423,13 @@ void physics::Vehicle::SetReadyToDepart()
 	WriteLog("Ready to depart");
 	air.compressedVolume = air.mainReservoirVolume * air.compressor.minPressure * 9.8 / 10.0;
 	mainPipe.pressure = InitialScndPipePress(5.0);
-	brakePipe.pressure = CntrlPipePress;
-	BrakePress = 0.0;
-	LocalBrakePosA = 0.0;
+	brakePipe.pressure = brakes.controlReservoirPressure;
+	brakes.cylinderPressure = 0.0;
+	brakes.independentPosition = 0.0;
 	if (CabActive == 0)
-		BrakeCtrlPos = static_cast<int>(Handle->GetPos(bh_NP));
+		brakes.handlePosition = static_cast<int>(brakes.driverValve->GetPos(bh_NP));
 	else
-		BrakeCtrlPos = static_cast<int>(Handle->GetPos(bh_RP));
+		brakes.handlePosition = static_cast<int>(brakes.driverValve->GetPos(bh_RP));
 	/*
 	        // NOTE: disabled and left up to the driver, if there's any
 	        MainSwitch( false );
@@ -439,7 +439,7 @@ void physics::Vehicle::SetReadyToDepart()
 	*/
 	DirActive = 0; // Dir; //nastawnik kierunkowy - musi być ustawiane osobno!
 	DirAbsolute = DirActive * CabActive; // kierunek jazdy względem sprzęgów
-	LimPipePress = CntrlPipePress;
+	brakes.pipeLimiterPressure = brakes.controlReservoirPressure;
 
 	Battery = BatteryStart != start_t::disabled;
 }
@@ -448,19 +448,19 @@ void physics::Vehicle::SetReadyToDepart()
 void physics::Vehicle::SetBraked()
 {
 	WriteLog("Braked");
-	Volume = BrakeVVolume * MaxBrakePress[3];
+	brakes.reservoirAir = brakes.valveVolume * brakes.maxCylinderPressure[3];
 	air.compressedVolume = air.mainReservoirVolume * air.compressor.minPressure * 0.55;
 	/*
 	        ScndPipePress = 5.1;
 	*/
 	mainPipe.pressure = InitialScndPipePress(5.1);
-	brakePipe.pressure = LowPipePress;
-	PipeBrakePress = MaxBrakePress[3] * 0.5;
-	BrakePress = MaxBrakePress[3] * 0.5;
-	LocalBrakePosA = 0.0;
-	BrakeCtrlPos = static_cast<int>(Handle->GetPos(bh_NP));
-	LimPipePress = LowPipePress;
-	if (LocalBrake == TLocalBrake::ManualBrake || MBrake == true)
+	brakePipe.pressure = brakes.pipeLowPressure;
+	brakes.pipeCylinderPressure = brakes.maxCylinderPressure[3] * 0.5;
+	brakes.cylinderPressure = brakes.maxCylinderPressure[3] * 0.5;
+	brakes.independentPosition = 0.0;
+	brakes.handlePosition = static_cast<int>(brakes.driverValve->GetPos(bh_NP));
+	brakes.pipeLimiterPressure = brakes.pipeLowPressure;
+	if (brakes.localKind == TLocalBrake::ManualBrake || brakes.hasHandBrake == true)
 	{
 		IncManualBrakeLevel(ManualBrakePosNo);
 	}

@@ -59,7 +59,7 @@ void tear_brake_hoses(physics::Vehicle &Vehicle)
 {
 	if (std::any_of(std::begin(Vehicle.Couplers), std::end(Vehicle.Couplers), [](auto const &Coupler) { return Coupler.CouplingFlag.HasAll(Coupling::brakeHose); }))
 	{
-		Vehicle.AlarmChainFlag = true;
+		Vehicle.brakes.alarmChain = true;
 	}
 }
 
@@ -205,7 +205,7 @@ void physics::Vehicle::damage_coupler(VehicleEnd const End)
 	if (hosetorn)
 	{
 		// hamowanie nagle - zerwanie przewodow hamulcowych
-		AlarmChainFlag = true;
+		brakes.alarmChain = true;
 	}
 
 	thiscoupler.CouplingFlag = {};
@@ -222,7 +222,7 @@ void physics::Vehicle::damage_coupler(VehicleEnd const End)
 		if (hosetorn && coupler_physics_at(End))
 		{
 			// the brake pipe of the other part of the train vents through the torn hose as well
-			thiscoupler.Connected->AlarmChainFlag = true;
+			thiscoupler.Connected->brakes.alarmChain = true;
 		}
 	}
 
@@ -512,7 +512,7 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 		damage_coupler(End);
 		if (hose)
 		{
-			othervehicle->AlarmChainFlag = true;
+			othervehicle->brakes.alarmChain = true;
 		}
 	}
 	else if (thiscoupler.CouplingFlag == Coupling::none)
@@ -647,7 +647,7 @@ void repair(physics::Vehicle &Vehicle, TCoupling &Coupler)
 	}
 	Vehicle.DamageFlag.Clear(VehicleDamage::coupling);
 	// either vehicle of the pair may have been braking through the torn hose
-	Vehicle.AlarmChainFlag = false;
+	Vehicle.brakes.alarmChain = false;
 }
 
 } // namespace
@@ -790,7 +790,7 @@ void physics::Vehicle::repair_damage()
 	DamageFlag = {};
 	EngDmgFlag = 0;
 	WheelFlat = 0.0;
-	AlarmChainFlag = false;
+	brakes.alarmChain = false;
 	// the crushed ends rebuilt
 	for (auto &coupler : Couplers)
 	{

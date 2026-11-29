@@ -78,17 +78,17 @@ TEST_CASE("pullee: a dead Vectron vents the brake pipe of the train hauling it, 
 		REQUIRE((train.hauled->InactiveCabFlag & activation::emergencybrake) != 0);
 		REQUIRE_FALSE(train.hauled->PulleeMode);
 		train.run(120.0);
-		CHECK(train.hauled->EmergencyValveFlow > 0.0);
+		CHECK(train.hauled->brakes.emergencyValve.flow > 0.0);
 		CHECK(train.locomotive->brakePipe.pressure < 4.95); // the pipe sags although the locomotive keeps feeding it
-		CHECK(train.hauled->BrakePress > 0.4);
+		CHECK(train.hauled->brakes.cylinderPressure > 0.4);
 		CHECK(train.hauled.speed() < 30.0);
 	}
 	SUBCASE("prepared for hauling") {
 		hauled_train train{vectron, 60.0, true};
 		train.run(120.0);
-		CHECK(train.hauled->EmergencyValveFlow == 0.0);
+		CHECK(train.hauled->brakes.emergencyValve.flow == 0.0);
 		CHECK(train.locomotive->brakePipe.pressure > 4.99);
-		CHECK(train.hauled->BrakePress < 0.1);
+		CHECK(train.hauled->brakes.cylinderPressure < 0.1);
 		CHECK(train.hauled->Fb < 1.0);
 		CHECK(train.hauled.speed() > 40.0); // running resistance alone
 	}
@@ -116,14 +116,14 @@ TEST_CASE("pullee: an EU07 with a driver can't release the brakes of a dead Vect
 			// the Vectron has emptied the brake pipe, and both locomotives stand on an emergency application
 			CHECK(hauled->Battery);
 			CHECK(locomotive->brakePipe.pressure < 1.0);
-			CHECK(locomotive->BrakePress > 3.0);
-			CHECK(hauled->BrakePress > 3.0);
+			CHECK(locomotive->brakes.cylinderPressure > 3.0);
+			CHECK(hauled->brakes.cylinderPressure > 3.0);
 			continue;
 		}
 		CHECK_FALSE(hauled->Battery);
 		CHECK(locomotive->brakePipe.pressure > 4.9);
-		CHECK(locomotive->BrakePress < 0.1);
-		CHECK(hauled->BrakePress < 0.1);
+		CHECK(locomotive->brakes.cylinderPressure < 0.1);
+		CHECK(hauled->brakes.cylinderPressure < 0.1);
 		// the driver notches up watching the ammeter
 		for (int i = 0; i < 3 && driven.cab.DirActive <= 0; ++i) {
 			driven.cab.DirectionForward();
@@ -177,7 +177,7 @@ TEST_CASE("pullee: a dead EU47 starts to drag once its main reservoir has leaked
 		hauled.brakes.spring.activate = false;
 		train.run(180.0);
 		// charged and released: nothing holds it yet
-		CHECK(hauled.BrakePress < 0.1);
+		CHECK(hauled.brakes.cylinderPressure < 0.1);
 		CHECK(hauled.Fb < 1.0);
 		train.run(1020.0); // 20 minutes since the start
 		CHECK(hauled.mainPipe.pressure < hauled.brakes.spring.minForcePressure);
@@ -204,17 +204,17 @@ TEST_CASE("pullee: a vehicle prepared for hauling brakes and releases with the t
 				drain_feed_air(train.hauled.physics());
 			}
 			train.run(30.0);
-			CHECK(hauled.BrakePress < 0.1);
+			CHECK(hauled.brakes.cylinderPressure < 0.1);
 			// a full service application
 			train.locomotive.hold_brake_pipe(3.5);
 			train.run(20.0);
-			CHECK(hauled.BrakePress > 2.0);
+			CHECK(hauled.brakes.cylinderPressure > 2.0);
 			CHECK(hauled.Fb > 30000.0);
 			train.locomotive.hold_brake_pipe(5.0);
 			train.run(90.0);
-			CHECK(hauled.BrakePress < 0.1);
+			CHECK(hauled.brakes.cylinderPressure < 0.1);
 			CHECK(hauled.Fb < 1.0);
-			CHECK(hauled.EmergencyValveFlow == 0.0);
+			CHECK(hauled.brakes.emergencyValve.flow == 0.0);
 		}
 	}
 }
@@ -235,11 +235,11 @@ TEST_CASE("pullee: the spring brake of an Impuls prepared for hauling doesn't ca
 		REQUIRE(hauled.Vel > 2.0);
 		REQUIRE(hauled.brakes.spring.isActive);
 		if (pullee) {
-			CHECK(hauled.EmergencyValveFlow == 0.0);
-			CHECK(hauled.BrakePress < 0.1);
+			CHECK(hauled.brakes.emergencyValve.flow == 0.0);
+			CHECK(hauled.brakes.cylinderPressure < 0.1);
 		}
 		else {
-			CHECK(hauled.EmergencyValveFlow > 0.0);
+			CHECK(hauled.brakes.emergencyValve.flow > 0.0);
 		}
 	}
 }
@@ -261,25 +261,25 @@ TEST_CASE("pullee: the brake valves in the cab of a vehicle prepared for hauling
 			// the local brake a driver keeps a standing vehicle on is let go
 			driven->DecLocalBrakeLevel(LocalBrakePosNo);
 			driven.run(20.0);
-			REQUIRE(driven->BrakePress < 0.1);
+			REQUIRE(driven->brakes.cylinderPressure < 0.1);
 			auto const charged{driven->brakePipe.pressure};
 			// full service braking with the driver's valve
-			driven->BrakeLevelSet(driven->Handle->GetPos(bh_FB));
+			driven->BrakeLevelSet(driven->brakes.driverValve->GetPos(bh_FB));
 			driven.run(10.0);
 			if (pullee) {
-				CHECK(driven->dpMainValve == 0.0);
+				CHECK(driven->brakes.driverValveFlow == 0.0);
 				CHECK(driven->brakePipe.pressure > charged - 0.1);
-				CHECK(driven->BrakePress < 0.1);
+				CHECK(driven->brakes.cylinderPressure < 0.1);
 			}
 			else {
 				CHECK(driven->brakePipe.pressure < charged - 0.5);
-				CHECK(driven->BrakePress > 1.0);
+				CHECK(driven->brakes.cylinderPressure > 1.0);
 			}
 			// and the emergency position
-			driven->BrakeLevelSet(driven->Handle->GetPos(bh_EB));
+			driven->BrakeLevelSet(driven->brakes.driverValve->GetPos(bh_EB));
 			driven.run(10.0);
 			if (pullee) {
-				CHECK(driven->dpMainValve == 0.0);
+				CHECK(driven->brakes.driverValveFlow == 0.0);
 				CHECK(driven->brakePipe.pressure > charged - 0.1);
 			}
 			else {
@@ -304,13 +304,13 @@ TEST_CASE("pullee: the local brake of a vehicle prepared for hauling stays relea
 			// applied with the lever, as on a vehicle left on standby, and asked for by the brake computer of a unit
 			// (what the MED of TDynamicObject writes; the lever of a Vectron does nothing without it)
 			driven->IncLocalBrakeLevel(LocalBrakePosNo);
-			driven->LocalBrakePosAEIM = 1.0;
+			driven->brakes.independentPositionEim = 1.0;
 			driven.run(20.0);
 			if (pullee) {
-				CHECK(driven->BrakePress < 0.1);
+				CHECK(driven->brakes.cylinderPressure < 0.1);
 			}
 			else {
-				CHECK(driven->BrakePress > 1.0);
+				CHECK(driven->brakes.cylinderPressure > 1.0);
 			}
 		}
 	}
@@ -329,9 +329,9 @@ TEST_CASE("pullee: entering the mode lets go of the hand brake and the spring br
 	}
 	SUBCASE("a unit standing with its hand brake on") {
 		vehicle en57{definition::fiz("en57_v1/5bgb")};
-		REQUIRE(en57->ManualBrakePos > 0);
+		REQUIRE(en57->brakes.handBrakePosition > 0);
 		CHECK(en57->PulleeModeSwitch(true));
-		CHECK(en57->ManualBrakePos == 0);
+		CHECK(en57->brakes.handBrakePosition == 0);
 	}
 	SUBCASE("a locomotive ready to depart, its battery on") {
 		vehicle vectron{definition::fiz("vectron_v1/wariant_7w"), 0.1};
@@ -352,7 +352,7 @@ TEST_CASE("pullee: the battery and the cabs of a vehicle prepared for hauling st
 	vectron.run(5.0);
 	// the vigilance device and the cab signalling of a cab never activated stay out of it
 	CHECK_FALSE(vectron->SecuritySystem.is_braking());
-	CHECK(vectron->EmergencyValveFlow == 0.0);
+	CHECK(vectron->brakes.emergencyValve.flow == 0.0);
 
 	REQUIRE(vectron->PulleeModeSwitch(false));
 	CHECK_FALSE(vectron->PulleeMode);
@@ -378,7 +378,7 @@ TEST_CASE("pullee: a cab activated on a dead battery calls the emergency brake, 
 		CHECK(vectron->CabActivisation() == (false == pullee));
 		vectron.run(0.5);
 		CHECK(vectron->SecuritySystem.is_braking() == (false == pullee));
-		CHECK((vectron->EmergencyValveFlow > 0.0) == (false == pullee));
+		CHECK((vectron->brakes.emergencyValve.flow > 0.0) == (false == pullee));
 	}
 }
 
@@ -418,8 +418,8 @@ TEST_CASE("pullee: every real vehicle prepared for hauling runs free behind a lo
 		auto const &hauled{train.hauled.physics()};
 		drain_feed_air(train.hauled.physics());
 		train.run(60.0);
-		CHECK(hauled.EmergencyValveFlow == 0.0);
-		CHECK(hauled.BrakePress < 0.1);
+		CHECK(hauled.brakes.emergencyValve.flow == 0.0);
+		CHECK(hauled.brakes.cylinderPressure < 0.1);
 		CHECK(hauled.Fb < 1.0);
 		CHECK(train.locomotive->brakePipe.pressure > 4.99);
 		CHECK(train.hauled.speed() > 40.0);
@@ -437,12 +437,12 @@ TEST_CASE("pullee: every real vehicle standing braked releases once prepared for
 		// hand brakes on, spring brakes switched on, cylinders half full, the pipe at 3.5
 		hauled_train train{definition::fiz(path), 0.0, true};
 		auto const &hauled{train.hauled.physics()};
-		CHECK(hauled.ManualBrakePos == 0);
+		CHECK(hauled.brakes.handBrakePosition == 0);
 		CHECK_FALSE(hauled.brakes.spring.activate);
 		CHECK_FALSE(hauled.Battery);
 		train.run(180.0);
-		CHECK(hauled.EmergencyValveFlow == 0.0);
-		CHECK(hauled.BrakePress < 0.1);
+		CHECK(hauled.brakes.emergencyValve.flow == 0.0);
+		CHECK(hauled.brakes.cylinderPressure < 0.1);
 		// the cylinders of a few are still letting out the last of their air (6Dg, SM42, 810: 15-72 N)
 		CHECK(hauled.Fb < 500.0);
 	}

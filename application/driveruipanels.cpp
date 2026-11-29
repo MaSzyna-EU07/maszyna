@@ -149,7 +149,7 @@ drivingaid_panel::update() {
             std::snprintf (
                 m_buffer.data(), m_buffer.size(),
 			    STR_C(" Pressure: %.2f kPa (train pipe: %.2f kPa)"),
-                physics->BrakePress * 100,
+                physics->brakes.cylinderPressure * 100,
                 physics->brakePipe.pressure * 100 );
             expandedtext = m_buffer.data();
         }
@@ -861,7 +861,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.Heating      ? 'H' :
 	              physics.HeatingAllow ? 'h' :
 	                                   '.',
-        physics.Hamulec->Releaser() ? '^' : '.',
+        physics.brakes.distributor->Releaser() ? '^' : '.',
         std::string( m_input.mechanik ? STR(" R") + ( physics.Radio && physics.RadioFuse ? std::to_string( m_input.mechanik->iRadioChannel ) : "-" ) : "" ).c_str(),
         std::string( isdieselenginepowered ? STR(" oil pressure: ") + to_string( physics.OilPump.pressure, 2 )  : "" ).c_str(),
         // power transfers
@@ -923,27 +923,27 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         m_buffer.data(), m_buffer.size(),
         STR_C("Brakes:\n train: %.2f (mode: %d, delay: %s, load flag: %d)\n independent: %.2f (%.2f), manual: %.2f, spring: %.2f\nBrake cylinder pressures:\n train: %.2f, independent: %.2f, status: 0x%.2x\nPipe pressures:\n brake: %.2f (hat: %.2f), main: %.2f, control: %.2f\nTank pressures:\n auxiliary: %.2f, main: %.2f, control: %.2f"),
         // brakes
-        physics.fBrakeCtrlPos,
-        physics.BrakeOpModeFlag,
+        physics.brakes.handlePositionSmooth,
+        physics.brakes.operatingMode,
         update_vehicle_brake().c_str(),
-        physics.LoadFlag,
-        physics.LocalBrakePosA,
-        physics.LocalBrakePosAEIM,
-        static_cast<float>(physics.ManualBrakePos) / static_cast<float>(ManualBrakePosNo),
+        physics.brakes.loadSetting,
+        physics.brakes.independentPosition,
+        physics.brakes.independentPositionEim,
+        static_cast<float>(physics.brakes.handBrakePosition) / static_cast<float>(ManualBrakePosNo),
         physics.brakes.spring.activate ? 1.f : 0.f,
         // cylinders
-        physics.BrakePress,
-        physics.LocBrakePress,
-        physics.Hamulec->GetBrakeStatus(),
+        physics.brakes.cylinderPressure,
+        physics.brakes.independentCylinderPressure,
+        physics.brakes.distributor->GetBrakeStatus(),
         // pipes
         physics.brakePipe.pressure,
-        physics.BrakeCtrlPos2,
+        physics.brakes.handleCapPosition,
         physics.mainPipe.pressure,
-        physics.CntrlPipePress,
+        physics.brakes.controlReservoirPressure,
         // tanks
-        physics.Hamulec->GetBRP(),
+        physics.brakes.distributor->GetBRP(),
         physics.air.mainReservoirPressure,
-        physics.Hamulec->GetCRP() );
+        physics.brakes.distributor->GetCRP() );
 
     textline = m_buffer.data();
 
@@ -1074,7 +1074,7 @@ debug_panel::update_vehicle_brake() const {
 		{ bdelay_M, "+Mg" } };
 
 	for( auto const &[delayflag, delayname] : delays ) {
-		if( ( physics.BrakeDelayFlag & delayflag ) == delayflag ) {
+		if( ( physics.brakes.delaySetting & delayflag ) == delayflag ) {
 			brakedelay += delayname;
 		}
 	}

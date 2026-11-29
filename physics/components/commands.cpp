@@ -279,13 +279,13 @@ bool physics::Vehicle::RunBrakeCommand(VehicleCommand const Command, double CVal
 			temp1 = 0;
 		if (brakes.emuDynamic.epMinCurrent > 0.001 && abs(Im) > brakes.emuDynamic.epMinCurrent && DynamicBrakeEMUStatus)
 			temp1 = 0;
-		Hamulec->SetEPS(temp1);
+		brakes.distributor->SetEPS(temp1);
 		TUHEX_StageActual = static_cast<int>(CValue1);
 		TUHEX_Active = TUHEX_StageActual > 0;
 		if (CValue1 < 0.001)
 			DynamicBrakeEMUStatus = true;
 		// fBrakeCtrlPos:=BrakeCtrlPos; //to powinnno być w jednym miejscu, aktualnie w C++!!!
-		BrakePressureActual = BrakePressureTable[BrakeCtrlPos];
+		brakes.actualPressure = brakes.pressureTable[brakes.handlePosition];
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	} // youby - odluzniacz hamulcow, przyda sie
 	else if (Command == VehicleCommand::brakeReleaser)
@@ -312,9 +312,9 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 {
 	if (Command == VehicleCommand::brakeDelay)
 	{
-		if (auto const brakesetting = static_cast<int>(std::floor(CValue1)); true == Hamulec->SetBDF(brakesetting))
+		if (auto const brakesetting = static_cast<int>(std::floor(CValue1)); true == brakes.distributor->SetBDF(brakesetting))
 		{
-			BrakeDelayFlag = brakesetting;
+			brakes.delaySetting = brakesetting;
 			OK = true;
 		}
 		else

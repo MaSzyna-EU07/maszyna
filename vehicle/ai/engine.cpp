@@ -176,12 +176,12 @@ bool TController::PrepareEngine()
             }
             control_field_shunting();
             // sync virtual brake state with the 'real' one
-            if( occupied->BrakeHandle != TBrakeHandle::NoHandle ) {
+            if( occupied->brakes.driverValveType != TBrakeHandle::NoHandle ) {
                 std::unordered_map<int, int> const brakepositions{
-                    { static_cast<int>( occupied->Handle->GetPos( bh_RP ) ), gbh_RP },
-                    { static_cast<int>( occupied->Handle->GetPos( bh_NP ) ), gbh_NP },
-                    { static_cast<int>( occupied->Handle->GetPos( bh_FS ) ), gbh_FS } };
-                auto const lookup{ brakepositions.find( static_cast<int>( occupied->fBrakeCtrlPos ) ) };
+                    { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_RP ) ), gbh_RP },
+                    { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_NP ) ), gbh_NP },
+                    { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_FS ) ), gbh_FS } };
+                auto const lookup{ brakepositions.find( static_cast<int>( occupied->brakes.handlePositionSmooth ) ) };
                 if( lookup != brakepositions.end() ) {
                     BrakeLevelSet( lookup->second ); // GBH
                 }
@@ -191,9 +191,9 @@ bool TController::PrepareEngine()
                 // standing: the locomotive brake first, then the pipe is filled
                 secure_standing_train();
             }
-            else if( ( occupied->fBrakeCtrlPos != occupied->Handle->GetPos( bh_RP ) )
-                  && ( ( false == occupied->Handle->Time )
-                    || ( occupied->Handle->GetCP() < occupied->HighPipePress - 0.05 ) ) ) {
+            else if( ( occupied->brakes.handlePositionSmooth != occupied->brakes.driverValve->GetPos( bh_RP ) )
+                  && ( ( false == occupied->brakes.driverValve->Time )
+                    || ( occupied->brakes.driverValve->GetCP() < occupied->brakes.pipeHighPressure - 0.05 ) ) ) {
                 cue_action( driver_hint::trainbrakerelease );
             }
             // sync spring brake state across consist
@@ -325,8 +325,8 @@ bool TController::ReleaseEngine() {
         // activate parking brake
         // TBD: do it earlier?
         cue_action( driver_hint::springbrakeon );
-        if( occupied->LocalBrake == TLocalBrake::ManualBrake
-         || occupied->MBrake == true ) {
+        if( occupied->brakes.localKind == TLocalBrake::ManualBrake
+         || occupied->brakes.hasHandBrake == true ) {
             cue_action( driver_hint::manualbrakon );
         }
         // switch off remaining power

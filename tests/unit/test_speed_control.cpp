@@ -49,10 +49,10 @@ void get_6dg_going(scenario &Scenario) {
 	REQUIRE(Scenario.start_up());
 	Scenario.get_going();
 	move_to(loco, dg_no_power);
-	for (int second = 0; second < 180 && loco.BrakePress > 0.1; ++second) {
+	for (int second = 0; second < 180 && loco.brakes.cylinderPressure > 0.1; ++second) {
 		Scenario.wait(1.0);
 	}
-	REQUIRE(loco.BrakePress <= 0.1);
+	REQUIRE(loco.brakes.cylinderPressure <= 0.1);
 	move_to(loco, dg_lower);
 	Scenario.wait(1.0);
 	move_to(loco, dg_hold);

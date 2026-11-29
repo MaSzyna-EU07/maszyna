@@ -113,7 +113,7 @@ double physics::Vehicle::Current(double n, double U)
 	}
 	//  writepaslog("MotorCurrent   ", FloatToStr(MotorCurrent));
 
-	if (DynamicBrakeType == dbrake_switch && (BrakePress > 2.0 || brakePipe.pressure < 3.6))
+	if (DynamicBrakeType == dbrake_switch && (brakes.cylinderPressure > 2.0 || brakePipe.pressure < 3.6))
 	{
 		Im = 0;
 		// Im:=0;
@@ -135,9 +135,9 @@ void physics::Vehicle::UpdateSeriesMotorDynamicBrakeFlag()
 	// i dzialanie hamulca ED w EP09
 	if (DynamicBrakeType == dbrake_automatic && TrainType != train_type::emu)
 	{
-		if ((Hamulec->GetEDBCP() < 0.25 && Vadd < 1) || BrakePress > 2.1)
+		if ((brakes.distributor->GetEDBCP() < 0.25 && Vadd < 1) || brakes.cylinderPressure > 2.1)
 			DynamicBrakeFlag = false;
-		else if (BrakePress > 0.25 && Hamulec->GetEDBCP() > 0.25)
+		else if (brakes.cylinderPressure > 0.25 && brakes.distributor->GetEDBCP() > 0.25)
 			DynamicBrakeFlag = true;
 		DynamicBrakeFlag = DynamicBrakeFlag && Power110vIsAvailable;
 	}
@@ -153,12 +153,12 @@ void physics::Vehicle::UpdateSeriesMotorDynamicBrakeFlag()
 	// if (BrakeSubsystem == ss_LSt) // zrobiona funkcja virtualna
 	if (DynamicBrakeFlag)
 	{
-		Hamulec->SetED(abs(Im / 350)); // hamulec ED na EP09 dziala az do zatrzymania lokomotywy
+		brakes.distributor->SetED(abs(Im / 350)); // hamulec ED na EP09 dziala az do zatrzymania lokomotywy
 		//-     WriteLog("A");
 	}
 	else
 	{
-		Hamulec->SetED(0);
+		brakes.distributor->SetED(0);
 		//-     WriteLog("B");
 	}
 }
@@ -774,7 +774,7 @@ void physics::Vehicle::SeriesMotorDynamicBrake(double dt)
 			break;
 		}
 	}
-	if (Vadd + abs(Im) > TUHEX_Sum + TUHEX_Diff || Hamulec->GetEDBCP() < 0.25 || TUHEX_ResChange || (TUHEX_StageActual == 0 && TUHEX_Stages > 0))
+	if (Vadd + abs(Im) > TUHEX_Sum + TUHEX_Diff || brakes.distributor->GetEDBCP() < 0.25 || TUHEX_ResChange || (TUHEX_StageActual == 0 && TUHEX_Stages > 0))
 	{
 		Vadd -= 500.0 * dt;
 		if (Vadd < TUHEX_MinIw)
@@ -1144,7 +1144,7 @@ void physics::Vehicle::SpeedControlByTime(double dt)
 void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters, double &PosRatio, double &tmp)
 {
 	InductionMotorDynamicBrakeFlag();
-	auto const edBCP{Hamulec->GetEDBCP() * inductionMotor.braking.cylinderPressureGain}; // stala napedu
+	auto const edBCP{brakes.distributor->GetEDBCP() * inductionMotor.braking.cylinderPressureGain}; // stala napedu
 	if (DynamicBrakeFlag)
 	{
 		PosRatio = InductionMotorBrakeRatio(ActiveInverters, edBCP);
@@ -1163,7 +1163,7 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 		                            PosRatio =
 		                                std::min(PosRatio, std::max(-1, 0.5 * (ScndCtrlActualPos * 2 - Vel))); */
 		// PosRatio = 1.0 * (PosRatio * 0 + 1) * PosRatio; // 1 * 1 * PosRatio = PosRatio
-		Hamulec->SetED(0);
+		brakes.distributor->SetED(0);
 		//           (Hamulec as TLSt).SetLBP(LocBrakePress);
 		tmp = 4; // szybkie malenie, powolne wzrastanie
 	}
@@ -1173,8 +1173,8 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 // brake or its own controller; off without them
 void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 {
-	double const edBCP = Hamulec->GetEDBCP();
-	auto const localbrakeactive{CabOccupied != 0 && LocHandle->GetCP() > 0.25};
+	double const edBCP = brakes.distributor->GetEDBCP();
+	auto const localbrakeactive{CabOccupied != 0 && brakes.independentValve->GetCP() > 0.25};
 	// gdy SplitEDPneumaticBrake jest aktywne, hamulec pomocniczy (LocalBrake) NIE wymusza
 	// zalaczenia hamulca elektrodynamicznego - ED jest sterowany wlasnym nastawnikiem
 	auto const dynbrakectrlactive{SplitEDPneumaticBrake && DynamicBrakeRatio() > 0.01 && DynamicBrakeAvailable()};
@@ -1185,9 +1185,9 @@ void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 		DynamicBrakeFlag = true;
 	}
 	else if ((edBCP < 0.25 && false == localbrakeforED && false == dynbrakectrlactive && AnPos < 0.01) ||
-	         (edBCP < 0.25 && ShuntModeAllow && false == dynbrakectrlactive && LocalBrakePosA < 0.01))
+	         (edBCP < 0.25 && ShuntModeAllow && false == dynbrakectrlactive && brakes.independentPosition < 0.01))
 		DynamicBrakeFlag = false;
-	else if (BrakePress > 0.25 && edBCP > 0.25 || localbrakeforED || AnPos > 0.02 || dynbrakectrlactive)
+	else if (brakes.cylinderPressure > 0.25 && edBCP > 0.25 || localbrakeforED || AnPos > 0.02 || dynbrakectrlactive)
 		DynamicBrakeFlag = true;
 }
 
@@ -1199,7 +1199,7 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 	// ustalanie współczynnika blendingu do luzowania hamulca PN
 	if (inductionMotor.state.maxForce * Sign(V) * DirAbsolute < -1)
 	{
-		PosRatio = -Sign(V) * DirAbsolute * inductionMotor.state.force / (inductionMotor.braking.maxForce * std::max(edBCP, std::max(0.01, Hamulec->GetEDBCP())) / MaxBrakePress[0]);
+		PosRatio = -Sign(V) * DirAbsolute * inductionMotor.state.force / (inductionMotor.braking.maxForce * std::max(edBCP, std::max(0.01, brakes.distributor->GetEDBCP())) / brakes.maxCylinderPressure[0]);
 		PosRatio = std::clamp(PosRatio, 0.0, 1.0);
 	}
 	else
@@ -1209,9 +1209,9 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 	PosRatio = static_cast<double>(Round(20.0 * PosRatio)) / 20.0; // stopniowanie PN/ED
 	if (PosRatio < 19.5 / 20.0)
 		PosRatio *= 0.9;
-	Hamulec->SetED(std::max(0.0, std::min(PosRatio, 1.0))); // ustalenie stopnia zmniejszenia ciśnienia
+	brakes.distributor->SetED(std::max(0.0, std::min(PosRatio, 1.0))); // ustalenie stopnia zmniejszenia ciśnienia
 	// ustalanie siły hamowania ED
-	if (Hamulec->GetEDBCP() > 0.25 && inductionMotor.braking.cylinderPressureGain < 0.001 || ActiveInverters < inductionMotor.inverterCount) // jeśli PN wyłącza ED
+	if (brakes.distributor->GetEDBCP() > 0.25 && inductionMotor.braking.cylinderPressureGain < 0.001 || ActiveInverters < inductionMotor.inverterCount) // jeśli PN wyłącza ED
 	{
 		PosRatio = 0;
 		inductionMotor.state.forceDemand = 0;
@@ -1225,13 +1225,13 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 			// w trybie split LocalBrake nie zaleca ED; uzywany jest DynamicBrakeCtrl
 			// oraz zwykle zapotrzebowanie z hamulca zespolonego (edBCP)
 			double const edLeverDemand = DynamicBrakeRatio();
-			PosRatio = -std::max(std::max(edLeverDemand, std::min(edBCP / MaxBrakePress[0], 1.0)), AnPos) * vhRamp;
-			inductionMotor.state.forceDemand = -std::min(1.0, std::max(edLeverDemand, edBCP / MaxBrakePress[0]));
+			PosRatio = -std::max(std::max(edLeverDemand, std::min(edBCP / brakes.maxCylinderPressure[0], 1.0)), AnPos) * vhRamp;
+			inductionMotor.state.forceDemand = -std::min(1.0, std::max(edLeverDemand, edBCP / brakes.maxCylinderPressure[0]));
 		}
 		else
 		{
-			PosRatio = -std::max(std::min(edBCP * 1.0 / MaxBrakePress[0], 1.0), AnPos) * vhRamp;
-			inductionMotor.state.forceDemand = -std::min(1.0, std::max(LocalBrakeRatio(), edBCP / MaxBrakePress[0]));
+			PosRatio = -std::max(std::min(edBCP * 1.0 / brakes.maxCylinderPressure[0], 1.0), AnPos) * vhRamp;
+			inductionMotor.state.forceDemand = -std::min(1.0, std::max(LocalBrakeRatio(), edBCP / brakes.maxCylinderPressure[0]));
 		}
 	}
 	return PosRatio;
@@ -1385,7 +1385,7 @@ void physics::Vehicle::InductionMotorOff()
 	{
 		inductionMotor.state = {};
 	}
-	Hamulec->SetED(0.0);
+	brakes.distributor->SetED(0.0);
 	inductionMotor.inverterFrequency = 0.0; //(Hamulec as TLSt).SetLBP(LocBrakePress);
 }
 

@@ -74,13 +74,13 @@ std::vector<channel> traction() {
 
 std::vector<channel> brakes() {
 	return {
-	    {"BrakeCtrlPos", [](auto const &M) { return M.BrakeCtrlPos; }},
+	    {"BrakeCtrlPos", [](auto const &M) { return M.brakes.handlePosition; }},
 	    {"PipePress", [](auto const &M) { return M.brakePipe.pressure; }},
-	    {"BrakePress", [](auto const &M) { return M.BrakePress; }},
-	    {"LocBrakePress", [](auto const &M) { return M.LocBrakePress; }},
-	    {"BRP", [](auto const &M) { return M.Hamulec->GetBRP(); }},
-	    {"VRP", [](auto const &M) { return M.Hamulec->GetVRP(); }},
-	    {"CRP", [](auto const &M) { return M.Hamulec->GetCRP(); }},
+	    {"BrakePress", [](auto const &M) { return M.brakes.cylinderPressure; }},
+	    {"LocBrakePress", [](auto const &M) { return M.brakes.independentCylinderPressure; }},
+	    {"BRP", [](auto const &M) { return M.brakes.distributor->GetBRP(); }},
+	    {"VRP", [](auto const &M) { return M.brakes.distributor->GetVRP(); }},
+	    {"CRP", [](auto const &M) { return M.brakes.distributor->GetCRP(); }},
 	};
 }
 
@@ -94,16 +94,16 @@ std::vector<channel> air() {
 
 std::vector<channel> handles() {
 	std::vector<channel> result{
-	    {"BrakeCtrlPosR", [](auto const &M) { return M.BrakeCtrlPosR; }},
-	    {"dpMainValve", [](auto const &M) { return M.dpMainValve; }},
-	    {"HandleCP", [](auto const &M) { return M.Handle->GetCP(); }},
-	    {"HandleRP", [](auto const &M) { return M.Handle->GetRP(); }},
-	    {"HandleEP", [](auto const &M) { return M.Handle->GetEP(); }},
-	    {"LocalBrakePosA", [](auto const &M) { return M.LocalBrakePosA; }},
-	    {"dpLocalValve", [](auto const &M) { return M.dpLocalValve; }},
+	    {"BrakeCtrlPosR", [](auto const &M) { return M.brakes.handlePositionReal; }},
+	    {"dpMainValve", [](auto const &M) { return M.brakes.driverValveFlow; }},
+	    {"HandleCP", [](auto const &M) { return M.brakes.driverValve->GetCP(); }},
+	    {"HandleRP", [](auto const &M) { return M.brakes.driverValve->GetRP(); }},
+	    {"HandleEP", [](auto const &M) { return M.brakes.driverValve->GetEP(); }},
+	    {"LocalBrakePosA", [](auto const &M) { return M.brakes.independentPosition; }},
+	    {"dpLocalValve", [](auto const &M) { return M.brakes.independentValveFlow; }},
 	};
 	for (int i = 0; i < 5; ++i) {
-		result.emplace_back(std::format("HandleSound{}", i), [i](auto const &M) { return M.Handle->GetSound(i); });
+		result.emplace_back(std::format("HandleSound{}", i), [i](auto const &M) { return M.brakes.driverValve->GetSound(i); });
 	}
 	return result;
 }
@@ -145,57 +145,57 @@ std::vector<channel> parameters() {
 	    {"BearingType", [](auto const &M) { return M.BearingType; }},
 	    {"ADist", [](auto const &M) { return M.ADist; }},
 	    {"BDist", [](auto const &M) { return M.BDist; }},
-	    {"NBpA", [](auto const &M) { return M.NBpA; }},
+	    {"NBpA", [](auto const &M) { return M.brakes.blocksPerAxle; }},
 	    {"SandCapacity", [](auto const &M) { return M.SandCapacity; }},
-	    {"BrakeSystem", [](auto const &M) { return static_cast<int>(M.BrakeSystem); }},
-	    {"BrakeValve", [](auto const &M) { return static_cast<int>(M.BrakeValve); }},
-	    {"BrakeHandle", [](auto const &M) { return static_cast<int>(M.BrakeHandle); }},
-	    {"BrakeLocHandle", [](auto const &M) { return static_cast<int>(M.BrakeLocHandle); }},
-	    {"LocalBrake", [](auto const &M) { return static_cast<int>(M.LocalBrake); }},
-	    {"ASBType", [](auto const &M) { return M.ASBType; }},
-	    {"MaxBrakeForce", [](auto const &M) { return M.MaxBrakeForce; }},
-	    {"P2FTrans", [](auto const &M) { return M.P2FTrans; }},
-	    {"BrakeMethod", [](auto const &M) { return M.BrakeMethod; }},
-	    {"HighPipePress", [](auto const &M) { return M.HighPipePress; }},
-	    {"LowPipePress", [](auto const &M) { return M.LowPipePress; }},
-	    {"DeltaPipePress", [](auto const &M) { return M.DeltaPipePress; }},
-	    {"CntrlPipePress", [](auto const &M) { return M.CntrlPipePress; }},
-	    {"BrakeVolume", [](auto const &M) { return M.BrakeVolume; }},
-	    {"BrakeVVolume", [](auto const &M) { return M.BrakeVVolume; }},
+	    {"BrakeSystem", [](auto const &M) { return static_cast<int>(M.brakes.kind); }},
+	    {"BrakeValve", [](auto const &M) { return static_cast<int>(M.brakes.distributorType); }},
+	    {"BrakeHandle", [](auto const &M) { return static_cast<int>(M.brakes.driverValveType); }},
+	    {"BrakeLocHandle", [](auto const &M) { return static_cast<int>(M.brakes.independentValveType); }},
+	    {"LocalBrake", [](auto const &M) { return static_cast<int>(M.brakes.localKind); }},
+	    {"ASBType", [](auto const &M) { return M.brakes.antiSlipType; }},
+	    {"MaxBrakeForce", [](auto const &M) { return M.brakes.maxForce; }},
+	    {"P2FTrans", [](auto const &M) { return M.brakes.pressureToForce; }},
+	    {"BrakeMethod", [](auto const &M) { return M.brakes.method; }},
+	    {"HighPipePress", [](auto const &M) { return M.brakes.pipeHighPressure; }},
+	    {"LowPipePress", [](auto const &M) { return M.brakes.pipeLowPressure; }},
+	    {"DeltaPipePress", [](auto const &M) { return M.brakes.pipePressureRange; }},
+	    {"CntrlPipePress", [](auto const &M) { return M.brakes.controlReservoirPressure; }},
+	    {"BrakeVolume", [](auto const &M) { return M.brakes.cylinderVolume; }},
+	    {"BrakeVVolume", [](auto const &M) { return M.brakes.valveVolume; }},
 	    {"VeselVolume", [](auto const &M) { return M.air.mainReservoirVolume; }},
-	    {"BrakeCylNo", [](auto const &M) { return M.BrakeCylNo; }},
-	    {"BrakeCylRadius", [](auto const &M) { return M.BrakeCylRadius; }},
-	    {"BrakeCylDist", [](auto const &M) { return M.BrakeCylDist; }},
-	    {"BrakeCylSpring", [](auto const &M) { return M.BrakeCylSpring; }},
-	    {"BrakeSlckAdj", [](auto const &M) { return M.BrakeSlckAdj; }},
-	    {"BrakeRigEff", [](auto const &M) { return M.BrakeRigEff; }},
-	    {"RapidMult", [](auto const &M) { return M.RapidMult; }},
-	    {"RapidVel", [](auto const &M) { return M.RapidVel; }},
-	    {"BrakeValveSize", [](auto const &M) { return M.BrakeValveSize; }},
+	    {"BrakeCylNo", [](auto const &M) { return M.brakes.cylinders.count; }},
+	    {"BrakeCylRadius", [](auto const &M) { return M.brakes.cylinders.radius; }},
+	    {"BrakeCylDist", [](auto const &M) { return M.brakes.cylinders.stroke; }},
+	    {"BrakeCylSpring", [](auto const &M) { return M.brakes.cylinders.springForce; }},
+	    {"BrakeSlckAdj", [](auto const &M) { return M.brakes.cylinders.slackAdjusterForce; }},
+	    {"BrakeRigEff", [](auto const &M) { return M.brakes.cylinders.riggingEfficiency; }},
+	    {"RapidMult", [](auto const &M) { return M.brakes.rapidRatio; }},
+	    {"RapidVel", [](auto const &M) { return M.brakes.rapidSpeed; }},
+	    {"BrakeValveSize", [](auto const &M) { return M.brakes.distributorSize; }},
 	    {"MinCompressor", [](auto const &M) { return M.air.compressor.minPressure; }},
 	    {"MaxCompressor", [](auto const &M) { return M.air.compressor.maxPressure; }},
 	    {"CompressorSpeed", [](auto const &M) { return M.air.compressor.speed; }},
-	    {"EmergencyValveOn", [](auto const &M) { return M.EmergencyValveOn; }},
+	    {"EmergencyValveOn", [](auto const &M) { return M.brakes.emergencyValve.onPressure; }},
 	    {"AirLeakRate", [](auto const &M) { return M.air.leakRate; }},
-	    {"BrakeCtrlPosNo", [](auto const &M) { return M.BrakeCtrlPosNo; }},
+	    {"BrakeCtrlPosNo", [](auto const &M) { return M.brakes.handlePositions; }},
 	    {"MainCtrlPosNo", [](auto const &M) { return M.MainCtrlPosNo; }},
 	    {"ScndCtrlPosNo", [](auto const &M) { return M.ScndCtrlPosNo; }},
 	    {"LightsPosNo", [](auto const &M) { return M.LightsPosNo; }},
-	    {"MBrake", [](auto const &M) { return M.MBrake ? 1.0 : 0.0; }},
+	    {"MBrake", [](auto const &M) { return M.brakes.hasHandBrake ? 1.0 : 0.0; }},
 	    {"StopBrakeDecc", [](auto const &M) { return M.brakes.holding.deceleration; }},
-	    {"BrakeDelays", [](auto const &M) { return M.BrakeDelays; }},
-	    {"BrakeOpModes", [](auto const &M) { return M.BrakeOpModes; }},
+	    {"BrakeDelays", [](auto const &M) { return M.brakes.availableDelays; }},
+	    {"BrakeOpModes", [](auto const &M) { return M.brakes.availableOperatingModes; }},
 	    {"Imin", [](auto const &M) { return M.Imin; }},
 	    {"Imax", [](auto const &M) { return M.Imax; }},
 	    {"EIMCtrlType", [](auto const &M) { return M.EIMCtrlType; }},
-	    {"Volume", [](auto const &M) { return M.Volume; }},
+	    {"Volume", [](auto const &M) { return M.brakes.reservoirAir; }},
 	    {"PantVolume", [](auto const &M) { return M.PantVolume; }},
 	};
 	for (int i = 0; i < 5; ++i) {
-		result.emplace_back(std::format("MaxBrakePress{}", i), [i](auto const &M) { return M.MaxBrakePress[i]; });
+		result.emplace_back(std::format("MaxBrakePress{}", i), [i](auto const &M) { return M.brakes.maxCylinderPressure[i]; });
 	}
 	for (int i = 0; i < 3; ++i) {
-		result.emplace_back(std::format("BrakeCylMult{}", i), [i](auto const &M) { return M.BrakeCylMult[i]; });
+		result.emplace_back(std::format("BrakeCylMult{}", i), [i](auto const &M) { return M.brakes.cylinders.leverRatio[i]; });
 	}
 	return result;
 }

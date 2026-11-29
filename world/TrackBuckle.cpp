@@ -215,7 +215,7 @@ void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
     }
     ++m_buckle_passes;
     auto const *physics { Dynamic.physics };
-    auto const train { physics != nullptr && track_buckle::stirs( std::abs( physics->Vel ), physics->BrakePress > 0.5 ) };
+    auto const train { physics != nullptr && track_buckle::stirs( std::abs( physics->Vel ), physics->brakes.cylinderPressure > 0.5 ) };
     auto const rise { rail_temperature_now() - m_cwr.neutral };
     auto const draw { track_buckle::draw( buckle_key(), Global.random_seed, track_buckle::pass, m_buckle_passes ) };
     m_buckle_armed = ( track_buckle::decide( rise, buckle_limits(), train, draw ) != track_buckle::verdict::none );

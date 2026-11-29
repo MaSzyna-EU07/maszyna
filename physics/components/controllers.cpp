@@ -894,7 +894,7 @@ bool physics::Vehicle::MotorConnectorsCheck()
 
 	// hunter-111211: wylacznik cisnieniowy
 	// (on some vehicles it watches the brake pipe alone)
-	ControlPressureSwitch = HasControlPressureSwitch && ((PressureSwitchBrakeCylinder && BrakePress > 2.0) || brakePipe.pressure < 3.6);
+	ControlPressureSwitch = HasControlPressureSwitch && ((PressureSwitchBrakeCylinder && brakes.cylinderPressure > 2.0) || brakePipe.pressure < 3.6);
 
 	if (true == ControlPressureSwitch)
 	{
@@ -1025,7 +1025,7 @@ void physics::Vehicle::CheckEIMIC(double dt)
 		EIMICFromUniversalController(dt, brakeDemand);
 		break;
 	}
-	if (LocHandleTimeTraxx)
+	if (brakes.independentTraxx)
 	{
 		EIMICTraxxLocalBrake(dt);
 	}
@@ -1041,7 +1041,7 @@ void physics::Vehicle::EIMICFromController(double const brakeDemand, double cons
 	{
 		if (eimic > 0.001)
 			eimic = std::max(0.002, eimic * (double)MainCtrlPosNo / ((double)MainCtrlPosNo - offset) - offset / ((double)MainCtrlPosNo - offset));
-		if (eimic < -0.001 && BrakeHandle != TBrakeHandle::MHZ_EN57)
+		if (eimic < -0.001 && brakes.driverValveType != TBrakeHandle::MHZ_EN57)
 			eimic = std::min(-0.002, eimic * (double)LocalBrakePosNo / ((double)LocalBrakePosNo - multiplier) + offset / ((double)LocalBrakePosNo - multiplier));
 	}
 	if (eimic > 0.001 && SpeedCtrlUnit.IsActive)
@@ -1154,7 +1154,7 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 		LastRelayTime = 0;
 		MainCtrlActualPos = MainCtrlPos;
 	}
-	if (Hamulec->GetEDBCP() > 0.3 && eimic < 0 && !UniCtrlIntegratedLocalBrakeCtrl) // when braking with pneumatic brake
+	if (brakes.distributor->GetEDBCP() > 0.3 && eimic < 0 && !UniCtrlIntegratedLocalBrakeCtrl) // when braking with pneumatic brake
 		eimic = 0; // shut off retarder
 	if (UniCtrlIntegratedBrakeCtrl == false && UniCtrlIntegratedLocalBrakeCtrl == false)
 	{
@@ -1168,17 +1168,17 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 // controller, at a brake handle moved alone, to the nearest position of the handle's
 void physics::Vehicle::UniversalControllerTrainBrake()
 {
-	if (UniCtrlList[MainCtrlPos].mode != BrakeCtrlPos && MainCtrlActualPos == MainCtrlPos) // there was no move of controller, but brake only
+	if (UniCtrlList[MainCtrlPos].mode != brakes.handlePosition && MainCtrlActualPos == MainCtrlPos) // there was no move of controller, but brake only
 	{
-		if (BrakeCtrlPos < UniCtrlList[MainCtrlPosNo].mode)
+		if (brakes.handlePosition < UniCtrlList[MainCtrlPosNo].mode)
 			BrakeLevelSet(UniCtrlList[MainCtrlPosNo].mode); // bottom clamping
-		if (BrakeCtrlPos > UniCtrlList[0].mode)
+		if (brakes.handlePosition > UniCtrlList[0].mode)
 			BrakeLevelSet(UniCtrlList[0].mode); // top clamping
 		if (IsCabMaster())
 		{
-			while (BrakeCtrlPos > UniCtrlList[MainCtrlPos].mode)
+			while (brakes.handlePosition > UniCtrlList[MainCtrlPos].mode)
 				DecMainCtrl(1); // find nearest position
-			while (BrakeCtrlPos < UniCtrlList[MainCtrlPos].mode)
+			while (brakes.handlePosition < UniCtrlList[MainCtrlPos].mode)
 				IncMainCtrl(1); // find nearest position
 		}
 	}
@@ -1197,11 +1197,11 @@ void physics::Vehicle::EIMICTraxxLocalBrake(double dt)
 	if (LocalBrakeRatio() > 0.6) // pozycja 2, zahamowywanie
 	{
 		eim_localbrake += dt * 0.17;
-		eim_localbrake = std::max(eim_localbrake, BrakePress / MaxBrakePress[0]);
+		eim_localbrake = std::max(eim_localbrake, brakes.cylinderPressure / brakes.maxCylinderPressure[0]);
 	}
 	else // pozycja 1, utrzymanie cisnienia
 	{
-		if (eim_localbrake < Hamulec->GetEDBCP() / MaxBrakePress[0])
+		if (eim_localbrake < brakes.distributor->GetEDBCP() / brakes.maxCylinderPressure[0])
 			eim_localbrake = 0;
 	}
 	eim_localbrake = std::clamp(eim_localbrake, 0.0, 1.0);
@@ -1212,7 +1212,7 @@ void physics::Vehicle::EIMICTraxxLocalBrake(double dt)
 // the value limited by the power, the spring brake, the pipe lock, the direction and the doors' permits
 void physics::Vehicle::EIMICLimit()
 {
-	auto const eimicpowerenabled{(MainCircuitPowered() || Power == 0.0) && (!brakes.spring.isActive || !brakes.spring.cutsOffDrive) && !LockPipe && DirAbsolute != 0};
+	auto const eimicpowerenabled{(MainCircuitPowered() || Power == 0.0) && (!brakes.spring.isActive || !brakes.spring.cutsOffDrive) && !brakes.pipeLock.locked && DirAbsolute != 0};
 	auto const eimicdoorenabled{(brakes.spring.isActive && brakes.spring.releasesParkingWithDoorOpen)};
 	double eimic_max = 0.0;
 	if (Doors.instances[VehicleSide::left].open_permit == false && Doors.instances[VehicleSide::right].open_permit == false)
@@ -1253,7 +1253,7 @@ void physics::Vehicle::CheckSpeedCtrl(double dt)
 		{
 			SpeedCtrlUnit.Standby = false;
 		}
-		if (!SpeedCtrlUnit.BrakeIntervention && (Hamulec->GetEDBCP() > 0.4 || brakePipe.pressure < HighPipePress - 0.2))
+		if (!SpeedCtrlUnit.BrakeIntervention && (brakes.distributor->GetEDBCP() > 0.4 || brakePipe.pressure < brakes.pipeHighPressure - 0.2))
 			SpeedCtrlUnit.Standby = true;
 		if (EIMCtrlType >= 3 && UniCtrlList[MainCtrlPos].SpeedUp <= 0)
 		{
@@ -1284,7 +1284,7 @@ void physics::Vehicle::CheckSpeedCtrl(double dt)
 			else
 				eimicSpeedCtrl = std::clamp(0.5 * (SpeedCtrlValue * 2 - Vel), -1.0, 1.0);
 		}
-		if ((SpeedCtrlAutoTurnOffFlag & 2) == 2 && Hamulec->GetEDBCP() > 0.25)
+		if ((SpeedCtrlAutoTurnOffFlag & 2) == 2 && brakes.distributor->GetEDBCP() > 0.25)
 		{
 			SpeedCtrlSwitch(false);
 			SpeedCtrlUnit.IsActive = false;

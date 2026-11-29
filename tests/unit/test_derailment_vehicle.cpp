@@ -141,7 +141,7 @@ TEST_CASE("derailment: the brake hoses tear") {
 		eu07vehicle.step(curve);
 	}
 	REQUIRE(eu07vehicle->Derailed == dr::outcome::overturned);
-	CHECK(eu07vehicle->AlarmChainFlag);
+	CHECK(eu07vehicle->brakes.alarmChain);
 }
 
 TEST_CASE("derailment: a stopped derailed vehicle stays put on a gradient") {

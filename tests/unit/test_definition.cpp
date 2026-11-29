@@ -14,8 +14,8 @@ TEST_CASE("definition: the wagon from data/wagon.json loads with its values") {
 	CHECK(wagon->Dim.L == doctest::Approx(26.8));
 	CHECK(wagon->WheelDiameter == doctest::Approx(0.96));
 	CHECK(wagon->NAxles == 4);
-	CHECK(wagon->MaxBrakePress[3] == doctest::Approx(3.8));
-	CHECK(wagon->BrakeSystem == TBrakeSystem::Pneumatic);
+	CHECK(wagon->brakes.maxCylinderPressure[3] == doctest::Approx(3.8));
+	CHECK(wagon->brakes.kind == TBrakeSystem::Pneumatic);
 }
 
 TEST_CASE("definition: keys set by the test reach the vehicle") {
@@ -63,7 +63,7 @@ TEST_CASE("definition: lines the loader skips or trims: comments, a hash anywher
 	REQUIRE(wagon.LoadFIZ_Text(crlf));
 	CHECK(wagon.Mass == doctest::Approx(42200.0));
 	CHECK(wagon.Vmax == doctest::Approx(120.0));
-	CHECK(wagon.MaxBrakePress[3] == doctest::Approx(3.8));
+	CHECK(wagon.brakes.maxCylinderPressure[3] == doctest::Approx(3.8));
 }
 
 TEST_CASE("definition: a compressor list, whose positions allow the compressor and scale its speed and limits") {

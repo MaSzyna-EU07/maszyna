@@ -72,11 +72,11 @@ TEST_CASE("handover: the departure signal the AI was giving stops") {
 TEST_CASE("handover: the brake releaser the AI was holding lets go") {
 	auto cab{cab_vehicle()};
 	cab->BrakeReleaser(1);
-	REQUIRE(cab->Hamulec->Releaser());
+	REQUIRE(cab->brakes.distributor->Releaser());
 
 	handover::release_ai_controls(cab.physics(), cab.physics());
 
-	CHECK_FALSE(cab->Hamulec->Releaser());
+	CHECK_FALSE(cab->brakes.distributor->Releaser());
 }
 
 TEST_CASE("handover: nothing the AI didn't latch changes") {
@@ -87,7 +87,7 @@ TEST_CASE("handover: nothing the AI didn't latch changes") {
 	CHECK(cab->WarningSignal == 0);
 	CHECK_FALSE(cab->SandDose);
 	CHECK_FALSE(cab->DepartureSignal);
-	CHECK_FALSE(cab->Hamulec->Releaser());
+	CHECK_FALSE(cab->brakes.distributor->Releaser());
 }
 
 TEST_CASE("handover: the light selector moves to the position giving the head lights the AI has set") {

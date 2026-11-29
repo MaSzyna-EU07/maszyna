@@ -266,7 +266,7 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 bool physics::Vehicle::RadiostopSwitch(bool Switch)
 {
 	bool EBS;
-	if (BrakeSystem != TBrakeSystem::Individual && BrakeCtrlPosNo > 0)
+	if (brakes.kind != TBrakeSystem::Individual && brakes.handlePositions > 0)
 	{
 
 		if (true == Switch && false == RadioStopFlag)

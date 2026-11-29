@@ -52,10 +52,10 @@ void get_ready(vehicle &Loco, test::track const &Track) {
 	REQUIRE(Loco->DirActive > 0);
 	// the brake pipe was charged during the start-up: the brakes release slowly (about a minute), and the pressure
 	// switch keeps the line contactors open while the brake cylinders hold over 2 bar
-	for (int second = 0; second < 180 && Loco->BrakePress > 0.1; ++second) {
+	for (int second = 0; second < 180 && Loco->brakes.cylinderPressure > 0.1; ++second) {
 		test::drive(driven, Track, 1.0);
 	}
-	REQUIRE(Loco->BrakePress <= 0.1);
+	REQUIRE(Loco->brakes.cylinderPressure <= 0.1);
 	// the line contactors close on the first position past the ones with no power, as the driver passes it
 	move_to(Loco, lower);
 	test::drive(driven, Track, 1.0);

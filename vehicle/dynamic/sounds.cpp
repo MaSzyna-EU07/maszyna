@@ -79,7 +79,7 @@ void TDynamicObject::RenderSounds() {
     // brake system and braking sounds:
 
     // brake cylinder piston
-    auto const brakepressureratio { std::max( 0.0, physics->BrakePress ) / std::max( 1.0, physics->MaxBrakePress[ 3 ] ) };
+    auto const brakepressureratio { std::max( 0.0, physics->brakes.cylinderPressure ) / std::max( 1.0, physics->brakes.maxCylinderPressure[ 3 ] ) };
     renderBrakeCylinderSounds( brakepressureratio );
     renderEpBrakeSounds( dt );
     renderEmergencyBrakeSound();
@@ -233,7 +233,7 @@ void TDynamicObject::renderBrakeCylinderSounds( double const brakepressureratio 
         }
         // actual sound playback
         auto const quantizedratio { static_cast<int>( 15 * brakepressureratio ) };
-        auto const lastbrakepressureratio { std::max( 0.f, m_lastbrakepressure ) / std::max( 1.0, physics->MaxBrakePress[ 3 ] ) };
+        auto const lastbrakepressureratio { std::max( 0.f, m_lastbrakepressure ) / std::max( 1.0, physics->brakes.maxCylinderPressure[ 3 ] ) };
         auto const quantizedratiochange { quantizedratio - static_cast<int>( 15 * lastbrakepressureratio ) };
         if( quantizedratiochange > 0 ) {
             m_brakecylinderpistonadvance
@@ -257,10 +257,10 @@ void TDynamicObject::renderBrakeCylinderSounds( double const brakepressureratio 
 void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 
 	// epbrake - epcompact
-	if (physics->BrakeSystem == TBrakeSystem::ElectroPneumatic && physics->LocHandle) {
-		auto const epbrakepressureratio{ std::min( std::max( 0.0, physics->LocHandle->GetCP() ) / std::max( 1.0, physics->MaxBrakePress[0] ),
+	if (physics->brakes.kind == TBrakeSystem::ElectroPneumatic && physics->brakes.independentValve) {
+		auto const epbrakepressureratio{ std::min( std::max( 0.0, physics->brakes.independentValve->GetCP() ) / std::max( 1.0, physics->brakes.maxCylinderPressure[0] ),
 												   m_epbrakepressurechangedectimer > -1.0f ?
-													   std::max( physics->LocalBrakePosAEIM, physics->Hamulec->GetEDBCP() / physics->MaxBrakePress[3]) :
+													   std::max( physics->brakes.independentPositionEim, physics->brakes.distributor->GetEDBCP() / physics->brakes.maxCylinderPressure[3]) :
 														1.0 ) };
 		if ( m_lastepbrakepressure != -1.f ) {
 			// HACK: potentially reset playback of opening bookend sounds
@@ -274,7 +274,7 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 			m_epbrakepressurechangedectimer += dt;
 			// actual sound playback
 			auto const epquantizedratio{ static_cast<int>( 50 * epbrakepressureratio) };
-			auto const lastepbrakepressureratio { std::max( 0.f, m_lastepbrakepressure ) / std::max( 1.0, physics->MaxBrakePress[0] ) };
+			auto const lastepbrakepressureratio { std::max( 0.f, m_lastepbrakepressure ) / std::max( 1.0, physics->brakes.maxCylinderPressure[0] ) };
 			auto const epquantizedratiochange { epquantizedratio - static_cast<int>( 50 * lastepbrakepressureratio ) };
 			if ( epquantizedratiochange > 0 && m_epbrakepressurechangeinctimer > 0.05f) {
 				m_epbrakepressureincrease
@@ -295,8 +295,8 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 			}
 		}
 		if ( m_epbrakepressurechangeinctimer == 0 || m_epbrakepressurechangedectimer == 0 )
-		m_lastepbrakepressure = std::min( physics->LocHandle->GetCP(),
-										  physics->LocalBrakePosAEIM * std::max( 1.0, physics->MaxBrakePress[0] ) );
+		m_lastepbrakepressure = std::min( physics->brakes.independentValve->GetCP(),
+										  physics->brakes.independentPositionEim * std::max( 1.0, physics->brakes.maxCylinderPressure[0] ) );
 	}
 }
 
@@ -304,9 +304,9 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 void TDynamicObject::renderEmergencyBrakeSound() {
 
     // emergency brake
-    if( physics->EmergencyValveFlow > 0.025 ) {
+    if( physics->brakes.emergencyValve.flow > 0.025 ) {
         // smooth out air flow rate
-        m_emergencybrakeflow = m_emergencybrakeflow == 0.0 ? physics->EmergencyValveFlow : std::lerp(m_emergencybrakeflow, physics->EmergencyValveFlow, 0.1);
+        m_emergencybrakeflow = m_emergencybrakeflow == 0.0 ? physics->brakes.emergencyValve.flow : std::lerp(m_emergencybrakeflow, physics->brakes.emergencyValve.flow, 0.1);
         // scale volume based on the flow rate and on the pressure in the main pipe
         auto const flowpressure { std::clamp( m_emergencybrakeflow, 0.0, 1.0 ) + std::clamp( 0.1 * physics->brakePipe.pressure, 0.0, 0.5 ) };
          m_emergencybrake
@@ -314,7 +314,7 @@ void TDynamicObject::renderEmergencyBrakeSound() {
             .gain( m_emergencybrake.m_amplitudeoffset + std::clamp( flowpressure, 0.0, 1.0 ) * m_emergencybrake.m_amplitudefactor )
             .play( sound_flags::exclusive | sound_flags::looping );
    }
-    else if( physics->EmergencyValveFlow < 0.015 ) {
+    else if( physics->brakes.emergencyValve.flow < 0.015 ) {
         m_emergencybrakeflow = 0.0;
         m_emergencybrake.stop();
     }
@@ -328,10 +328,10 @@ void TDynamicObject::renderAirReleaseSounds( double const dt, double const brake
     // air release
     if( m_lastbrakepressure != -1.f ) {
         // calculate rate of pressure drop in brake cylinder, once it's been initialized
-        auto const brakepressuredifference{ m_lastbrakepressure - physics->BrakePress };
+        auto const brakepressuredifference{ m_lastbrakepressure - physics->brakes.cylinderPressure };
         m_brakepressurechange = std::lerp( m_brakepressurechange, brakepressuredifference / dt, 0.05f );
     }
-    m_lastbrakepressure = physics->BrakePress;
+    m_lastbrakepressure = physics->brakes.cylinderPressure;
     // ensure some basic level of volume and scale it up depending on pressure in the cylinder; scale this by the air release rate
     volume = rsUnbrake.m_amplitudefactor * m_brakepressurechange * ( 0.25 + 0.75 * brakepressureratio );
     if( m_brakepressurechange > 0.05 && brakepressureratio > 0.05 ) {
@@ -349,11 +349,11 @@ void TDynamicObject::renderAirReleaseSounds( double const dt, double const brake
     }
 
     // Dzwiek odluzniacza
-    if( physics->Hamulec->Releaser() ) {
+    if( physics->brakes.distributor->Releaser() ) {
         sReleaser
             .gain(
                 std::clamp(
-                    physics->BrakePress * 1.25, // arbitrary multiplier
+                    physics->brakes.cylinderPressure * 1.25, // arbitrary multiplier
                     0., 1. ) )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
@@ -368,7 +368,7 @@ void TDynamicObject::renderSlipAndSandSounds() {
     // slipping wheels
     if( physics->SlippingWheels ) {
 
-        if( physics->UnitBrakeForce > 100.0
+        if( physics->brakes.unitForce > 100.0
             && GetVelocity() > 1.0 ) {
 
             auto const velocitydifference{ GetVelocity() / physics->Vmax };
@@ -398,12 +398,12 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
     // brakes
     auto brakeforceratio{ 0.0 };
     if( //( false == occupied->SlippingWheels ) &&
-        physics->UnitBrakeForce > 10.0
+        physics->brakes.unitForce > 10.0
      && physics->Vel > 0.05 ) {
 
         brakeforceratio =
             std::clamp(
-                physics->UnitBrakeForce / std::max( 1.0, physics->BrakeForceR( 1.0, physics->Vel ) / ( physics->NAxles * std::max( 1, physics->NBpA ) ) ),
+                physics->brakes.unitForce / std::max( 1.0, physics->BrakeForceR( 1.0, physics->Vel ) / ( physics->NAxles * std::max( 1, physics->brakes.blocksPerAxle ) ) ),
                 0.0, 1.0 );
         rsBrake
             .pitch( rsBrake.m_frequencyoffset + physics->Vel * rsBrake.m_frequencyfactor )
@@ -416,7 +416,7 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
 
     // yB: przyspieszacz (moze zadziala, ale dzwiek juz jest)
     if( true == bBrakeAcc ) {
-        if( true == TestFlag( physics->Hamulec->GetSoundFlag(), sf_Acc ) ) {
+        if( true == TestFlag( physics->brakes.distributor->GetSoundFlag(), sf_Acc ) ) {
             sBrakeAcc.play( sound_flags::exclusive );
         }
     }
@@ -620,7 +620,7 @@ void TDynamicObject::renderHornSounds() {
         // for moving vehicle combine regular horn activation flag with emergency brake horn activation flag, if the brake is active;
         // the horns without the air or the voltage they need stay silent
         auto const warningsignal { physics->SoundingHorns(
-            ( physics->Vel > 0.5 && physics->AlarmChainFlag ?
+            ( physics->Vel > 0.5 && physics->brakes.alarmChain ?
                 physics->EmergencyBrakeWarningSignal :
                 0 )
             | physics->WarningSignal ) };

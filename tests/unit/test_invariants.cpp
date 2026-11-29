@@ -16,7 +16,7 @@ TEST_CASE("invariants: a vehicle in an impossible state, reported once with its 
 	CHECK(trace.violations().empty());
 
 	trace.mark("overfilled");
-	eu07->BrakePress = 50.0;
+	eu07->brakes.cylinderPressure = 50.0;
 	trace.sample(0.01, eu07.physics());
 	trace.sample(0.02, eu07.physics());
 	REQUIRE(trace.violations().size() == 1);
@@ -26,7 +26,7 @@ TEST_CASE("invariants: a vehicle in an impossible state, reported once with its 
 	CHECK(violation.find("after \"overfilled\"") != std::string::npos);
 	CHECK(violation.find("BrakePress=50") != std::string::npos);
 
-	eu07->BrakePress = 0.0;
+	eu07->brakes.cylinderPressure = 0.0;
 	eu07->V = std::nan("");
 	trace.sample(0.03, eu07.physics());
 	CHECK(trace.violations().size() > 1);

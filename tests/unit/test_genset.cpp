@@ -93,10 +93,10 @@ bool start_on_genset(vehicle &Vehicle, track const &Track = no_wire, double cons
 		if (cab.Mains && cab.ConverterFlag && cab.mainPipe.pressure >= 4.5) {
 			// and the brakes let go
 			test::release_brakes(cab);
-			for (auto wait = 0; wait < 120 && cab.BrakePress > 0.05; ++wait) {
+			for (auto wait = 0; wait < 120 && cab.brakes.cylinderPressure > 0.05; ++wait) {
 				run(Vehicle, 1.0, Track);
 			}
-			return cab.BrakePress <= 0.05;
+			return cab.brakes.cylinderPressure <= 0.05;
 		}
 	}
 	return false;
@@ -486,7 +486,7 @@ braking brake_from_60(vehicle &Dragon, track const &Track) {
 	}
 	run(Dragon, 2.0, Track);
 	cab.DynamicBrakeSwitch(true);
-	cab.BrakeLevelSet(cab.Handle->GetPos(bh_FB));
+	cab.BrakeLevelSet(cab.brakes.driverValve->GetPos(bh_FB));
 	braking result;
 	auto const speed{cab.Vel};
 	for (auto step_count = 0L; step_count < 2000; ++step_count) {
