@@ -1054,7 +1054,7 @@ debug_panel::update_vehicle_coupler( VehicleEnd const Side ) {
         controltype.c_str(),
         connected->name().c_str(),
         adapterstatus.c_str(),
-        physics.Couplers[ Side ].CouplingFlag,
+        physics.Couplers[ Side ].CouplingFlag.Bits(),
         physics.Neighbours[ Side ].distance );
 
 	return { m_buffer.data() };
