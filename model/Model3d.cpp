@@ -27,6 +27,8 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "utilities/wholefile.h"
 
 #include <bit>
+#include <filesystem>
+#include <initializer_list>
 
 //---------------------------------------------------------------------------
 
@@ -1774,6 +1776,27 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 
 namespace
 {
+// modelformat e4d: an .e4d older than the .e3d / .t3d it was made from isn't used, the model was changed after it was
+// converted (the hash of the source in its header would need the source read whole to be compared)
+bool e4d_up_to_date(std::string const &E4d, std::initializer_list<std::string> const Sources)
+{
+	std::error_code error;
+	auto const made{std::filesystem::last_write_time(E4d, error)};
+	if (error)
+		return false;
+	for (auto const &source : Sources)
+	{
+		if (source.empty())
+			continue;
+		if (auto const changed{std::filesystem::last_write_time(source, error)}; (false == bool(error)) && (changed > made))
+		{
+			WriteLog("Model \"" + source + "\" is newer than its \"" + E4d + "\", which isn't used", logtype::model);
+			return false;
+		}
+	}
+	return true;
+}
+
 // Fazy szczegółowości nazwane "<nazwa>_LOD<n>" (części sieci trakcyjnej) dostają zakresy widoczności tutaj,
 // żeby nie trzeba było wpisywać ich w modelach: kolejne fazy zmieniają się na 20, 40, 100, 300 i 400 m,
 // a ostatnia faza, jaką część ma, zostaje widoczna do 400 m (drobnica: model mieszczący się w promieniu 0,5 m
@@ -1875,7 +1898,8 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 			Init();
 		assign_lod_ranges(Root, name);
 	}
-	else if (auto const e4dfile{Global.modelformat_e4d ? FileCased(name + ".e4d") : std::string{}}; (false == e4dfile.empty()) && LoadFromE4D(e4dfile, dynamic))
+	else if (auto const e4dfile{Global.modelformat_e4d ? FileCased(name + ".e4d") : std::string{}};
+	         (false == e4dfile.empty()) && e4d_up_to_date(e4dfile, {binaryfile, textfile}) && LoadFromE4D(e4dfile, dynamic))
 	{
 		// modelformat e4d: the .e4d made from the model takes its place; one which doesn't load leaves the .e3d / .t3d to go on
 		asBinary = "";

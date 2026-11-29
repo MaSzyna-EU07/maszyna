@@ -15,13 +15,16 @@ http://mozilla.org/MPL/2.0/.
 #include "model/e4d/e4d_io.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #include "utilities/wholefile.h"
 
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
 #include <atomic>
+#include <exception>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <thread>
@@ -281,12 +284,24 @@ void submodel_builder::fill_geometry() {
 	// the biggest first, so the threads end at about the same time
 	std::ranges::sort(m_jobs, std::ranges::greater{}, [](geometry_job const &Job) { return Job.primitive->vertex_count; });
 	std::atomic<std::size_t> next{0};
-	auto const work{[this, &next] {
-		while (true) {
-			auto const index{next.fetch_add(1)};
-			if (index >= m_jobs.size())
-				break;
-			fill(m_jobs[index]);
+	// the first exception of a worker (no memory for the vertices) is thrown again here, after all of them ended: left in a
+	// thread of its own it would end the program instead of the model falling back to its .e3d
+	std::exception_ptr failure;
+	std::mutex failurelock;
+	auto const work{[this, &next, &failure, &failurelock] {
+		try {
+			while (true) {
+				auto const index{next.fetch_add(1)};
+				if (index >= m_jobs.size())
+					break;
+				fill(m_jobs[index]);
+			}
+		}
+		catch (...) {
+			std::scoped_lock lock{failurelock};
+			if (failure == nullptr)
+				failure = std::current_exception();
+			next = m_jobs.size();
 		}
 	}};
 	{
@@ -296,6 +311,8 @@ void submodel_builder::fill_geometry() {
 			workers.emplace_back(work);
 		work();
 	} // the workers join here
+	if (failure != nullptr)
+		std::rethrow_exception(failure);
 }
 
 } // namespace
@@ -309,8 +326,14 @@ bool TModel3d::LoadFromE4D(std::string const &FileName, bool const dynamic) {
 	}
 	e4d::model model;
 	// the game has no use for the sections it doesn't know
-	if (auto const result{e4d::read(std::as_bytes(std::span{file.data.get(), file.size}), model, {false, false})}; false == result.ok) {
-		ErrorLog("Bad model: \"" + FileName + "\" isn't a valid E4D file: " + result.error, logtype::model);
+	try {
+		if (auto const result{e4d::read(std::as_bytes(std::span{file.data.get(), file.size}), model, {false, false})}; false == result.ok) {
+			ErrorLog("Bad model: \"" + FileName + "\" isn't a valid E4D file: " + result.error, logtype::model);
+			return false;
+		}
+	}
+	catch (std::exception const &Error) {
+		ErrorLog("Bad model: \"" + FileName + "\" can't be read: " + Error.what(), logtype::model);
 		return false;
 	}
 	if (model.nodes.empty()) {
@@ -328,9 +351,21 @@ bool TModel3d::LoadFromE4D(std::string const &FileName, bool const dynamic) {
 	iSubModelsCount = static_cast<int>(model.nodes.size());
 	Root = new TSubModel[model.nodes.size()];
 	submodel_builder builder{model, Textures, Names, Matrices};
-	for (std::uint32_t idx = 0; idx < model.nodes.size(); ++idx)
-		builder.build(idx, Root[idx]);
-	builder.fill_geometry();
+	try {
+		for (std::uint32_t idx = 0; idx < model.nodes.size(); ++idx)
+			builder.build(idx, Root[idx]);
+		builder.fill_geometry();
+	}
+	catch (std::exception const &Error) {
+		// nothing of the model is kept, so its .e3d / .t3d is loaded in its place
+		SafeDeleteArray(Root);
+		iSubModelsCount = 0;
+		Textures.clear();
+		Names.clear();
+		Matrices.clear();
+		ErrorLog("Bad model: \"" + FileName + "\" can't be built: " + Error.what(), logtype::model);
+		return false;
+	}
 	m_vertexcount += builder.vertex_count;
 	m_indexcount += builder.index_count;
 	// the tangents come with the vertices
