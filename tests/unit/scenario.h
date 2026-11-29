@@ -17,7 +17,7 @@ namespace test {
 //   scenario.add("elf_v1/21we-a", 1).add("elf_v1/21we-b").add("elf_v1/21we-c");
 //   scenario.start_up();
 //   scenario.act("open left");
-//   scenario.cab().OperateDoors(side::left, true);
+//   scenario.cab().OperateDoors(VehicleSide::left, true);
 //   scenario.wait(10.0);
 //   scenario.check();
 class scenario {
@@ -25,11 +25,11 @@ public:
 	scenario(std::string Name, std::vector<channel> Channels, track const &Track = {0.15, 0.0, catenary_3kv});
 
 	// adds a real vehicle at the back, see consist::add()
-	scenario &add(std::string const &Path, int Cab = 0, int Coupling = consist::full_coupling, double Velocity = 0.0, double Gap = 0.0);
+	scenario &add(std::string const &Path, int Cab = 0, CouplingSet couplings = consist::full_coupling, double Velocity = 0.0, double Gap = 0.0);
 
 	consist &train() { return m_train; }
-	TMoverParameters &vehicle(std::size_t Index) { return m_train[Index].mover(); }
-	TMoverParameters &cab() { return m_train[0].mover(); }
+	physics::Vehicle &vehicle(std::size_t Index) { return m_train[Index].physics(); }
+	physics::Vehicle &cab() { return m_train[0].physics(); }
 	driven driver() { return driving(m_train); }
 	track &line() { return m_track; }
 
