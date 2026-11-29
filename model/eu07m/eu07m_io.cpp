@@ -577,6 +577,7 @@ bool file_reader::dispatch(section_entry const &Entry, section_bytes const &Sect
 		case section::key_times: result = Section.stream(Model.key_times, error); break;
 		case section::key_vectors: result = Section.stream(Model.key_vectors, error); break;
 		case section::key_rotations: result = Section.stream(Model.key_rotations, error); break;
+		case section::geometry_references: result = Section.table(Model.geometry_references, error); break;
 		default: known = false; break;
 	}
 	if (false == result)
@@ -619,6 +620,11 @@ read_result file_reader::run(model &Model) {
 			Model = model{};
 			return {false, std::format("the model has no section {}", fourcc_name(required))};
 		}
+	}
+	// the geometry kept in the store of the family goes back in its place in the streams
+	if (std::string error; false == insert_blocks(Model, m_options.blocks, error)) {
+		Model = model{};
+		return {false, error};
 	}
 	if (auto const faults{validate(Model, 1)}; false == faults.empty()) {
 		Model = model{};
@@ -834,6 +840,7 @@ class validator {
 	void component_ranges(std::uint32_t First, std::uint32_t Count, target_kind Kind, std::uint32_t Target, std::string_view Owner);
 	void tables();
 	void clips();
+	void geometry_references();
 	void track(std::uint32_t Index, track_record const &Track);
 	void track_times(std::uint32_t Index, track_record const &Track);
 
@@ -1146,6 +1153,22 @@ void validator::track_times(std::uint32_t const Index, track_record const &Track
 		fault(std::format("track {} has times which aren't numbers from 0 up", Index));
 }
 
+// a primitive kept in the store has its vertex and index ranges to itself, and the counts of its reference
+void validator::geometry_references() {
+	for (auto const &reference : m_model.geometry_references) {
+		if (reference.primitive >= m_model.primitives.size()) {
+			fault(std::format("a geometry reference names primitive {}, which the model hasn't", reference.primitive));
+			continue;
+		}
+		auto const &primitive{m_model.primitives[reference.primitive]};
+		auto const indices{(primitive.flags & primitive_flags::indexed) != 0 ? primitive.index_count : 0u};
+		if (reference.vertex_count != primitive.vertex_count || reference.index_count != indices)
+			fault(std::format("the geometry reference of primitive {} has other counts than the primitive", reference.primitive));
+		else if (false == shareable(m_model, reference.primitive))
+			fault(std::format("primitive {} is in the geometry store, and shares its vertices or indices with another one", reference.primitive));
+	}
+}
+
 std::vector<std::string> validator::run() {
 	nodes();
 	transforms();
@@ -1158,12 +1181,22 @@ std::vector<std::string> validator::run() {
 	components();
 	tables();
 	clips();
+	geometry_references();
 	return m_faults;
 }
 
 } // namespace
 
+// the file of the model as it is, its streams whole or already without the ranges of its references
+std::vector<std::byte> write_model(model const &Model, write_options const &Options);
+
 std::vector<std::byte> write(model const &Model, write_options const &Options) {
+	if (false == Model.geometry_references.empty())
+		return write_model(remove_referenced(Model), Options);
+	return write_model(Model, Options);
+}
+
+std::vector<std::byte> write_model(model const &Model, write_options const &Options) {
 	file_builder builder;
 	builder.add(section::strings, true, section_alignment, encode_strings(Model.strings));
 	builder.table(section::name_index, Model.name_index, false);
@@ -1182,6 +1215,8 @@ std::vector<std::byte> write(model const &Model, write_options const &Options) {
 		builder.add(section::component_data, false, section_alignment, Model.component_data);
 	builder.table(section::bounds, Model.bounds, false);
 	builder.table(section::edit, Model.edit, false);
+	// required: without the blocks of the store the streams are short
+	builder.table(section::geometry_references, Model.geometry_references, false == Model.geometry_references.empty());
 	builder.table(section::clips, Model.clips, false);
 	builder.table(section::clip_tracks, Model.clip_tracks, false);
 	builder.stream(section::key_times, Model.key_times, false);

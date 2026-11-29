@@ -800,6 +800,8 @@ set(CORE_SOURCES
 "model/eu07m/eu07m_io.cpp"
 "model/eu07m/eu07m_build.cpp"
 "model/eu07m/eu07m_dump.cpp"
+"model/eu07m/eu07m_store.cpp"
+"model/eu07m/eu07m_pack.cpp"
 "model/skinning.cpp"
 "model/clip.cpp"
 "${DEPS_DIR}/zstd/zstd.c"

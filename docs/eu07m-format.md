@@ -7,7 +7,8 @@ and this description from drifting apart.
 
 State: version 1.0. The format, its reader, writer and the conversion from E3D/T3D (stage 1); the loading in the game behind a
 switch (stage 2); the compact streams in the Vulkan renderer (stage 3); the instancing of models with lights (stage 5); skinning
-(stage 4); animation clips and channels (stage 8). See "In the game".
+(stage 4); animation clips and channels (stage 8); the geometry shared by the variants of a family (`GREF`). See "In the game"
+and "Geometry shared by a family".
 
 ## Principles
 
@@ -93,6 +94,7 @@ the element count is the section size divided by the element size.
 | `ATRK` | no | [T] 24 B | a track of a clip: `u32` node, `u8` part (0 translation, 1 rotation, 2 scale), `u8` interpolation (0 step, 1 linear, 2 cubic), `u16` 0, `u32` key count, `u32` first time in `ATIM`, `u32` first value in `AVEC` or `AROT`, `u32` 0 |
 | `ATIM` | no | [S] 4 B | the times of the keys, `f32` seconds, from 0, not decreasing within a track |
 | `AVEC` | no | [S] 12 B | the values of translations and scales, `f32 × 3`; with cubic interpolation three for each key: in-tangent, value, out-tangent (as in glTF) |
+| `GREF` | yes, when present | [T] 32 B | a primitive whose geometry is in the store of the family: `u32` primitive, `u32` 0, `u64 × 2` hash of the block, `u32` vertex count, `u32` index count. See "Geometry shared by a family" |
 | `AROT` | no | [S] 8 B | rotations, "smallest three": the three smaller components of the quaternion `snorm16 × 3` (multiplied by √2), `u16` index of the largest (0 x … 3 w), which is positive and rebuilt from the others |
 
 All the vertex streams (`VPOS`, `VATT`, `VSKN`/`VSKW`, `VUSR`, `VBND`) have the same element count: one for each vertex of the file.
@@ -181,6 +183,35 @@ reads only `VPOS` (and `VBND` in merged primitives).
 `u32` name, `u32` mesh, `u32` first item in `VGIT`, `u32` item count, `u32` flags (0x1 the items are pairs (first, count), 0x2
 weights in `VGWT`), `u32 × 2` the components of the group (first, count), `u32` 0. The vertex indices are those of the streams of
 the file (absolute).
+
+## Geometry shared by a family
+
+The variants of a vehicle repeat the same parts byte for byte (the `include`s of their `.t3d`). Measured on the converted models
+of the game, the folders of a family are 7% to 38% of their size with their shared parts kept once (EU07M, blocks of at least
+4 KiB): `cd/181_v2` 60.8 MB → 4.0 MB, `pkp/11xa_v2/main` 69.3 MB → 5.8 MB, `pkp/elf_v1` 109.6 MB → 39.0 MB, `pkp/en57_v1`
+104.1 MB → 39.3 MB. PR #521 showed the problem first, on E3D.
+
+- **Block.** The geometry of one primitive: a 16 B header (`u32` the vertex streams it has, as bits 0x1 `VPOS`, 0x2 `VATT`, 0x4
+  `VSKN`, 0x8 `VSKW`, 0x10 `VUSR`, 0x20 `VBND`; `u32` vertex count; `u32` index count; `u32` index size 0, 2 or 4), then its vertices
+  in each of those streams in that order, then its indices. Its id is 128 bits: two FNV-1a 64 of its bytes, with the seeds
+  `0xcbf29ce484222325` and `0x84222325cbf29ce4`. A primitive can be kept in the store only when its vertex and index ranges are
+  its own.
+- **The store** of the family is `geometry.eu07mpack` in the folder of the models: a 32 B header (magic `EU7P`, `u16` major 1,
+  `u16` minor 0, `u32` block count, `u32` flags, `u64` offset of the index, 8 B of zeroes), the blocks one after another, each
+  packed with zstd when it saves an eighth, and the index: entries of 40 B (`u64 × 2` id, `u64` offset, `u32` size in the file,
+  `u32` size unpacked, `u32` flags (0x1 zstd), `u32` 0), sorted by the id.
+- **In a model file,** `GREF` names the primitives kept in the store. The writer leaves their vertex and index ranges out of the
+  streams of the file; the reader takes their blocks from the store, checks the id and the counts of each, and puts them back in
+  their places, so the model in memory always has its whole streams and nothing past the reader knows the difference. A model
+  with references and no store, or a block which isn't the one referred to, is refused with the reason in the log. `GREF` is a
+  required section, so a reader which doesn't know it refuses the file rather than reading short streams.
+- **The game** opens the store of a folder once and keeps it, reading the blocks from it as the models ask for them.
+- **The tools.** `eu07 -eu07m pack <folder> [minimum bytes]` moves every block of at least the minimum (4096 by default) which
+  occurs more than once in the models of the folder into its store, made anew from all of them, and writes the models again
+  referring to it; each model is read back and compared with what it was before it's replaced. `eu07 -eu07m unpack <folder>`
+  writes the models whole again (the store is left to be deleted). `dump` and `validate` read the store of the folder.
+- The renderer still makes the geometry of each model on its own; a part shared by the variants takes one range of the buffers
+  for each model that uses it. Sharing that range is the next step.
 
 ## Components
 
