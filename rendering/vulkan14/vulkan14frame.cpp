@@ -1901,6 +1901,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	{
 		ctx.passes.begin_pass("grass");
 		render_grass(future);
+		render_insect_places(future);
 	}
 
 	// ...translucent parts
@@ -3098,15 +3099,12 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 	apply_draw_state();
 }
 
-// the butterflies and the flies over the grass of the tiles near the camera (insects.vert, opengl46_grass::render_insects()): a
-// draw of their instances for each tile the grass drew, the textures of its chunk and the atlas of the butterflies pushed in place
-// of those of a material. the state of the draws (the model block, no culling) is the one render_grass() set
-void vulkan14_renderer::render_insects(gfx::field_insects const &Insects)
+// the program of the insects (insects.vert, insects.frag), made the first time, and the atlas of the butterflies (Atlas, white
+// while it isn't there or made yet: AtlasReady false, only the flies then). returns: whether the insects can be drawn
+bool vulkan14_renderer::insects_ready(VkDescriptorImageInfo &Atlas, bool &AtlasReady)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto &draw{*m_draw};
-	auto &grass{scene.grass};
 	if ((scene.insects_program == nullptr) && (false == scene.insects_tried))
 	{
 		scene.insects_tried = true;
@@ -3123,21 +3121,20 @@ void vulkan14_renderer::render_insects(gfx::field_insects const &Insects)
 		}
 		catch (gfx::shader_exception const &e)
 		{
-			ErrorLog("heightmap terrain: can't use the shader of the insects over the grass: " + std::string(e.what()));
+			ErrorLog("can't use the shader of the insects: " + std::string(e.what()));
 		}
 	}
 	if (scene.insects_program == nullptr)
 	{
-		return;
+		return false;
 	}
-	// the atlas of the butterflies: without it (not there, or not made yet) only the flies
 	if (false == m_butterfliestried)
 	{
 		m_butterfliestried = true;
 		m_butterflies = Fetch_Texture("fx/butterflies");
 	}
-	VkDescriptorImageInfo atlas{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	auto atlasready{false};
+	Atlas = VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	AtlasReady = false;
 	if ((m_butterflies != null_handle) && bool(ctx.textures))
 	{
 		auto &source{used_texture(m_butterflies)};
@@ -3145,10 +3142,28 @@ void vulkan14_renderer::render_insects(gfx::field_insects const &Insects)
 		{
 			if (auto const *entry{ctx.images.find(source.get_id())})
 			{
-				atlas = VkDescriptorImageInfo{entry->sampler, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-				atlasready = true;
+				Atlas = VkDescriptorImageInfo{entry->sampler, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+				AtlasReady = true;
 			}
 		}
+	}
+	return true;
+}
+
+// the butterflies and the flies over the grass of the tiles near the camera (insects.vert, opengl46_grass::render_insects()): a
+// draw of their instances for each tile the grass drew, the textures of its chunk and the atlas of the butterflies pushed in place
+// of those of a material. the state of the draws (the model block, no culling) is the one render_grass() set
+void vulkan14_renderer::render_insects(gfx::field_insects const &Insects)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &draw{*m_draw};
+	auto &grass{scene.grass};
+	VkDescriptorImageInfo atlas;
+	auto atlasready{false};
+	if (false == insects_ready(atlas, atlasready))
+	{
+		return;
 	}
 	if (false == bind_scene_pipeline(*scene.insects_program, *draw.targets, vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
 	{
@@ -3209,7 +3224,7 @@ void vulkan14_renderer::render_insects(gfx::field_insects const &Insects)
 				bound = true;
 			}
 			constants.flags = static_cast<std::uint32_t>(butterflies);
-			constants.pad0 = static_cast<std::uint32_t>(flies);
+			constants.pad0 = 0; // a tile
 			constants.pad1 = reach;
 			constants.data[0] = tile.tile;
 			constants.data[1] = tile.part;
@@ -3220,6 +3235,84 @@ void vulkan14_renderer::render_insects(gfx::field_insects const &Insects)
 			m_renderpass.draw_stats.triangles += butterflies * 4 + flies * 2;
 		}
 	}
+}
+
+// the butterflies and the flies at the places of the classic terrain painted with grass or water near the camera
+// (gfx::insect_places, opengl46_renderer::Render_insect_places()): a draw of the instances of each place, relative to the camera
+void vulkan14_renderer::render_insect_places(glm::mat4 const &Future)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &draw{*m_draw};
+	auto const insects{gfx::field_insects::now()};
+	if (false == insects.any())
+	{
+		return;
+	}
+	VkDescriptorImageInfo atlas;
+	auto atlasready{false};
+	if (false == insects_ready(atlas, atlasready))
+	{
+		return;
+	}
+	auto const &places{m_insectplaces.gather(m_renderpass.pass_camera.position(), insects, atlasready)};
+	if (places.empty())
+	{
+		return;
+	}
+	// as the grass: they bring their colour, the lights do the rest
+	model_ubs.future = Future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	if (false == bind_scene_pipeline(*scene.insects_program, *draw.targets, vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
+	{
+		return;
+	}
+	auto const cullface{draw.cullface};
+	draw.cullface = false;
+	apply_draw_state();
+	// the places are relative to the camera, at the origin of the view
+	model_ubs.set_modelview(glm::mat4{OpenGLMatrices.data(GL_MODELVIEW)});
+	auto const block{push_draw_block()};
+	if (block != ~0u)
+	{
+		if (draw.set_dirty)
+		{
+			bind_pass_set();
+		}
+		std::array<VkDescriptorImageInfo, gl::MAX_TEXTURES> descriptors;
+		for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
+		{
+			descriptors[unit] = (unit == 4) ? atlas : VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+		}
+		scene.material_set.push(draw.commands, scene.scene_layout, descriptors.data());
+		vk14::draw_constants constants;
+		constants.draw = block;
+		constants.pad0 = 1; // a place
+		constants.pad1 = static_cast<std::uint32_t>(insects.reach * 100.f);
+		constants.data[2] = glm::vec4{0.f};
+		constants.data[3] = glm::vec4{0.f};
+		constants.data[4] = glm::vec4{0.f, 0.f, 0.f, gfx::insect_places::time()};
+		constants.data[5] = glm::vec4{0.f};
+		for (auto const &place : places)
+		{
+			constants.flags = static_cast<std::uint32_t>(place.butterflies);
+			constants.data[0] = place.point;
+			constants.data[1] = place.ground;
+			push_constants(&constants);
+			draw.commands->draw(12, static_cast<std::uint32_t>(place.butterflies + place.flies), 0, 0);
+			++draw.draws;
+			m_renderpass.draw_stats.triangles += place.butterflies * 4 + place.flies * 2;
+		}
+	}
+	// the textures of the next material go in place of these
+	draw.textures_dirty = true;
+	draw.cullface = cullface;
+	apply_draw_state();
 }
 
 // what the particles of the gpu are drawn with in the colour pass under way (opengl46_renderer::Particles_View())

@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 class world_environment;
 struct texture_source;
 struct VkRenderingInfo;
+struct VkDescriptorImageInfo;
 namespace vk14
 {
 struct scene_program;
@@ -518,6 +519,10 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void render_grass(glm::mat4 const &Future);
 	// the butterflies and the flies over the grass of the tiles render_grass() drew (gfx::field_insects)
 	void render_insects(gfx::field_insects const &Insects);
+	// the butterflies and the flies at the places of the classic terrain near the camera (gfx::insect_places)
+	void render_insect_places(glm::mat4 const &Future);
+	// the program of the insects and the atlas of the butterflies, made or looked for the first time
+	bool insects_ready(VkDescriptorImageInfo &Atlas, bool &AtlasReady);
 	// a pass of the post-processing: the fragment shader drawn over the whole of the target, reading the images (Pass: a pass of
 	// its own, for the gpu times). Repeated: a bit for each input read texel by texel and repeated (the noise of the ssao)
 	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0);
@@ -623,6 +628,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the atlas of the butterflies over the grass (render_insects()), looked for once they're first drawn
 	texture_handle m_butterflies{null_handle};
 	bool m_butterfliestried{false};
+	gfx::insect_places m_insectplaces; // the places of the insects on the classic terrain (render_insect_places())
 	texture_handle m_headlightstexture{-1};
 	texture_handle m_precipitationtexture{-1};
 	float m_precipitationovercast{-1.f};

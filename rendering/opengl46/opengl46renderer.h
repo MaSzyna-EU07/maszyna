@@ -483,6 +483,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	opengl46_gpu_particles::view Particles_View() const;
 	// the grass of the heightmap terrain around the camera of the main view; Future: the matrix of the motion vectors
 	void Render_grass(glm::mat4 const &Future);
+	void Render_insect_places(glm::mat4 const &Future);
   void Render_vr_models();
 	void Render_editor_overlay();
 	// writes the lighting of the pass about to be drawn to the light buffer: the sun, the ambient light and the fog, and the headlights of Lights
@@ -560,6 +561,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the atlas of the butterflies over the grass (opengl46_grass::render_insects()), looked for once they're first drawn
 	texture_handle m_butterflies{null_handle};
 	bool m_butterfliestried{false};
+	gfx::insect_places m_insectplaces; // the places of the insects on the classic terrain (Render_insect_places())
     texture_handle m_headlightstexture{-1};
 
 	// main shadowmap resources

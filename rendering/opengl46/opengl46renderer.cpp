@@ -2098,6 +2098,8 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		{
 			gpupart("grass");
 			Render_grass(future);
+			gpupart("insects");
+			Render_insect_places(future);
 		}
 
         Render_vr_models();
@@ -5576,6 +5578,41 @@ void opengl46_renderer::Render_grass(glm::mat4 const &Future)
 			m_textures.bind(4, m_butterflies);
 		m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.render_insects(view, modelview, insects, atlas));
 	}
+}
+
+// the butterflies and the flies at the places of the classic terrain painted with grass or water near the camera
+void opengl46_renderer::Render_insect_places(glm::mat4 const &Future)
+{
+	auto const insects{gfx::field_insects::now()};
+	if (false == insects.any())
+		return;
+	if (false == m_butterfliestried)
+	{
+		m_butterfliestried = true;
+		m_butterflies = Fetch_Texture("fx/butterflies");
+	}
+	auto const atlas{m_butterflies != null_handle};
+	auto const &places{m_insectplaces.gather(m_renderpass.pass_camera.position(), insects, atlas)};
+	if (places.empty())
+		return;
+	glDebug("render insects");
+	// as the grass: they bring their colour, the lights do the rest
+	model_ubs.future = Future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	if (atlas)
+		m_textures.bind(4, m_butterflies);
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.render_insect_places(view,
+	                                                                                    [this](glm::mat4 const &Modelview) {
+		                                                                                    model_ubs.set_modelview(Modelview);
+		                                                                                    model_ubo->update(model_ubs);
+	                                                                                    },
+	                                                                                    places, insects));
 }
 
 void opengl46_renderer::Render_particles()

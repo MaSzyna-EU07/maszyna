@@ -89,6 +89,8 @@ bool opengl46_grass::init_insects()
 		ErrorLog("heightmap terrain: can't use the shader of the insects over the grass: " + std::string(e.what()));
 		return false;
 	}
+	if (m_vao == nullptr)
+		m_vao = std::make_unique<gl::vao>();
 	m_insectstate = 1;
 	return true;
 }
@@ -220,7 +222,7 @@ std::size_t opengl46_grass::render_insects(glm::mat4 const &View, std::function<
 			}
 			::glUniform4fv(tile, 1, glm::value_ptr(draw.tile));
 			::glUniform4fv(part, 1, glm::value_ptr(draw.part));
-			::glUniform4f(insects, static_cast<float>(butterflies), static_cast<float>(flies), Insects.reach, 0.f);
+			::glUniform4f(insects, static_cast<float>(butterflies), static_cast<float>(flies), Insects.reach, 0.f); // a tile
 			// two quads, the wings of a butterfly (a fly takes the first one)
 			::glDrawArraysInstanced(GL_TRIANGLES, 0, 12, butterflies + flies);
 			triangles += static_cast<std::size_t>(butterflies) * 4 + static_cast<std::size_t>(flies) * 2;
@@ -229,5 +231,31 @@ std::size_t opengl46_grass::render_insects(glm::mat4 const &View, std::function<
 	::glEnable(GL_CULL_FACE);
 	gl::vao::unbind();
 	opengl_texture::reset_unit_cache();
+	return triangles;
+}
+
+std::size_t opengl46_grass::render_insect_places(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::insect_place> const &Places, gfx::field_insects const &Insects)
+{
+	if (Places.empty() || (false == init_insects()))
+		return 0;
+	GLint constexpr tile{0}, part{1}, camera{3}, wind{5}, insects{24};
+	m_insectprogram->bind();
+	m_vao->bind();
+	::glDisable(GL_CULL_FACE);
+	// the places are relative to the camera, at the origin of the view
+	Modelview(View);
+	::glUniform4f(wind, 0.f, 0.f, 0.f, gfx::insect_places::time());
+	::glUniform4f(camera, 0.f, 0.f, 0.f, 0.f);
+	std::size_t triangles{0};
+	for (auto const &place : Places)
+	{
+		::glUniform4fv(tile, 1, glm::value_ptr(place.point));
+		::glUniform4fv(part, 1, glm::value_ptr(place.ground));
+		::glUniform4f(insects, static_cast<float>(place.butterflies), static_cast<float>(place.flies), Insects.reach, 1.f); // a place
+		::glDrawArraysInstanced(GL_TRIANGLES, 0, 12, place.butterflies + place.flies);
+		triangles += static_cast<std::size_t>(place.butterflies) * 4 + static_cast<std::size_t>(place.flies) * 2;
+	}
+	::glEnable(GL_CULL_FACE);
+	gl::vao::unbind();
 	return triangles;
 }

@@ -1,13 +1,14 @@
 #version 460 core
 #define STAGE_VERTEX 1
-// butterflies and flies over the grass of the heightmap terrain (gfx::field_insects): drawn with the tiles of the grass seen
-// (grass.vert), in those near the camera, made of the numbers of their vertices and their instances.
+// butterflies and flies (gfx::field_insects): over the grass of the heightmap terrain, drawn with the tiles of the grass seen
+// (grass.vert) near the camera, and at the places of the classic terrain painted with grass or water near it
+// (gfx::insect_places), made of the numbers of their vertices and their instances.
 //
-// the first instances of a tile are butterflies: each has its place in the tile, over the grass painted there (the denser
-// it is, the likelier), and flies about it in circles of its own, its wings beating (two quads hinged at the body, the
-// pictures of the atlas fx/butterflies: rusalka pawik, latolistek cytrynek, rusalka admiral). the rest are flies, in swarms
-// of a few dancing about a place over the grass, a quad turned to the camera each. an instance without a place collapses
-// into a point outside the view
+// the first instances of a tile or a place are butterflies, in clusters of a few of the same kind: each cluster has its place
+// (in a tile over the grass painted there, the denser it is the likelier), each butterfly flies about a place of its own near
+// it in circles of its own, its wings beating (two quads hinged at the body, the pictures of the atlas fx/butterflies: rusalka
+// pawik, latolistek cytrynek, rusalka admiral). the rest are flies, in swarms of a few dancing about a place, more of them over
+// water, a quad turned to the camera each. an instance without a place collapses into a point outside the view
 
 #include "common.glsl"
 
@@ -19,10 +20,13 @@ layout(location = 1) uniform vec4 grass_part;
 layout(location = 2) uniform vec4 grass_chunk;
 layout(location = 3) uniform vec4 grass_camera;
 layout(location = 5) uniform vec4 grass_wind;
-// x: the butterflies of a tile (the first instances), z: how far from the camera the insects are drawn, metres
+// x: the butterflies of a tile or a place (the first instances), z: how far from the camera the insects are drawn, metres,
+// w: 1 a place is drawn: grass_tile its point relative to the camera and its number, grass_part the normal of the ground there
+// and whether it's water, the camera at the origin
 layout(location = 24) uniform vec4 insects;
 #define INSECT_BUTTERFLIES insects.x
 #define INSECT_REACH insects.z
+#define INSECT_PLACE (insects.w > 0.5)
 
 layout(binding = 0) uniform sampler2D grass_heights; // heights of the grid points, R32F
 layout(binding = 1) uniform sampler2D grass_density; // densities of the kinds, RGBA8
@@ -41,9 +45,9 @@ layout(location = 5) out vec4 f_clip_future_pos;
 layout(location = 18) flat out vec4 f_insect;
 
 const float PI2 = 6.2831853;
+const int BUTTERFLIES_PER_CLUSTER = 6; // the instances of a cluster of butterflies, 3 .. 6 of them fly (fieldinsects.h)
 const int FLIES_PER_SWARM = 8;
-const float BUTTERFLY_REACH_SHARE = 1.0; // butterflies to the whole reach
-const float FLY_REACH = 12.0;           // flies are seen to this many metres only (a few millimetres each)
+const float FLY_REACH = 20.0;          // flies are seen to this many metres only (a centimetre or two each)
 
 uint hash(uint x)
 {
@@ -78,6 +82,17 @@ float ground(vec2 point)
 	return h11 + (1.0 - t.x) * (h01 - h11) + (1.0 - t.y) * (h10 - h11);
 }
 
+// the height of the ground under a point: of the chunk for a tile, of the plane of the place for a place
+float ground_at(vec2 point)
+{
+	if (INSECT_PLACE)
+	{
+		vec3 normal = grass_part.xyz;
+		return grass_tile.y - dot(normal.xz, point - grass_tile.xz) / max(normal.y, 0.5);
+	}
+	return ground(clamp(point, vec2(0.0), vec2(grass_chunk.x)));
+}
+
 // how much grass is painted at a point of the chunk (0 none .. 1), none in the holes
 float grassy(vec2 point)
 {
@@ -87,6 +102,14 @@ float grassy(vec2 point)
 	float holeside = float(textureSize(grass_holes, 0).x);
 	float hole = texture(grass_holes, (local * (holeside - 1.0) + 0.5) / holeside).r;
 	return (hole > 0.5) ? 0.0 : clamp(dot(density, vec4(1.0)), 0.0, 1.0);
+}
+
+// a number of the tile (its place in the world) or of the place, the same in every frame
+uint seed_of(uint salt)
+{
+	if (INSECT_PLACE)
+		return hash(uint(grass_tile.w) * 0x85EBCA6BU + salt);
+	return hash(uint(int(grass_part.z)) * 0x85EBCA6BU ^ hash(uint(int(grass_part.w)) + salt));
 }
 
 void collapse()
@@ -124,9 +147,16 @@ vec2 quad_corner(int vertex)
 	return vec2(0.0, 1.0);
 }
 
-// the place of the instance in the tile: none (false) off the chunk, where no grass is painted, or past the reach
+// the place of a cluster or a swarm: none (false) past the reach; in a tile also off the chunk and where no grass is painted
+// (the more of it the likelier), at a place a little about it
 bool home(inout uint state, float reach, out vec2 point, out float distance)
 {
+	if (INSECT_PLACE)
+	{
+		point = grass_tile.xz + (vec2(random(state), random(state)) * 2.0 - 1.0) * 2.0;
+		distance = length(point - grass_camera.xz);
+		return distance <= reach;
+	}
 	point = grass_tile.xy + vec2(random(state), random(state)) * grass_tile.z;
 	distance = 1e9;
 	if (any(lessThan(point, vec2(0.0))) || any(greaterThanEqual(point, vec2(grass_chunk.x))))
@@ -134,29 +164,42 @@ bool home(inout uint state, float reach, out vec2 point, out float distance)
 	distance = length(point - grass_camera.xz);
 	if (distance > reach)
 		return false;
-	// over the grass only, the more of it the likelier
 	return random(state) < grassy(point);
 }
 
+// a butterfly of a cluster of a few of the same kind, each flying about a place of its own near the others
 void butterfly(int index, float reach)
 {
-	uint state = hash(uint(index) * 0x9E3779B9U ^ hash(uint(int(grass_part.z)) * 0x85EBCA6BU ^ hash(uint(int(grass_part.w)) + 0xB5297A4DU)));
-	vec2 centre;
+	int cluster = index / BUTTERFLIES_PER_CLUSTER;
+	int member = index % BUTTERFLIES_PER_CLUSTER;
+	uint state = hash(uint(cluster) * 0x9E3779B9U ^ seed_of(0xB5297A4DU));
+	vec2 middle;
 	float distance;
-	if (false == home(state, reach, centre, distance))
+	if (false == home(state, reach, middle, distance))
 	{
 		collapse();
 		return;
 	}
-	float time = grass_wind.w;
-	// the kind: rusalka pawik, latolistek cytrynek (the male, lemon yellow, and the female, greenish white), rusalka admiral
+	int members = 3 + min(int(random(state) * 4.0), 3);
+	if (member >= members)
+	{
+		collapse();
+		return;
+	}
+	// the kind of the cluster: rusalka pawik, latolistek cytrynek (males, lemon yellow, and females, greenish white), rusalka admiral
 	float pick = random(state);
-	int kind = (pick < 0.35) ? 0 : (pick < 0.6) ? 1 : (pick < 0.8) ? 2 : 3;
-	float halfspan = mix(0.026, 0.033, random(state)) * ((kind == 2) ? 1.08 : 1.0);
+	int species = (pick < 0.35) ? 0 : (pick < 0.8) ? 1 : 2;
+	float spread = mix(1.5, 3.0, random(state));
+	state = hash(state ^ (uint(member) + 1U) * 0x27D4EB2FU);
+	int kind = (species == 0) ? 0 : (species == 2) ? 2 : ((random(state) < 0.6) ? 1 : 3);
+	float around = random(state) * PI2;
+	vec2 centre = middle + spread * sqrt(random(state)) * vec2(cos(around), sin(around));
+	float time = grass_wind.w;
+	float halfspan = mix(0.045, 0.055, random(state)) * ((kind == 2) ? 1.08 : 1.0);
 	// the flight about its place: two circles of their own sizes and speeds, the height rising and falling
-	float r1 = mix(1.2, 3.5, random(state));
-	float r2 = mix(0.3, 1.2, random(state));
-	float w1 = mix(0.12, 0.3, random(state)) * ((random(state) < 0.5) ? -1.0 : 1.0);
+	float r1 = mix(0.6, 1.8, random(state));
+	float r2 = mix(0.2, 0.7, random(state));
+	float w1 = mix(0.15, 0.35, random(state)) * ((random(state) < 0.5) ? -1.0 : 1.0);
 	float w2 = mix(0.5, 1.3, random(state));
 	float p1 = random(state) * PI2;
 	float p2 = random(state) * PI2;
@@ -174,7 +217,7 @@ void butterfly(int index, float reach)
 	float glide = smoothstep(0.55, 0.85, sin(0.7 * time + glidephase));
 	float beat = 0.5 + 0.5 * sin(PI2 * flapfrequency * time + flapphase);
 	float angle = mix(mix(radians(-20.0), radians(80.0), beat), radians(12.0), glide);
-	vec3 body = vec3(place.x, ground(clamp(place, vec2(0.0), vec2(grass_chunk.x))) + height + 0.012 * (beat - 0.5) * (1.0 - glide), place.y);
+	vec3 body = vec3(place.x, ground_at(place) + height + 0.02 * (beat - 0.5) * (1.0 - glide), place.y);
 
 	vec3 up = vec3(0.0, 1.0, 0.0);
 	vec3 forward = vec3(velocity.x, climb * 0.3, velocity.y);
@@ -201,26 +244,30 @@ void butterfly(int index, float reach)
 	emit(position, (upper > 0.5) ? normal : -normal, coord, vec4(0.0, float(kind + 4 * row), 0.0, 0.0));
 }
 
+// a fly of a swarm dancing about a place, more of them and lower over water
 void fly(int index, float reach)
 {
 	int swarm = index / FLIES_PER_SWARM;
 	int member = index % FLIES_PER_SWARM;
-	uint state = hash(uint(swarm) * 0x9E3779B9U ^ hash(uint(int(grass_part.z)) * 0x85EBCA6BU ^ hash(uint(int(grass_part.w)) + 0x68E31DA4U)));
+	uint state = hash(uint(swarm) * 0x9E3779B9U ^ seed_of(0x68E31DA4U));
 	vec2 centre;
 	float distance;
-	if ((VERTEX_INDEX >= 6) || (false == home(state, min(reach, FLY_REACH), centre, distance)))
+	float flyreach = min(reach, FLY_REACH);
+	if ((VERTEX_INDEX >= 6) || (false == home(state, flyreach, centre, distance)))
 	{
 		collapse();
 		return;
 	}
+	bool water = INSECT_PLACE && (grass_part.w > 0.5);
 	float time = grass_wind.w;
-	int members = 3 + int(random(state) * float(FLIES_PER_SWARM - 2));
+	int fewest = water ? 5 : 3;
+	int members = fewest + min(int(random(state) * float(FLIES_PER_SWARM - fewest + 1)), FLIES_PER_SWARM - fewest);
 	if (member >= members)
 	{
 		collapse();
 		return;
 	}
-	float swarmheight = mix(0.7, 1.8, random(state));
+	float swarmheight = water ? mix(0.3, 1.2, random(state)) : mix(0.7, 1.8, random(state));
 	float drift = random(state) * PI2;
 	uint own = hash(state ^ uint(member) * 0x27D4EB2FU);
 	float radius = mix(0.15, 0.5, random(own));
@@ -230,25 +277,26 @@ void fly(int index, float reach)
 	vec3 around = vec3(sin(speeds.x * time + phases.x), 0.6 * sin(speeds.y * time + phases.y), cos(speeds.z * time + phases.z)) * radius;
 	// a dart now and then
 	around += 0.08 * vec3(sin(17.0 * time + phases.y), sin(13.0 * time + phases.z), sin(19.0 * time + phases.x));
-	vec3 body = vec3(place.x, ground(clamp(place, vec2(0.0), vec2(grass_chunk.x))) + swarmheight, place.y) + around;
+	vec3 body = vec3(place.x, ground_at(place) + swarmheight, place.y) + around;
 	// a little quad turned to the camera, the fly drawn in it by insects.frag
 	vec3 tocamera = normalize(grass_camera.xyz - body);
 	vec3 across = normalize(cross(vec3(0.0, 1.0, 0.0), tocamera));
 	vec3 upward = cross(tocamera, across);
 	vec2 corner = quad_corner(VERTEX_INDEX) * 2.0 - 1.0;
-	float size = 0.007 * (1.0 - smoothstep(min(reach, FLY_REACH) * 0.8, min(reach, FLY_REACH), distance));
+	float size = 0.012 * (1.0 - smoothstep(flyreach * 0.8, flyreach, distance));
 	vec3 position = body + (across * corner.x + upward * corner.y) * size;
 	emit(position, tocamera, corner, vec4(1.0, 0.0, 0.0, 0.0));
 }
 
 void main()
 {
-	read_chunk();
+	if (false == INSECT_PLACE)
+		read_chunk();
 	float reach = INSECT_REACH;
 	int butterflies = int(INSECT_BUTTERFLIES);
 	int index = INSTANCE_INDEX;
 	if (index < butterflies)
-		butterfly(index, reach * BUTTERFLY_REACH_SHARE);
+		butterfly(index, reach);
 	else
 		fly(index - butterflies, reach);
 }

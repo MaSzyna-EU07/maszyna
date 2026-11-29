@@ -36,6 +36,9 @@ class opengl46_grass : public gfx::grass_field
 	// draws the butterflies and the flies over the grass of the tiles the last render() drew (insects.vert), as many as Insects
 	// says. Atlas: the atlas of the butterflies is bound at unit 4 (without it only the flies). returns: triangles drawn
 	std::size_t render_insects(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, gfx::field_insects const &Insects, bool Atlas);
+	// draws the butterflies and the flies at the places of the classic terrain near the camera (gfx::insect_places), the atlas of the
+	// butterflies bound at unit 4 when the places have them. returns: triangles drawn
+	std::size_t render_insect_places(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::insect_place> const &Places, gfx::field_insects const &Insects);
 
   protected:
 	void gpu_upload(std::uint64_t const Id, gfx::grass_chunk const &Source) override;
