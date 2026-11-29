@@ -180,7 +180,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("converter", occupied->Power110vIsAvailable);
 	dict->insert("converter_overload", controlled->ConvOvldFlag);
 	dict->insert("compress", controlled->air.compressor.running);
-	dict->insert("pant_compressor", pantographUnit->PantCompFlag);
+	dict->insert("pant_compressor", pantographUnit->pantographAir.compressorRunning);
 	dict->insert("lights_front", occupied->iLights[VehicleEnd::front]);
 	dict->insert("lights_rear", occupied->iLights[VehicleEnd::rear]);
 	dict->insert("off_from_dimmer", occupied->currentDimPosition().isOff);
@@ -242,7 +242,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("ca", occupied->SecuritySystem.is_vigilance_blinking());
 	dict->insert("shp", occupied->SecuritySystem.is_cabsignal_blinking());
 	dict->insert("distance_counter", m_distancecounter);
-	dict->insert("pantpress", std::abs(pantographUnit->PantPress));
+	dict->insert("pantpress", std::abs(pantographUnit->pantographAir.pressure));
 	dict->insert("universal3", InstrumentLightActive);
 	for (auto idx = 0; idx < ggUniversals.size(); idx++)
 	{
@@ -267,7 +267,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("odometer", occupied->DistCounter); // distance run in the session, km
 	dict->insert("odometer_total", occupied->Odometer.km); // the vehicle's odometer, kept between the sessions
 	// electric current data
-	dict->insert("traction_voltage", std::abs(pantographUnit->PantographVoltage));
+	dict->insert("traction_voltage", std::abs(pantographUnit->pantographCircuit.supplyVoltage));
 	dict->insert("voltage", std::abs(controlled->EngineVoltage));
 	dict->insert("im", std::abs(controlled->Im));
 	dict->insert("fuse", controlled->FuseFlag);
@@ -414,7 +414,7 @@ TTrain::state_t TTrain::get_state() const
 	    static_cast<float>(occupied->air.mainReservoirPressure),
 	    static_cast<float>(occupied->brakePipe.pressure),
 	    static_cast<float>(occupied->brakes.cylinderPressure),
-	    static_cast<float>(pantographUnit->PantPress),
+	    static_cast<float>(pantographUnit->pantographAir.pressure),
 	    fHVoltage,
 	    {fHCurrent[controlled->TrainType == train_type::emu ? 0 : 1], fHCurrent[2], fHCurrent[3]},
 	    ggLVoltage.GetValue(),

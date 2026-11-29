@@ -24,7 +24,7 @@ http://mozilla.org/MPL/2.0/.
 // in the main model and, when the low poly interior has a submodel of the same name, in the interior as well
 namespace door_wings {
 
-// the kinds of wing animation, numbered as DoorOpenMethod of the .fiz (physics::Vehicle::door_data::type)
+// the kinds of wing animation, numbered as DoorOpenMethod of the .fiz (physics::door_data::type)
 inline constexpr int shift_type{1};
 inline constexpr int rotate_type{2};
 inline constexpr int fold_type{3};

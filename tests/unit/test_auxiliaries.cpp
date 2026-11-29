@@ -18,11 +18,11 @@ std::vector<test::channel> auxiliaries() {
 	    {"Battery", [](auto const &M) { return M.Battery ? 1.0 : 0.0; }},
 	    {"ConverterFlag", [](auto const &M) { return M.ConverterFlag ? 1.0 : 0.0; }},
 	    {"Power110vIsAvailable", [](auto const &M) { return M.Power110vIsAvailable ? 1.0 : 0.0; }},
-	    {"PantPress", [](auto const &M) { return M.PantPress; }},
-	    {"PantVolume", [](auto const &M) { return M.PantVolume; }},
-	    {"PantCompFlag", [](auto const &M) { return M.PantCompFlag ? 1.0 : 0.0; }},
-	    {"PantPressSwitchActive", [](auto const &M) { return M.PantPressSwitchActive ? 1.0 : 0.0; }},
-	    {"PantPressLockActive", [](auto const &M) { return M.PantPressLockActive ? 1.0 : 0.0; }},
+	    {"PantPress", [](auto const &M) { return M.pantographAir.pressure; }},
+	    {"PantVolume", [](auto const &M) { return M.pantographAir.volume; }},
+	    {"PantCompFlag", [](auto const &M) { return M.pantographAir.compressorRunning ? 1.0 : 0.0; }},
+	    {"PantPressSwitchActive", [](auto const &M) { return M.pantographAir.pressureSwitchActive ? 1.0 : 0.0; }},
+	    {"PantPressLockActive", [](auto const &M) { return M.pantographAir.pressureLockActive ? 1.0 : 0.0; }},
 	};
 }
 
@@ -40,7 +40,7 @@ TEST_CASE("auxiliaries: the battery drained by the lights and the pantographs' c
 	eu07.ConverterSwitch(false);
 	eu07.iLights[VehicleEnd::front] = 1 | 2 | 4;
 	eu07.iLights[VehicleEnd::rear] = 16;
-	eu07.PantCompFlag = true;
+	eu07.pantographAir.compressorRunning = true;
 	scenario.wait(30.0);
 	CHECK(eu07.BatteryVoltage < 0.83 * eu07.NominalBatteryVoltage);
 	CHECK(eu07.Mains);
@@ -90,23 +90,23 @@ TEST_CASE("auxiliaries: the pantographs on their own tank, leaking until the pre
 	auto &eu07{scenario.cab()};
 	// started up on the small compressor, the tank gets joined to the main reservoir, which primes the switch
 	scenario.act("tank joined to the main reservoir");
-	eu07.bPantKurek3 = true;
+	eu07.pantographAir.connectedToMainReservoir = true;
 	scenario.wait(30.0);
-	REQUIRE(eu07.PantPressSwitchActive);
+	REQUIRE(eu07.pantographAir.pressureSwitchActive);
 	scenario.act("tank cut off the main reservoir");
-	eu07.bPantKurek3 = false;
-	eu07.PantCompFlag = false;
+	eu07.pantographAir.connectedToMainReservoir = false;
+	eu07.pantographAir.compressorRunning = false;
 	scenario.wait(600.0);
-	CHECK(eu07.PantPress < eu07.EnginePowerSource.CollectorParameters.MinPress);
-	CHECK_FALSE(eu07.PantPressSwitchActive);
+	CHECK(eu07.pantographAir.pressure < eu07.EnginePowerSource.CollectorParameters.MinPress);
+	CHECK_FALSE(eu07.pantographAir.pressureSwitchActive);
 	CHECK_FALSE(eu07.Mains);
 	scenario.act("small compressor on");
-	eu07.PantCompFlag = true;
-	for (int i = 0; i < 60 && eu07.PantCompFlag; ++i) {
+	eu07.pantographAir.compressorRunning = true;
+	for (int i = 0; i < 60 && eu07.pantographAir.compressorRunning; ++i) {
 		scenario.wait(10.0);
 	}
-	CHECK_FALSE(eu07.PantCompFlag);
-	CHECK(eu07.PantPress >= 4.6); // stopped at 4.8, leaking since
-	CHECK(eu07.PantPressSwitchActive);
+	CHECK_FALSE(eu07.pantographAir.compressorRunning);
+	CHECK(eu07.pantographAir.pressure >= 4.6); // stopped at 4.8, leaking since
+	CHECK(eu07.pantographAir.pressureSwitchActive);
 	scenario.check();
 }

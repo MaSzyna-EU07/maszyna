@@ -257,7 +257,7 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
     // napiecie sieci trakcyjnej
     if (physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector) { // dla EZT tylko silnikowy
 
-        tmpTraction.TractionVoltage = std::max( std::abs( physics->PantRearVolt ), std::abs( physics->PantFrontVolt ) );
+        tmpTraction.TractionVoltage = std::max( std::abs( physics->pantographCircuit.rearVoltage ), std::abs( physics->pantographCircuit.frontVoltage ) );
         // jeśli brak zasilania dłużej niż 0.2 sekundy (25km/h pod izolatorem daje 0.15s)
         // Ra 2F1H: prowizorka, trzeba przechować napięcie, żeby nie wywalało WS pod izolatorem
         if( tmpTraction.TractionVoltage > 0.0) {
@@ -266,14 +266,14 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
         else {
             NoVoltTime += dt1;
             if( NoVoltTime <= 0.2 ) {
-                tmpTraction.TractionVoltage = physics->PantographVoltage;
+                tmpTraction.TractionVoltage = physics->pantographCircuit.supplyVoltage;
             }
             else {
                 // jeśli jedzie
                 if( physics->Vel > 0.5 ) {
                     // Ra 2014-07: doraźna blokada logowania zimnych lokomotyw - zrobić to trzeba inaczej
-                    if( physics->Pantographs[VehicleEnd::front].is_active
-                     || physics->Pantographs[VehicleEnd::rear].is_active ) {
+                    if( physics->pantographs[VehicleEnd::front].is_active
+                     || physics->pantographs[VehicleEnd::rear].is_active ) {
                         if( physics->Mains // Ra 15-01: logować tylko, jeśli WS załączony
                          && physics->GetTrainsetHighVoltage() < 0.1f // yB 16-03: i nie jest to asynchron zasilany z daleka
                          && false == physics->GensetSelected() ) { // nor a dual-mode vehicle running on its genset
@@ -295,7 +295,7 @@ void TDynamicObject::updateTractionVoltage( double const dt1 )
     tmpTraction.TractionMaxCurrent = 7500; // Ra: chyba za dużo? powinno wywalać przy 1500
     tmpTraction.TractionResistivity = 0.3;
 
-    physics->PantographVoltage = tmpTraction.TractionVoltage;
+    physics->pantographCircuit.supplyVoltage = tmpTraction.TractionVoltage;
 }
 
 // the driver of the vehicle: the integrated controller, the brakes blended over a consist with induction motors, the AI
@@ -938,7 +938,7 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
             }
             else {
                 if( pantograph->hvPowerWire != nullptr
-                 && true == physics->Pantographs[PantographEnd( idx )].is_active
+                 && true == physics->pantographs[PantographEnd( idx )].is_active
                  && pantograph->PantTraction - pantograph->PantWys < 0.01 ) { // tolerancja niedolegania
                     ++activepantographs;
                 }
@@ -1037,8 +1037,8 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
 
 	if (physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
 	        && physics->EnginePowerSource.CollectorParameters.FakePower) {
-		physics->PantRearVolt = 0.95 * physics->EnginePowerSource.MaxVoltage;
-		physics->PantFrontVolt = 0.95 * physics->EnginePowerSource.MaxVoltage;
+		physics->pantographCircuit.rearVoltage = 0.95 * physics->EnginePowerSource.MaxVoltage;
+		physics->pantographCircuit.frontVoltage = 0.95 * physics->EnginePowerSource.MaxVoltage;
 	}
 }
 
@@ -1059,9 +1059,9 @@ void TDynamicObject::updatePantograph( int const i, double const fPantCurrent, d
         if (p->fAngleU > M_PI)
             p->fAngleU = M_PI;
         if (i & 1) // zgłoszono, że po połamaniu potrafi zostać zasilanie
-            physics->PantRearVolt = 0.0;
+            physics->pantographCircuit.rearVoltage = 0.0;
         else
-            physics->PantFrontVolt = 0.0;
+            physics->pantographCircuit.frontVoltage = 0.0;
         return; // reszta wtedy nie jest wykonywana
     }
     PantDiff = p->PantTraction - p->PantWys; // docelowy-aktualny
@@ -1078,30 +1078,30 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
         if (Global.bLiveTraction == false
          && p->hvPowerWire == nullptr ) {
             // jeśli nie ma drutu, może pooszukiwać
-            physics->PantFrontVolt =
+            physics->pantographCircuit.frontVoltage =
                 p->PantWys >= 1.2 ?
                     0.95 * physics->EnginePowerSource.MaxVoltage :
                     0.0;
         }
-        else if( true == physics->Pantographs[VehicleEnd::front].is_active
+        else if( true == physics->pantographs[VehicleEnd::front].is_active
               && PantDiff < 0.01 ) // tolerancja niedolegania
         {
             if (p->hvPowerWire) {
-                auto const lastvoltage { physics->PantFrontVolt };
+                auto const lastvoltage { physics->pantographCircuit.frontVoltage };
                 // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
                     // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->PantFrontVolt = p->hvPowerWire->VoltageGet( physics->PantographVoltage, 0.0 );
+                    physics->pantographCircuit.frontVoltage = p->hvPowerWire->VoltageGet( physics->pantographCircuit.supplyVoltage, 0.0 );
                 }
                 else {
-                    physics->PantFrontVolt = p->hvPowerWire->VoltageGet( physics->PantographVoltage, fPantCurrent );
-                    if( physics->PantFrontVolt > 0.0 ) {
+                    physics->pantographCircuit.frontVoltage = p->hvPowerWire->VoltageGet( physics->pantographCircuit.supplyVoltage, fPantCurrent );
+                    if( physics->pantographCircuit.frontVoltage > 0.0 ) {
                         fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
                     }
                 }
                 // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
                 if( lastvoltage == 0.0
-                 && physics->PantFrontVolt > 0.0 ) {
+                 && physics->pantographCircuit.frontVoltage > 0.0 ) {
                     for( auto &pantograph : m_pantographsounds ) {
                         if( pantograph.sPantUp.offset().z > 0 ) {
                             // limit to pantographs located in the front half of the vehicle
@@ -1111,40 +1111,40 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
                 }
             }
             else
-                physics->PantFrontVolt = 0.0;
+                physics->pantographCircuit.frontVoltage = 0.0;
         }
         else
-            physics->PantFrontVolt = 0.0;
-        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->PantFrontVolt * fPantCurrent * dt1 / 3600000.0;
+            physics->pantographCircuit.frontVoltage = 0.0;
+        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.frontVoltage * fPantCurrent * dt1 / 3600000.0;
         break;
     case 1:
         if( false == Global.bLiveTraction
          && nullptr == p->hvPowerWire ) {
             // jeśli nie ma drutu, może pooszukiwać
-            physics->PantRearVolt =
+            physics->pantographCircuit.rearVoltage =
                 p->PantWys >= 1.2 ?
                     0.95 * physics->EnginePowerSource.MaxVoltage :
                     0.0;
         }
-        else if ( true == physics->Pantographs[VehicleEnd::rear].is_active
+        else if ( true == physics->pantographs[VehicleEnd::rear].is_active
                && PantDiff < 0.01 )
         {
             if (p->hvPowerWire) {
-                auto const lastvoltage { physics->PantRearVolt };
+                auto const lastvoltage { physics->pantographCircuit.rearVoltage };
                 // TODO: wyliczyć trzeba prąd przypadający na pantograf i wstawić do GetVoltage()
                 if( lastvoltage == 0.0 ) {
                     // HACK: retrieve the wire voltage for calculations down the road without blowing up the supply
-                    physics->PantRearVolt = p->hvPowerWire->VoltageGet( physics->PantographVoltage, 0.0 );
+                    physics->pantographCircuit.rearVoltage = p->hvPowerWire->VoltageGet( physics->pantographCircuit.supplyVoltage, 0.0 );
                 }
                 else {
-                    physics->PantRearVolt = p->hvPowerWire->VoltageGet( physics->PantographVoltage, fPantCurrent );
-                    if( physics->PantRearVolt > 0.0 ) {
+                    physics->pantographCircuit.rearVoltage = p->hvPowerWire->VoltageGet( physics->pantographCircuit.supplyVoltage, fPantCurrent );
+                    if( physics->pantographCircuit.rearVoltage > 0.0 ) {
                         fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
                     }
                 }
                 // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
                 if( lastvoltage == 0.0
-                 && physics->PantRearVolt > 0.0 ) {
+                 && physics->pantographCircuit.rearVoltage > 0.0 ) {
                     for( auto &pantograph : m_pantographsounds ) {
                         if( pantograph.sPantUp.offset().z < 0 ) {
                             // limit to pantographs located in the rear half of the vehicle
@@ -1154,13 +1154,13 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
                 }
             }
             else
-                physics->PantRearVolt = 0.0;
+                physics->pantographCircuit.rearVoltage = 0.0;
         }
         else {
 //            Global.iPause ^= 2;
-            physics->PantRearVolt = 0.0;
+            physics->pantographCircuit.rearVoltage = 0.0;
         }
-        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->PantRearVolt * fPantCurrent * dt1 / 3600000.0;
+        ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.rearVoltage * fPantCurrent * dt1 / 3600000.0;
         break;
     } // pozostałe na razie nie obsługiwane
 }
@@ -1169,13 +1169,13 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant const *p, d
 void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double const PantDiff, double const dt1 )
 {
     double k; // tymczasowy kąt
-    if( physics->PantPress > (
+    if( physics->pantographAir.pressure > (
             physics->TrainType == train_type::emu ?
                 2.45 : // Ra 2013-12: Niebugocław mówi, że w EZT podnoszą się przy 2.5
                 3.45 ) ) {
         // z EXE Kursa
         // Ra: wysokość zależy od ciśnienia !!!
-        pantspeedfactor = 0.015 * physics->PantPress * dt1;
+        pantspeedfactor = 0.015 * physics->pantographAir.pressure * dt1;
     }
     else {
         pantspeedfactor = 0.0;
@@ -1186,7 +1186,7 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
     pantspeedfactor = std::max( 0.0, pantspeedfactor );
     k = p->fAngleL;
     if( pantspeedfactor > 0.0
-     && physics->Pantographs[i].is_active )// jeśli ma być podniesiony
+     && physics->pantographs[i].is_active )// jeśli ma być podniesiony
     {
         if (PantDiff > 0.001) // jeśli nie dolega do drutu
         { // jeśli poprzednia wysokość jest mniejsza niż pożądana, zwiększyć kąt dolnego
@@ -1235,8 +1235,8 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
 void TDynamicObject::playPantographDropSounds()
 {
     // TBD, TODO: generate sound event during physics update instead?
-    if( physics->Pantographs[VehicleEnd::front].sound_event != physics->Pantographs[ VehicleEnd::front ].is_active ) {
-        if( physics->Pantographs[ VehicleEnd::front ].is_active ) {
+    if( physics->pantographs[VehicleEnd::front].sound_event != physics->pantographs[ VehicleEnd::front ].is_active ) {
+        if( physics->pantographs[ VehicleEnd::front ].is_active ) {
             // pantograph moving up
             // TBD: add a sound?
         }
@@ -1249,10 +1249,10 @@ void TDynamicObject::playPantographDropSounds()
                 }
             }
         }
-        physics->Pantographs[ VehicleEnd::front ].sound_event = physics->Pantographs[ VehicleEnd::front ].is_active;
+        physics->pantographs[ VehicleEnd::front ].sound_event = physics->pantographs[ VehicleEnd::front ].is_active;
     }
-    if( physics->Pantographs[ VehicleEnd::rear ].sound_event != physics->Pantographs[ VehicleEnd::rear ].is_active ) {
-        if( physics->Pantographs[ VehicleEnd::rear ].is_active ) {
+    if( physics->pantographs[ VehicleEnd::rear ].sound_event != physics->pantographs[ VehicleEnd::rear ].is_active ) {
+        if( physics->pantographs[ VehicleEnd::rear ].is_active ) {
             // pantograph moving up
             // TBD: add a sound?
         }
@@ -1265,7 +1265,7 @@ void TDynamicObject::playPantographDropSounds()
                 }
             }
         }
-        physics->Pantographs[ VehicleEnd::rear ].sound_event = physics->Pantographs[ VehicleEnd::rear ].is_active;
+        physics->pantographs[ VehicleEnd::rear ].sound_event = physics->pantographs[ VehicleEnd::rear ].is_active;
     }
 }
 
@@ -1394,7 +1394,7 @@ void TDynamicObject::pants_up()
 	TDynamicObject *d = this;
 	bool isAnyPantUp = false;
 	while (d) {
-		for (auto &item : d->physics->Pantographs)
+		for (auto &item : d->physics->pantographs)
 		{
 			isAnyPantUp |= item.is_active;
 		}
@@ -1402,7 +1402,7 @@ void TDynamicObject::pants_up()
 	}
 	d = Prev(Coupling::control);
 	while (d) {
-		for (auto &item : d->physics->Pantographs)
+		for (auto &item : d->physics->pantographs)
 		{
 			isAnyPantUp |= item.is_active;
 		}

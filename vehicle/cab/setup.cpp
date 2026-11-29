@@ -967,7 +967,7 @@ void TTrain::set_cab_controls(int const Cab)
 	// front/end pantograph selection is relative to occupied cab
 	if (ggPantSelectedButton.type() == TGaugeType::toggle)
 	{
-		ggPantSelectedButton.PutValue(pantographUnit->PantsValve.is_enabled ? 1.f : 0.f);
+		ggPantSelectedButton.PutValue(pantographUnit->pantographAir.valve.is_enabled ? 1.f : 0.f);
 	}
 	else
 	{
@@ -979,15 +979,15 @@ void TTrain::set_cab_controls(int const Cab)
 	}
 	if (ggPantSelectedDownButton.type() == TGaugeType::toggle)
 	{
-		ggPantSelectedDownButton.PutValue(pantographUnit->PantsValve.is_disabled ? 1.f : 0.f);
+		ggPantSelectedDownButton.PutValue(pantographUnit->pantographAir.valve.is_disabled ? 1.f : 0.f);
 	}
 
 	ggPantValvesButton.PutValue(0.5f);
 
 	// auxiliary compressor
-	ggPantCompressorValve.PutValue(controlled->bPantKurek3 ? 0.f : // default setting is pantographs connected with primary tank
+	ggPantCompressorValve.PutValue(controlled->pantographAir.connectedToMainReservoir ? 0.f : // default setting is pantographs connected with primary tank
 	                                                           1.f);
-	ggPantCompressorButton.PutValue(pantographUnit->PantCompFlag ? 1.f : 0.f);
+	ggPantCompressorButton.PutValue(pantographUnit->pantographAir.compressorRunning ? 1.f : 0.f);
 	// converter
 	if (occupied->ConvSwitchType != "impulse")
 	{
@@ -1652,10 +1652,10 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	std::unordered_map<std::string, bool *> const autoboolgauges = {
 	    {"doormode_sw:", &occupied->Doors.remote_only},
 	    {"coolingfans_sw:", &controlled->RVentForceOn},
-	    {"pantfront_sw:", &pantographUnit->Pantographs[VehicleEnd::front].valve.is_enabled},
-	    {"pantrear_sw:", &pantographUnit->Pantographs[VehicleEnd::rear].valve.is_enabled},
-	    {"pantfrontoff_sw:", &pantographUnit->Pantographs[VehicleEnd::front].valve.is_disabled},
-	    {"pantrearoff_sw:", &pantographUnit->Pantographs[VehicleEnd::rear].valve.is_disabled},
+	    {"pantfront_sw:", &pantographUnit->pantographs[VehicleEnd::front].valve.is_enabled},
+	    {"pantrear_sw:", &pantographUnit->pantographs[VehicleEnd::rear].valve.is_enabled},
+	    {"pantfrontoff_sw:", &pantographUnit->pantographs[VehicleEnd::front].valve.is_disabled},
+	    {"pantrearoff_sw:", &pantographUnit->pantographs[VehicleEnd::rear].valve.is_disabled},
 	    {"radio_sw:", &occupied->Radio},
 	    {"radiofuse_sw:", &occupied->RadioFuse},
 	    {"cablight_sw:", &Cabine[iCabn].bLight},
@@ -1678,7 +1678,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	// TODO: move viable dedicated gauges to the automatic array
 	std::unordered_map<std::string, int *> const autointgauges = {
 	    {"manualbrake:", &occupied->brakes.handBrakePosition},
-	    {"pantselect_sw:", &occupied->PantsPreset.second[cab_to_end()]},
+	    {"pantselect_sw:", &occupied->pantographCircuit.presets.second[cab_to_end()]},
 	};
 	{
 		auto lookup = autointgauges.find(Label);
@@ -1845,7 +1845,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// manometr zbiornika kontrolnego/rorzďż˝du
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&pantographUnit->PantPress);
+		gauge.AssignDouble(&pantographUnit->pantographAir.pressure);
 	}
 	else if (Label == "springbrakepress:")
 	{
@@ -1901,7 +1901,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// pantograph tank pressure
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject, 0.1);
-		gauge.AssignDouble(&pantographUnit->PantPress);
+		gauge.AssignDouble(&pantographUnit->pantographAir.pressure);
 	}
 	// yB - dla drugiej sekcji
 	else if (Label == "hvbcurrent1:")

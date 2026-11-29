@@ -259,7 +259,7 @@ public:
 	void CheckVoltageRelays(physics::Vehicle &vehicle) const override
 	{
 		// update the state of voltage relays
-		auto const voltage{std::max(vehicle.GetTrainsetHighVoltage(), vehicle.PantographVoltage)};
+		auto const voltage{std::max(vehicle.GetTrainsetHighVoltage(), vehicle.pantographCircuit.supplyVoltage)};
 		// where the line breaker holds without voltage (closed ahead of the pantographs) the undervoltage relay opens the
 		// line contactors instead, see MotorConnectorsCheck(). it picks up again only with the master controller back
 		// where a start begins, as the line breaker it stands in for wouldn't close on a running position either: at

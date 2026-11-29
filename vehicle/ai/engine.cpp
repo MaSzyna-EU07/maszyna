@@ -102,21 +102,21 @@ bool TController::PrepareEngine()
     if( pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
      && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
         // if our pantograph unit isn't a pantograph-devoid fallback
-        if (pantographUnit->PantPress < sufficientpantographpressure) {
+        if (pantographUnit->pantographAir.pressure < sufficientpantographpressure) {
             // załączenie małej sprężarki
-            if( false == pantographUnit->PantAutoValve ) {
+            if( false == pantographUnit->pantographAir.autoValve ) {
                 // odłączenie zbiornika głównego, bo z nim nie da rady napompować
                 cue_action( driver_hint::pantographairsourcesetauxiliary );
             }
             cue_action( driver_hint::pantographcompressoron ); // załączenie sprężarki pantografów
-            if( pantographUnit->PantCompFlag ) {
+            if( pantographUnit->pantographAir.compressorRunning ) {
                 cue_action( driver_hint::waitpantographpressuretoolow );
             }
         }
         else {
             // jeżeli jest wystarczające ciśnienie w pantografach
-            if( false == pantographUnit->bPantKurek3
-             || pantographUnit->PantPress <= pantographUnit->mainPipe.pressure ) { // kurek przełączony albo główna już pompuje
+            if( false == pantographUnit->pantographAir.connectedToMainReservoir
+             || pantographUnit->pantographAir.pressure <= pantographUnit->mainPipe.pressure ) { // kurek przełączony albo główna już pompuje
                 cue_action( driver_hint::pantographcompressoroff ); // sprężarkę pantografów można już wyłączyć
             }
         }
@@ -130,7 +130,7 @@ bool TController::PrepareEngine()
 
     auto const ispoweravailable =
         mvControlling->EnginePowerSource.SourceType != TPowerSource::CurrentCollector
-     || std::max(mvControlling->GetTrainsetHighVoltage(), mvControlling->PantographVoltage) > mvControlling->EnginePowerSource.CollectorParameters.MinV;
+     || std::max(mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.supplyVoltage) > mvControlling->EnginePowerSource.CollectorParameters.MinV;
     // standing with the pantographs up and no voltage, nothing the driver does starts the vehicle. it says so, and keeps
     // trying: towed back under the wire, or with the power switched on, the vehicle gets prepared after all
     report_power_stall( ispoweravailable, sufficientpantographpressure );
@@ -235,17 +235,17 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
     state.collector = mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector;
     state.power = Poweravailable;
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
-    if( pantographUnit->PantPress >= Pantographpressure ) {
+    if( pantographUnit->pantographAir.pressure >= Pantographpressure ) {
         state.pantographs_up =
-            pantographUnit->Pantographs[ VehicleEnd::front ].is_active
-         || pantographUnit->Pantographs[ VehicleEnd::rear ].is_active;
+            pantographUnit->pantographs[ VehicleEnd::front ].is_active
+         || pantographUnit->pantographs[ VehicleEnd::rear ].is_active;
     }
     // the pantographs of the vehicle carrying them hold the wire they found above them
     if( auto const *carrier { pVehicle->FindPantographCarrier() };
         carrier != nullptr && carrier->physics == pantographUnit ) {
-        auto const pantographcount { std::min<int>( carrier->iAnimType[ ANIM_PANTS ], static_cast<int>( carrier->physics->Pantographs.size() ) ) };
+        auto const pantographcount { std::min<int>( carrier->iAnimType[ ANIM_PANTS ], static_cast<int>( carrier->physics->pantographs.size() ) ) };
         for( auto index { 0 }; index < pantographcount; ++index ) {
-            if( true == carrier->physics->Pantographs[ index ].is_active
+            if( true == carrier->physics->pantographs[ index ].is_active
              && carrier->pants[ index ].fParamPants->hvPowerWire != nullptr ) {
                 state.wire = true;
             }

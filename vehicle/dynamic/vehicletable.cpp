@@ -724,7 +724,7 @@ vehicle_table::update_traction( TDynamicObject *Vehicle ) {
     for( int pantographindex = 0; pantographindex < Vehicle->iAnimType[ ANIM_PANTS ]; ++pantographindex ) {
         // pętla po pantografach
         auto *pantograph { Vehicle->pants[ pantographindex ].fParamPants };
-        if( true == Vehicle->physics->Pantographs[ pantographindex ].is_active ) {
+        if( true == Vehicle->physics->pantographs[ pantographindex ].is_active ) {
             // jeśli pantograf podniesiony
             auto const pant0 { position + vLeft * pantograph->vPos.z + vUp * pantograph->vPos.y + vFront * pantograph->vPos.x };
             if( pantograph->hvPowerWire != nullptr ) {

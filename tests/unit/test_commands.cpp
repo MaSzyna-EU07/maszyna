@@ -61,7 +61,7 @@ std::vector<test::channel> state() {
 	    {"DoorStep", [](auto const &M) { return flag(M.Doors.step_enabled); }},
 	    {"DoorRemoteOnly", [](auto const &M) { return flag(M.Doors.remote_only); }},
 	    {"DepartureSignal", [](auto const &M) { return flag(M.DepartureSignal); }},
-	    {"PantsValve", [](auto const &M) { return flag(M.PantsValve.is_enabled) + 2 * flag(M.PantsValve.is_disabled); }},
+	    {"PantsValve", [](auto const &M) { return flag(M.pantographAir.valve.is_enabled) + 2 * flag(M.pantographAir.valve.is_disabled); }},
 	    {"MaxCurrentHigh", [](auto const &M) { return flag(M.MotorOverloadRelayHighThreshold); }},
 	    {"Imin", [](auto const &M) { return M.Imin; }},
 	    {"DamageFlag", [](auto const &M) { return M.DamageFlag.Bits(); }},
@@ -79,7 +79,7 @@ std::vector<test::channel> state() {
 		auto const name{std::string{end == VehicleEnd::front ? "Front" : "Rear"}};
 		result.emplace_back("MotorBlowers" + name + "Enabled", [end](auto const &M) { return flag(M.MotorBlowers[end].is_enabled); });
 		result.emplace_back("MotorBlowers" + name + "Disabled", [end](auto const &M) { return flag(M.MotorBlowers[end].is_disabled); });
-		result.emplace_back("Pant" + name + "Valve", [end](auto const &M) { return flag(M.Pantographs[end].valve.is_enabled) + 2 * flag(M.Pantographs[end].valve.is_disabled); });
+		result.emplace_back("Pant" + name + "Valve", [end](auto const &M) { return flag(M.pantographs[end].valve.is_enabled) + 2 * flag(M.pantographs[end].valve.is_disabled); });
 	}
 	for (auto const side : VehicleSides) {
 		auto const name{std::string{side == VehicleSide::right ? "Right" : "Left"}};
@@ -408,9 +408,9 @@ TEST_CASE("commands: every switch of the cab, worked on a pair standing under th
 		auto done{false};
 		auto channels{state()};
 		channels.insert(channels.end(), {
-		                                    {"PantFrontActive", [](auto const &M) { return flag(M.Pantographs[VehicleEnd::front].is_active); }},
-		                                    {"PantRearActive", [](auto const &M) { return flag(M.Pantographs[VehicleEnd::rear].is_active); }},
-		                                    {"PantPress", [](auto const &M) { return M.PantPress; }},
+		                                    {"PantFrontActive", [](auto const &M) { return flag(M.pantographs[VehicleEnd::front].is_active); }},
+		                                    {"PantRearActive", [](auto const &M) { return flag(M.pantographs[VehicleEnd::rear].is_active); }},
+		                                    {"PantPress", [](auto const &M) { return M.pantographAir.pressure; }},
 		                                    {"GroundRelay", [](auto const &M) { return flag(M.GroundRelay); }},
 		                                    {"ConverterFlag", [](auto const &M) { return flag(M.ConverterFlag); }},
 		                                    {"CompressorFlag", [](auto const &M) { return flag(M.air.compressor.running); }},
@@ -480,9 +480,9 @@ TEST_CASE("commands: travel along the train, turned round for a vehicle facing b
 	}
 	SUBCASE("a pantograph valve: the vehicles past one coupled by its control cable take the other pantograph") {
 		consist.head->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::consist);
-		CHECK(consist.head->Pantographs[VehicleEnd::front].valve.is_enabled);
-		CHECK(consist.middle->Pantographs[VehicleEnd::front].valve.is_enabled);
-		CHECK(consist.last->Pantographs[VehicleEnd::rear].valve.is_enabled);
+		CHECK(consist.head->pantographs[VehicleEnd::front].valve.is_enabled);
+		CHECK(consist.middle->pantographs[VehicleEnd::front].valve.is_enabled);
+		CHECK(consist.last->pantographs[VehicleEnd::rear].valve.is_enabled);
 	}
 	SUBCASE("sent backwards, it goes no further than the sender: nothing is coupled at its front") {
 		consist.head->RunCommand(VehicleCommand::doorLock, 0, -1, Coupling::control);

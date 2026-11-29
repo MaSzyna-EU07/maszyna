@@ -117,7 +117,7 @@ void TDynamicObject::renderAuxiliarySounds() {
     // NBMX dzwiek przetwornicy
     if( physics->ConverterFlag ) {
         if( physics->EngineType == TEngineType::ElectricSeriesMotor ) {
-            auto const voltage { std::max( physics->GetTrainsetHighVoltage(), physics->PantographVoltage ) };
+            auto const voltage { std::max( physics->GetTrainsetHighVoltage(), physics->pantographCircuit.supplyVoltage ) };
             if( voltage > 0.0 ) {
                 // NOTE: we do sound modulation here to avoid sudden jump on voltage loss
                 frequency = voltage / (physics->NominalVoltage * physics->RList[physics->RlistSize].Mn);
@@ -187,7 +187,7 @@ void TDynamicObject::renderAuxiliarySounds() {
     }
 
     // Winger 160404 - dzwiek malej sprezarki
-    if( physics->PantCompFlag ) {
+    if( physics->pantographAir.compressorRunning ) {
         sSmallCompressor.play( sound_flags::exclusive | sound_flags::looping );
     }
     else {

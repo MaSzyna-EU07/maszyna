@@ -189,7 +189,7 @@ std::vector<channel> parameters() {
 	    {"Imax", [](auto const &M) { return M.Imax; }},
 	    {"EIMCtrlType", [](auto const &M) { return M.EIMCtrlType; }},
 	    {"Volume", [](auto const &M) { return M.brakes.reservoirAir; }},
-	    {"PantVolume", [](auto const &M) { return M.PantVolume; }},
+	    {"PantVolume", [](auto const &M) { return M.pantographAir.volume; }},
 	};
 	for (int i = 0; i < 5; ++i) {
 		result.emplace_back(std::format("MaxBrakePress{}", i), [i](auto const &M) { return M.brakes.maxCylinderPressure[i]; });

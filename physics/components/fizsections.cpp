@@ -938,16 +938,16 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	// pantograph compressor
 	{
 		auto lookup = starts.find(extract_value("PantCompressorStart", line));
-		PantographCompressorStart = lookup != starts.end() ? lookup->second : manual;
+		pantographAir.compressorStart = lookup != starts.end() ? lookup->second : manual;
 	}
 	// pantograph compressor valve
-	PantAutoValve = TrainType == train_type::emu; // legacy code behaviour, automatic valve was initially installed in all EMUs
-	extract_value(PantAutoValve, "PantAutoValve", line, "");
+	pantographAir.autoValve = TrainType == train_type::emu; // legacy code behaviour, automatic valve was initially installed in all EMUs
+	extract_value(pantographAir.autoValve, "PantAutoValve", line, "");
 	// pantographs valve
 	{
 		auto lookup = starts.find(extract_value("PantEPValveStart", line));
-		PantsValve.start_type = lookup != starts.end() ? lookup->second : automatic; // legacy code behaviour, there was no pantographs valve
-		extract_value(PantsValve.spring, "PantEPValveSpring", line, "");
+		pantographAir.valve.start_type = lookup != starts.end() ? lookup->second : automatic; // legacy code behaviour, there was no pantographs valve
+		extract_value(pantographAir.valve.spring, "PantEPValveSpring", line, "");
 	}
 	// pantograph valve configuration
 	{
@@ -957,7 +957,7 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 		extract_value(valvespring, "PantValveSpring", line, "");
 		auto valvesolenoid{true};
 		extract_value(valvesolenoid, "PantValveSolenoid", line, "");
-		for (auto &pantograph : Pantographs)
+		for (auto &pantograph : pantographs)
 		{
 			pantograph.valve.spring = valvespring;
 			pantograph.valve.solenoid = valvesolenoid;
@@ -1468,12 +1468,12 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 void physics::Vehicle::LoadFIZ_Switches(std::string const &Input)
 {
 
-	extract_value(PantSwitchType, "Pantograph", Input, "");
+	extract_value(pantographCircuit.switchType, "Pantograph", Input, "");
 	extract_value(ConvSwitchType, "Converter", Input, "");
 	extract_value(StLinSwitchType, "MotorConnectors", Input, "");
 	HeatingSwitchImpulse = ToLower(extract_value("TrainHeating", Input)) == "impulse";
 	// because people can't make up their minds whether it's "impulse" or "Impulse"...
-	PantSwitchType = ToLower(PantSwitchType);
+	pantographCircuit.switchType = ToLower(pantographCircuit.switchType);
 	ConvSwitchType = ToLower(ConvSwitchType);
 	StLinSwitchType = ToLower(StLinSwitchType);
 	// universal reset buttons assignments
@@ -1483,7 +1483,7 @@ void physics::Vehicle::LoadFIZ_Switches(std::string const &Input)
 	extract_value(enableModernDimmer, "ModernDimmer", Input, "");
 	// pantograph presets
 	{
-		auto &presets{PantsPreset.first};
+		auto &presets{pantographCircuit.presets.first};
 		extract_value(presets, "PantographPresets", Input, "0|1|3|2");
 		std::erase(presets, '|');
 	}

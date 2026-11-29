@@ -361,7 +361,7 @@ void TTrain::updateVoltagesAndCurrents()
 	// Ra 2014-09: napięcia i prądy muszą być ustalone najpierw, bo wysyłane są ewentualnie na PoKeys
 	if (controlled->EngineType != TEngineType::DieselElectric && controlled->EngineType != TEngineType::ElectricInductionMotor)
 	{ // Ra 2014-09: czy taki rozdzia? ma sens?
-		fHVoltage = static_cast<float>(std::max(controlled->PantographVoltage,
+		fHVoltage = static_cast<float>(std::max(controlled->pantographCircuit.supplyVoltage,
 		                     controlled->GetTrainsetHighVoltage())); // Winger czy to nie jest zle?
 	}
 	// *controlled->Mains);
@@ -452,8 +452,8 @@ void TTrain::updateUnitStates()
 			asCarName[i] = p->name();
 			if (p->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector && iUnitNo <= 8)
 			{
-				bPants[iUnitNo - 1][VehicleEnd::front] = bPants[iUnitNo - 1][VehicleEnd::front] || p->physics->Pantographs[VehicleEnd::front].is_active;
-				bPants[iUnitNo - 1][VehicleEnd::rear] = bPants[iUnitNo - 1][VehicleEnd::rear] || p->physics->Pantographs[VehicleEnd::rear].is_active;
+				bPants[iUnitNo - 1][VehicleEnd::front] = bPants[iUnitNo - 1][VehicleEnd::front] || p->physics->pantographs[VehicleEnd::front].is_active;
+				bPants[iUnitNo - 1][VehicleEnd::rear] = bPants[iUnitNo - 1][VehicleEnd::rear] || p->physics->pantographs[VehicleEnd::rear].is_active;
 			}
 			// TBD, TODO: clean up compressor data arrangement?
 			if (iUnitNo <= 8)

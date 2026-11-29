@@ -37,11 +37,11 @@ void physics::Vehicle::UpdatePantVolume(double dt)
 	// check the pantograph compressor while at it
 	// TODO: move the check to a separate method
 	// automatic start if the pressure is too low
-	PantCompFlag |= PantPress < 4.2 && true == (Pantographs[VehicleEnd::front].is_active | Pantographs[VehicleEnd::rear].is_active) // TODO: any_pantograph_is_active method
-	                && (PantographCompressorStart == start_t::automatic || PantographCompressorStart == start_t::manualwithautofallback);
+	pantographAir.compressorRunning |= pantographAir.pressure < 4.2 && true == (pantographs[VehicleEnd::front].is_active | pantographs[VehicleEnd::rear].is_active) // TODO: any_pantograph_is_active method
+	                && (pantographAir.compressorStart == start_t::automatic || pantographAir.compressorStart == start_t::manualwithautofallback);
 
 	auto const lowvoltagepower{Power24vIsAvailable || Power110vIsAvailable};
-	PantCompFlag &= lowvoltagepower;
+	pantographAir.compressorRunning &= lowvoltagepower;
 
 	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector // tylko jeśli pantografujący
 	    && EnginePowerSource.CollectorParameters.CollectorsNo > 0)
@@ -50,33 +50,33 @@ void physics::Vehicle::UpdatePantVolume(double dt)
 		// Ra 2014-07: kurek trójdrogowy łączy spr.pom. z pantografami i wyłącznikiem ciśnieniowym WS
 		// Ra 2014-07: zbiornika rozrządu nie pompuje się tu, tylko pantografy; potem można zamknąć
 		// WS i odpalić resztę
-		if (PantAutoValve ? PantPress < mainPipe.pressure : bPantKurek3) // kurek zamyka połączenie z ZG
+		if (pantographAir.autoValve ? pantographAir.pressure < mainPipe.pressure : pantographAir.connectedToMainReservoir) // kurek zamyka połączenie z ZG
 		{ // zbiornik pantografu połączony ze zbiornikiem głównym - małą sprężarką się tego nie napompuje
 			// Ra 2013-12: Niebugocław mówi, że w EZT nie ma potrzeby odcinać kurkiem
-			PantPress = mainPipe.pressure;
+			pantographAir.pressure = mainPipe.pressure;
 			// ograniczenie ciśnienia do MaxPress (tylko w pantografach!)
-			PantPress = safe_clamp(mainPipe.pressure, 0.0, EnginePowerSource.CollectorParameters.MaxPress);
-			PantVolume = (PantPress + 1.0) * 0.1; // objętość, na wypadek odcięcia kurkiem
+			pantographAir.pressure = safe_clamp(mainPipe.pressure, 0.0, EnginePowerSource.CollectorParameters.MaxPress);
+			pantographAir.volume = (pantographAir.pressure + 1.0) * 0.1; // objętość, na wypadek odcięcia kurkiem
 		}
 		else
 		{ // zbiornik główny odcięty, można pompować pantografy
-			if (PantCompFlag)
+			if (pantographAir.compressorRunning)
 			{
 				// włączona mała sprężarka
-				PantVolume += dt
+				pantographAir.volume += dt
 				              // Ra 2013-12: Niebugocław mówi, że w EZT nabija 1.5 raz wolniej niż jak było 0.005
-				              * (TrainType == train_type::emu ? 0.003 : 0.005) / std::max(1.0, PantPress) * (0.45 - (0.1 / PantVolume / 10 - 0.1)) / 0.45;
+				              * (TrainType == train_type::emu ? 0.003 : 0.005) / std::max(1.0, pantographAir.pressure) * (0.45 - (0.1 / pantographAir.volume / 10 - 0.1)) / 0.45;
 			}
-			PantPress = safe_clamp(10.0 * PantVolume - 1.0, 0.0, EnginePowerSource.CollectorParameters.MaxPress); // tu by się przydała objętość zbiornika
+			pantographAir.pressure = safe_clamp(10.0 * pantographAir.volume - 1.0, 0.0, EnginePowerSource.CollectorParameters.MaxPress); // tu by się przydała objętość zbiornika
 		}
-		if (!PantCompFlag && PantVolume > 0.1)
-			PantVolume -= dt * 0.0003 * std::max(1.0, PantPress * 0.5); // nieszczelności: 0.0003=0.3l/s
+		if (!pantographAir.compressorRunning && pantographAir.volume > 0.1)
+			pantographAir.volume -= dt * 0.0003 * std::max(1.0, pantographAir.pressure * 0.5); // nieszczelności: 0.0003=0.3l/s
 
 		PantPressureSwitchCheck();
 	}
 	else
 	{ // a tu coś dla SM42 i SM31, aby pokazywać na manometrze
-		PantPress = brakes.controlReservoirPressure;
+		pantographAir.pressure = brakes.controlReservoirPressure;
 	}
 };
 
@@ -84,31 +84,31 @@ void physics::Vehicle::UpdatePantVolume(double dt)
 // primed again over 4.6 bar, where the pantographs' compressor stops at 4.8
 void physics::Vehicle::PantPressureSwitchCheck()
 {
-	if (PantPress < EnginePowerSource.CollectorParameters.MinPress)
+	if (pantographAir.pressure < EnginePowerSource.CollectorParameters.MinPress)
 	{
 		// 3.5 wg http://www.transportszynowy.pl/eu06-07pneumat.php
-		if (true == PantPressSwitchActive)
+		if (true == pantographAir.pressureSwitchActive)
 		{
 			PantPressureSwitchTrip();
 		}
 	}
-	else if (PantPress >= 4.6)
+	else if (pantographAir.pressure >= 4.6)
 	{
 		// NOTE: we require active low power source to prime the pressure switch
 		// this is a work-around for potential isssues caused by the switch activating on otherwise idle vehicles, but should check whether it's accurate
 		if (true == Power24vIsAvailable || true == Power110vIsAvailable)
 		{
 			// prime the pressure switch
-			PantPressSwitchActive = true;
+			pantographAir.pressureSwitchActive = true;
 			// turn off the subsystems lock
-			PantPressLockActive = false;
+			pantographAir.pressureLockActive = false;
 		}
 
-		if (PantPress >= 4.8)
+		if (pantographAir.pressure >= 4.8)
 		{
 			// Winger - automatyczne wylaczanie malej sprezarki
 			// TODO: governor lock, disables usage until pressure drop below 3.8 (should really make compressor object we could reuse)
-			PantCompFlag = false;
+			pantographAir.compressorRunning = false;
 		}
 	}
 }
@@ -132,12 +132,12 @@ void physics::Vehicle::PantPressureSwitchTrip()
 	{
 		// specialized variant for EMU -- pwr system disables converter and heating,
 		// and prevents their activation until pressure switch is set again
-		PantPressLockActive = true;
+		pantographAir.pressureLockActive = true;
 		// TODO: separate 'heating allowed' from actual heating flag, so we can disable it here without messing up heating toggle
 		ConverterSwitch(false, range_t::unit);
 	}
 	// mark the pressure switch as spent
-	PantPressSwitchActive = false;
+	pantographAir.pressureSwitchActive = false;
 }
 
 void physics::Vehicle::UpdateBatteryVoltage(double dt)
@@ -223,7 +223,7 @@ double physics::Vehicle::BatteryDrainLow(double dt, bool const converteractive) 
 	double sn3;
 	double sn4;
 	double sn5;
-	if (PantCompFlag)
+	if (pantographAir.compressorRunning)
 		sn1 = dt * 0.0046;
 	else
 		sn1 = 0;
@@ -276,7 +276,7 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 	{
 	case TPowerSource::CurrentCollector:
 	{
-		localvoltage = std::max(localvoltage, PantographVoltage);
+		localvoltage = std::max(localvoltage, pantographCircuit.supplyVoltage);
 		break;
 	}
 	case TPowerSource::Accumulator:
@@ -405,7 +405,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 			}
 			case TPowerSource::CurrentCollector:
 			{
-				localvoltage = PantographVoltage;
+				localvoltage = pantographCircuit.supplyVoltage;
 				break;
 			}
 			case TPowerSource::Main:
@@ -620,7 +620,7 @@ void physics::Vehicle::ConverterCheck(double const Timestep)
 	}
 
 	if (ConverterAllow && ConverterAllowLocal && false == ConvOvldFlag &&
-	    false == PantPressLockActive
+	    false == pantographAir.pressureLockActive
 	    // HACK: allow carriages to operate converter without (missing) fuse prerequisite
 	    && (Power > 1.0 ? MainCircuitPowered() : GetTrainsetHighVoltage() > 0.0))
 	{
@@ -694,7 +694,7 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 	}
 	case TPowerSource::CurrentCollector:
 	{
-		voltage = PantographVoltage;
+		voltage = pantographCircuit.supplyVoltage;
 		break;
 	}
 	case TPowerSource::PowerCable:
@@ -730,12 +730,12 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 	using enum start_t;
 
 	{
-		auto const &valve{PantsValve};
+		auto const &valve{pantographAir.valve};
 		auto const lowvoltagepower{valve.solenoid ? Power24vIsAvailable || Power110vIsAvailable : true};
 		auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
 		auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
 
-		PantsValve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
+		pantographAir.valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
 		                       && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state
 		                       && (valve.is_active || (autostart  ? lowvoltagepower :
 		                                               !autostart ? lowvoltagepower && valve.is_enabled :
@@ -743,7 +743,7 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 	}
 
 	size_t pant_id = 0;
-	for (auto &pantograph : Pantographs)
+	for (auto &pantograph : pantographs)
 	{
 
 		auto &valve{pantograph.valve};
@@ -753,13 +753,13 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 
 		valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
 		                  && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state, without it just pass through
-		                  && (manualcontrol && lowvoltagepower ? false == PantAllDown : true) &&
+		                  && (manualcontrol && lowvoltagepower ? false == pantographCircuit.allDown : true) &&
 		                  (Mains || false == PantographsRequireMains) // fed through the closed line breaker, where it comes first
 		                  && (valve.is_active || (manualcontrol && lowvoltagepower && valve.is_enabled) || (autostart && lowvoltagepower)); // shouldn't ever get this far but, eh
 
 		auto const pantographexists{EnginePowerSource.SourceType == TPowerSource::CurrentCollector && EnginePowerSource.CollectorParameters.PhysicalLayout & 1 << pant_id};
 
-		pantograph.is_active = valve.is_active && PantsValve.is_active && pantographexists;
+		pantograph.is_active = valve.is_active && pantographAir.valve.is_active && pantographexists;
 
 		pant_id++;
 	}
@@ -1069,7 +1069,7 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 // genset of a dual-mode vehicle
 double physics::Vehicle::TractionSourceVoltage() const
 {
-	return GensetSelected() ? Genset.voltage : PantographVoltage;
+	return GensetSelected() ? Genset.voltage : pantographCircuit.supplyVoltage;
 }
 
 // the voltage the traction circuit gets: from the vehicle's own source, or through the train's high voltage line
@@ -1137,7 +1137,7 @@ bool physics::Vehicle::OperatePantographsValve(operation_t const State, range_t 
 	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector && EnginePowerSource.CollectorParameters.CollectorsNo > 0)
 	{
 
-		auto &valve{PantsValve};
+		auto &valve{pantographAir.valve};
 
 		switch (State)
 		{
@@ -1197,7 +1197,7 @@ bool physics::Vehicle::OperatePantographValve(VehicleEnd const End, operation_t 
 	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector && EnginePowerSource.CollectorParameters.CollectorsNo > 0)
 	{
 
-		auto &valve{Pantographs[End].valve};
+		auto &valve{pantographs[End].valve};
 
 		switch (State)
 		{
@@ -1258,9 +1258,9 @@ bool physics::Vehicle::OperatePantographValve(VehicleEnd const End, operation_t 
 bool physics::Vehicle::DropAllPantographs(bool const State, range_t const Notify)
 {
 
-	auto const initialstate{PantAllDown};
+	auto const initialstate{pantographCircuit.allDown};
 
-	PantAllDown = State;
+	pantographCircuit.allDown = State;
 
 	if (Notify != range_t::local)
 	{

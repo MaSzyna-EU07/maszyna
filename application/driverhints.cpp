@@ -224,46 +224,46 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         // pantographs
         case driver_hint::pantographairsourcesetmain: {
             if( AIControllFlag ) {
-                pantographUnit->bPantKurek3 = true;
+                pantographUnit->pantographAir.connectedToMainReservoir = true;
             }
             remove_hint( driver_hint::pantographairsourcesetauxiliary );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pantographUnit->bPantKurek3 == true; } );
+                    return pantographUnit->pantographAir.connectedToMainReservoir == true; } );
             break;
         }
         case driver_hint::pantographairsourcesetauxiliary: {
             if( AIControllFlag ) {
-                pantographUnit->bPantKurek3 = false;
+                pantographUnit->pantographAir.connectedToMainReservoir = false;
             }
             remove_hint( driver_hint::pantographcompressoron );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pantographUnit->bPantKurek3 == false; } );
+                    return pantographUnit->pantographAir.connectedToMainReservoir == false; } );
             break;
         }
         case driver_hint::pantographcompressoron: {
             if( AIControllFlag ) {
-                pantographUnit->PantCompFlag = true;
+                pantographUnit->pantographAir.compressorRunning = true;
             }
             remove_hint( driver_hint::pantographcompressoroff );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pantographUnit->PantCompFlag == true; } );
+                    return pantographUnit->pantographAir.compressorRunning == true; } );
             break;
         }
         case driver_hint::pantographcompressoroff: {
             if( AIControllFlag ) {
-                pantographUnit->PantCompFlag = false;
+                pantographUnit->pantographAir.compressorRunning = false;
             }
             remove_hint( driver_hint::pantographcompressoron );
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pantographUnit->PantCompFlag == false; } );
+                    return pantographUnit->pantographAir.compressorRunning == false; } );
             break;
         }
         case driver_hint::pantographsvalveon: {
@@ -274,7 +274,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pantographUnit->PantsValve.is_active == true; } );
+                    return pantographUnit->pantographAir.valve.is_active == true; } );
             break;
         }
         case driver_hint::frontpantographvalveon: {
@@ -285,7 +285,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [ this ]( float const Parameter ) {
-                    return pantographUnit->Pantographs[VehicleEnd::front].valve.is_active == true || (Parameter > 0 && occupied->Vel > Parameter); },
+                    return pantographUnit->pantographs[VehicleEnd::front].valve.is_active == true || (Parameter > 0 && occupied->Vel > Parameter); },
                 Actionparameter );
             break;
         }
@@ -297,7 +297,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pantographUnit->Pantographs[VehicleEnd::front].valve.is_active == false; } );
+                    return pantographUnit->pantographs[VehicleEnd::front].valve.is_active == false; } );
             break;
         }
         case driver_hint::rearpantographvalveon: {
@@ -308,7 +308,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [ this ]( float const Parameter ) {
-                    return pantographUnit->Pantographs[VehicleEnd::rear].valve.is_active == true || (Parameter > 0 && occupied->Vel > Parameter); },
+                    return pantographUnit->pantographs[VehicleEnd::rear].valve.is_active == true || (Parameter > 0 && occupied->Vel > Parameter); },
                 Actionparameter );
             break;
         }
@@ -320,7 +320,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pantographUnit->Pantographs[VehicleEnd::rear].valve.is_active == false; } );
+                    return pantographUnit->pantographs[VehicleEnd::rear].valve.is_active == false; } );
             break;
         }
         // converter
@@ -760,7 +760,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return pantographUnit->PantPress >= (is_emu() ? (pantographUnit->PantPressLockActive ? 4.6 : 2.6) : 4.2); } );
+                    return pantographUnit->pantographAir.pressure >= (is_emu() ? (pantographUnit->pantographAir.pressureLockActive ? 4.6 : 2.6) : 4.2); } );
             break;
         }
         case driver_hint::waitbrakecharge: {

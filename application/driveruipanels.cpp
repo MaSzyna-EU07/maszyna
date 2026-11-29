@@ -817,15 +817,15 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         STR_C("Devices: %c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%s%s\nPower transfers: %.0f@%.0f%s[%.0f]%s%.0f@%.0f :: %.0f@%.0f%s[%.0f]%s%.0f@%.0f"),
         // devices
         physics.Battery ? 'B' : '.',
-        physics.PantsValve.is_active ? '+' : '.',
-        physics.Pantographs[VehicleEnd::rear].valve.is_active  ? 'O' :
-	              physics.Pantographs[VehicleEnd::rear].valve.is_enabled ? 'o' :
+        physics.pantographAir.valve.is_active ? '+' : '.',
+        physics.pantographs[VehicleEnd::rear].valve.is_active  ? 'O' :
+	              physics.pantographs[VehicleEnd::rear].valve.is_enabled ? 'o' :
 	                                                              '.',
-        physics.Pantographs[VehicleEnd::front].valve.is_active  ? 'P' :
-	              physics.Pantographs[VehicleEnd::front].valve.is_enabled ? 'p' :
+        physics.pantographs[VehicleEnd::front].valve.is_active  ? 'P' :
+	              physics.pantographs[VehicleEnd::front].valve.is_enabled ? 'p' :
 	                                                               '.',
-        physics.PantPressLockActive   ? '!' :
-	              physics.PantPressSwitchActive ? '*' :
+        physics.pantographAir.pressureLockActive   ? '!' :
+	              physics.pantographAir.pressureSwitchActive ? '*' :
 	                                            '.',
         physics.WaterPump.is_active        ? 'W' :
 	              false == physics.WaterPump.breaker ? '-' :
@@ -951,8 +951,8 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         std::snprintf(
             m_buffer.data(), m_buffer.size(),
 		    STR_C(" pantograph: %.2f%cMT"),
-            physics.PantPress,
-            physics.bPantKurek3 ? '-' : '|' );
+            physics.pantographAir.pressure,
+            physics.pantographAir.connectedToMainReservoir ? '-' : '|' );
         textline += m_buffer.data();
     }
 

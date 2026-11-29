@@ -26,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/inductionmotor.h"
 #include "physics/components/braking.h"
 #include "physics/components/airsupply.h"
+#include "physics/components/devices.h"
+#include "physics/components/pantographs.h"
 
 class TractionDrive;
 
@@ -615,206 +617,6 @@ namespace physics
 
 class Vehicle
 { // Ra: wrapper na kod pascalowy, przejmujący jego funkcje  Q: 20160824 - juz nie wrapper a klasa bazowa :)
-  private:
-	// types
-	/* TODO: implement
-	    // communication cable, exchanging control signals with adjacent vehicle
-	    struct jumper_cable {
-	    // types
-	        using flag_pair = std::pair<bool, bool>;
-	    // members
-	        // booleans
-	        // std::array<bool, 1> flags {};
-	        // boolean pairs, exchanged data is swapped when connected to a matching end (front to front or back to back)
-	        // TBD, TODO: convert to regular bool array for efficiency once it's working?
-	        std::array<flag_pair, 1> flag_pairs {};
-	        // integers
-	        // std::array<int, 1> values {};
-	    };
-	*/
-	// basic approximation of a generic device
-	// TBD: inheritance or composition?
-	struct basic_device
-	{
-		// config
-		start_t start_type{start_t::manual};
-		// ld inputs
-		bool is_enabled{false}; // device is allowed/requested to operate
-		bool is_disabled{false}; // device is requested to stop
-		// TODO: add remaining inputs; start conditions and potential breakers
-		// ld outputs
-		bool is_active{false}; // device is working
-	};
-
-	struct basic_light : public basic_device
-	{
-		// config
-		float dimming{1.0f}; // light strength multiplier
-		// ld outputs
-		float intensity{0.0f}; // current light strength
-	};
-
-	struct cooling_fan : public basic_device
-	{
-		// config
-		float speed{0.f}; // cooling fan rpm; either fraction of parent rpm, or absolute value if negative
-		float sustain_time{0.f}; // time of sustaining work of cooling fans after stop
-		float min_start_velocity{-1.f}; // minimal velocity of vehicle, when cooling fans activate
-		// ld outputs
-		float revolutions{0.f}; // current fan rpm
-		float stop_timer{0.f}; // current time, when shut off condition is active
-	};
-
-	// basic approximation of a fuel pump
-	struct fuel_pump : public basic_device
-	{
-		// TODO: fuel consumption, optional automatic engine start after activation
-	};
-
-	// basic approximation of an oil pump
-	struct oil_pump : public basic_device
-	{
-		// config
-		float pressure_minimum{0.f}; // lowest acceptable working pressure
-		float pressure_maximum{0.65f}; // oil pressure at maximum engine revolutions
-		// ld inputs
-		float resource_amount{1.f}; // amount of affected resource, compared to nominal value
-		// internal data
-		float pressure_target{0.f};
-		// ld outputs
-		float pressure{0.f}; // current pressure
-	};
-
-	// the diesel generator set of a dual-mode vehicle: a second source of the traction circuit, next to the
-	// pantographs (eu07/maszyna#536). none unless the .fiz gives GensetPower
-	struct genset_device : public basic_device
-	{
-		// config (Power: Genset*), revolutions in rev/s, the .fiz gives rpm
-		double power{0.0}; // GensetPower, electric output at full revolutions [kW]; 0 = no genset
-		double voltage_nominal{0.0}; // GensetVoltage, regulated DC voltage from the idle revolutions up [V]
-		double revolutions_idle{0.0}; // GensetIdleRPM
-		double revolutions_max{0.0}; // GensetMaxRPM
-		double start_time{8.0}; // GensetStartTime, from the start request to running at idle [s]
-		double spinup_time{3.0}; // GensetSpinUpTime, time constant of the revolutions [s]
-		double traction_share{1.0}; // GensetPmaxRatio, part of the power the traction may take
-		// state
-		double timer{0.0}; // of the start [s]
-		bool is_cranking{false};
-		// ld outputs
-		double revolutions{0.0}; // [rev/s]
-		double voltage{0.0}; // [V]
-		bool fitted() const { return power > 0.0; }
-		// the power the genset gives at its present revolutions [kW]
-		double available_power() const { return revolutions_max > 0.0 ? power * std::clamp(revolutions / revolutions_max, 0.0, 1.0) : 0.0; }
-	};
-	// basic approximation of a water pump
-	struct water_pump : public basic_device
-	{
-		// ld inputs
-		// TODO: move to breaker list in the basic device once implemented
-		bool breaker{false}; // device is allowed to operate
-	};
-
-	// basic approximation of a solenoid valve
-	struct basic_valve : basic_device
-	{
-		// config
-		bool solenoid{true}; // requires electric power to operate
-		bool spring{true}; // spring return or double acting actuator
-	};
-
-	// basic approximation of a pantograph
-	struct basic_pantograph
-	{
-		// ld inputs
-		basic_valve valve; // associated pneumatic valve
-		// ld outputs
-		bool is_active{false}; // device is working
-		bool sound_event{false}; // indicates last state which generated sound event
-		double voltage{0.0};
-	};
-
-	// basic approximation of doors
-	struct basic_door
-	{
-		// config
-		// ld inputs
-		bool open_permit{false}; // door can be opened
-		bool local_open{false}; // local attempt to open the door
-		bool local_close{false}; // local attempt to close the door
-		bool remote_open{false}; // received remote signal to open the door
-		bool remote_close{false}; // received remote signal to close the door
-		// internal data
-		float auto_timer{-1.f}; // delay between activation of open state and closing state for automatic doors
-		float close_delay{0.f}; // delay between activation of closing state and actual closing
-		float open_delay{0.f}; // delay between activation of opening state and actual opening
-		float position{0.f}; // current shift of the door from the closed position
-		float step_position{0.f}; // current shift of the movable step from the retracted position
-		// ld outputs
-		bool is_closed{true}; // the door is fully closed
-		bool is_door_closed{true}; // the door is fully closed, step doesn't matter
-		bool is_closing{false}; // the door is currently closing
-		bool is_opening{false}; // the door is currently opening
-		bool is_open{false}; // the door is fully open
-		bool step_folding{false}; // the doorstep is currently closing
-		bool step_unfolding{false}; // the doorstep is currently opening
-	};
-
-	struct door_data
-	{
-		// config
-		control_t open_control{control_t::passenger};
-		float open_rate{1.f};
-		float open_delay{0.f};
-		control_t close_control{control_t::passenger};
-		float close_rate{1.f};
-		float close_delay{0.f};
-		int type{2};
-		float range{0.f}; // extent of primary move/rotation
-		float range_out{0.f}; // extent of shift outward, applicable for plug doors
-		int step_type{2};
-		float step_rate{0.5f};
-		float step_range{0.f};
-		bool has_lock{false};
-		bool has_warning{false};
-		bool has_autowarning{false};
-		float auto_duration{-1.f}; // automatic door closure delay period
-		float auto_velocity{-1.f}; // automatic door closure velocity threshold
-		bool auto_include_remote{false}; // automatic door closure applies also to remote control
-		bool permit_needed{false};
-		bool closure_signal{false}; // the door closure lamp (SOD) of the cab signals the doors of the whole consist in three states
-		std::vector<int> permit_presets; // permit presets selectable with preset switch
-		float voltage{0.f}; // power type required for door movement
-		// ld inputs
-		bool lock_enabled{true};
-		bool step_enabled{true};
-		bool remote_only{false}; // door ignores local control signals
-		// internal data
-		int permit_preset{-1}; // curent position of preset selection switch
-		// vehicle parts
-		BySide<basic_door> instances; // door on the right and left side of the vehicle
-		// ld outputs
-		bool is_locked{false};
-		double doorLockSpeed = 10.0; // predkosc przy ktorej wyzwalana jest blokada drzwi
-	};
-
-	struct water_heater
-	{
-		// config
-		struct heater_config_t
-		{
-			float temp_min{-1}; // lowest accepted temperature
-			float temp_max{-1}; // highest accepted temperature
-		};
-		heater_config_t config;
-		// ld inputs
-		bool breaker{false}; // device is allowed to operate
-		bool is_enabled{false}; // device is requested to operate
-		// ld outputs
-		bool is_active{false}; // device is working
-		bool is_damaged{false}; // device is damaged
-	};
-
   public:
 	std::string chkPath;
 	bool reload_FIZ();
@@ -878,6 +680,9 @@ class Vehicle
 	int wiperSwitchPos = 0; // pozycja przelacznika wycieraczek
 	double WiperAngle = {45.0}; // kat pracy wycieraczek
 
+	ByEnd<basic_pantograph> pantographs;
+	PantographCircuit pantographCircuit; // their voltages, switches, presets (physics/components/pantographs.h)
+	PantographAir pantographAir; // their reservoir, the small compressor, the valves
 	TrainPipe brakePipe; // the brake pipe along the train
 	TrainPipe mainPipe; // the main reservoir pipe along the train
 	AirSupply air; // the compressor and the main reservoir (physics/components/airsupply.h)
@@ -925,7 +730,6 @@ class Vehicle
 	// 5% steps of the 6Dg), one at once when moved to a raising or lowering position, then one each time its SpeedUp / SpeedDown
 	// covers a step; 0 (the default) changes it continuously
 	double UniCtrlValStep{0.0};
-	std::pair<std::string, ByEnd<int>> PantsPreset{"0132", {0, 0}}; // pantograph preset switches; .first holds possible setups as chars, .second holds currently selected preset in each cab
 
 	/*-sekcja parametrow dla lokomotywy elektrycznej*/
 	TSchemeTable RList; /*lista rezystorow rozruchowych i polaczen silnikow, dla dizla: napelnienia*/
@@ -1013,7 +817,6 @@ class Vehicle
 	double RVentSpeed{0.5}; // rozpedzanie sie wentylatora obr/s^2}
 	double RVentMinI{50.0}; // przy jakim pradzie sie wylaczaja}
 	bool RVentForceOn{false}; // forced activation switch
-	int SmallCompressorPower = 0; /*Winger ZROBIC*/
 	bool Trafo = false; /*pojazd wyposażony w transformator*/
 
 	// the diesel engine, its torque converter and its retarder (physics/components/dieselengine.h)
@@ -1149,14 +952,6 @@ class Vehicle
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
 	double Sand = 0.0; /*ilosc piasku*/
 	/*! przyrosty cisnienia w kroku czasowym*/
-	double PantVolume = 0.48; /*objetosc spr. powietrza w ukl. pantografu*/ // aby podniesione pantografy opadły w krótkim czasie przy wyłączonej sprężarce
-	bool PantCompFlag = false; /*!o czy wlaczona sprezarka pantografow*/
-	start_t PantographCompressorStart{start_t::manual};
-	basic_valve PantsValve;
-	ByEnd<basic_pantograph> Pantographs;
-	bool PantAllDown{false};
-	double PantFrontVolt = 0.0; // pantograf pod napieciem? 'Winger 160404
-	double PantRearVolt = 0.0;
 	// TODO converter parameters, for when we start cleaning up physics parameters
 	start_t ConverterStart{start_t::manual}; // whether converter is started manually, or by other means
 	float ConverterStartDelay{0.0f}; // delay (in seconds) before the converter is started, once its activation conditions are met
@@ -1297,10 +1092,6 @@ class Vehicle
 	double LouvresOpenPressure{5.0}; // main reservoir pressure [bar] at which the pneumatic louvres of the motor fans open (ET22)
 	bool ResistorsFlag = false; /*!o jazda rezystorowa*/
 	double RventRot = 0.0; /*!s obroty wentylatorow rozruchowych*/
-	double PantographVoltage{0.0}; // voltage supplied to pantographs
-	double PantPress = 0.0; /*Cisnienie w zbiornikach pantografow*/
-	bool PantPressSwitchActive{false}; // state of the pantograph pressure switch. gets primed at defined pressure level in pantograph air system
-	bool PantPressLockActive{false}; // pwr system state flag. fires when pressure switch activates by pantograph pressure dropping below defined level
 	// switches off if the power level drops below threshold, which opens the line breaker; with PantographsRequireMains
 	// it opens the line contactors instead, and switches back on only with the master controller at zero or the first position
 	bool NoVoltRelay{true};
@@ -1349,7 +1140,6 @@ class Vehicle
 	double DoorRightOpenTimer{-1.0}; // right door closing timer for automatic door type
 #endif
 	// TODO: move these switch types where they belong, cabin definition
-	std::string PantSwitchType;
 	std::string ConvSwitchType;
 	bool HeatingSwitchImpulse{false}; // the train heating switch springs back to its middle position
 	std::string StLinSwitchType;
@@ -1376,8 +1166,6 @@ class Vehicle
 	double FrictConst2d = 0.0;
 	double TotalMassxg = 0.0; /*TotalMass*g*/
 
-	bool bPantKurek3 = true; // kurek trójdrogowy (pantografu): true=połączenie z ZG, false=połączenie z małą sprężarką // domyślnie zbiornik pantografu połączony jest ze zbiornikiem głównym
-	bool PantAutoValve{false}; // type of installed pantograph compressor valve
 	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać
 	ByEnd<int> iLights; // bity zapalonych świateł tutaj, żeby dało się liczyć pobór prądu
 

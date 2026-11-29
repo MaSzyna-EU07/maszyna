@@ -79,7 +79,7 @@ TEST_CASE("door wings: the kinds of animation are named as DoorOpenMethod of the
 	// in any letter case
 	CHECK(door_wings::type_from_name("plug") == door_wings::plug_type);
 	CHECK(door_wings::type_from_name("SHIFT") == door_wings::shift_type);
-	// the same numbers as physics::Vehicle::door_data::type
+	// the same numbers as physics::door_data::type
 	CHECK(door_wings::shift_type == 1);
 	CHECK(door_wings::rotate_type == 2);
 	CHECK(door_wings::fold_type == 3);
