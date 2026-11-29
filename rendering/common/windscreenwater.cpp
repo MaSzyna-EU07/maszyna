@@ -25,8 +25,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "physics/vehicle.h"
 
-#include <algorithm>
-
 namespace gfx
 {
 
@@ -517,7 +515,7 @@ void windscreen_water::update(double const Seconds)
 	    m_bladesbefore.x < 0.f ? blades.x : m_bladesbefore.x, m_bladesbefore.y < 0.f ? blades.y : m_bladesbefore.y, m_bladesbefore.z < 0.f ? blades.z : m_bladesbefore.z, m_bladesbefore.w < 0.f ? blades.w : m_bladesbefore.w};
 	block.rain = glm::vec4{LEAST_DROP, lambda, 1.f, 0.f};
 	block.counts = glm::uvec4{m_step * 2654435761u, most, 0u, 0u};
-	block.snow = glm::vec4{snow ? perground : 0.f, GLASS_WARMTH, static_cast<float>(std::abs(vehicle->MoverParameters->V)), static_cast<float>(m_snowmap)};
+	block.snow = glm::vec4{snow ? perground : 0.f, GLASS_WARMTH, static_cast<float>(std::abs(vehicle->physics->V)), static_cast<float>(m_snowmap)};
 	m_bladesbefore = blades;
 	gpu_step(block, most);
 	if (anysnow)

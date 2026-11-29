@@ -1575,7 +1575,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		// were at the ends of their sweep (the drops on the glass come back from then) are kept while the camera is away, so the glass
 		// looks as the blades left it when it's back in the cab. they're forgotten only for another vehicle
 		TDynamicObject const *owner = Global.pCamera.m_owner;
-		if ((owner == nullptr) || (owner->MoverParameters->CabActive == 0))
+		if ((owner == nullptr) || (owner->physics->CabActive == 0))
 			owner = (simulation::Train != nullptr) ? simulation::Train->Dynamic() : nullptr;
 		if (owner != m_wipervehicle)
 		{
@@ -1606,7 +1606,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 			m_wiperbugs = 0.0;
 		}
 		else if (owner != nullptr)
-			m_wiperbugs += glassstep * std::max(std::abs(owner->MoverParameters->V) * 3.6 - 20.0, 0.0) / 80.0;
+			m_wiperbugs += glassstep * std::max(std::abs(owner->physics->V) * 3.6 - 20.0, 0.0) / 80.0;
 		scene_ubs.rain_wind.w = static_cast<float>(m_wiperbugs);
 		// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
 		// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
@@ -1615,7 +1615,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 			constexpr double fill_rate{0.3};      // per second of the heaviest rain: 95% full in 10 s (20 s at cloud cover 1.5)
 			constexpr double fill_speed{1.5};     // at 100 km/h and more the glass meets x (1 + fill_speed) as much rain
 			auto const dt{glassstep};
-			auto const speed{(owner != nullptr) ? std::min(std::abs(owner->MoverParameters->V) * 3.6 / 100.0, 1.0) : 0.0};
+			auto const speed{(owner != nullptr) ? std::min(std::abs(owner->physics->V) * 3.6 / 100.0, 1.0) : 0.0};
 			auto const meet{static_cast<double>(percipitation_intensity) * (1.0 + fill_speed * speed)};
 			m_wiperrain += dt * meet;
 			if ((percipitation_intensity > 0.f) && (Global.Weather == "rain:"))
@@ -1626,7 +1626,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		}
 		if (owner != nullptr)
 		{
-			auto const cabactive{owner->MoverParameters->CabActive != 0 ? owner->MoverParameters->CabActive : 1};
+			auto const cabactive{owner->physics->CabActive != 0 ? owner->physics->CabActive : 1};
 			for (int i = 0; i < 4; ++i)
 			{
 				if (i < owner->dWiperPos.size())

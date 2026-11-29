@@ -27,7 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "rendering/renderer.h"
 #include "vehicle/DynObj.h"
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 #include "world/Track.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "scene/heightmapterrain.h"
@@ -590,7 +590,7 @@ void simulation::deer_herd::update(double const Deltatime)
 		m_travelled = 0.0;
 		return;
 	}
-	auto const *mover{vehicle->MoverParameters};
+	auto const *mover{vehicle->physics};
 	m_travelled += std::abs(mover->V) * Deltatime;
 	if ((Global.deer_interval > 0.0) && (m_travelled >= Global.deer_interval))
 	{
@@ -661,7 +661,7 @@ bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &Train, double c
 bool simulation::deer_herd::spawn(TDynamicObject const &Vehicle)
 {
 	// the end of the train the way it goes, or the cab occupied when it stands
-	auto const *mover{Vehicle.MoverParameters};
+	auto const *mover{Vehicle.physics};
 	auto front{mover->V > 0.1};
 	if (std::abs(mover->V) <= 0.1)
 	{
