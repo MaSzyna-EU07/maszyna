@@ -1034,8 +1034,9 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 			}
 		}
 		if( m_instancecullpass && bucket_has_lights( instancebucket ) ) {
-			// the culling of the gpu takes the light states of the instances from their records
-			gfx::walk_sync::change change;
+			// the culling of the gpu takes the light states of the instances from their records. only the first pass of the frame has
+			// them to refresh (Refresh_Light_Records() checks again under the lock), so the others don't stop the walkers for it
+			gfx::walk_sync::change change { instancebucket.lightsframe != m_framestamp };
 			Refresh_Light_Records( instancebucket );
 		}
 		if( buckettests && Bucket_Culled( instancebucket ) ) {
