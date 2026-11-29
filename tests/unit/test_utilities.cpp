@@ -7,6 +7,7 @@
 
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
+#include "utilities/uuid.hpp"
 
 #include <cmath>
 #include <memory>
@@ -295,6 +296,21 @@ TEST_CASE("utilities: a version 4 uuid is drawn from the random numbers of the s
 	auto const first{generate_uuid_v4()};
 	Global.random_engine.seed(11);
 	CHECK(generate_uuid_v4() == first);
+}
+
+TEST_CASE("utilities: the uuid of a scene node takes none of the random numbers of the simulation") {
+	// a node added to the scenery (or a memory cell the program makes before it) left the numbers drawn after it as
+	// they were: the physics of a run of a seed doesn't depend on how many nodes the scenery has
+	Global.random_engine.seed(11);
+	auto const before{Global.random_engine};
+	auto const first{UID::random()};
+	auto const second{UID::random()};
+	CHECK(Global.random_engine == before);
+	CHECK(first != second);
+	// the version and the variant of a version 4 uuid
+	CHECK((first.bytes[6] >> 4) == 4);
+	CHECK((first.bytes[8] >> 6) == 2);
+	CHECK(first.to_string().size() == 36);
 }
 
 TEST_CASE("utilities: a failure is drawn only over the threshold, the likelier the less the value is over it") {
