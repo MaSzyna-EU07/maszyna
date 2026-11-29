@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/eu07m/eu07m_build.h"
 
 #include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #include <limits>
 #include <unordered_map>
@@ -58,11 +59,8 @@ std::unordered_map<std::uint32_t, std::size_t> matrix_lookup(model const &Model)
 glm::mat4 node_transform(model const &Model, std::uint32_t const Node, std::unordered_map<std::uint32_t, std::size_t> const &Matrices) {
 	auto const &node{Model.nodes[Node]};
 	if ((node.flags & node_flags::matrix) != 0) {
-		if (auto const lookup{Matrices.find(Node)}; lookup != Matrices.end()) {
-			glm::mat4 matrix;
-			std::memcpy(&matrix[0][0], Model.transforms[lookup->second].matrix.data(), sizeof(float) * 16);
-			return matrix;
-		}
+		if (auto const lookup{Matrices.find(Node)}; lookup != Matrices.end())
+			return glm::make_mat4(Model.transforms[lookup->second].matrix.data());
 	}
 	return compose(node);
 }
