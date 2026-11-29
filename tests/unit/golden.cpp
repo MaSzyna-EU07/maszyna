@@ -55,7 +55,7 @@ std::vector<channel> motion() {
 
 std::vector<channel> traction() {
 	return {
-	    {"Mains", [](auto const &M) { return M.lineBreaker.closed ? 1.0 : 0.0; }},
+	    {"Mains", [](auto const &M) { return M.lineBreaker.IsClosed() ? 1.0 : 0.0; }},
 	    {"DirActive", [](auto const &M) { return M.DirActive; }},
 	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos; }},
 	    {"MainCtrlActualPos", [](auto const &M) { return M.MainCtrlActualPos; }},

@@ -596,7 +596,7 @@ TEST_CASE("collisions: a locomotive at its starting effort against a braked trai
 	};
 	// the line contactors close at the first position, once their delay and the pressure switch let them
 	locomotive->IncMainCtrl(1);
-	for (int i = 0; i < 90 && false == locomotive->lineContactors.closed; ++i) {
+	for (int i = 0; i < 90 && false == locomotive->lineContactors.IsClosed(); ++i) {
 		test::drive(driver, line, 1.0);
 	}
 	for (int i = 0; i < 60 && false == locomotive->IsMainCtrlMaxPowerPos(); ++i) {
@@ -1248,7 +1248,7 @@ TEST_CASE("collisions: a locomotive pushing a standing braked train at full powe
 		};
 		// the line contactors close at the first position, once their delay and the pressure switch let them
 		locomotive->IncMainCtrl(1);
-		for (int i = 0; i < 90 && false == locomotive->lineContactors.closed; ++i) {
+		for (int i = 0; i < 90 && false == locomotive->lineContactors.IsClosed(); ++i) {
 			test::drive(driver, line, 1.0);
 		}
 		for (int i = 0; i < 60 && false == locomotive->IsMainCtrlMaxPowerPos(); ++i) {

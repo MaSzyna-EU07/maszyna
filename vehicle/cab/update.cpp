@@ -140,12 +140,12 @@ bool TTrain::Update(double const Deltatime)
 void TTrain::updateLineBreakerState(double const Deltatime)
 {
 	// line breaker:
-	if (m_linebreakerstate == linebreaker::state::open && true == controlled->lineBreaker.closed)
+	if (m_linebreakerstate == linebreaker::state::open && true == controlled->lineBreaker.IsClosed())
 	{
 		// crude way to sync state of the linebreaker with ai-issued commands
 		m_linebreakerstate = linebreaker::state::closed;
 	}
-	if (m_linebreakerstate == linebreaker::state::closed && false == (controlled->lineBreaker.closed || controlled->diesel.startupRequested))
+	if (m_linebreakerstate == linebreaker::state::closed && false == (controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested))
 	{
 		// crude way to catch cases where the main was knocked out
 		// because the state of the line breaker isn't changed to match, we need to do it here manually
@@ -153,7 +153,7 @@ void TTrain::updateLineBreakerState(double const Deltatime)
 	}
 	if (vehicle_cab::is_hold_coil_lever(ggMainOffButton) && hold_coil_lever::cuts_off(ggMainOffButton.GetDesiredValue()))
 	{
-		if (true == controlled->lineBreaker.closed)
+		if (true == controlled->lineBreaker.IsClosed())
 		{
 			// the line breaker was closed with the hold coil lever off, by the AI or through the control cable:
 			// put the lever back on to match, like the line breaker state above
@@ -482,11 +482,11 @@ void TTrain::updateUnitStates()
 				fEIMParams[1 + in][8] = static_cast<float>(p->physics->Itot); // p->physics->inductionMotor.state.lineCurrent;
 				fEIMParams[1 + in][9] = static_cast<float>(p->physics->EngineVoltage);
 				fEIMParams[0][6] += fEIMParams[1 + in][8];
-				bMains[in] = p->physics->lineBreaker.closed;
+				bMains[in] = p->physics->lineBreaker.IsClosed();
 				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.batteryVoltage);
 				bFuse[in] = p->physics->FuseFlag;
 				bBatt[in] = p->physics->lowVoltage.batteryOn;
-				bConv[in] = p->physics->converter.running;
+				bConv[in] = p->physics->converter.IsRunning();
 				bHeat[in] = p->physics->trainHeating.on;
 				// bComp[in][2] = (p->physics->CompressorAllow || (p->physics->CompressorStart == start_t::automatic));
 				// bComp[in][3] = (p->physics->CompressorFlag);
@@ -505,11 +505,11 @@ void TTrain::updateUnitStates()
 				fDieselParams[1 + in][7] = p->physics->OilPump.pressure;
 				fDieselParams[1 + in][8] = p->physics->diesel.heat.Ts;
 				fDieselParams[1 + in][9] = static_cast<float>(p->physics->retarder.fill);
-				bMains[in] = p->physics->lineBreaker.closed;
+				bMains[in] = p->physics->lineBreaker.IsClosed();
 				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.batteryVoltage);
 				bFuse[in] = p->physics->FuseFlag;
 				bBatt[in] = p->physics->lowVoltage.batteryOn;
-				bConv[in] = p->physics->converter.running;
+				bConv[in] = p->physics->converter.IsRunning();
 				bHeat[in] = p->physics->trainHeating.on;
 				in++;
 				iPowerNo = in;
@@ -604,7 +604,7 @@ void TTrain::updateConverterOverload(double const Deltatime)
 	//------------------
 	// hunter-261211: nadmiarowy przetwornicy i ogrzewania
 	// Ra 15-01: to musi stąd wylecieć - zależności nie mogą być w kabinie
-	if (controlled->converter.running == true)
+	if (controlled->converter.IsRunning() == true)
 	{
 		fConverterTimer += static_cast<float>(Deltatime);
 		if (controlled->air.compressor.running == true && controlled->air.compressor.supply == physics::CompressorSupply::converterManual && (controlled->EngineType == TEngineType::ElectricSeriesMotor || controlled->TrainType == train_type::emu) &&
@@ -613,7 +613,7 @@ void TTrain::updateConverterOverload(double const Deltatime)
 		{ // hunter-091012: poprawka (zmiana warunku z CompressorPower /rozne od 0/ na /rowne 1/)
 			if (fConverterTimer < fConverterPrzekaznik)
 			{
-				controlled->converter.overloaded = true;
+				controlled->converter.Overload();
 				if (controlled->TrainType != train_type::emu)
 					controlled->MainSwitch(false, controlled->TrainType == train_type::emu ? range_t::unit : range_t::local);
 			}
@@ -742,7 +742,7 @@ void TTrain::updateEngineGauges()
 		fEngine[3] = static_cast<float>(controlled->ShowEngineRotation(3));
 		if (ggMainGearStatus.SubModel)
 		{
-			if (controlled->lineBreaker.closed)
+			if (controlled->lineBreaker.IsClosed())
 				ggMainGearStatus.UpdateValue(static_cast<float>(1.1 - std::abs(controlled->diesel.automaticGearShift)));
 			else
 				ggMainGearStatus.UpdateValue(0.0);
@@ -750,7 +750,7 @@ void TTrain::updateEngineGauges()
 		}
 		if (ggIgnitionKey.SubModel && ggIgnitionKey.GetDesiredValue() == 0.0)
 		{
-			ggIgnitionKey.UpdateValue(controlled->lineBreaker.closed || controlled->diesel.startupRequested || fMainRelayTimer > 0.f ||
+			ggIgnitionKey.UpdateValue(controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested || fMainRelayTimer > 0.f ||
 			                          (ggMainButton.SubModel != nullptr && ggMainButton.GetDesiredValue() > 0.95) ||
 			                          (ggMainOnButton.SubModel != nullptr && ggMainOnButton.GetDesiredValue() > 0.95));
 		}
@@ -826,20 +826,20 @@ void TTrain::updateCircuitLamps(double const Deltatime)
 	btLampkaSHP.Turn(occupied->SecuritySystem.is_cabsignal_blinking());
 	btLampkaCzuwakaSHP.Turn(btLampkaSHP.GetValue() || btLampkaCzuwaka.GetValue());
 
-	btLampkaWylSzybki.Turn(m_linebreakerstate == linebreaker::state::closing || controlled->lineBreaker.closed);
-	btLampkaWylSzybkiOff.Turn(m_linebreakerstate != linebreaker::state::closing && !controlled->lineBreaker.closed);
-	btLampkaMainBreakerReady.Turn(controlled->lineBreaker.initCountdown <= 0.0 && m_linebreakerstate != linebreaker::state::closing && !controlled->lineBreaker.closed);
-	btLampkaMainBreakerBlinkingIfReady.Turn(m_linebreakerstate == linebreaker::state::closing || controlled->lineBreaker.closed || controlled->lineBreaker.initCountdown < 0.0 && simulation::Time.data().wMilliseconds > 500);
+	btLampkaWylSzybki.Turn(m_linebreakerstate == linebreaker::state::closing || controlled->lineBreaker.IsClosed());
+	btLampkaWylSzybkiOff.Turn(m_linebreakerstate != linebreaker::state::closing && !controlled->lineBreaker.IsClosed());
+	btLampkaMainBreakerReady.Turn(controlled->lineBreaker.IsInitialised() && m_linebreakerstate != linebreaker::state::closing && !controlled->lineBreaker.IsClosed());
+	btLampkaMainBreakerBlinkingIfReady.Turn(m_linebreakerstate == linebreaker::state::closing || controlled->lineBreaker.IsClosed() || controlled->lineBreaker.RemainingInitTime() < 0.0 && simulation::Time.data().wMilliseconds > 500);
 
 	btLampkaPrzetw.Turn(occupied->lowVoltage.power110vAvailable);
 	btLampkaPrzetwOff.Turn(!occupied->lowVoltage.power110vAvailable);
-	btLampkaPrzetwAOff.Turn(!controlled->converter.running);
-	btLampkaNadmPrzetw.Turn(Dynamic()->Mechanik ? Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : controlled->converter.overloaded);
+	btLampkaPrzetwAOff.Turn(!controlled->converter.IsRunning());
+	btLampkaNadmPrzetw.Turn(Dynamic()->Mechanik ? Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : controlled->converter.IsOverloaded());
 
-	btLampkaOpory.Turn(controlled->lineContactors.closed && controlled->ResistorsFlagCheck());
+	btLampkaOpory.Turn(controlled->lineContactors.IsClosed() && controlled->ResistorsFlagCheck());
 	btLampkaBezoporowa.Turn(controlled->ResistorsFlagCheck() || controlled->MainCtrlActualPos == 0); // do EU04
 	btLampkaStyczn.Turn(controlled->LineContactorsLampLit()); // mozna prowadzic rozruch
-	btLampkaPrzekRozn.Turn(!controlled->protection.ground && controlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
+	btLampkaPrzekRozn.Turn(!controlled->protection.GroundHolds() && controlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
 	btLampkaNadmSil.Turn(controlled->FuseFlagCheck() && controlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
 	btLampkaUkrotnienie.Turn(controlled->Couplers[controlled->CabOccupied == 1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control));
 	btLampkaHamPosp.Turn(TestFlag(occupied->brakes.distributor->GetBrakeStatus(), 1)); // lampka drugiego stopnia hamowania
@@ -1103,8 +1103,8 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 
 				auto const *physics{tmp->physics};
 
-				btLampkaWylSzybkiB.Turn(physics->lineBreaker.closed);
-				btLampkaWylSzybkiBOff.Turn(false == physics->lineBreaker.closed
+				btLampkaWylSzybkiB.Turn(physics->lineBreaker.IsClosed());
+				btLampkaWylSzybkiBOff.Turn(false == physics->lineBreaker.IsClosed()
 				                           /*&& ( physics->MainsInitTimeCountdown <= 0.0 )*/
 				                           /*&& ( fHVoltage != 0.0 )*/);
 
@@ -1142,13 +1142,13 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 				{
 					btLampkaHamowanie2zes.Turn(false);
 				}
-				btLampkaNadmPrzetwB.Turn(physics->converter.overloaded); // nadmiarowy przetwornicy?
-				btLampkaPrzetwB.Turn(physics->converter.running); // zalaczenie przetwornicy
-				btLampkaPrzetwBOff.Turn(false == physics->converter.running);
-				btLampkaHVoltageB.Turn(physics->protection.noVoltage && physics->protection.overvoltage);
+				btLampkaNadmPrzetwB.Turn(physics->converter.IsOverloaded()); // nadmiarowy przetwornicy?
+				btLampkaPrzetwB.Turn(physics->converter.IsRunning()); // zalaczenie przetwornicy
+				btLampkaPrzetwBOff.Turn(false == physics->converter.IsRunning());
+				btLampkaHVoltageB.Turn(physics->protection.UndervoltageHolds() && physics->protection.OvervoltageHolds());
 				btLampkaMalfunctionB.Turn(physics->diesel.heat.PA);
 				// motor fuse indicator turns on if the fuse was blown in any unit under control
-				if (physics->lineBreaker.closed)
+				if (physics->lineBreaker.IsClosed())
 				{
 					btLampkaNadmSil.Turn(btLampkaNadmSil.GetValue() || physics->FuseFlagCheck());
 				}
@@ -1374,7 +1374,7 @@ void TTrain::updateHeatingAndInstrumentLights()
 {
 	//---------
 	// hunter-080812: poprawka na ogrzewanie w elektrykach - usuniete uzaleznienie od przetwornicy
-	if (controlled->trainHeating.on == true && controlled->converter.overloaded == false)
+	if (controlled->trainHeating.on == true && controlled->converter.IsOverloaded() == false)
 		btLampkaOgrzewanieSkladu.Turn(true);
 	else
 		btLampkaOgrzewanieSkladu.Turn(false);
@@ -1383,7 +1383,7 @@ void TTrain::updateHeatingAndInstrumentLights()
 
 	// lights
 	auto const lightpower{(InstrumentLightType == 0 ? occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable :
-	                       InstrumentLightType == 1 ? controlled->lineBreaker.closed :
+	                       InstrumentLightType == 1 ? controlled->lineBreaker.IsClosed() :
 	                       InstrumentLightType == 2 ? occupied->lowVoltage.power110vAvailable :
 	                       InstrumentLightType == 3 ? occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable :
 	                       InstrumentLightType == 4 ? occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable :
@@ -1478,14 +1478,14 @@ void TTrain::updateAuxiliaryButtons(bool const lowvoltagepower)
 	//------------
 	// the converter switches follow the vehicle when something else flips them (the AI driver, the other cab,
 	// the pressure switch of an EMU), not only when the cab is entered (set_cab_controls())
-	if (ggConverterButton.SubModel != nullptr && occupied->converter.switchType != "impulse" && occupied->converter.start == start_t::manual)
+	if (ggConverterButton.SubModel != nullptr && occupied->converter.config.switchType != "impulse" && occupied->converter.config.start == start_t::manual)
 	{
-		ggConverterButton.UpdateValue(occupied->converter.allow ? 1.f : 0.f, dsbSwitch);
+		ggConverterButton.UpdateValue(occupied->converter.IsAllowed() ? 1.f : 0.f, dsbSwitch);
 	}
 	ggConverterButton.Update();
 	if (ggConverterLocalButton.SubModel != nullptr)
 	{
-		ggConverterLocalButton.UpdateValue(occupied->converter.allowLocal ? 1.f : 0.f, dsbSwitch);
+		ggConverterLocalButton.UpdateValue(occupied->converter.LocalSwitchOn() ? 1.f : 0.f, dsbSwitch);
 	}
 	ggConverterLocalButton.Update();
 	ggConverterOffButton.Update();

@@ -89,8 +89,8 @@ bool is_ready(driven const &Driven) {
 	auto const air{physics.air.mainReservoirVolume <= 0.0 || physics.mainPipe.pressure >= 4.5};
 	// the converter feeds the 110 V circuits (the electrodynamic brake's control among them); the AI switches
 	// it on once the line breaker is closed, so a train already charged with air isn't ready before it runs
-	auto const converter{physics.converter.start != start_t::manual || physics.converter.running};
-	return physics.lineBreaker.closed && air && converter;
+	auto const converter{physics.converter.config.start != start_t::manual || physics.converter.IsRunning()};
+	return physics.lineBreaker.IsClosed() && air && converter;
 }
 
 namespace {
@@ -174,7 +174,7 @@ bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
 		if (diesel) {
 			prepare_diesel(Driven);
 		}
-		if (controlling.lineBreaker.pantographsRequireIt && false == controlling.lineBreaker.closed) {
+		if (controlling.lineBreaker.config.pantographsRequireIt && false == controlling.lineBreaker.IsClosed()) {
 			// the pantographs rise only through the closed line breaker, which closes without their voltage
 			for (int i = 0; i < 3 && cab.DirActive <= 0; ++i) {
 				cab.DirectionForward();
@@ -189,7 +189,7 @@ bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
 			for (int i = 0; i < 3 && cab.DirActive <= 0; ++i) {
 				cab.DirectionForward();
 			}
-			if (false == controlling.lineBreaker.closed) {
+			if (false == controlling.lineBreaker.IsClosed()) {
 				close_line_breaker(Driven);
 			}
 			else {
@@ -210,7 +210,7 @@ void drive_cycle(driven Driven, track const &Track, trace &Trace) {
 	auto &cab{Driven.cab};
 	auto &controlling{Driven.controlling};
 	if (false == start_up(Driven, Track, 300.0, &Trace)) {
-		MESSAGE("didn't get ready: Mains " << controlling.lineBreaker.closed << ", main reservoir " << controlling.mainPipe.pressure);
+		MESSAGE("didn't get ready: Mains " << controlling.lineBreaker.IsClosed() << ", main reservoir " << controlling.mainPipe.pressure);
 	}
 	Trace.mark("release brakes");
 	release_brakes(cab);

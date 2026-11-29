@@ -31,7 +31,7 @@ void get_under_way(consist &Train, int const Position, double const Seconds) {
 	}
 	test::drive(driver, line, 20.0);
 	driver.controlling.IncMainCtrl(1);
-	for (int i = 0; i < 90 && false == driver.controlling.lineContactors.closed; ++i) {
+	for (int i = 0; i < 90 && false == driver.controlling.lineContactors.IsClosed(); ++i) {
 		test::drive(driver, line, 1.0);
 	}
 	for (int i = 0; i < 60 && driver.controlling.MainCtrlPos < Position; ++i) {
@@ -194,7 +194,7 @@ TEST_CASE("crew: a locomotive under power left by its driver stops and stays bra
 	auto &eu07{train[0].physics()};
 	REQUIRE(train[0].speed() > 20.0);
 	REQUIRE(eu07.MainCtrlPos > 0);
-	REQUIRE(eu07.lineBreaker.closed);
+	REQUIRE(eu07.lineBreaker.IsClosed());
 
 	crew::secure(eu07, eu07);
 
@@ -213,7 +213,7 @@ TEST_CASE("crew: a locomotive under power left by its driver stops and stays bra
 	// it keeps standing, also on a slope, with the engine as the driver left it
 	train.run(120.0, track{0.15, 0.02, test::catenary_3kv});
 	CHECK(std::abs(train[0].speed()) <= 0.01);
-	CHECK(eu07.lineBreaker.closed);
+	CHECK(eu07.lineBreaker.IsClosed());
 	CHECK(eu07.Im == doctest::Approx(0.0));
 }
 

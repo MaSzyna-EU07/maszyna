@@ -76,8 +76,8 @@ void physics::Vehicle::FuelPumpCheck(double const /*Timestep*/)
 
 	FuelPump.is_active = true == (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable) && false == FuelPump.is_disabled &&
 	                     (FuelPump.is_active || (FuelPump.start_type == manual                 ? FuelPump.is_enabled :
-	                                             FuelPump.start_type == automatic              ? diesel.startupRequested || lineBreaker.closed :
-	                                             FuelPump.start_type == manualwithautofallback ? FuelPump.is_enabled || diesel.startupRequested || lineBreaker.closed :
+	                                             FuelPump.start_type == automatic              ? diesel.startupRequested || lineBreaker.IsClosed() :
+	                                             FuelPump.start_type == manualwithautofallback ? FuelPump.is_enabled || diesel.startupRequested || lineBreaker.IsClosed() :
 	                                                                                                      false)); // shouldn't ever get this far but, eh
 }
 
@@ -85,7 +85,7 @@ void physics::Vehicle::FuelPumpCheck(double const /*Timestep*/)
 void physics::Vehicle::OilPumpCheck(double const Timestep)
 {
 
-	OilPump.is_active = true == (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable) && false == lineBreaker.closed && false == OilPump.is_disabled &&
+	OilPump.is_active = true == (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable) && false == lineBreaker.IsClosed() && false == OilPump.is_disabled &&
 	                    (OilPump.is_active || (OilPump.start_type == start_t::manual                 ? OilPump.is_enabled :
 	                                           OilPump.start_type == start_t::automatic              ? diesel.startupRequested :
 	                                           OilPump.start_type == start_t::manualwithautofallback ? OilPump.is_enabled || diesel.startupRequested :
@@ -339,7 +339,7 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 	if (EIMCtrlType > 0) // sterowanie cyfrowe
 		tmp = (DElist[0].RPM + (DElist[MainCtrlPosNo].RPM - DElist[0].RPM) * std::max(0.0, eimic_real)) / 60.0;
 	else
-		tmp = DElist[protection.pressureSwitch ? MainCtrlNoPowerPos() : MainCtrlPos].RPM / 60.0;
+		tmp = DElist[protection.PressureSwitchTripped() ? MainCtrlNoPowerPos() : MainCtrlPos].RPM / 60.0;
 
 	if (true == trainHeating.allow && trainHeating.power > 0 && trainHeating.engineRpm > 0)
 	{
@@ -399,7 +399,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 		PosRatio = currentgenpower / DElist[MainCtrlPosNo].GenPower;
 		// stosunek mocy teraz do mocy max
 		// NOTE: Mains in this context is working diesel engine
-		if (true == lineContactors.closed)
+		if (true == lineContactors.IsClosed())
 			Ft = DieselElectricForce(tmpV, power, PosRatio, tmp);
 		else
 			Ft = 0; // jak nastawnik na zero, to sila tez zero
@@ -433,7 +433,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 
 	// przekazniki bocznikowania, kazdy inny dla kazdej pozycji
 	if (auto const fieldshuntingcontrol{fieldshunting::diesel_electric(AutoRelayType, FieldShuntSwitch, AutoRelayFlag)};
-	    false == lineContactors.closed || ShuntMode || fieldshuntingcontrol == fieldshunting::control::off)
+	    false == lineContactors.IsClosed() || ShuntMode || fieldshuntingcontrol == fieldshunting::control::off)
 	{
 		ScndCtrlPos = 0;
 	}
@@ -448,7 +448,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 // tmp, the power the generator gives
 void physics::Vehicle::DieselElectricShuntForce(double const tmpV, double &tmp)
 {
-	if (true == lineContactors.closed)
+	if (true == lineContactors.IsClosed())
 	{
 		EngineVoltage = SST[MainCtrlPos].Umax * AnPos + SST[MainCtrlPos].Umin * (1.0 - AnPos);
 		// NOTE: very crude way to approximate power generated at current rpm instead of instant top output
@@ -472,7 +472,7 @@ double physics::Vehicle::DieselElectricDigitalForce(double const tmpV, double &t
 	tempImax = DElist[MainCtrlPosNo].Imax * eimic_positive;
 	tempUmax = DElist[MainCtrlPosNo].Umax * std::min(eimic_positive, rpmratio);
 	auto const tempPmax = DElist[MainCtrlPosNo].GenPower * std::min(eimic_positive, rpmratio);
-	if (true == lineContactors.closed)
+	if (true == lineContactors.IsClosed())
 		Ft = DieselElectricForce(tmpV, tempPmax, eimic_positive, tempPmax);
 	else
 		Ft = 0; // jak nastawnik na zero, to sila tez zero
@@ -539,7 +539,7 @@ void physics::Vehicle::DieselElectricGenerator(double const tmp, double const te
 	if (EngineVoltage > tempUmax || Im == 0)
 	{
 		// gdy wychodzi za duze napiecie albo przy biegu jalowym (jest cos takiego?)
-		EngineVoltage = tempUmax * (converter.running ? 1 : 0);
+		EngineVoltage = tempUmax * (converter.IsRunning() ? 1 : 0);
 	}
 
 	EnginePower = EngineVoltage * Im / 1000.0;
@@ -609,7 +609,7 @@ void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 {
 	auto &brake{DEDynamicBrake};
 	auto const nopower{brake.source == diesel_electric_dynamic_brake::control::controller ? eimic_real <= 0.0 : IsMainCtrlNoPowerPos()};
-	if (lineBreaker.closed && DirActive != 0 && false == FuseFlag && false == SlippingWheels && nopower)
+	if (lineBreaker.IsClosed() && DirActive != 0 && false == FuseFlag && false == SlippingWheels && nopower)
 	{
 		brake.level += std::clamp(dieselelectric_dynamic_brake_demand() - brake.level, -brake.rate * dt, brake.rate * dt);
 	}
@@ -705,12 +705,12 @@ bool physics::Vehicle::dizel_AutoGearCheck(void)
 
 	auto const VelDown{(motor_param(ScndCtrlActualPos).fi0 != 0.0 && eimic_real <= 0.0 ? motor_param(ScndCtrlActualPos).fi0 : motor_param(ScndCtrlActualPos).fi)};
 
-	if (motor_param(ScndCtrlActualPos).AutoSwitch && lineBreaker.closed)
+	if (motor_param(ScndCtrlActualPos).AutoSwitch && lineBreaker.IsClosed())
 	{
 		OK = dizel_GearShiftCheck(VelUp, VelDown);
 	}
 
-	if (lineBreaker.closed)
+	if (lineBreaker.IsClosed())
 	{
 		dizel_ClutchCheck();
 	}
@@ -892,7 +892,7 @@ bool physics::Vehicle::dizel_Update(double dt)
 	OilPumpCheck(dt);
 	FuelPumpCheck(dt);
 	// the engine being started fires once the starter has turned it a while; one stopped meanwhile starts over
-	diesel.firingCountdown = (lineBreaker.closed ? std::max(0.0, diesel.firingCountdown - dt) : 0.0);
+	diesel.firingCountdown = (lineBreaker.IsClosed() ? std::max(0.0, diesel.firingCountdown - dt) : 0.0);
 
 	if (true == diesel.startupRequested && true == dizel_StartupCheck())
 	{
@@ -907,7 +907,7 @@ bool physics::Vehicle::dizel_Update(double dt)
 		// TODO: split engine and main circuit state indicator in two separate flags
 		LastSwitchingTime = 0;
 		Timer::subsystem.switching.note(Timer::switching_counter::diesel, this, &TypeName, &Name);
-		lineBreaker.closed = true;
+		lineBreaker.Close();
 		diesel.spinningUp = true;
 		diesel.firingCountdown = diesel.smokeDelay;
 		enrot = std::max(enrot,
@@ -915,9 +915,9 @@ bool physics::Vehicle::dizel_Update(double dt)
 		                            EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0));
 	}
 
-	diesel.spinningUp = diesel.spinningUp && lineBreaker.closed && enrot < 0.95 * (EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0);
+	diesel.spinningUp = diesel.spinningUp && lineBreaker.IsClosed() && enrot < 0.95 * (EngineType == TEngineType::DieselEngine ? diesel.minRevolutions : DElist[0].RPM / 60.0);
 
-	if (true == lineBreaker.closed && false == FuelPump.is_active)
+	if (true == lineBreaker.IsClosed() && false == FuelPump.is_active)
 	{
 		// knock out the engine if the fuel pump isn't feeding it
 		// TBD, TODO: grace period before the engine is starved for fuel and knocked out
@@ -948,7 +948,7 @@ double physics::Vehicle::dizel_fillcheck(int mcp, double dt)
 {
 	auto realfill{0.0};
 
-	if (true == lineBreaker.closed && MainCtrlPosNo > 0 && true == FuelPump.is_active)
+	if (true == lineBreaker.IsClosed() && MainCtrlPosNo > 0 && true == FuelPump.is_active)
 	{
 
 		if (true == diesel.ignitionRequested && LastSwitchingTime >= 0.9 * InitialCtrlDelay)
@@ -1184,7 +1184,7 @@ double physics::Vehicle::dizel_Momentum(double Fill, double n, double dt)
 		// an engine stalling stops those started together with it, once. one already stopped, from its own switch or
 		// another vehicle's, or not started at all, has nothing to stop: it stays quiet, rather than stop every frame
 		// the engines started on their own or from the separate switches (eu07/maszyna#80)
-		if (true == lineBreaker.closed)
+		if (true == lineBreaker.IsClosed())
 		{
 			MainSwitch(false, MainSwitchRange());
 		}
@@ -1203,22 +1203,22 @@ void physics::Vehicle::hydro_TCFillCheck(double dt)
 	{
 		// napelnianie przetwornika
 		bool IsPower = EIMCtrlType > 0 ? eimic_real > 0.005 : MainCtrlPowerPos() > 0;
-		if (IsPower && lineBreaker.closed && enrot > diesel.minRevolutions * 0.9)
+		if (IsPower && lineBreaker.IsClosed() && enrot > diesel.minRevolutions * 0.9)
 			torqueConverter.fill += torqueConverter.fillRateIncrease * dt;
 		// oproznianie przetwornika
-		if ((!IsPower && Vel < diesel.converterReleaseVelocity) || !lineBreaker.closed || enrot < diesel.minRevolutions * 0.8)
+		if ((!IsPower && Vel < diesel.converterReleaseVelocity) || !lineBreaker.IsClosed() || enrot < diesel.minRevolutions * 0.8)
 			torqueConverter.fill -= torqueConverter.fillRateDecrease * dt;
 		// obcinanie zakresu
 		torqueConverter.fill = std::clamp(torqueConverter.fill, 0.0, 1.0);
 
 		// blokowanie sprzegla blokującego
-		if (Vel > torqueConverter.lockupSpeed && lineBreaker.closed && enrot > 0.9 * diesel.minRevolutions && IsPower)
+		if (Vel > torqueConverter.lockupSpeed && lineBreaker.IsClosed() && enrot > 0.9 * diesel.minRevolutions && IsPower)
 		{
 			torqueConverter.lockedUp = true;
 			torqueConverter.lockupRate += torqueConverter.fillRateIncrease * dt;
 		}
 		// luzowanie sprzegla blokujacego
-		if (Vel < (IsPower ? torqueConverter.lockupSpeed : torqueConverter.unlockSpeed) || !lineBreaker.closed || enrot < 0.8 * diesel.minRevolutions)
+		if (Vel < (IsPower ? torqueConverter.lockupSpeed : torqueConverter.unlockSpeed) || !lineBreaker.IsClosed() || enrot < 0.8 * diesel.minRevolutions)
 		{
 			torqueConverter.lockedUp = false;
 			torqueConverter.lockupRate -= torqueConverter.fillRateDecrease * dt;
@@ -1266,7 +1266,7 @@ void physics::Vehicle::hydro_TCTorque()
 
 double physics::Vehicle::dizel_MomentumRetarder(double n, double dt)
 {
-	double RetarderRequest = lineBreaker.closed ? std::max(0.0, -eimic_real) : 0;
+	double RetarderRequest = lineBreaker.IsClosed() ? std::max(0.0, -eimic_real) : 0;
 	if (retarder.withIndividual)
 		RetarderRequest = LocalBrakeRatio();
 	if (Vel < retarder.minVelocity)
@@ -1344,8 +1344,8 @@ void physics::Vehicle::dizel_Heat(double const dt)
 
 	diesel.heat.Te = Global.AirTemperature;
 
-	auto const engineon{(lineBreaker.closed ? 1 : 0)};
-	auto const engineoff{(lineBreaker.closed ? 0 : 1)};
+	auto const engineon{(lineBreaker.IsClosed() ? 1 : 0)};
+	auto const engineoff{(lineBreaker.IsClosed() ? 0 : 1)};
 	auto const rpm{enrot * 60};
 	// TODO: calculate this once and cache for further use, instead of doing it repeatedly all over the place
 	auto const revolutionsfactor{EngineRPMRatio()};
@@ -1355,11 +1355,11 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	auto const gw2 = engineon * std::lerp(gwmin2, gwmax2, revolutionsfactor) + waterpump * 1000 + engineoff * 200;
 	auto const gwO = std::lerp(gwmin, gwmax, revolutionsfactor);
 
-	diesel.heat.water.is_cold = diesel.heat.water.config.temp_min > 0 && diesel.heat.temperatura1 < diesel.heat.water.config.temp_min - (lineBreaker.closed ? 5 : 0);
+	diesel.heat.water.is_cold = diesel.heat.water.config.temp_min > 0 && diesel.heat.temperatura1 < diesel.heat.water.config.temp_min - (lineBreaker.IsClosed() ? 5 : 0);
 	diesel.heat.water.is_hot = diesel.heat.water.config.temp_max > 0 && diesel.heat.temperatura1 > diesel.heat.water.config.temp_max - (diesel.heat.water.is_hot ? 8 : 0);
-	diesel.heat.water_aux.is_cold = diesel.heat.water_aux.config.temp_min > 0 && diesel.heat.temperatura2 < diesel.heat.water_aux.config.temp_min - (lineBreaker.closed ? 5 : 0);
+	diesel.heat.water_aux.is_cold = diesel.heat.water_aux.config.temp_min > 0 && diesel.heat.temperatura2 < diesel.heat.water_aux.config.temp_min - (lineBreaker.IsClosed() ? 5 : 0);
 	diesel.heat.water_aux.is_hot = diesel.heat.water_aux.config.temp_max > 0 && diesel.heat.temperatura2 > diesel.heat.water_aux.config.temp_max - (diesel.heat.water_aux.is_hot ? 8 : 0);
-	diesel.heat.oil.is_cold = diesel.heat.oil.config.temp_min > 0 && diesel.heat.To < diesel.heat.oil.config.temp_min - (lineBreaker.closed ? 5 : 0);
+	diesel.heat.oil.is_cold = diesel.heat.oil.config.temp_min > 0 && diesel.heat.To < diesel.heat.oil.config.temp_min - (lineBreaker.IsClosed() ? 5 : 0);
 	diesel.heat.oil.is_hot = diesel.heat.oil.config.temp_max > 0 && diesel.heat.To > diesel.heat.oil.config.temp_max - (diesel.heat.oil.is_hot ? 8 : 0);
 	// engine overheat check
 	diesel.heat.engine_is_hot = diesel.heat.engine_max_temp > 0 && diesel.heat.Ts > diesel.heat.engine_max_temp - (diesel.heat.engine_is_hot ? 8 : 0);
@@ -1400,7 +1400,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	{
 		// auxiliary water circuit setup
 		diesel.heat.water_aux.is_warm = true == diesel.heat.cooling ||
-		                               (true == lineBreaker.closed && lowVoltage.batteryVoltage > 0.75 * lowVoltage.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
+		                               (true == lineBreaker.IsClosed() && lowVoltage.batteryVoltage > 0.75 * lowVoltage.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
 		                                && diesel.heat.water_aux.config.temp_cooling > 0 && diesel.heat.temperatura2 > diesel.heat.water_aux.config.temp_cooling - (diesel.heat.water_aux.is_warm ? 8 : 0));
 		auto const PTC2{(diesel.heat.water_aux.is_warm /*or PTC2p*/ ? 1 : 0)};
 		diesel.heat.rpmwz2 = static_cast<float>(PTC2 * (diesel.heat.fan_speed >= 0 ? rpm * diesel.heat.fan_speed : diesel.heat.fan_speed * -1));
@@ -1423,7 +1423,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	diesel.heat.water.is_flowing = diesel.heat.water.config.temp_flow < 0 || diesel.heat.temperatura1 > diesel.heat.water.config.temp_flow - (diesel.heat.water.is_flowing ? 5 : 0);
 	auto const obieg{(diesel.heat.water.is_flowing ? 1 : 0)};
 	diesel.heat.water.is_warm =
-	    true == diesel.heat.cooling || (true == lineBreaker.closed && lowVoltage.batteryVoltage > 0.75 * lowVoltage.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
+	    true == diesel.heat.cooling || (true == lineBreaker.IsClosed() && lowVoltage.batteryVoltage > 0.75 * lowVoltage.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */
 	                                   && diesel.heat.water.config.temp_cooling > 0 && diesel.heat.temperatura1 > diesel.heat.water.config.temp_cooling - (diesel.heat.water.is_warm ? 8 : 0));
 	auto const PTC1{(diesel.heat.water.is_warm /*or PTC1p*/ ? 1 : 0)};
 	diesel.heat.rpmwz = static_cast<float>(PTC1 * (diesel.heat.fan_speed >= 0 ? rpm * diesel.heat.fan_speed : diesel.heat.fan_speed * -1));

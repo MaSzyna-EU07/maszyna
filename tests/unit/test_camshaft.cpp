@@ -70,20 +70,22 @@ definition skoda() {
 void running(physics::Vehicle &Locomotive, int const Direction, int const Position, int const Controller) {
 	Locomotive.CabActive = 1;
 	Locomotive.DirActive = Direction;
-	Locomotive.lineBreaker.closed = true;
+	Locomotive.lineBreaker.Close();
 	Locomotive.brakePipe.pressure = 5.0; // bar, the pressure switch lets the line contactors close
 	Locomotive.brakes.cylinderPressure = 0.0;
-	Locomotive.lineContactors.closed = true;
+	Locomotive.lineContactors.Close();
 	Locomotive.MainCtrlActualPos = Position;
 	Locomotive.MainCtrlPos = Controller;
-	Locomotive.lineContactors.lastSwitchTime = 10.0;
+	Locomotive.lineContactors.RestartSwitchTimer();
+	Locomotive.lineContactors.AdvanceSwitchTimer(10.0);
 }
 
 // steps the camshaft as the physics does, each step once the delay since the previous one passed; returns where it
 // ended up
 int run_camshaft(physics::Vehicle &Locomotive, int const Steps) {
 	for (int step = 0; step < Steps; ++step) {
-		Locomotive.lineContactors.lastSwitchTime = 10.0;
+		Locomotive.lineContactors.RestartSwitchTimer();
+		Locomotive.lineContactors.AdvanceSwitchTimer(10.0);
 		Locomotive.AutoRelayCheck();
 	}
 	return Locomotive.MainCtrlActualPos;
@@ -108,7 +110,7 @@ TEST_CASE("camshaft: running backwards, the camshaft goes back down from the las
 		running(physics, -1, 22, 0);
 		run_camshaft(physics, 30);
 		CHECK(physics.MainCtrlActualPos == 0);
-		CHECK_FALSE(physics.lineContactors.closed); // the motors don't pull any more
+		CHECK_FALSE(physics.lineContactors.IsClosed()); // the motors don't pull any more
 	}
 }
 

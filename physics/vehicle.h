@@ -1516,13 +1516,13 @@ class Vehicle
 	// the pressure switch, when fitted, cuts the start off and puts them out, otherwise they go out once the brakes are applied
 	bool MainCircuitLampsEnabled() const
 	{
-		return false == protection.pressureSwitch && (protection.hasPressureSwitch || brakes.cylinderPressure < 1.0);
+		return false == protection.PressureSwitchTripped() && (protection.config.hasPressureSwitch || brakes.cylinderPressure < 1.0);
 	}
 	// whether an emergency brake application holds the line breaker open: the brake pipe below the pressure taken for one
 	// (EmergencyBrakeMainOffPressure) while the master controller is on a power position
 	bool EmergencyBrakeHoldsMainOff() const
 	{
-		return lineBreaker.emergencyOffPressure > 0.0 && brakePipe.pressure < lineBreaker.emergencyOffPressure && false == IsMainCtrlNoPowerPos();
+		return lineBreaker.config.emergencyOffPressure > 0.0 && brakePipe.pressure < lineBreaker.config.emergencyOffPressure && false == IsMainCtrlNoPowerPos();
 	}
 	// whether the lamp of the open line contactors is lit. on the electric locomotives it tells the start can be made, so
 	// it goes out with the start cut off; on the diesel-electric ones (the SU45 and SU46 family) it just tells the
@@ -1531,15 +1531,15 @@ class Vehicle
 	{
 		if (EngineType == TEngineType::DieselElectric)
 		{
-			return false == lineContactors.closed;
+			return false == lineContactors.IsClosed();
 		}
-		return false == lineContactors.closed && MainCircuitLampsEnabled();
+		return false == lineContactors.IsClosed() && MainCircuitLampsEnabled();
 	}
 	// the vehicles the line breaker / engine start switch of this vehicle works, and its engine stopping on its own
 	// stops: the whole consist, or with JointEngineStart=No this vehicle alone (eu07/maszyna#80)
 	range_t MainSwitchRange() const
 	{
-		return lineBreaker.jointStart ? range_t::consist : range_t::local;
+		return lineBreaker.config.jointStart ? range_t::consist : range_t::local;
 	}
 	// whether the pneumatic louvres of the motor fans are still closed, the main reservoir short of the pressure that opens them
 	bool LouvresClosed() const
@@ -1552,7 +1552,7 @@ class Vehicle
 	// the AI driver doesn't leave it so: the converters of the other vehicles running, it would wait for the contactors forever
 	bool LineContactorsHeldByLocalConverterSwitch() const
 	{
-		return lineContactors.interlock == line_contactors_interlock::converter && false == converter.allowLocal;
+		return lineContactors.config.interlock == line_contactors_interlock::converter && false == converter.LocalSwitchOn();
 	}
 	// whether the vehicle has a driver's cab: it has the driver's brake valve (BrakeHandle in the Cntrl. section of the
 	// .fiz), which the wagons and most cars of the units without a cab don't (a few copy the Cntrl. section of the cab

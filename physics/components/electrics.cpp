@@ -149,7 +149,7 @@ void physics::Vehicle::UpdateBatteryVoltage(double dt)
 		// HACK: allow to draw power also from adjacent converter, applicable for EMUs
 		// TODO: expand power cables system to include low voltage power transfers
 		// HACK: emulate low voltage generator powered directly by the diesel engine
-		auto const converteractive{lowVoltage.power110vAvailable || (EngineType == DieselElectric && true == lineBreaker.closed) || (EngineType == DieselEngine && true == lineBreaker.closed)};
+		auto const converteractive{lowVoltage.power110vAvailable || (EngineType == DieselElectric && true == lineBreaker.IsClosed()) || (EngineType == DieselEngine && true == lineBreaker.IsClosed())};
 
 		lowVoltage.batteryVoltage -= BatteryDrain(dt, converteractive);
 		if (lowVoltage.nominalBatteryVoltage / lowVoltage.batteryVoltage > 1.57 && MainSwitch(false) && EngineType != DieselEngine && EngineType != WheelsDriven)
@@ -200,7 +200,7 @@ double physics::Vehicle::BatteryDrainCharged(double dt, bool const converteracti
 		sn2 = -(dt * 2.0); // szybki wzrost do 110V
 	else
 		sn2 = 0;
-	if (lineBreaker.closed)
+	if (lineBreaker.IsClosed())
 		sn3 = dt * 0.05;
 	else
 		sn3 = 0;
@@ -231,7 +231,7 @@ double physics::Vehicle::BatteryDrainLow(double dt, bool const converteractive) 
 		sn2 = -(dt * 50); // szybki wzrost do 110V
 	else
 		sn2 = 0;
-	if (lineBreaker.closed)
+	if (lineBreaker.IsClosed())
 		sn3 = dt * 0.001;
 	else
 		sn3 = 0;
@@ -295,34 +295,16 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 		localvoltage = Genset.voltage;
 	}
 	// a line breaker closed ahead of the pantographs gets ready on the low voltage circuits
-	auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.pantographsRequireIt && (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable))};
+	auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.config.pantographsRequireIt && (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable))};
 
-	if (true == maincircuitpowersupply)
+	// optional automatic circuit start, once the circuit is initialised
+	if (lineBreaker.UpdateInitialisation(maincircuitpowersupply, Deltatime) && lineBreaker.config.start != start_t::manual && false == (lineBreaker.IsClosed() || diesel.startupRequested))
 	{
-		// all is well
-		if (lineBreaker.initCountdown >= 0.0)
-		{
-			// NOTE: we ensure main circuit readiness meets condition MainsInitTimeCountdown < 0
-			// this allows for simpler rejection of cases where MainsInitTime == 0
-			lineBreaker.initCountdown -= Deltatime;
-		}
-		else
-		{
-			// optional automatic circuit start
-			if (lineBreaker.start != start_t::manual && false == (lineBreaker.closed || diesel.startupRequested))
-			{
-				MainSwitch(true);
-			}
-		}
-	}
-	else
-	{
-		// no power supply
-		lineBreaker.initCountdown = lineBreaker.initTime;
+		MainSwitch(true);
 	}
 
 	// an emergency brake application made under power opens the line breaker, where the vehicle has such an interlock
-	if (lineBreaker.closed && EmergencyBrakeHoldsMainOff())
+	if (lineBreaker.IsClosed() && EmergencyBrakeHoldsMainOff())
 	{
 		MainSwitch(false, TrainType == train_type::emu ? range_t::unit : range_t::local);
 	}
@@ -335,13 +317,7 @@ void physics::Vehicle::LowVoltagePowerCheck(double const /*Deltatime*/)
 
 	if (EngineType == TEngineType::ElectricSeriesMotor)
 	{
-		protection.ground &= lowvoltagepower;
-		if (protection.groundStart != start_t::manual)
-		{
-			// NOTE: we're ignoring intricaties of battery and converter types as they're unlikely to be used
-			// TODO: generic check method which takes these into account
-			protection.ground |= lowvoltagepower;
-		}
+		protection.UpdateGround(lowvoltagepower);
 	}
 }
 
@@ -431,7 +407,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 
 	case Coupling::power110v:
 	{
-		if (converter.running)
+		if (converter.IsRunning())
 		{
 			localvoltage = lowVoltage.nominalBatteryVoltage;
 		}
@@ -590,62 +566,16 @@ void physics::Vehicle::PowerCouplersCurrent(Coupling const kind, bool const loca
 // sprawdzanie przetwornicy
 void physics::Vehicle::ConverterCheck(double const Timestep)
 {
-	// TODO: move other converter checks here, to have it all in one place for potential device object
-	if (converter.start != start_t::disabled && converter.overloadRelayOffWithLineBreaker)
-	{
-		converter.overloaded |= !lineBreaker.closed && lowVoltage.power24vAvailable;
-	}
-
-	switch (converter.start)
-	{
-	case start_t::disabled:
-	{
-		converter.allow = false;
-		// NOTE: if there's no converter in vehicle we can end the check here
-		return;
-	}
-	case start_t::automatic:
-	{
-		converter.allow = lineBreaker.closed;
-		break;
-	}
-	case start_t::direction:
-	{
-		converter.allow = DirActive != 0;
-	}
-	default:
-	{
-		break;
-	}
-	}
-
-	if (converter.allow && converter.allowLocal && false == converter.overloaded &&
-	    false == pantographAir.pressureLockActive
-	    // HACK: allow carriages to operate converter without (missing) fuse prerequisite
-	    && (Power > 1.0 ? MainCircuitPowered() : GetTrainsetHighVoltage() > 0.0))
-	{
-		// delay timer can be optionally configured, and is set anew whenever converter goes off
-		if (converter.startDelayTimer <= 0.0)
-		{
-			converter.running = true;
-		}
-		else
-		{
-			converter.startDelayTimer -= Timestep;
-		}
-	}
-	else
-	{
-		converter.running = false;
-		converter.startDelayTimer = static_cast<double>(converter.startDelay);
-	}
-
-	if (converter.overloadRelayStart == start_t::converter && false == (converter.allow && converter.allowLocal) && false == TestFlag(EngDmgFlag, 4))
-	{
-		// reset converter overload relay if the converter was switched off, unless it's damaged
-		converter.overloaded = false;
-	}
-};
+	ConverterSupply supply;
+	supply.lineBreakerClosed = lineBreaker.IsClosed();
+	supply.lowVoltage24v = lowVoltage.power24vAvailable;
+	supply.directionActive = DirActive != 0;
+	supply.pantographPressureLock = pantographAir.pressureLockActive;
+	// HACK: allow carriages to operate converter without (missing) fuse prerequisite
+	supply.highVoltage = Power > 1.0 ? MainCircuitPowered() : GetTrainsetHighVoltage() > 0.0;
+	supply.damaged = TestFlag(EngDmgFlag, 4);
+	converter.Update(supply, Timestep);
+}
 
 // heating system status check
 void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
@@ -754,7 +684,7 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 		valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
 		                  && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state, without it just pass through
 		                  && (manualcontrol && lowvoltagepower ? false == pantographCircuit.allDown : true) &&
-		                  (lineBreaker.closed || false == lineBreaker.pantographsRequireIt) // fed through the closed line breaker, where it comes first
+		                  (lineBreaker.IsClosed() || false == lineBreaker.config.pantographsRequireIt) // fed through the closed line breaker, where it comes first
 		                  && (valve.is_active || (manualcontrol && lowvoltagepower && valve.is_enabled) || (autostart && lowvoltagepower)); // shouldn't ever get this far but, eh
 
 		auto const pantographexists{EnginePowerSource.SourceType == TPowerSource::CurrentCollector && EnginePowerSource.CollectorParameters.PhysicalLayout & 1 << pant_id};
@@ -805,7 +735,7 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	}
 	else
 	{
-		auto const demand{GensetSelected() && lineBreaker.closed ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
+		auto const demand{GensetSelected() && lineBreaker.IsClosed() ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
 		auto const target{genset.is_active ? genset.revolutions_idle + (genset.revolutions_max - genset.revolutions_idle) * demand : 0.0};
 		genset.revolutions += (target - genset.revolutions) * std::min(1.0, Deltatime / genset.spinup_time);
 		if (genset.revolutions < 0.001)
@@ -920,7 +850,7 @@ bool physics::Vehicle::CompartmentLightsSwitchOff(bool State, range_t const Noti
 bool physics::Vehicle::MainSwitch(bool const State, range_t const Notify)
 {
 
-	bool const initialstate{lineBreaker.closed || diesel.startupRequested};
+	bool const initialstate{lineBreaker.IsClosed() || diesel.startupRequested};
 
 	MainSwitch_(State);
 
@@ -931,19 +861,19 @@ bool physics::Vehicle::MainSwitch(bool const State, range_t const Notify)
 		SendCtrlToNext(VehicleCommand::mainSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
-	return (lineBreaker.closed || diesel.startupRequested) != initialstate;
+	return (lineBreaker.IsClosed() || diesel.startupRequested) != initialstate;
 }
 
 void physics::Vehicle::MainSwitch_(bool const State)
 {
 
-	if (lineBreaker.closed == State || MainCtrlPosNo == 0)
+	if (lineBreaker.IsClosed() == State || MainCtrlPosNo == 0)
 	{
 		// nothing to do
 		return;
 	}
 
-	bool const initialstate{lineBreaker.closed};
+	bool const initialstate{lineBreaker.IsClosed()};
 
 	if (false == State || true == MainSwitchCheck())
 	{
@@ -959,18 +889,18 @@ void physics::Vehicle::MainSwitch_(bool const State)
 			else
 			{
 				// additional check, as vehicles without pantographs won't fail relay checks earlier
-				lineBreaker.closed = true;
+				lineBreaker.Close();
 			}
 		}
 		else
 		{
-			lineBreaker.closed = false;
+			lineBreaker.Open();
 			// potentially knock out the pumps if their switch doesn't force them on
 			WaterPump.is_active &= WaterPump.is_enabled;
 			FuelPump.is_active &= FuelPump.is_enabled;
 		}
 
-		if (lineBreaker.closed != initialstate)
+		if (lineBreaker.IsClosed() != initialstate)
 		{
 			LastSwitchingTime = 0;
 			Timer::subsystem.switching.note(Timer::switching_counter::mains, this, &TypeName, &Name);
@@ -991,11 +921,11 @@ bool physics::Vehicle::MainSwitchCheck() const
 		powerisavailable = Genset.is_active && Genset.voltage >= TractionSupplyMinVoltage();
 	}
 
-	return powerisavailable && (ScndCtrlPos == 0 || EngineType == ElectricInductionMotor) && lineBreaker.initCountdown <= 0.0 &&
-	       (converter.overloaded == false || converter.overloadRelayOffWithLineBreaker) && true == protection.ground && (true == protection.noVoltage || lineBreaker.pantographsRequireIt) && true == protection.overvoltage &&
+	return powerisavailable && (ScndCtrlPos == 0 || EngineType == ElectricInductionMotor) && lineBreaker.IsInitialised() &&
+	       (converter.IsOverloaded() == false || converter.config.overloadRelayOffWithLineBreaker) && true == protection.GroundHolds() && (true == protection.UndervoltageHolds() || lineBreaker.config.pantographsRequireIt) && true == protection.OvervoltageHolds() &&
 	       LastSwitchingTime > CtrlDelay &&
 	       (HasCamshaft                       ? IsMainCtrlActualNoPowerPos() :
-	        lineBreaker.closesOnlyAtNoPower ? IsMainCtrlNoPowerPos() :
+	        lineBreaker.config.closesOnlyAtNoPower ? IsMainCtrlNoPowerPos() :
 	                                            true) &&
 	       false == DamageFlag.HasAll(VehicleDamage::derailed) && false == TestFlag(EngDmgFlag, 1) && false == EmergencyBrakeHoldsMainOff();
 }
@@ -1007,19 +937,16 @@ bool physics::Vehicle::MainSwitchCheck() const
 bool physics::Vehicle::ConverterSwitch(bool State, range_t const Notify)
 {
 
-	auto const initialstate{converter.allow};
+	auto const initialstate{converter.IsAllowed()};
 
-	if (converter.start == start_t::manual)
-	{
-		converter.allow = State;
-	}
+	converter.Switch(State);
 
 	if (Notify != range_t::local)
 	{
 		SendCtrlToNext(VehicleCommand::converterSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
-	return converter.allow != initialstate;
+	return converter.IsAllowed() != initialstate;
 }
 
 bool physics::Vehicle::HeatingSwitch(bool const State, range_t const Notify)
@@ -1116,11 +1043,11 @@ double physics::Vehicle::EnginePowerSourceVoltage() const
 // blowers, the traction motors
 bool physics::Vehicle::MainCircuitPowered() const
 {
-	if (false == lineBreaker.closed)
+	if (false == lineBreaker.IsClosed())
 	{
 		return false;
 	}
-	if (false == lineBreaker.pantographsRequireIt || EnginePowerSource.SourceType != TPowerSource::CurrentCollector)
+	if (false == lineBreaker.config.pantographsRequireIt || EnginePowerSource.SourceType != TPowerSource::CurrentCollector)
 	{
 		// the closed line breaker says it all: the undervoltage trip opens it without traction voltage, and an engine
 		// which runs is its own supply

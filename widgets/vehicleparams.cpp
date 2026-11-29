@@ -70,9 +70,9 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 
 		if (physics.lowVoltage.batteryOn)
 			draw_infobutton(STR_C("bat."), ImVec2(120, 55));
-		if (physics.lineBreaker.closed)
+		if (physics.lineBreaker.IsClosed())
 			draw_infobutton(STR_C("main."));
-		if (physics.converter.running)
+		if (physics.converter.IsRunning())
 			draw_infobutton(STR_C("conv."));
 		if (physics.air.compressor.running)
 			draw_infobutton(STR_C("comp."));
@@ -148,12 +148,12 @@ void ui::vehicleparams_panel::render_contents()
 
 	std::snprintf(buffer.data(), buffer.size(), STR_C("Devices: %c%c%c%c%c%c%c%c%c%c%c%c%c%c%s%s\nPower transfers: %.0f@%.0f%s%s%s%.0f@%.0f"),
 	              // devices
-	              (physics.lowVoltage.batteryOn ? 'B' : '.'), (physics.lineBreaker.closed ? 'M' : '.'), (physics.FuseFlag ? '!' : '.'), (physics.pantographs[VehicleEnd::rear].is_active ? (physics.pantographCircuit.rearVoltage > 0.0 ? 'O' : 'o') : '.'),
+	              (physics.lowVoltage.batteryOn ? 'B' : '.'), (physics.lineBreaker.IsClosed() ? 'M' : '.'), (physics.FuseFlag ? '!' : '.'), (physics.pantographs[VehicleEnd::rear].is_active ? (physics.pantographCircuit.rearVoltage > 0.0 ? 'O' : 'o') : '.'),
 	              (physics.pantographs[VehicleEnd::front].is_active ? (physics.pantographCircuit.frontVoltage > 0.0 ? 'P' : 'p') : '.'), (physics.pantographAir.pressureLockActive ? '!' : (physics.pantographAir.pressureSwitchActive ? '*' : '.')),
 	              (physics.WaterPump.is_active ? 'W' : (false == physics.WaterPump.breaker ? '-' : (physics.WaterPump.is_enabled ? 'w' : '.'))),
 	              (true == physics.WaterHeater.is_damaged ? '!' : (physics.WaterHeater.is_active ? 'H' : (false == physics.WaterHeater.breaker ? '-' : (physics.WaterHeater.is_enabled ? 'h' : '.')))),
 	              (physics.FuelPump.is_active ? 'F' : (physics.FuelPump.is_enabled ? 'f' : '.')), (physics.OilPump.is_active ? 'O' : (physics.OilPump.is_enabled ? 'o' : '.')),
-	              (false == physics.converter.allowLocal ? '-' : (physics.converter.allow ? (physics.converter.running ? 'X' : 'x') : '.')), (physics.converter.overloaded ? '!' : '.'),
+	              (false == physics.converter.LocalSwitchOn() ? '-' : (physics.converter.IsAllowed() ? (physics.converter.IsRunning() ? 'X' : 'x') : '.')), (physics.converter.IsOverloaded() ? '!' : '.'),
 	              (physics.air.compressor.running ? 'C' : (false == physics.air.compressor.allowLocal ? '-' : ((physics.air.compressor.allow || physics.air.compressor.start == start_t::automatic) ? 'c' : '.'))),
 	              (physics.air.compressor.governorLock ? '!' : '.'), "", std::string(isdieselenginepowered ? STR(" oil pressure: ") + to_string(physics.OilPump.pressure, 2) : "").c_str(),
 	              // power transfers

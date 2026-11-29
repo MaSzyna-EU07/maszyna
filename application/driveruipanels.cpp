@@ -842,21 +842,21 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.OilPump.is_active  ? 'O' :
 	              physics.OilPump.is_enabled ? 'o' :
 	                                         '.',
-        physics.lineBreaker.closed ? 'M' : '.',
+        physics.lineBreaker.IsClosed() ? 'M' : '.',
         physics.FuseFlag ? '!' : '.',
-        physics.converter.running                ? 'X' :
-	              false == physics.converter.allowLocal ? '-' :
-	              physics.converter.allow               ? 'x' :
+        physics.converter.IsRunning()                ? 'X' :
+	              false == physics.converter.LocalSwitchOn() ? '-' :
+	              physics.converter.IsAllowed()               ? 'x' :
 	                                                   '.',
-        physics.converter.overloaded ? '!' : '.',
+        physics.converter.IsOverloaded() ? '!' : '.',
         physics.air.compressor.running                                                                                  ? 'C' :
 	              false == physics.air.compressor.allowLocal                                                                   ? '-' :
 	              physics.air.compressor.allow || (physics.air.compressor.start == start_t::automatic && physics.air.compressor.speed > 0.0) ? 'c' :
 	                                                                                                                      '.',
         physics.air.compressor.governorLock ? '!' : '.',
-        physics.lineContactors.forcedOpen        ? '-' :
-	              physics.protection.pressureSwitch ? '!' :
-	              physics.lineContactors.closed             ? '+' :
+        physics.lineContactors.IsForcedOpen()        ? '-' :
+	              physics.protection.PressureSwitchTripped() ? '!' :
+	              physics.lineContactors.IsClosed()             ? '+' :
 	                                            '.',
         physics.trainHeating.on      ? 'H' :
 	              physics.trainHeating.allow ? 'h' :

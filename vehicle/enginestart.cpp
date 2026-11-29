@@ -103,7 +103,7 @@ bool remote_switch::open(physics::Vehicle &Engine) {
 }
 
 bool remote_switch::is_running(physics::Vehicle const &Engine) {
-	return Engine.lineBreaker.closed || Engine.diesel.startupRequested;
+	return Engine.lineBreaker.IsClosed() || Engine.diesel.startupRequested;
 }
 
 } // namespace engine_start

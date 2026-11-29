@@ -73,9 +73,9 @@ blackbox::driver driver_of(TDynamicObject const &Vehicle) {
 std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
 	namespace device = blackbox::cab_devices;
 	auto const on{[](bool const State, std::uint32_t const Bit) { return State ? Bit : 0u; }};
-	return on(Occupied.lowVoltage.batteryOn || Controlling.lowVoltage.batteryOn, device::battery) | on(Controlling.lineBreaker.closed, device::main_breaker) |
+	return on(Occupied.lowVoltage.batteryOn || Controlling.lowVoltage.batteryOn, device::battery) | on(Controlling.lineBreaker.IsClosed(), device::main_breaker) |
 	       on(Controlling.pantographs[VehicleEnd::front].is_active, device::pantograph_front) | on(Controlling.pantographs[VehicleEnd::rear].is_active, device::pantograph_rear) |
-	       on(Controlling.converter.running, device::converter) | on(Controlling.air.compressor.running, device::compressor) | on(Controlling.lineContactors.closed, device::line_contactors) |
+	       on(Controlling.converter.IsRunning(), device::converter) | on(Controlling.air.compressor.running, device::compressor) | on(Controlling.lineContactors.IsClosed(), device::line_contactors) |
 	       on(Controlling.FuseFlag, device::overload_relay) | on(Controlling.SandDose, device::sanding) | on(Occupied.WarningSignal != 0, device::horn) |
 	       on(false == Occupied.Doors.instances[VehicleSide::left].is_closed, device::doors_left) |
 	       on(false == Occupied.Doors.instances[VehicleSide::right].is_closed, device::doors_right) | on(Occupied.Radio, device::radio) |

@@ -33,7 +33,7 @@ TEST_CASE("traction: every real powered vehicle started up, driven to full power
 		test::drive_cycle(test::driving(real), test::track{0.15, 0.0, test::catenary_3kv}, trace);
 		// every vehicle getting its line breaker closed runs off and is braked to a stop. the SM31 and the TEM2
 		// barely move (COVERAGE.md); the cars of a unit taking their power from another car don't start alone
-		if (real->lineBreaker.closed) {
+		if (real->lineBreaker.IsClosed()) {
 			auto const crawls{path == "sm31_v1/411d" || path == "tem2_v2/tem2a"};
 			CHECK((real->DistCounter > 0.2 /* km */) != crawls);
 			// but the road vehicle, which a minute of full service only slows down
@@ -72,11 +72,11 @@ TEST_CASE("traction: the line breaker opened by the catenary lost, and by too hi
 		scenario.get_going();
 		auto &controlling{scenario.driver().controlling};
 		scenario.full_power(10.0);
-		REQUIRE(controlling.lineBreaker.closed);
+		REQUIRE(controlling.lineBreaker.IsClosed());
 		scenario.act("catenary lost");
 		scenario.line().voltage = 0.0;
 		scenario.wait(5.0);
-		CHECK_FALSE(controlling.lineBreaker.closed);
+		CHECK_FALSE(controlling.lineBreaker.IsClosed());
 		CHECK(controlling.Im == doctest::Approx(0.0));
 		scenario.act("catenary back");
 		scenario.line().voltage = test::catenary_3kv;
@@ -86,7 +86,7 @@ TEST_CASE("traction: the line breaker opened by the catenary lost, and by too hi
 		scenario.act("overvoltage");
 		scenario.line().voltage = controlling.EnginePowerSource.CollectorParameters.MaxV + 300.0;
 		scenario.wait(5.0);
-		CHECK(controlling.lineBreaker.closed == (controlling.EngineType == TEngineType::ElectricSeriesMotor && false == controlling.EnginePowerSource.CollectorParameters.OVP));
+		CHECK(controlling.lineBreaker.IsClosed() == (controlling.EngineType == TEngineType::ElectricSeriesMotor && false == controlling.EnginePowerSource.CollectorParameters.OVP));
 		scenario.line().voltage = test::catenary_3kv;
 		stop(scenario);
 		scenario.check();

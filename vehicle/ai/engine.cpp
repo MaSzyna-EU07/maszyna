@@ -86,7 +86,7 @@ bool TController::PrepareEngine()
         }
     }
 
-    if( mvControlling->lineBreaker.pantographsRequireIt
+    if( mvControlling->lineBreaker.config.pantographsRequireIt
      && IsAnyLineBreakerOpen ) {
         // the pantographs rise only through the closed line breaker, which closes without their voltage
         PrepareDirection();
@@ -307,7 +307,7 @@ bool TController::ReleaseEngine() {
     cue_action( driver_hint::frontpantographvalveoff );
     cue_action( driver_hint::rearpantographvalveoff );
 
-    if( false == mvControlling->lineBreaker.closed ) {
+    if( false == mvControlling->lineBreaker.IsClosed() ) {
         // finish vehicle shutdown
         if( has_diesel_engine() ) {
             // heating/cooling subsystem
@@ -338,7 +338,7 @@ bool TController::ReleaseEngine() {
                occupied->DirActive == 0
 //            && ( false == IsAnyCompressorEnabled )
 //            && ( false == IsAnyConverterEnabled )
-            && false == mvControlling->lineBreaker.closed
+            && false == mvControlling->lineBreaker.IsClosed()
             && false == occupied->lowVoltage.power24vAvailable };
 
     if (OK) {

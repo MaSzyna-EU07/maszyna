@@ -16,7 +16,7 @@ std::vector<test::channel> auxiliaries() {
 	return {
 	    {"BatteryVoltage", [](auto const &M) { return M.lowVoltage.batteryVoltage; }},
 	    {"Battery", [](auto const &M) { return M.lowVoltage.batteryOn ? 1.0 : 0.0; }},
-	    {"ConverterFlag", [](auto const &M) { return M.converter.running ? 1.0 : 0.0; }},
+	    {"ConverterFlag", [](auto const &M) { return M.converter.IsRunning() ? 1.0 : 0.0; }},
 	    {"Power110vIsAvailable", [](auto const &M) { return M.lowVoltage.power110vAvailable ? 1.0 : 0.0; }},
 	    {"PantPress", [](auto const &M) { return M.pantographAir.pressure; }},
 	    {"PantVolume", [](auto const &M) { return M.pantographAir.volume; }},
@@ -43,10 +43,10 @@ TEST_CASE("auxiliaries: the battery drained by the lights and the pantographs' c
 	eu07.pantographAir.compressorRunning = true;
 	scenario.wait(30.0);
 	CHECK(eu07.lowVoltage.batteryVoltage < 0.83 * eu07.lowVoltage.nominalBatteryVoltage);
-	CHECK(eu07.lineBreaker.closed);
+	CHECK(eu07.lineBreaker.IsClosed());
 	scenario.wait(5000.0);
 	CHECK(eu07.lowVoltage.batteryVoltage < eu07.lowVoltage.nominalBatteryVoltage / 1.57);
-	CHECK_FALSE(eu07.lineBreaker.closed);
+	CHECK_FALSE(eu07.lineBreaker.IsClosed());
 	scenario.act("start up again");
 	CHECK_FALSE(scenario.start_up());
 	CHECK(eu07.lowVoltage.batteryVoltage < eu07.lowVoltage.nominalBatteryVoltage / 1.57);
@@ -99,7 +99,7 @@ TEST_CASE("auxiliaries: the pantographs on their own tank, leaking until the pre
 	scenario.wait(600.0);
 	CHECK(eu07.pantographAir.pressure < eu07.EnginePowerSource.CollectorParameters.MinPress);
 	CHECK_FALSE(eu07.pantographAir.pressureSwitchActive);
-	CHECK_FALSE(eu07.lineBreaker.closed);
+	CHECK_FALSE(eu07.lineBreaker.IsClosed());
 	scenario.act("small compressor on");
 	eu07.pantographAir.compressorRunning = true;
 	for (int i = 0; i < 60 && eu07.pantographAir.compressorRunning; ++i) {

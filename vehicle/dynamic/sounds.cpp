@@ -115,7 +115,7 @@ void TDynamicObject::renderAuxiliarySounds() {
     auto frequency{ 1.0 };
 
     // NBMX dzwiek przetwornicy
-    if( physics->converter.running ) {
+    if( physics->converter.IsRunning() ) {
         if( physics->EngineType == TEngineType::ElectricSeriesMotor ) {
             auto const voltage { std::max( physics->GetTrainsetHighVoltage(), physics->pantographCircuit.supplyVoltage ) };
             if( voltage > 0.0 ) {
@@ -1096,9 +1096,9 @@ TDynamicObject::powertrain_sounds::renderIgnitionSounds( physics::Vehicle const 
 
     // engine sounds
     // ignition
-    if( engine_state_last != Vehicle.lineBreaker.closed ) {
+    if( engine_state_last != Vehicle.lineBreaker.IsClosed() ) {
 
-        if( true == Vehicle.lineBreaker.closed ) {
+        if( true == Vehicle.lineBreaker.IsClosed() ) {
            // TODO: separate engine and main circuit
            // engine activation
             engine_shutdown.stop();
@@ -1124,7 +1124,7 @@ TDynamicObject::powertrain_sounds::renderIgnitionSounds( physics::Vehicle const 
                 .gain( linebreaker_open.m_amplitudeoffset + linebreaker_open.m_amplitudefactor * 1.f )
                 .play();
         }
-        engine_state_last = Vehicle.lineBreaker.closed;
+        engine_state_last = Vehicle.lineBreaker.IsClosed();
     }
 }
 
@@ -1136,7 +1136,7 @@ TDynamicObject::powertrain_sounds::renderEngineSounds( physics::Vehicle const &V
     double volume { 0.0 };
 
     // main engine sound
-    if( true == Vehicle.lineBreaker.closed ) {
+    if( true == Vehicle.lineBreaker.IsClosed() ) {
 
         if( std::abs(Vehicle.enrot) > 0.01
             // McZapkie-280503: zeby dla dumb dzialal silnik na jalowych obrotach
@@ -1238,7 +1238,7 @@ TDynamicObject::powertrain_sounds::renderEngineSounds( physics::Vehicle const &V
         }
     }
 
-	if (Vehicle.lineBreaker.closed) {
+	if (Vehicle.lineBreaker.IsClosed()) {
 		float power = std::clamp(Vehicle.inductionMotor.forceShare, 0.0, 1.0);
 
 		fake_engine

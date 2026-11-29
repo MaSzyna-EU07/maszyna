@@ -102,10 +102,10 @@ namespace {
 
 // the locomotive's engine started the way the AI starts it, a second at a time, until it runs (Mains)
 bool start_engine(test::driven const &Driven, test::track const &Track) {
-	for (int second = 0; second < 120 && false == Driven.controlling.lineBreaker.closed; ++second) {
+	for (int second = 0; second < 120 && false == Driven.controlling.lineBreaker.IsClosed(); ++second) {
 		test::start_up(Driven, Track, 1.0);
 	}
-	return Driven.controlling.lineBreaker.closed;
+	return Driven.controlling.lineBreaker.IsClosed();
 }
 
 } // namespace
@@ -126,7 +126,7 @@ TEST_CASE("smoke: a real diesel smokes only once its engine has fired, SmokeDela
 			CHECK(smoke::vehicle_spawn_count(locomotive.physics(), true, source, update) == 0.f);
 			// it has fired since
 			test::drive(driven, track, 3.0);
-			CHECK(locomotive->lineBreaker.closed);
+			CHECK(locomotive->lineBreaker.IsClosed());
 			CHECK(locomotive->diesel.firingCountdown == 0.0);
 			CHECK(smoke::vehicle_spawn_count(locomotive.physics(), true, source, update) >= 1.f);
 		}
