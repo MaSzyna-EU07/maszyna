@@ -1186,7 +1186,7 @@ void TDynamicObject::updatePantographMotion( int const i, TAnimPant *p, double c
     pantspeedfactor = std::max( 0.0, pantspeedfactor );
     k = p->fAngleL;
     if( pantspeedfactor > 0.0
-     && physics->pantographs[i].is_active )// jeśli ma być podniesiony
+     && physics->pantographs[PantographEnd( i )].is_active )// jeśli ma być podniesiony
     {
         if (PantDiff > 0.001) // jeśli nie dolega do drutu
         { // jeśli poprzednia wysokość jest mniejsza niż pożądana, zwiększyć kąt dolnego

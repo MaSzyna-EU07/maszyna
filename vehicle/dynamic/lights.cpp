@@ -162,7 +162,6 @@ void TDynamicObject::RaLightsSet(int head, int rear)
 
 void TDynamicObject::SetLightDimmings()
 {
-	auto const vehicleend{iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear};
 	if (Controller == Humandriver)
 	{
 
@@ -172,36 +171,22 @@ void TDynamicObject::SetLightDimmings()
 		HighBeamLights = false;
 		DimHeadlights = false;
 
-		// obsługa OFF
+		// obsługa OFF: the headlights at the end of the active cab, as RaLightsSet() picks them: A at the front, B at the
+		// rear, none without an active cab
 		if (dps.isOff)
 		{
-			// physics->iLights[vehicleend] &= 0 | light::rearendsignals; // zostawiamy tylko tabliczki jesli sa
 			HighBeamLights = false;
 			DimHeadlights = false;
-			switch (vehicleend)
+			if (auto const cabend{CabEnd(physics->CabActive)}; cabend.has_value())
 			{
-			case VehicleEnd::front:
-				HeadlightsAoff = true;
-				break;
-			case VehicleEnd::rear:
-				HeadlightsBoff = true;
-				break;
-			default:
-				break;
+				(*cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff) = true;
 			}
 		}
 		else
 		{
-			switch (vehicleend)
+			if (auto const cabend{CabEnd(physics->CabActive)}; cabend.has_value())
 			{
-			case VehicleEnd::front:
-				HeadlightsAoff = false;
-				break;
-			case VehicleEnd::rear:
-				HeadlightsBoff = false;
-				break;
-			default:
-				break;
+				(*cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff) = false;
 			}
 		}
 
