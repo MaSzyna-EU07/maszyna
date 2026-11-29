@@ -821,9 +821,10 @@ bool TAnimModel::play_clip( std::string_view const Name, float const Speed, floa
     if( found == clips.end() ) { return false; }
     auto const index { static_cast<std::size_t>( std::distance( clips.begin(), found ) ) };
     std::erase_if( m_clips, [ index ]( clip_playing const &Playing ) { return Playing.clip == index; } );
-    // started as long before now as From takes at the pace
-    auto const pace { std::max( Speed, 1e-3f ) };
-    m_clips.push_back( { index, Timer::GetTime() - static_cast<double>( From / pace ), pace } );
+    // started as long before now as From takes at the pace; a pace of 0 holds the clip at its start and a negative one runs it
+    // backwards, as before, From counted only for a clip going forwards
+    auto const ahead { Speed > 0.f ? static_cast<double>( From / Speed ) : 0.0 };
+    m_clips.push_back( { index, Timer::GetTime() - ahead, Speed } );
     m_autoplaystarted = true;
     return true;
 }

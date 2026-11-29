@@ -871,6 +871,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// samples the selected model instance's geometry into the chunks of the terrain it covers, then removes it
 	void capture_terrain();
 	bool m_terrain_open{false};       // the terrain is the field of work, chosen in the toolbar
+	bool m_models_open{false};        // the models are the field of work, chosen in the toolbar
+	void place_model_file(std::string const &File); // a model of the folder of the models put in the scenery and selected
 	float m_terrain_spacing{2.0f};    // point spacing of the chunks made and of the spacing tool
 	float m_terrain_baseheight{0.0f}; // height of chunks made where there's no ground
 	int m_terrain_add_count{4};       // chunks along a side added around the camera
@@ -1000,6 +1002,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_viewport_overlays();
 	// the tools of the field of work, in the order of the toolbar
 	void work_area_tools(std::vector<editor_tool_button> &Buttons);
+	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
@@ -1213,7 +1216,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		tracks,
 		roads,
 		terrain,
-		catenary // the catenary tool of the tracks, as a field of work of its own
+		catenary, // the catenary tool of the tracks, as a field of work of its own
+		models    // the EU07M models of the scenery and of the vehicles
 	};
 	work_area current_work_area() const;
 	void choose_work_area(work_area const Area);

@@ -57,6 +57,13 @@ void compute_bounds(model &Model);
 // the subtrees, the transforms, the primitives, the skins, the tracks of the clips, the targets of the components and the nodes
 // in their data. the index of the names and the bounds, where the model has them, are built again. returns the index of the node
 std::uint32_t insert_node(model &Model, std::int32_t Parent, node_record Node);
+// the node can be taken out: a leaf without geometry which nothing points at but its own components, and those components aren't
+// pointed at by the data of others (the bindings of a channel, the light sources of a light slot)
+bool node_removable(model &Model, std::uint32_t Node);
+// takes out the node, which node_removable() allows, with its components; each reference to the nodes and the components after
+// them moves back by one, the data of the components taken out stays unreferenced. the index of the names and the bounds, where
+// the model has them, are built again. false, and nothing changed, when the node can't be taken out
+bool remove_node(model &Model, std::uint32_t Node);
 // appends a component of the type aimed at the target, with its data; returns its index. a node or a vertex group without
 // components lists it as its range
 std::uint32_t add_component(model &Model, std::uint32_t Type, target_kind Kind, std::uint32_t Target, std::span<std::byte const> Data);

@@ -388,6 +388,11 @@ public:
 	void SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local);
 	// the squared distances from which and up to which the submodel is drawn; 0 as the upper one is the default of a submodel
 	void SetEditorRange(TSubModel &Submodel, float MinSq, float MaxSq);
+	// for the editor: the submodel taken out of the children of its parent, where it's no longer drawn; it stays where it's kept.
+	// returns the child before it, none when it was the first one or has no parent (then it isn't taken out)
+	TSubModel *UnlinkEditorSubmodel(TSubModel &Submodel);
+	// for the editor: the submodel put back among the children of Parent, after Previous, or as the first child when Previous is none
+	void LinkEditorSubmodel(TSubModel &Submodel, TSubModel &Parent, TSubModel *Previous);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
     TSubModel *AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
 	void SaveToBinFile(std::string const &FileName);

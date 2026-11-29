@@ -631,6 +631,40 @@ void TModel3d::SetEditorRange(TSubModel &Submodel, float const MinSq, float cons
 	submodels_changed();
 }
 
+TSubModel *TModel3d::UnlinkEditorSubmodel(TSubModel &Submodel) {
+	auto *parent{Submodel.Parent};
+	if (parent == nullptr)
+		return nullptr;
+	TSubModel *previous{nullptr};
+	auto *child{parent->Child};
+	while ((child != nullptr) && (child != &Submodel)) {
+		previous = child;
+		child = child->Next;
+	}
+	if (child == nullptr)
+		return nullptr;
+	if (previous == nullptr)
+		parent->Child = Submodel.Next;
+	else
+		previous->Next = Submodel.Next;
+	Submodel.Next = nullptr;
+	submodels_changed();
+	return previous;
+}
+
+void TModel3d::LinkEditorSubmodel(TSubModel &Submodel, TSubModel &Parent, TSubModel *Previous) {
+	Submodel.Parent = &Parent;
+	if (Previous == nullptr) {
+		Submodel.Next = Parent.Child;
+		Parent.Child = &Submodel;
+	}
+	else {
+		Submodel.Next = Previous->Next;
+		Previous->Next = &Submodel;
+	}
+	submodels_changed();
+}
+
 void TModel3d::submodels_changed() {
 	if (Root != nullptr)
 		iFlags |= Root->FlagsCheck();

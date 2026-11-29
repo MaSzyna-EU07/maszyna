@@ -368,6 +368,67 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST mapstate tiles on the ground %zu, at guessed heights %zu", grounded, guessed));
 		return selftest_result::handled;
 	}
+	if (command == "modelmode")
+	{
+		// the field of work of the models
+		choose_work_area(work_area::models);
+		WriteLog("SELFTEST modelmode");
+		return selftest_result::handled;
+	}
+	if (command == "modeltool")
+	{
+		// lights, parts, elements or animations
+		std::string name;
+		words >> name;
+		using model_tool = eu07m_model_panel::tool;
+		auto tool{model_tool::lights};
+		if (name == "parts")
+			tool = model_tool::parts;
+		else if (name == "elements")
+			tool = model_tool::elements;
+		else if (name == "animations")
+			tool = model_tool::animations;
+		ui()->model_panel().choose_tool(tool);
+		WriteLog("SELFTEST modeltool " + name);
+		return selftest_result::handled;
+	}
+	if (command == "modelplace")
+	{
+		// a model of the folder of the models put in front of the camera
+		std::string file;
+		words >> file;
+		place_model_file(file);
+		WriteLog("SELFTEST modelplace " + file + (m_node != nullptr ? "" : ": not placed"));
+		return selftest_result::handled;
+	}
+	if (command == "modelimport")
+	{
+		auto const imported{ui()->model_panel().import_model()};
+		WriteLog(std::string{"SELFTEST modelimport"} + (imported ? "" : ": not imported"));
+		return selftest_result::handled;
+	}
+	if (command == "modeladdlight")
+	{
+		// a light added in the middle of the part picked: spot or point
+		std::string kind;
+		words >> kind;
+		auto const added{ui()->model_panel().add_test_light(kind == "spot")};
+		WriteLog("SELFTEST modeladdlight " + kind + (added ? "" : ": not added"));
+		return selftest_result::handled;
+	}
+	if (command == "modelundo" || command == "modelredo" || command == "modelremove")
+	{
+		auto &panel{ui()->model_panel()};
+		auto done{false};
+		if (command == "modelundo")
+			done = panel.undo();
+		else if (command == "modelredo")
+			done = panel.redo();
+		else
+			done = panel.remove_selected();
+		WriteLog("SELFTEST " + command + (done ? "" : ": nothing done"));
+		return selftest_result::handled;
+	}
 	if (command == "modelnode")
 	{
 		// a node picked in the window of the EU07M model shown

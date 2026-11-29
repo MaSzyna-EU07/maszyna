@@ -27,6 +27,9 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <chrono>
 #include <format>
+#include <span>
+#include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <optional>
 #include <tuple>
@@ -572,6 +575,47 @@ int command_read(int const Argc, char *Argv[], bool const Dump) {
 
 model convert(TModel3d &Source, std::vector<std::string> &Faults) {
 	return converter{Source, Faults}.run();
+}
+
+std::string import_model(TModel3d &Source, std::string &Error) {
+	auto const stem{Source.NameGet()};
+	auto input{FileCased(stem + ".e3d")};
+	if (input.empty())
+		input = FileCased(stem + ".t3d");
+	if (input.empty()) {
+		Error = "the model has no .e3d or .t3d file";
+		return {};
+	}
+	std::vector<std::string> faults;
+	auto converted{convert(Source, faults)};
+	if (false == faults.empty()) {
+		Error = faults.front();
+		return {};
+	}
+	auto const file{read_whole_file(input)};
+	converted.source_hash = hash_bytes(std::as_bytes(std::span{file.data.get(), file.size}));
+	converted.edit.push_back({converted.intern(input), converted.intern("editor import"), {}});
+	if (auto const problems{validate(converted)}; false == problems.empty()) {
+		Error = problems.front();
+		return {};
+	}
+	auto const output{stem + ".eu07m"};
+	auto const temporary{output + ".tmp"};
+	auto const bytes{write(converted)};
+	std::ofstream stream{temporary, std::ios::binary | std::ios::trunc};
+	stream.write(reinterpret_cast<char const *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+	// closed before the check: the buffer is written out there, and a fault of it (a full disk) is seen
+	stream.close();
+	std::error_code error;
+	if (false == stream.fail())
+		std::filesystem::rename(temporary, output, error);
+	if (stream.fail() || error) {
+		std::filesystem::remove(temporary, error);
+		Error = std::format("can't write \"{}\"", output);
+		return {};
+	}
+	WriteLog(std::format("EU07M: {} imported to {}, {} nodes", input, output, converted.nodes.size()));
+	return output;
 }
 
 int run_command_line(int const Argc, char *Argv[]) {

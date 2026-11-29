@@ -111,3 +111,49 @@ TEST_CASE("eu07m: a node put in without a parent goes last, and a component adde
 	CHECK(read.nodes.size() == 5);
 	CHECK(read.components.size() == 3);
 }
+
+TEST_CASE("eu07m: a light put in and taken out again leaves the model as it was") {
+	auto model{lamp_model()};
+	auto const before{model.nodes};
+	eu07m::node_record light;
+	light.name = model.intern("light_3");
+	auto const index{eu07m::insert_node(model, 0, light)};
+	eu07m::payload::light payload;
+	std::vector<std::byte> data(sizeof(payload));
+	std::memcpy(data.data(), &payload, sizeof(payload));
+	eu07m::add_component(model, eu07m::component::light, eu07m::target_kind::node, index, data);
+	REQUIRE(eu07m::node_removable(model, index));
+	REQUIRE(eu07m::remove_node(model, index));
+	REQUIRE(model.nodes.size() == before.size());
+	for (std::size_t idx = 0; idx < before.size(); ++idx) {
+		CHECK(model.nodes[idx].parent == before[idx].parent);
+		CHECK(model.nodes[idx].subtree_end == before[idx].subtree_end);
+		CHECK(model.nodes[idx].name == before[idx].name);
+	}
+	// the components of the light are gone, the others point where they did
+	REQUIRE(model.components.size() == 2);
+	CHECK(model.components[1].target == 3);
+	CHECK(model.clip_tracks[0].node == 3);
+	CHECK(listed_node(model, 0, 0) == 2);
+	CHECK(listed_node(model, 0, 1) == 3);
+	CHECK(eu07m::find_nodes(model, "rear") == std::vector<std::uint32_t>{3});
+	CHECK(eu07m::validate(model).empty());
+}
+
+TEST_CASE("eu07m: a node with children, or one something points at, isn't taken out") {
+	auto model{lamp_model()};
+	auto const nodes{model.nodes.size()};
+	// the root has children, the door is listed by the light slot, the rear node is moved by a clip
+	CHECK_FALSE(eu07m::remove_node(model, 0));
+	CHECK_FALSE(eu07m::remove_node(model, 2));
+	CHECK_FALSE(eu07m::remove_node(model, 3));
+	CHECK_FALSE(eu07m::remove_node(model, 9));
+	CHECK(model.nodes.size() == nodes);
+	// the lamp is a leaf nothing points at
+	CHECK(eu07m::remove_node(model, 1));
+	CHECK(model.nodes.size() == nodes - 1);
+	CHECK(model.nodes[0].subtree_end == 2);
+	CHECK(listed_node(model, 0, 0) == 1);
+	CHECK(listed_node(model, 0, 1) == 2);
+	CHECK(eu07m::validate(model).empty());
+}

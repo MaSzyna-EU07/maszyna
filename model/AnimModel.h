@@ -192,8 +192,8 @@ public:
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
     // starts the animation clip of the model (EU07M) with the name at From seconds of it (its beginning by default), at Speed times its
-    // pace; a clip already playing starts over. with the time stopped (the editor) it holds the pose of From. false when the model has
-    // no clip of the name
+    // pace; a clip already playing starts over. with the time stopped (the editor) it holds the pose of From. From is counted only for
+    // a positive Speed: 0 holds the clip at its start, a negative Speed runs it backwards. false when the model has no clip of the name
     bool play_clip( std::string_view Name, float Speed = 1.f, float From = 0.f );
     // stops the clips playing: each is held at the moment it was stopped, so the nodes stay where they were put, till a clip
     // started on them or an animation event of the scenery moves them

@@ -317,11 +317,26 @@ void compute_bounds(model &Model) {
 
 namespace {
 
-// a node of the model after one put in at At moves one place on
-void shift_node(std::uint32_t &Node, std::uint32_t const At) {
-	if (Node != no_index && Node >= At)
-		++Node;
-}
+// how the indices of the nodes change: after a node put in at At, those from At on move one place on; after the node At taken
+// out, those after it move one place back and At itself is gone
+struct node_shift {
+	std::uint32_t at{0};
+	bool removal{false};
+
+	void operator()(std::uint32_t &Node) const {
+		if (Node == no_index)
+			return;
+		if (false == removal) {
+			if (Node >= at)
+				++Node;
+			return;
+		}
+		if (Node == at)
+			Node = no_index;
+		else if (Node > at)
+			--Node;
+	}
+};
 
 template <typename Type_> bool read_at(std::span<std::byte const> const Data, std::size_t const Offset, Type_ &Value) {
 	if (Offset + sizeof(Type_) > Data.size())
@@ -334,19 +349,19 @@ template <typename Type_> void write_at(std::span<std::byte> const Data, std::si
 	std::memcpy(Data.data() + Offset, &Value, sizeof(Type_));
 }
 
-// Count node indices from Offset of the data
-void shift_node_list(std::span<std::byte> const Data, std::size_t const Offset, std::size_t const Count, std::uint32_t const At) {
+// Count indices from Offset of the data, each given to Visit, which may change it
+template <typename Visit_> void visit_index_list(std::span<std::byte> const Data, std::size_t const Offset, std::size_t const Count, Visit_ const &Visit) {
 	for (std::size_t idx = 0; idx < Count; ++idx) {
 		auto const offset{Offset + idx * sizeof(std::uint32_t)};
-		std::uint32_t node{0};
-		if (false == read_at(Data, offset, node))
+		std::uint32_t index{0};
+		if (false == read_at(Data, offset, index))
 			return;
-		shift_node(node, At);
-		write_at(Data, offset, node);
+		Visit(index);
+		write_at(Data, offset, index);
 	}
 }
 
-void shift_properties(std::span<std::byte> const Data, std::uint32_t const At) {
+template <typename Visit_> void visit_properties(std::span<std::byte> const Data, Visit_ const &Visit) {
 	std::uint32_t count{0};
 	if (false == read_at(Data, 0, count))
 		return;
@@ -357,26 +372,26 @@ void shift_properties(std::span<std::byte> const Data, std::uint32_t const At) {
 			return;
 		if (property.type != payload::value_type::node)
 			continue;
-		shift_node(property.value[0], At);
+		Visit(property.value[0]);
 		write_at(Data, offset, property);
 	}
 }
 
-void shift_spring(std::span<std::byte> const Data, std::uint32_t const At) {
+template <typename Visit_> void visit_spring(std::span<std::byte> const Data, Visit_ const &Visit) {
 	payload::spring spring;
 	if (false == read_at(Data, 0, spring))
 		return;
-	shift_node(spring.anchor_a, At);
-	shift_node(spring.anchor_b, At);
+	Visit(spring.anchor_a);
+	Visit(spring.anchor_b);
 	write_at(Data, 0, spring);
 }
 
-void shift_chain(std::span<std::byte> const Data, std::uint32_t const At) {
+template <typename Visit_> void visit_chain(std::span<std::byte> const Data, Visit_ const &Visit) {
 	if (payload::chain chain; read_at(Data, 0, chain))
-		shift_node_list(Data, sizeof(chain), chain.joint_count, At);
+		visit_index_list(Data, sizeof(chain), chain.joint_count, Visit);
 }
 
-void shift_variants(std::span<std::byte> const Data, std::uint32_t const At) {
+template <typename Visit_> void visit_variants(std::span<std::byte> const Data, Visit_ const &Visit) {
 	payload::variants variants;
 	if (false == read_at(Data, 0, variants))
 		return;
@@ -385,26 +400,74 @@ void shift_variants(std::span<std::byte> const Data, std::uint32_t const At) {
 		if (payload::variant_state state; read_at(Data, sizeof(variants) + idx * sizeof(state), state))
 			listsize = std::max<std::size_t>(listsize, std::size_t{state.node_first} + state.node_count);
 	}
-	shift_node_list(Data, sizeof(variants) + variants.state_count * sizeof(payload::variant_state), listsize, At);
+	visit_index_list(Data, sizeof(variants) + variants.state_count * sizeof(payload::variant_state), listsize, Visit);
 }
 
-void shift_light_slot(std::span<std::byte> const Data, std::uint32_t const At) {
+template <typename Visit_> void visit_light_slot(std::span<std::byte> const Data, Visit_ const &Visit) {
 	if (payload::light_slot slot; read_at(Data, 0, slot))
-		shift_node_list(Data, sizeof(slot), std::size_t{slot.on_count} + slot.off_count, At);
+		visit_index_list(Data, sizeof(slot), std::size_t{slot.on_count} + slot.off_count, Visit);
 }
 
-// the nodes in the data of the component
-void shift_payload(model &Model, component_record const &Record, std::uint32_t const At) {
+// the data of the component, none when it runs past the data of the model
+std::span<std::byte> payload_of(model &Model, component_record const &Record) {
 	if (std::size_t{Record.data_offset} + Record.data_size > Model.component_data.size())
-		return;
-	std::span<std::byte> const data{Model.component_data.data() + Record.data_offset, Record.data_size};
+		return {};
+	return {Model.component_data.data() + Record.data_offset, Record.data_size};
+}
+
+// the nodes in the data of the component, each given to Visit, which may change it
+template <typename Visit_> void visit_payload_nodes(model &Model, component_record const &Record, Visit_ const &Visit) {
+	auto const data{payload_of(Model, Record)};
 	switch (Record.type) {
-		case component::properties: shift_properties(data, At); break;
-		case component::spring: shift_spring(data, At); break;
-		case component::chain: shift_chain(data, At); break;
-		case component::variants: shift_variants(data, At); break;
-		case component::light_slot: shift_light_slot(data, At); break;
+		case component::properties: visit_properties(data, Visit); break;
+		case component::spring: visit_spring(data, Visit); break;
+		case component::chain: visit_chain(data, Visit); break;
+		case component::variants: visit_variants(data, Visit); break;
+		case component::light_slot: visit_light_slot(data, Visit); break;
 		default: break;
+	}
+}
+
+// the components the data of the component points at, each given to Visit, which may change it: the targets of the bindings of a
+// channel other than clips, and the light sources of a light slot
+template <typename Visit_> void visit_payload_components(model &Model, component_record const &Record, Visit_ const &Visit) {
+	auto const data{payload_of(Model, Record)};
+	if (Record.type == component::light_slot) {
+		if (payload::light_slot slot; read_at(data, 0, slot))
+			visit_index_list(data, sizeof(slot) + (std::size_t{slot.on_count} + slot.off_count) * sizeof(std::uint32_t), slot.light_count, Visit);
+		return;
+	}
+	payload::channel channel;
+	if ((Record.type != component::channel) || (false == read_at(data, 0, channel)))
+		return;
+	for (std::uint16_t idx = 0; idx < channel.binding_count; ++idx) {
+		auto const offset{sizeof(channel) + idx * sizeof(payload::channel_binding)};
+		payload::channel_binding binding;
+		if (false == read_at(data, offset, binding))
+			return;
+		if (binding.kind == payload::binding_kind::clip)
+			continue;
+		Visit(binding.target);
+		write_at(data, offset, binding);
+	}
+}
+
+// each place but the tree itself where the model points at a node, given to Visit, which may change it: the transforms, the
+// primitives, the joints of the skins, the tracks of the clips, the targets of the components and the nodes in their data. the
+// roots of the skins are signed, the callers see to them
+template <typename Visit_> void visit_node_references(model &Model, Visit_ const &Visit) {
+	for (auto &transform : Model.transforms)
+		Visit(transform.node);
+	for (auto &primitive : Model.primitives)
+		Visit(primitive.node);
+	for (auto &joint : Model.skin_joints)
+		Visit(joint.node);
+	for (auto &track : Model.clip_tracks)
+		Visit(track.node);
+	for (auto &record : Model.components) {
+		if (record.kind == target_kind::node)
+			Visit(record.target);
+		visit_payload_nodes(Model, record, Visit);
 	}
 }
 
@@ -422,28 +485,77 @@ void shift_subtrees(model &Model, std::int32_t const Parent, std::uint32_t const
 	}
 }
 
+// something other than its own components points at the node: the geometry, a transform, a skin, a clip, the data of a component
+bool node_referenced(model &Model, std::uint32_t const Node) {
+	auto found{false};
+	auto const check = [Node, &found](std::uint32_t const &Index) { found |= (Index == Node); };
+	for (auto const &transform : Model.transforms)
+		check(transform.node);
+	for (auto const &primitive : Model.primitives)
+		check(primitive.node);
+	for (auto const &joint : Model.skin_joints)
+		check(joint.node);
+	for (auto const &track : Model.clip_tracks)
+		check(track.node);
+	for (auto const &record : Model.components)
+		visit_payload_nodes(Model, record, check);
+	found |= std::ranges::any_of(Model.skins, [Node](skin_record const &Skin) { return Skin.root == static_cast<std::int32_t>(Node); });
+	return found;
+}
+
+// the data of another component points at the component: a binding of a channel, the light sources of a light slot
+bool component_referenced(model &Model, std::uint32_t const Component) {
+	auto found{false};
+	auto const check = [Component, &found](std::uint32_t const &Index) { found |= (Index == Component); };
+	for (auto const &record : Model.components)
+		visit_payload_components(Model, record, check);
+	return found;
+}
+
+// a range of components after the component taken out of the table
+void close_range(std::uint32_t &First, std::uint32_t &Count, std::uint32_t const Component) {
+	if (First > Component)
+		--First;
+	else if (std::size_t{Component} < std::size_t{First} + Count)
+		--Count;
+}
+
+// the component taken out of the table: the ranges of the nodes and the vertex groups and the references in the data of the others
+// close up. its data stays where it is, nothing points at it any more
+void erase_component(model &Model, std::uint32_t const Component) {
+	Model.components.erase(Model.components.begin() + Component);
+	for (auto &node : Model.nodes)
+		close_range(node.component_first, node.component_count, Component);
+	for (auto &group : Model.vertex_groups)
+		close_range(group.component_first, group.component_count, Component);
+	auto const close = [Component](std::uint32_t &Index) {
+		if ((Index != no_index) && (Index > Component))
+			--Index;
+	};
+	for (auto const &record : Model.components)
+		visit_payload_components(Model, record, close);
+}
+
+// the components aimed at the node
+std::vector<std::uint32_t> components_of(model const &Model, std::uint32_t const Node) {
+	std::vector<std::uint32_t> components;
+	for (std::uint32_t idx = 0; idx < Model.components.size(); ++idx) {
+		if ((Model.components[idx].kind == target_kind::node) && (Model.components[idx].target == Node))
+			components.push_back(idx);
+	}
+	return components;
+}
+
 } // namespace
 
 std::uint32_t insert_node(model &Model, std::int32_t const Parent, node_record Node) {
 	auto const valid_parent{Parent >= 0 && Parent < static_cast<std::int32_t>(Model.nodes.size())};
 	auto const at{valid_parent ? Model.nodes[Parent].subtree_end : static_cast<std::uint32_t>(Model.nodes.size())};
 	shift_subtrees(Model, valid_parent ? Parent : -1, at);
-	for (auto &transform : Model.transforms)
-		shift_node(transform.node, at);
-	for (auto &primitive : Model.primitives)
-		shift_node(primitive.node, at);
+	visit_node_references(Model, node_shift{at, false});
 	for (auto &skin : Model.skins) {
 		if (skin.root >= static_cast<std::int32_t>(at))
 			++skin.root;
-	}
-	for (auto &joint : Model.skin_joints)
-		shift_node(joint.node, at);
-	for (auto &track : Model.clip_tracks)
-		shift_node(track.node, at);
-	for (auto &record : Model.components) {
-		if (record.kind == target_kind::node)
-			shift_node(record.target, at);
-		shift_payload(Model, record, at);
 	}
 	Node.parent = valid_parent ? Parent : -1;
 	Node.subtree_end = at + 1;
@@ -453,6 +565,40 @@ std::uint32_t insert_node(model &Model, std::int32_t const Parent, node_record N
 	if (false == Model.bounds.empty())
 		compute_bounds(Model);
 	return at;
+}
+
+bool node_removable(model &Model, std::uint32_t const Node) {
+	if ((Node >= Model.nodes.size()) || (Model.nodes[Node].subtree_end != Node + 1) || (Model.nodes[Node].mesh >= 0) || node_referenced(Model, Node))
+		return false;
+	auto const components{components_of(Model, Node)};
+	return std::ranges::none_of(components, [&Model](std::uint32_t const Component) { return component_referenced(Model, Component); });
+}
+
+bool remove_node(model &Model, std::uint32_t const Node) {
+	if (false == node_removable(Model, Node))
+		return false;
+	// its components first, the last of them first so the indices of the others hold
+	auto const components{components_of(Model, Node)};
+	for (auto component{components.rbegin()}; component != components.rend(); ++component)
+		erase_component(Model, *component);
+	visit_node_references(Model, node_shift{Node, true});
+	for (auto &skin : Model.skins) {
+		if (skin.root > static_cast<std::int32_t>(Node))
+			--skin.root;
+	}
+	// the subtrees which held it, and those after it, end one place sooner
+	for (auto &node : Model.nodes) {
+		if (node.subtree_end > Node)
+			--node.subtree_end;
+		if (node.parent > static_cast<std::int32_t>(Node))
+			--node.parent;
+	}
+	Model.nodes.erase(Model.nodes.begin() + Node);
+	if (false == Model.name_index.empty())
+		build_name_index(Model);
+	if (false == Model.bounds.empty())
+		compute_bounds(Model);
+	return true;
 }
 
 std::uint32_t add_component(model &Model, std::uint32_t const Type, target_kind const Kind, std::uint32_t const Target, std::span<std::byte const> const Data) {
