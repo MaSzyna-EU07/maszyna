@@ -29,7 +29,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46geometrybank.h"
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
-#include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 #include <imgui/imgui_impl_opengl3.h>
 
@@ -1682,16 +1681,16 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 				// vehicle (V is along the front of the vehicle)
 				glm::dvec3 air{glm::dvec3{simulation::Environment.wind()} * 0.5};
 				if (TDynamicObject const *owner = Global.pCamera.m_owner)
-					air -= owner->VectorFront() * owner->physics->V;
+					air -= owner->VectorFront() * owner->Speed();
 				scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
 			}
-			if (TDynamicObject const *owner = Global.pCamera.m_owner; owner && !!owner->physics->CabActive)
+			if (TDynamicObject const *owner = Global.pCamera.m_owner; owner && !!owner->ActiveCab())
 			{
 				for (int i = 0; i < 4; ++i)
 				{
 					if (i < owner->dWiperPos.size())
 					{
-						int index = owner->physics->CabActive > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
+						int index = owner->ActiveCab() > 0 ? i : static_cast<int>(owner->dWiperPos.size() - 1) - i;
 						scene_ubs.wiper_pos[i] = owner->dWiperPos[index];
 						if (owner->dWiperPos[index] > 0. && owner->wiperDirection[index])
 						{
@@ -6761,7 +6760,7 @@ void opengl46_renderer::Render_lamp_shadow(std::size_t const Slot, bool const Ve
 
 void opengl46_renderer::Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview)
 {
-	auto const &ownerdimensions{Light.owner->physics->Dim};
+	auto const &ownerdimensions{Light.owner->Dimensions()};
 	auto const up{static_cast<glm::dvec3>(Light.owner->VectorUp())};
 	auto const size{static_cast<float>(std::max(ownerdimensions.W, ownerdimensions.H) * 1.0)}; // ensure square ratio
 	auto const cone{5.f};

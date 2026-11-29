@@ -902,6 +902,23 @@ public:
     double GetVelocity() const;
     double GetLength() const;
     double GetWidth() const;
+    // what the renderer reads of the physics of the vehicle (vehicle/dynamic/lights.cpp), so that it doesn't reach into it
+    TDimension const &Dimensions() const;
+    double Speed() const; // along the vehicle, signed [m/s]
+    int ActiveCab() const; // the cab the vehicle is driven from: 1 the front one, -1 the rear one, 0 none
+    float CompartmentLightIntensity() const;
+    double CouplerAdapterHeight( VehicleEnd End ) const;
+    double CouplerAdapterLength( VehicleEnd End ) const;
+    // the shares of the launch velocity and of the opacity of the smoke of the engine's exhaust, from the engine
+    void ExhaustScales( float &Velocity, float &Opacity ) const;
+    // the low voltage circuits have their power, for the lights
+    bool LowVoltagePowered() const;
+    // the lights switched on at an end, as the bits of light::
+    int LightsSwitchedOn( VehicleEnd End ) const;
+    // the factor of the intensity of the headlights by the dimming and the high beam switches (DimHeadlights, HighBeamLights)
+    double HeadlightsMultiplier() const;
+    // the colour of the headlights, 0..1
+    glm::vec3 HeadlightsColor() const;
     double radius() const;
     // calculates distance between event-starting axle and front of the vehicle
     double tracing_offset() const;

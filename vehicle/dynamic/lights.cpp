@@ -250,3 +250,64 @@ bool TDynamicObject::has_signal_on( VehicleEnd const Side, int const Pattern ) c
 */
     return physics->iLights[Side] == (Pattern & iInventory[Side]);
 }
+
+TDimension const &TDynamicObject::Dimensions() const {
+    return physics->Dim;
+}
+
+double TDynamicObject::Speed() const {
+    return physics->V;
+}
+
+int TDynamicObject::ActiveCab() const {
+    return physics->CabActive;
+}
+
+float TDynamicObject::CompartmentLightIntensity() const {
+    return physics->CompartmentLights.intensity;
+}
+
+double TDynamicObject::CouplerAdapterHeight( VehicleEnd const End ) const {
+    return physics->Couplers[ End ].adapter_height;
+}
+
+double TDynamicObject::CouplerAdapterLength( VehicleEnd const End ) const {
+    return physics->Couplers[ End ].adapter_length;
+}
+
+void TDynamicObject::ExhaustScales( float &Velocity, float &Opacity ) const {
+    Opacity = static_cast<float>(physics->diesel.fill);
+    if (physics->EngineType == TEngineType::DieselElectric)
+    {
+        if (physics->diesel.spinningUp == true)
+        {
+            Velocity = static_cast<float>(0.38*(((physics->enrot)/2)*0.5));
+        }
+        else
+        {
+            Velocity = static_cast<float>((((physics->enrot)/60)*0.6) * (physics->EnginePower *0.03));
+        }
+    }
+}
+
+bool TDynamicObject::LowVoltagePowered() const {
+    return ( true == physics->lowVoltage.Is24vAvailable() ) || ( true == physics->lowVoltage.Is110vAvailable() );
+}
+
+int TDynamicObject::LightsSwitchedOn( VehicleEnd const End ) const {
+    return physics->iLights[ End ];
+}
+
+double TDynamicObject::HeadlightsMultiplier() const {
+    if( DimHeadlights && !HighBeamLights ) { return physics->dimMultiplier; } // tylko przyciemnione
+    if( !DimHeadlights && !HighBeamLights ) { return physics->normMultiplier; } // normalne
+    if( DimHeadlights && HighBeamLights ) { return physics->highDimMultiplier; } // przyciemnione dlugie
+    return physics->highMultiplier; // dlugie zwykle
+}
+
+glm::vec3 TDynamicObject::HeadlightsColor() const {
+    return {
+        static_cast<float>(physics->refR) / 255.0f,
+        static_cast<float>(physics->refG) / 255.0f,
+        static_cast<float>(physics->refB) / 255.0f };
+}
