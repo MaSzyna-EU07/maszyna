@@ -5,7 +5,7 @@
 #include "utilities/parser.h"
 
 // the poses of the animated door wings (eu07/maszyna#512): a wing of the main model and its namesake in the low
-// poly interior get the same pose, worked out once from the door position of the mover
+// poly interior get the same pose, worked out once from the door position of the physics
 
 TEST_CASE("door wings: only the door animations move wings") {
 	CHECK(door_wings::is_wing(0x010)); // TAnim::TypeSet for the doors
@@ -79,7 +79,7 @@ TEST_CASE("door wings: the kinds of animation are named as DoorOpenMethod of the
 	// in any letter case
 	CHECK(door_wings::type_from_name("plug") == door_wings::plug_type);
 	CHECK(door_wings::type_from_name("SHIFT") == door_wings::shift_type);
-	// the same numbers as TMoverParameters::door_data::type
+	// the same numbers as physics::door_data::type
 	CHECK(door_wings::shift_type == 1);
 	CHECK(door_wings::rotate_type == 2);
 	CHECK(door_wings::fold_type == 3);
