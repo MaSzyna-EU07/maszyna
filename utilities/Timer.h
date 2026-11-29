@@ -91,7 +91,7 @@ private:
     float m_accumulator { 0.f };
 };
 
-// what resets TMoverParameters::LastSwitchingTime, which keeps the physics of a vehicle on for 5 s: counted over a second,
+// what resets physics::Vehicle::LastSwitchingTime, which keeps the physics of a vehicle on for 5 s: counted over a second,
 // with the vehicle which did it most often, for the debug panel
 class switching_counter {
 
@@ -101,7 +101,7 @@ public:
         compressor_off,
         mains,
         diesel,
-        // switch_physics( true ) of a vehicle whose physics was off, by TMoverParameters::wake_cause, in its order
+        // switch_physics( true ) of a vehicle whose physics was off, by physics::Vehicle::wake_cause, in its order
         wake,
         wake_mainpipe,
         wake_scndpipe,
@@ -216,12 +216,12 @@ struct subsystem_stopwatches {
         unsigned int largestgroup { 0 };
         unsigned int maingroups { 0 };
         // rail vehicles standing still (below 0.01 km/h) with the physics on, and what keeps it on by the test of
-        // TMoverParameters::ComputeTotalForce(); a vehicle can have several of these
+        // physics::Vehicle::ComputeTotalForce(); a vehicle can have several of these
         struct awake_reasons {
             unsigned int vehicles { 0 };
             unsigned int cab { 0 }; // CabActive
             unsigned int speed { 0 }; // Vel above 0.0001 km/h
-            unsigned int acceleration { 0 }; // AccS above 0.0001 m/s2, and not held by the brakes (TMoverParameters::accelerating())
+            unsigned int acceleration { 0 }; // AccS above 0.0001 m/s2, and not held by the brakes (physics::Vehicle::accelerating())
             unsigned int switching { 0 }; // LastSwitchingTime below 5 s
             unsigned int multipleunit { 0 }; // EZT, DMU
             unsigned int neighbour { 0 }; // a neighbour moving or accelerating
