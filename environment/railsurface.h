@@ -10,14 +10,14 @@ http://mozilla.org/MPL/2.0/.
 // what the weather lays on the heads of the rails and on the surfaces in the open: the water of the rain and the dew, the dirt of a
 // dry spell the first water turns into a paste, the ice (freezing rain, the water freezing on them, the frost) and the leaves of the
 // autumn. the simulation keeps it (world_weather::rails()) from the same weather the snow cover goes by (snow_weather), the physics
-// takes the adhesion of the rails from it (McZapkie/weatherphysics.h) and the shaders the look of the wet and iced surfaces
+// takes the adhesion of the rails from it (physics/weatherphysics.h) and the shaders the look of the wet and iced surfaces
 // (gl::weather_ubs::surface_state). a tunnel keeps its rails dry and clean; the wheels going over a rail take a part of it off
 // (TTrack::since_wheels())
 
 #pragma once
 
 #include "environment/snowcover.h"
-#include "McZapkie/weatherphysics.h"
+#include "physics/weatherphysics.h"
 
 class rail_surface
 {

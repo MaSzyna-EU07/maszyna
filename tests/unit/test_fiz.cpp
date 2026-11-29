@@ -23,7 +23,7 @@ TEST_CASE("fiz: every real vehicle loads and keeps its parameters") {
 		test::reseed_random();
 		vehicle real{definition::fiz(path)};
 		test::trace trace{"fiz/" + path, test::channels::parameters(), 1};
-		trace.sample(0.0, real.mover());
+		trace.sample(0.0, real.physics());
 		// what every vehicle has, the rest of its parameters are in the golden trace
 		CHECK(real->Mass > 0.0);
 		CHECK(real->TotalMass >= real->Mass);
@@ -40,7 +40,7 @@ TEST_CASE("fiz: changes made by a test reach the vehicle") {
 	CHECK(vehicle{eu07}->Mass == doctest::Approx(80000.0));
 	CHECK(vehicle{definition{eu07}.set("Param", "M", 90000)}->Mass == doctest::Approx(90000.0));
 	// a key the file doesn't have is added to its section
-	CHECK(vehicle{definition{eu07}.set("Brake", "MaxBP", 3.5)}->MaxBrakePress[3] == doctest::Approx(3.5));
+	CHECK(vehicle{definition{eu07}.set("Brake", "MaxBP", 3.5)}->brakes.maxCylinderPressure[3] == doctest::Approx(3.5));
 	// removing a key brings its default back
 	CHECK(vehicle{definition{eu07}.remove("Param", "Vmax")}->Vmax != doctest::Approx(125.0));
 }

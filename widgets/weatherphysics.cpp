@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "vehicle/DynObj.h"
+#include "physics/vehicle.h"
 #include "vehicle/Train.h"
 
 ui::weatherphysics_panel::weatherphysics_panel() : ui_panel(STR_C("Weather physics"), false)
@@ -93,7 +94,7 @@ void ui::weatherphysics_panel::render_vehicle()
 		ImGui::TextDisabled("%s", STR_C("no vehicle driven"));
 		return;
 	}
-	auto const &mover{*vehicle->MoverParameters};
+	auto const &mover{*vehicle->physics};
 	auto const &weather{mover.RunningWeather};
 	auto const dry{mover.RunningTrack.friction_dry};
 	ImGui::Text("%s", vehicle->name().c_str());
@@ -102,8 +103,8 @@ void ui::weatherphysics_panel::render_vehicle()
 	ImGui::Text(STR_C("Rain %.2f, snow around the running gear %.2f, %.1f deg C"), weather.rain, weather.snow, weather.temperature);
 	ImGui::Text(STR_C("Wind %.1f m/s from the front, %.1f m/s across, air %.0f%%"), -weather.wind_along, weather.wind_across, weather.air_density * 100.0);
 	ImGui::Text(STR_C("Drag of the weather: %.2f kN"), mover.WeatherDragForce() * 0.001);
-	if (mover.Hamulec != nullptr)
-		ImGui::Text(STR_C("Brakes: water %.2f, ice %.2f, friction %.0f%%"), mover.BrakeWeather.water, mover.BrakeWeather.ice, mover.Hamulec->weather_factor() * 100.0);
+	if (mover.brakes.distributor != nullptr)
+		ImGui::Text(STR_C("Brakes: water %.2f, ice %.2f, friction %.0f%%"), mover.BrakeWeather.water, mover.BrakeWeather.ice, mover.brakes.distributor->weather_factor() * 100.0);
 	ImGui::Text(STR_C("Breaks of the contact of the pantographs: %d"), vehicle->contact_breaks);
 	if (vehicle->pants != nullptr)
 		for (int index = 0; index < vehicle->iAnimType[ANIM_PANTS]; ++index)

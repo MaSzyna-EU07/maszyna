@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <vector>
+#include "physics/vehicletypes.h"
 
 #include "vehicle/cameraviews.h"
 
@@ -51,7 +52,7 @@ private:
 	// the Index coupling of the Train, 0 its front end, Train.size() its rear end
 	static coupling_place coupling_at(std::vector<TDynamicObject *> const &Train, int Index);
 	// the distance to a vehicle not coupled beyond the End of the Vehicle, negative for none
-	static double gap_beyond(TDynamicObject const *Vehicle, int End);
+	static double gap_beyond(TDynamicObject const *Vehicle, VehicleEnd End);
 	// keeps up the way the train goes and works out where its ends are, for the trackside view
 	cameraviews::train_motion motion_of(std::vector<TDynamicObject *> const &Train, TDynamicObject const *Driven);
 

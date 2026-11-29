@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/light.h"
 #include "utilities/utilities.h"
 #include "utilities/motiontelemetry.h"
-#include "McZapkie/weatherphysics.h"
+#include "physics/weatherphysics.h"
 #include <map>
 #include <optional>
 
@@ -148,9 +148,9 @@ struct global_settings {
     std::string Weather{ "cloudy:" }; // current weather
     std::string Period{}; // time of the day, based on sun position
     bool FullPhysics{ true }; // full calculations performed for each simulation step
-    bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see TMoverParameters::accelerating()
+    bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see physics::Vehicle::accelerating()
     bool physics_snow{ false }; // physics.snow: the snow lying on the tracks holds the vehicles back (TTrack::snow_at()); off (the default) as before
-    weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (McZapkie/weatherphysics.h)
+    weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
@@ -378,14 +378,14 @@ struct global_settings {
 	// buckles the scenery enters and its trackbuckle events; automatic, also by the temperature of the rails at the weak places
 	enum class track_buckling_mode { off, scenery, automatic };
 	track_buckling_mode track_buckling = track_buckling_mode::scenery;
-	// the physical model of the couplings (McZapkie/couplerphysics.h): progressive buffers and draw gear with hysteresis,
-	// the play of the coupling, its yield and breaking; the legacy model of TMoverParameters::CouplerForce() without it.
+	// the physical model of the couplings (physics/couplerphysics.h): progressive buffers and draw gear with hysteresis,
+	// the play of the coupling, its yield and breaking; the legacy model of physics::Vehicle::CouplerForce() without it.
 	// it covers the player's train and the trains it closes in on (vehicle_table::update_coupler_physics()), or every
 	// train with coupler_physics_all
 	bool coupler_physics = false;
 	bool coupler_physics_all = false;
 	// a vehicle too fast in a curve (physics.derailment in eu07.ini): new, it overturns or its flange climbs the rail
-	// by the criteria of McZapkie/derailment.h held over 2 m, and slides on with the friction of the ballast; old, the
+	// by the criteria of physics/derailment.h held over 2 m, and slides on with the friction of the ballast; old, the
 	// legacy draw of the lateral acceleration against the gauge to the height of the vehicle in every step, which stops
 	// it; off, it stays on the rails at any speed; monitor, the legacy draw decides and the log tells where the criteria
 	// would derail a vehicle (derailment monitor:, once for a vehicle on a track), for the run of a scenery as it was.
@@ -394,7 +394,7 @@ struct global_settings {
 	enum class derailment_model { off, old, physical, monitor };
 	derailment_model derailment = derailment_model::monitor;
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
-	// may ride up onto the other one or be pushed off the track (McZapkie/collision.h); old, the legacy rule of the safe
+	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe
 	// closing speed weighed by the masses; monitor, the legacy rule decides and the log tells what the crush would be
 	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
 	enum class collision_model { old, physical, monitor };

@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "simulation/simulation.h"
 #include "rendering/geometrybank.h"
+#include "physics/vehicle.h"
 
 namespace
 {
@@ -406,7 +407,7 @@ void gfx::local_lights::gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const
 		{
 			auto const &name{section.compartment->pName};
 			cabsection &= (name.size() >= 4) && name.starts_with("cab");
-			auto const level{section.light_level * (cabsection ? 1.f : Vehicle->MoverParameters->CompartmentLights.intensity)};
+			auto const level{section.light_level * (cabsection ? 1.f : Vehicle->physics->CompartmentLights.intensity)};
 			if ((level <= 0.f) || (Global.fLuminance > section.compartment->fLight) || (section.compartment->iVisible == 0))
 			{
 				continue;

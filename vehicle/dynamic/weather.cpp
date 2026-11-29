@@ -1,0 +1,162 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the weather a vehicle runs in: the snow lying on the track before it, the rails as the weather left them, what falls on it, the
+// wind, and the ice on the wires breaking the contact of its pantographs (physics.snow, physics.weather.*)
+
+#include "stdafx.h"
+#include "vehicle/DynObj.h"
+#include "physics/vehicle.h"
+#include "simulation/simulation.h"
+#include "simulation/simulationenvironment.h"
+#include "utilities/Globals.h"
+#include "world/Track.h"
+#include "world/Traction.h"
+#include "environment/psychrometry.h"
+#include "environment/snowcover.h"
+#include "utilities/utilities.h"
+
+#include <algorithm>
+#include <cmath>
+
+void TDynamicObject::snow_on_track( TTrackParam &Track ) {
+
+    Track.snow = 0.0;
+    Track.snow_density = 0.0;
+    if( false == Global.physics_snow ) { return; }
+    auto const moving { std::abs( physics->V ) > 0.05 };
+    for( auto *axle : { &Axle0, &Axle1 } ) {
+        auto *track { axle->GetTrack() };
+        // the tracks of the trains; the roads keep their snow as they are
+        if( ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
+        Track.snow = std::max( Track.snow, track->snow_at( axle->GetTranslation() ) );
+        if( moving ) {
+            track->snow_cleared( axle->GetTranslation() );
+        }
+    }
+    if( Track.snow > 0.0 ) {
+        Track.snow_density = simulation::Environment.weather().snow().density();
+    }
+}
+
+
+void TDynamicObject::rails_on_track( TTrackParam &Track ) {
+
+    Track.friction_dry = MyTrack->Friction() * Global.fFriction;
+    auto const &settings { Global.physics_weather };
+    if( ( false == settings.enabled ) || ( false == settings.adhesion ) || ( ( MyTrack->iCategoryFlag & 1 ) == 0 ) ) {
+        // as before: the weather name takes a share off, the roads always so
+        Track.friction = Track.friction_dry * Global.FrictionWeatherFactor;
+        return;
+    }
+    auto const &rails { simulation::Environment.weather().rails().state() };
+    auto factor { 1.0 };
+    for( auto *axle : { &Axle0, &Axle1 } ) {
+        auto const *track { axle->GetTrack() };
+        if( ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
+        auto const distance { axle->GetTranslation() };
+        // a tunnel keeps its rails dry and clean
+        auto const open { track->eEnvironment != e_tunnel };
+        auto const snow { open ? track->snow_at( distance ) : 0.0 };
+        // the worse of the two: the leading axle, on the rail no wheels went over lately
+        factor = std::min(
+            factor,
+            weather_physics::adhesion_factor( settings, open ? rails : weather_physics::railhead{}, snow, track->since_wheels( distance ) ) );
+    }
+    Track.friction = Track.friction_dry * factor;
+    if( std::abs( physics->V ) > 0.05 ) {
+        for( auto *axle : { &Axle0, &Axle1 } ) {
+            if( auto *track { axle->GetTrack() }; ( track != nullptr ) && ( ( track->iCategoryFlag & 1 ) != 0 ) ) {
+                track->wheels_passed( axle->GetTranslation() );
+            }
+        }
+    }
+}
+
+void TDynamicObject::weather_on_vehicle( TTrackParam const &Track ) {
+
+    auto &weather { physics->RunningWeather };
+    weather = TWeatherParam{};
+    weather.temperature = Global.AirTemperature;
+    weather.air_density = weather_physics::air_density( weather.temperature );
+    if( false == Global.physics_weather.enabled ) { return; }
+    // in a tunnel no rain, no snow and no wind
+    if( MyTrack->eEnvironment == e_tunnel ) { return; }
+    // what falls, as the renderers draw it and the snow cover and the rails take it (world_weather::surface_weather())
+    auto const &environment { simulation::Environment.weather() };
+    auto const intensity { static_cast<double>( std::clamp( Global.Overcast - 1.f, 0.f, 1.f ) ) };
+    auto const snowing { psychrometry::is_snow( environment.falling() ) };
+    weather.rain = ( snowing ? 0.0 : intensity );
+    // the snow around the running gear: falling, blown along the ground, thrown up from the track
+    auto const lying { std::clamp( Track.snow / 0.05, 0.0, 1.0 ) };
+    weather.snow = std::max( { ( snowing ? intensity : 0.0 ), static_cast<double>( environment.snow().blowing() ), lying } );
+    // the wind of the simulation, the one the rain on the windscreens and the particles drift with
+    auto const wind { simulation::Environment.wind() };
+    auto const front3 { VectorFront() };
+    glm::dvec2 front { front3.x, front3.z };
+    auto const length { glm::length( front ) };
+    if( length > 1e-3 ) {
+        front /= length;
+        glm::dvec2 const air { wind.x, wind.z };
+        weather.wind_along = glm::dot( air, front );
+        weather.wind_across = std::abs( air.x * front.y - air.y * front.x );
+    }
+}
+
+bool TDynamicObject::wire_ice_break( TAnimPant &Pantograph, int const Index, int const Activepantographs, double const Current, double const Deltatime ) {
+
+    auto const &settings { Global.physics_weather };
+    if( ( false == settings.enabled ) || ( false == settings.pantographs )
+     || ( Pantograph.hvPowerWire == nullptr ) || ( MyTrack->eEnvironment == e_tunnel ) ) {
+        Pantograph.contact_break = 0.0;
+        Pantograph.arc = 0.f;
+        return false;
+    }
+    if( Pantograph.contact_break > 0.0 ) {
+        Pantograph.contact_break -= Deltatime;
+        if( Pantograph.contact_break <= 0.0 ) {
+            Pantograph.arc = 0.f;
+        }
+        else if( Pantograph.arc > 0.f ) {
+            // the arc goes with the pantograph
+            Pantograph.arc_position = pantograph_head( Pantograph );
+        }
+        return true;
+    }
+    auto const &snow { simulation::Environment.weather().snow() };
+    using kind = snow_cover::ice_kind;
+    auto const ice {
+        weather_physics::contact_ice(
+            settings, snow.wire_ice( kind::glaze ), snow.wire_ice( kind::rime_hard ), snow.wire_ice( kind::rime_soft ), snow.wire_ice( kind::wet_snow ) ) };
+    // the first pantograph on the wire in the direction of the travel scrapes the ice off for the ones behind it
+    auto const leading { ( Activepantographs < 2 ) || ( Pantograph.vPos.x * physics->V >= 0.0 ) };
+    auto const rate { weather_physics::break_rate( settings, ice, snow.plaster(), physics->V, leading ) };
+    if( ( rate <= 0.0 ) || ( Random() >= rate * Deltatime ) ) { return false; }
+    Pantograph.contact_break = weather_physics::break_length( settings, ice, Random() );
+    Pantograph.contact_broken = true;
+    ++contact_breaks;
+    // a break under a current strikes an arc
+    Pantograph.arc = ( settings.arcs ? static_cast<float>( weather_physics::arc_strength( Current ) ) : 0.f );
+    if( Pantograph.arc > 0.f ) {
+        Pantograph.arc_position = pantograph_head( Pantograph );
+        if( Index < static_cast<int>( m_pantographsounds.size() ) ) {
+            auto &sound { m_pantographsounds[ Index ].arc };
+            if( false == sound.empty() ) {
+                sound.gain( 0.4f + 0.6f * Pantograph.arc );
+                sound.play();
+            }
+        }
+    }
+    return true;
+}
+
+glm::dvec3 TDynamicObject::pantograph_head( TAnimPant const &Pantograph ) const {
+    // where the strip meets the wire: the base of the pantograph and the height of the wire over it (vehicle_table::update_traction())
+    return GetPosition() + VectorLeft() * Pantograph.vPos.z + VectorUp() * ( Pantograph.vPos.y + Pantograph.PantTraction ) + VectorFront() * Pantograph.vPos.x;
+}

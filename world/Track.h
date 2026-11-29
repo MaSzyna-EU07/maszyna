@@ -419,7 +419,7 @@ public:
     // a vehicle goes over the place at Distance: it pushes the snow lying there away
     void snow_cleared( double const Distance );
     // the wheels of a vehicle go over the place at Distance: they take off a part of what lies on the heads of the rails
-    // (McZapkie/weatherphysics.h)
+    // (physics/weatherphysics.h)
     void wheels_passed( double const Distance );
     // seconds since wheels last went over the place at Distance, negative when none did since the start
     double since_wheels( double const Distance ) const;

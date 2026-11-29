@@ -1,15 +1,15 @@
 #include "stdafx.h"
 #include "doctest.h"
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 
 #include <memory>
 
-// the snow lying on the track holding a vehicle back (TMoverParameters::SnowForce(), physics.snow)
+// the snow lying on the track holding a vehicle back (physics::Vehicle::SnowForce(), physics.snow)
 
 namespace {
 
-std::unique_ptr<TMoverParameters> mover(double const Snow, double const Density, double const Speed) {
-	auto result{std::make_unique<TMoverParameters>(0.0, "test", "test", 1)};
+std::unique_ptr<physics::Vehicle> mover(double const Snow, double const Density, double const Speed) {
+	auto result{std::make_unique<physics::Vehicle>(0.0, "test", "test", 1)};
 	result->RunningTrack.snow = Snow;
 	result->RunningTrack.snow_density = Density;
 	result->V = Speed;

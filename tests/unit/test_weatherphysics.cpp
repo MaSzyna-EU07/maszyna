@@ -3,8 +3,8 @@
 #include "environment/railsurface.h"
 #include "environment/psychrometry.h"
 #include "environment/liveweather.h"
-#include "McZapkie/MOVER.h"
-#include "McZapkie/weatherphysics.h"
+#include "physics/vehicle.h"
+#include "physics/weatherphysics.h"
 #include "rendering/common/arcflicker.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <memory>
 
-// the weather in the physics of the vehicles (McZapkie/weatherphysics.h, environment/railsurface.h, physics.weather)
+// the weather in the physics of the vehicles (physics/weatherphysics.h, environment/railsurface.h, physics.weather)
 
 namespace {
 
@@ -174,7 +174,7 @@ TEST_CASE("weather physics: the drag of the calm air at 15 degrees is the one of
 
 TEST_CASE("weather physics: the vehicle gets no force of the weather in calm air at 15 degrees") {
 	weather_physics_setting const on{true};
-	auto vehicle{std::make_unique<TMoverParameters>(0.0, "test", "test", 1)};
+	auto vehicle{std::make_unique<physics::Vehicle>(0.0, "test", "test", 1)};
 	vehicle->DragConst = 3.0;
 	vehicle->V = 20.0;
 	CHECK(vehicle->WeatherDragForce() == 0.0);
@@ -338,7 +338,7 @@ braking braked_in(TWeatherParam const &Weather) {
 	wagon.hold_brake_pipe(5.0);
 	wagon.run(30.0);
 	braking result;
-	result.brake_factor = wagon->Hamulec->weather_factor();
+	result.brake_factor = wagon->brakes.distributor->weather_factor();
 	result.brakes = wagon->BrakeWeather;
 	wagon.hold_brake_pipe(3.5);
 	wagon.run(15.0);
@@ -377,7 +377,7 @@ TEST_CASE("weather physics: off (physics.weather 0), a vehicle brakes and coasts
 }
 
 TEST_CASE("weather physics: off (physics.weather 0), the sand on a slippery rail adds the share it always did") {
-	auto vehicle{std::make_unique<TMoverParameters>(0.0, "test", "test", 1)};
+	auto vehicle{std::make_unique<physics::Vehicle>(0.0, "test", "test", 1)};
 	vehicle->SandDose = true;
 	// a rail of leaves, of 0.15 when dry and clean
 	vehicle->RunningTrack.friction_dry = 0.15;

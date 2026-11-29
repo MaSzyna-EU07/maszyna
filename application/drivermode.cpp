@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "physics/vehicle.h"
 
 #include <algorithm>
 
@@ -681,7 +682,7 @@ void driver_mode::update_camera(double const Deltatime)
 				if (controlled && glm::length2(controlled->GetPosition() - Camera.Pos) < sq(1500)) // length2 is better than length for comparing because it does not require sqrt function
 				{
 					// gdy bliżej niż 1.5km
-					Camera.LookAt = controlled->GetPosition() + 0.4 * controlled->VectorUp() * controlled->MoverParameters->Dim.H;
+					Camera.LookAt = controlled->GetPosition() + 0.4 * controlled->VectorUp() * controlled->physics->Dim.H;
 				}
 				else
 				{
@@ -701,7 +702,7 @@ void driver_mode::update_camera(double const Deltatime)
 					if (d)
 						pDynamicNearest = d; // zmiana na nowy, jeśli coś znaleziony niepusty
 					if (pDynamicNearest)
-						Camera.LookAt = pDynamicNearest->GetPosition() + 0.4 * pDynamicNearest->VectorUp() * pDynamicNearest->MoverParameters->Dim.H;
+						Camera.LookAt = pDynamicNearest->GetPosition() + 0.4 * pDynamicNearest->VectorUp() * pDynamicNearest->physics->Dim.H;
 				}
 				Camera.RaLook(); // jednorazowe przestawienie kamery
 			}
@@ -786,7 +787,7 @@ void driver_mode::update_camera(double const Deltatime)
 	{
 		// jeśli jazda w kabinie, przeliczyć trzeba parametry kamery
 		/*
-		        auto tempangle = controlled->VectorFront() * ( controlled->MoverParameters->CabOccupied == -1 ? -1 : 1 );
+		        auto tempangle = controlled->VectorFront() * ( controlled->physics->CabOccupied == -1 ? -1 : 1 );
 		        double modelrotate = atan2( -tempangle.x, tempangle.z );
 		*/
 		if (false == FreeFlyModeFlag && true == Global.ctrlState && (m_input.keyboard.key(GLFW_KEY_LEFT) != GLFW_RELEASE || m_input.keyboard.key(GLFW_KEY_RIGHT) != GLFW_RELEASE))
@@ -1196,7 +1197,7 @@ void driver_mode::DistantView(bool const Near)
 		return;
 	}
 
-	auto const cab = vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied;
+	auto const cab = vehicle->physics->CabOccupied == 0 ? 1 : vehicle->physics->CabOccupied;
 	auto const left = vehicle->VectorLeft() * (double)cab;
 
 	if (true == Near)
@@ -1207,7 +1208,7 @@ void driver_mode::DistantView(bool const Near)
 	else
 	{
 
-		Camera.Pos = vehicle->GetPosition() + vehicle->VectorFront() * (double)vehicle->MoverParameters->CabOccupied * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z);
+		Camera.Pos = vehicle->GetPosition() + vehicle->VectorFront() * (double)vehicle->physics->CabOccupied * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z);
 	}
 
 	Camera.m_owner = nullptr;
@@ -1246,7 +1247,7 @@ void driver_mode::ExternalView()
 	case view::consistfront:
 	{
 		// bind camera with the vehicle
-		auto *owner{vehicle->Mechanik->Vehicle(end::front)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
 
 		Camera.m_owner = owner;
 
@@ -1260,12 +1261,12 @@ void driver_mode::ExternalView()
 		else
 		{
 			// default view setup
-			auto const offsetflip{(vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied) *
-			                      (vehicle->MoverParameters->DirActive == 0 ? 1 : vehicle->MoverParameters->DirActive)};
+			auto const offsetflip{(vehicle->physics->CabOccupied == 0 ? 1 : vehicle->physics->CabOccupied) *
+			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive)};
 
-			Camera.m_owneroffset = {1.5 * owner->MoverParameters->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->MoverParameters->Dim.H), -0.4 * owner->MoverParameters->Dim.L * offsetflip};
+			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), -0.4 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->MoverParameters->DirActive < 0 ? 180.0 : 0.0);
+			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		}
 		auto const shakeangles{owner->shake_angles()};
 		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
@@ -1276,7 +1277,7 @@ void driver_mode::ExternalView()
 	case view::consistrear:
 	{
 		// bind camera with the vehicle
-		auto *owner{vehicle->Mechanik->Vehicle(end::rear)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::rear)};
 
 		Camera.m_owner = owner;
 
@@ -1290,12 +1291,12 @@ void driver_mode::ExternalView()
 		else
 		{
 			// default view setup
-			auto const offsetflip{(vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied) *
-			                      (vehicle->MoverParameters->DirActive == 0 ? 1 : vehicle->MoverParameters->DirActive) * -1};
+			auto const offsetflip{(vehicle->physics->CabOccupied == 0 ? 1 : vehicle->physics->CabOccupied) *
+			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive) * -1};
 
-			Camera.m_owneroffset = {1.5 * owner->MoverParameters->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->MoverParameters->Dim.H), 0.2 * owner->MoverParameters->Dim.L * offsetflip};
+			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), 0.2 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->MoverParameters->DirActive < 0 ? 0.0 : 180.0);
+			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 0.0 : 180.0);
 		}
 		auto const shakeangles{owner->shake_angles()};
 		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
@@ -1304,7 +1305,7 @@ void driver_mode::ExternalView()
 	}
 	case view::bogie:
 	{
-		auto *owner{vehicle->Mechanik->Vehicle(end::front)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
 
 		Camera.m_owner = owner;
 
@@ -1318,12 +1319,12 @@ void driver_mode::ExternalView()
 		else
 		{
 			// default view setup
-			auto const offsetflip{(vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied) *
-			                      (vehicle->MoverParameters->DirActive == 0 ? 1 : vehicle->MoverParameters->DirActive)};
+			auto const offsetflip{(vehicle->physics->CabOccupied == 0 ? 1 : vehicle->physics->CabOccupied) *
+			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive)};
 
-			Camera.m_owneroffset = {-0.65 * owner->MoverParameters->Dim.W * offsetflip, 0.90, 0.15 * owner->MoverParameters->Dim.L * offsetflip};
+			Camera.m_owneroffset = {-0.65 * owner->physics->Dim.W * offsetflip, 0.90, 0.15 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->MoverParameters->DirActive < 0 ? 180.0 : 0.0);
+			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		}
 		auto const shakeangles{owner->shake_angles()};
 		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
@@ -1393,7 +1394,7 @@ void driver_mode::CabView()
 	else
 	{
 		// patrz w strone wlasciwej kabiny
-		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)Camera.m_owner->MoverParameters->CabOccupied;
+		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)Camera.m_owner->physics->CabOccupied;
 	}
 	train->pMechOffset = Camera.m_owneroffset;
 }

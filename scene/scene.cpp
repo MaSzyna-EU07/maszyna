@@ -24,6 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "widgets/map_objects.h"
 #include "vehicle/aiwire.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
 
 #include <format>
 
@@ -132,12 +134,12 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex 
                 // i do tego jeszcze wejdzie pod ślizg
                 if( fHorizontal <= 0.0 ) {
                     // 0.635 dla AKP-1 AKP-4E
-                    SetFlag( Vehicle->MoverParameters->DamageFlag, dtrain_pantograph );
+                    Vehicle->physics->DamageFlag.Set(VehicleDamage::pantograph);
                     pantograph->PantWys = -1.0; // ujemna liczba oznacza połamanie
                     pantograph->hvPowerWire = nullptr; // bo inaczej się zasila w nieskończoność z połamanego
-                    if( Vehicle->MoverParameters->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
+                    if( Vehicle->physics->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
                         // liczba pantografów teraz będzie mniejsza
-                        --Vehicle->MoverParameters->EnginePowerSource.CollectorParameters.CollectorsNo;
+                        --Vehicle->physics->EnginePowerSource.CollectorParameters.CollectorsNo;
                     }
                     ErrorLog( "Bad traction: " + Vehicle->name() + " broke pantograph at " + to_string( pantographposition ), logtype::traction );
 
