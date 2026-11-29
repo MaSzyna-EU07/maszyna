@@ -140,6 +140,8 @@ glm::mat4 joint_transform(joint_binding const &Joint, float const Value)
 	{
 		value = std::clamp(value, std::min(Joint.minimum, Joint.maximum), std::max(Joint.minimum, Joint.maximum));
 	}
+	// the node is modelled at the rest value of the joint: at that value it stays as modelled
+	value -= Joint.rest_value;
 	auto const length{glm::length(Joint.axis)};
 	if (length <= 0.f)
 	{

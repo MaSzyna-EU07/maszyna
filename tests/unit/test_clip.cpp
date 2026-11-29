@@ -181,6 +181,11 @@ TEST_CASE("clip: a joint turns or moves its node from the rest, within its limit
 	slider.type = animation::joint_type::slider;
 	slider.axis = {0.f, 1.f, 0.f};
 	CHECK(animation::joint_transform(slider, 0.25f)[3].y == doctest::Approx(0.25f));
+	// a part modelled half out (JOIN.rest 0.1): there at the value 0.1, at its modelled place at 0
+	slider.rest_value = 0.1f;
+	CHECK(animation::joint_transform(slider, 0.1f)[3].y == doctest::Approx(0.f));
+	CHECK(animation::joint_transform(slider, 0.f)[3].y == doctest::Approx(-0.1f));
+	slider.rest_value = 0.f;
 
 	// a screw of 0.012 m a turn moves 0.006 m in half a turn
 	animation::joint_binding screw;

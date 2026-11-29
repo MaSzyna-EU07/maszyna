@@ -226,7 +226,11 @@ void write(uint entry, instance_record record, vec3 location, instance_cull_job 
 		modelviews[slot] = originview * mat4(record.rotationscale[0], record.rotationscale[1], record.rotationscale[2], vec4(record.position, 1.0));
 		return;
 	}
-	modelviews[slot] = view * mat4(record.rotationscale[0], record.rotationscale[1], record.rotationscale[2], vec4(location, 1.0));
+	// the word of the light parts (w of the first column, instance_light_bits()) is put back after the product, so a view with a
+	// translation can't add to the first column with it
+	mat4 modelview = view * mat4(vec4(record.rotationscale[0].xyz, 0.0), record.rotationscale[1], record.rotationscale[2], vec4(location, 1.0));
+	modelview[0][3] = record.rotationscale[0].w;
+	modelviews[slot] = modelview;
 }
 
 void main()

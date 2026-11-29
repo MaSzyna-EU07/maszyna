@@ -496,6 +496,24 @@ geometry_bank::indices( gfx::geometry_handle const &Geometry ) const {
     return geometry_bank::chunk( Geometry ).indices;
 }
 
+// the positions of the vertices of specified chunk: of a chunk of the compact layout its stream as it is, without making the
+// basic_vertex of it which vertices() keeps for good
+position_array
+geometry_bank::positions( gfx::geometry_handle const &Geometry ) const {
+
+    auto const &chunk { geometry_bank::chunk( Geometry ) };
+    std::scoped_lock lock { m_decodemutex };
+    if( chunk.compact() ) {
+        return chunk.positions;
+    }
+    position_array positions;
+    positions.reserve( chunk.vertices.size() );
+    for( auto const &vertex : chunk.vertices ) {
+        positions.push_back( vertex.position );
+    }
+    return positions;
+}
+
 // provides direct access to vertex data of specfied chunk
 vertex_array const &
 geometry_bank::vertices( gfx::geometry_handle const &Geometry ) const {
@@ -751,6 +769,12 @@ geometrybank_manager::indices( gfx::geometry_handle const &Geometry ) const {
 }
 
 // provides direct access to vertex data of specfied chunk
+gfx::position_array
+geometrybank_manager::positions( gfx::geometry_handle const &Geometry ) const {
+
+    return bank( Geometry ).first->positions( Geometry );
+}
+
 gfx::vertex_array const &
 geometrybank_manager::vertices( gfx::geometry_handle const &Geometry ) const {
 

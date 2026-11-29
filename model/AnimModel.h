@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "scene/scenenode.h"
 
+#include <optional>
+
 const int iMaxNumLights = 8;
 float const DefaultDarkThresholdLevel { 0.325f };
 
@@ -192,7 +194,8 @@ public:
     // starts the animation clip of the model (EU07M) with the name from its beginning, at Speed times its pace; a clip already playing
     // starts over. false when the model has no clip of the name
     bool play_clip( std::string_view Name, float Speed = 1.f );
-    // stops the clips playing, the nodes they moved stay where they were last put till the next clip moves them
+    // stops the clips playing: each is held at the moment it was stopped, so the nodes stay where they were put, till a clip
+    // started on them or an animation event of the scenery moves them
     void stop_clips();
     // sets the channel of the model (EU07M) with the name to Value, kept within its range; the joints and the clips it's bound to
     // follow the next time the instance is drawn. false when the model has no channel of the name
@@ -248,6 +251,7 @@ public:
         std::size_t clip { 0 };
         double start { 0.0 };
         float speed { 1.f };
+        std::optional<double> held; // stopped (stop_clips()): the time into the clip it stays at
     };
     std::vector<clip_playing> m_clips;
     bool m_autoplaystarted { false }; // the clips of the model to play on their own were started
