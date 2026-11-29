@@ -16538,3 +16538,249 @@ msgstr "Nie zapisano: nie można zapisać pliku"
 
 msgid "Saved. The game uses the change once it loads the model again"
 msgstr "Zapisano. Gra użyje zmiany, gdy wczyta model ponownie"
+
+msgid "Body"
+msgstr "Pudło"
+
+msgid "Cab"
+msgstr "Kabina"
+
+msgid "Automatic"
+msgstr "Automatycznie"
+
+msgid "Pantograph {}"
+msgstr "Pantograf {}"
+
+msgid "Parts of the vehicle"
+msgstr "Części pojazdu"
+
+msgid "Held as set here, whatever the vehicle does; Automatic gives them back to it"
+msgstr "Trzymane tak, jak ustawiono tutaj, cokolwiek robi pojazd; Automatycznie oddaje je pojazdowi"
+
+msgid "Properties"
+msgstr "Właściwości"
+
+msgid "Socket"
+msgstr "Gniazdo"
+
+msgid "Joint"
+msgstr "Przegub"
+
+msgid "Spring"
+msgstr "Sprężyna"
+
+msgid "Chain"
+msgstr "Łańcuch"
+
+msgid "Variants"
+msgstr "Warianty"
+
+msgid "Channel"
+msgstr "Kanał"
+
+msgid "Light slot"
+msgstr "Slot światła"
+
+msgid "Light source"
+msgstr "Źródło światła"
+
+msgid "Emitter"
+msgstr "Emiter"
+
+msgid "Attached model"
+msgstr "Dołączony model"
+
+msgid "Collision shape"
+msgstr "Bryła kolizji"
+
+msgid "Animation (E3D)"
+msgstr "Animacja (E3D)"
+
+msgid "Text (E3D)"
+msgstr "Tekst (E3D)"
+
+msgid "Stars (E3D)"
+msgstr "Gwiazdy (E3D)"
+
+msgid "Material (E3D)"
+msgstr "Materiał (E3D)"
+
+msgid "Component"
+msgstr "Komponent"
+
+msgid "Upper headlamp, front"
+msgstr "Reflektor górny, przód"
+
+msgid "Right headlamp, front"
+msgstr "Reflektor prawy, przód"
+
+msgid "Left headlamp, front"
+msgstr "Reflektor lewy, przód"
+
+msgid "Right high beam, front"
+msgstr "Światło drogowe prawe, przód"
+
+msgid "Left high beam, front"
+msgstr "Światło drogowe lewe, przód"
+
+msgid "Right signal lamp, front"
+msgstr "Lampa sygnałowa prawa, przód"
+
+msgid "Left signal lamp, front"
+msgstr "Lampa sygnałowa lewa, przód"
+
+msgid "Upper headlamp, rear"
+msgstr "Reflektor górny, tył"
+
+msgid "Right headlamp, rear"
+msgstr "Reflektor prawy, tył"
+
+msgid "Left headlamp, rear"
+msgstr "Reflektor lewy, tył"
+
+msgid "Right high beam, rear"
+msgstr "Światło drogowe prawe, tył"
+
+msgid "Left high beam, rear"
+msgstr "Światło drogowe lewe, tył"
+
+msgid "Right signal lamp, rear"
+msgstr "Lampa sygnałowa prawa, tył"
+
+msgid "Left signal lamp, rear"
+msgstr "Lampa sygnałowa lewa, tył"
+
+msgid "Coupler hook, front"
+msgstr "Hak sprzęgu, przód"
+
+msgid "Coupler hook, rear"
+msgstr "Hak sprzęgu, tył"
+
+msgid "Brake hose, front"
+msgstr "Wąż hamulcowy, przód"
+
+msgid "Brake hose, front, other side"
+msgstr "Wąż hamulcowy, przód, druga strona"
+
+msgid "Brake hose, rear"
+msgstr "Wąż hamulcowy, tył"
+
+msgid "Brake hose, rear, other side"
+msgstr "Wąż hamulcowy, tył, druga strona"
+
+msgid "Supply hose, front"
+msgstr "Wąż zasilający, przód"
+
+msgid "Supply hose, front, other side"
+msgstr "Wąż zasilający, przód, druga strona"
+
+msgid "Supply hose, rear"
+msgstr "Wąż zasilający, tył"
+
+msgid "Supply hose, rear, other side"
+msgstr "Wąż zasilający, tył, druga strona"
+
+msgid "Lamp off"
+msgstr "Zgaszona"
+
+msgid "Lamp on"
+msgstr "Zapalona"
+
+msgid "Lamp dimmed"
+msgstr "Przyciemniona"
+
+msgid "Disconnected"
+msgstr "Rozłączony"
+
+msgid "Connected"
+msgstr "Połączony"
+
+msgid "Other position"
+msgstr "Inne położenie"
+
+msgid "Pantograph down"
+msgstr "Opuszczony"
+
+msgid "Pantograph up"
+msgstr "Podniesiony"
+
+msgid "Pantographs"
+msgstr "Pantografy"
+
+msgid "Front lights"
+msgstr "Światła przednie"
+
+msgid "Rear lights"
+msgstr "Światła tylne"
+
+msgid "Couplers and hoses"
+msgstr "Sprzęgi i węże"
+
+msgid "Position, m"
+msgstr "Położenie, m"
+
+msgid "Rotation, degrees"
+msgstr "Obrót, stopnie"
+
+msgid "Visible from, m"
+msgstr "Widoczny od, m"
+
+msgid "Visible up to, m (0: no limit)"
+msgstr "Widoczny do, m (0: bez limitu)"
+
+msgid "Settings of the node"
+msgstr "Ustawienia węzła"
+
+msgid "Placed by a matrix (XFRM), not edited here"
+msgstr "Położony macierzą (XFRM), nie edytuje się go tutaj"
+
+msgid "Kind of the light"
+msgstr "Rodzaj światła"
+
+msgid "Add a light source here"
+msgstr "Dodaj tu źródło światła"
+
+msgid "Added the light source {}; place it in the settings of its node"
+msgstr "Dodano źródło światła {}; ustaw je w ustawieniach jego węzła"
+
+msgid "The model in the game differs from the file: the changes show once the game loads the model again"
+msgstr "Model w grze różni się od pliku: zmiany będą widoczne po ponownym wczytaniu modelu"
+
+msgid "A double click on a name takes the camera there"
+msgstr "Dwuklik na nazwie przenosi tam kamerę"
+
+msgid "Glowing sphere radius, m"
+msgstr "Promień świecącej kuli, m"
+
+msgid "Cone, half angle in degrees"
+msgstr "Stożek, połowa kąta w stopniach"
+
+msgid "Hotspot, half angle in degrees"
+msgstr "Plama, połowa kąta w stopniach"
+
+msgid "Model"
+msgstr "Model"
+
+msgid "Clips and channels"
+msgstr "Klipy i kanały"
+
+msgid "Lights marked in the view"
+msgstr "Znaczniki świateł w widoku"
+
+msgid "A click picks, a double click takes the camera there"
+msgstr "Klik zaznacza, dwuklik przenosi tam kamerę"
+
+msgid "Pick a node in the tree, or a mark of a light in the view"
+msgstr "Zaznacz węzeł w drzewie albo znacznik światła w widoku"
+
+msgid "Move"
+msgstr "Przesuwaj"
+
+msgid "Turn"
+msgstr "Obracaj"
+
+msgid "Part of the vehicle"
+msgstr "Część pojazdu"
+
+msgid "Added the light source {}; move it with the gizmo in the view"
+msgstr "Dodano źródło światła {}; przesuń je uchwytem w widoku"

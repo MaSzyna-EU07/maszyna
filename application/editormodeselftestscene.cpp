@@ -368,6 +368,15 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST mapstate tiles on the ground %zu, at guessed heights %zu", grounded, guessed));
 		return selftest_result::handled;
 	}
+	if (command == "modelnode")
+	{
+		// a node picked in the window of the EU07M model shown
+		std::string name;
+		words >> name;
+		auto const found{ui()->select_model_node(name)};
+		WriteLog("SELFTEST modelnode " + name + (found ? "" : ": no such node"));
+		return selftest_result::handled;
+	}
 	if (command == "selectmodel")
 	{
 		glm::dvec3 point{0.0};

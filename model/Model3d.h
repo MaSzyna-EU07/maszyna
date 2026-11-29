@@ -17,7 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include "model/skinning.h"
 #include "model/clip.h"
 
+#include <memory>
 #include <string_view>
+#include <vector>
 
 #define EU07_USE_GEOMETRYINDEXING
 
@@ -55,6 +57,9 @@ class shape_node;
 }
 
 class TModel3d;
+namespace eu07m::payload {
+struct light;
+}
 using nameoffset_sequence = std::vector<std::pair<std::string, glm::vec3>>;
 
 class TSubModel
@@ -330,6 +335,10 @@ private:
     std::vector<animation::channel> m_channels; // of an EU07M model
 
     void finish_binary( bool dynamic, bool hastangents );
+    // the flags of the submodel tree worked out again after the editor changed it, and the renderer told
+    void submodels_changed();
+    std::vector<std::unique_ptr<TSubModel>> m_editorsubmodels; // added by the editor, linked into the tree
+    std::vector<std::unique_ptr<float4x4>> m_editormatrices; // given by the editor to submodels which had none
 
 public:
     TModel3d() = default;
@@ -367,6 +376,15 @@ public:
 	// the model from an EU07M file (model/eu07m/eu07m_load.cpp), as LoadFromBinFile builds it from E3D. returns false, with the reason
 	// in the log and nothing loaded, when the file can't be read or isn't valid
 	bool LoadFromEU07M(std::string const &FileName, bool dynamic);
+	// the light of the submodel as the loading of an EU07M model sets it from Light (model/eu07m/eu07m_load.cpp)
+	static void ApplyEU07MLight(TSubModel &Submodel, eu07m::payload::light const &Light);
+	// for the editor, which shows a change of an EU07M file on the model at once. a new submodel of a light, the last child of
+	// Parent, placed by Local in its space and kept by the model
+	TSubModel &AddEditorLight(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local, std::uint32_t Flags, eu07m::payload::light const &Light);
+	// the transform of the submodel in the space of its parent; a submodel without one of its own gets one, kept by the model
+	void SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local);
+	// the squared distances from which and up to which the submodel is drawn; 0 as the upper one is the default of a submodel
+	void SetEditorRange(TSubModel &Submodel, float MinSq, float MaxSq);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
     TSubModel *AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
 	void SaveToBinFile(std::string const &FileName);

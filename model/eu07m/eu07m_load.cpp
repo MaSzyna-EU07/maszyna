@@ -107,12 +107,12 @@ class submodel_builder {
 	void build(std::uint32_t Index, TSubModel &Submodel);
 	// the vertices and the indices of all the submodels, on several threads for a big model
 	void fill_geometry();
+	static void light(eu07m::payload::light const &Light, TSubModel &Submodel);
 
   private:
 	void links(std::uint32_t Index, TSubModel &Submodel) const;
 	void transform(std::uint32_t Index, TSubModel &Submodel);
 	void material(std::uint32_t Material, TSubModel &Submodel);
-	static void light(eu07m::payload::light const &Light, TSubModel &Submodel);
 	void geometry(eu07m::primitive_record const &Primitive, legacy_parts const &Parts, TSubModel &Submodel);
 	void fill(geometry_job const &Job) const;
 	void indices(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const;
@@ -535,4 +535,50 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 	finish_binary(dynamic, true);
 	WriteLog("Finished loading EU07M model data from \"" + FileName + "\"", logtype::model);
 	return true;
+}
+
+void TModel3d::ApplyEU07MLight(TSubModel &Submodel, eu07m::payload::light const &Light) {
+	submodel_builder::light(Light, Submodel);
+}
+
+TSubModel &TModel3d::AddEditorLight(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local, std::uint32_t const Flags, eu07m::payload::light const &Light) {
+	auto &submodel{*m_editorsubmodels.emplace_back(std::make_unique<TSubModel>())};
+	submodel.eType = TP_FREESPOTLIGHT;
+	submodel.iFlags = Flags;
+	submodel.pName = Name;
+	submodel_builder::light(Light, submodel);
+	submodel.Parent = &Parent;
+	// the last child, as the node is the last child of its parent in the file
+	if (Parent.Child == nullptr) {
+		Parent.Child = &submodel;
+	}
+	else {
+		auto *last{Parent.Child};
+		while (last->Next != nullptr)
+			last = last->Next;
+		last->Next = &submodel;
+	}
+	SetEditorTransform(submodel, Local);
+	return submodel;
+}
+
+void TModel3d::SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local) {
+	if (Submodel.fMatrix == nullptr)
+		Submodel.fMatrix = m_editormatrices.emplace_back(std::make_unique<float4x4>()).get();
+	*Submodel.fMatrix = float4x4(glm::value_ptr(Local));
+	Submodel.iFlags |= 0x8000;
+	submodels_changed();
+}
+
+void TModel3d::SetEditorRange(TSubModel &Submodel, float const MinSq, float const MaxSq) {
+	Submodel.fSquareMinDist = MinSq;
+	Submodel.fSquareMaxDist = MaxSq > 0.f ? MaxSq : TSubModel{}.fSquareMaxDist;
+	submodels_changed();
+}
+
+void TModel3d::submodels_changed() {
+	if (Root != nullptr)
+		iFlags |= Root->FlagsCheck();
+	m_lodboundsfound = false;
+	state_changed();
 }

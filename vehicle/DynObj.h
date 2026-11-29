@@ -895,6 +895,39 @@ public:
     void SetLightDimmings();
     void RaLightsSet(int head, int rear);
     int LightList( end const Side ) const { return iInventory[ Side ]; }
+    // the hold of the editor on parts of the vehicle (the EU07M model window): the lamps, the coupler hooks and the hoses shown in
+    // a state of its choice, and the pantographs held up or down, whatever the vehicle does with them. nothing is held at first
+    enum class part_hold : std::uint8_t { none, off, on, xon };
+    enum class pantograph_hold : std::uint8_t { none, down, up };
+    static constexpr std::size_t held_part_total{ 24 };
+    // the name of the part, as its submodels are named in the model (headlamp11 for headlamp11_on and the like)
+    static char const *held_part_name( std::size_t Part );
+    // whether the model of the vehicle has the part
+    bool held_part_present( std::size_t Part ) const;
+    part_hold held_part( std::size_t Part ) const { return m_heldparts[ Part ]; }
+    void hold_part( std::size_t Part, part_hold Hold ) { m_heldparts[ Part ] = Hold; }
+    // the part the submodel is, or is in; held_part_total when it's none of them
+    std::size_t part_of( TSubModel const *Submodel ) const;
+    int pantograph_count() const;
+    pantograph_hold held_pantograph( int Pantograph ) const { return m_heldpantographs[ Pantograph ]; }
+    // held up or down, the pantograph goes there at its own pace, to the wire above it if there's one
+    void hold_pantograph( int Pantograph, pantograph_hold Hold );
+    // moves the held pantographs on by the time, where the simulation stands still (the editor)
+    void step_held_pantographs( double Timedelta );
+    // the pantograph the submodel is an arm of, or is in; -1 when it's none
+    int pantograph_of( TSubModel const *Submodel ) const;
+  private:
+    struct held_part_entry {
+        char const *name;
+        AirCoupler TDynamicObject::*part;
+    };
+    static std::array<held_part_entry, held_part_total> const &held_part_table();
+    // the parts held by the editor shown as it holds them, after the vehicle has set them; true when any is held
+    bool apply_held_parts();
+    static void move_pantograph( TAnimPant &Pantograph, bool Up, double Timedelta );
+    std::array<part_hold, held_part_total> m_heldparts {};
+    std::array<pantograph_hold, 2> m_heldpantographs {};
+  public:
     bool has_signal_pc1_on() const;
     bool has_signal_pc2_on() const;
     bool has_signal_pc5_on() const;

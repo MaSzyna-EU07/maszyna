@@ -583,6 +583,7 @@ editor_mode::editor_mode() {
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
 	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
 	ui()->set_memcell_focus([this](scene::basic_node *Node) { start_focus(Node); });
+	ui()->set_model_focus([this](glm::dvec3 const &Point, double const Radius) { focus_sphere(Point, Radius); });
 	ui()->set_edit_menu([this]() { render_edit_menu(); });
 	ui()->set_tools_menu([this]() {
 		render_track_presets_menu();
@@ -753,10 +754,12 @@ void editor_mode::start_focus(scene::basic_node *node, double duration)
     if (!node)
         return;
 
-    glm::dvec3 const center = node->location();
+    focus_sphere(node->location(), std::max(1.0, static_cast<double>(node->radius())), duration);
+}
 
+void editor_mode::focus_sphere(glm::dvec3 const &center, double const radius, double const duration)
+{
     // distance that frames the object's bounding sphere within the vertical FOV, with some margin
-    double const radius = std::max(1.0, static_cast<double>(node->radius()));
     double const fovy = glm::radians(static_cast<double>(Global.FieldOfView) / std::max(0.01, static_cast<double>(Global.ZoomFactor)));
     double distance = radius / std::tan(fovy * 0.5) * 1.6;
     distance = std::clamp(distance, radius * 1.5, static_cast<double>(kMaxPlacementDistance));
@@ -7121,8 +7124,9 @@ void editor_mode::render_gizmo()
         return;
     }
 
-    // the transform gizmo is suppressed while editing terrain, so the brush/chunk tool owns the mouse
-    if (!gizmo_shown() || terrain_brush() || terrain_clicking())
+    // the transform gizmo is suppressed while editing terrain, so the brush/chunk tool owns the mouse; the window of an EU07M
+    // model shows the gizmo of a node of the model instead
+    if (!gizmo_shown() || terrain_brush() || terrain_clicking() || ui()->model_gizmo_shown())
     {
         m_gizmo_using = false;
         m_track_gizmo_using = false;
@@ -8361,8 +8365,8 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
             auto const additive{mode == nodebank_panel::MODIFY && (Mods & GLFW_MOD_SHIFT) != 0};
             GfxRenderer->Pick_Node_Callback(
                 [this, mode, rotation_mode, fixed_rotation_value, additive](scene::basic_node *node) {
-                    // the press turned out to be meant for the UI
-                    if (!viewport_click())
+                    // the press turned out to be meant for the UI, or for the gizmo or a mark of a light of the model window
+                    if (!viewport_click() || ui()->model_took_press())
                         return;
 
                     auto *const previous{m_node};

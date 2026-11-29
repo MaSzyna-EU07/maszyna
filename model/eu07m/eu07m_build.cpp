@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <numbers>
 #include <unordered_map>
@@ -315,5 +316,171 @@ void compute_bounds(model &Model) {
 	}
 	Model.bounds.push_back(to_bounds(whole, whole.empty() ? 0.f : glm::length(whole.max - whole.centre())));
 }
+
+namespace {
+
+// a node of the model after one put in at At moves one place on
+void shift_node(std::uint32_t &Node, std::uint32_t const At) {
+	if (Node != no_index && Node >= At)
+		++Node;
+}
+
+template <typename Type_> bool read_at(std::span<std::byte const> const Data, std::size_t const Offset, Type_ &Value) {
+	if (Offset + sizeof(Type_) > Data.size())
+		return false;
+	std::memcpy(&Value, Data.data() + Offset, sizeof(Type_));
+	return true;
+}
+
+template <typename Type_> void write_at(std::span<std::byte> const Data, std::size_t const Offset, Type_ const &Value) {
+	std::memcpy(Data.data() + Offset, &Value, sizeof(Type_));
+}
+
+// Count node indices from Offset of the data
+void shift_node_list(std::span<std::byte> const Data, std::size_t const Offset, std::size_t const Count, std::uint32_t const At) {
+	for (std::size_t idx = 0; idx < Count; ++idx) {
+		auto const offset{Offset + idx * sizeof(std::uint32_t)};
+		std::uint32_t node{0};
+		if (false == read_at(Data, offset, node))
+			return;
+		shift_node(node, At);
+		write_at(Data, offset, node);
+	}
+}
+
+void shift_properties(std::span<std::byte> const Data, std::uint32_t const At) {
+	std::uint32_t count{0};
+	if (false == read_at(Data, 0, count))
+		return;
+	for (std::uint32_t idx = 0; idx < count; ++idx) {
+		auto const offset{sizeof(std::uint32_t) + idx * sizeof(payload::property)};
+		payload::property property;
+		if (false == read_at(Data, offset, property))
+			return;
+		if (property.type != payload::value_type::node)
+			continue;
+		shift_node(property.value[0], At);
+		write_at(Data, offset, property);
+	}
+}
+
+void shift_spring(std::span<std::byte> const Data, std::uint32_t const At) {
+	payload::spring spring;
+	if (false == read_at(Data, 0, spring))
+		return;
+	shift_node(spring.anchor_a, At);
+	shift_node(spring.anchor_b, At);
+	write_at(Data, 0, spring);
+}
+
+void shift_chain(std::span<std::byte> const Data, std::uint32_t const At) {
+	if (payload::chain chain; read_at(Data, 0, chain))
+		shift_node_list(Data, sizeof(chain), chain.joint_count, At);
+}
+
+void shift_variants(std::span<std::byte> const Data, std::uint32_t const At) {
+	payload::variants variants;
+	if (false == read_at(Data, 0, variants))
+		return;
+	std::size_t listsize{0};
+	for (std::uint32_t idx = 0; idx < variants.state_count; ++idx) {
+		if (payload::variant_state state; read_at(Data, sizeof(variants) + idx * sizeof(state), state))
+			listsize = std::max<std::size_t>(listsize, std::size_t{state.node_first} + state.node_count);
+	}
+	shift_node_list(Data, sizeof(variants) + variants.state_count * sizeof(payload::variant_state), listsize, At);
+}
+
+void shift_light_slot(std::span<std::byte> const Data, std::uint32_t const At) {
+	if (payload::light_slot slot; read_at(Data, 0, slot))
+		shift_node_list(Data, sizeof(slot), std::size_t{slot.on_count} + slot.off_count, At);
+}
+
+// the nodes in the data of the component
+void shift_payload(model &Model, component_record const &Record, std::uint32_t const At) {
+	if (std::size_t{Record.data_offset} + Record.data_size > Model.component_data.size())
+		return;
+	std::span<std::byte> const data{Model.component_data.data() + Record.data_offset, Record.data_size};
+	switch (Record.type) {
+		case component::properties: shift_properties(data, At); break;
+		case component::spring: shift_spring(data, At); break;
+		case component::chain: shift_chain(data, At); break;
+		case component::variants: shift_variants(data, At); break;
+		case component::light_slot: shift_light_slot(data, At); break;
+		default: break;
+	}
+}
+
+// the subtrees which end at At and hold Parent take the new node in; the others after it move on
+void shift_subtrees(model &Model, std::int32_t const Parent, std::uint32_t const At) {
+	std::vector<bool> holding(Model.nodes.size(), false);
+	for (auto node{Parent}; node >= 0 && node < static_cast<std::int32_t>(Model.nodes.size()); node = Model.nodes[node].parent)
+		holding[node] = true;
+	for (std::uint32_t idx = 0; idx < Model.nodes.size(); ++idx) {
+		auto &node{Model.nodes[idx]};
+		if (holding[idx] || node.subtree_end > At)
+			++node.subtree_end;
+		if (node.parent >= static_cast<std::int32_t>(At))
+			++node.parent;
+	}
+}
+
+} // namespace
+
+std::uint32_t insert_node(model &Model, std::int32_t const Parent, node_record Node) {
+	auto const valid_parent{Parent >= 0 && Parent < static_cast<std::int32_t>(Model.nodes.size())};
+	auto const at{valid_parent ? Model.nodes[Parent].subtree_end : static_cast<std::uint32_t>(Model.nodes.size())};
+	shift_subtrees(Model, valid_parent ? Parent : -1, at);
+	for (auto &transform : Model.transforms)
+		shift_node(transform.node, at);
+	for (auto &primitive : Model.primitives)
+		shift_node(primitive.node, at);
+	for (auto &skin : Model.skins) {
+		if (skin.root >= static_cast<std::int32_t>(at))
+			++skin.root;
+	}
+	for (auto &joint : Model.skin_joints)
+		shift_node(joint.node, at);
+	for (auto &track : Model.clip_tracks)
+		shift_node(track.node, at);
+	for (auto &record : Model.components) {
+		if (record.kind == target_kind::node)
+			shift_node(record.target, at);
+		shift_payload(Model, record, at);
+	}
+	Node.parent = valid_parent ? Parent : -1;
+	Node.subtree_end = at + 1;
+	Model.nodes.insert(Model.nodes.begin() + at, Node);
+	if (false == Model.name_index.empty())
+		build_name_index(Model);
+	if (false == Model.bounds.empty())
+		compute_bounds(Model);
+	return at;
+}
+
+std::uint32_t add_component(model &Model, std::uint32_t const Type, target_kind const Kind, std::uint32_t const Target, std::span<std::byte const> const Data) {
+	// the data of each component starts at a multiple of 4
+	Model.component_data.resize((Model.component_data.size() + 3) & ~std::size_t{3});
+	component_record record;
+	record.type = Type;
+	record.kind = Kind;
+	record.target = Target;
+	record.data_offset = static_cast<std::uint32_t>(Model.component_data.size());
+	record.data_size = static_cast<std::uint32_t>(Data.size());
+	Model.component_data.insert(Model.component_data.end(), Data.begin(), Data.end());
+	auto const index{static_cast<std::uint32_t>(Model.components.size())};
+	Model.components.push_back(record);
+	auto const list = [index](std::uint32_t &First, std::uint32_t &Count) {
+		if (Count == 0) {
+			First = index;
+			Count = 1;
+		}
+	};
+	if (Kind == target_kind::node && Target < Model.nodes.size())
+		list(Model.nodes[Target].component_first, Model.nodes[Target].component_count);
+	if (Kind == target_kind::vertex_group && Target < Model.vertex_groups.size())
+		list(Model.vertex_groups[Target].component_first, Model.vertex_groups[Target].component_count);
+	return index;
+}
+
 
 } // namespace eu07m

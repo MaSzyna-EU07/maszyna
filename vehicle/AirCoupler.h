@@ -31,6 +31,11 @@ public:
     ///Loads info about coupler.
     void Load(cParser *Parser, TModel3d *Model);
     int GetStatus() const;
+    // whether the submodel is one of those the coupler shows
+    bool is_part(TSubModel const *Submodel) const
+    {
+        return (Submodel != nullptr) && ((Submodel == ModelOn) || (Submodel == ModelOff) || (Submodel == ModelxOn));
+    }
     inline void TurnOn() ///Turns on straight coupler.
     {
         On = true;

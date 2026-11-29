@@ -286,12 +286,30 @@ With `modelformat eu07m` in `eu07.ini`, a model with an `.eu07m` file beside its
 
 ### In the editor
 
-Selecting a scenery model loaded from an `.eu07m` file opens the "EU07M model" window (`application/editoruimodel.cpp`):
+Selecting a scenery model loaded from an `.eu07m` file opens the "EU07M model" window (`application/editoruimodel.cpp`). With
+nothing selected, the window shows the model of the vehicle driven (its body or its cab), so a vehicle can be driven, the editor
+opened with F11, a light changed and looked at from the cab again after F11:
 
 - the file, and the tree of the nodes with their transforms and the components aimed at each of them, then the components of the
   model;
 - the fields of the common components to edit: `SOCK`, `JOIN`, `CHNL` with its bindings, `LGHT`, `LSLT`, `EMIT`, `COLL`, `MREF`;
-  the others are shown by their size. Strings are edited by their text;
+  the others are shown by their size. Strings are edited by their text. A `LGHT` changed shows at once on the model the game has
+  (on every instance of it), before the file is saved;
+- the "Model" tab holds the tree of the nodes beside the properties of the node picked (a click picks, a double click flies the
+  camera to the node); the other tabs hold the parts of the vehicle, the clips and the channels, and the components of the model;
+- in the 3d view the node picked is framed and shows its axes and a gizmo, which moves or turns it; the light sources are marked
+  with their colour (a spot with its axis, the -z of its node), and a click on a mark picks its node. A press on the gizmo or on a
+  mark doesn't pick a scenery node;
+- the settings of a node: its position, its rotation (in degrees) and its scale, unless a matrix of `XFRM` places it, and the
+  distances it is drawn from and up to. "Add a light source here" puts in a new node, `light_<n>`, as the last child of the node,
+  with a `LGHT` point or spot light; the references to the nodes after it move on (`eu07m::insert_node`). A change of a node or
+  of a light, and a light added, show on the model the game has at once (on every instance of it), when that model is the one of
+  the file; the spot's cones are edited as half angles in degrees;
+- for the vehicle driven, "Parts of the vehicle" holds its pantographs up or down, and its lamps, coupler hooks and hoses
+  (`headlamp11`, `coupler1`, `cpneumatic1` and the like) in the `_off`, `_on` or `_xon` state of their submodels, whatever the
+  vehicle does with them, until they're set back to Automatic. A held pantograph moves at its own pace, in the editor too, up to
+  the wire above it when there is one (1.6 m over its rest without one). A node that is in one of those parts shows its switch in
+  the tree;
 - the clips, with their flags to edit and a time to hold the instance at (the time stands still in the editor), and the channels of
   the model, set on the instance with a slider, which tries them without changing the file;
 - "Save the model" checks the model and writes the file again (the store of the family is kept); the game uses the change once it
