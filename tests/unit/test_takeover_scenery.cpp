@@ -292,3 +292,58 @@ TEST_CASE("takeover scenery: the anchors of the lineside objects, with their con
 	CHECK(read.project->anchors.size() == anchors.size());
 	CHECK(project::write(*read.project) == project::write(document));
 }
+
+TEST_CASE("takeover scenery: an object past where its line is split goes onto the part beyond, not onto the end of the part before") {
+	// a straight of 500 m, a signal 3 m beside it at 300 m; split at 100 m, the part before it keeping the id of the line
+	layout::model model;
+	layout::create_line straight;
+	straight.start = {0.0, 100.0, 0.0};
+	straight.end = {500.0, 100.0, 0.0};
+	straight.category.vmax = 80.0;
+	auto const made{model.execute(straight)};
+	REQUIRE(made.done);
+	auto const line{made.lines.front()};
+	layout::anchor signal;
+	signal.id = 1;
+	signal.kind = "model";
+	signal.name = "sem";
+	signal.line = line;
+	signal.at.chainage = 300.0;
+	signal.at.offset = 3.0;
+	auto const was{layout::place(model.state(), signal)};
+	REQUIRE(was.has_value());
+	std::vector<layout::anchor> anchors{signal};
+	auto const before{model.state()};
+	REQUIRE(model.execute(layout::split_line{line, 100.0}).done);
+	auto const moved{layout::follow(before, model.state(), anchors)};
+	// where it stood, along the part beyond the split: clamped to the end of the part before, it went 200 m back
+	CHECK(moved.empty());
+	CHECK(anchors.front().line != line);
+	CHECK(anchors.front().at.chainage == doctest::Approx(200.0).epsilon(1e-6));
+	auto const now{layout::place(model.state(), anchors.front())};
+	REQUIRE(now.has_value());
+	CHECK(glm::distance(now->location, was->location) < 1e-6);
+}
+
+TEST_CASE("takeover scenery: the joints of the old tracks read back on their line and in their order") {
+	layout::model model;
+	layout::create_line straight;
+	straight.start = {0.0, 100.0, 0.0};
+	straight.end = {500.0, 100.0, 0.0};
+	straight.category.vmax = 80.0;
+	REQUIRE(model.execute(straight).done);
+	project::document document;
+	document.network = model.state();
+	auto const text{project::write(document)};
+	auto const with = [&text](std::string const &Joints) {
+		auto changed{text};
+		auto const at{changed.find("\nend\n")};
+		REQUIRE(at != std::string::npos);
+		changed.insert(at + 1, Joints);
+		return project::read(changed);
+	};
+	CHECK(with("old 0 a reversed 0 continued 0 surface - attributes -\nold 120 b reversed 0 continued 0 surface - attributes -\n").project.has_value());
+	CHECK_FALSE(with("old 120 a reversed 0 continued 0 surface - attributes -\nold 20 b reversed 0 continued 0 surface - attributes -\n").project.has_value());
+	CHECK_FALSE(with("old -5 a reversed 0 continued 0 surface - attributes -\n").project.has_value());
+	CHECK_FALSE(with("old nan a reversed 0 continued 0 surface - attributes -\n").project.has_value());
+}

@@ -120,8 +120,9 @@ tool's `parallel <spacing> <side>` lay turnouts, crossovers and lines of the mod
 | `expect modelproposal <holds\|lacks> <text>` | the solver's best proposal for the crossover refused last |
 | `expect modelgrades <line> <count>`, `expect modelvertices <line> <count>` | the breaks of the grade line / the vertices of a line of the model |
 | `expect modelvertexat <line> <index> <x> <z> <tolerance>` | where the vertex of a line of the model is in the plan |
-| `expect modelpreview <shown\|none>` | a handle of the route design dragged on a line of the model: the line as the model would lay it is tried and told |
-| `expect modelspacing <line> <other> <m> <low> <high>` | how far the other line runs from the point of the line at the chainage |
+| `expect modelpreview <shown\|none\|current>` | a handle of the route design dragged on a line of the model: the line as the model would lay it is tried and told; current: tried for the design as it is now |
+| `expect modelspacing <line> <other> <m> <low> <high>` | how far the other line runs from the point of the line at the chainage: above 0 to its left as it runs, below 0 to its right |
+| `expect modelside <switch> <left\|right>` | the side the diverging track of the switch leaves to as the switch runs from its start |
 | `expect setup none`, `expect setup <key> <value>` | the assumptions of the project of the scenery: none said yet, or the value of a key as their record writes it (`norms`, `speed`, `traffic`, `track`, `gauge`, `rail`) |
 | `expect setupmark <present\|absent>` | the scenery holds the line of the assumptions (`//$u setup ...`), or not |
 | `expect layspeed <km/h>` | the speed the lay tool lays at |

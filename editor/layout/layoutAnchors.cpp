@@ -323,6 +323,19 @@ void anchor_again(network const &Network, anchor &Anchor, placement const &Where
 			Anchor.points[i] = point_along(*found);
 }
 
+// the anchor's line is gone, or ends before the anchor or one of its points now: split, its head part keeping its id (split_at,
+// insert_turnout), the anchor is on the line beyond it. Kept at its chainage, it was clamped onto the end of the head part
+bool lost(network const &After, anchor const &Anchor)
+{
+	auto const *line{After.find(Anchor.line)};
+	if (line == nullptr)
+		return true;
+	if (false == line->solved.valid())
+		return false;
+	auto const beyond = [line](anchor_point const &Point) { return Point.chainage > line->solved.length + 1e-6; };
+	return beyond(Anchor.at) || std::ranges::any_of(Anchor.points, beyond);
+}
+
 bool same_place(placement const &A, placement const &B)
 {
 	if (glm::distance(A.location, B.location) > 1e-4 || std::abs(circular(A.yaw - B.yaw)) > 1e-6 || A.points.size() != B.points.size())
@@ -375,7 +388,7 @@ std::vector<moved> follow(network const &Before, network const &After, std::vect
 	{
 		auto &each{Anchors[i]};
 		auto const was{place(Before, each)};
-		if (After.find(each.line) == nullptr && was.has_value())
+		if (was.has_value() && lost(After, each))
 			anchor_again(After, each, *was);
 		auto const now{place(After, each)};
 		if (now.has_value() && (false == was.has_value() || false == same_place(*was, *now)))

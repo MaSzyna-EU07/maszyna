@@ -145,6 +145,13 @@ TEST_CASE("project file: the golden file read and written back comes out the sam
 	CHECK(project.anchors.empty());
 	REQUIRE(project.legacy.size() == 3);
 	CHECK(project.legacy[1].why == "a compound curve");
+	// the reason as it was written, its blanks kept, read and written back the same
+	auto spaced{golden};
+	spaced.replace(spaced.find("why a compound curve"), 20, "why a  compound   curve");
+	auto const reason{project::read(spaced)};
+	REQUIRE_MESSAGE(reason.project.has_value(), notes_of(reason));
+	CHECK(reason.project->legacy[1].why == "a  compound   curve");
+	CHECK(project::write(*reason.project) == spaced);
 	CHECK(project.legacy[1].lines == std::vector<std::string>{"alignment 1.0000 2.0000 3.0000 4.0000 5.0000 6.0000", "", "end"});
 	CHECK(project.legacy[2].mark == 'r');
 	// the line ends of windows read the same

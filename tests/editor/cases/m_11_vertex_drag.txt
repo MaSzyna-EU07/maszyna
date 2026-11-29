@@ -20,6 +20,7 @@ wait 2
 glide 800 0 180 8 2
 wait 2
 expect modelpreview shown
+expect modelpreview current
 button left release
 wait 5
 expect modelrefused 0

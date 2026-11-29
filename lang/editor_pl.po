@@ -14847,6 +14847,9 @@ msgstr "Rozjazd %s: przeciągnij go wzdłuż toru, aby przesunąć"
 msgid "Editing on the model (trial)"
 msgstr "Edycja na modelu (wersja próbna)"
 
+msgid "Takes effect with the next scenery opened"
+msgstr "Zadziała od następnej otwartej scenerii"
+
 msgid "A line laid in the straights, or applied by the route design, becomes a line of the model of the track geometry: its tracks are made by the model, its edits checked against the norms and refused with the reasons, the project of the map kept next to it.\nThe tracks there were stay as they are, edited the old way. Off, the editor works as it did"
 msgstr "Linia ułożona prostymi albo zastosowana w projekcie trasy staje się linią modelu geometrii torów: jej tory tworzy model, jej zmiany są sprawdzane z normami i odrzucane z podaniem powodów, a projekt mapy leży obok niej.\nTory, które już były, zostają bez zmian i są edytowane po staremu. Wyłączone: edytor działa jak dotąd"
 
@@ -14897,6 +14900,9 @@ msgstr "połączenie końców"
 
 msgid "delete line"
 msgstr "usunięcie linii"
+
+msgid "Save again: till then the assumptions of the project are in neither file"
+msgstr "Zapisz ponownie: do tego czasu założeń projektu nie ma w żadnym z plików"
 
 msgid "The project of the map isn't saved: %s"
 msgstr "Projekt mapy nie został zapisany: %s"
