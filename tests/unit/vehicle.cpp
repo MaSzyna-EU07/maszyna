@@ -180,6 +180,7 @@ TTrackParam parameters_of(track const &Track, TMoverParameters const &Mover) {
 	param.Width = Track.width;
 	param.friction = Track.friction;
 	param.Name = &Track.name;
+	param.Velmax = Track.velocity;
 	// the vehicle's own kind of way: a road vehicle on rails derails as soon as it moves
 	if (Track.category != 0) {
 		param.CategoryFlag = Track.category;

@@ -326,3 +326,94 @@ TEST_CASE("derailment: the names of the models in eu07.ini") {
 	}
 	CHECK(name_of(model::physical) == "new");
 }
+
+namespace {
+
+// physics.derailment.trustlimits for the test, restored after it
+class trust_setting {
+public:
+	explicit trust_setting(bool Trust) : m_previous{Global.derailment_trust_limits} { Global.derailment_trust_limits = Trust; }
+	~trust_setting() { Global.derailment_trust_limits = m_previous; }
+	trust_setting(trust_setting const &) = delete;
+	trust_setting &operator=(trust_setting const &) = delete;
+
+private:
+	bool m_previous;
+};
+
+} // namespace
+
+TEST_CASE("derailment: the speed limit of the track trusted") {
+	// a 300 m curve without cant with a limit of 140 km/h, trusted up to 159 km/h; EU07 overturns there at 108 km/h
+	model_setting const physical{global_settings::derailment_model::physical};
+	CHECK(global_settings{}.derailment_trust_limits);
+	test::track curve;
+	curve.radius = 300.0;
+	curve.velocity = 140.0;
+	curve.name = "curve_bad_limit";
+
+	SUBCASE("under the trusted speed it stays on the rails, the log names the track once") {
+		trust_setting const trust{true};
+		vehicle eu07vehicle{definition::fiz("4e_v1/4e"), 130.0};
+		for (int step = 0; step < 300; ++step) {
+			eu07vehicle.step(curve);
+		}
+		CHECK_FALSE(TestFlag(eu07vehicle->DamageFlag, dtrain_out));
+		CHECK(eu07vehicle->Derailed == dr::outcome::none);
+		CHECK(eu07vehicle->derailment_reports == 1);
+		REQUIRE(eu07vehicle->derailment_reported.has_value());
+		CHECK(*eu07vehicle->derailment_reported == &curve.name);
+	}
+	SUBCASE("over it, it overturns") {
+		trust_setting const trust{true};
+		vehicle eu07vehicle{definition::fiz("4e_v1/4e"), 165.0};
+		for (int step = 0; step < 20; ++step) {
+			eu07vehicle.step(curve);
+		}
+		CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
+		CHECK(eu07vehicle->derailment_reports == 0);
+	}
+	SUBCASE("on a track without a limit it overturns") {
+		trust_setting const trust{true};
+		curve.velocity = -1.0;
+		vehicle eu07vehicle{definition::fiz("4e_v1/4e"), 130.0};
+		for (int step = 0; step < 20; ++step) {
+			eu07vehicle.step(curve);
+		}
+		CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
+	}
+	SUBCASE("trustlimits no: the criteria decide at any speed, as before") {
+		trust_setting const trust{false};
+		vehicle eu07vehicle{definition::fiz("4e_v1/4e"), 130.0};
+		for (int step = 0; step < 20; ++step) {
+			eu07vehicle.step(curve);
+		}
+		CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
+		CHECK(eu07vehicle->derailment_reports == 0);
+	}
+	SUBCASE("the same with steps of 0.01 and 0.05 s") {
+		trust_setting const trust{true};
+		for (auto const dt : {0.01, 0.05}) {
+			CAPTURE(dt);
+			auto const steps{static_cast<int>(std::lround(1.0 / dt))};
+			vehicle held{definition::fiz("4e_v1/4e"), 155.0};
+			vehicle overturned{definition::fiz("4e_v1/4e"), 163.0};
+			for (auto step = 0; step < steps; ++step) {
+				held.step(curve, dt);
+				overturned.step(curve, dt);
+			}
+			CHECK(held->Derailed == dr::outcome::none);
+			CHECK(overturned->Derailed == dr::outcome::overturned);
+		}
+	}
+	SUBCASE("monitor tells what the criteria find, as before") {
+		model_setting const monitor{global_settings::derailment_model::monitor};
+		trust_setting const trust{true};
+		vehicle eu07vehicle{definition::fiz("4e_v1/4e"), 110.0};
+		for (int step = 0; step < 100; ++step) {
+			eu07vehicle.step(curve);
+		}
+		CHECK_FALSE(TestFlag(eu07vehicle->DamageFlag, dtrain_out));
+		CHECK(eu07vehicle->derailment_reports == 1);
+	}
+}
