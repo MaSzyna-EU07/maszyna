@@ -64,7 +64,7 @@ class eu07m_model_panel
 	// the last change of the model taken back, or made again; false when there's none
 	bool undo();
 	bool redo();
-	// the part picked taken out, when it's a light source that can be (Del)
+	// the part picked taken out with what it draws, when it can be (Del)
 	bool remove_selected();
 	// a scenery model has a file of the format to edit
 	bool editable(scene::basic_node const *Node) const;
@@ -172,6 +172,8 @@ class eu07m_model_panel
 	void render_channels(TAnimModel &Instance);
 	void render_light_settings(std::uint32_t Component);
 	void render_place(std::uint32_t Index);
+	// the button which takes the part out, greyed with the reason when it can't be; true when it was taken out
+	bool render_remove(std::uint32_t Index, bool Light);
 	void render_advanced(std::uint32_t Index);
 	void render_component(std::uint32_t Index);
 	// over the 3d view: the frame of the part picked, the marks of the light sources and the gizmo
@@ -234,6 +236,7 @@ class eu07m_model_panel
 	std::vector<snapshot> m_redo;
 	snapshot m_before; // the model when no press or drag was going on
 	bool m_changing{false}; // the press or the drag going on has changed the model, its change is kept
+	std::optional<std::uint32_t> m_pick_after; // the part put back by the change taken back or made again, to be picked
 	std::string m_filter; // of the parts in the list of all of them
 	bool m_importable{false}; // the model shown has no file of the format, one can be made of it
 	bool m_whole{false};

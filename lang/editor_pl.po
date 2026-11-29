@@ -17072,3 +17072,15 @@ msgstr "Nie udało się wczytać kabiny %s, powód jest w logu"
 
 msgid "In the cab of %s; the editor draws it while the cab is edited"
 msgstr "W kabinie %s; edytor rysuje ją, dopóki edytujesz kabinę"
+
+msgid "Remove this part (Del)"
+msgstr "Usuń tę część (Del)"
+
+msgid "Takes it out of the model, with what it draws; Ctrl+Z brings it back"
+msgstr "Usuwa ją z modelu razem z tym, co rysuje; Ctrl+Z ją przywraca"
+
+msgid "This part can't be taken out: it has parts under it, or something else in the model points at it (an animation, a light slot, a skin)"
+msgstr "Tej części nie da się usunąć: ma pod sobą inne części albo coś innego w modelu na nią wskazuje (animacja, slot świateł, skóra)"
+
+msgid "Removed {}. Ctrl+Z brings it back"
+msgstr "Usunięto {}. Ctrl+Z ją przywróci"

@@ -335,8 +335,11 @@ in another field of work, the view is free again.
 - **The settings of a part.** A light: a bulb or a spot, its colour (with a few common ones), its brightness, its glowing spot,
   the width of the beam and its bright middle (in degrees from its axis), and whether it casts shadows, has a soft edge and lights
   its own model. The place: the gizmo, and under "Exact values" the position, the rotation (in degrees) and the scale, unless a
-  matrix of `XFRM` places the node; and the distances it is seen from and up to. A light which nothing else points at is taken out
-  with "Remove this light" or Del (`eu07m::remove_node`). "Advanced" holds the fields of the common components (`SOCK`, `JOIN`,
+  matrix of `XFRM` places the node; and the distances it is seen from and up to. A part without parts under it, which nothing else
+  points at (an animation, a light slot, a skin), is taken out with "Remove this part" ("Remove this light" for a light) or Del,
+  with what it draws: its components, its transform and its own mesh, whose vertices and indices leave the streams where no other
+  primitive shares them; the primitives and the references to the geometry store after them move back (`eu07m::remove_node`). So
+  the flat glowing patch under a lamp post of E3D (`placek`) is taken out and a real light source put in the lamp instead. "Advanced" holds the fields of the common components (`SOCK`, `JOIN`,
   `CHNL` with its bindings, `LGHT`, `LSLT`, `EMIT`, `COLL`, `MREF`; the others are shown by their size, strings are edited by their
   text) and "Add a light to this part".
 - **Changes.** A change shows at once on the model the game has (on every instance of it), when that model is the one of the file.

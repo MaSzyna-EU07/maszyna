@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "model/eu07m/eu07m_build.h"
+#include "model/eu07m/eu07m_store.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -19,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstring>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <unordered_map>
 
 namespace eu07m {
@@ -485,14 +487,34 @@ void shift_subtrees(model &Model, std::int32_t const Parent, std::uint32_t const
 	}
 }
 
-// something other than its own components points at the node: the geometry, a transform, a skin, a clip, the data of a component
+// the mesh of the node, which no other node draws; none when it has none or shares it
+std::optional<std::uint32_t> own_mesh(model const &Model, std::uint32_t const Node) {
+	auto const mesh{Model.nodes[Node].mesh};
+	if ((mesh < 0) || (static_cast<std::size_t>(mesh) >= Model.meshes.size()))
+		return std::nullopt;
+	if (std::ranges::count(Model.nodes, mesh, &node_record::mesh) != 1)
+		return std::nullopt;
+	return static_cast<std::uint32_t>(mesh);
+}
+
+// the primitive is one of the mesh
+bool in_mesh(model const &Model, std::optional<std::uint32_t> const Mesh, std::uint32_t const Primitive) {
+	if (false == Mesh.has_value())
+		return false;
+	auto const &mesh{Model.meshes[*Mesh]};
+	return (Primitive >= mesh.primitive_first) && (std::size_t{Primitive} < std::size_t{mesh.primitive_first} + mesh.primitive_count);
+}
+
+// something other than what goes with it points at the node: a primitive of another mesh, a skin, a clip, the data of a component,
+// a vertex group of its mesh. its own transform, the primitives of its own mesh and its own components go with it
 bool node_referenced(model &Model, std::uint32_t const Node) {
 	auto found{false};
 	auto const check = [Node, &found](std::uint32_t const &Index) { found |= (Index == Node); };
-	for (auto const &transform : Model.transforms)
-		check(transform.node);
-	for (auto const &primitive : Model.primitives)
-		check(primitive.node);
+	auto const mesh{own_mesh(Model, Node)};
+	for (std::uint32_t idx = 0; idx < Model.primitives.size(); ++idx) {
+		if (false == in_mesh(Model, mesh, idx))
+			check(Model.primitives[idx].node);
+	}
 	for (auto const &joint : Model.skin_joints)
 		check(joint.node);
 	for (auto const &track : Model.clip_tracks)
@@ -500,6 +522,8 @@ bool node_referenced(model &Model, std::uint32_t const Node) {
 	for (auto const &record : Model.components)
 		visit_payload_nodes(Model, record, check);
 	found |= std::ranges::any_of(Model.skins, [Node](skin_record const &Skin) { return Skin.root == static_cast<std::int32_t>(Node); });
+	if (mesh)
+		found |= std::ranges::any_of(Model.vertex_groups, [&mesh](vertex_group_record const &Group) { return Group.mesh == *mesh; });
 	return found;
 }
 
@@ -546,6 +570,77 @@ std::vector<std::uint32_t> components_of(model const &Model, std::uint32_t const
 	return components;
 }
 
+// the range of each vertex stream the model has, Count elements from First, taken out
+void cut_vertices(model &Model, std::size_t const First, std::size_t const Count) {
+	auto const vertices{Model.vertex_count()};
+	auto const cut = [vertices, First, Count](auto &Stream) {
+		if ((Stream.size() == vertices) && (First + Count <= Stream.size()))
+			Stream.erase(Stream.begin() + static_cast<std::ptrdiff_t>(First), Stream.begin() + static_cast<std::ptrdiff_t>(First + Count));
+	};
+	// the positions last: the others are checked against their count
+	cut(Model.vertex_attributes);
+	cut(Model.weights);
+	cut(Model.weights_wide);
+	cut(Model.vertex_userdata);
+	cut(Model.bindings);
+	cut(Model.positions);
+}
+
+// the vertices and the indices of the primitive taken out of the streams, when they are its own, and the other primitives after them
+// moved back over them; shared ones stay
+void cut_geometry(model &Model, std::uint32_t const Primitive) {
+	if (false == shareable(Model, Primitive))
+		return;
+	auto const removed{Model.primitives[Primitive]};
+	auto const vertex_end{std::size_t{removed.base_vertex} + removed.vertex_count};
+	cut_vertices(Model, removed.base_vertex, removed.vertex_count);
+	auto const indexed{(removed.flags & primitive_flags::indexed) != 0};
+	auto const wide{(removed.flags & primitive_flags::index32) != 0};
+	auto const index_end{std::size_t{removed.first_index} + removed.index_count};
+	if (indexed && wide && (index_end <= Model.indices32.size()))
+		Model.indices32.erase(Model.indices32.begin() + removed.first_index, Model.indices32.begin() + static_cast<std::ptrdiff_t>(index_end));
+	else if (indexed && (false == wide) && (index_end <= Model.indices16.size()))
+		Model.indices16.erase(Model.indices16.begin() + removed.first_index, Model.indices16.begin() + static_cast<std::ptrdiff_t>(index_end));
+	for (std::uint32_t idx = 0; idx < Model.primitives.size(); ++idx) {
+		auto &primitive{Model.primitives[idx]};
+		if (idx == Primitive)
+			continue;
+		if (primitive.base_vertex >= vertex_end)
+			primitive.base_vertex -= removed.vertex_count;
+		auto const same_indices{indexed && ((primitive.flags & primitive_flags::indexed) != 0) && (((primitive.flags & primitive_flags::index32) != 0) == wide)};
+		if (same_indices && (primitive.first_index >= index_end))
+			primitive.first_index -= removed.index_count;
+	}
+}
+
+// the primitive taken out with its geometry; the meshes and the references to the store after it close up
+void erase_primitive(model &Model, std::uint32_t const Primitive) {
+	cut_geometry(Model, Primitive);
+	std::erase_if(Model.geometry_references, [Primitive](geometry_reference_record const &Reference) { return Reference.primitive == Primitive; });
+	for (auto &reference : Model.geometry_references) {
+		if (reference.primitive > Primitive)
+			--reference.primitive;
+	}
+	Model.primitives.erase(Model.primitives.begin() + Primitive);
+	for (auto &mesh : Model.meshes)
+		close_range(mesh.primitive_first, mesh.primitive_count, Primitive);
+}
+
+// the mesh taken out with its primitives; the meshes after it move back by one
+void erase_mesh(model &Model, std::uint32_t const Mesh) {
+	while (Model.meshes[Mesh].primitive_count > 0)
+		erase_primitive(Model, Model.meshes[Mesh].primitive_first + Model.meshes[Mesh].primitive_count - 1);
+	Model.meshes.erase(Model.meshes.begin() + Mesh);
+	for (auto &node : Model.nodes) {
+		if (node.mesh > static_cast<std::int32_t>(Mesh))
+			--node.mesh;
+	}
+	for (auto &group : Model.vertex_groups) {
+		if (group.mesh > Mesh)
+			--group.mesh;
+	}
+}
+
 } // namespace
 
 std::uint32_t insert_node(model &Model, std::int32_t const Parent, node_record Node) {
@@ -568,7 +663,10 @@ std::uint32_t insert_node(model &Model, std::int32_t const Parent, node_record N
 }
 
 bool node_removable(model &Model, std::uint32_t const Node) {
-	if ((Node >= Model.nodes.size()) || (Model.nodes[Node].subtree_end != Node + 1) || (Model.nodes[Node].mesh >= 0) || node_referenced(Model, Node))
+	if ((Node >= Model.nodes.size()) || (Model.nodes[Node].subtree_end != Node + 1) || node_referenced(Model, Node))
+		return false;
+	// geometry which another node draws too stays, and with it the node
+	if ((Model.nodes[Node].mesh >= 0) && (false == own_mesh(Model, Node).has_value()))
 		return false;
 	auto const components{components_of(Model, Node)};
 	return std::ranges::none_of(components, [&Model](std::uint32_t const Component) { return component_referenced(Model, Component); });
@@ -581,6 +679,11 @@ bool remove_node(model &Model, std::uint32_t const Node) {
 	auto const components{components_of(Model, Node)};
 	for (auto component{components.rbegin()}; component != components.rend(); ++component)
 		erase_component(Model, *component);
+	// its own transform and its geometry go with it
+	std::erase_if(Model.transforms, [Node](transform_record const &Transform) { return Transform.node == Node; });
+	if (auto const mesh{own_mesh(Model, Node)})
+		erase_mesh(Model, *mesh);
+	Model.nodes[Node].mesh = -1;
 	visit_node_references(Model, node_shift{Node, true});
 	for (auto &skin : Model.skins) {
 		if (skin.root > static_cast<std::int32_t>(Node))

@@ -57,12 +57,14 @@ void compute_bounds(model &Model);
 // the subtrees, the transforms, the primitives, the skins, the tracks of the clips, the targets of the components and the nodes
 // in their data. the index of the names and the bounds, where the model has them, are built again. returns the index of the node
 std::uint32_t insert_node(model &Model, std::int32_t Parent, node_record Node);
-// the node can be taken out: a leaf without geometry which nothing points at but its own components, and those components aren't
-// pointed at by the data of others (the bindings of a channel, the light sources of a light slot)
+// the node can be taken out: a leaf which nothing points at but what goes with it (its components, its transform, its own mesh), whose
+// mesh no other node draws and has no vertex groups, and whose components aren't pointed at by the data of others (the bindings of a
+// channel, the light sources of a light slot)
 bool node_removable(model &Model, std::uint32_t Node);
-// takes out the node, which node_removable() allows, with its components; each reference to the nodes and the components after
-// them moves back by one, the data of the components taken out stays unreferenced. the index of the names and the bounds, where
-// the model has them, are built again. false, and nothing changed, when the node can't be taken out
+// takes out the node, which node_removable() allows, with its components, its transform and its mesh with the primitives; their
+// vertices and indices, where no other primitive shares them, leave the streams. each reference to the nodes, the meshes, the
+// primitives, the components and the vertices after them moves back; the data of the components taken out stays unreferenced. the
+// index of the names and the bounds, where the model has them, are built again. false, and nothing changed, when it can't be
 bool remove_node(model &Model, std::uint32_t Node);
 // appends a component of the type aimed at the target, with its data; returns its index. a node or a vertex group without
 // components lists it as its range

@@ -157,3 +157,79 @@ TEST_CASE("eu07m: a node with children, or one something points at, isn't taken 
 	CHECK(listed_node(model, 0, 1) == 2);
 	CHECK(eu07m::validate(model).empty());
 }
+
+namespace {
+
+// root (0) { decal (1), lamp (2) }: the decal and the lamp have a triangle of their own each, the lamp's after the decal's in the
+// streams; a vertex has a position and its attributes
+eu07m::model geometry_model() {
+	eu07m::model model;
+	auto const node = [&model](std::string_view const Name, std::int32_t const Parent, std::uint32_t const End, std::int32_t const Mesh) {
+		eu07m::node_record record;
+		record.name = model.intern(Name);
+		record.parent = Parent;
+		record.subtree_end = End;
+		record.mesh = Mesh;
+		model.nodes.push_back(record);
+	};
+	node("root", -1, 3, -1);
+	node("decal", 0, 2, 0);
+	node("lamp", 0, 3, 1);
+	for (std::uint32_t mesh = 0; mesh < 2; ++mesh) {
+		eu07m::mesh_record record;
+		record.primitive_first = mesh;
+		record.primitive_count = 1;
+		model.meshes.push_back(record);
+		eu07m::primitive_record primitive;
+		primitive.first_index = mesh * 3;
+		primitive.index_count = 3;
+		primitive.base_vertex = mesh * 3;
+		primitive.vertex_count = 3;
+		primitive.node = mesh + 1;
+		primitive.flags = static_cast<std::uint32_t>(eu07m::topology::triangles) | eu07m::primitive_flags::indexed | eu07m::primitive_flags::opaque;
+		model.primitives.push_back(primitive);
+		for (std::uint16_t vertex = 0; vertex < 3; ++vertex) {
+			model.positions.push_back({static_cast<float>(mesh), static_cast<float>(vertex), 0.f});
+			model.vertex_attributes.emplace_back();
+			model.indices16.push_back(vertex);
+		}
+	}
+	eu07m::build_name_index(model);
+	return model;
+}
+
+} // namespace
+
+TEST_CASE("eu07m: a part taken out takes its geometry, and the parts after it move into its place") {
+	auto model{geometry_model()};
+	REQUIRE(eu07m::validate(model).empty());
+	REQUIRE(eu07m::node_removable(model, 1));
+	REQUIRE(eu07m::remove_node(model, 1));
+	REQUIRE(model.nodes.size() == 2);
+	CHECK(model.string(model.nodes[1].name) == "lamp");
+	CHECK(model.nodes[0].subtree_end == 2);
+	REQUIRE(model.meshes.size() == 1);
+	CHECK(model.nodes[1].mesh == 0);
+	REQUIRE(model.primitives.size() == 1);
+	CHECK(model.meshes[0].primitive_first == 0);
+	CHECK(model.primitives[0].base_vertex == 0);
+	CHECK(model.primitives[0].first_index == 0);
+	CHECK(model.primitives[0].node == 1);
+	// the lamp's vertices are the ones left
+	REQUIRE(model.positions.size() == 3);
+	CHECK(model.positions[0][0] == 1.f);
+	CHECK(model.vertex_attributes.size() == 3);
+	CHECK(model.indices16.size() == 3);
+	CHECK(eu07m::validate(model).empty());
+	eu07m::model read;
+	REQUIRE(eu07m::read(eu07m::write(model), read).ok);
+	CHECK(read.primitives.size() == 1);
+}
+
+TEST_CASE("eu07m: a part whose mesh another part draws too isn't taken out") {
+	auto model{geometry_model()};
+	model.nodes[2].mesh = 0;
+	CHECK_FALSE(eu07m::node_removable(model, 1));
+	CHECK_FALSE(eu07m::remove_node(model, 1));
+	CHECK(model.primitives.size() == 2);
+}
