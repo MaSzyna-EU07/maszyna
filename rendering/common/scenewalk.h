@@ -539,6 +539,8 @@ class scene_walk
 	};
 	std::unordered_map<scene::basic_cell::instance_bucket_key, walk_record, scene::basic_cell::instance_bucket_key_hash> m_walkrecords;
 	int m_walkrankcutoff{0}; // Global.gfx_shadow_rank_cutoff the walks were made with
+	// how many times the streamer had given banks their data when the walks were made (gfx::geometry_streamer::adoptions())
+	std::uint64_t m_streamadoptions{0};
 	// what the walks of the frame did, for the panel: walks made, of them not kept, walks taken from earlier frames, and the cpu time
 	// of the walks and of putting the draws in order with their blocks uploaded
 	struct walk_counts

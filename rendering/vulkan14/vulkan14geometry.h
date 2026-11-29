@@ -98,6 +98,11 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	}
 	bool indirect_source_(gfx::geometry_handle const &Geometry, gfx::indirect_source &Source) override;
 	void release_() override;
+	// a streamed bank keeps the compact layout of an EU07M model on the gpu as it is
+	bool compact_layout_() const override
+	{
+		return true;
+	}
 	// the buffers made anew for all the chunks
 	bool build();
 	// the chunks changed in place copied to the buffers
@@ -126,8 +131,7 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	bool m_failed{false};
 	std::chrono::steady_clock::time_point m_failedat{};
 	VkDeviceSize m_bytes{0};
-	// the buffers made or updated by one of the threads drawing from the bank at a time
-	std::mutex m_mutex;
+	// the buffers are made or updated by one of the threads drawing from the bank at a time (gfx::geometry_bank::m_buildmutex)
 };
 
 } // namespace vk14

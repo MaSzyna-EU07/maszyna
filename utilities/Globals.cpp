@@ -1008,6 +1008,31 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "modelstreaming")
+    {
+        // yes: the geometry of the larger scenery models of .eu07m files is read when they're about to be drawn
+        ParseOne(Parser, modelstreaming);
+        return true;
+    }
+
+    if (token == "modelstreaming.minsize")
+    {
+        ParseOneClamped(Parser, modelstreaming_minsize, 0, 1 << 20);
+        return true;
+    }
+
+    if (token == "modelstreaming.evictafter")
+    {
+        ParseOneClamped(Parser, modelstreaming_evictafter, 1.f, 3600.f);
+        return true;
+    }
+
+    if (token == "modelstreaming.budget")
+    {
+        ParseOneClamped(Parser, modelstreaming_budget, 0, 1 << 20);
+        return true;
+    }
+
     if (token == "fpslimit")
     {
         float fpslimit = 0.f;
@@ -2673,6 +2698,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "pause", ( iPause & 1 ) != 0 );
 	export_as_text(Output, "priorityLoadText3D", priorityLoadText3D);
 	export_as_text(Output, "modelformat", std::string{modelformat_eu07m ? "eu07m" : "legacy"});
+	export_as_text(Output, "modelstreaming", modelstreaming);
+	export_as_text(Output, "modelstreaming.minsize", modelstreaming_minsize);
+	export_as_text(Output, "modelstreaming.evictafter", modelstreaming_evictafter);
+	export_as_text(Output, "modelstreaming.budget", modelstreaming_budget);
     export_as_text( Output, "lang", asLang );
     export_as_text( Output, "python.updatetime", PythonScreenUpdateRate );
     Output

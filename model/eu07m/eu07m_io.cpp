@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/eu07m/eu07m_io.h"
 #include "model/eu07m/eu07m_dump.h"
+#include "utilities/wholefile.h"
 
 #include "meshoptimizer.h"
 #include "zstd.h"
@@ -346,14 +347,30 @@ constexpr std::uint64_t section_size_limit{std::uint64_t{1} << 30};
 // and the most all the sections of a model may unpack to together
 constexpr std::uint64_t model_size_limit{std::uint64_t{2} << 30};
 
+bool is_vertex_stream(std::uint32_t Id);
+
 class file_reader {
   public:
-	file_reader(std::span<std::byte const> const File, read_options const &Options) : m_file(File), m_options(Options) {}
+	// the whole file in memory
+	file_reader(std::span<std::byte const> const File, read_options const &Options) : m_file(File), m_size(File.size()), m_options(Options) {}
+	// a part of a file of Size bytes: Window holds the bytes from Base on
+	file_reader(std::span<std::byte const> const Window, std::uint64_t const Base, std::uint64_t const Size, read_options const &Options)
+	    : m_file(Window), m_base(Base), m_size(Size), m_options(Options) {}
 	read_result run(model &Model);
+	// the file at Path, of which only the parts with the sections the options ask for are read
+	static read_result run_file(std::string const &Path, model &Model, read_options const &Options);
 
   private:
 	bool read_header(file_header &Header);
 	bool read_entries(file_header const &Header, std::vector<section_entry> &Entries);
+	read_result read_sections(file_header const &Header, std::vector<section_entry> const &Sections, model &Model);
+	// whether the reader holds the bytes of the section, and the bytes
+	bool holds(section_entry const &Entry) const {
+		return Entry.offset >= m_base && Entry.offset - m_base <= m_file.size() && Entry.stored_size <= m_file.size() - (Entry.offset - m_base);
+	}
+	std::span<std::byte const> stored_bytes(section_entry const &Entry) const {
+		return m_file.subspan(static_cast<std::size_t>(Entry.offset - m_base), static_cast<std::size_t>(Entry.stored_size));
+	}
 	bool unpack(section_entry const &Entry, std::vector<std::byte> &Storage, std::span<std::byte const> &Bytes);
 	bool dispatch(section_entry const &Entry, section_bytes const &Section, model &Model);
 	bool vertex_stream(section_entry const &Entry, model &Model, bool &Handled);
@@ -367,23 +384,27 @@ class file_reader {
 	}
 
 	std::span<std::byte const> m_file;
+	std::uint64_t m_base{0}; // where m_file starts in the file
+	std::uint64_t m_size{0}; // of the whole file
 	read_options m_options;
 	std::string m_error;
 };
 
+// the header, from the start of the file the reader holds
 bool file_reader::read_header(file_header &Header) {
-	if (m_file.size() < sizeof(file_header))
+	if (m_base != 0 || m_file.size() < sizeof(file_header))
 		return fail("the file is shorter than the header");
 	std::memcpy(&Header, m_file.data(), sizeof(file_header));
 	if (Header.magic != file_header{}.magic)
 		return fail("the file isn't an EU07M model");
 	if (Header.major != version_major)
 		return fail(std::format("the model has version {}.{}, this program reads version {}", Header.major, Header.minor, version_major));
-	if (Header.file_size > m_file.size())
-		return fail(std::format("the file is cut short: {} bytes of {}", m_file.size(), Header.file_size));
+	if (Header.file_size > m_size)
+		return fail(std::format("the file is cut short: {} bytes of {}", m_size, Header.file_size));
 	if (Header.file_size < sizeof(file_header))
 		return fail(std::format("the file claims {} bytes, less than its header", Header.file_size));
-	m_file = m_file.first(Header.file_size);
+	m_size = Header.file_size;
+	m_file = m_file.first(static_cast<std::size_t>(std::min<std::uint64_t>(m_file.size(), m_size)));
 	if (m_options.verify_hash && hash_bytes(m_file.subspan(sizeof(file_header))) != Header.content_hash)
 		return fail("the content of the file doesn't match its hash");
 	return true;
@@ -391,16 +412,18 @@ bool file_reader::read_header(file_header &Header) {
 
 bool file_reader::read_entries(file_header const &Header, std::vector<section_entry> &Entries) {
 	auto const tablesize{std::uint64_t{Header.section_count} * sizeof(section_entry)};
-	if (Header.toc_offset > m_file.size() || tablesize > m_file.size() - Header.toc_offset)
+	if (Header.toc_offset > m_size || tablesize > m_size - Header.toc_offset)
 		return fail("the list of the sections lies outside the file");
+	if (Header.toc_offset < m_base || Header.toc_offset - m_base > m_file.size() || tablesize > m_file.size() - (Header.toc_offset - m_base))
+		return fail("the list of the sections isn't in the part of the file read");
 	Entries.resize(Header.section_count);
 	if (false == Entries.empty())
-		std::memcpy(Entries.data(), m_file.data() + Header.toc_offset, tablesize);
+		std::memcpy(Entries.data(), m_file.data() + (Header.toc_offset - m_base), tablesize);
 	std::unordered_set<std::uint32_t> seen;
 	seen.reserve(Entries.size());
 	std::uint64_t total{0};
 	for (auto const &entry : Entries) {
-		if (entry.offset > m_file.size() || entry.stored_size > m_file.size() - entry.offset)
+		if (entry.offset > m_size || entry.stored_size > m_size - entry.offset)
 			return fail(std::format("section {} lies outside the file", fourcc_name(entry.id)));
 		if (entry.size > section_size_limit)
 			return fail(std::format("section {} claims {} bytes", fourcc_name(entry.id), entry.size));
@@ -414,7 +437,7 @@ bool file_reader::read_entries(file_header const &Header, std::vector<section_en
 }
 
 bool file_reader::unpack(section_entry const &Entry, std::vector<std::byte> &Storage, std::span<std::byte const> &Bytes) {
-	auto const stored{m_file.subspan(Entry.offset, Entry.stored_size)};
+	auto const stored{stored_bytes(Entry)};
 	if ((Entry.flags & section_flags::meshopt) != 0)
 		return fail(std::format("section {} is in a codec only the vertex and index streams may be in", fourcc_name(Entry.id)));
 	if ((Entry.flags & section_flags::zstd) == 0) {
@@ -436,7 +459,7 @@ bool file_reader::unpack(section_entry const &Entry, std::vector<std::byte> &Sto
 
 // the zstd frame of the section, of at most Limit bytes
 bool file_reader::unzstd(section_entry const &Entry, std::size_t const Limit, std::vector<std::byte> &Output) {
-	auto const stored{m_file.subspan(Entry.offset, Entry.stored_size)};
+	auto const stored{stored_bytes(Entry)};
 	auto const size{ZSTD_getFrameContentSize(stored.data(), stored.size())};
 	if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR || size > Limit)
 		return fail(std::format("section {} doesn't unpack to a size its codec can have", fourcc_name(Entry.id)));
@@ -461,7 +484,7 @@ bool file_reader::decode(section_entry const &Entry, std::span<std::byte const> 
 template <typename Type_> bool file_reader::unpack_into(section_entry const &Entry, std::vector<Type_> &Output, stream_codec const Codec) {
 	if (Entry.size % sizeof(Type_) != 0)
 		return fail(std::format("section {} of {} bytes isn't a whole number of elements of {} bytes", fourcc_name(Entry.id), Entry.size, sizeof(Type_)));
-	auto const stored{m_file.subspan(Entry.offset, Entry.stored_size)};
+	auto const stored{stored_bytes(Entry)};
 	if ((Entry.flags & section_flags::meshopt) != 0) {
 		auto const count{static_cast<std::size_t>(Entry.size) / sizeof(Type_)};
 		// the result of the codec is never larger than its bound, which caps what a broken zstd frame can claim
@@ -537,7 +560,7 @@ bool file_reader::read_streams(std::vector<section_entry> const &Sections, model
 	// of its own would end the program
 	auto const unpack_one{[this, &streams, &errors, &Model](std::size_t const Index) {
 		try {
-			file_reader worker{m_file, m_options};
+			file_reader worker{m_file, m_base, m_size, m_options};
 			bool handled{false};
 			if (false == worker.vertex_stream(streams[Index], Model, handled)) // NOSONAR: S2259 false positive, worker is a local object and no pointer is null here
 				errors[Index] = std::move(worker.m_error);
@@ -631,15 +654,25 @@ read_result file_reader::run(model &Model) {
 	std::vector<section_entry> sections;
 	if (false == read_header(header) || false == read_entries(header, sections))
 		return {false, m_error};
-	Model.flags = header.flags;
-	Model.source_hash = header.source_hash;
+	return read_sections(header, sections, Model);
+}
+
+read_result file_reader::read_sections(file_header const &Header, std::vector<section_entry> const &Sections, model &Model) {
+	Model.flags = Header.flags;
+	Model.source_hash = Header.source_hash;
+	read_result result{true, {}, Header.content_hash, 0};
+	for (auto const &entry : Sections) {
+		if (is_vertex_stream(entry.id))
+			result.stream_bytes += entry.size;
+	}
 	std::vector<std::byte> storage;
-	if (false == read_streams(sections, Model)) {
+	if (m_options.streams && false == read_streams(Sections, Model)) {
 		Model = model{};
 		return {false, m_error};
 	}
-	for (auto const &entry : sections) {
-		if (is_vertex_stream(entry.id))
+	for (auto const &entry : Sections) {
+		// a section the reader hasn't the bytes of wasn't asked for (read_file())
+		if (is_vertex_stream(entry.id) || false == holds(entry))
 			continue;
 		if (false == known_section(entry.id)) {
 			// a section this reader doesn't know: one the model needs is refused before its codec is looked at; one it can
@@ -659,21 +692,73 @@ read_result file_reader::run(model &Model) {
 		}
 	}
 	for (auto const required : {section::strings, section::nodes, section::meshes, section::primitives, section::positions, section::attributes, section::materials}) {
-		if (std::ranges::none_of(sections, [required](section_entry const &Entry) { return Entry.id == required; })) {
+		if (std::ranges::none_of(Sections, [required](section_entry const &Entry) { return Entry.id == required; })) {
 			Model = model{};
 			return {false, std::format("the model has no section {}", fourcc_name(required))};
 		}
 	}
 	// the geometry kept in the store of the family goes back in its place in the streams
-	if (std::string error; false == insert_blocks(Model, m_options.blocks, error, m_options.verify_hash)) {
+	if (std::string error; m_options.streams && false == insert_blocks(Model, m_options.blocks, error, m_options.verify_hash)) {
 		Model = model{};
 		return {false, error};
 	}
-	if (auto const faults{validate(Model, 1)}; false == faults.empty()) {
+	if (auto const faults{validate(Model, 1, m_options.streams ? validate_scope::whole : validate_scope::structure)}; false == faults.empty()) {
 		Model = model{};
 		return {false, faults.front()};
 	}
-	return {true, {}};
+	return result;
+}
+
+// whether read_file() reads the section: the streams when they're asked for, and the sections it knows or keeps or has to refuse
+bool wanted_section(section_entry const &Entry, read_options const &Options) {
+	if (is_vertex_stream(Entry.id))
+		return Options.streams;
+	return known_section(Entry.id) || Options.keep_unknown || (Entry.flags & section_flags::required) != 0;
+}
+
+read_result file_reader::run_file(std::string const &Path, model &Model, read_options const &Options) {
+	Model = model{};
+	file_parts file{Path};
+	if (false == file.is_open())
+		return {false, "the file can't be opened"};
+	// a part of the file can't be checked with the hash of the whole content
+	auto options{Options};
+	options.verify_hash = false;
+	std::array<std::byte, sizeof(file_header)> head{};
+	auto const headsize{static_cast<std::size_t>(std::min<std::uint64_t>(file.size(), head.size()))};
+	if (false == file.read(0, headsize, head.data()))
+		return {false, "the file can't be read"};
+	file_reader start{std::span<std::byte const>{head}.first(headsize), 0, file.size(), options};
+	file_header header;
+	if (false == start.read_header(header))
+		return {false, start.m_error};
+	auto const tablesize{std::uint64_t{header.section_count} * sizeof(section_entry)};
+	if (header.toc_offset > header.file_size || tablesize > header.file_size - header.toc_offset)
+		return {false, "the list of the sections lies outside the file"};
+	std::vector<std::byte> table(static_cast<std::size_t>(tablesize));
+	if (false == file.read(header.toc_offset, table.size(), table.data()))
+		return {false, "the file can't be read"};
+	file_reader list{table, header.toc_offset, header.file_size, options};
+	std::vector<section_entry> sections;
+	if (false == list.read_entries(header, sections))
+		return {false, list.m_error};
+	// one read of the part of the file which holds the sections wanted; the sections lie in the order they're written, the structure
+	// first and the streams after it, so without the streams the part is a small one
+	auto first{std::numeric_limits<std::uint64_t>::max()};
+	std::uint64_t last{0};
+	for (auto const &entry : sections) {
+		if (false == wanted_section(entry, options))
+			continue;
+		first = std::min(first, entry.offset);
+		last = std::max(last, entry.offset + entry.stored_size);
+	}
+	if (first > last)
+		first = last;
+	std::vector<std::byte> window(static_cast<std::size_t>(last - first));
+	if (false == file.read(first, window.size(), window.data()))
+		return {false, "the file can't be read"};
+	file_reader reader{window, first, header.file_size, options};
+	return reader.read_sections(header, sections, Model);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -854,7 +939,7 @@ bool valid_payload(model const &Model, component_record const &Record, std::span
 
 class validator {
   public:
-	validator(model const &Model, std::size_t const Limit) : m_model(Model), m_limit(Limit) {}
+	validator(model const &Model, std::size_t const Limit, validate_scope const Scope) : m_model(Model), m_limit(Limit), m_streams(Scope == validate_scope::whole) {}
 	std::vector<std::string> run();
 
   private:
@@ -889,6 +974,7 @@ class validator {
 
 	model const &m_model;
 	std::size_t m_limit;
+	bool m_streams; // the streams are there to check against (validate_scope::whole)
 	std::vector<std::string> m_faults;
 };
 
@@ -976,7 +1062,7 @@ void validator::skinned(std::uint32_t const Index, primitive_record const &Primi
 }
 
 void validator::primitive(std::uint32_t const Index, primitive_record const &Primitive) {
-	if (std::uint64_t{Primitive.base_vertex} + Primitive.vertex_count > m_model.vertex_count()) {
+	if (m_streams && std::uint64_t{Primitive.base_vertex} + Primitive.vertex_count > m_model.vertex_count()) {
 		fault(std::format("primitive {} has vertices out of range", Index));
 		return;
 	}
@@ -986,12 +1072,16 @@ void validator::primitive(std::uint32_t const Index, primitive_record const &Pri
 		fault(std::format("primitive {} belongs to node {}, which isn't there", Index, Primitive.node));
 	if (Primitive.material != no_index && Primitive.material >= m_model.materials.size())
 		fault(std::format("primitive {} has material {} out of range", Index, Primitive.material));
-	if ((Primitive.flags & primitive_flags::indexed) != 0)
-		indices(Index, Primitive);
+	if ((Primitive.flags & primitive_flags::indexed) != 0) {
+		if (m_streams)
+			indices(Index, Primitive);
+	}
 	else if (std::uint64_t{Primitive.first_index} + Primitive.index_count > Primitive.vertex_count)
 		fault(std::format("primitive {} draws vertices past its own", Index));
 	if (Primitive.skin < -1 || Primitive.skin >= static_cast<std::int64_t>(m_model.skins.size()))
 		fault(std::format("primitive {} has skin {} out of range", Index, Primitive.skin));
+	else if (false == m_streams)
+		return; // the joints and the light slots of the vertices are in the streams
 	else if ((Primitive.flags & primitive_flags::rigid_joints) != 0)
 		bound(Index, Primitive);
 	else if (Primitive.skin >= 0 && m_model.weights.size() != m_model.vertex_count() && m_model.weights_wide.size() != m_model.vertex_count())
@@ -1034,6 +1124,8 @@ void validator::primitives() {
 }
 
 void validator::streams() {
+	if (false == m_streams)
+		return;
 	auto const count{m_model.vertex_count()};
 	if (m_model.vertex_attributes.size() != count)
 		fault(std::format("VATT has {} vertices, VPOS {}", m_model.vertex_attributes.size(), count));
@@ -1085,7 +1177,7 @@ void validator::vertex_groups() {
 		}
 		if ((group.flags & vertex_group_flags::weighted) != 0 && end > m_model.vertex_group_weights.size())
 			fault(std::format("vertex group {} has weights out of range", idx));
-		for (auto item = std::size_t{group.item_first}; item < end; item += itemsize) {
+		for (auto item = std::size_t{group.item_first}; m_streams && item < end; item += itemsize) {
 			auto const last{ranges ? std::uint64_t{m_model.vertex_group_items[item]} + m_model.vertex_group_items[item + 1] : std::uint64_t{m_model.vertex_group_items[item]} + 1};
 			if (last > m_model.vertex_count()) {
 				fault(std::format("vertex group {} has vertices out of range", idx));
@@ -1212,7 +1304,7 @@ void validator::geometry_references() {
 		auto const indices{(primitive.flags & primitive_flags::indexed) != 0 ? primitive.index_count : 0u};
 		if (reference.vertex_count != primitive.vertex_count || reference.index_count != indices)
 			fault(std::format("the geometry reference of primitive {} has other counts than the primitive", reference.primitive));
-		else if (false == shareable(m_model, reference.primitive))
+		else if (m_streams && false == shareable(m_model, reference.primitive))
 			fault(std::format("primitive {} is in the geometry store, and shares its vertices or indices with another one", reference.primitive));
 	}
 }
@@ -1288,8 +1380,12 @@ read_result read(std::span<std::byte const> const File, model &Model, read_optio
 	return file_reader{File, Options}.run(Model);
 }
 
-std::vector<std::string> validate(model const &Model, std::size_t const Limit) {
-	return validator{Model, Limit}.run();
+std::vector<std::string> validate(model const &Model, std::size_t const Limit, validate_scope const Scope) {
+	return validator{Model, Limit, Scope}.run();
+}
+
+read_result read_file(std::string const &Path, model &Model, read_options const &Options) {
+	return file_reader::run_file(Path, Model, Options);
 }
 
 } // namespace eu07m

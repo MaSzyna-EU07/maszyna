@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
 #include "rendering/renderer.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/modelprefetch.h"
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
 #include "utilities/logfiles.h"
@@ -799,6 +801,15 @@ int eu07_application::run()
 		if (simulation::is_ready && EditorTerrain.active())
 			EditorTerrain.update(Global.pCamera.Pos);
 		Timer::subsystem.loop_terrain.stop();
+
+		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
+		// banks it was read for, and let go of where it's unused
+		if ((Global.modelstreaming && GfxRenderer->Streams_Geometry()) || GfxRenderer->Prefetches_Textures())
+		{
+			if (simulation::is_ready)
+				gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
+			gfx::geometry_streamer::instance().update();
+		}
 
 		Timer::subsystem.loop_tasks.start();
 		m_taskqueue.update();

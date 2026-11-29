@@ -55,6 +55,9 @@ class shape_node;
 }
 
 class TModel3d;
+namespace eu07m {
+struct model;
+}
 using nameoffset_sequence = std::vector<std::pair<std::string, glm::vec3>>;
 
 class TSubModel
@@ -173,6 +176,9 @@ public: // chwilowo
     std::shared_ptr<skinning::skinned_geometry> m_skin;
     glm::mat4 m_clipanimation{1.f}; // applied after the matrix of the submodel (at_Clip)
     float m_boundingradius { 0 };
+    // of a submodel of a streamed EU07M model (modelstreaming): the bounds of its node, minimum and maximum, in its space, taken in
+    // place of the vertices, which may not be there (the bounding radius, the bounds of the branches)
+    std::array<glm::vec3, 2> const *m_nodebounds { nullptr };
     std::uintptr_t iAnimOwner{ 0 }; // roboczy numer egzemplarza, który ustawił animację
     TAnimType b_aAnim{ TAnimType::at_None }; // kody animacji oddzielnie, bo zerowane
 	std::shared_ptr<float4x4> mAnimMatrix; // macierz do animacji kwaternionowych
@@ -331,12 +337,27 @@ private:
     std::vector<skinning::skin> m_skins; // of an EU07M model, the skinned submodels refer to them
     std::vector<animation::clip> m_clips; // of an EU07M model, the nodes are the submodels of the same index
     std::vector<animation::channel> m_channels; // of an EU07M model
+    bool m_streamed { false }; // the geometry is streamed (modelstreaming)
+    std::vector<std::array<glm::vec3, 2>> m_nodebounds; // of a streamed EU07M model, for TSubModel::m_nodebounds
 
     void finish_binary( bool dynamic, bool hastangents );
+    // the bounding radius of a streamed model from the bounds of its nodes, in place of TSubModel::create_geometry()
+    void bounds_from_nodes();
+    // the geometry bank of an EU07M model made streamed, the bounds of the nodes kept (model/eu07m/eu07m_load.cpp)
+    void stream_geometry( std::string const &FileName, eu07m::model const &Model, std::uint64_t const Hash );
 
 public:
+    // the geometry of the model may be streamed (modelstreaming): set by who asks for the model before it's loaded
+    // (TModelsManager::GetModel()), for the scenery models
+    bool m_streamable { false };
+
     TModel3d() = default;
     ~TModel3d();
+    // the geometry is streamed: its banks get their data when they're drawn and let go of it when unused
+    bool streamed() const {
+        return m_streamed; }
+    // the geometry of a streamed model loaded now and kept for good: the model is wanted by something which reads its vertices (a vehicle)
+    void pin_geometry();
     float bounding_radius() const {
         return Root ? Root->m_boundingradius : 0.f; }
 	inline TSubModel * GetSMRoot() { return Root; };

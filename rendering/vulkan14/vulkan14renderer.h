@@ -83,6 +83,20 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::geometry_handle Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
 	// the compact streams stay as they are: the bank of an EU07M model keeps them on the gpu, 28 bytes a vertex
 	gfx::geometry_handle Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
+	std::vector<std::string> Memory_Report() override;
+	// the streaming of the geometry (modelstreaming)
+	bool Streams_Geometry() const override;
+	void Stream_Bank(gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source) override;
+	gfx::geometry_handle Insert_Streamed(gfx::geometrybank_handle const &Bank, int const Type) override;
+	void Pin_Bank(gfx::geometrybank_handle const &Bank) override;
+	void Touch_Bank(gfx::geometrybank_handle const &Bank, float const Priority) override;
+	// the streaming of the textures (gfx.textures.streaming): read ahead by the prefetch of the models
+	bool Prefetches_Textures() const override;
+	void Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin) override;
+	std::size_t Textures_Being_Read() const override;
+	void Collect_Start_Textures(bool const Collect) override;
+	std::size_t Make_Start_Textures() override;
+	void Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin) override;
 	bool Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, std::size_t const Offset = 0) override;
 	bool Replace_Indexed(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry) override;
 	bool Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) override;
@@ -565,6 +579,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::geometrybank_manager &m_geometry{m_geometrystore};
 	std::vector<gfx::geometry_bank *> m_bankstore;
 	std::vector<gfx::geometry_bank *> &m_banks{m_bankstore};
+	// the textures read ahead around the start, made before the simulation starts (Collect_Start_Textures())
+	bool m_collectstart{false};
+	std::vector<texture_handle> m_starttextures;
 	material_manager m_materialstore;
 	material_manager &m_materials{m_materialstore};
 	material_handle m_invalid_material{null_handle};

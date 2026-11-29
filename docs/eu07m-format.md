@@ -384,6 +384,46 @@ own. It applies to EU07M and E3D models alike.
 - Measured (Vulkan, 200 heads `s4ipcpb_dd`): with `gfx.gpucull 0` the frame 9.2 ms → 1.5–2.5 ms and 2400 → 16 draw calls, with
   `gfx.gpucull 1` 9.1 ms → 3.0 ms and 2410 → 26 draw calls.
 
+### Streaming of the geometry
+
+With `modelstreaming yes` in `eu07.ini` (the default; `no` turns it off), and `modelformat eu07m`, the vertex and index streams of the larger scenery
+models are read when the models are about to be drawn and let go of when they're unused for a while. The table of sections makes it
+possible: the loading of the scenery reads only the structure of such a model (everything but `VPOS VATT VSKN VSKW VUSR VBND IDX2
+IDX4`, one read of the beginning of the file), and the streams are read later from the same file, with the blocks of the store
+(`GREF`). The format doesn't change for it.
+
+- **Which models.** A scenery model (`node … model`) of an `.eu07m` file of at least `modelstreaming.minsize` KiB (default 256),
+  without skins, stars and texts of E3D, with `BNDS`. The size of the file decides, so a smaller model is read once, whole, as
+  without the streaming. Vehicles, cabs, loads and every other model are loaded whole, as
+  before. A streamed model asked for by anything else than the scenery (a vehicle of the same file) has its geometry loaded and kept.
+- **What stays.** The nodes, the materials, the components, the clips and the channels are loaded with the model and stay: the
+  animations, the lights, the `.mmd`, `GetFromName` and the events work on a model without its geometry. The geometry bank of the
+  model keeps its chunks, empty (`gfx::residency` in `rendering/geometrybank.h`).
+- **Loading.** A bank without its data draws nothing and is asked of the streamer (`rendering/geometrystreamer.h`): its threads read
+  and unpack the streams, nearest first, and the main thread hands them to the banks, at most 64 MB or 3 ms in a frame. The cells
+  around the camera are gone through ahead of the drawing (`rendering/common/modelprefetch.h`, the draw range and 500 m), and the
+  loading screen waits, for two minutes at most, for the models around the start, the data of their textures and, in Vulkan, the
+  images of those textures made on the gpu.
+- **Animations and events.** The walk of the scene goes through an instance without its geometry as through any other: its
+  animations, lights, clips and channels are worked out (`RaAnimate()`, `RaPrepare()`), only its draws are left out. The animations
+  with an event at their end (`evDone`) go on also when the model isn't drawn at all, as before. So the timing of the animations and
+  the events is the same as without the streaming.
+- **Letting go.** A bank not drawn nor asked for within the prefetch for `modelstreaming.evictafter` seconds (default 30) lets go of
+  its data in memory and on the GPU. Above `modelstreaming.budget` MB (default 0, no limit) the banks unused for 2 seconds go sooner.
+- **Reading the vertices.** What reads the vertices of a model (the picking, the editor, the occlusion of the sky) gets them: a bank
+  without its data loads it at once, on the thread which asks.
+- **Bounds.** The radius of a streamed model and the bounds of its branches (the texture variants) come from `BNDS`, the corners of
+  the bounds of its nodes taken through their transforms, not from the vertices. The radius is so the true bound of the model around
+  its origin, which may differ a little from the one the vertices give.
+- **Textures.** With `gfx.textures.streaming yes` (now the default; `no` keeps the copies of the data of the textures in memory, as
+  before) the same pass through the cells has the data of the textures of every instance in
+  reach read ahead by the workers of the textures (Vulkan; the OpenGL renderer has its own pass, `Update_Texture_Prefetch()`), and the
+  data is let go of after the upload, as the streaming of the textures does. The data read ahead and not drawn for 5 minutes, or
+  read for a place the camera went far from, is let go of too.
+- The self-test commands `modelstream evict` (the geometry of every streamed model let go of), `modelstream wait` and
+  `modelstream stats`, and `memory <label>`: what the process and its parts keep in memory (`rendering/common/memoryreport.h`).
+- A file changed on the disk since the model was loaded isn't read for it: its geometry stays out, with `Bad model` in the log.
+
 ## Backward compatibility
 
 E3D and T3D are read as before. An `.eu07m` file is loaded only when it exists, behind the switch `modelformat eu07m` in

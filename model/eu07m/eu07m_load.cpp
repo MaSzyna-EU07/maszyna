@@ -12,8 +12,10 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 
 #include "model/eu07m/eu07m_build.h"
+#include "model/eu07m/eu07m_geometry.h"
 #include "model/eu07m/eu07m_io.h"
 #include "rendering/renderer.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "utilities/wholefile.h"
@@ -23,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <atomic>
+#include <filesystem>
+#include <format>
 #include <cstring>
 #include <exception>
 #include <functional>
@@ -498,29 +502,137 @@ animation::channel make_channel(eu07m::model const &Model, std::uint32_t const C
 	return channel;
 }
 
+// the vertex and index streams of a streamed EU07M model (modelstreaming), read again from its file when its geometry bank needs them:
+// the chunks in the order of eu07m::drawn_primitives(), as LoadFromEU07M() makes them
+class streamed_geometry : public gfx::geometry_source {
+  public:
+	streamed_geometry(std::string Path, std::uint64_t const Hash, std::vector<unsigned int> Types) : m_path(std::move(Path)), m_hash(Hash), m_types(std::move(Types)) {}
+
+	bool load(gfx::bank_data &Data, bool const Plain, std::string &Error) const override {
+		eu07m::model model;
+		eu07m::read_options options{false, false};
+		options.blocks = eu07m::store_source(eu07m::family_store(m_path));
+		auto const result{eu07m::read_file(m_path, model, options)};
+		if (false == result.ok) {
+			Error = result.error;
+			return false;
+		}
+		if (result.content_hash != m_hash) {
+			Error = "the file changed since the model was loaded";
+			return false;
+		}
+		auto const primitives{eu07m::drawn_primitives(model)};
+		if (primitives.size() != m_types.size()) {
+			Error = "the file has other parts than when the model was loaded";
+			return false;
+		}
+		Data.clear();
+		Data.resize(primitives.size());
+		for (std::size_t idx = 0; idx < primitives.size(); ++idx)
+			fill_chunk(model, primitives[idx], m_types[idx], Plain, Data[idx]);
+		return true;
+	}
+	std::string const &name() const override {
+		return m_path;
+	}
+
+  private:
+	// the chunk as finish_binary() makes it: the compact streams as they are (Insert_Compact()), or the vertices made of them, as a
+	// renderer which draws basic_vertex only makes them
+	static void fill_chunk(eu07m::model const &Model, std::uint32_t const Primitive, unsigned int const Type, bool const Plain, gfx::chunk_data &Chunk) {
+		auto geometry{eu07m::geometry_of(Model, Primitive)};
+		Chunk.indices = std::move(geometry.indices);
+		Chunk.positions.resize(geometry.positions.size());
+		Chunk.attributes.resize(geometry.vertex_attributes.size());
+		if (false == geometry.positions.empty()) {
+			std::memcpy(Chunk.positions.data(), geometry.positions.data(), geometry.positions.size() * sizeof(glm::vec3));
+			std::memcpy(Chunk.attributes.data(), geometry.vertex_attributes.data(), geometry.vertex_attributes.size() * sizeof(gfx::compact_attributes));
+		}
+		Chunk.userdata.reserve(geometry.vertex_userdata.size());
+		for (auto const &data : geometry.vertex_userdata)
+			Chunk.userdata.push_back({glm::vec4{data[0], data[1], data[2], data[3]}});
+		if (false == Plain)
+			return;
+		Chunk.vertices = gfx::decode_compact(Chunk.positions, Chunk.attributes);
+		gfx::position_array().swap(Chunk.positions);
+		gfx::compact_array().swap(Chunk.attributes);
+		// the opengl renderer works the tangents out anew for a chunk without indices (opengl46_renderer::Insert())
+		if (Chunk.indices.empty())
+			gfx::calculate_tangents(Chunk.vertices, gfx::index_array(), static_cast<int>(Type));
+	}
+
+	std::string m_path;
+	std::uint64_t m_hash;
+	std::vector<unsigned int> m_types; // of the chunks
+};
+
+// the kind of geometry of the chunk of a submodel, as finish_binary() gives it
+unsigned int chunk_type(TSubModel const &Submodel) {
+	if (Submodel.eType == TP_FREESPOTLIGHT || Submodel.eType == TP_STARS)
+		return GL_POINTS;
+	return static_cast<unsigned int>(Submodel.eType);
+}
+
+// what read_model() made of the file
+struct model_read {
+	bool ok{false};
+	bool streamed{false}; // only the structure was read, the streams are read when the model is drawn (modelstreaming)
+	std::uint64_t hash{0}; // of the content of the file, which the reads of the streams check
+};
+
+// the model read from its file: whole, or a scenery model of a file large enough (modelstreaming) by its structure alone. the size of
+// the file decides, so a smaller model is read once, whole, as without the streaming. returns: not ok with the reason in the log
+model_read read_model(std::string const &FileName, bool const Streamable, eu07m::model &Model) {
+	model_read result;
+	// the game has no use for the sections it doesn't know; the geometry shared by the family comes from the store of the folder
+	eu07m::read_options options{false, false};
+	options.blocks = eu07m::store_source(eu07m::family_store(FileName));
+	std::error_code sizeerror;
+	auto const filesize{std::filesystem::file_size(FileName, sizeerror)};
+	auto const largeenough{(false == bool(sizeerror)) && (filesize >= static_cast<std::uint64_t>(std::max(0, Global.modelstreaming_minsize)) * 1024)};
+	if (Streamable && largeenough && GfxRenderer->Streams_Geometry()) {
+		auto structure{options};
+		structure.streams = false;
+		auto const structureread{eu07m::read_file(FileName, Model, structure)};
+		if (false == structureread.ok) {
+			ErrorLog("Bad model: \"" + FileName + "\" isn't a valid EU07M file: " + structureread.error, logtype::model);
+			return result;
+		}
+		result.hash = structureread.content_hash;
+		result.streamed = eu07m::not_streamable(Model).empty();
+		if (result.streamed) {
+			result.ok = true;
+			return result;
+		}
+	}
+	auto const file{read_whole_file(FileName)};
+	if (file.data == nullptr) {
+		ErrorLog("Bad model: can't read \"" + FileName + "\"", logtype::model);
+		return result;
+	}
+	if (auto const whole{eu07m::read(std::as_bytes(std::span{file.data.get(), file.size}), Model, options)}; false == whole.ok) {
+		ErrorLog("Bad model: \"" + FileName + "\" isn't a valid EU07M file: " + whole.error, logtype::model);
+		return result;
+	}
+	result.ok = true;
+	return result;
+}
+
 } // namespace
 
 bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 	WriteLog("Loading EU07M model data from \"" + FileName + "\"...", logtype::model);
-	auto const file{read_whole_file(FileName)};
-	if (file.data == nullptr) {
-		ErrorLog("Bad model: can't read \"" + FileName + "\"", logtype::model);
-		return false;
-	}
 	eu07m::model model;
-	// the game has no use for the sections it doesn't know; the geometry shared by the family comes from the store of the folder
+	model_read read;
 	try {
-		eu07m::read_options options{false, false};
-		options.blocks = eu07m::store_source(eu07m::family_store(FileName));
-		if (auto const result{eu07m::read(std::as_bytes(std::span{file.data.get(), file.size}), model, options)}; false == result.ok) {
-			ErrorLog("Bad model: \"" + FileName + "\" isn't a valid EU07M file: " + result.error, logtype::model);
-			return false;
-		}
+		read = read_model(FileName, m_streamable, model);
 	}
 	catch (std::exception const &Error) {
 		ErrorLog("Bad model: \"" + FileName + "\" can't be read: " + Error.what(), logtype::model);
 		return false;
 	}
+	if (false == read.ok)
+		return false;
 	if (model.nodes.empty()) {
 		ErrorLog("Bad model: \"" + FileName + "\" has no nodes", logtype::model);
 		return false;
@@ -539,7 +651,10 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 	try {
 		for (std::uint32_t idx = 0; idx < model.nodes.size(); ++idx)
 			builder.build(idx, Root[idx]);
-		builder.fill_geometry();
+		if (read.streamed)
+			stream_geometry(FileName, model, read.hash);
+		else
+			builder.fill_geometry();
 	}
 	catch (std::exception const &Error) {
 		// nothing of the model is kept, so its .e3d / .t3d is loaded in its place
@@ -588,6 +703,26 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 	m_indexcount += builder.index_count;
 	// the tangents come with the vertices
 	finish_binary(dynamic, true);
-	WriteLog("Finished loading EU07M model data from \"" + FileName + "\"", logtype::model);
+	WriteLog(std::format("Finished loading EU07M model data from \"{}\"{}", FileName, m_streamed ? ", its geometry streamed" : ""), logtype::model);
 	return true;
+}
+
+// the geometry bank of the model takes the data of its chunks from the file when it's drawn (modelstreaming); the bounds of the nodes stand
+// for the vertices meanwhile
+void TModel3d::stream_geometry(std::string const &FileName, eu07m::model const &Model, std::uint64_t const Hash) {
+	m_nodebounds.clear();
+	m_nodebounds.reserve(Model.nodes.size());
+	for (std::size_t idx = 0; idx < Model.nodes.size(); ++idx) {
+		auto const &record{Model.bounds[idx]};
+		std::array<glm::vec3, 2> const bounds{glm::vec3{record.min[0], record.min[1], record.min[2]}, glm::vec3{record.max[0], record.max[1], record.max[2]}};
+		m_nodebounds.push_back(bounds);
+	}
+	std::vector<unsigned int> types;
+	for (std::size_t idx = 0; idx < Model.nodes.size(); ++idx) {
+		Root[idx].m_nodebounds = &m_nodebounds[idx];
+		if (Root[idx].m_geometry.vertex_count > 0)
+			types.push_back(chunk_type(Root[idx]));
+	}
+	GfxRenderer->Stream_Bank(m_geometrybank, std::make_shared<streamed_geometry>(FileName, Hash, std::move(types)));
+	m_streamed = true;
 }
