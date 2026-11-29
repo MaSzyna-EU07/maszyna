@@ -46,30 +46,30 @@ TEST_CASE("field shunting: the SU45 with its switch, off at full power and switc
 	scenario.add("bdhpumn_v3/bdhpumn");
 	REQUIRE(scenario.start_up());
 	auto &su45{scenario.driver().controlling};
-	REQUIRE(su45.AutoRelayType == 2);
-	REQUIRE(su45.FieldShuntSwitch);
+	REQUIRE(su45.AutoRelayType() == 2);
+	REQUIRE(su45.FieldShuntSwitch());
 	// the driver switches it on as the AI does, getting the locomotive ready
-	CHECK(su45.AutoRelayFlag);
+	CHECK(su45.AutoRelayFlag());
 	scenario.act("field shunting off");
 	CHECK(su45.AutoRelaySwitch(false));
 	scenario.get_going();
 	scenario.full_power(120.0);
 	CHECK(su45.IsMainCtrlMaxPowerPos());
-	CHECK(su45.lineContactors.closed);
-	CHECK(su45.ScndCtrlPos == 0);
+	CHECK(su45.lineContactors.IsClosed());
+	CHECK(su45.ScndCtrlPos() == 0);
 	CHECK_FALSE(su45.IncScndCtrl(1));
 	scenario.wait(1.0);
-	CHECK(su45.ScndCtrlPos == 0);
+	CHECK(su45.ScndCtrlPos() == 0);
 	// over 50 km/h, where the relays of the SU45 let the third stage in
 	CHECK(su45.Vel > 50.0);
 	scenario.act("field shunting on");
 	CHECK(su45.AutoRelaySwitch(true));
 	scenario.wait(30.0);
-	CHECK(su45.ScndCtrlPos == su45.ScndCtrlPosNo);
+	CHECK(su45.ScndCtrlPos() == su45.ScndCtrlPosNo());
 	scenario.act("field shunting off on the move");
 	CHECK(su45.AutoRelaySwitch(false));
 	scenario.wait(1.0);
-	CHECK(su45.ScndCtrlPos == 0);
+	CHECK(su45.ScndCtrlPos() == 0);
 	scenario.check();
 }
 
@@ -81,19 +81,19 @@ TEST_CASE("field shunting: a diesel-electric with AutoRelay=Optional alone shunt
 	scenario.add("bdhpumn_v3/bdhpumn");
 	REQUIRE(scenario.start_up());
 	auto &su45{scenario.driver().controlling};
-	REQUIRE(su45.AutoRelayType == 2);
-	REQUIRE_FALSE(su45.FieldShuntSwitch);
-	CHECK_FALSE(su45.AutoRelayFlag);
+	REQUIRE(su45.AutoRelayType() == 2);
+	REQUIRE_FALSE(su45.FieldShuntSwitch());
+	CHECK_FALSE(su45.AutoRelayFlag());
 	scenario.get_going();
 	scenario.full_power(120.0);
 	CHECK(su45.IsMainCtrlMaxPowerPos());
-	CHECK(su45.lineContactors.closed);
+	CHECK(su45.lineContactors.IsClosed());
 	// over 50 km/h: the relays don't shunt, the driver does
 	CHECK(su45.Vel > 50.0);
-	CHECK(su45.ScndCtrlPos == 0);
+	CHECK(su45.ScndCtrlPos() == 0);
 	scenario.act("field shunting by hand");
 	CHECK(su45.IncScndCtrl(1));
 	scenario.wait(1.0);
-	CHECK(su45.ScndCtrlPos == 1);
+	CHECK(su45.ScndCtrlPos() == 1);
 	scenario.check();
 }

@@ -321,10 +321,10 @@ void TDynamicObject::AttachNext(TDynamicObject *Object, int iType)
 
     Object->Move( physics->Neighbours[ vehicleend ].distance * Object->DirectionGet() );
     // HACK: manually update vehicle position as it's used by neighbour distance update we do next
-    Object->physics->Loc = {
+    Object->physics->SetLoc({
         -Object->vPosition.x,
          Object->vPosition.z,
-         Object->vPosition.y };
+         Object->vPosition.y });
     // update neighbour distance data after moving our vehicle
     update_neighbours();
     Object->update_neighbours();

@@ -92,6 +92,22 @@ template <> struct IsEnumSetKind<VehicleDamage> : std::true_type
 };
 using DamageSet = EnumSet<VehicleDamage>;
 
+// the faults of the equipment of a vehicle the scenery or the network sets (TDynamicObject::Damage()), in the numbers of
+// the messages that carry them
+enum class EquipmentFault : unsigned
+{
+	differentialRelay = 0x1, // the differential relay tripped: the line breaker opens and the fuse with it
+	control = 0x2, // the control: the line contactors open and the start doesn't go on
+	converter = 0x4, // the converter locked
+	compressor = 0x8, // the compressor locked
+	camshaft = 0x10, // the camshaft locked: the controller doesn't step
+	emergencyBrake = 0x20, // an emergency brake application, which does nothing more yet
+};
+template <> struct IsEnumSetKind<EquipmentFault> : std::true_type
+{
+};
+using EquipmentFaultSet = EnumSet<EquipmentFault>;
+
 /// <summary>Reason for a derailment event.</summary>
 enum DerailReason
 {
@@ -797,7 +813,7 @@ struct neighbour_data
 	int vehicle_end{-1}; // facing end of the obstacle
 	float distance{10000.f}; // distance to the obstacle // NOTE: legacy value. TBD, TODO: use standard -1 instead?
 	// physics.derailment new, either vehicle off the track: the distance is between the ends where they are, and it
-	// changes with the moves of the vehicles (along their own axes, as V and dMoveLen go) by these shares of them,
+	// changes with the moves of the vehicles (along their own axes, as V() and MoveLength() go) by these shares of them,
 	// rather than as along a track. see physics::Vehicle::coupler_gap_change()
 	bool off_track{false};
 	double own_share{0.0};

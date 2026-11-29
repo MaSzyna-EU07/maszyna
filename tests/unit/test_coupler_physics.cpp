@@ -353,12 +353,12 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 	// running wagon forwards opens the gap, the other one running after it closes it. from where the pair stands at
 	// the first step, the ends at one place
 	std::optional<double> start;
-	auto const gap = [&]() { return (running->Loc.X - lying->Loc.X) - start.value_or(running->Loc.X - lying->Loc.X); };
+	auto const gap = [&]() { return (running->Loc().X - lying->Loc().X) - start.value_or(running->Loc().X - lying->Loc().X); };
 	pair.neighbours_found = [&]() {
 		if (false == start.has_value()) {
-			start = running->Loc.X - lying->Loc.X;
+			start = running->Loc().X - lying->Loc().X;
 		}
-		auto const gap{(running->Loc.X - lying->Loc.X) - *start};
+		auto const gap{(running->Loc().X - lying->Loc().X) - *start};
 		auto &fromrunning{running->Neighbours[VehicleEnd::front]};
 		fromrunning.distance = static_cast<float>(gap);
 		fromrunning.off_track = true;
@@ -577,7 +577,7 @@ TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehic
 	}
 	SUBCASE("one covered: both compute the pair physically") {
 		// as the player's train closing in on the other one
-		moving->CouplerPhysics = true;
+		moving->SetCouplerPhysics(true);
 		pair.run(1.0);
 		CHECK(moving->coupler_physics_at(VehicleEnd::front));
 		CHECK(standing->coupler_physics_at(VehicleEnd::rear));
@@ -586,7 +586,7 @@ TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehic
 	}
 	SUBCASE("the setting off: the legacy model, covered or not") {
 		flag_setting const off{Global.coupler_physics, false};
-		moving->CouplerPhysics = true;
+		moving->SetCouplerPhysics(true);
 		CHECK_FALSE(moving->coupler_physics_at(VehicleEnd::front));
 	}
 }

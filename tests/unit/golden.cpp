@@ -42,24 +42,24 @@ namespace channels {
 
 std::vector<channel> motion() {
 	return {
-	    {"V", [](auto const &M) { return M.V; }},
-	    {"DistCounter", [](auto const &M) { return M.DistCounter; }},
-	    {"AccS", [](auto const &M) { return M.AccS; }},
-	    {"nrot", [](auto const &M) { return M.nrot; }},
-	    {"Ft", [](auto const &M) { return M.Ft; }},
-	    {"Fb", [](auto const &M) { return M.Fb; }},
+	    {"V", [](auto const &M) { return M.V(); }},
+	    {"DistCounter", [](auto const &M) { return M.DistCounter(); }},
+	    {"AccS", [](auto const &M) { return M.AccS(); }},
+	    {"nrot", [](auto const &M) { return M.nrot(); }},
+	    {"Ft", [](auto const &M) { return M.Ft(); }},
+	    {"Fb", [](auto const &M) { return M.Fb(); }},
 	    {"FStand", [](auto const &M) { return M.FStand; }},
-	    {"SlippingWheels", [](auto const &M) { return M.SlippingWheels ? 1.0 : 0.0; }},
+	    {"SlippingWheels", [](auto const &M) { return M.SlippingWheels() ? 1.0 : 0.0; }},
 	};
 }
 
 std::vector<channel> traction() {
 	return {
-	    {"Mains", [](auto const &M) { return M.lineBreaker.closed ? 1.0 : 0.0; }},
+	    {"Mains", [](auto const &M) { return M.lineBreaker.IsClosed() ? 1.0 : 0.0; }},
 	    {"DirActive", [](auto const &M) { return M.DirActive; }},
-	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos; }},
+	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos(); }},
 	    {"MainCtrlActualPos", [](auto const &M) { return M.MainCtrlActualPos; }},
-	    {"ScndCtrlPos", [](auto const &M) { return M.ScndCtrlPos; }},
+	    {"ScndCtrlPos", [](auto const &M) { return M.ScndCtrlPos(); }},
 	    {"ScndCtrlActualPos", [](auto const &M) { return M.ScndCtrlActualPos; }},
 	    {"Im", [](auto const &M) { return M.Im; }},
 	    {"Itot", [](auto const &M) { return M.Itot; }},
@@ -74,8 +74,8 @@ std::vector<channel> traction() {
 
 std::vector<channel> brakes() {
 	return {
-	    {"BrakeCtrlPos", [](auto const &M) { return M.brakes.handlePosition; }},
-	    {"PipePress", [](auto const &M) { return M.brakePipe.pressure; }},
+	    {"BrakeCtrlPos", [](auto const &M) { return M.brakes.HandlePosition(); }},
+	    {"PipePress", [](auto const &M) { return M.brakePipe.Pressure(); }},
 	    {"BrakePress", [](auto const &M) { return M.brakes.cylinderPressure; }},
 	    {"LocBrakePress", [](auto const &M) { return M.brakes.independentCylinderPressure; }},
 	    {"BRP", [](auto const &M) { return M.brakes.distributor->GetBRP(); }},
@@ -86,20 +86,20 @@ std::vector<channel> brakes() {
 
 std::vector<channel> air() {
 	return {
-	    {"Compressor", [](auto const &M) { return M.air.mainReservoirPressure; }},
-	    {"CompressorFlag", [](auto const &M) { return M.air.compressor.running ? 1.0 : 0.0; }},
-	    {"ScndPipePress", [](auto const &M) { return M.mainPipe.pressure; }},
+	    {"Compressor", [](auto const &M) { return M.air.MainReservoirPressure(); }},
+	    {"CompressorFlag", [](auto const &M) { return M.air.compressor.IsRunning() ? 1.0 : 0.0; }},
+	    {"ScndPipePress", [](auto const &M) { return M.mainPipe.Pressure(); }},
 	};
 }
 
 std::vector<channel> handles() {
 	std::vector<channel> result{
-	    {"BrakeCtrlPosR", [](auto const &M) { return M.brakes.handlePositionReal; }},
+	    {"BrakeCtrlPosR", [](auto const &M) { return M.brakes.HandlePositionReal(); }},
 	    {"dpMainValve", [](auto const &M) { return M.brakes.driverValveFlow; }},
 	    {"HandleCP", [](auto const &M) { return M.brakes.driverValve->GetCP(); }},
 	    {"HandleRP", [](auto const &M) { return M.brakes.driverValve->GetRP(); }},
 	    {"HandleEP", [](auto const &M) { return M.brakes.driverValve->GetEP(); }},
-	    {"LocalBrakePosA", [](auto const &M) { return M.brakes.independentPosition; }},
+	    {"LocalBrakePosA", [](auto const &M) { return M.brakes.IndependentPosition(); }},
 	    {"dpLocalValve", [](auto const &M) { return M.brakes.independentValveFlow; }},
 	};
 	for (int i = 0; i < 5; ++i) {
@@ -126,76 +126,76 @@ std::vector<channel> doors() {
 std::vector<channel> parameters() {
 	std::vector<channel> result{
 	    {"CategoryFlag", [](auto const &M) { return M.CategoryFlag; }},
-	    {"TrainType", [](auto const &M) { return legacy_code(M.TrainType); }},
+	    {"TrainType", [](auto const &M) { return legacy_code(M.TrainType()); }},
 	    {"EngineType", [](auto const &M) { return static_cast<int>(M.EngineType); }},
-	    {"Vmax", [](auto const &M) { return M.Vmax; }},
-	    {"Mass", [](auto const &M) { return M.Mass; }},
-	    {"TotalMass", [](auto const &M) { return M.TotalMass; }},
-	    {"Mred", [](auto const &M) { return M.Mred; }},
+	    {"Vmax", [](auto const &M) { return M.Vmax(); }},
+	    {"Mass", [](auto const &M) { return M.Mass(); }},
+	    {"TotalMass", [](auto const &M) { return M.TotalMass(); }},
+	    {"Mred", [](auto const &M) { return M.Mred(); }},
 	    {"Power", [](auto const &M) { return M.Power; }},
-	    {"HeatingPower", [](auto const &M) { return M.trainHeating.power; }},
+	    {"HeatingPower", [](auto const &M) { return M.trainHeating.config.power; }},
 	    {"LightPower", [](auto const &M) { return M.LightPower; }},
-	    {"BatteryVoltage", [](auto const &M) { return M.lowVoltage.batteryVoltage; }},
+	    {"BatteryVoltage", [](auto const &M) { return M.lowVoltage.BatteryVoltage(); }},
 	    {"Cx", [](auto const &M) { return M.Cx; }},
-	    {"WheelDiameter", [](auto const &M) { return M.WheelDiameter; }},
+	    {"WheelDiameter", [](auto const &M) { return M.WheelDiameter(); }},
 	    {"TrackW", [](auto const &M) { return M.TrackW; }},
 	    {"AxleInertialMoment", [](auto const &M) { return M.AxleInertialMoment; }},
-	    {"NPoweredAxles", [](auto const &M) { return M.NPoweredAxles; }},
-	    {"NAxles", [](auto const &M) { return M.NAxles; }},
+	    {"NPoweredAxles", [](auto const &M) { return M.NPoweredAxles(); }},
+	    {"NAxles", [](auto const &M) { return M.NAxles(); }},
 	    {"BearingType", [](auto const &M) { return M.BearingType; }},
-	    {"ADist", [](auto const &M) { return M.ADist; }},
-	    {"BDist", [](auto const &M) { return M.BDist; }},
-	    {"NBpA", [](auto const &M) { return M.brakes.blocksPerAxle; }},
+	    {"ADist", [](auto const &M) { return M.ADist(); }},
+	    {"BDist", [](auto const &M) { return M.BDist(); }},
+	    {"NBpA", [](auto const &M) { return M.brakes.config.blocksPerAxle; }},
 	    {"SandCapacity", [](auto const &M) { return M.SandCapacity; }},
-	    {"BrakeSystem", [](auto const &M) { return static_cast<int>(M.brakes.kind); }},
-	    {"BrakeValve", [](auto const &M) { return static_cast<int>(M.brakes.distributorType); }},
-	    {"BrakeHandle", [](auto const &M) { return static_cast<int>(M.brakes.driverValveType); }},
-	    {"BrakeLocHandle", [](auto const &M) { return static_cast<int>(M.brakes.independentValveType); }},
-	    {"LocalBrake", [](auto const &M) { return static_cast<int>(M.brakes.localKind); }},
-	    {"ASBType", [](auto const &M) { return M.brakes.antiSlipType; }},
-	    {"MaxBrakeForce", [](auto const &M) { return M.brakes.maxForce; }},
-	    {"P2FTrans", [](auto const &M) { return M.brakes.pressureToForce; }},
-	    {"BrakeMethod", [](auto const &M) { return M.brakes.method; }},
-	    {"HighPipePress", [](auto const &M) { return M.brakes.pipeHighPressure; }},
-	    {"LowPipePress", [](auto const &M) { return M.brakes.pipeLowPressure; }},
-	    {"DeltaPipePress", [](auto const &M) { return M.brakes.pipePressureRange; }},
+	    {"BrakeSystem", [](auto const &M) { return static_cast<int>(M.brakes.config.kind); }},
+	    {"BrakeValve", [](auto const &M) { return static_cast<int>(M.brakes.config.distributorType); }},
+	    {"BrakeHandle", [](auto const &M) { return static_cast<int>(M.brakes.config.driverValveType); }},
+	    {"BrakeLocHandle", [](auto const &M) { return static_cast<int>(M.brakes.config.independentValveType); }},
+	    {"LocalBrake", [](auto const &M) { return static_cast<int>(M.brakes.config.localKind); }},
+	    {"ASBType", [](auto const &M) { return M.brakes.config.antiSlipType; }},
+	    {"MaxBrakeForce", [](auto const &M) { return M.brakes.config.maxForce; }},
+	    {"P2FTrans", [](auto const &M) { return M.brakes.config.pressureToForce; }},
+	    {"BrakeMethod", [](auto const &M) { return M.brakes.config.method; }},
+	    {"HighPipePress", [](auto const &M) { return M.brakes.config.pipeHighPressure; }},
+	    {"LowPipePress", [](auto const &M) { return M.brakes.config.pipeLowPressure; }},
+	    {"DeltaPipePress", [](auto const &M) { return M.brakes.config.pipePressureRange; }},
 	    {"CntrlPipePress", [](auto const &M) { return M.brakes.controlReservoirPressure; }},
-	    {"BrakeVolume", [](auto const &M) { return M.brakes.cylinderVolume; }},
-	    {"BrakeVVolume", [](auto const &M) { return M.brakes.valveVolume; }},
-	    {"VeselVolume", [](auto const &M) { return M.air.mainReservoirVolume; }},
-	    {"BrakeCylNo", [](auto const &M) { return M.brakes.cylinders.count; }},
-	    {"BrakeCylRadius", [](auto const &M) { return M.brakes.cylinders.radius; }},
-	    {"BrakeCylDist", [](auto const &M) { return M.brakes.cylinders.stroke; }},
-	    {"BrakeCylSpring", [](auto const &M) { return M.brakes.cylinders.springForce; }},
-	    {"BrakeSlckAdj", [](auto const &M) { return M.brakes.cylinders.slackAdjusterForce; }},
-	    {"BrakeRigEff", [](auto const &M) { return M.brakes.cylinders.riggingEfficiency; }},
-	    {"RapidMult", [](auto const &M) { return M.brakes.rapidRatio; }},
-	    {"RapidVel", [](auto const &M) { return M.brakes.rapidSpeed; }},
-	    {"BrakeValveSize", [](auto const &M) { return M.brakes.distributorSize; }},
-	    {"MinCompressor", [](auto const &M) { return M.air.compressor.minPressure; }},
-	    {"MaxCompressor", [](auto const &M) { return M.air.compressor.maxPressure; }},
-	    {"CompressorSpeed", [](auto const &M) { return M.air.compressor.speed; }},
+	    {"BrakeVolume", [](auto const &M) { return M.brakes.config.cylinderVolume; }},
+	    {"BrakeVVolume", [](auto const &M) { return M.brakes.config.valveVolume; }},
+	    {"VeselVolume", [](auto const &M) { return M.air.config.mainReservoirVolume; }},
+	    {"BrakeCylNo", [](auto const &M) { return M.brakes.config.cylinders.count; }},
+	    {"BrakeCylRadius", [](auto const &M) { return M.brakes.config.cylinders.radius; }},
+	    {"BrakeCylDist", [](auto const &M) { return M.brakes.config.cylinders.stroke; }},
+	    {"BrakeCylSpring", [](auto const &M) { return M.brakes.config.cylinders.springForce; }},
+	    {"BrakeSlckAdj", [](auto const &M) { return M.brakes.config.cylinders.slackAdjusterForce; }},
+	    {"BrakeRigEff", [](auto const &M) { return M.brakes.config.cylinders.riggingEfficiency; }},
+	    {"RapidMult", [](auto const &M) { return M.brakes.config.rapidRatio; }},
+	    {"RapidVel", [](auto const &M) { return M.brakes.config.rapidSpeed; }},
+	    {"BrakeValveSize", [](auto const &M) { return M.brakes.config.distributorSize; }},
+	    {"MinCompressor", [](auto const &M) { return M.air.compressor.config.minPressure; }},
+	    {"MaxCompressor", [](auto const &M) { return M.air.compressor.config.maxPressure; }},
+	    {"CompressorSpeed", [](auto const &M) { return M.air.compressor.config.speed; }},
 	    {"EmergencyValveOn", [](auto const &M) { return M.brakes.emergencyValve.onPressure; }},
-	    {"AirLeakRate", [](auto const &M) { return M.air.leakRate; }},
-	    {"BrakeCtrlPosNo", [](auto const &M) { return M.brakes.handlePositions; }},
+	    {"AirLeakRate", [](auto const &M) { return M.air.config.leakRate; }},
+	    {"BrakeCtrlPosNo", [](auto const &M) { return M.brakes.config.handlePositions; }},
 	    {"MainCtrlPosNo", [](auto const &M) { return M.MainCtrlPosNo; }},
-	    {"ScndCtrlPosNo", [](auto const &M) { return M.ScndCtrlPosNo; }},
+	    {"ScndCtrlPosNo", [](auto const &M) { return M.ScndCtrlPosNo(); }},
 	    {"LightsPosNo", [](auto const &M) { return M.LightsPosNo; }},
-	    {"MBrake", [](auto const &M) { return M.brakes.hasHandBrake ? 1.0 : 0.0; }},
+	    {"MBrake", [](auto const &M) { return M.brakes.config.hasHandBrake ? 1.0 : 0.0; }},
 	    {"StopBrakeDecc", [](auto const &M) { return M.brakes.holding.deceleration; }},
-	    {"BrakeDelays", [](auto const &M) { return M.brakes.availableDelays; }},
-	    {"BrakeOpModes", [](auto const &M) { return M.brakes.availableOperatingModes; }},
-	    {"Imin", [](auto const &M) { return M.Imin; }},
+	    {"BrakeDelays", [](auto const &M) { return M.brakes.config.availableDelays; }},
+	    {"BrakeOpModes", [](auto const &M) { return M.brakes.config.availableOperatingModes; }},
+	    {"Imin", [](auto const &M) { return M.Imin(); }},
 	    {"Imax", [](auto const &M) { return M.Imax; }},
 	    {"EIMCtrlType", [](auto const &M) { return M.EIMCtrlType; }},
 	    {"Volume", [](auto const &M) { return M.brakes.reservoirAir; }},
-	    {"PantVolume", [](auto const &M) { return M.pantographAir.volume; }},
+	    {"PantVolume", [](auto const &M) { return M.pantographAir.Volume(); }},
 	};
 	for (int i = 0; i < 5; ++i) {
-		result.emplace_back(std::format("MaxBrakePress{}", i), [i](auto const &M) { return M.brakes.maxCylinderPressure[i]; });
+		result.emplace_back(std::format("MaxBrakePress{}", i), [i](auto const &M) { return M.brakes.config.maxCylinderPressure[i]; });
 	}
 	for (int i = 0; i < 3; ++i) {
-		result.emplace_back(std::format("BrakeCylMult{}", i), [i](auto const &M) { return M.brakes.cylinders.leverRatio[i]; });
+		result.emplace_back(std::format("BrakeCylMult{}", i), [i](auto const &M) { return M.brakes.config.cylinders.leverRatio[i]; });
 	}
 	return result;
 }
@@ -278,7 +278,7 @@ void trace::sample(double Time, physics::Vehicle const &Vehicle) {
 			                                   m_last_event.empty() ? std::string{} : std::format(", after \"{}\"", m_last_event), invariant.explain(Vehicle)));
 		}
 	}
-	m_before = {Time, Vehicle.V, Vehicle.DistCounter};
+	m_before = {Time, Vehicle.V(), Vehicle.DistCounter()};
 	m_sampled = true;
 	m_figures.sample(Time, Vehicle);
 

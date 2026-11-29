@@ -350,7 +350,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                     pVehicle->asName, TrainParams.TrainName, simulation::Time.data().wHour, simulation::Time.data().wMinute, asNextStop)); // informacja
 #endif
                 // przy jakim dystansie (stanie licznika) ma przesunąć na następny postój
-                fLastStopExpDist = occupied->DistCounter + 0.250 + 0.001 * fLength;
+                fLastStopExpDist = occupied->DistCounter() + 0.250 + 0.001 * fLength;
                 TrainParams.UpdateMTable( simulation::Time, asNextStop );
                 record_station( Point, blackbox::station_kinds::passed );
                 UpdateDelayFlag();
@@ -401,7 +401,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                 }
             }
             // for human-driven vehicles discard the stop point if they leave it far enough behind
-            if( false == AIControllFlag
+            if( false == aiControlled
              && Point.fDist < -1 * std::max(fLength + 100, 250.0) - Point.fMoved ) {
                 record_station( Point, blackbox::station_kinds::missed );
                 Point.ResetFlags(); // nie liczy się już zupełnie (nie wyśle SetVelocity)
@@ -438,7 +438,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                 }
             } else if( true == IsAtPassengerStop ) {
                 // jeśli się zatrzymał przy W4, albo stał w momencie zobaczenia W4
-                if( !AIControllFlag ) {
+                if( !aiControlled ) {
                     // w razie przełączenia na AI ma nie podciągać do W4, gdy użytkownik zatrzymał za daleko
                     drivingFlags.stopCloser = false;
                 }
@@ -517,7 +517,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                         IsAtPassengerStop = false;
                         record_station( Point, blackbox::station_kinds::ready );
                         // przy jakim dystansie (stanie licznika) ma przesunąć na następny postój
-                        fLastStopExpDist = occupied->DistCounter + 0.050 + 0.001 * fLength;
+                        fLastStopExpDist = occupied->DistCounter() + 0.050 + 0.001 * fLength;
                         TrainParams.StationIndexInc(); // przejście do następnej
                         asNextStop = TrainParams.NextStop(); // pobranie kolejnego miejsca zatrzymania
 #if LOGSTOPS
@@ -950,7 +950,7 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
                     // NOTE: normally we'd activate the magnet once the leading vehicle passes it
                     // but on a fresh scan after direction change it would be detected as long as it's under consist, and meet the (simple) activation condition
                     // thus we're doing a more precise check in such situation (we presume direction change takes place only if the vehicle is standing still)
-				    occupied->SecuritySystem.set_cabsignal_lock(!AIControllFlag); // don't make life difficult for the ai, but a human driver is a fair game
+				    occupied->SecuritySystem.set_cabsignal_lock(!aiControlled); // don't make life difficult for the ai, but a human driver is a fair game
 				    PutCommand(Point.evEvent->input_text(), Point.evEvent->input_value(1), Point.evEvent->input_value(2), nullptr);
 			    }
                 if( ismagnetpassed ) {
@@ -1060,7 +1060,7 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
     { // to semaphor
         if( Point.fDist < 0 ) {
             // for human-driven vehicles ignore the signal if it was passed by sufficient distance
-            if( false == AIControllFlag
+            if( false == aiControlled
              && Point.fDist < -1 * std::max(fLength + 100, 250.0) ) {
                 VelSignal = -1.0;
                 Point.Clear();
@@ -1248,7 +1248,7 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
 							Command = TCommandType::cm_Command; // komenda z komórki, do wykonania po zatrzymaniu
 						}
 						// NOTE: human drivers are likely to stop wherever and expect things to still work, so we give them more leeway
-						else if (Point.fDist <= (AIControllFlag ? fMaxProximityDist : std::max(250.0, fMaxProximityDist)))
+						else if (Point.fDist <= (aiControlled ? fMaxProximityDist : std::max(250.0, fMaxProximityDist)))
 						{
 							// jeśli ma dociągnąć, to niech dociąga
 							// (moveStopCloser dotyczy dociągania do W4, nie semafora)

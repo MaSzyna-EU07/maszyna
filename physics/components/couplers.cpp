@@ -42,7 +42,7 @@ double physics::Vehicle::Distance(const TLocation &Loc1, const TLocation &Loc2, 
 
 double physics::Vehicle::CouplerDist(physics::Vehicle const *Left, physics::Vehicle const *Right)
 { // obliczenie odległości pomiędzy sprzęgami (kula!)
-	return Distance(Left->Loc, Right->Loc, Left->Dim, Right->Dim); // odległość pomiędzy sprzęgami (kula!)
+	return Distance(Left->location, Right->location, Left->Dim, Right->Dim); // odległość pomiędzy sprzęgami (kula!)
 };
 
 bool physics::Vehicle::Attach(int ConnectNo, int ConnectToNr, physics::Vehicle *ConnectTo, CouplingSet CouplingType, bool Enforce, bool Audible)
@@ -194,7 +194,7 @@ double physics::Vehicle::CouplerVelocityDifference(VehicleEnd const End, physics
 {
 	// V runs along the vehicle's own axis, towards its front; the other vehicle's velocity is turned around when the
 	// vehicles face each other (touch with the same ends)
-	return V - Other.V * DirPatch(End, OtherEnd);
+	return travelSpeed - Other.travelSpeed * DirPatch(End, OtherEnd);
 }
 
 bool physics::Vehicle::AutomaticCouplingSafe(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd) const
@@ -271,9 +271,9 @@ double physics::Vehicle::CouplerForce(VehicleEnd const End, double dt)
 	auto const otherend{Neighbours[End].FacingEnd()};
 	auto const &othercoupler{othervehicle->Couplers[otherend]};
 
-	auto const othervehiclemove{(othervehicle->dMoveLen * DirPatch(End, otherend))};
+	auto const othervehiclemove{(othervehicle->moveLength * DirPatch(End, otherend))};
 	auto const initialdistance{Neighbours[End].distance}; // odległość od sprzęgu sąsiada
-	auto const distancedelta{(End == VehicleEnd::front ? othervehiclemove - dMoveLen : dMoveLen - othervehiclemove)};
+	auto const distancedelta{(End == VehicleEnd::front ? othervehiclemove - moveLength : moveLength - othervehiclemove)};
 
 	// the ends crushed for good (physics.collisions new, see collision.h) let the buffers meet that much closer
 	auto const crushed{thiscoupler.crush + othercoupler.crush};
@@ -411,13 +411,13 @@ bool physics::Vehicle::coupler_physics_at(VehicleEnd const End) const
 	{
 		return false;
 	}
-	if (Global.coupler_physics_all || CouplerPhysics)
+	if (Global.coupler_physics_all || couplerPhysics)
 	{
 		return true;
 	}
 	// either vehicle of the pair covered takes the pair in, so both of them compute it the same way
 	auto const *other{Neighbours[End].vehicle};
-	return other != nullptr && other->physics->CouplerPhysics;
+	return other != nullptr && other->physics->couplerPhysics;
 }
 
 void physics::Vehicle::automatic_coupling(VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd)
@@ -448,7 +448,7 @@ void physics::Vehicle::automatic_coupling(VehicleEnd const End, physics::Vehicle
 	auto const safe{AutomaticCouplingSafe(End, Other, OtherEnd)};
 	auto const caught{safe && Attach(End, OtherEnd, &Other, couplingtype)};
 	// HACK: we're reusing sound enum to mark whether vehicle was connected to another
-	AIFlag |= (caught ? sound::attachcoupler : 0);
+	aiFlag |= (caught ? sound::attachcoupler : 0);
 	// coupled, or locked until the vehicles part, so they don't couple as soon as the collision slows them down
 	thiscoupler.AutomaticCouplingAllowed = safe && false == caught;
 	othercoupler.AutomaticCouplingAllowed = safe && false == caught;
@@ -515,8 +515,8 @@ double physics::Vehicle::coupler_force_physical(VehicleEnd const End, double con
 	// off the track the ends of a pair may have gone past each other, where a move along the track that would close
 	// them on it opens the gap; taken as along the track, the draw gear unloaded while the gap grew far past its travel,
 	// and the coupling neither held nor broke
-	auto const gap{Neighbours[End].distance + coupler_gap_change(End, dMoveLen, othervehicle->dMoveLen)};
-	auto const gaprate{coupler_gap_change(End, V, othervehicle->V)};
+	auto const gap{Neighbours[End].distance + coupler_gap_change(End, moveLength, othervehicle->moveLength)};
+	auto const gaprate{coupler_gap_change(End, travelSpeed, othervehicle->travelSpeed)};
 	auto const coupled{thiscoupler.CouplingFlag != Coupling::none};
 	auto const adapter{thiscoupler.has_adapter() || othercoupler.has_adapter()};
 
@@ -568,7 +568,7 @@ bool physics::Vehicle::coupler_stop_hit(VehicleEnd const End, physics::Vehicle &
 	auto &state{thiscoupler.physics_state};
 
 	// the draw gear went solid with the gap opening up, the buffers with it closing
-	auto const gaprate{coupler_gap_change(End, V, Other.V)};
+	auto const gaprate{coupler_gap_change(End, travelSpeed, Other.travelSpeed)};
 	auto const closing{state.stop > 0 ? gaprate : -gaprate};
 	if (state.stop == 0 || closing <= 0.0)
 	{
@@ -579,7 +579,7 @@ bool physics::Vehicle::coupler_stop_hit(VehicleEnd const End, physics::Vehicle &
 	{
 		return true;
 	}
-	auto const hit{coupler_physics::impact(thiscoupler.physics, othercoupler.physics, state, closing, TotalMass, Other.TotalMass)};
+	auto const hit{coupler_physics::impact(thiscoupler.physics, othercoupler.physics, state, closing, totalMass, Other.totalMass)};
 	// the other vehicle keeps the state of the pair alike
 	othercoupler.physics_state.elongation = state.elongation;
 	// with physics.collisions new the crush of the ends past the buffers is crush_hit()'s

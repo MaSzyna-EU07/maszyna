@@ -57,12 +57,12 @@ int s2NNW(std::string s)
 void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 {
 
-	extract_value(Mass, "M", line, "0");
-	extract_value(Mred, "Mred", line, "0");
-	extract_value(Vmax, "Vmax", line, "0");
+	extract_value(emptyMass, "M", line, "0");
+	extract_value(mred, "Mred", line, "0");
+	extract_value(vmax, "Vmax", line, "0");
 	extract_value(Power, "PWR", line, "0");
 	extract_value(SandCapacity, "SandCap", line, "0");
-	extract_value(trainHeating.power, "HeatingP", line, "0");
+	extract_value(trainHeating.config.power, "HeatingP", line, "0");
 	extract_value(LightPower, "LightP", line, "0");
 
 	{
@@ -94,15 +94,15 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 		std::string type;
 		extract_value(type, "Type", line, "none");
 		auto lookup = types.find(ToLower(type));
-		TrainType = lookup != types.end() ? lookup->second : train_type::generic;
+		trainType = lookup != types.end() ? lookup->second : train_type::generic;
 	}
 
-	if (TrainType == train_type::emu)
+	if (trainType == train_type::emu)
 	{
 
 		IminLo = 1;
 		IminHi = 2;
-		Imin = 1;
+		imin = 1;
 	}
 }
 
@@ -131,7 +131,7 @@ void physics::Vehicle::LoadFIZ_Load(std::string const &line)
 		LoadAttributes.emplace_back(ToLower(load), minoffset);
 	}
 
-	extract_value(MaxLoad, "MaxLoad", line, "");
+	extract_value(maxLoad, "MaxLoad", line, "");
 	extract_value(LoadQuantity, "LoadQ", line, "");
 	extract_value(OverLoadFactor, "OverLoadFactor", line, "");
 	extract_value(LoadSpeed, "LoadSpeed", line, "");
@@ -176,23 +176,23 @@ void physics::Vehicle::LoadFIZ_Dimensions(std::string const &line)
 void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 {
 
-	extract_value(WheelDiameter, "D", line, "");
-	WheelDiameterL = WheelDiameter; // gdyby nie było parametru, lepsze to niż zero
+	extract_value(wheelDiameter, "D", line, "");
+	WheelDiameterL = wheelDiameter; // gdyby nie było parametru, lepsze to niż zero
 	extract_value(WheelDiameterL, "Dl", line, "");
-	WheelDiameterT = WheelDiameter; // gdyby nie było parametru, lepsze to niż zero
+	WheelDiameterT = wheelDiameter; // gdyby nie było parametru, lepsze to niż zero
 	extract_value(WheelDiameterT, "Dt", line, "");
 
 	extract_value(TrackW, "Tw", line, "");
 	extract_value(AxleInertialMoment, "AIM", line, "");
 
 	extract_value(AxleArangement, "Axle", line, "");
-	NPoweredAxles = s2NPW(AxleArangement);
-	NAxles = NPoweredAxles + s2NNW(AxleArangement);
+	nPoweredAxles = s2NPW(AxleArangement);
+	nAxles = nPoweredAxles + s2NNW(AxleArangement);
 
 	BearingType = extract_value("BearingType", line) == "Roll" ? 1 : 0;
 
-	extract_value(ADist, "Ad", line, "");
-	extract_value(BDist, "Bd", line, "");
+	extract_value(aDist, "Ad", line, "");
+	extract_value(bDist, "Bd", line, "");
 
 	if (AxleInertialMoment <= 0.0)
 	{
@@ -201,58 +201,58 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 		*/
 		// approximation formula by youby
 		auto const k = 472.0; // arbitrary constant
-		AxleInertialMoment = k / 4.0 * std::pow(WheelDiameter, 4.0) * NAxles;
-		Mred = k * std::pow(WheelDiameter, 2.0) * NAxles;
+		AxleInertialMoment = k / 4.0 * std::pow(wheelDiameter, 4.0) * nAxles;
+		mred = k * std::pow(wheelDiameter, 2.0) * nAxles;
 	}
 }
 
 void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 {
 
-	extract_value(brakes.distributorParameters, "BrakeValve", line, "");
-	BrakeValveDecode(brakes.distributorParameters);
+	extract_value(brakes.config.distributorParameters, "BrakeValve", line, "");
+	BrakeValveDecode(brakes.config.distributorParameters);
 	BrakeSubsystemDecode();
 
-	extract_value(brakes.blocksPerAxle, "NBpA", line, "");
-	extract_value(brakes.maxForce, "MBF", line, "");
-	extract_value(brakes.distributorSize, "Size", line, "");
-	extract_value(brakes.trackBrakeForce, "TBF", line, "");
-	brakes.trackBrakeForce *= 1000.0;
+	extract_value(brakes.config.blocksPerAxle, "NBpA", line, "");
+	extract_value(brakes.config.maxForce, "MBF", line, "");
+	extract_value(brakes.config.distributorSize, "Size", line, "");
+	extract_value(brakes.config.trackBrakeForce, "TBF", line, "");
+	brakes.config.trackBrakeForce *= 1000.0;
 
-	extract_value(brakes.maxCylinderPressure[3], "MaxBP", line, "");
-	if (brakes.maxCylinderPressure[3] > 0.0)
+	extract_value(brakes.config.maxCylinderPressure[3], "MaxBP", line, "");
+	if (brakes.config.maxCylinderPressure[3] > 0.0)
 	{
 
-		extract_value(brakes.cylinders.count, "BCN", line, "");
-		if (brakes.cylinders.count > 0)
+		extract_value(brakes.config.cylinders.count, "BCN", line, "");
+		if (brakes.config.cylinders.count > 0)
 		{
 
-			extract_value(brakes.maxCylinderPressure[0], "MaxLBP", line, "");
-			if (brakes.maxCylinderPressure[0] < 0.01)
+			extract_value(brakes.config.maxCylinderPressure[0], "MaxLBP", line, "");
+			if (brakes.config.maxCylinderPressure[0] < 0.01)
 			{
-				brakes.maxCylinderPressure[0] = brakes.maxCylinderPressure[3];
+				brakes.config.maxCylinderPressure[0] = brakes.config.maxCylinderPressure[3];
 			}
-			extract_value(brakes.maxCylinderPressure[1], "TareMaxBP", line, "");
-			extract_value(brakes.maxCylinderPressure[2], "MedMaxBP", line, "");
-			extract_value(brakes.maxCylinderPressure[4], "MaxASBP", line, "");
-			if (brakes.maxCylinderPressure[4] < 0.01)
+			extract_value(brakes.config.maxCylinderPressure[1], "TareMaxBP", line, "");
+			extract_value(brakes.config.maxCylinderPressure[2], "MedMaxBP", line, "");
+			extract_value(brakes.config.maxCylinderPressure[4], "MaxASBP", line, "");
+			if (brakes.config.maxCylinderPressure[4] < 0.01)
 			{
-				brakes.maxCylinderPressure[4] = 0.0;
+				brakes.config.maxCylinderPressure[4] = 0.0;
 			}
 
-			extract_value(brakes.cylinders.radius, "BCR", line, "");
-			extract_value(brakes.cylinders.stroke, "BCD", line, "");
-			extract_value(brakes.cylinders.springForce, "BCS", line, "");
-			extract_value(brakes.cylinders.slackAdjusterForce, "BSA", line, "");
-			extract_value(brakes.cylinders.riggingEfficiency, "BRE", line, "1");
+			extract_value(brakes.config.cylinders.radius, "BCR", line, "");
+			extract_value(brakes.config.cylinders.stroke, "BCD", line, "");
+			extract_value(brakes.config.cylinders.springForce, "BCS", line, "");
+			extract_value(brakes.config.cylinders.slackAdjusterForce, "BSA", line, "");
+			extract_value(brakes.config.cylinders.riggingEfficiency, "BRE", line, "1");
 
-			extract_value(brakes.cylinders.leverRatio[0], "BCM", line, "");
-			extract_value(brakes.cylinders.leverRatio[1], "BCMlo", line, "");
-			extract_value(brakes.cylinders.leverRatio[2], "BCMHi", line, "");
+			extract_value(brakes.config.cylinders.leverRatio[0], "BCM", line, "");
+			extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
+			extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
 
-			brakes.pressureToForce = 100 * M_PI * std::pow(brakes.cylinders.radius, 2); // w kN/bar
+			brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
 
-			if (brakes.cylinders.leverRatio[1] > 0.0 || brakes.maxCylinderPressure[1] > 0.0)
+			if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
 			{
 				brakes.loadSetting = 1;
 			}
@@ -261,24 +261,24 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 				brakes.loadSetting = 0;
 			}
 
-			brakes.cylinderVolume = M_PI * std::pow(brakes.cylinders.radius, 2) * brakes.cylinders.stroke * brakes.cylinders.count;
-			extract_value(brakes.valveVolume, "BVV", line, "");
+			brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
+			extract_value(brakes.config.valveVolume, "BVV", line, "");
 
 			{
 				std::map<std::string, int, std::less<>> brakemethods{{"P10-Bg", bp_P10Bg},  {"P10-Bgu", bp_P10Bgu},  {"FR513", bp_FR513}, {"FR510", bp_FR510},          {"Cosid", bp_Cosid},
 				                                        {"P10yBg", bp_P10yBg}, {"P10yBgu", bp_P10yBgu}, {"Disk1", bp_D1},    {"Disk1+Mg", bp_D1 + bp_MHS}, {"Disk2", bp_D2}};
 				auto lookup = brakemethods.find(extract_value("BM", line));
-				brakes.method = lookup != brakemethods.end() ? lookup->second : 0;
+				brakes.config.method = lookup != brakemethods.end() ? lookup->second : 0;
 			}
 
-			extract_value(brakes.rapidRatio, "RM", line, "1");
-			extract_value(brakes.rapidSpeed, "RV", line, "55");
+			extract_value(brakes.config.rapidRatio, "RM", line, "1");
+			extract_value(brakes.config.rapidSpeed, "RV", line, "55");
 		}
 	}
 	else
 	{
 		// maxbrakepress[3] == 0 or less
-		brakes.pressureToForce = 0;
+		brakes.config.pressureToForce = 0;
 	}
 
 	// Ra 2014-07: trochę niedokładności
@@ -286,31 +286,31 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 	auto const firstdraw{Random(10)};
 	brakes.controlReservoirPressure = 5 + 0.001 * (Random(10) - firstdraw);
 	extract_value(brakes.controlReservoirPressure, "HiPP", line, "");
-	brakes.pipeHighPressure = brakes.controlReservoirPressure;
-	brakes.pipeLowPressure = std::min(brakes.pipeHighPressure, 3.5);
-	extract_value(brakes.pipeLowPressure, "LoPP", line, "");
-	brakes.pipePressureRange = brakes.pipeHighPressure - brakes.pipeLowPressure;
+	brakes.config.pipeHighPressure = brakes.controlReservoirPressure;
+	brakes.config.pipeLowPressure = std::min(brakes.config.pipeHighPressure, 3.5);
+	extract_value(brakes.config.pipeLowPressure, "LoPP", line, "");
+	brakes.config.pipePressureRange = brakes.config.pipeHighPressure - brakes.config.pipeLowPressure;
 
-	extract_value(air.mainReservoirVolume, "Vv", line, "");
+	extract_value(air.config.mainReservoirVolume, "Vv", line, "");
 	/*
 	    if( VeselVolume == 0.0 ) { VeselVolume = 0.01; }
 	*/
-	extract_value(air.compressor.minPressure, "MinCP", line, "");
-	extract_value(air.compressor.maxPressure, "MaxCP", line, "");
-	extract_value(air.compressor.minPressureCabB, "MinCP_B", line, "");
-	extract_value(air.compressor.maxPressureCabB, "MaxCP_B", line, "");
-	extract_value(air.compressor.tankValve, "CompressorTankValve", line, "");
-	extract_value(air.compressor.speed, "CompressorSpeed", line, "");
+	extract_value(air.compressor.config.minPressure, "MinCP", line, "");
+	extract_value(air.compressor.config.maxPressure, "MaxCP", line, "");
+	extract_value(air.compressor.config.minPressureCabB, "MinCP_B", line, "");
+	extract_value(air.compressor.config.maxPressureCabB, "MaxCP_B", line, "");
+	extract_value(air.compressor.config.tankValve, "CompressorTankValve", line, "");
+	extract_value(air.compressor.config.speed, "CompressorSpeed", line, "");
 	extract_value(brakes.emergencyValve.offPressure, "MinEVP", line, "");
 	extract_value(brakes.emergencyValve.onPressure, "MaxEVP", line, "");
 	extract_value(brakes.emergencyValve.area, "EVArea", line, "");
-	extract_value(brakes.universalButtonActions[0], "UBB1", line, "");
-	extract_value(brakes.universalButtonActions[1], "UBB2", line, "");
-	extract_value(brakes.universalButtonActions[2], "UBB3", line, "");
+	extract_value(brakes.config.universalButtonActions[0], "UBB1", line, "");
+	extract_value(brakes.config.universalButtonActions[1], "UBB2", line, "");
+	extract_value(brakes.config.universalButtonActions[2], "UBB3", line, "");
 	extract_value(brakes.pipeLock.onPressure, "LPOn", line, "-1");
 	extract_value(brakes.pipeLock.offPressure, "LPOff", line, "-1");
 	extract_value(brakes.pipeLock.unlockHandlePosition, "HandlePipeUnlockPos", line, "-3");
-	extract_value(brakes.emergencyCutsOffDriverValve, "EmergencyCutsOffHandle", line, "");
+	extract_value(brakes.config.emergencyCutsOffDriverValve, "EmergencyCutsOffHandle", line, "");
 	{
 		using enum CompressorSupply;
 		std::map<std::string, CompressorSupply, std::less<>> compressorpowers{
@@ -322,35 +322,35 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 		    {"Coupler2", rearUnitConverter} // włączana w silnikowym EZT z tyłu
 		};
 		auto lookup = compressorpowers.find(extract_value("CompressorPower", line));
-		air.compressor.supply = lookup != compressorpowers.end() ? lookup->second : converterManual;
+		air.compressor.config.supply = lookup != compressorpowers.end() ? lookup->second : converterManual;
 	}
-	extract_value(air.compressor.startDelay, "CompressorStartDelay", line, "");
+	extract_value(air.compressor.config.startDelay, "CompressorStartDelay", line, "");
 
-	if (true == extract_value(air.leakRate, "AirLeakRate", line, ""))
+	if (true == extract_value(air.config.leakRate, "AirLeakRate", line, ""))
 	{
 		// the parameter is provided in form of a multiplier, where 1.0 means the default rate of 0.01
-		air.leakRate *= 0.01;
+		air.config.leakRate *= 0.01;
 	}
 
 	extract_value(ReleaserEnabledOnlyAtNoPowerPos, "ReleaserPowerPosLock", line, EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric ? "yes" : "no");
 
-	if (air.compressor.minPressureCabB > 0.0)
+	if (air.compressor.config.minPressureCabB > 0.0)
 	{
-		air.compressor.minPressureCabA = air.compressor.minPressure;
-		air.compressor.cabDependent = true;
+		air.compressor.config.minPressureCabA = air.compressor.config.minPressure;
+		air.compressor.config.cabDependent = true;
 	}
 	else
 	{
-		air.compressor.minPressureCabB = air.compressor.minPressure;
+		air.compressor.config.minPressureCabB = air.compressor.config.minPressure;
 	}
-	if (air.compressor.maxPressureCabB > 0.0)
+	if (air.compressor.config.maxPressureCabB > 0.0)
 	{
-		air.compressor.maxPressureCabA = air.compressor.maxPressure;
-		air.compressor.cabDependent = true;
+		air.compressor.config.maxPressureCabA = air.compressor.config.maxPressure;
+		air.compressor.config.cabDependent = true;
 	}
 	else
 	{
-		air.compressor.maxPressureCabB = air.compressor.maxPressure;
+		air.compressor.config.maxPressureCabB = air.compressor.config.maxPressure;
 	}
 }
 
@@ -435,7 +435,7 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 	extract_value(MirrorVelClose, "MirrorVelClose", line, "");
 
 	extract_value(DoorsOpenWithPermitAfter, "DoorOpenWithPermit", line, "");
-	extract_value(DoorsPermitLightBlinking, "DoorsPermitLightBlinking", line, "");
+	extract_value(doorsPermitLightBlinking, "DoorsPermitLightBlinking", line, "");
 }
 namespace
 {
@@ -606,21 +606,21 @@ void physics::Vehicle::LoadFIZ_BuffCoupl(std::string const &line, int const Inde
 	else if (thiscoupler->CouplerType == TCouplerType::Bare)
 	{
 
-		thiscoupler->SpringKC = 50.0 * Mass + Ftmax / 0.05;
+		thiscoupler->SpringKC = 50.0 * emptyMass + Ftmax / 0.05;
 		thiscoupler->DmaxC = 0.05;
-		thiscoupler->FmaxC = 100.0 * Mass + 2 * Ftmax;
-		thiscoupler->SpringKB = 60.0 * Mass + Ftmax / 0.05;
+		thiscoupler->FmaxC = 100.0 * emptyMass + 2 * Ftmax;
+		thiscoupler->SpringKB = 60.0 * emptyMass + Ftmax / 0.05;
 		thiscoupler->DmaxB = 0.05;
-		thiscoupler->FmaxB = 50.0 * Mass + 2.0 * Ftmax;
+		thiscoupler->FmaxB = 50.0 * emptyMass + 2.0 * Ftmax;
 		thiscoupler->beta = 0.3;
 	}
 	else if (thiscoupler->CouplerType == TCouplerType::Articulated)
 	{
 		/*
-		        coupler->SpringKC = 60.0 * Mass + 1000;
+		        coupler->SpringKC = 60.0 * emptyMass + 1000;
 		        coupler->DmaxC = 0.05;
 		        coupler->FmaxC = 20000000.0 + 2.0 * Ftmax;
-		        coupler->SpringKB = 70.0 * Mass + 1000;
+		        coupler->SpringKB = 70.0 * emptyMass + 1000;
 		        coupler->DmaxB = 0.05;
 		        coupler->FmaxB = 4000000.0 + 2.0 * Ftmax;
 		        coupler->beta = 0.55;
@@ -691,9 +691,9 @@ void physics::Vehicle::LoadFIZ_CntrlBrakes(std::string const &line)
 		using enum TBrakeSystem;
 		std::map<std::string, TBrakeSystem, std::less<>> brakesystems{{"Pneumatic", Pneumatic}, {"ElectroPneumatic", ElectroPneumatic}};
 		auto lookup = brakesystems.find(extract_value("BrakeSystem", line));
-		brakes.kind = lookup != brakesystems.end() ? lookup->second : Individual;
+		brakes.config.kind = lookup != brakesystems.end() ? lookup->second : Individual;
 	}
-	if (brakes.kind != TBrakeSystem::Individual)
+	if (brakes.config.kind != TBrakeSystem::Individual)
 	{
 		LoadFIZ_CntrlTrainBrake(line);
 	} // brakesystem != individual
@@ -703,10 +703,10 @@ void physics::Vehicle::LoadFIZ_CntrlBrakes(std::string const &line)
 		using enum TLocalBrake;
 		std::map<std::string, TLocalBrake, std::less<>> localbrakes{{"ManualBrake", ManualBrake}, {"PneumaticBrake", PneumaticBrake}, {"HydraulicBrake", HydraulicBrake}};
 		auto lookup = localbrakes.find(extract_value("LocalBrake", line));
-		brakes.localKind = lookup != localbrakes.end() ? lookup->second : NoBrake;
+		brakes.config.localKind = lookup != localbrakes.end() ? lookup->second : NoBrake;
 	}
 	// mbrake
-	extract_value(brakes.hasHandBrake, "ManualBrake", line, "");
+	extract_value(brakes.config.hasHandBrake, "ManualBrake", line, "");
 }
 
 // Cntrl.: of a vehicle with a train brake, its positions, delays, modes, handles, load weighing and anti-slip brake
@@ -714,11 +714,11 @@ void physics::Vehicle::LoadFIZ_CntrlTrainBrake(std::string const &line)
 {
 	using enum TBrakeHandle;
 
-	extract_value(brakes.handlePositions, "BCPN", line, "");
+	extract_value(brakes.config.handlePositions, "BCPN", line, "");
 	for (int idx = 0; idx < 4; ++idx)
 	{
 
-		extract_value(brakes.delays[idx], std::format("BDelay{}", idx + 1), line, "");
+		extract_value(brakes.config.delays[idx], std::format("BDelay{}", idx + 1), line, "");
 	}
 	// brakedelays, brakedelayflag
 	{
@@ -734,7 +734,7 @@ void physics::Vehicle::LoadFIZ_CntrlTrainBrake(std::string const &line)
 		std::string brakedelay;
 		extract_value(brakedelay, "BrakeDelays", line, "");
 		auto lookup = brakedelays.find(brakedelay);
-		brakes.availableDelays = lookup != brakedelays.end() ? lookup->second : 0;
+		brakes.config.availableDelays = lookup != brakedelays.end() ? lookup->second : 0;
 		lookup = brakedelayflags.find(brakedelay);
 		brakes.delaySetting = lookup != brakedelayflags.end() ? lookup->second : 0;
 	}
@@ -742,7 +742,7 @@ void physics::Vehicle::LoadFIZ_CntrlTrainBrake(std::string const &line)
 	{
 		std::map<std::string, int, std::less<>> brakeopmodes{{"PN", bom_PS + bom_PN}, {"PNEP", bom_PS + bom_PN + bom_EP}, {"PNEPMED", bom_PS + bom_PN + bom_EP + bom_MED}};
 		auto lookup = brakeopmodes.find(extract_value("BrakeOpModes", line));
-		brakes.availableOperatingModes = lookup != brakeopmodes.end() ? lookup->second : 0;
+		brakes.config.availableOperatingModes = lookup != brakeopmodes.end() ? lookup->second : 0;
 	}
 	// brakehandle
 	{
@@ -751,26 +751,26 @@ void physics::Vehicle::LoadFIZ_CntrlTrainBrake(std::string const &line)
 		    {"MHZ_K8P", MHZ_K8P}, {"MHZ_6P", MHZ_6P}, {"M394", M394},  {"Knorr", Knorr},       {"Westinghouse", West},
 		    {"FVel6", FVel6},     {"FVE408", FVE408}, {"St113", St113}};
 		auto lookup = brakehandles.find(extract_value("BrakeHandle", line));
-		brakes.driverValveType = lookup != brakehandles.end() ? lookup->second : NoHandle;
+		brakes.config.driverValveType = lookup != brakehandles.end() ? lookup->second : NoHandle;
 	}
-	extract_value(brakes.driverValveSettings.automaticOverload, "HAO", line, "");
-	extract_value(brakes.driverValveSettings.manualOverload, "HMO", line, "");
-	extract_value(brakes.driverValveSettings.genericParameter1, "HGDP1", line, "");
-	extract_value(brakes.driverValveSettings.genericParameter2, "HGDP2", line, "");
-	extract_value(brakes.driverValveSettings.overloadMaxPressure, "OMP", line, "");
-	extract_value(brakes.driverValveSettings.overloadPressureDecrease, "OPD", line, "");
+	extract_value(brakes.config.driverValveSettings.automaticOverload, "HAO", line, "");
+	extract_value(brakes.config.driverValveSettings.manualOverload, "HMO", line, "");
+	extract_value(brakes.config.driverValveSettings.genericParameter1, "HGDP1", line, "");
+	extract_value(brakes.config.driverValveSettings.genericParameter2, "HGDP2", line, "");
+	extract_value(brakes.config.driverValveSettings.overloadMaxPressure, "OMP", line, "");
+	extract_value(brakes.config.driverValveSettings.overloadPressureDecrease, "OPD", line, "");
 	// brakelochandle
 	{
 		std::map<std::string, TBrakeHandle, std::less<>> locbrakehandles{{"FD1", FD1}, {"Knorr", Knorr}, {"Westinghouse", West}};
 		auto lookup = locbrakehandles.find(extract_value("LocBrakeHandle", line));
-		brakes.independentValveType = lookup != locbrakehandles.end() ? lookup->second : NoHandle;
+		brakes.config.independentValveType = lookup != locbrakehandles.end() ? lookup->second : NoHandle;
 	}
 
 	// mbpm
-	if (true == extract_value(brakes.maxPressureMass, "MaxBPMass", line, ""))
+	if (true == extract_value(brakes.config.maxPressureMass, "MaxBPMass", line, ""))
 	{
 		// NOTE: only convert the value from tons to kilograms if the entry is present in the config file
-		brakes.maxPressureMass *= 1000.0;
+		brakes.config.maxPressureMass *= 1000.0;
 	}
 
 	// asbtype
@@ -782,15 +782,15 @@ void physics::Vehicle::LoadFIZ_CntrlAntiSlipBrake(std::string_view const asb)
 {
 	if (asb == "yes")
 	{
-		brakes.antiSlipType = 128;
+		brakes.config.antiSlipType = 128;
 	}
-	else if (brakes.handlePositions > 0 && asb == "manual")
+	else if (brakes.config.handlePositions > 0 && asb == "manual")
 	{
-		brakes.antiSlipType = 1;
+		brakes.config.antiSlipType = 1;
 	}
-	else if (brakes.handlePositions > 0 && asb == "automatic")
+	else if (brakes.config.handlePositions > 0 && asb == "automatic")
 	{
-		brakes.antiSlipType = 2;
+		brakes.config.antiSlipType = 2;
 	}
 }
 
@@ -805,9 +805,9 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 		using enum horn_supply;
 		std::map<std::string, horn_supply, std::less<>> const hornsupplies{{"Pneumatic", air}, {"Electric", electric}};
 		auto lookup = hornsupplies.find(extract_value("HornType", line));
-		HornSupply = lookup != hornsupplies.end() ? lookup->second : air;
+		hornSupply = lookup != hornsupplies.end() ? lookup->second : air;
 		lookup = hornsupplies.find(extract_value("Horn3Type", line));
-		Horn3Supply = lookup != hornsupplies.end() ? lookup->second : HornSupply;
+		Horn3Supply = lookup != hornsupplies.end() ? lookup->second : hornSupply;
 	}
 
 	// dynamicbrake
@@ -831,48 +831,48 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	}
 
 	extract_value(MainCtrlPosNo, "MCPN", line, "");
-	extract_value(ScndCtrlPosNo, "SCPN", line, "");
+	extract_value(scndCtrlPosNo, "SCPN", line, "");
 	extract_value(ScndInMain, "SCIM", line, "");
-	extract_value(MainCtrlMaxDirChangePos, "DirChangeMaxPos", line, "");
+	extract_value(mainCtrlMaxDirChangePos, "DirChangeMaxPos", line, "");
 
 	if (auto const autorelay{ToLower(extract_value("AutoRelay", line))}; autorelay == "optional")
 	{
-		AutoRelayType = 2;
+		autoRelayType = 2;
 	}
 	else if (autorelay == "yes")
 	{
-		AutoRelayType = 1;
+		autoRelayType = 1;
 	}
 	else
 	{
-		AutoRelayType = 0;
+		autoRelayType = 0;
 	}
 	// a key of its own rather than a new AutoRelay value: an exe that doesn't know it reads the line as before, and the value
 	// stays Optional, which every check of the switch looks for
-	extract_value(FieldShuntSwitch, "FieldShuntSwitch", line, "");
+	extract_value(fieldShuntSwitch, "FieldShuntSwitch", line, "");
 
 	extract_value(CoupledCtrl, "CoupledCtrl", line, "");
 	extract_value(HasCamshaft, "Camshaft", line, "");
 	extract_value(EIMCtrlType, "EIMCtrlType", line, "");
 	EIMCtrlType = std::clamp(EIMCtrlType, 0, 3);
-	extract_value(brakes.independentTraxx, "LocalBrakeTraxx", line, "");
+	extract_value(brakes.config.independentTraxx, "LocalBrakeTraxx", line, "");
 	extract_value(EIMCtrlAdditionalZeros, "EIMCtrlAddZeros", line, "");
-	extract_value(EIMCtrlEmergency, "EIMCtrlEmergency", line, "");
+	extract_value(eimCtrlEmergency, "EIMCtrlEmergency", line, "");
 	// Elf (EIMCtrlType 2): an emergency brake position below the controller's position 0, which shifts the other positions up by one
-	extract_value(EIMCtrlMainEmergency, "EIMCtrlMainEmergency", line, "");
+	extract_value(eimCtrlMainEmergency, "EIMCtrlMainEmergency", line, "");
 	if (auto const elfpositions{4 + EIMCtrlEmergencyPositions()}; EIMCtrlEmergencyPositions() > 0 && MainCtrlPosNo < elfpositions)
 	{
 		// the old positions in the file: without the fix-up the controller would have no power position, and the
 		// reverser would stop working at neutral (DirChangeMaxPos read before, in the old positions)
-		MainCtrlMaxDirChangePos += EIMCtrlEmergencyPositions();
-		ErrorLog(std::format("Bad fiz: EIMCtrlMainEmergency needs MCPN={} in {}, DirChangeMaxPos taken as {}", elfpositions, TypeName, MainCtrlMaxDirChangePos));
+		mainCtrlMaxDirChangePos += EIMCtrlEmergencyPositions();
+		ErrorLog(std::format("Bad fiz: EIMCtrlMainEmergency needs MCPN={} in {}, DirChangeMaxPos taken as {}", elfpositions, TypeName, mainCtrlMaxDirChangePos));
 		MainCtrlPosNo = elfpositions;
 	}
 
 	extract_value(ScndS, "ScndS", line, ""); // brak pozycji rownoleglej przy niskiej nastawie PSR
 	extract_value(ScndCtrlResistiveLock, "ScndCtrlResistiveLock", line, ""); // bocznikowanie tylko na pozycjach bezoporowych
 
-	extract_value(InitialCtrlDelay, "IniCDelay", line, "");
+	extract_value(initialCtrlDelay, "IniCDelay", line, "");
 	extract_value(CtrlDelay, "SCDelay", line, "");
 	CtrlDownDelay = CtrlDelay; // hunter-101012: jesli nie ma SCDDelay;
 	extract_value(CtrlDownDelay, "SCDDelay", line, "");
@@ -896,9 +896,9 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	extract_value(isDoubleClickForMeasureNeeded, "DCMB", line, "");
 	extract_value(DistanceCounterDoublePressPeriod, "DCDPP", line, "");
 
-	extract_value(lowVoltage.batteryButtonImpulse, "IBTB", line, "");
-	extract_value(lowVoltage.batteryButtonHeld, "SBBBH", line, "");
-	extract_value(lowVoltage.batteryButtonHoldTime, "BBHT", line, "");
+	extract_value(lowVoltage.config.batteryButtonImpulse, "IBTB", line, "");
+	extract_value(lowVoltage.config.batteryButtonHeld, "SBBBH", line, "");
+	extract_value(lowVoltage.config.batteryButtonHoldTime, "BBHT", line, "");
 }
 
 // Cntrl.: how the devices start (MainStart, BatteryStart, ...) and their relays
@@ -909,40 +909,40 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	                                      {"Battery", battery},   {"Converter", converter}, {"Direction", direction}};
 
 	// main circuit
-	extract_value(lineBreaker.initTime, "MainInitTime", line, "");
+	extract_value(lineBreaker.config.initTime, "MainInitTime", line, "");
 	{
 		auto lookup = starts.find(extract_value("MainStart", line));
-		lineBreaker.start = lookup != starts.end() ? lookup->second : manual;
+		lineBreaker.config.start = lookup != starts.end() ? lookup->second : manual;
 	}
-	extract_value(lineBreaker.pantographsRequireIt, "PantRequiresMain", line, "");
+	extract_value(lineBreaker.config.pantographsRequireIt, "PantRequiresMain", line, "");
 	// the brake pipe pressure of an emergency brake application, which opens the line breaker under power
-	extract_value(lineBreaker.emergencyOffPressure, "EmergencyBrakeMainOff", line, "");
-	lineBreaker.emergencyOffPressure = std::max(0.0, lineBreaker.emergencyOffPressure);
+	extract_value(lineBreaker.config.emergencyOffPressure, "EmergencyBrakeMainOff", line, "");
+	lineBreaker.config.emergencyOffPressure = std::max(0.0, lineBreaker.config.emergencyOffPressure);
 	// battery
 	{
 		auto lookup = starts.find(extract_value("BatteryStart", line));
-		lowVoltage.batteryStart = lookup != starts.end() ? lookup->second : manual;
+		lowVoltage.config.batteryStart = lookup != starts.end() ? lookup->second : manual;
 	}
 	// converter
 	{
 		auto lookup = starts.find(extract_value("ConverterStart", line));
-		this->converter.start = lookup != starts.end() ? lookup->second : manual;
+		this->converter.config.start = lookup != starts.end() ? lookup->second : manual;
 	}
-	extract_value(this->converter.startDelay, "ConverterStartDelay", line, "");
-	extract_value(this->converter.overloadRelayOffWithLineBreaker, "ConverterOverloadWhenMainIsOff", line, TrainType == train_type::emu ? "yes" : "no");
+	extract_value(this->converter.config.startDelay, "ConverterStartDelay", line, "");
+	extract_value(this->converter.config.overloadRelayOffWithLineBreaker, "ConverterOverloadWhenMainIsOff", line, trainType == train_type::emu ? "yes" : "no");
 	// compressor
 	{
 		auto lookup = starts.find(extract_value("CompressorStart", line));
-		air.compressor.start = lookup != starts.end() ? lookup->second : manual;
+		air.compressor.config.start = lookup != starts.end() ? lookup->second : manual;
 	}
 	// pantograph compressor
 	{
 		auto lookup = starts.find(extract_value("PantCompressorStart", line));
-		pantographAir.compressorStart = lookup != starts.end() ? lookup->second : manual;
+		pantographAir.config.compressorStart = lookup != starts.end() ? lookup->second : manual;
 	}
 	// pantograph compressor valve
-	pantographAir.autoValve = TrainType == train_type::emu; // legacy code behaviour, automatic valve was initially installed in all EMUs
-	extract_value(pantographAir.autoValve, "PantAutoValve", line, "");
+	pantographAir.config.autoValve = trainType == train_type::emu; // legacy code behaviour, automatic valve was initially installed in all EMUs
+	extract_value(pantographAir.config.autoValve, "PantAutoValve", line, "");
 	// pantographs valve
 	{
 		auto lookup = starts.find(extract_value("PantEPValveStart", line));
@@ -995,7 +995,7 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 		std::map<std::string, line_contactors_interlock, std::less<>> const interlocks{{"Converter", line_contactors_interlock::converter},
 		                                                                             {"MotorBlowers", line_contactors_interlock::motor_blowers}};
 		auto lookup = interlocks.find(extract_value("LineContactorsInterlock", line));
-		lineContactors.interlock = lookup != interlocks.end() ? lookup->second : line_contactors_interlock::none;
+		lineContactors.config.interlock = lookup != interlocks.end() ? lookup->second : line_contactors_interlock::none;
 	}
 	extract_value(LouvresOpenPressure, "LouvresOpenPressure", line, "");
 	// compartment lights
@@ -1006,24 +1006,24 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	// ground relay
 	{
 		auto lookup = starts.find(extract_value("GroundRelayStart", line));
-		auto const defaultstart{TrainType == train_type::emu ? automatic : manual};
-		protection.groundStart = lookup != starts.end() ? lookup->second : defaultstart;
+		auto const defaultstart{trainType == train_type::emu ? automatic : manual};
+		protection.config.groundStart = lookup != starts.end() ? lookup->second : defaultstart;
 	}
 	// converter overload relay
 	{
 		auto lookup = starts.find(extract_value("ConverterOverloadRelayStart", line));
 		// the relay of a multiple unit activates when the converter is switched off
-		auto const defaultstart{TrainType == train_type::emu ? converter : manual};
-		this->converter.overloadRelayStart = lookup != starts.end() ? lookup->second : defaultstart;
+		auto const defaultstart{trainType == train_type::emu ? converter : manual};
+		this->converter.config.overloadRelayStart = lookup != starts.end() ? lookup->second : defaultstart;
 	}
 }
 
 void physics::Vehicle::LoadFIZ_Blending(std::string const &line)
 {
 
-	extract_value(brakes.blending.maxSpeed, "MED_Vmax", line, std::to_string(Vmax));
+	extract_value(brakes.blending.maxSpeed, "MED_Vmax", line, std::to_string(vmax));
 	extract_value(brakes.blending.minSpeed, "MED_Vmin", line, "0");
-	extract_value(brakes.blending.referenceSpeed, "MED_Vref", line, std::to_string(Vmax));
+	extract_value(brakes.blending.referenceSpeed, "MED_Vref", line, std::to_string(vmax));
 	extract_value(brakes.blending.maxDeceleration, "MED_amax", line, "9.81");
 	extract_value(brakes.blending.epCorrection, "MED_EPVC", line, "");
 	extract_value(brakes.blending.loadCorrection, "MED_Ncor", line, "");
@@ -1076,8 +1076,9 @@ void physics::Vehicle::LoadFIZ_Light(std::string const &line)
 	LoadFIZ_PowerParamsDecode(AlterLightPowerSource, "AlterL", line);
 
 	extract_value(NominalVoltage, "Volt", line, "");
-	extract_value(lowVoltage.batteryVoltage, "LMaxVoltage", line, "");
-	lowVoltage.nominalBatteryVoltage = static_cast<float>(lowVoltage.batteryVoltage);
+	auto batteryvoltage{lowVoltage.BatteryVoltage()};
+	extract_value(batteryvoltage, "LMaxVoltage", line, "");
+	lowVoltage.SetBattery(batteryvoltage);
 }
 
 void physics::Vehicle::LoadFIZ_Clima(std::string const &line)
@@ -1143,11 +1144,11 @@ void physics::Vehicle::LoadFIZ_Genset(std::string const &Line)
 void physics::Vehicle::LoadFIZ_SpeedControl(std::string const &Line)
 {
 	// speed control
-	extract_value(SpeedCtrl, "SpeedCtrl", Line, "");
-	if (!SpeedCtrl && EngineType == TEngineType::ElectricInductionMotor && ScndCtrlPosNo > 0) // backward compatibility
-		SpeedCtrl = true;
+	extract_value(speedCtrl, "SpeedCtrl", Line, "");
+	if (!speedCtrl && EngineType == TEngineType::ElectricInductionMotor && scndCtrlPosNo > 0) // backward compatibility
+		speedCtrl = true;
 	extract_value(SpeedCtrlDelay, "SpeedCtrlDelay", Line, "");
-	SpeedCtrlTypeTime = extract_value("SpeedCtrlType", Line) == "Time" ? true : false;
+	speedCtrlTypeTime = extract_value("SpeedCtrlType", Line) == "Time" ? true : false;
 	extract_value(SpeedCtrlAutoTurnOffFlag, "SpeedCtrlATOF", Line, "");
 
 	auto speedpresets = Split(extract_value("SpeedButtons", Line), '|');
@@ -1183,7 +1184,7 @@ void physics::Vehicle::LoadFIZ_Engine(std::string const &Input)
 {
 
 	EngineType = LoadFIZ_EngineDecode(extract_value("EngineType", Input));
-	extract_value(lineBreaker.jointStart, "JointEngineStart", Input, "");
+	extract_value(lineBreaker.config.jointStart, "JointEngineStart", Input, "");
 
 	if (std::string transmission = extract_value("Trans", Input); false == transmission.empty())
 	{
@@ -1212,11 +1213,11 @@ void physics::Vehicle::LoadFIZ_Engine(std::string const &Input)
 	{
 
 		extract_value(NominalVoltage, "Volt", Input, "");
-		extract_value(WindingRes, "WindingRes", Input, "");
-		if (WindingRes == 0.0)
+		extract_value(windingRes, "WindingRes", Input, "");
+		if (windingRes == 0.0)
 		{
 
-			WindingRes = 0.01;
+			windingRes = 0.01;
 		}
 		extract_value(nmax, "nmax", Input, "");
 		nmax /= 60.0;
@@ -1262,9 +1263,9 @@ void physics::Vehicle::LoadFIZ_Engine(std::string const &Input)
 	extract_value(MotorBlowers[VehicleEnd::front].min_start_velocity, "MotorBlowersStartVelocity", Input, "");
 	MotorBlowers[VehicleEnd::rear] = MotorBlowers[VehicleEnd::front];
 	// pressure switch
-	extract_value(protection.hasPressureSwitch, "PressureSwitch", Input, TrainType != train_type::emu ? "yes" : "no");
+	extract_value(protection.config.hasPressureSwitch, "PressureSwitch", Input, trainType != train_type::emu ? "yes" : "no");
 	// its brake cylinder half; the brake pipe one stays
-	extract_value(protection.pressureSwitchWatchesCylinders, "PressureSwitchBrakeCylinder", Input, "");
+	extract_value(protection.config.pressureSwitchWatchesCylinders, "PressureSwitchBrakeCylinder", Input, "");
 }
 
 // Engine: of a diesel engine, its revolutions, gears, hydraulic transmission and retarder
@@ -1301,15 +1302,15 @@ void physics::Vehicle::LoadFIZ_EngineDiesel(std::string const &Input)
 	extract_value(engageupspeed, "EUS", Input, "0.5");
 	extract_value(engagedownspeed, "EDS", Input, "0.9");
 
-	if (true == extract_value(AnPos, "ShuntMode", Input, ""))
+	if (true == extract_value(anPos, "ShuntMode", Input, ""))
 	{
 		// dodatkowa przekładnia dla SM03 (2Ls150)
 		ShuntModeAllow = true;
 		ShuntMode = false;
-		if (AnPos < 1.0)
+		if (anPos < 1.0)
 		{
 			//"rozruch wysoki" ma dawać większą siłę
-			AnPos = 1.0 / AnPos; // im większa liczba, tym wolniej jedzie
+			anPos = 1.0 / anPos; // im większa liczba, tym wolniej jedzie
 		}
 	}
 	extract_value(torqueConverter.present, "IsTC", Input, "");
@@ -1364,11 +1365,11 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 
 		ShuntModeAllow = true;
 		ShuntMode = false;
-		AnPos = 0.0;
-		ImaxHi = 2;
-		ImaxLo = 1;
+		anPos = 0.0;
+		imaxHi = 2;
+		imaxLo = 1;
 	}
-	extract_value(trainHeating.engineRpm, "HeatingRPM", Input, "");
+	extract_value(trainHeating.config.engineRpm, "HeatingRPM", Input, "");
 	extract_value(diesel.shaftInertia, "AIM", Input, "1.25");
 	extract_value(diesel.revolutionsDecreaseRate, "RPMDecRate", Input, "");
 	LoadFIZ_DieselElectricDynamicBrake(Input);
@@ -1468,19 +1469,19 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 void physics::Vehicle::LoadFIZ_Switches(std::string const &Input)
 {
 
-	extract_value(pantographCircuit.switchType, "Pantograph", Input, "");
-	extract_value(converter.switchType, "Converter", Input, "");
-	extract_value(lineContactors.switchType, "MotorConnectors", Input, "");
-	trainHeating.switchImpulse = ToLower(extract_value("TrainHeating", Input)) == "impulse";
+	extract_value(pantographCircuit.config.switchType, "Pantograph", Input, "");
+	extract_value(converter.config.switchType, "Converter", Input, "");
+	extract_value(lineContactors.config.switchType, "MotorConnectors", Input, "");
+	trainHeating.config.switchImpulse = ToLower(extract_value("TrainHeating", Input)) == "impulse";
 	// because people can't make up their minds whether it's "impulse" or "Impulse"...
-	pantographCircuit.switchType = ToLower(pantographCircuit.switchType);
-	converter.switchType = ToLower(converter.switchType);
-	lineContactors.switchType = ToLower(lineContactors.switchType);
+	pantographCircuit.config.switchType = ToLower(pantographCircuit.config.switchType);
+	converter.config.switchType = ToLower(converter.config.switchType);
+	lineContactors.config.switchType = ToLower(lineContactors.config.switchType);
 	// universal reset buttons assignments
 	extract_value(UniversalResetButtonFlag[0], "RelayResetButton1", Input, "");
 	extract_value(UniversalResetButtonFlag[1], "RelayResetButton2", Input, "");
 	extract_value(UniversalResetButtonFlag[2], "RelayResetButton3", Input, "");
-	extract_value(enableModernDimmer, "ModernDimmer", Input, "");
+	extract_value(enableModernDimmerValue, "ModernDimmer", Input, "");
 	// pantograph presets
 	{
 		auto &presets{pantographCircuit.presets.first};
@@ -1517,10 +1518,10 @@ void physics::Vehicle::LoadFIZ_Circuit(std::string const &Input)
 	extract_value(CircuitRes, "CircuitRes", Input, "");
 	extract_value(IminLo, "IminLo", Input, "");
 	extract_value(IminHi, "IminHi", Input, "");
-	extract_value(ImaxLo, "ImaxLo", Input, "");
-	extract_value(ImaxHi, "ImaxHi", Input, "");
-	Imin = IminLo;
-	Imax = ImaxLo;
+	extract_value(imaxLo, "ImaxLo", Input, "");
+	extract_value(imaxHi, "ImaxHi", Input, "");
+	imin = IminLo;
+	Imax = imaxLo;
 	extract_value(TUHEX_Sum, "TUHEX_Sum", Input, "");
 	extract_value(TUHEX_Diff, "TUHEX_Diff", Input, "");
 	extract_value(TUHEX_MaxIw, "TUHEX_MaxIw", Input, "");
@@ -1534,10 +1535,10 @@ void physics::Vehicle::LoadFIZ_Circuit(std::string const &Input)
 void physics::Vehicle::LoadFIZ_AI(std::string const &Input)
 {
 
-	extract_value(AIHintPantstate, "Pantstate", Input, "");
-	extract_value(AIHintShuntPantstate, "ShuntPantstate", Input, "");
+	extract_value(aiHintPantstate, "Pantstate", Input, "");
+	extract_value(aiHintShuntPantstate, "ShuntPantstate", Input, "");
 	extract_value(AIHintPantUpIfIdle, "IdlePantUp", Input, "");
-	extract_value(AIHintLocalBrakeAccFactor, "LocalBrakeAccFactor", Input, "");
+	extract_value(aiHintLocalBrakeAccFactor, "LocalBrakeAccFactor", Input, "");
 }
 
 void physics::Vehicle::LoadFIZ_RList(std::string const &Input)
@@ -1604,10 +1605,10 @@ void physics::Vehicle::LoadFIZ_UCList(std::string const &Input)
 
 	extract_value(UniCtrlListSize, "Size", Input, "");
 	extract_value(UniCtrlIntegratedBrakeCtrl, "IntegratedBrake", Input, "");
-	extract_value(UniCtrlIntegratedLocalBrakeCtrl, "IntegratedLocBrake", Input, "");
+	extract_value(uniCtrlIntegratedLocalBrakeCtrl, "IntegratedLocBrake", Input, "");
 	extract_value(UniCtrlIntegratedBrakePNCtrl, "IntegratedBrakePN", Input, "");
-	extract_value(UniCtrlValStep, "CtrlValStep", Input, "");
-	UniCtrlValStep = std::max(UniCtrlValStep, 0.0);
+	extract_value(uniCtrlValStep, "CtrlValStep", Input, "");
+	uniCtrlValStep = std::max(uniCtrlValStep, 0.0);
 }
 
 void physics::Vehicle::LoadFIZ_DList(std::string const &Input)
@@ -1668,9 +1669,9 @@ void physics::Vehicle::LoadFIZ_LightsList(std::string const &Input)
 void physics::Vehicle::LoadFIZ_CompressorList(std::string const &Input)
 {
 
-	extract_value(air.compressor.listPositions, "Size", Input, "");
-	extract_value(air.compressor.listWraps, "Wrap", Input, "");
-	extract_value(air.compressor.listDefaultPosition, "Default", Input, "");
+	extract_value(air.compressor.config.listPositions, "Size", Input, "");
+	extract_value(air.compressor.config.listWraps, "Wrap", Input, "");
+	extract_value(air.compressor.config.listDefaultPosition, "Default", Input, "");
 }
 
 void physics::Vehicle::LoadFIZ_PowerParamsDecode(TPowerParameters &Powerparameters, std::string const &Prefix, std::string const &Line)

@@ -813,6 +813,7 @@ set(CORE_SOURCES
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
 "physics/couplerphysics.cpp"
+"physics/consistbraking.cpp"
 "physics/derailment.cpp"
 "physics/collision.cpp"
 "vehicle/derailmotion.cpp"

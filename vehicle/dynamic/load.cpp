@@ -154,24 +154,20 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
                 m_exchange.time -= 1.0;
                 auto const exchangesize = std::min( m_exchange.unload_count, physics->UnLoadSpeed * exchangespeed );
                 m_exchange.unload_count -= exchangesize;
-                physics->LoadStatus = 1;
-                physics->LoadAmount = std::max( 0.f, physics->LoadAmount - exchangesize );
-                physics->ComputeMass();
+                physics->UnloadStep( exchangesize );
                 update_load_visibility();
             }
             if( m_exchange.unload_count < 0.01 ) {
                 // finish any potential unloading operation before adding new load
                 // don't load more than can fit
-                m_exchange.load_count = std::min( m_exchange.load_count, physics->MaxLoad - physics->LoadAmount );
+                m_exchange.load_count = std::min( m_exchange.load_count, physics->MaxLoad() - physics->LoadAmount() );
                 while( m_exchange.load_count > 0.01
                     && m_exchange.time >= 1.0 ) {
 
                     m_exchange.time -= 1.0;
                     auto const exchangesize = std::min( m_exchange.load_count, physics->LoadSpeed * exchangespeed );
                     m_exchange.load_count -= exchangesize;
-                    physics->LoadStatus = 2;
-                    physics->LoadAmount = std::min( physics->MaxLoad, physics->LoadAmount + exchangesize ); // std::max not strictly needed but, eh
-                    physics->ComputeMass();
+                    physics->LoadStep( exchangesize );
                     update_load_visibility();
                 }
             }
@@ -187,7 +183,7 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
     if( m_exchange.unload_count < 0.01
      && m_exchange.load_count < 0.01 ) {
 
-        physics->LoadStatus = 4;
+        physics->FinishLoadExchange();
         // if the exchange is completed (or canceled) close the door, if applicable
         if( physics->Doors.close_control == control_t::passenger
          || physics->Doors.close_control == control_t::mixed ) {
@@ -202,7 +198,7 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
             }
         }
         // if the vehicle was emptied potentially switch load visualization model
-        if( physics->LoadAmount == 0 ) {
+        if( physics->LoadAmount() == 0 ) {
             physics->AssignLoad( "" );
         }
     }
@@ -210,11 +206,10 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
 
 void TDynamicObject::LoadUpdate() {
 
-    physics->LoadStatus &= 1 | 2; // po zakończeniu będzie równe zero
+    physics->AcknowledgeLoadExchange(); // po zakończeniu będzie równe zero
     // przeładowanie modelu ładunku
-    if( physics->LoadTypeChange ) {
-        // whether we succeed or not don't try more than once
-        physics->LoadTypeChange = false;
+    // whether we succeed or not don't try more than once
+    if( physics->TakeLoadTypeChange() ) {
         // bieżąca ścieżka do tekstur to dynamic/...
         Global.asCurrentTexturePath = asBaseDir;
         mdLoad = LoadMMediaFile_mdload( physics->LoadType.name );
@@ -264,9 +259,9 @@ TDynamicObject::update_load_visibility() {
     // each entry in load order sequence matches a single chunk of the section it points to
     // the length of load order sequence matches total number of load chunks
     auto const loadpercentage { (
-        physics->MaxLoad == 0.f ?
+        physics->MaxLoad() == 0.f ?
             0.0 :
-            physics->LoadAmount / physics->MaxLoad ) };
+            physics->LoadAmount() / physics->MaxLoad() ) };
     auto visiblechunkcount { (
         SectionLoadOrder.empty() ?
             0 :
@@ -284,9 +279,9 @@ TDynamicObject::update_load_offset() {
     if( physics->LoadType.offset_min == 0.f ) { return; }
 
     auto const loadpercentage { (
-        physics->MaxLoad == 0.f ?
+        physics->MaxLoad() == 0.f ?
             0.0 :
-            100.0 * physics->LoadAmount / physics->MaxLoad ) };
+            100.0 * physics->LoadAmount() / physics->MaxLoad() ) };
 
     LoadOffset = std::lerp( physics->LoadType.offset_min, 0.f, safe_clamp( 0.0, 1.0, loadpercentage * 0.01 ) );
 }

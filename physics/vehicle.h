@@ -449,7 +449,7 @@ class TSecuritySystem
 	bool is_engine_blocked() const;
 	bool radiostop_available() const;
 	bool has_separate_acknowledge() const;
-	void load(std::string const &line, double Vmax);
+	void load(std::string const &line, double vmax);
 
 	double MagnetLocation = 0.0;
 };
@@ -620,60 +620,57 @@ namespace physics
 class Vehicle
 { // Ra: wrapper na kod pascalowy, przejmujący jego funkcje  Q: 20160824 - juz nie wrapper a klasa bazowa :)
   public:
-	std::string chkPath;
 	bool reload_FIZ();
-	double dMoveLen = 0.0;
+	double const &MoveLength() const { return moveLength; }
+	void SetMoveLength(double const Value) { moveLength = Value; }
 	/*---opis lokomotywy, wagonu itp*/
 	/*--opis serii--*/
 	int CategoryFlag = 1; /*1 - pociag, 2 - samochod, 4 - statek, 8 - samolot*/
 	/*--sekcja stalych typowych parametrow*/
 	std::string TypeName; /*nazwa serii/typu*/
-	train_type TrainType{train_type::generic}; // the vehicles of a handling of their own, from the Type of the .fiz
+	train_type const &TrainType() const { return trainType; } // the vehicles of a handling of their own, from the Type of the .fiz
 	// an electric or a diesel multiple unit
 	bool is_multiple_unit() const
 	{
-		return TrainType == train_type::emu || TrainType == train_type::dmu;
+		return trainType == train_type::emu || trainType == train_type::dmu;
 	}
 	TEngineType EngineType = TEngineType::None; /*typ napedu*/
 	TPowerParameters EnginePowerSource; /*zrodlo mocy dla silnikow*/
-	TPowerParameters SystemPowerSource; /*zrodlo mocy dla systemow sterowania/przetwornic/sprezarek*/
 	TPowerParameters HeatingPowerSource; /*zrodlo mocy dla ogrzewania*/
-	TPowerParameters AlterHeatPowerSource; /*alternatywne zrodlo mocy dla ogrzewania*/
-	TPowerParameters LightPowerSource; /*zrodlo mocy dla oswietlenia*/
-	TPowerParameters AlterLightPowerSource; /*alternatywne mocy dla oswietlenia*/
-	double Vmax = -1.0;
-	double Mass = 0.0;
+	double const &Vmax() const { return vmax; }
+	double const &Mass() const { return emptyMass; }
 	double Power = 0.0; /*max. predkosc kontrukcyjna, masa wlasna, moc*/
-	double Mred = 0.0; /*Ra: zredukowane masy wirujące; potrzebne do obliczeń hamowania*/
-	double TotalMass = 0.0; /*wyliczane przez ComputeMass*/
+	double const &Mred() const { return mred; } /*Ra: zredukowane masy wirujące; potrzebne do obliczeń hamowania*/
+	double const &TotalMass() const { return totalMass; } /*wyliczane przez ComputeMass*/
 	double LightPower = 0.0; /*moc pobierana na ogrzewanie/oswietlenie*/
-	bool EpFuse = true; /*Czy jest wlaczony hamulec EP*/
+	bool const &EpFuse() const { return epFuse; } /*Czy jest wlaczony hamulec EP*/
 	double EpForce = 0.0; /*Poziom zadanej sily EP*/
-	bool Signalling = false; /*Czy jest zalaczona sygnalizacja hamowania ostatniego wagonu*/
-	bool Radio = false; /*Czy jest zalaczony radiotelefon*/
+	bool const &Signalling() const { return signalling; } /*Czy jest zalaczona sygnalizacja hamowania ostatniego wagonu*/
+	void SetSignalling(bool const Value) { signalling = Value; }
+	bool const &Radio() const { return radio; } /*Czy jest zalaczony radiotelefon*/
+	void SetRadio(bool const Value) { radio = Value; }
 	// the cut-off in the radio's power supply: a fuse in the cabinet, a lever on the desk or the switch on the radio's power
 	// supply (eu07/maszyna#438). Closed unless the driver opens it, so vehicles without such a switch work as before
-	bool RadioFuse = true;
+	bool const &RadioFuse() const { return radioFuse; }
+	void SetRadioFuse(bool const Value) { radioFuse = Value; }
 	TDimension Dim; /*wymiary*/
 	double Cx = 0.0; /*wsp. op. aerodyn.*/
 	float Floor = 0.96f; // poziom podłogi dla ładunków
-	// height of the centre of gravity of the empty vehicle above the rail [m] (CoGH in the Dimensions of the .fiz),
-	// negative when the definition gives none: derailment::default_centre_of_gravity() then
-	double CentreOfGravity = -1.0;
-	float WheelDiameter = 1.f; /*srednica kol napednych*/
+	float const &WheelDiameter() const { return wheelDiameter; } /*srednica kol napednych*/
 	float WheelDiameterL = 0.9f; // Ra: srednica kol tocznych przednich
 	float WheelDiameterT = 0.9f; // Ra: srednica kol tocznych tylnych
 	float TrackW = 1.435f; /*nominalna szerokosc toru [m]*/
 	double AxleInertialMoment = 0.0; /*moment bezwladnosci zestawu kolowego*/
 	std::string AxleArangement; /*uklad osi np. Bo'Bo' albo 1'C*/
-	int NPoweredAxles = 0; /*ilosc osi napednych liczona z powyzszego*/
-	int NAxles = 0; /*ilosc wszystkich osi j.w.*/
+	int const &NPoweredAxles() const { return nPoweredAxles; } /*ilosc osi napednych liczona z powyzszego*/
+	int const &NAxles() const { return nAxles; } /*ilosc wszystkich osi j.w.*/
 	int BearingType = 1; /*lozyska: 0 - slizgowe, 1 - toczne*/
-	double ADist = 0.0;
-	double BDist = 0.0; /*odlegosc osi oraz czopow skretu*/
+	double const &ADist() const { return aDist; }
+	double const &BDist() const { return bDist; } /*odlegosc osi oraz czopow skretu*/
 	int SandCapacity = 0; /*zasobnik piasku [kg]*/
 
-	int wiperSwitchPos = 0; // pozycja przelacznika wycieraczek
+	int const &WiperSwitchPos() const { return wiperSwitchPos; } // pozycja przelacznika wycieraczek
+	void SetWiperSwitchPos(int const Value) { wiperSwitchPos = Value; }
 	double WiperAngle = {45.0}; // kat pracy wycieraczek
 
 	LowVoltageSupply lowVoltage; // the battery and the low voltage circuits (physics/components/lowvoltage.h)
@@ -690,13 +687,11 @@ class Vehicle
 	AirSupply air; // the compressor and the main reservoir (physics/components/airsupply.h)
 	Braking brakes; // the blending, the holding brake, the spring brake (physics/components/braking.h)
 
-	int UniversalResetButtonFlag[3] = {0, 0, 0}; // customizable reset buttons assignments
 	int TurboTest = 0;
 	/*nastawniki:*/
 	int MainCtrlPosNo = 0; /*ilosc pozycji nastawnika*/
-	int ScndCtrlPosNo = 0;
+	int const &ScndCtrlPosNo() const { return scndCtrlPosNo; }
 	int LightsPosNo = 0;
-	int LightsDefPos = 1;
 	bool LightsWrap = false;
 	ByEnd<std::array<int, 18>> Lights; // pozycje świateł, przód - tył, 1 .. 16 (17 do lightsset)
 	// the cab interior light each light preset sets, from the optional third column of LightsList (bits of
@@ -706,28 +701,24 @@ class Vehicle
 		positions.fill(-1);
 		return positions;
 	}()};
-	int ScndInMain{0}; /*zaleznosc bocznika od nastawnika*/
 	double maxTachoSpeed = {0.0}; // maksymalna predkosc na tarczce predkosciomierza analogowego
 	bool HideDirStatusWhenMoving{false}; // Czy gasic lampki kierunku powyzej predkosci zdefiniowanej przez HideDirStatusSpeed
 	int HideDirStatusSpeed{1}; // Predkosc od ktorej lampki kierunku sa wylaczane
 	bool isDoubleClickForMeasureNeeded = {false}; // czy rozpoczecie pomiaru odleglosci odbywa sie po podwojnym wcisnienciu przycisku?
 	float DistanceCounterDoublePressPeriod = {1.f}; // czas w jakim nalezy podwojnie wcisnac przycisk, aby rozpoczac pomiar odleglosci
 	TSecuritySystem SecuritySystem;
-	int EmergencyBrakeWarningSignal{0}; // combined with basic WarningSignal when manual emergency brake is active
-	horn_supply HornSupply{horn_supply::air}; // of the low and high tone horns (WarningSignal 1 and 2)
-	horn_supply Horn3Supply{horn_supply::air}; // of the third horn (WarningSignal 4)
+	int EmergencyBrakeWarningSignal{0}; // combined with basic warningSignal when manual emergency brake is active
+	horn_supply const &HornSupply() const { return hornSupply; } // of the low and high tone horns (warningSignal 1 and 2)
+	horn_supply Horn3Supply{horn_supply::air}; // of the third horn (warningSignal 4)
 	// main reservoir pressure [bar, as MinCP and MaxCP] below which a pneumatic horn stays silent
 	static constexpr double HornMinPressure{2.0};
 	TUniversalCtrlTable UniCtrlList; /*lista pozycji uniwersalnego nastawnika*/
-	int UniCtrlListSize = 0; /*wielkosc listy pozycji uniwersalnego nastawnika*/
-	bool UniCtrlIntegratedBrakePNCtrl = false; /*zintegrowany nastawnik JH obsluguje hamulec PN*/
 	bool UniCtrlIntegratedBrakeCtrl = false; /*zintegrowany nastawnik JH obsluguje hamowanie*/
-	bool UniCtrlIntegratedLocalBrakeCtrl = false; /*zintegrowany nastawnik JH obsluguje hamowanie hamulcem pomocniczym*/
-	int UniCtrlNoPowerPos{0}; // cached highesr position not generating traction force
+	bool const &UniCtrlIntegratedLocalBrakeCtrl() const { return uniCtrlIntegratedLocalBrakeCtrl; } /*zintegrowany nastawnik JH obsluguje hamowanie hamulcem pomocniczym*/
 	// UCList CtrlValStep: the universal controller (EIMCtrlType 3) changes its setting in steps of this size (e.g. 0.05 for the
 	// 5% steps of the 6Dg), one at once when moved to a raising or lowering position, then one each time its SpeedUp / SpeedDown
 	// covers a step; 0 (the default) changes it continuously
-	double UniCtrlValStep{0.0};
+	double const &UniCtrlValStep() const { return uniCtrlValStep; }
 
 	/*-sekcja parametrow dla lokomotywy elektrycznej*/
 	TSchemeTable RList; /*lista rezystorow rozruchowych i polaczen silnikow, dla dizla: napelnienia*/
@@ -750,24 +741,22 @@ class Vehicle
 	//  Ratio: real;  {NToothW/NToothM}
 	// end;
 	double NominalVoltage = 0.0; /*nominalne napiecie silnika*/
-	double WindingRes = 0.0;
-	double u = 0.0; // wspolczynnik tarcia yB wywalic!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+	double const &WindingRes() const { return windingRes; }
 	double CircuitRes = 0.0; /*rezystancje silnika i obwodu*/
 	int IminLo = 0;
 	int IminHi = 0; /*prady przelacznika automatycznego rozruchu, uzywane tez przez ai_driver*/
-	int ImaxLo = 0; // maksymalny prad niskiego rozruchu
-	int ImaxHi = 0; // maksymalny prad wysokiego rozruchu
-	bool MotorOverloadRelayHighThreshold{false};
+	int const &ImaxLo() const { return imaxLo; } // maksymalny prad niskiego rozruchu
+	int const &ImaxHi() const { return imaxHi; } // maksymalny prad wysokiego rozruchu
+	bool const &MotorOverloadRelayHighThreshold() const { return motorOverloadRelayHighThreshold; }
 	double nmax = 0.0; /*maksymalna dop. ilosc obrotow /s*/
-	double InitialCtrlDelay = 0.0;
+	double const &InitialCtrlDelay() const { return initialCtrlDelay; }
 	double CtrlDelay = 0.0; /* -//-  -//- miedzy kolejnymi poz.*/
 	double CtrlDownDelay = 0.0; /* -//-  -//- przy schodzeniu z poz.*/ /*hunter-101012*/
-	int FastSerialCircuit = 0; /*0 - po kolei zamyka styczniki az do osiagniecia szeregowej, 1 - natychmiastowe wejscie na szeregowa*/ /*hunter-111012*/
 	int BackwardsBranchesAllowed = 1;
-	int AutoRelayType = 0; /*0 -brak, 1 - jest, 2 - opcja*/
+	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
 	// FieldShuntSwitch=Yes: the switch of AutoRelay=Optional of a diesel-electric is its switch of the field shunting, as the SU45's
 	// and SP45's (fieldshunting.h): off, the field stays full. without it, off hands the shunting to the second controller, as before
-	bool FieldShuntSwitch = false;
+	bool const &FieldShuntSwitch() const { return fieldShuntSwitch; }
 	bool CoupledCtrl = false; /*czy mainctrl i scndctrl sa sprzezone*/
 	bool HasCamshaft{false};
 	// the dynamic brake of a diesel-electric vehicle (Engine: EDBrake=...): the traction motors brake into resistors while
@@ -793,55 +782,28 @@ class Vehicle
 		double force{0.0}; // [N] the braking force, against the motion
 	};
 	diesel_electric_dynamic_brake DEDynamicBrake;
-	double TUHEX_Sum = 750; /*nastawa sterownika hamowania ED - aktualna*/
-	double TUHEX_Diff = 10; /*histereza działania sterownika hamowania ED*/
-	double TUHEX_MinIw = 60; /*minimalny prąd wzbudzenia przy hamowaniu ED - wynika z chk silnika*/
-	double TUHEX_MaxIw = 400; /*maksymalny prąd wzbudzenia przy hamowaniu ED - ograniczenie max siły*/
-	double TUHEX_Sum1 = 750; /*nastawa1 sterownika hamowania ED*/
-	double TUHEX_Sum2 = 750; /*nastawa2 sterownika hamowania ED*/
-	double TUHEX_Sum3 = 750; /*nastawa3 sterownika hamowania ED*/
-	int TUHEX_Stages = 0; /*liczba stopni hamowania ED*/
-	// TODO: wrap resistor fans variables and state into a device
-	int RVentType = 0; /*0 - brak, 1 - jest, 2 - automatycznie wlaczany*/
 	double RVentnmax = 1.0; /*maks. obroty wentylatorow oporow rozruchowych*/
-	double RVentCutOff = 0.0; /*rezystancja wylaczania wentylatorow dla RVentType=2*/
 	double RVentSpeed{0.5}; // rozpedzanie sie wentylatora obr/s^2}
-	double RVentMinI{50.0}; // przy jakim pradzie sie wylaczaja}
-	bool RVentForceOn{false}; // forced activation switch
-	bool Trafo = false; /*pojazd wyposażony w transformator*/
+	bool const &RVentForceOn() const { return rventForceOn; } // forced activation switch
+	void SetRVentForceOn(bool const Value) { rventForceOn = Value; }
 
 	// the diesel engine, its torque converter and its retarder (physics/components/dieselengine.h)
 	DieselEngine diesel;
 	TorqueConverter torqueConverter;
 	Retarder retarder;
-	double engagedownspeed = 0.9;
-	double engageupspeed = 0.5;
 	/*- dla lokomotyw spalinowo-elektrycznych -*/
-	double AnPos = 0.0; // pozycja sterowania dokladnego (analogowego)
-	bool AnalogCtrl = false; //
-	bool AnMainCtrl = false; //
+	double const &AnPos() const { return anPos; } // pozycja sterowania dokladnego (analogowego)
+	void SetAnPos(double const Value) { anPos = Value; }
 	bool ShuntModeAllow = false;
 	bool ShuntMode = false;
 
-	bool Flat = false;
-	double Vhyp = 1.0;
 	TDESchemeTable DElist;
-	TFFSchemeTable FFlist;
-	int FFListSize = 0;
-	TFFSchemeTable FFEDlist;
-	int FFEDListSize = 0;
 	TWiperSchemeTable WiperList;
 	int WiperListSize;
-	int WiperDefaultPos{0};
-	int modernWpierListSize;
 
 	double Vadd = 1.0;
-	TMPTRelayTable MPTRelay;
 	int RelayType = 0;
-	TShuntSchemeTable SST;
-	double PowerCorRatio = 1.0; // Wspolczynnik korekcyjny
 	/*- dla uproszczonego modelu silnika (dumb) oraz dla drezyny*/
-	double Ftmax = 0.0;
 	/*- dla lokomotyw z silnikami indukcyjnymi -*/
 	// the drive of induction motors (physics/components/inductionmotor.h)
 	InductionMotor inductionMotor;
@@ -856,7 +818,8 @@ class Vehicle
 		load_attributes(std::string const &Name, float const Offsetmin) : name(Name), offset_min(Offsetmin) {}
 	};
 	std::vector<load_attributes> LoadAttributes;
-	float MaxLoad = 0.f; /*masa w T lub ilosc w sztukach - ladownosc*/
+	float const &MaxLoad() const { return maxLoad; } /*masa w T lub ilosc w sztukach - ladownosc*/
+	void SetMaxLoad(float const Value) { maxLoad = Value; }
 	double OverLoadFactor = 0.0; /*ile razy moze byc przekroczona ladownosc*/
 	float LoadSpeed = 0.f;
 	float UnLoadSpeed = 0.f; /*szybkosc na- i rozladunku jednostki/s*/
@@ -879,59 +842,75 @@ class Vehicle
 #endif
 	double MirrorMaxShift{90.0};
 	double MirrorVelClose{5.0};
-	bool MirrorForbidden{false}; /*czy jest pozwolenie na otworzenie lusterek (przycisk)*/
+	bool const &MirrorForbidden() const { return mirrorForbidden; } /*czy jest pozwolenie na otworzenie lusterek (przycisk)*/
+	void SetMirrorForbidden(bool const Value) { mirrorForbidden = Value; }
 	bool ScndS = false; /*Czy jest bocznikowanie na szeregowej*/
 	bool ScndCtrlResistiveLock{false}; // the shunt controller can't be moved, up or down, while the master controller is at zero or on a resistive position, and drops to 0 when the master controller gets there (ScndCtrlResistiveLock=Yes in Cntrl.)
-	bool SpeedCtrl = false; /*czy jest tempomat*/
+	bool const &SpeedCtrl() const { return speedCtrl; } /*czy jest tempomat*/
 	speed_control SpeedCtrlUnit; /*parametry tempomatu*/
-	double SpeedCtrlButtons[10]{30, 40, 50, 60, 70, 80, 90, 100, 110, 120}; /*przyciski prędkości*/
-	double SpeedCtrlDelay = 2; /*opoznienie dzialania tempomatu z wybieralna predkoscia*/
 	double SpeedCtrlValue = 0; /*wybrana predkosc jazdy na tempomacie*/
 	/*--sekcja zmiennych*/
 	/*--opis konkretnego egzemplarza taboru*/
-	TLocation Loc{0.0, 0.0, 0.0}; // pozycja pojazdów do wyznaczenia odległości pomiędzy sprzęgami
-	TRotation Rot{0.0, 0.0, 0.0};
-	glm::vec3 Front{};
+	TLocation const &Loc() const { return location; } // pozycja pojazdów do wyznaczenia odległości pomiędzy sprzęgami
+	void SetLoc(TLocation const Value) { location = Value; }
 	std::string Name; /*nazwa wlasna*/
 	ByEnd<TCoupling> Couplers; // urzadzenia zderzno-sprzegowe, polaczenia miedzy wagonami
 	// the physical coupler model covers the vehicle: it's in the player's train or in one the player's train closes in on
 	// (vehicle_table::update_coupler_physics()); with couplerphysics all in eu07.ini every vehicle is covered
-	bool CouplerPhysics{false};
+	bool const &CouplerPhysics() const { return couplerPhysics; }
+	void SetCouplerPhysics(bool const Value) { couplerPhysics = Value; }
 	ByEnd<neighbour_data> Neighbours; // potential collision sources
-	bool EventFlag = false; /*!o true jesli cos nietypowego sie wydarzy*/
-	int SoundFlag = 0; /*!o patrz stale sound_ */
-	int AIFlag{0}; // HACK: events of interest for consist owner
-	double DistCounter = 0.0; /*! licznik kilometrow */
+	// something out of the ordinary happened (the line breaker knocked out, a derailment), for the sounds to follow up
+	bool EventFlag() const { return eventFlag; }
+	void RaiseEventFlag() { eventFlag = true; }
+	void ClearEventFlag() { eventFlag = false; }
+	// the events of the step the sounds are to follow up (sound::), cleared once they did
+	int SoundFlag() const { return soundFlag; }
+	void ClearSoundFlags() { soundFlag = 0; }
+	int const &AIFlag() const { return aiFlag; } // HACK: events of interest for consist owner
+	// the flag of an event the AI has seen to
+	void ClearAIFlag(int Flag);
+	double const &DistCounter() const { return distCounter; } /*! licznik kilometrow */
+	void SetDistCounter(double const Value) { distCounter = Value; }
 	// the criteria of derailment (physics.derailment new), and the distance travelled since they were checked [m]
 	derailment::monitor derailment_monitor;
-	double derailment_distance = 0.0;
+	double const &DerailmentDistance() const { return derailmentDistance; }
+	void SetDerailmentDistance(double const Value) { derailmentDistance = Value; }
 	// physics.derailment monitor: the name of the track the criteria were last reported on (one report on a track), and
 	// how many reports there were
 	std::optional<std::string const *> derailment_reported;
-	int derailment_reports = 0;
+	int const &derailment_reports() const { return derailmentreportsValue; }
 	odometer::reading Odometer; // total distance run, kept between the sessions (eu07/maszyna#72)
 	std::pair<double, double> EnergyMeter; // energy <drawn, returned> from grid [kWh]
-	double V = 0.0; // predkosc w [m/s] względem sprzęgów (dodania gdy jedzie w stronę 0)
+	double const &V() const { return travelSpeed; } // predkosc w [m/s] względem sprzęgów (dodania gdy jedzie w stronę 0)
+	void SetV(double const Value) { travelSpeed = Value; }
 	double Vel = 0.0; // moduł prędkości w [km/h], używany przez AI
-	double AccS = 0.0; // efektywne przyspieszenie styczne w [m/s^2] (wszystkie siły)
-	double AccSVBased{}; // tangential acceleration calculated from velocity change
-	double AccN = 0.0; // przyspieszenie normalne w [m/s^2]
-	double AccVert = 0.0; // vertical acceleration
-	double nrot = 0.0; // predkosc obrotowa kol (obrotow na sekunde)
-	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
-	double WheelFlat = 0.0;
-	bool TruckHunting{true}; // enable/disable truck hunting calculation
+	double const &AccS() const { return accS; } // efektywne przyspieszenie styczne w [m/s^2] (wszystkie siły)
+	void SetAccS(double const Value) { accS = Value; }
+	double const &AccSVBased() const { return accSVBased; } // tangential acceleration calculated from velocity change
+	double const &AccN() const { return accN; } // przyspieszenie normalne w [m/s^2]
+	void SetAccN(double const Value) { accN = Value; }
+	double const &AccVert() const { return accVert; } // vertical acceleration
+	void SetAccVert(double const Value) { accVert = Value; }
+	// a jolt of the track under the vehicle: up and down, or along and across (a switch)
+	void ShakeVertically(double const Acceleration) { accVert += Acceleration; }
+	void ShakeHorizontally(double const Acceleration)
+	{
+		accS += Acceleration;
+		accN += Acceleration;
+	}
+	double const &nrot() const { return nrotValue; } // predkosc obrotowa kol (obrotow na sekunde)
+	double const &WheelFlat() const { return wheelFlat; }
+	void SetWheelFlat(double const Value) { wheelFlat = Value; }
+	bool const &TruckHunting() const { return truckHunting; } // enable/disable truck hunting calculation
+	void SetTruckHunting(bool const Value) { truckHunting = Value; }
 	/*! rotacja kol [obr/s]*/
 	double EnginePower = 0.0; /*! chwilowa moc silnikow*/
-	double dL = 0.0;
-	double Fb = 0.0;
+	double const &Fb() const { return brakingForce; }
 	double Ff = 0.0; /*przesuniecie, sila hamowania i tarcia*/
-	double FTrain = 0.0;
 	double FStand = 0.0; /*! sila pociagowa i oporow ruchu*/
-	double FTotal = 0.0; /*! calkowita sila dzialajaca na pojazd*/
-	double Ntotal = 0.0; /*!s siła nacisku klockow*/
-	bool SlippingWheels = false;
-	bool SandDose = false; /*! poslizg kol, sypanie piasku*/
+	bool const &SlippingWheels() const { return slippingWheels; }
+	bool const &SandDose() const { return sandDose; } /*! poslizg kol, sypanie piasku*/
 	bool SandDoseManual = false; /*piaskowanie reczne*/
 	bool SandDoseAuto = false; /*piaskowanie automatyczne*/
 	bool SandDoseAutoAllow = true; /*zezwolenie na automatyczne piaskowanie*/
@@ -942,27 +921,28 @@ class Vehicle
 	genset_device Genset; // of a dual-mode vehicle, fitted() only with GensetPower
 	// the source the traction circuit takes its voltage from (the traction selector of a dual-mode vehicle)
 	enum class traction_mode { catenary, genset };
-	traction_mode TractionMode{traction_mode::catenary};
-	bool GensetSelected() const { return TractionMode == traction_mode::genset; }
+	traction_mode const &TractionMode() const { return tractionModeSetting; }
+	bool GensetSelected() const { return tractionModeSetting == traction_mode::genset; }
 	water_pump WaterPump;
 	water_heater WaterHeater;
-	bool WaterCircuitsLink{false}; // optional connection between water circuits
+	bool const &WaterCircuitsLink() const { return waterCircuitsLink; } // optional connection between water circuits
 	ByEnd<cooling_fan> MotorBlowers;
 	door_data Doors;
 	float DoorsOpenWithPermitAfter{-1.f}; // remote open if permit button is held for specified time. NOTE: separate from door data as its cab control thing
-	int DoorsPermitLightBlinking{0}; // when the doors permit signal light is blinking
+	int const &DoorsPermitLightBlinking() const { return doorsPermitLightBlinking; } // when the doors permit signal light is blinking
 
 	/*
 	*/
-	bool RadioStopFlag = false; /*hamowanie nagle*/
+	bool const &RadioStopFlag() const { return radioStopFlag; } /*hamowanie nagle*/
+	void SetRadioStopFlag(bool const Value) { radioStopFlag = Value; }
 	int TUHEX_StageActual = 0; /*aktualny stopien tuhexa*/
-	bool TUHEX_ResChange = false; /*czy zmiana rezystancji hamowania ED - odwzbudzanie*/
 	bool TUHEX_Active = false; /*czy hamowanie ED wywołane z zewnątrz*/
 	//                NapUdWsp: integer;
-	double ActFlowSpeed = 0.0; /*szybkosc stabilizatora*/
+	double const &ActFlowSpeed() const { return actFlowSpeed; } /*szybkosc stabilizatora*/
+	void SetActFlowSpeed(double const Value) { actFlowSpeed = Value; }
 
 	DamageSet DamageFlag; // the damage of the vehicle
-	int EngDmgFlag = 0; // kombinacja bitowa stalych usterek}
+	EquipmentFaultSet equipmentFaults; // the faults of the equipment set on the vehicle (SetEquipmentFaults())
 
 	// EndSignalsFlag: byte;  {ABu 060205: zmiany - koncowki: 1/16 - swiatla prz/tyl, 2/31 - blachy prz/tyl}
 	// HeadSignalsFlag: byte; {ABu 060205: zmiany - swiatla: 1/2/4 - przod, 16/32/63 - tyl}
@@ -972,36 +952,43 @@ class Vehicle
 
 	TTrackShape RunningShape; /*geometria toru po ktorym jedzie pojazd*/
 	TTrackParam RunningTrack; /*parametry toru po ktorym jedzie pojazd*/
-	double OffsetTrackH = 0.0;
-	double OffsetTrackV = 0.0; /*przesuniecie poz. i pion. w/m osi toru*/
+	double const &OffsetTrackH() const { return offsetTrackH; }
+	void SetOffsetTrackH(double const Value) { offsetTrackH = Value; }
+	double const &OffsetTrackV() const { return offsetTrackV; } /*przesuniecie poz. i pion. w/m osi toru*/
+	void SetOffsetTrackV(double const Value) { offsetTrackV = Value; }
 
 	/*-zmienne dla lokomotyw*/
-	bool ReleaserEnabledOnlyAtNoPowerPos{false};
-	int MainCtrlPos = 0; /*polozenie glownego nastawnika*/
-	int ScndCtrlPos = 0; /*polozenie dodatkowego nastawnika*/
-	int LightsPos = 0; /*polozenie przelacznika wielopozycyjnego swiatel*/
+	int const &MainCtrlPos() const { return mainCtrlPos; } /*polozenie glownego nastawnika*/
+	void SetMainCtrlPos(int const Value) { mainCtrlPos = Value; }
+	int const &ScndCtrlPos() const { return scndCtrlPos; } /*polozenie dodatkowego nastawnika*/
+	void SetScndCtrlPos(int const Value) { scndCtrlPos = Value; }
+	int const &LightsPos() const { return lightsPos; } /*polozenie przelacznika wielopozycyjnego swiatel*/
+	void SetLightsPos(int const Value) { lightsPos = Value; }
 	int DirActive = 0; // czy lok. jest wlaczona i w ktorym kierunku: względem wybranej kabiny: -1 - do tylu, +1 - do przodu, 0 - wylaczona
 	int DirAbsolute = 0; // zadany kierunek jazdy względem sprzęgów (1=w strone 0,-1=w stronę 1)
-	int MainCtrlMaxDirChangePos{0}; // can't change reverser state with master controller set above this position
+	int const &MainCtrlMaxDirChangePos() const { return mainCtrlMaxDirChangePos; } // can't change reverser state with master controller set above this position
 	int CabActive = 0; // numer kabiny, z której jest sterowanie: 1 lub -1; w przeciwnym razie brak sterowania - rozrzad
-	int CabOccupied = 0; // numer kabiny, w ktorej jest obsada (zwykle jedna na skład) // TODO: move to TController
-	bool CabMaster = false; // czy pojazd jest nadrzędny w składzie
+	int const &CabOccupied() const { return cabOccupied; } // numer kabiny, w ktorej jest obsada (zwykle jedna na skład) // TODO: move to TController
+	void SetCabOccupied(int const Value) { cabOccupied = Value; }
+	bool const &CabMaster() const { return cabMaster; } // czy pojazd jest nadrzędny w składzie
 	// pullee mode ("jazda ciągniona", MaSzyna-EU07/maszyna#64): the vehicle is prepared for being hauled dead in a
 	// train, see PulleeModeSwitch()
-	bool PulleeMode{false};
+	bool const &PulleeMode() const { return pulleeMode; }
 	inline bool IsCabMaster() const
 	{
-		return CabActive == CabOccupied && CabMaster;
+		return CabActive == cabOccupied && cabMaster;
 	} // czy aktualna kabina jest na pewno tą, z której można sterować
 	bool AutomaticCabActivation = true; // czy zmostkowany rozrzad przelacza sie sam przy zmianie kabiny
 	int InactiveCabFlag = 0; // co sie dzieje przy dezaktywacji kabiny
-	bool InactiveCabPantsCheck = false; // niech DynamicObject sprawdzi pantografy
+	bool const &InactiveCabPantsCheck() const { return inactiveCabPantsCheck; } // niech DynamicObject sprawdzi pantografy
+	void SetInactiveCabPantsCheck(bool const Value) { inactiveCabPantsCheck = Value; }
 	double LastSwitchingTime = 0.0; /*czas ostatniego przelaczania czegos*/
-	int WarningSignal = 0; // 0: nie trabi, 1,2,4: trabi
-	bool DepartureSignal = false; /*sygnal odjazdu*/
-	bool InsideConsist = false;
+	int const &WarningSignal() const { return warningSignal; } // 0: nie trabi, 1,2,4: trabi
+	void SetWarningSignal(int const Value) { warningSignal = Value; }
+	bool const &DepartureSignal() const { return departureSignalOn; } /*sygnal odjazdu*/
+	bool const &InsideConsist() const { return insideConsist; }
+	void SetInsideConsist(bool const Value) { insideConsist = Value; }
 	/*-zmienne dla lokomotywy elektrycznej*/
-	TTractionParam RunningTraction; /*parametry sieci trakcyjnej najblizej lokomotywy*/
 	double enrot = 0.0; // ilosc obrotow silnika
 	double Im = 0.0; // prad silnika
 	/*
@@ -1012,59 +999,66 @@ class Vehicle
 	double Itot = 0.0; // prad calkowity
 	double TotalCurrent = 0.0;
 	// momenty
-	double Mm = 0.0;
-	double Mw = 0.0;
-	// sily napedne
-	double Fw = 0.0;
-	double Ft = 0.0;
+	double const &Mm() const { return motorMoment; }
+	double const &Ft() const { return ft; }
 	// Ra: Im jest ujemny, jeśli lok jedzie w stronę sprzęgu 1
 	// a ujemne powinien być przy odwróconej polaryzacji sieci...
 	// w wielu miejscach jest używane abs(Im)
-	int Imin = 0;
+	int const &Imin() const { return imin; }
 	int Imax = 0; /*prad przelaczania automatycznego rozruchu, prad bezpiecznika*/
 	double EngineVoltage = 0.0; // voltage supplied to engine
 	int MainCtrlActualPos = 0; /*wskaznik RList*/
 	int ScndCtrlActualPos = 0; /*wskaznik MotorParam*/
-	bool DelayCtrlFlag = false; // czy czekanie na 1. pozycji na załączenie?
-	bool AutoRelayFlag = false; /*mozna zmieniac jesli AutoRelayType=2*/
+	bool const &DelayCtrlFlag() const { return delayCtrlFlag; } // czy czekanie na 1. pozycji na załączenie?
+	bool const &AutoRelayFlag() const { return autoRelayFlag; } /*mozna zmieniac jesli autoRelayType=2*/
 	bool FuseFlag = false; /*!o bezpiecznik nadmiarowy*/
 	double LouvresOpenPressure{5.0}; // main reservoir pressure [bar] at which the pneumatic louvres of the motor fans open (ET22)
 	bool ResistorsFlag = false; /*!o jazda rezystorowa*/
 	double RventRot = 0.0; /*!s obroty wentylatorow rozruchowych*/
-	bool s_CAtestebrake = false; // hunter-091012: zmienna dla testu ca
 	std::array<std::pair<double, double>, 4> PowerCircuits; // 24v, 110v, 3x400v and 3000v power circuits, voltage from local sources and current draw pairs
 
 	/*- zmienne dla lokomotyw z silnikami indukcyjnymi -*/
 	double eimic = 0; /*aktualna pozycja zintegrowanego sterowania jazda i hamowaniem*/
-	double eimic_analog = 0; /*pozycja zadajnika analogowa*/
-	double eimic_real = 0; /*faktycznie uzywana pozycja zintegrowanego sterowania jazda i hamowaniem*/
-	double eimic_step_progress{0.0}; // the part of the next UniCtrlValStep the controller has covered so far
+	double const &EimicAnalog() const { return eimicAnalog; } /*pozycja zadajnika analogowa*/
+	void SetEimicAnalog(double const Value) { eimicAnalog = Value; }
+	// the demand of the integrated controller the vehicle goes by, the speed control counted /*faktycznie uzywana pozycja zintegrowanego sterowania jazda i hamowaniem*/
+	double const &EimicReal() const { return eimicReal; }
+	void SetEimicReal(double const Value) { eimicReal = Value; }
 	double eim_localbrake = 0; /*nastawa hamowania dodatkowego pneumatycznego lokomotywy*/
 	int EIMCtrlType = 0; /*rodzaj wariantu zadajnika jazdy*/
-	bool SpeedCtrlTypeTime = false; /*czy tempomat sterowany czasowo*/
+	bool const &SpeedCtrlTypeTime() const { return speedCtrlTypeTime; } /*czy tempomat sterowany czasowo*/
 	int SpeedCtrlAutoTurnOffFlag = 0; /*czy tempomat sam się wyłącza*/
-	bool EIMCtrlAdditionalZeros = false; /*czy ma dodatkowe zero jazdy i zero hamowania */
-	bool EIMCtrlEmergency = false; /*czy ma dodatkowe zero jazdy i zero hamowania */
-	bool EIMCtrlMainEmergency = false; /*czy zadajnik typu 2 (Elf) ma pozycje hamowania naglego ponizej swojej pozycji 0*/
-	double SpeedCtrlTimer = 0; /*zegar dzialania tempomatu z wybieralna predkoscia*/
-	double eimicSpeedCtrl = 1; /*pozycja sugerowana przez tempomat*/
-	double eimicSpeedCtrlIntegral = 0; /*calkowany blad ustawienia predkosci*/
-	double NewSpeed = 0; /*nowa predkosc do zadania*/
+	bool const &EIMCtrlEmergency() const { return eimCtrlEmergency; } /*czy ma dodatkowe zero jazdy i zero hamowania */
+	bool const &EIMCtrlMainEmergency() const { return eimCtrlMainEmergency; } /*czy zadajnik typu 2 (Elf) ma pozycje hamowania naglego ponizej swojej pozycji 0*/
+	double const &eimicSpeedCtrl() const { return eimicSpeedCtrlValue; } /*pozycja sugerowana przez tempomat*/
+	double const &NewSpeed() const { return newSpeed; } /*nowa predkosc do zadania*/
 
 	/*-zmienne dla drezyny*/
-	double PulseForce = 0.0; /*przylozona sila*/
-	double PulseForceTimer = 0.0;
-	int PulseForceCount = 0;
 
 	/*dla drezyny, silnika spalinowego i parowego*/
-	double eAngle = M_PI * 0.5;
+	double const &eAngle() const { return eAngleValue; }
 
 	/*-dla wagonow*/
-	float LoadAmount = 0.f; /*masa w T lub ilosc w sztukach - zaladowane*/
+	float const &LoadAmount() const { return loadAmount; } /*masa w T lub ilosc w sztukach - zaladowane*/
+	void SetLoadAmount(float const Value) { loadAmount = Value; }
 	load_attributes LoadType;
-	std::string LoadQuantity; // jednostki miary
-	int LoadStatus = 0; //+1=trwa rozladunek,+2=trwa zaladunek,+4=zakończono,0=zaktualizowany model
-	bool LoadTypeChange{false}; // indicates load type was changed
+	// the exchange of the load: +1 unloading, +2 loading, +4 finished, 0 the model of the load updated
+	int LoadStatus() const { return loadStatus; }
+	// a step of the exchange: so much taken out, or put in up to the capacity, and the mass with it
+	void UnloadStep(float Amount);
+	void LoadStep(float Amount);
+	void FinishLoadExchange() { loadStatus = 4; }
+	// the end of the exchange seen to, the model of the load updated
+	void AcknowledgeLoadExchange() { loadStatus &= 1 | 2; }
+	void SetLoadStatusForTest(int const Value) { loadStatus = Value; }
+	// the kind of the load changed, for the model of the load to follow; true once, until changed again
+	bool LoadTypeChange() const { return loadTypeChange; }
+	bool TakeLoadTypeChange()
+	{
+		auto const changed{loadTypeChange};
+		loadTypeChange = false;
+		return changed;
+	}
 	double LastLoadChangeTime = 0.0; // raz (roz)ładowania
 #ifdef EU07_USEOLDDOORCODE
 	bool DoorBlocked = false; // Czy jest blokada drzwi
@@ -1078,7 +1072,7 @@ class Vehicle
 	int DoubleTr = 1; // trakcja ukrotniona - przedni pojazd 'Winger 160304
 	basic_light CompartmentLights;
 
-	bool PhysicActivation = true;
+	bool const &PhysicActivation() const { return physicActivation; }
 	// what the brake force (Fb) came from when the physics fell asleep (switch_physics()), for the test of ComputeTotalForce():
 	// asleep, a vehicle keeps the Fb and FStand of its last step, and a change of these wakes it
 	struct
@@ -1090,13 +1084,11 @@ class Vehicle
 	} sleep_brakes;
 
 	/*ABu: stale dla wyznaczania sil (i nie tylko) po optymalizacji*/
-	double FrictConst1 = 0.0;
-	double FrictConst2s = 0.0;
-	double FrictConst2d = 0.0;
-	double TotalMassxg = 0.0; /*TotalMass*g*/
+	double TotalMassxg = 0.0; /*totalMass*g*/
 
-	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać
-	ByEnd<int> iLights; // bity zapalonych świateł tutaj, żeby dało się liczyć pobór prądu
+	// the lights switched on at each end (light::), from which the current they draw is counted
+	ByEnd<int> const &LitLights() const { return litLights; }
+	void SetLitLights(VehicleEnd const End, int const Lights) { litLights[End] = Lights; }
 
 	// Status nowszego hebelka od przyciemniania swiatel/swiatel dlugich
 	// 0 - swiatla wylaczone (opcja dziala tylko gdy w fiz zdefiniowano OffState w sekcji Switches; w przeciwnym wypadku pstryk startuje z wartoscia == 1
@@ -1116,11 +1108,11 @@ class Vehicle
 	std::vector<dimPosition> dimPositions = {{false, false, false}, // 0 - Not dimmed
 	                                         {false, true, false}}; // 1 - Dimmed
 
-	int modernDimmerPosition{0};
+	int const &DimmerPosition() const { return modernDimmerPosition; }
+	void SetDimmerPosition(int const Value) { modernDimmerPosition = Value; }
 	int modernDimmerDefaultPosition{0};
 	// bool modernContainOffPos{true};
-	bool enableModernDimmer{false};
-	bool modernDimmerCanCycle{false};
+	bool const &enableModernDimmer() const { return enableModernDimmerValue; }
 	// the given dimmer position brought into the DimmerList, to its first or last entry; 0 for an empty list
 	int clampDimmerPosition(int Position) const;
 	// the entry of the current dimmer position, or a plain one (not off, not dimmed, no high beam) when the
@@ -1140,14 +1132,13 @@ class Vehicle
 	double highDimMultiplier{2.5f}; // mnoznik dlugich przyciemnionych
 	double highMultiplier{2.8f}; // mnoznik dlugich
 
-	plc::basic_controller m_plc;
 
-	int AIHintPantstate{0}; // suggested pantograph setup
+	int const &AIHintPantstate() const { return aiHintPantstate; } // suggested pantograph setup
 	// suggested pantograph setup in shunting (AI: ShuntPantstate=, eu07/maszyna#461), the bits as in Pantstate: 1 front,
 	// 2 rear, 3 both; 0 (the default) shunts with the pantographs handled as in train mode
-	int AIHintShuntPantstate{0};
+	int const &AIHintShuntPantstate() const { return aiHintShuntPantstate; }
 	bool AIHintPantUpIfIdle{true}; // whether raise both pantographs if idling for a while
-	double AIHintLocalBrakeAccFactor{1.05}; // suggested acceleration weight for local brake operation
+	double const &AIHintLocalBrakeAccFactor() const { return aiHintLocalBrakeAccFactor; } // suggested acceleration weight for local brake operation
 
 	Vehicle(double VelInitial, std::string const &TypeNameInit, std::string const &NameInit, int Cab);
 	// obsługa sprzęgów
@@ -1193,14 +1184,14 @@ class Vehicle
 	// how the vehicle left the rails by the criteria of derailment.h: upright, or on its side. none for any other
 	// derailment, which stops it as the legacy model does (with physics.collisions new by a friction of its weight, the
 	// forces of the vehicles coupled to it acting on it)
-	derailment::outcome Derailed{derailment::outcome::none};
+	derailment::outcome const &Derailed() const { return derailOutcome; }
 	// physics.derailment new: how the vehicle left the rails, for the way it leaves the track (vehicle/derailmotion.h):
 	// what derailed it, the lateral acceleration of its body out of the curve then [m/s2] (negative into the curve, where a
 	// buckle bends the line the other way), and the side it was pulled off to by a coupling (1 the left of its front, -1
 	// the right; 0 the side the acceleration throws it to, from the track)
-	derail_motion::cause DerailCause{derail_motion::cause::off_rails};
-	double DerailAcceleration{0.0};
-	int DerailSide{0};
+	derail_motion::cause const &DerailCause() const { return derailCause; }
+	double const &DerailAcceleration() const { return derailAcceleration; }
+	int const &DerailSide() const { return derailSide; }
 	// the vehicle off the track, on the ground: begun and stepped by TDynamicObject, which knows the ground; its friction
 	// and the grade under it go into the forces of this one
 	derail_motion::body OffTrack;
@@ -1217,9 +1208,9 @@ class Vehicle
 	double buffer_height_at(VehicleEnd End) const;
 	collision::pushed_monitor pushed_off_monitor;
 	// how the vehicle left the rails in a collision (physics.collisions new): overriding or pushed off, NONE otherwise
-	DerailReason CollisionDerail{NONE};
+	DerailReason const &CollisionDerail() const { return collisionDerail; }
 	// physics.collisions monitor: how many crushes the log told of, of the hits of this vehicle on the others
-	int crush_reports{0};
+	int const &crush_reports() const { return crushreportsValue; }
 	// physics.collisions new: the hit of the end on the stop of its buffers, harder than the steel takes, crushes the
 	// weaker end and may let one vehicle climb onto the other one, see collision.h. returns: whether it did, and the
 	// velocities took the hit; the legacy collision takes the rest. physics.collisions monitor: the log tells what the
@@ -1416,6 +1407,8 @@ class Vehicle
 	void UpdatePantVolume(double dt); // Ra
 	void PantPressureSwitchCheck();
 	void PantPressureSwitchTrip();
+	// what the air of the pantographs needs to know in the step
+	PantographAirSupply PantographAirSupplyNow() const;
 	void UpdateScndPipePressure(double dt);
 	void UpdateSpringBrake(double dt);
 	double GetDVc(double dt);
@@ -1514,19 +1507,19 @@ class Vehicle
 	// the CouplingType to join the End of this vehicle and the OtherEnd of the other one with, without the control coupling
 	// when ControlCouplingAllowed() rules it out. a permanent coupling (of the vehicles of one unit) is kept whole
 	CouplingSet CompatibleCoupling(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const;
-	// the horns of the Signal (WarningSignal bits) which have the air or the voltage they need to sound
+	// the horns of the Signal (warningSignal bits) which have the air or the voltage they need to sound
 	int SoundingHorns(int const Signal) const;
 	// whether the signal lamps of the main circuit (line contactors, ground relay, motor overload relays) can light:
 	// the pressure switch, when fitted, cuts the start off and puts them out, otherwise they go out once the brakes are applied
 	bool MainCircuitLampsEnabled() const
 	{
-		return false == protection.pressureSwitch && (protection.hasPressureSwitch || brakes.cylinderPressure < 1.0);
+		return false == protection.PressureSwitchTripped() && (protection.config.hasPressureSwitch || brakes.cylinderPressure < 1.0);
 	}
 	// whether an emergency brake application holds the line breaker open: the brake pipe below the pressure taken for one
 	// (EmergencyBrakeMainOffPressure) while the master controller is on a power position
 	bool EmergencyBrakeHoldsMainOff() const
 	{
-		return lineBreaker.emergencyOffPressure > 0.0 && brakePipe.pressure < lineBreaker.emergencyOffPressure && false == IsMainCtrlNoPowerPos();
+		return lineBreaker.config.emergencyOffPressure > 0.0 && brakePipe.Pressure() < lineBreaker.config.emergencyOffPressure && false == IsMainCtrlNoPowerPos();
 	}
 	// whether the lamp of the open line contactors is lit. on the electric locomotives it tells the start can be made, so
 	// it goes out with the start cut off; on the diesel-electric ones (the SU45 and SU46 family) it just tells the
@@ -1535,20 +1528,20 @@ class Vehicle
 	{
 		if (EngineType == TEngineType::DieselElectric)
 		{
-			return false == lineContactors.closed;
+			return false == lineContactors.IsClosed();
 		}
-		return false == lineContactors.closed && MainCircuitLampsEnabled();
+		return false == lineContactors.IsClosed() && MainCircuitLampsEnabled();
 	}
 	// the vehicles the line breaker / engine start switch of this vehicle works, and its engine stopping on its own
 	// stops: the whole consist, or with JointEngineStart=No this vehicle alone (eu07/maszyna#80)
 	range_t MainSwitchRange() const
 	{
-		return lineBreaker.jointStart ? range_t::consist : range_t::local;
+		return lineBreaker.config.jointStart ? range_t::consist : range_t::local;
 	}
 	// whether the pneumatic louvres of the motor fans are still closed, the main reservoir short of the pressure that opens them
 	bool LouvresClosed() const
 	{
-		return air.mainReservoirPressure < LouvresOpenPressure;
+		return air.MainReservoirPressure() < LouvresOpenPressure;
 	}
 	// whether the devices the line contactors are interlocked with (LineContactorsInterlock) let them close
 	bool LineContactorsInterlockReleased() const;
@@ -1556,14 +1549,14 @@ class Vehicle
 	// the AI driver doesn't leave it so: the converters of the other vehicles running, it would wait for the contactors forever
 	bool LineContactorsHeldByLocalConverterSwitch() const
 	{
-		return lineContactors.interlock == line_contactors_interlock::converter && false == converter.allowLocal;
+		return lineContactors.config.interlock == line_contactors_interlock::converter && false == converter.LocalSwitchOn();
 	}
 	// whether the vehicle has a driver's cab: it has the driver's brake valve (BrakeHandle in the Cntrl. section of the
 	// .fiz), which the wagons and most cars of the units without a cab don't (a few copy the Cntrl. section of the cab
 	// car, as the EN57 s car does). it's the vehicle type's, unlike the cab the scenario puts a driver in
 	bool HasDriverCab() const
 	{
-		return brakes.driverValveType != TBrakeHandle::NoHandle;
+		return brakes.config.driverValveType != TBrakeHandle::NoHandle;
 	}
 	// whether the cab command opening the main circuit opens it where the only cab switch of the circuit is the button
 	// closing it: on a diesel that's the starter button, and the command is the one way to stop an engine whose fuel pump
@@ -1582,7 +1575,7 @@ class Vehicle
 	// whether the radio is switched on, its power supply isn't cut off and it has the low voltage to work
 	bool RadioPowered() const
 	{
-		return Radio && RadioFuse && (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable);
+		return radio && radioFuse && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
 	}
 	/*obrot kol uwzgledniajacy poslizg*/
 	double ComputeRotatingWheel(double WForce, double dt, double n) const;
@@ -1648,6 +1641,28 @@ class Vehicle
 	bool FuseOn(range_t const Notify = range_t::consist); // bezpiecznik nadamiary
 	bool FuseFlagCheck(void) const; // sprawdzanie flagi nadmiarowego
 	void FuseOff(void); // wylaczenie nadmiarowego
+	// the faults of the equipment the scenery or the network sets: each sets its fault, or clears it where it was set
+	void SetEquipmentFaults(EquipmentFaultSet Faults);
+	// the stabiliser of the brake pipe set to the pressure the pipe has, as a driver taking over a cab finds it
+	void ResetPipeStabiliser()
+	{
+		brakes.pipeLimiterPressure = brakePipe.Pressure();
+		actFlowSpeed = 0;
+	}
+	// the spring brake released by hand, without the command to the other vehicles (SpringBrakeActivate())
+	void ReleaseSpringBrake() { brakes.spring.activate = false; }
+	// the mode of the brake (bom_*: PS/PN/EP/MED) set at the selector
+	void SetBrakeOperatingMode(int const Mode) { brakes.operatingMode = Mode; }
+	// the brake cut out or put back by the player, which the AI's wagon inspector no longer puts back on its own
+	void ClaimBrakeCutOut() { brakes.cutOutByInspector = false; }
+	// the pressure of the brake pipe of the consist, as the driver's vehicle measures it
+	void SetEquivalentPipePressure(double const Pressure) { brakes.equivalentPipePressure = Pressure; }
+	// the inverters of an induction motor drive, switched in and out from the cab
+	bool InverterActivated(std::size_t const Index) const { return inductionMotor.inverters[Index].Activate; }
+	void SwitchInverter(std::size_t const Index, bool const State) { inductionMotor.inverters[Index].Activate = State; }
+	// the distance run, kept between the sessions, and whether a cab shows it
+	void SetOdometer(odometer::reading const &Reading) { Odometer = Reading; }
+	void ShowOdometer() { Odometer.shown = true; }
 	bool UniversalResetButton(int const Button, range_t const Notify = range_t::consist);
 	bool RelayReset(int const Relays, range_t const Notify = range_t::consist); // resets specified relays
 	// the drive of the kind of engine of the vehicle (physics/components/drive.h)
@@ -1756,16 +1771,8 @@ class Vehicle
 	// whether the door closure lamp in the cab of this vehicle is lit: with DoorClosureSignal, for the given state of the
 	// consist; without it, for the lock of the vehicle's own doors, as the lamp always worked
 	bool door_closure_lamp_lit(door_closure_t const Consist, bool const BlinkLit) const;
-	// the parts of update_doors()
-	// not const: the door they change is one of Doors.instances
-	void update_door_requests(basic_door &door, bool localopencontrol, bool remoteopencontrol, bool localclosecontrol, bool remoteclosecontrol);
-	void move_door(basic_door &door, double Deltatime);
-	bool door_open_request(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
-	bool door_close_request(basic_door const &door, bool localclosecontrol, bool remoteclosecontrol) const;
+	// whether the doors have the voltage they work on
 	bool doors_powered() const;
-	bool door_step_folding(basic_door const &door) const;
-	float door_open_duration(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
-	void update_door_timers(double Deltatime);
 
 	/* funkcje dla samochodow*/
 	bool ChangeOffsetH(double DeltaOffset);
@@ -1782,10 +1789,188 @@ class Vehicle
 	void SetReadyToDepart();
 	void SetBraked();
 	std::string EngineDescription(int what) const;
-	// the cab interior light the light preset at given position (1-based, as LightsPos) sets, if it sets one
+	// the cab interior light the light preset at given position (1-based, as lightsPos) sets, if it sets one
 	std::optional<lights_preset_cablight> LightsPresetCabLight(int Position) const;
 
   private:
+	// the state and the definition no code outside the vehicle uses
+	double eimicReal = 0;
+	std::string chkPath;
+	TPowerParameters SystemPowerSource; /*zrodlo mocy dla systemow sterowania/przetwornic/sprezarek*/
+	TPowerParameters AlterHeatPowerSource; /*alternatywne zrodlo mocy dla ogrzewania*/
+	TPowerParameters LightPowerSource; /*zrodlo mocy dla oswietlenia*/
+	TPowerParameters AlterLightPowerSource; /*alternatywne mocy dla oswietlenia*/
+	// height of the centre of gravity of the empty vehicle above the rail [m] (CoGH in the Dimensions of the .fiz),
+	// negative when the definition gives none: derailment::default_centre_of_gravity() then
+	double CentreOfGravity = -1.0;
+	int UniversalResetButtonFlag[3] = {0, 0, 0}; // customizable reset buttons assignments
+	int LightsDefPos = 1;
+	int ScndInMain{0}; /*zaleznosc bocznika od nastawnika*/
+	int UniCtrlListSize = 0; /*wielkosc listy pozycji uniwersalnego nastawnika*/
+	bool UniCtrlIntegratedBrakePNCtrl = false; /*zintegrowany nastawnik JH obsluguje hamulec PN*/
+	int UniCtrlNoPowerPos{0}; // cached highesr position not generating traction force
+	double u = 0.0; // wspolczynnik tarcia yB wywalic!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+	int FastSerialCircuit = 0; /*0 - po kolei zamyka styczniki az do osiagniecia szeregowej, 1 - natychmiastowe wejscie na szeregowa*/ /*hunter-111012*/
+	double TUHEX_Sum = 750; /*nastawa sterownika hamowania ED - aktualna*/
+	double TUHEX_Diff = 10; /*histereza działania sterownika hamowania ED*/
+	double TUHEX_MinIw = 60; /*minimalny prąd wzbudzenia przy hamowaniu ED - wynika z chk silnika*/
+	double TUHEX_MaxIw = 400; /*maksymalny prąd wzbudzenia przy hamowaniu ED - ograniczenie max siły*/
+	double TUHEX_Sum1 = 750; /*nastawa1 sterownika hamowania ED*/
+	double TUHEX_Sum2 = 750; /*nastawa2 sterownika hamowania ED*/
+	double TUHEX_Sum3 = 750; /*nastawa3 sterownika hamowania ED*/
+	int TUHEX_Stages = 0; /*liczba stopni hamowania ED*/
+	// TODO: wrap resistor fans variables and state into a device
+	int RVentType = 0; /*0 - brak, 1 - jest, 2 - automatycznie wlaczany*/
+	double RVentCutOff = 0.0; /*rezystancja wylaczania wentylatorow dla RVentType=2*/
+	double RVentMinI{50.0}; // przy jakim pradzie sie wylaczaja}
+	bool Trafo = false; /*pojazd wyposażony w transformator*/
+	double engagedownspeed = 0.9;
+	double engageupspeed = 0.5;
+	bool AnalogCtrl = false; //
+	bool AnMainCtrl = false; //
+	bool Flat = false;
+	double Vhyp = 1.0;
+	TFFSchemeTable FFlist;
+	int FFListSize = 0;
+	TFFSchemeTable FFEDlist;
+	int FFEDListSize = 0;
+	int WiperDefaultPos{0};
+	int modernWpierListSize;
+	TMPTRelayTable MPTRelay;
+	TShuntSchemeTable SST;
+	double PowerCorRatio = 1.0; // Wspolczynnik korekcyjny
+	double Ftmax = 0.0;
+	double SpeedCtrlButtons[10]{30, 40, 50, 60, 70, 80, 90, 100, 110, 120}; /*przyciski prędkości*/
+	double SpeedCtrlDelay = 2; /*opoznienie dzialania tempomatu z wybieralna predkoscia*/
+	TRotation Rot{0.0, 0.0, 0.0};
+	glm::vec3 Front{};
+	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
+	double dL = 0.0;
+	double FTrain = 0.0;
+	double FTotal = 0.0; /*! calkowita sila dzialajaca na pojazd*/
+	double Ntotal = 0.0; /*!s siła nacisku klockow*/
+	bool TUHEX_ResChange = false; /*czy zmiana rezystancji hamowania ED - odwzbudzanie*/
+	bool ReleaserEnabledOnlyAtNoPowerPos{false};
+	TTractionParam RunningTraction; /*parametry sieci trakcyjnej najblizej lokomotywy*/
+	double Mw = 0.0;
+	// sily napedne
+	double Fw = 0.0;
+	bool s_CAtestebrake = false; // hunter-091012: zmienna dla testu ca
+	double eimic_step_progress{0.0}; // the part of the next UniCtrlValStep the controller has covered so far
+	bool EIMCtrlAdditionalZeros = false; /*czy ma dodatkowe zero jazdy i zero hamowania */
+	double SpeedCtrlTimer = 0; /*zegar dzialania tempomatu z wybieralna predkoscia*/
+	double eimicSpeedCtrlIntegral = 0; /*calkowany blad ustawienia predkosci*/
+	double PulseForce = 0.0; /*przylozona sila*/
+	double PulseForceTimer = 0.0;
+	int PulseForceCount = 0;
+	std::string LoadQuantity; // jednostki miary
+	double FrictConst1 = 0.0;
+	double FrictConst2s = 0.0;
+	double FrictConst2d = 0.0;
+	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać
+	bool modernDimmerCanCycle{false};
+	plc::basic_controller m_plc;
+	// what the vehicle works out or is defined with, which the rest of the simulator only reads
+	double vmax = -1.0;
+	train_type trainType{train_type::generic};
+	double totalMass = 0.0;
+	double ft = 0.0;
+	int scndCtrlPosNo = 0;
+	bool slippingWheels = false;
+	int nAxles = 0;
+	bool speedCtrl = false;
+	double nrotValue = 0.0;
+	double aDist = 0.0;
+	bool sandDose = false;
+	float wheelDiameter = 1.f;
+	DerailReason collisionDerail{NONE};
+	bool autoRelayFlag = false;
+	double bDist = 0.0;
+	bool physicActivation = true;
+	bool waterCircuitsLink{false};
+	bool enableModernDimmerValue{false};
+	double mred = 0.0;
+	bool delayCtrlFlag = false;
+	int crushreportsValue{0};
+	bool epFuse = true;
+	int imaxHi = 0;
+	double initialCtrlDelay = 0.0;
+	double accSVBased{};
+	derail_motion::cause derailCause{derail_motion::cause::off_rails};
+	int nPoweredAxles = 0;
+	bool motorOverloadRelayHighThreshold{false};
+	int doorsPermitLightBlinking{0};
+	int mainCtrlMaxDirChangePos{0};
+	double derailAcceleration{0.0};
+	int derailmentreportsValue = 0;
+	bool cabMaster = false;
+	bool pulleeMode{false};
+	int imin = 0;
+	bool speedCtrlTypeTime = false;
+	bool eimCtrlEmergency = false;
+	double eimicSpeedCtrlValue = 1;
+	double newSpeed = 0;
+	int aiHintPantstate{0};
+	double uniCtrlValStep{0.0};
+	int imaxLo = 0;
+	int autoRelayType = 0;
+	bool fieldShuntSwitch = false;
+	int aiFlag{0};
+	bool eimCtrlMainEmergency = false;
+	double eAngleValue = M_PI * 0.5;
+	int aiHintShuntPantstate{0};
+	double aiHintLocalBrakeAccFactor{1.05};
+	int derailSide{0};
+	horn_supply hornSupply{horn_supply::air};
+	bool uniCtrlIntegratedLocalBrakeCtrl = false;
+	double windingRes = 0.0;
+	// what the vehicle works out or is defined with, which the rest of the simulator only reads
+	double brakingForce = 0.0;
+	derailment::outcome derailOutcome{derailment::outcome::none};
+	bool departureSignalOn = false;
+	double emptyMass = 0.0;
+	traction_mode tractionModeSetting{traction_mode::catenary};
+	double motorMoment = 0.0;
+	// the switches and the controllers the cab, the AI and the scenery change only through the operations above
+	double travelSpeed = 0.0;
+	TLocation location{0.0, 0.0, 0.0};
+	double offsetTrackH = 0.0;
+	double offsetTrackV = 0.0;
+	double accS = 0.0;
+	double accN = 0.0;
+	double accVert = 0.0;
+	double distCounter = 0.0;
+	double moveLength = 0.0;
+	double wheelFlat = 0.0;
+	bool truckHunting{true};
+	double derailmentDistance = 0.0;
+	bool insideConsist = false;
+	bool couplerPhysics{false};
+	bool inactiveCabPantsCheck = false;
+	double eimicAnalog = 0;
+	double actFlowSpeed = 0.0;
+	float maxLoad = 0.f;
+	bool eventFlag = false;
+	int soundFlag = 0;
+	float loadAmount = 0.f;
+	int loadStatus = 0;
+	bool loadTypeChange{false};
+	ByEnd<int> litLights;
+	bool signalling = false;
+	bool radio = false;
+	bool radioFuse = true;
+	int wiperSwitchPos = 0;
+	bool rventForceOn{false};
+	double anPos = 0.0;
+	bool mirrorForbidden{false};
+	bool radioStopFlag = false;
+	int mainCtrlPos = 0;
+	int scndCtrlPos = 0;
+	int lightsPos = 0;
+	int cabOccupied = 0;
+	int warningSignal = 0;
+	int modernDimmerPosition{0};
+
 	bool LoadFIZ_Parse(cParser &Parser); // reads the definition from either of the above
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;

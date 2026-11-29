@@ -403,13 +403,13 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 		// button works while it's held down but we can ignore repeats
-		if (false == Train->controlled->lineContactors.forcedOpen)
+		if (false == Train->controlled->lineContactors.IsForcedOpen())
 		{
 			// open the connectors
 			// visual feedback
 			Train->ggStLinOffButton.UpdateValue(1.0, Train->dsbSwitch);
 
-			Train->controlled->lineContactors.forcedOpen = true;
+			Train->controlled->lineContactors.ForceOpen(true);
 			Train->set_paired_open_motor_connectors_button(true);
 		}
 		else
@@ -421,13 +421,13 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// button released
-		if (Train->controlled->lineContactors.switchType != "toggle")
+		if (Train->controlled->lineContactors.config.switchType != "toggle")
 		{
 			// default button type (impulse) ceases its work on button release
 			// visual feedback
 			Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
 
-			Train->controlled->lineContactors.forcedOpen = false;
+			Train->controlled->lineContactors.ForceOpen(false);
 			Train->set_paired_open_motor_connectors_button(false);
 		}
 	}
@@ -448,19 +448,19 @@ void TTrain::OnCommand_motorconnectorsclose(TTrain *Train, command_data const &C
 
 	if (Command.action == GLFW_PRESS)
 	{
-		if (Train->controlled->lineContactors.switchType == "toggle")
+		if (Train->controlled->lineContactors.config.switchType == "toggle")
 		{
 			// default type of button (impulse) has only one effect on press, but the toggle type can toggle the state
 			// visual feedback
 			Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
 		}
 
-		if (false == Train->controlled->lineContactors.forcedOpen)
+		if (false == Train->controlled->lineContactors.IsForcedOpen())
 		{
 			return;
 		} // already closed
 
-		Train->controlled->lineContactors.forcedOpen = false;
+		Train->controlled->lineContactors.ForceOpen(false);
 		Train->set_paired_open_motor_connectors_button(false);
 	}
 }
@@ -468,7 +468,7 @@ void TTrain::OnCommand_motorconnectorsclose(TTrain *Train, command_data const &C
 void TTrain::OnCommand_motordisconnect(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->controlled->TrainType == train_type::emu ? Train->controlled != Train->occupied : Train->iCabn != 0)
+	if (Train->controlled->TrainType() == train_type::emu ? Train->controlled != Train->occupied : Train->iCabn != 0)
 	{
 		// tylko w maszynowym
 		return;
@@ -485,7 +485,7 @@ void TTrain::OnCommand_motoroverloadrelaythresholdtoggle(TTrain *Train, command_
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (true == Train->controlled->ShuntModeAllow ? false == Train->controlled->ShuntMode : false == Train->controlled->MotorOverloadRelayHighThreshold)
+		if (true == Train->controlled->ShuntModeAllow ? false == Train->controlled->ShuntMode : false == Train->controlled->MotorOverloadRelayHighThreshold())
 		{
 			// turn on
 			OnCommand_motoroverloadrelaythresholdsethigh(Train, Command);
@@ -506,7 +506,7 @@ void TTrain::OnCommand_motoroverloadrelaythresholdsetlow(TTrain *Train, command_
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		Train->controlled->CurrentSwitch(false);
 		// visual feedback
-		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold ? 1 : 0, Train->dsbSwitch);
+		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold() ? 1 : 0, Train->dsbSwitch);
 	}
 }
 
@@ -518,7 +518,7 @@ void TTrain::OnCommand_motoroverloadrelaythresholdsethigh(TTrain *Train, command
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		Train->controlled->CurrentSwitch(true);
 		// visual feedback
-		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold ? 1 : 0, Train->dsbSwitch);
+		Train->ggMaxCurrentCtrl.UpdateValue(Train->controlled->MotorOverloadRelayHighThreshold() ? 1 : 0, Train->dsbSwitch);
 	}
 }
 

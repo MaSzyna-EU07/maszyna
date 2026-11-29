@@ -92,23 +92,23 @@ TEST_CASE("diesel: the 214M railbus's torque converter, gears and retarder") {
 	auto &railbus{scenario.cab()};
 	scenario.get_going();
 	scenario.full_power(60.0);
-	CHECK(railbus.MainCtrlPos == 5);
-	CHECK(railbus.eimic_real == doctest::Approx(1.0));
+	CHECK(railbus.MainCtrlPos() == 5);
+	CHECK(railbus.EimicReal() == doctest::Approx(1.0));
 	CHECK(railbus.torqueConverter.lockedUp);
-	CHECK(railbus.ScndCtrlActualPos == railbus.ScndCtrlPosNo);
+	CHECK(railbus.ScndCtrlActualPos == railbus.ScndCtrlPosNo());
 	struct position {
 		double eimic;
 		bool retarder;
 		bool air;
 	};
-	auto number{railbus.MainCtrlPos};
+	auto number{railbus.MainCtrlPos()};
 	for (auto const &[eimic, retarder, air] : {position{1.0, false, false}, position{0.0, false, false}, position{-1.0, true, false}, position{0.0, false, true}}) {
 		--number;
 		CAPTURE(number);
 		scenario.act(std::format("position {}", number));
 		railbus.DecMainCtrl(1);
 		scenario.wait(8.0);
-		CHECK(railbus.eimic_real == doctest::Approx(eimic));
+		CHECK(railbus.EimicReal() == doctest::Approx(eimic));
 		CHECK((railbus.retarder.fill > 0.99) == retarder);
 		CHECK((railbus.retarder.torque > 1000.0) == retarder);
 		CHECK((railbus.brakes.cylinderPressure > 2.0) == air);
@@ -118,7 +118,7 @@ TEST_CASE("diesel: the 214M railbus's torque converter, gears and retarder") {
 	scenario.wait(30.0);
 	CHECK(railbus.Vel == doctest::Approx(0.0));
 	// the gearbox shifted down as the railbus slowed
-	CHECK(railbus.ScndCtrlActualPos < railbus.ScndCtrlPosNo);
+	CHECK(railbus.ScndCtrlActualPos < railbus.ScndCtrlPosNo());
 	scenario.check();
 }
 
@@ -130,7 +130,7 @@ TEST_CASE("diesel: the 214M railbus's speed control, up to the speed of a button
 	scenario.add("21xm_v1/214ma", 1);
 	REQUIRE(scenario.start_up());
 	auto &railbus{scenario.cab()};
-	REQUIRE(railbus.SpeedCtrl);
+	REQUIRE(railbus.SpeedCtrl());
 	scenario.get_going();
 	scenario.full_power(10.0);
 	scenario.act("speed control on");
@@ -159,7 +159,7 @@ TEST_CASE("diesel: the 214M railbus's speed control, up to the speed of a button
 	railbus.SpeedCtrlButton(2);
 	scenario.wait(5.0);
 	// the retarder does it at this speed, the air isn't needed
-	CHECK(railbus.eimic_real == doctest::Approx(-1.0));
+	CHECK(railbus.EimicReal() == doctest::Approx(-1.0));
 	CHECK(railbus.retarder.fill == doctest::Approx(1.0));
 	CHECK(railbus.brakes.cylinderPressure < 0.1);
 	CHECK_FALSE(railbus.SpeedCtrlUnit.BrakeInterventionBraking);
@@ -193,7 +193,7 @@ TEST_CASE("diesel: the SM42's shunt mode, switched on and off with one move of t
 	CHECK(sm42.ShuntMode);
 	scenario.get_going();
 	scenario.act("shunting power");
-	sm42.AnPos = 0.5;
+	sm42.SetAnPos(0.5);
 	CHECK(sm42.IncMainCtrl(1));
 	scenario.wait(60.0);
 	CHECK(sm42.Vel > 1.0);
