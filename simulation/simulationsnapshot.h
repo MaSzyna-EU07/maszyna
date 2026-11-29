@@ -178,12 +178,12 @@ private:
 	std::uint64_t m_hash{14695981039346656037ULL};
 };
 
-// the flags of a coupling a snapshot can give: every bit of the coupling enum of the physics (MOVER.h), from coupler
+// the flags of a coupling a snapshot can give: every bit of the Coupling enum of the physics (physics/vehicletypes.h), from coupler
 // (0x1) to power3x400v (0x400)
 inline constexpr int coupling_flags_mask{0x7ff};
 
 // what the vehicles of a snapshot are coupled to: for a vehicle and its end (0 front, 1 rear) the vehicle and the end
-// on the other side, and the coupling::flags of what's joined
+// on the other side, and the Coupling flags of what's joined
 struct coupling_link {
 	std::string vehicle;
 	int end{0};

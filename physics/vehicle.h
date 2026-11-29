@@ -34,6 +34,10 @@ http://mozilla.org/MPL/2.0/.
 class TractionDrive;
 
 class cParser;
+namespace simulation::snapshot
+{
+class record; // simulation/simulationsnapshot.h
+}
 namespace physics
 {
 class Vehicle;
@@ -1791,8 +1795,15 @@ class Vehicle
 	// the cab interior light the light preset at given position (1-based, as lightsPos) sets, if it sets one
 	std::optional<lights_preset_cablight> LightsPresetCabLight(int Position) const;
 
+	// the state of the running vehicle in an entry of a snapshot of the simulation (physics/components/snapshot.cpp): what it
+	// carries, how it moves, what its machinery is set to and the air in its brakes. Load sets what the entry has and leaves
+	// the rest as the vehicle has it; the couplings belong to the pair of vehicles and aren't touched
+	void SnapshotSave(simulation::snapshot::record &Entry) const;
+	void SnapshotLoad(simulation::snapshot::record const &Entry);
+
   private:
 	// the state and the definition no code outside the vehicle uses
+	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	double eimicReal = 0;
 	std::string chkPath;
 	TPowerParameters SystemPowerSource; /*zrodlo mocy dla systemow sterowania/przetwornic/sprezarek*/

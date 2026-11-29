@@ -797,6 +797,10 @@ public:
     // buffers pressed in
     double off_track_gap( VehicleEnd End ) const;
 private:
+    // what the vehicle keeps of its machinery beside its physics in its entry of a snapshot: the pantographs as they stand,
+    // the passengers getting on and off, the rail joints under it, the lights of its compartments
+    void snapshot_save_machinery( simulation::snapshot::record &Entry ) const;
+    void snapshot_load_machinery( simulation::snapshot::record const &Entry );
     // the axles moved along their tracks by the distance
     void move_axles( double Distance );
     // the vehicle placed on the track by its axles

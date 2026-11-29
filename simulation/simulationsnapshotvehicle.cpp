@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationsnapshotmover.h"
 #include "simulation/simulationsnapshotworld.h"
@@ -116,18 +116,18 @@ void settle(TDynamicObject &Vehicle)
 		leave_track(Vehicle);
 		track->AddDynamicObject(&Vehicle);
 	}
-	Vehicle.MoverParameters->Loc = {-Vehicle.vPosition.x, Vehicle.vPosition.z, Vehicle.vPosition.y};
+	Vehicle.physics->SetLoc({-Vehicle.vPosition.x, Vehicle.vPosition.z, Vehicle.vPosition.y});
 }
 
 // the vehicle whose physics a coupler is joined to: the neighbour at that end as a rule, otherwise looked up
 TDynamicObject const *coupled_vehicle(TCoupling const &Coupler, TDynamicObject const *Neighbour)
 {
-	if (Coupler.Connected == nullptr || Coupler.CouplingFlag == coupling::faux)
+	if (Coupler.Connected == nullptr || Coupler.CouplingFlag.Empty())
 		return nullptr;
-	if (Neighbour != nullptr && Neighbour->MoverParameters == Coupler.Connected)
+	if (Neighbour != nullptr && Neighbour->physics == Coupler.Connected)
 		return Neighbour;
 	auto const &vehicles{simulation::Vehicles.sequence()};
-	auto const lookup{std::ranges::find_if(vehicles, [&](TDynamicObject const *Vehicle) { return Vehicle != nullptr && Vehicle->MoverParameters == Coupler.Connected; })};
+	auto const lookup{std::ranges::find_if(vehicles, [&](TDynamicObject const *Vehicle) { return Vehicle != nullptr && Vehicle->physics == Coupler.Connected; })};
 	return lookup != vehicles.end() ? *lookup : nullptr;
 }
 
@@ -138,17 +138,19 @@ void save_coupler(snapshot::record &Entry, int const Index, TCoupling const &Cou
 	// an end with nothing coupled says so too: the snapshot knows the vehicle stands free there
 	Entry.set(indexed("coupler", Index), coupled ? snapshot::vehicle_reference(Neighbour) : std::string{});
 	Entry.set(indexed("coupler", Index, "end"), coupled ? Coupler.ConnectedNr : 0);
-	Entry.set(indexed("coupler", Index, "flags"), coupled ? Coupler.CouplingFlag : 0);
+	Entry.set(indexed("coupler", Index, "flags"), coupled ? Coupler.CouplingFlag.Bits() : 0);
 }
 
+} // namespace
+
 // what the vehicle keeps of its machinery beside its physics: the pantographs as they stand, the passengers getting on and off
-void save_machinery(snapshot::record &Entry, TDynamicObject const &Vehicle)
+void TDynamicObject::snapshot_save_machinery(simulation::snapshot::record &Entry) const
 {
-	Entry.set("overheadmask", Vehicle.iOverheadMask);
-	Entry.set("novolttime", Vehicle.NoVoltTime);
-	for (auto index{0}; index < Vehicle.iAnimType[ANIM_PANTS] && Vehicle.pants != nullptr; ++index)
+	Entry.set("overheadmask", iOverheadMask);
+	Entry.set("novolttime", NoVoltTime);
+	for (auto index{0}; index < iAnimType[ANIM_PANTS] && pants != nullptr; ++index)
 	{
-		auto const *pantograph{Vehicle.pants[index].fParamPants};
+		auto const *pantograph{pants[index].fParamPants};
 		if (pantograph == nullptr)
 			continue;
 		Entry.set(indexed("pant", index, "anglel"), pantograph->fAngleL);
@@ -157,18 +159,18 @@ void save_machinery(snapshot::record &Entry, TDynamicObject const &Vehicle)
 		Entry.set(indexed("pant", index, "wire"), pantograph->PantTraction);
 		Entry.set(indexed("pant", index, "novolttime"), pantograph->NoVoltTime);
 	}
-	if (auto const &exchange{Vehicle.m_exchange}; exchange.unload_count != 0.f || exchange.load_count != 0.f)
+	if (auto const &exchange{m_exchange}; exchange.unload_count != 0.f || exchange.load_count != 0.f)
 	{
 		Entry.set("exchangeunload", exchange.unload_count).set("exchangeload", exchange.load_count);
 		Entry.set("exchangeplatforms", exchange.platforms).set("exchangetime", exchange.time);
 	}
 	// the rails under the wheel sets: the length of a rail, and for each wheel set how far along its rail it is and
 	// whether that's by the joints of the track. a joint of a worn track jolts the vehicle
-	Entry.set("raillength", Vehicle.dRailLength);
-	if (false == Vehicle.m_axlesounds.empty())
+	Entry.set("raillength", dRailLength);
+	if (false == m_axlesounds.empty())
 	{
 		std::vector<double> joints;
-		for (auto const &axle : Vehicle.m_axlesounds)
+		for (auto const &axle : m_axlesounds)
 		{
 			joints.emplace_back(axle.distance);
 			joints.emplace_back(axle.atjoints ? 1.0 : 0.0);
@@ -176,28 +178,28 @@ void save_machinery(snapshot::record &Entry, TDynamicObject const &Vehicle)
 		Entry.set("railjoints", snapshot::numbers_text(joints));
 	}
 	// the lighting of the compartments: which of them are lit is drawn at random when it comes on
-	Entry.set("sectionlights", Vehicle.SectionLightsActive);
-	if (false == Vehicle.Sections.empty())
+	Entry.set("sectionlights", SectionLightsActive);
+	if (false == Sections.empty())
 	{
 		std::vector<double> levels;
-		for (auto const &section : Vehicle.Sections)
+		for (auto const &section : Sections)
 			levels.emplace_back(section.light_level);
 		Entry.set("sectionlightlevels", snapshot::numbers_text(levels));
 	}
-	Entry.set("dimheadlights", Vehicle.DimHeadlights).set("highbeamlights", Vehicle.HighBeamLights);
-	Entry.set("headlightsaoff", Vehicle.HeadlightsAoff).set("headlightsboff", Vehicle.HeadlightsBoff);
+	Entry.set("dimheadlights", DimHeadlights).set("highbeamlights", HighBeamLights);
+	Entry.set("headlightsaoff", HeadlightsAoff).set("headlightsboff", HeadlightsBoff);
 	// the force the electrodynamic brake of a unit was asked for in the step before, which the next one is held to
-	if (Vehicle.MED_oldFED != 0.0)
-		Entry.set("medoldfed", Vehicle.MED_oldFED);
+	if (brakeBlending.LastElectrodynamicDemand() != 0.0)
+		Entry.set("medoldfed", brakeBlending.LastElectrodynamicDemand());
 }
 
-void load_machinery(TDynamicObject &Vehicle, snapshot::record const &Entry)
+void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const &Entry)
 {
-	Entry.get("overheadmask", Vehicle.iOverheadMask);
-	Entry.get("novolttime", Vehicle.NoVoltTime);
-	for (auto index{0}; index < Vehicle.iAnimType[ANIM_PANTS] && Vehicle.pants != nullptr; ++index)
+	Entry.get("overheadmask", iOverheadMask);
+	Entry.get("novolttime", NoVoltTime);
+	for (auto index{0}; index < iAnimType[ANIM_PANTS] && pants != nullptr; ++index)
 	{
-		auto *pantograph{Vehicle.pants[index].fParamPants};
+		auto *pantograph{pants[index].fParamPants};
 		if (pantograph == nullptr)
 			continue;
 		Entry.get(indexed("pant", index, "anglel"), pantograph->fAngleL);
@@ -206,7 +208,7 @@ void load_machinery(TDynamicObject &Vehicle, snapshot::record const &Entry)
 		Entry.get(indexed("pant", index, "wire"), pantograph->PantTraction);
 		Entry.get(indexed("pant", index, "novolttime"), pantograph->NoVoltTime);
 	}
-	auto &exchange{Vehicle.m_exchange};
+	auto &exchange{m_exchange};
 	exchange = {};
 	// the counts of the passengers getting off and on are counted down step by step
 	constexpr auto most_passengers{1e6f};
@@ -214,29 +216,27 @@ void load_machinery(TDynamicObject &Vehicle, snapshot::record const &Entry)
 	Entry.get("exchangeload", exchange.load_count, -most_passengers, most_passengers);
 	Entry.get("exchangeplatforms", exchange.platforms);
 	Entry.get("exchangetime", exchange.time);
-	Entry.get("raillength", Vehicle.dRailLength, -1.0, 1e6);
-	if (auto const joints{snapshot::text_numbers(Entry.text("railjoints"))}; joints.size() == 2 * Vehicle.m_axlesounds.size())
+	Entry.get("raillength", dRailLength, -1.0, 1e6);
+	if (auto const joints{snapshot::text_numbers(Entry.text("railjoints"))}; joints.size() == 2 * m_axlesounds.size())
 	{
-		for (std::size_t index{0}; index < Vehicle.m_axlesounds.size(); ++index)
+		for (std::size_t index{0}; index < m_axlesounds.size(); ++index)
 		{
-			Vehicle.m_axlesounds[index].distance = joints[2 * index];
-			Vehicle.m_axlesounds[index].atjoints = joints[2 * index + 1] != 0.0;
+			m_axlesounds[index].distance = joints[2 * index];
+			m_axlesounds[index].atjoints = joints[2 * index + 1] != 0.0;
 		}
 	}
-	Entry.get("sectionlights", Vehicle.SectionLightsActive);
-	if (auto const levels{snapshot::text_numbers(Entry.text("sectionlightlevels"))}; levels.size() == Vehicle.Sections.size())
+	Entry.get("sectionlights", SectionLightsActive);
+	if (auto const levels{snapshot::text_numbers(Entry.text("sectionlightlevels"))}; levels.size() == Sections.size())
 	{
 		for (std::size_t index{0}; index < levels.size(); ++index)
-			Vehicle.Sections[index].light_level = static_cast<float>(levels[index]);
+			Sections[index].light_level = static_cast<float>(levels[index]);
 	}
-	Entry.get("dimheadlights", Vehicle.DimHeadlights);
-	Entry.get("highbeamlights", Vehicle.HighBeamLights);
-	Entry.get("headlightsaoff", Vehicle.HeadlightsAoff);
-	Entry.get("headlightsboff", Vehicle.HeadlightsBoff);
-	Vehicle.MED_oldFED = Entry.value("medoldfed", 0.0, -1e9, 1e9);
+	Entry.get("dimheadlights", DimHeadlights);
+	Entry.get("highbeamlights", HighBeamLights);
+	Entry.get("headlightsaoff", HeadlightsAoff);
+	Entry.get("headlightsboff", HeadlightsBoff);
+	brakeBlending.RestoreLastElectrodynamicDemand(Entry.value("medoldfed", 0.0, -1e9, 1e9));
 }
-
-} // namespace
 
 void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
 {
@@ -254,14 +254,14 @@ void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
 	// where that is in the world: the reader of the file sees it, and a loaded snapshot is checked against it
 	Entry.set("x", vPosition.x).set("y", vPosition.y).set("z", vPosition.z);
 	// consist
-	for (auto const side : {end::front, end::rear})
-		save_coupler(Entry, side, MoverParameters->Couplers[side], MoverParameters->Neighbours[side].vehicle);
+	for (auto const side : VehicleEnds)
+		save_coupler(Entry, NumberOf(side), physics->Couplers[side], physics->Neighbours[side].vehicle);
 	if (ctOwner != nullptr && ctOwner->Vehicle() != nullptr)
 		Entry.set("owner", snapshot::vehicle_reference(ctOwner->Vehicle()));
 	Entry.set("destination", asDestination);
 	// the physics
-	snapshot::capture_mover(Entry, *MoverParameters);
-	save_machinery(Entry, *this);
+	snapshot::capture_mover(Entry, *physics);
+	snapshot_save_machinery(Entry);
 }
 
 bool TDynamicObject::snapshot_place(simulation::snapshot::record const &Entry)
@@ -323,12 +323,12 @@ void TDynamicObject::snapshot_load(simulation::snapshot::record const &Entry)
 		return;
 	Entry.get("destination", asDestination);
 
-	snapshot::apply_mover(*MoverParameters, Entry);
+	snapshot::apply_mover(*physics, Entry);
 	// a load of another kind than the scenery gave comes with its model. it's loaded here and not by the first frame:
 	// laying the load out in the vehicle draws at random, which doesn't count while a snapshot is put back
-	if (MoverParameters->LoadTypeChange)
+	if (physics->LoadTypeChange())
 		LoadUpdate();
 	update_load_visibility();
 
-	load_machinery(*this, Entry);
+	snapshot_load_machinery(Entry);
 }

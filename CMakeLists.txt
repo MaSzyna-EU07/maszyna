@@ -813,6 +813,7 @@ set(CORE_SOURCES
 "physics/components/fizsections.cpp"
 "physics/components/pneumatics.cpp"
 "physics/components/securitysystem.cpp"
+"physics/components/snapshot.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
 "physics/couplerphysics.cpp"

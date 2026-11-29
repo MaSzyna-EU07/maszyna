@@ -29,63 +29,20 @@ namespace {
 
 namespace snapshot = simulation::snapshot;
 
-// a variable of the driver kept under a key of the entry, and for a number the range a value of the file has to be in
-template <typename Type_> struct member {
-	std::string_view key;
-	Type_ TController::*variable;
-	Type_ least{lowest()};
-	Type_ most{highest()};
-
-	static constexpr Type_ lowest()
-	{
-		if constexpr (std::is_arithmetic_v<Type_>)
-			return std::numeric_limits<Type_>::lowest();
-		else
-			return Type_{};
-	}
-	static constexpr Type_ highest()
-	{
-		if constexpr (std::is_arithmetic_v<Type_>)
-			return std::numeric_limits<Type_>::max();
-		else
-			return Type_{};
-	}
-};
-
-template <typename Table_> void save_members(snapshot::record &Entry, TController const &Driver, Table_ const &Table)
-{
-	for (auto const &item : Table)
-		Entry.set(item.key, Driver.*(item.variable));
-}
-
-template <typename Table_> void load_members(TController &Driver, snapshot::record const &Entry, Table_ const &Table)
-{
-	for (auto const &item : Table)
-	{
-		using type = decltype(item.least);
-		type &target{Driver.*(item.variable)};
-		// the whole numbers in their ranges; a number of another kind is a measure, which can be anything
-		if constexpr (std::is_integral_v<type> && false == std::is_same_v<type, bool>)
-			Entry.get(item.key, target, item.least, item.most);
-		else
-			Entry.get(item.key, target);
-	}
-}
-
 // the most events sharing a name a snapshot looks among
 constexpr int most_siblings{100000};
-// every order the driver knows, as bits (TOrders)
-constexpr int every_order{(Jump_to_first_order << 1) - 1};
+// every order the driver knows, as bits (DriverOrders)
+constexpr int every_order{(static_cast<int>(DriverOrder::jumpToFirstOrder) << 1) - 1};
 
 // the orders as their numbers joined with commas: "1,128,16,32"
-std::string join(std::span<TOrders const> const Orders)
+std::string join(std::span<DriverOrders const> const Orders)
 {
 	std::string text;
 	for (auto const order : Orders)
 	{
 		if (false == text.empty())
 			text += ',';
-		text += std::to_string(static_cast<int>(order));
+		text += std::to_string(order.Bits());
 	}
 	return text;
 }
@@ -129,7 +86,7 @@ basic_event *load_event(snapshot::record const &Entry, std::string const &Key)
 // a point of the table of what's ahead: its numbers under "<key>", its track and its event beside them
 void save_point(snapshot::record &Entry, std::string const &Key, TSpeedPos const &Point)
 {
-	std::array const numbers{Point.fDist,  Point.fVelNext, Point.fSectionVelocityDist, Point.fPointDist, static_cast<double>(Point.iFlags),
+	std::array const numbers{Point.fDist,  Point.fVelNext, Point.fSectionVelocityDist, Point.fPointDist, static_cast<double>(Point.LegacyFlagsValue()),
 	                         Point.bMoved ? 1.0 : 0.0, Point.fMoved,   Point.vPos.x,               Point.vPos.y,     Point.vPos.z};
 	Entry.set(Key, snapshot::numbers_text(numbers));
 	if (Point.trTrack != nullptr)
@@ -154,7 +111,9 @@ bool load_point(snapshot::record const &Entry, std::string const &Key, TSpeedPos
 	Point.fVelNext = numbers[1];
 	Point.fSectionVelocityDist = numbers[2];
 	Point.fPointDist = numbers[3];
-	Point.iFlags = *flags;
+	// the flags and, in their top 4 bits, the route through a crossing, -8..7
+	Point.flags = SpeedPointFlags::FromBits(static_cast<int>(static_cast<unsigned>(*flags) & 0x0fffffffu));
+	Point.crossRoute = *flags >> 28;
 	Point.bMoved = numbers[5] != 0.0;
 	Point.fMoved = numbers[6];
 	Point.vPos = {numbers[7], numbers[8], numbers[9]};
@@ -166,141 +125,237 @@ bool load_point(snapshot::record const &Entry, std::string const &Key, TSpeedPos
 
 } // namespace
 
-// the variables kept one for one. the tables are members so that they can name the private ones
+// the variables kept one for one, by groups in the order of the entry. they're members so that they can name the private
+// ones. Driver_ and Converted_ are const for a save; Visit takes the key, the variable and, for a whole number which has
+// to be in a range, the range
 struct TController::snapshot_members {
-	static constexpr std::array speeds{
-	    member<double>{"accpreferred", &TController::AccPreferred},
-	    member<double>{"accdesired", &TController::AccDesired},
-	    member<double>{"veldesired", &TController::VelDesired},
-	    member<double>{"accdesiredav", &TController::fAccDesiredAv},
-	    member<double>{"accdesiredgravity", &TController::fAccDesiredGravity},
-	    member<double>{"velfordriver", &TController::VelforDriver},
-	    member<double>{"velsignal", &TController::VelSignal},
-	    member<double>{"vellimit", &TController::VelLimit},
-	    member<double>{"velsignallast", &TController::VelSignalLast},
-	    member<double>{"velsignalnext", &TController::VelSignalNext},
-	    member<double>{"vellimitlast", &TController::VelLimitLast},
-	    member<double>{"velroad", &TController::VelRoad},
-	    member<double>{"velnext", &TController::VelNext},
-	    member<double>{"velrestricted", &TController::VelRestricted},
-	    member<double>{"shuntvelocity", &TController::fShuntVelocity},
-	    member<double>{"velmax", &TController::fVelMax},
-	    member<double>{"velplus", &TController::fVelPlus},
-	    member<double>{"velminus", &TController::fVelMinus},
+	// what the driver keeps in another form than the snapshot has it, as the numbers of the snapshot: taken for a save and
+	// for a load, put back once the load has set what the entry has
+	struct converted {
+		int flags{0}; // the driving flags, as the bits of iDrivigFlags they were (TMovementStatus)
+		int brakeTest{0}; // the stage of the running brake test, as the number of DynamicBrakeTest it was
+		int staticBrakeTest{0}; // StaticBrakeTest, which nothing read or wrote and which is gone: 0, read and left
+		bool uphillStart{false}; // starting uphill: the train brake holds the train until the power does, or is being released
 	};
-	static constexpr std::array distances{
-	    member<double>{"firstsemaphordist", &TController::FirstSemaphorDist},
-	    member<double>{"actualproximitydist", &TController::ActualProximityDist},
-	    member<double>{"switchcleardist", &TController::SwitchClearDist},
-	    member<double>{"signalareaenddist", &TController::SignalAreaEndDist},
-	    member<double>{"minproximitydist", &TController::fMinProximityDist},
-	    member<double>{"maxproximitydist", &TController::fMaxProximityDist},
-	    member<double>{"laststopexpdist", &TController::fLastStopExpDist},
-	    member<double>{"driverdist", &TController::fDriverDist},
-	    member<double>{"brakedist", &TController::fBrakeDist},
-	    member<double>{"movelen", &TController::dMoveLen},
-	    member<double>{"length", &TController::fLength},
-	    member<double>{"mass", &TController::fMass},
-	};
-	static constexpr std::array timers{
-	    member<double>{"brakeheldtime", &TController::fBrakeHeldTime},
-	    member<double>{"shortfall", &TController::fShortfall},
-	    member<double>{"shortfalltime", &TController::fShortfallTime},
-	    member<double>{"uphillstarttime", &TController::fUphillStartTime},
-	    member<double>{"warningduration", &TController::fWarningDuration},
-	    member<double>{"waitingtime", &TController::WaitingTime},
-	    member<double>{"waitingexpiretime", &TController::WaitingExpireTime},
-	    member<double>{"idletime", &TController::IdleTime},
-	    member<double>{"stoptime", &TController::fStopTime},
-	    member<double>{"reactiontime", &TController::ReactionTime},
-	    member<double>{"lastreactiontime", &TController::LastReactionTime},
-	    member<double>{"braketime", &TController::fBrakeTime},
-	    member<double>{"actiontime", &TController::fActionTime},
-	    member<double>{"radiocontroltime", &TController::m_radiocontroltime},
-	    member<double>{"brakechargingcooldown", &TController::BrakeChargingCooldown},
-	    member<double>{"brakechargingstart", &TController::BrakeChargingStart},
-	    member<double>{"departblockedstart", &TController::DepartBlockedStart},
-	    member<double>{"dbtvelocitybrake", &TController::DBT_VelocityBrake},
-	    member<double>{"dbtvelocityrelease", &TController::DBT_VelocityRelease},
-	    member<double>{"dbtvelocityfinish", &TController::DBT_VelocityFinish},
-	    member<double>{"dbtbrakingtime", &TController::DBT_BrakingTime},
-	    member<double>{"dbtreleasingtime", &TController::DBT_ReleasingTime},
-	    member<double>{"dbtmidpointacc", &TController::DBT_MidPointAcc},
-	    member<double>{"lastupdatedtime", &TController::LastUpdatedTime},
-	    member<double>{"elapsedtime", &TController::ElapsedTime},
-	};
-	static constexpr std::array levels{
-	    member<double>{"brakectrlposition", &TController::BrakeCtrlPosition},
-	    member<double>{"overhead1", &TController::fOverhead1},
-	    member<double>{"overhead2", &TController::fOverhead2},
-	    member<double>{"voltage", &TController::fVoltage},
-	    member<double>{"driverbraking", &TController::fDriverBraking},
-	    member<double>{"brakereaction", &TController::fBrakeReaction},
-	    member<double>{"nominalaccthreshold", &TController::fNominalAccThreshold},
-	    member<double>{"accthreshold", &TController::fAccThreshold},
-	    member<double>{"absaccs", &TController::AbsAccS},
-	    member<double>{"brakinginitiallevel", &TController::BrakingInitialLevel},
-	    member<double>{"brakinglevelincrease", &TController::BrakingLevelIncrease},
-	    member<double>{"accgravity", &TController::fAccGravity},
-	    member<double>{"ready", &TController::fReady},
-	    member<double>{"consistshade", &TController::ConsistShade},
-	    member<double>{"medamax", &TController::fMedAmax},
-	};
-	static constexpr std::array numbers{
-	    member<int>{"flags", &TController::iDrivigFlags},
-	    member<int>{"direction", &TController::iDirection, -1, 1},
-	    member<int>{"directionorder", &TController::iDirectionOrder, -1, 1},
-	    member<int>{"vehiclecount", &TController::iVehicleCount},
-	    member<int>{"coupler", &TController::iCoupler},
-	    member<int>{"failcount", &TController::iDriverFailCount},
-	    member<int>{"overheadzero", &TController::iOverheadZero},
-	    member<int>{"overheaddown", &TController::iOverheadDown},
-	    member<int>{"universalbrakebuttons", &TController::UniversalBrakeButtons},
-	    member<int>{"dizelpercentage", &TController::DizelPercentage},
-	    member<int>{"dizelpercentagespeed", &TController::DizelPercentage_Speed},
-	    member<int>{"helperstate", &TController::HelperState},
-	    member<int>{"shortfallgrowth", &TController::iShortfallGrowth},
-	    member<int>{"dynamicbraketest", &TController::DynamicBrakeTest},
-	    member<int>{"staticbraketest", &TController::StaticBrakeTest},
-	    member<int>{"radiochannel", &TController::iRadioChannel},
-	    member<int>{"guardradio", &TController::iGuardRadio},
-	    member<int>{"vehicles", &TController::iVehicles},
-	    member<int>{"engines", &TController::ControlledEnginesCount},
-	    member<int>{"lastexchangeplatforms", &TController::m_lastexchangeplatforms},
-	    member<int>{"lastexchangedirection", &TController::m_lastexchangedirection},
-	};
-	static constexpr std::array flags{
-	    member<bool>{"stoptargetispassengerstop", &TController::bStopTargetIsPassengerStop},
-	    member<bool>{"uphillstart", &TController::bUphillStart},
-	    member<bool>{"needtryagain", &TController::Need_TryAgain},
-	    member<bool>{"heatingtemperatureok", &TController::IsHeatingTemperatureOK},
-	    member<bool>{"heatingtemperaturetoolow", &TController::IsHeatingTemperatureTooLow},
-	    member<bool>{"atpassengerstop", &TController::IsAtPassengerStop},
-	    member<bool>{"scheduledstopvisible", &TController::IsScheduledPassengerStopVisible},
-	    member<bool>{"forcepnbrake", &TController::ForcePNBrake},
-	    member<bool>{"brakereinspection", &TController::BrakeReinspectionPending},
-	    member<bool>{"engineactive", &TController::iEngineActive},
-	    member<bool>{"passengertrain", &TController::IsPassengerTrain},
-	    member<bool>{"cargotrain", &TController::IsCargoTrain},
-	    member<bool>{"heavycargotrain", &TController::IsHeavyCargoTrain},
-	    member<bool>{"isready", &TController::Ready},
-	    member<bool>{"consistbraked", &TController::IsConsistBraked},
-	    member<bool>{"nextstopannouncement", &TController::m_makenextstopannouncement},
-	    member<bool>{"doorneedsopening", &TController::DoesAnyDoorNeedOpening},
-	};
-	static constexpr std::array texts{
-	    member<std::string>{"nextstop", &TController::asNextStop},
-	    member<std::string>{"lastexchangestop", &TController::m_lastexchangestop},
-	    member<std::string>{"assignment", &TController::m_assignment},
-	};
+
+	// the driving flags in the order of their bits in iDrivigFlags (moveStopCloser 0x1 .. moveDepartureWarned 0x400000)
+	template <typename Flags_> static auto driving_flags(Flags_ &Flags)
+	{
+		return std::array{&Flags.stopCloser, &Flags.stopPoint, &Flags.active, &Flags.press, &Flags.connect, &Flags.primary,
+		                  &Flags.late, &Flags.stopHere, &Flags.startHorn, &Flags.startHornNow, &Flags.startHornDone, &Flags.oerlikons,
+		                  &Flags.incSpeed, &Flags.trackEnd, &Flags.switchFound, &Flags.guardSignal, &Flags.visibility, &Flags.doorOpened,
+		                  &Flags.pushPull, &Flags.signalFound, &Flags.stopPointFound, &Flags.guardOpenDoor, &Flags.departureWarned};
+	}
+
+	static converted take(TController const &Driver)
+	{
+		converted values;
+		auto bits{0u};
+		auto bit{1u};
+		for (auto const *flag : driving_flags(Driver.drivingFlags))
+		{
+			bits |= *flag ? bit : 0u;
+			bit <<= 1;
+		}
+		// the signals the map asked to show were bits Signal_Pc6 and Signal_A1 of the same number
+		bits |= Driver.drivingFlags.signalPc6 ? 1u << Signal_Pc6 : 0u;
+		bits |= Driver.drivingFlags.signalA1 ? 1u << Signal_A1 : 0u;
+		values.flags = static_cast<int>(bits);
+		values.brakeTest = static_cast<int>(Driver.brakeTest.stage);
+		values.uphillStart = Driver.uphillStart.IsActive();
+		return values;
+	}
+
+	static void put(TController &Driver, converted const &Values)
+	{
+		auto const bits{static_cast<unsigned>(Values.flags)};
+		auto bit{1u};
+		for (auto *flag : driving_flags(Driver.drivingFlags))
+		{
+			*flag = (bits & bit) != 0;
+			bit <<= 1;
+		}
+		Driver.drivingFlags.signalPc6 = (bits & (1u << Signal_Pc6)) != 0;
+		Driver.drivingFlags.signalA1 = (bits & (1u << Signal_A1)) != 0;
+		Driver.brakeTest.stage = static_cast<RunningBrakeTest::Stage>(Values.brakeTest);
+		// a start uphill was kept as starting or not: one going on goes on, one given in the entry starts holding
+		if (false == Values.uphillStart)
+			Driver.uphillStart.phase = uphill_start::Phase::none;
+		else if (false == Driver.uphillStart.IsActive())
+			Driver.uphillStart.phase = uphill_start::Phase::holding;
+	}
+
+	template <typename Driver_, typename Converted_, typename Visit_> static void speeds(Driver_ &D, Converted_ &, Visit_ const &Visit)
+	{
+		Visit("accpreferred", D.AccPreferred);
+		Visit("accdesired", D.AccDesired);
+		Visit("veldesired", D.VelDesired);
+		Visit("accdesiredav", D.fAccDesiredAv);
+		Visit("accdesiredgravity", D.fAccDesiredGravity);
+		Visit("velfordriver", D.VelforDriver);
+		Visit("velsignal", D.VelSignal);
+		Visit("vellimit", D.VelLimit);
+		Visit("velsignallast", D.VelSignalLast);
+		Visit("velsignalnext", D.VelSignalNext);
+		Visit("vellimitlast", D.VelLimitLast);
+		Visit("velroad", D.VelRoad);
+		Visit("velnext", D.VelNext);
+		Visit("velrestricted", D.VelRestricted);
+		Visit("shuntvelocity", D.fShuntVelocity);
+		Visit("velmax", D.fVelMax);
+		Visit("velplus", D.fVelPlus);
+		Visit("velminus", D.fVelMinus);
+	}
+
+	template <typename Driver_, typename Converted_, typename Visit_> static void distances(Driver_ &D, Converted_ &, Visit_ const &Visit)
+	{
+		Visit("firstsemaphordist", D.FirstSemaphorDist);
+		Visit("actualproximitydist", D.ActualProximityDist);
+		Visit("switchcleardist", D.SwitchClearDist);
+		Visit("signalareaenddist", D.SignalAreaEndDist);
+		Visit("minproximitydist", D.fMinProximityDist);
+		Visit("maxproximitydist", D.fMaxProximityDist);
+		Visit("laststopexpdist", D.fLastStopExpDist);
+		Visit("driverdist", D.fDriverDist);
+		Visit("brakedist", D.fBrakeDist);
+		Visit("movelen", D.dMoveLen);
+		Visit("length", D.fLength);
+		Visit("mass", D.fMass);
+	}
+
+	template <typename Driver_, typename Converted_, typename Visit_> static void timers(Driver_ &D, Converted_ &, Visit_ const &Visit)
+	{
+		Visit("brakeheldtime", D.fBrakeHeldTime);
+		Visit("shortfall", D.brakingShortfall.value);
+		Visit("shortfalltime", D.brakingShortfall.time);
+		Visit("uphillstarttime", D.uphillStart.startTime);
+		Visit("warningduration", D.fWarningDuration);
+		Visit("waitingtime", D.WaitingTime);
+		Visit("waitingexpiretime", D.WaitingExpireTime);
+		Visit("idletime", D.IdleTime);
+		Visit("stoptime", D.fStopTime);
+		Visit("reactiontime", D.ReactionTime);
+		Visit("lastreactiontime", D.LastReactionTime);
+		Visit("braketime", D.fBrakeTime);
+		Visit("actiontime", D.fActionTime);
+		Visit("radiocontroltime", D.m_radiocontroltime);
+		Visit("brakechargingcooldown", D.BrakeChargingCooldown);
+		Visit("brakechargingstart", D.BrakeChargingStart);
+		Visit("departblockedstart", D.DepartBlockedStart);
+		Visit("dbtvelocitybrake", D.brakeTest.velocityBrake);
+		Visit("dbtvelocityrelease", D.brakeTest.velocityRelease);
+		Visit("dbtvelocityfinish", D.brakeTest.velocityFinish);
+		Visit("dbtbrakingtime", D.brakeTest.brakingTime);
+		Visit("dbtreleasingtime", D.brakeTest.releasingTime);
+		Visit("dbtmidpointacc", D.brakeTest.midPointAcc);
+		Visit("lastupdatedtime", D.LastUpdatedTime);
+		Visit("elapsedtime", D.ElapsedTime);
+	}
+
+	template <typename Driver_, typename Converted_, typename Visit_> static void levels(Driver_ &D, Converted_ &, Visit_ const &Visit)
+	{
+		Visit("brakectrlposition", D.BrakeCtrlPosition);
+		Visit("overhead1", D.fOverhead1);
+		Visit("overhead2", D.fOverhead2);
+		Visit("voltage", D.fVoltage);
+		Visit("driverbraking", D.fDriverBraking);
+		Visit("brakereaction", D.fBrakeReaction);
+		Visit("nominalaccthreshold", D.fNominalAccThreshold);
+		Visit("accthreshold", D.fAccThreshold);
+		Visit("absaccs", D.AbsAccS);
+		Visit("brakinginitiallevel", D.BrakingInitialLevel);
+		Visit("brakinglevelincrease", D.BrakingLevelIncrease);
+		Visit("accgravity", D.fAccGravity);
+		Visit("ready", D.fReady);
+		Visit("consistshade", D.ConsistShade);
+		Visit("medamax", D.fMedAmax);
+	}
+
+	template <typename Driver_, typename Converted_, typename Visit_> static void numbers(Driver_ &D, Converted_ &C, Visit_ const &Visit)
+	{
+		Visit("flags", C.flags);
+		Visit("direction", D.iDirection, -1, 1);
+		Visit("directionorder", D.iDirectionOrder, -1, 1);
+		Visit("vehiclecount", D.iVehicleCount);
+		Visit("coupler", D.iCoupler);
+		Visit("failcount", D.iDriverFailCount);
+		Visit("overheadzero", D.iOverheadZero);
+		Visit("overheaddown", D.iOverheadDown);
+		Visit("universalbrakebuttons", D.UniversalBrakeButtons);
+		Visit("dizelpercentage", D.DizelPercentage);
+		Visit("dizelpercentagespeed", D.DizelPercentage_Speed);
+		Visit("helperstate", D.HelperState);
+		Visit("shortfallgrowth", D.brakingShortfall.growth);
+		Visit("dynamicbraketest", C.brakeTest, static_cast<int>(RunningBrakeTest::Stage::waiting), static_cast<int>(RunningBrakeTest::Stage::done));
+		Visit("staticbraketest", C.staticBrakeTest);
+		Visit("radiochannel", D.iRadioChannel);
+		Visit("guardradio", D.iGuardRadio);
+		Visit("vehicles", D.iVehicles);
+		Visit("engines", D.ControlledEnginesCount);
+		Visit("lastexchangeplatforms", D.m_lastexchangeplatforms);
+		Visit("lastexchangedirection", D.m_lastexchangedirection);
+	}
+
+	template <typename Driver_, typename Converted_, typename Visit_> static void flags(Driver_ &D, Converted_ &C, Visit_ const &Visit)
+	{
+		Visit("stoptargetispassengerstop", D.bStopTargetIsPassengerStop);
+		Visit("uphillstart", C.uphillStart);
+		Visit("needtryagain", D.Need_TryAgain);
+		Visit("heatingtemperatureok", D.IsHeatingTemperatureOK);
+		Visit("heatingtemperaturetoolow", D.IsHeatingTemperatureTooLow);
+		Visit("atpassengerstop", D.IsAtPassengerStop);
+		Visit("scheduledstopvisible", D.IsScheduledPassengerStopVisible);
+		Visit("forcepnbrake", D.ForcePNBrake);
+		Visit("brakereinspection", D.BrakeReinspectionPending);
+		Visit("engineactive", D.iEngineActive);
+		Visit("passengertrain", D.IsPassengerTrain);
+		Visit("cargotrain", D.IsCargoTrain);
+		Visit("heavycargotrain", D.IsHeavyCargoTrain);
+		Visit("isready", D.Ready);
+		Visit("consistbraked", D.IsConsistBraked);
+		Visit("nextstopannouncement", D.m_makenextstopannouncement);
+		Visit("doorneedsopening", D.DoesAnyDoorNeedOpening);
+	}
+
+	template <typename Driver_, typename Converted_, typename Visit_> static void texts(Driver_ &D, Converted_ &, Visit_ const &Visit)
+	{
+		Visit("nextstop", D.asNextStop);
+		Visit("lastexchangestop", D.m_lastexchangestop);
+		Visit("assignment", D.m_assignment);
+	}
 };
+
+namespace {
+
+// writes a variable of the driver to the entry
+struct save_visit {
+	snapshot::record &entry;
+	template <typename Type_, typename... Range_> void operator()(std::string_view const Key, Type_ const &Value, Range_...) const { entry.set(Key, Value); }
+};
+
+// sets a variable of the driver from the entry: a whole number given a range only within it
+struct load_visit {
+	snapshot::record const &entry;
+	template <typename Type_, typename... Range_> void operator()(std::string_view const Key, Type_ &Target, Range_... Range) const
+	{
+		if constexpr (sizeof...(Range) == 2)
+			entry.get(Key, Target, static_cast<Type_>(Range)...);
+		else
+			entry.get(Key, Target);
+	}
+};
+
+} // namespace
 
 void TController::snapshot_save(simulation::snapshot::record &Entry) const
 {
+	using members = snapshot_members;
+	auto const converted{members::take(*this)};
+	save_visit const save{Entry};
 	// who drives, and what
-	Entry.set("ai", AIControllFlag);
-	Entry.set("front", snapshot::vehicle_reference(pVehicles[end::front]));
-	Entry.set("rear", snapshot::vehicle_reference(pVehicles[end::rear]));
+	Entry.set("ai", aiControlled);
+	Entry.set("front", snapshot::vehicle_reference(pVehicles[VehicleEnd::front]));
+	Entry.set("rear", snapshot::vehicle_reference(pVehicles[VehicleEnd::rear]));
 	// the orders: the one it's on, in words for the reader of the file, then all of them
 	Entry.set("order", Order2Str(OrderCurrentGet()));
 	Entry.set("orderpos", OrderPos);
@@ -316,16 +371,16 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	// the service flags of the stop the train is at or left last: central doors, doorstep, conductor, brake test
 	Entry.set("stopflags", std::format("{},{},{},{}", static_cast<int>(m_stopflags.central_doors), static_cast<int>(m_stopflags.doorstep),
 	                                   static_cast<int>(m_stopflags.conductor), static_cast<int>(m_stopflags.brake_test)));
-	save_members(Entry, *this, snapshot_members::texts);
+	members::texts(*this, converted, save);
 	// what it does and why
 	Entry.set("action", eAction);
 	Entry.set("stopreason", eStopReason);
-	save_members(Entry, *this, snapshot_members::numbers);
-	save_members(Entry, *this, snapshot_members::flags);
-	save_members(Entry, *this, snapshot_members::speeds);
-	save_members(Entry, *this, snapshot_members::distances);
-	save_members(Entry, *this, snapshot_members::timers);
-	save_members(Entry, *this, snapshot_members::levels);
+	members::numbers(*this, converted, save);
+	members::flags(*this, converted, save);
+	members::speeds(*this, converted, save);
+	members::distances(*this, converted, save);
+	members::timers(*this, converted, save);
+	members::levels(*this, converted, save);
 	Entry.set("exchangetime", ExchangeTime);
 	// what the brake of the consist gives at each speed, as worked out when the consist was last looked over
 	Entry.set("brakea0", snapshot::numbers_text(fBrake_a0));
@@ -334,7 +389,7 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	Entry.set("doorclosure", DoorClosure);
 	Entry.set("lastannouncement", m_lastannouncement);
 	Entry.set("vellimitlastdist0", VelLimitLastDist.first).set("vellimitlastdist1", VelLimitLastDist.second);
-	Entry.set("lighthint0", m_lighthints[end::front]).set("lighthint1", m_lighthints[end::rear]);
+	Entry.set("lighthint0", m_lighthints[VehicleEnd::front]).set("lighthint1", m_lighthints[VehicleEnd::rear]);
 	if (iDirectionBackup.has_value())
 		Entry.set("directionbackup", *iDirectionBackup);
 	if (iCouplingVehicle.has_value() && iCouplingVehicle->first != nullptr)
@@ -439,6 +494,9 @@ bool TController::snapshot_load_table(simulation::snapshot::record const &Entry)
 
 void TController::snapshot_load(simulation::snapshot::record const &Entry)
 {
+	using members = snapshot_members;
+	auto converted{members::take(*this)};
+	load_visit const load{Entry};
 	// the timetable: the scenery gave the train the one it started with, which another may have replaced since
 	if (auto const train{Entry.text("train", TrainParams.TrainName)}; train != TrainParams.TrainName)
 	{
@@ -463,7 +521,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry)
 		m_stopflags.conductor = static_cast<tristate>(stopflags[2]);
 		m_stopflags.brake_test = static_cast<tristate>(stopflags[3]);
 	}
-	load_members(*this, Entry, snapshot_members::texts);
+	members::texts(*this, converted, load);
 
 	// the orders
 	if (Entry.has("orders"))
@@ -474,7 +532,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry)
 			OrdersClear();
 			OrderTop = static_cast<int>(orders->size());
 			for (auto index{0}; index < OrderTop; ++index)
-				OrderList[index] = static_cast<TOrders>((*orders)[index]);
+				OrderList[index] = DriverOrders::FromBits((*orders)[index]);
 		}
 		else
 			Entry.refuse("orders", std::format("they aren't up to {} numbers of orders", maxorders));
@@ -484,12 +542,13 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry)
 
 	Entry.get("action", eAction, TAction::actUnknown, TAction::actTrial);
 	Entry.get("stopreason", eStopReason, stopNone, stopError);
-	load_members(*this, Entry, snapshot_members::numbers);
-	load_members(*this, Entry, snapshot_members::flags);
-	load_members(*this, Entry, snapshot_members::speeds);
-	load_members(*this, Entry, snapshot_members::distances);
-	load_members(*this, Entry, snapshot_members::timers);
-	load_members(*this, Entry, snapshot_members::levels);
+	members::numbers(*this, converted, load);
+	members::flags(*this, converted, load);
+	members::speeds(*this, converted, load);
+	members::distances(*this, converted, load);
+	members::timers(*this, converted, load);
+	members::levels(*this, converted, load);
+	members::put(*this, converted);
 	Entry.get("exchangetime", ExchangeTime);
 	if (auto const numbers{snapshot::text_numbers(Entry.text("brakea0"))}; numbers.size() == std::size(fBrake_a0))
 		std::ranges::copy(numbers, fBrake_a0);
@@ -500,8 +559,8 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry)
 	Entry.get("lastannouncement", m_lastannouncement, announcement_t::idle, announcement_t::end);
 	Entry.get("vellimitlastdist0", VelLimitLastDist.first);
 	Entry.get("vellimitlastdist1", VelLimitLastDist.second);
-	Entry.get("lighthint0", m_lighthints[end::front]);
-	Entry.get("lighthint1", m_lighthints[end::rear]);
+	Entry.get("lighthint0", m_lighthints[VehicleEnd::front]);
+	Entry.get("lighthint1", m_lighthints[VehicleEnd::rear]);
 	iDirectionBackup.reset();
 	if (auto direction{0}; Entry.get("directionbackup", direction, -1, 1))
 		iDirectionBackup = direction;
@@ -515,13 +574,13 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry)
 
 	// the consist: its ends as they were, the vehicles driven and braked found anew among what's coupled now
 	if (auto *first{snapshot::find_vehicle(Entry.text("front"))}; first != nullptr)
-		pVehicles[end::front] = first;
+		pVehicles[VehicleEnd::front] = first;
 	if (auto *last{snapshot::find_vehicle(Entry.text("rear"))}; last != nullptr)
-		pVehicles[end::rear] = last;
+		pVehicles[VehicleEnd::rear] = last;
 	ControllingSet();
-	if (auto ai{AIControllFlag}; Entry.get("ai", ai))
+	if (auto ai{aiControlled}; Entry.get("ai", ai))
 	{
-		AIControllFlag = ai;
+		aiControlled = ai;
 		pVehicle->Controller = ai;
 	}
 	// what's ahead on the track as the driver had it; without it the table is filled anew from where the train is now

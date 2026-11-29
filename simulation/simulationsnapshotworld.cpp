@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/simulationsnapshotworld.h"
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 #include "application/uitranscripts.h"
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
@@ -554,60 +554,60 @@ void capture_vehicles(document &Document)
 {
 	for (auto const *vehicle : Vehicles.sequence())
 	{
-		if (vehicle == nullptr || vehicle->MoverParameters == nullptr)
+		if (vehicle == nullptr || vehicle->physics == nullptr)
 			continue;
 		vehicle->snapshot_save(Document.add("vehicle", vehicle_reference(vehicle)));
 	}
 }
 
 // the couplings as the vehicles have them now
-std::vector<coupling_link> current_couplings(std::unordered_map<TMoverParameters const *, TDynamicObject *> const &Owners)
+std::vector<coupling_link> current_couplings(std::unordered_map<physics::Vehicle const *, TDynamicObject *> const &Owners)
 {
 	std::vector<coupling_link> links;
 	for (auto const *vehicle : Vehicles.sequence())
 	{
-		if (vehicle == nullptr || vehicle->MoverParameters == nullptr)
+		if (vehicle == nullptr || vehicle->physics == nullptr)
 			continue;
-		for (auto const side : {end::front, end::rear})
+		for (auto const side : VehicleEnds)
 		{
-			auto const &joint{vehicle->MoverParameters->Couplers[side]};
+			auto const &joint{vehicle->physics->Couplers[side]};
 			auto const owner{joint.Connected != nullptr ? Owners.find(joint.Connected) : Owners.end()};
-			if (owner == Owners.end() || joint.CouplingFlag == coupling::faux)
+			if (owner == Owners.end() || joint.CouplingFlag.Empty())
 				continue;
-			links.emplace_back(vehicle_reference(vehicle), side, vehicle_reference(owner->second), joint.ConnectedNr, joint.CouplingFlag);
+			links.emplace_back(vehicle_reference(vehicle), NumberOf(side), vehicle_reference(owner->second), joint.ConnectedNr, joint.CouplingFlag.Bits());
 		}
 	}
 	return links;
 }
 
-static_assert(coupling_flags_mask == (coupling::power3x400v << 1) - 1, "the flags a snapshot takes are every bit of the coupling enum");
+static_assert(coupling_flags_mask == (static_cast<int>(Coupling::power3x400v) << 1) - 1, "the flags a snapshot takes are every bit of the coupling enum");
 
 void part(TDynamicObject &Vehicle, int const End)
 {
-	auto &joint{Vehicle.MoverParameters->Couplers[End]};
+	auto &joint{Vehicle.physics->Couplers[End]};
 	if (joint.Connected != nullptr && joint.ConnectedNr >= 0 && joint.ConnectedNr < 2)
 	{
 		auto &other{joint.Connected->Couplers[joint.ConnectedNr]};
 		other.Connected = nullptr;
 		other.ConnectedNr = -1;
-		other.CouplingFlag = coupling::faux;
+		other.CouplingFlag = CouplingSet{};
 	}
 	joint.Connected = nullptr;
 	joint.ConnectedNr = -1;
-	joint.CouplingFlag = coupling::faux;
+	joint.CouplingFlag = CouplingSet{};
 }
 
 // whether the vehicle is there, with its physics
 bool with_physics(TDynamicObject const *Vehicle)
 {
-	return Vehicle != nullptr && Vehicle->MoverParameters != nullptr;
+	return Vehicle != nullptr && Vehicle->physics != nullptr;
 }
 
 // the flags of the link as the two vehicles can have them now: no control between an electric and a diesel locomotive
 // (eu07/maszyna#520), whatever an edited file or a vehicle definition changed since the snapshot says
 int compatible_flags(TDynamicObject const &Vehicle, TDynamicObject const &Other, coupling_link const &Link)
 {
-	return Vehicle.MoverParameters->CompatibleCoupling(Link.end, *Other.MoverParameters, Link.otherend, Link.flags);
+	return Vehicle.physics->CompatibleCoupling(EndOf(Link.end), *Other.physics, EndOf(Link.otherend), CouplingSet::FromBits(Link.flags)).Bits();
 }
 
 // the links of the plan which change the kind of a coupling the vehicles keep
@@ -620,10 +620,10 @@ void change_couplings(std::vector<coupling_link> const &Links)
 		if (false == with_physics(vehicle) || false == with_physics(other))
 			continue;
 		auto const flags{compatible_flags(*vehicle, *other, link)};
-		if (flags == coupling::faux)
+		if (flags == 0)
 			continue;
-		vehicle->MoverParameters->Couplers[link.end].CouplingFlag = flags;
-		other->MoverParameters->Couplers[link.otherend].CouplingFlag = flags;
+		vehicle->physics->Couplers[link.end].CouplingFlag = CouplingSet::FromBits(flags);
+		other->physics->Couplers[link.otherend].CouplingFlag = CouplingSet::FromBits(flags);
 	}
 }
 
@@ -636,15 +636,15 @@ int join_couplings(std::vector<coupling_link> const &Links)
 		auto *vehicle{find_vehicle(link.vehicle)};
 		auto *other{find_vehicle(link.other)};
 		if (false == with_physics(vehicle) || false == with_physics(other) ||
-		    false == vehicle->MoverParameters->Attach(link.end, link.otherend, other->MoverParameters, link.flags, true, false))
+		    false == vehicle->physics->Attach(link.end, link.otherend, other->physics, CouplingSet::FromBits(link.flags), true, false))
 		{
 			++failed;
 			continue;
 		}
 		// the vehicles joined in the snapshot, whatever the scenery made of their couplers, as far as they can be
 		auto const flags{compatible_flags(*vehicle, *other, link)};
-		vehicle->MoverParameters->Couplers[link.end].CouplingFlag = flags;
-		other->MoverParameters->Couplers[link.otherend].CouplingFlag = flags;
+		vehicle->physics->Couplers[link.end].CouplingFlag = CouplingSet::FromBits(flags);
+		other->physics->Couplers[link.otherend].CouplingFlag = CouplingSet::FromBits(flags);
 	}
 	return failed;
 }
@@ -664,16 +664,16 @@ void report_couplings(coupling_plan const &Plan, int const Failed, apply_summary
 }
 
 // each vehicle knows the one coupled to it as its neighbour at that end
-void find_neighbours(std::unordered_map<TMoverParameters const *, TDynamicObject *> const &Owners)
+void find_neighbours(std::unordered_map<physics::Vehicle const *, TDynamicObject *> const &Owners)
 {
 	for (auto *vehicle : Vehicles.sequence())
 	{
-		if (vehicle == nullptr || vehicle->MoverParameters == nullptr)
+		if (vehicle == nullptr || vehicle->physics == nullptr)
 			continue;
-		for (auto const side : {end::front, end::rear})
+		for (auto const side : VehicleEnds)
 		{
-			auto const &joint{vehicle->MoverParameters->Couplers[side]};
-			auto &neighbour{vehicle->MoverParameters->Neighbours[side]};
+			auto const &joint{vehicle->physics->Couplers[side]};
+			auto &neighbour{vehicle->physics->Neighbours[side]};
 			neighbour = neighbour_data();
 			if (auto const owner{joint.Connected != nullptr ? Owners.find(joint.Connected) : Owners.end()}; owner != Owners.end())
 			{
@@ -684,7 +684,7 @@ void find_neighbours(std::unordered_map<TMoverParameters const *, TDynamicObject
 	}
 	for (auto *vehicle : Vehicles.sequence())
 	{
-		if (vehicle != nullptr && vehicle->MoverParameters != nullptr && vehicle->bEnabled)
+		if (vehicle != nullptr && vehicle->physics != nullptr && vehicle->bEnabled)
 			vehicle->update_neighbours();
 	}
 }
@@ -697,13 +697,13 @@ using vehicle_set = std::unordered_set<TDynamicObject const *>;
 // aren't coupled to the ones put where the snapshot has them: the links to them are missing
 void apply_couplings(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary)
 {
-	std::unordered_map<TMoverParameters const *, TDynamicObject *> owners;
+	std::unordered_map<physics::Vehicle const *, TDynamicObject *> owners;
 	std::vector<std::string> present;
 	for (auto *vehicle : Vehicles.sequence())
 	{
-		if (vehicle == nullptr || vehicle->MoverParameters == nullptr)
+		if (vehicle == nullptr || vehicle->physics == nullptr)
 			continue;
-		owners.emplace(vehicle->MoverParameters, vehicle);
+		owners.emplace(vehicle->physics, vehicle);
 		if (false == Left.contains(vehicle))
 			present.emplace_back(vehicle_reference(vehicle));
 	}
@@ -746,7 +746,7 @@ vehicle_entries read_vehicles(std::vector<record const *> const &Entries, apply_
 	for (auto const *entry : Entries)
 	{
 		auto *vehicle{find_vehicle(entry->name)};
-		if (vehicle == nullptr || vehicle->MoverParameters == nullptr)
+		if (vehicle == nullptr || vehicle->physics == nullptr)
 		{
 			++Summary.skipped;
 			Summary.notes.emplace_back(std::format("vehicle {} of the snapshot isn't in the scenery", entry->name));
@@ -901,7 +901,7 @@ void capture_drivers(document &Document)
 TController *spare_driver(TDynamicObject *Vehicle, std::unordered_set<TDynamicObject const *> const &Taken)
 {
 	TController *found{nullptr};
-	Vehicle->for_each(coupling::coupler, [&found, &Taken](TDynamicObject const *Coupled) {
+	Vehicle->for_each(Coupling::coupler, [&found, &Taken](TDynamicObject const *Coupled) {
 		if (found == nullptr && Coupled->Mechanik != nullptr && false == Taken.contains(Coupled))
 			found = Coupled->Mechanik;
 	});
@@ -958,7 +958,7 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 	{
 		if (vehicle == nullptr || vehicle->Mechanik == nullptr || taken.contains(vehicle) || false == known.contains(vehicle) || Left.contains(vehicle))
 			continue;
-		if (vehicle->Mechanik->AIControllFlag)
+		if (vehicle->Mechanik->AIControllFlag())
 		{
 			deleted.emplace(vehicle->Mechanik);
 			SafeDelete(vehicle->Mechanik);
@@ -1001,7 +1001,7 @@ void capture_player(document &Document)
 		return;
 	auto const *vehicle{Train->Dynamic()};
 	// by its name, which is what the simulator is started in a vehicle with
-	Document.add("player", vehicle->name()).set("cab", vehicle->MoverParameters->CabOccupied);
+	Document.add("player", vehicle->name()).set("cab", vehicle->physics->CabOccupied());
 }
 
 // tells whether the snapshot was taken in the scenery it's being put over. returns: false if the scenery isn't what it
