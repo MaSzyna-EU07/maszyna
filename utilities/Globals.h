@@ -665,6 +665,11 @@ struct global_settings {
     float moths_share { 0.4f }; // part of the lamps with a swarm, 0-1
     float moths_range { 80.f }; // distance from the camera the swarms are shown at, metres
     float moths_temperature { 8.f }; // the lowest temperature of the air moths fly at, degrees Celsius
+    // butterflies and flies over the grass of the heightmap terrain (rendering/common/fieldinsects.cpp, insects.vert): on warm days
+    // of the year without the winter, in dry weather, near the camera; the butterflies from the atlas fx/butterflies
+    bool insects { true };
+    float insects_density { 1.f }; // how many of them, 1: as many as usual, 0-3
+    float insects_range { 40.f }; // distance from the camera they are drawn to, metres
     // deer at the tracks (world/deer.cpp): put on the path ahead of the train of the player, grazing, they run away from the horn
     // or the train coming close. off unless turned on
     bool deer { false };

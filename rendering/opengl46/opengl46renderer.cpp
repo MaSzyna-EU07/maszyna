@@ -5556,11 +5556,26 @@ void opengl46_renderer::Render_grass(glm::mat4 const &Future)
 	model_ubs.alpha_mult = 1.f;
 	model_ubs.opacity = 0.5f;
 	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
-	auto const triangles{m_grass.render(m_renderpass.pass_camera, view, [this](glm::mat4 const &Modelview) {
+	auto const modelview{[this](glm::mat4 const &Modelview) {
 		model_ubs.set_modelview(Modelview);
 		model_ubo->update(model_ubs);
-	})};
+	}};
+	auto const triangles{m_grass.render(m_renderpass.pass_camera, view, modelview)};
 	m_renderpass.draw_stats.triangles += static_cast<int>(triangles);
+	// the butterflies and the flies over the grass drawn (none when no grass was)
+	auto const insects{gfx::field_insects::now()};
+	if ((triangles > 0) && insects.any())
+	{
+		if (false == m_butterfliestried)
+		{
+			m_butterfliestried = true;
+			m_butterflies = Fetch_Texture("fx/butterflies");
+		}
+		auto const atlas{m_butterflies != null_handle};
+		if (atlas)
+			m_textures.bind(4, m_butterflies);
+		m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.render_insects(view, modelview, insects, atlas));
+	}
 }
 
 void opengl46_renderer::Render_particles()

@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
+#include "rendering/common/fieldinsects.h"
 #include "utilities/color.h"
 
 #include <chrono>
@@ -3085,10 +3086,140 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 		}
 	}
 	m_renderpass.draw_stats.triangles += static_cast<int>(grass.triangles());
+	// the butterflies and the flies over the grass drawn
+	auto const insects{gfx::field_insects::now()};
+	if (insects.any())
+	{
+		render_insects(insects);
+	}
 	// the textures of the next material go in place of the ones of the grass
 	draw.textures_dirty = true;
 	draw.cullface = cullface;
 	apply_draw_state();
+}
+
+// the butterflies and the flies over the grass of the tiles near the camera (insects.vert, opengl46_grass::render_insects()): a
+// draw of their instances for each tile the grass drew, the textures of its chunk and the atlas of the butterflies pushed in place
+// of those of a material. the state of the draws (the model block, no culling) is the one render_grass() set
+void vulkan14_renderer::render_insects(gfx::field_insects const &Insects)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &draw{*m_draw};
+	auto &grass{scene.grass};
+	if ((scene.insects_program == nullptr) && (false == scene.insects_tried))
+	{
+		scene.insects_tried = true;
+		try
+		{
+			auto program{std::make_shared<vk14::scene_program>()};
+			program->vertex = ctx.shaders.get("insects.vert");
+			program->fragment = ctx.shaders.get("insects.frag");
+			program->fragment_name = "insects.frag";
+			program->vertex_name = "insects.vert";
+			program->vertices = vk14::vertex_kind::none;
+			program->name = "insects.vert + insects.frag";
+			scene.insects_program = program;
+		}
+		catch (gfx::shader_exception const &e)
+		{
+			ErrorLog("heightmap terrain: can't use the shader of the insects over the grass: " + std::string(e.what()));
+		}
+	}
+	if (scene.insects_program == nullptr)
+	{
+		return;
+	}
+	// the atlas of the butterflies: without it (not there, or not made yet) only the flies
+	if (false == m_butterfliestried)
+	{
+		m_butterfliestried = true;
+		m_butterflies = Fetch_Texture("fx/butterflies");
+	}
+	VkDescriptorImageInfo atlas{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	auto atlasready{false};
+	if ((m_butterflies != null_handle) && bool(ctx.textures))
+	{
+		auto &source{used_texture(m_butterflies)};
+		if (texture_ready(source))
+		{
+			if (auto const *entry{ctx.images.find(source.get_id())})
+			{
+				atlas = VkDescriptorImageInfo{entry->sampler, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+				atlasready = true;
+			}
+		}
+	}
+	if (false == bind_scene_pipeline(*scene.insects_program, *draw.targets, vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
+	{
+		return;
+	}
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	auto const &frame{grass.frame()};
+	auto const &tiles{grass.tile_draws()};
+	auto const reach{static_cast<std::uint32_t>(Insects.reach * 100.f)};
+	for (auto const &chunk : grass.chunk_draws())
+	{
+		auto const *images{grass.images(chunk)};
+		if (images == nullptr)
+		{
+			continue;
+		}
+		auto bound{false};
+		vk14::draw_constants constants;
+		for (auto i = chunk.first; i < chunk.first + chunk.count; ++i)
+		{
+			auto const &tile{tiles[i]};
+			if (tile.distance > Insects.reach)
+			{
+				continue;
+			}
+			auto const butterflies{atlasready ? Insects.butterflies_of(tile.tile.z, tile.part.z, tile.part.w) : 0};
+			auto const flies{Insects.flies_of(tile.tile.z, tile.part.z, tile.part.w)};
+			if (butterflies + flies == 0)
+			{
+				continue;
+			}
+			if (false == bound)
+			{
+				// the chunk is drawn relative to its corner, the heights as they are
+				model_ubs.set_modelview(glm::translate(view, glm::vec3{chunk.offset}));
+				auto const block{push_draw_block()};
+				if (block == ~0u)
+				{
+					return;
+				}
+				if (draw.set_dirty)
+				{
+					bind_pass_set();
+				}
+				std::array<VkDescriptorImageInfo, gl::MAX_TEXTURES> descriptors;
+				for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
+				{
+					descriptors[unit] = (unit < images->images.size()) ? VkDescriptorImageInfo{images->samplers[unit], images->images[unit]->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+					                    : (unit == 4)                  ? atlas
+					                                                   : VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+				}
+				scene.material_set.push(draw.commands, scene.scene_layout, descriptors.data());
+				constants.draw = block;
+				constants.data[2] = chunk.camera;
+				constants.data[3] = frame.lod;
+				constants.data[4] = frame.wind;
+				constants.data[5] = frame.season;
+				bound = true;
+			}
+			constants.flags = static_cast<std::uint32_t>(butterflies);
+			constants.pad0 = static_cast<std::uint32_t>(flies);
+			constants.pad1 = reach;
+			constants.data[0] = tile.tile;
+			constants.data[1] = tile.part;
+			push_constants(&constants);
+			// two quads, the wings of a butterfly (a fly takes the first one)
+			draw.commands->draw(12, static_cast<std::uint32_t>(butterflies + flies), 0, 0);
+			++draw.draws;
+			m_renderpass.draw_stats.triangles += butterflies * 4 + flies * 2;
+		}
+	}
 }
 
 // what the particles of the gpu are drawn with in the colour pass under way (opengl46_renderer::Particles_View())

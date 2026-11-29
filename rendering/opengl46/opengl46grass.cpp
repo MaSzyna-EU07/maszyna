@@ -73,6 +73,26 @@ bool opengl46_grass::init()
 	return true;
 }
 
+bool opengl46_grass::init_insects()
+{
+	if (m_insectstate != 0)
+		return m_insectstate > 0;
+	m_insectstate = -1;
+	try
+	{
+		gl::shader const vertex("insects.vert");
+		gl::shader const fragment("insects.frag");
+		m_insectprogram = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
+	}
+	catch (gl::shader_exception const &e)
+	{
+		ErrorLog("heightmap terrain: can't use the shader of the insects over the grass: " + std::string(e.what()));
+		return false;
+	}
+	m_insectstate = 1;
+	return true;
+}
+
 void opengl46_grass::gpu_release(std::uint64_t const Id)
 {
 	auto const lookup{m_textures.find(Id)};
@@ -159,4 +179,55 @@ std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const 
 	// the units of the textures were taken behind the back of the texture cache
 	opengl_texture::reset_unit_cache();
 	return triangles();
+}
+
+std::size_t opengl46_grass::render_insects(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, gfx::field_insects const &Insects, bool const Atlas)
+{
+	if ((false == Insects.any()) || chunk_draws().empty() || (false == init_insects()) || (m_vao == nullptr))
+		return 0;
+	// the locations insects.vert gives its uniforms, those of grass.vert and the counts of the insects
+	GLint constexpr tile{0}, part{1}, chunkplace{2}, camera{3}, wind{5}, insects{24};
+	m_insectprogram->bind();
+	m_vao->bind();
+	::glDisable(GL_CULL_FACE);
+	::glUniform4fv(wind, 1, glm::value_ptr(frame().wind));
+	std::size_t triangles{0};
+	auto const &tiles{tile_draws()};
+	for (auto const &chunk : chunk_draws())
+	{
+		auto const lookup{m_textures.find(chunk.id)};
+		if (lookup == m_textures.end())
+			continue;
+		bool bound{false};
+		for (auto i = chunk.first; i < chunk.first + chunk.count; ++i)
+		{
+			auto const &draw{tiles[i]};
+			if (draw.distance > Insects.reach)
+				continue;
+			auto const butterflies{Atlas ? Insects.butterflies_of(draw.tile.z, draw.part.z, draw.part.w) : 0};
+			auto const flies{Insects.flies_of(draw.tile.z, draw.part.z, draw.part.w)};
+			if (butterflies + flies == 0)
+				continue;
+			if (false == bound)
+			{
+				// the chunk is drawn relative to its corner, the heights as they are
+				Modelview(glm::translate(View, glm::vec3{chunk.offset}));
+				::glUniform4fv(chunkplace, 1, glm::value_ptr(chunk.chunk));
+				::glUniform4fv(camera, 1, glm::value_ptr(chunk.camera));
+				GLuint const units[]{lookup->second.heights, lookup->second.density, lookup->second.holes};
+				::glBindTextures(0, 3, units);
+				bound = true;
+			}
+			::glUniform4fv(tile, 1, glm::value_ptr(draw.tile));
+			::glUniform4fv(part, 1, glm::value_ptr(draw.part));
+			::glUniform4f(insects, static_cast<float>(butterflies), static_cast<float>(flies), Insects.reach, 0.f);
+			// two quads, the wings of a butterfly (a fly takes the first one)
+			::glDrawArraysInstanced(GL_TRIANGLES, 0, 12, butterflies + flies);
+			triangles += static_cast<std::size_t>(butterflies) * 4 + static_cast<std::size_t>(flies) * 2;
+		}
+	}
+	::glEnable(GL_CULL_FACE);
+	gl::vao::unbind();
+	opengl_texture::reset_unit_cache();
+	return triangles;
 }

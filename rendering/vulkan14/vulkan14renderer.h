@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/temporalaa.h"
 #include "rendering/common/freecameramotion.h"
 #include "rendering/common/screenreflections.h"
+#include "rendering/common/fieldinsects.h"
 #include "rendering/particles.h"
 #include "model/material.h"
 #include "vehicle/Camera.h"
@@ -515,6 +516,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_particlesoft{false};
 	// the grass of the heightmap terrain seen from the main view, over the opaque scene (opengl46_renderer::Render_grass())
 	void render_grass(glm::mat4 const &Future);
+	// the butterflies and the flies over the grass of the tiles render_grass() drew (gfx::field_insects)
+	void render_insects(gfx::field_insects const &Insects);
 	// a pass of the post-processing: the fragment shader drawn over the whole of the target, reading the images (Pass: a pass of
 	// its own, for the gpu times). Repeated: a bit for each input read texel by texel and repeated (the noise of the ssao)
 	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0);
@@ -617,6 +620,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	texture_handle m_suntexture{-1};
 	texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};
+	// the atlas of the butterflies over the grass (render_insects()), looked for once they're first drawn
+	texture_handle m_butterflies{null_handle};
+	bool m_butterfliestried{false};
 	texture_handle m_headlightstexture{-1};
 	texture_handle m_precipitationtexture{-1};
 	float m_precipitationovercast{-1.f};

@@ -557,6 +557,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	texture_handle m_suntexture{-1};
     texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};
+	// the atlas of the butterflies over the grass (opengl46_grass::render_insects()), looked for once they're first drawn
+	texture_handle m_butterflies{null_handle};
+	bool m_butterfliestried{false};
     texture_handle m_headlightstexture{-1};
 
 	// main shadowmap resources
