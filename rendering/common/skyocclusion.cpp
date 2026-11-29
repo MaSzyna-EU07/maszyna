@@ -806,15 +806,18 @@ void sky_occlusion::gather_model(TModel3d *Model, std::uint32_t const Alpha, glm
 		return;
 	if (0 == (Alpha & Model->iFlags & 0x1F1F001F))
 		return;
-	gather_submodel(Model->Root, Alpha, Transform, Corner, Far, Triangles);
+	// a tree of TreeGenX shades the sky as the crown it has from 200 m: its nearest level has tens of thousands of triangles of
+	// leaves, which would make a tile of a wood a million triangles to gather on the main thread
+	auto const tree{Model->NameGet().find("treegenx/") != std::string::npos};
+	gather_submodel(Model->Root, Alpha, Transform, Corner, Far, Triangles, tree ? 200.f * 200.f : 0.f);
 }
 
-void sky_occlusion::gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles)
+void sky_occlusion::gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles, float const SquareDistance)
 {
 	for (auto *part{Submodel}; part != nullptr; part = part->Next)
 	{
-		// the nearest level of detail, as it stands without its animations
-		if ((0 == part->iVisible) || (part->fSquareMinDist > 0.f))
+		// the level of detail drawn at the distance (the nearest for most models), as it stands without its animations
+		if ((0 == part->iVisible) || (part->fSquareMinDist > SquareDistance) || ((SquareDistance > 0.f) && (part->fSquareMaxDist <= SquareDistance)))
 			continue;
 		auto transform{Transform};
 		if ((part->iFlags & 0xC000) && (part->fMatrix != nullptr))
@@ -848,7 +851,7 @@ void sky_occlusion::gather_submodel(TSubModel *Submodel, std::uint32_t const Alp
 			}
 		}
 		if (part->Child != nullptr)
-			gather_submodel(part->Child, Alpha, transform, Corner, Far, Triangles);
+			gather_submodel(part->Child, Alpha, transform, Corner, Far, Triangles, SquareDistance);
 	}
 }
 
