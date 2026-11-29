@@ -6,8 +6,8 @@
 //
 // the first instances of a tile or a place are butterflies, in clusters of a few of the same kind: each cluster has its place
 // (in a tile over the grass painted there, the denser it is the likelier), each butterfly flies about a place of its own near
-// it in circles of its own, its wings beating (two quads hinged at the body, the pictures of the atlas fx/butterflies: rusalka
-// pawik, latolistek cytrynek, rusalka admiral). the rest are flies, in swarms of a few dancing about a place, more of them over
+// it in circles of its own, its wings beating (two quads hinged at the body, the pictures of the atlas fx/butterflies: thirteen
+// kinds of Poland, from rusalka pawik to czerwonczyk dukacik). the rest are flies, in swarms of a few dancing about a place, more of them over
 // water, a quad turned to the camera each. an instance without a place collapses into a point outside the view
 
 #include "common.glsl"
@@ -41,7 +41,7 @@ layout(location = 2) out vec2 f_coord;
 layout(location = 3) out vec4 f_pos;
 layout(location = 4) out vec4 f_clip_pos;
 layout(location = 5) out vec4 f_clip_future_pos;
-// x: 0 a butterfly, 1 a fly; y: the tile of the atlas (butterflies: its column + 4 x its row)
+// x: 0 a butterfly, 1 a fly; y: the tile of the atlas (butterflies: the kind + 16 x its row)
 layout(location = 18) flat out vec4 f_insect;
 
 const float PI2 = 6.2831853;
@@ -186,16 +186,22 @@ void butterfly(int index, float reach)
 		collapse();
 		return;
 	}
-	// the kind of the cluster: rusalka pawik, latolistek cytrynek (males, lemon yellow, and females, greenish white), rusalka admiral
+	// the kind of the cluster, the common ones the likelier (the columns of the atlas fx/butterflies): 0 rusalka pawik,
+	// 1 / 3 latolistek cytrynek (males, lemon yellow, and females, greenish white), 2 rusalka admiral, 4 paz krolowej, 5 paz
+	// zeglarz, 6 rusalka pokrzywnik, 7 mieniak teczowiec, 8 modraszek arion, 9 rusalka zalobnik, 10 niepylak apollo, 11 rusalka
+	// ceik, 12 czerwonczyk dukacik
 	float pick = random(state);
-	int species = (pick < 0.35) ? 0 : (pick < 0.8) ? 1 : 2;
+	int species = (pick < 0.16) ? 0 : (pick < 0.34) ? 1 : (pick < 0.44) ? 2 : (pick < 0.51) ? 4 : (pick < 0.54) ? 5 : (pick < 0.70) ? 6 :
+	              (pick < 0.74) ? 7 : (pick < 0.79) ? 8 : (pick < 0.83) ? 9 : (pick < 0.84) ? 10 : (pick < 0.92) ? 11 : 12;
 	float spread = mix(1.5, 3.0, random(state));
 	state = hash(state ^ (uint(member) + 1U) * 0x27D4EB2FU);
-	int kind = (species == 0) ? 0 : (species == 2) ? 2 : ((random(state) < 0.6) ? 1 : 3);
+	int kind = (species == 1) ? ((random(state) < 0.6) ? 1 : 3) : species;
 	float around = random(state) * PI2;
 	vec2 centre = middle + spread * sqrt(random(state)) * vec2(cos(around), sin(around));
 	float time = grass_wind.w;
-	float halfspan = mix(0.06, 0.07, random(state)) * ((kind == 2) ? 1.08 : 1.0);
+	// the swallowtails bigger, the blue and the copper smaller
+	float size = (kind == 4 || kind == 5) ? 1.2 : (kind == 7 || kind == 9 || kind == 10) ? 1.1 : (kind == 8 || kind == 12) ? 0.75 : (kind == 2) ? 1.08 : 1.0;
+	float halfspan = mix(0.06, 0.07, random(state)) * size;
 	// the flight about its place: two circles of their own sizes and speeds, the height rising and falling
 	float r1 = mix(0.6, 1.8, random(state));
 	float r2 = mix(0.2, 0.7, random(state));
@@ -235,13 +241,15 @@ void butterfly(int index, float reach)
 	vec3 tocamera = grass_camera.xyz - (body + out_ * (0.5 * halfspan));
 	float upper = (dot(normal, tocamera) >= 0.0) ? 1.0 : 0.0;
 	// the tile: its column the kind, its row the side; the picture's rows counted from its top, the v of the texture from its bottom
-	int row = (upper > 0.5) ? 0 : 1;
-	vec2 origin = vec2(float(kind), float(3 - row)) * 0.25;
-	vec2 coord = origin + vec2(0.5 + side * 0.5 * corner.x, corner.y) * 0.25;
+	// the atlas: 8 x 4 tiles, kind k in column k % 8, its upper side in row 2 * (k / 8) (from the top), its underside below
+	int row = 2 * (kind / 8) + ((upper > 0.5) ? 0 : 1);
+	vec2 tilesize = vec2(0.125, 0.25);
+	vec2 origin = vec2(float(kind % 8), float(3 - row)) * tilesize;
+	vec2 coord = origin + vec2(0.5 + side * 0.5 * corner.x, corner.y) * tilesize;
 	// smaller near the end of the reach, then gone
 	if (distance > reach * 0.85)
 		position = mix(position, body, smoothstep(reach * 0.85, reach, distance));
-	emit(position, (upper > 0.5) ? normal : -normal, coord, vec4(0.0, float(kind + 4 * row), 0.0, 0.0));
+	emit(position, (upper > 0.5) ? normal : -normal, coord, vec4(0.0, float(kind + 16 * row), 0.0, 0.0));
 }
 
 // a fly of a swarm dancing about a place, more of them and lower over water
