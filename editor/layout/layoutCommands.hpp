@@ -127,7 +127,7 @@ struct set_line_profile
 };
 
 // a turnout of the type of the catalogue laid into the line, its start at the chainage: the line cut at its legs, the part between them its
-// main track, its diverging track leaving it to the hand (1 left, -1 right) as it runs from its start, along the line (direction 1) or
+// main track, its diverging track leaving it to the hand (1 right, -1 left) as it runs from its start, along the line (direction 1) or
 // against it (-1); bent as the line under it is. Refused with the reasons where a rule of the turnouts or a BLOCK limit of the norms is broken
 struct insert_turnout
 {

@@ -145,7 +145,13 @@ bool editor_mode::model_profile_apply()
 		state.error = model_shown();
 		return true;
 	}
-	if (command.grades == line->shape.grades)
+	// the same breaks, within what taking the chainages to the route and back changes of them: compared exactly, an Apply with no edit
+	// added a step
+	auto const unchanged{std::ranges::equal(command.grades, line->shape.grades, [](auto const &A, auto const &B) {
+		double constexpr kNear{1e-6};
+		return std::abs(A.chainage - B.chainage) < kNear && std::abs(A.elevation - B.elevation) < kNear && std::abs(A.vertical_radius - B.vertical_radius) < kNear * std::max(1.0, B.vertical_radius);
+	})};
+	if (unchanged)
 	{
 		state.status = STR_C("Nothing changed");
 		return true;
@@ -252,6 +258,14 @@ void editor_mode::model_plan_reload(layout::line_id const Line)
 
 // a handle of the route design dragged on a line of the model: the line as the model lays it and the norms' line, before it's let go
 
+std::string editor_mode::model_plan_key() const
+{
+	std::string key;
+	for (auto const &vertex : m_route.design.vertices)
+		key += format("%.4f %.4f %.4f %.3f %.3f %.3f %.1f;", vertex.position.x, vertex.position.y, vertex.offset, vertex.radius, vertex.transition_in, vertex.transition_out, vertex.cant);
+	return key;
+}
+
 void editor_mode::model_plan_preview()
 {
 	auto &preview{model().preview};
@@ -263,9 +277,7 @@ void editor_mode::model_plan_preview()
 	}
 	// the first and the last vertex of two or more are dragged along the tangents of the ends by their offsets, which their positions
 	// don't follow (model_plan_commands places them so): without the offset the preview stayed as its first frame showed it
-	std::string key;
-	for (auto const &vertex : m_route.design.vertices)
-		key += format("%.4f %.4f %.4f %.3f %.3f %.3f %.1f;", vertex.position.x, vertex.position.y, vertex.offset, vertex.radius, vertex.transition_in, vertex.transition_out, vertex.cant);
+	auto const key{model_plan_key()};
 	if (key == preview.key)
 		return;
 	preview = {};

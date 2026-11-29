@@ -1773,16 +1773,46 @@ editor_mode::selftest_result editor_mode::selftest_model(std::string const &comm
 	}
 	if (what == "modelspacing")
 	{
-		// how far the other line runs from the point of the line at the chainage, within the bounds
-		unsigned line{0}, other{0};
-		double chainage{0.0}, low{0.0}, high{0.0};
+		// how far the other line runs from the point of the line at the chainage, within the bounds: above 0 to the left of the line as it
+		// runs (left_of, as the offset of the parallel tool), below 0 to its right, so a line laid on the other side fails it
+		unsigned line{0};
+		unsigned other{0};
+		double chainage{0.0};
+		double low{0.0};
+		double high{0.0};
 		words >> line >> other >> chainage >> low >> high;
 		auto const *one{model_network().find(static_cast<layout::line_id>(line))};
 		auto const *two{model_network().find(static_cast<layout::line_id>(other))};
 		auto got{std::numeric_limits<double>::quiet_NaN()};
 		if (one != nullptr && two != nullptr && one->solved.valid() && two->solved.valid())
-			layout::chainage_of(two->solved, one->solved.position(std::clamp(chainage, 0.0, one->solved.length)), &got);
+		{
+			auto const at{std::clamp(chainage, 0.0, one->solved.length)};
+			auto const point{one->solved.position(at)};
+			auto const across{two->solved.position(layout::chainage_of(two->solved, point, &got))};
+			if (glm::dot(across - point, layout::left_of(glm::normalize(one->solved.tangent(at)))) < 0.0)
+				got = -got;
+		}
 		expectation(got >= low && got <= high, format("modelspacing %u %u %.1f", line, other, chainage), format("%.4f", got), format("%.4f .. %.4f", low, high));
+		return selftest_result::handled;
+	}
+	if (what == "modelside")
+	{
+		// the side the diverging track of the switch leaves its main track to, as the switch runs from its start: right where the
+		// cross product of the two in the plan is above 0, as a switch record has R (switch_store::classify), left below it
+		std::string name;
+		std::string wanted;
+		words >> name >> wanted;
+		auto const *track{simulation::Paths.find(name)};
+		std::string got{"none"};
+		if (track != nullptr && false == track->m_editorremoved && track->eType == tt_Switch && track->m_paths.size() >= 2)
+		{
+			auto const &main{track->m_paths[0].points};
+			auto const &diverging{track->m_paths[1].points};
+			auto const along{glm::dvec2{main[segment_data::point::end].x - main[segment_data::point::start].x, main[segment_data::point::end].z - main[segment_data::point::start].z}};
+			auto const off{glm::dvec2{diverging[segment_data::point::end].x - main[segment_data::point::start].x, diverging[segment_data::point::end].z - main[segment_data::point::start].z}};
+			got = along.x * off.y - along.y * off.x > 0.0 ? "right" : "left";
+		}
+		expectation(got == wanted, "modelside " + name, got, wanted);
 		return selftest_result::handled;
 	}
 	if (what == "modelnodes")
@@ -1841,7 +1871,10 @@ editor_mode::selftest_result editor_mode::selftest_model(std::string const &comm
 		std::string wanted;
 		words >> wanted;
 		auto const &preview{model().preview};
-		auto const got{preview.key.empty() ? std::string{"none"} : std::string{"shown"}};
+		auto got{preview.key.empty() ? std::string{"none"} : std::string{"shown"}};
+		// current: worked out for the design as it is now, not left as the first frame of the drag showed it
+		if (wanted == "current" && false == preview.key.empty())
+			got = preview.key == model_plan_key() ? "current" : "stale";
 		expectation(got == wanted, "modelpreview " + wanted, got + (preview.key.empty() ? "" : (preview.refused ? " refused: " : ": ") + editor_selftest::one_line(preview.text)), wanted);
 		return selftest_result::handled;
 	}

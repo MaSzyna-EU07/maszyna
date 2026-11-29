@@ -3493,6 +3493,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool model_plan_commands(layout::line_id const Line, std::vector<layout::command> &Commands, std::string &Why) const;
 	// a handle of the route design dragged on a line of the model: tried as it goes, drawn by the line and the mouse
 	void model_plan_preview();
+	std::string model_plan_key() const; // the design of the route as the preview of the model was worked out for it
 	void draw_model_plan_preview() const;
 	bool m_model_delete_confirmed{false}; // the old delete let through, the scenarios looked through
 	selftest_result selftest_dispatch(std::string const &command, std::istringstream &words);

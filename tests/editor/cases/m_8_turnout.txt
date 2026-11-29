@@ -18,6 +18,7 @@ expect steps 2
 expect managed t1 any
 expect switchpanel placed
 expect modelends
+expect modelside t1 right
 undo
 wait 2
 expect modellines 1
@@ -45,6 +46,7 @@ wait 2
 expect modelrefused 0
 expect steps 5
 expect modelends
+expect modelside t1 left
 modeltracks
 # taken out by Del, once the scenarios of the map are looked through (none names it): the line one line again
 modeldel t1
