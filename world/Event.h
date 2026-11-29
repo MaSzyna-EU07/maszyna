@@ -85,6 +85,8 @@ public:
     virtual TCommandType input_command() const;
     virtual double input_value( int Index ) const;
     virtual glm::dvec3 input_location() const;
+    // the memory cell the data comes from, null if the event doesn't read one
+    virtual TMemCell const *input_cell() const;
     void group( scene::group_handle Group );
     scene::group_handle group() const;
 	std::string const &name() const { return m_name; }
@@ -95,6 +97,7 @@ public:
     bool m_ignored { false }; // replacement for tp_ignored
     bool m_passive { false }; // false gdy ma nie być dodawany do kolejki (skanowanie sygnałów)
     int m_inqueue { 0 }; // ile razy dodany do kolejki
+    bool m_lostcalllogged { false }; // a lost call was already logged during the current stay in the queue
     TDynamicObject const *m_activator { nullptr };
     double m_launchtime { 0.0 };
     double m_delay { 0.0 };
@@ -120,9 +123,10 @@ protected:
         std::vector<TTrack *> tracks; // used by conditional_track
         bool has_else { false };
 
-        void deserialize( cParser &Input );
+        // the event name only goes to the log, for the faults found in the condition
+        void deserialize( cParser &Input, std::string_view Eventname );
         void bind( basic_event::node_sequence *Nodes );
-        void init();
+        void init( std::string_view Eventname );
         // verifies whether event meets execution condition(s)
         bool test() const;
         // sends basic content of the class in legacy (text) format to provided stream
@@ -243,6 +247,7 @@ public:
     TCommandType input_command() const override;
     double input_value( int Index ) const override;
     glm::dvec3 input_location() const override;
+    TMemCell const *input_cell() const override;
 
 private:
 // methods

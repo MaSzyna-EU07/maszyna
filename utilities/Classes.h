@@ -9,11 +9,12 @@ http://mozilla.org/MPL/2.0/.
 
 #ifndef ClassesH
 #define ClassesH
+
+#include "interfaces/ITexture.h" // null_handle, for the handles below
 //---------------------------------------------------------------------------
 // Ra: zestaw klas do robienia wskaźników, aby uporządkować nagłówki
 //---------------------------------------------------------------------------
-class opengl_renderer;
-class opengl33_renderer;
+class opengl46_renderer;
 class TTrack; // odcinek trajektorii
 class basic_event;
 class TTrain; // pojazd sterowany
@@ -31,7 +32,7 @@ class TTraction; // drut
 class TTractionPowerSource; // zasilanie drutów
 class TCamera;
 class scenario_time;
-class TMoverParameters;
+namespace physics { class Vehicle; }
 class ui_layer;
 class editor_ui;
 class itemproperties_panel;

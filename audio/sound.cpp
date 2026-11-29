@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
 #include "audio/audiorenderer_extra.h"
+#include "physics/vehicle.h"
 
 // constructors
 sound_source::sound_source( sound_placement const Placement, float const Range ) :
@@ -914,6 +915,18 @@ sound_source::location() const {
         + m_owner->VectorFront() * (double)m_offset.z };
 }
 
+// returns location-based gain factor of the emitter for the current position of the listener
+float
+sound_source::soundproofing_factor() {
+
+    // NOTE: the calculation needs the listener to be assigned to a vehicle or in one of the outside views.
+    // this may not be the case yet when we're called from vehicle update, as the global camera data is refreshed later in the frame
+    if( FreeFlyModeFlag || Global.CabWindowOpen || Global.pCamera.m_owner != nullptr ) {
+        update_soundproofing();
+    }
+    return m_properties.soundproofing;
+}
+
 void
 sound_source::range( float const Range ) {
 
@@ -965,7 +978,7 @@ sound_source::update_soundproofing() {
             listenervehicle ?
                 3 : // external view
                 4 ) : // free roam view
-        listenervehicle->MoverParameters->CabOccupied ) }; // some internal view so we can be sure listener isn't a nullptr
+        listenervehicle->physics->CabOccupied() ) }; // some internal view so we can be sure listener isn't a nullptr
     // location-based gain factor:
     std::uintptr_t soundproofingstamp =
         reinterpret_cast<std::uintptr_t>( listenervehicle )

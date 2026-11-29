@@ -27,10 +27,12 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "model/Model3d.h"
 #include "world/Event.h"
+#include "world/deer.h"
 #include "input/messaging.h"
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "physics/vehicle.h"
 
 #include <algorithm>
 
@@ -196,9 +198,13 @@ bool driver_mode::update()
 
 	double const deltatime = Timer::GetDeltaTime(); // 0.0 gdy pauza
 
+	Timer::subsystem.sim_scripting.start();
 	simulation::State.update_clocks();
 	simulation::State.update_scripting_interface();
+	Timer::subsystem.sim_scripting.stop();
+	Timer::subsystem.sim_environment.start();
 	simulation::Environment.update();
+	Timer::subsystem.sim_environment.stop();
 
 	if (deltatime != 0.0 || false == simulation::is_ready)
 	{
@@ -262,6 +268,7 @@ bool driver_mode::update()
 		Timer::subsystem.sim_dynamics.stop();
 
 		// secondary fixed step simulation time routines
+		Timer::subsystem.sim_secondary.start();
 		while (m_secondaryupdateaccumulator >= m_secondaryupdaterate)
 		{
 
@@ -281,6 +288,7 @@ bool driver_mode::update()
 
 			m_secondaryupdateaccumulator -= m_secondaryupdaterate; // these should be inexpensive enough we have no cap
 		}
+		Timer::subsystem.sim_secondary.stop();
 
 		// variable step simulation time routines
 
@@ -327,13 +335,20 @@ bool driver_mode::update()
 		else
 			TSubModel::iInstance = 0;
 
+		Timer::subsystem.sim_trains.start();
 		if (Global.trainThreads > 0)
 			simulation::Trains.updateAsync(deltatime);
 		else
 			simulation::Trains.update(deltatime);
+		Timer::subsystem.sim_trains.stop();
+		Timer::subsystem.sim_events.start();
 		simulation::Events.update();
 		simulation::Region->update_events();
+		Timer::subsystem.sim_events.stop();
+		Timer::subsystem.sim_lights.start();
 		simulation::Lights.update();
+		Timer::subsystem.sim_lights.stop();
+		simulation::Deer.update(deltatime);
 		{
 			// where the user looks from, for the black box
 			auto const &camera{DebugCameraFlag ? DebugCamera : Camera};
@@ -355,12 +370,15 @@ bool driver_mode::update()
 	// render time routines follow:
 
 	auto const deltarealtime = Timer::GetDeltaRenderTime(); // nie uwzględnia pauzowania ani mnożenia czasu
+	Timer::subsystem.sim_commands.start();
 	simulation::State.process_commands();
+	Timer::subsystem.sim_commands.stop();
 
 	// fixed step render time routines
 
 	fTime50Hz += deltarealtime; // w pauzie też trzeba zliczać czas, bo przy dużym FPS będzie problem z odczytem ramek
 	bool runonce{false};
+	Timer::subsystem.sim_ui.start();
 	while (fTime50Hz >= 1.0 / 50.0)
 	{
 #ifdef _WIN32
@@ -451,22 +469,36 @@ bool driver_mode::update()
 
 		fTime50Hz -= 1.0 / 50.0;
 	}
+	Timer::subsystem.sim_ui.stop();
 
 	// variable step render time routines
 
+	Timer::subsystem.sim_camera.start();
 	update_camera(deltarealtime);
+	Timer::subsystem.sim_camera.stop();
 
+	Timer::subsystem.sim_precipitation.start();
 	simulation::Environment.update_precipitation(); // has to be launched after camera step to work properly
+	Timer::subsystem.sim_precipitation.stop();
 
 	Timer::subsystem.sim_total.stop();
+	// the parts of the vehicle update made in the frame, none when paused
+	Timer::subsystem.commit_frame();
+	Timer::subsystem.switching.update();
 
+	Timer::subsystem.loop_audio.start();
 	simulation::Region->update_sounds();
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
+	Timer::subsystem.loop_audio.stop();
 
 	// NOTE: particle system runs on simulation time, but needs actual camera position to determine how to update each particle source
+	Timer::subsystem.loop_particles.start();
 	simulation::Particles.update();
+	Timer::subsystem.loop_particles.stop();
 
+	Timer::subsystem.loop_renderer_update.start();
 	GfxRenderer->Update(deltarealtime);
+	Timer::subsystem.loop_renderer_update.stop();
 
 	simulation::is_ready = simulation::is_ready || (simulation::Train != nullptr && simulation::Train->is_cab_initialized) || Global.local_start_vehicle == "ghostview";
 
@@ -652,7 +684,7 @@ void driver_mode::update_camera(double const Deltatime)
 				if (controlled && glm::length2(controlled->GetPosition() - Camera.Pos) < sq(1500)) // length2 is better than length for comparing because it does not require sqrt function
 				{
 					// gdy bliżej niż 1.5km
-					Camera.LookAt = controlled->GetPosition() + 0.4 * controlled->VectorUp() * controlled->MoverParameters->Dim.H;
+					Camera.LookAt = controlled->GetPosition() + 0.4 * controlled->VectorUp() * controlled->physics->Dim.H;
 				}
 				else
 				{
@@ -672,7 +704,7 @@ void driver_mode::update_camera(double const Deltatime)
 					if (d)
 						pDynamicNearest = d; // zmiana na nowy, jeśli coś znaleziony niepusty
 					if (pDynamicNearest)
-						Camera.LookAt = pDynamicNearest->GetPosition() + 0.4 * pDynamicNearest->VectorUp() * pDynamicNearest->MoverParameters->Dim.H;
+						Camera.LookAt = pDynamicNearest->GetPosition() + 0.4 * pDynamicNearest->VectorUp() * pDynamicNearest->physics->Dim.H;
 				}
 				Camera.RaLook(); // jednorazowe przestawienie kamery
 			}
@@ -757,7 +789,7 @@ void driver_mode::update_camera(double const Deltatime)
 	{
 		// jeśli jazda w kabinie, przeliczyć trzeba parametry kamery
 		/*
-		        auto tempangle = controlled->VectorFront() * ( controlled->MoverParameters->CabOccupied == -1 ? -1 : 1 );
+		        auto tempangle = controlled->VectorFront() * ( controlled->physics->CabOccupied() == -1 ? -1 : 1 );
 		        double modelrotate = atan2( -tempangle.x, tempangle.z );
 		*/
 		if (false == FreeFlyModeFlag && true == Global.ctrlState && (m_input.keyboard.key(GLFW_KEY_LEFT) != GLFW_RELEASE || m_input.keyboard.key(GLFW_KEY_RIGHT) != GLFW_RELEASE))
@@ -769,7 +801,7 @@ void driver_mode::update_camera(double const Deltatime)
 			// Camera.Yaw powinno być wyzerowane, aby po powrocie patrzeć do przodu
 			Camera.Pos = controlled->GetPosition() + simulation::Train->MirrorPosition(lr); // pozycja lusterka // NOSONAR
 			Camera.Angle.y = 0; // odchylenie na bok od Camera.LookAt
-			if (simulation::Train->Occupied()->CabOccupied == 0)
+			if (simulation::Train->Occupied()->CabOccupied() == 0)
 			{
 				// gdy w korytarzu
 				Camera.LookAt = Camera.Pos - simulation::Train->GetDirection();
@@ -777,12 +809,12 @@ void driver_mode::update_camera(double const Deltatime)
 			else if (Global.shiftState)
 			{
 				// patrzenie w bok przez szybę
-				Camera.LookAt = Camera.Pos - (lr ? -1.0 : 1.0) * controlled->VectorLeft() * (double)simulation::Train->Occupied()->CabOccupied;
+				Camera.LookAt = Camera.Pos - (lr ? -1.0 : 1.0) * controlled->VectorLeft() * (double)simulation::Train->Occupied()->CabOccupied();
 			}
 			else
 			{ // patrzenie w kierunku osi pojazdu, z uwzględnieniem kabiny - jakby z lusterka,
 				// ale bez odbicia
-				Camera.LookAt = Camera.Pos - simulation::Train->GetDirection() * (double)simulation::Train->Occupied()->CabOccupied; //-1 albo 1
+				Camera.LookAt = Camera.Pos - simulation::Train->GetDirection() * (double)simulation::Train->Occupied()->CabOccupied(); //-1 albo 1
 			}
 			auto const *dynamic{simulation::Train->Dynamic()};
 			auto const shakeangles{dynamic->shake_angles(dynamic->shake_between(shake_fraction()))};
@@ -837,7 +869,7 @@ void driver_mode::update_camera(double const Deltatime)
 			                Controlled->ABuSetModelShake( temp );
 			            // ABu: koniec rzucania
 			*/
-			if (simulation::Train->Occupied()->CabOccupied == 0)
+			if (simulation::Train->Occupied()->CabOccupied() == 0)
 			{
 				// gdy w korytarzu
 				Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0;
@@ -845,7 +877,7 @@ void driver_mode::update_camera(double const Deltatime)
 			else
 			{
 				// patrzenie w kierunku osi pojazdu, z uwzględnieniem kabiny
-				Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)simulation::Train->Occupied()->CabOccupied; //-1 albo 1
+				Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)simulation::Train->Occupied()->CabOccupied(); //-1 albo 1
 			}
 			Camera.vUp = simulation::Train->GetUp();
 		}
@@ -1162,7 +1194,7 @@ void driver_mode::DistantView(bool const Near)
 		return;
 	}
 
-	auto const cab = vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied;
+	auto const cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
 	auto const left = vehicle->VectorLeft() * (double)cab;
 
 	if (true == Near)
@@ -1173,7 +1205,7 @@ void driver_mode::DistantView(bool const Near)
 	else
 	{
 
-		Camera.Pos = vehicle->GetPosition() + vehicle->VectorFront() * (double)vehicle->MoverParameters->CabOccupied * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z);
+		Camera.Pos = vehicle->GetPosition() + vehicle->VectorFront() * (double)vehicle->physics->CabOccupied() * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z);
 	}
 
 	Camera.m_owner = nullptr;
@@ -1212,7 +1244,7 @@ void driver_mode::ExternalView()
 	case view::consistfront:
 	{
 		// bind camera with the vehicle
-		auto *owner{vehicle->Mechanik->Vehicle(end::front)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
 
 		Camera.m_owner = owner;
 
@@ -1226,12 +1258,12 @@ void driver_mode::ExternalView()
 		else
 		{
 			// default view setup
-			auto const offsetflip{(vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied) *
-			                      (vehicle->MoverParameters->DirActive == 0 ? 1 : vehicle->MoverParameters->DirActive)};
+			auto const offsetflip{(vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied()) *
+			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive)};
 
-			Camera.m_owneroffset = {1.5 * owner->MoverParameters->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->MoverParameters->Dim.H), -0.4 * owner->MoverParameters->Dim.L * offsetflip};
+			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), -0.4 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->MoverParameters->DirActive < 0 ? 180.0 : 0.0);
+			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		}
 		auto const shakeangles{owner->shake_angles()};
 		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
@@ -1242,7 +1274,7 @@ void driver_mode::ExternalView()
 	case view::consistrear:
 	{
 		// bind camera with the vehicle
-		auto *owner{vehicle->Mechanik->Vehicle(end::rear)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::rear)};
 
 		Camera.m_owner = owner;
 
@@ -1256,12 +1288,12 @@ void driver_mode::ExternalView()
 		else
 		{
 			// default view setup
-			auto const offsetflip{(vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied) *
-			                      (vehicle->MoverParameters->DirActive == 0 ? 1 : vehicle->MoverParameters->DirActive) * -1};
+			auto const offsetflip{(vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied()) *
+			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive) * -1};
 
-			Camera.m_owneroffset = {1.5 * owner->MoverParameters->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->MoverParameters->Dim.H), 0.2 * owner->MoverParameters->Dim.L * offsetflip};
+			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), 0.2 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->MoverParameters->DirActive < 0 ? 0.0 : 180.0);
+			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 0.0 : 180.0);
 		}
 		auto const shakeangles{owner->shake_angles()};
 		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
@@ -1270,7 +1302,7 @@ void driver_mode::ExternalView()
 	}
 	case view::bogie:
 	{
-		auto *owner{vehicle->Mechanik->Vehicle(end::front)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
 
 		Camera.m_owner = owner;
 
@@ -1284,12 +1316,12 @@ void driver_mode::ExternalView()
 		else
 		{
 			// default view setup
-			auto const offsetflip{(vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied) *
-			                      (vehicle->MoverParameters->DirActive == 0 ? 1 : vehicle->MoverParameters->DirActive)};
+			auto const offsetflip{(vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied()) *
+			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive)};
 
-			Camera.m_owneroffset = {-0.65 * owner->MoverParameters->Dim.W * offsetflip, 0.90, 0.15 * owner->MoverParameters->Dim.L * offsetflip};
+			Camera.m_owneroffset = {-0.65 * owner->physics->Dim.W * offsetflip, 0.90, 0.15 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->MoverParameters->DirActive < 0 ? 180.0 : 0.0);
+			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		}
 		auto const shakeangles{owner->shake_angles()};
 		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
@@ -1352,14 +1384,14 @@ void driver_mode::CabView()
 	Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
 	Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
 
-	if (train->Occupied()->CabOccupied == 0)
+	if (train->Occupied()->CabOccupied() == 0)
 	{
 		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0;
 	}
 	else
 	{
 		// patrz w strone wlasciwej kabiny
-		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)Camera.m_owner->MoverParameters->CabOccupied;
+		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)Camera.m_owner->physics->CabOccupied();
 	}
 	train->pMechOffset = Camera.m_owneroffset;
 }
