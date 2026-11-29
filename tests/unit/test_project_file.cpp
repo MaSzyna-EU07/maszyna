@@ -145,6 +145,13 @@ TEST_CASE("project file: the golden file read and written back comes out the sam
 	CHECK(project.anchors.empty());
 	REQUIRE(project.legacy.size() == 3);
 	CHECK(project.legacy[1].why == "a compound curve");
+	// the reason as it was written, its blanks kept, read and written back the same
+	auto spaced{golden};
+	spaced.replace(spaced.find("why a compound curve"), 20, "why a  compound   curve");
+	auto const reason{project::read(spaced)};
+	REQUIRE_MESSAGE(reason.project.has_value(), notes_of(reason));
+	CHECK(reason.project->legacy[1].why == "a  compound   curve");
+	CHECK(project::write(*reason.project) == spaced);
 	CHECK(project.legacy[1].lines == std::vector<std::string>{"alignment 1.0000 2.0000 3.0000 4.0000 5.0000 6.0000", "", "end"});
 	CHECK(project.legacy[2].mark == 'r');
 	// the line ends of windows read the same
@@ -224,6 +231,13 @@ TEST_CASE("project file: the section kept for the anchors is written back as it 
 	REQUIRE_MESSAGE(read.project.has_value(), notes_of(read));
 	CHECK(read.project->anchors == std::vector<std::string>{"anchor 1 line 1 chainage 120.5 offset -3.2"});
 	CHECK(project::write(*read.project) == text);
+	// its blank lines and its comments kept too, as the rest of the section
+	auto commented{text};
+	commented.replace(commented.find("anchors\n"), 8, "anchors\n\n# by hand\n   \n");
+	auto const kept{project::read(commented)};
+	REQUIRE_MESSAGE(kept.project.has_value(), notes_of(kept));
+	CHECK(kept.project->anchors == std::vector<std::string>{"", "# by hand", "   ", "anchor 1 line 1 chainage 120.5 offset -3.2"});
+	CHECK(project::write(*kept.project) == commented);
 	// a record the turnouts haven't
 	auto turnouts{text};
 	turnouts.replace(turnouts.find("turnouts\nend\n"), 13, "turnouts\nturnout 1 type Rz%2060E1-500-1:12 at 0 0 0\nend\n");
