@@ -139,6 +139,11 @@ TEST_CASE("clip: the clips go through the file and its checks") {
 	CHECK(read.clip_tracks.size() == 1);
 	CHECK(read.key_times.size() == 3);
 	CHECK(read.key_rotations.size() == 3);
+	// as the game reads it: without the sections it doesn't know, which the clips aren't
+	eu07m::model game;
+	REQUIRE(eu07m::read(eu07m::write(model, {true, 9}), game, {false, false}).ok);
+	CHECK(game.clips.size() == 1);
+	CHECK(game.key_rotations.size() == 3);
 
 	auto broken{model};
 	broken.clip_tracks[0].interpolation = eu07m::track_interpolation::cubic;
