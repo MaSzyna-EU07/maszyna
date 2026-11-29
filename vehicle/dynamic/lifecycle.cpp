@@ -344,19 +344,19 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             if ( contains( ActPar, 'E' ) ) // oprozniony
             {
                 physics->Hamulec->ForceEmptiness();
-                physics->Pipe->CreatePress(0);
-                physics->Pipe2->CreatePress(0);
+                physics->brakePipe.reservoir->CreatePress(0);
+                physics->mainPipe.reservoir->CreatePress(0);
             }
             if ( contains( ActPar, 'Q' ) ) // oprozniony
             {
                 physics->Hamulec->ForceEmptiness();
-                physics->Pipe->CreatePress(0.0);
-                physics->PipePress = 0.0;
-                physics->Pipe2->CreatePress(0.0);
-                physics->ScndPipePress = 0.0;
+                physics->brakePipe.reservoir->CreatePress(0.0);
+                physics->brakePipe.pressure = 0.0;
+                physics->mainPipe.reservoir->CreatePress(0.0);
+                physics->mainPipe.pressure = 0.0;
                 physics->PantVolume = 0.1;
                 physics->PantPress = 0.0;
-                physics->CompressedVolume = 0.0;
+                physics->air.compressedVolume = 0.0;
             }
 
             if ( contains( ActPar, '1' ) ) // wylaczanie 10%

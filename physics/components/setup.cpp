@@ -49,9 +49,9 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	Sand = SandCapacity;
 
 	// NOTE: for diesel-powered vehicles we automatically convert legacy "main" power source to more accurate "engine"
-	if (CompressorPower == 0 && (EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric))
+	if (air.compressor.supply == CompressorSupply::mainCircuit && (EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric))
 	{
-		CompressorPower = 3;
+		air.compressor.supply = CompressorSupply::engine;
 	}
 
 	// for these engine types secondary controller positions index MotorParam table
@@ -96,8 +96,8 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	// set default wiper switch position
 	wiperSwitchPos = WiperDefaultPos;
 
-	if (CompressorListPosNo > 0)
-		CompressorListPos = CompressorListDefPos;
+	if (air.compressor.listPositions > 0)
+		air.compressor.listPosition = air.compressor.listDefaultPosition;
 
 	// the genset of a dual-mode vehicle is a second source of the traction circuit of an induction motor vehicle
 	if (Genset.fitted() && (EngineType != TEngineType::ElectricInductionMotor || EnginePowerSource.SourceType != TPowerSource::CurrentCollector))
@@ -134,14 +134,14 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	if (BrakeLocHandle == TBrakeHandle::Knorr)
 		LocalBrakePosA = 0.5;
 
-	Pipe->CreatePress(PipePress);
-	Pipe2->CreatePress(ScndPipePress);
-	Pipe->Act();
-	Pipe2->Act();
+	brakePipe.reservoir->CreatePress(brakePipe.pressure);
+	mainPipe.reservoir->CreatePress(mainPipe.pressure);
+	brakePipe.reservoir->Act();
+	mainPipe.reservoir->Act();
 
-	EqvtPipePress = PipePress;
+	EqvtPipePress = brakePipe.pressure;
 
-	Handle->Init(PipePress);
+	Handle->Init(brakePipe.pressure);
 
 	ComputeConstans();
 
@@ -188,7 +188,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		BrakeDelay[b] = BrakeDelay[b] * (2.5 + Random(0.0, 0.2)) / 3.0;
 	}
 
-	Hamulec->Init(PipePress, HighPipePress, LowPipePress, BrakePress, BrakeDelayFlag);
+	Hamulec->Init(brakePipe.pressure, HighPipePress, LowPipePress, BrakePress, BrakeDelayFlag);
 	/*
 	    ScndPipePress = Compressor;
 	*/
@@ -392,10 +392,10 @@ void physics::Vehicle::CreateBrakePipes()
 		Spg = 0.507;
 	// WriteLog("SPG = " + FloatToStr(Spg));
 
-	Pipe = std::make_shared<TReservoir>();
-	Pipe2 = std::make_shared<TReservoir>(); // zabezpieczenie, bo sie PG wywala... :(
-	Pipe->CreateCap((std::max(Dim.L, 14.0) + 0.5) * Spg * 1); // dlugosc x przekroj x odejscia i takie tam
-	Pipe2->CreateCap((std::max(Dim.L, 14.0) + 0.5) * Spg * 1);
+	brakePipe.reservoir = std::make_shared<TReservoir>();
+	mainPipe.reservoir = std::make_shared<TReservoir>(); // zabezpieczenie, bo sie PG wywala... :(
+	brakePipe.reservoir->CreateCap((std::max(Dim.L, 14.0) + 0.5) * Spg * 1); // dlugosc x przekroj x odejscia i takie tam
+	mainPipe.reservoir->CreateCap((std::max(Dim.L, 14.0) + 0.5) * Spg * 1);
 	if (!brakes.spring.cylinder)
 	{
 		brakes.spring.cylinder = std::make_shared<TReservoir>();
@@ -406,9 +406,9 @@ void physics::Vehicle::CreateBrakePipes()
 // the pressure of the main pipe at the start: the main reservoir's, or HosePressure fed through a main hose, or none
 double physics::Vehicle::InitialScndPipePress(double const HosePressure) const
 {
-	if (VeselVolume > 0.0)
+	if (air.mainReservoirVolume > 0.0)
 	{
-		return CompressedVolume / VeselVolume;
+		return air.compressedVolume / air.mainReservoirVolume;
 	}
 	if (Couplers[VehicleEnd::front].AllowedFlag.HasAny(Coupling::mainHose) || Couplers[VehicleEnd::rear].AllowedFlag.HasAny(Coupling::mainHose))
 	{
@@ -421,9 +421,9 @@ double physics::Vehicle::InitialScndPipePress(double const HosePressure) const
 void physics::Vehicle::SetReadyToDepart()
 {
 	WriteLog("Ready to depart");
-	CompressedVolume = VeselVolume * MinCompressor * 9.8 / 10.0;
-	ScndPipePress = InitialScndPipePress(5.0);
-	PipePress = CntrlPipePress;
+	air.compressedVolume = air.mainReservoirVolume * air.compressor.minPressure * 9.8 / 10.0;
+	mainPipe.pressure = InitialScndPipePress(5.0);
+	brakePipe.pressure = CntrlPipePress;
 	BrakePress = 0.0;
 	LocalBrakePosA = 0.0;
 	if (CabActive == 0)
@@ -449,12 +449,12 @@ void physics::Vehicle::SetBraked()
 {
 	WriteLog("Braked");
 	Volume = BrakeVVolume * MaxBrakePress[3];
-	CompressedVolume = VeselVolume * MinCompressor * 0.55;
+	air.compressedVolume = air.mainReservoirVolume * air.compressor.minPressure * 0.55;
 	/*
 	        ScndPipePress = 5.1;
 	*/
-	ScndPipePress = InitialScndPipePress(5.1);
-	PipePress = LowPipePress;
+	mainPipe.pressure = InitialScndPipePress(5.1);
+	brakePipe.pressure = LowPipePress;
 	PipeBrakePress = MaxBrakePress[3] * 0.5;
 	BrakePress = MaxBrakePress[3] * 0.5;
 	LocalBrakePosA = 0.0;

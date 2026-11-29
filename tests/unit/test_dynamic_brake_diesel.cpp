@@ -227,7 +227,7 @@ TEST_CASE("diesel-electric dynamic brake: blended with the locomotive's air brak
 		scenario.wait(6.0);
 		REQUIRE(locomotive.Vel > 15.0);
 		CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(1.0));
-		CHECK(locomotive.PipePress < 4.6);
+		CHECK(locomotive.brakePipe.pressure < 4.6);
 		CHECK((locomotive.BrakePress < 0.2) == blending);
 		scenario.check();
 	}

@@ -74,7 +74,7 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 			draw_infobutton(STR_C("main."));
 		if (physics.ConverterFlag)
 			draw_infobutton(STR_C("conv."));
-		if (physics.CompressorFlag)
+		if (physics.air.compressor.running)
 			draw_infobutton(STR_C("comp."));
 
 		if (physics.WarningSignal)
@@ -154,8 +154,8 @@ void ui::vehicleparams_panel::render_contents()
 	              (true == physics.WaterHeater.is_damaged ? '!' : (physics.WaterHeater.is_active ? 'H' : (false == physics.WaterHeater.breaker ? '-' : (physics.WaterHeater.is_enabled ? 'h' : '.')))),
 	              (physics.FuelPump.is_active ? 'F' : (physics.FuelPump.is_enabled ? 'f' : '.')), (physics.OilPump.is_active ? 'O' : (physics.OilPump.is_enabled ? 'o' : '.')),
 	              (false == physics.ConverterAllowLocal ? '-' : (physics.ConverterAllow ? (physics.ConverterFlag ? 'X' : 'x') : '.')), (physics.ConvOvldFlag ? '!' : '.'),
-	              (physics.CompressorFlag ? 'C' : (false == physics.CompressorAllowLocal ? '-' : ((physics.CompressorAllow || physics.CompressorStart == start_t::automatic) ? 'c' : '.'))),
-	              (physics.CompressorGovernorLock ? '!' : '.'), "", std::string(isdieselenginepowered ? STR(" oil pressure: ") + to_string(physics.OilPump.pressure, 2) : "").c_str(),
+	              (physics.air.compressor.running ? 'C' : (false == physics.air.compressor.allowLocal ? '-' : ((physics.air.compressor.allow || physics.air.compressor.start == start_t::automatic) ? 'c' : '.'))),
+	              (physics.air.compressor.governorLock ? '!' : '.'), "", std::string(isdieselenginepowered ? STR(" oil pressure: ") + to_string(physics.OilPump.pressure, 2) : "").c_str(),
 	              // power transfers
 	              physics.Couplers[VehicleEnd::front].power_high.voltage, physics.Couplers[VehicleEnd::front].power_high.current, std::string(physics.Couplers[VehicleEnd::front].power_high.is_local ? "" : "-").c_str(),
 	              std::string(vehicle.DirectionGet() ? ":<<:" : ":>>:").c_str(), std::string(physics.Couplers[VehicleEnd::rear].power_high.is_local ? "" : "-").c_str(),
@@ -205,9 +205,9 @@ void ui::vehicleparams_panel::render_contents()
 	              // cylinders
 	              physics.BrakePress, physics.LocBrakePress, physics.Hamulec->GetBrakeStatus(),
 	              // pipes
-	              physics.PipePress, physics.BrakeCtrlPos2, physics.ScndPipePress, physics.CntrlPipePress,
+	              physics.brakePipe.pressure, physics.BrakeCtrlPos2, physics.mainPipe.pressure, physics.CntrlPipePress,
 	              // tanks
-	              physics.Hamulec->GetBRP(), physics.Compressor, physics.Hamulec->GetCRP());
+	              physics.Hamulec->GetBRP(), physics.air.mainReservoirPressure, physics.Hamulec->GetCRP());
 
 	ImGui::TextUnformatted(buffer.data());
 

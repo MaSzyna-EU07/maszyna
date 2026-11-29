@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/dieselengine.h"
 #include "physics/components/inductionmotor.h"
 #include "physics/components/braking.h"
+#include "physics/components/airsupply.h"
 
 class TractionDrive;
 
@@ -889,8 +890,9 @@ class Vehicle
 	std::shared_ptr<TBrake> Hamulec;
 	std::shared_ptr<TDriverHandle> Handle;
 	std::shared_ptr<TDriverHandle> LocHandle;
-	std::shared_ptr<TReservoir> Pipe;
-	std::shared_ptr<TReservoir> Pipe2;
+	TrainPipe brakePipe; // the brake pipe along the train
+	TrainPipe mainPipe; // the main reservoir pipe along the train
+	AirSupply air; // the compressor and the main reservoir (physics/components/airsupply.h)
 	Braking brakes; // the blending, the holding brake, the spring brake (physics/components/braking.h)
 
 	TLocalBrake LocalBrake = TLocalBrake::NoBrake; /*rodzaj hamulca indywidualnego*/
@@ -923,7 +925,6 @@ class Vehicle
 	double CntrlPipePress = 0.0; // ciśnienie z zbiorniku sterującym
 	double BrakeVolume = 0.0;
 	double BrakeVVolume = 0.0;
-	double VeselVolume = 0.0;
 	/*pojemnosc powietrza w ukladzie hamulcowym, w ukladzie glownej sprezarki [m^3] */
 	int BrakeCylNo = 0; /*ilosc cylindrow ham.*/
 	double BrakeCylRadius = 0.0;
@@ -939,15 +940,6 @@ class Vehicle
 	int BrakeValveSize = 0;
 	std::string BrakeValveParams;
 	double Spg = 0.0;
-	double MinCompressor = 0.0;
-	double MaxCompressor = 0.0;
-	double MinCompressor_cabA = 0.0;
-	double MaxCompressor_cabA = 0.0;
-	double MinCompressor_cabB = 0.0;
-	double MaxCompressor_cabB = 0.0;
-	bool CabDependentCompressor = false;
-	double CompressorSpeed = 0.0;
-	int CompressorList[4][9]; // pozycje świateł, przód - tył, 1 .. 16
 	double EmergencyValveOn = 0.0;
 	double EmergencyValveOff = 0.0;
 	bool EmergencyValveOpen = false;
@@ -956,12 +948,8 @@ class Vehicle
 	double LockPipeOff = -1.0;
 	double HandleUnlock = -3.0;
 	bool EmergencyCutsOffHandle = false;
-	int CompressorListPosNo = 0;
-	int CompressorListDefPos = 1;
-	bool CompressorListWrap = false;
 	/*cisnienie wlaczania, zalaczania sprezarki, wydajnosc sprezarki*/
 	TBrakeDelayTable BrakeDelay; /*opoznienie hamowania/odhamowania t/o*/
-	double AirLeakRate{0.01}; // base rate of air leak from brake system components ( 0.001 = 1 l/sec )
 	int BrakeCtrlPosNo = 0; /*ilosc pozycji hamulca*/
 	/*nastawniki:*/
 	int MainCtrlPosNo = 0; /*ilosc pozycji nastawnika*/
@@ -1088,7 +1076,6 @@ class Vehicle
 	double RVentSpeed{0.5}; // rozpedzanie sie wentylatora obr/s^2}
 	double RVentMinI{50.0}; // przy jakim pradzie sie wylaczaja}
 	bool RVentForceOn{false}; // forced activation switch
-	int CompressorPower = 1; // 0: main circuit, 1: z przetwornicy, reczne, 2: w przetwornicy, stale, 3: diesel engine, 4: converter of unit in front, 5: converter of unit behind
 	int SmallCompressorPower = 0; /*Winger ZROBIC*/
 	bool Trafo = false; /*pojazd wyposażony w transformator*/
 
@@ -1232,28 +1219,14 @@ class Vehicle
 	double dpLocalValve = 0.0;
 	double EmergencyValveFlow = 0.0; // air flow through alerter valve during last simulation step
 	/*! przyrosty cisnienia w kroku czasowym*/
-	double ScndPipePress = 0.0; /*cisnienie w przewodzie zasilajacym*/
-	bool ScndPipeCouplersPending{false}; // the main reservoir pipe stepped, its air exchange through the hoses is yet to come (UpdatePipeCouplers())
 	double BrakePress = 0.0; /*!o cisnienie w cylindrach hamulcowych*/
 	double BrakePressRate = 0.0; // how fast BrakePress changes, averaged over about a second [bar/s], see accelerating()
 	double LocBrakePress = 0.0; /*!o cisnienie w cylindrach hamulcowych z pomocniczego*/
 	double PipeBrakePress = 0.0; /*!o cisnienie w cylindrach hamulcowych z przewodu*/
-	double PipePress = 0.0; /*!o cisnienie w przewodzie glownym*/
-	bool PipeCouplersPending{false}; // the brake pipe stepped, its air exchange through the hoses is yet to come (UpdatePipeCouplers())
 	double EqvtPipePress = 0.0; /*!o cisnienie w przewodzie glownym skladu*/
 	double Volume = 0.0; /*objetosc spr. powietrza w zbiorniku hamulca*/
-	double CompressedVolume = 0.0; /*objetosc spr. powietrza w ukl. zasilania*/
 	double PantVolume = 0.48; /*objetosc spr. powietrza w ukl. pantografu*/ // aby podniesione pantografy opadły w krótkim czasie przy wyłączonej sprężarce
-	double Compressor = 0.0; /*! cisnienie w ukladzie zasilajacym*/
-	bool CompressorFlag = false; /*!o czy wlaczona sprezarka*/
 	bool PantCompFlag = false; /*!o czy wlaczona sprezarka pantografow*/
-	bool CompressorAllow = false; /*! zezwolenie na uruchomienie sprezarki  NBMX*/
-	bool CompressorAllowLocal{true}; // local device state override (most units don't have this fitted so it's set to true not to intefere)
-	bool CompressorGovernorLock{false}; // indicates whether compressor pressure switch was activated due to reaching cut-out pressure
-	double CompressorStartDelay{0.0}; // time [s] the compressor waits after getting its power before it can start, after the engine starts say
-	double CompressorPowerTime{0.0}; // time [s] since the compressor got its power
-	bool CompressorTankValve{false}; // indicates excessive pressure is vented from compressor tank directly and instantly
-	start_t CompressorStart{start_t::manual}; // whether the compressor is started manually, or another way
 	start_t PantographCompressorStart{start_t::manual};
 	basic_valve PantsValve;
 	ByEnd<basic_pantograph> Pantographs;
@@ -1359,7 +1332,6 @@ class Vehicle
 	int MainCtrlPos = 0; /*polozenie glownego nastawnika*/
 	int ScndCtrlPos = 0; /*polozenie dodatkowego nastawnika*/
 	int LightsPos = 0; /*polozenie przelacznika wielopozycyjnego swiatel*/
-	int CompressorListPos = 0; /*polozenie przelacznika wielopozycyjnego sprezarek*/
 	int DirActive = 0; // czy lok. jest wlaczona i w ktorym kierunku: względem wybranej kabiny: -1 - do tylu, +1 - do przodu, 0 - wylaczona
 	int DirAbsolute = 0; // zadany kierunek jazdy względem sprzęgów (1=w strone 0,-1=w stronę 1)
 	int MainCtrlMaxDirChangePos{0}; // can't change reverser state with master controller set above this position
@@ -1927,7 +1899,7 @@ class Vehicle
 	// (EmergencyBrakeMainOffPressure) while the master controller is on a power position
 	bool EmergencyBrakeHoldsMainOff() const
 	{
-		return EmergencyBrakeMainOffPressure > 0.0 && PipePress < EmergencyBrakeMainOffPressure && false == IsMainCtrlNoPowerPos();
+		return EmergencyBrakeMainOffPressure > 0.0 && brakePipe.pressure < EmergencyBrakeMainOffPressure && false == IsMainCtrlNoPowerPos();
 	}
 	// whether the lamp of the open line contactors is lit. on the electric locomotives it tells the start can be made, so
 	// it goes out with the start cut off; on the diesel-electric ones (the SU45 and SU46 family) it just tells the
@@ -1949,7 +1921,7 @@ class Vehicle
 	// whether the pneumatic louvres of the motor fans are still closed, the main reservoir short of the pressure that opens them
 	bool LouvresClosed() const
 	{
-		return Compressor < LouvresOpenPressure;
+		return air.mainReservoirPressure < LouvresOpenPressure;
 	}
 	// whether the devices the line contactors are interlocked with (LineContactorsInterlock) let them close
 	bool LineContactorsInterlockReleased() const;

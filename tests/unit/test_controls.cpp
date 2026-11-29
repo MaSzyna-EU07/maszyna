@@ -301,16 +301,16 @@ TEST_CASE("controls: emergency stops by the alarm chain and the radio-stop") {
 	scenario.wait(40.0);
 	// the pipe emptied, the whole train braked to a stop
 	CHECK(stopped(scenario));
-	CHECK(cab.PipePress < 0.5);
+	CHECK(cab.brakePipe.pressure < 0.5);
 	CHECK(scenario.vehicle(2).BrakePress > 1.0);
 	scenario.act("alarm chain reset");
 	scenario.vehicle(1).AlarmChainSwitch(false);
 	scenario.wait(10.0);
 	// the FV4a handle stays cut off the emptied pipe of an LSt locomotive (lock_old in UpdatePipePressure)
 	// until the releaser is held
-	CHECK(cab.PipePress < 0.5);
+	CHECK(cab.brakePipe.pressure < 0.5);
 	recharge(scenario);
-	CHECK(cab.PipePress > 4.5);
+	CHECK(cab.brakePipe.pressure > 4.5);
 	scenario.get_going();
 	notch_up(scenario, 20, 1.0);
 	scenario.wait(20.0);
@@ -320,12 +320,12 @@ TEST_CASE("controls: emergency stops by the alarm chain and the radio-stop") {
 	cab.RadiostopSwitch(true);
 	scenario.wait(40.0);
 	CHECK(stopped(scenario));
-	CHECK(cab.PipePress < 0.5);
+	CHECK(cab.brakePipe.pressure < 0.5);
 	scenario.act("radio-stop reset");
 	cab.RadiostopSwitch(false);
 	scenario.wait(10.0);
 	recharge(scenario);
-	CHECK(cab.PipePress > 4.5);
+	CHECK(cab.brakePipe.pressure > 4.5);
 	scenario.check();
 }
 
@@ -353,7 +353,7 @@ TEST_CASE("controls: releasers and the universal brake buttons") {
 	CHECK(cab.BrakePress < 0.5);
 	CHECK(coach.BrakePress < coachbraked - 1.0);
 	CHECK(wagon.BrakePress < wagonbraked - 0.5);
-	CHECK(cab.PipePress < 4.0); // the pipe stays where the service application left it
+	CHECK(cab.brakePipe.pressure < 4.0); // the pipe stays where the service application left it
 	wagonbraked = wagon.BrakePress;
 	scenario.act("releaser of the wagon");
 	wagon.BrakeReleaser(1);
@@ -370,7 +370,7 @@ TEST_CASE("controls: releasers and the universal brake buttons") {
 	scenario.act("running");
 	cab.BrakeLevelSet(cab.Handle->GetPos(bh_RP));
 	scenario.wait(60.0);
-	CHECK(cab.PipePress > 4.8);
+	CHECK(cab.brakePipe.pressure > 4.8);
 	CHECK(released(scenario));
 	scenario.check();
 }
@@ -403,7 +403,7 @@ TEST_CASE("controls: the ep brake of electric units") {
 			if (i == 3) {
 				// the ep brake works the cylinders of every car by wire, the pipe stays charged (by the first
 				// application the EW58's pipe is still charging after the start-up)
-				CHECK(cab.PipePress > 4.8);
+				CHECK(cab.brakePipe.pressure > 4.8);
 				CHECK(cab.BrakePress > 1.0);
 				CHECK(last.BrakePress > 1.0);
 			}

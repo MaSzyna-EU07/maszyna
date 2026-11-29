@@ -42,13 +42,13 @@ std::vector<invariant> const &invariants() {
 	    {"every value a number",
 	     [](auto const &M, double, auto const *) {
 		     std::initializer_list<double> const values{M.V,          M.AccS,          M.Ft,         M.Fb,         M.Im,          M.Itot,      M.EngineVoltage,
-		                                                M.enrot,      M.PipePress,     M.BrakePress, M.LocBrakePress, M.ScndPipePress, M.Compressor, M.BatteryVoltage};
+		                                                M.enrot,      M.brakePipe.pressure,     M.BrakePress, M.LocBrakePress, M.mainPipe.pressure, M.air.mainReservoirPressure, M.BatteryVoltage};
 		     return std::ranges::all_of(values, [](double const Value) { return std::isfinite(Value); });
 	     },
 	     [](auto const &M) {
 		     return values({{"V", M.V}, {"AccS", M.AccS}, {"Ft", M.Ft}, {"Fb", M.Fb}, {"Im", M.Im}, {"Itot", M.Itot}, {"EngineVoltage", M.EngineVoltage},
-		                    {"enrot", M.enrot}, {"PipePress", M.PipePress}, {"BrakePress", M.BrakePress}, {"LocBrakePress", M.LocBrakePress},
-		                    {"ScndPipePress", M.ScndPipePress}, {"Compressor", M.Compressor}, {"BatteryVoltage", M.BatteryVoltage}});
+		                    {"enrot", M.enrot}, {"PipePress", M.brakePipe.pressure}, {"BrakePress", M.BrakePress}, {"LocBrakePress", M.LocBrakePress},
+		                    {"ScndPipePress", M.mainPipe.pressure}, {"Compressor", M.air.mainReservoirPressure}, {"BatteryVoltage", M.BatteryVoltage}});
 	     }},
 	    {"brake cylinders between empty and the vehicle's highest pressure",
 	     [](auto const &M, double, auto const *) {
@@ -61,14 +61,14 @@ std::vector<invariant> const &invariants() {
 	     [](auto const &M, double, auto const *) {
 		     // all the air comes from the main reservoirs, which the game sets up to 10 bar, some (the Impuls) to 12;
 		     // the driver's valve in its filling position joins the brake pipe to them
-		     auto const highest{1.01 * std::max(10.0, M.MaxCompressor) + pressure_margin};
-		     std::initializer_list<double> const pressures{M.PipePress, M.ScndPipePress, M.Compressor};
+		     auto const highest{1.01 * std::max(10.0, M.air.compressor.maxPressure) + pressure_margin};
+		     std::initializer_list<double> const pressures{M.brakePipe.pressure, M.mainPipe.pressure, M.air.mainReservoirPressure};
 		     return std::ranges::all_of(pressures, [highest](double const Press) { return Press >= -pressure_margin && Press <= highest; });
 	     },
-	     [](auto const &M) { return values({{"PipePress", M.PipePress}, {"ScndPipePress", M.ScndPipePress}, {"Compressor", M.Compressor}}); }},
+	     [](auto const &M) { return values({{"PipePress", M.brakePipe.pressure}, {"ScndPipePress", M.mainPipe.pressure}, {"Compressor", M.air.mainReservoirPressure}}); }},
 	    {"main reservoir no higher than the compressor's governor",
-	     [](auto const &M, double, auto const *) { return M.MaxCompressor <= 0.0 || M.Compressor <= 1.01 * M.MaxCompressor + pressure_margin; },
-	     [](auto const &M) { return values({{"Compressor", M.Compressor}, {"MaxCompressor", M.MaxCompressor}}); }},
+	     [](auto const &M, double, auto const *) { return M.air.compressor.maxPressure <= 0.0 || M.air.mainReservoirPressure <= 1.01 * M.air.compressor.maxPressure + pressure_margin; },
+	     [](auto const &M) { return values({{"Compressor", M.air.mainReservoirPressure}, {"MaxCompressor", M.air.compressor.maxPressure}}); }},
 	    {"no motor current with the line breaker open",
 	     [](auto const &M, double, auto const *) { return M.Mains || false == electric(M) || std::abs(M.Im) < 1.0; },
 	     [](auto const &M) { return values({{"Mains", M.Mains}, {"Im", M.Im}, {"Itot", M.Itot}}); }},

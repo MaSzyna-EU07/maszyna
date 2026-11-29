@@ -48,7 +48,7 @@ double off_pressure(test::consist &Train, double const Pressure, double const Se
 	for (int step = 0; step < steps; ++step) {
 		Train.step({}, Dt);
 		for (std::size_t i = 0; i < Train.size(); ++i) {
-			off = std::max(off, std::abs(Train[i]->ScndPipePress - Pressure));
+			off = std::max(off, std::abs(Train[i]->mainPipe.pressure - Pressure));
 		}
 	}
 	return off;
@@ -67,13 +67,13 @@ evening_out even_out(Builder Train, int const Count, double const Pressure, doub
 	Train(train, Count);
 	for (std::size_t i = 0; i < train.size(); ++i) {
 		auto &physics{train[i].physics()};
-		REQUIRE(physics.VeselVolume > 0.0);
+		REQUIRE(physics.air.mainReservoirVolume > 0.0);
 		auto const pressure{i == 0 ? Pressure : Pressure - 1.0};
-		physics.CompressedVolume = pressure * physics.VeselVolume;
-		physics.Compressor = pressure;
-		physics.Pipe2->CreatePress(pressure);
-		physics.Pipe2->Act();
-		physics.ScndPipePress = pressure;
+		physics.air.compressedVolume = pressure * physics.air.mainReservoirVolume;
+		physics.air.mainReservoirPressure = pressure;
+		physics.mainPipe.reservoir->CreatePress(pressure);
+		physics.mainPipe.reservoir->Act();
+		physics.mainPipe.pressure = pressure;
 	}
 	evening_out result;
 	auto const &first{train[0].physics()};
@@ -81,22 +81,22 @@ evening_out even_out(Builder Train, int const Count, double const Pressure, doub
 	std::vector<double> previous(train.size());
 	std::vector<double> change(train.size());
 	for (std::size_t i = 0; i < train.size(); ++i) {
-		previous[i] = train[i]->ScndPipePress;
+		previous[i] = train[i]->mainPipe.pressure;
 	}
 	auto time{0.0};
 	while (time < 60.0) {
 		train.step({}, Dt);
 		time += Dt;
 		for (std::size_t i = 0; i < train.size(); ++i) {
-			auto const step{train[i]->ScndPipePress - previous[i]};
+			auto const step{train[i]->mainPipe.pressure - previous[i]};
 			if (step * change[i] < 0.0) {
 				// turned back
 				result.zigzag = std::max(result.zigzag, std::min(std::abs(step), std::abs(change[i])));
 			}
 			change[i] = step;
-			previous[i] = train[i]->ScndPipePress;
+			previous[i] = train[i]->mainPipe.pressure;
 		}
-		if (std::abs(first.Compressor - last.Compressor) < 0.05) {
+		if (std::abs(first.air.mainReservoirPressure - last.air.mainReservoirPressure) < 0.05) {
 			result.time = time;
 			break;
 		}
@@ -113,15 +113,15 @@ double charging_time(Builder Train, int const Count, double const Pressure, doub
 	train[0].hold_main_reservoir(Pressure);
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		auto &physics{train[i].physics()};
-		REQUIRE(physics.VeselVolume == 0.0);
-		physics.Pipe2->CreatePress(0.0);
-		physics.Pipe2->Act();
-		physics.ScndPipePress = 0.0;
+		REQUIRE(physics.air.mainReservoirVolume == 0.0);
+		physics.mainPipe.reservoir->CreatePress(0.0);
+		physics.mainPipe.reservoir->Act();
+		physics.mainPipe.pressure = 0.0;
 	}
 	auto const &first{train[0].physics()};
 	auto const &last{train[train.size() - 1].physics()};
 	auto time{0.0};
-	while ((last.ScndPipePress < 1.0 || std::abs(last.ScndPipePress - first.ScndPipePress) > 0.2) && time < 60.0) {
+	while ((last.mainPipe.pressure < 1.0 || std::abs(last.mainPipe.pressure - first.mainPipe.pressure) > 0.2) && time < 60.0) {
 		train.step({}, Dt);
 		time += Dt;
 	}

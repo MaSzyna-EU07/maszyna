@@ -86,7 +86,7 @@ void release_brakes(physics::Vehicle &Cab) {
 
 bool is_ready(driven const &Driven) {
 	auto const &physics{Driven.controlling};
-	auto const air{physics.VeselVolume <= 0.0 || physics.ScndPipePress >= 4.5};
+	auto const air{physics.air.mainReservoirVolume <= 0.0 || physics.mainPipe.pressure >= 4.5};
 	// the converter feeds the 110 V circuits (the electrodynamic brake's control among them); the AI switches
 	// it on once the line breaker is closed, so a train already charged with air isn't ready before it runs
 	auto const converter{physics.ConverterStart != start_t::manual || physics.ConverterFlag};
@@ -114,7 +114,7 @@ void raise_pantographs(driven const &Driven) {
 		}
 		pantographs.PantCompFlag = true;
 	}
-	else if (false == pantographs.bPantKurek3 || pantographs.PantPress <= pantographs.ScndPipePress) {
+	else if (false == pantographs.bPantKurek3 || pantographs.PantPress <= pantographs.mainPipe.pressure) {
 		pantographs.PantCompFlag = false;
 	}
 	Driven.cab.OperatePantographsValve(operation_t::enable);
@@ -210,7 +210,7 @@ void drive_cycle(driven Driven, track const &Track, trace &Trace) {
 	auto &cab{Driven.cab};
 	auto &controlling{Driven.controlling};
 	if (false == start_up(Driven, Track, 300.0, &Trace)) {
-		MESSAGE("didn't get ready: Mains " << controlling.Mains << ", main reservoir " << controlling.ScndPipePress);
+		MESSAGE("didn't get ready: Mains " << controlling.Mains << ", main reservoir " << controlling.mainPipe.pressure);
 	}
 	Trace.mark("release brakes");
 	release_brakes(cab);

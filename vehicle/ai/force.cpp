@@ -609,7 +609,7 @@ void TController::control_releaser() {
 
     brake_releaser::conditions state;
     state.acceleration_desired = AccDesired;
-    state.pipe_pressure = occupied->PipePress;
+    state.pipe_pressure = occupied->brakePipe.pressure;
     state.cylinder_pressure = occupied->BrakePress;
     state.control_pressure = occupied->Hamulec->GetCRP();
     state.velocity = occupied->Vel;
@@ -677,7 +677,7 @@ void TController::control_main_pipe() {
         auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) };
         if( (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
 		    ( occupied->EqvtPipePress < 4.5 || departblocked ) // don't charge with a risk of overcharging the main pipe
-		    && occupied->Compressor >= 7.5 // don't charge without sufficient pressure in the tank
+		    && occupied->air.mainReservoirPressure >= 7.5 // don't charge without sufficient pressure in the tank
 		    && BrakeChargingCooldown >= 0.0 // don't charge while cooldown is active
 		    && (ActualProximityDist > 100.0 // don't charge if we're about to be braking soon
 		        || min_speed(occupied->Vel, VelNext) >= occupied->Vel) ) {
@@ -689,7 +689,7 @@ void TController::control_main_pipe() {
 
         update_brake_charging();
 
-        if( ( occupied->Compressor < 5.0
+        if( ( occupied->air.mainReservoirPressure < 5.0
            || ( BrakeCtrlPosition < gbh_RP
              && ( occupied->EqvtPipePress > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() ) ) )
          // the light application a charging train stands on stays, as in DecBrake()
@@ -713,7 +713,7 @@ void TController::update_brake_charging() {
     for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         auto const isovercharged {
             vehicle->physics != occupied
-         && vehicle->physics->PipePress > FSOverchargePipePress };
+         && vehicle->physics->brakePipe.pressure > FSOverchargePipePress };
         if( isovercharged ) {
             BrakeChargingPipeOverchargeStart.try_emplace( vehicle, ElapsedTime );
         }

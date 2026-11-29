@@ -35,7 +35,7 @@ void hold(vehicle &Vehicle, test::trace &Trace, std::string const &Event, double
 
 // every position of the driver's handle, recorded in the trace
 void every_position(vehicle &Vehicle, test::trace &Trace) {
-	Vehicle.hold_main_reservoir(std::max(Vehicle->MaxCompressor, 8.0));
+	Vehicle.hold_main_reservoir(std::max(Vehicle->air.compressor.maxPressure, 8.0));
 	REQUIRE(Vehicle->Handle != nullptr);
 	auto &handle{*Vehicle->Handle};
 	Vehicle.record(Trace);
@@ -102,7 +102,7 @@ TEST_CASE("brake handles: the local brake handle of every real vehicle") {
 		if (false == has_handle(real)) {
 			continue;
 		}
-		real.hold_main_reservoir(std::max(real->MaxCompressor, 8.0));
+		real.hold_main_reservoir(std::max(real->air.compressor.maxPressure, 8.0));
 		test::trace trace{"local brake/" + path, handle_channels(), 100};
 		real.record(trace);
 		REQUIRE(real->Handle != nullptr);
@@ -133,22 +133,22 @@ TEST_CASE("brake handles: the overload and the high pressure buttons of the MHZ 
 		vehicle real{definition, 0.0, "test", 1};
 		real->BatterySwitch(true);
 		real->CabActivisation();
-		real.hold_main_reservoir(std::max(real->MaxCompressor, 8.0));
+		real.hold_main_reservoir(std::max(real->air.compressor.maxPressure, 8.0));
 		test::trace trace{"brake handles/buttons/" + name, handle_channels(), 100};
 		real.record(trace);
 		REQUIRE(real->Handle != nullptr);
 		auto &handle{*real->Handle};
 		driven_at(real, trace, "running", handle.GetPos(bh_RP), 60.0);
-		auto const running{real->PipePress};
+		auto const running{real->brakePipe.pressure};
 		handle.SetUniversalFlag(TUniversalBrake::ub_Overload);
 		driven_at(real, trace, "overload button", handle.GetPos(bh_RP), 30.0);
 		handle.SetUniversalFlag(0);
-		auto const overloaded{real->PipePress};
+		auto const overloaded{real->brakePipe.pressure};
 		driven_at(real, trace, "overload decaying", handle.GetPos(bh_RP), 240.0);
-		auto const decayed{real->PipePress};
+		auto const decayed{real->brakePipe.pressure};
 		handle.SetUniversalFlag(TUniversalBrake::ub_HighPressure);
 		driven_at(real, trace, "high pressure button, filling stroke", handle.GetPos(bh_FS), 10.0);
-		auto const filled{real->PipePress};
+		auto const filled{real->brakePipe.pressure};
 		handle.SetUniversalFlag(0);
 		driven_at(real, trace, "running", handle.GetPos(bh_RP), 120.0);
 		CHECK(running == doctest::Approx(5.0).epsilon(0.01));
@@ -283,10 +283,10 @@ std::vector<st113_sample> st113_run() {
 	vehicle real{definition::fiz("en57_v1/6bai")};
 	REQUIRE(real->BrakeHandle == TBrakeHandle::St113);
 	REQUIRE(real->Handle != nullptr);
-	real.hold_main_reservoir(std::max(real->MaxCompressor, 8.0));
+	real.hold_main_reservoir(std::max(real->air.compressor.maxPressure, 8.0));
 	auto &handle{*real->Handle};
 	std::vector<st113_sample> samples;
-	auto const sample{[&] { samples.push_back({handle.GetCP(), real->PipePress, real->BrakePress, handle.GetEP()}); }};
+	auto const sample{[&] { samples.push_back({handle.GetCP(), real->brakePipe.pressure, real->BrakePress, handle.GetEP()}); }};
 	auto const hold{[&](double Position, std::initializer_list<double> Seconds) {
 		real->BrakeLevelSet(Position);
 		for (auto const seconds : Seconds) {

@@ -291,16 +291,16 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 	extract_value(LowPipePress, "LoPP", line, "");
 	DeltaPipePress = HighPipePress - LowPipePress;
 
-	extract_value(VeselVolume, "Vv", line, "");
+	extract_value(air.mainReservoirVolume, "Vv", line, "");
 	/*
 	    if( VeselVolume == 0.0 ) { VeselVolume = 0.01; }
 	*/
-	extract_value(MinCompressor, "MinCP", line, "");
-	extract_value(MaxCompressor, "MaxCP", line, "");
-	extract_value(MinCompressor_cabB, "MinCP_B", line, "");
-	extract_value(MaxCompressor_cabB, "MaxCP_B", line, "");
-	extract_value(CompressorTankValve, "CompressorTankValve", line, "");
-	extract_value(CompressorSpeed, "CompressorSpeed", line, "");
+	extract_value(air.compressor.minPressure, "MinCP", line, "");
+	extract_value(air.compressor.maxPressure, "MaxCP", line, "");
+	extract_value(air.compressor.minPressureCabB, "MinCP_B", line, "");
+	extract_value(air.compressor.maxPressureCabB, "MaxCP_B", line, "");
+	extract_value(air.compressor.tankValve, "CompressorTankValve", line, "");
+	extract_value(air.compressor.speed, "CompressorSpeed", line, "");
 	extract_value(EmergencyValveOff, "MinEVP", line, "");
 	extract_value(EmergencyValveOn, "MaxEVP", line, "");
 	extract_value(EmergencyValveArea, "EVArea", line, "");
@@ -312,44 +312,45 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 	extract_value(HandleUnlock, "HandlePipeUnlockPos", line, "-3");
 	extract_value(EmergencyCutsOffHandle, "EmergencyCutsOffHandle", line, "");
 	{
-		std::map<std::string, int, std::less<>> compressorpowers{
-		    {"Main", 0},
-		    // 1: default, powered by converter, with manual state control
-		    {"Converter", 2},
-		    {"Engine", 3}, // equivalent of 0, TODO: separate 'main' and 'engine' in the code
-		    {"Coupler1", 4}, // włączana w silnikowym EZT z przodu
-		    {"Coupler2", 5} // włączana w silnikowym EZT z tyłu
+		using enum CompressorSupply;
+		std::map<std::string, CompressorSupply, std::less<>> compressorpowers{
+		    {"Main", mainCircuit},
+		    // the default: powered by the converter, switched by hand
+		    {"Converter", converter},
+		    {"Engine", engine}, // equivalent of Main, TODO: separate 'main' and 'engine' in the code
+		    {"Coupler1", frontUnitConverter}, // włączana w silnikowym EZT z przodu
+		    {"Coupler2", rearUnitConverter} // włączana w silnikowym EZT z tyłu
 		};
 		auto lookup = compressorpowers.find(extract_value("CompressorPower", line));
-		CompressorPower = lookup != compressorpowers.end() ? lookup->second : 1;
+		air.compressor.supply = lookup != compressorpowers.end() ? lookup->second : converterManual;
 	}
-	extract_value(CompressorStartDelay, "CompressorStartDelay", line, "");
+	extract_value(air.compressor.startDelay, "CompressorStartDelay", line, "");
 
-	if (true == extract_value(AirLeakRate, "AirLeakRate", line, ""))
+	if (true == extract_value(air.leakRate, "AirLeakRate", line, ""))
 	{
 		// the parameter is provided in form of a multiplier, where 1.0 means the default rate of 0.01
-		AirLeakRate *= 0.01;
+		air.leakRate *= 0.01;
 	}
 
 	extract_value(ReleaserEnabledOnlyAtNoPowerPos, "ReleaserPowerPosLock", line, EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric ? "yes" : "no");
 
-	if (MinCompressor_cabB > 0.0)
+	if (air.compressor.minPressureCabB > 0.0)
 	{
-		MinCompressor_cabA = MinCompressor;
-		CabDependentCompressor = true;
+		air.compressor.minPressureCabA = air.compressor.minPressure;
+		air.compressor.cabDependent = true;
 	}
 	else
 	{
-		MinCompressor_cabB = MinCompressor;
+		air.compressor.minPressureCabB = air.compressor.minPressure;
 	}
-	if (MaxCompressor_cabB > 0.0)
+	if (air.compressor.maxPressureCabB > 0.0)
 	{
-		MaxCompressor_cabA = MaxCompressor;
-		CabDependentCompressor = true;
+		air.compressor.maxPressureCabA = air.compressor.maxPressure;
+		air.compressor.cabDependent = true;
 	}
 	else
 	{
-		MaxCompressor_cabB = MaxCompressor;
+		air.compressor.maxPressureCabB = air.compressor.maxPressure;
 	}
 }
 
@@ -932,7 +933,7 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	// compressor
 	{
 		auto lookup = starts.find(extract_value("CompressorStart", line));
-		CompressorStart = lookup != starts.end() ? lookup->second : manual;
+		air.compressor.start = lookup != starts.end() ? lookup->second : manual;
 	}
 	// pantograph compressor
 	{
@@ -1667,9 +1668,9 @@ void physics::Vehicle::LoadFIZ_LightsList(std::string const &Input)
 void physics::Vehicle::LoadFIZ_CompressorList(std::string const &Input)
 {
 
-	extract_value(CompressorListPosNo, "Size", Input, "");
-	extract_value(CompressorListWrap, "Wrap", Input, "");
-	extract_value(CompressorListDefPos, "Default", Input, "");
+	extract_value(air.compressor.listPositions, "Size", Input, "");
+	extract_value(air.compressor.listWraps, "Wrap", Input, "");
+	extract_value(air.compressor.listDefaultPosition, "Default", Input, "");
 }
 
 void physics::Vehicle::LoadFIZ_PowerParamsDecode(TPowerParameters &Powerparameters, std::string const &Prefix, std::string const &Line)

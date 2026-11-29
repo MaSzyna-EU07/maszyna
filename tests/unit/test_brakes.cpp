@@ -110,18 +110,18 @@ TEST_CASE("brakes: a dead EN57 hauled with the brake hose alone charges from the
 		auto &car{train[i].physics()};
 		REQUIRE(car.BrakeValve == TBrakeValve::EP2);
 		car.Hamulec->ForceEmptiness();
-		car.Pipe->CreatePress(0.0);
-		car.Pipe->Act();
-		car.Pipe2->CreatePress(0.0);
-		car.Pipe2->Act();
-		car.CompressedVolume = 0.0;
+		car.brakePipe.reservoir->CreatePress(0.0);
+		car.brakePipe.reservoir->Act();
+		car.mainPipe.reservoir->CreatePress(0.0);
+		car.mainPipe.reservoir->Act();
+		car.air.compressedVolume = 0.0;
 	}
 	locomotive.hold_brake_pipe(5.0);
 	train.run(900.0);
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		CAPTURE(i);
 		auto &car{train[i].physics()};
-		REQUIRE(car.ScndPipePress < 0.1); // no main reservoir pipe
+		REQUIRE(car.mainPipe.pressure < 0.1); // no main reservoir pipe
 		CHECK(car.Hamulec->GetBRP() > 4.8);
 		CHECK(car.Hamulec->GetCRP() > 4.8);
 		CHECK(car.BrakePress < 0.1);

@@ -42,10 +42,10 @@ void passenger_train(test::consist &Train, int const Cars) {
 // at Pressure [bar], the physics stepping by Dt
 double application_time(test::consist &Train, double const Pressure, double const Dt) {
 	auto &last{Train[Train.size() - 1]};
-	auto const start{last->PipePress};
+	auto const start{last->brakePipe.pressure};
 	Train[0].hold_brake_pipe(Pressure);
 	auto time{0.0};
-	while (last->PipePress > start - 0.5 && time < 60.0) {
+	while (last->brakePipe.pressure > start - 0.5 && time < 60.0) {
 		Train.step({}, Dt);
 		time += Dt;
 	}
@@ -72,8 +72,8 @@ TEST_CASE("brake pipe: the distributors of a standing freight train see the pres
 		CAPTURE(i);
 		auto &wagon{train[i].physics()};
 		// the distributor's valve chamber follows the pressure the distributor works with: the pipe's own
-		CHECK(std::abs(wagon.Hamulec->GetVRP() - wagon.PipePress) < 0.005);
-		CHECK(wagon.PipePress > 4.9);
+		CHECK(std::abs(wagon.Hamulec->GetVRP() - wagon.brakePipe.pressure) < 0.005);
+		CHECK(wagon.brakePipe.pressure > 4.9);
 		// released, as the AI wants every vehicle before it starts (TController::CheckVehicles())
 		CHECK((wagon.Hamulec->GetBrakeStatus() & (b_on | b_hld)) == 0);
 		CHECK(wagon.BrakePress < 0.1);
@@ -106,7 +106,7 @@ TEST_CASE("brake pipe: a passenger train, whose exchange was stable in one step,
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		CAPTURE(i);
 		auto &car{train[i].physics()};
-		CHECK(std::abs(car.Hamulec->GetVRP() - car.PipePress) < 0.005);
+		CHECK(std::abs(car.Hamulec->GetVRP() - car.brakePipe.pressure) < 0.005);
 		CHECK((car.Hamulec->GetBrakeStatus() & (b_on | b_hld)) == 0);
 		CHECK(car.BrakePress < 0.1);
 	}

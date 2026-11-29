@@ -62,7 +62,7 @@ constexpr double pipe_back{4.9};
 void figures::sample(double Time, physics::Vehicle const &Vehicle) {
 	auto &part{m_parts.back()};
 	auto const speed{Vehicle.V * 3.6};
-	auto const pipe{Vehicle.PipePress};
+	auto const pipe{Vehicle.brakePipe.pressure};
 	if (false == part.sampled) {
 		part.sampled = true;
 		// from the last step of the part before, so the parts add up to the run

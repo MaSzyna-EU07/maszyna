@@ -50,12 +50,12 @@ void physics::Vehicle::UpdatePantVolume(double dt)
 		// Ra 2014-07: kurek trójdrogowy łączy spr.pom. z pantografami i wyłącznikiem ciśnieniowym WS
 		// Ra 2014-07: zbiornika rozrządu nie pompuje się tu, tylko pantografy; potem można zamknąć
 		// WS i odpalić resztę
-		if (PantAutoValve ? PantPress < ScndPipePress : bPantKurek3) // kurek zamyka połączenie z ZG
+		if (PantAutoValve ? PantPress < mainPipe.pressure : bPantKurek3) // kurek zamyka połączenie z ZG
 		{ // zbiornik pantografu połączony ze zbiornikiem głównym - małą sprężarką się tego nie napompuje
 			// Ra 2013-12: Niebugocław mówi, że w EZT nie ma potrzeby odcinać kurkiem
-			PantPress = ScndPipePress;
+			PantPress = mainPipe.pressure;
 			// ograniczenie ciśnienia do MaxPress (tylko w pantografach!)
-			PantPress = safe_clamp(ScndPipePress, 0.0, EnginePowerSource.CollectorParameters.MaxPress);
+			PantPress = safe_clamp(mainPipe.pressure, 0.0, EnginePowerSource.CollectorParameters.MaxPress);
 			PantVolume = (PantPress + 1.0) * 0.1; // objętość, na wypadek odcięcia kurkiem
 		}
 		else

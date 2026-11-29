@@ -24,7 +24,7 @@ vehicle ready(std::string_view const Interlock) {
 	vehicle locomotive{loaded};
 	locomotive->Mains = true;
 	locomotive->DirActive = 1;
-	locomotive->PipePress = 5.0;
+	locomotive->brakePipe.pressure = 5.0;
 	locomotive->BrakePress = 0.0;
 	return locomotive;
 }
@@ -133,7 +133,7 @@ bool close_line_contactors(test::driven const &Driven) {
 // the brakes released and the cylinders empty enough for the pressure switch to let the vehicle start
 void release(test::driven const &Driven) {
 	test::release_brakes(Driven.cab);
-	for (int i = 0; i < 90 && (Driven.controlling.BrakePress > 0.1 || Driven.controlling.PipePress < 4.8); ++i) {
+	for (int i = 0; i < 90 && (Driven.controlling.BrakePress > 0.1 || Driven.controlling.brakePipe.pressure < 4.8); ++i) {
 		test::drive(Driven, line, 1.0);
 	}
 }
@@ -302,14 +302,14 @@ TEST_CASE("line contactors interlock: the ET42 section with its fans switched of
 TEST_CASE("louvres: closed until the main reservoir reaches the pressure that opens them") {
 	vehicle et22{definition::fiz("et22_v3/201e-w")};
 	CHECK(et22->LouvresOpenPressure == doctest::Approx(5.0)); // by default
-	et22->Compressor = 4.9;
+	et22->air.mainReservoirPressure = 4.9;
 	CHECK(et22->LouvresClosed());
-	et22->Compressor = 5.0;
+	et22->air.mainReservoirPressure = 5.0;
 	CHECK_FALSE(et22->LouvresClosed());
 
 	vehicle given{definition::fiz("et22_v3/201e-w").set("Cntrl", "LouvresOpenPressure", 4.0)};
-	given->Compressor = 4.5;
+	given->air.mainReservoirPressure = 4.5;
 	CHECK_FALSE(given->LouvresClosed());
-	given->Compressor = 3.9;
+	given->air.mainReservoirPressure = 3.9;
 	CHECK(given->LouvresClosed());
 }

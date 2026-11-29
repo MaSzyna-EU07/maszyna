@@ -467,7 +467,7 @@ void state_manager::process_commands() {
 
 		if (commanddata.command == user_command::fillcompressor) {
 			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
-			vehicle->physics->CompressedVolume = 8.0f * vehicle->physics->VeselVolume;
+			vehicle->physics->air.compressedVolume = 8.0f * vehicle->physics->air.mainReservoirVolume;
 		}
 
 		if (commanddata.command == user_command::dynamicmove) {

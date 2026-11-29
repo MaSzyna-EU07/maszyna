@@ -41,9 +41,9 @@ struct hauled_train {
 
 // no air in the main reservoir and the feed pipe, as after standing dead for some hours
 void drain_feed_air(physics::Vehicle &Vehicle) {
-	Vehicle.Pipe2->CreatePress(0.0);
-	Vehicle.Pipe2->Act();
-	Vehicle.CompressedVolume = 0.0;
+	Vehicle.mainPipe.reservoir->CreatePress(0.0);
+	Vehicle.mainPipe.reservoir->Act();
+	Vehicle.air.compressedVolume = 0.0;
 }
 
 // whether the real vehicle can go in a train at all: the road vehicles can't, nor can the draisine, which has no coupler
@@ -79,7 +79,7 @@ TEST_CASE("pullee: a dead Vectron vents the brake pipe of the train hauling it, 
 		REQUIRE_FALSE(train.hauled->PulleeMode);
 		train.run(120.0);
 		CHECK(train.hauled->EmergencyValveFlow > 0.0);
-		CHECK(train.locomotive->PipePress < 4.95); // the pipe sags although the locomotive keeps feeding it
+		CHECK(train.locomotive->brakePipe.pressure < 4.95); // the pipe sags although the locomotive keeps feeding it
 		CHECK(train.hauled->BrakePress > 0.4);
 		CHECK(train.hauled.speed() < 30.0);
 	}
@@ -87,7 +87,7 @@ TEST_CASE("pullee: a dead Vectron vents the brake pipe of the train hauling it, 
 		hauled_train train{vectron, 60.0, true};
 		train.run(120.0);
 		CHECK(train.hauled->EmergencyValveFlow == 0.0);
-		CHECK(train.locomotive->PipePress > 4.99);
+		CHECK(train.locomotive->brakePipe.pressure > 4.99);
 		CHECK(train.hauled->BrakePress < 0.1);
 		CHECK(train.hauled->Fb < 1.0);
 		CHECK(train.hauled.speed() > 40.0); // running resistance alone
@@ -115,13 +115,13 @@ TEST_CASE("pullee: an EU07 with a driver can't release the brakes of a dead Vect
 		if (false == pullee) {
 			// the Vectron has emptied the brake pipe, and both locomotives stand on an emergency application
 			CHECK(hauled->Battery);
-			CHECK(locomotive->PipePress < 1.0);
+			CHECK(locomotive->brakePipe.pressure < 1.0);
 			CHECK(locomotive->BrakePress > 3.0);
 			CHECK(hauled->BrakePress > 3.0);
 			continue;
 		}
 		CHECK_FALSE(hauled->Battery);
-		CHECK(locomotive->PipePress > 4.9);
+		CHECK(locomotive->brakePipe.pressure > 4.9);
 		CHECK(locomotive->BrakePress < 0.1);
 		CHECK(hauled->BrakePress < 0.1);
 		// the driver notches up watching the ammeter
@@ -180,7 +180,7 @@ TEST_CASE("pullee: a dead EU47 starts to drag once its main reservoir has leaked
 		CHECK(hauled.BrakePress < 0.1);
 		CHECK(hauled.Fb < 1.0);
 		train.run(1020.0); // 20 minutes since the start
-		CHECK(hauled.ScndPipePress < hauled.brakes.spring.minForcePressure);
+		CHECK(hauled.mainPipe.pressure < hauled.brakes.spring.minForcePressure);
 		if (pullee) {
 			CHECK(hauled.Fb < 1.0);
 		}
@@ -262,17 +262,17 @@ TEST_CASE("pullee: the brake valves in the cab of a vehicle prepared for hauling
 			driven->DecLocalBrakeLevel(LocalBrakePosNo);
 			driven.run(20.0);
 			REQUIRE(driven->BrakePress < 0.1);
-			auto const charged{driven->PipePress};
+			auto const charged{driven->brakePipe.pressure};
 			// full service braking with the driver's valve
 			driven->BrakeLevelSet(driven->Handle->GetPos(bh_FB));
 			driven.run(10.0);
 			if (pullee) {
 				CHECK(driven->dpMainValve == 0.0);
-				CHECK(driven->PipePress > charged - 0.1);
+				CHECK(driven->brakePipe.pressure > charged - 0.1);
 				CHECK(driven->BrakePress < 0.1);
 			}
 			else {
-				CHECK(driven->PipePress < charged - 0.5);
+				CHECK(driven->brakePipe.pressure < charged - 0.5);
 				CHECK(driven->BrakePress > 1.0);
 			}
 			// and the emergency position
@@ -280,10 +280,10 @@ TEST_CASE("pullee: the brake valves in the cab of a vehicle prepared for hauling
 			driven.run(10.0);
 			if (pullee) {
 				CHECK(driven->dpMainValve == 0.0);
-				CHECK(driven->PipePress > charged - 0.1);
+				CHECK(driven->brakePipe.pressure > charged - 0.1);
 			}
 			else {
-				CHECK(driven->PipePress < 1.0);
+				CHECK(driven->brakePipe.pressure < 1.0);
 			}
 		}
 	}
@@ -421,7 +421,7 @@ TEST_CASE("pullee: every real vehicle prepared for hauling runs free behind a lo
 		CHECK(hauled.EmergencyValveFlow == 0.0);
 		CHECK(hauled.BrakePress < 0.1);
 		CHECK(hauled.Fb < 1.0);
-		CHECK(train.locomotive->PipePress > 4.99);
+		CHECK(train.locomotive->brakePipe.pressure > 4.99);
 		CHECK(train.hauled.speed() > 40.0);
 	}
 }

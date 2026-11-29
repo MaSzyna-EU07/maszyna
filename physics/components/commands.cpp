@@ -392,7 +392,7 @@ bool physics::Vehicle::RunAuxiliariesCommand(VehicleCommand const Command, doubl
 	}
 	else if (Command == VehicleCommand::compressorPreset)
 	{
-		CompressorListPos = safe_clamp(static_cast<int>(CValue1), 0, CompressorListPosNo);
+		air.compressor.listPosition = safe_clamp(static_cast<int>(CValue1), 0, air.compressor.listPositions);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else

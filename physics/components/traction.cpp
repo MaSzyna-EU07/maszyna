@@ -113,7 +113,7 @@ double physics::Vehicle::Current(double n, double U)
 	}
 	//  writepaslog("MotorCurrent   ", FloatToStr(MotorCurrent));
 
-	if (DynamicBrakeType == dbrake_switch && (BrakePress > 2.0 || PipePress < 3.6))
+	if (DynamicBrakeType == dbrake_switch && (BrakePress > 2.0 || brakePipe.pressure < 3.6))
 	{
 		Im = 0;
 		// Im:=0;

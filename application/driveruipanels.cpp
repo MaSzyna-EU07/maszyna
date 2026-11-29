@@ -150,7 +150,7 @@ drivingaid_panel::update() {
                 m_buffer.data(), m_buffer.size(),
 			    STR_C(" Pressure: %.2f kPa (train pipe: %.2f kPa)"),
                 physics->BrakePress * 100,
-                physics->PipePress * 100 );
+                physics->brakePipe.pressure * 100 );
             expandedtext = m_buffer.data();
         }
         if( readout.ed_percent ) {
@@ -849,11 +849,11 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
 	              physics.ConverterAllow               ? 'x' :
 	                                                   '.',
         physics.ConvOvldFlag ? '!' : '.',
-        physics.CompressorFlag                                                                                  ? 'C' :
-	              false == physics.CompressorAllowLocal                                                                   ? '-' :
-	              physics.CompressorAllow || (physics.CompressorStart == start_t::automatic && physics.CompressorSpeed > 0.0) ? 'c' :
+        physics.air.compressor.running                                                                                  ? 'C' :
+	              false == physics.air.compressor.allowLocal                                                                   ? '-' :
+	              physics.air.compressor.allow || (physics.air.compressor.start == start_t::automatic && physics.air.compressor.speed > 0.0) ? 'c' :
 	                                                                                                                      '.',
-        physics.CompressorGovernorLock ? '!' : '.',
+        physics.air.compressor.governorLock ? '!' : '.',
         physics.StLinSwitchOff        ? '-' :
 	              physics.ControlPressureSwitch ? '!' :
 	              physics.StLinFlag             ? '+' :
@@ -936,13 +936,13 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.LocBrakePress,
         physics.Hamulec->GetBrakeStatus(),
         // pipes
-        physics.PipePress,
+        physics.brakePipe.pressure,
         physics.BrakeCtrlPos2,
-        physics.ScndPipePress,
+        physics.mainPipe.pressure,
         physics.CntrlPipePress,
         // tanks
         physics.Hamulec->GetBRP(),
-        physics.Compressor,
+        physics.air.mainReservoirPressure,
         physics.Hamulec->GetCRP() );
 
     textline = m_buffer.data();

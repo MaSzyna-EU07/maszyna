@@ -150,11 +150,11 @@ void TDynamicObject::renderAuxiliarySounds() {
 
 
 
-    if( physics->CompressorSpeed > 0.0 ) {
+    if( physics->air.compressor.speed > 0.0 ) {
         // McZapkie! - dzwiek compressor.wav tylko gdy dziala sprezarka
-        if( physics->CompressorFlag ) {
+        if( physics->air.compressor.running ) {
             // for compressor coupled with the diesel engine sound pitch is driven by engine revolutions
-            if( physics->CompressorPower == 3 ) {
+            if( physics->air.compressor.supply == physics::CompressorSupply::engine ) {
                 // presume the compressor sound is recorded for idle revolutions
                 // increase the pitch according to increase of engine revolutions
                 auto const enginefactor {
@@ -170,7 +170,7 @@ void TDynamicObject::renderAuxiliarySounds() {
             }
             else {
                 // enhanced sound path, with dedicated sound for idling compressor
-                if( physics->CompressorGovernorLock ) {
+                if( physics->air.compressor.governorLock ) {
                     sCompressor.stop();
                     sCompressorIdle.play( sound_flags::exclusive | sound_flags::looping );
                 }
@@ -308,7 +308,7 @@ void TDynamicObject::renderEmergencyBrakeSound() {
         // smooth out air flow rate
         m_emergencybrakeflow = m_emergencybrakeflow == 0.0 ? physics->EmergencyValveFlow : std::lerp(m_emergencybrakeflow, physics->EmergencyValveFlow, 0.1);
         // scale volume based on the flow rate and on the pressure in the main pipe
-        auto const flowpressure { std::clamp( m_emergencybrakeflow, 0.0, 1.0 ) + std::clamp( 0.1 * physics->PipePress, 0.0, 0.5 ) };
+        auto const flowpressure { std::clamp( m_emergencybrakeflow, 0.0, 1.0 ) + std::clamp( 0.1 * physics->brakePipe.pressure, 0.0, 0.5 ) };
          m_emergencybrake
             .pitch( m_emergencybrake.m_frequencyoffset + 1.0 * m_emergencybrake.m_frequencyfactor )
             .gain( m_emergencybrake.m_amplitudeoffset + std::clamp( flowpressure, 0.0, 1.0 ) * m_emergencybrake.m_amplitudefactor )

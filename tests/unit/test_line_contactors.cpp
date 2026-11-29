@@ -10,7 +10,7 @@ namespace {
 test::vehicle locomotive(bool const Pressureswitch) {
 	test::vehicle vehicle{test::definition::load("wagon").set("Engine", "PressureSwitch", Pressureswitch)};
 	vehicle->StLinFlag = false; // the line contactors open
-	vehicle->PipePress = 5.0;
+	vehicle->brakePipe.pressure = 5.0;
 	return vehicle;
 }
 

@@ -116,7 +116,7 @@ bool TController::PrepareEngine()
         else {
             // jeżeli jest wystarczające ciśnienie w pantografach
             if( false == pantographUnit->bPantKurek3
-             || pantographUnit->PantPress <= pantographUnit->ScndPipePress ) { // kurek przełączony albo główna już pompuje
+             || pantographUnit->PantPress <= pantographUnit->mainPipe.pressure ) { // kurek przełączony albo główna już pompuje
                 cue_action( driver_hint::pantographcompressoroff ); // sprężarkę pantografów można już wyłączyć
             }
         }
@@ -163,7 +163,7 @@ bool TController::PrepareEngine()
                 if( IsAnyCompressorPresent && IsAnyConverterEnabled ) {
                     cue_action( driver_hint::compressoron );
                 }
-                if( mvControlling->ScndPipePress < 4.5 && mvControlling->VeselVolume > 0.0 ) {
+                if( mvControlling->mainPipe.pressure < 4.5 && mvControlling->air.mainReservoirVolume > 0.0 ) {
                     cue_action( driver_hint::waitpressuretoolow );
                 }
                 // enable motor blowers
@@ -207,7 +207,7 @@ bool TController::PrepareEngine()
                && false == IsAnyLineBreakerOpen
                && ( false == IsAnyConverterPresent || true == IsAnyConverterEnabled )
                && ( false == IsAnyCompressorPresent || true == IsAnyCompressorEnabled )
-               && ( mvControlling->ScndPipePress > 4.5 || mvControlling->VeselVolume == 0.0 );
+               && ( mvControlling->mainPipe.pressure > 4.5 || mvControlling->air.mainReservoirVolume == 0.0 );
     }
 
     if( true == isready ) {

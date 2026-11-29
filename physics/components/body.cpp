@@ -91,13 +91,13 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 		for (int k = 0; k < 17; ++k)
 			cablights[k] = 0;
 
-	for (auto &compressorrow : CompressorList)
+	for (auto &compressorrow : air.compressor.list)
 		for (int k = 1; k < 9; ++k)
 			compressorrow[k] = 0;
-	CompressorList[0][0] = 0.0;
-	CompressorList[1][0] = 1.0;
-	CompressorList[2][0] = 1.0;
-	CompressorList[3][0] = 1.0;
+	air.compressor.list[0][0] = 0.0;
+	air.compressor.list[1][0] = 1.0;
+	air.compressor.list[2][0] = 1.0;
+	air.compressor.list[3][0] = 1.0;
 
 	for (int b = -1; b <= MainBrakeMaxPos; ++b)
 	{
@@ -474,14 +474,14 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 	MotorBlowersCheck(Deltatime);
 	// uklady hamulcowe:
 	ConverterCheck(Deltatime);
-	if (VeselVolume > 0)
-		Compressor = CompressedVolume / VeselVolume;
+	if (air.mainReservoirVolume > 0)
+		air.mainReservoirPressure = air.compressedVolume / air.mainReservoirVolume;
 	else
 	{
-		Compressor = 0;
-		CompressorFlag = false;
+		air.mainReservoirPressure = 0;
+		air.compressor.running = false;
 	}
-	if (VeselVolume > 0.0)
+	if (air.mainReservoirVolume > 0.0)
 	{
 		// sprężarka musi mieć jakąś niezerową wydajność żeby rozważać jej załączenie i pracę
 		CompressorCheck(Deltatime);
@@ -842,7 +842,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	double old_nrot = abs(nrot);
 	nrot = v2n(); // przeliczenie prędkości liniowej na obrotową
 
-	if (true == TestFlag(BrakeMethod, bp_MHS) && PipePress < 3.0 // ustawione na sztywno na 3 bar
+	if (true == TestFlag(BrakeMethod, bp_MHS) && brakePipe.pressure < 3.0 // ustawione na sztywno na 3 bar
 	    && Vel > 45 && true == TestFlag(BrakeDelayFlag, bdelay_M))
 	{
 		// doliczenie hamowania hamulcem szynowym

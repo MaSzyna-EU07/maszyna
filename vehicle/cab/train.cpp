@@ -179,7 +179,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("main_ready", false == controlled->Mains && fHVoltage > 0.0 && controlled->MainsInitTimeCountdown <= 0.0);
 	dict->insert("converter", occupied->Power110vIsAvailable);
 	dict->insert("converter_overload", controlled->ConvOvldFlag);
-	dict->insert("compress", controlled->CompressorFlag);
+	dict->insert("compress", controlled->air.compressor.running);
 	dict->insert("pant_compressor", pantographUnit->PantCompFlag);
 	dict->insert("lights_front", occupied->iLights[VehicleEnd::front]);
 	dict->insert("lights_rear", occupied->iLights[VehicleEnd::rear]);
@@ -411,8 +411,8 @@ TTrain::state_t TTrain::get_state() const
 	    occupied->SecuritySystem.is_beeping(),
 	    btLampkaHVoltageB.GetValue(),
 	    fTachoVelocity,
-	    static_cast<float>(occupied->Compressor),
-	    static_cast<float>(occupied->PipePress),
+	    static_cast<float>(occupied->air.mainReservoirPressure),
+	    static_cast<float>(occupied->brakePipe.pressure),
 	    static_cast<float>(occupied->BrakePress),
 	    static_cast<float>(pantographUnit->PantPress),
 	    fHVoltage,
@@ -677,7 +677,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			if (Dynamic()->Mechanik)
 				Dynamic()->Mechanik->MoveTo(target);
 
-			target_train->Occupied()->LimPipePress = target_train->Occupied()->PipePress;
+			target_train->Occupied()->LimPipePress = target_train->Occupied()->brakePipe.pressure;
 			target_train->Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
 			target_train->Dynamic()->MechInside = true;
 			if (target_train->Dynamic()->Mechanik)
@@ -748,7 +748,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 				Dynamic()->Controller = Humandriver;
 			}
 
-			Occupied()->LimPipePress = Occupied()->PipePress;
+			Occupied()->LimPipePress = Occupied()->brakePipe.pressure;
 			Occupied()->CabActivisationAuto(true); // załączenie rozrządu (wirtualne kabiny)
 		}
 		else

@@ -75,7 +75,7 @@ std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle cons
 	auto const on{[](bool const State, std::uint32_t const Bit) { return State ? Bit : 0u; }};
 	return on(Occupied.Battery || Controlling.Battery, device::battery) | on(Controlling.Mains, device::main_breaker) |
 	       on(Controlling.Pantographs[VehicleEnd::front].is_active, device::pantograph_front) | on(Controlling.Pantographs[VehicleEnd::rear].is_active, device::pantograph_rear) |
-	       on(Controlling.ConverterFlag, device::converter) | on(Controlling.CompressorFlag, device::compressor) | on(Controlling.StLinFlag, device::line_contactors) |
+	       on(Controlling.ConverterFlag, device::converter) | on(Controlling.air.compressor.running, device::compressor) | on(Controlling.StLinFlag, device::line_contactors) |
 	       on(Controlling.FuseFlag, device::overload_relay) | on(Controlling.SandDose, device::sanding) | on(Occupied.WarningSignal != 0, device::horn) |
 	       on(false == Occupied.Doors.instances[VehicleSide::left].is_closed, device::doors_left) |
 	       on(false == Occupied.Doors.instances[VehicleSide::right].is_closed, device::doors_right) | on(Occupied.Radio, device::radio) |
@@ -453,12 +453,12 @@ void blackbox_recorder::write_cab() {
 	sample.train_brake = static_cast<float>(occupied->fBrakeCtrlPos);
 	sample.local_brake = static_cast<float>(occupied->LocalBrakePosA);
 	sample.brake_cylinder = static_cast<float>(occupied->BrakePress);
-	sample.brake_pipe = static_cast<float>(occupied->PipePress);
+	sample.brake_pipe = static_cast<float>(occupied->brakePipe.pressure);
 	sample.motor_current = static_cast<float>(controlling->Im);
 	if (owner != nullptr && owner->is_active())
 		sample.ai = owner->ai_reference();
 	sample.devices = devices_of(*occupied, *controlling);
-	sample.main_reservoir = static_cast<float>(controlling->Compressor);
+	sample.main_reservoir = static_cast<float>(controlling->air.mainReservoirPressure);
 	sample.voltage = static_cast<float>(controlling->EngineVoltage);
 	sample.engine_rpm = static_cast<float>(std::abs(controlling->enrot) * 60.0);
 	// the lights at the ends of the train: of the vehicles at its ends, at their ends turned away from the rest
@@ -478,7 +478,7 @@ void blackbox_recorder::write_cab() {
 	// the const one: with no driver the first channel
 	sample.radio_channel = static_cast<std::uint8_t>(std::clamp(std::as_const(*train).RadioChannel(), 0, 255));
 	sample.driver_valve = occupied->Handle != nullptr ? static_cast<float>(occupied->Handle->GetCP()) : 0.0f;
-	sample.feed_pipe = static_cast<float>(occupied->ScndPipePress);
+	sample.feed_pipe = static_cast<float>(occupied->mainPipe.pressure);
 	sample.oil_pressure = controlling->OilPump.pressure;
 	sample.water_temperature = controlling->diesel.heat.Twy;
 	sample.oil_temperature = controlling->diesel.heat.To;

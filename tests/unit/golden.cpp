@@ -75,7 +75,7 @@ std::vector<channel> traction() {
 std::vector<channel> brakes() {
 	return {
 	    {"BrakeCtrlPos", [](auto const &M) { return M.BrakeCtrlPos; }},
-	    {"PipePress", [](auto const &M) { return M.PipePress; }},
+	    {"PipePress", [](auto const &M) { return M.brakePipe.pressure; }},
 	    {"BrakePress", [](auto const &M) { return M.BrakePress; }},
 	    {"LocBrakePress", [](auto const &M) { return M.LocBrakePress; }},
 	    {"BRP", [](auto const &M) { return M.Hamulec->GetBRP(); }},
@@ -86,9 +86,9 @@ std::vector<channel> brakes() {
 
 std::vector<channel> air() {
 	return {
-	    {"Compressor", [](auto const &M) { return M.Compressor; }},
-	    {"CompressorFlag", [](auto const &M) { return M.CompressorFlag ? 1.0 : 0.0; }},
-	    {"ScndPipePress", [](auto const &M) { return M.ScndPipePress; }},
+	    {"Compressor", [](auto const &M) { return M.air.mainReservoirPressure; }},
+	    {"CompressorFlag", [](auto const &M) { return M.air.compressor.running ? 1.0 : 0.0; }},
+	    {"ScndPipePress", [](auto const &M) { return M.mainPipe.pressure; }},
 	};
 }
 
@@ -162,7 +162,7 @@ std::vector<channel> parameters() {
 	    {"CntrlPipePress", [](auto const &M) { return M.CntrlPipePress; }},
 	    {"BrakeVolume", [](auto const &M) { return M.BrakeVolume; }},
 	    {"BrakeVVolume", [](auto const &M) { return M.BrakeVVolume; }},
-	    {"VeselVolume", [](auto const &M) { return M.VeselVolume; }},
+	    {"VeselVolume", [](auto const &M) { return M.air.mainReservoirVolume; }},
 	    {"BrakeCylNo", [](auto const &M) { return M.BrakeCylNo; }},
 	    {"BrakeCylRadius", [](auto const &M) { return M.BrakeCylRadius; }},
 	    {"BrakeCylDist", [](auto const &M) { return M.BrakeCylDist; }},
@@ -172,11 +172,11 @@ std::vector<channel> parameters() {
 	    {"RapidMult", [](auto const &M) { return M.RapidMult; }},
 	    {"RapidVel", [](auto const &M) { return M.RapidVel; }},
 	    {"BrakeValveSize", [](auto const &M) { return M.BrakeValveSize; }},
-	    {"MinCompressor", [](auto const &M) { return M.MinCompressor; }},
-	    {"MaxCompressor", [](auto const &M) { return M.MaxCompressor; }},
-	    {"CompressorSpeed", [](auto const &M) { return M.CompressorSpeed; }},
+	    {"MinCompressor", [](auto const &M) { return M.air.compressor.minPressure; }},
+	    {"MaxCompressor", [](auto const &M) { return M.air.compressor.maxPressure; }},
+	    {"CompressorSpeed", [](auto const &M) { return M.air.compressor.speed; }},
 	    {"EmergencyValveOn", [](auto const &M) { return M.EmergencyValveOn; }},
-	    {"AirLeakRate", [](auto const &M) { return M.AirLeakRate; }},
+	    {"AirLeakRate", [](auto const &M) { return M.air.leakRate; }},
 	    {"BrakeCtrlPosNo", [](auto const &M) { return M.BrakeCtrlPosNo; }},
 	    {"MainCtrlPosNo", [](auto const &M) { return M.MainCtrlPosNo; }},
 	    {"ScndCtrlPosNo", [](auto const &M) { return M.ScndCtrlPosNo; }},

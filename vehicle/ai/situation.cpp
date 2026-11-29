@@ -143,7 +143,7 @@ TController::control_pantographs() {
     if( pantographUnit->EnginePowerSource.SourceType != TPowerSource::CurrentCollector ) { return; }
 
     if( false == pantographUnit->PantAutoValve
-     && occupied->ScndPipePress > 4.3 ) {
+     && occupied->mainPipe.pressure > 4.3 ) {
         // gdy główna sprężarka bezpiecznie nabije ciśnienie to można przestawić kurek na zasilanie pantografów z głównej pneumatyki
         cue_action( driver_hint::pantographairsourcesetmain );
     }
