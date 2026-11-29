@@ -300,8 +300,9 @@ void gfx::local_lights::gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const
 			light compartmentlight;
 			compartmentlight.position = Vehicle->GetWorldPosition(glm::dvec3{data.center});
 			compartmentlight.color = to_linear(Vehicle->InteriorLight) * (level * Compartmentbrightness);
-			// the light goes out of the windows a little; there are no shadows to keep it in, so it doesn't reach far
-			compartmentlight.range = std::clamp(glm::length(data.extent) * 1.5f, 2.f, std::min(light_range(compartmentlight.color), 15.f));
+			// the light goes out of the windows a little; there are no shadows to keep it in, so it doesn't reach far. a dim one
+			// reaches less than 2 m: then that's its range (std::clamp with the bounds the other way round asserts in a debug build)
+			compartmentlight.range = std::min(std::max(glm::length(data.extent) * 1.5f, 2.f), std::min(light_range(compartmentlight.color), 15.f));
 			m_lights.emplace_back(compartmentlight);
 			++m_compartmentcount;
 		}
