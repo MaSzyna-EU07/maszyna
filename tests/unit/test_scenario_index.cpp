@@ -7,6 +7,7 @@
 #include "doctest.h"
 #include "editor/project/scenarioIndex.hpp"
 #include "editor/project/sceneryText.hpp"
+#include "scratch.h"
 
 #include <format>
 #include <string>
@@ -112,6 +113,18 @@ TEST_CASE("scenario index: the scenery read as the simulator reads it, the inclu
 	CHECK(missing.problems.size() == 1);
 	CHECK(missing.statements.empty());
 	CHECK_FALSE(missing.uses_map());
+}
+
+TEST_CASE("scenario index: a file including itself, on its own or through another one, is told and not read again") {
+	test::scratch_folder const folder{"scenery_text_cycle"};
+	folder.write("petla.scn", "node -1 0 a memcell 0 0 0 endmemcell\ninclude petla/druga.scm end\n");
+	folder.write("petla/druga.scm", "node -1 0 b memcell 0 0 0 endmemcell\ninclude PETLA.scn end\n");
+	auto const scenery{scenery_text::read(folder.root(), "petla.scn")};
+	REQUIRE(scenery.problems.size() == 1);
+	CHECK(scenery.problems.front() == "PETLA.scn includes itself, included from petla/druga.scm line 2");
+	REQUIRE(scenery.files.size() == 3);
+	CHECK(scenery.files[2].missing);
+	CHECK(std::ranges::count(scenery.statements, std::string{"node"}, &scenery_text::statement::keyword) == 2);
 }
 
 TEST_CASE("scenario index: the words of the text as the parser splits them") {
