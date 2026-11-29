@@ -36,11 +36,11 @@ float smooth(float const Edge0, float const Edge1, float const Value)
 	return t * t * (3.f - 2.f * t);
 }
 
-// at full: a cluster of butterflies over every so many square metres of grass, a swarm of flies over every so many of grass and
-// of water
-float constexpr CLUSTER_AREA{100.f};
-float constexpr SWARM_AREA{120.f};
-float constexpr WATER_SWARM_AREA{25.f};
+// at full: so many clusters of butterflies within the reach when all about is grass, however far it is (the farther, the sparser
+// they are), a swarm of flies over every so many square metres of grass and of water (they're seen near only)
+float constexpr CLUSTERS_IN_REACH{40.f};
+float constexpr SWARM_AREA{400.f};
+float constexpr WATER_SWARM_AREA{80.f};
 // flies are seen to so many metres only (insects.vert)
 double constexpr FLY_REACH{20.0};
 // the most clusters and swarms of a tile, whatever its size
@@ -117,7 +117,8 @@ field_insects field_insects::now()
 	auto const temperature{Global.AirTemperature};
 	auto const butterflies{day * sky * season * smooth(9.f, 15.f, temperature)};
 	auto const flies{dusk * smooth(6.f, 12.f, temperature) * (0.5f + 0.5f * season)};
-	insects.butterflies = Global.insects_density * butterflies / CLUSTER_AREA;
+	auto const reacharea{static_cast<float>(M_PI) * Global.insects_range * Global.insects_range};
+	insects.butterflies = Global.insects_density * butterflies * CLUSTERS_IN_REACH / reacharea;
 	insects.swarms = Global.insects_density * flies / SWARM_AREA;
 	insects.water = Global.insects_density * flies / WATER_SWARM_AREA;
 	insects.reach = Global.insects_range;

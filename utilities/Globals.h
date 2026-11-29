@@ -669,7 +669,7 @@ struct global_settings {
     // of the year without the winter, in dry weather, near the camera; the butterflies from the atlas fx/butterflies
     bool insects { true };
     float insects_density { 1.f }; // how many of them, 1: as many as usual, 0-3
-    float insects_range { 40.f }; // distance from the camera they are drawn to, metres
+    float insects_range { 100.f }; // distance from the camera they are drawn to, metres
     // deer at the tracks (world/deer.cpp): put on the path ahead of the train of the player, grazing, they run away from the horn
     // or the train coming close. off unless turned on
     bool deer { false };
