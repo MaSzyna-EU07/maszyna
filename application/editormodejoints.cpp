@@ -490,30 +490,30 @@ bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, 
 		std::string reason;
 		return Track->eType == tt_Normal && editor_track::can_edit_geometry(*Track, reason) && scene::Layers.editable(Track);
 	};
-	TTrack *mover{nullptr};
+	TTrack *physics{nullptr};
 	editor_track::point_ref moved;
 	TTrack *fixed{nullptr};
 	editor_track::point_ref held;
 	if (movable(Issue.track))
 	{
-		mover = Issue.track;
+		physics = Issue.track;
 		moved = Issue.point;
 		fixed = Issue.other;
 		held = Issue.theirs;
 	}
 	else if (movable(Issue.other) && (Issue.type != kind::gap || false == editor_track::is_connected(*Issue.other, Issue.theirs)))
 	{
-		mover = Issue.other;
+		physics = Issue.other;
 		moved = Issue.theirs;
 		fixed = Issue.track;
 		held = Issue.point;
 	}
-	if (mover == nullptr)
+	if (physics == nullptr)
 		return false;
-	if (std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == mover; }))
-		States.emplace_back(mover, editor_track::capture(*mover));
-	if (std::find(Changed.begin(), Changed.end(), mover) == Changed.end())
-		Changed.push_back(mover);
+	if (std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == physics; }))
+		States.emplace_back(physics, editor_track::capture(*physics));
+	if (std::find(Changed.begin(), Changed.end(), physics) == Changed.end())
+		Changed.push_back(physics);
 	editor_track::snap_target target;
 	target.track = fixed;
 	target.point = held;
@@ -524,14 +524,14 @@ bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, 
 	case kind::gap:
 	case kind::kink:
 	case kind::grade:
-		editor_track::snap_point(*mover, moved, target, true);
+		editor_track::snap_point(*physics, moved, target, true);
 		break;
 	case kind::step:
-		editor_track::snap_point(*mover, moved, target, false);
+		editor_track::snap_point(*physics, moved, target, false);
 		break;
 	case kind::cant:
 	{
-		auto &path{mover->m_paths[moved.path]};
+		auto &path{physics->m_paths[moved.path]};
 		auto const roll{static_cast<float>(roll_into(*fixed, held))};
 		if (at_start(moved))
 			path.rolls[0] = -roll;

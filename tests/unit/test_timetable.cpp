@@ -2,7 +2,7 @@
 #include "doctest.h"
 #include "vehicle.h"
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 #include "utilities/utilities.h"
 #include "vehicle/timetableservice.h"
 #include "world/timetablereader.h"
@@ -269,20 +269,20 @@ TEST_CASE("timetable: the AI opens the doors from the cab as the vehicle and the
 	auto const notcentral{flags(no, unset, unset, unset)};
 
 	unit->Doors.open_control = control_t::driver;
-	CHECK(timetable::opens_doors(unit.mover(), {}));
-	CHECK(timetable::opens_doors(unit.mover(), notcentral)); // the driver's doors open only from the cab
+	CHECK(timetable::opens_doors(unit.physics(), {}));
+	CHECK(timetable::opens_doors(unit.physics(), notcentral)); // the driver's doors open only from the cab
 	unit->Doors.open_control = control_t::conductor;
-	CHECK(timetable::opens_doors(unit.mover(), {}));
+	CHECK(timetable::opens_doors(unit.physics(), {}));
 	// doors of mixed control are left to the passengers, unless the timetable has the driver open them all
 	unit->Doors.open_control = control_t::mixed;
-	CHECK_FALSE(timetable::opens_doors(unit.mover(), {}));
-	CHECK_FALSE(timetable::opens_doors(unit.mover(), notcentral));
-	CHECK(timetable::opens_doors(unit.mover(), central));
+	CHECK_FALSE(timetable::opens_doors(unit.physics(), {}));
+	CHECK_FALSE(timetable::opens_doors(unit.physics(), notcentral));
+	CHECK(timetable::opens_doors(unit.physics(), central));
 	// the passengers' own doors and the automatic ones can't be opened from the cab
 	unit->Doors.open_control = control_t::passenger;
-	CHECK_FALSE(timetable::opens_doors(unit.mover(), central));
+	CHECK_FALSE(timetable::opens_doors(unit.physics(), central));
 	unit->Doors.open_control = control_t::autonomous;
-	CHECK_FALSE(timetable::opens_doors(unit.mover(), central));
+	CHECK_FALSE(timetable::opens_doors(unit.physics(), central));
 }
 
 TEST_CASE("timetable: the doorsteps, the conductor and the brake test as the timetable says") {

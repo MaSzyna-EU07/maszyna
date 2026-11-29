@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
 #include "audio/audiorenderer_extra.h"
+#include "physics/vehicle.h"
 
 #include <format>
 
@@ -31,7 +32,7 @@ int current_listener_location() {
         Global.CabWindowOpen,
         FreeFlyModeFlag,
         listenervehicle != nullptr,
-        listenervehicle != nullptr ? listenervehicle->MoverParameters->CabOccupied : 0 );
+        listenervehicle != nullptr ? listenervehicle->physics->CabOccupied() : 0 );
 }
 
 } // namespace

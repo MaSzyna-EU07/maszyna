@@ -698,7 +698,7 @@ TEST_CASE("parser: read line by line, a line starting with include is the direct
 
 namespace {
 
-// the lines of a file, read the way the vehicle's .fiz is (TMoverParameters::LoadFIZ_Parse): line by line while the
+// the lines of a file, read the way the vehicle's .fiz is (physics::Vehicle::LoadFIZ_Parse): line by line while the
 // parser is ok
 std::string fiz_lines(cParser &Parser) {
 	std::string joined;
