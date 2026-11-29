@@ -789,7 +789,11 @@ void editor_mode::model_saved(bool const Success)
 	std::string error;
 	if (false == model().session.save(error))
 	{
-		ui()->set_status(format(STR_C("The project of the map isn't saved: %s"), error.c_str()), true);
+		auto status{format(STR_C("The project of the map isn't saved: %s"), error.c_str())};
+		// the scenery just saved without the assumptions of the project: they're in neither file till the next save puts them back
+		if (m_setup_moving)
+			status += "\n" + STR("Save again: till then the assumptions of the project are in neither file");
+		ui()->set_status(status, true);
 		WriteLog("Editor: the project of the map isn't saved: " + error, logtype::generic);
 		setup_project_saved(false);
 		return;

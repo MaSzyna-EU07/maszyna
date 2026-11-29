@@ -14919,6 +14919,9 @@ msgstr "połączenie końców"
 msgid "delete line"
 msgstr "usunięcie linii"
 
+msgid "Save again: till then the assumptions of the project are in neither file"
+msgstr "Zapisz ponownie: do tego czasu założeń projektu nie ma w żadnym z plików"
+
 msgid "The project of the map isn't saved: %s"
 msgstr "Projekt mapy nie został zapisany: %s"
 
