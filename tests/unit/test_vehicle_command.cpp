@@ -37,6 +37,14 @@ TEST_CASE("vehicle commands: the empty text, an unknown one, the load") {
 	CHECK(unload.command == VehicleCommand::unload);
 	CHECK(unload.argument == "passengers");
 
+	// a load without a name is a load of no name, not an exception: the vehicle loads nothing for it
+	auto const noname{ParseVehicleCommand("Load=")};
+	CHECK(noname.command == VehicleCommand::load);
+	CHECK(noname.argument.empty());
+	CHECK(ParseVehicleCommand("UnLoad=  ").argument.empty());
+	// a space after the = is skipped, as extract_value() does
+	CHECK(ParseVehicleCommand("Load= Coal").argument == "Coal");
+
 	CHECK(VehicleCommandName(VehicleCommand::none).empty());
 	CHECK(VehicleCommandName(VehicleCommand::unknown).empty());
 	CHECK(VehicleCommandName(VehicleCommand::integratedController) == "EIMIC");

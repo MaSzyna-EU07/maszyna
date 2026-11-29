@@ -304,12 +304,6 @@ char const *kind_name(collision::vehicle_kind const Kind)
 }
 
 } // namespace
-
-// the force pressing the end in, of the coupling or of the buffers touching [N]: forwards at the front pulls
-double compression_at(TCoupling const &Coupler, VehicleEnd const End)
-{
-	return std::max(0.0, (End == VehicleEnd::front ? -1.0 : 1.0) * Coupler.CForce);
-}
 namespace
 {
 

@@ -499,7 +499,7 @@ enum class train_type
 	et42,
 	/// <summary>EP05 locomotive.</summary>
 	ep05,
-	/// <summary>SN61 railcar: the type is read, but nothing handles it on its own.</summary>
+	/// <summary>SN61 railcar: the physics has nothing of its own for it; the AI, after setting the direction, moves the master controller up to a position with engine torque so the engine doesn't stall (TController::DirectionForward()).</summary>
 	sn61,
 	/// <summary>Pseudo-diesel (an electric drivetrain with the input model of a diesel).</summary>
 	pseudodiesel,

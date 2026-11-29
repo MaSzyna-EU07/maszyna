@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
+
 #include "physics/vehicle.h"
 
 const double CouplerTune = 0.1; // skalowanie tlumiennosci
@@ -27,7 +29,11 @@ int DirF(VehicleEnd CouplerN);
 
 double TableInterpolation(std::map<double, double> &Map, double Parameter);
 
-double compression_at(TCoupling const &Coupler, VehicleEnd const End);
+// the force pressing the end in, of the coupling or of the buffers touching [N]: forwards at the front pulls
+inline double compression_at(TCoupling const &Coupler, VehicleEnd const End)
+{
+	return std::max(0.0, (End == VehicleEnd::front ? -1.0 : 1.0) * Coupler.CForce);
+}
 
 bool issection(std::string_view Name, std::string_view Input);
 

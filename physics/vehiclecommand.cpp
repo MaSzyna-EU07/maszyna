@@ -84,6 +84,17 @@ constexpr std::array<std::pair<VehicleCommand, std::string_view>, 59> commandNam
     {unknown, ""},
 }};
 
+// the name of the load after Load= or UnLoad= (key) at the start of the text, empty when nothing follows the = but
+// spaces: extract_value() would throw there, reading past the end of the text
+std::string loadName(std::string_view const key, std::string_view const text)
+{
+	if (text.find_first_not_of(' ', key.size() + 1) == std::string_view::npos)
+	{
+		return {};
+	}
+	return extract_value(std::string{key}, std::string{text});
+}
+
 } // namespace
 
 ParsedVehicleCommand ParseVehicleCommand(std::string const &Text)
@@ -95,11 +106,11 @@ ParsedVehicleCommand ParseVehicleCommand(std::string const &Text)
 	// Load= and UnLoad= begin the text, the name of the load follows
 	if (Text.starts_with("Load="))
 	{
-		return {load, extract_value("Load", Text)};
+		return {load, loadName("Load", Text)};
 	}
 	if (Text.starts_with("UnLoad="))
 	{
-		return {unload, extract_value("UnLoad", Text)};
+		return {unload, loadName("UnLoad", Text)};
 	}
 	auto const named{std::ranges::find(commandNames, std::string_view{Text}, &std::pair<VehicleCommand, std::string_view>::second)};
 	if (named == commandNames.end() || named->first == load || named->first == unload)
