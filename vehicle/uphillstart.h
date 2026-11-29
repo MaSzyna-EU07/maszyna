@@ -62,6 +62,46 @@ struct top_up {
 	bool done{false}; // a step added next to nothing: no more of them in this start
 };
 
+// where a start has got to
+enum class Phase {
+	none, // no start uphill
+	holding, // the train brake holds the train until the power does
+	releasing // the power holds the train and the train brake is being released
+};
+
+// the start uphill as the driver keeps it in mind
+struct Progress {
+	Phase phase{Phase::none};
+	bool toppingUp{false}; // in this step the train brake is applied further, before the locomotive brake comes off
+	top_up brakeTopUp; // what has been done to apply the train brake further
+	double startTime{0.0}; // when the start began, or the train brake last held the train [s]
+	double releaseTime{0.0}; // when the release began [s]
+	double tractiveForce{0.0}; // of the consist, in the direction of travel [N]
+	double holdingForce{0.0}; // the grade force on the consist [N]
+
+	bool IsActive() const { return phase != Phase::none; }
+	bool IsHolding() const { return phase == Phase::holding; }
+	bool IsReleasing() const { return phase == Phase::releasing; }
+	// the start begins at the given time, the train brake holding the train
+	void Begin(double const Time)
+	{
+		phase = Phase::holding;
+		brakeTopUp = {};
+		startTime = Time;
+	}
+	// the power holds the train from the given time, the train brake is released
+	void Release(double const Time)
+	{
+		phase = Phase::releasing;
+		releaseTime = Time;
+	}
+	void End()
+	{
+		phase = Phase::none;
+		toppingUp = false;
+	}
+};
+
 enum class top_up_action {
 	none, // the brake holds the train, or can't be made to: the start goes on
 	wait, // the cylinders are still filling after the last step

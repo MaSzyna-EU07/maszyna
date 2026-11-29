@@ -93,6 +93,50 @@ To keep the gate passing, write new code so that it doesn't raise the rules that
 The project is C++20 (`CMAKE_CXX_STANDARD 20`), so no C++23 library addition is available on any compiler. That rules out
 `std::ranges::to`, `views::zip`, `views::enumerate`, `ranges::contains`, `std::print` and `std::expected`.
 
+## Naming and the vehicle code
+
+New code, and code that gets restructured, is named in English with these cases:
+
+- **PascalCase** for types (classes, structs, enums, aliases), for public member functions and for free functions declared in
+  headers.
+- **camelCase** for everything else: private and internal functions (those of an anonymous namespace too), all variables, members
+  (public ones too) and parameters, and the values of enums (`VehicleCommand::mainController`).
+- No prefixes of the type or the kind (`f`, `i`, `b`, `mv`, `p` and the like) and no Polish names (`zaluzje`, `temperatura1`).
+
+Code that isn't otherwise touched keeps its names; renaming a member goes together with the restructuring of its part. What files,
+scripts and the log read stays byte for byte the same whatever the C++ names are: the keywords of the `.fiz` and the scenery, the
+keys of the dictionaries of the Python screens, the texts of the log and of `STR(...)`.
+
+The vehicle code is in `physics/` (the physics of the vehicles: `vehicle.h` with the class `physics::Vehicle`, and `physics/components/*.cpp` by subsystem, `brakes.*`,
+couplers, collisions, derailment) and `vehicle/` (the vehicle in the scenery, the cab, the AI). Keep it that way:
+
+- `physics/vehicletypes.h` holds the vocabulary the rest of the simulator passes around (vehicle ends, sides, couplings, lights,
+  sounds, the types of drive and brake). A header that only names these includes it, not `physics/vehicle.h`; a header that only
+  points at a `physics::Vehicle` or a `TDynamicObject` declares it (`utilities/Classes.h`) and includes neither.
+- A state of several mutually exclusive values is an `enum class`, a set of independent conditions is named fields, not the bits of
+  an `int`. Numbers of the formats (`.scn`, events, the network) are read into these where they come in and written where they go out.
+- The commands between the vehicles are `VehicleCommand` (`physics/vehiclecommand.h`); their text names only matter where a command
+  comes as text.
+- What depends on the kind of drive (`EngineType`) goes into its class in `physics/components/drive.*`, not into a new `switch`.
+- The parts of `physics::Vehicle` are components, as `physics/components/maincircuit.h`, `lowvoltage.h`, `pantographs.h` and
+  `airsupply.h` show: what the `.fiz` defines is in their public `config`, written only by the parser and the setup of the vehicle;
+  their state is private, read through queries and changed through operations named after what happens (`Close()`,
+  `ResetGround()`, `Switch()`). The logic that concerns only a part is its own (`Update()` of the converter, of the compressor, of
+  the air of the pantographs), and the vehicle hands it what it needs as plain values (`ConverterSupply`, `CompressorInputs`) rather
+  than a `physics::Vehicle &`. The vehicle decides when a part acts and follows up what a step of it reports. A test that sets a
+  state directly uses the `...ForTest()` operation of the part, never a back door in the game's code. A new part follows the same
+  pattern, and a part being worked on moves to it.
+- Outside `physics/` the state of a `physics::Vehicle` is changed only through its operations (`SetMainCtrlPos()`,
+  `SetLitLights()`, `UnloadStep()`, `ShakeVertically()`, ...), never by writing its fields; the only exception is its definition,
+  which the scenery and the `.mmd` adjust as the vehicle loads. A field the rest of the simulator only reads is private with a
+  query named as the field was (`Vmax()`, `Ft()`), a field nothing outside uses is private outright, and a new field starts
+  private. The same holds for `TController`: the cab and the events read it through its queries; only the debug and timetable
+  panels are its friends.
+- What concerns a consist rather than a vehicle works on the vehicles of the consist given to it in their order
+  (`physics::ConsistBrakeBlending`), not on `TDynamicObject`, so that it can be tested without the scenery.
+- The renderer and the rest of the simulator outside `physics/` and `vehicle/` read a vehicle through `TDynamicObject` (its
+  dimensions, speed, active cab, lights), not through `physics/vehicle.h`.
+
 ## Renderers: the move to OpenGL 4.6 and Vulkan
 
 The renderers on `master` are to be replaced. `feat/gl46-migration` (PR #216, a draft with milestone 27.04, to be merged after the
