@@ -28,7 +28,7 @@ namespace trees
 // the folder of the models of the pool among the models of the game, as the sceneries name them
 inline constexpr std::string_view pool_folder{"treegenx/"};
 // raised with every change to what the generator makes: the models made before are then made again, in a folder of their own
-inline constexpr int generator_version{5};
+inline constexpr int generator_version{13};
 
 struct pool_settings
 {

@@ -46,13 +46,13 @@ leaf_size 0.17
 leaf_density 30
 leaf_budget 11000
 twig_radius 0.03
-bark 122 82 60
-leaf_summer 62 88 52
-leaf_spring 70 98 55
-leaf_autumn 62 88 52
+bark 104 88 76
+leaf_summer 80 106 76
+leaf_spring 88 116 80
+leaf_autumn 80 106 76
 evergreen 1
 stiffness 1.1
-twig 92 74 60
+twig 140 92 62
 )tree"};
 
 constexpr std::string_view spruce{R"tree(

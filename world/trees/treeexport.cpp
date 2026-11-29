@@ -72,7 +72,7 @@ int shade_of(float const Shade)
 
 glm::ivec3 darker(glm::ivec3 const &Colour, int const Shade)
 {
-	constexpr std::array light{0.6f, 0.8f, 1.f};
+	constexpr std::array light{0.75f, 0.88f, 1.f};
 	return glm::ivec3{glm::vec3{Colour} * light[static_cast<std::size_t>(std::clamp(Shade, 0, leaf_shades - 1))] + 0.5f};
 }
 
@@ -83,7 +83,22 @@ struct submodel
 	float closest{0.f};
 	float farthest{0.f};
 	std::string map{"none"};
+	// the wind (shaders tree_sway.glsl): the height of the tree, m, and the stiffness of its species
+	float height{0.f};
+	float stiffness{1.f};
 };
+
+// how a vertex goes in the wind, the userdata of the model the vertex shaders sway it by (tree_sway.glsl): x m it goes along a wind
+// of 10 m/s, the crown bending the more the higher it is; y m its leaves and twigs flutter; z the phase of the flutter, 0..1; w 2,
+// a vertex of a tree (a model without userdata reads the default of the attribute, w 1, and stays still)
+glm::vec4 sway_of(vertex const &Vertex, submodel const &Model)
+{
+	auto const stiff{std::max(Model.stiffness, 0.2f)};
+	auto const up{std::clamp(Vertex.position.y / std::max(Model.height, 1.f), 0.f, 1.f)};
+	auto const bend{0.012f * Model.height * up * up / stiff};
+	auto const flutter{0.05f * std::clamp(Vertex.flex, 0.f, 1.f) / stiff};
+	return {bend, flutter, Vertex.phase, 2.f};
+}
 
 // the triangles of a part the filter keeps, as a submodel; nothing is written when none is kept
 void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part, std::function<bool(vertex const &)> const &Keep)
@@ -130,6 +145,7 @@ void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part,
 	Out << std::format("Parent: none\nType: Mesh\nName: {}\nAnim: false\nAmbient: {} {} {}\nDiffuse: {} {} {}\n", Model.name, colour.r, colour.g, colour.b, colour.r, colour.g, colour.b)
 	    << "Specular: 0 0 0\nSelfIllum: false\nWire: false\nWireSize: 1\nOpacity: 1\n" << std::format("Map: {}\n", Model.map)
 	    << std::format("MaxDistance: {}\nMinDistance: {}\n", Model.farthest, Model.closest) << "Transform:\n 1 0 0 0\n 0 1 0 0\n 0 0 1 0\n 0 0 0 1\n\n"
+	    << "UserData: true\n"
 	    << "NumIndices: " << indices.size() << "\n";
 	for (std::size_t index = 0; index < indices.size(); index += 3)
 		Out << std::format("{} {} {}\n", indices[index], indices[index + 1], indices[index + 2]);
@@ -142,6 +158,11 @@ void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part,
 		Out << compact(position.x, 3) << ' ' << compact(position.y, 3) << ' ' << compact(position.z, 3) << ' ' << compact(normal.x, 2) << ' ' << compact(normal.y, 2) << ' ' << compact(normal.z, 2)
 		    << ' ' << compact(point.uv.x, 3) << ' ' << compact(point.uv.y, 3) << ' ' << compact(tangent.x, 2) << ' ' << compact(tangent.y, 2) << ' ' << compact(tangent.z, 2) << ' '
 		    << compact(point.tangent.w, 0) << '\n';
+	}
+	for (auto const &point : vertices)
+	{
+		auto const sway{sway_of(point, Model)};
+		Out << compact(sway.x, 3) << ' ' << compact(sway.y, 3) << ' ' << compact(sway.z, 2) << ' ' << compact(sway.w, 0) << '\n';
 	}
 	Out << "\n";
 }
@@ -190,12 +211,19 @@ void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species 
 {
 	Out << std::format("// {} ({}), made by the tree generator of MaSzyna\n\n", Species.name, Species.id);
 	auto const look{look_of(Species, Settings.time)};
+	// the height of the tree, for its sway in the wind: the highest point of its nearest level
+	float height{0.f};
+	if (false == Levels.empty())
+		for (auto const &part : Levels.front().parts)
+			for (auto const &point : part.vertices)
+				height = std::max(height, point.position.y);
 	for (auto const &level : Levels)
 	{
 		auto const index{static_cast<std::size_t>(std::max(0, level.level))};
 		auto const closest{index == 0 || index > Settings.distances.size() ? 0.f : Settings.distances[index - 1]};
 		auto const farthest{index < Settings.distances.size() ? Settings.distances[index] : 3000.f};
-		auto const named{[&level, closest, farthest](std::string_view const Name, glm::ivec3 const &Colour) { return submodel{std::format("lod{}_{}", level.level, Name), Colour, closest, farthest}; }};
+		auto const named{[&level, closest, farthest, height, &Species](std::string_view const Name, glm::ivec3 const &Colour)
+		                 { return submodel{std::format("lod{}_{}", level.level, Name), Colour, closest, farthest, "none", height, Species.stiffness}; }};
 		// a part with its texture, where the model is textured
 		auto const mapped{[&Species, &Settings, &named](std::string_view const Name, glm::ivec3 const &Colour, std::string_view const Texture)
 		                  {

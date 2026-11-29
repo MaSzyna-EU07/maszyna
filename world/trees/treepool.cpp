@@ -233,7 +233,7 @@ bool write_variant(variant const &Variant, season const Season, float const Shar
 		settings.textured = true;
 		// the levels changing as the leaves of a tree get smaller on the screen: one by one till a leaf is a few pixels, clumps beyond,
 		// the far one as far as a tree can be told from the others; a scenery's own range of the node limits it more
-		settings.distances = {40.f, 150.f, 500.f, 1800.f};
+		settings.distances = {300.f, 700.f, 1500.f, 3000.f};
 		write_t3d(out, meshes, *profile, settings);
 		if (false == out.good())
 		{

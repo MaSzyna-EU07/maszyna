@@ -87,6 +87,12 @@ std::uint32_t seed_of(std::string_view const Id)
 	return seed;
 }
 
+// how much lighter than the colour of the profile the bark and the leaves are painted: the colours of the profiles are the ones of
+// a photograph in the shade, and painted as they are the leaves reflect a third of what real ones do (some 5% of the green as
+// against 10 to 15%), so a crown in the shadow of its own leaves, lit by the sky alone, went black
+constexpr float bark_albedo{1.3f};
+constexpr float leaf_albedo{1.45f};
+
 void put(image &Image, int const X, int const Y, glm::vec3 const &Colour)
 {
 	auto const index{(static_cast<std::size_t>(Y) * static_cast<std::size_t>(Image.width) + static_cast<std::size_t>(X)) * 3};
@@ -168,7 +174,7 @@ image bark_image(species const &Species, glm::ivec3 const &Colour, bool const Tw
 	auto made{blank(Size)};
 	auto const look{look_of_bark(Species)};
 	auto const seed{seed_of(Species.id) + (Twig ? 17u : 0u)};
-	glm::vec3 const colour{Colour};
+	glm::vec3 const colour{glm::vec3{Colour} * bark_albedo};
 	for (int y = 0; y < made.height; ++y)
 	{
 		for (int x = 0; x < made.width; ++x)
@@ -188,7 +194,7 @@ image leaf_image(species const &Species, glm::ivec3 const &Colour, int const Siz
 	auto made{blank(Size)};
 	auto const seed{seed_of(Species.id) + 31u};
 	auto const needles{Species.leaves == foliage::needle_tuft || Species.leaves == foliage::needle_brush || Species.leaves == foliage::needle_flat};
-	glm::vec3 const colour{Colour};
+	glm::vec3 const colour{glm::vec3{Colour} * leaf_albedo};
 	for (int y = 0; y < made.height; ++y)
 	{
 		for (int x = 0; x < made.width; ++x)

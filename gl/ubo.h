@@ -196,9 +196,12 @@ namespace gl
         glm::vec4 cab_probe_sun_color;
         glm::vec4 cab_probe_sun_box;
         glm::vec4 cab_probe_sun_world;
+        // the wind swaying the trees of TreeGenX (tree_sway.glsl): xyz the wind in the space of the view of the pass, m/s (none with
+        // treegenx.wind off), w the time, seconds
+        glm::vec4 tree_wind;
     };
 
-    static_assert(sizeof(scene_ubs) == 928 + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 944 + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     const size_t MAX_PARAMS = 3;
 

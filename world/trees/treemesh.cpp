@@ -454,10 +454,12 @@ class builder
 		}
 	}
 
-	// the normal a leaf is lit by: mostly out of the crown, a little its own, so the crown is lit as one body and still shimmers
+	// the normal a leaf is lit by: out of the crown, tilted up to the sky, a little its own, so the crown is lit as one body and
+	// still shimmers. the tilt up stands for the light a leaf lets through: the side of the crown away from the sun, seen against
+	// it, still takes some of the sun and the whole of the sky over it, instead of going black
 	static glm::vec3 lit_normal(leaf const &Leaf, glm::vec3 const &Own)
 	{
-		return unit(Leaf.outward * 0.7f + Own * 0.3f, Leaf.outward);
+		return unit(Leaf.outward * 0.5f + up * 0.4f + Own * 0.2f, up);
 	}
 
 	static vertex leaf_vertex(leaf const &Leaf, glm::vec3 const &Position, glm::vec3 const &Normal, glm::vec2 const &Uv, glm::vec3 const &Tangent)
@@ -554,13 +556,28 @@ class builder
 		triangle(Part, a, c, d);
 	}
 
-	// pine: a tuft of long needles round the end of a shoot, two sprays across each other, open forwards
+	// pine: a tuft of long needles round the end of a shoot, thin bundles of them fanning out of it in a cone, open forwards: the
+	// crown shows needles against the sky, not plates (two sprays across each other drew a tuft as two solid diamonds)
 	void needle_tuft(mesh_part &Part, leaf const &Leaf) const
 	{
-		auto const across{turned(square_to(Leaf.twig), Leaf.twig, Leaf.phase * two_pi)};
+		constexpr int bundles{5};
+		constexpr float spread{0.8f}; // how far out of the axis of the tuft a bundle leans, as a tangent: some 40 degrees
 		auto const along{unit(Leaf.twig * 0.8f + up * 0.2f, Leaf.twig)};
-		diamond(Part, Leaf, Leaf.base, along, across, Leaf.size, Leaf.size * 0.9f);
-		diamond(Part, Leaf, Leaf.base, along, unit(glm::cross(along, across), across), Leaf.size, Leaf.size * 0.9f);
+		auto const across{turned(square_to(along), along, Leaf.phase * two_pi)};
+		auto const length{Leaf.size * 1.1f};
+		auto const width{Leaf.size * 0.12f};
+		for (int index = 0; index < bundles; ++index)
+		{
+			auto const out{turned(across, along, two_pi * static_cast<float>(index) / static_cast<float>(bundles))};
+			auto const direction{unit(along + out * spread, along)};
+			auto const tangent{unit(glm::cross(along, out), square_to(direction))};
+			// the bundle faces out of the cone, as a petal of it
+			auto const face{unit(glm::cross(tangent, direction), out)};
+			auto const a{add(Part, leaf_vertex(Leaf, Leaf.base - tangent * (width * 0.5f), face, atlas_uv(Leaf, {0.35f, 0.f}), tangent))};
+			auto const b{add(Part, leaf_vertex(Leaf, Leaf.base + tangent * (width * 0.5f), face, atlas_uv(Leaf, {0.65f, 0.f}), tangent))};
+			auto const c{add(Part, leaf_vertex(Leaf, Leaf.base + direction * length, face, atlas_uv(Leaf, {0.5f, 1.f}), tangent))};
+			triangle(Part, a, b, c);
+		}
 	}
 
 	// how much longer than the size of a leaf the piece drawn for it is: a spray is a piece of a shoot with its needles
@@ -578,7 +595,8 @@ class builder
 		case foliage::needle_flat:
 			return 1.5f;
 		case foliage::needle_tuft:
-			return 0.75f;
+			// the bundles of a tuft cover a third of the cone they fan over, the clump some more of it, as the cone looks from afar
+			return 0.55f;
 		default:
 			// a leaf is a diamond its length long and twice its widest half width across; the clump, 1.6 times the square of its
 			// half length, covers as much

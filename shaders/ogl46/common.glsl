@@ -368,6 +368,8 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     vec4 cab_probe_sun_color;
     vec4 cab_probe_sun_box;
     vec4 cab_probe_sun_world;
+    // the wind swaying the trees of TreeGenX, see gl::scene_ubs and tree_sway.glsl
+    vec4 tree_wind;
 };
 
 #ifdef STAGE_VERTEX

@@ -1729,6 +1729,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		m_skyocclusion.setup_scene(scene_ubs, m_colorpass.pass_camera.position());
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
         scene_ubs.inv_view = glm::inverse( glm::mat4{ glm::mat3{ m_colorpass.pass_camera.modelview() } } );
+        setup_tree_wind( m_colorpass.pass_camera.modelview() );
         scene_ubo->update(scene_ubs);
 		scene_ubo->bind_uniform();
 		// the water on the windscreens of the cab: a step of its simulation once a frame, its storage for the glasses of every view
@@ -1912,6 +1913,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		// back to the rotation of the camera after the faces of the environment map, which are drawn with their own
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
+		setup_tree_wind(m_colorpass.pass_camera.modelview());
 		scene_ubo->update(scene_ubs);
 		Render(&simulation::Environment);
 
@@ -2301,6 +2303,8 @@ if (!Global.gfx_skippipeline)
                 (csmstageboundaries[ idx + 1 ])
               + ( m_shadowpass.size() - idx ) }; // we can fairly safely add some extra padding in the early stages
             scene_ubs.cascade_end[ idx ] = csmstagezfar * csmstagezfar; // store squared to allow semi-optimized length2 comparisons in the shader
+            // the trees sway in the shadows as in the view
+            setup_tree_wind( m_renderpass.pass_camera.modelview() );
             scene_ubo->update( scene_ubs );
 
             if( m_shadowcolor != colors::white ) {
@@ -2351,6 +2355,7 @@ if (!Global.gfx_skippipeline)
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		// world space directions of the shading of the face (the sky, the directional ambient light)
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_renderpass.pass_camera.modelview()}});
+		setup_tree_wind(m_renderpass.pass_camera.modelview());
 		scene_ubo->update(scene_ubs);
 		Render(&simulation::Environment);
 		// the passes after this one expect the state the opaque scenery left behind (depth writes on, no blending)
@@ -2867,6 +2872,12 @@ void opengl46_renderer::setup_shadow_bind_map()
             * glm::mat4{ glm::inverse( worldcam ) };
     }
 	scene_ubo->update(scene_ubs);
+}
+
+void opengl46_renderer::setup_tree_wind( glm::mat4 const &View ) {
+
+    auto const wind { Global.treegenx_wind ? glm::vec3{ simulation::Environment.wind() } : glm::vec3{ 0.f } };
+    scene_ubs.tree_wind = glm::vec4{ glm::mat3{ View } * wind, static_cast<float>( Timer::GetTime() ) };
 }
 
 void opengl46_renderer::setup_shadow_color( glm::vec4 const &Shadowcolor ) {
