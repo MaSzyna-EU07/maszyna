@@ -1756,16 +1756,8 @@ class Vehicle
 	// whether the door closure lamp in the cab of this vehicle is lit: with DoorClosureSignal, for the given state of the
 	// consist; without it, for the lock of the vehicle's own doors, as the lamp always worked
 	bool door_closure_lamp_lit(door_closure_t const Consist, bool const BlinkLit) const;
-	// the parts of update_doors()
-	// not const: the door they change is one of Doors.instances
-	void update_door_requests(basic_door &door, bool localopencontrol, bool remoteopencontrol, bool localclosecontrol, bool remoteclosecontrol);
-	void move_door(basic_door &door, double Deltatime);
-	bool door_open_request(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
-	bool door_close_request(basic_door const &door, bool localclosecontrol, bool remoteclosecontrol) const;
+	// whether the doors have the voltage they work on
 	bool doors_powered() const;
-	bool door_step_folding(basic_door const &door) const;
-	float door_open_duration(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
-	void update_door_timers(double Deltatime);
 
 	/* funkcje dla samochodow*/
 	bool ChangeOffsetH(double DeltaOffset);
