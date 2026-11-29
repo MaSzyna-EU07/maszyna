@@ -706,13 +706,26 @@ bool valid_variants(model const &Model, payload_reader &Reader) {
 	return all_nodes(Model, Reader, listsize);
 }
 
+// a clip is named by its index in ACLP, the other targets are components; a joint has to be one
+bool valid_binding_target(model const &Model, payload::channel_binding const &Binding) {
+	if (Binding.target == no_index)
+		return true;
+	if (Binding.kind == payload::binding_kind::clip)
+		return Binding.target < Model.clips.size();
+	if (Binding.kind == payload::binding_kind::joint)
+		return Binding.target < Model.components.size() && Model.components[Binding.target].type == component::joint;
+	return valid_optional_component(Model, Binding.target);
+}
+
 bool valid_channel(model const &Model, payload_reader &Reader) {
 	payload::channel channel;
 	if (false == Reader.get(channel) || false == valid_string(Model, channel.name))
 		return false;
 	for (std::uint32_t idx = 0; idx < channel.binding_count; ++idx) {
 		payload::channel_binding binding;
-		if (false == Reader.get(binding) || binding.kind > payload::binding_kind::light_slot || false == valid_optional_component(Model, binding.target))
+		if (false == Reader.get(binding) || binding.kind > payload::binding_kind::light_slot)
+			return false;
+		if (false == valid_binding_target(Model, binding))
 			return false;
 	}
 	return true;

@@ -525,7 +525,7 @@ static_assert(sizeof(channel) == 20);
 struct channel_binding {
 	binding_kind kind{binding_kind::joint};
 	std::array<std::uint8_t, 3> reserved{};
-	std::uint32_t target{no_index}; // component
+	std::uint32_t target{no_index}; // a JOIN component, a clip (its index in ACLP), a VARI or an LSLT component
 	float scale{1.f}; // target value = channel value * scale + offset
 	float offset{0.f};
 };

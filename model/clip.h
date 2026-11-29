@@ -77,4 +77,56 @@ glm::quat sample_rotation(track const &Track, float Time);
 // the transform of the node within its parent at Time: T * R * S, each part from its track or the rest of the node
 glm::mat4 local_transform(clip const &Clip, node_tracks const &Node, float Time);
 
+// the channels of an EU07M model (CHNL): a named value which moves joints (JOIN) and sets the time of clips
+enum class joint_type : std::uint8_t
+{
+	fixed,
+	hinge, // turns about the axis, radians
+	ball, // not driven by a channel
+	slider, // moves along the axis, metres
+	screw // turns about the axis, radians, and moves along it by the pitch for each turn
+};
+
+struct joint_binding
+{
+	int node{-1};
+	joint_type type{joint_type::hinge};
+	glm::vec3 axis{1.f, 0.f, 0.f}; // in the space of the node
+	bool limited{false};
+	float minimum{0.f};
+	float maximum{0.f};
+	float pitch{0.f}; // metres for each turn of a screw
+	glm::mat4 rest{1.f}; // the transform of the node within its parent, which the joint moves from
+};
+
+enum class binding_target : std::uint8_t
+{
+	joint,
+	clip
+};
+
+struct channel_binding
+{
+	binding_target target{binding_target::joint};
+	joint_binding joint; // of a joint
+	std::size_t clip{0}; // of a clip: its index; the value is the share of its duration, 0 to 1
+	float scale{1.f}; // the value of the target = the value of the channel * scale + offset
+	float offset{0.f};
+};
+
+struct channel
+{
+	std::string name;
+	float minimum{0.f};
+	float maximum{1.f};
+	float initial{0.f};
+	std::vector<channel_binding> bindings;
+};
+
+// the value of the channel kept within its range
+float channel_value(channel const &Channel, float Value);
+// the transform of the node of the joint within its parent with the joint at Value (kept within its limits when it has them): the rest
+// of the node, then the turn or the move along the axis. a fixed or a ball joint leaves the node at rest
+glm::mat4 joint_transform(joint_binding const &Joint, float Value);
+
 } // namespace animation
