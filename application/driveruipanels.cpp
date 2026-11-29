@@ -1265,10 +1265,10 @@ debug_panel::update_section_ai( std::vector<text_line> &Output ) const {
         + "\n activation threshold: " + to_string( mechanik.fAccThreshold, 2 )
         + ", delays: " + to_string( mechanik.fBrake_a0[ 0 ], 2 ) + " + " + to_string( mechanik.fBrake_a1[ 0 ], 2 )
         + "\n virtual brake position: " + to_string( mechanik.BrakeCtrlPosition, 2 )
-        + "\n test stage: " + std::to_string( mechanik.DynamicBrakeTest )
-        + ", applied at: " + to_string( mechanik.DBT_VelocityBrake, 0 )
-        + ", release at: " + to_string( mechanik.DBT_VelocityRelease, 0 )
-        + ", done at: " + to_string( mechanik.DBT_VelocityFinish, 0 );
+        + "\n test stage: " + std::to_string( static_cast<int>( mechanik.brakeTest.stage ) )
+        + ", applied at: " + to_string( mechanik.brakeTest.velocityBrake, 0 )
+        + ", release at: " + to_string( mechanik.brakeTest.velocityRelease, 0 )
+        + ", done at: " + to_string( mechanik.brakeTest.velocityFinish, 0 );
 
 	Output.emplace_back( textline, Global.UITextColor );
 

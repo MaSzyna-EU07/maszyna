@@ -416,14 +416,7 @@ bool TController::CheckVehicles(DriverOrders user)
 
         // kasowanie pamieci hamowania kontrolnego
         if (OrderCurrentGet() & (DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::disconnect | DriverOrder::connect | DriverOrder::changeDirection)) {
-			DynamicBrakeTest = 0;
-            DBT_VelocityBrake
-            = DBT_VelocityRelease
-            = DBT_VelocityFinish
-            = DBT_BrakingTime
-            = DBT_ReleasingTime
-            = DBT_MidPointAcc
-            = 0;
+            brakeTest = {};
 		}
 
         if( brake_setting::inspects_train( OrderCurrentGet(), user == DriverOrder::connect ) ) {
@@ -715,7 +708,7 @@ TController::determine_consist_state() {
     double dy; // składowa styczna grawitacji, w przedziale <0,1>
     // starting uphill the power is applied against the train brake on purpose, until the power holds the train and
     // then while the brake releases
-    auto const heldforstart { bUphillStart };
+    auto const heldforstart { uphillStart.IsActive() };
     auto released { true }; // the brakes are off, the hold of an uphill start not counted
     auto mostapplied { 0.0 }; // the most applied brake, the hold of an uphill start not counted
     auto momentum { 0.0 };
@@ -744,7 +737,7 @@ TController::determine_consist_state() {
                 // ready all the same with the power going on against the brake on purpose: at a standstill, and once
                 // the power holds the train, while the brake releases; otherwise in motion a braking force left
                 // anywhere in the train (a hand brake) stops it as before
-                Ready = Ready && heldforstart && ( bUphillRelease || ( vehicle->Vel < 1.0 ) );
+                Ready = Ready && heldforstart && ( uphillStart.IsReleasing() || ( vehicle->Vel < 1.0 ) );
             }
         }
         if( wasready ) {
@@ -765,7 +758,7 @@ TController::determine_consist_state() {
 			}
         }
         // the brake held for the start counts again once it is being released
-        fReady = std::max( ( heldforstart && ( false == bUphillRelease ) ) ? 0.0 : bp, fReady ); // szukanie najbardziej zahamowanego
+        fReady = std::max( ( heldforstart && ( false == uphillStart.IsReleasing() ) ) ? 0.0 : bp, fReady ); // szukanie najbardziej zahamowanego
         if( ( dy = p->VectorFront().y ) != 0.0 ) {
             // istotne tylko dla pojazdów na pochyleniu
             // ciężar razy składowa styczna grawitacji

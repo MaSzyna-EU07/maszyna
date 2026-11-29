@@ -213,6 +213,45 @@ static const int gbh_MIN = -2; //minimalna pozycja w hamulcu ogolnym
 static const int gbh_MAX = 6; //maksymalna pozycja w hamulcu ogolnym
 //----------------------------------------------------------------------------
 
+// the running brake test of a train run (hamowanie kontrolne), as the timetable asks for it
+struct RunningBrakeTest
+{
+    enum class Stage
+    {
+        waiting, // for the speed to run it at
+        applying, // the brake applied, the electropneumatic brake still in
+        switchingToAir, // the electropneumatic brake out, the train braked by the air brake alone
+        measuring, // braking down by 8 km/h, timed
+        releasing, // the brakes released
+        done
+    };
+    Stage stage{ Stage::waiting };
+    double velocityBrake{ 0.0 }; // where the braking began, then where its timed part began [km/h]
+    double velocityRelease{ 0.0 }; // the speed the brakes are released at [km/h]
+    double velocityFinish{ 0.0 }; // the speed the test ended at [km/h]
+    double brakingTime{ 0.0 }; // when the braking began, then how long its timed part took [s]
+    double releasingTime{ 0.0 }; // when the release began, then how long it took [s]
+    double midPointAcc{ 0.0 }; // the deceleration at the end of the timed part [m/s2]
+
+    // the brakes applied by the test, until the release
+    bool IsBraking() const { return stage >= Stage::applying && stage <= Stage::measuring; }
+};
+
+// how far the train falls short of the braking it is asked for, as the driver watches it
+struct BrakingShortfall
+{
+    double value{ 0.0 }; // at the last check [m/s2]
+    double time{ 0.0 }; // when that was checked
+    int growth{ 0 }; // how many checks in a row it has grown
+};
+
+// a start in which the wheels slipped: sand while under power until the train is under way
+struct SandedStart
+{
+    bool active{ false };
+    double decreaseTime{ -1.0 }; // when the power was last taken down a step for a slip
+};
+
 class TController {
     // TBD: few authorized inspectors, or bunch of public getters?
     friend class TTrain;
@@ -430,19 +469,9 @@ private:
     double fAccDesiredAv = 0.0; // uśrednione przyspieszenie z kolejnych przebłysków świadomości, żeby ograniczyć migotanie
     double fBrakeHeldTime = 0.0; // czas od ostatniego przestawienia kranu hamulca zasadniczego
     bool bStopTargetIsPassengerStop = false; // the point the train is to stop at, found by the last scan of the route, is a passenger stop
-    double fShortfall = 0.0; // how far the train fell short of the braking demand at the last check [m/s2]
-    double fShortfallTime = 0.0; // when that was checked
-    int iShortfallGrowth = 0; // how many checks in a row the shortfall has grown
-    bool bUphillStart = false; // starting uphill: the train brake holds the train until the power does
-    bool bSandedStart = false; // the wheels slipped while starting: sand while under power until the train is under way
-    double fSandedStartDecreaseTime = -1.0; // when the power was last taken down a step for a slip while starting
-    double fUphillStartTime = 0.0; // when the uphill start began
-    bool bUphillRelease = false; // starting uphill, the power holds the train and the train brake is being released
-    bool bUphillBrakeTopUp = false; // starting uphill, the train brake is applied further before the locomotive brake comes off
-    uphill_start::top_up UphillTopUp; // starting uphill, what has been done to apply the train brake further
-    double fUphillReleaseTime = 0.0; // when the release began
-    double fUphillTractiveForce = 0.0; // the tractive force of the consist while starting uphill [N]
-    double fUphillHoldingForce = 0.0; // the grade force on the consist while starting uphill [N]
+    BrakingShortfall brakingShortfall;
+    uphill_start::Progress uphillStart; // a start uphill, the train brake holding the train until the power does
+    SandedStart sandedStart;
     bool IsConsistReleased = true; // the brakes of the consist are off, the hold of an uphill start not counted
     bool IsConsistCharged = true; // standing, the brake pipe and the auxiliary reservoirs are charged to start (or stopped charging)
     brake_charge::state BrakeCharge; // standing, how the charge of the brakes rose
@@ -519,14 +548,7 @@ private:
     double DepartBlockedStart = -1.0;
     TBrakeSystem BrakeSystem = TBrakeSystem::Individual; //type of main brake
     bool ForcePNBrake = false; //is it necessary to use PN brake instead of EP brake
-    int DynamicBrakeTest = 0; //is it necessary to make brake test while driving
-    double DBT_VelocityBrake = 0;
-    double DBT_VelocityRelease = 0;
-    double DBT_VelocityFinish = 0;
-    double DBT_BrakingTime = 0;
-    double DBT_ReleasingTime = 0;
-    double DBT_MidPointAcc = 0;
-    int StaticBrakeTest = 0; //is it necessary to make brake test while standing
+    RunningBrakeTest brakeTest;
     double LastReactionTime = 0.0;
     double fActionTime = 0.0; // czas używany przy regulacji prędkości i zamykaniu drzwi
     double m_radiocontroltime{ 0.0 }; // timer used to control speed of radio operations

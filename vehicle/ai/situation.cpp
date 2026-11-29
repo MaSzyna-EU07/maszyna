@@ -103,30 +103,30 @@ TController::control_wheelslip() {
      && velocity < EU07_AI_SANDEDSTARTVELOCITY
      && false == mvControlling->IsMainCtrlNoPowerPos()
      && mvControlling->Sand > 0.0 ) {
-        bSandedStart = true;
+        sandedStart.active = true;
     }
     else if( velocity >= EU07_AI_SANDEDSTARTVELOCITY
           || ( velocity < EU07_AI_NOMOVEMENT && VelDesired == 0.0 ) ) {
-        bSandedStart = false;
+        sandedStart.active = false;
     }
     // wheel slip
     if( mvControlling->SlippingWheels ) {
         cue_action( driver_hint::sandingon ); // piasku!
-        if( false == bSandedStart ) {
+        if( false == sandedStart.active ) {
             cue_action( driver_hint::tractiveforcedecrease );
             cue_action( driver_hint::antislip );
         }
-        else if( ElapsedTime - fSandedStartDecreaseTime >= 1.0 ) {
+        else if( ElapsedTime - sandedStart.decreaseTime >= 1.0 ) {
             // starting, a step down at a time, and no anti-slip brake: taking the power off at once and braking the
             // locomotive brings a heavy train that has just got moving to a stand again, and the start begins anew
             cue_action( driver_hint::tractiveforcedecrease );
-            fSandedStartDecreaseTime = ElapsedTime;
+            sandedStart.decreaseTime = ElapsedTime;
         }
         cue_action( driver_hint::brakingforcedecrease );
         ++iDriverFailCount;
     }
     else if( ( std::fabs( mvControlling->Im ) > 0.75 * mvControlling->ImaxHi )
-          || ( bSandedStart && false == mvControlling->IsMainCtrlNoPowerPos() ) ) {
+          || ( sandedStart.active && false == mvControlling->IsMainCtrlNoPowerPos() ) ) {
         cue_action( driver_hint::sandingon ); // piaskujemy tory, coby się nie ślizgać
     }
     else {

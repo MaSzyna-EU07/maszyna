@@ -817,8 +817,8 @@ void
 TController::adjust_desired_speed_for_braking_test() {
 
 //    if( false == Global.DynamicBrakeTest ) { return; }
-    if( DynamicBrakeTest >= 5 ) { return; } // all done
-    if( ( DynamicBrakeTest == 0 )
+    if( brakeTest.stage == RunningBrakeTest::Stage::done ) { return; }
+    if( ( brakeTest.stage == RunningBrakeTest::Stage::waiting )
      && ( false == timetable::makes_brake_test( TrainParams.run_flags() ) ) ) { return; } // the timetable says there's none (eu07/maszyna#95)
     if( false == is_train() ) { return; } // not applicable
     if( occupied->brakes.driverValveType == TBrakeHandle::FVel6 ) { return; } // leads to bugs in DecBrake, disable for now
@@ -831,64 +831,65 @@ TController::adjust_desired_speed_for_braking_test() {
     auto const routeaccdesiredgravity { fAccDesiredGravity };
     auto const routeveldesired { VelDesired };
 
-    switch( DynamicBrakeTest ) {
-        case 0: {
+    using enum RunningBrakeTest::Stage;
+    switch( brakeTest.stage ) {
+        case waiting: {
             if( primary()
              && vel < VelDesired
              && fAccGravity >= 0.0 // not if going uphill
              && AccDesired >= EU07_AI_ACCELERATION
              && TrainParams.TTVmax >= 10.0
              && vel > std::min(TrainParams.TTVmax, 60.0) - 2.0 ) {
-                DynamicBrakeTest = 1;
-                DBT_BrakingTime = ElapsedTime;
-                DBT_VelocityBrake = vel;
+                brakeTest.stage = applying;
+                brakeTest.brakingTime = ElapsedTime;
+                brakeTest.velocityBrake = vel;
             }
             break;
         }
-        case 1: {
+        case applying: {
             AccDesired = EU07_AI_BRAKINGTESTACCELERATION;
             fAccDesiredGravity = 0.0;
-            VelDesired = DBT_VelocityBrake;
-            if( ElapsedTime - DBT_BrakingTime > 1 ) {
+            VelDesired = brakeTest.velocityBrake;
+            if( ElapsedTime - brakeTest.brakingTime > 1 ) {
                 ForcePNBrake = true;
                 occupied->EpFuseSwitch( false );
-                DynamicBrakeTest = 2;
+                brakeTest.stage = switchingToAir;
             }
             break;
         }
-        case 2: {
+        case switchingToAir: {
             AccDesired = EU07_AI_BRAKINGTESTACCELERATION;
             fAccDesiredGravity = 0.0;
-            VelDesired = DBT_VelocityBrake;
-            if( ElapsedTime - DBT_BrakingTime > 2 ) {
-                DBT_BrakingTime = ElapsedTime;
-                DBT_VelocityBrake = vel;
-                DBT_VelocityRelease = vel - 8.0;
-                DynamicBrakeTest = 3;
+            VelDesired = brakeTest.velocityBrake;
+            if( ElapsedTime - brakeTest.brakingTime > 2 ) {
+                brakeTest.brakingTime = ElapsedTime;
+                brakeTest.velocityBrake = vel;
+                brakeTest.velocityRelease = vel - 8.0;
+                brakeTest.stage = measuring;
             }
             break;
         }
-        case 3: {
+        case measuring: {
             AccDesired = safe_clamp( -AbsAccS, fAccThreshold * 1.01, fAccThreshold * 1.21 );
             fAccDesiredGravity = 0.0;
-            VelDesired = DBT_VelocityBrake;
-            if( vel <= DBT_VelocityRelease ) {
-                DynamicBrakeTest = 4;
-                DBT_BrakingTime = ElapsedTime - DBT_BrakingTime;
-                DBT_MidPointAcc = AbsAccS;
-                DBT_ReleasingTime = ElapsedTime;
+            VelDesired = brakeTest.velocityBrake;
+            if( vel <= brakeTest.velocityRelease ) {
+                brakeTest.stage = releasing;
+                brakeTest.brakingTime = ElapsedTime - brakeTest.brakingTime;
+                brakeTest.midPointAcc = AbsAccS;
+                brakeTest.releasingTime = ElapsedTime;
             }
             break;
         }
-        case 4: {
+        case releasing: {
             if( Ready ) {
                 if( BrakeSystem == TBrakeSystem::ElectroPneumatic ) {
                     occupied->EpFuseSwitch( true );
                 }
                 ForcePNBrake = false;
-                DynamicBrakeTest = 5;
-                DBT_ReleasingTime = ElapsedTime - DBT_ReleasingTime;
-                DBT_VelocityFinish = vel;
+                brakeTest.stage = done;
+                brakeTest.releasingTime = ElapsedTime - brakeTest.releasingTime;
+                brakeTest.velocityFinish = vel;
             }
             break;
         }
@@ -897,8 +898,7 @@ TController::adjust_desired_speed_for_braking_test() {
         }
     }
     // a stop or a restriction coming up while the test runs takes precedence
-    if( ( DynamicBrakeTest >= 1 )
-     && ( DynamicBrakeTest <= 3 )
+    if( brakeTest.IsBraking()
      && ( routeaccdesired < AccDesired ) ) {
         AccDesired = routeaccdesired;
         fAccDesiredGravity = routeaccdesiredgravity;

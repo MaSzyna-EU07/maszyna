@@ -106,7 +106,7 @@ TController::increase_train_brake() {
                  occupied->brakes.delays[ 1 ] :
                  occupied->brakes.delays[ 3 ] )
        // a train falling further behind needs no full fill time to be seen not to get enough
-       || ( ( fShortfall > 0.02 )
+       || ( ( brakingShortfall.value > 0.02 )
          && ( fBrakeHeldTime > vehicle_ai::brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) ) {
         // the table says the present position is enough, but the brake has had its full fill
         // time since the handle last moved and the train is still not slowing down as asked:
@@ -336,7 +336,7 @@ bool TController::DecBrake() {
                 // a position short of the first one brakes no weaker than that
                 deltaAcc = -AccDesired * BrakeAccFactor() - ( fBrake_a0[ 0 ] + 4 * std::max( 0.0, BrakeCtrlPosition - pos_diff ) * fBrake_a1[ 0 ] );
             }
-            if( bUphillStart && ( false == bUphillRelease ) ) {
+            if( uphillStart.IsHolding() ) {
                 // starting uphill the train brake holds the train until the power does
                 break;
             }
