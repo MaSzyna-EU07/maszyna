@@ -756,6 +756,11 @@ private:
     // physics.derailment new, the vehicle off the track (vehicle/derailmotion.h): the offset of its body from the axis of
     // the track at the place nearest to it, to the left of its front positive [m]; 0 while it's on the track
     double off_track_offset() const;
+    // the vehicle derailed since the last look, by any model: what the scenery and the test mode are told, once each
+    // time it leaves the rails; nothing otherwise. put back on the rails it's forgotten
+    derailment::notice const *new_derailment();
+    // its derailment while it's off the rails, nothing on them
+    derailment::notice const *derailment_notice() const { return m_derailment ? &*m_derailment : nullptr; }
     // the gap between the ends of the vehicle and the one at its End, as they meet off the track [m]: negative the
     // buffers pressed in
     double off_track_gap( int End ) const;
@@ -805,6 +810,7 @@ private:
     bool m_offtrackplaced { false }; // placed off the track: placed on it again once it's back on the rails
     std::array<derailment::stretch, 2> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
     derailment::stretch m_struck; // on the rails: the distance a body off the track pushed it sideways over the climbing limit
+    std::optional<derailment::notice> m_derailment; // of new_derailment(), while the vehicle is off the rails
     // the model, the axes and the coupling points placed by the motion off the track
     void place_off_track();
 public:
@@ -1044,6 +1050,9 @@ private:
     // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
     void
         update_brake_pipes( double const Deltatime );
+    // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
+    void
+        report_derailments();
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
     // what the bodies overlap by goes to the log every second

@@ -3105,6 +3105,30 @@ double TDynamicObject::off_track_gap( int const End ) const {
     return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, MoverParameters->Neighbours[ End ].vehicle_end ) ).gap;
 }
 
+derailment::notice const *TDynamicObject::new_derailment() {
+
+    if( false == TestFlag( MoverParameters->DamageFlag, dtrain_out ) ) {
+        m_derailment.reset();
+        return nullptr;
+    }
+    if( m_derailment ) {
+        return nullptr;
+    }
+    // what derailed it, at the speed it had then; the flag of the damage set by something else (SetDamage) is other
+    auto const known { MoverParameters->DerailedBy != derailment::reason::none };
+    auto const *track { RaTrackGet() };
+    // run off the end of a track it's on the piece made past the end (TTrack::NullCreate(), auto_null): the track it ran off
+    if( ( track != nullptr ) && ( ( track->iCategoryFlag & 0x80 ) != 0 ) && ( track->CurrentPrev() != nullptr ) ) {
+        track = track->CurrentPrev();
+    }
+    m_derailment = derailment::notice {
+        asName,
+        known ? MoverParameters->DerailedBy : derailment::reason::other,
+        track != nullptr ? track->name() : std::string(),
+        known ? MoverParameters->DerailVelocity : std::abs( MoverParameters->V ) * 3.6 };
+    return &*m_derailment;
+}
+
 double TDynamicObject::off_track_offset() const {
 
     if( false == MoverParameters->OffTrack.active() ) {
@@ -9918,6 +9942,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     update_brake_pipes( Deltatime );
     Timer::subsystem.vehicles_update.stop();
 
+    report_derailments();
+
     // jeśli jest coś do usunięcia z listy, to trzeba na końcu
     erase_disabled();
 
@@ -9992,6 +10018,17 @@ std::string_view overlap_kind( TDynamicObject const &First, TDynamicObject const
 }
 
 } // namespace
+
+void
+vehicle_table::report_derailments() {
+
+    for( auto *vehicle : m_items ) {
+        if( false == vehicle->bEnabled ) { continue; }
+        if( auto const *notice { vehicle->new_derailment() } ) {
+            simulation::State.report_derailment( *vehicle, *notice );
+        }
+    }
+}
 
 void
 vehicle_table::update_off_track_contacts( double const Deltatime ) {

@@ -343,3 +343,44 @@ TEST_CASE("derailment: the report of the log") {
 	verdict.result = dr::outcome::off_rails;
 	CHECK(dr::report(verdict, vehicle, track, 20.0, "").starts_with("derailed, the flange climbed the rail at 72 km/h on track (none),"));
 }
+
+TEST_CASE("derailment: what the scenery and the test mode are told") {
+	SUBCASE("the codes of the causes are public, 1 to 5 those of the motion off the track") {
+		CHECK(static_cast<int>(dr::reason::flange_climb) == 1);
+		CHECK(static_cast<int>(dr::reason::overturned) == 2);
+		CHECK(static_cast<int>(dr::reason::end_of_track) == 3);
+		CHECK(static_cast<int>(dr::reason::pulled_off) == 4);
+		CHECK(static_cast<int>(dr::reason::collision) == 5);
+		CHECK(static_cast<int>(dr::reason::buckle) == 6);
+		CHECK(static_cast<int>(dr::reason::overriding) == 7);
+		CHECK(static_cast<int>(dr::reason::pushed_off) == 8);
+		CHECK(static_cast<int>(dr::reason::overspeed) == 9);
+		CHECK(static_cast<int>(dr::reason::track_gauge) == 10);
+		CHECK(static_cast<int>(dr::reason::track_type) == 11);
+		CHECK(static_cast<int>(dr::reason::trailed_switch) == 12);
+		CHECK(static_cast<int>(dr::reason::other) == 13);
+	}
+	SUBCASE("each cause has a name of one word") {
+		for (int code = 0; code <= 13; ++code) {
+			auto const name{dr::reason_name(static_cast<dr::reason>(code))};
+			CAPTURE(code);
+			CHECK_FALSE(name.empty());
+			CHECK(name.find(' ') == std::string_view::npos);
+		}
+		CHECK(dr::reason_name(dr::reason::end_of_track) == "end_of_track");
+		CHECK(dr::reason_name(dr::reason::flange_climb) == "flange_climb");
+	}
+	SUBCASE("the memory cell: the vehicle, the cause and the track, none for a track without a name") {
+		dr::notice notice{"ep07-424", dr::reason::overturned, "tdo_n222", 113.4};
+		CHECK(dr::cell_text(notice) == "ep07-424 overturned tdo_n222");
+		notice.track.clear();
+		CHECK(dr::cell_text(notice) == "ep07-424 overturned none");
+	}
+	SUBCASE("the log and the verdict of a test") {
+		dr::notice notice{"autotest_x", dr::reason::buckle, "tdo_n222", 46.4};
+		CHECK(dr::describe(notice) == "autotest_x derailed (buckle) on track tdo_n222 at 46 km/h");
+		notice.track.clear();
+		notice.velocity = -12.6;
+		CHECK(dr::describe(notice) == "autotest_x derailed (buckle) on a track without a name at 13 km/h");
+	}
+}

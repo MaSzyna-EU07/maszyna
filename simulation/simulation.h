@@ -72,6 +72,15 @@ public:
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
+    // the vehicle derailed: the log, the black box, the test mode, and the scenery which asked for it. the scenery's
+    // memory cell __simulation.derailment gets the notice (derailment::cell_text(), value 1 the speed [km/h], value 2
+    // the code of the cause), then its events __simulation.derailment and <vehicle>:derailed run, the vehicle their
+    // activator. a scenery declares those it wants: nothing is made at the start, where a node made would take a
+    // draw of the random numbers and change every run
+    void
+        report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice );
+    // name of the memory cell and of the event of a derailment of any vehicle
+    static constexpr std::string_view derailment_name { "__simulation.derailment" };
 
 private:
 // members

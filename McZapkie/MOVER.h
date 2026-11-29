@@ -2594,6 +2594,12 @@ class TMoverParameters
 	// derailment, which stops it as the legacy model does (with physics.collisions new by a friction of its weight, the
 	// forces of the vehicles coupled to it acting on it)
 	derailment::outcome Derailed{derailment::outcome::none};
+	// what derailed the vehicle, by any model, and its speed then [km/h], for what the scenery and the test mode are
+	// told (TDynamicObject::new_derailment()); none on the rails, and other when only the flag of the damage was set
+	derailment::reason DerailedBy{derailment::reason::none};
+	double DerailVelocity{0.0};
+	// the vehicle derails now, by the Reason, at the speed it has
+	void note_derailment(derailment::reason Reason);
 	// physics.derailment new: how the vehicle left the rails, for the way it leaves the track (vehicle/derailmotion.h):
 	// what derailed it, the lateral acceleration of its body out of the curve then [m/s2] (negative into the curve, where a
 	// buckle bends the line the other way), and the side it was pulled off to by a coupling (1 the left of its front, -1

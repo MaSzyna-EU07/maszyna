@@ -127,6 +127,28 @@ state_manager::init_scripting_interface() {
     simulation::test().init_result_cell();
 }
 
+void
+state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) {
+
+    WriteLog( "derailment: " + derailment::describe( Notice ) );
+    auto const name { std::string( derailment_name ) };
+    if( auto *cell { Memory.find( name ) } ) {
+        cell->UpdateValues(
+            derailment::cell_text( Notice ),
+            Notice.velocity,
+            static_cast<double>( static_cast<int>( Notice.why ) ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *event { Events.FindEvent( name ) } ) {
+        Events.AddToQuery( event, &Vehicle );
+    }
+    if( auto *event { Events.FindEvent( Vehicle.name() + ":derailed" ) } ) {
+        Events.AddToQuery( event, &Vehicle );
+    }
+    Blackbox.derailed( &Vehicle, Notice );
+    test().vehicle_derailed( Vehicle, Notice );
+}
+
 // legacy method, calculates changes in simulation state over specified time
 void
 state_manager::update( double const Deltatime, int Iterationcount ) {

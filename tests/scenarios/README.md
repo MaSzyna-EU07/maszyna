@@ -77,6 +77,7 @@ The test ends with the first of these:
 | 12 | timeout | `test.timeout` seconds of simulation time went by (default 3600), or `test.wall_timeout` seconds of real time since the start (see below) |
 | 13 | standstill | the tested trains stood still for `test.standstill` seconds (default 300) and nothing reported a result. Trains waiting at a station or for a signal count as standing, so the limit has to be longer than such waits |
 | 14 | error | the run could not start: no `-s`, the scenery failed to load or has no vehicles, or the simulator threw |
+| 15 | derailment | a vehicle of the tested trains derailed, with `test.fail_on_derailment yes` (default `no`); ends at once. The reason tells the vehicle, the cause, the track and the speed: `autotest_x derailed (buckle) on track tdo_n222 at 46 km/h` |
 
 A crash ends with the system's code instead (on Windows e.g. `0xC0000005`, -1073741819). The
 codes of the test mode keep clear of the ones a process gets when it goes wrong on its own: 1
@@ -93,6 +94,7 @@ test.standstill 120
 test.pass_on_standstill no
 test.fail_if_stop_overran yes
 test.no_movement_before_pass yes
+test.fail_on_derailment no
 test.vehicle ep07-424
 endconfig
 ```
@@ -105,6 +107,7 @@ endconfig
 | `test.pass_on_standstill` | no | the standstill end passes the test instead |
 | `test.fail_if_stop_overran` | yes | a signal passed at danger ends the test; with `no` it's only logged |
 | `test.no_movement_before_pass` | yes | a pass waits until the tested trains stand still; with `no` it ends the test at once |
+| `test.fail_on_derailment` | no | a derailment of a vehicle of the tested trains ends the test with `derailment` (15). With `no` it's only logged (`test: ... derailed ..., allowed by test.fail_on_derailment`), and the verdict of the run, whatever it is, ends with ` [derailed: <the first one>]` (and how many more). Off by default: the cases that derail on purpose check what the derailed vehicles did afterwards |
 | `test.vehicle` | none | a vehicle of a train under test, by its name in the scenery (once for each train under test). The tested trains are the consists of these vehicles as they are at the moment (a train the tested one couples to joins it), and only they count for the pass and the standstill: other trains, AI traffic, may run on. A name the scenery doesn't have ends the test with `error`. Not given, every vehicle of the scenery counts. A signal passed at danger counts for every train either way |
 
 `--test-timeout` and `--test-wall-timeout` on the command line win over `test.timeout` and
@@ -117,6 +120,47 @@ it is `test.timeout` + 600 s: ten minutes for the loading, and a simulation that
 fast as real time is never cut short by it. With `test.timeout 0` there is no watchdog unless
 `test.wall_timeout` is given; `test.wall_timeout 0` turns it off. A test that has ended but whose
 simulator doesn't close is ended by the watchdog too, with its own result.
+
+### A derailment, for the scenery
+
+Every derailment, whatever the model (`physics.derailment new`: overturning, the flange climbing the rail, a buckle,
+a coupling pulling a vehicle off, the end of the track, a collision; `old` and `monitor`: the legacy draw in a curve,
+the end of the track, the gauge, a collision, a trailed switch with a movable nose), goes to the log as
+`derailment: <vehicle> derailed (<cause>) on track <track> at <speed> km/h`, once for each time a vehicle leaves the
+rails, and to the black box (record 0x38, phase 2, see `blackbox_doc.md`). A scenery that wants to react declares what
+it needs, nothing is made for it otherwise:
+
+```
+node -1 0 __simulation.derailment memcell 0 0 0 none 0 0 none endmemcell
+event __simulation.derailment multiple 0 none stop_the_line endevent
+event ep07-424:derailed UpdateValues 0 __test.result derailed 0 * endevent
+```
+
+- the memory cell `__simulation.derailment` gets, before the events run: the text `<vehicle> <cause> <track>`
+  (`none` for a track without a name), value 1 the speed [km/h] as it derailed (in a collision: after the hit), value 2 the code of the cause.
+  A `memcompare` can test the vehicle by the start of the text (`ep07-424*`) and the cause by value 2;
+- the event `__simulation.derailment` runs for a derailment of any vehicle, `<vehicle>:derailed` for that vehicle
+  (like `<track>:busy`); the vehicle is their activator (`whois`). Two vehicles derailing in the same frame run
+  the first one once, the cell holds the second.
+
+| code | cause | |
+| --- | --- | --- |
+| 1 | `flange_climb` | the flange climbed the rail (`new`) |
+| 2 | `overturned` | it overturned in a curve (`new`) |
+| 3 | `end_of_track` | it ran off the end of the track |
+| 4 | `pulled_off` | the coupling of a vehicle off the track pulled it off (`new`) |
+| 5 | `collision` | the legacy derailment in a collision |
+| 6 | `buckle` | it left the rails on a buckled track (`new`) |
+| 7 | `overriding` | it climbed onto the vehicle it hit (`physics.collisions new`) |
+| 8 | `pushed_off` | the force pressing its ends pushed it off the track (`physics.collisions new`) |
+| 9 | `overspeed` | the legacy draw: too fast in a curve (`old`, `monitor`) |
+| 10 | `track_gauge` | the gauge of the track doesn't fit |
+| 11 | `track_type` | a track of another kind (a road vehicle on rails, say) |
+| 12 | `trailed_switch` | it trailed through a switch with a movable nose set the other way |
+| 13 | `other` | something else set the derailment (a `SetDamage` command) |
+
+The memory cell isn't made by the simulator because a node made at the start would take the random numbers of the
+scene and change every run of a scenery. `eu07_td_off_track_end_scenery_told` is an example.
 
 A signal is passed at danger when the head of a train goes past a signal which its driver
 has in its speed table, showing stop. So it's the driver's view that counts: a train without
@@ -240,7 +284,7 @@ to `logs/`.
 | `vars` | values for `{{name}}` in the fragment; a list becomes one line per item |
 | `timetable` | a timetable file in `cases/` for a trainset of the fragment, for a train whose timetable no scenery of the game has: copied to the game's `scenery/` dir as `autotest_<case>.txt` for the run and removed after it; the fragment names it `{{timetable}}` |
 | `vehicle_variants` | vehicles of the case's own, made from those of the game, e.g. with a `.fiz` key the game's data doesn't have yet: a list of `{ "name": ..., "from": "<dir>/<type>", "replace": [[old, new], ...] }`. For the run the vehicle's `.fiz`, with the literal replacements (an `old` it doesn't have is an error), and its `.mmd` are copied beside it in the game's `dynamic/` dir as `autotest_<case>_<name>` and removed after it; the fragment names the type `{{variant_<name>}}`, e.g. `dynamic pkp/et42_v2 112e-014-a {{variant_a}} ...`. The copy of the `.mmd` has the name of the vehicle it is made from in place of `(p2)`, the type name the simulator hands it, which some pass on to the include that names the model. An optional `"fiz_from": "<dir>/<file>"` copies that file instead of the vehicle's own `.fiz`, named in full, e.g. `pkp/e6act_v2/e6acta.fiz.inc` for a vehicle whose `.fiz` only includes it (`e6actad.fiz`); the `.mmd` still comes from `from`. Keys for a section of the included file can't go after the include on a line of their own: a second `Power:` line loads the power source anew |
-| `expect` | the result the test mode should end with: `pass`, `fail`, `signal_passed_at_danger`, `timeout`, `standstill` or `error`, or `wall_timeout` for the timeout of the real time watchdog (the timeout code with a verdict saying it was the real time; a case expecting `timeout` fails on it). Default `timeout` for a case with `duration`, else `pass` |
+| `expect` | the result the test mode should end with: `pass`, `fail`, `signal_passed_at_danger`, `timeout`, `standstill`, `error` or `derailment`, or `wall_timeout` for the timeout of the real time watchdog (the timeout code with a verdict saying it was the real time; a case expecting `timeout` fails on it). Default `timeout` for a case with `duration`, else `pass` |
 | `duration` | seconds of simulation to record: the test timeout of the run (`--test-timeout`) |
 | `timeout` | wall-clock seconds before giving up, loading included: the simulator's `--test-wall-timeout` (default 600) |
 | `fail_on_errors` | fail when `errors.txt` is not empty (default `false`) |
@@ -394,6 +438,12 @@ on level ground, on an embankment 4 m high and in a cutting, made of triangle st
 (`td_off_track_curve_*.scn`, written by `make_off_track_curves.py`: a curve of R 300 m from (-300, 400) about the
 centre (-600, 400), the cross section swept along it every 0.03 rad; the banks of the cutting rise 4 m at 1:1.5, then
 on at 1:5).
+
+`eu07_td_off_track_end_scenery_told` is `eu07_td_off_track_end` with the memory cell and the events of a derailment
+declared in `vars.track_nodes` (see *A derailment, for the scenery*): the event `<vehicle>:derailed` of the locomotive
+checks the cell and marks a cell of the case, which the log shows. `eu07_td_buckle_derails_ends_test` is `eu07_td_buckle_derails` with
+`test.fail_on_derailment yes`: the derailment of the EU07 under test ends the run with `derailment`. The runner's
+summary tells the derailment of the train under test after the case, from the verdict line.
 
 `eu07_td_cold_connect` (fragment `td_cold_connect.scn`) has an EU07 with a hand brake
 (`4E-ZEZ_GREY`; the plain `4e` has none) standing cold on track 1 of Stacja1 (trainset velocity 0,

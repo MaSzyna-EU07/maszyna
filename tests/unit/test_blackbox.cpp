@@ -473,6 +473,41 @@ TEST_CASE("blackbox: a vehicle off the track is written field by field") {
 	CHECK(derailment.get<float>() == -1.5f);
 	CHECK(derailment.get<float>() == 87.5f);
 	CHECK(derailment.get<std::uint8_t>() == 1);
+	// added later, at the end: the finer cause and the track
+	CHECK(derailment.get<std::uint8_t>() == 0);
+	CHECK(derailment.text() == "");
+	CHECK(derailment.done());
+}
+
+TEST_CASE("blackbox: a derailment as it happens has the finer cause and the track at the end") {
+	std::ostringstream file;
+	blackbox::writer out{file};
+	out.header();
+	blackbox::derailment_state state;
+	state.time = 3.0;
+	state.vehicle = 2;
+	state.phase = blackbox::derailment_phases::derailed;
+	state.cause = blackbox::derailment_causes::flange_climbed;
+	state.speed_kmh = 46.0f;
+	state.reason = 6; // a buckle
+	state.track = "tdo_n222";
+	out.derailment(state);
+	auto const all{records(file.str())};
+	REQUIRE(all.size() == 1);
+	reader derailment{all[0].payload};
+	CHECK(derailment.get<double>() == 3.0);
+	CHECK(derailment.get<std::uint32_t>() == 2);
+	CHECK(derailment.get<std::uint8_t>() == 2);
+	CHECK(derailment.get<std::uint8_t>() == 1);
+	for (int i = 0; i < 3; ++i)
+		derailment.get<double>();
+	derailment.get<float>();
+	CHECK(derailment.get<float>() == 46.0f);
+	for (int i = 0; i < 3; ++i) // offset, roll, travelled
+		derailment.get<float>();
+	CHECK(derailment.get<std::uint8_t>() == 0); // upright
+	CHECK(derailment.get<std::uint8_t>() == 6);
+	CHECK(derailment.text() == "tdo_n222");
 	CHECK(derailment.done());
 }
 

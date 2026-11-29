@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "input/command.h"
+#include "McZapkie/derailment.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
@@ -575,7 +576,54 @@ std::uint8_t cause_of(derail_motion::cause const Cause) {
 	}
 }
 
+// the cause of the motion off the track closest to what derailed the vehicle: a buckle as the vehicle went
+std::uint8_t cause_of(derailment::reason const Reason, derailment::outcome const Outcome) {
+	switch (Reason) {
+	case derailment::reason::overturned:
+		return blackbox::derailment_causes::overturned;
+	case derailment::reason::buckle:
+		return Outcome == derailment::outcome::overturned ? blackbox::derailment_causes::overturned : blackbox::derailment_causes::flange_climbed;
+	case derailment::reason::end_of_track:
+		return blackbox::derailment_causes::end_of_track;
+	case derailment::reason::pulled_off:
+		return blackbox::derailment_causes::pulled_off;
+	case derailment::reason::collision:
+	case derailment::reason::overriding:
+	case derailment::reason::pushed_off:
+		return blackbox::derailment_causes::collision;
+	default:
+		return blackbox::derailment_causes::flange_climbed;
+	}
+}
+
 } // namespace
+
+void blackbox_recorder::derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice) {
+	std::scoped_lock lock{m_mutex};
+	// before the recording starts (a vehicle derailing in the first frame) the first look writes it
+	if (m_writer == nullptr || Vehicle == nullptr)
+		return;
+	write_derailed(Vehicle, Notice);
+}
+
+void blackbox_recorder::write_derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice) {
+	auto &entry{m_vehicles[Vehicle]};
+	if (entry.derailed)
+		return;
+	entry.derailed = true;
+	blackbox::derailment_state state;
+	state.time = m_time;
+	state.vehicle = vehicle_id(Vehicle);
+	state.phase = blackbox::derailment_phases::derailed;
+	state.cause = cause_of(Notice.why, Vehicle->MoverParameters->Derailed);
+	state.position = Vehicle->GetPosition();
+	state.heading = static_cast<float>(std::atan2(Vehicle->VectorFront().x, Vehicle->VectorFront().z));
+	// as it derailed, along its front as it moves now
+	state.speed_kmh = static_cast<float>(std::copysign(Notice.velocity, Vehicle->MoverParameters->V));
+	state.reason = static_cast<std::uint8_t>(Notice.why);
+	state.track = text_of(Notice.track);
+	m_writer->derailment(state);
+}
 
 void blackbox_recorder::look_at_derailments() {
 	for (auto *vehicle : simulation::Vehicles.sequence()) {
@@ -583,6 +631,11 @@ void blackbox_recorder::look_at_derailments() {
 			continue;
 		auto const &motion{vehicle->MoverParameters->OffTrack};
 		auto const id{vehicle_id(vehicle)};
+		// the derailment itself first, if it came before the recording did; forgotten once back on the rails
+		if (auto const *notice{vehicle->derailment_notice()})
+			write_derailed(vehicle, *notice);
+		else
+			m_vehicles[vehicle].derailed = false;
 		auto &entry{m_vehicles[vehicle]};
 		if (false == motion.active()) {
 			entry.derailment = 0;
@@ -602,6 +655,10 @@ void blackbox_recorder::look_at_derailments() {
 		state.roll = static_cast<float>(motion.roll());
 		state.travelled = static_cast<float>(motion.travelled());
 		state.lying = motion.lying();
+		if (auto const *notice{vehicle->derailment_notice()}) {
+			state.reason = static_cast<std::uint8_t>(notice->why);
+			state.track = text_of(notice->track);
+		}
 		// seen first at rest, it left the track before
 		for (auto written = entry.derailment + 1; written <= phase; ++written) {
 			state.phase = (written == 1 ? blackbox::derailment_phases::left_track : blackbox::derailment_phases::at_rest);

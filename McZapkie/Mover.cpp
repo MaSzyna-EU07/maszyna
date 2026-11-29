@@ -1626,6 +1626,7 @@ void TMoverParameters::derail_in_collision(DerailReason const Reason, std::strin
 	DerailAcceleration = 0.0;
 	DerailSide = 0;
 	CollisionDerail = Reason;
+	note_derailment(Reason == COLLISION_OVERRIDE ? derailment::reason::overriding : derailment::reason::pushed_off);
 	EventFlag = true;
 	MainSwitch(false, range_t::local);
 	if (Vel < 5.0)
@@ -2100,6 +2101,10 @@ void TMoverParameters::derail(derailment::verdict const &Verdict, derailment::ve
 	}
 	Derailed = Verdict.result;
 	DerailCause = Verdict.result == derailment::outcome::overturned ? derail_motion::cause::overturned : derail_motion::cause::off_rails;
+	// a buckle under it is what derailed it, whichever way it went
+	note_derailment(Track.buckle_curvature != 0.0                       ? derailment::reason::buckle :
+	                Verdict.result == derailment::outcome::overturned ? derailment::reason::overturned :
+	                                                                    derailment::reason::flange_climb);
 	// out of the curve; a buckle bending the line against the curve more than the curve does throws it into the curve
 	DerailAcceleration = std::abs(Track.radius) > 1e-3 && derailment::line_curvature(Track) < 0.0 ? -Verdict.acceleration : Verdict.acceleration;
 	DerailSide = 0;
@@ -2119,6 +2124,8 @@ void TMoverParameters::rerail()
 {
 	ClearFlag(DamageFlag, dtrain_out);
 	Derailed = derailment::outcome::none;
+	DerailedBy = derailment::reason::none;
+	DerailVelocity = 0.0;
 	// and back on the track; what derailed it before has no say in how it leaves the track the next time
 	OffTrack.reset();
 	DerailCause = derail_motion::cause::off_rails;
@@ -2161,6 +2168,13 @@ void TMoverParameters::Derail(DerailReason const Reason)
 {
 	if (SetFlag(DamageFlag, dtrain_out))
 	{
+		note_derailment(Reason == END_OF_TRACK     ? derailment::reason::end_of_track :
+		                Reason == TOO_HIGH_SPEED   ? derailment::reason::overspeed :
+		                Reason == GAUGE_MISMATCH   ? derailment::reason::track_gauge :
+		                Reason == WRONG_TRACK_TYPE ? derailment::reason::track_type :
+		                Reason == COLLISION        ? derailment::reason::collision :
+		                Reason == TRAILED_SWITCH   ? derailment::reason::trailed_switch :
+		                                             derailment::reason::other);
 		EventFlag = true;
 		MainSwitch(false, range_t::local);
 
@@ -2208,6 +2222,12 @@ void TMoverParameters::Derail(DerailReason const Reason)
 	}
 }
 
+void TMoverParameters::note_derailment(derailment::reason const Reason)
+{
+	DerailedBy = Reason;
+	DerailVelocity = std::abs(V) * 3.6;
+}
+
 bool TMoverParameters::leaves_track() const
 {
 	return Global.derailment == global_settings::derailment_model::physical && TestFlag(CategoryFlag, 1) && TestFlag(DamageFlag, dtrain_out) && Derailed != derailment::outcome::none &&
@@ -2225,6 +2245,7 @@ void TMoverParameters::pull_off(int const Side, double const Acceleration, std::
 	DerailCause = derail_motion::cause::pulled_off;
 	DerailAcceleration = Acceleration;
 	DerailSide = Side;
+	note_derailment(derailment::reason::pulled_off);
 	EventFlag = true;
 	MainSwitch(false, range_t::local);
 	tear_brake_hoses(*this);
