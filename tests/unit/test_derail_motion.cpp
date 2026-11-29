@@ -416,25 +416,25 @@ TEST_CASE("derail motion: the vehicle leaves the track with physics.derailment n
 		for (int step = 0; step < 10; ++step) {
 			eu07vehicle.step(curve);
 		}
-		REQUIRE(eu07vehicle->Derailed == dr::outcome::overturned);
-		CHECK(eu07vehicle->DerailCause == dm::cause::overturned);
-		CHECK(eu07vehicle->DerailAcceleration > eu07_tipping);
+		REQUIRE(eu07vehicle->Derailed() == dr::outcome::overturned);
+		CHECK(eu07vehicle->DerailCause() == dm::cause::overturned);
+		CHECK(eu07vehicle->DerailAcceleration() > eu07_tipping);
 		CHECK(eu07vehicle->leaves_track());
-		eu07vehicle->OffTrack.begin(leaving(eu07vehicle->V, eu07vehicle->DerailCause, 1, eu07vehicle->DerailAcceleration), eu07(), ballast);
+		eu07vehicle->OffTrack.begin(leaving(eu07vehicle->V(), eu07vehicle->DerailCause(), 1, eu07vehicle->DerailAcceleration()), eu07(), ballast);
 		CHECK_FALSE(eu07vehicle->leaves_track());
 		// tipping over on its outer wheels it hardly slows down
-		auto const start{eu07vehicle->V};
+		auto const start{eu07vehicle->V()};
 		for (int step = 0; step < 20; ++step) {
 			eu07vehicle.step(curve);
 		}
-		auto const deceleration{(start - eu07vehicle->V) / 0.2};
+		auto const deceleration{(start - eu07vehicle->V()) / 0.2};
 		CHECK(deceleration == doctest::Approx(dm::guided_friction * dr::gravity * 80.0 / 96.0).epsilon(0.1));
 		// back on the rails, not off the track any more, and what derailed it forgotten
 		eu07vehicle->repair_damage();
 		CHECK_FALSE(eu07vehicle->OffTrack.active());
 		CHECK_FALSE(eu07vehicle->leaves_track());
-		CHECK(eu07vehicle->DerailCause == dm::cause::off_rails);
-		CHECK(eu07vehicle->DerailAcceleration == 0.0);
+		CHECK(eu07vehicle->DerailCause() == dm::cause::off_rails);
+		CHECK(eu07vehicle->DerailAcceleration() == 0.0);
 	}
 	SUBCASE("new: off the end of the track it slides on its wheels, straight on") {
 		model_setting const physical{global_settings::derailment_model::physical};
@@ -442,8 +442,8 @@ TEST_CASE("derail motion: the vehicle leaves the track with physics.derailment n
 		eu07vehicle.damage_track(dtrack_norail);
 		eu07vehicle.step();
 		REQUIRE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(eu07vehicle->Derailed == dr::outcome::off_rails);
-		CHECK(eu07vehicle->DerailCause == dm::cause::end_of_track);
+		CHECK(eu07vehicle->Derailed() == dr::outcome::off_rails);
+		CHECK(eu07vehicle->DerailCause() == dm::cause::end_of_track);
 		CHECK(eu07vehicle->leaves_track());
 	}
 	SUBCASE("new: a vehicle pulled off by a coupling, upright, to the side it was pulled to") {
@@ -451,14 +451,14 @@ TEST_CASE("derail motion: the vehicle leaves the track with physics.derailment n
 		vehicle pulled{definition::fiz("4e_v1/4e"), 40.0};
 		pulled->pull_off(-1, 5.0, "test");
 		CHECK(pulled->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(pulled->Derailed == dr::outcome::off_rails);
-		CHECK(pulled->DerailCause == dm::cause::pulled_off);
-		CHECK(pulled->DerailSide == -1);
+		CHECK(pulled->Derailed() == dr::outcome::off_rails);
+		CHECK(pulled->DerailCause() == dm::cause::pulled_off);
+		CHECK(pulled->DerailSide() == -1);
 		CHECK(pulled->leaves_track());
 		pulled->repair_damage();
-		CHECK(pulled->DerailCause == dm::cause::off_rails);
-		CHECK(pulled->DerailAcceleration == 0.0);
-		CHECK(pulled->DerailSide == 0);
+		CHECK(pulled->DerailCause() == dm::cause::off_rails);
+		CHECK(pulled->DerailAcceleration() == 0.0);
+		CHECK(pulled->DerailSide() == 0);
 	}
 }
 
@@ -474,16 +474,16 @@ TEST_CASE("derail motion: with physics.derailment monitor and old the vehicle st
 			fast.step(curve);
 		}
 		REQUIRE(fast->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(fast->Derailed == dr::outcome::none);
+		CHECK(fast->Derailed() == dr::outcome::none);
 		CHECK_FALSE(fast->leaves_track());
 		CHECK_FALSE(fast->OffTrack.active());
 		// stopped dead by the legacy model
-		CHECK(fast->V == doctest::Approx(0.0).epsilon(0.01));
+		CHECK(fast->V() == doctest::Approx(0.0).epsilon(0.01));
 		vehicle ending{definition::fiz("4e_v1/4e"), 40.0};
 		ending.damage_track(dtrack_norail);
 		ending.step();
 		REQUIRE(ending->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(ending->Derailed == dr::outcome::none);
+		CHECK(ending->Derailed() == dr::outcome::none);
 		CHECK_FALSE(ending->leaves_track());
 		// nor is a vehicle pulled off it
 		vehicle pulled{definition::fiz("4e_v1/4e"), 40.0};

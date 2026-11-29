@@ -64,7 +64,7 @@ cameraviews::coupler coupler_of(TDynamicObject const *Vehicle, VehicleEnd const 
 
 // the driver's way: the front (1) or the rear (-1) of the Driven vehicle, as the user drives it
 int driven_way(TDynamicObject const *Driven) {
-	auto const cab{Driven->physics->CabOccupied < 0 ? -1 : 1};
+	auto const cab{Driven->physics->CabOccupied() < 0 ? -1 : 1};
 	auto const direction{Driven->physics->DirActive < 0 ? -1 : 1};
 	return cab * direction;
 }
@@ -235,7 +235,7 @@ cameraviews::placement consist_views::place_shunting(TCamera const &Camera, std:
 		length += vehicle->physics->Dim.L;
 	}
 	m_topdown = cameraviews::topdown_moved(m_topdown, Camera.Velocity, Seconds, pose, 0.5 * length + 50.0);
-	auto const facing{cameraviews::driving_facing(m_vehicle->VectorFront(), Driven->VectorFront(), Driven->physics->CabOccupied)};
+	auto const facing{cameraviews::driving_facing(m_vehicle->VectorFront(), Driven->VectorFront(), Driven->physics->CabOccupied())};
 	return cameraviews::topdown_placement(m_topdown, pose, facing);
 }
 

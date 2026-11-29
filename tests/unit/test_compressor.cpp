@@ -26,7 +26,7 @@ vehicle compressor_vehicle(double const Delay, std::string const &Power = "Main"
 		definition.set("Brake", "CompressorStartDelay", Delay);
 	}
 	vehicle vehicle{definition};
-	vehicle->air.compressedVolume = 0.0;
+	vehicle->air.Fill(0.0);
 	vehicle->LastSwitchingTime = 10.0; // nothing was switched lately
 	return vehicle;
 }
@@ -45,106 +45,106 @@ void run_compressor(vehicle &Vehicle, double const Seconds) {
 TEST_CASE("compressor: without a start delay the compressor starts with its power") {
 	auto vehicle{compressor_vehicle(0.0)};
 	run_compressor(vehicle, 1.0);
-	REQUIRE_FALSE(vehicle->air.compressor.running); // no power, no compressor
+	REQUIRE_FALSE(vehicle->air.compressor.IsRunning()); // no power, no compressor
 
-	vehicle->lineBreaker.closed = true;
+	vehicle->lineBreaker.Close();
 	run_compressor(vehicle, step);
-	CHECK(vehicle->air.compressor.running);
+	CHECK(vehicle->air.compressor.IsRunning());
 }
 
 TEST_CASE("compressor: the compressor starts the delay after getting its power") {
 	auto vehicle{compressor_vehicle(5.0)};
-	vehicle->lineBreaker.closed = true;
+	vehicle->lineBreaker.Close();
 
 	run_compressor(vehicle, 4.9);
-	CHECK_FALSE(vehicle->air.compressor.running);
-	CHECK(vehicle->air.mainReservoirPressure == doctest::Approx(0.0));
+	CHECK_FALSE(vehicle->air.compressor.IsRunning());
+	CHECK(vehicle->air.MainReservoirPressure() == doctest::Approx(0.0));
 
 	run_compressor(vehicle, 0.2);
-	CHECK(vehicle->air.compressor.running);
+	CHECK(vehicle->air.compressor.IsRunning());
 	run_compressor(vehicle, 10.0);
-	CHECK(vehicle->air.mainReservoirPressure > 0.0); // and fills the reservoir
+	CHECK(vehicle->air.MainReservoirPressure() > 0.0); // and fills the reservoir
 }
 
 TEST_CASE("compressor: the delay starts over once the power is gone") {
 	auto vehicle{compressor_vehicle(5.0)};
-	vehicle->lineBreaker.closed = true;
+	vehicle->lineBreaker.Close();
 	run_compressor(vehicle, 10.0);
-	REQUIRE(vehicle->air.compressor.running);
+	REQUIRE(vehicle->air.compressor.IsRunning());
 
-	vehicle->lineBreaker.closed = false; // the engine stopped
+	vehicle->lineBreaker.Open(); // the engine stopped
 	run_compressor(vehicle, 1.0);
-	CHECK_FALSE(vehicle->air.compressor.running);
+	CHECK_FALSE(vehicle->air.compressor.IsRunning());
 
-	vehicle->lineBreaker.closed = true; // and started again
+	vehicle->lineBreaker.Close(); // and started again
 	run_compressor(vehicle, 4.9);
-	CHECK_FALSE(vehicle->air.compressor.running);
+	CHECK_FALSE(vehicle->air.compressor.IsRunning());
 	run_compressor(vehicle, 0.2);
-	CHECK(vehicle->air.compressor.running);
+	CHECK(vehicle->air.compressor.IsRunning());
 }
 
 TEST_CASE("compressor: a compressor fed from the low voltage waits from the low voltage coming on") {
 	auto vehicle{compressor_vehicle(5.0, "")}; // the default supply: the converter, the 110 V
-	vehicle->lineBreaker.closed = true; // which alone doesn't feed it
+	vehicle->lineBreaker.Close(); // which alone doesn't feed it
 	run_compressor(vehicle, 10.0);
-	REQUIRE_FALSE(vehicle->air.compressor.running);
+	REQUIRE_FALSE(vehicle->air.compressor.IsRunning());
 
-	vehicle->lowVoltage.power110vAvailable = true;
+	vehicle->lowVoltage.Set110vAvailableForTest(true);
 	run_compressor(vehicle, 4.9);
-	CHECK_FALSE(vehicle->air.compressor.running);
+	CHECK_FALSE(vehicle->air.compressor.IsRunning());
 	run_compressor(vehicle, 0.2);
-	CHECK(vehicle->air.compressor.running);
+	CHECK(vehicle->air.compressor.IsRunning());
 }
 
 TEST_CASE("compressor: the pressure switch stops the compressor above the cut-out pressure") {
 	auto vehicle{compressor_vehicle(0.0)};
-	vehicle->lineBreaker.closed = true;
-	vehicle->air.compressedVolume = 8.5; // over MaxCP, in the reservoir of 1 m3
+	vehicle->lineBreaker.Close();
+	vehicle->air.Fill(8.5); // over MaxCP, in the reservoir of 1 m3
 	run_compressor(vehicle, step);
-	CHECK(vehicle->air.compressor.governorLock);
-	CHECK_FALSE(vehicle->air.compressor.running);
+	CHECK(vehicle->air.compressor.IsGovernorLocked());
+	CHECK_FALSE(vehicle->air.compressor.IsRunning());
 }
 
 TEST_CASE("compressor: without a pressure switch the air over the cut-out pressure is vented") {
 	auto vehicle{compressor_vehicle(0.0, "Main", 8.0)}; // MinCP the same as MaxCP: no pressure switch
-	vehicle->lineBreaker.closed = true;
-	vehicle->air.compressedVolume = 8.5;
+	vehicle->lineBreaker.Close();
+	vehicle->air.Fill(8.5);
 	run_compressor(vehicle, step);
-	REQUIRE(vehicle->air.compressor.running); // nothing stops it
-	CHECK(vehicle->air.compressedVolume < 8.5 * 0.81); // a fifth of the air let out
+	REQUIRE(vehicle->air.compressor.IsRunning()); // nothing stops it
+	CHECK(vehicle->air.CompressedVolume() < 8.5 * 0.81); // a fifth of the air let out
 }
 
 TEST_CASE("compressor: an engine stopped before the delay passed counts the whole delay again") {
 	auto vehicle{compressor_vehicle(30.0)};
-	vehicle->lineBreaker.closed = true; // engine started
+	vehicle->lineBreaker.Close(); // engine started
 	run_compressor(vehicle, 20.0);
-	REQUIRE_FALSE(vehicle->air.compressor.running);
+	REQUIRE_FALSE(vehicle->air.compressor.IsRunning());
 
-	vehicle->lineBreaker.closed = false; // engine stopped, 10 s short of the delay
+	vehicle->lineBreaker.Open(); // engine stopped, 10 s short of the delay
 	run_compressor(vehicle, 1.0);
-	vehicle->lineBreaker.closed = true;
+	vehicle->lineBreaker.Close();
 	run_compressor(vehicle, 15.0); // 36 s since the first start, but only 15 s since this one
-	CHECK_FALSE(vehicle->air.compressor.running);
+	CHECK_FALSE(vehicle->air.compressor.IsRunning());
 
 	run_compressor(vehicle, 15.1);
-	CHECK(vehicle->air.compressor.running);
+	CHECK(vehicle->air.compressor.IsRunning());
 }
 
 TEST_CASE("compressor: the start delay holds back a compressor switched on by hand too") {
 	auto vehicle{compressor_vehicle(30.0)};
-	vehicle->air.compressor.start = start_t::manual;
-	vehicle->air.compressor.allow = true; // switch in the cabinet on before the engine start
-	vehicle->lineBreaker.closed = true;
+	vehicle->air.compressor.config.start = start_t::manual;
+	vehicle->air.compressor.Allow(true); // switch in the cabinet on before the engine start
+	vehicle->lineBreaker.Close();
 
 	run_compressor(vehicle, 29.9);
-	CHECK_FALSE(vehicle->air.compressor.running);
+	CHECK_FALSE(vehicle->air.compressor.IsRunning());
 	run_compressor(vehicle, 0.2);
-	CHECK(vehicle->air.compressor.running);
+	CHECK(vehicle->air.compressor.IsRunning());
 }
 
 TEST_CASE("compressor: the start delay is read from the brake section") {
 	auto const delay{[](std::string const &Section) {
-		return vehicle{definition::load("wagon").set(Section, "CompressorStartDelay", 30)}->air.compressor.startDelay;
+		return vehicle{definition::load("wagon").set(Section, "CompressorStartDelay", 30)}->air.compressor.config.startDelay;
 	}};
 	CHECK(delay("Brake") == doctest::Approx(30.0));
 	CHECK(delay("Cntrl") == doctest::Approx(0.0)); // the key isn't taken from the control section
@@ -174,32 +174,32 @@ definition generator_vehicle(double const ConverterDelay, double const Compresso
 
 TEST_CASE("compressor: fed from the converter it waits for the converter start delay") {
 	vehicle loco{generator_vehicle(30.0, 0.0)};
-	REQUIRE(loco->air.compressor.supply == physics::CompressorSupply::converter);
-	REQUIRE(loco->converter.startDelay == doctest::Approx(30.0));
+	REQUIRE(loco->air.compressor.config.supply == physics::CompressorSupply::converter);
+	REQUIRE(loco->converter.config.startDelay == doctest::Approx(30.0));
 
 	loco.run(1.0); // engine off
-	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
+	CHECK_FALSE(loco->lowVoltage.Is110vAvailable());
 
-	loco->lineBreaker.closed = true; // engine started
+	loco->lineBreaker.Close(); // engine started
 	loco.run(25.0);
-	CHECK_FALSE(loco->lowVoltage.power110vAvailable);
-	CHECK_FALSE(loco->air.compressor.running);
+	CHECK_FALSE(loco->lowVoltage.Is110vAvailable());
+	CHECK_FALSE(loco->air.compressor.IsRunning());
 
 	loco.run(10.0);
-	CHECK(loco->lowVoltage.power110vAvailable);
-	CHECK(loco->air.compressor.running);
+	CHECK(loco->lowVoltage.Is110vAvailable());
+	CHECK(loco->air.compressor.IsRunning());
 }
 
 TEST_CASE("compressor: fed from the converter the start delay counts from the converter voltage") {
 	vehicle loco{generator_vehicle(20.0, 10.0)};
-	REQUIRE(loco->air.compressor.startDelay == doctest::Approx(10.0));
+	REQUIRE(loco->air.compressor.config.startDelay == doctest::Approx(10.0));
 
 	loco.run(1.0); // engine off
-	loco->lineBreaker.closed = true; // engine started
+	loco->lineBreaker.Close(); // engine started
 	loco.run(25.0);
-	REQUIRE(loco->lowVoltage.power110vAvailable); // the converter is up
-	CHECK_FALSE(loco->air.compressor.running); // but the compressor waits for its own delay as well
+	REQUIRE(loco->lowVoltage.Is110vAvailable()); // the converter is up
+	CHECK_FALSE(loco->air.compressor.IsRunning()); // but the compressor waits for its own delay as well
 
 	loco.run(10.0);
-	CHECK(loco->air.compressor.running);
+	CHECK(loco->air.compressor.IsRunning());
 }

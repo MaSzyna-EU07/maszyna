@@ -117,7 +117,7 @@ void toggle(vehicle &Car, cab_controls const &Cab) {
 // the Elf (21WE-a), its compartment lights started by hand, with the converter running
 void power_up(vehicle &Car) {
 	REQUIRE(Car->CompartmentLights.start_type == start_t::manual);
-	Car->lowVoltage.power110vAvailable = true;
+	Car->lowVoltage.Set110vAvailableForTest(true);
 	lights_check(Car);
 	REQUIRE_FALSE(Car->CompartmentLights.is_active);
 }

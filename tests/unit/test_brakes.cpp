@@ -108,20 +108,20 @@ TEST_CASE("brakes: a dead EN57 hauled with the brake hose alone charges from the
 	// a unit standing dead: no air anywhere, nothing in its main reservoir pipe
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		auto &car{train[i].physics()};
-		REQUIRE(car.brakes.distributorType == TBrakeValve::EP2);
+		REQUIRE(car.brakes.config.distributorType == TBrakeValve::EP2);
 		car.brakes.distributor->ForceEmptiness();
 		car.brakePipe.reservoir->CreatePress(0.0);
 		car.brakePipe.reservoir->Act();
 		car.mainPipe.reservoir->CreatePress(0.0);
 		car.mainPipe.reservoir->Act();
-		car.air.compressedVolume = 0.0;
+		car.air.Fill(0.0);
 	}
 	locomotive.hold_brake_pipe(5.0);
 	train.run(900.0);
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		CAPTURE(i);
 		auto &car{train[i].physics()};
-		REQUIRE(car.mainPipe.pressure < 0.1); // no main reservoir pipe
+		REQUIRE(car.mainPipe.Pressure() < 0.1); // no main reservoir pipe
 		CHECK(car.brakes.distributor->GetBRP() > 4.8);
 		CHECK(car.brakes.distributor->GetCRP() > 4.8);
 		CHECK(car.brakes.cylinderPressure < 0.1);
@@ -167,14 +167,14 @@ TEST_CASE("brakes: a wagon standing braked on a gradient sleeps while the brakes
 	wagon.run(30.0, slope);
 	REQUIRE(wagon->brakes.cylinderPressure > 1.0);
 	CHECK(std::abs(wagon.speed()) < 0.01);
-	CHECK_FALSE(wagon->PhysicActivation);
+	CHECK_FALSE(wagon->PhysicActivation());
 
 	// the brakes holding as they are, it sleeps on
 	auto wakes{0};
 	for (int step = 0; step < 12000; ++step) {
-		auto const asleep{false == wagon->PhysicActivation};
+		auto const asleep{false == wagon->PhysicActivation()};
 		wagon.step(slope);
-		if (asleep && wagon->PhysicActivation) {
+		if (asleep && wagon->PhysicActivation()) {
 			++wakes;
 		}
 	}
@@ -185,9 +185,9 @@ TEST_CASE("brakes: a wagon standing braked on a gradient sleeps while the brakes
 	wagon.hold_brake_pipe(5.0);
 	wagon.run(60.0, slope);
 	CHECK(wagon->brakes.cylinderPressure < 0.1);
-	CHECK(wagon->Fb < 1.0);
+	CHECK(wagon->Fb() < 1.0);
 	CHECK(std::abs(wagon.speed()) > 1.0);
-	CHECK(wagon->PhysicActivation);
+	CHECK(wagon->PhysicActivation());
 }
 
 TEST_CASE("brakes: a wagon held by its hand brake on a gradient wakes and rolls away once the hand brake is released") {
@@ -197,15 +197,15 @@ TEST_CASE("brakes: a wagon held by its hand brake on a gradient wakes and rolls 
 	slope.gradient = 0.01;
 	vehicle wagon{definition::load("wagon")};
 	// made standing, it has the hand brake on (SetBraked())
-	REQUIRE(wagon->brakes.handBrakePosition == ManualBrakePosNo);
+	REQUIRE(wagon->brakes.HandBrakePosition() == ManualBrakePosNo);
 	wagon.hold_brake_pipe(5.0);
 	wagon.run(90.0, slope);
 	REQUIRE(wagon->brakes.cylinderPressure < 0.1);
 	CHECK(std::abs(wagon.speed()) < 0.01);
-	CHECK_FALSE(wagon->PhysicActivation);
+	CHECK_FALSE(wagon->PhysicActivation());
 
 	wagon->DecManualBrakeLevel(ManualBrakePosNo);
 	wagon.run(30.0, slope);
-	CHECK(wagon->Fb < 1.0);
+	CHECK(wagon->Fb() < 1.0);
 	CHECK(std::abs(wagon.speed()) > 1.0);
 }

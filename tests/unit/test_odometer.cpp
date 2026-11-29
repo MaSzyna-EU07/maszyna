@@ -68,8 +68,8 @@ TEST_CASE("odometer: a vehicle counts the distance it runs either way, as the se
 		test::vehicle vehicle{test::definition::load("wagon"), velocity};
 		vehicle->Odometer.begin(123456.0, odometer::origin::saved);
 		vehicle.run(10.0);
-		CHECK(vehicle->DistCounter > 0.05);
-		CHECK(vehicle->Odometer.km - 123456.0 == doctest::Approx(vehicle->DistCounter));
+		CHECK(vehicle->DistCounter() > 0.05);
+		CHECK(vehicle->Odometer.km - 123456.0 == doctest::Approx(vehicle->DistCounter()));
 		CHECK(vehicle->Odometer.start == 123456.0);
 		CHECK(vehicle->Odometer.moved());
 	}

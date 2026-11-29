@@ -519,7 +519,7 @@ TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehic
 	}
 	SUBCASE("one covered: both compute the pair physically") {
 		// as the player's train closing in on the other one
-		moving->CouplerPhysics = true;
+		moving->SetCouplerPhysics(true);
 		pair.run(1.0);
 		CHECK(moving->coupler_physics_at(VehicleEnd::front));
 		CHECK(standing->coupler_physics_at(VehicleEnd::rear));
@@ -528,7 +528,7 @@ TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehic
 	}
 	SUBCASE("the setting off: the legacy model, covered or not") {
 		flag_setting const off{Global.coupler_physics, false};
-		moving->CouplerPhysics = true;
+		moving->SetCouplerPhysics(true);
 		CHECK_FALSE(moving->coupler_physics_at(VehicleEnd::front));
 	}
 }

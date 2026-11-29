@@ -141,24 +141,24 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 		// sent as MainCtrlPosForCoupled(), passed on unchanged
 		if (auto const position{MainCtrlPosFromCoupled(static_cast<int>(floor(CValue1)))}; MainCtrlPosNo >= position)
 		{
-			MainCtrlPos = position;
-			if (DelayCtrlFlag)
+			mainCtrlPos = position;
+			if (delayCtrlFlag)
 			{
-				if (lineContactors.lastSwitchTime >= InitialCtrlDelay && MainCtrlPos == 1)
-					lineContactors.lastSwitchTime = 0;
+				if (lineContactors.TimeSinceSwitch() >= initialCtrlDelay && mainCtrlPos == 1)
+					lineContactors.RestartSwitchTimer();
 			}
-			else if (lineContactors.lastSwitchTime > CtrlDelay)
-				lineContactors.lastSwitchTime = 0;
+			else if (lineContactors.TimeSinceSwitch() > CtrlDelay)
+				lineContactors.RestartSwitchTimer();
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::secondaryController)
 	{
-		if (ScndCtrlPosNo >= floor(CValue1))
+		if (scndCtrlPosNo >= floor(CValue1))
 		{
-			ScndCtrlPos = static_cast<int>(floor(CValue1));
-			if (lineContactors.lastSwitchTime > CtrlDelay)
-				lineContactors.lastSwitchTime = 0;
+			scndCtrlPos = static_cast<int>(floor(CValue1));
+			if (lineContactors.TimeSinceSwitch() > CtrlDelay)
+				lineContactors.RestartSwitchTimer();
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -172,7 +172,7 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 	end */
 	else if (Command == VehicleCommand::integratedController) // ElectricInductionMotor Integrated Control - propulsion and brakes in relative values
 	{
-		eimic_real = CValue1;
+		eimicReal = CValue1;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else
@@ -193,10 +193,10 @@ bool physics::Vehicle::RunRelaysCommand(VehicleCommand const Command, double CVa
 	}
 	else if (Command == VehicleCommand::autoRelaySwitch)
 	{
-		if (CValue1 == 1 && AutoRelayType == 2)
-			AutoRelayFlag = true;
+		if (CValue1 == 1 && autoRelayType == 2)
+			autoRelayFlag = true;
 		else
-			AutoRelayFlag = false;
+			autoRelayFlag = false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::maxCurrentSwitch)
@@ -240,18 +240,18 @@ bool physics::Vehicle::RunCabCommand(VehicleCommand const Command, double CValue
 			break;
 		}
 		}
-		if (PulleeMode)
+		if (pulleeMode)
 		{
 			// a vehicle prepared for hauling takes no cab, the command only passes through it
 			CabActive = 0;
 		}
 		DirAbsolute = DirActive * CabActive;
-		CabMaster = false;
+		cabMaster = false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::speedControl)
 	{
-		if (EngineType == TEngineType::ElectricInductionMotor || SpeedCtrl)
+		if (EngineType == TEngineType::ElectricInductionMotor || speedCtrl)
 			SpeedCtrlValue = static_cast<int>(round(CValue1));
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -285,7 +285,7 @@ bool physics::Vehicle::RunBrakeCommand(VehicleCommand const Command, double CVal
 		if (CValue1 < 0.001)
 			brakes.electrodynamic.emuWorking = true;
 		// fBrakeCtrlPos:=BrakeCtrlPos; //to powinnno być w jednym miejscu, aktualnie w C++!!!
-		brakes.actualPressure = brakes.pressureTable[brakes.handlePosition];
+		brakes.actualPressure = brakes.config.pressureTable[brakes.HandlePosition()];
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	} // youby - odluzniacz hamulcow, przyda sie
 	else if (Command == VehicleCommand::brakeReleaser)
@@ -325,7 +325,7 @@ bool physics::Vehicle::RunBrakeEquipmentCommand(VehicleCommand const Command, do
 	}
 	else if (Command == VehicleCommand::springBrakeActivate)
 	{
-		if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
+		if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
 		{
 			brakes.spring.activate = CValue1 > 0;
 			OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
@@ -364,18 +364,15 @@ bool physics::Vehicle::RunAuxiliariesCommand(VehicleCommand const Command, doubl
 	}
 	else if (Command == VehicleCommand::converterSwitch) /*NBMX*/
 	{
-		if (converter.start == start_t::manual)
-		{
-			converter.allow = CValue1 > 0.0;
-		}
+		converter.Switch(CValue1 > 0.0);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else if (Command == VehicleCommand::batterySwitch) /*NBMX*/
 	{
 		// the battery of a vehicle prepared for hauling (PulleeMode) stays off
-		if (lowVoltage.batteryStart == start_t::manual && (false == PulleeMode || CValue1 <= 0.0))
+		if (false == pulleeMode || CValue1 <= 0.0)
 		{
-			lowVoltage.batteryOn = CValue1 > 0.0;
+			lowVoltage.SwitchBattery(CValue1 > 0.0);
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -392,7 +389,7 @@ bool physics::Vehicle::RunAuxiliariesCommand(VehicleCommand const Command, doubl
 	}
 	else if (Command == VehicleCommand::compressorPreset)
 	{
-		air.compressor.listPosition = safe_clamp(static_cast<int>(CValue1), 0, air.compressor.listPositions);
+		air.compressor.SetListPosition(static_cast<int>(CValue1));
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else
@@ -466,7 +463,7 @@ bool physics::Vehicle::RunPumpsCommand(VehicleCommand const Command, double CVal
 		if (true == diesel.heat.auxiliary_water_circuit)
 		{
 			// can only link circuits if the vehicle has more than one of them
-			WaterCircuitsLink = CValue1 == 1;
+			waterCircuitsLink = CValue1 == 1;
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
@@ -597,7 +594,7 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 		auto const inputend{(static_cast<int>(CValue1) & 0x80) != 0 ? 1 : 0};
 		auto const inputcab{(static_cast<int>(CValue1) & 0x40) != 0 ? 1 : 0};
 		auto const inputoperation{static_cast<int>(CValue1) & ~(0x80 | 0x40)};
-		auto const noswap{TrainType == train_type::emu || TrainType == train_type::et41};
+		auto const noswap{trainType == train_type::emu || trainType == train_type::et41};
 		auto swap{false == noswap && Couplers[CValue2 == -1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)};
 		if (auto const reversed{inputcab != (CabActive != -1 ? 1 : 0)}; reversed)
 		{
@@ -663,7 +660,7 @@ bool physics::Vehicle::RunDoorsCommand(VehicleCommand const Command, double CVal
 	}
 	else if (Command == VehicleCommand::departureSignal)
 	{
-		DepartureSignal = CValue1 == 1 ? true : false;
+		departureSignalOn = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else
@@ -693,7 +690,7 @@ void physics::Vehicle::DoorRemoteCommand(bool const Open, double const CValue1, 
 {
 	using enum control_t;
 	if (auto const doorcontrol{Open ? Doors.open_control : Doors.close_control};
-	    (doorcontrol != conductor && doorcontrol != driver && doorcontrol != mixed) || (false == lowVoltage.power24vAvailable && false == lowVoltage.power110vAvailable))
+	    (doorcontrol != conductor && doorcontrol != driver && doorcontrol != mixed) || (false == lowVoltage.Is24vAvailable() && false == lowVoltage.Is110vAvailable()))
 	{
 		return;
 	}
@@ -737,16 +734,16 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 	{
 		OK = false; // będzie powtarzane aż się załaduje
 		if (Vel < 0.1 // tolerance margin for small vehicle movements in the consist
-		    && MaxLoad > 0 && LoadAmount < MaxLoad * (1.0 + OverLoadFactor) && Distance(Loc, CommandIn.Location, Dim, Dim) < (CValue2 > 1.0 ? CValue2 : 10.0))
+		    && maxLoad > 0 && loadAmount < maxLoad * (1.0 + OverLoadFactor) && Distance(location, CommandIn.Location, Dim, Dim) < (CValue2 > 1.0 ? CValue2 : 10.0))
 		{ // ten peron/rampa
 
 			auto const loadname{ToLower(std::string{Argument})};
-			if (LoadAmount == 0.f)
+			if (loadAmount == 0.f)
 			{
 				AssignLoad(loadname);
 			}
 			OK = LoadingDone(LoadSpeed,
-			                 loadname); // zmienia LoadStatus
+			                 loadname); // zmienia loadStatus
 		}
 		else
 		{
@@ -758,8 +755,8 @@ bool physics::Vehicle::RunLoadCommand(VehicleCommand const Command, double CValu
 	{
 		OK = false; // będzie powtarzane aż się rozładuje
 		if (Vel < 0.1 // tolerance margin for small vehicle movements in the consist
-		    && LoadAmount > 0 // czy jest co rozladowac?
-		    && Distance(Loc, CommandIn.Location, Dim, Dim) < (CValue2 > 1.0 ? CValue2 : 10.0))
+		    && loadAmount > 0 // czy jest co rozladowac?
+		    && Distance(location, CommandIn.Location, Dim, Dim) < (CValue2 > 1.0 ? CValue2 : 10.0))
 		{ // ten peron
 			/*mozna to rozladowac*/
 			OK = LoadingDone(-1.f * LoadSpeed, ToLower(std::string{Argument}));

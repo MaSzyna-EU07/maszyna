@@ -3161,7 +3161,7 @@ void junction_node::update(double const Deltatime)
 		if (first != nullptr)
 		{
 			gate.distance = nearest;
-			gate.speed = std::abs(first->physics->V);
+			gate.speed = std::abs(first->physics->V());
 			gate.halflength = 0.5 * first->physics->Dim.L;
 			gate.taken = ways_of(gate, first);
 			gate.active = gate.distance < std::max(gate_zone, gate.speed * gate_gap) + gate.halflength;

@@ -213,14 +213,51 @@ static const int gbh_MIN = -2; //minimalna pozycja w hamulcu ogolnym
 static const int gbh_MAX = 6; //maksymalna pozycja w hamulcu ogolnym
 //----------------------------------------------------------------------------
 
+// the running brake test of a train run (hamowanie kontrolne), as the timetable asks for it
+struct RunningBrakeTest
+{
+    enum class Stage
+    {
+        waiting, // for the speed to run it at
+        applying, // the brake applied, the electropneumatic brake still in
+        switchingToAir, // the electropneumatic brake out, the train braked by the air brake alone
+        measuring, // braking down by 8 km/h, timed
+        releasing, // the brakes released
+        done
+    };
+    Stage stage{ Stage::waiting };
+    double velocityBrake{ 0.0 }; // where the braking began, then where its timed part began [km/h]
+    double velocityRelease{ 0.0 }; // the speed the brakes are released at [km/h]
+    double velocityFinish{ 0.0 }; // the speed the test ended at [km/h]
+    double brakingTime{ 0.0 }; // when the braking began, then how long its timed part took [s]
+    double releasingTime{ 0.0 }; // when the release began, then how long it took [s]
+    double midPointAcc{ 0.0 }; // the deceleration at the end of the timed part [m/s2]
+
+    // the brakes applied by the test, until the release
+    bool IsBraking() const { return stage >= Stage::applying && stage <= Stage::measuring; }
+};
+
+// how far the train falls short of the braking it is asked for, as the driver watches it
+struct BrakingShortfall
+{
+    double value{ 0.0 }; // at the last check [m/s2]
+    double time{ 0.0 }; // when that was checked
+    int growth{ 0 }; // how many checks in a row it has grown
+};
+
+// a start in which the wheels slipped: sand while under power until the train is under way
+struct SandedStart
+{
+    bool active{ false };
+    double decreaseTime{ -1.0 }; // when the power was last taken down a step for a slip
+};
+
 class TController {
     // TBD: few authorized inspectors, or bunch of public getters?
-    friend class TTrain;
     friend class drivingaid_panel;
     friend class timetable_panel;
     friend class scenario_panel;
     friend class debug_panel;
-    friend class whois_event;
 
 public:
     TController( bool AI, TDynamicObject *NewControll, bool InitPsyche, bool primary = true );
@@ -277,6 +314,36 @@ public:
     int light_hint( VehicleEnd const End ) const { return m_lighthints[ End ]; }
     // the order the driver goes by now: a train run, shunting and the like
     DriverOrders order_current() const { return OrderCurrentGet(); }
+    // the reversers of the consist set as the driver's one, where they went apart
+    void sync_consist_reversers();
+    // the stations of the timetable: where the train is among them, how many there are, whether it stops at the next
+    int StationIndex() const;
+    int StationCount() const;
+    bool IsStop() const;
+    // what the cab shows of the consist the driver leads
+    BySide<bool> const &ConsistDoorsOpen() const { return IsAnyDoorOpen; }
+    BySide<bool> const &ConsistDoorsOnlyOpen() const { return IsAnyDoorOnlyOpen; } // the steps not counted
+    BySide<bool> const &ConsistDoorPermits() const { return IsAnyDoorPermitActive; }
+    door_closure_t ConsistDoorClosure() const { return DoorClosure; }
+    bool ConsistConverterOverloaded() const { return IsAnyConverterOverloadRelayOpen; }
+    bool ConsistCompressorEnabled() const { return IsAnyCompressorEnabled; }
+    double ConsistLength() const { return fLength; }
+    int RadioChannel() const { return iRadioChannel; }
+    void SetRadioChannel( int const Channel ) { iRadioChannel = Channel; }
+    int Helper() const { return HelperState; }
+    // what the driver goes by on the route, for the screens of the cab and the events
+    double DesiredVelocity() const { return VelDesired; }
+    double RoadVelocity() const { return VelRoad; }
+    double LastLimitVelocity() const { return VelLimitLast; }
+    double LastSignalVelocity() const { return VelSignalLast; }
+    double NextSignalVelocity() const { return VelSignalNext; }
+    double NextVelocity() const { return VelNext; }
+    double ProximityDistance() const { return ActualProximityDist; }
+    bool AtPassengerStop() const { return IsAtPassengerStop; }
+    // how far the brakes of the consist are released (fReady), the most braked vehicle counting
+    double BrakesReleaseLevel() const { return fReady; }
+    // the distance to the obstacle ahead on the track
+    double TrackObstacle() const;
 private:
     // tells the black box of the train at the station of its timetable it makes for, at the stop point given
     void record_station( TSpeedPos const &Point, std::uint8_t Kind ) const;
@@ -310,7 +377,6 @@ private:
     void DirectionForward( bool forward );
     void ZeroDirection();
     int OrderDirectionChange( int newdir, physics::Vehicle *Vehicle );
-    void sync_consist_reversers();
     void Lights( int head, int rear );
     std::string StopReasonText() const;
     double BrakeAccFactor() const;
@@ -407,7 +473,30 @@ private:
     void cue_action( driver_hint const Action, float const Actionparameter = 0.f );
 // members
 public:
-    bool AIControllFlag = false; // rzeczywisty/wirtualny maszynista
+    // the AI drives, or a human does
+    bool AIControllFlag() const { return aiControlled; }
+    // what the overhead line of the track under a vehicle of the consist asks for (TDynamicObject::OverheadTrack()), by the
+    // bit of that vehicle: below zero the usual running, above it running without current with the pantographs down, zero
+    // running without current with them up
+    void MarkOverhead( int const Mask, float const Mode ) {
+        if( Mode < 0.0 ) { // normalna jazda po tym torze
+            iOverheadZero &= ~Mask; // zerowanie bitu - może pobierać prąd
+            iOverheadDown &= ~Mask; // zerowanie bitu - może podnieść pantograf
+        }
+        else if( Mode > 0.0 ) { // opuszczenie pantografów
+            iOverheadZero |= Mask; // ustawienie bitu - ma jechać bez pobierania prądu
+            iOverheadDown |= Mask; // ustawienie bitu - ma opuścić pantograf
+        }
+        else { // jazda bezprądowa z podniesionym pantografem
+            iOverheadZero |= Mask; // ustawienie bitu - ma jechać bez pobierania prądu
+            iOverheadDown &= ~Mask; // zerowanie bitu - może podnieść pantograf
+        }
+    }
+    // the most deceleration of the service braking of the consist with the blended brakes, which the driver goes by
+    double MedAmax() const { return fMedAmax; }
+    void SetMedAmax( double const Deceleration ) { fMedAmax = Deceleration; }
+private:
+    bool aiControlled = false; // rzeczywisty/wirtualny maszynista
     int iOverheadZero = 0; // suma bitowa jezdy bezprądowej, bity ustawiane przez pojazdy z podniesionymi pantografami
     int iOverheadDown = 0; // suma bitowa opuszczenia pantografów, bity ustawiane przez pojazdy z podniesionymi pantografami
     double BrakeCtrlPosition = 0.0; // intermediate position of main brake controller
@@ -430,19 +519,9 @@ private:
     double fAccDesiredAv = 0.0; // uśrednione przyspieszenie z kolejnych przebłysków świadomości, żeby ograniczyć migotanie
     double fBrakeHeldTime = 0.0; // czas od ostatniego przestawienia kranu hamulca zasadniczego
     bool bStopTargetIsPassengerStop = false; // the point the train is to stop at, found by the last scan of the route, is a passenger stop
-    double fShortfall = 0.0; // how far the train fell short of the braking demand at the last check [m/s2]
-    double fShortfallTime = 0.0; // when that was checked
-    int iShortfallGrowth = 0; // how many checks in a row the shortfall has grown
-    bool bUphillStart = false; // starting uphill: the train brake holds the train until the power does
-    bool bSandedStart = false; // the wheels slipped while starting: sand while under power until the train is under way
-    double fSandedStartDecreaseTime = -1.0; // when the power was last taken down a step for a slip while starting
-    double fUphillStartTime = 0.0; // when the uphill start began
-    bool bUphillRelease = false; // starting uphill, the power holds the train and the train brake is being released
-    bool bUphillBrakeTopUp = false; // starting uphill, the train brake is applied further before the locomotive brake comes off
-    uphill_start::top_up UphillTopUp; // starting uphill, what has been done to apply the train brake further
-    double fUphillReleaseTime = 0.0; // when the release began
-    double fUphillTractiveForce = 0.0; // the tractive force of the consist while starting uphill [N]
-    double fUphillHoldingForce = 0.0; // the grade force on the consist while starting uphill [N]
+    BrakingShortfall brakingShortfall;
+    uphill_start::Progress uphillStart; // a start uphill, the train brake holding the train until the power does
+    SandedStart sandedStart;
     bool IsConsistReleased = true; // the brakes of the consist are off, the hold of an uphill start not counted
     bool IsConsistCharged = true; // standing, the brake pipe and the auxiliary reservoirs are charged to start (or stopped charging)
     brake_charge::state BrakeCharge; // standing, how the charge of the brakes rose
@@ -519,14 +598,7 @@ private:
     double DepartBlockedStart = -1.0;
     TBrakeSystem BrakeSystem = TBrakeSystem::Individual; //type of main brake
     bool ForcePNBrake = false; //is it necessary to use PN brake instead of EP brake
-    int DynamicBrakeTest = 0; //is it necessary to make brake test while driving
-    double DBT_VelocityBrake = 0;
-    double DBT_VelocityRelease = 0;
-    double DBT_VelocityFinish = 0;
-    double DBT_BrakingTime = 0;
-    double DBT_ReleasingTime = 0;
-    double DBT_MidPointAcc = 0;
-    int StaticBrakeTest = 0; //is it necessary to make brake test while standing
+    RunningBrakeTest brakeTest;
     double LastReactionTime = 0.0;
     double fActionTime = 0.0; // czas używany przy regulacji prędkości i zamykaniu drzwi
     double m_radiocontroltime{ 0.0 }; // timer used to control speed of radio operations
@@ -602,8 +674,6 @@ private:
     bool point_limit_latched( basic_event const *Cell ) const;
     // how far before a point limit the speed is held down to it
     double point_limit_approach() const;
-    // returns most recently calculated distance to potential obstacle ahead
-    double TrackObstacle() const;
     void TablePurger();
     void TableSort();
     inline double MoveDistanceGet() const {
@@ -663,9 +733,6 @@ public:
     Mtable::TTrainParameters const & TrainTimetable() const;
 private:
     std::string Relation() const;
-    int StationIndex() const;
-    int StationCount() const;
-    bool IsStop() const;
     std::string NextStop() const;
     // tests whether the train is delayed and sets accordingly a driving flag
     void UpdateDelayFlag();

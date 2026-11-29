@@ -205,7 +205,7 @@ bool TSecuritySystem::is_engine_blocked() const
 	return velocity < AwareMinSpeed && pressed;
 }
 
-void TSecuritySystem::load(std::string const &line, double Vmax)
+void TSecuritySystem::load(std::string const &line, double vmax)
 {
 	std::string awaresystem = extract_value("AwareSystem", line);
 	if (awaresystem.find("Active") != std::string::npos)
@@ -218,7 +218,7 @@ void TSecuritySystem::load(std::string const &line, double Vmax)
 		separate_acknowledge = true;
 
 	extract_value(AwareDelay, "AwareDelay", line, "");
-	AwareMinSpeed = 0.1 * Vmax; // domyślnie 10% Vmax
+	AwareMinSpeed = 0.1 * vmax; // domyślnie 10% Vmax
 	extract_value(AwareMinSpeed, "AwareMinSpeed", line, "");
 	extract_value(SoundSignalDelay, "SoundSignalDelay", line, "");
 	extract_value(EmergencyBrakeDelay, "EmergencyBrakeDelay", line, "");
@@ -248,12 +248,12 @@ void physics::Vehicle::SecuritySystemReset(void) // zbijanie czuwaka/SHP
 // *************************************************************************************************
 void physics::Vehicle::SecuritySystemCheck(double dt)
 {
-	bool isPower = lowVoltage.power24vAvailable || lowVoltage.power110vAvailable;
+	bool isPower = lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable();
 	// the shunt mode of the SM42 switches its vigilance device (CA) off, on the vehicles with AwareOffInShuntMode=Yes (eu07/maszyna#457)
 	SecuritySystem.set_shunt_mode(ShuntMode);
 	SecuritySystem.update(dt, Vel, isPower, CabActive);
 
-	if (!lowVoltage.batteryOn || !Radio || !RadioFuse)
+	if (!lowVoltage.IsBatteryOn() || !radio || !radioFuse)
 	{ // wyłączenie baterii deaktywuje sprzęt
 		RadiostopSwitch(false);
 	}
@@ -266,20 +266,20 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 bool physics::Vehicle::RadiostopSwitch(bool Switch)
 {
 	bool EBS;
-	if (brakes.kind != TBrakeSystem::Individual && brakes.handlePositions > 0)
+	if (brakes.config.kind != TBrakeSystem::Individual && brakes.config.handlePositions > 0)
 	{
 
-		if (true == Switch && false == RadioStopFlag)
+		if (true == Switch && false == radioStopFlag)
 		{
-			RadioStopFlag = Switch;
+			radioStopFlag = Switch;
 			EBS = true;
 		}
 		else
 		{
-			if (Switch == false && std::abs(V) < 0.1)
+			if (Switch == false && std::abs(travelSpeed) < 0.1)
 			{
 				// odblokowanie hamulca bezpieczenistwa tylko po zatrzymaniu
-				RadioStopFlag = Switch;
+				radioStopFlag = Switch;
 				EBS = true;
 			}
 			else

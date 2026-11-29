@@ -16,12 +16,12 @@ namespace handover {
 
 void release_ai_controls(physics::Vehicle &Occupied, physics::Vehicle &Controlling) {
 	// the AI's hornoff action touches the horn only while the AI drives
-	Occupied.WarningSignal = 0;
+	Occupied.SetWarningSignal(0);
 	// the AI drives the sandbox directly, bypassing the manual and automatic sanding states
-	if (Controlling.SandDose && false == (Controlling.SandDoseManual || Controlling.SandDoseAuto)) {
+	if (Controlling.SandDose() && false == (Controlling.SandDoseManual || Controlling.SandDoseAuto)) {
 		Controlling.Sandbox(false);
 	}
-	if (Occupied.DepartureSignal) {
+	if (Occupied.DepartureSignal()) {
 		Occupied.signal_departure(false);
 	}
 	if (Occupied.brakes.distributor->Releaser()) {
@@ -33,28 +33,28 @@ int light_selector_position(physics::Vehicle const &Occupied, int const Lightsta
 	// the selector size comes from the vehicle definition, the table holds a fixed number of positions
 	auto const positioncount{std::min(Occupied.LightsPosNo, static_cast<int>(std::size(Occupied.Lights[0])))};
 	if (positioncount <= 0 || Lightstable < 0 || Lightstable >= static_cast<int>(std::size(Occupied.Lights))) {
-		return Occupied.LightsPos;
+		return Occupied.LightsPos();
 	}
 	auto const &lights{Occupied.Lights[Lightstable]};
 	auto const lightsmatch{[&lights, Inventory, Headlights](int const Position) { return (lights[Position - 1] & Inventory) == Headlights; }};
-	if (Occupied.LightsPos >= 1 && Occupied.LightsPos <= positioncount && lightsmatch(Occupied.LightsPos)) {
-		return Occupied.LightsPos;
+	if (Occupied.LightsPos() >= 1 && Occupied.LightsPos() <= positioncount && lightsmatch(Occupied.LightsPos())) {
+		return Occupied.LightsPos();
 	}
 	for (auto position = 1; position <= positioncount; ++position) {
 		if (lightsmatch(position)) {
 			return position;
 		}
 	}
-	return Occupied.LightsPos;
+	return Occupied.LightsPos();
 }
 
 int dimmer_position(physics::Vehicle const &Occupied, bool const Headlightson) {
 	auto const &positions{Occupied.dimPositions};
-	auto const current{Occupied.modernDimmerPosition};
+	auto const current{Occupied.DimmerPosition()};
 	auto const count{static_cast<int>(positions.size())};
 	auto const isoff{[&positions, count](int const Position) { return Position < 0 || Position >= count || positions[Position].isOff; }};
 
-	if (false == Occupied.enableModernDimmer || false == Headlightson || false == isoff(current)) {
+	if (false == Occupied.enableModernDimmer() || false == Headlightson || false == isoff(current)) {
 		return current;
 	}
 	if (false == isoff(Occupied.modernDimmerDefaultPosition)) {

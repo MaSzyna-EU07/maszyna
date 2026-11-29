@@ -70,12 +70,12 @@ TEST_CASE("cab: the engine's idle speed, and the ET42's second controller shown 
 	CHECK(et42->GetVirtualScndPos() == 0);
 	et42->brakes.electrodynamic.on = true;
 	CHECK(et42->GetVirtualScndPos() == -1);
-	et42->ScndCtrlPos = 1;
+	et42->SetScndCtrlPos(1);
 	CHECK(et42->GetVirtualScndPos() == 1);
 	// with a speed control in place of the second controller, either end of it, for the AI
 	vehicle railbus{definition::fiz("21xm_v1/214ma")};
-	REQUIRE(railbus->SpeedCtrl);
-	railbus->ScndCtrlPos = 1;
+	REQUIRE(railbus->SpeedCtrl());
+	railbus->SetScndCtrlPos(1);
 	CHECK(railbus->IsScndCtrlNoPowerPos());
 	CHECK(railbus->IsScndCtrlMaxPowerPos());
 	CHECK(eu07->IsScndCtrlNoPowerPos());
@@ -150,7 +150,7 @@ TEST_CASE("cab: the spring brake shut off and released by hand, the ep brake's f
 	scenario.act("handle stepped");
 	railbus.BrakeLevelSet(railbus.brakes.driverValve->GetPos(bh_RP));
 	CHECK(railbus.BrakeLevelAdd(1.0));
-	CHECK(railbus.brakes.handlePosition == static_cast<int>(railbus.brakes.driverValve->GetPos(bh_RP)) + 1);
+	CHECK(railbus.brakes.HandlePosition() == static_cast<int>(railbus.brakes.driverValve->GetPos(bh_RP)) + 1);
 	CHECK(railbus.BrakeLevelAdd(-1.0));
 	CHECK_FALSE(railbus.BrakeLevelAdd(-10.0));
 	CHECK_FALSE(railbus.BrakeLevelAdd(100.0));
@@ -167,11 +167,11 @@ TEST_CASE("cab: damaged motors cut off in a car without a driver") {
 	driven->DamageFlag |= VehicleDamage::engine;
 	CHECK_FALSE(driven->CutOffEngine());
 	vehicle car{definition::fiz("ew58_v1/ew58-sa")};
-	auto const axles{car->NPoweredAxles};
+	auto const axles{car->NPoweredAxles()};
 	CHECK_FALSE(car->CutOffEngine());
 	car->DamageFlag |= VehicleDamage::engine;
 	CHECK(car->CutOffEngine());
-	CHECK(car->NPoweredAxles == axles / 2);
+	CHECK(car->NPoweredAxles() == axles / 2);
 	CHECK_FALSE(car->DamageFlag.HasAll(VehicleDamage::engine));
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
 	wagon->DamageFlag |= VehicleDamage::engine;
@@ -195,7 +195,7 @@ TEST_CASE("cab: a road vehicle moved across its road") {
 	bus.step(test::track{0.15, 0.0, 0.0, 2, 1, 7.0});
 	REQUIRE(TestFlag(bus->CategoryFlag, 2));
 	CHECK(bus->ChangeOffsetH(0.5));
-	CHECK(bus->OffsetTrackH == doctest::Approx(0.5));
+	CHECK(bus->OffsetTrackH() == doctest::Approx(0.5));
 	// off the edge of the road
 	CHECK_FALSE(bus->ChangeOffsetH(100.0));
 	vehicle eu07{definition::fiz("4e_v1/4e")};
@@ -223,7 +223,7 @@ TEST_CASE("cab: the lamps and the buzzer of the security system left unattended"
 	CHECK(blinked);
 	CHECK(beeped);
 	CHECK_FALSE(security.is_cabsignal_beeping());
-	CHECK(eu07.brakePipe.pressure < 1.0);
+	CHECK(eu07.brakePipe.Pressure() < 1.0);
 	CHECK(security.radiostop_available());
 	scenario.check();
 }
@@ -259,7 +259,7 @@ TEST_CASE("cab: the SM42's vigilance device switched off in the shunt mode, wher
 	REQUIRE(sm42.CurrentSwitch(true));
 	REQUIRE(sm42.ShuntMode);
 	scenario.get_going();
-	sm42.AnPos = 0.3;
+	sm42.SetAnPos(0.3);
 	sm42.IncMainCtrl(1);
 	scenario.act("unattended in shunt mode");
 	bool blinked{false};
@@ -269,7 +269,7 @@ TEST_CASE("cab: the SM42's vigilance device switched off in the shunt mode, wher
 	}
 	CHECK(sm42.Vel > 1.0);
 	CHECK_FALSE(blinked);
-	CHECK(sm42.brakePipe.pressure > 3.5);
+	CHECK(sm42.brakePipe.Pressure() > 3.5);
 	scenario.act("shunt mode off");
 	scenario.notch_back(0);
 	REQUIRE(sm42.CurrentSwitch(false));
@@ -288,12 +288,12 @@ TEST_CASE("cab: the vigilance device of the SM42 kept in the shunt mode, by defa
 	REQUIRE(sm42.CurrentSwitch(true));
 	REQUIRE(sm42.ShuntMode);
 	scenario.get_going();
-	sm42.AnPos = 0.3;
+	sm42.SetAnPos(0.3);
 	sm42.IncMainCtrl(1);
 	scenario.act("unattended in shunt mode");
 	CHECK(unattended(scenario, 120));
 	CHECK(sm42.ShuntMode);
-	CHECK(sm42.brakePipe.pressure < 1.0);
+	CHECK(sm42.brakePipe.Pressure() < 1.0);
 	scenario.check();
 }
 
@@ -324,7 +324,7 @@ TEST_CASE("cab: the SM42's vigilance alarm on, not cleared by switching into the
 	CHECK(security.is_vigilance_blinking());
 	CHECK(security.is_beeping());
 	CHECK(security.is_braking());
-	CHECK(sm42.brakePipe.pressure < 1.0);
+	CHECK(sm42.brakePipe.Pressure() < 1.0);
 	scenario.act("acknowledged");
 	sm42.SecuritySystemReset();
 	scenario.train().run(1.0, scenario.line());

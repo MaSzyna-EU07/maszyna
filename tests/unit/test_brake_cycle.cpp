@@ -79,7 +79,7 @@ TEST_CASE("brake cycle: every brake delay setting of the real vehicles") {
 		test::reseed_random();
 		vehicle probe{definition::fiz(path)};
 		for (auto const delay : {bdelay_G, bdelay_P, bdelay_R, bdelay_R + bdelay_M, bdelay_G + bdelay_M}) {
-			if ((probe->brakes.availableDelays & delay) != delay || delay == probe->brakes.delaySetting) {
+			if ((probe->brakes.config.availableDelays & delay) != delay || delay == probe->brakes.delaySetting) {
 				continue;
 			}
 			CAPTURE(delay);
@@ -185,7 +185,7 @@ TEST_CASE("brake cycle: every material of the brake shoes and disks, braking a w
 		real.hold_brake_pipe(3.5);
 		real.run(20.0);
 		CHECK(real->Vel < speed - 10.0);
-		CHECK(real->Fb > 0.0);
+		CHECK(real->Fb() > 0.0);
 		trace.mark("emergency");
 		real.hold_brake_pipe(0.0);
 		real.run(60.0);

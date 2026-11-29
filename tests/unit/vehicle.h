@@ -116,7 +116,7 @@ public:
 	double move(track const &Track, double Dt, TLocation const &Location, double Trainpipe);
 
 	// vehicle speed in kilometres per hour, negative when moving backwards
-	double speed() const { return m_physics->V * 3.6; }
+	double speed() const { return m_physics->V() * 3.6; }
 
 private:
 	std::unique_ptr<physics::Vehicle> m_physics;

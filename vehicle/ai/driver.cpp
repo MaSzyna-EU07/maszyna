@@ -55,7 +55,7 @@ bool WriteLogFlag = false;
 //---------------------------------------------------------------------------
 
 TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, bool Primary) :// czy ma aktywnie prowadzić?
-              AIControllFlag( AI ),     pVehicle( NewControll )
+              aiControlled( AI ),     pVehicle( NewControll )
 {
     if( pVehicle != nullptr ) {
         pVehicles[ VehicleEnd::front ] = pVehicle->GetFirstDynamic( VehicleEnd::front ); // pierwszy w kierunku jazdy (Np. Pc1)
@@ -89,7 +89,7 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
         fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
 /*
         // HACK: emu with induction motors need to start their braking a bit sooner than the ones with series motors
-        if( ( occupied->TrainType == train_type::emu )
+        if( ( occupied->TrainType() == train_type::emu )
          && ( mvControlling->EngineType == TEngineType::ElectricInductionMotor ) ) {
             fAccThreshold += 0.10;
         }
@@ -130,7 +130,7 @@ TController::~TController()
 
 TBrakeSystem TController::consist_brake_system() const {
 
-    if( occupied->brakes.kind != TBrakeSystem::ElectroPneumatic ) { return occupied->brakes.kind; }
+    if( occupied->brakes.config.kind != TBrakeSystem::ElectroPneumatic ) { return occupied->brakes.config.kind; }
 
     auto isepcapable = true;
     if( pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] ) {
@@ -281,7 +281,7 @@ double TController::BrakeAccFactor() const
         Factor += fBrakeReaction * (/*occupied->BrakeCtrlPosR*/ BrakeCtrlPosition < 0.5 ? 1.5 : 1) * occupied->Vel / ( std::max( 0.0, ActualProximityDist ) + 1 ) * ( ( AccDesired - AbsAccS ) / fAccThreshold );
     }
 /*
-	if (occupied->TrainType == train_type::dmu && occupied->Vel > 40 && VelNext<40)
+	if (occupied->TrainType() == train_type::dmu && occupied->Vel > 40 && VelNext<40)
 		Factor *= 1 + 0.25 * ( (1600 - VelNext * VelNext) / (occupied->Vel * occupied->Vel) );
 */
 	return Factor;
@@ -334,7 +334,7 @@ TController::Update( double const Timedelta ) {
     if( occupied->Vel > 1.0 ) {
         // przy prowadzeniu samochodu trzeba każdą oś odsuwać oddzielnie, inaczej kicha wychodzi
         if (occupied->CategoryFlag & 2) // jeśli samochód
-            // if (fabs(occupied->OffsetTrackH)<occupied->Dim.W) //Ra: szerokość drogi tu powinna być?
+            // if (fabs(occupied->OffsetTrackH())<occupied->Dim.W) //Ra: szerokość drogi tu powinna być?
             if (!occupied->ChangeOffsetH(-0.01 * occupied->Vel * dt)) // ruch w poprzek drogi
                 occupied->ChangeOffsetH(0.01 * occupied->Vel * dt); // Ra: co to miało być, to nie wiem
     }
@@ -388,15 +388,15 @@ TController::Update( double const Timedelta ) {
 
 void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck )
 { // przejęcie kontroli przez AI albo oddanie
-    if (AIControllFlag == Aidriver && !Forcevehiclecheck)
+    if (aiControlled == Aidriver && !Forcevehiclecheck)
         return; // już jest jak ma być
-    if( AIControllFlag != Aidriver ) {
+    if( aiControlled != Aidriver ) {
         // the autopilot switched on or off
         simulation::Blackbox.driver_changed( pVehicle, Aidriver );
     }
     if (Aidriver) //żeby nie wykonywać dwa razy
     { // teraz AI prowadzi
-        AIControllFlag = AIdriver;
+        aiControlled = AIdriver;
         pVehicle->Controller = AIdriver;
         // the AI doesn't operate the headlight dimmer, drop the state left by the human driver
         // so the lights set by the AI aren't hidden (dimmer in off position) or dimmed
@@ -419,13 +419,13 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
             else {
                 // jeśli nic nie robi
                 OrderNext( DriverOrder::prepareEngine );
-                if( pVehicle->physics->iLights[ ( occupied->CabActive < 0 ?
+                if( pVehicle->physics->LitLights()[ ( occupied->CabActive < 0 ?
                         VehicleEnd::rear :
                         VehicleEnd::front ) ]
                     & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) // któreś ze świateł zapalone?
                 { // od wersji 357 oczekujemy podania komend dla AI przez scenerię
 /*
-                    if( pVehicle->physics->iLights[ occupied->CabActive < 0 ? VehicleEnd::rear : VehicleEnd::front ] & light::headlight_upper ) // górne światło zapalone
+                    if( pVehicle->physics->LitLights()[ occupied->CabActive < 0 ? VehicleEnd::rear : VehicleEnd::front ] & light::headlight_upper ) // górne światło zapalone
                         OrderNext( DriverOrder::obeyTrain ); // jazda pociągowa
                     else
                         OrderNext( DriverOrder::shunt ); // jazda manewrowa
@@ -443,7 +443,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
     { // a teraz użytkownik
 		if (eAction == TAction::actSleep || OrderCurrentGet() == DriverOrder::waitForOrders) // gasimy swiatla jesli przejmujemy odstawione
 			pVehicle->RaLightsSet(0, 0);
-        auto const aiwasdriving { AIControllFlag == AIdriver };
+        auto const aiwasdriving { aiControlled == AIdriver };
         if( aiwasdriving ) {
             // the horn, sandbox, departure signal and brake releaser the AI may have latched are momentary for the human driver
             handover::release_ai_controls( *occupied, *mvControlling );
@@ -452,7 +452,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
             // the AI sets the lights directly, leave the selector in matching position so it doesn't revert them later
             sync_lights_selector();
         }
-        AIControllFlag = Humandriver;
+        aiControlled = Humandriver;
         pVehicle->Controller = Humandriver;
         if( aiwasdriving ) {
             // same with the headlight dimmer, which is only applied for the human driver
@@ -569,16 +569,16 @@ bool TController::is_car() const {
     return TestFlag( occupied->CategoryFlag, 2 ); }
 
 bool TController::is_emu() const {
-    return mvControlling->TrainType == train_type::emu; }
+    return mvControlling->TrainType() == train_type::emu; }
 
 bool TController::is_dmu() const {
-    return mvControlling->TrainType == train_type::dmu; }
+    return mvControlling->TrainType() == train_type::dmu; }
 
 bool TController::has_diesel_engine() const {
     return mvControlling->EngineType == TEngineType::DieselElectric || mvControlling->EngineType == TEngineType::DieselEngine; }
 
 double TController::DirectionalVel() const {
-    return occupied->Vel * sign( iDirection * occupied->V ); }
+    return occupied->Vel * sign( iDirection * occupied->V() ); }
 
 std::vector<std::string_view> DrivingFlags::ActiveNames() const {
     std::vector<std::pair<bool, std::string_view>> const flags {

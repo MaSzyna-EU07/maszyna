@@ -30,7 +30,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46geometrybank.h"
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
-#include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
@@ -1695,7 +1694,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 				// vehicle (V is along the front of the vehicle)
 				glm::dvec3 air{glm::dvec3{simulation::Environment.wind()} * 0.5};
 				if (TDynamicObject const *owner = Global.pCamera.m_owner)
-					air -= owner->VectorFront() * owner->physics->V;
+					air -= owner->VectorFront() * owner->Speed();
 				scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
 			}
 			// the wipers of the vehicle the camera is in, or of the train driven when the camera is outside it: the moments the blades
@@ -1704,7 +1703,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			// (freefly, the views of the consist) put the camera at any vehicle of the train, one with an active cab of its own too: they
 			// follow the train driven, so going round them doesn't wipe the insects and the memory of the blades
 			TDynamicObject const *owner = FreeFlyModeFlag ? nullptr : Global.pCamera.m_owner;
-			if ((owner == nullptr) || (owner->physics->CabActive == 0))
+			if ((owner == nullptr) || (owner->ActiveCab() == 0))
 				owner = (simulation::Train != nullptr) ? simulation::Train->Dynamic() : nullptr;
 			if (owner != m_wipervehicle)
 			{
@@ -1735,7 +1734,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 				m_wiperbugs = 0.0;
 			}
 			else if (owner != nullptr)
-				m_wiperbugs += glassstep * std::max(std::abs(owner->physics->V) * 3.6 - 20.0, 0.0) / 80.0;
+				m_wiperbugs += glassstep * std::max(std::abs(owner->Speed()) * 3.6 - 20.0, 0.0) / 80.0;
 			scene_ubs.rain_wind.w = static_cast<float>(m_wiperbugs);
 			// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
 			// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
@@ -1744,7 +1743,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 				constexpr double fill_rate{0.3};      // per second of the heaviest rain: 95% full in 10 s (20 s at cloud cover 1.5)
 				constexpr double fill_speed{1.5};     // at 100 km/h and more the glass meets x (1 + fill_speed) as much rain
 				auto const dt{glassstep};
-				auto const speed{(owner != nullptr) ? std::min(std::abs(owner->physics->V) * 3.6 / 100.0, 1.0) : 0.0};
+				auto const speed{(owner != nullptr) ? std::min(std::abs(owner->Speed()) * 3.6 / 100.0, 1.0) : 0.0};
 				auto const meet{static_cast<double>(percipitation_intensity) * (1.0 + fill_speed * speed)};
 				m_wiperrain += dt * meet;
 				if ((percipitation_intensity > 0.f) && (Global.Weather == "rain:"))
@@ -1756,7 +1755,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			}
 			if (owner != nullptr)
 			{
-				auto const cabactive{owner->physics->CabActive != 0 ? owner->physics->CabActive : 1};
+				auto const cabactive{owner->ActiveCab() != 0 ? owner->ActiveCab() : 1};
 				for (int i = 0; i < 4; ++i)
 				{
 					if (i < owner->dWiperPos.size())
@@ -6943,7 +6942,7 @@ void opengl46_renderer::Render_lamp_shadow(std::size_t const Slot, bool const Ve
 
 void opengl46_renderer::Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview)
 {
-	auto const &ownerdimensions{Light.owner->physics->Dim};
+	auto const &ownerdimensions{Light.owner->Dimensions()};
 	auto const up{static_cast<glm::dvec3>(Light.owner->VectorUp())};
 	auto const size{static_cast<float>(std::max(ownerdimensions.W, ownerdimensions.H) * 1.0)}; // ensure square ratio
 	auto const cone{5.f};

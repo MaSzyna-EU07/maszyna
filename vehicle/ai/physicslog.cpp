@@ -65,32 +65,32 @@ std::string TController::physicslog_line() const {
     std::ostringstream line;
     line << std::fixed << std::setprecision( 4 )
         << ElapsedTime << " "
-        << fabs(11.31 * occupied->WheelDiameter * occupied->nrot) << " "
-        << mvControlling->AccS << " "
+        << fabs(11.31 * occupied->WheelDiameter() * occupied->nrot()) << " "
+        << mvControlling->AccS() << " "
         << occupied->Couplers[1].Dist << " "
         << occupied->Couplers[1].CForce << " "
-        << occupied->Ft << " "
+        << occupied->Ft() << " "
         << occupied->Ff << " "
-        << occupied->Fb << " "
+        << occupied->Fb() << " "
         << occupied->brakes.cylinderPressure << " "
-        << occupied->brakePipe.pressure << " "
+        << occupied->brakePipe.Pressure() << " "
         << mvControlling->Im << " "
-        << int(mvControlling->MainCtrlPos) << " "
-        << int(mvControlling->ScndCtrlPos) << " "
-        << occupied->brakes.handlePositionSmooth << " "
-        << occupied->brakes.independentPosition << " "
+        << int(mvControlling->MainCtrlPos()) << " "
+        << int(mvControlling->ScndCtrlPos()) << " "
+        << occupied->brakes.HandlePositionSmooth() << " "
+        << occupied->brakes.IndependentPosition() << " "
         << int(mvControlling->DirActive) << " "
         << ( occupied->CommandIn.Text.empty() ? "none" : occupied->CommandIn.Text.c_str() ) << " "
         << occupied->CommandIn.Value1 << " "
         << occupied->CommandIn.Value2 << " "
         << int(mvControlling->SecuritySystem.is_blinking()) << " "
-        << int(mvControlling->SlippingWheels) << " "
+        << int(mvControlling->SlippingWheels()) << " "
         << mvControlling->diesel.heat.Ts << " "
         << mvControlling->diesel.heat.To << " "
         << mvControlling->diesel.heat.temperatura1 << " "
         << mvControlling->diesel.heat.temperatura2 << " "
         // vehicle speed [km/h], the second column is the wheel speed, which stays at 0 while the wheels are locked in a skid
-        << occupied->V * 3.6
+        << occupied->V() * 3.6
         << "\r\n";
     return line.str();
 }
@@ -114,10 +114,10 @@ void TController::PhysicsLog()
 #endif
 #if LOGPRESS == 1
     std::ostringstream line;
-    line << ElapsedTime << "\t" << fabs(11.31 * occupied->WheelDiameter * occupied->nrot)
+    line << ElapsedTime << "\t" << fabs(11.31 * occupied->WheelDiameter() * occupied->nrot())
          << "\t";
-    line << mvControlling->AccS << "\t";
-    line << occupied->brakePipe.pressure << "\t" << occupied->brakes.controlReservoirPressure << "\t"
+    line << mvControlling->AccS() << "\t";
+    line << occupied->brakePipe.Pressure() << "\t" << occupied->brakes.controlReservoirPressure << "\t"
          << occupied->brakes.cylinderPressure << "\t";
     line << occupied->brakes.reservoirAir << "\t" << occupied->brakes.distributor->GetCRP() << "\n";
     PhysicsLogs.append( VehicleName, line.str() );
