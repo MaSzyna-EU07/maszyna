@@ -254,12 +254,16 @@ class map_panel : public ui_panel
 	static glm::vec3 world_at(view const &View, glm::vec2 ndc_pos);
 	// the window of what was clicked on the map at the point: the object, a choice of the objects, or an obstacle on the track
 	void open_objects(glm::vec3 const &world_pos, map::sorted_object_list &&objects);
+	// the paths seen through Transform: the tracks of the sections, the switches as set, the tracks occupied and the route ahead
+	void collect_paths(glm::mat4 const &transform);
 	void render_map_texture(glm::mat4 transform, glm::vec2 surface_size);
 	void render_map_texture(glm::mat4 transform, glm::vec2 surface_size, style const &Style);
 	std::vector<label> collect_labels(glm::mat4 const &transform, glm::vec2 surface_size) const;
 	void render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size);
 
 	bool init_done = false;
+	// the renderer can't draw the map into an image (not the opengl renderer): the map of RmlUi is drawn as lines of imgui
+	bool m_lines = false;
 	// the view of the map shown by the hud of RmlUi, of its last draw
 	view m_view;
 	glm::vec2 m_surface{0.0f, 0.0f};
@@ -274,9 +278,42 @@ class map_panel : public ui_panel
 
 	// the map shown by the hud of RmlUi, on a surface of its own rather than in a window of imgui. the positions are in
 	// pixels of the surface, from its top left corner
-	bool available() const { return init_done; }
+	bool available() const { return init_done || m_lines; }
 	// the map drawn for a surface of the size; none when it can't be drawn (not the opengl renderer)
 	std::optional<image> draw(glm::vec2 surface_size, style const &Style);
+	// the map as the renderers which can't draw it into an image show it: lines and icons drawn with imgui, in pixels of the
+	// surface. a run is a part of a track, its points a pixel apart at least
+	struct run
+	{
+		std::vector<glm::vec2> points;
+		ImU32 colour;
+	};
+	enum class icon_kind
+	{
+		signal,
+		stop_signal, // a signal showing stop
+		switch_launcher,
+		level_crossing,
+		obstacle
+	};
+	struct icon
+	{
+		glm::vec2 position;
+		icon_kind kind;
+	};
+	struct drawing
+	{
+		std::optional<glm::vec3> background;
+		float width{1.f}; // of the lines, pixels
+		std::vector<run> runs;
+		std::vector<icon> icons;
+	};
+	// whether the map is drawn as lines (draw_lines) rather than into an image (draw)
+	bool draws_lines() const { return m_lines; }
+	// the map drawn for a surface of the size as lines; none when the surface is empty
+	std::optional<drawing> draw_lines(glm::vec2 surface_size, style const &Style);
+	// Drawing put into List, the top left corner of the surface of Size at Origin
+	static void paint(ImDrawList &List, ImVec2 Origin, glm::vec2 Size, drawing const &Drawing);
 	std::vector<label> labels() const;
 	// the trains, where they are on the surface of the last draw; of the vehicles which can't run on the rails (cars, ships)
 	// only the one driven, as the map draws no roads

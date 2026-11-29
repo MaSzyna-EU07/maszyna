@@ -8,7 +8,7 @@
 
 	The values of the data model map_screen:
 	shown            the map is shown
-	available        the renderer draws the map (the opengl one does)
+	available        the map can be drawn (an image with the opengl renderer, lines of the ui with the others)
 	mode             0: the map is moved by hand, 1: it follows the camera, 2: it follows a vehicle
 	following        the vehicle followed is one chosen on the map, not the one driven
 	layer_names, layer_objects, layer_grid   the names of the trains (of the train chosen always), the signals and the other
@@ -648,7 +648,6 @@
 			</div>
 			<div class="bar" data-style-width="scale_width"></div>
 			<span class="scaletext">{{scale_text}}</span>
-		</div>
 		</div>
 		<div id="help" class="panel" data-if="available">Drag: move · Wheel: zoom · Right button: signals, switches, obstacles · Click a train: follow it</div>
 	</div>

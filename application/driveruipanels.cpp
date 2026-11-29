@@ -530,9 +530,11 @@ timetable_panel::read_stops( timetable_reading &Reading, TController const &Owne
         stop.ware = tableline->StationWare;
         if( tableline->Ah >= 0 ) {
             stop.arrival = std::to_string( int( 100 + tableline->Ah ) ).substr( 1, 2 ) + ":" + to_minutes_str( tableline->Am, true, 3 );
+            stop.arrival_at = tableline->Ah * 60.0 + tableline->Am;
         }
         if( tableline->Dh >= 0 ) {
             stop.departure = std::to_string( int( 100 + tableline->Dh ) ).substr( 1, 2 ) + ":" + to_minutes_str( tableline->Dm, true, 3 );
+            stop.departure_at = tableline->Dh * 60.0 + tableline->Dm;
         }
         stop.travel = travel_time( table, i );
         stop.tracks = tableline->TrackNo;

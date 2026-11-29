@@ -628,6 +628,12 @@ struct global_settings {
     bool ui_viewports = true; // panels of the ui can be dragged out of the simulator window, into windows of their own
     bool ui_rmlui = false; // the new ui of the driver: the parts made with RmlUi in place of those of imgui, the map on Tab over the whole screen
     bool ui_hints_keys = true; // the hint of the control of the cab under the cursor tells its keys
+    // what the hud of RmlUi (ui.rmlui) shows, so the player can make it as plain as they like; all of it by default
+    bool ui_hud_ahead = true; // what's ahead: the signals, the stops, the changes of the speed (ui.hud.ahead)
+    bool ui_hud_controls = true; // the throttle, the brakes, the grade and the pressures (ui.hud.controls)
+    bool ui_hud_speedbar = true; // the bar of the speed against the limit (ui.hud.speedbar)
+    bool ui_hud_hint = true; // the hint of the control of the cab under the cursor; without it neither imgui shows it (ui.hud.hint)
+    float ui_hud_opacity = 0.88f; // of the backgrounds of the parts, 0 to 1 (ui.hud.opacity)
 
 	float map_highlight_distance = 3000.0f;
 
@@ -698,6 +704,8 @@ struct global_settings {
 	bool ConfigParseHardware(cParser& Parser, const std::string& token);
 	bool ConfigParseDebug(cParser& Parser, const std::string& token);
 	bool ConfigParseTest(cParser& Parser, std::string_view Token);
+	// what the hud of RmlUi shows (ui.hud.*)
+	bool ConfigParseHud(cParser& Parser, std::string_view Token);
 	bool ConfigParse_gfx( cParser &parser, std::string_view const Token );
 	// sky light and exposure switches of the opengl 4.6 renderer (gfx.ambient.*, gfx.envmap.ggx, gfx.atmosphere*, gfx.postfx.autoexposure*, gfx.postfx.bloom*, gfx.postfx.whitebalance*, gfx.postfx.ao*)
 	bool ConfigParse_gfx_sky( cParser &parser, std::string_view const Token );

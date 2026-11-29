@@ -40,6 +40,9 @@
 	autopilot_shown  the driver may hand the vehicle to the autopilot here
 	autopilot        the autopilot drives
 	The event toggle_autopilot hands the vehicle to the autopilot or takes it back.
+	What the player wants shown (the menu of the pause, ui.hud.* in eu07.ini):
+	hud_ahead, hud_speedbar, hud_controls   what's ahead, the bar of the speed, the controls and the pressures
+	part_background  the colour of the backgrounds of the parts, as opaque as set
 	The hint of the control of the cab under the cursor:
 	hint_shown, hint_name, hint_keys   there's one, the name of the control and its keys
 	hint_left, hint_top, hint_flip     where, px; flip: on the left of the cursor, near the right edge of the screen
@@ -51,6 +54,8 @@
 	tt_consist       the mass and the length of the consist are told: tt_mass_specified and tt_mass_actual (t), tt_length (m)
 	tt_has_table     the train has a timetable
 	tt_late          the train is late, by tt_delay (+N min), tt_delay_minutes (N)
+	tt_countdown_kind, tt_countdown   what the timetable counts down to: departure (from the stop the train stands at), arrival
+	                 (at the next stop) or passing (of it), empty when nothing; the time left, m:ss
 	tt_stops         the stops ahead: vmax (empty when the same as before), station, km, ware, arrival and departure (empty
 	                 when passing through), travel (minutes from the stop before), tracks (1 or 2, of the line to the next
 	                 stop), tracks_in (of the line from the stop before, 0 at the first one), state (normal, exchange,
@@ -508,6 +513,28 @@
 			padding: 8dp 14dp 10dp 14dp;
 			color: #ffcc33;
 		}
+		/* what the timetable counts down to, under the top: the departure from the stop in green */
+		.tt-countdown {
+			display: flex;
+			flex-direction: row;
+			align-items: center;
+			padding: 7dp 14dp;
+			border-bottom: 1dp #3a424a;
+			background-color: #ffffff0a;
+		}
+		.tt-count-what {
+			color: #a0a0a2;
+			font-size: 12dp;
+		}
+		.tt-count {
+			margin-left: auto;
+			font-family: DejaVu Sans Mono;
+			font-size: 16dp;
+			font-weight: bold;
+		}
+		.tt-countdown.departure .tt-count {
+			color: #41c400;
+		}
 		.tt-none {
 			padding: 10dp 14dp;
 			color: #a0a0a2;
@@ -601,6 +628,18 @@
 			color: #808286;
 			font-size: 11dp;
 		}
+		/* one line, what doesn't fit cut off: the rows of the stops as high as each other */
+		.tt-sub {
+			height: 14dp;
+			white-space: nowrap;
+			overflow: hidden;
+		}
+		.tt-sub span {
+			margin-right: 8dp;
+		}
+		.tt-travel {
+			color: #a0a0a2;
+		}
 		.tt-time {
 			width: 50dp;
 			padding-top: 6dp;
@@ -664,8 +703,8 @@
 </head>
 <body data-model="driver_hud">
 	<div id="hud" data-class-editing="editing">
-		<div id="aid" class="part" data-if="shown || editing">
-			<div class="ahead" data-if="ahead.size > 0">
+		<div id="aid" class="part" data-if="shown || editing" data-style-background-color="part_background">
+			<div class="ahead" data-if="hud_ahead && ahead.size > 0">
 				<div class="eyebrow">Ahead</div>
 				<div data-for="point, i : ahead">
 					<div class="point" data-if="expanded || i < 3">
@@ -706,9 +745,9 @@
 						<div class="word">STOP</div>
 					</div>
 				</div>
-				<div class="speedbar"><div class="fill" data-style-width="speed_fill" data-class-near="speed_state == 'near'" data-class-over="speed_state == 'over'"></div></div>
+				<div class="speedbar" data-if="hud_speedbar"><div class="fill" data-style-width="speed_fill" data-class-near="speed_state == 'near'" data-class-over="speed_state == 'over'"></div></div>
 				<div class="nextlimit" data-if="next_limit_shown">→ {{next_limit}} km/h · {{next_limit_distance}} km</div>
-				<div class="controls">
+				<div class="controls" data-if="hud_controls">
 					<div class="control">
 						<span class="caption">Throttle</span>
 						<span class="value">{{throttle}} {{direction}}</span>
@@ -723,7 +762,7 @@
 						<span class="value"><span data-if="grade_up">▲</span><span data-if="!grade_up">▼</span> {{grade}} %</span>
 					</div>
 				</div>
-				<div class="controls" data-if="expanded">
+				<div class="controls" data-if="expanded && hud_controls">
 					<div class="control">
 						<span class="caption">Brake cylinders</span>
 						<span class="value">{{brake_pressure}} bar</span>
@@ -742,7 +781,7 @@
 			</div>
 		</div>
 
-		<div id="timetable" class="part" data-if="tt_shown || editing">
+		<div id="timetable" class="part" data-if="tt_shown || editing" data-style-background-color="part_background">
 			<div class="tt-top">
 				<div class="tt-title">
 					<span class="tt-eyebrow">Timetable</span>
@@ -755,6 +794,12 @@
 					<span class="tt-badge late" data-if="tt_late">{{tt_delay}}</span>
 					<span class="tt-badge on-time" data-if="!tt_late">On time</span>
 				</div>
+			</div>
+			<div class="tt-countdown" data-if="tt_countdown_kind != ''" data-class-departure="tt_countdown_kind == 'departure'">
+				<span class="tt-count-what" data-if="tt_countdown_kind == 'departure'">Departure in</span>
+				<span class="tt-count-what" data-if="tt_countdown_kind == 'arrival'">Arrival in</span>
+				<span class="tt-count-what" data-if="tt_countdown_kind == 'passing'">Passing in</span>
+				<span class="tt-count">{{tt_countdown}}</span>
 			</div>
 			<div class="tt-next" data-if="!tt_expanded && tt_next != ''">→ {{tt_next}}</div>
 			<div data-if="tt_expanded">
@@ -775,7 +820,11 @@
 							</div>
 							<div class="tt-station">
 								<div class="tt-name" data-class-exchange="stop.state == 'exchange'" data-class-can_depart="stop.state == 'can_depart'" data-class-at_stop="stop.state == 'at_stop'">{{stop.station}}</div>
-								<div class="tt-sub">{{stop.km}} {{stop.ware}}</div>
+								<div class="tt-sub">
+									<span data-if="stop.km != ''">km {{stop.km}}</span>
+									<span class="tt-travel" data-if="stop.travel != ''">{{stop.travel}} min</span>
+									<span data-if="stop.ware != ''">{{stop.ware}}</span>
+								</div>
 							</div>
 							<div class="tt-time">
 								<div data-class-late="tt_late">{{stop.arrival}}</div>
@@ -792,7 +841,7 @@
 			</div>
 		</div>
 
-		<div id="scenario" class="part" data-if="sc_shown || editing">
+		<div id="scenario" class="part" data-if="sc_shown || editing" data-style-background-color="part_background">
 			<div class="edit-title">Scenario</div>
 			<div class="assignment" data-if="sc_assignment != ''">{{sc_assignment}}</div>
 			<div class="label">Current task:</div>

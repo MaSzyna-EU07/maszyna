@@ -120,16 +120,22 @@ struct hud_values
 	Rml::String hold_up;
 	bool autopilot_shown{false};
 	bool autopilot{false};
-	Rml::String speed_fill; // the speed of the limit, n% of the bar
+	// the styles bound have a value from the first, as RmlUi parses them even while they aren't shown
+	Rml::String speed_fill{"0%"}; // the speed of the limit, n% of the bar
 	Rml::String speed_state; // ok, near (within 5% of the limit) or over
 	bool grade_up{false};
 	std::vector<ahead_row> ahead;
+	// what the player wants shown (ui.hud.*): what's ahead, the controls, the bar of the speed, and the backgrounds of the parts
+	bool hud_ahead{true};
+	bool hud_controls{true};
+	bool hud_speedbar{true};
+	Rml::String part_background{"#1e2327e0"};
 	// the hint of the control of the cab the cursor points at
 	bool hint_shown{false};
 	Rml::String hint_name;
 	std::vector<Rml::String> hint_keys;
-	Rml::String hint_left;
-	Rml::String hint_top;
+	Rml::String hint_left{"0px"};
+	Rml::String hint_top{"0px"};
 	bool hint_flip{false}; // on the left of the cursor, near the right edge of the screen
 	// the timetable
 	bool tt_shown{false};
@@ -147,6 +153,9 @@ struct hud_values
 	bool tt_late{false};
 	Rml::String tt_delay;
 	int tt_delay_minutes{0};
+	// what the timetable counts down to: departure, arrival or passing, empty when nothing; the time left
+	Rml::String tt_countdown_kind;
+	Rml::String tt_countdown;
 	std::vector<stop_row> tt_stops;
 	// the scenario
 	bool sc_shown{false};
@@ -201,6 +210,10 @@ void bind_aid(Rml::DataModelConstructor &Constructor, rmlui::bound_values<hud_va
 	Values.bind(Constructor, "hint_left", &hud_values::hint_left);
 	Values.bind(Constructor, "hint_top", &hud_values::hint_top);
 	Values.bind(Constructor, "hint_flip", &hud_values::hint_flip);
+	Values.bind(Constructor, "hud_ahead", &hud_values::hud_ahead);
+	Values.bind(Constructor, "hud_controls", &hud_values::hud_controls);
+	Values.bind(Constructor, "hud_speedbar", &hud_values::hud_speedbar);
+	Values.bind(Constructor, "part_background", &hud_values::part_background);
 }
 
 void bind_timetable(Rml::DataModelConstructor &Constructor, rmlui::bound_values<hud_values> &Values)
@@ -234,6 +247,8 @@ void bind_timetable(Rml::DataModelConstructor &Constructor, rmlui::bound_values<
 	Values.bind(Constructor, "tt_late", &hud_values::tt_late);
 	Values.bind(Constructor, "tt_delay", &hud_values::tt_delay);
 	Values.bind(Constructor, "tt_delay_minutes", &hud_values::tt_delay_minutes);
+	Values.bind(Constructor, "tt_countdown_kind", &hud_values::tt_countdown_kind);
+	Values.bind(Constructor, "tt_countdown", &hud_values::tt_countdown);
 	Values.bind(Constructor, "tt_stops", &hud_values::tt_stops);
 }
 
@@ -458,6 +473,46 @@ stop_row row_of(timetable_reading::stop const &Stop)
 	return row;
 }
 
+// what the player wants the hud to show (ui.hud.*)
+void fill_options(hud_values &Values)
+{
+	Values.hud_ahead = Global.ui_hud_ahead;
+	Values.hud_controls = Global.ui_hud_controls;
+	Values.hud_speedbar = Global.ui_hud_speedbar;
+	// the backgrounds of the parts as opaque as set; 0.88 is the 0xe0 they've always had
+	auto const alpha{static_cast<int>(std::lround(std::clamp(Global.ui_hud_opacity, 0.f, 1.f) * 255.f))};
+	Values.part_background = std::format("#1e2327{:02x}", alpha);
+}
+
+// what the timetable counts down to, of its first stop ahead; Now in minutes after midnight
+void fill_countdown(hud_values &Values, timetable_reading const &Timetable, double const Now)
+{
+	Values.tt_countdown_kind.clear();
+	Values.tt_countdown.clear();
+	if (Timetable.stops.empty())
+		return;
+	auto const &next{Timetable.stops.front()};
+	// the train stands at it: the exchange of the passengers, or the stop before the time of the departure
+	auto const atstop{next.state == timetable_stop_state::exchange || next.state == timetable_stop_state::at_stop};
+	auto const left{driving_aid::countdown_to(Now, next.arrival_at, next.departure_at, atstop)};
+	using enum driving_aid::countdown_kind;
+	switch (left.kind)
+	{
+	case departure:
+		Values.tt_countdown_kind = "departure";
+		break;
+	case arrival:
+		Values.tt_countdown_kind = "arrival";
+		break;
+	case passing:
+		Values.tt_countdown_kind = "passing";
+		break;
+	default:
+		return;
+	}
+	Values.tt_countdown = driving_aid::countdown_text(left.seconds);
+}
+
 void fill_timetable(hud_values &Values, timetable_reading const &Timetable)
 {
 	auto const &time{simulation::Time.data()};
@@ -484,6 +539,7 @@ void fill_timetable(hud_values &Values, timetable_reading const &Timetable)
 		row.tracks_in = tracks;
 		tracks = row.tracks;
 	}
+	fill_countdown(Values, Timetable, time.wHour * 60.0 + time.wMinute + time.wSecond / 60.0);
 }
 
 void fill_scenario(hud_values &Values, scenario_reading const &Scenario)
@@ -704,6 +760,7 @@ bool driver_hud::update(panels const &Panels)
 	auto const aid{Panels.aid || Panels.editing ? drivingaid_panel::read() : std::nullopt};
 	values.shown = aid.has_value() && Panels.aid;
 	values.expanded = Panels.aid_expanded;
+	fill_options(values);
 	if (aid.has_value())
 	{
 		fill_aid(values, *aid);

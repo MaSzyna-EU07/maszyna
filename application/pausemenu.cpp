@@ -310,10 +310,28 @@ void bind_sound(Rml::DataModelConstructor &Constructor)
 	bind_float(Constructor, "radio", &radio_volume, &set_radio_volume);
 }
 
+// the parts of the hud shown: all of them, or the speed and the limit alone
+void set_hud_parts(bool const All)
+{
+	Global.ui_hud_ahead = All;
+	Global.ui_hud_controls = All;
+	Global.ui_hud_speedbar = All;
+	Global.ui_hud_hint = All;
+}
+
 // the settings of the interface, which take effect at once
 void bind_interface(Rml::DataModelConstructor &Constructor)
 {
 	Constructor.Bind("hint_keys", &Global.ui_hints_keys);
+	Constructor.Bind("hud_ahead", &Global.ui_hud_ahead);
+	Constructor.Bind("hud_controls", &Global.ui_hud_controls);
+	Constructor.Bind("hud_speedbar", &Global.ui_hud_speedbar);
+	Constructor.Bind("hud_hint", &Global.ui_hud_hint);
+	bind_float(
+	    Constructor, "hud_opacity", [] { return Global.ui_hud_opacity; },
+	    [](float const Opacity) { Global.ui_hud_opacity = std::clamp(quantize(Opacity, 0.01f), 0.f, 1.f); });
+	Constructor.BindEventCallback("hud_full", [](Rml::DataModelHandle, Rml::Event &, Rml::VariantList const &) { set_hud_parts(true); });
+	Constructor.BindEventCallback("hud_minimal", [](Rml::DataModelHandle, Rml::Event &, Rml::VariantList const &) { set_hud_parts(false); });
 }
 
 // the settings which take effect at once as eu07.ini holds them
@@ -340,6 +358,11 @@ std::vector<ini_settings::value> settings_values()
 	values.emplace_back("sound.volume.positional", std::format("{:.2f}", Global.EnvironmentPositionalVolume));
 	values.emplace_back("sound.volume.ambient", std::format("{:.2f}", Global.EnvironmentAmbientVolume));
 	values.emplace_back("ui.hints.keys", yes_no(Global.ui_hints_keys));
+	values.emplace_back("ui.hud.ahead", yes_no(Global.ui_hud_ahead));
+	values.emplace_back("ui.hud.controls", yes_no(Global.ui_hud_controls));
+	values.emplace_back("ui.hud.speedbar", yes_no(Global.ui_hud_speedbar));
+	values.emplace_back("ui.hud.hint", yes_no(Global.ui_hud_hint));
+	values.emplace_back("ui.hud.opacity", std::format("{:.2f}", Global.ui_hud_opacity));
 	return values;
 }
 

@@ -84,6 +84,26 @@ struct control_hint
 };
 control_hint split_control_hint(std::string_view Hint);
 
+// what the timetable counts down to: the departure from the stop the train stands at, else the arrival at the next stop, or the
+// passing of it when the train doesn't stop there
+enum class countdown_kind
+{
+	none,
+	departure,
+	arrival,
+	passing
+};
+struct countdown
+{
+	countdown_kind kind{countdown_kind::none};
+	double seconds{0.0}; // left, above 0
+};
+// Now, Arrival and Departure in minutes after midnight (the times below 0: none in the timetable). a time half a day or more
+// away is taken as one of the day before or after. none once the time has come
+countdown countdown_to(double Now, double Arrival, double Departure, bool At_stop);
+// the time left as m:ss, h:mm:ss from an hour on, the seconds rounded up
+std::string countdown_text(double Seconds);
+
 // what the driving aid shows, read from the vehicle driven
 struct reading
 {

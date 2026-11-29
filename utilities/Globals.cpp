@@ -496,6 +496,23 @@ bool global_settings::ConfigParseInput(cParser& Parser, const std::string& token
     return false;
 }
 
+bool global_settings::ConfigParseHud(cParser& Parser, std::string_view const Token)
+{
+    if (Token == "ui.hud.ahead")
+        ParseOne(Parser, ui_hud_ahead);
+    else if (Token == "ui.hud.controls")
+        ParseOne(Parser, ui_hud_controls);
+    else if (Token == "ui.hud.speedbar")
+        ParseOne(Parser, ui_hud_speedbar);
+    else if (Token == "ui.hud.hint")
+        ParseOne(Parser, ui_hud_hint);
+    else if (Token == "ui.hud.opacity")
+        ParseOneClamped(Parser, ui_hud_opacity, 0.f, 1.f);
+    else
+        return false;
+    return true;
+}
+
 bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const Token)
 {
     // integration test limits, usually given in the config block of a test scenery
@@ -979,6 +996,9 @@ bool global_settings::ConfigParseUI(cParser& Parser, const std::string& token)
         ParseOne(Parser, ui_hints_keys, 1);
         return true;
     }
+
+    if (token.starts_with("ui.hud.") && ConfigParseHud(Parser, token))
+        return true;
 
     if (token == "gui.defaultwindows")
     {
@@ -2426,6 +2446,11 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "ui.viewports", ui_viewports );
     export_as_text( Output, "ui.rmlui", ui_rmlui );
     export_as_text( Output, "ui.hints.keys", ui_hints_keys );
+    export_as_text( Output, "ui.hud.ahead", ui_hud_ahead );
+    export_as_text( Output, "ui.hud.controls", ui_hud_controls );
+    export_as_text( Output, "ui.hud.speedbar", ui_hud_speedbar );
+    export_as_text( Output, "ui.hud.hint", ui_hud_hint );
+    export_as_text( Output, "ui.hud.opacity", ui_hud_opacity );
     export_as_text( Output, "input.gamepad", InputGamepad );
 #ifdef WITH_UART
     if( uart_conf.enable ) {

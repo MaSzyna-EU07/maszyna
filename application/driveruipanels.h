@@ -57,6 +57,8 @@ struct timetable_reading {
         std::string ware; // what the station has (StationWare)
         std::string arrival; // hh:mm, empty when the train passes through
         std::string departure;
+        double arrival_at { -1.0 }; // the arrival and the departure in minutes after midnight, below 0 when the timetable has none
+        double departure_at { -1.0 };
         std::string travel; // minutes from the stop before, three characters
         int tracks { 1 }; // of the line to the next stop
         timetable_stop_state state { timetable_stop_state::normal }; // of the first stop ahead

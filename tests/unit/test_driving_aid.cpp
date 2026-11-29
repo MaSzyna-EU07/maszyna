@@ -191,3 +191,35 @@ TEST_CASE("controls of the cab named with their keys")
 	REQUIRE(bracket.keys.size() == 1);
 	CHECK(bracket.keys[0] == "[");
 }
+
+// what the timetable of the hud of RmlUi counts down to
+TEST_CASE("the timetable counts down to the arrival, the passing or, at the stop, the departure")
+{
+	using driving_aid::countdown_kind;
+	using driving_aid::countdown_to;
+	// 10:00, the train due at 10:05 and off at 10:06
+	auto const arrival{countdown_to(600.0, 605.0, 606.0, false)};
+	CHECK(arrival.kind == countdown_kind::arrival);
+	CHECK(arrival.seconds == doctest::Approx(300.0));
+	auto const departure{countdown_to(600.0, 598.0, 602.0, true)};
+	CHECK(departure.kind == countdown_kind::departure);
+	CHECK(departure.seconds == doctest::Approx(120.0));
+	auto const passing{countdown_to(600.0, -1.0, 603.5, false)};
+	CHECK(passing.kind == countdown_kind::passing);
+	CHECK(passing.seconds == doctest::Approx(210.0));
+	// the time has come: nothing to count down to
+	CHECK(countdown_to(600.0, 590.0, 591.0, false).kind == countdown_kind::none);
+	CHECK(countdown_to(600.0, 598.0, 599.0, true).kind == countdown_kind::none);
+	CHECK(countdown_to(600.0, -1.0, -1.0, false).kind == countdown_kind::none);
+	// over midnight
+	auto const late{countdown_to(1439.0, -1.0, 2.0, false)};
+	CHECK(late.kind == countdown_kind::passing);
+	CHECK(late.seconds == doctest::Approx(180.0));
+}
+
+TEST_CASE("the time left told as m:ss, from an hour on as h:mm:ss")
+{
+	CHECK(driving_aid::countdown_text(125.0) == "2:05");
+	CHECK(driving_aid::countdown_text(59.4) == "1:00");
+	CHECK(driving_aid::countdown_text(3725.0) == "1:02:05");
+}

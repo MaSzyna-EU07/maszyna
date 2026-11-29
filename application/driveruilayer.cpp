@@ -261,8 +261,9 @@ void driver_ui::update()
 	panels.timetable_expanded = m_timetablepanel.is_expanded;
 	panels.scenario = m_scenariopanel.is_open && false == m_mapshown;
 	panels.editing = m_pausemenu.editing_hud() && false == m_mapshown;
-	// the hint of the control of the cab under the cursor where the tooltip of imgui would be shown, not over a menu
-	if (m_cursorvisible && false == m_imguiio->WantCaptureMouse && false == m_paused && false == m_mapshown)
+	// the hint of the control of the cab under the cursor where the tooltip of imgui would be shown, not over a menu; none at all
+	// when the player turned it off (ui.hud.hint), the tooltip of imgui staying hidden while the hud is shown
+	if (Global.ui_hud_hint && m_cursorvisible && false == m_imguiio->WantCaptureMouse && false == m_paused && false == m_mapshown)
 	{
 		auto const mouse{ImGui::GetIO().MousePos};
 		auto const *viewport{ImGui::GetMainViewport()};

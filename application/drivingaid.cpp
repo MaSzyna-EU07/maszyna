@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/drivingaid.h"
 
 #include <algorithm>
+#include <cmath>
+#include <format>
 #include <limits>
 #include <utility>
 
@@ -109,6 +111,41 @@ control_hint split_control_hint(std::string_view const Hint)
 		rest.remove_prefix(std::min(rest.size(), close + 2));
 	}
 	return hint;
+}
+
+countdown countdown_to(double const Now, double const Arrival, double const Departure, bool const At_stop)
+{
+	using enum countdown_kind;
+	countdown result;
+	auto at{Departure};
+	if (At_stop)
+		result.kind = departure;
+	else if (Arrival >= 0.0)
+	{
+		result.kind = arrival;
+		at = Arrival;
+	}
+	else
+		result.kind = passing;
+	if (at < 0.0)
+		return {};
+	auto minutes{at - Now};
+	if (minutes < -720.0)
+		minutes += 1440.0;
+	else if (minutes > 720.0)
+		minutes -= 1440.0;
+	if (minutes <= 0.0)
+		return {};
+	result.seconds = minutes * 60.0;
+	return result;
+}
+
+std::string countdown_text(double const Seconds)
+{
+	auto const whole{static_cast<long long>(std::ceil(std::max(Seconds, 0.0)))};
+	if (whole >= 3600)
+		return std::format("{}:{:02}:{:02}", whole / 3600, whole / 60 % 60, whole % 60);
+	return std::format("{}:{:02}", whole / 60, whole % 60);
 }
 
 speed_limit_ahead next_speed_limit(speed_limit_inputs const &Inputs)

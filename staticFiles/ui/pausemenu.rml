@@ -35,12 +35,17 @@
 	volume_vehicle, volume_positional, volume_ambient, radio   the volumes, 0 to 1
 	radio_shown      there's a vehicle driven, whose radio the volume is of
 	The interface, which takes effect at once:
+	hud_ahead, hud_speedbar, hud_controls   the hud shows what's ahead, the bar of the speed, the controls and the pressures
+	                 (ui.hud.ahead, .speedbar, .controls)
+	hud_opacity      of the backgrounds of the parts of the hud, 0 to 1 (ui.hud.opacity)
+	hud_hint         the hint of the control of the cab under the cursor is shown (ui.hud.hint)
 	hint_keys        the hint of the control of the cab under the cursor tells its keys (ui.hints.keys)
 	save_status      what became of saving the settings (translated), empty before
 	bindings         the keys of the controls: action (its description) and key
 	The events: resume ends the pause, show('page') shows a page, save writes the settings into eu07.ini (asking first, when
 	settings which take effect after a restart are changed), save_confirmed writes them without asking, quit ends the
-	simulation, hud_reset puts the parts of the hud back where they were at first. Leaving the settings drops the settings of
+	simulation, hud_reset puts the parts of the hud back where they were at first, hud_full and hud_minimal show all the parts of
+	the hud and the hints, or none but the speed and the limit. Leaving the settings drops the settings of
 	the restart which weren't saved.
 
 	The texts of the elements are looked up in the translations of the game (lang/*.po).
@@ -463,6 +468,34 @@
 					</div>
 				</div>
 				<div class="settings" data-if="tab == 'interface'">
+					<h2>HUD</h2>
+					<div class="note">The speed, the limit and the alerts are always shown; the rest as you like it.</div>
+					<div class="buttons">
+						<div class="button" data-event-click="hud_full">Full</div>
+						<div class="button" data-event-click="hud_minimal">Minimal</div>
+					</div>
+					<div class="row">
+						<span class="name">What's ahead</span>
+						<span class="control"><input type="checkbox" data-checked="hud_ahead"/></span>
+					</div>
+					<div class="row">
+						<span class="name">Speed bar</span>
+						<span class="control"><input type="checkbox" data-checked="hud_speedbar"/></span>
+					</div>
+					<div class="row">
+						<span class="name">Controls and pressures</span>
+						<span class="control"><input type="checkbox" data-checked="hud_controls"/></span>
+					</div>
+					<div class="row">
+						<span class="name">Background opacity</span>
+						<input type="range" min="0" max="1" step="0.01" data-value="hud_opacity"/>
+						<span class="value">{{hud_opacity * 100 | format(0)}} %</span>
+					</div>
+					<h2>Hints</h2>
+					<div class="row">
+						<span class="name">Hints of the controls</span>
+						<span class="control"><input type="checkbox" data-checked="hud_hint"/></span>
+					</div>
 					<div class="row">
 						<span class="name">Keys in the hints of the controls</span>
 						<span class="control"><input type="checkbox" data-checked="hint_keys"/></span>

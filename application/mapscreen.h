@@ -17,7 +17,8 @@ class map_panel;
 }
 
 // the map over the whole screen made with RmlUi (Tab while RmlUi runs), from ui/map.rml in the game folder or the copy built
-// into the program: the image of the map drawn by the map of the ui (ui::map_panel, which the opengl renderer draws), under the
+// into the program: the map drawn by the map of the ui (ui::map_panel: an image of the opengl renderer, lines of imgui with the
+// others), under the
 // bar of the map (the zoom, the view panned by hand or following the camera or the vehicle), the legend of its colours and the
 // names of the trains. dragged with the mouse, zoomed with the wheel; the signals, the switches and the tracks clicked with the
 // right button open the windows of the map

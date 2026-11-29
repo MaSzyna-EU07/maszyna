@@ -31,8 +31,9 @@ namespace
 struct loading_values
 {
 	int percent{0};
-	Rml::String done; // the width of the bar, n%
-	Rml::String subtask;
+	// the widths bound have a value from the first, as RmlUi parses them before they are filled
+	Rml::String done{"0%"}; // the width of the bar, n%
+	Rml::String subtask{"0%"};
 	Rml::String text;
 	Rml::String title;
 	Rml::String trivia;

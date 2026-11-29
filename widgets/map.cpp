@@ -47,6 +47,167 @@ TDynamicObject const *driven_vehicle()
 	return simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr;
 }
 
+// where the points of the world land on the surface, as to_surface() puts them: the transform of the map is affine, so a point
+// is the origin and the axes of the world scaled
+struct surface_mapping
+{
+	glm::vec2 origin{0.f};
+	glm::vec2 x{0.f};
+	glm::vec2 y{0.f};
+	glm::vec2 z{0.f};
+
+	glm::vec2 operator()(glm::vec3 const &Point) const
+	{
+		return origin + Point.x * x + Point.y * y + Point.z * z;
+	}
+};
+
+surface_mapping mapping_of(glm::mat4 const &Transform, glm::vec2 const Surface)
+{
+	// (ndc.x / 2 + 0.5, -ndc.z / 2 + 0.5) times the surface
+	auto const axis = [Surface](glm::vec4 const &Column) { return glm::vec2{Column.x * 0.5f * Surface.x, -Column.z * 0.5f * Surface.y}; };
+	surface_mapping mapping;
+	mapping.x = axis(Transform[0]);
+	mapping.y = axis(Transform[1]);
+	mapping.z = axis(Transform[2]);
+	mapping.origin = axis(Transform[3]) + 0.5f * Surface;
+	return mapping;
+}
+
+ImU32 colour_of(glm::vec3 const &Colour)
+{
+	return ImGui::ColorConvertFloat4ToU32(ImVec4{Colour.r, Colour.g, Colour.b, 1.f});
+}
+
+// the lines of the paths on the surface as runs of points: a run goes on while its segments join, leaves out the points closer
+// than a pixel to the last one it kept, and ends where a segment lies off the surface
+class run_builder
+{
+  public:
+	run_builder(std::vector<ui::map_panel::run> &Runs, ImU32 const Colour, glm::vec2 const Surface) : m_runs{&Runs}, m_colour{Colour}, m_surface{Surface} {}
+
+	void add(glm::vec2 const From, glm::vec2 const To)
+	{
+		if (off_the_surface(From, To))
+		{
+			end();
+			return;
+		}
+		if (m_open && glm::distance(From, m_last) > joined)
+			end();
+		if (false == m_open)
+		{
+			auto &run{m_runs->emplace_back()};
+			run.colour = m_colour;
+			run.points.push_back(From);
+			m_open = true;
+		}
+		m_last = To;
+		if (auto &points{m_runs->back().points}; glm::distance(To, points.back()) >= step)
+			points.push_back(To);
+	}
+
+	// the run ends at the last point added, kept or not; one of a single point is left out
+	void end()
+	{
+		if (false == m_open)
+			return;
+		m_open = false;
+		auto &points{m_runs->back().points};
+		if (points.back() != m_last)
+			points.push_back(m_last);
+		if (points.size() < 2)
+			m_runs->pop_back();
+	}
+
+  private:
+	// pixels: a segment starting this close to where the last one ended goes on with its run; the points kept are this far apart
+	static constexpr float joined{0.5f};
+	static constexpr float step{1.f};
+	// pixels beyond the edges a line may reach and still be seen, as it's wider than one
+	static constexpr float margin{4.f};
+
+	bool off_the_surface(glm::vec2 const A, glm::vec2 const B) const
+	{
+		auto const low{glm::min(A, B)};
+		auto const high{glm::max(A, B)};
+		return high.x < -margin || high.y < -margin || low.x > m_surface.x + margin || low.y > m_surface.y + margin;
+	}
+
+	std::vector<ui::map_panel::run> *m_runs;
+	ImU32 m_colour;
+	glm::vec2 m_surface;
+	bool m_open{false};
+	glm::vec2 m_last{0.f};
+};
+
+// the lines of Paths (made of pairs of points) on the surface, in Colour
+void add_paths(std::vector<ui::map_panel::run> &Runs, std::vector<gfx::geometrybank_handle> const &Paths, ImU32 const Colour, surface_mapping const &Mapping, glm::vec2 const Surface)
+{
+	run_builder builder{Runs, Colour, Surface};
+	for (auto const &path : Paths)
+	{
+		if (GfxRenderer->Primitive(path) != GL_LINES)
+			continue;
+		auto const &vertices{GfxRenderer->Vertices(path)};
+		for (std::size_t first{0}; first + 1 < vertices.size(); first += 2)
+			builder.add(Mapping(vertices[first].position), Mapping(vertices[first + 1].position));
+		builder.end();
+	}
+}
+
+// the kind of an icon of the map, of where its vertex points in the atlas of the icons of the opengl renderer: five of them side
+// by side
+ui::map_panel::icon_kind icon_of(float const U)
+{
+	using enum ui::map_panel::icon_kind;
+	constexpr std::array kinds{signal, stop_signal, switch_launcher, level_crossing, obstacle};
+	return kinds[static_cast<std::size_t>(std::clamp(static_cast<int>(U * 5.f + 0.01f), 0, 4))];
+}
+
+// the signals, the switches, the level crossings and the obstacles on the surface
+void add_icons(std::vector<ui::map_panel::icon> &Icons, surface_mapping const &Mapping, glm::vec2 const Surface)
+{
+	constexpr float margin{8.f};
+	for (auto const &object : map::Objects.entries)
+	{
+		auto const vertex{object->vertex()};
+		auto const position{Mapping(vertex.position)};
+		if (position.x < -margin || position.y < -margin || position.x > Surface.x + margin || position.y > Surface.y + margin)
+			continue;
+		Icons.emplace_back(position, icon_of(vertex.texture.x));
+	}
+}
+
+// an icon of the map drawn with imgui: a signal a disc, green or red; a switch a diamond, a level crossing a square, an
+// obstacle a triangle
+void paint_icon(ImDrawList &List, ImVec2 const At, ui::map_panel::icon_kind const Kind)
+{
+	using enum ui::map_panel::icon_kind;
+	constexpr float size{5.f};
+	ImU32 const outline{IM_COL32(8, 8, 9, 255)};
+	switch (Kind)
+	{
+	case signal:
+	case stop_signal:
+		List.AddCircleFilled(At, size + 1.f, outline);
+		List.AddCircleFilled(At, size, Kind == stop_signal ? IM_COL32(255, 59, 47, 255) : IM_COL32(65, 196, 0, 255));
+		break;
+	case switch_launcher:
+		List.AddQuadFilled({At.x, At.y - size - 1.f}, {At.x + size + 1.f, At.y}, {At.x, At.y + size + 1.f}, {At.x - size - 1.f, At.y}, outline);
+		List.AddQuadFilled({At.x, At.y - size}, {At.x + size, At.y}, {At.x, At.y + size}, {At.x - size, At.y}, IM_COL32(64, 217, 242, 255));
+		break;
+	case level_crossing:
+		List.AddRectFilled({At.x - size, At.y - size}, {At.x + size, At.y + size}, outline);
+		List.AddRectFilled({At.x - size + 1.f, At.y - size + 1.f}, {At.x + size - 1.f, At.y + size - 1.f}, IM_COL32(255, 204, 51, 255));
+		break;
+	default:
+		List.AddTriangleFilled({At.x, At.y - size - 1.f}, {At.x + size + 1.f, At.y + size}, {At.x - size - 1.f, At.y + size}, outline);
+		List.AddTriangleFilled({At.x, At.y - size + 1.f}, {At.x + size - 1.f, At.y + size - 1.f}, {At.x - size + 1.f, At.y + size - 1.f}, IM_COL32(255, 176, 32, 255));
+		break;
+	}
+}
+
 } // namespace
 
 std::string ui::map_actions::kind(map::map_object const &object)
@@ -74,7 +235,9 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
     // the map is drawn with the geometry banks and the framebuffers of the opengl renderer
     opengl46_renderer *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get());
     if (!renderer) {
-        WriteLog("map: drawn by the opengl renderer only");
+        // the map of RmlUi is drawn as lines of imgui then, the window of imgui stays closed
+        m_lines = true;
+        WriteLog("map: drawn as lines of the ui, the window of the map by the opengl renderer only");
         return;
     }
 #else
@@ -183,7 +346,7 @@ void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_si
 	render_map_texture(transform, surface_size, style{});
 }
 
-void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_size, style const &Style)
+void ui::map_panel::collect_paths(glm::mat4 const &transform)
 {
 	cFrustum frustum;
 	frustum.calculate(transform, glm::mat4());
@@ -219,6 +382,11 @@ void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_si
         if (entry.first)
             entry.first->get_map_paths_for_state(m_colored_paths, entry.second);
     }
+}
+
+void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_size, style const &Style)
+{
+	collect_paths(transform);
 
 	glDisable(GL_DEPTH_TEST);
 	// the background of the style, the clear colour of the renderer left as it was
@@ -517,6 +685,45 @@ std::optional<ui::map_panel::image> ui::map_panel::draw(glm::vec2 surface_size, 
 	m_surface = surface_size;
 	render_map_texture(m_view.transform, surface_size, Style);
 	return image{(ImTextureID)(intptr_t)(m_tex->id), ImVec2(0, surface_size.y / fb_size), ImVec2(surface_size.x / fb_size, 0)};
+}
+
+std::optional<ui::map_panel::drawing> ui::map_panel::draw_lines(glm::vec2 surface_size, style const &Style)
+{
+	if (surface_size.x < 1.0f || surface_size.y < 1.0f || simulation::Region == nullptr)
+		return std::nullopt;
+	m_view = view_of(surface_size);
+	m_surface = surface_size;
+	collect_paths(m_view.transform);
+	auto const mapping{mapping_of(m_view.transform, surface_size)};
+	drawing result;
+	result.background = Style.background;
+	// as wide as the opengl renderer draws them, moved by a pixel each way
+	result.width = 1.f + 2.f * static_cast<float>(Style.thickness);
+	add_paths(result.runs, m_section_handles, colour_of(Style.track), mapping, surface_size);
+	add_paths(result.runs, m_colored_paths.future, colour_of(Style.future), mapping, surface_size);
+	add_paths(result.runs, m_colored_paths.switches, colour_of(Style.switches), mapping, surface_size);
+	add_paths(result.runs, m_colored_paths.occupied, colour_of(Style.occupied), mapping, surface_size);
+	add_paths(result.runs, m_colored_paths.highlighted, colour_of(Style.highlighted), mapping, surface_size);
+	if (Style.icons)
+		add_icons(result.icons, mapping, surface_size);
+	return result;
+}
+
+void ui::map_panel::paint(ImDrawList &List, ImVec2 const Origin, glm::vec2 const Size, drawing const &Drawing)
+{
+	ImVec2 const corner{Origin.x + Size.x, Origin.y + Size.y};
+	List.PushClipRect(Origin, corner, true);
+	if (Drawing.background)
+		List.AddRectFilled(Origin, corner, colour_of(*Drawing.background));
+	for (auto const &run : Drawing.runs)
+	{
+		for (auto const &point : run.points)
+			List.PathLineTo(ImVec2{Origin.x + point.x, Origin.y + point.y});
+		List.PathStroke(run.colour, ImDrawFlags_None, Drawing.width);
+	}
+	for (auto const &icon : Drawing.icons)
+		paint_icon(List, ImVec2{Origin.x + icon.position.x, Origin.y + icon.position.y}, icon.kind);
+	List.PopClipRect();
 }
 
 glm::vec2 ui::map_panel::to_surface(glm::dvec3 const &world) const

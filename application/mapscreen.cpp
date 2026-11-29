@@ -140,8 +140,8 @@ struct map_values
 	Rml::String selected_key;
 	train_row card;
 	bool card_shown{false};
-	// the scale, the grid
-	Rml::String scale_width;
+	// the scale, the grid. the styles bound have a value from the first, as RmlUi parses them even while they aren't shown
+	Rml::String scale_width{"0px"};
 	Rml::String scale_text;
 	std::vector<line_row> grid;
 	// the nearest signal ahead of the train driven
@@ -151,15 +151,15 @@ struct map_values
 	std::vector<head_row> sig_heads;
 	// the object under the cursor
 	bool hover_shown{false};
-	Rml::String hover_left;
-	Rml::String hover_top;
+	Rml::String hover_left{"0px"};
+	Rml::String hover_top{"0px"};
 	Rml::String hover_kind;
 	Rml::String hover_name;
 	std::vector<head_row> hover_heads;
 	// the object clicked with the right button
 	bool obj_shown{false};
-	Rml::String obj_left;
-	Rml::String obj_top;
+	Rml::String obj_left{"0px"};
+	Rml::String obj_top{"0px"};
 	Rml::String obj_kind;
 	Rml::String obj_name;
 	std::vector<head_row> obj_heads;
@@ -272,6 +272,38 @@ ui::map_panel::style map_style(bool const Objects, bool const Wide)
 	style.thickness = Wide ? 1 : 0;
 	style.icons = Objects;
 	return style;
+}
+
+// the map of a draw: the image the opengl renderer draws, or the lines the others draw with imgui
+struct map_picture
+{
+	std::optional<ui::map_panel::image> image;
+	std::optional<ui::map_panel::drawing> lines;
+
+	bool drawn() const
+	{
+		return image.has_value() || lines.has_value();
+	}
+};
+
+map_picture draw_picture(ui::map_panel &Map, glm::vec2 const Size, ui::map_panel::style const &Style)
+{
+	map_picture picture;
+	if (Map.draws_lines())
+		picture.lines = Map.draw_lines(Size, Style);
+	else
+		picture.image = Map.draw(Size, Style);
+	return picture;
+}
+
+void paint_picture(ImDrawList &List, ImVec2 const Topleft, Rml::Vector2f const Size, map_picture const &Picture)
+{
+	if (Picture.lines)
+	{
+		ui::map_panel::paint(List, Topleft, glm::vec2{Size.x, Size.y}, *Picture.lines);
+		return;
+	}
+	List.AddImage(Picture.image->texture, Topleft, ImVec2{Topleft.x + Size.x, Topleft.y + Size.y}, Picture.image->uv0, Picture.image->uv1);
 }
 
 // the nearest of 1, 2 or 5 times a power of 10 metres from Metres up
@@ -855,8 +887,8 @@ struct map_screen::state
 	object_panel panel;
 	signal_cache signal;
 	bool refresh{false};
-	// the image of the map of its last draw, drawn again when the view changes and at most 30 times a second otherwise
-	std::optional<ui::map_panel::image> image;
+	// the map of its last draw, drawn again when the view changes and at most 30 times a second otherwise
+	map_picture picture;
 	double drawn_at{-1.0};
 	Rml::Vector2f drawn_size{0.f, 0.f};
 	bool drawn_objects{true};
@@ -946,10 +978,10 @@ void map_screen::draw()
 	auto const size{view->GetBox().GetSize(Rml::BoxArea::Border)};
 	auto const objects{drawn.values.current().layer_objects};
 	auto const now{glfwGetTime()};
-	if (moved || false == drawn.image.has_value() || size != drawn.drawn_size || objects != drawn.drawn_objects || now - drawn.drawn_at >= 1.0 / 30.0)
+	if (moved || false == drawn.picture.drawn() || size != drawn.drawn_size || objects != drawn.drawn_objects || now - drawn.drawn_at >= 1.0 / 30.0)
 	{
 		// the lines are drawn wide while there are few of them seen, closer than about 50 km across
-		drawn.image = m_map->draw(glm::vec2{size.x, size.y}, map_style(objects, m_map->pixels_per_metre() >= 0.02f));
+		drawn.picture = draw_picture(*m_map, glm::vec2{size.x, size.y}, map_style(objects, m_map->pixels_per_metre() >= 0.02f));
 		drawn.drawn_at = now;
 		drawn.drawn_size = size;
 		drawn.drawn_objects = objects;
@@ -965,12 +997,12 @@ void map_screen::draw()
 		// not bound, forgotten when the train is gone
 		drawn.values.current().selected_key = values.selected_key;
 	}
-	if (false == drawn.image.has_value())
+	if (false == drawn.picture.drawn())
 		return;
 	// under the documents of RmlUi, which are drawn into the same list after it
 	auto *viewport{ImGui::GetMainViewport()};
 	ImVec2 const topleft{viewport->Pos.x + offset.x, viewport->Pos.y + offset.y};
-	ImGui::GetBackgroundDrawList(viewport)->AddImage(drawn.image->texture, topleft, ImVec2{topleft.x + size.x, topleft.y + size.y}, drawn.image->uv0, drawn.image->uv1);
+	paint_picture(*ImGui::GetBackgroundDrawList(viewport), topleft, size, drawn.picture);
 	m_map->render_popups();
 }
 
