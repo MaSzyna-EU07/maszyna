@@ -288,8 +288,8 @@ std::string add_bend(rig &Rig, std::vector<std::string> const &Words)
 	auto const spineend{static_cast<std::size_t>(std::min({head, rooted, sway}) - Words.begin())};
 	if (sway != Words.end())
 	{
-		auto const value{sway + 1 != Words.end() ? std::strtod((sway + 1)->c_str(), nullptr) : -1.0};
-		if (sway + 1 == Words.end() || value < 0.0 || value > 1.0)
+		auto value{-1.0};
+		if (sway + 1 == Words.end() || false == read_number(*(sway + 1), value) || value < 0.0 || value > 1.0)
 		{
 			return "sway of " + Words[0] + " needs a number from 0 to 1";
 		}
@@ -482,6 +482,22 @@ glm::dquat yaw_only(glm::dquat const &Turn)
 		return glm::dquat{1.0, 0.0, 0.0, 0.0};
 	}
 	return twist / length;
+}
+
+glm::dquat sway_turn(glm::dquat const &Turn, double const Sway)
+{
+	return glm::slerp(yaw_only(Turn), Turn, Sway);
+}
+
+void sway_spine(std::vector<glm::dvec3> const &Rest, std::vector<glm::dvec3> &Now, double const Sway)
+{
+	auto level{Now};
+	keep_level(Rest, level);
+	keep_lengths(Rest, Now);
+	for (std::size_t node = 0; node < Now.size() && node < level.size(); ++node)
+	{
+		Now[node] = glm::mix(level[node], Now[node], Sway);
+	}
 }
 
 skin_pose pose_skin(skin_bind const &Bind, std::vector<glm::dvec3> const &Now, std::vector<glm::dquat> const &Turns)

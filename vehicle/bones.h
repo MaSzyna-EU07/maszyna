@@ -229,6 +229,12 @@ void keep_level(std::vector<glm::dvec3> const &Rest, std::vector<glm::dvec3> &No
 // of a turn, only its part about the vertical of the model file (z): the turn of the next car round a curve, without
 // its pitch and its roll
 glm::dquat yaw_only(glm::dquat const &Turn);
+// the joint of two cars with its sway (bend::sway): of the turn of its head, the part about the vertical and the Sway
+// part of the pitch and the roll; with 0 yaw_only()
+glm::dquat sway_turn(glm::dquat const &Turn, double Sway);
+// and of its spine, as long as made (keep_lengths()) and as level as made but for the Sway part of the rise of the next
+// car; with 0 keep_level()
+void sway_spine(std::vector<glm::dvec3> const &Rest, std::vector<glm::dvec3> &Now, double Sway);
 
 // the move of a bone: turned about its anchor to face its aim again, its anchor moved
 struct motion {

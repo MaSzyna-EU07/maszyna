@@ -553,6 +553,40 @@ TEST_CASE("bones: the sway of a joint, the part of the pitch and roll of the nex
 	CHECK(rig.bends[1].sway == doctest::Approx(0.0));
 	CHECK_FALSE(bones::add_bend(rig, {"miech", "root", "joint", "sway", "2", "rooted"}).empty());
 	CHECK_FALSE(bones::add_bend(rig, {"miech", "root", "joint", "sway"}).empty());
+	// a sway which isn't a number is refused, not read as 0
+	CHECK_FALSE(bones::add_bend(rig, {"miech", "root", "joint", "sway", "abc", "rooted"}).empty());
+	CHECK_FALSE(bones::add_bend(rig, {"miech", "root", "joint", "sway", "0.5x", "rooted"}).empty());
+}
+
+TEST_CASE("bones: a joint of sway 0 is posed as before the sway, level and turned only about the vertical") {
+	std::vector<glm::dvec3> const rest{{0.0, 0.0, 2.0}, {0.0, 0.2, 2.0}, {0.0, 0.4, 2.0}};
+	// the next car 3 cm farther, a little round a curve and 2 cm higher at the far end
+	std::vector<glm::dvec3> const moved{{0.0, 0.0, 2.0}, {0.01, 0.215, 2.01}, {0.03, 0.43, 2.02}};
+	// the spine: before the sway, keep_level() alone
+	auto before{moved};
+	bones::keep_level(rest, before);
+	auto swayed{moved};
+	bones::sway_spine(rest, swayed, 0.0);
+	REQUIRE(swayed.size() == before.size());
+	for (std::size_t node = 0; node < before.size(); ++node)
+	{
+		CAPTURE(node);
+		CHECK(swayed[node].x == doctest::Approx(before[node].x));
+		CHECK(swayed[node].y == doctest::Approx(before[node].y));
+		CHECK(swayed[node].z == doctest::Approx(before[node].z));
+	}
+	// the head: before the sway, yaw_only() alone
+	auto const turn{glm::angleAxis(glm::radians(10.0), glm::dvec3{0.0, 0.0, 1.0}) * glm::angleAxis(glm::radians(5.0), glm::dvec3{1.0, 0.0, 0.0}) *
+	                glm::angleAxis(glm::radians(3.0), glm::dvec3{0.0, 1.0, 0.0})};
+	CHECK(std::abs(glm::dot(bones::sway_turn(turn, 0.0), bones::yaw_only(turn))) == doctest::Approx(1.0));
+	// the whole sway follows the next car: the turn as it is, the spine as long as made but rising with it
+	CHECK(std::abs(glm::dot(bones::sway_turn(turn, 1.0), turn)) == doctest::Approx(1.0));
+	auto followed{moved};
+	bones::sway_spine(rest, followed, 1.0);
+	auto lengths{moved};
+	bones::keep_lengths(rest, lengths);
+	CHECK(followed[2].z == doctest::Approx(lengths[2].z));
+	CHECK(followed[2].z > before[2].z);
 }
 
 TEST_CASE("bones: the buffers of two coupled ends pressed on the straight and on a curve") {
