@@ -73,6 +73,7 @@ class TAnimModel;
 // a tool of a field of work of the editor, a button in the toolbar and over the 3d view
 struct editor_tool_button;
 class TTrack;
+class TDynamicObject;
 
 struct catenary_editor; // application/editormodecatenary.h
 
@@ -873,6 +874,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_terrain_open{false};       // the terrain is the field of work, chosen in the toolbar
 	bool m_models_open{false};        // the models are the field of work, chosen in the toolbar
 	void place_model_file(std::string const &File); // a model of the folder of the models put in the scenery and selected
+	bool enter_cab(TDynamicObject &Vehicle); // the cab of the vehicle loaded as by getting in, the camera in the seat of the driver
+	bool m_cabview{false};            // the cab of the vehicle driven is drawn, as from the seat of the driver
 	float m_terrain_spacing{2.0f};    // point spacing of the chunks made and of the spacing tool
 	float m_terrain_baseheight{0.0f}; // height of chunks made where there's no ground
 	int m_terrain_add_count{4};       // chunks along a side added around the camera

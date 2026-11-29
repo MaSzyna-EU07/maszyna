@@ -84,6 +84,12 @@ class eu07m_model_panel
 	std::function<void(std::string const &)> place_model;
 	// takes the editor to the tool which puts a vehicle on a track
 	std::function<void()> place_vehicle;
+	// loads the cab of the vehicle the way the game does when someone gets in, and puts the camera in the seat of the driver;
+	// false when the vehicle has no cab of its own
+	std::function<bool(TDynamicObject &)> enter_cab;
+	// the cab of the vehicle shown is edited: the editor draws it, the camera may be in it
+	bool shows_cab() const { return m_active && (m_target.vehicle != nullptr) && (m_target.part == 1); }
+	TDynamicObject *vehicle() const { return m_target.vehicle; }
 	// the model as a whole is moved with the gizmo of the editor, in place of its part picked
 	bool moves_whole() const { return m_whole && (m_target.instance != nullptr); }
 	void set_whole(bool Whole) { m_whole = Whole; }
@@ -97,6 +103,10 @@ class eu07m_model_panel
 	bool add_test_light(bool Spot);
 	// the model shown, without a file of the format, given one made of it as the game has it; false when it can't be
 	bool import_model();
+	// the vehicle of the name picked, its body (0) or its cab (1), as a click in the list picks it (the self-test of the editor)
+	bool pick_vehicle(std::string_view Name, int Part);
+	// the cab of the vehicle shown, loaded when it isn't yet, as the button does
+	bool open_cab();
 
   private:
 	enum class gizmo : int
@@ -143,6 +153,8 @@ class eu07m_model_panel
 	void open(target const &Target);
 	bool load(TModel3d &Model);
 	void render_unsaved_popup();
+	// the body or the cab of the vehicle, or the button which gets in its cab
+	void render_vehicle_part();
 	// the models of the folder of the models to put in the scenery
 	void render_insert();
 	void render_header();

@@ -17057,3 +17057,18 @@ msgstr "Cały model"
 
 msgid "The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"
 msgstr "Uchwyt przesuwa albo obraca cały model w scenerii, a nie jego część; to zmiana scenerii, zapisywana razem z nią"
+
+msgid "Get in the cab"
+msgstr "Wejdź do kabiny"
+
+msgid "Loads the cab of the vehicle as the game does when you get in, and puts the camera in the seat of the driver"
+msgstr "Wczytuje kabinę pojazdu tak jak gra, gdy do niego wsiadasz, i stawia kamerę na miejscu maszynisty"
+
+msgid "The vehicle has no cab of its own to get in"
+msgstr "Pojazd nie ma własnej kabiny, do której można wejść"
+
+msgid "The cab of %s couldn't be loaded, the log says why"
+msgstr "Nie udało się wczytać kabiny %s, powód jest w logu"
+
+msgid "In the cab of %s; the editor draws it while the cab is edited"
+msgstr "W kabinie %s; edytor rysuje ją, dopóki edytujesz kabinę"

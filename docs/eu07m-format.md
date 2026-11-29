@@ -298,6 +298,12 @@ the vehicle driven (its body or its cab), so a vehicle can be driven, the editor
 from the cab again after F11. "Edit this model (F7)" in the inspector of a scenery model loaded from an `.eu07m` file opens it
 there. A model without an `.eu07m` file, or one which can't be read, says so and isn't edited.
 
+The cab of a vehicle is loaded only by getting in. When it isn't loaded yet, "Get in the cab" does what the simulation does then: it
+makes the train of the vehicle (`TTrain::Init`, which loads the cab, its controls and its sounds) and makes it the vehicle driven,
+and puts the camera in the seat of the driver. While the cab is edited the editor draws it as from the seat of the driver
+(`FreeFlyModeFlag` off, the vehicle the owner of the camera, which moves in the cab with the vehicle); with the body picked, or
+in another field of work, the view is free again.
+
 - **A model without a file of the format.** "Import to EU07M" writes `<model>.eu07m` beside its `.e3d` (or its `.t3d`), made of
   the model as the game loaded it, as `eu07 -eu07m convert` makes it (`eu07m::import_model`); for a vehicle, its body or its cab,
   that is what the game writes to the `.e3d` it makes of a `.t3d`. From then on the game loads the model from it, in every

@@ -401,6 +401,16 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST modelplace " + file + (m_node != nullptr ? "" : ": not placed"));
 		return selftest_result::handled;
 	}
+	if (command == "modelvehicle")
+	{
+		// a vehicle of the name, its body or its cab ("cab")
+		std::string name;
+		std::string part;
+		words >> name >> part;
+		auto const picked{ui()->model_panel().pick_vehicle(name, part == "cab" ? 1 : 0)};
+		WriteLog("SELFTEST modelvehicle " + name + " " + part + (picked ? "" : ": no such vehicle"));
+		return selftest_result::handled;
+	}
 	if (command == "modelimport")
 	{
 		auto const imported{ui()->model_panel().import_model()};
