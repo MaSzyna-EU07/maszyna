@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/eu07m/eu07m_store.h"
 
+#include "utilities/Logs.h"
 #include "zstd.h"
 
 #include <algorithm>
@@ -76,9 +77,13 @@ std::size_t stream_offset(block_header const &Header, std::uint32_t const Bit) {
 	return offset;
 }
 
+// the largest block unpacked, so a broken index can't make the reader take all the memory
+constexpr std::uint32_t block_size_limit{std::uint32_t{1} << 30};
+
 // whether the index of the store fits in a file of Size bytes and is sorted
 bool valid_index(std::vector<store_entry> const &Index, std::uint64_t const Size) {
-	return std::ranges::all_of(Index, [Size](store_entry const &Entry) { return Entry.offset + Entry.stored_size <= Size; }) && std::ranges::is_sorted(Index, {}, &store_entry::hash);
+	auto const fits{[Size](store_entry const &Entry) { return Entry.offset <= Size && Entry.stored_size <= Size - Entry.offset && Entry.size <= block_size_limit; }};
+	return std::ranges::all_of(Index, fits) && std::ranges::is_sorted(Index, {}, &store_entry::hash);
 }
 
 bool valid_header(store_header const &Header, std::uint64_t const Size) {
@@ -156,7 +161,7 @@ struct block_view {
 	primitive_record primitive;
 };
 
-bool read_block(model const &Model, geometry_reference_record const &Reference, block_source const &Source, block_view &View, std::string &Error) {
+bool read_block(model const &Model, geometry_reference_record const &Reference, block_source const &Source, bool const Verify, block_view &View, std::string &Error) {
 	if (Reference.primitive >= Model.primitives.size()) {
 		Error = std::format("a geometry reference names primitive {}, which the model hasn't", Reference.primitive);
 		return false;
@@ -166,7 +171,9 @@ bool read_block(model const &Model, geometry_reference_record const &Reference, 
 		Error = std::format("the geometry store hasn't the block of primitive {}", Reference.primitive);
 		return false;
 	}
-	if (View.bytes.size() < sizeof(block_header) || block_hash(View.bytes) != Reference.hash) {
+	// the block is found by its hash; its bytes are hashed again only when the content of the file is checked too (verify_hash),
+	// which the game doesn't do, as the store is read from the same disk as the model
+	if (View.bytes.size() < sizeof(block_header) || (Verify && block_hash(View.bytes) != Reference.hash)) {
 		Error = std::format("the block of primitive {} in the geometry store isn't the one the model refers to", Reference.primitive);
 		return false;
 	}
@@ -278,13 +285,13 @@ block_id block_hash(std::span<std::byte const> const Block) {
 	return {hash_bytes(Block), hash_bytes(Block, second_seed)};
 }
 
-bool insert_blocks(model &Model, block_source const &Source, std::string &Error) {
+bool insert_blocks(model &Model, block_source const &Source, std::string &Error, bool const Verify) {
 	if (Model.geometry_references.empty())
 		return true;
 	std::vector<block_view> blocks;
 	blocks.reserve(Model.geometry_references.size());
 	for (auto const &reference : Model.geometry_references) {
-		if (false == read_block(Model, reference, Source, blocks.emplace_back(), Error))
+		if (false == read_block(Model, reference, Source, Verify, blocks.emplace_back(), Error))
 			return false;
 	}
 	std::ranges::sort(blocks, {}, [](block_view const &Block) { return Block.primitive.base_vertex; });
@@ -450,24 +457,39 @@ block_source store_source(std::shared_ptr<geometry_store const> Store) {
 }
 
 std::shared_ptr<geometry_store const> family_store(std::filesystem::path const &ModelFile) {
+	// the store of a folder as it was opened: a file which changed since (packed anew while the game runs) is opened again, as
+	// its blocks are read from the file by the offsets of the index
+	struct cached {
+		std::shared_ptr<geometry_store const> store;
+		bool exists{false};
+		std::uintmax_t size{0};
+		std::filesystem::file_time_type time{};
+	};
 	static std::mutex mutex;
-	static std::map<std::filesystem::path, std::shared_ptr<geometry_store const>> stores;
+	static std::map<std::filesystem::path, cached> stores;
 	auto path{ModelFile.parent_path() / store_file_name};
 	std::error_code error;
 	if (auto canonical{std::filesystem::weakly_canonical(path, error)}; false == bool(error))
 		path = std::move(canonical);
-	std::scoped_lock lock{mutex};
-	if (auto const found{stores.find(path)}; found != stores.end())
-		return found->second;
-	std::shared_ptr<geometry_store const> result;
-	if (std::filesystem::exists(path, error)) {
-		auto store{std::make_shared<geometry_store>()};
-		std::string reason;
-		if (store->open(path, reason))
-			result = std::move(store);
+	cached state;
+	state.exists = std::filesystem::exists(path, error);
+	if (state.exists) {
+		state.size = std::filesystem::file_size(path, error);
+		state.time = std::filesystem::last_write_time(path, error);
 	}
-	stores.emplace(path, result);
-	return result;
+	std::scoped_lock lock{mutex};
+	if (auto const found{stores.find(path)};
+	    found != stores.end() && found->second.exists == state.exists && found->second.size == state.size && found->second.time == state.time)
+		return found->second.store;
+	if (state.exists) {
+		auto store{std::make_shared<geometry_store>()};
+		if (std::string reason; store->open(path, reason))
+			state.store = std::move(store);
+		else // once for the folder: its models which refer to the store then can't be read
+			ErrorLog("Bad model: the geometry store \"" + path.string() + "\" can't be used: " + reason, logtype::model);
+	}
+	stores.insert_or_assign(path, state);
+	return state.store;
 }
 
 } // namespace eu07m

@@ -27,6 +27,8 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "utilities/wholefile.h"
 
 #include <bit>
+#include <filesystem>
+#include <initializer_list>
 
 //---------------------------------------------------------------------------
 
@@ -1525,9 +1527,10 @@ void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoff
 		// since we're comparing squared radii, we need to square it back for correct results
 		m_boundingradius *= m_boundingradius;
 		auto const submodeloffset{offset(std::numeric_limits<float>::max())};
-		for (auto const &vertex : GfxRenderer->Vertices(m_geometry.handle))
+		// the positions alone: the vertices of an EU07M model on Vulkan would be made and kept whole for it
+		for (auto const &position : GfxRenderer->Positions(m_geometry.handle))
 		{
-			squaredradius = glm::length2(submodeloffset + vertex.position);
+			squaredradius = glm::length2(submodeloffset + position);
 			if (squaredradius > m_boundingradius)
 			{
 				m_boundingradius = squaredradius;
@@ -1651,9 +1654,9 @@ float TSubModel::MaxY(float4x4 const &m)
 	if (m_geometry.handle != null_handle)
 	{
 
-		for (auto const &vertex : GfxRenderer->Vertices(m_geometry.handle))
+		for (auto const &position : GfxRenderer->Positions(m_geometry.handle))
 		{
-			maxy = std::max(maxy, m[0][1] * vertex.position.x + m[1][1] * vertex.position.y + m[2][1] * vertex.position.z + m[3][1]);
+			maxy = std::max(maxy, m[0][1] * position.x + m[1][1] * position.y + m[2][1] * position.z + m[3][1]);
 		}
 	}
 	else if (false == Vertices.empty())
@@ -1795,17 +1798,30 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 		// offset of zero generally means the submodel has optimized identity matrix
 		// for such cases we resort to an estimate from submodel geometry
 		// TODO: do proper bounding area calculation for submodel when loading mesh and grab the centre point from it here
-		auto const &vertices{(m_geometry.handle != null_handle ? GfxRenderer->Vertices(m_geometry.handle) : Vertices)};
-		if (false == vertices.empty())
+		// the positions alone: the vertices of an EU07M model on Vulkan would be made and kept whole for them
+		gfx::position_array positions;
+		if (m_geometry.handle != null_handle)
+		{
+			positions = GfxRenderer->Positions(m_geometry.handle);
+		}
+		else
+		{
+			positions.reserve(Vertices.size());
+			for (auto const &vertex : Vertices)
+			{
+				positions.push_back(vertex.position);
+			}
+		}
+		if (false == positions.empty())
 		{
 			// transformation matrix for the submodel can still contain rotation and/or scaling,
 			// so we pass the vertex positions through it rather than just grab them directly
 			offset = glm::vec3();
-			auto const vertexfactor{1.f / vertices.size()};
+			auto const vertexfactor{1.f / positions.size()};
 			auto const transformationmatrix{glm::make_mat4(parentmatrix.readArray())};
-			for (auto const &vertex : vertices)
+			for (auto const &position : positions)
 			{
-				offset += glm::vec3{transformationmatrix * glm::vec4{vertex.position, 1}} * vertexfactor;
+				offset += glm::vec3{transformationmatrix * glm::vec4{position, 1}} * vertexfactor;
 			}
 		}
 	}
@@ -1815,6 +1831,27 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 
 namespace
 {
+// modelformat eu07m: an .eu07m older than the .e3d / .t3d it was made from isn't used, the model was changed after it was
+// converted (the hash of the source in its header would need the source read whole to be compared)
+bool eu07m_up_to_date(std::string const &Eu07m, std::initializer_list<std::string> const Sources)
+{
+	std::error_code error;
+	auto const made{std::filesystem::last_write_time(Eu07m, error)};
+	if (error)
+		return false;
+	for (auto const &source : Sources)
+	{
+		if (source.empty())
+			continue;
+		if (auto const changed{std::filesystem::last_write_time(source, error)}; (false == bool(error)) && (changed > made))
+		{
+			WriteLog("Model \"" + source + "\" is newer than its \"" + Eu07m + "\", which isn't used", logtype::model);
+			return false;
+		}
+	}
+	return true;
+}
+
 // Fazy szczegółowości nazwane "<nazwa>_LOD<n>" (części sieci trakcyjnej) dostają zakresy widoczności tutaj,
 // żeby nie trzeba było wpisywać ich w modelach: kolejne fazy zmieniają się na 20, 40, 100, 300 i 400 m,
 // a ostatnia faza, jaką część ma, zostaje widoczna do 400 m (drobnica: model mieszczący się w promieniu 0,5 m
@@ -1916,7 +1953,8 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 			Init();
 		assign_lod_ranges(Root, name);
 	}
-	else if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(name + ".eu07m") : std::string{}}; (false == eu07mfile.empty()) && LoadFromEU07M(eu07mfile, dynamic))
+	else if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(name + ".eu07m") : std::string{}};
+	         (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}) && LoadFromEU07M(eu07mfile, dynamic))
 	{
 		// modelformat eu07m: the .eu07m made from the model takes its place; one which doesn't load leaves the .e3d / .t3d to go on
 		asBinary = "";
@@ -2789,6 +2827,7 @@ void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, 
 				float opacity = mat->get_or_guess_opacity();
 
 				// set phase flag based on material opacity
+				m_passguessed = true;
 				if (opacity == 0.0f)
 					iFlags |= 0x20; // translucent
 				else

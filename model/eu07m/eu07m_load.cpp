@@ -15,14 +15,18 @@ http://mozilla.org/MPL/2.0/.
 #include "model/eu07m/eu07m_io.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #include "utilities/wholefile.h"
 
+#include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <exception>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <thread>
@@ -145,6 +149,10 @@ void submodel_builder::build(std::uint32_t const Index, TSubModel &Submodel) {
 	// 0 is no limit (a model made anew); a converted one carries the range of its E3D submodel. the submodel keeps its default
 	Submodel.fSquareMaxDist = node.range_max_sq > 0.f ? node.range_max_sq : Submodel.fSquareMaxDist;
 	transform(Index, Submodel);
+	// a model made anew has no E3D flags (legacy_flags 0): a node of it with a transform keeps it as one converted from E3D does
+	// (0x8000), or the walk and posed_transform() would leave it out, and with it the joints of the skins
+	if ((node.legacy_flags == 0) && (Submodel.iMatrix >= 0) && (m_transforms[Index] != glm::mat4{1.f}))
+		Submodel.iFlags |= 0x8000;
 	auto const parts{parts_of(m_model, node)};
 	Submodel.b_Anim = parts.animation;
 	Submodel.eType = TP_ROTATOR;
@@ -334,12 +342,24 @@ void submodel_builder::fill_geometry() {
 	// the biggest first, so the threads end at about the same time
 	std::ranges::sort(m_jobs, std::ranges::greater{}, [](geometry_job const &Job) { return Job.primitive->vertex_count; });
 	std::atomic<std::size_t> next{0};
-	auto const work{[this, &next] {
-		while (true) {
-			auto const index{next.fetch_add(1)};
-			if (index >= m_jobs.size())
-				break;
-			fill(m_jobs[index]);
+	// the first exception of a worker (no memory for the vertices) is thrown again here, after all of them ended: left in a
+	// thread of its own it would end the program instead of the model falling back to its .e3d
+	std::exception_ptr failure;
+	std::mutex failurelock;
+	auto const work{[this, &next, &failure, &failurelock] {
+		try {
+			while (true) {
+				auto const index{next.fetch_add(1)};
+				if (index >= m_jobs.size())
+					break;
+				fill(m_jobs[index]);
+			}
+		}
+		catch (...) {
+			std::scoped_lock lock{failurelock};
+			if (failure == nullptr)
+				failure = std::current_exception();
+			next = m_jobs.size();
 		}
 	}};
 	{
@@ -349,6 +369,8 @@ void submodel_builder::fill_geometry() {
 			workers.emplace_back(work);
 		work();
 	} // the workers join here
+	if (failure != nullptr)
+		std::rethrow_exception(failure);
 }
 
 // the track of the file as the game samples it: the rotations unpacked, the vectors as glm
@@ -381,6 +403,20 @@ animation::node_tracks &node_entry(animation::clip &Clip, eu07m::model const &Mo
 	entry.rest_translation = {record.translation[0], record.translation[1], record.translation[2]};
 	entry.rest_rotation = glm::quat{record.rotation[3], record.rotation[0], record.rotation[1], record.rotation[2]};
 	entry.rest_scale = {record.scale[0], record.scale[1], record.scale[2]};
+	if ((record.flags & eu07m::node_flags::matrix) != 0) {
+		// the TRS fields of a node with a matrix (XFRM) are only an approximation of it: the parts the tracks leave are taken from
+		// the matrix itself, so the node doesn't jump when a clip starts moving one of its parts
+		auto const matrix{eu07m::local_transform(Model, Node)};
+		glm::vec3 scale{glm::length(glm::vec3{matrix[0]}), glm::length(glm::vec3{matrix[1]}), glm::length(glm::vec3{matrix[2]})};
+		if (glm::determinant(glm::mat3{matrix}) < 0.f)
+			scale.x = -scale.x; // a mirroring matrix: the rotation stays a proper one
+		if ((scale.x != 0.f) && (scale.y != 0.f) && (scale.z != 0.f)) {
+			glm::mat3 const rotation{glm::vec3{matrix[0]} / scale.x, glm::vec3{matrix[1]} / scale.y, glm::vec3{matrix[2]} / scale.z};
+			entry.rest_translation = glm::vec3{matrix[3]};
+			entry.rest_rotation = glm::normalize(glm::quat_cast(rotation));
+			entry.rest_scale = scale;
+		}
+	}
 	return Clip.nodes.emplace_back(entry);
 }
 
@@ -422,6 +458,7 @@ std::optional<animation::joint_binding> make_joint(eu07m::model const &Model, st
 	result.maximum = joint.maximum;
 	result.pitch = joint.pitch;
 	result.rest = Locals[record.target];
+	result.rest_value = joint.rest;
 	return result;
 }
 
@@ -472,10 +509,16 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 	}
 	eu07m::model model;
 	// the game has no use for the sections it doesn't know; the geometry shared by the family comes from the store of the folder
-	eu07m::read_options options{false, false};
-	options.blocks = eu07m::store_source(eu07m::family_store(FileName));
-	if (auto const result{eu07m::read(std::as_bytes(std::span{file.data.get(), file.size}), model, options)}; false == result.ok) {
-		ErrorLog("Bad model: \"" + FileName + "\" isn't a valid EU07M file: " + result.error, logtype::model);
+	try {
+		eu07m::read_options options{false, false};
+		options.blocks = eu07m::store_source(eu07m::family_store(FileName));
+		if (auto const result{eu07m::read(std::as_bytes(std::span{file.data.get(), file.size}), model, options)}; false == result.ok) {
+			ErrorLog("Bad model: \"" + FileName + "\" isn't a valid EU07M file: " + result.error, logtype::model);
+			return false;
+		}
+	}
+	catch (std::exception const &Error) {
+		ErrorLog("Bad model: \"" + FileName + "\" can't be read: " + Error.what(), logtype::model);
 		return false;
 	}
 	if (model.nodes.empty()) {
@@ -493,9 +536,21 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 	iSubModelsCount = static_cast<int>(model.nodes.size());
 	Root = new TSubModel[model.nodes.size()];
 	submodel_builder builder{model, Textures, Names, Matrices};
-	for (std::uint32_t idx = 0; idx < model.nodes.size(); ++idx)
-		builder.build(idx, Root[idx]);
-	builder.fill_geometry();
+	try {
+		for (std::uint32_t idx = 0; idx < model.nodes.size(); ++idx)
+			builder.build(idx, Root[idx]);
+		builder.fill_geometry();
+	}
+	catch (std::exception const &Error) {
+		// nothing of the model is kept, so its .e3d / .t3d is loaded in its place
+		SafeDeleteArray(Root);
+		iSubModelsCount = 0;
+		Textures.clear();
+		Names.clear();
+		Matrices.clear();
+		ErrorLog("Bad model: \"" + FileName + "\" can't be built: " + Error.what(), logtype::model);
+		return false;
+	}
 	// the skins, with their joints as the submodels of the nodes
 	m_skins.clear();
 	for (auto const &record : model.skins) {
