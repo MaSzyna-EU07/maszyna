@@ -5879,14 +5879,14 @@ bool editor_mode::enter_cab(TDynamicObject &Vehicle)
 	return true;
 }
 
-void editor_mode::place_model_file(std::string const &File)
+void editor_mode::place_model_file(std::string const &File, std::string const &Parameters)
 {
 	// on the ground some way ahead of the camera, as far as Insert would put it by a click there
 	auto const view{GfxRenderer->Camera_View_Matrix()};
 	glm::dvec3 ahead{-view[0][2], 0.0, -view[2][2]};
 	ahead = glm::length(ahead) > 1e-6 ? glm::normalize(ahead) : glm::dvec3{0.0, 0.0, 1.0};
 	auto const where{placement_on_ground(Camera.Pos + ahead * 12.0)};
-	auto *placed{simulation::State.create_model("node -1 0 none model 0 0 0 0 " + File + " none endmodel", "editor_", where)};
+	auto *placed{simulation::State.create_model("node -1 0 none model 0 0 0 0 " + File + " none " + (Parameters.empty() ? std::string{} : Parameters + " ") + "endmodel", "editor_", where)};
 	if (placed == nullptr)
 	{
 		ui()->set_status(format(STR_C("The model %s couldn't be put in, the log says why"), File.c_str()), true);

@@ -873,7 +873,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void capture_terrain();
 	bool m_terrain_open{false};       // the terrain is the field of work, chosen in the toolbar
 	bool m_models_open{false};        // the models are the field of work, chosen in the toolbar
-	void place_model_file(std::string const &File); // a model of the folder of the models put in the scenery and selected
+	// a model of the folder of the models put in the scenery and selected; Parameters go after its skin, such as "lights 3"
+	void place_model_file(std::string const &File, std::string const &Parameters = {});
 	bool enter_cab(TDynamicObject &Vehicle); // the cab of the vehicle loaded as by getting in, the camera in the seat of the driver
 	bool m_cabview{false};            // the cab of the vehicle driven is drawn, as from the seat of the driver
 	float m_terrain_spacing{2.0f};    // point spacing of the chunks made and of the spacing tool

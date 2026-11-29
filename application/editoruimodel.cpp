@@ -1789,6 +1789,37 @@ bool eu07m_model_panel::pick_vehicle(std::string_view const Name, int const Part
 	return true;
 }
 
+bool eu07m_model_panel::save_model()
+{
+	if (m_path.empty())
+	{
+		return false;
+	}
+	save();
+	return false == m_dirty;
+}
+
+bool eu07m_model_panel::set_brightness(float const Brightness)
+{
+	auto const light{m_selected >= 0 ? light_of(static_cast<std::uint32_t>(m_selected)) : std::nullopt};
+	if (false == light.has_value())
+	{
+		return false;
+	}
+	auto const &record{m_model.components[*light]};
+	if (std::size_t{record.data_offset} + sizeof(payload::light) > m_model.component_data.size())
+	{
+		return false;
+	}
+	payload::light value;
+	std::memcpy(&value, m_model.component_data.data() + record.data_offset, sizeof(value));
+	value.hotspot_power = Brightness;
+	std::memcpy(m_model.component_data.data() + record.data_offset, &value, sizeof(value));
+	changed();
+	show_change(*light);
+	return true;
+}
+
 bool eu07m_model_panel::select_node(std::string_view const Name)
 {
 	auto const nodes{eu07m::find_nodes(m_model, Name)};

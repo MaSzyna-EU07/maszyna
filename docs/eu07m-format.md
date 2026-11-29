@@ -285,6 +285,9 @@ With `modelformat eu07m` in `eu07.ini`, a model with an `.eu07m` file beside its
 - The code of the game which reads the vertices of a model (pantograph, bounds, picking, the editor) gets them as
   `gfx::basic_vertex`, made from the streams the first time they are read.
 - The stars (`STAR`) keep their colour in the normal, so they go as `gfx::basic_vertex` in Vulkan too.
+- A `LGHT` node without an `LMAT` (a light made in the editor or exported anew) shines whenever its node is shown: its threshold of
+  self-illumination is that of `selfillum: true` of a `.t3d`. Before, such a light never lit anything. The converter gives every
+  light of E3D an `LMAT` with the threshold it had, so the converted models don't change.
 - A node with `range_max_sq` 0 has no distance limit; before, such a node (of a model made anew, not converted from E3D) wasn't
   drawn at all.
 

@@ -394,10 +394,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "modelplace")
 	{
-		// a model of the folder of the models put in front of the camera
+		// a model of the folder of the models put in front of the camera, with the parameters of the node after its skin
 		std::string file;
 		words >> file;
-		place_model_file(file);
+		std::string parameters;
+		std::getline(words >> std::ws, parameters);
+		place_model_file(file, parameters);
 		WriteLog("SELFTEST modelplace " + file + (m_node != nullptr ? "" : ": not placed"));
 		return selftest_result::handled;
 	}
@@ -409,6 +411,20 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		words >> name >> part;
 		auto const picked{ui()->model_panel().pick_vehicle(name, part == "cab" ? 1 : 0)};
 		WriteLog("SELFTEST modelvehicle " + name + " " + part + (picked ? "" : ": no such vehicle"));
+		return selftest_result::handled;
+	}
+	if (command == "modelsave")
+	{
+		auto const saved{ui()->model_panel().save_model()};
+		WriteLog(std::string{"SELFTEST modelsave"} + (saved ? "" : ": not saved"));
+		return selftest_result::handled;
+	}
+	if (command == "modelbrightness")
+	{
+		float brightness{1.f};
+		words >> brightness;
+		auto const set{ui()->model_panel().set_brightness(brightness)};
+		WriteLog("SELFTEST modelbrightness " + std::to_string(brightness) + (set ? "" : ": no light picked"));
 		return selftest_result::handled;
 	}
 	if (command == "modelimport")

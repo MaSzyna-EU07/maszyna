@@ -43,6 +43,9 @@ static_assert(sizeof(eu07m::attributes) == sizeof(gfx::compact_attributes));
 static_assert(offsetof(eu07m::attributes, qtangent) == offsetof(gfx::compact_attributes, qtangent));
 static_assert(offsetof(eu07m::attributes, uv) == offsetof(gfx::compact_attributes, texture));
 
+// the threshold of the self-illumination of a light source without the material of E3D: always lit, as "selfillum: true" of a .t3d
+constexpr float light_always_lit{2.f};
+
 // what E3D keeps in the submodel and EU07M in the components of the node
 struct legacy_parts {
 	std::optional<eu07m::payload::light> light;
@@ -162,6 +165,10 @@ void submodel_builder::build(std::uint32_t const Index, TSubModel &Submodel) {
 	if (parts.light) {
 		Submodel.eType = TP_FREESPOTLIGHT;
 		light(*parts.light, Submodel);
+		// a light source without the material of E3D (made in the editor or exported anew) shines whenever its node is shown, as a
+		// light of a .t3d with "selfillum: true"; the converter gives every light of E3D its material, with the threshold it had
+		if (parts.material == eu07m::no_index)
+			Submodel.fLight = light_always_lit;
 	}
 	if (node.mesh >= 0) {
 		auto const &mesh{m_model.meshes[node.mesh]};
@@ -602,6 +609,8 @@ TSubModel &TModel3d::AddEditorLight(TSubModel &Parent, std::string const &Name, 
 	submodel.iFlags = Flags;
 	submodel.pName = Name;
 	submodel_builder::light(Light, submodel);
+	// it has no material of E3D: it shines whenever its node is shown, as the loader has it
+	submodel.fLight = light_always_lit;
 	submodel.Parent = &Parent;
 	// the last child, as the node is the last child of its parent in the file
 	if (Parent.Child == nullptr) {

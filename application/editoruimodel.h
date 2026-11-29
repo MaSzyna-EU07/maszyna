@@ -107,6 +107,10 @@ class eu07m_model_panel
 	bool pick_vehicle(std::string_view Name, int Part);
 	// the cab of the vehicle shown, loaded when it isn't yet, as the button does
 	bool open_cab();
+	// the model written to its file, as Save the changes does; false when it isn't (the self-test of the editor)
+	bool save_model();
+	// the brightness of the light source picked, as its slider sets it; false when no light is picked (the self-test of the editor)
+	bool set_brightness(float Brightness);
 
   private:
 	enum class gizmo : int
