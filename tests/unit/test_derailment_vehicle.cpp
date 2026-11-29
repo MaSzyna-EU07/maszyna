@@ -358,7 +358,7 @@ TEST_CASE("derailment: the speed limit of the track trusted") {
 		for (int step = 0; step < 300; ++step) {
 			eu07vehicle.step(curve);
 		}
-		CHECK_FALSE(TestFlag(eu07vehicle->DamageFlag, dtrain_out));
+		CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
 		CHECK(eu07vehicle->Derailed == dr::outcome::none);
 		CHECK(eu07vehicle->derailment_reports == 1);
 		REQUIRE(eu07vehicle->derailment_reported.has_value());
@@ -413,7 +413,7 @@ TEST_CASE("derailment: the speed limit of the track trusted") {
 		for (int step = 0; step < 100; ++step) {
 			eu07vehicle.step(curve);
 		}
-		CHECK_FALSE(TestFlag(eu07vehicle->DamageFlag, dtrain_out));
+		CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
 		CHECK(eu07vehicle->derailment_reports == 1);
 	}
 }
