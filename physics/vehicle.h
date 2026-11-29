@@ -1484,6 +1484,10 @@ class Vehicle
 	bool coupler_physics_at(VehicleEnd const End) const;
 	// the force of the coupling at the end by the physical model (couplerphysics in eu07.ini), see couplerphysics.h
 	double coupler_force_physical(VehicleEnd const End, double const dt);
+	// how much the distance to the vehicle at the End grows [m, or m/s] when this vehicle moves (Own) and the other one
+	// moves (Other) along their axes: along a track the difference of the two moves; with either vehicle off the
+	// track (Neighbours[End].off_track) by the shares of them the ends have in the direction they are apart in
+	double coupler_gap_change(VehicleEnd const End, double const Own, double const Other) const;
 	// with the physical model: whether the vehicles at the end hit the stop of their springs at the last update and
 	// still close in on it, so that they collide; a hit hard enough breaks the coupling or crushes the buffers
 	bool coupler_stop_hit(VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd);

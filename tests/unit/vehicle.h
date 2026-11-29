@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -72,6 +73,7 @@ struct track {
 	double width{1.435};
 	double radius{0.0}; // of a curve [m], 0 straight
 	double cant{0.0}; // [rad]
+	double velocity{-1.0}; // the speed limit [km/h], negative without one
 	std::string name; // for the log
 };
 
@@ -155,6 +157,10 @@ public:
 	// type of the coupling between the vehicles, Coupling::none when they aren't coupled
 	CouplingSet coupling() const;
 	bool coupled() const { return false == coupling().Empty(); }
+
+	// called after each finding of the neighbours, which it may change: stands in for the ends of vehicles off the track
+	// meeting where they are (TDynamicObject::update_neighbours() with physics.derailment new), not along the track
+	std::function<void()> neighbours_found;
 
 private:
 	struct placement {

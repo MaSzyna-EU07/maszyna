@@ -343,3 +343,159 @@ TEST_CASE("derailment: the report of the log") {
 	verdict.result = dr::outcome::off_rails;
 	CHECK(dr::report(verdict, vehicle, track, 20.0, "").starts_with("derailed, the flange climbed the rail at 72 km/h on track (none),"));
 }
+
+// physics.derailment.trustlimits: the speed limit of a track trusted, a verdict of the curve alone under it held back
+
+namespace {
+
+// EU07 alone, as the criteria see it
+dr::vehicle_state eu07_alone() {
+	dr::vehicle_state vehicle;
+	vehicle.mass = 80000.0;
+	vehicle.axles = 4;
+	vehicle.length = 15.915;
+	vehicle.axle_base = 3.05;
+	vehicle.centre_of_gravity = eu07;
+	return vehicle;
+}
+
+// the empty 3WL (10.5 t, 2 axles 6 m apart, 9.87 m long) between two EU07, pushed with the force [N]
+dr::vehicle_state pushed_wagon(double const Compression) {
+	dr::vehicle_state wagon;
+	wagon.mass = 10500.0;
+	wagon.axles = 2;
+	wagon.length = 9.87;
+	wagon.axle_base = 6.0;
+	wagon.centre_of_gravity = dr::default_centre_of_gravity(3.0, dr::vehicle_class::unpowered);
+	for (auto &end : wagon.ends) {
+		end.compression = Compression;
+		end.other_length = 15.915;
+	}
+	return wagon;
+}
+
+// the verdict of the monitor at the steady speed [km/h] once the vehicle ran 3 m on the track
+dr::verdict verdict_at(dr::vehicle_state const &Vehicle, dr::track_state const &Track, double const Speed) {
+	dr::monitor monitor;
+	dr::verdict verdict;
+	for (int step = 0; step < 3; ++step) {
+		verdict = monitor.update(Vehicle, Track, Speed * kmh, 1.0);
+	}
+	return verdict;
+}
+
+// what goes of that verdict on a track with the limit [km/h]
+dr::outcome limited(dr::vehicle_state const &Vehicle, dr::track_state const &Track, double const Speed, double const Limit) {
+	auto const verdict{verdict_at(Vehicle, Track, Speed)};
+	return dr::limited_verdict(verdict, dr::from_track_alone(verdict, Vehicle, Track, Speed * kmh), Speed * kmh, Limit).result;
+}
+
+} // namespace
+
+TEST_CASE("derailment: the trusted speed of a speed limit") {
+	CHECK(dr::trusted_speed(140.0) == doctest::Approx(140.0 * dr::trusted_limit_factor + dr::trusted_limit_margin));
+	CHECK(dr::trusted_speed(140.0) == doctest::Approx(159.0));
+	CHECK(dr::trusted_speed(40.0) == doctest::Approx(49.0));
+	// a closed track (0) is trusted to a crawl, one without a limit not at all
+	CHECK(dr::trusted_speed(0.0) == doctest::Approx(dr::trusted_limit_margin));
+	CHECK_FALSE(dr::trusted_speed(-1.0).has_value());
+}
+
+TEST_CASE("derailment: a speed limit too high for the curve is trusted up to its trusted speed") {
+	// a 300 m curve without cant with a limit of 140 km/h, where EU07 overturns at 108 km/h: the data is wrong
+	auto const vehicle{eu07_alone()};
+	dr::track_state track;
+	track.radius = 300.0;
+	REQUIRE(dr::overturning_speed(300.0, 0.0, eu07, 1.435) / kmh < 120.0);
+
+	SUBCASE("at 130 km/h, under the limit, it stays on the rails") {
+		auto const verdict{verdict_at(vehicle, track, 130.0)};
+		REQUIRE(verdict.result == dr::outcome::overturned);
+		CHECK(dr::from_track_alone(verdict, vehicle, track, 130.0 * kmh));
+		auto const held{dr::limited_verdict(verdict, true, 130.0 * kmh, 140.0)};
+		CHECK(held.result == dr::outcome::none);
+		// with the values of the verdict, for the log
+		CHECK(held.unloading == verdict.unloading);
+		// and so just under the trusted speed of 159 km/h
+		CHECK(limited(vehicle, track, 158.5, 140.0) == dr::outcome::none);
+	}
+	SUBCASE("at 160 km/h, over the trusted speed, it overturns") {
+		CHECK(limited(vehicle, track, 160.0, 140.0) == dr::outcome::overturned);
+		CHECK(limited(vehicle, track, 190.0, 140.0) == dr::outcome::overturned);
+	}
+	SUBCASE("a track without a limit isn't trusted") {
+		CHECK(limited(vehicle, track, 130.0, -1.0) == dr::outcome::overturned);
+	}
+	SUBCASE("over a limit the curve takes the verdict goes as it was") {
+		// 100 km/h: trusted up to 115 km/h
+		CHECK(limited(vehicle, track, 130.0, 100.0) == dr::outcome::overturned);
+		CHECK(verdict_at(vehicle, track, 100.0).result == dr::outcome::none);
+		CHECK(limited(vehicle, track, 100.0, 100.0) == dr::outcome::none);
+	}
+	SUBCASE("no verdict stays none") {
+		dr::verdict none;
+		CHECK(dr::limited_verdict(none, true, 100.0 * kmh, 140.0).result == dr::outcome::none);
+		CHECK_FALSE(dr::from_track_alone(none, vehicle, track, 100.0 * kmh));
+	}
+	SUBCASE("the damage flags of line 107 don't take the trust from a curve the speed alone overturns in") {
+		track.damage = 31;
+		CHECK(limited(vehicle, track, 130.0, 140.0) == dr::outcome::none);
+	}
+	SUBCASE("the log names the track as a defect of the scenery") {
+		auto const verdict{verdict_at(vehicle, track, 130.0)};
+		auto const text{dr::held_back_report(verdict, vehicle, track, 130.0 * kmh, 140.0, "curve_7")};
+		CHECK(text.starts_with("held on the rails on track curve_7 under its trusted speed of 159 km/h (speed limit 140 km/h, too high for the curve: a defect of the scenery): "
+		                       "overturned at 130 km/h on track curve_7, curve radius 300 m,"));
+	}
+}
+
+TEST_CASE("derailment: what the couplings, a buckle or the damage of the track bring about goes under any limit") {
+	SUBCASE("a light wagon pushed hard in a 190 m curve at 60 km/h, with a limit of 60 km/h") {
+		// pushed with 1 MN the couplings throw it out of the curve, at a speed the curve alone takes
+		auto const wagon{pushed_wagon(1000e3)};
+		dr::track_state track;
+		track.radius = 190.0;
+		auto const verdict{verdict_at(wagon, track, 60.0)};
+		REQUIRE(verdict.result != dr::outcome::none);
+		CHECK_FALSE(dr::from_track_alone(verdict, wagon, track, 60.0 * kmh));
+		CHECK(limited(wagon, track, 60.0, 60.0) == verdict.result);
+		// not pushed it runs on
+		CHECK(verdict_at(pushed_wagon(0.0), track, 60.0).result == dr::outcome::none);
+	}
+	SUBCASE("a pushed wagon climbing a bent, twisted rail") {
+		// as in the case of the pushed light wagon: 300 kN in a 150 m curve at 20 km/h, the rail bent, a twist of 50 mm
+		auto const wagon{pushed_wagon(300e3)};
+		dr::track_state track;
+		track.radius = 150.0;
+		track.damage = dr::track_damage::railbend;
+		track.uneven_cross = 50.0;
+		auto const verdict{verdict_at(wagon, track, 20.0)};
+		REQUIRE(verdict.result == dr::outcome::off_rails);
+		CHECK_FALSE(dr::from_track_alone(verdict, wagon, track, 20.0 * kmh));
+		CHECK(limited(wagon, track, 20.0, 40.0) == dr::outcome::off_rails);
+	}
+	SUBCASE("a buckle of a straight track") {
+		// EU07 at 80 km/h over a buckle bending a straight track with a limit of 100 km/h by 1/150 m
+		auto const vehicle{eu07_alone()};
+		dr::track_state track;
+		track.buckle_curvature = 1.0 / 150.0;
+		auto const verdict{verdict_at(vehicle, track, 80.0)};
+		REQUIRE(verdict.result == dr::outcome::overturned);
+		CHECK_FALSE(dr::from_track_alone(verdict, vehicle, track, 80.0 * kmh));
+		CHECK(limited(vehicle, track, 80.0, 100.0) == dr::outcome::overturned);
+	}
+	SUBCASE("a worn track tipping over a vehicle the curve alone doesn't overturn") {
+		// 3 km/h under the overturning speed of EU07 on a good track the damage flags of line 107 make the sway
+		// overturn it: a limit over that speed doesn't hold it on the rails
+		auto const vehicle{eu07_alone()};
+		dr::track_state track;
+		track.radius = 300.0;
+		auto const speed{dr::overturning_speed(300.0, 0.0, eu07, 1.435) / kmh - 3.0};
+		REQUIRE(verdict_at(vehicle, track, speed).result == dr::outcome::none);
+		track.damage = 31;
+		auto const verdict{verdict_at(vehicle, track, speed)};
+		REQUIRE(verdict.result == dr::outcome::overturned);
+		CHECK_FALSE(dr::from_track_alone(verdict, vehicle, track, speed * kmh));
+		CHECK(limited(vehicle, track, speed, 140.0) == dr::outcome::overturned);
+	}
+}

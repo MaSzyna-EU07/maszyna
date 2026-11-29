@@ -821,9 +821,9 @@ private:
     derail_motion::formation track_bed() const;
     glm::dvec3 track_front() const;
     int outward_side() const;
-    // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, the step
-    // having travelled the distance
-    void pull_neighbours( double Distance );
+    // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, over the step
+    // of the time [s]
+    void pull_neighbours( double Time );
     // the scraping of the vehicle off the track, until it stops, and its state to the log every second
     void update_off_track( double Deltatime );
 

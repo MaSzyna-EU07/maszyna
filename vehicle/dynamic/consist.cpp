@@ -277,10 +277,11 @@ TDynamicObject::update_neighbours() {
 //            neighbour.vehicle = coupler.Connected;
 //            neighbour.vehicle_end = coupler.ConnectedNr;
             neighbour.distance = physics::Vehicle::CouplerDist( physics, coupler.Connected );
+            neighbour.off_track = false;
             if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
                 // physics.derailment new: off the track the bodies turn against each other, the ends meet where they are
                 // (the distance between the middles less the half lengths would press the buffers of a bent pair)
-                neighbour.distance = off_track_gap( end );
+                vehicle_dynamic::measure_off_track( neighbour, *this, end );
             }
             // take into account potential adapters attached to the couplers
             auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
@@ -309,7 +310,7 @@ TDynamicObject::update_neighbours() {
                 neighbour.distance = physics::Vehicle::CouplerDist( physics, neighbour.vehicle->physics );
                 if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
                     // physics.derailment new: the ends where they are, as for a coupled pair
-                    neighbour.distance = off_track_gap( end );
+                    vehicle_dynamic::measure_off_track( neighbour, *this, end );
                 }
                 // take into account potential adapters attached to the couplers
                 auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };

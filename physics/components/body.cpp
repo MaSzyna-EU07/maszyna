@@ -918,7 +918,10 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 			// the velocities before the step, the forces of all the vehicles come before their movement
 			Couplers[end].closing = -CouplerVelocityDifference(end, *Neighbours[end].vehicle->physics, Neighbours[end].FacingEnd()) * DirF(end);
 			Couplers[end].CForce = CouplerForce(end, dt);
-			FTrain += Couplers[end].CForce;
+			// off the track (physics.derailment new) the vehicles are apart in another direction than along the axis of
+			// this one: of the force between them, along it the share the gap goes by, which for ends gone past each
+			// other is the other way. the force as a whole stays in CForce, for the motion off the track
+			FTrain += Couplers[end].CForce * (Neighbours[end].off_track ? coupler_gap_change(end, 1.0, 0.0) * DirF(end) : 1.0);
 			// what the buffers of the pair take in, for the budget of the crush (physics.collisions new and monitor)
 			auto &coupler{Couplers[end]};
 			coupler.contact.update(coupler.Dist < 0.0, coupler.CheckCollision, coupler.closing, compression_at(coupler, end), std::max(0.0, -coupler.Dist), dt);
