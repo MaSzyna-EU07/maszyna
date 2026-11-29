@@ -3,7 +3,7 @@
 #include "consist.h"
 #include "drive.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 #include "vehicle/crew.h"
 
 // a driver put in a vehicle or taken off it by a "Crew:<vehicle>" putvalues event (eu07/maszyna#510): reading the
@@ -31,7 +31,7 @@ void get_under_way(consist &Train, int const Position, double const Seconds) {
 	}
 	test::drive(driver, line, 20.0);
 	driver.controlling.IncMainCtrl(1);
-	for (int i = 0; i < 90 && false == driver.controlling.StLinFlag; ++i) {
+	for (int i = 0; i < 90 && false == driver.controlling.lineContactors.closed; ++i) {
 		test::drive(driver, line, 1.0);
 	}
 	for (int i = 0; i < 60 && driver.controlling.MainCtrlPos < Position; ++i) {
@@ -191,16 +191,16 @@ TEST_CASE("crew: a locomotive under power left by its driver stops and stays bra
 	consist train;
 	train.add(definition::fiz("4e_v1/4e"), 1);
 	get_under_way(train, 20, 30.0);
-	auto &eu07{train[0].mover()};
+	auto &eu07{train[0].physics()};
 	REQUIRE(train[0].speed() > 20.0);
 	REQUIRE(eu07.MainCtrlPos > 0);
-	REQUIRE(eu07.Mains);
+	REQUIRE(eu07.lineBreaker.closed);
 
 	crew::secure(eu07, eu07);
 
 	CHECK(eu07.MainCtrlPos == eu07.MainCtrlNoPowerPos());
 	CHECK(eu07.ScndCtrlPos == 0);
-	CHECK(eu07.BrakeCtrlPos == static_cast<int>(eu07.Handle->GetPos(bh_EB)));
+	CHECK(eu07.brakes.handlePosition == static_cast<int>(eu07.brakes.driverValve->GetPos(bh_EB)));
 	CHECK(eu07.CabActive == 0);
 	CHECK(eu07.CabOccupied == 0);
 	CHECK_FALSE(eu07.CabMaster);
@@ -208,12 +208,12 @@ TEST_CASE("crew: a locomotive under power left by its driver stops and stays bra
 	auto const stoppedafter{seconds_to_stop(train, 120.0)};
 	CAPTURE(stoppedafter);
 	CHECK(std::abs(train[0].speed()) <= 0.01);
-	CHECK(eu07.PipePress < 1.0); // vented by the emergency position
-	CHECK(eu07.BrakePress > 2.0);
+	CHECK(eu07.brakePipe.pressure < 1.0); // vented by the emergency position
+	CHECK(eu07.brakes.cylinderPressure > 2.0);
 	// it keeps standing, also on a slope, with the engine as the driver left it
 	train.run(120.0, track{0.15, 0.02, test::catenary_3kv});
 	CHECK(std::abs(train[0].speed()) <= 0.01);
-	CHECK(eu07.Mains);
+	CHECK(eu07.lineBreaker.closed);
 	CHECK(eu07.Im == doctest::Approx(0.0));
 }
 
@@ -227,7 +227,7 @@ TEST_CASE("crew: what the AI held is let go when the driver leaves") {
 	REQUIRE(cab->DepartureSignal);
 	REQUIRE(cab->SandDose);
 
-	crew::secure(cab.mover(), cab.mover());
+	crew::secure(cab.physics(), cab.physics());
 
 	CHECK(cab->WarningSignal == 0);
 	CHECK_FALSE(cab->DepartureSignal);
@@ -241,10 +241,10 @@ TEST_CASE("crew: a train left by its driver is braked through the whole of it") 
 	train.add(definition::fiz("11xa_v2/93a"));
 	train.add(definition::fiz("11xa_v2/93a"));
 	get_under_way(train, 20, 40.0);
-	auto &eu07{train[0].mover()};
-	auto &last{train[2].mover()};
+	auto &eu07{train[0].physics()};
+	auto &last{train[2].physics()};
 	REQUIRE(train[0].speed() > 15.0);
-	REQUIRE(last.BrakePress < 0.1);
+	REQUIRE(last.brakes.cylinderPressure < 0.1);
 
 	crew::secure(eu07, eu07);
 
@@ -252,8 +252,8 @@ TEST_CASE("crew: a train left by its driver is braked through the whole of it") 
 	CAPTURE(stoppedafter);
 	CHECK(std::abs(train[0].speed()) <= 0.01);
 	CHECK(std::abs(train[2].speed()) <= 0.01);
-	CHECK(last.PipePress < 1.0);
-	CHECK(last.BrakePress > 1.0);
+	CHECK(last.brakePipe.pressure < 1.0);
+	CHECK(last.brakes.cylinderPressure > 1.0);
 }
 
 TEST_CASE("crew: a standing locomotive left by its driver is braked too") {
@@ -263,18 +263,18 @@ TEST_CASE("crew: a standing locomotive left by its driver is braked too") {
 	auto driver{test::driving(train)};
 	REQUIRE(test::start_up(driver, line));
 	test::release_brakes(driver.cab);
-	auto &eu07{train[0].mover()};
+	auto &eu07{train[0].physics()};
 	// the cylinders of a locomotive started up cold take their time to empty
-	for (int i = 0; i < 180 && eu07.BrakePress >= 0.1; ++i) {
+	for (int i = 0; i < 180 && eu07.brakes.cylinderPressure >= 0.1; ++i) {
 		test::drive(driver, line, 1.0);
 	}
-	REQUIRE(eu07.BrakePress < 0.1);
+	REQUIRE(eu07.brakes.cylinderPressure < 0.1);
 
 	crew::secure(eu07, eu07);
 
 	// on a slope it would roll away with the brakes off
 	train.run(120.0, track{0.15, 0.02, test::catenary_3kv});
-	CHECK(eu07.BrakePress > 2.0);
+	CHECK(eu07.brakes.cylinderPressure > 2.0);
 	CHECK(std::abs(train[0].speed()) <= 0.01);
 }
 
@@ -288,25 +288,25 @@ TEST_CASE("crew: the power an integrated handle asked for goes when the driver l
 	impuls->eimic = 0.8;
 	impuls->eimic_real = 0.8;
 
-	crew::secure(impuls.mover(), impuls.mover());
+	crew::secure(impuls.physics(), impuls.physics());
 
 	CHECK(impuls->MainCtrlPos == impuls->MainCtrlNoPowerPos());
 	CHECK(impuls->eimic == 0.0);
 	CHECK(impuls->eimic_real == 0.0);
-	CHECK(impuls->BrakeCtrlPos == static_cast<int>(impuls->Handle->GetPos(bh_EB)));
+	CHECK(impuls->brakes.handlePosition == static_cast<int>(impuls->brakes.driverValve->GetPos(bh_EB)));
 	CHECK(impuls->CabOccupied == 0);
 }
 
 TEST_CASE("crew: a road vehicle left by its driver gets the brake the driver stops it with") {
 	test::reseed_random();
 	vehicle bus{definition::fiz("road/man/nl293"), 40.0, "bus", 1};
-	REQUIRE(bus->BrakeSystem == TBrakeSystem::Individual);
-	REQUIRE(bus->LocalBrakePosA == 0.0);
+	REQUIRE(bus->brakes.kind == TBrakeSystem::Individual);
+	REQUIRE(bus->brakes.independentPosition == 0.0);
 	bus->CabActivisation();
 
-	crew::secure(bus.mover(), bus.mover());
+	crew::secure(bus.physics(), bus.physics());
 
-	CHECK(bus->LocalBrakePosA == 1.0);
+	CHECK(bus->brakes.independentPosition == 1.0);
 	CHECK(bus->MainCtrlPos == bus->MainCtrlNoPowerPos());
 	bus.run(60.0, track{0.6, 0.0, 0.0, 2});
 	CHECK(std::abs(bus.speed()) <= 0.01);
