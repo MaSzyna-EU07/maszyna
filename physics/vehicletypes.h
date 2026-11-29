@@ -92,6 +92,22 @@ template <> struct IsEnumSetKind<VehicleDamage> : std::true_type
 };
 using DamageSet = EnumSet<VehicleDamage>;
 
+// the faults of the equipment of a vehicle the scenery or the network sets (TDynamicObject::Damage()), in the numbers of
+// the messages that carry them
+enum class EquipmentFault : unsigned
+{
+	differentialRelay = 0x1, // the differential relay tripped: the line breaker opens and the fuse with it
+	control = 0x2, // the control: the line contactors open and the start doesn't go on
+	converter = 0x4, // the converter locked
+	compressor = 0x8, // the compressor locked
+	camshaft = 0x10, // the camshaft locked: the controller doesn't step
+	emergencyBrake = 0x20, // an emergency brake application, which does nothing more yet
+};
+template <> struct IsEnumSetKind<EquipmentFault> : std::true_type
+{
+};
+using EquipmentFaultSet = EnumSet<EquipmentFault>;
+
 /// <summary>Reason for a derailment event.</summary>
 enum DerailReason
 {

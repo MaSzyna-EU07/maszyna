@@ -19,14 +19,14 @@ vehicle &consist::add(definition const &Definition, int Cab, CouplingSet const c
 	if (false == m_vehicles.empty()) {
 		auto &last{m_vehicles.back()->physics()};
 		position = m_positions.back() - 0.5 * (last.Dim.L + physics.Dim.L) - Gap;
-		physics.Loc = TLocation{position, 0.0, 0.0};
+		physics.SetLoc(TLocation{position, 0.0, 0.0});
 		if (false == couplings.Empty()) {
 			last.Attach(VehicleEnd::rear, VehicleEnd::front, &physics, couplings, true, false);
 			physics.Attach(VehicleEnd::front, VehicleEnd::rear, &last, couplings, true, false);
 		}
 	}
 	else {
-		physics.Loc = TLocation{position, 0.0, 0.0};
+		physics.SetLoc(TLocation{position, 0.0, 0.0});
 	}
 	m_vehicles.push_back(std::move(added));
 	m_positions.push_back(position);
@@ -51,7 +51,7 @@ void consist::update_neighbours() {
 			auto const distance{physics::Vehicle::CouplerDist(&physics, &otherPhysics) - physics.Couplers[end].adapter_length -
 			                    otherPhysics.Couplers[otherend].adapter_length};
 			// a vehicle not coupled is a collision source when it's within the range the game scans
-			if (physics.Couplers[end].Connected == nullptr && distance > std::max(10.0, std::abs(physics.V)) + 40.0) {
+			if (physics.Couplers[end].Connected == nullptr && distance > std::max(10.0, std::abs(physics.V())) + 40.0) {
 				neighbour = neighbour_data();
 				continue;
 			}
@@ -84,7 +84,7 @@ void consist::step(track const &Track, double Dt) {
 	auto pipe{0.0};
 	auto length{0.0};
 	for (auto const &vehicle : m_vehicles) {
-		pipe += vehicle->physics().brakePipe.pressure * vehicle->physics().Dim.L;
+		pipe += vehicle->physics().brakePipe.Pressure() * vehicle->physics().Dim.L;
 		length += vehicle->physics().Dim.L;
 	}
 	pipe /= length;

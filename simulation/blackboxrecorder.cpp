@@ -67,28 +67,28 @@ std::string text_of(std::string_view const Win1250) {
 blackbox::driver driver_of(TDynamicObject const &Vehicle) {
 	if (Vehicle.Mechanik == nullptr)
 		return blackbox::driver::none;
-	return Vehicle.Mechanik->AIControllFlag ? blackbox::driver::ai : blackbox::driver::human;
+	return Vehicle.Mechanik->AIControllFlag() ? blackbox::driver::ai : blackbox::driver::human;
 }
 
 // the switches of the user's train: those of its own vehicle, and those of the one with the motors it drives
 std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
 	namespace device = blackbox::cab_devices;
 	auto const on{[](bool const State, std::uint32_t const Bit) { return State ? Bit : 0u; }};
-	return on(Occupied.lowVoltage.batteryOn || Controlling.lowVoltage.batteryOn, device::battery) | on(Controlling.lineBreaker.closed, device::main_breaker) |
+	return on(Occupied.lowVoltage.IsBatteryOn() || Controlling.lowVoltage.IsBatteryOn(), device::battery) | on(Controlling.lineBreaker.IsClosed(), device::main_breaker) |
 	       on(Controlling.pantographs[VehicleEnd::front].is_active, device::pantograph_front) | on(Controlling.pantographs[VehicleEnd::rear].is_active, device::pantograph_rear) |
-	       on(Controlling.converter.running, device::converter) | on(Controlling.air.compressor.running, device::compressor) | on(Controlling.lineContactors.closed, device::line_contactors) |
-	       on(Controlling.FuseFlag, device::overload_relay) | on(Controlling.SandDose, device::sanding) | on(Occupied.WarningSignal != 0, device::horn) |
+	       on(Controlling.converter.IsRunning(), device::converter) | on(Controlling.air.compressor.IsRunning(), device::compressor) | on(Controlling.lineContactors.IsClosed(), device::line_contactors) |
+	       on(Controlling.FuseFlag, device::overload_relay) | on(Controlling.SandDose(), device::sanding) | on(Occupied.WarningSignal() != 0, device::horn) |
 	       on(false == Occupied.Doors.instances[VehicleSide::left].is_closed, device::doors_left) |
-	       on(false == Occupied.Doors.instances[VehicleSide::right].is_closed, device::doors_right) | on(Occupied.Radio, device::radio) |
-	       on(Controlling.trainHeating.on, device::heating) | on(Occupied.brakes.spring.isActive, device::spring_brake) | on(Controlling.ShuntMode, device::shunt_mode) |
+	       on(false == Occupied.Doors.instances[VehicleSide::right].is_closed, device::doors_right) | on(Occupied.Radio(), device::radio) |
+	       on(Controlling.trainHeating.IsOn(), device::heating) | on(Occupied.brakes.spring.isActive, device::spring_brake) | on(Controlling.ShuntMode, device::shunt_mode) |
 	       // the doors as the cab works them: the permits, the departure signal, the steps and the lock
-	       on(Occupied.DepartureSignal, device::departure_signal) | on(Occupied.Doors.instances[VehicleSide::left].open_permit, device::door_permit_left) |
+	       on(Occupied.DepartureSignal(), device::departure_signal) | on(Occupied.Doors.instances[VehicleSide::left].open_permit, device::door_permit_left) |
 	       on(Occupied.Doors.instances[VehicleSide::right].open_permit, device::door_permit_right) | on(Occupied.Doors.step_enabled, device::door_step) |
 	       on(Occupied.Doors.lock_enabled, device::door_lock) | on(Occupied.Doors.is_locked, device::doors_locked) |
 	       on(Occupied.brakes.distributor != nullptr && Occupied.brakes.distributor->Releaser(), device::brake_releaser) | on(Controlling.FuelPump.is_active, device::fuel_pump) |
 	       on(Controlling.OilPump.is_active, device::oil_pump) |
 	       on(Controlling.MotorBlowers[VehicleEnd::front].is_active || Controlling.MotorBlowers[VehicleEnd::rear].is_active, device::motor_blowers) |
-	       on(Controlling.diesel.heat.engine_is_hot, device::engine_hot) | on(Controlling.SpeedCtrl && Controlling.SpeedCtrlUnit.IsActive, device::speed_control);
+	       on(Controlling.diesel.heat.engine_is_hot, device::engine_hot) | on(Controlling.SpeedCtrl() && Controlling.SpeedCtrlUnit.IsActive, device::speed_control);
 }
 
 std::uint8_t engine_of(physics::Vehicle const &Physics) {
@@ -113,7 +113,7 @@ std::uint16_t outward_lights(TDynamicObject const *Vehicle, bool const Head) {
 	if (Vehicle == nullptr || Vehicle->physics == nullptr)
 		return 0;
 	auto const along{Vehicle->iDirection > 0};
-	return static_cast<std::uint16_t>(Vehicle->physics->iLights[Head == along ? VehicleEnd::front : VehicleEnd::rear]);
+	return static_cast<std::uint16_t>(Vehicle->physics->LitLights()[Head == along ? VehicleEnd::front : VehicleEnd::rear]);
 }
 
 // the lamps the vehicle has at that end: the driver checks a pattern against those of it there are
@@ -226,7 +226,7 @@ blackbox::vehicle_state state_of(TDynamicObject const &Vehicle, std::uint32_t co
 	state.position = glm::vec3{Vehicle.GetPosition()};
 	auto const front{Vehicle.VectorFront()};
 	state.heading = static_cast<float>(std::atan2(front.x, front.z));
-	state.speed_kmh = static_cast<float>(Vehicle.physics->V * 3.6);
+	state.speed_kmh = static_cast<float>(Vehicle.physics->V() * 3.6);
 	state.driving = driver_of(Vehicle);
 	return state;
 }
@@ -425,16 +425,16 @@ void blackbox_recorder::write_cab() {
 	sample.time = m_time;
 	sample.vehicle = vehicle_id(vehicle);
 	sample.position = vehicle->GetPosition();
-	sample.speed_kmh = static_cast<float>(occupied->V * 3.6);
+	sample.speed_kmh = static_cast<float>(occupied->V() * 3.6);
 	// of the wheels as they turn, which the speedometer shows: apart from that of the vehicle when they slip or skid.
 	// those of the powered vehicle, as the speedometer has it (TTrain::DynamicSet), which in a unit driven from an
 	// unpowered car is another one, maybe facing the other way: signed as the occupied one's speed
 	// the vehicle itself, if none in the unit is powered
 	auto const *powered{train->Dynamic()->FindPowered()};
 	auto const facing{powered->DirectionGet() * vehicle->DirectionGet()};
-	sample.wheel_speed_kmh = static_cast<float>(facing * M_PI * powered->physics->WheelDiameter * powered->physics->nrot * 3.6);
-	sample.acceleration = static_cast<float>(controlling->AccS);
-	sample.lateral_acceleration = static_cast<float>(occupied->AccN);
+	sample.wheel_speed_kmh = static_cast<float>(facing * M_PI * powered->physics->WheelDiameter() * powered->physics->nrot() * 3.6);
+	sample.acceleration = static_cast<float>(controlling->AccS());
+	sample.lateral_acceleration = static_cast<float>(occupied->AccN());
 	if (owner != nullptr && owner->is_train()) {
 		auto const order{owner->order_current()};
 		sample.movement = order.HasAny(DriverOrder::obeyTrain) ? blackbox::movements::train :
@@ -442,24 +442,24 @@ void blackbox_recorder::write_cab() {
 		sample.light_hint_head = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::front));
 		sample.light_hint_tail = static_cast<std::int16_t>(owner->light_hint(VehicleEnd::rear));
 	}
-	sample.odometer_km = static_cast<float>(occupied->DistCounter);
+	sample.odometer_km = static_cast<float>(occupied->DistCounter());
 	sample.driving = driver_of(*vehicle);
 	sample.flags = (FreeFlyModeFlag ? 0 : blackbox::cab_flags::in_cab) | (owner != nullptr && owner->is_active() ? blackbox::cab_flags::ai_valid : 0) |
 	               (controlling->SecuritySystem.is_blinking() ? blackbox::cab_flags::alerter_blinking : 0) |
-	               (controlling->SecuritySystem.is_beeping() ? blackbox::cab_flags::alerter_beeping : 0) | (controlling->SlippingWheels ? blackbox::cab_flags::wheel_slip : 0) |
-	               (occupied->RadioStopFlag ? blackbox::cab_flags::radio_stop : 0) | (occupied->brakes.alarmChain ? blackbox::cab_flags::alarm_chain : 0);
-	sample.main_controller = static_cast<std::int8_t>(controlling->MainCtrlPos);
-	sample.scnd_controller = static_cast<std::int8_t>(controlling->ScndCtrlPos);
+	               (controlling->SecuritySystem.is_beeping() ? blackbox::cab_flags::alerter_beeping : 0) | (controlling->SlippingWheels() ? blackbox::cab_flags::wheel_slip : 0) |
+	               (occupied->RadioStopFlag() ? blackbox::cab_flags::radio_stop : 0) | (occupied->brakes.alarmChain ? blackbox::cab_flags::alarm_chain : 0);
+	sample.main_controller = static_cast<std::int8_t>(controlling->MainCtrlPos());
+	sample.scnd_controller = static_cast<std::int8_t>(controlling->ScndCtrlPos());
 	sample.reverser = static_cast<std::int8_t>(controlling->DirActive);
-	sample.train_brake = static_cast<float>(occupied->brakes.handlePositionSmooth);
-	sample.local_brake = static_cast<float>(occupied->brakes.independentPosition);
+	sample.train_brake = static_cast<float>(occupied->brakes.HandlePositionSmooth());
+	sample.local_brake = static_cast<float>(occupied->brakes.IndependentPosition());
 	sample.brake_cylinder = static_cast<float>(occupied->brakes.cylinderPressure);
-	sample.brake_pipe = static_cast<float>(occupied->brakePipe.pressure);
+	sample.brake_pipe = static_cast<float>(occupied->brakePipe.Pressure());
 	sample.motor_current = static_cast<float>(controlling->Im);
 	if (owner != nullptr && owner->is_active())
 		sample.ai = owner->ai_reference();
 	sample.devices = devices_of(*occupied, *controlling);
-	sample.main_reservoir = static_cast<float>(controlling->air.mainReservoirPressure);
+	sample.main_reservoir = static_cast<float>(controlling->air.MainReservoirPressure());
 	sample.voltage = static_cast<float>(controlling->EngineVoltage);
 	sample.engine_rpm = static_cast<float>(std::abs(controlling->enrot) * 60.0);
 	// the lights at the ends of the train: of the vehicles at its ends, at their ends turned away from the rest
@@ -472,23 +472,23 @@ void blackbox_recorder::write_cab() {
 	sample.security = static_cast<std::uint8_t>((security.is_vigilance_blinking() ? flag::vigilance : 0) | (security.is_cabsignal_blinking() ? flag::cabsignal : 0) |
 	                                            (security.is_beeping() ? flag::vigilance_beeping : 0) | (security.is_cabsignal_beeping() ? flag::cabsignal_beeping : 0) |
 	                                            (security.is_braking() ? flag::braking : 0));
-	sample.cab = static_cast<std::int8_t>(occupied->CabOccupied);
+	sample.cab = static_cast<std::int8_t>(occupied->CabOccupied());
 	// what drives the train, the setting of the brakes, the radio, the engine's oil and temperatures
 	sample.engine = engine_of(*controlling);
 	sample.brake_delay = static_cast<std::uint8_t>(occupied->brakes.delaySetting);
 	// the const one: with no driver the first channel
 	sample.radio_channel = static_cast<std::uint8_t>(std::clamp(std::as_const(*train).RadioChannel(), 0, 255));
 	sample.driver_valve = occupied->brakes.driverValve != nullptr ? static_cast<float>(occupied->brakes.driverValve->GetCP()) : 0.0f;
-	sample.feed_pipe = static_cast<float>(occupied->mainPipe.pressure);
+	sample.feed_pipe = static_cast<float>(occupied->mainPipe.Pressure());
 	sample.oil_pressure = controlling->OilPump.pressure;
 	sample.water_temperature = controlling->diesel.heat.Twy;
 	sample.oil_temperature = controlling->diesel.heat.To;
 	sample.engine_temperature = controlling->diesel.heat.Ts;
-	sample.speed_control_kmh = controlling->SpeedCtrl ? static_cast<float>(controlling->SpeedCtrlUnit.DesiredVelocity) : 0.0f;
+	sample.speed_control_kmh = controlling->SpeedCtrl() ? static_cast<float>(controlling->SpeedCtrlUnit.DesiredVelocity) : 0.0f;
 	sample.engine_power = static_cast<float>(controlling->EnginePower);
-	sample.hand_brake = static_cast<std::int8_t>(std::clamp(occupied->brakes.handBrakePosition, -128, 127));
+	sample.hand_brake = static_cast<std::int8_t>(std::clamp(occupied->brakes.HandBrakePosition(), -128, 127));
 	sample.brake_mode = static_cast<std::uint8_t>(occupied->brakes.operatingMode);
-	sample.horn = static_cast<std::uint8_t>(occupied->WarningSignal);
+	sample.horn = static_cast<std::uint8_t>(occupied->WarningSignal());
 	sample.integrated_controller = static_cast<float>(controlling->eimic);
 	sample.clutch = static_cast<float>(controlling->diesel.clutchState);
 	sample.converter_fill = static_cast<float>(controlling->torqueConverter.fill);
@@ -529,7 +529,7 @@ void blackbox_recorder::look_around(bool const Keyframe) {
 	auto *train{simulation::Train};
 	auto const uservehicle{train != nullptr && train->Dynamic() != nullptr ? vehicle_id(train->Dynamic()) : blackbox::no_vehicle};
 	auto const userincab{uservehicle != blackbox::no_vehicle && false == FreeFlyModeFlag};
-	auto const usercab{uservehicle != blackbox::no_vehicle ? static_cast<std::int8_t>(train->Dynamic()->physics->CabOccupied) : std::int8_t{0}};
+	auto const usercab{uservehicle != blackbox::no_vehicle ? static_cast<std::int8_t>(train->Dynamic()->physics->CabOccupied()) : std::int8_t{0}};
 	if (false == m_userknown || uservehicle != m_uservehicle || userincab != m_userincab || usercab != m_usercab) {
 		m_writer->user_vehicle(m_time, uservehicle, userincab, usercab);
 		m_uservehicle = uservehicle;
@@ -616,11 +616,11 @@ void blackbox_recorder::write_derailed(TDynamicObject const *Vehicle, derailment
 	state.time = m_time;
 	state.vehicle = vehicle_id(Vehicle);
 	state.phase = blackbox::derailment_phases::derailed;
-	state.cause = cause_of(Notice.why, Vehicle->physics->Derailed);
+	state.cause = cause_of(Notice.why, Vehicle->physics->Derailed());
 	state.position = Vehicle->GetPosition();
 	state.heading = static_cast<float>(std::atan2(Vehicle->VectorFront().x, Vehicle->VectorFront().z));
 	// as it derailed, along its front as it moves now
-	state.speed_kmh = static_cast<float>(std::copysign(Notice.velocity, Vehicle->physics->V));
+	state.speed_kmh = static_cast<float>(std::copysign(Notice.velocity, Vehicle->physics->V()));
 	state.reason = static_cast<std::uint8_t>(Notice.why);
 	state.track = text_of(Notice.track);
 	m_writer->derailment(state);
@@ -651,7 +651,7 @@ void blackbox_recorder::look_at_derailments() {
 		state.cause = cause_of(motion.reason());
 		state.position = vehicle->GetPosition();
 		state.heading = static_cast<float>(std::atan2(vehicle->VectorFront().x, vehicle->VectorFront().z));
-		state.speed_kmh = static_cast<float>(vehicle->physics->V * 3.6);
+		state.speed_kmh = static_cast<float>(vehicle->physics->V() * 3.6);
 		state.offset = static_cast<float>(vehicle->off_track_offset());
 		state.roll = static_cast<float>(motion.roll());
 		state.travelled = static_cast<float>(motion.travelled());

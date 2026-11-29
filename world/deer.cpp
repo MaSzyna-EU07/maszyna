@@ -591,7 +591,7 @@ void simulation::deer_herd::update(double const Deltatime)
 		return;
 	}
 	auto const *mover{vehicle->physics};
-	m_travelled += std::abs(mover->V) * Deltatime;
+	m_travelled += std::abs(mover->V()) * Deltatime;
 	if ((Global.deer_interval > 0.0) && (m_travelled >= Global.deer_interval))
 	{
 		m_travelled = 0.0;
@@ -602,8 +602,8 @@ void simulation::deer_herd::update(double const Deltatime)
 		}
 	}
 	auto const train{vehicle->GetPosition()};
-	auto const speed{std::abs(mover->V)};
-	auto const horn{(mover->WarningSignal & 7) != 0};
+	auto const speed{std::abs(mover->V())};
+	auto const horn{(mover->WarningSignal() & 7) != 0};
 	auto const now{Timer::GetTime()};
 	std::erase_if(m_deer, [this, &train, speed, horn, now](deer &Animal) { return tend(Animal, train, speed, horn, now); });
 }
@@ -662,10 +662,10 @@ bool simulation::deer_herd::spawn(TDynamicObject const &Vehicle)
 {
 	// the end of the train the way it goes, or the cab occupied when it stands
 	auto const *mover{Vehicle.physics};
-	auto front{mover->V > 0.1};
-	if (std::abs(mover->V) <= 0.1)
+	auto front{mover->V() > 0.1};
+	if (std::abs(mover->V()) <= 0.1)
 	{
-		front = (mover->CabOccupied >= 0);
+		front = (mover->CabOccupied() >= 0);
 	}
 	auto const &axle{front ? Vehicle.Axle0 : Vehicle.Axle1};
 	auto const direction{front ? axle.GetDirection() : -axle.GetDirection()};

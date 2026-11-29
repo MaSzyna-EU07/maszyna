@@ -87,7 +87,7 @@ TEST_CASE("main ctrl act: the marker of a diesel locomotive with a scaletable: f
 		auto &locomotive{train.add(definition::fiz(path), 1).physics()};
 		REQUIRE((locomotive.EngineType == TEngineType::DieselElectric || locomotive.EngineType == TEngineType::DieselEngine));
 		REQUIRE(locomotive.EIMCtrlType == 0);
-		locomotive.MainCtrlPos = 5;
+		locomotive.SetMainCtrlPos(5);
 		CHECK(locomotive.MainCtrlActualPos == 0);
 		CHECK(main_ctrl_act::position(locomotive, true) == doctest::Approx(5.0));
 		// one with a controller of the EIM kind keeps its actual position itself
@@ -103,8 +103,8 @@ TEST_CASE("main ctrl act: the marker of a diesel locomotive without a scaletable
 		consist train;
 		auto &locomotive{train.add(definition::fiz(path), 1).physics()};
 		REQUIRE(locomotive.EIMCtrlType == 0);
-		locomotive.MainCtrlPos = 5;
-		locomotive.ScndCtrlPos = 1;
+		locomotive.SetMainCtrlPos(5);
+		locomotive.SetScndCtrlPos(1);
 		for (auto const coupled : {false, true}) {
 			CAPTURE(coupled);
 			locomotive.CoupledCtrl = coupled;
@@ -118,9 +118,9 @@ TEST_CASE("main ctrl act: the marker of an electric locomotive shows its actual 
 		CAPTURE(scaletable);
 		consist train;
 		auto &locomotive{train.add(definition::fiz("et22_v3/201e-w"), 1).physics()};
-		locomotive.MainCtrlPos = 10;
+		locomotive.SetMainCtrlPos(10);
 		locomotive.MainCtrlActualPos = 3;
-		locomotive.ScndCtrlPos = 2;
+		locomotive.SetScndCtrlPos(2);
 		locomotive.ScndCtrlActualPos = 1;
 		locomotive.CoupledCtrl = false;
 		CHECK(main_ctrl_act::position(locomotive, scaletable) == doctest::Approx(3.0));

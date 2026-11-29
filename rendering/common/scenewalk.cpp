@@ -30,7 +30,6 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
-#include "physics/vehicle.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -295,8 +294,8 @@ bool scene_walk::Render_coupler_adapter( TDynamicObject *Dynamic, float const Sq
 
     auto const position { glm::dvec3 {
         0.f,
-        Dynamic->physics->Couplers[ End ].adapter_height,
-        ( Dynamic->physics->Couplers[ End ].adapter_length + Dynamic->physics->Dim.L * 0.5 ) * ( End == VehicleEnd::front ? 1 : -1 ) } };
+        Dynamic->CouplerAdapterHeight( End ),
+        ( Dynamic->CouplerAdapterLength( End ) + Dynamic->Dimensions().L * 0.5 ) * ( End == VehicleEnd::front ? 1 : -1 ) } };
 
     auto const angle { glm::vec3{
         0,

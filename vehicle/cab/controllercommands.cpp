@@ -59,7 +59,7 @@ void TTrain::OnCommand_aidriverenable(TTrain *Train, command_data const &Command
 			return;
 		}
 
-		if (true == Train->DynamicObject->Mechanik->AIControllFlag)
+		if (true == Train->DynamicObject->Mechanik->AIControllFlag())
 		{
 			// żeby nie trzeba było rozłączać dla zresetowania
 			Train->DynamicObject->Mechanik->TakeControl(false);
@@ -87,7 +87,7 @@ void TTrain::OnCommand_jointcontrollerset(TTrain *Train, command_data const &Com
 		if (Command.param1 >= 0.5)
 		{
 			Train->set_master_controller((Command.param1 * 2 - 1) *
-			                             (Train->controlled->CoupledCtrl ? Train->controlled->MainCtrlPosNo + Train->controlled->ScndCtrlPosNo : Train->controlled->MainCtrlPosNo));
+			                             (Train->controlled->CoupledCtrl ? Train->controlled->MainCtrlPosNo + Train->controlled->ScndCtrlPosNo() : Train->controlled->MainCtrlPosNo));
 			Train->m_mastercontrollerinuse = true;
 			// when SplitEDPneumaticBrake is active the joint controller's negative range
 			// commands the dedicated dynamic-brake lever instead of the local pneumatic brake
@@ -97,7 +97,7 @@ void TTrain::OnCommand_jointcontrollerset(TTrain *Train, command_data const &Com
 			}
 			else
 			{
-				Train->occupied->brakes.independentPosition = 0;
+				Train->occupied->brakes.SetIndependentPosition(0);
 			}
 		}
 		else
@@ -113,7 +113,7 @@ void TTrain::OnCommand_jointcontrollerset(TTrain *Train, command_data const &Com
 			}
 			else
 			{
-				Train->occupied->brakes.independentPosition = negativeRange;
+				Train->occupied->brakes.SetIndependentPosition(negativeRange);
 			}
 			if (Train->controlled->MainCtrlPowerPos() > 0)
 			{
@@ -138,7 +138,7 @@ void TTrain::OnCommand_mastercontrollerincrease(TTrain *Train, command_data cons
 		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 		// when SplitEDPneumaticBrake is true the joint controller's negative range maps
 		// to the dedicated dynamic-brake lever (DynamicBrakeCtrl) rather than to LocalBrake
-		auto const negativeRangeActive{splitMode ? Train->controlled->brakes.electrodynamic.controllerPosition > 0.0 : Train->occupied->brakes.independentPosition > 0.0};
+		auto const negativeRangeActive{splitMode ? Train->controlled->brakes.electrodynamic.controllerPosition > 0.0 : Train->occupied->brakes.IndependentPosition() > 0.0};
 		if (Train->ggJointCtrl.SubModel != nullptr && negativeRangeActive)
 		{
 			if (splitMode)
@@ -172,7 +172,7 @@ void TTrain::OnCommand_mastercontrollerincreasefast(TTrain *Train, command_data 
 	{
 		// on press or hold
 		auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
-		auto const negativeRangeActive{splitMode ? Train->controlled->brakes.electrodynamic.controllerPosition > 0.0 : Train->occupied->brakes.independentPosition > 0.0};
+		auto const negativeRangeActive{splitMode ? Train->controlled->brakes.electrodynamic.controllerPosition > 0.0 : Train->occupied->brakes.IndependentPosition() > 0.0};
 		if (Train->ggJointCtrl.SubModel != nullptr && negativeRangeActive)
 		{
 			if (splitMode)
@@ -365,7 +365,7 @@ void TTrain::OnCommand_secondcontrollerincrease(TTrain *Train, command_data cons
 	{
 		if (Command.action != GLFW_RELEASE)
 		{
-			Train->controlled->AnPos = std::clamp(Train->controlled->AnPos + 0.025, 0.0, 1.0);
+			Train->controlled->SetAnPos(std::clamp(Train->controlled->AnPos() + 0.025, 0.0, 1.0));
 		}
 	}
 	else
@@ -396,7 +396,7 @@ void TTrain::OnCommand_secondcontrollerincrease(TTrain *Train, command_data cons
 			Train->ggScndCtrl.UpdateValue(Command.action == GLFW_RELEASE ? neutralposition : activeposition, Train->dsbSwitch);
 		}
 		// potentially animate tempomat button, unless the cruise control has its own
-		if (Train->ggScndCtrlButton.is_push() && Train->controlled->ScndCtrlPos <= 1 && false == Train->controlled->IsSpeedCtrlSeparate())
+		if (Train->ggScndCtrlButton.is_push() && Train->controlled->ScndCtrlPos() <= 1 && false == Train->controlled->IsSpeedCtrlSeparate())
 		{
 			Train->ggScndCtrlButton.UpdateValue(Command.action == GLFW_RELEASE ? 0.f : 1.f, Train->dsbSwitch);
 		}
@@ -411,7 +411,7 @@ void TTrain::OnCommand_secondcontrollerincreasefast(TTrain *Train, command_data 
 		// on press or hold
 		if (Train->controlled->EngineType == TEngineType::DieselElectric && true == Train->controlled->ShuntMode)
 		{
-			Train->controlled->AnPos = 1.0;
+			Train->controlled->SetAnPos(1.0);
 		}
 		else
 		{
@@ -426,7 +426,7 @@ void TTrain::OnCommand_notchingrelaytoggle(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->occupied->AutoRelayFlag)
+		if (false == Train->occupied->AutoRelayFlag())
 		{
 			// turn on
 			Train->occupied->AutoRelaySwitch(true);
@@ -437,7 +437,7 @@ void TTrain::OnCommand_notchingrelaytoggle(TTrain *Train, command_data const &Co
 			Train->occupied->AutoRelaySwitch(false);
 		}
 		// visual feedback
-		Train->ggAutoRelayButton.UpdateValue(Train->occupied->AutoRelayFlag ? 1.f : 0.f, Train->dsbSwitch);
+		Train->ggAutoRelayButton.UpdateValue(Train->occupied->AutoRelayFlag() ? 1.f : 0.f, Train->dsbSwitch);
 	}
 }
 
@@ -572,7 +572,7 @@ void TTrain::OnCommand_secondcontrollerdecrease(TTrain *Train, command_data cons
 	{
 		if (Command.action != GLFW_RELEASE)
 		{
-			Train->controlled->AnPos = std::clamp(Train->controlled->AnPos - 0.025, 0.0, 1.0);
+			Train->controlled->SetAnPos(std::clamp(Train->controlled->AnPos() - 0.025, 0.0, 1.0));
 		}
 	}
 	else
@@ -604,7 +604,7 @@ void TTrain::OnCommand_secondcontrollerdecrease(TTrain *Train, command_data cons
 			Train->ggScndCtrl.UpdateValue(Command.action == GLFW_RELEASE ? neutralposition : activeposition, Train->dsbSwitch);
 		}
 		// potentially animate tempomat button, unless the cruise control has its own
-		if (Train->ggScndCtrlButton.is_push() && Train->controlled->ScndCtrlPos <= 1 && false == Train->controlled->IsSpeedCtrlSeparate())
+		if (Train->ggScndCtrlButton.is_push() && Train->controlled->ScndCtrlPos() <= 1 && false == Train->controlled->IsSpeedCtrlSeparate())
 		{
 			if (Train->m_controlmapper.contains("tempomatoff_sw:"))
 			{
@@ -626,7 +626,7 @@ void TTrain::OnCommand_secondcontrollerdecreasefast(TTrain *Train, command_data 
 		// on press or hold
 		if (Train->controlled->EngineType == TEngineType::DieselElectric && true == Train->controlled->ShuntMode)
 		{
-			Train->controlled->AnPos = 0.0;
+			Train->controlled->SetAnPos(0.0);
 		}
 		else
 		{
@@ -638,13 +638,13 @@ void TTrain::OnCommand_secondcontrollerdecreasefast(TTrain *Train, command_data 
 void TTrain::OnCommand_secondcontrollerset(TTrain *Train, command_data const &Command)
 {
 
-	auto const targetposition{std::min<int>(static_cast<int>(Command.param1), Train->controlled->ScndCtrlPosNo)};
+	auto const targetposition{std::min<int>(static_cast<int>(Command.param1), Train->controlled->ScndCtrlPosNo())};
 	// HACK: potentially animate push or pushtoggle control
 	if (Train->ggScndCtrl.is_push())
 	{
 		auto const activeposition{Train->ggScndCtrl.is_toggle() ?
-		                              (targetposition < Train->controlled->ScndCtrlPos ? 0.f :
-		                               targetposition > Train->controlled->ScndCtrlPos ? 1.f :
+		                              (targetposition < Train->controlled->ScndCtrlPos() ? 0.f :
+		                               targetposition > Train->controlled->ScndCtrlPos() ? 1.f :
 		                                                                                   Train->ggScndCtrl.GetDesiredValue()) : // leave the control in its current position if it hits the limit
 		                              targetposition == 0 ? 0.f :
 		                                                    1.f};

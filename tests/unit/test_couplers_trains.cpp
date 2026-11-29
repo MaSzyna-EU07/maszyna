@@ -134,7 +134,7 @@ TEST_CASE("couplers: automatic couplers coupling on contact") {
 		// once coupled, not again until uncoupled; the vehicle which coupled marks it for the AI
 		CHECK_FALSE(first.Couplers[VehicleEnd::rear].AutomaticCouplingAllowed);
 		CHECK_FALSE(second.Couplers[VehicleEnd::front].AutomaticCouplingAllowed);
-		CHECK((TestFlag(first.AIFlag, sound::attachcoupler) || TestFlag(second.AIFlag, sound::attachcoupler)));
+		CHECK((TestFlag(first.AIFlag(), sound::attachcoupler) || TestFlag(second.AIFlag(), sound::attachcoupler)));
 		scenario.check();
 	}
 }

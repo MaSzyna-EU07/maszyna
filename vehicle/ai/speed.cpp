@@ -93,14 +93,14 @@ double TController::ESMVelocity(bool Main)
 		SCPN += 1;
 	if (mvControlling->RList[MCPN].ScndAct < 255 && mvControlling->ScndCtrlActualPos == 0)
 		SCPN = mvControlling->RList[MCPN].ScndAct;
-	double FrictionMax = mvControlling->Mass*9.81*mvControlling->Adhesive(mvControlling->RunningTrack.friction)*fFrictionCoeff;
+	double FrictionMax = mvControlling->Mass()*9.81*mvControlling->Adhesive(mvControlling->RunningTrack.friction)*fFrictionCoeff;
 	double IF = mvControlling->Imax;
 	double MS = 0;
 	double Fmax = 0;
 	for (int i = 0; i < 5; i++)
 	{
 		MS = mvControlling->MomentumF(IF, IF, SCPN);
-		Fmax = MS * mvControlling->RList[MCPN].Bn * mvControlling->RList[MCPN].Mn * 2 / mvControlling->WheelDiameter * mvControlling->Transmision.Ratio;
+		Fmax = MS * mvControlling->RList[MCPN].Bn * mvControlling->RList[MCPN].Mn * 2 / mvControlling->WheelDiameter() * mvControlling->Transmision.Ratio;
         if( Fmax != 0.0 ) {
             IF = 0.5 * IF * ( 1 + FrictionMax / Fmax );
         }
@@ -111,14 +111,14 @@ double TController::ESMVelocity(bool Main)
         }
 	}
 	IF = std::min(IF, mvControlling->Imax*fCurrentCoeff);
-	double R = mvControlling->RList[MCPN].R + mvControlling->CircuitRes + mvControlling->RList[MCPN].Mn*mvControlling->WindingRes;
+	double R = mvControlling->RList[MCPN].R + mvControlling->CircuitRes + mvControlling->RList[MCPN].Mn*mvControlling->WindingRes();
 	// SCPN may come from the .fiz (RList ScndAct) unchecked: read it with the bounds-safe accessor, as MomentumF() does
 	auto const &motorparam{mvControlling->motor_param(SCPN)};
 	double pole = motorparam.fi *
 		std::max(abs(IF) / (abs(IF) + motorparam.Isat) - motorparam.fi0, 0.0);
 	double Us = abs(mvControlling->EngineVoltage) - IF*R;
 	double ns = std::max(0.0, Us / (pole*mvControlling->RList[MCPN].Mn));
-	ESMVel = ns * mvControlling->WheelDiameter*M_PI*3.6/mvControlling->Transmision.Ratio;
+	ESMVel = ns * mvControlling->WheelDiameter()*M_PI*3.6/mvControlling->Transmision.Ratio;
 	return ESMVel;
 }
 
@@ -448,7 +448,7 @@ vehicle_ai::brake_response_horizon( physics::Vehicle const *Vehicle, TBrakeSyste
         // BrakeDelay holds the release and the application time in G, then the same two in P
         auto const delays { Vehicle->brakes.delaySetting > bdelay_G ? 0 : 2 };
         auto const isrelease { Acceleration < 0.0 };
-        horizon = std::max( horizon, 0.5 * Vehicle->brakes.delays[ delays + ( isrelease ? 0 : 1 ) ] );
+        horizon = std::max( horizon, 0.5 * Vehicle->brakes.config.delays[ delays + ( isrelease ? 0 : 1 ) ] );
     }
     return horizon;
 }
@@ -493,7 +493,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
             VelNext * braking_distance_multiplier( static_cast<float>( VelNext ) ) );
     // both plans of a pneumatic brake are made from the brake table of the consist; with none (in shunting it isn't
     // worked out) the braking curve is the constant deceleration over the distance left, as before them
-    braking_curve::brake_table const braketable { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax };
+    braking_curve::brake_table const braketable { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax() };
     // making for a passenger stop only the time the brake takes to fill: the look-ahead the horizon
     // keeps as its floor was set for the stops at a signal, and a vehicle that brakes with its
     // independent brake, which leaves the train brake handle where it is, kept braking earlier
@@ -506,8 +506,8 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
         braking_curve::brake_acting(
             BrakeCtrlPosition,
             // IncLocalBrakeLevel() moves the independent brake handle on a vehicle without one too
-            ( occupied->brakes.localKind == TLocalBrake::PneumaticBrake || occupied->brakes.localKind == TLocalBrake::HydraulicBrake ) ?
-                occupied->brakes.independentPosition :
+            ( occupied->brakes.config.localKind == TLocalBrake::PneumaticBrake || occupied->brakes.config.localKind == TLocalBrake::HydraulicBrake ) ?
+                occupied->brakes.IndependentPosition() :
                 0.0 ),
         vehicle_ai::brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ),
         vehicle_ai::brake_response_horizon( occupied, BrakeSystem, 1.0, fillbrakea0 ) };
@@ -564,7 +564,7 @@ TController::adjust_desired_speed_for_final_approach( double const Vel ) {
             // cast iron blocks grip harder as the train comes to a stand
             braking_curve::shaped_demand(
                 Vel, VelNext, stoppingroom, fAccGravity,
-                { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax } ) :
+                { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax() } ) :
             ( VelNext * VelNext - Vel * Vel ) / ( 25.92 * stoppingroom ) );
     if( ( fAccGravity < -0.025 )
      && ( AccDesired >= fAccGravity - 0.001 ) // no brake needed at all
@@ -817,13 +817,13 @@ void
 TController::adjust_desired_speed_for_braking_test() {
 
 //    if( false == Global.DynamicBrakeTest ) { return; }
-    if( DynamicBrakeTest >= 5 ) { return; } // all done
-    if( ( DynamicBrakeTest == 0 )
+    if( brakeTest.stage == RunningBrakeTest::Stage::done ) { return; }
+    if( ( brakeTest.stage == RunningBrakeTest::Stage::waiting )
      && ( false == timetable::makes_brake_test( TrainParams.run_flags() ) ) ) { return; } // the timetable says there's none (eu07/maszyna#95)
     if( false == is_train() ) { return; } // not applicable
-    if( occupied->brakes.driverValveType == TBrakeHandle::FVel6 ) { return; } // leads to bugs in DecBrake, disable for now
+    if( occupied->brakes.config.driverValveType == TBrakeHandle::FVel6 ) { return; } // leads to bugs in DecBrake, disable for now
     if( false == OrderCurrentGet().HasAll(DriverOrder::obeyTrain) ) { return; } // not applicable
-    if( false == AIControllFlag ) { return; } // TBD: add notification about braking test and enable it for human driver as well?
+    if( false == aiControlled ) { return; } // TBD: add notification about braking test and enable it for human driver as well?
 
     auto const vel { DirectionalVel() };
     // what the route ahead asks for; the test may brake harder than that, never softer
@@ -831,64 +831,65 @@ TController::adjust_desired_speed_for_braking_test() {
     auto const routeaccdesiredgravity { fAccDesiredGravity };
     auto const routeveldesired { VelDesired };
 
-    switch( DynamicBrakeTest ) {
-        case 0: {
+    using enum RunningBrakeTest::Stage;
+    switch( brakeTest.stage ) {
+        case waiting: {
             if( primary()
              && vel < VelDesired
              && fAccGravity >= 0.0 // not if going uphill
              && AccDesired >= EU07_AI_ACCELERATION
              && TrainParams.TTVmax >= 10.0
              && vel > std::min(TrainParams.TTVmax, 60.0) - 2.0 ) {
-                DynamicBrakeTest = 1;
-                DBT_BrakingTime = ElapsedTime;
-                DBT_VelocityBrake = vel;
+                brakeTest.stage = applying;
+                brakeTest.brakingTime = ElapsedTime;
+                brakeTest.velocityBrake = vel;
             }
             break;
         }
-        case 1: {
+        case applying: {
             AccDesired = EU07_AI_BRAKINGTESTACCELERATION;
             fAccDesiredGravity = 0.0;
-            VelDesired = DBT_VelocityBrake;
-            if( ElapsedTime - DBT_BrakingTime > 1 ) {
+            VelDesired = brakeTest.velocityBrake;
+            if( ElapsedTime - brakeTest.brakingTime > 1 ) {
                 ForcePNBrake = true;
                 occupied->EpFuseSwitch( false );
-                DynamicBrakeTest = 2;
+                brakeTest.stage = switchingToAir;
             }
             break;
         }
-        case 2: {
+        case switchingToAir: {
             AccDesired = EU07_AI_BRAKINGTESTACCELERATION;
             fAccDesiredGravity = 0.0;
-            VelDesired = DBT_VelocityBrake;
-            if( ElapsedTime - DBT_BrakingTime > 2 ) {
-                DBT_BrakingTime = ElapsedTime;
-                DBT_VelocityBrake = vel;
-                DBT_VelocityRelease = vel - 8.0;
-                DynamicBrakeTest = 3;
+            VelDesired = brakeTest.velocityBrake;
+            if( ElapsedTime - brakeTest.brakingTime > 2 ) {
+                brakeTest.brakingTime = ElapsedTime;
+                brakeTest.velocityBrake = vel;
+                brakeTest.velocityRelease = vel - 8.0;
+                brakeTest.stage = measuring;
             }
             break;
         }
-        case 3: {
+        case measuring: {
             AccDesired = safe_clamp( -AbsAccS, fAccThreshold * 1.01, fAccThreshold * 1.21 );
             fAccDesiredGravity = 0.0;
-            VelDesired = DBT_VelocityBrake;
-            if( vel <= DBT_VelocityRelease ) {
-                DynamicBrakeTest = 4;
-                DBT_BrakingTime = ElapsedTime - DBT_BrakingTime;
-                DBT_MidPointAcc = AbsAccS;
-                DBT_ReleasingTime = ElapsedTime;
+            VelDesired = brakeTest.velocityBrake;
+            if( vel <= brakeTest.velocityRelease ) {
+                brakeTest.stage = releasing;
+                brakeTest.brakingTime = ElapsedTime - brakeTest.brakingTime;
+                brakeTest.midPointAcc = AbsAccS;
+                brakeTest.releasingTime = ElapsedTime;
             }
             break;
         }
-        case 4: {
+        case releasing: {
             if( Ready ) {
                 if( BrakeSystem == TBrakeSystem::ElectroPneumatic ) {
                     occupied->EpFuseSwitch( true );
                 }
                 ForcePNBrake = false;
-                DynamicBrakeTest = 5;
-                DBT_ReleasingTime = ElapsedTime - DBT_ReleasingTime;
-                DBT_VelocityFinish = vel;
+                brakeTest.stage = done;
+                brakeTest.releasingTime = ElapsedTime - brakeTest.releasingTime;
+                brakeTest.velocityFinish = vel;
             }
             break;
         }
@@ -897,8 +898,7 @@ TController::adjust_desired_speed_for_braking_test() {
         }
     }
     // a stop or a restriction coming up while the test runs takes precedence
-    if( ( DynamicBrakeTest >= 1 )
-     && ( DynamicBrakeTest <= 3 )
+    if( brakeTest.IsBraking()
      && ( routeaccdesired < AccDesired ) ) {
         AccDesired = routeaccdesired;
         fAccDesiredGravity = routeaccdesiredgravity;

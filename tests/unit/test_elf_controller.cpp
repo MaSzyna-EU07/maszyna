@@ -56,12 +56,12 @@ struct elf {
 		for (int i = 0; i < 3 && cab().DirActive <= 0; ++i) {
 			cab().DirectionForward();
 		}
-		while (cab().MainCtrlPos < cab().MainCtrlNoPowerPos() && cab().IncMainCtrl(1)) {
+		while (cab().MainCtrlPos() < cab().MainCtrlNoPowerPos() && cab().IncMainCtrl(1)) {
 			// up to neutral
 		}
 		test::release_brakes(cab());
 		recharge();
-		charged = cab().brakePipe.pressure > 4.5;
+		charged = cab().brakePipe.Pressure() > 4.5;
 	}
 	// the pipe charged again after an emergency stop: the Elf locks its emptied pipe off the brake handle (LPOn,
 	// LPOff) until the unlock button (UBB1, the first universal brake button) is held, the handle at running
@@ -76,9 +76,9 @@ struct elf {
 	physics::Vehicle &car(std::size_t Index) { return unit[Index].physics(); }
 	// the driver moves the controller notch by notch, which the cab sends on to the coupled vehicles
 	void set_controller(int Position) {
-		while (cab().MainCtrlPos < Position && cab().IncMainCtrl(1)) {
+		while (cab().MainCtrlPos() < Position && cab().IncMainCtrl(1)) {
 		}
-		while (cab().MainCtrlPos > Position && cab().DecMainCtrl(1)) {
+		while (cab().MainCtrlPos() > Position && cab().DecMainCtrl(1)) {
 		}
 	}
 	void wait(double Seconds) { test::drive(test::driving(unit), line, Seconds); }
@@ -95,17 +95,17 @@ TEST_CASE("elf controller: without EIMCtrlMainEmergency the positions stay as th
 	REQUIRE(unit.ready);
 	REQUIRE(unit.charged);
 	auto &physics{unit.cab()};
-	CHECK_FALSE(physics.EIMCtrlMainEmergency);
+	CHECK_FALSE(physics.EIMCtrlMainEmergency());
 	CHECK(physics.EIMCtrlEmergencyPositions() == 0);
 	CHECK(physics.MainCtrlPosNo == 4);
 	CHECK(physics.MainCtrlNoPowerPos() == 3);
-	CHECK(physics.MainCtrlPos == 3);
+	CHECK(physics.MainCtrlPos() == 3);
 	// the lowest position brakes fully, without emptying the pipe
-	physics.MainCtrlPos = 0;
+	physics.SetMainCtrlPos(0);
 	CHECK_FALSE(physics.IsMainCtrlEmergencyPos());
 	unit.wait(10.0);
 	CHECK(physics.eimic == doctest::Approx(-1.0));
-	CHECK(physics.brakePipe.pressure > 4.5);
+	CHECK(physics.brakePipe.Pressure() > 4.5);
 }
 
 TEST_CASE("elf controller: EIMCtrlMainEmergency shifts the positions up by the emergency brake one") {
@@ -113,43 +113,43 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency shifts the positions up by the e
 	REQUIRE(unit.ready);
 	REQUIRE(unit.charged);
 	auto &physics{unit.cab()};
-	CHECK(physics.EIMCtrlMainEmergency);
+	CHECK(physics.EIMCtrlMainEmergency());
 	CHECK(physics.EIMCtrlEmergencyPositions() == 1);
 	CHECK(physics.MainCtrlPosNo == 5);
 	CHECK(physics.MainCtrlNoPowerPos() == 4);
-	CHECK(physics.MainCtrlPos == 4);
+	CHECK(physics.MainCtrlPos() == 4);
 	CHECK_FALSE(physics.IsMainCtrlEmergencyPos());
 	SUBCASE("the neutral position neither drives nor brakes") {
 		unit.wait(5.0);
 		CHECK(physics.eimic == doctest::Approx(0.0));
 	}
 	SUBCASE("the full braking position, formerly 0, brakes fully without emptying the pipe") {
-		physics.MainCtrlPos = 1;
+		physics.SetMainCtrlPos(1);
 		unit.wait(10.0);
 		CHECK(physics.eimic == doctest::Approx(-1.0));
-		CHECK(physics.brakePipe.pressure > 4.5);
+		CHECK(physics.brakePipe.Pressure() > 4.5);
 	}
 	SUBCASE("the braking position, formerly 1, ramps the braking up") {
-		physics.MainCtrlPos = 2;
+		physics.SetMainCtrlPos(2);
 		unit.wait(1.0);
 		CHECK(physics.eimic < 0.0);
 		CHECK(physics.eimic > -1.0);
-		CHECK(physics.brakePipe.pressure > 4.5);
+		CHECK(physics.brakePipe.Pressure() > 4.5);
 	}
 	SUBCASE("the emergency brake position brakes fully at once and empties the pipe") {
-		physics.MainCtrlPos = 0;
+		physics.SetMainCtrlPos(0);
 		CHECK(physics.IsMainCtrlEmergencyPos());
 		// a single step of the physics
 		unit.unit.step(unit.line);
 		CHECK(physics.eimic == doctest::Approx(-1.0));
 		unit.wait(10.0);
-		CHECK(physics.brakePipe.pressure < 0.5);
+		CHECK(physics.brakePipe.Pressure() < 0.5);
 		CHECK(physics.brakes.cylinderPressure > 1.0);
 		// out of it the pipe charges again
-		physics.MainCtrlPos = physics.MainCtrlNoPowerPos();
+		physics.SetMainCtrlPos(physics.MainCtrlNoPowerPos());
 		CHECK_FALSE(physics.IsMainCtrlEmergencyPos());
 		unit.recharge();
-		CHECK(physics.brakePipe.pressure > 4.5);
+		CHECK(physics.brakePipe.Pressure() > 4.5);
 	}
 }
 
@@ -158,13 +158,13 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency with the old MCPN gets its posit
 	CHECK(car->MainCtrlPosNo == 5);
 	CHECK(car->MainCtrlNoPowerPos() == 4);
 	// DirChangeMaxPos=3 of the file, the old neutral, moves up with the positions
-	CHECK(car->MainCtrlMaxDirChangePos == 4);
+	CHECK(car->MainCtrlMaxDirChangePos() == 4);
 }
 
 TEST_CASE("elf controller: EIMCtrlMainEmergency leaves DirChangeMaxPos of the files updated for it alone") {
 	vehicle car{definition::fiz("elf_v1/21we-a").set("Cntrl", "EIMCtrlMainEmergency", "Yes").set("Cntrl", "MCPN", 5).set("Cntrl", "DirChangeMaxPos", 4)};
 	CHECK(car->MainCtrlPosNo == 5);
-	CHECK(car->MainCtrlMaxDirChangePos == 4);
+	CHECK(car->MainCtrlMaxDirChangePos() == 4);
 }
 
 TEST_CASE("elf controller: the reverser works at the neutral shifted by EIMCtrlMainEmergency") {
@@ -172,7 +172,7 @@ TEST_CASE("elf controller: the reverser works at the neutral shifted by EIMCtrlM
 	elf unit{{data::emergency_old_layout}};
 	REQUIRE(unit.ready);
 	auto &physics{unit.cab()};
-	REQUIRE(physics.MainCtrlPos == physics.MainCtrlNoPowerPos());
+	REQUIRE(physics.MainCtrlPos() == physics.MainCtrlNoPowerPos());
 	REQUIRE(physics.DirActive == 1);
 	CHECK(physics.DirectionBackward());
 	CHECK(physics.DirActive == 0);
@@ -180,7 +180,7 @@ TEST_CASE("elf controller: the reverser works at the neutral shifted by EIMCtrlM
 	CHECK(physics.DirActive == 1);
 	// not in the power position
 	unit.set_controller(physics.MainCtrlNoPowerPos() + 1);
-	REQUIRE(physics.MainCtrlPos == 5);
+	REQUIRE(physics.MainCtrlPos() == 5);
 	CHECK_FALSE(physics.DirectionBackward());
 	CHECK(physics.DirActive == 1);
 }
@@ -191,12 +191,12 @@ TEST_CASE("elf controller: the emergency brake position vents the pipe only from
 	REQUIRE(unit.charged);
 	// the rear car, with its own cab, has its controller in the emergency brake position, the driven one not
 	auto &rear{unit.car(2)};
-	rear.MainCtrlPos = 0;
+	rear.SetMainCtrlPos(0);
 	CHECK(rear.IsMainCtrlEmergencyPos());
 	CHECK_FALSE(rear.IsCabMaster());
 	unit.wait(10.0);
-	CHECK(unit.cab().brakePipe.pressure > 4.5);
-	CHECK(rear.brakePipe.pressure > 4.5);
+	CHECK(unit.cab().brakePipe.Pressure() > 4.5);
+	CHECK(rear.brakePipe.Pressure() > 4.5);
 }
 
 TEST_CASE("elf controller: an Elf with the emergency brake position leading one without it") {
@@ -205,27 +205,27 @@ TEST_CASE("elf controller: an Elf with the emergency brake position leading one 
 	REQUIRE(unit.charged);
 	auto &lead{unit.cab()};
 	auto &other{unit.car(3)};
-	REQUIRE_FALSE(other.EIMCtrlMainEmergency);
+	REQUIRE_FALSE(other.EIMCtrlMainEmergency());
 	// neutral of the lead is neutral of the other
-	CHECK(lead.MainCtrlPos == 4);
-	CHECK(other.MainCtrlPos == other.MainCtrlNoPowerPos());
+	CHECK(lead.MainCtrlPos() == 4);
+	CHECK(other.MainCtrlPos() == other.MainCtrlNoPowerPos());
 	SUBCASE("power") {
 		unit.set_controller(5);
-		CHECK(other.MainCtrlPos == 4);
+		CHECK(other.MainCtrlPos() == 4);
 	}
 	SUBCASE("full braking") {
 		unit.set_controller(1);
-		CHECK(other.MainCtrlPos == 0);
+		CHECK(other.MainCtrlPos() == 0);
 		unit.wait(10.0);
-		CHECK(lead.brakePipe.pressure > 4.5);
+		CHECK(lead.brakePipe.Pressure() > 4.5);
 	}
 	SUBCASE("the emergency brake: the other one at its full braking, the pipe vented by the lead") {
 		unit.set_controller(0);
 		REQUIRE(lead.IsMainCtrlEmergencyPos());
-		CHECK(other.MainCtrlPos == 0);
+		CHECK(other.MainCtrlPos() == 0);
 		unit.wait(10.0);
-		CHECK(lead.brakePipe.pressure < 0.5);
-		CHECK(other.brakePipe.pressure < 0.5);
+		CHECK(lead.brakePipe.Pressure() < 0.5);
+		CHECK(other.brakePipe.Pressure() < 0.5);
 	}
 }
 
@@ -235,20 +235,20 @@ TEST_CASE("elf controller: an Elf without the emergency brake position leading o
 	REQUIRE(unit.charged);
 	auto &lead{unit.cab()};
 	auto &other{unit.car(3)};
-	REQUIRE(other.EIMCtrlMainEmergency);
-	CHECK(lead.MainCtrlPos == 3);
-	CHECK(other.MainCtrlPos == other.MainCtrlNoPowerPos());
+	REQUIRE(other.EIMCtrlMainEmergency());
+	CHECK(lead.MainCtrlPos() == 3);
+	CHECK(other.MainCtrlPos() == other.MainCtrlNoPowerPos());
 	SUBCASE("power") {
 		unit.set_controller(4);
-		CHECK(other.MainCtrlPos == 5);
+		CHECK(other.MainCtrlPos() == 5);
 	}
 	SUBCASE("the full braking of the lead is the full braking of the other, not its emergency brake") {
 		unit.set_controller(0);
-		CHECK(other.MainCtrlPos == 1);
+		CHECK(other.MainCtrlPos() == 1);
 		CHECK_FALSE(other.IsMainCtrlEmergencyPos());
 		unit.wait(10.0);
-		CHECK(lead.brakePipe.pressure > 4.5);
-		CHECK(other.brakePipe.pressure > 4.5);
+		CHECK(lead.brakePipe.Pressure() > 4.5);
+		CHECK(other.brakePipe.Pressure() > 4.5);
 	}
 }
 
@@ -257,7 +257,7 @@ TEST_CASE("elf controller: EIMCtrlMainEmergency leaves the other controllers alo
 	vehicle impuls{definition::fiz("impuls_v1/31we-a_pr").set("Cntrl", "EIMCtrlMainEmergency", "Yes"), 60.0, "impuls", 1};
 	CHECK(impuls->EIMCtrlEmergencyPositions() == 0);
 	CHECK(impuls->MainCtrlPosNo == 10);
-	impuls->MainCtrlPos = 0;
+	impuls->SetMainCtrlPos(0);
 	CHECK_FALSE(impuls->IsMainCtrlEmergencyPos());
 }
 
@@ -281,7 +281,7 @@ template <typename Action> double release_time(elf &Unit, double Seconds, Action
 		auto const time{i * step_time};
 		Act(time);
 		Unit.unit.step(Unit.line);
-		if (cab.UpdateStopBrakeRelease(cab.eimic_real, step_time)) {
+		if (cab.UpdateStopBrakeRelease(cab.EimicReal(), step_time)) {
 			return time;
 		}
 	}
@@ -295,23 +295,23 @@ void hold(elf &Unit, bool Hold) {
 	auto mass{0.0};
 	auto axles{0};
 	for (std::size_t i = 0; i < Unit.unit.size(); ++i) {
-		mass += Unit.car(i).TotalMass;
-		axles += Unit.car(i).NAxles;
+		mass += Unit.car(i).TotalMass();
+		axles += Unit.car(i).NAxles();
 	}
 	auto const force{Unit.cab().brakes.holding.deceleration * mass};
 	for (std::size_t i = 0; i < Unit.unit.size(); ++i) {
 		auto &car{Unit.car(i)};
-		auto const nmax{((car.brakes.pressureToForce * car.brakes.maxCylinderPressure[0] - car.brakes.cylinders.springForce) * car.brakes.cylinders.leverRatio[0] - car.brakes.cylinders.slackAdjusterForce) * car.brakes.cylinders.count * car.brakes.cylinders.riggingEfficiency};
-		auto const fmax{nmax * car.brakes.distributor->GetFC(nmax / (car.NAxles * car.brakes.blocksPerAxle), car.brakes.blending.referenceSpeed) * 1000};
-		auto position{Hold ? force * car.NAxles / axles / fmax : 0.0};
+		auto const nmax{((car.brakes.config.pressureToForce * car.brakes.config.maxCylinderPressure[0] - car.brakes.config.cylinders.springForce) * car.brakes.config.cylinders.leverRatio[0] - car.brakes.config.cylinders.slackAdjusterForce) * car.brakes.config.cylinders.count * car.brakes.config.cylinders.riggingEfficiency};
+		auto const fmax{nmax * car.brakes.distributor->GetFC(nmax / (car.NAxles() * car.brakes.config.blocksPerAxle), car.brakes.blending.referenceSpeed) * 1000};
+		auto position{Hold ? force * car.NAxles() / axles / fmax : 0.0};
 		if (position > 0.009) {
-			auto const slack{(car.brakes.cylinders.slackAdjusterForce / car.brakes.cylinders.leverRatio[0] + car.brakes.cylinders.springForce) / (car.brakes.pressureToForce * car.brakes.maxCylinderPressure[0])};
+			auto const slack{(car.brakes.config.cylinders.slackAdjusterForce / car.brakes.config.cylinders.leverRatio[0] + car.brakes.config.cylinders.springForce) / (car.brakes.config.pressureToForce * car.brakes.config.maxCylinderPressure[0])};
 			position = slack + (1 - slack) * position;
 		}
 		else {
 			position = 0.0;
 		}
-		car.brakes.independentPositionEim = position;
+		car.brakes.SetIndependentPositionEim(position);
 	}
 }
 
@@ -339,14 +339,14 @@ template <typename Action> start start_off(elf &Unit, double Seconds, Action Act
 		auto const time{i * step_time};
 		Act(time);
 		Unit.unit.step(Unit.line);
-		auto const released{cab.UpdateStopBrakeRelease(cab.eimic_real, step_time)};
+		auto const released{cab.UpdateStopBrakeRelease(cab.EimicReal(), step_time)};
 		if (cab.Vel > 1.0) {
 			shuntmode = false;
 		}
 		hold(Unit, shuntmode && false == released);
 		if (released && result.release < 0.0) {
 			result.release = time;
-			result.demand = cab.eimic_real;
+			result.demand = cab.EimicReal();
 		}
 		if (cab.Vel > 0.5 && result.moving < 0.0) {
 			result.moving = time;
@@ -397,7 +397,7 @@ TEST_CASE("elf holding brake: the controller held at power") {
 		REQUIRE(unit.ready);
 		auto const release{release_time(unit, 5.0, [&unit](double) { unit.set_controller(4); })};
 		CHECK(release == doctest::Approx(0.0));
-		CHECK(unit.cab().eimic_real == doctest::Approx(0.01));
+		CHECK(unit.cab().EimicReal() == doctest::Approx(0.01));
 	}
 	SUBCASE("with SBDReleaseDelay=1.0 it lets go as the demand starts to ramp up, about 1 s on") {
 		elf unit{{data::plain}, elf_delay};
@@ -405,10 +405,10 @@ TEST_CASE("elf holding brake: the controller held at power") {
 		auto &cab{unit.cab()};
 		auto const release{release_time(unit, 5.0, [&unit](double) { unit.set_controller(4); })};
 		// the 1% of the first step is all there is until then
-		auto const demand{cab.eimic_real};
+		auto const demand{cab.EimicReal()};
 		// the step the ramp of the demand starts at
 		auto rampstart{release};
-		while (cab.eimic_real < 0.0101 && rampstart < 5.0) {
+		while (cab.EimicReal() < 0.0101 && rampstart < 5.0) {
 			rampstart += step_time;
 			unit.unit.step(unit.line);
 		}
@@ -425,10 +425,10 @@ TEST_CASE("elf holding brake: the controller flicked to power once and back to h
 	REQUIRE(unit.ready);
 	auto &cab{unit.cab()};
 	auto const release{release_time(unit, 5.0, [&unit](double Time) { flick(unit, Time); })};
-	MESSAGE("flick: release " << release << " s, demand " << cab.eimic_real);
+	MESSAGE("flick: release " << release << " s, demand " << cab.EimicReal());
 	CHECK(release == doctest::Approx(1.0).epsilon(0.015));
 	// the demand stays at the 1% of the flick
-	CHECK(cab.eimic_real == doctest::Approx(0.01).epsilon(0.02));
+	CHECK(cab.EimicReal() == doctest::Approx(0.01).epsilon(0.02));
 }
 
 TEST_CASE("elf holding brake: a demand dropped to zero before the delay starts the count again") {
@@ -439,7 +439,7 @@ TEST_CASE("elf holding brake: a demand dropped to zero before the delay starts t
 	auto const release{release_time(unit, 5.0, [&unit](double Time) { unit.set_controller(Time > 0.495 && Time < 0.695 ? 2 : 4); })};
 	MESSAGE("restart: release " << release << " s");
 	CHECK(release == doctest::Approx(1.7).epsilon(0.01));
-	CHECK(cab.eimic_real > 0.0);
+	CHECK(cab.EimicReal() > 0.0);
 }
 
 TEST_CASE("elf holding brake: it comes back when the demand drops to zero at standstill") {
@@ -451,8 +451,8 @@ TEST_CASE("elf holding brake: it comes back when the demand drops to zero at sta
 	// the braking position takes the demand off: the brake holds from the next step
 	unit.set_controller(2);
 	unit.unit.step(unit.line);
-	CHECK(cab.eimic_real <= 0.0);
-	CHECK_FALSE(cab.UpdateStopBrakeRelease(cab.eimic_real, step_time));
+	CHECK(cab.EimicReal() <= 0.0);
+	CHECK_FALSE(cab.UpdateStopBrakeRelease(cab.EimicReal(), step_time));
 	// and power demanded again waits the delay again
 	auto const again{release_time(unit, 5.0, [&unit](double) { unit.set_controller(4); })};
 	CHECK(again == doctest::Approx(1.0).epsilon(0.015));
@@ -521,16 +521,16 @@ TEST_CASE("elf holding brake: the force of the motors at 1% against the holding 
 	auto mass{0.0};
 	auto powered{0};
 	for (std::size_t i = 0; i < unit.unit.size(); ++i) {
-		mass += unit.car(i).TotalMass;
-		powered += unit.car(i).NPoweredAxles > 0 ? 1 : 0;
+		mass += unit.car(i).TotalMass();
+		powered += unit.car(i).NPoweredAxles() > 0 ? 1 : 0;
 	}
 	unit.set_controller(4);
 	unit.unit.step(unit.line);
 	unit.set_controller(3);
 	unit.wait(5.0);
 	auto const holding{cab.brakes.holding.deceleration * mass};
-	MESSAGE("mass " << mass << " kg, holding " << holding << " N, cars with motors " << powered << ", demand " << cab.eimic_real << ", cab car Ft " << cab.Ft
+	MESSAGE("mass " << mass << " kg, holding " << holding << " N, cars with motors " << powered << ", demand " << cab.EimicReal() << ", cab car Ft " << cab.Ft()
 	                << " N, Fful " << cab.inductionMotor.state.fullForce << " kN, speed " << cab.Vel << " km/h after 5 s");
-	CHECK(cab.eimic_real == doctest::Approx(0.01).epsilon(0.02));
-	CHECK(cab.Ft * powered < 0.1 * holding);
+	CHECK(cab.EimicReal() == doctest::Approx(0.01).epsilon(0.02));
+	CHECK(cab.Ft() * powered < 0.1 * holding);
 }
