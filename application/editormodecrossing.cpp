@@ -362,9 +362,22 @@ void editor_mode::crossings_update()
 	}
 	if (candidates.empty())
 		return;
+	// the roads the change was made on: the ones changed themselves, and the one whose refusal was on offer (its fix applied). Their
+	// outcome is told first, and over the refusals of the other roads near, which may have stood refused before the change
+	road_node const *offered{m_crossing.fixed};
+	m_crossing.fixed = nullptr;
+	if (m_crossing.fix)
+		offered = m_crossing.fix->road;
+	else if (m_crossing.ramp)
+		offered = m_crossing.ramp->road;
+	else if (m_crossing.breaks)
+		offered = m_crossing.breaks->road;
+	auto const is_focus{[&roads, offered](road_node const *Road) { return Road == offered || std::ranges::find(roads, Road) != roads.end(); }};
+	std::ranges::stable_partition(candidates, is_focus);
 	editor_road::record record;
 	std::string text;
 	bool refusal{false};
+	bool focused{false}; // the outcome of a road the change was made on is told
 	bool warning{false};
 	m_crossing.busy = true;
 	for (auto *road : candidates)
@@ -375,12 +388,15 @@ void editor_mode::crossings_update()
 		std::string reason;
 		auto const laid{editor_road::settle_crossing(*road, record, result, reason)};
 		// a road refused is told, with its fix, whatever comes of the roads after it: the last one's outcome told, a road laid after it
-		// took the refusal and its window away, and the road refused stayed as it was with nothing told
-		if (refusal)
+		// took the refusal and its window away, and the road refused stayed as it was with nothing told. A road the change was made on
+		// goes first and is told whatever the roads near it make of the change
+		auto const focus{is_focus(road)};
+		if (refusal || (focused && false == focus))
 		{
-			WriteLog(format("Editor: crossing of %s %s, the refusal of another road told", road->name().c_str(), laid ? "laid" : "refused"));
+			WriteLog(format("Editor: crossing of %s %s, the outcome of another road told", road->name().c_str(), laid ? "laid" : "refused"));
 			continue;
 		}
+		focused = focus;
 		if (laid)
 		{
 			text = crossing_summary(result);
@@ -675,6 +691,7 @@ std::string editor_mode::crossing_lower_cant()
 		return {};
 	auto const fix{*m_crossing.fix};
 	m_crossing.fix.reset();
+	m_crossing.fixed = fix.road;
 	if (fix.track == nullptr || fix.track->m_editorremoved || fix.cant <= 0.0)
 		return {};
 	return crossing_scale_cants({fix.track}, fix.allowed / fix.cant, {fix.speed}, fix.allowed);
@@ -752,6 +769,7 @@ std::string editor_mode::crossing_lower_for_breaks()
 		return {};
 	auto const entry{*m_crossing.breaks};
 	m_crossing.breaks.reset();
+	m_crossing.fixed = entry.road;
 	if (entry.share <= 1e-3 || entry.first == nullptr || entry.second == nullptr)
 		return {};
 	return crossing_scale_cants({entry.first, entry.second}, entry.share, {entry.speed, entry.speed}, entry.cant);
@@ -763,6 +781,7 @@ std::string editor_mode::crossing_level_tracks()
 		return {};
 	auto const entry{*m_crossing.breaks};
 	m_crossing.breaks.reset();
+	m_crossing.fixed = entry.road;
 	if (entry.moved == nullptr || entry.moved->m_editorremoved)
 		return format(STR_C("The tracks can't be levelled into one plane: %s"), entry.unlevelled.c_str());
 	level_change change;
