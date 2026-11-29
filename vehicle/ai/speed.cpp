@@ -507,7 +507,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
             BrakeCtrlPosition,
             // IncLocalBrakeLevel() moves the independent brake handle on a vehicle without one too
             ( occupied->brakes.config.localKind == TLocalBrake::PneumaticBrake || occupied->brakes.config.localKind == TLocalBrake::HydraulicBrake ) ?
-                occupied->brakes.independentPosition :
+                occupied->brakes.IndependentPosition() :
                 0.0 ),
         vehicle_ai::brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ),
         vehicle_ai::brake_response_horizon( occupied, BrakeSystem, 1.0, fillbrakea0 ) };

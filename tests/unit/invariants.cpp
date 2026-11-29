@@ -115,8 +115,8 @@ std::vector<invariant> const &invariants() {
 	     },
 	     [](auto const &M) { return values({{"V", M.V}, {"AccS", M.AccS}}); }},
 	    {"hand brake applied, the wheels braked on the move",
-	     [](auto const &M, double, auto const *) { return false == M.brakes.config.hasHandBrake || M.brakes.handBrakePosition == 0 || std::abs(M.V) < 0.5 || std::abs(M.Fb) > 0.0; },
-	     [](auto const &M) { return values({{"ManualBrakePos", M.brakes.handBrakePosition}, {"V", M.V}, {"Fb", M.Fb}}); }},
+	     [](auto const &M, double, auto const *) { return false == M.brakes.config.hasHandBrake || M.brakes.HandBrakePosition() == 0 || std::abs(M.V) < 0.5 || std::abs(M.Fb) > 0.0; },
+	     [](auto const &M) { return values({{"ManualBrakePos", M.brakes.HandBrakePosition()}, {"V", M.V}, {"Fb", M.Fb}}); }},
 	};
 	return rules;
 }

@@ -264,14 +264,13 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // controller position
     physics->SetMainCtrlPos(physics->MainCtrlNoPowerPos());
     // ustawienie pozycji hamulca
-    physics->brakes.independentPosition = 0.0;
+    physics->brakes.SetIndependentPosition(0.0);
     if (driveractive)
     {
         if (Cab == 0)
-            physics->brakes.handlePosition =
-                static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) );
+            physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
         else
-            physics->brakes.handlePosition = static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_RP)) );
+            physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_RP)) ));
 
         // engage independent brake if applicable, if the vehicle is to be on standby
         // NOTE: with more than one driver in the consist this is likely to go awery, since all but one will be sent to sleep
@@ -288,12 +287,11 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         }
     }
     else
-        physics->brakes.handlePosition =
-            static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) );
+        physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
 
     // poprawienie hamulca po ewentualnym przestawieniu przez Pascal
     // TODO: check if needed, we're not in Pascal anymore, Toto
-    physics->BrakeLevelSet(physics->brakes.handlePosition);
+    physics->BrakeLevelSet(physics->brakes.HandlePosition());
 
     // dodatkowe parametry yB
     MoreParams += "."; // wykonuje o jedną iterację za mało, więc trzeba mu dodać

@@ -136,9 +136,9 @@ vehicle::vehicle(definition const &Definition, double Velocity, std::string cons
 		throw definition_error("parameters mismatch in the test vehicle definition");
 	}
 	m_physics->SetMainCtrlPos(m_physics->MainCtrlNoPowerPos());
-	m_physics->brakes.independentPosition = 0.0;
+	m_physics->brakes.SetIndependentPosition(0.0);
 	if (driveractive) {
-		m_physics->brakes.handlePosition = static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(Cab == 0 ? bh_NP : bh_RP)));
+		m_physics->brakes.SetHandlePosition(static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(Cab == 0 ? bh_NP : bh_RP))));
 		// a driver keeps a vehicle on standby on its independent brake
 		if (Cab != 0 && m_physics->brakes.config.localKind != TLocalBrake::ManualBrake && Velocity < 1.0) {
 			m_physics->IncLocalBrakeLevel(LocalBrakePosNo);
@@ -148,9 +148,9 @@ vehicle::vehicle(definition const &Definition, double Velocity, std::string cons
 		}
 	}
 	else {
-		m_physics->brakes.handlePosition = static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(bh_NP)));
+		m_physics->brakes.SetHandlePosition(static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(bh_NP))));
 	}
-	m_physics->BrakeLevelSet(m_physics->brakes.handlePosition);
+	m_physics->BrakeLevelSet(m_physics->brakes.HandlePosition());
 }
 
 void vehicle::step(track const &Track, double Dt) {

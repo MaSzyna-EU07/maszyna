@@ -111,7 +111,7 @@ TEST_CASE("brake handles: the local brake handle of every real vehicle") {
 		real.run(60.0);
 		for (auto const position : {0.25, 0.5, 1.0, 0.5, 0.0}) {
 			trace.mark(std::format("local {:f}", position));
-			real->brakes.independentPosition = position;
+			real->brakes.SetIndependentPosition(position);
 			real.run(15.0);
 		}
 		trace.check();

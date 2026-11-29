@@ -73,7 +73,7 @@ mouse_slider::bind( user_command const &Command ) {
                 + 0.5 * ( vehicle->CoupledCtrl ?
                         vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() :
                         vehicle->MainCtrlPos() ) / powerrange
-                - 0.5 * occupied->brakes.independentPosition;
+                - 0.5 * occupied->brakes.IndependentPosition();
             m_analogue = true;
             m_invertrange = false;
             break;
@@ -94,14 +94,14 @@ mouse_slider::bind( user_command const &Command ) {
         }
         case user_command::trainbrakeset: {
             m_valuerange = 1.0;
-            m_value = ( vehicle->brakes.handlePositionSmooth - vehicle->brakes.driverValve->GetPos( bh_MIN ) ) / ( vehicle->brakes.driverValve->GetPos( bh_MAX ) - vehicle->brakes.driverValve->GetPos( bh_MIN ) );
+            m_value = ( vehicle->brakes.HandlePositionSmooth() - vehicle->brakes.driverValve->GetPos( bh_MIN ) ) / ( vehicle->brakes.driverValve->GetPos( bh_MAX ) - vehicle->brakes.driverValve->GetPos( bh_MIN ) );
             m_analogue = true;
             m_invertrange = true;
             break;
         }
         case user_command::independentbrakeset: {
             m_valuerange = 1.0;
-            m_value = vehicle->brakes.independentPosition;
+            m_value = vehicle->brakes.IndependentPosition();
             m_analogue = true;
             m_invertrange = true;
             break;

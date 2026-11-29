@@ -923,13 +923,13 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         m_buffer.data(), m_buffer.size(),
         STR_C("Brakes:\n train: %.2f (mode: %d, delay: %s, load flag: %d)\n independent: %.2f (%.2f), manual: %.2f, spring: %.2f\nBrake cylinder pressures:\n train: %.2f, independent: %.2f, status: 0x%.2x\nPipe pressures:\n brake: %.2f (hat: %.2f), main: %.2f, control: %.2f\nTank pressures:\n auxiliary: %.2f, main: %.2f, control: %.2f"),
         // brakes
-        physics.brakes.handlePositionSmooth,
+        physics.brakes.HandlePositionSmooth(),
         physics.brakes.operatingMode,
         update_vehicle_brake().c_str(),
         physics.brakes.loadSetting,
-        physics.brakes.independentPosition,
-        physics.brakes.independentPositionEim,
-        static_cast<float>(physics.brakes.handBrakePosition) / static_cast<float>(ManualBrakePosNo),
+        physics.brakes.IndependentPosition(),
+        physics.brakes.IndependentPositionEim(),
+        static_cast<float>(physics.brakes.HandBrakePosition()) / static_cast<float>(ManualBrakePosNo),
         physics.brakes.spring.activate ? 1.f : 0.f,
         // cylinders
         physics.brakes.cylinderPressure,
@@ -937,7 +937,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         physics.brakes.distributor->GetBrakeStatus(),
         // pipes
         physics.brakePipe.Pressure(),
-        physics.brakes.handleCapPosition,
+        physics.brakes.HandleCapPosition(),
         physics.mainPipe.Pressure(),
         physics.brakes.controlReservoirPressure,
         // tanks

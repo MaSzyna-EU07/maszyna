@@ -74,7 +74,7 @@ std::vector<channel> traction() {
 
 std::vector<channel> brakes() {
 	return {
-	    {"BrakeCtrlPos", [](auto const &M) { return M.brakes.handlePosition; }},
+	    {"BrakeCtrlPos", [](auto const &M) { return M.brakes.HandlePosition(); }},
 	    {"PipePress", [](auto const &M) { return M.brakePipe.Pressure(); }},
 	    {"BrakePress", [](auto const &M) { return M.brakes.cylinderPressure; }},
 	    {"LocBrakePress", [](auto const &M) { return M.brakes.independentCylinderPressure; }},
@@ -94,12 +94,12 @@ std::vector<channel> air() {
 
 std::vector<channel> handles() {
 	std::vector<channel> result{
-	    {"BrakeCtrlPosR", [](auto const &M) { return M.brakes.handlePositionReal; }},
+	    {"BrakeCtrlPosR", [](auto const &M) { return M.brakes.HandlePositionReal(); }},
 	    {"dpMainValve", [](auto const &M) { return M.brakes.driverValveFlow; }},
 	    {"HandleCP", [](auto const &M) { return M.brakes.driverValve->GetCP(); }},
 	    {"HandleRP", [](auto const &M) { return M.brakes.driverValve->GetRP(); }},
 	    {"HandleEP", [](auto const &M) { return M.brakes.driverValve->GetEP(); }},
-	    {"LocalBrakePosA", [](auto const &M) { return M.brakes.independentPosition; }},
+	    {"LocalBrakePosA", [](auto const &M) { return M.brakes.IndependentPosition(); }},
 	    {"dpLocalValve", [](auto const &M) { return M.brakes.independentValveFlow; }},
 	};
 	for (int i = 0; i < 5; ++i) {

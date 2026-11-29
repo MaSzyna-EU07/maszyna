@@ -920,7 +920,7 @@ void TTrain::updateTrainLamps()
 	btLampkaRadio.Turn(occupied->Radio() && occupied->RadioFuse());
 	btLampkaRadioMessage.Turn(radio_message_played);
 	btLampkaRadioStop.Turn(occupied->Radio() && occupied->RadioFuse() && occupied->RadioStopFlag());
-	btLampkaHamulecReczny.Turn(occupied->brakes.handBrakePosition > 0);
+	btLampkaHamulecReczny.Turn(occupied->brakes.HandBrakePosition() > 0);
 	// NBMX wrzesien 2003 - drzwi oraz sygnał odjazdu
 	if (DynamicObject->Mechanik != nullptr)
 	{
@@ -1191,7 +1191,7 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 		// represents the dedicated dynamic-brake lever (DBPN steps), not the pneumatic local brake
 		auto const negativePart{controlled->brakes.electrodynamic.splitFromPneumatic ?
 		                            (controlled->brakes.electrodynamic.controllerPosition > 0.0 ? controlled->brakes.electrodynamic.controllerPosition * controlled->brakes.electrodynamic.controllerPositions * -1 * brakerangemultiplier : 0.0) :
-		                            occupied->brakes.independentPosition > 0.0 ? occupied->brakes.independentPosition * LocalBrakePosNo * -1 * brakerangemultiplier :
+		                            occupied->brakes.IndependentPosition() > 0.0 ? occupied->brakes.IndependentPosition() * LocalBrakePosNo * -1 * brakerangemultiplier :
 		                                                           0.0};
 		ggJointCtrl.UpdateValue(negativePart < 0.0        ? static_cast<float>(negativePart) :
 		                        controlled->CoupledCtrl ? static_cast<float>(double(controlled->MainCtrlPos() + controlled->ScndCtrlPos())) :
@@ -1306,7 +1306,7 @@ void TTrain::updateBrakeControllers()
 		{
 			// else //standardowa prodedura z kranem powiązanym z klawiaturą
 			// ggBrakeCtrl.UpdateValue(double(occupied->BrakeCtrlPos));
-			ggBrakeCtrl.UpdateValue(static_cast<float>(occupied->brakes.handlePositionSmooth));
+			ggBrakeCtrl.UpdateValue(static_cast<float>(occupied->brakes.HandlePositionSmooth()));
 			ggBrakeCtrl.Update();
 		}
 	}
@@ -1320,14 +1320,14 @@ void TTrain::updateBrakeControllers()
 			// Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
 			// Firleju: dlatego kasujemy i zastepujemy funkcją w Console
 			auto const b = std::clamp(Console::AnalogCalibrateGet(1), 0.f, 1.f);
-			occupied->brakes.independentPosition = b;
+			occupied->brakes.SetIndependentPosition(b);
 			ggLocalBrake.UpdateValue(b * LocalBrakePosNo);
 		}
 		else
 #endif
 		{
 			// standardowa prodedura z kranem powiązanym z klawiaturą
-			ggLocalBrake.UpdateValue(static_cast<float>(occupied->brakes.independentPosition * LocalBrakePosNo));
+			ggLocalBrake.UpdateValue(static_cast<float>(occupied->brakes.IndependentPosition() * LocalBrakePosNo));
 		}
 		ggLocalBrake.Update();
 	}

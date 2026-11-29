@@ -201,11 +201,11 @@ void ui::vehicleparams_panel::render_contents()
 	              STR_C("Brakes:\n train: %.2f, independent: %.2f, mode: %d, delay: %s, load flag: %d\nBrake cylinder pressures:\n train: %.2f, independent: %.2f, status: 0x%.2x\nPipe pressures:\n "
 	                    "brake: %.2f (hat: %.2f), main: %.2f, control: %.2f\nTank pressures:\n auxiliary: %.2f, main: %.2f, control: %.2f"),
 	              // brakes
-	              physics.brakes.handlePositionSmooth, physics.brakes.independentPosition, physics.brakes.operatingMode, brakedelay.c_str(), physics.brakes.loadSetting,
+	              physics.brakes.HandlePositionSmooth(), physics.brakes.IndependentPosition(), physics.brakes.operatingMode, brakedelay.c_str(), physics.brakes.loadSetting,
 	              // cylinders
 	              physics.brakes.cylinderPressure, physics.brakes.independentCylinderPressure, physics.brakes.distributor->GetBrakeStatus(),
 	              // pipes
-	              physics.brakePipe.Pressure(), physics.brakes.handleCapPosition, physics.mainPipe.Pressure(), physics.brakes.controlReservoirPressure,
+	              physics.brakePipe.Pressure(), physics.brakes.HandleCapPosition(), physics.mainPipe.Pressure(), physics.brakes.controlReservoirPressure,
 	              // tanks
 	              physics.brakes.distributor->GetBRP(), physics.air.MainReservoirPressure(), physics.brakes.distributor->GetCRP());
 

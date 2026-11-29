@@ -1266,7 +1266,7 @@ bool physics::Vehicle::brakes_changed_asleep() const
 		return false;
 	constexpr double pressure_change{0.05}; // [bar]
 	return std::abs(brakes.cylinderPressure - sleep_brakes.cylinder) > pressure_change || std::abs(brakes.spring.pressure - sleep_brakes.spring) > pressure_change ||
-	       brakes.handBrakePosition != sleep_brakes.manual || std::abs(brakes.independentPosition - sleep_brakes.local) > 0.01;
+	       brakes.HandBrakePosition() != sleep_brakes.manual || std::abs(brakes.IndependentPosition() - sleep_brakes.local) > 0.01;
 }
 
 // *************************************************************************************************
@@ -1288,7 +1288,7 @@ bool physics::Vehicle::switch_physics(bool const State, wake_cause const Cause) 
 	else
 	{
 		// what the brake force of the last step came from, which it keeps while asleep (brakes_changed_asleep())
-		sleep_brakes = {brakes.cylinderPressure, brakes.spring.pressure, brakes.handBrakePosition, brakes.independentPosition};
+		sleep_brakes = {brakes.cylinderPressure, brakes.spring.pressure, brakes.HandBrakePosition(), brakes.IndependentPosition()};
 	}
 
 	return true;

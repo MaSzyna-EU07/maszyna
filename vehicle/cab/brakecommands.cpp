@@ -112,9 +112,9 @@ void TTrain::OnCommand_independentbrakedecrease(TTrain *Train, command_data cons
 		if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake
 		    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
 		    // TODO: sort AI out so it doesn't do things it doesn't have equipment for
-		    || Train->occupied->brakes.independentPosition > 0)
+		    || Train->occupied->brakes.IndependentPosition() > 0)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.independentPosition == 0.0)
+			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.IndependentPosition() == 0.0)
 			{
 				OnCommand_mastercontrollerincrease(Train, Command);
 			}
@@ -141,9 +141,9 @@ void TTrain::OnCommand_independentbrakedecreasefast(TTrain *Train, command_data 
 		if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake
 		    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
 		    // TODO: sort AI out so it doesn't do things it doesn't have equipment for
-		    || Train->occupied->brakes.independentPosition > 0)
+		    || Train->occupied->brakes.IndependentPosition() > 0)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.independentPosition == 0.0)
+			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.IndependentPosition() == 0.0)
 			{
 				OnCommand_mastercontrollerincreasefast(Train, Command);
 			}
@@ -165,7 +165,7 @@ void TTrain::OnCommand_independentbrakeset(TTrain *Train, command_data const &Co
 	if (Command.action != GLFW_RELEASE)
 	{
 
-		Train->occupied->brakes.independentPosition = std::clamp(Command.param1, 0.0, 1.0);
+		Train->occupied->brakes.SetIndependentPosition(std::clamp(Command.param1, 0.0, 1.0));
 	}
 	/*
 	    Train->controlled->LocalBrakePos = (
@@ -298,7 +298,7 @@ void TTrain::OnCommand_trainbrakeincrease(TTrain *Train, command_data const &Com
 	if (Command.action == GLFW_REPEAT && Train->occupied->brakes.config.driverValveType == TBrakeHandle::FV4a)
 		Train->occupied->BrakeLevelAdd(Global.brake_speed * Command.time_delta * Train->occupied->brakes.config.handlePositions);
 	else if (Command.action == GLFW_PRESS && Train->occupied->brakes.config.driverValveType != TBrakeHandle::FV4a)
-		Train->set_train_brake(Train->occupied->brakes.handlePositionSmooth + Global.fBrakeStep);
+		Train->set_train_brake(Train->occupied->brakes.HandlePositionSmooth() + Global.fBrakeStep);
 }
 
 void TTrain::OnCommand_trainbrakedecrease(TTrain *Train, command_data const &Command)
@@ -306,7 +306,7 @@ void TTrain::OnCommand_trainbrakedecrease(TTrain *Train, command_data const &Com
 	if (Command.action == GLFW_REPEAT && Train->occupied->brakes.config.driverValveType == TBrakeHandle::FV4a)
 		Train->occupied->BrakeLevelAdd(-Global.brake_speed * Command.time_delta * Train->occupied->brakes.config.handlePositions);
 	else if (Command.action == GLFW_PRESS && Train->occupied->brakes.config.driverValveType != TBrakeHandle::FV4a)
-		Train->set_train_brake(Train->occupied->brakes.handlePositionSmooth - Global.fBrakeStep);
+		Train->set_train_brake(Train->occupied->brakes.HandlePositionSmooth() - Global.fBrakeStep);
 	else if (Command.action == GLFW_RELEASE)
 	{
 		// release
@@ -418,7 +418,7 @@ void TTrain::OnCommand_trainbrakebasepressureincrease(TTrain *Train, command_dat
 
 		if (Train->occupied->brakes.config.driverValveType == TBrakeHandle::FV4a)
 		{
-			Train->occupied->brakes.handleCapPosition = std::clamp(Train->occupied->brakes.handleCapPosition - 0.01, -1.5, 2.0);
+			Train->occupied->brakes.SetHandleCapPosition(std::clamp(Train->occupied->brakes.HandleCapPosition() - 0.01, -1.5, 2.0));
 		}
 		else
 		{
@@ -435,7 +435,7 @@ void TTrain::OnCommand_trainbrakebasepressuredecrease(TTrain *Train, command_dat
 
 		if (Train->occupied->brakes.config.driverValveType == TBrakeHandle::FV4a)
 		{
-			Train->occupied->brakes.handleCapPosition = std::clamp(Train->occupied->brakes.handleCapPosition + 0.01, -1.5, 2.0);
+			Train->occupied->brakes.SetHandleCapPosition(std::clamp(Train->occupied->brakes.HandleCapPosition() + 0.01, -1.5, 2.0));
 		}
 		else
 		{
@@ -450,7 +450,7 @@ void TTrain::OnCommand_trainbrakebasepressurereset(TTrain *Train, command_data c
 	if (Command.action == GLFW_PRESS)
 	{
 
-		Train->occupied->brakes.handleCapPosition = 0;
+		Train->occupied->brakes.SetHandleCapPosition(0);
 	}
 }
 

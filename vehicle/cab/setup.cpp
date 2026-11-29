@@ -1676,8 +1676,8 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		}
 	}
 	// TODO: move viable dedicated gauges to the automatic array
-	std::unordered_map<std::string, int *> const autointgauges = {
-	    {"manualbrake:", &occupied->brakes.handBrakePosition},
+	std::unordered_map<std::string, int const *> const autointgauges = {
+	    {"manualbrake:", &occupied->brakes.HandBrakePosition()},
 	    {"pantselect_sw:", &occupied->pantographCircuit.presets.second[cab_to_end()]},
 	};
 	{

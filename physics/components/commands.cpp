@@ -285,7 +285,7 @@ bool physics::Vehicle::RunBrakeCommand(VehicleCommand const Command, double CVal
 		if (CValue1 < 0.001)
 			brakes.electrodynamic.emuWorking = true;
 		// fBrakeCtrlPos:=BrakeCtrlPos; //to powinnno być w jednym miejscu, aktualnie w C++!!!
-		brakes.actualPressure = brakes.config.pressureTable[brakes.handlePosition];
+		brakes.actualPressure = brakes.config.pressureTable[brakes.HandlePosition()];
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	} // youby - odluzniacz hamulcow, przyda sie
 	else if (Command == VehicleCommand::brakeReleaser)

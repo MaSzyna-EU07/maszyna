@@ -73,7 +73,7 @@ void TController::Activation()
             }
             // odcięcie na zaworze maszynisty, FVel6 po drugiej stronie nie luzuje
             occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos(bh_NP) ); // odcięcie na zaworze maszynisty
-			BrakeLevelSet( occupied->brakes.handlePosition ); //ustawienie zmiennej GBH
+			BrakeLevelSet( occupied->brakes.HandlePosition() ); //ustawienie zmiennej GBH
         }
         // przejście AI na drugą stronę EN57, ET41 itp.
         // TODO: clean this up, there's lot of redundancy with physics::Vehicle::ChangeCab() and TTrain::MoveToVehicle()
@@ -95,7 +95,7 @@ void TController::Activation()
                 // TODO: investigate and resolve if necessary
                 pVehicle->physics->SetCabOccupied(targetvehicle->physics->CabOccupied());
                 if( pVehicle->Mechanik ) { // not guaranteed, as target vehicle can be empty
-                    pVehicle->Mechanik->BrakeLevelSet( pVehicle->physics->brakes.handlePosition );
+                    pVehicle->Mechanik->BrakeLevelSet( pVehicle->physics->brakes.HandlePosition() );
                 }
                 // finish driver swap
                 pVehicle = targetvehicle;
@@ -110,7 +110,7 @@ void TController::Activation()
                 occupied->brakes.pipeLimiterPressure = occupied->brakePipe.Pressure();
                 occupied->ActFlowSpeed = 0;
             }
-            BrakeLevelSet( occupied->brakes.handlePosition );
+            BrakeLevelSet( occupied->brakes.HandlePosition() );
         }
         if( mvControlling->EngineType == TEngineType::DieselEngine && mvControlling->ShuntModeAllow ) {
             // dla 2Ls150 - przed ustawieniem kierunku - można zmienić tryb pracy
@@ -319,13 +319,13 @@ bool TController::CheckVehicles(DriverOrders user)
 		    && p->Mechanik != this && p->Mechanik->drivingFlags.primary ) { // ale chodzi o inny pojazd, niż aktualnie sprawdzający
 			// a tamten ma priorytet
 			// TODO: take into account drivers' operating modes, one or more of them might be on banking duty
-			if (drivingFlags.primary && occupied->DirAbsolute && occupied->brakes.handlePosition >= -1)
+			if (drivingFlags.primary && occupied->DirAbsolute && occupied->brakes.HandlePosition() >= -1)
 			{
 				// jeśli rządzi i ma kierunek
 				p->Mechanik->primary(false); // dezaktywuje tamtego
 				p->Mechanik->ZeroLocalBrake();
 				p->physics->BrakeLevelSet(p->physics->brakes.driverValve->GetPos(bh_NP)); // odcięcie na zaworze maszynisty
-				p->Mechanik->BrakeLevelSet(p->physics->brakes.handlePosition); // ustawienie zmiennej GBH
+				p->Mechanik->BrakeLevelSet(p->physics->brakes.HandlePosition()); // ustawienie zmiennej GBH
 			}
 			else
 			{
@@ -889,7 +889,7 @@ TController::determine_consist_state() {
             AIControllFlag ?
                 BrakeCtrlPosition > 0.0 :
                 // a human driver's handle, which BrakeCtrlPosition doesn't follow
-                occupied->brakes.handlePositionSmooth > occupied->brakes.driverValve->GetPos( bh_RP ) + 0.2 };
+                occupied->brakes.HandlePositionSmooth() > occupied->brakes.driverValve->GetPos( bh_RP ) + 0.2 };
         auto const reference {
             brake_charge::reference( occupied->brakePipe.Pressure(), std::min( occupied->brakes.driverValve->GetRP(), 5.0 ), trainbrakeapplied ) };
         // air to charge with: the engine prepared, the main reservoir above what the pipe charges to, and the driver's

@@ -450,8 +450,8 @@ void blackbox_recorder::write_cab() {
 	sample.main_controller = static_cast<std::int8_t>(controlling->MainCtrlPos());
 	sample.scnd_controller = static_cast<std::int8_t>(controlling->ScndCtrlPos());
 	sample.reverser = static_cast<std::int8_t>(controlling->DirActive);
-	sample.train_brake = static_cast<float>(occupied->brakes.handlePositionSmooth);
-	sample.local_brake = static_cast<float>(occupied->brakes.independentPosition);
+	sample.train_brake = static_cast<float>(occupied->brakes.HandlePositionSmooth());
+	sample.local_brake = static_cast<float>(occupied->brakes.IndependentPosition());
 	sample.brake_cylinder = static_cast<float>(occupied->brakes.cylinderPressure);
 	sample.brake_pipe = static_cast<float>(occupied->brakePipe.Pressure());
 	sample.motor_current = static_cast<float>(controlling->Im);
@@ -485,7 +485,7 @@ void blackbox_recorder::write_cab() {
 	sample.engine_temperature = controlling->diesel.heat.Ts;
 	sample.speed_control_kmh = controlling->SpeedCtrl ? static_cast<float>(controlling->SpeedCtrlUnit.DesiredVelocity) : 0.0f;
 	sample.engine_power = static_cast<float>(controlling->EnginePower);
-	sample.hand_brake = static_cast<std::int8_t>(std::clamp(occupied->brakes.handBrakePosition, -128, 127));
+	sample.hand_brake = static_cast<std::int8_t>(std::clamp(occupied->brakes.HandBrakePosition(), -128, 127));
 	sample.brake_mode = static_cast<std::uint8_t>(occupied->brakes.operatingMode);
 	sample.horn = static_cast<std::uint8_t>(occupied->WarningSignal());
 	sample.integrated_controller = static_cast<float>(controlling->eimic);

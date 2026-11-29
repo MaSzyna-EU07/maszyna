@@ -1185,7 +1185,7 @@ void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 		brakes.electrodynamic.on = true;
 	}
 	else if ((edBCP < 0.25 && false == localbrakeforED && false == dynbrakectrlactive && anPos < 0.01) ||
-	         (edBCP < 0.25 && ShuntModeAllow && false == dynbrakectrlactive && brakes.independentPosition < 0.01))
+	         (edBCP < 0.25 && ShuntModeAllow && false == dynbrakectrlactive && brakes.IndependentPosition() < 0.01))
 		brakes.electrodynamic.on = false;
 	else if (brakes.cylinderPressure > 0.25 && edBCP > 0.25 || localbrakeforED || anPos > 0.02 || dynbrakectrlactive)
 		brakes.electrodynamic.on = true;

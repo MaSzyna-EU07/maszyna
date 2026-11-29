@@ -171,7 +171,7 @@ void physics::ConsistBrakeBlending::UpdateShuntMode(Step &state, Vehicle &Lead)
 void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, double const dt1)
 {
     state.Fzad = state.amax * state.LBR * state.masa;
-    if ((Lead.brakes.handlePosition == Lead.brakes.driverValve->GetPos(bh_EB)
+    if ((Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB)
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001) ||
         Lead.brakes.emergencyValve.flow > 0)
         state.Fzad = state.amax * state.masa; //pętla bezpieczeństwa - pełne służbowe
@@ -243,7 +243,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
             Lead.brakes.blending.edDelayTimer = state.FrED > 0 ? -Lead.brakes.blending.edNextDelay : -Lead.brakes.blending.edFirstDelay;
         }
     }
-    if (Lead.brakes.handlePosition == Lead.brakes.driverValve->GetPos(bh_EB)
+    if (Lead.brakes.HandlePosition() == Lead.brakes.driverValve->GetPos(bh_EB)
         && Lead.inductionMotor.braking.cylinderPressureGain < 0.001)
         state.FzadED = 0; //pętla bezpieczeństwa - bez ED
     state.FzadPN = state.Fzad - state.FrED * Lead.brakes.blending.edForceFactor;
@@ -347,24 +347,24 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
             vehicle->brakes.distributor->GetFC(
                 Nmax / (vehicle->NAxles * vehicle->brakes.config.blocksPerAxle), VelC) *
             1000; // sila hamowania pn
-        vehicle->brakes.independentPositionEim = FzEP[i] / FmaxPoj;
-        if (vehicle->brakes.independentPositionEim>0.009)
+        vehicle->brakes.SetIndependentPositionEim(FzEP[i] / FmaxPoj);
+        if (vehicle->brakes.IndependentPositionEim()>0.009)
             if (vehicle->brakes.config.pressureToForce * vehicle->brakes.config.cylinders.leverRatio[0] *
                 vehicle->brakes.config.maxCylinderPressure[0] != 0)
             {
                 float x = (vehicle->brakes.config.cylinders.slackAdjusterForce / vehicle->brakes.config.cylinders.leverRatio[0] +
                     vehicle->brakes.config.cylinders.springForce) / (vehicle->brakes.config.pressureToForce *
                         vehicle->brakes.config.maxCylinderPressure[0]);
-                vehicle->brakes.independentPositionEim = x + (1 - x) * vehicle->brakes.independentPositionEim;
+                vehicle->brakes.SetIndependentPositionEim(x + (1 - x) * vehicle->brakes.IndependentPositionEim());
             }
             else
-                vehicle->brakes.independentPositionEim = vehicle->brakes.independentPositionEim;
+                vehicle->brakes.SetIndependentPositionEim(vehicle->brakes.IndependentPositionEim());
         else
-            vehicle->brakes.independentPositionEim = 0;
+            vehicle->brakes.SetIndependentPositionEim(0);
         if (vehicle->brakes.config.independentTraxx)
         {
             vehicle->eim_localbrake = state.eim_lb;
-            vehicle->brakes.independentPositionEim = std::max(vehicle->brakes.independentPositionEim, state.eim_lb);
+            vehicle->brakes.SetIndependentPositionEim(std::max(vehicle->brakes.IndependentPositionEim(), state.eim_lb));
         }
         ++i;
     }

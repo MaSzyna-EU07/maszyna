@@ -304,7 +304,7 @@ TEST_CASE("pullee: the local brake of a vehicle prepared for hauling stays relea
 			// applied with the lever, as on a vehicle left on standby, and asked for by the brake computer of a unit
 			// (what the MED of TDynamicObject writes; the lever of a Vectron does nothing without it)
 			driven->IncLocalBrakeLevel(LocalBrakePosNo);
-			driven->brakes.independentPositionEim = 1.0;
+			driven->brakes.SetIndependentPositionEim(1.0);
 			driven.run(20.0);
 			if (pullee) {
 				CHECK(driven->brakes.cylinderPressure < 0.1);
@@ -329,9 +329,9 @@ TEST_CASE("pullee: entering the mode lets go of the hand brake and the spring br
 	}
 	SUBCASE("a unit standing with its hand brake on") {
 		vehicle en57{definition::fiz("en57_v1/5bgb")};
-		REQUIRE(en57->brakes.handBrakePosition > 0);
+		REQUIRE(en57->brakes.HandBrakePosition() > 0);
 		CHECK(en57->PulleeModeSwitch(true));
-		CHECK(en57->brakes.handBrakePosition == 0);
+		CHECK(en57->brakes.HandBrakePosition() == 0);
 	}
 	SUBCASE("a locomotive ready to depart, its battery on") {
 		vehicle vectron{definition::fiz("vectron_v1/wariant_7w"), 0.1};
@@ -437,7 +437,7 @@ TEST_CASE("pullee: every real vehicle standing braked releases once prepared for
 		// hand brakes on, spring brakes switched on, cylinders half full, the pipe at 3.5
 		hauled_train train{definition::fiz(path), 0.0, true};
 		auto const &hauled{train.hauled.physics()};
-		CHECK(hauled.brakes.handBrakePosition == 0);
+		CHECK(hauled.brakes.HandBrakePosition() == 0);
 		CHECK_FALSE(hauled.brakes.spring.activate);
 		CHECK_FALSE(hauled.lowVoltage.IsBatteryOn());
 		train.run(180.0);

@@ -95,7 +95,7 @@ TController::control_tractive_and_braking_force() {
     control_braking_force();
 
 #if LOGVELOCITY
-    WriteLog("BrakePos=" + AnsiString(occupied->brakes.handlePosition) + ", MainCtrl=" +
+    WriteLog("BrakePos=" + AnsiString(occupied->brakes.HandlePosition()) + ", MainCtrl=" +
                 AnsiString(mvControlling->MainCtrlPos()));
 #endif
 }
@@ -253,7 +253,7 @@ void TController::control_uphill_start() {
             return;
         }
         if( ( occupied->brakes.config.localKind != TLocalBrake::ManualBrake )
-         && ( occupied->brakes.independentPosition > 0.0 ) ) {
+         && ( occupied->brakes.IndependentPosition() > 0.0 ) ) {
             cue_action( driver_hint::independentbrakerelease );
         }
         if( uphill_start::power_holds( now, ElapsedTime - uphillStart.startTime ) ) {
@@ -522,7 +522,7 @@ void TController::control_braking_force() {
               || ( false == brake_charge::release_waits(
                       IsConsistCharged,
                       occupied->Vel < EU07_AI_NOMOVEMENT,
-                      occupied->brakes.handlePositionSmooth > occupied->brakes.driverValve->GetPos( bh_RP ) + 0.2 ) ) ) ) { // the human driver's handle
+                      occupied->brakes.HandlePositionSmooth() > occupied->brakes.driverValve->GetPos( bh_RP ) + 0.2 ) ) ) ) { // the human driver's handle
             // jak hamuje, to nie tykaj kranu za często
             // yB: luzuje hamulec dopiero przy różnicy opóźnień rzędu 0.2
 			// przy odłączaniu nie zwalniamy tu hamulca
@@ -534,7 +534,7 @@ void TController::control_braking_force() {
         // uphill, the locomotive brake acts at once while the train brake of a long train takes many seconds to apply:
         // put it on as the train comes to a stand, and at once if the train has started to roll back
         if( ( occupied->brakes.config.localKind != TLocalBrake::ManualBrake )
-         && ( occupied->brakes.independentPosition < 1.0 )
+         && ( occupied->brakes.IndependentPosition() < 1.0 )
          && ( ( uphill_stop_hold() && ( std::abs( velocity ) < 3.0 )
              // a train that has slowed down short of where it is to stop and is to pull up further does not get it
              && ( VelDesired <= std::abs( velocity ) + 0.5 )
@@ -544,7 +544,7 @@ void TController::control_braking_force() {
         }
         // stop-gap measure to ensure cars actually brake to stop even when above calculactions go awry
         // instead of releasing the brakes and creeping into obstacle at 1-2 km/h
-        if( is_car() && VelDesired == 0.0 && velocity > VelDesired && ActualProximityDist <= fMinProximityDist && occupied->brakes.independentPosition < 0.01 ) {
+        if( is_car() && VelDesired == 0.0 && velocity > VelDesired && ActualProximityDist <= fMinProximityDist && occupied->brakes.IndependentPosition() < 0.01 ) {
 			cue_action(driver_hint::brakingforceincrease);
 		}
     }
@@ -569,7 +569,7 @@ void TController::apply_independent_brake_only() {
 
     if( occupied->brakes.config.localKind != TLocalBrake::ManualBrake ) {
         if( false == occupied->ShuntMode // no need for independent brake if autobrake is active
-         && is_equal(occupied->brakes.handlePositionSmooth, occupied->brakes.driverValve->GetPos(bh_RP), 0.2) ) {
+         && is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_RP), 0.2) ) {
             cue_action( driver_hint::independentbrakeapply );
         }
         else {

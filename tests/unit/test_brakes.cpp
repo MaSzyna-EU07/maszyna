@@ -197,7 +197,7 @@ TEST_CASE("brakes: a wagon held by its hand brake on a gradient wakes and rolls 
 	slope.gradient = 0.01;
 	vehicle wagon{definition::load("wagon")};
 	// made standing, it has the hand brake on (SetBraked())
-	REQUIRE(wagon->brakes.handBrakePosition == ManualBrakePosNo);
+	REQUIRE(wagon->brakes.HandBrakePosition() == ManualBrakePosNo);
 	wagon.hold_brake_pipe(5.0);
 	wagon.run(90.0, slope);
 	REQUIRE(wagon->brakes.cylinderPressure < 0.1);

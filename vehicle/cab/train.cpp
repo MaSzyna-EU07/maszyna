@@ -214,15 +214,15 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("scndctrl_pos", controlled->ScndCtrlPos());
 	dict->insert("dynamicbrake_pos", controlled->brakes.electrodynamic.controllerPosition);
 	dict->insert("scnd_ctrl_actual_pos", controlled->ScndCtrlActualPos);
-	dict->insert("brakectrl_pos", controlled->brakes.handlePositionSmooth);
-	dict->insert("localbrake_pos", controlled->brakes.independentPosition);
+	dict->insert("brakectrl_pos", controlled->brakes.HandlePositionSmooth());
+	dict->insert("localbrake_pos", controlled->brakes.IndependentPosition());
 	dict->insert("new_speed", occupied->NewSpeed);
 	dict->insert("speedctrl", occupied->SpeedCtrlValue);
 	dict->insert("speedctrlpower", occupied->SpeedCtrlUnit.DesiredPower);
 	dict->insert("speedctrlactive", occupied->SpeedCtrlUnit.IsActive);
 	dict->insert("speedctrlstandby", occupied->SpeedCtrlUnit.Standby);
 	// brakes
-	dict->insert("manual_brake", occupied->brakes.handBrakePosition > 0);
+	dict->insert("manual_brake", occupied->brakes.HandBrakePosition() > 0);
 	bool const bEP = controlled->brakes.independentValve->GetCP() > 0.2 || fEIMParams[0][5] > 0.01;
 	dict->insert("dir_brake", bEP);
 	bool bPN{false};
@@ -463,16 +463,16 @@ void TTrain::set_master_controller(double const Position)
 void TTrain::set_train_brake(double const Position)
 {
 
-	auto const originalbrakeposition{static_cast<int>(100.0 * occupied->brakes.handlePositionSmooth)};
+	auto const originalbrakeposition{static_cast<int>(100.0 * occupied->brakes.HandlePositionSmooth())};
 	occupied->BrakeLevelSet(Position);
 
-	if (static_cast<int>(100.0 * occupied->brakes.handlePositionSmooth) == originalbrakeposition)
+	if (static_cast<int>(100.0 * occupied->brakes.HandlePositionSmooth()) == originalbrakeposition)
 	{
 		return;
 	}
 
 	// sound feedback if the lever movement activates one of the switches
-	if (true == is_eztoer() && false == ((originalbrakeposition / 100 == 0 || originalbrakeposition / 100 >= 5) && (occupied->brakes.handlePosition == 0 || occupied->brakes.handlePosition >= 5)) && dsbPneumaticSwitch)
+	if (true == is_eztoer() && false == ((originalbrakeposition / 100 == 0 || originalbrakeposition / 100 >= 5) && (occupied->brakes.HandlePosition() == 0 || occupied->brakes.HandlePosition() >= 5)) && dsbPneumaticSwitch)
 	{
 		dsbPneumaticSwitch->play();
 	}
@@ -482,7 +482,7 @@ void TTrain::zero_charging_train_brake()
 {
 	using enum TBrakeHandle;
 
-	if (occupied->brakes.handlePosition == -1 && DynamicObject->Controller != AIdriver && Global.iFeedbackMode < 3 &&
+	if (occupied->brakes.HandlePosition() == -1 && DynamicObject->Controller != AIdriver && Global.iFeedbackMode < 3 &&
 	    (occupied->brakes.config.driverValveType == FVel6 || occupied->brakes.config.driverValveType == MHZ_EN57 || occupied->brakes.config.driverValveType == MHZ_K8P))
 	{
 		// Odskakiwanie hamulce EP

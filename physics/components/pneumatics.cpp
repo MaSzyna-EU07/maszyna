@@ -35,24 +35,24 @@ http://mozilla.org/MPL/2.0/.
 void physics::Vehicle::BrakeLevelSet(double b)
 { // ustawienie pozycji hamulca na wartość (b) w zakresie od -2 do BrakeCtrlPosNo
 	// jedyny dopuszczalny sposób przestawienia hamulca zasadniczego
-	if (brakes.handlePositionSmooth == b)
+	if (brakes.HandlePositionSmooth() == b)
 		return; // nie przeliczać, jak nie ma zmiany
-	brakes.handlePositionSmooth = b;
-	if (brakes.handlePositionSmooth < brakes.driverValve->GetPos(bh_MIN))
-		brakes.handlePositionSmooth = brakes.driverValve->GetPos(bh_MIN); // odcięcie
-	else if (brakes.handlePositionSmooth > brakes.driverValve->GetPos(bh_MAX))
-		brakes.handlePositionSmooth = brakes.driverValve->GetPos(bh_MAX);
+	brakes.SetHandlePositionSmooth(b);
+	if (brakes.HandlePositionSmooth() < brakes.driverValve->GetPos(bh_MIN))
+		brakes.SetHandlePositionSmooth(brakes.driverValve->GetPos(bh_MIN)); // odcięcie
+	else if (brakes.HandlePositionSmooth() > brakes.driverValve->GetPos(bh_MAX))
+		brakes.SetHandlePositionSmooth(brakes.driverValve->GetPos(bh_MAX));
 	// TODO: verify whether BrakeCtrlPosR and fBrakeCtrlPos can be rolled into single variable
-	brakes.handlePositionReal = brakes.handlePositionSmooth;
-	auto x = static_cast<int>(std::floor(brakes.handlePositionSmooth)); // jeśli odwołujemy się do BrakeCtrlPos w pośrednich, to musi być
+	brakes.SetHandlePositionReal(brakes.HandlePositionSmooth());
+	auto x = static_cast<int>(std::floor(brakes.HandlePositionSmooth())); // jeśli odwołujemy się do BrakeCtrlPos w pośrednich, to musi być
 	// obcięte a nie zaokrągone
-	while (x > brakes.handlePosition && brakes.handlePosition < brakes.config.handlePositions) // jeśli zwiększyło się o 1
+	while (x > brakes.HandlePosition() && brakes.HandlePosition() < brakes.config.handlePositions) // jeśli zwiększyło się o 1
 		if (!IncBrakeLevelOld()) // physics::Vehicle::
 			break; // wyjście awaryjne
-	while (x < brakes.handlePosition && brakes.handlePosition >= -1) // jeśli zmniejszyło się o 1
+	while (x < brakes.HandlePosition() && brakes.HandlePosition() >= -1) // jeśli zmniejszyło się o 1
 		if (!DecBrakeLevelOld()) // physics::Vehicle::
 			break;
-	brakes.actualPressure = brakes.config.pressureTable[brakes.handlePosition]; // skopiowanie pozycji
+	brakes.actualPressure = brakes.config.pressureTable[brakes.HandlePosition()]; // skopiowanie pozycji
 	/*
 	//youBy: obawiam sie, ze tutaj to nie dziala :P
 	//Ra 2014-03: było tak zrobione, że działało - po każdej zmianie pozycji była wywoływana ta
@@ -76,8 +76,8 @@ void physics::Vehicle::BrakeLevelSet(double b)
 bool physics::Vehicle::BrakeLevelAdd(double b)
 { // dodanie wartości (b) do pozycji hamulca (w tym ujemnej)
 	// zwraca false, gdy po dodaniu było by poza zakresem
-	BrakeLevelSet(brakes.handlePositionSmooth + b);
-	return b > 0.0 ? brakes.handlePositionSmooth < brakes.config.handlePositions : brakes.handlePosition > -1.0; // true, jeśli można kontynuować
+	BrakeLevelSet(brakes.HandlePositionSmooth() + b);
+	return b > 0.0 ? brakes.HandlePositionSmooth() < brakes.config.handlePositions : brakes.HandlePosition() > -1.0; // true, jeśli można kontynuować
 };
 
 bool physics::Vehicle::IncBrakeLevel()
@@ -138,13 +138,13 @@ double physics::Vehicle::LocalBrakeRatio(void) const
 	double LBR;
 	if (brakes.config.driverValveType == TBrakeHandle::MHZ_EN57)
 		if (brakes.operatingMode >= bom_EP)
-			LBR = brakes.driverValve->GetEP(brakes.handlePositionReal);
+			LBR = brakes.driverValve->GetEP(brakes.HandlePositionReal());
 		else
 			LBR = 0;
 	else
 	{
 		if (LocalBrakePosNo > 0)
-			LBR = brakes.independentPosition;
+			LBR = brakes.IndependentPosition();
 		else
 			LBR = 0;
 	}
@@ -162,7 +162,7 @@ double physics::Vehicle::ManualBrakeRatio(void) const
 	double MBR;
 
 	if (ManualBrakePosNo > 0)
-		MBR = (double)brakes.handBrakePosition / ManualBrakePosNo;
+		MBR = (double)brakes.HandBrakePosition() / ManualBrakePosNo;
 	else
 		MBR = 0;
 	return MBR;
@@ -354,12 +354,12 @@ bool physics::Vehicle::IncBrakeLevelOld(void)
 
 	if (brakes.config.handlePositions > 0)
 	{
-		if (brakes.handlePosition < brakes.config.handlePositions)
+		if (brakes.HandlePosition() < brakes.config.handlePositions)
 		{
-			++brakes.handlePosition;
+			brakes.SetHandlePosition(brakes.HandlePosition() + 1);
 			// youBy: EP po nowemu
 			IBLO = true;
-			if (brakes.actualPressure.PipePressureVal < 0 && brakes.config.pressureTable[brakes.handlePosition - 1].PipePressureVal > 0)
+			if (brakes.actualPressure.PipePressureVal < 0 && brakes.config.pressureTable[brakes.HandlePosition() - 1].PipePressureVal > 0)
 				brakes.pipeLimiterPressure = brakePipe.Pressure();
 		}
 		else
@@ -381,9 +381,9 @@ bool physics::Vehicle::DecBrakeLevelOld(void)
 
 	if (brakes.config.handlePositions > 0)
 	{
-		if (brakes.handlePosition > (brakes.config.driverValveType == TBrakeHandle::FV4a ? -2 : -1))
+		if (brakes.HandlePosition() > (brakes.config.driverValveType == TBrakeHandle::FV4a ? -2 : -1))
 		{
-			--brakes.handlePosition;
+			brakes.SetHandlePosition(brakes.HandlePosition() - 1);
 			// youBy: EP po nowemu
 			DBLO = true;
 			//            if ((BrakePressureTable[BrakeCtrlPos].PipePressureVal<0.0) &&
@@ -404,9 +404,9 @@ bool physics::Vehicle::DecBrakeLevelOld(void)
 bool physics::Vehicle::IncLocalBrakeLevel(float const CtrlSpeed)
 {
 	bool IBL;
-	if (brakes.independentPosition < 1.0 /*and (BrakeCtrlPos<1)*/)
+	if (brakes.IndependentPosition() < 1.0 /*and (BrakeCtrlPos<1)*/)
 	{
-		brakes.independentPosition = std::min(1.0, brakes.independentPosition + CtrlSpeed / LocalBrakePosNo);
+		brakes.SetIndependentPosition(std::min(1.0, brakes.IndependentPosition() + CtrlSpeed / LocalBrakePosNo));
 		wake_for_brake();
 		IBL = true;
 	}
@@ -423,9 +423,9 @@ bool physics::Vehicle::IncLocalBrakeLevel(float const CtrlSpeed)
 bool physics::Vehicle::DecLocalBrakeLevel(float const CtrlSpeed)
 {
 	bool DBL;
-	if (brakes.independentPosition > 0)
+	if (brakes.IndependentPosition() > 0)
 	{
-		brakes.independentPosition = std::max(0.0, brakes.independentPosition - CtrlSpeed / LocalBrakePosNo);
+		brakes.SetIndependentPosition(std::max(0.0, brakes.IndependentPosition() - CtrlSpeed / LocalBrakePosNo));
 		wake_for_brake();
 		DBL = true;
 	}
@@ -442,11 +442,11 @@ bool physics::Vehicle::DecLocalBrakeLevel(float const CtrlSpeed)
 bool physics::Vehicle::IncManualBrakeLevel(int CtrlSpeed)
 {
 	bool IMBL;
-	if (brakes.handBrakePosition < ManualBrakePosNo) /*and (BrakeCtrlPos<1)*/
+	if (brakes.HandBrakePosition() < ManualBrakePosNo) /*and (BrakeCtrlPos<1)*/
 	{
-		while (brakes.handBrakePosition < ManualBrakePosNo && CtrlSpeed > 0)
+		while (brakes.HandBrakePosition() < ManualBrakePosNo && CtrlSpeed > 0)
 		{
-			brakes.handBrakePosition++;
+			brakes.SetHandBrakePosition(brakes.HandBrakePosition() + 1);
 			CtrlSpeed--;
 		}
 		wake_for_brake();
@@ -465,11 +465,11 @@ bool physics::Vehicle::IncManualBrakeLevel(int CtrlSpeed)
 bool physics::Vehicle::DecManualBrakeLevel(int CtrlSpeed)
 {
 	bool DMBL;
-	if (brakes.handBrakePosition > 0)
+	if (brakes.HandBrakePosition() > 0)
 	{
-		while (CtrlSpeed > 0 && brakes.handBrakePosition > 0)
+		while (CtrlSpeed > 0 && brakes.HandBrakePosition() > 0)
 		{
-			brakes.handBrakePosition--;
+			brakes.SetHandBrakePosition(brakes.HandBrakePosition() - 1);
 			CtrlSpeed--;
 		}
 		wake_for_brake();
@@ -887,7 +887,7 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 	// the local brake of a vehicle prepared for hauling (PulleeMode) is held released, whatever asks for it
 	if (EngineType != TEngineType::ElectricInductionMotor)
 	{
-		double lbpa = brakes.config.independentTraxx ? eim_localbrake : brakes.independentPosition;
+		double lbpa = brakes.config.independentTraxx ? eim_localbrake : brakes.IndependentPosition();
 		if (EIMCtrlType > 0 && UniCtrlIntegratedLocalBrakeCtrl)
 		{
 			lbpa = std::max(0.0, -eimic_real);
@@ -896,7 +896,7 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 		{
 			lbpa = std::max(lbpa, brakes.holding.deceleration);
 		}
-		brakes.independentValveFlow = brakes.independentValve->GetPF(PulleeMode ? 0.0 : std::max(lbpa, brakes.independentPositionEim), brakes.distributor->GetBCP(), mainPipe.Pressure(), dt, 0);
+		brakes.independentValveFlow = brakes.independentValve->GetPF(PulleeMode ? 0.0 : std::max(lbpa, brakes.IndependentPositionEim()), brakes.distributor->GetBCP(), mainPipe.Pressure(), dt, 0);
 	}
 	else
 	{
@@ -911,13 +911,13 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 		}
 		else if (brakes.electrodynamic.splitFromPneumatic) // When LocHandleTimeTraxx and SplitEDPneumaticBrake are both active, lbpa is taken from LocHandleTimeTraxx, which is the desired behavior.
 		{
-			lbpa = brakes.independentPosition;
+			lbpa = brakes.IndependentPosition();
 		}
 		else
 		{
 			lbpa = 0.0;
 		}
-		brakes.independentValveFlow = brakes.independentValve->GetPF(PulleeMode ? 0.0 : std::max(lbpa, brakes.independentPositionEim), brakes.distributor->GetBCP(), mainPipe.Pressure(), dt, 0);
+		brakes.independentValveFlow = brakes.independentValve->GetPF(PulleeMode ? 0.0 : std::max(lbpa, brakes.IndependentPositionEim()), brakes.distributor->GetBCP(), mainPipe.Pressure(), dt, 0);
 	}
 }
 
@@ -925,7 +925,7 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 void physics::Vehicle::UpdateMainValve(double dt)
 {
 	auto const temp{MainValveSupply()};
-	brakes.driverValve->SetReductor(brakes.handleCapPosition);
+	brakes.driverValve->SetReductor(brakes.HandleCapPosition());
 
 	if (PulleeMode)
 	{
@@ -935,7 +935,7 @@ void physics::Vehicle::UpdateMainValve(double dt)
 	else if ((brakes.config.availableOperatingModes & bom_PS) == 0 || (cabOccupied != 0 && brakes.operatingMode != bom_PS))
 	{
 
-		if (brakes.operatingMode < bom_EP || brakes.driverValve->GetPos(bh_EB) - 0.5 < brakes.handlePositionReal || (brakes.config.driverValveType != TBrakeHandle::MHZ_EN57 && brakes.config.driverValveType != TBrakeHandle::MHZ_K8P))
+		if (brakes.operatingMode < bom_EP || brakes.driverValve->GetPos(bh_EB) - 0.5 < brakes.HandlePositionReal() || (brakes.config.driverValveType != TBrakeHandle::MHZ_EN57 && brakes.config.driverValveType != TBrakeHandle::MHZ_K8P))
 		{
 			brakes.driverValveFlow = brakes.driverValve->GetPF(MainValveHandlePosition(), brakePipe.Pressure(), temp, dt, brakes.equivalentPipePressure);
 		}
@@ -944,9 +944,9 @@ void physics::Vehicle::UpdateMainValve(double dt)
 			brakes.driverValveFlow = brakes.driverValve->GetPF(0, brakePipe.Pressure(), temp, dt, brakes.equivalentPipePressure);
 		}
 	}
-	else if (brakes.handlePosition == brakes.driverValve->GetPos(bh_EB))
+	else if (brakes.HandlePosition() == brakes.driverValve->GetPos(bh_EB))
 	{
-		brakes.driverValveFlow = brakes.driverValve->GetPF(brakes.handlePositionReal, brakePipe.Pressure(), temp, dt, brakes.equivalentPipePressure);
+		brakes.driverValveFlow = brakes.driverValve->GetPF(brakes.HandlePositionReal(), brakePipe.Pressure(), temp, dt, brakes.equivalentPipePressure);
 	}
 
 	if (brakes.driverValveFlow < 0) // && (PipePressureVal > 0.01)           //50
@@ -965,7 +965,7 @@ void physics::Vehicle::UpdateMainValve(double dt)
 double physics::Vehicle::MainValveSupply()
 {
 	brakes.pipeLock.locked = brakePipe.Pressure() < (brakes.pipeLock.locked ? brakes.pipeLock.offPressure : brakes.pipeLock.onPressure);
-	bool lock_new = (brakes.pipeLock.locked && !brakes.pipeLock.unlockPressed && brakes.handlePositionReal > brakes.pipeLock.unlockHandlePosition) || (brakes.config.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
+	bool lock_new = (brakes.pipeLock.locked && !brakes.pipeLock.unlockPressed && brakes.HandlePositionReal() > brakes.pipeLock.unlockHandlePosition) || (brakes.config.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
 	bool lock_old = brakes.config.driverValveType == TBrakeHandle::FV4a // old complex condition based on assumptions
 	                && brakePipe.Pressure() < 2.75 && (brakes.distributor->GetStatus() & b_rls) == 0 && brakes.config.subsystem == TBrakeSubSystem::ss_LSt && TrainType != train_type::emu && !brakes.pipeLock.unlockPressed;
 
@@ -979,8 +979,8 @@ double physics::Vehicle::MainValveSupply()
 // the position the driver's handle works at: its own, or the one the speed control's brake intervention sets
 double physics::Vehicle::MainValveHandlePosition() const
 {
-	double pos = brakes.handlePositionReal;
-	if (SpeedCtrlUnit.IsActive && SpeedCtrlUnit.BrakeIntervention && !SpeedCtrlUnit.Standby && brakes.handlePosition != brakes.driverValve->GetPos(bh_EB))
+	double pos = brakes.HandlePositionReal();
+	if (SpeedCtrlUnit.IsActive && SpeedCtrlUnit.BrakeIntervention && !SpeedCtrlUnit.Standby && brakes.HandlePosition() != brakes.driverValve->GetPos(bh_EB))
 	{
 		pos = brakes.driverValve->GetPos(bh_NP);
 		if (SpeedCtrlUnit.BrakeInterventionBraking)
@@ -1002,7 +1002,7 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 	// vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
 	// a vehicle prepared for hauling (PulleeMode) vents it for nothing of its own, only for the alarm chain,
 	// which a train parting sets too
-	auto const ownemergency{radioStopFlag || (EIMCtrlEmergency && brakes.independentPosition >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() ||
+	auto const ownemergency{radioStopFlag || (EIMCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() ||
 	                        (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
 	                        (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
 	if (brakes.alarmChain || (ownemergency && false == PulleeMode))

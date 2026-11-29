@@ -200,7 +200,7 @@ TEST_CASE("crew: a locomotive under power left by its driver stops and stays bra
 
 	CHECK(eu07.MainCtrlPos() == eu07.MainCtrlNoPowerPos());
 	CHECK(eu07.ScndCtrlPos() == 0);
-	CHECK(eu07.brakes.handlePosition == static_cast<int>(eu07.brakes.driverValve->GetPos(bh_EB)));
+	CHECK(eu07.brakes.HandlePosition() == static_cast<int>(eu07.brakes.driverValve->GetPos(bh_EB)));
 	CHECK(eu07.CabActive == 0);
 	CHECK(eu07.CabOccupied() == 0);
 	CHECK_FALSE(eu07.CabMaster);
@@ -293,7 +293,7 @@ TEST_CASE("crew: the power an integrated handle asked for goes when the driver l
 	CHECK(impuls->MainCtrlPos() == impuls->MainCtrlNoPowerPos());
 	CHECK(impuls->eimic == 0.0);
 	CHECK(impuls->eimic_real == 0.0);
-	CHECK(impuls->brakes.handlePosition == static_cast<int>(impuls->brakes.driverValve->GetPos(bh_EB)));
+	CHECK(impuls->brakes.HandlePosition() == static_cast<int>(impuls->brakes.driverValve->GetPos(bh_EB)));
 	CHECK(impuls->CabOccupied() == 0);
 }
 
@@ -301,12 +301,12 @@ TEST_CASE("crew: a road vehicle left by its driver gets the brake the driver sto
 	test::reseed_random();
 	vehicle bus{definition::fiz("road/man/nl293"), 40.0, "bus", 1};
 	REQUIRE(bus->brakes.config.kind == TBrakeSystem::Individual);
-	REQUIRE(bus->brakes.independentPosition == 0.0);
+	REQUIRE(bus->brakes.IndependentPosition() == 0.0);
 	bus->CabActivisation();
 
 	crew::secure(bus.physics(), bus.physics());
 
-	CHECK(bus->brakes.independentPosition == 1.0);
+	CHECK(bus->brakes.IndependentPosition() == 1.0);
 	CHECK(bus->MainCtrlPos() == bus->MainCtrlNoPowerPos());
 	bus.run(60.0, track{0.6, 0.0, 0.0, 2});
 	CHECK(std::abs(bus.speed()) <= 0.01);

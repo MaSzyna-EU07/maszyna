@@ -79,8 +79,8 @@ TEST_CASE("consist braking: standing at full braking, every car brakes with its 
 	unit.step(2.0);
 	for (auto const *car : unit.cars) {
 		CAPTURE(car->Name);
-		CHECK(car->brakes.independentPositionEim > 0.0);
-		CHECK(car->brakes.independentPositionEim <= 1.0);
+		CHECK(car->brakes.IndependentPositionEim() > 0.0);
+		CHECK(car->brakes.IndependentPositionEim() <= 1.0);
 		// the shunting mode (the holding brake) of the head car goes to all of them
 		CHECK(car->ShuntMode == unit.cab().ShuntMode);
 	}
@@ -103,6 +103,6 @@ TEST_CASE("consist braking: with the controller at neutral and the train release
 	CHECK(unit.blending.Figures()[demand] == doctest::Approx(0.0));
 	for (auto const *car : unit.cars) {
 		CAPTURE(car->Name);
-		CHECK(car->brakes.independentPositionEim == doctest::Approx(0.0));
+		CHECK(car->brakes.IndependentPositionEim() == doctest::Approx(0.0));
 	}
 }

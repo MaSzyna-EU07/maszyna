@@ -150,7 +150,7 @@ TEST_CASE("cab: the spring brake shut off and released by hand, the ep brake's f
 	scenario.act("handle stepped");
 	railbus.BrakeLevelSet(railbus.brakes.driverValve->GetPos(bh_RP));
 	CHECK(railbus.BrakeLevelAdd(1.0));
-	CHECK(railbus.brakes.handlePosition == static_cast<int>(railbus.brakes.driverValve->GetPos(bh_RP)) + 1);
+	CHECK(railbus.brakes.HandlePosition() == static_cast<int>(railbus.brakes.driverValve->GetPos(bh_RP)) + 1);
 	CHECK(railbus.BrakeLevelAdd(-1.0));
 	CHECK_FALSE(railbus.BrakeLevelAdd(-10.0));
 	CHECK_FALSE(railbus.BrakeLevelAdd(100.0));

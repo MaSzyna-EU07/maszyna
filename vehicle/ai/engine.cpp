@@ -181,7 +181,7 @@ bool TController::PrepareEngine()
                     { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_RP ) ), gbh_RP },
                     { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_NP ) ), gbh_NP },
                     { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_FS ) ), gbh_FS } };
-                auto const lookup{ brakepositions.find( static_cast<int>( occupied->brakes.handlePositionSmooth ) ) };
+                auto const lookup{ brakepositions.find( static_cast<int>( occupied->brakes.HandlePositionSmooth() ) ) };
                 if( lookup != brakepositions.end() ) {
                     BrakeLevelSet( lookup->second ); // GBH
                 }
@@ -191,7 +191,7 @@ bool TController::PrepareEngine()
                 // standing: the locomotive brake first, then the pipe is filled
                 secure_standing_train();
             }
-            else if( ( occupied->brakes.handlePositionSmooth != occupied->brakes.driverValve->GetPos( bh_RP ) )
+            else if( ( occupied->brakes.HandlePositionSmooth() != occupied->brakes.driverValve->GetPos( bh_RP ) )
                   && ( ( false == occupied->brakes.driverValve->Time )
                     || ( occupied->brakes.driverValve->GetCP() < occupied->brakes.config.pipeHighPressure - 0.05 ) ) ) {
                 cue_action( driver_hint::trainbrakerelease );

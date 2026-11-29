@@ -260,7 +260,7 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 	if (physics->brakes.config.kind == TBrakeSystem::ElectroPneumatic && physics->brakes.independentValve) {
 		auto const epbrakepressureratio{ std::min( std::max( 0.0, physics->brakes.independentValve->GetCP() ) / std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ),
 												   m_epbrakepressurechangedectimer > -1.0f ?
-													   std::max( physics->brakes.independentPositionEim, physics->brakes.distributor->GetEDBCP() / physics->brakes.config.maxCylinderPressure[3]) :
+													   std::max( physics->brakes.IndependentPositionEim(), physics->brakes.distributor->GetEDBCP() / physics->brakes.config.maxCylinderPressure[3]) :
 														1.0 ) };
 		if ( m_lastepbrakepressure != -1.f ) {
 			// HACK: potentially reset playback of opening bookend sounds
@@ -296,7 +296,7 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 		}
 		if ( m_epbrakepressurechangeinctimer == 0 || m_epbrakepressurechangedectimer == 0 )
 		m_lastepbrakepressure = std::min( physics->brakes.independentValve->GetCP(),
-										  physics->brakes.independentPositionEim * std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) );
+										  physics->brakes.IndependentPositionEim() * std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) );
 	}
 }
 

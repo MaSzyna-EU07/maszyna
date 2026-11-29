@@ -128,10 +128,10 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	}
 
 	ActFlowSpeed = 0.0;
-	brakes.handlePositionReal = brakes.handlePosition;
+	brakes.SetHandlePositionReal(brakes.HandlePosition());
 
 	if (brakes.config.independentValveType == TBrakeHandle::Knorr)
-		brakes.independentPosition = 0.5;
+		brakes.SetIndependentPosition(0.5);
 
 	brakePipe.reservoir->CreatePress(brakePipe.Pressure());
 	mainPipe.reservoir->CreatePress(mainPipe.Pressure());
@@ -424,11 +424,11 @@ void physics::Vehicle::SetReadyToDepart()
 	mainPipe.SetPressure(InitialScndPipePress(5.0));
 	brakePipe.SetPressure(brakes.controlReservoirPressure);
 	brakes.cylinderPressure = 0.0;
-	brakes.independentPosition = 0.0;
+	brakes.SetIndependentPosition(0.0);
 	if (CabActive == 0)
-		brakes.handlePosition = static_cast<int>(brakes.driverValve->GetPos(bh_NP));
+		brakes.SetHandlePosition(static_cast<int>(brakes.driverValve->GetPos(bh_NP)));
 	else
-		brakes.handlePosition = static_cast<int>(brakes.driverValve->GetPos(bh_RP));
+		brakes.SetHandlePosition(static_cast<int>(brakes.driverValve->GetPos(bh_RP)));
 	/*
 	        // NOTE: disabled and left up to the driver, if there's any
 	        MainSwitch( false );
@@ -456,8 +456,8 @@ void physics::Vehicle::SetBraked()
 	brakePipe.SetPressure(brakes.config.pipeLowPressure);
 	brakes.pipeCylinderPressure = brakes.config.maxCylinderPressure[3] * 0.5;
 	brakes.cylinderPressure = brakes.config.maxCylinderPressure[3] * 0.5;
-	brakes.independentPosition = 0.0;
-	brakes.handlePosition = static_cast<int>(brakes.driverValve->GetPos(bh_NP));
+	brakes.SetIndependentPosition(0.0);
+	brakes.SetHandlePosition(static_cast<int>(brakes.driverValve->GetPos(bh_NP)));
 	brakes.pipeLimiterPressure = brakes.config.pipeLowPressure;
 	if (brakes.config.localKind == TLocalBrake::ManualBrake || brakes.config.hasHandBrake == true)
 	{

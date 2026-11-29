@@ -223,13 +223,20 @@ struct Braking
 	double pipeFlow = 0.0; // of the brake pipe,
 	double driverValveFlow = 0.0; // through the driver's valve,
 	double independentValveFlow = 0.0; // through the valve of the independent brake
-	int handlePosition = -2; // the position of the driver's valve
-	double handlePositionReal = 0.0; // the same, continuous, of the FV4a
-	double handleCapPosition = 0.0; // the cap of the FV4a
-	double handlePositionSmooth = -2.0; // the continuous position of the driver's valve
-	double independentPosition = 0.0; // the position of the independent brake
-	double independentPositionEim = 0.0; // the position of the EP independent brake of the asynchronous EMUs
-	int handBrakePosition = 0;
+	int const &HandlePosition() const { return handlePosition; } // the position of the driver's valve
+	void SetHandlePosition(int const Value) { handlePosition = Value; }
+	double const &HandlePositionReal() const { return handlePositionReal; } // the same, continuous, of the FV4a
+	void SetHandlePositionReal(double const Value) { handlePositionReal = Value; }
+	double const &HandleCapPosition() const { return handleCapPosition; } // the cap of the FV4a
+	void SetHandleCapPosition(double const Value) { handleCapPosition = Value; }
+	double const &HandlePositionSmooth() const { return handlePositionSmooth; } // the continuous position of the driver's valve
+	void SetHandlePositionSmooth(double const Value) { handlePositionSmooth = Value; }
+	double const &IndependentPosition() const { return independentPosition; } // the position of the independent brake
+	void SetIndependentPosition(double const Value) { independentPosition = Value; }
+	double const &IndependentPositionEim() const { return independentPositionEim; } // the position of the EP independent brake of the asynchronous EMUs
+	void SetIndependentPositionEim(double const Value) { independentPositionEim = Value; }
+	int const &HandBrakePosition() const { return handBrakePosition; }
+	void SetHandBrakePosition(int const Value) { handBrakePosition = Value; }
 	int status = 0; // the bits b_* (b_off 0, b_on, b_dmg, b_rls, b_asb, b_ep ...)
 	bool alarmChain = false; // the manual emergency brake
 	int delaySetting = 0; // the delay set (bdelay_*)
@@ -245,6 +252,16 @@ struct Braking
 	EmuDynamicBrake emuDynamic;
 	HoldingBrake holding;
 	SpringBrake spring;
+
+  private:
+	// the positions of the handles: the driver, the cab and the AI move them through the operations above
+	int handlePosition = -2;
+	double handlePositionReal = 0.0;
+	double handleCapPosition = 0.0;
+	double handlePositionSmooth = -2.0;
+	double independentPosition = 0.0;
+	double independentPositionEim = 0.0;
+	int handBrakePosition = 0;
 };
 
 } // namespace physics

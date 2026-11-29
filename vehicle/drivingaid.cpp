@@ -70,8 +70,8 @@ input from_vehicles(physics::Vehicle const &Vehicle, physics::Vehicle const &Con
 	result.dynamicbrakeposno = Controlling.brakes.electrodynamic.controllerPositions;
 	result.mainctrlpos = Controlling.MainCtrlPos();
 	result.scndctrlpos = Controlling.ScndCtrlPos();
-	result.brakectrlpos = Vehicle.brakes.handlePositionSmooth;
-	result.localbrakepos = Vehicle.brakes.independentPosition;
+	result.brakectrlpos = Vehicle.brakes.HandlePositionSmooth();
+	result.localbrakepos = Vehicle.brakes.IndependentPosition();
 	result.cab = Cab;
 	return result;
 }

@@ -311,7 +311,7 @@ void hold(elf &Unit, bool Hold) {
 		else {
 			position = 0.0;
 		}
-		car.brakes.independentPositionEim = position;
+		car.brakes.SetIndependentPositionEim(position);
 	}
 }
 

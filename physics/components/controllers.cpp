@@ -1168,17 +1168,17 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 // controller, at a brake handle moved alone, to the nearest position of the handle's
 void physics::Vehicle::UniversalControllerTrainBrake()
 {
-	if (UniCtrlList[mainCtrlPos].mode != brakes.handlePosition && MainCtrlActualPos == mainCtrlPos) // there was no move of controller, but brake only
+	if (UniCtrlList[mainCtrlPos].mode != brakes.HandlePosition() && MainCtrlActualPos == mainCtrlPos) // there was no move of controller, but brake only
 	{
-		if (brakes.handlePosition < UniCtrlList[MainCtrlPosNo].mode)
+		if (brakes.HandlePosition() < UniCtrlList[MainCtrlPosNo].mode)
 			BrakeLevelSet(UniCtrlList[MainCtrlPosNo].mode); // bottom clamping
-		if (brakes.handlePosition > UniCtrlList[0].mode)
+		if (brakes.HandlePosition() > UniCtrlList[0].mode)
 			BrakeLevelSet(UniCtrlList[0].mode); // top clamping
 		if (IsCabMaster())
 		{
-			while (brakes.handlePosition > UniCtrlList[mainCtrlPos].mode)
+			while (brakes.HandlePosition() > UniCtrlList[mainCtrlPos].mode)
 				DecMainCtrl(1); // find nearest position
-			while (brakes.handlePosition < UniCtrlList[mainCtrlPos].mode)
+			while (brakes.HandlePosition() < UniCtrlList[mainCtrlPos].mode)
 				IncMainCtrl(1); // find nearest position
 		}
 	}
