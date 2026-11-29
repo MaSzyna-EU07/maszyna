@@ -108,9 +108,9 @@ const float bugs_halo_size = 1.15;   // ring radius = bug half-size * this (1 = 
 const float bugs_halo_px = 60.0;   // a bug this many pixels wide on screen gets the full blur, smaller ones less (the blur radius is fixed in pixels)
 const float bugs_vertical = 0.0;    // -1..1: more dirt at the bottom (<0) or at the top (>0) of the pane, 0 = even
 const float bugs_giant_density = 0.015; // share of the coarse cells that end up with a really big bug (0 = off)
-const float bugs_giant_scale = 4.0;   // how much bigger the big ones are (the coarse grid is this many times coarser)
+const float bugs_giant_scale = 2.5;   // how much bigger the big ones are (the coarse grid is this many times coarser)
 const float bugs_huge_density = 0.02;  // share of the very coarse cells with a huge bug: about one per pane when fully dirty (0 = off)
-const float bugs_huge_scale = 9.0;   // how much bigger the huge ones are than the normal bugs
+const float bugs_huge_scale = 5.0;   // how much bigger the huge ones are than the normal bugs
 const float specks_size = 0.30;   // size of the fine specks, in speck cells (0.1 .. 0.45)
 const float specks_opacity = 0.55;   // how much a speck covers the glass
 
