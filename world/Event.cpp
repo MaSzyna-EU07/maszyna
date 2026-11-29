@@ -1662,11 +1662,18 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             >> m_animationparams[ 3 ];
     }
     else if( token == "clip" ) {
-        // an animation clip of the model (EU07M): its name and pace; a pace of 0 stops the clips playing
-        Input.getTokens();
+        // an animation clip of the model (EU07M): its name, as written (the parser would lowercase it), and pace; a pace of 0
+        // stops the clips playing
+        Input.getTokens( 1, false );
         Input >> m_animationsubmodel;
         m_animationtype = clip_animation;
         Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no pace: the clip plays at its own, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 1.0;
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") gives no pace for clip \"" + m_animationsubmodel + "\", it plays at its own" );
+            return;
+        }
         Input >> m_animationparams[ 0 ];
     }
     else if( token.ends_with(".vmd") ) // na razie tu, może będzie inaczej

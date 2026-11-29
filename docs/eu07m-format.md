@@ -267,7 +267,9 @@ Części węzła bez ścieżki zostają takie, jak w jego TRS.
   instancjonowany. Klip ruszający jointami skóry zgina skinowane części (sekcja „Skinning”).
 - **Event scenerii.** `event <nazwa> animation <opóźnienie> <model> clip <klip> <tempo> endevent` startuje klip od
   początku w podanym tempie (klip już grający zaczyna od nowa), a tempo 0 zatrzymuje klipy modelu; węzły zostają tam,
-  gdzie klip je zostawił. Klip, którego model nie ma, daje w logu `Bad event: ... can't find clip`. To nowa forma
+  gdzie klip je zostawił. Nazwa klipu jest porównywana bez względu na wielkość liter, jak nazwy submodeli. Event bez
+  tempa (`clip <klip> endevent`) gra klip w jego tempie i daje w logu `Bad event: ... gives no pace for clip`. Klip,
+  którego model nie ma, daje w logu `Bad event: ... can't find clip`. To nowa forma
   eventu `animation`, której obecne wydanie nie czyta; dotychczasowe formy (`rotate`, `translate`, `digital`, `.vmd`)
   czytają się jak dotąd.
 - **Jeszcze nie:** powiązanie kanałów `CHNL` z czasem klipu. Obecne wydanie nie czyta sekcji klipów, a plik bez nich
