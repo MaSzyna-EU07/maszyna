@@ -4,7 +4,7 @@
 #include "golden.h"
 #include "real_vehicles.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 
 #include <array>
 #include <map>
@@ -39,7 +39,7 @@ std::map<std::string, double, std::less<>> run_cycle(vehicle &Vehicle, test::tra
 		Trace.mark(stage.name);
 		Vehicle.hold_brake_pipe(stage.pipe);
 		Vehicle.run(stage.seconds);
-		cylinders[stage.name] = Vehicle->BrakePress;
+		cylinders[stage.name] = Vehicle->brakes.cylinderPressure;
 	}
 	return cylinders;
 }
@@ -79,7 +79,7 @@ TEST_CASE("brake cycle: every brake delay setting of the real vehicles") {
 		test::reseed_random();
 		vehicle probe{definition::fiz(path)};
 		for (auto const delay : {bdelay_G, bdelay_P, bdelay_R, bdelay_R + bdelay_M, bdelay_G + bdelay_M}) {
-			if ((probe->BrakeDelays & delay) != delay || delay == probe->BrakeDelayFlag) {
+			if ((probe->brakes.config.availableDelays & delay) != delay || delay == probe->brakes.delaySetting) {
 				continue;
 			}
 			CAPTURE(delay);
@@ -93,7 +93,7 @@ TEST_CASE("brake cycle: every brake delay setting of the real vehicles") {
 				trace.mark(stage.name);
 				real.hold_brake_pipe(stage.pipe);
 				real.run(stage.seconds);
-				cylinders[stage.name] = real->BrakePress;
+				cylinders[stage.name] = real->brakes.cylinderPressure;
 			}
 			// every setting brakes in half a minute and releases in a minute
 			CHECK(cylinders["full service"] > 1.0);
@@ -136,7 +136,7 @@ TEST_CASE("brake cycle: the rapid setting at speed, the anti-slip brake and the 
 		vehicle real{definition::fiz(path), 160.0};
 		real->DecManualBrakeLevel(ManualBrakePosNo);
 		real->BrakeDelaySwitch(delay); // false when already set
-		REQUIRE(real->BrakeDelayFlag == delay);
+		REQUIRE(real->brakes.delaySetting == delay);
 		using test::channels::operator+;
 		test::trace trace{std::string{"brake cycle/at speed/"} + name, test::channels::motion() + test::channels::brakes(), 100};
 		real.record(trace);
@@ -147,20 +147,20 @@ TEST_CASE("brake cycle: the rapid setting at speed, the anti-slip brake and the 
 		real.hold_brake_pipe(3.5);
 		real.run(10.0);
 		CHECK(real->Vel > 100.0);
-		CHECK(real->BrakePress == doctest::Approx(service).epsilon(0.01));
+		CHECK(real->brakes.cylinderPressure == doctest::Approx(service).epsilon(0.01));
 		trace.mark("anti-slip");
-		real->Hamulec->ASB(3);
+		real->brakes.distributor->ASB(3);
 		real.run(2.0);
-		real->Hamulec->ASB(0);
+		real->brakes.distributor->ASB(0);
 		real.run(3.0);
 		trace.mark("releaser button");
-		real->Hamulec->SetUniversalFlag(TUniversalBrake::ub_Release);
+		real->brakes.distributor->SetUniversalFlag(TUniversalBrake::ub_Release);
 		real.run(3.0);
-		real->Hamulec->SetUniversalFlag(0);
-		CHECK((real->BrakePress < 1.0) == releases);
+		real->brakes.distributor->SetUniversalFlag(0);
+		CHECK((real->brakes.cylinderPressure < 1.0) == releases);
 		// released for good, the pipe still at full service
 		real.run(40.0);
-		CHECK((real->BrakePress < 0.1) == releases);
+		CHECK((real->brakes.cylinderPressure < 0.1) == releases);
 		trace.check();
 	}
 }
@@ -185,7 +185,7 @@ TEST_CASE("brake cycle: every material of the brake shoes and disks, braking a w
 		real.hold_brake_pipe(3.5);
 		real.run(20.0);
 		CHECK(real->Vel < speed - 10.0);
-		CHECK(real->Fb > 0.0);
+		CHECK(real->Fb() > 0.0);
 		trace.mark("emergency");
 		real.hold_brake_pipe(0.0);
 		real.run(60.0);
