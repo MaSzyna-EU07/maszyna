@@ -339,7 +339,7 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
 /*
                     // NOTE: manual selection disabled due to multiplayer
                     int routewanted;
-                    if( false == AIControllFlag ) {
+                    if( false == aiControlled ) {
                         routewanted = (
                             input::keys[ GLFW_KEY_LEFT ] != GLFW_RELEASE ? 1 :
                             input::keys[ GLFW_KEY_RIGHT ] != GLFW_RELEASE ? 2 :
@@ -363,7 +363,7 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
                         fLastDir = -fLastDir;
                     }
 /*
-                    if (AIControllFlag) {
+                    if (aiControlled) {
                         // dla AI na razie losujemy kierunek na kolejnym skrzyżowaniu
                         iRouteWanted = 1 + Random(3);
                     }

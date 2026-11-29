@@ -337,8 +337,8 @@ void TDynamicObject::distributeInductionBraking( double const dt1 )
     }
     physics::ConsistBrakeBlending::Inputs inputs;
     inputs.owner = ctOwner != nullptr ? ctOwner->Controlling() : nullptr;
-    inputs.aiDriving = Mechanik->AIControllFlag;
-    Mechanik->fMedAmax = brakeBlending.Update( *physics, consist, inputs, dt1 );
+    inputs.aiDriving = Mechanik->AIControllFlag();
+    Mechanik->SetMedAmax(brakeBlending.Update( *physics, consist, inputs, dt1 ));
 }
 
 // the main switch off, with the supply of the vehicle's circuits off, but for diesel engines and hand cars
@@ -1099,7 +1099,7 @@ void TDynamicObject::RadioStop()
             Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, stopRadio );
             // add onscreen notification for human driver
             // TODO: do it selectively for the 'local' driver once the multiplayer is in
-            if( false == Mechanik->AIControllFlag ) {
+            if( false == Mechanik->AIControllFlag() ) {
                 ui::Transcripts.AddLine( "!! RADIO-STOP !!", 0.0, 10.0, false );
             }
         }
@@ -1119,20 +1119,6 @@ void TDynamicObject::OverheadTrack(float o)
     // w torze
     if (ctOwner) // jeśli ma obiekt nadzorujący
     { // trzeba zaktualizować mapę flag bitowych jazdy bezprądowej
-        if (o < 0.0)
-        { // normalna jazda po tym torze
-            ctOwner->iOverheadZero &= ~iOverheadMask; // zerowanie bitu - może pobierać prąd
-            ctOwner->iOverheadDown &= ~iOverheadMask; // zerowanie bitu - może podnieść pantograf
-        }
-        else if (o > 0.0)
-        { // opuszczenie pantografów
-            ctOwner->iOverheadZero |= iOverheadMask; // ustawienie bitu - ma jechać bez pobierania prądu
-            ctOwner->iOverheadDown |= iOverheadMask; // ustawienie bitu - ma opuścić pantograf
-        }
-        else
-        { // jazda bezprądowa z podniesionym pantografem
-            ctOwner->iOverheadZero |=  iOverheadMask; // ustawienie bitu - ma jechać bez pobierania prądu
-            ctOwner->iOverheadDown &= ~iOverheadMask; // zerowanie bitu - może podnieść pantograf
-        }
+        ctOwner->MarkOverhead( iOverheadMask, o );
     }
 };

@@ -221,7 +221,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
             else
             { // inicjacja pierwszego przystanku i pobranie jego nazwy
                 // HACK: clear the potentially set door state flag to ensure door get opened if applicable
-                if( true == AIControllFlag ) {
+                if( true == aiControlled ) {
                     // simplified door closing procedure, to sync actual door state with the door state flag
                     // NOTE: this may result in visually ugly quick switch between closing and opening the doors, but eh
                     if( pVehicle->physics->Doors.close_control == control_t::driver
@@ -293,7 +293,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
                 if (NewValue1<0) //dla ujemnej prędkości
                  iDirectionOrder=-iDirectionOrder; //ma jechać w drugą stronę
             */
-            if (AIControllFlag) // jeśli prowadzi komputer
+            if (aiControlled) // jeśli prowadzi komputer
                 Activation(); // umieszczenie obsługi we właściwym członie, ustawienie nawrotnika w
             // przód
         }
@@ -582,7 +582,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
         // wybór kanału radiowego (którego powinien używać AI, ręczny maszynista musi go ustawić sam)
         if (NewValue1 >= 0) {
             // wartości ujemne są zarezerwowane, -1 = nie zmieniać kanału
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 iRadioChannel = NewValue1;
             }
             if( iGuardRadio ) {
@@ -881,7 +881,7 @@ TController::UpdateChangeDirection() {
     // TODO: rework into driver mode independent routine
     if( false == OrderCurrentGet().HasAll(DriverOrder::changeDirection) ) { return; }
 
-    if( true == AIControllFlag && occupied->Vel < EU07_AI_NOMOVEMENT ) {
+    if( true == aiControlled && occupied->Vel < EU07_AI_NOMOVEMENT ) {
         // sprobuj zmienic kierunek (może być zmieszane z jeszcze jakąś komendą)
 		// jeśli się zatrzymał, to zmieniamy kierunek jazdy, a nawet kabinę/człon
 		Activation(); // ustawienie zadanego wcześniej kierunku i ewentualne przemieszczenie AI
@@ -910,7 +910,7 @@ void
 TController::UpdateLooseShunt() {
     // when loose shunting try to detect situations where engaged brakes in a consist to be pushed prevent movement
     // TODO: run also for potential settings-based virtual assistant
-    auto const autobrakerelease { ( true == AIControllFlag ) };
+    auto const autobrakerelease { ( true == aiControlled ) };
 
     if( autobrakerelease
      && Obstacle.distance < 1.0
@@ -1002,7 +1002,7 @@ TController::UpdateConnect() {
 					}
 				}
 				// próba podczepienia
-				if ((AIControllFlag || Global.AITrainman) && coupleriscompatible && neighbour.distance < 2)
+				if ((aiControlled || Global.AITrainman) && coupleriscompatible && neighbour.distance < 2)
 				{
 					vehicleparameters->Attach(couplingend, neighbour.vehicle_end, neighbour.vehicle->physics, iCoupler);
 				}
@@ -1058,7 +1058,7 @@ TController::UpdateDisconnect() {
 
     if( iVehicleCount >= 0 ) {
         // early test for human drivers, who might disregard the proper procedure, or perform it before they receive the order to
-        if( false == AIControllFlag && unit_count(iVehicleCount + 2) <= iVehicleCount + 1 ) {
+        if( false == aiControlled && unit_count(iVehicleCount + 2) <= iVehicleCount + 1 ) {
             // iVehicleCount = 0 means the consist should be reduced to (1) leading unit, thus we increase our test values by 1
 			iVehicleCount = -2; // odczepiono, co było do odczepienia
 			return; // we'll wrap up the procedure on the next update beat
@@ -1106,7 +1106,7 @@ TController::UpdateDisconnect() {
                 iVehicleCount = -2; // odczepiono, co było do odczepienia
             }
             else {
-                if( AIControllFlag || Global.AITrainman ) {
+                if( aiControlled || Global.AITrainman ) {
                     decoupledvehicle->Dettach( decoupledend );
                 }
                 // tylko jeśli odepnie

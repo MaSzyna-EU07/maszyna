@@ -906,7 +906,7 @@ bool TController::BrakeLevelAdd(double b)
 // ma dokręcać do bezoporowych i zdejmować pozycje w przypadku przekroczenia prądu
 void TController::SpeedSet() {
 
-    if( false == AIControllFlag ) { return; }
+    if( false == aiControlled ) { return; }
 
     switch (occupied->EngineType)
     {
@@ -1115,7 +1115,7 @@ void TController::SpeedCntrl(double DesiredSpeed)
 void TController::SetTimeControllers()
 {
     // TBD, TODO: rework this method to use hint system and regardless of driver type
-    if( false == AIControllFlag || 0 == occupied->CabActive ) { return; }
+    if( false == aiControlled || 0 == occupied->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
     if( BrakeSystem == TBrakeSystem::Pneumatic || ForcePNBrake )
@@ -1329,7 +1329,7 @@ void TController::SetTimeControllers()
 void TController::CheckTimeControllers()
 {
     // TODO: rework this method to use hint system and regardless of driver type
-    if( false == AIControllFlag || 0 == mvControlling->CabActive ) { return; }
+    if( false == aiControlled || 0 == mvControlling->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
     if( BrakeSystem == TBrakeSystem::ElectroPneumatic && occupied->brakes.driverValve->TimeEP && !ForcePNBrake )

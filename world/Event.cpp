@@ -1042,7 +1042,7 @@ whois_event::run_() {
                         m_activator->ctOwner ) };
                 auto const consistbrakelevel { (
                     owner != nullptr ?
-                        owner->fReady :
+                        owner->BrakesReleaseLevel() :
                         -1.0 ) };
                 auto const collisiondistance { (
                     owner != nullptr ?

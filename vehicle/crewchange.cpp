@@ -59,7 +59,7 @@ vehicle_state state_of(TDynamicObject &Vehicle) {
 	// to tell by, and each of them is driven from its own seat
 	state.has_cab = Vehicle.physics->HasDriverCab() || Vehicle.physics->CategoryFlag != rail_category;
 	state.has_driver = Vehicle.Mechanik != nullptr;
-	state.driver_is_ai = state.has_driver && Vehicle.Mechanik->AIControllFlag;
+	state.driver_is_ai = state.has_driver && Vehicle.Mechanik->AIControllFlag();
 	// a cab of the game is bound to the vehicle: the user's own, or another user's in a network game. the cab
 	// reads the driver of its vehicle all the time, so that driver stays
 	state.occupied = simulation::Trains.find(Vehicle.name()) != nullptr;

@@ -252,7 +252,7 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
         }
     }
     // a user driving the vehicle sees the voltmeters for themselves
-    if( auto const stall { m_powerstall.update( AIControllFlag ? ai_power::check( state ) : ai_power::stall::waiting, ElapsedTime ) };
+    if( auto const stall { m_powerstall.update( aiControlled ? ai_power::check( state ) : ai_power::stall::waiting, ElapsedTime ) };
         stall.has_value() ) {
         ErrorLog( ai_power::message( *stall, pVehicle->asName, pVehicle->GetPosition() ), logtype::traction );
     }
@@ -264,7 +264,7 @@ bool TController::ReleaseEngine() {
     if( occupied->Vel > 0.01 ) {
         VelDesired = 0.0;
         AccDesired = std::min( AccDesired, -1.25 ); // hamuj solidnie
-        if( true == AIControllFlag ) {
+        if( true == aiControlled ) {
             // TBD, TODO: make a dedicated braking procedure out of it for potential reuse
             ZeroSpeed();
             IncBrake();

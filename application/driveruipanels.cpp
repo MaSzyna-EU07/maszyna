@@ -222,7 +222,7 @@ drivingaid_panel::render_contents() {
 
     auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr;
     if (driver && (false == Global.RealisticControlMode || DebugModeFlag)) {
-        bool autopilot = driver->AIControllFlag;
+        bool autopilot = driver->AIControllFlag();
         if (ImGui::Checkbox(STR_C("autopilot"), &autopilot)) {
             command_relay commandrelay;
             commandrelay.post(autopilot ? user_command::aidriverenable : user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);

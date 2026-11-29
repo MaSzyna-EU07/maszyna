@@ -389,7 +389,7 @@ void TTrain::update_sounds(double const Deltatime)
 		if (m_distancecounterclear)
 		{
 			auto const *owner{(DynamicObject->ctOwner != nullptr ? DynamicObject->ctOwner : DynamicObject->Mechanik)};
-			if (m_distancecounter > owner->fLength)
+			if (m_distancecounter > owner->ConsistLength())
 			{
 				// play assigned sound if the train travelled its full length since meter activation
 				// TBD: check all combinations of directions and active cab

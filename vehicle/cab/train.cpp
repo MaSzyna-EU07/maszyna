@@ -146,7 +146,7 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 	    controlled->DirectionBackward();
 	}
 	*/
-	if (false == DynamicObject->Mechanik->AIControllFlag)
+	if (false == DynamicObject->Mechanik->AIControllFlag())
 	{
 		DynamicObject->Mechanik->sync_consist_reversers();
 	}
@@ -364,17 +364,17 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	// ai state data
 	auto const *vehicledriver{(DynamicObject->ctOwner != nullptr ? DynamicObject->ctOwner : DynamicObject->Mechanik)};
 
-	dict->insert("velocity_desired", vehicledriver->VelDesired);
-	dict->insert("velroad", vehicledriver->VelRoad);
-	dict->insert("vellimitlast", vehicledriver->VelLimitLast);
-	dict->insert("velsignallast", vehicledriver->VelSignalLast);
-	dict->insert("velsignalnext", vehicledriver->VelSignalNext);
-	dict->insert("velnext", vehicledriver->VelNext);
-	dict->insert("actualproximitydist", vehicledriver->ActualProximityDist);
+	dict->insert("velocity_desired", vehicledriver->DesiredVelocity());
+	dict->insert("velroad", vehicledriver->RoadVelocity());
+	dict->insert("vellimitlast", vehicledriver->LastLimitVelocity());
+	dict->insert("velsignallast", vehicledriver->LastSignalVelocity());
+	dict->insert("velsignalnext", vehicledriver->NextSignalVelocity());
+	dict->insert("velnext", vehicledriver->NextVelocity());
+	dict->insert("actualproximitydist", vehicledriver->ProximityDistance());
 	// train data
 	vehicledriver->TrainTimetable().serialize(dict.get());
-	dict->insert("train_atpassengerstop", vehicledriver->IsAtPassengerStop);
-	dict->insert("train_length", vehicledriver->fLength);
+	dict->insert("train_atpassengerstop", vehicledriver->AtPassengerStop());
+	dict->insert("train_length", vehicledriver->ConsistLength());
 	// world state data
 	dict->insert("scenario", Global.SceneryFile);
 	dict->insert("hours", static_cast<int>(simulation::Time.data().wHour));
@@ -550,7 +550,7 @@ void TTrain::UpdateCab()
 
 	// Ra: przesiadka, jeśli AI zmieniło kabinę (a człon?)...
 	if (DynamicObject->Mechanik // może nie być?
-	    && DynamicObject->Mechanik->AIControllFlag && iCabn != ( // numer kabiny (-1: kabina B)
+	    && DynamicObject->Mechanik->AIControllFlag() && iCabn != ( // numer kabiny (-1: kabina B)
 		                 occupied->CabOccupied() == -1 ? 2 : occupied->CabOccupied()))
 	{
 
@@ -576,7 +576,7 @@ void TTrain::add_distance(double const Distance)
 
 bool TTrain::CabChange(int iDirection)
 { // McZapkie-090902: zmiana kabiny 1->0->2 i z powrotem
-	if (DynamicObject->Mechanik == nullptr || true == DynamicObject->Mechanik->AIControllFlag)
+	if (DynamicObject->Mechanik == nullptr || true == DynamicObject->Mechanik->AIControllFlag())
 	{
 		// jeśli prowadzi AI albo jest w innym członie
 		// jak AI prowadzi, to nie można mu mieszać
@@ -659,7 +659,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 	{
 		// let's try to destroy this TTrain and move to already existing one
 
-		if (!Dynamic()->Mechanik || !Dynamic()->Mechanik->AIControllFlag)
+		if (!Dynamic()->Mechanik || !Dynamic()->Mechanik->AIControllFlag())
 		{
 			// tylko jeśli ręcznie prowadzony
 			// jeśli prowadzi AI, to mu nie robimy dywersji!
@@ -682,7 +682,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			target_train->Dynamic()->MechInside = true;
 			if (target_train->Dynamic()->Mechanik)
 			{
-				target_train->Dynamic()->Controller = target_train->Dynamic()->Mechanik->AIControllFlag;
+				target_train->Dynamic()->Controller = target_train->Dynamic()->Mechanik->AIControllFlag();
 				target_train->Dynamic()->Mechanik->DirectionChange();
 			}
 			else
@@ -716,7 +716,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 		// remove TTrain from global list, we're going to change dynamic anyway
 		simulation::Trains.detach(Dynamic()->name());
 
-		if (!Dynamic()->Mechanik || !Dynamic()->Mechanik->AIControllFlag)
+		if (!Dynamic()->Mechanik || !Dynamic()->Mechanik->AIControllFlag())
 		{
 			// tylko jeśli ręcznie prowadzony
 			// jeśli prowadzi AI, to mu nie robimy dywersji!
@@ -740,7 +740,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			Dynamic()->MechInside = true;
 			if (Dynamic()->Mechanik)
 			{
-				Dynamic()->Controller = Dynamic()->Mechanik->AIControllFlag;
+				Dynamic()->Controller = Dynamic()->Mechanik->AIControllFlag();
 				Dynamic()->Mechanik->DirectionChange();
 			}
 			else

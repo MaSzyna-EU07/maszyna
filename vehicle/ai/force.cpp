@@ -105,7 +105,7 @@ TController::control_tractive_and_braking_force() {
 // PrepareEngine(). a diesel-electric with AutoRelay=Optional alone is left as before, shunting by hand with the switch off
 void TController::control_field_shunting() {
 
-    if( AIControllFlag
+    if( aiControlled
      && mvControlling->EngineType == TEngineType::DieselElectric
      && fieldshunting::has_switch( mvControlling->AutoRelayType, mvControlling->FieldShuntSwitch )
      && false == mvControlling->AutoRelayFlag ) {
@@ -329,7 +329,7 @@ void TController::secure_standing_train() {
         // the first service position: the pipe and the reservoirs charge to a little below the working pressure, the
         // distributors keep a light application. a stronger application already there is left as it is, but not
         // the emergency one or an empty pipe's, which don't charge
-        if( AIControllFlag
+        if( aiControlled
          && ( ( BrakeCtrlPosition < 1.0 ) || ( BrakeCtrlPosition > uphill_start::top_up_position ) ) ) {
             BrakeLevelSet( 1.0 );
         }
@@ -518,7 +518,7 @@ void TController::control_braking_force() {
             && accdesiredresultant - fBrake_a1[0] * 0.51 - AbsAccS > 0.05 && OrderCurrentGet() != DriverOrder::disconnect && VelDesired > 0.0
             // a human driver standing with the train not charged yet keeps the locomotive brake on, told so by the
             // waitbrakecharge hint; the ai is held back in DecBrake()
-            && ( AIControllFlag
+            && ( aiControlled
               || ( false == brake_charge::release_waits(
                       IsConsistCharged,
                       occupied->Vel < EU07_AI_NOMOVEMENT,

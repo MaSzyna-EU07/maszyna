@@ -511,7 +511,7 @@ TController::control_lights() {
             }
             else {
                 // custom light pattern
-                if( AIControllFlag ) {
+                if( aiControlled ) {
                     pVehicles[ VehicleEnd::front ]->RaLightsSet( m_lighthints[ VehicleEnd::front ], -1 );
                 }
             }
@@ -520,7 +520,7 @@ TController::control_lights() {
                 cue_action( driver_hint::headcodepc5 );
             }
             else {
-                if( AIControllFlag ) {
+                if( aiControlled ) {
                     pVehicles[ VehicleEnd::rear ]->RaLightsSet( -1, m_lighthints[ VehicleEnd::rear ] );
                 }
             }

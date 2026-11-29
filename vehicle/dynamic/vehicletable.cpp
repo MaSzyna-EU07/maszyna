@@ -235,7 +235,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         if( false == vehicle->bEnabled ) { continue; }
         ++counts.enabled;
         if( vehicle->physics->CategoryFlag & 2 ) { ++counts.road; }
-        if( ( vehicle->Mechanik != nullptr ) && vehicle->Mechanik->AIControllFlag ) { ++counts.ai; }
+        if( ( vehicle->Mechanik != nullptr ) && vehicle->Mechanik->AIControllFlag() ) { ++counts.ai; }
         if( vehicle->physics->PhysicActivation || vehicle->MechInside ) { ++counts.active; }
     }
 

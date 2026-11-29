@@ -55,7 +55,7 @@ bool WriteLogFlag = false;
 //---------------------------------------------------------------------------
 
 TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, bool Primary) :// czy ma aktywnie prowadzić?
-              AIControllFlag( AI ),     pVehicle( NewControll )
+              aiControlled( AI ),     pVehicle( NewControll )
 {
     if( pVehicle != nullptr ) {
         pVehicles[ VehicleEnd::front ] = pVehicle->GetFirstDynamic( VehicleEnd::front ); // pierwszy w kierunku jazdy (Np. Pc1)
@@ -388,15 +388,15 @@ TController::Update( double const Timedelta ) {
 
 void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck )
 { // przejęcie kontroli przez AI albo oddanie
-    if (AIControllFlag == Aidriver && !Forcevehiclecheck)
+    if (aiControlled == Aidriver && !Forcevehiclecheck)
         return; // już jest jak ma być
-    if( AIControllFlag != Aidriver ) {
+    if( aiControlled != Aidriver ) {
         // the autopilot switched on or off
         simulation::Blackbox.driver_changed( pVehicle, Aidriver );
     }
     if (Aidriver) //żeby nie wykonywać dwa razy
     { // teraz AI prowadzi
-        AIControllFlag = AIdriver;
+        aiControlled = AIdriver;
         pVehicle->Controller = AIdriver;
         // the AI doesn't operate the headlight dimmer, drop the state left by the human driver
         // so the lights set by the AI aren't hidden (dimmer in off position) or dimmed
@@ -443,7 +443,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
     { // a teraz użytkownik
 		if (eAction == TAction::actSleep || OrderCurrentGet() == DriverOrder::waitForOrders) // gasimy swiatla jesli przejmujemy odstawione
 			pVehicle->RaLightsSet(0, 0);
-        auto const aiwasdriving { AIControllFlag == AIdriver };
+        auto const aiwasdriving { aiControlled == AIdriver };
         if( aiwasdriving ) {
             // the horn, sandbox, departure signal and brake releaser the AI may have latched are momentary for the human driver
             handover::release_ai_controls( *occupied, *mvControlling );
@@ -452,7 +452,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
             // the AI sets the lights directly, leave the selector in matching position so it doesn't revert them later
             sync_lights_selector();
         }
-        AIControllFlag = Humandriver;
+        aiControlled = Humandriver;
         pVehicle->Controller = Humandriver;
         if( aiwasdriving ) {
             // same with the headlight dimmer, which is only applied for the human driver

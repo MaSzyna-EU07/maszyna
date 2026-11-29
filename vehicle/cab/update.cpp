@@ -242,16 +242,16 @@ void TTrain::updateDoorAndDirectionStates()
 	// helper variables
 	if (DynamicObject->Mechanik != nullptr)
 	{
-		m_doors = DynamicObject->Mechanik->IsAnyDoorOpen[VehicleSide::right] || DynamicObject->Mechanik->IsAnyDoorOpen[VehicleSide::left];
-		m_doorpermits = DynamicObject->Mechanik->IsAnyDoorPermitActive[VehicleSide::right] || DynamicObject->Mechanik->IsAnyDoorPermitActive[VehicleSide::left];
+		m_doors = DynamicObject->Mechanik->ConsistDoorsOpen()[VehicleSide::right] || DynamicObject->Mechanik->ConsistDoorsOpen()[VehicleSide::left];
+		m_doorpermits = DynamicObject->Mechanik->ConsistDoorPermits()[VehicleSide::right] || DynamicObject->Mechanik->ConsistDoorPermits()[VehicleSide::left];
 		m_doorspermitleft = occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].open_permit &&
 		                    (simulation::Time.data().wSecond % 2 < 1 || occupied->DoorsPermitLightBlinking < 1 ||
-		                     occupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right] ||
-		                     (occupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->IsAnyDoorOnlyOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]));
+		                     occupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right] ||
+		                     (occupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->ConsistDoorsOnlyOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]));
 		m_doorspermitright = occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].open_permit &&
 		                     (simulation::Time.data().wSecond % 2 < 1 || occupied->DoorsPermitLightBlinking < 1 ||
-		                      occupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left] ||
-		                      (occupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->IsAnyDoorOnlyOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]));
+		                      occupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left] ||
+		                      (occupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->ConsistDoorsOnlyOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]));
 	}
 	m_dirforward = controlled->DirActive > 0;
 	m_dirneutral = controlled->DirActive == 0;
@@ -288,7 +288,7 @@ void TTrain::processReceivedCommands()
 void TTrain::returnMasterController(double const Deltatime)
 {
 	// nie blokujemy AI
-	if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag && (occupied->TrainType == train_type::et40 || occupied->TrainType == train_type::ep05 || occupied->HasCamshaft))
+	if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() && (occupied->TrainType == train_type::et40 || occupied->TrainType == train_type::ep05 || occupied->HasCamshaft))
 	{
 		// dla ET40 i EU05 automatyczne cofanie nastawnika - i tak nie będzie to działać dobrze...
 		// TODO: use deltatime to stabilize speed
@@ -609,7 +609,7 @@ void TTrain::updateConverterOverload(double const Deltatime)
 		fConverterTimer += static_cast<float>(Deltatime);
 		if (controlled->air.compressor.IsRunning() == true && controlled->air.compressor.config.supply == physics::CompressorSupply::converterManual && (controlled->EngineType == TEngineType::ElectricSeriesMotor || controlled->TrainType == train_type::emu) &&
 		    DynamicObject->Controller == Humandriver // hunter-110212: poprawka dla EZT
-		    && DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag)
+		    && DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag())
 		{ // hunter-091012: poprawka (zmiana warunku z CompressorPower /rozne od 0/ na /rowne 1/)
 			if (fConverterTimer < fConverterPrzekaznik)
 			{
@@ -834,7 +834,7 @@ void TTrain::updateCircuitLamps(double const Deltatime)
 	btLampkaPrzetw.Turn(occupied->lowVoltage.Is110vAvailable());
 	btLampkaPrzetwOff.Turn(!occupied->lowVoltage.Is110vAvailable());
 	btLampkaPrzetwAOff.Turn(!controlled->converter.IsRunning());
-	btLampkaNadmPrzetw.Turn(Dynamic()->Mechanik ? Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : controlled->converter.IsOverloaded());
+	btLampkaNadmPrzetw.Turn(Dynamic()->Mechanik ? Dynamic()->Mechanik->ConsistConverterOverloaded() : controlled->converter.IsOverloaded());
 
 	btLampkaOpory.Turn(controlled->lineContactors.IsClosed() && controlled->ResistorsFlagCheck());
 	btLampkaBezoporowa.Turn(controlled->ResistorsFlagCheck() || controlled->MainCtrlActualPos == 0); // do EU04
@@ -924,15 +924,15 @@ void TTrain::updateTrainLamps()
 	// NBMX wrzesien 2003 - drzwi oraz sygnał odjazdu
 	if (DynamicObject->Mechanik != nullptr)
 	{
-		btLampkaDoorLeft.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]);
-		btLampkaDoorRight.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]);
+		btLampkaDoorLeft.Turn(DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]);
+		btLampkaDoorRight.Turn(DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]);
 	}
 	if (DynamicObject->Mechanik != nullptr)
 	{
 		// with DoorClosureSignal in the definition of the cab's vehicle, the door closure signalling (SOD) of the whole
 		// consist: lit with all doors closed and locked, blinking with them closed but released, dark with a door open.
 		// without it, the lock of the vehicle's own doors, as before
-		btLampkaBlokadaDrzwi.Turn(occupied->door_closure_lamp_lit(DynamicObject->Mechanik->DoorClosure, simulation::Time.data().wSecond % 2 < 1));
+		btLampkaBlokadaDrzwi.Turn(occupied->door_closure_lamp_lit(DynamicObject->Mechanik->ConsistDoorClosure(), simulation::Time.data().wSecond % 2 < 1));
 	}
 	else
 	{
@@ -1203,7 +1203,7 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 	{
 
 #ifdef _WIN32
-		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag // nie blokujemy AI
+		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() // nie blokujemy AI
 		    && Global.iFeedbackMode == 4 && Global.fCalibrateIn[2][1] != 0.0)
 		{
 
@@ -1272,7 +1272,7 @@ void TTrain::updateBrakeControllers()
 	if (ggBrakeCtrl.SubModel != nullptr)
 	{
 #ifdef _WIN32
-		if (DynamicObject->Mechanik ? (DynamicObject->Mechanik->AIControllFlag ? false : Global.iFeedbackMode == 4 /*|| (Global.bMWDmasterEnable && Global.bMWDBreakEnable)*/) :
+		if (DynamicObject->Mechanik ? (DynamicObject->Mechanik->AIControllFlag() ? false : Global.iFeedbackMode == 4 /*|| (Global.bMWDmasterEnable && Global.bMWDBreakEnable)*/) :
 		                              false && Global.fCalibrateIn[0][1] != 0.0) // nie blokujemy AI
 		{ // Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
 			// Firleju: dlatego kasujemy i zastepujemy funkcją w Console
@@ -1314,7 +1314,7 @@ void TTrain::updateBrakeControllers()
 	if (ggLocalBrake.SubModel != nullptr)
 	{
 #ifdef _WIN32
-		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag // nie blokujemy AI
+		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() // nie blokujemy AI
 		    && occupied->brakes.config.independentValveType == TBrakeHandle::FD1 && Global.iFeedbackMode == 4 && Global.fCalibrateIn[0][1] != 0.0)
 		{
 			// Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
@@ -1498,7 +1498,7 @@ void TTrain::updateAuxiliaryButtons(bool const lowvoltagepower)
 	ggWhistleButton.Update();
 	if (DynamicObject->Mechanik != nullptr)
 	{
-		ggHelperButton.UpdateValue(static_cast<float>(DynamicObject->Mechanik->HelperState));
+		ggHelperButton.UpdateValue(static_cast<float>(DynamicObject->Mechanik->Helper()));
 	}
 	ggHelperButton.Update();
 

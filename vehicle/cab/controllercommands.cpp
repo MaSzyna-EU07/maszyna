@@ -59,7 +59,7 @@ void TTrain::OnCommand_aidriverenable(TTrain *Train, command_data const &Command
 			return;
 		}
 
-		if (true == Train->DynamicObject->Mechanik->AIControllFlag)
+		if (true == Train->DynamicObject->Mechanik->AIControllFlag())
 		{
 			// żeby nie trzeba było rozłączać dla zresetowania
 			Train->DynamicObject->Mechanik->TakeControl(false);

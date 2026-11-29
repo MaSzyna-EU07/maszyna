@@ -310,7 +310,7 @@ void TTrain::OnCommand_radiochannelset(TTrain *Train, command_data const &Comman
 	if (Command.action != GLFW_RELEASE)
 	{
 		// on press or hold
-		Train->RadioChannel() = std::clamp((int)Command.param1, 1, 10);
+		Train->SetRadioChannel(std::clamp((int)Command.param1, 1, 10));
 		Train->ggRadioChannelSelector.UpdateValue(static_cast<float>(Train->RadioChannel() - 1));
 	}
 }

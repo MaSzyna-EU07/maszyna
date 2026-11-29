@@ -823,7 +823,7 @@ TController::adjust_desired_speed_for_braking_test() {
     if( false == is_train() ) { return; } // not applicable
     if( occupied->brakes.config.driverValveType == TBrakeHandle::FVel6 ) { return; } // leads to bugs in DecBrake, disable for now
     if( false == OrderCurrentGet().HasAll(DriverOrder::obeyTrain) ) { return; } // not applicable
-    if( false == AIControllFlag ) { return; } // TBD: add notification about braking test and enable it for human driver as well?
+    if( false == aiControlled ) { return; } // TBD: add notification about braking test and enable it for human driver as well?
 
     auto const vel { DirectionalVel() };
     // what the route ahead asks for; the test may brake harder than that, never softer

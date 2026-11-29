@@ -254,12 +254,10 @@ struct SandedStart
 
 class TController {
     // TBD: few authorized inspectors, or bunch of public getters?
-    friend class TTrain;
     friend class drivingaid_panel;
     friend class timetable_panel;
     friend class scenario_panel;
     friend class debug_panel;
-    friend class whois_event;
 
 public:
     TController( bool AI, TDynamicObject *NewControll, bool InitPsyche, bool primary = true );
@@ -316,6 +314,36 @@ public:
     int light_hint( VehicleEnd const End ) const { return m_lighthints[ End ]; }
     // the order the driver goes by now: a train run, shunting and the like
     DriverOrders order_current() const { return OrderCurrentGet(); }
+    // the reversers of the consist set as the driver's one, where they went apart
+    void sync_consist_reversers();
+    // the stations of the timetable: where the train is among them, how many there are, whether it stops at the next
+    int StationIndex() const;
+    int StationCount() const;
+    bool IsStop() const;
+    // what the cab shows of the consist the driver leads
+    BySide<bool> const &ConsistDoorsOpen() const { return IsAnyDoorOpen; }
+    BySide<bool> const &ConsistDoorsOnlyOpen() const { return IsAnyDoorOnlyOpen; } // the steps not counted
+    BySide<bool> const &ConsistDoorPermits() const { return IsAnyDoorPermitActive; }
+    door_closure_t ConsistDoorClosure() const { return DoorClosure; }
+    bool ConsistConverterOverloaded() const { return IsAnyConverterOverloadRelayOpen; }
+    bool ConsistCompressorEnabled() const { return IsAnyCompressorEnabled; }
+    double ConsistLength() const { return fLength; }
+    int RadioChannel() const { return iRadioChannel; }
+    void SetRadioChannel( int const Channel ) { iRadioChannel = Channel; }
+    int Helper() const { return HelperState; }
+    // what the driver goes by on the route, for the screens of the cab and the events
+    double DesiredVelocity() const { return VelDesired; }
+    double RoadVelocity() const { return VelRoad; }
+    double LastLimitVelocity() const { return VelLimitLast; }
+    double LastSignalVelocity() const { return VelSignalLast; }
+    double NextSignalVelocity() const { return VelSignalNext; }
+    double NextVelocity() const { return VelNext; }
+    double ProximityDistance() const { return ActualProximityDist; }
+    bool AtPassengerStop() const { return IsAtPassengerStop; }
+    // how far the brakes of the consist are released (fReady), the most braked vehicle counting
+    double BrakesReleaseLevel() const { return fReady; }
+    // the distance to the obstacle ahead on the track
+    double TrackObstacle() const;
 private:
     // tells the black box of the train at the station of its timetable it makes for, at the stop point given
     void record_station( TSpeedPos const &Point, std::uint8_t Kind ) const;
@@ -349,7 +377,6 @@ private:
     void DirectionForward( bool forward );
     void ZeroDirection();
     int OrderDirectionChange( int newdir, physics::Vehicle *Vehicle );
-    void sync_consist_reversers();
     void Lights( int head, int rear );
     std::string StopReasonText() const;
     double BrakeAccFactor() const;
@@ -446,7 +473,30 @@ private:
     void cue_action( driver_hint const Action, float const Actionparameter = 0.f );
 // members
 public:
-    bool AIControllFlag = false; // rzeczywisty/wirtualny maszynista
+    // the AI drives, or a human does
+    bool AIControllFlag() const { return aiControlled; }
+    // what the overhead line of the track under a vehicle of the consist asks for (TDynamicObject::OverheadTrack()), by the
+    // bit of that vehicle: below zero the usual running, above it running without current with the pantographs down, zero
+    // running without current with them up
+    void MarkOverhead( int const Mask, float const Mode ) {
+        if( Mode < 0.0 ) { // normalna jazda po tym torze
+            iOverheadZero &= ~Mask; // zerowanie bitu - może pobierać prąd
+            iOverheadDown &= ~Mask; // zerowanie bitu - może podnieść pantograf
+        }
+        else if( Mode > 0.0 ) { // opuszczenie pantografów
+            iOverheadZero |= Mask; // ustawienie bitu - ma jechać bez pobierania prądu
+            iOverheadDown |= Mask; // ustawienie bitu - ma opuścić pantograf
+        }
+        else { // jazda bezprądowa z podniesionym pantografem
+            iOverheadZero |= Mask; // ustawienie bitu - ma jechać bez pobierania prądu
+            iOverheadDown &= ~Mask; // zerowanie bitu - może podnieść pantograf
+        }
+    }
+    // the most deceleration of the service braking of the consist with the blended brakes, which the driver goes by
+    double MedAmax() const { return fMedAmax; }
+    void SetMedAmax( double const Deceleration ) { fMedAmax = Deceleration; }
+private:
+    bool aiControlled = false; // rzeczywisty/wirtualny maszynista
     int iOverheadZero = 0; // suma bitowa jezdy bezprądowej, bity ustawiane przez pojazdy z podniesionymi pantografami
     int iOverheadDown = 0; // suma bitowa opuszczenia pantografów, bity ustawiane przez pojazdy z podniesionymi pantografami
     double BrakeCtrlPosition = 0.0; // intermediate position of main brake controller
@@ -624,8 +674,6 @@ private:
     bool point_limit_latched( basic_event const *Cell ) const;
     // how far before a point limit the speed is held down to it
     double point_limit_approach() const;
-    // returns most recently calculated distance to potential obstacle ahead
-    double TrackObstacle() const;
     void TablePurger();
     void TableSort();
     inline double MoveDistanceGet() const {
@@ -685,9 +733,6 @@ public:
     Mtable::TTrainParameters const & TrainTimetable() const;
 private:
     std::string Relation() const;
-    int StationIndex() const;
-    int StationCount() const;
-    bool IsStop() const;
     std::string NextStop() const;
     // tests whether the train is delayed and sets accordingly a driving flag
     void UpdateDelayFlag();

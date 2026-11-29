@@ -932,7 +932,7 @@ void TTrain::set_cab_controls(int const Cab)
 	// motor connectors
 	ggStLinOffButton.PutValue(controlled->lineContactors.IsForcedOpen() ? 1.f : 0.f);
 	// radio
-	ggRadioChannelSelector.PutValue(static_cast<float>((Dynamic()->Mechanik ? Dynamic()->Mechanik->iRadioChannel : 1) - 1));
+	ggRadioChannelSelector.PutValue(static_cast<float>((Dynamic()->Mechanik ? Dynamic()->Mechanik->RadioChannel() : 1) - 1));
 	// pantographs
 	/*
 	    if( occupied->PantSwitchType != "impulse" ) {

@@ -158,7 +158,7 @@ void TController::AutoRewident()
     // 3. Nastawianie
     auto setting{settings.begin()};
     for (auto *d = pVehicles[0]; d != nullptr && setting != settings.end(); d = d->Next(), ++setting) {
-        if (false == AIControllFlag && d == pVehicle) {
+        if (false == aiControlled && d == pVehicle) {
             // don't touch human-controlled vehicle, but others are free game
             continue;
         }
@@ -173,7 +173,7 @@ void TController::AutoRewident()
     }
     BrakeReinspectionPending = reinspect;
     //ustawianie trybu pracy zadajnika hamulca, wystarczy raz po inicjalizacji AI
-    if( true == AIControllFlag ) {
+    if( true == aiControlled ) {
         // if a human is in charge leave the brake mode up to them, otherwise do as you like
         for( int i = 1; i <= 8; i *= 2 ) {
             if( ( occupied->brakes.config.availableOperatingModes & i ) > 0 ) {
@@ -202,7 +202,7 @@ void TController::AutoRewident()
 
     BrakeSystem = consist_brake_system();
 	// Change the EP fuse state only when AI is in charge, don't fiddle with controls when the user is controlling the vehicle
-    if (AIControllFlag) {
+    if (aiControlled) {
 	    occupied->EpFuseSwitch(BrakeSystem == TBrakeSystem::ElectroPneumatic);
     }
 
@@ -394,7 +394,7 @@ bool TController::CheckVehicles(DriverOrders user)
             if( p->asDestination == "none" ) {
                 p->DestinationSet( TrainParams.Relation2, TrainParams.TrainName ); // relacja docelowa, jeśli nie było
             }
-            if( AIControllFlag ) { // jeśli prowadzi komputer
+            if( aiControlled ) { // jeśli prowadzi komputer
                 p->RaLightsSet( 0, 0 ); // gasimy światła
             }
             p = p->Next(); // pojazd podłączony od tyłu (licząc od czoła)
@@ -450,7 +450,7 @@ bool TController::CheckVehicles(DriverOrders user)
             // potentially adjust light state
             control_lights();
             // custom ai action for disconnect mode: switch off lights on disconnected vehicle(s)
-            if( is_train() && true == OrderCurrentGet().HasAll(DriverOrder::disconnect) && AIControllFlag ) {
+            if( is_train() && true == OrderCurrentGet().HasAll(DriverOrder::disconnect) && aiControlled ) {
 				// światła manewrowe (Tb1) tylko z przodu, aby nie pozostawić odczepionego ze światłem
 				if (occupied->DirActive >= 0)
 				{ // jak ma kierunek do przodu
@@ -626,7 +626,7 @@ void TController::MoveTo(TDynamicObject *to)
     if( to->Mechanik != nullptr
      && to->Mechanik != this ) {
         // ai controller thunderdome, there can be only one
-        if( to->Mechanik->AIControllFlag ) {
+        if( to->Mechanik->aiControlled ) {
             if( to->Mechanik->primary() ) {
                 // take over boss duties
                 primary( true );
@@ -635,7 +635,7 @@ void TController::MoveTo(TDynamicObject *to)
         }
         else {
             // can't quite delete a human
-            if( AIControllFlag ) {
+            if( aiControlled ) {
                 delete this;
             }
             return;
@@ -741,7 +741,7 @@ TController::determine_consist_state() {
         }
         if( wasready ) {
             // Ra: odluźnianie przeładowanych lokomotyw, ciągniętych na zimno - prowizorka...
-            if( bp >= 0.4 && (AIControllFlag || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
+            if( bp >= 0.4 && (aiControlled || Global.AITrainman && occupied->Vel < EU07_AI_NOMOVEMENT && !is_emu() && !is_dmu()) && BrakeCtrlPosition == gbh_RP // jest pozycja jazdy
 			    && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
 			    && vehicle->brakePipe.Pressure() - occupied->brakes.driverValve->GetRP() > -0.1 // jeśli ciśnienie jak dla jazdy
 			    && vehicle->brakes.distributor->GetCRP() > vehicle->brakePipe.Pressure() + 0.12 ) { // wg UIC określone sztywno na 0.04
@@ -749,7 +749,7 @@ TController::determine_consist_state() {
 				// indywidualne luzowanko
 				vehicle->BrakeReleaser(1);
 			}
-			if (bp < 0.1 && (AIControllFlag || Global.AITrainman) && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
+			if (bp < 0.1 && (aiControlled || Global.AITrainman) && false == TestFlag(vehicle->brakes.distributor->GetBrakeStatus(), b_dmg) // brake isn't broken
 			    && vehicle->brakes.distributor->GetCRP() < vehicle->brakePipe.Pressure() - 0.1) {
 				// już nie jest za dużo w zbiorniku
 				// koniec indywidualnego luzowanka
@@ -885,7 +885,7 @@ TController::determine_consist_state() {
             BrakeCharge.going = false;
         }
         auto const trainbrakeapplied {
-            AIControllFlag ?
+            aiControlled ?
                 BrakeCtrlPosition > 0.0 :
                 // a human driver's handle, which BrakeCtrlPosition doesn't follow
                 occupied->brakes.HandlePositionSmooth() > occupied->brakes.driverValve->GetPos( bh_RP ) + 0.2 };
@@ -915,13 +915,13 @@ TController::determine_consist_state() {
         IsConsistCharged = true;
         BrakeCharge = {};
     }
-    if( AIControllFlag
+    if( aiControlled
      && ( false == IsConsistCharged )
      && ( false == heldforstart ) ) {
         Ready = false;
     }
     auto const departblocked {
-        AIControllFlag
+        aiControlled
      && occupied->Vel < EU07_AI_NOMOVEMENT
      && VelDesired > 0.0
      && ( false == Ready || fReady > 0.4 ) };
@@ -954,5 +954,5 @@ TController::determine_consist_state() {
         && ( false == IsAnyConverterPresent || true == IsAnyConverterEnabled )
         && ( false == IsAnyCompressorPresent || true == IsAnyCompressorEnabled )
         // the ai goes back to preparing the engine and switches that converter on, the human driver may run with it off
-        && ( false == AIControllFlag || false == islocalconverterswitchoff );
+        && ( false == aiControlled || false == islocalconverterswitchoff );
 }
