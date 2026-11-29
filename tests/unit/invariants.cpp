@@ -18,13 +18,13 @@ std::string values(std::initializer_list<std::pair<char const *, double>> Values
 	return result;
 }
 
-bool electric(TMoverParameters const &M) {
+bool electric(physics::Vehicle const &M) {
 	return M.EngineType == TEngineType::ElectricSeriesMotor || M.EngineType == TEngineType::ElectricInductionMotor;
 }
 
-double max_brake_press(TMoverParameters const &M) {
+double max_brake_press(physics::Vehicle const &M) {
 	auto result{0.0};
-	for (auto const press : M.MaxBrakePress) {
+	for (auto const press : M.brakes.maxCylinderPressure) {
 		result = std::max(result, press);
 	}
 	return result;
@@ -42,59 +42,59 @@ std::vector<invariant> const &invariants() {
 	    {"every value a number",
 	     [](auto const &M, double, auto const *) {
 		     std::initializer_list<double> const values{M.V,          M.AccS,          M.Ft,         M.Fb,         M.Im,          M.Itot,      M.EngineVoltage,
-		                                                M.enrot,      M.PipePress,     M.BrakePress, M.LocBrakePress, M.ScndPipePress, M.Compressor, M.BatteryVoltage};
+		                                                M.enrot,      M.brakePipe.pressure,     M.brakes.cylinderPressure, M.brakes.independentCylinderPressure, M.mainPipe.pressure, M.air.mainReservoirPressure, M.lowVoltage.batteryVoltage};
 		     return std::ranges::all_of(values, [](double const Value) { return std::isfinite(Value); });
 	     },
 	     [](auto const &M) {
 		     return values({{"V", M.V}, {"AccS", M.AccS}, {"Ft", M.Ft}, {"Fb", M.Fb}, {"Im", M.Im}, {"Itot", M.Itot}, {"EngineVoltage", M.EngineVoltage},
-		                    {"enrot", M.enrot}, {"PipePress", M.PipePress}, {"BrakePress", M.BrakePress}, {"LocBrakePress", M.LocBrakePress},
-		                    {"ScndPipePress", M.ScndPipePress}, {"Compressor", M.Compressor}, {"BatteryVoltage", M.BatteryVoltage}});
+		                    {"enrot", M.enrot}, {"PipePress", M.brakePipe.pressure}, {"BrakePress", M.brakes.cylinderPressure}, {"LocBrakePress", M.brakes.independentCylinderPressure},
+		                    {"ScndPipePress", M.mainPipe.pressure}, {"Compressor", M.air.mainReservoirPressure}, {"BatteryVoltage", M.lowVoltage.batteryVoltage}});
 	     }},
 	    {"brake cylinders between empty and the vehicle's highest pressure",
 	     [](auto const &M, double, auto const *) {
 		     // a step overshoots the setting a little: the EU07's LSt fills its cylinders to 4.0 bar of its 3.8
 		     auto const limit{1.1 * max_brake_press(M) + pressure_margin};
-		     return M.BrakePress >= -pressure_margin && M.BrakePress <= limit && M.LocBrakePress >= -pressure_margin && M.LocBrakePress <= limit;
+		     return M.brakes.cylinderPressure >= -pressure_margin && M.brakes.cylinderPressure <= limit && M.brakes.independentCylinderPressure >= -pressure_margin && M.brakes.independentCylinderPressure <= limit;
 	     },
-	     [](auto const &M) { return values({{"BrakePress", M.BrakePress}, {"LocBrakePress", M.LocBrakePress}, {"max(MaxBrakePress)", max_brake_press(M)}}); }},
+	     [](auto const &M) { return values({{"BrakePress", M.brakes.cylinderPressure}, {"LocBrakePress", M.brakes.independentCylinderPressure}, {"max(MaxBrakePress)", max_brake_press(M)}}); }},
 	    {"pipes between empty and the highest governor setting",
 	     [](auto const &M, double, auto const *) {
 		     // all the air comes from the main reservoirs, which the game sets up to 10 bar, some (the Impuls) to 12;
 		     // the driver's valve in its filling position joins the brake pipe to them
-		     auto const highest{1.01 * std::max(10.0, M.MaxCompressor) + pressure_margin};
-		     std::initializer_list<double> const pressures{M.PipePress, M.ScndPipePress, M.Compressor};
+		     auto const highest{1.01 * std::max(10.0, M.air.compressor.maxPressure) + pressure_margin};
+		     std::initializer_list<double> const pressures{M.brakePipe.pressure, M.mainPipe.pressure, M.air.mainReservoirPressure};
 		     return std::ranges::all_of(pressures, [highest](double const Press) { return Press >= -pressure_margin && Press <= highest; });
 	     },
-	     [](auto const &M) { return values({{"PipePress", M.PipePress}, {"ScndPipePress", M.ScndPipePress}, {"Compressor", M.Compressor}}); }},
+	     [](auto const &M) { return values({{"PipePress", M.brakePipe.pressure}, {"ScndPipePress", M.mainPipe.pressure}, {"Compressor", M.air.mainReservoirPressure}}); }},
 	    {"main reservoir no higher than the compressor's governor",
-	     [](auto const &M, double, auto const *) { return M.MaxCompressor <= 0.0 || M.Compressor <= 1.01 * M.MaxCompressor + pressure_margin; },
-	     [](auto const &M) { return values({{"Compressor", M.Compressor}, {"MaxCompressor", M.MaxCompressor}}); }},
+	     [](auto const &M, double, auto const *) { return M.air.compressor.maxPressure <= 0.0 || M.air.mainReservoirPressure <= 1.01 * M.air.compressor.maxPressure + pressure_margin; },
+	     [](auto const &M) { return values({{"Compressor", M.air.mainReservoirPressure}, {"MaxCompressor", M.air.compressor.maxPressure}}); }},
 	    {"no motor current with the line breaker open",
-	     [](auto const &M, double, auto const *) { return M.Mains || false == electric(M) || std::abs(M.Im) < 1.0; },
-	     [](auto const &M) { return values({{"Mains", M.Mains}, {"Im", M.Im}, {"Itot", M.Itot}}); }},
+	     [](auto const &M, double, auto const *) { return M.lineBreaker.closed || false == electric(M) || std::abs(M.Im) < 1.0; },
+	     [](auto const &M) { return values({{"Mains", M.lineBreaker.closed}, {"Im", M.Im}, {"Itot", M.Itot}}); }},
 	    {"no motor current with the line contactors open, but for the dynamic brake",
 	     [](auto const &M, double, auto const *) {
 		     // the dynamic brake closes its own circuit of the motors and the resistors
-		     return M.StLinFlag || M.DynamicBrakeFlag || M.EngineType != TEngineType::ElectricSeriesMotor || std::abs(M.Im) < 1.0;
+		     return M.lineContactors.closed || M.brakes.electrodynamic.on || M.EngineType != TEngineType::ElectricSeriesMotor || std::abs(M.Im) < 1.0;
 	     },
 	     [](auto const &M) {
-		     return values({{"StLinFlag", M.StLinFlag}, {"DynamicBrakeFlag", M.DynamicBrakeFlag}, {"Im", M.Im}, {"MainCtrlActualPos", M.MainCtrlActualPos}});
+		     return values({{"StLinFlag", M.lineContactors.closed}, {"DynamicBrakeFlag", M.brakes.electrodynamic.on}, {"Im", M.Im}, {"MainCtrlActualPos", M.MainCtrlActualPos}});
 	     }},
 	    {"no tractive force without power",
 	     [](auto const &M, double, auto const *) { return M.Power >= 0.01 || std::abs(M.Ft) < 1.0; },
 	     [](auto const &M) { return values({{"Power", M.Power}, {"Ft", M.Ft}}); }},
 	    {"engine fill between none and full",
-	     [](auto const &M, double, auto const *) { return M.dizel_fill >= 0.0 && M.dizel_fill <= 1.0; },
-	     [](auto const &M) { return values({{"dizel_fill", M.dizel_fill}}); }},
+	     [](auto const &M, double, auto const *) { return M.diesel.fill >= 0.0 && M.diesel.fill <= 1.0; },
+	     [](auto const &M) { return values({{"dizel_fill", M.diesel.fill}}); }},
 	    {"diesel engine turning forward, no faster than its top speed",
 	     [](auto const &M, double, auto const *) {
 		     // the governor lets it overshoot a little (the SN61 by 1%)
-		     return M.EngineType != TEngineType::DieselEngine || (M.enrot >= 0.0 && M.enrot <= 1.05 * M.dizel_nmax);
+		     return M.EngineType != TEngineType::DieselEngine || (M.enrot >= 0.0 && M.enrot <= 1.05 * M.diesel.maxRevolutions);
 	     },
-	     [](auto const &M) { return values({{"enrot", M.enrot}, {"dizel_nmax", M.dizel_nmax}}); }},
+	     [](auto const &M) { return values({{"enrot", M.enrot}, {"dizel_nmax", M.diesel.maxRevolutions}}); }},
 	    {"battery no higher than its nominal voltage",
-	     [](auto const &M, double, auto const *) { return M.NominalBatteryVoltage <= 0.0 || M.BatteryVoltage <= 1.05 * M.NominalBatteryVoltage; },
-	     [](auto const &M) { return values({{"BatteryVoltage", M.BatteryVoltage}, {"NominalBatteryVoltage", M.NominalBatteryVoltage}}); }},
+	     [](auto const &M, double, auto const *) { return M.lowVoltage.nominalBatteryVoltage <= 0.0 || M.lowVoltage.batteryVoltage <= 1.05 * M.lowVoltage.nominalBatteryVoltage; },
+	     [](auto const &M) { return values({{"BatteryVoltage", M.lowVoltage.batteryVoltage}, {"NominalBatteryVoltage", M.lowVoltage.nominalBatteryVoltage}}); }},
 	    {"distance counted as the speed runs",
 	     [](auto const &M, double Time, auto const *Before) {
 		     if (Before == nullptr) {
@@ -115,8 +115,8 @@ std::vector<invariant> const &invariants() {
 	     },
 	     [](auto const &M) { return values({{"V", M.V}, {"AccS", M.AccS}}); }},
 	    {"hand brake applied, the wheels braked on the move",
-	     [](auto const &M, double, auto const *) { return false == M.MBrake || M.ManualBrakePos == 0 || std::abs(M.V) < 0.5 || std::abs(M.Fb) > 0.0; },
-	     [](auto const &M) { return values({{"ManualBrakePos", M.ManualBrakePos}, {"V", M.V}, {"Fb", M.Fb}}); }},
+	     [](auto const &M, double, auto const *) { return false == M.brakes.hasHandBrake || M.brakes.handBrakePosition == 0 || std::abs(M.V) < 0.5 || std::abs(M.Fb) > 0.0; },
+	     [](auto const &M) { return values({{"ManualBrakePos", M.brakes.handBrakePosition}, {"V", M.V}, {"Fb", M.Fb}}); }},
 	};
 	return rules;
 }
