@@ -22,6 +22,8 @@ namespace scene
 {
 class shape_node;
 }
+class TAnimModel;
+class TModel3d;
 
 namespace gfx
 {
@@ -65,7 +67,9 @@ struct insect_place
 
 // the places of the insects near the camera on the shapes of the classic terrain (and other scenery) whose material is grass or
 // water by its name, the nearly level triangles of them: points picked on them once, the same every time, kept while they're
-// near; each a place of a cluster of butterflies or a swarm of flies (or both) now, as many as the insects of the time
+// near; and at the models of grass set in the scenery (grass_l61 and the like), each standing for a few square metres of it.
+// each a place of a cluster of butterflies or a swarm of flies (or both) now, as many as the insects of the time, the nearest
+// ones when there are too many
 class insect_places
 {
   public:
@@ -92,9 +96,12 @@ class insect_places
 	};
 	// the kind of a material by its name: -1 neither, 0 grass, 1 water
 	int kind_of(material_handle Material);
+	// the kind of a model by the name of its file: -1 neither, 0 grass (grass_l61, trawa...), 1 reeds by water (sitowie)
+	int kind_of(TModel3d const *Model);
 	shape_points const &points_of(scene::shape_node const &Shape, bool Water);
 
 	std::unordered_map<material_handle, int> m_kinds;
+	std::unordered_map<TModel3d const *, int> m_modelkinds;
 	std::unordered_map<scene::shape_node const *, shape_points> m_shapes;
 	std::vector<insect_place> m_places;
 	std::uint32_t m_tick{0};

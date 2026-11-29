@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <string>
 
+#include "model/AnimModel.h"
+#include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
@@ -50,7 +52,11 @@ float constexpr POINT_AREA{40.f};
 int constexpr MOST_POINTS_OF_TRIANGLE{400};
 std::size_t constexpr MOST_POINTS_OF_SHAPE{60000};
 int constexpr MOST_WATER_SWARMS{3};
-std::size_t constexpr MOST_PLACES{256};
+std::size_t constexpr MOST_PLACES{384};
+// the most places looked at before the nearest are kept
+std::size_t constexpr MOST_GATHERED{4096};
+// the square metres of grass a model of grass stands for
+float constexpr MODEL_AREA{6.f};
 // the triangles nearly level only (the normal's height)
 float constexpr LEVEL{0.8f};
 // the points of a shape not nearby for so many gathers are let go, looked for every so many
@@ -160,6 +166,28 @@ int insect_places::kind_of(material_handle const Material)
 	return kind;
 }
 
+int insect_places::kind_of(TModel3d const *Model)
+{
+	auto const lookup{m_modelkinds.find(Model)};
+	if (lookup != m_modelkinds.end())
+		return lookup->second;
+	auto kind{-1};
+	if (Model != nullptr)
+	{
+		auto name{Model->NameGet()};
+		std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const c) { return static_cast<char>(std::tolower(c)); });
+		if (has(name, "snow") || has(name, "snieg") || has(name, "zima") || has(name, "winter"))
+			kind = -1;
+		else if (has(name, "sitow") || has(name, "trzcin") || has(name, "reed") || has(name, "palka"))
+			kind = 1;
+		else if (has(name, "grass") || has(name, "traw") || has(name, "turzyc") || has(name, "laka") || has(name, "meadow") || has(name, "chwast") || has(name, "zboz") ||
+		         has(name, "kwiat") || has(name, "flower"))
+			kind = 0;
+	}
+	m_modelkinds.emplace(Model, kind);
+	return kind;
+}
+
 insect_places::shape_points const &insect_places::points_of(scene::shape_node const &Shape, bool const Water)
 {
 	auto &entry{m_shapes[&Shape]};
@@ -257,7 +285,7 @@ std::vector<insect_place> const &insect_places::gather(glm::dvec3 const &Camera,
 			return;
 		for (auto const &point : points.points)
 		{
-			if (m_places.size() >= MOST_PLACES)
+			if (m_places.size() >= MOST_GATHERED)
 				return;
 			glm::dvec3 const offset{glm::dvec3{point.position} - camera};
 			auto const distance2{offset.x * offset.x + offset.z * offset.z};
@@ -272,6 +300,31 @@ std::vector<insect_place> const &insect_places::gather(glm::dvec3 const &Camera,
 				continue;
 			m_places.push_back(insect_place{glm::vec4{glm::vec3{offset}, static_cast<float>(point.number >> 8)}, glm::vec4{point.normal, point.water ? 1.f : 0.f}, butterflies, flies});
 		}
+	};
+	// a model of grass: a place at its foot, the ground level there
+	auto const model = [&](TAnimModel const *Instance) {
+		if ((Instance == nullptr) || (false == Instance->visible()) || (m_places.size() >= MOST_GATHERED))
+			return;
+		auto const kind{kind_of(Instance->Model())};
+		if (kind < 0)
+			return;
+		auto const &location{Instance->location()};
+		glm::dvec3 const offset{location - Camera};
+		auto const distance2{offset.x * offset.x + offset.z * offset.z};
+		if ((distance2 > nearby * nearby) || (std::abs(offset.y) > nearby))
+			return;
+		auto const number{point_number(location)};
+		auto const share{MODEL_AREA / POINT_AREA};
+		auto const pick1{unit(mix(number ^ 0x5BD1E995u))};
+		auto const pick2{unit(mix(number ^ 0x27D4EB2Fu))};
+		auto const iswater{kind == 1};
+		// reeds stand by water: flies over them as over water, butterflies as over grass
+		auto const butterflies{(pick1 < clusters * share) ? BUTTERFLIES_PER_CLUSTER : 0};
+		auto const flyable{distance2 <= flynearby * flynearby};
+		auto const flies{((flyable && (pick2 < (iswater ? water : swarms) * share)) ? 1 : 0) * FLIES_PER_SWARM};
+		if (butterflies + flies == 0)
+			return;
+		m_places.push_back(insect_place{glm::vec4{glm::vec3{offset}, static_cast<float>(number >> 8)}, glm::vec4{0.f, 1.f, 0.f, iswater ? 1.f : 0.f}, butterflies, flies});
 	};
 	std::vector<scene::basic_section *> sections;
 	simulation::Region->sections(Camera, static_cast<float>(nearby), sections);
@@ -291,7 +344,19 @@ std::vector<insect_place> const &insect_places::gather(glm::dvec3 const &Camera,
 				shape(entry);
 			for (auto const &entry : cell.m_shapestranslucent)
 				shape(entry);
+			for (auto const *instance : cell.m_instancesopaque)
+				model(instance);
+			for (auto const *instance : cell.m_instancetranslucent)
+				model(instance);
 		}
+	}
+	if (m_places.size() > MOST_PLACES)
+	{
+		// the nearest ones
+		std::nth_element(m_places.begin(), m_places.begin() + MOST_PLACES, m_places.end(), [](insect_place const &Left, insect_place const &Right) {
+			return Left.point.x * Left.point.x + Left.point.z * Left.point.z < Right.point.x * Right.point.x + Right.point.z * Right.point.z;
+		});
+		m_places.resize(MOST_PLACES);
 	}
 	return m_places;
 }
