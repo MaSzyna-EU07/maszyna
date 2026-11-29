@@ -91,7 +91,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	CreateBrakePipes();
 
 	if (LightsPosNo > 0)
-		LightsPos = LightsDefPos;
+		lightsPos = LightsDefPos;
 
 	// set default wiper switch position
 	wiperSwitchPos = WiperDefaultPos;

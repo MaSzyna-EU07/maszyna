@@ -131,7 +131,7 @@ void close_line_breaker(driven const &Driven) {
 	Driven.cab.RelayReset(relay_t::maincircuitground | relay_t::tractionnmotoroverload | relay_t::primaryconverteroverload);
 	if (controlling.EngineType == TEngineType::DieselEngine) {
 		// a mechanical diesel starts at idle, the first position giving the engine fuel
-		while (controlling.RList[controlling.MainCtrlPos].Mn == 0 && controlling.IncMainCtrl(1)) {
+		while (controlling.RList[controlling.MainCtrlPos()].Mn == 0 && controlling.IncMainCtrl(1)) {
 			// up to the first position with fuel
 		}
 	}

@@ -92,7 +92,7 @@ TEST_CASE("diesel: the 214M railbus's torque converter, gears and retarder") {
 	auto &railbus{scenario.cab()};
 	scenario.get_going();
 	scenario.full_power(60.0);
-	CHECK(railbus.MainCtrlPos == 5);
+	CHECK(railbus.MainCtrlPos() == 5);
 	CHECK(railbus.eimic_real == doctest::Approx(1.0));
 	CHECK(railbus.torqueConverter.lockedUp);
 	CHECK(railbus.ScndCtrlActualPos == railbus.ScndCtrlPosNo);
@@ -101,7 +101,7 @@ TEST_CASE("diesel: the 214M railbus's torque converter, gears and retarder") {
 		bool retarder;
 		bool air;
 	};
-	auto number{railbus.MainCtrlPos};
+	auto number{railbus.MainCtrlPos()};
 	for (auto const &[eimic, retarder, air] : {position{1.0, false, false}, position{0.0, false, false}, position{-1.0, true, false}, position{0.0, false, true}}) {
 		--number;
 		CAPTURE(number);
@@ -193,7 +193,7 @@ TEST_CASE("diesel: the SM42's shunt mode, switched on and off with one move of t
 	CHECK(sm42.ShuntMode);
 	scenario.get_going();
 	scenario.act("shunting power");
-	sm42.AnPos = 0.5;
+	sm42.SetAnPos(0.5);
 	CHECK(sm42.IncMainCtrl(1));
 	scenario.wait(60.0);
 	CHECK(sm42.Vel > 1.0);

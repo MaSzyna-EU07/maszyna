@@ -108,7 +108,7 @@ TEST_CASE("traction: the ET42 at the high current setting, its halves in series,
 		scenario.full_power(60.0);
 		// at the high current setting the controller stops at the last series position: the halves' motors stay
 		// in series, at half the voltage each, for a heavy start, and the train crawls
-		CHECK((et42.RList[et42.MainCtrlPos].Bn > 1) != high);
+		CHECK((et42.RList[et42.MainCtrlPos()].Bn > 1) != high);
 		CHECK(et42.Vel > (high ? 30.0 : 90.0));
 		CHECK(et42.Vel < (high ? 50.0 : 110.0));
 		scenario.act("controller to zero");
@@ -154,14 +154,14 @@ TEST_CASE("traction: the field shunting relays of the diesel-electric locomotive
 		CHECK(controlling.RelayType == relaytype);
 		scenario.get_going();
 		scenario.full_power(120.0);
-		CHECK(controlling.ScndCtrlPos == controlling.ScndCtrlPosNo);
+		CHECK(controlling.ScndCtrlPos() == controlling.ScndCtrlPosNo);
 		auto expected{shunting.begin()};
 		for (auto const position : {11, 10, 7, 3}) {
 			CAPTURE(position);
 			scenario.act(std::format("notch back to {}", position));
 			scenario.notch_back(position);
 			scenario.wait(15.0);
-			CHECK(controlling.ScndCtrlPos == *expected++);
+			CHECK(controlling.ScndCtrlPos() == *expected++);
 		}
 		stop(scenario);
 		scenario.check();

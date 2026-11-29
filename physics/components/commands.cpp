@@ -141,10 +141,10 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 		// sent as MainCtrlPosForCoupled(), passed on unchanged
 		if (auto const position{MainCtrlPosFromCoupled(static_cast<int>(floor(CValue1)))}; MainCtrlPosNo >= position)
 		{
-			MainCtrlPos = position;
+			mainCtrlPos = position;
 			if (DelayCtrlFlag)
 			{
-				if (lineContactors.TimeSinceSwitch() >= InitialCtrlDelay && MainCtrlPos == 1)
+				if (lineContactors.TimeSinceSwitch() >= InitialCtrlDelay && mainCtrlPos == 1)
 					lineContactors.RestartSwitchTimer();
 			}
 			else if (lineContactors.TimeSinceSwitch() > CtrlDelay)
@@ -156,7 +156,7 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 	{
 		if (ScndCtrlPosNo >= floor(CValue1))
 		{
-			ScndCtrlPos = static_cast<int>(floor(CValue1));
+			scndCtrlPos = static_cast<int>(floor(CValue1));
 			if (lineContactors.TimeSinceSwitch() > CtrlDelay)
 				lineContactors.RestartSwitchTimer();
 		}

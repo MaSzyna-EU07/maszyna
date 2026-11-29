@@ -24,15 +24,15 @@ char lower_ascii(char const Character) {
 
 // the controllers of the vehicle to the positions giving no power, and the vehicles it controls told so
 void cut_power(physics::Vehicle &Vehicle) {
-	Vehicle.MainCtrlPos = Vehicle.MainCtrlNoPowerPos();
-	Vehicle.ScndCtrlPos = 0;
+	Vehicle.SetMainCtrlPos(Vehicle.MainCtrlNoPowerPos());
+	Vehicle.SetScndCtrlPos(0);
 	// what the integrated handle and the cruise control asked for last stays in force until somebody drives
 	Vehicle.eimic = 0.0;
 	Vehicle.eimic_real = 0.0;
 	Vehicle.SpeedCtrlValue = 0.0;
 	Vehicle.SpeedCtrlUnit.IsActive = false;
 	Vehicle.SendCtrlToNext(VehicleCommand::mainController, Vehicle.MainCtrlPosForCoupled(), Vehicle.CabActive);
-	Vehicle.SendCtrlToNext(VehicleCommand::secondaryController, Vehicle.ScndCtrlPos, Vehicle.CabActive);
+	Vehicle.SendCtrlToNext(VehicleCommand::secondaryController, Vehicle.ScndCtrlPos(), Vehicle.CabActive);
 	Vehicle.SendCtrlToNext(VehicleCommand::integratedController, 0.0, Vehicle.CabActive);
 }
 
@@ -128,7 +128,7 @@ void secure(physics::Vehicle &Occupied, physics::Vehicle &Controlling) {
 		}
 	}
 	Occupied.CabDeactivisation();
-	Occupied.CabOccupied = 0;
+	Occupied.SetCabOccupied(0);
 }
 
 } // namespace crew

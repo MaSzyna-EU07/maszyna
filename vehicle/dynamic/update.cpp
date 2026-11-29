@@ -329,9 +329,9 @@ void TDynamicObject::updateDriver( double const dt1 )
 // (physics::ConsistBrakeBlending), over the vehicles in their order from the occupied cab
 void TDynamicObject::distributeInductionBraking( double const dt1 )
 {
-    auto const forward { DirectionGet() * physics->CabOccupied > 0 };
+    auto const forward { DirectionGet() * physics->CabOccupied() > 0 };
     std::vector<physics::Vehicle *> consist;
-    for( TDynamicObject *vehicle = GetFirstDynamic( physics->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control ); vehicle != nullptr;
+    for( TDynamicObject *vehicle = GetFirstDynamic( physics->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control ); vehicle != nullptr;
          vehicle = forward ? vehicle->Next( Coupling::control ) : vehicle->Prev( Coupling::control ) ) {
         consist.emplace_back( vehicle->physics );
     }
@@ -887,7 +887,7 @@ void TDynamicObject::updateWipers( double const dt1 )
 		for (int i = 0; i < dWiperPos.size(); i++) // iteracja po kazdej wycieraczce
 		{
 			bool wipersActive;
-			auto const bytesum = physics->WiperList[physics->wiperSwitchPos].byteSum;
+			auto const bytesum = physics->WiperList[physics->WiperSwitchPos()].byteSum;
             // rozroznienie kabinowe
             if (physics->CabActive == 1)
             {
@@ -949,7 +949,7 @@ void TDynamicObject::updateWipers( double const dt1 )
 						sWiperToParkPlayed = false;
 						wiperOutTimer[i] = 0.0;
 						wiperDirection[i] = false;
-						workingSwitchPos[i] = physics->wiperSwitchPos; // update configuration
+						workingSwitchPos[i] = physics->WiperSwitchPos(); // update configuration
 					}
 
                 }
@@ -966,7 +966,7 @@ void TDynamicObject::updateMirrors( double const dt1 )
     auto const mirrorright { dMirrorMoveR };
     if( physics->Vel > physics->MirrorVelClose
 		|| physics->CabActive == 0 && activation::mirrors
-		|| physics->MirrorForbidden ) {
+		|| physics->MirrorForbidden() ) {
         // automatically fold mirrors when above velocity threshold
         if( dMirrorMoveL > 0.0 ) {
             dMirrorMoveL = std::max(
@@ -1092,8 +1092,8 @@ void TDynamicObject::RadioStop()
     if( Mechanik ) {
         // o ile ktoś go prowadzi
 		if( physics->SecuritySystem.radiostop_available()
-         && physics->Radio
-         && physics->RadioFuse ) {
+         && physics->Radio()
+         && physics->RadioFuse() ) {
             // jeśli pojazd ma RadioStop i jest on aktywny
             // HACK cast until math types unification
 			glm::dvec3 pos = static_cast<glm::dvec3>(vPosition);

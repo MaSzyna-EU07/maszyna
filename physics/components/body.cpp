@@ -67,7 +67,7 @@ int DirF(VehicleEnd CouplerN)
 // *************************************************************************************************
 //  główny konstruktor
 // *************************************************************************************************
-physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, std::string const &NameInit, int Cab) : TypeName(TypeNameInit), Name(NameInit), CabOccupied(Cab)
+physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, std::string const &NameInit, int Cab) : TypeName(TypeNameInit), Name(NameInit), cabOccupied(Cab)
 {
 	WriteLog("------------------------------------------------------");
 	WriteLog("init default physic values for " + NameInit + ", [" + TypeNameInit + "]");
@@ -421,14 +421,14 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 	{
 		if (MotorOverloadRelayHighThreshold)
 		{ // set high threshold
-			if (TrainType != train_type::et42 ? RList[MainCtrlPos].Bn < 2 : MainCtrlPos == 0)
+			if (TrainType != train_type::et42 ? RList[mainCtrlPos].Bn < 2 : mainCtrlPos == 0)
 			{
 				Imax = ImaxHi;
 			}
 		}
 		else
 		{ // set low threshold
-			if (TrainType != train_type::et42 || MainCtrlPos == 0)
+			if (TrainType != train_type::et42 || mainCtrlPos == 0)
 			{
 				Imax = ImaxLo;
 			}

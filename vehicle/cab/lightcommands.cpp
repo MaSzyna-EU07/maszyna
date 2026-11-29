@@ -51,7 +51,7 @@ http://mozilla.org/MPL/2.0/.
 // the cab light switch (cablight_sw:) is bound to the light state and follows it by itself
 void TTrain::set_cab_light_from_lights_preset()
 {
-	auto const cablight{occupied->LightsPresetCabLight(occupied->LightsPos)};
+	auto const cablight{occupied->LightsPresetCabLight(occupied->LightsPos())};
 	if (false == cablight.has_value())
 	{
 		return;
@@ -94,11 +94,11 @@ void TTrain::OnCommand_lightspresetactivatenext(TTrain *Train, command_data cons
 		return;
 	}
 
-	if (Train->occupied->LightsPos < Train->occupied->LightsPosNo || true == Train->occupied->LightsWrap)
+	if (Train->occupied->LightsPos() < Train->occupied->LightsPosNo || true == Train->occupied->LightsWrap)
 	{
 		// active light preset is stored as value in range 1-LigthPosNo
-		auto const restartcycle{Train->occupied->LightsPos >= Train->occupied->LightsPosNo};
-		Train->occupied->LightsPos = false == restartcycle ? Train->occupied->LightsPos + 1 : 1; // wrap mode
+		auto const restartcycle{Train->occupied->LightsPos() >= Train->occupied->LightsPosNo};
+		Train->occupied->SetLightsPos(false == restartcycle ? Train->occupied->LightsPos() + 1 : 1); // wrap mode
 
 		Train->Dynamic()->SetLights();
 		Train->set_cab_light_from_lights_preset();
@@ -107,13 +107,13 @@ void TTrain::OnCommand_lightspresetactivatenext(TTrain *Train, command_data cons
 		{
 			if (false == restartcycle)
 			{
-				Train->ggLightsButton.UpdateValue(static_cast<float>(Train->occupied->LightsPos - 1), Train->dsbSwitch);
+				Train->ggLightsButton.UpdateValue(static_cast<float>(Train->occupied->LightsPos() - 1), Train->dsbSwitch);
 			}
 			else
 			{
 				// past the last position to the first one: a knob turning all the way round turns on rather than
 				// back across all the positions, and the position reached sounds (eu07/maszyna#464)
-				Train->ggLightsButton.UpdateValueWrapped(static_cast<float>(Train->occupied->LightsPos - 1), true, Train->occupied->LightsPosNo, Train->dsbSwitch);
+				Train->ggLightsButton.UpdateValueWrapped(static_cast<float>(Train->occupied->LightsPos() - 1), true, Train->occupied->LightsPosNo, Train->dsbSwitch);
 			}
 		}
 	}
@@ -133,11 +133,11 @@ void TTrain::OnCommand_lightspresetactivateprevious(TTrain *Train, command_data 
 		return;
 	}
 
-	if (Train->occupied->LightsPos > 1 || true == Train->occupied->LightsWrap)
+	if (Train->occupied->LightsPos() > 1 || true == Train->occupied->LightsWrap)
 	{
 		// active light preset is stored as value in range 1-LigthPosNo
-		auto const restartcycle{Train->occupied->LightsPos <= 1};
-		Train->occupied->LightsPos = false == restartcycle ? Train->occupied->LightsPos - 1 : Train->occupied->LightsPosNo; // wrap mode
+		auto const restartcycle{Train->occupied->LightsPos() <= 1};
+		Train->occupied->SetLightsPos(false == restartcycle ? Train->occupied->LightsPos() - 1 : Train->occupied->LightsPosNo); // wrap mode
 
 		Train->Dynamic()->SetLights();
 		Train->set_cab_light_from_lights_preset();
@@ -146,12 +146,12 @@ void TTrain::OnCommand_lightspresetactivateprevious(TTrain *Train, command_data 
 		{
 			if (false == restartcycle)
 			{
-				Train->ggLightsButton.UpdateValue(static_cast<float>(Train->occupied->LightsPos - 1), Train->dsbSwitch);
+				Train->ggLightsButton.UpdateValue(static_cast<float>(Train->occupied->LightsPos() - 1), Train->dsbSwitch);
 			}
 			else
 			{
 				// back past the first position to the last one, the same way (eu07/maszyna#464)
-				Train->ggLightsButton.UpdateValueWrapped(static_cast<float>(Train->occupied->LightsPos - 1), false, Train->occupied->LightsPosNo, Train->dsbSwitch);
+				Train->ggLightsButton.UpdateValueWrapped(static_cast<float>(Train->occupied->LightsPos() - 1), false, Train->occupied->LightsPosNo, Train->dsbSwitch);
 			}
 		}
 	}
@@ -205,7 +205,7 @@ void TTrain::OnCommand_lightsset(TTrain *Train, command_data const &Command)
 	// set custom item in Lights inventory
 	Train->occupied->Lights[VehicleEnd::front][17] = static_cast<int>(Command.param1);
 	Train->occupied->Lights[VehicleEnd::rear][17] = static_cast<int>(Command.param2);
-	Train->occupied->LightsPos = 18; // nasza custom pozycja
+	Train->occupied->SetLightsPos(18); // nasza custom pozycja
 	Train->Dynamic()->SetLights();
 }
 
@@ -829,7 +829,7 @@ void TTrain::OnCommand_modernlightdimmerincrease(TTrain *Train, command_data con
 		// update modern dimmer state
 		if (false == Train->occupied->stepDimmerPosition(1))
 			return; // już na maksimum i nie można cyklicznie
-		auto const dimPos = Train->occupied->modernDimmerPosition;
+		auto const dimPos = Train->occupied->DimmerPosition();
 		// update lightning
 		// Train->Dynamic()->SetLights();
 		Train->Dynamic()->SetLightDimmings();
@@ -848,7 +848,7 @@ void TTrain::OnCommand_modernlightdimmerdecrease(TTrain *Train, command_data con
 	{
 		if (false == Train->occupied->stepDimmerPosition(-1))
 			return; // już na minimum i nie można cyklicznie
-		auto const dimPos = Train->occupied->modernDimmerPosition;
+		auto const dimPos = Train->occupied->DimmerPosition();
 
 		// Train->Dynamic()->SetLights();
 		Train->Dynamic()->SetLightDimmings();
@@ -1053,7 +1053,7 @@ void TTrain::OnCommand_headlightsdimtoggle(TTrain *Train, command_data const &Co
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (Train->DynamicObject->physics->modernDimmerPosition == 0)
+		if (Train->DynamicObject->physics->DimmerPosition() == 0)
 		{
 			// turn on
 			OnCommand_headlightsdimenable(Train, Command);
@@ -1089,7 +1089,7 @@ void TTrain::OnCommand_headlightsdimenable(TTrain *Train, command_data const &Co
 
 		Train->DynamicObject->DimHeadlights = true;
 		*/
-		Train->DynamicObject->physics->modernDimmerPosition = Train->DynamicObject->physics->clampDimmerPosition(1); // ustawiamy modern dimmer na flage przyciemnienia
+		Train->DynamicObject->physics->SetDimmerPosition(Train->DynamicObject->physics->clampDimmerPosition(1)); // ustawiamy modern dimmer na flage przyciemnienia
 		Train->DynamicObject->SetLightDimmings();
 	}
 }
@@ -1115,7 +1115,7 @@ void TTrain::OnCommand_headlightsdimdisable(TTrain *Train, command_data const &C
 		Train->DynamicObject->DimHeadlights = false;
 
 		*/
-		Train->DynamicObject->physics->modernDimmerPosition = 0; // ustawiamy modern dimmer na flage rozjasnienia
+		Train->DynamicObject->physics->SetDimmerPosition(0); // ustawiamy modern dimmer na flage rozjasnienia
 		Train->DynamicObject->SetLightDimmings();
 	}
 }

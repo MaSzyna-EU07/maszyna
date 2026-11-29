@@ -51,24 +51,24 @@ void TTrain::OnCommand_wiperswitchincrease(TTrain *Train, command_data const &Co
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->wiperSwitchPos++;
-		if (Train->occupied->wiperSwitchPos > Train->occupied->WiperListSize - 1)
-			Train->occupied->wiperSwitchPos = Train->occupied->WiperListSize - 1;
+		Train->occupied->SetWiperSwitchPos(Train->occupied->WiperSwitchPos() + 1);
+		if (Train->occupied->WiperSwitchPos() > Train->occupied->WiperListSize - 1)
+			Train->occupied->SetWiperSwitchPos(Train->occupied->WiperListSize - 1);
 
 		// Visual feedback
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wiperSwitchPos), Train->dsbSwitch);
+		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->WiperSwitchPos()), Train->dsbSwitch);
 	}
 }
 void TTrain::OnCommand_wiperswitchdecrease(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->wiperSwitchPos--;
-		if (Train->occupied->wiperSwitchPos < 0)
-			Train->occupied->wiperSwitchPos = 0;
+		Train->occupied->SetWiperSwitchPos(Train->occupied->WiperSwitchPos() - 1);
+		if (Train->occupied->WiperSwitchPos() < 0)
+			Train->occupied->SetWiperSwitchPos(0);
 
 		// visual feedback
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wiperSwitchPos), Train->dsbSwitch);
+		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->WiperSwitchPos()), Train->dsbSwitch);
 	}
 }
 
@@ -560,7 +560,7 @@ void TTrain::OnCommand_cabchangeforward(TTrain *Train, command_data const &Comma
 			{
 				// przejscie do nastepnego pojazdu
 				auto *targetvehicle = exitdirection == VehicleEnd::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
-				targetvehicle->physics->CabOccupied = Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1;
+				targetvehicle->physics->SetCabOccupied(Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1);
 				Train->MoveToVehicle(targetvehicle);
 			}
 		}
@@ -590,7 +590,7 @@ void TTrain::OnCommand_cabchangebackward(TTrain *Train, command_data const &Comm
 			{
 				// przejscie do nastepnego pojazdu
 				auto *targetvehicle = exitdirection == VehicleEnd::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
-				targetvehicle->physics->CabOccupied = Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1;
+				targetvehicle->physics->SetCabOccupied(Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1);
 				Train->MoveToVehicle(targetvehicle);
 			}
 		}

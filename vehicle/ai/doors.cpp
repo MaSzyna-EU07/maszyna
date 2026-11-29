@@ -186,7 +186,7 @@ TController::control_doors() {
     // HACK: crude way to deal with automatic door opening on W4 preventing further ride
     // for human-controlled vehicles with no door control and dynamic brake auto-activating with door open
     // TODO: check if this situation still happens and the hack is still needed
-    if( false == AIControllFlag && (mvControlling->EngineType == TEngineType::DieselEngine ? mvControlling->RList[mvControlling->MainCtrlPos].Mn > 0 : mvControlling->MainCtrlPowerPos() > 0) ) {
+    if( false == AIControllFlag && (mvControlling->EngineType == TEngineType::DieselEngine ? mvControlling->RList[mvControlling->MainCtrlPos()].Mn > 0 : mvControlling->MainCtrlPowerPos() > 0) ) {
         // for diesel engines react when engine is put past idle revolutions
         // for others straightforward master controller check
 		Doors(false);

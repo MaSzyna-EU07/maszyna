@@ -77,7 +77,7 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 		if (physics.air.compressor.IsRunning())
 			draw_infobutton(STR_C("comp."));
 
-		if (physics.WarningSignal)
+		if (physics.WarningSignal())
 			draw_infobutton(STR_C("horn"), ImVec2(361, 11));
 
 		if (physics.iLights[VehicleEnd::front] & light::redmarker_left)
@@ -167,8 +167,8 @@ void ui::vehicleparams_panel::render_contents()
 	              STR_C("Controllers:\n master: %d(%d), secondary: %s\nEngine output: %.1f, current: %.0f\nRevolutions:\n engine: %.0f, motors: %.0f\n engine fans: %.0f, motor fans: %.0f+%.0f, "
 	                    "cooling fans: %.0f+%.0f"),
 	              // controllers
-	              physics.MainCtrlPos, physics.MainCtrlActualPos,
-	              std::string(isdieselinshuntmode ? to_string(physics.AnPos, 2) + STR(" (shunt mode)") : std::to_string(physics.ScndCtrlPos) + "(" + std::to_string(physics.ScndCtrlActualPos) + ")").c_str(),
+	              physics.MainCtrlPos(), physics.MainCtrlActualPos,
+	              std::string(isdieselinshuntmode ? to_string(physics.AnPos(), 2) + STR(" (shunt mode)") : std::to_string(physics.ScndCtrlPos()) + "(" + std::to_string(physics.ScndCtrlActualPos) + ")").c_str(),
 	              // engine
 	              physics.EnginePower, std::abs(physics.TrainType == train_type::emu ? physics.ShowCurrent(0) : physics.Im),
 	              // revolutions

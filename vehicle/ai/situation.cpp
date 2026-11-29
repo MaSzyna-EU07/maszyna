@@ -308,12 +308,12 @@ TController::control_horns( double const Timedelta ) {
     // horn control
     if( fWarningDuration > 0.0 ) {
         // jeśli pozostało coś do wytrąbienia trąbienie trwa nadal
-        if( occupied->WarningSignal == 0 ) {
+        if( occupied->WarningSignal() == 0 ) {
             cue_action( driver_hint::hornon, 1 ); // low tone horn by default
         }
     }
     else {
-        if( occupied->WarningSignal != 0 ) {
+        if( occupied->WarningSignal() != 0 ) {
             cue_action( driver_hint::hornoff ); // a tu się kończy
         }
     }
@@ -365,9 +365,9 @@ TController::control_security_system( double const Timedelta ) {
         }
     }
     // basic emergency stop handling, while at it
-    if( true == occupied->RadioStopFlag // radio-stop
+    if( true == occupied->RadioStopFlag() // radio-stop
      && occupied->Vel < 0.01 // and actual stop
-     && true == occupied->Radio ) { // and we didn't touch the radio yet
+     && true == occupied->Radio() ) { // and we didn't touch the radio yet
         // turning off the radio should reset the flag, during security system check
         if( m_radiocontroltime > 5.0 ) { // arbitrary delay between stop and disabling the radio
             cue_action( driver_hint::radiooff );
@@ -377,17 +377,17 @@ TController::control_security_system( double const Timedelta ) {
         }
     }
     if( iEngineActive
-     && ( false == occupied->Radio || false == occupied->RadioFuse )
-     && false == occupied->RadioStopFlag ) {
+     && ( false == occupied->Radio() || false == occupied->RadioFuse() )
+     && false == occupied->RadioStopFlag() ) {
         // otherwise if it's safe to do so, turn the radio back on
         // arbitrary 5 sec delay before switching radio back on
         m_radiocontroltime = std::min( m_radiocontroltime, 5.0 );
         if( m_radiocontroltime < 0.0 ) {
             // hint at whichever of the two is open, the radio's switch or the cut-off in its power supply
-            if( false == occupied->RadioFuse ) {
+            if( false == occupied->RadioFuse() ) {
                 cue_action( driver_hint::radiofuseon );
             }
-            if( false == occupied->Radio ) {
+            if( false == occupied->Radio() ) {
                 cue_action( driver_hint::radioon );
             }
         }
@@ -454,14 +454,14 @@ TController::sync_lights_selector() {
     auto const *headvehicle { pVehicles[ VehicleEnd::front ] };
     if( headvehicle == nullptr ) { return; }
     // same choice of the light table as in TDynamicObject::SetLights()
-    auto const lightstable { ( occupied->CabOccupied * pVehicle->DirectionGet() >= 0 ? VehicleEnd::front : VehicleEnd::rear ) };
+    auto const lightstable { ( occupied->CabOccupied() * pVehicle->DirectionGet() >= 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     // same choice of the lit vehicle end as in TDynamicObject::RaLightsSet()
     auto const headend { ( headvehicle->iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear ) };
     auto const position { handover::light_selector_position(
         *occupied, NumberOf( lightstable ), headvehicle->physics->iLights[ headend ], headvehicle->LightList( headend ) ) };
-    if( position == occupied->LightsPos ) { return; }
+    if( position == occupied->LightsPos() ) { return; }
 
-    occupied->LightsPos = position;
+    occupied->SetLightsPos(position);
     // visual feedback
     auto *train { simulation::Trains.find( pVehicle->name() ) };
     if( train != nullptr ) {
@@ -483,8 +483,8 @@ TController::sync_lights_dimmer() {
      && ( headvehicle->physics->iLights[ headend ] & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) != 0 };
 
     auto const position { handover::dimmer_position( *occupied, headlightson ) };
-    if( position != occupied->modernDimmerPosition ) {
-        occupied->modernDimmerPosition = position;
+    if( position != occupied->DimmerPosition() ) {
+        occupied->SetDimmerPosition(position);
         // visual feedback
         auto *train { simulation::Trains.find( pVehicle->name() ) };
         if( train != nullptr ) {

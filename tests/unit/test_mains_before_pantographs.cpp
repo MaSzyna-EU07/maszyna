@@ -77,7 +77,7 @@ void get_under_power(test::vehicle &Loco, test::driven const &Driven, int const 
 		test::drive(Driven, line, 1.0);
 	}
 	test::drive(Driven, line, 2.0);
-	REQUIRE(Loco->MainCtrlPos == Position);
+	REQUIRE(Loco->MainCtrlPos() == Position);
 	REQUIRE(Loco->MainCtrlActualPos == Position);
 	REQUIRE(Loco->RList[Position].R > 0.0); // a resistance position
 	REQUIRE(Loco->lineContactors.IsClosed());
@@ -223,7 +223,7 @@ TEST_CASE("mains before pantographs: with the flag whatever else the main circui
 	REQUIRE(loco->lineBreaker.IsClosed());
 	loco->CompressorSwitch(true);
 	loco->MotorBlowersSwitch(true, VehicleEnd::front);
-	loco->RVentForceOn = true;
+	loco->SetRVentForceOn(true);
 	loco->HeatingSwitch(true);
 	loco.hold_main_reservoir(-1.0);
 
@@ -297,7 +297,7 @@ TEST_CASE("mains before pantographs: with the flag the line contactors open when
 	// there, the motors still cut off; the converter is back on its own
 	test::drive(driven, line, 10.0);
 	REQUIRE(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
-	REQUIRE(loco->MainCtrlPos == 5);
+	REQUIRE(loco->MainCtrlPos() == 5);
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK(loco->converter.IsRunning());
 	CHECK_FALSE(loco->protection.UndervoltageHolds());
@@ -306,10 +306,10 @@ TEST_CASE("mains before pantographs: with the flag the line contactors open when
 	CHECK(loco->Im == 0.0);
 
 	SUBCASE("the master controller back at zero: the start goes as usual") {
-		while (loco->MainCtrlPos > 0 && loco->DecMainCtrl(1)) {
+		while (loco->MainCtrlPos() > 0 && loco->DecMainCtrl(1)) {
 			// down to zero
 		}
-		REQUIRE(loco->MainCtrlPos == 0);
+		REQUIRE(loco->MainCtrlPos() == 0);
 		test::drive(driven, line, 1.0);
 		CHECK(loco->protection.UndervoltageHolds());
 		CHECK_FALSE(loco->lineContactors.IsClosed());
@@ -322,10 +322,10 @@ TEST_CASE("mains before pantographs: with the flag the line contactors open when
 		CHECK(std::abs(loco->Im) > 10.0);
 	}
 	SUBCASE("the master controller back at the first position, where the line contactors close on a start") {
-		while (loco->MainCtrlPos > 1 && loco->DecMainCtrl(1)) {
+		while (loco->MainCtrlPos() > 1 && loco->DecMainCtrl(1)) {
 			// down to the first position
 		}
-		REQUIRE(loco->MainCtrlPos == 1);
+		REQUIRE(loco->MainCtrlPos() == 1);
 		test::drive(driven, line, 2.0);
 		CHECK(loco->protection.UndervoltageHolds());
 		CHECK(loco->lineContactors.IsClosed());

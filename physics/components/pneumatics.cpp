@@ -571,7 +571,7 @@ bool physics::Vehicle::SwitchEPBrake(int state)
 	bool OK;
 
 	OK = false;
-	if (brakes.config.driverValveType == TBrakeHandle::St113 && CabOccupied != 0)
+	if (brakes.config.driverValveType == TBrakeHandle::St113 && cabOccupied != 0)
 	{
 		// the handle works the EP contactors pneumatically, their supply is cut as the Oerlikon handle's is
 		if (state > 0 && EPBrakeControlPowered())
@@ -840,11 +840,11 @@ void physics::Vehicle::UpdatePipePressure(double dt)
 
 	UpdateDistributorSettings();
 
-	if ((brakes.config.driverValveType == TBrakeHandle::FVel6 || brakes.config.driverValveType == TBrakeHandle::FVE408) && CabOccupied != 0)
+	if ((brakes.config.driverValveType == TBrakeHandle::FVel6 || brakes.config.driverValveType == TBrakeHandle::FVE408) && cabOccupied != 0)
 	{
 		UpdateEPBrake();
 	}
-	else if (brakes.config.driverValveType == TBrakeHandle::St113 && CabOccupied != 0 && std::abs(EpForce) > 0.001 && !EPBrakeControlPowered())
+	else if (brakes.config.driverValveType == TBrakeHandle::St113 && cabOccupied != 0 && std::abs(EpForce) > 0.001 && !EPBrakeControlPowered())
 	{
 		// the EP brake switched on with the button drops out with the control's supply
 		SwitchEPBrake(0);
@@ -932,7 +932,7 @@ void physics::Vehicle::UpdateMainValve(double dt)
 		// the driver's valve of a vehicle prepared for hauling is cut out, whatever its handle shows
 		brakes.driverValveFlow = 0;
 	}
-	else if ((brakes.config.availableOperatingModes & bom_PS) == 0 || (CabOccupied != 0 && brakes.operatingMode != bom_PS))
+	else if ((brakes.config.availableOperatingModes & bom_PS) == 0 || (cabOccupied != 0 && brakes.operatingMode != bom_PS))
 	{
 
 		if (brakes.operatingMode < bom_EP || brakes.driverValve->GetPos(bh_EB) - 0.5 < brakes.handlePositionReal || (brakes.config.driverValveType != TBrakeHandle::MHZ_EN57 && brakes.config.driverValveType != TBrakeHandle::MHZ_K8P))
@@ -1002,7 +1002,7 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 	// vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
 	// a vehicle prepared for hauling (PulleeMode) vents it for nothing of its own, only for the alarm chain,
 	// which a train parting sets too
-	auto const ownemergency{RadioStopFlag || (EIMCtrlEmergency && brakes.independentPosition >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() ||
+	auto const ownemergency{radioStopFlag || (EIMCtrlEmergency && brakes.independentPosition >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() ||
 	                        (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
 	                        (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
 	if (brakes.alarmChain || (ownemergency && false == PulleeMode))

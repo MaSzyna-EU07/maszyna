@@ -55,11 +55,11 @@ void get_ready(test::vehicle &Loco, test::driven const &Driven) {
 
 // the master controller taken to the given position a notch a second
 void notch_up(test::vehicle &Loco, test::driven const &Driven, int const Position) {
-	while (Loco->MainCtrlPos < Position && Loco->IncMainCtrl(1)) {
+	while (Loco->MainCtrlPos() < Position && Loco->IncMainCtrl(1)) {
 		test::drive(Driven, line, 1.0);
 	}
 	test::drive(Driven, line, 2.0);
-	REQUIRE(Loco->MainCtrlPos == Position);
+	REQUIRE(Loco->MainCtrlPos() == Position);
 }
 
 void get_under_power(test::vehicle &Loco, test::driven const &Driven, int const Position) {
@@ -165,7 +165,7 @@ TEST_CASE("pressure switch: an emergency application with the master controller 
 	}
 	test::drive(driven, line, 10.0);
 	REQUIRE(loco->brakePipe.Pressure() < emergency_pressure);
-	REQUIRE(loco->MainCtrlPos == 5);
+	REQUIRE(loco->MainCtrlPos() == 5);
 	CHECK_FALSE(loco->lineBreaker.IsClosed());
 	CHECK_FALSE(loco->pantographs[VehicleEnd::front].is_active);
 	CHECK_FALSE(loco->pantographs[VehicleEnd::rear].is_active);
@@ -188,7 +188,7 @@ TEST_CASE("pressure switch: an emergency application with the master controller 
 		// down to zero
 	}
 	test::drive(driven, line, 2.0);
-	REQUIRE(loco->MainCtrlPos == 0);
+	REQUIRE(loco->MainCtrlPos() == 0);
 
 	emergency_application(loco, driven);
 	CHECK(loco->lineBreaker.IsClosed());
@@ -231,7 +231,7 @@ TEST_CASE("pressure switch: without the key an emergency application leaves the 
 	get_under_power(loco, driven, 5);
 
 	emergency_application(loco, driven);
-	REQUIRE(loco->MainCtrlPos == 5);
+	REQUIRE(loco->MainCtrlPos() == 5);
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));
@@ -269,7 +269,7 @@ TEST_CASE("pressure switch: after the emergency application the driver's start-u
 
 	// with the brake pipe still empty
 	REQUIRE(test::start_up(driven, line, 60.0));
-	CHECK(loco->MainCtrlPos == 0);
+	CHECK(loco->MainCtrlPos() == 0);
 	CHECK(loco->lineBreaker.IsClosed());
 	CHECK(loco->pantographs[VehicleEnd::rear].is_active);
 	CHECK(loco->pantographCircuit.SupplyVoltage() == doctest::Approx(test::catenary_3kv));

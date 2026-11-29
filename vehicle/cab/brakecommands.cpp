@@ -59,7 +59,7 @@ void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data cons
 		auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 		if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos > 0)
+			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
 			{
 				OnCommand_mastercontrollerdecrease(Train, Command);
 			}
@@ -85,7 +85,7 @@ void TTrain::OnCommand_independentbrakeincreasefast(TTrain *Train, command_data 
 		auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 		if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
 		{
-			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos > 0)
+			if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
 			{
 				OnCommand_mastercontrollerdecreasefast(Train, Command);
 			}
@@ -404,7 +404,7 @@ void TTrain::OnCommand_trainbrakeemergency(TTrain *Train, command_data const &Co
 		/*
 		        if( Train->occupied->BrakeCtrlPosNo <= 0.1 ) {
 		            // hamulec bezpieczeństwa dla wagonów
-		            Train->occupied->RadioStopFlag = true;
+		            Train->occupied->SetRadioStopFlag(true);
 		        }
 		*/
 	}
@@ -925,17 +925,17 @@ void TTrain::OnCommand_mubrakingindicatortoggle(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (false == Train->controlled->Signalling)
+		if (false == Train->controlled->Signalling())
 		{
 			// turn on
-			Train->controlled->Signalling = true;
+			Train->controlled->SetSignalling(true);
 			// visual feedback
 			Train->ggSignallingButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
 		else
 		{
 			// turn off
-			Train->controlled->Signalling = false;
+			Train->controlled->SetSignalling(false);
 			// visual feedback
 			Train->ggSignallingButton.UpdateValue(0.0, Train->dsbSwitch);
 		}

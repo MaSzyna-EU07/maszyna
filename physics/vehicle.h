@@ -649,11 +649,14 @@ class Vehicle
 	double LightPower = 0.0; /*moc pobierana na ogrzewanie/oswietlenie*/
 	bool EpFuse = true; /*Czy jest wlaczony hamulec EP*/
 	double EpForce = 0.0; /*Poziom zadanej sily EP*/
-	bool Signalling = false; /*Czy jest zalaczona sygnalizacja hamowania ostatniego wagonu*/
-	bool Radio = false; /*Czy jest zalaczony radiotelefon*/
+	bool const &Signalling() const { return signalling; } /*Czy jest zalaczona sygnalizacja hamowania ostatniego wagonu*/
+	void SetSignalling(bool const Value) { signalling = Value; }
+	bool const &Radio() const { return radio; } /*Czy jest zalaczony radiotelefon*/
+	void SetRadio(bool const Value) { radio = Value; }
 	// the cut-off in the radio's power supply: a fuse in the cabinet, a lever on the desk or the switch on the radio's power
 	// supply (eu07/maszyna#438). Closed unless the driver opens it, so vehicles without such a switch work as before
-	bool RadioFuse = true;
+	bool const &RadioFuse() const { return radioFuse; }
+	void SetRadioFuse(bool const Value) { radioFuse = Value; }
 	TDimension Dim; /*wymiary*/
 	double Cx = 0.0; /*wsp. op. aerodyn.*/
 	float Floor = 0.96f; // poziom podłogi dla ładunków
@@ -673,7 +676,8 @@ class Vehicle
 	double BDist = 0.0; /*odlegosc osi oraz czopow skretu*/
 	int SandCapacity = 0; /*zasobnik piasku [kg]*/
 
-	int wiperSwitchPos = 0; // pozycja przelacznika wycieraczek
+	int const &WiperSwitchPos() const { return wiperSwitchPos; } // pozycja przelacznika wycieraczek
+	void SetWiperSwitchPos(int const Value) { wiperSwitchPos = Value; }
 	double WiperAngle = {45.0}; // kat pracy wycieraczek
 
 	LowVoltageSupply lowVoltage; // the battery and the low voltage circuits (physics/components/lowvoltage.h)
@@ -713,9 +717,9 @@ class Vehicle
 	bool isDoubleClickForMeasureNeeded = {false}; // czy rozpoczecie pomiaru odleglosci odbywa sie po podwojnym wcisnienciu przycisku?
 	float DistanceCounterDoublePressPeriod = {1.f}; // czas w jakim nalezy podwojnie wcisnac przycisk, aby rozpoczac pomiar odleglosci
 	TSecuritySystem SecuritySystem;
-	int EmergencyBrakeWarningSignal{0}; // combined with basic WarningSignal when manual emergency brake is active
-	horn_supply HornSupply{horn_supply::air}; // of the low and high tone horns (WarningSignal 1 and 2)
-	horn_supply Horn3Supply{horn_supply::air}; // of the third horn (WarningSignal 4)
+	int EmergencyBrakeWarningSignal{0}; // combined with basic warningSignal when manual emergency brake is active
+	horn_supply HornSupply{horn_supply::air}; // of the low and high tone horns (warningSignal 1 and 2)
+	horn_supply Horn3Supply{horn_supply::air}; // of the third horn (warningSignal 4)
 	// main reservoir pressure [bar, as MinCP and MaxCP] below which a pneumatic horn stays silent
 	static constexpr double HornMinPressure{2.0};
 	TUniversalCtrlTable UniCtrlList; /*lista pozycji uniwersalnego nastawnika*/
@@ -807,7 +811,8 @@ class Vehicle
 	double RVentCutOff = 0.0; /*rezystancja wylaczania wentylatorow dla RVentType=2*/
 	double RVentSpeed{0.5}; // rozpedzanie sie wentylatora obr/s^2}
 	double RVentMinI{50.0}; // przy jakim pradzie sie wylaczaja}
-	bool RVentForceOn{false}; // forced activation switch
+	bool const &RVentForceOn() const { return rventForceOn; } // forced activation switch
+	void SetRVentForceOn(bool const Value) { rventForceOn = Value; }
 	bool Trafo = false; /*pojazd wyposażony w transformator*/
 
 	// the diesel engine, its torque converter and its retarder (physics/components/dieselengine.h)
@@ -817,7 +822,8 @@ class Vehicle
 	double engagedownspeed = 0.9;
 	double engageupspeed = 0.5;
 	/*- dla lokomotyw spalinowo-elektrycznych -*/
-	double AnPos = 0.0; // pozycja sterowania dokladnego (analogowego)
+	double const &AnPos() const { return anPos; } // pozycja sterowania dokladnego (analogowego)
+	void SetAnPos(double const Value) { anPos = Value; }
 	bool AnalogCtrl = false; //
 	bool AnMainCtrl = false; //
 	bool ShuntModeAllow = false;
@@ -879,7 +885,8 @@ class Vehicle
 #endif
 	double MirrorMaxShift{90.0};
 	double MirrorVelClose{5.0};
-	bool MirrorForbidden{false}; /*czy jest pozwolenie na otworzenie lusterek (przycisk)*/
+	bool const &MirrorForbidden() const { return mirrorForbidden; } /*czy jest pozwolenie na otworzenie lusterek (przycisk)*/
+	void SetMirrorForbidden(bool const Value) { mirrorForbidden = Value; }
 	bool ScndS = false; /*Czy jest bocznikowanie na szeregowej*/
 	bool ScndCtrlResistiveLock{false}; // the shunt controller can't be moved, up or down, while the master controller is at zero or on a resistive position, and drops to 0 when the master controller gets there (ScndCtrlResistiveLock=Yes in Cntrl.)
 	bool SpeedCtrl = false; /*czy jest tempomat*/
@@ -954,7 +961,8 @@ class Vehicle
 
 	/*
 	*/
-	bool RadioStopFlag = false; /*hamowanie nagle*/
+	bool const &RadioStopFlag() const { return radioStopFlag; } /*hamowanie nagle*/
+	void SetRadioStopFlag(bool const Value) { radioStopFlag = Value; }
 	int TUHEX_StageActual = 0; /*aktualny stopien tuhexa*/
 	bool TUHEX_ResChange = false; /*czy zmiana rezystancji hamowania ED - odwzbudzanie*/
 	bool TUHEX_Active = false; /*czy hamowanie ED wywołane z zewnątrz*/
@@ -977,27 +985,32 @@ class Vehicle
 
 	/*-zmienne dla lokomotyw*/
 	bool ReleaserEnabledOnlyAtNoPowerPos{false};
-	int MainCtrlPos = 0; /*polozenie glownego nastawnika*/
-	int ScndCtrlPos = 0; /*polozenie dodatkowego nastawnika*/
-	int LightsPos = 0; /*polozenie przelacznika wielopozycyjnego swiatel*/
+	int const &MainCtrlPos() const { return mainCtrlPos; } /*polozenie glownego nastawnika*/
+	void SetMainCtrlPos(int const Value) { mainCtrlPos = Value; }
+	int const &ScndCtrlPos() const { return scndCtrlPos; } /*polozenie dodatkowego nastawnika*/
+	void SetScndCtrlPos(int const Value) { scndCtrlPos = Value; }
+	int const &LightsPos() const { return lightsPos; } /*polozenie przelacznika wielopozycyjnego swiatel*/
+	void SetLightsPos(int const Value) { lightsPos = Value; }
 	int DirActive = 0; // czy lok. jest wlaczona i w ktorym kierunku: względem wybranej kabiny: -1 - do tylu, +1 - do przodu, 0 - wylaczona
 	int DirAbsolute = 0; // zadany kierunek jazdy względem sprzęgów (1=w strone 0,-1=w stronę 1)
 	int MainCtrlMaxDirChangePos{0}; // can't change reverser state with master controller set above this position
 	int CabActive = 0; // numer kabiny, z której jest sterowanie: 1 lub -1; w przeciwnym razie brak sterowania - rozrzad
-	int CabOccupied = 0; // numer kabiny, w ktorej jest obsada (zwykle jedna na skład) // TODO: move to TController
+	int const &CabOccupied() const { return cabOccupied; } // numer kabiny, w ktorej jest obsada (zwykle jedna na skład) // TODO: move to TController
+	void SetCabOccupied(int const Value) { cabOccupied = Value; }
 	bool CabMaster = false; // czy pojazd jest nadrzędny w składzie
 	// pullee mode ("jazda ciągniona", MaSzyna-EU07/maszyna#64): the vehicle is prepared for being hauled dead in a
 	// train, see PulleeModeSwitch()
 	bool PulleeMode{false};
 	inline bool IsCabMaster() const
 	{
-		return CabActive == CabOccupied && CabMaster;
+		return CabActive == cabOccupied && CabMaster;
 	} // czy aktualna kabina jest na pewno tą, z której można sterować
 	bool AutomaticCabActivation = true; // czy zmostkowany rozrzad przelacza sie sam przy zmianie kabiny
 	int InactiveCabFlag = 0; // co sie dzieje przy dezaktywacji kabiny
 	bool InactiveCabPantsCheck = false; // niech DynamicObject sprawdzi pantografy
 	double LastSwitchingTime = 0.0; /*czas ostatniego przelaczania czegos*/
-	int WarningSignal = 0; // 0: nie trabi, 1,2,4: trabi
+	int const &WarningSignal() const { return warningSignal; } // 0: nie trabi, 1,2,4: trabi
+	void SetWarningSignal(int const Value) { warningSignal = Value; }
 	bool DepartureSignal = false; /*sygnal odjazdu*/
 	bool InsideConsist = false;
 	/*-zmienne dla lokomotywy elektrycznej*/
@@ -1116,7 +1129,8 @@ class Vehicle
 	std::vector<dimPosition> dimPositions = {{false, false, false}, // 0 - Not dimmed
 	                                         {false, true, false}}; // 1 - Dimmed
 
-	int modernDimmerPosition{0};
+	int const &DimmerPosition() const { return modernDimmerPosition; }
+	void SetDimmerPosition(int const Value) { modernDimmerPosition = Value; }
 	int modernDimmerDefaultPosition{0};
 	// bool modernContainOffPos{true};
 	bool enableModernDimmer{false};
@@ -1512,7 +1526,7 @@ class Vehicle
 	// the CouplingType to join the End of this vehicle and the OtherEnd of the other one with, without the control coupling
 	// when ControlCouplingAllowed() rules it out. a permanent coupling (of the vehicles of one unit) is kept whole
 	CouplingSet CompatibleCoupling(VehicleEnd const End, physics::Vehicle const &Other, VehicleEnd const OtherEnd, CouplingSet const CouplingType) const;
-	// the horns of the Signal (WarningSignal bits) which have the air or the voltage they need to sound
+	// the horns of the Signal (warningSignal bits) which have the air or the voltage they need to sound
 	int SoundingHorns(int const Signal) const;
 	// whether the signal lamps of the main circuit (line contactors, ground relay, motor overload relays) can light:
 	// the pressure switch, when fitted, cuts the start off and puts them out, otherwise they go out once the brakes are applied
@@ -1580,7 +1594,7 @@ class Vehicle
 	// whether the radio is switched on, its power supply isn't cut off and it has the low voltage to work
 	bool RadioPowered() const
 	{
-		return Radio && RadioFuse && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
+		return radio && radioFuse && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
 	}
 	/*obrot kol uwzgledniajacy poslizg*/
 	double ComputeRotatingWheel(double WForce, double dt, double n) const;
@@ -1774,10 +1788,26 @@ class Vehicle
 	void SetReadyToDepart();
 	void SetBraked();
 	std::string EngineDescription(int what) const;
-	// the cab interior light the light preset at given position (1-based, as LightsPos) sets, if it sets one
+	// the cab interior light the light preset at given position (1-based, as lightsPos) sets, if it sets one
 	std::optional<lights_preset_cablight> LightsPresetCabLight(int Position) const;
 
   private:
+	// the switches and the controllers the cab, the AI and the scenery change only through the operations above
+	bool signalling = false;
+	bool radio = false;
+	bool radioFuse = true;
+	int wiperSwitchPos = 0;
+	bool rventForceOn{false};
+	double anPos = 0.0;
+	bool mirrorForbidden{false};
+	bool radioStopFlag = false;
+	int mainCtrlPos = 0;
+	int scndCtrlPos = 0;
+	int lightsPos = 0;
+	int cabOccupied = 0;
+	int warningSignal = 0;
+	int modernDimmerPosition{0};
+
 	bool LoadFIZ_Parse(cParser &Parser); // reads the definition from either of the above
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;

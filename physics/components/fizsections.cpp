@@ -1302,15 +1302,15 @@ void physics::Vehicle::LoadFIZ_EngineDiesel(std::string const &Input)
 	extract_value(engageupspeed, "EUS", Input, "0.5");
 	extract_value(engagedownspeed, "EDS", Input, "0.9");
 
-	if (true == extract_value(AnPos, "ShuntMode", Input, ""))
+	if (true == extract_value(anPos, "ShuntMode", Input, ""))
 	{
 		// dodatkowa przekładnia dla SM03 (2Ls150)
 		ShuntModeAllow = true;
 		ShuntMode = false;
-		if (AnPos < 1.0)
+		if (anPos < 1.0)
 		{
 			//"rozruch wysoki" ma dawać większą siłę
-			AnPos = 1.0 / AnPos; // im większa liczba, tym wolniej jedzie
+			anPos = 1.0 / anPos; // im większa liczba, tym wolniej jedzie
 		}
 	}
 	extract_value(torqueConverter.present, "IsTC", Input, "");
@@ -1365,7 +1365,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 
 		ShuntModeAllow = true;
 		ShuntMode = false;
-		AnPos = 0.0;
+		anPos = 0.0;
 		ImaxHi = 2;
 		ImaxLo = 1;
 	}

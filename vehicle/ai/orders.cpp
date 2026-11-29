@@ -304,7 +304,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
            if (occupied->V!=0.0)
             iDirectionOrder=occupied->V>0?1:-1;
            else
-            iDirectionOrder=occupied->CabOccupied;
+            iDirectionOrder=occupied->CabOccupied();
            if (!iDirectionOrder) iDirectionOrder=1;
           }
         */
@@ -961,7 +961,7 @@ TController::UpdateObeyTrain() {
                 // radio message
                 tsGuardSignal.owner( pVehicle );
 /*
-                tsGuardSignal.offset( { 0.f, 2.f, pVehicle->physics->Dim.L * 0.4f * ( pVehicle->physics->CabOccupied < 0 ? -1 : 1 ) } );
+                tsGuardSignal.offset( { 0.f, 2.f, pVehicle->physics->Dim.L * 0.4f * ( pVehicle->physics->CabOccupied() < 0 ? -1 : 1 ) } );
                 tsGuardSignal.play( sound_flags::exclusive );
 */
                 simulation::radio_message( &tsGuardSignal, iGuardRadio );

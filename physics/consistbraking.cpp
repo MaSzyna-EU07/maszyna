@@ -63,7 +63,7 @@ void physics::ConsistBrakeBlending::SetControl(Step &state, Vehicle &Lead, Input
     // 0a. ustal aktualna nastawe zadania sily napedowej i hamowania
     if( Lead.Power < 1
      && Given.owner != nullptr ) {
-        Lead.MainCtrlPos = Given.owner->MainCtrlPos*Lead.MainCtrlPosNo / std::max(1, Given.owner->MainCtrlPosNo);
+        Lead.SetMainCtrlPos(Given.owner->MainCtrlPos()*Lead.MainCtrlPosNo / std::max(1, Given.owner->MainCtrlPosNo));
         Lead.SpeedCtrlValue = Given.owner->SpeedCtrlValue;
         Lead.SpeedCtrlUnit.IsActive = Given.owner->SpeedCtrlUnit.IsActive;
     }
@@ -73,7 +73,7 @@ void physics::ConsistBrakeBlending::SetControl(Step &state, Vehicle &Lead, Input
     state.eimic = std::min(Lead.eimic, Lead.eimicSpeedCtrl);
     Lead.eimic_real = state.eimic;
     // Elf: full braking at once in the lowest position, and in the emergency brake position below it
-    if (Lead.EIMCtrlType == 2 && Lead.MainCtrlPos <= Lead.EIMCtrlEmergencyPositions())
+    if (Lead.EIMCtrlType == 2 && Lead.MainCtrlPos() <= Lead.EIMCtrlEmergencyPositions())
         state.eimic = -1.0;
     Lead.SendCtrlToNext(VehicleCommand::integratedController, std::max(0., state.eimic), Lead.CabActive);
     state.LBR = std::max(-state.eimic, 0.);
@@ -221,7 +221,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
         state.FzadED = std::min( state.Fzad, state.FmaxED );
     }
     /*/ELF - wdrazanie ED po powrocie na utrzymanie hamowania - do usuniecia
-    if (Lead.EIMCtrlType == 2 && Lead.MainCtrlPos < 2 && Lead.eimic > -0.999)
+    if (Lead.EIMCtrlType == 2 && Lead.MainCtrlPos() < 2 && Lead.eimic > -0.999)
     {
         FzadED = std::min(FzadED, lastEdDemand);
     } //*/
@@ -267,7 +267,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
     // 6. ustaw pojazdom sile hamowania ep
     //   - proporcjonalnie do masy, do liczby osi, rowne cisnienia - jak
     //   bedzie, tak bedzie dobrze
-    float Fpoj = 0; // Lead.CabOccupied < 0
+    float Fpoj = 0; // Lead.CabOccupied() < 0
     ////ALGORYTM 2 - KAZDEMU PO ROWNO, ale nie wiecej niz eped * masa
     // 1. najpierw daj kazdemu tyle samo
     int i = 0;
@@ -286,8 +286,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
 
         PrzekrF[i] = false;
         FzED[i] = state.FmaxED > 0 ? state.FzadED / state.FmaxED : 0;
-        vehicle->AnPos =
-            Lead.ScndS ? state.LBR : FzED[i];
+        vehicle->SetAnPos(Lead.ScndS ? state.LBR : FzED[i]);
         FzEP[ i ] = static_cast<float>( state.FzadPN * vehicle->NAxles ) / static_cast<float>( state.osie );
         ++i;
         vehicle->ShuntMode = Lead.ShuntMode;

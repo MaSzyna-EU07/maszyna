@@ -613,7 +613,7 @@ void physics::Vehicle::UpdateResistorBlowers(double dt)
 
 	case 1:
 	{ // manual
-		if (true == RVentForceOn || (DirActive != 0 && RList[MainCtrlActualPos].R > RVentCutOff))
+		if (true == rventForceOn || (DirActive != 0 && RList[MainCtrlActualPos].R > RVentCutOff))
 		{
 			RventRot += (RVentnmax - RventRot) * RVentSpeed * dt;
 		}
@@ -636,7 +636,7 @@ void physics::Vehicle::UpdateResistorBlowers(double dt)
 		{
 			RventRot += (RVentnmax * motorcurrent / ImaxLo - RventRot) * RVentSpeed * dt;
 		}
-		else if (RVentForceOn)
+		else if (rventForceOn)
 		{
 			RventRot += (RVentnmax - RventRot) * RVentSpeed * dt;
 		}
@@ -796,7 +796,7 @@ void physics::Vehicle::SeriesMotorDynamicBrake(double dt)
 // power (tmp, the power the engine gives)
 void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const PosRatio, double const tmp)
 {
-	auto const shuntfieldstate{ScndCtrlPos};
+	auto const shuntfieldstate{scndCtrlPos};
 
 	switch (RelayType)
 	{
@@ -804,26 +804,26 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	case 0:
 	{
 
-		if (ScndCtrlPos < ScndCtrlPosNo && Im <= MPTRelay[ScndCtrlPos].Iup * PosRatio)
+		if (scndCtrlPos < ScndCtrlPosNo && Im <= MPTRelay[scndCtrlPos].Iup * PosRatio)
 		{
-			++ScndCtrlPos;
+			++scndCtrlPos;
 		}
-		if (ScndCtrlPos > 0 && Im >= MPTRelay[ScndCtrlPos].Idown * PosRatio)
+		if (scndCtrlPos > 0 && Im >= MPTRelay[scndCtrlPos].Idown * PosRatio)
 		{
-			--ScndCtrlPos;
+			--scndCtrlPos;
 		}
 		break;
 	}
 	case 1:
 	{
 
-		if (ScndCtrlPos < ScndCtrlPosNo && MPTRelay[ScndCtrlPos].Iup < Vel)
+		if (scndCtrlPos < ScndCtrlPosNo && MPTRelay[scndCtrlPos].Iup < Vel)
 		{
-			++ScndCtrlPos;
+			++scndCtrlPos;
 		}
-		if (ScndCtrlPos > 0 && MPTRelay[ScndCtrlPos].Idown > Vel)
+		if (scndCtrlPos > 0 && MPTRelay[scndCtrlPos].Idown > Vel)
 		{
-			--ScndCtrlPos;
+			--scndCtrlPos;
 		}
 		break;
 	}
@@ -854,7 +854,7 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 	}
 	} // switch RelayType
 
-	if (ScndCtrlPos != shuntfieldstate)
+	if (scndCtrlPos != shuntfieldstate)
 	{
 		SetFlag(SoundFlag, sound::relay | sound::shuntfield);
 	}
@@ -863,80 +863,80 @@ void physics::Vehicle::ShuntFieldRelaysCheck(double const tmpV, double const Pos
 // the relays of type 2: up by the speed while the engine has power to spare (tmp, the power it gives), down by the current
 void physics::Vehicle::ShuntFieldRelaysType2(double const tmp)
 {
-	if (ScndCtrlPos < ScndCtrlPosNo && MPTRelay[ScndCtrlPos].Iup < Vel && EnginePower < tmp * 0.99)
+	if (scndCtrlPos < ScndCtrlPosNo && MPTRelay[scndCtrlPos].Iup < Vel && EnginePower < tmp * 0.99)
 	{
-		++ScndCtrlPos;
+		++scndCtrlPos;
 	}
-	if (ScndCtrlPos > 0 && MPTRelay[ScndCtrlPos].Idown < Im)
+	if (scndCtrlPos > 0 && MPTRelay[scndCtrlPos].Idown < Im)
 	{
-		--ScndCtrlPos;
+		--scndCtrlPos;
 	}
 }
 
 // the relays of type 41: up by the speed tmpV at full power, the engine slowed down, down by the current
 void physics::Vehicle::ShuntFieldRelaysType41(double const tmpV)
 {
-	if (ScndCtrlPos < ScndCtrlPosNo && MainCtrlPos == MainCtrlPosNo && tmpV * 3.6 > MPTRelay[ScndCtrlPos].Iup)
+	if (scndCtrlPos < ScndCtrlPosNo && mainCtrlPos == MainCtrlPosNo && tmpV * 3.6 > MPTRelay[scndCtrlPos].Iup)
 	{
-		++ScndCtrlPos;
+		++scndCtrlPos;
 		enrot = enrot * 0.73;
 	}
-	if (ScndCtrlPos > 0 && Im > MPTRelay[ScndCtrlPos].Idown)
+	if (scndCtrlPos > 0 && Im > MPTRelay[scndCtrlPos].Idown)
 	{
-		--ScndCtrlPos;
+		--scndCtrlPos;
 	}
 }
 
 // the relays of type 45, by the current and the speed: up from the 11th position, at most two under it, none under the 8th
 void physics::Vehicle::ShuntFieldRelaysType45()
 {
-	if (ScndCtrlPos < ScndCtrlPosNo && MainCtrlPos >= 11)
+	if (scndCtrlPos < ScndCtrlPosNo && mainCtrlPos >= 11)
 	{
 
-		if (Im < MPTRelay[ScndCtrlPos].Iup)
+		if (Im < MPTRelay[scndCtrlPos].Iup)
 		{
-			++ScndCtrlPos;
+			++scndCtrlPos;
 		}
 		// check for cases where the speed drops below threshold for level 2 or 3
-		if (ScndCtrlPos > 1 && Vel < MPTRelay[ScndCtrlPos - 1].Idown)
+		if (scndCtrlPos > 1 && Vel < MPTRelay[scndCtrlPos - 1].Idown)
 		{
-			--ScndCtrlPos;
+			--scndCtrlPos;
 		}
 	}
 	// malenie
-	if (ScndCtrlPos > 0 && MainCtrlPos < 11)
+	if (scndCtrlPos > 0 && mainCtrlPos < 11)
 	{
 
-		if (ScndCtrlPos == 1)
+		if (scndCtrlPos == 1)
 		{
-			if (Im > MPTRelay[ScndCtrlPos - 1].Idown)
+			if (Im > MPTRelay[scndCtrlPos - 1].Idown)
 			{
-				--ScndCtrlPos;
+				--scndCtrlPos;
 			}
 		}
 		else
 		{
-			if (Vel < MPTRelay[ScndCtrlPos].Idown)
+			if (Vel < MPTRelay[scndCtrlPos].Idown)
 			{
-				--ScndCtrlPos;
+				--scndCtrlPos;
 			}
 		}
 	}
 	// 3rd level drops with master controller at position lower than 10...
-	if (MainCtrlPos < 11)
+	if (mainCtrlPos < 11)
 	{
-		ScndCtrlPos = std::min(2, ScndCtrlPos);
+		scndCtrlPos = std::min(2, scndCtrlPos);
 	}
 	// ...and below position 7 field shunt drops altogether
-	if (MainCtrlPos < 8)
+	if (mainCtrlPos < 8)
 	{
-		ScndCtrlPos = 0;
+		scndCtrlPos = 0;
 	}
 	/*
 	                            // crude woodward approximation; difference between rpm for consecutive positions is ~5%
 	                            // so we get full throttle until ~half way between desired and previous position, or zero on rpm reduction
 	                            auto const woodward { std::clamp(
-	                                ( DElist[ MainCtrlPos ].RPM / ( enrot * 60.0 ) - 1.0 ) * 50.0,
+	                                ( DElist[ mainCtrlPos ].RPM / ( enrot * 60.0 ) - 1.0 ) * 50.0,
 	                                0.0, 1.0 ) };
 	*/
 }
@@ -946,22 +946,22 @@ void physics::Vehicle::ShuntFieldRelaysType45()
 void physics::Vehicle::ShuntFieldRelaysType46()
 {
 	// wzrastanie
-	if (MainCtrlPos >= 12 && ScndCtrlPos < ScndCtrlPosNo)
+	if (mainCtrlPos >= 12 && scndCtrlPos < ScndCtrlPosNo)
 	{
 		ShuntFieldRelaysType46Up();
 	}
 	// malenie
-	if (MainCtrlPos < 12 && ScndCtrlPos > 0 && Vel < 50.0)
+	if (mainCtrlPos < 12 && scndCtrlPos > 0 && Vel < 50.0)
 	{
 		ShuntFieldRelaysType46Down();
 	}
-	if (MainCtrlPos < 11)
+	if (mainCtrlPos < 11)
 	{
-		ScndCtrlPos = std::min(2, ScndCtrlPos);
+		scndCtrlPos = std::min(2, scndCtrlPos);
 	}
-	if (MainCtrlPos < 8)
+	if (mainCtrlPos < 8)
 	{
-		ScndCtrlPos = 0;
+		scndCtrlPos = 0;
 	}
 }
 
@@ -969,18 +969,18 @@ void physics::Vehicle::ShuntFieldRelaysType46()
 void physics::Vehicle::ShuntFieldRelaysType46Down()
 {
 	// above 50 km/h already active shunt field can be maintained until lower controller setting
-	if (ScndCtrlPos % 2 == 0)
+	if (scndCtrlPos % 2 == 0)
 	{
-		if (MPTRelay[ScndCtrlPos].Idown < Im)
+		if (MPTRelay[scndCtrlPos].Idown < Im)
 		{
-			--ScndCtrlPos;
+			--scndCtrlPos;
 		}
 	}
 	else
 	{
-		if (MPTRelay[ScndCtrlPos + 1].Idown < Im && MPTRelay[ScndCtrlPos].Idown > Vel)
+		if (MPTRelay[scndCtrlPos + 1].Idown < Im && MPTRelay[scndCtrlPos].Idown > Vel)
 		{
-			--ScndCtrlPos;
+			--scndCtrlPos;
 		}
 	}
 }
@@ -988,18 +988,18 @@ void physics::Vehicle::ShuntFieldRelaysType46Down()
 // a relay of type 46 up: an even one by the current, an odd one by the current and the speed
 void physics::Vehicle::ShuntFieldRelaysType46Up()
 {
-	if (ScndCtrlPos % 2 == 0)
+	if (scndCtrlPos % 2 == 0)
 	{
-		if (MPTRelay[ScndCtrlPos].Iup > Im)
+		if (MPTRelay[scndCtrlPos].Iup > Im)
 		{
-			++ScndCtrlPos;
+			++scndCtrlPos;
 		}
 	}
 	else
 	{
-		if (MPTRelay[ScndCtrlPos - 1].Iup > Im && MPTRelay[ScndCtrlPos].Iup < Vel)
+		if (MPTRelay[scndCtrlPos - 1].Iup > Im && MPTRelay[scndCtrlPos].Iup < Vel)
 		{
-			++ScndCtrlPos;
+			++scndCtrlPos;
 		}
 	}
 }
@@ -1069,18 +1069,18 @@ void physics::Vehicle::InductionMotorSpeedControl(double dt)
 // the speed control set by the position of the second controller, after it's been held for its delay
 void physics::Vehicle::SpeedControlByPosition(double dt)
 {
-	if (ScndCtrlPos != NewSpeed)
+	if (scndCtrlPos != NewSpeed)
 	{
 
 		SpeedCtrlTimer = 0;
-		NewSpeed = ScndCtrlPos;
+		NewSpeed = scndCtrlPos;
 	}
 	else
 	{
 		SpeedCtrlTimer += dt;
 		if (SpeedCtrlTimer > SpeedCtrlDelay)
 		{
-			auto NewSCAP = static_cast<int>((float)ScndCtrlPos / (float)ScndCtrlPosNo * Vmax);
+			auto NewSCAP = static_cast<int>((float)scndCtrlPos / (float)ScndCtrlPosNo * Vmax);
 			if (NewSCAP != SpeedCtrlValue)
 			{
 				SpeedCtrlValue = NewSCAP;
@@ -1096,7 +1096,7 @@ void physics::Vehicle::SpeedControlByPosition(double dt)
 void physics::Vehicle::SpeedControlByTime(double dt)
 {
 	SpeedCtrlUnit.IsActive = SpeedCtrlValue > 0;
-	switch (ScndCtrlPos)
+	switch (scndCtrlPos)
 	{
 	case 0:
 		NewSpeed = 0;
@@ -1174,7 +1174,7 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 {
 	double const edBCP = brakes.distributor->GetEDBCP();
-	auto const localbrakeactive{CabOccupied != 0 && brakes.independentValve->GetCP() > 0.25};
+	auto const localbrakeactive{cabOccupied != 0 && brakes.independentValve->GetCP() > 0.25};
 	// gdy SplitEDPneumaticBrake jest aktywne, hamulec pomocniczy (LocalBrake) NIE wymusza
 	// zalaczenia hamulca elektrodynamicznego - ED jest sterowany wlasnym nastawnikiem
 	auto const dynbrakectrlactive{brakes.electrodynamic.splitFromPneumatic && DynamicBrakeRatio() > 0.01 && DynamicBrakeAvailable()};
@@ -1184,10 +1184,10 @@ void physics::Vehicle::InductionMotorDynamicBrakeFlag()
 	{
 		brakes.electrodynamic.on = true;
 	}
-	else if ((edBCP < 0.25 && false == localbrakeforED && false == dynbrakectrlactive && AnPos < 0.01) ||
+	else if ((edBCP < 0.25 && false == localbrakeforED && false == dynbrakectrlactive && anPos < 0.01) ||
 	         (edBCP < 0.25 && ShuntModeAllow && false == dynbrakectrlactive && brakes.independentPosition < 0.01))
 		brakes.electrodynamic.on = false;
-	else if (brakes.cylinderPressure > 0.25 && edBCP > 0.25 || localbrakeforED || AnPos > 0.02 || dynbrakectrlactive)
+	else if (brakes.cylinderPressure > 0.25 && edBCP > 0.25 || localbrakeforED || anPos > 0.02 || dynbrakectrlactive)
 		brakes.electrodynamic.on = true;
 }
 
@@ -1225,12 +1225,12 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 			// w trybie split LocalBrake nie zaleca ED; uzywany jest DynamicBrakeCtrl
 			// oraz zwykle zapotrzebowanie z hamulca zespolonego (edBCP)
 			double const edLeverDemand = DynamicBrakeRatio();
-			PosRatio = -std::max(std::max(edLeverDemand, std::min(edBCP / brakes.config.maxCylinderPressure[0], 1.0)), AnPos) * vhRamp;
+			PosRatio = -std::max(std::max(edLeverDemand, std::min(edBCP / brakes.config.maxCylinderPressure[0], 1.0)), anPos) * vhRamp;
 			inductionMotor.state.forceDemand = -std::min(1.0, std::max(edLeverDemand, edBCP / brakes.config.maxCylinderPressure[0]));
 		}
 		else
 		{
-			PosRatio = -std::max(std::min(edBCP * 1.0 / brakes.config.maxCylinderPressure[0], 1.0), AnPos) * vhRamp;
+			PosRatio = -std::max(std::min(edBCP * 1.0 / brakes.config.maxCylinderPressure[0], 1.0), anPos) * vhRamp;
 			inductionMotor.state.forceDemand = -std::min(1.0, std::max(LocalBrakeRatio(), edBCP / brakes.config.maxCylinderPressure[0]));
 		}
 	}
@@ -1461,14 +1461,14 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 	bool reset{false};
 
 	if (TestFlag(Relays, relay_t::maincircuitground) && (EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselElectric) &&
-		    (protection.config.groundStart == start_t::manual || protection.config.groundStart == start_t::manualwithautofallback) && IsMainCtrlNoPowerPos() && ScndCtrlPos == 0 && DirActive != 0 &&
+		    (protection.config.groundStart == start_t::manual || protection.config.groundStart == start_t::manualwithautofallback) && IsMainCtrlNoPowerPos() && scndCtrlPos == 0 && DirActive != 0 &&
 		    false == equipmentFaults.HasAll(EquipmentFault::differentialRelay))
 	{
 		// NOTE: true means the relay is operational
 		reset |= protection.ResetGround(lowvoltagepower);
 	}
 
-	if (TestFlag(Relays, relay_t::tractionnmotoroverload) && (EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselElectric) && IsMainCtrlNoPowerPos() && ScndCtrlPos == 0 && DirActive != 0 &&
+	if (TestFlag(Relays, relay_t::tractionnmotoroverload) && (EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselElectric) && IsMainCtrlNoPowerPos() && scndCtrlPos == 0 && DirActive != 0 &&
 		    false == equipmentFaults.HasAll(EquipmentFault::differentialRelay))
 	{
 		// NOTE: false means the relay is operational

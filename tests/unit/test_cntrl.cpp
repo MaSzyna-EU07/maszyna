@@ -53,8 +53,8 @@ int resistance_free_position(physics::Vehicle const &Vehicle, int Position = 0) 
 // the vehicle with its cab occupied, the master controller set to Position and the shunt controller off
 void controllers_at(vehicle &Vehicle, int Position) {
 	Vehicle->CabActive = 1;
-	Vehicle->MainCtrlPos = Position;
-	Vehicle->ScndCtrlPos = 0;
+	Vehicle->SetMainCtrlPos(Position);
+	Vehicle->SetScndCtrlPos(0);
 }
 
 } // namespace
@@ -77,14 +77,14 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 			CHECK(locked->IsScndCtrlLockedByMainCtrl());
 			CHECK_FALSE(locked->IncScndCtrl(1));
 			CHECK_FALSE(locked->IncScndCtrl(2));
-			CHECK(locked->ScndCtrlPos == 0);
+			CHECK(locked->ScndCtrlPos() == 0);
 		}
 		SUBCASE("resistive positions") {
 			for (auto position{1}; position < resistancefree; ++position) {
 				CAPTURE(position);
 				controllers_at(locked, position);
 				CHECK_FALSE(locked->IncScndCtrl(1));
-				CHECK(locked->ScndCtrlPos == 0);
+				CHECK(locked->ScndCtrlPos() == 0);
 			}
 		}
 		SUBCASE("every resistance-free position") {
@@ -93,7 +93,7 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 				controllers_at(locked, position);
 				CHECK_FALSE(locked->IsScndCtrlLockedByMainCtrl());
 				CHECK(locked->IncScndCtrl(1));
-				CHECK(locked->ScndCtrlPos == 1);
+				CHECK(locked->ScndCtrlPos() == 1);
 			}
 		}
 		SUBCASE("the shunt goes down on a resistance-free position") {
@@ -101,18 +101,18 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 			REQUIRE(locked->IncScndCtrl(1));
 			REQUIRE(locked->IncScndCtrl(1));
 			CHECK(locked->DecScndCtrl(1));
-			CHECK(locked->ScndCtrlPos == 1);
+			CHECK(locked->ScndCtrlPos() == 1);
 			CHECK(locked->DecScndCtrl(2));
-			CHECK(locked->ScndCtrlPos == 0);
+			CHECK(locked->ScndCtrlPos() == 0);
 		}
 		SUBCASE("the shunt doesn't go down on a resistive position either") {
 			// a state the lock doesn't let arise (see below), set by hand to check the controller alone
 			controllers_at(locked, resistancefree - 1);
-			locked->ScndCtrlPos = 1;
+			locked->SetScndCtrlPos(1);
 			CHECK(locked->IsScndCtrlLockedByMainCtrl());
 			CHECK_FALSE(locked->DecScndCtrl(1));
 			CHECK_FALSE(locked->DecScndCtrl(2));
-			CHECK(locked->ScndCtrlPos == 1);
+			CHECK(locked->ScndCtrlPos() == 1);
 		}
 		SUBCASE("the master controller taken back from a shunt step drops the shunt") {
 			controllers_at(locked, resistancefree);
@@ -120,24 +120,24 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 			if (locked->TrainType == train_type::et22) {
 				// the ET22's master controller doesn't turn with the shunt on: the shunt goes off first, as before
 				CHECK_FALSE(locked->DecMainCtrl(1));
-				CHECK(locked->MainCtrlPos == resistancefree);
+				CHECK(locked->MainCtrlPos() == resistancefree);
 				CHECK(locked->DecScndCtrl(1));
 			}
 			CHECK(locked->DecMainCtrl(1));
-			CHECK(locked->MainCtrlPos == resistancefree - 1);
-			CHECK(locked->ScndCtrlPos == 0);
+			CHECK(locked->MainCtrlPos() == resistancefree - 1);
+			CHECK(locked->ScndCtrlPos() == 0);
 			// and the master controller goes on down to zero, nothing left locked
-			while (locked->MainCtrlPos > 0 && locked->DecMainCtrl(1)) {
+			while (locked->MainCtrlPos() > 0 && locked->DecMainCtrl(1)) {
 			}
-			CHECK(locked->MainCtrlPos == 0);
+			CHECK(locked->MainCtrlPos() == 0);
 		}
 		SUBCASE("the master controller set directly (AI, consist) drops the shunt in the next update") {
 			controllers_at(locked, resistancefree);
 			REQUIRE(locked->IncScndCtrl(1));
-			locked->MainCtrlPos = resistancefree - 1;
+			locked->SetMainCtrlPos(resistancefree - 1);
 			locked.step();
-			CHECK(locked->ScndCtrlPos == 0);
-			CHECK(locked->MainCtrlPos == resistancefree - 1);
+			CHECK(locked->ScndCtrlPos() == 0);
+			CHECK(locked->MainCtrlPos() == resistancefree - 1);
 		}
 		SUBCASE("the master controller moved up from a shunt step onto a resistive position drops the shunt") {
 			// the last series position, followed by the resistive parallel ones
@@ -154,12 +154,12 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 			REQUIRE(locked->IncScndCtrl(1));
 			if (locked->TrainType == train_type::et22) {
 				CHECK_FALSE(locked->IncMainCtrl(1)); // the ET22's interlock, as before
-				CHECK(locked->ScndCtrlPos == 1);
+				CHECK(locked->ScndCtrlPos() == 1);
 			}
 			else {
 				CHECK(locked->IncMainCtrl(1));
-				CHECK(locked->MainCtrlPos == lastseries + 1);
-				CHECK(locked->ScndCtrlPos == 0);
+				CHECK(locked->MainCtrlPos() == lastseries + 1);
+				CHECK(locked->ScndCtrlPos() == 0);
 			}
 		}
 	}
@@ -175,7 +175,7 @@ TEST_CASE("cntrl: without ScndCtrlResistiveLock the field shunting engages on an
 			controllers_at(unlocked, position);
 			CHECK_FALSE(unlocked->IsScndCtrlLockedByMainCtrl());
 			CHECK(unlocked->IncScndCtrl(1));
-			CHECK(unlocked->ScndCtrlPos == 1);
+			CHECK(unlocked->ScndCtrlPos() == 1);
 		}
 	}
 }

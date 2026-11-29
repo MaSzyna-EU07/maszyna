@@ -339,7 +339,7 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 	if (EIMCtrlType > 0) // sterowanie cyfrowe
 		tmp = (DElist[0].RPM + (DElist[MainCtrlPosNo].RPM - DElist[0].RPM) * std::max(0.0, eimic_real)) / 60.0;
 	else
-		tmp = DElist[protection.PressureSwitchTripped() ? MainCtrlNoPowerPos() : MainCtrlPos].RPM / 60.0;
+		tmp = DElist[protection.PressureSwitchTripped() ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
 
 	if (true == trainHeating.IsAllowed() && trainHeating.config.power > 0 && trainHeating.config.engineRpm > 0)
 	{
@@ -383,8 +383,8 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 	else // jazda ciapongowa
 	{
 		auto power = Power;
-		tempImax = DElist[MainCtrlPos].Imax;
-		tempUmax = DElist[MainCtrlPos].Umax;
+		tempImax = DElist[mainCtrlPos].Imax;
+		tempUmax = DElist[mainCtrlPos].Umax;
 		if (true == trainHeating.IsOn())
 		{
 			power -= trainHeating.config.power;
@@ -392,7 +392,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 		power = std::max(power, 0.0);
 		// NOTE: very crude way to approximate power generated at current rpm instead of instant top output
 		// NOTE, TODO: doesn't take into account potentially increased revolutions if heating is on, fix it
-		auto const currentgenpower{(DElist[MainCtrlPos].RPM > 0 ? DElist[MainCtrlPos].GenPower * (60.0 * enrot / DElist[MainCtrlPos].RPM) : 0.0)};
+		auto const currentgenpower{(DElist[mainCtrlPos].RPM > 0 ? DElist[mainCtrlPos].GenPower * (60.0 * enrot / DElist[mainCtrlPos].RPM) : 0.0)};
 
 		tmp = std::min(power, currentgenpower);
 
@@ -435,7 +435,7 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 	if (auto const fieldshuntingcontrol{fieldshunting::diesel_electric(AutoRelayType, FieldShuntSwitch, AutoRelayFlag)};
 	    false == lineContactors.IsClosed() || ShuntMode || fieldshuntingcontrol == fieldshunting::control::off)
 	{
-		ScndCtrlPos = 0;
+		scndCtrlPos = 0;
 	}
 	else if (AutoRelayFlag)
 	{
@@ -444,16 +444,16 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 	}
 }
 
-// the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller AnPos;
+// the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller anPos;
 // tmp, the power the generator gives
 void physics::Vehicle::DieselElectricShuntForce(double const tmpV, double &tmp)
 {
 	if (true == lineContactors.IsClosed())
 	{
-		EngineVoltage = SST[MainCtrlPos].Umax * AnPos + SST[MainCtrlPos].Umin * (1.0 - AnPos);
+		EngineVoltage = SST[mainCtrlPos].Umax * anPos + SST[mainCtrlPos].Umin * (1.0 - anPos);
 		// NOTE: very crude way to approximate power generated at current rpm instead of instant top output
 		// NOTE, TODO: doesn't take into account potentially increased revolutions if heating is on, fix it
-		tmp = EngineRPMRatio() * (SST[MainCtrlPos].Pmax * AnPos) + SST[MainCtrlPos].Pmin * (1.0 - AnPos);
+		tmp = EngineRPMRatio() * (SST[mainCtrlPos].Pmax * anPos) + SST[mainCtrlPos].Pmin * (1.0 - anPos);
 		Ft = tmp * 1000.0 / (abs(tmpV) + 1.6);
 	}
 	else
@@ -527,7 +527,7 @@ void physics::Vehicle::DieselElectricGenerator(double const tmp, double const te
 		}
 		else
 		{
-			auto tempMCP = EIMCtrlType > 0 ? 1 + 99 * std::max(1.0, eimic_real) : MainCtrlPos;
+			auto tempMCP = EIMCtrlType > 0 ? 1 + 99 * std::max(1.0, eimic_real) : mainCtrlPos;
 			auto tempMCPN = EIMCtrlType > 0 ? 100 : MainCtrlPosNo;
 			// charakterystyka pradnicy obcowzbudnej (elipsa) - twierdzenie Pitagorasa
 			EngineVoltage = std::sqrt(std::abs(square(tempUmax) - square(tempUmax * Im / tempImax))) * (tempMCP - 1) + (1.0 - Im / tempImax) * tempUmax * (tempMCPN - tempMCP);
@@ -557,11 +557,11 @@ void physics::Vehicle::DieselElectricGenerator(double const tmp, double const te
 // the current of a diesel-electric vehicle's traction motors giving the moment [N m] of one motor
 double physics::Vehicle::dieselelectric_motor_current(double const Moment) const
 {
-	// with MotorParam[ScndCtrlPos] do
-	if (abs(Moment) > motor_param(ScndCtrlPos).fi)
-		return NPoweredAxles * abs(abs(Moment) / motor_param(ScndCtrlPos).mfi + motor_param(ScndCtrlPos).mIsat);
+	// with MotorParam[scndCtrlPos] do
+	if (abs(Moment) > motor_param(scndCtrlPos).fi)
+		return NPoweredAxles * abs(abs(Moment) / motor_param(scndCtrlPos).mfi + motor_param(scndCtrlPos).mIsat);
 	else
-		return NPoweredAxles * sqrt(abs(Moment * motor_param(ScndCtrlPos).Isat));
+		return NPoweredAxles * sqrt(abs(Moment * motor_param(scndCtrlPos).Isat));
 }
 
 // the effort of a diesel-electric vehicle's dynamic brake the driver asks for, 0..1
@@ -721,7 +721,7 @@ bool physics::Vehicle::dizel_AutoGearCheck(void)
 bool physics::Vehicle::dizel_GearShiftCheck(double const VelUp, double const VelDown)
 {
 	auto OK{false};
-	if (RList[MainCtrlPos].Mn == 0 && !torqueConverter.present)
+	if (RList[mainCtrlPos].Mn == 0 && !torqueConverter.present)
 	{
 		if (diesel.clutchState > 0)
 			dizel_EngageSwitch(0);
@@ -787,13 +787,13 @@ void physics::Vehicle::dizel_ClutchCheck()
 	if (!(motor_param(ScndCtrlActualPos).mIsat > 0))
 		dizel_EngageSwitch(0.0); // wylacz sprzeglo na pozycjach neutralnych
 	if (!AutoRelayFlag)
-		ScndCtrlActualPos = ScndCtrlPos;
+		ScndCtrlActualPos = scndCtrlPos;
 }
 
 // the clutch by the controller's position: half or fully in, fully over the speed of the full engagement
 void physics::Vehicle::dizel_ClutchByController()
 {
-	switch (RList[MainCtrlPos].Mn)
+	switch (RList[mainCtrlPos].Mn)
 	{
 	case 1:
 		dizel_EngageSwitch(0.5);
@@ -817,7 +817,7 @@ void physics::Vehicle::dizel_ClutchByController()
 		if (Vel > diesel.fullEngageMinVelocity)
 			dizel_EngageSwitch(1.0);
 		else
-			dizel_EngageSwitch(0.35 * (1 + RList[MainCtrlPos].R) * RList[MainCtrlPos].R);
+			dizel_EngageSwitch(0.35 * (1 + RList[mainCtrlPos].R) * RList[mainCtrlPos].R);
 		break;
 	default:
 		if (torqueConverter.present && torqueConverter.fill > 0.01)
@@ -851,7 +851,7 @@ bool physics::Vehicle::dizel_StartupCheck()
 
 	// test the fuel pump
 	// TODO: add fuel pressure check
-	if (false == FuelPump.is_active || (EngineType == TEngineType::DieselEngine && RList[MainCtrlPos].R == 0.0))
+	if (false == FuelPump.is_active || (EngineType == TEngineType::DieselEngine && RList[mainCtrlPos].R == 0.0))
 	{
 		engineisready = false;
 		//        if( FuelPump.start_type == start_t::manual ) {
@@ -932,7 +932,7 @@ bool physics::Vehicle::dizel_Update(double dt)
 		dizel_EngageChange(dt);
 		DU = dizel_AutoGearCheck();
 		double const fillspeed{2};
-		diesel.fill = diesel.fill + fillspeed * dt * (dizel_fillcheck(MainCtrlPos, dt) - diesel.fill);
+		diesel.fill = diesel.fill + fillspeed * dt * (dizel_fillcheck(mainCtrlPos, dt) - diesel.fill);
 	}
 
 	dizel_Heat(dt);
@@ -960,7 +960,7 @@ double physics::Vehicle::dizel_fillcheck(int mcp, double dt)
 		}
 		else
 		{
-			// napelnienie zalezne od MainCtrlPos
+			// napelnienie zalezne od mainCtrlPos
 			if (EIMCtrlType > 0)
 			{
 				realfill = dizel_DigitalFill(dt);
@@ -1027,7 +1027,7 @@ double physics::Vehicle::dizel_GovernorFill(int const mcp, double realfill) cons
 double physics::Vehicle::dizel_GovernorRevolutions(int const mcp, double &realfill) const
 {
 	auto nreg{0.0};
-	switch (RList[MainCtrlPos].Mn)
+	switch (RList[mainCtrlPos].Mn)
 	{
 	case 0:
 	case 1:

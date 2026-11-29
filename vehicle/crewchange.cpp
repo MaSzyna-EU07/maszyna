@@ -70,7 +70,7 @@ vehicle_state state_of(TDynamicObject &Vehicle) {
 // an AI driver for the vehicle, as the scenery gives one to a vehicle of its own outside a trainset: in charge of
 // the consist, with no timetable, waiting for orders when the vehicle stands and driving on when it rolls
 void add_driver(TDynamicObject &Vehicle, int const Cab) {
-	Vehicle.physics->CabOccupied = Cab;
+	Vehicle.physics->SetCabOccupied(Cab);
 	Vehicle.Controller = AIdriver;
 	Vehicle.create_controller(Cab > 0 ? "1" : "2", false);
 }
@@ -91,7 +91,7 @@ void remove_driver(TDynamicObject &Vehicle) {
 	else {
 		// somebody else drives the train, so only what this one held is let go
 		handover::release_ai_controls(occupied, controlling);
-		occupied.CabOccupied = 0;
+		occupied.SetCabOccupied(0);
 	}
 	Vehicle.Mechanik = nullptr;
 	auto released{0};

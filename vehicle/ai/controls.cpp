@@ -282,24 +282,24 @@ bool TController::IncBrakeEIM()
             break;
         }
         case 1: {
-            OK = occupied->MainCtrlPos > 0;
+            OK = occupied->MainCtrlPos() > 0;
             if( OK )
-                occupied->MainCtrlPos = 0;
+                occupied->SetMainCtrlPos(0);
             break;
         }
         case 2: {
             // the braking position, above the emergency brake one where the controller has it
             auto const brakepos{1 + occupied->EIMCtrlEmergencyPositions()};
-            OK = occupied->MainCtrlPos > brakepos;
+            OK = occupied->MainCtrlPos() > brakepos;
             if( OK )
-                occupied->MainCtrlPos = brakepos;
+                occupied->SetMainCtrlPos(brakepos);
             break;
         }
         case 3: {
             if( occupied->UniCtrlIntegratedLocalBrakeCtrl ) {
-                OK = occupied->MainCtrlPos > 0;
+                OK = occupied->MainCtrlPos() > 0;
                 if( OK )
-                    occupied->MainCtrlPos = 0;
+                    occupied->SetMainCtrlPos(0);
             }
             else {
                 OK = occupied->IncLocalBrakeLevel( 1 );
@@ -465,22 +465,22 @@ bool TController::DecBrakeEIM()
             break;
         }
         case 1: {
-            OK = occupied->MainCtrlPos < 2;
+            OK = occupied->MainCtrlPos() < 2;
             if( OK )
-                occupied->MainCtrlPos = 2;
+                occupied->SetMainCtrlPos(2);
             break;
         }
         case 2: {
             auto const neutralpos{occupied->MainCtrlNoPowerPos()};
-            OK = occupied->MainCtrlPos < neutralpos;
+            OK = occupied->MainCtrlPos() < neutralpos;
             if( OK )
-                occupied->MainCtrlPos = neutralpos;
+                occupied->SetMainCtrlPos(neutralpos);
             break;
         }
         case 3: {
-            OK = occupied->MainCtrlPos < occupied->MainCtrlMaxDirChangePos;
+            OK = occupied->MainCtrlPos() < occupied->MainCtrlMaxDirChangePos;
             if( OK )
-                occupied->MainCtrlPos = occupied->MainCtrlMaxDirChangePos;
+                occupied->SetMainCtrlPos(occupied->MainCtrlMaxDirChangePos);
             break;
         }
     }
@@ -526,8 +526,8 @@ bool TController::IncSpeed()
 			// to build up speed to 30/40 km/h for passenger/cargo train (10 km/h less if going uphill)
 			auto const sufficienttractionforce{std::abs(mvControlling->Ft) * ControlledEnginesCount > (IsHeavyCargoTrain ? 75 : 50) * 1000.0};
 			auto const sufficientacceleration{AbsAccS >= (IsHeavyCargoTrain ? 0.03 : IsCargoTrain ? 0.06 : 0.09)};
-			auto const seriesmodefieldshunting{mvControlling->ScndCtrlPos > 0 && mvControlling->RList[mvControlling->MainCtrlPos].Bn == 1};
-			auto const parallelmodefieldshunting{mvControlling->ScndCtrlPos > 0 && mvControlling->RList[mvControlling->MainCtrlPos].Bn > 1};
+			auto const seriesmodefieldshunting{mvControlling->ScndCtrlPos() > 0 && mvControlling->RList[mvControlling->MainCtrlPos()].Bn == 1};
+			auto const parallelmodefieldshunting{mvControlling->ScndCtrlPos() > 0 && mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1};
 			auto const minvoltage{(pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? pantographUnit->EnginePowerSource.CollectorParameters.MinV : 0.0)};
 			auto const maxvoltage{(pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? pantographUnit->EnginePowerSource.CollectorParameters.MaxV : 0.0)};
 			auto const seriesmodevoltage{std::lerp(minvoltage, maxvoltage, IsHeavyCargoTrain ? 0.35 : 0.40)};
@@ -536,11 +536,11 @@ bool TController::IncSpeed()
 			                            occupied->Vel <= (IsCargoTrain ? 40 : 30) + (seriesmodefieldshunting ? 5 : 0) - (fAccGravity < -0.025 ? 10 : 0));
 			// when not in series mode use the first available parallel mode configuration until 50/60 km/h for passenger/cargo train
 			// (if there's only one parallel mode configuration it'll be used regardless of current speed)
-			auto const usefieldshunting = mvControlling->lineContactors.IsClosed() && mvControlling->RList[mvControlling->MainCtrlPos].R < 0.01 && false == mvControlling->IsScndCtrlLockedByMainCtrl() &&
-			                              (useseriesmode ? mvControlling->RList[mvControlling->MainCtrlPos].Bn == 1 :
+			auto const usefieldshunting = mvControlling->lineContactors.IsClosed() && mvControlling->RList[mvControlling->MainCtrlPos()].R < 0.01 && false == mvControlling->IsScndCtrlLockedByMainCtrl() &&
+			                              (useseriesmode ? mvControlling->RList[mvControlling->MainCtrlPos()].Bn == 1 :
 			                               true == sufficientacceleration && true == sufficienttractionforce && occupied->Vel <= (IsCargoTrain ? 60 : 50) + (parallelmodefieldshunting ? 5 : 0) ?
-			                                               mvControlling->RList[mvControlling->MainCtrlPos].Bn > 1 :
-			                                               mvControlling->MainCtrlPos == mvControlling->MainCtrlPosNo);
+			                                               mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1 :
+			                                               mvControlling->MainCtrlPos() == mvControlling->MainCtrlPosNo);
 
 			// if needed enable high threshold for overload relay...
 			if (mvControlling->TrainType != train_type::et42)
@@ -550,13 +550,13 @@ bool TController::IncSpeed()
 					if (mvControlling->Imax < mvControlling->ImaxHi)
 					{
 						// to enable this setting we'll typically need the main controller in series mode (which is not guaranteed)
-						if (mvControlling->RList[mvControlling->MainCtrlPos].Bn > 1)
+						if (mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1)
 						{
 							if (false == mvControlling->IsScndCtrlNoPowerPos())
 							{
 								mvControlling->DecScndCtrl(2);
 							}
-							while (false == mvControlling->IsMainCtrlNoPowerPos() && mvControlling->RList[mvControlling->MainCtrlPos].Bn > 1)
+							while (false == mvControlling->IsMainCtrlNoPowerPos() && mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1)
 							{
 								mvControlling->DecMainCtrl(1); // kręcimy nastawnik jazdy o 1 wstecz
 							}
@@ -575,7 +575,7 @@ bool TController::IncSpeed()
 			}
 
 			double Vs = 99999;
-			if (usefieldshunting ? mvControlling->ScndCtrlPos < mvControlling->ScndCtrlPosNo : mvControlling->MainCtrlPos < mvControlling->MainCtrlPosNo)
+			if (usefieldshunting ? mvControlling->ScndCtrlPos() < mvControlling->ScndCtrlPosNo : mvControlling->MainCtrlPos() < mvControlling->MainCtrlPosNo)
 			{
 				Vs = ESMVelocity(!usefieldshunting);
 			}
@@ -594,7 +594,7 @@ bool TController::IncSpeed()
 				else
 				{
 					// jeśli ustawiony bocznik to bocznik na zero po chamsku
-					if (mvControlling->ScndCtrlPos)
+					if (mvControlling->ScndCtrlPos())
 					{
 						mvControlling->DecScndCtrl(2);
 					}
@@ -602,7 +602,7 @@ bool TController::IncSpeed()
 					// don't draw too much power;
 					// keep from dropping into series mode when entering/using parallel mode, and from shutting down in the series mode
 					auto const sufficientpowermargin{fVoltage -
-					                                     (mvControlling->RList[std::min(mvControlling->MainCtrlPos + 1, mvControlling->MainCtrlPosNo)].Bn == 1 ? minvoltage : seriesmodevoltage) >
+					                                     (mvControlling->RList[std::min(mvControlling->MainCtrlPos() + 1, mvControlling->MainCtrlPosNo)].Bn == 1 ? minvoltage : seriesmodevoltage) >
 					                                 (IsHeavyCargoTrain ? 100.0 : 75.0) * ControlledEnginesCount};
 
 					OK = sufficientpowermargin && false == mvControlling->DelayCtrlFlag ? mvControlling->IncMainCtrl(1) : true;
@@ -708,7 +708,7 @@ bool TController::IncSpeed()
 			if (true == Ready)
 			{
 				bool max = mvControlling->Vel > mvControlling->diesel.fullEngageMinVelocity
-				    	|| (mvControlling->SpeedCtrl && mvControlling->ScndCtrlPos > 0);
+				    	|| (mvControlling->SpeedCtrl && mvControlling->ScndCtrlPos() > 0);
 				DizelPercentage = max ? 100 : 1;
 			}
 			break;
@@ -716,10 +716,10 @@ bool TController::IncSpeed()
         else {
             if( true == Ready ) {
                 if( mvControlling->Vel > mvControlling->diesel.fullEngageMinVelocity
-                 && mvControlling->RList[mvControlling->MainCtrlPos].Mn > 0 ) {
+                 && mvControlling->RList[mvControlling->MainCtrlPos()].Mn > 0 ) {
                     OK = mvControlling->IncMainCtrl( 1 );
                 }
-                if( mvControlling->RList[ mvControlling->MainCtrlPos ].Mn == 0 ) {
+                if( mvControlling->RList[ mvControlling->MainCtrlPos() ].Mn == 0 ) {
                     OK = mvControlling->IncMainCtrl( 1 );
                 }
             }
@@ -796,11 +796,11 @@ bool TController::DecSpeed(bool force)
 
         if (mvControlling->Vel > mvControlling->diesel.fullEngageMinVelocity)
         {
-            if (mvControlling->RList[mvControlling->MainCtrlPos].Mn > 0)
+            if (mvControlling->RList[mvControlling->MainCtrlPos()].Mn > 0)
                 OK = mvControlling->DecMainCtrl(1);
         }
         else {
-            while( mvControlling->RList[mvControlling->MainCtrlPos].Mn > 0
+            while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn > 0
                 && mvControlling->MainCtrlPowerPos() > 1 ) {
                 OK = mvControlling->DecMainCtrl( 1 );
             }
@@ -823,23 +823,23 @@ bool TController::IncSpeedEIM() {
             OK = mvControlling->IncMainCtrl( 1 );
             break;
         case 1:
-            OK = mvControlling->MainCtrlPos < 6;
+            OK = mvControlling->MainCtrlPos() < 6;
             if( OK ) {
-                mvControlling->MainCtrlPos = 6;
+                mvControlling->SetMainCtrlPos(6);
             }
 /*
             // TBD, TODO: set position based on desired acceleration?
-            OK = mvControlling->MainCtrlPos < mvControlling->MainCtrlPosNo;
+            OK = mvControlling->MainCtrlPos() < mvControlling->MainCtrlPosNo;
             if( OK ) {
-                mvControlling->MainCtrlPos = safe_clamp( mvControlling->MainCtrlPos + 1, 6, mvControlling->MainCtrlPosNo );
+                mvControlling->SetMainCtrlPos(safe_clamp( mvControlling->MainCtrlPos() + 1, 6, mvControlling->MainCtrlPosNo ));
             }
 */
             break;
         case 2: {
             auto const powerpos{4 + mvControlling->EIMCtrlEmergencyPositions()};
-            OK = mvControlling->MainCtrlPos < powerpos;
+            OK = mvControlling->MainCtrlPos() < powerpos;
             if( OK ) {
-                mvControlling->MainCtrlPos = powerpos;
+                mvControlling->SetMainCtrlPos(powerpos);
             }
             break;
         }
@@ -856,9 +856,9 @@ bool TController::DecSpeedEIM( int const Amount )
             break;
         }
         case 1: {
-            OK = mvControlling->MainCtrlPos > 4;
+            OK = mvControlling->MainCtrlPos() > 4;
             if( OK ) {
-                mvControlling->MainCtrlPos = 4;
+                mvControlling->SetMainCtrlPos(4);
             }
             break;
         }
@@ -871,9 +871,9 @@ bool TController::DecSpeedEIM( int const Amount )
             }
             else {
                 auto const holdpos{2 + mvControlling->EIMCtrlEmergencyPositions()};
-                OK = mvControlling->MainCtrlPos > holdpos;
+                OK = mvControlling->MainCtrlPos() > holdpos;
                 if( OK ) {
-                    mvControlling->MainCtrlPos = holdpos;
+                    mvControlling->SetMainCtrlPos(holdpos);
                 }
             }
             break;
@@ -916,7 +916,7 @@ void TController::SpeedSet() {
             // TODO: sprawdzanie innego czlonu //if (!FuseFlagCheck())
             if( ( false == drivingFlags.incSpeed ) ) {
                 // przetok rozłączać od razu (no dependency on fActionTime)
-                while( mvControlling->MainCtrlPos
+                while( mvControlling->MainCtrlPos()
                     && mvControlling->DecMainCtrl(1) ) {
                     ; // na zero
                 }
@@ -934,14 +934,14 @@ void TController::SpeedSet() {
                     occupied->DirectionForward(); //żeby EN57 jechały na drugiej nastawie
                 }
 
-                if( mvControlling->MainCtrlPos > 0
+                if( mvControlling->MainCtrlPos() > 0
                  && false == mvControlling->lineContactors.IsClosed() ) {
                     // jak niby jedzie, ale ma rozłączone liniowe to na zero i czekać na przewalenie kułakowego
                     mvControlling->DecMainCtrl( 2 );
                 }
                 else {
                     // ruch nastawnika uzależniony jest od aktualnie ustawionej pozycji
-                    switch( mvControlling->MainCtrlPos ) {
+                    switch( mvControlling->MainCtrlPos() ) {
                         case 0:
                             if( mvControlling->MainCtrlActualPos ) {
                                 // jeśli kułakowy nie jest wyzerowany to czekać na wyzerowanie
@@ -965,7 +965,7 @@ void TController::SpeedSet() {
                                 mvControlling->IncMainCtrl( 1 ); // bocznik 3
                     }
                 }
-                if( mvControlling->MainCtrlPos ) // jak załączył pozycję
+                if( mvControlling->MainCtrlPos() ) // jak załączył pozycję
                 {
                     fActionTime = -5.0; // niech trochę potrzyma
 //                    mvControlling->AutoRelayCheck(); // sprawdzenie logiki sterowania
@@ -983,15 +983,15 @@ void TController::SpeedSet() {
                     if( mvControlling->Imax * mvControlling->EngineVoltage / ( fMass * fAccGravity ) < -2.8 ) // a na niskim się za szybko nie pojedzie
                     { // włączenie wysokiego rozruchu;
                         // (I*U)[A*V=W=kg*m*m/sss]/(m[kg]*a[m/ss])=v[m/s]; 2.8m/ss=10km/h
-                        if( mvControlling->RList[ mvControlling->MainCtrlPos ].Bn > 1 ) { // jeśli jedzie na równoległym, to zbijamy do szeregowego, aby włączyć wysoki rozruch
-                            if( mvControlling->ScndCtrlPos > 0 ) { // jeżeli jest bocznik
+                        if( mvControlling->RList[ mvControlling->MainCtrlPos() ].Bn > 1 ) { // jeśli jedzie na równoległym, to zbijamy do szeregowego, aby włączyć wysoki rozruch
+                            if( mvControlling->ScndCtrlPos() > 0 ) { // jeżeli jest bocznik
                                 mvControlling->DecScndCtrl( 2 ); // wyłączyć bocznik, bo może blokować skręcenie NJ
                             }
                             do { // skręcanie do bezoporowej na szeregowym
                                 mvControlling->DecMainCtrl( 1 ); // kręcimy nastawnik jazdy o 1 wstecz
                             }
                             while( ( false == mvControlling->IsMainCtrlNoPowerPos() )
-                                && ( mvControlling->RList[ mvControlling->MainCtrlPos ].Bn > 1 ) ); // oporowa zapętla
+                                && ( mvControlling->RList[ mvControlling->MainCtrlPos() ].Bn > 1 ) ); // oporowa zapętla
                         }
                         if( mvControlling->Imax < mvControlling->ImaxHi ) { // jeśli da się na wysokim
                             mvControlling->CurrentSwitch( true ); // rozruch wysoki (za to może się ślizgać)
@@ -1002,7 +1002,7 @@ void TController::SpeedSet() {
                     } // if (Im>Imin)
                 }
                 if( std::fabs( mvControlling->Im ) > 0.96 * mvControlling->Imax ) {// jeśli prąd jest duży (można 690 na 750)
-                    if( mvControlling->ScndCtrlPos > 0 ) { // jeżeli jest bocznik
+                    if( mvControlling->ScndCtrlPos() > 0 ) { // jeżeli jest bocznik
                         mvControlling->DecScndCtrl( 2 ); // zmniejszyć bocznik
                     }
                     else {
@@ -1033,27 +1033,27 @@ void TController::SpeedSet() {
     }
     case TEngineType::DieselEngine: {
         // Ra 2014-06: "automatyczna" skrzynia biegów...
-        auto const &motorparams { mvControlling->MotorParam[ mvControlling->ScndCtrlPos ] };
-        auto const velocity { ( mvControlling->ShuntMode ? mvControlling->AnPos : 1.0 ) * mvControlling->Vel };
+        auto const &motorparams { mvControlling->MotorParam[ mvControlling->ScndCtrlPos() ] };
+        auto const velocity { ( mvControlling->ShuntMode ? mvControlling->AnPos() : 1.0 ) * mvControlling->Vel };
         if( false == motorparams.AutoSwitch ) {
             // gdy biegi ręczne
             // jak prędkość większa niż procent maksymalnej na danym biegu, wrzucić wyższy
             if( velocity > 0.75 * motorparams.mfi ) {
                 // ...presuming there is a higher gear
-                if( mvControlling->ScndCtrlPos < mvControlling->ScndCtrlPosNo ) {
+                if( mvControlling->ScndCtrlPos() < mvControlling->ScndCtrlPosNo ) {
                     mvControlling->DecMainCtrl( 2 );
                     while( mvControlling->IncScndCtrl(1)
-                        && mvControlling->MotorParam[mvControlling->ScndCtrlPos].mIsat == 0.0 ) { // jeśli bieg jałowy to kolejny
+                        && mvControlling->MotorParam[mvControlling->ScndCtrlPos()].mIsat == 0.0 ) { // jeśli bieg jałowy to kolejny
                         ;
                     }
                 }
             }
             // jak prędkość mniejsza niż minimalna na danym biegu, wrzucić niższy
-            else if( velocity < motorparams.fi && mvControlling->ScndCtrlPos > 1 ) {
+            else if( velocity < motorparams.fi && mvControlling->ScndCtrlPos() > 1 ) {
                 // ... but ensure we don't switch all way down to 0
 				mvControlling->DecMainCtrl(2);
-				while (mvControlling->ScndCtrlPos > 1 // repeat the entry check as we're working in a loop
-				       && mvControlling->DecScndCtrl(1) && mvControlling->MotorParam[mvControlling->ScndCtrlPos].mIsat == 0.0)
+				while (mvControlling->ScndCtrlPos() > 1 // repeat the entry check as we're working in a loop
+				       && mvControlling->DecScndCtrl(1) && mvControlling->MotorParam[mvControlling->ScndCtrlPos()].mIsat == 0.0)
 				{ // jeśli bieg jałowy to kolejny
 					;
 				}
@@ -1086,7 +1086,7 @@ void TController::SpeedCntrl(double DesiredSpeed)
 			mvControlling->DecScndCtrl(2);
 			DesiredSpeed = 0;
         }
-		else if (mvControlling->ScndCtrlPos < 1) {
+		else if (mvControlling->ScndCtrlPos() < 1) {
 			mvControlling->IncScndCtrl(1);
 		}
 		mvControlling->RunCommand(VehicleCommand::speedControl, DesiredSpeed, mvControlling->CabActive);
@@ -1100,8 +1100,8 @@ void TController::SpeedCntrl(double DesiredSpeed)
 	else if (mvControlling->ScndCtrlPosNo > 1 && !occupied->SpeedCtrlTypeTime)
 	{
 		int DesiredPos = 1 + mvControlling->ScndCtrlPosNo * ((DesiredSpeed - 1.0) / mvControlling->Vmax);
-        while( mvControlling->ScndCtrlPos > DesiredPos && true == mvControlling->DecScndCtrl(1) ) { ; } // all work is done in the condition loop
-        while( mvControlling->ScndCtrlPos < DesiredPos && true == mvControlling->IncScndCtrl(1) ) { ; } // all work is done in the condition loop
+        while( mvControlling->ScndCtrlPos() > DesiredPos && true == mvControlling->DecScndCtrl(1) ) { ; } // all work is done in the condition loop
+        while( mvControlling->ScndCtrlPos() < DesiredPos && true == mvControlling->IncScndCtrl(1) ) { ; } // all work is done in the condition loop
 	}
 
     if( mvControlling->SpeedCtrlUnit.PowerStep > 0 && mvControlling->IsSpeedCtrlEngaged() ) {
@@ -1167,11 +1167,11 @@ void TController::SetTimeControllers()
 	{
 		if (occupied->EIMCtrlType == 1) //traxx
 		{
-			if (occupied->LocalBrakePosA > 0.95) occupied->MainCtrlPos = 0;
+			if (occupied->LocalBrakePosA > 0.95) occupied->SetMainCtrlPos(0);
 		}
 		else if (occupied->EIMCtrlType == 2) //elf
 		{
-			if (occupied->LocalBrakePosA > 0.95) occupied->MainCtrlPos = 1;
+			if (occupied->LocalBrakePosA > 0.95) occupied->SetMainCtrlPos(1);
 		}
 	}
 */
@@ -1191,9 +1191,9 @@ void TController::SetTimeControllers()
 		if (occupied->ScndCtrlPosNo == 4)
 		{
 			if (occupied->NewSpeed + 0.1 < SpeedCntrlVel)
-				occupied->ScndCtrlPos = 3;
+				occupied->SetScndCtrlPos(3);
 			if (occupied->NewSpeed - 0.1 > SpeedCntrlVel)
-				occupied->ScndCtrlPos = 1;
+				occupied->SetScndCtrlPos(1);
 		}
 	}
 	//5. Check Main Controller in Dizels
@@ -1204,8 +1204,8 @@ void TController::SetTimeControllers()
         DizelPercentage_Speed = DizelPercentage; //wstepnie procenty
 		auto MinVel{ std::min(mvControlling->torqueConverter.lockupSpeed, mvControlling->Vmax / 6) }; //minimal velocity
 		//when speed controll unit is active - start with the procedure
-		if (mvControlling->SpeedCtrl && mvControlling->ScndCtrlPos > 0) {
-			if (mvControlling->ScndCtrlPos > 0 && mvControlling->Vel < 1 + mvControlling->SpeedCtrlUnit.StartVelocity && DizelPercentage > 0)
+		if (mvControlling->SpeedCtrl && mvControlling->ScndCtrlPos() > 0) {
+			if (mvControlling->ScndCtrlPos() > 0 && mvControlling->Vel < 1 + mvControlling->SpeedCtrlUnit.StartVelocity && DizelPercentage > 0)
 				DizelPercentage_Speed = 101; //keep last position to start
 		}
 		else if (VelDesired > MinVel) //more power for faster ride
@@ -1250,11 +1250,11 @@ void TController::SetTimeControllers()
                 DizelPercentage_Speed > DizelActualPercentage ?
                     PosInc :
                     PosDec ) };
-            while( mvControlling->MainCtrlPos > DesiredPos ) { mvControlling->DecMainCtrl( 1 ); }
-            while( mvControlling->MainCtrlPos < DesiredPos ) { mvControlling->IncMainCtrl( 1 ); }
+            while( mvControlling->MainCtrlPos() > DesiredPos ) { mvControlling->DecMainCtrl( 1 ); }
+            while( mvControlling->MainCtrlPos() < DesiredPos ) { mvControlling->IncMainCtrl( 1 ); }
 		}
 		if (BrakeCtrlPosition < 0.1) //jesli nie hamuje
-			occupied->BrakeLevelSet(mvControlling->UniCtrlList[mvControlling->MainCtrlPos].mode); //zeby nie bruzdzilo machanie zespolonym
+			occupied->BrakeLevelSet(mvControlling->UniCtrlList[mvControlling->MainCtrlPos()].mode); //zeby nie bruzdzilo machanie zespolonym
 	}
 	else
 	//5.2. Analog direct controller
@@ -1263,7 +1263,7 @@ void TController::SetTimeControllers()
 		int MaxPos = mvControlling->MainCtrlPosNo;
 		int MinPos = MaxPos;
 		for (int i = MaxPos; i > 1 && mvControlling->RList[i].Mn > 0; i--) MinPos = i;
-		if (MaxPos > MinPos && mvControlling->MainCtrlPos > 0 && AccDesired > 0)
+		if (MaxPos > MinPos && mvControlling->MainCtrlPos() > 0 && AccDesired > 0)
 		{
 			double Factor = 5 * mvControlling->Vmax / (mvControlling->Vmax + mvControlling->Vel);
 			int DesiredPos = MinPos + (MaxPos - MinPos)*(VelDesired > mvControlling->Vel ? (VelDesired - mvControlling->Vel) / Factor : 0);
@@ -1271,9 +1271,9 @@ void TController::SetTimeControllers()
 			if (DesiredPos < MinPos) DesiredPos = MinPos;
 			if (!mvControlling->SlippingWheels)
 			{
-				while (mvControlling->MainCtrlPos > DesiredPos) mvControlling->DecMainCtrl(1);
+				while (mvControlling->MainCtrlPos() > DesiredPos) mvControlling->DecMainCtrl(1);
 				if (mvControlling->Vel>mvControlling->diesel.fullEngageMinVelocity)
-				  while (mvControlling->MainCtrlPos < DesiredPos) mvControlling->IncMainCtrl(1);
+				  while (mvControlling->MainCtrlPos() < DesiredPos) mvControlling->IncMainCtrl(1);
 			}
 		}
 	}
@@ -1303,11 +1303,11 @@ void TController::SetTimeControllers()
 
 		auto const DesiredPos{(AccDesired > AbsAccS + 0.05 ? PosInc : AccDesired < AbsAccS - 0.05 ? PosDec : PosKeep)};
 
-		while (mvControlling->MainCtrlPos > DesiredPos && mvControlling->DecMainCtrl(1))
+		while (mvControlling->MainCtrlPos() > DesiredPos && mvControlling->DecMainCtrl(1))
 		{
 			;
 		}
-		while (mvControlling->MainCtrlPos < DesiredPos && mvControlling->IncMainCtrl(1))
+		while (mvControlling->MainCtrlPos() < DesiredPos && mvControlling->IncMainCtrl(1))
 		{
 			;
 		}
@@ -1350,20 +1350,20 @@ void TController::CheckTimeControllers()
 	{
 		if (occupied->EIMCtrlType == 1) //traxx
 		{
-			if (occupied->MainCtrlPos > 3) occupied->MainCtrlPos = 5;
-			if (occupied->MainCtrlPos < 3) occupied->MainCtrlPos = 1;
+			if (occupied->MainCtrlPos() > 3) occupied->SetMainCtrlPos(5);
+			if (occupied->MainCtrlPos() < 3) occupied->SetMainCtrlPos(1);
 		}
 		else if (occupied->EIMCtrlType == 2) //elf
 		{
 			auto const emergencypositions{occupied->EIMCtrlEmergencyPositions()};
-			if (occupied->eimic > 0) occupied->MainCtrlPos = 3 + emergencypositions;
-			if (occupied->eimic < 0) occupied->MainCtrlPos = 2 + emergencypositions;
+			if (occupied->eimic > 0) occupied->SetMainCtrlPos(3 + emergencypositions);
+			if (occupied->eimic < 0) occupied->SetMainCtrlPos(2 + emergencypositions);
 		}
 	}
 	//4. Check Speed Control System
 	if (occupied->EngineType == TEngineType::ElectricInductionMotor && occupied->ScndCtrlPosNo > 1 && occupied->SpeedCtrlTypeTime && occupied->ScndCtrlPosNo == 4)
 	{
-		occupied->ScndCtrlPos = 2;
+		occupied->SetScndCtrlPos(2);
 	}
 
 	//5. Check Main Controller in Dizels
@@ -1380,11 +1380,11 @@ void TController::CheckTimeControllers()
 			}
 		if (BrakeCtrlPosition < 0.1) //jesli nie hamuje
 		{
-			if (DizelActualPercentage >= DizelPercentage_Speed && mvControlling->MainCtrlPos > NeutralPos)
-				while (mvControlling->MainCtrlPos > NeutralPos) mvControlling->DecMainCtrl(1);
-			if (DizelActualPercentage <= DizelPercentage_Speed && mvControlling->MainCtrlPos < NeutralPos)
-				while (mvControlling->MainCtrlPos < NeutralPos) mvControlling->IncMainCtrl(1);
-			occupied->BrakeLevelSet(mvControlling->UniCtrlList[mvControlling->MainCtrlPos].mode); //zeby nie bruzdzilo machanie zespolonym
+			if (DizelActualPercentage >= DizelPercentage_Speed && mvControlling->MainCtrlPos() > NeutralPos)
+				while (mvControlling->MainCtrlPos() > NeutralPos) mvControlling->DecMainCtrl(1);
+			if (DizelActualPercentage <= DizelPercentage_Speed && mvControlling->MainCtrlPos() < NeutralPos)
+				while (mvControlling->MainCtrlPos() < NeutralPos) mvControlling->IncMainCtrl(1);
+			occupied->BrakeLevelSet(mvControlling->UniCtrlList[mvControlling->MainCtrlPos()].mode); //zeby nie bruzdzilo machanie zespolonym
 		}
 	}
 };

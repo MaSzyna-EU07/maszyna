@@ -32,7 +32,7 @@ void prepare(consist &Train) {
 	cab.CabActivisation();
 	cab.OilPumpSwitch(true);
 	cab.FuelPumpSwitch(true);
-	while (cab.RList[cab.MainCtrlPos].R == 0.0 && cab.IncMainCtrl(1)) {
+	while (cab.RList[cab.MainCtrlPos()].R == 0.0 && cab.IncMainCtrl(1)) {
 		// up to the first position with fuel
 	}
 	Train.run(20.0);
@@ -82,14 +82,14 @@ TEST_CASE("engine start: the vehicles in multiple, counted from the cab's own on
 	CHECK(engine_start::engine(first, first, 4) == nullptr);
 	CHECK(engine_start::engine(first, first, 0) == nullptr);
 	// from the rear cab of the first railcar the others are in front of the cab, in the same order
-	first.CabOccupied = -1;
+	first.SetCabOccupied(-1);
 	CHECK(engine_start::engine(first, first, 2) == &second);
 	CHECK(engine_start::engine(first, first, 3) == &third);
 	// from the middle one, the one behind its cab comes first
-	second.CabOccupied = 1;
+	second.SetCabOccupied(1);
 	CHECK(engine_start::engine(second, second, 2) == &third);
 	CHECK(engine_start::engine(second, second, 3) == &first);
-	second.CabOccupied = -1;
+	second.SetCabOccupied(-1);
 	CHECK(engine_start::engine(second, second, 2) == &first);
 	CHECK(engine_start::engine(second, second, 3) == &third);
 }
@@ -103,7 +103,7 @@ TEST_CASE("engine start: only the vehicles with an engine and under control thro
 	REQUIRE(trailer.Power < 0.01);
 	CHECK(engine_start::engine(first, first, 2) == &second);
 	// the vehicle with the cab doesn't drive itself: its engine is in the vehicle it controls, which isn't counted twice
-	trailer.CabOccupied = 1;
+	trailer.SetCabOccupied(1);
 	CHECK(engine_start::engine(trailer, first, 1) == &first);
 	CHECK(engine_start::engine(trailer, first, 2) == &second);
 	CHECK(engine_start::engine(trailer, first, 3) == nullptr);

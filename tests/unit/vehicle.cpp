@@ -135,7 +135,7 @@ vehicle::vehicle(definition const &Definition, double Velocity, std::string cons
 	if (false == m_physics->CheckLocomotiveParameters(driveractive, (Velocity > 0 ? 1 : -1) * Cab)) {
 		throw definition_error("parameters mismatch in the test vehicle definition");
 	}
-	m_physics->MainCtrlPos = m_physics->MainCtrlNoPowerPos();
+	m_physics->SetMainCtrlPos(m_physics->MainCtrlNoPowerPos());
 	m_physics->brakes.independentPosition = 0.0;
 	if (driveractive) {
 		m_physics->brakes.handlePosition = static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(Cab == 0 ? bh_NP : bh_RP)));

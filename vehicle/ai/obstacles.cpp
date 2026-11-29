@@ -388,7 +388,7 @@ TController::scan_obstacles( double const Range ) {
         routescandirection = NumberOf( VehicleEnd::rear );
     }
 /*
-    if( pVehicle->physics->CabOccupied < 0 ) {
+    if( pVehicle->physics->CabOccupied() < 0 ) {
         // flip the scan direction in the rear cab
         routescandirection ^= routescandirection;
     }

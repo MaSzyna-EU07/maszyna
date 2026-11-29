@@ -26,8 +26,8 @@ double flag(bool Value) {
 // what the commands change
 std::vector<test::channel> state() {
 	std::vector<test::channel> result{
-	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos; }},
-	    {"ScndCtrlPos", [](auto const &M) { return M.ScndCtrlPos; }},
+	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos(); }},
+	    {"ScndCtrlPos", [](auto const &M) { return M.ScndCtrlPos(); }},
 	    {"LastRelayTime", [](auto const &M) { return M.lineContactors.TimeSinceSwitch(); }},
 	    {"eimic_real", [](auto const &M) { return M.eimic_real; }},
 	    {"TUHEX_StageActual", [](auto const &M) { return M.TUHEX_StageActual; }},
@@ -65,7 +65,7 @@ std::vector<test::channel> state() {
 	    {"MaxCurrentHigh", [](auto const &M) { return flag(M.MotorOverloadRelayHighThreshold); }},
 	    {"Imin", [](auto const &M) { return M.Imin; }},
 	    {"DamageFlag", [](auto const &M) { return M.DamageFlag.Bits(); }},
-	    {"RadioStop", [](auto const &M) { return flag(M.RadioStopFlag); }},
+	    {"RadioStop", [](auto const &M) { return flag(M.RadioStopFlag()); }},
 	    {"BrakeDelayFlag", [](auto const &M) { return M.brakes.delaySetting; }},
 	    {"SandDose", [](auto const &M) { return flag(M.SandDose); }},
 	    {"CabSignal", [](auto const &M) { return flag(M.SecuritySystem.is_cabsignal_blinking()); }},

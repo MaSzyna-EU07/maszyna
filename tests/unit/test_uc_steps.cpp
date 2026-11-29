@@ -26,25 +26,25 @@ void get_ready(vehicle &Railbus, test::track const &Track) {
 	for (int i = 0; i < 3 && Railbus->DirActive <= 0; ++i) {
 		Railbus->DirectionForward();
 	}
-	while (Railbus->MainCtrlPos < hold && Railbus->IncMainCtrl(1)) {
+	while (Railbus->MainCtrlPos() < hold && Railbus->IncMainCtrl(1)) {
 		;
 	}
-	while (Railbus->MainCtrlPos > hold && Railbus->DecMainCtrl(1)) {
+	while (Railbus->MainCtrlPos() > hold && Railbus->DecMainCtrl(1)) {
 		;
 	}
-	REQUIRE(Railbus->MainCtrlPos == hold);
+	REQUIRE(Railbus->MainCtrlPos() == hold);
 	Railbus.run(2.0, Track);
 	REQUIRE(Railbus->eimic == doctest::Approx(0.0));
 }
 
 void move_to(vehicle &Railbus, int const Position) {
-	while (Railbus->MainCtrlPos < Position && Railbus->IncMainCtrl(1)) {
+	while (Railbus->MainCtrlPos() < Position && Railbus->IncMainCtrl(1)) {
 		;
 	}
-	while (Railbus->MainCtrlPos > Position && Railbus->DecMainCtrl(1)) {
+	while (Railbus->MainCtrlPos() > Position && Railbus->DecMainCtrl(1)) {
 		;
 	}
-	REQUIRE(Railbus->MainCtrlPos == Position);
+	REQUIRE(Railbus->MainCtrlPos() == Position);
 }
 
 bool on_step(double const Value, double const Step) {

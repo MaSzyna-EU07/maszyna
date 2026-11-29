@@ -57,7 +57,7 @@ constexpr std::size_t demand{2}; // [kN]
 TEST_CASE("consist braking: the full braking position demands the most deceleration of the consist, over all its mass") {
 	elf unit;
 	REQUIRE(unit.ready);
-	unit.cab().MainCtrlPos = 0; // the full braking position of the Elf's controller
+	unit.cab().SetMainCtrlPos(0); // the full braking position of the Elf's controller
 	auto const amax{unit.step(2.0)};
 	CHECK(amax > 0.0);
 	CHECK(amax <= unit.cab().brakes.blending.maxDeceleration);
@@ -75,7 +75,7 @@ TEST_CASE("consist braking: the full braking position demands the most decelerat
 TEST_CASE("consist braking: standing at full braking, every car brakes with its electropneumatic brake") {
 	elf unit;
 	REQUIRE(unit.ready);
-	unit.cab().MainCtrlPos = 0;
+	unit.cab().SetMainCtrlPos(0);
 	unit.step(2.0);
 	for (auto const *car : unit.cars) {
 		CAPTURE(car->Name);
@@ -89,7 +89,7 @@ TEST_CASE("consist braking: standing at full braking, every car brakes with its 
 TEST_CASE("consist braking: with the controller at neutral and the train released, moving, nothing is demanded") {
 	elf unit;
 	REQUIRE(unit.ready);
-	while (unit.cab().MainCtrlPos < unit.cab().MainCtrlNoPowerPos() && unit.cab().IncMainCtrl(1)) {
+	while (unit.cab().MainCtrlPos() < unit.cab().MainCtrlNoPowerPos() && unit.cab().IncMainCtrl(1)) {
 		// up to neutral
 	}
 	// the controller's demand comes back from full braking to nothing gradually

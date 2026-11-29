@@ -412,9 +412,9 @@ void TTrain::OnCommand_inverterenable(TTrain *Train, command_data const &Command
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		bool kier = Train->DynamicObject->DirectionGet() * Train->occupied->CabOccupied > 0;
+		bool kier = Train->DynamicObject->DirectionGet() * Train->occupied->CabOccupied() > 0;
 		auto const flag{CouplingSet::FromBits(Train->DynamicObject->physics->inductionMotor.inverterControlCouplings)};
-		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->occupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
+		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->occupied->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
 		while (p)
 		{
 			if (p->physics->inductionMotor.traction.maxPower > 1)
@@ -451,9 +451,9 @@ void TTrain::OnCommand_inverterdisable(TTrain *Train, command_data const &Comman
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		bool kier = Train->DynamicObject->DirectionGet() * Train->occupied->CabOccupied > 0;
+		bool kier = Train->DynamicObject->DirectionGet() * Train->occupied->CabOccupied() > 0;
 		auto const flag{CouplingSet::FromBits(Train->DynamicObject->physics->inductionMotor.inverterControlCouplings)};
-		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->occupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
+		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->occupied->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
 		while (p)
 		{
 			if (p->physics->inductionMotor.traction.maxPower > 1)
@@ -490,9 +490,9 @@ void TTrain::OnCommand_invertertoggle(TTrain *Train, command_data const &Command
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		bool kier = Train->DynamicObject->DirectionGet() * Train->occupied->CabOccupied > 0;
+		bool kier = Train->DynamicObject->DirectionGet() * Train->occupied->CabOccupied() > 0;
 		auto const flag{CouplingSet::FromBits(Train->DynamicObject->physics->inductionMotor.inverterControlCouplings)};
-		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->occupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
+		TDynamicObject *p = Train->DynamicObject->GetFirstDynamic(Train->occupied->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
 		while (p)
 		{
 			if (p->physics->inductionMotor.traction.maxPower > 1)

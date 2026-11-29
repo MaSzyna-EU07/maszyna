@@ -500,7 +500,7 @@ void TTrain::update_sounds_radio()
 	// radiostop
 	if (m_radiostop)
 	{
-		if (true == radioenabled && true == occupied->RadioStopFlag)
+		if (true == radioenabled && true == occupied->RadioStopFlag())
 		{
 			m_radiostop->play(sound_flags::exclusive | sound_flags::looping);
 			radio_message_played |= true;

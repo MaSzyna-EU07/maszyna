@@ -66,7 +66,7 @@ namespace {
 // the diesel-electric locomotive with its engine running and the brakes released, the master controller at 0
 test::vehicle diesel_electric() {
 	test::vehicle vehicle{test::definition::load("diesel_electric")};
-	vehicle->CabOccupied = 1;
+	vehicle->SetCabOccupied(1);
 	vehicle->CabActivisation();
 	vehicle->BatterySwitch(true);
 	vehicle->OilPumpSwitch(true);

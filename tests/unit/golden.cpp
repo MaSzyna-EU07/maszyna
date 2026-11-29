@@ -57,9 +57,9 @@ std::vector<channel> traction() {
 	return {
 	    {"Mains", [](auto const &M) { return M.lineBreaker.IsClosed() ? 1.0 : 0.0; }},
 	    {"DirActive", [](auto const &M) { return M.DirActive; }},
-	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos; }},
+	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos(); }},
 	    {"MainCtrlActualPos", [](auto const &M) { return M.MainCtrlActualPos; }},
-	    {"ScndCtrlPos", [](auto const &M) { return M.ScndCtrlPos; }},
+	    {"ScndCtrlPos", [](auto const &M) { return M.ScndCtrlPos(); }},
 	    {"ScndCtrlActualPos", [](auto const &M) { return M.ScndCtrlActualPos; }},
 	    {"Im", [](auto const &M) { return M.Im; }},
 	    {"Itot", [](auto const &M) { return M.Itot; }},

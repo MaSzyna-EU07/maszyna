@@ -11,7 +11,7 @@ namespace {
 // the shunter with its engine started from the cab and idling
 test::vehicle running_shunter() {
 	test::vehicle shunter{test::definition::load("diesel_shunter")};
-	shunter->CabOccupied = 1;
+	shunter->SetCabOccupied(1);
 	shunter->CabActivisation();
 	shunter->BatterySwitch(true);
 	shunter->OilPumpSwitch(true);

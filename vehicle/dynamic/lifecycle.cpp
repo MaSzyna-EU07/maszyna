@@ -262,7 +262,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         return 0.0; // zerowa długość to brak pojazdu
     }
     // controller position
-    physics->MainCtrlPos = physics->MainCtrlNoPowerPos();
+    physics->SetMainCtrlPos(physics->MainCtrlNoPowerPos());
     // ustawienie pozycji hamulca
     physics->brakes.independentPosition = 0.0;
     if (driveractive)

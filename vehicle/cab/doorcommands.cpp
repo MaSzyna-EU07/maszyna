@@ -681,14 +681,14 @@ void TTrain::OnCommand_mirrorstoggle(TTrain *Train, command_data const &Command)
 	}
 
 	// only reacting to press, so the sound can loop uninterrupted
-	if (false == Train->occupied->MirrorForbidden)
+	if (false == Train->occupied->MirrorForbidden())
 	{
 		// turn on
-		Train->occupied->MirrorForbidden = true;
+		Train->occupied->SetMirrorForbidden(true);
 	}
 	else
 	{
 		// turn off
-		Train->occupied->MirrorForbidden = false;
+		Train->occupied->SetMirrorForbidden(false);
 	}
 }

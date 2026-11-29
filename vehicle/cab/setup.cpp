@@ -915,7 +915,7 @@ void TTrain::set_cab_controls(int const Cab)
 
 	if (ggModernLightDimSw.SubModel != nullptr)
 	{
-		occupied->modernDimmerPosition = occupied->modernDimmerDefaultPosition;
+		occupied->SetDimmerPosition(occupied->modernDimmerDefaultPosition);
 		ggModernLightDimSw.PutValue(static_cast<float>(occupied->modernDimmerDefaultPosition));
 	}
 
@@ -1003,7 +1003,7 @@ void TTrain::set_cab_controls(int const Cab)
 	// automatic relays (AutoRelay)
 	ggAutoRelayButton.PutValue(occupied->AutoRelayFlag ? 1.f : 0.f);
 	// lights
-	ggLightsButton.PutValue(static_cast<float>(occupied->LightsPos - 1));
+	ggLightsButton.PutValue(static_cast<float>(occupied->LightsPos() - 1));
 
 	auto const vehicleend{cab_to_end(Cab)};
 
@@ -1041,9 +1041,9 @@ void TTrain::set_cab_controls(int const Cab)
 			ggRightLightButton.PutValue(-1.f);
 		}
 	}
-	if (1 == DynamicObject->physics->modernDimmerPosition)
+	if (1 == DynamicObject->physics->DimmerPosition())
 	{
-		ggDimHeadlightsButton.PutValue(static_cast<float>(DynamicObject->physics->modernDimmerPosition));
+		ggDimHeadlightsButton.PutValue(static_cast<float>(DynamicObject->physics->DimmerPosition()));
 	}
 	// cab lights
 	if (true == Cabine[Cab].bLightDim)
@@ -1097,7 +1097,7 @@ void TTrain::set_cab_controls(int const Cab)
 
 	if (ggWiperSw.SubModel != nullptr)
 	{
-		ggWiperSw.PutValue(static_cast<float>(occupied->wiperSwitchPos));
+		ggWiperSw.PutValue(static_cast<float>(occupied->WiperSwitchPos()));
 	}
 
 	if (ggBrakeOperationModeCtrl.SubModel != nullptr)
@@ -1107,7 +1107,7 @@ void TTrain::set_cab_controls(int const Cab)
 	// alarm chain
 	ggAlarmChain.PutValue(controlled->brakes.alarmChain ? 1.f : 0.f);
 	// brake signalling
-	ggSignallingButton.PutValue(controlled->Signalling ? 1.f : 0.f);
+	ggSignallingButton.PutValue(controlled->Signalling() ? 1.f : 0.f);
 	// multiple-unit current indicator source
 	ggNextCurrentButton.PutValue(ShowNextCurrent ? 1.f : 0.f);
 	// water pump
@@ -1174,14 +1174,14 @@ void TTrain::set_cab_controls(int const Cab)
 	ggRadioVolumeSelector.PutValue(m_radiovolume);
 
 	// finding each inverter - not so optimal, but action ins performed only during changing cabin
-	bool kier = DynamicObject->DirectionGet() * occupied->CabOccupied > 0;
+	bool kier = DynamicObject->DirectionGet() * occupied->CabOccupied() > 0;
 	auto const flag{CouplingSet::FromBits(DynamicObject->physics->inductionMotor.inverterControlCouplings)};
 	int itemstart = 0;
 	for ([[maybe_unused]] auto const &item : ggInverterToggleButtons) // for each button
 	{
 		int itemindex = itemstart;
 		itemstart++;
-		TDynamicObject *p = DynamicObject->GetFirstDynamic(occupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
+		TDynamicObject *p = DynamicObject->GetFirstDynamic(occupied->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, flag);
 		while (p)
 		{
 			if (p->physics->inductionMotor.traction.maxPower > 1)
@@ -1649,20 +1649,20 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		}
 	}
 	// TODO: move viable dedicated gauges to the automatic array
-	std::unordered_map<std::string, bool *> const autoboolgauges = {
+	std::unordered_map<std::string, bool const *> const autoboolgauges = {
 	    {"doormode_sw:", &occupied->Doors.remote_only},
-	    {"coolingfans_sw:", &controlled->RVentForceOn},
+	    {"coolingfans_sw:", &controlled->RVentForceOn()},
 	    {"pantfront_sw:", &pantographUnit->pantographs[VehicleEnd::front].valve.is_enabled},
 	    {"pantrear_sw:", &pantographUnit->pantographs[VehicleEnd::rear].valve.is_enabled},
 	    {"pantfrontoff_sw:", &pantographUnit->pantographs[VehicleEnd::front].valve.is_disabled},
 	    {"pantrearoff_sw:", &pantographUnit->pantographs[VehicleEnd::rear].valve.is_disabled},
-	    {"radio_sw:", &occupied->Radio},
-	    {"radiofuse_sw:", &occupied->RadioFuse},
+	    {"radio_sw:", &occupied->Radio()},
+	    {"radiofuse_sw:", &occupied->RadioFuse()},
 	    {"cablight_sw:", &Cabine[iCabn].bLight},
 	    {"springbraketoggle_bt:", &occupied->brakes.spring.activate},
 	    {"couplingdisconnect_sw:", &m_couplingdisconnect},
 	    {"couplingdisconnectback_sw:", &m_couplingdisconnectback},
-	    {"mirrors_sw:", &occupied->MirrorForbidden},
+	    {"mirrors_sw:", &occupied->MirrorForbidden()},
 	};
 	{
 		auto lookup = autoboolgauges.find(Label);
@@ -2013,7 +2013,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// shunt mode power slider
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignDouble(&controlled->AnPos);
+		gauge.AssignDouble(&controlled->AnPos());
 		m_controlmapper.insert(gauge, "shuntmodepower:");
 	}
 	else if (Label == "heatingvoltage:")

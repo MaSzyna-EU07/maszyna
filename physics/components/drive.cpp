@@ -136,8 +136,8 @@ bool increaseNotch(physics::Vehicle &vehicle, int const speed)
 	{
 		return vehicle.IncMainCtrl(1) && vehicle.IncMainCtrl(speed - 1); // a fail will propagate up the recursion chain. should this be || instead?
 	}
-	++vehicle.MainCtrlPos;
-	if (vehicle.EIMCtrlType == 0 && (vehicle.SpeedCtrlAutoTurnOffFlag & 1) == 1 && vehicle.MainCtrlActualPos != vehicle.MainCtrlPos)
+	vehicle.SetMainCtrlPos(vehicle.MainCtrlPos() + 1);
+	if (vehicle.EIMCtrlType == 0 && (vehicle.SpeedCtrlAutoTurnOffFlag & 1) == 1 && vehicle.MainCtrlActualPos != vehicle.MainCtrlPos())
 	{
 		vehicle.SpeedCtrlSwitch(false);
 		vehicle.SpeedCtrlUnit.IsActive = false;
@@ -149,8 +149,8 @@ bool decreaseNotch(physics::Vehicle &vehicle, int const speed)
 {
 	if (speed == 1)
 	{
-		vehicle.MainCtrlPos--;
-		if (vehicle.EIMCtrlType == 0 && (vehicle.SpeedCtrlAutoTurnOffFlag & 1) == 1 && vehicle.MainCtrlActualPos != vehicle.MainCtrlPos)
+		vehicle.SetMainCtrlPos(vehicle.MainCtrlPos() - 1);
+		if (vehicle.EIMCtrlType == 0 && (vehicle.SpeedCtrlAutoTurnOffFlag & 1) == 1 && vehicle.MainCtrlActualPos != vehicle.MainCtrlPos())
 		{
 			vehicle.SpeedCtrlSwitch(false);
 			vehicle.SpeedCtrlUnit.IsActive = false;
@@ -189,7 +189,7 @@ class DumbDrive final : public TractionDrive
 public:
 	double UpdateEnginePower(physics::Vehicle &vehicle) const override
 	{
-		auto const posRatio{(vehicle.MainCtrlPos + vehicle.ScndCtrlPos) / (vehicle.MainCtrlPosNo + vehicle.ScndCtrlPosNo + 0.01)};
+		auto const posRatio{(vehicle.MainCtrlPos() + vehicle.ScndCtrlPos()) / (vehicle.MainCtrlPosNo + vehicle.ScndCtrlPosNo + 0.01)};
 		vehicle.EnginePower = /*1000.0 **/ vehicle.Power * posRatio;
 		return posRatio;
 	}
@@ -365,7 +365,7 @@ public:
 	double UpdateEngineRevolutions(physics::Vehicle &vehicle, double const dt, double &transmission, double &moment) const override
 	{
 		if (vehicle.ShuntMode) // dodatkowa przekładnia np. dla 2Ls150
-			transmission = vehicle.AnPos * vehicle.Transmision.Ratio * vehicle.motor_param(vehicle.ScndCtrlActualPos).mIsat;
+			transmission = vehicle.AnPos() * vehicle.Transmision.Ratio * vehicle.motor_param(vehicle.ScndCtrlActualPos).mIsat;
 		else
 			transmission = vehicle.Transmision.Ratio * vehicle.motor_param(vehicle.ScndCtrlActualPos).mIsat;
 
@@ -376,14 +376,14 @@ public:
 	{
 		if (speed > 1)
 		{
-			while (vehicle.MainCtrlPos < vehicle.MainCtrlPosNo && vehicle.IncMainCtrl(1))
+			while (vehicle.MainCtrlPos() < vehicle.MainCtrlPosNo && vehicle.IncMainCtrl(1))
 			{
 				// all work is done in the loop header
 			}
 		}
 		else
 		{
-			++vehicle.MainCtrlPos;
+			vehicle.SetMainCtrlPos(vehicle.MainCtrlPos() + 1);
 		}
 		vehicle.air.compressor.Allow(vehicle.MainCtrlPowerPos() > 0);
 		return true;
@@ -392,12 +392,12 @@ public:
 	{
 		if (speed == 1)
 		{
-			vehicle.MainCtrlPos--;
+			vehicle.SetMainCtrlPos(vehicle.MainCtrlPos() - 1);
 			return true;
 		}
 		if (speed > 1)
 		{
-			while (vehicle.MainCtrlPos > 0 || vehicle.RList[vehicle.MainCtrlPos].Mn > 0)
+			while (vehicle.MainCtrlPos() > 0 || vehicle.RList[vehicle.MainCtrlPos()].Mn > 0)
 				vehicle.DecMainCtrl(1);
 			return true;
 		}

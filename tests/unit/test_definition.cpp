@@ -41,7 +41,7 @@ TEST_CASE("definition: rows of a table section reach the vehicle") {
 	                  .set("LightsList", "rows", {{0, 0}, {pc1, 0}})};
 
 	CHECK(wagon->LightsPosNo == 2);
-	CHECK(wagon->LightsPos == 1);
+	CHECK(wagon->LightsPos() == 1);
 	CHECK(wagon->Lights[VehicleEnd::front][1] == pc1);
 }
 

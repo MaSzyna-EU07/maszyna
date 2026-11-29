@@ -71,8 +71,8 @@ mouse_slider::bind( user_command const &Command ) {
             m_value =
                 0.5
                 + 0.5 * ( vehicle->CoupledCtrl ?
-                        vehicle->MainCtrlPos + vehicle->ScndCtrlPos :
-                        vehicle->MainCtrlPos ) / powerrange
+                        vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() :
+                        vehicle->MainCtrlPos() ) / powerrange
                 - 0.5 * occupied->brakes.independentPosition;
             m_analogue = true;
             m_invertrange = false;
@@ -80,14 +80,14 @@ mouse_slider::bind( user_command const &Command ) {
         }
         case user_command::mastercontrollerset: {
             m_valuerange = vehicle->CoupledCtrl ? vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo : vehicle->MainCtrlPosNo;
-            m_value = vehicle->CoupledCtrl ? vehicle->MainCtrlPos + vehicle->ScndCtrlPos : vehicle->MainCtrlPos;
+            m_value = vehicle->CoupledCtrl ? vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() : vehicle->MainCtrlPos();
             m_analogue = false;
             m_invertrange = false;
             break;
         }
         case user_command::secondcontrollerset: {
             m_valuerange = vehicle->ScndCtrlPosNo;
-            m_value = vehicle->ScndCtrlPos;
+            m_value = vehicle->ScndCtrlPos();
             m_analogue = false;
             m_invertrange = true;
             break;

@@ -86,7 +86,7 @@ void scenario::full_power(double Seconds) {
 
 void scenario::notch_back(int Position) {
 	auto &controlling{driver().controlling};
-	while (controlling.MainCtrlPos > Position && controlling.DecMainCtrl(1)) {
+	while (controlling.MainCtrlPos() > Position && controlling.DecMainCtrl(1)) {
 		wait(1.0);
 	}
 }

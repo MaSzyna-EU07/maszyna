@@ -978,7 +978,7 @@ sound_source::update_soundproofing() {
             listenervehicle ?
                 3 : // external view
                 4 ) : // free roam view
-        listenervehicle->physics->CabOccupied ) }; // some internal view so we can be sure listener isn't a nullptr
+        listenervehicle->physics->CabOccupied() ) }; // some internal view so we can be sure listener isn't a nullptr
     // location-based gain factor:
     std::uintptr_t soundproofingstamp =
         reinterpret_cast<std::uintptr_t>( listenervehicle )

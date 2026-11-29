@@ -289,8 +289,8 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.fPar[14] = Vehicle->physics->brakes.cylinderPressure; // ciśnienie w CH
     r.fPar[15] = Vehicle->physics->air.MainReservoirPressure(); // ciśnienie w ZG
     r.fPar[16] = Vehicle->physics->Itot; // Prąd całkowity
-    r.iPar[17] = Vehicle->physics->MainCtrlPos; // Pozycja NJ
-    r.iPar[18] = Vehicle->physics->ScndCtrlPos; // Pozycja NB
+    r.iPar[17] = Vehicle->physics->MainCtrlPos(); // Pozycja NJ
+    r.iPar[18] = Vehicle->physics->ScndCtrlPos(); // Pozycja NB
     r.iPar[19] = Vehicle->physics->MainCtrlActualPos; // Pozycja jezdna
     r.iPar[20] = Vehicle->physics->ScndCtrlActualPos; // Pozycja bocznikowania
     r.iPar[21] = Vehicle->physics->ScndCtrlActualPos; // Pozycja bocznikowania
@@ -328,7 +328,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
         r.fPar[27 + p] =
             Vehicle->physics->ShowCurrent(p + 1); // amperomierze kolejnych grup
     // WriteLog("zapisalem prady");
-    r.iPar[30] = Vehicle->physics->WarningSignal; // trabienie
+    r.iPar[30] = Vehicle->physics->WarningSignal(); // trabienie
     r.fPar[31] = Vehicle->physics->pantographCircuit.SupplyVoltage(); // napiecie WN
     // WriteLog("Parametry gotowe");
     i <<= 2; // ilość bajtów

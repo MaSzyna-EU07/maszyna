@@ -74,7 +74,7 @@ TController::control_tractive_and_braking_force() {
     control_motor_connectors();
 
     // if the radio-stop was issued don't waste effort trying to fight it
-    if( true == occupied->RadioStopFlag // radio-stop
+    if( true == occupied->RadioStopFlag() // radio-stop
      && occupied->Vel > EU07_AI_NOMOVEMENT ) { // and still moving
         cue_action( driver_hint::mastercontrollersetzerospeed ); // just throttle down...
         return; // ...and don't touch any other controls
@@ -96,7 +96,7 @@ TController::control_tractive_and_braking_force() {
 
 #if LOGVELOCITY
     WriteLog("BrakePos=" + AnsiString(occupied->brakes.handlePosition) + ", MainCtrl=" +
-                AnsiString(mvControlling->MainCtrlPos));
+                AnsiString(mvControlling->MainCtrlPos()));
 #endif
 }
 

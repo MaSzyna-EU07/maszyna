@@ -51,9 +51,9 @@ bool physics::Vehicle::DirectionForward()
 
 bool physics::Vehicle::ChangeCab(int direction)
 { // zmiana kabiny i resetowanie ustawien
-	if (std::abs(CabOccupied + direction) < 2)
+	if (std::abs(cabOccupied + direction) < 2)
 	{
-		CabOccupied = CabOccupied + direction;
+		cabOccupied = cabOccupied + direction;
 		if (brakes.config.handlePositions > 0 && (brakes.config.kind == TBrakeSystem::Pneumatic || brakes.config.kind == TBrakeSystem::ElectroPneumatic))
 		{
 			BrakeLevelSet(brakes.driverValve->GetPos(bh_NP));
@@ -62,8 +62,8 @@ bool physics::Vehicle::ChangeCab(int direction)
 		}
 		else
 			BrakeLevelSet(brakes.driverValve->GetPos(bh_NP));
-		MainCtrlPos = MainCtrlNoPowerPos();
-		ScndCtrlPos = 0;
+		mainCtrlPos = MainCtrlNoPowerPos();
+		scndCtrlPos = 0;
 		return true;
 	}
 	return false;
@@ -113,7 +113,7 @@ bool physics::Vehicle::CabActivisation(bool const Enforce)
 	}
 	if (OK)
 	{
-		CabActive = CabOccupied; // sterowanie jest z kabiny z obsadą
+		CabActive = cabOccupied; // sterowanie jest z kabiny z obsadą
 		DirAbsolute = DirActive * CabActive;
 		CabMaster = true;
 		SecuritySystem.set_enabled(true); // activate the alerter TODO: make it part of control based cab selection
@@ -169,7 +169,7 @@ bool physics::Vehicle::CabDeactivisation(bool const Enforce)
 		DepartureSignal = false; // nie buczeć z nieaktywnej kabiny
 		SecuritySystem.set_enabled(false); // deactivate alerter TODO: make it part of control based cab selection
 
-		SendCtrlToNext(VehicleCommand::cabActivation, 0, CabOccupied); // CabActive==0!
+		SendCtrlToNext(VehicleCommand::cabActivation, 0, cabOccupied); // CabActive==0!
 	}
 	return OK;
 }
@@ -220,7 +220,7 @@ bool physics::Vehicle::DirectionBackward(void)
 		return false;
 	}
 
-	if (DirActive == 1 && MainCtrlPos == 0 && TrainType == train_type::emu && EngineType != TEngineType::ElectricInductionMotor && MinCurrentSwitch(false))
+	if (DirActive == 1 && mainCtrlPos == 0 && TrainType == train_type::emu && EngineType != TEngineType::ElectricInductionMotor && MinCurrentSwitch(false))
 	{
 		return true;
 	}
@@ -245,6 +245,6 @@ bool physics::Vehicle::EIMDirectionChangeAllow(void) const
 	    // NOTE: disabled while eimic variables aren't immediately synced with master controller changes inside ai module
 	    OK = (EngineType != TEngineType::ElectricInductionMotor || ((eimic <= 0) && (eimic_real <= 0) && (Vel < 0.1)));
 	*/
-	OK = MainCtrlPos <= MainCtrlMaxDirChangePos;
+	OK = mainCtrlPos <= MainCtrlMaxDirChangePos;
 	return OK;
 }

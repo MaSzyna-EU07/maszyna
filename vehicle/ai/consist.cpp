@@ -64,7 +64,7 @@ void TController::Activation()
         // reset controls
         ZeroSpeed();
         ZeroDirection();
-        occupied->CabOccupied = occupied->CabActive; // użytkownik moze zmienić CabOccupied wychodząc
+        occupied->SetCabOccupied(occupied->CabActive); // użytkownik moze zmienić CabOccupied wychodząc
         occupied->CabDeactivisation(); // tak jest w Train.cpp
         if (pVehicle->physics->Couplers[iDirectionOrder < 0 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control)) {
             ZeroLocalBrake();
@@ -93,7 +93,7 @@ void TController::Activation()
                 pVehicle->Mechanik = targetvehicledriver; // wsadzamy tego, co ewentualnie był (podwójna trakcja)
                 // NOTE: having caboccupied != 0 (by swapping in the driver from the target vehicle) may lead to dysfunctional brake
                 // TODO: investigate and resolve if necessary
-                pVehicle->physics->CabOccupied = targetvehicle->physics->CabOccupied;
+                pVehicle->physics->SetCabOccupied(targetvehicle->physics->CabOccupied());
                 if( pVehicle->Mechanik ) { // not guaranteed, as target vehicle can be empty
                     pVehicle->Mechanik->BrakeLevelSet( pVehicle->physics->brakes.handlePosition );
                 }
@@ -117,7 +117,7 @@ void TController::Activation()
 			mvControlling->CurrentSwitch(OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt) || fMass > 224000.0); // do tego na wzniesieniu może nie dać rady na liniowym
 		}
         // Ra: to przełączanie poniżej jest tu bez sensu
-        occupied->CabOccupied = iDirection; // aktywacja kabiny w prowadzonym pojeżdzie (silnikowy może być odwrotnie?)
+        occupied->SetCabOccupied(iDirection); // aktywacja kabiny w prowadzonym pojeżdzie (silnikowy może być odwrotnie?)
         occupied->CabActivisation(); // uruchomienie kabin w członach
         DirectionForward(true); // nawrotnik do przodu
         occupied->SpringBrakeActivate( initialspringbrakestate );
@@ -557,7 +557,7 @@ void TController::DirectionForward(bool forward)
 { // ustawienie jazdy do przodu dla true i do tyłu dla false (zależy od kabiny)
     ZeroSpeed( true ); // TODO: check if force switch is needed anymore here
     // HACK: make sure the master controller isn't set in position which prevents direction change
-    mvControlling->MainCtrlPos = std::min( mvControlling->MainCtrlPos, mvControlling->MainCtrlMaxDirChangePos );
+    mvControlling->SetMainCtrlPos(std::min( mvControlling->MainCtrlPos(), mvControlling->MainCtrlMaxDirChangePos ));
 
     if( forward ) {
         // do przodu w obecnej kabinie
@@ -577,7 +577,7 @@ void TController::DirectionForward(bool forward)
     }
     if( occupied->TrainType == train_type::sn61 ) {
         // specjalnie dla SN61 żeby nie zgasł
-        while( mvControlling->RList[mvControlling->MainCtrlPos].Mn == 0
+        while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn == 0
             && mvControlling->IncMainCtrl(1) ) {
             ; // all work is done in the header
         }
@@ -678,7 +678,7 @@ TController::determine_consist_state() {
 		cue_action( driver_hint::cabactivation );
 	}
 	else if (!occupied->AutomaticCabActivation
-			 && ( occupied->CabActive == -occupied->CabOccupied || !occupied->CabMaster || !occupied->lowVoltage.Is24vAvailable() ) )
+			 && ( occupied->CabActive == -occupied->CabOccupied() || !occupied->CabMaster || !occupied->lowVoltage.Is24vAvailable() ) )
 	{
 		cue_action( driver_hint::cabdeactivation );
 	}
@@ -771,7 +771,7 @@ TController::determine_consist_state() {
             || vehicle->Couplers[VehicleEnd::rear].stretch_duration > 0.0;
         // check door state
         {
-			auto const switchsides{ p->DirectionGet() != (iDirection == 0 ? occupied->CabOccupied : iDirection) };
+			auto const switchsides{ p->DirectionGet() != (iDirection == 0 ? occupied->CabOccupied() : iDirection) };
             auto const &rightdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::left : VehicleSide::right ) ] };
             auto const &leftdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::right : VehicleSide::left ) ] };
             if( vehicle->Doors.close_control != control_t::autonomous ) {

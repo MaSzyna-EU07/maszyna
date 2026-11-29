@@ -75,7 +75,7 @@ void running(physics::Vehicle &Locomotive, int const Direction, int const Positi
 	Locomotive.brakes.cylinderPressure = 0.0;
 	Locomotive.lineContactors.Close();
 	Locomotive.MainCtrlActualPos = Position;
-	Locomotive.MainCtrlPos = Controller;
+	Locomotive.SetMainCtrlPos(Controller);
 	Locomotive.lineContactors.RestartSwitchTimer();
 	Locomotive.lineContactors.AdvanceSwitchTimer(10.0);
 }
@@ -132,6 +132,6 @@ TEST_CASE("camshaft: running forwards, the camshaft goes through all the connect
 	running(physics, 1, 20, 43);
 	CHECK(run_camshaft(physics, 30) == 43);
 
-	physics.MainCtrlPos = 10;
+	physics.SetMainCtrlPos(10);
 	CHECK(run_camshaft(physics, 40) == 10);
 }

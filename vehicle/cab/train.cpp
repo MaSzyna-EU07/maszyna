@@ -103,7 +103,7 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 		ErrorLog( "Bad config: can't take control of inactive vehicle \"" + NewDynamicObject->asName + "\"" );
 		return false;
 		*/
-		auto const activecab{(NewDynamicObject->physics->CabOccupied > 0 ? "1" : NewDynamicObject->physics->CabOccupied < 0 ? "2" : "p")};
+		auto const activecab{(NewDynamicObject->physics->CabOccupied() > 0 ? "1" : NewDynamicObject->physics->CabOccupied() < 0 ? "2" : "p")};
 		NewDynamicObject->create_controller(activecab, NewDynamicObject->ctOwner != nullptr);
 	}
 
@@ -115,14 +115,14 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 
 	fMainRelayTimer = 0; // Hunter, do k...y nędzy, ustawiaj wartości początkowe zmiennych!
 
-	iCabn = occupied->CabOccupied > 0 ? 1 : occupied->CabOccupied < 0 ? 2 : 0;
+	iCabn = occupied->CabOccupied() > 0 ? 1 : occupied->CabOccupied() < 0 ? 2 : 0;
 
 	{
 		Global.CurrentMaxTextureSize = Global.iMaxCabTextureSize;
 
 		auto const filename{occupied->TypeName + ".mmd"};
 		LoadMMediaFile(filename);
-		InitializeCab(occupied->CabOccupied, filename);
+		InitializeCab(occupied->CabOccupied(), filename);
 
 		Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
 
@@ -169,7 +169,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	}
 
 	dict->insert("name", DynamicObject->asName);
-	dict->insert("cab", occupied->CabOccupied);
+	dict->insert("cab", occupied->CabOccupied());
 	dict->insert("cabactive", occupied->CabActive);
 	dict->insert("master", occupied->CabMaster);
 	// basic systems state data
@@ -208,10 +208,10 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	// reverser
 	dict->insert("direction", occupied->DirActive);
 	// throttle
-	dict->insert("mainctrl_pos", controlled->MainCtrlPos);
+	dict->insert("mainctrl_pos", controlled->MainCtrlPos());
 	dict->insert("mainctrl_pos_count", controlled->MainCtrlPosNo);
 	dict->insert("main_ctrl_actual_pos", controlled->MainCtrlActualPos);
-	dict->insert("scndctrl_pos", controlled->ScndCtrlPos);
+	dict->insert("scndctrl_pos", controlled->ScndCtrlPos());
 	dict->insert("dynamicbrake_pos", controlled->brakes.electrodynamic.controllerPosition);
 	dict->insert("scnd_ctrl_actual_pos", controlled->ScndCtrlActualPos);
 	dict->insert("brakectrl_pos", controlled->brakes.handlePositionSmooth);
@@ -251,8 +251,8 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 			dict->insert("universal" + std::to_string(idx), ggUniversals[idx].GetValue() > 0.5);
 		}
 	}
-	dict->insert("radio", occupied->Radio);
-	dict->insert("radio_fuse", occupied->RadioFuse);
+	dict->insert("radio", occupied->Radio());
+	dict->insert("radio_fuse", occupied->RadioFuse());
 	dict->insert("radio_channel", RadioChannel());
 	dict->insert("radio_volume", m_radiovolume);
 	dict->insert("door_lock", occupied->Doors.lock_enabled);
@@ -314,8 +314,8 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 		dict->insert("compressors_" + idx + "_car_no", std::get<2>(bCompressors[i]));
 	}
 
-	bool kier = DynamicObject->DirectionGet() * occupied->CabOccupied > 0;
-	TDynamicObject *p = DynamicObject->GetFirstDynamic(occupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
+	bool kier = DynamicObject->DirectionGet() * occupied->CabOccupied() > 0;
+	TDynamicObject *p = DynamicObject->GetFirstDynamic(occupied->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
 	int in = 0;
 	while (p && in < 8)
 	{
@@ -424,10 +424,10 @@ TTrain::state_t TTrain::get_state() const
 	    btLampkaNapNastHam.GetValue(),
 	    occupied->DirActive > 0,
 	    occupied->DirActive < 0,
-	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::right : VehicleSide::left].open_permit,
-	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::right : VehicleSide::left].is_open,
-	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].open_permit,
-	    occupied->Doors.instances[occupied->CabOccupied < 0 ? VehicleSide::left : VehicleSide::right].is_open,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::right : VehicleSide::left].open_permit,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::right : VehicleSide::left].is_open,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::left : VehicleSide::right].open_permit,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::left : VehicleSide::right].is_open,
 	    occupied->Doors.step_enabled,
 	    occupied->lowVoltage.Is24vAvailable(),
 	    0,
@@ -448,7 +448,7 @@ void TTrain::set_master_controller(double const Position)
 {
 
 	auto positionchange{std::min<int>(static_cast<int>(Position), controlled->CoupledCtrl ? controlled->MainCtrlPosNo + controlled->ScndCtrlPosNo : controlled->MainCtrlPosNo) -
-	                    (controlled->CoupledCtrl ? controlled->MainCtrlPos + controlled->ScndCtrlPos : controlled->MainCtrlPos)};
+	                    (controlled->CoupledCtrl ? controlled->MainCtrlPos() + controlled->ScndCtrlPos() : controlled->MainCtrlPos())};
 	while (positionchange < 0 && true == controlled->DecMainCtrl(1))
 	{
 		++positionchange;
@@ -551,12 +551,12 @@ void TTrain::UpdateCab()
 	// Ra: przesiadka, jeśli AI zmieniło kabinę (a człon?)...
 	if (DynamicObject->Mechanik // może nie być?
 	    && DynamicObject->Mechanik->AIControllFlag && iCabn != ( // numer kabiny (-1: kabina B)
-		                 occupied->CabOccupied == -1 ? 2 : occupied->CabOccupied))
+		                 occupied->CabOccupied() == -1 ? 2 : occupied->CabOccupied()))
 	{
 
-		InitializeCab(occupied->CabOccupied, occupied->TypeName + ".mmd");
+		InitializeCab(occupied->CabOccupied(), occupied->TypeName + ".mmd");
 	}
-	iCabn = occupied->CabOccupied == -1 ? 2 : occupied->CabOccupied;
+	iCabn = occupied->CabOccupied() == -1 ? 2 : occupied->CabOccupied();
 }
 
 void TTrain::add_distance(double const Distance)
@@ -566,7 +566,7 @@ void TTrain::add_distance(double const Distance)
 
 	if (true == meterenabled)
 	{
-		m_distancecounter += static_cast<float>(Distance * Occupied()->CabOccupied);
+		m_distancecounter += static_cast<float>(Distance * Occupied()->CabOccupied());
 	}
 	else
 	{
@@ -580,14 +580,14 @@ bool TTrain::CabChange(int iDirection)
 	{
 		// jeśli prowadzi AI albo jest w innym członie
 		// jak AI prowadzi, to nie można mu mieszać
-		if (std::abs(occupied->CabOccupied + iDirection) > 1)
+		if (std::abs(occupied->CabOccupied() + iDirection) > 1)
 			return false; // ewentualna zmiana pojazdu
-		occupied->CabOccupied += iDirection;
+		occupied->SetCabOccupied(occupied->CabOccupied() + iDirection);
 	}
 	else
 	{ // jeśli pojazd prowadzony ręcznie albo wcale (wagon)
 		occupied->CabDeactivisationAuto();
-		if (occupied->ChangeCab(iDirection) && InitializeCab(occupied->CabOccupied, occupied->TypeName + ".mmd"))
+		if (occupied->ChangeCab(iDirection) && InitializeCab(occupied->CabOccupied(), occupied->TypeName + ".mmd"))
 		{
 			// zmiana kabiny w ramach tego samego pojazdu
 			occupied->CabActivisationAuto(); // załączenie rozrządu (wirtualne kabiny)
@@ -664,10 +664,10 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			// tylko jeśli ręcznie prowadzony
 			// jeśli prowadzi AI, to mu nie robimy dywersji!
 			Occupied()->CabDeactivisation();
-			Occupied()->CabOccupied = 0;
+			Occupied()->SetCabOccupied(0);
 			Occupied()->BrakeLevelSet(Occupied()->brakes.driverValve->GetPos(bh_NP)); // rozwala sterowanie hamulcem GF 04-2016
-			Occupied()->MainCtrlPos = Occupied()->MainCtrlNoPowerPos();
-			Occupied()->ScndCtrlPos = 0;
+			Occupied()->SetMainCtrlPos(Occupied()->MainCtrlNoPowerPos());
+			Occupied()->SetScndCtrlPos(0);
 			Dynamic()->MechInside = false;
 			Dynamic()->Controller = AIdriver;
 
@@ -722,10 +722,10 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 			// jeśli prowadzi AI, to mu nie robimy dywersji!
 
 			Occupied()->CabDeactivisation();
-			Occupied()->CabOccupied = 0;
+			Occupied()->SetCabOccupied(0);
 			Occupied()->BrakeLevelSet(Occupied()->brakes.driverValve->GetPos(bh_NP)); // rozwala sterowanie hamulcem GF 04-2016
-			Occupied()->MainCtrlPos = Occupied()->MainCtrlNoPowerPos();
-			Occupied()->ScndCtrlPos = 0;
+			Occupied()->SetMainCtrlPos(Occupied()->MainCtrlNoPowerPos());
+			Occupied()->SetScndCtrlPos(0);
 			Dynamic()->MechInside = false;
 			Dynamic()->Controller = AIdriver;
 

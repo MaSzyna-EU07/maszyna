@@ -431,7 +431,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                 Global.DriverFigureFollowsDirection
              && SingleDesk
              && false == Mechanik->AIControllFlag };
-            auto const figure { driver_figure::shown( physics->CabOccupied, physics->DirAbsolute, followsdirection ) };
+            auto const figure { driver_figure::shown( physics->CabOccupied(), physics->DirAbsolute, followsdirection ) };
             btMechanik1.Turn( figure > 0 );
             btMechanik2.Turn( figure < 0 );
             if( figure != 0 ) {

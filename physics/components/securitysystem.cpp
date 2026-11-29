@@ -253,7 +253,7 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 	SecuritySystem.set_shunt_mode(ShuntMode);
 	SecuritySystem.update(dt, Vel, isPower, CabActive);
 
-	if (!lowVoltage.IsBatteryOn() || !Radio || !RadioFuse)
+	if (!lowVoltage.IsBatteryOn() || !radio || !radioFuse)
 	{ // wyłączenie baterii deaktywuje sprzęt
 		RadiostopSwitch(false);
 	}
@@ -269,9 +269,9 @@ bool physics::Vehicle::RadiostopSwitch(bool Switch)
 	if (brakes.config.kind != TBrakeSystem::Individual && brakes.config.handlePositions > 0)
 	{
 
-		if (true == Switch && false == RadioStopFlag)
+		if (true == Switch && false == radioStopFlag)
 		{
-			RadioStopFlag = Switch;
+			radioStopFlag = Switch;
 			EBS = true;
 		}
 		else
@@ -279,7 +279,7 @@ bool physics::Vehicle::RadiostopSwitch(bool Switch)
 			if (Switch == false && std::abs(V) < 0.1)
 			{
 				// odblokowanie hamulca bezpieczenistwa tylko po zatrzymaniu
-				RadioStopFlag = Switch;
+				radioStopFlag = Switch;
 				EBS = true;
 			}
 			else

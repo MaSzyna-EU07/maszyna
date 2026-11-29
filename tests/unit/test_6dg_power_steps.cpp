@@ -27,17 +27,17 @@ definition shipped() {
 
 void move_to(vehicle &Loco, int const Position) {
 	// one notch at a time, as far as the controller goes
-	while (Loco->MainCtrlPos < Position) {
+	while (Loco->MainCtrlPos() < Position) {
 		if (false == Loco->IncMainCtrl(1)) {
 			break;
 		}
 	}
-	while (Loco->MainCtrlPos > Position) {
+	while (Loco->MainCtrlPos() > Position) {
 		if (false == Loco->DecMainCtrl(1)) {
 			break;
 		}
 	}
-	REQUIRE(Loco->MainCtrlPos == Position);
+	REQUIRE(Loco->MainCtrlPos() == Position);
 }
 
 // the 6Dg started up (engine running), its brakes released and its direction set, its controller holding no power

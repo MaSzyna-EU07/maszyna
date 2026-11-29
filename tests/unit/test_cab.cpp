@@ -70,12 +70,12 @@ TEST_CASE("cab: the engine's idle speed, and the ET42's second controller shown 
 	CHECK(et42->GetVirtualScndPos() == 0);
 	et42->brakes.electrodynamic.on = true;
 	CHECK(et42->GetVirtualScndPos() == -1);
-	et42->ScndCtrlPos = 1;
+	et42->SetScndCtrlPos(1);
 	CHECK(et42->GetVirtualScndPos() == 1);
 	// with a speed control in place of the second controller, either end of it, for the AI
 	vehicle railbus{definition::fiz("21xm_v1/214ma")};
 	REQUIRE(railbus->SpeedCtrl);
-	railbus->ScndCtrlPos = 1;
+	railbus->SetScndCtrlPos(1);
 	CHECK(railbus->IsScndCtrlNoPowerPos());
 	CHECK(railbus->IsScndCtrlMaxPowerPos());
 	CHECK(eu07->IsScndCtrlNoPowerPos());
@@ -259,7 +259,7 @@ TEST_CASE("cab: the SM42's vigilance device switched off in the shunt mode, wher
 	REQUIRE(sm42.CurrentSwitch(true));
 	REQUIRE(sm42.ShuntMode);
 	scenario.get_going();
-	sm42.AnPos = 0.3;
+	sm42.SetAnPos(0.3);
 	sm42.IncMainCtrl(1);
 	scenario.act("unattended in shunt mode");
 	bool blinked{false};
@@ -288,7 +288,7 @@ TEST_CASE("cab: the vigilance device of the SM42 kept in the shunt mode, by defa
 	REQUIRE(sm42.CurrentSwitch(true));
 	REQUIRE(sm42.ShuntMode);
 	scenario.get_going();
-	sm42.AnPos = 0.3;
+	sm42.SetAnPos(0.3);
 	sm42.IncMainCtrl(1);
 	scenario.act("unattended in shunt mode");
 	CHECK(unattended(scenario, 120));

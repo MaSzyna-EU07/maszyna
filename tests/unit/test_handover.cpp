@@ -25,14 +25,14 @@ vehicle cab_vehicle() {
 
 TEST_CASE("handover: the horn the AI was sounding goes quiet (eu07/maszyna#511)") {
 	auto cab{cab_vehicle()};
-	SUBCASE("low tone") { cab->WarningSignal = 1; }
-	SUBCASE("high tone") { cab->WarningSignal = 2; }
-	SUBCASE("both tones") { cab->WarningSignal = 1 | 2; }
-	REQUIRE(cab->WarningSignal != 0);
+	SUBCASE("low tone") { cab->SetWarningSignal(1); }
+	SUBCASE("high tone") { cab->SetWarningSignal(2); }
+	SUBCASE("both tones") { cab->SetWarningSignal(1 | 2); }
+	REQUIRE(cab->WarningSignal() != 0);
 
 	handover::release_ai_controls(cab.physics(), cab.physics());
 
-	CHECK(cab->WarningSignal == 0);
+	CHECK(cab->WarningSignal() == 0);
 }
 
 TEST_CASE("handover: sanding the AI started stops") {
@@ -84,7 +84,7 @@ TEST_CASE("handover: nothing the AI didn't latch changes") {
 
 	handover::release_ai_controls(cab.physics(), cab.physics());
 
-	CHECK(cab->WarningSignal == 0);
+	CHECK(cab->WarningSignal() == 0);
 	CHECK_FALSE(cab->SandDose);
 	CHECK_FALSE(cab->DepartureSignal);
 	CHECK_FALSE(cab->brakes.distributor->Releaser());
@@ -92,7 +92,7 @@ TEST_CASE("handover: nothing the AI didn't latch changes") {
 
 TEST_CASE("handover: the light selector moves to the position giving the head lights the AI has set") {
 	auto cab{cab_vehicle()};
-	REQUIRE(cab->LightsPos == 1); // untouched selector: lights off
+	REQUIRE(cab->LightsPos() == 1); // untouched selector: lights off
 
 	SUBCASE("Pc1") {
 		CHECK(handover::light_selector_position(cab.physics(), NumberOf(VehicleEnd::front), pc1, allheadlights) == 2);
@@ -129,7 +129,7 @@ TEST_CASE("handover: the light selector stays within its table") {
 
 TEST_CASE("handover: the light selector already matching the lights stays") {
 	auto cab{cab_vehicle()};
-	cab->LightsPos = 2; // Pc1
+	cab->SetLightsPos(2); // Pc1
 
 	CHECK(handover::light_selector_position(cab.physics(), NumberOf(VehicleEnd::front), pc1, allheadlights) == 2);
 }
@@ -138,7 +138,7 @@ TEST_CASE("handover: the headlight dimmer leaves the off position when the head 
 	auto cab{cab_vehicle()};
 	REQUIRE(cab->enableModernDimmer);
 	REQUIRE(cab->dimPositions.size() == 5);
-	cab->modernDimmerPosition = 2; // off, left there by the player before the AI took over
+	cab->SetDimmerPosition(2); // off, left there by the player before the AI took over
 
 	SUBCASE("to the default position") {
 		CHECK(handover::dimmer_position(cab.physics(), true) == 3);
@@ -156,7 +156,7 @@ TEST_CASE("handover: the headlight dimmer in any other position stays") {
 	auto cab{cab_vehicle()};
 	for (auto const position : {0, 1, 3, 4}) {
 		CAPTURE(position);
-		cab->modernDimmerPosition = position;
+		cab->SetDimmerPosition(position);
 		CHECK(handover::dimmer_position(cab.physics(), true) == position);
 	}
 }
@@ -165,5 +165,5 @@ TEST_CASE("handover: a vehicle without the modern dimmer keeps its dimmer state"
 	vehicle wagon{definition::load("wagon")};
 	REQUIRE_FALSE(wagon->enableModernDimmer);
 
-	CHECK(handover::dimmer_position(wagon.physics(), true) == wagon->modernDimmerPosition);
+	CHECK(handover::dimmer_position(wagon.physics(), true) == wagon->DimmerPosition());
 }

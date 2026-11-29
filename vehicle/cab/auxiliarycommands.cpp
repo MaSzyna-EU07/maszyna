@@ -1304,5 +1304,5 @@ void TTrain::OnCommand_coolingfanstoggle(TTrain *Train, command_data const &Comm
 		return;
 	}
 
-	Train->controlled->RVentForceOn = !Train->controlled->RVentForceOn;
+	Train->controlled->SetRVentForceOn(!Train->controlled->RVentForceOn());
 }

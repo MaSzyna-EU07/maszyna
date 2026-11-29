@@ -623,7 +623,7 @@ void TDynamicObject::renderHornSounds() {
             ( physics->Vel > 0.5 && physics->brakes.alarmChain ?
                 physics->EmergencyBrakeWarningSignal :
                 0 )
-            | physics->WarningSignal ) };
+            | physics->WarningSignal() ) };
 
         if( TestFlag( warningsignal, 1 ) ) {
             sHorn1.play( sound_flags::exclusive | sound_flags::looping );
@@ -997,8 +997,8 @@ void TDynamicObject::play_mirror_sounds( VehicleSide const Side, mirror_moves::e
 
     if( Event == mirror_moves::event::none ) { return; }
     // as UpdateMirror(), only the mirrors of the occupied cab move
-    if( physics->CabOccupied == 0 ) { return; }
-    auto const cabend { physics->CabOccupied > 0 ? VehicleEnd::front : VehicleEnd::rear };
+    if( physics->CabOccupied() == 0 ) { return; }
+    auto const cabend { physics->CabOccupied() > 0 ? VehicleEnd::front : VehicleEnd::rear };
     for( auto &mirror : m_mirrorsounds ) {
         if( mirror.placement != Side || mirror.end != cabend ) { continue; }
         auto &sound { Event == mirror_moves::event::unfolding ? mirror.unfold : mirror.fold };
@@ -1268,7 +1268,7 @@ TDynamicObject::powertrain_sounds::renderTurboSound( physics::Vehicle const &Veh
 		auto const pitch_diesel{Vehicle.EngineType == TEngineType::DieselEngine || Vehicle.EngineType == TEngineType::DieselElectric ? Vehicle.enrot / Vehicle.diesel.maxRevolutions * Vehicle.diesel.fill : 1};
         auto const goalpitch { std::max( 0.025, ( /*engine_volume **/ pitch_diesel + engine_turbo.m_frequencyoffset ) * engine_turbo.m_frequencyfactor ) };
         auto const goalvolume { (
-            Vehicle.MainCtrlPos >= Vehicle.TurboTest && Vehicle.enrot > 0.1 ?
+            Vehicle.MainCtrlPos() >= Vehicle.TurboTest && Vehicle.enrot > 0.1 ?
                 std::max( 0.0, ( engine_turbo_pitch + engine_turbo.m_amplitudeoffset ) * engine_turbo.m_amplitudefactor ) :
                 0.0 ) };
         auto const currentvolume { engine_turbo.gain() };
