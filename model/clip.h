@@ -97,6 +97,7 @@ struct joint_binding
 	float maximum{0.f};
 	float pitch{0.f}; // metres for each turn of a screw
 	glm::mat4 rest{1.f}; // the transform of the node within its parent, which the joint moves from
+	float rest_value{0.f}; // the value of the joint the node is modelled at (JOIN.rest): the joint moves by the value less it
 };
 
 enum class binding_target : std::uint8_t

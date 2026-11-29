@@ -439,6 +439,7 @@ std::optional<animation::joint_binding> make_joint(eu07m::model const &Model, st
 	result.maximum = joint.maximum;
 	result.pitch = joint.pitch;
 	result.rest = Locals[record.target];
+	result.rest_value = joint.rest;
 	return result;
 }
 

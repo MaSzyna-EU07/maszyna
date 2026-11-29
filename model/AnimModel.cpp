@@ -15,6 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "model/AnimModel.h"
 
+#include <algorithm>
+#include <cctype>
+
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
 #include "simulation/simulation.h"
@@ -825,7 +828,11 @@ bool TAnimModel::set_channel( std::string_view const Name, float const Value ) {
 
     if( pModel == nullptr ) { return false; }
     auto const &channels { pModel->channels() };
-    auto const found { std::ranges::find( channels, Name, &animation::channel::name ) };
+    // the name regardless of case, as the submodels are found by theirs
+    auto const same { [ Name ]( animation::channel const &Channel ) {
+        return std::ranges::equal( Channel.name, Name, []( char const Left, char const Right ) {
+            return std::tolower( static_cast<unsigned char>( Left ) ) == std::tolower( static_cast<unsigned char>( Right ) ); } ); } };
+    auto const found { std::ranges::find_if( channels, same ) };
     if( found == channels.end() ) { return false; }
     if( m_channels.size() != channels.size() ) {
         m_channels.resize( channels.size() );

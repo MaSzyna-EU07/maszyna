@@ -1670,8 +1670,8 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         Input >> m_animationparams[ 0 ];
     }
     else if( token == "channel" ) {
-        // a channel of the model (EU07M): its name and value
-        Input.getTokens();
+        // a channel of the model (EU07M): its name, as written (the parser would lowercase it), and value
+        Input.getTokens( 1, false );
         Input >> m_animationsubmodel;
         m_animationtype = channel_animation;
         Input.getTokens( 1 );

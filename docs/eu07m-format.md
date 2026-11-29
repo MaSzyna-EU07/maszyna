@@ -286,10 +286,13 @@ the code of a vehicle, later Lua or a gauge in the cab) doesn't matter.
 
 - **Bindings the game follows.** A joint (`JOIN` of a node): the value of the target turns a hinge (radians) or a screw, or moves a
   slider (metres) along the axis of the joint, from the transform of the node, within the limits of the joint when it has them; a
-  fixed or a ball joint leaves the node at rest. A clip (its index in `ACLP`): the value of the target is the share of the duration
+  fixed or a ball joint leaves the node at rest. The node is modelled at the `rest` value of the joint: the joint moves it by the
+  value less `rest` (the limits are values of the joint, as `rest` is). A clip (its index in `ACLP`): the value of the target is the share of the duration
   of the clip, 0 to 1, so the channel scrubs the clip without playing it. Bindings to variants and light slots are read but not
   followed yet.
-- **In the game.** `TAnimModel::set_channel(name, value)` sets a channel (the self-test command `channel <node> <name> <value>`).
+- **In the game.** `TAnimModel::set_channel(name, value)` sets a channel (the self-test command `channel <node> <name> <value>`),
+  the name regardless of case. Only scenery events and the self-test set channels so far; a vehicle (`TDynamicObject`: its cab
+  controls, its state) has no hook to them yet.
   Each time the instance is drawn, `RaPrepare()` sets the nodes from the channels, after the clips playing, so a channel overrides a
   clip on the same node. A channel not set yet has its initial value. The nodes of the joints are flagged animated at load.
 - **Scenery event.** `event <name> animation <delay> <model> channel <channel> <value> endevent` sets the channel. A channel the
