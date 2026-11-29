@@ -2977,6 +2977,9 @@ void editor_mode::area_grow()
     auto const now{ImGui::GetTime()};
     if (now - m_area_grow_time < 5.0 || m_area_drawing.active || m_orthophoto.area().empty() || (false == m_orthophoto.enabled() && false == m_lay.active))
         return;
+    // every 5 s, whatever comes of it: set only by a growth, an area which didn't grow, or at its limit, was rastered and flood filled
+    // every frame
+    m_area_grow_time = now;
     auto const &config{m_orthophoto.settings()};
     if (config.north == 0.0 && config.east == 0.0)
         return;
@@ -3022,13 +3025,27 @@ void editor_mode::draw_orthophoto_failures() const
     screen_projection const projection;
     auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
     auto const height{static_cast<double>(m_orthophoto.settings().height)};
+    // in the 3D view on the ground, where the photo draped over it lies: at the height of the layer they stood off the tiles they mark
+    // where the terrain lies well above or below it. Seen from above the height doesn't matter
+    auto const grounded{m_orthophoto.settings().drape && false == Global.EditorOrtho};
     auto const colour{IM_COL32(240, 70, 60, 210)};
     std::size_t drawn{0};
     for (auto const &[low, high] : failed)
     {
         if (++drawn > 400)
             break;
-        glm::dvec3 const corners[]{{low.x, height, low.y}, {high.x, height, low.y}, {high.x, height, high.y}, {low.x, height, high.y}};
+        std::vector<glm::dvec3> corners{{low.x, height, low.y}, {high.x, height, low.y}, {high.x, height, high.y}, {low.x, height, high.y}};
+        if (grounded)
+        {
+            std::vector<glm::dvec3> above{corners};
+            for (auto &corner : above)
+                corner.y = 10000.0;
+            std::vector<char> found;
+            auto const ground{ground_heights(above, false, &found)};
+            for (std::size_t i = 0; i < corners.size(); ++i)
+                if (found[i] != 0)
+                    corners[i].y = ground[i];
+        }
         for (int i = 0; i < 4; ++i)
             projection.line(drawlist, corners[i], corners[(i + 1) % 4], colour, 2.0f);
         projection.line(drawlist, corners[0], corners[2], (colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 110), 1.5f);

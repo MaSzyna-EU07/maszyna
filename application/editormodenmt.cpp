@@ -2514,6 +2514,10 @@ void editor_mode::nmt_place_scenery(glm::dvec2 const &Point)
 	state.under = false;
 	state.anchors.clear();
 	state.anchor_cells.clear();
+	// the line in the panel of the laying waited for the scenery to be placed on the map: its terrain loads now, as the offer has it.
+	// Left so, the line said the scenery wasn't placed and nothing loaded
+	if (state.prompt && false == state.offer_loading && m_nmt.placed())
+		nmt_accept_offer();
 }
 
 void editor_mode::nmt_offer()
