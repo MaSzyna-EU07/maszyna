@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 
 #include "application/application.h"
-#include "McZapkie/derailment.h"
+#include "physics/derailment.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -210,7 +210,7 @@ bool test_manager::tested(TDynamicObject const &Vehicle) const
 		return true;
 	return std::ranges::any_of(Global.test.vehicles, [&Vehicle](std::string const &Name) {
 		auto *vehicle { simulation::Vehicles.find(Name) };
-		return vehicle != nullptr && vehicle->find_vehicle(coupling::coupler, [&Vehicle](TDynamicObject const *Other) { return Other == &Vehicle; }) != nullptr;
+		return vehicle != nullptr && vehicle->find_vehicle(Coupling::coupler, [&Vehicle](TDynamicObject const *Other) { return Other == &Vehicle; }) != nullptr;
 	});
 }
 

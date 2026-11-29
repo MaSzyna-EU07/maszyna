@@ -353,7 +353,7 @@ struct derailment_state {
 	float roll{0.0f}; // [rad] of its body against the level, to the left positive; 90 degrees on its side
 	float travelled{0.0f}; // [m] on the ground since it left the rails
 	bool lying{false}; // on its side
-	std::uint8_t reason{0}; // what derailed it, finer: the code of derailment::reason (McZapkie/derailment.h), 0 not known
+	std::uint8_t reason{0}; // what derailed it, finer: the code of derailment::reason (physics/derailment.h), 0 not known
 	std::string track; // name of the track it derailed on, empty for a track without one
 };
 
