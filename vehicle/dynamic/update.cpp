@@ -311,8 +311,8 @@ void TDynamicObject::updateDriver( double const dt1 )
         physics->CheckEIMIC(dt1);
         if (physics->SpeedCtrl())
             physics->CheckSpeedCtrl(dt1);
-        physics->eimic_real = std::min(physics->eimic,physics->eimicSpeedCtrl());
-        physics->SendCtrlToNext(VehicleCommand::integratedController, physics->eimic_real, physics->CabActive);
+        physics->SetEimicReal(std::min(physics->eimic,physics->eimicSpeedCtrl()));
+        physics->SendCtrlToNext(VehicleCommand::integratedController, physics->EimicReal(), physics->CabActive);
     }
     if( Mechanik->primary()
      && physics->EngineType == TEngineType::ElectricInductionMotor ) {

@@ -65,7 +65,7 @@ input from_vehicles(physics::Vehicle const &Vehicle, physics::Vehicle const &Con
 	result.eimctrltype = Vehicle.EIMCtrlType;
 	result.splited = Controlling.brakes.electrodynamic.splitFromPneumatic;
 	result.integratedbrake = Vehicle.UniCtrlIntegratedBrakeCtrl;
-	result.eimic_real = Vehicle.eimic_real;
+	result.eimic_real = Vehicle.EimicReal();
 	result.dynamicbrakepos = Controlling.brakes.electrodynamic.controllerPosition;
 	result.dynamicbrakeposno = Controlling.brakes.electrodynamic.controllerPositions;
 	result.mainctrlpos = Controlling.MainCtrlPos();

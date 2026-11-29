@@ -286,13 +286,13 @@ TEST_CASE("crew: the power an integrated handle asked for goes when the driver l
 	impuls->CabActivisation();
 	impuls->SetMainCtrlPos(impuls->MainCtrlPosNo);
 	impuls->eimic = 0.8;
-	impuls->eimic_real = 0.8;
+	impuls->SetEimicReal(0.8);
 
 	crew::secure(impuls.physics(), impuls.physics());
 
 	CHECK(impuls->MainCtrlPos() == impuls->MainCtrlNoPowerPos());
 	CHECK(impuls->eimic == 0.0);
-	CHECK(impuls->eimic_real == 0.0);
+	CHECK(impuls->EimicReal() == 0.0);
 	CHECK(impuls->brakes.HandlePosition() == static_cast<int>(impuls->brakes.driverValve->GetPos(bh_EB)));
 	CHECK(impuls->CabOccupied() == 0);
 }

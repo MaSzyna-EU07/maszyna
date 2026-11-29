@@ -1152,7 +1152,7 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 	}
 	else
 	{
-		PosRatio = std::max(eimic_real, 0.);
+		PosRatio = std::max(eimicReal, 0.);
 		inductionMotor.state.forceDemand = PosRatio;
 		if (Flat && inductionMotor.traction.startingForce * inductionMotor.state.fullForce > 0)
 			PosRatio = std::min(PosRatio * inductionMotor.traction.startingForce / inductionMotor.state.fullForce, 1.);

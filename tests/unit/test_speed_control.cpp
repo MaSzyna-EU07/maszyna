@@ -22,7 +22,7 @@ std::vector<test::channel> cruise() {
 	    {"SpeedCtrlValue", [](auto const &M) { return M.SpeedCtrlValue; }},
 	    {"eimic", [](auto const &M) { return M.eimic; }},
 	    {"eimicSpeedCtrl", [](auto const &M) { return M.eimicSpeedCtrl(); }},
-	    {"eimic_real", [](auto const &M) { return M.eimic_real; }},
+	    {"eimic_real", [](auto const &M) { return M.EimicReal(); }},
 	};
 }
 
@@ -199,7 +199,7 @@ TEST_CASE("speed control: the field shunting of the vehicles with a cruise contr
 		CHECK(loco.Vel > 100.0);
 		CHECK(loco.ScndCtrlPos() == 1);
 		CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
-		CHECK(loco.eimic_real == doctest::Approx(loco.eimic));
+		CHECK(loco.EimicReal() == doctest::Approx(loco.eimic));
 		// the driver can't move the shunt
 		CHECK_FALSE(loco.IncScndCtrl(1));
 		CHECK_FALSE(loco.DecScndCtrl(2));
@@ -224,7 +224,7 @@ TEST_CASE("speed control: the field shunting of the vehicles with a cruise contr
 		CHECK(loco.Vel > 130.0);
 		CHECK(most == 0);
 		CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
-		CHECK(loco.eimic_real == doctest::Approx(loco.eimic));
+		CHECK(loco.EimicReal() == doctest::Approx(loco.eimic));
 		// the speed buttons do nothing with the cruise control off
 		loco.SpeedCtrlButton(4);
 		loco.SpeedCtrlInc();
@@ -300,7 +300,7 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	count_shunting(scenario, loco, 60, shunted, unshunted);
 	CHECK(loco.Vel == doctest::Approx(held).epsilon(0.03));
 	CHECK_FALSE(loco.SpeedCtrlUnit.Standby);
-	CHECK(loco.eimic_real < loco.eimic); // the cruise control holding the power back
+	CHECK(loco.EimicReal() < loco.eimic); // the cruise control holding the power back
 
 	scenario.act("two steps up");
 	loco.SpeedCtrlInc();
@@ -337,7 +337,7 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
 	CHECK(loco.SpeedCtrlValue == 0.0);
 	scenario.wait(5.0);
-	CHECK(loco.eimic_real == doctest::Approx(loco.eimic)); // the controller's demand again
+	CHECK(loco.EimicReal() == doctest::Approx(loco.eimic)); // the controller's demand again
 	scenario.check();
 }
 
@@ -364,7 +364,7 @@ TEST_CASE("speed control apart: the ST45's cruise control on its own switch, wit
 	CHECK(loco.SpeedCtrlUnit.DesiredPower == doctest::Approx(0.9));
 	scenario.wait(60.0);
 	CHECK(loco.Vel == doctest::Approx(65.0).epsilon(0.03));
-	CHECK(loco.eimic_real <= 0.9 + 1e-9);
+	CHECK(loco.EimicReal() <= 0.9 + 1e-9);
 	scenario.act("cruise control off");
 	CHECK(loco.SpeedCtrlSwitch(false));
 	// off, its buttons do nothing

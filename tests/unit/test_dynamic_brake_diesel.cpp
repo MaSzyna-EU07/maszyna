@@ -23,7 +23,7 @@ std::vector<test::channel> dynamic_brake() {
 	    {"EDLevel", [](auto const &M) { return M.DEDynamicBrake.level; }},
 	    {"EDForce", [](auto const &M) { return M.DEDynamicBrake.force; }},
 	    {"DynamicBrakeFlag", [](auto const &M) { return M.brakes.electrodynamic.on ? 1.0 : 0.0; }},
-	    {"eimic_real", [](auto const &M) { return M.eimic_real; }},
+	    {"eimic_real", [](auto const &M) { return M.EimicReal(); }},
 	    {"DynamicBrakeCtrlPos", [](auto const &M) { return M.brakes.electrodynamic.controllerPosition; }},
 	};
 }
@@ -84,7 +84,7 @@ TEST_CASE("diesel-electric dynamic brake: none without its definition") {
 	scenario.act("braking range");
 	controller_to(locomotive, 0);
 	scenario.wait(15.0);
-	CHECK(locomotive.eimic_real == doctest::Approx(-1.0));
+	CHECK(locomotive.EimicReal() == doctest::Approx(-1.0));
 	CHECK(locomotive.Ft() == doctest::Approx(0.0));
 	CHECK_FALSE(locomotive.brakes.electrodynamic.on);
 	// coasting: braking with the power of the resistors above, it would lose more than 30 km/h
@@ -110,7 +110,7 @@ TEST_CASE("diesel-electric dynamic brake: the BR285's controller") {
 	scenario.act("EB+");
 	controller_to(locomotive, 0);
 	scenario.wait(10.0);
-	CHECK(locomotive.eimic_real == doctest::Approx(-1.0));
+	CHECK(locomotive.EimicReal() == doctest::Approx(-1.0));
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(1.0));
 	CHECK(locomotive.brakes.electrodynamic.on);
 	REQUIRE(locomotive.Vel > 6.0);
@@ -121,16 +121,16 @@ TEST_CASE("diesel-electric dynamic brake: the BR285's controller") {
 
 	scenario.act("EB- to half");
 	controller_to(locomotive, 2);
-	for (int i = 0; i < 20 && locomotive.eimic_real < -0.5; ++i) {
+	for (int i = 0; i < 20 && locomotive.EimicReal() < -0.5; ++i) {
 		scenario.wait(1.0);
 	}
 	scenario.act("EB");
 	controller_to(locomotive, 1);
 	scenario.wait(2.0);
-	auto const held{locomotive.eimic_real};
+	auto const held{locomotive.EimicReal()};
 	CHECK(held == doctest::Approx(-0.5).epsilon(0.35));
 	scenario.wait(5.0);
-	CHECK(locomotive.eimic_real == doctest::Approx(held));
+	CHECK(locomotive.EimicReal() == doctest::Approx(held));
 	CHECK(locomotive.DEDynamicBrake.level == doctest::Approx(-held).epsilon(0.01));
 
 	scenario.act("EB+ to the stop");

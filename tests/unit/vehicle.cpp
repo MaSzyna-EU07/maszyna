@@ -243,13 +243,13 @@ double vehicle::move(track const &Track, double Dt, TLocation const &Location, d
 			if (physics.SpeedCtrl()) {
 				physics.CheckSpeedCtrl(Dt);
 			}
-			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl());
+			physics.SetEimicReal(std::min(physics.eimic, physics.eimicSpeedCtrl()));
 		}
 		if (physics.EngineType == ElectricInductionMotor) {
 			// the share of the electric and pneumatic brake over the train (TDynamicObject's MED) isn't here
 			physics.CheckEIMIC(Dt);
 			physics.CheckSpeedCtrl(Dt);
-			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl());
+			physics.SetEimicReal(std::min(physics.eimic, physics.eimicSpeedCtrl()));
 		}
 	}
 

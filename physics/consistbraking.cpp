@@ -71,7 +71,7 @@ void physics::ConsistBrakeBlending::SetControl(Step &state, Vehicle &Lead, Input
     Lead.CheckSpeedCtrl(dt1);
 
     state.eimic = std::min(Lead.eimic, Lead.eimicSpeedCtrl());
-    Lead.eimic_real = state.eimic;
+    Lead.SetEimicReal(state.eimic);
     // Elf: full braking at once in the lowest position, and in the emergency brake position below it
     if (Lead.EIMCtrlType == 2 && Lead.MainCtrlPos() <= Lead.EIMCtrlEmergencyPositions())
         state.eimic = -1.0;

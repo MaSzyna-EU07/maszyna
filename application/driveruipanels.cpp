@@ -1255,7 +1255,7 @@ debug_panel::update_section_ai( std::vector<text_line> &Output ) const {
 	                                           "-" ) + ")"
 		+ "\n desired diesel percentage: " + std::to_string(mechanik.DizelPercentage)
 	    + "/" + std::to_string(mechanik.DizelPercentage_Speed)
-		+ "/" + to_string(100.4*mechanik.mvControlling->eimic_real, 0);
+		+ "/" + to_string(100.4*mechanik.mvControlling->EimicReal(), 0);
 
 	Output.emplace_back( textline, Global.UITextColor );
 

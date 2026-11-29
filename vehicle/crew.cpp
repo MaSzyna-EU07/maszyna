@@ -28,7 +28,7 @@ void cut_power(physics::Vehicle &Vehicle) {
 	Vehicle.SetScndCtrlPos(0);
 	// what the integrated handle and the cruise control asked for last stays in force until somebody drives
 	Vehicle.eimic = 0.0;
-	Vehicle.eimic_real = 0.0;
+	Vehicle.SetEimicReal(0.0);
 	Vehicle.SpeedCtrlValue = 0.0;
 	Vehicle.SpeedCtrlUnit.IsActive = false;
 	Vehicle.SendCtrlToNext(VehicleCommand::mainController, Vehicle.MainCtrlPosForCoupled(), Vehicle.CabActive);

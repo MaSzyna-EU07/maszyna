@@ -1225,7 +1225,7 @@ void TController::SetTimeControllers()
 			DizelPercentage_Speed = std::min(DizelPercentage, mvControlling->Vel < 0.99 * VelDesired ? 1 : 0);
 		}
 
-        auto const DizelActualPercentage { int(100.4 * mvControlling->eimic_real) };
+        auto const DizelActualPercentage { int(100.4 * mvControlling->EimicReal()) };
 
         auto const PosInc { mvControlling->MainCtrlPosNo };
         auto PosDec { 0 };
@@ -1370,7 +1370,7 @@ void TController::CheckTimeControllers()
 	//5.1. Digital controller in DMUs with hydro
 	if (mvControlling->EngineType == TEngineType::DieselEngine && mvControlling->EIMCtrlType == 3)
 	{
-		int DizelActualPercentage = 100.4 * mvControlling->eimic_real;
+		int DizelActualPercentage = 100.4 * mvControlling->EimicReal();
 		int NeutralPos = mvControlling->MainCtrlPosNo - 1; //przedostatnia powinna wstrzymywać - hipoteza robocza
 		for (int i = mvControlling->MainCtrlPosNo; i >= 0; i--)
 			if (mvControlling->UniCtrlList[i].SetCtrlVal <= 0 && mvControlling->UniCtrlList[i].SpeedDown < 0.01) //niby zero, ale nie zmniejsza procentów

@@ -890,7 +890,7 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 		double lbpa = brakes.config.independentTraxx ? eim_localbrake : brakes.IndependentPosition();
 		if (EIMCtrlType > 0 && uniCtrlIntegratedLocalBrakeCtrl)
 		{
-			lbpa = std::max(0.0, -eimic_real);
+			lbpa = std::max(0.0, -eimicReal);
 		}
 		if (SpeedCtrlUnit.Parking)
 		{

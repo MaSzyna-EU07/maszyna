@@ -553,7 +553,7 @@ void TTrain::completeUnitStates(int const in)
 	//        else
 	//            fEIMParams[0][3] =
 	//                controlled->inductionMotor.state.forceDemand - occupied->LocalBrakeRatio(); // procent zadany
-	fEIMParams[0][3] = static_cast<float>(occupied->eimic_real);
+	fEIMParams[0][3] = static_cast<float>(occupied->EimicReal());
 	fEIMParams[0][4] = std::max(fEIMParams[0][3], 0.f);
 	fEIMParams[0][5] = -std::min(fEIMParams[0][3], 0.f);
 	fEIMParams[0][1] = static_cast<float>(fEIMParams[0][4] * controlled->inductionMotor.state.fullForce);

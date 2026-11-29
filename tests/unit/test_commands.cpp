@@ -29,7 +29,7 @@ std::vector<test::channel> state() {
 	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos(); }},
 	    {"ScndCtrlPos", [](auto const &M) { return M.ScndCtrlPos(); }},
 	    {"LastRelayTime", [](auto const &M) { return M.lineContactors.TimeSinceSwitch(); }},
-	    {"eimic_real", [](auto const &M) { return M.eimic_real; }},
+	    {"eimic_real", [](auto const &M) { return M.EimicReal(); }},
 	    {"TUHEX_StageActual", [](auto const &M) { return M.TUHEX_StageActual; }},
 	    {"TUHEX_Active", [](auto const &M) { return flag(M.TUHEX_Active); }},
 	    {"DynamicBrakeEMUStatus", [](auto const &M) { return flag(M.brakes.electrodynamic.emuWorking); }},

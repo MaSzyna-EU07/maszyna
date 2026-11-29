@@ -243,7 +243,7 @@ bool physics::Vehicle::EIMDirectionChangeAllow(void) const
 	bool OK = false;
 	/*
 	    // NOTE: disabled while eimic variables aren't immediately synced with master controller changes inside ai module
-	    OK = (EngineType != TEngineType::ElectricInductionMotor || ((eimic <= 0) && (eimic_real <= 0) && (Vel < 0.1)));
+	    OK = (EngineType != TEngineType::ElectricInductionMotor || ((eimic <= 0) && (eimicReal <= 0) && (Vel < 0.1)));
 	*/
 	OK = mainCtrlPos <= mainCtrlMaxDirChangePos;
 	return OK;

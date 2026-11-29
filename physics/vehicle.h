@@ -1021,7 +1021,9 @@ class Vehicle
 	double eimic = 0; /*aktualna pozycja zintegrowanego sterowania jazda i hamowaniem*/
 	double const &EimicAnalog() const { return eimicAnalog; } /*pozycja zadajnika analogowa*/
 	void SetEimicAnalog(double const Value) { eimicAnalog = Value; }
-	double eimic_real = 0; /*faktycznie uzywana pozycja zintegrowanego sterowania jazda i hamowaniem*/
+	// the demand of the integrated controller the vehicle goes by, the speed control counted /*faktycznie uzywana pozycja zintegrowanego sterowania jazda i hamowaniem*/
+	double const &EimicReal() const { return eimicReal; }
+	void SetEimicReal(double const Value) { eimicReal = Value; }
 	double eim_localbrake = 0; /*nastawa hamowania dodatkowego pneumatycznego lokomotywy*/
 	int EIMCtrlType = 0; /*rodzaj wariantu zadajnika jazdy*/
 	bool const &SpeedCtrlTypeTime() const { return speedCtrlTypeTime; } /*czy tempomat sterowany czasowo*/
@@ -1788,6 +1790,7 @@ class Vehicle
 
   private:
 	// the state and the definition no code outside the vehicle uses
+	double eimicReal = 0;
 	std::string chkPath;
 	TPowerParameters SystemPowerSource; /*zrodlo mocy dla systemow sterowania/przetwornic/sprezarek*/
 	TPowerParameters AlterHeatPowerSource; /*alternatywne zrodlo mocy dla ogrzewania*/
