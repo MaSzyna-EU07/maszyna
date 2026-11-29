@@ -46,12 +46,15 @@ detail detail_of(int const Level, float const Share, bool const Bare)
 {
 	// the triangles go where they are seen: the nearest level has the leaves one by one, each two triangles a side, and the levels
 	// further off fewer and larger clumps, the leaf area kept, so the crown stays as full from any distance. the bark loses its thin
-	// branches, its sides and its rings
+	// branches, its sides and its rings.
+	// the nearest level gives its triangles to the leaves rather than to the twigs they hide (no bark under 12 mm, 8 sides), and
+	// every level draws its leaves and clumps twice the size or more of the area they stand for: a tree has ten times the leaves
+	// any budget has room for, and drawn at their own size the few there are left the sky showing through the crown
 	constexpr std::array<detail, levels> table{
-	    detail{0.007f, 0.f, 9, 2, 0.5f, false, 1.3f},
-	    detail{0.02f, 0.08f, 5, 3, 0.14f, true, 1.45f},
-	    detail{0.05f, 0.25f, 4, 4, 0.03f, true, 1.7f},
-	    detail{0.1f, 0.5f, 3, 6, 0.008f, true, 2.f},
+	    detail{0.012f, 0.f, 8, 2, 0.7f, false, 2.f},
+	    detail{0.02f, 0.08f, 5, 3, 0.14f, true, 2.2f},
+	    detail{0.05f, 0.25f, 4, 4, 0.03f, true, 2.6f},
+	    detail{0.1f, 0.5f, 3, 6, 0.008f, true, 3.f},
 	};
 	auto made{table[static_cast<std::size_t>(std::clamp(Level, 0, levels - 1))]};
 	// a lighter tree: fewer leaves, larger, and the thinnest twigs without bark
