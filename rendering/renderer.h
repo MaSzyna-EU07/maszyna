@@ -115,6 +115,33 @@ public:
         gfx::position_array().swap( Positions );
         gfx::compact_array().swap( Attributes );
         return Indices.empty() ? Insert( vertices, Userdata, Geometry, Type ) : Insert( Indices, vertices, Userdata, Geometry, Type ); }
+    // what the process and its parts keep in memory, in lines of text (rendering/common/memoryreport.h), for the self-test
+    virtual auto Memory_Report() -> std::vector<std::string> { return {}; }
+    // the streaming of the geometry of the scenery models (modelstreaming, rendering/geometrystreamer.h). whether the renderer streams
+    virtual auto Streams_Geometry() const -> bool { return false; }
+    // the chunks of the bank take their data from Source when they're drawn or read, and let go of it when unused for a while. made
+    // before the chunks of the bank (Insert_Streamed())
+    virtual void Stream_Bank( gfx::geometrybank_handle const & /*Bank*/, std::shared_ptr<gfx::geometry_source const> /*Source*/ ) {}
+    // an empty chunk of a streamed bank, filled with the data of the bank. returns: handle to the chunk or NULL
+    virtual auto Insert_Streamed( gfx::geometrybank_handle const & /*Bank*/, int const /*Type*/ ) -> gfx::geometry_handle { return {}; }
+    // the data of a streamed bank loaded now and kept for good (a model of a vehicle which was streamed for the scenery)
+    virtual void Pin_Bank( gfx::geometrybank_handle const & /*Bank*/ ) {}
+    // a streamed bank asked for ahead of its drawing (the prefetch), and kept meanwhile; the lower the Priority, the sooner
+    virtual void Touch_Bank( gfx::geometrybank_handle const & /*Bank*/, float const /*Priority*/ ) {}
+    // the streaming of the textures (gfx.textures.streaming): whether the renderer reads the textures of the models ahead through
+    // Prefetch_Textures(), which the prefetch of the models calls (rendering/common/modelprefetch.h). the opengl renderer goes through
+    // the cells for them itself
+    virtual auto Prefetches_Textures() const -> bool { return false; }
+    // the data of the textures of the model and of the replaceable skins read ahead of their drawing, by the workers of the textures
+    virtual void Prefetch_Textures( TModel3d * /*Model*/, material_data const * /*Skins*/, glm::dvec3 const & /*Origin*/ ) {}
+    // the data of the textures of the material read ahead of its drawing (the shapes and the tracks of the scenery)
+    virtual void Prefetch_Material( material_handle const /*Material*/, glm::dvec3 const & /*Origin*/ ) {}
+    // the textures whose data the workers are reading now (gfx.textures.streaming), for the loading screen
+    virtual auto Textures_Being_Read() const -> std::size_t { return 0; }
+    // the textures read ahead around the start made on the gpu before the simulation starts (the loading screen): Collect, while the
+    // prefetch goes through the area, gathers them; Make_Start_Textures() has them made and returns how many aren't made yet
+    virtual void Collect_Start_Textures( bool const /*Collect*/ ) {}
+    virtual auto Make_Start_Textures() -> std::size_t { return 0; }
     // replaces data of specified chunk with the supplied vertex data, starting from specified offset
     virtual auto Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset = 0) -> bool = 0;
     // replaces the index and the vertex data of specified indexed chunk with the supplied data of the same counts.

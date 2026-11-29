@@ -302,7 +302,12 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	{
 		return false;
 	}
-	std::lock_guard<std::mutex> lock(m_mutex);
+	// a streamed bank without its data draws nothing meanwhile; it's asked of the streamer
+	if (false == ready())
+	{
+		return false;
+	}
+	std::scoped_lock lock(m_buildmutex);
 	if (m_layoutdirty)
 	{
 		build();

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 // recorded into the pass under way. the passes are in vulkan14frame.cpp
 
 #include "stdafx.h"
+#include "rendering/common/memoryreport.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/common/walksync.h"
@@ -1302,6 +1303,40 @@ gfx::geometry_handle vulkan14_renderer::Insert_Compact(gfx::index_array &Indices
 	// made while no walk of the passes draws (gfx::walk_sync)
 	gfx::walk_sync::change change;
 	return m_geometry.create_chunk_compact(Indices, Positions, Attributes, Userdata, Geometry, Type);
+}
+
+std::vector<std::string> vulkan14_renderer::Memory_Report()
+{
+	return gfx::memory_report(m_context ? m_context->textures.get() : nullptr, m_geometry);
+}
+
+bool vulkan14_renderer::Streams_Geometry() const
+{
+	return Global.modelstreaming && m_context;
+}
+
+void vulkan14_renderer::Stream_Bank(gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	m_geometry.stream(Bank, std::move(Source));
+}
+
+gfx::geometry_handle vulkan14_renderer::Insert_Streamed(gfx::geometrybank_handle const &Bank, int const Type)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	return m_geometry.create_chunk_streamed(Bank, Type);
+}
+
+void vulkan14_renderer::Pin_Bank(gfx::geometrybank_handle const &Bank)
+{
+	m_geometry.pin(Bank);
+}
+
+void vulkan14_renderer::Touch_Bank(gfx::geometrybank_handle const &Bank, float const Priority)
+{
+	m_geometry.touch(Bank, Priority);
 }
 
 gfx::geometry_handle vulkan14_renderer::Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type)

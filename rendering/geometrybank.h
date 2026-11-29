@@ -13,7 +13,11 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/memorystats.h"
 
 #include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
 #include <mutex>
+#include <string>
 
 struct world_vertex;
 
@@ -92,6 +96,36 @@ using compact_array = std::vector<compact_attributes>;
 
 // the vertices the compact streams stand for (the normal and the tangent from the quaternion)
 auto decode_compact( position_array const &Positions, compact_array const &Attributes ) -> vertex_array;
+
+// the data of a chunk of a streamed bank: the compact layout (positions and attributes) or basic_vertex, with indices or without
+struct chunk_data {
+    index_array indices;
+    position_array positions;
+    compact_array attributes;
+    vertex_array vertices;
+    userdata_array userdata;
+};
+// the data of the chunks of a streamed bank, in the order the chunks were made in
+using bank_data = std::vector<chunk_data>;
+
+// where a streamed bank takes the data of its chunks from (modelstreaming): read by a thread of the streamer before the bank is
+// drawn, or at once by the thread which reads its vertices
+class geometry_source {
+public:
+    virtual ~geometry_source() = default;
+    // the data of the chunks, in the compact layout or as basic_vertex (Plain). false with the reason when it can't be had. any thread
+    virtual auto load( bank_data &Data, bool const Plain, std::string &Error ) const -> bool = 0;
+    // what the data is of, for the log
+    virtual auto name() const -> std::string const & = 0;
+};
+
+// whether the data of a streamed bank is there
+enum class residency : std::uint8_t {
+    resident, // in place, drawn and read; a bank which isn't streamed always is
+    absent, // not loaded yet, or let go of
+    loading, // asked of the streamer
+    failed // it couldn't be had: the bank draws nothing
+};
 
 void calculate_tangents( vertex_array &vertices, index_array const &indices, int const type );
 void calculate_indices( index_array &Indices, vertex_array &Vertices, userdata_array &Userdata, float tolerancescale = 1.0f );
@@ -194,6 +228,48 @@ public:
 	auto primitive( gfx::geometry_handle const &Geometry ) const -> unsigned int;
 	static constexpr unsigned int no_primitive { ~0u };
 
+    // the streaming of the geometry (modelstreaming, geometrystreamer.h)
+    // the chunks of the bank take their data from Source when they're drawn or read, and let go of it when they're unused for a
+    // while. set before the chunks are made (create_streamed())
+    void stream_from( std::shared_ptr<geometry_source const> Source );
+    // an empty chunk of a streamed bank, filled with the data of the bank. returns: handle to the chunk
+    auto create_streamed( unsigned int const Type ) -> gfx::geometry_handle;
+    auto streamed() const -> bool {
+        return m_source != nullptr; }
+    auto state() const -> gfx::residency {
+        return m_residency.load( std::memory_order_acquire ); }
+    // a bank about to be drawn: a streamed one is noted as used, and asked of the streamer when its data isn't there (the lower the
+    // Priority, the sooner). returns: whether it can be drawn. any thread
+    auto ready( float const Priority = 0.f ) -> bool;
+    // a streamed bank noted as used, and asked of the streamer without being drawn (the prefetch). any thread
+    void touch( float const Priority );
+    // the data of a streamed bank loaded now by the thread which asks, unless it's there; Pin keeps it for good
+    void load_now( bool const Pin ) const;
+    // the streamer: a load begun for an absent bank. returns: false when the bank isn't absent
+    auto begin_load( float const Priority ) -> bool;
+    // the streamer: the data of a load begun at Epoch taken, unless the bank was let go of or loaded since. returns: whether it was taken
+    auto adopt( bank_data &Data, std::uint32_t const Epoch ) -> bool;
+    // the streamer: the load begun at Epoch failed, the bank stays without its data
+    auto fail_load( std::uint32_t const Epoch ) -> bool;
+    // the data of a streamed bank let go of, unless it's kept for good. the bank is asked for again when it's drawn
+    void evict();
+    auto epoch() const -> std::uint32_t {
+        return m_epoch.load( std::memory_order_acquire ); }
+    auto requested_priority() const -> float {
+        return m_priority.load( std::memory_order_relaxed ); }
+    auto last_used() const -> std::uint32_t {
+        return m_lastused.load( std::memory_order_relaxed ); }
+    auto pinned() const -> bool {
+        return m_pinned.load( std::memory_order_relaxed ); }
+    // the bytes of the data of the chunks, as the bank took them
+    auto data_bytes() const -> std::size_t {
+        return m_databytes.load( std::memory_order_relaxed ); }
+    auto source() const -> std::shared_ptr<geometry_source const> const & {
+        return m_source; }
+    // the layout the data of the streamed bank is to come in
+    auto plain_layout() const -> bool {
+        return false == compact_layout_(); }
+
 protected:
 // types:
     struct geometry_chunk {
@@ -241,6 +317,28 @@ protected:
     geometrychunk_sequence m_chunks;
     // the vertices of the compact chunks made when they're first read, by one of the threads reading them at a time
     mutable std::mutex m_decodemutex;
+    // the buffers made of the chunks by one of the threads drawing the bank at a time (vulkan), and the data of a streamed bank taken
+    // or let go of meanwhile by none of them
+    mutable std::mutex m_buildmutex;
+
+private:
+// methods:
+    // the data taken by the chunks, with the locks held
+    void take_( bank_data &Data );
+    // a streamed bank got its data (adopt(), load_now()): the subclass makes its buffers anew. by default they're let go of
+    virtual void adopted_() { release_(); }
+    // whether the data of a streamed bank is to come in the compact layout, which the subclass keeps on the gpu as it is
+    virtual auto compact_layout_() const -> bool { return false; }
+
+// members:
+    std::shared_ptr<geometry_source const> m_source; // of a streamed bank
+    std::atomic<gfx::residency> m_residency { gfx::residency::resident };
+    std::atomic<std::uint32_t> m_epoch { 0 }; // changed each time the data is taken or let go of
+    std::atomic<float> m_priority { 0.f }; // the one it was asked for with
+    std::atomic<std::uint32_t> m_lastused { 0 }; // geometry_streamer::now() it was drawn or touched last
+    std::atomic<bool> m_pinned { false };
+    std::atomic<std::size_t> m_databytes { 0 };
+    mutable std::mutex m_loadmutex; // load_now() by one thread at a time
 
 private:
 // methods:
@@ -317,6 +415,16 @@ public:
     auto draw_group( gfx::geometry_handle const &Geometry ) const -> std::uint32_t;
     // marks the bank of the chunk as used, as the draws do (the vulkan renderer marks the banks its walkers drew from, M2)
     void mark_used( gfx::geometry_handle const &Geometry );
+    // the streaming of the geometry (geometry_bank::stream_from()): the chunks of the bank take their data from Source
+    void stream( gfx::geometrybank_handle const &Bank, std::shared_ptr<geometry_source const> Source );
+    // an empty chunk of a streamed bank. returns: handle to the chunk or NULL
+    auto create_chunk_streamed( gfx::geometrybank_handle const &Bank, unsigned int const Type ) -> gfx::geometry_handle;
+    // the data of a streamed bank loaded now and kept for good
+    void pin( gfx::geometrybank_handle const &Bank );
+    // a streamed bank noted as used and asked for ahead of its drawing (the prefetch); the lower the Priority, the sooner
+    void touch( gfx::geometrybank_handle const &Bank, float const Priority );
+    // whether the bank is streamed
+    auto streamed( gfx::geometrybank_handle const &Bank ) const -> bool;
     template <typename Iterator_>
     void draw( Iterator_ First, Iterator_ Last, unsigned int const Streams = basic_streams ) {
             while( First != Last ) { 
