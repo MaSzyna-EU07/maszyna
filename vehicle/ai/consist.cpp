@@ -104,7 +104,7 @@ void TController::Activation()
         if (pVehicle != initialvehicle)
         { // jeśli zmieniony został pojazd prowadzony
             ControllingSet(); // utworzenie połączenia do sterowanego pojazdu (może się zmienić) - silnikowy dla EZT
-            if( occupied->brakes.handlePositions > 0
+            if( occupied->brakes.config.handlePositions > 0
              && ( BrakeSystem == TBrakeSystem::Pneumatic
                || BrakeSystem == TBrakeSystem::ElectroPneumatic ) ) {
                 occupied->brakes.pipeLimiterPressure = occupied->brakePipe.Pressure();
@@ -177,7 +177,7 @@ void TController::AutoRewident()
     if( true == AIControllFlag ) {
         // if a human is in charge leave the brake mode up to them, otherwise do as you like
         for( int i = 1; i <= 8; i *= 2 ) {
-            if( ( occupied->brakes.availableOperatingModes & i ) > 0 ) {
+            if( ( occupied->brakes.config.availableOperatingModes & i ) > 0 ) {
                 occupied->brakes.operatingMode = i;
             }
         }
@@ -338,8 +338,8 @@ bool TController::CheckVehicles(DriverOrders user)
         fMass += p->physics->TotalMass; // dodanie masy łącznie z ładunkiem
         fVelMax = min_speed( fVelMax, p->physics->Vmax ); // ustalenie maksymalnej prędkości dla składu
         // reset oerlikon brakes consist flag as different type was detected
-        if( p->physics->brakes.subsystem != TBrakeSubSystem::ss_ESt
-         && p->physics->brakes.subsystem != TBrakeSubSystem::ss_LSt ) {
+        if( p->physics->brakes.config.subsystem != TBrakeSubSystem::ss_ESt
+         && p->physics->brakes.config.subsystem != TBrakeSubSystem::ss_LSt ) {
             drivingFlags.oerlikons = false;
         }
         p = p->Neighbour(dir); // pojazd podłączony od wskazanej strony
@@ -659,7 +659,7 @@ void TController::ControllingSet()
         return;
     }
     occupied = pVehicle->physics; // domyślny skrót do obiektu parametrów
-	BrakeSystem = occupied->brakes.kind; // domyślny sposób hamowania
+	BrakeSystem = occupied->brakes.config.kind; // domyślny sposób hamowania
     mvControlling = pVehicle->FindPowered()->physics; // poszukiwanie członu sterowanego
     {
         auto *lookup { pVehicle->FindPantographCarrier() };
@@ -695,7 +695,7 @@ TController::determine_consist_state() {
 
     Ready = true; // wstępnie gotowy
     fReady = 0.0; // założenie, że odhamowany
-    IsConsistBraked = occupied->brakes.kind == TBrakeSystem::ElectroPneumatic && false == ForcePNBrake ? occupied->brakes.cylinderPressure > 2.0 :
+    IsConsistBraked = occupied->brakes.config.kind == TBrakeSystem::ElectroPneumatic && false == ForcePNBrake ? occupied->brakes.cylinderPressure > 2.0 :
 	                                                                                                       occupied->brakePipe.Pressure() < std::max(3.9, occupied->brakes.actualPressure.PipePressureVal) + 0.1;
     fAccGravity = 0.0; // przyspieszenie wynikające z pochylenia
     IsAnyCouplerStretched = false;
@@ -716,11 +716,11 @@ TController::determine_consist_state() {
     while (p)
     { // sprawdzenie odhamowania wszystkich połączonych pojazdów
         auto *vehicle { p->physics };
-        auto const bp { std::max( 0.0, vehicle->brakes.cylinderPressure - ( vehicle->SpeedCtrlUnit.Parking ? vehicle->brakes.maxCylinderPressure[ 0 ] * vehicle->brakes.holding.deceleration : 0.0 ) ) };
+        auto const bp { std::max( 0.0, vehicle->brakes.cylinderPressure - ( vehicle->SpeedCtrlUnit.Parking ? vehicle->brakes.config.maxCylinderPressure[ 0 ] * vehicle->brakes.holding.deceleration : 0.0 ) ) };
         momentum += vehicle->TotalMass * vehicle->V * ( p->DirectionGet() == iDirection ? 1 : -1 );
         mostapplied = std::max( bp, mostapplied );
-        if( ( vehicle->brakes.kind != TBrakeSystem::Individual )
-         && ( vehicle->brakes.maxCylinderPressure[ 3 ] > 0.0 )
+        if( ( vehicle->brakes.config.kind != TBrakeSystem::Individual )
+         && ( vehicle->brakes.config.maxCylinderPressure[ 3 ] > 0.0 )
          && ( false == TestFlag( vehicle->brakes.distributor->GetBrakeStatus(), b_dmg ) ) ) { // a brake cut out doesn't count
             chargelevel = std::min( { chargelevel, vehicle->brakePipe.Pressure(), vehicle->brakes.distributor->GetBRP() } );
         }

@@ -109,7 +109,7 @@ bool TTrain::Update(double const Deltatime)
 	updateCabLightLevels();
 
 	// anti slip system activation, maintained while the control button is down
-	if (occupied->brakes.kind != TBrakeSystem::ElectroPneumatic && ggAntiSlipButton.GetDesiredValue() > 0.95)
+	if (occupied->brakes.config.kind != TBrakeSystem::ElectroPneumatic && ggAntiSlipButton.GetDesiredValue() > 0.95)
 	{
 		controlled->AntiSlippingBrake();
 	}
@@ -1276,19 +1276,19 @@ void TTrain::updateBrakeControllers()
 		                              false && Global.fCalibrateIn[0][1] != 0.0) // nie blokujemy AI
 		{ // Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
 			// Firleju: dlatego kasujemy i zastepujemy funkcją w Console
-			if (occupied->brakes.driverValveType == TBrakeHandle::FV4a)
+			if (occupied->brakes.config.driverValveType == TBrakeHandle::FV4a)
 			{
 				double b = Console::AnalogCalibrateGet(0);
 				b = b * 8.0 - 2.0;
-				b = safe_clamp(b, -2.0, (double)occupied->brakes.handlePositions); // przycięcie zmiennej do granic
+				b = safe_clamp(b, -2.0, (double)occupied->brakes.config.handlePositions); // przycięcie zmiennej do granic
 				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
 				occupied->BrakeLevelSet(b);
 			}
-			else if (occupied->brakes.driverValveType == TBrakeHandle::FVel6) // może można usunąć ograniczenie do FV4a i FVel6?
+			else if (occupied->brakes.config.driverValveType == TBrakeHandle::FVel6) // może można usunąć ograniczenie do FV4a i FVel6?
 			{
 				double b = Console::AnalogCalibrateGet(0);
 				b = b * 7.0 - 1.0;
-				b = safe_clamp(b, -1.0, (double)occupied->brakes.handlePositions); // przycięcie zmiennej do granic
+				b = safe_clamp(b, -1.0, (double)occupied->brakes.config.handlePositions); // przycięcie zmiennej do granic
 				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
 				occupied->BrakeLevelSet(b);
 			}
@@ -1315,7 +1315,7 @@ void TTrain::updateBrakeControllers()
 	{
 #ifdef _WIN32
 		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag // nie blokujemy AI
-		    && occupied->brakes.independentValveType == TBrakeHandle::FD1 && Global.iFeedbackMode == 4 && Global.fCalibrateIn[0][1] != 0.0)
+		    && occupied->brakes.config.independentValveType == TBrakeHandle::FD1 && Global.iFeedbackMode == 4 && Global.fCalibrateIn[0][1] != 0.0)
 		{
 			// Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
 			// Firleju: dlatego kasujemy i zastepujemy funkcją w Console

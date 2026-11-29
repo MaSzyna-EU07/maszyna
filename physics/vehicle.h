@@ -1561,7 +1561,7 @@ class Vehicle
 	// car, as the EN57 s car does). it's the vehicle type's, unlike the cab the scenario puts a driver in
 	bool HasDriverCab() const
 	{
-		return brakes.driverValveType != TBrakeHandle::NoHandle;
+		return brakes.config.driverValveType != TBrakeHandle::NoHandle;
 	}
 	// whether the cab command opening the main circuit opens it where the only cab switch of the circuit is the button
 	// closing it: on a diesel that's the starter button, and the command is the one way to stop an engine whose fuel pump

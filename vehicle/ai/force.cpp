@@ -252,7 +252,7 @@ void TController::control_uphill_start() {
         if( uphillStart.toppingUp ) {
             return;
         }
-        if( ( occupied->brakes.localKind != TLocalBrake::ManualBrake )
+        if( ( occupied->brakes.config.localKind != TLocalBrake::ManualBrake )
          && ( occupied->brakes.independentPosition > 0.0 ) ) {
             cue_action( driver_hint::independentbrakerelease );
         }
@@ -287,7 +287,7 @@ bool TController::uphill_brake_top_up() {
     }
     auto const action { uphill_start::brake_top_up(
         uphillStart.brakeTopUp, trainbrakeforce, uphillStart.holdingForce, BrakeCtrlPosition, fBrakeHeldTime,
-        occupied->brakes.delays[ occupied->brakes.delaySetting > bdelay_G ? 1 : 3 ] ) };
+        occupied->brakes.config.delays[ occupied->brakes.delaySetting > bdelay_G ? 1 : 3 ] ) };
     if( action == uphill_start::top_up_action::none ) {
         return false;
     }
@@ -322,7 +322,7 @@ void TController::secure_standing_train() {
     if( false == bHasRun ) {
         bBrakeChargeStart = true;
     }
-    if( occupied->brakes.localKind != TLocalBrake::ManualBrake ) {
+    if( occupied->brakes.config.localKind != TLocalBrake::ManualBrake ) {
         cue_action( driver_hint::independentbrakeapply );
     }
     if( false == brake_charge::locomotive_brake_holds( locomotive_brake_force(), fMass * fAccGravity ) ) {
@@ -344,12 +344,12 @@ void TController::secure_standing_train() {
 // no other, not on a second section or a locomotive in multiple control either, let alone one hauled dead
 double TController::locomotive_brake_force() const {
 
-    if( ( occupied->brakes.localKind == TLocalBrake::ManualBrake )
-     || ( occupied->brakes.maxCylinderPressure[ 0 ] <= 0.0 ) ) {
+    if( ( occupied->brakes.config.localKind == TLocalBrake::ManualBrake )
+     || ( occupied->brakes.config.maxCylinderPressure[ 0 ] <= 0.0 ) ) {
         return 0.0;
     }
     return brake_charge::locomotive_brake_force(
-        occupied->BrakeForceP( occupied->brakes.maxCylinderPressure[ 0 ], 0.0 ),
+        occupied->BrakeForceP( occupied->brakes.config.maxCylinderPressure[ 0 ], 0.0 ),
         occupied->TotalMassxg );
 }
 
@@ -499,7 +499,7 @@ void TController::control_braking_force() {
 			// TODO: check whether brake delay variable still has any purpose
 			cue_action(driver_hint::brakingforceincrease,
 			           // Ra: ten czas należy zmniejszyć, jeśli czas dojazdu do zatrzymania jest mniejszy
-			           (3.0 + 0.5 * ((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.delays[1] : occupied->brakes.delays[3]) - 3.0)) * 0.5); // Ra: tymczasowo, bo przeżyna S1
+			           (3.0 + 0.5 * ((occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[1] : occupied->brakes.config.delays[3]) - 3.0)) * 0.5); // Ra: tymczasowo, bo przeżyna S1
 		}
         else if( ( BrakeSystem == TBrakeSystem::Pneumatic )
               && ( AccDesired < 0.0 )
@@ -529,11 +529,11 @@ void TController::control_braking_force() {
 			// sanity check to prevent unintended brake release on sharp slopes
 			// TODO: check whether brake delay variable still has any purpose
 			cue_action(driver_hint::brakingforcedecrease,
-			           (occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.delays[0] : occupied->brakes.delays[2]) / 3.0 * 0.5); // Ra: tymczasowo, bo przeżyna S1
+			           (occupied->brakes.delaySetting > bdelay_G ? occupied->brakes.config.delays[0] : occupied->brakes.config.delays[2]) / 3.0 * 0.5); // Ra: tymczasowo, bo przeżyna S1
 		}
         // uphill, the locomotive brake acts at once while the train brake of a long train takes many seconds to apply:
         // put it on as the train comes to a stand, and at once if the train has started to roll back
-        if( ( occupied->brakes.localKind != TLocalBrake::ManualBrake )
+        if( ( occupied->brakes.config.localKind != TLocalBrake::ManualBrake )
          && ( occupied->brakes.independentPosition < 1.0 )
          && ( ( uphill_stop_hold() && ( std::abs( velocity ) < 3.0 )
              // a train that has slowed down short of where it is to stop and is to pull up further does not get it
@@ -567,7 +567,7 @@ void TController::control_braking_force() {
 
 void TController::apply_independent_brake_only() {
 
-    if( occupied->brakes.localKind != TLocalBrake::ManualBrake ) {
+    if( occupied->brakes.config.localKind != TLocalBrake::ManualBrake ) {
         if( false == occupied->ShuntMode // no need for independent brake if autobrake is active
          && is_equal(occupied->brakes.handlePositionSmooth, occupied->brakes.driverValve->GetPos(bh_RP), 0.2) ) {
             cue_action( driver_hint::independentbrakeapply );
@@ -587,11 +587,11 @@ void TController::control_releaser() {
 
     auto const hasreleaser {
         false == (is_dmu() || is_emu()) // TODO: a more refined test than rejecting these types wholesale
-     && ( occupied->brakes.driverValveType == TBrakeHandle::FV4a
-       || occupied->brakes.driverValveType == TBrakeHandle::MHZ_6P
-       || occupied->brakes.driverValveType == TBrakeHandle::MHZ_K5P
-       || occupied->brakes.driverValveType == TBrakeHandle::MHZ_K8P
-       || occupied->brakes.driverValveType == TBrakeHandle::M394 ) };
+     && ( occupied->brakes.config.driverValveType == TBrakeHandle::FV4a
+       || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_6P
+       || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K5P
+       || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K8P
+       || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) };
 
     if( false == hasreleaser ) { return; }
 
@@ -656,11 +656,11 @@ void TController::control_main_pipe() {
     // napełnianie uderzeniowe
     if( BrakeSystem != TBrakeSystem::Pneumatic ) { return; }
 
-    if( occupied->brakes.driverValveType == TBrakeHandle::FV4a
-     || occupied->brakes.driverValveType == TBrakeHandle::MHZ_6P
-     || occupied->brakes.driverValveType == TBrakeHandle::MHZ_K5P
-     || occupied->brakes.driverValveType == TBrakeHandle::MHZ_K8P
-     || occupied->brakes.driverValveType == TBrakeHandle::M394 ) {
+    if( occupied->brakes.config.driverValveType == TBrakeHandle::FV4a
+     || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_6P
+     || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K5P
+     || occupied->brakes.config.driverValveType == TBrakeHandle::MHZ_K8P
+     || occupied->brakes.config.driverValveType == TBrakeHandle::M394 ) {
 
         auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) };
         if( (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
@@ -732,7 +732,7 @@ bool TController::is_brake_charging_done() const {
         return false;
     }
     return ElapsedTime - BrakeChargingStart > FSMaxTime
-        || consist_max_crp() > occupied->brakes.pipeHighPressure + FSOverchargeCRP
+        || consist_max_crp() > occupied->brakes.config.pipeHighPressure + FSOverchargeCRP
         || std::ranges::any_of(
             BrakeChargingPipeOverchargeStart,
             [this]( auto const &Vehicle ) { return ElapsedTime - Vehicle.second > FSOverchargeTime; } );

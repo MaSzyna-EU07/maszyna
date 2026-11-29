@@ -140,7 +140,7 @@ vehicle::vehicle(definition const &Definition, double Velocity, std::string cons
 	if (driveractive) {
 		m_physics->brakes.handlePosition = static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(Cab == 0 ? bh_NP : bh_RP)));
 		// a driver keeps a vehicle on standby on its independent brake
-		if (Cab != 0 && m_physics->brakes.localKind != TLocalBrake::ManualBrake && Velocity < 1.0) {
+		if (Cab != 0 && m_physics->brakes.config.localKind != TLocalBrake::ManualBrake && Velocity < 1.0) {
 			m_physics->IncLocalBrakeLevel(LocalBrakePosNo);
 			if (m_physics->EIMCtrlEmergency) {
 				m_physics->DecLocalBrakeLevel(1);

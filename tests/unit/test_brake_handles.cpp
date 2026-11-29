@@ -24,7 +24,7 @@ std::vector<test::channel> handle_channels() {
 
 // the vehicles with a driver's brake handle
 bool has_handle(vehicle &Vehicle) {
-	return Vehicle->brakes.handlePositions > 1;
+	return Vehicle->brakes.config.handlePositions > 1;
 }
 
 void hold(vehicle &Vehicle, test::trace &Trace, std::string const &Event, double Position, double Seconds) {
@@ -171,7 +171,7 @@ void ready_knorr_ep(test::consist &Unit) {
 	Unit.add(definition::fiz("en57_v1/6bai"), 1);
 	Unit.add(definition::fiz("en57_v1/5bgb"));
 	auto &cab{Unit[0]};
-	REQUIRE(cab->brakes.driverValveType == TBrakeHandle::St113);
+	REQUIRE(cab->brakes.config.driverValveType == TBrakeHandle::St113);
 	REQUIRE(cab->brakes.driverValve != nullptr);
 	cab->BatterySwitch(true);
 	cab->CabActivisation();
@@ -210,7 +210,7 @@ TEST_CASE("brake handles: the positions of the Knorr St113 EP brake") {
 	CHECK(handle.GetPos(bh_RP) == doctest::Approx(0.0));
 	CHECK(ep_at(unit, 0.0) == doctest::Approx(-1.0)); // EP release
 	CHECK(ep_at(unit, 1.0) == doctest::Approx(1.0)); // EP brake
-	CHECK(ep_at(unit, cab->brakes.handlePositions / 2) == doctest::Approx(0.0)); // lap, Num 5
+	CHECK(ep_at(unit, cab->brakes.config.handlePositions / 2) == doctest::Approx(0.0)); // lap, Num 5
 	CHECK(ep_at(unit, handle.GetPos(bh_FB)) == doctest::Approx(0.0));
 	CHECK(ep_at(unit, handle.GetPos(bh_EPR)) == doctest::Approx(-1.0));
 	CHECK(ep_at(unit, handle.GetPos(bh_EPB)) == doctest::Approx(1.0));
@@ -281,7 +281,7 @@ struct st113_sample {
 std::vector<st113_sample> st113_run() {
 	test::reseed_random();
 	vehicle real{definition::fiz("en57_v1/6bai")};
-	REQUIRE(real->brakes.driverValveType == TBrakeHandle::St113);
+	REQUIRE(real->brakes.config.driverValveType == TBrakeHandle::St113);
 	REQUIRE(real->brakes.driverValve != nullptr);
 	real.hold_main_reservoir(std::max(real->air.compressor.config.maxPressure, 8.0));
 	auto &handle{*real->brakes.driverValve};

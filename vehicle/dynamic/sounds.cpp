@@ -79,7 +79,7 @@ void TDynamicObject::RenderSounds() {
     // brake system and braking sounds:
 
     // brake cylinder piston
-    auto const brakepressureratio { std::max( 0.0, physics->brakes.cylinderPressure ) / std::max( 1.0, physics->brakes.maxCylinderPressure[ 3 ] ) };
+    auto const brakepressureratio { std::max( 0.0, physics->brakes.cylinderPressure ) / std::max( 1.0, physics->brakes.config.maxCylinderPressure[ 3 ] ) };
     renderBrakeCylinderSounds( brakepressureratio );
     renderEpBrakeSounds( dt );
     renderEmergencyBrakeSound();
@@ -233,7 +233,7 @@ void TDynamicObject::renderBrakeCylinderSounds( double const brakepressureratio 
         }
         // actual sound playback
         auto const quantizedratio { static_cast<int>( 15 * brakepressureratio ) };
-        auto const lastbrakepressureratio { std::max( 0.f, m_lastbrakepressure ) / std::max( 1.0, physics->brakes.maxCylinderPressure[ 3 ] ) };
+        auto const lastbrakepressureratio { std::max( 0.f, m_lastbrakepressure ) / std::max( 1.0, physics->brakes.config.maxCylinderPressure[ 3 ] ) };
         auto const quantizedratiochange { quantizedratio - static_cast<int>( 15 * lastbrakepressureratio ) };
         if( quantizedratiochange > 0 ) {
             m_brakecylinderpistonadvance
@@ -257,10 +257,10 @@ void TDynamicObject::renderBrakeCylinderSounds( double const brakepressureratio 
 void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 
 	// epbrake - epcompact
-	if (physics->brakes.kind == TBrakeSystem::ElectroPneumatic && physics->brakes.independentValve) {
-		auto const epbrakepressureratio{ std::min( std::max( 0.0, physics->brakes.independentValve->GetCP() ) / std::max( 1.0, physics->brakes.maxCylinderPressure[0] ),
+	if (physics->brakes.config.kind == TBrakeSystem::ElectroPneumatic && physics->brakes.independentValve) {
+		auto const epbrakepressureratio{ std::min( std::max( 0.0, physics->brakes.independentValve->GetCP() ) / std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ),
 												   m_epbrakepressurechangedectimer > -1.0f ?
-													   std::max( physics->brakes.independentPositionEim, physics->brakes.distributor->GetEDBCP() / physics->brakes.maxCylinderPressure[3]) :
+													   std::max( physics->brakes.independentPositionEim, physics->brakes.distributor->GetEDBCP() / physics->brakes.config.maxCylinderPressure[3]) :
 														1.0 ) };
 		if ( m_lastepbrakepressure != -1.f ) {
 			// HACK: potentially reset playback of opening bookend sounds
@@ -274,7 +274,7 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 			m_epbrakepressurechangedectimer += dt;
 			// actual sound playback
 			auto const epquantizedratio{ static_cast<int>( 50 * epbrakepressureratio) };
-			auto const lastepbrakepressureratio { std::max( 0.f, m_lastepbrakepressure ) / std::max( 1.0, physics->brakes.maxCylinderPressure[0] ) };
+			auto const lastepbrakepressureratio { std::max( 0.f, m_lastepbrakepressure ) / std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) };
 			auto const epquantizedratiochange { epquantizedratio - static_cast<int>( 50 * lastepbrakepressureratio ) };
 			if ( epquantizedratiochange > 0 && m_epbrakepressurechangeinctimer > 0.05f) {
 				m_epbrakepressureincrease
@@ -296,7 +296,7 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 		}
 		if ( m_epbrakepressurechangeinctimer == 0 || m_epbrakepressurechangedectimer == 0 )
 		m_lastepbrakepressure = std::min( physics->brakes.independentValve->GetCP(),
-										  physics->brakes.independentPositionEim * std::max( 1.0, physics->brakes.maxCylinderPressure[0] ) );
+										  physics->brakes.independentPositionEim * std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) );
 	}
 }
 
@@ -403,7 +403,7 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
 
         brakeforceratio =
             std::clamp(
-                physics->brakes.unitForce / std::max( 1.0, physics->BrakeForceR( 1.0, physics->Vel ) / ( physics->NAxles * std::max( 1, physics->brakes.blocksPerAxle ) ) ),
+                physics->brakes.unitForce / std::max( 1.0, physics->BrakeForceR( 1.0, physics->Vel ) / ( physics->NAxles * std::max( 1, physics->brakes.config.blocksPerAxle ) ) ),
                 0.0, 1.0 );
         rsBrake
             .pitch( rsBrake.m_frequencyoffset + physics->Vel * rsBrake.m_frequencyfactor )

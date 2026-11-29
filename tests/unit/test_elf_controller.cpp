@@ -301,11 +301,11 @@ void hold(elf &Unit, bool Hold) {
 	auto const force{Unit.cab().brakes.holding.deceleration * mass};
 	for (std::size_t i = 0; i < Unit.unit.size(); ++i) {
 		auto &car{Unit.car(i)};
-		auto const nmax{((car.brakes.pressureToForce * car.brakes.maxCylinderPressure[0] - car.brakes.cylinders.springForce) * car.brakes.cylinders.leverRatio[0] - car.brakes.cylinders.slackAdjusterForce) * car.brakes.cylinders.count * car.brakes.cylinders.riggingEfficiency};
-		auto const fmax{nmax * car.brakes.distributor->GetFC(nmax / (car.NAxles * car.brakes.blocksPerAxle), car.brakes.blending.referenceSpeed) * 1000};
+		auto const nmax{((car.brakes.config.pressureToForce * car.brakes.config.maxCylinderPressure[0] - car.brakes.config.cylinders.springForce) * car.brakes.config.cylinders.leverRatio[0] - car.brakes.config.cylinders.slackAdjusterForce) * car.brakes.config.cylinders.count * car.brakes.config.cylinders.riggingEfficiency};
+		auto const fmax{nmax * car.brakes.distributor->GetFC(nmax / (car.NAxles * car.brakes.config.blocksPerAxle), car.brakes.blending.referenceSpeed) * 1000};
 		auto position{Hold ? force * car.NAxles / axles / fmax : 0.0};
 		if (position > 0.009) {
-			auto const slack{(car.brakes.cylinders.slackAdjusterForce / car.brakes.cylinders.leverRatio[0] + car.brakes.cylinders.springForce) / (car.brakes.pressureToForce * car.brakes.maxCylinderPressure[0])};
+			auto const slack{(car.brakes.config.cylinders.slackAdjusterForce / car.brakes.config.cylinders.leverRatio[0] + car.brakes.config.cylinders.springForce) / (car.brakes.config.pressureToForce * car.brakes.config.maxCylinderPressure[0])};
 			position = slack + (1 - slack) * position;
 		}
 		else {

@@ -22,8 +22,8 @@ void freight_train(test::consist &Train, int const Wagons) {
 	for (int i = 0; i < Wagons; ++i) {
 		auto &wagon{Train.add(definition::fiz("3wl_v2/3wl"))};
 		wagon->BrakeDelaySwitch(bdelay_G);
-		REQUIRE(wagon->brakes.distributorType == TBrakeValve::ESt3);
-		REQUIRE(wagon->brakes.pipeSection == doctest::Approx(0.792)); // the pipe of a freight wagon
+		REQUIRE(wagon->brakes.config.distributorType == TBrakeValve::ESt3);
+		REQUIRE(wagon->brakes.config.pipeSection == doctest::Approx(0.792)); // the pipe of a freight wagon
 	}
 	Train[0].hold_brake_pipe(5.0); // the locomotive's driver's valve in the running position
 }
@@ -33,7 +33,7 @@ void passenger_train(test::consist &Train, int const Cars) {
 	Train.add(definition::fiz("st44_v2/m62-1151"));
 	for (int i = 0; i < Cars; ++i) {
 		auto &car{Train.add(definition::fiz("11xa_v2/93a"))};
-		REQUIRE(car->brakes.pipeSection == doctest::Approx(0.507)); // the pipe of a passenger car
+		REQUIRE(car->brakes.config.pipeSection == doctest::Approx(0.507)); // the pipe of a passenger car
 	}
 	Train[0].hold_brake_pipe(5.0);
 }

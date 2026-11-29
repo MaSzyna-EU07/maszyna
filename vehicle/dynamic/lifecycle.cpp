@@ -277,7 +277,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         // NOTE: with more than one driver in the consist this is likely to go awery, since all but one will be sent to sleep
         // TBD, TODO: have the virtual helper release independent brakes during consist check?
         if( DriverType != "" ) {
-            if( physics->brakes.localKind != TLocalBrake::ManualBrake ) {
+            if( physics->brakes.config.localKind != TLocalBrake::ManualBrake ) {
                 if( fVel < 1.0 ) {
                     physics->IncLocalBrakeLevel( LocalBrakePosNo );
 					if ( physics->EIMCtrlEmergency ) {
@@ -369,28 +369,28 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                     physics->brakes.distributor->ForceEmptiness();
                     physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
                 }
-                if (physics->brakes.cylinders.leverRatio[2] * physics->brakes.cylinders.leverRatio[1] >
+                if (physics->brakes.config.cylinders.leverRatio[2] * physics->brakes.config.cylinders.leverRatio[1] >
                     0.01) // jesli jest nastawiacz mechaniczny PL
                 {
                     float rnd = Random(100);
                     if (rnd < 20) // losowanie 20/100         usrednienie
                     {
-                        physics->brakes.cylinders.leverRatio[2] = physics->brakes.cylinders.leverRatio[1] =
-                            (physics->brakes.cylinders.leverRatio[2] + physics->brakes.cylinders.leverRatio[1]) /
+                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1] =
+                            (physics->brakes.config.cylinders.leverRatio[2] + physics->brakes.config.cylinders.leverRatio[1]) /
                             2;
                     }
                     else if (rnd < 70) // losowanie 70/100-20/100    oslabienie
                     {
-                        physics->brakes.cylinders.leverRatio[1] = physics->brakes.cylinders.leverRatio[1] * 0.50;
-                        physics->brakes.cylinders.leverRatio[2] = physics->brakes.cylinders.leverRatio[2] * 0.75;
+                        physics->brakes.config.cylinders.leverRatio[1] = physics->brakes.config.cylinders.leverRatio[1] * 0.50;
+                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[2] * 0.75;
                     }
                     else if (rnd < 80) // losowanie 80/100-70/100    tylko prozny
                     {
-                        physics->brakes.cylinders.leverRatio[2] = physics->brakes.cylinders.leverRatio[1];
+                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1];
                     }
                     else // tylko ladowny
                     {
-                        physics->brakes.cylinders.leverRatio[1] = physics->brakes.cylinders.leverRatio[2];
+                        physics->brakes.config.cylinders.leverRatio[1] = physics->brakes.config.cylinders.leverRatio[2];
                     }
                 }
             }

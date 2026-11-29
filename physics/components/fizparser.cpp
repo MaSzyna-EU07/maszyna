@@ -231,18 +231,18 @@ bool physics::Vehicle::readBPT(std::string const &line)
 	std::string braketype;
 	int idx = 0;
 	parser >> idx;
-	parser >> brakes.pressureTable[idx].PipePressureVal >> brakes.pressureTable[idx].BrakePressureVal >> brakes.pressureTable[idx].FlowSpeedVal >> braketype;
+	parser >> brakes.config.pressureTable[idx].PipePressureVal >> brakes.config.pressureTable[idx].BrakePressureVal >> brakes.config.pressureTable[idx].FlowSpeedVal >> braketype;
 	if (braketype == "Pneumatic")
 	{
-		brakes.pressureTable[idx].BrakeType = TBrakeSystem::Pneumatic;
+		brakes.config.pressureTable[idx].BrakeType = TBrakeSystem::Pneumatic;
 	}
 	else if (braketype == "ElectroPneumatic")
 	{
-		brakes.pressureTable[idx].BrakeType = TBrakeSystem::ElectroPneumatic;
+		brakes.config.pressureTable[idx].BrakeType = TBrakeSystem::ElectroPneumatic;
 	}
 	else
 	{
-		brakes.pressureTable[idx].BrakeType = TBrakeSystem::Individual;
+		brakes.config.pressureTable[idx].BrakeType = TBrakeSystem::Individual;
 	}
 
 	return true;
@@ -587,12 +587,12 @@ void physics::Vehicle::BrakeValveDecode(std::string const &Valve)
 	                                              {"CV1", CV1},
 	                                              {"CV1_R", CV1_R}};
 	auto lookup = valvetypes.find(Valve);
-	brakes.distributorType = lookup != valvetypes.end() ? lookup->second : Other;
+	brakes.config.distributorType = lookup != valvetypes.end() ? lookup->second : Other;
 
-	if (brakes.distributorType == Other && contains(Valve, "ESt"))
+	if (brakes.config.distributorType == Other && contains(Valve, "ESt"))
 	{
 
-		brakes.distributorType = ESt3;
+		brakes.config.distributorType = ESt3;
 	}
 }
 
@@ -602,33 +602,33 @@ void physics::Vehicle::BrakeValveDecode(std::string const &Valve)
 void physics::Vehicle::BrakeSubsystemDecode()
 {
 	using enum TBrakeSubSystem;
-	brakes.subsystem = ss_None;
-	switch (brakes.distributorType)
+	brakes.config.subsystem = ss_None;
+	switch (brakes.config.distributorType)
 	{
 	using enum TBrakeValve;
 	case W:
 	case W_Lu_L:
 	case W_Lu_VI:
 	case W_Lu_XR:
-		brakes.subsystem = ss_W;
+		brakes.config.subsystem = ss_W;
 		break;
 	case ESt3:
 	case ESt3AL2:
 	case ESt4:
 	case EP2:
 	case EP1:
-		brakes.subsystem = ss_ESt;
+		brakes.config.subsystem = ss_ESt;
 		break;
 	case KE:
-		brakes.subsystem = ss_KE;
+		brakes.config.subsystem = ss_KE;
 		break;
 	case CV1:
 	case CV1_L_TR:
-		brakes.subsystem = ss_Dako;
+		brakes.config.subsystem = ss_Dako;
 		break;
 	case LSt:
 	case EStED:
-		brakes.subsystem = ss_LSt;
+		brakes.config.subsystem = ss_LSt;
 		break;
 	default:
 		break;

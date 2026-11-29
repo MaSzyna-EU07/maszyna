@@ -54,7 +54,7 @@ bool physics::Vehicle::ChangeCab(int direction)
 	if (std::abs(CabOccupied + direction) < 2)
 	{
 		CabOccupied = CabOccupied + direction;
-		if (brakes.handlePositions > 0 && (brakes.kind == TBrakeSystem::Pneumatic || brakes.kind == TBrakeSystem::ElectroPneumatic))
+		if (brakes.config.handlePositions > 0 && (brakes.config.kind == TBrakeSystem::Pneumatic || brakes.config.kind == TBrakeSystem::ElectroPneumatic))
 		{
 			BrakeLevelSet(brakes.driverValve->GetPos(bh_NP));
 			brakes.pipeLimiterPressure = brakePipe.Pressure();

@@ -1199,7 +1199,7 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 	// ustalanie współczynnika blendingu do luzowania hamulca PN
 	if (inductionMotor.state.maxForce * Sign(V) * DirAbsolute < -1)
 	{
-		PosRatio = -Sign(V) * DirAbsolute * inductionMotor.state.force / (inductionMotor.braking.maxForce * std::max(edBCP, std::max(0.01, brakes.distributor->GetEDBCP())) / brakes.maxCylinderPressure[0]);
+		PosRatio = -Sign(V) * DirAbsolute * inductionMotor.state.force / (inductionMotor.braking.maxForce * std::max(edBCP, std::max(0.01, brakes.distributor->GetEDBCP())) / brakes.config.maxCylinderPressure[0]);
 		PosRatio = std::clamp(PosRatio, 0.0, 1.0);
 	}
 	else
@@ -1225,13 +1225,13 @@ double physics::Vehicle::InductionMotorBrakeRatio(double const ActiveInverters, 
 			// w trybie split LocalBrake nie zaleca ED; uzywany jest DynamicBrakeCtrl
 			// oraz zwykle zapotrzebowanie z hamulca zespolonego (edBCP)
 			double const edLeverDemand = DynamicBrakeRatio();
-			PosRatio = -std::max(std::max(edLeverDemand, std::min(edBCP / brakes.maxCylinderPressure[0], 1.0)), AnPos) * vhRamp;
-			inductionMotor.state.forceDemand = -std::min(1.0, std::max(edLeverDemand, edBCP / brakes.maxCylinderPressure[0]));
+			PosRatio = -std::max(std::max(edLeverDemand, std::min(edBCP / brakes.config.maxCylinderPressure[0], 1.0)), AnPos) * vhRamp;
+			inductionMotor.state.forceDemand = -std::min(1.0, std::max(edLeverDemand, edBCP / brakes.config.maxCylinderPressure[0]));
 		}
 		else
 		{
-			PosRatio = -std::max(std::min(edBCP * 1.0 / brakes.maxCylinderPressure[0], 1.0), AnPos) * vhRamp;
-			inductionMotor.state.forceDemand = -std::min(1.0, std::max(LocalBrakeRatio(), edBCP / brakes.maxCylinderPressure[0]));
+			PosRatio = -std::max(std::min(edBCP * 1.0 / brakes.config.maxCylinderPressure[0], 1.0), AnPos) * vhRamp;
+			inductionMotor.state.forceDemand = -std::min(1.0, std::max(LocalBrakeRatio(), edBCP / brakes.config.maxCylinderPressure[0]));
 		}
 	}
 	return PosRatio;

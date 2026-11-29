@@ -9,13 +9,13 @@ using test::vehicle;
 
 TEST_CASE("cntrl: the brake delays of the settings come from BDelay1 to BDelay4") {
 	vehicle wagon{definition::load("wagon").set("Cntrl", "BDelay1", 10.0).set("Cntrl", "BDelay2", 20.0).set("Cntrl", "BDelay3", 30.0).set("Cntrl", "BDelay4", 40.0)};
-	CHECK(wagon->brakes.delays[0] == doctest::Approx(10.0));
+	CHECK(wagon->brakes.config.delays[0] == doctest::Approx(10.0));
 	// the vehicle varies the others a little, by 0.83 to 0.9 (CheckLocomotiveParameters())
 	for (auto setting{1}; setting < 4; ++setting) {
 		CAPTURE(setting);
 		auto const given{10.0 * (setting + 1)};
-		CHECK(wagon->brakes.delays[setting] >= 0.83 * given);
-		CHECK(wagon->brakes.delays[setting] <= 0.9 * given);
+		CHECK(wagon->brakes.config.delays[setting] >= 0.83 * given);
+		CHECK(wagon->brakes.config.delays[setting] <= 0.9 * given);
 	}
 }
 

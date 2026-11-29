@@ -79,7 +79,7 @@ TEST_CASE("brake cycle: every brake delay setting of the real vehicles") {
 		test::reseed_random();
 		vehicle probe{definition::fiz(path)};
 		for (auto const delay : {bdelay_G, bdelay_P, bdelay_R, bdelay_R + bdelay_M, bdelay_G + bdelay_M}) {
-			if ((probe->brakes.availableDelays & delay) != delay || delay == probe->brakes.delaySetting) {
+			if ((probe->brakes.config.availableDelays & delay) != delay || delay == probe->brakes.delaySetting) {
 				continue;
 			}
 			CAPTURE(delay);

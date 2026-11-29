@@ -99,7 +99,7 @@ TEST_CASE("driving aid: the Elf leaves out the local brake it has no control of,
 	vehicle elf{definition::fiz("elf_v1/21we-a"), 60.0 /* km/h */, "elf", 1};
 	REQUIRE(elf->EIMCtrlType == 2);
 	// the definition has a local brake (LocalBrake=PneumaticBrake, LocBrakeHandle=FD1), the cab no control of it
-	REQUIRE(elf->brakes.localKind == TLocalBrake::PneumaticBrake);
+	REQUIRE(elf->brakes.config.localKind == TLocalBrake::PneumaticBrake);
 
 	auto const idle{read(elf, elf_cab)};
 	CHECK_FALSE(idle.show_local_brake);

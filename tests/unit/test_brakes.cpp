@@ -108,7 +108,7 @@ TEST_CASE("brakes: a dead EN57 hauled with the brake hose alone charges from the
 	// a unit standing dead: no air anywhere, nothing in its main reservoir pipe
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		auto &car{train[i].physics()};
-		REQUIRE(car.brakes.distributorType == TBrakeValve::EP2);
+		REQUIRE(car.brakes.config.distributorType == TBrakeValve::EP2);
 		car.brakes.distributor->ForceEmptiness();
 		car.brakePipe.reservoir->CreatePress(0.0);
 		car.brakePipe.reservoir->Act();

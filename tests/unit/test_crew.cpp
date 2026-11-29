@@ -300,7 +300,7 @@ TEST_CASE("crew: the power an integrated handle asked for goes when the driver l
 TEST_CASE("crew: a road vehicle left by its driver gets the brake the driver stops it with") {
 	test::reseed_random();
 	vehicle bus{definition::fiz("road/man/nl293"), 40.0, "bus", 1};
-	REQUIRE(bus->brakes.kind == TBrakeSystem::Individual);
+	REQUIRE(bus->brakes.config.kind == TBrakeSystem::Individual);
 	REQUIRE(bus->brakes.independentPosition == 0.0);
 	bus->CabActivisation();
 

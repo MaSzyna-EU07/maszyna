@@ -130,7 +130,7 @@ TController::~TController()
 
 TBrakeSystem TController::consist_brake_system() const {
 
-    if( occupied->brakes.kind != TBrakeSystem::ElectroPneumatic ) { return occupied->brakes.kind; }
+    if( occupied->brakes.config.kind != TBrakeSystem::ElectroPneumatic ) { return occupied->brakes.config.kind; }
 
     auto isepcapable = true;
     if( pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] ) {

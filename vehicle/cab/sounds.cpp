@@ -102,7 +102,7 @@ void TTrain::update_sounds(double const Deltatime)
 
 	// McZapkie-280302 - syczenie
 	// TODO: softer volume reduction than plain abrupt stop, perhaps as reusable wrapper?
-	if (occupied->brakes.driverValveType == TBrakeHandle::FV4a || occupied->brakes.driverValveType == TBrakeHandle::FVel6)
+	if (occupied->brakes.config.driverValveType == TBrakeHandle::FV4a || occupied->brakes.config.driverValveType == TBrakeHandle::FVel6)
 	{
 		// upuszczanie z PG
 		if (rsHiss)
@@ -219,7 +219,7 @@ void TTrain::update_sounds(double const Deltatime)
 		{
 
 			auto const brakeforceratio{
-			    std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->brakes.blocksPerAxle))), 0.0, 1.0)};
+			    std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->brakes.config.blocksPerAxle))), 0.0, 1.0)};
 			// HACK: in external view mute the sound rather than stop it, in case there's an opening bookend it'd (re)play on sound restart after returning inside
 			volume = FreeFlyModeFlag ? 0.0 : rsBrake->m_amplitudeoffset + std::sqrt(brakeforceratio * std::lerp(0.4, 1.0, occupied->Vel / (1 + occupied->Vmax))) * rsBrake->m_amplitudefactor;
 			rsBrake->pitch(static_cast<float>(rsBrake->m_frequencyoffset + occupied->Vel * rsBrake->m_frequencyfactor));
@@ -457,7 +457,7 @@ void TTrain::update_sounds_runningnoise(sound_source &Sound)
 	if (std::abs(occupied->nrot) > 0.01)
 	{
 		// hamulce wzmagaja halas
-		auto const brakeforceratio{(std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->brakes.blocksPerAxle))), 0.0, 1.0))};
+		auto const brakeforceratio{(std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles * std::max(1, occupied->brakes.config.blocksPerAxle))), 0.0, 1.0))};
 
 		volume *= 1 + 0.125 * brakeforceratio;
 	}

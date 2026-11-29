@@ -254,7 +254,7 @@ bool is_cut_out(physics::Vehicle const &Vehicle) {
 
 vehicle describe(physics::Vehicle const &Vehicle, bool const Driven) {
 	vehicle described;
-	described.delays = Vehicle.brakes.availableDelays;
+	described.delays = Vehicle.brakes.config.availableDelays;
 	// a locomotive has Power > 1, though it may be a dead one at the end of the train
 	described.powered = Vehicle.Power >= 1.0;
 	described.length = Vehicle.Dim.L;

@@ -176,7 +176,7 @@ bool TController::PrepareEngine()
             }
             control_field_shunting();
             // sync virtual brake state with the 'real' one
-            if( occupied->brakes.driverValveType != TBrakeHandle::NoHandle ) {
+            if( occupied->brakes.config.driverValveType != TBrakeHandle::NoHandle ) {
                 std::unordered_map<int, int> const brakepositions{
                     { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_RP ) ), gbh_RP },
                     { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_NP ) ), gbh_NP },
@@ -193,7 +193,7 @@ bool TController::PrepareEngine()
             }
             else if( ( occupied->brakes.handlePositionSmooth != occupied->brakes.driverValve->GetPos( bh_RP ) )
                   && ( ( false == occupied->brakes.driverValve->Time )
-                    || ( occupied->brakes.driverValve->GetCP() < occupied->brakes.pipeHighPressure - 0.05 ) ) ) {
+                    || ( occupied->brakes.driverValve->GetCP() < occupied->brakes.config.pipeHighPressure - 0.05 ) ) ) {
                 cue_action( driver_hint::trainbrakerelease );
             }
             // sync spring brake state across consist
@@ -325,8 +325,8 @@ bool TController::ReleaseEngine() {
         // activate parking brake
         // TBD: do it earlier?
         cue_action( driver_hint::springbrakeon );
-        if( occupied->brakes.localKind == TLocalBrake::ManualBrake
-         || occupied->brakes.hasHandBrake == true ) {
+        if( occupied->brakes.config.localKind == TLocalBrake::ManualBrake
+         || occupied->brakes.config.hasHandBrake == true ) {
             cue_action( driver_hint::manualbrakon );
         }
         // switch off remaining power
