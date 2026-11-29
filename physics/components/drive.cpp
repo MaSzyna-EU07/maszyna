@@ -321,7 +321,7 @@ public:
 		switch (ammeter)
 		{ // do asynchronicznych
 		case 1:
-			return vehicle.WindingRes() * vehicle.Mm / vehicle.Vadd;
+			return vehicle.WindingRes() * vehicle.Mm() / vehicle.Vadd;
 		case 2:
 			return vehicle.inductionMotor.forceShare * vehicle.WindingRes();
 		default:
@@ -352,8 +352,8 @@ class DieselMechanicalDrive final : public TractionDrive
 public:
 	double UpdateEnginePower(physics::Vehicle &vehicle) const override
 	{
-		vehicle.diesel.power = vehicle.Mm * vehicle.enrot * (2.0 * M_PI / 1000.0);
-		vehicle.EnginePower = (vehicle.diesel.standingMoment + vehicle.Mm) * vehicle.enrot * (2.0 * M_PI / 1000.0);
+		vehicle.diesel.power = vehicle.Mm() * vehicle.enrot * (2.0 * M_PI / 1000.0);
+		vehicle.EnginePower = (vehicle.diesel.standingMoment + vehicle.Mm()) * vehicle.enrot * (2.0 * M_PI / 1000.0);
 		if (vehicle.MainCtrlPowerPos() > 1)
 		{
 			// dodatkowe opory z powodu sprezarki}

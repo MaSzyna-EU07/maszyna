@@ -224,13 +224,13 @@ TEST_CASE("crew: what the AI held is let go when the driver leaves") {
 	cab->SetWarningSignal(1);
 	cab->signal_departure(true);
 	cab->Sandbox(true);
-	REQUIRE(cab->DepartureSignal);
+	REQUIRE(cab->DepartureSignal());
 	REQUIRE(cab->SandDose());
 
 	crew::secure(cab.physics(), cab.physics());
 
 	CHECK(cab->WarningSignal() == 0);
-	CHECK_FALSE(cab->DepartureSignal);
+	CHECK_FALSE(cab->DepartureSignal());
 	CHECK_FALSE(cab->SandDose());
 }
 

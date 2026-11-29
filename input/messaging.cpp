@@ -306,7 +306,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
                 + ( false == Vehicle->physics->Doors.instances[VehicleSide::right].is_closed ) * 32
 #endif
                 + Vehicle->physics->FuseFlag * 64
-                + Vehicle->physics->DepartureSignal * 128;
+                + Vehicle->physics->DepartureSignal() * 128;
     // WriteLog("Zapisalem stare");
     // WriteLog("Mam patykow "+IntToStr(t->DynamicObject->iAnimType[ANIM_PANTS]));
     for (int p = 0; p < 4; p++)

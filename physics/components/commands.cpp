@@ -660,7 +660,7 @@ bool physics::Vehicle::RunDoorsCommand(VehicleCommand const Command, double CVal
 	}
 	else if (Command == VehicleCommand::departureSignal)
 	{
-		DepartureSignal = CValue1 == 1 ? true : false;
+		departureSignalOn = CValue1 == 1 ? true : false;
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
 	else

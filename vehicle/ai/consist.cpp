@@ -731,7 +731,7 @@ TController::determine_consist_state() {
                     isbraking || bp > 0.4 : // ensure the brakes are sufficiently released when starting to move
                     // once in motion a brake down to 0.4 bar counts as released (UIC), even if its distributor
                     // is still in the lap position while the brake pipe recharges
-                    ( isbraking && bp > 0.4 ) || vehicle->Fb > 10000.0 ) { // 10 kN
+                    ( isbraking && bp > 0.4 ) || vehicle->Fb() > 10000.0 ) { // 10 kN
                 released = false;
                 // ready all the same with the power going on against the brake on purpose: at a standstill, and once
                 // the power holds the train, while the brake releases; otherwise in motion a braking force left

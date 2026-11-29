@@ -60,7 +60,7 @@ std::vector<test::channel> state() {
 	    {"DoorLock", [](auto const &M) { return flag(M.Doors.lock_enabled); }},
 	    {"DoorStep", [](auto const &M) { return flag(M.Doors.step_enabled); }},
 	    {"DoorRemoteOnly", [](auto const &M) { return flag(M.Doors.remote_only); }},
-	    {"DepartureSignal", [](auto const &M) { return flag(M.DepartureSignal); }},
+	    {"DepartureSignal", [](auto const &M) { return flag(M.DepartureSignal()); }},
 	    {"PantsValve", [](auto const &M) { return flag(M.pantographAir.valve.is_enabled) + 2 * flag(M.pantographAir.valve.is_disabled); }},
 	    {"MaxCurrentHigh", [](auto const &M) { return flag(M.MotorOverloadRelayHighThreshold()); }},
 	    {"Imin", [](auto const &M) { return M.Imin(); }},

@@ -21,7 +21,7 @@ void release_ai_controls(physics::Vehicle &Occupied, physics::Vehicle &Controlli
 	if (Controlling.SandDose() && false == (Controlling.SandDoseManual || Controlling.SandDoseAuto)) {
 		Controlling.Sandbox(false);
 	}
-	if (Occupied.DepartureSignal) {
+	if (Occupied.DepartureSignal()) {
 		Occupied.signal_departure(false);
 	}
 	if (Occupied.brakes.distributor->Releaser()) {

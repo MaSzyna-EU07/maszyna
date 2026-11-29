@@ -338,13 +338,13 @@ bool physics::Vehicle::LockDoors(bool const State, range_t const Notify)
 bool physics::Vehicle::signal_departure(bool const State, range_t const Notify)
 {
 
-	if (DepartureSignal == State)
+	if (departureSignalOn == State)
 	{
 		// TBD: should the command be passed to other vehicles regardless of whether it affected the primary target?
 		return false;
 	}
 
-	DepartureSignal = State;
+	departureSignalOn = State;
 	if (Notify != range_t::local)
 	{
 		// wysłanie wyłączenia do pozostałych?

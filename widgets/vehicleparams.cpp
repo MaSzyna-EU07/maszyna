@@ -226,7 +226,7 @@ void ui::vehicleparams_panel::render_contents()
 	                       vehicle.ctOwner ? vehicle.ctOwner->Controlling()->CabActive :
 	                                         1) +
 	                  0.001f,
-	              physics.Fb * 0.001f, physics.Adhesive(physics.RunningTrack.friction), (physics.SlippingWheels() ? " (!)" : ""),
+	              physics.Fb() * 0.001f, physics.Adhesive(physics.RunningTrack.friction), (physics.SlippingWheels() ? " (!)" : ""),
 	              // acceleration
 	              physics.AccSVBased(), physics.AccN() + 0.001f, std::string(std::abs(physics.RunningShape.R) > 10000.0 ? "~0" : to_string(physics.RunningShape.R, 0)).c_str(),
 	              // velocity

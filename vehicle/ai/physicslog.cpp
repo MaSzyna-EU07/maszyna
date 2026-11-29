@@ -71,7 +71,7 @@ std::string TController::physicslog_line() const {
         << occupied->Couplers[1].CForce << " "
         << occupied->Ft() << " "
         << occupied->Ff << " "
-        << occupied->Fb << " "
+        << occupied->Fb() << " "
         << occupied->brakes.cylinderPressure << " "
         << occupied->brakePipe.Pressure() << " "
         << mvControlling->Im << " "

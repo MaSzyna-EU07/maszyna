@@ -62,11 +62,11 @@ TEST_CASE("handover: sanding the player or the automatic system asked for goes o
 TEST_CASE("handover: the departure signal the AI was giving stops") {
 	auto cab{cab_vehicle()};
 	cab->signal_departure(true);
-	REQUIRE(cab->DepartureSignal);
+	REQUIRE(cab->DepartureSignal());
 
 	handover::release_ai_controls(cab.physics(), cab.physics());
 
-	CHECK_FALSE(cab->DepartureSignal);
+	CHECK_FALSE(cab->DepartureSignal());
 }
 
 TEST_CASE("handover: the brake releaser the AI was holding lets go") {
@@ -86,7 +86,7 @@ TEST_CASE("handover: nothing the AI didn't latch changes") {
 
 	CHECK(cab->WarningSignal() == 0);
 	CHECK_FALSE(cab->SandDose());
-	CHECK_FALSE(cab->DepartureSignal);
+	CHECK_FALSE(cab->DepartureSignal());
 	CHECK_FALSE(cab->brakes.distributor->Releaser());
 }
 

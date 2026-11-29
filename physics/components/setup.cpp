@@ -230,7 +230,7 @@ void physics::Vehicle::CreateBrakeValve()
 		if (brakes.config.maxPressureMass < 2) // jesli przystawka wazaca
 			brakes.distributor->SetLP(0, brakes.config.maxCylinderPressure[3], 0);
 		else
-			brakes.distributor->SetLP(Mass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
+			brakes.distributor->SetLP(emptyMass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
 		break;
 	}
 	case TBrakeValve::KE:
@@ -241,7 +241,7 @@ void physics::Vehicle::CreateBrakeValve()
 		if (brakes.config.maxPressureMass < 2) // jesli przystawka wazaca
 			brakes.distributor->SetLP(0, brakes.config.maxCylinderPressure[3], 0);
 		else
-			brakes.distributor->SetLP(Mass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
+			brakes.distributor->SetLP(emptyMass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
 		break;
 	}
 	case TBrakeValve::NESt3:
@@ -255,7 +255,7 @@ void physics::Vehicle::CreateBrakeValve()
 		if (brakes.config.maxPressureMass < 2) // jesli przystawka wazaca
 			brakes.distributor->SetLP(0, brakes.config.maxCylinderPressure[3], 0);
 		else
-			brakes.distributor->SetLP(Mass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
+			brakes.distributor->SetLP(emptyMass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
 		break;
 	}
 	case TBrakeValve::LSt:
@@ -277,7 +277,7 @@ void physics::Vehicle::CreateBrakeValve()
 		}
 		else
 		{
-			brakes.distributor->SetLP(Mass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
+			brakes.distributor->SetLP(emptyMass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
 		}
 		break;
 	}
@@ -285,14 +285,14 @@ void physics::Vehicle::CreateBrakeValve()
 	{
 		WriteLog("XBT EP2");
 		brakes.distributor = std::make_shared<TEStEP2>(brakes.config.maxCylinderPressure[3], brakes.config.cylinders.radius, brakes.config.cylinders.stroke, brakes.config.valveVolume, brakes.config.cylinders.count, brakes.config.availableDelays, brakes.config.method, nAxles, brakes.config.blocksPerAxle);
-		brakes.distributor->SetLP(Mass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
+		brakes.distributor->SetLP(emptyMass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
 		break;
 	}
 	case TBrakeValve::EP1:
 	{
 		WriteLog("XBT EP1");
 		brakes.distributor = std::make_shared<TEStEP1>(brakes.config.maxCylinderPressure[3], brakes.config.cylinders.radius, brakes.config.cylinders.stroke, brakes.config.valveVolume, brakes.config.cylinders.count, brakes.config.availableDelays, brakes.config.method, nAxles, brakes.config.blocksPerAxle);
-		brakes.distributor->SetLP(Mass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
+		brakes.distributor->SetLP(emptyMass, brakes.config.maxPressureMass, brakes.config.maxCylinderPressure[1]);
 		brakes.distributor->SetRM(brakes.config.rapidRatio);
 		break;
 	}

@@ -690,7 +690,7 @@ TEST_CASE("collisions: a repaired vehicle has its ends rebuilt and is back on th
 		auto &physics{vehicle->physics()};
 		physics.repair_damage();
 		CHECK(physics.DamageFlag.Empty());
-		CHECK(physics.Derailed == derailment::outcome::none);
+		CHECK(physics.Derailed() == derailment::outcome::none);
 		CHECK(physics.CollisionDerail() == NONE);
 		CHECK(physics.pushed_off_monitor.distance() == 0.0);
 		CHECK(physics.pushed_off_monitor.time() == 0.0);
@@ -724,10 +724,10 @@ TEST_CASE("collisions: SetDamage taking the derailment off clears the collision'
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
 	wagon->derail_in_collision(COLLISION_PUSHED_OFF, "test");
 	REQUIRE(wagon->CollisionDerail() == COLLISION_PUSHED_OFF);
-	REQUIRE(wagon->Derailed == derailment::outcome::off_rails);
+	REQUIRE(wagon->Derailed() == derailment::outcome::off_rails);
 	wagon->RunCommand(VehicleCommand::setDamage, DamageSet{VehicleDamage::derailed}.Bits(), -1);
 	CHECK(wagon->CollisionDerail() == NONE);
-	CHECK(wagon->Derailed == derailment::outcome::none);
+	CHECK(wagon->Derailed() == derailment::outcome::none);
 	CHECK_FALSE(wagon->DamageFlag.HasAll(VehicleDamage::derailed));
 }
 

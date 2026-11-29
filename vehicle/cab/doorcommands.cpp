@@ -113,7 +113,7 @@ void TTrain::OnCommand_doortoggleleft(TTrain *Train, command_data const &Command
 		if (true == (Train->ggDoorLeftButton.GetDesiredValue() > 0.5 || Train->ggDoorLeftOnButton.GetDesiredValue() > 0.5))
 		{
 			// open
-			if (Train->occupied->Doors.has_autowarning && Train->occupied->DepartureSignal)
+			if (Train->occupied->Doors.has_autowarning && Train->occupied->DepartureSignal())
 			{
 				// complete closing the doors
 				if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorLeftOffButton.SubModel == nullptr)
@@ -402,7 +402,7 @@ void TTrain::OnCommand_doortoggleright(TTrain *Train, command_data const &Comman
 		if (true == (Train->ggDoorRightButton.GetDesiredValue() > 0.5 || Train->ggDoorRightOnButton.GetDesiredValue() > 0.5))
 		{
 			// open
-			if (Train->occupied->Doors.has_autowarning && Train->occupied->DepartureSignal)
+			if (Train->occupied->Doors.has_autowarning && Train->occupied->DepartureSignal())
 			{
 				// complete closing the doors
 				if (Train->ggDoorAllOffButton.SubModel != nullptr && Train->ggDoorRightOffButton.SubModel == nullptr)

@@ -130,7 +130,7 @@ TEST_CASE("genset: a vehicle without the keys has none and stays on the catenary
 	CHECK(cab.Genset.power == 0.0);
 	CHECK_FALSE(cab.Genset.fitted());
 	CHECK_FALSE(cab.TractionModeSwitch(traction_mode::genset));
-	CHECK(cab.TractionMode == traction_mode::catenary);
+	CHECK(cab.TractionMode() == traction_mode::catenary);
 	CHECK_FALSE(cab.GensetSelected());
 	REQUIRE(test::start_up(test::driving(dragon6), wire));
 	CHECK(cab.pantographCircuit.SupplyVoltage() > 2900.0);
@@ -142,7 +142,7 @@ TEST_CASE("genset: a vehicle without the keys has none and stays on the catenary
 	run(dragon6, 20.0, wire);
 	CHECK_FALSE(cab.Genset.is_active);
 	CHECK(cab.Genset.voltage == 0.0);
-	CHECK(cab.TractionMode == traction_mode::catenary);
+	CHECK(cab.TractionMode() == traction_mode::catenary);
 }
 
 TEST_CASE("genset: the keys reach the vehicle") {
@@ -157,7 +157,7 @@ TEST_CASE("genset: the keys reach the vehicle") {
 	CHECK(genset.spinup_time == 3.0);
 	CHECK(genset.traction_share == 0.85);
 	CHECK(genset.start_type == start_t::manual);
-	CHECK(dragon6->TractionMode == traction_mode::catenary);
+	CHECK(dragon6->TractionMode() == traction_mode::catenary);
 	// the pantographs stay what they were
 	CHECK(dragon6->EnginePowerSource.SourceType == TPowerSource::CurrentCollector);
 	CHECK(dragon6->EnginePowerSource.CollectorParameters.MinV == 2000.0);
@@ -185,7 +185,7 @@ TEST_CASE("genset: the keys are ignored on other than induction motor vehicles")
 		vehicle other{definition::fiz(path).set("Power", "GensetPower", 520)};
 		CHECK_FALSE(other->Genset.fitted());
 		CHECK_FALSE(other->TractionModeSwitch(traction_mode::genset));
-		CHECK(other->TractionMode == traction_mode::catenary);
+		CHECK(other->TractionMode() == traction_mode::catenary);
 	}
 }
 
@@ -195,7 +195,7 @@ TEST_CASE("genset: the selector moves only with the line breaker open") {
 	REQUIRE(test::start_up(test::driving(dragon6), wire));
 	REQUIRE(cab.lineBreaker.IsClosed());
 	CHECK_FALSE(cab.TractionModeSwitch(traction_mode::genset));
-	CHECK(cab.TractionMode == traction_mode::catenary);
+	CHECK(cab.TractionMode() == traction_mode::catenary);
 	run(dragon6, 2.0, wire);
 	CHECK(cab.lineBreaker.IsClosed());
 	cab.MainSwitch(false);
@@ -203,7 +203,7 @@ TEST_CASE("genset: the selector moves only with the line breaker open") {
 	CHECK(cab.TractionModeSwitch(traction_mode::genset));
 	CHECK(cab.GensetSelected());
 	CHECK(cab.TractionModeSwitch(traction_mode::catenary));
-	CHECK(cab.TractionMode == traction_mode::catenary);
+	CHECK(cab.TractionMode() == traction_mode::catenary);
 }
 
 TEST_CASE("genset: started, it closes the line breaker without a catenary") {
@@ -245,7 +245,7 @@ TEST_CASE("genset: on the catenary position the genset feeds nothing") {
 	cab.GensetSwitch(true);
 	run(dragon6, 20.0);
 	REQUIRE(cab.Genset.is_active);
-	CHECK(cab.TractionMode == traction_mode::catenary);
+	CHECK(cab.TractionMode() == traction_mode::catenary);
 	CHECK_FALSE(cab.MainSwitchCheck());
 	close_line_breaker(cab);
 	CHECK_FALSE(cab.lineBreaker.IsClosed());

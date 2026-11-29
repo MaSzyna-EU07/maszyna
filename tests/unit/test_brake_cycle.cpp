@@ -185,7 +185,7 @@ TEST_CASE("brake cycle: every material of the brake shoes and disks, braking a w
 		real.hold_brake_pipe(3.5);
 		real.run(20.0);
 		CHECK(real->Vel < speed - 10.0);
-		CHECK(real->Fb > 0.0);
+		CHECK(real->Fb() > 0.0);
 		trace.mark("emergency");
 		real.hold_brake_pipe(0.0);
 		real.run(60.0);

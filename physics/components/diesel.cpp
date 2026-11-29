@@ -413,9 +413,9 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp)
 		ft = ft * DirAbsolute; // DirActive * CabActive; //zwrot sily i jej wartosc
 	Fw = ft / nPoweredAxles; // sila na obwodzie kola
 	Mw = Fw * wheelDiameter / 2.0; // moment na osi kola
-	Mm = Mw / Transmision.Ratio; // moment silnika trakcyjnego
+	motorMoment = Mw / Transmision.Ratio; // moment silnika trakcyjnego
 
-	Im = dieselelectric_motor_current(Mm);
+	Im = dieselelectric_motor_current(motorMoment);
 
 	if (ShuntMode)
 	{
@@ -636,8 +636,8 @@ void physics::Vehicle::apply_dieselelectric_dynamic_brake(double const dt)
 	ft = travelSpeed > 0.0 ? -force : travelSpeed < 0.0 ? force : 0.0;
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
-	Mm = Mw / Transmision.Ratio;
-	Im = dieselelectric_motor_current(Mm);
+	motorMoment = Mw / Transmision.Ratio;
+	Im = dieselelectric_motor_current(motorMoment);
 	EngineVoltage = 0.0;
 	EnginePower = 0.0;
 }
@@ -1096,7 +1096,7 @@ double physics::Vehicle::dizel_Momentum(double Fill, double n, double dt)
 		{
 			Moment = (diesel.maxMoment - (diesel.maxMoment - diesel.maxRevolutionsMoment) * square((enrot - diesel.maxMomentRevolutions) / (diesel.maxMomentRevolutions - diesel.maxRevolutions))) * Fill - diesel.standingMoment;
 		}
-		Mm = Moment;
+		motorMoment = Moment;
 		diesel.fuelConsumptionActual = diesel.fuelConsumption * enrot * Fill;
 		diesel.fuelConsumedTotal += diesel.fuelConsumptionActual * dt / 3600.0;
 		if (retarder.present && retarder.placement == 2)

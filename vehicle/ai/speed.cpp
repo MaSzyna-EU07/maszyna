@@ -93,7 +93,7 @@ double TController::ESMVelocity(bool Main)
 		SCPN += 1;
 	if (mvControlling->RList[MCPN].ScndAct < 255 && mvControlling->ScndCtrlActualPos == 0)
 		SCPN = mvControlling->RList[MCPN].ScndAct;
-	double FrictionMax = mvControlling->Mass*9.81*mvControlling->Adhesive(mvControlling->RunningTrack.friction)*fFrictionCoeff;
+	double FrictionMax = mvControlling->Mass()*9.81*mvControlling->Adhesive(mvControlling->RunningTrack.friction)*fFrictionCoeff;
 	double IF = mvControlling->Imax;
 	double MS = 0;
 	double Fmax = 0;

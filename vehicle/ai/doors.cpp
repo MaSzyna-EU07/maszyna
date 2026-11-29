@@ -94,7 +94,7 @@ void TController::Doors( bool const Open, int const Side ) {
 
     	if (occupied->Doors.has_warning && !drivingFlags.departureWarned)
     	{
-    		if (!occupied->DepartureSignal)
+    		if (!occupied->DepartureSignal())
     		{
     			// Not warned yet, not warning yet - start the warning signal.
     			cue_action( driver_hint::departuresignalon ); // załącenie bzyczka

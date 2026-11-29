@@ -212,7 +212,7 @@ void TTrain::OnCommand_departureannounce(TTrain *Train, command_data const &Comm
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the sound can loop uninterrupted
-		if (false == Train->occupied->DepartureSignal)
+		if (false == Train->occupied->DepartureSignal())
 		{
 			// turn on
 			Train->occupied->signal_departure(true);

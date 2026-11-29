@@ -100,7 +100,7 @@ void physics::ConsistBrakeBlending::SumForces(Step &state, std::vector<Vehicle *
             vehicle->brakes.config.maxPressureMass
             + ( vehicle->brakes.config.maxPressureMass > 1.0 ?
                 0.0 :
-                vehicle->Mass )
+                vehicle->Mass() )
             + vehicle->Mred();
         auto const Nmax = ((vehicle->brakes.config.pressureToForce * vehicle->brakes.config.maxCylinderPressure[0] -
                        vehicle->brakes.config.cylinders.springForce) *

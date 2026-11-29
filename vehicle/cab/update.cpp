@@ -939,7 +939,7 @@ void TTrain::updateTrainLamps()
 		btLampkaBlokadaDrzwi.Turn(occupied->Doors.is_locked);
 	}
 	btLampkaDoorLockOff.Turn(false == occupied->Doors.lock_enabled);
-	btLampkaDepartureSignal.Turn(controlled->DepartureSignal);
+	btLampkaDepartureSignal.Turn(controlled->DepartureSignal());
 	btLampkaNapNastHam.Turn(controlled->DirActive != 0 && occupied->EpFuse()); // napiecie na nastawniku hamulcowym
 
 	// Wylaczanie lampek kierunku gdy jedziemy

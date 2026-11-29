@@ -643,7 +643,7 @@ class Vehicle
 	TPowerParameters LightPowerSource; /*zrodlo mocy dla oswietlenia*/
 	TPowerParameters AlterLightPowerSource; /*alternatywne mocy dla oswietlenia*/
 	double const &Vmax() const { return vmax; }
-	double Mass = 0.0;
+	double const &Mass() const { return emptyMass; }
 	double Power = 0.0; /*max. predkosc kontrukcyjna, masa wlasna, moc*/
 	double const &Mred() const { return mred; } /*Ra: zredukowane masy wirujące; potrzebne do obliczeń hamowania*/
 	double const &TotalMass() const { return totalMass; } /*wyliczane przez ComputeMass*/
@@ -957,7 +957,7 @@ class Vehicle
 	/*! rotacja kol [obr/s]*/
 	double EnginePower = 0.0; /*! chwilowa moc silnikow*/
 	double dL = 0.0;
-	double Fb = 0.0;
+	double const &Fb() const { return brakingForce; }
 	double Ff = 0.0; /*przesuniecie, sila hamowania i tarcia*/
 	double FTrain = 0.0;
 	double FStand = 0.0; /*! sila pociagowa i oporow ruchu*/
@@ -975,8 +975,8 @@ class Vehicle
 	genset_device Genset; // of a dual-mode vehicle, fitted() only with GensetPower
 	// the source the traction circuit takes its voltage from (the traction selector of a dual-mode vehicle)
 	enum class traction_mode { catenary, genset };
-	traction_mode TractionMode{traction_mode::catenary};
-	bool GensetSelected() const { return TractionMode == traction_mode::genset; }
+	traction_mode const &TractionMode() const { return tractionModeSetting; }
+	bool GensetSelected() const { return tractionModeSetting == traction_mode::genset; }
 	water_pump WaterPump;
 	water_heater WaterHeater;
 	bool const &WaterCircuitsLink() const { return waterCircuitsLink; } // optional connection between water circuits
@@ -1041,7 +1041,7 @@ class Vehicle
 	double LastSwitchingTime = 0.0; /*czas ostatniego przelaczania czegos*/
 	int const &WarningSignal() const { return warningSignal; } // 0: nie trabi, 1,2,4: trabi
 	void SetWarningSignal(int const Value) { warningSignal = Value; }
-	bool DepartureSignal = false; /*sygnal odjazdu*/
+	bool const &DepartureSignal() const { return departureSignalOn; } /*sygnal odjazdu*/
 	bool const &InsideConsist() const { return insideConsist; }
 	void SetInsideConsist(bool const Value) { insideConsist = Value; }
 	/*-zmienne dla lokomotywy elektrycznej*/
@@ -1056,7 +1056,7 @@ class Vehicle
 	double Itot = 0.0; // prad calkowity
 	double TotalCurrent = 0.0;
 	// momenty
-	double Mm = 0.0;
+	double const &Mm() const { return motorMoment; }
 	double Mw = 0.0;
 	// sily napedne
 	double Fw = 0.0;
@@ -1257,7 +1257,7 @@ class Vehicle
 	// how the vehicle left the rails by the criteria of derailment.h: upright, or on its side. none for any other
 	// derailment, which stops it as the legacy model does (with physics.collisions new by a friction of its weight, the
 	// forces of the vehicles coupled to it acting on it)
-	derailment::outcome Derailed{derailment::outcome::none};
+	derailment::outcome const &Derailed() const { return derailOutcome; }
 	// physics.derailment new: how the vehicle left the rails, for the way it leaves the track (vehicle/derailmotion.h):
 	// what derailed it, the lateral acceleration of its body out of the curve then [m/s2] (negative into the curve, where a
 	// buckle bends the line the other way), and the side it was pulled off to by a coupling (1 the left of its front, -1
@@ -1916,6 +1916,13 @@ class Vehicle
 	horn_supply hornSupply{horn_supply::air};
 	bool uniCtrlIntegratedLocalBrakeCtrl = false;
 	double windingRes = 0.0;
+	// what the vehicle works out or is defined with, which the rest of the simulator only reads
+	double brakingForce = 0.0;
+	derailment::outcome derailOutcome{derailment::outcome::none};
+	bool departureSignalOn = false;
+	double emptyMass = 0.0;
+	traction_mode tractionModeSetting{traction_mode::catenary};
+	double motorMoment = 0.0;
 	// the switches and the controllers the cab, the AI and the scenery change only through the operations above
 	double travelSpeed = 0.0;
 	TLocation location{0.0, 0.0, 0.0};

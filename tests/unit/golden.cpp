@@ -47,7 +47,7 @@ std::vector<channel> motion() {
 	    {"AccS", [](auto const &M) { return M.AccS(); }},
 	    {"nrot", [](auto const &M) { return M.nrot(); }},
 	    {"Ft", [](auto const &M) { return M.Ft(); }},
-	    {"Fb", [](auto const &M) { return M.Fb; }},
+	    {"Fb", [](auto const &M) { return M.Fb(); }},
 	    {"FStand", [](auto const &M) { return M.FStand; }},
 	    {"SlippingWheels", [](auto const &M) { return M.SlippingWheels() ? 1.0 : 0.0; }},
 	};
@@ -129,7 +129,7 @@ std::vector<channel> parameters() {
 	    {"TrainType", [](auto const &M) { return legacy_code(M.TrainType()); }},
 	    {"EngineType", [](auto const &M) { return static_cast<int>(M.EngineType); }},
 	    {"Vmax", [](auto const &M) { return M.Vmax(); }},
-	    {"Mass", [](auto const &M) { return M.Mass; }},
+	    {"Mass", [](auto const &M) { return M.Mass(); }},
 	    {"TotalMass", [](auto const &M) { return M.TotalMass(); }},
 	    {"Mred", [](auto const &M) { return M.Mred(); }},
 	    {"Power", [](auto const &M) { return M.Power; }},

@@ -490,7 +490,7 @@ void TDynamicObject::renderDepartureSignalSounds() {
         auto const lowvoltagepower { physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable() };
         for( auto &doorspeaker : m_doorspeakers ) {
             // TBD, TODO: per-location door state triggers?
-            if( physics->DepartureSignal
+            if( physics->DepartureSignal()
              && lowvoltagepower
 /*
              || ( ( physics->DoorCloseCtrl = control::autonomous )
@@ -1409,7 +1409,7 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
                 std::clamp(
                     motor_momentum
                     - 1.0 * Deltatime // smooth out decay
-                    + std::abs( Vehicle.Mm ) / 60.0 * Deltatime,
+                    + std::abs( Vehicle.Mm() ) / 60.0 * Deltatime,
                     0.0, 1.25 );
             volume *= std::max( 0.25f, motor_momentum );
             motor_volume = std::lerp( motor_volume, volume, 0.25 );

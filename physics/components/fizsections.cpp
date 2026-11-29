@@ -57,7 +57,7 @@ int s2NNW(std::string s)
 void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 {
 
-	extract_value(Mass, "M", line, "0");
+	extract_value(emptyMass, "M", line, "0");
 	extract_value(mred, "Mred", line, "0");
 	extract_value(vmax, "Vmax", line, "0");
 	extract_value(Power, "PWR", line, "0");
@@ -606,21 +606,21 @@ void physics::Vehicle::LoadFIZ_BuffCoupl(std::string const &line, int const Inde
 	else if (thiscoupler->CouplerType == TCouplerType::Bare)
 	{
 
-		thiscoupler->SpringKC = 50.0 * Mass + Ftmax / 0.05;
+		thiscoupler->SpringKC = 50.0 * emptyMass + Ftmax / 0.05;
 		thiscoupler->DmaxC = 0.05;
-		thiscoupler->FmaxC = 100.0 * Mass + 2 * Ftmax;
-		thiscoupler->SpringKB = 60.0 * Mass + Ftmax / 0.05;
+		thiscoupler->FmaxC = 100.0 * emptyMass + 2 * Ftmax;
+		thiscoupler->SpringKB = 60.0 * emptyMass + Ftmax / 0.05;
 		thiscoupler->DmaxB = 0.05;
-		thiscoupler->FmaxB = 50.0 * Mass + 2.0 * Ftmax;
+		thiscoupler->FmaxB = 50.0 * emptyMass + 2.0 * Ftmax;
 		thiscoupler->beta = 0.3;
 	}
 	else if (thiscoupler->CouplerType == TCouplerType::Articulated)
 	{
 		/*
-		        coupler->SpringKC = 60.0 * Mass + 1000;
+		        coupler->SpringKC = 60.0 * emptyMass + 1000;
 		        coupler->DmaxC = 0.05;
 		        coupler->FmaxC = 20000000.0 + 2.0 * Ftmax;
-		        coupler->SpringKB = 70.0 * Mass + 1000;
+		        coupler->SpringKB = 70.0 * emptyMass + 1000;
 		        coupler->DmaxB = 0.05;
 		        coupler->FmaxB = 4000000.0 + 2.0 * Ftmax;
 		        coupler->beta = 0.55;

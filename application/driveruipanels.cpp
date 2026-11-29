@@ -963,7 +963,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
 	    STR_C("Forces:\n tractive: %.1f, brake: %.1f, drag: %.2f%s\nAcceleration:\n tangential: %.2f, normal: %.2f (path radius: %s)\nVelocity: %.2f, distance traveled: %.2f\nPosition: [%.2f, %.2f, %.2f]"),
         // forces
         physics.Ft() * 0.001f * ( physics.CabOccupied() ? physics.CabOccupied() : vehicle.ctOwner ? vehicle.ctOwner->Controlling()->CabOccupied() : 1 ) + 0.001f,
-        physics.Fb * 0.001f,
+        physics.Fb() * 0.001f,
 	    physics.FrictionForce() * 0.001f,
         physics.SlippingWheels() ? " (!)" : "",
         // acceleration

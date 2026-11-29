@@ -166,7 +166,7 @@ bool physics::Vehicle::CabDeactivisation(bool const Enforce)
 		CabActive = 0;
 		DirAbsolute = DirActive * CabActive;
 		cabMaster = false;
-		DepartureSignal = false; // nie buczeć z nieaktywnej kabiny
+		departureSignalOn = false; // nie buczeć z nieaktywnej kabiny
 		SecuritySystem.set_enabled(false); // deactivate alerter TODO: make it part of control based cab selection
 
 		SendCtrlToNext(VehicleCommand::cabActivation, 0, cabOccupied); // CabActive==0!

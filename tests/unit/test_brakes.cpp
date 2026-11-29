@@ -185,7 +185,7 @@ TEST_CASE("brakes: a wagon standing braked on a gradient sleeps while the brakes
 	wagon.hold_brake_pipe(5.0);
 	wagon.run(60.0, slope);
 	CHECK(wagon->brakes.cylinderPressure < 0.1);
-	CHECK(wagon->Fb < 1.0);
+	CHECK(wagon->Fb() < 1.0);
 	CHECK(std::abs(wagon.speed()) > 1.0);
 	CHECK(wagon->PhysicActivation());
 }
@@ -206,6 +206,6 @@ TEST_CASE("brakes: a wagon held by its hand brake on a gradient wakes and rolls 
 
 	wagon->DecManualBrakeLevel(ManualBrakePosNo);
 	wagon.run(30.0, slope);
-	CHECK(wagon->Fb < 1.0);
+	CHECK(wagon->Fb() < 1.0);
 	CHECK(std::abs(wagon.speed()) > 1.0);
 }

@@ -851,8 +851,8 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const Parameter) {
-                    return std::abs(mvControlling->Fb) <= Parameter; },
-                static_cast<float>(std::min( 0.0, 0.95 * std::abs( mvControlling->Fb ) )) ); // keep hint until 5% decrease
+                    return std::abs(mvControlling->Fb()) <= Parameter; },
+                static_cast<float>(std::min( 0.0, 0.95 * std::abs( mvControlling->Fb() ) )) ); // keep hint until 5% decrease
             break;
         }
         case driver_hint::brakingforceincrease: {
@@ -867,12 +867,12 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const Parameter) {
-                    return std::abs(mvControlling->Fb) > Parameter || is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_EB), 0.2); },
+                    return std::abs(mvControlling->Fb()) > Parameter || is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_EB), 0.2); },
                 static_cast<float>(std::max(
                     0.0,
                     std::max(
-                        std::abs( mvControlling->Fb ) * 1.05,
-                        std::abs( mvControlling->Fb ) + 5.0 ) )) );
+                        std::abs( mvControlling->Fb() ) * 1.05,
+                        std::abs( mvControlling->Fb() ) + 5.0 ) )) );
             break;
         }
         case driver_hint::brakingforcesetzero: { // releases both train and independent brake
@@ -1052,7 +1052,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return occupied->Doors.has_warning == false || occupied->Doors.has_autowarning == true || occupied->DepartureSignal == true || occupied->Vel > 5.0; } );
+                    return occupied->Doors.has_warning == false || occupied->Doors.has_autowarning == true || occupied->DepartureSignal() == true || occupied->Vel > 5.0; } );
             break;
         }
         case driver_hint::departuresignaloff: {
@@ -1063,7 +1063,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             hint(
                 Action,
                 [this](float const /*Parameter*/) {
-                    return occupied->Doors.has_warning == false || occupied->Doors.has_autowarning == true || occupied->DepartureSignal == false; } );
+                    return occupied->Doors.has_warning == false || occupied->Doors.has_autowarning == true || occupied->DepartureSignal() == false; } );
             break;
         }
         // consist doors

@@ -278,7 +278,7 @@ bool TController::uphill_brake_top_up() {
     auto haswagons { false };
     for( auto const *vehicle { pVehicles[ VehicleEnd::front ] }; vehicle != nullptr; vehicle = vehicle->Next() ) {
         if( vehicle->physics->Power < 0.01 ) {
-            trainbrakeforce += vehicle->physics->Fb;
+            trainbrakeforce += vehicle->physics->Fb();
             haswagons = true;
         }
     }
@@ -368,7 +368,7 @@ void TController::increase_tractive_force() {
         // Doors() call can potentially adjust fActionTime
         if( fActionTime < 0.0 ) { return; }
     }
-    if( true == occupied->DepartureSignal ) {
+    if( true == occupied->DepartureSignal() ) {
         cue_action( driver_hint::departuresignaloff );
     }
 
