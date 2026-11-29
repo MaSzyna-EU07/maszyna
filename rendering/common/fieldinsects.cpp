@@ -36,14 +36,14 @@ float smooth(float const Edge0, float const Edge1, float const Value)
 
 // at full: a cluster of butterflies over every so many square metres of grass, a swarm of flies over every so many of grass and
 // of water
-float constexpr CLUSTER_AREA{250.f};
-float constexpr SWARM_AREA{300.f};
-float constexpr WATER_SWARM_AREA{40.f};
+float constexpr CLUSTER_AREA{100.f};
+float constexpr SWARM_AREA{120.f};
+float constexpr WATER_SWARM_AREA{25.f};
 // flies are seen to so many metres only (insects.vert)
 double constexpr FLY_REACH{20.0};
 // the most clusters and swarms of a tile, whatever its size
-int constexpr MOST_CLUSTERS{3};
-int constexpr MOST_SWARMS{6};
+int constexpr MOST_CLUSTERS{6};
+int constexpr MOST_SWARMS{10};
 // a point picked on the classic terrain over every so many square metres, the most of a triangle and of a shape, the most swarms
 // of a point of water, the most places drawn
 float constexpr POINT_AREA{40.f};
@@ -103,14 +103,14 @@ field_insects field_insects::now()
 	}
 	// daylight: the sun above the horizon (at night SunAngle can be the moon's, the light level tells them apart)
 	auto const light{static_cast<float>(Global.fLuminance)};
-	auto const day{smooth(2.f, 12.f, Global.SunAngle) * smooth(0.35f, 0.7f, light)};
-	auto const dusk{smooth(-4.f, 4.f, Global.SunAngle) * smooth(0.1f, 0.35f, light)};
+	auto const day{smooth(0.f, 8.f, Global.SunAngle) * smooth(0.12f, 0.3f, light)};
+	auto const dusk{smooth(-4.f, 4.f, Global.SunAngle) * smooth(0.05f, 0.2f, light)};
 	// fewer under a heavy sky
-	auto const sky{1.f - 0.6f * smooth(0.6f, 1.f, Global.Overcast)};
-	auto const season{(Global.Season == "summer:") ? 1.f : (Global.Season == "spring:") ? 0.6f : 0.5f};
+	auto const sky{1.f - 0.4f * smooth(0.7f, 1.f, Global.Overcast)};
+	auto const season{(Global.Season == "summer:") ? 1.f : (Global.Season == "spring:") ? 0.7f : 0.5f};
 	auto const temperature{Global.AirTemperature};
-	auto const butterflies{day * sky * season * smooth(12.f, 20.f, temperature)};
-	auto const flies{dusk * smooth(8.f, 16.f, temperature) * (0.5f + 0.5f * season)};
+	auto const butterflies{day * sky * season * smooth(9.f, 15.f, temperature)};
+	auto const flies{dusk * smooth(6.f, 12.f, temperature) * (0.5f + 0.5f * season)};
 	insects.butterflies = Global.insects_density * butterflies / CLUSTER_AREA;
 	insects.swarms = Global.insects_density * flies / SWARM_AREA;
 	insects.water = Global.insects_density * flies / WATER_SWARM_AREA;

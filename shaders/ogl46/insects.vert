@@ -47,7 +47,7 @@ layout(location = 18) flat out vec4 f_insect;
 const float PI2 = 6.2831853;
 const int BUTTERFLIES_PER_CLUSTER = 6; // the instances of a cluster of butterflies, 3 .. 6 of them fly (fieldinsects.h)
 const int FLIES_PER_SWARM = 8;
-const float FLY_REACH = 20.0;          // flies are seen to this many metres only (a centimetre or two each)
+const float FLY_REACH = 20.0;          // flies are seen to this many metres only (a few centimetres each)
 
 uint hash(uint x)
 {
@@ -195,7 +195,7 @@ void butterfly(int index, float reach)
 	float around = random(state) * PI2;
 	vec2 centre = middle + spread * sqrt(random(state)) * vec2(cos(around), sin(around));
 	float time = grass_wind.w;
-	float halfspan = mix(0.045, 0.055, random(state)) * ((kind == 2) ? 1.08 : 1.0);
+	float halfspan = mix(0.06, 0.07, random(state)) * ((kind == 2) ? 1.08 : 1.0);
 	// the flight about its place: two circles of their own sizes and speeds, the height rising and falling
 	float r1 = mix(0.6, 1.8, random(state));
 	float r2 = mix(0.2, 0.7, random(state));
@@ -211,7 +211,7 @@ void butterfly(int index, float reach)
 	vec2 offset = vec2(r1 * cos(w1 * time + p1) + r2 * cos(w2 * time + p2), r1 * sin(w1 * time + p1) + r2 * sin(w2 * 1.3 * time + p2));
 	vec2 velocity = vec2(-r1 * w1 * sin(w1 * time + p1) - r2 * w2 * sin(w2 * time + p2), r1 * w1 * cos(w1 * time + p1) + r2 * w2 * 1.3 * cos(w2 * 1.3 * time + p2));
 	vec2 place = centre + offset;
-	float height = 0.35 + 0.9 * (0.5 + 0.5 * sin(wh * time + ph));
+	float height = 0.9 + 1.2 * (0.5 + 0.5 * sin(wh * time + ph));
 	float climb = 0.45 * wh * cos(wh * time + ph);
 	// the wings: beating, now and then a glide with them held up a little; the body bobs with the beats
 	float glide = smoothstep(0.55, 0.85, sin(0.7 * time + glidephase));
@@ -260,14 +260,14 @@ void fly(int index, float reach)
 	}
 	bool water = INSECT_PLACE && (grass_part.w > 0.5);
 	float time = grass_wind.w;
-	int fewest = water ? 5 : 3;
+	int fewest = 5;
 	int members = fewest + min(int(random(state) * float(FLIES_PER_SWARM - fewest + 1)), FLIES_PER_SWARM - fewest);
 	if (member >= members)
 	{
 		collapse();
 		return;
 	}
-	float swarmheight = water ? mix(0.3, 1.2, random(state)) : mix(0.7, 1.8, random(state));
+	float swarmheight = water ? mix(0.4, 1.3, random(state)) : mix(1.1, 2.2, random(state));
 	float drift = random(state) * PI2;
 	uint own = hash(state ^ uint(member) * 0x27D4EB2FU);
 	float radius = mix(0.15, 0.5, random(own));
@@ -283,7 +283,7 @@ void fly(int index, float reach)
 	vec3 across = normalize(cross(vec3(0.0, 1.0, 0.0), tocamera));
 	vec3 upward = cross(tocamera, across);
 	vec2 corner = quad_corner(VERTEX_INDEX) * 2.0 - 1.0;
-	float size = 0.012 * (1.0 - smoothstep(flyreach * 0.8, flyreach, distance));
+	float size = 0.02 * (1.0 - smoothstep(flyreach * 0.8, flyreach, distance));
 	vec3 position = body + (across * corner.x + upward * corner.y) * size;
 	emit(position, tocamera, corner, vec4(1.0, 0.0, 0.0, 0.0));
 }
