@@ -181,6 +181,8 @@ public:
     void release();
     // provides direct access to index data of specfied chunk
     auto indices( gfx::geometry_handle const &Geometry ) const -> gfx::index_array const &;
+	// the positions of the vertices of specified chunk, without the basic_vertex of a chunk of the compact layout being made
+	auto positions( gfx::geometry_handle const &Geometry ) const -> gfx::position_array;
 	// provides direct access to vertex data of specfied chunk
 	auto vertices( gfx::geometry_handle const &Geometry ) const -> gfx::vertex_array const &;
 	// provides direct access to vertex user data of specfied chunk
@@ -324,6 +326,8 @@ public:
                 ++First; } }
     // provides direct access to index data of specfied chunk
     auto indices( gfx::geometry_handle const &Geometry ) const -> gfx::index_array const &;
+	// the positions of the vertices of specified chunk (geometry_bank::positions())
+	auto positions( gfx::geometry_handle const &Geometry ) const -> gfx::position_array;
 	// provides direct access to vertex data of specfied chunk
 	auto vertices( gfx::geometry_handle const &Geometry ) const -> gfx::vertex_array const &;
     // what the banks keep in the process, for the debug panel: banks, chunks with their vertex bytes, index bytes and user data bytes

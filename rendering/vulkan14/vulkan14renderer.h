@@ -88,6 +88,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void Erase(gfx::geometry_handle const &Geometry) override;
 	gfx::index_array const &Indices(gfx::geometry_handle const &Geometry) const override;
 	gfx::vertex_array const &Vertices(gfx::geometry_handle const &Geometry) const override;
+	gfx::position_array Positions(gfx::geometry_handle const &Geometry) const override;
 	gfx::userdata_array const &UserData(gfx::geometry_handle const &Geometry) const override;
 	int Primitive(gfx::geometry_handle const &Geometry) const override;
 	// the sleepers and timbers are drawn by the walk of the scene (gfx::scene_walk), as in the opengl renderer
