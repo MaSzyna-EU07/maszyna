@@ -70,7 +70,16 @@ bool wanted_srgb()
 
 swapchain::~swapchain()
 {
-	destroy();
+	// a destructor mustn't throw: destroy() keeps the semaphores of the presentation for later in a vector, which may allocate.
+	// the program is closing or the swapchain is being replaced, so the worst is a semaphore not destroyed
+	try
+	{
+		destroy();
+	}
+	catch (...)
+	{
+		// nothing to do with it here
+	}
 }
 
 bool swapchain::create(instance const &Instance, device const &Device, GLFWwindow *Window, std::string const &Name, std::uint32_t const Frames, std::string &Reason)
