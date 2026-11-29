@@ -1353,6 +1353,11 @@ gfx::vertex_array const &vulkan14_renderer::Vertices(gfx::geometry_handle const 
 	return m_geometry.vertices(Geometry);
 }
 
+gfx::position_array vulkan14_renderer::Positions(gfx::geometry_handle const &Geometry) const
+{
+	return m_geometry.positions(Geometry);
+}
+
 gfx::userdata_array const &vulkan14_renderer::UserData(gfx::geometry_handle const &Geometry) const
 {
 	return m_geometry.userdata(Geometry);
