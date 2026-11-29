@@ -864,7 +864,6 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         }
         else if( true == nodedata.name.empty() && true == Global.test.skip_assets() ) {
             // decoration, which a test run without the assets (test.noassets) leaves out, see deserialize_models()
-            UID::pass_over();
             if( false == skip_text_until( Input, "endmodel" ) ) {
                 skip_until( Input, "endmodel" );
             }
@@ -1099,9 +1098,8 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
             auto const first { std::exchange( firstentry, false ) };
             if( true == Nodedata.name.empty() && true == Global.test.skip_assets() ) {
                 // a test run without the assets (test.noassets) has no use for decoration: an instance without a name is
-                // out of reach of the events, the only way the simulation has to it. it takes the random numbers of the uuid
-                // it'd have, so the simulation draws the same ones as with the assets, and runs the same
-                UID::pass_over();
+                // out of reach of the events, the only way the simulation has to it. its uuid draws from an engine of its
+                // own (UID::random()), so leaving it out changes none of the random numbers of the simulation
                 continue;
             }
 

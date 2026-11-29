@@ -3,7 +3,6 @@
 
 #include "simulation/simulationtestrules.h"
 #include "utilities/Globals.h"
-#include "utilities/uuid.hpp"
 
 #include <array>
 #include <exception>
@@ -213,20 +212,6 @@ TEST_CASE("test mode: the road vehicles are left out without the assets, unless 
 			CHECK_FALSE(settings.skip_road_traffic());
 		}
 	}
-}
-
-TEST_CASE("test mode: a node left out without the assets takes the random numbers of its uuid")
-{
-	// so the simulation draws after it the numbers it would with the node, and a case runs the same with --test-no-assets
-	auto const saved{Global.random_engine}; // NOSONAR: seeded on purpose, the test compares draws of the simulation's engine
-	Global.random_engine.seed(507);
-	[[maybe_unused]] auto const uuid{UID::random()};
-	auto const withnode{Global.random_engine()};
-	Global.random_engine.seed(507);
-	UID::pass_over();
-	auto const withoutnode{Global.random_engine()};
-	Global.random_engine = saved;
-	CHECK(withnode == withoutnode);
 }
 
 TEST_CASE("test mode: the length of a frame (test.step)")
