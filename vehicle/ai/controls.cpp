@@ -107,7 +107,7 @@ TController::increase_train_brake() {
                  occupied->brakes.delays[ 3 ] )
        // a train falling further behind needs no full fill time to be seen not to get enough
        || ( ( fShortfall > 0.02 )
-         && ( fBrakeHeldTime > brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) ) {
+         && ( fBrakeHeldTime > vehicle_ai::brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) ) {
         // the table says the present position is enough, but the brake has had its full fill
         // time since the handle last moved and the train is still not slowing down as asked:
         // believe the train rather than the table

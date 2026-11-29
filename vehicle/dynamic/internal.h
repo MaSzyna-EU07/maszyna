@@ -67,8 +67,6 @@ http://mozilla.org/MPL/2.0/.
 TSubModel *
 GetSubmodelFromName( TModel3d * const Model, std::string const Name );
 
-bool outside( glm::dvec3 const &Centre, double const Radius, glm::dvec2 const &Min, glm::dvec2 const &Max );
-
 
 // the time spent off the track in a frame which makes it worth a warning [s]
 constexpr double off_track_slow { 0.02 };
@@ -76,5 +74,10 @@ constexpr double off_track_slow { 0.02 };
 
 using off_track_clock = std::chrono::steady_clock;
 
+// what the split parts of TDynamicObject share, kept out of the global namespace
+namespace vehicle_dynamic {
+
 double seconds_since( off_track_clock::time_point const Start );
+
+} // namespace vehicle_dynamic
 

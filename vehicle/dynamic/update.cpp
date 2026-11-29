@@ -79,7 +79,7 @@ bool TDynamicObject::Update(double dt, double dt1)
             if( vehicle == nullptr ) {
                 return;
             }
-            auto const took { seconds_since( started ) };
+            auto const took { vehicle_dynamic::seconds_since( started ) };
             vehicle->m_offtrackupdatedue -= frame;
             if( took > off_track_slow && vehicle->m_offtrackupdatedue <= 0.0 ) {
                 vehicle->m_offtrackupdatedue = 1.0;

@@ -1694,7 +1694,7 @@ void physics::Vehicle::LoadFIZ_PowerParamsDecode(TPowerParameters &Powerparamete
 	}
 	case TPowerSource::Generator:
 	{
-		// prime physics for the generator
+		// prime mover for the generator
 		auto &generatorparameters{Powerparameters.EngineGenerator};
 
 		if (auto const enginetype{LoadFIZ_EngineDecode(extract_value(Prefix + "GeneratorEngine", Line))}; enginetype == TEngineType::Main)

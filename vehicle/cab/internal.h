@@ -57,5 +57,11 @@ extern user_command command;
 
 auto const EU07_CONTROLLER_BASERETURNDELAY{0.5f};
 
+// what the split parts of TTrain share, kept out of the global namespace
+namespace vehicle_cab
+{
+
 bool is_hold_coil_lever(TGauge const &Button);
+
+} // namespace vehicle_cab
 

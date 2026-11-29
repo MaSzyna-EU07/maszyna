@@ -63,11 +63,11 @@ namespace
 
 using ground_triangles = std::vector<derail_motion::mesh_ground::triangle>;
 
-} // namespace
-
 bool outside( glm::dvec3 const &Centre, double const Radius, glm::dvec2 const &Min, glm::dvec2 const &Max ) {
     return Centre.x + Radius < Min.x || Centre.x - Radius > Max.x || Centre.z + Radius < Min.y || Centre.z - Radius > Max.y;
 }
+
+} // namespace
 namespace
 {
 
@@ -168,7 +168,7 @@ double compression_of( physics::Vehicle const &Vehicle, VehicleEnd const End ) {
 
 } // namespace
 
-double seconds_since( off_track_clock::time_point const Start ) {
+double vehicle_dynamic::seconds_since( off_track_clock::time_point const Start ) {
     return std::chrono::duration<double>( off_track_clock::now() - Start ).count();
 }
 namespace
@@ -297,7 +297,7 @@ void TDynamicObject::gather_off_track_terrain() {
         }
     }
     m_offtracksite.terrain( m_offtrackterrain.get() );
-    auto const took { seconds_since( started ) };
+    auto const took { vehicle_dynamic::seconds_since( started ) };
     if( took > off_track_slow ) {
         ErrorLog( std::format( "derailment: warning: gathering the terrain of {:.0f} m around {} took {:.0f} ms ({} triangles)", reach, physics->Name, took * 1000.0, triangles.size() ) );
     }
@@ -420,7 +420,7 @@ void TDynamicObject::move_off_track( double const Distance ) {
     pull_neighbours( Distance );
 
     // what it cost: a frame of the vehicle off the track should take well under a millisecond
-    auto const took { seconds_since( started ) };
+    auto const took { vehicle_dynamic::seconds_since( started ) };
     m_offtrackslowdue -= time;
     if( took > off_track_slow && m_offtrackslowdue <= 0.0 ) {
         m_offtrackslowdue = 1.0;

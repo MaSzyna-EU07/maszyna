@@ -170,7 +170,7 @@ TController::hold_train_coming_to_stand_uphill() {
      || ( ( BrakeSystem == TBrakeSystem::Pneumatic )
        // not for a train that is short of where it is to stop and is to pull up further
        && ( AccDesired <= 0.0 )
-       && ( vel / 3.6 / -fAccGravity <= 0.5 * brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) {
+       && ( vel / 3.6 / -fAccGravity <= 0.5 * vehicle_ai::brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) ) {
         // the gradient alone already slows the train down nearly this much; ask for enough on top of it that
         // the brake is applied for sure, not held back by the margin against small corrections
         AccDesired = std::min( AccDesired, fAccGravity - std::max( 0.15, fBrake_a0[ 0 ] ) - brake_increase_margin() );
@@ -441,7 +441,7 @@ TController::adjust_desired_speed_for_limits() {
 // its pneumatic brake takes to apply (while speeding up) or to release (while slowing down), which in G
 // is tens of seconds; never shorter than the look-ahead the AI has always used
 double
-brake_response_horizon( physics::Vehicle const *Vehicle, TBrakeSystem const Brakesystem, double const Acceleration, double const Brakea0 ) {
+vehicle_ai::brake_response_horizon( physics::Vehicle const *Vehicle, TBrakeSystem const Brakesystem, double const Acceleration, double const Brakea0 ) {
 
     auto horizon { ( 1.0 - Brakea0 ) * 30.0 / 3.6 };
     if( Brakesystem == TBrakeSystem::Pneumatic ) {
@@ -455,7 +455,7 @@ brake_response_horizon( physics::Vehicle const *Vehicle, TBrakeSystem const Brak
 
 // distance [m] in which the gradient alone, with no brake and no power, brings a train rolling uphill at Velocity [km/h] to a stand
 double
-uphill_stopping_distance( double const Velocity, double const Gravity ) {
+vehicle_ai::uphill_stopping_distance( double const Velocity, double const Gravity ) {
     return ( Velocity / 3.6 ) * ( Velocity / 3.6 ) / ( 2.0 * std::max( 0.01, -Gravity ) );
 }
 
@@ -509,8 +509,8 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
             ( occupied->brakes.localKind == TLocalBrake::PneumaticBrake || occupied->brakes.localKind == TLocalBrake::HydraulicBrake ) ?
                 occupied->brakes.independentPosition :
                 0.0 ),
-        brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ),
-        brake_response_horizon( occupied, BrakeSystem, 1.0, fillbrakea0 ) };
+        vehicle_ai::brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ),
+        vehicle_ai::brake_response_horizon( occupied, BrakeSystem, 1.0, fillbrakea0 ) };
     auto const deceleration { braking_curve::demand( approach, BrakeSystem == TBrakeSystem::Pneumatic ? &braketable : nullptr ) };
     AccDesired = std::min( AccDesired, deceleration ); // najpierw hamuje mocniej, potem zluzuje
     if( Vel <= VelNext ) {
@@ -523,7 +523,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
     else if( ( fAccGravity < -0.025 )
           && ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain) )
           && ( false == uphill_brake_committed( Vel ) )
-          && ( ActualProximityDist - uphill_stopping_distance( Vel, fAccGravity ) > brakingpointoffset ) ) {
+          && ( ActualProximityDist - vehicle_ai::uphill_stopping_distance( Vel, fAccGravity ) > brakingpointoffset ) ) {
         // uphill the gradient alone slows the train down more than it is asked to;
         // keep it rolling at the present speed until that changes
         AccDesired = std::min( 0.0, AccPreferred );
@@ -569,7 +569,7 @@ TController::adjust_desired_speed_for_final_approach( double const Vel ) {
     if( ( fAccGravity < -0.025 )
      && ( AccDesired >= fAccGravity - 0.001 ) // no brake needed at all
      && ( false == uphill_brake_committed( Vel ) )
-     && ( ActualProximityDist - uphill_stopping_distance( Vel, fAccGravity ) > stopping_margin() ) ) {
+     && ( ActualProximityDist - vehicle_ai::uphill_stopping_distance( Vel, fAccGravity ) > stopping_margin() ) ) {
         // uphill the gradient alone would bring the train to a stand short of the
         // middle of the stopping window; keep it rolling at the present speed until that changes,
         // but no faster than the gradient alone can take off by the middle of the window
@@ -709,7 +709,7 @@ TController::adjust_desired_speed_for_current_speed() {
             // look ahead for as long as the brake takes to respond, since that is how long the
             // present acceleration will last whatever is done with the handle now; a pneumatic
             // brake applies and releases on its own time scale, which in G is tens of seconds
-            auto const horizon { brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ) };
+            auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ) };
             auto const speedestimate = vel + 3.6 * horizon * AbsAccS;
             // already below a lower limit ahead, the train has no business speeding up towards it
             auto holdlimit { VelDesired };

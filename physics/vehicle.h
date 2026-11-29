@@ -212,8 +212,8 @@ enum class TPowerSource
 struct engine_generator
 {
 	// ld inputs
-	/// <summary>Pointer to the prime-physics revolutions [rev/s].</summary>
-	double *engine_revolutions; // revs per second of the prime physics
+	/// <summary>Pointer to the prime-mover revolutions [rev/s].</summary>
+	double *engine_revolutions; // revs per second of the prime mover
 	// config
 	/// <summary>Minimum working rev rate [rev/s].</summary>
 	double revolutions_min; // min working revolutions rate, in revs per second

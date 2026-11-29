@@ -48,7 +48,7 @@ http://mozilla.org/MPL/2.0/.
 
 
 // whether the cab's main_off_bt is the bistable lever of the line breaker's hold coil (eu07/maszyna#364)
-bool is_hold_coil_lever(TGauge const &Button)
+bool vehicle_cab::is_hold_coil_lever(TGauge const &Button)
 {
 	return Button.SubModel != nullptr && hold_coil_lever::is_bistable(Button.type_declared(), Button.type() == TGaugeType::toggle);
 }
@@ -66,7 +66,7 @@ void TTrain::OnCommand_linebreakertoggle(TTrain *Train, command_data const &Comm
 		{
 		case linebreaker::toggle::close:
 			// ...to close the circuit
-			if (is_hold_coil_lever(Train->ggMainOffButton) && hold_coil_lever::cuts_off(Train->ggMainOffButton.GetDesiredValue()))
+			if (vehicle_cab::is_hold_coil_lever(Train->ggMainOffButton) && hold_coil_lever::cuts_off(Train->ggMainOffButton.GetDesiredValue()))
 			{
 				// the one key works both controls: the hold coil lever goes back on first, or the line breaker couldn't close
 				Train->ggMainOffButton.UpdateValue(0.0, Train->dsbSwitch);
@@ -112,7 +112,7 @@ void TTrain::OnCommand_linebreakeropen(TTrain *Train, command_data const &Comman
 	if (Command.action == GLFW_PRESS)
 	{
 		// visual feedback
-		if (is_hold_coil_lever(Train->ggMainOffButton))
+		if (vehicle_cab::is_hold_coil_lever(Train->ggMainOffButton))
 		{
 			// the bistable lever goes over to its other position and stays there
 			auto const position{hold_coil_lever::operated(Train->ggMainOffButton.GetDesiredValue())};
@@ -173,7 +173,7 @@ void TTrain::OnCommand_linebreakeropen(TTrain *Train, command_data const &Comman
 		{
 			Train->ggMainOnButton.UpdateValue(0.0, Train->dsbSwitch);
 		}
-		if (Train->ggMainOffButton.SubModel != nullptr && false == is_hold_coil_lever(Train->ggMainOffButton))
+		if (Train->ggMainOffButton.SubModel != nullptr && false == vehicle_cab::is_hold_coil_lever(Train->ggMainOffButton))
 		{
 			// (the bistable hold coil lever stays where it was put)
 			Train->ggMainOffButton.UpdateValue(0.0, Train->dsbSwitch);

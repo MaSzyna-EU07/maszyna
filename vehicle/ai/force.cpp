@@ -421,7 +421,7 @@ TController::uphill_brake_committed( double const Velocity ) const {
         ( BrakeSystem == TBrakeSystem::Pneumatic )
      && ( BrakeCtrlPosition > 0.0 )
      && ( fAccGravity < EU07_AI_UPHILLGRAVITY )
-     && ( Velocity / 3.6 / -fAccGravity < brake_response_horizon( occupied, BrakeSystem, -1.0, fBrake_a0[ 0 ] ) ) );
+     && ( Velocity / 3.6 / -fAccGravity < vehicle_ai::brake_response_horizon( occupied, BrakeSystem, -1.0, fBrake_a0[ 0 ] ) ) );
 }
 
 void TController::control_braking_force() {
@@ -512,7 +512,7 @@ void TController::control_braking_force() {
               && ( BrakeCtrlPosition > 0.0 )
               && ( fShortfall > 0.02 )
               && ( iShortfallGrowth >= 2 )
-              && ( fBrakeHeldTime > brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) {
+              && ( fBrakeHeldTime > vehicle_ai::brake_response_horizon( occupied, BrakeSystem, 1.0, fBrake_a0[ 0 ] ) ) ) {
             // the train has been falling further behind the demand for a while at a handle left alone for longer than
             // the brake takes to respond: a small step now, while it still is small, rather than the deep one the
             // margin above would allow only once the train is far behind
@@ -544,7 +544,7 @@ void TController::control_braking_force() {
          && ( ( uphill_stop_hold() && ( std::abs( velocity ) < 3.0 )
              // a train that has slowed down short of where it is to stop and is to pull up further does not get it
              && ( VelDesired <= std::abs( velocity ) + 0.5 )
-             && ( ActualProximityDist - uphill_stopping_distance( std::abs( velocity ), fAccGravity ) <= stopping_margin() ) )
+             && ( ActualProximityDist - vehicle_ai::uphill_stopping_distance( std::abs( velocity ), fAccGravity ) <= stopping_margin() ) )
            || ( ( BrakeSystem == TBrakeSystem::Pneumatic ) && ( fAccGravity < EU07_AI_UPHILLGRAVITY ) && ( velocity < -0.1 ) && ( AccDesired <= 0.0 ) ) ) ) {
             cue_action( driver_hint::independentbrakeapply );
         }

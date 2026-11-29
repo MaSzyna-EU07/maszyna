@@ -151,7 +151,7 @@ void TTrain::updateLineBreakerState(double const Deltatime)
 		// because the state of the line breaker isn't changed to match, we need to do it here manually
 		m_linebreakerstate = linebreaker::state::open;
 	}
-	if (is_hold_coil_lever(ggMainOffButton) && hold_coil_lever::cuts_off(ggMainOffButton.GetDesiredValue()))
+	if (vehicle_cab::is_hold_coil_lever(ggMainOffButton) && hold_coil_lever::cuts_off(ggMainOffButton.GetDesiredValue()))
 	{
 		if (true == controlled->lineBreaker.closed)
 		{

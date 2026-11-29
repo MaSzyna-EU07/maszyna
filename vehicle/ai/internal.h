@@ -108,8 +108,13 @@ const double EasyReactionTime = 0.5; //[s] przebłyski świadomości dla zwykłe
 
 const double PrepareTime = 2.0; //[s] przebłyski świadomości przy odpalaniu
 
+// what the split parts of TController share, kept out of the global namespace
+namespace vehicle_ai {
+
 double brake_response_horizon( physics::Vehicle const *Vehicle, TBrakeSystem const Brakesystem, double const Acceleration, double const Brakea0 );
 
 double
 uphill_stopping_distance( double const Velocity, double const Gravity );
+
+} // namespace vehicle_ai
 

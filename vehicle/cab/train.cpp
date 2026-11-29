@@ -443,7 +443,7 @@ bool TTrain::is_eztoer() const
 	       controlled->DirActive != 0; // od yB
 }
 
-// physics master controller to specified position
+// move the master controller to specified position
 void TTrain::set_master_controller(double const Position)
 {
 
