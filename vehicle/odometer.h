@@ -105,7 +105,7 @@ private:
 
 // the vehicle is one the store keeps: one with a driver's cab, which can show its odometer on the cab's counter or a
 // python screen. that's
-// - a vehicle whose type has a cab (Drivercab, TMoverParameters::HasDriverCab(): it has the driver's brake valve). that
+// - a vehicle whose type has a cab (Drivercab, physics::Vehicle::HasDriverCab(): it has the driver's brake valve). that
 //   includes the locomotives and units the AI runs before a player's cab loads them, their made up states stay
 //   replaceable by the cab's counter
 // - a vehicle whose cab showed the odometer in this session (reading::shown): the cab was loaded for a player, or a

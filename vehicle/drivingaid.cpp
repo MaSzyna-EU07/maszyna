@@ -10,8 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/drivingaid.h"
 
-#include "McZapkie/MOVER.h"
-#include "McZapkie/hamulce.h"
+#include "physics/vehicle.h"
+#include "physics/brakes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,19 +59,19 @@ readout compute(input const &Input) {
 	return result;
 }
 
-input from_movers(TMoverParameters const &Vehicle, TMoverParameters const &Controlling, cab_controls const &Cab) {
+input from_vehicles(physics::Vehicle const &Vehicle, physics::Vehicle const &Controlling, cab_controls const &Cab) {
 	input result;
 	result.eim = Vehicle.EngineType == TEngineType::ElectricInductionMotor || Vehicle.EIMCtrlType > 0;
 	result.eimctrltype = Vehicle.EIMCtrlType;
-	result.splited = Controlling.SplitEDPneumaticBrake;
+	result.splited = Controlling.brakes.electrodynamic.splitFromPneumatic;
 	result.integratedbrake = Vehicle.UniCtrlIntegratedBrakeCtrl;
-	result.eimic_real = Vehicle.eimic_real;
-	result.dynamicbrakepos = Controlling.DynamicBrakeCtrlPos;
-	result.dynamicbrakeposno = Controlling.DynamicBrakeCtrlPosNo;
-	result.mainctrlpos = Controlling.MainCtrlPos;
-	result.scndctrlpos = Controlling.ScndCtrlPos;
-	result.brakectrlpos = Vehicle.fBrakeCtrlPos;
-	result.localbrakepos = Vehicle.LocalBrakePosA;
+	result.eimic_real = Vehicle.EimicReal();
+	result.dynamicbrakepos = Controlling.brakes.electrodynamic.controllerPosition;
+	result.dynamicbrakeposno = Controlling.brakes.electrodynamic.controllerPositions;
+	result.mainctrlpos = Controlling.MainCtrlPos();
+	result.scndctrlpos = Controlling.ScndCtrlPos();
+	result.brakectrlpos = Vehicle.brakes.HandlePositionSmooth();
+	result.localbrakepos = Vehicle.brakes.IndependentPosition();
 	result.cab = Cab;
 	return result;
 }
