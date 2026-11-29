@@ -230,7 +230,13 @@ bool vulkan14_geometrybank::make_buffers(void const *Vertices, VkDeviceSize cons
 		m_bytes += Size;
 		return true;
 	};
-	auto ok{make(m_vertices, Vertices, VertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, Attributes != nullptr ? "geometry positions" : "geometry vertices") &&
+	// the vertices of the plain layout may be written by the skinning in a compute shader (vulkan14skinning.cpp)
+	VkBufferUsageFlags vertexusage{VK_BUFFER_USAGE_VERTEX_BUFFER_BIT};
+	if (Attributes == nullptr)
+	{
+		vertexusage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+	}
+	auto ok{make(m_vertices, Vertices, VertexBytes, vertexusage, Attributes != nullptr ? "geometry positions" : "geometry vertices") &&
 	        make(m_userdata, Userdata.data(), Userdata.size() * sizeof(gfx::vertex_userdata), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, "geometry user data")};
 	if (ok && (Attributes != nullptr))
 	{

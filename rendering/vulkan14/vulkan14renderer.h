@@ -56,6 +56,7 @@ class instance_cull;
 struct image_use;
 struct ray_draw;
 struct chunk_source;
+struct skin_state;
 class command_stream;
 } // namespace vk14
 
@@ -86,6 +87,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool Replace_Indexed(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry) override;
 	bool Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) override;
 	void Erase(gfx::geometry_handle const &Geometry) override;
+	bool Skin_Geometry(gfx::geometry_handle const &Geometry, std::shared_ptr<skinning::skinned_geometry const> const &Source, std::span<glm::mat4 const> Palette) override;
 	gfx::index_array const &Indices(gfx::geometry_handle const &Geometry) const override;
 	gfx::vertex_array const &Vertices(gfx::geometry_handle const &Geometry) const override;
 	gfx::userdata_array const &UserData(gfx::geometry_handle const &Geometry) const override;
@@ -514,6 +516,10 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// occupied vehicle whose cab is drawn (nullptr: none), the drawing of the probe when it needs it in this frame
 	bool init_cab_probe(std::string &Reason);
 	void destroy_cab_probe();
+	// the skinning of the skinned parts of EU07M models in a compute shader (vulkan14skinning.cpp): the kernel and the bind poses with
+	// their weights on the gpu, made the first time a part is skinned
+	std::shared_ptr<vk14::skin_state> m_skinning;
+	void destroy_skinning();
 	TDynamicObject *cab_probe_vehicle() const;
 	void render_cab_probe();
 	// the particles of the gpu: what the colour pass under way draws them with, and the depth of the scene drawn so far copied for

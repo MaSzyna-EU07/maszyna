@@ -550,6 +550,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14shadows.cpp"
 		"rendering/vulkan14/vulkan14lamps.cpp"
 		"rendering/vulkan14/vulkan14cabprobe.cpp"
+		"rendering/vulkan14/vulkan14skinning.cpp"
 		"rendering/vulkan14/vulkan14skyocclusion.cpp"
 		"rendering/vulkan14/vulkan14terrain.cpp"
 		"rendering/vulkan14/vulkan14grass.cpp"

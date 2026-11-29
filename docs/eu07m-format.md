@@ -274,15 +274,21 @@ Prymityw ze skórą (`skin` ≥ 0, wagi w `VSKN` albo `VSKW`) jest rysowany prze
   animacjami egzemplarza. Odwrotny bind w `SKJT` odwraca więc świat jointu w pozie bindu.
 - **Pozy.** Jointy to zwykłe węzły modelu, więc ustawia się je jak dotąd: eventy `animation`, animacje z `.mmd` i kod
   pojazdów (`GetFromName`, `SetRotate`, `SetTranslate`). Osobne API nie jest potrzebne.
-- **Wierzchołki.** Przejście renderera, które pierwsze w klatce rysuje skinowany submodel egzemplarza, liczy na CPU
-  paletę jointów i, jeśli zmieniła się od poprzedniej klatki, przesuwa wierzchołki (`gfx::skin_cache`,
-  `rendering/common/skincache.cpp`, matematyka w `model/skinning.cpp`). Pozycje idą przez mieszaną macierz, a normalne i
-  tangensy przez jej obrót. Geometria egzemplarza jest robiona i podmieniana przed przejściami następnej klatki, bo w
-  trakcie przejść nic, co rysują, się nie zmienia (`gfx::walk_sync`). Wierzchołki nadążają więc za jointami z
-  opóźnieniem jednej klatki, a w pierwszej klatce egzemplarz jest w pozie bindu.
+- **Paleta.** Przejście renderera, które pierwsze w klatce rysuje skinowany submodel egzemplarza, liczy na CPU paletę
+  jointów (`gfx::skin_cache`, `rendering/common/skincache.cpp`, matematyka w `model/skinning.cpp`).
+- **Wierzchołki.** Jeśli paleta zmieniła się od poprzedniej klatki, wierzchołki są przesuwane przed przejściami
+  następnej klatki, bo w trakcie przejść nic, co rysują, się nie zmienia (`gfx::walk_sync`). Pozycje idą przez mieszaną
+  macierz, a normalne i tangensy przez jej obrót.
+  - Renderer Vulkan robi to compute shaderem (`shaders/vk14/skin.comp`, `rendering/vulkan14/vulkan14skinning.cpp`):
+    poza bindu z wagami trafia na GPU raz na skinowaną część, paleta idzie w buforze klatki, a kernel zapisuje
+    wierzchołki prosto w bufor banku, w miejsce geometrii egzemplarza. Gdy bank robi swoje bufory od nowa (nowa
+    geometria egzemplarza albo oddana), wszystkie egzemplarze skinowane na GPU są przesuwane od nowa.
+  - Renderer OpenGL 4.6, a także Vulkan z `gfx.skinning.gpu 0` (domyślnie 1) albo bez kernela, przesuwa wierzchołki na
+    CPU i podmienia geometrię egzemplarza. Oba sposoby dają ten sam obraz.
+- Wierzchołki nadążają więc za jointami z opóźnieniem jednej klatki, a w pierwszej klatce egzemplarz jest w pozie bindu.
 - Dopóki jointy są w pozie bindu, rysowana jest geometria modelu, wspólna dla wszystkich egzemplarzy. Egzemplarz
   niewidziany przez 600 klatek oddaje swoją geometrię.
-- **Ograniczenia tej wersji:** skinning na CPU (compute shader to następny krok), granice submodelu z pozy bindu,
+- **Ograniczenia tej wersji:** granice submodelu z pozy bindu,
   wektory ruchu i ray tracing bez ruchu jointów.
 - Węzeł z `range_max_sq` 0 nie ma limitu odległości; wcześniej taki węzeł (model zrobiony od nowa, nie przekonwertowany
   z E3D) nie był w ogóle rysowany.

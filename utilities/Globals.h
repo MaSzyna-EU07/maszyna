@@ -453,6 +453,8 @@ struct global_settings {
     // state of the lights of each instance goes with its matrix, and the shaders hide the parts it doesn't show. no: each one
     // drawn on its own, as before
     bool gfx_instancedlights = false;
+    // the skinned parts of EU07M models moved by a compute shader where the renderer can (the vulkan one), else on the cpu
+    bool gfx_skinning_gpu = true;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway

@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
 #include <utility>
 
 #include "rendering/geometrybank.h"
@@ -20,6 +22,11 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 struct lighting_data;
+
+namespace skinning
+{
+struct skinned_geometry;
+}
 
 namespace gfx
 {
@@ -115,6 +122,10 @@ public:
     virtual auto Replace_Indexed( gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry ) -> bool { return false; }
     // adds supplied vertex data at the end of specified chunk
     virtual auto Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) -> bool = 0;
+    // moves the vertices of the chunk Geometry, made from the bind pose of Source, by Palette (skinning::palette()) on the gpu, with the
+    // commands of the frame being made. returns: false when the renderer doesn't (the caller moves them on the cpu)
+    virtual auto Skin_Geometry( gfx::geometry_handle const & /*Geometry*/, std::shared_ptr<skinning::skinned_geometry const> const & /*Source*/, std::span<glm::mat4 const> /*Palette*/ ) -> bool {
+        return false; }
     // empties specified chunk, its handle stays valid to be filled again
     virtual void Erase( gfx::geometry_handle const & /*Geometry*/ ) {
         // a renderer which keeps no chunks of its own has none to empty
