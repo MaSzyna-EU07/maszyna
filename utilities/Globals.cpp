@@ -1080,6 +1080,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.derailment.trustlimits")
+    {
+        ParseOne(Parser, derailment_trust_limits, 1);
+        return true;
+    }
+
     if (token == "physics.trackcheck")
     {
         ParseOne(Parser, track_check, 1);
@@ -1488,6 +1494,12 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
     if (token == "debug.memorystats")
     {
         ParseOne(Parser, debug_memorystats);
+        return true;
+    }
+
+    if (token == "debug.perflog")
+    {
+        ParseOne(Parser, debug_perflog);
         return true;
     }
 
@@ -2532,6 +2544,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.pipewake", physics_pipewake );
     export_as_text( Output, "performance.multithreading", performance_multithreading );
     export_as_text( Output, "debug.memorystats", debug_memorystats );
+    export_as_text( Output, "debug.perflog", debug_perflog );
     export_as_text( Output, "debuglog", iWriteLogEnabled );
     export_as_text( Output, "multiplelogs", MultipleLogs );
     export_as_text( Output, "crashdump.full", crashdump_full );
@@ -2578,6 +2591,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "couplerphysics", couplerphysics );
     export_as_text( Output, "physics.derailment", std::string{ name_of( derailment ) } );
+    export_as_text( Output, "physics.derailment.trustlimits", derailment_trust_limits );
     export_as_text( Output, "physics.trackcheck", track_check );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );

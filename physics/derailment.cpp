@@ -311,4 +311,43 @@ std::string describe(notice const &Notice) {
 	                   Notice.track.empty() ? std::string{"on a track without a name"} : "on track " + Notice.track, std::abs(Notice.velocity));
 }
 
+std::optional<double> trusted_speed(double const Limit) {
+	if (Limit < 0.0) {
+		return std::nullopt;
+	}
+	return Limit * trusted_limit_factor + trusted_limit_margin;
+}
+
+bool from_track_alone(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double const Velocity) {
+	auto vehicle{Vehicle};
+	vehicle.ends = {};
+	track_state track;
+	track.radius = Track.radius;
+	track.cant = Track.cant;
+	track.gauge = Track.gauge;
+	switch (Verdict.result) {
+	case outcome::overturned:
+		return unloading_ratio(body_acceleration(vehicle, track, Velocity), vehicle.centre_of_gravity, contact_spacing(track.gauge)) >= 1.0;
+	case outcome::off_rails:
+		return flange_forces(vehicle, track, Velocity).ratio() >= climbing_limit;
+	default:
+		return false;
+	}
+}
+
+verdict limited_verdict(verdict const &Verdict, bool const TrackAlone, double const Velocity, double const Limit) {
+	auto const trusted{trusted_speed(Limit)};
+	if (Verdict.result == outcome::none || false == TrackAlone || false == trusted.has_value() || std::abs(Velocity) * 3.6 > *trusted) {
+		return Verdict;
+	}
+	auto result{Verdict};
+	result.result = outcome::none;
+	return result;
+}
+
+std::string held_back_report(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double const Velocity, double const Limit, std::string_view const TrackName) {
+	return std::format("held on the rails on track {} under its trusted speed of {:.0f} km/h (speed limit {:.0f} km/h, too high for the curve: a defect of the scenery): {}",
+	                   TrackName.empty() ? "(none)" : TrackName, trusted_speed(Limit).value_or(0.0), Limit, report(Verdict, Vehicle, Track, Velocity, TrackName));
+}
+
 } // namespace derailment
