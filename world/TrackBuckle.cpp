@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "vehicle/DynObj.h"
+#include "physics/vehicle.h"
 
 #include <format>
 
@@ -213,8 +214,8 @@ void TTrack::buckle_pass_enter( TDynamicObject const &Dynamic ) {
         return;
     }
     ++m_buckle_passes;
-    auto const *mover { Dynamic.MoverParameters };
-    auto const train { mover != nullptr && track_buckle::stirs( std::abs( mover->Vel ), mover->BrakePress > 0.5 ) };
+    auto const *physics { Dynamic.physics };
+    auto const train { physics != nullptr && track_buckle::stirs( std::abs( physics->Vel ), physics->brakes.cylinderPressure > 0.5 ) };
     auto const rise { rail_temperature_now() - m_cwr.neutral };
     auto const draw { track_buckle::draw( buckle_key(), Global.random_seed, track_buckle::pass, m_buckle_passes ) };
     m_buckle_armed = ( track_buckle::decide( rise, buckle_limits(), train, draw ) != track_buckle::verdict::none );

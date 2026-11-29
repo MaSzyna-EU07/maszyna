@@ -39,12 +39,15 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "utilities/physicslog.h"
 #include <chrono>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <mutex>
 #include <set>
 #include <string>
 #include <vector>
 #include "utilities/translation.h"
+#include "physics/vehicle.h"
 
 #if WITH_DISCORD_RPC
 #include "ref/discord-rpc/include/discord_rpc.h"
@@ -99,6 +102,41 @@ void end_timer_period()
 		timeEndPeriod(1);
 	timer_period_set = false;
 #endif
+}
+
+// debug.perflog: every so many seconds the tables of the debug panel of the renderer, its times on the cpu and the gpu by the pass
+// and its counts of the draws, appended to perf.txt beside the log (emptied at the first write of the run), to tell what slows the
+// frame down while the game runs
+void write_performance_log()
+{
+	if ((Global.debug_perflog <= 0.f) || (GfxRenderer == nullptr) || (false == simulation::is_ready))
+		return;
+	// the frames between two writes: the longest and how many took long, which the averages of the tables don't show
+	static auto last{std::chrono::steady_clock::now()};
+	static auto next{last + std::chrono::seconds(5)};
+	static bool started{false};
+	static double longest{0.0};
+	static int slow{0};
+	static int stalled{0};
+	static int frames{0};
+	auto const now{std::chrono::steady_clock::now()};
+	auto const frame{std::chrono::duration<double, std::milli>(now - last).count()};
+	last = now;
+	longest = std::max(longest, frame);
+	slow += (frame > 25.0 ? 1 : 0);
+	stalled += (frame > 50.0 ? 1 : 0);
+	++frames;
+	if (now < next)
+		return;
+	next = now + std::chrono::milliseconds(static_cast<long long>(Global.debug_perflog * 1000.f));
+	std::ofstream out{"perf.txt", started ? std::ios::app : std::ios::trunc};
+	started = true;
+	out << std::format("==== {:.1f} s, {} frames, the longest {:.1f} ms, {} over 25 ms, {} over 50 ms\n", Timer::GetTime(), frames, longest, slow, stalled);
+	longest = 0.0;
+	slow = 0;
+	stalled = 0;
+	frames = 0;
+	out << GfxRenderer->info_times() << "\n" << GfxRenderer->info_stats() << "\n";
 }
 } // namespace
 
@@ -195,6 +233,56 @@ void glfw_error_callback(int const Code, char const *Description)
 			return;
 	}
 	ErrorLog(message);
+}
+
+#ifdef WITH_CRASHPAD
+// there while the renderer starts (init_gfx()): left behind by a start which crashed in it
+constexpr char const *GFX_START_MARK{"crashdumps/gfx_start.pending"};
+#endif
+
+// the mark of the start of the renderer put down (Starting) or taken away
+void mark_gfx_start(bool const Starting)
+{
+#ifdef WITH_CRASHPAD
+	std::error_code error;
+	if (Starting)
+	{
+		std::ofstream mark(GFX_START_MARK, std::ios::trunc);
+	}
+	else
+	{
+		std::filesystem::remove(GFX_START_MARK, error);
+	}
+#else
+	(void)Starting;
+#endif
+}
+
+// the question about the report of the last crash, asked before the renderer starts when that crash came while it started: the window
+// of the question is drawn by the renderer (run_crashgui()), so a crash in its start, which repeats at every start, would never let it
+// show. a box of the system asks instead, on Windows, where the reports are made
+void ask_crash_report_before_gfx()
+{
+#if defined(WITH_CRASHPAD) && defined(_WIN32)
+	std::error_code error;
+	if ((false == crashreport_is_pending()) || Global.test.enabled || (false == std::filesystem::exists(GFX_START_MARK, error)))
+	{
+		return;
+	}
+	auto const polish{Global.asLang == "pl"};
+	auto const *text{
+		polish ? L"Podczas ostatniego uruchomienia symulator uległ awarii przy uruchamianiu grafiki.\nWysłać raport o błędzie do deweloperów?" :
+		         L"The simulator crashed while starting the graphics during the last launch.\nSend the crash report to the developers?"};
+	auto const *caption{polish ? L"Raportowanie błędów" : L"Crash reporting"};
+	if (::MessageBoxW(nullptr, text, caption, MB_YESNO | MB_ICONERROR) == IDYES)
+	{
+		crashreport_upload_accept();
+	}
+	else
+	{
+		crashreport_upload_reject();
+	}
+#endif
 }
 
 } // namespace
@@ -473,17 +561,23 @@ int eu07_application::init(int Argc, char *Argv[])
 		return result;
 	}
 
+	ask_crash_report_before_gfx();
+	mark_gfx_start(true);
 	if ((result = init_gfx()) != 0)
 	{
+		// a start which failed, not one which crashed
+		mark_gfx_start(false);
 		ErrorLog("Failed to initialize GFX!");
 		return result;
 	}
 
 	if ((result = init_ui()) != 0)
 	{ // ui now depends on activated renderer
+		mark_gfx_start(false);
 		ErrorLog("Failed to init UI!");
 		return result;
 	}
+	mark_gfx_start(false);
 	if (crashreport_is_pending() && false == Global.test.enabled)
 	{ // run crashgui as early as possible: it's drawn by the renderer
 		if ((result = run_crashgui()) != 0)
@@ -767,6 +861,7 @@ int eu07_application::run()
 			m_network->update();
 
 		Timer::subsystem.mainloop_total.stop();
+		write_performance_log();
 		// fpslimit: wait for the next frame's slot (eu07/maszyna#416)
 		if (auto const nextframe{framepacer.next_frame(frame_pacer::clock::now(), Global.minframetime)})
 		{
@@ -1432,6 +1527,9 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		}
 		simulation::apply_test_mode_settings();
 	}
+
+	// a renderer this build doesn't have: the values of the removed renderers are taken for "default" as eu07.ini is read
+	// (global_settings::ConfigParse), and a vulkan renderer which can't run here falls back to opengl (select_gfx_backend())
 
 	return 0;
 }

@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the walk of the scene shared by the renderers (stage N6 of claude/vulkan14-renderer-plan.md, decision K11): the decisions of
+// the walk of the scene shared by the renderers: the decisions of
 // what is drawn in a pass (the sections, cells, tracks, shapes, models, instances, vehicles, the cab, the translucent parts),
 // in which order, with which material, transform and level of detail. a renderer derives from it and gets the draws through
 // the walk_* methods: the opengl renderer makes them at once (the same gl calls in the same order as before the walk was
@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "physics/vehicletypes.h"
 #include "rendering/geometrybank.h"
 #include "rendering/openglcamera.h"
 #include "scene/scene.h"
@@ -163,6 +164,8 @@ class scene_walk
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
 	void Render(TSubModel *Submodel);
+	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
+	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);
 	void Render(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last);
 	// renders the per-track sleeper instances (TTrack::m_sleeper_local_transforms) via GPU instancing.
@@ -178,7 +181,7 @@ class scene_walk
 	bool Render_cab(TDynamicObject const *Dynamic, float const Lightlevel, bool const Alpha = false);
 	bool Render_interior(bool const Alpha = false);
 	bool Render_lowpoly(TDynamicObject *Dynamic, float const Squaredistance, bool const Setup, bool const Alpha = false);
-	bool Render_coupler_adapter(TDynamicObject *Dynamic, float const Squaredistance, int const End, bool const Alpha = false);
+	bool Render_coupler_adapter(TDynamicObject *Dynamic, float const Squaredistance, VehicleEnd const End, bool const Alpha = false);
 	void Render(TMemCell *Memcell);
 	void Render_Alpha(scene::basic_region *Region);
 	void Render_Alpha(cell_sequence::reverse_iterator First, cell_sequence::reverse_iterator Last);
@@ -297,7 +300,7 @@ class scene_walk
 	virtual void walk_instances_end() {}
 	// the geometry of the backend and whether it draws blended now, for the draws recorded for the gpu culling
 	virtual gfx::geometrybank_manager &walk_geometry() = 0;
-	// the walks of the groups of a culling split among several threads (the stage M3 of claude/vulkan14-renderer-plan.md): whether the
+	// the walks of the groups of a culling split among several threads: whether the
 	// backend does it for this many groups (by default not), and the tasks run, each by a helper given the state of this walk (its
 	// pass, its model block and blending, its recording of the draws), which Work walks a part of the groups with; returns once all of
 	// them are done

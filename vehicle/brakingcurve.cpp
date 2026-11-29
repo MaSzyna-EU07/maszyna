@@ -87,4 +87,12 @@ double demand(approach const &Approach, brake_table const *Pneumatictable) {
 	return shaped_demand(velocity, Approach.target, room + 0.1 / 25.92, Approach.gravity, *table);
 }
 
+bool stops_where_it_is(double const Velocity, double const Room, double const Gravity) {
+
+	constexpr double walking_pace{5.0}; // [km/h]
+	constexpr double last_metres{2.0}; // [m]
+	constexpr double descent{0.025}; // [m/s2] about 2.5 per mille down, as the AI takes a gradient going downhill
+	return (Gravity > descent) && (Velocity < walking_pace) && (Room < last_metres);
+}
+
 } // namespace braking_curve
