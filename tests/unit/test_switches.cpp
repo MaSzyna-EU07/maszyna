@@ -7,10 +7,10 @@
 TEST_CASE("switches: the train heating switch can spring back (MaSzyna-EU07/maszyna#85)") {
 	SUBCASE("impulse") {
 		test::vehicle vehicle{test::definition::load("cab_vehicle").set("Switches", "TrainHeating", "Impulse")};
-		CHECK(vehicle->HeatingSwitchImpulse); // whichever the case it's written in
+		CHECK(vehicle->trainHeating.config.switchImpulse); // whichever the case it's written in
 	}
 	SUBCASE("a plain switch by default") {
 		test::vehicle vehicle{test::definition::load("cab_vehicle")};
-		CHECK_FALSE(vehicle->HeatingSwitchImpulse);
+		CHECK_FALSE(vehicle->trainHeating.config.switchImpulse);
 	}
 }

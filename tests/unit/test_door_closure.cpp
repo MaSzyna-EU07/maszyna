@@ -50,13 +50,13 @@ TEST_CASE("door closure: a unit with permits, locked, released by the permit and
 	CHECK(consist_closure(scenario) == door_closure_t::locked);
 
 	scenario.act("permit left");
-	cab.PermitDoors(side::left, true);
+	cab.PermitDoors(VehicleSide::left, true);
 	scenario.wait(2.0);
 	CHECK(last.door_closure() == door_closure_t::released);
 	CHECK(consist_closure(scenario) == door_closure_t::released);
 
 	scenario.act("the last car opens its own door");
-	last.OperateDoors(side::left, true, range_t::local);
+	last.OperateDoors(VehicleSide::left, true, range_t::local);
 	scenario.wait(5.0);
 	// the cab's own doors stay closed, the train is open all the same
 	CHECK(cab.door_closure() == door_closure_t::released);
@@ -64,15 +64,15 @@ TEST_CASE("door closure: a unit with permits, locked, released by the permit and
 	CHECK(consist_closure(scenario) == door_closure_t::open);
 
 	scenario.act("close, the steps stay out under the permit");
-	last.OperateDoors(side::left, false, range_t::local);
-	cab.OperateDoors(side::left, false);
+	last.OperateDoors(VehicleSide::left, false, range_t::local);
+	cab.OperateDoors(VehicleSide::left, false);
 	scenario.wait(10.0);
-	CHECK(last.Doors.instances[side::left].position <= 0.f);
+	CHECK(last.Doors.instances[VehicleSide::left].position <= 0.f);
 	// a step out isn't a closed door
 	CHECK(consist_closure(scenario) == door_closure_t::open);
 
 	scenario.act("revoke the permit");
-	cab.PermitDoors(side::left, false);
+	cab.PermitDoors(VehicleSide::left, false);
 	scenario.wait(10.0);
 	CHECK(consist_closure(scenario) == door_closure_t::locked);
 }
@@ -90,11 +90,11 @@ TEST_CASE("door closure: the doors of a unit without permits are released at a s
 	CHECK(middle.door_closure() == door_closure_t::locked);
 	CHECK(consist_closure(scenario) == door_closure_t::released);
 	scenario.act("open right");
-	cab.OperateDoors(side::right, true);
+	cab.OperateDoors(VehicleSide::right, true);
 	scenario.wait(10.0);
 	CHECK(consist_closure(scenario) == door_closure_t::open);
 	scenario.act("close right");
-	cab.OperateDoors(side::right, false);
+	cab.OperateDoors(VehicleSide::right, false);
 	scenario.wait(10.0);
 	CHECK(consist_closure(scenario) == door_closure_t::released);
 }
@@ -105,8 +105,8 @@ TEST_CASE("door closure: a locomotive has no doors to signal, its coach does") {
 	scenario.start_up();
 	CHECK(scenario.cab().door_closure() == door_closure_t::none);
 	scenario.act("open right");
-	scenario.cab().PermitDoors(side::right, true);
-	scenario.cab().OperateDoors(side::right, true);
+	scenario.cab().PermitDoors(VehicleSide::right, true);
+	scenario.cab().OperateDoors(VehicleSide::right, true);
 	scenario.wait(10.0);
 	CHECK(scenario.vehicle(1).door_closure() == door_closure_t::open);
 	CHECK(consist_closure(scenario) == door_closure_t::open);
