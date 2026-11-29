@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "zstd.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <iterator>
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <thread>
 #include <type_traits>
 #include <span>
+#include <unordered_set>
 
 namespace eu07m {
 
@@ -341,6 +343,8 @@ bool section_bytes::strings(std::vector<std::string> &Output, std::string &Error
 
 // the largest section unpacked, so a broken file can't make the reader take all the memory
 constexpr std::uint64_t section_size_limit{std::uint64_t{1} << 30};
+// and the most all the sections of a model may unpack to together
+constexpr std::uint64_t model_size_limit{std::uint64_t{2} << 30};
 
 class file_reader {
   public:
@@ -377,6 +381,8 @@ bool file_reader::read_header(file_header &Header) {
 		return fail(std::format("the model has version {}.{}, this program reads version {}", Header.major, Header.minor, version_major));
 	if (Header.file_size > m_file.size())
 		return fail(std::format("the file is cut short: {} bytes of {}", m_file.size(), Header.file_size));
+	if (Header.file_size < sizeof(file_header))
+		return fail(std::format("the file claims {} bytes, less than its header", Header.file_size));
 	m_file = m_file.first(Header.file_size);
 	if (m_options.verify_hash && hash_bytes(m_file.subspan(sizeof(file_header))) != Header.content_hash)
 		return fail("the content of the file doesn't match its hash");
@@ -390,15 +396,19 @@ bool file_reader::read_entries(file_header const &Header, std::vector<section_en
 	Entries.resize(Header.section_count);
 	if (false == Entries.empty())
 		std::memcpy(Entries.data(), m_file.data() + Header.toc_offset, tablesize);
-	std::vector<std::uint32_t> seen;
+	std::unordered_set<std::uint32_t> seen;
+	seen.reserve(Entries.size());
+	std::uint64_t total{0};
 	for (auto const &entry : Entries) {
 		if (entry.offset > m_file.size() || entry.stored_size > m_file.size() - entry.offset)
 			return fail(std::format("section {} lies outside the file", fourcc_name(entry.id)));
 		if (entry.size > section_size_limit)
 			return fail(std::format("section {} claims {} bytes", fourcc_name(entry.id), entry.size));
-		if (std::ranges::find(seen, entry.id) != seen.end())
+		if (false == seen.insert(entry.id).second)
 			return fail(std::format("section {} appears twice", fourcc_name(entry.id)));
-		seen.push_back(entry.id);
+		total += entry.size;
+		if (total > model_size_limit)
+			return fail(std::format("the sections claim more than {} bytes together", model_size_limit));
 	}
 	return true;
 }
@@ -523,11 +533,18 @@ bool file_reader::read_streams(std::vector<section_entry> const &Sections, model
 	std::vector<section_entry> streams;
 	std::ranges::copy_if(Sections, std::back_inserter(streams), [](section_entry const &Entry) { return is_vertex_stream(Entry.id); });
 	std::vector<std::string> errors(streams.size());
+	// a stream which can't be had (its memory, say) is an error of the file like the others: an exception left in a thread
+	// of its own would end the program
 	auto const unpack_one{[this, &streams, &errors, &Model](std::size_t const Index) {
-		file_reader worker{m_file, m_options};
-		bool handled{false};
-		if (false == worker.vertex_stream(streams[Index], Model, handled))
-			errors[Index] = std::move(worker.m_error);
+		try {
+			file_reader worker{m_file, m_options};
+			bool handled{false};
+			if (false == worker.vertex_stream(streams[Index], Model, handled)) // NOSONAR: S2259 false positive, worker is a local object and no pointer is null here
+				errors[Index] = std::move(worker.m_error);
+		}
+		catch (std::exception const &Error) {
+			errors[Index] = std::format("section {} can't be unpacked: {}", fourcc_name(streams[Index].id), Error.what());
+		}
 	}};
 	{
 		std::vector<std::jthread> workers;
@@ -541,6 +558,21 @@ bool file_reader::read_streams(std::vector<section_entry> const &Sections, model
 	if (auto const failed{std::ranges::find_if(errors, [](std::string const &Error) { return false == Error.empty(); })}; failed != errors.end())
 		return fail(*failed);
 	return true;
+}
+
+// the sections this reader reads: every case of dispatch() below, kept in step with it (a section left out would be
+// passed over by the game as one it doesn't know)
+constexpr std::array known_sections{section::strings,      section::name_index,         section::nodes,          section::transforms,
+                                    section::meshes,       section::primitives,         section::positions,      section::attributes,
+                                    section::skin_weights, section::skin_weights_wide,  section::userdata,       section::bindings,
+                                    section::indices16,    section::indices32,          section::materials,      section::skins,
+                                    section::skin_joints,  section::vertex_groups,      section::vertex_group_items, section::vertex_group_weights,
+                                    section::components,   section::component_data,     section::bounds,         section::edit,
+                                    section::clips,        section::clip_tracks,        section::key_times,      section::key_vectors,
+                                    section::key_rotations, section::geometry_references};
+
+bool known_section(std::uint32_t const Id) {
+	return std::ranges::find(known_sections, Id) != known_sections.end();
 }
 
 bool file_reader::dispatch(section_entry const &Entry, section_bytes const &Section, model &Model) {
@@ -609,6 +641,17 @@ read_result file_reader::run(model &Model) {
 	for (auto const &entry : sections) {
 		if (is_vertex_stream(entry.id))
 			continue;
+		if (false == known_section(entry.id)) {
+			// a section this reader doesn't know: one the model needs is refused before its codec is looked at; one it can
+			// do without is passed over before it is unpacked, unless the tools keep it to write it back, and always when it
+			// is in the codec of the streams, which this reader unpacks only for the streams it knows
+			if ((entry.flags & section_flags::required) != 0) {
+				Model = model{};
+				return {false, std::format("the model needs section {}, which this program doesn't know", fourcc_name(entry.id))};
+			}
+			if (false == m_options.keep_unknown || (entry.flags & section_flags::meshopt) != 0)
+				continue;
+		}
 		std::span<std::byte const> bytes;
 		if (false == unpack(entry, storage, bytes) || false == dispatch(entry, section_bytes{entry.id, bytes}, Model)) {
 			Model = model{};
@@ -872,11 +915,16 @@ void validator::node(std::uint32_t const Index, node_record const &Node) {
 void validator::nodes() {
 	for (std::uint32_t idx = 0; idx < m_model.nodes.size() && false == full(); ++idx)
 		node(idx, m_model.nodes[idx]);
-	// a node within the subtree of another has it as an ancestor: the subtrees nest
+	// the subtrees nest, and the parent of each node is the innermost node whose subtree holds it, so the tree the ranges
+	// give is the one the parents give
+	std::vector<std::uint32_t> open;
 	for (std::uint32_t idx = 0; idx < m_model.nodes.size() && false == full(); ++idx) {
-		auto const parent{m_model.nodes[idx].parent};
-		if (parent >= 0 && parent < static_cast<std::int64_t>(idx) && idx >= m_model.nodes[parent].subtree_end)
-			fault(std::format("node {} lies outside the subtree of its parent", idx));
+		while (false == open.empty() && m_model.nodes[open.back()].subtree_end <= idx)
+			open.pop_back();
+		auto const holder{open.empty() ? std::int64_t{-1} : std::int64_t{open.back()}};
+		if (m_model.nodes[idx].parent != holder)
+			fault(std::format("node {} has parent {}, but lies in the subtree of node {}", idx, m_model.nodes[idx].parent, holder));
+		open.push_back(idx);
 	}
 }
 
