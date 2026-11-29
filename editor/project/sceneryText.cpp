@@ -219,7 +219,15 @@ class reader
 			m_output.files.push_back(std::move(file));
 			return;
 		}
-		// a file including itself, on its own or through others, would never end
+		// a file including itself, on its own or through others, would never end: not read again while it's being read
+		if (auto const reading{std::ranges::find_if(m_frames, [this, &file](frame const &Frame) { return same_file(m_output.files[Frame.file].name, file.name); })};
+		    reading != m_frames.end())
+		{
+			file.missing = true;
+			m_output.problems.push_back(file.name + " includes itself, included from " + m_output.files[Parent].name + " line " + std::to_string(Line));
+			m_output.files.push_back(std::move(file));
+			return;
+		}
 		if (m_frames.size() >= kDepth)
 		{
 			file.missing = true;
