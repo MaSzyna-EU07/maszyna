@@ -325,6 +325,9 @@ void pair::find_neighbours() {
 		                                        othermover.Couplers[other.end].adapter_length);
 		mover.Neighbours[1 - self.end] = neighbour_data();
 	}
+	if (neighbours_found) {
+		neighbours_found();
+	}
 }
 
 void pair::step(track const &Track, double Dt) {

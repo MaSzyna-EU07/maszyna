@@ -3094,6 +3094,27 @@ std::string_view side_name( int const Side ) {
     return Side < 0 ? "right" : "none";
 }
 
+// the level unit vector the vehicle moves along with a positive V, its front
+glm::dvec3 level_front_of( TDynamicObject const &Vehicle ) {
+    glm::dvec3 const front { Vehicle.VectorFront().x, 0.0, Vehicle.VectorFront().z };
+    auto const length { glm::length( front ) };
+    return length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
+}
+
+// physics.derailment new, either vehicle of the pair off the track: the distance between their ends where they are, and
+// the shares the moves of both vehicles along their own axes have in it (TMoverParameters::coupler_gap_change()): along
+// the direction they are apart in, which for ends gone past each other is the other way than along the track
+void measure_off_track( neighbour_data &Neighbour, TDynamicObject const &Self, int const End ) {
+    auto const &other { *Neighbour.vehicle };
+    auto const meeting { derail_motion::meet( end_point_of( Self, End ), end_point_of( other, Neighbour.vehicle_end ) ) };
+    // pressed into each other the buffers give along the bisector of the bend, apart the coupling between the beams
+    auto const direction { meeting.gap < 0.0 ? meeting.push : meeting.pull };
+    Neighbour.distance = static_cast<float>( meeting.gap );
+    Neighbour.off_track = true;
+    Neighbour.own_share = -glm::dot( direction, level_front_of( Self ) );
+    Neighbour.other_share = glm::dot( direction, level_front_of( other ) );
+}
+
 } // namespace
 
 double TDynamicObject::off_track_gap( int const End ) const {
@@ -3332,7 +3353,7 @@ void TDynamicObject::move_off_track( double const Distance ) {
         crop_off_track_terrain();
     }
 
-    pull_neighbours( Distance );
+    pull_neighbours( time );
 
     // what it cost: a frame of the vehicle off the track should take well under a millisecond
     auto const took { seconds_since( started ) };
@@ -3358,7 +3379,7 @@ void TDynamicObject::place_off_track() {
     m_offtrackplaced = true;
 }
 
-void TDynamicObject::pull_neighbours( double const Distance ) {
+void TDynamicObject::pull_neighbours( double const Time ) {
 
     for( int end = end::front; end <= end::rear; ++end ) {
         auto const &coupler { MoverParameters->Couplers[ end ] };
@@ -3384,7 +3405,10 @@ void TDynamicObject::pull_neighbours( double const Distance ) {
         auto const magnitude { glm::length( glm::dvec3 { force.x, 0.0, force.z } ) };
         auto const mass { other.TotalMass - other.Mred };
         auto const ratio { derail_motion::pull_ratio( magnitude, angle, mass, other.NAxles ) };
-        if( false == m_pulledoff[ end ].update( ratio >= derailment::climbing_limit, Distance ) ) {
+        // the flange climbs the rail over the distance the wheels of the vehicle pulled run along it, whatever this one
+        // does: lying at rest beside the track, it went on pulling the vehicle running past it, which then never got
+        // the distance the climb takes
+        if( false == m_pulledoff[ end ].update( ratio >= derailment::climbing_limit, std::abs( other.V ) * Time ) ) {
             continue;
         }
         // the way the force across it goes: towards this one pulled, away from it pushed
@@ -8443,10 +8467,11 @@ TDynamicObject::update_neighbours() {
 //            neighbour.vehicle = coupler.Connected;
 //            neighbour.vehicle_end = coupler.ConnectedNr;
             neighbour.distance = TMoverParameters::CouplerDist( MoverParameters, coupler.Connected );
+            neighbour.off_track = false;
             if( MoverParameters->OffTrack.active() || neighbour.vehicle->MoverParameters->OffTrack.active() ) {
                 // physics.derailment new: off the track the bodies turn against each other, the ends meet where they are
                 // (the distance between the middles less the half lengths would press the buffers of a bent pair)
-                neighbour.distance = off_track_gap( end );
+                measure_off_track( neighbour, *this, end );
             }
             // take into account potential adapters attached to the couplers
             auto const &othercoupler { neighbour.vehicle->MoverParameters->Couplers[ neighbour.vehicle_end ] };
@@ -8475,7 +8500,7 @@ TDynamicObject::update_neighbours() {
                 neighbour.distance = TMoverParameters::CouplerDist( MoverParameters, neighbour.vehicle->MoverParameters );
                 if( MoverParameters->OffTrack.active() || neighbour.vehicle->MoverParameters->OffTrack.active() ) {
                     // physics.derailment new: the ends where they are, as for a coupled pair
-                    neighbour.distance = off_track_gap( end );
+                    measure_off_track( neighbour, *this, end );
                 }
                 // take into account potential adapters attached to the couplers
                 auto const &othercoupler { neighbour.vehicle->MoverParameters->Couplers[ neighbour.vehicle_end ] };

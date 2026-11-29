@@ -1364,6 +1364,12 @@ struct neighbour_data
 	TDynamicObject *vehicle{nullptr}; // detected obstacle
 	int vehicle_end{-1}; // facing end of the obstacle
 	float distance{10000.f}; // distance to the obstacle // NOTE: legacy value. TBD, TODO: use standard -1 instead?
+	// physics.derailment new, either vehicle off the track: the distance is between the ends where they are, and it
+	// changes with the moves of the vehicles (along their own axes, as V and dMoveLen go) by these shares of them,
+	// rather than as along a track. see TMoverParameters::coupler_gap_change()
+	bool off_track{false};
+	double own_share{0.0};
+	double other_share{0.0};
 };
 
 struct speed_control
@@ -2885,6 +2891,10 @@ class TMoverParameters
 	bool coupler_physics_at(int const End) const;
 	// the force of the coupling at the end by the physical model (couplerphysics in eu07.ini), see couplerphysics.h
 	double coupler_force_physical(int const End, double const dt);
+	// how much the distance to the vehicle at the End grows [m, or m/s] when this vehicle moves (Own) and the other one
+	// moves (Other) along their axes: along a track the difference of the two moves; with either vehicle off the
+	// track (Neighbours[End].off_track) by the shares of them the ends have in the direction they are apart in
+	double coupler_gap_change(int const End, double const Own, double const Other) const;
 	// with the physical model: whether the vehicles at the end hit the stop of their springs at the last update and
 	// still close in on it, so that they collide; a hit hard enough breaks the coupling or crushes the buffers
 	bool coupler_stop_hit(int const End, TMoverParameters &Other, int const OtherEnd);

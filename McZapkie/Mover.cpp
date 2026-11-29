@@ -6658,7 +6658,10 @@ void TMoverParameters::ComputeTotalForce(double dt)
 			// the velocities before the step, the forces of all the vehicles come before their movement
 			Couplers[end].closing = -CouplerVelocityDifference(end, *Neighbours[end].vehicle->MoverParameters, Neighbours[end].vehicle_end) * DirF(end);
 			Couplers[end].CForce = CouplerForce(end, dt);
-			FTrain += Couplers[end].CForce;
+			// off the track (physics.derailment new) the vehicles are apart in another direction than along the axis of
+			// this one: of the force between them, along it the share the gap goes by, which for ends gone past each
+			// other is the other way. the force as a whole stays in CForce, for the motion off the track
+			FTrain += Couplers[end].CForce * (Neighbours[end].off_track ? coupler_gap_change(end, 1.0, 0.0) * DirF(end) : 1.0);
 			// what the buffers of the pair take in, for the budget of the crush (physics.collisions new and monitor)
 			auto &coupler{Couplers[end]};
 			coupler.contact.update(coupler.Dist < 0.0, coupler.CheckCollision, coupler.closing, compression_at(coupler, end), std::max(0.0, -coupler.Dist), dt);
@@ -7095,6 +7098,19 @@ int coupler_sounds(coupler_sound_input const &Input)
 
 } // namespace
 
+double TMoverParameters::coupler_gap_change(int const End, double const Own, double const Other) const
+{
+	auto const &neighbour{Neighbours[End]};
+	if (neighbour.off_track)
+	{
+		return neighbour.own_share * Own + neighbour.other_share * Other;
+	}
+	// the gap opens up when the front end falls behind the vehicle ahead of it, or the rear end runs ahead of the one
+	// behind; the other vehicle's move turned around when the vehicles face each other
+	auto const other{Other * DirPatch(End, neighbour.vehicle_end)};
+	return End == end::front ? other - Own : Own - other;
+}
+
 double TMoverParameters::coupler_force_physical(int const End, double const dt)
 {
 	auto &thiscoupler{Couplers[End]};
@@ -7103,11 +7119,12 @@ double TMoverParameters::coupler_force_physical(int const End, double const dt)
 	auto &othercoupler{othervehicle->Couplers[otherend]};
 	auto &state{thiscoupler.physics_state};
 
-	// the gap as it is now: the distance found at the start of the frame, and the movement of both vehicles since
-	auto const othervehiclemove{othervehicle->dMoveLen * DirPatch(End, otherend)};
-	auto const gap{Neighbours[End].distance + (End == end::front ? othervehiclemove - dMoveLen : dMoveLen - othervehiclemove)};
-	// the gap opens up when the front end falls behind the vehicle ahead of it, or the rear end runs ahead of the one behind
-	auto const gaprate{CouplerVelocityDifference(End, *othervehicle, otherend) * DirF(End)};
+	// the gap as it is now: the distance found at the start of the frame, and the movement of both vehicles since.
+	// off the track the ends of a pair may have gone past each other, where a move along the track that would close
+	// them on it opens the gap; taken as along the track, the draw gear unloaded while the gap grew far past its travel,
+	// and the coupling neither held nor broke
+	auto const gap{Neighbours[End].distance + coupler_gap_change(End, dMoveLen, othervehicle->dMoveLen)};
+	auto const gaprate{coupler_gap_change(End, V, othervehicle->V)};
 	auto const coupled{thiscoupler.CouplingFlag != coupling::faux};
 	auto const adapter{thiscoupler.has_adapter() || othercoupler.has_adapter()};
 
@@ -7159,7 +7176,7 @@ bool TMoverParameters::coupler_stop_hit(int const End, TMoverParameters &Other, 
 	auto &state{thiscoupler.physics_state};
 
 	// the draw gear went solid with the gap opening up, the buffers with it closing
-	auto const gaprate{CouplerVelocityDifference(End, Other, OtherEnd) * DirF(End)};
+	auto const gaprate{coupler_gap_change(End, V, Other.V)};
 	auto const closing{state.stop > 0 ? gaprate : -gaprate};
 	if (state.stop == 0 || closing <= 0.0)
 	{
