@@ -135,7 +135,7 @@ void write_performance_log()
 	slow = 0;
 	stalled = 0;
 	frames = 0;
-	out << std::format("==== {:.1f} s\n", Timer::GetTime()) << GfxRenderer->info_times() << "\n" << GfxRenderer->info_stats() << "\n";
+	out << GfxRenderer->info_times() << "\n" << GfxRenderer->info_stats() << "\n";
 }
 } // namespace
 
