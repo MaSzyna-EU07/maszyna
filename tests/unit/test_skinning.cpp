@@ -139,8 +139,29 @@ TEST_CASE("skinning: the bind pose leaves the vertices where they are") {
 	auto const placed{glm::translate(glm::rotate(glm::mat4{1.f}, 0.7f, glm::vec3{0.f, 1.f, 0.f}), glm::vec3{10.f, 5.f, -3.f})};
 	std::vector<glm::mat4> const placedjoints{placed, placed * tipbind};
 	CHECK(skinning::rest_pose(skinning::palette(placed, placedjoints, inversebind), 1e-4f));
+	// the default tolerance, scaled by the distances the palette was made of: a model far from the origin is at rest as well
+	auto const distant{glm::translate(glm::mat4{1.f}, glm::vec3{1500.f, 40.f, -2300.f})};
+	std::vector<glm::mat4> const distantjoints{distant, distant * tipbind};
+	CHECK(skinning::rest_pose(skinning::palette(distant, distantjoints, inversebind), 1e-5f, skinning::palette_scale(distant, distantjoints)));
 	std::vector<glm::mat4> const moved{glm::translate(glm::mat4{1.f}, glm::vec3{0.f, 0.1f, 0.f})};
 	CHECK_FALSE(skinning::rest_pose(moved));
+	CHECK_FALSE(skinning::rest_pose(moved, 1e-5f, skinning::palette_scale(distant, distantjoints)));
+}
+
+TEST_CASE("skinning: the normals of a part scaled unevenly stay square to its surface") {
+	// a joint stretched twice along x: a surface at 45 degrees leans towards y, its normal towards x less
+	std::vector<glm::mat4> const palette{glm::scale(glm::mat4{1.f}, glm::vec3{2.f, 1.f, 1.f})};
+	auto vertex{vertex_at({0.f, 0.f, 0.f})};
+	vertex.normal = glm::normalize(glm::vec3{1.f, 1.f, 0.f});
+	std::vector<gfx::basic_vertex> const rest{vertex};
+	std::vector<skinning::vertex_weights> const weights{{{0, 0, 0, 0}, {1.f, 0.f, 0.f, 0.f}}};
+	std::vector<gfx::basic_vertex> out(1);
+	skinning::skin_vertices(rest, weights, palette, out);
+	CHECK(close_to(out[0].normal, glm::normalize(glm::vec3{0.5f, 1.f, 0.f})));
+	// a mirroring joint keeps the normal facing out
+	std::vector<glm::mat4> const mirror{glm::scale(glm::mat4{1.f}, glm::vec3{-1.f, 1.f, 1.f})};
+	skinning::skin_vertices(rest, weights, mirror, out);
+	CHECK(close_to(out[0].normal, glm::normalize(glm::vec3{-1.f, 1.f, 0.f})));
 }
 
 TEST_CASE("skinning: a joint turned moves its vertices, blended by the weights") {

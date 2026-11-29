@@ -56,8 +56,12 @@ template <typename Weight> vertex_weights unpack(std::array<std::uint16_t, 4> co
 // Mesh and Joint posed from the root of the model, so the placement of the instance cancels out
 std::vector<glm::mat4> palette(glm::mat4 const &Mesh, std::span<glm::mat4 const> Joints, std::span<glm::mat4 const> InverseBind);
 
-// true when every matrix of the palette leaves the vertices where they are (within Tolerance): the rest pose
-bool rest_pose(std::span<glm::mat4 const> Palette, float Tolerance = 1e-5f);
+// true when every matrix of the palette leaves the vertices where they are: the rest pose. the rotation within Tolerance, the
+// translation within Tolerance times Scale (at least 1), the distance from the origin of what the palette was made of
+// (palette_scale()), as the float chain rounds in proportion to it
+bool rest_pose(std::span<glm::mat4 const> Palette, float Tolerance = 1e-5f, float Scale = 1.f);
+// the largest distance from the origin along an axis of the mesh and the joints a palette is made of
+float palette_scale(glm::mat4 const &Mesh, std::span<glm::mat4 const> Joints);
 
 // the vertices moved by the palette: positions by the blended matrix, normals and tangents by its rotation, renormalised. a joint out
 // of the palette counts as the identity. Out has as many vertices as Rest

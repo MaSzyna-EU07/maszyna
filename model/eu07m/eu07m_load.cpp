@@ -148,6 +148,10 @@ void submodel_builder::build(std::uint32_t const Index, TSubModel &Submodel) {
 	// 0 is no limit (a model made anew); a converted one carries the range of its E3D submodel. the submodel keeps its default
 	Submodel.fSquareMaxDist = node.range_max_sq > 0.f ? node.range_max_sq : Submodel.fSquareMaxDist;
 	transform(Index, Submodel);
+	// a model made anew has no E3D flags (legacy_flags 0): a node of it with a transform keeps it as one converted from E3D does
+	// (0x8000), or the walk and posed_transform() would leave it out, and with it the joints of the skins
+	if ((node.legacy_flags == 0) && (Submodel.iMatrix >= 0) && (m_transforms[Index] != glm::mat4{1.f}))
+		Submodel.iFlags |= 0x8000;
 	auto const parts{parts_of(m_model, node)};
 	Submodel.b_Anim = parts.animation;
 	Submodel.eType = TP_ROTATOR;

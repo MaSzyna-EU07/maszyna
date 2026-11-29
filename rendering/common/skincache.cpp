@@ -64,8 +64,9 @@ geometry_handle skin_cache::geometry(TSubModel &Submodel, TModel3d const &Model,
 		{
 			joints.emplace_back(joint != nullptr ? joint->posed_transform() : glm::mat4{1.f});
 		}
-		auto palette{skinning::palette(Submodel.posed_transform(), joints, skin.inverse_bind)};
-		cached.posed = (false == skinning::rest_pose(palette));
+		auto const mesh{Submodel.posed_transform()};
+		auto palette{skinning::palette(mesh, joints, skin.inverse_bind)};
+		cached.posed = (false == skinning::rest_pose(palette, 1e-5f, skinning::palette_scale(mesh, joints)));
 		if (cached.posed && (palette != cached.palette))
 		{
 			cached.vertices.resize(source->rest.size());
