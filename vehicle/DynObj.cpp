@@ -6089,9 +6089,16 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
                     Global.asCurrentTexturePath = asBaseDir; // biezaca sciezka do tekstur to dynamic/...
                     // a test run without the assets needs of the interior the names and places of its parts only: the
                     // compartments, the driver figures, the doors. the geometry is drawn and nothing else
-                    g_model_layout_only_request = Global.test.skip_assets();
-                    mdLowPolyInt = TModelsManager::GetModel(asModel, true);
-                    g_model_layout_only_request = false;
+                    {
+                        // cleared again however GetModel() leaves, a throw included
+                        struct layout_only_request {
+                            explicit layout_only_request( bool const Request ) { g_model_layout_only_request = Request; }
+                            ~layout_only_request() { g_model_layout_only_request = false; }
+                            layout_only_request( layout_only_request const & ) = delete;
+                            layout_only_request &operator=( layout_only_request const & ) = delete;
+                        } const request { Global.test.skip_assets() };
+                        mdLowPolyInt = TModelsManager::GetModel(asModel, true);
+                    }
                 }
 
                 else if(token == "coupleradapter:") {

@@ -99,8 +99,9 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 				mFailBit = true;
 			}
 		}
-		if (false == mFailBit)
+		if (false == mFailBit && load_cache::enabled())
 		{
+			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
 			load_cache::keep_file(Path + Stream, std::make_shared<std::string const>(mBuffer));
 		}
 		}

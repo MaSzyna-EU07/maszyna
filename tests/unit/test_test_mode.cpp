@@ -218,7 +218,7 @@ TEST_CASE("test mode: the road vehicles are left out without the assets, unless 
 TEST_CASE("test mode: a node left out without the assets takes the random numbers of its uuid")
 {
 	// so the simulation draws after it the numbers it would with the node, and a case runs the same with --test-no-assets
-	auto const saved{Global.random_engine};
+	auto const saved{Global.random_engine}; // NOSONAR: seeded on purpose, the test compares draws of the simulation's engine
 	Global.random_engine.seed(507);
 	[[maybe_unused]] auto const uuid{UID::random()};
 	auto const withnode{Global.random_engine()};

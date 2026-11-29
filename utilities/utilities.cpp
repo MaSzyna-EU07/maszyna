@@ -745,7 +745,8 @@ template <> bool extract_value(bool &Variable, std::string const &Key, std::stri
 namespace load_cache {
 namespace {
 std::mutex lock;
-bool active{false};
+// read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
+std::atomic<bool> active{false};
 std::unordered_map<std::string, std::shared_ptr<std::string const>> files;
 std::unordered_map<std::string, bool> existing;
 } // namespace
@@ -760,12 +761,13 @@ void enable(bool const Enable)
 
 bool enabled()
 {
-	std::scoped_lock guard{lock};
 	return active;
 }
 
 std::shared_ptr<std::string const> file(std::string const &Name)
 {
+	if (false == active)
+		return {};
 	std::scoped_lock guard{lock};
 	if (false == active)
 		return {};
@@ -775,6 +777,8 @@ std::shared_ptr<std::string const> file(std::string const &Name)
 
 void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content)
 {
+	if (false == active)
+		return;
 	std::scoped_lock guard{lock};
 	if (active)
 		files.insert_or_assign(Name, std::move(Content));
@@ -782,6 +786,8 @@ void keep_file(std::string const &Name, std::shared_ptr<std::string const> Conte
 
 std::optional<bool> exists(std::string const &Name)
 {
+	if (false == active)
+		return std::nullopt;
 	std::scoped_lock guard{lock};
 	if (false == active)
 		return std::nullopt;
@@ -791,6 +797,8 @@ std::optional<bool> exists(std::string const &Name)
 
 void keep_exists(std::string const &Name, bool const Exists)
 {
+	if (false == active)
+		return;
 	std::scoped_lock guard{lock};
 	if (active)
 		existing.insert_or_assign(Name, Exists);
