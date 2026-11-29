@@ -126,6 +126,12 @@ couplers, collisions, derailment) and `vehicle/` (the vehicle in the scenery, th
   than a `physics::Vehicle &`. The vehicle decides when a part acts and follows up what a step of it reports. A test that sets a
   state directly uses the `...ForTest()` operation of the part, never a back door in the game's code. A new part follows the same
   pattern, and a part being worked on moves to it.
+- Outside `physics/` the state of a `physics::Vehicle` is changed only through its operations (`SetMainCtrlPos()`,
+  `SetLitLights()`, `UnloadStep()`, `ShakeVertically()`, ...), never by writing its fields; the only exception is its definition,
+  which the scenery and the `.mmd` adjust as the vehicle loads. A field the rest of the simulator only reads is private with a
+  query named as the field was (`Vmax()`, `Ft()`), a field nothing outside uses is private outright, and a new field starts
+  private. The same holds for `TController`: the cab and the events read it through its queries; only the debug and timetable
+  panels are its friends.
 - What concerns a consist rather than a vehicle works on the vehicles of the consist given to it in their order
   (`physics::ConsistBrakeBlending`), not on `TDynamicObject`, so that it can be tested without the scenery.
 - The renderer and the rest of the simulator outside `physics/` and `vehicle/` read a vehicle through `TDynamicObject` (its
