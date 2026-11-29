@@ -9,6 +9,7 @@
 #include "model/AnimModel.h"
 #include "application/application.h"
 
+#include <algorithm>
 #include <array>
 #include <limits>
 
@@ -32,6 +33,18 @@ ui::map_panel::object_info describe(map::map_object const &object)
 		}
 	}
 	return info;
+}
+
+// a vehicle which can't run on the rails (a car, a ship): the map draws the railway, not the roads, so the map of RmlUi leaves
+// them out, but for the one driven
+bool off_the_railway(TDynamicObject const &Vehicle)
+{
+	return false == TestFlag(Vehicle.MoverParameters->CategoryFlag, 1);
+}
+
+TDynamicObject const *driven_vehicle()
+{
+	return simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr;
 }
 
 } // namespace
@@ -515,10 +528,13 @@ glm::vec2 ui::map_panel::to_surface(glm::dvec3 const &world) const
 std::vector<ui::map_panel::train> ui::map_panel::trains() const
 {
 	std::vector<train> result;
+	auto const *driven = driven_vehicle();
 	// the vehicles the drivers of the consists are in
 	for (TDynamicObject const *vehicle : simulation::Vehicles.sequence())
 	{
 		if (!vehicle->Mechanik || !vehicle->Mechanik->primary())
+			continue;
+		if (vehicle != driven && off_the_railway(*vehicle))
 			continue;
 
 		std::string name = vehicle->Mechanik->TrainName();
@@ -616,7 +632,7 @@ std::vector<ui::map_panel::vehicle_mark> ui::map_panel::vehicles(float shortest)
 		return marks;
 	// the consist driven, from the vehicle driven to both ends
 	std::vector<TDynamicObject const *> own;
-	if (auto const *driven = (simulation::Train ? simulation::Train->Dynamic() : nullptr))
+	if (auto const *driven = driven_vehicle())
 	{
 		for (auto const *vehicle = driven; vehicle != nullptr; vehicle = vehicle->Prev())
 			own.push_back(vehicle);
@@ -627,6 +643,8 @@ std::vector<ui::map_panel::vehicle_mark> ui::map_panel::vehicles(float shortest)
 	{
 		auto const length = static_cast<float>(vehicle->MoverParameters->Dim.L) * scale;
 		if (length < shortest)
+			continue;
+		if (off_the_railway(*vehicle) && std::ranges::find(own, vehicle) == own.end())
 			continue;
 		glm::dvec3 const position = vehicle->GetPosition();
 		glm::vec2 const at = to_surface(position);

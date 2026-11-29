@@ -14,9 +14,10 @@ http://mozilla.org/MPL/2.0/.
 class keyboard_input;
 
 // the menu of the pause made with RmlUi, from ui/pausemenu.rml in the game folder or the copy built into the program: back to
-// the simulation, the settings of the graphics and of the sound (changed at once, written to eu07.ini on demand), the keys of
-// the controls, and the end of the simulation. shown in place of the window of the pause of imgui while RmlUi runs (ui.rmlui);
-// without it the window stays as it was
+// the simulation, the settings of the graphics and of the sound (most changed at once, those which would crash the renderer
+// changed only after a restart; written to eu07.ini on demand, after asking when some take effect only after a restart), the
+// keys of the controls, and the end of the simulation. shown in place of the window of the pause of imgui while RmlUi runs
+// (ui.rmlui); without it the window stays as it was
 class pause_menu
 {
   public:

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <optional>
 
 namespace ini_settings
 {
@@ -150,6 +151,42 @@ std::string with_values(std::string_view const Text, std::vector<value> const &V
 	for (auto const &line : split_lines(Text))
 		text.add(line);
 	return text.finish();
+}
+
+bool read_after(std::string_view const Text, std::string_view const Key, std::string_view const Other)
+{
+	std::optional<std::size_t> lastkey;
+	std::optional<std::size_t> lastother;
+	std::size_t index{0};
+	for (auto const &line : split_lines(Text))
+	{
+		auto const token{first_token(line.content)};
+		if (token == "endconfig")
+			break;
+		if (token == Key)
+			lastkey = index;
+		else if (token == Other)
+			lastother = index;
+		++index;
+	}
+	return lastkey.has_value() && lastother.has_value() && *lastkey > *lastother;
+}
+
+std::string commented_out(std::string_view const Text, std::string_view const Key)
+{
+	std::string text;
+	text.reserve(Text.size() + 16);
+	bool ended{false};
+	for (auto const &line : split_lines(Text))
+	{
+		auto const token{first_token(line.content)};
+		ended = ended || token == "endconfig";
+		if (false == ended && token == Key)
+			text += "//";
+		text += line.content;
+		text += line.end;
+	}
+	return text;
 }
 
 bool is_utf8(std::string_view const Text)

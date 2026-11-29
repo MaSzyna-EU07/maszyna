@@ -46,6 +46,8 @@ public:
         update() override;
     // the pause or the map of RmlUi is on
     bool holds_cursor() const override { return m_holdscursor; }
+	// the hud of RmlUi shows the hint of the control of the cab under the cursor
+	bool shows_tooltip() const override { return m_hudshown; }
 
 protected:
     void render_menu_contents() override;
@@ -85,4 +87,5 @@ private:
 	bool m_mapshown { false }; // m_mapscreen is on
 	bool m_mapescape { false }; // escape closed the map, its release is taken too
 	bool m_holdscursor { false }; // the pause or the map is on, the cursor is seen
+	bool m_hudshown { false }; // m_hud shows the parts, and the hint of the control under the cursor
 };

@@ -30,6 +30,13 @@ struct value
 // as the lines of Text do
 std::string with_values(std::string_view Text, std::vector<value> const &Values);
 
+// whether a line of Key comes after the last line of Other (before endconfig), so the value of Key is read after the one of
+// Other. false when the text hasn't got either of them: with_values adds a key the text hasn't got after the rest
+bool read_after(std::string_view Text, std::string_view Key, std::string_view Other);
+
+// Text with the lines of Key (before endconfig) commented out, "//" put in front of each
+std::string commented_out(std::string_view Text, std::string_view Key);
+
 // whether Text is valid UTF-8; the files of the game may be in Windows-1250 instead
 bool is_utf8(std::string_view Text);
 

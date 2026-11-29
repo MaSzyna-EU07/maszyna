@@ -5,7 +5,7 @@
 	program; ui/loading.rml in the game folder is used in its place.
 
 	The values of the data model loading_screen:
-	percent          how much is loaded, 0 to 100
+	percent          how much is loaded, 0 to 100 (not shown, the bar tells it)
 	done             the same as the width of a bar, n%
 	subtask          how much of the part loaded now is loaded, as the width of a bar
 	text             what's loaded (translated)
@@ -84,25 +84,40 @@
 			align-items: center;
 			margin-bottom: 12dp;
 		}
+		/* three dots going round: a ring drawn as a border wouldn't be round in RmlUi */
 		.spinner {
-			width: 22dp;
-			height: 22dp;
+			position: relative;
+			width: 24dp;
+			height: 24dp;
 			margin-right: 14dp;
-			border: 3dp;
-			border-color: #41c400 #ffffff26 #ffffff26 #ffffff26;
-			border-radius: 14dp;
 			transform-origin: 50% 50%;
 			animation: 1.1s linear-in-out infinite spin;
+		}
+		.dot {
+			position: absolute;
+			width: 8dp;
+			height: 8dp;
+			border-radius: 4dp;
+			background-color: #41c400;
+		}
+		.dot.first {
+			left: 8dp;
+			top: 0;
+		}
+		.dot.second {
+			left: 16dp;
+			top: 14dp;
+			opacity: 0.6;
+		}
+		.dot.third {
+			left: 0;
+			top: 14dp;
+			opacity: 0.3;
 		}
 		.what {
 			flex: 1;
 			font-family: Bahnschrift;
 			font-size: 22dp;
-		}
-		.percent {
-			font-family: Bahnschrift;
-			font-size: 22dp;
-			color: #41c400;
 		}
 		.bar {
 			height: 6dp;
@@ -139,9 +154,8 @@
 	</div>
 	<div id="bottom">
 		<div class="status">
-			<div class="spinner"></div>
+			<div class="spinner"><div class="dot first"></div><div class="dot second"></div><div class="dot third"></div></div>
 			<div class="what">{{text}}</div>
-			<div class="percent">{{percent}}%</div>
 		</div>
 		<div class="bar"><div class="fill" data-style-width="done"></div></div>
 		<div class="subbar"><div class="fill" data-style-width="subtask"></div></div>

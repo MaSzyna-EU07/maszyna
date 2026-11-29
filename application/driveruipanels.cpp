@@ -35,6 +35,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/rmluilayer.h"
 
 #include <format>
+#include <optional>
+#include <string_view>
+#include <vector>
 
 #define DRIVER_HINT_CONTENT
 #include "application/driverhints.h"
@@ -97,6 +100,46 @@ std::string alerts_line( driving_aid::reading const &Aid, bool const Expanded ) 
     std::string textline = Aid.alerter ? STR( "!ALERTER! " ) : "          ";
     textline += Aid.cab_signal ? STR( "!SHP!" ) : "     ";
     return textline + "  " + ( Expanded ? driving_aid_hold_up( Aid ) : std::string {} );
+}
+
+// what an event of the table of the speeds is, of those the hud tells of
+std::optional<driving_aid::ahead_kind> event_kind( int const Flags ) {
+
+    using enum driving_aid::ahead_kind;
+    if( TestFlag( Flags, spSemaphor ) ) { return signal; }
+    if( TestFlag( Flags, spShuntSemaphor ) ) { return shunting_signal; }
+    if( TestFlag( Flags, spPassengerStopPoint ) ) { return stop; }
+    if( TestFlag( Flags, spOutsideStation ) ) { return shunting_end; }
+    if( TestFlagAny( Flags, spRoadVel | spSectionVel ) ) { return speed; }
+    return std::nullopt;
+}
+
+// the station of a stop point, of the text of its event: PassengerStopPoint:<station>
+std::string stop_station( std::string_view const Text ) {
+
+    constexpr std::string_view prefix { "PassengerStopPoint:" };
+    if( false == Text.starts_with( prefix ) ) { return {}; }
+    return std::string { Text.substr( prefix.size() ) };
+}
+
+// a point of the table of the speeds as the hud reads it, none for what it doesn't tell of
+std::optional<driving_aid::ahead_point> ahead_point_of( TSpeedPos const &Point ) {
+
+    if( false == TestFlag( Point.iFlags, spEnabled ) || TestFlag( Point.iFlags, spElapsed ) ) { return std::nullopt; }
+    driving_aid::ahead_point ahead;
+    ahead.distance = Point.fDist;
+    ahead.speed = Point.fVelNext;
+    if( TestFlag( Point.iFlags, spEvent ) ) {
+        auto const kind { ( Point.evEvent != nullptr ? event_kind( Point.iFlags ) : std::nullopt ) };
+        if( false == kind.has_value() ) { return std::nullopt; }
+        ahead.kind = *kind;
+        ahead.event = Point.evEvent;
+        if( ahead.kind == driving_aid::ahead_kind::stop ) { ahead.name = stop_station( Point.evEvent->input_text() ); }
+        return ahead;
+    }
+    if( false == TestFlag( Point.iFlags, spTrack ) ) { return std::nullopt; }
+    ahead.kind = ( TestFlag( Point.iFlags, spEnd ) ? driving_aid::ahead_kind::track_end : driving_aid::ahead_kind::speed );
+    return ahead;
 }
 
 } // namespace
@@ -164,6 +207,14 @@ drivingaid_panel::read() {
         aid.next_signal = point.evEvent;
         aid.next_signal_distance = point.fDist;
     }
+    // what's ahead, of the same table
+    std::vector<driving_aid::ahead_point> table;
+    for( auto const &point : vehicledriver->sSpeedTable ) {
+        if( auto ahead { ahead_point_of( point ) } ) {
+            table.push_back( std::move( *ahead ) );
+        }
+    }
+    aid.points = driving_aid::points_ahead( std::move( table ), driving_aid::ahead_range, driving_aid::ahead_count );
     return aid;
 }
 

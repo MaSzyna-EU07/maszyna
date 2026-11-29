@@ -10,7 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/drivingaid.h"
 
+#include <algorithm>
 #include <limits>
+#include <utility>
 
 #include "utilities/utilities.h"
 
@@ -50,7 +52,64 @@ void weigh_proximity_limit(speed_limit_inputs const &Inputs, speed_limit_ahead &
 		take_proximity_limit(Inputs, atproximity, Ahead);
 }
 
+// a point of the table the hud tells of: the change of the speed of the track sets Last, the speed from there on
+bool told_of(ahead_point const &Point, int &Last)
+{
+	if (Point.kind != ahead_kind::speed)
+		return true;
+	if (Point.speed < 0.0)
+		return false;
+	auto const speed{static_cast<int>(Point.speed)};
+	auto const changed{speed != Last};
+	Last = speed;
+	return changed;
+}
+
 } // namespace
+
+std::vector<ahead_point> points_ahead(std::vector<ahead_point> Table, double const Range, std::size_t const Count)
+{
+	std::ranges::stable_sort(Table, {}, &ahead_point::distance);
+	std::vector<ahead_point> points;
+	// the speed of the track from the last point passed on; -1: none passed, the first one ahead is told of
+	int last{-1};
+	for (auto &point : Table)
+	{
+		if (point.distance > Range || points.size() >= Count)
+			break;
+		if (point.distance <= 0.0)
+		{
+			if (point.kind == ahead_kind::speed && point.speed >= 0.0)
+				last = static_cast<int>(point.speed);
+			continue;
+		}
+		auto const repeated{point.event != nullptr && std::ranges::any_of(points, [&point](ahead_point const &Told) { return Told.event == point.event; })};
+		if (repeated || false == told_of(point, last))
+			continue;
+		points.push_back(std::move(point));
+	}
+	return points;
+}
+
+control_hint split_control_hint(std::string_view const Hint)
+{
+	control_hint hint;
+	auto const keys{Hint.ends_with(']') ? Hint.find(" [") : std::string_view::npos};
+	hint.name = Hint.substr(0, keys);
+	if (keys == std::string_view::npos)
+		return hint;
+	// "[a] [b]": the keys between the brackets
+	auto rest{Hint.substr(keys + 1)};
+	while (rest.size() >= 2 && rest.front() == '[')
+	{
+		auto const close{rest.find(']')};
+		if (close == std::string_view::npos)
+			break;
+		hint.keys.emplace_back(rest.substr(1, close - 1));
+		rest.remove_prefix(std::min(rest.size(), close + 2));
+	}
+	return hint;
+}
 
 speed_limit_ahead next_speed_limit(speed_limit_inputs const &Inputs)
 {

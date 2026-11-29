@@ -12,7 +12,7 @@
 	mode             0: the map is moved by hand, 1: it follows the camera, 2: it follows a vehicle
 	following        the vehicle followed is one chosen on the map, not the one driven
 	layer_names, layer_objects, layer_grid   the names of the trains (of the train chosen always), the signals and the other
-	                 objects, the grid are shown
+	                 objects, the grid (shown at first) are shown
 	marks            the trains on the view: key (the name of the vehicle), name, speed (km/h), left and top (px within the
 	                 view), heading (the rotation of the arrow), own (the train driven), selected
 	trains           all the trains: key, name, speed, route, next (the next stop), late and delay (+N min), ai (driven by the
@@ -70,14 +70,14 @@
 		.gridline {
 			position: absolute;
 			height: 1px;
-			background-color: #ffffff14;
+			background-color: #ffffff26;
 			transform-origin: 0 0;
 		}
 		.vehicle {
 			position: absolute;
 			border-radius: 1px;
 			background-color: #e4e6e0;
-			border: 1px #1a2617;
+			border: 1px #080809;
 		}
 		.vehicle.powered {
 			background-color: #ffad42;
@@ -165,7 +165,6 @@
 			height: 10dp;
 			margin-right: 3dp;
 			border-radius: 5dp;
-			border: 1dp #00000080;
 		}
 
 		/* the panel of the object clicked */
@@ -231,10 +230,9 @@
 			height: 16dp;
 			margin-right: 5dp;
 			border-radius: 8dp;
-			border: 2dp #00000099;
 		}
 		.lamp.big:hover {
-			border-color: #ffffff;
+			opacity: 0.7;
 		}
 
 		/* the panels */
@@ -461,7 +459,6 @@
 			height: 12dp;
 			margin: 2dp 0;
 			border-radius: 6dp;
-			border: 1dp #00000099;
 		}
 		.about {
 			margin-left: 10dp;

@@ -627,6 +627,7 @@ struct global_settings {
     float ui_scale = 1.0f;
     bool ui_viewports = true; // panels of the ui can be dragged out of the simulator window, into windows of their own
     bool ui_rmlui = false; // the new ui of the driver: the parts made with RmlUi in place of those of imgui, the map on Tab over the whole screen
+    bool ui_hints_keys = true; // the hint of the control of the cab under the cursor tells its keys
 
 	float map_highlight_distance = 3000.0f;
 

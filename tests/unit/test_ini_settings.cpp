@@ -7,7 +7,9 @@
 // the settings of the menu of the pause written back into eu07.ini: the values of the keys change, nothing else of the file does
 namespace
 {
+using ini_settings::commented_out;
 using ini_settings::is_utf8;
+using ini_settings::read_after;
 using ini_settings::value;
 using ini_settings::with_values;
 } // namespace
@@ -47,6 +49,27 @@ TEST_CASE("the bytes of other encodings stay as they are")
 {
 	std::string const text{"ui.bg.opacity 0.65 // przezroczysto\xB9\xE6\r\nsound.volume 1\r\n"};
 	CHECK(with_values(text, {value{"sound.volume", "0.5"}}) == "ui.bg.opacity 0.65 // przezroczysto\xB9\xE6\r\nsound.volume 0.5\r\n");
+}
+
+TEST_CASE("which of two keys is read last")
+{
+	CHECK(read_after("gfx.antialiasing taa\nmultisampling 2\n", "multisampling", "gfx.antialiasing"));
+	CHECK_FALSE(read_after("multisampling 2\ngfx.antialiasing taa\n", "multisampling", "gfx.antialiasing"));
+	// the last line of each counts
+	CHECK(read_after("multisampling 0\ngfx.antialiasing taa\nmultisampling 2\n", "multisampling", "gfx.antialiasing"));
+	// a key missing is added after the rest
+	CHECK_FALSE(read_after("multisampling 2\n", "multisampling", "gfx.antialiasing"));
+	CHECK_FALSE(read_after("gfx.antialiasing taa\n", "multisampling", "gfx.antialiasing"));
+	// commented out, or past endconfig, isn't read
+	CHECK_FALSE(read_after("gfx.antialiasing taa\n//multisampling 2\n", "multisampling", "gfx.antialiasing"));
+	CHECK_FALSE(read_after("gfx.antialiasing taa\nendconfig\nmultisampling 2\n", "multisampling", "gfx.antialiasing"));
+}
+
+TEST_CASE("the lines of a key commented out, before endconfig")
+{
+	CHECK(commented_out("gfx.antialiasing taa\r\n  multisampling 2 // msaa\r\n", "multisampling") == "gfx.antialiasing taa\r\n//  multisampling 2 // msaa\r\n");
+	CHECK(commented_out("multisampling 1\nendconfig\nmultisampling 2", "multisampling") == "//multisampling 1\nendconfig\nmultisampling 2");
+	CHECK(commented_out("multisamplingx 1\n", "multisampling") == "multisamplingx 1\n");
 }
 
 TEST_CASE("UTF-8 told from Windows-1250")

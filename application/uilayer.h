@@ -87,6 +87,8 @@ public:
 	virtual void showDebugUI() {};
 	// a menu of the ui wants the cursor (the pause, the map): the mode doesn't hide it until the menu closes
 	virtual bool holds_cursor() const { return false; }
+	// the ui of the mode shows the tooltip (tooltip()) its own way, in place of the one of imgui
+	virtual bool shows_tooltip() const { return false; }
     // potentially processes provided input key. returns: true if the input was processed, false otherwise
     virtual bool on_key( int Key, int Action );
     // potentially processes provided mouse movement. returns: true if the input was processed, false otherwise
@@ -112,6 +114,7 @@ public:
 	// sets the ui background texture, if any
 	void set_background( std::string const &Filename = "" );
     void set_tooltip( std::string const &Tooltip ) { m_tooltip = Tooltip; }
+	std::string const &tooltip() const { return m_tooltip; }
     void clear_panels();
     void add_external_panel( ui_panel *Panel ) { m_panels.emplace_back( Panel ); }
 	void add_owned_panel( ui_panel *Panel );

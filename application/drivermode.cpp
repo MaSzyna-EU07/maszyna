@@ -397,8 +397,8 @@ bool driver_mode::update()
 						{
 							inputhints = m_input.binding_hints(m_input.command_fallback(mousecommands.second));
 						}
-						// ready or not, here we go
-						if (inputhints.empty())
+						// ready or not, here we go; the keys left out when the player doesn't want them (ui.hints.keys no)
+						if (inputhints.empty() || false == Global.ui_hints_keys)
 						{
 							set_tooltip(Translations.label_cab_control(controlname));
 						}

@@ -997,7 +997,8 @@ if (WITH_RMLUI)
 	target_link_libraries(${PROJECT_NAME} RmlUi::RmlUi)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE WITH_RMLUI)
 	# the glfw platform of the backends of RmlUi: the keys of glfw turned into those of RmlUi, the time and the clipboard
-	target_sources(${PROJECT_NAME} PRIVATE "application/rmluirender.cpp" "application/rmluipixels.cpp" "application/rmluidocument.cpp"
+	target_sources(${PROJECT_NAME} PRIVATE "application/rmluirender.cpp" "application/rmluipixels.cpp" "application/rmluifringe.cpp"
+		"application/rmluidocument.cpp"
 		"${DEPS_DIR}/RmlUi/Backends/RmlUi_Platform_GLFW.cpp")
 	target_include_directories(${PROJECT_NAME} PRIVATE "${DEPS_DIR}/RmlUi/Backends")
 	set_source_files_properties("${DEPS_DIR}/RmlUi/Backends/RmlUi_Platform_GLFW.cpp" PROPERTIES

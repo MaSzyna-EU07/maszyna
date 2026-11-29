@@ -700,7 +700,7 @@ void ui_layer::render_panels()
 
 void ui_layer::render_tooltip()
 {
-	if (!m_cursorvisible || m_imguiio->WantCaptureMouse || m_tooltip.empty())
+	if (!m_cursorvisible || m_imguiio->WantCaptureMouse || m_tooltip.empty() || shows_tooltip())
 		return;
 
 	ImGui::BeginTooltip();

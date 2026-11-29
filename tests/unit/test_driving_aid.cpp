@@ -3,6 +3,7 @@
 #include "application/drivingaid.h"
 
 #include <limits>
+#include <vector>
 
 // the next limit the driving aid tells the driver of (the panel of F1 and the hud of RmlUi), from what the driver knows of the
 // line ahead
@@ -115,4 +116,78 @@ TEST_CASE("the vehicle ahead isn't told of as a limit")
 	CHECK(next_speed_limit(inputs).limit == 60);
 	inputs.obstacle = 400.0;
 	CHECK(next_speed_limit(inputs).limit == 0);
+}
+
+// what's ahead, as the hud of RmlUi lists it from the table of the speeds the driver scans
+namespace
+{
+using driving_aid::ahead_kind;
+using driving_aid::ahead_point;
+using driving_aid::points_ahead;
+
+ahead_point point_at(ahead_kind const Kind, double const Distance, double const Speed)
+{
+	ahead_point point;
+	point.kind = Kind;
+	point.distance = Distance;
+	point.speed = Speed;
+	return point;
+}
+} // namespace
+
+TEST_CASE("the speed of the track is told of where it changes, from the one passed last")
+{
+	std::vector<ahead_point> table;
+	table.push_back(point_at(ahead_kind::speed, -50.0, 100.0));
+	table.push_back(point_at(ahead_kind::speed, 200.0, 100.0));
+	table.push_back(point_at(ahead_kind::speed, 500.0, 60.0));
+	table.push_back(point_at(ahead_kind::speed, 600.0, 60.0));
+	table.push_back(point_at(ahead_kind::speed, 700.0, -1.0));
+	table.push_back(point_at(ahead_kind::speed, 900.0, 120.0));
+	auto const points{points_ahead(table, 5000.0, 6)};
+	REQUIRE(points.size() == 2);
+	CHECK(points[0].distance == 500.0);
+	CHECK(points[0].speed == 60.0);
+	CHECK(points[1].distance == 900.0);
+	CHECK(points[1].speed == 120.0);
+}
+
+TEST_CASE("with no point passed the first speed ahead is told of")
+{
+	std::vector<ahead_point> table;
+	table.push_back(point_at(ahead_kind::speed, 300.0, 80.0));
+	auto const points{points_ahead(table, 5000.0, 6)};
+	REQUIRE(points.size() == 1);
+	CHECK(points[0].speed == 80.0);
+}
+
+TEST_CASE("the signals and the stops are told of nearest first, within the range, so many at most")
+{
+	std::vector<ahead_point> table;
+	table.push_back(point_at(ahead_kind::stop, 1500.0, 0.0));
+	table.push_back(point_at(ahead_kind::signal, 800.0, 40.0));
+	table.push_back(point_at(ahead_kind::track_end, 6000.0, 0.0));
+	table.push_back(point_at(ahead_kind::shunting_signal, 1200.0, 0.0));
+	auto const points{points_ahead(table, 5000.0, 6)};
+	REQUIRE(points.size() == 3);
+	CHECK(points[0].kind == ahead_kind::signal);
+	CHECK(points[1].kind == ahead_kind::shunting_signal);
+	CHECK(points[2].kind == ahead_kind::stop);
+	CHECK(points_ahead(table, 5000.0, 2).size() == 2);
+}
+
+TEST_CASE("controls of the cab named with their keys")
+{
+	auto const both{driving_aid::split_control_hint("Master controller [Num+] [Num-]")};
+	CHECK(both.name == "Master controller");
+	REQUIRE(both.keys.size() == 2);
+	CHECK(both.keys[0] == "Num+");
+	CHECK(both.keys[1] == "Num-");
+	auto const none{driving_aid::split_control_hint("Horn")};
+	CHECK(none.name == "Horn");
+	CHECK(none.keys.empty());
+	auto const bracket{driving_aid::split_control_hint("Wipers [[]")};
+	CHECK(bracket.name == "Wipers");
+	REQUIRE(bracket.keys.size() == 1);
+	CHECK(bracket.keys[0] == "[");
 }

@@ -278,7 +278,8 @@ class map_panel : public ui_panel
 	// the map drawn for a surface of the size; none when it can't be drawn (not the opengl renderer)
 	std::optional<image> draw(glm::vec2 surface_size, style const &Style);
 	std::vector<label> labels() const;
-	// the trains, where they are on the surface of the last draw
+	// the trains, where they are on the surface of the last draw; of the vehicles which can't run on the rails (cars, ships)
+	// only the one driven, as the map draws no roads
 	std::vector<train> trains() const;
 	// the scale of the last draw
 	float pixels_per_metre() const;
@@ -305,7 +306,8 @@ class map_panel : public ui_panel
 		bool powered; // with engines of its own
 		bool own; // of the consist driven
 	};
-	// the vehicles on the surface; none while they'd be shorter than Shortest pixels
+	// the vehicles on the surface; none while they'd be shorter than Shortest pixels, and of those which can't run on the rails
+	// only the consist driven
 	std::vector<vehicle_mark> vehicles(float shortest) const;
 	// the map follows the vehicle of the name (empty: the one driven)
 	void follow(std::string const &vehicle);

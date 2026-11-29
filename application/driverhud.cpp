@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #ifdef WITH_RMLUI
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -19,7 +20,9 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <memory>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -35,6 +38,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
+#include "widgets/map.h"
+#include "widgets/map_objects.h"
+#include "world/Event.h"
 
 namespace
 {
@@ -57,10 +63,24 @@ struct stop_row
 	Rml::String arrival; // empty when passing through
 	Rml::String departure;
 	Rml::String travel;
-	int tracks{1};
+	int tracks{1};    // of the line to the next stop
+	int tracks_in{0}; // of the line from the stop before, 0 for the first stop
 	Rml::String state; // normal, exchange, can_depart or at_stop
 
 	bool operator==(stop_row const &) const = default;
+};
+
+// a point of what's ahead, as the document lists it
+struct ahead_row
+{
+	Rml::String kind;     // speed, signal, shunting, stop, end or shunting_end
+	Rml::String speed;    // km/h of a change of the track, or the one a signal gives; empty when none
+	Rml::String aspect;   // of a signal: stop, limit (the speed) or free
+	Rml::String name;     // of the station of a stop, of a signal
+	Rml::String distance; // m, or km with a decimal from 1 km on
+	std::vector<Rml::String> lamps; // of a signal as they shine, rgb(...)
+
+	bool operator==(ahead_row const &) const = default;
 };
 
 // a hint of the scenario
@@ -100,11 +120,24 @@ struct hud_values
 	Rml::String hold_up;
 	bool autopilot_shown{false};
 	bool autopilot{false};
+	Rml::String speed_fill; // the speed of the limit, n% of the bar
+	Rml::String speed_state; // ok, near (within 5% of the limit) or over
+	bool grade_up{false};
+	std::vector<ahead_row> ahead;
+	// the hint of the control of the cab the cursor points at
+	bool hint_shown{false};
+	Rml::String hint_name;
+	std::vector<Rml::String> hint_keys;
+	Rml::String hint_left;
+	Rml::String hint_top;
+	bool hint_flip{false}; // on the left of the cursor, near the right edge of the screen
 	// the timetable
 	bool tt_shown{false};
 	bool tt_expanded{false};
 	Rml::String tt_time;
 	Rml::String tt_relation;
+	Rml::String tt_train;
+	Rml::String tt_route;
 	Rml::String tt_next;
 	bool tt_consist{false};
 	int tt_mass_specified{0};
@@ -113,6 +146,7 @@ struct hud_values
 	bool tt_has_table{false};
 	bool tt_late{false};
 	Rml::String tt_delay;
+	int tt_delay_minutes{0};
 	std::vector<stop_row> tt_stops;
 	// the scenario
 	bool sc_shown{false};
@@ -146,6 +180,27 @@ void bind_aid(Rml::DataModelConstructor &Constructor, rmlui::bound_values<hud_va
 	Values.bind(Constructor, "hold_up", &hud_values::hold_up);
 	Values.bind(Constructor, "autopilot_shown", &hud_values::autopilot_shown);
 	Values.bind(Constructor, "autopilot", &hud_values::autopilot);
+	Values.bind(Constructor, "speed_fill", &hud_values::speed_fill);
+	Values.bind(Constructor, "speed_state", &hud_values::speed_state);
+	Values.bind(Constructor, "grade_up", &hud_values::grade_up);
+	Constructor.RegisterArray<std::vector<Rml::String>>();
+	if (auto row{Constructor.RegisterStruct<ahead_row>()})
+	{
+		row.RegisterMember("kind", &ahead_row::kind);
+		row.RegisterMember("speed", &ahead_row::speed);
+		row.RegisterMember("aspect", &ahead_row::aspect);
+		row.RegisterMember("name", &ahead_row::name);
+		row.RegisterMember("distance", &ahead_row::distance);
+		row.RegisterMember("lamps", &ahead_row::lamps);
+	}
+	Constructor.RegisterArray<std::vector<ahead_row>>();
+	Values.bind(Constructor, "ahead", &hud_values::ahead);
+	Values.bind(Constructor, "hint_shown", &hud_values::hint_shown);
+	Values.bind(Constructor, "hint_name", &hud_values::hint_name);
+	Values.bind(Constructor, "hint_keys", &hud_values::hint_keys);
+	Values.bind(Constructor, "hint_left", &hud_values::hint_left);
+	Values.bind(Constructor, "hint_top", &hud_values::hint_top);
+	Values.bind(Constructor, "hint_flip", &hud_values::hint_flip);
 }
 
 void bind_timetable(Rml::DataModelConstructor &Constructor, rmlui::bound_values<hud_values> &Values)
@@ -160,6 +215,7 @@ void bind_timetable(Rml::DataModelConstructor &Constructor, rmlui::bound_values<
 		row.RegisterMember("departure", &stop_row::departure);
 		row.RegisterMember("travel", &stop_row::travel);
 		row.RegisterMember("tracks", &stop_row::tracks);
+		row.RegisterMember("tracks_in", &stop_row::tracks_in);
 		row.RegisterMember("state", &stop_row::state);
 	}
 	Constructor.RegisterArray<std::vector<stop_row>>();
@@ -167,6 +223,8 @@ void bind_timetable(Rml::DataModelConstructor &Constructor, rmlui::bound_values<
 	Values.bind(Constructor, "tt_expanded", &hud_values::tt_expanded);
 	Values.bind(Constructor, "tt_time", &hud_values::tt_time);
 	Values.bind(Constructor, "tt_relation", &hud_values::tt_relation);
+	Values.bind(Constructor, "tt_train", &hud_values::tt_train);
+	Values.bind(Constructor, "tt_route", &hud_values::tt_route);
 	Values.bind(Constructor, "tt_next", &hud_values::tt_next);
 	Values.bind(Constructor, "tt_consist", &hud_values::tt_consist);
 	Values.bind(Constructor, "tt_mass_specified", &hud_values::tt_mass_specified);
@@ -175,6 +233,7 @@ void bind_timetable(Rml::DataModelConstructor &Constructor, rmlui::bound_values<
 	Values.bind(Constructor, "tt_has_table", &hud_values::tt_has_table);
 	Values.bind(Constructor, "tt_late", &hud_values::tt_late);
 	Values.bind(Constructor, "tt_delay", &hud_values::tt_delay);
+	Values.bind(Constructor, "tt_delay_minutes", &hud_values::tt_delay_minutes);
 	Values.bind(Constructor, "tt_stops", &hud_values::tt_stops);
 }
 
@@ -202,6 +261,144 @@ Rml::String trimmed(std::string_view const Text)
 	return Rml::String{Text.substr(first, last - first + 1)};
 }
 
+// the speed as a part of the limit, and how near to it it is
+void fill_speed_bar(hud_values &Values, driving_aid::reading const &Aid)
+{
+	auto const limit{std::max(Aid.speed_limit, 0)};
+	// moving at all is over the limit 0
+	auto part{Aid.speed > 0 ? 1.0 : 0.0};
+	if (limit > 0)
+		part = std::min(static_cast<double>(Aid.speed) / limit, 1.0);
+	Values.speed_fill = std::format("{:.0f}%", part * 100.0);
+	if (Aid.speed > limit)
+		Values.speed_state = "over";
+	else if (limit > 0 && Aid.speed * 20 >= limit * 19)
+		Values.speed_state = "near";
+	else
+		Values.speed_state = "ok";
+}
+
+Rml::String colour_text(glm::vec3 const &Colour)
+{
+	auto const channel = [](float const Value) { return static_cast<int>(std::lround(std::clamp(Value, 0.f, 1.f) * 255.f)); };
+	return std::format("rgb({},{},{})", channel(Colour.r), channel(Colour.g), channel(Colour.b));
+}
+
+// metres to 10 m, from 1 km on km with a decimal
+Rml::String distance_text(double const Metres)
+{
+	auto const rounded{std::lround(Metres / 10.0) * 10};
+	if (rounded >= 1000)
+		return std::format("{:.1f} km", Metres / 1000.0);
+	return std::format("{} m", rounded);
+}
+
+Rml::String kind_name(driving_aid::ahead_kind const Kind)
+{
+	using enum driving_aid::ahead_kind;
+	switch (Kind)
+	{
+	case signal:
+		return "signal";
+	case shunting_signal:
+		return "shunting";
+	case stop:
+		return "stop";
+	case track_end:
+		return "end";
+	case shunting_end:
+		return "shunting_end";
+	default:
+		return "speed";
+	}
+}
+
+// what a signal gives: none (free), 0 (stop) or a speed (limit)
+Rml::String aspect_of(double const Speed)
+{
+	if (Speed < 0.0)
+		return "free";
+	if (Speed < 1.0)
+		return "stop";
+	return "limit";
+}
+
+// the signals ahead as the map knows them, their names and their lamps; each one looked for once while it's ahead
+class signal_lookup
+{
+  public:
+	void describe(basic_event const &Event, ahead_row &Row)
+	{
+		auto [found, added]{m_found.try_emplace(&Event)};
+		if (added)
+			found->second = ui::map_panel::semaphore_at(Event.input_location());
+		auto const &semaphore{found->second};
+		if (semaphore == nullptr)
+			return;
+		Row.name = rmlui::game_text(semaphore->name, true);
+		for (auto *model : semaphore->models)
+			add_lamps(model, Row);
+	}
+
+	// those which aren't ahead any more forgotten
+	void keep(std::vector<driving_aid::ahead_point> const &Points)
+	{
+		std::erase_if(m_found, [&Points](auto const &Entry) { return std::ranges::none_of(Points, [&Entry](driving_aid::ahead_point const &Point) { return Point.event == Entry.first; }); });
+	}
+
+  private:
+	// the lamps of a head of the signal, so many at most
+	static void add_lamps(TAnimModel *Model, ahead_row &Row)
+	{
+		constexpr std::size_t most{8};
+		for (auto const &lamp : ui::map_actions::lamps(Model))
+		{
+			if (Row.lamps.size() >= most)
+				return;
+			Row.lamps.emplace_back(colour_text(lamp.colour));
+		}
+	}
+
+	std::unordered_map<basic_event const *, std::shared_ptr<map::semaphore>> m_found;
+};
+
+ahead_row row_of_point(driving_aid::ahead_point const &Point, signal_lookup &Signals)
+{
+	using enum driving_aid::ahead_kind;
+	ahead_row row;
+	row.kind = kind_name(Point.kind);
+	row.distance = distance_text(Point.distance);
+	row.speed = Point.speed >= 1.0 ? std::to_string(static_cast<int>(Point.speed)) : Rml::String{};
+	row.aspect = aspect_of(Point.speed);
+	if (Point.kind == stop)
+		row.name = rmlui::game_text(Point.name, true);
+	else if ((Point.kind == signal || Point.kind == shunting_signal) && Point.event != nullptr)
+		Signals.describe(*Point.event, row);
+	return row;
+}
+
+void fill_ahead(hud_values &Values, driving_aid::reading const &Aid, signal_lookup &Signals)
+{
+	Signals.keep(Aid.points);
+	Values.ahead.clear();
+	for (auto const &point : Aid.points)
+		Values.ahead.push_back(row_of_point(point, Signals));
+}
+
+// the hint of the control of the cab under the cursor, beside it: on its right, or on its left near the right edge of the screen
+void fill_hint(hud_values &Values, driver_hud::panels const &Panels, float const Width)
+{
+	auto const hint{driving_aid::split_control_hint(Panels.hint)};
+	Values.hint_shown = false == hint.name.empty();
+	if (false == Values.hint_shown)
+		return;
+	Values.hint_name = rmlui::game_text(hint.name, false);
+	Values.hint_keys.assign(hint.keys.begin(), hint.keys.end());
+	Values.hint_flip = Panels.hint_x > Width * 0.75f;
+	Values.hint_left = std::format("{:.0f}px", Panels.hint_x + (Values.hint_flip ? -14.f : 18.f));
+	Values.hint_top = std::format("{:.0f}px", Panels.hint_y + 20.f);
+}
+
 void fill_aid(hud_values &Values, driving_aid::reading const &Aid)
 {
 	Values.speed = Aid.speed;
@@ -215,8 +412,9 @@ void fill_aid(hud_values &Values, driving_aid::reading const &Aid)
 	Values.direction = Rml::String(1, Aid.direction);
 	Values.brake = std::format("{:.1f}+{:.0f}", Aid.brake, Aid.local_brake);
 	Values.slipping = Aid.slipping;
-	Values.brake_pressure = std::format("{:.0f}", Aid.brake_pressure);
-	Values.pipe_pressure = std::format("{:.0f}", Aid.pipe_pressure);
+	// in bar, as the gauges of the cab show them; the reading is in kPa
+	Values.brake_pressure = std::format("{:.2f}", Aid.brake_pressure / 100.0);
+	Values.pipe_pressure = std::format("{:.2f}", Aid.pipe_pressure / 100.0);
 	Values.alerter = Aid.alerter;
 	Values.cab_signal = Aid.cab_signal;
 	// the names the panel of imgui shows them by, of the translations
@@ -226,6 +424,8 @@ void fill_aid(hud_values &Values, driving_aid::reading const &Aid)
 	Values.hold_up_shown = false == Values.hold_up.empty();
 	Values.autopilot_shown = Aid.autopilot_allowed;
 	Values.autopilot = Aid.autopilot;
+	Values.grade_up = Aid.grade > 0.0;
+	fill_speed_bar(Values, Aid);
 }
 
 Rml::String state_name(timetable_stop_state const State)
@@ -262,9 +462,11 @@ void fill_timetable(hud_values &Values, timetable_reading const &Timetable)
 {
 	auto const &time{simulation::Time.data()};
 	Values.tt_time = std::format("{}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond);
-	Values.tt_relation = rmlui::game_text(Timetable.relation, true);
+	Values.tt_route = rmlui::game_text(Timetable.relation, true);
+	Values.tt_train = rmlui::game_text(Timetable.train, true);
+	Values.tt_relation = Values.tt_route;
 	if (false == Values.tt_relation.empty())
-		Values.tt_relation += " (" + rmlui::game_text(Timetable.train, true) + ")";
+		Values.tt_relation += " (" + Values.tt_train + ")";
 	Values.tt_next = rmlui::game_text(Timetable.next_stop, false);
 	Values.tt_consist = Timetable.consist;
 	Values.tt_mass_specified = Timetable.mass_specified;
@@ -273,9 +475,15 @@ void fill_timetable(hud_values &Values, timetable_reading const &Timetable)
 	Values.tt_has_table = Timetable.timetable;
 	Values.tt_late = Timetable.delay > 0;
 	Values.tt_delay = std::format("+{} min", Timetable.delay);
+	Values.tt_delay_minutes = Timetable.delay;
 	Values.tt_stops.clear();
+	int tracks{0};
 	for (auto const &stop : Timetable.stops)
-		Values.tt_stops.push_back(row_of(stop));
+	{
+		auto &row{Values.tt_stops.emplace_back(row_of(stop))};
+		row.tracks_in = tracks;
+		tracks = row.tracks;
+	}
 }
 
 void fill_scenario(hud_values &Values, scenario_reading const &Scenario)
@@ -376,6 +584,7 @@ struct driver_hud::state
 {
 	rmlui::bound_values<hud_values> values;
 	part_mover mover;
+	signal_lookup signals;
 	// last, the document is closed before the mover it calls goes
 	rmlui::document document;
 	bool editing{false};
@@ -496,7 +705,11 @@ bool driver_hud::update(panels const &Panels)
 	values.shown = aid.has_value() && Panels.aid;
 	values.expanded = Panels.aid_expanded;
 	if (aid.has_value())
+	{
 		fill_aid(values, *aid);
+		fill_ahead(values, *aid, m_state->signals);
+	}
+	fill_hint(values, Panels, static_cast<float>(m_state->document.element()->GetContext()->GetDimensions().x));
 	auto const timetable{Panels.timetable || Panels.editing ? timetable_panel::read() : std::nullopt};
 	values.tt_shown = timetable.has_value() && Panels.timetable;
 	values.tt_expanded = Panels.timetable_expanded;

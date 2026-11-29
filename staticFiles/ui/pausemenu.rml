@@ -8,17 +8,40 @@
 	shown            the simulation is paused
 	page             the page shown: main, settings, controls, quit, or hud while the player places the parts of the hud
 	                 (only the bar of the menu is shown then, the hud takes the mouse)
-	ssr, ssr_name    the level of the screen space reflections, 0 to 3, and its name (translated)
+	tab              the tab of the settings shown: graphics, sound or interface
+	The settings of the graphics which take effect at once (a level has its name, translated, in <name>_name):
+	draw_range       metres, 500 to 20000
+	grass, smoke, bloom   on or off
+	grass_distance   metres, 5 to 500
+	grass_density    0 to 4
+	clouds           the level, 0 (off) to 4 (ultra), and clouds_name
+	fog              the level, 1 (low) to 4 (ultra), and fog_name
+	catenary_range   metres to which the overhead wires are drawn as solids, 0 turns them off
+	ssr              the level of the screen space reflections, 0 to 3, and ssr_name
+	lamp_shadows, contact_shadows   the levels, 0 to 3, and their names
 	shadow_ranks     1 to 3
 	shadow_angle     the angle of the sun below which there are no shadows, 0.2 to 1
-	catenary_range   metres to which the overhead wires are drawn as solids, 0 turns them off
+	The settings of the graphics which take effect after a restart, as chosen (written into eu07.ini by save):
+	texture_size, cab_texture_size, shadow_size   512 px times 2 to the power of 0 to 4, and their names (n px)
+	anisotropy       the filtering, 2 to the power of 0 to 4, and anisotropy_name
+	antialiasing     off, msaa 2x, 4x, 8x, taa, dlss, dlaa: 0 to antialiasing_last, and antialiasing_name
+	render_scale     percent, 25 to 200
+	occlusion        the ambient occlusion: off, ssao, gtao (0 to 2), and occlusion_name
+	sun_shadows, motion_blur, environment_map, vsync   on or off
+	restart_changed  one of them differs from what the simulation started with or what was saved (the heading is yellow)
+	confirm_restart  save was asked for with one of them changed: the menu asks first
+	The sound, which takes effect at once:
 	volume           the main volume, 0 to 2
 	volume_vehicle, volume_positional, volume_ambient, radio   the volumes, 0 to 1
 	radio_shown      there's a vehicle driven, whose radio the volume is of
+	The interface, which takes effect at once:
+	hint_keys        the hint of the control of the cab under the cursor tells its keys (ui.hints.keys)
 	save_status      what became of saving the settings (translated), empty before
 	bindings         the keys of the controls: action (its description) and key
-	The settings take effect as they're changed. The events: resume ends the pause, show('page') shows a page, save writes the
-	settings into eu07.ini, quit ends the simulation, hud_reset puts the parts of the hud back where they were at first.
+	The events: resume ends the pause, show('page') shows a page, save writes the settings into eu07.ini (asking first, when
+	settings which take effect after a restart are changed), save_confirmed writes them without asking, quit ends the
+	simulation, hud_reset puts the parts of the hud back where they were at first. Leaving the settings drops the settings of
+	the restart which weren't saved.
 
 	The texts of the elements are looked up in the translations of the game (lang/*.po).
 -->
@@ -77,7 +100,8 @@
 			background-color: #15171b99;
 		}
 		#menu {
-			width: 520dp;
+			position: relative;
+			width: 560dp;
 			padding: 18dp 22dp 20dp 22dp;
 			background-color: #1e2327f2;
 			border: 1dp #3a424a;
@@ -154,6 +178,75 @@
 			width: 0;
 			height: 0;
 		}
+		.tabs {
+			display: flex;
+			flex-direction: row;
+			margin-bottom: 6dp;
+			border-bottom: 1dp #3a424a;
+		}
+		.tab {
+			padding: 6dp 18dp;
+			color: #a0a0a2;
+			border-bottom: 2dp #00000000;
+		}
+		.tab:hover {
+			color: #ffffff;
+		}
+		.tab.selected {
+			color: #ffffff;
+			border-bottom-color: #41c400;
+		}
+		.settings {
+			height: 400dp;
+			padding-right: 10dp;
+			overflow-y: auto;
+		}
+		h2.pending {
+			color: #ffcc33;
+		}
+		.note {
+			color: #a0a0a2;
+			font-size: 13dp;
+		}
+		.control {
+			display: block;
+			width: 160dp;
+		}
+		input.checkbox {
+			width: 18dp;
+			height: 18dp;
+			border: 1dp #5a636c;
+			background-color: #2a3036;
+		}
+		input.checkbox:hover {
+			border-color: #7be04a;
+		}
+		input.checkbox:checked {
+			border-color: #41c400;
+			background-color: #41c400;
+		}
+		/* asks before settings which take effect after a restart are saved, over the menu */
+		#confirm {
+			display: flex;
+			justify-content: center;
+			align-items: center;
+			position: absolute;
+			left: 0;
+			top: 0;
+			width: 100%;
+			height: 100%;
+			background-color: #15171bd8;
+		}
+		#confirm .dialog {
+			width: 400dp;
+			padding: 18dp 20dp 20dp 20dp;
+			background-color: #1e2327;
+			border: 1dp #ffcc33;
+		}
+		#confirm .text {
+			color: #d0d4d8;
+			line-height: 1.4;
+		}
 		.status {
 			margin-top: 12dp;
 			color: #ffcc33;
@@ -213,57 +306,182 @@
 			</div>
 			<div data-if="page == 'settings'">
 				<h1>Settings</h1>
-				<h2>Graphics</h2>
-				<div class="row">
-					<span class="name">Reflections</span>
-					<input type="range" min="0" max="3" step="1" data-value="ssr"/>
-					<span class="value">{{ssr_name}}</span>
+				<div class="tabs">
+					<div class="tab" data-class-selected="tab == 'graphics'" data-event-click="tab = 'graphics'">Graphics</div>
+					<div class="tab" data-class-selected="tab == 'sound'" data-event-click="tab = 'sound'">Sound</div>
+					<div class="tab" data-class-selected="tab == 'interface'" data-event-click="tab = 'interface'">Interface</div>
 				</div>
-				<div class="row">
-					<span class="name">Shadow ranks</span>
-					<input type="range" min="1" max="3" step="1" data-value="shadow_ranks"/>
-					<span class="value">{{shadow_ranks}}</span>
+				<div class="settings" data-if="tab == 'graphics'">
+					<h2>Scenery</h2>
+					<div class="row">
+						<span class="name">Draw range</span>
+						<input type="range" min="500" max="20000" step="250" data-value="draw_range"/>
+						<span class="value">{{draw_range | format(0)}} m</span>
+					</div>
+					<div class="row">
+						<span class="name">Grass</span>
+						<span class="control"><input type="checkbox" data-checked="grass"/></span>
+					</div>
+					<div class="row">
+						<span class="name">Grass distance</span>
+						<input type="range" min="5" max="500" step="5" data-value="grass_distance"/>
+						<span class="value">{{grass_distance | format(0)}} m</span>
+					</div>
+					<div class="row">
+						<span class="name">Grass density</span>
+						<input type="range" min="0" max="4" step="0.1" data-value="grass_density"/>
+						<span class="value">{{grass_density | format(1)}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Smoke</span>
+						<span class="control"><input type="checkbox" data-checked="smoke"/></span>
+					</div>
+					<div class="row">
+						<span class="name">Clouds</span>
+						<input type="range" min="0" max="4" step="1" data-value="clouds"/>
+						<span class="value">{{clouds_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Fog quality</span>
+						<input type="range" min="1" max="4" step="1" data-value="fog"/>
+						<span class="value">{{fog_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">3D overhead wires range</span>
+						<input type="range" min="0" max="500" step="10" data-value="catenary_range"/>
+						<span class="value">{{catenary_range | format(0)}} m</span>
+					</div>
+					<h2>Light and shadows</h2>
+					<div class="row">
+						<span class="name">Bloom</span>
+						<span class="control"><input type="checkbox" data-checked="bloom"/></span>
+					</div>
+					<div class="row">
+						<span class="name">Reflections</span>
+						<input type="range" min="0" max="3" step="1" data-value="ssr"/>
+						<span class="value">{{ssr_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Shadows of the lamps</span>
+						<input type="range" min="0" max="3" step="1" data-value="lamp_shadows"/>
+						<span class="value">{{lamp_shadows_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Contact shadows</span>
+						<input type="range" min="0" max="3" step="1" data-value="contact_shadows"/>
+						<span class="value">{{contact_shadows_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Shadow ranks</span>
+						<input type="range" min="1" max="3" step="1" data-value="shadow_ranks"/>
+						<span class="value">{{shadow_ranks}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Shadow angle cutoff</span>
+						<input type="range" min="0.2" max="1" step="0.05" data-value="shadow_angle"/>
+						<span class="value">{{shadow_angle | format(2)}}</span>
+					</div>
+					<h2 data-class-pending="restart_changed">After a restart</h2>
+					<div class="note">These take effect once the simulator is started again.</div>
+					<div class="row">
+						<span class="name">Texture size</span>
+						<input type="range" min="0" max="4" step="1" data-value="texture_size"/>
+						<span class="value">{{texture_size_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Cab texture size</span>
+						<input type="range" min="0" max="4" step="1" data-value="cab_texture_size"/>
+						<span class="value">{{cab_texture_size_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Anisotropic filtering</span>
+						<input type="range" min="0" max="4" step="1" data-value="anisotropy"/>
+						<span class="value">{{anisotropy_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Antialiasing</span>
+						<input type="range" min="0" step="1" data-attr-max="antialiasing_last" data-value="antialiasing"/>
+						<span class="value">{{antialiasing_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Render scale</span>
+						<input type="range" min="25" max="200" step="5" data-value="render_scale"/>
+						<span class="value">{{render_scale}} %</span>
+					</div>
+					<div class="row">
+						<span class="name">Shadows of the sun</span>
+						<span class="control"><input type="checkbox" data-checked="sun_shadows"/></span>
+					</div>
+					<div class="row">
+						<span class="name">Shadow map size</span>
+						<input type="range" min="0" max="4" step="1" data-value="shadow_size"/>
+						<span class="value">{{shadow_size_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Ambient occlusion</span>
+						<input type="range" min="0" max="2" step="1" data-value="occlusion"/>
+						<span class="value">{{occlusion_name}}</span>
+					</div>
+					<div class="row">
+						<span class="name">Motion blur</span>
+						<span class="control"><input type="checkbox" data-checked="motion_blur"/></span>
+					</div>
+					<div class="row">
+						<span class="name">Environment map</span>
+						<span class="control"><input type="checkbox" data-checked="environment_map"/></span>
+					</div>
+					<div class="row">
+						<span class="name">Vertical sync</span>
+						<span class="control"><input type="checkbox" data-checked="vsync"/></span>
+					</div>
 				</div>
-				<div class="row">
-					<span class="name">Shadow angle cutoff</span>
-					<input type="range" min="0.2" max="1" step="0.05" data-value="shadow_angle"/>
-					<span class="value">{{shadow_angle | format(2)}}</span>
+				<div class="settings" data-if="tab == 'sound'">
+					<div class="row">
+						<span class="name">Main audio volume</span>
+						<input type="range" min="0" max="2" step="0.05" data-value="volume"/>
+						<span class="value">{{volume * 100 | format(0)}} %</span>
+					</div>
+					<div class="row">
+						<span class="name">Vehicle sounds</span>
+						<input type="range" min="0" max="1" step="0.05" data-value="volume_vehicle"/>
+						<span class="value">{{volume_vehicle * 100 | format(0)}} %</span>
+					</div>
+					<div class="row">
+						<span class="name">Positional sounds</span>
+						<input type="range" min="0" max="1" step="0.05" data-value="volume_positional"/>
+						<span class="value">{{volume_positional * 100 | format(0)}} %</span>
+					</div>
+					<div class="row">
+						<span class="name">Ambient sounds</span>
+						<input type="range" min="0" max="1" step="0.05" data-value="volume_ambient"/>
+						<span class="value">{{volume_ambient * 100 | format(0)}} %</span>
+					</div>
+					<div class="row" data-if="radio_shown">
+						<span class="name">Vehicle radio volume</span>
+						<input type="range" min="0" max="1" step="0.05" data-value="radio"/>
+						<span class="value">{{radio * 100 | format(0)}} %</span>
+					</div>
 				</div>
-				<div class="row">
-					<span class="name">3D overhead wires range</span>
-					<input type="range" min="0" max="500" step="10" data-value="catenary_range"/>
-					<span class="value">{{catenary_range | format(0)}} m</span>
-				</div>
-				<h2>Sound</h2>
-				<div class="row">
-					<span class="name">Main audio volume</span>
-					<input type="range" min="0" max="2" step="0.05" data-value="volume"/>
-					<span class="value">{{volume * 100 | format(0)}} %</span>
-				</div>
-				<div class="row">
-					<span class="name">Vehicle sounds</span>
-					<input type="range" min="0" max="1" step="0.05" data-value="volume_vehicle"/>
-					<span class="value">{{volume_vehicle * 100 | format(0)}} %</span>
-				</div>
-				<div class="row">
-					<span class="name">Positional sounds</span>
-					<input type="range" min="0" max="1" step="0.05" data-value="volume_positional"/>
-					<span class="value">{{volume_positional * 100 | format(0)}} %</span>
-				</div>
-				<div class="row">
-					<span class="name">Ambient sounds</span>
-					<input type="range" min="0" max="1" step="0.05" data-value="volume_ambient"/>
-					<span class="value">{{volume_ambient * 100 | format(0)}} %</span>
-				</div>
-				<div class="row" data-if="radio_shown">
-					<span class="name">Vehicle radio volume</span>
-					<input type="range" min="0" max="1" step="0.05" data-value="radio"/>
-					<span class="value">{{radio * 100 | format(0)}} %</span>
+				<div class="settings" data-if="tab == 'interface'">
+					<div class="row">
+						<span class="name">Keys in the hints of the controls</span>
+						<span class="control"><input type="checkbox" data-checked="hint_keys"/></span>
+					</div>
 				</div>
 				<div class="status" data-if="save_status != ''">{{save_status}}</div>
 				<div class="buttons">
 					<div class="button" data-event-click="save">Save</div>
 					<div class="button" data-event-click="show('main')">Back</div>
+				</div>
+				<div id="confirm" data-if="confirm_restart">
+					<div class="dialog">
+						<h1>Restart needed</h1>
+						<div class="text">Some of the changes take effect only after the simulator is restarted. Do you want to continue?</div>
+						<div class="buttons">
+							<div class="button" data-event-click="save_confirmed">Yes</div>
+							<div class="button" data-event-click="confirm_restart = false">No</div>
+						</div>
+					</div>
 				</div>
 			</div>
 			<div data-if="page == 'controls'">

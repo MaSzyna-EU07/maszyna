@@ -12,20 +12,26 @@
 	editing          the player places the parts: all of them are shown
 	The driving aid:
 	shown            the part is shown (F1) and there's a vehicle driven
-	expanded         the part is expanded (F1 pressed again)
+	expanded         the part is expanded (F1 pressed again): all of what's ahead, the pressures, what holds the train up
 	speed            km/h, rounded down
-	limit            km/h the driver may go at now
+	limit            km/h the driver may go at now, 0 shown as a stop sign
+	speed_fill       the speed as a part of the limit, n% (the width of the bar)
+	speed_state      ok, near (within 5% of the limit) or over
+	ahead            what's ahead, nearest first (3 shown, all expanded): kind (speed, signal, shunting, stop, end (of the track),
+	                 shunting_end), speed (of the track, or the one a signal gives, empty when none), aspect (of a signal: stop,
+	                 limit or free), name (of the signal, of the station of a stop), distance (m or km), lamps (of a signal, as
+	                 they shine, rgb(...))
 	next_limit_shown there's a next limit to tell of
 	next_limit       km/h of the next limit
 	next_limit_distance  km to it, with one decimal
 	grade_shown      the grade is worth telling of
-	grade            percent, with the sign: above 0 uphill
+	grade            percent, with the sign: above 0 uphill (grade_up)
 	throttle         the master controller and the field shunting (or the power of an integrated controller and its position)
 	direction        T: speed control, D: forward, R: backward, N: neutral
 	brake            the train brake and the local brake
 	slipping         the wheels slip
-	brake_pressure   kPa in the brake cylinders
-	pipe_pressure    kPa in the train pipe
+	brake_pressure   bar in the brake cylinders, with two decimals
+	pipe_pressure    bar in the train pipe, with two decimals
 	alerter          the alerter calls (blinks)
 	cab_signal       the cab signal (SHP) calls
 	alerter_text, shp_text   their names, translated
@@ -34,16 +40,20 @@
 	autopilot_shown  the driver may hand the vehicle to the autopilot here
 	autopilot        the autopilot drives
 	The event toggle_autopilot hands the vehicle to the autopilot or takes it back.
+	The hint of the control of the cab under the cursor:
+	hint_shown, hint_name, hint_keys   there's one, the name of the control and its keys
+	hint_left, hint_top, hint_flip     where, px; flip: on the left of the cursor, near the right edge of the screen
 	The timetable:
 	tt_shown, tt_expanded   as the driving aid
 	tt_time          the time of the simulation, h:mm:ss
-	tt_relation      the relation and the name of the train
+	tt_relation      the relation and the name of the train; tt_route and tt_train, each of them alone
 	tt_next          the next stop
 	tt_consist       the mass and the length of the consist are told: tt_mass_specified and tt_mass_actual (t), tt_length (m)
 	tt_has_table     the train has a timetable
-	tt_late          the train is late, by tt_delay (+N min)
+	tt_late          the train is late, by tt_delay (+N min), tt_delay_minutes (N)
 	tt_stops         the stops ahead: vmax (empty when the same as before), station, km, ware, arrival and departure (empty
-	                 when passing through), travel (minutes from the stop before), tracks (1 or 2), state (normal, exchange,
+	                 when passing through), travel (minutes from the stop before), tracks (1 or 2, of the line to the next
+	                 stop), tracks_in (of the line from the stop before, 0 at the first one), state (normal, exchange,
 	                 can_depart, at_stop)
 	The scenario:
 	sc_shown         the part is shown (F3) and there's a driver to tell of
@@ -122,11 +132,142 @@
 			margin-top: 6dp;
 		}
 
-		/* the driving aid */
+		/* the driving aid, at the bottom right: what's ahead over the speed, the limit and the controls */
 		#aid {
-			left: 16dp;
+			right: 16dp;
 			bottom: 16dp;
-			min-width: 250dp;
+			width: 320dp;
+			padding: 0;
+		}
+		.ahead {
+			padding: 8dp 12dp 6dp 12dp;
+			border-bottom: 1dp #3a424a;
+		}
+		.eyebrow {
+			margin-bottom: 2dp;
+			color: #41c400;
+			font-size: 11dp;
+			font-weight: bold;
+			letter-spacing: 1dp;
+		}
+		.point {
+			display: flex;
+			flex-direction: row;
+			align-items: center;
+			min-height: 30dp;
+		}
+		.point .icon {
+			position: relative;
+			width: 28dp;
+			height: 26dp;
+		}
+		.point .what {
+			flex: 1;
+			padding-left: 6dp;
+			font-size: 13dp;
+		}
+		.point .far {
+			width: 64dp;
+			text-align: right;
+			font-family: DejaVu Sans Mono;
+			font-size: 13dp;
+		}
+		.badge {
+			margin-left: 6dp;
+			padding: 1dp 6dp;
+			font-size: 12dp;
+			font-weight: bold;
+		}
+		.badge.stop {
+			background-color: #c0261b;
+		}
+		.badge.limit {
+			background-color: #a86f00;
+		}
+		/* a change of the speed: a small limit sign */
+		.mini {
+			position: absolute;
+			left: 1dp;
+			top: 1dp;
+			width: 24dp;
+			height: 24dp;
+			border-radius: 12dp;
+			background-color: #d42a1e;
+		}
+		.mini .face {
+			position: absolute;
+			left: 3dp;
+			top: 3dp;
+			width: 18dp;
+			height: 18dp;
+			line-height: 18dp;
+			border-radius: 9dp;
+			background-color: #ffffff;
+			color: #15171b;
+			font-size: 9dp;
+			font-weight: bold;
+			text-align: center;
+		}
+		/* a signal: a disc of what it gives, red stop, amber a limit, green free; a shunting one blue or white */
+		.dot {
+			position: absolute;
+			left: 6dp;
+			top: 6dp;
+			width: 14dp;
+			height: 14dp;
+			border-radius: 7dp;
+			background-color: #41c400;
+		}
+		.dot.stop {
+			background-color: #ff3b2f;
+		}
+		.dot.limit {
+			background-color: #ffb020;
+		}
+		.dot.shunting {
+			background-color: #f2f2f2;
+		}
+		.dot.shunting.stop {
+			background-color: #3d7bff;
+		}
+		.lamps {
+			margin-top: 2dp;
+		}
+		.lamp {
+			display: inline-block;
+			width: 8dp;
+			height: 8dp;
+			margin-right: 2dp;
+			border-radius: 4dp;
+		}
+		/* a stop (W4), the end of the shunting (W5): a board; the end of the track: a buffer stop */
+		.board {
+			position: absolute;
+			left: 3dp;
+			top: 4dp;
+			width: 20dp;
+			height: 18dp;
+			line-height: 18dp;
+			background-color: #f2f2f2;
+			color: #15171b;
+			font-size: 9dp;
+			font-weight: bold;
+			text-align: center;
+		}
+		.buffer {
+			position: absolute;
+			left: 3dp;
+			top: 10dp;
+			width: 20dp;
+			height: 6dp;
+			background-color: #ff3b2f;
+		}
+		.sub {
+			color: #a0a0a2;
+			font-size: 11dp;
+		}
+		.cluster {
+			padding: 8dp 12dp 12dp 12dp;
 		}
 		.speedrow {
 			display: flex;
@@ -141,22 +282,135 @@
 			margin-left: 4dp;
 			color: #a0a0a2;
 		}
-		.limit {
-			width: 40dp;
-			height: 40dp;
-			line-height: 40dp;
-			margin-left: 16dp;
-			border: 5dp #d42a1e;
+		/* a red disc with a white one in it: RmlUi rounds the corners of a box with a border within the box inside the border,
+		   so a ring drawn as a border wouldn't be round */
+		.limit-sign {
+			width: 38dp;
+			height: 38dp;
+			margin-left: auto;
+			padding: 6dp;
 			border-radius: 25dp;
+			background-color: #d42a1e;
+		}
+		.limit-sign .face {
+			width: 38dp;
+			height: 38dp;
+			line-height: 38dp;
+			border-radius: 19dp;
 			background-color: #ffffff;
 			color: #15171b;
 			font-size: 17dp;
 			font-weight: bold;
 			text-align: center;
 		}
-		.next {
-			margin-left: 12dp;
+		/* the limit 0: a stop sign, an octagon made of a square and the same square turned, the corners of which the box around
+		   them cuts off (clip: always, as the turned square doesn't overflow it for RmlUi) */
+		.stop-sign {
+			position: relative;
+			width: 50dp;
+			height: 50dp;
+			margin-left: auto;
+		}
+		.stop-sign .cut {
+			position: absolute;
+			overflow: hidden;
+			clip: always;
+		}
+		.stop-sign .cut.outer {
+			left: 0;
+			top: 0;
+			width: 50dp;
+			height: 50dp;
+		}
+		.stop-sign .cut.inner {
+			left: 3dp;
+			top: 3dp;
+			width: 44dp;
+			height: 44dp;
+		}
+		.stop-sign .turned {
+			width: 100%;
+			height: 100%;
+			transform-origin: 50% 50%;
+			transform: rotate(45deg);
+		}
+		.stop-sign .outer .turned {
+			background-color: #ffffff;
+		}
+		.stop-sign .inner .turned {
+			background-color: #d42a1e;
+		}
+		.stop-sign .word {
+			position: absolute;
+			left: 0;
+			top: 0;
+			width: 50dp;
+			height: 50dp;
+			line-height: 50dp;
+			text-align: center;
+			color: #ffffff;
+			font-size: 12dp;
+			font-weight: bold;
+		}
+		.speedbar {
+			margin-top: 6dp;
+			height: 6dp;
+			border-radius: 3dp;
+			background-color: #ffffff1a;
+		}
+		.speedbar .fill {
+			height: 6dp;
+			border-radius: 3dp;
+			background-color: #41c400;
+		}
+		.speedbar .fill.near {
+			background-color: #ffb020;
+		}
+		.speedbar .fill.over {
+			background-color: #ff3b2f;
+		}
+		.nextlimit {
+			margin-top: 6dp;
 			color: #ffcc33;
+			font-size: 13dp;
+		}
+		.controls {
+			display: flex;
+			flex-direction: row;
+			margin-top: 8dp;
+		}
+		.control {
+			flex: 1;
+		}
+		.caption {
+			display: block;
+			color: #a0a0a2;
+			font-size: 11dp;
+		}
+		.control .value {
+			font-family: DejaVu Sans Mono;
+			font-size: 14dp;
+		}
+		/* the hint of the control of the cab under the cursor */
+		#hint {
+			position: absolute;
+			padding: 5dp 10dp;
+			background-color: #15171bf0;
+			border-left: 3dp #41c400;
+			white-space: nowrap;
+			font-size: 13dp;
+		}
+		#hint.flip {
+			transform: translateX(-100%);
+		}
+		#hint .key {
+			display: inline-block;
+			margin-left: 6dp;
+			padding: 0 6dp;
+			border: 1dp #5a636c;
+			background-color: #2a3036;
+			font-family: DejaVu Sans Mono;
+			font-size: 12dp;
 		}
 		.mark {
 			color: #ffb020;
@@ -191,74 +445,198 @@
 			background-color: #177f00;
 		}
 
-		/* the timetable */
+		/* the timetable: the train and its route, then the stops ahead along a line, one track or two, with a dot at each */
 		#timetable {
 			right: 16dp;
 			top: 48dp;
-			min-width: 300dp;
+			width: 400dp;
+			padding: 0;
 		}
-		.relation {
-			color: #d0d4d8;
+		.tt-top {
+			padding: 10dp 14dp 10dp 14dp;
+			border-bottom: 1dp #3a424a;
 		}
-		.nextstop {
-			margin-top: 4dp;
+		.tt-title {
+			display: flex;
+			flex-direction: row;
+			align-items: center;
+		}
+		.tt-eyebrow {
+			color: #41c400;
+			font-size: 11dp;
+			font-weight: bold;
+			letter-spacing: 1dp;
+		}
+		.editing #timetable .tt-eyebrow {
 			color: #ffcc33;
 		}
-		.consist {
+		.tt-clock {
+			margin-left: auto;
+			font-family: DejaVu Sans Mono;
+			font-size: 15dp;
+		}
+		.tt-train {
 			margin-top: 4dp;
-			color: #a0a0a2;
+			font-family: Bahnschrift;
+			font-size: 22dp;
+			font-weight: bold;
 		}
-		table {
-			display: table;
+		.tt-route {
+			color: #d0d4d8;
+		}
+		.tt-meta {
+			display: flex;
+			flex-direction: row;
+			align-items: center;
 			margin-top: 6dp;
-		}
-		tr {
-			display: table-row;
-		}
-		td {
-			display: table-cell;
-			padding: 3dp 6dp;
-			border-bottom: 1dp #2a3036;
-			vertical-align: top;
-		}
-		tr.head td {
 			color: #a0a0a2;
 			font-size: 12dp;
 		}
-		td.vmax, td.travel {
-			text-align: right;
-			color: #a0a0a2;
-		}
-		td.station {
-			min-width: 180dp;
-		}
-		td.times {
-			text-align: right;
-		}
-		.sub {
-			color: #a0a0a2;
+		.tt-badge {
+			margin-left: auto;
+			padding: 1dp 8dp;
 			font-size: 12dp;
+			font-weight: bold;
 		}
-		.double {
-			color: #41c400;
+		.tt-badge.late {
+			background-color: #c0261b;
 		}
-		td.station.exchange {
+		.tt-badge.on-time {
+			background-color: #177f00;
+		}
+		.tt-next {
+			padding: 8dp 14dp 10dp 14dp;
+			color: #ffcc33;
+		}
+		.tt-none {
+			padding: 10dp 14dp;
+			color: #a0a0a2;
+		}
+		.tt-head {
+			display: flex;
+			flex-direction: row;
+			padding: 6dp 14dp 4dp 14dp;
+		}
+		.tt-stop {
+			display: flex;
+			flex-direction: row;
+			padding: 0 14dp;
+		}
+		.tt-stop.first {
+			background-color: #ffffff0d;
+		}
+		/* the line along the stops: from the top of a row to its dot the line from the stop before, from the dot down the one to the
+		   next; one track a bar, two tracks two of them */
+		.tt-rail {
+			position: relative;
+			width: 22dp;
+		}
+		.tt-track {
+			position: absolute;
+			left: 10dp;
+			width: 2dp;
+			background-color: #5a636c;
+		}
+		.tt-track.double {
+			left: 8dp;
+			width: 2dp;
+			border-left: 2dp #5a636c;
+			border-right: 2dp #5a636c;
+			background-color: #00000000;
+		}
+		.tt-track.in {
+			top: 0;
+			height: 15dp;
+		}
+		.tt-track.out {
+			top: 15dp;
+			bottom: 0;
+		}
+		.tt-dot {
+			position: absolute;
+			left: 6dp;
+			top: 10dp;
+			width: 10dp;
+			height: 10dp;
+			border-radius: 5dp;
+			background-color: #d0d4d8;
+		}
+		.tt-dot.pass {
+			left: 8dp;
+			top: 12dp;
+			width: 6dp;
+			height: 6dp;
+			border-radius: 3dp;
+			background-color: #808286;
+		}
+		.tt-dot.exchange {
+			background-color: #ff4a3d;
+		}
+		.tt-dot.can_depart {
+			background-color: #41c400;
+		}
+		.tt-dot.at_stop {
+			background-color: #ffb020;
+		}
+		.tt-station {
+			flex: 1;
+			padding: 5dp 0 6dp 4dp;
+		}
+		.tt-name {
+			font-size: 14dp;
+		}
+		.tt-stop.pass .tt-name {
+			color: #a0a0a2;
+		}
+		.tt-name.exchange {
 			color: #ff4a3d;
 		}
-		td.station.can_depart {
+		.tt-name.can_depart {
 			color: #41c400;
 		}
-		td.station.at_stop {
+		.tt-name.at_stop {
 			color: #ffb020;
 		}
-		/* late: the time of the timetable struck through, and by how much in red */
-		.late {
+		.tt-sub {
+			color: #808286;
+			font-size: 11dp;
+		}
+		.tt-time {
+			width: 50dp;
+			padding-top: 6dp;
+			text-align: right;
+			font-family: DejaVu Sans Mono;
+			font-size: 13dp;
+		}
+		.tt-stop.pass .tt-time {
 			color: #a0a0a2;
+		}
+		.tt-vmax {
+			width: 44dp;
+			padding-top: 6dp;
+			text-align: right;
+			color: #a0a0a2;
+			font-family: DejaVu Sans Mono;
+			font-size: 12dp;
+		}
+		.tt-head .tt-station, .tt-head .tt-time, .tt-head .tt-vmax {
+			padding-top: 0;
+			padding-bottom: 0;
+			color: #808286;
+			font-family: DejaVu Sans;
+			font-size: 11dp;
+		}
+		.tt-head .tt-station {
+			padding-left: 26dp;
+		}
+		/* late: the time of the timetable struck through, and by how much in red under it */
+		.late {
+			color: #808286;
 			text-decoration: line-through;
 		}
 		.delay {
-			margin-left: 4dp;
 			color: #ff4a3d;
+			font-size: 11dp;
 			font-weight: bold;
 		}
 
@@ -287,79 +665,130 @@
 <body data-model="driver_hud">
 	<div id="hud" data-class-editing="editing">
 		<div id="aid" class="part" data-if="shown || editing">
-			<div class="edit-title">Driving Aid</div>
-			<div class="speedrow">
-				<span class="speed">{{speed}}</span>
-				<span class="unit">km/h</span>
-				<div class="limit">{{limit}}</div>
-				<div class="next" data-if="expanded && next_limit_shown">→ {{next_limit}} km/h, {{next_limit_distance}} km</div>
+			<div class="ahead" data-if="ahead.size > 0">
+				<div class="eyebrow">Ahead</div>
+				<div data-for="point, i : ahead">
+					<div class="point" data-if="expanded || i < 3">
+						<div class="icon">
+							<div class="mini" data-if="point.kind == 'speed'"><div class="face">{{point.speed}}</div></div>
+							<div class="dot" data-if="point.kind == 'signal' || point.kind == 'shunting'" data-class-shunting="point.kind == 'shunting'" data-class-stop="point.aspect == 'stop'" data-class-limit="point.aspect == 'limit'"></div>
+							<div class="board" data-if="point.kind == 'stop'">W4</div>
+							<div class="board" data-if="point.kind == 'shunting_end'">W5</div>
+							<div class="buffer" data-if="point.kind == 'end'"></div>
+						</div>
+						<div class="what">
+							<div data-if="point.kind == 'speed'">Speed limit</div>
+							<div data-if="point.kind == 'signal' && point.name == ''">Signal</div>
+							<div data-if="point.kind == 'shunting' && point.name == ''">Shunting signal</div>
+							<div data-if="point.name != ''">{{point.name}}</div>
+							<div class="sub" data-if="point.kind == 'stop'">Stop</div>
+							<div data-if="point.kind == 'end'">End of track</div>
+							<div data-if="point.kind == 'shunting_end'">End of shunting</div>
+							<div class="lamps" data-if="point.lamps.size > 0">
+								<span data-for="lamp : point.lamps"><span class="lamp" data-style-background-color="lamp"></span></span>
+							</div>
+						</div>
+						<span class="badge stop" data-if="(point.kind == 'signal' || point.kind == 'shunting') && point.aspect == 'stop'">STOP</span>
+						<span class="badge limit" data-if="point.kind == 'signal' && point.aspect == 'limit'">{{point.speed}}</span>
+						<span class="far">{{point.distance}}</span>
+					</div>
+				</div>
 			</div>
-			<div class="row">
-				<span class="label">Throttle</span>
-				<span class="value">{{throttle}} {{direction}}</span>
-				<span class="label">Brakes</span>
-				<span class="value">{{brake}}</span>
-				<span class="mark" data-if="slipping">!</span>
+			<div class="cluster">
+				<div class="edit-title">Driving Aid</div>
+				<div class="speedrow">
+					<span class="speed">{{speed}}</span>
+					<span class="unit">km/h</span>
+					<div class="limit-sign" data-if="limit != 0"><div class="face">{{limit}}</div></div>
+					<div class="stop-sign" data-if="limit == 0">
+						<div class="cut outer"><div class="turned"></div></div>
+						<div class="cut inner"><div class="turned"></div></div>
+						<div class="word">STOP</div>
+					</div>
+				</div>
+				<div class="speedbar"><div class="fill" data-style-width="speed_fill" data-class-near="speed_state == 'near'" data-class-over="speed_state == 'over'"></div></div>
+				<div class="nextlimit" data-if="next_limit_shown">→ {{next_limit}} km/h · {{next_limit_distance}} km</div>
+				<div class="controls">
+					<div class="control">
+						<span class="caption">Throttle</span>
+						<span class="value">{{throttle}} {{direction}}</span>
+					</div>
+					<div class="control">
+						<span class="caption">Brakes</span>
+						<span class="value">{{brake}}</span>
+						<span class="mark" data-if="slipping">!</span>
+					</div>
+					<div class="control" data-if="grade_shown">
+						<span class="caption">Grade</span>
+						<span class="value"><span data-if="grade_up">▲</span><span data-if="!grade_up">▼</span> {{grade}} %</span>
+					</div>
+				</div>
+				<div class="controls" data-if="expanded">
+					<div class="control">
+						<span class="caption">Brake cylinders</span>
+						<span class="value">{{brake_pressure}} bar</span>
+					</div>
+					<div class="control">
+						<span class="caption">Train pipe</span>
+						<span class="value">{{pipe_pressure}} bar</span>
+					</div>
+				</div>
+				<div class="alerts" data-if="alerter || cab_signal">
+					<span class="alert" data-if="alerter">{{alerter_text}}</span>
+					<span class="alert" data-if="cab_signal">{{shp_text}}</span>
+				</div>
+				<div class="holdup" data-if="expanded && hold_up_shown">{{hold_up}}</div>
+				<div class="button" data-if="autopilot_shown" data-class-on="autopilot" data-event-click="toggle_autopilot">Autopilot</div>
 			</div>
-			<div class="row" data-if="expanded">
-				<span class="label">Brake cylinders</span>
-				<span class="value">{{brake_pressure}} kPa</span>
-				<span class="label">Train pipe</span>
-				<span class="value">{{pipe_pressure}} kPa</span>
-			</div>
-			<div class="row" data-if="expanded && grade_shown">
-				<span class="label">Grade</span>
-				<span class="value">{{grade}} %</span>
-			</div>
-			<div class="alerts" data-if="alerter || cab_signal">
-				<span class="alert" data-if="alerter">{{alerter_text}}</span>
-				<span class="alert" data-if="cab_signal">{{shp_text}}</span>
-			</div>
-			<div class="holdup" data-if="expanded && hold_up_shown">{{hold_up}}</div>
-			<div class="button" data-if="autopilot_shown" data-class-on="autopilot" data-event-click="toggle_autopilot">Autopilot</div>
 		</div>
 
 		<div id="timetable" class="part" data-if="tt_shown || editing">
-			<div class="title">
-				<span>Timetable</span>
-				<span class="clock">{{tt_time}}</span>
-			</div>
-			<div class="relation">{{tt_relation}}</div>
-			<div class="nextstop" data-if="!tt_expanded && tt_next != ''">→ {{tt_next}}</div>
-			<div data-if="tt_expanded">
-				<div class="consist" data-if="tt_consist">
-					<span class="label">Consist</span>
-					<span>{{tt_mass_actual}} t ({{tt_mass_specified}} t), {{tt_length}} m</span>
+			<div class="tt-top">
+				<div class="tt-title">
+					<span class="tt-eyebrow">Timetable</span>
+					<span class="tt-clock">{{tt_time}}</span>
 				</div>
-				<div class="row" data-if="!tt_has_table">(no timetable)</div>
-				<table data-if="tt_has_table">
-					<tr class="head">
-						<td class="vmax">km/h</td>
-						<td class="station"></td>
-						<td class="times"></td>
-						<td class="travel">min</td>
-					</tr>
-					<tr data-for="stop : tt_stops">
-						<td class="vmax">{{stop.vmax}}</td>
-						<td class="station" data-class-exchange="stop.state == 'exchange'" data-class-can_depart="stop.state == 'can_depart'" data-class-at_stop="stop.state == 'at_stop'">
-							{{stop.station}}<span class="double" data-if="stop.tracks != 1"> ║</span>
-							<div class="sub">{{stop.km}} {{stop.ware}}</div>
-						</td>
-						<td class="times">
-							<div>
-								<span data-if="stop.arrival == ''">|</span>
-								<span data-if="stop.arrival != ''" data-class-late="tt_late">{{stop.arrival}}</span>
-								<span class="delay" data-if="tt_late && stop.arrival != ''">({{tt_delay}})</span>
+				<div class="tt-train" data-if="tt_train != ''">{{tt_train}}</div>
+				<div class="tt-route" data-if="tt_route != ''">{{tt_route}}</div>
+				<div class="tt-meta" data-if="tt_has_table">
+					<span data-if="tt_expanded && tt_consist">{{tt_mass_actual}} t ({{tt_mass_specified}} t) · {{tt_length}} m</span>
+					<span class="tt-badge late" data-if="tt_late">{{tt_delay}}</span>
+					<span class="tt-badge on-time" data-if="!tt_late">On time</span>
+				</div>
+			</div>
+			<div class="tt-next" data-if="!tt_expanded && tt_next != ''">→ {{tt_next}}</div>
+			<div data-if="tt_expanded">
+				<div class="tt-none" data-if="!tt_has_table">(no timetable)</div>
+				<div data-if="tt_has_table">
+					<div class="tt-head">
+						<span class="tt-station">Station</span>
+						<span class="tt-time">Arr.</span>
+						<span class="tt-time">Dep.</span>
+						<span class="tt-vmax">km/h</span>
+					</div>
+					<div data-for="stop, i : tt_stops">
+						<div class="tt-stop" data-class-first="i == 0" data-class-pass="stop.arrival == ''">
+							<div class="tt-rail">
+								<div class="tt-track in" data-if="stop.tracks_in > 0" data-class-double="stop.tracks_in > 1"></div>
+								<div class="tt-track out" data-if="i + 1 < tt_stops.size" data-class-double="stop.tracks > 1"></div>
+								<div class="tt-dot" data-class-pass="stop.arrival == ''" data-class-exchange="stop.state == 'exchange'" data-class-can_depart="stop.state == 'can_depart'" data-class-at_stop="stop.state == 'at_stop'"></div>
 							</div>
-							<div>
-								<span data-if="stop.departure == ''">|</span>
-								<span data-if="stop.departure != ''" data-class-late="tt_late">{{stop.departure}}</span>
-								<span class="delay" data-if="tt_late && stop.departure != ''">({{tt_delay}})</span>
+							<div class="tt-station">
+								<div class="tt-name" data-class-exchange="stop.state == 'exchange'" data-class-can_depart="stop.state == 'can_depart'" data-class-at_stop="stop.state == 'at_stop'">{{stop.station}}</div>
+								<div class="tt-sub">{{stop.km}} {{stop.ware}}</div>
 							</div>
-						</td>
-						<td class="travel">{{stop.travel}}</td>
-					</tr>
-				</table>
+							<div class="tt-time">
+								<div data-class-late="tt_late">{{stop.arrival}}</div>
+								<div class="delay" data-if="tt_late && stop.arrival != ''">+{{tt_delay_minutes}}</div>
+							</div>
+							<div class="tt-time">
+								<div data-class-late="tt_late">{{stop.departure}}</div>
+								<div class="delay" data-if="tt_late && stop.departure != ''">+{{tt_delay_minutes}}</div>
+							</div>
+							<div class="tt-vmax">{{stop.vmax}}</div>
+						</div>
+					</div>
+				</div>
 			</div>
 		</div>
 
@@ -373,6 +802,10 @@
 				<div class="hint" data-class-done="hint.done">{{hint.text}}</div>
 			</div>
 		</div>
+	</div>
+	<div id="hint" data-if="hint_shown" data-class-flip="hint_flip" data-style-left="hint_left" data-style-top="hint_top">
+		<span>{{hint_name}}</span>
+		<span data-for="key : hint_keys"><span class="key">{{key}}</span></span>
 	</div>
 </body>
 </rml>

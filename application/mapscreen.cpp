@@ -131,7 +131,7 @@ struct map_values
 	// the layers
 	bool layer_names{false};
 	bool layer_objects{true};
-	bool layer_grid{false};
+	bool layer_grid{true};
 	// the trains
 	std::vector<mark_row> marks;
 	std::vector<train_row> trains;
@@ -262,7 +262,8 @@ class view_input final : public Rml::EventListener
 ui::map_panel::style map_style(bool const Objects, bool const Wide)
 {
 	ui::map_panel::style style;
-	style.background = glm::vec3{0.125f, 0.19f, 0.115f};
+	// black, under the grey lines of the grid
+	style.background = glm::vec3{0.03f, 0.03f, 0.035f};
 	style.track = glm::vec3{0.80f, 0.80f, 0.74f};
 	style.future = glm::vec3{0.95f, 0.70f, 0.15f};
 	style.switches = glm::vec3{0.25f, 0.85f, 0.95f};

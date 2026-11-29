@@ -261,7 +261,17 @@ void driver_ui::update()
 	panels.timetable_expanded = m_timetablepanel.is_expanded;
 	panels.scenario = m_scenariopanel.is_open && false == m_mapshown;
 	panels.editing = m_pausemenu.editing_hud() && false == m_mapshown;
+	// the hint of the control of the cab under the cursor where the tooltip of imgui would be shown, not over a menu
+	if (m_cursorvisible && false == m_imguiio->WantCaptureMouse && false == m_paused && false == m_mapshown)
+	{
+		auto const mouse{ImGui::GetIO().MousePos};
+		auto const *viewport{ImGui::GetMainViewport()};
+		panels.hint = tooltip();
+		panels.hint_x = mouse.x - viewport->Pos.x;
+		panels.hint_y = mouse.y - viewport->Pos.y;
+	}
 	auto const hud{m_hud.update(panels)};
+	m_hudshown = hud;
 	m_aidpanel.replaced = hud;
 	m_timetablepanel.replaced = hud;
 	m_scenariopanel.replaced = hud;

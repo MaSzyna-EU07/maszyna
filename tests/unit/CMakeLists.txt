@@ -31,9 +31,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
-	# the limit ahead the driving aid tells of, and the colours of RmlUi as imgui draws them
+	# the limit ahead the driving aid tells of, and the colours of RmlUi as imgui draws them, with the edges smoothed
 	"${CMAKE_SOURCE_DIR}/application/drivingaid.cpp"
 	"${CMAKE_SOURCE_DIR}/application/rmluipixels.cpp"
+	"${CMAKE_SOURCE_DIR}/application/rmluifringe.cpp"
 	# the settings of the menu of the pause written into eu07.ini
 	"${CMAKE_SOURCE_DIR}/application/inisettings.cpp"
 	# and the places of the parts of the hud

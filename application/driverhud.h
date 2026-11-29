@@ -10,12 +10,14 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <memory>
+#include <string>
 
 // the hud of the driver made with RmlUi, from ui/driverhud.rml in the game folder or from the copy built into the program when
-// the folder has none: the driving aid (F1), the timetable (F2) and the scenario (F3), shown in place of their panels of imgui
-// while RmlUi runs (ui.rmlui); without it the panels stay as they were. the player places the parts of the hud from the menu
-// of the pause (Edit HUD): they're dragged, snap to the edges of the screen and of each other, and stay where they're left
-// (hud_layout.ini in the profile of the user)
+// the folder has none: the driving aid (F1: the speed, the limit, the controls and what's ahead: the signals, the stops, the
+// changes of the speed), the timetable (F2), the scenario (F3) and the hint of the control of the cab under the cursor, shown in
+// place of their panels and the tooltip of imgui while RmlUi runs (ui.rmlui); without it those stay as they were. the player
+// places the parts of the hud from the menu of the pause (Edit HUD): they're dragged, snap to the edges of the screen and of
+// each other, and stay where they're left (hud_layout.ini in the profile of the user)
 class driver_hud
 {
   public:
@@ -28,6 +30,11 @@ class driver_hud
 		bool timetable_expanded{false};
 		bool scenario{false}; // F3
 		bool editing{false}; // the parts are placed by the player: all are shown, and dragged with the mouse
+		// the hint of the control of the cab the cursor points at ("name [key] [key]"), empty when none is to be shown, and
+		// where the cursor is, px from the top left corner of the screen
+		std::string hint;
+		float hint_x{0.f};
+		float hint_y{0.f};
 	};
 
 	driver_hud();
