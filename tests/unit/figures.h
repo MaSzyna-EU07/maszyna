@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 
 namespace test {
 
@@ -26,7 +26,7 @@ namespace test {
 class figures {
 public:
 	// called on every step of the vehicle
-	void sample(double Time, TMoverParameters const &Vehicle);
+	void sample(double Time, physics::Vehicle const &Vehicle);
 	// a part of the run starts with the event
 	void mark(std::string const &Event);
 

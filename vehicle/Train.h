@@ -180,6 +180,36 @@ class TTrain {
     float universal_position( int const Index ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
+    // the parts of Update, in the order it calls them (vehicle/cab/update.cpp)
+  private:
+    void updateLineBreakerState( double const Deltatime );
+    void updateTimers( double const Deltatime );
+    void updateDoorAndDirectionStates();
+    void processReceivedCommands();
+    void returnMasterController( double const Deltatime );
+    void updateTachometer( double const Deltatime );
+    void updateVoltagesAndCurrents();
+    void resetUnitStates();
+    void updateUnitStates();
+    void completeUnitStates( int const in );
+    void updateFeedbackGauges() const;
+    void updateConverterOverload( double const Deltatime );
+    void updateSecondUnitGauges();
+    void updateClock();
+    void updateEngineGauges();
+    void updateBasicLamps();
+    void updateCircuitLamps( double const Deltatime );
+    void updateTrainLamps();
+    void turnOffLamps();
+    void updateSecondUnitLamps( bool const lowvoltagepower );
+    void updateMasterControllers( bool const lowvoltagepower );
+    void updateBrakeControllers();
+    void updateCabSwitches( bool const lowvoltagepower );
+    void updateHeatingAndInstrumentLights();
+    void updateButtons();
+    void updateAuxiliaryButtons( bool const lowvoltagepower );
+    void updateCabLightLevels();
+  public:
 	void UpdateDirectionRelays();
 	void SetupDirectionRelays();
 	bool prevBatState = false;
@@ -218,7 +248,7 @@ class TTrain {
         return ggHornButton.SubModel != nullptr && ggHornLowButton.SubModel == nullptr && ggHornHighButton.SubModel == nullptr; }
     // locates nearest vehicle belonging to the consist
 	TDynamicObject *find_nearest_consist_vehicle(bool freefly, glm::vec3 pos) const;
-    // mover master controller to specified position
+    // move the master controller to specified position
     void set_master_controller( double const Position );
     // moves train brake lever to specified position, potentially emits switch sound if conditions are met
     void set_train_brake( double const Position );
@@ -233,7 +263,7 @@ class TTrain {
     // helper, common part of pantograh valves state update methods
     void update_pantograph_valves();
     // the Index-th other vehicle in multiple whose engine the cab starts with its own switches (0: mainb_*, 1: mainc_*)
-    TMoverParameters *remote_engine( std::size_t const Index ) const;
+    physics::Vehicle *remote_engine( std::size_t const Index ) const;
     // the switches starting the engines of the other vehicles in multiple, for Deltatime seconds
     void update_remote_linebreakers( double const Deltatime );
     // update function subroutines
@@ -243,10 +273,10 @@ class TTrain {
     void update_sounds_radio();
     void update_sounds_fmradio( double const Deltatime );
     inline
-    end cab_to_end( int const End ) const {
-        return End == 2 ? end::rear : end::front; }
+    VehicleEnd cab_to_end( int const End ) const {
+        return End == 2 ? VehicleEnd::rear : VehicleEnd::front; }
     inline
-    end cab_to_end() const {
+    VehicleEnd cab_to_end() const {
         return cab_to_end( iCabn ); }
 	void update_screens(double dt);
 	void update_script_screens();
@@ -562,11 +592,11 @@ class TTrain {
 
 // members
     TDynamicObject *DynamicObject { nullptr }; // przestawia zmiana pojazdu [F5]
-    TMoverParameters *mvControlled { nullptr }; // człon, w którym sterujemy silnikiem
-    TMoverParameters *mvOccupied { nullptr }; // człon, w którym sterujemy hamulcem
-    TMoverParameters *mvSecond { nullptr }; // drugi człon (ET40, ET41, ET42, ukrotnienia)
-    TMoverParameters *mvThird { nullptr }; // trzeci człon (SN61)
-    TMoverParameters *mvPantographUnit { nullptr }; // nearest pantograph equipped unit
+    physics::Vehicle *controlled { nullptr }; // człon, w którym sterujemy silnikiem
+    physics::Vehicle *occupied { nullptr }; // człon, w którym sterujemy hamulcem
+    physics::Vehicle *secondUnit { nullptr }; // drugi człon (ET40, ET41, ET42, ukrotnienia)
+    physics::Vehicle *thirdUnit { nullptr }; // trzeci człon (SN61)
+    physics::Vehicle *pantographUnit { nullptr }; // nearest pantograph equipped unit
     // helper variable, to prevent immediate switch between closing and opening line breaker circuit
     linebreaker::state m_linebreakerstate { linebreaker::state::open };
     static const commandhandler_map m_commandhandlers;
@@ -961,7 +991,7 @@ private:
     std::string asCarName[20]; // nazwa czlonu
     bool bMains[8]; // WSy
     float fCntVol[8]; // napiecie NN
-    bool bPants[8][2]; // podniesienie pantografow
+    std::array<ByEnd<bool>, 8> bPants; // podniesienie pantografow
     bool bFuse[8]; // nadmiarowe
     bool bBatt[8]; // baterie
     bool bConv[8]; // przetwornice
@@ -985,7 +1015,7 @@ private:
     bool m_dirneutral{ false }; // helper, true if direction set to neutral
     bool m_dirbackward{ false }; // helper, true if direction set to backward
     bool m_doorpermits{ false }; // helper, true if any door permit is active
-    float m_doorpermittimers[2] = { -1.f, -1.f };
+    BySide<float> m_doorpermittimers = { -1.f, -1.f };
 	float trainLenghtMeasureTimer = { -1.f };
     // ld substitute
     bool m_couplingdisconnect { false };
@@ -1016,10 +1046,10 @@ private:
     inline auto &RadioChannel() { return Dynamic()->Mechanik->iRadioChannel; }
     inline TDynamicObject *Dynamic() { return DynamicObject; };
     inline TDynamicObject const *Dynamic() const { return DynamicObject; };
-    inline TMoverParameters *Controlled() { return mvControlled; };
-    inline TMoverParameters const *Controlled() const { return mvControlled; };
-    inline TMoverParameters *Occupied() { return mvOccupied; };
-    inline TMoverParameters const *Occupied() const { return mvOccupied; };
+    inline physics::Vehicle *Controlled() { return controlled; };
+    inline physics::Vehicle const *Controlled() const { return controlled; };
+    inline physics::Vehicle *Occupied() { return occupied; };
+    inline physics::Vehicle const *Occupied() const { return occupied; };
     void DynamicSet(TDynamicObject *d);
     void MoveToVehicle( TDynamicObject *target );
     // checks whether specified point is within boundaries of the active cab

@@ -2,8 +2,8 @@
 #include "doctest.h"
 #include "vehicle.h"
 #include "vehicle/derailmotion.h"
-#include "McZapkie/derailment.h"
-#include "McZapkie/MOVER.h"
+#include "physics/derailment.h"
+#include "physics/vehicle.h"
 #include "utilities/Globals.h"
 
 #include <cmath>
@@ -14,7 +14,7 @@
 #include <vector>
 
 // a vehicle off the rails moving on the ground by itself (physics.derailment new): vehicle/derailmotion.h, and what
-// the vehicle of TMoverParameters makes of it
+// the vehicle of physics::Vehicle makes of it
 
 using test::definition;
 using test::vehicle;
@@ -102,7 +102,7 @@ struct outcome {
 	double lying_at{-1.0}; // the time it came to lie on its side, -1 never
 };
 
-// the vehicle slides as TMoverParameters drives it: its speed along the heading falls with the friction of the motion
+// the vehicle slides as physics::Vehicle drives it: its speed along the heading falls with the friction of the motion
 // and the gravity of the grade under it, the distance of each step goes to the motion
 outcome slide(dm::start const &Start, dm::ground const &Ground, double const Dt = 0.01, dm::vehicle_shape const &Shape = eu07(), double const Seconds = 60.0) {
 	dm::body body;
@@ -441,7 +441,7 @@ TEST_CASE("derail motion: the vehicle leaves the track with physics.derailment n
 		vehicle eu07vehicle{definition::fiz("4e_v1/4e"), 40.0};
 		eu07vehicle.damage_track(dtrack_norail);
 		eu07vehicle.step();
-		REQUIRE(TestFlag(eu07vehicle->DamageFlag, dtrain_out));
+		REQUIRE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
 		CHECK(eu07vehicle->Derailed == dr::outcome::off_rails);
 		CHECK(eu07vehicle->DerailCause == dm::cause::end_of_track);
 		CHECK(eu07vehicle->leaves_track());
@@ -450,7 +450,7 @@ TEST_CASE("derail motion: the vehicle leaves the track with physics.derailment n
 		model_setting const physical{global_settings::derailment_model::physical};
 		vehicle pulled{definition::fiz("4e_v1/4e"), 40.0};
 		pulled->pull_off(-1, 5.0, "test");
-		CHECK(TestFlag(pulled->DamageFlag, dtrain_out));
+		CHECK(pulled->DamageFlag.HasAll(VehicleDamage::derailed));
 		CHECK(pulled->Derailed == dr::outcome::off_rails);
 		CHECK(pulled->DerailCause == dm::cause::pulled_off);
 		CHECK(pulled->DerailSide == -1);
@@ -473,7 +473,7 @@ TEST_CASE("derail motion: with physics.derailment monitor and old the vehicle st
 		for (int step = 0; step < 600; ++step) {
 			fast.step(curve);
 		}
-		REQUIRE(TestFlag(fast->DamageFlag, dtrain_out));
+		REQUIRE(fast->DamageFlag.HasAll(VehicleDamage::derailed));
 		CHECK(fast->Derailed == dr::outcome::none);
 		CHECK_FALSE(fast->leaves_track());
 		CHECK_FALSE(fast->OffTrack.active());
@@ -482,13 +482,13 @@ TEST_CASE("derail motion: with physics.derailment monitor and old the vehicle st
 		vehicle ending{definition::fiz("4e_v1/4e"), 40.0};
 		ending.damage_track(dtrack_norail);
 		ending.step();
-		REQUIRE(TestFlag(ending->DamageFlag, dtrain_out));
+		REQUIRE(ending->DamageFlag.HasAll(VehicleDamage::derailed));
 		CHECK(ending->Derailed == dr::outcome::none);
 		CHECK_FALSE(ending->leaves_track());
 		// nor is a vehicle pulled off it
 		vehicle pulled{definition::fiz("4e_v1/4e"), 40.0};
 		pulled->pull_off(1, 5.0, "test");
-		CHECK_FALSE(TestFlag(pulled->DamageFlag, dtrain_out));
+		CHECK_FALSE(pulled->DamageFlag.HasAll(VehicleDamage::derailed));
 	}
 }
 
@@ -522,7 +522,7 @@ struct car {
 	double gap{0.0}; // of the coupling behind it
 };
 
-// the train of bodies off the track on level ground as TMoverParameters and TDynamicObject drive it: their buffers and
+// the train of bodies off the track on level ground as physics::Vehicle and TDynamicObject drive it: their buffers and
 // couplings a spring of 2 MN/m with its damping, the longitudinal motion of each from the forces of its couplings along
 // its heading and the friction of its motion; the forces across turn them. Dt the step [s]; till all stop or 30 s
 std::vector<car> run_train(std::vector<std::pair<dm::start, dm::scatter>> const &Starts, dm::vehicle_shape const &Shape, double const Dt = 0.01) {
@@ -838,7 +838,7 @@ TEST_CASE("derail motion: the scatter") {
 
 namespace {
 
-// a body off the track and the speed its vehicle goes with along its heading, as TMoverParameters keeps it
+// a body off the track and the speed its vehicle goes with along its heading, as physics::Vehicle keeps it
 struct slider {
 	dm::body body;
 	double speed{0.0};
