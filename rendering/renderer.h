@@ -134,6 +134,15 @@ public:
     virtual auto Indices( gfx::geometry_handle const &Geometry ) const->gfx::index_array const & = 0;
 	// provides direct access to vertex data of specfied chunk
 	virtual auto Vertices( gfx::geometry_handle const &Geometry ) const ->gfx::vertex_array const & = 0;
+	// the positions of the vertices of specified chunk, for what needs no more of them (the bounds of a model as it loads): a renderer
+	// keeping the compact streams of an EU07M model gives them without making and keeping the basic_vertex Vertices() would
+	virtual auto Positions( gfx::geometry_handle const &Geometry ) const -> gfx::position_array {
+		auto const &vertices { Vertices( Geometry ) };
+		gfx::position_array positions;
+		positions.reserve( vertices.size() );
+		for( auto const &vertex : vertices ) {
+			positions.push_back( vertex.position ); }
+		return positions; }
 	// provides direct access to vertex user data of specfied chunk
 	virtual auto UserData( gfx::geometry_handle const &Geometry ) const ->gfx::userdata_array const & = 0;
 	// kind of geometry of specified chunk, -1 when the renderer doesn't tell

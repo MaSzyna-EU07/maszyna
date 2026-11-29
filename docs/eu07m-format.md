@@ -267,13 +267,20 @@ parts of a node without a track stay as in its TRS.
   cubic rotation. Before the first and past the last key a track holds its value.
 - **Time.** A clip goes by the simulation time from when it started, at its pace. A looped clip starts over past its duration,
   another stops at its end. A clip with flag 0x2 starts on its own the first time the instance is drawn.
-- **In the game.** `TAnimModel::play_clip(name, pace)` starts a clip (the self-test command `clip <node> <name> [pace]`), and
-  `stop_clips()` stops them all. Each time the instance is drawn, `RaPrepare()` samples the clips playing and sets the transforms
-  of the nodes (`TSubModel::SetClipTransform()`, the animation `at_Clip`), as the other animations of an instance. The nodes the
-  clips move are flagged animated at load, so a model with clips isn't instanced. A clip moving the joints of a skin bends the
-  skinned parts (see "Skinning").
+- **In the game.** `TAnimModel::play_clip(name, pace)` starts a clip (the self-test command `clip <node> <name> [pace]`), the
+  name regardless of case, and `stop_clips()` stops them all: each is held at the moment it was stopped and goes on setting its
+  nodes, as apart from what an instance sets as it's drawn the nodes are kept by the submodels all the instances share. Each time
+  the instance is drawn, `RaPrepare()` samples the clips and sets the transforms of the nodes (`TSubModel::SetClipTransform()`,
+  the animation `at_Clip`) before the animations of the events: an animation event of the scenery moving a node (`rotate`,
+  `translate`...) takes it over from a clip, one which ended or was stopped included. The nodes the clips move are flagged
+  animated at load, so a model with clips isn't instanced. A clip moving the joints of a skin bends the skinned parts (see
+  "Skinning").
+- The TRS fields of a node with a matrix (`XFRM`) are only an approximation of it: the parts the tracks of a clip don't move are
+  taken from the decomposed matrix, so the node doesn't jump when a clip starts moving another part of it.
 - **Scenery event.** `event <name> animation <delay> <model> clip <clip> <pace> endevent` starts the clip from its beginning at the
-  pace (a clip playing starts over), and a pace of 0 stops the clips of the model; the nodes stay where the clips left them. A clip
+  pace (a clip playing starts over), and a pace of 0 stops the clips of the model; the nodes stay where the clips left them. The
+  name of the clip is matched regardless of case, as the names of submodels are. An event without a pace (`clip <clip> endevent`)
+  plays the clip at its own pace and gives `Bad event: ... gives no pace for clip` in the log. A clip
   the model hasn't gives `Bad event: ... can't find clip` in the log. This is a new form of the `animation` event, which the
   current release doesn't read; the forms before it (`rotate`, `translate`, `digital`, `.vmd`) read as they did.
 
@@ -293,8 +300,8 @@ the code of a vehicle, later Lua or a gauge in the cab) doesn't matter.
 - **In the game.** `TAnimModel::set_channel(name, value)` sets a channel (the self-test command `channel <node> <name> <value>`),
   the name regardless of case. Only scenery events and the self-test set channels so far; a vehicle (`TDynamicObject`: its cab
   controls, its state) has no hook to them yet.
-  Each time the instance is drawn, `RaPrepare()` sets the nodes from the channels, after the clips playing, so a channel overrides a
-  clip on the same node. A channel not set yet has its initial value. The nodes of the joints are flagged animated at load.
+  Each time the instance is drawn, `RaPrepare()` sets the nodes from the channels, after the clips, so a channel overrides a
+  clip on the same node; an animation event of the scenery on the node takes over from both. A channel not set yet has its initial value. The nodes of the joints are flagged animated at load.
 - **Scenery event.** `event <name> animation <delay> <model> channel <channel> <value> endevent` sets the channel. A channel the
   model hasn't gives `Bad event: ... can't find channel` in the log. A new form of the `animation` event, which the current release
   doesn't read.
@@ -339,7 +346,10 @@ own. It applies to EU07M and E3D models alike.
   the shader (`instance_hides_part()` in `common.glsl`).
 - An instance shows the whole lit part or the whole dark one. Blinking and switching (`ls_On` / `ls_Off` / `ls_Blink`) change over
   at half the fade (opacity 0.5), not with the cross-fade of the draws instance by instance. Steady states look the same as without
-  the instancing.
+  the instancing. `ls_Dark` and `ls_Home`
+  change without the fade (`fVisible`) too.
+- An instance with light colours of its own (`lightcolors` of its node) is drawn on its own: the colours go onto the shared
+  submodels as the instance is prepared, which the instances of a bucket don't each get.
 - Measured (Vulkan, 200 heads `s4ipcpb_dd`): with `gfx.gpucull 0` the frame 9.2 ms → 1.5–2.5 ms and 2400 → 16 draw calls, with
   `gfx.gpucull 1` 9.1 ms → 3.0 ms and 2410 → 26 draw calls.
 
