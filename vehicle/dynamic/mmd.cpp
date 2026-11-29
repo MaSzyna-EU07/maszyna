@@ -49,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/MdlMngr.h"
 #include "model/Model3d.h"
 #include "vehicle/doorwings.h"
+#include "vehicle/driverfigure.h"
 #include "rendering/renderer.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "application/uitranscripts.h"
@@ -73,6 +74,34 @@ void deserialize_script_sign( cParser &Parser, script_screens::screen_config &Si
         ErrorLog( "Bad script sign: \"" + Sign.script + "\" leads outside the game's folder" );
         Sign.script.clear();
     }
+}
+
+struct driver_position_key {
+	std::string_view token;
+	std::size_t cab; // 0 for the cab 1, 1 for the cab 2
+	bool sitting;
+};
+
+constexpr std::array<driver_position_key, 4> driver_position_keys{{
+    {"driver1pos:", 0, false}, {"driver1sitpos:", 0, true}, {"driver2pos:", 1, false}, {"driver2sitpos:", 1, true}}};
+
+// driverNpos: and driverNsitpos: of the cabs 1 and 2 of the internaldata: section, kept for the driver figures; any
+// other token is left alone
+void read_driver_position(cParser &Parser, std::string_view const Token, std::array<driver_figure::cab_place, 2> &Cabs) {
+	auto const key{std::ranges::find(driver_position_keys, Token, &driver_position_key::token)};
+	if (key == driver_position_keys.end()) {
+		return;
+	}
+	Parser.getTokens(3, false);
+	glm::vec3 position{0.f};
+	Parser >> position.x >> position.y >> position.z;
+	auto &cab{Cabs[key->cab]};
+	if (key->sitting) {
+		cab.sitting_position = position;
+	}
+	else {
+		cab.position = position;
+	}
 }
 
 } // namespace
@@ -1752,25 +1781,28 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
 
 // the internaldata: section of the .mmd file: the cabs, the sounds of the devices, the couplers and the cab
 void TDynamicObject::loadInternalDataSection( cParser &parser, std::string &token ) {
+            std::array<driver_figure::cab_place, 2> cabplaces; // the cabs 1 and 2, for the driver figures
             // dalej nie czytaj
             do {
                 // zbieranie informacji o kabinach
                 token = "";
                 parser.getTokens(); parser >> token;
-                loadInternalDataKeyword( parser, token );
+                loadInternalDataKeyword( parser, token, cabplaces );
             } while( token != "" );
+
+            SingleDesk = driver_figure::single_desk( JointCabs, cabplaces[ 0 ], cabplaces[ 1 ] );
 }
 
 // a keyword of the internaldata: section, read by the first group of keywords that knows it
-void TDynamicObject::loadInternalDataKeyword( cParser &parser, std::string &token ) {
-    if( loadInternalDataDeviceKeyword( parser, token ) ) { return; }
+void TDynamicObject::loadInternalDataKeyword( cParser &parser, std::string &token, std::array<driver_figure::cab_place, 2> &cabplaces ) {
+    if( loadInternalDataDeviceKeyword( parser, token, cabplaces ) ) { return; }
     if( loadInternalDataCouplerKeyword( parser, token ) ) { return; }
     if( loadInternalDataBufferKeyword( parser, token ) ) { return; }
-    loadInternalDataCabKeyword( parser, token );
+    loadInternalDataCabKeyword( parser, token, cabplaces );
 }
 
 // the cab models and the sounds of the engine and its devices in the internaldata: section; false when the token is none of them
-bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string &token ) {
+bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string &token, std::array<driver_figure::cab_place, 2> &cabplaces ) {
                 if( token == "cab0model:" ) {
                     parser.getTokens(); parser >> token;
                     if( token != "none" ) { iCabs |= 0x2; }
@@ -1778,10 +1810,12 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
                 else if( token == "cab1model:" ) {
                     parser.getTokens(); parser >> token;
                     if( token != "none" ) { iCabs |= 0x1; }
+                    cabplaces[ 0 ].model = token;
                 }
                 else if( token == "cab2model:" ) {
                     parser.getTokens(); parser >> token;
                     if( token != "none" ) { iCabs |= 0x4; }
+                    cabplaces[ 1 ].model = token;
                 }
                 // engine sounds
                 else if( token == "ignition:" ) {
@@ -2056,7 +2090,7 @@ bool TDynamicObject::loadInternalDataBufferKeyword( cParser &parser, std::string
 }
 
 // the start jolt, the shaking, the soundproofing, the light and the destination sign of the cab in the internaldata: section
-void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_view token ) {
+void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_view token, std::array<driver_figure::cab_place, 2> &cabplaces ) {
                 if( token == "startjolt:" ) {
                     // movement start jolt
                     m_startjolt.deserialize( parser, sound_type::single );
@@ -2147,6 +2181,9 @@ void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_vi
                 else if( token == "destinationsignbackground:" ) {
                     parser.getTokens();
                     parser >> DestinationSign.background;
+                }
+                else {
+                    read_driver_position( parser, token, cabplaces );
                 }
 }
 

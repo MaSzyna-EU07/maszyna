@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 
 class script_screen; // scripting/scriptscreens.h
+namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
 enum class script_language; // scripting/scriptscreens.h
 
 #define EU07_SOUND_BOGIESOUNDS
@@ -240,6 +241,7 @@ public:
     TModel3d *mdLowPolyInt; // ABu 010305: wnetrze lowpoly
     std::array<TSubModel *, 3> LowPolyIntCabs {}; // pointers to low fidelity version of individual driver cabs
     bool JointCabs{ false }; // flag for vehicles with multiple virtual 'cabs' sharing location and 3d model(s)
+    bool SingleDesk{ false }; // the joint cabs 1 and 2 are one desk: same model, same driver seat (driver figures, eu07/maszyna#535)
     std::vector<TModel3d *> mdAttachments; // additional models attached to main body
     struct destination_data {
         TSubModel *sign { nullptr }; // submodel mapped with replacable texture -4
@@ -939,11 +941,12 @@ private:
     void loadSoundsAnnouncementKeyword( cParser &parser, std::string &token );
     void loadLocationsSection( cParser &parser, std::string &token );
     void loadInternalDataSection( cParser &parser, std::string &token );
-    void loadInternalDataKeyword( cParser &parser, std::string &token );
-    bool loadInternalDataDeviceKeyword( cParser &parser, std::string &token );
+    // cabplaces: what the section says of the cabs 1 and 2, for the driver figures
+    void loadInternalDataKeyword( cParser &parser, std::string &token, std::array<driver_figure::cab_place, 2> &cabplaces );
+    bool loadInternalDataDeviceKeyword( cParser &parser, std::string &token, std::array<driver_figure::cab_place, 2> &cabplaces );
     bool loadInternalDataCouplerKeyword( cParser &parser, std::string_view token );
     bool loadInternalDataBufferKeyword( cParser &parser, std::string_view token );
-    void loadInternalDataCabKeyword( cParser &parser, std::string_view token );
+    void loadInternalDataCabKeyword( cParser &parser, std::string_view token, std::array<driver_figure::cab_place, 2> &cabplaces );
     void finishLoadingMMediaFile( std::string const &asFileName, std::string const &ReplacableSkin );
     void assignDefaultMMediaSounds();
     void initMMediaModels();

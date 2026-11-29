@@ -49,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/MdlMngr.h"
 #include "model/Model3d.h"
 #include "vehicle/doorwings.h"
+#include "vehicle/driverfigure.h"
 #include "rendering/renderer.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "application/uitranscripts.h"
@@ -424,9 +425,16 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
          && Mechanik != nullptr
          && Mechanik->action() != TAction::actSleep ) {
             // rysowanie figurki mechanika
-			btMechanik1.Turn(physics->CabOccupied > 0);
-            btMechanik2.Turn( physics->CabOccupied < 0 );
-            if( physics->CabOccupied != 0 ) {
+            // a player driving a vehicle with a single desk is seen facing the selected direction of travel, as the AI
+            // is, which changes the cab instead (eu07/maszyna#535)
+            auto const followsdirection {
+                Global.DriverFigureFollowsDirection
+             && SingleDesk
+             && false == Mechanik->AIControllFlag };
+            auto const figure { driver_figure::shown( physics->CabOccupied, physics->DirAbsolute, followsdirection ) };
+            btMechanik1.Turn( figure > 0 );
+            btMechanik2.Turn( figure < 0 );
+            if( figure != 0 ) {
                 btnOn = true;
             }
         }
