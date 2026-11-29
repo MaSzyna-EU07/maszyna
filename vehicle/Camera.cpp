@@ -197,7 +197,7 @@ void TCamera::Update()
         auto movement { Velocity * -2.0 };
         movement.y = -movement.y;
         if( auto const *owner { ( m_owner->Mechanik ? m_owner->Mechanik : m_owner->ctOwner ) }; owner && owner->Occupied()
-         && owner->Occupied()->CabOccupied < 0 ) { 
+         && owner->Occupied()->CabOccupied() < 0 ) { 
             movement *= -1.f;
             movement.y = -movement.y;
         }

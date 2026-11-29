@@ -64,7 +64,7 @@ struct times {
 times measure(int const Delay, int const Lever) {
 	test::reseed_random();
 	vehicle wagon{fas_413s()};
-	REQUIRE(wagon->brakes.distributorType == TBrakeValve::ESt3AL2);
+	REQUIRE(wagon->brakes.config.distributorType == TBrakeValve::ESt3AL2);
 	if (wagon->brakes.delaySetting != Delay) {
 		REQUIRE(wagon->BrakeDelaySwitch(Delay));
 	}

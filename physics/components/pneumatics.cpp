@@ -35,24 +35,24 @@ http://mozilla.org/MPL/2.0/.
 void physics::Vehicle::BrakeLevelSet(double b)
 { // ustawienie pozycji hamulca na wartość (b) w zakresie od -2 do BrakeCtrlPosNo
 	// jedyny dopuszczalny sposób przestawienia hamulca zasadniczego
-	if (brakes.handlePositionSmooth == b)
+	if (brakes.HandlePositionSmooth() == b)
 		return; // nie przeliczać, jak nie ma zmiany
-	brakes.handlePositionSmooth = b;
-	if (brakes.handlePositionSmooth < brakes.driverValve->GetPos(bh_MIN))
-		brakes.handlePositionSmooth = brakes.driverValve->GetPos(bh_MIN); // odcięcie
-	else if (brakes.handlePositionSmooth > brakes.driverValve->GetPos(bh_MAX))
-		brakes.handlePositionSmooth = brakes.driverValve->GetPos(bh_MAX);
+	brakes.SetHandlePositionSmooth(b);
+	if (brakes.HandlePositionSmooth() < brakes.driverValve->GetPos(bh_MIN))
+		brakes.SetHandlePositionSmooth(brakes.driverValve->GetPos(bh_MIN)); // odcięcie
+	else if (brakes.HandlePositionSmooth() > brakes.driverValve->GetPos(bh_MAX))
+		brakes.SetHandlePositionSmooth(brakes.driverValve->GetPos(bh_MAX));
 	// TODO: verify whether BrakeCtrlPosR and fBrakeCtrlPos can be rolled into single variable
-	brakes.handlePositionReal = brakes.handlePositionSmooth;
-	auto x = static_cast<int>(std::floor(brakes.handlePositionSmooth)); // jeśli odwołujemy się do BrakeCtrlPos w pośrednich, to musi być
+	brakes.SetHandlePositionReal(brakes.HandlePositionSmooth());
+	auto x = static_cast<int>(std::floor(brakes.HandlePositionSmooth())); // jeśli odwołujemy się do BrakeCtrlPos w pośrednich, to musi być
 	// obcięte a nie zaokrągone
-	while (x > brakes.handlePosition && brakes.handlePosition < brakes.handlePositions) // jeśli zwiększyło się o 1
+	while (x > brakes.HandlePosition() && brakes.HandlePosition() < brakes.config.handlePositions) // jeśli zwiększyło się o 1
 		if (!IncBrakeLevelOld()) // physics::Vehicle::
 			break; // wyjście awaryjne
-	while (x < brakes.handlePosition && brakes.handlePosition >= -1) // jeśli zmniejszyło się o 1
+	while (x < brakes.HandlePosition() && brakes.HandlePosition() >= -1) // jeśli zmniejszyło się o 1
 		if (!DecBrakeLevelOld()) // physics::Vehicle::
 			break;
-	brakes.actualPressure = brakes.pressureTable[brakes.handlePosition]; // skopiowanie pozycji
+	brakes.actualPressure = brakes.config.pressureTable[brakes.HandlePosition()]; // skopiowanie pozycji
 	/*
 	//youBy: obawiam sie, ze tutaj to nie dziala :P
 	//Ra 2014-03: było tak zrobione, że działało - po każdej zmianie pozycji była wywoływana ta
@@ -76,8 +76,8 @@ void physics::Vehicle::BrakeLevelSet(double b)
 bool physics::Vehicle::BrakeLevelAdd(double b)
 { // dodanie wartości (b) do pozycji hamulca (w tym ujemnej)
 	// zwraca false, gdy po dodaniu było by poza zakresem
-	BrakeLevelSet(brakes.handlePositionSmooth + b);
-	return b > 0.0 ? brakes.handlePositionSmooth < brakes.handlePositions : brakes.handlePosition > -1.0; // true, jeśli można kontynuować
+	BrakeLevelSet(brakes.HandlePositionSmooth() + b);
+	return b > 0.0 ? brakes.HandlePositionSmooth() < brakes.config.handlePositions : brakes.HandlePosition() > -1.0; // true, jeśli można kontynuować
 };
 
 bool physics::Vehicle::IncBrakeLevel()
@@ -136,15 +136,15 @@ ZN //masa
 double physics::Vehicle::LocalBrakeRatio(void) const
 {
 	double LBR;
-	if (brakes.driverValveType == TBrakeHandle::MHZ_EN57)
+	if (brakes.config.driverValveType == TBrakeHandle::MHZ_EN57)
 		if (brakes.operatingMode >= bom_EP)
-			LBR = brakes.driverValve->GetEP(brakes.handlePositionReal);
+			LBR = brakes.driverValve->GetEP(brakes.HandlePositionReal());
 		else
 			LBR = 0;
 	else
 	{
 		if (LocalBrakePosNo > 0)
-			LBR = brakes.independentPosition;
+			LBR = brakes.IndependentPosition();
 		else
 			LBR = 0;
 	}
@@ -162,7 +162,7 @@ double physics::Vehicle::ManualBrakeRatio(void) const
 	double MBR;
 
 	if (ManualBrakePosNo > 0)
-		MBR = (double)brakes.handBrakePosition / ManualBrakePosNo;
+		MBR = (double)brakes.HandBrakePosition() / ManualBrakePosNo;
 	else
 		MBR = 0;
 	return MBR;
@@ -174,8 +174,8 @@ double physics::Vehicle::ManualBrakeRatio(void) const
 // *****************************************************************************
 double physics::Vehicle::BrakeVP(void) const
 {
-	if (brakes.valveVolume > 0)
-		return brakes.reservoirAir / (10.0 * brakes.valveVolume);
+	if (brakes.config.valveVolume > 0)
+		return brakes.reservoirAir / (10.0 * brakes.config.valveVolume);
 	else
 		return 0;
 }
@@ -188,8 +188,8 @@ double physics::Vehicle::RealPipeRatio(void) const
 {
 	double rpp;
 
-	if (brakes.pipePressureRange > 0)
-		rpp = (brakes.controlReservoirPressure - brakePipe.pressure) / brakes.pipePressureRange;
+	if (brakes.config.pipePressureRange > 0)
+		rpp = (brakes.controlReservoirPressure - brakePipe.Pressure()) / brakes.config.pipePressureRange;
 	else
 		rpp = 0;
 	return rpp;
@@ -203,13 +203,13 @@ double physics::Vehicle::PipeRatio(void) const
 {
 	double pr;
 
-	if (brakes.pipePressureRange > 0)
+	if (brakes.config.pipePressureRange > 0)
 		if (false) // SPKS!! no to jak nie wchodzimy to po co branch?
 		{
-			if (3.0 * brakePipe.pressure > brakes.pipeHighPressure + brakes.pipeLowPressure + brakes.pipeLowPressure)
-				pr = (brakes.pipeHighPressure - std::min(brakes.pipeHighPressure, brakePipe.pressure)) / (brakes.pipePressureRange * 4.0 / 3.0);
+			if (3.0 * brakePipe.Pressure() > brakes.config.pipeHighPressure + brakes.config.pipeLowPressure + brakes.config.pipeLowPressure)
+				pr = (brakes.config.pipeHighPressure - std::min(brakes.config.pipeHighPressure, brakePipe.Pressure())) / (brakes.config.pipePressureRange * 4.0 / 3.0);
 			else
-				pr = (brakes.pipeHighPressure - 1.0 / 3.0 * brakes.pipePressureRange - std::max(brakes.pipeLowPressure, brakePipe.pressure)) / (brakes.pipePressureRange * 2.0 / 3.0);
+				pr = (brakes.config.pipeHighPressure - 1.0 / 3.0 * brakes.config.pipePressureRange - std::max(brakes.config.pipeLowPressure, brakePipe.Pressure())) / (brakes.config.pipePressureRange * 2.0 / 3.0);
 			// if (not TestFlag(BrakeStatus, b_Ractive))
 			//     and(BrakeMethod and 1 = 0) and TestFlag(BrakeDelays, bdelay_R) and (Power < 1) and
 			//         (BrakeCtrlPos < 1) then pr : = std::min(0.5, pr);
@@ -217,7 +217,7 @@ double physics::Vehicle::PipeRatio(void) const
 			//     then pr : = pr * 1.333; // dziwny rapid wywalamy
 		}
 		else
-			pr = (brakes.pipeHighPressure - std::max(brakes.pipeLowPressure, std::min(brakes.pipeHighPressure, brakePipe.pressure))) / brakes.pipePressureRange;
+			pr = (brakes.config.pipeHighPressure - std::max(brakes.config.pipeLowPressure, std::min(brakes.config.pipeHighPressure, brakePipe.Pressure()))) / brakes.config.pipePressureRange;
 	else
 		pr = 0;
 	return pr;
@@ -229,9 +229,9 @@ double physics::Vehicle::PipeRatio(void) const
 // *************************************************************************************************
 bool physics::Vehicle::EpFuseSwitch(bool State)
 {
-	if (EpFuse != State)
+	if (epFuse != State)
 	{
-		EpFuse = State;
+		epFuse = State;
 		return true;
 	}
 	else
@@ -246,7 +246,7 @@ bool physics::Vehicle::EpFuseSwitch(bool State)
 // *************************************************************************************************
 bool physics::Vehicle::SpringBrakeActivate(bool State)
 {
-	if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
+	if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
 	{
 		SendCtrlToNext(VehicleCommand::springBrakeActivate, int(State), CabActive, CouplingSet::FromBits(brakes.spring.controlCouplings));
 
@@ -308,17 +308,17 @@ bool physics::Vehicle::AntiSlippingButton(void)
 bool physics::Vehicle::CompressorSwitch(bool State, range_t const Notify)
 {
 
-	if (air.compressor.start != start_t::manual)
+	if (air.compressor.config.start != start_t::manual)
 	{
 		// only pay attention if the compressor can be controlled manually
 		return false;
 	}
 
-	auto const initialstate{air.compressor.allow};
+	auto const initialstate{air.compressor.IsAllowed()};
 
-	if (air.mainReservoirVolume > 0.0 && air.compressor.speed > 0.0)
+	if (air.config.mainReservoirVolume > 0.0 && air.compressor.config.speed > 0.0)
 	{
-		air.compressor.allow = State;
+		air.compressor.Allow(State);
 	}
 
 	if (Notify != range_t::local)
@@ -326,22 +326,22 @@ bool physics::Vehicle::CompressorSwitch(bool State, range_t const Notify)
 		SendCtrlToNext(VehicleCommand::compressorSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
-	return air.compressor.allow != initialstate;
+	return air.compressor.IsAllowed() != initialstate;
 }
 
 bool physics::Vehicle::ChangeCompressorPreset(int const State, range_t const Notify)
 {
 
-	auto const initialstate{air.compressor.listPosition};
+	auto const initialstate{air.compressor.ListPosition()};
 
-	air.compressor.listPosition = safe_clamp(State, 0, air.compressor.listPositions);
+	air.compressor.SetListPosition(State);
 
 	if (Notify != range_t::local)
 	{
 		SendCtrlToNext(VehicleCommand::compressorPreset, State, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
 	}
 
-	return air.compressor.listPosition != initialstate;
+	return air.compressor.ListPosition() != initialstate;
 }
 
 // *************************************************************************************************
@@ -352,15 +352,15 @@ bool physics::Vehicle::IncBrakeLevelOld(void)
 {
 	bool IBLO = false;
 
-	if (brakes.handlePositions > 0)
+	if (brakes.config.handlePositions > 0)
 	{
-		if (brakes.handlePosition < brakes.handlePositions)
+		if (brakes.HandlePosition() < brakes.config.handlePositions)
 		{
-			++brakes.handlePosition;
+			brakes.SetHandlePosition(brakes.HandlePosition() + 1);
 			// youBy: EP po nowemu
 			IBLO = true;
-			if (brakes.actualPressure.PipePressureVal < 0 && brakes.pressureTable[brakes.handlePosition - 1].PipePressureVal > 0)
-				brakes.pipeLimiterPressure = brakePipe.pressure;
+			if (brakes.actualPressure.PipePressureVal < 0 && brakes.config.pressureTable[brakes.HandlePosition() - 1].PipePressureVal > 0)
+				brakes.pipeLimiterPressure = brakePipe.Pressure();
 		}
 		else
 		{
@@ -379,11 +379,11 @@ bool physics::Vehicle::DecBrakeLevelOld(void)
 {
 	bool DBLO = false;
 
-	if (brakes.handlePositions > 0)
+	if (brakes.config.handlePositions > 0)
 	{
-		if (brakes.handlePosition > (brakes.driverValveType == TBrakeHandle::FV4a ? -2 : -1))
+		if (brakes.HandlePosition() > (brakes.config.driverValveType == TBrakeHandle::FV4a ? -2 : -1))
 		{
-			--brakes.handlePosition;
+			brakes.SetHandlePosition(brakes.HandlePosition() - 1);
 			// youBy: EP po nowemu
 			DBLO = true;
 			//            if ((BrakePressureTable[BrakeCtrlPos].PipePressureVal<0.0) &&
@@ -404,9 +404,9 @@ bool physics::Vehicle::DecBrakeLevelOld(void)
 bool physics::Vehicle::IncLocalBrakeLevel(float const CtrlSpeed)
 {
 	bool IBL;
-	if (brakes.independentPosition < 1.0 /*and (BrakeCtrlPos<1)*/)
+	if (brakes.IndependentPosition() < 1.0 /*and (BrakeCtrlPos<1)*/)
 	{
-		brakes.independentPosition = std::min(1.0, brakes.independentPosition + CtrlSpeed / LocalBrakePosNo);
+		brakes.SetIndependentPosition(std::min(1.0, brakes.IndependentPosition() + CtrlSpeed / LocalBrakePosNo));
 		wake_for_brake();
 		IBL = true;
 	}
@@ -423,9 +423,9 @@ bool physics::Vehicle::IncLocalBrakeLevel(float const CtrlSpeed)
 bool physics::Vehicle::DecLocalBrakeLevel(float const CtrlSpeed)
 {
 	bool DBL;
-	if (brakes.independentPosition > 0)
+	if (brakes.IndependentPosition() > 0)
 	{
-		brakes.independentPosition = std::max(0.0, brakes.independentPosition - CtrlSpeed / LocalBrakePosNo);
+		brakes.SetIndependentPosition(std::max(0.0, brakes.IndependentPosition() - CtrlSpeed / LocalBrakePosNo));
 		wake_for_brake();
 		DBL = true;
 	}
@@ -442,11 +442,11 @@ bool physics::Vehicle::DecLocalBrakeLevel(float const CtrlSpeed)
 bool physics::Vehicle::IncManualBrakeLevel(int CtrlSpeed)
 {
 	bool IMBL;
-	if (brakes.handBrakePosition < ManualBrakePosNo) /*and (BrakeCtrlPos<1)*/
+	if (brakes.HandBrakePosition() < ManualBrakePosNo) /*and (BrakeCtrlPos<1)*/
 	{
-		while (brakes.handBrakePosition < ManualBrakePosNo && CtrlSpeed > 0)
+		while (brakes.HandBrakePosition() < ManualBrakePosNo && CtrlSpeed > 0)
 		{
-			brakes.handBrakePosition++;
+			brakes.SetHandBrakePosition(brakes.HandBrakePosition() + 1);
 			CtrlSpeed--;
 		}
 		wake_for_brake();
@@ -465,11 +465,11 @@ bool physics::Vehicle::IncManualBrakeLevel(int CtrlSpeed)
 bool physics::Vehicle::DecManualBrakeLevel(int CtrlSpeed)
 {
 	bool DMBL;
-	if (brakes.handBrakePosition > 0)
+	if (brakes.HandBrakePosition() > 0)
 	{
-		while (CtrlSpeed > 0 && brakes.handBrakePosition > 0)
+		while (CtrlSpeed > 0 && brakes.HandBrakePosition() > 0)
 		{
-			brakes.handBrakePosition--;
+			brakes.SetHandBrakePosition(brakes.HandBrakePosition() - 1);
 			CtrlSpeed--;
 		}
 		wake_for_brake();
@@ -499,7 +499,7 @@ bool physics::Vehicle::AlarmChainSwitch(bool const State)
 bool physics::Vehicle::AntiSlippingBrake(void)
 {
 	bool ASB = false; // Ra: przeniesione z końca
-	if (brakes.antiSlipType == 1)
+	if (brakes.config.antiSlipType == 1)
 	{
 		ASB = true; // SPKS!!
 		brakes.distributor->ASB(1);
@@ -518,7 +518,7 @@ bool physics::Vehicle::BrakeReleaser(int state)
 	if (state != 0)
 	{
 		// additional limitations imposed by pressure switch
-		if (false == protection.pressureSwitch || false == ReleaserEnabledOnlyAtNoPowerPos || true == IsMainCtrlNoPowerPos())
+		if (false == protection.PressureSwitchTripped() || false == ReleaserEnabledOnlyAtNoPowerPos || true == IsMainCtrlNoPowerPos())
 		{
 			brakes.distributor->Releaser(state);
 		}
@@ -541,11 +541,11 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	bool OK = true; // false tylko jeśli nie uda się wysłać, GF 20161124
 	brakes.universalButtonPressed[button] = state > 0;
 	int flag = 0;
-	if (lowVoltage.power24vAvailable || lowVoltage.power110vAvailable)
+	if (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable())
 	{
 		for (int i = 0; i < 3; i++)
 		{
-			flag = flag | (brakes.universalButtonPressed[i] ? brakes.universalButtonActions[i] : 0);
+			flag = flag | (brakes.universalButtonPressed[i] ? brakes.config.universalButtonActions[i] : 0);
 		}
 	}
 
@@ -555,7 +555,7 @@ bool physics::Vehicle::UniversalBrakeButton(int button, int state)
 	brakes.pipeLock.unlockPressed = (flag & TUniversalBrake::ub_UnlockPipe) > 0;
 
 	// if the releaser can be activated by switch
-	if (TestFlag(brakes.universalButtonActions[0] & brakes.universalButtonActions[1] & brakes.universalButtonActions[2], TUniversalBrake::ub_Release))
+	if (TestFlag(brakes.config.universalButtonActions[0] & brakes.config.universalButtonActions[1] & brakes.config.universalButtonActions[2], TUniversalBrake::ub_Release))
 	{
 		BrakeReleaser(TestFlag(flag, TUniversalBrake::ub_Release) ? 1 : 0);
 	}
@@ -571,7 +571,7 @@ bool physics::Vehicle::SwitchEPBrake(int state)
 	bool OK;
 
 	OK = false;
-	if (brakes.driverValveType == TBrakeHandle::St113 && CabOccupied != 0)
+	if (brakes.config.driverValveType == TBrakeHandle::St113 && cabOccupied != 0)
 	{
 		// the handle works the EP contactors pneumatically, their supply is cut as the Oerlikon handle's is
 		if (state > 0 && EPBrakeControlPowered())
@@ -588,7 +588,7 @@ bool physics::Vehicle::SwitchEPBrake(int state)
 
 bool physics::Vehicle::EPBrakeControlPowered() const
 {
-	return lowVoltage.power24vAvailable && DirActive != 0 && EpFuse;
+	return lowVoltage.Is24vAvailable() && DirActive != 0 && epFuse;
 }
 
 // *************************************************************************************************
@@ -600,7 +600,7 @@ bool physics::Vehicle::IncBrakePress(double &brake, double PressLimit, double dp
 	bool IBP;
 	//  if (DynamicBrakeType<>dbrake_switch) and (DynamicBrakeType<>dbrake_none) and
 	//  ((BrakePress>2.0) or (PipePress<3.7{(LowPipePress+0.5)})) then
-	if (brakes.electrodynamic.type != dbrake_switch && brakes.electrodynamic.type != dbrake_none && brakes.cylinderPressure > 2.0 && TrainType != train_type::emu) // yB radzi nie sprawdzać ciśnienia w przewodzie
+	if (brakes.electrodynamic.type != dbrake_switch && brakes.electrodynamic.type != dbrake_none && brakes.cylinderPressure > 2.0 && trainType != train_type::emu) // yB radzi nie sprawdzać ciśnienia w przewodzie
 	// hunter-301211: dla EN57 silnikow nie odlaczamy
 	{
 		brakes.electrodynamic.on = true; // uruchamianie hamulca ED albo odlaczanie silnikow
@@ -676,15 +676,15 @@ bool physics::Vehicle::IncBrakeMult(void)
 {
 	bool IBM;
 
-	if (brakes.loadSetting > 0 && brakes.maxPressureMass < 2 && brakes.loadSetting < 3)
+	if (brakes.loadSetting > 0 && brakes.config.maxPressureMass < 2 && brakes.loadSetting < 3)
 	{
-		if (brakes.maxCylinderPressure[2] > 0 && brakes.loadSetting == 1)
+		if (brakes.config.maxCylinderPressure[2] > 0 && brakes.loadSetting == 1)
 			brakes.loadSetting = 2;
 		else
 			brakes.loadSetting = 3;
 		IBM = true;
-		if (brakes.cylinders.leverRatio[2] > 0)
-			brakes.cylinders.leverRatio[0] = brakes.cylinders.leverRatio[2];
+		if (brakes.config.cylinders.leverRatio[2] > 0)
+			brakes.config.cylinders.leverRatio[0] = brakes.config.cylinders.leverRatio[2];
 	}
 	else
 		IBM = false;
@@ -699,15 +699,15 @@ bool physics::Vehicle::IncBrakeMult(void)
 bool physics::Vehicle::DecBrakeMult(void)
 {
 	bool DBM;
-	if (brakes.loadSetting > 1 && brakes.maxPressureMass < 2)
+	if (brakes.loadSetting > 1 && brakes.config.maxPressureMass < 2)
 	{
-		if (brakes.maxCylinderPressure[2] > 0 && brakes.loadSetting == 3)
+		if (brakes.config.maxCylinderPressure[2] > 0 && brakes.loadSetting == 3)
 			brakes.loadSetting = 2;
 		else
 			brakes.loadSetting = 1;
 		DBM = true;
-		if (brakes.cylinders.leverRatio[1] > 0)
-			brakes.cylinders.leverRatio[0] = brakes.cylinders.leverRatio[1];
+		if (brakes.config.cylinders.leverRatio[1] > 0)
+			brakes.config.cylinders.leverRatio[0] = brakes.config.cylinders.leverRatio[1];
 	}
 	else
 		DBM = false;
@@ -727,7 +727,7 @@ void physics::Vehicle::UpdateBrakePressure(double dt)
 	brakes.independentValveFlow = 0;
 	brakes.brakeFlow = 0;
 
-	brakes.distributor->ForceLeak(dt * air.leakRate * 0.25); // fake air leaks from brake system reservoirs
+	brakes.distributor->ForceLeak(dt * air.config.leakRate * 0.25); // fake air leaks from brake system reservoirs
 
 	auto const brakepress{brakes.cylinderPressure};
 	brakes.cylinderPressure = brakes.distributor->GetBCP();
@@ -747,143 +747,50 @@ void physics::Vehicle::UpdateBrakePressure(double dt)
 // *************************************************************************************************
 void physics::Vehicle::CompressorCheck(double dt)
 {
-
-	if (air.compressor.speed == 0.0)
+	auto &compressor{air.compressor};
+	if (false == compressor.IsFitted())
 	{
-		air.compressor.allow = false;
+		compressor.Allow(false);
 		return;
 	}
-
-	if (air.compressor.cabDependent)
-	{
-		if (CabActive > 0)
-		{
-			air.compressor.minPressure = air.compressor.minPressureCabA;
-			air.compressor.maxPressure = air.compressor.maxPressureCabA;
-		}
-		if (CabActive < 0)
-		{
-			air.compressor.minPressure = air.compressor.minPressureCabB;
-			air.compressor.maxPressure = air.compressor.maxPressureCabB;
-		}
-	}
+	compressor.SelectCab(CabActive);
 
 	// EmergencyValve
-	brakes.emergencyValve.open = air.mainReservoirPressure > (brakes.emergencyValve.open ? brakes.emergencyValve.offPressure : brakes.emergencyValve.onPressure);
+	brakes.emergencyValve.open = air.MainReservoirPressure() > (brakes.emergencyValve.open ? brakes.emergencyValve.offPressure : brakes.emergencyValve.onPressure);
 	if (brakes.emergencyValve.open)
 	{
-		auto dV = static_cast<float>(PF(0, air.mainReservoirPressure, brakes.emergencyValve.area) * dt);
-		air.compressedVolume -= dV;
+		auto dV = static_cast<float>(PF(0, air.MainReservoirPressure(), brakes.emergencyValve.area) * dt);
+		air.AddAir(-dV);
 	}
 
-	air.compressedVolume = std::max(0.0, air.compressedVolume - dt * air.leakRate * 0.1); // nieszczelności: 0.001=1l/s
-
-	air.mainReservoirPressure = air.compressedVolume / air.mainReservoirVolume;
-
-	// assorted operational logic
-	auto const MaxCompressorF{air.compressor.list[TCompressorList::cl_MaxFactor][air.compressor.listPosition] * air.compressor.maxPressure};
-	auto const MinCompressorF{air.compressor.list[TCompressorList::cl_MinFactor][air.compressor.listPosition] * air.compressor.minPressure};
-	auto const CompressorSpeedF{air.compressor.list[TCompressorList::cl_SpeedFactor][air.compressor.listPosition] * air.compressor.speed};
-	// checking the impact on the compressor allowance
-	if (auto const AllowFactor{air.compressor.list[TCompressorList::cl_Allow][air.compressor.listPosition]}; AllowFactor > 0.5)
-	{
-		air.compressor.allow = AllowFactor > 1.5;
-	}
-
-	switch (air.compressor.supply)
-	{
-	case CompressorSupply::converter:
-	{
-		air.compressor.allow = converter.allow;
-		break;
-	}
-	case CompressorSupply::engine:
-	{
-		// HACK: make sure compressor coupled with diesel engine is always ready for work
-		air.compressor.start = start_t::automatic;
-		break;
-	}
-	default:
-	{
-		break;
-	}
-	}
-
-	// the main circuit, also for a compressor driven by the engine, otherwise the low voltage
-	auto const compressorpower{air.compressor.supply == CompressorSupply::mainCircuit || air.compressor.supply == CompressorSupply::engine ? MainCircuitPowered() : lowVoltage.power110vAvailable};
-	air.compressor.powerTime = compressorpower ? air.compressor.powerTime + dt : 0.0;
-	auto const compressorready{compressorpower && air.compressor.powerTime >= air.compressor.startDelay};
-	// TBD: split CompressorAllow into separate enable/disable flags, inherit compressor from basic_device
-	auto const compressorenable{air.compressor.allowLocal && (air.compressor.start == start_t::automatic || air.compressor.allow)};
-	auto const compressordisable{false == compressorenable};
-
-	auto const pressureistoolow{air.mainReservoirPressure < MinCompressorF};
-	auto const pressureistoohigh{air.mainReservoirPressure > MaxCompressorF};
-
-	// TBD, TODO: break the lock with no low voltage power?
-	auto const governorlockispresent{MaxCompressorF - MinCompressorF > 0.0001};
-	air.compressor.governorLock = governorlockispresent && false == pressureistoolow // unlock if pressure drops below minimal threshold
-	                         && (pressureistoohigh || air.compressor.governorLock); // lock if pressure goes above maximum threshold
+	CompressorInputs inputs;
+	inputs.converterAllowed = converter.IsAllowed();
+	inputs.mainCircuitPowered = MainCircuitPowered();
+	inputs.lowVoltage110v = lowVoltage.Is110vAvailable();
 	// for these multi-unit engines compressors turn off whenever any of them was affected by the governor
 	// NOTE: this is crude implementation, limited only to adjacent vehicles
-	// TODO: re-implement when a more elegant/flexible system is in place
-	auto const coupledgovernorlock{
-	    (Couplers[VehicleEnd::rear].Connected != nullptr && true == Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::permanent) && Couplers[VehicleEnd::rear].Connected->air.compressor.governorLock) ||
-	    (Couplers[VehicleEnd::front].Connected != nullptr && true == Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::permanent) && Couplers[VehicleEnd::front].Connected->air.compressor.governorLock)};
-	auto const governorlock{air.compressor.governorLock || coupledgovernorlock};
+	auto const governorlocked = [this](VehicleEnd const End) {
+		auto const &coupler{Couplers[End]};
+		return coupler.Connected != nullptr && coupler.CouplingFlag.HasAll(Coupling::permanent) && coupler.Connected->air.compressor.IsGovernorLocked();
+	};
+	inputs.coupledGovernorLock = governorlocked(VehicleEnd::rear) || governorlocked(VehicleEnd::front);
+	inputs.switchingDelayPassed = LastSwitchingTime > CtrlDelay;
+	inputs.engineRpmRatio = EngineRPMRatio();
 
-	auto const compressorflag{air.compressor.running};
-	air.compressor.running =
-	    compressorready && false == compressordisable && (false == governorlock || air.compressor.supply == CompressorSupply::engine) && (air.compressor.running || (compressorenable && LastSwitchingTime > CtrlDelay));
-
-	if (air.compressor.running && air.compressor.running != compressorflag)
+	auto const step{air.Update(inputs, dt)};
+	if (step.switched)
 	{
-		// jeśli została załączona to trzeba ograniczyć ponowne włączenie
-		LastSwitchingTime = 0;
-	}
-	if (air.compressor.running != compressorflag)
-	{
-		Timer::subsystem.switching.note(air.compressor.running ? Timer::switching_counter::compressor_on : Timer::switching_counter::compressor_off, this, &TypeName, &Name);
-	}
-
-	if (false == air.compressor.running)
-	{
-		return;
-	}
-
-	// working compressor adds air to the air reservoir
-	if (air.compressor.supply == CompressorSupply::engine)
-	{
-		// the compressor is coupled with the diesel engine, engine revolutions affect the output
-		air.compressedVolume +=
-		    CompressorSpeedF * (2.0 * MaxCompressorF - air.mainReservoirPressure) / MaxCompressorF * EngineRPMRatio() * dt * (air.compressor.governorLock ? 0.0 : 1.0); // with the lock active air is vented out
-	}
-	else
-	{
-		// the compressor is a stand-alone device, working at steady pace
-		air.compressedVolume += CompressorSpeedF * (2.0 * MaxCompressorF - air.mainReservoirPressure) / MaxCompressorF * dt;
-	}
-
-	if (pressureistoohigh && (false == governorlockispresent || air.compressor.supply == CompressorSupply::engine))
-	{
-		// vent some air out if there's no governor lock to stop the compressor from exceeding acceptable pressure level
-		SetFlag(SoundFlag, sound::relay | sound::loud);
-		auto ventedfraction{0.999}; // HACK: drop a tiny bit so the sound doesn't trigger repeatedly
-		if (false == governorlockispresent)
+		if (compressor.IsRunning())
 		{
-			ventedfraction = 0.80; // arbitrary amount
+			// jeśli została załączona to trzeba ograniczyć ponowne włączenie
+			LastSwitchingTime = 0;
 		}
-		else if (air.compressor.tankValve)
-		{
-			ventedfraction = MinCompressorF / MaxCompressorF; // drop to mincompressor level
-		}
-		air.compressedVolume *= ventedfraction;
-		if (false == governorlockispresent || air.compressor.tankValve)
-		{
-			air.compressor.governorLock = false;
-		}
+		Timer::subsystem.switching.note(compressor.IsRunning() ? Timer::switching_counter::compressor_on : Timer::switching_counter::compressor_off, this, &TypeName, &Name);
 	}
-
+	if (step.vented)
+	{
+		SetFlag(soundFlag, sound::relay | sound::loud);
+	}
 	// a compressor not driven by the engine doesn't draw power (some 5 A) from the high- or low voltage circuit yet
 }
 
@@ -893,9 +800,9 @@ void physics::Vehicle::CompressorCheck(double dt)
 // *************************************************************************************************
 void physics::Vehicle::UpdatePipePressure(double dt)
 {
-	if (brakePipe.pressure > 1.0)
+	if (brakePipe.Pressure() > 1.0)
 	{
-		brakePipe.reservoir->Flow(-brakePipe.pressure*air.leakRate * dt);
+		brakePipe.reservoir->Flow(-brakePipe.Pressure()*air.config.leakRate * dt);
 		brakePipe.reservoir->Act();
 	}
 
@@ -904,12 +811,12 @@ void physics::Vehicle::UpdatePipePressure(double dt)
 	double temp;
 	// int b;
 
-	brakePipe.pressure = brakePipe.reservoir->P();
+	brakePipe.SetPressure(brakePipe.reservoir->P());
 	//  PPP:=PipePress;
 
 	brakes.driverValveFlow = 0;
 
-	if (brakes.handlePositions > 1)
+	if (brakes.config.handlePositions > 1)
 	{
 
 		UpdateLocalBrakeValve(dt);
@@ -920,12 +827,12 @@ void physics::Vehicle::UpdatePipePressure(double dt)
 
 	// 0.2*Spg
 	brakePipe.reservoir->Flow(-brakes.driverValveFlow);
-	brakePipe.reservoir->Flow(-brakePipe.pressure * 0.001 * dt);
+	brakePipe.reservoir->Flow(-brakePipe.Pressure() * 0.001 * dt);
 	//      if Heating then
 	//        Pipe.Flow(PF(PipePress, 0, d2A(7)) * dt);
 	//      if ConverterFlag then
 	//        Pipe.Flow(PF(PipePress, 0, d2A(12)) * dt);
-	brakes.driverValveFlow = brakes.driverValveFlow / (Dim.L * brakes.pipeSection * 20);
+	brakes.driverValveFlow = brakes.driverValveFlow / (Dim.L * brakes.config.pipeSection * 20);
 
 	brakes.controlReservoirPressure = brakes.distributor->GetVRP(); // ciśnienie komory wstępnej rozdzielacza
 
@@ -933,46 +840,45 @@ void physics::Vehicle::UpdatePipePressure(double dt)
 
 	UpdateDistributorSettings();
 
-	if ((brakes.driverValveType == TBrakeHandle::FVel6 || brakes.driverValveType == TBrakeHandle::FVE408) && CabOccupied != 0)
+	if ((brakes.config.driverValveType == TBrakeHandle::FVel6 || brakes.config.driverValveType == TBrakeHandle::FVE408) && cabOccupied != 0)
 	{
 		UpdateEPBrake();
 	}
-	else if (brakes.driverValveType == TBrakeHandle::St113 && CabOccupied != 0 && std::abs(EpForce) > 0.001 && !EPBrakeControlPowered())
+	else if (brakes.config.driverValveType == TBrakeHandle::St113 && cabOccupied != 0 && std::abs(EpForce) > 0.001 && !EPBrakeControlPowered())
 	{
 		// the EP brake switched on with the button drops out with the control's supply
 		SwitchEPBrake(0);
 	}
 
 	brakePipe.reservoir->Act();
-	brakePipe.pressure = brakePipe.reservoir->P();
+	brakePipe.SetPressure(brakePipe.reservoir->P());
 	if ((brakes.distributor->GetBrakeStatus() & b_dmg) == b_dmg) // jesli hamulec wyłączony
 		temp = 0.0; // odetnij
 	else
 		temp = 1.0; // połącz
-	brakePipe.reservoir->Flow(temp * brakes.distributor->GetPF(temp * brakePipe.pressure, dt, Vel));
+	brakePipe.reservoir->Flow(temp * brakes.distributor->GetPF(temp * brakePipe.Pressure(), dt, Vel));
 	// the air the brake hoses carry to and from the neighbours comes once all vehicles have stepped, UpdatePipeCouplers()
-	brakePipe.couplersPending = true;
+	brakePipe.SetCouplersPending(true);
 
-	if (brakes.antiSlipType == 128)
-		brakes.distributor->ASB(int(SlippingWheels && Vel > 1) * (1 + 2 * int(nrot_eps < -0.01)));
+	if (brakes.config.antiSlipType == 128)
+		brakes.distributor->ASB(int(slippingWheels && Vel > 1) * (1 + 2 * int(nrot_eps < -0.01)));
 
 	brakes.pipeFlow = 0;
 
 	// yB: jednokrokowe liczenie tego wszystkiego
 	brakePipe.reservoir->Act();
-	brakePipe.pressure = brakePipe.reservoir->P();
+	brakePipe.SetPressure(brakePipe.reservoir->P());
 
 	brakes.driverValveFlow = brakes.driverValveFlow / (100.0 * dt); // normalizacja po czasie do syczenia;
 
-	if (brakePipe.pressure < -1.0)
+	if (brakePipe.Pressure() < -1.0)
 	{
-		brakePipe.pressure = -1.0;
+		brakePipe.SetPressure(-1.0);
 		brakePipe.reservoir->CreatePress(-1.0);
 		brakePipe.reservoir->Act();
 	}
 
-	if (air.compressedVolume < 0.0)
-		air.compressedVolume = 0.0;
+	air.ClampEmpty();
 }
 
 // the flow of the local brake valve, by the handle, the TRAXX's timed one, the integrated controller or the parking
@@ -981,16 +887,16 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 	// the local brake of a vehicle prepared for hauling (PulleeMode) is held released, whatever asks for it
 	if (EngineType != TEngineType::ElectricInductionMotor)
 	{
-		double lbpa = brakes.independentTraxx ? eim_localbrake : brakes.independentPosition;
-		if (EIMCtrlType > 0 && UniCtrlIntegratedLocalBrakeCtrl)
+		double lbpa = brakes.config.independentTraxx ? eim_localbrake : brakes.IndependentPosition();
+		if (EIMCtrlType > 0 && uniCtrlIntegratedLocalBrakeCtrl)
 		{
-			lbpa = std::max(0.0, -eimic_real);
+			lbpa = std::max(0.0, -eimicReal);
 		}
 		if (SpeedCtrlUnit.Parking)
 		{
 			lbpa = std::max(lbpa, brakes.holding.deceleration);
 		}
-		brakes.independentValveFlow = brakes.independentValve->GetPF(PulleeMode ? 0.0 : std::max(lbpa, brakes.independentPositionEim), brakes.distributor->GetBCP(), mainPipe.pressure, dt, 0);
+		brakes.independentValveFlow = brakes.independentValve->GetPF(pulleeMode ? 0.0 : std::max(lbpa, brakes.IndependentPositionEim()), brakes.distributor->GetBCP(), mainPipe.Pressure(), dt, 0);
 	}
 	else
 	{
@@ -999,19 +905,19 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 		// lever should apply pneumatic pressure on the locomotive directly, bypassing MED.
 		// LocHandleTimeTraxx also bypasses MED, but has 3 positions (brake-hold-unbrake).
 		double lbpa;
-		if (brakes.independentTraxx)
+		if (brakes.config.independentTraxx)
 		{
 			lbpa = eim_localbrake;
 		}
 		else if (brakes.electrodynamic.splitFromPneumatic) // When LocHandleTimeTraxx and SplitEDPneumaticBrake are both active, lbpa is taken from LocHandleTimeTraxx, which is the desired behavior.
 		{
-			lbpa = brakes.independentPosition;
+			lbpa = brakes.IndependentPosition();
 		}
 		else
 		{
 			lbpa = 0.0;
 		}
-		brakes.independentValveFlow = brakes.independentValve->GetPF(PulleeMode ? 0.0 : std::max(lbpa, brakes.independentPositionEim), brakes.distributor->GetBCP(), mainPipe.pressure, dt, 0);
+		brakes.independentValveFlow = brakes.independentValve->GetPF(pulleeMode ? 0.0 : std::max(lbpa, brakes.IndependentPositionEim()), brakes.distributor->GetBCP(), mainPipe.Pressure(), dt, 0);
 	}
 }
 
@@ -1019,35 +925,35 @@ void physics::Vehicle::UpdateLocalBrakeValve(double dt)
 void physics::Vehicle::UpdateMainValve(double dt)
 {
 	auto const temp{MainValveSupply()};
-	brakes.driverValve->SetReductor(brakes.handleCapPosition);
+	brakes.driverValve->SetReductor(brakes.HandleCapPosition());
 
-	if (PulleeMode)
+	if (pulleeMode)
 	{
 		// the driver's valve of a vehicle prepared for hauling is cut out, whatever its handle shows
 		brakes.driverValveFlow = 0;
 	}
-	else if ((brakes.availableOperatingModes & bom_PS) == 0 || (CabOccupied != 0 && brakes.operatingMode != bom_PS))
+	else if ((brakes.config.availableOperatingModes & bom_PS) == 0 || (cabOccupied != 0 && brakes.operatingMode != bom_PS))
 	{
 
-		if (brakes.operatingMode < bom_EP || brakes.driverValve->GetPos(bh_EB) - 0.5 < brakes.handlePositionReal || (brakes.driverValveType != TBrakeHandle::MHZ_EN57 && brakes.driverValveType != TBrakeHandle::MHZ_K8P))
+		if (brakes.operatingMode < bom_EP || brakes.driverValve->GetPos(bh_EB) - 0.5 < brakes.HandlePositionReal() || (brakes.config.driverValveType != TBrakeHandle::MHZ_EN57 && brakes.config.driverValveType != TBrakeHandle::MHZ_K8P))
 		{
-			brakes.driverValveFlow = brakes.driverValve->GetPF(MainValveHandlePosition(), brakePipe.pressure, temp, dt, brakes.equivalentPipePressure);
+			brakes.driverValveFlow = brakes.driverValve->GetPF(MainValveHandlePosition(), brakePipe.Pressure(), temp, dt, brakes.equivalentPipePressure);
 		}
 		else
 		{
-			brakes.driverValveFlow = brakes.driverValve->GetPF(0, brakePipe.pressure, temp, dt, brakes.equivalentPipePressure);
+			brakes.driverValveFlow = brakes.driverValve->GetPF(0, brakePipe.Pressure(), temp, dt, brakes.equivalentPipePressure);
 		}
 	}
-	else if (brakes.handlePosition == brakes.driverValve->GetPos(bh_EB))
+	else if (brakes.HandlePosition() == brakes.driverValve->GetPos(bh_EB))
 	{
-		brakes.driverValveFlow = brakes.driverValve->GetPF(brakes.handlePositionReal, brakePipe.pressure, temp, dt, brakes.equivalentPipePressure);
+		brakes.driverValveFlow = brakes.driverValve->GetPF(brakes.HandlePositionReal(), brakePipe.Pressure(), temp, dt, brakes.equivalentPipePressure);
 	}
 
 	if (brakes.driverValveFlow < 0) // && (PipePressureVal > 0.01)           //50
 	{
-		if (air.mainReservoirPressure > mainPipe.pressure)
+		if (air.MainReservoirPressure() > mainPipe.Pressure())
 		{
-			air.compressedVolume = air.compressedVolume + brakes.driverValveFlow / 1500.0;
+			air.AddAir(brakes.driverValveFlow / 1500.0);
 			mainPipe.reservoir->Flow(brakes.driverValveFlow / 3.0);
 		}
 		else
@@ -1058,23 +964,23 @@ void physics::Vehicle::UpdateMainValve(double dt)
 // the pressure the driver's handle is fed from: the main pipe's, or the brake pipe's own with the pipe locked
 double physics::Vehicle::MainValveSupply()
 {
-	brakes.pipeLock.locked = brakePipe.pressure < (brakes.pipeLock.locked ? brakes.pipeLock.offPressure : brakes.pipeLock.onPressure);
-	bool lock_new = (brakes.pipeLock.locked && !brakes.pipeLock.unlockPressed && brakes.handlePositionReal > brakes.pipeLock.unlockHandlePosition) || (brakes.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
-	bool lock_old = brakes.driverValveType == TBrakeHandle::FV4a // old complex condition based on assumptions
-	                && brakePipe.pressure < 2.75 && (brakes.distributor->GetStatus() & b_rls) == 0 && brakes.subsystem == TBrakeSubSystem::ss_LSt && TrainType != train_type::emu && !brakes.pipeLock.unlockPressed;
+	brakes.pipeLock.locked = brakePipe.Pressure() < (brakes.pipeLock.locked ? brakes.pipeLock.offPressure : brakes.pipeLock.onPressure);
+	bool lock_new = (brakes.pipeLock.locked && !brakes.pipeLock.unlockPressed && brakes.HandlePositionReal() > brakes.pipeLock.unlockHandlePosition) || (brakes.config.emergencyCutsOffDriverValve && brakes.emergencyValve.flow > 0); // new simple codition based on .fiz
+	bool lock_old = brakes.config.driverValveType == TBrakeHandle::FV4a // old complex condition based on assumptions
+	                && brakePipe.Pressure() < 2.75 && (brakes.distributor->GetStatus() & b_rls) == 0 && brakes.config.subsystem == TBrakeSubSystem::ss_LSt && trainType != train_type::emu && !brakes.pipeLock.unlockPressed;
 
 	if (lock_old || lock_new)
 	{
-		return brakePipe.pressure + 0.00001;
+		return brakePipe.Pressure() + 0.00001;
 	}
-	return mainPipe.pressure;
+	return mainPipe.Pressure();
 }
 
 // the position the driver's handle works at: its own, or the one the speed control's brake intervention sets
 double physics::Vehicle::MainValveHandlePosition() const
 {
-	double pos = brakes.handlePositionReal;
-	if (SpeedCtrlUnit.IsActive && SpeedCtrlUnit.BrakeIntervention && !SpeedCtrlUnit.Standby && brakes.handlePosition != brakes.driverValve->GetPos(bh_EB))
+	double pos = brakes.HandlePositionReal();
+	if (SpeedCtrlUnit.IsActive && SpeedCtrlUnit.BrakeIntervention && !SpeedCtrlUnit.Standby && brakes.HandlePosition() != brakes.driverValve->GetPos(bh_EB))
 	{
 		pos = brakes.driverValve->GetPos(bh_NP);
 		if (SpeedCtrlUnit.BrakeInterventionBraking)
@@ -1096,12 +1002,12 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 	// vents the pipe only from the vehicle driven from, whatever the controllers of the others show.
 	// a vehicle prepared for hauling (PulleeMode) vents it for nothing of its own, only for the alarm chain,
 	// which a train parting sets too
-	auto const ownemergency{RadioStopFlag || (EIMCtrlEmergency && brakes.independentPosition >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() ||
+	auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() ||
 	                        (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
 	                        (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
-	if (brakes.alarmChain || (ownemergency && false == PulleeMode))
+	if (brakes.alarmChain || (ownemergency && false == pulleeMode))
 	{
-		brakes.emergencyValve.flow = PF(0, brakePipe.pressure, 0.15) * dt;
+		brakes.emergencyValve.flow = PF(0, brakePipe.Pressure(), 0.15) * dt;
 	}
 	brakes.driverValveFlow += brakes.emergencyValve.flow;
 }
@@ -1109,26 +1015,26 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 // what the distributor valve gets of the local brake and the load, by its kind
 void physics::Vehicle::UpdateDistributorSettings()
 {
-	switch (brakes.distributorType)
+	switch (brakes.config.distributorType)
 	{
 
 	case TBrakeValve::K:
 	case TBrakeValve::W:
 	{
 
-		if (brakes.independentValveType != TBrakeHandle::NoHandle)
+		if (brakes.config.independentValveType != TBrakeHandle::NoHandle)
 		{
 			brakes.independentCylinderPressure = brakes.independentValve->GetCP();
 
 			//(Hamulec as TWest).SetLBP(LocBrakePress);
 			brakes.distributor->SetLBP(brakes.independentCylinderPressure);
 		}
-		if (brakes.maxPressureMass < 2)
+		if (brakes.config.maxPressureMass < 2)
 			//(Hamulec as TWest).PLC(MaxBrakePress[LoadFlag])
-			brakes.distributor->PLC(brakes.maxCylinderPressure[brakes.loadSetting]);
+			brakes.distributor->PLC(brakes.config.maxCylinderPressure[brakes.loadSetting]);
 		else
 			//(Hamulec as TWest).PLC(TotalMass);
-			brakes.distributor->PLC(TotalMass - Mred);
+			brakes.distributor->PLC(totalMass - mred);
 		break;
 	}
 
@@ -1141,7 +1047,7 @@ void physics::Vehicle::UpdateDistributorSettings()
 		for (auto const &couplerentry : Couplers)
 			// nie podoba mi się to rozwiązanie, chyba trzeba
 			// dodać jakiś wpis do fizyki na to
-			if (et41or42(TrainType) && couplerentry.Connected != nullptr && et41or42(couplerentry.Connected->TrainType) && couplerentry.CouplingFlag.HasAll(Coupling::control | Coupling::mainHose))
+			if (et41or42(trainType) && couplerentry.Connected != nullptr && et41or42(couplerentry.Connected->trainType) && couplerentry.CouplingFlag.HasAll(Coupling::control | Coupling::mainHose))
 				brakes.independentCylinderPressure = std::max(couplerentry.Connected->brakes.independentValve->GetCP(), brakes.independentCylinderPressure);
 
 		// if ((DynamicBrakeFlag) && (EngineType == ElectricInductionMotor))
@@ -1154,12 +1060,12 @@ void physics::Vehicle::UpdateDistributorSettings()
 
 		//(Hamulec as TLSt).SetLBP(LocBrakePress);
 		brakes.distributor->SetLBP(brakes.independentCylinderPressure);
-		if (brakes.distributorType == TBrakeValve::EStED)
+		if (brakes.config.distributorType == TBrakeValve::EStED)
 		{
-			if (brakes.maxPressureMass < 2)
-				brakes.distributor->PLC(brakes.maxCylinderPressure[brakes.loadSetting]);
+			if (brakes.config.maxPressureMass < 2)
+				brakes.distributor->PLC(brakes.config.maxCylinderPressure[brakes.loadSetting]);
 			else
-				brakes.distributor->PLC(TotalMass - Mred);
+				brakes.distributor->PLC(totalMass - mred);
 		}
 		break;
 	}
@@ -1175,7 +1081,7 @@ void physics::Vehicle::UpdateDistributorSettings()
 	case TBrakeValve::EP2:
 	case TBrakeValve::EP1:
 	{
-		brakes.distributor->PLC(TotalMass - Mred);
+		brakes.distributor->PLC(totalMass - mred);
 		break;
 	}
 	case TBrakeValve::ESt3AL2:
@@ -1183,12 +1089,12 @@ void physics::Vehicle::UpdateDistributorSettings()
 	case TBrakeValve::ESt4:
 	case TBrakeValve::ESt3:
 	{
-		if (brakes.maxPressureMass < 2)
+		if (brakes.config.maxPressureMass < 2)
 			//(Hamulec as TNESt3).PLC(MaxBrakePress[LoadFlag])
-			brakes.distributor->PLC(brakes.maxCylinderPressure[brakes.loadSetting]);
+			brakes.distributor->PLC(brakes.config.maxCylinderPressure[brakes.loadSetting]);
 		else
 			//(Hamulec as TNESt3).PLC(TotalMass);
-			brakes.distributor->PLC(TotalMass - Mred);
+			brakes.distributor->PLC(totalMass - mred);
 		brakes.independentCylinderPressure = brakes.independentValve->GetCP();
 		//(Hamulec as TNESt3).SetLBP(LocBrakePress);
 		brakes.distributor->SetLBP(brakes.independentCylinderPressure);
@@ -1199,12 +1105,12 @@ void physics::Vehicle::UpdateDistributorSettings()
 		brakes.independentCylinderPressure = brakes.independentValve->GetCP();
 		//(Hamulec as TKE).SetLBP(LocBrakePress);
 		brakes.distributor->SetLBP(brakes.independentCylinderPressure);
-		if (brakes.maxPressureMass < 2)
+		if (brakes.config.maxPressureMass < 2)
 			//(Hamulec as TKE).PLC(MaxBrakePress[LoadFlag])
-			brakes.distributor->PLC(brakes.maxCylinderPressure[brakes.loadSetting]);
+			brakes.distributor->PLC(brakes.config.maxCylinderPressure[brakes.loadSetting]);
 		else
 			//(Hamulec as TKE).PLC(TotalMass);
-			brakes.distributor->PLC(TotalMass - Mred);
+			brakes.distributor->PLC(totalMass - mred);
 		break;
 	}
 	default:
@@ -1226,7 +1132,7 @@ void physics::Vehicle::UpdateEPBrake()
 	else
 		EpForce = 0.0;
 
-	brakes.electrodynamic.emuWorking = EpForce > 0.001 ? lowVoltage.power110vAvailable : true;
+	brakes.electrodynamic.emuWorking = EpForce > 0.001 ? lowVoltage.Is110vAvailable() : true;
 
 	double temp1 = EpForce;
 	if (brakes.emuDynamic.epMaxSpeed > 0.001 && Vel > brakes.emuDynamic.epMaxSpeed && brakes.electrodynamic.emuWorking)
@@ -1246,9 +1152,9 @@ void physics::Vehicle::UpdateEPBrake()
 // *************************************************************************************************
 void physics::Vehicle::UpdateScndPipePressure(double dt)
 {
-	if (mainPipe.pressure > 1.0)
+	if (mainPipe.Pressure() > 1.0)
 	{
-		mainPipe.reservoir->Flow(-mainPipe.pressure*air.leakRate * dt);
+		mainPipe.reservoir->Flow(-mainPipe.Pressure()*air.config.leakRate * dt);
 		mainPipe.reservoir->Act();
 	}
 
@@ -1256,22 +1162,22 @@ void physics::Vehicle::UpdateScndPipePressure(double dt)
 
 	UpdateSpringBrake(dt);
 
-	mainPipe.reservoir->Flow(brakes.distributor->GetHPFlow(mainPipe.pressure, dt));
+	mainPipe.reservoir->Flow(brakes.distributor->GetHPFlow(mainPipe.Pressure(), dt));
 	// NOTE: condition disabled to allow the air flow from the main hose to the main tank as well
-	if (/* ( ( Compressor > ScndPipePress ) && ( */ air.mainReservoirVolume > 0.0 /* ) ) || ( TrainType == train_type::emu ) || ( TrainType == train_type::dmu ) */)
+	if (/* ( ( Compressor > ScndPipePress ) && ( */ air.config.mainReservoirVolume > 0.0 /* ) ) || ( trainType == train_type::emu ) || ( trainType == train_type::dmu ) */)
 	{
-		double const dV = PF(air.mainReservoirPressure, mainPipe.pressure, Spz) * dt;
-		air.compressedVolume += dV / 1000.0;
+		double const dV = PF(air.MainReservoirPressure(), mainPipe.Pressure(), Spz) * dt;
+		air.AddAir(dV / 1000.0);
 		mainPipe.reservoir->Flow(-dV);
 	}
 	// the air the main reservoir hoses carry to and from the neighbours comes once all vehicles have stepped, UpdatePipeCouplers()
-	mainPipe.couplersPending = true;
+	mainPipe.SetCouplersPending(true);
 	mainPipe.reservoir->Act();
-	mainPipe.pressure = mainPipe.reservoir->P();
+	mainPipe.SetPressure(mainPipe.reservoir->P());
 
-	if (mainPipe.pressure < -1)
+	if (mainPipe.Pressure() < -1)
 	{
-		mainPipe.pressure = -1;
+		mainPipe.SetPressure(-1);
 		mainPipe.reservoir->CreatePress(-1);
 		mainPipe.reservoir->Act();
 	}
@@ -1328,7 +1234,7 @@ bool pipe_wakes(double const Flow, double const Pressure, TReservoir const &Rese
 // carry on past the pressure of the vehicle it comes from. so of one asleep, the pressure with what has flown in since
 double neighbour_pipe_pressure(physics::Vehicle const &Neighbour, double const Pressure, TReservoir const &Reservoir)
 {
-	if ((Global.physics_pipewake <= 0.f) || Neighbour.PhysicActivation)
+	if ((Global.physics_pipewake <= 0.f) || Neighbour.PhysicActivation())
 		return Pressure;
 	return Reservoir.P_pending();
 }
@@ -1352,18 +1258,18 @@ double physics::Vehicle::GetDVc(double dt)
 	if (Couplers[0].Connected != nullptr && Couplers[0].CouplingFlag.HasAll(Coupling::brakeHose))
 	{ //*0.85
 		c = Couplers[0].Connected; // skrot           //0.08           //e/D * L/D = e/D^2 * L
-		dv1 = 0.5 * dt * PF(brakePipe.pressure, neighbour_pipe_pressure(*c, c->brakePipe.pressure, *c->brakePipe.reservoir), brakes.pipeSection / (1.0 + 0.015 / brakes.pipeSection * Dim.L));
+		dv1 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), brakes.config.pipeSection / (1.0 + 0.015 / brakes.config.pipeSection * Dim.L));
 		c->brakePipe.reservoir->Flow(-dv1);
-		if (pipe_wakes(dv1, brakePipe.pressure, *c->brakePipe.reservoir))
+		if (pipe_wakes(dv1, brakePipe.Pressure(), *c->brakePipe.reservoir))
 			c->switch_physics(true, wake_cause::mainpipe);
 	}
 	// sprzeg 2
 	if (Couplers[1].Connected != nullptr && Couplers[1].CouplingFlag.HasAll(Coupling::brakeHose))
 	{
 		c = Couplers[1].Connected; // skrot
-		dv2 = 0.5 * dt * PF(brakePipe.pressure, neighbour_pipe_pressure(*c, c->brakePipe.pressure, *c->brakePipe.reservoir), brakes.pipeSection / (1.0 + 0.015 / brakes.pipeSection * Dim.L));
+		dv2 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), brakes.config.pipeSection / (1.0 + 0.015 / brakes.config.pipeSection * Dim.L));
 		c->brakePipe.reservoir->Flow(-dv2);
-		if (pipe_wakes(dv2, brakePipe.pressure, *c->brakePipe.reservoir))
+		if (pipe_wakes(dv2, brakePipe.Pressure(), *c->brakePipe.reservoir))
 			c->switch_physics(true, wake_cause::mainpipe);
 	}
 	// if ((Couplers[1].Connected != NULL) && (Couplers[0].Connected != NULL))
@@ -1395,23 +1301,23 @@ double physics::Vehicle::GetScndDVc(double dt)
 	if (Couplers[0].Connected != nullptr && Couplers[0].CouplingFlag.HasAll(Coupling::mainHose))
 	{
 		c = Couplers[0].Connected; // skrot
-		dv1 = 0.5 * dt * PF(mainPipe.pressure, neighbour_pipe_pressure(*c, c->mainPipe.pressure, *c->mainPipe.reservoir), Spz * 0.75);
+		dv1 = 0.5 * dt * PF(mainPipe.Pressure(), neighbour_pipe_pressure(*c, c->mainPipe.Pressure(), *c->mainPipe.reservoir), Spz * 0.75);
 		c->mainPipe.reservoir->Flow(-dv1);
-		if (pipe_wakes(dv1, mainPipe.pressure, *c->mainPipe.reservoir))
+		if (pipe_wakes(dv1, mainPipe.Pressure(), *c->mainPipe.reservoir))
 			c->switch_physics(true, wake_cause::scndpipe);
 	}
 	// sprzeg 2
 	if (Couplers[1].Connected != nullptr && Couplers[1].CouplingFlag.HasAll(Coupling::mainHose))
 	{
 		c = Couplers[1].Connected; // skrot
-		dv2 = 0.5 * dt * PF(mainPipe.pressure, neighbour_pipe_pressure(*c, c->mainPipe.pressure, *c->mainPipe.reservoir), Spz * 0.75);
+		dv2 = 0.5 * dt * PF(mainPipe.Pressure(), neighbour_pipe_pressure(*c, c->mainPipe.Pressure(), *c->mainPipe.reservoir), Spz * 0.75);
 		c->mainPipe.reservoir->Flow(-dv2);
-		if (pipe_wakes(dv2, mainPipe.pressure, *c->mainPipe.reservoir))
+		if (pipe_wakes(dv2, mainPipe.Pressure(), *c->mainPipe.reservoir))
 			c->switch_physics(true, wake_cause::scndpipe);
 	}
 	if (Couplers[1].Connected != nullptr && Couplers[0].Connected != nullptr && Couplers[0].CouplingFlag.HasAll(Coupling::mainHose) && Couplers[1].CouplingFlag.HasAll(Coupling::mainHose))
 	{
-		double const dV = 0.00025 * dt * PF(Couplers[0].Connected->mainPipe.pressure, Couplers[1].Connected->mainPipe.pressure, Spz * 0.25);
+		double const dV = 0.00025 * dt * PF(Couplers[0].Connected->mainPipe.Pressure(), Couplers[1].Connected->mainPipe.Pressure(), Spz * 0.25);
 		Couplers[0].Connected->mainPipe.reservoir->Flow(+dV);
 		Couplers[1].Connected->mainPipe.reservoir->Flow(-dV);
 	}
@@ -1434,7 +1340,7 @@ struct train_pipe
 train_pipe const brake_pipe{&physics::Vehicle::brakePipe,
                             Coupling::brakeHose,
                             &physics::Vehicle::GetDVc,
-                            [](physics::Vehicle const &Vehicle) { return Vehicle.brakes.pipeSection / (1.0 + 0.015 / Vehicle.brakes.pipeSection * Vehicle.Dim.L); }};
+                            [](physics::Vehicle const &Vehicle) { return Vehicle.brakes.config.pipeSection / (1.0 + 0.015 / Vehicle.brakes.config.pipeSection * Vehicle.Dim.L); }};
 // the main reservoir pipe, GetScndDVc()
 train_pipe const main_reservoir_pipe{&physics::Vehicle::mainPipe,
                                      Coupling::mainHose,
@@ -1457,7 +1363,7 @@ int hose_substeps(physics::Vehicle const &Vehicle, train_pipe const &trainPipe, 
 		auto const &other{*hose.Connected};
 		auto const othercapacity{(other.*trainPipe.pipe).reservoir->GetCap()};
 		// the flow per bar of the difference, at small differences, where it's the largest
-		auto const pressure{std::max((Vehicle.*trainPipe.pipe).pressure, (other.*trainPipe.pipe).pressure)};
+		auto const pressure{std::max((Vehicle.*trainPipe.pipe).Pressure(), (other.*trainPipe.pipe).Pressure())};
 		auto const conductance{std::abs(PF(pressure, pressure - 0.01, area)) / 0.01};
 		auto const equalising{capacity * othercapacity / (capacity + othercapacity)};
 		substeps = std::max(substeps, static_cast<int>(std::ceil(dt * conductance / equalising)));
@@ -1477,7 +1383,7 @@ std::vector<std::size_t> hose_trains(std::vector<physics::Vehicle *> const &Vehi
 	byaddress.reserve(Vehicles.size());
 	for (std::size_t index = 0; index < Vehicles.size(); ++index)
 	{
-		if ((Vehicles[index]->*trainPipe.pipe).couplersPending)
+		if ((Vehicles[index]->*trainPipe.pipe).CouplersPending())
 		{
 			byaddress.emplace_back(Vehicles[index], index);
 		}
@@ -1491,7 +1397,7 @@ std::vector<std::size_t> hose_trains(std::vector<physics::Vehicle *> const &Vehi
 	std::vector<std::size_t> stack;
 	for (std::size_t first = 0; first < Vehicles.size(); ++first)
 	{
-		if (false == (Vehicles[first]->*trainPipe.pipe).couplersPending || trains[first] != none)
+		if (false == (Vehicles[first]->*trainPipe.pipe).CouplersPending() || trains[first] != none)
 		{
 			continue;
 		}
@@ -1530,7 +1436,7 @@ void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, tra
 	std::vector<int> substeps;
 	for (std::size_t index = 0; index < Vehicles.size(); ++index)
 	{
-		if (false == (Vehicles[index]->*trainPipe.pipe).couplersPending)
+		if (false == (Vehicles[index]->*trainPipe.pipe).CouplersPending())
 		{
 			continue;
 		}
@@ -1547,23 +1453,23 @@ void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, tra
 		{
 			for (std::size_t index = 0; index < Vehicles.size(); ++index)
 			{
-				if (false == (Vehicles[index]->*trainPipe.pipe).couplersPending || trains[index] != train)
+				if (false == (Vehicles[index]->*trainPipe.pipe).CouplersPending() || trains[index] != train)
 				{
 					continue;
 				}
 				auto *vehicle{Vehicles[index]};
 				auto &pipe{*(vehicle->*trainPipe.pipe).reservoir};
 				pipe.Act(); // what the neighbours have sent in the meantime
-				(vehicle->*trainPipe.pipe).pressure = pipe.P();
+				(vehicle->*trainPipe.pipe).SetPressure(pipe.P());
 				pipe.Flow((vehicle->*trainPipe.exchange)(substep));
 				pipe.Act();
-				(vehicle->*trainPipe.pipe).pressure = pipe.P();
+				(vehicle->*trainPipe.pipe).SetPressure(pipe.P());
 			}
 		}
 	}
 	for (auto *vehicle : Vehicles)
 	{
-		(vehicle->*trainPipe.pipe).couplersPending = false;
+		(vehicle->*trainPipe.pipe).SetCouplersPending(false);
 	}
 }
 

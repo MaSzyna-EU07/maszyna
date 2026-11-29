@@ -60,7 +60,7 @@ http://mozilla.org/MPL/2.0/.
 
 void TDynamicObject::FastMove(double fDistance)
 {
-    physics->dMoveLen = physics->dMoveLen + fDistance;
+    physics->SetMoveLength(physics->MoveLength() + fDistance);
 }
 
 void TDynamicObject::Move(double fDistance)
@@ -90,7 +90,7 @@ void TDynamicObject::move_axles(double fDistance)
         // na tym samym torze
         if (physics->Vel >
             2) //|[km/h]| nie ma sensu zmiana osi, jesli pojazd drga na postoju
-            iAxleFirst = physics->V >= 0.0 ?
+            iAxleFirst = physics->V() >= 0.0 ?
                              1 :
                              0; //[m/s] ?1:0 - aktywna druga oś w kierunku jazdy
         // aktualnie eventy aktywuje druga oś, żeby AI nie wyłączało sobie semafora
@@ -148,10 +148,10 @@ void TDynamicObject::place_by_axles()
         mMatrix = glm::inverse(mMatrix); // wyliczenie macierzy dla pojazdu (potrzebna tylko do wyświetlania?)
         // if (physics->CategoryFlag&2)
         { // przesunięcia są używane po wyrzuceniu pociągu z toru
-            vPosition.x += physics->OffsetTrackH * vLeft.x; // dodanie przesunięcia w bok
-            vPosition.z += physics->OffsetTrackH * vLeft.z; // vLeft jest wektorem poprzecznym
+            vPosition.x += physics->OffsetTrackH() * vLeft.x; // dodanie przesunięcia w bok
+            vPosition.z += physics->OffsetTrackH() * vLeft.z; // vLeft jest wektorem poprzecznym
             // if () na przechyłce będzie dodatkowo zmiana wysokości samochodu
-            vPosition.y += physics->OffsetTrackV; // te offsety są liczone przez the physics
+            vPosition.y += physics->OffsetTrackV(); // te offsety są liczone przez the physics
         }
         // obliczanie pozycji sprzęgów do liczenia zderzeń
         auto dir = 0.5 * physics->Dim.L * vFront; // wektor sprzęgu
@@ -261,7 +261,7 @@ bool TDynamicObject::FastUpdate(double dt)
     if (dt == 0.0)
         return true; // Ra: pauza
     double dDOMoveLen;
-    if (!physics->PhysicActivation)
+    if (!physics->PhysicActivation())
         return true; // McZapkie: wylaczanie fizyki gdy nie potrzeba
 
     if (!bEnabled)
@@ -279,7 +279,7 @@ bool TDynamicObject::FastUpdate(double dt)
         modelRot.z };
     // McZapkie: parametry powinny byc pobierane z toru
     // ts.R=MyTrack->fRadius;
-    // ts.Len= std::max(physics->BDist,physics->ADist);
+    // ts.Len= std::max(physics->BDist(),physics->ADist());
     // ts.dHtrack=Axle1.pPosition.y-Axle0.pPosition.y;
     // ts.dHrail=((Axle1.GetRoll())+(Axle0.GetRoll()))*0.5f;
     // tp.Width=MyTrack->fTrackWidth;
@@ -293,7 +293,7 @@ bool TDynamicObject::FastUpdate(double dt)
     // ResetdMoveLen();
     FastMove(dDOMoveLen);
 
-    if( physics->LoadStatus ) {
+    if( physics->LoadStatus() ) {
         LoadUpdate(); // zmiana modelu ładunku
     }
     update_exchange( dt );

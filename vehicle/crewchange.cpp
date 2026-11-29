@@ -59,7 +59,7 @@ vehicle_state state_of(TDynamicObject &Vehicle) {
 	// to tell by, and each of them is driven from its own seat
 	state.has_cab = Vehicle.physics->HasDriverCab() || Vehicle.physics->CategoryFlag != rail_category;
 	state.has_driver = Vehicle.Mechanik != nullptr;
-	state.driver_is_ai = state.has_driver && Vehicle.Mechanik->AIControllFlag;
+	state.driver_is_ai = state.has_driver && Vehicle.Mechanik->AIControllFlag();
 	// a cab of the game is bound to the vehicle: the user's own, or another user's in a network game. the cab
 	// reads the driver of its vehicle all the time, so that driver stays
 	state.occupied = simulation::Trains.find(Vehicle.name()) != nullptr;
@@ -70,7 +70,7 @@ vehicle_state state_of(TDynamicObject &Vehicle) {
 // an AI driver for the vehicle, as the scenery gives one to a vehicle of its own outside a trainset: in charge of
 // the consist, with no timetable, waiting for orders when the vehicle stands and driving on when it rolls
 void add_driver(TDynamicObject &Vehicle, int const Cab) {
-	Vehicle.physics->CabOccupied = Cab;
+	Vehicle.physics->SetCabOccupied(Cab);
 	Vehicle.Controller = AIdriver;
 	Vehicle.create_controller(Cab > 0 ? "1" : "2", false);
 }
@@ -91,7 +91,7 @@ void remove_driver(TDynamicObject &Vehicle) {
 	else {
 		// somebody else drives the train, so only what this one held is let go
 		handover::release_ai_controls(occupied, controlling);
-		occupied.CabOccupied = 0;
+		occupied.SetCabOccupied(0);
 	}
 	Vehicle.Mechanik = nullptr;
 	auto released{0};

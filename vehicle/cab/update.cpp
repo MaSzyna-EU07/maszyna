@@ -65,7 +65,7 @@ bool TTrain::Update(double const Deltatime)
 	updateUnitStates();
 	updateFeedbackGauges();
 	updateConverterOverload(Deltatime);
-	auto const lowvoltagepower{occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable};
+	auto const lowvoltagepower{occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable()};
 
 	updateSecondUnitGauges();
 	updateClock();
@@ -109,7 +109,7 @@ bool TTrain::Update(double const Deltatime)
 	updateCabLightLevels();
 
 	// anti slip system activation, maintained while the control button is down
-	if (occupied->brakes.kind != TBrakeSystem::ElectroPneumatic && ggAntiSlipButton.GetDesiredValue() > 0.95)
+	if (occupied->brakes.config.kind != TBrakeSystem::ElectroPneumatic && ggAntiSlipButton.GetDesiredValue() > 0.95)
 	{
 		controlled->AntiSlippingBrake();
 	}
@@ -122,12 +122,12 @@ bool TTrain::Update(double const Deltatime)
 	}
 
 	// update direction relay
-	if (prevBatState != occupied->lowVoltage.power24vAvailable)
+	if (prevBatState != occupied->lowVoltage.Is24vAvailable())
 		SetupDirectionRelays();
 	if (prevDirection != occupied->DirActive)
 		UpdateDirectionRelays();
 
-	prevBatState = occupied->lowVoltage.power24vAvailable;
+	prevBatState = occupied->lowVoltage.Is24vAvailable();
 	prevDirection = occupied->DirActive;
 
 	// sounds
@@ -140,12 +140,12 @@ bool TTrain::Update(double const Deltatime)
 void TTrain::updateLineBreakerState(double const Deltatime)
 {
 	// line breaker:
-	if (m_linebreakerstate == linebreaker::state::open && true == controlled->lineBreaker.closed)
+	if (m_linebreakerstate == linebreaker::state::open && true == controlled->lineBreaker.IsClosed())
 	{
 		// crude way to sync state of the linebreaker with ai-issued commands
 		m_linebreakerstate = linebreaker::state::closed;
 	}
-	if (m_linebreakerstate == linebreaker::state::closed && false == (controlled->lineBreaker.closed || controlled->diesel.startupRequested))
+	if (m_linebreakerstate == linebreaker::state::closed && false == (controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested))
 	{
 		// crude way to catch cases where the main was knocked out
 		// because the state of the line breaker isn't changed to match, we need to do it here manually
@@ -153,7 +153,7 @@ void TTrain::updateLineBreakerState(double const Deltatime)
 	}
 	if (vehicle_cab::is_hold_coil_lever(ggMainOffButton) && hold_coil_lever::cuts_off(ggMainOffButton.GetDesiredValue()))
 	{
-		if (true == controlled->lineBreaker.closed)
+		if (true == controlled->lineBreaker.IsClosed())
 		{
 			// the line breaker was closed with the hold coil lever off, by the AI or through the control cable:
 			// put the lever back on to match, like the line breaker state above
@@ -186,7 +186,7 @@ void TTrain::updateLineBreakerState(double const Deltatime)
 		// if the button disconnecting the line breaker is down prevent the timer from accumulating
 		fMainRelayTimer = 0.0f;
 	}
-	if (m_linebreakerstate == linebreaker::state::open && fMainRelayTimer > controlled->InitialCtrlDelay)
+	if (m_linebreakerstate == linebreaker::state::open && fMainRelayTimer > controlled->InitialCtrlDelay())
 	{
 		// wlaczanie WSa z opoznieniem
 		// mark the line breaker as ready to close; for electric series vehicles with impulse switch the setup is completed on button release
@@ -242,16 +242,16 @@ void TTrain::updateDoorAndDirectionStates()
 	// helper variables
 	if (DynamicObject->Mechanik != nullptr)
 	{
-		m_doors = DynamicObject->Mechanik->IsAnyDoorOpen[VehicleSide::right] || DynamicObject->Mechanik->IsAnyDoorOpen[VehicleSide::left];
-		m_doorpermits = DynamicObject->Mechanik->IsAnyDoorPermitActive[VehicleSide::right] || DynamicObject->Mechanik->IsAnyDoorPermitActive[VehicleSide::left];
+		m_doors = DynamicObject->Mechanik->ConsistDoorsOpen()[VehicleSide::right] || DynamicObject->Mechanik->ConsistDoorsOpen()[VehicleSide::left];
+		m_doorpermits = DynamicObject->Mechanik->ConsistDoorPermits()[VehicleSide::right] || DynamicObject->Mechanik->ConsistDoorPermits()[VehicleSide::left];
 		m_doorspermitleft = occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].open_permit &&
-		                    (simulation::Time.data().wSecond % 2 < 1 || occupied->DoorsPermitLightBlinking < 1 ||
-		                     occupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right] ||
-		                     (occupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->IsAnyDoorOnlyOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]));
+		                    (simulation::Time.data().wSecond % 2 < 1 || occupied->DoorsPermitLightBlinking() < 1 ||
+		                     occupied->DoorsPermitLightBlinking() < 2 && DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right] ||
+		                     (occupied->DoorsPermitLightBlinking() < 3 && DynamicObject->Mechanik->ConsistDoorsOnlyOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]));
 		m_doorspermitright = occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].open_permit &&
-		                     (simulation::Time.data().wSecond % 2 < 1 || occupied->DoorsPermitLightBlinking < 1 ||
-		                      occupied->DoorsPermitLightBlinking < 2 && DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left] ||
-		                      (occupied->DoorsPermitLightBlinking < 3 && DynamicObject->Mechanik->IsAnyDoorOnlyOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]));
+		                     (simulation::Time.data().wSecond % 2 < 1 || occupied->DoorsPermitLightBlinking() < 1 ||
+		                      occupied->DoorsPermitLightBlinking() < 2 && DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left] ||
+		                      (occupied->DoorsPermitLightBlinking() < 3 && DynamicObject->Mechanik->ConsistDoorsOnlyOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]));
 	}
 	m_dirforward = controlled->DirActive > 0;
 	m_dirneutral = controlled->DirActive == 0;
@@ -288,7 +288,7 @@ void TTrain::processReceivedCommands()
 void TTrain::returnMasterController(double const Deltatime)
 {
 	// nie blokujemy AI
-	if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag && (occupied->TrainType == train_type::et40 || occupied->TrainType == train_type::ep05 || occupied->HasCamshaft))
+	if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() && (occupied->TrainType() == train_type::et40 || occupied->TrainType() == train_type::ep05 || occupied->HasCamshaft))
 	{
 		// dla ET40 i EU05 automatyczne cofanie nastawnika - i tak nie będzie to działać dobrze...
 		// TODO: use deltatime to stabilize speed
@@ -304,11 +304,11 @@ void TTrain::returnMasterController(double const Deltatime)
 			if (m_mastercontrollerreturndelay < 0.f)
 			{
 				m_mastercontrollerreturndelay = EU07_CONTROLLER_BASERETURNDELAY;
-				if (occupied->MainCtrlPos > occupied->MainCtrlActualPos)
+				if (occupied->MainCtrlPos() > occupied->MainCtrlActualPos)
 				{
 					occupied->DecMainCtrl(1);
 				}
-				else if (occupied->MainCtrlPos < occupied->MainCtrlActualPos)
+				else if (occupied->MainCtrlPos() < occupied->MainCtrlActualPos)
 				{
 					// Ra 15-01: a to nie miało być tylko cofanie?
 					occupied->IncMainCtrl(1);
@@ -324,12 +324,12 @@ void TTrain::updateTachometer(double const Deltatime)
 	// McZapkie: predkosc wyswietlana na tachometrze brana jest z obrotow kol
 	auto const maxtacho{3.0};
 
-	double maxSpeed = controlled->Vmax * 1.05; // zachowanie starej logiki jak nie ma definicji max tarczki
+	double maxSpeed = controlled->Vmax() * 1.05; // zachowanie starej logiki jak nie ma definicji max tarczki
 	if (occupied->maxTachoSpeed != 0)
 	{
 		maxSpeed = occupied->maxTachoSpeed;
 	}
-	fTachoVelocity = static_cast<float>(std::min(std::abs(11.31 * controlled->WheelDiameter * controlled->nrot), maxSpeed));
+	fTachoVelocity = static_cast<float>(std::min(std::abs(11.31 * controlled->WheelDiameter() * controlled->nrot()), maxSpeed));
 	{ // skacze osobna zmienna
 		float ff = simulation::Time.data().wSecond; // skacze co sekunde - pol sekundy
 		// pomiar, pol sekundy ustawienie
@@ -361,7 +361,7 @@ void TTrain::updateVoltagesAndCurrents()
 	// Ra 2014-09: napięcia i prądy muszą być ustalone najpierw, bo wysyłane są ewentualnie na PoKeys
 	if (controlled->EngineType != TEngineType::DieselElectric && controlled->EngineType != TEngineType::ElectricInductionMotor)
 	{ // Ra 2014-09: czy taki rozdzia? ma sens?
-		fHVoltage = static_cast<float>(std::max(controlled->pantographCircuit.supplyVoltage,
+		fHVoltage = static_cast<float>(std::max(controlled->pantographCircuit.SupplyVoltage(),
 		                     controlled->GetTrainsetHighVoltage())); // Winger czy to nie jest zle?
 	}
 	// *controlled->Mains);
@@ -419,8 +419,8 @@ void TTrain::resetUnitStates()
 // reads the states of the vehicles and the units in multiple, from the cab along the control coupling
 void TTrain::updateUnitStates()
 {
-	bool kier = DynamicObject->DirectionGet() * occupied->CabOccupied > 0;
-	TDynamicObject *p = DynamicObject->GetFirstDynamic(occupied->CabOccupied < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
+	bool kier = DynamicObject->DirectionGet() * occupied->CabOccupied() > 0;
+	TDynamicObject *p = DynamicObject->GetFirstDynamic(occupied->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control);
 	int in = 0;
 	fEIMParams[0][6] = 0;
 	iCarNo = 0;
@@ -433,11 +433,11 @@ void TTrain::updateUnitStates()
 		if (p)
 		{
 			fPress[i][0] = static_cast<float>(p->physics->brakes.cylinderPressure);
-			fPress[i][1] = static_cast<float>(p->physics->brakePipe.pressure);
-			fPress[i][2] = static_cast<float>(p->physics->mainPipe.pressure);
+			fPress[i][1] = static_cast<float>(p->physics->brakePipe.Pressure());
+			fPress[i][2] = static_cast<float>(p->physics->mainPipe.Pressure());
 			fPress[i][3] = static_cast<float>(p->physics->brakes.controlReservoirPressure);
 			fPress[i][4] = static_cast<float>(p->physics->brakes.distributor->GetBRP());
-			fPress[i][5] = static_cast<float>((p->physics->TotalMass - p->physics->Mred) * 0.001);
+			fPress[i][5] = static_cast<float>((p->physics->TotalMass() - p->physics->Mred()) * 0.001);
 			fPress[i][6] = static_cast<float>(p->physics->brakes.spring.pressure);
 			bBrakes[i][0] = p->physics->brakes.spring.isActive;
 			bBrakes[i][1] = p->physics->brakes.spring.shutOff;
@@ -458,17 +458,17 @@ void TTrain::updateUnitStates()
 			// TBD, TODO: clean up compressor data arrangement?
 			if (iUnitNo <= 8)
 			{
-				bComp[iUnitNo - 1][0] = bComp[iUnitNo - 1][0] || p->physics->air.compressor.allow || p->physics->air.compressor.start == start_t::automatic;
+				bComp[iUnitNo - 1][0] = bComp[iUnitNo - 1][0] || p->physics->air.compressor.IsAllowed() || p->physics->air.compressor.config.start == start_t::automatic;
 			}
-			if (p->physics->air.compressor.speed > 0.00001)
+			if (p->physics->air.compressor.config.speed > 0.00001)
 			{
 				if (iUnitNo <= 8)
 				{
-					bComp[iUnitNo - 1][1] = bComp[iUnitNo - 1][1] || p->physics->air.compressor.running;
+					bComp[iUnitNo - 1][1] = bComp[iUnitNo - 1][1] || p->physics->air.compressor.IsRunning();
 				}
-				bCompressors.emplace_back(p->physics->air.compressor.allow || p->physics->air.compressor.start == start_t::automatic, p->physics->air.compressor.running, i);
+				bCompressors.emplace_back(p->physics->air.compressor.IsAllowed() || p->physics->air.compressor.config.start == start_t::automatic, p->physics->air.compressor.IsRunning(), i);
 			}
-			bSlip[i] = p->physics->SlippingWheels;
+			bSlip[i] = p->physics->SlippingWheels();
 			if (in < 8 && p->physics->inductionMotor.traction.maxPower > 1)
 			{
 				fEIMParams[1 + in][0] = static_cast<float>(p->physics->inductionMotor.state.maxForce);
@@ -482,12 +482,12 @@ void TTrain::updateUnitStates()
 				fEIMParams[1 + in][8] = static_cast<float>(p->physics->Itot); // p->physics->inductionMotor.state.lineCurrent;
 				fEIMParams[1 + in][9] = static_cast<float>(p->physics->EngineVoltage);
 				fEIMParams[0][6] += fEIMParams[1 + in][8];
-				bMains[in] = p->physics->lineBreaker.closed;
-				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.batteryVoltage);
+				bMains[in] = p->physics->lineBreaker.IsClosed();
+				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.BatteryVoltage());
 				bFuse[in] = p->physics->FuseFlag;
-				bBatt[in] = p->physics->lowVoltage.batteryOn;
-				bConv[in] = p->physics->converter.running;
-				bHeat[in] = p->physics->trainHeating.on;
+				bBatt[in] = p->physics->lowVoltage.IsBatteryOn();
+				bConv[in] = p->physics->converter.IsRunning();
+				bHeat[in] = p->physics->trainHeating.IsOn();
 				// bComp[in][2] = (p->physics->CompressorAllow || (p->physics->CompressorStart == start_t::automatic));
 				// bComp[in][3] = (p->physics->CompressorFlag);
 				in++;
@@ -496,21 +496,21 @@ void TTrain::updateUnitStates()
 			if (in < 8 && (p->physics->EngineType == TEngineType::DieselEngine || p->physics->EngineType == TEngineType::DieselElectric))
 			{
 				fDieselParams[1 + in][0] = static_cast<float>(p->physics->enrot * 60);
-				fDieselParams[1 + in][1] = static_cast<float>(p->physics->nrot);
-				fDieselParams[1 + in][2] = static_cast<float>(p->physics->RList[p->physics->MainCtrlPos].R);
+				fDieselParams[1 + in][1] = static_cast<float>(p->physics->nrot());
+				fDieselParams[1 + in][2] = static_cast<float>(p->physics->RList[p->physics->MainCtrlPos()].R);
 				fDieselParams[1 + in][3] = static_cast<float>(p->physics->diesel.fill);
-				fDieselParams[1 + in][4] = static_cast<float>(p->physics->RList[p->physics->MainCtrlPos].Mn);
+				fDieselParams[1 + in][4] = static_cast<float>(p->physics->RList[p->physics->MainCtrlPos()].Mn);
 				fDieselParams[1 + in][5] = static_cast<float>(p->physics->diesel.clutchPressure);
 				fDieselParams[1 + in][6] = p->physics->diesel.heat.Twy;
 				fDieselParams[1 + in][7] = p->physics->OilPump.pressure;
 				fDieselParams[1 + in][8] = p->physics->diesel.heat.Ts;
 				fDieselParams[1 + in][9] = static_cast<float>(p->physics->retarder.fill);
-				bMains[in] = p->physics->lineBreaker.closed;
-				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.batteryVoltage);
+				bMains[in] = p->physics->lineBreaker.IsClosed();
+				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.BatteryVoltage());
 				bFuse[in] = p->physics->FuseFlag;
-				bBatt[in] = p->physics->lowVoltage.batteryOn;
-				bConv[in] = p->physics->converter.running;
-				bHeat[in] = p->physics->trainHeating.on;
+				bBatt[in] = p->physics->lowVoltage.IsBatteryOn();
+				bConv[in] = p->physics->converter.IsRunning();
+				bHeat[in] = p->physics->trainHeating.IsOn();
 				in++;
 				iPowerNo = in;
 			}
@@ -553,7 +553,7 @@ void TTrain::completeUnitStates(int const in)
 	//        else
 	//            fEIMParams[0][3] =
 	//                controlled->inductionMotor.state.forceDemand - occupied->LocalBrakeRatio(); // procent zadany
-	fEIMParams[0][3] = static_cast<float>(occupied->eimic_real);
+	fEIMParams[0][3] = static_cast<float>(occupied->EimicReal());
 	fEIMParams[0][4] = std::max(fEIMParams[0][3], 0.f);
 	fEIMParams[0][5] = -std::min(fEIMParams[0][3], 0.f);
 	fEIMParams[0][1] = static_cast<float>(fEIMParams[0][4] * controlled->inductionMotor.state.fullForce);
@@ -581,9 +581,9 @@ void TTrain::updateFeedbackGauges() const
 	{
 		// wykonywać tylko gdy wyprowadzone na pulpit
 		// Ra: sterowanie miernikiem: zbiornik główny
-		Console::ValueSet(0, occupied->air.mainReservoirPressure);
+		Console::ValueSet(0, occupied->air.MainReservoirPressure());
 		// Ra: sterowanie miernikiem: przewód główny
-		Console::ValueSet(1, occupied->brakePipe.pressure);
+		Console::ValueSet(1, occupied->brakePipe.Pressure());
 		// Ra: sterowanie miernikiem: cylinder hamulcowy
 		Console::ValueSet(2, occupied->brakes.cylinderPressure);
 		// woltomierz wysokiego napięcia
@@ -591,7 +591,7 @@ void TTrain::updateFeedbackGauges() const
 		// Ra: sterowanie miernikiem: drugi amperomierz
 		Console::ValueSet(4, fHCurrent[2]);
 		// pierwszy amperomierz; dla EZT prąd całkowity
-		Console::ValueSet(5, fHCurrent[controlled->TrainType == train_type::emu ? 0 : 1]);
+		Console::ValueSet(5, fHCurrent[controlled->TrainType() == train_type::emu ? 0 : 1]);
 		// Ra: prędkość na pin 43 - wyjście analogowe (to nie jest PWM); skakanie zapewnia mechanika napędu
 		Console::ValueSet(6, fTachoVelocity);
 	}
@@ -604,23 +604,23 @@ void TTrain::updateConverterOverload(double const Deltatime)
 	//------------------
 	// hunter-261211: nadmiarowy przetwornicy i ogrzewania
 	// Ra 15-01: to musi stąd wylecieć - zależności nie mogą być w kabinie
-	if (controlled->converter.running == true)
+	if (controlled->converter.IsRunning() == true)
 	{
 		fConverterTimer += static_cast<float>(Deltatime);
-		if (controlled->air.compressor.running == true && controlled->air.compressor.supply == physics::CompressorSupply::converterManual && (controlled->EngineType == TEngineType::ElectricSeriesMotor || controlled->TrainType == train_type::emu) &&
+		if (controlled->air.compressor.IsRunning() == true && controlled->air.compressor.config.supply == physics::CompressorSupply::converterManual && (controlled->EngineType == TEngineType::ElectricSeriesMotor || controlled->TrainType() == train_type::emu) &&
 		    DynamicObject->Controller == Humandriver // hunter-110212: poprawka dla EZT
-		    && DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag)
+		    && DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag())
 		{ // hunter-091012: poprawka (zmiana warunku z CompressorPower /rozne od 0/ na /rowne 1/)
 			if (fConverterTimer < fConverterPrzekaznik)
 			{
-				controlled->converter.overloaded = true;
-				if (controlled->TrainType != train_type::emu)
-					controlled->MainSwitch(false, controlled->TrainType == train_type::emu ? range_t::unit : range_t::local);
+				controlled->converter.Overload();
+				if (controlled->TrainType() != train_type::emu)
+					controlled->MainSwitch(false, controlled->TrainType() == train_type::emu ? range_t::unit : range_t::local);
 			}
 			else if (fConverterTimer >= fConverterPrzekaznik)
 			{
 				// changed switch from always true to take into account state of the compressor switch
-				controlled->CompressorSwitch(controlled->air.compressor.allow);
+				controlled->CompressorSwitch(controlled->air.compressor.IsAllowed());
 			}
 		}
 	}
@@ -635,9 +635,9 @@ void TTrain::updateSecondUnitGauges()
 	// youBy - prad w drugim czlonie: galaz lub calosc
 	{
 		TDynamicObject const *tmp{nullptr};
-		if (DynamicObject->NextConnected() && controlled->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied == 1)
+		if (DynamicObject->NextConnected() && controlled->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied() == 1)
 			tmp = DynamicObject->NextConnected();
-		if (DynamicObject->PrevConnected() && controlled->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied == -1)
+		if (DynamicObject->PrevConnected() && controlled->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied() == -1)
 			tmp = DynamicObject->PrevConnected();
 		if (tmp && tmp->physics->Power > 0)
 		{
@@ -703,7 +703,7 @@ void TTrain::updateEngineGauges()
 		else
 		{
 			int x;
-			if (controlled->TrainType == train_type::et42 && controlled->Imax == controlled->ImaxHi)
+			if (controlled->TrainType() == train_type::et42 && controlled->Imax == controlled->ImaxHi())
 				x = 1;
 			else
 				x = 2;
@@ -725,7 +725,7 @@ void TTrain::updateEngineGauges()
 	{
 		// NOTE: since we don't have functional converter object, we're faking it here by simple check whether converter is on
 		// TODO: implement object-based circuits and power systems model so we can have this working more properly
-		ggLVoltage.UpdateValue(static_cast<float>(std::max(occupied->lowVoltage.power110vAvailable ? occupied->lowVoltage.nominalBatteryVoltage : 0.0, occupied->lowVoltage.power24vAvailable ? occupied->lowVoltage.batteryVoltage : 0.0)));
+		ggLVoltage.UpdateValue(static_cast<float>(std::max(occupied->lowVoltage.Is110vAvailable() ? occupied->lowVoltage.config.nominalBatteryVoltage : 0.0, occupied->lowVoltage.Is24vAvailable() ? occupied->lowVoltage.BatteryVoltage() : 0.0)));
 		ggLVoltage.Update();
 	}
 
@@ -742,7 +742,7 @@ void TTrain::updateEngineGauges()
 		fEngine[3] = static_cast<float>(controlled->ShowEngineRotation(3));
 		if (ggMainGearStatus.SubModel)
 		{
-			if (controlled->lineBreaker.closed)
+			if (controlled->lineBreaker.IsClosed())
 				ggMainGearStatus.UpdateValue(static_cast<float>(1.1 - std::abs(controlled->diesel.automaticGearShift)));
 			else
 				ggMainGearStatus.UpdateValue(0.0);
@@ -750,7 +750,7 @@ void TTrain::updateEngineGauges()
 		}
 		if (ggIgnitionKey.SubModel && ggIgnitionKey.GetDesiredValue() == 0.0)
 		{
-			ggIgnitionKey.UpdateValue(controlled->lineBreaker.closed || controlled->diesel.startupRequested || fMainRelayTimer > 0.f ||
+			ggIgnitionKey.UpdateValue(controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested || fMainRelayTimer > 0.f ||
 			                          (ggMainButton.SubModel != nullptr && ggMainButton.GetDesiredValue() > 0.95) ||
 			                          (ggMainOnButton.SubModel != nullptr && ggMainOnButton.GetDesiredValue() > 0.95));
 		}
@@ -761,10 +761,10 @@ void TTrain::updateEngineGauges()
 // sets the lamps of the wheel slip, the compressors, the dynamic brake permit and the active cab
 void TTrain::updateBasicLamps()
 {
-	if (controlled->SlippingWheels)
+	if (controlled->SlippingWheels())
 	{
 		// Ra 2014-12: lokomotywy 181/182 dostają SlippingWheels po zahamowaniu powyżej 2.85 bara i buczały
-		double veldiff = (DynamicObject->GetVelocity() - fTachoVelocity) / controlled->Vmax;
+		double veldiff = (DynamicObject->GetVelocity() - fTachoVelocity) / controlled->Vmax();
 		// 1% Vmax rezerwy, żeby 181/182 nie buczały po zahamowaniu, ale to proteza
 		if (veldiff < -0.01 && std::abs(controlled->Im) > 10.0)
 		{
@@ -777,13 +777,13 @@ void TTrain::updateBasicLamps()
 	}
 
 	// Lampka pracujacej sprezacki
-	if (controlled->air.compressor.running || occupied->air.compressor.running)
+	if (controlled->air.compressor.IsRunning() || occupied->air.compressor.IsRunning())
 		btCompressors.Turn(true);
 	else
 		btCompressors.Turn(false);
 
 	// Lampka zezwolenia na hamowanie ED
-	if (controlled->EpFuse)
+	if (controlled->EpFuse())
 		btEDenabled.Turn(true);
 	else
 		btEDenabled.Turn(false);
@@ -798,7 +798,7 @@ void TTrain::updateBasicLamps()
 		btCabActived.Turn(false);
 	}
 
-	if (controlled->lowVoltage.batteryOn && controlled->CabActive != 0)
+	if (controlled->lowVoltage.IsBatteryOn() && controlled->CabActive != 0)
 		btAKLVents.Turn(true);
 	else
 		btAKLVents.Turn(false);
@@ -826,50 +826,50 @@ void TTrain::updateCircuitLamps(double const Deltatime)
 	btLampkaSHP.Turn(occupied->SecuritySystem.is_cabsignal_blinking());
 	btLampkaCzuwakaSHP.Turn(btLampkaSHP.GetValue() || btLampkaCzuwaka.GetValue());
 
-	btLampkaWylSzybki.Turn(m_linebreakerstate == linebreaker::state::closing || controlled->lineBreaker.closed);
-	btLampkaWylSzybkiOff.Turn(m_linebreakerstate != linebreaker::state::closing && !controlled->lineBreaker.closed);
-	btLampkaMainBreakerReady.Turn(controlled->lineBreaker.initCountdown <= 0.0 && m_linebreakerstate != linebreaker::state::closing && !controlled->lineBreaker.closed);
-	btLampkaMainBreakerBlinkingIfReady.Turn(m_linebreakerstate == linebreaker::state::closing || controlled->lineBreaker.closed || controlled->lineBreaker.initCountdown < 0.0 && simulation::Time.data().wMilliseconds > 500);
+	btLampkaWylSzybki.Turn(m_linebreakerstate == linebreaker::state::closing || controlled->lineBreaker.IsClosed());
+	btLampkaWylSzybkiOff.Turn(m_linebreakerstate != linebreaker::state::closing && !controlled->lineBreaker.IsClosed());
+	btLampkaMainBreakerReady.Turn(controlled->lineBreaker.IsInitialised() && m_linebreakerstate != linebreaker::state::closing && !controlled->lineBreaker.IsClosed());
+	btLampkaMainBreakerBlinkingIfReady.Turn(m_linebreakerstate == linebreaker::state::closing || controlled->lineBreaker.IsClosed() || controlled->lineBreaker.RemainingInitTime() < 0.0 && simulation::Time.data().wMilliseconds > 500);
 
-	btLampkaPrzetw.Turn(occupied->lowVoltage.power110vAvailable);
-	btLampkaPrzetwOff.Turn(!occupied->lowVoltage.power110vAvailable);
-	btLampkaPrzetwAOff.Turn(!controlled->converter.running);
-	btLampkaNadmPrzetw.Turn(Dynamic()->Mechanik ? Dynamic()->Mechanik->IsAnyConverterOverloadRelayOpen : controlled->converter.overloaded);
+	btLampkaPrzetw.Turn(occupied->lowVoltage.Is110vAvailable());
+	btLampkaPrzetwOff.Turn(!occupied->lowVoltage.Is110vAvailable());
+	btLampkaPrzetwAOff.Turn(!controlled->converter.IsRunning());
+	btLampkaNadmPrzetw.Turn(Dynamic()->Mechanik ? Dynamic()->Mechanik->ConsistConverterOverloaded() : controlled->converter.IsOverloaded());
 
-	btLampkaOpory.Turn(controlled->lineContactors.closed && controlled->ResistorsFlagCheck());
+	btLampkaOpory.Turn(controlled->lineContactors.IsClosed() && controlled->ResistorsFlagCheck());
 	btLampkaBezoporowa.Turn(controlled->ResistorsFlagCheck() || controlled->MainCtrlActualPos == 0); // do EU04
 	btLampkaStyczn.Turn(controlled->LineContactorsLampLit()); // mozna prowadzic rozruch
-	btLampkaPrzekRozn.Turn(!controlled->protection.ground && controlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
+	btLampkaPrzekRozn.Turn(!controlled->protection.GroundHolds() && controlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
 	btLampkaNadmSil.Turn(controlled->FuseFlagCheck() && controlled->MainCircuitLampsEnabled()); // relay is off and needs a reset
-	btLampkaUkrotnienie.Turn(controlled->Couplers[controlled->CabOccupied == 1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control));
+	btLampkaUkrotnienie.Turn(controlled->Couplers[controlled->CabOccupied() == 1 ? VehicleEnd::rear : VehicleEnd::front].CouplingFlag.HasAll(Coupling::control));
 	btLampkaHamPosp.Turn(TestFlag(occupied->brakes.distributor->GetBrakeStatus(), 1)); // lampka drugiego stopnia hamowania
 	// TODO: youBy wyciągnąć flagę wysokiego stopnia
 	btLampkaNadmWent.Turn(controlled->RventRot < 5.0 && controlled->ResistorsFlagCheck()); // hunter-121211: lampka zanikowo-pradowego wentylatorow
-	btLampkaWysRozr.Turn(controlled->Imax >= controlled->ImaxHi);
+	btLampkaWysRozr.Turn(controlled->Imax >= controlled->ImaxHi());
 
 	btLampkaNapNastHam.Turn(controlled->DirActive != 0); // napiecie na nastawniku hamulcowym
-	btLampkaSprezarka.Turn(controlled->air.compressor.running); // mutopsitka dziala
-	btLampkaSprezarkaOff.Turn(!controlled->air.compressor.running);
+	btLampkaSprezarka.Turn(controlled->air.compressor.IsRunning()); // mutopsitka dziala
+	btLampkaSprezarkaOff.Turn(!controlled->air.compressor.IsRunning());
 	btLampkaFuelPumpOff.Turn(!controlled->FuelPump.is_active);
 	btLampkaOilPump.Turn(controlled->OilPump.is_active); // pre-lubrication pump, goes off once the engine is started
 
 	// boczniki
 	// Ra: w SU45 boczniki wchodzą na ScndCtrlPos, a nie na ScndCtrlActualPos
 	// - pokićkał ktoś?
-	int scp = controlled->RList[controlled->MainCtrlPos].ScndAct;
+	int scp = controlled->RList[controlled->MainCtrlPos()].ScndAct;
 	scp = scp == 255 ? 0 : scp; // Ra: whatta hella is this?
-	btLampkaBoczniki.Turn(!controlled->DelayCtrlFlag && controlled->ScndCtrlActualPos > 0 || scp > 0);
-	btLampkaBocznik1.Turn(!controlled->DelayCtrlFlag && controlled->ScndCtrlPos > 0 || controlled->ScndCtrlActualPos > 0 || scp > 0);
-	btLampkaBocznik2.Turn(!controlled->DelayCtrlFlag && controlled->ScndCtrlPos > 1 || controlled->ScndCtrlActualPos > 1 || scp > 1);
-	btLampkaBocznik3.Turn(!controlled->DelayCtrlFlag && controlled->ScndCtrlPos > 2 || controlled->ScndCtrlActualPos > 2 || scp > 2);
-	btLampkaBocznik4.Turn(!controlled->DelayCtrlFlag && controlled->ScndCtrlPos > 3 || controlled->ScndCtrlActualPos > 3 || scp > 3);
+	btLampkaBoczniki.Turn(!controlled->DelayCtrlFlag() && controlled->ScndCtrlActualPos > 0 || scp > 0);
+	btLampkaBocznik1.Turn(!controlled->DelayCtrlFlag() && controlled->ScndCtrlPos() > 0 || controlled->ScndCtrlActualPos > 0 || scp > 0);
+	btLampkaBocznik2.Turn(!controlled->DelayCtrlFlag() && controlled->ScndCtrlPos() > 1 || controlled->ScndCtrlActualPos > 1 || scp > 1);
+	btLampkaBocznik3.Turn(!controlled->DelayCtrlFlag() && controlled->ScndCtrlPos() > 2 || controlled->ScndCtrlActualPos > 2 || scp > 2);
+	btLampkaBocznik4.Turn(!controlled->DelayCtrlFlag() && controlled->ScndCtrlPos() > 3 || controlled->ScndCtrlActualPos > 3 || scp > 3);
 
 	// biegi dla motoraka
 	btLampkaGear1.Turn(controlled->ScndCtrlActualPos == 1 && controlled->diesel.clutchState > 0); // bieg 1
 	btLampkaGear2.Turn(controlled->ScndCtrlActualPos == 2 && controlled->diesel.clutchState > 0); // bieg 2
 	btLampkaHydroLockup.Turn(controlled->torqueConverter.lockedUp); // zblokowanie skrzyni z silnikiem
 
-	if (controlled->Signalling == true)
+	if (controlled->Signalling() == true)
 	{
 		if (occupied->brakes.cylinderPressure >= 1.45f)
 		{
@@ -889,12 +889,12 @@ void TTrain::updateCircuitLamps(double const Deltatime)
 // sets the lamps of the braking, the radio, the doors, the direction, the lights and the overheating, with the low voltage on
 void TTrain::updateTrainLamps()
 {
-	switch (controlled->TrainType)
+	switch (controlled->TrainType())
 	{
 	// zależnie od typu lokomotywy
 	case train_type::emu:
 	{
-		btLampkaHamienie.Turn(controlled->brakes.cylinderPressure >= 0.2 && controlled->Signalling);
+		btLampkaHamienie.Turn(controlled->brakes.cylinderPressure >= 0.2 && controlled->Signalling());
 		break;
 	}
 	case train_type::et41:
@@ -917,30 +917,30 @@ void TTrain::updateTrainLamps()
 	// KURS90
 	btLampkaMaxSila.Turn(abs(controlled->Im) >= 350);
 	btLampkaPrzekrMaxSila.Turn(abs(controlled->Im) >= 450);
-	btLampkaRadio.Turn(occupied->Radio && occupied->RadioFuse);
+	btLampkaRadio.Turn(occupied->Radio() && occupied->RadioFuse());
 	btLampkaRadioMessage.Turn(radio_message_played);
-	btLampkaRadioStop.Turn(occupied->Radio && occupied->RadioFuse && occupied->RadioStopFlag);
-	btLampkaHamulecReczny.Turn(occupied->brakes.handBrakePosition > 0);
+	btLampkaRadioStop.Turn(occupied->Radio() && occupied->RadioFuse() && occupied->RadioStopFlag());
+	btLampkaHamulecReczny.Turn(occupied->brakes.HandBrakePosition() > 0);
 	// NBMX wrzesien 2003 - drzwi oraz sygnał odjazdu
 	if (DynamicObject->Mechanik != nullptr)
 	{
-		btLampkaDoorLeft.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]);
-		btLampkaDoorRight.Turn(DynamicObject->Mechanik->IsAnyDoorOpen[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]);
+		btLampkaDoorLeft.Turn(DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]);
+		btLampkaDoorRight.Turn(DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]);
 	}
 	if (DynamicObject->Mechanik != nullptr)
 	{
 		// with DoorClosureSignal in the definition of the cab's vehicle, the door closure signalling (SOD) of the whole
 		// consist: lit with all doors closed and locked, blinking with them closed but released, dark with a door open.
 		// without it, the lock of the vehicle's own doors, as before
-		btLampkaBlokadaDrzwi.Turn(occupied->door_closure_lamp_lit(DynamicObject->Mechanik->DoorClosure, simulation::Time.data().wSecond % 2 < 1));
+		btLampkaBlokadaDrzwi.Turn(occupied->door_closure_lamp_lit(DynamicObject->Mechanik->ConsistDoorClosure(), simulation::Time.data().wSecond % 2 < 1));
 	}
 	else
 	{
 		btLampkaBlokadaDrzwi.Turn(occupied->Doors.is_locked);
 	}
 	btLampkaDoorLockOff.Turn(false == occupied->Doors.lock_enabled);
-	btLampkaDepartureSignal.Turn(controlled->DepartureSignal);
-	btLampkaNapNastHam.Turn(controlled->DirActive != 0 && occupied->EpFuse); // napiecie na nastawniku hamulcowym
+	btLampkaDepartureSignal.Turn(controlled->DepartureSignal());
+	btLampkaNapNastHam.Turn(controlled->DirActive != 0 && occupied->EpFuse()); // napiecie na nastawniku hamulcowym
 
 	// Wylaczanie lampek kierunku gdy jedziemy
 	// Feature uruchamiany z fiz z sekcji Ctrl. wpisem HideDirStatusWhenMoving=Yes (domyslnie No)
@@ -966,16 +966,16 @@ void TTrain::updateTrainLamps()
 	btLampkaSpringBrakeInactive.Turn(!occupied->brakes.spring.isActive);
 	// light indicators
 	// NOTE: sides are hardcoded to deal with setups where single cab is equipped with all indicators
-	btLampkaUpperLight.Turn((occupied->iLights[VehicleEnd::front] & light::headlight_upper) != 0);
-	btLampkaLeftLight.Turn((occupied->iLights[VehicleEnd::front] & light::headlight_left) != 0);
-	btLampkaRightLight.Turn((occupied->iLights[VehicleEnd::front] & light::headlight_right) != 0);
-	btLampkaLeftEndLight.Turn((occupied->iLights[VehicleEnd::front] & light::redmarker_left) != 0);
-	btLampkaRightEndLight.Turn((occupied->iLights[VehicleEnd::front] & light::redmarker_right) != 0);
-	btLampkaRearUpperLight.Turn((occupied->iLights[VehicleEnd::rear] & light::headlight_upper) != 0);
-	btLampkaRearLeftLight.Turn((occupied->iLights[VehicleEnd::rear] & light::headlight_left) != 0);
-	btLampkaRearRightLight.Turn((occupied->iLights[VehicleEnd::rear] & light::headlight_right) != 0);
-	btLampkaRearLeftEndLight.Turn((occupied->iLights[VehicleEnd::rear] & light::redmarker_left) != 0);
-	btLampkaRearRightEndLight.Turn((occupied->iLights[VehicleEnd::rear] & light::redmarker_right) != 0);
+	btLampkaUpperLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::headlight_upper) != 0);
+	btLampkaLeftLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::headlight_left) != 0);
+	btLampkaRightLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::headlight_right) != 0);
+	btLampkaLeftEndLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::redmarker_left) != 0);
+	btLampkaRightEndLight.Turn((occupied->LitLights()[VehicleEnd::front] & light::redmarker_right) != 0);
+	btLampkaRearUpperLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::headlight_upper) != 0);
+	btLampkaRearLeftLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::headlight_left) != 0);
+	btLampkaRearRightLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::headlight_right) != 0);
+	btLampkaRearLeftEndLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::redmarker_left) != 0);
+	btLampkaRearRightEndLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::redmarker_right) != 0);
 	// others
 	btLampkaMalfunction.Turn(controlled->diesel.heat.PA);
 	// overheat indicator lamps
@@ -1091,9 +1091,9 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 	{ // yB - wskazniki drugiego czlonu
 		TDynamicObject const *tmp{nullptr}; //=controlled->secondUnit; //Ra 2014-07: trzeba to jeszcze wyjąć z kabiny...
 		// Ra 2014-07: no nie ma potrzeby szukać tego w każdej klatce
-		if (controlled->Couplers[1].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied > 0)
+		if (controlled->Couplers[1].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied() > 0)
 			tmp = DynamicObject->NextConnected();
-		if (controlled->Couplers[0].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied < 0)
+		if (controlled->Couplers[0].CouplingFlag.HasAll(Coupling::control) && occupied->CabOccupied() < 0)
 			tmp = DynamicObject->PrevConnected();
 
 		if (tmp)
@@ -1103,8 +1103,8 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 
 				auto const *physics{tmp->physics};
 
-				btLampkaWylSzybkiB.Turn(physics->lineBreaker.closed);
-				btLampkaWylSzybkiBOff.Turn(false == physics->lineBreaker.closed
+				btLampkaWylSzybkiB.Turn(physics->lineBreaker.IsClosed());
+				btLampkaWylSzybkiBOff.Turn(false == physics->lineBreaker.IsClosed()
 				                           /*&& ( physics->MainsInitTimeCountdown <= 0.0 )*/
 				                           /*&& ( fHVoltage != 0.0 )*/);
 
@@ -1113,10 +1113,10 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 
 				btLampkaStycznB.Turn(physics->LineContactorsLampLit()); // mozna prowadzic rozruch
 				// hunter-271211: sygnalizacja poslizgu w pierwszym pojezdzie, gdy wystapi w drugim
-				if (physics->SlippingWheels)
+				if (physics->SlippingWheels())
 				{
 					// Ra 2014-12: lokomotywy 181/182 dostają SlippingWheels po zahamowaniu powyżej 2.85 bara i buczały
-					auto const veldiff{(DynamicObject->GetVelocity() - fTachoVelocity) / controlled->Vmax};
+					auto const veldiff{(DynamicObject->GetVelocity() - fTachoVelocity) / controlled->Vmax()};
 					if (veldiff < -0.01)
 					{
 						// 1% Vmax rezerwy, żeby 181/182 nie buczały po zahamowaniu, ale to proteza
@@ -1125,9 +1125,9 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 					}
 				}
 
-				btLampkaSprezarkaB.Turn(physics->air.compressor.running); // mutopsitka dziala
-				btLampkaSprezarkaBOff.Turn(false == physics->air.compressor.running);
-				if (controlled->Signalling == true)
+				btLampkaSprezarkaB.Turn(physics->air.compressor.IsRunning()); // mutopsitka dziala
+				btLampkaSprezarkaBOff.Turn(false == physics->air.compressor.IsRunning());
+				if (controlled->Signalling() == true)
 				{
 					if (physics->brakes.cylinderPressure >= 1.45f)
 					{
@@ -1142,13 +1142,13 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 				{
 					btLampkaHamowanie2zes.Turn(false);
 				}
-				btLampkaNadmPrzetwB.Turn(physics->converter.overloaded); // nadmiarowy przetwornicy?
-				btLampkaPrzetwB.Turn(physics->converter.running); // zalaczenie przetwornicy
-				btLampkaPrzetwBOff.Turn(false == physics->converter.running);
-				btLampkaHVoltageB.Turn(physics->protection.noVoltage && physics->protection.overvoltage);
+				btLampkaNadmPrzetwB.Turn(physics->converter.IsOverloaded()); // nadmiarowy przetwornicy?
+				btLampkaPrzetwB.Turn(physics->converter.IsRunning()); // zalaczenie przetwornicy
+				btLampkaPrzetwBOff.Turn(false == physics->converter.IsRunning());
+				btLampkaHVoltageB.Turn(physics->protection.UndervoltageHolds() && physics->protection.OvervoltageHolds());
 				btLampkaMalfunctionB.Turn(physics->diesel.heat.PA);
 				// motor fuse indicator turns on if the fuse was blown in any unit under control
-				if (physics->lineBreaker.closed)
+				if (physics->lineBreaker.IsClosed())
 				{
 					btLampkaNadmSil.Turn(btLampkaNadmSil.GetValue() || physics->FuseFlagCheck());
 				}
@@ -1182,7 +1182,7 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 		// joint master controller moves forward to adjust power and backward to adjust brakes
 		auto const brakerangemultiplier{/* NOTE: scaling disabled as it was conflicting with associating sounds with control positions
 		                                ( controlled->CoupledCtrl ?
-		                                    controlled->MainCtrlPosNo + controlled->ScndCtrlPosNo :
+		                                    controlled->MainCtrlPosNo + controlled->ScndCtrlPosNo() :
 		                                    controlled->MainCtrlPosNo )
 		                                / static_cast<double>(LocalBrakePosNo)
 		                                */
@@ -1191,11 +1191,11 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 		// represents the dedicated dynamic-brake lever (DBPN steps), not the pneumatic local brake
 		auto const negativePart{controlled->brakes.electrodynamic.splitFromPneumatic ?
 		                            (controlled->brakes.electrodynamic.controllerPosition > 0.0 ? controlled->brakes.electrodynamic.controllerPosition * controlled->brakes.electrodynamic.controllerPositions * -1 * brakerangemultiplier : 0.0) :
-		                            occupied->brakes.independentPosition > 0.0 ? occupied->brakes.independentPosition * LocalBrakePosNo * -1 * brakerangemultiplier :
+		                            occupied->brakes.IndependentPosition() > 0.0 ? occupied->brakes.IndependentPosition() * LocalBrakePosNo * -1 * brakerangemultiplier :
 		                                                           0.0};
 		ggJointCtrl.UpdateValue(negativePart < 0.0        ? static_cast<float>(negativePart) :
-		                        controlled->CoupledCtrl ? static_cast<float>(double(controlled->MainCtrlPos + controlled->ScndCtrlPos)) :
-		                                                    static_cast<float>(double(controlled->MainCtrlPos)),
+		                        controlled->CoupledCtrl ? static_cast<float>(double(controlled->MainCtrlPos() + controlled->ScndCtrlPos())) :
+		                                                    static_cast<float>(double(controlled->MainCtrlPos())),
 		                        dsbNastawnikJazdy);
 		ggJointCtrl.Update();
 	}
@@ -1203,22 +1203,22 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 	{
 
 #ifdef _WIN32
-		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag // nie blokujemy AI
+		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() // nie blokujemy AI
 		    && Global.iFeedbackMode == 4 && Global.fCalibrateIn[2][1] != 0.0)
 		{
 
 			set_master_controller(Console::AnalogCalibrateGet(2) * occupied->MainCtrlPosNo);
-			occupied->eimic_analog = Console::AnalogCalibrateGet(2);
+			occupied->SetEimicAnalog(Console::AnalogCalibrateGet(2));
 		}
 #endif
 
 		if (controlled->CoupledCtrl)
 		{
-			ggMainCtrl.UpdateValue(static_cast<float>(double(controlled->MainCtrlPos + controlled->ScndCtrlPos)), dsbNastawnikJazdy);
+			ggMainCtrl.UpdateValue(static_cast<float>(double(controlled->MainCtrlPos() + controlled->ScndCtrlPos())), dsbNastawnikJazdy);
 		}
 		else
 		{
-			ggMainCtrl.UpdateValue(static_cast<float>(double(controlled->MainCtrlPos)), dsbNastawnikJazdy);
+			ggMainCtrl.UpdateValue(static_cast<float>(double(controlled->MainCtrlPos())), dsbNastawnikJazdy);
 		}
 		ggMainCtrl.Update();
 	}
@@ -1232,7 +1232,7 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 		// Ra: od byte odejmowane boolean i konwertowane potem na double?
 		if (false == ggScndCtrl.is_push())
 		{
-			ggScndCtrl.UpdateValue(static_cast<float>(double(controlled->ScndCtrlPos - (controlled->TrainType == train_type::et42 && controlled->brakes.electrodynamic.on))), dsbNastawnikBocz);
+			ggScndCtrl.UpdateValue(static_cast<float>(double(controlled->ScndCtrlPos() - (controlled->TrainType() == train_type::et42 && controlled->brakes.electrodynamic.on))), dsbNastawnikBocz);
 		}
 		ggScndCtrl.Update();
 	}
@@ -1254,13 +1254,13 @@ void TTrain::updateMasterControllers(bool const lowvoltagepower)
 	}
 	if (ggDirKey.SubModel != nullptr)
 	{
-		if (controlled->TrainType != train_type::emu)
+		if (controlled->TrainType() != train_type::emu)
 		{
 			ggDirKey.UpdateValue(static_cast<float>(double(controlled->DirActive)), dsbReverserKey);
 		}
 		else
 		{
-			ggDirKey.UpdateValue(static_cast<float>(double(controlled->DirActive) + double(controlled->Imin == controlled->IminHi)), dsbReverserKey);
+			ggDirKey.UpdateValue(static_cast<float>(double(controlled->DirActive) + double(controlled->Imin() == controlled->IminHi)), dsbReverserKey);
 		}
 		ggDirKey.Update();
 	}
@@ -1272,23 +1272,23 @@ void TTrain::updateBrakeControllers()
 	if (ggBrakeCtrl.SubModel != nullptr)
 	{
 #ifdef _WIN32
-		if (DynamicObject->Mechanik ? (DynamicObject->Mechanik->AIControllFlag ? false : Global.iFeedbackMode == 4 /*|| (Global.bMWDmasterEnable && Global.bMWDBreakEnable)*/) :
+		if (DynamicObject->Mechanik ? (DynamicObject->Mechanik->AIControllFlag() ? false : Global.iFeedbackMode == 4 /*|| (Global.bMWDmasterEnable && Global.bMWDBreakEnable)*/) :
 		                              false && Global.fCalibrateIn[0][1] != 0.0) // nie blokujemy AI
 		{ // Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
 			// Firleju: dlatego kasujemy i zastepujemy funkcją w Console
-			if (occupied->brakes.driverValveType == TBrakeHandle::FV4a)
+			if (occupied->brakes.config.driverValveType == TBrakeHandle::FV4a)
 			{
 				double b = Console::AnalogCalibrateGet(0);
 				b = b * 8.0 - 2.0;
-				b = safe_clamp(b, -2.0, (double)occupied->brakes.handlePositions); // przycięcie zmiennej do granic
+				b = safe_clamp(b, -2.0, (double)occupied->brakes.config.handlePositions); // przycięcie zmiennej do granic
 				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
 				occupied->BrakeLevelSet(b);
 			}
-			else if (occupied->brakes.driverValveType == TBrakeHandle::FVel6) // może można usunąć ograniczenie do FV4a i FVel6?
+			else if (occupied->brakes.config.driverValveType == TBrakeHandle::FVel6) // może można usunąć ograniczenie do FV4a i FVel6?
 			{
 				double b = Console::AnalogCalibrateGet(0);
 				b = b * 7.0 - 1.0;
-				b = safe_clamp(b, -1.0, (double)occupied->brakes.handlePositions); // przycięcie zmiennej do granic
+				b = safe_clamp(b, -1.0, (double)occupied->brakes.config.handlePositions); // przycięcie zmiennej do granic
 				ggBrakeCtrl.UpdateValue(b); // przesów bez zaokrąglenia
 				occupied->BrakeLevelSet(b);
 			}
@@ -1306,7 +1306,7 @@ void TTrain::updateBrakeControllers()
 		{
 			// else //standardowa prodedura z kranem powiązanym z klawiaturą
 			// ggBrakeCtrl.UpdateValue(double(occupied->BrakeCtrlPos));
-			ggBrakeCtrl.UpdateValue(static_cast<float>(occupied->brakes.handlePositionSmooth));
+			ggBrakeCtrl.UpdateValue(static_cast<float>(occupied->brakes.HandlePositionSmooth()));
 			ggBrakeCtrl.Update();
 		}
 	}
@@ -1314,20 +1314,20 @@ void TTrain::updateBrakeControllers()
 	if (ggLocalBrake.SubModel != nullptr)
 	{
 #ifdef _WIN32
-		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag // nie blokujemy AI
-		    && occupied->brakes.independentValveType == TBrakeHandle::FD1 && Global.iFeedbackMode == 4 && Global.fCalibrateIn[0][1] != 0.0)
+		if (DynamicObject->Mechanik != nullptr && false == DynamicObject->Mechanik->AIControllFlag() // nie blokujemy AI
+		    && occupied->brakes.config.independentValveType == TBrakeHandle::FD1 && Global.iFeedbackMode == 4 && Global.fCalibrateIn[0][1] != 0.0)
 		{
 			// Ra: nie najlepsze miejsce, ale na początek gdzieś to dać trzeba
 			// Firleju: dlatego kasujemy i zastepujemy funkcją w Console
 			auto const b = std::clamp(Console::AnalogCalibrateGet(1), 0.f, 1.f);
-			occupied->brakes.independentPosition = b;
+			occupied->brakes.SetIndependentPosition(b);
 			ggLocalBrake.UpdateValue(b * LocalBrakePosNo);
 		}
 		else
 #endif
 		{
 			// standardowa prodedura z kranem powiązanym z klawiaturą
-			ggLocalBrake.UpdateValue(static_cast<float>(occupied->brakes.independentPosition * LocalBrakePosNo));
+			ggLocalBrake.UpdateValue(static_cast<float>(occupied->brakes.IndependentPosition() * LocalBrakePosNo));
 		}
 		ggLocalBrake.Update();
 	}
@@ -1345,9 +1345,9 @@ void TTrain::updateCabSwitches(bool const lowvoltagepower)
 	ggBrakeProfileR.Update();
 	ggBrakeOperationModeCtrl.Update();
 	ggWiperSw.Update();
-	ggMaxCurrentCtrl.UpdateValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold ? 1.f : 0.f);
+	ggMaxCurrentCtrl.UpdateValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
 	ggMaxCurrentCtrl.Update();
-	ggAutoRelayButton.UpdateValue(occupied->AutoRelayFlag ? 1.f : 0.f);
+	ggAutoRelayButton.UpdateValue(occupied->AutoRelayFlag() ? 1.f : 0.f);
 	ggAutoRelayButton.Update();
 	// NBMX wrzesien 2003 - drzwi
 	ggDoorLeftPermitButton.Update(lowvoltagepower);
@@ -1374,7 +1374,7 @@ void TTrain::updateHeatingAndInstrumentLights()
 {
 	//---------
 	// hunter-080812: poprawka na ogrzewanie w elektrykach - usuniete uzaleznienie od przetwornicy
-	if (controlled->trainHeating.on == true && controlled->converter.overloaded == false)
+	if (controlled->trainHeating.IsOn() == true && controlled->converter.IsOverloaded() == false)
 		btLampkaOgrzewanieSkladu.Turn(true);
 	else
 		btLampkaOgrzewanieSkladu.Turn(false);
@@ -1382,14 +1382,14 @@ void TTrain::updateHeatingAndInstrumentLights()
 	//----------
 
 	// lights
-	auto const lightpower{(InstrumentLightType == 0 ? occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable :
-	                       InstrumentLightType == 1 ? controlled->lineBreaker.closed :
-	                       InstrumentLightType == 2 ? occupied->lowVoltage.power110vAvailable :
-	                       InstrumentLightType == 3 ? occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable :
-	                       InstrumentLightType == 4 ? occupied->lowVoltage.power24vAvailable || occupied->lowVoltage.power110vAvailable :
+	auto const lightpower{(InstrumentLightType == 0 ? occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable() :
+	                       InstrumentLightType == 1 ? controlled->lineBreaker.IsClosed() :
+	                       InstrumentLightType == 2 ? occupied->lowVoltage.Is110vAvailable() :
+	                       InstrumentLightType == 3 ? occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable() :
+	                       InstrumentLightType == 4 ? occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable() :
 	                                                  false)};
 	InstrumentLightActive = InstrumentLightType == 3 ? true : // TODO: link the light state with the state of the master key
-	                            InstrumentLightType == 4 ? occupied->iLights[VehicleEnd::front] != 0 || occupied->iLights[VehicleEnd::rear] != 0 :
+	                            InstrumentLightType == 4 ? occupied->LitLights()[VehicleEnd::front] != 0 || occupied->LitLights()[VehicleEnd::rear] != 0 :
 	                                                       InstrumentLightActive;
 	btInstrumentLight.Turn(InstrumentLightActive && lightpower);
 	btDashboardLight.Turn(DashboardLightActive && lightpower);
@@ -1478,14 +1478,14 @@ void TTrain::updateAuxiliaryButtons(bool const lowvoltagepower)
 	//------------
 	// the converter switches follow the vehicle when something else flips them (the AI driver, the other cab,
 	// the pressure switch of an EMU), not only when the cab is entered (set_cab_controls())
-	if (ggConverterButton.SubModel != nullptr && occupied->converter.switchType != "impulse" && occupied->converter.start == start_t::manual)
+	if (ggConverterButton.SubModel != nullptr && occupied->converter.config.switchType != "impulse" && occupied->converter.config.start == start_t::manual)
 	{
-		ggConverterButton.UpdateValue(occupied->converter.allow ? 1.f : 0.f, dsbSwitch);
+		ggConverterButton.UpdateValue(occupied->converter.IsAllowed() ? 1.f : 0.f, dsbSwitch);
 	}
 	ggConverterButton.Update();
 	if (ggConverterLocalButton.SubModel != nullptr)
 	{
-		ggConverterLocalButton.UpdateValue(occupied->converter.allowLocal ? 1.f : 0.f, dsbSwitch);
+		ggConverterLocalButton.UpdateValue(occupied->converter.LocalSwitchOn() ? 1.f : 0.f, dsbSwitch);
 	}
 	ggConverterLocalButton.Update();
 	ggConverterOffButton.Update();
@@ -1498,7 +1498,7 @@ void TTrain::updateAuxiliaryButtons(bool const lowvoltagepower)
 	ggWhistleButton.Update();
 	if (DynamicObject->Mechanik != nullptr)
 	{
-		ggHelperButton.UpdateValue(static_cast<float>(DynamicObject->Mechanik->HelperState));
+		ggHelperButton.UpdateValue(static_cast<float>(DynamicObject->Mechanik->Helper()));
 	}
 	ggHelperButton.Update();
 
@@ -1574,7 +1574,7 @@ void TTrain::updateCabLightLevels()
 		for (auto &cab : Cabine)
 		{
 
-			auto const cablightlevel = (cab.bLight == false ? 0.f : cab.bLightDim == true ? 0.4f : 1.f) * (occupied->lowVoltage.power110vAvailable ? 1.f : 0.5f);
+			auto const cablightlevel = (cab.bLight == false ? 0.f : cab.bLightDim == true ? 0.4f : 1.f) * (occupied->lowVoltage.Is110vAvailable() ? 1.f : 0.5f);
 
 			if (cab.LightLevel != cablightlevel)
 			{
@@ -1593,21 +1593,21 @@ void TTrain::updateCabLightLevels()
 
 void TTrain::UpdateDirectionRelays()
 {
-	if (occupied->DirActive < 0 && occupied->lowVoltage.power24vAvailable) // wstecz
+	if (occupied->DirActive < 0 && occupied->lowVoltage.Is24vAvailable()) // wstecz
 		Dynamic()->sDirectionRelayR.play();
-	if (occupied->DirActive == 0 && occupied->lowVoltage.power24vAvailable) // neutral
+	if (occupied->DirActive == 0 && occupied->lowVoltage.Is24vAvailable()) // neutral
 		Dynamic()->sDirectionRelayN.play();
-	if (occupied->DirActive > 0 && occupied->lowVoltage.power24vAvailable) // przod
+	if (occupied->DirActive > 0 && occupied->lowVoltage.Is24vAvailable()) // przod
 		Dynamic()->sDirectionRelayD.play();
 }
 
 void TTrain::SetupDirectionRelays()
 {
-	if (occupied->lowVoltage.power24vAvailable)
+	if (occupied->lowVoltage.Is24vAvailable())
 	{
-		if (occupied->DirActive < 0 && occupied->lowVoltage.power24vAvailable) // wstecz
+		if (occupied->DirActive < 0 && occupied->lowVoltage.Is24vAvailable()) // wstecz
 			Dynamic()->sDirectionRelayR.play();
-		if (occupied->DirActive > 0 && occupied->lowVoltage.power24vAvailable) // przod
+		if (occupied->DirActive > 0 && occupied->lowVoltage.Is24vAvailable()) // przod
 			Dynamic()->sDirectionRelayD.play();
 	}
 	else if (occupied->DirActive != 0) // neutral

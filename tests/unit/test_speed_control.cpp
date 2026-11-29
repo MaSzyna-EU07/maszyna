@@ -21,8 +21,8 @@ std::vector<test::channel> cruise() {
 	    {"SpeedCtrlStandby", [](auto const &M) { return M.SpeedCtrlUnit.Standby ? 1.0 : 0.0; }},
 	    {"SpeedCtrlValue", [](auto const &M) { return M.SpeedCtrlValue; }},
 	    {"eimic", [](auto const &M) { return M.eimic; }},
-	    {"eimicSpeedCtrl", [](auto const &M) { return M.eimicSpeedCtrl; }},
-	    {"eimic_real", [](auto const &M) { return M.eimic_real; }},
+	    {"eimicSpeedCtrl", [](auto const &M) { return M.eimicSpeedCtrl(); }},
+	    {"eimic_real", [](auto const &M) { return M.EimicReal(); }},
 	};
 }
 
@@ -33,13 +33,13 @@ constexpr int dg_hold{5};
 constexpr int dg_raise{6};
 
 void move_to(physics::Vehicle &Vehicle, int const Position) {
-	while (Vehicle.MainCtrlPos < Position && Vehicle.IncMainCtrl(1)) {
+	while (Vehicle.MainCtrlPos() < Position && Vehicle.IncMainCtrl(1)) {
 		// all the work is done in the condition
 	}
-	while (Vehicle.MainCtrlPos > Position && Vehicle.DecMainCtrl(1)) {
+	while (Vehicle.MainCtrlPos() > Position && Vehicle.DecMainCtrl(1)) {
 		// all the work is done in the condition
 	}
-	REQUIRE(Vehicle.MainCtrlPos == Position);
+	REQUIRE(Vehicle.MainCtrlPos() == Position);
 }
 
 // the 6Dg started up, its brakes released, its controller through the no power and lowering positions to holding,
@@ -57,7 +57,7 @@ void get_6dg_going(scenario &Scenario) {
 	Scenario.wait(1.0);
 	move_to(loco, dg_hold);
 	Scenario.wait(5.0);
-	REQUIRE(loco.lineContactors.closed);
+	REQUIRE(loco.lineContactors.IsClosed());
 }
 
 } // namespace
@@ -73,23 +73,23 @@ TEST_CASE("speed control: the field shunting of the vehicles without a cruise co
 			scenario scenario{std::string{"speed control/shunting/"} + path, motion() + traction() + cruise()};
 			scenario.add(path, 1);
 			auto &loco{scenario.cab()};
-			REQUIRE_FALSE(loco.SpeedCtrl);
-			REQUIRE_FALSE(loco.AutoRelayFlag);
+			REQUIRE_FALSE(loco.SpeedCtrl());
+			REQUIRE_FALSE(loco.AutoRelayFlag());
 			REQUIRE(scenario.start_up());
 			scenario.get_going();
 			scenario.full_power(60.0);
 			auto const speed{loco.Vel};
 			scenario.act("shunt");
 			CHECK(loco.IncScndCtrl(1));
-			CHECK(loco.ScndCtrlPos == 1);
+			CHECK(loco.ScndCtrlPos() == 1);
 			scenario.wait(10.0);
 			CHECK(loco.Vel > speed);
-			CHECK(loco.ScndCtrlPos == 1);
+			CHECK(loco.ScndCtrlPos() == 1);
 			CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
 			CHECK(loco.SpeedCtrlValue == 0.0);
 			scenario.act("shunt off");
 			CHECK(loco.DecScndCtrl(2));
-			CHECK(loco.ScndCtrlPos == 0);
+			CHECK(loco.ScndCtrlPos() == 0);
 			scenario.wait(5.0);
 			CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
 			scenario.check();
@@ -99,24 +99,24 @@ TEST_CASE("speed control: the field shunting of the vehicles without a cruise co
 		scenario scenario{"speed control/shunting/su45_v2/301d", motion() + traction() + cruise()};
 		scenario.add("su45_v2/301d", 1);
 		auto &loco{scenario.cab()};
-		REQUIRE_FALSE(loco.SpeedCtrl);
-		REQUIRE(loco.AutoRelayFlag);
+		REQUIRE_FALSE(loco.SpeedCtrl());
+		REQUIRE(loco.AutoRelayFlag());
 		REQUIRE(scenario.start_up());
 		scenario.get_going();
 		scenario.full_power(5.0);
 		auto most{0};
 		for (int i = 0; i < 18; ++i) {
 			scenario.wait(10.0);
-			most = std::max(most, loco.ScndCtrlPos);
+			most = std::max(most, loco.ScndCtrlPos());
 		}
-		CHECK(most == loco.ScndCtrlPosNo);
+		CHECK(most == loco.ScndCtrlPosNo());
 		// the driver can't move it
 		CHECK_FALSE(loco.DecScndCtrl(2));
 		CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
 		scenario.act("notch back");
 		scenario.notch_back(0);
 		scenario.wait(5.0);
-		CHECK(loco.ScndCtrlPos == 0);
+		CHECK(loco.ScndCtrlPos() == 0);
 		scenario.check();
 	}
 }
@@ -126,14 +126,14 @@ TEST_CASE("speed control: the vehicles whose secondary controller is the cruise 
 		scenario scenario{"speed control/cruise/impuls_v1/31we-a_pr", motion() + traction() + cruise()};
 		scenario.add("impuls_v1/31we-a_pr", 1).add("impuls_v1/31we-b_pr").add("impuls_v1/31we-c_pr").add("impuls_v1/31we-d_pr");
 		auto &unit{scenario.cab()};
-		REQUIRE(unit.SpeedCtrl);
-		REQUIRE(unit.ScndCtrlPosNo == 1);
+		REQUIRE(unit.SpeedCtrl());
+		REQUIRE(unit.ScndCtrlPosNo() == 1);
 		REQUIRE(scenario.start_up());
 		scenario.get_going();
 		scenario.full_power(40.0);
 		scenario.act("cruise control on");
 		CHECK(unit.IncScndCtrl(1));
-		CHECK(unit.ScndCtrlPos == 1);
+		CHECK(unit.ScndCtrlPos() == 1);
 		CHECK(unit.SpeedCtrlUnit.IsActive);
 		CHECK(unit.SpeedCtrlValue == doctest::Approx(unit.Vel));
 		auto const held{unit.SpeedCtrlValue};
@@ -141,7 +141,7 @@ TEST_CASE("speed control: the vehicles whose secondary controller is the cruise 
 		CHECK(unit.Vel == doctest::Approx(held).epsilon(0.05));
 		scenario.act("cruise control off");
 		CHECK(unit.DecScndCtrl(2));
-		CHECK(unit.ScndCtrlPos == 0);
+		CHECK(unit.ScndCtrlPos() == 0);
 		CHECK_FALSE(unit.SpeedCtrlUnit.IsActive);
 		CHECK(unit.SpeedCtrlValue == 0.0);
 		scenario.wait(5.0);
@@ -151,22 +151,22 @@ TEST_CASE("speed control: the vehicles whose secondary controller is the cruise 
 		scenario scenario{"speed control/cruise/e186_v2/eu47", motion() + traction() + cruise()};
 		scenario.add("e186_v2/eu47", 1);
 		auto &loco{scenario.cab()};
-		REQUIRE(loco.SpeedCtrl);
-		REQUIRE(loco.SpeedCtrlTypeTime);
-		REQUIRE(loco.ScndCtrlPosNo == 4);
+		REQUIRE(loco.SpeedCtrl());
+		REQUIRE(loco.SpeedCtrlTypeTime());
+		REQUIRE(loco.ScndCtrlPosNo() == 4);
 		REQUIRE(scenario.start_up());
 		scenario.get_going();
 		scenario.act("raise");
-		while (loco.ScndCtrlPos < 3 && loco.IncScndCtrl(1)) {
+		while (loco.ScndCtrlPos() < 3 && loco.IncScndCtrl(1)) {
 			// all the work is done in the condition
 		}
-		REQUIRE(loco.ScndCtrlPos == 3);
+		REQUIRE(loco.ScndCtrlPos() == 3);
 		scenario.wait(10.0);
-		CHECK(loco.NewSpeed > 0.0);
+		CHECK(loco.NewSpeed() > 0.0);
 		scenario.act("set");
 		CHECK(loco.DecScndCtrl(1));
 		scenario.wait(1.0);
-		CHECK(loco.SpeedCtrlValue == doctest::Approx(loco.NewSpeed));
+		CHECK(loco.SpeedCtrlValue == doctest::Approx(loco.NewSpeed()));
 		CHECK(loco.SpeedCtrlUnit.IsActive);
 		scenario.full_power(60.0);
 		CHECK(loco.Vel == doctest::Approx(loco.SpeedCtrlValue).epsilon(0.1));
@@ -185,21 +185,21 @@ TEST_CASE("speed control: the field shunting of the vehicles with a cruise contr
 		scenario scenario{"speed control/both/6dg_v1/6dg", motion() + traction() + cruise(), test::track{}};
 		scenario.add("6dg_v1/6dg", 1);
 		auto &loco{scenario.cab()};
-		REQUIRE(loco.SpeedCtrl);
-		REQUIRE(loco.AutoRelayFlag);
-		REQUIRE(loco.ScndCtrlPosNo == 1);
+		REQUIRE(loco.SpeedCtrl());
+		REQUIRE(loco.AutoRelayFlag());
+		REQUIRE(loco.ScndCtrlPosNo() == 1);
 		get_6dg_going(scenario);
 		scenario.act("raise");
 		move_to(loco, dg_raise);
 		// the shunt engages by itself at about 40 km/h (RelayType 0, by the current of the motors)
 		scenario.wait(10.0);
 		CHECK(loco.Vel < 35.0);
-		CHECK(loco.ScndCtrlPos == 0);
+		CHECK(loco.ScndCtrlPos() == 0);
 		scenario.wait(110.0);
 		CHECK(loco.Vel > 100.0);
-		CHECK(loco.ScndCtrlPos == 1);
+		CHECK(loco.ScndCtrlPos() == 1);
 		CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
-		CHECK(loco.eimic_real == doctest::Approx(loco.eimic));
+		CHECK(loco.EimicReal() == doctest::Approx(loco.eimic));
 		// the driver can't move the shunt
 		CHECK_FALSE(loco.IncScndCtrl(1));
 		CHECK_FALSE(loco.DecScndCtrl(2));
@@ -209,8 +209,8 @@ TEST_CASE("speed control: the field shunting of the vehicles with a cruise contr
 		scenario scenario{"speed control/both/st45_v2/301dd", motion() + traction() + cruise(), test::track{}};
 		scenario.add("st45_v2/301dd", 1);
 		auto &loco{scenario.cab()};
-		REQUIRE(loco.SpeedCtrl);
-		REQUIRE(loco.AutoRelayFlag);
+		REQUIRE(loco.SpeedCtrl());
+		REQUIRE(loco.AutoRelayFlag());
 		REQUIRE(scenario.start_up());
 		scenario.get_going();
 		scenario.full_power(5.0);
@@ -219,12 +219,12 @@ TEST_CASE("speed control: the field shunting of the vehicles with a cruise contr
 		auto most{0};
 		for (int i = 0; i < 9; ++i) {
 			scenario.wait(10.0);
-			most = std::max(most, loco.ScndCtrlPos);
+			most = std::max(most, loco.ScndCtrlPos());
 		}
 		CHECK(loco.Vel > 130.0);
 		CHECK(most == 0);
 		CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
-		CHECK(loco.eimic_real == doctest::Approx(loco.eimic));
+		CHECK(loco.EimicReal() == doctest::Approx(loco.eimic));
 		// the speed buttons do nothing with the cruise control off
 		loco.SpeedCtrlButton(4);
 		loco.SpeedCtrlInc();
@@ -263,7 +263,7 @@ namespace {
 void count_shunting(scenario &Scenario, physics::Vehicle const &Vehicle, int const Seconds, int &Shunted, int &Unshunted) {
 	for (int second = 0; second < Seconds; ++second) {
 		Scenario.wait(1.0);
-		++(Vehicle.ScndCtrlPos > 0 ? Shunted : Unshunted);
+		++(Vehicle.ScndCtrlPos() > 0 ? Shunted : Unshunted);
 	}
 }
 
@@ -278,7 +278,7 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	move_to(loco, dg_raise);
 	scenario.wait(30.0);
 	REQUIRE(loco.Vel > 50.0);
-	REQUIRE(loco.ScndCtrlPos == 1); // the shunt in
+	REQUIRE(loco.ScndCtrlPos() == 1); // the shunt in
 	// the shunt is no cruise control: its buttons do nothing yet, the secondary controller can't switch it on
 	CHECK_FALSE(loco.IsSpeedCtrlEngaged());
 	loco.SpeedCtrlButton(2);
@@ -292,7 +292,7 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	CHECK(loco.SpeedCtrlUnit.IsActive);
 	CHECK(loco.IsSpeedCtrlEngaged());
 	CHECK(loco.SpeedCtrlValue == doctest::Approx(std::round(loco.Vel)).epsilon(0.02));
-	CHECK(loco.ScndCtrlPos == 1); // the shunt as it was
+	CHECK(loco.ScndCtrlPos() == 1); // the shunt as it was
 	auto const held{loco.SpeedCtrlValue};
 	// the shunt goes by itself all the while, by the current of the motors, which the cruise control's demand sets
 	auto shunted{0};
@@ -300,7 +300,7 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	count_shunting(scenario, loco, 60, shunted, unshunted);
 	CHECK(loco.Vel == doctest::Approx(held).epsilon(0.03));
 	CHECK_FALSE(loco.SpeedCtrlUnit.Standby);
-	CHECK(loco.eimic_real < loco.eimic); // the cruise control holding the power back
+	CHECK(loco.EimicReal() < loco.eimic); // the cruise control holding the power back
 
 	scenario.act("two steps up");
 	loco.SpeedCtrlInc();
@@ -309,7 +309,7 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	CHECK(higher == doctest::Approx(held + 10.0).epsilon(0.1));
 	count_shunting(scenario, loco, 60, shunted, unshunted);
 	CHECK(loco.Vel == doctest::Approx(higher).epsilon(0.03));
-	CHECK(loco.lineContactors.closed);
+	CHECK(loco.lineContactors.IsClosed());
 	CHECK(shunted > 0);
 	CHECK(unshunted > 0);
 	CHECK_FALSE(loco.IncScndCtrl(1)); // still not the driver's
@@ -321,15 +321,15 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	// it brakes down with the air (BrakeIntervention), which opens the line contactors (the pressure switch), and
 	// they close again only through the first power position of the controller, as without the cruise control
 	CHECK(loco.Vel < 35.0);
-	CHECK_FALSE(loco.lineContactors.closed);
+	CHECK_FALSE(loco.lineContactors.IsClosed());
 	scenario.act("controller to the first power position and back up");
 	move_to(loco, dg_lower);
 	scenario.wait(2.0);
 	move_to(loco, dg_raise);
 	scenario.wait(60.0);
-	CHECK(loco.lineContactors.closed);
+	CHECK(loco.lineContactors.IsClosed());
 	CHECK(loco.Vel == doctest::Approx(30.0).epsilon(0.05));
-	CHECK(loco.ScndCtrlPos == 0); // out at this speed
+	CHECK(loco.ScndCtrlPos() == 0); // out at this speed
 
 	scenario.act("cruise control off");
 	CHECK(loco.SpeedCtrlSwitch(false));
@@ -337,7 +337,7 @@ TEST_CASE("speed control apart: the 6Dg's cruise control on its own switch, the 
 	CHECK_FALSE(loco.SpeedCtrlUnit.IsActive);
 	CHECK(loco.SpeedCtrlValue == 0.0);
 	scenario.wait(5.0);
-	CHECK(loco.eimic_real == doctest::Approx(loco.eimic)); // the controller's demand again
+	CHECK(loco.EimicReal() == doctest::Approx(loco.eimic)); // the controller's demand again
 	scenario.check();
 }
 
@@ -356,7 +356,7 @@ TEST_CASE("speed control apart: the ST45's cruise control on its own switch, wit
 	CHECK(loco.SpeedCtrlValue == doctest::Approx(60.0));
 	scenario.wait(90.0);
 	CHECK(loco.Vel == doctest::Approx(60.0).epsilon(0.03));
-	CHECK(loco.lineContactors.closed);
+	CHECK(loco.lineContactors.IsClosed());
 	scenario.act("step up, power down");
 	loco.SpeedCtrlInc();
 	CHECK(loco.SpeedCtrlValue == doctest::Approx(65.0));
@@ -364,7 +364,7 @@ TEST_CASE("speed control apart: the ST45's cruise control on its own switch, wit
 	CHECK(loco.SpeedCtrlUnit.DesiredPower == doctest::Approx(0.9));
 	scenario.wait(60.0);
 	CHECK(loco.Vel == doctest::Approx(65.0).epsilon(0.03));
-	CHECK(loco.eimic_real <= 0.9 + 1e-9);
+	CHECK(loco.EimicReal() <= 0.9 + 1e-9);
 	scenario.act("cruise control off");
 	CHECK(loco.SpeedCtrlSwitch(false));
 	// off, its buttons do nothing
@@ -373,7 +373,7 @@ TEST_CASE("speed control apart: the ST45's cruise control on its own switch, wit
 	CHECK_FALSE(loco.SpeedCtrlPowerInc());
 	CHECK(loco.SpeedCtrlValue == 0.0);
 	scenario.wait(5.0);
-	CHECK(loco.ScndCtrlPos == 0);
+	CHECK(loco.ScndCtrlPos() == 0);
 	scenario.check();
 }
 
@@ -387,13 +387,13 @@ TEST_CASE("speed control apart: the switch of a cruise control without one of it
 	scenario.full_power(20.0);
 	scenario.act("cruise control on");
 	CHECK(railbus.SpeedCtrlSwitch(true));
-	CHECK(railbus.ScndCtrlPos == 1);
+	CHECK(railbus.ScndCtrlPos() == 1);
 	CHECK(railbus.SpeedCtrlUnit.IsActive);
 	CHECK(railbus.IsSpeedCtrlEngaged());
 	scenario.wait(10.0);
 	scenario.act("cruise control off");
 	CHECK(railbus.SpeedCtrlSwitch(false));
-	CHECK(railbus.ScndCtrlPos == 0);
+	CHECK(railbus.ScndCtrlPos() == 0);
 	CHECK_FALSE(railbus.SpeedCtrlUnit.IsActive);
 	CHECK_FALSE(railbus.IsSpeedCtrlEngaged());
 	scenario.wait(5.0);

@@ -86,7 +86,7 @@ bool TController::PrepareEngine()
         }
     }
 
-    if( mvControlling->lineBreaker.pantographsRequireIt
+    if( mvControlling->lineBreaker.config.pantographsRequireIt
      && IsAnyLineBreakerOpen ) {
         // the pantographs rise only through the closed line breaker, which closes without their voltage
         PrepareDirection();
@@ -102,21 +102,21 @@ bool TController::PrepareEngine()
     if( pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
      && pantographUnit->EnginePowerSource.CollectorParameters.CollectorsNo > 0 ) {
         // if our pantograph unit isn't a pantograph-devoid fallback
-        if (pantographUnit->pantographAir.pressure < sufficientpantographpressure) {
+        if (pantographUnit->pantographAir.Pressure() < sufficientpantographpressure) {
             // załączenie małej sprężarki
-            if( false == pantographUnit->pantographAir.autoValve ) {
+            if( false == pantographUnit->pantographAir.config.autoValve ) {
                 // odłączenie zbiornika głównego, bo z nim nie da rady napompować
                 cue_action( driver_hint::pantographairsourcesetauxiliary );
             }
             cue_action( driver_hint::pantographcompressoron ); // załączenie sprężarki pantografów
-            if( pantographUnit->pantographAir.compressorRunning ) {
+            if( pantographUnit->pantographAir.IsCompressorRunning() ) {
                 cue_action( driver_hint::waitpantographpressuretoolow );
             }
         }
         else {
             // jeżeli jest wystarczające ciśnienie w pantografach
-            if( false == pantographUnit->pantographAir.connectedToMainReservoir
-             || pantographUnit->pantographAir.pressure <= pantographUnit->mainPipe.pressure ) { // kurek przełączony albo główna już pompuje
+            if( false == pantographUnit->pantographAir.IsConnectedToMainReservoir()
+             || pantographUnit->pantographAir.Pressure() <= pantographUnit->mainPipe.Pressure() ) { // kurek przełączony albo główna już pompuje
                 cue_action( driver_hint::pantographcompressoroff ); // sprężarkę pantografów można już wyłączyć
             }
         }
@@ -130,7 +130,7 @@ bool TController::PrepareEngine()
 
     auto const ispoweravailable =
         mvControlling->EnginePowerSource.SourceType != TPowerSource::CurrentCollector
-     || std::max(mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.supplyVoltage) > mvControlling->EnginePowerSource.CollectorParameters.MinV;
+     || std::max(mvControlling->GetTrainsetHighVoltage(), mvControlling->pantographCircuit.SupplyVoltage()) > mvControlling->EnginePowerSource.CollectorParameters.MinV;
     // standing with the pantographs up and no voltage, nothing the driver does starts the vehicle. it says so, and keeps
     // trying: towed back under the wire, or with the power switched on, the vehicle gets prepared after all
     report_power_stall( ispoweravailable, sufficientpantographpressure );
@@ -163,7 +163,7 @@ bool TController::PrepareEngine()
                 if( IsAnyCompressorPresent && IsAnyConverterEnabled ) {
                     cue_action( driver_hint::compressoron );
                 }
-                if( mvControlling->mainPipe.pressure < 4.5 && mvControlling->air.mainReservoirVolume > 0.0 ) {
+                if( mvControlling->mainPipe.Pressure() < 4.5 && mvControlling->air.config.mainReservoirVolume > 0.0 ) {
                     cue_action( driver_hint::waitpressuretoolow );
                 }
                 // enable motor blowers
@@ -176,12 +176,12 @@ bool TController::PrepareEngine()
             }
             control_field_shunting();
             // sync virtual brake state with the 'real' one
-            if( occupied->brakes.driverValveType != TBrakeHandle::NoHandle ) {
+            if( occupied->brakes.config.driverValveType != TBrakeHandle::NoHandle ) {
                 std::unordered_map<int, int> const brakepositions{
                     { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_RP ) ), gbh_RP },
                     { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_NP ) ), gbh_NP },
                     { static_cast<int>( occupied->brakes.driverValve->GetPos( bh_FS ) ), gbh_FS } };
-                auto const lookup{ brakepositions.find( static_cast<int>( occupied->brakes.handlePositionSmooth ) ) };
+                auto const lookup{ brakepositions.find( static_cast<int>( occupied->brakes.HandlePositionSmooth() ) ) };
                 if( lookup != brakepositions.end() ) {
                     BrakeLevelSet( lookup->second ); // GBH
                 }
@@ -191,9 +191,9 @@ bool TController::PrepareEngine()
                 // standing: the locomotive brake first, then the pipe is filled
                 secure_standing_train();
             }
-            else if( ( occupied->brakes.handlePositionSmooth != occupied->brakes.driverValve->GetPos( bh_RP ) )
+            else if( ( occupied->brakes.HandlePositionSmooth() != occupied->brakes.driverValve->GetPos( bh_RP ) )
                   && ( ( false == occupied->brakes.driverValve->Time )
-                    || ( occupied->brakes.driverValve->GetCP() < occupied->brakes.pipeHighPressure - 0.05 ) ) ) {
+                    || ( occupied->brakes.driverValve->GetCP() < occupied->brakes.config.pipeHighPressure - 0.05 ) ) ) {
                 cue_action( driver_hint::trainbrakerelease );
             }
             // sync spring brake state across consist
@@ -207,7 +207,7 @@ bool TController::PrepareEngine()
                && false == IsAnyLineBreakerOpen
                && ( false == IsAnyConverterPresent || true == IsAnyConverterEnabled )
                && ( false == IsAnyCompressorPresent || true == IsAnyCompressorEnabled )
-               && ( mvControlling->mainPipe.pressure > 4.5 || mvControlling->air.mainReservoirVolume == 0.0 );
+               && ( mvControlling->mainPipe.Pressure() > 4.5 || mvControlling->air.config.mainReservoirVolume == 0.0 );
     }
 
     if( true == isready ) {
@@ -235,7 +235,7 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
     state.collector = mvControlling->EnginePowerSource.SourceType == TPowerSource::CurrentCollector;
     state.power = Poweravailable;
     state.standing = occupied->Vel < EU07_AI_NOMOVEMENT;
-    if( pantographUnit->pantographAir.pressure >= Pantographpressure ) {
+    if( pantographUnit->pantographAir.Pressure() >= Pantographpressure ) {
         state.pantographs_up =
             pantographUnit->pantographs[ VehicleEnd::front ].is_active
          || pantographUnit->pantographs[ VehicleEnd::rear ].is_active;
@@ -252,7 +252,7 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
         }
     }
     // a user driving the vehicle sees the voltmeters for themselves
-    if( auto const stall { m_powerstall.update( AIControllFlag ? ai_power::check( state ) : ai_power::stall::waiting, ElapsedTime ) };
+    if( auto const stall { m_powerstall.update( aiControlled ? ai_power::check( state ) : ai_power::stall::waiting, ElapsedTime ) };
         stall.has_value() ) {
         ErrorLog( ai_power::message( *stall, pVehicle->asName, pVehicle->GetPosition() ), logtype::traction );
     }
@@ -264,7 +264,7 @@ bool TController::ReleaseEngine() {
     if( occupied->Vel > 0.01 ) {
         VelDesired = 0.0;
         AccDesired = std::min( AccDesired, -1.25 ); // hamuj solidnie
-        if( true == AIControllFlag ) {
+        if( true == aiControlled ) {
             // TBD, TODO: make a dedicated braking procedure out of it for potential reuse
             ZeroSpeed();
             IncBrake();
@@ -307,7 +307,7 @@ bool TController::ReleaseEngine() {
     cue_action( driver_hint::frontpantographvalveoff );
     cue_action( driver_hint::rearpantographvalveoff );
 
-    if( false == mvControlling->lineBreaker.closed ) {
+    if( false == mvControlling->lineBreaker.IsClosed() ) {
         // finish vehicle shutdown
         if( has_diesel_engine() ) {
             // heating/cooling subsystem
@@ -325,8 +325,8 @@ bool TController::ReleaseEngine() {
         // activate parking brake
         // TBD: do it earlier?
         cue_action( driver_hint::springbrakeon );
-        if( occupied->brakes.localKind == TLocalBrake::ManualBrake
-         || occupied->brakes.hasHandBrake == true ) {
+        if( occupied->brakes.config.localKind == TLocalBrake::ManualBrake
+         || occupied->brakes.config.hasHandBrake == true ) {
             cue_action( driver_hint::manualbrakon );
         }
         // switch off remaining power
@@ -338,8 +338,8 @@ bool TController::ReleaseEngine() {
                occupied->DirActive == 0
 //            && ( false == IsAnyCompressorEnabled )
 //            && ( false == IsAnyConverterEnabled )
-            && false == mvControlling->lineBreaker.closed
-            && false == occupied->lowVoltage.power24vAvailable };
+            && false == mvControlling->lineBreaker.IsClosed()
+            && false == occupied->lowVoltage.Is24vAvailable() };
 
     if (OK) {
         // jeśli się zatrzymał
@@ -437,7 +437,7 @@ TController::PrepareDirection() {
         }
         else {
             // ustalenie kierunku, gdy jedzie
-            iDirection = occupied->V >= 0 ? 1 : // jazda w kierunku sprzęgu 0
+            iDirection = occupied->V() >= 0 ? 1 : // jazda w kierunku sprzęgu 0
 			                                  -1; // jazda w kierunku sprzęgu 1
         }
     }

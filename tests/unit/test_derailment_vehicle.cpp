@@ -48,7 +48,7 @@ TEST_CASE("derailment: a vehicle too fast in a curve") {
 			eu07vehicle.step(curve);
 		}
 		CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(eu07vehicle->Derailed == dr::outcome::none);
+		CHECK(eu07vehicle->Derailed() == dr::outcome::none);
 	}
 	SUBCASE("over it, it falls over and slides to a stop on its side") {
 		vehicle eu07vehicle{definition::fiz("4e_v1/4e"), critical + 5.0};
@@ -58,20 +58,20 @@ TEST_CASE("derailment: a vehicle too fast in a curve") {
 			eu07vehicle.step(curve);
 		}
 		REQUIRE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
-		CHECK_FALSE(eu07vehicle->lineBreaker.closed);
+		CHECK(eu07vehicle->Derailed() == dr::outcome::overturned);
+		CHECK_FALSE(eu07vehicle->lineBreaker.IsClosed());
 		// not stopped dead as the legacy model has it: it slows down at half of g on the 80 of its 96 t
-		auto const start{eu07vehicle->V};
+		auto const start{eu07vehicle->V()};
 		CHECK(start > 0.95 * (critical + 5.0) * kmh);
 		for (int step = 0; step < 100; ++step) {
 			eu07vehicle.step(curve);
 		}
-		auto const deceleration{(start - eu07vehicle->V) / 1.0};
+		auto const deceleration{(start - eu07vehicle->V()) / 1.0};
 		CHECK(deceleration == doctest::Approx(0.5 * dr::gravity * 80.0 / 96.0).epsilon(0.05));
 		for (int step = 0; step < 2000; ++step) {
 			eu07vehicle.step(curve);
 		}
-		CHECK(eu07vehicle->V == doctest::Approx(0.0));
+		CHECK(eu07vehicle->V() == doctest::Approx(0.0));
 	}
 	SUBCASE("a higher centre of gravity of its definition overturns it slower") {
 		vehicle high{definition::fiz("4e_v1/4e").set("Dimensions", "CoGH", 2.2), critical - 5.0};
@@ -79,7 +79,7 @@ TEST_CASE("derailment: a vehicle too fast in a curve") {
 		for (int step = 0; step < 50; ++step) {
 			high.step(curve);
 		}
-		CHECK(high->Derailed == dr::outcome::overturned);
+		CHECK(high->Derailed() == dr::outcome::overturned);
 	}
 	SUBCASE("the same with steps of 0.01 and 0.05 s") {
 		for (auto const dt : {0.01, 0.05}) {
@@ -89,12 +89,12 @@ TEST_CASE("derailment: a vehicle too fast in a curve") {
 			for (auto step = 0; step < steps; ++step) {
 				eu07vehicle.step(curve, dt);
 			}
-			CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
+			CHECK(eu07vehicle->Derailed() == dr::outcome::overturned);
 			vehicle slower{definition::fiz("4e_v1/4e"), critical - 2.0};
 			for (auto step = 0; step < steps; ++step) {
 				slower.step(curve, dt);
 			}
-			CHECK(slower->Derailed == dr::outcome::none);
+			CHECK(slower->Derailed() == dr::outcome::none);
 		}
 	}
 	SUBCASE("a load raises the centre of gravity") {
@@ -126,8 +126,8 @@ TEST_CASE("derailment: the model of eu07.ini") {
 		}
 		// far over its threshold the draw comes out at once
 		CHECK(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(eu07vehicle->Derailed == dr::outcome::none);
-		CHECK(eu07vehicle->V == doctest::Approx(0.0).epsilon(0.01));
+		CHECK(eu07vehicle->Derailed() == dr::outcome::none);
+		CHECK(eu07vehicle->V() == doctest::Approx(0.0).epsilon(0.01));
 	}
 }
 
@@ -140,7 +140,7 @@ TEST_CASE("derailment: the brake hoses tear") {
 	for (int step = 0; step < 20; ++step) {
 		eu07vehicle.step(curve);
 	}
-	REQUIRE(eu07vehicle->Derailed == dr::outcome::overturned);
+	REQUIRE(eu07vehicle->Derailed() == dr::outcome::overturned);
 	CHECK(eu07vehicle->brakes.alarmChain);
 }
 
@@ -155,12 +155,12 @@ TEST_CASE("derailment: a stopped derailed vehicle stays put on a gradient") {
 	for (int step = 0; step < 2000; ++step) {
 		eu07vehicle.step(curve);
 	}
-	REQUIRE(eu07vehicle->Derailed == dr::outcome::overturned);
-	REQUIRE(eu07vehicle->V == 0.0);
+	REQUIRE(eu07vehicle->Derailed() == dr::outcome::overturned);
+	REQUIRE(eu07vehicle->V() == 0.0);
 	auto still{true};
 	for (int step = 0; step < 500; ++step) {
 		eu07vehicle.step(curve);
-		still = still && eu07vehicle->V == 0.0 && eu07vehicle->AccS == 0.0;
+		still = still && eu07vehicle->V() == 0.0 && eu07vehicle->AccS() == 0.0;
 	}
 	CHECK(still);
 }
@@ -177,24 +177,24 @@ TEST_CASE("derailment: a repaired vehicle is back on the rails") {
 	for (int step = 0; step < 2000; ++step) {
 		repaired.step(curve);
 	}
-	REQUIRE(repaired->Derailed == dr::outcome::overturned);
-	REQUIRE(repaired->V == 0.0);
+	REQUIRE(repaired->Derailed() == dr::outcome::overturned);
+	REQUIRE(repaired->V() == 0.0);
 	repaired->repair_damage();
 	CHECK(repaired->DamageFlag.Empty());
-	CHECK(repaired->Derailed == dr::outcome::none);
-	CHECK(repaired->derailment_distance == 0.0);
-	CHECK(repaired->OffsetTrackH == 0.0);
-	CHECK(repaired->OffsetTrackV == 0.0);
+	CHECK(repaired->Derailed() == dr::outcome::none);
+	CHECK(repaired->DerailmentDistance() == 0.0);
+	CHECK(repaired->OffsetTrackH() == 0.0);
+	CHECK(repaired->OffsetTrackV() == 0.0);
 
 	SUBCASE("a derailment of the legacy kind stops it dead, as one never derailed") {
 		test::track straight;
 		vehicle fresh{definition::fiz("4e_v1/4e"), 60.0};
-		repaired->V = fresh->V;
-		repaired->AccS = 0.0;
+		repaired->SetV(fresh->V());
+		repaired->SetAccS(0.0);
 		repaired->Derail(TOO_HIGH_SPEED);
 		fresh->Derail(TOO_HIGH_SPEED);
-		REQUIRE(repaired->Derailed == dr::outcome::none);
-		auto const start{fresh->V};
+		REQUIRE(repaired->Derailed() == dr::outcome::none);
+		auto const start{fresh->V()};
 		REQUIRE(start > 10.0);
 		for (int step = 0; step < 150; ++step) {
 			repaired.step(straight);
@@ -202,8 +202,8 @@ TEST_CASE("derailment: a repaired vehicle is back on the rails") {
 		}
 		// the legacy model takes g off a derailed vehicle and holds it with a friction 1e20 times its own: 1.1 s from
 		// 39 km/h. with the friction of the overturned one (half of g on 80 of 96 t) it would still go at 23 km/h
-		CHECK(fresh->V == doctest::Approx(0.0).epsilon(0.01));
-		CHECK(repaired->V == doctest::Approx(fresh->V).epsilon(0.01));
+		CHECK(fresh->V() == doctest::Approx(0.0).epsilon(0.01));
+		CHECK(repaired->V() == doctest::Approx(fresh->V()).epsilon(0.01));
 	}
 	SUBCASE("the friction of the ballast doesn't hold it any more") {
 		// unbraked on the gradient of 20 per mille it rolls away, at g / 50 less the running resistance
@@ -212,16 +212,16 @@ TEST_CASE("derailment: a repaired vehicle is back on the rails") {
 		for (int step = 0; step < 300; ++step) {
 			repaired.step(straight);
 		}
-		CHECK(std::abs(repaired->V) > 0.4);
-		CHECK(std::abs(repaired->V) < 3.0 * 0.02 * dr::gravity);
+		CHECK(std::abs(repaired->V()) > 0.4);
+		CHECK(std::abs(repaired->V()) < 3.0 * 0.02 * dr::gravity);
 	}
 	SUBCASE("too fast in a curve again it derails again, by the criteria") {
-		repaired->V = 150.0 * kmh;
+		repaired->SetV(150.0 * kmh);
 		curve.gradient = 0.0;
 		for (int step = 0; step < 20; ++step) {
 			repaired.step(curve);
 		}
-		CHECK(repaired->Derailed == dr::outcome::overturned);
+		CHECK(repaired->Derailed() == dr::outcome::overturned);
 	}
 }
 
@@ -233,14 +233,14 @@ TEST_CASE("derailment: SetDamage taking the derailment off puts the vehicle back
 	for (int step = 0; step < 20; ++step) {
 		eu07vehicle.step(curve);
 	}
-	REQUIRE(eu07vehicle->Derailed == dr::outcome::overturned);
+	REQUIRE(eu07vehicle->Derailed() == dr::outcome::overturned);
 	// another flag taken off leaves it derailed
 	eu07vehicle->RunCommand(VehicleCommand::setDamage, DamageSet{VehicleDamage::engine}.Bits(), 1);
 	eu07vehicle->RunCommand(VehicleCommand::setDamage, DamageSet{VehicleDamage::engine}.Bits(), -1);
-	CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
+	CHECK(eu07vehicle->Derailed() == dr::outcome::overturned);
 	CHECK(eu07vehicle->RunCommand(VehicleCommand::setDamage, DamageSet{VehicleDamage::derailed}.Bits(), -1));
 	CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
-	CHECK(eu07vehicle->Derailed == dr::outcome::none);
+	CHECK(eu07vehicle->Derailed() == dr::outcome::none);
 }
 
 TEST_CASE("derailment: monitor tells again on the same track after a repair") {
@@ -253,13 +253,13 @@ TEST_CASE("derailment: monitor tells again on the same track after a repair") {
 	for (int step = 0; step < 100; ++step) {
 		eu07vehicle.step(curve);
 	}
-	REQUIRE(eu07vehicle->derailment_reports == 1);
+	REQUIRE(eu07vehicle->derailment_reports() == 1);
 	eu07vehicle->repair_damage();
 	CHECK_FALSE(eu07vehicle->derailment_reported.has_value());
 	for (int step = 0; step < 100; ++step) {
 		eu07vehicle.step(curve);
 	}
-	CHECK(eu07vehicle->derailment_reports == 2);
+	CHECK(eu07vehicle->derailment_reports() == 2);
 }
 
 TEST_CASE("derailment: monitor, the legacy draw decides and the log tells what the criteria would do") {
@@ -275,9 +275,9 @@ TEST_CASE("derailment: monitor, the legacy draw decides and the log tells what t
 		eu07vehicle.step(curve);
 	}
 	CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
-	CHECK(eu07vehicle->Derailed == dr::outcome::none);
+	CHECK(eu07vehicle->Derailed() == dr::outcome::none);
 	// once on a track, however long it stays over the criteria
-	CHECK(eu07vehicle->derailment_reports == 1);
+	CHECK(eu07vehicle->derailment_reports() == 1);
 	REQUIRE(eu07vehicle->derailment_reported.has_value());
 	CHECK(*eu07vehicle->derailment_reported == &curve.name);
 	// and once more on the next one
@@ -286,7 +286,7 @@ TEST_CASE("derailment: monitor, the legacy draw decides and the log tells what t
 	for (int step = 0; step < 100; ++step) {
 		eu07vehicle.step(next);
 	}
-	CHECK(eu07vehicle->derailment_reports == 2);
+	CHECK(eu07vehicle->derailment_reports() == 2);
 	CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
 
 	SUBCASE("under the criteria nothing is told") {
@@ -294,7 +294,7 @@ TEST_CASE("derailment: monitor, the legacy draw decides and the log tells what t
 		for (int step = 0; step < 100; ++step) {
 			slower.step(curve);
 		}
-		CHECK(slower->derailment_reports == 0);
+		CHECK(slower->derailment_reports() == 0);
 	}
 	SUBCASE("far over the legacy threshold the legacy draw derails it, the legacy way") {
 		vehicle faster{definition::fiz("4e_v1/4e"), 160.0};
@@ -302,8 +302,8 @@ TEST_CASE("derailment: monitor, the legacy draw decides and the log tells what t
 			faster.step(curve);
 		}
 		CHECK(faster->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(faster->Derailed == dr::outcome::none);
-		CHECK(faster->V == doctest::Approx(0.0).epsilon(0.01));
+		CHECK(faster->Derailed() == dr::outcome::none);
+		CHECK(faster->V() == doctest::Approx(0.0).epsilon(0.01));
 	}
 }
 
@@ -359,8 +359,8 @@ TEST_CASE("derailment: the speed limit of the track trusted") {
 			eu07vehicle.step(curve);
 		}
 		CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(eu07vehicle->Derailed == dr::outcome::none);
-		CHECK(eu07vehicle->derailment_reports == 1);
+		CHECK(eu07vehicle->Derailed() == dr::outcome::none);
+		CHECK(eu07vehicle->derailment_reports() == 1);
 		REQUIRE(eu07vehicle->derailment_reported.has_value());
 		CHECK(*eu07vehicle->derailment_reported == &curve.name);
 	}
@@ -370,8 +370,8 @@ TEST_CASE("derailment: the speed limit of the track trusted") {
 		for (int step = 0; step < 20; ++step) {
 			eu07vehicle.step(curve);
 		}
-		CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
-		CHECK(eu07vehicle->derailment_reports == 0);
+		CHECK(eu07vehicle->Derailed() == dr::outcome::overturned);
+		CHECK(eu07vehicle->derailment_reports() == 0);
 	}
 	SUBCASE("on a track without a limit it overturns") {
 		trust_setting const trust{true};
@@ -380,7 +380,7 @@ TEST_CASE("derailment: the speed limit of the track trusted") {
 		for (int step = 0; step < 20; ++step) {
 			eu07vehicle.step(curve);
 		}
-		CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
+		CHECK(eu07vehicle->Derailed() == dr::outcome::overturned);
 	}
 	SUBCASE("trustlimits no: the criteria decide at any speed, as before") {
 		trust_setting const trust{false};
@@ -388,8 +388,8 @@ TEST_CASE("derailment: the speed limit of the track trusted") {
 		for (int step = 0; step < 20; ++step) {
 			eu07vehicle.step(curve);
 		}
-		CHECK(eu07vehicle->Derailed == dr::outcome::overturned);
-		CHECK(eu07vehicle->derailment_reports == 0);
+		CHECK(eu07vehicle->Derailed() == dr::outcome::overturned);
+		CHECK(eu07vehicle->derailment_reports() == 0);
 	}
 	SUBCASE("the same with steps of 0.01 and 0.05 s") {
 		trust_setting const trust{true};
@@ -402,8 +402,8 @@ TEST_CASE("derailment: the speed limit of the track trusted") {
 				held.step(curve, dt);
 				overturned.step(curve, dt);
 			}
-			CHECK(held->Derailed == dr::outcome::none);
-			CHECK(overturned->Derailed == dr::outcome::overturned);
+			CHECK(held->Derailed() == dr::outcome::none);
+			CHECK(overturned->Derailed() == dr::outcome::overturned);
 		}
 	}
 	SUBCASE("monitor tells what the criteria find, as before") {
@@ -414,6 +414,6 @@ TEST_CASE("derailment: the speed limit of the track trusted") {
 			eu07vehicle.step(curve);
 		}
 		CHECK_FALSE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
-		CHECK(eu07vehicle->derailment_reports == 1);
+		CHECK(eu07vehicle->derailment_reports() == 1);
 	}
 }

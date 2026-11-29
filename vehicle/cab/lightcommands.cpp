@@ -51,7 +51,7 @@ http://mozilla.org/MPL/2.0/.
 // the cab light switch (cablight_sw:) is bound to the light state and follows it by itself
 void TTrain::set_cab_light_from_lights_preset()
 {
-	auto const cablight{occupied->LightsPresetCabLight(occupied->LightsPos)};
+	auto const cablight{occupied->LightsPresetCabLight(occupied->LightsPos())};
 	if (false == cablight.has_value())
 	{
 		return;
@@ -94,11 +94,11 @@ void TTrain::OnCommand_lightspresetactivatenext(TTrain *Train, command_data cons
 		return;
 	}
 
-	if (Train->occupied->LightsPos < Train->occupied->LightsPosNo || true == Train->occupied->LightsWrap)
+	if (Train->occupied->LightsPos() < Train->occupied->LightsPosNo || true == Train->occupied->LightsWrap)
 	{
 		// active light preset is stored as value in range 1-LigthPosNo
-		auto const restartcycle{Train->occupied->LightsPos >= Train->occupied->LightsPosNo};
-		Train->occupied->LightsPos = false == restartcycle ? Train->occupied->LightsPos + 1 : 1; // wrap mode
+		auto const restartcycle{Train->occupied->LightsPos() >= Train->occupied->LightsPosNo};
+		Train->occupied->SetLightsPos(false == restartcycle ? Train->occupied->LightsPos() + 1 : 1); // wrap mode
 
 		Train->Dynamic()->SetLights();
 		Train->set_cab_light_from_lights_preset();
@@ -107,13 +107,13 @@ void TTrain::OnCommand_lightspresetactivatenext(TTrain *Train, command_data cons
 		{
 			if (false == restartcycle)
 			{
-				Train->ggLightsButton.UpdateValue(static_cast<float>(Train->occupied->LightsPos - 1), Train->dsbSwitch);
+				Train->ggLightsButton.UpdateValue(static_cast<float>(Train->occupied->LightsPos() - 1), Train->dsbSwitch);
 			}
 			else
 			{
 				// past the last position to the first one: a knob turning all the way round turns on rather than
 				// back across all the positions, and the position reached sounds (eu07/maszyna#464)
-				Train->ggLightsButton.UpdateValueWrapped(static_cast<float>(Train->occupied->LightsPos - 1), true, Train->occupied->LightsPosNo, Train->dsbSwitch);
+				Train->ggLightsButton.UpdateValueWrapped(static_cast<float>(Train->occupied->LightsPos() - 1), true, Train->occupied->LightsPosNo, Train->dsbSwitch);
 			}
 		}
 	}
@@ -133,11 +133,11 @@ void TTrain::OnCommand_lightspresetactivateprevious(TTrain *Train, command_data 
 		return;
 	}
 
-	if (Train->occupied->LightsPos > 1 || true == Train->occupied->LightsWrap)
+	if (Train->occupied->LightsPos() > 1 || true == Train->occupied->LightsWrap)
 	{
 		// active light preset is stored as value in range 1-LigthPosNo
-		auto const restartcycle{Train->occupied->LightsPos <= 1};
-		Train->occupied->LightsPos = false == restartcycle ? Train->occupied->LightsPos - 1 : Train->occupied->LightsPosNo; // wrap mode
+		auto const restartcycle{Train->occupied->LightsPos() <= 1};
+		Train->occupied->SetLightsPos(false == restartcycle ? Train->occupied->LightsPos() - 1 : Train->occupied->LightsPosNo); // wrap mode
 
 		Train->Dynamic()->SetLights();
 		Train->set_cab_light_from_lights_preset();
@@ -146,12 +146,12 @@ void TTrain::OnCommand_lightspresetactivateprevious(TTrain *Train, command_data 
 		{
 			if (false == restartcycle)
 			{
-				Train->ggLightsButton.UpdateValue(static_cast<float>(Train->occupied->LightsPos - 1), Train->dsbSwitch);
+				Train->ggLightsButton.UpdateValue(static_cast<float>(Train->occupied->LightsPos() - 1), Train->dsbSwitch);
 			}
 			else
 			{
 				// back past the first position to the last one, the same way (eu07/maszyna#464)
-				Train->ggLightsButton.UpdateValueWrapped(static_cast<float>(Train->occupied->LightsPos - 1), false, Train->occupied->LightsPosNo, Train->dsbSwitch);
+				Train->ggLightsButton.UpdateValueWrapped(static_cast<float>(Train->occupied->LightsPos() - 1), false, Train->occupied->LightsPosNo, Train->dsbSwitch);
 			}
 		}
 	}
@@ -168,7 +168,7 @@ void TTrain::OnCommand_headlighttoggleleft(TTrain *Train, command_data const &Co
 
 		if (Train->ggLeftEndLightButton.SubModel != nullptr || Train->ggLeftLightButton.SubModel == nullptr)
 		{
-			if ((Train->occupied->iLights[vehicleend] & light::headlight_left) == 0)
+			if ((Train->occupied->LitLights()[vehicleend] & light::headlight_left) == 0)
 			{
 				// turn on
 				OnCommand_headlightenableleft(Train, Command);
@@ -180,13 +180,13 @@ void TTrain::OnCommand_headlighttoggleleft(TTrain *Train, command_data const &Co
 			}
 		} else {
 			// if the light is controlled by 3-way switch, handle both headlight and redmarker
-			if ((Train->occupied->iLights[vehicleend] & light::headlight_left) == 0 &&
-				(Train->occupied->iLights[vehicleend] & light::redmarker_left) == 0)
+			if ((Train->occupied->LitLights()[vehicleend] & light::headlight_left) == 0 &&
+				(Train->occupied->LitLights()[vehicleend] & light::redmarker_left) == 0)
 			{
 				// turn on
 				OnCommand_headlightenableleft(Train, Command);
 			}
-			else if (Train->occupied->iLights[vehicleend] & light::headlight_left)
+			else if (Train->occupied->LitLights()[vehicleend] & light::headlight_left)
 			{
 				// switch to red
 				OnCommand_redmarkerenableleft(Train, Command);
@@ -205,7 +205,7 @@ void TTrain::OnCommand_lightsset(TTrain *Train, command_data const &Command)
 	// set custom item in Lights inventory
 	Train->occupied->Lights[VehicleEnd::front][17] = static_cast<int>(Command.param1);
 	Train->occupied->Lights[VehicleEnd::rear][17] = static_cast<int>(Command.param2);
-	Train->occupied->LightsPos = 18; // nasza custom pozycja
+	Train->occupied->SetLightsPos(18); // nasza custom pozycja
 	Train->Dynamic()->SetLights();
 }
 
@@ -225,14 +225,14 @@ void TTrain::OnCommand_headlightenableleft(TTrain *Train, command_data const &Co
 		// implementation
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::headlight_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::headlight_left) == 0)
 		{
-			Train->occupied->iLights[vehicleend] ^= light::headlight_left;
+			Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::headlight_left));
 		}
 		// if the light is controlled by 3-way switch, disable marker light
 		if (Train->ggLeftEndLightButton.SubModel == nullptr)
 		{
-			Train->occupied->iLights[vehicleend] &= ~light::redmarker_left;
+			Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] & ~light::redmarker_left);
 		}
 	}
 }
@@ -251,12 +251,12 @@ void TTrain::OnCommand_headlightdisableleft(TTrain *Train, command_data const &C
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::headlight_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::headlight_left) == 0)
 		{
 			return;
 		} // already disabled
 
-		Train->occupied->iLights[vehicleend] ^= light::headlight_left;
+		Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::headlight_left));
 		// visual feedback
 		Train->ggLeftLightButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -273,7 +273,7 @@ void TTrain::OnCommand_headlighttoggleright(TTrain *Train, command_data const &C
 
 		if (Train->ggRightEndLightButton.SubModel != nullptr || Train->ggRightLightButton.SubModel == nullptr)
 		{
-			if ((Train->occupied->iLights[vehicleend] & light::headlight_right) == 0)
+			if ((Train->occupied->LitLights()[vehicleend] & light::headlight_right) == 0)
 			{
 				// turn on
 				OnCommand_headlightenableright(Train, Command);
@@ -285,13 +285,13 @@ void TTrain::OnCommand_headlighttoggleright(TTrain *Train, command_data const &C
 			}
 		} else {
 			// if the light is controlled by 3-way switch, handle both headlight and redmarker
-			if ((Train->occupied->iLights[vehicleend] & light::headlight_right) == 0 &&
-				(Train->occupied->iLights[vehicleend] & light::redmarker_right) == 0)
+			if ((Train->occupied->LitLights()[vehicleend] & light::headlight_right) == 0 &&
+				(Train->occupied->LitLights()[vehicleend] & light::redmarker_right) == 0)
 			{
 				// turn on
 				OnCommand_headlightenableright(Train, Command);
 			}
-			else if (Train->occupied->iLights[vehicleend] & light::headlight_right)
+			else if (Train->occupied->LitLights()[vehicleend] & light::headlight_right)
 			{
 				// switch to red
 				OnCommand_redmarkerenableright(Train, Command);
@@ -321,14 +321,14 @@ void TTrain::OnCommand_headlightenableright(TTrain *Train, command_data const &C
 		// implementation
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::headlight_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::headlight_right) == 0)
 		{
-			Train->occupied->iLights[vehicleend] ^= light::headlight_right;
+			Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::headlight_right));
 		}
 		// if the light is controlled by 3-way switch, disable marker light
 		if (Train->ggRightEndLightButton.SubModel == nullptr)
 		{
-			Train->occupied->iLights[vehicleend] &= ~light::redmarker_right;
+			Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] & ~light::redmarker_right);
 		}
 	}
 }
@@ -347,12 +347,12 @@ void TTrain::OnCommand_headlightdisableright(TTrain *Train, command_data const &
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::headlight_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::headlight_right) == 0)
 		{
 			return;
 		} // already disabled
 
-		Train->occupied->iLights[vehicleend] ^= light::headlight_right;
+		Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::headlight_right));
 		// visual feedback
 		Train->ggRightLightButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -366,7 +366,7 @@ void TTrain::OnCommand_headlighttoggleupper(TTrain *Train, command_data const &C
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if ((Train->occupied->iLights[vehicleend] & light::headlight_upper) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::headlight_upper) == 0)
 		{
 			// turn on
 			OnCommand_headlightenableupper(Train, Command);
@@ -393,12 +393,12 @@ void TTrain::OnCommand_headlightenableupper(TTrain *Train, command_data const &C
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::headlight_upper) != 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::headlight_upper) != 0)
 		{
 			return;
 		} // already enabled
 
-		Train->occupied->iLights[vehicleend] ^= light::headlight_upper;
+		Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::headlight_upper));
 		// visual feedback
 		Train->ggUpperLightButton.UpdateValue(1.0, Train->dsbSwitch);
 	}
@@ -418,12 +418,12 @@ void TTrain::OnCommand_headlightdisableupper(TTrain *Train, command_data const &
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::headlight_upper) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::headlight_upper) == 0)
 		{
 			return;
 		} // already disabled
 
-		Train->occupied->iLights[vehicleend] ^= light::headlight_upper;
+		Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::headlight_upper));
 		// visual feedback
 		Train->ggUpperLightButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -437,7 +437,7 @@ void TTrain::OnCommand_redmarkertoggleleft(TTrain *Train, command_data const &Co
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::redmarker_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::redmarker_left) == 0)
 		{
 			// turn on
 			OnCommand_redmarkerenableleft(Train, Command);
@@ -464,12 +464,12 @@ void TTrain::OnCommand_redmarkerenableleft(TTrain *Train, command_data const &Co
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::redmarker_left) != 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::redmarker_left) != 0)
 		{
 			return;
 		} // already enabled
 
-		Train->occupied->iLights[vehicleend] ^= light::redmarker_left;
+		Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::redmarker_left));
 		// visual feedback
 		if (Train->ggLeftEndLightButton.SubModel != nullptr)
 		{
@@ -481,7 +481,7 @@ void TTrain::OnCommand_redmarkerenableleft(TTrain *Train, command_data const &Co
 			// this is crude, but for now will do
 			Train->ggLeftLightButton.UpdateValue(-1.0, Train->dsbSwitch);
 			// if the light is controlled by 3-way switch, disable the headlight
-			Train->occupied->iLights[vehicleend] &= ~light::headlight_left;
+			Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] & ~light::headlight_left);
 		}
 	}
 }
@@ -500,12 +500,12 @@ void TTrain::OnCommand_redmarkerdisableleft(TTrain *Train, command_data const &C
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::redmarker_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::redmarker_left) == 0)
 		{
 			return;
 		} // already disabled
 
-		Train->occupied->iLights[vehicleend] ^= light::redmarker_left;
+		Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::redmarker_left));
 		// visual feedback
 		if (Train->ggLeftEndLightButton.SubModel != nullptr)
 		{
@@ -528,7 +528,7 @@ void TTrain::OnCommand_redmarkertoggleright(TTrain *Train, command_data const &C
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::redmarker_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::redmarker_right) == 0)
 		{
 			// turn on
 			OnCommand_redmarkerenableright(Train, Command);
@@ -555,12 +555,12 @@ void TTrain::OnCommand_redmarkerenableright(TTrain *Train, command_data const &C
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::redmarker_right) != 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::redmarker_right) != 0)
 		{
 			return;
 		} // already enabled
 
-		Train->occupied->iLights[vehicleend] ^= light::redmarker_right;
+		Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::redmarker_right));
 		// visual feedback
 		if (Train->ggRightEndLightButton.SubModel != nullptr)
 		{
@@ -572,7 +572,7 @@ void TTrain::OnCommand_redmarkerenableright(TTrain *Train, command_data const &C
 			// this is crude, but for now will do
 			Train->ggRightLightButton.UpdateValue(-1.0, Train->dsbSwitch);
 			// if the light is controlled by 3-way switch, disable the headlight
-			Train->occupied->iLights[vehicleend] &= ~light::headlight_right;
+			Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] & ~light::headlight_right);
 		}
 	}
 }
@@ -591,12 +591,12 @@ void TTrain::OnCommand_redmarkerdisableright(TTrain *Train, command_data const &
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleend{Train->cab_to_end()};
 
-		if ((Train->occupied->iLights[vehicleend] & light::redmarker_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleend] & light::redmarker_right) == 0)
 		{
 			return;
 		} // already disabled
 
-		Train->occupied->iLights[vehicleend] ^= light::redmarker_right;
+		Train->occupied->SetLitLights(vehicleend, Train->occupied->LitLights()[vehicleend] ^ (light::redmarker_right));
 		// visual feedback
 		if (Train->ggRightEndLightButton.SubModel != nullptr)
 		{
@@ -625,7 +625,7 @@ void TTrain::OnCommand_headlighttogglerearleft(TTrain *Train, command_data const
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if ((Train->occupied->iLights[vehicleotherend] & light::headlight_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_right) == 0)
 		{
 			OnCommand_headlightenablerearleft(Train, Command);
 		}
@@ -648,10 +648,10 @@ void TTrain::OnCommand_headlightenablerearleft(TTrain *Train, command_data const
 	{
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
 		// already enabled
-		if ((Train->occupied->iLights[vehicleotherend] & light::headlight_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_right) == 0)
 		{
 			// turn on
-			Train->occupied->iLights[vehicleotherend] ^= light::headlight_right;
+			Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::headlight_right));
 			// visual feedback
 			Train->ggRearLeftLightButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
@@ -669,13 +669,13 @@ void TTrain::OnCommand_headlightdisablerearleft(TTrain *Train, command_data cons
 	{
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
 		// already disabled
-		if ((Train->occupied->iLights[vehicleotherend] & light::headlight_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_right) == 0)
 		{
 			return;
 		}
 
 		// turn off
-		Train->occupied->iLights[vehicleotherend] ^= light::headlight_right;
+		Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::headlight_right));
 		// visual feedback
 		Train->ggRearLeftLightButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -688,7 +688,7 @@ void TTrain::OnCommand_headlighttogglerearright(TTrain *Train, command_data cons
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if ((Train->occupied->iLights[vehicleotherend] & light::headlight_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_left) == 0)
 		{
 			OnCommand_headlightenablerearright(Train, Command);
 		}
@@ -712,10 +712,10 @@ void TTrain::OnCommand_headlightenablerearright(TTrain *Train, command_data cons
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
 
-		if ((Train->occupied->iLights[vehicleotherend] & light::headlight_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_left) == 0)
 		{
 			// turn on
-			Train->occupied->iLights[vehicleotherend] ^= light::headlight_left;
+			Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::headlight_left));
 			// visual feedback
 			Train->ggRearRightLightButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
@@ -735,13 +735,13 @@ void TTrain::OnCommand_headlightdisablerearright(TTrain *Train, command_data con
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
 		// already disabled
-		if ((Train->occupied->iLights[vehicleotherend] & light::headlight_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_left) == 0)
 		{
 			return;
 		}
 
 		// turn off
-		Train->occupied->iLights[vehicleotherend] ^= light::headlight_left;
+		Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::headlight_left));
 		// visual feedback
 		Train->ggRearRightLightButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -760,7 +760,7 @@ void TTrain::OnCommand_headlighttogglerearupper(TTrain *Train, command_data cons
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
-		if ((Train->occupied->iLights[vehicleotherend] & light::headlight_upper) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_upper) == 0)
 		{
 			OnCommand_headlightenablerearupper(Train, Command);
 		}
@@ -784,10 +784,10 @@ void TTrain::OnCommand_headlightenablerearupper(TTrain *Train, command_data cons
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
-		if ((Train->occupied->iLights[vehicleotherend] & light::headlight_upper) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_upper) == 0)
 		{
 			// turn on
-			Train->occupied->iLights[vehicleotherend] ^= light::headlight_upper;
+			Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::headlight_upper));
 			// visual feedback
 			Train->ggRearUpperLightButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
@@ -808,13 +808,13 @@ void TTrain::OnCommand_headlightdisablerearupper(TTrain *Train, command_data con
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
 		// already disabled?
-		if ((Train->occupied->iLights[vehicleotherend] & light::headlight_upper) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_upper) == 0)
 		{
 			return;
 		}
 
 		// turn off
-		Train->occupied->iLights[vehicleotherend] ^= light::headlight_upper;
+		Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::headlight_upper));
 		// visual feedback
 		Train->ggRearUpperLightButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -822,14 +822,14 @@ void TTrain::OnCommand_headlightdisablerearupper(TTrain *Train, command_data con
 
 void TTrain::OnCommand_modernlightdimmerincrease(TTrain *Train, command_data const &Command)
 {
-	if (!Train->occupied->enableModernDimmer)
+	if (!Train->occupied->enableModernDimmer())
 		return; // if modern dimmer is disabled, skip entire command
 	if (Command.action == GLFW_PRESS)
 	{
 		// update modern dimmer state
 		if (false == Train->occupied->stepDimmerPosition(1))
 			return; // już na maksimum i nie można cyklicznie
-		auto const dimPos = Train->occupied->modernDimmerPosition;
+		auto const dimPos = Train->occupied->DimmerPosition();
 		// update lightning
 		// Train->Dynamic()->SetLights();
 		Train->Dynamic()->SetLightDimmings();
@@ -841,14 +841,14 @@ void TTrain::OnCommand_modernlightdimmerincrease(TTrain *Train, command_data con
 }
 void TTrain::OnCommand_modernlightdimmerdecrease(TTrain *Train, command_data const &Command)
 {
-	if (!Train->occupied->enableModernDimmer)
+	if (!Train->occupied->enableModernDimmer())
 		return; // jeśli dimmer jest wyłączony, olewamy
 
 	if (Command.action == GLFW_PRESS)
 	{
 		if (false == Train->occupied->stepDimmerPosition(-1))
 			return; // już na minimum i nie można cyklicznie
-		auto const dimPos = Train->occupied->modernDimmerPosition;
+		auto const dimPos = Train->occupied->DimmerPosition();
 
 		// Train->Dynamic()->SetLights();
 		Train->Dynamic()->SetLightDimmings();
@@ -865,7 +865,7 @@ void TTrain::OnCommand_redmarkertogglerearleft(TTrain *Train, command_data const
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if ((Train->occupied->iLights[vehicleotherend] & light::redmarker_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_right) == 0)
 		{
 			OnCommand_redmarkerenablerearleft(Train, Command);
 		}
@@ -889,10 +889,10 @@ void TTrain::OnCommand_redmarkerenablerearleft(TTrain *Train, command_data const
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
-		if ((Train->occupied->iLights[vehicleotherend] & light::redmarker_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_right) == 0)
 		{
 			// turn on
-			Train->occupied->iLights[vehicleotherend] ^= light::redmarker_right;
+			Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::redmarker_right));
 			// visual feedback
 			Train->ggRearLeftEndLightButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
@@ -912,12 +912,12 @@ void TTrain::OnCommand_redmarkerdisablerearleft(TTrain *Train, command_data cons
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
-		if ((Train->occupied->iLights[vehicleotherend] & light::redmarker_right) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_right) == 0)
 		{
 			return;
 		}
 		// turn off
-		Train->occupied->iLights[vehicleotherend] ^= light::redmarker_right;
+		Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::redmarker_right));
 		// visual feedback
 		Train->ggRearLeftEndLightButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -937,7 +937,7 @@ void TTrain::OnCommand_redmarkertogglerearright(TTrain *Train, command_data cons
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if ((Train->occupied->iLights[vehicleotherend] & light::redmarker_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_left) == 0)
 		{
 			OnCommand_redmarkerenablerearright(Train, Command);
 		}
@@ -961,10 +961,10 @@ void TTrain::OnCommand_redmarkerenablerearright(TTrain *Train, command_data cons
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
-		if ((Train->occupied->iLights[vehicleotherend] & light::redmarker_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_left) == 0)
 		{
 			// turn on
-			Train->occupied->iLights[vehicleotherend] ^= light::redmarker_left;
+			Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::redmarker_left));
 			// visual feedback
 			Train->ggRearRightEndLightButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
@@ -984,12 +984,12 @@ void TTrain::OnCommand_redmarkerdisablerearright(TTrain *Train, command_data con
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
 		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
-		if ((Train->occupied->iLights[vehicleotherend] & light::redmarker_left) == 0)
+		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_left) == 0)
 		{
 			return;
 		}
 		// turn off
-		Train->occupied->iLights[vehicleotherend] ^= light::redmarker_left;
+		Train->occupied->SetLitLights(vehicleotherend, Train->occupied->LitLights()[vehicleotherend] ^ (light::redmarker_left));
 		// visual feedback
 		Train->ggRearRightEndLightButton.UpdateValue(0.0, Train->dsbSwitch);
 	}
@@ -1014,10 +1014,10 @@ void TTrain::OnCommand_redmarkerstoggle(TTrain * /*Train*/, command_data const &
 
 		auto const lightset{light::redmarker_left | light::redmarker_right};
 
-		vehicle->physics->iLights[CouplNr] =
-		    false == TestFlag(vehicle->physics->iLights[CouplNr], lightset) ?
-		                                                 vehicle->physics->iLights[CouplNr] |= lightset : // turn signals on
-		                                                 vehicle->physics->iLights[CouplNr] ^= lightset; // turn signals off
+		auto const end{static_cast<VehicleEnd>(CouplNr)};
+		auto const lit{vehicle->physics->LitLights()[end]};
+		vehicle->physics->SetLitLights(end, false == TestFlag(lit, lightset) ? lit | lightset : // turn signals on
+		                                                                         lit ^ lightset); // turn signals off
 	}
 }
 
@@ -1039,21 +1039,21 @@ void TTrain::OnCommand_endsignalstoggle(TTrain * /*Train*/, command_data const &
 
 		auto const lightset{light::rearendsignals};
 
-		vehicle->physics->iLights[CouplNr] =
-		    false == TestFlag(vehicle->physics->iLights[CouplNr], lightset) ?
-		                                                 vehicle->physics->iLights[CouplNr] |= lightset : // turn signals on
-		                                                 vehicle->physics->iLights[CouplNr] ^= lightset; // turn signals off
+		auto const end{static_cast<VehicleEnd>(CouplNr)};
+		auto const lit{vehicle->physics->LitLights()[end]};
+		vehicle->physics->SetLitLights(end, false == TestFlag(lit, lightset) ? lit | lightset : // turn signals on
+		                                                                         lit ^ lightset); // turn signals off
 	}
 }
 
 void TTrain::OnCommand_headlightsdimtoggle(TTrain *Train, command_data const &Command)
 {
-	if (Train->DynamicObject->physics->enableModernDimmer)
+	if (Train->DynamicObject->physics->enableModernDimmer())
 		return;
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		if (Train->DynamicObject->physics->modernDimmerPosition == 0)
+		if (Train->DynamicObject->physics->DimmerPosition() == 0)
 		{
 			// turn on
 			OnCommand_headlightsdimenable(Train, Command);
@@ -1069,7 +1069,7 @@ void TTrain::OnCommand_headlightsdimtoggle(TTrain *Train, command_data const &Co
 void TTrain::OnCommand_headlightsdimenable(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->DynamicObject->physics->enableModernDimmer)
+	if (Train->DynamicObject->physics->enableModernDimmer())
 		return;
 	if (Command.action == GLFW_PRESS)
 	{
@@ -1089,7 +1089,7 @@ void TTrain::OnCommand_headlightsdimenable(TTrain *Train, command_data const &Co
 
 		Train->DynamicObject->DimHeadlights = true;
 		*/
-		Train->DynamicObject->physics->modernDimmerPosition = Train->DynamicObject->physics->clampDimmerPosition(1); // ustawiamy modern dimmer na flage przyciemnienia
+		Train->DynamicObject->physics->SetDimmerPosition(Train->DynamicObject->physics->clampDimmerPosition(1)); // ustawiamy modern dimmer na flage przyciemnienia
 		Train->DynamicObject->SetLightDimmings();
 	}
 }
@@ -1097,7 +1097,7 @@ void TTrain::OnCommand_headlightsdimenable(TTrain *Train, command_data const &Co
 void TTrain::OnCommand_headlightsdimdisable(TTrain *Train, command_data const &Command)
 {
 
-	if (Train->DynamicObject->physics->enableModernDimmer) // nie wiem dlaczego to tak dziala ze jest odwrocona logika
+	if (Train->DynamicObject->physics->enableModernDimmer()) // nie wiem dlaczego to tak dziala ze jest odwrocona logika
 		return;
 	if (Command.action == GLFW_PRESS)
 	{
@@ -1115,7 +1115,7 @@ void TTrain::OnCommand_headlightsdimdisable(TTrain *Train, command_data const &C
 		Train->DynamicObject->DimHeadlights = false;
 
 		*/
-		Train->DynamicObject->physics->modernDimmerPosition = 0; // ustawiamy modern dimmer na flage rozjasnienia
+		Train->DynamicObject->physics->SetDimmerPosition(0); // ustawiamy modern dimmer na flage rozjasnienia
 		Train->DynamicObject->SetLightDimmings();
 	}
 }

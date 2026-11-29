@@ -26,10 +26,10 @@ double flag(bool Value) {
 // what the commands change
 std::vector<test::channel> state() {
 	std::vector<test::channel> result{
-	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos; }},
-	    {"ScndCtrlPos", [](auto const &M) { return M.ScndCtrlPos; }},
-	    {"LastRelayTime", [](auto const &M) { return M.lineContactors.lastSwitchTime; }},
-	    {"eimic_real", [](auto const &M) { return M.eimic_real; }},
+	    {"MainCtrlPos", [](auto const &M) { return M.MainCtrlPos(); }},
+	    {"ScndCtrlPos", [](auto const &M) { return M.ScndCtrlPos(); }},
+	    {"LastRelayTime", [](auto const &M) { return M.lineContactors.TimeSinceSwitch(); }},
+	    {"eimic_real", [](auto const &M) { return M.EimicReal(); }},
 	    {"TUHEX_StageActual", [](auto const &M) { return M.TUHEX_StageActual; }},
 	    {"TUHEX_Active", [](auto const &M) { return flag(M.TUHEX_Active); }},
 	    {"DynamicBrakeEMUStatus", [](auto const &M) { return flag(M.brakes.electrodynamic.emuWorking); }},
@@ -39,38 +39,38 @@ std::vector<test::channel> state() {
 	    {"WaterPumpDisabled", [](auto const &M) { return flag(M.WaterPump.is_disabled); }},
 	    {"WaterHeaterBreaker", [](auto const &M) { return flag(M.WaterHeater.breaker); }},
 	    {"WaterHeaterEnabled", [](auto const &M) { return flag(M.WaterHeater.is_enabled); }},
-	    {"WaterCircuitsLink", [](auto const &M) { return flag(M.WaterCircuitsLink); }},
+	    {"WaterCircuitsLink", [](auto const &M) { return flag(M.WaterCircuitsLink()); }},
 	    {"FuelPumpEnabled", [](auto const &M) { return flag(M.FuelPump.is_enabled); }},
 	    {"FuelPumpDisabled", [](auto const &M) { return flag(M.FuelPump.is_disabled); }},
 	    {"OilPumpEnabled", [](auto const &M) { return flag(M.OilPump.is_enabled); }},
 	    {"OilPumpDisabled", [](auto const &M) { return flag(M.OilPump.is_disabled); }},
 	    {"CompartmentLightsEnabled", [](auto const &M) { return flag(M.CompartmentLights.is_enabled); }},
 	    {"CompartmentLightsDisabled", [](auto const &M) { return flag(M.CompartmentLights.is_disabled); }},
-	    {"MainSwitch", [](auto const &M) { return flag(M.lineBreaker.closed); }},
-	    {"Heating", [](auto const &M) { return flag(M.trainHeating.on); }},
+	    {"MainSwitch", [](auto const &M) { return flag(M.lineBreaker.IsClosed()); }},
+	    {"Heating", [](auto const &M) { return flag(M.trainHeating.IsOn()); }},
 	    {"DirActive", [](auto const &M) { return M.DirActive; }},
 	    {"DirAbsolute", [](auto const &M) { return M.DirAbsolute; }},
 	    {"CabActive", [](auto const &M) { return M.CabActive; }},
-	    {"CabMaster", [](auto const &M) { return flag(M.CabMaster); }},
-	    {"AutoRelayFlag", [](auto const &M) { return flag(M.AutoRelayFlag); }},
-	    {"ConverterAllow", [](auto const &M) { return flag(M.converter.allow); }},
-	    {"Battery", [](auto const &M) { return flag(M.lowVoltage.batteryOn); }},
-	    {"CompressorAllow", [](auto const &M) { return flag(M.air.compressor.allow); }},
-	    {"CompressorListPos", [](auto const &M) { return M.air.compressor.listPosition; }},
+	    {"CabMaster", [](auto const &M) { return flag(M.CabMaster()); }},
+	    {"AutoRelayFlag", [](auto const &M) { return flag(M.AutoRelayFlag()); }},
+	    {"ConverterAllow", [](auto const &M) { return flag(M.converter.IsAllowed()); }},
+	    {"Battery", [](auto const &M) { return flag(M.lowVoltage.IsBatteryOn()); }},
+	    {"CompressorAllow", [](auto const &M) { return flag(M.air.compressor.IsAllowed()); }},
+	    {"CompressorListPos", [](auto const &M) { return M.air.compressor.ListPosition(); }},
 	    {"DoorLock", [](auto const &M) { return flag(M.Doors.lock_enabled); }},
 	    {"DoorStep", [](auto const &M) { return flag(M.Doors.step_enabled); }},
 	    {"DoorRemoteOnly", [](auto const &M) { return flag(M.Doors.remote_only); }},
-	    {"DepartureSignal", [](auto const &M) { return flag(M.DepartureSignal); }},
+	    {"DepartureSignal", [](auto const &M) { return flag(M.DepartureSignal()); }},
 	    {"PantsValve", [](auto const &M) { return flag(M.pantographAir.valve.is_enabled) + 2 * flag(M.pantographAir.valve.is_disabled); }},
-	    {"MaxCurrentHigh", [](auto const &M) { return flag(M.MotorOverloadRelayHighThreshold); }},
-	    {"Imin", [](auto const &M) { return M.Imin; }},
+	    {"MaxCurrentHigh", [](auto const &M) { return flag(M.MotorOverloadRelayHighThreshold()); }},
+	    {"Imin", [](auto const &M) { return M.Imin(); }},
 	    {"DamageFlag", [](auto const &M) { return M.DamageFlag.Bits(); }},
-	    {"RadioStop", [](auto const &M) { return flag(M.RadioStopFlag); }},
+	    {"RadioStop", [](auto const &M) { return flag(M.RadioStopFlag()); }},
 	    {"BrakeDelayFlag", [](auto const &M) { return M.brakes.delaySetting; }},
-	    {"SandDose", [](auto const &M) { return flag(M.SandDose); }},
+	    {"SandDose", [](auto const &M) { return flag(M.SandDose()); }},
 	    {"CabSignal", [](auto const &M) { return flag(M.SecuritySystem.is_cabsignal_blinking()); }},
-	    {"LoadAmount", [](auto const &M) { return M.LoadAmount; }},
-	    {"LoadStatus", [](auto const &M) { return M.LoadStatus; }},
+	    {"LoadAmount", [](auto const &M) { return M.LoadAmount(); }},
+	    {"LoadStatus", [](auto const &M) { return M.LoadStatus(); }},
 	    {"SpeedCtrlValue", [](auto const &M) { return M.SpeedCtrlValue; }},
 	    {"SpeedCtrlParking", [](auto const &M) { return flag(M.SpeedCtrlUnit.Parking); }},
 	    {"SpringBrakeActivate", [](auto const &M) { return flag(M.brakes.spring.activate); }},
@@ -239,7 +239,7 @@ TEST_CASE("commands: every command run on every real vehicle") {
 		vehicle real{definition::fiz(path), 0.0, "test", 1};
 		// loading takes place where the command was given, which comes with the command (PutCommand). a
 		// vehicle gets none before its first one, TCommand::Location is left uninitialised
-		real->CommandIn.Location = real->Loc;
+		real->CommandIn.Location = real->Loc();
 		auto done{false};
 		auto channels{state()};
 		channels.emplace_back("Done", [&done](auto const &) { return flag(done); });
@@ -410,11 +410,11 @@ TEST_CASE("commands: every switch of the cab, worked on a pair standing under th
 		channels.insert(channels.end(), {
 		                                    {"PantFrontActive", [](auto const &M) { return flag(M.pantographs[VehicleEnd::front].is_active); }},
 		                                    {"PantRearActive", [](auto const &M) { return flag(M.pantographs[VehicleEnd::rear].is_active); }},
-		                                    {"PantPress", [](auto const &M) { return M.pantographAir.pressure; }},
-		                                    {"GroundRelay", [](auto const &M) { return flag(M.protection.ground); }},
-		                                    {"ConverterFlag", [](auto const &M) { return flag(M.converter.running); }},
-		                                    {"CompressorFlag", [](auto const &M) { return flag(M.air.compressor.running); }},
-		                                    {"Compressor", [](auto const &M) { return M.air.mainReservoirPressure; }},
+		                                    {"PantPress", [](auto const &M) { return M.pantographAir.Pressure(); }},
+		                                    {"GroundRelay", [](auto const &M) { return flag(M.protection.GroundHolds()); }},
+		                                    {"ConverterFlag", [](auto const &M) { return flag(M.converter.IsRunning()); }},
+		                                    {"CompressorFlag", [](auto const &M) { return flag(M.air.compressor.IsRunning()); }},
+		                                    {"Compressor", [](auto const &M) { return M.air.MainReservoirPressure(); }},
 		                                    {"MainCtrlActualPos", [](auto const &M) { return M.MainCtrlActualPos; }},
 		                                    {"Itot", [](auto const &M) { return M.Itot; }},
 		                                    {"FuseFlag", [](auto const &M) { return flag(M.FuseFlag); }},
@@ -508,40 +508,40 @@ TEST_CASE("commands: don't pass a coupling without the control cable") {
 
 TEST_CASE("commands: a wagon loaded and unloaded by commands, which repeat until done") {
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
-	REQUIRE(wagon->MaxLoad > 0);
+	REQUIRE(wagon->MaxLoad() > 0);
 	test::trace trace{"commands/loading", state(), 100};
 	wagon.record(trace);
 
 	// the game gives the commands of loading through PutCommand, with the place of the platform or the ramp
 	SUBCASE("loading 12 tonnes of coal") {
 		trace.mark("load");
-		wagon->PutCommand("Load=Coal", 12, 0, wagon->Loc);
+		wagon->PutCommand("Load=Coal", 12, 0, wagon->Loc());
 		wagon.run(30.0);
-		CHECK(wagon->LoadAmount == doctest::Approx(12.0).epsilon(0.1));
+		CHECK(wagon->LoadAmount() == doctest::Approx(12.0).epsilon(0.1));
 		CHECK(wagon->LoadType.name == "coal");
 		CHECK(wagon->CommandIn.Command == VehicleCommand::none);
 
 		trace.mark("unload");
-		wagon->PutCommand("UnLoad=Coal", 20, 0, wagon->Loc);
+		wagon->PutCommand("UnLoad=Coal", 20, 0, wagon->Loc());
 		wagon.run(200.0);
-		CHECK(wagon->LoadAmount == doctest::Approx(0.0));
+		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
 		CHECK(wagon->LoadType.name.empty());
 		trace.check();
 	}
 	SUBCASE("a load the wagon doesn't take stays a command, not done") {
-		wagon->PutCommand("Load=passengers", 12, 0, wagon->Loc);
+		wagon->PutCommand("Load=passengers", 12, 0, wagon->Loc());
 		wagon.run(10.0);
-		CHECK(wagon->LoadAmount == doctest::Approx(0.0));
+		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
 		CHECK_FALSE(wagon->CommandIn.Command == VehicleCommand::none);
 	}
 	SUBCASE("away from the place of the command nothing is loaded") {
 		wagon->PutCommand("Load=Coal", 12, 5.0, TLocation{100.0, 0.0, 0.0});
 		wagon.run(10.0);
-		CHECK(wagon->LoadAmount == doctest::Approx(0.0));
+		CHECK(wagon->LoadAmount() == doctest::Approx(0.0));
 		CHECK(wagon->LastLoadChangeTime == doctest::Approx(0.0));
 	}
 	SUBCASE("unloading an empty wagon isn't done either") {
-		wagon->PutCommand("UnLoad=Coal", 12, 0, wagon->Loc);
+		wagon->PutCommand("UnLoad=Coal", 12, 0, wagon->Loc());
 		wagon.run(10.0);
 		CHECK_FALSE(wagon->CommandIn.Command == VehicleCommand::none);
 	}

@@ -59,10 +59,6 @@ http://mozilla.org/MPL/2.0/.
 
 const float maxrot = (float)(M_PI / 3.0); // 60°
 
-std::string const TDynamicObject::MED_labels[] = {
-    "masa: ", "amax: ", "Fzad: ", "FmPN: ", "FmED: ", "FrED: ", "FzPN: ", "nPrF: "
-};
-
 bool TDynamicObject::bDynamicRemove { false };
 
 // helper, locates submodel with specified name in specified 3d model; returns: pointer to the submodel, or null
@@ -173,7 +169,7 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 	}
 	// the stretches the criteria of derailment held over were on the track the vehicle left (consistteleport)
 	physics->derailment_monitor.reset();
-	physics->derailment_distance = 0.0;
+	physics->SetDerailmentDistance(0.0);
 	// potrzebne do wyliczenia aktualnej pozycji; nie może być zero, bo nie przeliczy pozycji
 	// teraz jeszcze trzeba przypisać pojazdy do nowego toru, bo przesuwanie początkowe osi nie
 	// zrobiło tego
@@ -241,7 +237,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // utworzenie parametrów fizyki
     physics = new physics::Vehicle(iDirection ? fVel : -fVel, Type_Name, asName, Cab);
     // the vehicle carries on with the odometer state of its earlier sessions (eu07/maszyna#72)
-    physics->Odometer = odometer::starting_state( odometer::states(), asName, asBaseDir );
+    physics->SetOdometer( odometer::starting_state( odometer::states(), asName, asBaseDir ) );
     // McZapkie: TypeName musi byc nazwą CHK/MMD pojazdu
     if (!physics->LoadFIZ(asBaseDir))
     { // jak wczytanie CHK się nie uda, to błąd
@@ -266,25 +262,24 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         return 0.0; // zerowa długość to brak pojazdu
     }
     // controller position
-    physics->MainCtrlPos = physics->MainCtrlNoPowerPos();
+    physics->SetMainCtrlPos(physics->MainCtrlNoPowerPos());
     // ustawienie pozycji hamulca
-    physics->brakes.independentPosition = 0.0;
+    physics->brakes.SetIndependentPosition(0.0);
     if (driveractive)
     {
         if (Cab == 0)
-            physics->brakes.handlePosition =
-                static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) );
+            physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
         else
-            physics->brakes.handlePosition = static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_RP)) );
+            physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_RP)) ));
 
         // engage independent brake if applicable, if the vehicle is to be on standby
         // NOTE: with more than one driver in the consist this is likely to go awery, since all but one will be sent to sleep
         // TBD, TODO: have the virtual helper release independent brakes during consist check?
         if( DriverType != "" ) {
-            if( physics->brakes.localKind != TLocalBrake::ManualBrake ) {
+            if( physics->brakes.config.localKind != TLocalBrake::ManualBrake ) {
                 if( fVel < 1.0 ) {
                     physics->IncLocalBrakeLevel( LocalBrakePosNo );
-					if ( physics->EIMCtrlEmergency ) {
+					if ( physics->EIMCtrlEmergency() ) {
 						physics->DecLocalBrakeLevel(1);
 					}
                 }
@@ -292,12 +287,11 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         }
     }
     else
-        physics->brakes.handlePosition =
-            static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) );
+        physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
 
     // poprawienie hamulca po ewentualnym przestawieniu przez Pascal
     // TODO: check if needed, we're not in Pascal anymore, Toto
-    physics->BrakeLevelSet(physics->brakes.handlePosition);
+    physics->BrakeLevelSet(physics->brakes.HandlePosition());
 
     // dodatkowe parametry yB
     MoreParams += "."; // wykonuje o jedną iterację za mało, więc trzeba mu dodać
@@ -351,12 +345,11 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             {
                 physics->brakes.distributor->ForceEmptiness();
                 physics->brakePipe.reservoir->CreatePress(0.0);
-                physics->brakePipe.pressure = 0.0;
+                physics->brakePipe.SetPressure(0.0);
                 physics->mainPipe.reservoir->CreatePress(0.0);
-                physics->mainPipe.pressure = 0.0;
-                physics->pantographAir.volume = 0.1;
-                physics->pantographAir.pressure = 0.0;
-                physics->air.compressedVolume = 0.0;
+                physics->mainPipe.SetPressure(0.0);
+                physics->pantographAir.Empty();
+                physics->air.Fill(0.0);
             }
 
             if ( contains( ActPar, '1' ) ) // wylaczanie 10%
@@ -374,28 +367,28 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                     physics->brakes.distributor->ForceEmptiness();
                     physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
                 }
-                if (physics->brakes.cylinders.leverRatio[2] * physics->brakes.cylinders.leverRatio[1] >
+                if (physics->brakes.config.cylinders.leverRatio[2] * physics->brakes.config.cylinders.leverRatio[1] >
                     0.01) // jesli jest nastawiacz mechaniczny PL
                 {
                     float rnd = Random(100);
                     if (rnd < 20) // losowanie 20/100         usrednienie
                     {
-                        physics->brakes.cylinders.leverRatio[2] = physics->brakes.cylinders.leverRatio[1] =
-                            (physics->brakes.cylinders.leverRatio[2] + physics->brakes.cylinders.leverRatio[1]) /
+                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1] =
+                            (physics->brakes.config.cylinders.leverRatio[2] + physics->brakes.config.cylinders.leverRatio[1]) /
                             2;
                     }
                     else if (rnd < 70) // losowanie 70/100-20/100    oslabienie
                     {
-                        physics->brakes.cylinders.leverRatio[1] = physics->brakes.cylinders.leverRatio[1] * 0.50;
-                        physics->brakes.cylinders.leverRatio[2] = physics->brakes.cylinders.leverRatio[2] * 0.75;
+                        physics->brakes.config.cylinders.leverRatio[1] = physics->brakes.config.cylinders.leverRatio[1] * 0.50;
+                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[2] * 0.75;
                     }
                     else if (rnd < 80) // losowanie 80/100-70/100    tylko prozny
                     {
-                        physics->brakes.cylinders.leverRatio[2] = physics->brakes.cylinders.leverRatio[1];
+                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1];
                     }
                     else // tylko ladowny
                     {
-                        physics->brakes.cylinders.leverRatio[1] = physics->brakes.cylinders.leverRatio[2];
+                        physics->brakes.config.cylinders.leverRatio[1] = physics->brakes.config.cylinders.leverRatio[2];
                     }
                 }
             }
@@ -461,7 +454,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                         auto const indexstart { 1 };
                         auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
                         auto const huntingchance { std::atoi( ActPar.substr( indexstart, indexend ).c_str() ) };
-                        physics->TruckHunting = Random(0, 100) < huntingchance;
+                        physics->SetTruckHunting(Random(0, 100) < huntingchance);
                         ActPar.erase( 0, indexend );
                         break;
                     }
@@ -473,7 +466,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 }
             }
             if( Random( 0, 100 ) <= flatchance ) {
-                physics->WheelFlat += fixedflatsize + Random( 0, randomflatsize );
+                physics->SetWheelFlat( physics->WheelFlat() + ( fixedflatsize + Random( 0, randomflatsize ) ) );
             }
         } // wheel
         else if( ActPar.size() >= 2
@@ -512,7 +505,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             {
                 auto const indexstart { 0 };
                 auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-                physics->MaxLoad = std::atoi( ActPar.substr( indexstart, indexend ).c_str() );
+                physics->SetMaxLoad(std::atoi( ActPar.substr( indexstart, indexend ).c_str() ));
                 ActPar.erase( 0, indexend );
             }
             while( false == ActPar.empty() ) {
@@ -541,23 +534,22 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     { // ustawianie samochodow na poboczu albo na środku drogi
         if( Track->fTrackWidth < 3.5 // jeśli droga wąska
          || Track->m_road != nullptr ) // a lane of a road node is one-way, the vehicle keeps to its middle
-            physics->OffsetTrackH = 0.0; // to stawiamy na środku, niezależnie od stanu
+            physics->SetOffsetTrackH(0.0); // to stawiamy na środku, niezależnie od stanu
         // ruchu
         else if( driveractive ) {// od 3.5m do 8.0m jedzie po środku pasa, dla
             // szerszych w odległości
             // 1.5m
             auto const lanefreespace = 0.5 * Track->fTrackWidth - physics->Dim.W;
-            physics->OffsetTrackH = lanefreespace > 1.5 ?
+            physics->SetOffsetTrackH(lanefreespace > 1.5 ?
                 -0.5 * physics->Dim.W - 0.75 : // wide road, keep near centre with safe margin
                 lanefreespace > 0.1 ?
                     -0.25 * Track->fTrackWidth : // narrow fit, stay on the middle
-                    -0.5 * physics->Dim.W  - 0.075; // too narrow, just keep some minimal clearance
+                    -0.5 * physics->Dim.W  - 0.075); // too narrow, just keep some minimal clearance
         }
         else // jak stoi, to kołem na poboczu i pobieramy szerokość razem z
             // poboczem, ale nie z
             // chodnikiem
-            physics->OffsetTrackH =
-                -0.5 * (Track->WidthTotal() - physics->Dim.W) + 0.05;
+            physics->SetOffsetTrackH(-0.5 * (Track->WidthTotal() - physics->Dim.W) + 0.05);
         iHornWarning = 0; // nie będzie trąbienia po podaniu zezwolenia na jazdę
         if (fDist < 0.0) //-0.5*physics->Dim.L) //jeśli jest przesunięcie do tyłu
             if (!Track->CurrentPrev()) // a nie ma tam odcinka i trzeba by coś
@@ -574,7 +566,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
 
     // McZapkie-250202
 /*
-    iAxles = std::min( physics->NAxles, MaxAxles ); // ilość osi
+    iAxles = std::min( physics->NAxles(), MaxAxles ); // ilość osi
 */
     // wczytywanie z pliku nazwatypu.mmd, w tym model
     erase_extension( asReplacableSkin );
@@ -725,12 +717,12 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // McZapkie-250202 end.
     Track->AddDynamicObject(this); // wstawiamy do toru na pozycję 0, a potem przesuniemy
     // McZapkie: zmieniono na ilosc osi brane z chk
-    // iNumAxles=(physics->NAxles>3 ? 4 : 2 );
+    // iNumAxles=(physics->NAxles()>3 ? 4 : 2 );
     initial_track = MyTrack;
     iNumAxles = 2;
     // McZapkie-090402: odleglosc miedzy czopami skretu lub osiami
     fAxleDist = safe_clamp(
-            std::max( physics->BDist, physics->ADist ),
+            std::max( physics->BDist(), physics->ADist() ),
             0.2, //żeby się dało wektory policzyć
             physics->Dim.L - 0.2 ); // nie mogą być za daleko bo będzie "walenie w mur"
     double fAxleDistHalf = fAxleDist * 0.5;
@@ -746,13 +738,13 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         break;
     case 4:
         Axle0.Init(Track, this, iDirection ? 1 : -1);
-        Axle0.Move((iDirection ? fDist : -fDist) + (fAxleDistHalf + physics->ADist * 0.5), false);
+        Axle0.Move((iDirection ? fDist : -fDist) + (fAxleDistHalf + physics->ADist() * 0.5), false);
         Axle1.Init(Track, this, iDirection ? 1 : -1);
-        Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist * 0.5), false);
+        Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist() * 0.5), false);
         // Axle2.Init(Track,this,iDirection?1:-1);
-        // Axle2.Move((iDirection?fDist:-fDist)-(fAxleDistHalf-physics->ADist*0.5),false);
+        // Axle2.Move((iDirection?fDist:-fDist)-(fAxleDistHalf-physics->ADist()*0.5),false);
         // Axle3.Init(Track,this,iDirection?1:-1);
-        // Axle3.Move((iDirection?fDist:-fDist)+(fAxleDistHalf-physics->ADist*0.5),false);
+        // Axle3.Move((iDirection?fDist:-fDist)+(fAxleDistHalf-physics->ADist()*0.5),false);
         break;
     }
     // potrzebne do wyliczenia aktualnej pozycji; nie może być zero, bo nie przeliczy pozycji
@@ -761,10 +753,10 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     Move( 0.0001 );
     ABuCheckMyTrack(); // zmiana toru na ten, co oś Axle0 (oś z przodu)
     // Ra: ustawienie pozycji do obliczania sprzęgów
-    physics->Loc = {
+    physics->SetLoc({
         -vPosition.x,
          vPosition.z,
-         vPosition.y }; // normalnie przesuwa ComputeMovement() w Update()
+         vPosition.y }); // normalnie przesuwa ComputeMovement() w Update()
     // ABuWozki 060504
     if (mdModel) // jeśli ma w czym szukać
     {
@@ -876,7 +868,7 @@ TDynamicObject::create_controller( std::string const Type, bool const Trainset )
             // tryb pociągowy z ustaloną prędkością (względem sprzęgów)
             Mechanik->PutCommand(
                 "Timetable:",
-                physics->V * 3.6 * ( iDirection ? -1.0 : 1.0 ),
+                physics->V() * 3.6 * ( iDirection ? -1.0 : 1.0 ),
                 0,
                 nullptr );
         }

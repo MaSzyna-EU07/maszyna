@@ -373,12 +373,12 @@ TController::scan_obstacles( double const Range ) {
     // HACK: vehicle order in the consist is based on intended travel direction
     // if our actual travel direction doesn't match that, we should be scanning from the other end of the consist
     // we cast to int to avoid getting confused by microstutters
-    auto *frontvehicle { pVehicles[ ( static_cast<int>( occupied->V ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
+    auto *frontvehicle { pVehicles[ ( static_cast<int>( occupied->V() ) * iDirection >= 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
 
     int routescandirection;
     // for moving vehicle determine heading from velocity; for standing fall back on the set direction
-    if( std::abs(frontvehicle->physics->V) > 0.5 ? // ignore potential micro-stutters in oposite direction during "almost stop"
-	        frontvehicle->physics->V > 0.0 :
+    if( std::abs(frontvehicle->physics->V()) > 0.5 ? // ignore potential micro-stutters in oposite direction during "almost stop"
+	        frontvehicle->physics->V() > 0.0 :
 	        pVehicle->DirectionGet() == frontvehicle->DirectionGet() ? iDirection >= 0 : iDirection <= 0 ) {
         // towards coupler 0
         routescandirection = NumberOf( VehicleEnd::front );
@@ -388,7 +388,7 @@ TController::scan_obstacles( double const Range ) {
         routescandirection = NumberOf( VehicleEnd::rear );
     }
 /*
-    if( pVehicle->physics->CabOccupied < 0 ) {
+    if( pVehicle->physics->CabOccupied() < 0 ) {
         // flip the scan direction in the rear cab
         routescandirection ^= routescandirection;
     }

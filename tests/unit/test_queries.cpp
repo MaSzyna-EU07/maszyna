@@ -42,7 +42,7 @@ TEST_CASE("queries: the damage of a vehicle as the driver's panel describes it")
 	}
 	// flat wheels count as worn ones
 	wagon->DamageFlag = {};
-	wagon->WheelFlat = 6.0;
+	wagon->SetWheelFlat(6.0);
 	CHECK(wagon->EngineDescription(0) == "Wheel wear");
 	// nothing else is described
 	CHECK(wagon->EngineDescription(1) == "Invalid qualifier");

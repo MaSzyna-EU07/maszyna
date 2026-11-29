@@ -188,7 +188,7 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
                     d->Damage( pRozkaz->cString[ 0 ] );
                     d = d->Prev(); // w drugą stronę też
                 }
-                WyslijUszkodzenia( lookup->asName, static_cast<char>(lookup->physics->EngDmgFlag) ); // zwrot informacji o pojeździe
+                WyslijUszkodzenia( lookup->asName, static_cast<char>(lookup->physics->equipmentFaults.Bits()) ); // zwrot informacji o pojeździe
             }
 			break;
         default:
@@ -273,31 +273,31 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
 	size_t j = Vehicle->asName.length();
     r.iPar[0] = i; // ilość danych liczbowych
     r.fPar[1] = Global.fTimeAngleDeg / 360.0; // aktualny czas (1.0=doba)
-    r.fPar[2] = Vehicle->physics->Loc.X; // pozycja X
-    r.fPar[3] = Vehicle->physics->Loc.Y; // pozycja Y
-    r.fPar[4] = Vehicle->physics->Loc.Z; // pozycja Z
-    r.fPar[5] = Vehicle->physics->V; // prędkość ruchu X
-    r.fPar[6] = Vehicle->physics->nrot * M_PI *
-                Vehicle->physics->WheelDiameter; // prędkość obrotowa kóŁ
+    r.fPar[2] = Vehicle->physics->Loc().X; // pozycja X
+    r.fPar[3] = Vehicle->physics->Loc().Y; // pozycja Y
+    r.fPar[4] = Vehicle->physics->Loc().Z; // pozycja Z
+    r.fPar[5] = Vehicle->physics->V(); // prędkość ruchu X
+    r.fPar[6] = Vehicle->physics->nrot() * M_PI *
+                Vehicle->physics->WheelDiameter(); // prędkość obrotowa kóŁ
     r.fPar[7] = 0; // prędkość ruchu Z
-    r.fPar[8] = Vehicle->physics->AccS; // przyspieszenie X
-    r.fPar[9] = Vehicle->physics->AccN; // przyspieszenie Y //na razie nie
-    r.fPar[10] = Vehicle->physics->AccVert; // przyspieszenie Z
-    r.fPar[11] = Vehicle->physics->DistCounter; // przejechana odległość w km
-    r.fPar[12] = Vehicle->physics->brakePipe.pressure; // ciśnienie w PG
-    r.fPar[13] = Vehicle->physics->mainPipe.pressure; // ciśnienie w PZ
+    r.fPar[8] = Vehicle->physics->AccS(); // przyspieszenie X
+    r.fPar[9] = Vehicle->physics->AccN(); // przyspieszenie Y //na razie nie
+    r.fPar[10] = Vehicle->physics->AccVert(); // przyspieszenie Z
+    r.fPar[11] = Vehicle->physics->DistCounter(); // przejechana odległość w km
+    r.fPar[12] = Vehicle->physics->brakePipe.Pressure(); // ciśnienie w PG
+    r.fPar[13] = Vehicle->physics->mainPipe.Pressure(); // ciśnienie w PZ
     r.fPar[14] = Vehicle->physics->brakes.cylinderPressure; // ciśnienie w CH
-    r.fPar[15] = Vehicle->physics->air.mainReservoirPressure; // ciśnienie w ZG
+    r.fPar[15] = Vehicle->physics->air.MainReservoirPressure(); // ciśnienie w ZG
     r.fPar[16] = Vehicle->physics->Itot; // Prąd całkowity
-    r.iPar[17] = Vehicle->physics->MainCtrlPos; // Pozycja NJ
-    r.iPar[18] = Vehicle->physics->ScndCtrlPos; // Pozycja NB
+    r.iPar[17] = Vehicle->physics->MainCtrlPos(); // Pozycja NJ
+    r.iPar[18] = Vehicle->physics->ScndCtrlPos(); // Pozycja NB
     r.iPar[19] = Vehicle->physics->MainCtrlActualPos; // Pozycja jezdna
     r.iPar[20] = Vehicle->physics->ScndCtrlActualPos; // Pozycja bocznikowania
     r.iPar[21] = Vehicle->physics->ScndCtrlActualPos; // Pozycja bocznikowania
     r.iPar[22] = Vehicle->physics->ResistorsFlag * 1
-                + Vehicle->physics->converter.running * 2
-                + Vehicle->physics->air.compressor.running * 4
-                + Vehicle->physics->lineBreaker.closed * 8
+                + Vehicle->physics->converter.IsRunning() * 2
+                + Vehicle->physics->air.compressor.IsRunning() * 4
+                + Vehicle->physics->lineBreaker.IsClosed() * 8
 #ifdef EU07_USEOLDDOORCODE
                 + Vehicle->physics->DoorLeftOpened * 16
                 + Vehicle->physics->DoorRightOpened * 32
@@ -306,7 +306,7 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
                 + ( false == Vehicle->physics->Doors.instances[VehicleSide::right].is_closed ) * 32
 #endif
                 + Vehicle->physics->FuseFlag * 64
-                + Vehicle->physics->DepartureSignal * 128;
+                + Vehicle->physics->DepartureSignal() * 128;
     // WriteLog("Zapisalem stare");
     // WriteLog("Mam patykow "+IntToStr(t->DynamicObject->iAnimType[ANIM_PANTS]));
     for (int p = 0; p < 4; p++)
@@ -328,8 +328,8 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
         r.fPar[27 + p] =
             Vehicle->physics->ShowCurrent(p + 1); // amperomierze kolejnych grup
     // WriteLog("zapisalem prady");
-    r.iPar[30] = Vehicle->physics->WarningSignal; // trabienie
-    r.fPar[31] = Vehicle->physics->pantographCircuit.supplyVoltage; // napiecie WN
+    r.iPar[30] = Vehicle->physics->WarningSignal(); // trabienie
+    r.fPar[31] = Vehicle->physics->pantographCircuit.SupplyVoltage(); // napiecie WN
     // WriteLog("Parametry gotowe");
     i <<= 2; // ilość bajtów
     r.cString[i] = char(j); // na końcu nazwa, żeby jakoś zidentyfikować
