@@ -30,15 +30,52 @@ reference for it.
 and returns the force at the rims, the torque, the boiler state, the stores and the masses. Adhesion, slip, resistances and
 brakes stay in the game. Units: bar gauge, °C, kW, N, N m, kg, kg/s, m; inside the library SI.
 
+A call takes at most one second of the time it is given (`steam::detailed::longest_step`) and drops the rest. The code that
+calls it advances a longer time in parts of a second at most; otherwise the locomotive falls behind the vehicle it drives.
+A step that isn't a positive finite number changes nothing.
+
+The coal and the water come out of the tender: with it empty the firing and the injectors give nothing. The injectors need
+some 3 bar in the boiler (`boiler::takes_feed()`); under it they feed nothing and take no water. `feed_flow` is what reached
+the boiler. The blowdown asked for is the flow at the working pressure: a lower pressure drives less of it, as through an
+orifice, and it ends with the water. The blower blows nothing without a pressure over the air outside.
+
+## Limits
+
+* The boiler is a boiler in steam: its pressure is looked for between 0.6 and 24.5 bar absolute (86 °C saturated at the low
+  end). A boiler left to cool stays at 0.6 bar, so lighting up from cold isn't modelled.
+* The engine goes up to 150 rad/s of the driving wheels (about 500 km/h); a faster turn is taken as that.
+
+## Cost
+
+One simulated minute of `locomotive::step()` at 60 steps a second, on one core of a 2.3 GHz Xeon, GCC 13 `-O3`:
+
+| Speed | Work for the minute | Share of one core |
+| --- | --- | --- |
+| standing, regulator shut | 1.0 s | 2% |
+| 5 km/h, 80% cutoff | 2.2 s | 4% |
+| 60 km/h, 30% cutoff | 2.7 s | 4% |
+| 100 km/h, 25% cutoff | 2.9 s | 5% |
+
+The engine takes most of it: its substeps don't get fewer at low speed. It decides how many locomotives a scenery can run
+this model for, and at what time acceleration.
+
 ## Verification
 
-The code is a port of the Python reference model of the Pt31 (`fizyka/`). `tests/unit/test_steam_detailed.cpp` holds
-the checks against it:
+The code is a port of the Python reference model of the Pt31. That model is kept with the Pt31 project of the author, not
+in this repository. What it gives in fifteen steady states (speed 20-110 km/h, cutoff 20-50%) is in
+`docs/steam_detailed_reference.json`, one record per state with every output of the model (the names are the Polish ones of
+the model, each with its unit at the end: `cisnienie_kotla_bar`, `spalanie_kg_s`, `temp_dymnicy_C`...). The boiler test takes
+its state and its figures from the first record. The engine figures of the tests come from runs of the engine of that model
+alone, on steam of a fixed state, with the inputs `run_engine()` of the test repeats.
+
+`tests/unit/test_steam_detailed.cpp` holds the checks:
 
 * steam tables against IAPWS-IF97 values (the full tables agreed with the reference CSV to 7·10⁻⁷),
 * valve gear: cutoff reached, events in order, marching equal to following,
 * engine: torque, steam flow and indicated power at 60 km/h, at a crawl, in reverse gear, with the regulator shut (≤ 1%),
 * boiler: the steady state at 20 km/h / 50% cutoff (≤ 0.5%, the reference file is the state after a step).
+* the balances and the limits, which have no reference figure: the mass and the energy of the boiler, the feed, the safety
+  valves, the fusible plug, the blower and the blowdown, the cylinder cocks, the stores of the tender, bad time steps.
 
 ## Not in this change
 

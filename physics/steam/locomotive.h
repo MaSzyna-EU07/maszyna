@@ -35,7 +35,7 @@ struct locomotive_controls
 	double firing{0.0}; // kg/s of coal shovelled onto the grate
 	double live_steam_injector{0.0}; // 0..1
 	double exhaust_steam_injector{0.0};
-	double blowdown{0.0}; // kg/s
+	double blowdown{0.0}; // kg/s at the working pressure of the boiler; a lower pressure drives less
 	double clinkering{0.0}; // kg/s
 	double air_pump{0.0}; // 0..1, from the brake
 	bool generator{false};
@@ -69,7 +69,7 @@ struct locomotive_output
 	double regulator_flow{0.0}; // kg/s
 	double auxiliary_flow{0.0}; // kg/s
 	double safety_valve_flow{0.0}; // kg/s
-	double feed_flow{0.0}; // kg/s
+	double feed_flow{0.0}; // kg/s, what reached the boiler and left the tender
 	bool safety_valves_open{false};
 	bool fusible_plug_melted{false};
 	double evaporation_power{0.0}; // kW
@@ -116,8 +116,11 @@ class locomotive
 	explicit locomotive(parameters const &Parameters = {});
 
 	// advances the locomotive by the time step with the driving wheels turning at the given angular velocity (+ forwards).
-	// a second of the step at most is taken; with a step that isn't a positive number the locomotive stays as it is.
-	// the coal shovelled comes out of the tender: with the tender empty the firing puts nothing on the grate
+	// a second of the step at most is taken (steam::detailed::longest_step) and the rest of a longer one is dropped: the
+	// code that calls it advances a longer time in parts of a second at most, or the locomotive falls behind the vehicle
+	// it drives. with a step that isn't a positive number the locomotive stays as it is.
+	// the coal shovelled and the water fed come out of the tender: with the tender empty the firing puts nothing on the
+	// grate and the injectors feed nothing, and they take no water while the boiler takes no feed (boiler::takes_feed())
 	locomotive_output step(double Deltatime, double Omega, locomotive_controls const &Controls, locomotive_environment const &Environment);
 	// the air the locomotive works in, from the weather
 	void set_ambient(ambient_parameters const &Ambient);

@@ -32,12 +32,15 @@ struct feed_water
 	double steam_left{0.0}; // of the exhaust steam, to the blast pipe
 };
 
-feed_water feed(auxiliary_parameters const &Auxiliaries, locomotive_controls const &Controls, double const TenderWater, double const NozzleFlow)
+// Available: the most the injectors can feed, kg/s: what the tender still holds, taken over the step, and none while the
+// boiler takes no feed. what they feed is what leaves the tender and what reaches the boiler
+feed_water feed(auxiliary_parameters const &Auxiliaries, locomotive_controls const &Controls, double const Available, double const NozzleFlow)
 {
 	feed_water result;
 	auto const exhaust{Auxiliaries.injector_flow[1] * Controls.exhaust_steam_injector};
-	result.flow = TenderWater > 0.0 ? Auxiliaries.injector_flow[0] * Controls.live_steam_injector + exhaust : 0.0;
-	result.warming = result.flow > 0.0 && NozzleFlow > exhaust_injector_least_flow ? exhaust_injector_warming * exhaust / result.flow : 0.0;
+	auto const wanted{Auxiliaries.injector_flow[0] * Controls.live_steam_injector + exhaust};
+	result.flow = std::clamp(wanted, 0.0, std::max(Available, 0.0));
+	result.warming = result.flow > 0.0 && NozzleFlow > exhaust_injector_least_flow ? exhaust_injector_warming * exhaust / wanted : 0.0;
 	result.steam_left = std::max(NozzleFlow - (result.warming > 0.0 ? exhaust_injector_steam * exhaust : 0.0), 0.0);
 	return result;
 }
@@ -95,7 +98,9 @@ locomotive_output locomotive::step(double const Deltatime, double const Omega, l
 	drive.smokebox_pressure = ambient.pressure - last.smokebox_vacuum;
 	auto const engine_result{steam_engine.step(time, Omega, drive)};
 	// the injectors and the auxiliaries
-	auto const water{feed(auxiliaries, Controls, tender_water, engine_result.nozzle_flow)};
+	// the water comes out of the tender: the last of it is fed and no more, and none while the boiler takes no feed
+	auto const available{time > 0.0 && boiler.takes_feed() ? tender_water / time : 0.0};
+	auto const water{feed(auxiliaries, Controls, available, engine_result.nozzle_flow)};
 	auto const auxiliary{auxiliary_steam(auxiliaries, Controls)};
 	// the boiler
 	boiler_input fire;

@@ -85,6 +85,9 @@ class boiler
 	// advances the boiler by the time step, a second of it at most; with a step that isn't a positive number the boiler
 	// stays as it is and gives the figures of its last step
 	boiler_output step(double Deltatime, boiler_input const &Input);
+	// the injectors can feed the boiler: they need its pressure, and under some 3 bar they don't work. while they don't,
+	// step() takes no feed, and the locomotive takes no water out of the tender
+	bool takes_feed() const;
 	// the air the boiler burns its fuel in and loses its heat to, from the weather
 	void set_ambient(ambient_parameters const &Ambient);
 	// what the fire gives for the air flow, the state of the fire and the boiler as they are

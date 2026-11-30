@@ -13,7 +13,8 @@
 
 // the detailed (crank angle resolved) model of a steam locomotive, physics/steam/*. it stands apart from the vehicle (nothing
 // of it is in the vehicle physics), so it is tested on its own. the reference figures come from the Python model of the Pt31
-// (fizyka/model) that the C++ code is a port of
+// (fizyka/model) that the C++ code is a port of. the figures of that model in fifteen steady states are in
+// docs/steam_detailed_reference.json: the boiler is checked against the first of them (20 km/h, 50% cutoff)
 
 namespace
 {
@@ -193,10 +194,181 @@ TEST_CASE("boiler: the water and the steam keep the mass and the energy of the b
 	boiler_input input;
 	input.regulator_flow = 1.0;
 	input.dampers = 1.0;
-	tank.step(1.0, input);
+	auto const energy{tank.energy};
+	auto const output{tank.step(1.0, input)};
 	// a second of taking a kilogram of steam out of a boiler with no feed
 	CHECK(tank.mass == doctest::Approx(mass - 1.0).epsilon(1.0e-6));
 	CHECK(tank.pressure < 10.0 * bar + data.ambient.pressure);
+	// the energy: the heat of the fire comes in, the steam taken carries its enthalpy out, the lagging loses the rest
+	CHECK(output.safety_valve_flow == 0.0);
+	CHECK(output.blower_flow == 0.0);
+	CHECK(output.heat_lost > 0.0);
+	CHECK(tank.energy == doctest::Approx(energy + output.heat_to_water - 1.0 * output.enthalpy_taken - output.heat_lost).epsilon(1.0e-12));
+	// the steam leaves with some 2.78 MJ a kilogram at this pressure, so the boiler has that much less
+	CHECK(energy - tank.energy + output.heat_to_water - output.heat_lost == doctest::Approx(2.78e6).epsilon(0.01));
+}
+
+TEST_CASE("boiler: the feed brings its mass and the heat of its water, and none under the pressure the injectors need")
+{
+	parameters const data;
+	boiler fed{data};
+	fed.set_state(10.0 * bar + data.ambient.pressure, data.boiler.water_volume_normal);
+	CHECK(fed.takes_feed());
+	auto const mass{fed.mass};
+	auto const energy{fed.energy};
+	boiler_input input;
+	input.feed_flow = 4.0;
+	auto const output{fed.step(1.0, input)};
+	CHECK(fed.mass == doctest::Approx(mass + 4.0).epsilon(1.0e-9));
+	// four kilograms of water at 12 °C: some 50 kJ each over the freezing point
+	auto const brought{fed.energy - energy - output.heat_to_water + output.heat_lost};
+	CHECK(brought == doctest::Approx(4.0 * 4186.0 * 12.0).epsilon(1.0e-6));
+	// under 3 bar the injectors don't work: the boiler takes nothing of the feed it is given
+	boiler low{data};
+	low.set_state(2.0 * bar + data.ambient.pressure, data.boiler.water_volume_normal);
+	CHECK_FALSE(low.takes_feed());
+	auto const low_mass{low.mass};
+	low.step(1.0, input);
+	CHECK(low.mass == doctest::Approx(low_mass).epsilon(1.0e-12));
+}
+
+TEST_CASE("boiler: the safety valves open at the working pressure and shut again a little under it")
+{
+	parameters const data;
+	boiler_input const input;
+	auto const blowing{[&data, &input](boiler &Boiler, double const Gauge) {
+		Boiler.set_state(Gauge + data.ambient.pressure, data.boiler.water_volume_normal);
+		return Boiler.step(1.0e-6, input).safety_valve_flow;
+	}};
+	boiler valves{data};
+	auto const working{data.boiler.working_pressure};
+	auto const shut{working - data.boiler.safety_valve_blowdown};
+	// under the working pressure they stay shut
+	CHECK(blowing(valves, working - 0.2e5) == 0.0);
+	CHECK_FALSE(valves.safety_valves_open);
+	// at it they pop
+	CHECK(blowing(valves, working + 0.05e5) > 0.0);
+	CHECK(valves.safety_valves_open);
+	// and go on blowing as the pressure falls, until it is under the working pressure by their blowdown
+	CHECK(blowing(valves, shut + 0.1e5) > 0.0);
+	CHECK(valves.safety_valves_open);
+	CHECK(blowing(valves, shut - 0.1e5) == 0.0);
+	CHECK_FALSE(valves.safety_valves_open);
+	// shut, they stay shut on the way back up to the working pressure
+	CHECK(blowing(valves, shut + 0.1e5) == 0.0);
+	CHECK_FALSE(valves.safety_valves_open);
+}
+
+TEST_CASE("boiler: the blower and the blowdown take nothing without a pressure over the air outside")
+{
+	parameters const data;
+	boiler_input input;
+	input.blower = 1.0;
+	input.blowdown = 5.0;
+	// a boiler gone cold, under the pressure of the air: the blower blows no steam (and adds none), the valve lets no water out
+	boiler cold{data};
+	cold.set_state(0.8 * bar, data.boiler.water_volume_normal);
+	auto const cold_mass{cold.mass};
+	auto const none{cold.step(1.0, input)};
+	CHECK(none.blower_flow == 0.0);
+	CHECK(cold.mass == doctest::Approx(cold_mass).epsilon(1.0e-12));
+	// at the working pressure the blowdown is the flow asked for, at a quarter of it half of that
+	boiler full{data};
+	full.set_state(data.boiler.working_pressure - 0.1e5 + data.ambient.pressure, data.boiler.water_volume_normal);
+	input.blower = 0.0;
+	auto const full_mass{full.mass};
+	full.step(1.0, input);
+	CHECK(full_mass - full.mass == doctest::Approx(5.0 * std::sqrt((data.boiler.working_pressure - 0.1e5) / data.boiler.working_pressure)).epsilon(1.0e-6));
+	boiler quarter{data};
+	quarter.set_state(data.boiler.working_pressure / 4.0 + data.ambient.pressure, data.boiler.water_volume_normal);
+	auto const quarter_mass{quarter.mass};
+	quarter.step(1.0, input);
+	CHECK(quarter_mass - quarter.mass == doctest::Approx(2.5).epsilon(1.0e-6));
+	// the valve held open can't let out more water than the boiler holds: the mass stays over nothing, the figures stay numbers
+	boiler drained{data};
+	drained.set_state(10.0 * bar + data.ambient.pressure, 0.5);
+	input.blowdown = 1.0e6;
+	for (auto step{0}; step < 20; ++step)
+	{
+		drained.step(1.0, input);
+	}
+	CHECK(drained.mass > 0.0);
+	CHECK(std::isfinite(drained.pressure));
+	CHECK(std::isfinite(drained.energy));
+}
+
+TEST_CASE("boiler: the crown bared to a hot fire melts the fusible plug, which then empties the boiler")
+{
+	parameters const data;
+	boiler bared{data};
+	// the water a good way under the lowest level allowed, over the fire of the steady state of the reference model
+	bared.set_state(12.0 * bar + data.ambient.pressure, data.boiler.water_volume_min - 0.2 * data.boiler.water_surface);
+	bared.fuel_mass = 432.71918718087386;
+	bared.air_flow = 4.554070177742238;
+	bared.superheater_temperature = 344.71654154353615 + kelvin;
+	boiler_input input;
+	input.nozzle_flow = 2.209533762842864;
+	input.nozzle_velocity = 247.0;
+	input.nozzle_volume = 3.4;
+	CHECK_FALSE(bared.fusible_plug_melted);
+	bared.step(1.0e-3, input);
+	CHECK(bared.fusible_plug_melted);
+	// melted, it lets the steam out, with nothing else taken
+	auto const mass{bared.mass};
+	bared.step(1.0, input);
+	CHECK(bared.mass < mass - 0.1);
+	// with the water over the crown the same fire leaves the plug whole
+	boiler covered{data};
+	covered.set_state(12.0 * bar + data.ambient.pressure, data.boiler.water_volume_normal);
+	covered.fuel_mass = bared.fuel_mass;
+	covered.air_flow = 4.554070177742238;
+	covered.step(1.0e-3, input);
+	CHECK_FALSE(covered.fusible_plug_melted);
+}
+
+TEST_CASE("engine: the open cylinder cocks let steam out of the cylinders, the shut ones none at this pressure")
+{
+	constexpr double boiler_pressure{10.0e5};
+	parameters const data;
+	auto const steam{saturation(boiler_pressure)};
+	auto const cocks_flow{[&data, &steam](bool const Open) {
+		engine drive{data};
+		drive.warm_up(480.0, 9.0e5, 600.0);
+		engine_input input;
+		input.regulator = 0.3;
+		input.reverser = 0.7;
+		input.cylinder_cocks = Open;
+		input.boiler_pressure = boiler_pressure;
+		input.steam_volume = steam.vapour_volume;
+		input.steam_enthalpy = steam.vapour_enthalpy;
+		input.superheater_temperature = 600.0;
+		input.smokebox_pressure = 1.0e5;
+		auto flow{0.0};
+		for (auto step{0}; step < 40; ++step)
+		{
+			flow += drive.step(0.05, 2.0, input).cocks_flow;
+		}
+		return flow / 40.0;
+	}};
+	CHECK(cocks_flow(true) > 0.01);
+	CHECK(cocks_flow(false) == 0.0);
+}
+
+TEST_CASE("locomotive: the air it works in sets the gauge pressure it shows and the heat it loses")
+{
+	locomotive_controls const controls;
+	locomotive lowland;
+	locomotive mountain;
+	ambient_parameters thin;
+	thin.pressure = 0.8e5;
+	thin.temperature = 253.15;
+	mountain.set_ambient(thin);
+	auto const at_sea{lowland.step(0.05, 0.0, controls, {})};
+	auto const up_high{mountain.step(0.05, 0.0, controls, {})};
+	// the same boiler shows the more on its gauge the thinner the air about it, by the difference of the two
+	CHECK(up_high.boiler_pressure - at_sea.boiler_pressure == doctest::Approx((1.01325e5 - 0.8e5) / bar).epsilon(1.0e-3));
+	// and loses the more heat to the colder air
+	CHECK(up_high.lagging_loss > at_sea.lagging_loss);
 }
 
 TEST_CASE("locomotive: a few seconds under steam keep the stores and the pressure sane")
@@ -361,6 +533,50 @@ TEST_CASE("locomotive: with the tender empty the firing puts no coal on the grat
 	back.step(0.05, 0.0, negative, {});
 	CHECK(back.tender_coal == coal);
 	CHECK(back.steam_boiler.fuel_mass <= grate);
+}
+
+TEST_CASE("locomotive: the injectors feed what the tender holds, and take no water while the boiler takes no feed")
+{
+	locomotive_controls feeding;
+	feeding.live_steam_injector = 1.0;
+	locomotive_controls const idle;
+	// an empty tender with the injector on, and a full one with it off: the same boiler
+	locomotive empty;
+	empty.tender_water = 0.0;
+	locomotive standing_by;
+	locomotive_output with_none;
+	locomotive_output with_rest;
+	for (auto step{0}; step < 40; ++step)
+	{
+		with_none = empty.step(0.05, 0.0, feeding, {});
+		with_rest = standing_by.step(0.05, 0.0, idle, {});
+	}
+	CHECK(with_none.tender_water == 0.0);
+	CHECK(with_none.feed_flow == 0.0);
+	CHECK(with_none.water_mass == with_rest.water_mass);
+	// the last of the water: two kilograms in the tender are two kilograms in the boiler, whatever the injector could give
+	locomotive last;
+	last.tender_water = 2.0;
+	auto fed{0.0};
+	for (auto step{0}; step < 40; ++step)
+	{
+		with_none = last.step(0.05, 0.0, feeding, {});
+		fed += with_none.feed_flow * 0.05;
+	}
+	CHECK(with_none.tender_water == 0.0);
+	CHECK(fed == doctest::Approx(2.0).epsilon(1.0e-9));
+	// (the boiler fed runs a little cooler, so it also blows a little less off: the two differ by a hair over the two kilograms)
+	CHECK(with_none.water_mass - with_rest.water_mass == doctest::Approx(2.0).epsilon(0.05));
+	// a boiler under the pressure the injectors need: the tender keeps its water, and no feeding is shown
+	parameters const data;
+	locomotive low;
+	low.steam_boiler.set_state(2.0 * bar + data.ambient.pressure, data.boiler.water_volume_normal);
+	auto const water{low.tender_water};
+	auto const low_mass{low.steam_boiler.mass};
+	with_none = low.step(0.05, 0.0, feeding, {});
+	CHECK(with_none.feed_flow == 0.0);
+	CHECK(low.tender_water == water);
+	CHECK(low.steam_boiler.mass == doctest::Approx(low_mass).epsilon(1.0e-9));
 }
 
 TEST_CASE("locomotive: a time step that isn't a number changes nothing and gives numbers")

@@ -37,6 +37,7 @@ constexpr double safety_valve_discharge{0.8};
 constexpr double plug_hole{2.0e-4}; // m²
 constexpr double plug_exposed_temperature{900.0}; // K of the gases over the exposed crown
 constexpr double exposed_crown{0.10}; // m of level under the lowest allowed
+constexpr double minimum_feed_pressure{3.0e5}; // gauge, under which the injectors don't feed
 
 double gas_heat_capacity(double const Temperature)
 {
@@ -435,6 +436,11 @@ double boiler::draught_surplus(boiler_input const &Input, double const BlowerFlo
 	return ejector + natural - resistance(AirFlow, Input.dampers, burning.tube_pressure_drop);
 }
 
+bool boiler::takes_feed() const
+{
+	return pressure - m_parameters.ambient.pressure > minimum_feed_pressure;
+}
+
 boiler_output boiler::step(double const Deltatime, boiler_input const &Input)
 {
 	// no time to take: the boiler as it is
@@ -445,12 +451,12 @@ boiler_output boiler::step(double const Deltatime, boiler_input const &Input)
 	}
 	constexpr double blower_overpressure_limit{1.2};
 	constexpr double clinker_per_ash{clinker_share};
-	constexpr double minimum_feed_pressure{3.0e5}; // gauge, under which the injectors don't feed
 	auto const &data{m_parameters.boiler};
 	auto const &draught{m_parameters.draught};
 	auto const &ambient{m_parameters.ambient};
 	boiler_output output;
-	output.blower_flow = draught.blower_flow * Input.blower * std::min((pressure - ambient.pressure) / data.working_pressure, blower_overpressure_limit);
+	// the blower blows with the pressure of the boiler over the air outside: none of it, and no steam, without one
+	output.blower_flow = draught.blower_flow * Input.blower * std::clamp((pressure - ambient.pressure) / data.working_pressure, 0.0, blower_overpressure_limit);
 	// the air follows the draught with the inertia of the gases of the boiler
 	auto const draughtflow{draught_flow(Input, output.blower_flow)};
 	air_flow += (draughtflow - air_flow) * std::min(time / draught.gas_inertia, 1.0);
@@ -484,9 +490,13 @@ boiler_output boiler::step(double const Deltatime, boiler_input const &Input)
 	output.enthalpy_taken = line.liquid_enthalpy + output.dryness_taken * (line.vapour_enthalpy - line.liquid_enthalpy);
 	output.heat_lost = data.lagging_transmittance * data.lagging_surface * (line.temperature - ambient.temperature) * (1.0 + 0.25 * std::pow(std::abs(Input.relative_speed), 0.6));
 	output.heat_to_water = output.fire.firebox_heat + output.fire.tube_heat + output.fire.flue_heat;
-	auto const feed{gauge > minimum_feed_pressure ? Input.feed_flow : 0.0};
+	auto const feed{takes_feed() ? Input.feed_flow : 0.0};
 	auto const feed_enthalpy{feed_water_heat * (m_parameters.auxiliaries.feed_temperature + Input.feed_heating - kelvin)};
-	auto blowdown{Input.blowdown};
+	// the blowdown valve lets the water out under the pressure of the boiler, as an orifice does: the flow asked for is the
+	// one at the working pressure, a lower pressure drives less of it and none drives none. it ends with the water
+	auto const driven{std::sqrt(std::max(gauge, 0.0) / data.working_pressure)};
+	auto const water_left{std::max(water_volume, 0.0) / line.liquid_volume};
+	auto blowdown{std::clamp(Input.blowdown * driven, 0.0, water_left / time)};
 	if (fusible_plug_melted)
 	{
 		blowdown += orifice_flow({plug_hole, safety_valve_discharge}, {pressure, line.vapour_volume}, ambient.pressure);
