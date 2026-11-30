@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
+#include "utilities/lazyrandom.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
 #include "Console.h"
@@ -671,10 +672,12 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
     auto const seed { static_cast<std::uint32_t>( Global.random_engine() ) };
     auto const steps = [ & ]( std::uint32_t const Group ) {
         auto const &members { m_groups[ Group ] };
-        std::seed_seq groupseed { seed, members.front() };
-        std::mt19937 engine { groupseed }; // NOSONAR: randomness of the simulation, not of anything security-relevant
-        auto *const threadengine { thread_random_engine() };
-        set_thread_random_engine( &engine );
+        // seeded at the first draw, if the group makes one: the seeding took longer than the steps of most groups
+        lazy_random_engine engine;
+        engine.seed[ 0 ] = seed;
+        engine.seed[ 1 ] = members.front();
+        auto *const threadengine { thread_lazy_random_engine() };
+        set_thread_lazy_random_engine( &engine );
         // the hoses join only vehicles coupled with each other, which are in one group: the air they carry is exchanged
         // within the group after each step, as update_brake_pipes() does for all the vehicles in one thread
         std::vector<physics::Vehicle *> pipes;
@@ -701,7 +704,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
             // the vehicles going by one step take it with the time of all of them
             m_items[ index ]->UpdateForce( coarse( index ) ? totaltime : Deltatime );
         }
-        set_thread_random_engine( threadengine ); };
+        set_thread_lazy_random_engine( threadengine ); };
 
     Workers().run(
         m_threadgroups.size(), Threads,

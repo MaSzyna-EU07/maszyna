@@ -28,6 +28,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 //#endif
 
 #include "utilities/utilities.h"
+#include "utilities/lazyrandom.h"
 #include "utilities/Globals.h"
 #include "utilities/parser.h"
 #include "utilities/U8.h"
@@ -181,12 +182,32 @@ bool ClearFlag(int &Flag, int const Value)
 namespace
 {
 thread_local std::mt19937 *t_random_engine{nullptr}; // NOSONAR: randomness of the simulation, not of anything security-relevant
+thread_local lazy_random_engine *t_lazy_random_engine{nullptr};
 
 std::mt19937 &random_engine() // NOSONAR: randomness of the simulation, not of anything security-relevant
 {
+	if (t_lazy_random_engine != nullptr)
+	{
+		if (false == t_lazy_random_engine->engine.has_value())
+		{
+			std::seed_seq seed{t_lazy_random_engine->seed[0], t_lazy_random_engine->seed[1]};
+			t_lazy_random_engine->engine.emplace(seed);
+		}
+		return *t_lazy_random_engine->engine;
+	}
 	return t_random_engine != nullptr ? *t_random_engine : Global.random_engine;
 }
 } // namespace
+
+void set_thread_lazy_random_engine(lazy_random_engine *Engine)
+{
+	t_lazy_random_engine = Engine;
+}
+
+lazy_random_engine *thread_lazy_random_engine()
+{
+	return t_lazy_random_engine;
+}
 
 void set_thread_random_engine(std::mt19937 *Engine) // NOSONAR: randomness of the simulation, not of anything security-relevant
 {
