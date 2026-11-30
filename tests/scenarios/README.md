@@ -395,6 +395,15 @@ on level ground, on an embankment 4 m high and in a cutting, made of triangle st
 centre (-600, 400), the cross section swept along it every 0.03 rad; the banks of the cutting rise 4 m at 1:1.5, then
 on at 1:5).
 
+The `eu07_td_overspeed_bad_limit*` cases (fragment `td_overspeed_bad_limit.scn`) have that curve with a speed limit of
+140 km/h, which it doesn't take (the EU07 overturns in it at about 108 km/h), and a straight track of 900 m on from it:
+a defect of the data, as `physics.trackcheck` finds on some tracks of the bundled sceneries. With
+`physics.derailment.trustlimits` (the default `yes`) the limit is trusted up to 1.1 times it and 5 km/h,
+159 km/h: an EU07 without a driver at 140 km/h stays on the rails and the log names the track once
+(`derailment monitor: data: ...`) in `eu07_td_overspeed_bad_limit`; at 175 km/h it overturns
+(`eu07_td_overspeed_bad_limit_fast`), and so it does at 140 km/h with `physics.derailment.trustlimits no`
+(`eu07_td_overspeed_bad_limit_untrusted`).
+
 `eu07_td_cold_connect` (fragment `td_cold_connect.scn`) has an EU07 with a hand brake
 (`4E-ZEZ_GREY`; the plain `4e` has none) standing cold on track 1 of Stacja1 (trainset velocity 0,
 so it starts with the hand brake on) and two coaches standing 45 m ahead of it. Its driver sleeps
@@ -613,8 +622,8 @@ staging f15ea405 of 2026-11-23):
 | case | report | result |
 | --- | --- | --- |
 | `wrzosy_pxe336080_couples` | #524 | passes: ordered to, the locomotive couples to the rake (`couples`, 262 s) and takes it out of the depot (696 s). The scenery itself gives no such order |
-| `baltyk_skm1_roj55324_shunting_signal` | #525 | passes, with four seeds: the unit on the siding is let into the platforms 4 minutes after the start, once the shunter beside it has done its first moves, and leaves at 10:42 |
-| `baltyk_skm1_roj55321_departure` | #525 | passes, with three seeds: the unit in the platform leaves at 10:34 |
+| `baltyk_skm1_roj55324_shunting_signal` | #525 | passes, with four seeds: the unit on the siding is let into the platforms 4 minutes after the start, once the shunter beside it has done its first moves, and leaves at 10:42. Since SVN r9644 (2026-11-15) the mission's unit is ED78-019A instead of EN90-009A; with it the case passes on staging b7f2186a1 (one seed) |
+| `baltyk_skm1_roj55321_departure` | #525 | passes, with three seeds: the unit in the platform leaves at 10:34. Since SVN r9644 (2026-11-15) the mission's unit is EN57AL-1230ra instead of EN71-014ra; with it the case passes on staging b7f2186a1 (one seed) |
 | `l053_poranek_tme222158_debica` | #421 | passes: TME222158 gets the exit signal to Sandomierz (step 6 of `deb_tme222158_stat`) after 4086.2 s. On master of 2026-11-11 the station jammed 4 minutes after the start, the AI of EP07-338'16 passed the shunting signal Tm4 at stop at 29 km/h; #409 fixed that. On staging f15ea405 (2026-11-23) the station's SM42-1096 jammed it next: ordered to uncouple at step 10 of `deb_sm42_stat`, with its cut standing across `debica_k_sem_info` at stop, it stayed braked and never got the coupler off (standstill after 4347 s), until the AI kept the locomotive released while it pushes the buffers in to uncouple (`sm42_td_uncouple_past_signal`) |
 | `l053_poranek_tme222158_debica_et21` | #421 | passes after 4131.6 s. On master of 2026-11-11, with an ET21 as in the report, the locomotive stopped for good at Debica Towarowa, on the headshunt 20 m past the end of the overhead wire, and its driver never got out of `Prepare_engine`. Since #409 the ET21 gets through Debica Towarowa (steps 1-5 of `dt_tme222158_stat`) to Debica; there it waited for the SM42 as `l053_poranek_tme222158_debica` did, until the same fix |
 | `l053_poludnie_roj32134_debica` | #506 | passes: both trains run and the unit ends at Debica after 6134 s; no train in its way |

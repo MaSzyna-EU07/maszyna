@@ -185,16 +185,16 @@ bool scene_walk::Render_interior( bool const Alpha ) {
         glm::dvec3 const originoffset { dynamic->vPosition - m_renderpass.pass_camera.position() };
         float const squaredistance{ glm::length2( glm::vec3{ originoffset } / Global.ZoomFactor ) };
         dynamics.emplace_back( squaredistance, dynamic );
-        dynamic = dynamic->Next( coupling::permanent );
+        dynamic = dynamic->Next( Coupling::permanent );
     }
     // draw also interiors of permanently coupled vehicles in front, if there's any
-    dynamic = simulation::Train->Dynamic()->Prev( coupling::permanent );
+    dynamic = simulation::Train->Dynamic()->Prev( Coupling::permanent );
     while( dynamic != nullptr ) {
 
         glm::dvec3 const originoffset { dynamic->vPosition - m_renderpass.pass_camera.position() };
         float const squaredistance{ glm::length2( glm::vec3{ originoffset } / Global.ZoomFactor ) };
         dynamics.emplace_back( squaredistance, dynamic );
-        dynamic = dynamic->Prev( coupling::permanent );
+        dynamic = dynamic->Prev( Coupling::permanent );
     }
     if( Alpha ) {
         std::sort(
@@ -287,19 +287,19 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
     return true;
 }
 
-bool scene_walk::Render_coupler_adapter( TDynamicObject *Dynamic, float const Squaredistance, int const End, bool const Alpha ) {
+bool scene_walk::Render_coupler_adapter( TDynamicObject *Dynamic, float const Squaredistance, VehicleEnd const End, bool const Alpha ) {
 
     if( Dynamic->m_coupleradapters[ End ] == nullptr ) { return false; }
     gfx::walk_sync::vehicle_hold hold;
 
     auto const position { glm::dvec3 {
         0.f,
-        Dynamic->MoverParameters->Couplers[ End ].adapter_height,
-        ( Dynamic->MoverParameters->Couplers[ End ].adapter_length + Dynamic->MoverParameters->Dim.L * 0.5 ) * ( End == end::front ? 1 : -1 ) } };
+        Dynamic->CouplerAdapterHeight( End ),
+        ( Dynamic->CouplerAdapterLength( End ) + Dynamic->Dimensions().L * 0.5 ) * ( End == VehicleEnd::front ? 1 : -1 ) } };
 
     auto const angle { glm::vec3{
         0,
-        ( End == end::front ? 0 : 180 ),
+        ( End == VehicleEnd::front ? 0 : 180 ),
         0 } };
 
     if( Alpha ) {
@@ -1930,8 +1930,8 @@ bool scene_walk::Render(TDynamicObject *Dynamic)
             Render( attachment, Dynamic->Material(), squaredistance );
         }
         // optional coupling adapters
-        Render_coupler_adapter( Dynamic, squaredistance, end::front );
-        Render_coupler_adapter( Dynamic, squaredistance, end::rear );
+        Render_coupler_adapter( Dynamic, squaredistance, VehicleEnd::front );
+        Render_coupler_adapter( Dynamic, squaredistance, VehicleEnd::rear );
 
         // post-render cleanup
 		if (gfx::vehicle_shade(Dynamic) > 0.0f)
@@ -1956,8 +1956,8 @@ bool scene_walk::Render(TDynamicObject *Dynamic)
             Render( attachment, Dynamic->Material(), squaredistance );
         }
         // optional coupling adapters
-        Render_coupler_adapter( Dynamic, squaredistance, end::front );
-        Render_coupler_adapter( Dynamic, squaredistance, end::rear );
+        Render_coupler_adapter( Dynamic, squaredistance, VehicleEnd::front );
+        Render_coupler_adapter( Dynamic, squaredistance, VehicleEnd::rear );
         if( Dynamic->mdLoad ) {
             // renderowanie nieprzezroczystego ładunku
             Render( Dynamic->mdLoad, Dynamic->Material(), squaredistance, { 0.f, Dynamic->LoadOffset, 0.f }, {} );
@@ -2138,6 +2138,37 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	return result;
 }
 
+// opaque characters of a text display, laid out in a row the same way as the translucent ones
+void scene_walk::Render_text(TSubModel *Submodel)
+{
+	if (TSubModel::pasText == nullptr)
+	{
+		return;
+	}
+	::glPushMatrix();
+	for (auto *p : Submodel->text_letters(*TSubModel::pasText))
+	{
+		Render(p);
+		if (p->fMatrix)
+			::glMultMatrixf(p->fMatrix->readArray()); // move on to the place of the next character
+	}
+	::glPopMatrix();
+}
+
+// opaque sub-models under the given one. the children of a text display are its character set, only the characters
+// of the displayed text are drawn
+void scene_walk::Render_children(TSubModel *Submodel)
+{
+	if (Submodel->eType == TP_TEXT)
+	{
+		Render_text(Submodel);
+	}
+	else
+	{
+		Render(Submodel->Child);
+	}
+}
+
 void scene_walk::Render(TSubModel *Submodel)
 {
 	glDebug("Render TSubModel");
@@ -2298,7 +2329,7 @@ void scene_walk::Render(TSubModel *Submodel)
 		}
 		if (Submodel->Child != nullptr)
 			if (Submodel->iAlpha & Submodel->iFlags & 0x001F0000)
-				Render(Submodel->Child);
+				Render_children(Submodel);
 
 		if (Submodel->iFlags & 0xC000)
 		{
@@ -3098,8 +3129,8 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
         Render_Alpha( attachment, Dynamic->Material(), squaredistance );
     }
     // optional coupling adapters
-    Render_coupler_adapter( Dynamic, squaredistance, end::front, true );
-    Render_coupler_adapter( Dynamic, squaredistance, end::rear, true );
+    Render_coupler_adapter( Dynamic, squaredistance, VehicleEnd::front, true );
+    Render_coupler_adapter( Dynamic, squaredistance, VehicleEnd::rear, true );
     if( Dynamic->mdLoad ) {
         // renderowanie nieprzezroczystego ładunku
         Render_Alpha( Dynamic->mdLoad, Dynamic->Material(), squaredistance, { 0.f, Dynamic->LoadOffset, 0.f }, {} );

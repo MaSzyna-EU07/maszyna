@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/uilayer.h"
 #include "utilities/Classes.h"
+#include "physics/vehicletypes.h"
 #include "rendering/renderer.h"
 
 class drivingaid_panel : public ui_expandable_panel {
@@ -28,7 +29,7 @@ private:
     std::array<char, 256> m_buffer;
     // the broken coupler next to the camera, which the panel offers to repair: the vehicle and its end
     TDynamicObject const *m_brokenvehicle { nullptr };
-    int m_brokenend { 0 };
+    VehicleEnd m_brokenend { VehicleEnd::front };
 };
 
 class timetable_panel : public ui_expandable_panel {
@@ -79,7 +80,7 @@ private:
         TDynamicObject const *controlled;
         TCamera const *camera;
         TDynamicObject const *vehicle;
-        TMoverParameters *mover;
+        physics::Vehicle *physics;
         TController const *mechanik;
     };
 // methods
@@ -99,7 +100,7 @@ private:
     void update_section_uart( std::vector<text_line> &Output ) const;
 #endif
     // section update helpers
-    std::string update_vehicle_coupler( int const Side );
+    std::string update_vehicle_coupler( VehicleEnd const Side );
     std::string update_vehicle_brake() const;
     // renders provided lines, under specified collapsing header
     bool render_section( std::string const &Header, std::vector<text_line> const &Lines );
@@ -130,7 +131,7 @@ private:
     // the coupler nearest to the camera
     struct coupler_pick {
         TDynamicObject const *vehicle { nullptr };
-        int end { 0 };
+        VehicleEnd end { VehicleEnd::front };
     };
     coupler_pick m_coupler;
     bool m_couplerbothends { true }; // changes to the parameters apply to the end of the other vehicle of the pair too

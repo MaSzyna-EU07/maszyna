@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
 
 namespace
 {
@@ -3160,8 +3161,8 @@ void junction_node::update(double const Deltatime)
 		if (first != nullptr)
 		{
 			gate.distance = nearest;
-			gate.speed = std::abs(first->MoverParameters->V);
-			gate.halflength = 0.5 * first->MoverParameters->Dim.L;
+			gate.speed = std::abs(first->physics->V());
+			gate.halflength = 0.5 * first->physics->Dim.L;
 			gate.taken = ways_of(gate, first);
 			gate.active = gate.distance < std::max(gate_zone, gate.speed * gate_gap) + gate.halflength;
 		}
