@@ -126,6 +126,11 @@ editor_mode::track_under editor_mode::station_track_at(glm::dvec3 const &Point) 
 	track_under result;
 	TTrack *found{nullptr};
 	auto best{kStationReach};
+	// a track at the height clicked wins over one above or below it (a bridge, a flyover): the tracks in reach in plan are compared
+	// in bands of 3 m of height, and by the distance in plan within one. The height clicked is a guess where the terrain isn't there
+	// yet, and the ground plus the bed is off on an embankment, so a track in reach only far above or below it is still taken
+	double constexpr kHeightBand{3.0};
+	auto bestband{std::numeric_limits<int>::max()};
 	for (auto *section : simulation::Region->sections(Point, 40.f))
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
@@ -133,11 +138,11 @@ editor_mode::track_under editor_mode::station_track_at(glm::dvec3 const &Point) 
 				if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || (track->iCategoryFlag & 15) != kRailCategory)
 					continue;
 				auto const nearest{editor_track::point_at(*track, editor_track::nearest_parameter(*track, Point))};
-				if (double constexpr kAboveBelow{3.0}; std::abs(nearest.y - Point.y) > kAboveBelow)
-					continue;
 				auto const distance{plan_distance(nearest, Point)};
-				if (distance < best)
+				auto const band{static_cast<int>(std::min(std::abs(nearest.y - Point.y) / kHeightBand, 1000.0))};
+				if (distance < kStationReach && (band < bestband || (band == bestband && distance < best)))
 				{
+					bestband = band;
 					best = distance;
 					found = track;
 				}
