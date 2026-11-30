@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/common/weatherstate.h"
+#include "rendering/common/wireice.h"
 
 #include "environment/starcatalog.h"
 #include "environment/weather.h"
@@ -154,7 +155,9 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	// gfx.wetsurfaces (apply_wet() of light_common.glsl reads the water and the ice)
 	auto const &rails{weather.rails().state()};
 	auto const wet{Global.gfx_wetsurfaces};
-	m_weather.surface_state = glm::vec4{wet ? rails.water : 0.f, wet ? rails.ice : 0.f, rails.leaves, snow.wire_ice() * 1000.f};
+	// nothing of it goes to the shaders without its switch: the surfaces with gfx.wetsurfaces, the ice of the wires with the weather
+	// in the physics (gfx::wire_ice_now())
+	m_weather.surface_state = glm::vec4{wet ? rails.water : 0.f, wet ? rails.ice : 0.f, wet ? rails.leaves : 0.f, wire_ice_now().ice * 1000.f};
 	for (std::size_t i = 0; i < gl::MAX_CLOUD_LAYERS; ++i)
 	{
 		auto &target{m_weather.cloud_layers[i]};

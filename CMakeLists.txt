@@ -438,6 +438,7 @@ set(SOURCES
 "gl/glsl_common.cpp"
 "rendering/common/shadersource.cpp"
 "rendering/common/scenewalk.cpp"
+"rendering/common/wireice.cpp"
 "rendering/common/scenewalkindirect.cpp"
 "rendering/common/walksync.cpp"
 "rendering/common/instancecull.cpp"

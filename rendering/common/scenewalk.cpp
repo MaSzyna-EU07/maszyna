@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
 #include "rendering/common/arcflicker.h"
+#include "rendering/common/wireice.h"
 #include "utilities/Timer.h"
 #include "physics/vehicle.h"
 #include <algorithm>
@@ -44,9 +45,6 @@ namespace gfx
 
 namespace
 {
-
-// the ice on the wires, m, from which their lines are drawn a pixel wider: the colour of the ice starts to show at 0.3 mm (traction.frag)
-constexpr float WIRE_ICE_WIDER{0.002f};
 
 // the environment of a track the drawing takes into its light: the flag of the track (a tunnel, a canyon) only with
 // Global.gfx_tunnelflags. otherwise the light is the one of the geometry around it (gfx::sky_occlusion)
@@ -2957,17 +2955,21 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	// close grow by; param[2] each kind, mm (the glaze, the hard rime, the soft rime, the wet snow), which colour the wires
 	// the ice is shown with the weather in the physics (physics.weather), as the pantographs meet it and the wind sways the wires;
 	// without it the wires look as they did before
-	auto const &snow{simulation::Environment.weather().snow()};
-	using icekind = snow_cover::ice_kind;
-	auto const iced{Global.physics_weather.enabled};
-	auto const ice = [&snow, iced](icekind const Kind) { return iced ? snow.wire_ice(Kind) : 0.f; };
-	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), iced ? snow.wire_ice() : 0.f);
-	model_ubs.param[2] = glm::vec4(ice(icekind::glaze), ice(icekind::rime_hard), ice(icekind::rime_soft), ice(icekind::wet_snow)) * 1000.f;
+	// every value of the ice the draw takes comes from gfx::wire_ice_plan() (rendering/common/wireice.h), which has the switch
+	auto icestate{gfx::wire_ice_now()};
+	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
+	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
+	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
+	icestate.target_height = Global.gfx_buffer_size().y;
+	auto const wireice{gfx::wire_ice_plan(icestate)};
+	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), wireice.thickness);
+	model_ubs.param[2] = wireice.kinds_mm;
 
 	if (m_renderpass.draw_mode == rendermode::shadows)
 	{
-		// the shadows go with the wires blown aside (physics.weather.wireshadows), or stay as the wires stand still
-		if (Global.physics_weather.wire_shadows)
+		// the shadows go with the wires blown aside (physics.weather.wireshadows, with the weather in the physics), or stay as the
+		// wires stand still, drawn by the program they always were
+		if (Global.physics_weather.enabled && Global.physics_weather.wire_shadows)
 			walk_program(walk_shader::line_shadow);
 		else
 			walk_shadow_material(null_handle);
@@ -2976,17 +2978,17 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 		walk_program( walk_shader::line );
 
 	walk_draw(Traction->m_geometry);
-	// iced wires: their lines drawn again a pixel aside (wire_pixel() of traction.vert), so they show wider than a pixel
-	if (((m_renderpass.draw_mode == rendermode::color) || (m_renderpass.draw_mode == rendermode::reflections)) && (snow.wire_ice() >= WIRE_ICE_WIDER))
+	// iced wires: their lines drawn again a pixel aside (wire_pixel() of traction.vert), so they show wider than a pixel; the
+	// second pixel comes in by its opacity as the ice grows
+	if (wireice.wider)
 	{
-		auto const scale{std::abs(m_renderpass.pass_camera.projection()[1][1]) * static_cast<float>(std::max(Global.fb_size.y, 1))};
-		if (scale > 0.f)
-		{
-			model_ubs.param[1].w = -2.f / scale;
-			walk_draw(Traction->m_geometry);
-			++m_renderpass.draw_stats.drawcalls;
-			model_ubs.param[1].w = snow.wire_ice();
-		}
+		auto const opacity{model_ubs.param[0].a};
+		model_ubs.param[0].a = opacity * wireice.opacity;
+		model_ubs.param[1].w = wireice.pixel;
+		walk_draw(Traction->m_geometry);
+		++m_renderpass.draw_stats.drawcalls;
+		model_ubs.param[0].a = opacity;
+		model_ubs.param[1].w = wireice.thickness;
 	}
 
 	// up close also the solids of a span drawn by the type of the catenary: the wires and ropes in their real thickness and the fittings.
@@ -3016,8 +3018,6 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 			walk_blending(blending);
 	}
 
-	// the other lines drawn with the program aren't blown aside nor iced
-	model_ubs.param[1] = glm::vec4(0.f);
 	// the lines drawn next by the same program (lines_node) neither sway nor carry ice
 	model_ubs.param[1] = glm::vec4(0.f);
 	model_ubs.param[2] = glm::vec4(0.f);
