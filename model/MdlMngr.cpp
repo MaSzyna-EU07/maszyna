@@ -172,8 +172,8 @@ TModelsManager::find_on_disk( std::string const &Name ) {
 
     std::vector<std::string> extensions { { ".e3d" }, { ".t3d" } };
     if( Global.modelformat_eu07m ) {
-        // a model may come as an .r3a alone
-        extensions.emplace_back( ".r3a" );
+        // a model may come as an .ng3d alone
+        extensions.emplace_back( ".ng3d" );
     }
     for( auto const &extension : extensions ) {
 

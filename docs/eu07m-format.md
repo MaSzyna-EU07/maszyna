@@ -1,4 +1,4 @@
-# The EU07M model format (`.r3a`)
+# The EU07M model format (`.ng3d`)
 
 The successor of E3D: a fully binary model format. A file is read with almost no processing, straight into the buffers of OpenGL
 4.6 and Vulkan 1.4. It carries TRS nodes, skinning, typed components and metadata of nodes and vertex groups, and it extends without
@@ -196,7 +196,7 @@ of the game, the folders of a family are 7% to 38% of their size with their shar
   in each of those streams in that order, then its indices. Its id is 128 bits: two FNV-1a 64 of its bytes, with the seeds
   `0xcbf29ce484222325` and `0x84222325cbf29ce4`. A primitive can be kept in the store only when its vertex and index ranges are
   its own.
-- **The store** of the family is `geometry.r3p` in the folder of the models: a 32 B header (magic `EU7P`, `u16` major 1,
+- **The store** of the family is `geometry.ng3p` in the folder of the models: a 32 B header (magic `EU7P`, `u16` major 1,
   `u16` minor 0, `u32` block count, `u32` flags, `u64` offset of the index, 8 B of zeroes), the blocks one after another, each
   packed with zstd when it saves an eighth, and the index: entries of 40 B (`u64 × 2` id, `u64` offset, `u32` size in the file,
   `u32` size unpacked, `u32` flags (0x1 zstd), `u32` 0), sorted by the id.
@@ -260,7 +260,7 @@ component; `0xFFFFFFFF` = none.
 
 ## Conversion from E3D and T3D
 
-`eu07 -eu07m convert <input.e3d|.t3d> <output.r3a> [dynamic]` loads the model with the existing loader (as `-e3d` does) and writes
+`eu07 -eu07m convert <input.e3d|.t3d> <output.ng3d> [dynamic]` loads the model with the existing loader (as `-e3d` does) and writes
 it as EU07M:
 
 - A submodel becomes a node. The order of the children and the names stay, so `GetFromName`, the `.mmd` and the events work as
@@ -275,13 +275,13 @@ it as EU07M:
   game makes of it, not from its `.t3d`.
 - A replaceable skin `-k` drawn in the translucent pass (bit k−1 of the E3D flags) has the `translucent` flag in `MATL`.
 
-The other commands: `eu07 -eu07m dump <file.r3a>` (the content as text, clips included) and `eu07 -eu07m validate <file.r3a>`
+The other commands: `eu07 -eu07m dump <file.ng3d>` (the content as text, clips included) and `eu07 -eu07m validate <file.ng3d>`
 (a check of the file with the hash of its content).
 
 ## In the game
 
-With `modelformat r3a` in `eu07.ini`, a model with an `.r3a` file beside its `.e3d` / `.t3d` (or alone) is loaded from it
-(`TModel3d::LoadFromEU07M`). The default `modelformat legacy` leaves `.r3a` files alone.
+With `modelformat ng3d` in `eu07.ini`, a model with an `.ng3d` file beside its `.e3d` / `.t3d` (or alone) is loaded from it
+(`TModel3d::LoadFromEU07M`). The default `modelformat legacy` leaves `.ng3d` files alone.
 
 - **The Vulkan renderer** keeps the streams of an EU07M model as they lie in the file: positions (12 B), attributes from `VATT`
   (16 B), user data and indices, each in a buffer of its own in the bank (`vertex_kind::scene_compact`). The shaders read the
@@ -397,13 +397,13 @@ own. It applies to EU07M and E3D models alike.
 
 ### Streaming of the geometry
 
-With `modelstreaming yes` in `eu07.ini` (the default; `no` turns it off), and `modelformat r3a`, the vertex and index streams of the larger scenery
+With `modelstreaming yes` in `eu07.ini` (the default; `no` turns it off), and `modelformat ng3d`, the vertex and index streams of the larger scenery
 models are read when the models are about to be drawn and let go of when they're unused for a while. The table of sections makes it
 possible: the loading of the scenery reads only the structure of such a model (everything but `VPOS VATT VSKN VSKW VUSR VBND IDX2
 IDX4`, one read of the beginning of the file), and the streams are read later from the same file, with the blocks of the store
 (`GREF`). The format doesn't change for it.
 
-- **Which models.** A scenery model (`node … model`) of an `.r3a` file of at least `modelstreaming.minsize` KiB (default 256),
+- **Which models.** A scenery model (`node … model`) of an `.ng3d` file of at least `modelstreaming.minsize` KiB (default 256),
   without skins, stars and texts of E3D, with `BNDS`. The size of the file decides, so a smaller model is read once, whole, as
   without the streaming. Vehicles, cabs, loads and every other model are loaded whole, as
   before. A streamed model asked for by anything else than the scenery (a vehicle of the same file) has its geometry loaded and kept.
@@ -437,5 +437,5 @@ IDX4`, one read of the beginning of the file), and the streams are read later fr
 
 ## Backward compatibility
 
-E3D and T3D are read as before. An `.r3a` file is loaded only when it exists, behind the switch `modelformat r3a` in
-`eu07.ini`. The current release doesn't read `.r3a`.
+E3D and T3D are read as before. An `.ng3d` file is loaded only when it exists, behind the switch `modelformat ng3d` in
+`eu07.ini`. The current release doesn't read `.ng3d`.

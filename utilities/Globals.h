@@ -121,11 +121,11 @@ struct global_settings {
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load
     // logs
 	bool priorityLoadText3D{false}; // ladowanie T3D priorytetowo
-	bool modelformat_eu07m{false}; // modelformat r3a: models are loaded from their .r3a files where there are some
-	// modelstreaming yes: the geometry of the larger scenery models loaded from .r3a files is read when they're about to be drawn and
+	bool modelformat_eu07m{false}; // modelformat ng3d: models are loaded from their .ng3d files where there are some
+	// modelstreaming yes: the geometry of the larger scenery models loaded from .ng3d files is read when they're about to be drawn and
 	// let go of when they're unused for a while (rendering/geometrystreamer.h); no: it's read with the models, as before
 	bool modelstreaming{true};
-	int modelstreaming_minsize{256}; // KiB of the .r3a file, below which a model is loaded whole
+	int modelstreaming_minsize{256}; // KiB of the .ng3d file, below which a model is loaded whole
 	float modelstreaming_evictafter{30.f}; // seconds a streamed model goes undrawn before its geometry is let go of
 	int modelstreaming_budget{0}; // MB of the geometry of the streamed models above which it's let go of sooner; 0 no limit
     int iWriteLogEnabled{ 3 }; // maska bitowa: 1-zapis do pliku, 2-okienko, 4-nazwy torów

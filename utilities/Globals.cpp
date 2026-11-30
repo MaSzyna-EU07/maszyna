@@ -1001,16 +1001,16 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
 
     if (token == "modelformat")
     {
-        // r3a: a model with an .r3a file beside its .e3d / .t3d is loaded from it; legacy: the .r3a files are left alone
+        // ng3d: a model with an .ng3d file beside its .e3d / .t3d is loaded from it; legacy: the .ng3d files are left alone
         std::string value;
         ParseOne(Parser, value, 1);
-        modelformat_eu07m = value == "r3a";
+        modelformat_eu07m = value == "ng3d";
         return true;
     }
 
     if (token == "modelstreaming")
     {
-        // yes: the geometry of the larger scenery models of .r3a files is read when they're about to be drawn
+        // yes: the geometry of the larger scenery models of .ng3d files is read when they're about to be drawn
         ParseOne(Parser, modelstreaming);
         return true;
     }
@@ -2726,7 +2726,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "hiddenevents", iHiddenEvents );
     export_as_text( Output, "pause", ( iPause & 1 ) != 0 );
 	export_as_text(Output, "priorityLoadText3D", priorityLoadText3D);
-	export_as_text(Output, "modelformat", std::string{modelformat_eu07m ? "r3a" : "legacy"});
+	export_as_text(Output, "modelformat", std::string{modelformat_eu07m ? "ng3d" : "legacy"});
 	export_as_text(Output, "modelstreaming", modelstreaming);
 	export_as_text(Output, "modelstreaming.minsize", modelstreaming_minsize);
 	export_as_text(Output, "modelstreaming.evictafter", modelstreaming_evictafter);

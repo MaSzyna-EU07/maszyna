@@ -92,7 +92,7 @@ TEST_CASE("eu07m streaming: a file read from the disk is the model read from mem
 	for (auto const compress : {false, true}) {
 		CAPTURE(compress);
 		auto const file{eu07m::write(original, {compress, 9})};
-		auto const path{folder.write("model.r3a", as_text(file))};
+		auto const path{folder.write("model.ng3d", as_text(file))};
 		eu07m::model frommemory;
 		auto const memory{eu07m::read(file, frommemory, game_options(true))};
 		REQUIRE_MESSAGE(memory.ok, memory.error);
@@ -113,7 +113,7 @@ TEST_CASE("eu07m streaming: without the streams the structure alone is read and 
 {
 	test::scratch_folder folder{"eu07m_streaming_structure"};
 	auto const original{streamed_model()};
-	auto const path{folder.write("model.r3a", as_text(eu07m::write(original)))};
+	auto const path{folder.write("model.ng3d", as_text(eu07m::write(original)))};
 	eu07m::model structure;
 	auto const result{eu07m::read_file(path, structure, game_options(false))};
 	REQUIRE_MESSAGE(result.ok, result.error);
@@ -155,7 +155,7 @@ TEST_CASE("eu07m streaming: the structure is read without touching the streams")
 		entry.flags |= eu07m::section_flags::zstd;
 		std::memcpy(file.data() + offset, &entry, sizeof(entry));
 	}
-	auto const path{folder.write("model.r3a", as_text(file))};
+	auto const path{folder.write("model.ng3d", as_text(file))};
 	eu07m::model model;
 	auto const structure{eu07m::read_file(path, model, game_options(false))};
 	CHECK_MESSAGE(structure.ok, structure.error);
@@ -169,14 +169,14 @@ TEST_CASE("eu07m streaming: a file cut short or missing is refused with a reason
 	test::scratch_folder folder{"eu07m_streaming_broken"};
 	auto const file{eu07m::write(streamed_model())};
 	eu07m::model model;
-	auto const missing{eu07m::read_file(folder.path("none.r3a"), model, game_options(false))};
+	auto const missing{eu07m::read_file(folder.path("none.ng3d"), model, game_options(false))};
 	CHECK_FALSE(missing.ok);
 	CHECK_FALSE(missing.error.empty());
-	auto const shortpath{folder.write("short.r3a", as_text(file).substr(0, file.size() - 8))};
+	auto const shortpath{folder.write("short.ng3d", as_text(file).substr(0, file.size() - 8))};
 	auto const cut{eu07m::read_file(shortpath, model, game_options(false))};
 	CHECK_FALSE(cut.ok);
 	CHECK(cut.error.find("cut short") != std::string::npos);
-	auto const tinypath{folder.write("tiny.r3a", as_text(file).substr(0, 10))};
+	auto const tinypath{folder.write("tiny.ng3d", as_text(file).substr(0, 10))};
 	auto const tiny{eu07m::read_file(tinypath, model, game_options(false))};
 	CHECK_FALSE(tiny.ok);
 	CHECK(tiny.error.find("shorter than the header") != std::string::npos);
