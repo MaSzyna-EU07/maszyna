@@ -1914,8 +1914,8 @@ void vulkan14_renderer::walk_glare_draw(TSubModel *Submodel, gfx::geometry_handl
 	}
 	// as much of it as the point being seen or not has brought by now (read_glare_results()); none for a point with no result
 	// lately, which may have something else in front of it by now
-	auto const fresh{scene.glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
-	if ((lookup == visible.end()) || (scene.glare_frame - lookup->second.frame > fresh) || (lookup->second.shown <= 0.f))
+	if (auto const fresh{vk14::scene_state::glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
+	    (lookup == visible.end()) || (scene.glare_frame - lookup->second.frame > fresh) || (lookup->second.shown <= 0.f))
 	{
 		return;
 	}
@@ -1930,7 +1930,7 @@ void vulkan14_renderer::walk_glare_draw(TSubModel *Submodel, gfx::geometry_handl
 void vulkan14_renderer::read_glare_results(std::vector<vk14::glare_point> const &Points, std::vector<std::uint32_t> const &Results)
 {
 	auto &scene{m_context->scene};
-	auto const fresh{scene.glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
+	auto const fresh{vk14::scene_state::glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
 	auto const seconds{static_cast<float>(Timer::GetDeltaRenderTime())};
 	for (std::size_t i = 0; i < Points.size(); ++i)
 	{
@@ -1949,6 +1949,13 @@ void vulkan14_renderer::read_glare_results(std::vector<vk14::glare_point> const 
 void vulkan14_renderer::settle_glares()
 {
 	auto &scene{m_context->scene};
+	if (false == Global.gfx_lights_glare_fade)
+	{
+		// without the fade a point keeps what its last query told for as long as the scenery is there, a point left without a
+		// query in a frame too: nothing is settled and nothing is dropped
+		scene.glare_unasked.clear();
+		return;
+	}
 	for (auto const &point : scene.glare_unasked)
 	{
 		auto &state{scene.glare_visible[point]};
@@ -1957,11 +1964,11 @@ void vulkan14_renderer::settle_glares()
 		state.frame = scene.glare_frame;
 	}
 	scene.glare_unasked.clear();
-	if (scene.glare_frame - scene.glare_pruned > scene.glare_keep_frames)
+	if (scene.glare_frame - scene.glare_pruned > vk14::scene_state::glare_keep_frames)
 	{
 		scene.glare_pruned = scene.glare_frame;
 		auto const framestamp{scene.glare_frame};
-		auto const keep{scene.glare_keep_frames};
+		auto const keep{vk14::scene_state::glare_keep_frames};
 		std::erase_if(scene.glare_visible, [framestamp, keep](auto const &Entry) { return framestamp - Entry.second.frame > keep; });
 	}
 }

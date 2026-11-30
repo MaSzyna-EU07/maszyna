@@ -2286,7 +2286,6 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.skyvisibility.fog" ) { readswitch( gfx_skyvisibility_fog ); }
     else if( Token == "gfx.skyvisibility.tunnels" ) { readswitch( gfx_skyvisibility_tunnels ); }
     else if( Token == "gfx.tunnelflags" ) { readswitch( gfx_tunnelflags ); }
-    else if( Token == "gfx.lights.glare.fade" ) { readswitch( gfx_lights_glare_fade ); }
     else if( Token == "gfx.lights.range" ) { readvalue( gfx_lights_range, 0.f, 2000.f ); }
     else if( Token == "moths" ) { readswitch( moths ); }
     else if( Token == "moths.share" ) { readvalue( moths_share, 0.f, 1.f ); }
@@ -2474,6 +2473,9 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     else if( Token == "gfx.lights.lamps.gain" ) { readvalue( gfx_lights_lamps_gain, 0.1f, 10.f ); }
     else if( Token == "gfx.lights.lamps.range" ) { readvalue( gfx_lights_lamps_range, 0.f, 10000.f ); }
     else if( Token == "gfx.lights.hideglow" ) { readlist( gfx_lights_hideglow ); }
+    else if( Token == "gfx.lights.glare.fade" ) {
+        Parser.getTokens( 1 );
+        Parser >> gfx_lights_glare_fade; }
     else { return false; }
 
     return true;
