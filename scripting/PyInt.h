@@ -155,7 +155,9 @@ class python_taskqueue
 	PyObject *m_main{nullptr};
 	// the builtins of the screens: python's own, and the names defined by the screens loaded so far, the last one's when
 	// several define a name. a screen finds there a name it reads but doesn't define itself, as it did when all the screens
-	// ran in __main__ and one could rebind the names of another
+	// ran in __main__ and one could rebind the names of another. python's own builtins are not overwritten by them. a name is
+	// shared by reference as it is once its screen has loaded: a screen rebinding it later (global in a method) changes it
+	// for itself only, while a change to a shared object (a dict, a list) is seen by all. made with the first screen
 	PyObject *m_screenbuiltins{nullptr};
 	std::vector<PyObject *> m_screenglobals; // the globals of each screen file, kept as long as its classes are
 	PyObject *m_stderr{nullptr};
