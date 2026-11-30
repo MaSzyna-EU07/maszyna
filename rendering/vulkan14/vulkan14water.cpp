@@ -119,7 +119,9 @@ bool windscreen_water::gpu_init()
 		{
 			try
 			{
-				if (false == m_kernels[i].create(m_device, *m_pipelines, m_shaders->get(names[i]), m_passlayout, {}, names[i]))
+				// under the guard against the driver crashing on a kernel (the compiler of the NVIDIA driver 610.88 did on
+				// water_snowlayer.comp): the glasses then go without the snow, or without the simulation
+				if (false == m_kernels[i].create(m_device, *m_pipelines, m_shaders->get(names[i]), m_passlayout, {}, names[i], PipelineGuard::driverCrash))
 				{
 					throw gfx::shader_exception(std::string("no compute pipeline of ") + names[i]);
 				}
