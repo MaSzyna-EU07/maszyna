@@ -31,6 +31,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDesign.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
@@ -71,12 +72,33 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/norms/normsEngine.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/norms/normsLine.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorNormsReport.cpp"
+	# the assumptions of the project, what the tracks are laid to (test_project_setup.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorProjectSetup.cpp"
 	# the domain of the track geometry: the elements, the lines and the nodes, the commands editing them, the tracks made of them
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutElements.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutLine.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutNetwork.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutCommands.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/layout/layoutTurnout.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/layout/layoutGenerator.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/layout/layoutConnection.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/layout/layoutParallel.cpp"
+	# the old tracks taken over: their recognition, the anchors of the lineside objects (test_takeover_*.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/layout/layoutRecognition.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/layout/layoutLegacy.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/layout/layoutAnchors.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/project/legacyScenery.cpp"
+	# and the kinds of the lineside objects by their names, as the binding of the editor tells them
+	"${CMAKE_SOURCE_DIR}/editor/editorInfra.cpp"
+	# the project file of the domain, the tracks written kept by their checksums, the //$ lines migrated into it, the scenarios using a map (test_project_*.cpp, test_scenario_index.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/project/projectFile.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/project/projectGenerated.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/project/projectMigration.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/project/sceneryText.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/project/scenarioIndex.cpp"
+	# the project of the map open in the editor, its commands kept as steps of the editor's history, and the scenario index kept between the sessions (test_project_session.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/project/projectSession.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/project/scenarioIndexCache.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along

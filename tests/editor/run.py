@@ -5,14 +5,16 @@ A case (cases/<name>.txt) is a script of the editor's self-test commands (applic
 `expect` commands that log SELFTEST PASS or SELFTEST FAIL and make the editor end with a non-zero exit code when any of
 them failed. For each case the runner:
 
-  1. copies the fixture (scenery/autotest_editor.scn) into the game's scenery folder as autotest_editor_<case>.scn,
+  1. copies the fixture (scenery/autotest_editor.scn) into the game's scenery folder as autotest_editor_<case>.scn, and the
+     scenarios of its map (scenery/autotest_editor.<part>.scn) as autotest_editor_<case>_<part>.scn, naming that copy,
   2. starts the editor (eu07 -edit <scenery>) with the script in EU07_EDITOR_SELFTEST, its window hidden, a settings
      file of its own (-ini) and the one given with --ini over it, a limit of wall time and of memory,
   3. reads the exit code and the SELFTEST lines of log.txt, and prints PASS or FAIL for the case,
   4. deletes the copy of the scenery and whatever the editor wrote next to it under its name.
 
 A line `#> reopen` in a script ends the editor there (the part before it ends with quit) and starts it again on the
-scenery as the part before saved it, for what has to be seen after a save and a load.
+scenery as the part before saved it, for what has to be seen after a save and a load. A line `#> append <text>` adds the
+text at the end of the copy of the fixture before the first run.
 
 The editor has to be built with -DWITH_EDITOR_SELFTESTS=ON; a build without it runs no script and is stopped at the
 time limit. The game data isn't in this repository, so this runs against a local game install only, not in CI.
@@ -38,10 +40,16 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 CASES_DIR = HERE / "cases"
 FIXTURE = HERE / "scenery" / "autotest_editor.scn"
+# the scenarios of the map of the fixture, autotest_editor.<part>.scn: copied next to the copy of the fixture as
+# autotest_editor_<case>_<part>.scn, the name of the fixture in them made the name of its copy
+COMPANIONS = sorted((HERE / "scenery").glob("autotest_editor.*.scn"))
 OUT_DIR = HERE / "out"
 
 # a part of a script ends with quit before this line, the editor starts again on the scenery saved
 REOPEN = "#> reopen"
+# a line `#> append <text>` of a script: the text added at the end of the copy of the fixture, for a case needing the scenery a little
+# otherwise (an origin the editor adds its items under, say)
+APPEND = "#> append "
 # the exit code of a run whose expectations failed, editor_selftest::failed_exit_code
 FAILED_EXIT_CODE = 2
 
@@ -263,6 +271,14 @@ def run_case(name: str, source: Path, exe: Path, game_dir: Path, user_ini: Path 
     if scenery in (entry.lower() for entry in before):
         sys.exit(f"{scenery_dir / scenery} is there already: a run before this one left it, delete it first")
     shutil.copyfile(FIXTURE, scenery_dir / scenery)
+    appended = [line[len(APPEND):] for line in source.read_text(encoding="utf-8").splitlines() if line.startswith(APPEND)]
+    if appended:
+        with open(scenery_dir / scenery, "a", encoding="utf-8", newline="\n") as fixture:
+            fixture.write("\n" + "\n".join(appended) + "\n")
+    for companion in COMPANIONS:
+        part = companion.name[len("autotest_editor."):-len(".scn")]
+        text = companion.read_text(encoding="utf-8").replace(FIXTURE.name, scenery)
+        (scenery_dir / f"{stem}_{part}.scn").write_text(text, encoding="utf-8")
     passed = True
     expectations = 0
     seconds = 0.0

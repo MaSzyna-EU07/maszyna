@@ -53,7 +53,7 @@ http://mozilla.org/MPL/2.0/.
 
 editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &command, std::istringstream &words)
 {
-	for (auto const group : {&editor_mode::selftest_scene, &editor_mode::selftest_sleepers, &editor_mode::selftest_sweep, &editor_mode::selftest_track, &editor_mode::selftest_switch, &editor_mode::selftest_rails, &editor_mode::selftest_join, &editor_mode::selftest_signal, &editor_mode::selftest_terrain, &editor_mode::selftest_props, &editor_mode::selftest_monkey, &editor_mode::selftest_expect})
+	for (auto const group : {&editor_mode::selftest_scene, &editor_mode::selftest_sleepers, &editor_mode::selftest_sweep, &editor_mode::selftest_track, &editor_mode::selftest_switch, &editor_mode::selftest_rails, &editor_mode::selftest_join, &editor_mode::selftest_signal, &editor_mode::selftest_terrain, &editor_mode::selftest_props, &editor_mode::selftest_monkey, &editor_mode::selftest_model, &editor_mode::selftest_setup, &editor_mode::selftest_expect})
 		if (auto const result{(this->*group)(command, words)}; result != selftest_result::unhandled)
 			return result;
 	for (auto *tool : m_tools)
@@ -83,6 +83,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        centre), top (origin, bottom, top, edge), mode (bend, repeat), step,
 //                                        length (original, all, or metres), from, to, widen (0, 1), face (0, 1), tilt (0, 1)
 //   selectmodel <x> <z>                  the model instance nearest the point
+//   bankpick <index>                     the template of the node bank at the index (the headers of its groups left out) clicked
 //   bend <key>=<value>...                the selected model bent along a track: track (index on the list), axis (auto, z, x),
 //                                        turned (0, 1), along (start, origin, middle, end, point), side (origin, near, far,
 //                                        middle, point), height (origin, bottom, top, edge, point), point=<x>,<y>,<z>,
@@ -143,6 +144,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        angles at the joints, loops, the turning wasted and the sharpest curve logged; case: that one alone
 //   layspeed <km/h> <own 0|1>            the speed set for the laying, and whether it goes also on from a track with its own
 //   laymode <straights|curve>, laytrace <radii 0..3> <straights between 0|1>   as the panel of the laying sets them
+//   laysettings <0|1>                    the settings of the lay tool opened under the line of their summary, or folded into it, as a
+//                                        click on that line does while the points are clicked
 //   endcurves                            logs every free end of the rails: where, the way out and the curvature its track goes on with
 //   curvejoint <x> <z>                   logs the paths meeting at the end nearest the point, the curvature of each and its jump from the ones before to the ones after
 //   cantcheck <label>                    logs each jump of the cant at a joint of plain tracks, and the steepest ramp of the cant on a path
@@ -199,6 +202,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   turntables                           the height of each turntable and of the model in its pit, and the heights of the tracks running up
 //                                        to it out along their lines from the rim, against the model there
 //   nmtstate                             logs how far the tracks going onto the terrain model are
+//   nmtquestion <open|flat|restore>      the question of the terrain of a new scenery opened, or answered without terrain as its card does;
+//                                        restore: the terrain made by itself as it was before that answer, which leaves the settings be
 //   gradelines <file>                    the grade line each track shares written to the file, for a map of them
 //   fitreport <file>                     to the file: the tracks off the terrain model, the switches off their plane, the rails on common timbers apart in height
 //   gradeline <lift m|off|on|whole 0/1|state>   the common grade line of the route open in the profile tool: its design lifted and applied, the route taken off it and back
@@ -239,9 +244,42 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   expect lift <track> <start|end> <label> <m> <tolerance>   how far the end of the first path is above the height marked
 //   expect includes <track> <count>      the includes whose parameters name the track: the model and the events of a turntable
 //   expect status <text>                 the status of the switch tool, as its panel shows it, holds the text (the rest of the line)
+//   expect statuslacks <text>            the status of the switch tool doesn't hold the text
+//   expect refusal <holds|lacks> <text>  what the cursor tells while it's shown holds the text, or doesn't
+//   expect statusline <holds|lacks> <text>   the status line of the editor holds the text, or doesn't
+//   expect laycursor <x> <z> <tolerance> the point the line of the lay tool goes to from its last point, in the plan
+//   expect terrain <grow|area|prompt> <0|1>   the terrain model made under the tracks as they're laid / around the camera within the
+//                                        download area / the question of the terrain open
+//   expect laypanel <ready|clicking|laid|extending> <shown|folded>   the state of the panel of the lay tool, as its step tells it, and
+//                                        whether its settings are shown or folded to the line of their summary
+//   expect switchpanel <ready|dragging|placed|selected>   the state of the panel of the switch tool, as its step tells it
 //   expect steps <count>                 the steps of the history Ctrl+Z takes back, the ones made together counted once
+//   modelediting <0|1>                   the editing on the model on or off for the run (the setting isn't kept); then a track may be named
+//                                        @<line>.<index>, the track of the line of the model at the index from its start
+//   modelplan <track>, routeradius|routecant <vertex> <value>, routemove <vertex> <x> <z>   the route design opened on the line of the
+//                                        track, a field of a curve typed into, a vertex moved
+//   modelsplit <m>, modeljoin <x> <z> <x> <z>, modeldelete   the line of the model open in the route design split at the distance from
+//                                        its start, its free end at the first point joined to the free end of another line nearest the
+//                                        second, deleted; modelselect|modeldel <track>: selected, deleted as Del deletes it;
+//                                        modelrename <track> <name>: renamed as the inspector renames it
+//   modelwait, modelanswer <yes|no>      until the scenarios of the map are looked through / the window asking answered
+//   modelmark <label>, modeltracks       the network of the model kept for expect modelsame / the lines and their tracks logged
+//   expect managed <track> <line|none|any>, expect modellines <count>, expect projectfile <present|absent|lines <count>>,
+//   expect modelends, expect modelrefused <0|1>, expect modelmessage <holds|lacks> <text>, expect modelvertex <line> <index>
+//   <radius|in|out|cant> <value>, expect modelsame <label>, expect hand <line> <0|1>, expect question <none|hand|waiting|scenarios> [what]
+//                                        the editing on the model (editormodemodel.cpp, tests/editor/README.md)
+//   modelturnoutside <track>, modelgrade <track> <m> <height> <vertical radius>, modelvertexadd <m>, modelvertexdel <index>   a turnout
+//                                        given the other side, a break of the grade line put in the profile and applied, a curve added
+//                                        to the line open in the route design or taken out (E4b)
+//   expect handlines <count>, expect modelnodes <count>, expect modelproposal <holds|lacks> <text>, expect modelgrades|modelvertices
+//   <line> <count>, expect modelvertexat <line> <index> <x> <z> <tolerance>, expect modelpreview <shown|none>, expect modelspacing
+//   <line> <other> <m> <low> <high>      the editing on the model of E4b (editormodemodel.cpp, tests/editor/README.md)
 //                                        each expect logs SELFTEST PASS or SELFTEST FAIL; a failed one, or a command no group takes,
 //                                        makes the run end with editor_selftest::failed_exit_code
+//   setup [<key> <value>]..., setupwindow [close]   the assumptions of the project set as the Start of their card sets them, the keys
+//                                        of their record over the ones there are (norms, speed, traffic, track, gauge, rail); their window
+//   expect setup none|<key> <value>, expect setupmark <present|absent>   the assumptions of the scenery, their line in it (editormodesetup.cpp)
+//   expect layspeed <km/h>               the speed the lay tool lays at
 //   quit                                 logs SELFTEST result: <failed> failed of <expectations>, the editor closes
 void editor_mode::selftest_step()
 {
