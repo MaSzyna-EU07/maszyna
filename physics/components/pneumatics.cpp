@@ -20,11 +20,13 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -1463,6 +1465,86 @@ void lay_out_trains(physics::hose_trains_cache::pipe &Layout, std::vector<std::s
 	}
 }
 
+// the clusters of the trains of Layout (lay_out_trains()) with Inputs: the trains joined by a hose to the same vehicle which
+// isn't in one (it didn't step the pipe) go together, in the order of the trains
+void lay_out_clusters(physics::hose_trains_cache::pipe &Layout, std::vector<physics::hose_trains_cache::input> const &Inputs)
+{
+	auto const traincount{Layout.firsts.size() - 1};
+	std::vector<std::size_t> parent(traincount);
+	std::iota(parent.begin(), parent.end(), std::size_t{0});
+	auto const root = [&parent](std::size_t Train) {
+		while (parent[Train] != Train)
+		{
+			parent[Train] = parent[parent[Train]];
+			Train = parent[Train];
+		}
+		return Train;
+	};
+	// the vehicles of the list in a train, for telling the others
+	std::vector<physics::Vehicle const *> intrains;
+	intrains.reserve(Layout.members.size());
+	for (auto const member : Layout.members)
+	{
+		intrains.push_back(Inputs[member].vehicle);
+	}
+	std::ranges::sort(intrains);
+	// each vehicle outside the trains with a train sending air into it
+	std::vector<std::pair<physics::Vehicle const *, std::size_t>> outside;
+	for (std::size_t train = 0; train < traincount; ++train)
+	{
+		for (auto member = Layout.firsts[train]; member < Layout.firsts[train + 1]; ++member)
+		{
+			for (auto const *joined : Inputs[Layout.members[member]].joined)
+			{
+				if (joined != nullptr && false == std::ranges::binary_search(intrains, joined))
+				{
+					outside.emplace_back(joined, train);
+				}
+			}
+		}
+	}
+	std::ranges::sort(outside);
+	for (std::size_t index = 1; index < outside.size(); ++index)
+	{
+		if (outside[index].first == outside[index - 1].first)
+		{
+			auto const left{root(outside[index - 1].second)};
+			auto const right{root(outside[index].second)};
+			if (left != right)
+			{
+				parent[std::max(left, right)] = std::min(left, right);
+			}
+		}
+	}
+	// numbered by their first train; the trains of each in their order
+	auto constexpr none{std::numeric_limits<std::size_t>::max()};
+	std::vector<std::size_t> clusterof(traincount, none);
+	std::size_t clustercount{0};
+	for (std::size_t train = 0; train < traincount; ++train)
+	{
+		auto &cluster{clusterof[root(train)]};
+		if (cluster == none)
+		{
+			cluster = clustercount++;
+		}
+	}
+	Layout.clusterfirsts.assign(clustercount + 1, 0);
+	for (std::size_t train = 0; train < traincount; ++train)
+	{
+		++Layout.clusterfirsts[clusterof[root(train)] + 1];
+	}
+	for (std::size_t cluster = 0; cluster < clustercount; ++cluster)
+	{
+		Layout.clusterfirsts[cluster + 1] += Layout.clusterfirsts[cluster];
+	}
+	Layout.clustertrains.resize(traincount);
+	auto next{Layout.clusterfirsts};
+	for (std::size_t train = 0; train < traincount; ++train)
+	{
+		Layout.clustertrains[next[clusterof[root(train)]]++] = train;
+	}
+}
+
 // what hose_trains() goes by, of each vehicle of the list: whether it stepped the pipe and the neighbours its hoses join it to
 void hose_inputs(std::vector<physics::hose_trains_cache::input> &Inputs, std::vector<physics::Vehicle *> const &Vehicles, train_pipe const &trainPipe)
 {
@@ -1487,7 +1569,8 @@ void hose_inputs(std::vector<physics::hose_trains_cache::input> &Inputs, std::ve
 // the same whichever other vehicles are exchanged in the same call: all of them, or the ones of a group of
 // vehicle_table::update_steps_parallel(). with a Cache, the trains of the call before are taken again when what they
 // were worked out from is the same
-void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, train_pipe const &trainPipe, double const dt, physics::hose_trains_cache::pipe *Cache = nullptr)
+void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, train_pipe const &trainPipe, double const dt, physics::hose_trains_cache::pipe *Cache = nullptr,
+                            std::function<void(std::size_t, std::function<void(std::size_t)> const &)> const *Run = nullptr)
 {
 	physics::hose_trains_cache::pipe fresh;
 	auto *layout{&fresh};
@@ -1498,6 +1581,7 @@ void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, tra
 		{
 			lay_out_trains(*Cache, hose_trains(Vehicles, trainPipe));
 			std::swap(Cache->inputs, Cache->scratch);
+			lay_out_clusters(*Cache, Cache->inputs);
 			Cache->valid = true;
 		}
 		layout = Cache;
@@ -1509,6 +1593,57 @@ void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, tra
 	auto const &trains{layout->trains};
 	auto const &firsts{layout->firsts};
 	auto const &members{layout->members};
+	// the trains a cluster at a time, on many threads: a cluster reads and changes its own vehicles only, the sub-steps of
+	// all its trains first, then the exchange of each in their order, as below for all the trains
+	if (Run != nullptr && *Run && layout->clusterfirsts.size() > 2)
+	{
+		auto const &clusterfirsts{layout->clusterfirsts};
+		auto const &clustertrains{layout->clustertrains};
+		(*Run)(clusterfirsts.size() - 1, [&](std::size_t const Cluster) {
+			auto const first{clusterfirsts[Cluster]};
+			auto const count{clusterfirsts[Cluster + 1] - first};
+			std::array<int, 16> fewsubsteps{};
+			std::vector<int> manysubsteps;
+			int *substeps{fewsubsteps.data()};
+			if (count > fewsubsteps.size())
+			{
+				manysubsteps.resize(count);
+				substeps = manysubsteps.data();
+			}
+			for (std::size_t index = 0; index < count; ++index)
+			{
+				auto const train{clustertrains[first + index]};
+				substeps[index] = 1;
+				for (auto member = firsts[train]; member < firsts[train + 1]; ++member)
+				{
+					substeps[index] = std::max(substeps[index], hose_substeps(*Vehicles[members[member]], trainPipe, dt));
+				}
+			}
+			for (std::size_t index = 0; index < count; ++index)
+			{
+				auto const train{clustertrains[first + index]};
+				auto const substep{dt / substeps[index]};
+				for (auto i = 0; i < substeps[index]; ++i)
+				{
+					for (auto member = firsts[train]; member < firsts[train + 1]; ++member)
+					{
+						auto *vehicle{Vehicles[members[member]]};
+						auto &pipe{*(vehicle->*trainPipe.pipe).reservoir};
+						pipe.Act(); // what the neighbours have sent in the meantime
+						(vehicle->*trainPipe.pipe).SetPressure(pipe.P());
+						pipe.Flow((vehicle->*trainPipe.exchange)(substep));
+						pipe.Act();
+						(vehicle->*trainPipe.pipe).SetPressure(pipe.P());
+					}
+				}
+			}
+		});
+		for (auto *vehicle : Vehicles)
+		{
+			(vehicle->*trainPipe.pipe).SetCouplersPending(false);
+		}
+		return;
+	}
 	std::vector<int> substeps(firsts.size() - 1, 1);
 	for (std::size_t index = 0; index < Vehicles.size(); ++index)
 	{
@@ -1577,8 +1712,8 @@ void physics::Vehicle::UpdatePipeCouplers(std::vector<physics::Vehicle *> const 
 
 void physics::UpdatePipeCouplers(std::vector<physics::Vehicle *> const &Vehicles, double const dt, hose_trains_cache &Cache)
 {
-	exchange_through_hoses(Vehicles, brake_pipe, dt, &Cache.brake);
-	exchange_through_hoses(Vehicles, main_reservoir_pipe, dt, &Cache.main);
+	exchange_through_hoses(Vehicles, brake_pipe, dt, &Cache.brake, &Cache.run);
+	exchange_through_hoses(Vehicles, main_reservoir_pipe, dt, &Cache.main, &Cache.run);
 }
 
 bool physics::Vehicle::UpdateStopBrakeRelease(double const Demand, double const Dt)

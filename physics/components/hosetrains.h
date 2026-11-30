@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace physics
@@ -43,10 +44,18 @@ class hose_trains_cache
 		std::vector<std::size_t> trains; // the train of each vehicle of the list, none for one which didn't step the pipe
 		std::vector<std::size_t> firsts; // train t is members[firsts[t]] up to members[firsts[t + 1]], not included
 		std::vector<std::size_t> members; // the indices in the list of the vehicles of each train, in the order of the list
+		// the trains which send air into the same vehicle that didn't step the pipe (it ends both of them) make a cluster;
+		// the clusters share no vehicle, so they can be exchanged at once. cluster c is the trains clustertrains[clusterfirsts[c]]
+		// up to clustertrains[clusterfirsts[c + 1]], not included, in their order
+		std::vector<std::size_t> clusterfirsts;
+		std::vector<std::size_t> clustertrains;
 		bool valid{false};
 	};
 	pipe brake;
 	pipe main;
+	// calls Work(index) for each index below Count, in any order and on any threads, and returns when all are done
+	// (worker_pool::run()). none: one after another
+	std::function<void(std::size_t Count, std::function<void(std::size_t)> const &Work)> run;
 };
 
 // physics::Vehicle::UpdatePipeCouplers(), with the trains kept in Cache from one call to the next. for one list of

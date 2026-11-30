@@ -598,6 +598,19 @@ vehicle_table::update_brake_pipes( double const Deltatime ) {
             m_brakepipes.push_back( vehicle->physics );
         }
     }
+    // the clusters of the trains at once, on the threads of worker_pool
+    if( false == static_cast<bool>( m_hosetrains.run ) ) {
+        m_hosetrains.run = []( std::size_t const Count, std::function<void( std::size_t )> const &Work ) {
+            auto const threads { std::min( worker_pool::capacity(), Count ) };
+            if( threads > 1 ) {
+                Workers().run( Count, threads, Work );
+                return;
+            }
+            for( std::size_t index = 0; index < Count; ++index ) {
+                Work( index );
+            }
+        };
+    }
     physics::UpdatePipeCouplers( m_brakepipes, Deltatime, m_hosetrains );
 }
 
