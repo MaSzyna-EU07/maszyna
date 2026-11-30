@@ -220,7 +220,7 @@ class eu07m_model_panel
 	int m_part{0}; // of a vehicle, the one wanted: 0 the body, 1 the cab
 	scene::basic_node *m_lastselected{nullptr};
 	TModel3d *m_source{nullptr}; // the model shown, as the game has it
-	std::string m_path; // of the .eu07m file, empty when the model has none
+	std::string m_path; // of the .r3a file, empty when the model has none
 	std::string m_problem; // why the model shown can't be edited
 	eu07m::model m_model;
 	std::vector<TSubModel *> m_submodels; // of the nodes of the file, in the model the game has; empty when they don't match

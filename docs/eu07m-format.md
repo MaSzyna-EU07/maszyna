@@ -305,8 +305,8 @@ terrain and the catenary (`application/editoruimodel.cpp`). It is made for someo
 called by what they are (a part of a vehicle by its name, such as "Left headlamp, front"), and the fields of the format are kept
 under "Advanced". The model edited is the scenery model selected, a vehicle picked in the list of the vehicles, or with neither,
 the vehicle driven (its body or its cab), so a vehicle can be driven, the editor opened with F11, a light changed and looked at
-from the cab again after F11. "Edit this model (F7)" in the inspector of a scenery model loaded from an `.eu07m` file opens it
-there. A model without an `.eu07m` file, or one which can't be read, says so and isn't edited.
+from the cab again after F11. "Edit this model (F7)" in the inspector of a scenery model loaded from an `.r3a` file opens it
+there. A model without an `.r3a` file, or one which can't be read, says so and isn't edited.
 
 The cab of a vehicle is loaded only by getting in. When it isn't loaded yet, "Get in the cab" does what the simulation does then: it
 makes the train of the vehicle (`TTrain::Init`, which loads the cab, its controls and its sounds) and makes it the vehicle driven,
@@ -314,7 +314,7 @@ and puts the camera in the seat of the driver. While the cab is edited the edito
 (`FreeFlyModeFlag` off, the vehicle the owner of the camera, which moves in the cab with the vehicle); with the body picked, or
 in another field of work, the view is free again.
 
-- **A model without a file of the format.** "Import to EU07M" writes `<model>.eu07m` beside its `.e3d` (or its `.t3d`), made of
+- **A model without a file of the format.** "Import to EU07M" writes `<model>.r3a` beside its `.e3d` (or its `.t3d`), made of
   the model as the game loaded it, as `eu07 -eu07m convert` makes it (`eu07m::import_model`); for a vehicle, its body or its cab,
   that is what the game writes to the `.e3d` it makes of a `.t3d`. From then on the game loads the model from it, in every
   scenery. So a model of the data whose lights aren't set, such as a lamp post or a cab with its one default light, gets its light

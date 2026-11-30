@@ -599,7 +599,7 @@ std::string import_model(TModel3d &Source, std::string &Error) {
 		Error = problems.front();
 		return {};
 	}
-	auto const output{stem + ".eu07m"};
+	auto const output{stem + ".r3a"};
 	auto const temporary{output + ".tmp"};
 	auto const bytes{write(converted)};
 	std::ofstream stream{temporary, std::ios::binary | std::ios::trunc};

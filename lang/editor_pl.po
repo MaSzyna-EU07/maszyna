@@ -17045,8 +17045,8 @@ msgstr "Zaimportowano do {}. Teraz można zmieniać jego światła i części"
 msgid "Import to EU07M"
 msgstr "Importuj do EU07M"
 
-msgid "Writes an .eu07m file beside the model, made of the model as the game has it. From then on the game loads the model from it, in every scenery"
-msgstr "Zapisuje plik .eu07m obok modelu, zrobiony z modelu wczytanego w grze. Od tej chwili gra wczytuje model z tego pliku, w każdej scenerii"
+msgid "Writes an .r3a file beside the model, made of the model as the game has it. From then on the game loads the model from it, in every scenery"
+msgstr "Zapisuje plik .r3a obok modelu, zrobiony z modelu wczytanego w grze. Od tej chwili gra wczytuje model z tego pliku, w każdej scenerii"
 
 msgid "Click a track, pick the vehicle and Place it; F7 goes back to the models"
 msgstr "Kliknij tor, wybierz pojazd i postaw go; F7 wraca do modeli"
@@ -17090,8 +17090,8 @@ msgstr "Tej części nie da się usunąć: ma pod sobą inne części albo coś 
 msgid "Removed {}. Ctrl+Z brings it back"
 msgstr "Usunięto {}. Ctrl+Z ją przywróci"
 
-msgid "While the .eu07m is there, a later update of the .e3d or .t3d doesn't reach the game: import it again, or delete the .eu07m"
-msgstr "Dopóki jest plik .eu07m, późniejsza aktualizacja pliku .e3d lub .t3d nie dociera do gry: zaimportuj model ponownie albo usuń plik .eu07m"
+msgid "While the .r3a is there, a later update of the .e3d or .t3d doesn't reach the game: import it again, or delete the .r3a"
+msgstr "Dopóki jest plik .r3a, późniejsza aktualizacja pliku .e3d lub .t3d nie dociera do gry: zaimportuj model ponownie albo usuń plik .r3a"
 
 msgid "The model %s can't be put in: a scenery doesn't take a space in the name of a file"
 msgstr "Nie można wstawić modelu %s: sceneria nie przyjmuje spacji w nazwie pliku"
