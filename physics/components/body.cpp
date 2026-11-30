@@ -719,8 +719,8 @@ void physics::Vehicle::ComputeConstans(void)
 		{
 			dragarea = std::max(0.0, dragarea - 0.85 * previousvehicle->Dim.W * previousvehicle->Dim.H);
 		}
-		DragConst = Cx * dragarea;
-		FrictConst1 += DragConst;
+		dragConst = Cx * dragarea;
+		FrictConst1 += dragConst;
 	}
 
 	if (CategoryFlag & 1)
@@ -1081,16 +1081,16 @@ double physics::Vehicle::SnowForce() const
 double physics::Vehicle::WeatherDragForce() const
 {
 	auto const &settings{Global.physics_weather};
-	if ((false == settings.enabled) || (DragConst <= 0.0))
+	if ((false == settings.enabled) || (dragConst <= 0.0))
 		return 0.0;
 	auto const wind{settings.wind};
-	auto const along{wind ? RunningWeather.wind_along : 0.0};
-	auto const across{wind ? RunningWeather.wind_across : 0.0};
-	auto const density{settings.air_density ? RunningWeather.air_density : 1.0};
+	auto const along{wind ? runningWeather.wind_along : 0.0};
+	auto const across{wind ? runningWeather.wind_across : 0.0};
+	auto const density{settings.air_density ? runningWeather.air_density : 1.0};
 	if ((along == 0.0) && (across == 0.0) && (density == 1.0))
 		return 0.0;
 	// the drag of the weather, less the one of the calm air FrictionForce() has already
-	return weather_physics::aerodynamic_force(DragConst, travelSpeed, along, across, density, settings.wind_yaw) + Sign(travelSpeed) * DragConst * travelSpeed * travelSpeed;
+	return weather_physics::aerodynamic_force(dragConst, travelSpeed, along, across, density, settings.wind_yaw) + Sign(travelSpeed) * dragConst * travelSpeed * travelSpeed;
 }
 
 void physics::Vehicle::UpdateBrakeWeather(double const dt)
@@ -1100,14 +1100,14 @@ void physics::Vehicle::UpdateBrakeWeather(double const dt)
 	auto const &settings{Global.physics_weather};
 	if ((false == settings.enabled) || (false == settings.brakes))
 	{
-		BrakeWeather = weather_physics::brake_state{};
+		brakeWeather = weather_physics::brake_state{};
 		brakes.distributor->weather_factor(1.0);
 		return;
 	}
 	// the heat of the braking of the previous step dries and thaws the blocks
-	weather_physics::brake_weather const weather{RunningWeather.rain, RunningWeather.snow, RunningWeather.temperature};
-	weather_physics::update_brakes(BrakeWeather, weather, travelSpeed, std::abs(brakingForce * travelSpeed), totalMass, dt);
-	brakes.distributor->weather_factor(weather_physics::brake_factor(settings, brakes.distributor->material(), BrakeWeather));
+	weather_physics::brake_weather const weather{runningWeather.rain, runningWeather.snow, runningWeather.temperature};
+	weather_physics::update_brakes(brakeWeather, weather, travelSpeed, std::abs(brakingForce * travelSpeed), totalMass, dt);
+	brakes.distributor->weather_factor(weather_physics::brake_factor(settings, brakes.distributor->material(), brakeWeather));
 }
 
 double physics::Vehicle::FrictionForce() const

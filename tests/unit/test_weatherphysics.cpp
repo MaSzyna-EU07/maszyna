@@ -175,13 +175,16 @@ TEST_CASE("weather physics: the drag of the calm air at 15 degrees is the one of
 TEST_CASE("weather physics: the vehicle gets no force of the weather in calm air at 15 degrees") {
 	weather_physics_setting const on{true};
 	auto vehicle{std::make_unique<physics::Vehicle>(0.0, "test", "test", 1)};
-	vehicle->DragConst = 3.0;
+	vehicle->SetDragConstForTest(3.0);
 	vehicle->SetV(20.0);
 	CHECK(vehicle->WeatherDragForce() == 0.0);
-	vehicle->RunningWeather.wind_along = -10.0;
+	auto weather{vehicle->RunningWeather()};
+	weather.wind_along = -10.0;
+	vehicle->SetRunningWeather(weather);
 	CHECK(vehicle->WeatherDragForce() < 0.0);
-	vehicle->RunningWeather.wind_along = 0.0;
-	vehicle->RunningWeather.air_density = weather_physics::air_density(-15.0);
+	weather.wind_along = 0.0;
+	weather.air_density = weather_physics::air_density(-15.0);
+	vehicle->SetRunningWeather(weather);
 	CHECK(vehicle->WeatherDragForce() < 0.0);
 }
 
@@ -333,13 +336,13 @@ struct braking {
 braking braked_in(TWeatherParam const &Weather) {
 	test::reseed_random();
 	test::vehicle wagon{test::definition::load("wagon"), 60.0};
-	wagon->DragConst = 3.0;
-	wagon->RunningWeather = Weather;
+	wagon->SetDragConstForTest(3.0);
+	wagon->SetRunningWeather(Weather);
 	wagon.hold_brake_pipe(5.0);
 	wagon.run(30.0);
 	braking result;
 	result.brake_factor = wagon->brakes.distributor->weather_factor();
-	result.brakes = wagon->BrakeWeather;
+	result.brakes = wagon->BrakeWeather();
 	wagon.hold_brake_pipe(3.5);
 	wagon.run(15.0);
 	result.speed = wagon->V();

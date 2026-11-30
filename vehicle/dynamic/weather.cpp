@@ -83,13 +83,17 @@ void TDynamicObject::rails_on_track( TTrackParam &Track ) {
 
 void TDynamicObject::weather_on_vehicle( TTrackParam const &Track ) {
 
-    auto &weather { physics->RunningWeather };
-    weather = TWeatherParam{};
+    physics->SetRunningWeather( weather_around( Track ) );
+}
+
+TWeatherParam TDynamicObject::weather_around( TTrackParam const &Track ) const {
+
+    TWeatherParam weather;
     weather.temperature = Global.AirTemperature;
     weather.air_density = weather_physics::air_density( weather.temperature );
-    if( false == Global.physics_weather.enabled ) { return; }
+    if( false == Global.physics_weather.enabled ) { return weather; }
     // in a tunnel no rain, no snow and no wind
-    if( MyTrack->eEnvironment == e_tunnel ) { return; }
+    if( MyTrack->eEnvironment == e_tunnel ) { return weather; }
     // what falls, as the renderers draw it and the snow cover and the rails take it (world_weather::surface_weather())
     auto const &environment { simulation::Environment.weather() };
     auto const intensity { static_cast<double>( std::clamp( Global.Overcast - 1.f, 0.f, 1.f ) ) };
@@ -109,6 +113,7 @@ void TDynamicObject::weather_on_vehicle( TTrackParam const &Track ) {
         weather.wind_along = glm::dot( air, front );
         weather.wind_across = std::abs( air.x * front.y - air.y * front.x );
     }
+    return weather;
 }
 
 bool TDynamicObject::wire_ice_break( TAnimPant &Pantograph, int const Index, int const Activepantographs, double const Current, double const Deltatime ) {

@@ -174,11 +174,11 @@ class world_weather
 	{
 		return m_target;
 	}
-	// true when the clouds come from a description, false when from the old overcast
 	// the light of a described weather (the greyer, dimmer light under its clouds: gfx::sky_light, the exposure, the key light):
 	// with the weather taken by the full model. the weather section of a scenery alone (weather.mode scenery) is lit as it always
 	// was, until weather.scenerymodel asks otherwise
 	bool described_look() const;
+	// true when the clouds come from a description, false when from the old overcast
 	bool described() const
 	{
 		return m_described_clouds;

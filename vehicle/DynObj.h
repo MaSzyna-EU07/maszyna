@@ -684,8 +684,10 @@ private:
     // the friction of the heads of the rails under the vehicle, as the weather (physics/weatherphysics.h) and the wheels gone over
     // them left them; the wheels of a moving vehicle go over them now
     void rails_on_track( TTrackParam &Track );
-    // the weather the vehicle runs in (physics::Vehicle::RunningWeather): what falls, the snow around, the wind, the air
+    // the weather the vehicle runs in (physics::Vehicle::RunningWeather()): what falls, the snow around, the wind, the air; worked
+    // out from the scenery around the vehicle and handed to its physics
     void weather_on_vehicle( TTrackParam const &Track );
+    TWeatherParam weather_around( TTrackParam const &Track ) const;
     // whether the ice on the wire breaks the contact of a pantograph in this step (physics.weather.pantographs)
     bool wire_ice_break( TAnimPant &Pantograph, int const Index, int const Activepantographs, double const Current, double const Deltatime );
   public:

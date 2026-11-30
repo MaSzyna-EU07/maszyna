@@ -100,7 +100,7 @@ void ui::weatherphysics_panel::render_vehicle()
 		return;
 	}
 	auto const &mover{*vehicle->physics};
-	auto const &weather{mover.RunningWeather};
+	auto const &weather{mover.RunningWeather()};
 	auto const dry{mover.RunningTrack.friction_dry};
 	ImGui::Text("%s", vehicle->name().c_str());
 	if (dry > 0.0)
@@ -109,7 +109,7 @@ void ui::weatherphysics_panel::render_vehicle()
 	ImGui::Text(STR_C("Wind %.1f m/s from the front, %.1f m/s across, air %.0f%%"), -weather.wind_along, weather.wind_across, weather.air_density * 100.0);
 	ImGui::Text(STR_C("Drag of the weather: %.2f kN"), mover.WeatherDragForce() * 0.001);
 	if (mover.brakes.distributor != nullptr)
-		ImGui::Text(STR_C("Brakes: water %.2f, ice %.2f, friction %.0f%%"), mover.BrakeWeather.water, mover.BrakeWeather.ice, mover.brakes.distributor->weather_factor() * 100.0);
+		ImGui::Text(STR_C("Brakes: water %.2f, ice %.2f, friction %.0f%%"), mover.BrakeWeather().water, mover.BrakeWeather().ice, mover.brakes.distributor->weather_factor() * 100.0);
 	ImGui::Text(STR_C("Breaks of the contact of the pantographs: %d"), vehicle->contact_breaks);
 	if (vehicle->pants != nullptr)
 		for (int index = 0; index < vehicle->iAnimType[ANIM_PANTS]; ++index)
