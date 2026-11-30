@@ -87,13 +87,18 @@ class uploader
 	}
 	// whether the format can be filtered by blits (the mipmaps made on the gpu)
 	bool can_blit(VkFormat Format) const;
-	// whether images of the format are filled by the host (hostImageCopy) straight to the layout they're sampled in, without a loss of
-	// speed for the gpu. Copyable: the device does that for the layout (decided when the device is made)
+	// whether images are filled by the host (hostImageCopy) straight to the layout they're sampled in, without a loss of speed for the
+	// gpu. Copyable: the device does that for the layout (decided when the device is made)
 	void enable_host_copy(bool Copyable)
 	{
 		m_hostcopy = Copyable;
 	}
-	bool can_host_copy(VkFormat Format) const;
+	// whether an image of the format, of Extent and Mips levels is: the format allows it, the device has memory of its own for such
+	// images (asked once a format) and the image is within the limits of the format for that use
+	bool can_host_copy(VkFormat Format, VkExtent3D const &Extent, std::uint32_t Mips) const;
+	// an image of the format which can_host_copy() allowed couldn't be made: the images of the format are filled through staging
+	// buffers from now on
+	void RefuseHostCopy(VkFormat Format);
 
   private:
 	struct job
@@ -106,7 +111,16 @@ class uploader
 		std::shared_ptr<buffer> buffertarget;
 		std::vector<std::pair<VkDeviceSize, VkDeviceSize>> parts;
 	};
+	// what hostImageCopy can do with the images of a format
+	struct HostCopyLimits
+	{
+		bool usable{false};
+		VkExtent3D maxExtent{0, 0, 0};
+		std::uint32_t maxMips{0};
+	};
 	void record(job &Job);
+	HostCopyLimits hostCopyLimits(VkFormat Format) const;
+	HostCopyLimits probeHostCopy(VkFormat Format) const;
 
 	mutable std::mutex m_mutex;
 	allocator const *m_allocator{nullptr};
@@ -121,7 +135,7 @@ class uploader
 	std::atomic<std::uint64_t> m_uploaded{0};
 	mutable std::unordered_map<VkFormat, bool> m_blittable;
 	bool m_hostcopy{false};
-	mutable std::unordered_map<VkFormat, bool> m_hostcopyable;
+	mutable std::unordered_map<VkFormat, HostCopyLimits> m_hostcopyable;
 };
 
 // the images the shaders can be given by an id. added to by any thread drawing (a texture made when a draw needs it), removed from
