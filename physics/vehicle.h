@@ -1185,6 +1185,10 @@ class Vehicle
 	// derailment, which stops it as the legacy model does (with physics.collisions new by a friction of its weight, the
 	// forces of the vehicles coupled to it acting on it)
 	derailment::outcome const &Derailed() const { return derailOutcome; }
+	// what derailed the vehicle, by any model, and its speed then [km/h], for what the scenery and the test mode are
+	// told (TDynamicObject::new_derailment()); none on the rails, and other when only the flag of the damage was set
+	derailment::reason const &DerailedBy() const { return derailedBy; }
+	double const &DerailVelocity() const { return derailVelocity; }
 	// physics.derailment new: how the vehicle left the rails, for the way it leaves the track (vehicle/derailmotion.h):
 	// what derailed it, the lateral acceleration of its body out of the curve then [m/s2] (negative into the curve, where a
 	// buckle bends the line the other way), and the side it was pulled off to by a coupling (1 the left of its front, -1
@@ -1794,6 +1798,8 @@ class Vehicle
 
   private:
 	// the state and the definition no code outside the vehicle uses
+	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
+	void noteDerailment(derailment::reason Reason);
 	double eimicReal = 0;
 	std::string chkPath;
 	TPowerParameters SystemPowerSource; /*zrodlo mocy dla systemow sterowania/przetwornic/sprezarek*/
@@ -1927,6 +1933,8 @@ class Vehicle
 	// what the vehicle works out or is defined with, which the rest of the simulator only reads
 	double brakingForce = 0.0;
 	derailment::outcome derailOutcome{derailment::outcome::none};
+	derailment::reason derailedBy{derailment::reason::none};
+	double derailVelocity{0.0};
 	bool departureSignalOn = false;
 	double emptyMass = 0.0;
 	traction_mode tractionModeSetting{traction_mode::catenary};
