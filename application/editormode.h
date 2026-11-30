@@ -876,6 +876,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// a model of the folder of the models put in the scenery and selected; Parameters go after its skin, such as "lights 3"
 	void place_model_file(std::string const &File, std::string const &Parameters = {});
 	bool enter_cab(TDynamicObject &Vehicle); // the cab of the vehicle loaded as by getting in, the camera in the seat of the driver
+	// the vehicle driven before the first "Get in the cab" of the editor (its name; empty when none was), driven again as the editor
+	// is left: the cab entered is the editor's, not the player's
+	std::optional<std::string> m_driven_before_cab;
 	bool m_cabview{false};            // the cab of the vehicle driven is drawn, as from the seat of the driver
 	float m_terrain_spacing{2.0f};    // point spacing of the chunks made and of the spacing tool
 	float m_terrain_baseheight{0.0f}; // height of chunks made where there's no ground

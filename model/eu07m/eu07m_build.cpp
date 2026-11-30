@@ -363,7 +363,8 @@ template <typename Visit_> void visit_index_list(std::span<std::byte> const Data
 	}
 }
 
-template <typename Visit_> void visit_properties(std::span<std::byte> const Data, Visit_ const &Visit) {
+// the values of the properties of the type (a node, a component), each given to Visit, which may change it
+template <typename Visit_> void visit_properties(std::span<std::byte> const Data, payload::value_type const Type, Visit_ const &Visit) {
 	std::uint32_t count{0};
 	if (false == read_at(Data, 0, count))
 		return;
@@ -372,7 +373,7 @@ template <typename Visit_> void visit_properties(std::span<std::byte> const Data
 		payload::property property;
 		if (false == read_at(Data, offset, property))
 			return;
-		if (property.type != payload::value_type::node)
+		if (property.type != Type)
 			continue;
 		Visit(property.value[0]);
 		write_at(Data, offset, property);
@@ -421,7 +422,7 @@ std::span<std::byte> payload_of(model &Model, component_record const &Record) {
 template <typename Visit_> void visit_payload_nodes(model &Model, component_record const &Record, Visit_ const &Visit) {
 	auto const data{payload_of(Model, Record)};
 	switch (Record.type) {
-		case component::properties: visit_properties(data, Visit); break;
+		case component::properties: visit_properties(data, payload::value_type::node, Visit); break;
 		case component::spring: visit_spring(data, Visit); break;
 		case component::chain: visit_chain(data, Visit); break;
 		case component::variants: visit_variants(data, Visit); break;
@@ -430,27 +431,71 @@ template <typename Visit_> void visit_payload_nodes(model &Model, component_reco
 	}
 }
 
-// the components the data of the component points at, each given to Visit, which may change it: the targets of the bindings of a
-// channel other than clips, and the light sources of a light slot
-template <typename Visit_> void visit_payload_components(model &Model, component_record const &Record, Visit_ const &Visit) {
-	auto const data{payload_of(Model, Record)};
-	if (Record.type == component::light_slot) {
-		if (payload::light_slot slot; read_at(data, 0, slot))
-			visit_index_list(data, sizeof(slot) + (std::size_t{slot.on_count} + slot.off_count) * sizeof(std::uint32_t), slot.light_count, Visit);
+// the light sources of a light slot
+template <typename Visit_> void visit_slot_lights(std::span<std::byte> const Data, Visit_ const &Visit) {
+	if (payload::light_slot slot; read_at(Data, 0, slot))
+		visit_index_list(Data, sizeof(slot) + (std::size_t{slot.on_count} + slot.off_count) * sizeof(std::uint32_t), slot.light_count, Visit);
+}
+
+// the sockets of the two ends of a spring
+template <typename Visit_> void visit_spring_sockets(std::span<std::byte> const Data, Visit_ const &Visit) {
+	payload::spring spring;
+	if (false == read_at(Data, 0, spring))
 		return;
-	}
+	Visit(spring.socket_a);
+	Visit(spring.socket_b);
+	write_at(Data, 0, spring);
+}
+
+// the sockets of the two ends of a chain
+template <typename Visit_> void visit_chain_ends(std::span<std::byte> const Data, Visit_ const &Visit) {
+	payload::chain chain;
+	if (false == read_at(Data, 0, chain))
+		return;
+	Visit(chain.end_a);
+	Visit(chain.end_b);
+	write_at(Data, 0, chain);
+}
+
+// the socket a model reference is put in at
+template <typename Visit_> void visit_reference_socket(std::span<std::byte> const Data, Visit_ const &Visit) {
+	payload::model_reference reference;
+	if (false == read_at(Data, 0, reference))
+		return;
+	Visit(reference.socket);
+	write_at(Data, 0, reference);
+}
+
+// the targets of the bindings of a channel, those of the clips aside
+template <typename Visit_> void visit_channel_targets(std::span<std::byte> const Data, Visit_ const &Visit) {
 	payload::channel channel;
-	if ((Record.type != component::channel) || (false == read_at(data, 0, channel)))
+	if (false == read_at(Data, 0, channel))
 		return;
 	for (std::uint16_t idx = 0; idx < channel.binding_count; ++idx) {
 		auto const offset{sizeof(channel) + idx * sizeof(payload::channel_binding)};
 		payload::channel_binding binding;
-		if (false == read_at(data, offset, binding))
+		if (false == read_at(Data, offset, binding))
 			return;
 		if (binding.kind == payload::binding_kind::clip)
 			continue;
 		Visit(binding.target);
-		write_at(data, offset, binding);
+		write_at(Data, offset, binding);
+	}
+}
+
+// the components the data of the component points at, each given to Visit, which may change it: the targets of the bindings of a
+// channel other than clips, the light sources of a light slot, the sockets of a spring, of the ends of a chain and of a model
+// reference, and the properties whose value is a component. no_index (none) is given too
+template <typename Visit_> void visit_payload_components(model &Model, component_record const &Record, Visit_ const &Visit) {
+	auto const data{payload_of(Model, Record)};
+	switch (Record.type) {
+		case component::light_slot: visit_slot_lights(data, Visit); break;
+		case component::channel: visit_channel_targets(data, Visit); break;
+		case component::spring: visit_spring_sockets(data, Visit); break;
+		case component::chain: visit_chain_ends(data, Visit); break;
+		case component::model_reference: visit_reference_socket(data, Visit); break;
+		case component::properties: visit_properties(data, payload::value_type::component, Visit); break;
+		default: break;
 	}
 }
 
@@ -527,13 +572,37 @@ bool node_referenced(model &Model, std::uint32_t const Node) {
 	return found;
 }
 
-// the data of another component points at the component: a binding of a channel, the light sources of a light slot
-bool component_referenced(model &Model, std::uint32_t const Component) {
+// the data of a component other than those Leaving with it points at the component (visit_payload_components())
+bool component_referenced(model &Model, std::uint32_t const Component, std::span<std::uint32_t const> const Leaving) {
 	auto found{false};
 	auto const check = [Component, &found](std::uint32_t const &Index) { found |= (Index == Component); };
-	for (auto const &record : Model.components)
-		visit_payload_components(Model, record, check);
+	for (std::uint32_t idx = 0; idx < Model.components.size(); ++idx) {
+		if (std::ranges::find(Leaving, idx) == Leaving.end())
+			visit_payload_components(Model, Model.components[idx], check);
+	}
 	return found;
+}
+
+// a component aimed at the mesh: it would aim at another one once the mesh is taken out
+bool mesh_targeted(model const &Model, std::uint32_t const Mesh) {
+	return std::ranges::any_of(Model.components, [Mesh](component_record const &Record) { return (Record.kind == target_kind::mesh) && (Record.target == Mesh); });
+}
+
+// the items of the vertex groups past the vertices taken out, Count from First, moved back over them: they are vertices of the
+// streams of the file. the groups of the mesh the vertices were of go with it
+void shift_vertex_groups(model &Model, std::size_t const First, std::size_t const Count) {
+	auto const end{First + Count};
+	for (auto const &group : Model.vertex_groups) {
+		auto const ranges{(group.flags & vertex_group_flags::ranges) != 0};
+		// an item of ranges is a pair (first, count) in two places: only its first vertex moves
+		auto const step{ranges ? std::size_t{2} : std::size_t{1}};
+		auto const itemend{std::min(std::size_t{group.item_first} + std::size_t{group.item_count} * step, Model.vertex_group_items.size())};
+		for (auto item{std::size_t{group.item_first}}; item < itemend; item += step) {
+			auto &vertex{Model.vertex_group_items[item]};
+			if (vertex >= end)
+				vertex -= static_cast<std::uint32_t>(Count);
+		}
+	}
 }
 
 // a range of components after the component taken out of the table
@@ -593,7 +662,10 @@ void cut_geometry(model &Model, std::uint32_t const Primitive) {
 		return;
 	auto const removed{Model.primitives[Primitive]};
 	auto const vertex_end{std::size_t{removed.base_vertex} + removed.vertex_count};
+	auto const vertices{Model.vertex_count()};
 	cut_vertices(Model, removed.base_vertex, removed.vertex_count);
+	if (Model.vertex_count() < vertices)
+		shift_vertex_groups(Model, removed.base_vertex, removed.vertex_count);
 	auto const indexed{(removed.flags & primitive_flags::indexed) != 0};
 	auto const wide{(removed.flags & primitive_flags::index32) != 0};
 	auto const index_end{std::size_t{removed.first_index} + removed.index_count};
@@ -639,6 +711,11 @@ void erase_mesh(model &Model, std::uint32_t const Mesh) {
 		if (group.mesh > Mesh)
 			--group.mesh;
 	}
+	// a component aimed at a mesh after it moves back with it; none is aimed at this one (node_removable())
+	for (auto &record : Model.components) {
+		if ((record.kind == target_kind::mesh) && (record.target > Mesh))
+			--record.target;
+	}
 }
 
 } // namespace
@@ -668,8 +745,12 @@ bool node_removable(model &Model, std::uint32_t const Node) {
 	// geometry which another node draws too stays, and with it the node
 	if ((Model.nodes[Node].mesh >= 0) && (false == own_mesh(Model, Node).has_value()))
 		return false;
+	// so does a mesh a component is aimed at
+	if (auto const mesh{own_mesh(Model, Node)}; mesh && mesh_targeted(Model, *mesh))
+		return false;
+	// its components go with it: what they point at among themselves doesn't keep it
 	auto const components{components_of(Model, Node)};
-	return std::ranges::none_of(components, [&Model](std::uint32_t const Component) { return component_referenced(Model, Component); });
+	return std::ranges::none_of(components, [&Model, &components](std::uint32_t const Component) { return component_referenced(Model, Component, components); });
 }
 
 bool remove_node(model &Model, std::uint32_t const Node) {

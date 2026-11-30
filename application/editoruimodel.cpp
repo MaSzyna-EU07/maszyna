@@ -907,8 +907,21 @@ eu07m_model_panel::target eu07m_model_panel::wanted(scene::basic_node *Selected)
 	return result;
 }
 
+void eu07m_model_panel::release_holds() const
+{
+	if ((m_target.vehicle != nullptr) && vehicle_exists(m_target.vehicle))
+	{
+		m_target.vehicle->release_holds();
+	}
+}
+
 void eu07m_model_panel::open(target const &Target)
 {
+	// the vehicle shown before has its parts and pantographs back: a hold is only for the vehicle in the panel
+	if (Target.vehicle != m_target.vehicle)
+	{
+		release_holds();
+	}
 	m_target = Target;
 	m_pending.reset();
 	m_kept.reset();
@@ -1286,6 +1299,11 @@ void eu07m_model_panel::render_header()
 		if (m_importable && ImGui::IsItemHovered())
 		{
 			ImGui::SetTooltip("%s", STR_C("Writes an .eu07m file beside the model, made of the model as the game has it. From then on the game loads the model from it, in every scenery"));
+		}
+		// the game doesn't compare the .eu07m with the file it was made of: an update of that one is shadowed by it
+		if (m_importable)
+		{
+			ImGui::TextDisabled("%s", STR_C("While the .eu07m is there, a later update of the .e3d or .t3d doesn't reach the game: import it again, or delete the .eu07m"));
 		}
 		if (false == m_message.empty())
 		{

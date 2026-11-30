@@ -233,3 +233,76 @@ TEST_CASE("eu07m: a part whose mesh another part draws too isn't taken out") {
 	CHECK_FALSE(eu07m::remove_node(model, 1));
 	CHECK(model.primitives.size() == 2);
 }
+
+TEST_CASE("eu07m: the vertex groups of a mesh after a part taken out follow its vertices") {
+	auto model{geometry_model()};
+	// two groups of the lamp's mesh: vertices 3 and 5, and the range of its three vertices from 3
+	model.vertex_group_items = {3, 5, 3, 3};
+	model.vertex_groups.push_back({model.intern("tip"), 1, 0, 2, 0, 0, 0, 0});
+	model.vertex_groups.push_back({model.intern("whole"), 1, 2, 1, eu07m::vertex_group_flags::ranges, 0, 0, 0});
+	REQUIRE(eu07m::validate(model).empty());
+	REQUIRE(eu07m::remove_node(model, 1));
+	REQUIRE(model.positions.size() == 3);
+	CHECK(model.vertex_groups[0].mesh == 0);
+	CHECK(model.vertex_group_items == std::vector<std::uint32_t>{0, 2, 0, 3});
+	CHECK(eu07m::validate(model).empty());
+}
+
+TEST_CASE("eu07m: a component aimed at a mesh keeps its mesh, and keeps it from being taken out") {
+	auto model{geometry_model()};
+	auto const collision{eu07m::add_component(model, eu07m::component::collision, eu07m::target_kind::mesh, 1, eu07m::payload_writer{}.put(eu07m::payload::collision{}).data())};
+	// the lamp's mesh is aimed at: the lamp stays
+	CHECK_FALSE(eu07m::node_removable(model, 2));
+	// the decal's mesh goes, the one aimed at moves back into its place
+	REQUIRE(eu07m::remove_node(model, 1));
+	CHECK(model.components[collision].target == 0);
+	CHECK(model.nodes[1].mesh == 0);
+	CHECK(eu07m::validate(model).empty());
+}
+
+TEST_CASE("eu07m: the sockets the data of the components points at follow a component taken out before them") {
+	auto model{geometry_model()};
+	// the decal has a light (component 0), the lamp a socket (1); a spring, a chain, a model reference and a property of the root
+	// point at the socket
+	eu07m::add_component(model, eu07m::component::light, eu07m::target_kind::node, 1, eu07m::payload_writer{}.put(eu07m::payload::light{}).data());
+	auto const socket{eu07m::add_component(model, eu07m::component::socket, eu07m::target_kind::node, 2, eu07m::payload_writer{}.put(eu07m::payload::socket{}).data())};
+	REQUIRE(socket == 1);
+	eu07m::payload::spring spring;
+	spring.anchor_a = 0;
+	spring.socket_a = socket;
+	spring.anchor_b = 0;
+	auto const springs{eu07m::add_component(model, eu07m::component::spring, eu07m::target_kind::node, 0, eu07m::payload_writer{}.put(spring).data())};
+	eu07m::payload::chain chain;
+	chain.end_b = socket;
+	auto const chains{eu07m::add_component(model, eu07m::component::chain, eu07m::target_kind::model, 0, eu07m::payload_writer{}.put(chain).data())};
+	eu07m::payload::model_reference reference;
+	reference.path = model.intern("dynamic/x/hose");
+	reference.socket = socket;
+	auto const references{eu07m::add_component(model, eu07m::component::model_reference, eu07m::target_kind::model, 0, eu07m::payload_writer{}.put(reference).data())};
+	eu07m::payload::property property;
+	property.key = model.intern("plug");
+	property.type = eu07m::payload::value_type::component;
+	property.value[0] = socket;
+	auto const properties{eu07m::add_component(model, eu07m::component::properties, eu07m::target_kind::model, 0, eu07m::payload_writer{}.put(std::uint32_t{1}).put(property).data())};
+	REQUIRE(eu07m::validate(model).empty());
+	// the lamp's socket is pointed at: the lamp stays
+	CHECK_FALSE(eu07m::node_removable(model, 2));
+	// the decal goes with its light: the socket is component 0 now, and so is what points at it
+	REQUIRE(eu07m::remove_node(model, 1));
+	auto const read = [&model]<typename Payload_>(std::uint32_t const Component, Payload_ &Payload) {
+		auto const &record{model.components[Component]};
+		std::memcpy(&Payload, model.component_data.data() + record.data_offset, sizeof(Payload));
+	};
+	read(springs - 1, spring);
+	CHECK(spring.socket_a == 0);
+	CHECK(spring.socket_b == eu07m::no_index);
+	read(chains - 1, chain);
+	CHECK(chain.end_a == eu07m::no_index);
+	CHECK(chain.end_b == 0);
+	read(references - 1, reference);
+	CHECK(reference.socket == 0);
+	eu07m::payload::property moved;
+	std::memcpy(&moved, model.component_data.data() + model.components[properties - 1].data_offset + sizeof(std::uint32_t), sizeof(moved));
+	CHECK(moved.value[0] == 0);
+	CHECK(eu07m::validate(model).empty());
+}

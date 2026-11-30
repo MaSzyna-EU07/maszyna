@@ -72,6 +72,9 @@ class eu07m_model_panel
 	tool current_tool() const { return m_tool; }
 	void choose_tool(tool Tool);
 	bool has_vehicle() const { return m_target.vehicle != nullptr; }
+	// the parts and the pantographs held on the vehicle shown let go of: the editor is left, and the simulation goes on with the
+	// vehicle as it sets them itself
+	void release_holds() const;
 	bool has_animations() const;
 	bool marks_shown() const { return m_marks; }
 	void show_marks(bool Shown) { m_marks = Shown; }

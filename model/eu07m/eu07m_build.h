@@ -58,8 +58,9 @@ void compute_bounds(model &Model);
 // in their data. the index of the names and the bounds, where the model has them, are built again. returns the index of the node
 std::uint32_t insert_node(model &Model, std::int32_t Parent, node_record Node);
 // the node can be taken out: a leaf which nothing points at but what goes with it (its components, its transform, its own mesh), whose
-// mesh no other node draws and has no vertex groups, and whose components aren't pointed at by the data of others (the bindings of a
-// channel, the light sources of a light slot)
+// mesh no other node draws, has no vertex groups and no component aimed at it, and whose components aren't pointed at by the data of
+// others (the bindings of a channel, the light sources of a light slot, the sockets of a spring, a chain or a model reference, a
+// property whose value is a component)
 bool node_removable(model &Model, std::uint32_t Node);
 // takes out the node, which node_removable() allows, with its components, its transform and its mesh with the primitives; their
 // vertices and indices, where no other primitive shares them, leave the streams. each reference to the nodes, the meshes, the

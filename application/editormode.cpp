@@ -5866,6 +5866,8 @@ bool editor_mode::enter_cab(TDynamicObject &Vehicle)
 		}
 		simulation::Trains.insert(train);
 	}
+	if (false == m_driven_before_cab.has_value())
+		m_driven_before_cab = (simulation::Train != nullptr) ? simulation::Train->Dynamic()->name() : std::string{};
 	simulation::Train = train;
 	if ((Vehicle.mdKabina == nullptr) || (Vehicle.mdKabina == Vehicle.mdModel))
 		return false;
@@ -5888,6 +5890,12 @@ void editor_mode::place_model_file(std::string const &File, std::string const &P
 	glm::dvec3 ahead{-view[0][2], 0.0, -view[2][2]};
 	ahead = glm::length(ahead) > 1e-6 ? glm::normalize(ahead) : glm::dvec3{0.0, 0.0, 1.0};
 	auto const where{placement_on_ground(Camera.Pos + ahead * 12.0)};
+	// a name in a line of the scenery ends at a space: a file with one would be read as another
+	if (File.find_first_of(" \t") != std::string::npos)
+	{
+		ui()->set_status(format(STR_C("The model %s can't be put in: a scenery doesn't take a space in the name of a file"), File.c_str()), true);
+		return;
+	}
 	auto *placed{simulation::State.create_model("node -1 0 none model 0 0 0 0 " + File + " none " + (Parameters.empty() ? std::string{} : Parameters + " ") + "endmodel", "editor_", where)};
 	if (placed == nullptr)
 	{
@@ -7807,6 +7815,14 @@ void editor_mode::enter()
 
 void editor_mode::exit()
 {
+    // a pantograph held down by the model panel would cut the power of the vehicle driven next, one held up would rise without air
+    ui()->model_panel().release_holds();
+    // the vehicle driven before a cab was entered in the editor is the player's again
+    if (m_driven_before_cab.has_value())
+    {
+        simulation::Train = m_driven_before_cab->empty() ? nullptr : simulation::Trains.find(*m_driven_before_cab);
+        m_driven_before_cab.reset();
+    }
     m_ride.leave();
     track_sleepers::lay_in_background(true);
     // the driver's view has no menu to switch the drawn cursor off: the system one there

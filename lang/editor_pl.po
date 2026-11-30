@@ -17089,3 +17089,9 @@ msgstr "Tej części nie da się usunąć: ma pod sobą inne części albo coś 
 
 msgid "Removed {}. Ctrl+Z brings it back"
 msgstr "Usunięto {}. Ctrl+Z ją przywróci"
+
+msgid "While the .eu07m is there, a later update of the .e3d or .t3d doesn't reach the game: import it again, or delete the .eu07m"
+msgstr "Dopóki jest plik .eu07m, późniejsza aktualizacja pliku .e3d lub .t3d nie dociera do gry: zaimportuj model ponownie albo usuń plik .eu07m"
+
+msgid "The model %s can't be put in: a scenery doesn't take a space in the name of a file"
+msgstr "Nie można wstawić modelu %s: sceneria nie przyjmuje spacji w nazwie pliku"
