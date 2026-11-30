@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorgestures.h"
 #include "scene/scenenodegroups.h"
 #include "application/editoruilayer.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
 #ifndef _WIN32
 #include <spawn.h>
 #include <unistd.h>
@@ -5868,7 +5870,7 @@ bool editor_mode::enter_cab(TDynamicObject &Vehicle)
 	if ((Vehicle.mdKabina == nullptr) || (Vehicle.mdKabina == Vehicle.mdModel))
 		return false;
 	// in the seat of the driver, looking ahead from the cab taken
-	auto const side{Vehicle.MoverParameters->CabOccupied < 0 ? -1.0 : 1.0};
+	auto const side{Vehicle.OccupiedCab() < 0 ? -1.0 : 1.0};
 	auto const look{Vehicle.VectorFront() * side};
 	Camera.Pos = Vehicle.GetWorldPosition(train->pMechSittingPosition);
 	Camera.Angle = glm::vec3(0.0f, static_cast<float>(std::atan2(-look.x, -look.z)), 0.0f);
@@ -7721,7 +7723,7 @@ void editor_mode::enter()
         auto const *vehicle = Camera.m_owner;
         if (vehicle)
         {
-            const int cab = vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied;
+            const int cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
             const glm::dvec3 left = vehicle->VectorLeft() * (double)cab;
             Camera.Pos = glm::dvec3(Camera.Pos.x, vehicle->GetPosition().y, Camera.Pos.z) + left * vehicle->GetWidth() + glm::dvec3(1.25f * left.x, 1.6f, 1.25f * left.z);
             Camera.m_owner = nullptr;

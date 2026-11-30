@@ -2419,7 +2419,7 @@ void eu07m_model_panel::fly_to_vehicle(TDynamicObject const &Vehicle) const
 {
 	if (focus != nullptr)
 	{
-		focus(Vehicle.GetPosition(), std::max(5.0, Vehicle.MoverParameters->Dim.L * vehicle_focus));
+		focus(Vehicle.GetPosition(), std::max(5.0, Vehicle.GetLength() * vehicle_focus));
 	}
 }
 

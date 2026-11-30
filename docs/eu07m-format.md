@@ -201,11 +201,18 @@ of the game, the folders of a family are 7% to 38% of their size with their shar
   packed with zstd when it saves an eighth, and the index: entries of 40 B (`u64 × 2` id, `u64` offset, `u32` size in the file,
   `u32` size unpacked, `u32` flags (0x1 zstd), `u32` 0), sorted by the id.
 - **In a model file,** `GREF` names the primitives kept in the store. The writer leaves their vertex and index ranges out of the
-  streams of the file; the reader takes their blocks from the store, checks the id and the counts of each, and puts them back in
-  their places, so the model in memory always has its whole streams and nothing past the reader knows the difference. A model
-  with references and no store, or a block which isn't the one referred to, is refused with the reason in the log. `GREF` is a
+  streams of the file; the reader takes their blocks from the store by their ids, checks the counts of each, and puts them back
+  in their places, so the model in memory always has its whole streams and nothing past the reader knows the difference. The
+  bytes of a block are hashed again and compared with its id only when the content of the file is checked too (`verify_hash`,
+  the tools); the game goes by the id and the counts. A model with references and no store, or a block which isn't the one
+  referred to, is refused with the reason in the log. `GREF` is a
   required section, so a reader which doesn't know it refuses the file rather than reading short streams.
-- **The game** opens the store of a folder once and keeps it, reading the blocks from it as the models ask for them.
+- **The game** keeps the store of a folder open, with the size and the time of its file, and reads the blocks from it as the
+  models ask for them; a store whose file changed (packed again while the game runs) is opened again. A store which can't be
+  opened is logged once per folder, with the reason.
+- **Settled before the data is packed:** the id of a block (two FNV-1a 64) is part of the format. A change of it is a new major
+  version and a repack of every store, so it is to be decided before the stores go into the SVN; the order of the blocks in a
+  store (now by id) and reading a model's blocks at once are free to change, as the index finds a block wherever it lies.
 - **The tools.** `eu07 -eu07m pack <folder> [minimum bytes]` moves every block of at least the minimum (4096 by default) which
   occurs more than once in the models of the folder into its store, made anew from all of them, and writes the models again
   referring to it; each model is read back and compared with what it was before it's replaced. `eu07 -eu07m unpack <folder>`
@@ -367,7 +374,11 @@ parts of a node without a track stay as in its TRS.
   nodes, as apart from what an instance sets as it's drawn the nodes are kept by the submodels all the instances share. Each time
   the instance is drawn, `RaPrepare()` samples the clips and sets the transforms of the nodes (`TSubModel::SetClipTransform()`,
   the animation `at_Clip`) before the animations of the events: an animation event of the scenery moving a node (`rotate`,
-  `translate`...) takes it over from a clip, one which ended or was stopped included. The nodes the clips move are flagged
+  `translate`...) takes it over from a clip, one which ended or was stopped included. The takeover is for good: the container
+  of such an event sets its node again at every draw for as long as it lives, so a clip or a channel started later on that node
+  doesn't show for that instance. Leave the nodes a model's clips and channels move to them, and the others to the events of the
+  scenery. A node whose matrix (`XFRM`) is sheared loses the shear once a clip moves it, as a node's TRS can't hold one; keep the
+  nodes the tracks of a clip move free of shear. The nodes the clips move are flagged
   animated at load, so a model with clips isn't instanced. A clip moving the joints of a skin bends the skinned parts (see
   "Skinning").
 - The TRS fields of a node with a matrix (`XFRM`) are only an approximation of it: the parts the tracks of a clip don't move are
