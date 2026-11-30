@@ -215,7 +215,7 @@ TEST_CASE("skinning: the skinned tube is a valid EU07M file") {
 	CHECK(read.weights.size() == read.positions.size());
 	CHECK(read.primitives[0].skin == 0);
 	// kept in the scratch folder for a look in the game
-	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "skinned_tube.r3a"};
+	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "skinned_tube.ng3d"};
 	std::ofstream output{path, std::ios::binary};
 	output.write(reinterpret_cast<char const *>(file.data()), static_cast<std::streamsize>(file.size()));
 	CHECK(output.good());
