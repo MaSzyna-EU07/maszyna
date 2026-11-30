@@ -307,6 +307,7 @@ private:
     bool m_instancesubmodelslocated { false };
     std::vector<float> m_lodbounds; // filled on first use, see lod_bounds()
     bool m_lodboundsfound { false };
+    bool m_lightpoints { false }; // see HasLightPoints()
     std::uint32_t m_stateversion { 0 }; // see state_version()
 
 public:
@@ -322,6 +323,9 @@ public:
     // returns the distinct bounds of the visibility ranges of the submodels (fSquareMinDist and fSquareMaxDist, squared), sorted:
     // they split the distance into bands in which the same submodels are drawn. found once for the model, like instance_parts()
     std::vector<float> const & lod_bounds();
+    // whether the model holds light points seen from afar: freespot lights which aren't only lights (lightonly:). found as it loads
+    bool HasLightPoints() const {
+        return m_lightpoints; }
     // the submodels of the model are shared by everything drawn with it, which sets their state (lights, animations, visibility)
     // before it's drawn. the version changes when something which may set it differently than the last time did, or the submodels
     // changed, so the renderer can tell whether what it worked out from them still holds
