@@ -29,9 +29,14 @@ TEST_CASE("scatter: the random fill keeps to the circle and the spacing, as dens
 	settings.radius = 10.0;
 	settings.spacing = 1.5;
 	settings.density = 5.0;
-	auto const points{scatter::dab({100.0, -50.0}, settings, {}, random)};
-	// 5 a 100 m² over 314 m²: 16, the spacing lets them all in
-	CHECK(points.size() == 16);
+	scatter::stroke stroke;
+	auto const points{scatter::dab({100.0, -50.0}, settings, stroke, random)};
+	// 5 a 100 m² over 314 m²: 15.7, so 15 or 16, the spacing lets them all in
+	CHECK(points.size() >= 15);
+	CHECK(points.size() <= 16);
+	// the dab is added to the stroke
+	CHECK(stroke.taken.size() == points.size());
+	CHECK(stroke.dabs.size() == 1);
 	for (auto const &p : points)
 		CHECK(glm::distance(p, glm::dvec2{100.0, -50.0}) <= 10.0 + 1e-9);
 	CHECK(closest_pair(points) >= 1.5 - 1e-9);
@@ -44,8 +49,9 @@ TEST_CASE("scatter: a dab keeps clear of what the stroke put before")
 	settings.radius = 4.0;
 	settings.spacing = 2.0;
 	settings.density = 30.0;
-	auto const first{scatter::dab({0.0, 0.0}, settings, {}, random)};
-	auto const second{scatter::dab({2.0, 0.0}, settings, first, random)};
+	scatter::stroke stroke;
+	auto const first{scatter::dab({0.0, 0.0}, settings, stroke, random)};
+	auto const second{scatter::dab({2.0, 0.0}, settings, stroke, random)};
 	for (auto const &p : second)
 		for (auto const &q : first)
 			CHECK(glm::distance(p, q) >= 2.0 - 1e-9);
@@ -58,17 +64,16 @@ TEST_CASE("scatter: the uniform fill is a grid of the world, a second dab over t
 	settings.mode = scatter::fill::uniform;
 	settings.radius = 5.0;
 	settings.spacing = 2.0;
-	auto const first{scatter::dab({0.3, 0.2}, settings, {}, random)};
+	scatter::stroke stroke;
+	auto const first{scatter::dab({0.3, 0.2}, settings, stroke, random)};
 	CHECK(first.size() > 15);
 	CHECK(closest_pair(first) == doctest::Approx(2.0));
-	auto taken{first};
-	auto const second{scatter::dab({2.3, 0.2}, settings, taken, random)};
+	auto const second{scatter::dab({2.3, 0.2}, settings, stroke, random)};
 	for (auto const &p : second)
 		for (auto const &q : first)
 			CHECK(glm::distance(p, q) > 1.9);
 	// the same place again: nothing new
-	taken.insert(taken.end(), second.begin(), second.end());
-	CHECK(scatter::dab({0.3, 0.2}, settings, taken, random).empty());
+	CHECK(scatter::dab({0.3, 0.2}, settings, stroke, random).empty());
 }
 
 TEST_CASE("scatter: the feathered fill thins out towards the edge")
@@ -79,7 +84,8 @@ TEST_CASE("scatter: the feathered fill thins out towards the edge")
 	settings.radius = 20.0;
 	settings.spacing = 0.1;
 	settings.density = 40.0;
-	auto const points{scatter::dab({0.0, 0.0}, settings, {}, random)};
+	scatter::stroke stroke;
+	auto const points{scatter::dab({0.0, 0.0}, settings, stroke, random)};
 	int inner{0};
 	int outer{0};
 	for (auto const &p : points)
@@ -92,6 +98,94 @@ TEST_CASE("scatter: the feathered fill thins out towards the edge")
 			++outer;
 	}
 	CHECK(inner > 2 * outer);
+}
+
+TEST_CASE("scatter: a stroke leaves the density asked for on the ground it went over, however much its dabs overlap")
+{
+	std::mt19937 random{21}; // NOSONAR(cpp:S2245) a repeatable test, not security
+	scatter::dab_settings settings;
+	settings.radius = 10.0;
+	settings.spacing = 0.2;
+	settings.density = 5.0;
+	scatter::stroke stroke;
+	// 400 m straight on, a dab every step of the brush (half the radius): each place under four circles or so
+	std::size_t count{0};
+	for (int i = 0; i * scatter::dab_step(settings) <= 400.0; ++i)
+		count += scatter::dab({i * scatter::dab_step(settings), 0.0}, settings, stroke, random).size();
+	// the ground gone over: 400 m by 20 m and the two half circles at the ends, 8314 m², so 416 models
+	auto const asked{settings.density * (400.0 * 20.0 + 3.14159265 * 100.0) / 100.0};
+	CHECK(count > 0.85 * asked);
+	CHECK(count < 1.15 * asked);
+	// as dense at the end of the stroke as at its start: the 100 m in the middle of each half hold a quarter of the models
+	auto const within = [&stroke](double const From, double const To) { return std::ranges::count_if(stroke.taken, [&](glm::dvec2 const &Point) { return Point.x >= From && Point.x < To; }); };
+	CHECK(within(50.0, 150.0) > 0.75 * settings.density * 20.0);
+	CHECK(within(50.0, 150.0) < 1.25 * settings.density * 20.0);
+	CHECK(within(250.0, 350.0) > 0.75 * settings.density * 20.0);
+	CHECK(within(250.0, 350.0) < 1.25 * settings.density * 20.0);
+	// and across it: the middle half of its width holds half of them, not more
+	auto const middle{std::ranges::count_if(stroke.taken, [](glm::dvec2 const &Point) { return Point.x >= 50.0 && Point.x < 350.0 && std::abs(Point.y) < 5.0; })};
+	auto const whole{within(50.0, 350.0)};
+	CHECK(middle > 0.4 * whole);
+	CHECK(middle < 0.6 * whole);
+}
+
+TEST_CASE("scatter: the cursor back over the ground the stroke has filled adds nothing there")
+{
+	std::mt19937 random{22}; // NOSONAR(cpp:S2245) a repeatable test, not security
+	scatter::dab_settings settings;
+	settings.radius = 8.0;
+	settings.spacing = 0.2;
+	settings.density = 20.0;
+	scatter::stroke stroke;
+	for (int i = 0; i <= 20; ++i)
+		scatter::dab({4.0 * i, 0.0}, settings, stroke, random);
+	auto const there{stroke.taken.size()};
+	CHECK(there > 200);
+	// all the way back, between the places of the dabs made on the way there
+	for (int i = 19; i >= 0; --i)
+		CHECK(scatter::dab({4.0 * i + 2.0, 0.0}, settings, stroke, random).size() <= 2);
+	// next to nothing: only the slivers at the edges between two circles of the way there
+	CHECK(stroke.taken.size() < there + there / 20);
+}
+
+TEST_CASE("scatter: a circle too small for a whole model a dab still gets its share over the stroke")
+{
+	std::mt19937 random{23}; // NOSONAR(cpp:S2245) a repeatable test, not security
+	scatter::dab_settings settings;
+	settings.radius = 1.0;
+	settings.spacing = 0.2;
+	settings.density = 4.0;
+	// 0.13 of a model in the circle: rounded, no dab would ever put one
+	CHECK(scatter::dab_wanted(settings) < 0.5);
+	scatter::stroke stroke;
+	for (int i = 0; i <= 4000; ++i)
+		scatter::dab({0.5 * i, 0.0}, settings, stroke, random);
+	// 2 km by 2 m: 160 models
+	CHECK(stroke.taken.size() > 120);
+	CHECK(stroke.taken.size() < 200);
+}
+
+TEST_CASE("scatter: the feathered fill of a stroke is as dense as asked for in its middle, thinner towards its edges")
+{
+	std::mt19937 random{24}; // NOSONAR(cpp:S2245) a repeatable test, not security
+	scatter::dab_settings settings;
+	settings.mode = scatter::fill::feathered;
+	settings.radius = 10.0;
+	settings.spacing = 0.1;
+	settings.density = 20.0;
+	scatter::stroke stroke;
+	for (int i = 0; i <= 80; ++i)
+		scatter::dab({5.0 * i, 0.0}, settings, stroke, random);
+	auto const band = [&stroke](double const From, double const To) {
+		return static_cast<double>(std::ranges::count_if(stroke.taken, [&](glm::dvec2 const &Point) { return Point.x >= 50.0 && Point.x < 350.0 && std::abs(Point.y) >= From && std::abs(Point.y) < To; }));
+	};
+	// the metre each side of the middle of the stroke, 600 m²: nearly the 20 a 100 m² asked for (the dabs are 5 m apart, the
+	// feather of each takes a little off between them)
+	CHECK(band(0.0, 1.0) > 0.75 * 120.0);
+	CHECK(band(0.0, 1.0) < 1.15 * 120.0);
+	// fewer and fewer outwards
+	CHECK(band(4.0, 5.0) < band(0.0, 1.0));
+	CHECK(band(8.0, 9.0) < 0.5 * band(4.0, 5.0));
 }
 
 TEST_CASE("scatter: the turn and the scale of a model")
@@ -143,7 +237,8 @@ TEST_CASE("scatter: a uniform dab too wide for its spacing stops at the limit at
 	settings.radius = 100.0;
 	settings.spacing = 0.1;
 	// some 3.6 million points of the grid in the circle: cut short at the limit, not gone through
-	auto const points{scatter::dab({0.0, 0.0}, settings, {}, random)};
+	scatter::stroke stroke;
+	auto const points{scatter::dab({0.0, 0.0}, settings, stroke, random)};
 	CHECK(static_cast<int>(points.size()) == scatter::dab_most);
 }
 

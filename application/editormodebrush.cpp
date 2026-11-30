@@ -78,7 +78,7 @@ void editor_mode::brush_press()
 {
 	mouseHold = true;
 	m_brush_has_last = false;
-	m_brush_taken.clear();
+	m_brush_done = {};
 	auto const &settings{ui()->brush()};
 	if (settings.way != brush_object_list::kind::single && settings.stroke == brush_object_list::shape::line)
 	{
@@ -138,14 +138,14 @@ void editor_mode::brush_dab()
 	oldPos = centre;
 	m_brush_has_last = true;
 	auto &stroke{m_history.back()};
-	auto const points{scatter::dab({centre.x, centre.z}, settings, m_brush_taken, m_brush_random)};
-	if (static_cast<int>(points.size()) >= scatter::dab_most)
+	// the dab goes to what the stroke has done: its circle isn't filled again, and its places are taken whether a model stands
+	// there or failed, so it isn't tried there on every move
+	auto const points{scatter::dab({centre.x, centre.z}, settings, m_brush_done, m_brush_random)};
+	if (auto const cut_short{settings.mode != scatter::fill::uniform && scatter::dab_wanted(settings) > scatter::dab_most}; cut_short || static_cast<int>(points.size()) >= scatter::dab_most)
 		ui()->set_status(format(STR_C("Brush: a dab puts %d models at most; widen the spacing or narrow the circle for the rest"), scatter::dab_most));
 	for (auto const &point : points)
 	{
 		auto *model{place_brush_model({point.x, brush_height(point, centre.y), point.y})};
-		// the place is taken either way, so a model which failed isn't tried there on every move
-		m_brush_taken.push_back(point);
 		if (model == nullptr)
 			continue;
 		EditorSnapshot::array_copy copy;

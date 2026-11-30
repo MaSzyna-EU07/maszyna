@@ -14355,8 +14355,11 @@ msgstr "Gęstość##brush"
 msgid "%.1f per 100 m²"
 msgstr "%.1f na 100 m²"
 
-msgid "How many models a 100 m² the circle gets, as many as the spacing lets in"
-msgstr "Ile modeli na 100 m² dostaje okrąg, o ile pozwala na to odstęp"
+msgid "How many models a 100 m² the ground under the stroke gets, as many as the spacing lets in.\nGround the stroke has gone over gets no more when the cursor comes back over it"
+msgstr "Ile modeli na 100 m² dostaje teren pod pociągnięciem, o ile pozwala na to odstęp.\nTeren, po którym pociągnięcie już przeszło, nie dostaje więcej, gdy kursor na niego wraca"
+
+msgid "How many models a 100 m² the middle of the stroke gets, fewer and fewer towards its edge, as many as the spacing lets in.\nGround the stroke has gone over gets no more when the cursor comes back over it"
+msgstr "Ile modeli na 100 m² dostaje środek pociągnięcia, coraz mniej ku jego brzegowi, o ile pozwala na to odstęp.\nTeren, po którym pociągnięcie już przeszło, nie dostaje więcej, gdy kursor na niego wraca"
 
 msgid "Turn##brush"
 msgstr "Obrót##brush"

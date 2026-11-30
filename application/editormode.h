@@ -46,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSpeed.hpp"
 #include "editor/editorRoad.hpp"
+#include "editor/editorScatter.hpp"
 #include "editor/editorProfile.hpp"
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorInfra.hpp"
@@ -264,7 +265,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec3 oldPos; // world position of the last dab of the brush
 	bool m_brush_has_last{false}; // false at the start of a brush stroke, so the first dab ignores the step
 	bool m_brush_stroke{false}; // a stroke of the brush of many models is on: the last step of the history takes its models
-	std::vector<glm::dvec2> m_brush_taken; // the places the stroke put models on (x, z)
+	scatter::stroke m_brush_done; // what the stroke has done so far: the places of its models and the circles of its dabs
 	std::vector<glm::dvec3> m_brush_line; // the points of the line the brush of many puts models along, in the order clicked
 	std::mt19937 m_brush_random{std::random_device{}()}; // NOSONAR(cpp:S2245) where the brush puts models, not security
 	bool m_draw_cursor{false}; // the cursor drawn into the picture (View menu), on only while the editor is

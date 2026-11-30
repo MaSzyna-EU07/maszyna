@@ -24,15 +24,38 @@ struct dab_settings
 	double radius{5.0}; // m
 	fill mode{fill::random};
 	double spacing{2.0}; // m: the least distance between two models; the step of the grid of the uniform fill
-	double density{4.0}; // models a 100 m² for the random and the feathered fills, as much as the spacing lets
+	// models a 100 m² of the ground the stroke goes over, as much as the spacing lets: for the random fill everywhere under the
+	// circle, for the feathered one in the middle of the stroke, fewer and fewer towards its edge
+	double density{4.0};
+};
+
+// the circle a dab of the stroke has filled already
+struct dab_circle
+{
+	glm::dvec2 centre;
+	double radius;
+};
+
+// what a stroke of the brush has done so far. the circles of its dabs overlap, and the cursor may come back over them: the
+// ground a dab has filled gets no more from the next ones, so it holds as many models as the density says, not that many
+// from each dab that went over it
+struct stroke
+{
+	std::vector<glm::dvec2> taken; // the places of the models put (x, z)
+	std::vector<dab_circle> dabs; // the circles filled
 };
 
 // the most models one dab puts, whatever the fill: a dab wider or denser than that is cut short
 int constexpr dab_most{2000};
 
 // the places of the models of one dab of the brush round Centre (x, z): inside the circle, Spacing from each other and from those
-// already Taken (by the stroke so far) at least
-std::vector<glm::dvec2> dab(glm::dvec2 const &Centre, dab_settings const &Settings, std::vector<glm::dvec2> const &Taken, std::mt19937 &Random); // NOSONAR(cpp:S2245) placement of scenery models, not security
+// the Stroke put so far at least, on the ground the stroke hasn't filled yet. the dab is added to the Stroke: its circle, and its
+// places, whether a model ends up standing there or not
+std::vector<glm::dvec2> dab(glm::dvec2 const &Centre, dab_settings const &Settings, stroke &Stroke, std::mt19937 &Random); // NOSONAR(cpp:S2245) placement of scenery models, not security
+
+// how many models the density asks for in the whole circle of a dab of the random or the feathered fill; more than dab_most
+// of them and the dab is cut short
+double dab_wanted(dab_settings const &Settings);
 
 // the distance the cursor goes before the next dab: the circles of two dabs overlap by half
 double dab_step(dab_settings const &Settings);
