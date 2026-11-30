@@ -440,15 +440,15 @@ private:
         bool atjoints { false }; // distance comes from TTrack::rail_phase
         TTrack const *under { nullptr }; // the track right under the axle, which may be past an end of that of the follower
         double along { 0.0 }; // the place of the axle along that track
-        double raillength { 0.0 }; // the length of the rails under the axle, 0: none to count, as on a switch or a jointless track
+        double railLength { 0.0 }; // the length of the rails under the axle, 0: none to count, as on a switch or a jointless track
     };
     // whether the axle has just passed a rail joint. On a track with dipping joints it goes by them, elsewhere the axle counts a rail off itself
     bool axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const;
     // sound.switchclatter: the axle counts the rails of the plain track under itself, and clatters on the joints where a switch or a double slip
     // meets other tracks and on the gaps of their frogs and crossings
-    static bool axle_passed_rails( axle_sounds &Axle, TTrackFollower const &Follower, double const Offset, double const Move, int const Direction );
+    static bool axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction );
     // whether the axle, Offset ahead of the Follower, has just run over a joint at an end of a switch or a double slip, or over a gap in it
-    static bool passed_switch_feature( axle_sounds &Axle, TTrackFollower const &Follower, double const Offset );
+    static bool passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset );
 
     struct powertrain_sounds {
         sound_source inverter { sound_placement::engine };
@@ -776,9 +776,12 @@ private:
     void updateAxleClatter( double dDOMoveLen );
     // sound.clatterinside: how fast the clatter of the vehicle's own wheels fades with the distance heard inside it. As recordings in the
     // cars and at the open window of a coach have it: the second axle of a bogie about 3 dB quieter than the first, the far bogie about 5 dB
-    static constexpr float clatter_rolloff_inside { 0.2f };
+    static constexpr float clatterRolloffInside { 0.2f };
     // the volume trim of the clatter heard inside, so that all the axles together are as loud as they were heard before, where the listener is
     void trimClatterInside();
+    float clatterTrim { 1.f }; // the last trim passed on to the clatter of the axles
+    // forgets where the axles were, when the clatter isn't followed: the next step takes them from where they are then
+    void forgetAxlePlaces();
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
     void updateCurrentCollectors( double dt1 );

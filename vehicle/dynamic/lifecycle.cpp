@@ -716,7 +716,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     }
     for( auto &axle : m_axlesounds ) {
         // the rails the axles count from the start, so that each vehicle keeps the joints where its place on the track puts them
-        axle.raillength = ( Track->eType != tt_Switch && Track->fSoundDistance > 0.f ? Track->fSoundDistance : 0.0 );
+        axle.railLength = ( Track->eType != tt_Switch && Track->fSoundDistance > 0.f ? Track->fSoundDistance : 0.0 );
         axle.under = nullptr;
     }
     // McZapkie-250202 end.

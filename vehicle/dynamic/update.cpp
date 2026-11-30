@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
+#include "world/RailClatter.h"
 
 
 bool TDynamicObject::Update(double dt, double dt1)
@@ -412,49 +413,58 @@ double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
 // the clatter of the wheels over the rail joints, and the jolts they give
 void TDynamicObject::trimClatterInside()
 {
-    if( false == Global.ClatterInside || m_axlesounds.empty() || Global.pCamera.m_owner != this || FreeFlyModeFlag ) {
+    if( false == Global.clatterInside || m_axlesounds.empty() || Global.pCamera.m_owner != this || FreeFlyModeFlag ) {
         return;
     }
     // the loudness the vehicle's data were made for is that of all its axles together, faded as outside sounds are; it's kept, laid out
     // more evenly over the axles
-    auto const reference { static_cast<double>( m_axlesounds.front().clatter.reference_distance() ) };
-    auto oldpower { 0.0 };
-    auto newpower { 0.0 };
+    auto const reference { static_cast<double>( m_axlesounds.front().clatter.ReferenceDistance() ) };
+    std::vector<double> distances;
+    distances.reserve( m_axlesounds.size() );
     for( auto const &axle : m_axlesounds ) {
-        auto const distance { std::max( glm::distance( axle.clatter.location(), Global.pCamera.Pos ), reference ) };
-        auto const outside { reference / std::max( reference + EU07_SOUND_ROLLOFF * ( distance - reference ), 1e-6 ) };
-        auto const inside { reference / std::max( reference + clatter_rolloff_inside * ( distance - reference ), 1e-6 ) };
-        oldpower += outside * outside;
-        newpower += inside * inside;
+        distances.push_back( glm::distance( axle.clatter.location(), Global.pCamera.Pos ) );
     }
-    auto const trim { static_cast<float>( newpower > 0.0 ? std::sqrt( oldpower / newpower ) : 1.0 ) };
+    auto const trim { static_cast<float>( rail_clatter::PowerTrim( distances, reference, EU07_SOUND_ROLLOFF, clatterRolloffInside ) ) };
+    // passed on only when it changes enough to be heard, as each change sets the gain of the sounds playing anew
+    if( std::abs( trim - clatterTrim ) <= rail_clatter::trimStep * clatterTrim ) {
+        return;
+    }
+    clatterTrim = trim;
     for( auto &axle : m_axlesounds ) {
-        axle.clatter.rolloff_inside( clatter_rolloff_inside, trim );
+        axle.clatter.RolloffInside( clatterRolloffInside, trim );
+    }
+}
+
+void TDynamicObject::forgetAxlePlaces()
+{
+    for( auto &axle : m_axlesounds ) {
+        axle.under = nullptr;
     }
 }
 
 void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 {
     trimClatterInside();
+    // with sound.switchclatter the axles follow the tracks under them; when they aren't followed on a step, the next one starts afresh
+    auto followed { false };
     // McZapkie-260202
     // tupot mew, tfu, stukot kol:
     if( MyTrack->fSoundDistance != -1 ) {
 
         if( MyTrack->fSoundDistance != dRailLength ) {
-            // from the rails of the first track the vehicle keeps the joints its place on the track gave it
-            auto const reset { dRailLength > 0.0 && MyTrack->fSoundDistance > 0.f && false == Global.SwitchClatter };
-            dRailLength = MyTrack->fSoundDistance;
-            if( reset ) {
-                // the joints of the new rails start where the centre of the vehicle came onto them, so each axle is as far past one as its offset.
-                // Kept within a rail, or the axles behind the centre would all clatter at once on the next step
+            if( dRailLength > 0.0 ) {
                 for( auto &axle : m_axlesounds ) {
-                    axle.distance = clamp_circular( axle.offset, dRailLength );
+                    // with sound.switchclatter each axle counts the rails under itself, and their length changes where it gets to them
+                    if( false == Global.switchClatter ) {
+                        axle.distance = axle.offset;
+                    }
                     axle.atjoints = false;
                 }
             }
+            dRailLength = MyTrack->fSoundDistance;
         }
         // with sound.switchclatter each axle goes by the rails under itself, which needn't be those under the centre of the vehicle
-        if( dRailLength > 0.0 || Global.SwitchClatter ) {
+        if( dRailLength > 0.0 || Global.switchClatter ) {
             if( physics->Vel > 0 ) {
                 // TODO: track quality and/or environment factors as separate subroutine
                 auto volume =
@@ -476,7 +486,8 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
                         break;
                     }
                 }
-                if( dRailLength > 0.0 || Global.SwitchClatter ) {
+                if( dRailLength > 0.0 || Global.switchClatter ) {
+                    followed = true;
                     auto axleindex { 0 };
                     auto const directioninconsist { (
                         ctOwner == nullptr ?
@@ -498,6 +509,9 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
                 }
             }
         }
+    }
+    if( false == followed ) {
+        forgetAxlePlaces();
     }
     // McZapkie-260202 end
 }

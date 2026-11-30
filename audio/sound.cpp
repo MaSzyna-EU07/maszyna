@@ -900,18 +900,18 @@ sound_source::has_bookends() const {
 }
 
 void
-sound_source::rolloff_inside( float const Rolloff, float const Trim ) {
+sound_source::RolloffInside( float const rolloff, float const trim ) {
 
-    m_rolloffinside = Rolloff;
-    m_rollofftriminside = Trim;
-    if( m_properties.rolloff == Rolloff ) {
+    rolloffInside = rolloff;
+    rolloffTrimInside = trim;
+    if( m_properties.rolloff == rolloff ) {
         // already heard inside: the trim reaches the sounds playing on their next sync
-        m_properties.rollofftrim = Trim;
+        m_properties.rolloffTrim = trim;
     }
 }
 
 float
-sound_source::reference_distance() {
+sound_source::ReferenceDistance() {
 
     update_soundproofing();
     return std::max( m_range, 0.f ) * ( 1.f / 16.f ) * m_properties.soundproofing;
@@ -1032,9 +1032,9 @@ sound_source::update_soundproofing() {
     // the walls muffle the sound, the trim below only lowers its volume
     m_properties.soundproofing_hf = m_properties.soundproofing;
     // inside the vehicle carrying it the sound comes through its body and off the walls, and fades less with the distance
-    auto const inside { m_rolloffinside >= 0.f && m_owner != nullptr && m_owner == listenervehicle && false == FreeFlyModeFlag };
-    m_properties.rolloff = ( inside ? m_rolloffinside : EU07_SOUND_ROLLOFF );
-    m_properties.rollofftrim = ( inside ? m_rollofftriminside : 1.f );
+    auto const inside { rolloffInside >= 0.f && m_owner != nullptr && m_owner == listenervehicle && false == FreeFlyModeFlag };
+    m_properties.rolloff = ( inside ? rolloffInside : EU07_SOUND_ROLLOFF );
+    m_properties.rolloffTrim = ( inside ? rolloffTrimInside : 1.f );
     // for ambient sounds reduce their volume to account for their placement right on top of the listener
     if( m_range < -1 ) {
         m_properties.soundproofing *= 0.4f;

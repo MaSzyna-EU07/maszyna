@@ -279,13 +279,13 @@ openal_source::sync_with( sound_properties const &State ) {
     auto const gain {
         State.gain
         * State.soundproofing
-        * State.rollofftrim
+        * State.rolloffTrim
         * ( State.category == sound_category::vehicle ? Global.VehicleVolume :
             State.category == sound_category::local ? Global.EnvironmentPositionalVolume :
             State.category == sound_category::ambient ? Global.EnvironmentAmbientVolume :
             1.f ) };
     if( State.gain != properties.gain
-     || State.rollofftrim != properties.rollofftrim
+     || State.rolloffTrim != properties.rolloffTrim
      || State.soundproofing_stamp != properties.soundproofing_stamp
      || audio::event_volume_change ) {
         // gain value has changed

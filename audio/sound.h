@@ -97,12 +97,12 @@ public:
     sound_source &
         pitch( float const Pitch );
     // how fast the sound fades with the distance when heard inside the vehicle carrying it, through its body, and the volume trim going
-    // with it; Rolloff -1: as heard outside
+    // with it; rolloff -1: as heard outside
     void
-        rolloff_inside( float const Rolloff, float const Trim );
+        RolloffInside( float const rolloff, float const trim );
     // the distance up to which the sound keeps its full volume, where the listener is now
     float
-        reference_distance();
+        ReferenceDistance();
     // owner setter/getter
     void
         owner( TDynamicObject const *Owner );
@@ -253,8 +253,8 @@ private:
     bool m_soundchunksempty { true }; // helper, cached check whether sample table is linked with any actual samples
     int m_crossfaderange {}; // range of transition from one chunk to another
     std::optional< std::array<float, 6> > m_soundproofing; // custom soundproofing parameters
-    float m_rolloffinside { -1.f }; // how fast the sound fades with the distance when heard inside its owner; -1: as heard outside
-    float m_rollofftriminside { 1.f }; // the volume trim going with m_rolloffinside
+    float rolloffInside { -1.f }; // how fast the sound fades with the distance when heard inside its owner; -1: as heard outside
+    float rolloffTrimInside { 1.f }; // the volume trim going with rolloffInside
 };
 
 // owner setter/getter

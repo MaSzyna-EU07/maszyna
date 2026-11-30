@@ -1021,8 +1021,8 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                         axle.clatter.deserialize( parser, sound_type::single );
                         axle.clatter.owner( this );
                         axle.clatter.offset( { 0, 0, axle.offset } );
-                        if( Global.ClatterInside ) {
-                            axle.clatter.rolloff_inside( clatter_rolloff_inside, 1.f );
+                        if( Global.clatterInside ) {
+                            axle.clatter.RolloffInside( clatterRolloffInside, 1.f );
                         }
                         m_axlesounds.emplace_back( axle );
                     }
