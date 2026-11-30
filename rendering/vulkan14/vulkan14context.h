@@ -68,6 +68,15 @@ enum class vertex_kind : std::uint8_t
 	particle_instance // three vec4 of gl::particle_draw for each instance, the particles of the gpu
 };
 
+// the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)
+struct particle_vertex
+{
+	glm::vec3 position;
+	glm::vec4 color;
+	glm::vec2 texture;
+};
+static_assert(sizeof(particle_vertex) == 36, "the layout of the vertices of the particles");
+
 // the push constants of the pipelines of the scene and of the post-processing (shaders/vk14/common.glsl, draw_constants_block)
 struct draw_constants
 {
@@ -506,6 +515,9 @@ struct scene_state
 	// the depth prepass of the scene (the stage P3): without and with the alpha test, and which of them a program of a material takes
 	std::shared_ptr<scene_program> prepass, prepass_alpha;
 	std::unordered_map<gfx::shader_program const *, int> prepass_classes;
+	// the sun shadows of the materials which move their vertices in a vertex shader of their own (mat_<name>.vert, the animals
+	// and people animated by textures): by the program of the material, without and with the alpha test; made with the program
+	std::unordered_map<gfx::shader_program const *, std::array<std::shared_ptr<scene_program>, 2>> own_shadows;
 	// the post-processing, by the fragment shader
 	std::unordered_map<std::string, std::shared_ptr<shader_code const>> post_fragments;
 	std::shared_ptr<shader_code const> quad;

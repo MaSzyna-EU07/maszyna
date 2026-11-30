@@ -1,0 +1,35 @@
+{
+  "description": "eu07_td_overspeed_bad_limit with physics.derailment.trustlimits no: the criteria decide at any speed, as before the key, so the EU07 at the limit of 140 km/h overturns out of the curve of R 300 m it takes at 108 km/h.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_overspeed_bad_limit.scn",
+  "vars": {
+    "velocity": "140"
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all",
+    "physics.derailment.trustlimits no"
+  ],
+  "expect": "timeout",
+  "duration": 60,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_off leaves the track"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailment monitor: data:"
+    },
+    {
+      "type": "leaves_track",
+      "vehicle": "{{vehicle}}_off",
+      "cause": "overturned",
+      "min_offset": 10,
+      "lying": true
+    }
+  ]
+}

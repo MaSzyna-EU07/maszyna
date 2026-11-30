@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "scenario.h"
 
-#include "McZapkie/hamulce.h"
+#include "physics/brakes.h"
 
 namespace test {
 
@@ -11,7 +11,7 @@ namespace {
 // switch is on when the controller leaves zero doesn't close its line contactors until the controller is back at zero
 bool start_cut_off(consist &Train) {
 	for (std::size_t i = 0; i < Train.size(); ++i) {
-		if (Train[i].mover().ControlPressureSwitch) {
+		if (Train[i].physics().protection.PressureSwitchTripped()) {
 			return true;
 		}
 	}
@@ -24,8 +24,8 @@ scenario::scenario(std::string Name, std::vector<channel> Channels, track const 
 	reseed_random();
 }
 
-scenario &scenario::add(std::string const &Path, int Cab, int Coupling, double Velocity, double Gap) {
-	m_train.add(definition::fiz(Path), Cab, Coupling, Velocity, Gap);
+scenario &scenario::add(std::string const &Path, int Cab, CouplingSet const couplings, double Velocity, double Gap) {
+	m_train.add(definition::fiz(Path), Cab, couplings, Velocity, Gap);
 	return *this;
 }
 
@@ -74,7 +74,7 @@ void scenario::full_power(double Seconds) {
 		wait(1.0);
 	}
 	controlling.IncMainCtrl(1);
-	for (int i = 0; i < 90 && false == controlling.StLinFlag; ++i) {
+	for (int i = 0; i < 90 && false == controlling.lineContactors.IsClosed(); ++i) {
 		wait(1.0);
 	}
 	for (int i = 0; i < 60 && false == controlling.IsMainCtrlMaxPowerPos(); ++i) {
@@ -86,7 +86,7 @@ void scenario::full_power(double Seconds) {
 
 void scenario::notch_back(int Position) {
 	auto &controlling{driver().controlling};
-	while (controlling.MainCtrlPos > Position && controlling.DecMainCtrl(1)) {
+	while (controlling.MainCtrlPos() > Position && controlling.DecMainCtrl(1)) {
 		wait(1.0);
 	}
 }

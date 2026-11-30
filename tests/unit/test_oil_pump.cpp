@@ -12,7 +12,7 @@ using test::vehicle;
 TEST_CASE("oil pump: the pre-lubrication pump works before the engine start and stops once the engine runs") {
 	vehicle loco{definition::load("cab_vehicle").set("Cntrl", "OilStart", "Manual")};
 	REQUIRE(loco->OilPump.start_type == start_t::manual);
-	loco->Power24vIsAvailable = true; // battery on
+	loco->lowVoltage.Set24vAvailableForTest(true); // battery on
 
 	loco->OilPumpCheck(0.01);
 	CHECK_FALSE(loco->OilPump.is_active); // not switched on yet
@@ -21,7 +21,7 @@ TEST_CASE("oil pump: the pre-lubrication pump works before the engine start and 
 	loco->OilPumpCheck(0.01);
 	CHECK(loco->OilPump.is_active);
 
-	loco->Mains = true; // engine started
+	loco->lineBreaker.Close(); // engine started
 	loco->OilPumpCheck(0.01);
 	CHECK_FALSE(loco->OilPump.is_active);
 }
@@ -29,25 +29,25 @@ TEST_CASE("oil pump: the pre-lubrication pump works before the engine start and 
 TEST_CASE("oil pump: the pump started with the engine start procedure stops once the engine runs") {
 	vehicle loco{definition::load("cab_vehicle").set("Cntrl", "OilStart", "Automatic")};
 	REQUIRE(loco->OilPump.start_type == start_t::automatic);
-	loco->Power24vIsAvailable = true;
+	loco->lowVoltage.Set24vAvailableForTest(true);
 
-	loco->dizel_startup = true; // starter button pressed
+	loco->diesel.startupRequested = true; // starter button pressed
 	loco->OilPumpCheck(0.01);
 	CHECK(loco->OilPump.is_active);
 
-	loco->dizel_startup = false; // start procedure done, the pump keeps working until the engine runs
+	loco->diesel.startupRequested = false; // start procedure done, the pump keeps working until the engine runs
 	loco->OilPumpCheck(0.01);
 	CHECK(loco->OilPump.is_active);
 
-	loco->Mains = true;
+	loco->lineBreaker.Close();
 	loco->OilPumpCheck(0.01);
 	CHECK_FALSE(loco->OilPump.is_active);
 }
 
 TEST_CASE("oil pump: without power the pump and its lamp stay off") {
 	vehicle loco{definition::load("cab_vehicle")};
-	loco->Power24vIsAvailable = false;
-	loco->Power110vIsAvailable = false;
+	loco->lowVoltage.Set24vAvailableForTest(false);
+	loco->lowVoltage.Set110vAvailableForTest(false);
 
 	loco->OilPump.is_enabled = true;
 	loco->OilPumpCheck(0.01);
