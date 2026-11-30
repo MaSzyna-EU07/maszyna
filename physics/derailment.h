@@ -211,9 +211,11 @@ private:
 	stretch m_climbing;
 };
 
-// the friction of a derailed vehicle sliding along [-]: on its wheels on the sleepers and the ballast, or on its side
-inline constexpr double off_rails_friction{0.3};
-inline constexpr double overturned_friction{0.5};
+// the friction of a derailed vehicle sliding along [-]: on its wheels ploughing the sleepers and the ballast, or on its
+// side digging into the ground (GH#556: with 0.3 and 0.5 a train off the track at 130-150 km/h slid some 250 m, more than
+// a derailment on soil gives)
+inline constexpr double off_rails_friction{0.45};
+inline constexpr double overturned_friction{0.7};
 double sliding_friction(outcome Outcome);
 
 // the lowest speed [m/s] from the one the cant balances at which the flange of the leading axle climbs the rail (Y / Q

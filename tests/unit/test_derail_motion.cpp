@@ -146,11 +146,11 @@ TEST_CASE("derail motion: the distance it slides goes with the square of the spe
 	auto const slow{dm::stopping_distance(40.0 * kmh, dr::off_rails_friction)};
 	REQUIRE(fast.has_value());
 	REQUIRE(slow.has_value());
-	CHECK(*fast == doctest::Approx(232.0).epsilon(0.01));
-	CHECK(*slow == doctest::Approx(21.0).epsilon(0.01));
+	CHECK(*fast == doctest::Approx(154.6).epsilon(0.01));
+	CHECK(*slow == doctest::Approx(14.0).epsilon(0.01));
 	CHECK(*fast / *slow == doctest::Approx(133.0 * 133.0 / (40.0 * 40.0)).epsilon(1e-9));
 	// on its side
-	CHECK(*dm::stopping_distance(133.0 * kmh, dr::overturned_friction) == doctest::Approx(*fast * 0.3 / 0.5).epsilon(1e-9));
+	CHECK(*dm::stopping_distance(133.0 * kmh, dr::overturned_friction) == doctest::Approx(*fast * dr::off_rails_friction / dr::overturned_friction).epsilon(1e-9));
 	// uphill sooner, downhill further, down a slope steeper than the friction it doesn't stop
 	CHECK(*dm::stopping_distance(40.0 * kmh, 0.3, 0.05) < *slow);
 	CHECK(*dm::stopping_distance(40.0 * kmh, 0.3, -0.05) > *slow);
@@ -392,6 +392,30 @@ TEST_CASE("derail motion: the ground of the scenery") {
 		CHECK(*embankment.height(20.0, 0.0, 12.0) == doctest::Approx(7.0));
 		dm::site const bare{nullptr, bed};
 		CHECK(*bare.height(20.0, 0.0, 12.0) == doctest::Approx(9.8));
+		// the slope of the bed goes down to its toe, 3 m under the top of the ballast, not for ever
+		CHECK(bed.height(100.0, 0.0) == doctest::Approx(9.8 - 3.0));
+		CHECK(bed.reaches(2.0 + 3.0 * 1.5, 0.0));
+		CHECK_FALSE(bed.reaches(2.0 + 3.0 * 1.5 + 0.1, 0.0));
+	}
+	SUBCASE("GH#556: where the terrain has no ground, the vehicle away from the bed finds none, rather than the slope of the bed going down for ever") {
+		dm::formation bed;
+		bed.point = glm::dvec3{0.0, 10.0, 0.0};
+		bed.direction = glm::dvec3{0.0, 0.0, 1.0};
+		bed.half_width = 2.0;
+		// a field 1 m under the top of the ballast, gathered for 20 m around: past it and in its holes there's no terrain
+		std::vector<dm::mesh_ground::triangle> field{
+		    {glm::dvec3{-20.0, 8.8, -20.0}, glm::dvec3{20.0, 8.8, -20.0}, glm::dvec3{20.0, 8.8, 20.0}},
+		    {glm::dvec3{-20.0, 8.8, -20.0}, glm::dvec3{20.0, 8.8, 20.0}, glm::dvec3{-20.0, 8.8, 20.0}}};
+		dm::mesh_ground const terrain{field, glm::dvec2{-20.0, -20.0}, glm::dvec2{20.0, 20.0}};
+		dm::site const ground{&terrain, bed};
+		// on the field: the field, or the bed where it's higher
+		CHECK(*ground.height(10.0, 0.0, 12.0) == doctest::Approx(8.8));
+		CHECK(*ground.height(3.0, 0.0, 12.0) == doctest::Approx(9.8 - 1.0 / 1.5));
+		// past the field, on the slope of the bed: the slope, down to its toe
+		CHECK(*ground.height(4.0, 30.0, 12.0) == doctest::Approx(9.8 - 2.0 / 1.5));
+		// past the field and away from the bed: none (was the slope: 100 m off the track some 65 m down)
+		CHECK_FALSE(ground.height(100.0, 0.0, 12.0).has_value());
+		CHECK_FALSE(ground.height(30.0, 30.0, 12.0).has_value());
 	}
 }
 
