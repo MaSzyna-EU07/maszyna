@@ -6,7 +6,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <random>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -363,4 +367,172 @@ TEST_CASE("scatter: the size of a model across the band, full on the line, as se
 	// one point is no line
 	std::mt19937 random{1}; // NOSONAR(cpp:S2245) a repeatable test, not security
 	CHECK(scatter::along({{0.0, 0.0, 0.0}}, settings, random).empty());
+}
+
+TEST_CASE("scatter: a second uniform stroke over the ground of the first adds nothing where its models stand")
+{
+	std::mt19937 random{11}; // NOSONAR(cpp:S2245) a repeatable test, not security
+	scatter::dab_settings settings;
+	settings.radius = 6.0;
+	settings.mode = scatter::fill::uniform;
+	settings.spacing = 2.0;
+	// the first stroke: two dabs
+	scatter::stroke first;
+	auto standing{scatter::dab({10.0, 20.0}, settings, first, random)};
+	auto const more{scatter::dab({13.0, 20.0}, settings, first, random)};
+	standing.insert(standing.end(), more.begin(), more.end());
+	REQUIRE(standing.size() > 20);
+	// the button let go and pressed again: a stroke of its own, which knows nothing of the first but the models standing
+	scatter::stroke second;
+	CHECK(scatter::dab({10.0, 20.0}, settings, second, random, standing).empty());
+	CHECK(scatter::dab({13.0, 20.0}, settings, second, random, standing).empty());
+	// a little further on it puts only the points of the grid nothing stands at, each of them once
+	auto const further{scatter::dab({16.0, 20.0}, settings, second, random, standing)};
+	CHECK(false == further.empty());
+	for (auto const &p : further)
+		for (auto const &q : standing)
+			CHECK(glm::distance(p, q) >= 2.0 - 1e-9);
+	// without the models standing (the first stroke taken back with Ctrl+Z) the ground is filled as the first time
+	scatter::stroke again;
+	std::set<std::pair<long long, long long>> first_points;
+	std::set<std::pair<long long, long long>> again_points;
+	auto const key{[](glm::dvec2 const &Point) { return std::pair{std::llround(Point.x * 1000.0), std::llround(Point.y * 1000.0)}; }};
+	scatter::stroke one;
+	for (auto const &p : scatter::dab({10.0, 20.0}, settings, one, random))
+		first_points.insert(key(p));
+	for (auto const &p : scatter::dab({10.0, 20.0}, settings, again, random, {}))
+		again_points.insert(key(p));
+	CHECK(first_points == again_points);
+	// a model of the scene standing between the points of the grid, further than half the spacing from each, takes none of them
+	scatter::stroke beside;
+	std::vector<glm::dvec2> const off{{10.0, 20.0 + 1.0e3}};
+	CHECK(scatter::dab({10.0, 20.0}, settings, beside, random, off).size() == first_points.size());
+	// the other fills don't look at the models standing: a second random stroke adds its models as before
+	settings.mode = scatter::fill::random;
+	settings.density = 20.0;
+	scatter::stroke with;
+	scatter::stroke without;
+	std::mt19937 same_a{5}; // NOSONAR(cpp:S2245) a repeatable test, not security
+	std::mt19937 same_b{5}; // NOSONAR(cpp:S2245) a repeatable test, not security
+	CHECK(scatter::dab({10.0, 20.0}, settings, with, same_a, standing).size() == scatter::dab({10.0, 20.0}, settings, without, same_b).size());
+}
+
+TEST_CASE("scatter: settings which aren't finite numbers give places and transforms which are")
+{
+	auto const nan{std::numeric_limits<double>::quiet_NaN()};
+	auto const inf{std::numeric_limits<double>::infinity()};
+	std::mt19937 random{2}; // NOSONAR(cpp:S2245) a repeatable test, not security
+	auto const finite{[](glm::dvec2 const &Point) { return std::isfinite(Point.x) && std::isfinite(Point.y); }};
+	for (auto const mode : {scatter::fill::random, scatter::fill::uniform, scatter::fill::feathered})
+	{
+		for (auto const bad : {nan, inf, -inf, 1.0e39})
+		{
+			CAPTURE(static_cast<int>(mode));
+			CAPTURE(bad);
+			scatter::dab_settings settings;
+			settings.mode = mode;
+			settings.radius = bad;
+			settings.spacing = bad;
+			settings.density = bad;
+			scatter::stroke stroke;
+			auto const points{scatter::dab({0.0, 0.0}, settings, stroke, random)};
+			CHECK(static_cast<int>(points.size()) <= scatter::dab_most);
+			CHECK(std::ranges::all_of(points, finite));
+			CHECK(std::isfinite(scatter::dab_wanted(settings)));
+			CHECK(std::isfinite(scatter::dab_step(settings)));
+			CHECK(scatter::dab_step(settings) > 0.0);
+			// one of them at a time, the others as the panel gives them
+			scatter::dab_settings wide;
+			wide.mode = mode;
+			wide.radius = bad;
+			scatter::stroke wide_stroke;
+			auto const wide_points{scatter::dab({0.0, 0.0}, wide, wide_stroke, random)};
+			CHECK(static_cast<int>(wide_points.size()) <= scatter::dab_most);
+			CHECK(std::ranges::all_of(wide_points, finite));
+		}
+	}
+	// a place of the cursor which isn't one puts nothing
+	scatter::dab_settings plain;
+	scatter::stroke nowhere;
+	CHECK(scatter::dab({nan, 0.0}, plain, nowhere, random).empty());
+	CHECK(scatter::dab({0.0, inf}, plain, nowhere, random).empty());
+	CHECK(nowhere.dabs.empty());
+	// the turn and the scale
+	for (auto const bad : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()})
+	{
+		CAPTURE(bad);
+		scatter::look_settings look;
+		for (auto const turn : {scatter::vary::fixed, scatter::vary::random})
+		{
+			for (auto const size : {scatter::vary::fixed, scatter::vary::random})
+			{
+				look.turn = turn;
+				look.size = size;
+				look.angles = glm::vec3{bad};
+				look.angle_range = glm::vec3{bad};
+				look.scale = glm::vec3{bad};
+				look.scale_range = glm::vec3{bad};
+				for (auto const same : {true, false})
+				{
+					look.same_scale = same;
+					auto const picked{scatter::pick(look, random)};
+					CHECK(std::isfinite(picked.angles.x + picked.angles.y + picked.angles.z));
+					CHECK(std::isfinite(picked.scale.x + picked.scale.y + picked.scale.z));
+					CHECK(picked.scale.x >= 0.01f);
+					CHECK(picked.scale.y >= 0.01f);
+					CHECK(picked.scale.z >= 0.01f);
+				}
+			}
+		}
+	}
+	// along a line
+	std::vector<glm::dvec3> const line{{0.0, 0.0, 0.0}, {50.0, 1.0, 0.0}};
+	for (auto const mode : {scatter::line_fill::regular, scatter::line_fill::irregular})
+	{
+		for (auto const bad : {nan, inf, -inf})
+		{
+			CAPTURE(bad);
+			scatter::line_settings settings;
+			settings.mode = mode;
+			settings.width = bad;
+			settings.spacing = bad;
+			settings.jitter = bad;
+			settings.density = bad;
+			settings.edge_scale = bad;
+			auto const places{scatter::along(line, settings, random)};
+			CHECK(static_cast<int>(places.size()) <= scatter::line_most);
+			for (auto const &place : places)
+			{
+				CHECK(finite(place.point));
+				CHECK(std::isfinite(place.height));
+				CHECK(std::isfinite(place.side));
+			}
+			CHECK(std::isfinite(scatter::side_scale(settings, 0.5)));
+			CHECK(std::isfinite(scatter::side_scale(settings, bad)));
+		}
+	}
+}
+
+TEST_CASE("scatter: within the ranges of the panel the bounds of the settings change nothing")
+{
+	// the same seed, the same places as before the settings were bounded: the grid of a uniform dab is a matter of the settings alone
+	scatter::dab_settings settings;
+	settings.mode = scatter::fill::uniform;
+	settings.radius = 100.0;
+	settings.spacing = 50.0;
+	std::mt19937 random{1}; // NOSONAR(cpp:S2245) a repeatable test, not security
+	scatter::stroke stroke;
+	auto const points{scatter::dab({0.0, 0.0}, settings, stroke, random)};
+	// rows 43.3 m apart, the points 50 m apart in them, every other row shifted by 25 m: 19 within 100 m of the middle
+	CHECK(points.size() == 19);
+	scatter::look_settings look;
+	look.turn = scatter::vary::fixed;
+	look.angles = {-180.0f, 180.0f, 90.0f};
+	look.size = scatter::vary::fixed;
+	look.scale = {1.0f, 1000.0f, 100.0f};
+	auto const picked{scatter::pick(look, random)};
+	CHECK(picked.angles == glm::vec3{-180.0f, 180.0f, 90.0f});
+	CHECK(picked.scale.x == doctest::Approx(0.01f));
+	CHECK(picked.scale.y == doctest::Approx(10.0f));
+	CHECK(picked.scale.z == doctest::Approx(1.0f));
 }

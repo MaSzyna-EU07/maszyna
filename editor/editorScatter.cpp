@@ -14,6 +14,50 @@ namespace scatter
 namespace
 {
 
+// a setting typed into a field of the panel may be anything a float can hold, "inf" and "nan" too, and what the fields
+// don't stop reaches here. one which isn't a finite number is the Fallback, a finite one is kept between Least and Most: far
+// more than the panel offers, so within its ranges nothing changes, and no place or transform of a model comes out of a
+// number which isn't one
+double bounded(double const Value, double const Least, double const Most, double const Fallback)
+{
+	return std::isfinite(Value) ? std::clamp(Value, Least, Most) : Fallback;
+}
+
+glm::vec3 bounded(glm::vec3 const &Value, float const Least, float const Most, float const Fallback)
+{
+	return {static_cast<float>(bounded(Value.x, Least, Most, Fallback)), static_cast<float>(bounded(Value.y, Least, Most, Fallback)), static_cast<float>(bounded(Value.z, Least, Most, Fallback))};
+}
+
+double constexpr most_metres{1000.0}; // of a radius, a spacing or a width
+double constexpr most_density{1.0e6};
+
+dab_settings sane(dab_settings Settings)
+{
+	Settings.radius = bounded(Settings.radius, 0.0, most_metres, 0.0);
+	Settings.spacing = bounded(Settings.spacing, 0.0, most_metres, 0.0);
+	Settings.density = bounded(Settings.density, 0.0, most_density, 0.0);
+	return Settings;
+}
+
+line_settings sane(line_settings Settings)
+{
+	Settings.width = bounded(Settings.width, 0.0, most_metres, 0.0);
+	Settings.spacing = bounded(Settings.spacing, 0.0, most_metres, 0.0);
+	Settings.jitter = bounded(Settings.jitter, 0.0, 0.5, 0.0);
+	Settings.density = bounded(Settings.density, 0.0, most_density, 0.0);
+	Settings.edge_scale = bounded(Settings.edge_scale, 1.0, 10000.0, 100.0);
+	return Settings;
+}
+
+look_settings sane(look_settings Settings)
+{
+	Settings.angles = bounded(Settings.angles, -36000.0f, 36000.0f, 0.0f);
+	Settings.angle_range = bounded(Settings.angle_range, 0.0f, 36000.0f, 0.0f);
+	Settings.scale = bounded(Settings.scale, 1.0f, 100000.0f, 100.0f);
+	Settings.scale_range = bounded(Settings.scale_range, 0.0f, 10000.0f, 0.0f);
+	return Settings;
+}
+
 bool clear_of(glm::dvec2 const &Point, double const Spacing, std::vector<glm::dvec2> const &Points)
 {
 	auto const least{Spacing * Spacing};
@@ -327,13 +371,14 @@ class fresh_ground
 
 } // namespace
 
-std::vector<line_place> along(std::vector<glm::dvec3> const &Points, line_settings const &Settings, std::mt19937 &Random) // NOSONAR(cpp:S2245) placement of scenery models, not security
+std::vector<line_place> along(std::vector<glm::dvec3> const &Points, line_settings const &Asked, std::mt19937 &Random) // NOSONAR(cpp:S2245) placement of scenery models, not security
 {
 	if (Points.size() < 2)
 		return {};
 	polyline const line{Points};
 	if (line.length() <= 0.0)
 		return {};
+	auto const Settings{sane(Asked)};
 	auto const spacing{std::max(0.1, Settings.spacing)};
 	if (Settings.mode == line_fill::irregular)
 		return irregular_line(line, Settings, spacing, Random);
@@ -342,21 +387,30 @@ std::vector<line_place> along(std::vector<glm::dvec3> const &Points, line_settin
 
 float side_scale(line_settings const &Settings, double const Side)
 {
-	auto const edge{std::max(1.0, Settings.edge_scale) / 100.0};
-	return static_cast<float>(std::lerp(1.0, edge, std::clamp(Side, 0.0, 1.0)));
+	auto const edge{std::max(1.0, sane(Settings).edge_scale) / 100.0};
+	return static_cast<float>(std::lerp(1.0, edge, bounded(Side, 0.0, 1.0, 0.0)));
 }
 
-std::vector<glm::dvec2> dab(glm::dvec2 const &Centre, dab_settings const &Settings, stroke &Stroke, std::mt19937 &Random) // NOSONAR(cpp:S2245) placement of scenery models, not security
+std::vector<glm::dvec2> dab(glm::dvec2 const &Centre, dab_settings const &Asked, stroke &Stroke, std::mt19937 &Random, std::vector<glm::dvec2> const &Standing) // NOSONAR(cpp:S2245) placement of scenery models, not security
 {
+	if (false == std::isfinite(Centre.x) || false == std::isfinite(Centre.y))
+		return {};
+	auto const Settings{sane(Asked)};
 	auto const radius{std::max(0.1, Settings.radius)};
 	auto const spacing{std::max(0.05, Settings.spacing)};
 	// only what the stroke put near this circle matters: a long stroke isn't gone through whole for every point
 	std::vector<glm::dvec2> nearby;
 	auto const reach{radius + spacing};
-	std::ranges::copy_if(Stroke.taken, std::back_inserter(nearby), [&](glm::dvec2 const &Point) { return glm::distance(Point, Centre) <= reach; });
+	auto const within{[&Centre, reach](glm::dvec2 const &Point) { return glm::distance(Point, Centre) <= reach; }};
+	std::ranges::copy_if(Stroke.taken, std::back_inserter(nearby), within);
 	std::vector<glm::dvec2> made;
 	if (Settings.mode == fill::uniform)
+	{
+		// the grid is fixed to the world, so a stroke over the ground of an earlier one comes to the very same points: those
+		// where a model stands already are left alone
+		std::ranges::copy_if(Standing, std::back_inserter(nearby), within);
 		made = grid_points(Centre, radius, spacing, nearby);
+	}
 	else
 		made = fresh_ground{Centre, radius, Settings.mode, Stroke.dabs}.places(tries_for(dab_wanted(Settings), Random), spacing, nearby, Random);
 	Stroke.taken.insert(Stroke.taken.end(), made.begin(), made.end());
@@ -364,19 +418,22 @@ std::vector<glm::dvec2> dab(glm::dvec2 const &Centre, dab_settings const &Settin
 	return made;
 }
 
-double dab_wanted(dab_settings const &Settings)
+double dab_wanted(dab_settings const &Asked)
 {
+	auto const Settings{sane(Asked)};
 	auto const radius{std::max(0.1, Settings.radius)};
 	return std::max(0.0, Settings.density) * std::numbers::pi * radius * radius / 100.0;
 }
 
-double dab_step(dab_settings const &Settings)
+double dab_step(dab_settings const &Asked)
 {
+	auto const Settings{sane(Asked)};
 	return std::max({0.05, Settings.spacing, 0.5 * Settings.radius});
 }
 
-look pick(look_settings const &Settings, std::mt19937 &Random) // NOSONAR(cpp:S2245) placement of scenery models, not security
+look pick(look_settings const &Asked, std::mt19937 &Random) // NOSONAR(cpp:S2245) placement of scenery models, not security
 {
+	auto const Settings{sane(Asked)};
 	look out;
 	auto const spread = [&](float const Range) {
 		if (Range <= 0.0f)

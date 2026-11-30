@@ -227,6 +227,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	double brush_height(glm::dvec2 const &Point, double Around);
 	// one dab of the stroke of many models, at the cursor on the ground
 	void brush_dab();
+	// the step of the history of the stroke going on, looked up by its serial; Make: made if the stroke has none yet, with its
+	// first model. nullptr: the stroke has no step (yet, or any more)
+	EditorSnapshot *brush_step(bool Make);
+	// the places (x, z) of the models of the scene within Reach of Centre
+	std::vector<glm::dvec2> brush_standing(glm::dvec2 const &Centre, double Reach) const;
 	// the many along a line: a point of it at the cursor, the models put along it, the line and its band drawn on the ground
 	// the brush is the one of many models along a line: the keys of the line (Enter, Backspace, Esc) are its
 	bool brush_on_line();
@@ -264,7 +269,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_dragging = false;
 	glm::dvec3 oldPos; // world position of the last dab of the brush
 	bool m_brush_has_last{false}; // false at the start of a brush stroke, so the first dab ignores the step
-	bool m_brush_stroke{false}; // a stroke of the brush of many models is on: the last step of the history takes its models
+	bool m_brush_stroke{false}; // a stroke of the brush of many models is on
+	std::uint64_t m_brush_step{0}; // the serial of the step of the history the stroke puts its models into, 0 before its first model
 	scatter::stroke m_brush_done; // what the stroke has done so far: the places of its models and the circles of its dabs
 	std::vector<glm::dvec3> m_brush_line; // the points of the line the brush of many puts models along, in the order clicked
 	std::mt19937 m_brush_random{std::random_device{}()}; // NOSONAR(cpp:S2245) where the brush puts models, not security

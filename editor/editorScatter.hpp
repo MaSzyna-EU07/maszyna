@@ -15,7 +15,9 @@ namespace scatter
 enum class fill
 {
 	random, // anywhere in the circle, no closer to each other than the spacing
-	uniform, // on a grid of triangles as wide as the spacing, fixed to the world: strokes over one another don't double it
+	// on a grid of triangles as wide as the spacing, fixed to the world: strokes over one another come to the same points, and a
+	// point where a model stands already (the Standing ones given to dab()) gets no second one
+	uniform,
 	feathered, // anywhere, fewer and fewer towards the edge of the circle
 };
 
@@ -50,8 +52,12 @@ int constexpr dab_most{2000};
 
 // the places of the models of one dab of the brush round Centre (x, z): inside the circle, Spacing from each other and from those
 // the Stroke put so far at least, on the ground the stroke hasn't filled yet. the dab is added to the Stroke: its circle, and its
-// places, whether a model ends up standing there or not
-std::vector<glm::dvec2> dab(glm::dvec2 const &Centre, dab_settings const &Settings, stroke &Stroke, std::mt19937 &Random); // NOSONAR(cpp:S2245) placement of scenery models, not security
+// places, whether a model ends up standing there or not.
+// Standing: the places (x, z) of the models which stand near the circle already, whoever put them. the uniform fill leaves the
+// points of its grid alone where one of them stands within half the spacing, so a second stroke over the same ground adds
+// nothing to the first; the other fills don't look at them.
+// settings which aren't finite numbers are taken for the least ones, far too large ones are cut (see sane() in the .cpp)
+std::vector<glm::dvec2> dab(glm::dvec2 const &Centre, dab_settings const &Settings, stroke &Stroke, std::mt19937 &Random, std::vector<glm::dvec2> const &Standing = {}); // NOSONAR(cpp:S2245) placement of scenery models, not security
 
 // how many models the density asks for in the whole circle of a dab of the random or the feathered fill; more than dab_most
 // of them and the dab is cut short

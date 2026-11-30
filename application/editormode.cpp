@@ -1190,11 +1190,12 @@ void editor_mode::undo_one()
 
 void editor_mode::redo_last()
 {
-    end_brush_stroke();
     // a change of the terrain made since the undo goes to the history, and the redo steps are dropped with it
     m_history_busy = true;
     terrain_history_step();
     m_history_busy = false;
+    // Ctrl+Y with the brush still held: the stroke is over and the dabs stop, its step stays as it is
+    end_brush_stroke();
     // the first of the changes made together is on the top, the others follow it
     std::vector<scene::basic_node *> touched;
     do
