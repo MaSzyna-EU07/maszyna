@@ -257,6 +257,8 @@ void vulkan14_renderer::resume_rendering()
 	auto const cullface{draw.cullface};
 	auto const glare{draw.glare};
 	auto const depthmask_off{draw.depthmask_off};
+	auto const decal{draw.decal};
+	auto const biasHeld{draw.biasHeld};
 	auto *program{draw.program};
 	auto const textures{draw.textures};
 	start_draws(*draw.targets, static_cast<int>(draw.extent.width), static_cast<int>(draw.extent.height), set, shadows);
@@ -264,11 +266,14 @@ void vulkan14_renderer::resume_rendering()
 	draw.cullface = cullface;
 	draw.glare = glare;
 	draw.depthmask_off = depthmask_off;
+	draw.decal = decal;
+	draw.biasHeld = biasHeld;
 	draw.program = program;
 	draw.textures = textures;
-	if (draw.depthpass)
+	if (draw.depthpass || draw.biasHeld)
 	{
-		// the bias of the depth pass of the scene (render_scene_depth())
+		// the bias of the depth pass of the scene (render_scene_depth()) and of the depth drawn inside the colour pass
+		// (draw_indirect_depth())
 		commands->set_depth_bias_enable(VK_TRUE);
 		commands->set_depth_bias(-1.f, 0.f, -1.f);
 	}
@@ -565,6 +570,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	{
 		commands->set_depth_bias_enable(VK_TRUE);
 		commands->set_depth_bias(-1.f, 0.f, -1.f);
+		draw.biasHeld = true;
 	}
 	walk_blending(false);
 	// the draws without the alpha test first, then the ones with it, one program each
@@ -616,6 +622,9 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	if (insidecolour)
 	{
 		commands->set_depth_bias_enable(VK_FALSE);
+		// the draws of the colour pass set theirs again (apply_draw_state())
+		draw.biasHeld = false;
+		draw.depthBias = -1;
 	}
 	return counts;
 }
