@@ -127,7 +127,7 @@ a driver isn't watched, and neither is a signal the driver never scanned (a trai
 ## Running
 
 ```
-python tests/scenarios/run.py --game-dir "C:/Steam/steamapps/common/MaSzyna" -j 4
+python tests/scenarios/run.py --game-dir "C:/Steam/steamapps/common/MaSzyna"
 ```
 
 Python 3.10+, no extra packages. Options:
@@ -137,15 +137,19 @@ Python 3.10+, no extra packages. Options:
   `cmake-build-*/bin/Release/eu07*.exe`. The build needs the `--test` and `-ini` command
   line options.
 - name one or more cases to run only those, e.g. `run.py ... eu07_td_timetable`.
-- `-j N` runs N cases at once. Each case prints its results when it is done. The 42 cases
-  that aren't `slow` take about 30 s with `-j 4` and 2 minutes one at a time, loading included.
+- `-j N` runs N cases at once. Each case prints its results when it is done. The default is
+  half the logical CPUs (about the physical cores), 1 with `--watch`. The longest cases start
+  first: those marked `slow`, then by `timeout` and `duration`. On 6 cores / 12 threads the
+  86 cases that aren't `slow` take 73 s with `-j 6`, 89 s with `-j 4`, 88 s with `-j 8` and
+  7.5 minutes one at a time, loading included. A simulator takes about 0.2 GB in these cases.
 - `--watch` runs a case the old way, in a visible window in real time (or faster with
   `--timespeed N`), closed after the case's `duration`; the exit code isn't checked then. For
   watching what a case does.
 - `--slow` runs the cases marked `slow` too. Without it, and with no cases named, they are
   skipped (and listed): each is a whole mission on a big scenery and takes many minutes. A
-  slow case named on the command line always runs. Run them one at a time (`-j 1`): each
-  simulator loads a whole scenery. A case on a mission of the base scenery with physicslog on
+  slow case named on the command line always runs. Each simulator loads a whole scenery and
+  takes up to 2.4 GB, so with little free memory pass a smaller `-j`. All 92 cases with
+  `--slow -j 6` took 31 minutes there, most of it the longest mission (about 25 minutes). A case on a mission of the base scenery with physicslog on
   (`vehicle` given) removes every physicslog written in the game dir meanwhile, so with `-j N`
   it runs alone, after the others.
 - `--seed N` (a number or a word) runs the cases with another seed of the simulator's random

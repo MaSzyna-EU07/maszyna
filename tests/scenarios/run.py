@@ -1307,6 +1307,13 @@ def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool
     return "XFAIL"
 
 
+def expected_length(name: str) -> tuple[bool, float, float]:
+    """How long a case is likely to run, to start the long ones first with -j: a case marked slow is longer
+    than any other, then the longer simulator timeout, then the longer simulated duration."""
+    case = load_case(name)
+    return (bool(case.get("slow")), float(case.get("timeout", 600)), float(case.get("duration", 0)))
+
+
 def exclusive_case(case: dict) -> bool:
     """A case on a mission of the base scenery with the physicslog on: it removes every physicslog written
     while it ran, those of other cases running at the time too, so it has to run alone."""
@@ -1461,13 +1468,23 @@ def main() -> int:
                          "closed after the case's duration; the exit code isn't checked")
     ap.add_argument("--timespeed", type=float, default=1.0,
                     help="with --watch: simulation time multiplier, the simulator offers 1, 5, 20 and 60 (default 1)")
-    ap.add_argument("-j", "--jobs", type=int, default=1,
-                    help="cases run at once, each in a simulator of its own (default 1)")
+    ap.add_argument("-j", "--jobs", type=int, default=None,
+                    help="cases run at once, each in a simulator of its own (default: half the logical CPUs, "
+                         "about the physical cores; 1 with --watch)")
     ap.add_argument("--seed", help="seed of the simulator's random numbers for this run (randomseed), a number or a "
                                    "word; the default is the fixed one of the test mode. For bugs that show up only sometimes")
     ap.add_argument("--slow", action="store_true",
                     help="with no cases named: run the ones marked slow too (they are skipped otherwise)")
     args = ap.parse_args()
+    # a case description may hold characters the console's code page lacks (², ‰), which would stop the run
+    # with UnicodeEncodeError when the output goes to a file or a pipe
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    if args.jobs is None:
+        # one simulator per physical core was the fastest on 6 cores / 12 threads: 86 cases took 73 s with
+        # -j 6 against 89 s with -j 4 and 88 s with -j 8. --watch opens a window per case, so one at a time
+        args.jobs = 1 if args.watch else max(1, (os.cpu_count() or 2) // 2)
 
     if not args.game_dir:
         sys.exit("pass --game-dir or set EU07_GAME_DIR")
@@ -1497,7 +1514,9 @@ def main() -> int:
         # a case on a mission of the base scenery removes the physicslogs written while it ran, so it runs
         # alone, after the others
         alone = [n for n in names if exclusive_case(load_case(n))]
-        together = [n for n in names if n not in alone]
+        # the longest first: a mission marked slow takes up to 25 minutes, and started last among the short
+        # cases it would run on alone long after they are done. sorted() keeps the name order among equals
+        together = sorted((n for n in names if n not in alone), key=expected_length, reverse=True)
         if alone:
             print(f"run alone after the others, they clear the physicslogs of the game dir: {', '.join(alone)}")
         # each case prints its block when it is done, so parallel output does not interleave
