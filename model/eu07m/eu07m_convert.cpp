@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "model/eu07m/eu07m_build.h"
 #include "model/eu07m/eu07m_dump.h"
 #include "model/eu07m/eu07m_io.h"
+#include "model/eu07m/eu07m_pack.h"
+#include "model/eu07m/eu07m_store.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "utilities/Globals.h"
@@ -552,7 +554,9 @@ int command_read(int const Argc, char *Argv[], bool const Dump) {
 		return 1;
 	}
 	model loaded;
-	auto const result{read(std::as_bytes(std::span{file.data.get(), file.size}), loaded, {true, true})};
+	read_options options{true, true};
+	options.blocks = store_source(family_store(Argv[3]));
+	auto const result{read(std::as_bytes(std::span{file.data.get(), file.size}), loaded, options)};
 	if (false == result.ok) {
 		std::cerr << std::format("{}: {}\n", Argv[3], result.error);
 		return 1;
@@ -580,7 +584,14 @@ int run_command_line(int const Argc, char *Argv[]) {
 		return command_read(Argc, Argv, false);
 	if (command == "diff")
 		return command_diff(Argc, Argv);
-	std::cerr << "usage: -eu07m convert|dump|validate|diff ...\n";
+	if (command == "pack" && Argc >= 4) {
+		// the blocks of at least 4 KiB by default, smaller ones cost more in the index than they save
+		std::size_t const minimum{Argc >= 5 ? static_cast<std::size_t>(std::stoul(Argv[4])) : std::size_t{4096}};
+		return pack_folder(Argv[3], minimum, std::cout).ok ? 0 : 1;
+	}
+	if (command == "unpack" && Argc >= 4)
+		return unpack_folder(Argv[3], std::cout).ok ? 0 : 1;
+	std::cerr << "usage: -eu07m convert|dump|validate|diff ... | pack <folder> [minimum bytes] | unpack <folder>\n";
 	return 2;
 }
 

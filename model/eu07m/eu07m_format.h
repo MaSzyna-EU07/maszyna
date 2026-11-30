@@ -64,6 +64,7 @@ constexpr std::uint32_t clip_tracks{fourcc("ATRK")};
 constexpr std::uint32_t key_times{fourcc("ATIM")};
 constexpr std::uint32_t key_vectors{fourcc("AVEC")};
 constexpr std::uint32_t key_rotations{fourcc("AROT")};
+constexpr std::uint32_t geometry_references{fourcc("GREF")};
 } // namespace section
 
 // the components
@@ -375,6 +376,18 @@ struct packed_rotation {
 	std::uint16_t largest{3};
 };
 static_assert(sizeof(packed_rotation) == 8);
+
+// the geometry of a primitive kept in the geometry store of the family of the model (geometry.eu07mpack beside the file) instead of
+// in the file: its vertices in every vertex stream of the file and its indices. the writer leaves its ranges out of the streams of the
+// file, and the reader puts the block of the store back in their place, so the model in memory always has its whole streams
+struct geometry_reference_record {
+	std::uint32_t primitive{0};
+	std::uint32_t reserved{0};
+	std::array<std::uint64_t, 2> hash{}; // of the block (eu07m::block_hash())
+	std::uint32_t vertex_count{0}; // of the block, checked against the primitive and the block
+	std::uint32_t index_count{0};
+};
+static_assert(sizeof(geometry_reference_record) == 32);
 
 struct bounds_record {
 	std::array<float, 3> min{0.f, 0.f, 0.f};

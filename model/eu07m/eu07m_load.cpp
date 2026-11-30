@@ -508,9 +508,11 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 		return false;
 	}
 	eu07m::model model;
-	// the game has no use for the sections it doesn't know
+	// the game has no use for the sections it doesn't know; the geometry shared by the family comes from the store of the folder
 	try {
-		if (auto const result{eu07m::read(std::as_bytes(std::span{file.data.get(), file.size}), model, {false, false})}; false == result.ok) {
+		eu07m::read_options options{false, false};
+		options.blocks = eu07m::store_source(eu07m::family_store(FileName));
+		if (auto const result{eu07m::read(std::as_bytes(std::span{file.data.get(), file.size}), model, options)}; false == result.ok) {
 			ErrorLog("Bad model: \"" + FileName + "\" isn't a valid EU07M file: " + result.error, logtype::model);
 			return false;
 		}

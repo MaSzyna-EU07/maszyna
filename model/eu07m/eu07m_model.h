@@ -71,6 +71,7 @@ struct model {
 	std::vector<float> key_times;
 	std::vector<std::array<float, 3>> key_vectors;
 	std::vector<packed_rotation> key_rotations;
+	std::vector<geometry_reference_record> geometry_references; // the primitives whose geometry the store keeps
 	std::vector<unknown_section> unknown;
 
 	// the id of the string, adding it when it isn't there yet

@@ -53,6 +53,8 @@ void dump_counts(model const &Model, std::string &Output) {
 	    Model.indices32.size(), Model.weights.size(), Model.weights_wide.size(), Model.vertex_userdata.size(), Model.bindings.size());
 	Output += std::format("skins: {} ({} joints), vertex groups: {}, components: {} ({} bytes), bounds: {}, name index: {}\n", Model.skins.size(), Model.skin_joints.size(),
 	    Model.vertex_groups.size(), Model.components.size(), Model.component_data.size(), Model.bounds.size(), Model.name_index.size());
+	if (false == Model.geometry_references.empty())
+		Output += std::format("geometry in the store of the family: {} primitives\n", Model.geometry_references.size());
 	for (auto const &section : Model.unknown)
 		Output += std::format("unknown section {}: {} bytes\n", fourcc_name(section.id), section.data.size());
 }
