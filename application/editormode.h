@@ -3736,6 +3736,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		bool open{false};
 		road_node *road{nullptr}; // the profile shown is of the road this piece belongs to
+		// the id of that piece: another road made at the address of one which is gone (another scenery loaded) isn't taken for it
+		UID road_id{};
+		void follow(road_node *Road);
 		std::vector<float> runs; // m from the start of the road, seen from above
 		std::vector<float> heights; // of the road
 		std::vector<float> ground_runs; // where the ground was looked up

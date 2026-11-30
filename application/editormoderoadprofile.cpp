@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorRoad.hpp"
+#include "editor/editorRoadGrade.hpp"
 #include "utilities/translation.h"
 #include "world/Road.h"
 #include "simulation/simulation.h"
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <string>
 
 namespace
 {
@@ -50,6 +52,11 @@ glm::dvec3 bezier(std::array<glm::dvec3, 4> const &P, double const T)
 
 // the bezier parts a path is made of: one, the path itself
 std::vector<std::array<glm::dvec3, 4> *> parts(segment_data &Path)
+{
+	return {&Path.points};
+}
+
+std::vector<std::array<glm::dvec3, 4> const *> parts(segment_data const &Path)
 {
 	return {&Path.points};
 }
@@ -251,7 +258,7 @@ void sample_between(chain_profile const &Profile, std::size_t const First, std::
 		auto const later{ref.first == ref.node0 ? ref.node3 : ref.node0};
 		if (ref.first < First || later > Last)
 			continue;
-		auto list{parts(const_cast<road_node::state &>(Profile.states[ref.entry]).axis)};
+		auto const list{parts(Profile.states[ref.entry].axis)};
 		auto const a{absolute(*list[ref.part])};
 		auto const forward{ref.first == ref.node0};
 		auto const s0{Profile.runs[ref.first]}, s1{Profile.runs[later]};
@@ -280,18 +287,19 @@ void sample_between(chain_profile const &Profile, std::size_t const First, std::
 
 // evened out between two nodes, which stay where they are: the grade no steeper than set, the bend of the profile no sharper
 // than the radius of a crest (bending down) or a dip (bending up), and as near the heights it had as that lets it.
-// The heights and the grades of the nodes between come out of it
-void smooth_between(chain_profile const &Profile, std::size_t const First, std::size_t const Last, double const Grade, double const Crest, double const Sag,
+// The heights and the grades of the nodes between come out of it. returns: the grade it was evened out with, the one set or
+// the mean one the two nodes need between them (road_grade::allow())
+road_grade::allowed smooth_between(chain_profile const &Profile, std::size_t const First, std::size_t const Last, double const Grade, double const Crest, double const Sag,
                     std::vector<double> &Heights, std::vector<double> &Grades)
 {
 	std::vector<double> runs, heights;
 	sample_between(Profile, First, Last, runs, heights);
 	if (runs.size() < 3)
-		return;
+		return {Grade, false};
 	auto const from{Profile.runs[First]}, to{Profile.runs[Last]};
 	auto const length{to - from};
 	if (length < 1.0)
-		return;
+		return {Grade, false};
 	auto const count{static_cast<std::size_t>(std::ceil(length / 2.0)) + 1};
 	auto const ds{length / static_cast<double>(count - 1)};
 	std::vector<double> design(count);
@@ -305,30 +313,10 @@ void smooth_between(chain_profile const &Profile, std::size_t const First, std::
 	}
 	design.front() = Heights[First];
 	design.back() = Heights[Last];
-	auto const original{design};
-	for (int pass = 0; pass < 4000; ++pass)
-	{
-		auto const pull{pass < 2000 ? 0.02 : 0.0};
-		double moved{0.0};
-		for (std::size_t i = 1; i + 1 < count; ++i)
-		{
-			design[i] += (original[i] - design[i]) * pull;
-			auto const bend{design[i - 1] - 2.0 * design[i] + design[i + 1]}; // > 0: a dip
-			auto const limit{ds * ds / (bend > 0.0 ? Sag : Crest)};
-			if (std::abs(bend) > limit)
-			{
-				auto const excess{(std::abs(bend) - limit) * (bend > 0.0 ? 1.0 : -1.0)};
-				design[i] += excess * 0.5;
-				moved = std::max(moved, std::abs(excess));
-			}
-		}
-		for (std::size_t i = 1; i + 1 < count; ++i)
-			design[i] = std::clamp(design[i], design[i - 1] - Grade * ds, design[i - 1] + Grade * ds);
-		for (std::size_t i = count - 2; i > 0; --i)
-			design[i] = std::clamp(design[i], design[i + 1] - Grade * ds, design[i + 1] + Grade * ds);
-		if (pass > 2200 && moved < 1e-5)
-			break;
-	}
+	// the ends stay where they are: further apart in height than the grade set lets them be, they get the mean grade between
+	// them, or what is over would all end up in the first couple of metres of the stretch
+	auto const grade{road_grade::allow(Grade, design.back() - design.front(), length)};
+	design = road_grade::even_out(design, ds, {grade.grade, Crest, Sag});
 	auto const height_at = [&](double const S) {
 		auto const x{std::clamp((S - from) / ds, 0.0, static_cast<double>(count - 1))};
 		auto const i{std::min(static_cast<std::size_t>(x), count - 2)};
@@ -344,6 +332,20 @@ void smooth_between(chain_profile const &Profile, std::size_t const First, std::
 			Heights[k] = height_at(Profile.runs[k]);
 		Grades[k] = grade_at(Profile.runs[k]);
 	}
+	return grade;
+}
+
+// said when a stretch was evened out with more than the grade set
+std::string raised_grade_note(double const Set, road_grade::allowed const &Used)
+{
+	return std::string{". "} + format(STR_C("The ends are too far apart in height for %.1f %%: evened out at %.1f %%, the least they allow"), Set * 100.0, Used.grade * 100.0);
+}
+
+// what was typed into a field of the window: kept between Least and Most, and the Fallback for what isn't a number at all
+// ("nan", or "1e39", which a float holds as infinity). nothing which isn't a finite number goes on into the heights of a road
+float typed(float const Value, float const Least, float const Most, float const Fallback)
+{
+	return std::isfinite(Value) ? std::clamp(Value, Least, Most) : Fallback;
 }
 
 // classes of roads with about the grades and the radii of vertical curves the rules give them
@@ -510,7 +512,7 @@ void write_profile(chain_profile &Profile, std::vector<double> const &Given, std
 {
 	auto Heights{Given};
 	auto Grades{GivenGrades};
-	if (Profile.positions.size() > 2 && glm::distance(Profile.positions.front(), Profile.positions.back()) < 0.25)
+	if (Profile.positions.size() > 2 && glm::distance(Profile.positions.front(), Profile.positions.back()) < kJoin)
 		close_loop(Profile, Heights, Grades);
 	std::vector<char> touched(Profile.order.size(), 0);
 	for (auto const &ref : Profile.refs)
@@ -583,7 +585,7 @@ void editor_mode::road_profile_smooth()
 	auto heights{profile.heights};
 	auto grades{profile.grades};
 	auto const grade{std::clamp(static_cast<double>(tool.maxgrade), 0.1, 30.0) / 100.0};
-	smooth_between(profile, 0, heights.size() - 1, grade, std::max(50.0, static_cast<double>(tool.crest)), std::max(50.0, static_cast<double>(tool.sag)), heights, grades);
+	auto const used{smooth_between(profile, 0, heights.size() - 1, grade, std::max(50.0, static_cast<double>(tool.crest)), std::max(50.0, static_cast<double>(tool.sag)), heights, grades)};
 	// the ends meet the neighbours as they did: their grades kept, or the road gets a kink there; a free end takes the evened grade
 	if (end_joined(profile, 0))
 		grades.front() = profile.grades.front();
@@ -595,9 +597,13 @@ void editor_mode::road_profile_smooth()
 		moved = std::max(moved, std::abs(heights[i] - profile.heights[i]));
 		steepest = std::max(steepest, std::abs(grades[i]));
 	}
-	if (road_profile_commit(road, heights, grades))
-		tool.status = format(STR_C("Profile evened out over %.0f m, nodes: %zu; steepest %.1f %%, moved by up to %.2f m. Ctrl+Z takes it back"), profile.runs.back(),
-		                     heights.size(), steepest * 100.0, moved);
+	// nothing is said of a change which wasn't made
+	if (false == road_profile_commit(road, heights, grades))
+		return;
+	tool.status = format(STR_C("Profile evened out over %.0f m, nodes: %zu; steepest %.1f %%, moved by up to %.2f m. Ctrl+Z takes it back"), profile.runs.back(), heights.size(),
+	                     steepest * 100.0, moved);
+	if (used.raised)
+		tool.status += raised_grade_note(grade, used);
 	if (profile.order.size() < editor_road::chain(*road).size())
 		tool.status += std::string{". "} + STR_C("The road forks: only the run from its end to the fork was evened out");
 }
@@ -639,6 +645,12 @@ void editor_mode::road_profile_operation()
 		tool.status = STR_C("Select the nodes in the graph first");
 		return;
 	}
+	// the fields of the window keep what is typed into them a number (typed()); a value set any other way is held to it too
+	if (false == std::isfinite(view.level + view.grade + view.radius + view.offset + view.shift))
+	{
+		tool.status = STR_C("A value of the operation isn't a number: type it in again");
+		return;
+	}
 	auto heights{profile.heights};
 	auto grades{profile.grades};
 	auto const &runs{profile.runs};
@@ -661,7 +673,13 @@ void editor_mode::road_profile_operation()
 			tool.status = STR_C("Select two nodes at least: the grade runs from the first to the last");
 			return;
 		}
-		auto const grade{view.grade_ends ? (heights[last] - heights[first]) / std::max(1e-6, runs[last] - runs[first]) : view.grade / 100.0};
+		// two nodes at one place along the road (a piece of no length, or one going straight up) have no grade between them
+		if (view.grade_ends && runs[last] - runs[first] < 0.1)
+		{
+			tool.status = STR_C("The first and the last selected node are at one place along the road: there's no grade between them");
+			return;
+		}
+		auto const grade{view.grade_ends ? (heights[last] - heights[first]) / (runs[last] - runs[first]) : view.grade / 100.0};
 		for (std::size_t i = first; i <= last; ++i)
 		{
 			heights[i] = profile.heights[first] + grade * (runs[i] - runs[first]);
@@ -689,43 +707,22 @@ void editor_mode::road_profile_operation()
 			done = STR_C("The grades on both sides are the same: a straight grade between them");
 			break;
 		}
-		// where the two grades meet
-		auto const s_first{runs[first]}, s_last{runs[last]};
-		auto const meet{(heights[last] - heights[first] + g1 * s_first - g2 * s_last) / (g1 - g2)};
-		if (meet <= s_first || meet >= s_last)
+		// where the two grades meet, and the parabola rounding them off (road_grade::curve_between())
+		auto const curve{road_grade::curve_between({runs[first], heights[first], g1}, {runs[last], heights[last], g2}, static_cast<double>(view.radius))};
+		if (false == curve.fits)
 		{
 			tool.status = STR_C("The grades before and after the selected nodes don't meet between them: select more of the road, or set a grade first");
 			return;
 		}
-		auto const change{std::abs(g2 - g1)};
-		auto length{static_cast<double>(view.radius) * change};
-		length = std::min(length, 2.0 * std::min(meet - s_first, s_last - meet));
-		auto const start{meet - length * 0.5};
-		auto const height_on_first = [&](double const S) { return heights[first] + g1 * (S - s_first); };
-		auto const height_on_last = [&](double const S) { return heights[last] + g2 * (S - s_last); };
 		for (std::size_t i = first; i <= last; ++i)
 		{
-			auto const s{runs[i]};
-			if (s <= start)
-			{
-				heights[i] = height_on_first(s);
-				grades[i] = g1;
-			}
-			else if (s >= start + length)
-			{
-				heights[i] = height_on_last(s);
-				grades[i] = g2;
-			}
-			else
-			{
-				auto const x{s - start};
-				heights[i] = height_on_first(s) + (g2 - g1) / (2.0 * length) * x * x;
-				grades[i] = g1 + (g2 - g1) * x / length;
-			}
+			auto const point{curve.at(runs[i])};
+			heights[i] = point.height;
+			grades[i] = point.grade;
 		}
 		done = format(g2 < g1 ? STR_C("A crest curve of R %.0f m, %.0f m long, between %.2f %% and %.2f %%") : STR_C("A dip curve of R %.0f m, %.0f m long, between %.2f %% and %.2f %%"),
-		              length / change, length, g1 * 100.0, g2 * 100.0);
-		if (length / change + 1.0 < view.radius)
+		              curve.radius(), curve.length, g1 * 100.0, g2 * 100.0);
+		if (curve.radius() + 1.0 < view.radius)
 			done += std::string{". "} + STR_C("No room for the radius set: the curve is as long as the selection lets it be");
 		break;
 	}
@@ -773,12 +770,15 @@ void editor_mode::road_profile_operation()
 			return;
 		}
 		auto const grade{std::clamp(static_cast<double>(tool.maxgrade), 0.1, 30.0) / 100.0};
-		smooth_between(profile, first, last, grade, std::max(50.0, static_cast<double>(tool.crest)), std::max(50.0, static_cast<double>(tool.sag)), heights, grades);
+		auto const used{smooth_between(profile, first, last, grade, std::max(50.0, static_cast<double>(tool.crest)), std::max(50.0, static_cast<double>(tool.sag)), heights, grades)};
 		if (first == 0 && end_joined(profile, 0))
 			grades.front() = profile.grades.front();
 		if (last + 1 == grades.size() && end_joined(profile, grades.size() - 1))
 			grades.back() = profile.grades.back();
-		done = format(STR_C("Evened out over %.0f m: grade up to %.1f %%, crests R %.0f m, dips R %.0f m"), runs[last] - runs[first], tool.maxgrade, tool.crest, tool.sag);
+		done = format(STR_C("Evened out over %.0f m: grade up to %.1f %%, crests R %.0f m, dips R %.0f m"), runs[last] - runs[first], used.raised ? static_cast<float>(used.grade * 100.0) : tool.maxgrade,
+		              tool.crest, tool.sag);
+		if (used.raised)
+			done += raised_grade_note(grade, used);
 		break;
 	}
 	default:
@@ -788,10 +788,16 @@ void editor_mode::road_profile_operation()
 		tool.status = done + ". " + STR_C("Ctrl+Z takes it back");
 }
 
+void editor_mode::road_profile_view::follow(road_node *const Road)
+{
+	road = Road;
+	road_id = Road != nullptr ? Road->uuid : UID{};
+}
+
 void editor_mode::road_profile_window_open()
 {
 	m_road_profile.open = true;
-	m_road_profile.road = m_roadtool.selected;
+	m_road_profile.follow(m_roadtool.selected);
 	road_profile_sample();
 }
 
@@ -877,18 +883,18 @@ void editor_mode::render_road_profile_window()
 	{
 		bool alive{false};
 		for (auto const *road : simulation::Roads.sequence())
-			if (road == view.road && false == road->m_editorremoved)
+			if (road == view.road && road->uuid == view.road_id && false == road->m_editorremoved)
 				alive = true;
 		if (false == alive)
 		{
-			view.road = nullptr;
+			view.follow(nullptr);
 			road_profile_sample();
 		}
 	}
 	// the window follows the road selected: another piece clicked, the profile of its road read
 	if (tool.selected != nullptr && tool.selected != view.road)
 	{
-		view.road = tool.selected;
+		view.follow(tool.selected);
 		view.selected.clear();
 		view.node_positions.clear();
 		road_profile_sample();
@@ -908,7 +914,7 @@ void editor_mode::render_road_profile_window()
 			auto const ends{editor_road::ends_at(tool.points.front())};
 			if (false == ends.empty() && ends.front().road != view.road)
 			{
-				view.road = ends.front().road;
+				view.follow(ends.front().road);
 				view.node_positions.clear();
 				road_profile_sample();
 				for (std::size_t i = 0; i < view.selected.size(); ++i)
@@ -1186,6 +1192,7 @@ void editor_mode::render_road_profile_window()
 	case 0:
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::InputFloat(STR_C("Height (m)##roadlevel"), &view.level, 0.1f, 1.0f, "%.2f");
+		view.level = typed(view.level, -10000.0f, 10000.0f, 0.0f);
 		ImGui::SameLine();
 		if (ImGui::SmallButton(STR_C("their average")) && count > 0)
 			view.level = std::round(sum / static_cast<float>(count) * 100.0f) / 100.0f;
@@ -1197,24 +1204,27 @@ void editor_mode::render_road_profile_window()
 		{
 			ImGui::SetNextItemWidth(120.0f);
 			ImGui::InputFloat(STR_C("Grade (%)##roadgrade"), &view.grade, 0.1f, 1.0f, "%.2f");
+			view.grade = typed(view.grade, -100.0f, 100.0f, 0.0f);
 			item_tooltip("From the first selected node on, up along the road where it's more than 0");
 		}
 		break;
 	case 2:
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::InputFloat(STR_C("Radius (m)##roadcurve"), &view.radius, 100.0f, 1000.0f, "%.0f");
-		view.radius = std::clamp(view.radius, 20.0f, 100000.0f);
+		view.radius = typed(view.radius, 20.0f, 100000.0f, 2000.0f);
 		item_tooltip("A curve rounding off where the grade before the selected nodes meets the one after them:\n"
 		             "the grades are read from the nodes just outside the selection, so select a stretch with some of the road left on both sides");
 		break;
 	case 3:
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::InputFloat(STR_C("Over the ground by (m)##roadground"), &view.offset, 0.05f, 0.5f, "%.2f");
+		view.offset = typed(view.offset, -1000.0f, 1000.0f, 0.0f);
 		item_tooltip("Each selected node put this much over the ground under it; less than 0 puts it into a cutting");
 		break;
 	case 4:
 		ImGui::SetNextItemWidth(120.0f);
 		ImGui::InputFloat(STR_C("By (m)##roadshift"), &view.shift, 0.1f, 1.0f, "%+.2f");
+		view.shift = typed(view.shift, -1000.0f, 1000.0f, 0.0f);
 		item_tooltip("Less than 0 lowers them: a road into a cutting, then lead the terrain to it");
 		break;
 	case 5:

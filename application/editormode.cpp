@@ -6990,6 +6990,7 @@ void editor_mode::render_shortcuts_window()
 	      {"Ctrl held", "Build: straight ahead"},
 	      {"Shift+LMB", "Select: add a point, or take it out"},
 	      {"K", "Split the road at the cursor, or make a point there"},
+	      {"P", "The vertical profile of the selected road, in a window of its own"},
 	      {"Del", "Delete the selected"}}},
 	    {"Terrain", {{"LMB", "Sculpt: raise; smooth: even out; chunks: add one"}, {"Shift+LMB", "Sculpt: lower; chunks: delete one"}}},
 	};

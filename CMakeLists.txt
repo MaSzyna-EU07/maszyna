@@ -298,6 +298,7 @@ set(SOURCES
 "editor/editorTrackTrace.cpp"
 "editor/editorFouling.cpp"
 "editor/editorRoad.cpp"
+"editor/editorRoadGrade.cpp"
 "editor/editorAlignment.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
