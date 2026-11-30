@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "vehicle.h"
+#include "physics/components/hosetrains.h"
 
 class TDynamicObject;
 
@@ -53,6 +54,8 @@ private:
 	// the game's object can't be made without the rest of the game, so it's a stand-in: storage of its size
 	// with that one member set, never constructed, which only the physics ever looks into
 	std::vector<std::vector<std::byte>> m_objects;
+	// the trains of the hoses kept from one step to the next, as vehicle_table::update_brake_pipes() keeps them
+	mutable physics::hose_trains_cache m_hosetrains;
 };
 
 } // namespace test

@@ -100,7 +100,7 @@ void consist::update_brake_pipes(double Dt) const {
 	for (auto const &vehicle : m_vehicles) {
 		vehicles.push_back(&vehicle->physics());
 	}
-	physics::Vehicle::UpdatePipeCouplers(vehicles, Dt);
+	physics::UpdatePipeCouplers(vehicles, Dt, m_hosetrains);
 }
 
 void consist::run(double Seconds, track const &Track, double Dt) {

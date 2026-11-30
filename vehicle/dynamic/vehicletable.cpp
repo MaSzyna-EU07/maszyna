@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/lazyrandom.h"
+#include "physics/components/hosetrains.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
 #include "Console.h"
@@ -568,7 +569,9 @@ vehicle_table::update_brake_pipes( double const Deltatime ) {
             m_brakepipes.push_back( vehicle->physics );
         }
     }
-    physics::Vehicle::UpdatePipeCouplers( m_brakepipes, Deltatime );
+    // the trains of the hoses of all the vehicles change seldom, they're kept from one step to the next while they stay
+    static physics::hose_trains_cache hosetrains;
+    physics::UpdatePipeCouplers( m_brakepipes, Deltatime, hosetrains );
 }
 
 // records the odometer states of the vehicles and saves them for the next sessions (eu07/maszyna#72)
