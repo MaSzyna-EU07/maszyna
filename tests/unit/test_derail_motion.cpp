@@ -152,9 +152,9 @@ TEST_CASE("derail motion: the distance it slides goes with the square of the spe
 	// on its side
 	CHECK(*dm::stopping_distance(133.0 * kmh, dr::overturned_friction) == doctest::Approx(*fast * dr::off_rails_friction / dr::overturned_friction).epsilon(1e-9));
 	// uphill sooner, downhill further, down a slope steeper than the friction it doesn't stop
-	CHECK(*dm::stopping_distance(40.0 * kmh, 0.3, 0.05) < *slow);
-	CHECK(*dm::stopping_distance(40.0 * kmh, 0.3, -0.05) > *slow);
-	CHECK_FALSE(dm::stopping_distance(40.0 * kmh, 0.3, -0.4).has_value());
+	CHECK(*dm::stopping_distance(40.0 * kmh, dr::off_rails_friction, 0.05) < *slow);
+	CHECK(*dm::stopping_distance(40.0 * kmh, dr::off_rails_friction, -0.05) > *slow);
+	CHECK_FALSE(dm::stopping_distance(40.0 * kmh, dr::off_rails_friction, -(dr::off_rails_friction + 0.1)).has_value());
 
 	SUBCASE("the vehicle off the end of the track slides as far, straight on, upright") {
 		for (auto const speed : {133.0, 40.0}) {
@@ -254,9 +254,10 @@ TEST_CASE("derail motion: tipping over goes as far as the overturning went over 
 
 TEST_CASE("derail motion: the ground under it") {
 	SUBCASE("off the edge of an embankment it slides down the slope and falls on its side towards the bottom") {
-		// 1:1.5 down 4 m to the left, the vehicle leaving the track 4 degrees to the left at 60 km/h
+		// 1:1.5 down 4 m to the left, the vehicle leaving the track 4 degrees to the left at 90 km/h (fast enough to go over
+		// the edge with the friction of the ballast)
 		profile const embankment{-1.0 / 1.5, 4.0};
-		auto start{leaving(60.0 * kmh, dm::cause::off_rails)};
+		auto start{leaving(90.0 * kmh, dm::cause::off_rails)};
 		start.front = glm::dvec3{std::sin(4.0 * degree), 0.0, std::cos(4.0 * degree)};
 		auto const result{slide(start, embankment)};
 		MESSAGE(std::format("down the embankment: {:.1f} m across, {:.1f} m down, tipped {:.0f} degrees, after {:.1f} m", result.across, -0.2 - result.height, result.tipping / degree, result.travelled));
