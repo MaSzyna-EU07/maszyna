@@ -94,28 +94,37 @@ glm::vec4 sway_of(vertex const &Vertex, submodel const &Model)
 	return trees::sway_of(Vertex.position.y, Vertex.flex, Vertex.phase, Model.height, Model.stiffness);
 }
 
+// the vertices of a part taken into a submodel: each once, numbered in the order they were taken
+struct taken_vertices
+{
+	std::vector<vertex> vertices;
+	std::unordered_map<std::uint32_t, std::uint32_t> renumbered;
+
+	// the number the vertex Index of the Source has in the submodel, taken into it when it wasn't yet
+	std::uint32_t take(std::vector<vertex> const &Source, std::uint32_t const Index)
+	{
+		auto const [found, added]{renumbered.try_emplace(Index, static_cast<std::uint32_t>(vertices.size()))};
+		if (added)
+			vertices.push_back(Source[Index]);
+		return found->second;
+	}
+};
+
 // the triangles of a part the filter keeps, as a submodel; nothing is written when none is kept
 void write_part(std::ostream &Out, submodel const &Model, mesh_part const &Part, std::function<bool(vertex const &)> const &Keep)
 {
 	std::vector<std::uint32_t> indices;
-	std::vector<vertex> vertices;
-	std::unordered_map<std::uint32_t, std::uint32_t> renumbered;
-	auto const take{[&renumbered, &vertices, &Part](std::uint32_t const Index)
-	                {
-		                auto const [found, added]{renumbered.try_emplace(Index, static_cast<std::uint32_t>(vertices.size()))};
-		                if (added)
-			                vertices.push_back(Part.vertices[Index]);
-		                return found->second;
-	                }};
+	taken_vertices taken;
 	for (std::size_t index = 0; index + 2 < Part.indices.size(); index += 3)
 	{
 		if (false == Keep(Part.vertices[Part.indices[index]]))
 			continue;
-		auto const a{take(Part.indices[index])};
-		auto const b{take(Part.indices[index + 1])};
-		auto const c{take(Part.indices[index + 2])};
+		auto const a{taken.take(Part.vertices, Part.indices[index])};
+		auto const b{taken.take(Part.vertices, Part.indices[index + 1])};
+		auto const c{taken.take(Part.vertices, Part.indices[index + 2])};
 		indices.insert(indices.end(), {a, b, c});
 	}
+	auto &vertices{taken.vertices};
 	if (indices.empty())
 		return;
 	// the back of a leaf: the same triangles the other way round, facing the other way
@@ -243,6 +252,37 @@ season_look look_of(species const &Species, season const Season)
 	return look;
 }
 
+namespace
+{
+
+// what the submodels of a level of detail share: the level in their names, the distances they're drawn between, the sway of the
+// tree, and whether they get the textures of the species
+struct level_submodels
+{
+	int level{0};
+	float closest{0.f};
+	float farthest{0.f};
+	float height{0.f};
+	float stiffness{1.f};
+	bool textured{false};
+
+	submodel named(std::string_view const Name, glm::ivec3 const &Colour) const
+	{
+		return submodel{std::format("lod{}_{}", level, Name), Colour, closest, farthest, "none", height, stiffness};
+	}
+
+	// a part with its texture, where the model is textured
+	submodel mapped(species const &Species, std::string_view const Name, glm::ivec3 const &Colour, std::string_view const Texture) const
+	{
+		auto made{named(Name, Colour)};
+		if (textured)
+			made.map = texture_name(Species, Texture);
+		return made;
+	}
+};
+
+} // namespace
+
 void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species const &Species, export_settings const &Settings)
 {
 	Out << std::format("// {} ({}), made by the tree generator of MaSzyna\n\n", Species.name, Species.id);
@@ -258,21 +298,12 @@ void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species 
 		auto const index{static_cast<std::size_t>(std::max(0, level.level))};
 		auto const closest{index == 0 || index > Settings.distances.size() ? 0.f : Settings.distances[index - 1]};
 		auto const farthest{index < Settings.distances.size() ? Settings.distances[index] : 3000.f};
-		auto const named{[&level, closest, farthest, height, &Species](std::string_view const Name, glm::ivec3 const &Colour)
-		                 { return submodel{std::format("lod{}_{}", level.level, Name), Colour, closest, farthest, "none", height, Species.stiffness}; }};
-		// a part with its texture, where the model is textured
-		auto const mapped{[&Species, &Settings, &named](std::string_view const Name, glm::ivec3 const &Colour, std::string_view const Texture)
-		                  {
-			                  auto made{named(Name, Colour)};
-			                  if (Settings.textured)
-				                  made.map = texture_name(Species, Texture);
-			                  return made;
-		                  }};
+		level_submodels const submodels{level.level, closest, farthest, height, Species.stiffness, Settings.textured};
 		if (auto const *bark{level.find(part::bark)})
 		{
 			// the trunk in the colour of the bark, the branches in that of the twigs: the white birch has dark twigs
-			write_part(Out, mapped("bark", Species.bark, "bark"), *bark, [](vertex const &Vertex) { return Vertex.flex <= 0.f; });
-			write_part(Out, mapped("branches", twig_colour(Species), "twig"), *bark, [](vertex const &Vertex) { return Vertex.flex > 0.f; });
+			write_part(Out, submodels.mapped(Species, "bark", Species.bark, "bark"), *bark, [](vertex const &Vertex) { return Vertex.flex <= 0.f; });
+			write_part(Out, submodels.mapped(Species, "branches", twig_colour(Species), "twig"), *bark, [](vertex const &Vertex) { return Vertex.flex > 0.f; });
 		}
 		if (auto const *leaves{level.find(part::leaves)}; leaves != nullptr && look.leaves > 0.f)
 		{
@@ -281,16 +312,16 @@ void write_t3d(std::ostream &Out, std::vector<tree_mesh> const &Levels, species 
 				auto const leaves_on{look.leaves};
 				for (int shade = 0; shade < leaf_shades; ++shade)
 				{
-					write_part(Out, mapped(std::format("leaves{}", shade), darker(mix(look.first, look.last, 0.5f), shade), std::format("leaves{}", shade)), *leaves,
+					write_part(Out, submodels.mapped(Species, std::format("leaves{}", shade), darker(mix(look.first, look.last, 0.5f), shade), std::format("leaves{}", shade)), *leaves,
 					           [shade, leaves_on](vertex const &Vertex) { return Vertex.rank < leaves_on && shade_of(Vertex.shade) == shade; });
 				}
 		}
 		if (auto const *twigs{level.find(part::twigs)})
-			write_part(Out, mapped("twigs", twig_colour(Species), "twig"), *twigs, [](vertex const &) { return true; });
+			write_part(Out, submodels.mapped(Species, "twigs", twig_colour(Species), "twig"), *twigs, [](vertex const &) { return true; });
 		if (auto const *flowers{level.find(part::flowers)}; flowers != nullptr && look.flowers)
-			write_part(Out, named("flowers", Species.flower), *flowers, [](vertex const &) { return true; });
+			write_part(Out, submodels.named("flowers", Species.flower), *flowers, [](vertex const &) { return true; });
 		if (auto const *fruits{level.find(part::fruits)}; fruits != nullptr && look.fruits)
-			write_part(Out, named("fruits", Species.fruit), *fruits, [](vertex const &) { return true; });
+			write_part(Out, submodels.named("fruits", Species.fruit), *fruits, [](vertex const &) { return true; });
 	}
 }
 
