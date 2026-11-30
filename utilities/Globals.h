@@ -673,11 +673,11 @@ struct global_settings {
     float insects_density { 1.f }; // how many of them, 1: as many as usual, 0-3
     float insects_range { 100.f }; // distance from the camera they are drawn to, metres
     // deer at the tracks (world/deer.cpp): put on the path ahead of the train of the player, grazing, they run away from the horn
-    // or the train coming close. off unless turned on
-    bool deer { false };
-    float deer_interval { 2000.0f }; // metres the train covers between the deer, 0 none
+    // or the train coming close
+    bool deer { true };
+    float deer_interval { 5000.0f }; // metres the train covers between the deer, 0 none
     float deer_distance { 2000.0f }; // metres ahead of the train a deer is put at
-    float deer_chance { 1.0f }; // of a deer at each interval, 0-1
+    float deer_chance { 0.3f }; // of a deer at each interval, 0-1
     float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
     float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
     float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres
