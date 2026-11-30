@@ -48,7 +48,7 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #endif
 #endif
 
-void export_e3d_standalone(std::string in, std::string out, int flags, bool dynamic);
+int export_e3d_standalone(std::string in, std::string out, int flags, bool dynamic);
 int export_btf_standalone(std::string in, std::string out);
 int generate_nodebank_previews(int Argc, char *Argv[]);
 
@@ -144,7 +144,7 @@ int main(int argc, char *argv[])
 		std::string out(argv[3]);
 		int flags = std::stoi(std::string(argv[4]));
 		int dynamic = std::stoi(std::string(argv[5]));
-		export_e3d_standalone(in, out, flags, dynamic);
+		exitcode = export_e3d_standalone(in, out, flags, dynamic);
 	}
 	// standalone generation of preview images of the node bank models: -generate-nodebank-previews [options]
 	else if (argc >= 2 && std::string(argv[1]) == "-generate-nodebank-previews")
