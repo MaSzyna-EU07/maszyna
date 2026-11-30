@@ -73,7 +73,7 @@ bool write_file(std::filesystem::path const &Path, std::span<std::byte const> Da
 bool is_model(std::filesystem::directory_entry const &Entry) {
 	auto extension{Entry.path().extension().string()};
 	std::ranges::transform(extension, extension.begin(), [](unsigned char const Letter) { return static_cast<char>(std::tolower(Letter)); });
-	return Entry.is_regular_file() && extension == ".r3a";
+	return Entry.is_regular_file() && extension == ".ng3d";
 }
 
 // the models of the folder read whole, with the store there is; false when one can't be read

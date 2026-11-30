@@ -28,7 +28,7 @@ struct pack_result {
 };
 
 // the geometry of the primitives of at least MinBytes which occur more than once in the models of the folder moved to its store
-// (geometry.r3p), made anew from all of them; the models are written again referring to it. every model is read back and
+// (geometry.ng3p), made anew from all of them; the models are written again referring to it. every model is read back and
 // compared with what it was before it's replaced. what was done goes to Log
 pack_result pack_folder(std::filesystem::path const &Folder, std::size_t MinBytes, std::ostream &Log);
 // the models of the folder written again with their whole geometry; the store is left for the user to delete

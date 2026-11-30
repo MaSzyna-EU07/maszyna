@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 // the geometry shared by the models of a family (the variants of a vehicle): blocks of the geometry of primitives kept once in the
-// store of the folder (geometry.r3p) and referred to by the models (GREF) instead of being repeated in each of them
+// store of the folder (geometry.ng3p) and referred to by the models (GREF) instead of being repeated in each of them
 
 #include "model/eu07m/eu07m_model.h"
 
@@ -26,7 +26,7 @@ namespace eu07m {
 using block_id = std::array<std::uint64_t, 2>;
 
 // the name of the store in the folder of the models
-constexpr char const *store_file_name{"geometry.r3p"};
+constexpr char const *store_file_name{"geometry.ng3p"};
 
 // the streams a block carries, in this order after its header
 namespace block_streams {
