@@ -281,6 +281,7 @@ struct global_settings {
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
     int audio_max_sources = 30;
+    bool ClatterInside{ true }; // inside a vehicle the clatter of its own wheels fades less with the distance; off, as heard from outside as before
     bool SwitchClatter{ true }; // the wheels clatter on the joints at the ends of a switch and on its frog; off, every 10 m along it as before
     std::string AudioRenderer;
     bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads

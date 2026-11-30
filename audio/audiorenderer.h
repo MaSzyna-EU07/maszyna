@@ -46,6 +46,9 @@ enum class sound_category : unsigned int {
     ambient,
 };
 
+// how fast the sounds fade with the distance from their source, as OpenAL's AL_ROLLOFF_FACTOR
+constexpr float EU07_SOUND_ROLLOFF { 1.75f };
+
 struct sound_properties {
     glm::dvec3 location;
     float pitch { 1.f };
@@ -55,6 +58,10 @@ struct sound_properties {
     // the soundproofing of what stands between the sound and the listener, without the volume trim of the sounds placed
     // on top of the listener: what the low-pass filter muffles the sound by (sound.efx.lowpass)
     float soundproofing_hf { 1.f };
+    // how fast the sound fades with the distance; lower for a sound heard inside the vehicle carrying it, through its body
+    float rolloff { EU07_SOUND_ROLLOFF };
+    // the volume trim going with the rolloff, so that the sound keeps its volume close by
+    float rollofftrim { 1.f };
     std::uintptr_t soundproofing_stamp { ~std::uintptr_t{0} };
 };
 

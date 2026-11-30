@@ -1013,6 +1013,20 @@ sound_source::update_soundproofing() {
     }
     // the walls muffle the sound, the trim below only lowers its volume
     m_properties.soundproofing_hf = m_properties.soundproofing;
+    // inside the vehicle carrying it the sound comes through its body and off the walls, and fades less with the distance
+    auto const inside { m_rolloffinside >= 0.f && m_owner != nullptr && m_owner == listenervehicle && false == FreeFlyModeFlag };
+    m_properties.rolloff = ( inside ? m_rolloffinside : EU07_SOUND_ROLLOFF );
+    m_properties.rollofftrim = 1.f;
+    if( inside ) {
+        // as loud as before 3 m away, about the nearest of the sounds to the listener, and louder only farther off
+        auto constexpr nearby { 3.f };
+        auto const reference { std::max( m_range, 0.f ) * ( 1.f / 16.f ) * m_properties.soundproofing };
+        if( nearby > reference ) {
+            m_properties.rollofftrim =
+                ( reference + m_rolloffinside * ( nearby - reference ) )
+              / ( reference + EU07_SOUND_ROLLOFF * ( nearby - reference ) );
+        }
+    }
     // for ambient sounds reduce their volume to account for their placement right on top of the listener
     if( m_range < -1 ) {
         m_properties.soundproofing *= 0.4f;
