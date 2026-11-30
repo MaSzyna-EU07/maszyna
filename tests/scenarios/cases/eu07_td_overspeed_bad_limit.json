@@ -1,0 +1,35 @@
+{
+  "description": "physics.derailment new with physics.derailment.trustlimits (the default yes): an EU07 without a driver runs at 140 km/h into a curve of R 300 m without cant with a speed limit of 140 km/h, a track laid on its own in the fields of td.scn (autotest_curve) and a straight one on from it. The limit is a defect of the data (EU07 overturns in that curve at about 108 km/h), and 140 km/h is under its trusted speed of 159 km/h (the limit * 1.1 + 5 km/h): the criteria would overturn it, but it stays on the rails and runs on, and the log names the track once as a defect of the scenery.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_overspeed_bad_limit.scn",
+  "vars": {
+    "velocity": "140"
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "expect": "timeout",
+  "duration": 20,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "derailment monitor: data: autotest_\\S+_off held on the rails on track autotest_curve under its trusted speed of 159 km/h \\(speed limit 140 km/h"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailment: autotest_\\S+_off leaves the track"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving: autotest_\\S+_off"
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}_off"
+    }
+  ]
+}

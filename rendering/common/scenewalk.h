@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "physics/vehicletypes.h"
 #include "rendering/geometrybank.h"
 #include "rendering/openglcamera.h"
 #include "scene/scene.h"
@@ -163,6 +164,8 @@ class scene_walk
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
 	void Render(TSubModel *Submodel);
+	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
+	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);
 	void Render(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last);
 	// renders the per-track sleeper instances (TTrack::m_sleeper_local_transforms) via GPU instancing.
@@ -178,7 +181,7 @@ class scene_walk
 	bool Render_cab(TDynamicObject const *Dynamic, float const Lightlevel, bool const Alpha = false);
 	bool Render_interior(bool const Alpha = false);
 	bool Render_lowpoly(TDynamicObject *Dynamic, float const Squaredistance, bool const Setup, bool const Alpha = false);
-	bool Render_coupler_adapter(TDynamicObject *Dynamic, float const Squaredistance, int const End, bool const Alpha = false);
+	bool Render_coupler_adapter(TDynamicObject *Dynamic, float const Squaredistance, VehicleEnd const End, bool const Alpha = false);
 	void Render(TMemCell *Memcell);
 	void Render_Alpha(scene::basic_region *Region);
 	void Render_Alpha(cell_sequence::reverse_iterator First, cell_sequence::reverse_iterator Last);
@@ -194,23 +197,6 @@ class scene_walk
 	// TDynamicObject::renderme as the walk sets and reads it: the walk keeps its own while the passes are walked by several threads at
 	// once (walk_sync), which the main thread puts in the vehicles once they're done (Keep) or drops
 	void set_renderme(TDynamicObject *Dynamic, bool const Value);
-	// how much of the glare of a light is drawn, 0..1, stepped towards whether its point was seen (walk_glare_seen()), for the
-	// submodel and the instance of the model drawn: it follows slowly rather than switching the glare on and off frame by frame
-	float glare_shown(TSubModel const *Submodel);
-	struct glare_key
-	{
-		TSubModel const *submodel{nullptr};
-		std::size_t instance{0};
-		bool operator==(glare_key const &) const = default;
-	};
-	struct glare_key_hash
-	{
-		std::size_t operator()(glare_key const &Key) const noexcept
-		{
-			return std::hash<TSubModel const *>{}(Key.submodel) ^ (std::hash<std::size_t>{}(Key.instance) * 31u);
-		}
-	};
-	std::unordered_map<glare_key, float, glare_key_hash> m_glareshown;
 	bool renderme(TDynamicObject const *Dynamic) const;
 	void Settle_Renderme(bool const Keep);
 	// what the walks put off while the passes are walked by several threads at once, done by the main thread once they're done: the
@@ -285,11 +271,10 @@ class scene_walk
 	// a decal (shapenode_data::decal) drawn pulled towards the camera in the depth buffer, over the surface it lies on; on top of the
 	// bias the pass draws everything with. not in the shadows, which it casts none of
 	virtual void walk_decal(bool const Enabled) {}
-	// the glare of a lamp: drawn without the depth test, added to what is there; faded out where the point of the light wasn't
-	// seen (walk_light_query(), walk_glare_seen())
+	// the glare of a lamp: drawn without the depth test, added to what is there; drawn only where the point of the light was
+	// seen (walk_light_query() of the last frame, when the backend has it)
 	virtual void walk_glare(bool const Enabled) = 0;
-	// whether the point of the light was seen by the last occlusion query the backend has the result of; empty when it has none
-	virtual std::optional<bool> walk_glare_seen(TSubModel const *Submodel) const = 0;
+	virtual void walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry) = 0;
 	virtual void walk_light_query(TSubModel *Submodel, bool const Begin) = 0;
 	// what the backend may draw itself (the gpu culling of the opengl renderer); by default the walk draws everything
 	// the start of the walk of a region
