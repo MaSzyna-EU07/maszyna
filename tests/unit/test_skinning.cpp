@@ -216,7 +216,7 @@ TEST_CASE("skinning: the skinned tube is a valid EU07M file") {
 	CHECK(read.weights.size() == read.positions.size());
 	CHECK(read.primitives[0].skin == 0);
 	// kept in the scratch folder for a look in the game
-	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "skinned_tube.eu07m"};
+	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "skinned_tube.r3a"};
 	std::ofstream output{path, std::ios::binary};
 	output.write(reinterpret_cast<char const *>(file.data()), static_cast<std::streamsize>(file.size()));
 	CHECK(output.good());
@@ -243,7 +243,7 @@ TEST_CASE("skinning: the tube bent by a clip of its own") {
 	}
 	CHECK(eu07m::validate(model, 16).empty());
 	auto const file{eu07m::write(model, {true, 9})};
-	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "clip_tube.eu07m"};
+	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "clip_tube.r3a"};
 	std::ofstream output{path, std::ios::binary};
 	output.write(reinterpret_cast<char const *>(file.data()), static_cast<std::streamsize>(file.size()));
 	CHECK(output.good());
@@ -292,7 +292,7 @@ TEST_CASE("skinning: the tube moved by channels") {
 	model.add_component(eu07m::component::channel, eu07m::target_kind::model, 0, eu07m::payload_writer{}.put(phase).put(toclip).data());
 	CHECK(eu07m::validate(model, 16).empty());
 	auto const file{eu07m::write(model, {true, 9})};
-	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "channel_tube.eu07m"};
+	auto const path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "channel_tube.r3a"};
 	std::ofstream output{path, std::ios::binary};
 	output.write(reinterpret_cast<char const *>(file.data()), static_cast<std::streamsize>(file.size()));
 	CHECK(output.good());

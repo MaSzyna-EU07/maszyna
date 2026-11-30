@@ -320,7 +320,7 @@ bool load_source(std::string const &Input, bool const Dynamic, TModel3d &Source,
 	auto const start{std::chrono::steady_clock::now()};
 	if (extension_of(Input) == ".e3d")
 		Source.LoadFromBinFile(Input, Dynamic);
-	else if (extension_of(Input) == ".eu07m")
+	else if (extension_of(Input) == ".r3a")
 		Source.LoadFromEU07M(Input, Dynamic);
 	else
 		Source.LoadFromTextFile(Input, Dynamic);
@@ -481,7 +481,7 @@ void model_diff::geometry(TSubModel const &Left, TSubModel const &Right) {
 
 int command_diff(int const Argc, char *Argv[]) {
 	if (Argc < 5) {
-		std::cerr << "usage: -eu07m diff <model.e3d|model.t3d> <model.eu07m> [dynamic 0|1]\n";
+		std::cerr << "usage: -eu07m diff <model.e3d|model.t3d> <model.r3a> [dynamic 0|1]\n";
 		return 2;
 	}
 	if (false == start_tools(Argc, Argv))
@@ -506,7 +506,7 @@ int command_diff(int const Argc, char *Argv[]) {
 
 int command_convert(int const Argc, char *Argv[]) {
 	if (Argc < 5) {
-		std::cerr << "usage: -eu07m convert <model.e3d|model.t3d> <model.eu07m> [dynamic 0|1] [convertmodels flags]\n";
+		std::cerr << "usage: -eu07m convert <model.e3d|model.t3d> <model.r3a> [dynamic 0|1] [convertmodels flags]\n";
 		return 2;
 	}
 	std::string const input{Argv[3]};
@@ -548,7 +548,7 @@ int command_convert(int const Argc, char *Argv[]) {
 
 int command_read(int const Argc, char *Argv[], bool const Dump) {
 	if (Argc < 4) {
-		std::cerr << std::format("usage: -eu07m {} <model.eu07m>\n", Dump ? "dump" : "validate");
+		std::cerr << std::format("usage: -eu07m {} <model.r3a>\n", Dump ? "dump" : "validate");
 		return 2;
 	}
 	auto const file{read_whole_file(Argv[3])};

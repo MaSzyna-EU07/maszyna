@@ -377,7 +377,7 @@ struct packed_rotation {
 };
 static_assert(sizeof(packed_rotation) == 8);
 
-// the geometry of a primitive kept in the geometry store of the family of the model (geometry.eu07mpack beside the file) instead of
+// the geometry of a primitive kept in the geometry store of the family of the model (geometry.r3p beside the file) instead of
 // in the file: its vertices in every vertex stream of the file and its indices. the writer leaves its ranges out of the streams of the
 // file, and the reader puts the block of the store back in their place, so the model in memory always has its whole streams
 struct geometry_reference_record {
