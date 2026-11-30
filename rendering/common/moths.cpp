@@ -34,11 +34,11 @@ double place_number(glm::dvec3 const &Position)
 
 // the seed of a swarm at a place (its moths, their flight, moths.vert): of the whole metres of its place (the edges 0.37 away from
 // the round values), hashed
-std::uint32_t swarm_seed(glm::dvec3 const &Position)
+std::uint32_t swarmSeed(glm::dvec3 const &position)
 {
-	auto const x{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(Position.x + 0.37)))};
-	auto const y{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(Position.y + 0.37)))};
-	auto const z{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(Position.z + 0.37)))};
+	auto const x{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(position.x + 0.37)))};
+	auto const y{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(position.y + 0.37)))};
+	auto const z{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(position.z + 0.37)))};
 	std::uint32_t seed{x * 73856093u ^ y * 19349663u ^ z * 83492791u};
 	seed ^= seed >> 16;
 	seed *= 0x7feb352du;
@@ -114,7 +114,7 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 	auto const keepbeyond{static_cast<double>(Global.moths_range) * 0.9};
 	auto const drawrange{std::ceil(static_cast<double>(Global.moths_range))};
 	m_shown = 0;
-	m_drawn.clear();
+	drawnSwarms.clear();
 	for (auto &lamp : m_lamps)
 	{
 		auto &entry{lamp.second};
@@ -127,7 +127,7 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 		m_shown += (entry.shown ? 1 : 0);
 		if (entry.shown && (distance <= drawrange))
 		{
-			m_drawn.push_back(drawn{entry.position, swarm_seed(entry.position)});
+			drawnSwarms.emplace_back(DrawnSwarm{entry.position, swarmSeed(entry.position)});
 		}
 	}
 }
@@ -137,6 +137,6 @@ void gfx::moths::reset()
 	// the swarms go with the scenery
 	m_lamps.clear();
 	m_places.clear();
-	m_drawn.clear();
+	drawnSwarms.clear();
 	m_count = m_shown = 0;
 }

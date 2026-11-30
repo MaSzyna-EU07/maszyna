@@ -30,7 +30,7 @@ class moths
 {
   public:
 	// a swarm drawn now
-	struct drawn
+	struct DrawnSwarm
 	{
 		glm::dvec3 position; // of the light point, in the world
 		std::uint32_t seed;  // of its place: its moths and their flight (moths.vert)
@@ -40,10 +40,10 @@ class moths
 	void update(std::vector<local_lights::light> const &Lights, glm::dvec3 const &Camera, unsigned int const Framestamp);
 	// forgets the swarms: the scenery they were put in is about to be replaced
 	void reset();
-	// the swarms to draw in this frame (update())
-	std::vector<drawn> const &swarms() const
+	// the swarms the renderers draw in this frame (update()); none without the atlas of the butterflies
+	std::vector<DrawnSwarm> const &Swarms() const
 	{
-		return m_drawn;
+		return drawnSwarms;
 	}
 	// swarms decided, and shown in the last frame
 	std::size_t count() const
@@ -66,7 +66,7 @@ class moths
 	// the lamps met: the instance and the submodel of the light point
 	std::map<std::pair<void const *, void const *>, swarm> m_lamps;
 	std::vector<glm::dvec3> m_places; // of the swarms decided, so two light points of one lamp don't both get one
-	std::vector<drawn> m_drawn;
+	std::vector<DrawnSwarm> drawnSwarms;
 	std::size_t m_count{0};
 	std::size_t m_shown{0};
 };

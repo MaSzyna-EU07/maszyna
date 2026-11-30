@@ -1,8 +1,8 @@
 #version 460 core
 #define STAGE_VERTEX 1
-// butterflies and flies (gfx::field_insects): over the grass of the heightmap terrain, drawn with the tiles of the grass seen
+// butterflies and flies (gfx::FieldInsects): over the grass of the heightmap terrain, drawn with the tiles of the grass seen
 // (grass.vert) near the camera, and at the places of the classic terrain painted with grass or water near it
-// (gfx::insect_places), made of the numbers of their vertices and their instances.
+// (gfx::InsectPlaces), made of the numbers of their vertices and their instances.
 //
 // the first instances of a tile or a place are butterflies, in clusters of a few of the same kind: each cluster has its place
 // (in a tile over the grass painted there, the denser it is the likelier), each butterfly flies about a place of its own near
@@ -49,6 +49,13 @@ layout(location = 5) out vec4 f_clip_future_pos;
 layout(location = 18) flat out vec4 f_insect;
 
 const float PI2 = 6.2831853;
+// the clock of the insects starts anew every hour (gfx::InsectPlaces::Time(), as the grass sways by): every speed of a turn is a
+// whole number of turns an hour, so nothing jumps when it does
+const float CLOCK = 3600.0;
+float cyclic(float speed)
+{
+	return round(speed * (CLOCK / PI2)) * (PI2 / CLOCK);
+}
 const int BUTTERFLIES_PER_CLUSTER = 6; // the instances of a cluster of butterflies, 3 .. 6 of them fly (fieldinsects.h)
 const int FLIES_PER_SWARM = 8;
 const float FLY_REACH = 20.0;          // flies are seen to this many metres only (a few centimetres each)
@@ -218,14 +225,20 @@ void butterfly(int index, float reach)
 	float flapfrequency = mix(7.0, 11.0, random(state));
 	float flapphase = random(state) * PI2;
 	float glidephase = random(state) * PI2;
-	vec2 offset = vec2(r1 * cos(w1 * time + p1) + r2 * cos(w2 * time + p2), r1 * sin(w1 * time + p1) + r2 * sin(w2 * 1.3 * time + p2));
-	vec2 velocity = vec2(-r1 * w1 * sin(w1 * time + p1) - r2 * w2 * sin(w2 * time + p2), r1 * w1 * cos(w1 * time + p1) + r2 * w2 * 1.3 * cos(w2 * 1.3 * time + p2));
+	w1 = cyclic(w1);
+	w2 = cyclic(w2);
+	float w3 = cyclic(w2 * 1.3);
+	wh = cyclic(wh);
+	float wglide = cyclic(0.7);
+	float wflap = cyclic(PI2 * flapfrequency);
+	vec2 offset = vec2(r1 * cos(w1 * time + p1) + r2 * cos(w2 * time + p2), r1 * sin(w1 * time + p1) + r2 * sin(w3 * time + p2));
+	vec2 velocity = vec2(-r1 * w1 * sin(w1 * time + p1) - r2 * w2 * sin(w2 * time + p2), r1 * w1 * cos(w1 * time + p1) + r2 * w3 * cos(w3 * time + p2));
 	vec2 place = centre + offset;
 	float height = 0.9 + 1.2 * (0.5 + 0.5 * sin(wh * time + ph));
 	float climb = 0.45 * wh * cos(wh * time + ph);
 	// the wings: beating, now and then a glide with them held up a little; the body bobs with the beats
-	float glide = smoothstep(0.55, 0.85, sin(0.7 * time + glidephase));
-	float beat = 0.5 + 0.5 * sin(PI2 * flapfrequency * time + flapphase);
+	float glide = smoothstep(0.55, 0.85, sin(wglide * time + glidephase));
+	float beat = 0.5 + 0.5 * sin(wflap * time + flapphase);
 	float angle = mix(mix(radians(-20.0), radians(80.0), beat), radians(12.0), glide);
 	vec3 body = vec3(place.x, ground_at(place) + height + 0.02 * (beat - 0.5) * (1.0 - glide), place.y);
 
@@ -284,11 +297,12 @@ void fly(int index, float reach)
 	uint own = hash(state ^ uint(member) * 0x27D4EB2FU);
 	float radius = mix(0.15, 0.5, random(own));
 	vec3 speeds = vec3(mix(2.5, 6.0, random(own)), mix(2.0, 5.0, random(own)), mix(3.0, 7.0, random(own)));
+	speeds = vec3(cyclic(speeds.x), cyclic(speeds.y), cyclic(speeds.z));
 	vec3 phases = vec3(random(own), random(own), random(own)) * PI2;
-	vec2 place = centre + 0.4 * vec2(sin(0.3 * time + drift), cos(0.23 * time + drift));
+	vec2 place = centre + 0.4 * vec2(sin(cyclic(0.3) * time + drift), cos(cyclic(0.23) * time + drift));
 	vec3 around = vec3(sin(speeds.x * time + phases.x), 0.6 * sin(speeds.y * time + phases.y), cos(speeds.z * time + phases.z)) * radius;
 	// a dart now and then
-	around += 0.08 * vec3(sin(17.0 * time + phases.y), sin(13.0 * time + phases.z), sin(19.0 * time + phases.x));
+	around += 0.08 * vec3(sin(cyclic(17.0) * time + phases.y), sin(cyclic(13.0) * time + phases.z), sin(cyclic(19.0) * time + phases.x));
 	vec3 body = vec3(place.x, ground_at(place) + swarmheight, place.y) + around;
 	// a little quad turned to the camera, the fly drawn in it by insects.frag
 	vec3 tocamera = normalize(grass_camera.xyz - body);

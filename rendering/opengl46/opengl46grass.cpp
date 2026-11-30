@@ -10,6 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/opengl46/opengl46grass.h"
 
+#include <array>
+#include <format>
+
 #include "rendering/openglcamera.h"
 #include "model/Texture.h"
 #include "utilities/Globals.h"
@@ -73,47 +76,47 @@ bool opengl46_grass::init()
 	return true;
 }
 
-bool opengl46_grass::init_insects()
+bool opengl46_grass::initInsects()
 {
-	if (m_insectstate != 0)
-		return m_insectstate > 0;
-	m_insectstate = -1;
+	if (insectState != 0)
+		return insectState > 0;
+	insectState = -1;
 	try
 	{
 		gl::shader const vertex("insects.vert");
 		gl::shader const fragment("insects.frag");
-		m_insectprogram = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
+		insectProgram = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
 	}
 	catch (gl::shader_exception const &e)
 	{
-		ErrorLog("heightmap terrain: can't use the shader of the insects over the grass: " + std::string(e.what()));
+		ErrorLog(std::format("heightmap terrain: can't use the shader of the insects over the grass: {}", e.what()));
 		return false;
 	}
 	if (m_vao == nullptr)
 		m_vao = std::make_unique<gl::vao>();
-	m_insectstate = 1;
+	insectState = 1;
 	return true;
 }
 
-bool opengl46_grass::init_moths()
+bool opengl46_grass::initMoths()
 {
-	if (m_mothstate != 0)
-		return m_mothstate > 0;
-	m_mothstate = -1;
+	if (mothState != 0)
+		return mothState > 0;
+	mothState = -1;
 	try
 	{
 		gl::shader const vertex("moths.vert");
 		gl::shader const fragment("insects.frag");
-		m_mothprogram = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
+		mothProgram = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
 	}
 	catch (gl::shader_exception const &e)
 	{
-		ErrorLog("can't use the shader of the moths: " + std::string(e.what()));
+		ErrorLog(std::format("can't use the shader of the moths: {}", e.what()));
 		return false;
 	}
 	if (m_vao == nullptr)
 		m_vao = std::make_unique<gl::vao>();
-	m_mothstate = 1;
+	mothState = 1;
 	return true;
 }
 
@@ -205,44 +208,49 @@ std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const 
 	return triangles();
 }
 
-std::size_t opengl46_grass::render_insects(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, gfx::field_insects const &Insects, bool const Atlas)
+std::size_t opengl46_grass::RenderInsects(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, gfx::FieldInsects const &Insects, bool const Atlas)
 {
-	if ((false == Insects.any()) || chunk_draws().empty() || (false == init_insects()) || (m_vao == nullptr))
+	if ((false == Insects.Any()) || chunk_draws().empty() || (false == initInsects()) || (m_vao == nullptr))
 		return 0;
 	// the locations insects.vert gives its uniforms, those of grass.vert and the counts of the insects
-	GLint constexpr tile{0}, part{1}, chunkplace{2}, camera{3}, wind{5}, insects{24};
-	m_insectprogram->bind();
+	GLint constexpr tileLocation{0};
+	GLint constexpr part{1};
+	GLint constexpr chunkplace{2};
+	GLint constexpr camera{3};
+	GLint constexpr wind{5};
+	GLint constexpr insects{24};
+	insectProgram->bind();
 	m_vao->bind();
 	::glDisable(GL_CULL_FACE);
 	::glUniform4fv(wind, 1, glm::value_ptr(frame().wind));
 	std::size_t triangles{0};
-	auto const &tiles{tile_draws()};
-	for (auto const &chunk : chunk_draws())
+	auto const &tileDraws{tile_draws()};
+	for (auto const &chunkDraw : chunk_draws())
 	{
-		auto const lookup{m_textures.find(chunk.id)};
+		auto const lookup{m_textures.find(chunkDraw.id)};
 		if (lookup == m_textures.end())
 			continue;
 		bool bound{false};
-		for (auto i = chunk.first; i < chunk.first + chunk.count; ++i)
+		for (auto i = chunkDraw.first; i < chunkDraw.first + chunkDraw.count; ++i)
 		{
-			auto const &draw{tiles[i]};
+			auto const &draw{tileDraws[i]};
 			if (draw.distance > Insects.reach)
 				continue;
-			auto const butterflies{Atlas ? Insects.butterflies_of(draw.tile.z, draw.part.z, draw.part.w) : 0};
-			auto const flies{Insects.flies_of(draw.tile.z, draw.part.z, draw.part.w)};
+			auto const butterflies{Atlas ? Insects.ButterfliesOf(draw.tile.z, draw.part.z, draw.part.w) : 0};
+			auto const flies{Insects.FliesOf(draw.tile.z, draw.part.z, draw.part.w)};
 			if (butterflies + flies == 0)
 				continue;
 			if (false == bound)
 			{
 				// the chunk is drawn relative to its corner, the heights as they are
-				Modelview(glm::translate(View, glm::vec3{chunk.offset}));
-				::glUniform4fv(chunkplace, 1, glm::value_ptr(chunk.chunk));
-				::glUniform4fv(camera, 1, glm::value_ptr(chunk.camera));
-				GLuint const units[]{lookup->second.heights, lookup->second.density, lookup->second.holes};
-				::glBindTextures(0, 3, units);
+				Modelview(glm::translate(View, glm::vec3{chunkDraw.offset}));
+				::glUniform4fv(chunkplace, 1, glm::value_ptr(chunkDraw.chunk));
+				::glUniform4fv(camera, 1, glm::value_ptr(chunkDraw.camera));
+				std::array<GLuint, 3> const units{lookup->second.heights, lookup->second.density, lookup->second.holes};
+				::glBindTextures(0, static_cast<GLsizei>(units.size()), units.data());
 				bound = true;
 			}
-			::glUniform4fv(tile, 1, glm::value_ptr(draw.tile));
+			::glUniform4fv(tileLocation, 1, glm::value_ptr(draw.tile));
 			::glUniform4fv(part, 1, glm::value_ptr(draw.part));
 			::glUniform4f(insects, static_cast<float>(butterflies), static_cast<float>(flies), Insects.reach, 0.f); // a tile
 			// two quads, the wings of a butterfly (a fly takes the first one)
@@ -256,22 +264,26 @@ std::size_t opengl46_grass::render_insects(glm::mat4 const &View, std::function<
 	return triangles;
 }
 
-std::size_t opengl46_grass::render_insect_places(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::insect_place> const &Places, gfx::field_insects const &Insects)
+std::size_t opengl46_grass::RenderInsectPlaces(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::InsectPlace> const &Places, gfx::FieldInsects const &Insects)
 {
-	if (Places.empty() || (false == init_insects()))
+	if (Places.empty() || (false == initInsects()))
 		return 0;
-	GLint constexpr tile{0}, part{1}, camera{3}, wind{5}, insects{24};
-	m_insectprogram->bind();
+	GLint constexpr tileLocation{0};
+	GLint constexpr part{1};
+	GLint constexpr camera{3};
+	GLint constexpr wind{5};
+	GLint constexpr insects{24};
+	insectProgram->bind();
 	m_vao->bind();
 	::glDisable(GL_CULL_FACE);
 	// the places are relative to the camera, at the origin of the view
 	Modelview(View);
-	::glUniform4f(wind, 0.f, 0.f, 0.f, gfx::insect_places::time());
+	::glUniform4f(wind, 0.f, 0.f, 0.f, gfx::InsectPlaces::Time());
 	::glUniform4f(camera, 0.f, 0.f, 0.f, 0.f);
 	std::size_t triangles{0};
 	for (auto const &place : Places)
 	{
-		::glUniform4fv(tile, 1, glm::value_ptr(place.point));
+		::glUniform4fv(tileLocation, 1, glm::value_ptr(place.point));
 		::glUniform4fv(part, 1, glm::value_ptr(place.ground));
 		::glUniform4f(insects, static_cast<float>(place.butterflies), static_cast<float>(place.flies), Insects.reach, 1.f); // a place
 		::glDrawArraysInstanced(GL_TRIANGLES, 0, 12, place.butterflies + place.flies);
@@ -282,13 +294,13 @@ std::size_t opengl46_grass::render_insect_places(glm::mat4 const &View, std::fun
 	return triangles;
 }
 
-std::size_t opengl46_grass::render_moths(glm::mat4 const &View, glm::dvec3 const &Camera, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::moths::drawn> const &Swarms)
+std::size_t opengl46_grass::RenderMoths(glm::mat4 const &View, glm::dvec3 const &Camera, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::moths::DrawnSwarm> const &Swarms)
 {
-	if (Swarms.empty() || (false == init_moths()))
+	if (Swarms.empty() || (false == initMoths()))
 		return 0;
 	GLint constexpr seed{0};
 	GLsizei constexpr vertices{120}; // ten moths, two quads each (moths.vert)
-	m_mothprogram->bind();
+	mothProgram->bind();
 	m_vao->bind();
 	// the wings are single quads seen from both sides
 	::glDisable(GL_CULL_FACE);
