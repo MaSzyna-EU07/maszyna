@@ -1,8 +1,7 @@
 #version 460 core
 #define STAGE_FRAGMENT 1
 // butterflies and flies over the grass (insects.vert): the wings from the atlas fx/butterflies (rgb, a magenta background keyed
-// out), the flies drawn here; and the moths at the lamps (moths.vert), the texture of their material at the same unit. lit like
-// the rest of the scene
+// out), the flies drawn here; and the moths at the lamps (moths.vert), from the same atlas. lit like the rest of the scene
 
 layout(location = 0) in vec3 f_normal;
 layout(location = 2) in vec2 f_coord;
@@ -29,16 +28,12 @@ void main()
 {
 	vec3 albedo;
 	float specular = 0.15;
-	if (f_insect.x > 1.5)
+	if ((f_insect.x < 0.5) || (f_insect.x > 1.5))
 	{
-		// a moth (moths.vert): the diffuse texture of animals/cmy, as its material has it, no gloss (Specular: 0 0 0)
-		albedo = texture(butterflies, f_coord).rgb;
-		specular = 0.0;
-	}
-	else if (f_insect.x < 0.5)
-	{
-		// a wing of a butterfly: its picture, the magenta around it left out; along the edges the picture is a blend with the
-		// magenta (the filtering), taken out of the colour
+		// a wing of a butterfly or a moth (moths.vert, no gloss): its picture, the magenta around it left out; along the edges the
+		// picture is a blend with the magenta (the filtering), taken out of the colour
+		if (f_insect.x > 1.5)
+			specular = 0.0;
 		vec3 c = texture(butterflies, f_coord, -0.5).rgb;
 		float key = clamp(min(c.r, c.b) - c.g, 0.0, 1.0);
 		if (key > 0.5)

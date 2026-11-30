@@ -287,11 +287,11 @@ std::size_t opengl46_grass::render_moths(glm::mat4 const &View, glm::dvec3 const
 	if (Swarms.empty() || (false == init_moths()))
 		return 0;
 	GLint constexpr seed{0};
-	GLsizei constexpr vertices{480}; // the mesh of animals/cmy (moths.vert)
+	GLsizei constexpr vertices{120}; // ten moths, two quads each (moths.vert)
 	m_mothprogram->bind();
 	m_vao->bind();
-	// the wings are two-sided by their faces, as the model has them
-	::glEnable(GL_CULL_FACE);
+	// the wings are single quads seen from both sides
+	::glDisable(GL_CULL_FACE);
 	std::size_t triangles{0};
 	for (auto const &swarm : Swarms)
 	{
@@ -300,6 +300,7 @@ std::size_t opengl46_grass::render_moths(glm::mat4 const &View, glm::dvec3 const
 		::glDrawArrays(GL_TRIANGLES, 0, vertices);
 		triangles += vertices / 3;
 	}
+	::glEnable(GL_CULL_FACE);
 	gl::vao::unbind();
 	return triangles;
 }

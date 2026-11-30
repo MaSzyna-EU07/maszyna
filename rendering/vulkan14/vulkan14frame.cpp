@@ -3316,9 +3316,8 @@ void vulkan14_renderer::render_insect_places(glm::mat4 const &Future)
 	apply_draw_state();
 }
 
-// the swarms of moths at the lit lamps (gfx::moths, opengl46_renderer::Render_moths()): a draw of the mesh of animals/cmy (480
-// vertices made of their numbers, moths.vert) for each swarm, the textures of the material pushed: the animation at units 1 .. 3,
-// the picture at unit 4 (insects.frag)
+// the swarms of moths at the lit lamps (gfx::moths, opengl46_renderer::Render_moths()): a draw of ten moths (120 vertices made of
+// their numbers, moths.vert) for each swarm, the atlas of the butterflies (its tiles of the moths) pushed at unit 4 (insects.frag)
 void vulkan14_renderer::render_moths(glm::mat4 const &Future)
 {
 	auto &ctx{*m_context};
@@ -3352,43 +3351,33 @@ void vulkan14_renderer::render_moths(glm::mat4 const &Future)
 	{
 		return;
 	}
-	if (false == m_mothstried)
+	// the atlas made, or no swarm yet
+	if (false == m_butterfliestried)
 	{
-		m_mothstried = true;
-		m_mothmaterial = Fetch_Material("animals/cmy");
+		m_butterfliestried = true;
+		m_butterflies = Fetch_Texture("fx/butterflies");
 	}
-	IMaterial const *material{(m_mothmaterial != null_handle) ? GfxRenderer->Material(m_mothmaterial) : nullptr};
-	if (material == nullptr)
+	if (m_butterflies == null_handle)
 	{
 		return;
 	}
-	// the textures of the material: all of them made, or no swarm yet
+	auto &source{used_texture(m_butterflies)};
+	if (false == texture_ready(source))
+	{
+		return;
+	}
+	auto const *entry{ctx.images.find(source.get_id())};
+	if (entry == nullptr)
+	{
+		return;
+	}
 	std::array<VkDescriptorImageInfo, gl::MAX_TEXTURES> descriptors;
 	for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
 	{
 		descriptors[unit] = VkDescriptorImageInfo{ctx.sampling.repeat_aniso, scene.white->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	}
-	for (auto slot = 0; slot < 4; ++slot)
-	{
-		auto const handle{material->GetTexture(slot)};
-		if (handle == null_handle)
-		{
-			return;
-		}
-		auto &source{used_texture(handle)};
-		if (false == texture_ready(source))
-		{
-			return;
-		}
-		auto const *entry{ctx.images.find(source.get_id())};
-		if (entry == nullptr)
-		{
-			return;
-		}
-		// the picture (slot 0) at unit 4, the animation at its own units
-		descriptors[(slot == 0) ? 4 : slot] = VkDescriptorImageInfo{entry->sampler, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	}
-	// as a model of the material (Diffuse 255, Specular 0)
+	descriptors[4] = VkDescriptorImageInfo{entry->sampler, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	// as a model of a plain material (Diffuse 255, Specular 0)
 	model_ubs.future = Future;
 	model_ubs.param[0] = glm::vec4(1.f);
 	model_ubs.param[1] = glm::vec4(1.f, 0.f, 0.f, 1.f);
@@ -3400,9 +3389,9 @@ void vulkan14_renderer::render_moths(glm::mat4 const &Future)
 	{
 		return;
 	}
-	// the wings are two-sided by their faces, as the model has them
+	// the wings are single quads seen from both sides
 	auto const cullface{draw.cullface};
-	draw.cullface = true;
+	draw.cullface = false;
 	apply_draw_state();
 	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
 	auto const camera{m_renderpass.pass_camera.position()};
@@ -3425,9 +3414,9 @@ void vulkan14_renderer::render_moths(glm::mat4 const &Future)
 		constants.pad0 = 0;
 		constants.pad1 = 0;
 		push_constants(&constants);
-		draw.commands->draw(480, 1, 0, 0);
+		draw.commands->draw(120, 1, 0, 0);
 		++draw.draws;
-		m_renderpass.draw_stats.triangles += 160;
+		m_renderpass.draw_stats.triangles += 40;
 	}
 	// the textures of the next material go in place of these
 	draw.textures_dirty = true;

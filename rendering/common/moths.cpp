@@ -32,9 +32,9 @@ double place_number(glm::dvec3 const &Position)
 	return static_cast<double>(hash >> 11) / static_cast<double>(1ull << 53);
 }
 
-// the moment and the clip of the animation of a swarm at a place, as mat_vat.vert picks them for a model there (turned by 0): of
-// the whole metres of its place (the edges 0.37 away from the round values), hashed
-std::uint32_t vat_seed(glm::dvec3 const &Position)
+// the seed of a swarm at a place (its moths, their flight, moths.vert): of the whole metres of its place (the edges 0.37 away from
+// the round values), hashed
+std::uint32_t swarm_seed(glm::dvec3 const &Position)
 {
 	auto const x{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(Position.x + 0.37)))};
 	auto const y{static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(Position.y + 0.37)))};
@@ -110,8 +110,7 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 		}
 	}
 	// the swarms of the lamps lit in this frame are shown. a swarm shown before stays so while its lamp is out of the lights of the
-	// frame by its distance, not each time the camera passes the range of the lights; drawn to the range of the swarms (the range
-	// the instances of the model had)
+	// frame by its distance, not each time the camera passes the range of the lights; drawn to the range of the swarms
 	auto const keepbeyond{static_cast<double>(Global.moths_range) * 0.9};
 	auto const drawrange{std::ceil(static_cast<double>(Global.moths_range))};
 	m_shown = 0;
@@ -128,7 +127,7 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 		m_shown += (entry.shown ? 1 : 0);
 		if (entry.shown && (distance <= drawrange))
 		{
-			m_drawn.push_back(drawn{entry.position, vat_seed(entry.position)});
+			m_drawn.push_back(drawn{entry.position, swarm_seed(entry.position)});
 		}
 	}
 }

@@ -40,8 +40,8 @@ class opengl46_grass : public gfx::grass_field
 	// draws the butterflies and the flies at the places of the classic terrain near the camera (gfx::insect_places), the atlas of the
 	// butterflies bound at unit 4 when the places have them. returns: triangles drawn
 	std::size_t render_insect_places(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::insect_place> const &Places, gfx::field_insects const &Insects);
-	// draws the swarms of moths at the lamps (gfx::moths, moths.vert): Camera the place of the camera in the world, the textures of
-	// the material animals/cmy bound at units 1 .. 3 (the animation) and 4 (the picture). returns: triangles drawn
+	// draws the swarms of moths at the lamps (gfx::moths, moths.vert): Camera the place of the camera in the world, the atlas of
+	// the butterflies bound at unit 4 (the pictures of the moths). returns: triangles drawn
 	std::size_t render_moths(glm::mat4 const &View, glm::dvec3 const &Camera, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::moths::drawn> const &Swarms);
 
   protected:

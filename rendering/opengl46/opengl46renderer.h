@@ -563,8 +563,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	texture_handle m_butterflies{null_handle};
 	bool m_butterfliestried{false};
 	gfx::insect_places m_insectplaces; // the places of the insects on the classic terrain (Render_insect_places())
-	material_handle m_mothmaterial{null_handle}; // animals/cmy: the mesh of a swarm of moths animated by its textures (Render_moths())
-	bool m_mothstried{false};
     texture_handle m_headlightstexture{-1};
 
 	// main shadowmap resources

@@ -16,13 +16,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 
-// moths flying about the lit lamps of the scenery. a part of the lamps of the scenery models which shine downwards (Global.moths_share,
-// picked by the places of the lamps, so always the same ones) gets a swarm: the swarm of the model animals/cmy (its mesh and the
-// animation baked into the textures of its material, shader vat) drawn by the renderers at the light point by moths.vert, not a
-// model put in the scenery: the swarms differ in the moment and the clip of the animation by their places, as the instances of the
-// model did. the swarm is shown while its lamp shines (the light points the local lights gathered in the frame), in the warm part
-// of the year (not in the winter, the air not colder than Global.moths_temperature), to Global.moths_range from the camera. the
-// swarms are decided when their lamps first come within the range and go with the scenery
+// moths flying about the lit lamps of the scenery. a part of the lamps of the scenery models which shine downwards
+// (Global.moths_share, picked by the places of the lamps, so always the same ones) gets a swarm: ten moths worked out by the
+// renderers at the light point (moths.vert: their flight about the lamp, the beats of their wings, the pictures of the atlas
+// fx/butterflies), not a model put in the scenery; the swarms differ by their places. the swarm is shown while its lamp shines
+// (the light points the local lights gathered in the frame), in the warm part of the year (not in the winter, the air not colder
+// than Global.moths_temperature), to Global.moths_range from the camera. the swarms are decided when their lamps first come within
+// the range and go with the scenery
 namespace gfx
 {
 
@@ -33,7 +33,7 @@ class moths
 	struct drawn
 	{
 		glm::dvec3 position; // of the light point, in the world
-		std::uint32_t seed;  // the moment and the clip of the animation (mat_vat.vert: of the place of the model)
+		std::uint32_t seed;  // of its place: its moths and their flight (moths.vert)
 	};
 	// after the lights of the frame were gathered: decides the swarms of the lamps which came within the range, shows the swarms of
 	// the lit lamps and hides the others

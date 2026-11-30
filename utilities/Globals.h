@@ -659,9 +659,9 @@ struct global_settings {
     // the sound and the driver
     bool gfx_tunnelflags { false };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
-    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp, moths.vert): a swarm drawn by the renderers from the
-    // vertex animation textures of the material animals/cmy at a part of the lamps shining downwards, picked by their places, in the
-    // warm months, within the range of the camera
+    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp, moths.vert): a swarm of ten worked out by the renderers
+    // (their flight and the beats of their wings, the pictures of the atlas fx/butterflies) at a part of the lamps shining downwards,
+    // picked by their places, in the warm months, within the range of the camera
     bool moths { true };
     float moths_share { 0.4f }; // part of the lamps with a swarm, 0-1
     float moths_range { 80.f }; // distance from the camera the swarms are shown at, metres

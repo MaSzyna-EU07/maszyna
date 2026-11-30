@@ -5582,27 +5582,21 @@ void opengl46_renderer::Render_grass(glm::mat4 const &Future)
 	}
 }
 
-// the swarms of moths at the lit lamps (gfx::moths), drawn of the mesh and the animation of the model animals/cmy
+// the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the moths of the atlas fx/butterflies
 void opengl46_renderer::Render_moths(glm::mat4 const &Future)
 {
 	auto const &swarms{gfx::Moths.swarms()};
 	if (swarms.empty())
 		return;
-	if (false == m_mothstried)
+	if (false == m_butterfliestried)
 	{
-		m_mothstried = true;
-		m_mothmaterial = Fetch_Material("animals/cmy");
+		m_butterfliestried = true;
+		m_butterflies = Fetch_Texture("fx/butterflies");
 	}
-	IMaterial const *material{(m_mothmaterial != null_handle) ? GfxRenderer->Material(m_mothmaterial) : nullptr};
-	if (material == nullptr)
+	if (m_butterflies == null_handle)
 		return;
-	for (auto unit = 0; unit < 4; ++unit)
-	{
-		if (material->GetTexture(unit) == null_handle)
-			return;
-	}
 	glDebug("render moths");
-	// as a model of the material (Diffuse 255, Specular 0)
+	// as a model of a plain material (Diffuse 255, Specular 0)
 	model_ubs.future = Future;
 	model_ubs.param[0] = glm::vec4(1.f);
 	model_ubs.param[1] = glm::vec4(1.f, 0.f, 0.f, 1.f);
@@ -5610,10 +5604,8 @@ void opengl46_renderer::Render_moths(glm::mat4 const &Future)
 	model_ubs.emission = 0.f;
 	model_ubs.alpha_mult = 1.f;
 	model_ubs.opacity = 0.5f;
-	// the animation at units 1 .. 3 (moths.vert), the picture at unit 4 (insects.frag)
-	for (auto unit = 1; unit < 4; ++unit)
-		m_textures.bind(unit, material->GetTexture(unit));
-	m_textures.bind(4, material->GetTexture(0));
+	// the atlas at unit 4 (insects.frag)
+	m_textures.bind(4, m_butterflies);
 	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
 	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.render_moths(view, m_renderpass.pass_camera.position(),
 	                                                                            [this](glm::mat4 const &Modelview) {
