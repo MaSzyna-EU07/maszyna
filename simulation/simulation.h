@@ -43,6 +43,10 @@ public:
 	// places the vehicles, given as their node statements, as a trainset on the path. returns: the vehicles made
 	std::vector<TDynamicObject *>
 	    insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed = false);
+	// places the trainsets of the definition, written as in a scenery file (trainset ... endtrainset), at the start of the next
+	// update of the simulation. a script can ask for it while the vehicles are being updated, or while the scenery loads
+	void
+	    queue_trainsets(std::string Definition);
 	// create eventlauncher from node string
 	TEventLauncher *
 	    create_eventlauncher(const std::string &src, const std::string &name, const glm::dvec3 &position);
@@ -74,8 +78,13 @@ public:
         export_as_text( std::string const &Scenariofile ) const;
 
 private:
+// methods
+    // places the trainsets queued since the last update
+    void
+        place_queued_trainsets();
 // members
     state_serializer m_serializer;
+    std::vector<std::string> m_queuedtrainsets; // definitions of the trainsets to be placed at the next update
     struct {
         std::shared_ptr<TMemCell> weather, time, date;
     } m_scriptinginterface;
