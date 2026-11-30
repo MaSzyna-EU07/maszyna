@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
+#include "environment/waterice.h"
+
 class live_weather
 {
   public:
@@ -30,6 +32,9 @@ class live_weather
 	{
 		std::string metar; // the conditions now, as a weather report
 		std::optional<float> snow_depth; // m
+		// the lowest and the highest temperature of the days before, the oldest first, today the last: what the ice on the water
+		// comes from (water_ice::settle()). empty where the answer has none
+		std::vector<water_ice::day> past_days;
 		glm::dvec2 place{0.0}; // latitude, longitude the report is of
 		std::string error; // empty when the fetch went well
 	};

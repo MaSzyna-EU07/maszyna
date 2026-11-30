@@ -314,6 +314,7 @@ set(SOURCES
 "environment/weather.cpp"
 "environment/snowcover.cpp"
 "environment/railsurface.cpp"
+"environment/waterice.cpp"
 "environment/georeference.cpp"
 "environment/liveweather.cpp"
 "environment/liveweatherreport.cpp"
