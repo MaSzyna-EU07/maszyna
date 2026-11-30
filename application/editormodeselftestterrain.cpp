@@ -148,8 +148,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	}
 	if (command == "nmtsettings")
 	{
-		// as the terrain panel changes them, kept with the editor the next frame (keep_nmt_settings); the terrain while laying at
-		// once, as its chip keeps it
+		// as the terrain panel changes them, kept with the editor the next frame (keep_nmt_settings); the terrain while laying and
+		// the area for the run only, the settings of the tester's own editor left as they are
 		auto &state{m_nmt_state};
 		std::string key;
 		double value{0.0};
@@ -170,11 +170,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			else if (key == "fitted")
 				state.fitted = value != 0.0;
 			else if (key == "grow")
-			{
-				state.grow = value != 0.0;
-				EditorSettings.terrain_while_laying(state.grow);
-				EditorSettings.save();
-			}
+				state.grow = value != 0.0; // for the run only, as area: the setting isn't touched, so the tester's own file stays as it was
 			else if (key == "area")
 				m_area_terrain.run_only = value != 0.0; // for the run only: the setting isn't touched, so no save keeps it
 		}
@@ -508,6 +504,36 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		}
 		auto const degrees{editor_geo::to_degrees(point)};
 		WriteLog(format("SELFTEST nmtplace%s: X %.1f Y %.1f, %.6f N %.6f E", text.c_str(), point.y, point.x, degrees.x, degrees.y));
+		return selftest_result::handled;
+	}
+	if (command == "nmtquestion")
+	{
+		// the question of the terrain of a new scenery: open, as the first L in an empty scenery opens it, or answered without
+		// terrain, as its card does it; restore: the terrain made by itself as it was before the answer. The answer keeps to the
+		// scenery open, so the settings of the tester aren't written
+		std::string answer;
+		words >> answer;
+		auto const &model{EditorSettings.terrain_model()};
+		if (answer == "open")
+			m_nmt_state.prompt = true;
+		else if (answer == "flat")
+		{
+			auto const kept{std::pair{EditorSettings.terrain_while_laying(), model.area}};
+			m_selftest.terrain_kept = std::pair{m_nmt_state.grow, m_nmt_state.declined};
+			nmt_decline_offer();
+			// the settings as they were: the answer is for this scenery alone
+			if (std::pair{EditorSettings.terrain_while_laying(), model.area} != kept)
+			{
+				editor_selftest::fail();
+				WriteLog("SELFTEST FAIL nmtquestion flat: the settings of the terrain changed");
+			}
+		}
+		else if (answer == "restore" && m_selftest.terrain_kept.has_value())
+		{
+			m_nmt_state.grow = m_selftest.terrain_kept->first;
+			m_nmt_state.declined = m_selftest.terrain_kept->second;
+		}
+		WriteLog(format("SELFTEST nmtquestion %s: prompt %d, terrain while laying %d, around the camera %d", answer.c_str(), m_nmt_state.prompt ? 1 : 0, m_nmt_state.grow ? 1 : 0, nmt_area() ? 1 : 0));
 		return selftest_result::handled;
 	}
 	if (command == "nmtgrow")

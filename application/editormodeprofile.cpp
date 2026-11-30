@@ -776,6 +776,8 @@ void editor_mode::profile_open(TTrack *From, TTrack *To)
 	auto &state{m_profile};
 	state.open = true;
 	state.status.clear();
+	// what was wrong with the route opened before isn't of this one
+	state.error.clear();
 	editor_track::route route;
 	if (false == editor_track::find_route(From, To, route, state.error))
 		return;
@@ -784,6 +786,9 @@ void editor_mode::profile_open(TTrack *From, TTrack *To)
 
 void editor_mode::profile_open_run(TTrack &Track)
 {
+	// a line of the model: its whole line
+	if (model_profile_open(Track))
+		return;
 	auto &state{m_profile};
 	state.open = true;
 	state.status.clear();
@@ -872,6 +877,8 @@ void editor_mode::profile_take(editor_track::route Route, TTrack *From, TTrack *
 				state.origin = *km;
 		}
 	}
+	// a line of the model: its grade line as the model has it
+	model_profile_load();
 	profile_fit_view();
 }
 
@@ -1041,7 +1048,7 @@ void editor_mode::profile_recognize()
 	auto const read = [&](profile::recognition const &Options) {
 		state.line = profile::recognize(chainages, elevations, grades, Options);
 		state.line.norms = norms;
-		state.line.speed = editor_track::route_speed(state.route);
+		state.line.speed = editor_track::route_speed(state.route, setup_now().speed);
 		state.selected = -1;
 		profile_check();
 	};
@@ -1070,7 +1077,7 @@ void editor_mode::profile_fit_ground()
 		return;
 	}
 	auto settings{state.line};
-	settings.speed = editor_track::route_speed(state.route);
+	settings.speed = editor_track::route_speed(state.route, setup_now().speed);
 	// the grade line is the rail top: it's fitted so the formation under it, not the rails, follows the ground
 	auto ground{state.terrain};
 	for (std::size_t i = 0; i < ground.size() && i < state.beds.size(); ++i)
@@ -1616,6 +1623,9 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	state.status.clear();
 	state.error.clear();
 	if (state.route.spans.empty() || state.line.points.size() < 2)
+		return;
+	// a line of the model: its grade line set by its command, the model the judge of it: refused with the reasons, or one step
+	if (model_profile_apply())
 		return;
 	auto const edits{m_track_edits};
 	if (state.changed && false == state.fitting ? errors_in_change(state.issues, state.line, state.line_read, state.samples) : has_errors(state.issues))

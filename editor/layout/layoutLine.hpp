@@ -37,10 +37,15 @@ enum class vertex_id : std::uint32_t
 {
 	none = 0
 };
+enum class turnout_id : std::uint32_t
+{
+	none = 0
+};
 
 inline std::uint32_t number(node_id const Id) { return static_cast<std::uint32_t>(Id); }
 inline std::uint32_t number(line_id const Id) { return static_cast<std::uint32_t>(Id); }
 inline std::uint32_t number(vertex_id const Id) { return static_cast<std::uint32_t>(Id); }
+inline std::uint32_t number(turnout_id const Id) { return static_cast<std::uint32_t>(Id); }
 
 enum class transition_shape
 {
@@ -158,6 +163,8 @@ struct solved_line
 	double elevation(double const Chainage) const;
 	double grade(double const Chainage) const;
 	glm::dvec3 point(double const Chainage) const;
+	// the chainage of the point of the line nearest to the point of the plan
+	double nearest(glm::dvec2 const &Point) const;
 };
 
 // the line laid between the end conditions; the vertices and the breaks as given, the ends from the nodes
@@ -193,5 +200,8 @@ curve_norms preferred_curve(norms::profile_id const Profile, norms::line_class c
 
 // mm of the cant as degrees of the roll of the track: on the base of the rail heads, 1500 mm
 double roll_of(double const Cant);
+
+// the chainage of the point of the line nearest the point of the plan, and how far it is from it (Distance); 0 for a line not laid
+double chainage_of(solved_line const &Line, glm::dvec2 const &Point, double *Distance = nullptr);
 
 } // namespace layout

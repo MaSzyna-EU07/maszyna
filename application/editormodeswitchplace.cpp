@@ -317,7 +317,7 @@ bool editor_mode::start_switch_placement()
 		auto *track{selected};
 		// the track that takes no switch blinks
 		auto const refuse = [&](std::string const &Text) {
-			tool.status = refused(Text);
+			tool.status = switch_refused(Text);
 			flash_switch_problem(Text, track->m_paths, {{ground, ""}});
 			return false;
 		};
@@ -421,6 +421,9 @@ void editor_mode::finish_switch_placement()
 	tool.placing = false;
 	if (tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()))
 		return;
+	// let go on a line of the model: a turnout of the model, laid or refused
+	if (model_switch_finish())
+		return;
 	if (tool.templates[tool.armed].double_slip && false == tool.curved)
 	{
 		insert_double_slip(tool.line, tool.point, tool.templates[tool.armed], lone_slip_side());
@@ -461,12 +464,21 @@ void editor_mode::finish_switch_placement()
 	auto const side{direction.x * offset.y - direction.y * offset.x >= 0.0 ? 1 : -1};
 	insert_switch(tool.line, tool.along, forward, side);
 	moved();
+	// why the branch wasn't led into the free end: in the panel with the switch laid; with none laid by the cursor too, as the other
+	// refusals of the tool, not in the status line, where it stayed after the next switch was laid
 	if (false == plan.reason.empty())
-		ui()->set_status(plan.reason, true);
+	{
+		tool.status += (tool.status.empty() ? "" : "\n") + plan.reason;
+		if (m_history.size() == steps)
+			switch_refused(tool.status);
+	}
 }
 
 void editor_mode::insert_switch(editor_track::straight const &Line, double const Along, int const Direction, int const Side)
 {
+	// on a line of the model: a turnout of the model, laid or refused
+	if (model_switch_place(Line.tracks, Line.start + glm::dvec3{Line.direction.x, Line.grade, Line.direction.y} * Along, Line.direction * static_cast<double>(Direction), Side))
+		return;
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<TTrack *> created;
 	std::vector<TTrack *> removed;
@@ -578,7 +590,7 @@ void editor_mode::insert_free_switch()
 	// a click with no drag on the ground gives no direction; from a free end it's the end's
 	if (tool.free_end.track == nullptr && false == tool.free_heading.has_value())
 	{
-		tool.status = refused(STR_C("Drag along the main track of the switch, then sideways to the side of the diverging one"));
+		tool.status = switch_refused(STR_C("Drag along the main track of the switch, then sideways to the side of the diverging one"));
 		return;
 	}
 	auto const paths{bent ? bend.paths : free_switch_paths()};
@@ -587,7 +599,7 @@ void editor_mode::insert_free_switch()
 	// bent so as to break a hard rule: none laid
 	if (bent && false == bend.report.refusals.empty())
 	{
-		tool.status = refused(switch_refusal(bend.report.refusals, true));
+		tool.status = switch_refused(switch_refusal(bend.report.refusals, true));
 		flash_switch_problem(tool.status, {paths.begin(), paths.begin() + 2}, {{tool.point, ""}});
 		return;
 	}
@@ -628,6 +640,8 @@ void editor_mode::switch_placed(std::vector<TTrack *> const &Created)
 		return;
 	auto const slip{std::count_if(Created.begin(), Created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; }) > 1};
 	m_switch.placing = false;
+	// what the cursor told of a switch refused before goes with this one laid; the panel tells of this one
+	ui()->drop_refusal();
 	first_step_done(first_step::turnout);
 	m_track_point = {};
 	m_node = *found;
@@ -771,7 +785,7 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 	std::string reason;
 	if (false == tracks_editable(Line.tracks, reason))
 	{
-		m_switch.status = refused(reason);
+		m_switch.status = switch_refused(reason);
 		std::vector<segment_data> paths;
 		for (std::size_t i = 0; i < Line.tracks.size(); ++i)
 			paths.push_back(Line.tracks[i]->m_paths[Line.paths[i]]);
@@ -866,7 +880,7 @@ bool editor_mode::place_switch_on_straight(editor_track::straight const &Line, e
 	auto const &shape{Shape};
 	if (shape.length > Line.length - 0.02)
 	{
-		m_switch.status = refused(format(STR_C("The straight is %.1f m long, too short for the %.1f m switch"), Line.length, shape.length));
+		m_switch.status = switch_refused(format(STR_C("The straight is %.1f m long, too short for the %.1f m switch"), Line.length, shape.length));
 		if (auto const problem{straight_switch_problem(Line, shape.length, Along, Direction)})
 			flash_switch_problem(*problem);
 		return false;
@@ -878,7 +892,7 @@ bool editor_mode::place_switch_on_straight(editor_track::straight const &Line, e
 	auto const point = [&](double const Distance) { return Line.start + glm::dvec3{Line.direction.x, Line.grade, Line.direction.y} * Distance; };
 	if (auto const refusal{straight_switch_refusal(Line, point(from), point(to), true)}; false == refusal.empty())
 	{
-		m_switch.status = refused(refusal);
+		m_switch.status = switch_refused(refusal);
 		flash_switch_problem(refusal, {straight_path(point(from), point(to))}, {{point(origin), ""}});
 		return false;
 	}
@@ -891,7 +905,7 @@ bool editor_mode::place_switch_on_straight(editor_track::straight const &Line, e
 		// unless the tracks can't be changed, which it told
 		if (std::string reason; tracks_editable(Line.tracks, reason))
 		{
-			m_switch.status = refused(STR_C("The switch would overlap another switch, move it onto plain track"));
+			m_switch.status = switch_refused(STR_C("The switch would overlap another switch, move it onto plain track"));
 			flash_switch_problem(m_switch.status, {straight_path(point(from), point(to))});
 		}
 		return false;
@@ -930,7 +944,7 @@ std::vector<TTrack *> editor_mode::create_switch_set(editor_track::switch_templa
 		auto *link{two == nullptr ? nullptr : Style != nullptr ? editor_track::create_path(*Style, Paths[4]) : editor_track::create_path(m_lay.style, Paths[4])};
 		if (link == nullptr)
 		{
-			m_switch.status = refused(STR_C("The switch couldn't be created from this template"));
+			m_switch.status = switch_refused(STR_C("The switch couldn't be created from this template"));
 			return {};
 		}
 		auto const speed{write_switch_speed(*one, Shape.radius, Shape.ratio, main)};
@@ -943,7 +957,7 @@ std::vector<TTrack *> editor_mode::create_switch_set(editor_track::switch_templa
 	auto *track{switch_of(Shape, Paths, Name)};
 	if (track == nullptr)
 	{
-		m_switch.status = refused(STR_C("The switch couldn't be created from this template"));
+		m_switch.status = switch_refused(STR_C("The switch couldn't be created from this template"));
 		return {};
 	}
 	auto const speed{write_switch_speed(*track, Shape.radius, Shape.ratio, main)};
@@ -2108,26 +2122,22 @@ double editor_mode::branch_speed_of(TTrack const &Switch, double const Radius, d
 		return -1.0;
 	// bent with the main track, one-sided where it turns the way the diverging track does, table 11.8: signed the way the diverging track
 	// turns off it, below 0 the other way
-	auto radius{basic};
-	if (auto const bend{bent_main_radius(main)}; Radius > 0.5 && bend != 0.0)
-		radius = switch_curve::bent_radius((bend > 0.0) == (side > 0.0) ? std::abs(bend) : -std::abs(bend), Radius, Ratio);
-	// the cant of the line under it with its sign: above 0 leaning into the turn of the diverging track, below 0 against it. A roll above
-	// 0 leans the track to where the headings grow
+	auto const bend{Radius > 0.5 ? bent_main_radius(main) : 0.0};
+	auto const main_radius{bend != 0.0 ? ((bend > 0.0) == (side > 0.0) ? std::abs(bend) : -std::abs(bend)) : 0.0};
+	// the cant of the line under it with its sign, above 0 leaning to the side the diverging track leaves to. A roll above 0 leans the
+	// track to where the headings grow
 	auto const roll{0.5 * (static_cast<double>(diverging.rolls[0]) + static_cast<double>(diverging.rolls[1]))};
-	auto const cant{m_route.design.norms.gauge * std::sin(glm::radians(roll)) * (radius >= 0.0 ? side : -side)};
-	auto const deficiency{switch_curve::switch_deficiency(Switch.SwitchExtension != nullptr && Switch.SwitchExtension->m_movablenose).normal};
-	auto const formula{switch_curve::curve_speed(std::abs(radius), cant, deficiency)};
-	// no more than the basic switch has: table 11.2, which the formula gives for a fixed frog, a movable nose kept to it as Id-4 keeps it
-	auto const table{editor_track::diverging_speed(basic)};
-	auto const rounded{std::isinf(formula) ? table : speed_check::suggested(formula)};
-	auto const speed{std::min(table, rounded)};
+	auto const toward{m_route.design.norms.gauge * std::sin(glm::radians(roll)) * side};
+	// formula 9.9 with the deficiency of its frog, no more than table 11.2 gives the basic switch: the rule the domain model keeps too
+	auto const branch{switch_curve::branch_speed(basic, Ratio, main_radius, toward, Switch.SwitchExtension != nullptr && Switch.SwitchExtension->m_movablenose)};
+	auto const speed{branch.speed};
 	if (Why != nullptr)
 	{
 		*Why = format(STR_C("Speed on the diverging track %.0f km/h"), speed);
-		if (std::abs(radius - basic) > 0.5 || std::abs(cant) > 0.5)
-			*Why += format(STR_C(": R %.0f m, cant %+.0f mm into its turn, I up to %.0f mm (formula 9.9, table 9.7)"), std::abs(radius), cant, deficiency);
-		if (rounded > table)
-			*Why += format(STR_C(", no more than %.0f km/h of the basic switch (table 11.2)"), table);
+		if (std::abs(branch.radius - basic) > 0.5 || std::abs(branch.cant) > 0.5)
+			*Why += format(STR_C(": R %.0f m, cant %+.0f mm into its turn, I up to %.0f mm (formula 9.9, table 9.7)"), std::abs(branch.radius), branch.cant, branch.deficiency);
+		if (branch.rounded > branch.table)
+			*Why += format(STR_C(", no more than %.0f km/h of the basic switch (table 11.2)"), branch.table);
 	}
 	return speed;
 }
@@ -2140,7 +2150,7 @@ std::string editor_mode::write_switch_speed(TTrack &Switch, double const Radius,
 		return {};
 	// one value for both tracks of a switch: the own limit of the main track where it's the lower, for both, else the one of the diverging
 	// track for it alone, below 0
-	editor_track::velocity(Switch, Main > 0.0 && Main <= speed ? Main : -std::max(2.0, speed));
+	editor_track::velocity(Switch, switch_curve::written_velocity(Main, speed));
 	return why;
 }
 
@@ -2432,11 +2442,18 @@ std::vector<segment_data> editor_mode::curved_switch_paths(editor_track::switch_
 void editor_mode::insert_curved_switch(int const Direction, int const Side)
 {
 	auto &tool{m_switch};
+	// on a line of the model: a turnout of the model, laid or refused
+	if (tool.frame.size() >= 2)
+	{
+		auto const sample{sample_at(tool.frame, tool.along)};
+		if (model_switch_place(tool.frame_tracks, sample.position, sample.tangent * static_cast<double>(Direction), Side))
+			return;
+	}
 	auto const &shape{tool.templates[tool.armed]};
 	auto const total{tool.frame.back().station};
 	if (shape.length > total - 0.02)
 	{
-		tool.status = refused(format(STR_C("The curve is %.1f m long, too short for the %.1f m switch"), total, shape.length));
+		tool.status = switch_refused(format(STR_C("The curve is %.1f m long, too short for the %.1f m switch"), total, shape.length));
 		return;
 	}
 	auto const station{std::clamp(tool.along, Direction > 0 ? 0.0 : shape.length, Direction > 0 ? total - shape.length : total)};
@@ -2447,7 +2464,7 @@ void editor_mode::insert_curved_switch(int const Direction, int const Side)
 	auto const report{curved_switch_report(paths, tool.frame, station, Direction, &tool.frame_tracks)};
 	if (false == report.refusals.empty())
 	{
-		tool.status = refused(switch_refusal(report.refusals, true));
+		tool.status = switch_refused(switch_refusal(report.refusals, true));
 		flash_switch_problem(tool.status, {paths.begin(), paths.begin() + std::min<std::size_t>(2, paths.size())}, {{sample_at(tool.frame, station).position, ""}});
 		return;
 	}
@@ -2864,7 +2881,7 @@ void editor_mode::insert_curved_slip(int const Direction, int const Side)
 	curved_slip plan;
 	if (false == plan_curved_slip(shape, Direction, Side, plan))
 	{
-		tool.status = refused(plan.problem);
+		tool.status = switch_refused(plan.problem);
 		flash_switch_problem(plan.problem, {}, {{sample_at(tool.frame, tool.along).position, ""}});
 		return;
 	}
@@ -2872,7 +2889,7 @@ void editor_mode::insert_curved_slip(int const Direction, int const Side)
 	// bent into the curve: none laid, the tracks as they were (11.4 pkt 4b)
 	if (false == report.refusals.empty())
 	{
-		tool.status = refused(switch_refusal(report.refusals, true));
+		tool.status = switch_refused(switch_refusal(report.refusals, true));
 		flash_switch_problem(tool.status, curved_slip_lines(plan, shape.type), {{sample_at(tool.frame, plan.middle).position, ""}});
 		return;
 	}

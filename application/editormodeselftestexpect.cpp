@@ -10,7 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "application/editormodeselftest.h"
+#include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
+#include "editor/editorSettings.hpp"
 #include "editor/editorIncludeInfo.hpp"
 #include "editor/editorSwitchStore.hpp"
 #include "scene/scenelayers.h"
@@ -22,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -363,6 +366,182 @@ void expect_status(std::string const &What, std::istringstream &Words, std::stri
 	expectation(Status.find(wanted) != std::string::npos, What, "\"" + Status + "\"", "a status holding \"" + wanted + "\"");
 }
 
+// expect statuslacks <text>: the status of the switch tool doesn't hold the text, the rest of the line
+void expect_status_lacks(std::string const &What, std::istringstream &Words, std::string const &Status)
+{
+	std::string unwanted;
+	std::getline(Words >> std::ws, unwanted);
+	if (unwanted.empty())
+	{
+		expectation(false, What, "malformed", "the text the status lacks");
+		return;
+	}
+	expectation(Status.find(unwanted) == std::string::npos, What, "\"" + Status + "\"", "a status without \"" + unwanted + "\"");
+}
+
+// expect refusal <holds|lacks> <text>, expect statusline <holds|lacks> <text>: what the cursor tells while it's shown, or the status
+// line of the editor, holds the text, the rest of the line, or doesn't
+void expect_told(std::string const &What, std::istringstream &Words, std::string const &Told)
+{
+	std::string state;
+	std::string text;
+	Words >> state;
+	std::getline(Words >> std::ws, text);
+	if ((state != "holds" && state != "lacks") || text.empty())
+	{
+		expectation(false, What, "malformed", "holds or lacks and the text");
+		return;
+	}
+	auto const holds{Told.find(text) != std::string::npos};
+	expectation(holds == (state == "holds"), What, "\"" + Told + "\"", (state == "holds" ? "a text holding \"" : "a text without \"") + text + "\"");
+}
+
+// expect laycursor <x> <z> <tolerance>: the point the line of the lay tool goes to from its last point clicked, in the plan
+void expect_lay_cursor(std::string const &What, std::istringstream &Words, glm::dvec3 const &Mouse)
+{
+	double x{0.0};
+	double z{0.0};
+	double tolerance{0.0};
+	Words >> x >> z >> tolerance;
+	if (malformed(What, Words))
+		return;
+	auto const distance{glm::length(glm::dvec2{Mouse.x - x, Mouse.z - z})};
+	expectation(distance <= tolerance, What, format("%.3f %.3f", Mouse.x, Mouse.z), format("%.3f %.3f within %.3f", x, z, tolerance));
+}
+
+// expect terrain <grow|area|prompt> <0|1>: the terrain model made under the tracks as they're laid, or around the camera within the
+// download area, the question of the terrain of a new scenery open
+void expect_terrain(std::string const &What, std::istringstream &Words, std::map<std::string, bool> const &States)
+{
+	std::string key;
+	int wanted{0};
+	Words >> key >> wanted;
+	if (malformed(What, Words))
+		return;
+	auto const state{States.find(key)};
+	if (state == States.end())
+	{
+		expectation(false, What, "no state " + key, "grow, area or prompt");
+		return;
+	}
+	expectation(state->second == (wanted != 0), What, state->second ? "1" : "0", std::to_string(wanted));
+}
+
+// the name of the tool of the surroundings in use, as the expectation names it
+std::string tool_name(nodebank_panel::edit_mode const Mode)
+{
+	switch (Mode)
+	{
+	case nodebank_panel::COPY: return "copy";
+	case nodebank_panel::ADD: return "insert";
+	case nodebank_panel::BRUSH: return "brush";
+	case nodebank_panel::FILL: return "fill";
+	case nodebank_panel::TRACK: return "track";
+	default: return "select";
+	}
+}
+
+// expect tool <name>: the tool of the surroundings in use, or track while the field of work of the tracks is
+void expect_tool(std::string const &What, std::istringstream &Words, std::string const &Tool)
+{
+	std::string wanted;
+	Words >> wanted;
+	if (malformed(What, Words))
+		return;
+	expectation(Tool == wanted, What, Tool, wanted);
+}
+
+// expect window <name> <0|1>: a window of the editor open: shortcuts, settings, weather, orthophoto
+void expect_window(std::string const &What, std::istringstream &Words, std::map<std::string, bool> const &Windows)
+{
+	std::string name;
+	int wanted{0};
+	Words >> name >> wanted;
+	if (malformed(What, Words))
+		return;
+	auto const window{Windows.find(name)};
+	if (window == Windows.end())
+	{
+		expectation(false, What, "no window " + name, "shortcuts, settings, weather or orthophoto");
+		return;
+	}
+	expectation(window->second == (wanted != 0), What, window->second ? "1" : "0", std::to_string(wanted));
+}
+
+// expect selected <x> <y> <z> <tolerance>: the node selected stands at the point
+void expect_selected(std::string const &What, std::istringstream &Words, std::optional<glm::dvec3> const &Selected)
+{
+	glm::dvec3 wanted{0.0};
+	double tolerance{0.0};
+	Words >> wanted.x >> wanted.y >> wanted.z >> tolerance;
+	if (malformed(What, Words))
+		return;
+	if (false == Selected.has_value())
+	{
+		expectation(false, What, "nothing selected", format("%.3f %.3f %.3f", wanted.x, wanted.y, wanted.z));
+		return;
+	}
+	expectation(glm::distance(*Selected, wanted) <= tolerance, What, format("%.3f %.3f %.3f", Selected->x, Selected->y, Selected->z), format("%.3f %.3f %.3f within %.3f", wanted.x, wanted.y, wanted.z, tolerance));
+}
+
+// expect laypanel <state> <shown|folded>, expect switchpanel <state>: the state the panel of the tool is in, as the step at its top
+// tells it, and whether the settings of the lay tool are shown or folded to the line of their summary
+void expect_panel(std::string const &What, std::istringstream &Words, std::string const &Got)
+{
+	std::string wanted;
+	for (std::string word; Words >> word;)
+		wanted += (wanted.empty() ? "" : " ") + word;
+	if (wanted.empty())
+	{
+		expectation(false, What, "malformed", "the state of the panel");
+		return;
+	}
+	expectation(Got == wanted, What, Got, wanted);
+}
+
+// what the editor shows, for the expectations of what the user sees
+struct shown_state
+{
+	std::string status; // of the switch tool
+	std::string refusal; // by the cursor, while it's shown
+	std::string status_line;
+	glm::dvec3 lay_cursor{0.0};
+	std::map<std::string, bool> terrain; // grow, area, prompt
+	std::string tool;
+	std::map<std::string, bool> windows; // shortcuts, settings, weather, orthophoto
+	std::optional<glm::dvec3> selected; // where the node selected stands
+	std::string lay_panel; // the state of the panel of the lay tool and whether its settings are shown
+	std::string switch_panel; // the state of the panel of the switch tool
+};
+
+// the expectations of what the editor shows; false: no expectation of the kind
+bool expect_shown(std::string const &Kind, std::string const &What, std::istringstream &Words, shown_state const &Shown)
+{
+	if (Kind == "statuslacks")
+		expect_status_lacks(What, Words, Shown.status);
+	else if (Kind == "refusal")
+		expect_told(What, Words, Shown.refusal);
+	else if (Kind == "statusline")
+		expect_told(What, Words, Shown.status_line);
+	else if (Kind == "laycursor")
+		expect_lay_cursor(What, Words, Shown.lay_cursor);
+	else if (Kind == "terrain")
+		expect_terrain(What, Words, Shown.terrain);
+	else if (Kind == "tool")
+		expect_tool(What, Words, Shown.tool);
+	else if (Kind == "window")
+		expect_window(What, Words, Shown.windows);
+	else if (Kind == "selected")
+		expect_selected(What, Words, Shown.selected);
+	else if (Kind == "laypanel")
+		expect_panel(What, Words, Shown.lay_panel);
+	else if (Kind == "switchpanel")
+		expect_panel(What, Words, Shown.switch_panel);
+	else
+		return false;
+	return true;
+}
+
 // expect steps <count>: the steps Ctrl+Z takes back, the ones made together counted once
 void expect_steps(std::string const &What, std::istringstream &Words, std::size_t const Steps)
 {
@@ -424,6 +603,36 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 	else if (kind == "steps")
 		expect_steps(what, words, static_cast<std::size_t>(std::ranges::count_if(m_history, [](EditorSnapshot const &Step) { return false == Step.joined; })));
 	else
-		expectation(false, what, "no expectation " + kind, "cant, joint, records, shaped, speed, gauge, track, route, norms, findings, height, lift, includes, status or steps");
+	{
+		shown_state shown{m_switch.status, ui()->refusal_shown(), ui()->status_line(), m_lay.mouse,
+		                  {{"grow", m_nmt_state.grow}, {"area", nmt_area()}, {"prompt", m_nmt_state.prompt}}, tool_name(ui()->mode()),
+		                  {{"shortcuts", m_shortcuts_open}, {"settings", m_settings_open}, {"weather", m_environment_open}, {"orthophoto", m_orthophoto_window}}, std::nullopt,
+		                  shown_lay_panel(), shown_switch_panel()};
+		if (m_node != nullptr)
+			shown.selected = m_node->location();
+		if (false == expect_shown(kind, what, words, shown))
+			expectation(false, what, "no expectation " + kind,
+			            "cant, joint, records, shaped, speed, gauge, track, route, norms, findings, height, lift, includes, status, statuslacks, refusal, statusline, laycursor, terrain, tool, window, "
+			            "selected, laypanel, switchpanel or steps");
+	}
 	return selftest_result::handled;
+}
+
+std::string editor_mode::shown_lay_panel() const
+{
+	static char const *const states[]{"ready", "clicking", "laid", "extending"};
+	auto const panel{lay_panel_state()};
+	// the settings are shown before the first point and after the line is laid, folded to their line while the points are clicked
+	auto const shown{panel == lay_state::ready || panel == lay_state::laid || m_lay.settings_open};
+	return std::string{states[static_cast<int>(panel)]} + (shown ? " shown" : " folded");
+}
+
+std::string editor_mode::shown_switch_panel() const
+{
+	if (m_switch.placing)
+		return "dragging";
+	auto const *track{selected_track()};
+	if (track == nullptr || track->eType != tt_Switch)
+		return "ready";
+	return just_laid(track) ? "placed" : "selected";
 }
