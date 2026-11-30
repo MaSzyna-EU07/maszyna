@@ -132,6 +132,15 @@ TCamera::OnCommand( command_data const &Command ) {
             break;
         }
 
+        case user_command::flashlighttoggle: {
+            // the flashlight of the player, switched as the key goes up. it is this player's alone: the command is an entity one,
+            // so it reaches only the camera of the machine it was given on, never the other players of a network game
+            if( Command.action == GLFW_RELEASE ) {
+                Global.flashlight = !Global.flashlight;
+            }
+            break;
+        }
+
         default: {
 
             iscameracommand = false;

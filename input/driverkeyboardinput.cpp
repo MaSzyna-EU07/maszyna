@@ -15,6 +15,8 @@ driverkeyboard_input::init() {
 
     default_bindings();
     recall_bindings();
+    // the flashlight came after the players wrote their bindings: it takes no key from a command of their file
+    yield_default( user_command::flashlighttoggle );
 	bind();
 
     return true;
@@ -269,7 +271,8 @@ driverkeyboard_input::default_bindings() {
         // interiorlightenable,
         // interiorlightdisable,
         { interiorlightdimtoggle, {GLFW_KEY_APOSTROPHE | keymodifier::control, ""} },
-        { flashlighttoggle, {GLFW_KEY_L | keymodifier::control | keymodifier::shift, ""} },
+        // Ctrl+Shift+F: no command has it in the eu07_input-keyboard.ini the game ships with (Ctrl+Shift+L there is motorconnectorsclose)
+        { flashlighttoggle, {GLFW_KEY_F | keymodifier::control | keymodifier::shift, ""} },
         // interiorlightdimenable,
         // interiorlightdimdisable,
         // compartmentlightstoggle,
