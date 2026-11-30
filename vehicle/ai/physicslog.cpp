@@ -23,6 +23,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/physicslog.h"
 #include "vehicle/Train.h"
 #include "vehicle/brakereleaser.h"
+#include <charconv>
+#include <cmath>
+#include <cstdio>
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
 #include "vehicle/fieldshunting.h"
@@ -61,38 +64,76 @@ std::string_view TController::physicslog_header() {
            "\r\n";
 }
 
+namespace {
+
+// a number of the physics log as `<< std::fixed << std::setprecision( 4 )` writes it into a stream of the C locale, which
+// is printf's "%.4f": std::to_chars gives the same digits, rounded to the nearest as printf rounds them, without the
+// stream and the locale. infinities and NaNs (printf's inf, nan(ind)) and numbers too long for the buffer go through
+// snprintf with the same format
+void append_fixed( std::string &Line, double const Value ) {
+    char buffer[ 128 ];
+    if( std::isfinite( Value ) ) {
+        auto const result { std::to_chars( buffer, buffer + sizeof( buffer ), Value, std::chars_format::fixed, 4 ) };
+        if( result.ec == std::errc{} ) {
+            Line.append( buffer, result.ptr );
+            return;
+        }
+    }
+    auto const length { std::snprintf( nullptr, 0, "%.4f", Value ) };
+    std::string text( static_cast<std::size_t>( length ) + 1, '\0' );
+    std::snprintf( text.data(), text.size(), "%.4f", Value );
+    text.resize( static_cast<std::size_t>( length ) );
+    Line += text;
+}
+
+void append_int( std::string &Line, int const Value ) {
+    char buffer[ 16 ];
+    auto const result { std::to_chars( buffer, buffer + sizeof( buffer ), Value ) };
+    Line.append( buffer, result.ptr );
+}
+
+} // namespace
+
 std::string TController::physicslog_line() const {
-    std::ostringstream line;
-    line << std::fixed << std::setprecision( 4 )
-        << ElapsedTime << " "
-        << fabs(11.31 * occupied->WheelDiameter() * occupied->nrot()) << " "
-        << mvControlling->AccS() << " "
-        << occupied->Couplers[1].Dist << " "
-        << occupied->Couplers[1].CForce << " "
-        << occupied->Ft() << " "
-        << occupied->Ff << " "
-        << occupied->Fb() << " "
-        << occupied->brakes.cylinderPressure << " "
-        << occupied->brakePipe.Pressure() << " "
-        << mvControlling->Im << " "
-        << int(mvControlling->MainCtrlPos()) << " "
-        << int(mvControlling->ScndCtrlPos()) << " "
-        << occupied->brakes.HandlePositionSmooth() << " "
-        << occupied->brakes.IndependentPosition() << " "
-        << int(mvControlling->DirActive) << " "
-        << ( occupied->CommandIn.Text.empty() ? "none" : occupied->CommandIn.Text.c_str() ) << " "
-        << occupied->CommandIn.Value1 << " "
-        << occupied->CommandIn.Value2 << " "
-        << int(mvControlling->SecuritySystem.is_blinking()) << " "
-        << int(mvControlling->SlippingWheels()) << " "
-        << mvControlling->diesel.heat.Ts << " "
-        << mvControlling->diesel.heat.To << " "
-        << mvControlling->diesel.heat.temperatura1 << " "
-        << mvControlling->diesel.heat.temperatura2 << " "
-        // vehicle speed [km/h], the second column is the wheel speed, which stays at 0 while the wheels are locked in a skid
-        << occupied->V() * 3.6
-        << "\r\n";
-    return line.str();
+    // the columns of physicslog_header(), separated by spaces; the numbers as a stream with std::fixed and std::setprecision( 4 ) wrote them
+    std::string line;
+    line.reserve( 320 );
+    auto const number = [ &line ]( double const Value ) {
+        append_fixed( line, Value );
+        line += ' '; };
+    auto const integer = [ &line ]( int const Value ) {
+        append_int( line, Value );
+        line += ' '; };
+    number( ElapsedTime );
+    number( fabs( 11.31 * occupied->WheelDiameter() * occupied->nrot() ) );
+    number( mvControlling->AccS() );
+    number( occupied->Couplers[ 1 ].Dist );
+    number( occupied->Couplers[ 1 ].CForce );
+    number( occupied->Ft() );
+    number( occupied->Ff );
+    number( occupied->Fb() );
+    number( occupied->brakes.cylinderPressure );
+    number( occupied->brakePipe.Pressure() );
+    number( mvControlling->Im );
+    integer( int( mvControlling->MainCtrlPos() ) );
+    integer( int( mvControlling->ScndCtrlPos() ) );
+    number( occupied->brakes.HandlePositionSmooth() );
+    number( occupied->brakes.IndependentPosition() );
+    integer( int( mvControlling->DirActive ) );
+    line += ( occupied->CommandIn.Text.empty() ? "none" : occupied->CommandIn.Text.c_str() );
+    line += ' ';
+    number( occupied->CommandIn.Value1 );
+    number( occupied->CommandIn.Value2 );
+    integer( int( mvControlling->SecuritySystem.is_blinking() ) );
+    integer( int( mvControlling->SlippingWheels() ) );
+    number( mvControlling->diesel.heat.Ts );
+    number( mvControlling->diesel.heat.To );
+    number( mvControlling->diesel.heat.temperatura1 );
+    number( mvControlling->diesel.heat.temperatura2 );
+    // vehicle speed [km/h], the second column is the wheel speed, which stays at 0 while the wheels are locked in a skid
+    append_fixed( line, occupied->V() * 3.6 );
+    line += "\r\n";
+    return line;
 }
 
 void TController::begin_physicslog()
