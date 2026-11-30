@@ -659,14 +659,16 @@ struct global_settings {
     // the sound and the driver
     bool gfx_tunnelflags { false };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
-    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
-    // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
+    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp, moths.vert): a swarm drawn by the renderers from the
+    // vertex animation textures of the material animals/cmy at a part of the lamps shining downwards, picked by their places, in the
+    // warm months, within the range of the camera
     bool moths { true };
     float moths_share { 0.4f }; // part of the lamps with a swarm, 0-1
     float moths_range { 80.f }; // distance from the camera the swarms are shown at, metres
     float moths_temperature { 8.f }; // the lowest temperature of the air moths fly at, degrees Celsius
-    // butterflies and flies over the grass of the heightmap terrain (rendering/common/fieldinsects.cpp, insects.vert): on warm days
-    // of the year without the winter, in dry weather, near the camera; the butterflies from the atlas fx/butterflies
+    // butterflies and flies over the grass (rendering/common/fieldinsects.cpp, insects.vert): the grass of the terrain (heightmap and
+    // classic) and the models of grass and reed of the scenery, flies also over water; on warm days of the year without the winter,
+    // in dry weather, near the camera; the butterflies from the atlas fx/butterflies
     bool insects { true };
     float insects_density { 1.f }; // how many of them, 1: as many as usual, 0-3
     float insects_range { 100.f }; // distance from the camera they are drawn to, metres
