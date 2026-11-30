@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "editor/editorTerrainStreamer.hpp"
+#include "physics/vehicle.h"
 
 #include <format>
 
@@ -46,7 +47,7 @@ namespace {
 
 double vehicle_length( std::string const &Folder, std::string const &Type ) {
 
-    TMoverParameters probe( 0.0, Type, Type, 0 );
+    physics::Vehicle probe( 0.0, Type, Type, 0 );
     return probe.LoadFIZ( paths::dynamic + Folder + "/" ) ? probe.Dim.L : 0.0;
 }
 
@@ -272,8 +273,8 @@ state_serializer::deserialize_assignment( cParser &Input, scene::scratch_data &S
     while( false == token.empty()
         && token != "endassignment" ) {
         // assignment is expected to come as string pairs: language id and the actual assignment enclosed in quotes to form a single token
-        auto assignment{ Input.getToken<std::string>() };
-        win1250_to_ascii( assignment );
+        // the assignment is only shown to the player, so it's kept with its letters, in utf-8 as the user interface takes it
+        auto const assignment{ data_text_to_utf8( Input.getToken<std::string>() ) };
         Scratchpad.trainset.assignment.emplace( token, assignment );
         token = Input.getToken<std::string>();
     }
@@ -384,8 +385,9 @@ state_serializer::deserialize_camera( cParser &Input, scene::scratch_data &Scrat
 void
 state_serializer::deserialize_config( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    // config parameters (re)definition
-    Global.ConfigParse( Input );
+    // config parameters (re)definition, but for what only eu07.ini sets: programs to run, connections, the sandbox of
+    // the scripts (utilities/inionlysettings.h)
+    Global.ConfigParse( Input, config_source::scenery );
     if( Global.test.enabled ) {
         // a scenery doesn't get to turn on what a test keeps off
         simulation::apply_test_mode_settings();
@@ -427,7 +429,8 @@ void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data &Scr
        std::string file;
        Input >> file;
 #ifdef WITH_LUA
-       simulation::Lua.interpret(Global.asCurrentSceneryPath + file);
+       // the file is relative to the scenery folder, and stays inside it
+       simulation::Lua.interpret(Global.asCurrentSceneryPath, file);
 #else
        ErrorLog(file + ": lua scripts not supported in this build.");
 #endif
@@ -446,7 +449,13 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
         // TBD: postpone loading furter and only load required blocks during the simulation?
 		if (false == Scratchpad.binary.terrain_included)
 		{
-			Region->deserialize(Scratchpad.name);
+			if (false == Region->deserialize(Scratchpad.name))
+			{
+				// the file looked whole to is_scene() but its content is damaged. the geometry it holds is missing from this
+				// session, as the text definitions were skipped already. the file is the game's own copy of the text, so it
+				// goes, and the next start loads the text and writes it anew
+				Region->discard_scene(Scratchpad.name);
+			}
 		}
 		else
 		{
@@ -467,6 +476,9 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     Scratchpad.binary.terrain_binaryfiles.clear();
 
     simulation::Paths.InitTracks();
+    if( Global.track_check ) {
+        simulation::Paths.CheckTracks();
+    }
     // the roads tie up their own lanes where they gain or lose some, the junctions tie the lanes of the roads together,
     // what's left loose after that gets closed by the roads
     simulation::Roads.InitLanes();
@@ -567,9 +579,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             ErrorLog( "Bad scenario: duplicate vehicle name \"" + vehicle->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
 
-        if( vehicle->MoverParameters->CategoryFlag == 1 // trains only
-         && ( (vehicle->LightList(end::front) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0
-           || (vehicle->LightList(end::rear) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0 ) ) {
+        if( vehicle->physics->CategoryFlag == 1 // trains only
+         && ( (vehicle->LightList(VehicleEnd::front) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0
+           || (vehicle->LightList(VehicleEnd::rear) & (light::headlight_left | light::headlight_right | light::headlight_upper)) != 0 ) ) {
             simulation::Lights.insert( vehicle );
         }
     }
@@ -598,7 +610,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     else if( nodedata.type == "road" ) {
 
         auto *road { new road_node( nodedata ) };
-        road->import(
+        road->import_from(
             Input,
             ( Scratchpad.location.offset.empty() ?
                 glm::dvec3 { 0.0 } :
@@ -637,7 +649,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     else if( nodedata.type == "sweep" ) {
 
         auto *sweep { new sweep_node( nodedata ) };
-        sweep->import(
+        sweep->import_from(
             Input,
             ( Scratchpad.location.offset.empty() ?
                 glm::dvec3 { 0.0 } :
@@ -651,7 +663,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     else if( nodedata.type == "junction" ) {
 
         auto *junction { new junction_node( nodedata ) };
-        junction->import(
+        junction->import_from(
             Input,
             ( Scratchpad.location.offset.empty() ?
                 glm::dvec3 { 0.0 } :
@@ -683,7 +695,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     else if( roadpoint_node::is_keyword( nodedata.type ) ) {
         // level crossing, or a point where road vehicles appear or are taken away
         auto *point { new roadpoint_node( nodedata ) };
-        point->import(
+        point->import_from(
             Input,
             ( Scratchpad.location.offset.empty() ?
                 glm::dvec3 { 0.0 } :
@@ -784,7 +796,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         if( false == skip ) {
 
             ++Scratchpad.binary.geometry_imported;
-            auto shape { scene::shape_node().import( Input, nodedata ) };
+            auto shape { scene::shape_node().import_from( Input, nodedata ) };
             material = shape.data().material;
             if( true == Global.editor_session ) {
                 shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
@@ -822,7 +834,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 
             ++Scratchpad.binary.geometry_imported;
             simulation::Region->insert(
-                scene::lines_node().import(
+                scene::lines_node().import_from(
                     Input, nodedata ),
                 Scratchpad );
         }
@@ -1466,7 +1478,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
                 0,
                 nullptr );
     }
-    if( Scratchpad.trainset.couplings.back() == coupling::faux ) {
+    if( Scratchpad.trainset.couplings.back() == 0 ) { // no coupling
         // jeśli ostatni pojazd ma sprzęg 0 to założymy mu końcówki blaszane (jak AI się odpali, to sobie poprawi)
         // place end signals only on trains without a driver, activate markers otherwise
         Scratchpad.trainset.vehicles.back()->RaLightsSet(
@@ -1613,12 +1625,12 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
     auto coupling = couplingdatawithparams != std::string::npos ? std::atoi(couplingdata.substr(0, couplingdatawithparams).c_str()) : std::atoi(couplingdata.c_str());
     if( coupling < 0 ) {
         // sprzęg zablokowany (pojazdy nierozłączalne przy manewrach)
-        coupling = -coupling | coupling::permanent;
+        coupling = ( CouplingSet::FromBits( -coupling ) | Coupling::permanent ).Bits();
     }
     if( offset != -1.0
      && std::abs(offset) > 0.5 ) { // maksymalna odległość między sprzęgami - do przemyślenia
         // likwidacja sprzęgu, jeśli odległość zbyt duża - to powinno być uwzględniane w fizyce sprzęgów...
-        coupling = coupling::faux; 
+        coupling = 0; // no coupling
     }
     auto const params = couplingdatawithparams != std::string::npos ? couplingdata.substr(couplingdatawithparams + 1) : "";
     // load amount and type
@@ -1680,8 +1692,8 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         }
         // automatically establish permanent connections for couplers which specify them in their definitions
         if( coupling != 0
-         && vehicle->MoverParameters->Couplers[(offset == -1.0 ? end::front : end::rear)].AllowedFlag & coupling::permanent ) {
-            coupling |= coupling::permanent;
+         && vehicle->physics->Couplers[(offset == -1.0 ? VehicleEnd::front : VehicleEnd::rear)].AllowedFlag & Coupling::permanent ) {
+            coupling = ( CouplingSet::FromBits( coupling ) | Coupling::permanent ).Bits();
         }
         if( true == Scratchpad.trainset.is_open ) {
             Scratchpad.trainset.vehicles.emplace_back( vehicle );

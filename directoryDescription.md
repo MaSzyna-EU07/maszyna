@@ -2,7 +2,7 @@
 # File structure
 | Directory| Description|
 |--|--|
-| McZapkie/ | Train Physics Engine |
+| physics/ | Vehicle physics: the physics, brakes, couplers, collisions, derailment |
 | gl/ |  OpenGL Abstraction Layer|
 | network/ |  Multiplayer Support
 | launcher/ |  Scenario/Vehicle Selection (built in starter)|
@@ -21,3 +21,4 @@
 | utilities/ | Logging, timing, parsing, math, globals, crash reporter |
 | world/ | Tracks, traction, events, memory cells, stations | 
 | vehicle/ | Train, dynamic objects, driver, gauges, camera |
+| docs/ | Documentation |

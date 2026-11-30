@@ -26,6 +26,7 @@ http:
 #include "utilities/utilities.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/asciiname.h"
 
 #include <algorithm>
 #include <cmath>
@@ -481,6 +482,12 @@ bool editor_track::name_valid(TTrack const &Track, std::string &Name, std::strin
 	if (Name.find_first_of(" \t\r\n\"';") != std::string::npos || Name.find("//") != std::string::npos)
 	{
 		Reason = "The name can't hold blanks, quotes, semicolons or //";
+		return false;
+	}
+	// the names the editor gives are plain ASCII: the code page of a scenery file decides what other letters turn into
+	if (false == ascii_name::plain(Name))
+	{
+		Reason = "The name can hold ASCII only: no Polish letters or other characters outside of it";
 		return false;
 	}
 	auto *owner{simulation::Paths.find(Name)};
@@ -3397,6 +3404,9 @@ void write_ending(std::ostream &Text, TTrack const &Style, bool const Switch)
 	if ((Style.iCategoryFlag & 15) == 1 && false == Style.m_profile1.first.empty())
 		Text << "railprofile " << Style.m_profile1.first << ' ';
 	Text << track_uneven::write_attribute(Style.m_uneven, Switch);
+	// the welded rail goes on in the piece; a buckle stays where it was
+	if (false == Switch && (Style.iCategoryFlag & 15) == 1)
+		Text << track_buckle::write_cwr(Style.m_cwr);
 	// a piece of the track made from another one stays in its track circuit and under the same overhead line
 	for (auto const *isolated : Style.Isolated)
 		Text << "isolated " << isolated->asName << ' ';

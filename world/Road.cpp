@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
 
 namespace
 {
@@ -875,7 +876,7 @@ glm::dvec3 road_node::state::tangent(double const T) const
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 
 // restores content of the node from provided input stream; reads up to and including the closing 'endroad'
-void road_node::import(cParser &Input, glm::dvec3 const &Offset)
+void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 {
 	auto const label{m_name.empty() ? std::string{"unnamed road"} : "road \"" + m_name + "\""};
 
@@ -955,6 +956,14 @@ void road_node::import(cParser &Input, glm::dvec3 const &Offset)
 		{
 			m_state.surface = Input.getToken<std::string>();
 			replace_slashes(m_state.surface);
+		}
+		else if (token == "surfacetype")
+		{
+			auto const type{Input.getToken<std::string>()};
+			if (false == road_surface::from_name(type, m_state.surfacetype))
+			{
+				ErrorLog("Bad road: unknown surface type \"" + type + "\" defined for " + label + ", paved is used instead");
+			}
 		}
 		else if (token == "texlength")
 		{
@@ -2307,7 +2316,7 @@ std::vector<glm::dvec3> junction_node::state::outline(std::vector<std::vector<gl
 junction_node::junction_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 
 // restores content of the node from provided input stream; reads up to and including the closing 'endjunction'
-void junction_node::import(cParser &Input, glm::dvec3 const &Offset)
+void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 {
 	auto const label{m_name.empty() ? std::string{"unnamed junction"} : "junction \"" + m_name + "\""};
 
@@ -3152,8 +3161,8 @@ void junction_node::update(double const Deltatime)
 		if (first != nullptr)
 		{
 			gate.distance = nearest;
-			gate.speed = std::abs(first->MoverParameters->V);
-			gate.halflength = 0.5 * first->MoverParameters->Dim.L;
+			gate.speed = std::abs(first->physics->V());
+			gate.halflength = 0.5 * first->physics->Dim.L;
 			gate.taken = ways_of(gate, first);
 			gate.active = gate.distance < std::max(gate_zone, gate.speed * gate_gap) + gate.halflength;
 		}
@@ -4135,6 +4144,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 	}
 	// appearance
 	Output << "surface " << road.surface << ' ' << "texlength " << road.texturelength << ' ';
+	Output << road_surface::entry(road.surfacetype);
 	char const *sidenames[]{"left", "right"};
 	for (int side = 0; side < 2; ++side)
 	{

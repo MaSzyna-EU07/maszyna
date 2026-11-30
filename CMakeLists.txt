@@ -17,6 +17,25 @@ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/CMake_modules/")
 set(DEPS_DIR ${DEPS_DIR} "${CMAKE_CURRENT_SOURCE_DIR}/ref")
 project("eu07")
 
+# the submodules a clone hasn't filled (an older clone, whose .gitmodules didn't list them yet): told at once, before the error of the
+# first one used, which names only its missing file
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.gitmodules")
+	file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/.gitmodules" EU07_SUBMODULE_PATHS REGEX "^[ \t]*path[ \t]*=")
+	set(EU07_EMPTY_SUBMODULES "")
+	foreach (line IN LISTS EU07_SUBMODULE_PATHS)
+		string(REGEX REPLACE "^[ \t]*path[ \t]*=[ \t]*" "" submodule "${line}")
+		string(STRIP "${submodule}" submodule)
+		file(GLOB submodule_files "${CMAKE_CURRENT_SOURCE_DIR}/${submodule}/*")
+		if (NOT submodule_files)
+			list(APPEND EU07_EMPTY_SUBMODULES "${submodule}")
+		endif()
+	endforeach()
+	if (EU07_EMPTY_SUBMODULES)
+		string(REPLACE ";" ", " EU07_EMPTY_SUBMODULES "${EU07_EMPTY_SUBMODULES}")
+		message(WARNING "empty submodules: ${EU07_EMPTY_SUBMODULES}. fill them with: git submodule sync && git submodule update --init --recursive")
+	endif()
+endif()
+
 #set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=address -fsanitize=undefined")
 #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address -fsanitize=undefined -Wformat")
 #set(CMAKE_LD_FLAGS "${CMAKE_LD_FLAGS} -fsanitize=address -fsanitize=undefined")
@@ -37,7 +56,8 @@ set(CMAKE_CXX_STANDARD 20)
 
 file(GLOB HEADERS "*.h"
 "Console/*.h"
-"McZapkie/*.h"
+"physics/*.h"
+"physics/components/*.h"
 "gl/*.h"
 "network/*.h"
 "vr/*.h"
@@ -60,7 +80,10 @@ file(GLOB HEADERS "*.h"
 "model/*.h"
 "utilities/*.h"
 "world/*.h"
-"vehicle/*.h")
+"vehicle/*.h"
+"vehicle/ai/*.h"
+"vehicle/dynamic/*.h"
+"vehicle/cab/*.h")
 
 set(GLOBAL_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(GLOBAL_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/global_include")
@@ -73,6 +96,12 @@ endif()
 option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" ON)
 option(WITH_VULKAN "Compile with the Vulkan 1.4 renderer (gfxrenderer vulkan); needs the submodules ref/volk and ref/Vulkan-Headers" ON)
 option(WITH_DLSS "Compile the Vulkan renderer with NVIDIA DLSS (gfx.antialiasing dlss); needs the DLSS SDK in DLSS_SDK_ROOT, cmake -P tools/fetch_dlss_sdk.cmake" OFF)
+# the development libraries of dlss (the indicator and the debug keys, gfx.dlss.developer) next to the program, in ngx_dev/. the license
+# of the sdk lets only the production libraries go out with the program, so a build to be given out leaves them off
+option(DLSS_DEVELOPMENT_LIBRARIES "With WITH_DLSS, copy the development libraries of DLSS to ngx_dev/ next to the program (not to be distributed)" OFF)
+if (WITH_DLSS AND NOT WITH_VULKAN)
+	message(WARNING "WITH_DLSS=ON is for the Vulkan renderer, which WITH_VULKAN=OFF leaves out: the build has no DLSS")
+endif()
 option(WITH_PYTHON "Python 3.14 embedded scripting" ON)
 option(WITH_UART "Compile with libserialport" ON)
 option(WITH_LUA "Compile with lua scripting support" ON)
@@ -90,6 +119,7 @@ option(WITHDUMPGEN "Enable generating DMP files on crash" ON)
 option(ENABLE_AVX2 "Enable AVX2 instruction set (requires AVX2-capable CPU, Haswell/2013 or newer)" ON)
 option(BUNDLE_VC_RUNTIME "Copy the Visual C++ runtime libraries next to the executable (MSVC), so it does not depend on the installed redistributable" ON)
 option(ADD_VERSION_SUFFIX "Add date and commit hash to the executable name" ON)
+option(USE_SYSTEM_JSON "Use an installed nlohmann_json (3.9 or newer) instead of the ref/json submodule" OFF)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 
 # vcpkg init
@@ -101,6 +131,7 @@ list(APPEND CMAKE_MODULE_PATH "${VCPKG_INSTALLED_PATH}/share")
 set(SOURCES
 "model/Texture.cpp"
 "utilities/Timer.cpp"
+"utilities/asciiname.cpp"
 "utilities/workerpool.cpp"
 "utilities/memorystats.cpp"
 "world/Track.cpp"
@@ -121,6 +152,7 @@ set(SOURCES
 "world/RailCarve.cpp"
 "world/RailLayer.cpp"
 "world/TrackUneven.cpp"
+"world/TrackBuckle.cpp"
 "world/Road.cpp"
 "world/Sweep.cpp"
 "world/RoadPoint.cpp"
@@ -136,15 +168,61 @@ set(SOURCES
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
 "world/TractionPower.cpp"
-"vehicle/Train.cpp"
+"vehicle/cab/auxiliarycommands.cpp"
+"vehicle/cab/brakecommands.cpp"
+"vehicle/cab/cab.cpp"
+"vehicle/cab/cabcommands.cpp"
+"vehicle/cab/commandtable.cpp"
+"vehicle/cab/controllercommands.cpp"
+"vehicle/cab/couplingcommands.cpp"
+"vehicle/cab/doorcommands.cpp"
+"vehicle/cab/equipmentcommands.cpp"
+"vehicle/cab/lightcommands.cpp"
+"vehicle/cab/pantographcommands.cpp"
+"vehicle/cab/powercommands.cpp"
+"vehicle/cab/screens.cpp"
+"vehicle/cab/setup.cpp"
+"vehicle/cab/signalcommands.cpp"
+"vehicle/cab/sounds.cpp"
+"vehicle/cab/train.cpp"
+"vehicle/cab/update.cpp"
 "world/TrkFoll.cpp"
+"world/deer.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
 "vehicle/Button.cpp"
 "vehicle/Camera.cpp"
-"vehicle/Driver.cpp"
+"vehicle/ai/consist.cpp"
+"vehicle/ai/controls.cpp"
+"vehicle/ai/doors.cpp"
+"vehicle/ai/driver.cpp"
+"vehicle/ai/engine.cpp"
+"vehicle/ai/force.cpp"
+"vehicle/ai/obstacles.cpp"
+"vehicle/ai/orders.cpp"
+"vehicle/ai/physicslog.cpp"
+"vehicle/ai/routescan.cpp"
+"vehicle/ai/situation.cpp"
+"vehicle/ai/speed.cpp"
+"vehicle/ai/speedpos.cpp"
+"vehicle/ai/speedtable.cpp"
+"vehicle/crewchange.cpp"
 "application/driverhints.cpp"
-"vehicle/DynObj.cpp"
+"vehicle/dynamic/animations.cpp"
+"vehicle/dynamic/consist.cpp"
+"vehicle/dynamic/couplers.cpp"
+"vehicle/dynamic/destinations.cpp"
+"vehicle/dynamic/lifecycle.cpp"
+"vehicle/dynamic/lights.cpp"
+"vehicle/dynamic/load.cpp"
+"vehicle/dynamic/mmd.cpp"
+"vehicle/dynamic/movement.cpp"
+"vehicle/dynamic/neighbours.cpp"
+"vehicle/dynamic/offtrack.cpp"
+"vehicle/dynamic/sounds.cpp"
+"vehicle/dynamic/update.cpp"
+"vehicle/dynamic/vehicletable.cpp"
+"vehicle/dynamic/visual.cpp"
 "EU07.cpp"
 "export_e3d_standalone.cpp"
 "export_btf_standalone.cpp"
@@ -164,7 +242,6 @@ set(SOURCES
 "rendering/nullrenderer.cpp"
 "rendering/renderer.cpp"
 "model/ResourceManager.cpp"
-"scene/sn_utils.cpp"
 "world/Segment.cpp"
 "environment/sky.cpp"
 "environment/sun.cpp"
@@ -185,6 +262,7 @@ set(SOURCES
 "input/drivermouseinput.cpp"
 "utilities/translation.cpp"
 "model/material.cpp"
+"model/materialdata.cpp"
 "stdafx.cpp"
 "input/messaging.cpp"
 "scene/scene.cpp"
@@ -206,6 +284,7 @@ set(SOURCES
 "rendering/screenshot.cpp"
 "input/driverkeyboardinput.cpp"
 "application/drivermode.cpp"
+"application/consistviews.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
 "input/editorkeyboardinput.cpp"
@@ -213,6 +292,7 @@ set(SOURCES
 "editor/editorModelSets.cpp"
 "editor/editorTrackPresets.cpp"
 "editor/editorIncludeInfo.cpp"
+"editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
@@ -277,6 +357,7 @@ set(SOURCES
 "application/editormodelineside.cpp"
 "application/editormodevehicle.cpp"
 "application/editormodeselection.cpp"
+"application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
 "application/editormodeterrainchunks.cpp"
@@ -314,6 +395,7 @@ set(SOURCES
 "utilities/dictionary.cpp"
 "rendering/particles.cpp"
 "utilities/headtrack.cpp"
+"utilities/hardwareprobe.cpp"
 "rendering/geometrybank.cpp"
 "simulation/simulationsounds.cpp"
 "rendering/openglcamera.cpp"
@@ -360,6 +442,7 @@ set(SOURCES
 "rendering/common/gpuparticles.cpp"
 "rendering/common/windscreenwater.cpp"
 "rendering/common/locallights.cpp"
+"rendering/common/moths.cpp"
 "rendering/common/skylight.cpp"
 "rendering/common/weatherstate.cpp"
 "rendering/common/exposure.cpp"
@@ -435,7 +518,8 @@ endif()
 
 if (WITH_LUA)
 	set(DEFINITIONS ${DEFINITIONS} "WITH_LUA")
-	set(SOURCES ${SOURCES} "scripting/lua.cpp")
+	# the scenery scripts (lua.cpp) and the Lua screens (luaprogram.cpp) share the sandbox of luasandbox.cpp
+	set(SOURCES ${SOURCES} "scripting/lua.cpp" "scripting/luasandbox.cpp")
 endif()
 
 # the script screens (scripting/scriptscreens.cpp), with the Lua and the WebAssembly runtime when they're built
@@ -708,30 +792,75 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
-"McZapkie/friction.cpp"
-"McZapkie/hamulce.cpp"
-"McZapkie/Mover.cpp"
-"McZapkie/couplerphysics.cpp"
-"McZapkie/Oerlikon_ESt.cpp"
+"audio/startsample.cpp"
+"physics/friction.cpp"
+"physics/brakes.cpp"
+"physics/vehiclecommand.cpp"
+"physics/components/body.cpp"
+"physics/components/drive.cpp"
+"physics/components/cab.cpp"
+"physics/components/collisions.cpp"
+"physics/components/commands.cpp"
+"physics/components/controllers.cpp"
+"physics/components/couplers.cpp"
+"physics/components/diesel.cpp"
+"physics/components/doors.cpp"
+"physics/components/electrics.cpp"
+"physics/components/fizparser.cpp"
+"physics/components/fizsections.cpp"
+"physics/components/pneumatics.cpp"
+"physics/components/securitysystem.cpp"
+"physics/components/setup.cpp"
+"physics/components/traction.cpp"
+"physics/couplerphysics.cpp"
+"physics/consistbraking.cpp"
+"physics/derailment.cpp"
+"physics/collision.cpp"
+"vehicle/derailmotion.cpp"
+"world/TrackCheck.cpp"
+"world/SleeperPack.cpp"
+"physics/oerlikonest.cpp"
+"utilities/logfiles.cpp"
 "utilities/parser.cpp"
 "utilities/utilities.cpp"
+"utilities/hardwareinfo.cpp"
+"scene/sn_utils.cpp"
+"scene/regionfile.cpp"
+"utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "scripting/ladderlogic.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"
 "scripting/scriptscreendrawing.cpp"
 "simulation/simulationtestrules.cpp"
+"vehicle/aipower.cpp"
+"vehicle/aiwire.cpp"
 "vehicle/blackbox.cpp"
 "utilities/physicslog.cpp"
 "vehicle/enginestart.cpp"
 "vehicle/brakesetting.cpp"
+"vehicle/fieldshunting.cpp"
+"vehicle/gaugewrap.cpp"
+"vehicle/drivingaid.cpp"
 "vehicle/brakingcurve.cpp"
+"vehicle/signalpassing.cpp"
+"vehicle/brakereleaser.cpp"
 "vehicle/handover.cpp"
 "vehicle/uphillstart.cpp"
+"vehicle/crew.cpp"
+"vehicle/brakecharge.cpp"
 "vehicle/horn.cpp"
+"vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
 "vehicle/smoke.cpp"
 "vehicle/odometer.cpp"
+"world/timetablestart.cpp"
+"vehicle/timetableservice.cpp"
+"world/timetableflags.cpp"
+"world/timetablereader.cpp"
+"world/stationnames.cpp"
+"world/eventconditions.cpp"
+"utilities/wholefile.cpp"
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings)
@@ -753,7 +882,7 @@ if (WITH_VULKAN)
 			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 				COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DLSS_RUNTIME_RELEASE} "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
 		endif()
-		if (DLSS_RUNTIME_DEVELOPMENT)
+		if (DLSS_DEVELOPMENT_LIBRARIES AND DLSS_RUNTIME_DEVELOPMENT)
 			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 				COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/ngx_dev"
 				COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DLSS_RUNTIME_DEVELOPMENT} "$<TARGET_FILE_DIR:${PROJECT_NAME}>/ngx_dev")
@@ -766,7 +895,6 @@ target_compile_definitions(eu07_settings INTERFACE ${DEFINITIONS})
 target_include_directories(eu07_settings INTERFACE
 	"."
 	"Console"
-	"McZapkie"
 	"gl"
 	"${DEPS_DIR}/glad/include"
 	"${DEPS_DIR}/dds-ktx/include"
@@ -871,10 +999,14 @@ target_link_libraries(eu07_settings INTERFACE Threads::Threads)
 find_package(GLM REQUIRED)
 target_include_directories(eu07_settings INTERFACE ${GLM_INCLUDE_DIR})
 
-# JSON lib
-add_subdirectory(ref/json)
+# JSON lib: the ref/json submodule by default, or an installed package (e.g. nlohmann-json3-dev, vcpkg nlohmann-json).
+# Both give the nlohmann_json::nlohmann_json target; 3.9 is the first release with ordered_json, used by the unit tests.
+if (USE_SYSTEM_JSON)
+	find_package(nlohmann_json 3.9 REQUIRED)
+else()
+	add_subdirectory(ref/json)
+endif()
 target_link_libraries(eu07_settings INTERFACE nlohmann_json::nlohmann_json)
-target_include_directories(eu07_settings INTERFACE ${NLOHMANN_JSON_INCLUDE_INSTALL_DIR})
 
 
 
@@ -930,13 +1062,16 @@ if (WIN32)
 endif()
 
 # http client of the editor, for the orthophoto, the terrain model and the topo map of geoportal.gov.pl: WinHTTP on Windows,
-# libcurl elsewhere when available
+# libcurl elsewhere when available. libcurl isn't linked: only its headers are used, and editor/editorHttp.cpp loads the
+# system's libcurl at run time (dlopen), so the game starts on a system without it and only the editor's downloads are off
+# there. the package doesn't bundle it either (CMake_modules/bundle_runtime_libs.cmake)
 if (WIN32)
 	target_link_libraries(eu07_settings INTERFACE winhttp)
 else()
 	find_package(CURL QUIET)
 	if (CURL_FOUND)
-		target_link_libraries(eu07_settings INTERFACE CURL::libcurl)
+		target_include_directories(eu07_settings INTERFACE $<TARGET_PROPERTY:CURL::libcurl,INTERFACE_INCLUDE_DIRECTORIES>)
+		target_link_libraries(eu07_settings INTERFACE ${CMAKE_DL_LIBS})
 		target_compile_definitions(eu07_settings INTERFACE EU07_WITH_CURL)
 	else()
 		message(STATUS "libcurl not found: the editor's orthophoto and terrain model will only show what's cached, its topo map nothing")
@@ -992,14 +1127,29 @@ if (UNIX AND NOT APPLE AND BUNDLE_RUNTIME_LIBS)
 endif()
 
 if(WIN32 AND WITH_PYTHON)
+	# the Python runtime next to the game, copied when it isn't there yet or the Python install changed, rather
+	# than after every link of the game: the library alone is thousands of files. the folder is the game's
+	# RUNTIME_OUTPUT_DIRECTORY, spelled out: $<TARGET_FILE_DIR:eu07> here would make this target depend on the game
+	get_property(EU07_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+	if (EU07_MULTI_CONFIG)
+		set(EU07_PY_TARGET_DIR "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
+	else()
+		set(EU07_PY_TARGET_DIR "${CMAKE_BINARY_DIR}/bin")
+	endif()
+	set(EU07_PY_STAMP "${EU07_PY_TARGET_DIR}/python64/python_runtime.stamp")
 	add_custom_command(
-		TARGET ${PROJECT_NAME} POST_BUILD
-		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${EU07_PY_DLL}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>"
-		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${EU07_PY_ZLIB}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>"
-		# Lib with its site-packages is huge, the script copies it only when the Python install has changed
-		COMMAND ${CMAKE_COMMAND} "-DPY_LIBDIR=${EU07_PY_LIBDIR}" "-DPY_DLLSDIR=${EU07_PY_DLLSDIR}" "-DDEST_DIR=$<TARGET_FILE_DIR:${PROJECT_NAME}>"
-			-P "${CMAKE_CURRENT_SOURCE_DIR}/CMake_modules/CopyPythonRuntime.cmake"
-	)
+		OUTPUT "${EU07_PY_STAMP}"
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${EU07_PY_DLL}" "${EU07_PY_TARGET_DIR}"
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${EU07_PY_ZLIB}" "${EU07_PY_TARGET_DIR}"
+		COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${EU07_PY_LIBDIR}" "${EU07_PY_TARGET_DIR}/python64/Lib"
+		COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${EU07_PY_DLLSDIR}" "${EU07_PY_TARGET_DIR}/python64/DLLs"
+		COMMAND ${CMAKE_COMMAND} -E touch "${EU07_PY_STAMP}"
+		DEPENDS "${EU07_PY_DLL}" "${EU07_PY_ZLIB}"
+		COMMENT "Copying the Python runtime next to the game"
+		VERBATIM)
+	add_custom_target(eu07_python_runtime DEPENDS "${EU07_PY_STAMP}")
+	set_target_properties(eu07_python_runtime PROPERTIES FOLDER "libraries")
+	add_dependencies(${PROJECT_NAME} eu07_python_runtime)
 endif()
 
 # the Visual C++ runtime the simulator is built with, next to it: older runtimes installed in the system crash the programs of newer
@@ -1021,7 +1171,11 @@ if (WITH_WASM)
 	target_link_libraries(${PROJECT_NAME} eu07_wamr)
 endif ()
 
-# yaml-cpp, for the descriptions of scenery templates edited in the scenery editor and for the heightmap terrain
+# yaml-cpp, for the descriptions of scenery templates edited in the scenery editor and for the heightmap terrain. a clone made before
+# the submodule was added has it empty, or under an older url
+if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/yaml-cpp/CMakeLists.txt")
+	message(FATAL_ERROR "the submodule ref/yaml-cpp is empty: git submodule sync && git submodule update --init --recursive")
+endif()
 add_subdirectory("ref/yaml-cpp" "${CMAKE_CURRENT_BINARY_DIR}/yaml-cpp" EXCLUDE_FROM_ALL)
 target_link_libraries(eu07_settings INTERFACE yaml-cpp)
 

@@ -67,23 +67,25 @@ definition skoda() {
 
 // the locomotive running with the line contactors closed and the camshaft at Position, the master controller moved
 // to Controller, in the given direction; the time since the last step of the camshaft long enough for the next one
-void running(TMoverParameters &Locomotive, int const Direction, int const Position, int const Controller) {
+void running(physics::Vehicle &Locomotive, int const Direction, int const Position, int const Controller) {
 	Locomotive.CabActive = 1;
 	Locomotive.DirActive = Direction;
-	Locomotive.Mains = true;
-	Locomotive.PipePress = 5.0; // bar, the pressure switch lets the line contactors close
-	Locomotive.BrakePress = 0.0;
-	Locomotive.StLinFlag = true;
+	Locomotive.lineBreaker.Close();
+	Locomotive.brakePipe.SetPressure(5.0); // bar, the pressure switch lets the line contactors close
+	Locomotive.brakes.cylinderPressure = 0.0;
+	Locomotive.lineContactors.Close();
 	Locomotive.MainCtrlActualPos = Position;
-	Locomotive.MainCtrlPos = Controller;
-	Locomotive.LastRelayTime = 10.0;
+	Locomotive.SetMainCtrlPos(Controller);
+	Locomotive.lineContactors.RestartSwitchTimer();
+	Locomotive.lineContactors.AdvanceSwitchTimer(10.0);
 }
 
 // steps the camshaft as the physics does, each step once the delay since the previous one passed; returns where it
 // ended up
-int run_camshaft(TMoverParameters &Locomotive, int const Steps) {
+int run_camshaft(physics::Vehicle &Locomotive, int const Steps) {
 	for (int step = 0; step < Steps; ++step) {
-		Locomotive.LastRelayTime = 10.0;
+		Locomotive.lineContactors.RestartSwitchTimer();
+		Locomotive.lineContactors.AdvanceSwitchTimer(10.0);
 		Locomotive.AutoRelayCheck();
 	}
 	return Locomotive.MainCtrlActualPos;
@@ -93,43 +95,43 @@ int run_camshaft(TMoverParameters &Locomotive, int const Steps) {
 
 TEST_CASE("camshaft: running backwards, the camshaft goes back down from the last series position (eu07/maszyna#393)") {
 	vehicle locomotive{skoda()};
-	auto &mover{locomotive.mover()};
-	REQUIRE(mover.HasCamshaft);
-	REQUIRE(mover.RlistSize == 43);
-	REQUIRE(mover.RList[22].Bn == 1);
-	REQUIRE(mover.RList[23].Bn == 2);
+	auto &physics{locomotive.physics()};
+	REQUIRE(physics.HasCamshaft);
+	REQUIRE(physics.RlistSize == 43);
+	REQUIRE(physics.RList[22].Bn == 1);
+	REQUIRE(physics.RList[23].Bn == 2);
 
 	SUBCASE("the controller turned back a few positions") {
-		running(mover, -1, 22, 15);
-		CHECK(run_camshaft(mover, 1) == 21); // it used to stay at 22
-		CHECK(run_camshaft(mover, 10) == 15);
+		running(physics, -1, 22, 15);
+		CHECK(run_camshaft(physics, 1) == 21); // it used to stay at 22
+		CHECK(run_camshaft(physics, 10) == 15);
 	}
 	SUBCASE("the controller turned back to zero: the camshaft runs down and the line contactors open") {
-		running(mover, -1, 22, 0);
-		run_camshaft(mover, 30);
-		CHECK(mover.MainCtrlActualPos == 0);
-		CHECK_FALSE(mover.StLinFlag); // the motors don't pull any more
+		running(physics, -1, 22, 0);
+		run_camshaft(physics, 30);
+		CHECK(physics.MainCtrlActualPos == 0);
+		CHECK_FALSE(physics.lineContactors.IsClosed()); // the motors don't pull any more
 	}
 }
 
 TEST_CASE("camshaft: running backwards, the camshaft still doesn't go past the series connection") {
 	vehicle locomotive{skoda()};
-	auto &mover{locomotive.mover()};
-	running(mover, -1, 20, 43);
-	CHECK(run_camshaft(mover, 10) == 22);
+	auto &physics{locomotive.physics()};
+	running(physics, -1, 20, 43);
+	CHECK(run_camshaft(physics, 10) == 22);
 
 	SUBCASE("unless more branches are allowed backwards") {
-		mover.BackwardsBranchesAllowed = 2;
-		CHECK(run_camshaft(mover, 20) == 34);
+		physics.BackwardsBranchesAllowed = 2;
+		CHECK(run_camshaft(physics, 20) == 34);
 	}
 }
 
 TEST_CASE("camshaft: running forwards, the camshaft goes through all the connections and back") {
 	vehicle locomotive{skoda()};
-	auto &mover{locomotive.mover()};
-	running(mover, 1, 20, 43);
-	CHECK(run_camshaft(mover, 30) == 43);
+	auto &physics{locomotive.physics()};
+	running(physics, 1, 20, 43);
+	CHECK(run_camshaft(physics, 30) == 43);
 
-	mover.MainCtrlPos = 10;
-	CHECK(run_camshaft(mover, 40) == 10);
+	physics.SetMainCtrlPos(10);
+	CHECK(run_camshaft(physics, 40) == 10);
 }

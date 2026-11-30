@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
 #include "audio/audiorenderer_extra.h"
+#include "physics/vehicle.h"
 
 // constructors
 sound_source::sound_source( sound_placement const Placement, float const Range ) :
@@ -977,7 +978,7 @@ sound_source::update_soundproofing() {
             listenervehicle ?
                 3 : // external view
                 4 ) : // free roam view
-        listenervehicle->MoverParameters->CabOccupied ) }; // some internal view so we can be sure listener isn't a nullptr
+        listenervehicle->physics->CabOccupied() ) }; // some internal view so we can be sure listener isn't a nullptr
     // location-based gain factor:
     std::uintptr_t soundproofingstamp =
         reinterpret_cast<std::uintptr_t>( listenervehicle )
@@ -1010,6 +1011,8 @@ sound_source::update_soundproofing() {
                     occupiedcab );
         }
     }
+    // the walls muffle the sound, the trim below only lowers its volume
+    m_properties.soundproofing_hf = m_properties.soundproofing;
     // for ambient sounds reduce their volume to account for their placement right on top of the listener
     if( m_range < -1 ) {
         m_properties.soundproofing *= 0.4f;

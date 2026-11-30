@@ -14,7 +14,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Classes.h"
 #include "interfaces/IMaterial.h"
-#include "MOVER.h"
+#include "model/materialdata.h"
+#include "physics/vehicletypes.h"
+#include "physics/derailment.h"
+#include "physics/consistbraking.h"
+#include "vehicle/derailmotion.h"
 #include "world/TrkFoll.h"
 #include "vehicle/Button.h"
 #include "vehicle/AirCoupler.h"
@@ -22,12 +26,15 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/sound.h"
 #include "world/Spring.h"
 #include "vehicle/mirrors.h"
+#include "vehicle/doorwings.h"
 #include "scripting/scriptscreenrules.h"
 
+#include <array>
 #include <vector>
 #include <memory>
 
 class script_screen; // scripting/scriptscreens.h
+namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
 enum class script_language; // scripting/scriptscreens.h
 
 #define EU07_SOUND_BOGIESOUNDS
@@ -135,7 +142,7 @@ public:
 // destructor
     ~TAnim();
 // methods
-	int TypeSet(int i, TMoverParameters currentMover, int fl = 0); // ustawienie typu
+	int TypeSet(int i, physics::Vehicle currentPhysics, int fl = 0); // ustawienie typu
 	    // members
     union
     {
@@ -185,26 +192,17 @@ enum class announcement_t : int {
 };
 
 // parameters for the material object, as currently used by various simulator models
-struct material_data {
-
-    int textures_alpha{ 0x30300030 }; // maska przezroczystości tekstur. default: tekstury wymienne nie mają przezroczystości
-    material_handle replacable_skins[ 5 ] = { null_handle, null_handle, null_handle, null_handle, null_handle }; // McZapkie:zmienialne nadwozie
-    int multi_textures{ 0 }; //<0 tekstury wskazane wpisem, >0 tekstury z przecinkami, =0 jedna
-
-    // assigns specified texture or a group of textures to replacable texture slots
-    void assign( std::string const &Replacableskin );
-};
-
 class TDynamicObject { // klasa pojazdu
 
     friend opengl46_renderer;
+    friend class vehicle_table;
 
 public:
     static bool bDynamicRemove; // moved from ground
 
 //private: // położenie pojazdu w świecie oraz parametry ruchu
     glm::dvec3 vPosition; // Ra: pozycja pojazdu liczona zaraz po przesunięciu
-	glm::dvec3 vCoulpler[2]; // współrzędne sprzęgów do liczenia zderzeń czołowych
+	ByEnd<glm::dvec3> vCoulpler; // współrzędne sprzęgów do liczenia zderzeń czołowych
 	glm::dvec3 vUp, vFront, vLeft; // wektory jednostkowe ustawienia pojazdu
     int iDirection; // kierunek pojazdu względem czoła składu (1=zgodny,0=przeciwny)
     TTrackShape ts; // parametry toru przekazywane do fizyki
@@ -224,13 +222,13 @@ public:
     std::string asTrack; // nazwa toru początkowego; wywalić?
     std::string asDestination; // dokąd pojazd ma być kierowany "(stacja):(tor)"
 	glm::dmat4 mMatrix; // macierz przekształcenia do renderowania modeli
-    TMoverParameters *MoverParameters; // parametry fizyki ruchu oraz przeliczanie
-    inline TDynamicObject *NextConnected() { return MoverParameters->Neighbours[ end::rear ].vehicle; }; // pojazd podłączony od strony sprzęgu 1 (kabina -1)
-    inline TDynamicObject *PrevConnected() { return MoverParameters->Neighbours[ end::front ].vehicle; }; // pojazd podłączony od strony sprzęgu 0 (kabina 1)
-    inline TDynamicObject *NextConnected() const { return MoverParameters->Neighbours[ end::rear ].vehicle; }; // pojazd podłączony od strony sprzęgu 1 (kabina -1)
-    inline TDynamicObject *PrevConnected() const { return MoverParameters->Neighbours[ end::front ].vehicle; }; // pojazd podłączony od strony sprzęgu 0 (kabina 1)
-    inline int NextConnectedNo() const { return MoverParameters->Neighbours[ end::rear ].vehicle_end; }
-    inline int PrevConnectedNo() const { return MoverParameters->Neighbours[ end::front ].vehicle_end; }
+    physics::Vehicle *physics; // parametry fizyki ruchu oraz przeliczanie
+    TDynamicObject *NextConnected(); // pojazd podłączony od strony sprzęgu 1 (kabina -1)
+    TDynamicObject *PrevConnected(); // pojazd podłączony od strony sprzęgu 0 (kabina 1)
+    TDynamicObject *NextConnected() const; // pojazd podłączony od strony sprzęgu 1 (kabina -1)
+    TDynamicObject *PrevConnected() const; // pojazd podłączony od strony sprzęgu 0 (kabina 1)
+    int NextConnectedNo() const;
+    int PrevConnectedNo() const;
 
     // Dev tools
 	void Reload();
@@ -244,6 +242,7 @@ public:
     TModel3d *mdLowPolyInt; // ABu 010305: wnetrze lowpoly
     std::array<TSubModel *, 3> LowPolyIntCabs {}; // pointers to low fidelity version of individual driver cabs
     bool JointCabs{ false }; // flag for vehicles with multiple virtual 'cabs' sharing location and 3d model(s)
+    bool SingleDesk{ false }; // the joint cabs 1 and 2 are one desk: same model, same driver seat (driver figures, eu07/maszyna#535)
     std::vector<TModel3d *> mdAttachments; // additional models attached to main body
     struct destination_data {
         TSubModel *sign { nullptr }; // submodel mapped with replacable texture -4
@@ -304,6 +303,12 @@ private:
     void UpdateDoorRotate(TAnim *pAnim); // animacja drzwi - obrót
     void UpdateDoorFold(TAnim *pAnim); // animacja drzwi - składanie
 	void UpdateDoorPlug(TAnim *pAnim);      // animacja drzwi - odskokowo-przesuwne
+    // a wing with its own kind of animation, given in the .mmd (animdoor:), in place of the one of the .fiz
+    void UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec );
+    // sets the update of a door wing animation, for its own kind if the .mmd gives one, otherwise for the .fiz
+    void bind_door_animation( TAnim &Animation );
+    // door wings animated in their own way, from the .mmd (eu07/maszyna#70)
+    std::vector<door_wings::wing_spec> m_doorwings;
 	void UpdatePant(TAnim *pAnim); // animacja pantografu
     void UpdatePlatformTranslate(TAnim *pAnim); // doorstep animation, shift
     void UpdatePlatformRotate(TAnim *pAnim); // doorstep animation, rotate
@@ -413,14 +418,14 @@ private:
         sound_source step_open { sound_placement::general };
         sound_source step_close { sound_placement::general };
         sound_source permit_granted { sound_placement::general };
-        side placement {};
+        VehicleSide placement {};
     };
 
     struct mirror_sounds {
         sound_source unfold { sound_placement::general };
         sound_source fold { sound_placement::general };
-        side placement {};
-        int end {}; // of the vehicle, the mirror moves with the cab at this end occupied
+        VehicleSide placement {};
+        VehicleEnd end {}; // of the vehicle, the mirror moves with the cab at this end occupied
     };
 
     struct exchange_sounds {
@@ -474,7 +479,21 @@ private:
 		sound_source retarder { sound_placement::engine };
 
         void position( glm::vec3 const Location );
-		void render( TMoverParameters const &Vehicle, double const Deltatime );
+		void render( physics::Vehicle const &Vehicle, double const Deltatime );
+    private:
+        // the parts of render(), by subsystem
+        void renderPumpSounds( physics::Vehicle const &Vehicle );
+        void renderIgnitionSounds( physics::Vehicle const &Vehicle );
+        void renderEngineSounds( physics::Vehicle const &Vehicle, double const Deltatime );
+        void renderTurboSound( physics::Vehicle const &Vehicle, double const Deltatime );
+        void renderClutchSound( physics::Vehicle const &Vehicle );
+        void renderRetarderSound( physics::Vehicle const &Vehicle );
+        void renderTractionMotorSounds( physics::Vehicle const &Vehicle, double const Deltatime );
+        void renderMotorBlowerSounds( physics::Vehicle const &Vehicle );
+        void renderInverterSound( physics::Vehicle const &Vehicle );
+        void renderFanSounds( physics::Vehicle const &Vehicle );
+        void renderRelaySounds( physics::Vehicle const &Vehicle );
+        void renderTransmissionSound( physics::Vehicle const &Vehicle );
     };
     // single source per door (pair) on the centreline
     struct doorspeaker_sounds {
@@ -507,7 +526,7 @@ private:
 // members
     AirCoupler btCoupler1; // sprzegi
     AirCoupler btCoupler2;
-    std::array<TModel3d *, 2> m_coupleradapters = { nullptr, nullptr };
+    ByEnd<TModel3d *> m_coupleradapters = { nullptr, nullptr };
     AirCoupler btCPneumatic1; // sprzegi powietrzne //yB - zmienione z Button na AirCoupler - krzyzyki
     AirCoupler btCPneumatic2;
     AirCoupler btCPneumatic1r; // ABu: to zeby nie bylo problemow przy laczeniu wagonow,
@@ -596,12 +615,12 @@ private:
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
-    std::array<coupler_sounds, 2> m_couplersounds; // always front and rear
+    ByEnd<coupler_sounds> m_couplersounds; // always front and rear
     std::vector<pantograph_sounds> m_pantographsounds; // typically 2 but can be less (or more?)
     std::vector<door_sounds> m_doorsounds; // can expect symmetrical arrangement, but don't count on it
     bool m_doorlocks { false }; // sound helper, current state of door locks
     std::vector<mirror_sounds> m_mirrorsounds;
-    std::array<mirror_moves::motion, 2> m_mirrormotion; // indexed by side: right, left
+    BySide<mirror_moves::motion> m_mirrormotion; // indexed by side: right, left
     sound_source sHorn1 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn2 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
     sound_source sHorn3 { sound_placement::external, 5 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
@@ -634,7 +653,7 @@ private:
 
     bool renderme; // yB - czy renderowac
     float ModCamRot;
-    int iInventory[ 2 ] { 0, 0 }; // flagi bitowe posiadanych submodeli (np. świateł)
+    ByEnd<int> iInventory { 0, 0 }; // flagi bitowe posiadanych submodeli (np. świateł)
 	bool btnOn; // ABu: czy byly uzywane buttony, jesli tak, to po renderingu wylacz
                 // bo ten sam model moze byc jeszcze wykorzystany przez inny obiekt!
 
@@ -646,7 +665,7 @@ private:
     std::string asModel;
 
   private:
-    TDynamicObject *ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler ) const;
+    TDynamicObject *ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine = false ) const;
     void ABuCheckMyTrack();
 
     std::string rTypeName; // nazwa typu pojazdu
@@ -658,16 +677,13 @@ private:
 	bool HeadlightsAoff{false}; // wygaszone swiatelki A
 	bool HeadlightsBoff{false}; // wygaszone swiatelki B
     // checks whether there's unbroken connection of specified type to specified vehicle
-    bool is_connected( TDynamicObject const *Vehicle, coupling const Coupling = coupling::coupler ) const;
+    bool is_connected( TDynamicObject const *Vehicle, CouplingSet const couplings = Coupling::coupler ) const;
 	TDynamicObject * PrevAny() const;
-	TDynamicObject * Prev(int C = -1) const;
-	TDynamicObject * Next(int C = -1) const;
-    void SetdMoveLen(double dMoveLen) {
-        MoverParameters->dMoveLen = dMoveLen; }
-    void ResetdMoveLen() {
-        MoverParameters->dMoveLen = 0; }
-    double GetdMoveLen() {
-        return MoverParameters->dMoveLen; }
+	TDynamicObject * Prev(CouplingSet couplings = CouplingSet::All()) const; // the vehicle coupled with any of the couplings given
+	TDynamicObject * Next(CouplingSet couplings = CouplingSet::All()) const;
+    void SetdMoveLen(double dMoveLen);
+    void ResetdMoveLen();
+    double GetdMoveLen();
 
     int GetPneumatic(bool front, bool red);
     void SetPneumatic(bool front, bool red);
@@ -688,7 +704,7 @@ private:
 
 	TDynamicObject * ABuScanNearestObject(glm::vec3 pos, TTrack *Track, double ScanDir, double ScanDist,
 	                                                int &CouplNr);
-    TDynamicObject * GetFirstDynamic(int cpl_type, int cf = 1);
+    TDynamicObject * GetFirstDynamic(VehicleEnd cpl_type, CouplingSet cf = Coupling::coupler);
 	void ABuSetModelShake(glm::dvec3 mShake);
 
     // place in vehicle_table::m_items, set by its update for the groups of the physics steps on many threads
@@ -740,12 +756,110 @@ private:
     // feeds the script destination sign with fresh data, when it is shown and due
     void update_script_destination();
     bool Update(double dt, double dt1);
+private:
+    // the steps of Update() (vehicle/dynamic/update.cpp)
+    void updateTrackParameters();
+    void updateCouplingState();
+    void updateTractionVoltage( double dt1 );
+    void updateDriver( double dt1 );
+    void distributeInductionBraking( double dt1 );
+    void switchOffMainsWithoutBattery();
+    double moveByPhysics( double dt, double dt1 );
+    void updateAxleClatter( double dDOMoveLen );
+    void applyJointJolt( int axleindex );
+    void updateWheelAngles( double dt1 );
+    void updateCurrentCollectors( double dt1 );
+    void updatePantograph( int i, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantographVoltage( int i, TAnimPant const *p, double PantDiff, double fPantCurrent, double &fCurrent, double dt1 );
+    void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
+    void playPantographDropSounds();
+    void updateWipers( double dt1 );
+    void updateMirrors( double dt1 );
+public:
     bool FastUpdate(double dt);
     void Move(double fDistance);
     void FastMove(double fDistance);
+    // physics.derailment new, the vehicle off the track (vehicle/derailmotion.h): the offset of its body from the axis of
+    // the track at the place nearest to it, to the left of its front positive [m]; 0 while it's on the track
+    double off_track_offset() const;
+    // the gap between the ends of the vehicle and the one at its End, as they meet off the track [m]: negative the
+    // buffers pressed in
+    double off_track_gap( VehicleEnd End ) const;
+private:
+    // the axles moved along their tracks by the distance
+    void move_axles( double Distance );
+    // the vehicle placed on the track by its axles
+    void place_by_axles();
+    // the vehicle leaves the track: its motion on the ground begun, with the terrain around it
+    void begin_off_track();
+    // the vehicle off the track moved on the ground, by the distance along its heading, in the time of the frame
+    void move_off_track( double Distance );
+    // the terrain of the scenery around the vehicle off the track, as far as it may slide, for the ground under it: the
+    // one gathered for another vehicle where it covers that, gathered anew where it doesn't
+    void gather_off_track_terrain();
+    // at rest it keeps only the terrain under it, the rest of what was gathered (shared with others, perhaps) let go
+    void crop_off_track_terrain();
+    // the bed of the track at the axles, the level direction of the track there, and the side the derailment throws the
+    // vehicle to (1 the left of the front, -1 the right, 0 none): out of the curve of the track as designed, into it
+    // where a buckle bends the line the other way more (physics/derailment.h); on a straight track out of the turn of
+    // the path as it lies, a buckle on it
+    derail_motion::formation track_bed() const;
+    glm::dvec3 track_front() const;
+    int outward_side() const;
+    // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, over the step
+    // of the time [s]
+    void pull_neighbours( double Time );
+    // the scraping of the vehicle off the track, until it stops, and its state to the log every second
+    void update_off_track( double Deltatime );
+
+    std::shared_ptr<derail_motion::mesh_ground const> m_offtrackterrain; // none in a scenery without terrain
+    glm::dvec2 m_offtrackmin { 0.0 }; // what the terrain was gathered for
+    glm::dvec2 m_offtrackmax { 0.0 };
+    bool m_offtrackcropped { false }; // the terrain cut down to the one under it at rest
+    derail_motion::site m_offtracksite;
+    double m_offtracktime { 0.0 }; // of the frame, for the motion
+    double m_offtracklogdue { 0.0 };
+    double m_offtracktotal { 0.0 }; // the time off the track [s]
+    double m_offtrackgathered { 0.0 }; // the time the terrain was gathered at [s]
+    double m_offtrackslowdue { 0.0 }; // till another warning of a slow frame [s]
+    double m_offtrackupdatedue { 0.0 }; // and of a slow update
+    double m_offtrackaxles { 0.0 }; // the move along the track the axles didn't make yet [m]
+    glm::dvec3 m_offtrackfrom { 0.0 }; // where the body was when its move went into the axles last
+    bool m_offtrackscraping { false }; // the scraping of the vehicle off the track plays, looped
+    // the most triangles of terrain taken around the vehicle off the track
+    static constexpr std::size_t off_track_triangles { 400000 };
+    bool m_offtrackplaced { false }; // placed off the track: placed on it again once it's back on the rails
+    ByEnd<derailment::stretch> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
+    derailment::stretch m_struck; // on the rails: the distance a body off the track pushed it sideways over the climbing limit
+    // the model, the axes and the coupling points placed by the motion off the track
+    void place_off_track();
+public:
     void RenderSounds();
+private:
+    // the parts of RenderSounds(), by subsystem
+    void renderAuxiliarySounds();
+    void renderBrakeCylinderSounds( double const brakepressureratio );
+    void renderEpBrakeSounds( double const dt );
+    void renderEmergencyBrakeSound();
+    void renderAirReleaseSounds( double const dt, double const brakepressureratio );
+    void renderSlipAndSandSounds();
+    double renderBrakeFrictionSounds( double const dt );
+    void renderSpringBrakeSounds();
+    void renderLoadExchangeSounds();
+    void renderDepartureSignalSounds();
+    void renderAnnouncementSounds();
+    void renderDoorSounds();
+    void renderHornSounds();
+    void renderRunningNoise( double const brakeforceratio );
+    void renderWheelFlatSound();
+    void renderCurveSound();
+    void renderStartJoltSound();
+    void renderPhysicsEventSounds();
+    void renderCouplerSounds();
+    void renderDerailmentSounds();
+public:
     // plays the sounds of the mirrors on the Side, of the occupied cab, starting the Event
-    void play_mirror_sounds( side const Side, mirror_moves::event const Event );
+    void play_mirror_sounds( VehicleSide const Side, mirror_moves::event const Event );
     inline glm::dvec3 GetPosition() const {
         return vPosition; };
     // converts location from vehicle coordinates frame to world frame
@@ -757,7 +871,7 @@ private:
     // pobranie współrzędnych tyłu
     inline glm::dvec3 RearPosition() const {
         return vCoulpler[iDirection]; };
-    inline glm::dvec3 CouplerPosition( end const End ) const {
+    inline glm::dvec3 CouplerPosition( VehicleEnd const End ) const {
         return vCoulpler[ End ]; }
     inline glm::dvec3 AxlePositionGet() {
         return iAxleFirst ?
@@ -785,12 +899,26 @@ private:
         return glm::value_ptr(mMatrix); };
     inline double * Matrix() {
         return glm::value_ptr(mMatrix); };
-    inline double GetVelocity() const {
-        return MoverParameters->Vel; };
-    inline double GetLength() const {
-        return MoverParameters->Dim.L; };
-    inline double GetWidth() const {
-        return MoverParameters->Dim.W; };
+    double GetVelocity() const;
+    double GetLength() const;
+    double GetWidth() const;
+    // what the renderer reads of the physics of the vehicle (vehicle/dynamic/lights.cpp), so that it doesn't reach into it
+    TDimension const &Dimensions() const;
+    double Speed() const; // along the vehicle, signed [m/s]
+    int ActiveCab() const; // the cab the vehicle is driven from: 1 the front one, -1 the rear one, 0 none
+    float CompartmentLightIntensity() const;
+    double CouplerAdapterHeight( VehicleEnd End ) const;
+    double CouplerAdapterLength( VehicleEnd End ) const;
+    // the shares of the launch velocity and of the opacity of the smoke of the engine's exhaust, from the engine
+    void ExhaustScales( float &Velocity, float &Opacity ) const;
+    // the low voltage circuits have their power, for the lights
+    bool LowVoltagePowered() const;
+    // the lights switched on at an end, as the bits of light::
+    int LightsSwitchedOn( VehicleEnd End ) const;
+    // the factor of the intensity of the headlights by the dimming and the high beam switches (DimHeadlights, HighBeamLights)
+    double HeadlightsMultiplier() const;
+    // the colour of the headlights, 0..1
+    glm::vec3 HeadlightsColor() const;
     double radius() const;
     // calculates distance between event-starting axle and front of the vehicle
     double tracing_offset() const;
@@ -799,6 +927,39 @@ private:
 
     // McZapkie-260202
     void LoadMMediaFile(std::string const &TypeName, std::string const &ReplacableSkin);
+    // the parts of LoadMMediaFile (vehicle/dynamic/mmd.cpp): the sections of the .mmd file, their groups of keywords and the end of loading
+private:
+    void loadModelsSection( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName, std::string const &ReplacableSkin );
+    void loadModelsKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    bool loadModelsGeneralKeyword( cParser &parser, std::string &token, std::string &asAnimName );
+    bool loadModelsWheelKeyword( cParser &parser, std::string &token, std::string &asAnimName );
+    bool loadModelsPantographLowerKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    bool loadModelsPantographUpperKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    bool loadModelsLinkageKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    bool loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
+    void loadModelsMirrorWiperKeyword( cParser &parser, std::string &token, std::string &asAnimName );
+    void loadSoundsSection( cParser &parser, std::string &token );
+    void loadSoundsKeyword( cParser &parser, std::string &token );
+    bool loadSoundsEngineKeyword( cParser &parser, std::string &token );
+    bool loadSoundsMotorKeyword( cParser &parser, std::string_view token );
+    bool loadSoundsBrakeKeyword( cParser &parser, std::string_view token );
+    bool loadSoundsDeviceKeyword( cParser &parser, std::string_view token );
+    bool loadSoundsDoorKeyword( cParser &parser, std::string_view token );
+    bool loadSoundsOtherKeyword( cParser &parser, std::string_view token );
+    void loadSoundsAnnouncementKeyword( cParser &parser, std::string &token );
+    void loadLocationsSection( cParser &parser, std::string &token );
+    void loadInternalDataSection( cParser &parser, std::string &token );
+    // cabplaces: what the section says of the cabs 1 and 2, for the driver figures
+    void loadInternalDataKeyword( cParser &parser, std::string &token, std::array<driver_figure::cab_place, 2> &cabplaces );
+    bool loadInternalDataDeviceKeyword( cParser &parser, std::string &token, std::array<driver_figure::cab_place, 2> &cabplaces );
+    bool loadInternalDataCouplerKeyword( cParser &parser, std::string_view token );
+    bool loadInternalDataBufferKeyword( cParser &parser, std::string_view token );
+    void loadInternalDataCabKeyword( cParser &parser, std::string_view token, std::array<driver_figure::cab_place, 2> &cabplaces );
+    void finishLoadingMMediaFile( std::string const &asFileName, std::string const &ReplacableSkin );
+    void assignDefaultMMediaSounds();
+    void initMMediaModels();
+    void positionMMediaSoundEmitters();
+public:
     TModel3d *LoadMMediaFile_mdload( std::string const &Name ) const;
 
     inline double ABuGetDirection() const { // ABu.
@@ -819,23 +980,23 @@ private:
             Axle1.GetTrack() :
             Axle0.GetTrack(); };
 
-    void couple( int const Side );
-    int uncouple( int const Side );
-    bool attach_coupler_adapter( int const Side, bool const Enforce = false );
-    bool remove_coupler_adapter( int const Side );
+    void couple( VehicleEnd const Side );
+    int uncouple( VehicleEnd const Side );
+    bool attach_coupler_adapter( VehicleEnd const Side, bool const Enforce = false );
+    bool remove_coupler_adapter( VehicleEnd const Side );
     void RadioStop();
 	void Damage(char flag);
 	void pants_up();
     void SetLights();
     void SetLightDimmings();
     void RaLightsSet(int head, int rear);
-    int LightList( end const Side ) const { return iInventory[ Side ]; }
+    int LightList( VehicleEnd const Side ) const { return iInventory[ Side ]; }
     bool has_signal_pc1_on() const;
     bool has_signal_pc2_on() const;
     bool has_signal_pc5_on() const;
-    bool has_signal_on( int const Side, int const Pattern ) const;
+    bool has_signal_on( VehicleEnd const Side, int const Pattern ) const;
     void set_cab_lights( int const Cab, float const Level );
-    TDynamicObject * FirstFind(int &coupler_nr, int cf = 1);
+    TDynamicObject * FirstFind(int &coupler_nr, CouplingSet cf = Coupling::coupler);
     float GetEPP(); // wyliczanie sredniego cisnienia w PG
     int DirectionSet(int d); // ustawienie kierunku w składzie
     // odczyt kierunku w składzie; returns 1 if true, -1 otherwise
@@ -846,15 +1007,19 @@ private:
     TDynamicObject * Neighbour(int &dir);
     // updates potential collision sources
     void update_neighbours();
-    // locates potential collision source within specified range, scanning its route in specified direction
-    auto find_vehicle( int const Direction, double const Range ) const -> std::tuple<TDynamicObject *, int, double, bool>;
+    // physics.derailment new: the vehicle and the other one, one of them off the track, are in line, close enough
+    // across to run into each other
+    bool in_line_with( TDynamicObject const &Other ) const;
+    // locates potential collision source within specified range, scanning its route in specified direction. InLine:
+    // physics.derailment new, the scan goes on past a vehicle off the track beside the line (or beside this one off it)
+    auto find_vehicle( int const Direction, double const Range, bool const InLine = false ) const -> std::tuple<TDynamicObject *, int, double, bool>;
     // locates potential vehicle connected with specific coupling type and satisfying supplied predicate
     template <typename Predicate_>
-    auto find_vehicle( coupling const Coupling, Predicate_ const Predicate ) -> TDynamicObject *;
+    auto find_vehicle( CouplingSet const couplings, Predicate_ const Predicate ) -> TDynamicObject *;
     TDynamicObject * FindPowered();
     TDynamicObject * FindPantographCarrier();
     template <typename UnaryFunction_>
-    void for_each( coupling const Coupling, UnaryFunction_ const Function );
+    void for_each( CouplingSet const couplings, UnaryFunction_ const Function );
     void ParamSet(int what, int into);
     // zapytanie do AI, po którym segmencie skrzyżowania jechać
     int RouteWish(TTrack *tr);
@@ -879,13 +1044,10 @@ private:
     float soundproofing( int const Placement, int const Listener ) const {
         return m_soundproofing[ Placement - 1 ][ Listener + 1 ]; }
 
-    double MED[9][8]; // lista zmiennych do debugowania hamulca ED
-    static std::string const MED_labels[ 8 ];
-	std::ofstream MEDLogFile; // zapis parametrów hamowania
-	double MEDLogTime = 0;
-	double MEDLogInactiveTime = 0;
-	int MEDLogCount = 0;
-	double MED_oldFED = 0;
+    // the blending of the ED and EP brakes of the consist this vehicle leads, with induction motors
+    physics::ConsistBrakeBlending brakeBlending;
+    // the state of each pantograph the sounds last followed, up or down
+    ByEnd<bool> m_pantographsoundstate{ false, false };
 
 // vehicle shaking calculations
 // TBD, TODO: make an object out of it
@@ -948,6 +1110,13 @@ public:
     // records the odometer states of the vehicles and saves them for the next sessions
     void
         save_odometers();
+    // physics.derailment new: the terrain gathered for a vehicle off the track which covers the rectangle from Min to Max
+    // (x, z), shared by the vehicles which slide over it; none where no vehicle has one. it lives as long as one of them
+    // keeps it
+    std::shared_ptr<derail_motion::mesh_ground const>
+        off_track_terrain( glm::dvec2 const &Min, glm::dvec2 const &Max );
+    void
+        share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
 
 private:
     // maintenance; removes from tracks consists with vehicles marked as disabled
@@ -965,25 +1134,41 @@ private:
     // the trains it closes in on
     void
         update_coupler_physics() const;
+    // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
+    void
+        update_brake_pipes( double const Deltatime );
+    // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
+    // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
+    // what the bodies overlap by goes to the log every second
+    void
+        update_off_track_contacts( double const Deltatime );
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
+    // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
+    // which ones; till the next line in the log [s]; once all of them came to rest it is logged no more
+    double m_overlapmost { 0.0 };
+    std::string m_overlappair;
+    double m_overlapdue { 1.0 };
+    bool m_overlaplogged { false };
+    std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
+    std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()
 };
 
 
 template <typename Predicate_>
 auto
-TDynamicObject::find_vehicle( coupling const Coupling, Predicate_ const Predicate ) -> TDynamicObject * {
+TDynamicObject::find_vehicle( CouplingSet const couplings, Predicate_ const Predicate ) -> TDynamicObject * {
 
     if( Predicate( this ) ) {
         return this; }
     // try first to look towards the rear
     auto *vehicle { this };
-    while( ( vehicle = vehicle->Next( Coupling ) ) != nullptr ) {
+    while( ( vehicle = vehicle->Next( couplings ) ) != nullptr ) {
         if( Predicate( vehicle ) ) {
             return vehicle; } }
     // if we didn't yet find a suitable vehicle try in the other direction
     vehicle = this;
-    while( ( vehicle = vehicle->Prev( Coupling ) ) != nullptr ) {
+    while( ( vehicle = vehicle->Prev( couplings ) ) != nullptr ) {
         if( Predicate( vehicle ) ) {
             return vehicle; } }
     // if we still don't have a match give up
@@ -992,16 +1177,16 @@ TDynamicObject::find_vehicle( coupling const Coupling, Predicate_ const Predicat
 
 template <typename UnaryFunction_>
 void
-TDynamicObject::for_each( coupling const Coupling, UnaryFunction_ const Function ) {
+TDynamicObject::for_each( CouplingSet const couplings, UnaryFunction_ const Function ) {
 
     Function( this );
     // walk first towards the rear
     auto *vehicle { this };
-    while( ( vehicle = vehicle->Next( Coupling ) ) != nullptr ) {
+    while( ( vehicle = vehicle->Next( couplings ) ) != nullptr ) {
         Function( vehicle ); }
     // then towards the front
     vehicle = this;
-    while( ( vehicle = vehicle->Prev( Coupling ) ) != nullptr ) {
+    while( ( vehicle = vehicle->Prev( couplings ) ) != nullptr ) {
         Function( vehicle ); }
 }
 
