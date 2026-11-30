@@ -26,7 +26,7 @@ namespace trees
 {
 
 // the name of the variant of the pool a model is of (treegenx/dab_szypulkowy_h14_o_v2), the model made for a time of the year
-// (models/treegenx/winter_40_g13/dab_szypulkowy_h14_o_v2) as well; empty for a model which isn't one of the pool. Name: in lower
+// (models/treegenx/winter_40_g14/dab_szypulkowy_h14_o_v2) as well; empty for a model which isn't one of the pool. Name: in lower
 // case, without the extension. Models: the folder of the models of the game, which a name may begin with
 std::string variant_of(std::string_view Name, std::string_view Models = "models/");
 
@@ -38,7 +38,7 @@ class session_models
 {
   public:
 	// sees to it the model of a variant is there. Made: its name among the models of the game
-	// (treegenx/summer_40_g13/dab_szypulkowy_h14_o_v2). returns: false with Error set where it can't be
+	// (treegenx/summer_40_g14/dab_szypulkowy_h14_o_v2). returns: false with Error set where it can't be
 	using maker = std::function<bool(variant const &Variant, std::string const &Made, std::string &Error)>;
 	// told of a variant whose model can't be made, once
 	using reporter = std::function<void(variant const &Variant, std::string const &Error)>;

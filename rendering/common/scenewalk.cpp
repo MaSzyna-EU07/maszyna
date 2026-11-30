@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/walksync.h"
+#include "rendering/common/swayscope.h"
 #include "utilities/color.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -84,27 +85,6 @@ bool is_listed_glow(std::string_view const Name, std::string_view const List)
 	}
 	return false;
 }
-
-// the flag of the draws of a model, set while it's drawn: 1 for a tree of TreeGenX, whose vertices then sway in the wind
-// (gl::model_ubs::swaying, tree_sway.glsl). every other draw keeps what was there before, 0
-class sway_scope
-{
-public:
-	sway_scope(float &Flag, TModel3d const *Model) : m_flag{Flag}, m_before{Flag}
-	{
-		m_flag = ((Model != nullptr) && Model->sways()) ? 1.f : 0.f;
-	}
-	~sway_scope()
-	{
-		m_flag = m_before;
-	}
-	sway_scope(sway_scope const &) = delete;
-	sway_scope &operator=(sway_scope const &) = delete;
-
-private:
-	float &m_flag;
-	float m_before;
-};
 
 } // namespace
 

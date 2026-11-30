@@ -43,6 +43,8 @@ std::optional<bool> folder_writable;
 std::size_t unwritten{0};
 // the species whose profiles (data/treegenx/) were told to have slips in them: once a species, not for each of its variants
 std::unordered_set<std::string> told_profiles;
+// the variants left without a model because the game isn't to make any (treegenx.generate no): told of once
+std::size_t ungenerated{0};
 
 // the day of the year the scenery starts on: the one the scenery or eu07.ini sets, else the date it starts at. the clock of the
 // simulation is set only once the scenery is loaded, so it isn't asked
@@ -54,13 +56,17 @@ int starting_day()
 	return date.tm_yday + 1;
 }
 
-// the time of the year set in eu07.ini, else the one of the day the scenery starts on
+// the time of the year set in eu07.ini (in any case of the letters), else the one of the day the scenery starts on. a word
+// which is none of them is taken for auto, and the log says so
 trees::season season_now()
 {
 	using enum trees::season;
+	auto const asked{ToLower(Global.treegenx_season)};
 	for (auto const chosen : {spring, summer, autumn, winter})
-		if (Global.treegenx_season == trees::season_name(chosen))
+		if (asked == trees::season_name(chosen))
 			return chosen;
+	if (asked != "auto")
+		ErrorLog(std::format("TreeGenX: treegenx.season \"{}\" is none of auto, spring, summer, autumn, winter; the time of the year is taken from the date", Global.treegenx_season), logtype::model);
 	return trees::season_of(starting_day());
 }
 
@@ -96,8 +102,10 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 	auto const text{FileCased(path + ".t3d")};
 	if (false == binary.empty())
 	{
-		// the text model made once the game has its binary copy: the copy is read, the text only takes the room
-		if (false == text.empty())
+		// the text model made once the game has its binary copy: the copy is read, the text only takes the room. the copy is
+		// there only when the whole of it was written (TModel3d::Init() writes it under another name first), so the text isn't
+		// needed to make it again. with treegenx.generate off nothing of the trees is changed on the disk
+		if (Global.treegenx_generate && (false == text.empty()))
 		{
 			std::error_code error;
 			std::filesystem::remove(text, error);
@@ -106,6 +114,11 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 	}
 	if (false == text.empty())
 		return true;
+	if (false == Global.treegenx_generate)
+	{
+		Error = "treegenx.generate is off in eu07.ini";
+		return false;
+	}
 	// growing a tree takes a third of a second: where its model couldn't be written anyway it isn't grown
 	if (false == folder_writable.has_value())
 		folder_writable = can_write(std::filesystem::path{path}.parent_path());
@@ -140,6 +153,12 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 // can't be written to leaves out
 void failed(trees::variant const &Variant, std::string const &Error)
 {
+	if (false == Global.treegenx_generate)
+	{
+		if (0 == ungenerated++)
+			ErrorLog(std::format("TreeGenX: {}; the trees whose models aren't there yet are left out ({} the first of them)", Error, Variant.name()), logtype::model);
+		return;
+	}
 	if (folder_writable.has_value() && (false == *folder_writable))
 	{
 		if (0 == unwritten++)
@@ -204,6 +223,7 @@ void reset()
 	models.reset();
 	folder_writable.reset();
 	unwritten = 0;
+	ungenerated = 0;
 	told_profiles.clear();
 }
 

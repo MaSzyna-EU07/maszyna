@@ -2,6 +2,7 @@
 
 #include "doctest.h"
 
+#include "scratch.h"
 #include "world/trees/treeexport.h"
 #include "world/trees/treehabitat.h"
 #include "world/trees/treemath.h"
@@ -332,8 +333,10 @@ TEST_CASE("treegenx: a tree gets its variant and size from its seed, as tall as 
 	CHECK(first.scale.y * static_cast<float>(first.model.height) == doctest::Approx(17.3f));
 	CHECK(first.scale.x == doctest::Approx(first.scale.y).epsilon(0.15));
 	// the classes go up by the step: a class is never more than half a step off the tree
-	for (float height = 2.f; height < 40.f; height += 0.7f)
+	for (int step = 0; step < 55; ++step)
 	{
+		// from 2 m up to under 40 m, every 0.7 m
+		auto const height{2.f + 0.7f * static_cast<float>(step)};
 		auto const of{static_cast<float>(trees::class_height(height, pool))};
 		CHECK(of / height < 1.f + pool.step);
 		CHECK(height / of < 1.f + pool.step);
@@ -347,7 +350,8 @@ TEST_CASE("treegenx: a tree gets its variant and size from its seed, as tall as 
 
 TEST_CASE("treegenx: a variant is written as a text model for its time of the year")
 {
-	auto const path{(std::filesystem::temp_directory_path() / "treegenx_test" / "mirabelka_h4_o_v1.t3d").string()};
+	test::scratch_folder const folder{"treegenx_variant"};
+	auto const path{folder.path("mirabelka_h4_o_v1.t3d")};
 	trees::variant shrub;
 	shrub.species = "mirabelka";
 	shrub.height = 4;
@@ -365,7 +369,6 @@ TEST_CASE("treegenx: a variant is written as a text model for its time of the ye
 	unknown.species = "baobab";
 	CHECK_FALSE(trees::write_variant(unknown, trees::season::summer, 0.4f, "", path, error));
 	CHECK(error.find("baobab") != std::string::npos);
-	std::filesystem::remove_all(std::filesystem::path{path}.parent_path());
 	CHECK(trees::made_folder(trees::season::autumn, 0.4f) == std::format("treegenx/autumn_40_g{}/", trees::generator_version));
 	CHECK(trees::season_of(200) == trees::season::summer);
 	CHECK(trees::season_of(10) == trees::season::winter);
@@ -481,11 +484,11 @@ TEST_CASE("treegenx: the textures of a species tile, carry its colours and are w
 	CHECK(atlas.width == 64);
 	CHECK(atlas.rgb.size() == 64u * 64u * 3u);
 	CHECK(trees::texture_name(*oak, "bark") == "dab_szypulkowy_bark");
-	auto const path{(std::filesystem::temp_directory_path() / "treegenx_texture_test" / "bark.tga").string()};
+	test::scratch_folder const folder{"treegenx_texture"};
+	auto const path{folder.path("bark.tga")};
 	std::string error;
 	REQUIRE(trees::write_tga(bark, path, error));
 	CHECK(std::filesystem::file_size(path) == 18u + 64u * 64u * 3u);
-	std::filesystem::remove_all(std::filesystem::path{path}.parent_path());
 }
 
 namespace
@@ -786,9 +789,8 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 	CHECK(asked < trees::pool_distances[static_cast<std::size_t>(trees::occlusion_level)]);
 	// the model of a variant as it's written: the submodels the occlusion takes (sky_occlusion::gather_submodel(): those drawn at
 	// the distance) are those of that level, none of the nearest, and far fewer triangles than it
-	auto const folder{std::filesystem::temp_directory_path() / "treegenx_occlusion_test"};
-	std::filesystem::remove_all(folder);
-	auto const path{(folder / "dab_szypulkowy_h14_o_v1.t3d").string()};
+	test::scratch_folder const folder{"treegenx_occlusion"};
+	auto const path{folder.path("dab_szypulkowy_h14_o_v1.t3d")};
 	std::string error;
 	REQUIRE_MESSAGE(trees::write_variant(*trees::parse_variant("dab_szypulkowy_h14_o_v1"), trees::season::summer, 1.f, "", path, error), error);
 	std::ifstream file{path};
@@ -822,7 +824,6 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 		}
 	}
 	file.close();
-	std::filesystem::remove_all(folder);
 	REQUIRE(levels_taken.size() == 1);
 	CHECK(*levels_taken.begin() == std::format("lod{}", trees::occlusion_level));
 	CHECK(taken > 0);

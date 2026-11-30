@@ -344,7 +344,8 @@ public:
 	void LoadFromBinFile(std::string const &FileName, bool dynamic);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
     TSubModel *AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
-	void SaveToBinFile(std::string const &FileName);
+	// returns: whether the whole of the file was written
+	bool SaveToBinFile(std::string const &FileName);
 	uint32_t Flags() const { return iFlags; };
 	void Init();
 	// assigns each top level branch of the model, and everything below it, its own variant group id

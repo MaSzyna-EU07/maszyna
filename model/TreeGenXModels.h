@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 // the models of the trees of TreeGenX (world/trees/treepool.h) as the model manager loads them: a scenery names a variant of the
 // pool (treegenx/dab_szypulkowy_h14_o_v2), and the model loaded is the one of that variant made for the time of the year the
 // scenery is loaded at, made the first time it's asked for and kept among the models of the game
-// (models/treegenx/summer_40_g13/...), where the game makes its binary copy as it does for any text model.
+// (models/treegenx/summer_40_g14/..., the number being trees::generator_version), where the game also keeps its binary copy,
+// whatever convertmodels says. the game writes there on its own: treegenx.generate no in eu07.ini stops it, and the trees
+// whose models aren't there yet are then left out.
 // the time of the year is the one of the day the scenery starts on and stays for the session: the trees aren't made again when the
 // date changes on the way, a scenery loaded again takes the new one
 
@@ -37,7 +39,7 @@ float share();
 std::string_view season_name();
 
 // the name of the variant of the pool a model is of (treegenx/dab_szypulkowy_h14_o_v2), the model made for a time of the year
-// (models/treegenx/winter_40_g13/dab_szypulkowy_h14_o_v2) as well; empty for a model which isn't one of the pool. what a scenery
+// (models/treegenx/winter_40_g14/dab_szypulkowy_h14_o_v2) as well; empty for a model which isn't one of the pool. what a scenery
 // names, so the trees follow the time of the year it's loaded at
 std::string variant_of(std::string_view Name);
 
