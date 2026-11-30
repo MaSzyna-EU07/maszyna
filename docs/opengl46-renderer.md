@@ -265,6 +265,7 @@ shadows of the sun, see `headlight shadows:` in Shift+F12); with the vehicle on 
 | `gfx.lights.shadows.vehicles.range` | `50` | distance from the camera within which vehicles (and the occupied cab) cast the shadows of scenery lamps, metres; 0: only the scenery does |
 | `gfx.lights.shadows.headlights` | `2` | 0..4: how many sets of headlights (vehicle ends) cast shadows; 0: none |
 | `gfx.lights.shadows.headlights.range` | `250` | 10..1000: distance ahead of the vehicle within which things cast the shadows of its headlights, metres |
+| `gfx.lights.glare.fade yes/no` | `yes` | `yes`: the glare of a light point follows how much of its point is seen over time (up in 0.12 s, down in 0.6 s), so a flake of snow or a drop of rain going past the point doesn't blink the glare of a signal; `no`: the glare by the last occlusion query alone, as before. Both renderers |
 
 **The probe of the cab** (`gfx.cabprobe`, OpenGL and Vulkan): two cube maps drawn from the middle of the box of the cab model,
 in the space of the cab (they stay right while the vehicle moves): the light of the lights of the cab the cab reflects (the

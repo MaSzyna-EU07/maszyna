@@ -654,6 +654,10 @@ struct global_settings {
     // renderers leave them alone and the light comes from the geometry (gfx_skyvisibility); the flags stay in the scenery files for
     // the sound and the driver
     bool gfx_tunnelflags { false };
+    // the glare of a light point follows how much of its point is seen over time (gfx::glare_fade(): up in 0.12 s, down in 0.6 s)
+    // instead of being drawn by what the last occlusion query saw at once, so that a flake of snow or a drop of rain going past
+    // the point doesn't blink the glare of a signal. no: the glare as it was, by the last query alone
+    bool gfx_lights_glare_fade { true };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
     // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
     // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
