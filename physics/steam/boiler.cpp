@@ -404,22 +404,7 @@ double boiler::draught_flow(boiler_input const &Input, double const BlowerFlow) 
 {
 	constexpr int bisections{26};
 	constexpr double flow_limit{30.0};
-	auto const &ambient{m_parameters.ambient};
-	// the values of the input the search needs, taken by the lambda as values rather than through the reference
-	auto const door{Input.door};
-	auto const dampers{Input.dampers};
-	auto const nozzle_flow{Input.nozzle_flow};
-	auto const nozzle_velocity{Input.nozzle_velocity};
-	auto const nozzle_volume{Input.nozzle_volume};
-	// the vacuum the exhaust makes, plus the natural draught of the chimney, less what the gas path takes
-	auto const surplus{[this, door, dampers, nozzle_flow, nozzle_velocity, nozzle_volume, BlowerFlow, &ambient](double const Flow)
-	                   {
-		                   auto const burning{fire(Flow, door)};
-		                   auto const natural{gravity * 1.6 * ambient.pressure / air_gas_constant * (1.0 / ambient.temperature - 1.0 / std::max(burning.smokebox_temperature, ambient.temperature))};
-		                   auto const ejector{ejector_vacuum(nozzle_flow, nozzle_velocity, nozzle_volume, BlowerFlow, burning.gas_flow, burning.smokebox_temperature)};
-		                   return ejector + natural - resistance(Flow, dampers, burning.tube_pressure_drop);
-	                   }};
-	if (surplus(flow_limit) > 0.0)
+	if (draught_surplus(Input, BlowerFlow, flow_limit) > 0.0)
 	{
 		return flow_limit;
 	}
@@ -428,7 +413,7 @@ double boiler::draught_flow(boiler_input const &Input, double const BlowerFlow) 
 	for (auto bisection{0}; bisection < bisections; ++bisection)
 	{
 		auto const middle{0.5 * (low + high)};
-		if (surplus(middle) > 0.0)
+		if (draught_surplus(Input, BlowerFlow, middle) > 0.0)
 		{
 			low = middle;
 		}
@@ -440,8 +425,24 @@ double boiler::draught_flow(boiler_input const &Input, double const BlowerFlow) 
 	return 0.5 * (low + high);
 }
 
+double boiler::draught_surplus(boiler_input const &Input, double const BlowerFlow, double const AirFlow) const
+{
+	auto const pressure_outside{m_parameters.ambient.pressure};
+	auto const temperature_outside{m_parameters.ambient.temperature};
+	auto const burning{fire(AirFlow, Input.door)};
+	auto const natural{gravity * 1.6 * pressure_outside / air_gas_constant * (1.0 / temperature_outside - 1.0 / std::max(burning.smokebox_temperature, temperature_outside))};
+	auto const ejector{ejector_vacuum(Input.nozzle_flow, Input.nozzle_velocity, Input.nozzle_volume, BlowerFlow, burning.gas_flow, burning.smokebox_temperature)};
+	return ejector + natural - resistance(AirFlow, Input.dampers, burning.tube_pressure_drop);
+}
+
 boiler_output boiler::step(double const Deltatime, boiler_input const &Input)
 {
+	// no time to take: the boiler as it is
+	auto const time{usable_step(Deltatime)};
+	if (time <= 0.0)
+	{
+		return last;
+	}
 	constexpr double blower_overpressure_limit{1.2};
 	constexpr double clinker_per_ash{clinker_share};
 	constexpr double minimum_feed_pressure{3.0e5}; // gauge, under which the injectors don't feed
@@ -452,12 +453,12 @@ boiler_output boiler::step(double const Deltatime, boiler_input const &Input)
 	output.blower_flow = draught.blower_flow * Input.blower * std::min((pressure - ambient.pressure) / data.working_pressure, blower_overpressure_limit);
 	// the air follows the draught with the inertia of the gases of the boiler
 	auto const draughtflow{draught_flow(Input, output.blower_flow)};
-	air_flow += (draughtflow - air_flow) * std::min(Deltatime / draught.gas_inertia, 1.0);
+	air_flow += (draughtflow - air_flow) * std::min(time / draught.gas_inertia, 1.0);
 	output.fire = fire(air_flow, Input.door);
 	output.air_flow = air_flow;
 	// the fuel and the clinker
-	fuel_mass = std::max(fuel_mass + (Input.firing - output.fire.burnt) * Deltatime, 0.0);
-	clinker_mass = std::max(clinker_mass + (output.fire.consumed * m_parameters.fuel.ash * clinker_per_ash - Input.clinkering) * Deltatime, 0.0);
+	fuel_mass = std::max(fuel_mass + (Input.firing - output.fire.burnt) * time, 0.0);
+	clinker_mass = std::max(clinker_mass + (output.fire.consumed * m_parameters.fuel.ash * clinker_per_ash - Input.clinkering) * time, 0.0);
 	// the safety valves, of the pop kind: they open at the working pressure and shut a little under it
 	auto const gauge{pressure - ambient.pressure};
 	if (gauge >= data.working_pressure)
@@ -490,8 +491,8 @@ boiler_output boiler::step(double const Deltatime, boiler_input const &Input)
 	{
 		blowdown += orifice_flow({plug_hole, safety_valve_discharge}, {pressure, line.vapour_volume}, ambient.pressure);
 	}
-	mass += (feed - taken - blowdown) * Deltatime;
-	energy += (output.heat_to_water + feed * feed_enthalpy - taken * output.enthalpy_taken - blowdown * line.liquid_enthalpy - output.heat_lost) * Deltatime;
+	mass += (feed - taken - blowdown) * time;
+	energy += (output.heat_to_water + feed * feed_enthalpy - taken * output.enthalpy_taken - blowdown * line.liquid_enthalpy - output.heat_lost) * time;
 	equilibrium();
 	// the crown of the firebox bared to the fire melts the lead of the fusible plug
 	if (water_volume < data.water_volume_min - exposed_crown * data.water_surface && output.fire.firebox_exit_temperature > plug_exposed_temperature)

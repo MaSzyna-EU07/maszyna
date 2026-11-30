@@ -82,6 +82,8 @@ class boiler
 
 	// the boiler brought to the given absolute pressure with the given volume of water in it
 	void set_state(double Pressure, double WaterVolume);
+	// advances the boiler by the time step, a second of it at most; with a step that isn't a positive number the boiler
+	// stays as it is and gives the figures of its last step
 	boiler_output step(double Deltatime, boiler_input const &Input);
 	// the air the boiler burns its fuel in and loses its heat to, from the weather
 	void set_ambient(ambient_parameters const &Ambient);
@@ -89,6 +91,9 @@ class boiler
 	combustion fire(double AirFlow, double Door) const;
 	// the flow of air through the grate the draught of the given exhaust keeps up, kg/s
 	double draught_flow(boiler_input const &Input, double BlowerFlow) const;
+	// the vacuum the exhaust makes with the given flow of air through the grate, plus the natural draught of the chimney,
+	// less what the gas path takes, Pa: the draught settles where it is none
+	double draught_surplus(boiler_input const &Input, double BlowerFlow, double AirFlow) const;
 	// the vacuum in the smokebox needed to draw the given flow of air through the grate and the flues, Pa
 	double resistance(double AirFlow, double Dampers, double TubePressureDrop) const;
 	// the vacuum the exhaust steam makes in the throat of the chimney, Pa

@@ -9,7 +9,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 // the figures of a steam locomotive for the crank-angle model (physics/steam/). the defaults are those of the PKP
 // Pt31 (1'D1' h2), read from its works drawings (Arch DT 84, the digital archive of Stacja Muzeum); the drawing a
@@ -170,6 +172,21 @@ struct ambient_parameters
 	double pressure{1.01325e5};
 	double temperature{15.0 + 273.15};
 };
+
+// the longest time a step of the model takes at once, s. the game steps far shorter: a longer one is a hitch or a pause,
+// and the model takes this much of it rather than work through it all, or leap over it in one go
+constexpr double longest_step{1.0};
+
+// the time a step of the model takes of the time it is given: none of one that isn't a positive number (a pause, a NaN
+// of the code that calls it), the longest step of a longer one
+inline double usable_step(double const Deltatime)
+{
+	if (false == std::isfinite(Deltatime) || Deltatime <= 0.0)
+	{
+		return 0.0;
+	}
+	return std::min(Deltatime, longest_step);
+}
 
 struct parameters
 {

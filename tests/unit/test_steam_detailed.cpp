@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 #include "physics/steam/boiler.h"
@@ -218,4 +219,173 @@ TEST_CASE("locomotive: a few seconds under steam keep the stores and the pressur
 	CHECK(output.tender_water < water);
 	CHECK(output.locomotive_mass > 90000.0);
 	CHECK(output.tender_mass > 0.0);
+}
+
+TEST_CASE("engine: a time step that isn't a positive number leaves the engine as it was and gives no force")
+{
+	parameters const data;
+	engine drive{data};
+	drive.warm_up(505.0, 14.5e5, 620.0);
+	auto const steam{saturation(15.72325e5)};
+	engine_input input;
+	input.regulator = 1.0;
+	input.reverser = 0.6;
+	input.boiler_pressure = 15.72325e5;
+	input.steam_volume = steam.vapour_volume;
+	input.steam_enthalpy = steam.vapour_enthalpy;
+	input.superheater_temperature = 640.0;
+	input.smokebox_pressure = 1.0e5;
+	for (auto step{0}; step < 20; ++step)
+	{
+		drive.step(0.01, 8.0, input);
+	}
+	auto const crank{drive.crank};
+	auto const chest{drive.chest.mass};
+	auto const chamber{drive.chambers[0].energy};
+	auto const wall{drive.wall_temperature[0]};
+	for (auto const bad : {0.0, -0.01, std::numeric_limits<double>::quiet_NaN(), -std::numeric_limits<double>::infinity()})
+	{
+		auto const output{drive.step(bad, 8.0, input)};
+		CHECK(output.torque == 0.0);
+		CHECK(output.rim_force == 0.0);
+		CHECK(output.regulator_flow == 0.0);
+		CHECK(std::isfinite(output.chest_pressure));
+		CHECK(output.nozzle_velocity == 0.0);
+	}
+	// the wheels at a velocity that isn't a number: the same
+	CHECK(drive.step(0.01, std::numeric_limits<double>::quiet_NaN(), input).torque == 0.0);
+	CHECK(drive.step(0.01, std::numeric_limits<double>::infinity(), input).torque == 0.0);
+	CHECK(drive.crank == crank);
+	CHECK(drive.chest.mass == chest);
+	CHECK(drive.chambers[0].energy == chamber);
+	CHECK(drive.wall_temperature[0] == wall);
+	// and it goes on from there as if nothing happened
+	auto const after{drive.step(0.01, 8.0, input)};
+	CHECK(std::isfinite(after.torque));
+	CHECK(after.torque > 0.0);
+	CHECK(drive.crank != crank);
+}
+
+TEST_CASE("engine: a step far too long, or wheels far too fast, is cut to what a call can work through")
+{
+	parameters const data;
+	engine drive{data};
+	drive.warm_up(505.0, 14.5e5, 620.0);
+	auto const steam{saturation(15.72325e5)};
+	engine_input input;
+	input.regulator = 0.3;
+	input.reverser = 0.4;
+	input.boiler_pressure = 15.72325e5;
+	input.steam_volume = steam.vapour_volume;
+	input.steam_enthalpy = steam.vapour_enthalpy;
+	input.superheater_temperature = 640.0;
+	input.smokebox_pressure = 1.0e5;
+	// an hour in one step: a second of it is taken, the same as a step of a second
+	engine other{drive};
+	auto const hour{drive.step(3600.0, 5.0, input)};
+	auto const second{other.step(1.0, 5.0, input)};
+	CHECK(std::isfinite(hour.torque));
+	CHECK(hour.torque == second.torque);
+	CHECK(drive.crank == other.crank);
+	// a billion radians a second would be a billion substeps and an int overflown: the wheels turn at the limit instead
+	auto const fast{drive.step(0.001, 1.0e9, input)};
+	CHECK(std::isfinite(fast.torque));
+	CHECK(std::isfinite(fast.chest_pressure));
+}
+
+TEST_CASE("boiler: a time step that isn't a positive number leaves the boiler as it was")
+{
+	parameters const data;
+	boiler tank{data};
+	boiler_input input;
+	input.regulator_flow = 1.0;
+	input.dampers = 1.0;
+	input.firing = 0.5;
+	auto const first{tank.step(0.5, input)};
+	auto const mass{tank.mass};
+	auto const energy{tank.energy};
+	auto const fuel{tank.fuel_mass};
+	for (auto const bad : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN()})
+	{
+		auto const output{tank.step(bad, input)};
+		CHECK(output.heat_to_water == first.heat_to_water);
+	}
+	CHECK(tank.mass == mass);
+	CHECK(tank.energy == energy);
+	CHECK(tank.fuel_mass == fuel);
+	CHECK(std::isfinite(tank.pressure));
+}
+
+TEST_CASE("locomotive: with the tender empty the firing puts no coal on the grate")
+{
+	locomotive_controls firing;
+	firing.regulator = 0.3;
+	firing.reverser = 0.5;
+	firing.firing = 0.4;
+	auto idle{firing};
+	idle.firing = 0.0;
+	// an empty tender with the fireman shovelling, and a full one with him standing by: the same fire
+	locomotive empty;
+	empty.tender_coal = 0.0;
+	locomotive standing_by;
+	locomotive_output with_none;
+	locomotive_output with_rest;
+	for (auto step{0}; step < 100; ++step)
+	{
+		with_none = empty.step(0.05, 3.0, firing, {});
+		with_rest = standing_by.step(0.05, 3.0, idle, {});
+	}
+	CHECK(with_none.tender_coal == 0.0);
+	CHECK(with_none.fuel_on_grate == with_rest.fuel_on_grate);
+	CHECK(with_none.boiler_pressure == with_rest.boiler_pressure);
+	// the last of the coal: a kilogram in the tender is a kilogram on the grate, whatever the shovel asks for
+	locomotive last;
+	last.tender_coal = 1.0;
+	locomotive fed;
+	auto shovel{idle};
+	for (auto step{0}; step < 100; ++step)
+	{
+		with_none = last.step(0.05, 3.0, firing, {});
+		// 0.4 kg/s for the 2.5 s the kilogram lasts
+		shovel.firing = step < 50 ? 0.4 : 0.0;
+		with_rest = fed.step(0.05, 3.0, shovel, {});
+	}
+	CHECK(with_none.tender_coal == 0.0);
+	CHECK(with_none.fuel_on_grate == doctest::Approx(with_rest.fuel_on_grate).epsilon(1.0e-9));
+	// taking coal off the grate back into the tender isn't firing
+	locomotive back;
+	auto const grate{back.steam_boiler.fuel_mass};
+	auto negative{idle};
+	negative.firing = -5.0;
+	auto const coal{back.tender_coal};
+	back.step(0.05, 0.0, negative, {});
+	CHECK(back.tender_coal == coal);
+	CHECK(back.steam_boiler.fuel_mass <= grate);
+}
+
+TEST_CASE("locomotive: a time step that isn't a number changes nothing and gives numbers")
+{
+	locomotive engine;
+	locomotive_controls controls;
+	controls.regulator = 0.5;
+	controls.reverser = 0.5;
+	controls.live_steam_injector = 1.0;
+	controls.firing = 0.4;
+	controls.sanding = true;
+	engine.step(0.05, 3.0, controls, {});
+	auto const water{engine.tender_water};
+	auto const coal{engine.tender_coal};
+	auto const sand{engine.sand};
+	for (auto const bad : {0.0, -0.05, std::numeric_limits<double>::quiet_NaN()})
+	{
+		auto const output{engine.step(bad, 3.0, controls, {})};
+		CHECK(output.rim_force == 0.0);
+		CHECK(std::isfinite(output.rim_power));
+		CHECK(std::isfinite(output.boiler_pressure));
+	}
+	CHECK(std::isfinite(engine.step(0.05, std::numeric_limits<double>::quiet_NaN(), controls, {}).rim_power));
+	CHECK(engine.tender_water < water); // the step with the wheels at no number still took its time: the injector fed
+	CHECK(engine.tender_coal < coal);
+	CHECK(std::isfinite(engine.steam_boiler.superheater_temperature));
+	CHECK(engine.sand < sand);
 }

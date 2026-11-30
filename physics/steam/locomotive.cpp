@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/steam/locomotive.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace steam::detailed
 {
@@ -81,6 +82,8 @@ locomotive_output locomotive::step(double const Deltatime, double const Omega, l
 	auto const &ambient{m_parameters.ambient};
 	// the engine takes the steam of the boiler as it leaves it, wet by what the steam carries over
 	auto const &last{boiler.last};
+	// the time the step takes: none of one that isn't a positive number, a second of a longer one
+	auto const time{usable_step(Deltatime)};
 	engine_input drive;
 	drive.regulator = Controls.regulator;
 	drive.reverser = Controls.reverser;
@@ -90,7 +93,7 @@ locomotive_output locomotive::step(double const Deltatime, double const Omega, l
 	drive.steam_enthalpy = last.enthalpy_taken;
 	drive.superheater_temperature = boiler.superheater_temperature;
 	drive.smokebox_pressure = ambient.pressure - last.smokebox_vacuum;
-	auto const engine_result{steam_engine.step(Deltatime, Omega, drive)};
+	auto const engine_result{steam_engine.step(time, Omega, drive)};
 	// the injectors and the auxiliaries
 	auto const water{feed(auxiliaries, Controls, tender_water, engine_result.nozzle_flow)};
 	auto const auxiliary{auxiliary_steam(auxiliaries, Controls)};
@@ -106,26 +109,28 @@ locomotive_output locomotive::step(double const Deltatime, double const Omega, l
 	fire.blower = Controls.blower;
 	fire.dampers = Controls.ashpan_dampers;
 	fire.door = Controls.firehole_door;
-	fire.firing = Controls.firing;
+	// the fireman shovels what the tender still holds: with the coal gone nothing reaches the grate
+	auto const firing{time > 0.0 ? std::clamp(Controls.firing, 0.0, tender_coal / time) : 0.0};
+	fire.firing = firing;
 	fire.blowdown = Controls.blowdown;
 	fire.clinkering = Controls.clinkering;
 	fire.relative_speed = Environment.relative_speed;
-	auto const boiler_result{boiler.step(Deltatime, fire)};
+	auto const boiler_result{boiler.step(time, fire)};
 	// the superheater's metal gets the heat of the gases and gives that to the steam
-	boiler.superheater_temperature += (boiler_result.fire.superheater_heat - engine_result.superheater_heat) * Deltatime / boiler.heat_capacity_superheater();
+	boiler.superheater_temperature += (boiler_result.fire.superheater_heat - engine_result.superheater_heat) * time / boiler.heat_capacity_superheater();
 	// the stores
-	tender_water = std::max(tender_water - water.flow * Deltatime, 0.0);
-	tender_coal = std::max(tender_coal - Controls.firing * Deltatime, 0.0);
+	tender_water = std::max(tender_water - water.flow * time, 0.0);
+	tender_coal = std::max(tender_coal - firing * time, 0.0);
 	if (Controls.sanding)
 	{
-		sand = std::max(sand - auxiliaries.sanding_rate * Deltatime, 0.0);
+		sand = std::max(sand - auxiliaries.sanding_rate * time, 0.0);
 	}
 	locomotive_output output;
 	output.rim_force = engine_result.rim_force;
 	output.torque = engine_result.torque;
 	output.friction_torque = engine_result.friction_torque;
 	output.indicated_power = engine_result.indicated_power / 1.0e3;
-	output.rim_power = engine_result.torque * Omega / 1.0e3;
+	output.rim_power = std::isfinite(Omega) ? engine_result.torque * Omega / 1.0e3 : 0.0;
 	output.crank_angle = engine_result.crank;
 	output.weighshaft_angle = engine_result.weighshaft;
 	output.die_block = engine_result.die_block;

@@ -91,7 +91,9 @@ class engine
 	// filled with steam of that pressure and temperature
 	void warm_up(double Walls, double ChestPressure = 0.0, double ChestTemperature = 0.0);
 	// advances the engine by the time step at the given angular velocity of the driving wheels (+ forwards), in
-	// substeps of half a degree of the crank and 0.3 ms at most
+	// substeps of half a degree of the crank and 0.3 ms at most. a second of the step at most is taken, and the wheels
+	// no faster than any locomotive turns them, so the work of a call is bounded whatever it is given; with a step that
+	// isn't a positive number, or a velocity that isn't a number, the engine stays as it is and gives no force
 	engine_output step(double Deltatime, double Omega, engine_input const &Input);
 	// the air the engine works in, from the weather
 	void set_ambient(ambient_parameters const &Ambient);
@@ -166,6 +168,8 @@ class engine
 	void blast(stepping const &Stepping, double SmokeboxPressure, rates &Rates, tally &Tally) const;
 	void integrate(stepping const &Stepping, rates const &Rates);
 	void substep(stepping const &Stepping, engine_input const &Input, tally &Tally);
+	// the figures of a step: what it added up over the Time it took, and the state it left
+	engine_output report(tally const &Sums, double Time, double Weighshaft) const;
 
 	parameters m_parameters;
 	std::array<valve_gear, 2> m_gears; // of the right and of the left side

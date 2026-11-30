@@ -115,7 +115,9 @@ class locomotive
   public:
 	explicit locomotive(parameters const &Parameters = {});
 
-	// advances the locomotive by the time step with the driving wheels turning at the given angular velocity (+ forwards)
+	// advances the locomotive by the time step with the driving wheels turning at the given angular velocity (+ forwards).
+	// a second of the step at most is taken; with a step that isn't a positive number the locomotive stays as it is.
+	// the coal shovelled comes out of the tender: with the tender empty the firing puts nothing on the grate
 	locomotive_output step(double Deltatime, double Omega, locomotive_controls const &Controls, locomotive_environment const &Environment);
 	// the air the locomotive works in, from the weather
 	void set_ambient(ambient_parameters const &Ambient);

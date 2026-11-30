@@ -368,34 +368,49 @@ engine_output engine::step(double const Deltatime, double const Omega, engine_in
 	constexpr double crank_stride{0.5 * std::numbers::pi / 180.0};
 	constexpr double time_stride{3.0e-4};
 	constexpr double slowest{2.0}; // rad/s, for the depth the heat gets into the walls
-	auto const substeps{std::max(1, static_cast<int>(std::ceil(std::max(std::abs(Omega) * Deltatime / crank_stride, Deltatime / time_stride))))};
+	constexpr double fastest{150.0}; // rad/s, some 500 km/h on the wheels of the Pt31: no locomotive turns them faster
+	auto const weighshaft{weighshaft_angle(m_parameters.valve_gear, m_mid_gear, Input.reverser)};
+	// no time to take, or no velocity to turn the wheels at: the engine as it is, giving no force. dividing by such a
+	// step would leave no number in the state for good
+	auto const time{usable_step(Deltatime)};
+	if (time <= 0.0 || false == std::isfinite(Omega))
+	{
+		return report({}, 1.0, weighshaft);
+	}
+	auto const omega{std::clamp(Omega, -fastest, fastest)};
+	auto const substeps{std::max(1, static_cast<int>(std::ceil(std::max(std::abs(omega) * time / crank_stride, time / time_stride))))};
 	auto const &cylinders{m_parameters.cylinders};
-	stepping const plan{Deltatime / substeps,
-	                    Omega,
-	                    weighshaft_angle(m_parameters.valve_gear, m_mid_gear, Input.reverser),
+	stepping const plan{time / substeps,
+	                    omega,
+	                    weighshaft,
 	                    regulator_area(Input.regulator),
 	                    Input.cylinder_cocks ? quarter_pi * cylinders.drain_cock * cylinders.drain_cock : 0.0,
-	                    std::sqrt(2.0 * wall_diffusivity / std::max(std::abs(Omega), slowest)),
-	                    2.0 * cylinders.stroke * std::abs(Omega) / turn};
+	                    std::sqrt(2.0 * wall_diffusivity / std::max(std::abs(omega), slowest)),
+	                    2.0 * cylinders.stroke * std::abs(omega) / turn};
 	tally sums;
 	for (auto index{0}; index < substeps; ++index)
 	{
 		substep(plan, Input, sums);
 	}
 	crank = std::fmod(std::fmod(crank, turn) + turn, turn);
+	return report(sums, time, weighshaft);
+}
+
+engine_output engine::report(tally const &Sums, double const Time, double const Weighshaft) const
+{
 	engine_output output;
-	output.torque = sums.torque / Deltatime;
-	output.friction_torque = sums.friction / Deltatime;
+	output.torque = Sums.torque / Time;
+	output.friction_torque = Sums.friction / Time;
 	output.rim_force = output.torque / (m_parameters.wheel_diameter / 2.0);
-	output.indicated_power = sums.work / Deltatime;
-	output.regulator_flow = sums.regulator / Deltatime;
-	output.cylinder_flow = sums.cylinders / Deltatime;
-	output.nozzle_flow = sums.nozzle / Deltatime;
-	output.nozzle_velocity = sums.nozzle > 1.0e-9 * Deltatime ? sums.momentum / sums.nozzle : 0.0;
-	output.nozzle_enthalpy_flow = sums.nozzle_enthalpy / Deltatime;
-	output.cocks_flow = sums.cocks / Deltatime;
-	output.superheater_heat = sums.superheater_heat / Deltatime;
-	output.wall_heat = sums.wall_heat / Deltatime;
+	output.indicated_power = Sums.work / Time;
+	output.regulator_flow = Sums.regulator / Time;
+	output.cylinder_flow = Sums.cylinders / Time;
+	output.nozzle_flow = Sums.nozzle / Time;
+	output.nozzle_velocity = Sums.nozzle > 1.0e-9 * Time ? Sums.momentum / Sums.nozzle : 0.0;
+	output.nozzle_enthalpy_flow = Sums.nozzle_enthalpy / Time;
+	output.cocks_flow = Sums.cocks / Time;
+	output.superheater_heat = Sums.superheater_heat / Time;
+	output.wall_heat = Sums.wall_heat / Time;
 	output.chest_pressure = chest.steam.pressure;
 	output.chest_temperature = chest.steam.temperature;
 	output.exhaust_pressure = exhaust.steam.pressure;
@@ -407,7 +422,7 @@ engine_output engine::step(double const Deltatime, double const Omega, engine_in
 		output.chamber_pressures[index] = chambers[index].steam.pressure;
 	}
 	output.crank = crank;
-	output.weighshaft = plan.weighshaft;
+	output.weighshaft = Weighshaft;
 	output.die_block = m_die_block;
 	return output;
 }
