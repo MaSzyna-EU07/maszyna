@@ -25,6 +25,10 @@ bool brake_table::known() const {
 	return a0[size] > 0.0;
 }
 
+bool brake_acting(double const Trainbrakeposition, double const Localbrakeposition) {
+	return (Trainbrakeposition > 0.0) || (Localbrakeposition > 0.0);
+}
+
 double shaped_demand(double const Velocity, double const Target, double const Distance, double const Gravity, brake_table const &Table) {
 
 	auto const travel = [Velocity, Target, Gravity, &Table](double const Ratio) {
@@ -81,6 +85,14 @@ double demand(approach const &Approach, brake_table const *Pneumatictable) {
 		room = std::max(0.5 * brakingroom, brakingroom - Approach.speed / 3.6 * Approach.fill_horizon);
 	}
 	return shaped_demand(velocity, Approach.target, room + 0.1 / 25.92, Approach.gravity, *table);
+}
+
+bool stops_where_it_is(double const Velocity, double const Room, double const Gravity) {
+
+	constexpr double walking_pace{5.0}; // [km/h]
+	constexpr double last_metres{2.0}; // [m]
+	constexpr double descent{0.025}; // [m/s2] about 2.5 per mille down, as the AI takes a gradient going downhill
+	return (Gravity > descent) && (Velocity < walking_pace) && (Room < last_metres);
 }
 
 } // namespace braking_curve

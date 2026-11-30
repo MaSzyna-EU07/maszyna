@@ -4,14 +4,14 @@
 #include <cmath>
 #include <numbers>
 
-#include "McZapkie/steam/boiler.h"
-#include "McZapkie/steam/engine.h"
-#include "McZapkie/steam/locomotive.h"
-#include "McZapkie/steam/properties.h"
-#include "McZapkie/steam/valve_gear.h"
+#include "physics/steam/boiler.h"
+#include "physics/steam/engine.h"
+#include "physics/steam/locomotive.h"
+#include "physics/steam/properties.h"
+#include "physics/steam/valve_gear.h"
 
-// the detailed (crank angle resolved) model of a steam locomotive, McZapkie/steam/*. it stands apart from the vehicle (nothing
-// of it is in Mover.cpp), so it is tested on its own. the reference figures come from the Python model of the Pt31
+// the detailed (crank angle resolved) model of a steam locomotive, physics/steam/*. it stands apart from the vehicle (nothing
+// of it is in the vehicle physics), so it is tested on its own. the reference figures come from the Python model of the Pt31
 // (fizyka/model) that the C++ code is a port of
 
 namespace

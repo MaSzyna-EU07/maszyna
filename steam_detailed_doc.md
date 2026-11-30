@@ -1,7 +1,7 @@
-# Detailed steam locomotive model (`McZapkie/steam/`, namespace `steam::detailed`)
+# Detailed steam locomotive model (`physics/steam/`, namespace `steam::detailed`)
 
 A crank-angle-resolved model of a two-cylinder simple-expansion steam locomotive, as a **standalone library**. Nothing in it
-is wired into `Mover.cpp` or `MOVER.h`: the integration waits for the `Mover.cpp` refactor. It is built into `eu07_core`
+is wired into the vehicle physics (`physics/vehicle.h`, `physics/components/`): the integration is a change of its own. It is built into `eu07_core`
 and tested, but the game doesn't call it, so it changes nothing in the simulator, in the scenery files or in the vehicle files.
 
 ## Relation to #504
@@ -42,6 +42,6 @@ the checks against it:
 
 ## Not in this change
 
-* no change in `Mover.cpp`, `MOVER.h`, the `.fiz` format or `eu07.ini`; no data is needed from the SVN,
+* no change in the vehicle physics (`physics/vehicle.h`, `physics/components/`), the `.fiz` format or `eu07.ini`; no data is needed from the SVN,
 * the `.fiz` section that would fill `parameters` is not defined yet; that belongs with the integration,
 * the model keeps the assumptions of the reference model one to one (they are marked "assumed" in `parameters.h`).

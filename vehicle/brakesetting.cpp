@@ -10,8 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/brakesetting.h"
 
-#include "McZapkie/MOVER.h"
-#include "McZapkie/hamulce.h"
+#include "physics/vehicle.h"
+#include "physics/brakes.h"
 #include "vehicle/Driver.h"
 
 #include <algorithm>
@@ -173,8 +173,12 @@ std::vector<int> choose(std::vector<vehicle> const &Consist, bool const Train) {
 	return settings;
 }
 
-bool runs_as_train(int const Orders) {
-	return (Orders & (Obey_train | Bank)) != 0;
+bool runs_as_train(DriverOrders const Orders) {
+	return Orders.HasAny(DriverOrder::obeyTrain | DriverOrder::bank);
+}
+
+bool inspects_train(DriverOrders const Orders, bool const Coupled) {
+	return Orders.HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank) || (Orders.HasAny(DriverOrder::connect) && false == Coupled);
 }
 
 bool at_standstill(double const Velocity) {
@@ -244,27 +248,27 @@ std::vector<int> choose_legacy(std::vector<vehicle> const &Consist) {
 	return settings;
 }
 
-bool is_cut_out(TMoverParameters const &Vehicle) {
-	return (Vehicle.Hamulec->GetBrakeStatus() & b_dmg) == b_dmg;
+bool is_cut_out(physics::Vehicle const &Vehicle) {
+	return (Vehicle.brakes.distributor->GetBrakeStatus() & b_dmg) == b_dmg;
 }
 
-vehicle describe(TMoverParameters const &Vehicle, bool const Driven) {
+vehicle describe(physics::Vehicle const &Vehicle, bool const Driven) {
 	vehicle described;
-	described.delays = Vehicle.BrakeDelays;
+	described.delays = Vehicle.brakes.config.availableDelays;
 	// a locomotive has Power > 1, though it may be a dead one at the end of the train
 	described.powered = Vehicle.Power >= 1.0;
 	described.length = Vehicle.Dim.L;
-	described.mass = Vehicle.TotalMass;
-	described.cut_out = is_cut_out(Vehicle) && false == Vehicle.BrakeCutOutByInspector;
+	described.mass = Vehicle.TotalMass();
+	described.cut_out = is_cut_out(Vehicle) && false == Vehicle.brakes.cutOutByInspector;
 	described.driven = Driven;
 	return described;
 }
 
-bool apply(TMoverParameters &Vehicle, int const Setting, bool const Standstill) {
-	auto &brake{*Vehicle.Hamulec};
-	if (Vehicle.BrakeCutOutByInspector && false == is_cut_out(Vehicle)) {
+bool apply(physics::Vehicle &Vehicle, int const Setting, bool const Standstill) {
+	auto &brake{*Vehicle.brakes.distributor};
+	if (Vehicle.brakes.cutOutByInspector && false == is_cut_out(Vehicle)) {
 		// someone put the brake back in the meantime, it's theirs now
-		Vehicle.BrakeCutOutByInspector = false;
+		Vehicle.brakes.cutOutByInspector = false;
 	}
 	if (Setting == cut_out) {
 		if (is_cut_out(Vehicle)) {
@@ -280,13 +284,13 @@ bool apply(TMoverParameters &Vehicle, int const Setting, bool const Standstill) 
 		// distributor, cut off the brake pipe, has no air left to brake with and lets the cylinders go
 		brake.ForceEmptiness();
 		brake.SetBrakeStatus(brake.GetBrakeStatus() | b_dmg);
-		Vehicle.BrakeCutOutByInspector = true;
+		Vehicle.brakes.cutOutByInspector = true;
 		return false;
 	}
-	if (Vehicle.BrakeCutOutByInspector) {
+	if (Vehicle.brakes.cutOutByInspector) {
 		// open the cut-out cock: the distributor charges from the brake pipe again
 		brake.SetBrakeStatus(brake.GetBrakeStatus() & ~b_dmg);
-		Vehicle.BrakeCutOutByInspector = false;
+		Vehicle.brakes.cutOutByInspector = false;
 	}
 	if (Setting != 0) {
 		Vehicle.BrakeDelaySwitch(Setting);
