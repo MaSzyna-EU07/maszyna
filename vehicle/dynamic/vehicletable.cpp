@@ -199,12 +199,16 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         && Global.network_servers.empty()
         && ( false == Global.network_client.has_value() ) };
     auto const camera { Global.pCamera.Pos };
-    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+    // the counts and the times by kind are for the debug panel only, which the test mode doesn't show: there the loop is
+    // gone through only for the coarse steps, and the vehicles aren't timed
+    auto const counted { false == Global.test.enabled };
+    for( std::size_t index = 0; ( counted || roadlod ) && index < m_items.size(); ++index ) {
         auto const *vehicle { m_items[ index ] };
         auto const road { ( vehicle->physics->CategoryFlag & 2 ) != 0 };
         auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem.VEHICLE_NEAR * Timer::subsystem.VEHICLE_NEAR };
         kinds[ index ] = static_cast<std::uint8_t>( ( road ? 2 : 0 ) + ( distant ? 1 : 0 ) );
         coarse[ index ] = static_cast<std::uint8_t>( roadlod && road && distant && ( false == vehicle->MechInside ) && ( Iterationcount > 1 ) );
+        if( false == counted ) { continue; }
         if( false == vehicle->bEnabled ) { continue; }
         ++counts.kind[ kinds[ index ] ];
         auto const *physics { vehicle->physics };
@@ -227,6 +231,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
     }
     auto const lap = [ & ]( std::size_t const Index, std::array<Timer::frame_stopwatch, 4> &Times, std::chrono::steady_clock::time_point &Mark ) {
+        if( false == counted ) { return; }
         auto const now { std::chrono::steady_clock::now() };
         if( Index < kinds.size() ) {
             Times[ kinds[ Index ] ].add( std::chrono::duration<float, std::milli>( now - Mark ).count() );
@@ -234,6 +239,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         Mark = now;
     };
     for( auto const *vehicle : m_items ) {
+        if( false == counted ) { break; }
         if( false == vehicle->bEnabled ) { continue; }
         ++counts.enabled;
         if( vehicle->physics->CategoryFlag & 2 ) { ++counts.road; }
@@ -288,7 +294,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     if( threads > 1 ) {
         counts.singlethread = "a vehicle coupled with one it doesn't see";
     }
-    auto mark { std::chrono::steady_clock::now() };
+    auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
     if( Iterationcount > 1 ) {
         // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
         for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
@@ -326,7 +332,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     Timer::subsystem.vehicles_update.start();
     {
         std::size_t index { 0 };
-        auto mark { std::chrono::steady_clock::now() };
+        auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
         for( auto *vehicle : m_items ) {
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
             // Ra 2015-01: tylko tu przelicza sieć trakcyjną
