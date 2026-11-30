@@ -39,6 +39,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${DEPS_DIR}/zstd/zstd.c"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the guard against the graphics driver crashing on a program
+	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
