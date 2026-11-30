@@ -3324,6 +3324,9 @@ msgstr "Wypełnij od nowa (Enter)"
 msgid "Undo last fill"
 msgstr "Cofnij ostatnie wypełnienie"
 
+msgid "Takes back the last fill, change or removal of an area. Ctrl+Z does the same, in the order things were done, and Ctrl+Y makes it again"
+msgstr "Cofa ostatnie wypełnienie, zmianę albo usunięcie obszaru. Ctrl+Z robi to samo, w kolejności wykonywania, a Ctrl+Y przywraca"
+
 msgid "Area %zu"
 msgstr "Obszar %zu"
 

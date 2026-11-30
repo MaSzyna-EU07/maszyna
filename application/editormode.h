@@ -142,7 +142,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct stored_profile;
 	struct EditorSnapshot
 	{
-		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage, TrackPoints };
+		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage, TrackPoints, Fill };
 		// copy of a model an array made
 		struct array_copy
 		{
@@ -186,6 +186,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<array_copy> copies; // models an array added to the one it was made of
 		bool joined{false}; // undone and redone together with the change before it
 		std::shared_ptr<terrain_streamer::change const> terrain; // the heightmap terrain from before the change (Action::Terrain)
+		// an area fill made, changed or removed (Action::Fill): the area as it was before the step and as the step left it, none
+		// where there was no area. its models aren't kept: the area gives the same ones again from its seed
+		struct fill_change
+		{
+			std::string id;
+			std::optional<fill_store::area> before;
+			std::optional<fill_store::area> after;
+		};
+		std::optional<fill_change> fill;
 		std::uint64_t serial{next_serial()}; // of each step made, for the revision of the history
 		static std::uint64_t next_serial()
 		{
@@ -1141,7 +1150,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void edit_fill_area(std::string const &Id);
 	void remove_fill_area(std::string const &Id);
 	void show_fill_area(std::string const &Id);
+	// the button of the tool: the last step of the area fills still in the history taken back, whatever was done since
 	void undo_last_area_fill();
+	// the last step of the area fills in the history, none if it holds no such step
+	std::optional<std::size_t> last_fill_step() const;
+	// a fill made, changed or removed becomes a step of the history: Ctrl+Z takes it back, Ctrl+Y makes it again
+	void push_fill_step(std::string const &Id, std::optional<fill_store::area> Before, std::optional<fill_store::area> After);
+	// the area of the step as it was before it (Back) or as the step left it, with its models
+	void restore_fill(EditorSnapshot const &Snapshot, bool Back);
 	// the settings of the tool as an area, without its outline, id and label
 	fill_store::area fill_settings() const;
 	// the models the area is filled with, from its seed: the same each time for the same area. returns how many were placed
@@ -1155,20 +1171,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int m_fill_editing_panel_mode{-1};
 	float m_fill_editing_panel_value{0.0f};
 	std::string m_fill_hover; // the area under the cursor in the list, drawn brighter
-	// what "Undo last fill" takes back: the area filled, changed or removed last, and how it was before
-	struct fill_undo
-	{
-		enum class kind
-		{
-			added,
-			changed,
-			removed
-		};
-		kind what{kind::added};
-		std::string id;
-		fill_store::area before;
-	};
-	std::optional<fill_undo> m_fill_undo;
 	std::vector<std::string> m_fill_custom; // user-assembled package of node templates
 	int m_fill_custom_idx{-1};
 	model_set_ref m_fill_source; // manual = m_fill_custom, otherwise a user set or node bank group

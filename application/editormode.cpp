@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <regex>
 #include <optional>
+#include <ranges>
 #include "application/editormode.h"
 #include "application/editormodeshared.h"
 #include "application/editorgestures.h"
@@ -1072,6 +1073,13 @@ void editor_mode::undo_one()
         return;
     }
 
+    if (snap.action == EditorSnapshot::Action::Fill)
+    {
+        restore_fill(snap, true);
+        g_redo.push_back(std::move(snap));
+        return;
+    }
+
     if (snap.action == EditorSnapshot::Action::TrackPoints)
     {
         restore_trackpoints(snap, true);
@@ -1256,6 +1264,13 @@ void editor_mode::redo_one()
     if (snap.action == EditorSnapshot::Action::Kilometrage)
     {
         restore_kilometrage(snap);
+        m_history.push_back(std::move(snap));
+        return;
+    }
+
+    if (snap.action == EditorSnapshot::Action::Fill)
+    {
+        restore_fill(snap, false);
         m_history.push_back(std::move(snap));
         return;
     }
@@ -5100,12 +5115,12 @@ void editor_mode::finish_area_fill()
         return;
     }
     // a changed area keeps its name and the names of its models, a new one gets them
-    auto const *before{m_fill_editing.empty() ? nullptr : fill_store::find(m_fill_editing)};
-    fill_undo undo;
-    if (before != nullptr)
+    // a copy: putting the area anew may move the stored ones
+    std::optional<fill_store::area> before;
+    if (auto const *stored{m_fill_editing.empty() ? nullptr : fill_store::find(m_fill_editing)}; stored != nullptr)
+        before = *stored;
+    if (before.has_value())
     {
-        undo.what = fill_undo::kind::changed;
-        undo.before = *before;
         area.id = before->id;
         area.label = before->label;
         // its own rotation, unless the rotation of the Functions panel was changed since it was picked up
@@ -5116,20 +5131,18 @@ void editor_mode::finish_area_fill()
     }
     else
     {
-        undo.what = fill_undo::kind::added;
         area.id = fill_store::next_id();
         area.label = format(STR_C("Area %zu"), fill_store::areas().size() + 1);
     }
-    undo.id = area.id;
     area.seed = static_cast<std::uint32_t>(LocalRandom(0.0, 4294967295.0));
     // a changed area stays in its layer, with its models; a new one goes to the active layer
-    area.layer = before != nullptr ? undo.before.layer : scene::Layers.active();
+    area.layer = before.has_value() ? before->layer : scene::Layers.active();
 
     std::size_t target{0};
     std::size_t unsupported{0};
     area.objects = place_fill_area(area, target, unsupported);
     fill_store::put(area);
-    m_fill_undo = std::move(undo);
+    push_fill_step(area.id, std::move(before), area);
     m_fill_points.clear();
     m_fill_editing.clear();
 
@@ -5198,14 +5211,11 @@ void editor_mode::remove_fill_area(std::string const &Id)
         m_fill_editing.clear();
         m_fill_points.clear();
     }
-    fill_undo undo;
-    undo.what = fill_undo::kind::removed;
-    undo.id = Id;
-    undo.before = *area;
+    auto before{*area};
     auto const removed{erase_fill_area_models(Id)};
-    m_fill_status = format(STR_C("%s removed with its %zu objects"), undo.before.label.c_str(), removed);
+    m_fill_status = format(STR_C("%s removed with its %zu objects"), before.label.c_str(), removed);
     fill_store::forget(Id);
-    m_fill_undo = std::move(undo);
+    push_fill_step(Id, std::move(before), std::nullopt);
 }
 
 void editor_mode::show_fill_area(std::string const &Id)
@@ -5232,31 +5242,78 @@ void editor_mode::show_fill_area(std::string const &Id)
     Global.pCamera = Camera;
 }
 
-void editor_mode::undo_last_area_fill()
+void editor_mode::push_fill_step(std::string const &Id, std::optional<fill_store::area> Before, std::optional<fill_store::area> After)
 {
-    if (false == m_fill_undo.has_value())
+    trim_history();
+    EditorSnapshot step;
+    step.action = EditorSnapshot::Action::Fill;
+    auto const &shown{After.has_value() ? After : Before};
+    if (shown.has_value())
+    {
+        step.node_name = shown->label;
+        if (false == shown->outline.empty())
+            step.position = shown->outline.front();
+    }
+    step.fill = EditorSnapshot::fill_change{Id, std::move(Before), std::move(After)};
+    m_history.push_back(std::move(step));
+    g_redo.clear();
+}
+
+void editor_mode::restore_fill(EditorSnapshot const &Snapshot, bool const Back)
+{
+    if (false == Snapshot.fill.has_value())
         return;
-    auto const undo{std::move(*m_fill_undo)};
-    m_fill_undo.reset();
-    if (m_fill_editing == undo.id)
+    auto const &change{*Snapshot.fill};
+    // the outline of this area in the tool would be filled as a change of what isn't there any more
+    if (m_fill_editing == change.id)
     {
         m_fill_editing.clear();
         m_fill_points.clear();
     }
-    auto const removed{erase_fill_area_models(undo.id)};
-    if (undo.what == fill_undo::kind::added)
+    auto const removed{erase_fill_area_models(change.id)};
+    auto const &wanted{Back ? change.before : change.after};
+    if (false == wanted.has_value())
     {
-        fill_store::forget(undo.id);
-        m_fill_status = format(STR_C("Removed %zu objects of the last fill"), removed);
+        fill_store::forget(change.id);
+        // taken back, a fill is gone; made again, a removal is
+        if (Back || false == change.before.has_value())
+            m_fill_status = format(STR_C("Removed %zu objects of the last fill"), removed);
+        else
+            m_fill_status = format(STR_C("%s removed with its %zu objects"), change.before->label.c_str(), removed);
         return;
     }
-    // changed or removed: the area as it was, filled again from its seed, which gives the same objects
+    // the area as it was, filled again from its seed, which gives the same objects
     std::size_t target{0};
     std::size_t unsupported{0};
-    auto before{undo.before};
-    before.objects = place_fill_area(before, target, unsupported);
-    fill_store::put(before);
-    m_fill_status = format(STR_C("%s back as it was, %zu objects"), before.label.c_str(), before.objects);
+    auto area{*wanted};
+    area.objects = place_fill_area(area, target, unsupported);
+    fill_store::put(area);
+    m_fill_status = format(STR_C("%s back as it was, %zu objects"), area.label.c_str(), area.objects);
+}
+
+std::optional<std::size_t> editor_mode::last_fill_step() const
+{
+    auto const step{std::ranges::find_if(std::views::reverse(m_history), [](EditorSnapshot const &Step) { return Step.action == EditorSnapshot::Action::Fill; })};
+    if (step == m_history.rend())
+        return std::nullopt;
+    return static_cast<std::size_t>(std::distance(step, m_history.rend())) - 1;
+}
+
+void editor_mode::undo_last_area_fill()
+{
+    auto const step{last_fill_step()};
+    if (false == step.has_value())
+        return;
+    // the last thing done: the same as Ctrl+Z, and Ctrl+Y makes the fill again
+    if (*step + 1 == m_history.size())
+    {
+        undo_last();
+        return;
+    }
+    // other things were done since: they stay, the fill alone is taken back and its step leaves the history
+    auto const fill{std::move(m_history[*step])};
+    m_history.erase(m_history.begin() + static_cast<std::ptrdiff_t>(*step));
+    restore_fill(fill, true);
 }
 
 void editor_mode::draw_area_fill_outline() const
@@ -5370,10 +5427,12 @@ void editor_mode::render_area_fill()
     if (ImGui::Button(m_fill_editing.empty() ? STR_C("Fill area (Enter)") : STR_C("Fill again (Enter)")))
         finish_area_fill();
     ImGui::SameLine();
-    if (m_fill_undo.has_value())
+    if (last_fill_step().has_value())
     {
         if (ImGui::Button(STR_C("Undo last fill")))
             undo_last_area_fill();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("Takes back the last fill, change or removal of an area. Ctrl+Z does the same, in the order things were done, and Ctrl+Y makes it again"));
     }
     else
         ImGui::TextDisabled("%s", STR_C("Undo last fill"));
@@ -7777,7 +7836,6 @@ void editor_mode::exit()
     g_redo.clear();
     m_history.clear();
     m_orphans.clear();
-    m_fill_undo.reset();
     m_orthophoto.cancel_pending();
     m_orthophoto.detach_scene(); // the layer is an editor aid, keep it out of the other modes
     for (auto &layer : m_wms)
@@ -8704,7 +8762,8 @@ void editor_mode::render_change_history(){
                         s.action == EditorSnapshot::Action::RoadEdit ? "ROAD" :
                         s.action == EditorSnapshot::Action::Array ? "ARR" :
                         s.action == EditorSnapshot::Action::Terrain ? "TER" :
-                        s.action == EditorSnapshot::Action::Kilometrage ? "KM" : "OTH",
+                        s.action == EditorSnapshot::Action::Kilometrage ? "KM" :
+                        s.action == EditorSnapshot::Action::Fill ? "FILL" : "OTH",
                         s.node_name.empty() ? STR_C("(no name)") : s.node_name.c_str(),
                         s.position.x, s.position.y, s.position.z);
 
