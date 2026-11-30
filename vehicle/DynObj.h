@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
+#include <limits>
 #include <vector>
 #include <memory>
 
@@ -1120,6 +1121,17 @@ public:
         share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
 
 private:
+    // what the loops of update() and update_steps_parallel() over all the vehicles go by, of each vehicle by its place in
+    // the table: taken on the threads of worker_pool along with the neighbours, so that those loops read a short array in
+    // place of the objects of a thousand vehicles. read where they were read before, with nothing changing them between
+    struct vehicle_facts {
+        static constexpr std::uint32_t none { std::numeric_limits<std::uint32_t>::max() };
+        static constexpr std::uint32_t unseen { none - 1 }; // coupled with one it doesn't see next to it, or one not in the table
+        std::array<std::uint32_t, 2> neighbours { none, none }; // the places of the vehicles at its ends
+        bool active { false }; // its physics on, or the user in it
+        bool loading { false }; // exchanging its load
+    };
+
     // maintenance; removes from tracks consists with vehicles marked as disabled
     bool
         erase_disabled();
@@ -1130,6 +1142,7 @@ private:
     std::vector<std::vector<std::uint32_t>> m_groups;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
+    std::vector<vehicle_facts> m_facts; // by the place of the vehicle in the table, refilled at each update()
 
     // marks the vehicles the physical coupler model covers (couplerphysics yes in eu07.ini): the player's train and
     // the trains it closes in on

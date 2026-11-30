@@ -118,19 +118,6 @@ trains_closing_in( std::vector<TDynamicObject *> const &Train ) {
     return trains;
 }
 
-// what the loops of vehicle_table::update() and update_steps_parallel() over all the vehicles go by, of each vehicle by
-// its place in the table: taken on the threads of worker_pool along with the neighbours, so that those loops read a
-// short array in place of the objects of a thousand vehicles. read where they were read before, with nothing changing
-// them between
-struct vehicle_facts {
-    static constexpr std::uint32_t none { std::numeric_limits<std::uint32_t>::max() };
-    static constexpr std::uint32_t unseen { none - 1 }; // coupled with one it doesn't see next to it, or one not in the table
-    std::array<std::uint32_t, 2> neighbours { none, none }; // the places of the vehicles at its ends
-    bool active { false }; // its physics on, or the user in it
-    bool loading { false }; // exchanging its load
-};
-std::vector<vehicle_facts> facts;
-
 // whether any vehicle of the train is within the distance of any vehicle of the other one
 bool
 trains_within( std::vector<TDynamicObject *> const &Train, std::vector<TDynamicObject *> const &Other, double const Distance ) {
@@ -278,7 +265,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         auto constexpr VEHICLES_PER_PART { 16 };
         auto const itemcount { m_items.size() };
         auto const parts { ( itemcount + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
-        facts.resize( itemcount );
+        m_facts.resize( itemcount );
         auto const part = [ this, itemcount ]( std::size_t const Part ) {
             auto const end { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
             for( auto index { Part * VEHICLES_PER_PART }; index < end; ++index ) {
@@ -294,7 +281,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
             for( auto index { Part * VEHICLES_PER_PART }; index < end; ++index ) {
                 auto const *vehicle { m_items[ index ] };
                 auto const *physics { vehicle->physics };
-                auto &fact { facts[ index ] };
+                auto &fact { m_facts[ index ] };
                 fact.active = physics->PhysicActivation() || vehicle->MechInside;
                 fact.loading = ( physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f );
                 for (auto const end : VehicleEnds) {
@@ -337,7 +324,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     auto constexpr STEPS_PER_THREAD { 128 };
     std::size_t work { 0 };
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( facts[ index ].active ) {
+        if( m_facts[ index ].active ) {
             work += ( coarse[ index ] != 0 ? 1 : static_cast<std::size_t>( std::max( Iterationcount, 1 ) ) );
         }
     }
@@ -695,7 +682,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         }
         return Index; };
     for( std::size_t index = 0; index < itemcount; ++index ) {
-        for( auto const other : facts[ index ].neighbours ) {
+        for( auto const other : m_facts[ index ].neighbours ) {
             // coupled with one it doesn't see next to it, or (shouldn't happen) one not in the table
             if( other == vehicle_facts::unseen ) {
                 return false;
@@ -728,8 +715,8 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         largest = std::max( largest, m_groups[ group ].size() );
         auto const loading { std::any_of(
             std::begin( m_groups[ group ] ), std::end( m_groups[ group ] ),
-            []( std::uint32_t const Index ) {
-                return facts[ Index ].loading; } ) };
+            [ this ]( std::uint32_t const Index ) {
+                return m_facts[ Index ].loading; } ) };
         ( loading ? m_maingroups : m_threadgroups ).push_back( static_cast<std::uint32_t>( group ) );
     }
     std::sort(
