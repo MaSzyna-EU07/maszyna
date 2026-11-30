@@ -393,8 +393,13 @@ TEST_CASE("derail motion: the ground of the scenery") {
 		CHECK(*embankment.height(20.0, 0.0, 12.0) == doctest::Approx(7.0));
 		dm::site const bare{nullptr, bed};
 		CHECK(*bare.height(20.0, 0.0, 12.0) == doctest::Approx(9.8));
-		// the slope of the bed goes down to its toe, 3 m under the top of the ballast, not for ever
-		CHECK(bed.height(100.0, 0.0) == doctest::Approx(9.8 - 3.0));
+		// an embankment higher than the toe of the bed (5 m over the field): the slope goes on down to the field, no
+		// floor 3 m under the ballast
+		dm::flat_ground const deep{4.8};
+		dm::site const high{&deep, bed};
+		CHECK(*high.height(8.0, 0.0, 12.0) == doctest::Approx(9.8 - 6.0 / 1.5));
+		CHECK(*high.height(20.0, 0.0, 12.0) == doctest::Approx(4.8));
+		// where the terrain has no ground, the bed counts down to its toe, 3 m under the top of the ballast
 		CHECK(bed.reaches(2.0 + 3.0 * 1.5, 0.0));
 		CHECK_FALSE(bed.reaches(2.0 + 3.0 * 1.5 + 0.1, 0.0));
 	}
@@ -768,12 +773,14 @@ TEST_CASE("derail motion: the yaw of the body") {
 }
 
 TEST_CASE("derail motion: a train off the track pushed from behind folds into a zigzag") {
-	// the leading one held back harder, the ones behind push into it: a chaotic matter, so over eight seeds most of the
-	// trains fold, and the folds next to each other turn opposite ways
+	// the leading one held back harder, the ones behind push into it: a chaotic matter, so over many seeds most of the
+	// trains fold, and the folds next to each other turn opposite ways. 32 seeds, so that one seed folding otherwise
+	// after a change of the scatter or the friction doesn't decide the outcome (with 8 there were 2 pairs of folds)
+	constexpr std::uint32_t seeds{32};
 	auto foldedtrains{0};
 	auto pairs{0};
 	auto zigzags{0};
-	for (std::uint32_t seed = 1; seed <= 8; ++seed) {
+	for (std::uint32_t seed = 1; seed <= seeds; ++seed) {
 		CAPTURE(seed);
 		auto const train{run_train(overturning_train(seed), coach())};
 		auto const bent{bends(train)};
@@ -793,11 +800,11 @@ TEST_CASE("derail motion: a train off the track pushed from behind folds into a 
 		}
 		foldedtrains += (folds > 0 ? 1 : 0);
 	}
-	MESSAGE(std::format("{} of 8 trains folded, {} of {} neighbouring folds turn opposite ways", foldedtrains, zigzags, pairs));
-	CHECK(foldedtrains >= 4);
-	CHECK(pairs >= 2);
-	// at least half of them (with the friction of 0.45/0.7 on the ground the trains fold less: 2 pairs over the eight seeds,
-	// one of them opposite ways)
+	MESSAGE(std::format("{} of {} trains folded, {} of {} neighbouring folds turn opposite ways", foldedtrains, seeds, zigzags, pairs));
+	// with the friction of 0.45/0.7 on the ground: 23 of the 32 trains fold, 14 pairs of neighbouring folds, 8 of them
+	// opposite ways. at least half of the trains, 8 pairs, and half of the pairs opposite
+	CHECK(foldedtrains * 2 >= static_cast<int>(seeds));
+	CHECK(pairs >= 8);
 	CHECK(zigzags * 2 >= pairs);
 	SUBCASE("without the bite and the scatter it stays in line") {
 		auto const straight{run_train(overturning_train(1, false), coach())};

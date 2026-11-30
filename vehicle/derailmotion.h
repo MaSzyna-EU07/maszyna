@@ -270,7 +270,7 @@ struct formation {
 	double depth{0.2}; // of the top of the ballast under the rails [m]
 	double half_width{2.0}; // from the axis to the edge of the top [m]
 	double slope{1.5}; // run of the slope per metre of fall: 1:1.5, of an embankment
-	double toe{3.0}; // how far the slope goes down below the top of the ballast [m], where the terrain doesn't say more
+	double toe{3.0}; // how far down below the top of the ballast [m] the slope is taken for ground where the terrain has none
 	double height(double X, double Z) const;
 	// whether the point lies on the top or on the slope of the bed, down to its toe
 	bool reaches(double X, double Z) const;

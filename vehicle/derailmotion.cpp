@@ -449,7 +449,7 @@ double formation::height(double const X, double const Z) const {
 	if (across <= half_width) {
 		return top;
 	}
-	return top - std::min((across - half_width) / std::max(slope, 0.1), std::max(toe, 0.0));
+	return top - (across - half_width) / std::max(slope, 0.1);
 }
 
 bool formation::reaches(double const X, double const Z) const {
@@ -467,7 +467,8 @@ std::optional<double> site::height(double const X, double const Z, double const 
 	else {
 		result = m_terrain->height(X, Z, Ceiling);
 		if (false == result.has_value() && false == m_bed.reaches(X, Z)) {
-			// terrain, but none here, and away from the bed: nothing says where the ground is
+			// terrain, but none here, and past the toe of the bed: nothing says where the ground is. (where the terrain
+			// has ground, the slope goes on under it, so a field deeper than the toe is found, not a floor at the toe)
 			return std::nullopt;
 		}
 	}
