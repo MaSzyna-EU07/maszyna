@@ -1,4 +1,4 @@
-# Format modeli EU07M (`.r3a`)
+# Format modeli EU07M (`.ng3d`)
 
 Następca E3D: w pełni binarny format modeli. Plik czyta się prawie bez przetwarzania, prosto do buforów OpenGL 4.6 i
 Vulkana 1.4. Niesie węzły TRS, skinning, typowane komponenty i metadane węzłów oraz grup wierzchołków. Rozszerza się bez
@@ -220,7 +220,7 @@ Odwołania wewnątrz danych to indeksy: string, węzeł albo komponent; `0xFFFFF
 
 ## Konwersja z E3D i T3D
 
-`eu07 -eu07m convert <wejście.e3d|.t3d> <wyjście.r3a> [dynamic]` wczytuje model istniejącym loaderem (jak `-e3d`) i zapisuje
+`eu07 -eu07m convert <wejście.e3d|.t3d> <wyjście.ng3d> [dynamic]` wczytuje model istniejącym loaderem (jak `-e3d`) i zapisuje
 go w EU07M:
 
 - Submodel staje się węzłem. Kolejność dzieci i nazwy zostają, więc `GetFromName`, `.mmd` i eventy działają po staremu.
@@ -233,13 +233,13 @@ go w EU07M:
   zgaduje je na nowo gra, z prawdziwym materiałem. Model pojazdu konwertuje się z `.e3d`, który robi z niego gra, nie z `.t3d`.
 - Wymienna skóra `-k` w przebiegu przezroczystym (bit k−1 flag E3D) ma w `MATL` flagę `translucent`.
 
-Pozostałe polecenia: `eu07 -eu07m dump <plik.r3a>` (zawartość jako tekst) i `eu07 -eu07m validate <plik.r3a>` (sprawdzenie
+Pozostałe polecenia: `eu07 -eu07m dump <plik.ng3d>` (zawartość jako tekst) i `eu07 -eu07m validate <plik.ng3d>` (sprawdzenie
 pliku wraz z hashem zawartości).
 
 ## W grze
 
-Z `modelformat r3a` w `eu07.ini` model z plikiem `.r3a` obok `.e3d` / `.t3d` jest wczytywany z niego (`TModel3d::LoadFromEU07M`).
-Domyślne `modelformat legacy` zostawia pliki `.r3a` w spokoju.
+Z `modelformat ng3d` w `eu07.ini` model z plikiem `.ng3d` obok `.e3d` / `.t3d` jest wczytywany z niego (`TModel3d::LoadFromEU07M`).
+Domyślne `modelformat legacy` zostawia pliki `.ng3d` w spokoju.
 
 - **Renderer Vulkan** trzyma strumienie modelu EU07M tak, jak leżą w pliku: pozycje (12 B), atrybuty z `VATT` (16 B), dane
   użytkownika i indeksy, każde w osobnym buforze banku (`vertex_kind::scene_compact`). Shadery czytają pozycję i UV jak dotąd,
@@ -316,5 +316,5 @@ egzemplarz osobno. Dotyczy to modeli EU07M i E3D tak samo.
 
 ## Zgodność wstecz
 
-E3D i T3D są czytane jak dotąd. Plik `.r3a` jest wczytywany tylko wtedy, gdy istnieje, za przełącznikiem `modelformat r3a`
-w `eu07.ini`. Obecne wydanie nie czyta `.r3a`.
+E3D i T3D są czytane jak dotąd. Plik `.ng3d` jest wczytywany tylko wtedy, gdy istnieje, za przełącznikiem `modelformat ng3d`
+w `eu07.ini`. Obecne wydanie nie czyta `.ng3d`.
