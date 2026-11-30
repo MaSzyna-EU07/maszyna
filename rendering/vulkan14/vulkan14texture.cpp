@@ -498,10 +498,50 @@ void image_table::clear()
 
 // formats
 
+namespace
+{
+
+// the compressed formats only the ktx2 files give, which hold no alpha: it reads 1 as it does in opengl, so the alpha test of the
+// shadow maps keeps every texel. bc4, bc5 and bc6h have no srgb variants, their values are taken as they are (as in the opengl
+// renderer). nothing for the other formats
+std::optional<texture_format> alphaless_format_of(GLint const Format, bool const Srgb)
+{
+	texture_format result;
+	result.compressed = true;
+	result.components.a = VK_COMPONENT_SWIZZLE_ONE;
+	switch (Format)
+	{
+	case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:
+	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
+		result.format = ((Srgb || (Format == GL_COMPRESSED_SRGB_S3TC_DXT1_EXT)) ? VK_FORMAT_BC1_RGB_SRGB_BLOCK : VK_FORMAT_BC1_RGB_UNORM_BLOCK);
+		result.block_bytes = 8;
+		return result;
+	case GL_COMPRESSED_RED_RGTC1:
+	case GL_COMPRESSED_SIGNED_RED_RGTC1:
+		result.format = (Format == GL_COMPRESSED_RED_RGTC1 ? VK_FORMAT_BC4_UNORM_BLOCK : VK_FORMAT_BC4_SNORM_BLOCK);
+		result.block_bytes = 8;
+		return result;
+	case GL_COMPRESSED_RG_RGTC2:
+	case GL_COMPRESSED_SIGNED_RG_RGTC2:
+		result.format = (Format == GL_COMPRESSED_RG_RGTC2 ? VK_FORMAT_BC5_UNORM_BLOCK : VK_FORMAT_BC5_SNORM_BLOCK);
+		result.block_bytes = 16;
+		return result;
+	case GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT:
+	case GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT:
+		result.format = (Format == GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT ? VK_FORMAT_BC6H_UFLOAT_BLOCK : VK_FORMAT_BC6H_SFLOAT_BLOCK);
+		result.block_bytes = 16;
+		return result;
+	default:
+		return std::nullopt;
+	}
+}
+
+} // namespace
+
 texture_format texture_format_of(GLint Format, GLint Hint)
 {
 	// (etc2 of the ktx files isn't mapped: the desktop gpus don't sample it, and the feature isn't enabled on the device; the
-	// opengl driver decodes it)
+	// opengl driver decodes it. the bc formats of the ktx2 files are: all of them are part of textureCompressionBC)
 	// the material wants srgb colours (the default), or values: the compressed formats keep their alpha either way, as in the
 	// opengl renderer (opengl_texture::mapping)
 	auto const srgb{(Hint == 0) || (Hint == GL_SRGB_ALPHA) || (Hint == GL_SRGB)};
@@ -533,6 +573,15 @@ texture_format texture_format_of(GLint Format, GLint Hint)
 		result.compressed = true;
 		result.block_bytes = 16;
 		return result;
+	default:
+		break;
+	}
+	if (auto const alphaless{alphaless_format_of(Format, srgb)}; alphaless.has_value())
+	{
+		return *alphaless;
+	}
+	switch (Format)
+	{
 	case GL_RGBA:
 	case GL_BGRA:
 	case GL_RGB:
