@@ -254,8 +254,31 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         if( vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
             update_traction( vehicle );
         }
-        vehicle->physics->ComputeConstans();
-        vehicle->update_neighbours();
+    }
+    // the constants of the physics of each vehicle and the vehicles next to it, on the threads of worker_pool: a vehicle
+    // changes only its own, and the others are looked at where they are, which nothing changes here (the wires above
+    // don't count). so the results are those of doing the vehicles one after another
+    {
+        auto constexpr VEHICLES_PER_PART { 16 };
+        auto const parts { ( m_items.size() + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
+        auto const part = [ this ]( std::size_t const Part ) {
+            auto const end { std::min( m_items.size(), ( Part + 1 ) * VEHICLES_PER_PART ) };
+            for( auto index { Part * VEHICLES_PER_PART }; index < end; ++index ) {
+                auto *vehicle { m_items[ index ] };
+                if( false == vehicle->bEnabled ) { continue; }
+                vehicle->physics->ComputeConstans();
+                vehicle->update_neighbours();
+            }
+        };
+        auto const partthreads { std::min( worker_pool::capacity(), parts ) };
+        if( partthreads > 1 ) {
+            Workers().run( parts, partthreads, part );
+        }
+        else {
+            for( std::size_t index = 0; index < parts; ++index ) {
+                part( index );
+            }
+        }
     }
     update_coupler_physics();
     Timer::subsystem.vehicles_prepare.stop();
