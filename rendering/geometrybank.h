@@ -253,6 +253,9 @@ public:
     auto adopt( bank_data &Data, std::uint32_t const Epoch ) -> bool;
     // the streamer: the load begun at Epoch failed, the bank stays without its data
     auto fail_load( std::uint32_t const Epoch ) -> bool;
+    // the loads failed one after another since the bank last had its data: the first one is logged, those trying again aren't
+    auto failures() const -> std::uint32_t {
+        return m_failures.load( std::memory_order_relaxed ); }
     // the data of a streamed bank let go of, unless it's kept for good. the bank is asked for again when it's drawn
     void evict();
     auto epoch() const -> std::uint32_t {
@@ -331,10 +334,16 @@ private:
     virtual void adopted_() { release_(); }
     // whether the data of a streamed bank is to come in the compact layout, which the subclass keeps on the gpu as it is
     virtual auto compact_layout_() const -> bool { return false; }
+    // a load of a streamed bank failed, with the locks held: the bank draws nothing and is tried again later (retry_due_())
+    void note_failure_();
+    // whether a failed bank is to be tried again: 5 s after its first failure, twice as long after each one that follows, up to 5 min
+    auto retry_due_() const -> bool;
 
 // members:
     std::shared_ptr<geometry_source const> m_source; // of a streamed bank
     std::atomic<gfx::residency> m_residency { gfx::residency::resident };
+    std::atomic<std::uint32_t> m_failedat { 0 }; // geometry_streamer::now() the last load failed at
+    std::atomic<std::uint32_t> m_failures { 0 }; // the loads failed one after another since the bank last had its data
     std::atomic<std::uint32_t> m_epoch { 0 }; // changed each time the data is taken or let go of
     std::atomic<float> m_priority { 0.f }; // the one it was asked for with
     std::atomic<std::uint32_t> m_lastused { 0 }; // geometry_streamer::now() it was drawn or touched last

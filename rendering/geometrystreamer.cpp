@@ -120,7 +120,9 @@ geometry_streamer::hand_over_one( result &Result ) {
             return; // loaded meanwhile by the thread which read it
         }
         ++m_failed;
-        ErrorLog( std::format( "Bad model: the geometry of \"{}\" can't be loaded: {}", bank.source()->name(), Result.error ), logtype::model );
+        if( bank.failures() == 1 ) {
+            ErrorLog( std::format( "Bad model: the geometry of \"{}\" can't be loaded: {}", bank.source()->name(), Result.error ), logtype::model );
+        }
         return;
     }
     if( false == bank.adopt( Result.data, Result.epoch ) ) {
@@ -310,6 +312,13 @@ geometry_streamer::stop() {
     m_queued.clear();
     m_done.clear();
     m_resident.clear();
+}
+
+void
+geometry_streamer::resume() {
+
+    std::scoped_lock lock { m_mutex };
+    m_stopped = false;
 }
 
 geometry_streamer::statistics

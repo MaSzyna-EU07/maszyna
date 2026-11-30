@@ -1831,6 +1831,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens();
         Parser >> gfx_texture_streaming;
+        gfx_texture_streaming_set = true;
     }
     else if (Token == "gfx.textures.releasedistance")
     {

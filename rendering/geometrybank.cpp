@@ -595,12 +595,39 @@ geometry_bank::touch( float const Priority ) {
 
     if( false == streamed() ) { return; }
     m_lastused.store( geometry_streamer::now(), std::memory_order_relaxed );
+    auto current { state() };
+    // a bank whose load failed is asked for again once in a while: a read error that passes (an antivirus, a lock of the file)
+    // doesn't leave the model undrawn till a restart
+    if( ( current == residency::failed ) && retry_due_() ) {
+        auto expected { residency::failed };
+        if( m_residency.compare_exchange_strong( expected, residency::absent, std::memory_order_acq_rel ) ) {
+            current = residency::absent;
+        }
+    }
     // a bank being loaded is asked for again only when it's wanted sooner, so the queue of the streamer isn't locked by every draw
-    if( auto const current { state() };
-        ( current == residency::absent )
+    if( ( current == residency::absent )
      || ( ( current == residency::loading ) && ( Priority < requested_priority() ) ) ) {
         geometry_streamer::instance().request( *this, Priority );
     }
+}
+
+void
+geometry_bank::note_failure_() {
+
+    m_failedat.store( geometry_streamer::now(), std::memory_order_relaxed );
+    m_failures.fetch_add( 1, std::memory_order_relaxed );
+    m_epoch.fetch_add( 1, std::memory_order_acq_rel );
+    m_residency.store( residency::failed, std::memory_order_release );
+}
+
+bool
+geometry_bank::retry_due_() const {
+
+    auto const failures { m_failures.load( std::memory_order_relaxed ) };
+    auto const doublings { std::min<std::uint32_t>( failures > 0 ? failures - 1 : 0, 6 ) };
+    auto const wait { std::min<std::uint32_t>( 5'000u << doublings, 300'000u ) };
+    // the clock of the streamer counts milliseconds; the difference holds across its wrap
+    return ( geometry_streamer::now() - m_failedat.load( std::memory_order_relaxed ) ) >= wait;
 }
 
 // the streamer: a load begun for an absent bank
@@ -629,6 +656,7 @@ geometry_bank::take_( bank_data &Data ) {
     }
     m_databytes.store( bytes, std::memory_order_relaxed );
     m_lastused.store( geometry_streamer::now(), std::memory_order_relaxed );
+    m_failures.store( 0, std::memory_order_relaxed );
     // a load begun before is of no use now
     m_epoch.fetch_add( 1, std::memory_order_acq_rel );
     m_residency.store( residency::resident, std::memory_order_release );
@@ -655,8 +683,7 @@ geometry_bank::fail_load( std::uint32_t const Epoch ) {
 
     std::scoped_lock lock { m_buildmutex, m_decodemutex };
     if( ( epoch() != Epoch ) || ( state() != residency::loading ) ) { return false; }
-    m_epoch.fetch_add( 1, std::memory_order_acq_rel );
-    m_residency.store( residency::failed, std::memory_order_release );
+    note_failure_();
     return true;
 }
 
@@ -690,7 +717,8 @@ geometry_bank::load_now( bool const Pin ) const {
     if( Pin ) {
         bank.m_pinned.store( true, std::memory_order_relaxed );
     }
-    if( auto const current { state() }; ( current == residency::resident ) || ( current == residency::failed ) ) { return; }
+    // a failed bank is read again here as touch() would ask for it again: once in a while
+    if( auto const current { state() }; ( current == residency::resident ) || ( ( current == residency::failed ) && ( false == retry_due_() ) ) ) { return; }
     bank_data data;
     std::string error;
     auto const loaded { m_source->load( data, plain_layout(), error ) };
@@ -699,9 +727,10 @@ geometry_bank::load_now( bool const Pin ) const {
     std::scoped_lock lock { m_buildmutex, m_decodemutex };
     if( state() == residency::resident ) { return; }
     if( ( false == loaded ) || ( data.size() != m_chunks.size() ) ) {
-        bank.m_epoch.fetch_add( 1, std::memory_order_acq_rel );
-        bank.m_residency.store( residency::failed, std::memory_order_release );
-        geometry_streamer::instance().report_failure( m_source->name(), loaded ? std::string { "its parts aren't those it had when it was loaded" } : error );
+        bank.note_failure_();
+        if( failures() == 1 ) {
+            geometry_streamer::instance().report_failure( m_source->name(), loaded ? std::string { "its parts aren't those it had when it was loaded" } : error );
+        }
         return;
     }
     bank.take_( data );

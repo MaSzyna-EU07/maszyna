@@ -63,6 +63,9 @@ public:
     void report_failure( std::string_view const Name, std::string_view const Error );
     // the threads ended and the loads dropped, before the banks go (the renderer is closed)
     void stop();
+    // the loads taken again after stop(), by a renderer made after another one closed (vulkan falling back to opengl as it starts,
+    // before any bank is made); the threads start with the first request
+    void resume();
     // how many times banks were given their data. the walks kept by the gpu culling, made while a bank had none, are made anew when
     // it changes
     auto adoptions() const -> std::uint64_t {
