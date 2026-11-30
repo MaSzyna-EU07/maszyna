@@ -1843,6 +1843,17 @@ void assign_lod_ranges(TSubModel *Root, std::string const &Filename)
 		phase.submodel->fSquareMaxDist = farlimit * farlimit;
 	}
 }
+
+// whether the submodel, the submodels under it or the ones after it hold a light point seen from afar
+bool has_light_points(TSubModel const *Submodel)
+{
+	for (auto const *submodel = Submodel; submodel != nullptr; submodel = submodel->Next)
+	{
+		if (((submodel->eType == TP_FREESPOTLIGHT) && (false == submodel->bLightOnly)) || has_light_points(submodel->Child))
+			return true;
+	}
+	return false;
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
@@ -1889,6 +1900,8 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 			Init();
 		assign_lod_ranges(Root, name);
 	}
+
+	m_lightpoints = has_light_points(Root);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem
 	if (false == result)
