@@ -410,8 +410,32 @@ double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
 }
 
 // the clatter of the wheels over the rail joints, and the jolts they give
+void TDynamicObject::trimClatterInside()
+{
+    if( false == Global.ClatterInside || m_axlesounds.empty() || Global.pCamera.m_owner != this || FreeFlyModeFlag ) {
+        return;
+    }
+    // the loudness the vehicle's data were made for is that of all its axles together, faded as outside sounds are; it's kept, laid out
+    // more evenly over the axles
+    auto const reference { static_cast<double>( m_axlesounds.front().clatter.reference_distance() ) };
+    auto oldpower { 0.0 };
+    auto newpower { 0.0 };
+    for( auto const &axle : m_axlesounds ) {
+        auto const distance { std::max( glm::distance( axle.clatter.location(), Global.pCamera.Pos ), reference ) };
+        auto const outside { reference / std::max( reference + EU07_SOUND_ROLLOFF * ( distance - reference ), 1e-6 ) };
+        auto const inside { reference / std::max( reference + clatter_rolloff_inside * ( distance - reference ), 1e-6 ) };
+        oldpower += outside * outside;
+        newpower += inside * inside;
+    }
+    auto const trim { static_cast<float>( newpower > 0.0 ? std::sqrt( oldpower / newpower ) : 1.0 ) };
+    for( auto &axle : m_axlesounds ) {
+        axle.clatter.rolloff_inside( clatter_rolloff_inside, trim );
+    }
+}
+
 void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 {
+    trimClatterInside();
     // McZapkie-260202
     // tupot mew, tfu, stukot kol:
     if( MyTrack->fSoundDistance != -1 ) {

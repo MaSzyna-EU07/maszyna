@@ -96,9 +96,13 @@ public:
     // sets base pitch of the emitter to specified value
     sound_source &
         pitch( float const Pitch );
-    // how fast the sound fades with the distance when heard inside the vehicle carrying it, through its body; -1: as heard outside
+    // how fast the sound fades with the distance when heard inside the vehicle carrying it, through its body, and the volume trim going
+    // with it; Rolloff -1: as heard outside
     void
-        rolloff_inside( float const Rolloff );
+        rolloff_inside( float const Rolloff, float const Trim );
+    // the distance up to which the sound keeps its full volume, where the listener is now
+    float
+        reference_distance();
     // owner setter/getter
     void
         owner( TDynamicObject const *Owner );
@@ -250,9 +254,9 @@ private:
     int m_crossfaderange {}; // range of transition from one chunk to another
     std::optional< std::array<float, 6> > m_soundproofing; // custom soundproofing parameters
     float m_rolloffinside { -1.f }; // how fast the sound fades with the distance when heard inside its owner; -1: as heard outside
+    float m_rollofftriminside { 1.f }; // the volume trim going with m_rolloffinside
 };
 
-inline void sound_source::rolloff_inside( float const Rolloff ) { m_rolloffinside = Rolloff; }
 // owner setter/getter
 inline void sound_source::owner( TDynamicObject const *Owner ) { m_owner = Owner; }
 inline TDynamicObject const * sound_source::owner() const { return m_owner; }

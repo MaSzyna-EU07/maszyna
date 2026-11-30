@@ -1022,9 +1022,7 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                         axle.clatter.owner( this );
                         axle.clatter.offset( { 0, 0, axle.offset } );
                         if( Global.ClatterInside ) {
-                            // as recordings in the cars and at the open window of a coach have it: the second axle of the bogie about 3 dB
-                            // quieter than the first, the far bogie about 5 dB. In the cab of an EU07 this gives -2.0 dB and -5.3 / -6.7 dB
-                            axle.clatter.rolloff_inside( 0.2f );
+                            axle.clatter.rolloff_inside( clatter_rolloff_inside, 1.f );
                         }
                         m_axlesounds.emplace_back( axle );
                     }

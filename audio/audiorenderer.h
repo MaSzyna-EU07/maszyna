@@ -60,7 +60,7 @@ struct sound_properties {
     float soundproofing_hf { 1.f };
     // how fast the sound fades with the distance; lower for a sound heard inside the vehicle carrying it, through its body
     float rolloff { EU07_SOUND_ROLLOFF };
-    // the volume trim going with the rolloff, so that the sound keeps its volume close by
+    // the volume trim going with the rolloff
     float rollofftrim { 1.f };
     std::uintptr_t soundproofing_stamp { ~std::uintptr_t{0} };
 };

@@ -774,6 +774,11 @@ private:
     void switchOffMainsWithoutBattery();
     double moveByPhysics( double dt, double dt1 );
     void updateAxleClatter( double dDOMoveLen );
+    // sound.clatterinside: how fast the clatter of the vehicle's own wheels fades with the distance heard inside it. As recordings in the
+    // cars and at the open window of a coach have it: the second axle of a bogie about 3 dB quieter than the first, the far bogie about 5 dB
+    static constexpr float clatter_rolloff_inside { 0.2f };
+    // the volume trim of the clatter heard inside, so that all the axles together are as loud as they were heard before, where the listener is
+    void trimClatterInside();
     void applyJointJolt( int axleindex );
     void updateWheelAngles( double dt1 );
     void updateCurrentCollectors( double dt1 );
