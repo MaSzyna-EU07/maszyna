@@ -1446,18 +1446,41 @@ void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, tra
 		}
 		substeps[trains[index]] = std::max(substeps[trains[index]], hose_substeps(*Vehicles[index], trainPipe, dt));
 	}
+	// the vehicles of each train, in the order of the list: the ones of train t are members[firsts[t]] up to
+	// members[firsts[t + 1]], not included. going through them alone, a sub-step of a train costs its own vehicles,
+	// not a look at every vehicle of the list (all of the scenery's, in update_brake_pipes()), and takes them in the
+	// same order as that did
+	std::vector<std::size_t> firsts(substeps.size() + 1, 0);
+	for (auto const train : trains)
+	{
+		if (train < substeps.size())
+		{
+			++firsts[train + 1];
+		}
+	}
+	for (std::size_t train = 0; train < substeps.size(); ++train)
+	{
+		firsts[train + 1] += firsts[train];
+	}
+	std::vector<std::size_t> members(firsts.back());
+	{
+		auto next{firsts};
+		for (std::size_t index = 0; index < Vehicles.size(); ++index)
+		{
+			if (trains[index] < substeps.size())
+			{
+				members[next[trains[index]]++] = index;
+			}
+		}
+	}
 	for (std::size_t train = 0; train < substeps.size(); ++train)
 	{
 		auto const substep{dt / substeps[train]};
 		for (auto i = 0; i < substeps[train]; ++i)
 		{
-			for (std::size_t index = 0; index < Vehicles.size(); ++index)
+			for (auto member = firsts[train]; member < firsts[train + 1]; ++member)
 			{
-				if (false == (Vehicles[index]->*trainPipe.pipe).CouplersPending() || trains[index] != train)
-				{
-					continue;
-				}
-				auto *vehicle{Vehicles[index]};
+				auto *vehicle{Vehicles[members[member]]};
 				auto &pipe{*(vehicle->*trainPipe.pipe).reservoir};
 				pipe.Act(); // what the neighbours have sent in the meantime
 				(vehicle->*trainPipe.pipe).SetPressure(pipe.P());
