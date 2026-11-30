@@ -154,6 +154,7 @@ struct global_settings {
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
+    float debug_perflog{ 0.f }; // every so many seconds the times and the counts of the renderer (its debug panel) go to perf.txt beside the log; 0: never
     bool debug_memorystats{ false }; // the memory of the parts of the program in the debug panel, with new and delete counted (start_heap_counting()). slows the loading down
     bool bnewAirCouplers{ true };
     float fMoveLight{ 0.f }; // numer dnia w roku albo -1
@@ -393,6 +394,11 @@ struct global_settings {
 	// tracks allow more than the reference vehicle survives there): new is opt-in until then
 	enum class derailment_model { off, old, physical, monitor };
 	derailment_model derailment = derailment_model::monitor;
+	// physics.derailment.trustlimits, with new: under the speed limit of a track (and 10 % and 5 km/h over it) the curve
+	// and the cant alone derail nothing, the limit is a defect of the scenery, told once in the log (derailment monitor:
+	// data:). what the couplings, a buckle or the damage of the track bring about derails at any speed, see
+	// derailment::limited_verdict(). no: the criteria decide at any speed
+	bool derailment_trust_limits = true;
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
 	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe
 	// closing speed weighed by the masses; monitor, the legacy rule decides and the log tells what the crush would be
@@ -506,7 +512,11 @@ struct global_settings {
     bool gfx_bufferstreaming = true;
     bool gfx_postfx_motionblur_enabled = true;
     // the colour pass writes the velocities of the pixels: for the motion blur, the temporal anti-aliasing or dlss
-    bool gfx_motion_vectors() const { return gfx_postfx_motionblur_enabled || gfx_taa() || gfx_dlss(); }
+    // the velocity target is there also without them: the windscreens (mat_rain_windscreen, mat_bugs_windscreen, mat_snow_windscreen)
+    // send the post-processing their drops and haze through it (not without the pipeline: no post-processing there). the renderers
+    // draw it and run the pass of the motion blur only in the frames which need it: with something moving and the motion blur on,
+    // with the anti-aliasing which takes it, or with a glass of the kind in the view (windscreen_water::wants_glass_requests())
+    bool gfx_motion_vectors() const { return ( false == gfx_skippipeline ) || gfx_postfx_motionblur_enabled; }
     float gfx_postfx_motionblur_shutter = 0.01f;
     GLenum gfx_postfx_motionblur_format = GL_RG16F;
     GLenum gfx_format_color = GL_RGB16F;
@@ -670,6 +680,21 @@ struct global_settings {
     // the sound and the driver
     bool gfx_tunnelflags { false };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
+    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
+    // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
+    bool moths { true };
+    float moths_share { 0.4f }; // part of the lamps with a swarm, 0-1
+    float moths_range { 80.f }; // distance from the camera the swarms are shown at, metres
+    float moths_temperature { 8.f }; // the lowest temperature of the air moths fly at, degrees Celsius
+    // deer at the tracks (world/deer.cpp): put on the path ahead of the train of the player, grazing, they run away from the horn
+    // or the train coming close. off unless turned on
+    bool deer { false };
+    float deer_interval { 2000.0f }; // metres the train covers between the deer, 0 none
+    float deer_distance { 2000.0f }; // metres ahead of the train a deer is put at
+    float deer_chance { 1.0f }; // of a deer at each interval, 0-1
+    float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
+    float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
+    float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres
     // shadows of the lamps (cube shadow maps), 0 none, 1 low, 2 medium, 3 high; see opengl46_local_shadows. for now the lamp of the
     // occupied cab, its shadows cast by the cab
     int gfx_lights_shadows { 2 };

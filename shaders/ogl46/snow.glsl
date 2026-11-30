@@ -63,7 +63,7 @@ float snow_fbm(vec2 p)
 // the snow lies on the scenery at all
 bool snow_present()
 {
-	return (snow_cover.x > 0.0005) || (snow_wind.w > 0.01);
+	return (snow_ground.x > 0.0005) || (snow_wind.w > 0.01);
 }
 
 // the maps of the drifts are there (they follow the maps of the occlusion of the sky)
@@ -122,7 +122,7 @@ float snow_plastered(vec3 worldnormal, vec2 stable, float height)
 // Tracked 1 over a track or a road. World: relative to the camera of the pass, Worldnormal: the normal of the surface, world axes
 float snow_coverage(vec3 world, vec3 worldnormal, out float depth, out float exposure, out float tracked)
 {
-	depth = snow_cover.x;
+	depth = snow_ground.x;
 	exposure = 0.0;
 	tracked = 0.0;
 	vec2 stable;
@@ -133,7 +133,7 @@ float snow_coverage(vec3 world, vec3 worldnormal, out float depth, out float exp
 	float spots = snow_fbm(stable * 1.7);
 	float plaster = snow_plastered(worldnormal, stable, world.y);
 	// what a surface over the snow lying (a roof of a vehicle, the top of a wall too thin to be in the maps) holds: what fell on it
-	float open = snow_lying(min(snow_cover.x, 0.15), worldnormal.y, spots);
+	float open = snow_lying(min(snow_ground.x, 0.15), worldnormal.y, spots);
 	if (false == mapped)
 		return max(open, plaster);
 	float height = world.y + sky_occlusion_origin.z;
@@ -149,7 +149,7 @@ float snow_coverage(vec3 world, vec3 worldnormal, out float depth, out float exp
 		if (cell.x < SNOW_NONE)
 		{
 			cover += open * w;
-			depthsum += snow_cover.x * w;
+			depthsum += snow_ground.x * w;
 			weightsum += w;
 			continue;
 		}
@@ -178,7 +178,7 @@ float snow_coverage(vec3 world, vec3 worldnormal, out float depth, out float exp
 	cover /= max(weightsum, 1e-4);
 	// away from the camera the maps end, and the snow is as on the open flat ground
 	cover = mix(cover, open, fade);
-	depth = mix(depthsum / max(weightsum, 1e-4), snow_cover.x, fade);
+	depth = mix(depthsum / max(weightsum, 1e-4), snow_ground.x, fade);
 	exposure = mix(exposuresum / max(weightsum, 1e-4), 0.0, fade);
 	tracked = mix(trackedsum / max(weightsum, 1e-4), 0.0, fade);
 	return max(cover, plaster);
@@ -199,8 +199,8 @@ void snow_material(float cover, vec3 stable, float exposure, float tracked, floa
 {
 	if (cover <= 0.0)
 		return;
-	float wet = snow_cover.z;
-	float fresh = snow_cover.y;
+	float wet = snow_ground.z;
+	float fresh = snow_ground.y;
 	// the white of new dry snow, greyer as it gets old and wet, darker still where the trains and the cars soil it
 	vec3 white = mix(vec3(0.80, 0.82, 0.86), vec3(0.70, 0.72, 0.75), (1.0 - fresh) * 0.6);
 	white = mix(white, vec3(0.52, 0.55, 0.58), wet * 0.7);

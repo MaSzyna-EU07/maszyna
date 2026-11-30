@@ -129,7 +129,7 @@ void main()
 		return;
 	vec4 here = texelFetch(surface, texel, 0);
 	float height = here.x;
-	float base = snow_cover.x;
+	float base = snow_ground.x;
 	if ((height < NONE) || (base <= 0.0))
 	{
 		imageStore(drifted, texel, vec4((height < NONE) ? -1.0 : 0.0, 0.0, 0.0, 0.0));

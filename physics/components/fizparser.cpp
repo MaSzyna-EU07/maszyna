@@ -231,18 +231,18 @@ bool physics::Vehicle::readBPT(std::string const &line)
 	std::string braketype;
 	int idx = 0;
 	parser >> idx;
-	parser >> brakes.pressureTable[idx].PipePressureVal >> brakes.pressureTable[idx].BrakePressureVal >> brakes.pressureTable[idx].FlowSpeedVal >> braketype;
+	parser >> brakes.config.pressureTable[idx].PipePressureVal >> brakes.config.pressureTable[idx].BrakePressureVal >> brakes.config.pressureTable[idx].FlowSpeedVal >> braketype;
 	if (braketype == "Pneumatic")
 	{
-		brakes.pressureTable[idx].BrakeType = TBrakeSystem::Pneumatic;
+		brakes.config.pressureTable[idx].BrakeType = TBrakeSystem::Pneumatic;
 	}
 	else if (braketype == "ElectroPneumatic")
 	{
-		brakes.pressureTable[idx].BrakeType = TBrakeSystem::ElectroPneumatic;
+		brakes.config.pressureTable[idx].BrakeType = TBrakeSystem::ElectroPneumatic;
 	}
 	else
 	{
-		brakes.pressureTable[idx].BrakeType = TBrakeSystem::Individual;
+		brakes.config.pressureTable[idx].BrakeType = TBrakeSystem::Individual;
 	}
 
 	return true;
@@ -447,7 +447,10 @@ bool physics::Vehicle::readWiperList(std::string const &line)
 		WriteLog("Read WiperList: number of entries exceeded capacity of the data table");
 		return false;
 	}
-	parser >> WiperList[idx].byteSum >> WiperList[idx].WiperSpeed >> WiperList[idx].interval >> WiperList[idx].outBackDelay;
+	// the mask of the wipers is a number: read into an int and clamped, as the parser would take only its first character for a uint8_t
+	int bytesum{0};
+	parser >> bytesum >> WiperList[idx].WiperSpeed >> WiperList[idx].interval >> WiperList[idx].outBackDelay;
+	WiperList[idx].byteSum = static_cast<uint8_t>(std::clamp(bytesum, 0, 255));
 	return true;
 }
 
@@ -546,7 +549,7 @@ bool physics::Vehicle::readCompressorList(std::string const &Input)
 		return false;
 	}
 	// NOTE: content of slot [x][0] is hardcoded elsewhere
-	parser >> air.compressor.list[0][idx + 1] >> air.compressor.list[1][idx + 1] >> air.compressor.list[2][idx + 1] >> air.compressor.list[3][idx + 1];
+	parser >> air.compressor.config.list[0][idx + 1] >> air.compressor.config.list[1][idx + 1] >> air.compressor.config.list[2][idx + 1] >> air.compressor.config.list[3][idx + 1];
 
 	return true;
 }
@@ -587,12 +590,12 @@ void physics::Vehicle::BrakeValveDecode(std::string const &Valve)
 	                                              {"CV1", CV1},
 	                                              {"CV1_R", CV1_R}};
 	auto lookup = valvetypes.find(Valve);
-	brakes.distributorType = lookup != valvetypes.end() ? lookup->second : Other;
+	brakes.config.distributorType = lookup != valvetypes.end() ? lookup->second : Other;
 
-	if (brakes.distributorType == Other && contains(Valve, "ESt"))
+	if (brakes.config.distributorType == Other && contains(Valve, "ESt"))
 	{
 
-		brakes.distributorType = ESt3;
+		brakes.config.distributorType = ESt3;
 	}
 }
 
@@ -602,33 +605,33 @@ void physics::Vehicle::BrakeValveDecode(std::string const &Valve)
 void physics::Vehicle::BrakeSubsystemDecode()
 {
 	using enum TBrakeSubSystem;
-	brakes.subsystem = ss_None;
-	switch (brakes.distributorType)
+	brakes.config.subsystem = ss_None;
+	switch (brakes.config.distributorType)
 	{
 	using enum TBrakeValve;
 	case W:
 	case W_Lu_L:
 	case W_Lu_VI:
 	case W_Lu_XR:
-		brakes.subsystem = ss_W;
+		brakes.config.subsystem = ss_W;
 		break;
 	case ESt3:
 	case ESt3AL2:
 	case ESt4:
 	case EP2:
 	case EP1:
-		brakes.subsystem = ss_ESt;
+		brakes.config.subsystem = ss_ESt;
 		break;
 	case KE:
-		brakes.subsystem = ss_KE;
+		brakes.config.subsystem = ss_KE;
 		break;
 	case CV1:
 	case CV1_L_TR:
-		brakes.subsystem = ss_Dako;
+		brakes.config.subsystem = ss_Dako;
 		break;
 	case LSt:
 	case EStED:
-		brakes.subsystem = ss_LSt;
+		brakes.config.subsystem = ss_LSt;
 		break;
 	default:
 		break;
@@ -754,7 +757,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	// the DefaultPos of a short or an empty DimmerList would put the dimmer outside of it
 	modernDimmerDefaultPosition = clampDimmerPosition(modernDimmerDefaultPosition);
 	modernDimmerPosition = clampDimmerPosition(modernDimmerPosition);
-	if (!enableModernDimmer)
+	if (!enableModernDimmerValue)
 	{
 		modernDimmerPosition = modernDimmerDefaultPosition;
 	}
@@ -1008,7 +1011,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 	{
 		startBPT = false;
 		fizlines.try_emplace("Security", inputline);
-		SecuritySystem.load(inputline, Vmax);
+		SecuritySystem.load(inputline, vmax);
 		extract_value(EmergencyBrakeWarningSignal, "EmergencyBrakeWarningSignal", inputline, "");
 		return true;
 	}

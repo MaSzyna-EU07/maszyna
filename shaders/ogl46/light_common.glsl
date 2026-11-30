@@ -960,7 +960,7 @@ float apply_snow(inout vec3 fragnormal, inout vec3 texturecolor, inout float ref
     if (snow_foliage > 0.0)
     {
         // the leaves hold what fell on them: as much as on open flat ground, a few centimetres of it whiten them
-        float fallen = smoothstep(0.0, 0.04, snow_cover.x) * (1.0 - snow_cover.z * 0.6);
+        float fallen = smoothstep(0.0, 0.04, snow_ground.x) * (1.0 - snow_ground.z * 0.6);
         cover = max(cover, snow_foliage * fallen);
     }
     if (cover <= 0.0)

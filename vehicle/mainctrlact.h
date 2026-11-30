@@ -26,8 +26,8 @@ inline bool follows_controller(physics::Vehicle const &Vehicle) {
 // nobody has checked
 inline float position(physics::Vehicle const &Vehicle, bool const Scaletable) {
 	auto const controller{Scaletable && follows_controller(Vehicle)};
-	auto const main{controller ? Vehicle.MainCtrlPos : Vehicle.MainCtrlActualPos};
-	auto const scnd{controller ? Vehicle.ScndCtrlPos : Vehicle.ScndCtrlActualPos};
+	auto const main{controller ? Vehicle.MainCtrlPos() : Vehicle.MainCtrlActualPos};
+	auto const scnd{controller ? Vehicle.ScndCtrlPos() : Vehicle.ScndCtrlActualPos};
 	return static_cast<float>(Vehicle.CoupledCtrl ? main + scnd : main);
 }
 

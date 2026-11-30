@@ -132,7 +132,6 @@ struct basic_pantograph
 	basic_valve valve; // associated pneumatic valve
 	// ld outputs
 	bool is_active{false}; // device is working
-	bool sound_event{false}; // indicates last state which generated sound event
 	double voltage{0.0};
 };
 
@@ -198,6 +197,30 @@ struct door_data
 	// ld outputs
 	bool is_locked{false};
 	double doorLockSpeed = 10.0; // predkosc przy ktorej wyzwalana jest blokada drzwi
+
+	// what the doors need to know of the vehicle in the step
+	struct StepInputs
+	{
+		double velocity{0.0}; // [km/h]
+		bool powered{false}; // the doors have the voltage they work on
+		bool multipleUnit{false}; // the steps fold only once the door has closed
+		bool exchangingLoad{false}; // the passengers get in or out: the doors that close after a while stay open
+	};
+	// the step of the doors: the lock, the requests, the movement of the doors and their steps, the timers
+	// (physics/components/doors.cpp)
+	void Update(StepInputs const &Inputs, double Deltatime);
+	// the state of the door closure signalling (SOD) of the vehicle
+	door_closure_t Closure() const;
+
+  private:
+	// the permit, the state and the requests of a door, and whether it and its step open or close
+	void UpdateRequests(basic_door &door, StepInputs const &Inputs, bool localopencontrol, bool remoteopencontrol, bool localclosecontrol, bool remoteclosecontrol);
+	bool OpenRequest(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
+	bool CloseRequest(basic_door const &door, StepInputs const &Inputs, bool localclosecontrol, bool remoteclosecontrol) const;
+	bool StepFolding(basic_door const &door) const;
+	float OpenDuration(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
+	void Move(basic_door &door, StepInputs const &Inputs, double Deltatime);
+	void UpdateTimers(StepInputs const &Inputs, double Deltatime);
 };
 
 struct water_heater

@@ -30,7 +30,7 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
     Track.snow = 0.0;
     Track.snow_density = 0.0;
     if( false == Global.physics_snow ) { return; }
-    auto const moving { std::abs( physics->V ) > 0.05 };
+    auto const moving { std::abs( physics->V() ) > 0.05 };
     for( auto *axle : { &Axle0, &Axle1 } ) {
         auto *track { axle->GetTrack() };
         // the tracks of the trains; the roads keep their snow as they are
@@ -70,7 +70,7 @@ void TDynamicObject::rails_on_track( TTrackParam &Track ) {
             weather_physics::adhesion_factor( settings, open ? rails : weather_physics::railhead{}, snow, track->since_wheels( distance ) ) );
     }
     Track.friction = Track.friction_dry * factor;
-    if( std::abs( physics->V ) > 0.05 ) {
+    if( std::abs( physics->V() ) > 0.05 ) {
         for( auto *axle : { &Axle0, &Axle1 } ) {
             if( auto *track { axle->GetTrack() }; ( track != nullptr ) && ( ( track->iCategoryFlag & 1 ) != 0 ) ) {
                 track->wheels_passed( axle->GetTranslation() );
@@ -135,8 +135,8 @@ bool TDynamicObject::wire_ice_break( TAnimPant &Pantograph, int const Index, int
         weather_physics::contact_ice(
             settings, snow.wire_ice( kind::glaze ), snow.wire_ice( kind::rime_hard ), snow.wire_ice( kind::rime_soft ), snow.wire_ice( kind::wet_snow ) ) };
     // the first pantograph on the wire in the direction of the travel scrapes the ice off for the ones behind it
-    auto const leading { ( Activepantographs < 2 ) || ( Pantograph.vPos.x * physics->V >= 0.0 ) };
-    auto const rate { weather_physics::break_rate( settings, ice, snow.plaster(), physics->V, leading ) };
+    auto const leading { ( Activepantographs < 2 ) || ( Pantograph.vPos.x * physics->V() >= 0.0 ) };
+    auto const rate { weather_physics::break_rate( settings, ice, snow.plaster(), physics->V(), leading ) };
     if( ( rate <= 0.0 ) || ( Random() >= rate * Deltatime ) ) { return false; }
     Pantograph.contact_break = weather_physics::break_length( settings, ice, Random() );
     Pantograph.contact_broken = true;

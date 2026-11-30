@@ -135,22 +135,22 @@ vehicle::vehicle(definition const &Definition, double Velocity, std::string cons
 	if (false == m_physics->CheckLocomotiveParameters(driveractive, (Velocity > 0 ? 1 : -1) * Cab)) {
 		throw definition_error("parameters mismatch in the test vehicle definition");
 	}
-	m_physics->MainCtrlPos = m_physics->MainCtrlNoPowerPos();
-	m_physics->brakes.independentPosition = 0.0;
+	m_physics->SetMainCtrlPos(m_physics->MainCtrlNoPowerPos());
+	m_physics->brakes.SetIndependentPosition(0.0);
 	if (driveractive) {
-		m_physics->brakes.handlePosition = static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(Cab == 0 ? bh_NP : bh_RP)));
+		m_physics->brakes.SetHandlePosition(static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(Cab == 0 ? bh_NP : bh_RP))));
 		// a driver keeps a vehicle on standby on its independent brake
-		if (Cab != 0 && m_physics->brakes.localKind != TLocalBrake::ManualBrake && Velocity < 1.0) {
+		if (Cab != 0 && m_physics->brakes.config.localKind != TLocalBrake::ManualBrake && Velocity < 1.0) {
 			m_physics->IncLocalBrakeLevel(LocalBrakePosNo);
-			if (m_physics->EIMCtrlEmergency) {
+			if (m_physics->EIMCtrlEmergency()) {
 				m_physics->DecLocalBrakeLevel(1);
 			}
 		}
 	}
 	else {
-		m_physics->brakes.handlePosition = static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(bh_NP)));
+		m_physics->brakes.SetHandlePosition(static_cast<int>(std::floor(m_physics->brakes.driverValve->GetPos(bh_NP))));
 	}
-	m_physics->BrakeLevelSet(m_physics->brakes.handlePosition);
+	m_physics->BrakeLevelSet(m_physics->brakes.HandlePosition());
 }
 
 void vehicle::step(track const &Track, double Dt) {
@@ -161,7 +161,7 @@ void vehicle::step(track const &Track, double Dt) {
 		fast_move(Track, Dt, location);
 	}
 	forces(Dt);
-	move(Track, Dt, location, m_physics->brakePipe.pressure);
+	move(Track, Dt, location, m_physics->brakePipe.Pressure());
 }
 
 namespace {
@@ -180,6 +180,7 @@ TTrackParam parameters_of(track const &Track, physics::Vehicle const &Physics) {
 	param.Width = Track.width;
 	param.friction = Track.friction;
 	param.Name = &Track.name;
+	param.Velmax = Track.velocity;
 	// the vehicle's own kind of way: a road vehicle on rails derails as soon as it moves
 	if (Track.category != 0) {
 		param.CategoryFlag = Track.category;
@@ -204,8 +205,8 @@ void vehicle::begin_step() {
 	if (m_pipepressure >= 0.0) {
 		m_physics->brakePipe.reservoir->CreatePress(m_pipepressure);
 	}
-	if (m_reservoirpressure >= 0.0 && m_physics->air.mainReservoirVolume > 0.0) {
-		m_physics->air.compressedVolume = m_reservoirpressure * m_physics->air.mainReservoirVolume;
+	if (m_reservoirpressure >= 0.0 && m_physics->air.config.mainReservoirVolume > 0.0) {
+		m_physics->air.Fill(m_reservoirpressure * m_physics->air.config.mainReservoirVolume);
 	}
 	// vehicle_table::update(), before the forces
 	m_physics->ComputeConstans();
@@ -225,31 +226,31 @@ double vehicle::move(track const &Track, double Dt, TLocation const &Location, d
 	// what TDynamicObject::Update() does before the movement. a raised pantograph touches the wire at once,
 	// the game animates its rise
 	auto &physics{*m_physics};
-	physics.pantographCircuit.frontVoltage = physics.pantographs[VehicleEnd::front].is_active ? Track.voltage : 0.0;
-	physics.pantographCircuit.rearVoltage = physics.pantographs[VehicleEnd::rear].is_active ? Track.voltage : 0.0;
+	physics.pantographCircuit.SetFrontVoltage(physics.pantographs[VehicleEnd::front].is_active ? Track.voltage : 0.0);
+	physics.pantographCircuit.SetRearVoltage(physics.pantographs[VehicleEnd::rear].is_active ? Track.voltage : 0.0);
 	TTractionParam traction;
 	traction.TractionVoltage =
-	    physics.EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? std::max(std::abs(physics.pantographCircuit.rearVoltage), std::abs(physics.pantographCircuit.frontVoltage)) : 0.95 * physics.EnginePowerSource.MaxVoltage;
+	    physics.EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? std::max(std::abs(physics.pantographCircuit.RearVoltage()), std::abs(physics.pantographCircuit.FrontVoltage())) : 0.95 * physics.EnginePowerSource.MaxVoltage;
 	traction.TractionFreq = 0;
 	traction.TractionMaxCurrent = 7500;
 	traction.TractionResistivity = 0.3;
-	physics.pantographCircuit.supplyVoltage = traction.TractionVoltage;
+	physics.pantographCircuit.SetSupplyVoltage(traction.TractionVoltage);
 	if (m_cab != 0) {
 		using enum TEngineType;
 		// the driver's own vehicle, which gets the average pressure of the train's brake pipe
 		physics.brakes.equivalentPipePressure = Trainpipe;
 		if (auto const diesel{physics.EngineType == DieselEngine || physics.EngineType == DieselElectric}; diesel && physics.EIMCtrlType > 0) {
 			physics.CheckEIMIC(Dt);
-			if (physics.SpeedCtrl) {
+			if (physics.SpeedCtrl()) {
 				physics.CheckSpeedCtrl(Dt);
 			}
-			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl);
+			physics.SetEimicReal(std::min(physics.eimic, physics.eimicSpeedCtrl()));
 		}
 		if (physics.EngineType == ElectricInductionMotor) {
 			// the share of the electric and pneumatic brake over the train (TDynamicObject's MED) isn't here
 			physics.CheckEIMIC(Dt);
 			physics.CheckSpeedCtrl(Dt);
-			physics.eimic_real = std::min(physics.eimic, physics.eimicSpeedCtrl);
+			physics.SetEimicReal(std::min(physics.eimic, physics.eimicSpeedCtrl()));
 		}
 	}
 
@@ -311,7 +312,7 @@ pair::~pair() {
 void pair::find_neighbours() {
 	// as TDynamicObject::update_neighbours()
 	for (auto const &placed : m_vehicles) {
-		placed.owner->physics().Loc = TLocation{placed.position, 0.0, 0.0};
+		placed.owner->physics().SetLoc(TLocation{placed.position, 0.0, 0.0});
 	}
 	for (int i = 0; i < 2; ++i) {
 		auto const &self{m_vehicles[i]};
@@ -325,6 +326,9 @@ void pair::find_neighbours() {
 		                                        otherPhysics.Couplers[other.end].adapter_length);
 		physics.Neighbours[Opposite(self.end)] = neighbour_data();
 	}
+	if (neighbours_found) {
+		neighbours_found();
+	}
 }
 
 void pair::step(track const &Track, double Dt) {
@@ -335,7 +339,7 @@ void pair::step(track const &Track, double Dt) {
 	}
 	for (auto &placed : m_vehicles) {
 		auto const &physics{placed.owner->physics()};
-		placed.position += placed.heading * placed.owner->move(Track, Dt, TLocation{placed.position, 0.0, 0.0}, physics.brakePipe.pressure);
+		placed.position += placed.heading * placed.owner->move(Track, Dt, TLocation{placed.position, 0.0, 0.0}, physics.brakePipe.Pressure());
 	}
 	// vehicle_table::update_brake_pipes()
 	physics::Vehicle::UpdatePipeCouplers({&m_vehicles[0].owner->physics(), &m_vehicles[1].owner->physics()}, Dt);

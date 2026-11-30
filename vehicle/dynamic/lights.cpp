@@ -59,16 +59,16 @@ http://mozilla.org/MPL/2.0/.
 
 
 void TDynamicObject::SetLights() {
-    auto const isfrontcaboccupied { physics->CabOccupied * DirectionGet() >= 0 };
+    auto const isfrontcaboccupied { physics->CabOccupied() * DirectionGet() >= 0 };
 	int const automaticmarkers { physics->CabActive == 0 && physics->InactiveCabFlag & activation::redmarkers
 								? light::redmarker_left + light::redmarker_right : 0 };
-    auto const lightpos { physics->LightsPos - 1 };
+    auto const lightpos { physics->LightsPos() - 1 };
     ByEnd<int> const cablights {
         automaticmarkers > 0 ? automaticmarkers : physics->Lights[ VehicleEnd::front ][ lightpos ],
         automaticmarkers > 0 ? automaticmarkers : physics->Lights[ VehicleEnd::rear ][ lightpos ] };
     // the custom position keeps the lights lit at coupled ends as well
-    auto const ignorecouplings { physics->LightsPos == 18 };
-    auto *vehicle { GetFirstDynamic( physics->CabOccupied >= 0 ? VehicleEnd::front : VehicleEnd::rear, Coupling::control ) };
+    auto const ignorecouplings { physics->LightsPos() == 18 };
+    auto *vehicle { GetFirstDynamic( physics->CabOccupied() >= 0 ? VehicleEnd::front : VehicleEnd::rear, Coupling::control ) };
     while( vehicle != nullptr ) {
         // set lights on given side if there's no coupling with another vehicle, turn them off otherwise
         auto const iscoupled { [ vehicle, ignorecouplings ]( VehicleEnd const Side ) {
@@ -114,9 +114,9 @@ void TDynamicObject::RaLightsSet(int head, int rear)
     // w zależności od kierunku pojazdu w składzie
     if( head >= 0 ) {
         auto const vehicleend { iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear };
-        physics->iLights[ vehicleend ] = head & iInventory[vehicleend];
-		bool tLeft = physics->iLights[vehicleend] & (light::auxiliary_left | light::headlight_left); // roboczo czy jakiekolwiek swiatlo z lewej jest zapalone
-		bool tRight = physics->iLights[vehicleend] & (light::auxiliary_right | light::headlight_right); // a tu z prawej
+        physics->SetLitLights( vehicleend, head & iInventory[vehicleend] );
+		bool tLeft = physics->LitLights()[vehicleend] & (light::auxiliary_left | light::headlight_left); // roboczo czy jakiekolwiek swiatlo z lewej jest zapalone
+		bool tRight = physics->LitLights()[vehicleend] & (light::auxiliary_right | light::headlight_right); // a tu z prawej
         if (Controller == Humandriver) {
 
 			auto const dps{physics->currentDimPosition()};
@@ -128,7 +128,7 @@ void TDynamicObject::RaLightsSet(int head, int rear)
             // obsługa OFF
 			if (dps.isOff)
 			{
-				//physics->iLights[vehicleend] &= 0 | light::rearendsignals; // zostawiamy tylko tabliczki jesli sa
+				//physics->SetLitLights(vehicleend, physics->LitLights()[vehicleend] & (0 | light::rearendsignals)); // zostawiamy tylko tabliczki jesli sa
 				HighBeamLights = false;
 				DimHeadlights = false;
                 // the headlights at the end of the active cab: A at the front, B at the rear
@@ -156,7 +156,7 @@ void TDynamicObject::RaLightsSet(int head, int rear)
     }
     if( rear >= 0 ) {
         auto const vehicleend{ iDirection > 0 ? VehicleEnd::rear : VehicleEnd::front };
-        physics->iLights[ vehicleend ] = rear & iInventory[vehicleend];
+        physics->SetLitLights( vehicleend, rear & iInventory[vehicleend] );
     }
 };
 
@@ -212,7 +212,7 @@ bool TDynamicObject::has_signal_pc1_on() const {
     auto const pattern { equippedlights & ( light::headlight_left | light::headlight_right | light::headlight_upper ) };
     auto const patternfallback { equippedlights & ( light::auxiliary_left | light::auxiliary_right | light::headlight_upper ) };
     auto const hasauxiliarylights { ( equippedlights & ( light::auxiliary_left | light::auxiliary_right ) ) != 0 };
-    auto const activelights { physics->iLights[ vehicleend ] };
+    auto const activelights { physics->LitLights()[ vehicleend ] };
 
     return (pattern != 0 && activelights == pattern) || (hasauxiliarylights && activelights == patternfallback) ||
 	       (pattern == 0 && patternfallback == 0 && activelights == light::rearendsignals); // pc4
@@ -225,7 +225,7 @@ bool TDynamicObject::has_signal_pc2_on() const {
     auto const pattern { equippedlights & ( light::redmarker_left | light::headlight_right | light::headlight_upper ) };
     auto const patternfallback { equippedlights & ( light::redmarker_left | light::auxiliary_right | light::headlight_upper ) };
     auto const hasauxiliarylights { ( equippedlights & ( light::auxiliary_left | light::auxiliary_right ) ) != 0 };
-    auto const activelights { physics->iLights[ vehicleend ] };
+    auto const activelights { physics->LitLights()[ vehicleend ] };
 
     return activelights == pattern || (hasauxiliarylights && activelights == patternfallback);
 }
@@ -236,7 +236,7 @@ bool TDynamicObject::has_signal_pc5_on() const {
     auto const equippedlights { iInventory[ vehicleend ] };
     auto const pattern { equippedlights & ( light::redmarker_left | light::redmarker_right ) };
     auto const patternfallback { equippedlights & light::rearendsignals };
-    auto const activelights { physics->iLights[ vehicleend ] };
+    auto const activelights { physics->LitLights()[ vehicleend ] };
 
     return (pattern != 0 && activelights == pattern) || (patternfallback != 0 && activelights == patternfallback);
 }
@@ -246,7 +246,68 @@ bool TDynamicObject::has_signal_on( VehicleEnd const Side, int const Pattern ) c
     auto const vehicleend { iDirection > 0 ? Side : 1 - Side };
     auto const pattern { iInventory[ vehicleend ] & Pattern };
 
-    return ( physics->iLights[ vehicleend ] == pattern );
+    return ( physics->LitLights()[ vehicleend ] == pattern );
 */
-    return physics->iLights[Side] == (Pattern & iInventory[Side]);
+    return physics->LitLights()[Side] == (Pattern & iInventory[Side]);
+}
+
+TDimension const &TDynamicObject::Dimensions() const {
+    return physics->Dim;
+}
+
+double TDynamicObject::Speed() const {
+    return physics->V();
+}
+
+int TDynamicObject::ActiveCab() const {
+    return physics->CabActive;
+}
+
+float TDynamicObject::CompartmentLightIntensity() const {
+    return physics->CompartmentLights.intensity;
+}
+
+double TDynamicObject::CouplerAdapterHeight( VehicleEnd const End ) const {
+    return physics->Couplers[ End ].adapter_height;
+}
+
+double TDynamicObject::CouplerAdapterLength( VehicleEnd const End ) const {
+    return physics->Couplers[ End ].adapter_length;
+}
+
+void TDynamicObject::ExhaustScales( float &Velocity, float &Opacity ) const {
+    Opacity = static_cast<float>(physics->diesel.fill);
+    if (physics->EngineType == TEngineType::DieselElectric)
+    {
+        if (physics->diesel.spinningUp == true)
+        {
+            Velocity = static_cast<float>(0.38*(((physics->enrot)/2)*0.5));
+        }
+        else
+        {
+            Velocity = static_cast<float>((((physics->enrot)/60)*0.6) * (physics->EnginePower *0.03));
+        }
+    }
+}
+
+bool TDynamicObject::LowVoltagePowered() const {
+    return ( true == physics->lowVoltage.Is24vAvailable() ) || ( true == physics->lowVoltage.Is110vAvailable() );
+}
+
+int TDynamicObject::LightsSwitchedOn( VehicleEnd const End ) const {
+    return physics->LitLights()[ End ];
+}
+
+double TDynamicObject::HeadlightsMultiplier() const {
+    if( DimHeadlights && !HighBeamLights ) { return physics->dimMultiplier; } // tylko przyciemnione
+    if( !DimHeadlights && !HighBeamLights ) { return physics->normMultiplier; } // normalne
+    if( DimHeadlights && HighBeamLights ) { return physics->highDimMultiplier; } // przyciemnione dlugie
+    return physics->highMultiplier; // dlugie zwykle
+}
+
+glm::vec3 TDynamicObject::HeadlightsColor() const {
+    return {
+        static_cast<float>(physics->refR) / 255.0f,
+        static_cast<float>(physics->refG) / 255.0f,
+        static_cast<float>(physics->refB) / 255.0f };
 }

@@ -109,7 +109,7 @@ float TDynamicObject::GetEPP()
     {
         if (!temp)
             break; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-        eq += temp->physics->brakePipe.pressure * temp->physics->Dim.L;
+        eq += temp->physics->brakePipe.Pressure() * temp->physics->Dim.L;
         am += temp->physics->Dim.L;
         if ((temp->physics->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
             break; // nic nie ma już dalej podłączone
@@ -143,7 +143,7 @@ float TDynamicObject::GetEPP()
     {
         if (!temp)
             break; // Ra: zabezpieczenie przed ewentaulnymi błędami sprzęgów
-        eq += temp->physics->brakePipe.pressure * temp->physics->Dim.L;
+        eq += temp->physics->brakePipe.Pressure() * temp->physics->Dim.L;
         am += temp->physics->Dim.L;
         if ((temp->physics->Couplers[coupler_nr].CouplingFlag & Coupling::brakeHose) != Coupling::brakeHose)
             break; // nic nie ma już dalej podłączone
@@ -170,7 +170,7 @@ float TDynamicObject::GetEPP()
                 break; // jeśli jednak z tyłu nic nie ma
         }
     }
-    eq -= physics->brakePipe.pressure * physics->Dim.L;
+    eq -= physics->brakePipe.Pressure() * physics->Dim.L;
     am -= physics->Dim.L;
     return eq / am;
 };
@@ -277,10 +277,11 @@ TDynamicObject::update_neighbours() {
 //            neighbour.vehicle = coupler.Connected;
 //            neighbour.vehicle_end = coupler.ConnectedNr;
             neighbour.distance = physics::Vehicle::CouplerDist( physics, coupler.Connected );
+            neighbour.off_track = false;
             if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
                 // physics.derailment new: off the track the bodies turn against each other, the ends meet where they are
                 // (the distance between the middles less the half lengths would press the buffers of a bent pair)
-                neighbour.distance = off_track_gap( end );
+                vehicle_dynamic::measure_off_track( neighbour, *this, end );
             }
             // take into account potential adapters attached to the couplers
             auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
@@ -292,7 +293,7 @@ TDynamicObject::update_neighbours() {
             // NOTE: we perform a new scan on each update to ensure we always locate the nearest potential source
             neighbour = neighbour_data();
             // 10m ~= 140 km/h at 4 fps + safety margin, potential distance between outer axles of involved vehicles
-            auto const scanrange { std::max( 10.0, std::abs( physics->V ) ) + 40.0 };
+            auto const scanrange { std::max( 10.0, std::abs( physics->V() ) ) + 40.0 };
             // physics.derailment new: a vehicle off the track beside the other one doesn't run into it, the scan goes on
             // past it to the vehicles beyond
             auto const lookup { find_vehicle( NumberOf( end ), scanrange, true ) };
@@ -309,7 +310,7 @@ TDynamicObject::update_neighbours() {
                 neighbour.distance = physics::Vehicle::CouplerDist( physics, neighbour.vehicle->physics );
                 if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
                     // physics.derailment new: the ends where they are, as for a coupled pair
-                    neighbour.distance = off_track_gap( end );
+                    vehicle_dynamic::measure_off_track( neighbour, *this, end );
                 }
                 // take into account potential adapters attached to the couplers
                 auto const &othercoupler { neighbour.vehicle->physics->Couplers[ neighbour.vehicle_end ] };
@@ -519,9 +520,9 @@ TDynamicObject *TDynamicObject::PrevConnected() const { return physics->Neighbou
 int TDynamicObject::NextConnectedNo() const { return physics->Neighbours[ VehicleEnd::rear ].vehicle_end; }
 int TDynamicObject::PrevConnectedNo() const { return physics->Neighbours[ VehicleEnd::front ].vehicle_end; }
 
-void TDynamicObject::SetdMoveLen( double dMoveLen ) { physics->dMoveLen = dMoveLen; }
-void TDynamicObject::ResetdMoveLen() { physics->dMoveLen = 0; }
-double TDynamicObject::GetdMoveLen() { return physics->dMoveLen; }
+void TDynamicObject::SetdMoveLen( double dMoveLen ) { physics->SetMoveLength(dMoveLen); }
+void TDynamicObject::ResetdMoveLen() { physics->SetMoveLength(0); }
+double TDynamicObject::GetdMoveLen() { return physics->MoveLength(); }
 
 double TDynamicObject::GetVelocity() const { return physics->Vel; }
 double TDynamicObject::GetLength() const { return physics->Dim.L; }

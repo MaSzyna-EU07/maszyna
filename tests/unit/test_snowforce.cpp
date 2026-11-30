@@ -12,7 +12,7 @@ std::unique_ptr<physics::Vehicle> mover(double const Snow, double const Density,
 	auto result{std::make_unique<physics::Vehicle>(0.0, "test", "test", 1)};
 	result->RunningTrack.snow = Snow;
 	result->RunningTrack.snow_density = Density;
-	result->V = Speed;
+	result->SetV(Speed);
 	return result;
 }
 

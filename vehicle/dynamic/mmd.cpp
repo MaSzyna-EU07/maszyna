@@ -404,7 +404,7 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                         { //++iAnimatedAxles;
                             pAnimations[i].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
 							pAnimations[i].yUpdate = std::bind( &TDynamicObject::UpdateAxle, this, std::placeholders::_1 );
-							pAnimations[i].fMaxDist = Global.fDistanceFactor * physics->WheelDiameter * 200;
+							pAnimations[i].fMaxDist = Global.fDistanceFactor * physics->WheelDiameter() * 200;
 							pAnimations[i].fMaxDist *= pAnimations[i].fMaxDist;
                         }
                     }
@@ -415,8 +415,8 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                     j = 1;
                     k = 0;
                     m = 0; // numer osi; kolejny znak; ile osi danego typu; która średnica
-                    if (physics->WheelDiameterL != physics->WheelDiameter ||
-                        physics->WheelDiameterT != physics->WheelDiameter)
+                    if (physics->WheelDiameterL != physics->WheelDiameter() ||
+                        physics->WheelDiameterT != physics->WheelDiameter())
                     { // obsługa różnych średnic, o ile występują
                         while (i < iAnimType[ANIM_WHEELS] &&
                                j <= physics->AxleArangement.length())
@@ -1252,7 +1252,7 @@ bool TDynamicObject::loadSoundsBrakeKeyword( cParser &parser, std::string_view t
                     rsBrake.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency );
                     rsBrake.owner( this );
                     // NOTE: can't pre-calculate amplitude normalization based on max brake force, as this varies depending on vehicle speed
-                    rsBrake.m_frequencyfactor /= 1 + physics->Vmax;
+                    rsBrake.m_frequencyfactor /= 1 + physics->Vmax();
                 }
 
 				else if( token == "brake:"  ) {
@@ -1592,11 +1592,11 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
                 else if( token == "outernoise:" ) {
                     // szum podczas jazdy:
                     sound_source noisetemplate{ sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-                    noisetemplate.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency, physics->Vmax );
+                    noisetemplate.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency, physics->Vmax() );
                     noisetemplate.owner( this );
 
-                    noisetemplate.m_amplitudefactor /= 1 + physics->Vmax;
-                    noisetemplate.m_frequencyfactor /= 1 + physics->Vmax;
+                    noisetemplate.m_amplitudefactor /= 1 + physics->Vmax();
+                    noisetemplate.m_frequencyfactor /= 1 + physics->Vmax();
 #ifdef EU07_SOUND_BOGIESOUNDS
                     if( true == m_bogiesounds.empty() ) {
                         // fallback for cases without specified noise locations, convert sound template to a single sound source
@@ -1947,7 +1947,7 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
                     rsSlippery.deserialize( parser, sound_type::single, sound_parameters::amplitude );
                     rsSlippery.owner( this );
 
-                    rsSlippery.m_amplitudefactor /= 1 + physics->Vmax;
+                    rsSlippery.m_amplitudefactor /= 1 + physics->Vmax();
                 }
                 else {
                     return false;

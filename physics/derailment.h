@@ -226,4 +226,33 @@ std::optional<double> climbing_speed(vehicle_state const &Vehicle, track_state c
 // track damage ..., cross level ... mm)"
 std::string report(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity, std::string_view TrackName);
 
+// ---- the speed limits of the tracks trusted (physics.derailment.trustlimits in eu07.ini)
+//
+// some tracks of the sceneries allow more speed than a vehicle survives in their curves (physics.trackcheck finds
+// them). a vehicle the curve and the cant alone would derail there at a speed under the trusted one below runs as the
+// scenery tells its driver to: the limit is the defect, not the driving, so the vehicle stays on the rails and the log
+// tells of the track. over the trusted speed the driver went too fast, and the verdict goes. a verdict the forces of the
+// couplings, a buckle, the damage flags or the unevenness of the track bring about goes at any speed
+
+// the speed limit of a track is trusted up to limit * factor + margin [km/h]: the overspeed a driver keeps to, and a
+// margin for the slow limits
+inline constexpr double trusted_limit_factor{1.1};
+inline constexpr double trusted_limit_margin{5.0}; // [km/h]
+// the speed [km/h] up to which the speed limit [km/h] of a track is trusted; none for a track without a limit (a
+// negative one): there the drivers go by the signals and the timetable, and the criteria decide
+std::optional<double> trusted_speed(double Limit);
+
+// whether the curve and the cant alone give the verdict: its criterion holds as well for the vehicle without the forces
+// of its couplings, on the track without a buckle, damage flags and unevenness (the track physics.trackcheck checks the
+// limits on). the condition at the step of the verdict; the window it held over is the verdict's
+bool from_track_alone(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity);
+
+// the verdict that goes with the speed limits trusted, at the speed [m/s] on a track with the limit [km/h]: the given
+// one, or one with no outcome (and the values of the given one) when the track alone gives it under the trusted speed
+verdict limited_verdict(verdict const &Verdict, bool TrackAlone, double Velocity, double Limit);
+
+// what the log tells of a verdict held back, after the name of the vehicle: "held on the rails on track t1 under its
+// trusted speed of 159 km/h (speed limit 140 km/h, too high for the curve: a defect of the scenery): " and the report
+std::string held_back_report(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity, double Limit, std::string_view TrackName);
+
 } // namespace derailment

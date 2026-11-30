@@ -293,10 +293,10 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
             double relativeoffset; // wzajemna odległość poprzeczna
             if( Foundcoupler != Mycoupler ) {
                 // facing the same direction
-                relativeoffset = std::abs( physics->OffsetTrackH - dynamic->physics->OffsetTrackH );
+                relativeoffset = std::abs( physics->OffsetTrackH() - dynamic->physics->OffsetTrackH() );
             }
             else {
-                relativeoffset = std::abs( physics->OffsetTrackH + dynamic->physics->OffsetTrackH );
+                relativeoffset = std::abs( physics->OffsetTrackH() + dynamic->physics->OffsetTrackH() );
             }
             if( relativeoffset + relativeoffset > physics->Dim.W + dynamic->physics->Dim.W ) {
                 // odległość większa od połowy sumy szerokości - kolizji nie będzie

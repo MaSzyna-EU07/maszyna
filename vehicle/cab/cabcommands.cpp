@@ -51,24 +51,24 @@ void TTrain::OnCommand_wiperswitchincrease(TTrain *Train, command_data const &Co
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->wiperSwitchPos++;
-		if (Train->occupied->wiperSwitchPos > Train->occupied->WiperListSize - 1)
-			Train->occupied->wiperSwitchPos = Train->occupied->WiperListSize - 1;
+		Train->occupied->SetWiperSwitchPos(Train->occupied->WiperSwitchPos() + 1);
+		if (Train->occupied->WiperSwitchPos() > Train->occupied->WiperListSize - 1)
+			Train->occupied->SetWiperSwitchPos(Train->occupied->WiperListSize - 1);
 
 		// Visual feedback
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wiperSwitchPos), Train->dsbSwitch);
+		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->WiperSwitchPos()), Train->dsbSwitch);
 	}
 }
 void TTrain::OnCommand_wiperswitchdecrease(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->wiperSwitchPos--;
-		if (Train->occupied->wiperSwitchPos < 0)
-			Train->occupied->wiperSwitchPos = 0;
+		Train->occupied->SetWiperSwitchPos(Train->occupied->WiperSwitchPos() - 1);
+		if (Train->occupied->WiperSwitchPos() < 0)
+			Train->occupied->SetWiperSwitchPos(0);
 
 		// visual feedback
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wiperSwitchPos), Train->dsbSwitch);
+		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->WiperSwitchPos()), Train->dsbSwitch);
 	}
 }
 
@@ -265,7 +265,7 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(1.0, Train->dsbSwitch);
 
-		if (Train->occupied->TrainType == train_type::emu || Train->occupied->DirActive != 0)
+		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
 			Train->occupied->SecuritySystem.acknowledge_press();
 	}
 	else if (Command.action == GLFW_RELEASE)
@@ -273,7 +273,7 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(0.0);
 
-		if (Train->occupied->TrainType == train_type::emu || Train->occupied->DirActive != 0)
+		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
 			Train->occupied->SecuritySystem.acknowledge_release();
 	}
 }
@@ -300,7 +300,7 @@ void TTrain::OnCommand_batterytoggle(TTrain *Train, command_data const &Command)
 	if (Train->allowBatteryToggle || Command.action != GLFW_REPEAT)
 	{
 		// keep the switch from flipping back and forth if key is held down
-		if (false == Train->occupied->lowVoltage.power24vAvailable)
+		if (false == Train->occupied->lowVoltage.Is24vAvailable())
 		{
 			// turn on
 			OnCommand_batteryenable(Train, Command);
@@ -315,7 +315,7 @@ void TTrain::OnCommand_batterytoggle(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 {
-	if (!Train->occupied->lowVoltage.batteryButtonImpulse)
+	if (!Train->occupied->lowVoltage.config.batteryButtonImpulse)
 	{ // regular button behavior
 		if (Command.action == GLFW_PRESS)
 		{
@@ -346,12 +346,12 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 	{
 		if (Command.action == GLFW_PRESS)
 		{
-			if (Train->occupied->lowVoltage.batteryButtonHeld)
+			if (Train->occupied->lowVoltage.config.batteryButtonHeld)
 			{
 				// jesli przycisk trzeba przytrzymac
 				Train->ggBatteryButton.UpdateValue(1.0f, Train->dsbSwitch);
 				Train->ggBatteryOnButton.UpdateValue(1.0f, Train->dsbSwitch);
-				Train->fBatteryTimer = Train->occupied->lowVoltage.batteryButtonHoldTime; // start timer
+				Train->fBatteryTimer = Train->occupied->lowVoltage.config.batteryButtonHoldTime; // start timer
 			}
 			else
 			{
@@ -376,15 +376,15 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 			Train->ggBatteryOnButton.UpdateValue(0.0f, Train->dsbSwitch);
 			Train->fBatteryTimer = -1.f; //
 			Train->allowBatteryToggle = true;
-			Train->occupied->lowVoltage.batteryButtonFired = false;
+			Train->batteryButtonFired = false;
 		}
-		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.batteryButtonHeld)
+		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld)
 		{
 			// trzymamy przycisk
-			if (Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.batteryOn == false && !Train->occupied->lowVoltage.batteryButtonFired)
+			if (Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == false && !Train->batteryButtonFired)
 			{
 				Train->occupied->BatterySwitch(true);
-				Train->occupied->lowVoltage.batteryButtonFired = true;
+				Train->batteryButtonFired = true;
 
 				// side-effects
 				if (Train->occupied->LightsPosNo > 0)
@@ -399,7 +399,7 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command)
 {
-	if (!Train->occupied->lowVoltage.batteryButtonImpulse)
+	if (!Train->occupied->lowVoltage.config.batteryButtonImpulse)
 	{ // regular button behavior
 		if (Command.action == GLFW_PRESS)
 		{
@@ -429,12 +429,12 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 	{
 		if (Command.action == GLFW_PRESS)
 		{
-			if (Train->occupied->lowVoltage.batteryButtonHeld)
+			if (Train->occupied->lowVoltage.config.batteryButtonHeld)
 			{
 				// jesli przycisk trzeba przytrzymac
 				Train->ggBatteryButton.UpdateValue(1.0f, Train->dsbSwitch);
 				Train->ggBatteryOffButton.UpdateValue(1.0f, Train->dsbSwitch);
-				Train->fBatteryTimer = Train->occupied->lowVoltage.batteryButtonHoldTime; // start timer
+				Train->fBatteryTimer = Train->occupied->lowVoltage.config.batteryButtonHoldTime; // start timer
 			}
 			else
 			{
@@ -458,15 +458,15 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 			Train->ggBatteryButton.UpdateValue(0.0f, Train->dsbSwitch);
 			Train->ggBatteryOffButton.UpdateValue(0.0f, Train->dsbSwitch);
 			Train->allowBatteryToggle = true;
-			Train->occupied->lowVoltage.batteryButtonFired = false;
+			Train->batteryButtonFired = false;
 		}
-		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.batteryButtonHeld)
+		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld)
 		{
 			// trzymamy przycisk
-			if (Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.batteryOn == true && !Train->occupied->lowVoltage.batteryButtonFired)
+			if (Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == true && !Train->batteryButtonFired)
 			{
 				Train->occupied->BatterySwitch(false);
-				Train->occupied->lowVoltage.batteryButtonFired = true;
+				Train->batteryButtonFired = true;
 
 				// side-effects
 				if (Train->occupied->LightsPosNo > 0)
@@ -560,7 +560,7 @@ void TTrain::OnCommand_cabchangeforward(TTrain *Train, command_data const &Comma
 			{
 				// przejscie do nastepnego pojazdu
 				auto *targetvehicle = exitdirection == VehicleEnd::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
-				targetvehicle->physics->CabOccupied = Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1;
+				targetvehicle->physics->SetCabOccupied(Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1);
 				Train->MoveToVehicle(targetvehicle);
 			}
 		}
@@ -590,7 +590,7 @@ void TTrain::OnCommand_cabchangebackward(TTrain *Train, command_data const &Comm
 			{
 				// przejscie do nastepnego pojazdu
 				auto *targetvehicle = exitdirection == VehicleEnd::front ? Train->DynamicObject->PrevConnected() : Train->DynamicObject->NextConnected();
-				targetvehicle->physics->CabOccupied = Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1;
+				targetvehicle->physics->SetCabOccupied(Train->occupied->Neighbours[exitdirection].vehicle_end ? -1 : 1);
 				Train->MoveToVehicle(targetvehicle);
 			}
 		}
@@ -638,13 +638,13 @@ void TTrain::OnCommand_vehicleboost(TTrain *Train, const command_data &Command)
 	auto *vehicle{Train->DynamicObject};
 	while (vehicle)
 	{
-		vehicle->physics->V += vehicle->DirectionGet() * boost;
+		vehicle->physics->SetV(vehicle->physics->V() + vehicle->DirectionGet() * boost);
 		vehicle = vehicle->Next(); // pozostałe też
 	}
 	vehicle = Train->DynamicObject->Prev();
 	while (vehicle)
 	{
-		vehicle->physics->V += vehicle->DirectionGet() * boost;
+		vehicle->physics->SetV(vehicle->physics->V() + vehicle->DirectionGet() * boost);
 		vehicle = vehicle->Prev(); // w drugą stronę też
 	}
 }

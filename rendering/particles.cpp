@@ -16,7 +16,6 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Logs.h"
 #include "vehicle/smoke.h"
-#include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 
 
@@ -346,22 +345,7 @@ smoke_source::launch_scales( float &Velocity, float &Opacity ) const {
     Opacity = 1.f;
     if( m_ownertype != owner_type::vehicle ) { return; }
 
-    Opacity = static_cast<float>(m_owner.vehicle->physics->diesel.fill);
-        if (m_owner.vehicle->physics->EngineType == TEngineType::DieselElectric)
-        {
-                if (m_owner.vehicle->physics->diesel.spinningUp == true)
-                {
-                Velocity = static_cast<float>(0.38*(((m_owner.vehicle->physics->enrot)/2)*0.5));  // / m_owner.vehicle->physics->diesel.fill *0.01)) ; 
-                
-                }
-                else 
-                {
-              
-                Velocity = static_cast<float>((((m_owner.vehicle->physics->enrot)/60)*0.6) * (m_owner.vehicle->physics->EnginePower *0.03));  // / m_owner.vehicle->physics->diesel.fill *0.01)) ; 
-                //Particle.velocity *= m_owner.vehicle->GetVelocity();  // / m_owner.vehicle->physics->diesel.fill *0.01)) ; 
-                }
-
-        }
+    m_owner.vehicle->ExhaustScales( Velocity, Opacity );
 }
 
 // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise

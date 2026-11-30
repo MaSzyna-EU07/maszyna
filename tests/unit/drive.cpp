@@ -86,11 +86,11 @@ void release_brakes(physics::Vehicle &Cab) {
 
 bool is_ready(driven const &Driven) {
 	auto const &physics{Driven.controlling};
-	auto const air{physics.air.mainReservoirVolume <= 0.0 || physics.mainPipe.pressure >= 4.5};
+	auto const air{physics.air.config.mainReservoirVolume <= 0.0 || physics.mainPipe.Pressure() >= 4.5};
 	// the converter feeds the 110 V circuits (the electrodynamic brake's control among them); the AI switches
 	// it on once the line breaker is closed, so a train already charged with air isn't ready before it runs
-	auto const converter{physics.converter.start != start_t::manual || physics.converter.running};
-	return physics.lineBreaker.closed && air && converter;
+	auto const converter{physics.converter.config.start != start_t::manual || physics.converter.IsRunning()};
+	return physics.lineBreaker.IsClosed() && air && converter;
 }
 
 namespace {
@@ -108,14 +108,14 @@ void prepare_diesel(driven const &Driven) {
 // the pantographs' own air topped up by their compressor, and the pantographs raised
 void raise_pantographs(driven const &Driven) {
 	auto &pantographs{Driven.pantographs};
-	if (auto const enough{(pantographs.TrainType == train_type::emu ? 2.5 : 3.5) + 0.1}; pantographs.pantographAir.pressure < enough) {
-		if (false == pantographs.pantographAir.autoValve) {
-			pantographs.pantographAir.connectedToMainReservoir = false; // the pantographs on their own air
+	if (auto const enough{(pantographs.TrainType() == train_type::emu ? 2.5 : 3.5) + 0.1}; pantographs.pantographAir.Pressure() < enough) {
+		if (false == pantographs.pantographAir.config.autoValve) {
+			pantographs.pantographAir.ConnectToMainReservoir(false); // the pantographs on their own air
 		}
-		pantographs.pantographAir.compressorRunning = true;
+		pantographs.pantographAir.SwitchCompressor(true);
 	}
-	else if (false == pantographs.pantographAir.connectedToMainReservoir || pantographs.pantographAir.pressure <= pantographs.mainPipe.pressure) {
-		pantographs.pantographAir.compressorRunning = false;
+	else if (false == pantographs.pantographAir.IsConnectedToMainReservoir() || pantographs.pantographAir.Pressure() <= pantographs.mainPipe.Pressure()) {
+		pantographs.pantographAir.SwitchCompressor(false);
 	}
 	Driven.cab.OperatePantographsValve(operation_t::enable);
 	Driven.cab.OperatePantographValve(VehicleEnd::rear, operation_t::enable);
@@ -131,7 +131,7 @@ void close_line_breaker(driven const &Driven) {
 	Driven.cab.RelayReset(relay_t::maincircuitground | relay_t::tractionnmotoroverload | relay_t::primaryconverteroverload);
 	if (controlling.EngineType == TEngineType::DieselEngine) {
 		// a mechanical diesel starts at idle, the first position giving the engine fuel
-		while (controlling.RList[controlling.MainCtrlPos].Mn == 0 && controlling.IncMainCtrl(1)) {
+		while (controlling.RList[controlling.MainCtrlPos()].Mn == 0 && controlling.IncMainCtrl(1)) {
 			// up to the first position with fuel
 		}
 	}
@@ -149,7 +149,7 @@ void switch_auxiliaries_on(physics::Vehicle &Cab) {
 			Cab.MotorBlowersSwitch(true, side);
 		}
 	}
-	if (Cab.EngineType == TEngineType::DieselElectric && fieldshunting::has_switch(Cab.AutoRelayType, Cab.FieldShuntSwitch)) {
+	if (Cab.EngineType == TEngineType::DieselElectric && fieldshunting::has_switch(Cab.AutoRelayType(), Cab.FieldShuntSwitch())) {
 		Cab.AutoRelaySwitch(true);
 	}
 }
@@ -174,7 +174,7 @@ bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
 		if (diesel) {
 			prepare_diesel(Driven);
 		}
-		if (controlling.lineBreaker.pantographsRequireIt && false == controlling.lineBreaker.closed) {
+		if (controlling.lineBreaker.config.pantographsRequireIt && false == controlling.lineBreaker.IsClosed()) {
 			// the pantographs rise only through the closed line breaker, which closes without their voltage
 			for (int i = 0; i < 3 && cab.DirActive <= 0; ++i) {
 				cab.DirectionForward();
@@ -184,12 +184,12 @@ bool start_up(driven Driven, track const &Track, double Seconds, trace *Trace) {
 		if (collector) {
 			raise_pantographs(Driven);
 		}
-		if (false == collector || std::max(controlling.GetTrainsetHighVoltage(), controlling.pantographCircuit.supplyVoltage) > controlling.EnginePowerSource.CollectorParameters.MinV) {
+		if (false == collector || std::max(controlling.GetTrainsetHighVoltage(), controlling.pantographCircuit.SupplyVoltage()) > controlling.EnginePowerSource.CollectorParameters.MinV) {
 			// a direction first, as in TController::PrepareDirection(): the relays reset only with one set
 			for (int i = 0; i < 3 && cab.DirActive <= 0; ++i) {
 				cab.DirectionForward();
 			}
-			if (false == controlling.lineBreaker.closed) {
+			if (false == controlling.lineBreaker.IsClosed()) {
 				close_line_breaker(Driven);
 			}
 			else {
@@ -210,7 +210,7 @@ void drive_cycle(driven Driven, track const &Track, trace &Trace) {
 	auto &cab{Driven.cab};
 	auto &controlling{Driven.controlling};
 	if (false == start_up(Driven, Track, 300.0, &Trace)) {
-		MESSAGE("didn't get ready: Mains " << controlling.lineBreaker.closed << ", main reservoir " << controlling.mainPipe.pressure);
+		MESSAGE("didn't get ready: Mains " << controlling.lineBreaker.IsClosed() << ", main reservoir " << controlling.mainPipe.Pressure());
 	}
 	Trace.mark("release brakes");
 	release_brakes(cab);

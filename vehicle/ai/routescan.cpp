@@ -211,7 +211,7 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
         fTrackLength -= glm::length(
             pVehicle->AxlePositionGet()
             - pVehicle->RearPosition()
-            + pVehicle->VectorLeft() * pVehicle->physics->OffsetTrackH );
+            + pVehicle->VectorLeft() * pVehicle->physics->OffsetTrackH() );
         // aktualna odległość ma być ujemna gdyż jesteśmy na końcu składu
         fCurrentDistance = -fLength - fTrackLength;
         fTrackLength = pTrack->Length(); //skasowanie zmian w zmiennej żeby poprawnie liczyło w dalszych krokach
@@ -339,7 +339,7 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
 /*
                     // NOTE: manual selection disabled due to multiplayer
                     int routewanted;
-                    if( false == AIControllFlag ) {
+                    if( false == aiControlled ) {
                         routewanted = (
                             input::keys[ GLFW_KEY_LEFT ] != GLFW_RELEASE ? 1 :
                             input::keys[ GLFW_KEY_RIGHT ] != GLFW_RELEASE ? 2 :
@@ -363,7 +363,7 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
                         fLastDir = -fLastDir;
                     }
 /*
-                    if (AIControllFlag) {
+                    if (aiControlled) {
                         // dla AI na razie losujemy kierunek na kolejnym skrzyżowaniu
                         iRouteWanted = 1 + Random(3);
                     }

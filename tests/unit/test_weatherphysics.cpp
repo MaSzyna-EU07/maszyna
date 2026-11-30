@@ -176,7 +176,7 @@ TEST_CASE("weather physics: the vehicle gets no force of the weather in calm air
 	weather_physics_setting const on{true};
 	auto vehicle{std::make_unique<physics::Vehicle>(0.0, "test", "test", 1)};
 	vehicle->DragConst = 3.0;
-	vehicle->V = 20.0;
+	vehicle->SetV(20.0);
 	CHECK(vehicle->WeatherDragForce() == 0.0);
 	vehicle->RunningWeather.wind_along = -10.0;
 	CHECK(vehicle->WeatherDragForce() < 0.0);
@@ -342,7 +342,7 @@ braking braked_in(TWeatherParam const &Weather) {
 	result.brakes = wagon->BrakeWeather;
 	wagon.hold_brake_pipe(3.5);
 	wagon.run(15.0);
-	result.speed = wagon->V;
+	result.speed = wagon->V();
 	return result;
 }
 
@@ -378,7 +378,11 @@ TEST_CASE("weather physics: off (physics.weather 0), a vehicle brakes and coasts
 
 TEST_CASE("weather physics: off (physics.weather 0), the sand on a slippery rail adds the share it always did") {
 	auto vehicle{std::make_unique<physics::Vehicle>(0.0, "test", "test", 1)};
-	vehicle->SandDose = true;
+	// sanding, with sand in the box and the direction set, as the vehicle takes it
+	vehicle->Sand = 100.0;
+	vehicle->DirActive = 1;
+	vehicle->Sandbox(true, range_t::local);
+	REQUIRE(vehicle->SandDose());
 	// a rail of leaves, of 0.15 when dry and clean
 	vehicle->RunningTrack.friction_dry = 0.15;
 	auto const slippery{0.03};

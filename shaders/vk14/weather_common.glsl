@@ -55,9 +55,10 @@ layout(std140, set = PASS_SET, binding = WEATHER_UBO) uniform weather_ubo
 	// xy: world x and z of the direction the wind at the clouds blows to (unit), z: its speed, m/s, w: scale of the erosion of the
 	// edges of the clouds by the detail noise
 	vec4 cloud_wind;
-	// the snow cover (gl::weather_ubs, snow.glsl): x the depth over open flat ground, m, y the share of it the wind can carry, z how
-	// wet it is, w how heavily the snow falls now
-	vec4 snow_cover;
+	// the snow lying on the ground (gl::weather_ubs::snow_cover, snow.glsl): x the depth over open flat ground, m, y the share of it
+	// the wind can carry, z how wet it is, w how heavily the snow falls now. not named snow_cover here: snow_sprites.glsl of the
+	// snow on the glasses has a constant of that name, and mat_snow_windscreen.frag takes both
+	vec4 snow_ground;
 	// xy: world x and z of where the wind which made the drifts blew to (unit), z: how far the drifts are made, w: its speed, m/s
 	vec4 snow_drift;
 	// xy: world x and z of the wind at the ground now, m/s, z: the snow it carries along the ground, w: the snow stuck to the faces

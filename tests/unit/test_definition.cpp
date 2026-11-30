@@ -9,20 +9,20 @@ using test::vehicle;
 TEST_CASE("definition: the wagon from data/wagon.json loads with its values") {
 	vehicle wagon{definition::load("wagon")};
 
-	CHECK(wagon->Mass == doctest::Approx(42200.0));
-	CHECK(wagon->Vmax == doctest::Approx(120.0));
+	CHECK(wagon->Mass() == doctest::Approx(42200.0));
+	CHECK(wagon->Vmax() == doctest::Approx(120.0));
 	CHECK(wagon->Dim.L == doctest::Approx(26.8));
-	CHECK(wagon->WheelDiameter == doctest::Approx(0.96));
-	CHECK(wagon->NAxles == 4);
-	CHECK(wagon->brakes.maxCylinderPressure[3] == doctest::Approx(3.8));
-	CHECK(wagon->brakes.kind == TBrakeSystem::Pneumatic);
+	CHECK(wagon->WheelDiameter() == doctest::Approx(0.96));
+	CHECK(wagon->NAxles() == 4);
+	CHECK(wagon->brakes.config.maxCylinderPressure[3] == doctest::Approx(3.8));
+	CHECK(wagon->brakes.config.kind == TBrakeSystem::Pneumatic);
 }
 
 TEST_CASE("definition: keys set by the test reach the vehicle") {
 	vehicle heavy{definition::load("wagon").set("Param", "M", 60000).set("Wheels", "D", 1.0)};
 
-	CHECK(heavy->Mass == doctest::Approx(60000.0));
-	CHECK(heavy->WheelDiameter == doctest::Approx(1.0));
+	CHECK(heavy->Mass() == doctest::Approx(60000.0));
+	CHECK(heavy->WheelDiameter() == doctest::Approx(1.0));
 }
 
 TEST_CASE("definition: an unknown test vehicle is an error, not a silently empty one") {
@@ -41,7 +41,7 @@ TEST_CASE("definition: rows of a table section reach the vehicle") {
 	                  .set("LightsList", "rows", {{0, 0}, {pc1, 0}})};
 
 	CHECK(wagon->LightsPosNo == 2);
-	CHECK(wagon->LightsPos == 1);
+	CHECK(wagon->LightsPos() == 1);
 	CHECK(wagon->Lights[VehicleEnd::front][1] == pc1);
 }
 
@@ -61,9 +61,9 @@ TEST_CASE("definition: lines the loader skips or trims: comments, a hash anywher
 	}
 	physics::Vehicle wagon(0.0, "wagon", "test", 0);
 	REQUIRE(wagon.LoadFIZ_Text(crlf));
-	CHECK(wagon.Mass == doctest::Approx(42200.0));
-	CHECK(wagon.Vmax == doctest::Approx(120.0));
-	CHECK(wagon.brakes.maxCylinderPressure[3] == doctest::Approx(3.8));
+	CHECK(wagon.Mass() == doctest::Approx(42200.0));
+	CHECK(wagon.Vmax() == doctest::Approx(120.0));
+	CHECK(wagon.brakes.config.maxCylinderPressure[3] == doctest::Approx(3.8));
 }
 
 TEST_CASE("definition: a compressor list, whose positions allow the compressor and scale its speed and limits") {
@@ -76,32 +76,32 @@ TEST_CASE("definition: a compressor list, whose positions allow the compressor a
 	              .set("CompressorList", "Default", 1)
 	              .set("CompressorList", "rows", {{2, 2, 1, 1}, {1, 1, 1, 1}, {2, 1, 0.9, 0.9}})};
 	vehicle real{eu07, 0.0, "test", 1};
-	CHECK(real->air.compressor.listPositions == 3);
-	CHECK(real->air.compressor.list[3][3] == 0);
+	CHECK(real->air.compressor.config.listPositions == 3);
+	CHECK(real->air.compressor.config.list[3][3] == 0);
 	auto driven{test::driving(real)};
 	test::track const line{0.15, 0.0, test::catenary_3kv};
 	REQUIRE(test::start_up(driven, line));
-	CHECK(real->air.compressor.listPosition == 1);
+	CHECK(real->air.compressor.ListPosition() == 1);
 	test::drive(driven, line, 60.0);
-	CHECK(real->air.compressor.allow);
-	CHECK(real->air.mainReservoirPressure <= real->air.compressor.maxPressure + 0.05);
-	CHECK(real->air.mainReservoirPressure >= real->air.compressor.minPressure - 0.05);
+	CHECK(real->air.compressor.IsAllowed());
+	CHECK(real->air.MainReservoirPressure() <= real->air.compressor.config.maxPressure + 0.05);
+	CHECK(real->air.MainReservoirPressure() >= real->air.compressor.config.minPressure - 0.05);
 	// the second position doesn't let it run
 	CHECK(real->ChangeCompressorPreset(2));
 	test::drive(driven, line, 2.0);
-	CHECK_FALSE(real->air.compressor.allow);
-	CHECK_FALSE(real->air.compressor.running);
+	CHECK_FALSE(real->air.compressor.IsAllowed());
+	CHECK_FALSE(real->air.compressor.IsRunning());
 	// the third lets it, under limits of nothing: with no span between them for the governor, the reservoir over
 	// the upper limit gets vented while the compressor runs on
 	CHECK(real->ChangeCompressorPreset(3));
-	auto const full{real->air.mainReservoirPressure};
+	auto const full{real->air.MainReservoirPressure()};
 	test::drive(driven, line, 10.0);
-	CHECK(real->air.compressor.allow);
-	CHECK(real->air.compressor.running);
-	CHECK(real->air.mainReservoirPressure < full - 1.0);
+	CHECK(real->air.compressor.IsAllowed());
+	CHECK(real->air.compressor.IsRunning());
+	CHECK(real->air.MainReservoirPressure() < full - 1.0);
 	// no further than the last position
 	CHECK_FALSE(real->ChangeCompressorPreset(5));
-	CHECK(real->air.compressor.listPosition == 3);
+	CHECK(real->air.compressor.ListPosition() == 3);
 }
 
 TEST_CASE("definition: the compressor's limits set apart for the rear cab") {
@@ -113,11 +113,11 @@ TEST_CASE("definition: the compressor's limits set apart for the rear cab") {
 		test::track const line{0.15, 0.0, test::catenary_3kv};
 		REQUIRE(test::start_up(driven, line));
 		test::drive(driven, line, 120.0);
-		CHECK(real->air.compressor.cabDependent);
-		CHECK(real->air.compressor.maxPressure == doctest::Approx(cab > 0 ? 8.7 : 6.0));
-		CHECK(real->air.compressor.minPressure == doctest::Approx(cab > 0 ? 7.0 : 5.0));
-		CHECK(real->air.mainReservoirPressure <= real->air.compressor.maxPressure + 0.05);
-		CHECK(real->air.mainReservoirPressure >= real->air.compressor.minPressure - 0.05);
+		CHECK(real->air.compressor.config.cabDependent);
+		CHECK(real->air.compressor.config.maxPressure == doctest::Approx(cab > 0 ? 8.7 : 6.0));
+		CHECK(real->air.compressor.config.minPressure == doctest::Approx(cab > 0 ? 7.0 : 5.0));
+		CHECK(real->air.MainReservoirPressure() <= real->air.compressor.config.maxPressure + 0.05);
+		CHECK(real->air.MainReservoirPressure() >= real->air.compressor.config.minPressure - 0.05);
 	}
 }
 
