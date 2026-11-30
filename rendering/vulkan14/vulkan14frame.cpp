@@ -1195,6 +1195,9 @@ void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int con
 	draw.cull = VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
 	draw.depthtest = -1;
 	draw.depthwrite = -1;
+	draw.depthBias = -1;
+	draw.decal = false;
+	draw.biasHeld = false;
 	draw.pushed_draw = ~0u;
 	draw.block = ~0u;
 	draw.cullface = true;
