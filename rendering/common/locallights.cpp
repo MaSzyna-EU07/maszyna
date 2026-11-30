@@ -212,6 +212,12 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 			gather_cab_lights(Geometry);
 		}
 
+		// the flashlight of the player, by day as well. the lights are put in order below, so it may be added before the others
+		if (Global.flashlight)
+		{
+			add_flashlight();
+		}
+
 		// lamps are lost in the daylight; this also spares the work of gathering them in the middle of the day
 		auto const darkness{1.f - glm::smoothstep(LIGHT_DUSK_LUMINANCE, LIGHT_DAY_LUMINANCE, static_cast<float>(Global.fLuminance))};
 		auto const range{gather_range()};
@@ -259,11 +265,6 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 				}
 				gather_vehicle(vehicle, Camera, Geometry, freespotbrightness, compartmentbrightness);
 			}
-		}
-
-		if (Global.flashlight)
-		{
-			add_flashlight();
 		}
 
 		// the most important lights first: when the light buffer or the list of a cluster fills up, the others are left out
