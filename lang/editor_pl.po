@@ -16341,14 +16341,23 @@ msgstr "Włącza albo wyłącza tryb debugowania symulatora. Okna i log pokazuj�
 msgid "Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."
 msgstr "Pyta, czy zamknąć symulator: Y albo Tak zamyka, N, Nie albo ponowne F10 zamyka pytanie."
 
-msgid "Writes the messages of the simulator to log.txt in the game folder. Turned off, nothing more is written there until it's turned on again. The choice lasts until the simulator is closed."
-msgstr "Zapisuje komunikaty symulatora do log.txt w folderze gry. Po wyłączeniu nic więcej się tam nie zapisuje, dopóki znowu go nie włączysz. Wybór obowiązuje do zamknięcia symulatora."
+msgid "Writes the messages of the simulator to its log file: log.txt in the game folder, or a file for each run in the logs folder when the simulator keeps them apart. Turned off, nothing more is written there until it's turned on again. The choice lasts until the simulator is closed."
+msgstr "Zapisuje komunikaty symulatora do pliku logu: log.txt w folderze gry albo osobnego pliku dla każdego uruchomienia w folderze logs, gdy symulator trzyma je osobno. Po wyłączeniu nic więcej się tam nie zapisuje, dopóki znowu go nie włączysz. Wybór obowiązuje do zamknięcia symulatora."
 
 msgid "Saves the picture of the window as a PNG file in the screenshots folder, named by the date and time. The file is written in the background, a moment after the click."
 msgstr "Zapisuje obraz okna jako plik PNG w folderze zrzutów ekranu, z datą i godziną w nazwie. Plik zapisuje się w tle, chwilę po kliknięciu."
 
-msgid "The window with the messages of the simulator as they are written to log.txt, the newest at the bottom. Warnings and errors of the scenery show up here too."
-msgstr "Okno z komunikatami symulatora, tymi samymi, które idą do log.txt, najnowsze na dole. Widać tu też ostrzeżenia i błędy scenerii."
+msgid "The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."
+msgstr "Okno z komunikatami symulatora, tymi samymi, które idą do pliku logu, najnowsze na dole. Widać tu też ostrzeżenia i błędy scenerii."
+
+msgid "What the scene holds, by its kind and name, with a search. From here you select an object without looking for it in the view."
+msgstr "Co zawiera scena, według rodzaju i nazwy, z wyszukiwarką. Stąd zaznaczysz obiekt bez szukania go w widoku."
+
+msgid "The files the scenery is made of (the scenery and its includes) and the base layers of the map. Here you choose which file new objects go to, hide a layer and save."
+msgstr "Pliki, z których składa się sceneria (sceneria i jej include'y), oraz warstwy bazowe mapy. Tu wybierasz, do którego pliku trafiają nowe obiekty, ukrywasz warstwę i zapisujesz."
+
+msgid "The bank of what can be placed: models, tracks and scenery templates, in groups with previews. Choose one, then click in the view to put it there."
+msgstr "Bank tego, co można wstawić: modele, tory i szablony scenerii, w grupach z podglądami. Wybierz pozycję, a potem kliknij w widoku, żeby ją tam postawić."
 
 msgid "The demo window of ImGui, the library these windows are made with. For those who work on the interface."
 msgstr "Okno demonstracyjne ImGui, biblioteki, z której są zrobione te okna. Dla osób pracujących nad interfejsem."
@@ -16488,8 +16497,8 @@ msgstr "LPM na drodze stawia punkt, w którym pojazdy drogowe opuszczają scener
 msgid "LMB on a road puts a pedestrian crossing across it."
 msgstr "LPM na drodze stawia na niej przejście dla pieszych."
 
-msgid "A click opens the list of the work modes; F2 to F5 switch to them at once."
-msgstr "Kliknięcie otwiera listę trybów pracy, a F2–F5 przełączają je od razu."
+msgid "A click opens the list of the work modes; F2 to F6 switch to them at once."
+msgstr "Kliknięcie otwiera listę trybów pracy, a F2–F6 przełączają je od razu."
 
 msgid "Undo  [Ctrl+Z]"
 msgstr "Cofnij  [Ctrl+Z]"

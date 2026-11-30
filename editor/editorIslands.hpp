@@ -35,6 +35,7 @@ struct input
 	glm::vec2 work_max{0.0f};
 	float scale{1.0f}; // of the user interface
 	float capsule_width{0.0f}; // the capsule as wide as it was in the frame before, 0 before it was drawn
+	float capsule_height{0.0f}; // and as high: higher than a row when its tools didn't fit in one, 0 before it was drawn
 	float tool_content{0.0f}; // the content of the tool window as high as it was in the frame before, 0 before it was drawn
 	bool tray{false}; // the node bank is shown in the tray at the bottom
 	bool sets{false}; // the model sets share the tray with it
@@ -42,7 +43,7 @@ struct input
 
 struct layout
 {
-	rect capsule; // as wide as it was drawn, the window sizes itself by its content
+	rect capsule; // as wide and as high as it was drawn, a row at the least; the window sizes itself by its content
 	rect rail; // its position and width, the window is as high as its content
 	rect tool;
 	rect inspector;

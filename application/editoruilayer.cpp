@@ -191,9 +191,10 @@ bool editor_ui::place_island(island const Which)
 	ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 	ImGui::SetNextWindowDockID(0, ImGuiCond_Always);
 	ImGui::SetNextWindowPos(to_imvec(rect.min), ImGuiCond_Always);
-	// the capsule and the rail are as large as their content
+	// the capsule and the rail are as large as their content. an island with no room left (a very small window) is a pixel
+	// large: ImGui takes a size of 0 for "as large as the content", which would lay the island over the others
 	if (Which != island::capsule && Which != island::rail)
-		ImGui::SetNextWindowSize(to_imvec(rect.size()), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(std::max(rect.size().x, 1.0f), std::max(rect.size().y, 1.0f)), ImGuiCond_Always);
 	return true;
 }
 
@@ -276,6 +277,7 @@ void editor_ui::lay_islands()
 	in.work_max = {max.x, max.y};
 	in.scale = island_scale();
 	in.capsule_width = m_capsulewidth;
+	in.capsule_height = m_capsuleheight;
 	in.tool_content = m_toolheight;
 	in.tray = m_trayshown;
 	in.sets = m_setsshown;
@@ -328,17 +330,31 @@ void editor_ui::render_capsule()
 		if (m_capsule)
 			m_capsule();
 	}
-	// the column on the right moves under the capsule when the capsule would reach into it, in the next frame
+	// the column on the right moves under the capsule when the capsule would reach into it, in the next frame; and what is
+	// under the capsule moves down when its tools go into a second row
 	m_capsulewidth = ImGui::GetWindowSize().x;
+	m_capsuleheight = ImGui::GetWindowSize().y;
 	ImGui::End();
 }
 
 namespace
 {
-// the descriptions of the windows shown both from the rail and from the windows menu, the same in both
-constexpr char const *scene_description{"What the scene holds, by its kind and name, with a search. From here you select an object without looking for it in the view."};
-constexpr char const *layers_description{"The files the scenery is made of (the scenery and its includes) and the base layers of the map. Here you choose which file new objects go to, hide a layer and save."};
-constexpr char const *bank_description{"The bank of what can be placed: models, tracks and scenery templates, in groups with previews. Choose one, then click in the view to put it there."};
+// the descriptions of the windows shown both from the rail and from the windows menu, the same in both. each text stands in its
+// STR_C(), where the translations are gathered from
+char const *scene_description()
+{
+	return STR_C("What the scene holds, by its kind and name, with a search. From here you select an object without looking for it in the view.");
+}
+
+char const *layers_description()
+{
+	return STR_C("The files the scenery is made of (the scenery and its includes) and the base layers of the map. Here you choose which file new objects go to, hide a layer and save.");
+}
+
+char const *bank_description()
+{
+	return STR_C("The bank of what can be placed: models, tracks and scenery templates, in groups with previews. Choose one, then click in the view to put it there.");
+}
 
 // a button of the rail: a square with a picture drawn by Draw, filled when it's chosen
 bool rail_button(char const *Id, char const *Tooltip, char const *Description, bool const Chosen, void (*Draw)(ImDrawList *, ImVec2, float, ImU32))
@@ -412,17 +428,34 @@ void editor_ui::render_rail()
 	{
 		island_shadow();
 		auto const toggle = [](drawer const Which) { m_drawer = m_drawer == Which ? drawer::none : Which; };
-		if (rail_button("##railscene", STR_C("Scene"), STR_C(scene_description), m_drawer == drawer::scene, &draw_scene))
+		if (rail_button("##railscene", STR_C("Scene"), scene_description(), m_drawer == drawer::scene, &draw_scene))
 			toggle(drawer::scene);
-		if (rail_button("##raillayers", STR_C("Layers"), STR_C(layers_description), m_drawer == drawer::layers, &draw_layers))
+		if (rail_button("##raillayers", STR_C("Layers"), layers_description(), m_drawer == drawer::layers, &draw_layers))
 			toggle(drawer::layers);
-		if (rail_button("##railbank", STR_C("Node bank"), STR_C(bank_description), m_trayshown, &draw_bank))
+		if (rail_button("##railbank", STR_C("Node bank"), bank_description(), m_trayshown, &draw_bank))
 			m_trayforced = false == m_trayshown;
 	}
 	ImGui::End();
 	// Esc puts the drawer away, when nothing is typed into and it didn't close a list or menu in this frame
 	if (m_drawer != drawer::none && false == m_escapetaken && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && false == ImGui::GetIO().WantTextInput && false == ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 		m_drawer = drawer::none;
+}
+
+bool editor_ui::drawer_takes_escape()
+{
+	// the conditions of render_rail() above, as they stand when the key comes: the rail is there only with the islands
+	return islands() && m_drawer != drawer::none && false == ImGui::GetIO().WantTextInput;
+}
+
+void editor_ui::render_model_sets_entry()
+{
+	if (ImGui::MenuItem(STR_C("Model sets")))
+	{
+		if (islands() && false == m_trayshown)
+			m_trayforced = true;
+		m_nodebankpanel.open_sets_window();
+	}
+	ui::rest_description(STR_C("Sets of models put down at random, such as several kinds of trees or houses: at each click one model of the set is picked, so the place doesn't look copied."));
 }
 
 void editor_ui::render_islands_status()
@@ -1478,15 +1511,15 @@ void editor_ui::render_windows_menu()
 		auto scene{m_drawer == drawer::scene};
 		if (ImGui::MenuItem(STR_C("Scene"), nullptr, scene))
 			m_drawer = scene ? drawer::none : drawer::scene;
-		ui::rest_description(STR_C(scene_description));
+		ui::rest_description(scene_description());
 		auto layers{m_drawer == drawer::layers};
 		if (ImGui::MenuItem(STR_C("Layers"), nullptr, layers))
 			m_drawer = layers ? drawer::none : drawer::layers;
-		ui::rest_description(STR_C(layers_description));
+		ui::rest_description(layers_description());
 		// in insert, brush and area fill the mode keeps the tray shown
 		if (ImGui::MenuItem(STR_C("Node bank"), nullptr, m_trayshown, m_trayforced || false == m_trayshown))
 			m_trayforced = false == m_trayshown;
-		ui::rest_description(STR_C(bank_description));
+		ui::rest_description(bank_description());
 	}
 	else
 	{
@@ -1495,19 +1528,16 @@ void editor_ui::render_windows_menu()
 		ImGui::MenuItem(STR_C("Inspector"), nullptr, &m_inspectoropen);
 		ui::rest_description(STR_C("The properties of what is selected: its position and turn, the model and its textures, the parameters of a track and more. A change made here goes into the scene at once and Ctrl+Z takes it back."));
 		ImGui::MenuItem(STR_C("Scene"), nullptr, &m_sceneopen);
-		ui::rest_description(STR_C(scene_description));
+		ui::rest_description(scene_description());
 		ImGui::MenuItem(STR_C("Node bank"), nullptr, &m_nodebankpanel.is_open);
-		ui::rest_description(STR_C(bank_description));
+		ui::rest_description(bank_description());
+		// the model sets before the layers, as the menu had them before the islands
+		render_model_sets_entry();
 		ImGui::MenuItem(STR_C("Layers"), nullptr, &m_layerspanel.is_open);
-		ui::rest_description(STR_C(layers_description));
+		ui::rest_description(layers_description());
 	}
-	if (ImGui::MenuItem(STR_C("Model sets")))
-	{
-		if (islands() && false == m_trayshown)
-			m_trayforced = true;
-		m_nodebankpanel.open_sets_window();
-	}
-	ui::rest_description(STR_C("Sets of models put down at random, such as several kinds of trees or houses: at each click one model of the set is picked, so the place doesn't look copied."));
+	if (islands())
+		render_model_sets_entry();
 	ImGui::MenuItem(STR_C("Include database"), nullptr, &m_includespanel.is_open);
 	ui::rest_description(STR_C("The descriptions of the scenery templates (includes): what parameters they take and what the parameters mean, so the editor shows them as named fields. Only the descriptions are kept, the templates aren't changed."));
 	// the layout of the docks: the islands have none

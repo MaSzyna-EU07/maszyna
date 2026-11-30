@@ -198,6 +198,8 @@ class editor_ui : public ui_layer
 	{
 		return m_drawer;
 	}
+	// an Esc pressed now puts the open drawer of the rail away, and so isn't the editor's to act on
+	static bool drawer_takes_escape();
 	static void show_drawer(drawer const Which)
 	{
 		m_drawer = Which;
@@ -357,6 +359,8 @@ class editor_ui : public ui_layer
 	static editor_islands::rect const &island_rect(island const Which);
 	void lay_islands();
 	void render_islands_status();
+	// the entry of the model sets of the windows menu, with its description
+	void render_model_sets_entry();
 	static void island_heading(char const *Kind, char const *Name);
 	void render_islands_dockspace(unsigned int const Dockspace);
 	void render_rail();
@@ -367,6 +371,7 @@ class editor_ui : public ui_layer
 	static inline bool m_setsshown{false};
 	static inline float m_toolheight{0.0f}; // of the content of the tool window in the frame before
 	static inline float m_capsulewidth{0.0f}; // of the capsule in the frame before
+	static inline float m_capsuleheight{0.0f};
 	static inline editor_islands::layout m_islandlayout;
 	static inline bool m_islandsbefore{false}; // the frame before had the islands
 	static inline bool m_islandsteardown{false}; // the islands came in this frame: the docks are taken apart

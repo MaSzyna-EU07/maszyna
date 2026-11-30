@@ -866,6 +866,16 @@ void ui_layer::render_tooltip()
 	ImGui::EndTooltip();
 }
 
+// the description shown when the cursor rests on an entry the menu of the editor shares with the one of the simulator: the
+// descriptions came with the editor, and the menu of the simulator stays as it was
+static void editor_description(std::string_view const Text)
+{
+	if (EditorModeFlag)
+	{
+		ui::rest_description(Text);
+	}
+}
+
 void ui_layer::render_menu_contents()
 {
 	if (ImGui::BeginMenu(STR_C("General")))
@@ -876,9 +886,9 @@ void ui_layer::render_menu_contents()
 			command_relay relay;
 			relay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
 		}
-		ui::rest_description(STR_C("Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."));
+		editor_description(STR_C("Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."));
 		ImGui::MenuItem(STR_C("Quit"), "F10", &m_quit_active);
-		ui::rest_description(STR_C("Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."));
+		editor_description(STR_C("Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."));
 		ImGui::EndMenu();
 	}
 	if (ImGui::BeginMenu(STR_C("Tools")))
@@ -886,7 +896,7 @@ void ui_layer::render_menu_contents()
 		static bool log = Global.iWriteLogEnabled & 1;
 
 		ImGui::MenuItem(STR_C("Logging to log.txt"), nullptr, &log);
-		ui::rest_description(STR_C("Writes the messages of the simulator to log.txt in the game folder. Turned off, nothing more is written there until it's turned on again. The choice lasts until the simulator is closed."));
+		editor_description(STR_C("Writes the messages of the simulator to its log file: log.txt in the game folder, or a file for each run in the logs folder when the simulator keeps them apart. Turned off, nothing more is written there until it's turned on again. The choice lasts until the simulator is closed."));
 		if (log)
 			Global.iWriteLogEnabled |= 1;
 		else
@@ -894,22 +904,22 @@ void ui_layer::render_menu_contents()
 
 		if (ImGui::MenuItem(STR_C("Screenshot"), "PrtScr"))
 			Application.queue_screenshot();
-		ui::rest_description(STR_C("Saves the picture of the window as a PNG file in the screenshots folder, named by the date and time. The file is written in the background, a moment after the click."));
+		editor_description(STR_C("Saves the picture of the window as a PNG file in the screenshots folder, named by the date and time. The file is written in the background, a moment after the click."));
 		render_tools_menu();
 		ImGui::EndMenu();
 	}
 	if (ImGui::BeginMenu(STR_C("Windows")))
 	{
 		ImGui::MenuItem(STR_C("Log"), "F9", &m_logpanel.is_open);
-		ui::rest_description(STR_C("The window with the messages of the simulator as they are written to log.txt, the newest at the bottom. Warnings and errors of the scenery show up here too."));
+		editor_description(STR_C("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."));
 		if (DebugModeFlag)
 		{
 			ImGui::MenuItem(STR_C("ImGui Demo"), nullptr, &m_imgui_demo);
-			ui::rest_description(STR_C("The demo window of ImGui, the library these windows are made with. For those who work on the interface."));
+			editor_description(STR_C("The demo window of ImGui, the library these windows are made with. For those who work on the interface."));
 			bool ret = ImGui::MenuItem(STR_C("Headlight config"), nullptr, GfxRenderer->Debug_Ui_State(std::nullopt));
 
 			GfxRenderer->Debug_Ui_State(ret);
-			ui::rest_description(STR_C("A debug window of the renderer with the settings of the headlights of the vehicles, to try them out live."));
+			editor_description(STR_C("A debug window of the renderer with the settings of the headlights of the vehicles, to try them out live."));
 		}
 		if(EditorModeFlag){
 			ImGui::MenuItem(STR_C("Scene Hierarchy"), nullptr, &m_editor_hierarchy);

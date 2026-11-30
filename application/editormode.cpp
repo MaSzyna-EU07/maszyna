@@ -5844,6 +5844,8 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 		return Dark ? 0xff8a45 : 0xe0601a;
 	case work_area::terrain:
 		return Dark ? 0x86c447 : 0x4f8a1f;
+	case work_area::catenary:
+		return Dark ? 0xb48cff : 0x7447d1;
 	}
 	return -1;
 }
@@ -8086,6 +8088,9 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
     case GLFW_KEY_ESCAPE:
         // an open list or menu takes this Esc for itself, the selection behind it stays
         if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+            break;
+        // and so does an open drawer of the rail, which this Esc puts away: what the tool has going stays for the next one
+        if (editor_ui::drawer_takes_escape())
             break;
         // the switch being clicked off the view given up
         if (is_press(Action) && m_switch_designer.open && m_switch_designer.picking)

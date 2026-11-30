@@ -171,6 +171,10 @@ void icon_button(tool_button const &Button, ImVec2 const &Position, int const Id
 }
 
 
+// the room the end of a row of the capsule keeps free, at scale 1: the line and the buttons of undo and redo after the last tool,
+// the padding of the window and the margin of the islands
+constexpr float capsule_history_room{128.0f};
+
 // the width of a tool of the capsule: the chosen tool with its name and key, the others as icons; a tool with no icon always by its name
 float capsule_button_width(tool_button const &Button, float const Height)
 {
@@ -606,11 +610,12 @@ void editor_mode::render_mode_plate()
 		char const *description;
 	};
 	// the descriptions as those of the row of the work modes of the flat palettes, see render_workspaces()
-	std::array<area, 4> const areas{{
+	std::array<area, 5> const areas{{
 	    {STR_C("Surroundings"), work_area::surroundings, icon::work_surroundings, "F2", STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank")},
 	    {STR_C("Tracks"), work_area::tracks, icon::work_tracks, "F3", STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line")},
 	    {STR_C("Roads"), work_area::roads, icon::work_roads, "F4", STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
 	    {STR_C("Terrain"), work_area::terrain, icon::work_terrain, "F5", STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto")},
+	    {STR_C("Catenary"), work_area::catenary, icon::work_catenary, "F6", STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
 	}};
 	auto const s{scale()};
 	auto const dark{EditorSettings.palette() == 3};
@@ -649,7 +654,7 @@ void editor_mode::render_mode_plate()
 	list->AddTriangleFilled(ImVec2(cx - 4.0f * s, middle - 2.0f * s), ImVec2(cx + 4.0f * s, middle - 2.0f * s), ImVec2(cx, middle + 3.0f * s), IM_COL32(255, 255, 255, 210));
 	if (hovered)
 		ImGui::SetTooltip("%s", STR_C("Work modes"));
-	ui::rest_description(std::format("{}\n\n{}", chosen->description, STR_C("A click opens the list of the work modes; F2 to F5 switch to them at once.")), std::format("{}  [{}]", chosen->label, chosen->key),
+	ui::rest_description(std::format("{}\n\n{}", chosen->description, STR_C("A click opens the list of the work modes; F2 to F6 switch to them at once.")), std::format("{}  [{}]", chosen->label, chosen->key),
 	                     ui_layer::font_bold);
 	if (false == ImGui::BeginPopup("##modes"))
 		return;
@@ -686,11 +691,17 @@ void editor_mode::render_capsule_tools()
 	work_area_tools(buttons);
 	auto const s{scale()};
 	auto const accent{colour_of(work_area_colour(current_work_area(), EditorSettings.palette() == 3))};
+	// in a window too narrow for all the tools in a row (the tracks with More at 1366 px) they go on in the next row, under the
+	// plate of the mode. each row keeps the room of the undo and redo, which follow the last tool
+	auto const height{42.0f * s};
+	auto const *viewport{ImGui::GetMainViewport()};
+	auto const rowend{viewport->WorkPos.x + viewport->WorkSize.x - capsule_history_room * s};
 	for (std::size_t index = 0; index < buttons.size(); ++index)
 	{
 		auto const &button{buttons[index]};
-		if (index > 0)
-			ImGui::SameLine(0.0f, button.group ? 12.0f * s : 2.0f * s);
+		auto const gap{button.group ? 12.0f * s : 2.0f * s};
+		if (index > 0 && ImGui::GetItemRectMax().x + gap + capsule_button_width(button, height) <= rowend)
+			ImGui::SameLine(0.0f, gap);
 		// a tool of a family of its own (the kinds of track, the roads) keeps the colour it has in the flat toolbar
 		if (capsule_button(button, static_cast<int>(index), button.accent != 0 ? button.accent : accent) && button.enabled && button.action)
 			button.action();

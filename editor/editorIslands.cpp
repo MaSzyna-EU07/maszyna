@@ -115,7 +115,8 @@ layout compute(input const &In)
 	frame const f{In};
 	layout result;
 	// the capsule at the top left, the rail under it
-	auto const capsule{std::min(capsule_height * f.s, f.height())};
+	// a row high, or as high as it was drawn with its tools in more rows
+	auto const capsule{std::min(std::max(capsule_height * f.s, In.capsule_height), f.height())};
 	result.capsule = make({f.left, f.top}, {std::min(In.capsule_width, f.width()), capsule});
 	auto const belowcapsule{std::min(f.top + capsule + f.gap, f.bottom)};
 	result.rail = make({f.left, belowcapsule}, {std::min(rail_width * f.s, f.width()), std::min(rail_height * f.s, f.bottom - belowcapsule)});

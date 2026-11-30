@@ -114,6 +114,32 @@ TEST_CASE("editor islands: a capsule too wide for the column at its side puts th
 	check_apart(in);
 }
 
+TEST_CASE("editor islands: a capsule with its tools in two rows moves what is under it down") {
+	auto in{window(1366.0f, 748.0f)};
+	in.capsule_width = 1300.0f;
+	auto const row{editor_islands::compute(in)};
+	// a row high before it was drawn, and when it was drawn a row high
+	in.capsule_height = row.capsule.size().y;
+	auto const same{editor_islands::compute(in)};
+	CHECK(same.capsule.size().y == row.capsule.size().y);
+	CHECK(same.rail.min.y == row.rail.min.y);
+	// two rows: the capsule is as high as it was drawn, and the rail, the drawer, the view and the column start under it
+	in.capsule_height = 98.0f;
+	auto const rows{editor_islands::compute(in)};
+	CHECK(rows.capsule.size().y == 98.0f);
+	CHECK(rows.rail.min.y >= rows.capsule.max.y);
+	CHECK(rows.drawer.min.y >= rows.capsule.max.y);
+	CHECK(rows.view.min.y >= rows.capsule.max.y);
+	CHECK(rows.column_below_capsule);
+	CHECK(rows.tool.min.y >= rows.capsule.max.y);
+	CHECK(rows.rail.min.y - row.rail.min.y == doctest::Approx(98.0f - row.capsule.size().y));
+	check_apart(in);
+	// in a window lower than the rows the capsule ends with the window
+	auto low{window(1366.0f, 60.0f)};
+	low.capsule_height = 98.0f;
+	check_apart(low);
+}
+
 TEST_CASE("editor islands: in a narrow window the tray goes under the column, which stops above it") {
 	auto in{window(480.0f, 600.0f)};
 	in.tray = true;
