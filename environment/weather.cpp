@@ -1700,6 +1700,14 @@ void world_weather::settle_water()
 		WriteLog(std::format("Weather: ice on still water {:.2f} m, by the climate of {} up to this day", thickness, station.name));
 }
 
+void world_weather::settle_water(std::span<water_ice::day const> const Days)
+{
+	if (Days.empty())
+		return;
+	m_water.settle(Days, m_snow.depth());
+	WriteLog(std::format("Weather: ice on still water {:.2f} m, by the last {} days at the place", m_water.state(water_ice::water_kind::still).thickness, Days.size()));
+}
+
 void world_weather::update_water(double const Deltatime, snow_weather const &Weather)
 {
 	// a date set by hand is another winter, or none: the ice of the days before it
@@ -1753,12 +1761,9 @@ void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 					conditions.snow_depth = report->snow_depth;
 				apply(conditions, m_liveapplied ? 120.f : 0.f, m_liveapplied);
 				m_liveapplied = true;
-				// and with the ice the days before it left there, where the answer has them
-				if (first && (false == report->past_days.empty()))
-				{
-					m_water.settle(report->past_days, m_snow.depth());
-					WriteLog(std::format("Weather: ice on still water {:.2f} m, by the last {} days there", m_water.state(water_ice::water_kind::still).thickness, report->past_days.size()));
-				}
+				// and with the ice the days before it left there
+				if (first)
+					settle_water(report->past_days);
 				auto const place_text{std::format("{:.4f}, {:.4f}", report->place.x, report->place.y)};
 				m_livestatus = std::string{"Open-Meteo at "} + place_text + ": " + report->metar;
 				WriteLog("Weather: live weather of " + std::string{place_text} + " (Open-Meteo): " + report->metar);

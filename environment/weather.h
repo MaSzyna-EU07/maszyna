@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -280,6 +281,8 @@ class world_weather
 	// year), and the ice moved on by a step
 	void apply_ice();
 	void settle_water();
+	// the ice the days given left (the live weather has the ones before today at the place); none of them: the ice left as it is
+	void settle_water(std::span<water_ice::day const> const Days);
 	void update_water(double const Deltatime, snow_weather const &Weather);
 	// the live weather: a fetch started when it's due, a report taken in when it comes (weather.mode live)
 	void update_live(glm::dvec3 const &Camera, bool Running);
