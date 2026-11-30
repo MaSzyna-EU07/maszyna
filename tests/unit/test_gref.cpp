@@ -177,9 +177,9 @@ TEST_CASE("gref: a folder packed and unpacked") {
 	auto const a{variant(40, 0.f, 1.f)};
 	auto const b{variant(40, 0.f, 2.f)};
 	auto const c{variant(40, 5.f, 3.f)};
-	save(folder / "a.eu07m", eu07m::write(a));
-	save(folder / "b.eu07m", eu07m::write(b));
-	save(folder / "c.eu07m", eu07m::write(c));
+	save(folder / "a.r3a", eu07m::write(a));
+	save(folder / "b.r3a", eu07m::write(b));
+	save(folder / "c.r3a", eu07m::write(c));
 
 	std::ostringstream log;
 	auto const packed{eu07m::pack_folder(folder, 4096, log)};
@@ -195,7 +195,7 @@ TEST_CASE("gref: a folder packed and unpacked") {
 	REQUIRE(store.open(folder / eu07m::store_file_name, error));
 	eu07m::read_options options;
 	options.blocks = memory_source(store);
-	for (auto const &[name, original] : {std::pair{"a.eu07m", &a}, std::pair{"b.eu07m", &b}, std::pair{"c.eu07m", &c}}) {
+	for (auto const &[name, original] : {std::pair{"a.r3a", &a}, std::pair{"b.r3a", &b}, std::pair{"c.r3a", &c}}) {
 		eu07m::model read;
 		REQUIRE(eu07m::read(load(folder / name), read, options).ok);
 		CHECK(same_streams(read, *original));
@@ -207,7 +207,7 @@ TEST_CASE("gref: a folder packed and unpacked") {
 	auto const unpacked{eu07m::unpack_folder(folder, log)};
 	REQUIRE(unpacked.ok);
 	eu07m::model whole;
-	REQUIRE(eu07m::read(load(folder / "b.eu07m"), whole, {}).ok);
+	REQUIRE(eu07m::read(load(folder / "b.r3a"), whole, {}).ok);
 	CHECK(whole.geometry_references.empty());
 	CHECK(same_streams(whole, b));
 	std::filesystem::remove_all(folder);
