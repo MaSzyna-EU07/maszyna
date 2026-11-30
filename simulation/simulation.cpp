@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "vehicle/Driver.h"
 #include "world/catenary_scene.h"
+#include "physics/vehicle.h"
 
 namespace simulation {
 
@@ -243,13 +244,13 @@ void state_manager::process_commands() {
 			TDynamicObject *vehicle = found_vehicle;
 
 			while (vehicle) {
-				vehicle->MoverParameters->Hamulec->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
+				vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
 				vehicle = vehicle->Next();
 			}
 
 			vehicle = found_vehicle;
 			while (vehicle) {
-				vehicle->MoverParameters->Hamulec->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
+				vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
 				vehicle = vehicle->Prev();
 			}
 		}
@@ -311,7 +312,7 @@ void state_manager::process_commands() {
                     targetvehicle->ctOwner == currentvehicle->Mechanik
                  || targetvehicle->ctOwner == currentvehicle->ctOwner };
                 auto const isincharge{ currentvehicle->Mechanik->primary() };
-                auto const aidriveractive{ currentvehicle->Mechanik->AIControllFlag };
+                auto const aidriveractive{ currentvehicle->Mechanik->AIControllFlag() };
                 // TODO: support for primary mode request passed as commanddata.param1
                 if( !sameconsist && isincharge ) {
                     // oddajemy dotychczasowy AI
@@ -435,11 +436,11 @@ void state_manager::process_commands() {
 
 			while (vehicle) {
 				// no damage, back on the rails with the state of the derailment cleared
-				vehicle->MoverParameters->repair_damage();
-				vehicle->MoverParameters->V = 0.000001; // HACK: force vehicle position re-calculation
-				vehicle->MoverParameters->DistCounter = 0.0;
-				vehicle->MoverParameters->OffsetTrackH = 0.0;
-				vehicle->MoverParameters->OffsetTrackV = 0.0;
+				vehicle->physics->repair_damage();
+				vehicle->physics->SetV(0.000001); // HACK: force vehicle position re-calculation
+				vehicle->physics->SetDistCounter(0.0);
+				vehicle->physics->SetOffsetTrackH(0.0);
+				vehicle->physics->SetOffsetTrackV(0.0);
 
 				// pantographs
 				for( auto idx = 0; idx < vehicle->iAnimType[ ANIM_PANTS ]; ++idx ) {
@@ -460,13 +461,13 @@ void state_manager::process_commands() {
 
 		if (commanddata.command == user_command::repaircoupler) {
 			if (auto *vehicle{simulation::Vehicles.find(commanddata.payload)}; vehicle != nullptr) {
-				vehicle->MoverParameters->repair_coupler(static_cast<int>(commanddata.param1) == end::rear ? end::rear : end::front);
+				vehicle->physics->repair_coupler(EndOf(static_cast<int>(commanddata.param1)) == VehicleEnd::rear ? VehicleEnd::rear : VehicleEnd::front);
 			}
 		}
 
 		if (commanddata.command == user_command::fillcompressor) {
 			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
-			vehicle->MoverParameters->CompressedVolume = 8.0f * vehicle->MoverParameters->VeselVolume;
+			vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
 		}
 
 		if (commanddata.command == user_command::dynamicmove) {
@@ -496,7 +497,7 @@ void state_manager::process_commands() {
 			double offset = 0.0;
 
 			while (vehicle) {
-				offset += vehicle->MoverParameters->Dim.L;
+				offset += vehicle->physics->Dim.L;
 				vehicle->place_on_track(track, offset, false);
 				vehicle = vehicle->Prev();
 			}
@@ -509,7 +510,7 @@ void state_manager::process_commands() {
 		if (commanddata.command == user_command::pullalarmchain) {
 			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
 			if (vehicle)
-				vehicle->MoverParameters->AlarmChainSwitch(true);
+				vehicle->physics->AlarmChainSwitch(true);
 		}
 
 		if (commanddata.command == user_command::sendaicommand) {
