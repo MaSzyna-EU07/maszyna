@@ -118,8 +118,19 @@ endweather
 |---|---|
 | `scenery` (the default) | as the scenery and the starter set it, and nothing else: the weather section, the old `atmo`, the temperature and the date of the starter |
 | `preset` | a kind of the climate of the place (the table above) set by `weather.preset <kind>`, or `weather.preset random` (the default): one drawn as often as each comes in the month. Where the place of the scenery isn't known, the climate of the stand-in station |
-| `live` | the weather now at the vehicle driven (the camera without one), from [Open-Meteo](https://open-meteo.com) (free, no key), on a scenery laid on the map: a `//$g` line of Rainsted in the scenery file or a file it includes near its top (the IRT sceneries), or the place the editor keeps for the scenery. Fetched when the scenery starts (the first report goes at once, with the snow lying there), then every `weather.live.interval` seconds (60..300, 300 by default) for the place the vehicle is at, the change going over two minutes. A failed fetch is tried again in a minute; until the first report comes, and on a scenery off the map or without the network, the weather of the scenery stands |
+| `live` | the weather now at the vehicle driven (the camera without one), from [Open-Meteo](https://open-meteo.com) (free, no key), on a scenery laid on the map: a `//$g` line of Rainsted in the scenery file or a file it includes near its top (the IRT sceneries), or the place the editor keeps for the scenery. Fetched when the scenery starts (the first report goes at once, with the snow lying there), then every `weather.live.interval` seconds of real time (60..300, 300 by default; the time of the simulation sped up doesn't bring the fetches closer, and none goes out in a pause) for the place the vehicle is at, the change going over two minutes. A failed fetch is tried again in a minute; until the first report comes, and on a scenery off the map or without the network, the weather of the scenery stands |
 | `manual`, `auto` | the body of a weather section of `weather.manual` over the one of the scenery; `auto` as `preset` with `random`, but only where the place of the scenery is known |
+
+In the mode `scenery` a weather section of a scenery is taken as it was before the weather model, so the existing sceneries look
+and run as they did. `weather.scenerymodel yes` (off by default) takes it the way the other modes take their weather:
+
+- the light under its clouds is the grey, dimmer one of a sky covered over (the sky and the fog greyer, the exposure 0.6 to 1.2 EV
+  lower, the key light without the colour of a low sun);
+- the wind group of its `metar` gives the wind at the ground with its gusts, not only the wind the clouds go with;
+- the dew point of its `metar` tells the snow from the rain (see `precipitation`), not the air temperature alone.
+
+The entries the weather model added to the section (`wind`, `dewpoint`, `humidity`, `temperaturerange`, `location`, `climate`,
+`snowcover`) are taken either way: a scenery that has them was written for it.
 
 The live weather is the weather now, so with it the simulation goes by the date and the clock of the system, whatever the scenario
 and the starter set (`live_weather::active()`): the day of the year and its season are today's, and the clock is shifted to the one
@@ -183,14 +194,18 @@ With `gfx.wetsurfaces yes` (off by default) the OpenGL 4.6 renderer shows the wa
 surfaces in the open, as the physics has them on the rails: darker and glossier where wet, glassy where iced; none under a roof, a
 bridge, in a tunnel or under the snow.
 
-## In a network session
+## In a network session and in a test run
 
 The weather model isn't kept the same on the machines of a network session yet: each would work out a weather of its own from
 its own `eu07.ini`, its camera and the live reports, and the physics of the vehicles would go apart. So in a network session
 (`network.server` or `network.client` in `eu07.ini`) it is off, whatever `eu07.ini` says: `physics.weather 0`, `physics.snow 0`
-and `weather.mode scenery`, the log says so at the start, and the **Weather physics** window has nothing to set. The weather is the
-one of the scenery and the starter, as before the weather model. What only draws (`gfx.snow`, `gfx.wetsurfaces`) is left to each
+`weather.mode scenery` and `weather.scenerymodel 0`, the log says so at the start, and the **Weather physics** window has nothing to set. The weather is the
+one of the scenery and the starter, as before the weather model. What only draws (`gfx.snow`, `gfx.wetsurfaces`, `gfx.precipitation.flakes`) is left to each
 machine: it changes nothing in the simulation.
+
+A test run (`--test`) turns the same settings off, so the `eu07.ini` of whoever runs a scenario test doesn't decide its result:
+the live weather would put the date and the clock of the system in place of the scenario's, a random preset would change the run,
+the weather in the physics the braking and the adhesion the test checks.
 
 ## Changing the weather while the simulation runs
 

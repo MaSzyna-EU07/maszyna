@@ -142,7 +142,7 @@ namespace
 // would make it (the sky and the fog under the clouds came out white). none under the old weather
 float weather_compensation()
 {
-	if (false == simulation::Environment.weather().described())
+	if (false == simulation::Environment.weather().described_look())
 		return 0.f;
 	return -0.6f * std::clamp(Global.Overcast, 0.f, 1.f) - 0.6f * std::clamp(Global.Overcast - 1.f, 0.f, 1.f);
 }

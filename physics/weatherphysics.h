@@ -235,4 +235,20 @@ double break_rate(settings const &Settings, double Wireice, double Plaster, doub
 // how long a break lasts, s: Random 0..1
 double break_length(settings const &Settings, double Wireice, double Random);
 
+// the wind blows the wires of the catenary aside: the weather in the physics with its wind on the wires. without it the spans are
+// drawn, and met by the pantographs and the AI, where they hang still, and their drawn lines aren't cut for the sway
+inline bool wires_sway(settings const &Settings)
+{
+	return Settings.enabled && Settings.wire_wind;
+}
+
+// the adhesion of a track without the weather in the physics, as it always was: the friction of the track, the multiplier of the
+// settings (friction) and the share the weather name takes off (0.85 in the rain, 0.75 in the snow), multiplied in float in this
+// order. kept in float on purpose: finished in double the product differs in its last bits, which is enough for a run to part from
+// the one of the release
+inline double plain_friction(float const Track, float const Setting, float const Weather)
+{
+	return static_cast<float>(Track * Setting * Weather);
+}
+
 } // namespace weather_physics

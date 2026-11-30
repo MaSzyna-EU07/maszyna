@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vao.h"
 
 #include <array>
+#include <format>
 #include <optional>
 #include <string_view>
 
@@ -117,16 +118,10 @@ void global_settings::FinalizeConfig()
     luascreens_enabled = false;
 #endif
 
-    // the weather model (physics.weather, physics.snow, weather.mode) isn't kept the same on the machines of a network session yet:
-    // each would work out a weather of its own from its own eu07.ini, its camera and the live reports, and the physics of the
-    // vehicles would go apart. there the weather of the scenery and the physics stay as they were before it; what it draws
-    // (gfx.snow, gfx.wetsurfaces) changes nothing in the simulation and is left to each machine
-    if (network_session() && (physics_weather.enabled || physics_snow || (WeatherMode != weather_mode::scenery)))
+    if (restrain_weather_model())
     {
-        physics_weather.enabled = false;
-        physics_snow = false;
-        WeatherMode = weather_mode::scenery;
-        WriteLog("Weather: a network session, the weather model is off (physics.weather 0, physics.snow 0, weather.mode scenery)");
+        WriteLog(std::format("Weather: {}, the weather model is off (physics.weather 0, physics.snow 0, weather.mode scenery, weather.scenerymodel 0)",
+                             network_session() ? "a network session" : "a test run"));
     }
 
 #ifdef _WIN32
@@ -852,6 +847,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "weather.preset")
     {
         ParseOne(Parser, WeatherPreset, 1, false);
+        return true;
+    }
+
+    if (token == "weather.scenerymodel")
+    {
+        ParseOne(Parser, WeatherSceneryModel);
         return true;
     }
 
@@ -2133,6 +2134,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_precipitation_gpu;
     }
+    else if (Token == "gfx.precipitation.flakes")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_precipitation_flakes;
+    }
     else if (Token == "gfx.precipitation.particles")
     {
         Parser.getTokens(1);
@@ -2736,6 +2742,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
         export_as_text( Output, "weather.mode", std::string{ weathermodes[ static_cast<std::size_t>( WeatherMode ) ] } );
     }
     export_as_text( Output, "weather.preset", WeatherPreset );
+    export_as_text( Output, "weather.scenerymodel", WeatherSceneryModel );
     export_as_text( Output, "weather.live.interval", WeatherLiveInterval );
     export_as_text( Output, "weather.live.locktime", WeatherLiveLockTime );
     if( false == WeatherManual.empty() ) {
@@ -2972,6 +2979,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.particles.soft", gfx_particles_soft );
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
     export_as_text( Output, "gfx.precipitation.particles", gfx_precipitation_particles );
+    export_as_text( Output, "gfx.precipitation.flakes", gfx_precipitation_flakes );
     export_as_text( Output, "gfx.bufferstreaming", gfx_bufferstreaming );
     export_as_text( Output, "gfx.postfx.motionblur.enabled", gfx_postfx_motionblur_enabled );
     export_as_text( Output, "gfx.postfx.motionblur.shutter", gfx_postfx_motionblur_shutter );

@@ -175,6 +175,10 @@ class world_weather
 		return m_target;
 	}
 	// true when the clouds come from a description, false when from the old overcast
+	// the light of a described weather (the greyer, dimmer light under its clouds: gfx::sky_light, the exposure, the key light):
+	// with the weather taken by the full model. the weather section of a scenery alone (weather.mode scenery) is lit as it always
+	// was, until weather.scenerymodel asks otherwise
+	bool described_look() const;
 	bool described() const
 	{
 		return m_described_clouds;
@@ -255,7 +259,7 @@ class world_weather
 	void apply_snow();
 	void update_snow(double const Deltatime);
 	// the live weather: a fetch started when it's due, a report taken in when it comes (weather.mode live)
-	void update_live(glm::dvec3 const &Camera);
+	void update_live(glm::dvec3 const &Camera, bool Running);
 	// where the live weather is fetched for: the vehicle driven, else the camera, on a scenery laid on the map; nullopt off it
 	static std::optional<glm::dvec2> live_place(glm::dvec3 const &Camera);
 	// the weather at the ground the snow cover and the rails go by
@@ -274,7 +278,7 @@ class world_weather
 	snow_cover m_snow;
 	rail_surface m_rails;
 	live_weather m_live;
-	double m_livenext{0.0}; // the time of the simulation the next fetch is due at (m_time)
+	live_weather::schedule m_liveschedule; // when the next fetch is due, by the real time
 	bool m_liveapplied{false}; // the first report came and was applied with the snow it gives
 	std::string m_livestatus;
 	glm::vec2 m_surfacewind{0.f};

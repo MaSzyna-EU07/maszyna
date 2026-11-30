@@ -526,8 +526,19 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 					auto const scale{token.ends_with("KT") ? KNOTS : token.ends_with("KMH") ? (1.f / 3.6f) : 1.f};
 					auto const speed{static_cast<float>(std::stoi(speedtext)) * scale};
 					auto const gust{all_digits(gusttext) ? static_cast<float>(std::stoi(gusttext)) * scale : 0.f};
-					// the wind at the ground, a variable one keeping its direction; the wind at the clouds is stronger
-					describe_wind(Conditions, direction != "VRB" ? static_cast<float>(std::stoi(direction)) : Conditions.wind_direction, speed, gust);
+					if (Global.weather_model())
+					{
+						// the wind at the ground, a variable one keeping its direction; the wind at the clouds is stronger
+						describe_wind(Conditions, direction != "VRB" ? static_cast<float>(std::stoi(direction)) : Conditions.wind_direction, speed, gust);
+					}
+					else
+					{
+						// the weather section of a scenery without weather.scenerymodel: the wind group moves the clouds, as it
+						// always did, and the wind at the ground stays the one of the simulation
+						if (direction != "VRB")
+							Conditions.cloud_wind_direction = static_cast<float>(std::stoi(direction));
+						Conditions.cloud_wind_speed = std::max(speed * 1.5f, 2.f);
+					}
 					understood = true;
 					continue;
 				}
@@ -629,7 +640,9 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 				auto const below{(false == dewpoint.empty()) && (dewpoint[0] == 'M')};
 				if (below)
 					dewpoint.erase(0, 1);
-				if (all_digits(dewpoint) && (dewpoint.size() <= 2))
+				// the dew point tells the snow from the rain (world_weather::falling()). the weather section of a scenery without
+				// weather.scenerymodel goes by the air temperature alone, as it always did
+				if (all_digits(dewpoint) && (dewpoint.size() <= 2) && Global.weather_model())
 					Conditions.dew_point = static_cast<float>(std::stoi(dewpoint)) * (below ? -1.f : 1.f);
 				understood = true;
 				continue;
@@ -882,7 +895,7 @@ void world_weather::reset()
 	m_snow.reset();
 	m_rails.reset();
 	m_live.reset();
-	m_livenext = 0.0;
+	m_liveschedule.reset();
 	m_liveapplied = false;
 	m_livestatus.clear();
 	m_time = 0.0;
@@ -971,7 +984,7 @@ void world_weather::init()
 	}
 	// the live weather: the weather of the scenery stands until the first report comes, fetched at once
 	m_live.reset();
-	m_livenext = 0.0;
+	m_liveschedule.reset();
 	m_liveapplied = false;
 	m_livestatus.clear();
 	if (Global.WeatherMode == global_settings::weather_mode::live)
@@ -993,6 +1006,11 @@ void world_weather::init()
 	m_rails.reset();
 	m_rails.settle(surface_weather(), rails_daylight(), rails_leaves());
 	WriteLog("Weather: " + to_metar(m_current) + (m_scenery ? " (described)" : " (from the overcast and the fog range)"));
+}
+
+bool world_weather::described_look() const
+{
+	return m_described_clouds && Global.weather_model();
 }
 
 void world_weather::follow_overcast()
@@ -1045,7 +1063,7 @@ void world_weather::write_globals()
 
 void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 {
-	update_live(Camera);
+	update_live(Camera, Deltatime > 0.0);
 	if (!m_ground_set)
 	{
 		// the ground below the place the simulation starts at, for want of anything better: the camera is in the cab
@@ -1250,7 +1268,7 @@ std::optional<glm::dvec2> world_weather::live_place(glm::dvec3 const &Camera)
 	return georeference::to_degrees(*origin, vehicle != nullptr ? vehicle->GetPosition() : Camera);
 }
 
-void world_weather::update_live(glm::dvec3 const &Camera)
+void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 {
 	if ((Global.WeatherMode != global_settings::weather_mode::live) || EditorModeFlag || (false == live_weather::available()))
 		return;
@@ -1261,7 +1279,7 @@ void world_weather::update_live(glm::dvec3 const &Camera)
 			m_livestatus = "the fetch failed: " + report->error;
 			WriteLog("Weather: live weather of " + std::to_string(report->place.x) + ", " + std::to_string(report->place.y) + " not fetched: " + report->error);
 			// tried again in a minute
-			m_livenext = std::min(m_livenext, m_time + 60.0);
+			m_liveschedule.failed(live_weather::wall_clock());
 		}
 		else
 		{
@@ -1287,13 +1305,17 @@ void world_weather::update_live(glm::dvec3 const &Camera)
 				m_livestatus = "the report wasn't understood: " + report->metar;
 		}
 	}
-	if ((m_time < m_livenext) || m_live.busy())
+	// no new fetch while the simulation stands in a pause; one that became due meanwhile goes out as it runs again
+	if (false == Running)
+		return;
+	auto const now{live_weather::wall_clock()};
+	if ((false == m_liveschedule.due(now)) || m_live.busy())
 		return;
 	auto const place{live_place(Camera)};
 	if (false == place.has_value())
 		return;
 	m_live.request(*place);
-	m_livenext = m_time + std::clamp(static_cast<double>(Global.WeatherLiveInterval), 60.0, 300.0);
+	m_liveschedule.fetched(now, static_cast<double>(Global.WeatherLiveInterval));
 }
 
 snow_weather world_weather::surface_weather() const

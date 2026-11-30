@@ -2353,8 +2353,11 @@ void TDynamicObject::positionMMediaSoundEmitters() {
             pantographsounds.sPantDown.offset( pantographoffset );
             if( pantographsounds.arc.empty() ) {
                 // no sound of the arc in the .mmd: the one the simulator makes (or sounds/pantograph_arc of the data)
+                // the samples are worked out once for all the pantographs of all the vehicles. the buffer is made here, while the
+                // vehicle loads, not at the first arc: the weather in the physics can be turned on while driving
                 unsigned int constexpr rate { 22050 };
-                audio::renderer.generated_buffer( "pantograph_arc", arc_crackle( rate ), rate );
+                static std::vector<std::int16_t> const crackle { arc_crackle( rate ) };
+                audio::renderer.generated_buffer( "pantograph_arc", crackle, rate );
                 pantographsounds.arc.deserialize( std::string { "pantograph_arc" }, sound_type::single );
                 pantographsounds.arc.owner( this );
             }

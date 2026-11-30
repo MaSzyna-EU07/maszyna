@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <future>
 #include <memory>
@@ -32,6 +33,30 @@ class live_weather
 		glm::dvec2 place{0.0}; // latitude, longitude the report is of
 		std::string error; // empty when the fetch went well
 	};
+
+	// when the next fetch is due, by a clock of the real time (Now, seconds; wall_clock()). not by the time of the simulation: with
+	// the time sped up 60 times a fetch every 60 to 300 seconds of it went out every 1 to 5 real seconds, thousands an hour against
+	// the daily limit of the service
+	class schedule
+	{
+	  public:
+		// the shortest and the longest time between two fetches, and the time to the next try after a failed one, seconds
+		static constexpr double shortest{60.0};
+		static constexpr double longest{300.0};
+		static constexpr double retry{60.0};
+		// the next fetch at once
+		void reset() { m_due = 0.0; }
+		bool due(double const Now) const { return Now >= m_due; }
+		// a fetch went out at Now; the next one after Interval (weather.live.interval), kept within the shortest and the longest
+		void fetched(double const Now, double const Interval) { m_due = Now + std::clamp(Interval, shortest, longest); }
+		// a fetch failed: tried again in a minute, or sooner where the next one is due sooner
+		void failed(double const Now) { m_due = std::min(m_due, Now + retry); }
+
+	  private:
+		double m_due{0.0};
+	};
+	// seconds of the real time since the first call, never going back (std::chrono::steady_clock)
+	static double wall_clock();
 
 	live_weather() = default;
 	~live_weather();

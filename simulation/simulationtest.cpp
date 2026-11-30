@@ -89,6 +89,10 @@ void apply_test_mode_settings()
 #endif
 	Global.iMultiplayer = 0;
 	Global.exec_on_exit.clear();
+	// nor the weather model: the eu07.ini of whoever runs the test mustn't decide its result (the live weather would put the date
+	// and the clock of the system in place of the scenario's, the weather in the physics would change the braking the test checks).
+	// global_settings::FinalizeConfig() does the same after every parse, a config block of the scenery included
+	Global.restrain_weather_model();
 	// and the same way every time, unless given another seed (-seed, or randomseed in the settings)
 	if (false == Global.random_seed_given) {
 		Global.random_seed = seed_of("test");

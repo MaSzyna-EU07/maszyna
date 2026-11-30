@@ -32,12 +32,18 @@ i mgła pogody.
 - `traction.frag` (gl46 i vk14), tylko z `physics.weather yes` (bez niego druty wyglądają jak dawniej): kolor drutu od rodzaju
   osadu (`model_ubs.param[2]`, mm każdego rodzaju): gołoledź szklista i szara, szadź twarda biała, szadź miękka bielsza, mokry śnieg
   szarobiały. Z bliska bryły drutów (i ich cienie) grubieją o grubość lodu (`param[1].w`, wzdłuż normalnych w `wire_sway.glsl`).
+  Linie oblodzonych drutów są rysowane drugi raz o piksel obok (`wire_pixel()`), tylko w przebiegu kolorów głównego widoku:
+  drugi piksel pojawia się płynnie, od 1,5 mm lodu (niewidoczny) do 2,5 mm (pełny). Piksel jest liczony z wysokości celu
+  renderowania (`gfx_buffer_size()`), nie okna. Wszystkie wartości lodu dla rysowania przęsła daje jedna funkcja,
+  `gfx::wire_ice_plan()` (`rendering/common/wireice.h`), i to ona ma przełącznik `physics.weather`.
 - Łuki migoczą według `gfx::arc_flicker()` (`rendering/common/arcflicker.h`): z pantografu i czasu symulacji, nie z `Random()`,
   którego generator sesje sieciowe trzymają zgodnie na wszystkich komputerach. Błysk i światło łuku migoczą tak samo, w tym samym
   tempie przy każdej liczbie klatek.
 - `traction.vert` (gl46 i vk14): druty i ich bryły z bliska odchylają się o to samo `TTraction::sway()`, z którym liczy fizyka
   (`model_ubs.param[1]`: oś w poprzek przęsła i wychylenie środka; `v_coord.x` wierzchołka: miejsce w przęśle). Linie przęsła są
-  dzielone na odcinki nie dłuższe niż 1/8 przęsła (`TTraction::sway_vertices()`). Wzór jest w jednym miejscu, `wire_sway.glsl`.
+  dzielone na odcinki nie dłuższe niż 1/8 przęsła (`TTraction::sway_vertices()`) tylko z `physics.weather` i
+  `physics.weather.wirewind`; bez nich wierzchołki przęseł są takie jak przed modelem pogody, a po zmianie tych ustawień w oknie
+  „Weather physics" przęsła są budowane od nowa (`TTraction::resway_all()`). Wzór jest w jednym miejscu, `wire_sway.glsl`.
   Cienie drutów kołyszą się razem z nimi (`physics.weather.wireshadows`): własne programy cieni, `wireshadow.vert` dla kaskad
   słońca i `wireshadowcube.vert` dla map lamp (`walk_shader::line_shadow`). Stary renderer (gl33) nie rysuje odchylenia.
 - vk14 nie rysuje (tak jak śniegu) mokrej nawierzchni, ma tylko pole w bloku i lód na drutach.
@@ -50,7 +56,7 @@ do ustawienia ręcznie, przyspieszenie czasu i podgląd prowadzonego pojazdu.
 
 | Klucz | Domyślnie | Znaczenie |
 |---|---|---|
-| `physics.weather` | no | całość; `no` = stare 0.85 deszcz / 0.75 śnieg, druty bez lodu i nieruchome. Pozostałe klucze działają dopiero z `yes`. W sesji sieciowej (`network.server` / `network.client`) zawsze `no`, razem z `physics.snow 0` i `weather.mode scenery` (`global_settings::FinalizeConfig()`, wpis w logu), a okno nie ma czego ustawiać: komputery liczyłyby każdy swoją pogodę i fizyka by się rozjechała |
+| `physics.weather` | no | całość; `no` = stare 0.85 deszcz / 0.75 śnieg, druty bez lodu i nieruchome. Pozostałe klucze działają dopiero z `yes`. W sesji sieciowej (`network.server` / `network.client`) i w przebiegu testowym (`--test`) zawsze `no`, razem z `physics.snow 0`, `weather.mode scenery` i `weather.scenerymodel 0` (`global_settings::restrain_weather_model()` wołane z `FinalizeConfig()`, wpis w logu), a okno nie ma czego ustawiać: komputery liczyłyby każdy swoją pogodę i fizyka by się rozjechała |
 | `physics.weather.adhesion` / `.brakes` / `.wind` / `.airdensity` / `.pantographs` | yes | poszczególne części |
 | `physics.weather.wirewind` | yes | wiatr odchyla druty (rysowanie i fizyka razem) i zrywa pantografy |
 | `physics.weather.wireshadows` | yes | cienie drutów odchylane razem z drutami; `no` = cienie jak dawniej, nieruchome |

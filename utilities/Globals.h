@@ -167,6 +167,30 @@ struct global_settings {
     // on a scenery laid on the map (live, environment/liveweather.h; the weather of the scenery elsewhere)
     enum class weather_mode : int { scenery = 0, manual, automatic, preset, live };
     weather_mode WeatherMode{ weather_mode::scenery };
+    // weather.scenerymodel: the weather section of a scenery (weather.mode scenery) taken the way the other modes take theirs: the
+    // grey, dimmer light under its clouds, the wind at the ground from the wind group of its METAR, and the snow told from the
+    // rain by the dew point of its METAR. off by default: such a scenery looks and runs as it did before; the new entries of the
+    // section (wind, dewpoint, humidity) are taken either way
+    bool WeatherSceneryModel{ false };
+    // the weather is taken by the full model: asked for with weather.scenerymodel, or in a mode the player chose over the scenery's
+    bool weather_model() const { return WeatherSceneryModel || ( WeatherMode != weather_mode::scenery ); }
+    // the weather model (physics.weather, physics.snow, weather.mode, weather.scenerymodel) off where the run has to go as it did
+    // before it. in a network session the model isn't kept the same on the machines yet: each would work out a weather of its own
+    // from its own eu07.ini, its camera and the live reports, and the physics of the vehicles would go apart. in a test run (--test)
+    // the eu07.ini of whoever runs it mustn't decide the result: the live weather would fetch a report and put the date and the
+    // clock of the system in place of the scenario's, a random preset would change the run, the weather in the physics the braking
+    // and the adhesion. what the model draws (gfx.snow, gfx.wetsurfaces, gfx.precipitation.flakes) changes nothing in the
+    // simulation and is left alone. called by FinalizeConfig(), so after every parse: a config block of a scenery can't turn the
+    // model back on. true when it changed anything
+    bool restrain_weather_model() {
+        if( ( false == network_session() ) && ( false == test.enabled ) ) { return false; }
+        if( ( false == physics_weather.enabled ) && ( false == physics_snow ) && ( WeatherMode == weather_mode::scenery ) && ( false == WeatherSceneryModel ) ) { return false; }
+        physics_weather.enabled = false;
+        physics_snow = false;
+        WeatherMode = weather_mode::scenery;
+        WeatherSceneryModel = false;
+        return true;
+    }
     std::vector<std::string> WeatherManual; // weather.manual: the body of a weather section, up to endweather
     std::string WeatherPreset{ "random" }; // weather.preset: a preset of environment/climate.h by its name, or random
     float WeatherLiveInterval{ 300.f }; // weather.live.interval: seconds between the fetches of the live weather, 60..300
@@ -506,6 +530,9 @@ struct global_settings {
     // (opengl 4.6) rain and snow as particles around the camera, lit like the smoke (opengl46_gpu_particles), at most this many of
     // them in the heaviest rain or snow; false: the textured cylinder, as before
     bool gfx_precipitation_gpu = true;
+    // gfx.precipitation.flakes: the falling snow of the gpu drawn as flakes (short, a crystal up close) rather than as the streaks
+    // the rain is drawn with. off by default: the snowfall of the existing sceneries looks as it did
+    bool gfx_precipitation_flakes = false;
     int gfx_precipitation_particles = 65536;
     // (opengl 4.6) the model block of every draw and the matrices of instances are written to persistently mapped buffers,
     // one for each of the last frames, instead of with glBufferSubData. read at the start

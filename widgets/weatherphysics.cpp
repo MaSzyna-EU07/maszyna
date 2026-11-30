@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
+#include "world/Traction.h"
 #include "vehicle/DynObj.h"
 #include "physics/vehicle.h"
 #include "vehicle/Train.h"
@@ -43,6 +44,8 @@ void ui::weatherphysics_panel::render_settings()
 		ImGui::TextWrapped("%s", STR_C("A network session: the weather in the physics is off, the same on every machine."));
 		return;
 	}
+	// the drawn spans of the catenary are cut for the sway only with the wind on the wires: made anew when that changes here
+	auto const swaycut{TTraction::sway_cut()};
 	for (auto const &parameter : weather_physics::bool_parameters)
 		ImGui::Checkbox(STR_C(parameter.label), &(settings.*parameter.member));
 	ImGui::Separator();
@@ -54,6 +57,8 @@ void ui::weatherphysics_panel::render_settings()
 	}
 	if (ImGui::Button(STR_C("Defaults")))
 		settings = weather_physics::settings{};
+	if (TTraction::sway_cut() != swaycut)
+		TTraction::resway_all();
 	ImGui::SameLine();
 	ImGui::TextDisabled("%s", STR_C("kept in eu07.ini, not by this window"));
 }

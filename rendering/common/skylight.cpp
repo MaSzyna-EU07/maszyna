@@ -159,7 +159,7 @@ sky_light::sh_coefficients sky_light::dome_directional(CSkyDome const &Skydome, 
 void sky_light::begin_update()
 {
 	m_overcast = std::clamp(Global.Overcast, 0.f, 1.f);
-	auto const described{simulation::Environment.weather().described()};
+	auto const described{simulation::Environment.weather().described_look()};
 	m_greyness = (described ? 0.95f : 0.5f) * m_overcast;
 	m_falling_share = described ? 1.f - 0.4f * std::clamp(Global.Overcast - 1.f, 0.f, 1.f) : 1.f;
 	m_overcast_fog = described ? m_overcast : 0.f;

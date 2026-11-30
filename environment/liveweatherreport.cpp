@@ -37,6 +37,19 @@ std::optional<double> number(nlohmann::json const &Block, char const *Name)
 	return item->get<double>();
 }
 
+// the strongest wind a report is taken with, m/s (the strongest gusts measured in Poland are about 70), and the air temperatures
+constexpr double WIND_MAX{75.0};
+constexpr double TEMPERATURE_MIN{-90.0};
+constexpr double TEMPERATURE_MAX{60.0};
+
+// a number of the answer kept within what it can be: the least for anything below it or not a number at all
+double within(double const Value, double const Least, double const Most)
+{
+	if (!(Value >= Least))
+		return Least;
+	return std::min(Value, Most);
+}
+
 // a temperature of a METAR: whole degrees, M for below zero
 std::string temperature(double const Value)
 {
@@ -123,18 +136,21 @@ live_weather::report live_weather::read(std::string const &Answer, glm::dvec2 co
 		return result;
 	}
 	auto const &block{*current};
-	auto const air{number(block, "temperature_2m")};
+	auto air{number(block, "temperature_2m")};
 	if (false == air.has_value())
 	{
 		result.error = "no temperature in the answer";
 		return result;
 	}
-	auto const dew{number(block, "dew_point_2m").value_or(*air - 3.0)};
+	air = within(*air, TEMPERATURE_MIN, TEMPERATURE_MAX);
+	auto const dew{within(number(block, "dew_point_2m").value_or(*air - 3.0), TEMPERATURE_MIN, TEMPERATURE_MAX)};
 	std::vector<std::string> groups;
 	// the wind at 10 m, m/s, to the nearest ten degrees it blows from; the gusts where they're well over it
-	auto const speed{number(block, "wind_speed_10m").value_or(0.0)};
-	auto const gust{number(block, "wind_gusts_10m").value_or(0.0)};
-	auto const direction{static_cast<int>(std::lround(number(block, "wind_direction_10m").value_or(0.0) / 10.0) * 10) % 360};
+	// kept within what a wind can be (WIND_MAX) and a direction is: a number out of the range of an int can't be rounded to one,
+	// and an absurd wind would go on into the drag of the vehicles
+	auto const speed{within(number(block, "wind_speed_10m").value_or(0.0), 0.0, WIND_MAX)};
+	auto const gust{within(number(block, "wind_gusts_10m").value_or(0.0), 0.0, WIND_MAX)};
+	auto const direction{static_cast<int>(std::lround(within(number(block, "wind_direction_10m").value_or(0.0), 0.0, 360.0) / 10.0) * 10) % 360};
 	{
 		std::ostringstream wind;
 		auto const metres{static_cast<int>(std::lround(speed))};
@@ -152,7 +168,7 @@ live_weather::report live_weather::read(std::string const &Answer, glm::dvec2 co
 		groups.emplace_back(text.str());
 	}
 	// what falls, and a mist where the air is wet and the view short without anything else
-	auto const code{static_cast<int>(number(block, "weather_code").value_or(0.0))};
+	auto const code{static_cast<int>(within(number(block, "weather_code").value_or(0.0), 0.0, 99.0))};
 	auto weather{present_weather(code)};
 	if (weather.empty() && (visibility < 5000.0) && (number(block, "relative_humidity_2m").value_or(0.0) > 85.0))
 		weather = "BR";
@@ -189,7 +205,7 @@ live_weather::report live_weather::read(std::string const &Answer, glm::dvec2 co
 		metar << (index > 0 ? " " : "") << groups[index];
 	result.metar = metar.str();
 	if (auto const depth{number(block, "snow_depth")})
-		result.snow_depth = static_cast<float>(std::max(*depth, 0.0));
+		result.snow_depth = static_cast<float>(within(*depth, 0.0, 10.0));
 	return result;
 }
 

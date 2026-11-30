@@ -23,6 +23,12 @@ live_weather::~live_weather()
 	reset();
 }
 
+double live_weather::wall_clock()
+{
+	static auto const start{std::chrono::steady_clock::now()};
+	return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
 bool live_weather::available()
 {
 	return editor_http::available();

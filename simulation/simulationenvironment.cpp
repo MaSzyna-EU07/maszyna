@@ -208,7 +208,7 @@ world_environment::update() {
     auto const skydomehsv = colors::RGBtoHSV( skydomecolour );
     // sun strength is reduced by overcast level
     keylightintensity *= 1.0f - std::min(1.f, Global.Overcast) * 0.65f;
-    if( m_weather.described() ) {
+    if( m_weather.described_look() ) {
         // under a described weather the light under the clouds is what they let through: grey, without the colour of a low sun,
         // and the precipitation falling through it takes more of it away (a blizzard is dark, a drizzle hardly)
         keylightcolor = overcast_light_colour( keylightcolor, Global.Overcast );
@@ -219,7 +219,7 @@ world_environment::update() {
     // it'd be more technically correct to have just the intensity of the sun here,
     // but whether it'd _look_ better is something to be tested
     auto const intensity = std::min( 1.15f * ( lightfloor + keylightintensity + skydomehsv.z ), 1.25f )
-                         * ( m_weather.described() ? overcast_sky_share( Global.Overcast ) : 1.f );
+                         * ( m_weather.described_look() ? overcast_sky_share( Global.Overcast ) : 1.f );
     // the impact of sun component is reduced proportionally to overcast level, as overcast increases role of ambient light
     auto const diffuselevel = std::lerp( keylightintensity, intensity * ( 1.0f - twilightfactor ), 1.0f - std::min( 1.f, Global.Overcast ) * 0.75f );
     // ...update light colours and intensity.

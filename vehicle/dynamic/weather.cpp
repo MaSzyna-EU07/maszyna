@@ -51,8 +51,10 @@ void TDynamicObject::rails_on_track( TTrackParam &Track ) {
     Track.friction_dry = MyTrack->Friction() * Global.fFriction;
     auto const &settings { Global.physics_weather };
     if( ( false == settings.enabled ) || ( false == settings.adhesion ) || ( ( MyTrack->iCategoryFlag & 1 ) == 0 ) ) {
-        // as before: the weather name takes a share off, the roads always so
-        Track.friction = Track.friction_dry * Global.FrictionWeatherFactor;
+        // as before: the weather name takes a share off, the roads always so. worked out in float, as it always was
+        // (weather_physics::plain_friction()): the product finished in double differs in its last bits, and a run in the rain
+        // or the snow would part from the one before the weather came into the physics
+        Track.friction = weather_physics::plain_friction( MyTrack->Friction(), Global.fFriction, Global.FrictionWeatherFactor );
         return;
     }
     auto const &rails { simulation::Environment.weather().rails().state() };
