@@ -438,9 +438,17 @@ private:
         double offset; // axle offset from centre of the vehicle
         sound_source clatter; // clatter emitter
         bool atjoints { false }; // distance comes from TTrack::rail_phase
+        TTrack const *under { nullptr }; // the track right under the axle, which may be past an end of that of the follower
+        double along { 0.0 }; // the place of the axle along that track
+        double raillength { 0.0 }; // the length of the rails under the axle, 0: none to count, as on a switch or a jointless track
     };
     // whether the axle has just passed a rail joint. On a track with dipping joints it goes by them, elsewhere the axle counts a rail off itself
     bool axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const;
+    // sound.switchclatter: the axle counts the rails of the plain track under itself, and clatters on the joints where a switch or a double slip
+    // meets other tracks and on the gaps of their frogs and crossings
+    static bool axle_passed_rails( axle_sounds &Axle, TTrackFollower const &Follower, double const Offset, double const Move, int const Direction );
+    // whether the axle, Offset ahead of the Follower, has just run over a joint at an end of a switch or a double slip, or over a gap in it
+    static bool passed_switch_feature( axle_sounds &Axle, TTrackFollower const &Follower, double const Offset );
 
     struct powertrain_sounds {
         sound_source inverter { sound_placement::engine };

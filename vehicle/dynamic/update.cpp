@@ -417,15 +417,20 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
     if( MyTrack->fSoundDistance != -1 ) {
 
         if( MyTrack->fSoundDistance != dRailLength ) {
-            if( dRailLength > 0.0 ) {
+            // from the rails of the first track the vehicle keeps the joints its place on the track gave it
+            auto const reset { dRailLength > 0.0 && MyTrack->fSoundDistance > 0.f && false == Global.SwitchClatter };
+            dRailLength = MyTrack->fSoundDistance;
+            if( reset ) {
+                // the joints of the new rails start where the centre of the vehicle came onto them, so each axle is as far past one as its offset.
+                // Kept within a rail, or the axles behind the centre would all clatter at once on the next step
                 for( auto &axle : m_axlesounds ) {
-                    axle.distance = axle.offset;
+                    axle.distance = clamp_circular( axle.offset, dRailLength );
                     axle.atjoints = false;
                 }
             }
-            dRailLength = MyTrack->fSoundDistance;
         }
-        if( dRailLength > 0.0 ) {
+        // with sound.switchclatter each axle goes by the rails under itself, which needn't be those under the centre of the vehicle
+        if( dRailLength > 0.0 || Global.SwitchClatter ) {
             if( physics->Vel > 0 ) {
                 // TODO: track quality and/or environment factors as separate subroutine
                 auto volume =
@@ -447,7 +452,7 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
                         break;
                     }
                 }
-                if( dRailLength > 0.0 ) {
+                if( dRailLength > 0.0 || Global.SwitchClatter ) {
                     auto axleindex { 0 };
                     auto const directioninconsist { (
                         ctOwner == nullptr ?

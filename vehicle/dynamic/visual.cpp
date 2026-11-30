@@ -734,20 +734,133 @@ TDynamicObject::update_shake( double const Timedelta ) {
     }
 }
 
+namespace {
+
+struct axle_place {
+    TTrack const *track { nullptr };
+    double along { 0.0 };
+};
+
+bool rails_path( TTrack const *Track ) {
+
+    return Track != nullptr && ( Track->eType == tt_Normal || Track->eType == tt_Switch );
+}
+
+// the track under the point Along of the Track and the place along it, which may lie past one of the ends of the Track: one track on at most
+axle_place place_under( TTrack const &Track, double const Along ) {
+
+    auto const length { Track.Length() };
+    if( Along >= 0.0 && Along <= length ) {
+        return { &Track, Along };
+    }
+    auto const atstart { Along < 0.0 };
+    auto const *other { atstart ? Track.trPrev : Track.trNext };
+    if( false == rails_path( other ) ) {
+        return {};
+    }
+    auto const past { atstart ? -Along : Along - length };
+    // which end of the other track is joined there: 0 its Point1, 1 its Point2
+    auto const joinedatend { ( ( atstart ? Track.iPrevDirection : Track.iNextDirection ) & 1 ) != 0 };
+    return { other, joinedatend ? other->Length() - past : past };
+}
+
+// whether going from From to To along a track passes the point At, either way
+bool passes( double const From, double const To, double const At ) {
+
+    return ( From < At ) != ( To < At );
+}
+
+// the length of the rails counted on the Track: 0 on a switch or a double slip, which have their joints where they are; Previous where the
+// track doesn't say
+double rail_length_under( TTrack const *Track, double const Previous ) {
+
+    if( Track == nullptr || Track->fSoundDistance == -1.f ) {
+        return Previous;
+    }
+    if( Track->clatter_group() != nullptr ) {
+        return 0.0;
+    }
+    return std::max( 0.0, static_cast<double>( Track->fSoundDistance ) );
+}
+
+} // namespace
+
+bool
+TDynamicObject::passed_switch_feature( axle_sounds &Axle, TTrackFollower const &Follower, double const Offset ) {
+
+    auto const *track { Follower.GetTrack() };
+    auto const place { rails_path( track ) ? place_under( *track, Follower.GetTranslation() + Follower.GetDirection() * Offset ) : axle_place {} };
+    auto const *last { Axle.under };
+    auto const from { Axle.along };
+    Axle.under = place.track;
+    Axle.along = place.along;
+    if( place.track == nullptr || last == nullptr ) {
+        return false;
+    }
+    if( place.track != last ) {
+        // the rail joints are where a switch or a double slip meets another track, none within a double slip nor between plain tracks
+        auto const *ours { last->clatter_group() };
+        auto const *theirs { place.track->clatter_group() };
+        return ( ours != nullptr || theirs != nullptr ) && ours != theirs;
+    }
+    // the gaps along the path the axle runs, compared on the track under it whichever track the follower is on
+    auto const path { ( place.track->eType == tt_Switch ? place.track->SwitchExtension->CurrentIndex : 0 ) };
+    return std::ranges::any_of(
+        place.track->clatter_gaps( path ),
+        [ from, &place ]( double const At ) { return passes( from, place.along, At ); } );
+}
+
+bool
+TDynamicObject::axle_passed_rails( axle_sounds &Axle, TTrackFollower const &Follower, double const Offset, double const Move, int const Direction ) {
+
+    auto const *lastunder { Axle.under };
+    auto const atswitch { passed_switch_feature( Axle, Follower, Offset ) };
+    if( Axle.under == nullptr ) {
+        return false;
+    }
+    if( auto const raillength { rail_length_under( Axle.under, Axle.raillength ) }; raillength != Axle.raillength ) {
+        Axle.raillength = raillength;
+        if( raillength > 0.0 ) {
+            // off a switch or a double slip the joints of the rails start at its end. Between plain tracks they run on as they were: where one
+            // track ends and the next one begins says nothing of where the joints are
+            Axle.distance = clamp_circular( Axle.distance, raillength );
+            if( lastunder != nullptr && lastunder->clatter_group() != nullptr ) {
+                Axle.distance = ( Move * Direction >= 0.0 ? 0.0 : raillength );
+            }
+        }
+        return atswitch;
+    }
+    if( Axle.raillength <= 0.0 ) {
+        return atswitch;
+    }
+    Axle.distance += Move * Direction;
+    if( Axle.distance >= 0.0 && Axle.distance <= Axle.raillength ) {
+        return atswitch;
+    }
+    Axle.distance = clamp_circular( Axle.distance, Axle.raillength );
+    return true;
+}
+
 bool
 TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const {
 
     // from the follower on its side of the vehicle, as the two can be on different tracks. They stand fAxleDist apart, at the bogie pivots, and
     // the offset of the axle is the place of its wheel set, so the two of a bogie come out half of ADist to either side of the pivot
     auto const &follower { Axle.offset >= 0.0 ? Axle0 : Axle1 };
-    if( auto const railphase { follower.RailPhase( Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) ) }; railphase >= 0.0 ) {
+    auto const offset { Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) };
+    if( auto const railphase { follower.RailPhase( offset ) }; railphase >= 0.0 ) {
         // the rails under the axle, which aren't always those under the track the vehicle is on
         auto const passed { Axle.atjoints && std::abs( railphase - Axle.distance ) > 0.5 * follower.GetTrack()->fSoundDistance };
         Axle.distance = railphase;
         Axle.atjoints = true;
-        return passed;
+        // the switches past the ends of such a track have joints of their own
+        auto const atswitch { Global.SwitchClatter && passed_switch_feature( Axle, follower, offset ) };
+        return passed || atswitch;
     }
     Axle.atjoints = false;
+    if( Global.SwitchClatter ) {
+        return axle_passed_rails( Axle, follower, offset, Move, Direction );
+    }
     Axle.distance += Move * Direction;
     if( Axle.distance >= 0 && Axle.distance <= dRailLength ) {
         return false;
