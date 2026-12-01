@@ -44,6 +44,10 @@ public:
 	// distance between the couplers of the vehicle and the one behind it [m], negative when the buffers press
 	double gap(std::size_t Index) const;
 
+	// whether the trains of the hose exchange are kept from one step to the next, as the game keeps them (the default), or
+	// worked out again in every step
+	void keep_hose_trains(bool Keep) { m_keephosetrains = Keep; }
+
 private:
 	void update_neighbours();
 	void update_brake_pipes(double Dt) const;
@@ -56,6 +60,7 @@ private:
 	std::vector<std::vector<std::byte>> m_objects;
 	// the trains of the hoses kept from one step to the next, as vehicle_table::update_brake_pipes() keeps them
 	mutable physics::hose_trains_cache m_hosetrains;
+	bool m_keephosetrains{true};
 };
 
 } // namespace test
