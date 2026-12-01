@@ -845,12 +845,21 @@ def check_log_contains(log, pattern):
     return True, f"log: {found}"
 
 
-def check_log_lacks(log, pattern):
-    """No line of the run's log.txt matches the regex."""
-    found = [line.strip() for line in log.splitlines() if re.search(pattern, line)]
+def check_log_lacks(log, pattern, before=None):
+    """No line of the run's log.txt matches the regex; given `before`, none of the lines before the first one that
+    matches `before` (which has to be there), e.g. nothing derailed before the vehicle that derails first."""
+    lines = log.splitlines()
+    where = ""
+    if before is not None:
+        end = next((i for i, line in enumerate(lines) if re.search(before, line)), None)
+        if end is None:
+            return False, f"no log line matches /{before}/"
+        lines = lines[:end]
+        where = f" before the line matching /{before}/"
+    found = [line.strip() for line in lines if re.search(pattern, line)]
     if found:
-        return False, f"{len(found)} log line(s) match /{pattern}/, first: {found[0]}"
-    return True, f"no log line matches /{pattern}/"
+        return False, f"{len(found)} log line(s) match /{pattern}/{where}, first: {found[0]}"
+    return True, f"no log line matches /{pattern}/{where}"
 
 
 # checks on the text of the run's log.txt rather than on the physicslog rows
@@ -1192,16 +1201,17 @@ def _coupled_pairs(box, chosen, upto):
             if flags & COUPLING_COUPLER and vehicle in chosen and other in chosen}
 
 
-def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0):
+def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0, exclude=None):
     """Every vehicle whose name starts with `vehicles` stays on the line of a track in every state the black box has of
     it, and the vehicles coupled to each other stay on one way: the way along the tracks from one to the other is no
     more than `max_detour` [m] longer than the straight line between them. A vehicle thrown sideways has its middle off
     any track; one with its bogies on two tracks that part too, once they are apart; and a train whose vehicles went
     two ways at a switch runs on with two coupled vehicles on two tracks, side by side, with the way between them back
-    through the switch."""
+    through the switch. Vehicles whose name starts with `exclude` are left out (a coach running forked, say)."""
     if not box.tracks:
         return False, "the black box has no map of the tracks"
-    chosen = {number: name for number, name in box.vehicles.items() if name.lower().startswith(vehicles.lower())}
+    chosen = {number: name for number, name in box.vehicles.items() if name.lower().startswith(vehicles.lower())
+              and not (exclude and name.lower().startswith(exclude.lower()))}
     if not chosen:
         return False, f"the black box has no vehicle named {vehicles}..."
     network = _TrackMap(box.tracks)

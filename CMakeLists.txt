@@ -821,6 +821,7 @@ set(CORE_SOURCES
 "vehicle/derailmotion.cpp"
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
+"world/switchfork.cpp"
 "physics/oerlikonest.cpp"
 "utilities/logfiles.cpp"
 "utilities/parser.cpp"
