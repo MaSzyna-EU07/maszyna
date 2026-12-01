@@ -2,7 +2,7 @@
 // editor (editor/editorCrossing.cpp), each of its pieces built as road_node::create_shapes builds it (road_crossing::build): cut along the
 // rails with the grooves closed, set onto the surface of the crossing where it follows it, the panels CBP laid along the tracks
 // (world/CrossingPanels.cpp) with the road left out under their tops, the outer panels between two tracks bent onto the line of the
-// road, the corners welded: rays straight down every 2 cm, beside the edges of the road, at slants, down the flangeways. On a single
+// road, the corners welded: rays straight down every 4 cm, beside the edges of the road, at slants, down the flangeways. On a single
 // track, a double track with its heads in one plane, a crossing at 60 degrees, a crossing on a curve, a double track 5.5 m apart crossed
 // at a skew with its tracks canted as the regulation lets them be; the profile between two tracks without a hump, the lanes on the
 // surface of the crossing; the break of the grade line over 5% refused, with its two fixes
@@ -276,9 +276,12 @@ crossing_built build(std::vector<level_crossing::rail_track> const &Rails, glm::
 	return result;
 }
 
+// rays every 4 cm: every 2 cm took the build 2.5 min here and the coverage job (GCC, -O0) 37 min, with more than 2^32 hits on
+// the lines of road_crossing::surface_at(), which gcovr refuses. A crack or a gap of the welding is looked for every 2 cm by the cases
+// made for it below
 void watertight(crossing_built const &Crossing) {
 	std::size_t cracks{0};
-	auto const defects{road_crossing::check(Crossing.built, Crossing.low, Crossing.high, 0.02, 20, &cracks)};
+	auto const defects{road_crossing::check(Crossing.built, Crossing.low, Crossing.high, 0.04, 20, &cracks)};
 	MESSAGE("rays through cracks under 0.02 mm: " << cracks);
 	for (auto const &entry : defects) {
 		INFO(entry.kind << " at " << entry.point.x << " " << entry.point.y << " " << entry.point.z);
