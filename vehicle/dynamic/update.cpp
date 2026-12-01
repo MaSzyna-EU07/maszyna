@@ -159,8 +159,11 @@ bool TDynamicObject::Update(double dt, double dt1)
 
     updateWheelAngles( dt1 );
     updateCurrentCollectors( dt1 );
-    updateWipers( dt1 );
-    updateMirrors( dt1 );
+    // the wipers and the mirrors only move in the cab and make their sounds: the test mode shows and plays neither
+    if( false == Global.test.enabled ) {
+        updateWipers( dt1 );
+        updateMirrors( dt1 );
+    }
 
     // compartment lights
     // if the vehicle has a controller, we base the light state on state of the controller otherwise we check the vehicle itself

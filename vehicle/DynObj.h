@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicletypes.h"
 #include "physics/derailment.h"
 #include "physics/consistbraking.h"
+#include "physics/components/hosetrains.h"
 #include "vehicle/derailmotion.h"
 #include "world/TrkFoll.h"
 #include "vehicle/Button.h"
@@ -1160,6 +1161,8 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
+    // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay
+    physics::hose_trains_cache m_hosetrains;
     std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()
 };
 

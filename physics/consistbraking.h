@@ -63,6 +63,7 @@ class ConsistBrakeBlending
 	double logTime{0.0};
 	double logInactiveTime{0.0};
 	int logCount{0};
+	bool logUnavailable{false}; // the log couldn't be opened (no MEDLOGS folder): it isn't tried again
 };
 
 } // namespace physics
