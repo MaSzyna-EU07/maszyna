@@ -27,6 +27,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the heights of the tracks laid
 	"${CMAKE_SOURCE_DIR}/editor/editorGroundFollow.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorProfile.cpp"
+	# and the places the brush of the editor puts its models at
+	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# and the fouling points of the switches, widened in the curves as the gauge is
