@@ -1458,7 +1458,7 @@ void editor_mode::draw_route_overlay() const
 void editor_mode::render_route_trace()
 {
 	auto &trace{m_route.trace};
-	// the curve is traced on the photo with the laying (Tab), the plan has no button of its own for it
+	// the line is traced on the photo with the laying (From the photo), the plan has no button of its own for it
 	if (false == trace.active)
 		return;
 	ImGui::SeparatorText(STR_C("Tracing the curve"));
@@ -1622,7 +1622,11 @@ void editor_mode::render_route_gizmo()
 				continue;
 			auto const secant{1.0 / std::cos(curve.deflection * 0.5) - 1.0};
 			if (secant > 1e-6)
+			{
 				vertex.radius = std::max(10.0, std::round(distance / secant));
+				// the speed a trace laid the curve slower for was of the radius it fitted
+				vertex.speed = 0.0;
+			}
 		}
 		route_update();
 		model_plan_preview();
@@ -2192,7 +2196,14 @@ bool editor_mode::render_route_vertex(int const Index)
 		item_tooltip("The curve begins right at the end of the fragment, at the curvature of the track adjoining there, where it turns the same way; its radius is the one "
 		             "which begins it there, the transition at that end goes between the two curves");
 	}
-	changed |= field("##radius", vertex.radius, 5.0f, vertex.compound ? STR_C("R1 %.0f m") : STR_C("R %.0f m"), overlay_color::grip, "Radius of the arc: drag sideways, or a double click to type it", part::arc);
+	// a curve a trace laid slower than the line: told, and laid at the speed of the line once its radius is changed, made wider say
+	if (vertex.speed > 0.0)
+		ImGui::TextDisabled("%s", format(STR_C("Laid for %.0f km/h, slower than the line: a change of its radius lays it at the speed of the line"), vertex.speed).c_str());
+	if (field("##radius", vertex.radius, 5.0f, vertex.compound ? STR_C("R1 %.0f m") : STR_C("R %.0f m"), overlay_color::grip, "Radius of the arc: drag sideways, or a double click to type it", part::arc))
+	{
+		changed = true;
+		vertex.speed = 0.0;
+	}
 	ImGui::SameLine();
 	changed |= field("##cant", vertex.cant, 1.0f, STR_C("cant %.0f mm"), IM_COL32(240, 170, 60, 255),
 	                 vertex.compound ? "Height of the outer rail above the inner one on the sharpest arc; the arcs with no cant of their own get it in proportion to their curvature"
