@@ -38,7 +38,7 @@ import struct
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1329,6 +1329,47 @@ def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool
     return "XFAIL"
 
 
+def expected_length(name: str) -> tuple[bool, float, float]:
+    """How long a case is likely to run, to start the long ones first with -j: a case marked slow is longer
+    than any other, then the longer simulator timeout, then the longer simulated duration."""
+    case = load_case(name)
+    return (bool(case.get("slow")), float(case.get("timeout", 600)), float(case.get("duration", 0)))
+
+
+# a slow case loads a whole scenery, up to 2.4 GB a simulator: with the default -j at most this many of them
+# run at once, so that the slow ones of a --slow run don't all start together and push a 16 GB machine into swap
+SLOW_AT_ONCE = 2
+
+
+def next_case(pending: list[str], slow: dict[str, bool], slow_running: int, slow_limit: int | None) -> str | None:
+    """The first pending case that may start now: one marked slow only while fewer than slow_limit of those run."""
+    for n in pending:
+        if not slow[n] or slow_limit is None or slow_running < slow_limit:
+            return n
+    return None
+
+
+def run_together(names: list[str], jobs: int, slow_limit: int | None, job):
+    """Runs the cases on `jobs` simulators at once, starting them in the given order, at most slow_limit of those
+    marked slow at a time (None: no limit). Yields what job() returns as each case is done."""
+    slow = {n: bool(load_case(n).get("slow")) for n in names}
+    pending = list(names)
+    running = {}
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        while pending or running:
+            while len(running) < jobs:
+                n = next_case(pending, slow, sum(slow[m] for m in running.values()), slow_limit)
+                if n is None:
+                    break
+                pending.remove(n)
+                print(f"started {n}", flush=True)
+                running[pool.submit(job, n)] = n
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            for fut in done:
+                del running[fut]
+                yield fut.result()
+
+
 def exclusive_case(case: dict) -> bool:
     """A case on a mission of the base scenery with the physicslog on: it removes every physicslog written
     while it ran, those of other cases running at the time too, so it has to run alone."""
@@ -1486,13 +1527,26 @@ def main() -> int:
                          "closed after the case's duration; the exit code isn't checked")
     ap.add_argument("--timespeed", type=float, default=1.0,
                     help="with --watch: simulation time multiplier, the simulator offers 1, 5, 20 and 60 (default 1)")
-    ap.add_argument("-j", "--jobs", type=int, default=1,
-                    help="cases run at once, each in a simulator of its own (default 1)")
+    ap.add_argument("-j", "--jobs", type=int, default=None,
+                    help="cases run at once, each in a simulator of its own (default: half the logical CPUs, "
+                         f"about the physical cores, with at most {SLOW_AT_ONCE} cases marked slow at once; "
+                         "1 with --watch)")
     ap.add_argument("--seed", help="seed of the simulator's random numbers for this run (randomseed), a number or a "
                                    "word; the default is the fixed one of the test mode. For bugs that show up only sometimes")
     ap.add_argument("--slow", action="store_true",
                     help="with no cases named: run the ones marked slow too (they are skipped otherwise)")
     args = ap.parse_args()
+    # a case description may hold characters the console's code page lacks (², ‰), which would stop the run
+    # with UnicodeEncodeError when the output goes to a file or a pipe
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    # with -j given the user chose how many simulators fit in memory, so the slow cases aren't limited then
+    slow_limit = SLOW_AT_ONCE if args.jobs is None else None
+    if args.jobs is None:
+        # one simulator per physical core was the fastest on 6 cores / 12 threads: 86 cases took 73 s with
+        # -j 6 against 89 s with -j 4 and 88 s with -j 8. --watch opens a window per case, so one at a time
+        args.jobs = 1 if args.watch else max(1, (os.cpu_count() or 2) // 2)
 
     if not args.game_dir:
         sys.exit("pass --game-dir or set EU07_GAME_DIR")
@@ -1522,7 +1576,9 @@ def main() -> int:
         # a case on a mission of the base scenery removes the physicslogs written while it ran, so it runs
         # alone, after the others
         alone = [n for n in names if exclusive_case(load_case(n))]
-        together = [n for n in names if n not in alone]
+        # the longest first: a mission marked slow takes up to 25 minutes, and started last among the short
+        # cases it would run on alone long after they are done. sorted() keeps the name order among equals
+        together = sorted((n for n in names if n not in alone), key=expected_length, reverse=True)
         if alone:
             print(f"run alone after the others, they clear the physicslogs of the game dir: {', '.join(alone)}")
         # each case prints its block when it is done, so parallel output does not interleave
@@ -1533,13 +1589,11 @@ def main() -> int:
                     lines.append(line)
             status = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed)
             return n, status, lines
-        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            for n in together:
-                print(f"started {n}", flush=True)
-            for fut in as_completed([pool.submit(job, n) for n in together]):
-                n, status, lines = fut.result()
-                print("\n".join(lines), flush=True)
-                results[n] = status
+        if slow_limit is not None and sum(bool(load_case(n).get("slow")) for n in together) > slow_limit:
+            print(f"at most {slow_limit} slow cases at once, each takes up to 2.4 GB (pass -j to lift the limit)")
+        for n, status, lines in run_together(together, args.jobs, slow_limit, job):
+            print("\n".join(lines), flush=True)
+            results[n] = status
         for n in alone:
             results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch,
                                   lambda line, progress=False: print(line, flush=True), args.seed)
