@@ -25,6 +25,10 @@ namespace eu07m {
 // leave the result invalid, are added to Faults, each naming its submodel
 model convert(TModel3d &Source, std::vector<std::string> &Faults);
 
+// the EU07M file of the loaded model written beside the file it was loaded from (its .e3d, or else its .t3d), as the convert
+// command writes it. returns the path of the file written, or empty with Error saying why
+std::string import_model(TModel3d &Source, std::string &Error);
+
 // the -eu07m commands: convert, dump, validate. returns the exit code of the program
 int run_command_line(int Argc, char *Argv[]);
 
