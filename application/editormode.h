@@ -947,6 +947,17 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_area_grow_limited{false};
 	// the tiles of the photo which failed: marked red in the view, counted in the status bar with the button trying them again
 	void draw_orthophoto_failures() const;
+	// the heights of the ground under the corners of the tiles which failed, outlined on it in the 3D view. A few tiles are asked for
+	// each frame, and a tile whose corners were found only again once in a while, so that the outlines don't keep the tiles of the
+	// ground in use every frame and their cache growing past its limit
+	struct orthophoto_failure_ground
+	{
+		std::array<double, 4> heights{};
+		std::array<bool, 4> found{};
+		double asked{-1.0e9};
+	};
+	void ground_orthophoto_failures(std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Failed) const;
+	mutable std::map<std::pair<double, double>, orthophoto_failure_ground> m_orthophoto_failure_ground;
 	void render_orthophoto_status();
 	// the terrain loaded in the background as the first track of a new scenery is laid, told in a line of the panel of the laying with
 	// the button to go without it
