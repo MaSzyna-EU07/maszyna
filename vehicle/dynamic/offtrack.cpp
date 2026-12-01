@@ -210,6 +210,30 @@ double TDynamicObject::off_track_gap( VehicleEnd const End ) const {
     return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, physics->Neighbours[ End ].FacingEnd() ) ).gap;
 }
 
+derailment::notice const *TDynamicObject::new_derailment() {
+
+    if( false == physics->DamageFlag.HasAll( VehicleDamage::derailed ) ) {
+        m_derailment.reset();
+        return nullptr;
+    }
+    if( m_derailment ) {
+        return nullptr;
+    }
+    // what derailed it, at the speed it had then; the flag of the damage set by something else (SetDamage) is other
+    auto const known { physics->DerailedBy() != derailment::reason::none };
+    auto const *track { RaTrackGet() };
+    // run off the end of a track it's on the piece made past the end (TTrack::NullCreate(), auto_null): the track it ran off
+    if( ( track != nullptr ) && ( ( track->iCategoryFlag & 0x80 ) != 0 ) && ( track->CurrentPrev() != nullptr ) ) {
+        track = track->CurrentPrev();
+    }
+    m_derailment = derailment::notice {
+        asName,
+        known ? physics->DerailedBy() : derailment::reason::other,
+        track != nullptr ? track->name() : std::string(),
+        known ? physics->DerailVelocity() : std::abs( physics->V() ) * 3.6 };
+    return &*m_derailment;
+}
+
 double TDynamicObject::off_track_offset() const {
 
     if( false == physics->OffTrack.active() ) {

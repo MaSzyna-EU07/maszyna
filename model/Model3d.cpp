@@ -1843,6 +1843,17 @@ void assign_lod_ranges(TSubModel *Root, std::string const &Filename)
 		phase.submodel->fSquareMaxDist = farlimit * farlimit;
 	}
 }
+
+// whether the submodel, the submodels under it or the ones after it hold a light point seen from afar
+bool has_light_points(TSubModel const *Submodel)
+{
+	for (auto const *submodel = Submodel; submodel != nullptr; submodel = submodel->Next)
+	{
+		if (((submodel->eType == TP_FREESPOTLIGHT) && (false == submodel->bLightOnly)) || has_light_points(submodel->Child))
+			return true;
+	}
+	return false;
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
@@ -1889,6 +1900,8 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 			Init();
 		assign_lod_ranges(Root, name);
 	}
+
+	m_lightpoints = has_light_points(Root);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem
 	if (false == result)
@@ -1943,7 +1956,12 @@ void TSubModel::serialize(std::ostream &s, std::vector<TSubModel *> &models, std
 	if (m_material > 0 && Global.iConvertModels & 16)
 		flags &= ~0x30; // don't save phase information, will be guessed on binary load from material
 	sn_utils::ls_uint32(s, flags);
-	sn_utils::ls_int32(s, (int32_t)get_container_pos(transforms, *fMatrix));
+	// a submodel whose definition broke off before its transform (see Load()) has no matrix. -1 is what the binary
+	// loader reads back as no matrix
+	if (fMatrix != nullptr)
+		sn_utils::ls_int32(s, (int32_t)get_container_pos(transforms, *fMatrix));
+	else
+		sn_utils::ls_int32(s, -1);
 
 	sn_utils::ls_int32(s, m_geometry.vertex_count);
 	sn_utils::ls_int32(s, m_geometry.vertex_offset);

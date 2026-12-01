@@ -335,6 +335,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     update_brake_pipes( Deltatime );
     Timer::subsystem.vehicles_update.stop();
 
+    report_derailments();
+
     // jeśli jest coś do usunięcia z listy, to trzeba na końcu
     erase_disabled();
 
@@ -410,6 +412,17 @@ std::string_view overlap_kind( TDynamicObject const &First, TDynamicObject const
 }
 
 } // namespace
+
+void
+vehicle_table::report_derailments() {
+
+    for( auto *vehicle : m_items ) {
+        if( false == vehicle->bEnabled ) { continue; }
+        if( auto const *notice { vehicle->new_derailment() } ) {
+            simulation::State.report_derailment( *vehicle, *notice );
+        }
+    }
+}
 
 void
 vehicle_table::update_off_track_contacts( double const Deltatime ) {

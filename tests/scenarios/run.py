@@ -12,7 +12,8 @@ mode should end with, and checks on the vehicle's physics log. The runner:
      that turns on physicslog,
   3. waits until the simulator quits by itself and reads the test result from its exit
      code: pass, fail, signal passed at danger, timeout (after `duration` seconds of
-     simulation, if the case gives one), standstill or error,
+     simulation, if the case gives one), standstill, error or derailment (with
+     test.fail_on_derailment),
   4. compares the result with the one the case expects, evaluates the checks on the
      physicslog and prints PASS/FAIL per check.
 
@@ -65,6 +66,7 @@ EXIT_RESULTS = {
     12: "timeout",
     13: "standstill",
     14: "error",
+    15: "derailment",
 }
 # the timeout of the simulator's real time watchdog (test.wall_timeout) has the timeout code too; told
 # apart by its verdict, so a run that hung doesn't pass a case that expects the simulation time to run out
@@ -311,7 +313,7 @@ BLACKBOX_TRACK = 0x10  # the map: a rail track, or one way of a switch, as point
 BLACKBOX_VEHICLE = 0x12  # a vehicle: its number and its name
 BLACKBOX_VEHICLES = 0x21  # once a second: the vehicles which moved, changed speed or got another driver
 BLACKBOX_COUPLING = 0x37  # a coupler of a vehicle coupled, uncoupled, or its hoses and cables changed
-BLACKBOX_DERAILMENT = 0x38  # a vehicle left the track, or came to rest off it (physics.derailment new)
+BLACKBOX_DERAILMENT = 0x38  # a vehicle derailed (phase 2), left the track or came to rest off it (physics.derailment new)
 DERAILMENT_CAUSES = {1: "flange climbed", 2: "overturned", 3: "end of track", 4: "pulled off", 5: "collision"}
 COUPLING_COUPLER = 0x01  # of the bits telling what is coupled: the coupler itself
 BLACKBOX_DRIVERS = {"none": 0, "user": 1, "ai": 2}  # the driver byte of a vehicle state
@@ -1282,6 +1284,26 @@ def count_lines(path: Path) -> int:
         return 0
 
 
+# the simulator's verdict line: "test: <result> (exit code N) after T s of simulation time: <reason>", the reason
+# of a derailment "<vehicle> derailed (<cause>) on track <track> at <v> km/h"; a run that ended otherwise after a
+# train under test derailed has " [derailed: <the same>]" at its end (simulation/simulationtestrules.h)
+VERDICT_REASON = re.compile(r"^test: .*? \(exit code \d+\) after [\d.]+ s of simulation time: (.*)$")
+VERDICT_DERAILED = re.compile(r" \[derailed: (.*)\]$")
+
+
+def derailment_note(verdict: str, exit_code: int | None) -> str:
+    """What the summary says of a derailment of a train under test, from the verdict line; empty for none."""
+    if EXIT_RESULTS.get(exit_code) == "derailment":
+        reason = VERDICT_REASON.match(verdict)
+        return "derailment: " + (reason.group(1) if reason else verdict)
+    derailed = VERDICT_DERAILED.search(verdict)
+    return "derailed: " + derailed.group(1) if derailed else ""
+
+
+# notes for the summary of the cases run, by name: a derailment of the train under test
+NOTES: dict[str, str] = {}
+
+
 def describe_exit(code: int | None) -> str:
     if code is None:
         return "none, still running"
@@ -1395,6 +1417,9 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
     else:
         if result.verdict:
             say(f"  {result.verdict}")
+        note = derailment_note(result.verdict, result.exit_code)
+        if note:
+            NOTES[name] = note
         got = EXIT_RESULTS.get(result.exit_code) if result.exit_code is not None else None
         if got == "timeout" and "of real time" in result.verdict:
             got = WALL_TIMEOUT
@@ -1521,7 +1546,7 @@ def main() -> int:
 
     print(f"\n=== summary ({time.monotonic() - started:.0f}s)")
     for n in names:
-        print(f"  {results[n]:5}  {n}")
+        print(f"  {results[n]:5}  {n}" + (f"  ({NOTES[n]})" if n in NOTES else ""))
     # a known failure keeps the suite green; one that stopped failing doesn't, so that its mark gets removed
     return 0 if all(status in ("PASS", "XFAIL") for status in results.values()) else 1
 

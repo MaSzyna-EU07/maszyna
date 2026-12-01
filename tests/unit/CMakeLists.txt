@@ -37,10 +37,15 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorFouling.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
+	# and the ktx2 texture files, with the zstd their levels are packed with
+	"${CMAKE_SOURCE_DIR}/model/ktx2.cpp"
+	"${DEPS_DIR}/zstd/zstd.c"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
 	# and the map the haze of the snow the vehicles throw up is drawn from
 	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
+	# and the guard against the graphics driver crashing on a program
+	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
 	# the snow lying, as the weather lays it, drifts and melts it

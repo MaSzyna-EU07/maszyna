@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -211,9 +212,11 @@ private:
 	stretch m_climbing;
 };
 
-// the friction of a derailed vehicle sliding along [-]: on its wheels on the sleepers and the ballast, or on its side
-inline constexpr double off_rails_friction{0.3};
-inline constexpr double overturned_friction{0.5};
+// the friction of a derailed vehicle sliding along [-]: on its wheels ploughing the sleepers and the ballast, or on its
+// side digging into the ground (GH#556: with 0.3 and 0.5 a train off the track at 130-150 km/h slid some 250 m, more than
+// a derailment on soil gives)
+inline constexpr double off_rails_friction{0.45};
+inline constexpr double overturned_friction{0.7};
 double sliding_friction(outcome Outcome);
 
 // the lowest speed [m/s] from the one the cant balances at which the flange of the leading axle climbs the rail (Y / Q
@@ -225,6 +228,46 @@ std::optional<double> climbing_speed(vehicle_state const &Vehicle, track_state c
 // acceleration ..., wheel unloading ..., Y/Q ... (mass ..., centre of gravity ..., couplings pushing ... / ... kN,
 // track damage ..., cross level ... mm)"
 std::string report(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double Velocity, std::string_view TrackName);
+
+// ---- what the scenery and the test mode are told
+
+// what put a vehicle off the rails, by any model of the derailment (physics.derailment new, monitor or old) and of the
+// collisions. the codes are public: the memory cell __simulation.derailment holds them in its value 2, and the black
+// box in its derailment records (blackbox_doc.md); 1 to 5 are the causes of the motion off the track
+enum class reason : std::uint8_t {
+	none = 0,
+	flange_climb = 1, // the flange climbed the rail (new)
+	overturned = 2, // it overturned in a curve (new)
+	end_of_track = 3, // it ran off the end of the track
+	pulled_off = 4, // the coupling of a vehicle off the track pulled it off (new)
+	collision = 5, // the legacy derailment in a collision
+	buckle = 6, // it left the rails on a buckled track (new)
+	overriding = 7, // it climbed onto the vehicle it hit (physics.collisions new)
+	pushed_off = 8, // the force pressing its ends pushed it off the track (physics.collisions new)
+	overspeed = 9, // the legacy draw: too fast in a curve (old, monitor)
+	track_gauge = 10, // the gauge of the track doesn't fit the vehicle
+	track_type = 11, // a track of another kind than the vehicle
+	trailed_switch = 12, // it trailed through a switch with a movable nose set the other way
+	other = 13 // something else derailed it: a SetDamage command of a scenery
+};
+// the name of the cause in the log and the memory cell, e.g. "end_of_track"
+std::string_view reason_name(reason Reason);
+
+// a vehicle derailed: what the scenery (the memory cell and the events of __simulation.derailment) and the test mode
+// are told, once each time it leaves the rails
+struct notice {
+	std::string vehicle; // name of the vehicle
+	reason why{reason::other};
+	std::string track; // name of the track it derailed on, empty for a track without one
+	double velocity{0.0}; // [km/h] as it derailed
+};
+// the text of the memory cell __simulation.derailment, and of <vehicle>:derailed: "<vehicle> <cause> <track>", "none"
+// for a track without a name
+std::string cell_text(notice const &Notice);
+// the name of the memory cell and of the event of the derailment of that one vehicle: "<vehicle>:derailed"
+std::string derailed_name(std::string_view Vehicle);
+// for the log and the verdict of a test: "<vehicle> derailed (<cause>) on track <track> at <speed> km/h"
+std::string describe(notice const &Notice);
 
 // ---- the speed limits of the tracks trusted (physics.derailment.trustlimits in eu07.ini)
 //

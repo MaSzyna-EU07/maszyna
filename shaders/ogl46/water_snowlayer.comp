@@ -26,14 +26,16 @@ const float SNOW_LAYER_BLADE_MARGIN = 0.06;
 // whether a blade went over the texel of the map, or near it, in the step
 bool snow_layer_swept(uint mapTexel)
 {
-	vec4 place = water_blades[mapTexel];
 	for (int blade = 0; blade < 4; ++blade)
 	{
 		float now = water_blades_now[blade];
 		float before = water_blades_before[blade];
-		if ((now < 0.0) || (now == before) || (place[blade] <= 0.001))
+		// read from the storage as water_snow.comp does, not from a copy in a local vec4 indexed by the blade (snow_sprites.glsl:
+		// the compiler of the NVIDIA driver 610.88 crashed on this kernel)
+		float place = water_blades[mapTexel][blade];
+		if ((now < 0.0) || (now == before) || (place <= 0.001))
 			continue;
-		if ((place[blade] >= min(now, before) - SNOW_LAYER_BLADE_MARGIN) && (place[blade] <= max(now, before) + SNOW_LAYER_BLADE_MARGIN))
+		if ((place >= min(now, before) - SNOW_LAYER_BLADE_MARGIN) && (place <= max(now, before) + SNOW_LAYER_BLADE_MARGIN))
 			return true;
 	}
 	return false;
