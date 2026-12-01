@@ -1337,6 +1337,33 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 	}
 };
 
+glm::mat4 TSubModel::posed_transform()
+{
+	glm::mat4 result{1.f};
+	for (auto *submodel = this; submodel != nullptr; submodel = submodel->Parent)
+	{
+		if ((submodel->iFlags & 0xC000) == 0)
+		{
+			continue;
+		}
+		glm::mat4 local{1.f};
+		if (submodel->fMatrix)
+		{
+			local = glm::make_mat4(submodel->fMatrix->readArray());
+		}
+		// a billboard turns by the modelview of the draw, which there's none of here
+		if ((submodel->b_aAnim != TAnimType::at_None) && (submodel->b_aAnim != TAnimType::at_Billboard))
+		{
+			// RaAnimation() lets go of the matrix of a quaternion animation once applied: kept for the draw which follows
+			auto const animmatrix{submodel->mAnimMatrix};
+			submodel->RaAnimation(local, submodel->b_aAnim);
+			submodel->mAnimMatrix = animmatrix;
+		}
+		result = local * result;
+	}
+	return result;
+}
+
 //---------------------------------------------------------------------------
 
 void TSubModel::serialize_geometry(std::ostream &Output, bool const Packed, bool const Indexed, bool const UserData) const

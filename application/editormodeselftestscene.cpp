@@ -574,6 +574,22 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST event " + name + (event != nullptr ? " queued" : ": no such event"));
 		return selftest_result::handled;
 	}
+	if (command == "animate")
+	{
+		std::string node;
+		std::string submodel;
+		glm::vec3 angles{0.f};
+		words >> node >> submodel >> angles.x >> angles.y >> angles.z;
+		auto *model{simulation::Instances.find(node)};
+		auto container{model != nullptr ? model->GetContainer(submodel) : nullptr};
+		if (container != nullptr)
+		{
+			container->WillBeAnimated();
+			container->SetRotateAnim(angles, 1000.0);
+		}
+		WriteLog(format("SELFTEST animate %s %s: %s", node.c_str(), submodel.c_str(), container != nullptr ? "turning" : "no such submodel"));
+		return selftest_result::handled;
+	}
 	if (command == "memcell")
 	{
 		std::string name;

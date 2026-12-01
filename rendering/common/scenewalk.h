@@ -164,6 +164,8 @@ class scene_walk
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
 	void Render(TSubModel *Submodel);
+	// the geometry a submodel is drawn with: its own, or for a skinned one that of the instance drawn (gfx::skin_cache)
+	gfx::geometry_handle submodel_geometry(TSubModel *Submodel);
 	void Render_children(TSubModel *Submodel); // opaque sub-models under the given one
 	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);

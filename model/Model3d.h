@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Float3d.h"
 #include "rendering/geometrybank.h"
 #include "model/material.h"
+#include "model/skinning.h"
 
 #include <string_view>
 
@@ -164,6 +165,9 @@ public: // chwilowo
     // the compact streams of a submodel loaded from EU07M, in place of Vertices till they go to the renderer (Insert_Compact())
     gfx::position_array CompactPositions;
     gfx::compact_array CompactAttributes;
+    // a submodel of an EU07M model skinned by the joints of a skin: its bind pose, for the renderer to move the vertices by the pose of
+    // the joints of each instance (rendering/common/skincache.h)
+    std::shared_ptr<skinning::skinned_geometry> m_skin;
     float m_boundingradius { 0 };
     std::uintptr_t iAnimOwner{ 0 }; // roboczy numer egzemplarza, który ustawił animację
     TAnimType b_aAnim{ TAnimType::at_None }; // kody animacji oddzielnie, bo zerowane
@@ -186,6 +190,9 @@ public:
 	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices );
 	void RaAnimation(TAnimType a);
 	void RaAnimation(glm::mat4 &m, TAnimType a);
+	// the transform of the submodel from the root of the model, with the animations of the instance drawn (iInstance), in the order the
+	// walk of the renderer applies them: the matrix, then the animation, of each submodel flagged as transformed (0xC000)
+	glm::mat4 posed_transform();
     // returns true if the submodel is a smoke emitter attachment point, false otherwise
     bool is_emitter() const;
 
@@ -314,6 +321,7 @@ private:
     std::vector<float> m_lodbounds; // filled on first use, see lod_bounds()
     bool m_lodboundsfound { false };
     std::uint32_t m_stateversion { 0 }; // see state_version()
+    std::vector<skinning::skin> m_skins; // of an EU07M model, the skinned submodels refer to them
 
     void finish_binary( bool dynamic, bool hastangents );
 
@@ -337,6 +345,8 @@ public:
         return m_stateversion; }
     void state_changed() {
         ++m_stateversion; }
+    std::vector<skinning::skin> const & skins() const {
+        return m_skins; }
 	TSubModel * AddToNamed(const char *Name, TSubModel *SubModel);
     nameoffset_sequence const & find_smoke_sources();
 	void AddTo(TSubModel *tmp, TSubModel *SubModel);
