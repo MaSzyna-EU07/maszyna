@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -123,6 +124,38 @@ glm::mat4 local_transform(clip const &Clip, node_tracks const &Node, float const
 	auto const rotation{tracked(Node.rotation) ? sample_rotation(Clip.tracks[Node.rotation], Time) : Node.rest_rotation};
 	auto const scale{tracked(Node.scale) ? sample_vector(Clip.tracks[Node.scale], Time) : Node.rest_scale};
 	return glm::translate(glm::mat4{1.f}, translation) * glm::mat4_cast(rotation) * glm::scale(glm::mat4{1.f}, scale);
+}
+
+float channel_value(channel const &Channel, float const Value)
+{
+	auto const low{std::min(Channel.minimum, Channel.maximum)};
+	auto const high{std::max(Channel.minimum, Channel.maximum)};
+	return std::clamp(Value, low, high);
+}
+
+glm::mat4 joint_transform(joint_binding const &Joint, float const Value)
+{
+	auto value{Value};
+	if (Joint.limited)
+	{
+		value = std::clamp(value, std::min(Joint.minimum, Joint.maximum), std::max(Joint.minimum, Joint.maximum));
+	}
+	// the node is modelled at the rest value of the joint: at that value it stays as modelled
+	value -= Joint.rest_value;
+	auto const length{glm::length(Joint.axis)};
+	if (length <= 0.f)
+	{
+		return Joint.rest;
+	}
+	auto const axis{Joint.axis / length};
+	switch (Joint.type)
+	{
+		case joint_type::hinge: return Joint.rest * glm::rotate(glm::mat4{1.f}, value, axis);
+		case joint_type::slider: return Joint.rest * glm::translate(glm::mat4{1.f}, axis * value);
+		case joint_type::screw:
+			return Joint.rest * glm::translate(glm::mat4{1.f}, axis * (value / (2.f * std::numbers::pi_v<float>) * Joint.pitch)) * glm::rotate(glm::mat4{1.f}, value, axis);
+		default: return Joint.rest;
+	}
 }
 
 } // namespace animation

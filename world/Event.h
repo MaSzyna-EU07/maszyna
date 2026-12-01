@@ -441,6 +441,8 @@ public:
     void finish() const;
     // the form "clip <name> <pace>": an animation clip of the model (EU07M) started, or the clips stopped with a pace of 0
     static constexpr int clip_animation{ 16 };
+    // the form "channel <name> <value>": a channel of the model (EU07M) set, which moves the joints and the clips bound to it
+    static constexpr int channel_animation{ 32 };
 
 private:
 // methods

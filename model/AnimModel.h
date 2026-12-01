@@ -201,6 +201,9 @@ public:
     // stops the clips playing: each is held at the moment it was stopped, so the nodes stay where they were put, till a clip
     // started on them or an animation event of the scenery moves them
     void stop_clips();
+    // sets the channel of the model (EU07M) with the name to Value, kept within its range; the joints and the clips it's bound to
+    // follow the next time the instance is drawn. false when the model has no channel of the name
+    bool set_channel( std::string_view Name, float Value );
 
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
@@ -258,6 +261,10 @@ public:
     bool m_autoplaystarted { false }; // the clips of the model to play on their own were started
     // the transforms of the nodes moved by the clips playing, set on the submodels for the instance drawn (RaPrepare())
     void apply_clips();
+    // the values of the channels of the model on the instance, their initial values till one is set
+    std::vector<float> m_channels;
+    // the joints and the clips bound to the channels set on the submodels for the instance drawn (RaPrepare())
+    void apply_channels();
 
     // true if this instance is eligible for the batched/instanced render path:
     // no lights, no submodel animations, no replacable skins, no seasonal variants.

@@ -161,3 +161,81 @@ TEST_CASE("clip: the clips go through the file and its checks") {
 	broken.clips[0].track_count = 2;
 	CHECK_FALSE(eu07m::validate(broken, 16).empty());
 }
+
+TEST_CASE("clip: a joint turns or moves its node from the rest, within its limits") {
+	animation::joint_binding hinge;
+	hinge.type = animation::joint_type::hinge;
+	hinge.axis = {2.f, 0.f, 0.f}; // made a unit vector
+	hinge.rest = glm::translate(glm::mat4{1.f}, glm::vec3{0.f, 0.f, 2.f});
+	auto const turned{animation::joint_transform(hinge, std::numbers::pi_v<float> / 2.f)};
+	// the rest first: the node stays at z = 2, its +z turned to -y
+	CHECK(turned[3].z == doctest::Approx(2.f));
+	CHECK(glm::vec3{turned * glm::vec4{0.f, 0.f, 1.f, 0.f}}.y == doctest::Approx(-1.f));
+	hinge.limited = true;
+	hinge.minimum = -0.5f;
+	hinge.maximum = 0.5f;
+	auto const limited{animation::joint_transform(hinge, 3.f)};
+	CHECK(glm::vec3{limited * glm::vec4{0.f, 0.f, 1.f, 0.f}}.y == doctest::Approx(-std::sin(0.5f)));
+
+	animation::joint_binding slider;
+	slider.type = animation::joint_type::slider;
+	slider.axis = {0.f, 1.f, 0.f};
+	CHECK(animation::joint_transform(slider, 0.25f)[3].y == doctest::Approx(0.25f));
+	// a part modelled half out (JOIN.rest 0.1): there at the value 0.1, at its modelled place at 0
+	slider.rest_value = 0.1f;
+	CHECK(animation::joint_transform(slider, 0.1f)[3].y == doctest::Approx(0.f));
+	CHECK(animation::joint_transform(slider, 0.f)[3].y == doctest::Approx(-0.1f));
+	slider.rest_value = 0.f;
+
+	// a screw of 0.012 m a turn moves 0.006 m in half a turn
+	animation::joint_binding screw;
+	screw.type = animation::joint_type::screw;
+	screw.axis = {0.f, 0.f, 1.f};
+	screw.pitch = 0.012f;
+	CHECK(animation::joint_transform(screw, std::numbers::pi_v<float>)[3].z == doctest::Approx(0.006f));
+
+	animation::joint_binding fixed;
+	fixed.type = animation::joint_type::fixed;
+	fixed.rest = hinge.rest;
+	CHECK(animation::joint_transform(fixed, 1.f)[3].z == doctest::Approx(2.f));
+}
+
+TEST_CASE("clip: a channel keeps its value within its range") {
+	animation::channel channel;
+	channel.minimum = 1.f;
+	channel.maximum = -1.f; // the other way round, still the range
+	CHECK(animation::channel_value(channel, 5.f) == doctest::Approx(1.f));
+	CHECK(animation::channel_value(channel, -5.f) == doctest::Approx(-1.f));
+	CHECK(animation::channel_value(channel, 0.25f) == doctest::Approx(0.25f));
+}
+
+TEST_CASE("clip: a channel names a clip by its index and a joint by its component") {
+	auto model{clip_model()};
+	auto const joint{model.add_component(eu07m::component::joint, eu07m::target_kind::node, 0, eu07m::payload_writer{}.put(eu07m::payload::joint{}).data())};
+	eu07m::payload::channel channel;
+	channel.name = model.intern("swing");
+	channel.binding_count = 2;
+	eu07m::payload::channel_binding toclip;
+	toclip.kind = eu07m::payload::binding_kind::clip;
+	toclip.target = 0;
+	eu07m::payload::channel_binding tojoint;
+	tojoint.target = joint;
+	auto const component{model.add_component(eu07m::component::channel, eu07m::target_kind::model, 0, eu07m::payload_writer{}.put(channel).put(toclip).put(tojoint).data())};
+	CHECK(eu07m::validate(model, 16).empty());
+	// a clip past the clips of the model, a joint which isn't a JOIN
+	auto broken{model};
+	toclip.target = 7;
+	broken.component_data.clear();
+	broken.components.clear();
+	broken.add_component(eu07m::component::joint, eu07m::target_kind::node, 0, eu07m::payload_writer{}.put(eu07m::payload::joint{}).data());
+	broken.add_component(eu07m::component::channel, eu07m::target_kind::model, 0, eu07m::payload_writer{}.put(channel).put(toclip).put(tojoint).data());
+	CHECK_FALSE(eu07m::validate(broken, 16).empty());
+	broken = model;
+	toclip.target = 0;
+	tojoint.target = component; // the channel itself
+	broken.component_data.clear();
+	broken.components.clear();
+	broken.add_component(eu07m::component::joint, eu07m::target_kind::node, 0, eu07m::payload_writer{}.put(eu07m::payload::joint{}).data());
+	broken.add_component(eu07m::component::channel, eu07m::target_kind::model, 0, eu07m::payload_writer{}.put(channel).put(toclip).put(tojoint).data());
+	CHECK_FALSE(eu07m::validate(broken, 16).empty());
+}

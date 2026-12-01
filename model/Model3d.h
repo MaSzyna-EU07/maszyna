@@ -328,6 +328,7 @@ private:
     std::uint32_t m_stateversion { 0 }; // see state_version()
     std::vector<skinning::skin> m_skins; // of an EU07M model, the skinned submodels refer to them
     std::vector<animation::clip> m_clips; // of an EU07M model, the nodes are the submodels of the same index
+    std::vector<animation::channel> m_channels; // of an EU07M model
 
     void finish_binary( bool dynamic, bool hastangents );
 
@@ -355,6 +356,8 @@ public:
         return m_skins; }
     std::vector<animation::clip> const & clips() const {
         return m_clips; }
+    std::vector<animation::channel> const & channels() const {
+        return m_channels; }
     int submodel_count() const {
         return iSubModelsCount; }
 	TSubModel * AddToNamed(const char *Name, TSubModel *SubModel);

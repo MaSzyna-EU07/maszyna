@@ -1577,8 +1577,8 @@ animation_event::init() {
     // animacja modelu
     init_targets( simulation::Instances, "model instance" );
     // custom target initialization code
-    if( m_animationtype == clip_animation ) {
-        // clips go by the model, not by its submodels
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        // clips and channels go by the model, not by its submodels
         return;
     }
     if( m_animationtype == 4 ) {
@@ -1677,6 +1677,14 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         }
         Input >> m_animationparams[ 0 ];
     }
+    else if( token == "channel" ) {
+        // a channel of the model (EU07M): its name, as written (the parser would lowercase it), and value
+        Input.getTokens( 1, false );
+        Input >> m_animationsubmodel;
+        m_animationtype = channel_animation;
+        Input.getTokens( 1 );
+        Input >> m_animationparams[ 0 ];
+    }
     else if( token.ends_with(".vmd") ) // na razie tu, może będzie inaczej
     { // animacja z pliku VMD
         {
@@ -1712,7 +1720,7 @@ void
 animation_event::run_() {
 
     WriteLog( "Type: Animation" );
-    if( m_animationtype == clip_animation ) {
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
         run_clips();
         return;
     }
@@ -1751,6 +1759,12 @@ animation_event::run_clips() const {
     for( auto const &target : m_targets ) {
         auto *model { static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) ) };
         if( model == nullptr ) { continue; }
+        if( m_animationtype == channel_animation ) {
+            if( false == model->set_channel( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+                ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find channel " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+            }
+            continue;
+        }
         if( m_animationparams[ 0 ] <= 0.0 ) {
             model->stop_clips();
         }
@@ -1774,8 +1788,8 @@ animation_event::finish() const {
 void
 animation_event::export_as_text_( std::ostream &Output ) const {
 
-    if( m_animationtype == clip_animation ) {
-        Output << "clip " << m_animationsubmodel << ' ' << m_animationparams[ 0 ] << ' ';
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        Output << ( m_animationtype == clip_animation ? "clip " : "channel " ) << m_animationsubmodel << ' ' << m_animationparams[ 0 ] << ' ';
         return;
     }
     // animation type

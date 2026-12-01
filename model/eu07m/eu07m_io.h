@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 // writing, reading and checking of EU07M files
 
 #include "model/eu07m/eu07m_model.h"
+#include "model/eu07m/eu07m_store.h"
 
 #include <string>
 #include <vector>
@@ -27,12 +28,16 @@ struct write_options {
 	bool compress_streams{false};
 };
 
-// the file of the model. the model is written as it is; validate() it first
+// the file of the model. the model is written as it is, the ranges of the primitives it refers to in the geometry store (GREF) left out
+// of its streams; validate() it first
 std::vector<std::byte> write(model const &Model, write_options const &Options = {});
 
 struct read_options {
 	bool verify_hash{false}; // the hash of the content, which costs a pass over the whole file
 	bool keep_unknown{true}; // the sections the reader doesn't know, for the tools to write back
+	// the blocks of the geometry store a model refers to (GREF), put back in its streams; a model with references and no source
+	// is refused
+	block_source blocks;
 };
 
 struct read_result {

@@ -771,9 +771,12 @@ void TAnimModel::RaPrepare()
     TSubModel::iVariantSeed = 0;
     TSubModel::pasText = &asText; // przekazanie tekstu do wyświetlacza (!!!! do przemyślenia)
 
-	// the clips first: an animation event of the scenery on a node (rotate, translate...) takes over from a clip on the same node,
-	// one which ended or was stopped included, as the later one set on the submodel counts
+	// the clips first, then the channels, as they may set the same nodes; an animation event of the scenery on a node (rotate,
+	// translate...) takes over from both, a clip which ended or was stopped included, as the later one set on the submodel counts
 	apply_clips();
+	if( ( pModel != nullptr ) && ( false == pModel->channels().empty() ) ) {
+		apply_channels();
+	}
 	for (auto entry : m_animlist) {
 		entry->PrepareModel();
 	}
@@ -845,6 +848,55 @@ void TAnimModel::stop_clips() {
         }
     }
     m_autoplaystarted = true;
+}
+
+bool TAnimModel::set_channel( std::string_view const Name, float const Value ) {
+
+    if( pModel == nullptr ) { return false; }
+    auto const &channels { pModel->channels() };
+    // the name regardless of case, as the submodels are found by theirs
+    auto const same { [ Name ]( animation::channel const &Channel ) {
+        return std::ranges::equal( Channel.name, Name, []( char const Left, char const Right ) {
+            return std::tolower( static_cast<unsigned char>( Left ) ) == std::tolower( static_cast<unsigned char>( Right ) ); } ); } };
+    auto const found { std::ranges::find_if( channels, same ) };
+    if( found == channels.end() ) { return false; }
+    if( m_channels.size() != channels.size() ) {
+        m_channels.resize( channels.size() );
+        std::ranges::transform( channels, m_channels.begin(), &animation::channel::initial );
+    }
+    auto const index { static_cast<std::size_t>( std::distance( channels.begin(), found ) ) };
+    m_channels[ index ] = animation::channel_value( *found, Value );
+    return true;
+}
+
+void TAnimModel::apply_channels() {
+
+    auto const &channels { pModel->channels() };
+    auto const &clips { pModel->clips() };
+    auto *root { pModel->GetSMRoot() };
+    auto const count { pModel->submodel_count() };
+    for( std::size_t idx = 0; idx < channels.size(); ++idx ) {
+        auto const &channel { channels[ idx ] };
+        auto const value { idx < m_channels.size() ? m_channels[ idx ] : channel.initial };
+        for( auto const &binding : channel.bindings ) {
+            auto const target { value * binding.scale + binding.offset };
+            if( binding.target == animation::binding_target::joint ) {
+                if( ( binding.joint.node >= 0 ) && ( binding.joint.node < count ) ) {
+                    root[ binding.joint.node ].SetClipTransform( animation::joint_transform( binding.joint, target ) );
+                }
+                continue;
+            }
+            if( binding.clip >= clips.size() ) { continue; }
+            // the share of the duration of the clip
+            auto const &clip { clips[ binding.clip ] };
+            auto const time { std::clamp( target, 0.f, 1.f ) * clip.duration };
+            for( auto const &node : clip.nodes ) {
+                if( ( node.node >= 0 ) && ( node.node < count ) ) {
+                    root[ node.node ].SetClipTransform( animation::local_transform( clip, node, time ) );
+                }
+            }
+        }
+    }
 }
 
 void TAnimModel::apply_clips() {

@@ -100,6 +100,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   lineside <vehicle|hekto|fouling|parallel>  the tab of the objects along the track in the track window
 //   event <name>                         queues the event
 //   eventrun <name>                      runs the event at once, its targets found first, as the simulation does (the editor runs none)
+//   channel <node> <name> <value>        sets a channel of the model of the instance (EU07M)
 //   clip <node> <name> [speed]           starts an animation clip of the model of the instance (EU07M), by the simulation time
 //   animate <node> <submodel> <x> <y> <z>   turns a submodel of a model instance to the angles, as an animation event does (the
 //                                        editor doesn't run the events); the animation goes by the simulation time

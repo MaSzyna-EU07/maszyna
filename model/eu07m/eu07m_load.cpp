@@ -439,6 +439,65 @@ animation::clip make_clip(eu07m::model const &Model, eu07m::clip_record const &R
 	return clip;
 }
 
+// the joint of a JOIN component of a node, moving the node from its own transform
+std::optional<animation::joint_binding> make_joint(eu07m::model const &Model, std::uint32_t const Component, std::vector<glm::mat4> const &Locals) {
+	if (Component >= Model.components.size())
+		return std::nullopt;
+	auto const &record{Model.components[Component]};
+	if (record.type != eu07m::component::joint || record.kind != eu07m::target_kind::node || record.target >= Model.nodes.size())
+		return std::nullopt;
+	eu07m::payload::joint joint;
+	if (eu07m::payload_reader reader{Model.component_payload(Component)}; false == reader.get(joint))
+		return std::nullopt;
+	animation::joint_binding result;
+	result.node = static_cast<int>(record.target);
+	result.type = static_cast<animation::joint_type>(joint.kind);
+	result.axis = {joint.axis[0], joint.axis[1], joint.axis[2]};
+	result.limited = joint.limited != 0;
+	result.minimum = joint.minimum;
+	result.maximum = joint.maximum;
+	result.pitch = joint.pitch;
+	result.rest = Locals[record.target];
+	result.rest_value = joint.rest;
+	return result;
+}
+
+// the channel of a CHNL component, with the bindings the game knows (joints and clips); the others are left out
+animation::channel make_channel(eu07m::model const &Model, std::uint32_t const Component, std::vector<glm::mat4> const &Locals) {
+	animation::channel channel;
+	eu07m::payload_reader reader{Model.component_payload(Component)};
+	eu07m::payload::channel record;
+	if (false == reader.get(record))
+		return channel;
+	channel.name = Model.string(record.name);
+	channel.minimum = record.minimum;
+	channel.maximum = record.maximum;
+	channel.initial = record.initial;
+	for (std::uint32_t idx = 0; idx < record.binding_count; ++idx) {
+		eu07m::payload::channel_binding binding;
+		if (false == reader.get(binding))
+			break;
+		animation::channel_binding result;
+		result.scale = binding.scale;
+		result.offset = binding.offset;
+		if (binding.kind == eu07m::payload::binding_kind::joint) {
+			auto const joint{make_joint(Model, binding.target, Locals)};
+			if (false == joint.has_value())
+				continue;
+			result.target = animation::binding_target::joint;
+			result.joint = *joint;
+		}
+		else if (binding.kind == eu07m::payload::binding_kind::clip && binding.target < Model.clips.size()) {
+			result.target = animation::binding_target::clip;
+			result.clip = binding.target;
+		}
+		else
+			continue;
+		channel.bindings.push_back(result);
+	}
+	return channel;
+}
+
 } // namespace
 
 bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
@@ -449,9 +508,11 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 		return false;
 	}
 	eu07m::model model;
-	// the game has no use for the sections it doesn't know
+	// the game has no use for the sections it doesn't know; the geometry shared by the family comes from the store of the folder
 	try {
-		if (auto const result{eu07m::read(std::as_bytes(std::span{file.data.get(), file.size}), model, {false, false})}; false == result.ok) {
+		eu07m::read_options options{false, false};
+		options.blocks = eu07m::store_source(eu07m::family_store(FileName));
+		if (auto const result{eu07m::read(std::as_bytes(std::span{file.data.get(), file.size}), model, options)}; false == result.ok) {
 			ErrorLog("Bad model: \"" + FileName + "\" isn't a valid EU07M file: " + result.error, logtype::model);
 			return false;
 		}
@@ -509,6 +570,19 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 		for (auto const &node : clip.nodes)
 			Root[node.node].WillBeAnimated();
 		m_clips.push_back(std::move(clip));
+	}
+	// the channels; the nodes of their joints are animated too
+	m_channels.clear();
+	auto const locals{eu07m::local_transforms(model)};
+	for (std::uint32_t idx = 0; idx < model.components.size(); ++idx) {
+		if (model.components[idx].type != eu07m::component::channel)
+			continue;
+		auto channel{make_channel(model, idx, locals)};
+		for (auto const &binding : channel.bindings) {
+			if (binding.target == animation::binding_target::joint)
+				Root[binding.joint.node].WillBeAnimated();
+		}
+		m_channels.push_back(std::move(channel));
 	}
 	m_vertexcount += builder.vertex_count;
 	m_indexcount += builder.index_count;

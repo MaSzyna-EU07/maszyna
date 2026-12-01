@@ -587,6 +587,17 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST eventrun " + name + (event != nullptr ? " run" : ": no such event"));
 		return selftest_result::handled;
 	}
+	if (command == "channel")
+	{
+		std::string node;
+		std::string name;
+		float value{0.f};
+		words >> node >> name >> value;
+		auto *model{simulation::Instances.find(node)};
+		auto const set{(model != nullptr) && model->set_channel(name, value)};
+		WriteLog(format("SELFTEST channel %s %s %.3f: %s", node.c_str(), name.c_str(), value, set ? "set" : "no such channel"));
+		return selftest_result::handled;
+	}
 	if (command == "clip")
 	{
 		std::string node;
