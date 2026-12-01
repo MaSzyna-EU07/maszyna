@@ -364,6 +364,7 @@ set(SOURCES
 "editor/editorTerrainStreamer.cpp"
 "editor/editorScatter.cpp"
 "editor/editorOrthophoto.cpp"
+"editor/editorPhotoRules.cpp"
 "editor/editorHttp.cpp"
 "editor/editorNmt.cpp"
 "editor/editorGeoMap.cpp"

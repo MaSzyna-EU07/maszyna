@@ -590,7 +590,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<glm::dvec3> anchors; // x, z of a place of the tracks, the formation there less the model
 		std::map<std::pair<int, int>, std::vector<std::size_t>> anchor_cells; // the anchors in squares of the plan
 		bool offered{false}; // the terrain was offered to the scenery begun without it
-		bool prompt{false}; // the offer is shown
+		bool prompt{false}; // the line of the offer is shown in the panel of the laying
+		bool offer_loading{false}; // and the terrain of the offer is being loaded
 		bool moving{false}; // the place being picked again
 		bool chosen{false}; // a place was clicked on the map or typed in this panel, not just the old one shown
 		char place[96]{}; // typed: degrees or PUWG 1992
@@ -728,9 +729,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool nmt_busy() const;
 	// the terrain made so far stays, what's waiting is dropped, the grade lines not fitted yet are left
 	void nmt_stop();
-	// a scenery begun from nothing, with no tracks nor terrain, is asked as the first track is laid whether it wants the terrain
+	// a scenery begun from nothing, with no tracks nor terrain, has the terrain loaded in the background as the first track is laid,
+	// where it lies on the map, with no question in the way: a line of the panel of the laying tells it, with the button to go without
 	void nmt_offer();
-	void render_nmt_prompt();
+	void nmt_offer_start();
 	// the place picked in the terrain window: the terrain model and the orthophoto take it
 	void nmt_place_scenery(glm::dvec2 const &Point);
 	void nmt_accept_offer();
@@ -1071,8 +1073,33 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the user turned the orthophoto on or off, or the scenery keeps it so: the terrain model made, or the area drawn, leaves it as it
 	// is then, it turns it on only where nobody chose
 	bool m_orthophoto_chosen{false};
-	// the user turns the orthophoto on or off: kept with the editor, for every scenery
+	// the user turns the orthophoto on or off: kept with the editor, for the scenery
 	void choose_orthophoto(bool const On);
+	// the 4K photos by themselves while the view is zoomed in to 15 cm a pixel; the m a pixel of the view, the top view's or of the
+	// ground under the camera
+	void orthophoto_zoom();
+	double view_metres_per_pixel() const;
+	// the download area carried along where the camera or the laying comes near its edge, told in the status line
+	void area_grow();
+	double m_area_grow_time{-100.0};
+	bool m_area_grow_limited{false};
+	// the tiles of the photo which failed: marked red in the view, counted in the status bar with the button trying them again
+	void draw_orthophoto_failures() const;
+	// the heights of the ground under the corners of the tiles which failed, outlined on it in the 3D view. A few tiles are asked for
+	// each frame, and a tile whose corners were found only again once in a while, so that the outlines don't keep the tiles of the
+	// ground in use every frame and their cache growing past its limit
+	struct orthophoto_failure_ground
+	{
+		std::array<double, 4> heights{};
+		std::array<bool, 4> found{};
+		double asked{-1.0e9};
+	};
+	void ground_orthophoto_failures(std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Failed) const;
+	mutable std::map<std::pair<double, double>, orthophoto_failure_ground> m_orthophoto_failure_ground;
+	void render_orthophoto_status();
+	// the terrain loaded in the background as the first track of a new scenery is laid, told in a line of the panel of the laying with
+	// the button to go without it
+	void render_nmt_offer_line();
 	int m_orthophoto_frame{-10};
 	bool orthophoto_settings_open() const;
 	// view menu: the top view, the lanes of the roads, the structure gauge, the environment
@@ -1099,6 +1126,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_viewport_overlays();
 	// the tools of the field of work, in the order of the toolbar
 	void work_area_tools(std::vector<editor_tool_button> &Buttons);
+	// the button of the toolbar of the key or the name given clicked, for the self-test; false: none such
+	bool press_toolbar(std::string const &Name);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
@@ -1112,6 +1141,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_georeference{false};
 	glm::dvec2 m_georeference_origin{0.0}; // northing, easting
 	std::string m_georeference_line;
+	// //$g and the origin remembered or the one of //$o were apart, by that many m; //$g taken. 0: they weren't
+	double m_georeference_differs{0.0};
 	void read_georeference();
 	void read_georeference(std::vector<std::filesystem::path> &Files, std::size_t Index);
 	void draw_orthophoto();
@@ -2713,6 +2744,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	track_hover split_spot() const;
 	void update_track_hover();
 	void draw_track_lines() const;
+	mutable std::size_t m_track_lines_drawn{0}; // the paths draw_track_lines drew in the last frame, for the self-test
 	// what the colours of the tracks in the view tell
 	enum class track_colouring { plain, radius, speed, grade };
 	track_colouring m_track_colouring{track_colouring::plain};

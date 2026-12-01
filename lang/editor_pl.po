@@ -2409,7 +2409,7 @@ msgid "Enter renames the path, Esc while typing takes the text back.\nThe events
 msgstr "Enter zmienia nazwę toru, Esc w trakcie pisania przywraca tekst.\nEventy, komórki pamięci i mapa w grze znajdują tor po nazwie"
 
 msgid "Rename anyway"
-msgstr "Zmień nazwę mimo to"
+msgstr "Zmień mimo to"
 
 msgid "Rename"
 msgstr "Zmień nazwę"
@@ -17671,3 +17671,119 @@ msgstr "Szyny##setuplook"
 msgid "Trackbed##setuplook"
 msgstr "Podsypka##setuplook"
 
+
+# scenery editor: the aerial photo without fuss
+
+msgid "Photo: laid out by //$g of the scenery file; the origin kept before was %.0f m off it"
+msgstr "Zdjęcie: ułożone według //$g pliku scenerii; zapamiętany wcześniej początek układu był o %.0f m dalej"
+
+msgid "Opened again, the scenery is laid out by //$g of its file"
+msgstr "Po ponownym otwarciu sceneria będzie ułożona według //$g swojego pliku"
+
+msgid "With the view zoomed in to 15 cm a pixel they come by themselves next to the camera"
+msgstr "Przy zbliżeniu widoku do 15 cm na piksel włączają się same przy kamerze"
+
+msgid "Photo: the download area is at its limit of %zu tiles; draw it again where it's needed, in Map > Orthophoto settings..."
+msgstr "Zdjęcie: obszar pobierania doszedł do limitu %zu kafli; narysuj go na nowo tam, gdzie trzeba, w Mapa > Ustawienia ortofotomapy..."
+
+msgid "Photo: the download area grown by %zu tile at its edge, %zu in all"
+msgid_plural "Photo: the download area grown by %zu tiles at its edge, %zu in all"
+msgstr[0] "Zdjęcie: obszar pobierania powiększony przy krawędzi o %zu kafel, razem %zu"
+msgstr[1] "Zdjęcie: obszar pobierania powiększony przy krawędzi o %zu kafle, razem %zu"
+msgstr[2] "Zdjęcie: obszar pobierania powiększony przy krawędzi o %zu kafli, razem %zu"
+
+msgid "Photos: %zu tile not downloaded"
+msgid_plural "Photos: %zu tiles not downloaded"
+msgstr[0] "Zdjęcia: %zu kafla nie pobrano"
+msgstr[1] "Zdjęcia: %zu kafli nie pobrano"
+msgstr[2] "Zdjęcia: %zu kafli nie pobrano"
+
+msgid "They're marked red in the view and tried again by themselves, later and later, up to 5 min apart"
+msgstr "Są zaznaczone w widoku na czerwono i ponawiane same, coraz rzadziej, najwyżej co 5 min"
+
+msgid "no connection to the internet: the name of the server isn't found"
+msgstr "brak połączenia z internetem: nie znaleziono nazwy serwera"
+
+msgid "the server didn't answer in time"
+msgstr "serwer nie odpowiedział na czas"
+
+msgid "the server can't be reached"
+msgstr "nie można połączyć się z serwerem"
+
+msgid "the secure connection to the server failed"
+msgstr "nie udało się nawiązać bezpiecznego połączenia z serwerem"
+
+msgid "the server is busy or out of order"
+msgstr "serwer jest przeciążony albo nie działa"
+
+msgid "the server has no photo of the place"
+msgstr "serwer nie ma zdjęcia tego miejsca"
+
+msgid "the server refused the request"
+msgstr "serwer odrzucił żądanie"
+
+msgid "the server sent an error in place of the photo"
+msgstr "serwer przysłał błąd zamiast zdjęcia"
+
+msgid "the photo came damaged"
+msgstr "zdjęcie przyszło uszkodzone"
+
+msgid "the photo came too large"
+msgstr "zdjęcie przyszło za duże"
+
+msgid "the download failed"
+msgstr "pobieranie się nie udało"
+
+msgid "Retry##photos"
+msgstr "Ponów##photos"
+
+msgid "The aerial photo shown or hidden, kept with the scenery"
+msgstr "Zdjęcie lotnicze pokazane albo ukryte, zapamiętane dla scenerii"
+
+msgid "The photos of what the camera sees downloaded before the rest"
+msgstr "Zdjęcia tego, co widzi kamera, pobierane przed resztą"
+
+msgid "The terrain loaded by itself as the first track of a new scenery is laid"
+msgstr "Teren wczytywany sam przy układaniu pierwszego toru nowej scenerii"
+
+msgid "In the background, where the scenery lies on the map; the panel of the laying tells it, with the button to go without it"
+msgstr "W tle, tam gdzie sceneria leży na mapie; mówi o tym panel układania, z przyciskiem, by obejść się bez terenu"
+
+msgid "Photo"
+msgstr "Zdjęcie"
+
+msgid "The aerial photo of geoportal.gov.pl under the scenery, shown or hidden in this scenery"
+msgstr "Zdjęcie lotnicze z geoportal.gov.pl pod scenerią, pokazane albo ukryte w tej scenerii"
+
+msgid "How much the photo covers the scenery under it"
+msgstr "Jak mocno zdjęcie przykrywa scenerię pod nim"
+
+msgid "Without terrain: the tracks lie on the flat plane; the terrain can be loaded later in Terrain (F5)"
+msgstr "Bez terenu: tory leżą na płaszczyźnie; teren możesz wczytać później w dziale Teren (F5)"
+
+msgid "Terrain:"
+msgstr "Teren:"
+
+msgid "Terrain: loading..."
+msgstr "Teren: wczytuję…"
+
+msgid "The terrain model of geoportal.gov.pl around here, in the background: the tracks laid meanwhile go onto it once it's in, the photo lies flat till then"
+msgstr "Teren z map (NMT) z geoportal.gov.pl wokół tego miejsca, w tle: tory ułożone w tym czasie trafią na niego, gdy dojdzie, a zdjęcie do tego czasu leży płasko"
+
+msgid "Terrain: the scenery isn't placed on the map"
+msgstr "Teren: sceneria nie leży na mapie"
+
+msgid "Place it..."
+msgstr "Wskaż miejsce…"
+
+msgid "In Terrain (F5): the middle of the scenery clicked on the map, then its terrain and photos can be loaded"
+msgstr "W dziale Teren (F5): kliknij środek scenerii na mapie, potem możesz wczytać jej teren i zdjęcia"
+
+msgid "Photos"
+msgstr "Zdjęcia"
+
+msgid "The aerial photos of geoportal.gov.pl, the same as under the scenery in the editor, once the map is zoomed in"
+msgstr "Zdjęcia lotnicze z geoportal.gov.pl, te same co pod scenerią w edytorze, po przybliżeniu mapy"
+
+msgid "Zoom in for the photos"
+msgstr "Przybliż, by zobaczyć zdjęcia"

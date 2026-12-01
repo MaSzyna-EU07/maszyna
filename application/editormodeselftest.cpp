@@ -130,7 +130,10 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        of the grass brush; terraingrassarea <kind, -1 takes the grass away> <x> <z>...   the area outlined
 //   terraincursor                        logs the point of the ground under the cursor, found along the ray (over holes too)
 //   terraintool <holes|grass|paint|sculpt|none>   the tool the left button works on the terrain, with a brush of 3 m
-//   orthophoto <north> <east> <radius> <fit 0|1> [in scene 0|1]   the imagery layer on, placed and fitted as given
+//   orthophoto <north> <east> <radius> <fit 0|1> [in scene 0|1]   the imagery layer on, placed and fitted as given; orthophoto off: turned
+//                                        off as the user does it, for the scenery; orthophoto forget: what the editor keeps of the photo of
+//                                        the scenery (whether it's on, its origin) forgotten
+//   toolbar <key|name>                   the button of the toolbar of the field of work with the key or the name clicked (toolbar ~: the photo)
 //   orthoarea <x> <z>... | clear         the download area through the points of the world, as drawn on the map; orthoareapause 0|1
 //   orthohires 0|1                       the 4K tiles on or off; orthostats logs the tiles, the area and the requests made
 //   orthosettings [on|radius|opacity|lift|height|year|hires|drape|scene <value>]...   the settings of the orthophoto changed as its
@@ -187,7 +190,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   mouse <x> <y>, mouseat <x> <y> <z>   the cursor moved to the point of the window, or to where the point of the scene is seen, as the mouse moves it
 //   glide <x> <y> <z> <steps> <frames> [shot]   the cursor led to where the point is seen in steps, frames apart, a screenshot after each step with shot
 //   button <left|right|middle> <press|release>, wheel <offset>   the buttons and the wheel of the mouse, with the keys held
-//   press <key>, release <key>, tap <key>   a key held, let go, or both (ctrl, shift, alt, esc, enter, backspace, del, space, tab, a..z, 0..9, f1..f12)
+//   press <key>, release <key>, tap <key>   a key held, let go, or both (ctrl, shift, alt, esc, enter, backspace, del, space, tab, grave (~), a..z, 0..9, f1..f12)
 //   softcursor <0|1>                     the cursor drawn into the picture, for screenshots
 //   type <text>                          the characters typed into the text field with the focus
 //   screenshot
@@ -202,7 +205,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   turntables                           the height of each turntable and of the model in its pit, and the heights of the tracks running up
 //                                        to it out along their lines from the rim, against the model there
 //   nmtstate                             logs how far the tracks going onto the terrain model are
-//   nmtquestion <open|flat|restore>      the question of the terrain of a new scenery opened, or answered without terrain as its card does;
+//   nmtquestion <open|flat|restore>      the terrain of a new scenery offered as the first L offers it (loaded in the background where the
+//                                        scenery is placed, the line in the panel of the laying), or gone without as its button does;
 //                                        restore: the terrain made by itself as it was before that answer, which leaves the settings be
 //   gradelines <file>                    the grade line each track shares written to the file, for a map of them
 //   fitreport <file>                     to the file: the tracks off the terrain model, the switches off their plane, the rails on common timbers apart in height

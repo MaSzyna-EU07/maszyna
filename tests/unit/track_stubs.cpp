@@ -147,6 +147,10 @@ memory_table Memory; // NOSONAR the engine's extern global, simulation/simulatio
 path_table Paths; // NOSONAR the engine's extern global, simulation/simulation.h
 instance_table Instances; // NOSONAR the engine's extern global, simulation/simulation.h
 scene::basic_region *Region{nullptr}; // NOSONAR the engine's extern global, simulation/simulation.h
+state_manager State; // NOSONAR the engine's extern global, simulation/simulation.h
+bool is_ready{false}; // NOSONAR the engine's extern global, simulation/simulation.h
+
+void state_manager::report_run_through(TTrack const &, TDynamicObject const &, double) { absent("state_manager::report_run_through"); }
 
 } // namespace simulation
 
@@ -172,6 +176,7 @@ void multiplayer::WyslijString(std::string const &, int) { absent("multiplayer::
 // the vehicles and the models ------------------------------------------------------------------------------------------
 
 void TDynamicObject::Move(double) { absent("TDynamicObject::Move"); }
+double TDynamicObject::GetVelocity() const { absent("TDynamicObject::GetVelocity"); }
 void TDynamicObject::RenderSounds() { absent("TDynamicObject::RenderSounds"); }
 void TDynamicObject::RadioStop() { absent("TDynamicObject::RadioStop"); }
 void TDynamicObject::OverheadTrack(float) { absent("TDynamicObject::OverheadTrack"); }

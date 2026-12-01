@@ -34,6 +34,7 @@ extern char **environ;
 #include "editor/editorGeoreference.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSettings.hpp"
+#include "editor/editorPhotoRules.hpp"
 #include "editor/editorModelSets.hpp"
 #include "editor/editorTrackPresets.hpp"
 #include "editor/editorIncludeInfo.hpp"
@@ -73,6 +74,7 @@ extern char **environ;
 #include "utilities/Logs.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -649,6 +651,7 @@ editor_mode::editor_mode() {
 	road_select(nullptr);
 	ground_sources(m_orthophoto);
 	ui()->set_base_layers([this]() { render_base_layers(); });
+	ui()->set_status_extra([this]() { render_orthophoto_status(); });
 	editor_track::observe(this);
  }
 
@@ -660,10 +663,8 @@ void editor_mode::ground_sources(editor_orthophoto &Layer)
 		gather_ground_triangles(Min, Max, true, 50.0f, Out, true, Heightmap);
 	});
 	Layer.height_source([](double const X, double const Z, double &Height) { return EditorTerrain.height_at(X, Z, Height); });
-	// with the heightmap terrain, a new tile waits while a chunk under it is still to come; where none is nor will be, or the walk of
-	// the chunks doesn't reach, it lies on the other ground or on the NMT guess as before. A scenery without it as before
-	Layer.coming_source([](glm::dvec2 const &Min, glm::dvec2 const &Max) { return EditorTerrain.active() && EditorTerrain.ground_coming(Min, Max); });
-	// the imagery often comes before the terrain made from the model: it lies where the terrain will be
+	// a tile doesn't wait for the chunks of the heightmap terrain still to come under it: it lies flat meanwhile, and goes onto them as
+	// they come. The imagery often comes before the terrain made from the model: it lies where the terrain will be
 	Layer.guess_source([this](double const X, double const Z, double &Height) {
 		if (nmt_ground(X, Z, Height))
 			return true;
@@ -1626,6 +1627,8 @@ bool editor_mode::update()
     m_ortho_resident = resident;
     m_ortho_waiting = waiting;
     steps.step("terrain");
+    orthophoto_zoom();
+    area_grow();
     m_orthophoto.update(Camera.Pos);
     steps.step("orthophoto");
     update_wms_layers();
@@ -1637,6 +1640,7 @@ bool editor_mode::update()
     auto *background{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
     background->PushClipRect(ImVec2(editor_ui::view_min().x, editor_ui::view_min().y), ImVec2(editor_ui::view_max().x, editor_ui::view_max().y), true);
     draw_orthophoto();
+    draw_orthophoto_failures();
     draw_nmt_pending();
     area_update();
     draw_download_area();
@@ -1781,7 +1785,6 @@ bool editor_mode::update()
     render_open_scenery_popup();
     render_shortcuts_window();
     render_first_steps();
-    render_nmt_prompt();
     render_nmt_banner();
     render_nmt_buried();
     render_empty_scenery_hint();
@@ -1927,6 +1930,15 @@ void editor_mode::render_terrain_loading()
         ImGui::SameLine();
         ImGui::TextDisabled("%s", STR_C("(within the download area, there is none)"));
     }
+    // no question asked: the terrain of a new scenery comes as its first track is laid, unless this is off
+    bool offer{EditorSettings.terrain_offer()};
+    if (ImGui::Checkbox(STR_C("The terrain loaded by itself as the first track of a new scenery is laid"), &offer))
+    {
+        EditorSettings.terrain_offer(offer);
+        EditorSettings.save();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("In the background, where the scenery lies on the map; the panel of the laying tells it, with the button to go without it"));
 }
 
 namespace
@@ -2634,32 +2646,47 @@ void editor_mode::load_orthophoto_settings()
     config.drape = stored.drape;
     config.lift = stored.lift;
     config.in_scene = stored.in_scene;
-    config.north = 0.0;
-    config.east = 0.0;
     m_georeference_read = false;
     read_georeference();
-    if (false == std::as_const(EditorSettings).orthophoto_origin(scenery, config.north, config.east) && m_georeference)
-    {
-        config.north = m_georeference_origin.x;
-        config.east = m_georeference_origin.y;
-    }
-    auto enabled{m_orthophoto.enabled()};
+    std::optional<glm::dvec2> remembered;
+    if (double north{0.0}, east{0.0}; std::as_const(EditorSettings).orthophoto_origin(scenery, north, east))
+        remembered = glm::dvec2{north, east};
+    // the scenery's own line: whether the photo is on, the wizard writes it on, and the origin the editor wrote along
+    std::optional<bool> scenery_on;
+    std::optional<glm::dvec2> marked_origin;
+    bool marked_aligned{false};
     m_orthophoto_mark.clear();
-    if (auto const marked{scene::Layers.empty() ? std::vector<std::string>{} : scene::Layers.marked(scene::layer_handle{1}, "//$o")}; false == marked.empty() && editor_orthophoto::read_mark(marked.front(), config, enabled))
+    if (auto const marked{scene::Layers.empty() ? std::vector<std::string>{} : scene::Layers.marked(scene::layer_handle{1}, "//$o")}; false == marked.empty())
     {
-        m_orthophoto_mark = marked.front();
-        m_orthophoto.enabled(enabled);
-        m_orthophoto_chosen = true;
-        WriteLog(format("Editor: the map settings of the scenery, orthophoto %s", enabled ? "on" : "off"));
+        editor_orthophoto::config mark;
+        bool on{false};
+        if (editor_orthophoto::read_mark(marked.front(), mark, on))
+        {
+            m_orthophoto_mark = marked.front();
+            scenery_on = on;
+            if (mark.north != 0.0 || mark.east != 0.0)
+                marked_origin = glm::dvec2{mark.north, mark.east};
+            marked_aligned = mark.aligned;
+        }
     }
-    // the user's choice stands over the scenery's; turned on only where the scenery lies on the map, a fictional one has nothing to
-    // show, and there it's left to the terrain model once the scenery is placed
-    if (auto const on{stored.on}; on.has_value() && (false == *on || config.north != 0.0 || config.east != 0.0))
+    // //$g of the scenery file first: an origin the editor remembers for a scenery of the same name made elsewhere doesn't move it. One
+    // aligned by hand in the editor, //$o says so, goes before it
+    auto const origin{photo_rules::choose_origin(m_georeference ? std::optional<glm::dvec2>{m_georeference_origin} : std::nullopt, marked_origin, remembered, marked_aligned)};
+    config.north = origin.origin.x;
+    config.east = origin.origin.y;
+    config.aligned = marked_aligned && origin.from == photo_rules::origin_source::mark;
+    m_georeference_differs = origin.differs > photo_rules::origin_tolerance ? origin.differs : 0.0;
+    if (m_georeference_differs > 0.0)
     {
-        m_orthophoto.enabled(*on);
-        m_orthophoto_chosen = true;
-        WriteLog(format("Editor: the orthophoto %s, as the user left it", *on ? "on" : "off"));
+        WriteLog(format("Editor: the orthophoto laid out by //$g of the scenery file, the origin kept before was %.1f m off it", m_georeference_differs));
+        ui()->set_status(format(STR_C("Photo: laid out by //$g of the scenery file; the origin kept before was %.0f m off it"), m_georeference_differs));
     }
+    // on or off as the user left it in this scenery, else as the scenery keeps it; nothing said, off, and the terrain model turns
+    // it on where the scenery lies on the map
+    auto const switched{photo_rules::photo_on(std::as_const(EditorSettings).orthophoto_on(scenery), scenery_on)};
+    m_orthophoto_chosen = switched.chosen;
+    m_orthophoto.enabled(switched.on);
+    WriteLog(format("Editor: the orthophoto %s%s", switched.on ? "on" : "off", false == switched.chosen ? ", nothing chosen in the scenery" : ""));
     m_orthophoto.settings(config);
     m_orthophoto_origin_edit = {config.north, config.east};
     // the area the imagery and the terrain model are downloaded in, none in a scenery which has none
@@ -2690,8 +2717,12 @@ void editor_mode::choose_orthophoto(bool const On)
 {
     m_orthophoto.enabled(On);
     m_orthophoto_chosen = true;
-    EditorSettings.orthophoto().on = On;
-    EditorSettings.save();
+    // the scenery's: the photo of another one, the wizard's turned on, isn't turned off by it
+    if (false == m_orthophoto_scenery.empty())
+    {
+        EditorSettings.orthophoto_on(m_orthophoto_scenery, On);
+        EditorSettings.save();
+    }
 }
 
 void editor_mode::keep_nmt_settings()
@@ -2752,6 +2783,8 @@ void editor_mode::render_orthophoto_ui()
     {
         config.north = m_orthophoto_origin_edit.x;
         config.east = m_orthophoto_origin_edit.y;
+        // aligned by hand: kept so in //$o, which //$g of the scenery file doesn't override when the scenery is opened again
+        config.aligned = true;
         changed = true;
         persist = true;
     }
@@ -2761,13 +2794,16 @@ void editor_mode::render_orthophoto_ui()
         ImGui::TextDisabled(STR_C("in the scenery file: Y (easting) %.0f m, X (northing) %.0f m"), m_georeference_origin.y, m_georeference_origin.x);
         if (config.north != m_georeference_origin.x || config.east != m_georeference_origin.y)
         {
-            ImGui::SameLine();
+            // //$g goes first when the scenery is opened, unless the origin was aligned here by hand, which //$o keeps
+            if (false == config.aligned)
+                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("Opened again, the scenery is laid out by //$g of its file"));
             if (ImGui::SmallButton(STR_C("Use it")))
             {
                 m_orthophoto_origin_edit.x = m_georeference_origin.x;
                 config.north = m_orthophoto_origin_edit.x;
                 m_orthophoto_origin_edit.y = m_georeference_origin.y;
                 config.east = m_orthophoto_origin_edit.y;
+                config.aligned = false;
                 changed = true;
                 persist = true;
                 // the same as "The middle the scenery file gives" of the terrain model: the heights fitted at the place before mean nothing here
@@ -2919,6 +2955,8 @@ void editor_mode::render_orthophoto_ui()
             changed = true;
             persist = true;
         }
+        if (false == config.hires)
+            ImGui::TextDisabled("%s", STR_C("With the view zoomed in to 15 cm a pixel they come by themselves next to the camera"));
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(STR_C("4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\n"
                               "Areas it doesn't cover use the standard imagery. Each 4K tile takes ~85 MB of video memory."));
@@ -2960,6 +2998,188 @@ void editor_mode::draw_orthophoto()
     // the WMS layers over it, the top one of the list last
     for (auto layer{m_wms.rbegin()}; layer != m_wms.rend(); ++layer)
         (*layer)->draw(projection, Camera.Pos, io.DisplaySize.x, io.DisplaySize.y);
+}
+
+double editor_mode::view_metres_per_pixel() const
+{
+    auto const &io{ImGui::GetIO()};
+    if (io.DisplaySize.y <= 0.0f)
+        return 0.0;
+    if (Global.EditorOrtho)
+        return 2.0 * static_cast<double>(Global.EditorOrthoExtent) / io.DisplaySize.y;
+    // in the 3d view the ground under the camera, as far below it as the terrain or the photo there is
+    double ground{static_cast<double>(m_orthophoto.settings().height)};
+    if (double height; EditorTerrain.height_at(Camera.Pos.x, Camera.Pos.z, height))
+        ground = height;
+    auto const above{Camera.Pos.y - ground};
+    if (above <= 0.0)
+        return 0.0;
+    return above * 2.0 * std::tan(glm::radians(Global.FieldOfView / Global.ZoomFactor) * 0.5) / io.DisplaySize.y;
+}
+
+void editor_mode::orthophoto_zoom()
+{
+    // the 4K photos of the tiles around the camera by themselves once the view shows the ground at 15 cm a pixel or finer; asked of the
+    // service as the setting for them asks, the tile under the camera alone (the setting for them takes the 3 x 3 around it), so the zoom
+    // doesn't take some 0.75 GB of the memory of the graphics card by itself
+    auto const wanted{m_orthophoto.enabled() && photo_rules::hires_wanted(view_metres_per_pixel(), m_orthophoto.zoom_hires())};
+    if (wanted != m_orthophoto.zoom_hires())
+    {
+        m_orthophoto.zoom_hires(wanted);
+        WriteLog(format("Editor: the 4K photos around the camera %s, the view at %.3f m a pixel", wanted ? "on" : "off", view_metres_per_pixel()));
+    }
+}
+
+void editor_mode::area_grow()
+{
+    // the area is carried along where the photo is looked at or the tracks are laid, now and then: the tiles added go to the disk
+    // cache in the background, a few at a time, as the rest of the area
+    auto const now{ImGui::GetTime()};
+    if (now - m_area_grow_time < 5.0 || m_area_drawing.active || m_orthophoto.area().empty() || (false == m_orthophoto.enabled() && false == m_lay.active))
+        return;
+    // every 5 s, whatever comes of it: set only by a growth, an area which didn't grow, or at its limit, was rastered and flood filled
+    // every frame
+    m_area_grow_time = now;
+    auto const &config{m_orthophoto.settings()};
+    if (config.north == 0.0 && config.east == 0.0)
+        return;
+    std::vector<glm::dvec2> points{{Camera.Pos.x, Camera.Pos.z}};
+    if (m_lay.active)
+    {
+        points.emplace_back(m_lay.mouse.x, m_lay.mouse.z);
+        if (false == m_lay.points.empty())
+            points.emplace_back(m_lay.points.back().x, m_lay.points.back().z);
+    }
+    std::size_t constexpr limit{1600}; // tiles of 256 m: about 105 sq km
+    for (auto const &point : points)
+    {
+        auto const grown{photo_rules::grow_area(m_orthophoto.area(), m_orthophoto.to_puwg(point), editor_orthophoto::tile_size, 1, 2, limit)};
+        if (grown.limited)
+        {
+            if (false == m_area_grow_limited)
+            {
+                m_area_grow_limited = true;
+                m_area_grow_time = now;
+                ui()->set_status(format(STR_C("Photo: the download area is at its limit of %zu tiles; draw it again where it's needed, in Map > Orthophoto settings..."), limit));
+            }
+            return;
+        }
+        if (grown.polygon.empty())
+            continue;
+        m_area_grow_time = now;
+        m_orthophoto.area(grown.polygon);
+        WriteLog(format("Editor: the download area grown by %zu tiles at %.0f %.0f, %zu in all", grown.added, point.x, point.y, grown.total));
+        ui()->set_status(format(STR_P("Photo: the download area grown by %zu tile at its edge, %zu in all", "Photo: the download area grown by %zu tiles at its edge, %zu in all", grown.added), grown.added, grown.total));
+        return;
+    }
+}
+
+namespace
+{
+// the failed tiles drawn, the first of them; those after aren't outlined
+std::size_t constexpr orthophoto_failures_drawn = 400;
+} // namespace
+
+void editor_mode::ground_orthophoto_failures(std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Failed) const
+{
+    // the tiles no longer failing forgotten
+    std::set<std::pair<double, double>> failing;
+    for (auto const &tile : Failed)
+        failing.emplace(tile.first.x, tile.first.y);
+    std::erase_if(m_orthophoto_failure_ground, [&failing](auto const &Entry) { return false == failing.contains(Entry.first); });
+
+    // two tiles asked for a frame: those with a corner not found yet each second, those found all round each 30 s, as the ground
+    // under them may have come or changed since
+    double const now{ImGui::GetTime()};
+    int asked{0};
+    auto const count{std::min(Failed.size(), orthophoto_failures_drawn)};
+    for (std::size_t index = 0; index < count && asked < 2; ++index)
+    {
+        auto const &[low, high]{Failed[index]};
+        auto &entry{m_orthophoto_failure_ground[{low.x, low.y}]};
+        auto const complete{std::ranges::all_of(entry.found, [](bool const Found) { return Found; })};
+        if (now - entry.asked < (complete ? 30.0 : 1.0))
+            continue;
+        entry.asked = now;
+        ++asked;
+        std::vector<glm::dvec3> const above{{low.x, 10000.0, low.y}, {high.x, 10000.0, low.y}, {high.x, 10000.0, high.y}, {low.x, 10000.0, high.y}};
+        std::vector<char> found;
+        auto const ground{ground_heights(above, false, &found)};
+        for (std::size_t corner = 0; corner < entry.heights.size(); ++corner)
+        {
+            if (found[corner] == 0)
+                continue;
+            entry.heights[corner] = ground[corner];
+            entry.found[corner] = true;
+        }
+    }
+}
+
+void editor_mode::draw_orthophoto_failures() const
+{
+    if (false == m_orthophoto.enabled())
+    {
+        m_orthophoto_failure_ground.clear();
+        return;
+    }
+    auto const failed{m_orthophoto.failed()};
+    if (failed.empty())
+    {
+        m_orthophoto_failure_ground.clear();
+        return;
+    }
+    // the tiles which failed outlined in red, with a cross over them: there's no photo there yet, it's tried again by itself
+    screen_projection const projection;
+    auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+    auto const height{static_cast<double>(m_orthophoto.settings().height)};
+    // in the 3D view on the ground, where the photo draped over it lies: at the height of the layer they stood off the tiles they mark
+    // where the terrain lies well above or below it. Seen from above the height doesn't matter
+    auto const grounded{m_orthophoto.settings().drape && false == Global.EditorOrtho};
+    auto const colour{IM_COL32(240, 70, 60, 210)};
+    if (grounded)
+        ground_orthophoto_failures(failed);
+    std::size_t drawn{0};
+    for (auto const &[low, high] : failed)
+    {
+        if (++drawn > orthophoto_failures_drawn)
+            break;
+        std::array<glm::dvec3, 4> corners{{{low.x, height, low.y}, {high.x, height, low.y}, {high.x, height, high.y}, {low.x, height, high.y}}};
+        if (auto const entry{grounded ? m_orthophoto_failure_ground.find({low.x, low.y}) : m_orthophoto_failure_ground.end()}; entry != m_orthophoto_failure_ground.end())
+        {
+            for (std::size_t i = 0; i < corners.size(); ++i)
+                corners[i].y = entry->second.found[i] ? entry->second.heights[i] : corners[i].y;
+        }
+        for (int i = 0; i < 4; ++i)
+            projection.line(drawlist, corners[i], corners[(i + 1) % 4], colour, 2.0f);
+        projection.line(drawlist, corners[0], corners[2], (colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 110), 1.5f);
+        projection.line(drawlist, corners[1], corners[3], (colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 110), 1.5f);
+    }
+}
+
+void editor_mode::render_orthophoto_status()
+{
+    // in the status bar, after the status: the tiles which failed, why, and the button trying them again at once
+    if (false == m_orthophoto.enabled())
+        return;
+    auto const stats{m_orthophoto.stats()};
+    auto const count{static_cast<std::size_t>(stats.failed + stats.area_failed)};
+    if (count == 0)
+        return;
+    ImGui::SameLine(0.0f, ImGui::GetFontSize());
+    auto text{format(STR_P("Photos: %zu tile not downloaded", "Photos: %zu tiles not downloaded", count), count)};
+    if (auto const reason{m_orthophoto.last_failure()}; false == reason.empty())
+        text += std::string{" ("} + STR(reason) + ")";
+    ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "%s", text.c_str());
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("They're marked red in the view and tried again by themselves, later and later, up to 5 min apart"));
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", "\xc2\xb7");
+    ImGui::SameLine();
+    if (ImGui::SmallButton(STR_C("Retry##photos")))
+    {
+        m_orthophoto.retry_failed();
+        orthophoto_hurry();
+    }
 }
 
 void editor_mode::draw_ortho_compass() const
@@ -6920,8 +7140,7 @@ void editor_mode::render_first_steps()
 	}
 	note_first_steps();
 	follow_tutorial();
-	// the question of the terrain of a new scenery isn't drawn over the window: the window waits for the answer
-	if (false == m_first_steps_open || m_nmt_state.prompt)
+	if (false == m_first_steps_open)
 	{
 		m_first_steps_shown = 0;
 		return;
@@ -7231,7 +7450,9 @@ void editor_mode::render_shortcuts_window()
 	      {"RMB held, W S A D", "Fly forwards, back, left, right (arrows in the legacy scheme)"},
 	      {"RMB held, E / Q", "Fly up / down (Page Up / Page Down in the legacy scheme)"},
 	      {"F", "Fly to the selected"},
-	      {"O", "Top view, orthographic"}}},
+	      {"O", "Top view, orthographic"},
+	      {"~", "The aerial photo shown or hidden, kept with the scenery"},
+	      {"Ctrl+~", "The photos of what the camera sees downloaded before the rest"}}},
 	    {"Ride along the track",
 	     {{"Y", "Ride along the track under the cursor, the tools working on; Y again leaves"},
 	      {"RMB held, W / S", "Drive; Shift faster, Ctrl+W / Ctrl+Down much faster"},
@@ -8455,7 +8676,8 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         }
         if (false == anyModifier)
         {
-            m_orthophoto.enabled(false == m_orthophoto.enabled());
+            // as the button of the toolbar: the scenery's, and the terrain model doesn't turn it on again behind the user
+            choose_orthophoto(false == m_orthophoto.enabled());
             ui()->set_status(m_orthophoto.enabled() ? STR("Orthophoto on (~)") : STR("Orthophoto off (~)"));
         }
         break;
@@ -9184,7 +9406,7 @@ void editor_mode::render_camera_settings(bool const Window)
 void editor_mode::orthophoto_hurry()
 {
     if (false == m_orthophoto.enabled())
-        m_orthophoto.enabled(true);
+        choose_orthophoto(true);
     // what the camera sees of the ground: rays through a grid over the screen to the level of the ground under the camera, or as far
     // as the reach of the orthophoto along it where they don't come down to it (the sky)
     ImGuiIO const &io = ImGui::GetIO();
