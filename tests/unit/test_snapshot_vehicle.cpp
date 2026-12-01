@@ -4,11 +4,15 @@
 #include "consist.h"
 #include "drive.h"
 #include "physics/brakes.h"
+#include "physics/derailment.h"
 #include "real_vehicles.h"
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotmover.h"
+#include "utilities/Globals.h"
 #include "vehicle.h"
+#include "vehicle/derailmotion.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <set>
@@ -594,4 +598,189 @@ TEST_CASE("snapshot: the pressures of the Knorr St113 come back on a fresh vehic
 	CHECK(second->brakes.driverValve->GetEP() == values[2]);
 	auto const restored{state_of(second.physics())};
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+}
+
+namespace {
+
+// the given model of derailment for the test, restored after it
+class derailment_model {
+public:
+	explicit derailment_model(global_settings::derailment_model const Model) : m_previous{Global.derailment} { Global.derailment = Model; }
+	~derailment_model() { Global.derailment = m_previous; }
+	derailment_model(derailment_model const &) = delete;
+	derailment_model &operator=(derailment_model const &) = delete;
+
+private:
+	global_settings::derailment_model m_previous;
+};
+
+// the entry without the keys
+snapshot::record without(snapshot::record Entry, std::vector<std::string> const &Keys)
+{
+	std::erase_if(Entry.fields, [&Keys](auto const &Field) { return std::ranges::find(Keys, Field.first) != Keys.end(); });
+	return Entry;
+}
+
+} // namespace
+
+TEST_CASE("snapshot: a derailed vehicle comes back derailed, by what derailed it")
+{
+	derailment_model const physical{global_settings::derailment_model::physical};
+	// an EU07 over the speed it overturns at in a curve of 300 m, without cant
+	test::track curve;
+	curve.radius = 300.0;
+	auto const critical{derailment::overturning_speed(300.0, 0.0, derailment::default_centre_of_gravity(4.348, derailment::vehicle_class::powered), 1.435) * 3.6};
+	vehicle first{definition::fiz("4e_v1/4e"), critical + 20.0};
+	for (int step = 0; step < 10; ++step)
+		first.step(curve);
+	REQUIRE(first->Derailed() == derailment::outcome::overturned);
+	REQUIRE(first->DerailedBy() == derailment::reason::overturned);
+	REQUIRE(first->leaves_track());
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(saved.text("derailed") == "2");
+	CHECK(saved.text("derailedby") == std::to_string(static_cast<int>(derailment::reason::overturned)));
+	CHECK(saved.has("derailmentdistance"));
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	REQUIRE(second->Derailed() == derailment::outcome::none);
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->Derailed() == first->Derailed());
+	CHECK(second->DerailedBy() == first->DerailedBy());
+	CHECK(second->DerailVelocity() == first->DerailVelocity());
+	CHECK(second->DerailCause() == first->DerailCause());
+	CHECK(second->DerailAcceleration() == first->DerailAcceleration());
+	CHECK(second->DerailSide() == first->DerailSide());
+	CHECK(second->CollisionDerail() == first->CollisionDerail());
+	CHECK(second->DerailmentDistance() == first->DerailmentDistance());
+	CHECK(second->DamageFlag.HasAll(VehicleDamage::derailed));
+	// its motion on the ground begins with the next step, as it does in the run it was saved from
+	CHECK(second->leaves_track());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+
+	SUBCASE("a snapshot written before the derailment was kept leaves the vehicle on the rails as the scenery put it")
+	{
+		vehicle third{definition::fiz("4e_v1/4e")};
+		snapshot::apply_mover(third.physics(),
+		                      without(saved, {"derailed", "derailedby", "derailvelocity", "derailcause", "derailacceleration", "derailside", "collisionderail"}));
+		CHECK(third->Derailed() == derailment::outcome::none);
+		CHECK(third->DerailedBy() == derailment::reason::none);
+	}
+	SUBCASE("a cause out of the range of the causes is refused")
+	{
+		auto edited{saved};
+		edited.set("derailed", 7).set("derailedby", 99).set("derailcause", -1).set("derailside", 3);
+		vehicle third{definition::fiz("4e_v1/4e")};
+		snapshot::take_refusals();
+		snapshot::apply_mover(third.physics(), edited);
+		CHECK(third->Derailed() == derailment::outcome::none);
+		CHECK(third->DerailedBy() == derailment::reason::none);
+		CHECK(third->DerailCause() == derail_motion::cause::off_rails);
+		CHECK(third->DerailSide() == 0);
+		CHECK(snapshot::take_refusals().size() >= 4);
+	}
+}
+
+TEST_CASE("snapshot: a vehicle on the rails has no derailment in its entry")
+{
+	vehicle locomotive{definition::fiz("4e_v1/4e")};
+	auto const saved{state_of(locomotive.physics())};
+	CHECK_FALSE(saved.has("derailed"));
+	CHECK_FALSE(saved.has("derailedby"));
+	CHECK(saved.has("derailmentdistance"));
+}
+
+TEST_CASE("snapshot: the brakes a vehicle fell asleep with come back")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	first->sleep_brakes.cylinder = 2.5;
+	first->sleep_brakes.spring = 0.25;
+	first->sleep_brakes.manual = 3;
+	first->sleep_brakes.local = 0.5;
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(snapshot::text_numbers(saved.text("sleepbrakes")) == std::vector<double>{2.5, 0.25, 3.0, 0.5});
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->sleep_brakes.cylinder == 2.5);
+	CHECK(second->sleep_brakes.spring == 0.25);
+	CHECK(second->sleep_brakes.manual == 3);
+	CHECK(second->sleep_brakes.local == 0.5);
+
+	// a hand brake position the vehicle hasn't: the whole key is refused
+	auto edited{saved};
+	edited.set("sleepbrakes", snapshot::numbers_text(std::vector<double>{1.0, 1.0, 99.0, 1.0}));
+	vehicle third{definition::fiz("4e_v1/4e")};
+	snapshot::take_refusals();
+	snapshot::apply_mover(third.physics(), edited);
+	CHECK(third->sleep_brakes.manual == 0);
+	CHECK(third->sleep_brakes.cylinder == 0.0);
+	CHECK(snapshot::take_refusals().size() == 1);
+}
+
+TEST_CASE("snapshot: the motion of a vehicle off the track, put on another one, goes on the same")
+{
+	namespace dm = derail_motion;
+	dm::vehicle_shape shape;
+	shape.length = 15.915;
+	shape.width = 2.903;
+	shape.height = 4.348;
+	shape.centre_of_gravity = derailment::default_centre_of_gravity(4.348, derailment::vehicle_class::powered);
+	shape.contact_spacing = derailment::contact_spacing(1.435);
+	shape.base = 8.0;
+	dm::start start;
+	start.speed = 25.0;
+	start.reason = dm::cause::overturned;
+	start.outward = 1;
+	start.acceleration = 1.05 * derailment::overturning_acceleration(shape.centre_of_gravity, derailment::contact_spacing(1.435));
+	dm::flat_ground const ballast{-0.2};
+	dm::scatter scatter;
+	scatter.yaw = 0.01;
+	scatter.dig_in = 0.5;
+	scatter.dig_in_time = 0.4;
+	scatter.dig_in_friction = 3.0;
+
+	// the speed falls with the friction of the motion, as physics::Vehicle has it
+	auto const run = [&ballast](dm::body &Body, double &Speed, int const Steps) {
+		constexpr double dt{0.01};
+		for (int step = 0; step < Steps; ++step)
+		{
+			auto const next{std::max(Speed - dm::gravity * Body.friction() * dt, 0.0)};
+			Body.step(dt, 0.5 * (Speed + next) * dt, next, ballast);
+			Speed = next;
+		}
+	};
+	dm::body first;
+	first.begin(start, shape, ballast, scatter);
+	auto speed{start.speed};
+	run(first, speed, 120);
+	REQUIRE(first.active());
+	auto const saved{first.state()};
+	auto const text{snapshot::numbers_text(saved)};
+
+	dm::body second;
+	REQUIRE(second.state(snapshot::text_numbers(text)));
+	CHECK(second.state() == saved);
+	CHECK(second.active());
+	CHECK(second.current().position == first.current().position);
+	// both run on by the same steps and come out the same, bit for bit
+	auto secondspeed{speed};
+	run(first, speed, 300);
+	run(second, secondspeed, 300);
+	CHECK(second.state() == first.state());
+
+	SUBCASE("a list of another length, or with a cause out of its range, leaves the motion as it was")
+	{
+		dm::body third;
+		auto shorter{saved};
+		shorter.pop_back();
+		CHECK_FALSE(third.state(shorter));
+		CHECK_FALSE(third.active());
+		auto wrong{saved};
+		wrong[1] = 9.0; // the cause
+		CHECK_FALSE(third.state(wrong));
+		CHECK_FALSE(third.active());
+		wrong[1] = 0.5;
+		CHECK_FALSE(third.state(wrong));
+	}
 }

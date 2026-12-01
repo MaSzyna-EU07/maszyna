@@ -209,7 +209,8 @@ scenery (`#12`), and one added early in a file moves the places of all after it.
 `--load-snapshot-force` it is applied as far as its names lead anywhere. Each vehicle is checked against the
 place in the world its entry gives (`x`, `y`, `z`): one put more than 1 m from it, or on a track which
 isn't there, stays where the scenery put it, isn't coupled to the vehicles put where the snapshot has them,
-and keeps the state and the driver the scenery gave it. A reader skips the entries and
+and keeps the state and the driver the scenery gave it; the isolated sections count its axles where it
+stands instead of where the snapshot has it, and the cells of the sections it moves between say so. A reader skips the entries and
 keys it doesn't know, and what a snapshot doesn't have stays as the scenery made it. Every value which is
 used as an index, a count, a choice of a few or the name of something is checked as it is read: a coupler
 end other than 0 or 1, a count past what the entry lists, an index past the end of a table, a number which
@@ -222,11 +223,14 @@ the time, the cells, the switches, the event queue, the places, speeds and coupl
 loads, the positions of their controls, the air in their pipes and reservoirs with the latches of their
 brake valves, the state of their couplers, the orders and timetable positions of their drivers with what
 they see ahead, the wind, the traction power sources, the random numbers still to be drawn, the lights of
-the signals, how many axles each isolated section counts. In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
+the signals, how many axles each isolated section counts, a derailment (what derailed a vehicle, the
+derailment the scenery was told of, and with `physics.derailment new` its motion off the track). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
 snapshot cases below. What isn't kept: sounds, animations and the poses of models other than signal lamps,
 Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
 of the road traffic of the spawn points (a car on the road in the snapshot isn't put back, the log counts them;
-the spawn points send cars anew), the timers of the spawn points.
+the spawn points send cars anew), the timers of the spawn points; of a derailment in the making, the
+distances the criteria of derailment held over (they start from nothing), and of a vehicle off the track the
+terrain under it, which is gathered anew around it.
 `tests/scenarios/snapshots.py a b` tells two snapshots apart, with the largest differences of position,
 speed and pressure.
 

@@ -965,6 +965,64 @@ struct physics::Vehicle::snapshot_members
 		}
 	}
 
+	// how the vehicle left the rails, by any model of the derailment, written for a vehicle that did; and for every vehicle
+	// the distance its criteria of derailment were last checked over. an entry without them, written before they were
+	// kept, leaves the vehicle on the rails as the scenery put it
+	static void capture_derailment(snap::record &Entry, Vehicle const &V)
+	{
+		Entry.set("derailmentdistance", V.derailmentDistance);
+		if (V.derailOutcome == derailment::outcome::none && V.derailedBy == derailment::reason::none && V.collisionDerail == NONE)
+			return;
+		Entry.set("derailed", static_cast<int>(V.derailOutcome));
+		Entry.set("derailedby", static_cast<int>(V.derailedBy));
+		Entry.set("derailvelocity", V.derailVelocity);
+		Entry.set("derailcause", static_cast<int>(V.derailCause));
+		Entry.set("derailacceleration", V.derailAcceleration);
+		Entry.set("derailside", V.derailSide);
+		Entry.set("collisionderail", static_cast<int>(V.collisionDerail));
+	}
+
+	static void apply_derailment(Vehicle &V, snap::record const &Entry)
+	{
+		Entry.get("derailmentdistance", V.derailmentDistance);
+		if (auto outcome{0}; Entry.get("derailed", outcome, 0, static_cast<int>(derailment::outcome::overturned)))
+			V.derailOutcome = static_cast<derailment::outcome>(outcome);
+		if (auto reason{0}; Entry.get("derailedby", reason, 0, static_cast<int>(derailment::reason::other)))
+			V.derailedBy = static_cast<derailment::reason>(reason);
+		Entry.get("derailvelocity", V.derailVelocity);
+		if (auto cause{0}; Entry.get("derailcause", cause, 0, static_cast<int>(derail_motion::cause::collision)))
+			V.derailCause = static_cast<derail_motion::cause>(cause);
+		Entry.get("derailacceleration", V.derailAcceleration);
+		Entry.get("derailside", V.derailSide, -1, 1);
+		if (auto reason{0}; Entry.get("collisionderail", reason, 0, static_cast<int>(COLLISION_PUSHED_OFF)))
+			V.collisionDerail = static_cast<DerailReason>(reason);
+	}
+
+	// what the brake force came from when the physics fell asleep (physics.sleepheld): a change of it wakes the vehicle
+	static void capture_asleep(snap::record &Entry, Vehicle const &V)
+	{
+		auto const &brakes{V.sleep_brakes};
+		Entry.set("sleepbrakes", snap::numbers_text(std::array{brakes.cylinder, brakes.spring, static_cast<double>(brakes.manual), brakes.local}));
+	}
+
+	static void apply_asleep(Vehicle &V, snap::record const &Entry)
+	{
+		auto const numbers{snap::text_numbers(Entry.text("sleepbrakes"))};
+		if (numbers.size() != 4)
+			return;
+		auto const manual{snap::whole_number(numbers[2], 0, ManualBrakePosNo)};
+		if (false == manual.has_value())
+		{
+			Entry.refuse("sleepbrakes", "its hand brake position isn't one the vehicle has");
+			return;
+		}
+		auto &brakes{V.sleep_brakes};
+		brakes.cylinder = numbers[0];
+		brakes.spring = numbers[1];
+		brakes.manual = *manual;
+		brakes.local = numbers[3];
+	}
+
 	// what each coupler keeps from the step before: its force and the deflection of the buffers, how long it has been
 	// overstretched, the collision it's in, and the springs of the physical model of the pair, which give by where they were
 	static void capture_couplers(snap::record &Entry, Vehicle const &V)
@@ -1038,6 +1096,8 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::capture_power(Entry, *this);
 	members::capture_running(Entry, *this);
 	members::capture_couplers(Entry, *this);
+	members::capture_derailment(Entry, *this);
+	members::capture_asleep(Entry, *this);
 }
 
 void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
@@ -1065,4 +1125,6 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::apply_power(*this, Entry);
 	members::apply_running(*this, Entry);
 	members::apply_couplers(*this, Entry);
+	members::apply_derailment(*this, Entry);
+	members::apply_asleep(*this, Entry);
 }

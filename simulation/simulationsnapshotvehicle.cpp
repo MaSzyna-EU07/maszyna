@@ -191,6 +191,19 @@ void TDynamicObject::snapshot_save_machinery(simulation::snapshot::record &Entry
 	// the force the electrodynamic brake of a unit was asked for in the step before, which the next one is held to
 	if (brakeBlending.LastElectrodynamicDemand() != 0.0)
 		Entry.set("medoldfed", brakeBlending.LastElectrodynamicDemand());
+	// the derailment the scenery and the test mode were told of (new_derailment()): told once, it isn't told again
+	if (m_derailment.has_value())
+	{
+		Entry.set("derailtold", static_cast<int>(m_derailment->why)).set("derailtoldtrack", m_derailment->track);
+		Entry.set("derailtoldvelocity", m_derailment->velocity);
+	}
+	// off the track: how long, when it's told of in the log next, the move along the track its axles haven't made yet and
+	// where its body was when they last did
+	if (physics->OffTrack.active())
+	{
+		Entry.set("offtracktime", m_offtracktotal).set("offtracklog", m_offtracklogdue).set("offtrackaxles", m_offtrackaxles);
+		Entry.set("offtrackfrom", snapshot::numbers_text(std::array{m_offtrackfrom.x, m_offtrackfrom.y, m_offtrackfrom.z}));
+	}
 }
 
 void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const &Entry)
@@ -236,6 +249,33 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	Entry.get("headlightsaoff", HeadlightsAoff);
 	Entry.get("headlightsboff", HeadlightsBoff);
 	brakeBlending.RestoreLastElectrodynamicDemand(Entry.value("medoldfed", 0.0, -1e9, 1e9));
+	m_derailment.reset();
+	if (auto why{0}; Entry.get("derailtold", why, 1, static_cast<int>(derailment::reason::other)))
+	{
+		std::string track;
+		Entry.get("derailtoldtrack", track);
+		m_derailment = derailment::notice{asName, static_cast<derailment::reason>(why), track, Entry.value("derailtoldvelocity", 0.0)};
+	}
+	else if (false == Entry.has("derailtold") && physics->DamageFlag.HasAll(VehicleDamage::derailed))
+	{
+		// a snapshot written before this was kept: a vehicle derailed then isn't told of again
+		new_derailment();
+	}
+	if (physics->OffTrack.active())
+	{
+		Entry.get("offtracktime", m_offtracktotal);
+		Entry.get("offtracklog", m_offtracklogdue);
+		Entry.get("offtrackaxles", m_offtrackaxles);
+		if (auto const from{snapshot::text_numbers(Entry.text("offtrackfrom"))}; from.size() == 3)
+			m_offtrackfrom = {from[0], from[1], from[2]};
+		else
+			m_offtrackfrom = physics->OffTrack.current().position;
+		// the terrain it slides over, gathered anew around where it is, as when it left the rails
+		gather_off_track_terrain();
+		m_offtracksite = derail_motion::site{m_offtrackterrain.get(), track_bed()};
+		if (physics->OffTrack.at_rest())
+			crop_off_track_terrain();
+	}
 }
 
 void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
@@ -253,6 +293,9 @@ void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
 	Entry.set("facing", iDirection);
 	// where that is in the world: the reader of the file sees it, and a loaded snapshot is checked against it
 	Entry.set("x", vPosition.x).set("y", vPosition.y).set("z", vPosition.z);
+	// physics.derailment new, off the track: its body on the ground, which the place above is the place of
+	if (physics->OffTrack.active())
+		Entry.set("offtrack", snapshot::numbers_text(physics->OffTrack.state()));
 	// consist
 	for (auto const side : VehicleEnds)
 		save_coupler(Entry, NumberOf(side), physics->Couplers[side], physics->Neighbours[side].vehicle);
@@ -299,6 +342,14 @@ bool TDynamicObject::snapshot_place(simulation::snapshot::record const &Entry)
 	if (put_axles(*this, places))
 	{
 		Entry.get("first", iAxleFirst, 0, 1);
+		// a vehicle off the track: its axles go along the track beside it, its body is where its motion on the ground has it
+		if (Entry.has("offtrack"))
+		{
+			if (physics->OffTrack.state(snapshot::text_numbers(Entry.text("offtrack"))) && physics->OffTrack.active())
+				place_off_track();
+			else
+				Entry.refuse("offtrack", "it isn't the motion of a vehicle off the track");
+		}
 		// a track named by its place in the scenery ("#12") is another one after a track was added before it: the
 		// place in the world the entry gives tells
 		if (snapshot::placed_where_saved(Entry, vPosition.x, vPosition.y, vPosition.z))
@@ -308,7 +359,9 @@ bool TDynamicObject::snapshot_place(simulation::snapshot::record const &Entry)
 		}
 		Entry.refuse("x", std::format("the vehicle put on track {} is more than {} m from there", Entry.text("track0"), snapshot::misplaced_distance));
 	}
-	// back where the scenery put it
+	// back where the scenery put it, on the rails
+	physics->OffTrack.reset();
+	m_offtrackplaced = false;
 	iDirection = facing;
 	iAxleFirst = first;
 	if (scenery[0].track != nullptr && scenery[1].track != nullptr)
