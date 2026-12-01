@@ -299,12 +299,15 @@ std::size_t opengl46_grass::RenderMoths(glm::mat4 const &View, glm::dvec3 const 
 	if (Swarms.empty() || (false == initMoths()))
 		return 0;
 	GLint constexpr seed{0};
+	GLint constexpr clockLocation{1};
 	GLsizei constexpr vertices{120}; // ten moths, two quads each (moths.vert)
 	mothProgram->bind();
 	m_vao->bind();
 	// the wings are single quads seen from both sides
 	::glDisable(GL_CULL_FACE);
 	std::size_t triangles{0};
+	// the clock of the insects, from 0 again every hour (moths.vert)
+	::glUniform1f(clockLocation, gfx::InsectPlaces::Time());
 	for (auto const &swarm : Swarms)
 	{
 		Modelview(glm::translate(View, glm::vec3{swarm.position - Camera}));

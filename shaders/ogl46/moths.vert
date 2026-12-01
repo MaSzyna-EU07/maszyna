@@ -12,6 +12,9 @@
 // the seed of the swarm
 layout(location = 0) uniform uint moth_seed;
 #define MOTH_SEED moth_seed
+// the clock of the insects (gfx::InsectPlaces::Time())
+layout(location = 1) uniform float moth_time;
+#define MOTH_TIME moth_time
 
 layout(location = 0) out vec3 f_normal;
 layout(location = 2) out vec2 f_coord;
@@ -24,6 +27,14 @@ layout(location = 18) flat out vec4 f_insect;
 const int MOTHS = 10;      // of a swarm
 const int VERTICES = 12;   // of a moth: its two wings, a quad each
 const float PI2 = 6.28318530718;
+// the clock of the insects starts anew every hour (gfx::InsectPlaces::Time(), as insects.vert): every speed of a turn is a whole
+// number of turns an hour, so nothing jumps when it does, and the time stays small (the beats of the wings smooth however long
+// the game runs)
+const float CLOCK = 3600.0;
+float cyclic(float speed)
+{
+	return round(speed * (CLOCK / PI2)) * (PI2 / CLOCK);
+}
 
 uint hash(uint x)
 {
@@ -57,9 +68,9 @@ vec2 quad_corner(int vertex)
 // a wander along an axis: two sines of their own sizes and speeds, and a quick dart; its value and how fast it changes
 vec2 wander(inout uint state, float time, float big, float small)
 {
-	float w1 = mix(4.0, 7.0, random(state));
-	float w2 = mix(9.0, 13.0, random(state));
-	float w3 = mix(18.0, 26.0, random(state));
+	float w1 = cyclic(mix(4.0, 7.0, random(state)));
+	float w2 = cyclic(mix(9.0, 13.0, random(state)));
+	float w3 = cyclic(mix(18.0, 26.0, random(state)));
 	float p1 = random(state) * PI2;
 	float p2 = random(state) * PI2;
 	float p3 = random(state) * PI2;
@@ -97,10 +108,11 @@ void main()
 	float a0 = random(state) * PI2;
 	float r0 = mix(0.08, 0.28, random(state));
 	float y0 = mix(-0.40, -0.12, random(state));
-	float w0 = mix(0.3, 2.5, random(state)) * ((random(state) < 0.5) ? -1.0 : 1.0);
+	float w0 = cyclic(mix(0.3, 2.5, random(state)) * ((random(state) < 0.5) ? -1.0 : 1.0));
 	float flapfrequency = mix(12.0, 16.0, random(state));
 	float flapphase = random(state) * PI2;
-	float t = time;
+	float t = MOTH_TIME;
+	float wflap = cyclic(PI2 * flapfrequency);
 	// the flight: the circling, and the wander about it, quick and jerky as the moths' at a light (as the animation of animals/cmy
 	// had it: about 1.4 m/s, a quarter of a metre about the lamp and under it)
 	vec2 wx = wander(state, t, 0.16, 0.08);
@@ -116,7 +128,7 @@ void main()
 		body.xz *= 0.55 / across;
 
 	// the wings beating fast
-	float beat = 0.5 + 0.5 * sin(PI2 * flapfrequency * t + flapphase);
+	float beat = 0.5 + 0.5 * sin(wflap * t + flapphase);
 	float angle = mix(radians(-25.0), radians(65.0), beat);
 	vec3 up = vec3(0.0, 1.0, 0.0);
 	vec3 forward = (dot(velocity, velocity) > 1e-6) ? normalize(velocity) : vec3(1.0, 0.0, 0.0);

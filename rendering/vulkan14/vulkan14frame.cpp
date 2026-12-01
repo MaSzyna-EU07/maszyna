@@ -3415,6 +3415,8 @@ void vulkan14_renderer::renderMoths(glm::mat4 const &future)
 		vk14::draw_constants constants;
 		constants.draw = block;
 		constants.flags = swarm.seed;
+		// the clock of the insects, from 0 again every hour (moths.vert)
+		constants.data[0] = glm::vec4{gfx::InsectPlaces::Time(), 0.f, 0.f, 0.f};
 		constants.pad0 = 0;
 		constants.pad1 = 0;
 		push_constants(&constants);
