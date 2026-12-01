@@ -112,6 +112,12 @@ existing data.
   `couplerphysics` (slack, hysteresis and breaking of the coupler; commits c85aab4f to 226155d4, no PR number) are
   off by default.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
+- **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
+  (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
+  EU07 overturning at 130 km/h stops some 140 m on instead of 170 m. Where the terrain of the scenery has no ground
+  under it (a hole, past what was gathered around it), the slope of the track bed ends 3 m under the ballast and the
+  vehicle keeps its height beyond it, rather than sinking under the terrain. Needs: nothing; `old` and `monitor` are
+  not affected.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).

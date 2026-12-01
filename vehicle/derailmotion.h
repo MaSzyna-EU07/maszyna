@@ -270,11 +270,17 @@ struct formation {
 	double depth{0.2}; // of the top of the ballast under the rails [m]
 	double half_width{2.0}; // from the axis to the edge of the top [m]
 	double slope{1.5}; // run of the slope per metre of fall: 1:1.5, of an embankment
+	double toe{3.0}; // how far down below the top of the ballast [m] the slope is taken for ground where the terrain has none
 	double height(double X, double Z) const;
+	// whether the point lies on the top or on the slope of the bed, down to its toe
+	bool reaches(double X, double Z) const;
 };
 
 // the ground as the vehicle finds it: the terrain of the scenery where it has any, level with the top of the ballast
-// where it has none (a scenery without terrain), and the bed of the track over it
+// where it has none (a scenery without terrain), and the bed of the track over it. where the scenery has terrain but
+// none under the point (a hole in it, past the edge of what was gathered), the bed only as far as its slope reaches
+// and nothing further: none, the vehicle keeps its height there (GH#556: the slope went down for ever, the vehicle
+// fell through it under the terrain, and once under it the terrain was over it and never found again)
 class site final : public ground {
 public:
 	explicit site(ground const *Terrain = nullptr, formation const &Bed = {}) : m_terrain{Terrain}, m_bed{Bed} {}
