@@ -96,8 +96,8 @@ class uploader
 	// whether an image of the format, of Extent and Mips levels is: the format allows it, the device has memory of its own for such
 	// images (asked once a format) and the image is within the limits of the format for that use
 	bool can_host_copy(VkFormat Format, VkExtent3D const &Extent, std::uint32_t Mips) const;
-	// an image of the format which can_host_copy() allowed couldn't be made: the images of the format are filled through staging
-	// buffers from now on
+	// an image of the format which can_host_copy() allowed couldn't be made, and the same one without the host transfer could: the
+	// images of the format are filled through staging buffers from now on
 	void RefuseHostCopy(VkFormat Format);
 
   private:
