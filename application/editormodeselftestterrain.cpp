@@ -63,6 +63,14 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			WriteLog("SELFTEST orthophoto off");
 			return selftest_result::handled;
 		}
+		if (words.str().find(" forget") != std::string::npos)
+		{
+			// what the editor keeps of the photo of the scenery forgotten: its choice and its origin, as for a scenery never opened
+			EditorSettings.orthophoto_forget(m_orthophoto_scenery);
+			EditorSettings.save();
+			WriteLog("SELFTEST orthophoto forget " + m_orthophoto_scenery);
+			return selftest_result::handled;
+		}
 		int fit{1};
 		int inscene{0};
 		float height{0.0f};
@@ -74,6 +82,15 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		m_orthophoto.settings(config);
 		m_orthophoto.enabled(true);
 		WriteLog(format("SELFTEST orthophoto at %.0f %.0f, radius %d, %s%s", config.north, config.east, config.radius, config.drape ? "fitted" : "flat", config.in_scene ? ", in the scene" : ""));
+		return selftest_result::handled;
+	}
+	if (command == "toolbar")
+	{
+		// the button of the toolbar of the key or the name given clicked
+		std::string name;
+		words >> name;
+		auto const pressed{press_toolbar(name)};
+		WriteLog(format("SELFTEST toolbar %s: %s, orthophoto %d", name.c_str(), pressed ? "pressed" : "no such button", m_orthophoto.enabled() ? 1 : 0));
 		return selftest_result::handled;
 	}
 	if (command == "orthoarea")
@@ -514,8 +531,10 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		std::string answer;
 		words >> answer;
 		auto const &model{EditorSettings.terrain_model()};
+		// as the first L in a new scenery: the line of the offer in the panel of the laying, the terrain loaded in the background where
+		// the scenery is placed, no question asked
 		if (answer == "open")
-			m_nmt_state.prompt = true;
+			nmt_offer_start();
 		else if (answer == "flat")
 		{
 			auto const kept{std::pair{EditorSettings.terrain_while_laying(), model.area}};
@@ -533,7 +552,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			m_nmt_state.grow = m_selftest.terrain_kept->first;
 			m_nmt_state.declined = m_selftest.terrain_kept->second;
 		}
-		WriteLog(format("SELFTEST nmtquestion %s: prompt %d, terrain while laying %d, around the camera %d", answer.c_str(), m_nmt_state.prompt ? 1 : 0, m_nmt_state.grow ? 1 : 0, nmt_area() ? 1 : 0));
+		WriteLog(format("SELFTEST nmtquestion %s: prompt %d, loading %d, terrain while laying %d, around the camera %d", answer.c_str(), m_nmt_state.prompt ? 1 : 0, m_nmt_state.offer_loading ? 1 : 0, m_nmt_state.grow ? 1 : 0, nmt_area() ? 1 : 0));
 		return selftest_result::handled;
 	}
 	if (command == "nmtgrow")
