@@ -39,6 +39,9 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTrackTrace.hpp"
 #include "editor/editorConnections.hpp"
 #include "editor/editorAlignment.hpp"
+#include "editor/editorTrace.hpp"
+#include "editor/editorTraceStation.hpp"
+#include "editor/editorClickHeights.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
 #include "editor/editorFillStore.hpp"
@@ -474,6 +477,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double slope{1.5};
 		double reach{60.0};
 		std::vector<heightmap::chunk_key> pending; // chunks to make once their model is in
+		// the self-test holds the terrain back: the chunks waiting aren't made, the model isn't read for the ground, till it lets go
+		bool held{false};
 		// of the chunks waiting, those there already with flat ground, made without the model: the model fills their ground
 		std::set<heightmap::chunk_key> refill;
 		std::set<heightmap::chunk_key> given_up; // chunks the growing gave up, next to terrain not from the model: not asked for again
@@ -2089,12 +2094,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<TTrack *> line;
 	};
 	extend_tool m_extend;
-	// what a point clicked while laying is: a bend of the straights, eased with a large curve, or a point along the middle of a curve
-	// seen on the photo, the curve ending at the last of these
+	// what a point clicked while laying is: a bend of the straights, eased with a large curve, or a point along the middle of the track
+	// seen on the photo, the straights and the curves recognised from them (traced, "Po zdjęciu"); a curve traced between straights
+	// clicked as bends (curve) is the shape of before, the self-test's alone
 	enum class lay_mode
 	{
 		straights,
-		curve
+		curve,
+		traced
 	};
 	// a curve traced on the photo as it's laid, how far the points clicked along it are from it
 	struct lay_trace
@@ -2112,11 +2119,64 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		alignment::result shape;
 		std::vector<char> corners;
 		std::vector<lay_trace> traces;
+		// the line traced on the photo: its straights and curves as recognised, the speeds of the curves slowed down, the points which
+		// don't fit; refused where a curve is below the least radius of the kind of the track
+		std::optional<trace::result> traced;
 		// the straights of a fixed direction the next bend slides along: from a free end, out of a curve traced
 		std::vector<std::pair<glm::dvec3, glm::dvec3>> guides;
 		// where the grade breaks from point to point: the bends kept as such, at the heights clicked; a curve traced, or bends made
 		// one curve, goes at one grade from end to end
 		std::vector<glm::dvec3> knots;
+	};
+	// stations traced on the photo (Etap 5): the line traced from a click on a track starts with a turnout of the catalogue into that track,
+	// fitted to the points clicked along its diverging track; one ending with a click on a track ends with one into it; from a click on a
+	// track to one on a track running alongside it, with nothing but the turnouts between, a crossover of the solver of the connections. A run
+	// of the points keeping one spacing from a track beside it is laid exactly alongside it, the spacing rounded to the usual ones
+	struct traced_turnout
+	{
+		TTrack *track{nullptr}; // clicked on
+		editor_track::straight line; // the straight of the main track it goes into
+		int shape{-1}; // of the switch templates of the switch tool
+		trace_station::turnout_fit fit; // along the line: its start, the way it runs from there and its side
+		bool at_end{false}; // the one the line ends with: fitted to the points from the last one back
+		double moved{0.0}; // m along the line, to keep the straight the norms ask from the turnout next to it
+		double least{0.0}; // m, that straight
+		double speed{0.0}; // km/h on its diverging track
+		std::vector<segment_data> paths; // as it'd be laid
+		trace::hold hold; // the end of its diverging track as the line runs: held where it starts, reached where it ends
+		glm::dvec3 end{0.0}; // the end of its diverging track, at its height
+		glm::dvec3 start{0.0}; // the tips of its blades on the main track
+		std::string label; // "Rz 60E1-300-1:9 · 40 km/h"
+		std::string note; // how far the norms moved it, and why
+	};
+	struct traced_alongside
+	{
+		std::size_t first{0}; // of the points the line is traced by, the last one in it
+		std::size_t last{0};
+		double spacing{0.0}; // m, to the left of the neighbour as its axis runs
+		double measured{0.0};
+		std::string neighbour; // the name of its track
+		std::vector<glm::dvec2> axis; // of the neighbour, in the plan
+		glm::dvec3 at{0.0}; // where it's told
+	};
+	struct traced_station
+	{
+		bool valid{false}; // a turnout or a crossover, or a run alongside a track
+		std::optional<traced_turnout> start;
+		std::optional<traced_turnout> end;
+		bool crossover{false};
+		connection::request request;
+		connection::result connection;
+		std::optional<traced_alongside> alongside;
+		// the points the line between the turnouts is traced by, those alongside a track moved onto the spacing; the clicks they're of
+		std::vector<glm::dvec3> points;
+		std::vector<double> sigmas;
+		std::vector<glm::dvec3> clicked;
+		std::vector<std::size_t> indices; // of the clicks among the points given
+		// a station track alongside a straight track from a turnout or into one, designed: the arcs joining the turnouts onto the straight
+		// alongside, their radii fitted to the points along them
+		std::optional<alignment::design> design;
+		std::string refusal;
 	};
 	// lays new track through the clicked points, with no path needed to start from
 	struct lay_tool
@@ -2124,10 +2184,35 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool active{false};
 		std::vector<glm::dvec3> points;
 		std::vector<lay_mode> modes; // of the points, as each was clicked
+		std::vector<double> sigmas; // m, the noise of each click: two pixels of the view at it
+		// where the height of each point came from: one clicked before the terrain under it came takes it again once it's there
+		std::vector<click_heights::source> heights;
+		click_heights::source mouse_height{click_heights::source::ground}; // of the cursor, the next point
+		// Enter waits for the terrain still coming under the points of a guessed height: since when (below 0: it doesn't), the free
+		// end the line is to be laid to
+		double terrain_wait{-1.0};
+		editor_track::snap_target wait_end;
+		// the user chose the heights in this run: traced on the photo too, else that one is fitted to the ground
+		bool heights_chosen{false};
+		double sigma_given{0.0}; // m, the noise of the clicks of a self-test, where above 0
 		lay_mode mode{lay_mode::straights};
+		// the shape the user chose with Tab or in the panel; until then it follows the photo: traced where it's on, the bends where not
+		bool shape_chosen{false};
+		// the line laid goes on: the end of the one laid last is the first point, its free end held, till Esc
+		bool continuing{false};
+		// a click near the edge of the view glides the view: towards where the camera goes, from when
+		std::optional<glm::dvec2> glide;
+		double glide_time{0.0};
+		// a tool key pressed over points not laid only warns, the second press within 3 s goes
+		int leave_key{0};
+		double leave_time{-100.0};
+		// the shapes switched with Tab and the lines laid with Enter, told to the self-test
+		int tabs{0};
+		int enters{0};
 		int radii{0}; // of a curve traced: 0 as many as the points need, up to three
 		bool straights_between{true}; // a curve traced may be two with a straight between them
 		lay_line_plan plan; // of the line shown
+		traced_station station; // of the line shown, traced on the photo: its turnouts, its run alongside a track
 		editor_track::snap_target start; // free end the track starts from, if any
 		glm::dvec3 mouse{0.0};
 		editor_track::snap_target mouse_snap;
@@ -2147,6 +2232,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			std::vector<glm::dvec3> points; // the ones clicked it was worked out for
 		};
 		std::optional<worked_out> shown;
+		std::vector<double> traced_key; // what the line traced shown was worked out for: its points, the free end reached, the edits
+		trace::settings traced_with; // and the settings of the trace: the setup, the norms
 		// the cursor the line is being worked out for, kept till all its fits are done: what it was worked out from
 		struct settling_cursor
 		{
@@ -2192,6 +2279,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			std::vector<TTrack *> tracks;
 			double length{0.0};
 			std::vector<laid_curve> curves;
+			std::optional<trace::result> traced; // the line traced on the photo it was laid by
+			std::optional<traced_station> station; // its turnouts, its run alongside a track
+			std::vector<TTrack *> turnouts; // the switches laid with it
+			bool crossover{false};
 		};
 		laid_line laid;
 	};
@@ -2255,10 +2346,23 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void lay_told(double const Length, std::size_t const Tracks);
 	void lay_click();
 	void lay_finish(editor_track::snap_target const &End);
+	// the line laid once the terrain under its points of a guessed height is there, or at once if none is coming; Enter again doesn't wait
+	void lay_finish_on_ground(editor_track::snap_target const &End);
+	// the points clicked before the terrain under them came take its height, once a frame; the terrain still coming under one of them
+	void lay_settle_heights();
+	bool lay_terrain_coming() const;
+	bool lay_terrain_coming_at(std::size_t Index) const;
+	bool lay_waiting() const { return m_lay.terrain_wait >= 0.0; }
+	// the heights the line is laid at, the setting or, traced on the photo, fitted to the ground till the user chooses (click_heights)
+	editorSettings::lay_heights lay_heights_now() const;
+	// the wait over: the terrain came, none is coming any more, or it took too long; Now: Enter again, laid without waiting
+	void lay_wait_end(bool Now = false);
 	void lay_cancel();
 	void lay_enter();
-	// Tab: the bends of straights or the curve traced, for the points clicked from now on
+	// Tab: the bends of straights or the line traced on the photo, for the points clicked so far and from now on
 	void lay_switch_mode();
+	// the shape the lay tool starts with: traced where the photo is on, else the bends, till the user chooses one
+	void lay_shape_default();
 	// the points the same in number as their modes, a point with none a bend of straights
 	void lay_trim();
 	// the track through the points clicked, each the way its mode says; End: the free end it finishes at, the last point then
@@ -2281,10 +2385,68 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		return [this](alignment::design const &Base, std::vector<glm::dvec2> const &Points) { return traced_stretch(Base, Points, 0, false, false); };
 	}
 	mutable std::vector<std::pair<std::vector<double>, alignment::trace_stretch>> m_stretch_cache;
+	// the line traced on the photo click after click, the points of the lay tool given to it as they come; and the one ending at a free end
+	// the cursor is over, kept for it
+	mutable trace::tracer m_tracer;
+	mutable std::optional<std::pair<glm::dvec3, trace::result>> m_tracer_ended;
+	trace::settings trace_settings() const;
+	std::optional<trace::hold> trace_start() const;
+	// the line traced through the points, ending at the free end End where there's one
+	bool traced_line(std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, lay_line_plan &Plan, std::string &Error) const;
+	// what a curve traced on the photo is, told by the view and the cursor: "curve R 850 m", "nearly straight · curve R 9 km", "compound
+	// curve R 600/450 m", "R 300 m · up to 70 km/h" in the colour of a warning, refused in the one of an error
+	static std::string traced_label(trace::curve const &Curve);
+	static ImU32 traced_colour(trace::curve const &Curve);
+	// laying by the points traced on the photo: the shape of the points clicked now
+	bool lay_traced() const { return m_lay.mode == lay_mode::traced; }
+	// the noise of a click at the point, from the size of a pixel of the view there
+	double click_sigma_at(glm::dvec3 const &Point) const;
+	// the station the points clicked make, traced on the photo: the last of them may be the cursor over a track. Kept for the same
+	// points, the same tracks
+	traced_station const &traced_station_of(std::vector<glm::dvec3> const &Points) const;
+	mutable std::optional<std::pair<std::vector<double>, traced_station>> m_station_memo;
+	// the plain track a point clicked lies on, within 1.5 m of its axis, away from its free ends: a turnout goes into it
+	struct track_under
+	{
+		TTrack *track{nullptr};
+		bool straight{false};
+		editor_track::straight line;
+	};
+	track_under station_track_at(glm::dvec3 const &Point) const;
+	// a click on a track ends the line traced with a turnout into it: not on the track the line starts off near its start
+	bool station_end_at(glm::dvec3 const &Point) const;
+	// the turnout of the catalogue fitted to the points, from the first one on the track Under, or from the last one back
+	std::optional<traced_turnout> station_turnout(track_under const &Under, std::vector<glm::dvec3> const &Points, std::vector<double> const &Sigmas, bool const AtEnd, std::string &Refusal,
+	                                              traced_turnout const *Other) const;
+	// the templates of the switch tool the turnouts traced are fitted of: the plain ones of the rail, one of each shape
+	struct station_catalogue
+	{
+		std::string rail;
+		std::size_t templates{0};
+		std::vector<int> index; // of the templates of the switch tool
+		std::vector<trace_station::turnout_shape> shapes;
+	};
+	mutable station_catalogue m_station_catalogue;
+	station_catalogue const &station_shapes(std::string const &Rail) const;
+	// the templates of the switch tool read, the turnouts traced are fitted of them
+	void station_templates();
+	// lays the turnouts of the station, then the line between them as the lay tool lays one from a free end, one step of the history; End:
+	// the free end the line reached
+	void lay_station(traced_station const &Station, editor_track::snap_target const &End);
+	bool m_station_laying{false}; // the line of a station laid from the ends of its turnouts: no station looked for again
+	std::optional<alignment::design> m_station_design; // the line designed of the station laid from the ends of its turnouts
+	// the tracer of the points given, kept from one call to the next as long as they go on from the ones before
+	// started anew where the hold it goes on from or the settings changed
+	trace::tracer const &tracer_of(std::vector<glm::dvec2> const &Points, std::vector<double> const &Sigmas, std::optional<trace::hold> const &Start, trace::settings const &Settings) const;
+	// the view glides on to bring the last point nearer to its middle
+	void lay_glide();
+	// the least radius of the norms the tracks are laid to, for the kind of the track given
+	double least_radius(norms::track_kind const Track) const;
 	// the stretch the cursor moves along is fitted on a thread, the frames drawn meanwhile with the fit done last
 	mutable alignment::stretch_fitter m_stretch_fitter;
 	// a fit the line asked the thread for isn't done yet: the line is one of the fits meanwhile
 	mutable bool m_fits_waiting{false};
+	mutable bool m_grades_waiting{false}; // the grade line of the line shown not fitted yet, a stopgap shown meanwhile
 	// how much more the curve at the cursor was turned last to reach it, the first one tried for the next line
 	mutable double m_turned_last{0.0};
 	void render_switch_ui();
@@ -2837,7 +2999,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the grade lines of the tracks shown while they're laid are fitted on a thread of their own, not to hold up the frames
 	mutable ground_follow::fitter m_fitter;
 	mutable bool m_follow_preview{false};
-	glm::dvec3 lay_bed(glm::dvec3 const &Point);
+	glm::dvec3 lay_bed(glm::dvec3 const &Point, click_heights::source *Source = nullptr);
 	std::optional<glm::dvec3> m_cursor_override;
 	bool sweep_grabs(glm::dvec3 const &Point);
 	// menu of the path a click of the right mouse button lands on
@@ -4189,4 +4351,99 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void push_road_snapshot(editor_road::record Record);
 	void restore_road_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	road_tool m_roadtool;
+
+	// level crossings (editormodecrossing.cpp): a road changed, or a rail track it crosses, brings the road to the rails once the change
+	// is done (no button held): over each track in the plane of the heads of its rails, the approaches graded in (editorCrossing.hpp),
+	// as a step of the history joined to the change, and told in the status line. The roads of the scenery as it was opened stay as
+	// they are until they or the tracks they cross are changed
+	struct crossing_state
+	{
+		std::vector<road_node *> roads; // changed since the last look
+		std::vector<TTrack *> tracks;
+		std::vector<std::pair<glm::dvec3, TAnimModel const *>> panels; // crossing panels changed: where each was, and the model
+		std::uint64_t serial{0}; // the last step of the history when the first of them was changed
+		std::uint64_t armedserial{0}; // and when the scenery was open
+		bool busy{false}; // the crossings being laid: their own step isn't a change to look at
+		bool armed{false}; // the scenery is open: the tracks committed while it loads don't count
+		std::string last; // what the last crossing laid told, for the self-test
+		road_node *fixed{nullptr}; // the road whose refusal had its fix applied: its outcome told first by the next look
+		// a crossing refused for the cant of a track: the fix offered, the cant of the track lowered to what the crossing allows
+		struct cant_fix
+		{
+			TTrack *track{nullptr};
+			road_node *road{nullptr};
+			double cant{0.0}; // mm, as it is
+			double allowed{0.0};
+			double radius{0.0}; // m, of the track there, 0 straight
+			double speed{-1.0}; // km/h the track can be run at with the cant lowered, -1: no limit
+		};
+		std::optional<cant_fix> fix;
+		// a crossing refused for a cant ramp: the track, and how far along it the ramp goes either way from the crossing
+		struct ramp_refusal
+		{
+			TTrack *track{nullptr};
+			road_node *road{nullptr};
+			double back{0.0}; // m along the track to where the ramp starts, against the way the track goes
+			double ahead{0.0}; // to where it ends
+		};
+		std::optional<ramp_refusal> ramp;
+		// a crossing refused for the break of the grade line of the road at the heads of two tracks side by side (Dz.U. 2025 poz. 1105, annex
+		// 5 pt 3): the two fixes offered. The one track brought by its grade line to the level which puts the heads of both in one plane
+		// (pt 1), or the cants of both lowered to what keeps the break to 5%
+		struct break_refusal
+		{
+			road_node *road{nullptr};
+			TTrack *first{nullptr}, *second{nullptr}; // in the order of the road
+			double value{0.0}; // the break, a fraction
+			// the level: the track moved, up by how much (m), where along it, the ramps either way; or why it can't be
+			TTrack *moved{nullptr};
+			glm::dvec3 point{0.0}; // where the road crosses it
+			double raise{0.0};
+			double flat{0.0}; // m either way of the crossing kept at the new level
+			double ramp{0.0}; // m of each ramp
+			std::string unlevelled;
+			// the cants: the share of both kept, the most cant it leaves (mm), the speed it takes (km/h, -1 no limit)
+			double share{1.0};
+			double cant{0.0};
+			double speed{-1.0};
+		};
+		std::optional<break_refusal> breaks;
+		road_node *laid{nullptr}; // the road of the crossing laid last, for its panels
+		int defects{-1}; // what the last check of a crossing found (crossingholes), -1: none checked
+		int system{0}; // the panels offered for it: 0 CBP made of their drawings, 1 the models of the game
+	};
+	crossing_state m_crossing;
+	void crossings_changed(std::vector<TTrack *> const &Tracks);
+	void crossings_changed(editor_road::record const &Record);
+	// a crossing panel about to be moved, added or taken away
+	void crossings_changed(TAnimModel &Model);
+	void crossings_update();
+	// the roads made again, which cuts them along the rails where they lie in the plane of the heads (world/RoadCrossing.h)
+	void crossings_reshow(std::vector<road_node *> const &Roads);
+	// the roads across the tracks, and the ones cut along them before
+	std::vector<road_node *> crossings_near(std::vector<TTrack *> const &Tracks) const;
+	// after an undo or a redo: the roads across the tracks put back made again, nothing laid anew
+	void crossings_after_history();
+	std::string crossing_summary(level_crossing::design_result const &Result) const;
+	// the window of a crossing refused for the cant, with its fix
+	void render_crossing_fix();
+	// the cant of the track lowered to what the crossing allows: over the curve it lies in, its ramps scaled with it, the speed of its tracks
+	// limited to what the cant left takes, one step of the history; the crossing is laid then. returns: what was done, to tell
+	std::string crossing_lower_cant();
+	// the fixes of a crossing refused for the break of the grade line at the heads of two tracks side by side, one step of the history
+	// each, the crossing laid then: the one track brought to the level of the plane of the other by its grade line, a level stretch over
+	// the crossing and ramps within the norms of the track (PLK ST-T1-A6 tab. 10.1 and 10.2) either way of it; or the cants of both lowered
+	// alike to what keeps the break to 5%, over their curves, as crossing_lower_cant() does. returns: what was done, to tell
+	std::string crossing_level_tracks();
+	std::string crossing_lower_for_breaks();
+	// the cants of the curves the tracks lie in scaled by the share, the speed of each limited (Speeds, -1 none), one step of the history;
+	// returns what was done, Allowed the cant it leaves to tell
+	std::string crossing_scale_cants(std::vector<TTrack *> const &Tracks, double const Share, std::vector<double> const &Speeds, double const Allowed);
+	// crossing panels on the crossing of the road, per track: the inner one between the rails, the outer ones outside each rail, each
+	// bent along the track as a model laid along it (the bend tool), so it follows its curve, its grade and its cant; the road leaves its
+	// surface out under them. Inner "cbp": the panels CBP made of their drawings (world/CrossingPanels.h), rows of 3 m panels long
+	// enough for the road, their joints over the sleepers, on the curves of R 600 m and more; otherwise the models named. One step of
+	// the history. returns: what was done, to tell
+	std::string crossing_lay_panels(road_node &Road, std::string const &Inner, std::string const &Outer);
+	selftest_result selftest_crossing(std::string const &command, std::istringstream &words);
 };

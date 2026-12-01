@@ -93,6 +93,15 @@ The expectations (`expect <what> ...`), each logged as `SELFTEST PASS <what>` or
 | `expect tool <name>` | the tool of the surroundings in use: `select`, `insert`, `brush`, `fill`, `copy`, or `track` while the field of work of the tracks is |
 | `expect window <shortcuts\|settings\|weather\|orthophoto> <0\|1>` | the window of the shortcuts (F1), of the settings of the editor, of the weather and the time, of the settings of the orthophoto is open |
 | `expect selected <x> <y> <z> <tolerance>` | the node selected stands at the point |
+| `expect roadsurface <x> <z> <height> <tolerance>` | the surface of the road at the point of the plan, the roll counted in |
+| `expect railhead <track> <left\|right> <m> <tolerance>` | the surface of the road over the middle of the head of the rail of the track, at the distance along it, against the top of the head |
+| `expect roadgaps <x> <z> <0\|1>` | the surface of the road at the point is cut away along a rail (the head or the flangeway of a level crossing), or not |
+| `expect roadpieces <count>` | the pieces of the roads in the scenery |
+| `expect crossing <holds\|lacks> <text>` | what the last level crossing laid told in the status line holds the text, or doesn't |
+| `expect crossingrefused <0\|1> [cant\|ramp]` | a level crossing was refused for the cant of a track, its fix offered (`cant`, the default), or for a cant ramp (`ramp`), or not |
+| `expect roadcovered <x> <z> <0\|1>` | the surface of the road at the point is left out under a crossing panel lying on the crossing, or not |
+| `expect crossingholes <count>` | what the last `crossingholes` found: holes, seams, slits, the road over a panel, flangeways not clear |
+| `expect cbprows <count> [model]` | the rows of the crossing panels CBP made of their drawings laid along the tracks, all of them or the ones named (`@cbp/in180-1435x3`) |
 
 With the editing on the model (`modelediting 1`, the setting for the run only), a track may be named `@<line>.<index>`: the track of
 the line of the model at the index from its start. The commands `modelplan <track>` (the route design opened on the line),
@@ -126,6 +135,14 @@ tool's `parallel <spacing> <side>` lay turnouts, crossovers and lines of the mod
 | `expect setup none`, `expect setup <key> <value>` | the assumptions of the project of the scenery: none said yet, or the value of a key as their record writes it (`norms`, `speed`, `traffic`, `track`, `gauge`, `rail`) |
 | `expect setupmark <present\|absent>` | the scenery holds the line of the assumptions (`//$j setup ...`), or not |
 | `expect layspeed <km/h>` | the speed the lay tool lays at |
+| `expect laid curves <count>`, `expect laid clicks <at most>`, `expect laid length <m> <tolerance>` | the line traced on the photo laid last: its curves, the points it was traced through, its length |
+| `expect laid radius <curve> <R>[/<R>...] <tolerance %>`, `expect laid speed <curve> <km/h>`, `expect laid nearly <curve> <0\|1>` | a curve of it: the radii of its arcs, the speed it's laid for, nearly straight (R 5 km and more) |
+| `expect laid slowtracks <km/h> <at least>`, `expect laid joined <0\|1>` | its tracks given the speed of a curve slowed down; its first track joined at its start to the one it goes on from |
+| `expect laykeys <tabs> <enters>`, `expect laycontinue <0\|1>` | the shapes switched with Tab and the lines laid with Enter so far; the lay tool goes on from the end of the line laid |
+| `expect layheights <fitted\|points\|level>` | the heights the line is laid at now: fitted to the ground (from the photo by itself till the heights are chosen), through the points clicked, level |
+| `expect laid steepest <per mille>`, `expect laywait <0\|1>`, `expect layguessed <count>` | the steepest grade of the tracks of the line laid last; the line waits for the terrain under its points to be laid; the points clicked whose height is a guess, no ground under them yet |
+| `expect station turnouts <count>`, `expect station turnout <0\|1> <type>`, `expect station moved <0\|1> <m> <tolerance>`, `expect station crossover <0\|1>` | the station traced on the photo last: the switches laid with its line; the type of the turnout it starts with (0) or ends with (1), `_` for spaces; how far the norms of the head moved that turnout; laid as a crossover of the solver |
+| `expect station alongside <spacing> <tolerance>`, `expect station free <count>`, `expect station status <text>`, `expect station shown <turnouts\|crossover\|alongside\|refused> <count>` | its run alongside a track: the spacing it was laid at, the tracks laid off it by no more than the tolerance; the free ends of the tracks of its line; the status of the lay tool holds the text; the same of the line shown while the points are clicked |
 
 Files `scenery/autotest_editor.<part>.scn` are copied next to the copy of the fixture as `autotest_editor_<case>_<part>.scn`, the name of
 the fixture in them made the name of its copy: scenarios of its map, for the scenario index (`autotest_editor.uses.scn`, a trainset on `s1`).
@@ -177,7 +194,7 @@ and the flow of the lay and the switch tools, a step at a time:
 
 | case | fix |
 | --- | --- |
-| `lf_1_lay_panel_states` | the panel of the lay tool goes from ready, its settings shown, to clicking, its settings folded to a line, to the line laid told over the settings, and back to ready when it's taken back; the same in the mode of a curve traced |
+| `lf_1_lay_panel_states` | the panel of the lay tool goes from ready, its settings shown, to clicking, its settings folded to a line, to the line laid told over the settings, and back to ready when it's taken back; the same traced on the photo |
 | `lf_2_switch_panel_states` | the panel of the switch tool stays ready after a switch refused, is placed after a switch laid, and tells a switch selected again after another one was laid |
 
 and the editing on the model of the track geometry (E4a of the plan of the track editing), with the setting on:
@@ -214,9 +231,44 @@ and the aerial photo with no fuss (stage 3 of laying the tracks over the aerial 
 | `ph_3_tracks_over_photo` | in the top view zoomed in under 0.5 m a pixel the tracks are drawn over the photo; without the photo they aren't |
 | `ph_4_toolbar_toggle` | the photo button of the toolbar of the tracks and ~ turn the photo on and off as the user's choice, the terrain of the model doesn't turn it on again; F1 lists ~ |
 
+and laying traced on the photo (`laymode traced`, `laysigma`, `laysample`: the points along a line of known curves of the norms, clicked
+as on the photo):
+
+| case | checks |
+| --- | --- |
+| `tr_1_three_curves` | a line of 3.2 km with three curves, clicked in 20 points at most, no Tab, one Enter: the three curves found, their radii within 3 %, laid at the speed of the line; the heights fitted to the ground by themselves |
+| `tr_2_nearly_straight` | a curve of R 9 km over 800 m, clicked every 200 m: a curve, nearly straight, its radius within 10 % |
+| `tr_3_compound` | a compound curve of R 600 and 400 m clicked along it: one curve of two radii, each within 3 % |
+| `tr_4_below_norms` | a curve of R 300 m on a line of 120 km/h laid slowed down to 70 km/h, its tracks given it; one of R 150 m, below the least radius of a main track, not laid |
+| `tr_5_continue` | after Enter the next clicks carry the line on from its end, joined to it; Esc ends it |
+| `tr_6_terrain_late` | the points clicked before the terrain under them came (the NMT held back with `nmtsettings hold 1`, the terrain made by the case with `terrainadd`, `terrainlevel`: no network, nothing waited for by the time): Enter waits for it with a line in the panel, Esc gives the wait up keeping the points, the line laid by itself once the terrain came; a first point clicked before it takes its height, no jump in the grade at the second point |
+| `st_1_station_track` | a station track between two heads in one run of clicks, no tool switched: from a click on the main track, along the diverging track of the turnout, the reverse curve and the track alongside, into the other turnout, a click on the main track; two turnouts Rz 60E1-300-1:9 fitted to the clicks, the track between them exactly 4.75 m off the main one and joined at both ends, one step of the history |
+| `st_2_crossover` | from a click on a track to one on the track 4.75 m beside it, only the points along the crossover between them: the crossover of the solver, two turnouts Rz 60E1-300-1:9, one step |
+| `st_3_alongside` | a line clicked about 4.08 m off a straight track laid exactly alongside it at 4.0 m |
+| `st_4_head_moved` | a turnout traced 6.3 m past the end of the one before it on the main track moved on to keep the 7.5 m straight the norms ask between them at 50 km/h, told so |
+
 and the assumptions of the project and the norms enforced when laying (`editor-project-setup.md`):
 
 | case | checks |
 | --- | --- |
 | `ps_1_setup_saved` | a scenery with none has no assumptions; set as the card's Start sets them they're the defaults of the laying and of the norms, written into the scenery (`//$j`) and read back the same after a reopen |
 | `ps_2_setup_project` | with the editing on the model the assumptions go into the project file, none into the scenery, and are read from there after a reopen with the setting off |
+
+The level crossings (stage 6): `roadlay <x0> <z0> <x1> <z1> <height> [lanes each way] [lane width]` lays a straight road as the road tool lays one, one step of
+the history; `crossingprobe` logs the pieces of the roads, their heights, rolls and gaps; `crossingfix` applies the fix of a crossing refused
+for the cant, as its button does; `crossinglaypanels <x> <z> [cbp | <inner> <outer>]` lays the crossing panels on the crossing of the
+road at the point, as the button of its window does (the panels CBP made of their drawings, or the models named); `crossingholes <x>
+<z> [file]` checks the crossing of the road at the point as built for what shows through it (road_crossing::check), writing the
+triangles and what it finds to the file for a map of it; `crossingpanels` logs
+the crossing panels found; `roadlanes <0|1>` draws the lanes of the roads or not;
+`workarea <surroundings|tracks|roads|terrain>` chooses the field of work.
+
+| case | checks |
+| --- | --- |
+| `rx_1_two_cants` | a road across two tracks side by side, one of them canted 35 mm, laid into the plane of the heads of each and cut along their rails; the cant changed, the road follows; one undo takes back the cant and the road over it, one more the road |
+| `rx_2_gaps_after_load` | the road laid into the rails is cut along them again as the scenery is loaded, by the road itself; a road away from the rails isn't |
+| `rx_3_panel` | crossing panels laid on the crossing: the road stays at the heads, cut along the rails, its surface left out under the panels, so its lanes stay at their top; moved away, the surface comes back; undo |
+| `rx_4_double_track_cant` | a road across the double track of a curve canted 150 mm, more than the 119 mm a crossing square to the tracks allows (Dz.U. 2025 poz. 1105, § 31 ust. 4): refused with its fix, the fix lowers the cant of each curve with its ramps and limits its speed; at 119 mm the grade line breaks at the facing heads by 12%, over the 5% of annex 5 pt 3: refused with its two fixes, o brought by its grade line into the plane of i, the road laid over both; undo takes the level back, then the fix of the cant |
+| `rx_5_cant_ramp` | a road across the straights on which the curves take their cant on is refused (no crossing on a cant ramp, § 31 ust. 3), left as laid; a road past the ramp, refused at 60 mm for the 6.2% break of the grade line at the heads side by side, is laid once its fix lowers both cants alike to 49 mm |
+| `rx_7_watertight` | the crossings as built checked for what shows through them (rays down every 2 cm, beside the edges, at slants, down the flangeways): a single track, 60 degrees, a curve, the double track at 119 mm in one plane, double tracks on curves 5.5 m apart crossed at 60 degrees (the cants lowered to keep the break of the grade line to 5%) and at 45 degrees (150 mm, in one plane), 4.5 m apart at 60 degrees, all with the panels CBP; nothing found (a ray through a crack under 0.02 mm the welded corners leave isn't counted) |
+| `rx_6_cbp_panels` | the crossing panels CBP made of their drawings laid along the double track of a canted curve (its cant lowered to keep the break of the grade line to 5%), inner and outer rows, the road leaving its surface out under them; undo; none on a curve of R 300 m (Id-111: R 600 m and more) |

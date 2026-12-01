@@ -538,6 +538,24 @@ namespace
                 }
             }
         }
+        // a road cut along the rails of a level crossing: the surface over its gaps as well, so where it's asked for the ground there it's
+        // the top of the road and not the bottom of a groove beside a rail (the grooves are only seen, nothing goes down into them)
+        if (false == Skiproads)
+            for (auto *road : simulation::Roads.sequence())
+            {
+                if (road == nullptr || road->m_editorremoved || road->bridges().empty())
+                    continue;
+                auto const &bridges{road->bridges()};
+                for (std::size_t i = 0; i + 2 < bridges.size(); i += 3)
+                {
+                    auto const &a{bridges[i].position};
+                    auto const &b{bridges[i + 1].position};
+                    auto const &c{bridges[i + 2].position};
+                    if (std::max({a.x, b.x, c.x}) < Min.x || std::min({a.x, b.x, c.x}) > Max.x || std::max({a.z, b.z, c.z}) < Min.y || std::min({a.z, b.z, c.z}) > Max.y)
+                        continue;
+                    Out.push_back({a, b, c});
+                }
+            }
         // the heightmap terrain answers for itself, with its full grid whatever is drawn of it
         if (Heightmap)
             EditorTerrain.gather_triangles(Min, Max, Out);
@@ -920,6 +938,8 @@ void editor_mode::push_snapshot(scene::basic_node *node, EditorSnapshot::Action 
     {
         snap.rotation = model->Angles();
         snap.scale = model->Scale();
+        // a crossing panel moved, added or taken away: the roads under it follow once the change is done
+        crossings_changed(*model);
     }
     else
     {
@@ -1055,6 +1075,8 @@ void editor_mode::undo_last()
         if (false == joined)
             break;
     }
+    // what the steps put back isn't a change for the level crossings to follow: the steps put the roads back themselves
+    crossings_after_history();
     if (touched.size() > 1)
     {
         // the one with the gizmo was recorded first, so it's taken back last
@@ -1260,6 +1282,7 @@ void editor_mode::redo_last()
         if (m_node != nullptr && std::find(touched.begin(), touched.end(), m_node) == touched.end())
             touched.push_back(m_node);
     } while (false == g_redo.empty() && g_redo.back().joined);
+    crossings_after_history();
     if (touched.size() > 1)
     {
         m_node = touched.front();
@@ -1435,6 +1458,7 @@ bool editor_mode::update()
     Global.editor_tracks = (current_work_area() == work_area::tracks);
     selftest_step();
     steps.step("selftest");
+    crossings_update();
     thumbnails_trim();
     // the drives of the switches go to the tips of their blades once, as the templates of the scenery are known
     if (false == m_drives_checked)
@@ -1758,6 +1782,7 @@ bool editor_mode::update()
     // roads: trajectories of the lanes, and the tools of the road window
     update_road_tool();
     draw_road_overlay();
+    render_crossing_fix();
     // a model clicked in the node bank with the select tool of the surroundings is the one inserted next: the insert tool takes over
     // with it. The select tool did nothing with the click, and the model went in only after the insert tool was chosen
     if (ui()->bank_picked() && current_work_area() == work_area::surroundings && ui()->mode() == nodebank_panel::MODIFY)
@@ -6431,7 +6456,7 @@ void editor_mode::render_help_menu()
 		ImGui::SetTooltip("%s", STR_C("The keys of the editor, for each field of work"));
 	ImGui::MenuItem(STR_C("Tutorial"), nullptr, &m_first_steps_open);
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Short lessons: the camera, laying track, curves, the radius at the bends, correcting a curve, joining, switches, switch templates, signals and posts, a whole line step by step, fixing, the gizmo, the grade line, terrain, older sceneries, saving and driving"));
+		ImGui::SetTooltip("%s", STR_C("Short lessons: the camera, laying track, laying from the photo, the radius at the bends, correcting a curve, joining, switches, switch templates, signals and posts, a whole line step by step, fixing, the gizmo, the grade line, terrain, older sceneries, saving and driving"));
 	ImGui::EndMenu();
 }
 
@@ -6876,14 +6901,17 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	      {"Esc", "Throws away the points not laid yet, but only when pressed twice within 3 seconds: the first press just warns. With no points left, Esc stops laying"}},
 	     {{first_step::tracks, "Open Tracks (F3)"}, {first_step::lay, "Turn laying on (L)"}, {first_step::laid, "Click a few points and press Enter"}},
 	     trial::lay},
-	    {"Curves",
-	     "curves",
-	     {{"LMB", "Every place where the line turns gets a curve, as big as fits. An orange label means the curve breaks the rules for the speed set in the panel"},
-	      {"Tab", "To copy a curve from the orthophoto: press Tab, then click points along the middle of the curve; it ends at the last one"},
-	      {"Alt", "Hold it while clicking: the direction jumps in steps of 15 degrees, or to the angle of a switch to a straight track nearby"},
-	      {"0 1 2 3", "After the first point: type a number and press Enter, and the next straight piece is that many metres long"},
-	      {"wheel", "The wheel alone zooms, as everywhere"}},
-	     {{first_step::bend, "Lay a track that turns"}, {first_step::trace, "Press Tab to copy a curve from the photo"}},
+	    {"Laying from the photo",
+	     // the clip of the curves showed Tab: none till one of the photo traced is recorded
+	     nullptr,
+	     {{"LMB", "With the photo on, the lay tool traces it: click points along the middle of the track you see, on the straights every 100-300 m, on the curves closer. The first point turns the view from above on"},
+	      {"LMB", "Straights and curves are recognised by themselves, very gentle ones and compound ones too. The labels tell what was understood: a straight and its length, a curve and its radius"},
+	      {"LMB", "An orange label: the curve is sharper than the rules allow at the speed of the line, so it is laid slower there, as the label says"},
+	      {"Backspace", "Takes back the last point. A point gone yellow is one the line could not follow: take it back and click again"},
+	      {"Enter", "Lays the track. The next clicks carry it on from its end; Esc ends it"},
+	      {"Tab", "Switches to the bends: each point a corner of straights, rounded with a curve. Without the photo laying starts with the bends"},
+	      {"wheel", "The wheel alone zooms, as everywhere; a click near the edge of the view moves the view on"}},
+	     {{first_step::trace_points, "Click a few points along the track on the photo"}, {first_step::trace, "Press Enter to lay them"}},
 	     trial::lay},
 	    {"Radius of the curves at the bends",
 	     nullptr,
@@ -7065,7 +7093,7 @@ char const *editor_mode::tutorial_of_tool()
 		return "";
 	};
 	if (m_lay.active)
-		return undone({"Laying track", "Radius of the curves at the bends", "Curves", "Joining tracks"});
+		return m_lay.mode == lay_mode::traced ? undone({"Laying from the photo", "Laying track", "Joining tracks"}) : undone({"Laying track", "Radius of the curves at the bends", "Laying from the photo", "Joining tracks"});
 	if (current_work_area() == work_area::terrain)
 		return undone({"Terrain model (NMT)"});
 	if (ui()->mode() != nodebank_panel::TRACK)
@@ -7487,9 +7515,10 @@ void editor_mode::render_shortcuts_window()
 	      {"Shift+LMB", "Add a track to the selection, drag: a box"},
 	      {"RMB on a track", "What can be done with it"},
 	      {"K", "Split the selected track at the cursor, a break of the grade at the height of the ground"},
-	      {"L, LMB, LMB...", "Lay track: each click a bend of the straights, eased with a large curve; Enter lays them; a click on a free end goes on from it"},
-	      {"Tab while laying", "The points clicked next go along the middle of a curve seen on the photo, which ends at the last one; Tab again: back to the bends"},
-	      {"Drag from a free end", "Lead a track out of it: a straight, an arc and a straight where a curve is traced (Tab); onto another free end: join the two"},
+	      {"L, LMB, LMB...", "Lay track: with the photo on, points along the middle of the track seen on it, its straights and curves recognised; without it, each click a bend of the straights, eased with a large curve. Enter lays them; a click on a free end goes on from it"},
+	      {"Tab while laying", "From the photo or the bends, for the points clicked so far and on"},
+	      {"Enter, LMB... while laying from the photo", "The line laid goes on from its end with the next clicks; Esc ends it"},
+	      {"Drag from a free end", "Lead a track out of it: a straight, an arc and a straight; onto another free end: join the two"},
 	      {"Ctrl+wheel", "Dragging from a free end: radius"},
 	      {"Shift+wheel", "Dragging over another free end: another way to join"},
 	      {"0-9 while laying", "Type the length of the next straight, Enter puts the point"},
@@ -8660,7 +8689,7 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             m_switch.one_sided = false == m_switch.one_sided;
             break;
         }
-        // laying: the bends of straights or a curve traced, for the points clicked from now on
+        // laying: the bends of straights or the line traced on the photo, for the points clicked so far and on
         if (is_press(Action) && false == anyModifier && ui()->mode() == nodebank_panel::TRACK && m_lay.active && false == ImGui::GetIO().WantTextInput)
             lay_switch_mode();
         break;
