@@ -479,10 +479,10 @@ bool TDynamicObject::followAxleClatter( double const dDOMoveLen )
         if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
          && physics->Vel > 0.1 ) {
             // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
-            auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
+            auto const clatterPitch { static_cast<float>( true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0 ) };
             axle.clatter
-                .pitch( frequency )
-                .gain( volume )
+                .pitch( clatterPitch )
+                .gain( static_cast<float>( volume ) )
                 .play();
             applyJointJolt( axleindex );
         }
