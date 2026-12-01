@@ -80,6 +80,15 @@ TEST_CASE("downhill, a controller that runs the power down takes the delay and t
 	CHECK(HandOffTime(0.6, 0.0, delay) == doctest::Approx(delay));
 }
 
+TEST_CASE("downhill, a stepped controller runs the power down at once at a steady pace") {
+
+	// a TRAXX (EIMCtrlType 1): set to T- the power runs down at 0.14 of full power a second, with no delay; at 0.7 of
+	// full power it takes 5 s, in which a train under power on 3 to 4 per mille gained 2.4 km/h and went past an
+	// 80 km/h limit
+	CHECK(HandOffTime(0.7, 0.14, 0.0) == doctest::Approx(5.0));
+	CHECK(HandOffTime(0.0, 0.14, 0.0) == doctest::Approx(0.0));
+}
+
 TEST_CASE("downhill, the power is forecast for as long as it takes to come off") {
 
 	// the Elf on full power, 0.9 m/s2, at 72 km/h: the gradient alone puts it below the hold speed, but its power

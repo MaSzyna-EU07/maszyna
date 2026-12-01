@@ -1,0 +1,38 @@
+{
+  "description": "A TRAXX (E186) with three coaches, the train brake pneumatic, on a gradient of 4 per mille at the 80 km/h of its timetable, to the signal at stop. On 4 per mille the train needs some power to hold the speed below the limit. Its stepped controller (EIMCtrlType 1) runs the power down at a steady pace once the AI asks for none, so the power is to be taken off in time not to exceed the 80 km/h.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_downgrade04.scn",
+  "timetable": "td_downgrade80.txt",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp/e186_v2 146_226-6 p160dc 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c1 dynamic pkp/bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c2 dynamic pkp/bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_c3 dynamic pkp/bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "expect": "standstill",
+  "duration": 600,
+  "timeout": 900,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "max_speed",
+      "limit": 80,
+      "tolerance": 0
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 1.0,
+      "hold": 20,
+      "min_distance": 2500,
+      "max_distance": 2700
+    }
+  ]
+}

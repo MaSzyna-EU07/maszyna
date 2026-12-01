@@ -360,7 +360,11 @@ onto the electric brake at the 80. It stops at the signal at 2689 m. `36wea_td_d
 with a 36WEa (Impuls, three cars): 57 switches before the fix, 5 with it. `elf22_td_downgrade09_restriction` runs an
 EN76 (Elf 22WE) there, whose four-position controller (`EIMCtrlType` 2) runs the power down over a few seconds rather
 than setting it to none: it is to keep within 1 km/h of the 80 (80.3 km/h at the most; with the power forecast as
-coming off at once, it ran up to 81.8 km/h).
+coming off at once, it ran up to 81.8 km/h). `traxx_coaches_td_downgrade04` (fragment `td_downgrade04.scn`, the same
+line with 4 per mille and no restriction) runs a TRAXX (E186) with three coaches, a train with a pneumatic brake that
+needs some power to hold its speed there. Its stepped controller (`EIMCtrlType` 1) runs the power down at 0.14 of full
+power a second once the AI asks for none: with the power forecast as coming off at once it ran up to 80.2 km/h, with
+the time it takes 78.0 km/h.
 
 `e6actad_genset_td_timetable` (fragment `td_timetable_genset.scn`) is the timetable run of a dual-mode vehicle on its
 genset (eu07/maszyna#536): an E6ACTad, the Dragon 2 "last mile" with a 520 kW diesel generator set. The game data has no
