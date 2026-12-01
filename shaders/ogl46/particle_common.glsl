@@ -25,6 +25,7 @@ struct smoke_source_s
 	vec4 settling; // x: velocity the particles settle at, m/s upwards, y: drag, per second, z: 1 when they settle (in place of motion), w: seconds they take to show up (fade_in:)
 	vec4 color; // rgb: colour of the smoke, lit by the lights of the pass
 	vec4 oldcolor; // rgb: colour lit as the cpu does it, without the lights (gfx.smoke.lighting off)
+	vec4 span; // xyz: the births are spread along this vector, half of it to either side of the emitter, w: 1 when they're launched across it, to either side
 };
 
 // what a draw of a particle reads, as attributes of an instance

@@ -649,6 +649,7 @@ bool vulkan14_renderer::Render()
 	scene.lamps.begin_frame(m_commands, value);
 	scene.cabprobe.begin_frame(value);
 	scene.skyocclusion.begin_frame(value);
+	scene.snowwake.begin_frame(value);
 	if (scene.terrain)
 	{
 		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
@@ -745,7 +746,7 @@ bool vulkan14_renderer::Render()
 		scene.images_ready = true;
 		std::vector<vk14::image *> const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
 		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
-		                                          scene.skyocclusion_empty.get()};
+		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get()};
 		std::vector<vk14::image_use> clears;
 		for (auto *image : standins)
 		{
@@ -847,6 +848,9 @@ bool vulkan14_renderer::Render()
 		if (false == Global.gfx_skiprendering)
 		{
 			scene.skyocclusion.update(simulation::Region, Global.pCamera.Pos, -m_sunlight.direction);
+			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame
+			// (the fog along the ray alone, gfx.fog 0, has no volume to take it)
+			scene.snowwake.update(simulation::Particles.snow_haze(), Global.pCamera.Pos, Global.gfx_fog == 1 ? snow_wake_level() : 0);
 		}
 	}
 	else
@@ -854,6 +858,7 @@ bool vulkan14_renderer::Render()
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
 		scene.skyocclusion.clear();
+		scene.snowwake.clear();
 		scene.lamps.reset_lamps();
 		scene.lamps.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
@@ -873,6 +878,9 @@ bool vulkan14_renderer::Render()
 	}
 	// what the maps of the occlusion of the sky were given, copied to them
 	scene.skyocclusion.flush(m_commands);
+	// and the map of the haze of the snow; the weather block of the frame says where it lies
+	scene.snowwake.flush(m_commands);
+	m_weatherstate.snow_wake(scene.snowwake.origin(Global.pCamera.Pos), scene.snowwake.params());
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records

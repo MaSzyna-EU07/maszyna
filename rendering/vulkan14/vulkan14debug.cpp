@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14context.h"
 
+#include "rendering/particles.h"
 #include "rendering/common/exposure.h"
 #include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
@@ -171,6 +172,10 @@ std::string vulkan14_renderer::scene_info()
 	if (Global.gfx_skyvisibility > 0)
 	{
 		text += " " + scene.skyocclusion.info() + "\n";
+	}
+	if (snow_wake_level() > 0)
+	{
+		text += " " + scene.snowwake.info() + "\n";
 	}
 	text += cascades + line(" submodels:", colour.submodels, shadowstats.submodels) + line(" paths:    ", colour.paths, shadowstats.paths) +
 	        line(" shapes:   ", colour.shapes, shadowstats.shapes) + " traction: " + to_string(colour.traction, 7) + "\n" + " lines:    " + to_string(colour.lines, 7) + "\n" +

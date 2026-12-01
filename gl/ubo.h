@@ -109,6 +109,10 @@ namespace gl
     // the probe of the cab drawn last, a small level of its albedo, which the drawing of the probe reads to tell where the windows of
     // the cab are (gfx::cab_probe, gl::scene_ubs::cab_probe_sun). bound directly, like the ones above
     const size_t CAB_PROBE_MASK_TEX = MAX_TEXTURES + HELPER_TEXTURES + 19;
+    // the haze of the snow the vehicles throw up, a map around the camera (gfx.snow.wake, gfx::snow_wake_field,
+    // gl::weather_ubs::snow_wake_*; RGBA16F: the extinction at the ground, the height of its top, the height of its base), which the
+    // fog volume takes into its density. bound directly, like the ones above (20 and 21 are WATER_SNOW_*_TEX, below)
+    const size_t SNOW_WAKE_TEX = MAX_TEXTURES + HELPER_TEXTURES + 22;
 
     struct scene_ubs
     {
@@ -634,14 +638,21 @@ namespace gl
         // what lies on the heads of the rails and the surfaces in the open (environment/railsurface.h, the same state the adhesion of
         // the rails comes from): x the water, y the ice, z the leaves, 0..1, w the ice on the wires of the catenary, mm
         glm::vec4 surface_state;
+        // the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::snow_wake_field, SNOW_WAKE_TEX): xy world x and z of the
+        // middle of its map from the camera of the pass, z the height the bases of its texels are from, from the camera, w 1 when the
+        // map holds any
+        glm::vec4 snow_wake_origin;
+        // x 1 / the side of the map, m, y the texels across it, z the width of its edge the haze fades out over, as a share of the
+        // side, w how much the haze billows (the noise of the fog taken into its density and its top), 0..1
+        glm::vec4 snow_wake_params;
         cloud_layer_ubs cloud_layers[MAX_CLOUD_LAYERS];
         // filled on the gpu (fog_horizon.comp) while the atmosphere is used, by the cpu otherwise
         glm::vec4 fog_horizon[FOG_HORIZON_SAMPLES];
     };
 
-    static_assert(offsetof(weather_ubs, cloud_layers) == 256, "bad layout of weather_ubs");
-    static_assert(offsetof(weather_ubs, fog_horizon) == 256 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
-    static_assert(sizeof(weather_ubs) == 256 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
+    static_assert(offsetof(weather_ubs, cloud_layers) == 288, "bad layout of weather_ubs");
+    static_assert(offsetof(weather_ubs, fog_horizon) == 288 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
+    static_assert(sizeof(weather_ubs) == 288 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
 
     // the weather buffer is written by fog_horizon.comp as a storage block bound here for the pass. the point is one of the
     // instance culling, which binds its buffers before every use
@@ -728,8 +739,11 @@ namespace gl
         glm::vec4 settling;
         glm::vec4 color;
         glm::vec4 oldcolor;
+        // xyz: the births are spread along this vector, half of it to either side of the emitter (the cloud of snow of a vehicle,
+        // along it), w: 1 when the particles are launched across it, to either side, instead of all around
+        glm::vec4 span;
     };
-    static_assert(sizeof(particle_smoke_source) == 176, "bad size of particle_smoke_source");
+    static_assert(sizeof(particle_smoke_source) == 192, "bad size of particle_smoke_source");
 
     // layout std430: GLSL particle_draw_s, read by the draws as attributes of instances
     struct particle_draw

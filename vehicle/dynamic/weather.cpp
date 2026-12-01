@@ -21,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/psychrometry.h"
 #include "environment/snowcover.h"
 #include "utilities/utilities.h"
+#include "vehicle/snowwake.h"
+#include "rendering/particles.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,12 +31,18 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
 
     Track.snow = 0.0;
     Track.snow_density = 0.0;
+    m_snowahead = 0.0;
+    m_snowlifted = 0.0;
+    m_snowthrown = 0.f;
     if( false == Global.physics_snow ) { return; }
     auto const moving { std::abs( physics->V() ) > 0.05 };
     for( auto *axle : { &Axle0, &Axle1 } ) {
         auto *track { axle->GetTrack() };
         // the tracks of the trains; the roads keep their snow as they are
         if( ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
+        // a metre and a half to either side, without the slack of the passage: behind the axle it's cleared, before it not yet
+        auto const distance { axle->GetTranslation() };
+        m_snowahead = std::max( { m_snowahead, track->snow_at( distance + 1.5, 0.0 ), track->snow_at( distance - 1.5, 0.0 ) } );
         Track.snow = std::max( Track.snow, track->snow_at( axle->GetTranslation() ) );
         if( moving ) {
             track->snow_cleared( axle->GetTranslation() );
@@ -43,8 +51,42 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
     if( Track.snow > 0.0 ) {
         Track.snow_density = simulation::Environment.weather().snow().density();
     }
+    // what it throws up: the vehicles behind the first one go over the track it cleared, and still lift the snow beside it. none
+    // lies beside a track in a tunnel
+    auto const &snow { simulation::Environment.weather().snow() };
+    auto const tunnel { ( MyTrack != nullptr ) && ( MyTrack->eEnvironment == e_tunnel ) };
+    m_snowlifted = snow_wake::lifted( m_snowahead, tunnel ? 0.0 : static_cast<double>( snow.depth() ) );
+    m_snowthrown = snow_wake::strength( { physics->V(), m_snowlifted, snow.fresh(), snow.wetness() } );
+    // the first time it goes through snow which can fly up: the source of the particles of its cloud, all along it a little over
+    // the heads of the rails, which also has it stir the haze of the snow over its track (particle_manager::update())
+    if( auto const level { snow_wake_level() }; moving && ( false == m_snowwake ) && ( m_snowlifted > 0.02 ) && ( level > snow_wake::LEVEL_NONE ) ) {
+        m_snowwake = true;
+        simulation::Particles.insert_snow_wake( this, { 0.0, 0.25, 0.0 }, static_cast<float>( std::max( physics->Dim.L - 1.0, 1.0 ) ), level );
+    }
 }
 
+void TDynamicObject::stir_snow_haze( snow_wake::haze &Haze, double const Timedelta ) const {
+
+    if( ( false == bEnabled ) || ( m_snowthrown <= 0.f ) ) { return; }
+    auto const front { VectorFront() };
+    auto const speed { physics->V() };
+    snow_wake::stir stir;
+    stir.velocity = glm::vec3{ front * speed };
+    stir.way = static_cast<float>( std::abs( speed ) * Timedelta );
+    stir.seconds = static_cast<float>( Timedelta );
+    stir.strength = m_snowthrown;
+    // a vehicle without its size in the .fiz is taken for a car
+    stir.height = ( physics->Dim.H > 0.0 ? static_cast<float>( physics->Dim.H ) : 4.f );
+    stir.width = ( physics->Dim.W > 0.0 ? static_cast<float>( physics->Dim.W ) : 3.f );
+    stir.pass = Haze.begin_pass();
+    // a place every spacing of the slices
+    auto const length { std::max( physics->Dim.L, 1.0 ) };
+    auto const places { std::max( static_cast<int>( std::ceil( length / snow_wake::haze::SPACING ) ) + 1, 2 ) };
+    for( int place = 0; place < places; ++place ) {
+        stir.place = vPosition + front * ( length * ( static_cast<double>( place ) / ( places - 1 ) - 0.5 ) );
+        Haze.stir( stir );
+    }
+}
 
 void TDynamicObject::rails_on_track( TTrackParam &Track ) {
 

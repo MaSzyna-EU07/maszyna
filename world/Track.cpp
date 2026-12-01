@@ -3174,14 +3174,14 @@ double constexpr SNOW_TRACK_DRIFT { 1.5 };
 
 } // namespace
 
-double TTrack::snow_at( double const Distance ) const {
+double TTrack::snow_at( double const Distance, double const Slack ) const {
 
     if( false == Global.physics_snow ) { return 0.0; }
     auto const &snow { simulation::Environment.weather().snow() };
     auto const cleared {
         ( m_snow.from <= m_snow.to )
-     && ( Distance >= m_snow.from - 1.0 )
-     && ( Distance <= m_snow.to + 1.0 ) };
+     && ( Distance >= m_snow.from - Slack )
+     && ( Distance <= m_snow.to + Slack ) };
     auto const since { snow.brought() - ( cleared ? m_snow.now : m_snow.before ) };
     auto const around { static_cast<double>( snow.depth() ) * ( 1.0 + SNOW_TRACK_DRIFT * static_cast<double>( snow.drift() ) ) };
     return std::clamp( since, 0.0, around );

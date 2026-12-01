@@ -1,0 +1,158 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "rendering/vulkan14/vulkan14snowwake.h"
+
+#include "rendering/vulkan14/vulkan14commands.h"
+#include "utilities/Logs.h"
+
+namespace vk14
+{
+
+namespace
+{
+
+// the compute pass of the fog reads it; the other stages have it in their pass sets
+VkPipelineStageFlags2 const READ_STAGES{VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT};
+
+} // namespace
+
+snow_wake_map::~snow_wake_map()
+{
+	let_go();
+}
+
+void snow_wake_map::init(allocator &Memory, deletion_queue &Deletions)
+{
+	m_memory = &Memory;
+	m_deletions = &Deletions;
+}
+
+void snow_wake_map::destroy()
+{
+	// the device is idle: the map goes at once
+	m_deletions = nullptr;
+	let_go();
+	m_memory = nullptr;
+}
+
+bool snow_wake_map::gpu_allocate(int const Side)
+{
+	let_go();
+	if ((m_memory == nullptr) || (Side <= 0))
+	{
+		return false;
+	}
+	image_desc desc;
+	desc.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+	desc.extent = {static_cast<std::uint32_t>(Side), static_cast<std::uint32_t>(Side), 1};
+	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	m_map = std::make_shared<image>();
+	if (false == m_map->create(*m_memory, desc, "snow wake"))
+	{
+		m_map.reset();
+		return false;
+	}
+	m_ready = false;
+	m_fresh = true;
+	return true;
+}
+
+void snow_wake_map::gpu_release()
+{
+	let_go();
+}
+
+void snow_wake_map::let_go()
+{
+	m_ready = false;
+	m_fresh = false;
+	m_patches.clear();
+	m_data.clear();
+	if ((m_deletions != nullptr) && m_map)
+	{
+		// the frames in flight may still read it
+		m_deletions->push(m_value, [map = std::move(m_map)]() {});
+	}
+	m_map.reset();
+}
+
+void snow_wake_map::gpu_upload(int const X, int const Y, int const Width, int const Height, std::uint16_t const *Texels)
+{
+	if ((false == bool(m_map)) || (Width <= 0) || (Height <= 0))
+	{
+		return;
+	}
+	auto const size{static_cast<std::size_t>(Width) * Height * 4 * sizeof(std::uint16_t)};
+	auto const offset{m_data.size()};
+	m_data.resize(offset + size);
+	std::memcpy(m_data.data() + offset, Texels, size);
+	m_patches.push_back(patch{X, Y, Width, Height, offset});
+}
+
+void snow_wake_map::flush(command_stream *Commands)
+{
+	if ((Commands == nullptr) || (false == bool(m_map)) || (m_patches.empty() && (false == m_fresh)))
+	{
+		return;
+	}
+	transition(Commands, *m_map, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	if (m_fresh)
+	{
+		// nothing of the haze where no rectangle was given yet
+		VkClearColorValue const none{};
+		VkImageSubresourceRange const all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+		Commands->clear_color_image(m_map->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &none, 1, &all);
+		m_fresh = false;
+	}
+	if (false == m_patches.empty())
+	{
+		auto staging{std::make_shared<buffer>()};
+		if ((false == staging->create(*m_memory, static_cast<VkDeviceSize>(m_data.size()), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "snow wake upload")) || (staging->mapped() == nullptr))
+		{
+			ErrorLog("snow wake: no staging buffer for the map");
+		}
+		else
+		{
+			std::memcpy(staging->mapped(), m_data.data(), m_data.size());
+			staging->flush(0, static_cast<VkDeviceSize>(m_data.size()));
+			std::vector<VkBufferImageCopy2> regions;
+			regions.reserve(m_patches.size());
+			for (auto const &entry : m_patches)
+			{
+				VkBufferImageCopy2 region{};
+				region.sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2;
+				region.bufferOffset = static_cast<VkDeviceSize>(entry.offset);
+				region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+				region.imageOffset = {entry.x, entry.y, 0};
+				region.imageExtent = {static_cast<std::uint32_t>(entry.width), static_cast<std::uint32_t>(entry.height), 1};
+				regions.push_back(region);
+			}
+			VkCopyBufferToImageInfo2 info{};
+			info.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2;
+			info.srcBuffer = staging->handle();
+			info.dstImage = m_map->handle();
+			info.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+			info.regionCount = static_cast<std::uint32_t>(regions.size());
+			info.pRegions = regions.data();
+			Commands->copy_buffer_to_image2(&info);
+			if (m_deletions != nullptr)
+			{
+				m_deletions->push(m_value, [staging]() {});
+			}
+		}
+	}
+	transition(Commands, *m_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, READ_STAGES, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+	m_patches.clear();
+	m_data.clear();
+	m_ready = true;
+}
+
+} // namespace vk14
