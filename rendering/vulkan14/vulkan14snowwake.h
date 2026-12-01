@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the map of the haze of the snow the vehicles throw up in the vulkan renderer (gfx::snow_wake_field, opengl46_snow_wake): the
+// the map of the haze of the snow the vehicles throw up in the vulkan renderer (gfx::SnowWakeField, OpenGL46SnowWake): the
 // image of the map. the rectangles it is given in a frame are copied at once with the commands of the frame (flush()), from a
 // staging buffer of the slot of the frame, made once as large as the map and used again when the slot comes round: the map
 // changes every frame for a while after each train
@@ -25,37 +25,37 @@ namespace vk14
 
 class command_stream;
 
-class snow_wake_map : public gfx::snow_wake_field
+class SnowWakeMap : public gfx::SnowWakeField
 {
   public:
-	snow_wake_map() = default;
-	~snow_wake_map() override;
+	SnowWakeMap() = default;
+	~SnowWakeMap() override;
 	// Memory, Deletions: what the map is made and let go with; called once
-	void init(allocator &Memory, deletion_queue &Deletions);
+	void Init(allocator &Memory, deletion_queue &Deletions);
 	// the map goes (the device is about to)
-	void destroy();
+	void Destroy();
 	// Value: of the timeline the gpu reaches when it's done with the frame being recorded, Slot: the frame in flight it is recorded
 	// in, whose staging buffer the gpu is done with by now
-	void begin_frame(std::uint64_t const Value, std::uint32_t const Slot)
+	void BeginFrame(std::uint64_t const Value, std::uint32_t const Slot)
 	{
 		m_value = Value;
 		m_slot = Slot;
 	}
 	// the rectangles given in the frame copied to the map, which is left in the layout the fog reads it in
-	void flush(command_stream *Commands);
+	void Flush(command_stream *Commands);
 	// the map once it was written, for the pass sets; null: the stand-in is read
-	image *map() const
+	image *Map() const
 	{
 		return m_ready ? m_map.get() : nullptr;
 	}
 
   protected:
-	bool gpu_allocate(int const Side) override;
-	void gpu_release() override;
-	void gpu_upload(int const X, int const Y, int const Width, int const Height, std::uint16_t const *Texels) override;
+	bool gpuAllocate(int const Side) override;
+	void gpuRelease() override;
+	void gpuUpload(int const X, int const Y, int const Width, int const Height, std::uint16_t const *Texels) override;
 
   private:
-	void let_go();
+	void letGo();
 	// the staging buffer of the slot of the frame, large enough for Size bytes; null when it can't be made
 	buffer *staging(VkDeviceSize const Size);
 
@@ -69,7 +69,7 @@ class snow_wake_map : public gfx::snow_wake_field
 	bool m_ready{false};
 	bool m_fresh{false}; // just made: cleared before the first copy
 	// the rectangles waiting for the copy: where, and their data one after another
-	struct patch
+	struct Patch
 	{
 		int x;
 		int y;
@@ -77,7 +77,7 @@ class snow_wake_map : public gfx::snow_wake_field
 		int height;
 		std::size_t offset; // in m_data
 	};
-	std::vector<patch> m_patches;
+	std::vector<Patch> m_patches;
 	std::vector<std::uint8_t> m_data;
 };
 

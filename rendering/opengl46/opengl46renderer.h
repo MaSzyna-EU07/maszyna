@@ -854,7 +854,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the occlusion of the sky and of the sun by the scenery around the camera (tunnels, bridges, roofs: the track T)
 	opengl46_sky_occlusion m_skyocclusion;
 	// the haze of the snow the vehicles throw up (gfx.snow.wake): its map around the camera, for the fog volume
-	opengl46_snow_wake m_snowwake;
+	OpenGL46SnowWake m_snowwake;
 	// the snow lying around the camera, from the maps above
 	opengl46_snow m_snow;
 

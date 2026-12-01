@@ -109,7 +109,7 @@ namespace gl
     // the probe of the cab drawn last, a small level of its albedo, which the drawing of the probe reads to tell where the windows of
     // the cab are (gfx::cab_probe, gl::scene_ubs::cab_probe_sun). bound directly, like the ones above
     const size_t CAB_PROBE_MASK_TEX = MAX_TEXTURES + HELPER_TEXTURES + 19;
-    // the haze of the snow the vehicles throw up, a map around the camera (gfx.snow.wake, gfx::snow_wake_field,
+    // the haze of the snow the vehicles throw up, a map around the camera (gfx.snow.wake, gfx::SnowWakeField,
     // gl::weather_ubs::snow_wake_*; RGBA16F: the extinction at the ground, the height of its top, the height of its base), which the
     // fog volume takes into its density. bound directly, like the ones above (20 and 21 are WATER_SNOW_*_TEX, below)
     const size_t SNOW_WAKE_TEX = MAX_TEXTURES + HELPER_TEXTURES + 22;
@@ -638,7 +638,7 @@ namespace gl
         // what lies on the heads of the rails and the surfaces in the open (environment/railsurface.h, the same state the adhesion of
         // the rails comes from): x the water, y the ice, z the leaves, 0..1, w the ice on the wires of the catenary, mm
         glm::vec4 surface_state;
-        // the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::snow_wake_field, SNOW_WAKE_TEX): xy world x and z of the
+        // the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::SnowWakeField, SNOW_WAKE_TEX): xy world x and z of the
         // middle of its map from the camera of the pass, z the height the bases of its texels are from, from the camera, w 1 when the
         // map holds any
         glm::vec4 snow_wake_origin;

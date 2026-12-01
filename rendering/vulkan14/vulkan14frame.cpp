@@ -649,7 +649,7 @@ bool vulkan14_renderer::Render()
 	scene.lamps.begin_frame(m_commands, value);
 	scene.cabprobe.begin_frame(value);
 	scene.skyocclusion.begin_frame(value);
-	scene.snowwake.begin_frame(value, slot);
+	scene.snowwake.BeginFrame(value, slot);
 	if (scene.terrain)
 	{
 		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
@@ -835,8 +835,8 @@ bool vulkan14_renderer::Render()
 			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
 			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
 			// map lies: the fog volume reads this frame's map from this frame's place. the copy to the map is recorded below
-			scene.snowwake.update(simulation::Particles.snow_haze(), Global.pCamera.Pos, Global.gfx_fog == 1 ? snow_wake_level() : 0);
-			m_weatherstate.snow_wake(scene.snowwake.origin(Global.pCamera.Pos), scene.snowwake.params());
+			scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, Global.gfx_fog == 1 ? SnowWakeLevel() : 0);
+			m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params());
 			update_weather();
 		}
 		if (m_asyncframe)
@@ -860,7 +860,7 @@ bool vulkan14_renderer::Render()
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
 		scene.skyocclusion.clear();
-		scene.snowwake.clear();
+		scene.snowwake.Clear();
 		m_weatherstate.snow_wake(glm::vec4{0.f}, glm::vec4{0.f});
 		scene.lamps.reset_lamps();
 		scene.lamps.reset_headlights();
@@ -882,7 +882,7 @@ bool vulkan14_renderer::Render()
 	// what the maps of the occlusion of the sky were given, copied to them
 	scene.skyocclusion.flush(m_commands);
 	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
-	scene.snowwake.flush(m_commands);
+	scene.snowwake.Flush(m_commands);
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records

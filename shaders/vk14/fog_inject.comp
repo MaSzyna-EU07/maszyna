@@ -284,7 +284,7 @@ bool cell_history(ivec3 cell, out vec3 previous)
 	return all(greaterThanEqual(previous, vec3(0.0))) && all(lessThanEqual(previous, vec3(1.0)));
 }
 
-// the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::snow_wake_field): what its map holds over the place of a point
+// the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::SnowWakeField): what its map holds over the place of a point
 // (its offset from the camera along the world axes), by the height of the point over the rails there; extinction, 1/m. the map is
 // smooth: the billows of the cloud are the noise of the fog, a tile of it about 14 m, drifting with the fog (a whole number of
 // tiles to a patch of the fog, so nothing jumps where the place of the camera in the noise wraps)

@@ -55,23 +55,23 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
     // lies beside a track in a tunnel
     auto const &snow { simulation::Environment.weather().snow() };
     auto const tunnel { ( MyTrack != nullptr ) && ( MyTrack->eEnvironment == e_tunnel ) };
-    m_snowlifted = snow_wake::lifted( m_snowahead, tunnel ? 0.0 : static_cast<double>( snow.depth() ) );
-    m_snowthrown = snow_wake::strength( { physics->V(), m_snowlifted, snow.fresh(), snow.wetness() } );
+    m_snowlifted = snow_wake::Lifted( m_snowahead, tunnel ? 0.0 : static_cast<double>( snow.depth() ) );
+    m_snowthrown = snow_wake::Strength( { physics->V(), m_snowlifted, snow.fresh(), snow.wetness() } );
     // the first time it goes through snow which can fly up, it joins the vehicles throwing up a cloud: it stirs the haze of the
     // snow over its track, and once near the camera it gets the source of the particles of its cloud, all along it a little over
     // the heads of the rails (particle_manager::update())
-    if( auto const level { snow_wake_level() }; moving && ( false == m_snowwake ) && ( m_snowlifted > 0.02 ) && ( level > snow_wake::LEVEL_NONE ) ) {
+    if( auto const level { SnowWakeLevel() }; moving && ( false == m_snowwake ) && ( m_snowlifted > 0.02 ) && ( level > snow_wake::LEVEL_NONE ) ) {
         m_snowwake = true;
         simulation::Particles.insert_snow_wake( this, { 0.0, 0.25, 0.0 }, static_cast<float>( std::max( physics->Dim.L - 1.0, 1.0 ) ), level );
     }
 }
 
-void TDynamicObject::stir_snow_haze( snow_wake::haze &Haze, double const Timedelta ) const {
+void TDynamicObject::stir_snow_haze( snow_wake::Haze &Into, double const Timedelta ) const {
 
     if( ( false == bEnabled ) || ( m_snowthrown <= 0.f ) ) { return; }
     auto const front { VectorFront() };
     auto const speed { physics->V() };
-    snow_wake::stir stir;
+    snow_wake::Stir stir;
     stir.velocity = glm::vec3{ front * speed };
     stir.way = static_cast<float>( std::abs( speed ) * Timedelta );
     stir.seconds = static_cast<float>( Timedelta );
@@ -79,13 +79,13 @@ void TDynamicObject::stir_snow_haze( snow_wake::haze &Haze, double const Timedel
     // a vehicle without its size in the .fiz is taken for a car
     stir.height = ( physics->Dim.H > 0.0 ? static_cast<float>( physics->Dim.H ) : 4.f );
     stir.width = ( physics->Dim.W > 0.0 ? static_cast<float>( physics->Dim.W ) : 3.f );
-    stir.pass = Haze.begin_pass();
+    stir.pass = Into.BeginPass();
     // a place every spacing of the slices
     auto const length { std::max( physics->Dim.L, 1.0 ) };
-    auto const places { std::max( static_cast<int>( std::ceil( length / snow_wake::haze::SPACING ) ) + 1, 2 ) };
+    auto const places { std::max( static_cast<int>( std::ceil( length / snow_wake::Haze::SPACING ) ) + 1, 2 ) };
     for( int place = 0; place < places; ++place ) {
         stir.place = vPosition + front * ( length * ( static_cast<double>( place ) / ( places - 1 ) - 0.5 ) );
-        Haze.stir( stir );
+        Into.Stir( stir );
     }
 }
 

@@ -223,7 +223,7 @@ vec3 lamp_segment(light_s lamp, light_s cone, vec3 start, vec3 direction, float 
 	return sum * (0.5 * (last - first) / (reach * max(span, 1e-4)));
 }
 
-// the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::snow_wake_field): what its map holds over the place of a point
+// the haze of the snow the vehicles throw up (gfx.snow.wake, gfx::SnowWakeField): what its map holds over the place of a point
 // (its offset from the camera along the world axes), by the height of the point over the rails there; extinction, 1/m. the map is
 // smooth: the billows of the cloud are the noise of the fog, a tile of it about 14 m, drifting with the fog (a whole number of
 // tiles to a patch of the fog, so nothing jumps where the place of the camera in the noise wraps)

@@ -82,7 +82,7 @@ class weather_state
 	// the fog of a pass: the volume of the main view (made in the same frame), or along the ray. Size: the target of the pass
 	void setup_pass(bool const Volume, glm::ivec2 const &Size);
 
-	// the map of the haze of the snow the vehicles throw up, for the fog volume (gfx::snow_wake_field::origin(), params()): kept
+	// the map of the haze of the snow the vehicles throw up, for the fog volume (gfx::SnowWakeField::Origin(), Params()): kept
 	// until set again
 	void snow_wake(glm::vec4 const &Origin, glm::vec4 const &Params)
 	{

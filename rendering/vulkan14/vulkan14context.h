@@ -484,7 +484,7 @@ struct scene_state
 	sky_occlusion_maps skyocclusion;
 	std::shared_ptr<image> skyocclusion_heights_empty, skyocclusion_empty;
 	// the haze of the snow the vehicles throw up (gfx.snow.wake): its map around the camera, and the stand-in read without one
-	snow_wake_map snowwake;
+	SnowWakeMap snowwake;
 	std::shared_ptr<image> snowwake_empty;
 	// the materials of the heightmap terrain (the stage P6), made with the bank of the textures
 	std::unique_ptr<terrain_materials> terrain;

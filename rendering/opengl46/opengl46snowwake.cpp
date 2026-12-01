@@ -16,7 +16,7 @@ namespace
 {
 
 // read between its texels, nothing past its edge (the haze fades out before it)
-GLuint make_map(int const Side)
+GLuint makeMap(int const Side)
 {
 	GLuint texture{0};
 	glCreateTextures(GL_TEXTURE_2D, 1, &texture);
@@ -32,7 +32,7 @@ GLuint make_map(int const Side)
 
 } // namespace
 
-opengl46_snow_wake::~opengl46_snow_wake()
+OpenGL46SnowWake::~OpenGL46SnowWake()
 {
 	if (m_map != 0)
 		glDeleteTextures(1, &m_map);
@@ -40,36 +40,36 @@ opengl46_snow_wake::~opengl46_snow_wake()
 		glDeleteTextures(1, &m_empty);
 }
 
-void opengl46_snow_wake::init()
+void OpenGL46SnowWake::Init()
 {
 	// a sampler with no texture to read from is undefined, also where the fog doesn't read it
-	m_empty = make_map(1);
-	bind();
+	m_empty = makeMap(1);
+	Bind();
 }
 
-void opengl46_snow_wake::bind() const
+void OpenGL46SnowWake::Bind() const
 {
 	glBindTextureUnit(static_cast<GLuint>(gl::SNOW_WAKE_TEX), (m_map != 0) ? m_map : m_empty);
 }
 
-bool opengl46_snow_wake::gpu_allocate(int const Side)
+bool OpenGL46SnowWake::gpuAllocate(int const Side)
 {
-	gpu_release();
-	m_map = make_map(Side);
-	bind();
+	gpuRelease();
+	m_map = makeMap(Side);
+	Bind();
 	return m_map != 0;
 }
 
-void opengl46_snow_wake::gpu_release()
+void OpenGL46SnowWake::gpuRelease()
 {
 	if (m_map != 0)
 		glDeleteTextures(1, &m_map);
 	m_map = 0;
 	if (m_empty != 0)
-		bind();
+		Bind();
 }
 
-void opengl46_snow_wake::gpu_upload(int const X, int const Y, int const Width, int const Height, std::uint16_t const *Texels)
+void OpenGL46SnowWake::gpuUpload(int const X, int const Y, int const Width, int const Height, std::uint16_t const *Texels)
 {
 	if (m_map == 0)
 		return;

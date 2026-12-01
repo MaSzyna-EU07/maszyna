@@ -22,7 +22,7 @@ float smoothstep(float const Edge0, float const Edge1, float const Value)
 	return t * t * (3.f - 2.f * t);
 }
 
-// the haze of a slice of the air (snow_wake::haze::state()). the figures are set by what trains in dry powder look like (films of
+// the haze of a slice of the air (snow_wake::Haze::State()). the figures are set by what trains in dry powder look like (films of
 // trains passing stations at 160 to 200 km/h): a smooth haze, thin under the first vehicle and up to the roofs by the end of a long
 // train, a cloud higher and wider than the train rolling up behind its last vehicle, thick for 3 to 6 seconds, gone in 10 to 15
 //
@@ -50,7 +50,7 @@ float constexpr THIN_WIDTH{4.2f};
 
 } // namespace
 
-int snow_wake::level(std::string_view const Value)
+int snow_wake::ParseLevel(std::string_view const Value)
 {
 	if (std::array<std::string_view, 5> const off{"no", "false", "off", "none", "0"}; std::ranges::find(off, Value) != off.end())
 	{
@@ -63,9 +63,9 @@ int snow_wake::level(std::string_view const Value)
 	return LEVEL_MEDIUM;
 }
 
-snow_wake::detail snow_wake::detail_of(int const Level)
+snow_wake::Detail snow_wake::DetailOf(int const Level)
 {
-	// a particle lives up to about 3 seconds and a vehicle throws up to 4 times the rate (rate_scale()): the places are the
+	// a particle lives up to about 3 seconds and a vehicle throws up to 4 times the rate (RateScale()): the places are the
 	// most alive at once, with a margin
 	if (Level >= LEVEL_MAX)
 	{
@@ -78,16 +78,16 @@ snow_wake::detail snow_wake::detail_of(int const Level)
 	return {};
 }
 
-float snow_wake::detail_share(detail const &Detail, double const Distance)
+float snow_wake::DetailShare(Detail const &Of, double const Distance)
 {
-	if (Detail.none <= Detail.full)
+	if (Of.noneFrom <= Of.fullUpTo)
 	{
 		return 0.f;
 	}
-	return 1.f - smoothstep(Detail.full, Detail.none, static_cast<float>(Distance));
+	return 1.f - smoothstep(Of.fullUpTo, Of.noneFrom, static_cast<float>(Distance));
 }
 
-std::uint64_t snow_wake::haze::cell_of(glm::dvec3 const &Place)
+std::uint64_t snow_wake::Haze::cellOf(glm::dvec3 const &Place)
 {
 	// 26 bits of the place along x and along z, 12 of the height by 8 m (a track over another one keeps its own slices)
 	auto const x{static_cast<std::uint64_t>(static_cast<std::int64_t>(std::floor(Place.x / SPACING))) & 0x3ffffffULL};
@@ -96,13 +96,13 @@ std::uint64_t snow_wake::haze::cell_of(glm::dvec3 const &Place)
 	return (x << 38U) | (z << 12U) | y;
 }
 
-void snow_wake::haze::stir(snow_wake::stir const &Stir)
+void snow_wake::Haze::Stir(snow_wake::Stir const &Stirring)
 {
-	if (Stir.strength <= 0.f)
+	if (Stirring.strength <= 0.f)
 	{
 		return;
 	}
-	auto const cell{cell_of(Stir.place)};
+	auto const cell{cellOf(Stirring.place)};
 	auto lookup{m_cells.find(cell)};
 	if (lookup == m_cells.end())
 	{
@@ -110,13 +110,13 @@ void snow_wake::haze::stir(snow_wake::stir const &Stir)
 		{
 			return;
 		}
-		slice fresh;
-		fresh.place = Stir.place;
+		Slice fresh;
+		fresh.place = Stirring.place;
 		fresh.cell = cell;
 		fresh.serial = m_serial++;
 		fresh.stirred = m_time;
-		fresh.height = Stir.height;
-		fresh.width = Stir.width;
+		fresh.height = Stirring.height;
+		fresh.width = Stirring.width;
 		m_slices.push_back(fresh);
 		lookup = m_cells.try_emplace(cell, m_slices.size() - 1).first;
 	}
@@ -124,29 +124,29 @@ void snow_wake::haze::stir(snow_wake::stir const &Stir)
 	if (m_time - air.stirred > NEW_PASSAGE)
 	{
 		// what is left of the passage before goes with it
-		air.place = Stir.place;
+		air.place = Stirring.place;
 		air.passed = 0.f;
 		air.strength = 0.f;
-		air.height = Stir.height;
-		air.width = Stir.width;
+		air.height = Stirring.height;
+		air.width = Stirring.width;
 	}
-	if (air.pass != Stir.pass)
+	if (air.pass != Stirring.pass)
 	{
-		air.passed += Stir.way;
+		air.passed += Stirring.way;
 		// a train slowing down throws up less: what it threw up before goes in a second or two
-		air.strength *= std::exp(-std::max(Stir.seconds, 0.f) / 1.5f);
+		air.strength *= std::exp(-std::max(Stirring.seconds, 0.f) / 1.5f);
 	}
-	air.pass = Stir.pass;
-	air.strength = std::max(air.strength, Stir.strength);
-	air.velocity = Stir.velocity;
-	air.height = std::max(air.height, Stir.height);
-	air.width = std::max(air.width, Stir.width);
+	air.pass = Stirring.pass;
+	air.strength = std::max(air.strength, Stirring.strength);
+	air.velocity = Stirring.velocity;
+	air.height = std::max(air.height, Stirring.height);
+	air.width = std::max(air.width, Stirring.width);
 	air.stirred = m_time;
 	m_stirred.push_back(lookup->second);
 	++m_version;
 }
 
-void snow_wake::haze::update(double const Timedelta, ground_wind const &Wind)
+void snow_wake::Haze::Update(double const Timedelta, GroundWind const &Wind)
 {
 	m_time += std::max(Timedelta, 0.0);
 	m_wind = Wind;
@@ -164,7 +164,7 @@ void snow_wake::haze::update(double const Timedelta, ground_wind const &Wind)
 	while (index < m_slices.size())
 	{
 		auto const &air{m_slices[index]};
-		if ((m_time - air.stirred <= 0.0) || (state(air).density > 0.f))
+		if ((m_time - air.stirred <= 0.0) || (State(air).density > 0.f))
 		{
 			++index;
 			continue;
@@ -183,21 +183,21 @@ void snow_wake::haze::update(double const Timedelta, ground_wind const &Wind)
 	}
 }
 
-snow_wake::cloud snow_wake::haze::state(slice const &Slice, double const Age, ground_wind const &Wind)
+snow_wake::Cloud snow_wake::Haze::State(Slice const &Of, double const Age, GroundWind const &Wind)
 {
-	cloud result;
-	if ((Slice.strength <= 0.f) || (Age > LONGEST))
+	Cloud result;
+	if ((Of.strength <= 0.f) || (Age > LONGEST))
 	{
 		return result;
 	}
 	auto const age{static_cast<float>(std::max(Age, 0.0))};
-	auto const height{std::clamp(Slice.height, 2.5f, 5.5f)};
-	auto const width{std::clamp(Slice.width, 2.f, 3.5f)};
+	auto const height{std::clamp(Of.height, 2.5f, 5.5f)};
+	auto const width{std::clamp(Of.width, 2.f, 3.5f)};
 	// beside the train: from the floor of the first vehicle up to the roofs, wider and thicker along it
-	auto const grown{1.f - std::exp(-Slice.passed / GROWTH_LENGTH)};
+	auto const grown{1.f - std::exp(-Of.passed / GROWTH_LENGTH)};
 	auto const top{std::lerp(FLOOR_HEIGHT, 0.95f * height, grown)};
 	auto const spread{0.3f * width + 1.f + 0.55f * grown};
-	auto const density{Slice.strength * FULL_DENSITY * (0.35f + 0.65f * grown)};
+	auto const density{Of.strength * FULL_DENSITY * (0.35f + 0.65f * grown)};
 	// behind it: the air closing in after the last vehicle rolls the cloud up, higher and wider than the train, and takes more snow
 	// up with it; then the cloud widens, drifts with the wind, thins and settles
 	auto const rolled{1.f - std::exp(-age / ROLL_TIME)};
@@ -213,44 +213,44 @@ snow_wake::cloud snow_wake::haze::state(slice const &Slice, double const Age, gr
 		return result;
 	}
 	// the air the train drags along takes the cloud some way after it, the wind takes it all the time
-	auto const speed{glm::length(Slice.velocity)};
+	auto const speed{glm::length(Of.velocity)};
 	auto const dragged{0.3f * smoothstep(5.f, 25.f, speed) * (1.f - std::exp(-0.9f * age)) / 0.9f};
-	result.centre = Slice.place + glm::dvec3{Slice.velocity * dragged} + glm::dvec3{Wind.x, 0.f, Wind.y} * static_cast<double>(0.9f * age);
+	result.centre = Of.place + glm::dvec3{Of.velocity * dragged} + glm::dvec3{Wind.x, 0.f, Wind.y} * static_cast<double>(0.9f * age);
 	result.radius = RADIUS_SHARE * spreadlater;
 	result.top = toplater;
 	result.thinned = spreadlater > THIN_WIDTH;
 	return result;
 }
 
-float snow_wake::strength(conditions const &Conditions)
+float snow_wake::Strength(Conditions const &Now)
 {
-	auto const speed{static_cast<float>(std::abs(Conditions.speed))};
-	auto const snow{static_cast<float>(Conditions.snow)};
+	auto const speed{static_cast<float>(std::abs(Now.speed))};
+	auto const snow{static_cast<float>(Now.snow)};
 	// a few centimetres of snow make a little dust, a deep layer the full cloud
 	auto const depth{smoothstep(0.01f, 0.10f, snow)};
 	// the powder flies, the packed snow less, the wet snow hardly at all
-	auto const powder{(0.35f + 0.65f * std::clamp(Conditions.loose, 0.f, 1.f)) * (1.f - 0.85f * std::clamp(Conditions.wetness, 0.f, 1.f))};
+	auto const powder{(0.35f + 0.65f * std::clamp(Now.loose, 0.f, 1.f)) * (1.f - 0.85f * std::clamp(Now.wetness, 0.f, 1.f))};
 	// hardly any up to 10 km/h, building up from 25 km/h, full from 35 km/h
 	return depth * powder * smoothstep(2.5f, 10.f, speed);
 }
 
-double snow_wake::lifted(double const Ahead, double const Beside)
+double snow_wake::Lifted(double const Ahead, double const Beside)
 {
 	constexpr double beside_share{0.5};
 	return std::max(std::max(Ahead, 0.0), beside_share * std::max(Beside, 0.0));
 }
 
-float snow_wake::carried_share(double const Speed)
+float snow_wake::CarriedShare(double const Speed)
 {
 	return 0.6f * smoothstep(3.5f, 22.f, static_cast<float>(std::abs(Speed)));
 }
 
-float snow_wake::rate_scale(double const Speed)
+float snow_wake::RateScale(double const Speed)
 {
 	return std::clamp(static_cast<float>(std::abs(Speed)) / 8.f, 0.5f, 4.f);
 }
 
-float snow_wake::velocity_scale(double const Speed)
+float snow_wake::VelocityScale(double const Speed)
 {
 	return 0.6f + 0.1f * std::min(static_cast<float>(std::abs(Speed)), 40.f);
 }

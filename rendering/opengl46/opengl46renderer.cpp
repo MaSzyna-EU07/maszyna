@@ -296,7 +296,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	m_localshadows.init();
 	m_cabprobe.init();
 	m_skyocclusion.init();
-	m_snowwake.init();
+	m_snowwake.Init();
 	m_snow.init(); // switches itself off when its shaders fail, the snow then lies evenly
 
 	// better initialize with 0 to not crash driver/whole system
@@ -758,8 +758,8 @@ bool opengl46_renderer::Render()
 			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
 			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
 			// map lies: the fog volume reads this frame's map from this frame's place
-			m_snowwake.update(simulation::Particles.snow_haze(), Global.pCamera.Pos, Global.gfx_fog == 1 ? snow_wake_level() : 0);
-			m_weather.snow_wake(m_snowwake.origin(Global.pCamera.Pos), m_snowwake.params());
+			m_snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, Global.gfx_fog == 1 ? SnowWakeLevel() : 0);
+			m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params());
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
 		}
 		// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
@@ -778,7 +778,7 @@ bool opengl46_renderer::Render()
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
 		m_skyocclusion.clear();
-		m_snowwake.clear();
+		m_snowwake.Clear();
 		m_weather.snow_wake(glm::vec4{0.f}, glm::vec4{0.f});
 		m_localshadows.reset_lamps();
 		m_localshadows.reset_headlights();
@@ -1147,7 +1147,7 @@ void opengl46_renderer::SwapBuffers()
                     ", off in this view\n" ) :
             std::string{} )
         + ( Global.gfx_cabprobe > 0 ? " " + m_cabprobe.info() + "\n" : std::string{} )
-        + ( snow_wake_level() > 0 ? " " + m_snowwake.info() + "\n" : std::string{} )
+        + ( SnowWakeLevel() > 0 ? " " + m_snowwake.Info() + "\n" : std::string{} )
         + ( Global.gfx_skyvisibility > 0 ? " " + m_skyocclusion.info() + "\n" : std::string{} )
         + ( Global.gfx_snow > 0 ? " " + m_snow.info() + "\n" : std::string{} )
         + shadowcascadestext
@@ -1858,7 +1858,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		m_cabprobe.bind();
 		// the maps of the occlusion of the sky, or the stand-ins
 		m_skyocclusion.bind();
-		m_snowwake.bind();
+		m_snowwake.Bind();
 		// the cells of the snow, or the stand-in
 		m_snow.bind();
 

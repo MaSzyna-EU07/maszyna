@@ -26,29 +26,29 @@ VkPipelineStageFlags2 const READ_STAGES{VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT 
 
 } // namespace
 
-snow_wake_map::~snow_wake_map()
+SnowWakeMap::~SnowWakeMap()
 {
-	let_go();
+	letGo();
 }
 
-void snow_wake_map::init(allocator &Memory, deletion_queue &Deletions)
+void SnowWakeMap::Init(allocator &Memory, deletion_queue &Deletions)
 {
 	m_memory = &Memory;
 	m_deletions = &Deletions;
 }
 
-void snow_wake_map::destroy()
+void SnowWakeMap::Destroy()
 {
 	// the device is idle: the map and the staging buffers go at once
 	m_deletions = nullptr;
-	let_go();
+	letGo();
 	m_staging.clear();
 	m_memory = nullptr;
 }
 
-bool snow_wake_map::gpu_allocate(int const Side)
+bool SnowWakeMap::gpuAllocate(int const Side)
 {
-	let_go();
+	letGo();
 	if ((m_memory == nullptr) || (Side <= 0))
 	{
 		return false;
@@ -68,12 +68,12 @@ bool snow_wake_map::gpu_allocate(int const Side)
 	return true;
 }
 
-void snow_wake_map::gpu_release()
+void SnowWakeMap::gpuRelease()
 {
-	let_go();
+	letGo();
 }
 
-void snow_wake_map::let_go()
+void SnowWakeMap::letGo()
 {
 	m_ready = false;
 	m_fresh = false;
@@ -87,7 +87,7 @@ void snow_wake_map::let_go()
 	m_map.reset();
 }
 
-buffer *snow_wake_map::staging(VkDeviceSize const Size)
+buffer *SnowWakeMap::staging(VkDeviceSize const Size)
 {
 	if (m_slot >= m_staging.size())
 	{
@@ -100,7 +100,7 @@ buffer *snow_wake_map::staging(VkDeviceSize const Size)
 	}
 	// the gpu is done with the frame which used the slot before, so the smaller buffer can go at once. the new one is as large as
 	// a whole map of the level, the most a frame gives
-	auto const side{static_cast<VkDeviceSize>(layout_of(snow_wake::LEVEL_MAX).side)};
+	auto const side{static_cast<VkDeviceSize>(LayoutOf(snow_wake::LEVEL_MAX).side)};
 	auto made{std::make_unique<buffer>()};
 	if ((false == made->create(*m_memory, std::max(Size, side * side * 4 * sizeof(std::uint16_t)), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "snow wake upload")) || (made->mapped() == nullptr))
 	{
@@ -115,7 +115,7 @@ buffer *snow_wake_map::staging(VkDeviceSize const Size)
 	return slot.get();
 }
 
-void snow_wake_map::gpu_upload(int const X, int const Y, int const Width, int const Height, std::uint16_t const *Texels)
+void SnowWakeMap::gpuUpload(int const X, int const Y, int const Width, int const Height, std::uint16_t const *Texels)
 {
 	if ((false == bool(m_map)) || (Width <= 0) || (Height <= 0))
 	{
@@ -128,7 +128,7 @@ void snow_wake_map::gpu_upload(int const X, int const Y, int const Width, int co
 	m_patches.emplace_back(X, Y, Width, Height, offset);
 }
 
-void snow_wake_map::flush(command_stream *Commands)
+void SnowWakeMap::Flush(command_stream *Commands)
 {
 	if ((Commands == nullptr) || (false == bool(m_map)) || (m_patches.empty() && (false == m_fresh)))
 	{

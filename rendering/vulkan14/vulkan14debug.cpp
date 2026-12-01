@@ -173,9 +173,9 @@ std::string vulkan14_renderer::scene_info()
 	{
 		text += " " + scene.skyocclusion.info() + "\n";
 	}
-	if (snow_wake_level() > 0)
+	if (SnowWakeLevel() > 0)
 	{
-		text += " " + scene.snowwake.info() + "\n";
+		text += " " + scene.snowwake.Info() + "\n";
 	}
 	text += cascades + line(" submodels:", colour.submodels, shadowstats.submodels) + line(" paths:    ", colour.paths, shadowstats.paths) +
 	        line(" shapes:   ", colour.shapes, shadowstats.shapes) + " traction: " + to_string(colour.traction, 7) + "\n" + " lines:    " + to_string(colour.lines, 7) + "\n" +

@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 // the level of gfx.snow.wake the cloud of snow of the vehicles is drawn at, 0 for none: none without the snow drawn or without
 // the snow on the tracks in the physics, which it comes from
-int snow_wake_level();
+int SnowWakeLevel();
 
 // particle specialized for drawing smoke
 // given smoke features we can take certain shortcuts
@@ -233,7 +233,7 @@ private:
     // the births of such a source are spread along its vehicle over this length, m, and launched across it to either side: no
     // single place the cloud comes out of, as it did from under the wheel sets, which showed as jets behind the last vehicle
     float m_span { 0.f };
-    // m from the camera up to which such a source throws all its particles, and from which none (snow_wake::detail)
+    // m from the camera up to which such a source throws all its particles, and from which none (snow_wake::Detail)
     float m_detailfull { 0.f };
     float m_detailnone { 0.f };
     // the vector of m_span along the world axes now
@@ -273,7 +273,7 @@ public:
     // adds a vehicle to those throwing up a cloud of snow (vehicle/snowwake.h): it stirs the haze, and the source of its particles,
     // at Location relative to the vehicle with their births spread over Length m along it, is made once it comes within their
     // reach of the camera; its template is built in, no data file needed. Level: of gfx.snow.wake, which sets how many particles
-    // there are and how far from the camera (snow_wake::detail_of())
+    // there are and how far from the camera (snow_wake::DetailOf())
     void
         insert_snow_wake( TDynamicObject const *Vehicle, glm::dvec3 const Location, float const Length, int const Level );
     // updates state of all owned emitters
@@ -299,10 +299,10 @@ public:
             return m_sources; }
     // the snow the vehicles threw up hanging in the air over the tracks (gfx.snow.wake): they stir it, the renderers draw it as
     // fog, and its time goes on with the particles
-    snow_wake::haze &
+    snow_wake::Haze &
         snow_haze() {
             return m_snowhaze; }
-    snow_wake::haze const &
+    snow_wake::Haze const &
         snow_haze() const {
             return m_snowhaze; }
 
@@ -333,7 +333,7 @@ private:
     std::optional<smoke_source> m_snowwaketemplate; // made the first time a vehicle throws up snow
     source_sequence m_sources; // all owned particle emitters
     std::vector<snow_stirrer> m_snowstirrers; // the vehicles which threw up snow, in the order they did
-    snow_wake::haze m_snowhaze;
+    snow_wake::Haze m_snowhaze;
     bool m_gpu { false };
     std::uint64_t m_updates { 0 };
     double m_timedelta { 0.0 };

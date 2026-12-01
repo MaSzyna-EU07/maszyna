@@ -243,7 +243,7 @@ std::array<std::array<VkImageView, vk14::bindings::PASS_BINDING_COUNT>, 3> pass_
 		views[SKY_OCCLUSION_HEIGHT_TEX] = (occlusionheights != nullptr ? occlusionheights->view() : scene.skyocclusion_heights_empty->view());
 		views[SKY_OCCLUSION_TEX] = (occlusion != nullptr ? occlusion->view() : scene.skyocclusion_empty->view());
 		// the haze of the snow the vehicles throw up, which the fog volume of the main view takes in
-		auto const *snowwake{scene.snowwake.map()};
+		auto const *snowwake{scene.snowwake.Map()};
 		views[SNOW_WAKE_TEX] = (snowwake != nullptr ? snowwake->view() : scene.snowwake_empty->view());
 	}
 	return result;
@@ -776,7 +776,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			Reason = "no stand-in of the map of the snow wake";
 			return false;
 		}
-		scene.snowwake.init(ctx.memory, ctx.deletions);
+		scene.snowwake.Init(ctx.memory, ctx.deletions);
 	}
 
 	scene.lamps.init(device, ctx.memory, ctx.deletions);
@@ -993,7 +993,7 @@ void vulkan14_renderer::destroy_scene()
 	scene.skyocclusion.destroy();
 	scene.skyocclusion_heights_empty.reset();
 	scene.skyocclusion_empty.reset();
-	scene.snowwake.destroy();
+	scene.snowwake.Destroy();
 	scene.snowwake_empty.reset();
 	for (auto *pool : scene.occlusion_pools)
 	{
