@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
 #include "rendering/renderer.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/modelprefetch.h"
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
 #include "utilities/logfiles.h"
@@ -77,6 +79,18 @@ ui_layer uilayerstaticinitializer;
 
 namespace
 {
+// gfx.textures.streaming not set in eu07.ini: the textures are streamed with the vulkan renderer, which was measured with it, and
+// read whole with opengl as before
+void default_texture_streaming()
+{
+	if (Global.gfx_texture_streaming_set)
+		return;
+	Global.gfx_texture_streaming = (Global.GfxRenderer == "vulkan");
+	// the settings were logged before the renderer was chosen
+	if (Global.gfx_texture_streaming)
+		WriteLog("gfx.textures.streaming yes: the default of the vulkan renderer");
+}
+
 #ifdef _WIN32
 // windows wakes a sleeping thread of a process which didn't ask for a finer timer in steps of up to ~15.6 ms.
 // the wait of fpslimit sleeps, so a 10 ms frame slot of fpslimit 100 ended ~15.6 ms later, the pacer made it up
@@ -835,6 +849,15 @@ int eu07_application::run()
 		if (simulation::is_ready && EditorTerrain.active())
 			EditorTerrain.update(Global.pCamera.Pos);
 		Timer::subsystem.loop_terrain.stop();
+
+		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
+		// banks it was read for, and let go of where it's unused
+		if ((Global.modelstreaming && GfxRenderer->Streams_Geometry()) || GfxRenderer->Prefetches_Textures())
+		{
+			if (simulation::is_ready)
+				gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
+			gfx::geometry_streamer::instance().update();
+		}
 
 		Timer::subsystem.loop_tasks.start();
 		m_taskqueue.update();
@@ -1604,6 +1627,7 @@ void eu07_application::select_gfx_backend()
 	{
 		m_gfxbackend = factory->backend("modern");
 	}
+	default_texture_streaming();
 
 	crashreport_add_info("gfxrenderer", Global.GfxRenderer);
 	WriteLog("renderer: " + (m_gfxbackend != nullptr ? m_gfxbackend->name : std::string("none")));
@@ -1686,6 +1710,7 @@ int eu07_application::fallback_to_opengl(std::string const &Reason)
 	crashreport_add_info("gfxrenderer_fallback", Reason);
 	Global.GfxRenderer = "default";
 	m_gfxbackend = gfx_renderer_factory::get_instance()->backend("modern");
+	default_texture_streaming();
 	crashreport_add_info("gfxrenderer", Global.GfxRenderer);
 	WriteLog("renderer: " + (m_gfxbackend != nullptr ? m_gfxbackend->name : std::string("none")));
 
@@ -1748,6 +1773,8 @@ int eu07_application::init_gfx()
 		// the reason is in the log already
 		GfxRenderer->Shutdown();
 		GfxRenderer.reset();
+		// the shutdown of the vulkan renderer stopped the streaming of the geometry; opengl streams it too
+		gfx::geometry_streamer::instance().resume();
 		if (fallback_to_opengl("the renderer failed to start") != 0)
 		{
 			return -1;

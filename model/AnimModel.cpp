@@ -297,7 +297,8 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
 // TODO: redo the random timer initialization
 //    fBlinkTimer = Random() * ( fOnTime + fOffTime );
 
-    pModel = TModelsManager::GetModel( asName );
+    // the geometry of a scenery model may be streamed (modelstreaming)
+    pModel = TModelsManager::GetModel( asName, false, true, 0, true );
     return pModel != nullptr;
 }
 

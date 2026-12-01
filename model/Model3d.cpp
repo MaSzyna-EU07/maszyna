@@ -2758,6 +2758,15 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 			break;
 		}
 		}
+		if (m_streamed)
+		{
+			// a submodel of a streamed model: an empty chunk, filled with the data of the bank when it's drawn or read
+			if (Root[i].m_geometry.vertex_count > 0)
+			{
+				Root[i].m_geometry.handle = GfxRenderer->Insert_Streamed(m_geometrybank, type);
+			}
+			continue;
+		}
 		if (false == Root[i].CompactPositions.empty())
 		{
 			// a submodel of an EU07M model: its compact streams as they are, the renderer keeps them or makes basic_vertex of them
@@ -3066,12 +3075,38 @@ void mark_variant_group(TSubModel *Submodel, int const Group, bool const Include
 	}
 }
 
+// the corners of the bounds of the node of a submodel of a streamed model, in the space of the model
+std::array<glm::vec3, 8> model_corners(TSubModel const &Submodel)
+{
+	float4x4 parentmatrix;
+	Submodel.ParentMatrix(&parentmatrix);
+	auto const transformationmatrix{glm::make_mat4(parentmatrix.readArray())};
+	auto const &bounds{*Submodel.m_nodebounds};
+	std::array<glm::vec3, 8> corners;
+	for (std::size_t idx = 0; idx < corners.size(); ++idx)
+	{
+		glm::vec3 const corner{bounds[idx & 1].x, bounds[(idx >> 1) & 1].y, bounds[(idx >> 2) & 1].z};
+		corners[idx] = glm::vec3{transformationmatrix * glm::vec4{corner, 1.f}};
+	}
+	return corners;
+}
+
 // expands provided bounding area to cover geometry carried by the submodel and all of its children
 void accumulate_mesh_bounds(TSubModel const *Submodel, glm::vec3 &Minimum, glm::vec3 &Maximum, bool &Isempty, bool const Includesiblings)
 {
 	while (Submodel != nullptr)
 	{
-		if (auto const &vertices{(Submodel->m_geometry.handle != null_handle ? GfxRenderer->Vertices(Submodel->m_geometry.handle) : Submodel->Vertices)};
+		if ((Submodel->m_nodebounds != nullptr) && (Submodel->m_geometry.handle != null_handle))
+		{
+			// a submodel of a streamed model, whose vertices may not be there: the corners of the bounds of its node
+			for (auto const &corner : model_corners(*Submodel))
+			{
+				Minimum = glm::min(Minimum, corner);
+				Maximum = glm::max(Maximum, corner);
+			}
+			Isempty = false;
+		}
+		else if (auto const &vertices{(Submodel->m_geometry.handle != null_handle ? GfxRenderer->Vertices(Submodel->m_geometry.handle) : Submodel->Vertices)};
 		    false == vertices.empty())
 		{
 			// the transformation chain can still hold a rotation, so the vertices go through it
@@ -3152,6 +3187,39 @@ void TModel3d::assign_variant_groups()
 	}
 }
 
+// the bounding radius of a streamed model from the bounds of its nodes: the farthest corner of them from the origin of the model.
+// TSubModel::create_geometry() takes it from the vertices, which a streamed model doesn't read at its load
+void TModel3d::bounds_from_nodes()
+{
+	if (Root == nullptr)
+	{
+		return;
+	}
+	float squaredradius{0.f};
+	for (int idx = 0; idx < iSubModelsCount; ++idx)
+	{
+		auto const &submodel{Root[idx]};
+		if ((submodel.m_nodebounds == nullptr) || (submodel.m_geometry.handle == null_handle))
+		{
+			continue;
+		}
+		for (auto const &corner : model_corners(submodel))
+		{
+			squaredradius = std::max(squaredradius, glm::length2(corner));
+		}
+	}
+	Root->m_boundingradius = std::max(Root->m_boundingradius, std::sqrt(squaredradius));
+}
+
+// the geometry of a streamed model loaded now and kept for good
+void TModel3d::pin_geometry()
+{
+	if (m_streamed && (m_geometrybank != null_handle))
+	{
+		GfxRenderer->Pin_Bank(m_geometrybank);
+	}
+}
+
 void TModel3d::Init()
 { // obrócenie początkowe układu współrzędnych, dla
   // pojazdów wykonywane po analizie animacji
@@ -3167,7 +3235,12 @@ void TModel3d::Init()
 			Root->InitialRotate(true);
 		}
 		iFlags |= Root->FlagsCheck() | 0x8000; // flagi całego modelu
-		if (m_vertexcount)
+		if (m_streamed)
+		{
+			// the vertices of a streamed model aren't read at its load: its radius comes from the bounds of its nodes
+			bounds_from_nodes();
+		}
+		else if (m_vertexcount)
 		{
 			if (m_geometrybank == null_handle)
 			{

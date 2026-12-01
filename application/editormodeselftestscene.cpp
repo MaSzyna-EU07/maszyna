@@ -28,12 +28,15 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/modelprefetch.h"
 #include "world/Sweep.h"
 #include "input/keyboardinput.h"
 #include "launcher/textures_scanner.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <format>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
@@ -706,6 +709,34 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		auto *model{simulation::Instances.find(node)};
 		auto const started{(model != nullptr) && model->play_clip(name, speed)};
 		WriteLog(format("SELFTEST clip %s %s: %s", node.c_str(), name.c_str(), started ? "playing" : "no such clip"));
+		return selftest_result::handled;
+	}
+	if (command == "memory")
+	{
+		// what the process and its parts keep in memory (rendering/common/memoryreport.h), a line of the log for each part
+		std::string label;
+		words >> label;
+		for (auto const &line : GfxRenderer->Memory_Report())
+			WriteLog(std::format("SELFTEST memory {}: {}", label, line));
+		return selftest_result::handled;
+	}
+	if (command == "modelstream")
+	{
+		// the streaming of the geometry (modelstreaming): evict lets go of the geometry of every streamed model which isn't kept for
+		// good, as if they were unused for long, wait hands over the loads asked for, stats tells what the streamer holds
+		std::string action;
+		words >> action;
+		auto &streamer{gfx::geometry_streamer::instance()};
+		if (action == "evict")
+			WriteLog(std::format("SELFTEST modelstream evict: {} banks let go of", streamer.evict_all()));
+		else if (action == "wait")
+			WriteLog(std::format("SELFTEST modelstream wait: {} loads left", streamer.finish(std::chrono::seconds{30})));
+		auto const prefetch{gfx::model_prefetch::instance().take_timing()};
+		WriteLog(std::format("SELFTEST modelstream {}: prefetch {} passes, {:.1f} ms in all, the longest {:.2f} ms, textures asked for {} instances", action, prefetch.passes,
+		                     prefetch.total, prefetch.longest, prefetch.textures));
+		auto const stats{streamer.stats()};
+		WriteLog(std::format("SELFTEST modelstream {}: {} banks with {} bytes, {} pending, {} loaded, {} let go of, {} failed", action, stats.resident, stats.bytes, stats.pending, stats.loaded,
+		                     stats.evicted, stats.failed));
 		return selftest_result::handled;
 	}
 	if (command == "animate")

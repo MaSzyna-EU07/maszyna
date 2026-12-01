@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/geometrybank.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/walksync.h"
 #include "model/vertex.h"
 
 #include "scene/sn_utils.h"
@@ -493,6 +495,8 @@ geometry_bank::release() {
 index_array const &
 geometry_bank::indices( gfx::geometry_handle const &Geometry ) const {
 
+    // the data of a streamed bank is loaded for those who read it
+    if( state() != residency::resident ) { load_now( false ); }
     return geometry_bank::chunk( Geometry ).indices;
 }
 
@@ -518,6 +522,7 @@ geometry_bank::positions( gfx::geometry_handle const &Geometry ) const {
 vertex_array const &
 geometry_bank::vertices( gfx::geometry_handle const &Geometry ) const {
 
+    if( state() != residency::resident ) { load_now( false ); }
     auto const &chunk { geometry_bank::chunk( Geometry ) };
     // made from the compact streams the first time something reads them (the simulation, the editor, the picking). under the lock
     // also for a chunk which isn't compact (any more): make_plain() may be turning it into basic_vertex on a thread drawing the bank
@@ -549,7 +554,187 @@ geometry_bank::primitive( gfx::geometry_handle const &Geometry ) const {
 userdata_array const &
 geometry_bank::userdata( gfx::geometry_handle const &Geometry ) const {
 
+    if( state() != residency::resident ) { load_now( false ); }
 	return geometry_bank::chunk( Geometry ).userdata;
+}
+
+// the streaming of the geometry
+
+void
+geometry_bank::stream_from( std::shared_ptr<geometry_source const> Source ) {
+
+    m_source = std::move( Source );
+    m_residency.store( m_source != nullptr ? residency::absent : residency::resident, std::memory_order_release );
+}
+
+// an empty chunk of a streamed bank, filled with the data of the bank
+gfx::geometry_handle
+geometry_bank::create_streamed( unsigned int const Type ) {
+
+    gfx::index_array indices;
+    gfx::vertex_array vertices;
+    gfx::userdata_array userdata;
+    m_chunks.emplace_back( indices, vertices, userdata, Type );
+    gfx::geometry_handle chunkhandle { 0, static_cast<std::uint32_t>( m_chunks.size() ) };
+    create_( chunkhandle );
+    return chunkhandle;
+}
+
+// a bank about to be drawn
+bool
+geometry_bank::ready( float const Priority ) {
+
+    if( false == streamed() ) { return true; }
+    touch( Priority );
+    return ( state() == residency::resident );
+}
+
+// a streamed bank noted as used, and asked of the streamer when its data isn't there
+void
+geometry_bank::touch( float const Priority ) {
+
+    if( false == streamed() ) { return; }
+    m_lastused.store( geometry_streamer::now(), std::memory_order_relaxed );
+    auto current { state() };
+    // a bank whose load failed is asked for again once in a while: a read error that passes (an antivirus, a lock of the file)
+    // doesn't leave the model undrawn till a restart
+    if( ( current == residency::failed ) && retry_due_() ) {
+        auto expected { residency::failed };
+        if( m_residency.compare_exchange_strong( expected, residency::absent, std::memory_order_acq_rel ) ) {
+            current = residency::absent;
+        }
+    }
+    // a bank being loaded is asked for again only when it's wanted sooner, so the queue of the streamer isn't locked by every draw
+    if( ( current == residency::absent )
+     || ( ( current == residency::loading ) && ( Priority < requested_priority() ) ) ) {
+        geometry_streamer::instance().request( *this, Priority );
+    }
+}
+
+void
+geometry_bank::note_failure_() {
+
+    m_failedat.store( geometry_streamer::now(), std::memory_order_relaxed );
+    m_failures.fetch_add( 1, std::memory_order_relaxed );
+    m_epoch.fetch_add( 1, std::memory_order_acq_rel );
+    m_residency.store( residency::failed, std::memory_order_release );
+}
+
+bool
+geometry_bank::retry_due_() const {
+
+    auto const failures { m_failures.load( std::memory_order_relaxed ) };
+    auto const doublings { std::min<std::uint32_t>( failures > 0 ? failures - 1 : 0, 6 ) };
+    auto const wait { std::min<std::uint32_t>( 5'000u << doublings, 300'000u ) };
+    // the clock of the streamer counts milliseconds; the difference holds across its wrap
+    return ( geometry_streamer::now() - m_failedat.load( std::memory_order_relaxed ) ) >= wait;
+}
+
+// the streamer: a load begun for an absent bank
+bool
+geometry_bank::begin_load( float const Priority ) {
+
+    m_priority.store( Priority, std::memory_order_relaxed );
+    auto expected { residency::absent };
+    return m_residency.compare_exchange_strong( expected, residency::loading, std::memory_order_acq_rel );
+}
+
+// the data taken by the chunks, with the locks held
+void
+geometry_bank::take_( bank_data &Data ) {
+
+    std::size_t bytes { 0 };
+    for( std::size_t idx = 0; idx < m_chunks.size(); ++idx ) {
+        auto &chunk { m_chunks[ idx ] };
+        auto &data { Data[ idx ] };
+        chunk.indices.swap( data.indices );
+        chunk.positions.swap( data.positions );
+        chunk.attributes.swap( data.attributes );
+        chunk.vertices.swap( data.vertices );
+        chunk.userdata.swap( data.userdata );
+        bytes += memory_of( chunk.indices ) + memory_of( chunk.positions ) + memory_of( chunk.attributes ) + memory_of( chunk.vertices ) + memory_of( chunk.userdata );
+    }
+    m_databytes.store( bytes, std::memory_order_relaxed );
+    m_lastused.store( geometry_streamer::now(), std::memory_order_relaxed );
+    m_failures.store( 0, std::memory_order_relaxed );
+    // a load begun before is of no use now
+    m_epoch.fetch_add( 1, std::memory_order_acq_rel );
+    m_residency.store( residency::resident, std::memory_order_release );
+    adopted_();
+}
+
+// the streamer: the data of a load taken, unless the bank was let go of or loaded since
+bool
+geometry_bank::adopt( bank_data &Data, std::uint32_t const Epoch ) {
+
+    std::scoped_lock lock { m_buildmutex, m_decodemutex };
+    if( ( epoch() != Epoch )
+     || ( state() != residency::loading )
+     || ( Data.size() != m_chunks.size() ) ) {
+        return false;
+    }
+    take_( Data );
+    return true;
+}
+
+// the streamer: the load failed
+bool
+geometry_bank::fail_load( std::uint32_t const Epoch ) {
+
+    std::scoped_lock lock { m_buildmutex, m_decodemutex };
+    if( ( epoch() != Epoch ) || ( state() != residency::loading ) ) { return false; }
+    note_failure_();
+    return true;
+}
+
+// the data of a streamed bank let go of
+void
+geometry_bank::evict() {
+
+    std::scoped_lock lock { m_buildmutex, m_decodemutex };
+    if( ( false == streamed() ) || pinned() || ( state() != residency::resident ) ) { return; }
+    for( auto &chunk : m_chunks ) {
+        gfx::index_array().swap( chunk.indices );
+        gfx::position_array().swap( chunk.positions );
+        gfx::compact_array().swap( chunk.attributes );
+        gfx::vertex_array().swap( chunk.vertices );
+        gfx::userdata_array().swap( chunk.userdata );
+    }
+    m_databytes.store( 0, std::memory_order_relaxed );
+    m_epoch.fetch_add( 1, std::memory_order_acq_rel );
+    m_residency.store( residency::absent, std::memory_order_release );
+    release_();
+}
+
+// the data of a streamed bank loaded now by the thread which asks
+void
+geometry_bank::load_now( bool const Pin ) const {
+
+    if( false == streamed() ) { return; }
+    // the data is a part of the bank as it's read, though not of what the bank is to those who read it: a const bank is filled too
+    auto &bank { const_cast<geometry_bank &>( *this ) };
+    std::scoped_lock loadlock { m_loadmutex };
+    if( Pin ) {
+        bank.m_pinned.store( true, std::memory_order_relaxed );
+    }
+    // a failed bank is read again here as touch() would ask for it again: once in a while
+    if( auto const current { state() }; ( current == residency::resident ) || ( ( current == residency::failed ) && ( false == retry_due_() ) ) ) { return; }
+    bank_data data;
+    std::string error;
+    auto const loaded { m_source->load( data, plain_layout(), error ) };
+    // made while no walk of the passes draws (gfx::walk_sync)
+    gfx::walk_sync::change change;
+    std::scoped_lock lock { m_buildmutex, m_decodemutex };
+    if( state() == residency::resident ) { return; }
+    if( ( false == loaded ) || ( data.size() != m_chunks.size() ) ) {
+        bank.note_failure_();
+        if( failures() == 1 ) {
+            geometry_streamer::instance().report_failure( m_source->name(), loaded ? std::string { "its parts aren't those it had when it was loaded" } : error );
+        }
+        return;
+    }
+    bank.take_( data );
+    geometry_streamer::instance().register_resident( bank );
 }
 
 // geometry bank manager, holds collection of geometry banks
@@ -663,6 +848,8 @@ geometrybank_manager::draw( gfx::geometry_handle const &Geometry, unsigned int c
     auto &bankrecord = bank( Geometry );
 
     bankrecord.second = m_garbagecollector.timestamp();
+    // a streamed bank without its data draws nothing meanwhile
+    if( false == bankrecord.first->ready() ) { return; }
     m_primitivecount += bankrecord.first->draw( Geometry, m_units, Streams );
 }
 
@@ -676,6 +863,7 @@ geometrybank_manager::draw_instanced( gfx::geometry_handle const &Geometry, std:
     auto &bankrecord = bank( Geometry );
 
     bankrecord.second = m_garbagecollector.timestamp();
+    if( false == bankrecord.first->ready() ) { return; }
     m_primitivecount += bankrecord.first->draw_instanced( Geometry, m_units, InstanceCount, BaseInstance, Streams );
 }
 
@@ -699,7 +887,9 @@ geometrybank_manager::draw_batch( gfx::geometry_handle const *First, gfx::geomet
         auto &bankrecord = bank( *First );
 
         bankrecord.second = m_garbagecollector.timestamp();
-        m_primitivecount += bankrecord.first->draw_batch( First, last, m_units, Streams );
+        if( true == bankrecord.first->ready() ) {
+            m_primitivecount += bankrecord.first->draw_batch( First, last, m_units, Streams );
+        }
 
         First = last;
     }
@@ -714,6 +904,7 @@ geometrybank_manager::indirect_source( gfx::geometry_handle const &Geometry, gfx
     auto &bankrecord = bank( Geometry );
 
     bankrecord.second = m_garbagecollector.timestamp();
+    if( false == bankrecord.first->ready() ) { return false; }
     return bankrecord.first->indirect_source( Geometry, Source );
 }
 
@@ -726,6 +917,47 @@ geometrybank_manager::mark_used( gfx::geometry_handle const &Geometry ) {
     bank( Geometry ).second = m_garbagecollector.timestamp();
 }
 
+// the streaming of the geometry: the chunks of the bank take their data from Source
+void
+geometrybank_manager::stream( gfx::geometrybank_handle const &Bank, std::shared_ptr<geometry_source const> Source ) {
+
+    if( false == valid( Bank ) ) { return; }
+    bank( Bank ).first->stream_from( std::move( Source ) );
+}
+
+// an empty chunk of a streamed bank
+gfx::geometry_handle
+geometrybank_manager::create_chunk_streamed( gfx::geometrybank_handle const &Bank, unsigned int const Type ) {
+
+    if( false == valid( Bank ) ) { return { 0, 0 }; }
+    auto const newchunkhandle { bank( Bank ).first->create_streamed( Type ) };
+    if( newchunkhandle.chunk != 0 ) { return { Bank.bank, newchunkhandle.chunk }; }
+    else                            { return { 0, 0 }; }
+}
+
+// the data of a streamed bank loaded now and kept for good
+void
+geometrybank_manager::pin( gfx::geometrybank_handle const &Bank ) {
+
+    if( false == valid( Bank ) ) { return; }
+    bank( Bank ).first->load_now( true );
+}
+
+// a streamed bank noted as used and asked for ahead of its drawing
+void
+geometrybank_manager::touch( gfx::geometrybank_handle const &Bank, float const Priority ) {
+
+    if( false == valid( Bank ) ) { return; }
+    bank( Bank ).first->touch( Priority );
+}
+
+// whether the bank is streamed
+bool
+geometrybank_manager::streamed( gfx::geometrybank_handle const &Bank ) const {
+
+    return valid( Bank ) && bank( Bank ).first->streamed();
+}
+
 // draws geometry stored in specified chunk with the command at Offset in the bound draw indirect buffer
 void
 geometrybank_manager::draw_indirect( gfx::geometry_handle const &Geometry, std::intptr_t const Offset, unsigned int const Streams ) {
@@ -735,6 +967,7 @@ geometrybank_manager::draw_indirect( gfx::geometry_handle const &Geometry, std::
     auto &bankrecord = bank( Geometry );
 
     bankrecord.second = m_garbagecollector.timestamp();
+    if( false == bankrecord.first->ready() ) { return; }
     bankrecord.first->draw_indirect( Geometry, Offset, Streams );
 }
 
@@ -747,6 +980,8 @@ geometrybank_manager::draw_indirect_multi( gfx::geometry_handle const &Geometry,
     auto &bankrecord = bank( Geometry );
 
     bankrecord.second = m_garbagecollector.timestamp();
+    // nothing drawn, though the commands were taken: they're of chunks which aren't there
+    if( false == bankrecord.first->ready() ) { return true; }
     return bankrecord.first->draw_indirect_multi( Geometry, Offset, Count, Stride );
 }
 

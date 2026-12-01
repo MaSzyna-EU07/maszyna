@@ -28,6 +28,8 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "model/AnimModel.h"
 #include "utilities/Globals.h"
+
+#include <algorithm>
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
@@ -4715,6 +4717,114 @@ void vulkan14_renderer::update_texture_release()
 		}
 	}
 	textures.release_unneeded();
+}
+
+// the streaming of the textures (gfx.textures.streaming): the data of the textures of the models read ahead of their drawing by the
+// workers of the textures, as the opengl renderer has it read (Update_Texture_Prefetch()), and let go of when it isn't drawn
+bool vulkan14_renderer::Prefetches_Textures() const
+{
+	return Global.gfx_texture_streaming && m_context && m_context->textures;
+}
+
+void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *Skins, glm::dvec3 const &Origin)
+{
+	if (false == Prefetches_Textures())
+	{
+		return;
+	}
+	auto &textures{*m_context->textures};
+	if (Model != nullptr)
+	{
+		for (auto const texture : Model_Textures(Model))
+		{
+			textures.prefetch(texture, Origin);
+			if (m_collectstart)
+			{
+				m_starttextures.push_back(texture);
+			}
+		}
+	}
+	if (Skins == nullptr)
+	{
+		return;
+	}
+	for (auto const skin : Skins->replacable_skins)
+	{
+		Prefetch_Material(skin, Origin);
+	}
+}
+
+void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin)
+{
+	if ((Material <= 0) || (false == Prefetches_Textures()))
+	{
+		return;
+	}
+	auto &textures{*m_context->textures};
+	auto const &material{m_materials.material(Material)};
+	auto const prefetch{[this, &textures, &Origin](texture_handle const Texture) {
+		textures.prefetch(Texture, Origin);
+		if (m_collectstart && (Texture > 0))
+		{
+			m_starttextures.push_back(Texture);
+		}
+	}};
+	for (auto const texture : material.textures)
+	{
+		prefetch(texture);
+	}
+	for (auto const &variant : material.texture_variants)
+	{
+		for (auto const texture : variant)
+		{
+			prefetch(texture);
+		}
+	}
+}
+
+void vulkan14_renderer::Collect_Start_Textures(bool const Collect)
+{
+	m_collectstart = Collect && Prefetches_Textures();
+	if (m_collectstart)
+	{
+		m_starttextures.clear();
+	}
+	else
+	{
+		// each once
+		std::ranges::sort(m_starttextures);
+		auto const [first, last]{std::ranges::unique(m_starttextures)};
+		m_starttextures.erase(first, last);
+	}
+}
+
+std::size_t vulkan14_renderer::Make_Start_Textures()
+{
+	if (m_starttextures.empty() || (false == Prefetches_Textures()))
+	{
+		return 0;
+	}
+	std::size_t left{0};
+	for (auto const handle : m_starttextures)
+	{
+		auto &texture{static_cast<vk14::vulkan14_texture &>(m_context->textures->texture(handle))};
+		if (texture.made())
+		{
+			continue;
+		}
+		++left;
+		texture.request_background(false);
+	}
+	if (left == 0)
+	{
+		m_starttextures.clear();
+	}
+	return left;
+}
+
+std::size_t vulkan14_renderer::Textures_Being_Read() const
+{
+	return Prefetches_Textures() ? static_cast<std::size_t>(m_context->textures->memory().reading) : 0;
 }
 
 std::vector<texture_handle> const &vulkan14_renderer::Model_Textures(TModel3d *Model)

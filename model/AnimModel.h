@@ -147,6 +147,13 @@ public:
     TModel3d *
         Model() const {
             return pModel; }
+    // whether the data of the textures of the instance was read ahead (gfx.textures.streaming, rendering/common/modelprefetch.h)
+    bool
+        textures_prefetched() const {
+            return m_texturesprefetched; }
+    void
+        textures_prefetched( bool const Value ) {
+            m_texturesprefetched = Value; }
     inline
     void
         Angles( glm::vec3 const &Angles ) {

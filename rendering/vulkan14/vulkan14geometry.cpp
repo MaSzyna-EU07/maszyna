@@ -319,7 +319,12 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	{
 		return false;
 	}
-	std::lock_guard<std::mutex> lock(m_mutex);
+	// a streamed bank without its data draws nothing meanwhile; it's asked of the streamer
+	if (false == ready())
+	{
+		return false;
+	}
+	std::scoped_lock lock(m_buildmutex);
 	// a bank of the compact layout whose programs can't be had is made anew of basic_vertex
 	if (m_layoutdirty || (m_compact && (false == compact_layout_usable())))
 	{

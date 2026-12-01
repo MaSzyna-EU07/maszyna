@@ -8,6 +8,8 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
+#include "rendering/common/memoryreport.h"
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/shadersource.h"
 #include "utilities/color.h"
@@ -507,6 +509,8 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 void opengl46_renderer::Shutdown()
 {
+    // the loads of the streamed geometry end before the banks they're for go
+    gfx::geometry_streamer::instance().stop();
     vr.reset();
 }
 
@@ -3293,6 +3297,38 @@ gfx::geometry_handle opengl46_renderer::Insert(gfx::vertex_array &Vertices, gfx:
 	gfx::calculate_tangents(Vertices, gfx::index_array(), Type);
 
 	return m_geometry.create_chunk(Vertices, Userdata, Geometry, Type);
+}
+
+// the streaming of the geometry (modelstreaming): the banks of the streamed models get their data as basic_vertex, made by the threads
+// of the streamer
+std::vector<std::string> opengl46_renderer::Memory_Report()
+{
+	return gfx::memory_report( &m_textures, m_geometry );
+}
+
+bool opengl46_renderer::Streams_Geometry() const
+{
+	return Global.modelstreaming;
+}
+
+void opengl46_renderer::Stream_Bank( gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source )
+{
+	m_geometry.stream( Bank, std::move( Source ) );
+}
+
+gfx::geometry_handle opengl46_renderer::Insert_Streamed( gfx::geometrybank_handle const &Bank, int const Type )
+{
+	return m_geometry.create_chunk_streamed( Bank, Type );
+}
+
+void opengl46_renderer::Pin_Bank( gfx::geometrybank_handle const &Bank )
+{
+	m_geometry.pin( Bank );
+}
+
+void opengl46_renderer::Touch_Bank( gfx::geometrybank_handle const &Bank, float const Priority )
+{
+	m_geometry.touch( Bank, Priority );
 }
 
 // replaces data of specified chunk with the supplied vertex data, starting from specified offset

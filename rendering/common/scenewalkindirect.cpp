@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 // queueing of buckets, the walks of the submodel trees of the culled groups and the order of the recorded draws
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/walksync.h"
 
@@ -420,6 +421,12 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 	{
 		m_walkrecords.clear();
 		m_walkrankcutoff = Global.gfx_shadow_rank_cutoff;
+	}
+	// and when a streamed model got its geometry (modelstreaming): a walk made while it hadn't it left its draws out
+	if (auto const adoptions{gfx::geometry_streamer::instance().adoptions()}; adoptions != m_streamadoptions)
+	{
+		m_walkrecords.clear();
+		m_streamadoptions = adoptions;
 	}
 	if (walkcache && ((m_framestamp % 256) == 0))
 	{
