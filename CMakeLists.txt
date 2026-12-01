@@ -110,8 +110,8 @@ option(WITH_OPENVR "Compile with OpenVR" OFF)
 option(WITH_ZMQ "Compile with cppzmq" OFF)
 option(WITH_CRASHPAD "Compile with crashpad" OFF)
 option(WITH_DISCORD_RPC "Compile with DISCORD RICH PRESENCE" ON)
-# link-time optimization of the Release build: on by default with MSVC (/GL, /LTCG), whose builds the small getters and the
-# brake valves' virtuals called across the files cost; it makes the link of the game some 3.5 minutes longer
+# link-time optimization of the Release build, on by default with MSVC (/GL, /LTCG): MSVC doesn't inline the small getters
+# and the brake valves' virtuals across files without it; the link of the game takes some 3.5 minutes longer
 if(MSVC)
 	set(USE_LTO_DEFAULT ON)
 else()
