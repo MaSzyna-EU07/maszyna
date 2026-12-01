@@ -691,8 +691,17 @@ powerHandOffTime( physics::Vehicle const &vehicle ) {
     switch( vehicle.EIMCtrlType ) {
         case 1:
             return downhill_hold::HandOffTime( vehicle.eimic, physics::Vehicle::eimicStepsRate, 0.0 );
-        case 2:
-            return downhill_hold::HandOffTime( vehicle.eimic, vehicle.CtrlDelay, vehicle.InitialCtrlDelay() );
+        case 2: {
+            // the delay starts once the controller is moved from power; at the hold position, part of it may be over
+            auto const holdposition { 2 + vehicle.EIMCtrlEmergencyPositions() };
+            auto const switched {
+                ( vehicle.MainCtrlPos() <= holdposition )
+             && ( vehicle.MainCtrlActualPos == vehicle.MainCtrlPos() ) };
+            return downhill_hold::HandOffTime(
+                vehicle.eimic,
+                vehicle.CtrlDelay,
+                downhill_hold::RemainingDelay( vehicle.InitialCtrlDelay(), vehicle.lineContactors.TimeSinceSwitch(), switched ) );
+        }
         default:
             return 0.0;
     }
@@ -733,13 +742,14 @@ TController::adjustDesiredSpeedDownhill( double const vel ) {
     // present acceleration will last whatever is done with the handle now; a pneumatic
     // brake applies and releases on its own time scale, which in G is tens of seconds
     // only the part of it that lasts: counted in, the power shows a train still below the limit as about to
-    // exceed it, an electro-pneumatic brake shows it as falling well short, and the demand swings between the
-    // brake and the power with every update
-    auto const lastingAcceleration { downhill_hold::LastingAcceleration(
-        AbsAccS, fAccGravity, BrakeSystem == TBrakeSystem::Pneumatic ) };
+    // exceed it, and the demand swings between the brake and the power with every update
+    auto const pneumaticbrake { BrakeSystem == TBrakeSystem::Pneumatic };
+    auto const lastingAcceleration { downhill_hold::LastingAcceleration( AbsAccS, fAccGravity ) };
     auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, lastingAcceleration, fBrake_a0[ 0 ] ) };
+    // and only for as long as it lasts: an electro-pneumatic or electric brake acts again within a second or two
     auto const speedestimate { downhill_hold::ForecastSpeed(
-        vel, AbsAccS, lastingAcceleration, horizon, powerHandOffTime( *mvControlling ) ) };
+        vel, AbsAccS, lastingAcceleration, downhill_hold::LastingTime( horizon, pneumaticbrake ), horizon,
+        powerHandOffTime( *mvControlling ) ) };
     // already below a lower limit ahead, the train has no business speeding up towards it
     auto holdlimit { VelDesired };
     if( ( VelNext > 0.0 )

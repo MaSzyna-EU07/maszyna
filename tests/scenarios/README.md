@@ -364,7 +364,10 @@ coming off at once, it ran up to 81.8 km/h). `traxx_coaches_td_downgrade04` (fra
 line with 4 per mille and no restriction) runs a TRAXX (E186) with three coaches, a train with a pneumatic brake that
 needs some power to hold its speed there. Its stepped controller (`EIMCtrlType` 1) runs the power down at 0.14 of full
 power a second once the AI asks for none: with the power forecast as coming off at once it ran up to 80.2 km/h, with
-the time it takes 78.0 km/h.
+the time it takes 78.0 km/h. `en57_td_downgrade20_hold` runs an EN57 on the 20 per mille line of
+`td_downgrade_w4_signal.scn` with the 80 km/h timetable, which doesn't stop at Dol: there it has to keep braking, and
+it is to hold its speed just below the limit (`keeps_moving`, 77 km/h at the least between 900 and 1800 m). With
+the pull of the gradient forecast over the whole time a pneumatic brake takes to respond, it held 74.0-75.7 km/h.
 
 `e6actad_genset_td_timetable` (fragment `td_timetable_genset.scn`) is the timetable run of a dual-mode vehicle on its
 genset (eu07/maszyna#536): an E6ACTad, the Dragon 2 "last mile" with a 520 kW diesel generator set. The game data has no

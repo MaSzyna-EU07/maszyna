@@ -12,12 +12,17 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 
-double downhill_hold::LastingAcceleration(double const acceleration, double const gravity, bool const pneumaticBrake) {
+double downhill_hold::LastingAcceleration(double const acceleration, double const gravity) {
 
-	if (!pneumaticBrake) {
-		return gravity;
-	}
 	return std::min(acceleration, gravity);
+}
+
+double downhill_hold::LastingTime(double const horizon, bool const pneumaticBrake) {
+
+	if (pneumaticBrake) {
+		return horizon;
+	}
+	return std::min(horizon, quickBrakeResponseTime);
 }
 
 double downhill_hold::HandOffTime(double const power, double const rampRate, double const delay) {
@@ -31,9 +36,17 @@ double downhill_hold::HandOffTime(double const power, double const rampRate, dou
 	return delay + power / rampRate;
 }
 
+double downhill_hold::RemainingDelay(double const delay, double const sinceSwitch, bool const switched) {
+
+	if (!switched) {
+		return delay;
+	}
+	return std::max(0.0, delay - sinceSwitch);
+}
+
 double downhill_hold::ForecastSpeed(double const velocity, double const acceleration, double const lastingAcceleration,
-	double const horizon, double const handOff) {
+	double const lastingTime, double const horizon, double const handOff) {
 
 	auto const powerPart{std::max(0.0, acceleration - lastingAcceleration)};
-	return velocity + 3.6 * (horizon * lastingAcceleration + std::min(handOff, horizon) * powerPart);
+	return velocity + 3.6 * (lastingTime * lastingAcceleration + std::min(handOff, horizon) * powerPart);
 }
