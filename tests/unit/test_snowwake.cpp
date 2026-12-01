@@ -411,25 +411,25 @@ TEST_CASE("snow wake map: given to the gpu only while the haze changes, where it
 	CHECK(map.uploads.size() == 1);
 	CHECK(map.origin(stepped).x == doctest::Approx(before.x - 10.f));
 	// far enough for the map to be laid around it again: all of it is given
-	glm::dvec3 const far{camera.x + 200.0, camera.y, camera.z};
-	map.update(haze, far, snow_wake::LEVEL_MEDIUM);
+	glm::dvec3 const away{camera.x + 200.0, camera.y, camera.z};
+	map.update(haze, away, snow_wake::LEVEL_MEDIUM);
 	REQUIRE(map.uploads.size() == 2);
 	CHECK(map.uploads.back().width == 256);
 	CHECK(map.uploads.back().height == 256);
-	CHECK(std::abs(map.origin(far).x) < 3.f);
+	CHECK(std::abs(map.origin(away).x) < 3.f);
 	// the haze settled: where it was is given once more, empty, and then nothing
 	for (auto update = 0; update < 40 * 60; ++update)
 	{
 		haze.update(1.0 / 60.0, snow_wake::ground_wind{0.f});
 	}
-	map.update(haze, far, snow_wake::LEVEL_MEDIUM);
+	map.update(haze, away, snow_wake::LEVEL_MEDIUM);
 	REQUIRE(map.uploads.size() == 3);
 	CHECK_FALSE(map.uploads.back().any);
-	CHECK(map.origin(far).w == 0.f);
+	CHECK(map.origin(away).w == 0.f);
 	haze.update(1.0 / 60.0, snow_wake::ground_wind{0.f});
-	map.update(haze, far, snow_wake::LEVEL_MEDIUM);
+	map.update(haze, away, snow_wake::LEVEL_MEDIUM);
 	CHECK(map.uploads.size() == 3);
 	// another level: another map
-	map.update(haze, far, snow_wake::LEVEL_MAX);
+	map.update(haze, away, snow_wake::LEVEL_MAX);
 	CHECK(map.allocated == 512);
 }

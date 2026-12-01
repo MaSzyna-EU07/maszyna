@@ -230,7 +230,8 @@ Why the cloud isn't made of particles alone: it was at first, with a source unde
 half a minute. A vehicle then took 48 000 places of particles (all of them simulated and looked through every frame, used or
 not), the particles of a long train in deep powder were half a million billboards of 2.4 m drawn over one another, and behind
 the last vehicle the sources of its wheel sets showed as separate jets. The haze has no such places, and the particles take 700
-or 1400 places a vehicle.
+or 1400 places a vehicle, only for the vehicles which came within the reach of the particles of the camera (110 or 200 m): a
+vehicle stirs the haze from the first time it throws up snow, and gets its source of particles the first time it's that near.
 
 ## In a network session and in a test run
 

@@ -270,9 +270,10 @@ public:
         insert( std::string const &Sourcetemplate, TDynamicObject const *Vehicle, glm::dvec3 const Location );
     bool
         insert( std::string const &Sourcetemplate, TAnimModel const *Node, glm::dvec3 const Location );
-    // adds the source of the particles of the cloud of snow a vehicle throws up (vehicle/snowwake.h) at Location relative to the
-    // vehicle, their births spread over Length m along it; its template is built in, no data file needed. Level: of
-    // gfx.snow.wake, which sets how many particles there are and how far from the camera (snow_wake::detail_of())
+    // adds a vehicle to those throwing up a cloud of snow (vehicle/snowwake.h): it stirs the haze, and the source of its particles,
+    // at Location relative to the vehicle with their births spread over Length m along it, is made once it comes within their
+    // reach of the camera; its template is built in, no data file needed. Level: of gfx.snow.wake, which sets how many particles
+    // there are and how far from the camera (snow_wake::detail_of())
     void
         insert_snow_wake( TDynamicObject const *Vehicle, glm::dvec3 const Location, float const Length, int const Level );
     // updates state of all owned emitters
@@ -310,13 +311,28 @@ public:
 private:
 // types
     using source_map = std::unordered_map<std::string, smoke_source>;
+    // a vehicle which threw up snow: it stirs the haze while it's near enough, and its particles get a source the first time it
+    // comes within their reach of the camera. a source keeps its places of the gpu for good, so a vehicle never seen from close by
+    // takes none
+    struct snow_stirrer {
+        TDynamicObject const *vehicle;
+        glm::dvec3 location; // of the source, relative to the vehicle
+        float length; // the births spread over it along the vehicle
+        int level; // of gfx.snow.wake
+        bool sourced { false };
+    };
 // methods
     smoke_source *
         find( std::string const &Template );
+    void
+        update_snow_stirrers( double const Timedelta );
+    void
+        add_snow_wake_source( snow_stirrer const &Stirrer );
 // members
     source_map m_sourcetemplates; // cached particle emitter configurations
     std::optional<smoke_source> m_snowwaketemplate; // made the first time a vehicle throws up snow
     source_sequence m_sources; // all owned particle emitters
+    std::vector<snow_stirrer> m_snowstirrers; // the vehicles which threw up snow, in the order they did
     snow_wake::haze m_snowhaze;
     bool m_gpu { false };
     std::uint64_t m_updates { 0 };

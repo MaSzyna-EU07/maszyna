@@ -612,8 +612,15 @@ particle_manager::insert_snow_wake( TDynamicObject const *Vehicle, glm::dvec3 co
         source.m_snowwake = true;
         m_snowwaketemplate = source;
     }
-    auto const detail { snow_wake::detail_of( Level ) };
-    if( detail.places == 0 ) { return; }
+    if( snow_wake::detail_of( Level ).places == 0 ) { return; }
+    m_snowstirrers.emplace_back( Vehicle, Location, Length, Level );
+}
+
+// the source of the particles of a vehicle's cloud of snow, made once and kept
+void
+particle_manager::add_snow_wake_source( snow_stirrer const &Stirrer ) {
+
+    auto const detail { snow_wake::detail_of( Stirrer.level ) };
     m_sources.emplace_back( *m_snowwaketemplate );
     auto &source { m_sources.back() };
     source.initialize();
@@ -623,9 +630,27 @@ particle_manager::insert_snow_wake( TDynamicObject const *Vehicle, glm::dvec3 co
     source.m_spawnrate = detail.rate;
     source.m_detailfull = detail.full;
     source.m_detailnone = detail.none;
-    source.m_span = std::max( Length, 0.f );
-    source.m_offset = Location;
-    source.bind( Vehicle );
+    source.m_span = std::max( Stirrer.length, 0.f );
+    source.m_offset = Stirrer.location;
+    source.bind( Stirrer.vehicle );
+}
+
+// the vehicles which threw up snow stir the haze over their tracks while they're near enough; the first time one comes within
+// the reach of the particles, it gets their source. before the loop over the sources, which the new ones join
+void
+particle_manager::update_snow_stirrers( double const Timedelta ) {
+
+    auto const camera { glm::dvec3{ Global.pCamera.Pos } };
+    for( auto &stirrer : m_snowstirrers ) {
+        auto const viewerdistance { glm::length( stirrer.vehicle->GetPosition() - camera ) - 0.5 * stirrer.length };
+        if( viewerdistance < SNOW_HAZE_REACH ) {
+            stirrer.vehicle->stir_snow_haze( m_snowhaze, Timedelta );
+        }
+        if( ( false == stirrer.sourced ) && ( viewerdistance < snow_wake::detail_of( stirrer.level ).none ) ) {
+            stirrer.sourced = true;
+            add_snow_wake_source( stirrer );
+        }
+    }
 }
 
 // updates state of all owned emitters
@@ -641,13 +666,11 @@ particle_manager::update() {
 
     auto const distancethreshold { 2 * Global.BaseDrawRange * Global.fDistanceFactor }; // to reduce workload distant enough sources won't spawn new particles
 
+    update_snow_stirrers( timedelta );
+
     for( auto &source : m_sources ) {
 
         auto const viewerdistance { glm::length( source.area().center - glm::dvec3{ Global.pCamera.Pos } ) - source.area().radius };
-
-        if( source.m_snowwake && ( viewerdistance < SNOW_HAZE_REACH ) ) {
-            source.m_owner.vehicle->stir_snow_haze( m_snowhaze, timedelta );
-        }
 
         if( m_gpu ) {
             source.update_gpu( timedelta, viewerdistance > distancethreshold );
