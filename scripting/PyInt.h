@@ -50,7 +50,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/utilities.h"
 #include "model/Texture.h"
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #define PyGetFloat(param) PyFloat_FromDouble(param)
 #define PyGetBool(param) param ? Py_True : Py_False
@@ -143,11 +145,21 @@ class python_taskqueue
 	using uploadtask_sequence = threading::lockable<std::deque<std::shared_ptr<render_task>>>;
 	// methods
 	auto fetch_renderer(std::string const &Renderer) -> PyObject *;
+	// runs the script of a screen in globals of its own, which start as a copy of those of abstractscreenrenderer. returns
+	// them (a new reference), nullptr on failure
+	auto run_screen_file(std::string_view File, std::string_view Path) -> PyObject *;
 	void run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> const &Exit);
 	void error();
 
 	// members
 	PyObject *m_main{nullptr};
+	// the builtins of the screens: python's own, and the names defined by the screens loaded so far, the last one's when
+	// several define a name. a screen finds there a name it reads but doesn't define itself, as it did when all the screens
+	// ran in __main__ and one could rebind the names of another. python's own builtins are not overwritten by them. a name is
+	// shared by reference as it is once its screen has loaded: a screen rebinding it later (global in a method) changes it
+	// for itself only, while a change to a shared object (a dict, a list) is seen by all. made with the first screen
+	PyObject *m_screenbuiltins{nullptr};
+	std::vector<PyObject *> m_screenglobals; // the globals of each screen file, kept as long as its classes are
 	PyObject *m_stderr{nullptr};
 	PyThreadState *m_mainthread{nullptr};
 	worker_array m_workers;

@@ -20,6 +20,69 @@ http://mozilla.org/MPL/2.0/.
 #endif
 #include <simulation/simulation.h>
 
+namespace
+{
+
+// the file a script is in, looked for in the path given and then in python/local, and its text. no file name when there's none
+auto read_script(std::string_view File, std::string_view Path) -> std::pair<std::string, std::string>
+{
+	std::string const file{File};
+	auto const [filepath, fileextension]{FileExists({std::string{Path} + file, "python/local/" + file}, {".py"})};
+	if (filepath.empty())
+	{
+		return {};
+	}
+	auto filename{FileOnDisk(filepath + fileextension)};
+	std::ifstream inputfile{filename};
+	std::string input;
+	input.assign(std::istreambuf_iterator<char>(inputfile), std::istreambuf_iterator<char>());
+	return {std::move(filename), std::move(input)};
+}
+
+// the builtins of the screens, before any is loaded: a copy of python's own, the names of the screens to be added to it
+auto screen_builtins() -> PyObject *
+{
+	auto *builtinsmodule{PyImport_ImportModule("builtins")};
+	if (builtinsmodule == nullptr)
+	{
+		return nullptr;
+	}
+	auto *builtins{PyDict_Copy(PyModule_GetDict(builtinsmodule))};
+	Py_DECREF(builtinsmodule);
+	return builtins;
+}
+
+// the names a screen defined go to the builtins of the screens, for those that read them without defining them. those of
+// abstractscreenrenderer (and __builtins__, __name__) stay as each screen has them, even where the screen rebound them,
+// and so do python's own builtins: a screen defining its own max() or round() keeps it to itself
+void share_screen_names(PyObject *Globals, PyObject *Main, PyObject *Builtins)
+{
+	auto *pythonbuiltinsmodule{PyImport_ImportModule("builtins")};
+	if (pythonbuiltinsmodule == nullptr)
+	{
+		PyErr_Clear();
+		return;
+	}
+	auto *pythonbuiltins{PyModule_GetDict(pythonbuiltinsmodule)}; // borrowed
+	PyObject *name{nullptr};
+	PyObject *value{nullptr};
+	Py_ssize_t position{0};
+	while (PyDict_Next(Globals, &position, &name, &value) != 0)
+	{
+		if (PyDict_Contains(Main, name) != 0 || PyDict_Contains(pythonbuiltins, name) != 0)
+		{
+			continue;
+		}
+		if (PyDict_SetItem(Builtins, name, value) != 0)
+		{
+			PyErr_Clear();
+		}
+	}
+	Py_DECREF(pythonbuiltinsmodule);
+}
+
+} // namespace
+
 void render_task::run()
 {
 
@@ -351,7 +414,6 @@ auto python_taskqueue::init() -> bool
 	{
 		goto release_and_exit;
 	}
-
 	// release the lock, save the state for future use
 	m_mainthread = PyEval_SaveThread();
 
@@ -416,6 +478,13 @@ void python_taskqueue::exit()
 		Py_XDECREF(rendererobject);
 	}
 	m_renderers.clear();
+	for (auto *screenglobals : m_screenglobals)
+	{
+		Py_XDECREF(screenglobals);
+	}
+	m_screenglobals.clear();
+	Py_XDECREF(m_screenbuiltins);
+	m_screenbuiltins = nullptr;
 	Py_XDECREF(m_stderr);
 	m_stderr = nullptr;
 	Py_XDECREF(m_main);
@@ -472,15 +541,11 @@ auto python_taskqueue::insert(task_request const &Task) -> bool
 auto python_taskqueue::run_file(std::string const &File, std::string const &Path) -> bool
 {
 
-	auto const [filepath, fileextension]{FileExists({Path + File, "python/local/" + File}, {".py"})};
-	if (filepath.empty())
+	auto const [filename, input]{read_script(File, Path)};
+	if (filename.empty())
 	{
 		return false;
 	}
-
-	std::ifstream inputfile{FileOnDisk(filepath + fileextension)};
-	std::string input;
-	input.assign(std::istreambuf_iterator<char>(inputfile), std::istreambuf_iterator<char>());
 
 	if (PyRun_SimpleString(input.c_str()) != 0)
 	{
@@ -489,6 +554,47 @@ auto python_taskqueue::run_file(std::string const &File, std::string const &Path
 	}
 
 	return true;
+}
+
+// runs the script of a screen in globals of its own, which start as a copy of those of abstractscreenrenderer. returns them
+// (a new reference), nullptr on failure
+auto python_taskqueue::run_screen_file(std::string_view File, std::string_view Path) -> PyObject *
+{
+	auto const [filename, input]{read_script(File, Path)};
+	if (filename.empty())
+	{
+		return nullptr;
+	}
+	// each screen runs in globals of its own, so that one doesn't change the names another (or abstractscreenrenderer) uses
+	if (m_screenbuiltins == nullptr)
+	{
+		m_screenbuiltins = screen_builtins();
+	}
+	if (m_screenbuiltins == nullptr)
+	{
+		error();
+		return nullptr;
+	}
+	// the names of abstractscreenrenderer are copied, not left to the builtins: a screen checks globals() for its class
+	auto *screenglobals{PyDict_Copy(PyModule_GetDict(m_main))};
+	if (screenglobals == nullptr)
+	{
+		error();
+		return nullptr;
+	}
+	auto *result{
+		PyDict_SetItemString(screenglobals, "__builtins__", m_screenbuiltins) != 0 ?
+			nullptr :
+			PyRun_String(input.c_str(), Py_file_input, screenglobals, screenglobals) };
+	if (result == nullptr)
+	{
+		Py_DECREF(screenglobals);
+		error();
+		return nullptr;
+	}
+	Py_DECREF(result);
+	share_screen_names(screenglobals, PyModule_GetDict(m_main), m_screenbuiltins);
+	return screenglobals;
 }
 
 // acquires the python gil and sets the main thread as current
@@ -518,6 +624,7 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 	PyObject *renderer{nullptr};
 	PyObject *rendererarguments{nullptr};
 	PyObject *renderername{nullptr};
+	PyObject *screenglobals{nullptr};
 	acquire_lock();
 	{
 		if (m_main == nullptr)
@@ -526,11 +633,18 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 			goto cache_and_return;
 		}
 
-		if (false == run_file(file, path))
+		screenglobals = run_screen_file(file, path);
+		if (screenglobals == nullptr)
 		{
 			goto cache_and_return;
 		}
-		renderername = PyObject_GetAttrString(m_main, file.c_str());
+		m_screenglobals.emplace_back(screenglobals);
+		renderername = PyDict_GetItemString(screenglobals, file.c_str()); // borrowed
+		if (renderername == nullptr)
+		{
+			// a class of that name defined by a screen loaded before, as __main__ had it
+			renderername = PyDict_GetItemString(m_screenbuiltins, file.c_str()); // borrowed
+		}
 		if (renderername == nullptr)
 		{
 			ErrorLog("Python Renderer: class \"" + file + "\" not defined");
@@ -543,12 +657,16 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 			goto cache_and_return;
 		}
 		renderer = PyObject_CallObject(renderername, rendererarguments);
-
-		PyObject_CallMethod(renderer, "manul_set_format", "(s)", "RGBA");
+		if (renderer != nullptr)
+		{
+			auto *formatresult{PyObject_CallMethod(renderer, "manul_set_format", "(s)", "RGBA")};
+			Py_XDECREF(formatresult);
+		}
 
 		if (PyErr_Occurred() != nullptr)
 		{
 			error();
+			Py_XDECREF(renderer);
 			renderer = nullptr;
 		}
 
