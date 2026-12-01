@@ -754,7 +754,14 @@ bool opengl46_renderer::Render()
 		m_sky.update(m_sunlight, m_fogcolor, simulation::Environment.skydome(), simulation::Environment.sun().getDirection(), simulation::Environment.sun().getAngle());
 		// fog, clouds and stars of the weather, in the light of the sky worked out above
 		if (false == Global.gfx_skiprendering)
+		{
+			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
+			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
+			// map lies: the fog volume reads this frame's map from this frame's place
+			m_snowwake.update(simulation::Particles.snow_haze(), Global.pCamera.Pos, Global.gfx_fog == 1 ? snow_wake_level() : 0);
+			m_weather.snow_wake(m_snowwake.origin(Global.pCamera.Pos), m_snowwake.params());
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
+		}
 		// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
 		if ((false == Global.gfx_skiprendering) && (simulation::Region != nullptr))
 			m_locallights.gather(Global.pCamera.Pos, *simulation::Region, m_geometry, m_framestamp);
@@ -764,10 +771,6 @@ bool opengl46_renderer::Render()
 			m_skyocclusion.update(simulation::Region, Global.pCamera.Pos, -m_sunlight.direction);
 			// the drifts of the snow, from the maps as they are now and the weather block of the frame
 			m_snow.update(m_skyocclusion, Global.pCamera.Pos);
-			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
-			// alone, gfx.fog 0, has no volume to take it); the weather block says where its map lies
-			m_snowwake.update(simulation::Particles.snow_haze(), Global.pCamera.Pos, Global.gfx_fog == 1 ? snow_wake_level() : 0);
-			m_weather.snow_wake(m_snowwake.origin(Global.pCamera.Pos), m_snowwake.params());
 		}
 	}
 	else
