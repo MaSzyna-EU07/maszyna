@@ -9,14 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// writing, reading and checking of E4D files
+// writing, reading and checking of EU07M files
 
-#include "model/e4d/e4d_model.h"
+#include "model/eu07m/eu07m_model.h"
 
 #include <string>
 #include <vector>
 
-namespace e4d {
+namespace eu07m {
 
 struct write_options {
 	bool compress{true}; // zstd for the sections where it saves at least an eighth
@@ -46,4 +46,4 @@ read_result read(std::span<std::byte const> File, model &Model, read_options con
 // the faults of the model, each a line of text; empty when it can be used. stops after Limit faults
 std::vector<std::string> validate(model const &Model, std::size_t Limit = 16);
 
-} // namespace e4d
+} // namespace eu07m

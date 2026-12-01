@@ -12,6 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include "model/ResourceManager.h"
 #include "utilities/memorystats.h"
 
+#include <array>
+#include <mutex>
+
 struct world_vertex;
 
 namespace gfx {
@@ -76,6 +79,20 @@ using vertex_array = std::vector<basic_vertex>;
 using userdata_array = std::vector<vertex_userdata>;
 using index_array = std::vector<basic_index>;
 
+// the attributes of a vertex in the compact layout of the EU07M models: the tangent frame as a snorm16 quaternion (its w is negative
+// where the bitangent is flipped), then the texture coordinates. with the position in a stream of its own a vertex takes 28 bytes
+// against the 48 of basic_vertex, and the depth and shadow passes read 12 of them
+struct compact_attributes {
+    std::array<std::int16_t, 4> qtangent { 0, 0, 0, 32767 };
+    glm::vec2 texture { 0.f, 0.f };
+};
+static_assert( sizeof( compact_attributes ) == 16 );
+using position_array = std::vector<glm::vec3>;
+using compact_array = std::vector<compact_attributes>;
+
+// the vertices the compact streams stand for (the normal and the tangent from the quaternion)
+auto decode_compact( position_array const &Positions, compact_array const &Attributes ) -> vertex_array;
+
 void calculate_tangents( vertex_array &vertices, index_array const &indices, int const type );
 void calculate_indices( index_array &Indices, vertex_array &Vertices, userdata_array &Userdata, float tolerancescale = 1.0f );
 
@@ -124,6 +141,9 @@ public:
     auto create( gfx::vertex_array &Vertices, gfx::userdata_array& Userdata, unsigned int const Type ) -> gfx::geometry_handle;
     // creates a new indexed geometry chunk of specified type from supplied data. returns: handle to the chunk or NULL
     auto create( gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array& Userdata, unsigned int const Type ) -> gfx::geometry_handle;
+    // creates a new chunk of the compact layout: positions and compact attributes, with indices or without. its vertices() are
+    // made from them when something reads them first. returns: handle to the chunk or NULL
+    auto create_compact( gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, unsigned int const Type ) -> gfx::geometry_handle;
     // replaces vertex data of specified chunk with the supplied data, starting from specified offset
     auto replace( gfx::vertex_array &Vertices, gfx::userdata_array& Userdata, gfx::geometry_handle const &Geometry, std::size_t const Offset = 0 ) -> bool;
     // replaces the index and the vertex data of specified indexed chunk with the supplied data of the same counts. returns: false if the counts differ
@@ -161,6 +181,8 @@ public:
     void release();
     // provides direct access to index data of specfied chunk
     auto indices( gfx::geometry_handle const &Geometry ) const -> gfx::index_array const &;
+	// the positions of the vertices of specified chunk, without the basic_vertex of a chunk of the compact layout being made
+	auto positions( gfx::geometry_handle const &Geometry ) const -> gfx::position_array;
 	// provides direct access to vertex data of specfied chunk
 	auto vertices( gfx::geometry_handle const &Geometry ) const -> gfx::vertex_array const &;
 	// provides direct access to vertex user data of specfied chunk
@@ -178,9 +200,15 @@ protected:
 // types:
     struct geometry_chunk {
         unsigned int type; // kind of geometry used by the chunk
-        gfx::vertex_array vertices; // geometry data
+        // geometry data. for a chunk of the compact layout it's made from the compact streams when it's read first (vertices())
+        mutable gfx::vertex_array vertices;
         gfx::index_array indices; // index data
 		gfx::userdata_array userdata;
+        // the compact layout (create_compact()): the positions and the attributes, empty for a chunk of basic_vertex
+        gfx::position_array positions;
+        gfx::compact_array attributes;
+        auto compact() const -> bool {
+            return false == positions.empty(); }
         // NOTE: constructor doesn't copy provided geometry data, but moves it
         geometry_chunk( gfx::vertex_array &Vertices, gfx::userdata_array& Userdata, unsigned int Type ) :
                                                             type( Type )
@@ -208,8 +236,13 @@ protected:
     auto chunk( gfx::geometry_handle const Geometry ) const -> geometry_chunk const & {
             return m_chunks[ Geometry.chunk - 1 ]; }
 
+    // a chunk of the compact layout turned into one of basic_vertex, before it's changed (replace(), append(), erase())
+    void make_plain( geometry_chunk &Chunk ) const;
+
 // members:
     geometrychunk_sequence m_chunks;
+    // the vertices of the compact chunks made when they're first read, by one of the threads reading them at a time
+    mutable std::mutex m_decodemutex;
 
 private:
 // methods:
@@ -257,6 +290,8 @@ public:
     auto create_chunk( gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type ) -> gfx::geometry_handle;
     // creates a new indexed geometry chunk of specified type from supplied data, in specified bank. returns: handle to the chunk or NULL
     auto create_chunk( gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, unsigned int const Type ) -> gfx::geometry_handle;
+    // creates a new chunk of the compact layout in specified bank (geometry_bank::create_compact()). returns: handle to the chunk or NULL
+    auto create_chunk_compact( gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, unsigned int const Type ) -> gfx::geometry_handle;
     // replaces data of specified chunk with the supplied vertex data, starting from specified offset
     auto replace( gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, std::size_t const Offset = 0 ) -> bool;
     // replaces the index and the vertex data of specified indexed chunk with the supplied data of the same counts. returns: false if the counts differ
@@ -291,6 +326,8 @@ public:
                 ++First; } }
     // provides direct access to index data of specfied chunk
     auto indices( gfx::geometry_handle const &Geometry ) const -> gfx::index_array const &;
+	// the positions of the vertices of specified chunk (geometry_bank::positions())
+	auto positions( gfx::geometry_handle const &Geometry ) const -> gfx::position_array;
 	// provides direct access to vertex data of specfied chunk
 	auto vertices( gfx::geometry_handle const &Geometry ) const -> gfx::vertex_array const &;
     // what the banks keep in the process, for the debug panel: banks, chunks with their vertex bytes, index bytes and user data bytes

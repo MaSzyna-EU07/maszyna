@@ -9,11 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 
-#include "model/e4d/e4d_dump.h"
+#include "model/eu07m/eu07m_dump.h"
 
 #include <format>
 
-namespace e4d {
+namespace eu07m {
 
 std::string fourcc_name(std::uint32_t const Id) {
 	std::string text(4, ' ');
@@ -113,4 +113,4 @@ std::string dump(model const &Model) {
 	return output;
 }
 
-} // namespace e4d
+} // namespace eu07m

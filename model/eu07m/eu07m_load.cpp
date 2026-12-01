@@ -11,8 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 
-#include "model/e4d/e4d_build.h"
-#include "model/e4d/e4d_io.h"
+#include "model/eu07m/eu07m_build.h"
+#include "model/eu07m/eu07m_io.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <exception>
 #include <functional>
 #include <mutex>
@@ -29,43 +30,49 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <thread>
 
-// the loading of an E4D model into the tree of submodels the rest of the game works with: each node becomes a submodel, with
+// the loading of an EU07M model into the tree of submodels the rest of the game works with: each node becomes a submodel, with
 // what E3D keeps in the submodel taken from the node, its material, its primitive and its components. the result is what
 // TModel3d::LoadFromBinFile() makes of the E3D the model was converted from
 
 namespace {
 
-// what E3D keeps in the submodel and E4D in the components of the node
+// the vertex streams of the file are the compact layout of the renderer, byte for byte
+static_assert(sizeof(eu07m::position) == sizeof(glm::vec3));
+static_assert(sizeof(eu07m::attributes) == sizeof(gfx::compact_attributes));
+static_assert(offsetof(eu07m::attributes, qtangent) == offsetof(gfx::compact_attributes, qtangent));
+static_assert(offsetof(eu07m::attributes, uv) == offsetof(gfx::compact_attributes, texture));
+
+// what E3D keeps in the submodel and EU07M in the components of the node
 struct legacy_parts {
-	std::optional<e4d::payload::light> light;
-	std::uint32_t material{e4d::no_index}; // of a node without geometry
+	std::optional<eu07m::payload::light> light;
+	std::uint32_t material{eu07m::no_index}; // of a node without geometry
 	TAnimType animation{TAnimType::at_None};
 	bool text{false};
 	std::span<std::byte const> stars; // the packed colours, one for each vertex of the mesh
 };
 
-legacy_parts parts_of(e4d::model const &Model, e4d::node_record const &Node) {
+legacy_parts parts_of(eu07m::model const &Model, eu07m::node_record const &Node) {
 	legacy_parts parts;
 	for (auto idx = Node.component_first; idx < Node.component_first + Node.component_count; ++idx) {
 		auto const type{Model.components[idx].type};
 		auto const data{Model.component_payload(idx)};
-		e4d::payload_reader reader{data};
-		if (type == e4d::component::light) {
-			if (e4d::payload::light light; reader.get(light))
+		eu07m::payload_reader reader{data};
+		if (type == eu07m::component::light) {
+			if (eu07m::payload::light light; reader.get(light))
 				parts.light = light;
 		}
-		else if (type == e4d::component::legacy_animation) {
-			if (e4d::payload::legacy_animation animation; reader.get(animation))
+		else if (type == eu07m::component::legacy_animation) {
+			if (eu07m::payload::legacy_animation animation; reader.get(animation))
 				parts.animation = static_cast<TAnimType>(animation.type);
 		}
-		else if (type == e4d::component::legacy_text)
+		else if (type == eu07m::component::legacy_text)
 			parts.text = true;
-		else if (type == e4d::component::legacy_material) {
-			if (e4d::payload::legacy_material material; reader.get(material))
+		else if (type == eu07m::component::legacy_material) {
+			if (eu07m::payload::legacy_material material; reader.get(material))
 				parts.material = material.material;
 		}
-		else if (type == e4d::component::legacy_stars && data.size() >= sizeof(e4d::payload::legacy_stars))
-			parts.stars = data.subspan(sizeof(e4d::payload::legacy_stars));
+		else if (type == eu07m::component::legacy_stars && data.size() >= sizeof(eu07m::payload::legacy_stars))
+			parts.stars = data.subspan(sizeof(eu07m::payload::legacy_stars));
 	}
 	return parts;
 }
@@ -83,7 +90,7 @@ glm::vec4 to_vec4(std::array<float, 4> const &Value) {
 
 // the vertices and the indices of a submodel, filled once the submodels are set up
 struct geometry_job {
-	e4d::primitive_record const *primitive{nullptr};
+	eu07m::primitive_record const *primitive{nullptr};
 	std::span<std::byte const> stars;
 	TSubModel *submodel{nullptr};
 };
@@ -95,8 +102,8 @@ constexpr unsigned parallel_thread_limit{8};
 // fills the submodels from the nodes of the model
 class submodel_builder {
   public:
-	submodel_builder(e4d::model const &Model, std::vector<std::string> &Textures, std::vector<std::string> &Names, std::vector<float4x4> &Matrices)
-	    : m_model(Model), m_textures(Textures), m_names(Names), m_matrices(Matrices), m_transforms(e4d::local_transforms(Model)) {
+	submodel_builder(eu07m::model const &Model, std::vector<std::string> &Textures, std::vector<std::string> &Names, std::vector<float4x4> &Matrices)
+	    : m_model(Model), m_textures(Textures), m_names(Names), m_matrices(Matrices), m_transforms(eu07m::local_transforms(Model)) {
 		// texture 0 is "none" in the submodels
 		m_textures.emplace_back();
 	}
@@ -108,13 +115,13 @@ class submodel_builder {
 	void links(std::uint32_t Index, TSubModel &Submodel) const;
 	void transform(std::uint32_t Index, TSubModel &Submodel);
 	void material(std::uint32_t Material, TSubModel &Submodel);
-	static void light(e4d::payload::light const &Light, TSubModel &Submodel);
-	void geometry(e4d::primitive_record const &Primitive, legacy_parts const &Parts, TSubModel &Submodel);
+	static void light(eu07m::payload::light const &Light, TSubModel &Submodel);
+	void geometry(eu07m::primitive_record const &Primitive, legacy_parts const &Parts, TSubModel &Submodel);
 	void fill(geometry_job const &Job) const;
-	void indices(e4d::primitive_record const &Primitive, TSubModel &Submodel) const;
+	void indices(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const;
 	int texture(std::string_view Name);
 
-	e4d::model const &m_model;
+	eu07m::model const &m_model;
 	std::vector<std::string> &m_textures;
 	std::vector<std::string> &m_names;
 	std::vector<float4x4> &m_matrices;
@@ -131,7 +138,7 @@ class submodel_builder {
 void submodel_builder::build(std::uint32_t const Index, TSubModel &Submodel) {
 	auto const &node{m_model.nodes[Index]};
 	links(Index, Submodel);
-	if (node.name != e4d::no_index) {
+	if (node.name != eu07m::no_index) {
 		Submodel.iName = static_cast<int>(m_names.size());
 		m_names.emplace_back(m_model.string(node.name));
 	}
@@ -168,7 +175,7 @@ void submodel_builder::links(std::uint32_t const Index, TSubModel &Submodel) con
 }
 
 void submodel_builder::transform(std::uint32_t const Index, TSubModel &Submodel) {
-	if ((m_model.nodes[Index].flags & e4d::node_flags::no_transform) != 0) {
+	if ((m_model.nodes[Index].flags & eu07m::node_flags::no_transform) != 0) {
 		Submodel.iMatrix = -1;
 		return;
 	}
@@ -189,7 +196,7 @@ void submodel_builder::material(std::uint32_t const Material, TSubModel &Submode
 	auto const &material{m_model.materials[Material]};
 	if (material.replaceable != 0)
 		Submodel.iTexture = material.replaceable;
-	else if (material.name != e4d::no_index)
+	else if (material.name != eu07m::no_index)
 		Submodel.iTexture = texture(m_model.string(material.name));
 	Submodel.fLight = material.selfillum;
 	Submodel.f4Ambient = to_vec4(material.ambient);
@@ -198,8 +205,8 @@ void submodel_builder::material(std::uint32_t const Material, TSubModel &Submode
 	Submodel.f4Emision = to_vec4(material.emission);
 }
 
-void submodel_builder::light(e4d::payload::light const &Light, TSubModel &Submodel) {
-	namespace light_flags = e4d::payload::light_flags;
+void submodel_builder::light(eu07m::payload::light const &Light, TSubModel &Submodel) {
+	namespace light_flags = eu07m::payload::light_flags;
 	Submodel.f4Diffuse = to_vec4(Light.color);
 	Submodel.fHotspotPower = Light.hotspot_power;
 	Submodel.fLightRadius = Light.radius;
@@ -217,10 +224,10 @@ void submodel_builder::light(e4d::payload::light const &Light, TSubModel &Submod
 }
 
 // what the submodel knows of its geometry; the vertices and the indices come later, in fill_geometry()
-void submodel_builder::geometry(e4d::primitive_record const &Primitive, legacy_parts const &Parts, TSubModel &Submodel) {
-	Submodel.eType = Parts.stars.empty() ? static_cast<int>(Primitive.flags & e4d::primitive_flags::topology_mask) : TP_STARS;
+void submodel_builder::geometry(eu07m::primitive_record const &Primitive, legacy_parts const &Parts, TSubModel &Submodel) {
+	Submodel.eType = Parts.stars.empty() ? static_cast<int>(Primitive.flags & eu07m::primitive_flags::topology_mask) : TP_STARS;
 	material(Primitive.material, Submodel);
-	auto const indexed{(Primitive.flags & e4d::primitive_flags::indexed) != 0};
+	auto const indexed{(Primitive.flags & eu07m::primitive_flags::indexed) != 0};
 	Submodel.m_geometry.vertex_count = static_cast<int>(Primitive.vertex_count);
 	Submodel.m_geometry.vertex_offset = m_vertexoffset;
 	Submodel.m_geometry.index_count = indexed ? static_cast<int>(Primitive.index_count) : 0;
@@ -237,21 +244,6 @@ void submodel_builder::fill(geometry_job const &Job) const {
 	auto &submodel{*Job.submodel};
 	auto const stars{false == Job.stars.empty()};
 	auto const userdata{m_model.vertex_userdata.size() == m_model.vertex_count()};
-	// each vertex is written once: reserved and appended, without the zeroes resize() would write first
-	submodel.Vertices.clear();
-	submodel.Vertices.reserve(primitive.vertex_count);
-	for (std::uint32_t idx = 0; idx < primitive.vertex_count; ++idx) {
-		auto const source{std::size_t{primitive.base_vertex} + idx};
-		auto const &position{m_model.positions[source]};
-		auto const &attribute{m_model.vertex_attributes[source]};
-		auto const frame{e4d::decode_qtangent(attribute.qtangent)};
-		gfx::basic_vertex vertex;
-		vertex.position = {position[0], position[1], position[2]};
-		vertex.normal = stars ? unpack_colour(Job.stars, idx) : frame.normal;
-		vertex.tangent = glm::vec4{frame.tangent, frame.handedness};
-		vertex.texture = {attribute.uv[0], attribute.uv[1]};
-		submodel.Vertices.push_back(vertex);
-	}
 	if (userdata) {
 		submodel.Userdata.clear();
 		submodel.Userdata.reserve(primitive.vertex_count);
@@ -259,12 +251,36 @@ void submodel_builder::fill(geometry_job const &Job) const {
 			submodel.Userdata.push_back({glm::vec4{data[0], data[1], data[2], data[3]}});
 	}
 	indices(primitive, submodel);
+	if (false == stars) {
+		// the streams of the file are the compact layout of the renderer: copied as they are (Insert_Compact())
+		submodel.CompactPositions.resize(primitive.vertex_count);
+		submodel.CompactAttributes.resize(primitive.vertex_count);
+		std::memcpy(submodel.CompactPositions.data(), m_model.positions.data() + primitive.base_vertex, primitive.vertex_count * sizeof(glm::vec3));
+		std::memcpy(submodel.CompactAttributes.data(), m_model.vertex_attributes.data() + primitive.base_vertex, primitive.vertex_count * sizeof(gfx::compact_attributes));
+		return;
+	}
+	// the stars keep their colours in the normals of basic_vertex. each vertex is written once: reserved and appended, without the
+	// zeroes resize() would write first
+	submodel.Vertices.clear();
+	submodel.Vertices.reserve(primitive.vertex_count);
+	for (std::uint32_t idx = 0; idx < primitive.vertex_count; ++idx) {
+		auto const source{std::size_t{primitive.base_vertex} + idx};
+		auto const &position{m_model.positions[source]};
+		auto const &attribute{m_model.vertex_attributes[source]};
+		auto const frame{eu07m::decode_qtangent(attribute.qtangent)};
+		gfx::basic_vertex vertex;
+		vertex.position = {position[0], position[1], position[2]};
+		vertex.normal = unpack_colour(Job.stars, idx);
+		vertex.tangent = glm::vec4{frame.tangent, frame.handedness};
+		vertex.texture = {attribute.uv[0], attribute.uv[1]};
+		submodel.Vertices.push_back(vertex);
+	}
 }
 
-void submodel_builder::indices(e4d::primitive_record const &Primitive, TSubModel &Submodel) const {
-	if ((Primitive.flags & e4d::primitive_flags::indexed) == 0)
+void submodel_builder::indices(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const {
+	if ((Primitive.flags & eu07m::primitive_flags::indexed) == 0)
 		return;
-	if ((Primitive.flags & e4d::primitive_flags::index32) != 0) {
+	if ((Primitive.flags & eu07m::primitive_flags::index32) != 0) {
 		auto const source{std::span{m_model.indices32}.subspan(Primitive.first_index, Primitive.index_count)};
 		Submodel.Indices.assign(source.begin(), source.end());
 	}
@@ -317,18 +333,18 @@ void submodel_builder::fill_geometry() {
 
 } // namespace
 
-bool TModel3d::LoadFromE4D(std::string const &FileName, bool const dynamic) {
-	WriteLog("Loading E4D model data from \"" + FileName + "\"...", logtype::model);
+bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
+	WriteLog("Loading EU07M model data from \"" + FileName + "\"...", logtype::model);
 	auto const file{read_whole_file(FileName)};
 	if (file.data == nullptr) {
 		ErrorLog("Bad model: can't read \"" + FileName + "\"", logtype::model);
 		return false;
 	}
-	e4d::model model;
+	eu07m::model model;
 	// the game has no use for the sections it doesn't know
 	try {
-		if (auto const result{e4d::read(std::as_bytes(std::span{file.data.get(), file.size}), model, {false, false})}; false == result.ok) {
-			ErrorLog("Bad model: \"" + FileName + "\" isn't a valid E4D file: " + result.error, logtype::model);
+		if (auto const result{eu07m::read(std::as_bytes(std::span{file.data.get(), file.size}), model, {false, false})}; false == result.ok) {
+			ErrorLog("Bad model: \"" + FileName + "\" isn't a valid EU07M file: " + result.error, logtype::model);
 			return false;
 		}
 	}
@@ -370,6 +386,6 @@ bool TModel3d::LoadFromE4D(std::string const &FileName, bool const dynamic) {
 	m_indexcount += builder.index_count;
 	// the tangents come with the vertices
 	finish_binary(dynamic, true);
-	WriteLog("Finished loading E4D model data from \"" + FileName + "\"", logtype::model);
+	WriteLog("Finished loading EU07M model data from \"" + FileName + "\"", logtype::model);
 	return true;
 }

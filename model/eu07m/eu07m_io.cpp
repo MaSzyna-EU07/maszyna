@@ -9,8 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 
-#include "model/e4d/e4d_io.h"
-#include "model/e4d/e4d_dump.h"
+#include "model/eu07m/eu07m_io.h"
+#include "model/eu07m/eu07m_dump.h"
 
 #include "meshoptimizer.h"
 #include "zstd.h"
@@ -24,7 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <unordered_set>
 
-namespace e4d {
+namespace eu07m {
 
 std::uint32_t model::intern(std::string_view const Text) {
 	if (m_stringids.size() != strings.size()) {
@@ -374,7 +374,7 @@ bool file_reader::read_header(file_header &Header) {
 		return fail("the file is shorter than the header");
 	std::memcpy(&Header, m_file.data(), sizeof(file_header));
 	if (Header.magic != file_header{}.magic)
-		return fail("the file isn't an E4D model");
+		return fail("the file isn't an EU07M model");
 	if (Header.major != version_major)
 		return fail(std::format("the model has version {}.{}, this program reads version {}", Header.major, Header.minor, version_major));
 	if (Header.file_size > m_file.size())
@@ -1171,4 +1171,4 @@ std::vector<std::string> validate(model const &Model, std::size_t const Limit) {
 	return validator{Model, Limit}.run();
 }
 
-} // namespace e4d
+} // namespace eu07m

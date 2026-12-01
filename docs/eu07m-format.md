@@ -1,11 +1,12 @@
-# Format modeli E4D (`.e4d`)
+# Format modeli EU07M (`.ng3d`)
 
 Następca E3D: w pełni binarny format modeli. Plik czyta się prawie bez przetwarzania, prosto do buforów OpenGL 4.6 i
 Vulkana 1.4. Niesie węzły TRS, skinning, typowane komponenty i metadane węzłów oraz grup wierzchołków. Rozszerza się bez
-podnoszenia wersji. Rekordy, rozmiary i offsety są w `model/e4d/e4d_format.h`, a `static_assert` pilnują, żeby kod i ten
+podnoszenia wersji. Rekordy, rozmiary i offsety są w `model/eu07m/eu07m_format.h`, a `static_assert` pilnują, żeby kod i ten
 opis się nie rozjechały.
 
-Stan: wersja 1.0, etap 1 (format, czytnik, pisarz, konwersja z E3D/T3D). Gra jeszcze nie wczytuje `.e4d`; to etap 2.
+Stan: wersja 1.0. Format, czytnik, pisarz i konwersja z E3D/T3D (etap 1), wczytywanie w grze za przełącznikiem (etap 2),
+strumienie kompaktowe w rendererze Vulkan (etap 3, sekcja „W grze”).
 
 ## Zasady
 
@@ -19,7 +20,7 @@ Stan: wersja 1.0, etap 1 (format, czytnik, pisarz, konwersja z E3D/T3D). Gra jes
 - **Wersja.** Wersja główna zmienia się tylko przy zmianie niezgodnej; czytnik odrzuca plik o wyższej wersji głównej.
   Wersja poboczna oznacza nowe pola i sekcje, które starszy czytnik pomija.
 - **Plik to dane niezaufane.** Czytnik sprawdza każdy offset, rozmiar, indeks, rodzica, joint i odwołanie, zanim
-  cokolwiek zostanie użyte (`e4d::validate`).
+  cokolwiek zostanie użyte (`eu07m::validate`).
 - **Semantyka w danych, nie w nazwach.** Role, strony pojazdu, warianty i sloty świateł są polami komponentów. Nazwy
   zostają, żeby dzisiejsze `.mmd` i eventy działały bez zmian.
 
@@ -27,7 +28,7 @@ Stan: wersja 1.0, etap 1 (format, czytnik, pisarz, konwersja z E3D/T3D). Gra jes
 
 | Offset | Typ | Pole |
 |---|---|---|
-| 0 | char × 4 | magic `E4D\0` |
+| 0 | char × 4 | magic `EU7M`, nazwa formatu w czterech bajtach |
 | 4 | u16 × 2 | wersja główna (1), poboczna (0) |
 | 8 | u32 | flagi: bit 0 = kolejność indeksów zoptymalizowana |
 | 12 | u32 | liczba sekcji |
@@ -129,7 +130,7 @@ węzła to T · R · S, chyba że ma flagę `XFRM`.
 ### Prymitywy scalone
 
 Dziś każda ruchoma część i każda lampa (`Light_On##` / `Light_Off##`) to osobny submodel, a więc osobny draw call w
-każdym przebiegu. Model scenerii ze światłem albo animacją nie jest przy tym instancjonowany. E4D pozwala złożyć części
+każdym przebiegu. Model scenerii ze światłem albo animacją nie jest przy tym instancjonowany. EU07M pozwala złożyć części
 kilku węzłów o tym samym materiale w jeden prymityw:
 
 - **Sztywne jointy (0x200).** Każdy wierzchołek wskazuje w `VBND` joint skóry prymitywu (`skin` ≥ 0), z wagą 1.
@@ -214,8 +215,8 @@ Odwołania wewnątrz danych to indeksy: string, węzeł albo komponent; `0xFFFFF
 
 ## Konwersja z E3D i T3D
 
-`eu07 -e4d convert <wejście.e3d|.t3d> <wyjście.e4d> [dynamic]` wczytuje model istniejącym loaderem (jak `-e3d`) i zapisuje
-go w E4D:
+`eu07 -eu07m convert <wejście.e3d|.t3d> <wyjście.ng3d> [dynamic]` wczytuje model istniejącym loaderem (jak `-e3d`) i zapisuje
+go w EU07M:
 
 - Submodel staje się węzłem. Kolejność dzieci i nazwy zostają, więc `GetFromName`, `.mmd` i eventy działają po staremu.
 - Macierz submodelu jest rozkładana na TRS. Gdy TRS jej nie odtwarza (ścinanie), pełna macierz idzie do `XFRM`.
@@ -227,10 +228,24 @@ go w E4D:
   zgaduje je na nowo gra, z prawdziwym materiałem. Model pojazdu konwertuje się z `.e3d`, który robi z niego gra, nie z `.t3d`.
 - Wymienna skóra `-k` w przebiegu przezroczystym (bit k−1 flag E3D) ma w `MATL` flagę `translucent`.
 
-Pozostałe polecenia: `eu07 -e4d dump <plik.e4d>` (zawartość jako tekst) i `eu07 -e4d validate <plik.e4d>` (sprawdzenie
+Pozostałe polecenia: `eu07 -eu07m dump <plik.ng3d>` (zawartość jako tekst) i `eu07 -eu07m validate <plik.ng3d>` (sprawdzenie
 pliku wraz z hashem zawartości).
+
+## W grze
+
+Z `modelformat ng3d` w `eu07.ini` model z plikiem `.ng3d` obok `.e3d` / `.t3d` jest wczytywany z niego (`TModel3d::LoadFromEU07M`).
+Domyślne `modelformat legacy` zostawia pliki `.ng3d` w spokoju.
+
+- **Renderer Vulkan** trzyma strumienie modelu EU07M tak, jak leżą w pliku: pozycje (12 B), atrybuty z `VATT` (16 B), dane
+  użytkownika i indeksy, każde w osobnym buforze banku (`vertex_kind::scene_compact`). Shadery czytają pozycję i UV jak dotąd,
+  a normalną i tangens wyliczają z kwaternionu (`compact_frame()` w `shaders/vk14/common.glsl`, wariant `COMPACT_VERTEX`
+  programu). Ray tracing buduje BLAS z pozycji o kroku 12 B i czyta normalne oraz UV z atrybutów (`RT_FLAG_COMPACT`).
+- **Renderer OpenGL 4.6** dostaje te same modele jako `gfx::basic_vertex` (48 B), jak modele E3D.
+- Kod gry, który czyta wierzchołki modelu (pantograf, granice, picking, edytor), dostaje je jako `gfx::basic_vertex`, zrobione ze
+  strumieni przy pierwszym odczycie.
+- Gwiazdy (`STAR`) trzymają kolor w normalnej, więc idą jako `gfx::basic_vertex` również w Vulkanie.
 
 ## Zgodność wstecz
 
-E3D i T3D są czytane jak dotąd. Gra zacznie wczytywać `.e4d` w etapie 2, i tylko wtedy, gdy plik istnieje, za
-przełącznikiem w `eu07.ini`. Obecne wydanie nie czyta `.e4d`.
+E3D i T3D są czytane jak dotąd. Plik `.ng3d` jest wczytywany tylko wtedy, gdy istnieje, za przełącznikiem `modelformat ng3d`
+w `eu07.ini`. Obecne wydanie nie czyta `.ng3d`.

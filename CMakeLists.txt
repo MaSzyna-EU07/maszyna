@@ -225,8 +225,8 @@ set(SOURCES
 "vehicle/dynamic/visual.cpp"
 "EU07.cpp"
 "export_e3d_standalone.cpp"
-"model/e4d/e4d_convert.cpp"
-"model/e4d/e4d_load.cpp"
+"model/eu07m/eu07m_convert.cpp"
+"model/eu07m/eu07m_load.cpp"
 "export_btf_standalone.cpp"
 "nodebank_previews_standalone.cpp"
 "world/Event.cpp"
@@ -862,12 +862,12 @@ set(CORE_SOURCES
 "world/stationnames.cpp"
 "world/eventconditions.cpp"
 "utilities/wholefile.cpp"
-# the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
-"model/e4d/e4d_io.cpp"
-"model/e4d/e4d_build.cpp"
-"model/e4d/e4d_dump.cpp"
+# the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
+"model/eu07m/eu07m_io.cpp"
+"model/eu07m/eu07m_build.cpp"
+"model/eu07m/eu07m_dump.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
-# the codecs of the vertex and index streams of E4D
+# the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
 "${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
 )

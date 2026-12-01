@@ -92,6 +92,17 @@ vk14::vertex_layout layout_of(vk14::vertex_kind const Kind)
 		                     {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::basic_vertex, tangent))},
 		                     {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::vertex_userdata, data))}};
 		break;
+	case vk14::vertex_kind::scene_compact:
+		// the positions, the user data, the attributes (gfx::compact_attributes): the texture coordinates where basic_vertex has them,
+		// the tangent frame as a quaternion at a location of its own (5), which the COMPACT_VERTEX variants of the shaders read
+		layout.bindings = {{0, sizeof(glm::vec3), VK_VERTEX_INPUT_RATE_VERTEX},
+		                   {1, sizeof(gfx::vertex_userdata), VK_VERTEX_INPUT_RATE_VERTEX},
+		                   {2, sizeof(gfx::compact_attributes), VK_VERTEX_INPUT_RATE_VERTEX}};
+		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+		                     {2, 2, VK_FORMAT_R32G32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::compact_attributes, texture))},
+		                     {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::vertex_userdata, data))},
+		                     {5, 2, VK_FORMAT_R16G16B16A16_SNORM, static_cast<std::uint32_t>(offsetof(gfx::compact_attributes, qtangent))}};
+		break;
 	case vk14::vertex_kind::colour:
 		layout.bindings = {{0, sizeof(glm::vec3), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(glm::vec3), VK_VERTEX_INPUT_RATE_VERTEX}};
 		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}, {1, 1, VK_FORMAT_R32G32B32_SFLOAT, 0}};
@@ -1288,6 +1299,14 @@ gfx::geometry_handle vulkan14_renderer::Insert(gfx::index_array &Indices, gfx::v
 	return m_geometry.create_chunk(Indices, Vertices, Userdata, Geometry, Type);
 }
 
+gfx::geometry_handle vulkan14_renderer::Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry,
+                                                       int const Type)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	return m_geometry.create_chunk_compact(Indices, Positions, Attributes, Userdata, Geometry, Type);
+}
+
 gfx::geometry_handle vulkan14_renderer::Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type)
 {
 	// made while no walk of the passes draws (gfx::walk_sync)
@@ -1335,6 +1354,11 @@ gfx::index_array const &vulkan14_renderer::Indices(gfx::geometry_handle const &G
 gfx::vertex_array const &vulkan14_renderer::Vertices(gfx::geometry_handle const &Geometry) const
 {
 	return m_geometry.vertices(Geometry);
+}
+
+gfx::position_array vulkan14_renderer::Positions(gfx::geometry_handle const &Geometry) const
+{
+	return m_geometry.positions(Geometry);
 }
 
 gfx::userdata_array const &vulkan14_renderer::UserData(gfx::geometry_handle const &Geometry) const
@@ -2148,6 +2172,41 @@ void vulkan14_renderer::walk_draw(std::vector<gfx::geometrybank_handle>::iterato
 	}
 }
 
+vk14::scene_program *vulkan14_renderer::program_for(vk14::scene_program &Program, vk14::chunk_source const &Chunk)
+{
+	if (false == Chunk.compact)
+	{
+		return &Program;
+	}
+	if (Program.vertices == vk14::vertex_kind::scene_compact)
+	{
+		return &Program;
+	}
+	// the compact variant: compiled the first time a chunk of the compact layout is drawn with the program, in the background
+	// with gfx.vulkan.asyncresources (the chunk is left out till it's there, as a draw without its pipeline is)
+	bool pending{false};
+	return compact_program(Program, pending);
+}
+
+void vulkan14_renderer::bind_chunk_buffers(vk14::chunk_source const &Chunk)
+{
+	auto &draw{*m_draw};
+	if ((Chunk.vertices == draw.vertices) && (Chunk.userdata == draw.userdata) && ((false == Chunk.compact) || (Chunk.attributes == draw.attributes)))
+	{
+		return;
+	}
+	// the compact layout takes a third binding, the attributes; basic_vertex leaves it as it was, its pipelines don't read it
+	VkBuffer const buffers[3]{Chunk.vertices, Chunk.userdata, Chunk.attributes};
+	VkDeviceSize const offsets[3]{0, 0, 0};
+	draw.commands->bind_vertex_buffers(0, Chunk.compact ? 3 : 2, buffers, offsets);
+	draw.vertices = Chunk.vertices;
+	draw.userdata = Chunk.userdata;
+	if (Chunk.compact)
+	{
+		draw.attributes = Chunk.attributes;
+	}
+}
+
 void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool const Newblock)
 {
 	auto &draw{*m_draw};
@@ -2190,9 +2249,10 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto const commands{draw.commands};
-	// the pipeline for the state of the walk
+	// the pipeline for the state of the walk, of the variant of the program for the vertices of the chunk
 	auto const blend{draw.glare ? vk14::blend_mode::scene_additive : (draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none)};
-	if (false == bind_scene_pipeline(*draw.program, *draw.targets, blend, static_cast<int>(chunk.topology)))
+	auto *program{program_for(*draw.program, chunk)};
+	if ((program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, blend, static_cast<int>(chunk.topology))))
 	{
 		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
 		return;
@@ -2229,14 +2289,7 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 		commands->push_constants2(&info);
 		draw.pushed_draw = draw.block;
 	}
-	if ((chunk.vertices != draw.vertices) || (chunk.userdata != draw.userdata))
-	{
-		VkBuffer const buffers[2]{chunk.vertices, chunk.userdata};
-		VkDeviceSize const offsets[2]{0, 0};
-		commands->bind_vertex_buffers(0, 2, buffers, offsets);
-		draw.vertices = chunk.vertices;
-		draw.userdata = chunk.userdata;
-	}
+	bind_chunk_buffers(chunk);
 	auto const firstinstance{m_current_instance_count > 0 ? m_current_instance_base : 0u};
 	if (chunk.indices != VK_NULL_HANDLE)
 	{
@@ -2341,7 +2394,7 @@ bool pipeline_record_valid(vk14::scene_pipeline_record const &Record, std::uint3
 		// the formats of the core, which the targets of the passes are of
 		return static_cast<std::uint32_t>(Format) <= static_cast<std::uint32_t>(VK_FORMAT_ASTC_12x12_SRGB_BLOCK);
 	};
-	return (Vertices <= static_cast<std::uint32_t>(vk14::vertex_kind::particle_instance)) && (Topology <= static_cast<std::uint32_t>(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN)) &&
+	return (Vertices <= static_cast<std::uint32_t>(vk14::vertex_kind::scene_compact)) && (Topology <= static_cast<std::uint32_t>(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN)) &&
 	       (Record.blending <= static_cast<std::uint32_t>(vk14::blend_mode::no_colour)) && format(Record.colour[0]) && format(Record.colour[1]) && format(Record.depth) &&
 	       std::has_single_bit(Record.samples) && (Record.samples <= 8) && (Record.view_mask <= 0x3fu) && (Record.settings < 64u);
 }

@@ -101,6 +101,13 @@ public:
     virtual auto Insert(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) -> gfx::geometry_handle = 0;
     // creates a new geometry chunk of specified type from supplied data, in specified bank. returns: handle to the chunk or NULL
     virtual auto Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) -> gfx::geometry_handle = 0;
+    // creates a new chunk from the compact streams of an EU07M model (positions, tangent frames as quaternions and texture
+    // coordinates), with indices or without, in specified bank. a renderer which draws basic_vertex only gets them as such
+    virtual auto Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) -> gfx::geometry_handle {
+        auto vertices { gfx::decode_compact( Positions, Attributes ) };
+        gfx::position_array().swap( Positions );
+        gfx::compact_array().swap( Attributes );
+        return Indices.empty() ? Insert( vertices, Userdata, Geometry, Type ) : Insert( Indices, vertices, Userdata, Geometry, Type ); }
     // replaces data of specified chunk with the supplied vertex data, starting from specified offset
     virtual auto Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset = 0) -> bool = 0;
     // replaces the index and the vertex data of specified indexed chunk with the supplied data of the same counts.
@@ -116,6 +123,15 @@ public:
     virtual auto Indices( gfx::geometry_handle const &Geometry ) const->gfx::index_array const & = 0;
 	// provides direct access to vertex data of specfied chunk
 	virtual auto Vertices( gfx::geometry_handle const &Geometry ) const ->gfx::vertex_array const & = 0;
+	// the positions of the vertices of specified chunk, for what needs no more of them (the bounds of a model as it loads): a renderer
+	// keeping the compact streams of an EU07M model gives them without making and keeping the basic_vertex Vertices() would
+	virtual auto Positions( gfx::geometry_handle const &Geometry ) const -> gfx::position_array {
+		auto const &vertices { Vertices( Geometry ) };
+		gfx::position_array positions;
+		positions.reserve( vertices.size() );
+		for( auto const &vertex : vertices ) {
+			positions.push_back( vertex.position ); }
+		return positions; }
 	// provides direct access to vertex user data of specfied chunk
 	virtual auto UserData( gfx::geometry_handle const &Geometry ) const ->gfx::userdata_array const & = 0;
 	// kind of geometry of specified chunk, -1 when the renderer doesn't tell
