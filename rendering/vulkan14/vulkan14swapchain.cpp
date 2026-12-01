@@ -70,16 +70,7 @@ bool wanted_srgb()
 
 swapchain::~swapchain()
 {
-	// a destructor mustn't throw: destroy() keeps the semaphores of the presentation for later in a vector, which may allocate.
-	// the program is closing or the swapchain is being replaced, so the worst is a semaphore not destroyed
-	try
-	{
-		destroy();
-	}
-	catch (...)
-	{
-		// nothing to do with it here
-	}
+	destroy();
 }
 
 bool swapchain::create(instance const &Instance, device const &Device, GLFWwindow *Window, std::string const &Name, std::uint32_t const Frames, std::string &Reason)
@@ -642,13 +633,31 @@ void swapchain::destroy_retired(bool const Now)
 	m_retiredsemaphores.clear();
 }
 
-void swapchain::destroy()
+void swapchain::destroy() noexcept
 {
+	// everything goes at once here, so the present semaphores aren't kept for later like in release_images(): nothing to allocate,
+	// which the destructor can't afford
 	auto const device{m_device != nullptr ? m_device->handle() : VK_NULL_HANDLE};
 	if (device != VK_NULL_HANDLE)
 	{
-		release_images();
-		destroy_retired(true);
+		for (auto const view : m_views)
+		{
+			if (view != VK_NULL_HANDLE)
+			{
+				vkDestroyImageView(device, view, nullptr);
+			}
+		}
+		for (auto const semaphore : m_presentsemaphores)
+		{
+			if (semaphore != VK_NULL_HANDLE)
+			{
+				vkDestroySemaphore(device, semaphore, nullptr);
+			}
+		}
+		for (auto const semaphore : m_retiredsemaphores)
+		{
+			vkDestroySemaphore(device, semaphore, nullptr);
+		}
 		if (m_swapchain != VK_NULL_HANDLE)
 		{
 			vkDestroySwapchainKHR(device, m_swapchain, nullptr);
@@ -661,6 +670,12 @@ void swapchain::destroy()
 			}
 		}
 	}
+	m_acquired = 0;
+	m_views.clear();
+	m_presentsemaphores.clear();
+	m_retiredsemaphores.clear();
+	m_images.clear();
+	m_states.clear();
 	m_swapchain = VK_NULL_HANDLE;
 	m_acquiresemaphores.clear();
 	m_generated.clear();
