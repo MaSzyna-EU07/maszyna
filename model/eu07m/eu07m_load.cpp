@@ -103,6 +103,15 @@ struct geometry_job {
 	TSubModel *submodel{nullptr};
 };
 
+// the jobs handed out to the threads which fill the geometry
+struct job_queue {
+	std::atomic<std::size_t> next{0};
+	// the first exception of a worker (no memory for the vertices) is thrown again after all of them ended: left in a
+	// thread of its own it would end the program instead of the model falling back to its .e3d
+	std::exception_ptr failure;
+	std::mutex failurelock;
+};
+
 // a model with fewer vertices fills its submodels on the thread which loads it: starting threads would cost more
 constexpr std::size_t parallel_vertex_threshold{100'000};
 constexpr unsigned parallel_thread_limit{8};
@@ -126,6 +135,7 @@ class submodel_builder {
 	void material(std::uint32_t Material, TSubModel &Submodel);
 	void geometry(eu07m::primitive_record const &Primitive, legacy_parts const &Parts, TSubModel &Submodel);
 	void fill(geometry_job const &Job) const;
+	void fill_jobs(job_queue &Queue) const;
 	void indices(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const;
 	void skinned(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const;
 	int texture(std::string_view Name);
@@ -352,36 +362,33 @@ void submodel_builder::fill_geometry() {
 	}
 	// the biggest first, so the threads end at about the same time
 	std::ranges::sort(m_jobs, std::ranges::greater{}, [](geometry_job const &Job) { return Job.primitive->vertex_count; });
-	std::atomic<std::size_t> next{0};
-	// the first exception of a worker (no memory for the vertices) is thrown again here, after all of them ended: left in a
-	// thread of its own it would end the program instead of the model falling back to its .e3d
-	std::exception_ptr failure;
-	std::mutex failurelock;
-	auto const work{[this, &next, &failure, &failurelock] {
-		try {
-			while (true) {
-				auto const index{next.fetch_add(1)};
-				if (index >= m_jobs.size())
-					break;
-				fill(m_jobs[index]);
-			}
-		}
-		catch (...) {
-			std::scoped_lock lock{failurelock};
-			if (failure == nullptr)
-				failure = std::current_exception();
-			next = m_jobs.size();
-		}
-	}};
+	job_queue queue;
 	{
 		std::vector<std::jthread> workers;
 		workers.reserve(threads - 1);
 		for (unsigned idx = 1; idx < threads; ++idx)
-			workers.emplace_back(work);
-		work();
+			workers.emplace_back(&submodel_builder::fill_jobs, this, std::ref(queue));
+		fill_jobs(queue);
 	} // the workers join here
-	if (failure != nullptr)
-		std::rethrow_exception(failure);
+	if (queue.failure != nullptr)
+		std::rethrow_exception(queue.failure);
+}
+
+void submodel_builder::fill_jobs(job_queue &Queue) const {
+	try {
+		while (true) {
+			auto const index{Queue.next.fetch_add(1)};
+			if (index >= m_jobs.size())
+				break;
+			fill(m_jobs[index]);
+		}
+	}
+	catch (...) {
+		std::scoped_lock lock{Queue.failurelock};
+		if (Queue.failure == nullptr)
+			Queue.failure = std::current_exception();
+		Queue.next = m_jobs.size();
+	}
 }
 
 // the track of the file as the game samples it: the rotations unpacked, the vectors as glm
