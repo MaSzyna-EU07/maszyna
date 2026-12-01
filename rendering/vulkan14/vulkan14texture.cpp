@@ -23,12 +23,16 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace vk14
 {
 
 namespace
 {
+
+// the use the memory of the images of the textures counts to: they are named after their files
+constexpr std::string_view textureMemoryUse{"textures"};
 
 // the data a texture is made of, for the alpha test of the shadow maps
 struct alpha_source
@@ -112,7 +116,7 @@ struct job_ticket
 // the host copy
 bool createTextureImage(image &Target, allocator const &Memory, uploader &Uploads, image_desc &Desc, std::string const &Name, bool &HostCopy)
 {
-	if (Target.create(Memory, Desc, Name))
+	if (Target.create(Memory, Desc, Name, textureMemoryUse))
 	{
 		return true;
 	}
@@ -121,7 +125,7 @@ bool createTextureImage(image &Target, allocator const &Memory, uploader &Upload
 		return false;
 	}
 	Desc.usage &= ~VkImageUsageFlags{VK_IMAGE_USAGE_HOST_TRANSFER_BIT};
-	if (false == Target.create(Memory, Desc, Name))
+	if (false == Target.create(Memory, Desc, Name, textureMemoryUse))
 	{
 		return false;
 	}
@@ -343,7 +347,7 @@ bool uploader::upload_buffer(std::shared_ptr<buffer> const &Target, void const *
 		upload.parts.emplace_back(0, Size);
 	}
 	upload.staging = std::make_shared<buffer>();
-	if ((false == upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload)) || (upload.staging->mapped() == nullptr))
+	if ((false == upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (upload.staging->mapped() == nullptr))
 	{
 		log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
 		return false;
@@ -380,7 +384,7 @@ bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, Vk
 	Upload.levels = Levels;
 	Upload.mipmaps = Mipmaps;
 	Upload.staging = std::make_shared<buffer>();
-	if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload)) || (Upload.staging->mapped() == nullptr))
+	if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (Upload.staging->mapped() == nullptr))
 	{
 		log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
 		Upload = prepared{};
@@ -1285,7 +1289,7 @@ void vulkan14_texture::upload_rgba(std::uint8_t const *Data, std::size_t Width, 
 		desc.mips = (generate ? static_cast<std::uint32_t>(std::floor(std::log2(std::max(width, height)))) + 1 : 1);
 		desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (generate ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
 		target = std::make_shared<vk14::image>();
-		if (false == target->create(*m_resources.memory, desc, name))
+		if (false == target->create(*m_resources.memory, desc, name, textureMemoryUse))
 		{
 			return;
 		}
