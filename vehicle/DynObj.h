@@ -438,7 +438,7 @@ private:
         double offset; // axle offset from centre of the vehicle
         sound_source clatter; // clatter emitter
         bool atjoints { false }; // distance comes from TTrack::rail_phase
-        TTrack const *under { nullptr }; // the track right under the axle, which may be past an end of that of the follower
+        TTrack *under { nullptr }; // the track right under the axle, which may be past an end of that of the follower
         double along { 0.0 }; // the place of the axle along that track
         double railLength { 0.0 }; // the length of the rails under the axle, 0: none to count, as on a switch or a jointless track
     };
@@ -774,6 +774,14 @@ private:
     void switchOffMainsWithoutBattery();
     double moveByPhysics( double dt, double dt1 );
     void updateAxleClatter( double dDOMoveLen );
+    // the clatter of the axles on the step; false where it isn't followed
+    bool followAxleClatter( double dDOMoveLen );
+    // the counts of the axles on a change of the rail length under the centre of the vehicle
+    void resetAxleCounts();
+    // the volume of the clatter, by the quality and the place of the track
+    double clatterVolume() const;
+    // the rails the axles count from, as the vehicle is placed on the Track
+    void placeAxleRails( TTrack const &track );
     // sound.clatterinside: how fast the clatter of the vehicle's own wheels fades with the distance heard inside it. As recordings in the
     // cars and at the open window of a coach have it: the second axle of a bogie about 3 dB quieter than the first, the far bogie about 5 dB
     static constexpr float clatterRolloffInside { 0.2f };

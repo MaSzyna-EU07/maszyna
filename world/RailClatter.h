@@ -43,15 +43,13 @@ inline void AddGaps( Rail const &ours, Rail const &theirs, std::vector<double> &
             auto const b0 { theirs.points[ j - 1 ] };
             auto const b { theirs.points[ j ] - b0 };
             auto const denominator { a.x * b.y - a.y * b.x };
-            auto const lengths { glm::length( a ) * glm::length( b ) };
-            if( lengths <= 0.0 || std::abs( denominator ) < std::sin( leastAngle ) * lengths ) {
+            if( auto const lengths { glm::length( a ) * glm::length( b ) }; lengths <= 0.0 || std::abs( denominator ) < std::sin( leastAngle ) * lengths ) {
                 // parallel, or crossing at too small an angle to leave a gap
                 continue;
             }
             auto const w { b0 - a0 };
             auto const u { ( w.x * b.y - w.y * b.x ) / denominator };
-            auto const v { ( w.x * a.y - w.y * a.x ) / denominator };
-            if( u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 ) {
+            if( auto const v { ( w.x * a.y - w.y * a.x ) / denominator }; u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0 ) {
                 continue;
             }
             gaps.push_back( std::lerp( ours.distances[ i - 1 ], ours.distances[ i ], u ) );
@@ -102,7 +100,7 @@ inline double Fade( double const distance, double const reference, double const 
     if( distance <= reference ) {
         return 1.0;
     }
-    return reference / std::max( reference + rolloff * ( distance - reference ), 1e-9 );
+    return reference / std::max( std::lerp( reference, distance, rolloff ), 1e-9 );
 }
 
 // the volume trim of sounds faded with rolloffInside instead of rolloffOutside, which keeps the power of all of them together at their

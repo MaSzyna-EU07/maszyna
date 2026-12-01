@@ -4,7 +4,6 @@
 
 #include <array>
 #include <cmath>
-#include <functional>
 #include <vector>
 
 // the clatter of the wheels: the gaps of switches and crossings found where rails cross, and the volume of the clatter heard inside a vehicle
@@ -14,7 +13,8 @@ namespace {
 constexpr double halfGauge { 0.7175 };
 
 // a rail of a path given by its centre line and its direction at a distance along it, Side metres to the left
-rail_clatter::Rail pathRail( std::function<glm::dvec2( double )> const &centre, std::function<glm::dvec2( double )> const &heading, double const length, double const side )
+template <typename Centre, typename Heading>
+rail_clatter::Rail pathRail( Centre const &centre, Heading const &heading, double const length, double const side )
 {
 	rail_clatter::Rail rail;
 	auto const count { static_cast<int>( std::ceil( length / 0.25 ) ) };

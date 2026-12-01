@@ -738,7 +738,7 @@ TDynamicObject::update_shake( double const Timedelta ) {
 namespace {
 
 struct AxlePlace {
-    TTrack const *track { nullptr };
+    TTrack *track { nullptr };
     double along { 0.0 };
 };
 
@@ -748,14 +748,14 @@ bool railsPath( TTrack const *track ) {
 }
 
 // the track under the point Along of the Track and the place along it, which may lie past one of the ends of the Track: one track on at most
-AxlePlace placeUnder( TTrack const &track, double const along ) {
+AxlePlace placeUnder( TTrack &track, double const along ) {
 
     auto const length { track.Length() };
     if( along >= 0.0 && along <= length ) {
         return { &track, along };
     }
     auto const atStart { along < 0.0 };
-    auto const *other { atStart ? track.trPrev : track.trNext };
+    auto *other { atStart ? track.trPrev : track.trNext };
     if( false == railsPath( other ) ) {
         return {};
     }
@@ -778,13 +778,22 @@ double joinedEnd( TTrack const &track, TTrack const &other ) {
 }
 
 // the gaps along the path the wheels run on the Track
-std::vector<double> const &runGaps( TTrack const &track ) {
+std::vector<double> const &runGaps( TTrack &track ) {
 
     return track.ClatterGaps( track.eType == tt_Switch ? track.SwitchExtension->CurrentIndex : 0 );
 }
 
 // whether an axle going from the place From on the track Last onto the track Next, to the place To, ran over a rail joint or a gap
-bool crossedOnto( TTrack const &last, double const from, TTrack const &next, double const to ) {
+// whether a boundary between the tracks has rail joints: where a switch or a double slip meets another track, none within a double slip nor
+// between plain tracks
+bool jointBetween( TTrack &last, TTrack &next ) {
+
+    auto const *ours { last.ClatterGroup() };
+    auto const *theirs { next.ClatterGroup() };
+    return ( ours != nullptr || theirs != nullptr ) && ours != theirs;
+}
+
+bool crossedOnto( TTrack &last, double const from, TTrack &next, double const to ) {
 
     auto const leftAt { joinedEnd( last, next ) };
     auto const enteredAt { joinedEnd( next, last ) };
@@ -792,20 +801,15 @@ bool crossedOnto( TTrack const &last, double const from, TTrack const &next, dou
         // the tracks aren't joined: the vehicle was moved, and ran over nothing
         return false;
     }
-    // the rail joints are where a switch or a double slip meets another track, none within a double slip nor between plain tracks
-    auto const *ours { last.ClatterGroup() };
-    auto const *theirs { next.ClatterGroup() };
-    if( ( ours != nullptr || theirs != nullptr ) && ours != theirs ) {
-        return true;
-    }
-    // and the gaps run over on the step, on the track left and on the one entered
-    return rail_clatter::PassesAny( runGaps( last ), from, leftAt )
+    // the joint, and the gaps run over on the step, on the track left and on the one entered
+    return jointBetween( last, next )
+        || rail_clatter::PassesAny( runGaps( last ), from, leftAt )
         || rail_clatter::PassesAny( runGaps( next ), enteredAt, to );
 }
 
 // the length of the rails counted on the Track: 0 on a switch or a double slip, which have their joints where they are; Previous where the
 // track doesn't say
-double railLengthUnder( TTrack const *track, double const previous ) {
+double railLengthUnder( TTrack *track, double const previous ) {
 
     if( track == nullptr || track->fSoundDistance == -1.f ) {
         return previous;
@@ -821,9 +825,9 @@ double railLengthUnder( TTrack const *track, double const previous ) {
 bool
 TDynamicObject::passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset ) {
 
-    auto const *track { follower.GetTrack() };
+    auto *track { follower.GetTrack() };
     auto const place { railsPath( track ) ? placeUnder( *track, follower.GetTranslation() + follower.GetDirection() * offset ) : AxlePlace {} };
-    auto const *last { axle.under };
+    auto *last { axle.under };
     auto const from { axle.along };
     axle.under = place.track;
     axle.along = place.along;
@@ -840,7 +844,7 @@ TDynamicObject::passedSwitchFeature( axle_sounds &axle, TTrackFollower const &fo
 bool
 TDynamicObject::axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction ) {
 
-    auto const *lastUnder { axle.under };
+    auto *lastUnder { axle.under };
     auto const atSwitch { passedSwitchFeature( axle, follower, offset ) };
     if( axle.under == nullptr ) {
         return false;

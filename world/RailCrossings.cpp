@@ -1345,31 +1345,37 @@ bool slipLead( TTrack const *track ) {
     return slipBase( *atStart ) == slipBase( *atEnd );
 }
 
+// the tracks joined to the Track at the ends of its paths, which make the group of a double slip with it
+void addSlipNeighbours( TTrack const &track, std::string_view const base, std::vector<TTrack const *> &group ) {
+
+    for( int path = 0; path < path_count( track ); ++path ) {
+        for( int end = 0; end < 2; ++end ) {
+            auto const *other { path_neighbour( track, path, end ) };
+            if( other != nullptr
+             && std::ranges::find( group, other ) == group.end()
+             && ( slipPart( other, base ) || slipLead( other ) ) ) {
+                group.push_back( other );
+            }
+        }
+    }
+}
+
 // the tracks of the double slip the Part belongs to: the parts of the same name and the short plain tracks between them and leading to
 // them. Just the Part, where there aren't four parts of the name joined together
 std::vector<TTrack const *> slipGroup( TTrack const &part ) {
 
     auto const base { slipBase( part ) };
-    std::vector<TTrack const *> group { &part };
-    for( std::size_t index = 0; index < group.size() && group.size() < slipGroupSize; ++index ) {
-        auto const &track { *group[ index ] };
-        if( false == slipPart( &track, base ) ) {
-            continue;
+    std::vector group { &part };
+    std::size_t index { 0 };
+    while( index < group.size() && group.size() < slipGroupSize ) {
+        // the group grows as it's walked, so it's looked up by the index
+        if( auto const *track { group[ index ] }; slipPart( track, base ) ) {
+            addSlipNeighbours( *track, base, group );
         }
-        for( int path = 0; path < path_count( track ); ++path ) {
-            for( int end = 0; end < 2; ++end ) {
-                auto const *other { path_neighbour( track, path, end ) };
-                if( other == nullptr || std::ranges::find( group, other ) != group.end() ) {
-                    continue;
-                }
-                if( slipPart( other, base ) || slipLead( other ) ) {
-                    group.push_back( other );
-                }
-            }
-        }
+        ++index;
     }
-    auto const parts { std::ranges::count_if( group, [ &base ]( TTrack const *track ) { return slipPart( track, base ); } ) };
-    if( static_cast<std::size_t>( parts ) < slipParts ) {
+    if( auto const parts { std::ranges::count_if( group, [ &base ]( TTrack const *track ) { return slipPart( track, base ); } ) };
+        static_cast<std::size_t>( parts ) < slipParts ) {
         return { &part };
     }
     return group;
@@ -1392,50 +1398,76 @@ std::vector<double> crossedGaps( TTrack const &track, int const path, std::vecto
     return rail_clatter::PathGaps( ours, others );
 }
 
+// the tracks whose rails make the gaps of a track, and whether they're the group the track is part of
+struct ClatterSet {
+    std::vector<TTrack const *> tracks;
+    bool grouped { false };
+};
+
+ClatterSet plainClatterSet( TTrack const &track ) {
+
+    auto const [ atStart, atEnd ] { slipEnds( track ) };
+    auto const *part { atStart != nullptr ? atStart : atEnd };
+    if( part == nullptr ) {
+        return {};
+    }
+    if( slipLead( &track ) ) {
+        auto group { slipGroup( *part ) };
+        if( std::ranges::find( group, &track ) == group.end() ) {
+            return {};
+        }
+        return { std::move( group ), true };
+    }
+    if( atStart == nullptr || atEnd == nullptr ) {
+        return {};
+    }
+    // a track between two double slips belongs to neither, but carries the acute frogs of both
+    auto tracks { slipGroup( *atStart ) };
+    std::ranges::copy( slipGroup( *atEnd ), std::back_inserter( tracks ) );
+    return { std::move( tracks ), false };
+}
+
+ClatterSet clatterSet( TTrack const &track ) {
+
+    if( track.eType == tt_Switch ) {
+        if( track.SwitchExtension == nullptr || track.SwitchExtension->Segments[ 0 ] == nullptr || track.SwitchExtension->Segments[ 1 ] == nullptr ) {
+            return {};
+        }
+        if( track.DoubleSlip() ) {
+            return { slipGroup( track ), true };
+        }
+        return { { &track }, true };
+    }
+    if( track.eType != tt_Normal || track.Segment == nullptr ) {
+        return {};
+    }
+    return plainClatterSet( track );
+}
+
 } // namespace
 
-void TTrack::settleClatter() const {
+void TTrack::settleClatter() {
 
     clatter = {};
     clatter.stamp = s_layoutstamp;
-    std::vector<TTrack const *> group;
-    if( eType == tt_Switch ) {
-        if( SwitchExtension == nullptr || SwitchExtension->Segments[ 0 ] == nullptr || SwitchExtension->Segments[ 1 ] == nullptr ) {
-            return;
-        }
-        group = ( DoubleSlip() ? slipGroup( *this ) : std::vector<TTrack const *> { this } );
-    }
-    else if( eType == tt_Normal && Segment != nullptr ) {
-        auto const [ atStart, atEnd ] { slipEnds( *this ) };
-        if( slipLead( this ) ) {
-            group = slipGroup( *( atStart != nullptr ? atStart : atEnd ) );
-            if( std::ranges::find( group, this ) == group.end() ) {
-                return;
-            }
-        }
-        else if( atStart != nullptr && atEnd != nullptr ) {
-            // a track between two double slips belongs to neither, but carries the acute frogs of both
-            auto tracks { slipGroup( *atStart ) };
-            std::ranges::copy( slipGroup( *atEnd ), std::back_inserter( tracks ) );
-            clatter.gaps[ 0 ] = crossedGaps( *this, 0, tracks );
-            return;
-        }
-    }
-    if( group.empty() ) {
+    auto const set { clatterSet( *this ) };
+    if( set.tracks.empty() ) {
         return;
     }
-    // the one with the least name stands for the group, whichever of its tracks the group is looked for from
-    clatter.group = *std::ranges::min_element( group, {}, []( TTrack const *track ) { return track->name(); } );
-    // a movable nose closes the flangeway of the frog of a plain switch
-    if( group.size() == 1 && SwitchExtension->m_movablenose ) {
-        return;
+    if( set.grouped ) {
+        // the one with the least name stands for the group, whichever of its tracks the group is looked for from
+        clatter.group = *std::ranges::min_element( set.tracks, {}, []( TTrack const *track ) { return track->name(); } );
+        // a movable nose closes the flangeway of the frog of a plain switch
+        if( set.tracks.size() == 1 && SwitchExtension != nullptr && SwitchExtension->m_movablenose ) {
+            return;
+        }
     }
     for( int path = 0; path < track_rails::path_count( *this ); ++path ) {
-        clatter.gaps[ static_cast<std::size_t>( path ) ] = crossedGaps( *this, path, group );
+        clatter.gaps[ static_cast<std::size_t>( path ) ] = crossedGaps( *this, path, set.tracks );
     }
 }
 
-TTrack const *TTrack::ClatterGroup() const {
+TTrack const *TTrack::ClatterGroup() {
 
     if( clatter.stamp != s_layoutstamp ) {
         settleClatter();
@@ -1443,7 +1475,7 @@ TTrack const *TTrack::ClatterGroup() const {
     return clatter.group;
 }
 
-std::vector<double> const &TTrack::ClatterGaps( int const path ) const {
+std::vector<double> const &TTrack::ClatterGaps( int const path ) {
 
     if( clatter.stamp != s_layoutstamp ) {
         settleClatter();
