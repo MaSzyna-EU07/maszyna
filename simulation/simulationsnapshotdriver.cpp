@@ -135,6 +135,7 @@ struct TController::snapshot_members {
 		int flags{0}; // the driving flags, as the bits of iDrivigFlags they were (TMovementStatus)
 		int brakeTest{0}; // the stage of the running brake test, as the number of DynamicBrakeTest it was
 		int staticBrakeTest{0}; // StaticBrakeTest, which nothing read or wrote and which is gone: 0, read and left
+		int coupler{0}; // the couplings to make when the driver couples next (iCoupler), as the bits of the set
 		bool uphillStart{false}; // starting uphill: the train brake holds the train until the power does, or is being released
 	};
 
@@ -162,6 +163,7 @@ struct TController::snapshot_members {
 		bits |= Driver.drivingFlags.signalA1 ? 1u << Signal_A1 : 0u;
 		values.flags = static_cast<int>(bits);
 		values.brakeTest = static_cast<int>(Driver.brakeTest.stage);
+		values.coupler = Driver.iCoupler.Bits();
 		values.uphillStart = Driver.uphillStart.IsActive();
 		return values;
 	}
@@ -178,6 +180,7 @@ struct TController::snapshot_members {
 		Driver.drivingFlags.signalPc6 = (bits & (1u << Signal_Pc6)) != 0;
 		Driver.drivingFlags.signalA1 = (bits & (1u << Signal_A1)) != 0;
 		Driver.brakeTest.stage = static_cast<RunningBrakeTest::Stage>(Values.brakeTest);
+		Driver.iCoupler = CouplingSet::FromBits(Values.coupler);
 		// a start uphill was kept as starting or not: one going on goes on, one given in the entry starts holding
 		if (false == Values.uphillStart)
 			Driver.uphillStart.phase = uphill_start::Phase::none;
@@ -277,7 +280,7 @@ struct TController::snapshot_members {
 		Visit("direction", D.iDirection, -1, 1);
 		Visit("directionorder", D.iDirectionOrder, -1, 1);
 		Visit("vehiclecount", D.iVehicleCount);
-		Visit("coupler", D.iCoupler);
+		Visit("coupler", C.coupler);
 		Visit("failcount", D.iDriverFailCount);
 		Visit("overheadzero", D.iOverheadZero);
 		Visit("overheaddown", D.iOverheadDown);
