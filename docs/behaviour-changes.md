@@ -118,6 +118,13 @@ existing data.
   under it (a hole, past what was gathered around it), the slope of the track bed ends 3 m under the ballast and the
   vehicle keeps its height beyond it, rather than sinking under the terrain. Needs: nothing; `old` and `monitor` are
   not affected.
+- **The coupling of a vehicle off the track (`physics.derailment new`) pulls hook to hook** (GH#579). It drew the two
+  ends together along the line between the faces of their buffers, which for ends side by side, almost touching along
+  the track and 0.4 m apart across it, ran at 80-90 degrees to the vehicles: a coach derailing next to its neighbours
+  pulled them off across the rails. Now it pulls along the line between the headstocks behind the buffers, some 1.2 m
+  apart along, at about 18 degrees in that case. Notices: fewer neighbours pulled off by a coupling, more of the force
+  of the coupling along the vehicles, a derailed train folding a little less (19 of 32 scattered trains of the unit
+  test fold where 23 did). Needs: nothing; `old` and `monitor` are not affected.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).
