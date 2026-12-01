@@ -31,7 +31,7 @@ TREES = {
     'vk14': ('vk14', 'vk14bin', 'vulkan1.4', ['NO_MOTION_OUTPUT'], True),
 }
 INCLUDE = re.compile(r'^[ \t]*#include[ \t]*[<"]([^>"]+)[>"]', re.M)
-GLSLC_NAMES = ('glslc', 'glslc.exe')
+GLSLC_NAMES = ('glslc.exe', 'glslc')
 
 
 def inside(base, path):
