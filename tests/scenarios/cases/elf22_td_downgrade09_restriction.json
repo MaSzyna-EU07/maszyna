@@ -1,0 +1,44 @@
+{
+  "description": "An EN76 (Elf 22WE, four cars) on the line of 45we_td_downgrade09_restriction: 9 per mille, 60 km/h for the first 600 m of the gradient, then the 80 km/h of the timetable, to the signal at stop. Its four-position controller (EIMCtrlType 2) runs the power down over a few seconds rather than setting it to none, so the power is to come off in time not to exceed the 80 km/h.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_downgrade09_restriction.scn",
+  "timetable": "td_downgrade80.txt",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp/elf_v1 EN76-004_A 22WE-A 0 headdriver 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_b dynamic pkp/elf_v1 EN76-004_B 22WE-B 0 nobody 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_c dynamic pkp/elf_v1 EN76-004_C 22WE-C 0 nobody 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_d dynamic pkp/elf_v1 EN76-004_D 22WE-D 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "expect": "standstill",
+  "duration": 600,
+  "timeout": 900,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "max_speed",
+      "limit": 80,
+      "tolerance": 1
+    },
+    {
+      "type": "power_brake_switches",
+      "from_distance": 50,
+      "to_distance": 2300,
+      "at_most": 8
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 1.0,
+      "hold": 20,
+      "min_distance": 2500,
+      "max_distance": 2700
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "vehicle/downhillhold.h"
+
+#include <algorithm>
+
+double downhill_hold::LastingAcceleration(double const acceleration, double const gravity, bool const pneumaticBrake) {
+
+	if (!pneumaticBrake) {
+		return gravity;
+	}
+	return std::min(acceleration, gravity);
+}
+
+double downhill_hold::HandOffTime(double const power, double const rampRate, double const delay) {
+
+	if (power <= 0.0) {
+		return 0.0;
+	}
+	if (rampRate <= 0.0) {
+		return delay;
+	}
+	return delay + power / rampRate;
+}
+
+double downhill_hold::ForecastSpeed(double const velocity, double const acceleration, double const lastingAcceleration,
+	double const horizon, double const handOff) {
+
+	auto const powerPart{std::max(0.0, acceleration - lastingAcceleration)};
+	return velocity + 3.6 * (horizon * lastingAcceleration + std::min(handOff, horizon) * powerPart);
+}

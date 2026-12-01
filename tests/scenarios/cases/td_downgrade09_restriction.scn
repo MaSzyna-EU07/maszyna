@@ -1,0 +1,523 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// the line of td_downgrade_w4_signal.scn with a gradient of 9 per mille: 300 m level, then 3000 m down 9 per mille,
+// under an overhead wire. the tracks of the first 600 m of the gradient (gr_03 to gr_08) are limited to 60 km/h,
+// the rest to the timetable {{timetable}}: Gora 10:35 -> the signal gr_sem, which stays at stop, 2600 m down.
+// the W4 of Dol stays on the line; the timetable doesn't stop there
+node -1 0 gr_00 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -300.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 -200.0 0.0
+0
+endtrack
+node -1 0 gr_01 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 -100.0 0.0
+0
+endtrack
+node -1 0 gr_02 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 -100.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 60.00 0.0 0.0
+0
+event2 gora#1_stopinfo
+endtrack
+node -1 0 gr_03 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 60.00 0.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 59.10 100.0 0.0
+0
+velocity 60
+endtrack
+node -1 0 gr_04 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 59.10 100.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 58.20 200.0 0.0
+0
+velocity 60
+endtrack
+node -1 0 gr_05 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 58.20 200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 57.30 300.0 0.0
+0
+velocity 60
+endtrack
+node -1 0 gr_06 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 57.30 300.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 56.40 400.0 0.0
+0
+velocity 60
+endtrack
+node -1 0 gr_07 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 56.40 400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 55.50 500.0 0.0
+0
+velocity 60
+endtrack
+node -1 0 gr_08 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 55.50 500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 54.60 600.0 0.0
+0
+velocity 60
+endtrack
+node -1 0 gr_09 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 54.60 600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 53.70 700.0 0.0
+0
+endtrack
+node -1 0 gr_10 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 53.70 700.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 52.80 800.0 0.0
+0
+endtrack
+node -1 0 gr_11 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 52.80 800.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 51.90 900.0 0.0
+0
+endtrack
+node -1 0 gr_12 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 51.90 900.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 51.00 1000.0 0.0
+0
+endtrack
+node -1 0 gr_13 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 51.00 1000.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 50.10 1100.0 0.0
+0
+endtrack
+node -1 0 gr_14 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 50.10 1100.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 49.20 1200.0 0.0
+0
+endtrack
+node -1 0 gr_15 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 49.20 1200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 48.30 1300.0 0.0
+0
+endtrack
+node -1 0 gr_16 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 48.30 1300.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 47.40 1400.0 0.0
+0
+endtrack
+node -1 0 gr_17 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 47.40 1400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 46.50 1500.0 0.0
+0
+event2 dol#1_stopinfo
+endtrack
+node -1 0 gr_18 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 46.50 1500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 45.60 1600.0 0.0
+0
+endtrack
+node -1 0 gr_19 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 45.60 1600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 44.70 1700.0 0.0
+0
+endtrack
+node -1 0 gr_20 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 44.70 1700.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 43.80 1800.0 0.0
+0
+endtrack
+node -1 0 gr_21 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 43.80 1800.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 42.90 1900.0 0.0
+0
+endtrack
+node -1 0 gr_22 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 42.90 1900.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 42.00 2000.0 0.0
+0
+endtrack
+node -1 0 gr_23 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 42.00 2000.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 41.10 2100.0 0.0
+0
+endtrack
+node -1 0 gr_24 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 41.10 2100.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 40.20 2200.0 0.0
+0
+endtrack
+node -1 0 gr_25 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 40.20 2200.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 39.30 2300.0 0.0
+0
+endtrack
+node -1 0 gr_26 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 39.30 2300.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 38.40 2400.0 0.0
+0
+endtrack
+node -1 0 gr_27 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 38.40 2400.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 37.50 2500.0 0.0
+0
+endtrack
+node -1 0 gr_28 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 37.50 2500.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 36.60 2600.0 0.0
+0
+event2 gr_sem_info
+endtrack
+node -1 0 gr_29 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 36.60 2600.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 35.70 2700.0 0.0
+0
+endtrack
+node -1 0 gr_30 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 35.70 2700.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 34.80 2800.0 0.0
+0
+endtrack
+node -1 0 gr_31 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 34.80 2800.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 33.90 2900.0 0.0
+0
+endtrack
+node -1 0 gr_32 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-3000.0 33.90 2900.0 0.0
+0.0 0.0 0.0
+0.0 0.0 0.0
+-3000.0 33.00 3000.0 0.0
+0
+endtrack
+// the overhead wire along the whole line, as td.scn has it: 5.6 m above the rail, the carrier 1.7 m higher, fed by
+// a substation of its own
+node -1 0 gr_pwr tractionpowersource -3000.0 60.00 0.0 3400 0 0.01 2000 1.0 3 60.0 end
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 -300.0
+-3000.0 65.60 -200.0
+-3000.0 67.30 -300.0
+-3000.0 67.30 -200.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 -200.0
+-3000.0 65.60 -100.0
+-3000.0 67.30 -200.0
+-3000.0 67.30 -100.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 -100.0
+-3000.0 65.60 0.0
+-3000.0 67.30 -100.0
+-3000.0 67.30 0.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 65.60 0.0
+-3000.0 64.70 100.0
+-3000.0 67.30 0.0
+-3000.0 66.40 100.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 64.70 100.0
+-3000.0 63.80 200.0
+-3000.0 66.40 100.0
+-3000.0 65.50 200.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 63.80 200.0
+-3000.0 62.90 300.0
+-3000.0 65.50 200.0
+-3000.0 64.60 300.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 62.90 300.0
+-3000.0 62.00 400.0
+-3000.0 64.60 300.0
+-3000.0 63.70 400.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 62.00 400.0
+-3000.0 61.10 500.0
+-3000.0 63.70 400.0
+-3000.0 62.80 500.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 61.10 500.0
+-3000.0 60.20 600.0
+-3000.0 62.80 500.0
+-3000.0 61.90 600.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 60.20 600.0
+-3000.0 59.30 700.0
+-3000.0 61.90 600.0
+-3000.0 61.00 700.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 59.30 700.0
+-3000.0 58.40 800.0
+-3000.0 61.00 700.0
+-3000.0 60.10 800.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 58.40 800.0
+-3000.0 57.50 900.0
+-3000.0 60.10 800.0
+-3000.0 59.20 900.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 57.50 900.0
+-3000.0 56.60 1000.0
+-3000.0 59.20 900.0
+-3000.0 58.30 1000.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 56.60 1000.0
+-3000.0 55.70 1100.0
+-3000.0 58.30 1000.0
+-3000.0 57.40 1100.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 55.70 1100.0
+-3000.0 54.80 1200.0
+-3000.0 57.40 1100.0
+-3000.0 56.50 1200.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 54.80 1200.0
+-3000.0 53.90 1300.0
+-3000.0 56.50 1200.0
+-3000.0 55.60 1300.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 53.90 1300.0
+-3000.0 53.00 1400.0
+-3000.0 55.60 1300.0
+-3000.0 54.70 1400.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 53.00 1400.0
+-3000.0 52.10 1500.0
+-3000.0 54.70 1400.0
+-3000.0 53.80 1500.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 52.10 1500.0
+-3000.0 51.20 1600.0
+-3000.0 53.80 1500.0
+-3000.0 52.90 1600.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 51.20 1600.0
+-3000.0 50.30 1700.0
+-3000.0 52.90 1600.0
+-3000.0 52.00 1700.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 50.30 1700.0
+-3000.0 49.40 1800.0
+-3000.0 52.00 1700.0
+-3000.0 51.10 1800.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 49.40 1800.0
+-3000.0 48.50 1900.0
+-3000.0 51.10 1800.0
+-3000.0 50.20 1900.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 48.50 1900.0
+-3000.0 47.60 2000.0
+-3000.0 50.20 1900.0
+-3000.0 49.30 2000.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 47.60 2000.0
+-3000.0 46.70 2100.0
+-3000.0 49.30 2000.0
+-3000.0 48.40 2100.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 46.70 2100.0
+-3000.0 45.80 2200.0
+-3000.0 48.40 2100.0
+-3000.0 47.50 2200.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 45.80 2200.0
+-3000.0 44.90 2300.0
+-3000.0 47.50 2200.0
+-3000.0 46.60 2300.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 44.90 2300.0
+-3000.0 44.00 2400.0
+-3000.0 46.60 2300.0
+-3000.0 45.70 2400.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 44.00 2400.0
+-3000.0 43.10 2500.0
+-3000.0 45.70 2400.0
+-3000.0 44.80 2500.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 43.10 2500.0
+-3000.0 42.20 2600.0
+-3000.0 44.80 2500.0
+-3000.0 43.90 2600.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 42.20 2600.0
+-3000.0 41.30 2700.0
+-3000.0 43.90 2600.0
+-3000.0 43.00 2700.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 41.30 2700.0
+-3000.0 40.40 2800.0
+-3000.0 43.00 2700.0
+-3000.0 42.10 2800.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 40.40 2800.0
+-3000.0 39.50 2900.0
+-3000.0 42.10 2800.0
+-3000.0 41.20 2900.0
+0.4 4.0 3 0.04 vis
+endtraction
+node -1 0 none traction gr_pwr 3500 4500 0.01 cu 3.0 1
+-3000.0 39.50 2900.0
+-3000.0 38.60 3000.0
+-3000.0 41.20 2900.0
+-3000.0 40.30 3000.0
+0.4 4.0 3 0.04 vis
+endtraction
+
+// the W4 of the two stations of the timetable; the middle of the consist 2 m before it, leaves on time
+include ip/pkp/w4n.inc gora#1 -2997.3 60.00 -60.0 180 0 0 2 202 end
+include ip/pkp/w4n.inc dol#1 -2997.3 30.00 1500.0 180 0 0 2 202 end
+// a signal at stop: what the AI reads of one, a memory cell with SetVelocity 0 0 and the event that reads it
+node -1 0 gr_sem_mem memcell -2997.3 8.00 2600.0 SetVelocity 0.0 0.0 none endmemcell
+event gr_sem_info getvalues 5.0 gr_sem_mem endevent
+
+trainset {{timetable}} gr_02 0.0 0.1
+{{consist}}
+endtrainset

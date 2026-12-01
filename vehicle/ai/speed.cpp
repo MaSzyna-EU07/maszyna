@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakereleaser.h"
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
+#include "vehicle/downhillhold.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -715,8 +716,19 @@ TController::adjust_desired_speed_for_current_speed() {
             // look ahead for as long as the brake takes to respond, since that is how long the
             // present acceleration will last whatever is done with the handle now; a pneumatic
             // brake applies and releases on its own time scale, which in G is tens of seconds
-            auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, AbsAccS, fBrake_a0[ 0 ] ) };
-            auto const speedestimate = vel + 3.6 * horizon * AbsAccS;
+            // only the part of it that lasts: counted in, the power shows a train still below the limit as about to
+            // exceed it, an electro-pneumatic brake shows it as falling well short, and the demand swings between the
+            // brake and the power with every update
+            auto const lastingAcceleration { downhill_hold::LastingAcceleration(
+                AbsAccS, fAccGravity, BrakeSystem == TBrakeSystem::Pneumatic ) };
+            auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, lastingAcceleration, fBrake_a0[ 0 ] ) };
+            // a four-position controller (EIMCtrlType 2) runs the power down rather than setting it to none: the power
+            // lasts until it is down. the others take it off in a moment
+            auto const handoff { (
+                mvControlling->EIMCtrlType == 2 ?
+                    downhill_hold::HandOffTime( mvControlling->eimic, mvControlling->CtrlDelay, mvControlling->InitialCtrlDelay() ) :
+                    0.0 ) };
+            auto const speedestimate { downhill_hold::ForecastSpeed( vel, AbsAccS, lastingAcceleration, horizon, handoff ) };
             // already below a lower limit ahead, the train has no business speeding up towards it
             auto holdlimit { VelDesired };
             if( ( VelNext > 0.0 )

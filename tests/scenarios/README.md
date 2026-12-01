@@ -349,6 +349,19 @@ starts on the level at the W4 of Gora, stops at the W4 of Dol 1500 m down the gr
 model), about 1590 m and 2690 m from the start. The three trains are the light EU07, the SN61 alone and the EU07 with
 three coaches.
 
+`45we_td_downgrade09_restriction` (fragment `td_downgrade09_restriction.scn`, timetable `td_downgrade80.txt`) runs a 45WE
+(Impuls, five cars, its electro-pneumatic brake blended with the electric one) on the same line with a gradient of 9 per
+mille: the first 600 m of the gradient are limited to 60 km/h, the rest to the 80 km/h of the timetable, which doesn't
+stop at Dol. On 9 per mille an EMU near the limit hardly gains speed by itself, so the driver has to hold it with a
+little power or a little brake. Before the fix the AI took both in turn every half second, at 55-57 km/h below the 60
+and at 70-75 km/h on the way to the 80: 17 switches between power and braking (`power_brake_switches`). With it 5:
+onto the brake below the 60, power at the end of the restriction, the running brake test, the power after it, and
+onto the electric brake at the 80. It stops at the signal at 2689 m. `36wea_td_downgrade09_restriction` is the same
+with a 36WEa (Impuls, three cars): 57 switches before the fix, 5 with it. `elf22_td_downgrade09_restriction` runs an
+EN76 (Elf 22WE) there, whose four-position controller (`EIMCtrlType` 2) runs the power down over a few seconds rather
+than setting it to none: it is to keep within 1 km/h of the 80 (80.3 km/h at the most; with the power forecast as
+coming off at once, it ran up to 81.8 km/h).
+
 `e6actad_genset_td_timetable` (fragment `td_timetable_genset.scn`) is the timetable run of a dual-mode vehicle on its
 genset (eu07/maszyna#536): an E6ACTad, the Dragon 2 "last mile" with a 520 kW diesel generator set. The game data has no
 genset for it yet, so the case makes its own E6ACTad (`vehicle_variants`, `{{variant_g6}}`): the `.mmd` of `e6actad`, and
@@ -762,6 +775,11 @@ the row instead, logged by builds from this branch on.
   it stays at or above `at_least`, e.g. no power lost under an insulator.
 - `master_controller` `from_distance`, `to_distance`, `at_most`: the master controller stays at or below the
   position between the two distances, e.g. at 0 where the scenery tells the driver to coast.
+- `power_brake_switches` `from_distance`, `to_distance`, `at_most`: between the two distances the vehicle goes from
+  power to braking or back at most `at_most` times. Power is a traction force of more than 2 kN the way the vehicle
+  runs, braking an electric brake force of more than 2 kN or a friction brake force of more than 1 kN (a cylinder
+  left with a little air after a brake test brakes nothing); coasting in between doesn't count. It catches the
+  sawtooth of a driver who holds a speed with the power and the brake in turn.
 - `leaves_track` `vehicle`, optional `cause` (`flange climbed`, `overturned`, `end of track`, `pulled off`,
   `collision`), `min_offset`, `max_offset`, `min_distance`, `max_distance`, `lying`: with
   `physics.derailment new` the black box has the vehicle leave the track and come to rest off it; at rest its
