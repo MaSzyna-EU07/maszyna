@@ -9,14 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// the helpers which make and read the data of an E4D model: the tangent frames, the transforms of the nodes, the index of
+// the helpers which make and read the data of an EU07M model: the tangent frames, the transforms of the nodes, the index of
 // the names and the bounds
 
-#include "model/e4d/e4d_model.h"
+#include "model/eu07m/eu07m_model.h"
 
 #include <glm/glm.hpp>
 
-namespace e4d {
+namespace eu07m {
 
 struct tangent_frame {
 	glm::vec3 normal{0.f, 0.f, 1.f};
@@ -30,6 +30,8 @@ tangent_frame decode_qtangent(std::array<std::int16_t, 4> const &Packed);
 
 // the transform of the node within its parent: the matrix of XFRM, or T * R * S
 glm::mat4 local_transform(model const &Model, std::uint32_t Node);
+// the transforms of all nodes within their parents
+std::vector<glm::mat4> local_transforms(model const &Model);
 // the transforms of all nodes within the model, in one pass (the parents come first)
 std::vector<glm::mat4> model_transforms(model const &Model);
 
@@ -45,4 +47,4 @@ std::vector<std::uint32_t> find_nodes(model const &Model, std::string_view Name)
 // the bounds of every node (its own geometry, in its space) and of the whole model, and the spheres of the primitives
 void compute_bounds(model &Model);
 
-} // namespace e4d
+} // namespace eu07m

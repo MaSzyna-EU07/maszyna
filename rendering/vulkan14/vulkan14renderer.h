@@ -80,12 +80,15 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::geometrybank_handle Create_Bank() override;
 	gfx::geometry_handle Insert(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
 	gfx::geometry_handle Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
+	// the compact streams stay as they are: the bank of an EU07M model keeps them on the gpu, 28 bytes a vertex
+	gfx::geometry_handle Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
 	bool Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, std::size_t const Offset = 0) override;
 	bool Replace_Indexed(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry) override;
 	bool Append(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type) override;
 	void Erase(gfx::geometry_handle const &Geometry) override;
 	gfx::index_array const &Indices(gfx::geometry_handle const &Geometry) const override;
 	gfx::vertex_array const &Vertices(gfx::geometry_handle const &Geometry) const override;
+	gfx::position_array Positions(gfx::geometry_handle const &Geometry) const override;
 	gfx::userdata_array const &UserData(gfx::geometry_handle const &Geometry) const override;
 	int Primitive(gfx::geometry_handle const &Geometry) const override;
 	// the sleepers and timbers are drawn by the walk of the scene (gfx::scene_walk), as in the opengl renderer
@@ -263,6 +266,14 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the variant of a program for the multi draws, nullptr when there's none
 	// Pending: its shaders are being compiled by the background threads, the draws it's for are left out till they're there
 	vk14::scene_program *multidraw_program(vk14::scene_program &Program, bool &Pending);
+	// the variant of a program for the chunks of the compact layout (vertex_kind::scene_compact), nullptr when there's none
+	vk14::scene_program *compact_program(vk14::scene_program &Program, bool &Pending);
+	vk14::scene_program *program_variant(vk14::scene_program &Program, bool &Pending, bool Compact);
+	// the program a chunk is drawn with: the one given, or its compact variant for a chunk of the compact layout. nullptr: the
+	// chunk isn't drawn now (no variant, or its shaders are being made)
+	vk14::scene_program *program_for(vk14::scene_program &Program, vk14::chunk_source const &Chunk);
+	// the vertex buffers of the chunk bound, unless they are already
+	void bind_chunk_buffers(vk14::chunk_source const &Chunk);
 	vk14::instance_cull &pass_cull();
 	// the shadow maps of the lamps (vulkan14lamps.cpp, the stage P4; opengl46_renderer::Render_local_shadows() and the rest): the cab
 	// lamp, the scenery lamps, one of them, the headlights, one set of them; the culling of a map (nullptr when its instances go

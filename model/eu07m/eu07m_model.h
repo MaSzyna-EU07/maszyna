@@ -9,9 +9,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// an E4D model in memory: the tables of the file, as the writer takes them and the reader gives them back
+// an EU07M model in memory: the tables of the file, as the writer takes them and the reader gives them back
 
-#include "model/e4d/e4d_format.h"
+#include "model/eu07m/eu07m_format.h"
 
 #include <algorithm>
 #include <cstring>
@@ -22,7 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <vector>
 
-namespace e4d {
+namespace eu07m {
 
 // a section the reader didn't know, kept so the tools write it back unchanged
 struct unknown_section {
@@ -139,4 +139,4 @@ std::uint64_t hash_bytes(std::span<std::byte const> Data, std::uint64_t Seed = 0
 // FNV-1a 64 of the name in ASCII lowercase, the key of the name index
 std::uint64_t hash_name(std::string_view Name);
 
-} // namespace e4d
+} // namespace eu07m
