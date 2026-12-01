@@ -1,5 +1,5 @@
 {
-  "description": "As eu07_td_switch_thrown_facing_behind, with physics.derailment new: the second coach, its bogies forked by the throw, derails once they turn under it more than in a curve of 80 m (its Rmin); its brake hoses tear and the train stops in emergency.",
+  "description": "As eu07_td_switch_thrown_facing_behind, with physics.derailment new: the second coach, its bogies forked by the throw, derails once they turn under it more than in a curve of 80 m (its Rmin), before anything else derails; its brake hoses tear and the train stops in emergency. Its couplings then pull the coaches next to it off the rails, and the first coach the locomotive: the off-track motion of physics.derailment new (#451) takes the ends of the forked coach, 0.4 m to the side of its neighbours, as a pull across them.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_switch_thrown.scn",
@@ -32,14 +32,19 @@
   "timeout": 600,
   "checks": [
     {
-      "type": "on_track",
-      "vehicles": "{{vehicle}}",
-      "exclude": "{{vehicle}}_c2",
-      "max_offset": 0.6
-    },
-    {
       "type": "log_contains",
       "pattern": "Bad driving: \\S+_c2 derailed running forked"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving: |derailment: \\S+ leaves the track",
+      "before": "Bad driving: \\S+_c2 derailed running forked"
+    },
+    {
+      "type": "leaves_track",
+      "vehicle": "{{vehicle}}_c2",
+      "cause": "flange climbed",
+      "lying": false
     },
     {
       "type": "stops",

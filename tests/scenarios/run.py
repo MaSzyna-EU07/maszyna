@@ -843,12 +843,21 @@ def check_log_contains(log, pattern):
     return True, f"log: {found}"
 
 
-def check_log_lacks(log, pattern):
-    """No line of the run's log.txt matches the regex."""
-    found = [line.strip() for line in log.splitlines() if re.search(pattern, line)]
+def check_log_lacks(log, pattern, before=None):
+    """No line of the run's log.txt matches the regex; given `before`, none of the lines before the first one that
+    matches `before` (which has to be there), e.g. nothing derailed before the vehicle that derails first."""
+    lines = log.splitlines()
+    where = ""
+    if before is not None:
+        end = next((i for i, line in enumerate(lines) if re.search(before, line)), None)
+        if end is None:
+            return False, f"no log line matches /{before}/"
+        lines = lines[:end]
+        where = f" before the line matching /{before}/"
+    found = [line.strip() for line in lines if re.search(pattern, line)]
     if found:
-        return False, f"{len(found)} log line(s) match /{pattern}/, first: {found[0]}"
-    return True, f"no log line matches /{pattern}/"
+        return False, f"{len(found)} log line(s) match /{pattern}/{where}, first: {found[0]}"
+    return True, f"no log line matches /{pattern}/{where}"
 
 
 # checks on the text of the run's log.txt rather than on the physicslog rows

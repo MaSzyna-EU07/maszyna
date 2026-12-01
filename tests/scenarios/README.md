@@ -578,7 +578,7 @@ emergency. With `monitor` (the default) the log tells it once (`derailment monit
 | `eu07_td_switch_thrown_facing_head` | `zwr01` to track 1 with the locomotive on the switch | the locomotive keeps to track 2, the first coach takes track 1: the two run forked, the monitor tells the coach derails (ends 0.46 m apart at 41 km/h); the AI scans again from the switch along the way of the locomotive and stops before the exit signal of track 2 |
 | `eu07_td_switch_thrown_facing_head_derails` | as above, `physics.derailment new` | the first coach derails, the train stops after 224 m |
 | `eu07_td_switch_thrown_facing_behind` | `zwr01` to track 1 with the locomotive just past it | the second coach runs with its bogies on the two ways, the monitor tells it derails (7.1 deg against the 7.0 of 80 m, at 46 km/h); the locomotive stops before the exit signal of track 2 |
-| `eu07_td_switch_thrown_facing_behind_derails` | as above, `physics.derailment new` | the second coach derails, the train stops after 286 m |
+| `eu07_td_switch_thrown_facing_behind_derails` | as above, `physics.derailment new` | the second coach derails first, nothing before it; its couplings then pull the first and the third coach off the rails, and the first coach the locomotive (the off-track motion of #451); the train stops after some 240 m |
 | `eu07_td_switch_thrown_standing_facing` | `zwr01` to track 1 under the standing train, which then leaves facing | the last coach runs forked, the monitor tells it derails at 19 km/h; the AI traces its route from the last vehicle along the way its axles run on, through track 2 (`tdo_n109`), never through track 1 (`tor1p`); passes when the locomotive runs onto `tdo_n109` (shunting, the AI runs past `stacja1_k` at stop by a few metres with nothing thrown too, on `staging` as well) |
 | `eu07_td_switch_thrown_standing_facing_derails` | as above, `physics.derailment new` | the last coach derails, the train stops after 51 m |
 | `eu07_td_switch_thrown_standing_trailing` | `zwr02` to track 1 under the standing train, which then leaves trailing | the first wheels coming from track 2 push the switch back (as through any switch set against them from the frog end) |
@@ -678,7 +678,9 @@ the row instead, logged by builds from this branch on.
   no more than `max_rollback` metres meanwhile.
 - `log_contains` `pattern`: a line of the run's `log.txt` matches the regex, e.g. the
   `Bad driving: ... collided` message of a collision.
-- `log_lacks` `pattern`: no line of the run's `log.txt` matches the regex.
+- `log_lacks` `pattern`, optional `before`: no line of the run's `log.txt` matches the regex; given `before`, none
+  before the first line that matches `before` (which has to be there), e.g. nothing derailed before the vehicle that
+  derails first.
 - `couples` `vehicle`, `other`: the black box of the run has the two vehicles coupled to each
   other (the coupler itself, whatever else of the hoses and the cables) at some time after the
   start, and still coupled at the end. The vehicles go by their node names, with `{{vehicle}}`
