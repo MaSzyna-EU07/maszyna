@@ -625,13 +625,13 @@ void brush_object_list::render_options(nodebank_panel &Bank)
 
 void brush_object_list::render_dab()
 {
-	auto on_line{stroke == shape::line};
+	auto on_line{stroke == shape::along_line};
 	if (ImGui::RadioButton(STR_C("In a circle##brushshape"), false == on_line))
 		stroke = shape::circle;
 	ImGui::SameLine();
 	if (ImGui::RadioButton(STR_C("Along a line##brushshape"), on_line))
-		stroke = shape::line;
-	if (stroke == shape::line)
+		stroke = shape::along_line;
+	if (stroke == shape::along_line)
 	{
 		render_line();
 		return;

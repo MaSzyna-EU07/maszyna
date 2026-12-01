@@ -128,7 +128,7 @@ class brush_object_list
 	enum class shape
 	{
 		circle,
-		line,
+		along_line,
 	};
 
 	kind way{kind::multi};

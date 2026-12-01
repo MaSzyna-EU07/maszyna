@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <random>
 #include <set>
 #include <utility>
@@ -14,6 +15,20 @@
 
 namespace
 {
+// both ways of the scale: the turn and the scale picked are finite, the scale not below its floor
+void check_picks_finite(scatter::look_settings Look, std::mt19937 &Random)
+{
+	for (auto const same : {true, false})
+	{
+		Look.same_scale = same;
+		auto const picked{scatter::pick(Look, Random)};
+		CHECK(std::isfinite(picked.angles.x + picked.angles.y + picked.angles.z));
+		CHECK(std::isfinite(picked.scale.x + picked.scale.y + picked.scale.z));
+		CHECK(picked.scale.x >= 0.01f);
+		CHECK(picked.scale.y >= 0.01f);
+		CHECK(picked.scale.z >= 0.01f);
+	}
+}
 
 double closest_pair(std::vector<glm::dvec2> const &Points)
 {
@@ -117,7 +132,7 @@ TEST_CASE("scatter: a stroke leaves the density asked for on the ground it went 
 	for (int i = 0; i * scatter::dab_step(settings) <= 400.0; ++i)
 		count += scatter::dab({i * scatter::dab_step(settings), 0.0}, settings, stroke, random).size();
 	// the ground gone over: 400 m by 20 m and the two half circles at the ends, 8314 m², so 416 models
-	auto const asked{settings.density * (400.0 * 20.0 + 3.14159265 * 100.0) / 100.0};
+	auto const asked{settings.density * (400.0 * 20.0 + std::numbers::pi * 100.0) / 100.0};
 	CHECK(count > 0.85 * asked);
 	CHECK(count < 1.15 * asked);
 	// as dense at the end of the stroke as at its start: the 100 m in the middle of each half hold a quarter of the models
@@ -472,16 +487,7 @@ TEST_CASE("scatter: settings which aren't finite numbers give places and transfo
 				look.angle_range = glm::vec3{bad};
 				look.scale = glm::vec3{bad};
 				look.scale_range = glm::vec3{bad};
-				for (auto const same : {true, false})
-				{
-					look.same_scale = same;
-					auto const picked{scatter::pick(look, random)};
-					CHECK(std::isfinite(picked.angles.x + picked.angles.y + picked.angles.z));
-					CHECK(std::isfinite(picked.scale.x + picked.scale.y + picked.scale.z));
-					CHECK(picked.scale.x >= 0.01f);
-					CHECK(picked.scale.y >= 0.01f);
-					CHECK(picked.scale.z >= 0.01f);
-				}
+				check_picks_finite(look, random);
 			}
 		}
 	}
