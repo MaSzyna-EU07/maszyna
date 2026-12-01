@@ -16,7 +16,7 @@
 namespace
 {
 // both ways of the scale: the turn and the scale picked are finite, the scale not below its floor
-void check_picks_finite(scatter::look_settings Look, std::mt19937 &Random)
+void check_picks_finite(scatter::look_settings Look, std::mt19937 &Random) // NOSONAR(cpp:S2245) a repeatable test, not security
 {
 	for (auto const same : {true, false})
 	{

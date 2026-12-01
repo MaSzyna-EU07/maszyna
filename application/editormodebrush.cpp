@@ -161,6 +161,7 @@ void editor_mode::brush_dab()
 		// the step of the stroke is looked up by its serial for each model, never taken for the last one of the history: a
 		// step another key pushed while the button is held (Del) doesn't get the models of the stroke
 		auto *stroke{brush_step(true)};
+		// there is one: a stroke whose step is gone ended before the dab, and a step is made with the first model otherwise
 		if (stroke == nullptr)
 			continue;
 		EditorSnapshot::array_copy copy;
@@ -177,10 +178,9 @@ editor_mode::EditorSnapshot *editor_mode::brush_step(bool const Make)
 	{
 		// from the end: the step of the stroke is the last one, or among the last
 		auto const found{std::ranges::find_if(m_history.rbegin(), m_history.rend(), [this](EditorSnapshot const &Step) { return Step.serial == m_brush_step; })};
-		if (found != m_history.rend())
-			return std::to_address(found);
-		// the step is gone from the history (trimmed while the button is held): the rest of the stroke goes to a step of its own
-		m_brush_step = 0;
+		// none when the step is gone from the history (taken back, or pushed out by the steps made since): brush_dab() ends the
+		// stroke then, before the models of the dab
+		return found != m_history.rend() ? std::to_address(found) : nullptr;
 	}
 	if (false == Make)
 		return nullptr;
