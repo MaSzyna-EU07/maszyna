@@ -21,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
 
+#include <optional>
+
 const int iMaxNumLights = 8;
 float const DefaultDarkThresholdLevel { 0.325f };
 
@@ -193,6 +195,12 @@ public:
     // rotation and scale of the instance as a matrix: rotate y * rotate x * rotate z * scale
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
+    // starts the animation clip of the model (EU07M) with the name from its beginning, at Speed times its pace; a clip already playing
+    // starts over. false when the model has no clip of the name
+    bool play_clip( std::string_view Name, float Speed = 1.f );
+    // stops the clips playing: each is held at the moment it was stopped, so the nodes stay where they were put, till a clip
+    // started on them or an animation event of the scenery moves them
+    void stop_clips();
 
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
@@ -239,6 +247,17 @@ public:
     bool m_transition { true }; // smooth transition between light states
     bool m_lightsanimated { false }; // the lights were brought to their state at least once
     unsigned int m_framestamp { 0 }; // id of last rendered gfx frame
+    // the animation clips of the model playing on the instance: the clip, the simulation time it started at and its pace
+    struct clip_playing {
+        std::size_t clip { 0 };
+        double start { 0.0 };
+        float speed { 1.f };
+        std::optional<double> held; // stopped (stop_clips()): the time into the clip it stays at
+    };
+    std::vector<clip_playing> m_clips;
+    bool m_autoplaystarted { false }; // the clips of the model to play on their own were started
+    // the transforms of the nodes moved by the clips playing, set on the submodels for the instance drawn (RaPrepare())
+    void apply_clips();
 
     // true if this instance is eligible for the batched/instanced render path:
     // no lights, no submodel animations, no replacable skins, no seasonal variants.

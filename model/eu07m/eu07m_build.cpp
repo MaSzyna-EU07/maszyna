@@ -14,7 +14,10 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
+#include <numbers>
 #include <unordered_map>
 
 namespace eu07m {
@@ -134,6 +137,48 @@ std::array<std::int16_t, 4> encode_qtangent(tangent_frame const &Frame) {
 	if (Frame.handedness < 0.f)
 		rotation = -rotation;
 	return {pack_snorm16(rotation.x), pack_snorm16(rotation.y), pack_snorm16(rotation.z), pack_snorm16(rotation.w)};
+}
+
+packed_rotation encode_rotation(std::array<float, 4> const &Quaternion) {
+	auto quaternion{Quaternion};
+	auto const length{std::sqrt(quaternion[0] * quaternion[0] + quaternion[1] * quaternion[1] + quaternion[2] * quaternion[2] + quaternion[3] * quaternion[3])};
+	if (false == std::isfinite(length) || length <= 0.f)
+		return {};
+	std::size_t largest{0};
+	for (std::size_t idx = 0; idx < 4; ++idx) {
+		quaternion[idx] /= length;
+		if (std::abs(quaternion[idx]) > std::abs(quaternion[largest]))
+			largest = idx;
+	}
+	auto const sign{quaternion[largest] < 0.f ? -1.f : 1.f};
+	packed_rotation packed;
+	packed.largest = static_cast<std::uint16_t>(largest);
+	std::size_t slot{0};
+	for (std::size_t idx = 0; idx < 4; ++idx) {
+		if (idx == largest)
+			continue;
+		// the other components lie within +-1/sqrt(2)
+		auto const scaled{std::clamp(sign * quaternion[idx] * std::numbers::sqrt2_v<float>, -1.f, 1.f)};
+		packed.components[slot] = static_cast<std::int16_t>(std::lround(scaled * 32767.f));
+		++slot;
+	}
+	return packed;
+}
+
+std::array<float, 4> decode_rotation(packed_rotation const &Packed) {
+	std::array<float, 4> quaternion{0.f, 0.f, 0.f, 1.f};
+	auto const largest{static_cast<std::size_t>(std::min<std::uint16_t>(Packed.largest, 3))};
+	auto sum{0.f};
+	std::size_t slot{0};
+	for (std::size_t idx = 0; idx < 4; ++idx) {
+		if (idx == largest)
+			continue;
+		quaternion[idx] = static_cast<float>(Packed.components[slot]) / 32767.f / std::numbers::sqrt2_v<float>;
+		++slot;
+		sum += quaternion[idx] * quaternion[idx];
+	}
+	quaternion[largest] = std::sqrt(std::max(0.f, 1.f - sum));
+	return quaternion;
 }
 
 tangent_frame decode_qtangent(std::array<std::int16_t, 4> const &Packed) {

@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include "meshoptimizer.h"
 #include "zstd.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 #include <iterator>
 #include <limits>
@@ -558,13 +560,16 @@ bool file_reader::read_streams(std::vector<section_entry> const &Sections, model
 	return true;
 }
 
-// the sections this reader reads (dispatch() below)
-constexpr std::array known_sections{section::strings,     section::name_index,         section::nodes,          section::transforms,
-                                    section::meshes,      section::primitives,         section::positions,      section::attributes,
-                                    section::skin_weights, section::skin_weights_wide, section::userdata,       section::bindings,
-                                    section::indices16,   section::indices32,          section::materials,      section::skins,
-                                    section::skin_joints, section::vertex_groups,      section::vertex_group_items, section::vertex_group_weights,
-                                    section::components,  section::component_data,     section::bounds,         section::edit};
+// the sections this reader reads: every case of dispatch() below, kept in step with it (a section left out would be
+// passed over by the game as one it doesn't know)
+constexpr std::array known_sections{section::strings,      section::name_index,         section::nodes,          section::transforms,
+                                    section::meshes,       section::primitives,         section::positions,      section::attributes,
+                                    section::skin_weights, section::skin_weights_wide,  section::userdata,       section::bindings,
+                                    section::indices16,    section::indices32,          section::materials,      section::skins,
+                                    section::skin_joints,  section::vertex_groups,      section::vertex_group_items, section::vertex_group_weights,
+                                    section::components,   section::component_data,     section::bounds,         section::edit,
+                                    section::clips,        section::clip_tracks,        section::key_times,      section::key_vectors,
+                                    section::key_rotations};
 
 bool known_section(std::uint32_t const Id) {
 	return std::ranges::find(known_sections, Id) != known_sections.end();
@@ -599,6 +604,11 @@ bool file_reader::dispatch(section_entry const &Entry, section_bytes const &Sect
 		case section::component_data: result = Section.stream(Model.component_data, error); break;
 		case section::bounds: result = Section.table(Model.bounds, error); break;
 		case section::edit: result = Section.table(Model.edit, error); break;
+		case section::clips: result = Section.table(Model.clips, error); break;
+		case section::clip_tracks: result = Section.table(Model.clip_tracks, error); break;
+		case section::key_times: result = Section.stream(Model.key_times, error); break;
+		case section::key_vectors: result = Section.stream(Model.key_vectors, error); break;
+		case section::key_rotations: result = Section.stream(Model.key_rotations, error); break;
 		default: known = false; break;
 	}
 	if (false == result)
@@ -853,6 +863,9 @@ class validator {
 	void components();
 	void component_ranges(std::uint32_t First, std::uint32_t Count, target_kind Kind, std::uint32_t Target, std::string_view Owner);
 	void tables();
+	void clips();
+	void track(std::uint32_t Index, track_record const &Track);
+	void track_times(std::uint32_t Index, track_record const &Track);
 
 	model const &m_model;
 	std::size_t m_limit;
@@ -1114,6 +1127,60 @@ void validator::tables() {
 	}
 }
 
+// a clip names its tracks, a track its node, its keys and their values
+void validator::clips() {
+	for (std::uint32_t idx = 0; idx < m_model.clips.size(); ++idx) {
+		auto const &clip{m_model.clips[idx]};
+		if (false == valid_string(m_model, clip.name))
+			fault(std::format("clip {} has a name out of range", idx));
+		if (std::uint64_t{clip.track_first} + clip.track_count > m_model.clip_tracks.size())
+			fault(std::format("clip {} has tracks out of range", idx));
+		if (false == std::isfinite(clip.duration) || clip.duration < 0.f)
+			fault(std::format("clip {} has duration {}", idx, clip.duration));
+	}
+	for (std::uint32_t idx = 0; idx < m_model.clip_tracks.size(); ++idx)
+		track(idx, m_model.clip_tracks[idx]);
+}
+
+void validator::track(std::uint32_t const Index, track_record const &Track) {
+	if (Track.node >= m_model.nodes.size())
+		fault(std::format("track {} has node {} out of range", Index, Track.node));
+	if (Track.path > track_path::scale || Track.interpolation > track_interpolation::cubic) {
+		fault(std::format("track {} has an unknown path or interpolation", Index));
+		return;
+	}
+	if (Track.key_count == 0) {
+		fault(std::format("track {} has no keys", Index));
+		return;
+	}
+	auto const rotation{Track.path == track_path::rotation};
+	if (rotation && Track.interpolation == track_interpolation::cubic) {
+		fault(std::format("track {} is a cubic rotation, which only vectors can be", Index));
+		return;
+	}
+	auto const values{std::uint64_t{Track.key_count} * (Track.interpolation == track_interpolation::cubic ? 3u : 1u)};
+	auto const available{rotation ? m_model.key_rotations.size() : m_model.key_vectors.size()};
+	if (std::uint64_t{Track.value_first} + values > available)
+		fault(std::format("track {} has values out of range", Index));
+	else if (rotation && std::ranges::any_of(std::span{m_model.key_rotations}.subspan(Track.value_first, Track.key_count), [](packed_rotation const &Value) { return Value.largest > 3; }))
+		fault(std::format("track {} has a rotation with no largest component", Index));
+	else if (false == rotation && std::ranges::any_of(std::span{m_model.key_vectors}.subspan(Track.value_first, values), [](std::array<float, 3> const &Value) {
+		         return std::ranges::any_of(Value, [](float const Component) { return false == std::isfinite(Component); });
+	         }))
+		fault(std::format("track {} has a value which isn't a number", Index));
+	track_times(Index, Track);
+}
+
+void validator::track_times(std::uint32_t const Index, track_record const &Track) {
+	if (std::uint64_t{Track.time_first} + Track.key_count > m_model.key_times.size()) {
+		fault(std::format("track {} has times out of range", Index));
+		return;
+	}
+	auto const times{std::span{m_model.key_times}.subspan(Track.time_first, Track.key_count)};
+	if (std::ranges::any_of(times, [](float const Time) { return false == std::isfinite(Time) || Time < 0.f; }) || false == std::ranges::is_sorted(times))
+		fault(std::format("track {} has times which aren't numbers from 0 up", Index));
+}
+
 std::vector<std::string> validator::run() {
 	nodes();
 	transforms();
@@ -1125,6 +1192,7 @@ std::vector<std::string> validator::run() {
 	vertex_groups();
 	components();
 	tables();
+	clips();
 	return m_faults;
 }
 
@@ -1149,6 +1217,11 @@ std::vector<std::byte> write(model const &Model, write_options const &Options) {
 		builder.add(section::component_data, false, section_alignment, Model.component_data);
 	builder.table(section::bounds, Model.bounds, false);
 	builder.table(section::edit, Model.edit, false);
+	builder.table(section::clips, Model.clips, false);
+	builder.table(section::clip_tracks, Model.clip_tracks, false);
+	builder.stream(section::key_times, Model.key_times, false);
+	builder.stream(section::key_vectors, Model.key_vectors, false);
+	builder.stream(section::key_rotations, Model.key_rotations, false);
 	builder.stream(section::positions, Model.positions, true, stream_codec::vertices);
 	builder.stream(section::attributes, Model.vertex_attributes, true, stream_codec::vertices);
 	builder.stream(section::skin_weights, Model.weights, false, stream_codec::vertices);

@@ -88,6 +88,11 @@ strumień bez nagłówka: liczba elementów to rozmiar sekcji podzielony przez r
 | `CDAT` | nie | — | dane komponentów |
 | `BNDS` | nie | [T] 40 B | granice: `f32 × 3` min, `f32 × 3` max, sfera `f32 × 4`; jeden rekord na węzeł (geometria węzła w jego przestrzeni), ostatni dla całego modelu |
 | `EDIT` | nie | [T] 16 B | `u32` ścieżka pliku źródłowego (string), `u32` narzędzie (string), 8 B zera |
+| `ACLP` | nie | [T] 32 B | klip animacji: `u32` nazwa, `u32` flagi (0x1 zapętlony, 0x2 gra sam od startu scenariusza), `u32` pierwsza ścieżka w `ATRK`, `u32` liczba, `f32` długość w sekundach, 12 B zera |
+| `ATRK` | nie | [T] 24 B | ścieżka klipu: `u32` węzeł, `u8` część (0 przesunięcie, 1 obrót, 2 skala), `u8` interpolacja (0 skok, 1 liniowa, 2 sześcienna), `u16` 0, `u32` liczba kluczy, `u32` pierwszy czas w `ATIM`, `u32` pierwsza wartość w `AVEC` albo `AROT`, `u32` 0 |
+| `ATIM` | nie | [S] 4 B | czasy kluczy `f32` w sekundach, od 0, niemalejące w ścieżce |
+| `AVEC` | nie | [S] 12 B | wartości przesunięć i skal `f32 × 3`; przy interpolacji sześciennej trzy na klucz: styczna wejściowa, wartość, styczna wyjściowa (jak glTF) |
+| `AROT` | nie | [S] 8 B | obroty „smallest three”: trzy mniejsze składowe kwaternionu `snorm16 × 3` (pomnożone przez √2), `u16` indeks największej (0 x … 3 w), która jest dodatnia i wyliczana z pozostałych |
 
 Wszystkie strumienie wierzchołków (`VPOS`, `VATT`, `VSKN`/`VSKW`, `VUSR`, `VBND`) mają tyle samo elementów: jeden na wierzchołek
 pliku. Strumień skóry obejmuje więc też wierzchołki siatek sztywnych (z zerami; zstd je zjada). Do GPU trafiają tylko
@@ -244,6 +249,29 @@ Domyślne `modelformat legacy` zostawia pliki `.ng3d` w spokoju.
 - Kod gry, który czyta wierzchołki modelu (pantograf, granice, picking, edytor), dostaje je jako `gfx::basic_vertex`, zrobione ze
   strumieni przy pierwszym odczycie.
 - Gwiazdy (`STAR`) trzymają kolor w normalnej, więc idą jako `gfx::basic_vertex` również w Vulkanie.
+
+### Klipy animacji
+
+Klip (`ACLP`) to zestaw ścieżek (`ATRK`), z których każda ustawia jedną część TRS węzła: przesunięcie, obrót albo skalę.
+Części węzła bez ścieżki zostają takie, jak w jego TRS.
+
+- **Interpolacja.** Skok trzyma wartość klucza do następnego. Liniowa to lerp wektorów i slerp obrotów (krótszą drogą).
+  Sześcienna to spline Hermite'a z glTF, ze stycznymi w jednostkach na sekundę; tylko dla wektorów, obrót sześcienny
+  walidator odrzuca. Przed pierwszym i po ostatnim kluczu ścieżka trzyma jego wartość.
+- **Czas.** Klip idzie po czasie symulacji od chwili startu, z tempem `speed`. Zapętlony zaczyna od nowa po swojej
+  długości, inny zatrzymuje się na końcu. Klip z flagą 0x2 startuje sam, gdy egzemplarz jest rysowany pierwszy raz.
+- **W grze.** `TAnimModel::play_clip(nazwa, tempo)` startuje klip (komenda self-testu `clip <węzeł> <nazwa> [tempo]`),
+  a `stop_clips()` zatrzymuje wszystkie: każdy zostaje wstrzymany w chwili zatrzymania i dalej ustawia swoje węzły, bo
+  poza tym, co ustawia egzemplarz przy rysowaniu, węzły trzymają wspólne submodele wszystkich egzemplarzy. Przy każdym
+  rysowaniu egzemplarza `RaPrepare()` próbkuje klipy i ustawia transformy węzłów (`TSubModel::SetClipTransform()`,
+  animacja `at_Clip`), przed animacjami eventów: event scenerii ruszający węzeł (`rotate`, `translate`…) bierze go od
+  klipu, także zakończonego albo zatrzymanego.
+- Węzeł z macierzą (`XFRM`) ma pola TRS tylko w przybliżeniu: części, których ścieżki klipu nie ruszają, są brane z
+  rozkładu samej macierzy, więc węzeł nie skacze, gdy klip zaczyna ruszać inną jego część.
+  Węzły, które klipy przesuwają, są przy wczytaniu oznaczane jako animowane, więc model z klipami nie jest
+  instancjonowany. Klip ruszający jointami skóry zgina skinowane części (sekcja „Skinning”).
+- **Jeszcze nie:** event scenerii, który startuje klip, oraz powiązanie kanałów `CHNL` z czasem klipu. Obecne wydanie
+  nie czyta tych sekcji, a plik bez nich wczytuje się jak dotąd.
 
 ### Skinning
 

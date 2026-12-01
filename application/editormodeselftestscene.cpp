@@ -574,6 +574,20 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST event " + name + (event != nullptr ? " queued" : ": no such event"));
 		return selftest_result::handled;
 	}
+	if (command == "clip")
+	{
+		std::string node;
+		std::string name;
+		float speed{1.f};
+		words >> node >> name;
+		words >> speed;
+		if (words.fail())
+			speed = 1.f;
+		auto *model{simulation::Instances.find(node)};
+		auto const started{(model != nullptr) && model->play_clip(name, speed)};
+		WriteLog(format("SELFTEST clip %s %s: %s", node.c_str(), name.c_str(), started ? "playing" : "no such clip"));
+		return selftest_result::handled;
+	}
 	if (command == "animate")
 	{
 		std::string node;

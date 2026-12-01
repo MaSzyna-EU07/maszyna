@@ -27,6 +27,10 @@ struct tangent_frame {
 // the snorm16 quaternion of the frame. a degenerate normal or tangent gets an arbitrary perpendicular one
 std::array<std::int16_t, 4> encode_qtangent(tangent_frame const &Frame);
 tangent_frame decode_qtangent(std::array<std::int16_t, 4> const &Packed);
+// a unit quaternion (x, y, z, w) packed as the three smallest components and the index of the largest, and back. the largest is made
+// positive (q and -q are the same rotation); a quaternion of no length packs as the identity
+packed_rotation encode_rotation(std::array<float, 4> const &Quaternion);
+std::array<float, 4> decode_rotation(packed_rotation const &Packed);
 
 // the transform of the node within its parent: the matrix of XFRM, or T * R * S
 glm::mat4 local_transform(model const &Model, std::uint32_t Node);

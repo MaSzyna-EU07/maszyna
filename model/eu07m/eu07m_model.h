@@ -66,6 +66,11 @@ struct model {
 	std::vector<std::byte> component_data;
 	std::vector<bounds_record> bounds;
 	std::vector<edit_record> edit;
+	std::vector<clip_record> clips;
+	std::vector<track_record> clip_tracks;
+	std::vector<float> key_times;
+	std::vector<std::array<float, 3>> key_vectors;
+	std::vector<packed_rotation> key_rotations;
 	std::vector<unknown_section> unknown;
 
 	// the id of the string, adding it when it isn't there yet
