@@ -488,6 +488,10 @@ bool driver_mode::update()
 
 	Timer::subsystem.loop_audio.start();
 	simulation::Region->update_sounds();
+	if (Global.RailSinging)
+	{
+		m_railsinging.update(deltarealtime);
+	}
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
 	Timer::subsystem.loop_audio.stop();
 
@@ -568,7 +572,11 @@ void driver_mode::enter()
 }
 
 // maintenance method, called when the mode is deactivated
-void driver_mode::exit() {}
+void driver_mode::exit()
+{
+	// the scenery may change in the other mode (the editor), so the singing lets go of the tracks it follows
+	m_railsinging.stop();
+}
 
 void driver_mode::on_key(int const Key, int const Scancode, int const Action, int const Mods)
 {
