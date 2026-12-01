@@ -700,21 +700,13 @@ private:
   public:
     // where the strip of a pantograph meets the wire, world space
     glm::dvec3 pantograph_head( TAnimPant const &Pantograph ) const;
-  private:
-public:
-    // the snow lying on the track just before the vehicle, m: what the cloud it throws up comes from (vehicle/snowwake.h)
-    double snow_ahead() const {
-        return m_snowahead; }
-    // the snow it throws up, m (snow_wake::lifted())
-    double snow_lifted() const {
-        return m_snowlifted; }
     // how much snow it throws up now, 0..1 (snow_wake::strength()): none without the snow on the tracks in the physics
     float snow_thrown() const {
         return m_snowthrown; }
     // the vehicle stirs the air over its track in an update of Timedelta seconds: the slices of the haze of the snow under it,
     // from buffer to buffer, take what it throws up (snow_wake::haze, gfx.snow.wake)
     void stir_snow_haze( snow_wake::haze &Haze, double const Timedelta ) const;
-private:
+  private:
 
     std::string rTypeName; // nazwa typu pojazdu
 	std::string rReplacableSkin; // nazwa tekstury pojazdu

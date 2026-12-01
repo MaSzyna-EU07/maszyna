@@ -120,8 +120,6 @@ public:
 	void stir(snow_wake::stir const &Stir);
 	// the time goes on by Timedelta seconds: the slices nothing is left of go
 	void update(double const Timedelta, ground_wind const &Wind);
-	// everything goes (a new scenery)
-	void clear();
 	std::vector<slice> const &slices() const {
 		return m_slices; }
 	// what a slice is like now

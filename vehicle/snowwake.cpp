@@ -52,13 +52,11 @@ float constexpr THIN_WIDTH{4.2f};
 
 int snow_wake::level(std::string_view const Value)
 {
-	std::array<std::string_view, 5> const none{"no", "false", "off", "none", "0"};
-	if (std::ranges::find(none, Value) != none.end())
+	if (std::array<std::string_view, 5> const off{"no", "false", "off", "none", "0"}; std::ranges::find(off, Value) != off.end())
 	{
 		return LEVEL_NONE;
 	}
-	std::array<std::string_view, 4> const most{"max", "high", "full", "2"};
-	if (std::ranges::find(most, Value) != most.end())
+	if (std::array<std::string_view, 4> const most{"max", "high", "full", "2"}; std::ranges::find(most, Value) != most.end())
 	{
 		return LEVEL_MAX;
 	}
@@ -183,17 +181,6 @@ void snow_wake::haze::update(double const Timedelta, ground_wind const &Wind)
 	{
 		++m_version;
 	}
-}
-
-void snow_wake::haze::clear()
-{
-	if (false == m_slices.empty())
-	{
-		++m_version;
-	}
-	m_slices.clear();
-	m_cells.clear();
-	m_stirred.clear();
 }
 
 snow_wake::cloud snow_wake::haze::state(slice const &Slice, double const Age, ground_wind const &Wind)
