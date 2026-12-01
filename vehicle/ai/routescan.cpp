@@ -1,3 +1,51 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+/*
+    MaSzyna EU07 locomotive simulator
+    Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
+
+*/
+
+// scanning the route ahead into the speed table, the signals passed
+
+#include "stdafx.h"
+#include "vehicle/Driver.h"
+#include "physics/vehicle.h"
+#include "utilities/Globals.h"
+#include "utilities/translation.h"
+#include "utilities/Logs.h"
+#include "utilities/physicslog.h"
+#include "vehicle/Train.h"
+#include "vehicle/brakereleaser.h"
+#include "vehicle/brakesetting.h"
+#include "vehicle/brakingcurve.h"
+#include "vehicle/fieldshunting.h"
+#include "vehicle/handover.h"
+#include "vehicle/signalpassing.h"
+#include "vehicle/timetableservice.h"
+#include "world/mtable.h"
+#include "world/stationnames.h"
+#include "vehicle/DynObj.h"
+#include "world/Event.h"
+#include "world/MemCell.h"
+#include "world/RoadOrder.h"
+#include "simulation/simulation.h"
+#include "simulation/blackboxrecorder.h"
+#include "simulation/simulationtime.h"
+#include "simulation/simulationtest.h"
+#include "world/Track.h"
+#include "world/station.h"
+#include "input/keyboardinput.h"
+#include <algorithm>
+#include <format>
+#include <ranges>
+#include "vehicle/ai/internal.h"
 
 int TController::TableTrainPath( TTrack const *Track ) const
 {
@@ -71,54 +119,6 @@ bool TController::TableSwitchThrownUnder( TTrack const *Track ) const
     }
     return true;
 }
-/*
-This Source Code Form is subject to the
-terms of the Mozilla Public License, v.
-2.0. If a copy of the MPL was not
-distributed with this file, You can
-obtain one at
-http://mozilla.org/MPL/2.0/.
-*/
-/*
-    MaSzyna EU07 locomotive simulator
-    Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
-
-*/
-
-// scanning the route ahead into the speed table, the signals passed
-
-#include "stdafx.h"
-#include "vehicle/Driver.h"
-#include "physics/vehicle.h"
-#include "utilities/Globals.h"
-#include "utilities/translation.h"
-#include "utilities/Logs.h"
-#include "utilities/physicslog.h"
-#include "vehicle/Train.h"
-#include "vehicle/brakereleaser.h"
-#include "vehicle/brakesetting.h"
-#include "vehicle/brakingcurve.h"
-#include "vehicle/fieldshunting.h"
-#include "vehicle/handover.h"
-#include "vehicle/signalpassing.h"
-#include "vehicle/timetableservice.h"
-#include "world/mtable.h"
-#include "world/stationnames.h"
-#include "vehicle/DynObj.h"
-#include "world/Event.h"
-#include "world/MemCell.h"
-#include "world/RoadOrder.h"
-#include "simulation/simulation.h"
-#include "simulation/blackboxrecorder.h"
-#include "simulation/simulationtime.h"
-#include "simulation/simulationtest.h"
-#include "world/Track.h"
-#include "world/station.h"
-#include "input/keyboardinput.h"
-#include <algorithm>
-#include <format>
-#include <ranges>
-#include "vehicle/ai/internal.h"
 
 // finds point of specified track nearest to specified event. returns: distance to that point from the specified end of the track
 // TODO: move this to file with all generic routines, too easy to forget it's here and it may come useful
