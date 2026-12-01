@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/physicslog.h"
 #include "vehicle/Train.h"
 #include "vehicle/brakereleaser.h"
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -71,25 +72,25 @@ namespace {
 // stream and the locale. infinities and NaNs (printf's inf, nan(ind)) and numbers too long for the buffer go through
 // snprintf with the same format
 void append_fixed( std::string &Line, double const Value ) {
-    char buffer[ 128 ];
+    std::array<char, 128> buffer;
     if( std::isfinite( Value ) ) {
-        auto const result { std::to_chars( buffer, buffer + sizeof( buffer ), Value, std::chars_format::fixed, 4 ) };
+        auto const result { std::to_chars( buffer.data(), buffer.data() + buffer.size(), Value, std::chars_format::fixed, 4 ) };
         if( result.ec == std::errc{} ) {
-            Line.append( buffer, result.ptr );
+            Line.append( buffer.data(), result.ptr );
             return;
         }
     }
-    auto const length { std::snprintf( nullptr, 0, "%.4f", Value ) };
+    auto const length { std::snprintf( nullptr, 0, "%.4f", Value ) }; // NOSONAR: printf's own text of inf and NaN, which std::format writes otherwise
     std::string text( static_cast<std::size_t>( length ) + 1, '\0' );
-    std::snprintf( text.data(), text.size(), "%.4f", Value );
+    std::snprintf( text.data(), text.size(), "%.4f", Value ); // NOSONAR: printf's own text of inf and NaN, which std::format writes otherwise
     text.resize( static_cast<std::size_t>( length ) );
     Line += text;
 }
 
 void append_int( std::string &Line, int const Value ) {
-    char buffer[ 16 ];
-    auto const result { std::to_chars( buffer, buffer + sizeof( buffer ), Value ) };
-    Line.append( buffer, result.ptr );
+    std::array<char, 16> buffer;
+    auto const result { std::to_chars( buffer.data(), buffer.data() + buffer.size(), Value ) };
+    Line.append( buffer.data(), result.ptr );
 }
 
 } // namespace

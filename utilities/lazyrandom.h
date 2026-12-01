@@ -13,13 +13,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <random>
 
 struct lazy_random_engine
 {
-	std::uint32_t seed[2]{};
+	std::array<std::uint32_t, 2> seed{};
 	std::optional<std::mt19937> engine; // NOSONAR: randomness of the simulation, not of anything security-relevant
 };
 

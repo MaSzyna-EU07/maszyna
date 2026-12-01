@@ -182,7 +182,7 @@ bool ClearFlag(int &Flag, int const Value)
 namespace
 {
 thread_local std::mt19937 *t_random_engine{nullptr}; // NOSONAR: randomness of the simulation, not of anything security-relevant
-thread_local lazy_random_engine *t_lazy_random_engine{nullptr};
+thread_local lazy_random_engine *t_lazy_random_engine{nullptr}; // NOSONAR: randomness of the simulation, not of anything security-relevant
 
 std::mt19937 &random_engine() // NOSONAR: randomness of the simulation, not of anything security-relevant
 {

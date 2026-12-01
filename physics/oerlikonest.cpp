@@ -67,9 +67,7 @@ void TPrzekladnik::Update(double dt)
     double BCP{ Next->P() };
     double BVP{ BrakeRes->P() };
     // the pressure of the relay itself, read once: nothing changes it before the flows are applied (Act())
-    double const ownP{ P() };
-
-    if ( BCP > ownP )
+    if ( double const ownP{ P() }; BCP > ownP )
         dV = -PFVd(BCP, 0, d2A(10), ownP) * dt;
     else {
         if( BCP < ownP )
@@ -122,8 +120,7 @@ void TRapid::Update(double dt)
         ActMult = 1.0;
     }
 
-    double const ownP{ P() };
-    if (BCP * RapidMult > ownP * ActMult)
+    if (double const ownP{ P() }; BCP * RapidMult > ownP * ActMult)
         dV = -PFVd(BCP, 0, DL, ownP * ActMult / RapidMult) * dt;
     else if (BCP * RapidMult < ownP * ActMult)
         dV = PFVa(BVP, BCP, DN, ownP * ActMult / RapidMult) * dt;
@@ -148,8 +145,7 @@ void TPrzekCiagly::Update(double dt)
     double const BCP{ Next->P() };
     double dV;
 
-    double const ownP{ P() };
-    if ( BCP > ownP * Mult)
+    if ( double const ownP{ P() }; BCP > ownP * Mult)
         dV = -PFVd(BCP, 0, d2A(8.0), ownP * Mult) * dt;
     else if (BCP < ownP * Mult)
         dV = PFVa(BVP, BCP, d2A(8.0), ownP * Mult) * dt;
