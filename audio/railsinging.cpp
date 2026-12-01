@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <optional>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace audio {
@@ -268,12 +269,28 @@ std::vector<rail_line> hear_lines( rail_singing::tuning const &Tuning, std::size
 } // namespace
 
 void
+rail_singing_effect::begin() {
+
+    if( m_prepared || m_maker.joinable() ) {
+        return;
+    }
+    m_maker = std::jthread(
+        [ this ]() {
+            m_loops = rail_singing::make_sound( sound_rate, sound_seed );
+            m_made.store( true, std::memory_order_release ); } );
+}
+
+void
 rail_singing_effect::update( double const Deltatime ) {
 
     if( false == Global.bSoundEnabled ) {
         return;
     }
     prepare();
+    if( false == m_prepared ) {
+        // the sound is still being made
+        return;
+    }
     m_sincescan += Deltatime;
     if( m_sincescan >= scan_interval ) {
         m_sincescan = 0.0;
@@ -388,6 +405,11 @@ rail_singing_effect::prepare() {
     if( m_prepared ) {
         return;
     }
+    begin();
+    if( false == m_made.load( std::memory_order_acquire ) ) {
+        return;
+    }
+    m_maker.join();
     m_prepared = true;
     // what eu07.ini sets; the distance of the full sound kept under the range, so the coming in has a way to cover
     m_tuning.volume = Global.RailSingingVolume;
@@ -395,7 +417,8 @@ rail_singing_effect::prepare() {
     m_tuning.fade_far = std::min( Global.RailSingingFull, 0.9 * Global.RailSingingRange );
     m_tuning.decay_welded = Global.RailSingingDecay;
     m_tuning.near_boost = Global.RailSingingNearBoost;
-    auto const sound { rail_singing::make_sound( sound_rate, sound_seed ) };
+    auto const sound { std::move( m_loops ) };
+    m_loops = {};
     std::array<char const *, rail_singing::part_count> constexpr names {
         "#railsinging", "#railsinging.smacks.near", "#railsinging.smacks.far", "#railsinging.plums.near", "#railsinging.plums.far",
         "#railsinging.voice" };

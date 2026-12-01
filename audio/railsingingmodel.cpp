@@ -134,8 +134,9 @@ double smooth_step( double const From, double const To, double const Value ) {
     return x * x * ( 3.0 - 2.0 * x );
 }
 
+// the amplitude of a level in dB: 10^(Level/20), as an exponential, which is cheaper and called millions of times
 double decibels( double const Level ) {
-    return std::pow( 10.0, Level / 20.0 );
+    return std::exp( Level * ( std::numbers::ln10 / 20.0 ) );
 }
 
 // the fast Fourier transform, in place. the count is a power of two. the inverse isn't divided by the count
@@ -301,10 +302,12 @@ public:
         equalise( singing, gains );
         equalise( nearby, gains );
         equalise( distant, gains );
-        auto const plum_reference { band_level( singing, plum_band ) };
+        // the levels the plums and the voice are set against, all from one spectrum of the singing
+        auto const singing_spectrum { to_spectrum( singing ) };
+        auto const plum_reference { level_in( singing_spectrum, plum_band ) };
         auto const near_plum_signal { plums( plum_reference, near_plums ) };
         auto const far_plum_signal { plums( plum_reference, far_plums ) };
-        auto const voice_signal { voice( singing ) };
+        auto const voice_signal { voice( singing_spectrum ) };
         // the scale puts the peak of what a near train gives at peak_level
         auto const factor { peak_scale( { &singing, &nearby, &near_plum_signal, &voice_signal } ) };
         loops made;
@@ -412,12 +415,18 @@ private:
         return output;
     }
 
-    // the root mean square of the part of the signal within the band
-    double band_level( signal const &Signal, band const &Band ) const {
+    // the root mean square of the part of a signal within the band, from its spectrum: the power of the bins of the band, both
+    // halves of the spectrum, over the count squared
+    double level_in( spectrum const &Data, band const &Band ) const {
 
-        auto data { to_spectrum( Signal ) };
-        shape( data, m_rate, [ &Band ]( double const Frequency ) { return Band.contains( Frequency ) ? 1.0 : 0.0; } );
-        return root_mean_square( to_signal( std::move( data ) ) );
+        auto const count { Data.size() };
+        auto power { 0.0 };
+        for( std::size_t idx = 1; idx < count / 2; ++idx ) {
+            if( Band.contains( static_cast<double>( idx ) * m_rate / static_cast<double>( count ) ) ) {
+                power += 2.0 * std::norm( Data[ idx ] );
+            }
+        }
+        return std::sqrt( power ) / static_cast<double>( count );
     }
 
     // one plum: a tone falling from about plum_from to plum_to, up in the first tenth of it and dying away over the rest
@@ -456,12 +465,12 @@ private:
 
     // the voice of a near train: the steady high tones, each of a whole number of periods in the loop, against the level of the
     // band of the singing around it
-    signal voice( signal const &Singing ) {
+    signal voice( spectrum const &Singing ) {
 
         signal output( loop_length, 0.0 );
         auto const resolution { m_rate / static_cast<double>( loop_length ) };
         for( auto const &[ frequency, offset ] : voice_tones ) {
-            auto const around { band_level( Singing, { 0.9 * frequency, 1.1 * frequency } ) };
+            auto const around { level_in( Singing, { 0.9 * frequency, 1.1 * frequency } ) };
             auto const amplitude { around * std::sqrt( 2.0 ) * decibels( voice_level + offset ) };
             auto const periods { std::round( frequency / resolution ) };
             auto const phase { m_random.uniform( 0.0, 2.0 * std::numbers::pi ) };
@@ -506,25 +515,25 @@ private:
         return output;
     }
 
-    // the power of the spectrum around each of the given frequencies, over 1/6 of an octave
-    static std::vector<double> smoothed( std::vector<double> const &Frequencies, std::vector<double> const &Power, std::vector<double> const &Centres ) {
+    // the mean power of the spectrum over every 1/6 of an octave from measured_first, the Count of them, in one pass: a bin
+    // goes to the sixth of an octave its frequency is nearest the middle of
+    static std::vector<double> smoothed( std::vector<double> const &Frequencies, std::vector<double> const &Power, std::size_t const Count ) {
 
-        std::vector<double> output;
-        output.reserve( Centres.size() );
-        for( auto const centre : Centres ) {
-            auto const low { centre * std::pow( 2.0, -1.0 / 12.0 ) };
-            auto const high { centre * std::pow( 2.0, 1.0 / 12.0 ) };
-            auto sum { 0.0 };
-            auto count { 0 };
-            for( std::size_t idx = 0; idx < Frequencies.size(); ++idx ) {
-                if( Frequencies[ idx ] >= low && Frequencies[ idx ] < high ) {
-                    sum += Power[ idx ];
-                    ++count;
-                }
+        std::vector<double> sums( Count, 0.0 );
+        std::vector<int> counts( Count, 0 );
+        for( std::size_t idx = 0; idx < Frequencies.size(); ++idx ) {
+            auto const position { std::floor( std::log2( Frequencies[ idx ] / measured_first ) * 6.0 + 0.5 ) };
+            if( position < 0.0 || position >= static_cast<double>( Count ) ) {
+                continue;
             }
-            output.emplace_back( count > 0 ? sum / count : 0.0 );
+            auto const centre { static_cast<std::size_t>( position ) };
+            sums[ centre ] += Power[ idx ];
+            ++counts[ centre ];
         }
-        return output;
+        for( std::size_t idx = 0; idx < Count; ++idx ) {
+            sums[ idx ] = ( counts[ idx ] > 0 ? sums[ idx ] / counts[ idx ] : 0.0 );
+        }
+        return sums;
     }
 
     // the gain for every 1/6 of an octave from 25 Hz which gives the sound the balance of the bands of the recording: the
@@ -549,8 +558,8 @@ private:
         for( auto centre { measured_first }; centre < std::min( 20000.0, 0.5 * m_rate ); centre *= std::pow( 2.0, 1.0 / 6.0 ) ) {
             centres.emplace_back( centre );
         }
-        auto const target { smoothed( frequencies, measured, centres ) };
-        auto const actual { smoothed( frequencies, made, centres ) };
+        auto const target { smoothed( frequencies, measured, centres.size() ) };
+        auto const actual { smoothed( frequencies, made, centres.size() ) };
         std::vector<double> gains;
         gains.reserve( centres.size() );
         auto singing { 0.0 };

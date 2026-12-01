@@ -527,6 +527,12 @@ void driver_mode::enter()
 	Global.pCamera = Camera;
 	Global.pDebugCamera = DebugCamera;
 
+	if (Global.RailSinging && Global.bSoundEnabled)
+	{
+		// the sound of the singing rails takes a while to make: on a thread of its own, from now on
+		m_railsinging.begin();
+	}
+
 	FreeFlyModeFlag = true;
 	DebugCamera = Camera;
 
