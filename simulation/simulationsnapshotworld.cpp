@@ -844,13 +844,61 @@ void capture_isolated(document &Document)
 		Document.add("isolated", section->asName).set("axles", section->axles());
 }
 
-// sets the counts of the isolated sections to those of the snapshot, after the vehicles are put on their tracks: which
-// counts them anew. a section whose count comes out other than the snapshot has is told of
-void apply_isolated(document const &Document, apply_summary &Summary)
+// how many axles more or fewer each isolated section counts than the snapshot has, for the axles of the vehicles left as
+// the scenery made them: they stand where the scenery put them, not where the snapshot has them
+using section_counts = std::unordered_map<TIsolated *, int>;
+
+// counts Axles in every section of the Track and in the sections those pass their counts to (TIsolated::Modify())
+void count_axles(TTrack const *Track, int const Axles, section_counts &Counts)
 {
+	if (Track == nullptr)
+		return;
+	for (auto *section : Track->Isolated)
+	{
+		for (; section != nullptr; section = section->parent())
+			Counts[section] += Axles;
+	}
+}
+
+// the axles of the Left vehicles: counted in the sections they stand in now, and out of the ones the snapshot has them in
+section_counts left_axles(document const &Document, vehicle_set const &Left)
+{
+	section_counts counts;
+	if (Left.empty())
+		return counts;
+	vehicle_set seen;
+	for (auto const *entry : Document.of("vehicle"))
+	{
+		// the first entry of a vehicle is the one taken (read_vehicles())
+		auto const *vehicle{find_vehicle(entry->name)};
+		if (vehicle == nullptr || false == Left.contains(vehicle) || false == seen.emplace(vehicle).second)
+			continue;
+		// a car off the road waits in its spawn point's set, on no track
+		if (vehicle->MyTrack != nullptr)
+		{
+			count_axles(vehicle->Axle0.GetTrack(), 1, counts);
+			count_axles(vehicle->Axle1.GetTrack(), 1, counts);
+		}
+		if (false == entry->value("removed", false))
+		{
+			count_axles(find_track(entry->text("track0")), -1, counts);
+			count_axles(find_track(entry->text("track1")), -1, counts);
+		}
+	}
+	std::erase_if(counts, [](auto const &Count) { return Count.second == 0; });
+	return counts;
+}
+
+// sets the counts of the isolated sections to those of the snapshot, after the vehicles are put on their tracks: which
+// counts them anew. a section whose count comes out other than the snapshot has is told of. the axles of the vehicles
+// left as the scenery made them (Left) are counted where they stand instead of where the snapshot has them. returns:
+// the sections whose counts that changed
+std::vector<TIsolated *> apply_isolated(document const &Document, section_counts const &Left, apply_summary &Summary)
+{
+	std::vector<TIsolated *> moved;
 	auto const entries{Document.of("isolated")};
 	if (entries.empty())
-		return;
+		return moved;
 	auto const sections{isolated_sections()};
 	auto missing{0};
 	auto differing{0};
@@ -871,7 +919,14 @@ void apply_isolated(document const &Document, apply_summary &Summary)
 			++Summary.skipped;
 			continue;
 		}
-		if (auto *section{lookup->second}; section->axles() != axles)
+		auto *section{lookup->second};
+		if (auto const left{Left.find(section)}; left != Left.end())
+		{
+			// no fewer than none: a snapshot taken in another scenery can name a track the vehicle wasn't on
+			axles = std::max(axles + left->second, 0);
+			moved.emplace_back(section);
+		}
+		if (section->axles() != axles)
 		{
 			if (differing++ == 0)
 				example = std::format("{}: {} axles, the snapshot has {}", section->asName, section->axles(), axles);
@@ -881,10 +936,29 @@ void apply_isolated(document const &Document, apply_summary &Summary)
 	}
 	if (missing != 0)
 		Summary.notes.emplace_back(std::format("{} isolated sections of the snapshot aren't in the scenery", missing));
+	if (false == moved.empty())
+		Summary.notes.emplace_back(std::format("{} isolated sections count the axles of vehicles left where the scenery put them instead of where the snapshot has them; the first one {}",
+		                                       moved.size(), moved.front()->asName));
 	// not a fault as such: the vehicles a consist leaves behind as it goes through a portal stay counted where they were
 	if (differing != 0)
 		Summary.remarks.emplace_back(std::format("{} isolated sections counted other axles with the vehicles placed than the snapshot has, set to its counts; the first one {}",
 		                                       differing, example));
+	return moved;
+}
+
+// the cells of the sections whose counts the left vehicles changed say whether they're taken by the count, not by the
+// snapshot: as TIsolated::Modify() writes them, the lowest bits of the second value
+void apply_isolated_cells(std::vector<TIsolated *> const &Sections)
+{
+	for (auto const *section : Sections)
+	{
+		if (section->pMemCell == nullptr)
+			continue;
+		auto const value{static_cast<int>(section->pMemCell->Value2())};
+		auto const busy{section->axles() > 0};
+		if (busy != ((value & 1) != 0))
+			section->pMemCell->UpdateValues("", 0, busy ? value | 1 : value & ~0xFF, basic_event::flags::value2);
+	}
 }
 
 void capture_drivers(document &Document)
@@ -944,7 +1018,7 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 			++missing;
 			continue;
 		}
-		vehicle->Mechanik->snapshot_load(*entry);
+		vehicle->Mechanik->snapshot_load(*entry, [&Left](TDynamicObject const *Vehicle) { return Left.contains(Vehicle); });
 		++Summary.entries;
 	}
 	if (missing != 0)
@@ -1000,8 +1074,9 @@ void capture_player(document &Document)
 	if (Train == nullptr || Train->Dynamic() == nullptr)
 		return;
 	auto const *vehicle{Train->Dynamic()};
-	// by its name, which is what the simulator is started in a vehicle with
-	Document.add("player", vehicle->name()).set("cab", vehicle->physics->CabOccupied());
+	// by its name, which is what the simulator is started in a vehicle with. the cab the player is in is the one the
+	// vehicle has occupied, which its entry keeps (caboccupied); a file written before has it here too, as cab, unread
+	Document.add("player", vehicle->name());
 }
 
 // tells whether the snapshot was taken in the scenery it's being put over. returns: false if the scenery isn't what it
@@ -1167,11 +1242,12 @@ apply_summary apply(document const &Document, bool const Force)
 	apply_each(Document, "powersource", summary, apply_power);
 	auto const left{apply_vehicles(Document, summary)};
 	// the sections the vehicles were counted in and out of as they were put on their tracks
-	apply_isolated(Document, summary);
+	auto const moved{apply_isolated(Document, left_axles(Document, left), summary)};
 	apply_drivers(Document, left, summary);
 	apply_owners(Document, left);
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
 	apply_each(Document, "memcell", summary, apply_memcell);
+	apply_isolated_cells(moved);
 	auto const launchers{Events.launchers()};
 	apply_each(Document, "launcher", summary, [&launchers](record const &Entry) { return apply_launcher(Entry, launchers); });
 	apply_each(Document, "model", summary, apply_lights);

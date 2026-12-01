@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include "utilities/Classes.h"
@@ -345,9 +346,10 @@ public:
     // the distance to the obstacle ahead on the track
     double TrackObstacle() const;
     // the driver's part of a simulation snapshot (simulation/simulationsnapshotdriver.cpp): its orders, its place in the
-    // timetable and what it has made up its mind about, written to an entry of the snapshot and set from one
+    // timetable and what it has made up its mind about, written to an entry of the snapshot and set from one. Left tells
+    // the vehicles the load left as the scenery made them, which can't be the ends of the consist
     void snapshot_save( simulation::snapshot::record &Entry ) const;
-    void snapshot_load( simulation::snapshot::record const &Entry );
+    void snapshot_load( simulation::snapshot::record const &Entry, std::function<bool( TDynamicObject const * )> const &Left );
 private:
     void snapshot_save_table( simulation::snapshot::record &Entry ) const;
     bool snapshot_load_table( simulation::snapshot::record const &Entry );

@@ -495,7 +495,7 @@ bool TController::snapshot_load_table(simulation::snapshot::record const &Entry)
 	return true;
 }
 
-void TController::snapshot_load(simulation::snapshot::record const &Entry)
+void TController::snapshot_load(simulation::snapshot::record const &Entry, std::function<bool(TDynamicObject const *)> const &Left)
 {
 	using members = snapshot_members;
 	auto converted{members::take(*this)};
@@ -575,10 +575,32 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry)
 			iCouplingVehicle = std::make_pair(vehicle, end);
 	}
 
-	// the consist: its ends as they were, the vehicles driven and braked found anew among what's coupled now
-	if (auto *first{snapshot::find_vehicle(Entry.text("front"))}; first != nullptr)
+	// the consist: its ends as they were, the vehicles driven and braked found anew among what's coupled now. an end left
+	// where the scenery put it isn't coupled to the consist any more: the ends are then those of what's coupled now
+	auto *first{snapshot::find_vehicle(Entry.text("front"))};
+	auto *last{snapshot::find_vehicle(Entry.text("rear"))};
+	if ((first != nullptr && Left(first)) || (last != nullptr && Left(last)))
+	{
+		// as CheckVehicles() finds them, from the end the consist goes to
+		auto end{CheckDirection() >= 0 ? 0 : 1};
+		first = pVehicle->FirstFind(end);
+		if (first == nullptr)
+			first = pVehicle;
+		// from the head to the back, the coupler to go on through turned with each vehicle coupled the other way round;
+		// no further than FirstFind() looks, should the couplings close a ring
+		last = first;
+		auto side{1 - end};
+		for (auto count{0}; count < 300; ++count)
+		{
+			auto *next{last->Neighbour(side)};
+			if (next == nullptr)
+				break;
+			last = next;
+		}
+	}
+	if (first != nullptr)
 		pVehicles[VehicleEnd::front] = first;
-	if (auto *last{snapshot::find_vehicle(Entry.text("rear"))}; last != nullptr)
+	if (last != nullptr)
 		pVehicles[VehicleEnd::rear] = last;
 	ControllingSet();
 	if (auto ai{aiControlled}; Entry.get("ai", ai))
