@@ -960,16 +960,14 @@ void TDynamicObject::updateWipers( double const dt1 )
     }
 }
 
-// the mirrors folded above their speed or when they may not be out, otherwise unfolded on the side of open doors
+// the mirrors folded above their speed, in an inactive cab where InactiveCabFlag says so or when they may not be out, otherwise unfolded on the side of open doors
 void TDynamicObject::updateMirrors( double const dt1 )
 {
     // mirrors
     auto const mirrorleft { dMirrorMoveL };
     auto const mirrorright { dMirrorMoveR };
-    if( physics->Vel > physics->MirrorVelClose
-		|| physics->CabActive == 0 && activation::mirrors
-		|| physics->MirrorForbidden() ) {
-        // automatically fold mirrors when above velocity threshold
+    if( physics->MirrorsFold() ) {
+        // automatically fold mirrors when above velocity threshold, in an inactive cab if the vehicle wants it, or when switched off
         if( dMirrorMoveL > 0.0 ) {
             dMirrorMoveL = std::max(
                 0.0,
