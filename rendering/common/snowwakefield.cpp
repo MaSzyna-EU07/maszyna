@@ -59,6 +59,22 @@ struct span
 	int last;
 };
 
+// whether a cloud reaches a map Reach m across from Corner
+bool reaches(snow_wake::cloud const &Cloud, glm::dvec3 const &Corner, double const Reach)
+{
+	auto const x{Cloud.centre.x - Corner.x};
+	auto const z{Cloud.centre.z - Corner.z};
+	return (std::min(x, z) >= -Cloud.radius) && (std::max(x, z) <= Reach + Cloud.radius);
+}
+
+// the texels of the rows any slice reaches, in the working room of rasterize(): two to a row
+void reach_row(std::vector<int> &Rows, int const Row, span const &Columns)
+{
+	auto *reached{Rows.data() + 2 * static_cast<std::size_t>(Row)};
+	reached[0] = std::min(reached[0], Columns.first);
+	reached[1] = std::max(reached[1], Columns.last);
+}
+
 // what a slice adds to the sums of a row of the map
 struct splat
 {
@@ -125,7 +141,7 @@ void snow_wake_field::rectangle::include(rectangle const &Other)
 	y1 = std::max(y1, Other.y1);
 }
 
-snow_wake_field::rectangle snow_wake_field::rasterize(std::vector<snow_wake::cloud> const &Clouds, placement const &Place, std::vector<float> &Sums, std::vector<float> &Texels)
+snow_wake_field::rectangle snow_wake_field::rasterize(std::vector<snow_wake::cloud> const &Clouds, placement const &Place, work_room &Room, std::vector<float> &Texels)
 {
 	auto const side{Place.map.side};
 	rectangle result;
@@ -135,10 +151,17 @@ snow_wake_field::rectangle snow_wake_field::rasterize(std::vector<snow_wake::clo
 	}
 	auto const count{4 * static_cast<std::size_t>(side) * side};
 	// the sums are left zero by the call before
-	Sums.resize(count, 0.f);
+	auto &sums{Room.sums};
+	sums.resize(count, 0.f);
 	Texels.resize(count, 0.f);
-	// the texels of each row any slice reaches
-	std::vector<span> rows(static_cast<std::size_t>(side), span{side, 0});
+	// the texels of each row any slice reaches: none yet
+	auto &rows{Room.rows};
+	rows.resize(2 * static_cast<std::size_t>(side));
+	for (auto row = 0; row < side; ++row)
+	{
+		rows[2 * static_cast<std::size_t>(row)] = side;
+		rows[2 * static_cast<std::size_t>(row) + 1] = 0;
+	}
 	for (auto const &cloud : Clouds)
 	{
 		if (cloud.density <= 0.f)
@@ -161,30 +184,30 @@ snow_wake_field::rectangle snow_wake_field::rasterize(std::vector<snow_wake::clo
 		}
 		for (auto row = firstrow; row < lastrow; ++row)
 		{
-			splat_row(item, row, columns, side, Sums);
-			auto &reached{rows[static_cast<std::size_t>(row)]};
-			reached.first = std::min(reached.first, columns.first);
-			reached.last = std::max(reached.last, columns.last);
+			splat_row(item, row, columns, side, sums);
+			reach_row(rows, row, columns);
 		}
 		result.include(rectangle{columns.first, firstrow, columns.last, lastrow});
 	}
 	// the sums into what the fog reads, and back to zero for the next call
 	for (auto row = result.y0; row < result.y1; ++row)
 	{
-		auto const &reached{rows[static_cast<std::size_t>(row)]};
 		auto const first{4 * (static_cast<std::size_t>(row) * side + result.x0)};
 		std::fill_n(Texels.begin() + static_cast<std::ptrdiff_t>(first), 4 * static_cast<std::size_t>(result.x1 - result.x0), 0.f);
+		auto const reached{span{rows[2 * static_cast<std::size_t>(row)], rows[2 * static_cast<std::size_t>(row) + 1]}};
 		for (auto column = reached.first; column < reached.last; ++column)
 		{
 			auto const texel{4 * (static_cast<std::size_t>(row) * side + column)};
-			auto const weight{Sums[texel]};
-			if (weight > 1e-4f)
+			if (auto const weight{sums[texel]}; weight > 1e-4f)
 			{
-				Texels[texel] = Sums[texel + 1] / weight * std::min(weight / FULL_WEIGHT, 1.f);
-				Texels[texel + 1] = Sums[texel + 2] / weight;
-				Texels[texel + 2] = Sums[texel + 3] / weight;
+				// the heights weighted by the coverage, see the class
+				auto const cover{std::min(weight / FULL_WEIGHT, 1.f)};
+				Texels[texel] = sums[texel + 1] / weight * cover;
+				Texels[texel + 1] = sums[texel + 2] / weight * cover;
+				Texels[texel + 2] = sums[texel + 3] / weight * cover;
+				Texels[texel + 3] = cover;
 			}
-			std::fill_n(Sums.begin() + static_cast<std::ptrdiff_t>(texel), 4, 0.f);
+			std::fill_n(sums.begin() + static_cast<std::ptrdiff_t>(texel), 4, 0.f);
 		}
 	}
 	return result;
@@ -250,9 +273,7 @@ void snow_wake_field::gather(snow_wake::haze const &Haze)
 		{
 			continue;
 		}
-		auto const x{cloud.centre.x - m_place.corner.x};
-		auto const z{cloud.centre.z - m_place.corner.z};
-		if ((std::min(x, z) < -cloud.radius) || (std::max(x, z) > reach + cloud.radius))
+		if (false == reaches(cloud, m_place.corner, reach))
 		{
 			continue;
 		}
@@ -297,12 +318,9 @@ void snow_wake_field::update(snow_wake::haze const &Haze, glm::dvec3 const &Came
 	m_versioned = true;
 	if (moved)
 	{
-		// what the gpu holds lies elsewhere now: all of it is given anew
+		// the map is laid around the camera again. what the gpu holds outside the rectangle of the haze is zero, so the rectangle
+		// it held and the one filled now cover all that was or is there: give() clears the one and fills the other
 		place(Camera);
-		if (m_active)
-		{
-			m_held = rectangle{0, 0, m_layout.side, m_layout.side};
-		}
 	}
 	gather(Haze);
 	if (m_clouds.empty() && m_held.empty())
@@ -310,7 +328,7 @@ void snow_wake_field::update(snow_wake::haze const &Haze, glm::dvec3 const &Came
 		m_active = false;
 		return;
 	}
-	give(rasterize(m_clouds, m_place, m_sums, m_texels));
+	give(rasterize(m_clouds, m_place, m_room, m_texels));
 }
 
 glm::vec4 snow_wake_field::origin(glm::dvec3 const &Camera) const

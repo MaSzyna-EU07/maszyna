@@ -273,10 +273,10 @@ TEST_CASE("snow wake map: finer at the max level, the same ground at both, none 
 TEST_CASE("snow wake map: even over the track however far apart the slices lie, fading out to its sides")
 {
 	auto const place{test_map()};
-	std::vector<float> sums;
+	gfx::snow_wake_field::work_room room;
 	std::vector<float> texels;
 	// along x 2.5 m apart, as a track along the grid of the places leaves them
-	auto const straight{gfx::snow_wake_field::rasterize(track_of_clouds(-100.0, 0.75, 1.0, 0.0, 2.5, 80), place, sums, texels)};
+	auto const straight{gfx::snow_wake_field::rasterize(track_of_clouds(-100.0, 0.75, 1.0, 0.0, 2.5, 80), place, room, texels)};
 	CHECK(false == straight.empty());
 	for (auto step = 0; step < 23; ++step)
 	{
@@ -289,10 +289,23 @@ TEST_CASE("snow wake map: even over the track however far apart the slices lie, 
 	CHECK(texel_at(texels, place, 0.0, 0.75 + 3.5)[0] < 0.07f);
 	CHECK(texel_at(texels, place, 0.0, 0.75 + 3.5)[0] > 0.f);
 	CHECK(texel_at(texels, place, 0.0, 0.75 + 7.0)[0] == 0.f);
+	// over the track the haze covers the texels whole; to its side less, and the heights are kept multiplied by the coverage, so
+	// divided by it (as the shader does after the filtering) they are those of the slices however thin the haze is there
+	CHECK(texel_at(texels, place, 0.0, 0.75)[3] == doctest::Approx(1.f));
+	auto const *side{texel_at(texels, place, 0.0, 0.75 + 3.5)};
+	CHECK(side[3] > 0.f);
+	CHECK(side[3] < 1.f);
+	CHECK(side[1] / side[3] == doctest::Approx(3.5f).epsilon(0.01));
+	CHECK(side[2] / side[3] == doctest::Approx(3.f).epsilon(0.01));
+	// past the radius nothing at all, the coverage included
+	auto const *beyond{texel_at(texels, place, 0.0, 0.75 + 7.0)};
+	CHECK(beyond[1] == 0.f);
+	CHECK(beyond[2] == 0.f);
+	CHECK(beyond[3] == 0.f);
 	// and before the first slice
 	CHECK(texel_at(texels, place, -107.0, 0.75)[0] == 0.f);
 	// a track across the grid leaves them 3.5 m apart: as thick over it all the same
-	auto const diagonal{gfx::snow_wake_field::rasterize(track_of_clouds(-100.0, -100.0, 0.7071, 0.7071, 3.5, 80), place, sums, texels)};
+	auto const diagonal{gfx::snow_wake_field::rasterize(track_of_clouds(-100.0, -100.0, 0.7071, 0.7071, 3.5, 80), place, room, texels)};
 	CHECK(false == diagonal.empty());
 	for (auto step = 0; step < 18; ++step)
 	{
@@ -304,9 +317,9 @@ TEST_CASE("snow wake map: even over the track however far apart the slices lie, 
 TEST_CASE("snow wake map: the rectangle with the haze, within the map; nothing of a call is left in the next")
 {
 	auto const place{test_map()};
-	std::vector<float> sums;
+	gfx::snow_wake_field::work_room room;
 	std::vector<float> texels;
-	auto const first{gfx::snow_wake_field::rasterize(track_of_clouds(-50.0, 10.0, 1.0, 0.0, 2.5, 20), place, sums, texels)};
+	auto const first{gfx::snow_wake_field::rasterize(track_of_clouds(-50.0, 10.0, 1.0, 0.0, 2.5, 20), place, room, texels)};
 	CHECK(first.x0 >= 0);
 	CHECK(first.y0 >= 0);
 	CHECK(first.x1 <= place.map.side);
@@ -315,13 +328,13 @@ TEST_CASE("snow wake map: the rectangle with the haze, within the map; nothing o
 	CHECK((first.y1 - first.y0) * place.map.texel < 20.f);
 	// the same slices again give the same map: the sums of the call before don't add to it
 	auto const before{texel_at(texels, place, -30.0, 10.0)[0]};
-	gfx::snow_wake_field::rasterize(track_of_clouds(-50.0, 10.0, 1.0, 0.0, 2.5, 20), place, sums, texels);
+	gfx::snow_wake_field::rasterize(track_of_clouds(-50.0, 10.0, 1.0, 0.0, 2.5, 20), place, room, texels);
 	CHECK(texel_at(texels, place, -30.0, 10.0)[0] == before);
 	// slices out of the map, half out of it, and none at all
-	auto const edge{gfx::snow_wake_field::rasterize(track_of_clouds(370.0, 0.0, 1.0, 0.0, 2.5, 20), place, sums, texels)};
+	auto const edge{gfx::snow_wake_field::rasterize(track_of_clouds(370.0, 0.0, 1.0, 0.0, 2.5, 20), place, room, texels)};
 	CHECK(edge.x1 == place.map.side);
-	CHECK(gfx::snow_wake_field::rasterize(track_of_clouds(600.0, 0.0, 1.0, 0.0, 2.5, 20), place, sums, texels).empty());
-	CHECK(gfx::snow_wake_field::rasterize({}, place, sums, texels).empty());
+	CHECK(gfx::snow_wake_field::rasterize(track_of_clouds(600.0, 0.0, 1.0, 0.0, 2.5, 20), place, room, texels).empty());
+	CHECK(gfx::snow_wake_field::rasterize({}, place, room, texels).empty());
 }
 
 TEST_CASE("snow wake map: a rectangle takes in another")
@@ -410,12 +423,20 @@ TEST_CASE("snow wake map: given to the gpu only while the haze changes, where it
 	map.update(haze, stepped, snow_wake::LEVEL_MEDIUM);
 	CHECK(map.uploads.size() == 1);
 	CHECK(map.origin(stepped).x == doctest::Approx(before.x - 10.f));
-	// far enough for the map to be laid around it again: all of it is given
+	// far enough for the map to be laid around it again: the haze lies 200 m (66 or 67 texels) further to the -x in the map now.
+	// what the gpu holds outside the rectangle of the haze is zero, so only the rectangle where it was and the one where it is
+	// now are given, not all of the map
+	auto const first{map.uploads.front()};
 	glm::dvec3 const away{camera.x + 200.0, camera.y, camera.z};
 	map.update(haze, away, snow_wake::LEVEL_MEDIUM);
 	REQUIRE(map.uploads.size() == 2);
-	CHECK(map.uploads.back().width == 256);
-	CHECK(map.uploads.back().height == 256);
+	auto const moved{map.uploads.back()};
+	CHECK(moved.any);
+	CHECK(moved.x <= first.x - 66);
+	CHECK(moved.x + moved.width == first.x + first.width);
+	CHECK(moved.width <= first.width + 67);
+	CHECK(moved.y == first.y);
+	CHECK(moved.height == first.height);
 	CHECK(std::abs(map.origin(away).x) < 3.f);
 	// the haze settled: where it was is given once more, empty, and then nothing
 	for (auto update = 0; update < 40 * 60; ++update)

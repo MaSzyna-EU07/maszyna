@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "utilities/Logs.h"
 
+#include <cstring>
+
 namespace vk14
 {
 
@@ -37,9 +39,10 @@ void snow_wake_map::init(allocator &Memory, deletion_queue &Deletions)
 
 void snow_wake_map::destroy()
 {
-	// the device is idle: the map goes at once
+	// the device is idle: the map and the staging buffers go at once
 	m_deletions = nullptr;
 	let_go();
+	m_staging.clear();
 	m_memory = nullptr;
 }
 
@@ -78,10 +81,38 @@ void snow_wake_map::let_go()
 	m_data.clear();
 	if ((m_deletions != nullptr) && m_map)
 	{
-		// the frames in flight may still read it
-		m_deletions->push(m_value, [map = std::move(m_map)]() {});
+		// the frames in flight may still read it: the deletion only holds it until they are done
+		m_deletions->push(m_value, [map = std::move(m_map)]() { /* the image goes with the lambda */ });
 	}
 	m_map.reset();
+}
+
+buffer *snow_wake_map::staging(VkDeviceSize const Size)
+{
+	if (m_slot >= m_staging.size())
+	{
+		m_staging.resize(static_cast<std::size_t>(m_slot) + 1);
+	}
+	auto &slot{m_staging[m_slot]};
+	if (slot && (slot->size() >= Size))
+	{
+		return slot.get();
+	}
+	// the gpu is done with the frame which used the slot before, so the smaller buffer can go at once. the new one is as large as
+	// a whole map of the level, the most a frame gives
+	auto const side{static_cast<VkDeviceSize>(layout_of(snow_wake::LEVEL_MAX).side)};
+	auto made{std::make_unique<buffer>()};
+	if ((false == made->create(*m_memory, std::max(Size, side * side * 4 * sizeof(std::uint16_t)), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "snow wake upload")) || (made->mapped() == nullptr))
+	{
+		if (false == m_stagingfailed)
+		{
+			ErrorLog("snow wake: no staging buffer for the map");
+			m_stagingfailed = true;
+		}
+		return nullptr;
+	}
+	slot = std::move(made);
+	return slot.get();
 }
 
 void snow_wake_map::gpu_upload(int const X, int const Y, int const Width, int const Height, std::uint16_t const *Texels)
@@ -94,7 +125,7 @@ void snow_wake_map::gpu_upload(int const X, int const Y, int const Width, int co
 	auto const offset{m_data.size()};
 	m_data.resize(offset + size);
 	std::memcpy(m_data.data() + offset, Texels, size);
-	m_patches.push_back(patch{X, Y, Width, Height, offset});
+	m_patches.emplace_back(X, Y, Width, Height, offset);
 }
 
 void snow_wake_map::flush(command_stream *Commands)
@@ -114,15 +145,10 @@ void snow_wake_map::flush(command_stream *Commands)
 	}
 	if (false == m_patches.empty())
 	{
-		auto staging{std::make_shared<buffer>()};
-		if ((false == staging->create(*m_memory, static_cast<VkDeviceSize>(m_data.size()), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "snow wake upload")) || (staging->mapped() == nullptr))
+		if (auto *source{staging(static_cast<VkDeviceSize>(m_data.size()))}; source != nullptr)
 		{
-			ErrorLog("snow wake: no staging buffer for the map");
-		}
-		else
-		{
-			std::memcpy(staging->mapped(), m_data.data(), m_data.size());
-			staging->flush(0, static_cast<VkDeviceSize>(m_data.size()));
+			std::memcpy(source->mapped(), m_data.data(), m_data.size());
+			source->flush(0, static_cast<VkDeviceSize>(m_data.size()));
 			std::vector<VkBufferImageCopy2> regions;
 			regions.reserve(m_patches.size());
 			for (auto const &entry : m_patches)
@@ -137,16 +163,12 @@ void snow_wake_map::flush(command_stream *Commands)
 			}
 			VkCopyBufferToImageInfo2 info{};
 			info.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2;
-			info.srcBuffer = staging->handle();
+			info.srcBuffer = source->handle();
 			info.dstImage = m_map->handle();
 			info.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 			info.regionCount = static_cast<std::uint32_t>(regions.size());
 			info.pRegions = regions.data();
 			Commands->copy_buffer_to_image2(&info);
-			if (m_deletions != nullptr)
-			{
-				m_deletions->push(m_value, [staging]() {});
-			}
 		}
 	}
 	transition(Commands, *m_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, READ_STAGES, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);

@@ -237,13 +237,16 @@ float snow_wake_density(vec3 world)
 	if (inside <= 0.0)
 		return 0.0;
 	vec4 field = textureLod(snow_wake_map, coords, 0.0);
-	if (field.r <= 0.0)
+	if ((field.r <= 0.0) || (field.a <= 0.0))
 		return 0.0;
+	// the heights are kept multiplied by the coverage of the texel (a): divided by it after the filtering, they don't sink to
+	// the height of the map where the texels around the cloud, which hold nothing, blend in at its edge
+	vec2 heights = field.gb / field.a;
 	float tiles = max(round(1.0 / (fog_noise.w * 14.0)), 1.0);
 	vec4 noise = textureLod(cloud_shape_noise, (world + fog_noise.xyz) * (fog_noise.w * tiles), 0.0);
 	float thick = mix(1.0, clamp((noise.g - 0.083) * 2.4, 0.15, 2.0), snow_wake_params.w);
-	float top = max(field.g, 0.5) * mix(1.0, 0.7 + 0.6 * noise.r, snow_wake_params.w);
-	float above = world.y - (snow_wake_origin.z + field.b);
+	float top = max(heights.x, 0.5) * mix(1.0, 0.7 + 0.6 * noise.r, snow_wake_params.w);
+	float above = world.y - (snow_wake_origin.z + heights.y);
 	// even up to a third of its height, thinning out to its top; none under the ground
 	float profile = (1.0 - smoothstep(0.35, 1.0, above / top)) * smoothstep(-0.8, -0.2, above);
 	return field.r * thick * profile * smoothstep(0.0, snow_wake_params.z, inside);

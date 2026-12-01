@@ -23,8 +23,10 @@ namespace gfx
 // ground around the camera, worked out on the cpu from the slices of the haze every frame there are any and given to the gpu, which
 // fog_inject.comp takes into the density of the fog (gl::weather_ubs::snow_wake_*, SNOW_WAKE_TEX). a texel holds the extinction
 // of the haze at the ground (1/m), the height of its top over its base and the height of its base (the heads of the rails) from
-// the height the map is kept at; the fourth value is left for later. the cost doesn't grow with the vehicles: a slice is a
-// few dozen texels on the cpu, and the fog reads one texel a cell whatever is in the map.
+// the height the map is kept at, and how much of the texel the haze covers, 0..1. the two heights are multiplied by the
+// coverage, and the shader divides them by it after the filtering: the texels around the haze hold nothing, and the heights
+// blended with them would sink to the height of the map at the edge of the cloud. the cost doesn't grow with the vehicles: a
+// slice is a few dozen texels on the cpu, and the fog reads one texel a cell whatever is in the map.
 //
 // the map is a plain square, not a toroidal one: all of it is worked out again when the camera gets a few texels from its
 // middle, and only the rectangle the haze was or is in is given to the gpu otherwise. the texture and the copy are the renderer's
@@ -64,9 +66,15 @@ class snow_wake_field
 		}
 		void include(rectangle const &Other);
 	};
+	// the working room of rasterize(), kept between the calls so that a map is made without allocating
+	struct work_room
+	{
+		std::vector<float> sums; // four a texel, left zero by each call
+		std::vector<int> rows; // the first texel of each row any slice reaches and one past its last, two to a row
+	};
 	// the map of the clouds of the slices of a haze, four values a texel (see above), all of Texels written. returns: the
-	// rectangle with any haze in it. Sums: the working room, kept between the calls
-	static rectangle rasterize(std::vector<snow_wake::cloud> const &Clouds, placement const &Place, std::vector<float> &Sums, std::vector<float> &Texels);
+	// rectangle with any haze in it
+	static rectangle rasterize(std::vector<snow_wake::cloud> const &Clouds, placement const &Place, work_room &Room, std::vector<float> &Texels);
 
 	// once a frame, before the fog of the main view: the map of the haze around the camera, worked out and given to the gpu.
 	// Level: of gfx.snow.wake, 0 for none
@@ -107,7 +115,7 @@ class snow_wake_field
 	std::uint64_t m_version{0}; // of the haze the map was made from
 	bool m_versioned{false};
 	std::vector<snow_wake::cloud> m_clouds;
-	std::vector<float> m_sums;
+	work_room m_room;
 	std::vector<float> m_texels;
 	std::vector<std::uint16_t> m_halves;
 	std::size_t m_drawn{0}; // slices in the map
