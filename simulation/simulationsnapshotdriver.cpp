@@ -253,6 +253,8 @@ struct TController::snapshot_members {
 		Visit("dbtmidpointacc", D.brakeTest.midPointAcc);
 		Visit("lastupdatedtime", D.LastUpdatedTime);
 		Visit("elapsedtime", D.ElapsedTime);
+		// when the power was last taken down a step for a slip while starting (#494)
+		Visit("sandedstarttime", D.sandedStart.decreaseTime);
 	}
 
 	template <typename Driver_, typename Converted_, typename Visit_> static void levels(Driver_ &D, Converted_ &, Visit_ const &Visit)
@@ -318,6 +320,8 @@ struct TController::snapshot_members {
 		Visit("consistbraked", D.IsConsistBraked);
 		Visit("nextstopannouncement", D.m_makenextstopannouncement);
 		Visit("doorneedsopening", D.DoesAnyDoorNeedOpening);
+		// a start that slipped: sanding under power until the train is under way (#494)
+		Visit("sandedstart", D.sandedStart.active);
 	}
 
 	template <typename Driver_, typename Converted_, typename Visit_> static void texts(Driver_ &D, Converted_ &, Visit_ const &Visit)
