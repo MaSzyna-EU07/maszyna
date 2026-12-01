@@ -106,6 +106,7 @@ struct global_settings {
         bool pass_on_standstill{ false }; // the standstill end passes the test instead of failing it
         bool fail_if_stop_overran{ true }; // a train passing a signal at stop ends the test as failed; with false it's only logged
         bool no_movement_before_pass{ true }; // a pass waits until the tested trains stand still; with false it ends the test at once
+        bool fail_on_derailment{ false }; // a derailment of a vehicle of the tested trains ends the test; with false it's only logged
         std::vector<std::string> vehicles; // test.vehicle: the trains under test are the consists of these; none = every vehicle
         bool timeout_from_command_line{ false }; // --test-timeout given, the scenery doesn't override it
         std::optional<double> wall_timeout; // [s] of real time since the start; none = test.timeout + time for the loading, 0 = no limit
@@ -611,6 +612,9 @@ struct global_settings {
     bool gfx_lights_headlights { true };
     bool gfx_lights_cab { true }; // the lamp of the occupied cab is a point light instead of an addition to the ambient light
     float gfx_lights_freespot_intensity { 10.f }; // brightness of a light point of a model
+    // a scenery model with light points is drawn however small it is in the view, so its lamps are seen from afar as far as the ranges
+    // of their submodels reach. no: as before, a model smaller than 0.3% of the view is left out with its lamps
+    bool gfx_lights_freespot_far { true };
     float gfx_lights_compartment_intensity { 1.f }; // brightness of the light of a lit vehicle compartment
     float gfx_lights_cab_intensity { 1.5f }; // brightness of the cab lamp
     float gfx_lights_cab_bounce { 0.3f }; // share of the former ambient light of the cab lamp kept, for the light which bounces around the cab

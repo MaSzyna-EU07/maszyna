@@ -128,6 +128,31 @@ state_manager::init_scripting_interface() {
     simulation::test().init_result_cell();
 }
 
+void
+state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) {
+
+    WriteLog( "derailment: " + derailment::describe( Notice ) );
+    auto const text { derailment::cell_text( Notice ) };
+    // the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
+    // for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
+    auto const tell { [ & ]( std::string const &Name ) {
+        if( auto *cell { Memory.find( Name ) } ) {
+            cell->UpdateValues(
+                text,
+                Notice.velocity,
+                static_cast<double>( static_cast<int>( Notice.why ) ),
+                basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+        }
+        if( auto *launched { Events.FindEvent( Name ) } ) {
+            Events.AddToQuery( launched, &Vehicle );
+        }
+    } };
+    tell( std::string( derailment_name ) );
+    tell( derailment::derailed_name( Vehicle.name() ) );
+    Blackbox.derailed( &Vehicle, Notice );
+    test().vehicle_derailed( Vehicle, Notice );
+}
+
 // legacy method, calculates changes in simulation state over specified time
 void
 state_manager::update( double const Deltatime, int Iterationcount ) {

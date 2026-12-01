@@ -31,11 +31,19 @@ http://mozilla.org/MPL/2.0/.
 #ifndef GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM
 #define GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM 0x8E8D
 #endif
+// BC6H, of the same extension: data_format of BC6H ktx2 files
+#ifndef GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT
+#define GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT 0x8E8E
+#endif
+#ifndef GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT
+#define GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT 0x8E8F
+#endif
 
 struct texture_request; // texture data read by a worker thread, with gfx.textures.streaming
 
-// a texture as its file gives it, whichever api draws it: read and decoded (dds, tga, png, bmp, jpg, ktx, tex), with the mipmaps
-// the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds file is read by worker threads. the
+// a texture as its file gives it, whichever api draws it: read and decoded (dds, ktx2, tga, png, bmp, jpg, ktx, tex), with the
+// mipmaps the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds or ktx2 file is read (and the
+// levels of a ktx2 file packed with zstd unpacked) by worker threads. the
 // data is laid out as opengl takes it (the bottom row first) and its formats are the values of opengl (GL_RGBA,
 // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ...), which the renderers take as they are. a renderer makes its own object of the texture
 // from the data (create())
@@ -120,6 +128,7 @@ public:
     void load_PNG();
     void load_DDS();
     void load_KTX();
+    void load_KTX2();
     void load_TEX();
     void load_STBI();
     void load_TGA();

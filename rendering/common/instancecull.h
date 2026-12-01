@@ -65,6 +65,7 @@ class instance_cull
 		float distancerange{0.f}; // squared range of the scaled distance before the offset
 		float drawrange{0.f}; // squared draw range
 		float zoom{1.f};
+		bool lightpoints{false}; // instances of models with light points are kept however small in the view (scene_walk::Keeps_Light_Points())
 		bool drawing{false}; // the instances are drawn from the result (Global.gfx_gpucull 1), not compared
 	};
 	// a group of instances (model and skins) of the pass, for the renderer to make the draw commands of

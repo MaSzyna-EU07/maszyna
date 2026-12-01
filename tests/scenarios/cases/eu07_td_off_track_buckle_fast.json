@@ -1,5 +1,5 @@
 {
-  "description": "physics.derailment new: an EU07 with three coaches and no driver runs at 133 km/h into the curve tdo_n222 of td.scn (R 600 m, cant 65 mm), buckled hard 600 mm over a main lobe of 8 m from the start (the buckle keyword of the track). The locomotive overturns on the buckle: it leaves the track, falls on its side within a second and slides on the ground to a stop some 170 m on, 30 m off the track; the coaches behind it go off and over as well, and the train comes to rest folded, the vehicles turned against each other by 10 to 20 degrees.",
+  "description": "physics.derailment new: an EU07 with three coaches and no driver runs at 133 km/h into the curve tdo_n222 of td.scn (R 600 m, cant 65 mm), buckled hard 600 mm over a main lobe of 8 m from the start (the buckle keyword of the track). The locomotive overturns on the buckle: it leaves the track, falls on its side within a second and slides on the ground to a stop some 140 m on, 25 m off the track; the coaches behind it go off and over as well, and the train comes to rest folded, the vehicles turned against each other by 3 to 10 degrees (with the friction of 0.7 on its side, GH#556, it stops sooner and the coaches fold less than with 0.5, which gave 170 m and 3 to 13 degrees).",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_off_track.scn",
@@ -41,7 +41,7 @@
       "type": "consist_folds",
       "vehicles": "{{vehicle}}_off,{{vehicle}}_off_w1,{{vehicle}}_off_w2,{{vehicle}}_off_w3",
       "min_bend": 8,
-      "min_folds": 2
+      "min_folds": 1
     },
     {
       "type": "no_overlap",
