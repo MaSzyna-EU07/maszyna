@@ -823,6 +823,9 @@ private:
     // the path as it lies, a buckle on it
     derail_motion::formation track_bed() const;
     glm::dvec3 track_front() const;
+    // the bogies running forked on the two ways of a switch: the axle leading by the way the vehicle goes, whose track
+    // is the line of the bed. none while the axles run on one way, the bed then between them
+    TTrackFollower const *forked_leading_axle() const;
     int outward_side() const;
     // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, the step
     // having travelled the distance

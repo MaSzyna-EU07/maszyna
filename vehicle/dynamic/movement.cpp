@@ -345,18 +345,17 @@ std::optional<int> path_ahead( TTrackFollower const &Ahead, TTrack const *Switch
     return ( Ahead.GetTrack() == Switch ? std::optional<int>{ Ahead.GetPath() } : Ahead.PathOf( Switch ) );
 }
 
-// the two axles run on one way: the same track, and on a switch the same way of it
-bool same_way( TTrackFollower const &One, TTrackFollower const &Other ) {
-
-    return One.GetTrack() == Other.GetTrack() && One.GetPath() == Other.GetPath();
-}
-
 std::string switch_name( TTrack const *Switch ) {
 
     return ( Switch != nullptr ? Switch->name() : std::string{ "(none)" } );
 }
 
 } // namespace
+
+bool vehicle_dynamic::same_way( TTrackFollower const &One, TTrackFollower const &Other ) {
+
+    return One.GetTrack() == Other.GetTrack() && One.GetPath() == Other.GetPath();
+}
 
 void TDynamicObject::watch_fork_entries( double const Distance ) {
 
@@ -409,7 +408,7 @@ void TDynamicObject::update_forks() {
         return ( glm::dot( Vector, vLeft ) >= 0.0 ? 1 : -1 ); };
     // the bogies on the two ways: the body between them turns them under it
     if( m_forkbogies.Switch != nullptr ) {
-        if( same_way( Axle0, Axle1 ) ) {
+        if( vehicle_dynamic::same_way( Axle0, Axle1 ) ) {
             m_forkbogies = {};
         }
         else if( false == m_forkbogies.told ) {
@@ -446,7 +445,7 @@ void TDynamicObject::update_forks() {
         auto const *otheraxle { coupled_axle( end ) };
         auto const &ownaxle { end == VehicleEnd::front ? Axle0 : Axle1 };
         if( otheraxle == nullptr
-         || same_way( ownaxle, *otheraxle ) ) {
+         || vehicle_dynamic::same_way( ownaxle, *otheraxle ) ) {
             watch = {};
             continue;
         }
