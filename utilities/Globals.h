@@ -455,6 +455,10 @@ struct global_settings {
     // keep them out of the instanced draws) are culled with the instances as well, each one a group of its own, in every pass
     // culled on the gpu, and with 1 drawn from the result. models with billboards stay on the cpu
     bool gfx_gpucull_models = true;
+    // the scenery models with numbered lights (Light_On## / Light_Off##, the lights event) drawn with the instanced draws: the
+    // state of the lights of each instance goes with its matrix, and the shaders hide the parts it doesn't show. no: each one
+    // drawn on its own, as before
+    bool gfx_instancedlights = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway
