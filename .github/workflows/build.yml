@@ -5,17 +5,11 @@
 
 name: Build
 
-# Only what goes into master is analysed: the Free plan of SonarQube Cloud analyses the main branch and the pull
-# requests into it, not other branches nor the pull requests into them (staging). A pull request into another branch
-# doesn't run this workflow at all, so sonar.yml isn't started for it and posts no status on its commit. A pull
-# request moved to master later is analysed from its next push.
 on:
   push:
     branches:
       - master
   pull_request:
-    branches:
-      - master
     types: [ opened, reopened, synchronize ]
 
 permissions: {}
