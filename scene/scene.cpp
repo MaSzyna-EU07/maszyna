@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #include "scene/sn_utils.h"
 #include "scene/regionfile.h"
 #include "scene/sceneterrain.h"
@@ -1302,7 +1303,8 @@ basic_region::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, doubl
 bool
 basic_region::is_scene( std::string const &Scenariofile ) const {
 
-    auto const filename { region_file_name( Scenariofile ) };
+    // the file as it's named on the disk, the names the scenery includes come in lowercase
+    auto const filename { FileOnDisk( region_file_name( Scenariofile ) ) };
 
     if( false == FileExists( filename ) ) {
         return false;
@@ -1323,7 +1325,8 @@ basic_region::is_scene( std::string const &Scenariofile ) const {
 void
 basic_region::serialize( std::string const &Scenariofile ) const {
 
-    auto const filename { region_file_name( Scenariofile ) };
+    // a file there in another case is written over, not joined by a second one next to it
+    auto const filename { FileOnDiskToWrite( region_file_name( Scenariofile ) ) };
 
     // the file is written under a temporary name and takes the final one only when complete, so a write cut short
     // (a crash, the process killed) leaves no partial file to be read on the next start
@@ -1359,7 +1362,8 @@ basic_region::serialize( std::string const &Scenariofile ) const {
 bool
 basic_region::deserialize( std::string const &Scenariofile ) {
 
-    auto const filename { region_file_name( Scenariofile ) };
+    // the file as it's named on the disk, the names the scenery includes come in lowercase
+    auto const filename { FileOnDisk( region_file_name( Scenariofile ) ) };
 
     if( false == FileExists( filename ) ) {
 		Global.file_binary_terrain_state = false;

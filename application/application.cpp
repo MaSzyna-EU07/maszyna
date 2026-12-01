@@ -923,6 +923,9 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// the files found in another case, counted over the whole run: the vehicles, sounds and textures loaded after the scenery
+	// count as well as those loaded with it
+	LogFilesInAnotherCase();
 	step("the sleepers laid in the background");
 	// the sleepers laid in the background read the scenery, which goes below
 	track_sleepers::stop_background();
@@ -992,7 +995,7 @@ void eu07_application::render_ui()
 		return;
 	}
 
-	if (m_modestack.empty())
+	if (m_modestack.empty() || Global.test.enabled)
 	{
 		return;
 	}
@@ -1003,7 +1006,9 @@ void eu07_application::render_ui()
 void eu07_application::begin_ui_frame()
 {
 
-	if (m_modestack.empty())
+	// in the test mode nobody sees the window (hidden, the null renderer): no ui frames, whose start polled the window,
+	// the mouse and the gamepads every frame through imgui's glfw backend
+	if (m_modestack.empty() || Global.test.enabled)
 	{
 		return;
 	}

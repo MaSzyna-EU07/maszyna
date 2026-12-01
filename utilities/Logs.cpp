@@ -141,7 +141,6 @@ void LogService()
 						crash_signals::set_log_path(filename);
 					}
 					output << msg << "\n";
-					output.flush();
 				}
 
 				// log to scrollback imgui
@@ -158,6 +157,11 @@ void LogService()
 						printf("\033[32m%s\033[0m\n", msg.c_str());
 				}
 			}
+
+			// the lines of the pass written out together, rather than one by one: at most the 50 ms of a pass after they're logged
+			// (and a crash report takes the last lines from crashdump_note_log() anyway)
+			if (output.is_open())
+				output.flush();
 
 			// --- Obsługa ErrorStack ---
 			while (!ErrorStack.empty())

@@ -490,13 +490,18 @@ bool driver_mode::update()
 	Timer::subsystem.switching.update();
 
 	Timer::subsystem.loop_audio.start();
-	simulation::Region->update_sounds();
+	// the test mode has no sound: the sounds of the scenery and of the vehicles aren't gone through. they draw from the local
+	// engine of Random() only (LocalRandom()), and clear the sound flags of the vehicles, which nothing else reads
+	if (false == Global.test.enabled)
+		simulation::Region->update_sounds();
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
 	Timer::subsystem.loop_audio.stop();
 
 	// NOTE: particle system runs on simulation time, but needs actual camera position to determine how to update each particle source
+	// nor smoke in the test mode, which draws nothing: the particles draw from the local engine of Random() only
 	Timer::subsystem.loop_particles.start();
-	simulation::Particles.update();
+	if (false == Global.test.enabled)
+		simulation::Particles.update();
 	Timer::subsystem.loop_particles.stop();
 
 	Timer::subsystem.loop_renderer_update.start();

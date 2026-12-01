@@ -180,6 +180,11 @@ bool physics::Vehicle::CabDeactivisationAuto(bool const Enforce)
 	return OK;
 }
 
+bool physics::Vehicle::MirrorsFold() const
+{
+	return (Vel > MirrorVelClose) || (CabActive == 0 && (InactiveCabFlag & activation::mirrors) != 0) || mirrorForbidden;
+}
+
 // *************************************************************************************************
 // pullee mode ("jazda ciągniona", MaSzyna-EU07/maszyna#64): prepares the vehicle for being hauled dead in a
 // train, or puts it back in service. while in the mode the vehicle:

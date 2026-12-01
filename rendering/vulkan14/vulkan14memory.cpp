@@ -13,8 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdio>
+#include <functional>
 
 namespace vk14
 {
@@ -287,6 +289,29 @@ VkDeviceAddress image_address(VmaAllocator const Allocator, VkDevice const Devic
 
 } // namespace address_registry
 
+// the uses of the memory
+
+std::string_view MemoryUseOf(std::string_view const Name, std::string_view const Group)
+{
+	if (false == Group.empty())
+	{
+		return Group;
+	}
+	auto const end{Name.find_last_not_of("0123456789 ")};
+	return (end == std::string_view::npos ? std::string_view{"unnamed"} : Name.substr(0, end + 1));
+}
+
+void MemoryCount::Release() noexcept
+{
+	if (tally != nullptr)
+	{
+		tally->bytes -= bytes;
+		--tally->count;
+	}
+	tally = nullptr;
+	bytes = 0;
+}
+
 // allocator
 
 allocator::~allocator()
@@ -337,6 +362,11 @@ bool allocator::create(instance const &Instance, device const &Device, std::stri
 	{
 		m_deviceheaps[i] = ((memory.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0);
 	}
+	deviceTypes.assign(memory.memoryTypeCount, false);
+	for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i)
+	{
+		deviceTypes[i] = ((memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0);
+	}
 	return true;
 }
 
@@ -370,22 +400,70 @@ VkSharingMode allocator::sharing(bool const Shared, std::uint32_t &Count, std::u
 
 void allocator::budget(VkDeviceSize &Usage, VkDeviceSize &Budget) const
 {
-	Usage = 0;
-	Budget = 0;
+	auto const summed{Heaps()};
+	Usage = summed.usage;
+	Budget = summed.budget;
+}
+
+MemoryHeaps allocator::Heaps() const
+{
+	MemoryHeaps result;
 	if (m_allocator == VK_NULL_HANDLE)
 	{
-		return;
+		return result;
 	}
 	std::vector<VmaBudget> budgets(m_heapcount);
 	vmaGetHeapBudgets(m_allocator, budgets.data());
 	for (std::uint32_t i = 0; i < m_heapcount; ++i)
 	{
-		if (m_deviceheaps[i])
+		if (false == m_deviceheaps[i])
 		{
-			Usage += budgets[i].usage;
-			Budget += budgets[i].budget;
+			continue;
+		}
+		result.usage += budgets[i].usage;
+		result.budget += budgets[i].budget;
+		result.blocks += budgets[i].statistics.blockBytes;
+		result.allocations += budgets[i].statistics.allocationBytes;
+	}
+	return result;
+}
+
+std::vector<MemoryUse> allocator::Uses() const
+{
+	std::vector<MemoryUse> result;
+	{
+		std::scoped_lock lock(tallyMutex);
+		result.reserve(tallies.size());
+		for (auto const &tally : tallies)
+		{
+			if (auto const count{tally.count.load()}; count > 0)
+			{
+				result.emplace_back(tally.group, tally.bytes.load(), count);
+			}
 		}
 	}
+	std::ranges::sort(result, std::ranges::greater{}, &MemoryUse::bytes);
+	return result;
+}
+
+MemoryCount allocator::Count(std::string_view const Group, std::uint32_t const Memorytype, VkDeviceSize const Bytes) const
+{
+	if ((Memorytype >= deviceTypes.size()) || (false == deviceTypes[Memorytype]))
+	{
+		return {};
+	}
+	std::string group{Group};
+	std::scoped_lock lock(tallyMutex);
+	auto lookup{tallyGroups.find(group)};
+	if (lookup == tallyGroups.end())
+	{
+		auto &made{tallies.emplace_back(group)};
+		lookup = tallyGroups.emplace(std::move(group), &made).first;
+	}
+	auto *tally{lookup->second};
+	tally->bytes += Bytes;
+	++tally->count;
+	return {tally, Bytes};
 }
 
 // buffer
@@ -406,6 +484,7 @@ buffer &buffer::operator=(buffer &&Other) noexcept
 		std::swap(m_size, Other.m_size);
 		std::swap(m_mapped, Other.m_mapped);
 		std::swap(m_address, Other.m_address);
+		std::swap(counted, Other.counted);
 	}
 	return *this;
 }
@@ -464,6 +543,7 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 	m_allocator = Allocator.handle();
 	m_size = Size;
 	m_mapped = static_cast<std::uint8_t *>(allocated.pMappedData);
+	counted = Allocator.Count(MemoryUseOf(Name, {}), allocated.memoryType, allocated.size);
 	name_object(Allocator.device_handle(), VK_OBJECT_TYPE_BUFFER, handle_value(m_buffer), Name);
 	return true;
 }
@@ -478,6 +558,7 @@ void buffer::destroy()
 		}
 		vmaDestroyBuffer(m_allocator, m_buffer, m_allocation);
 	}
+	counted.Release();
 	m_buffer = VK_NULL_HANDLE;
 	m_allocation = VK_NULL_HANDLE;
 	m_size = 0;
@@ -542,7 +623,7 @@ VkImageAspectFlags image::aspect() const
 	return VK_IMAGE_ASPECT_COLOR_BIT;
 }
 
-bool image::create(allocator const &Allocator, image_desc const &Desc, std::string const &Name)
+bool image::create(allocator const &Allocator, image_desc const &Desc, std::string const &Name, std::string_view const Group)
 {
 	destroy();
 	m_desc = Desc;
@@ -573,6 +654,7 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 	m_allocator = Allocator.handle();
 	m_device = Allocator.device_handle();
 	m_bytes = allocated.size;
+	counted = Allocator.Count(MemoryUseOf(Name, Group), allocated.memoryType, allocated.size);
 	if (address_registry::enabled())
 	{
 		// an image in a block of the allocator (the memory has device addresses there) is placed exactly; one in memory of its own isn't
@@ -616,6 +698,7 @@ void image::destroy()
 		}
 		vmaDestroyImage(m_allocator, m_image, m_allocation);
 	}
+	counted.Release();
 	m_view = VK_NULL_HANDLE;
 	m_image = VK_NULL_HANDLE;
 	m_allocation = VK_NULL_HANDLE;

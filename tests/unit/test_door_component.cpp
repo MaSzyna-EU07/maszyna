@@ -19,8 +19,12 @@ physics::door_data cab_controlled_doors() {
 }
 
 void run(physics::door_data &Doors, physics::door_data::StepInputs const &Inputs, double Seconds) {
-	for (auto time{0.0}; time < Seconds; time += 0.05) {
+	// steps of 0.05 s while the time summed so far is short of Seconds (as the cases were written: the sum rounds below a whole
+	// number of steps, so it takes one more); the time isn't a loop counter (S2193)
+	auto time{0.0};
+	while (time < Seconds) {
 		Doors.Update(Inputs, 0.05);
+		time += 0.05;
 	}
 }
 

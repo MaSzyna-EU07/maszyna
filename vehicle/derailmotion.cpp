@@ -149,7 +149,12 @@ meeting meet(end_point const &First, end_point const &Second) {
 	auto const along{glm::dot(apart, result.push)};
 	auto const across{glm::dot(apart, left_of(result.push))};
 	auto const distance{glm::length(apart)};
-	result.pull = distance > 0.05 ? apart / distance : result.push;
+	// the coupling draws hook to hook, between the headstocks behind the buffers: along the bisector of the bend by the
+	// depth of both, across as far as the ends are apart across. so ends side by side with their buffers almost touching
+	// pull each other at a modest angle, not straight across (GH#579)
+	auto const hooks{apart + (outward - otherward) * hook_depth};
+	auto const hooksalong{glm::dot(hooks, result.push)};
+	result.pull = hooksalong > 0.05 ? hooks / glm::length(hooks) : result.push;
 	// the ends face each other (bent by less than a right angle) and meet within the depth of the buffers and the ends
 	// crushed behind them
 	auto const facing{glm::dot(outward, otherward) < 0.0};
@@ -158,8 +163,11 @@ meeting meet(end_point const &First, end_point const &Second) {
 		result.gap = along;
 	}
 	else if (along <= 0.0) {
-		// the ends went past each other, or one body turned about: only the coupling holds them, stretched
+		// the ends went past each other, or one body turned about: only the coupling holds them, stretched as far as the
+		// beams are apart, and it draws them back the way that closes it: between the beams, not hook to hook, whose line
+		// turns about over the hooks gone past each other
 		result.gap = distance;
+		result.pull = distance > 0.05 ? apart / distance : result.push;
 	}
 	else {
 		// apart, the coupling between the middles of the beams; as they come together, the buffers in line

@@ -108,8 +108,8 @@ std::optional<std::string> read_regular_file(std::string const &Path)
 {
 	// a folder or a device (CON, NUL, COM1...) isn't a regular file
 	std::error_code error;
-	// in the code page of the system, as the game opens its files
-	std::filesystem::path const path{Path};
+	// in the code page of the system, as the game opens its files; named in another case on the disk on Linux
+	std::filesystem::path const path{FileOnDisk(Path)};
 	if (false == std::filesystem::is_regular_file(path, error))
 	{
 		return std::nullopt;

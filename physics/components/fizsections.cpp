@@ -193,6 +193,7 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 
 	extract_value(aDist, "Ad", line, "");
 	extract_value(bDist, "Bd", line, "");
+	extract_value(rMin, "Rmin", line, "");
 
 	if (AxleInertialMoment <= 0.0)
 	{

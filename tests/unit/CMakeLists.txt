@@ -27,6 +27,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the heights of the tracks laid
 	"${CMAKE_SOURCE_DIR}/editor/editorGroundFollow.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorProfile.cpp"
+	# and the places the brush of the editor puts its models at
+	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# and the fouling points of the switches, widened in the curves as the gauge is
@@ -52,6 +54,11 @@ add_executable(${UNIT_TESTS_NAME}
 
 # the core library brings the game's build settings along
 target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_core)
+# eu07_core is compiled for link-time optimization with USE_LTO (CMakeLists.txt): without it here MSVC meets those objects in
+# a link without /LTCG and restarts the link with it, after a warning
+if(USE_LTO)
+	set_property(TARGET ${UNIT_TESTS_NAME} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
 
 # a precompiled header, as the game has: the system and library headers of stdafx.h and doctest are parsed once, not
 # again in each of the files. the vehicle physics stays out of it, its unscoped enums (end::front...) would clash with
