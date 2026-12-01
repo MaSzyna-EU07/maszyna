@@ -575,9 +575,7 @@ vehicle_table::update_brake_pipes( double const Deltatime ) {
             m_brakepipes.push_back( vehicle->physics );
         }
     }
-    // the trains of the hoses of all the vehicles change seldom, they're kept from one step to the next while they stay
-    static physics::hose_trains_cache hosetrains;
-    physics::UpdatePipeCouplers( m_brakepipes, Deltatime, hosetrains );
+    physics::UpdatePipeCouplers( m_brakepipes, Deltatime, m_hosetrains );
 }
 
 // records the odometer states of the vehicles and saves them for the next sessions (eu07/maszyna#72)

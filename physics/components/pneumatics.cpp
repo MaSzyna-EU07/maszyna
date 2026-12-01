@@ -1493,12 +1493,11 @@ void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, tra
 	auto *layout{&fresh};
 	if (Cache != nullptr)
 	{
-		std::vector<physics::hose_trains_cache::input> inputs;
-		hose_inputs(inputs, Vehicles, trainPipe);
-		if (false == Cache->valid || inputs != Cache->inputs)
+		hose_inputs(Cache->scratch, Vehicles, trainPipe);
+		if (false == Cache->valid || Cache->scratch != Cache->inputs)
 		{
 			lay_out_trains(*Cache, hose_trains(Vehicles, trainPipe));
-			Cache->inputs = std::move(inputs);
+			std::swap(Cache->inputs, Cache->scratch);
 			Cache->valid = true;
 		}
 		layout = Cache;

@@ -39,6 +39,7 @@ class hose_trains_cache
 	struct pipe
 	{
 		std::vector<input> inputs;
+		std::vector<input> scratch; // the inputs of the step, read in to be compared with those, kept for the memory
 		std::vector<std::size_t> trains; // the train of each vehicle of the list, none for one which didn't step the pipe
 		std::vector<std::size_t> firsts; // train t is members[firsts[t]] up to members[firsts[t + 1]], not included
 		std::vector<std::size_t> members; // the indices in the list of the vehicles of each train, in the order of the list
