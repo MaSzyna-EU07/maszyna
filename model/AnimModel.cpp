@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 
 #include <algorithm>
+#include <cctype>
 
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
@@ -819,7 +820,11 @@ bool TAnimModel::play_clip( std::string_view const Name, float const Speed ) {
 
     if( pModel == nullptr ) { return false; }
     auto const &clips { pModel->clips() };
-    auto const found { std::ranges::find( clips, Name, &animation::clip::name ) };
+    // the name regardless of case, as the submodels are found by theirs
+    auto const same { [ Name ]( animation::clip const &Clip ) {
+        return std::ranges::equal( Clip.name, Name, []( char const Left, char const Right ) {
+            return std::tolower( static_cast<unsigned char>( Left ) ) == std::tolower( static_cast<unsigned char>( Right ) ); } ); } };
+    auto const found { std::ranges::find_if( clips, same ) };
     if( found == clips.end() ) { return false; }
     auto const index { static_cast<std::size_t>( std::distance( clips.begin(), found ) ) };
     std::erase_if( m_clips, [ index ]( clip_playing const &Playing ) { return Playing.clip == index; } );

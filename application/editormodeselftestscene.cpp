@@ -574,6 +574,19 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST event " + name + (event != nullptr ? " queued" : ": no such event"));
 		return selftest_result::handled;
 	}
+	if (command == "eventrun")
+	{
+		std::string name;
+		words >> name;
+		auto *event{simulation::Events.FindEvent(name)};
+		if (event != nullptr)
+		{
+			event->init();
+			event->run();
+		}
+		WriteLog("SELFTEST eventrun " + name + (event != nullptr ? " run" : ": no such event"));
+		return selftest_result::handled;
+	}
 	if (command == "clip")
 	{
 		std::string node;
