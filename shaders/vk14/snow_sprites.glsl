@@ -184,19 +184,39 @@ struct lump_grid
     float share;     // the share of its cells having a lump at all (1: all of them)
 };
 
-// the tiles of the lumps, as the grids take them: the fleece (2-5, and the clumps made of it, 8, 9) and the packed snow (10-15)
-const int sn_lump_tiles[12] = int[12](2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15);
+// the tables of the snow below are worked out by branches and sums, not read from constant arrays indexed by a number known only
+// while running, and the lists of the layer are written whole words at a time (snRefPut()): the compiler of the NVIDIA driver
+// 610.88 crashed on water_snowlayer.comp made the other way (a read of address 8 in nvgpucomp64.dll), which took the whole
+// simulator down as the cab loaded
+
+// the tiles of the lumps, as the grids take them: the fleece (2-5, and the clumps made of it, 8, 9) and the packed snow (10-15).
+// Index 0 .. 11: the tiles 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15
+int snLumpTile(int index)
+{
+    return index + ((index < 4) ? 2 : 4);
+}
 
 // the grids of the lumps, coming one after the other as the snow piles up, each on the ones before, in the order they are laid
 // (front to back, the top one first): all of them icy fleece (the dense puffs and clumps, tiles 2-5, 8, 9), more and bigger, closing
 // the glass by 2-3 mm; now and then a single lump of packed snow on top (tiles 10-15)
 const int SN_GRIDS = 5;
-const lump_grid sn_grids[SN_GRIDS] = lump_grid[SN_GRIDS](
-    lump_grid(vec2(0.4, 0.6), 271u, vec2(0.6, 2.0), vec2(1.2, 1.6), 6, 6, 0.03),
-    lump_grid(vec2(0.75), 251u, vec2(1.0, 2.6), vec2(2.0, 3.0), 2, 4, 1.0),
-    lump_grid(vec2(0.0, 0.5), 233u, vec2(0.6, 1.8), vec2(2.0, 3.0), 0, 6, 1.0),
-    lump_grid(vec2(0.75, 0.25), 151u, vec2(0.2, 1.0), vec2(1.8, 2.8), 2, 4, 1.0),
-    lump_grid(vec2(0.0), 31u, vec2(0.02, 0.5), vec2(1.4, 2.4), 2, 4, 1.0));
+// Grid 0 .. SN_GRIDS - 1
+lump_grid snGrid(int grid)
+{
+    switch (grid)
+    {
+    case 0:
+        return lump_grid(vec2(0.4, 0.6), 271u, vec2(0.6, 2.0), vec2(1.2, 1.6), 6, 6, 0.03);
+    case 1:
+        return lump_grid(vec2(0.75), 251u, vec2(1.0, 2.6), vec2(2.0, 3.0), 2, 4, 1.0);
+    case 2:
+        return lump_grid(vec2(0.0, 0.5), 233u, vec2(0.6, 1.8), vec2(2.0, 3.0), 0, 6, 1.0);
+    case 3:
+        return lump_grid(vec2(0.75, 0.25), 151u, vec2(0.2, 1.0), vec2(1.8, 2.8), 2, 4, 1.0);
+    default:
+        return lump_grid(vec2(0.0), 31u, vec2(0.02, 0.5), vec2(1.4, 2.4), 2, 4, 1.0);
+    }
+}
 // (nine grids before: each grid alone covers the glass a few times over, so five close it as well, with fewer sprites one on
 // another at a pixel)
 
@@ -258,7 +278,7 @@ bool snLumpCell(vec2 p, ivec2 cell, vec2 perUV, lump_grid grid, float pixelUV, f
     float ang = RandF(seed) * 6.2831853;
     vec2 rot = vec2(cos(ang), sin(ang));
     float flip = (RandF(seed) < 0.5) ? -1.0 : 1.0;
-    int tile = sn_lump_tiles[grid.tiles + min(int(RandF(seed) * float(grid.count)), grid.count - 1)];
+    int tile = snLumpTile(grid.tiles + min(int(RandF(seed) * float(grid.count)), grid.count - 1));
     float random = RandF(seed);
     float aniso = mix(0.8, 1.0, RandF(seed));
     float sizeDraw = mix(grid.size.x, grid.size.y, RandF(seed));
@@ -332,13 +352,14 @@ snow_layer_s snCompose(vec2 uv, vec2 span, float pixelUV)
     vec2 perL = span / snow_lump_cell;
     for (int g = 0; g < SN_GRIDS; ++g)
     {
-        vec2 pL = uv * perL + sn_grids[g].shift;
+        lump_grid grid = snGrid(g);
+        vec2 pL = uv * perL + grid.shift;
         ivec2 hereL = ivec2(floor(pL));
         for (int k = 0; k < 9; ++k)
         {
             if (layer.a >= SN_COVERED)
                 return snFinish(flakes, layer);   // the grids over this one cover the pixel
-            snLumpCell(pL, hereL + ivec2(1 - k % 3, 1 - k / 3), perL, sn_grids[g], pixelUV, 0.0, layer);
+            snLumpCell(pL, hereL + ivec2(1 - k % 3, 1 - k / 3), perL, grid, pixelUV, 0.0, layer);
         }
     }
     return snFinish(flakes, layer);
@@ -353,13 +374,35 @@ const int SN_REFS = 6;    // the top ones, the listing stops when full (sixteen 
 // the sprites over a texel covering it on the whole (the level of the atlas the size of the texel): those under it are left out
 const float SN_LIST_COVERED = 0.97;
 
-void snRef(uint ref, inout uvec4 refs, inout int count)
+// the list Refs with the sprite Ref put at its place Count (0 .. 15)
+uvec4 snRefPut(uvec4 refs, int count, uint ref)
 {
-    if (count >= SN_REFS)
-        return;
     uint shift = 8u * uint(count & 3);
-    refs[count >> 2] = (refs[count >> 2] & ~(255u << shift)) | ((ref + 1u) << shift);
-    ++count;
+    uint keep = ~(255u << shift);
+    uint bits = (ref + 1u) << shift;
+    int word = count >> 2;
+    if (word == 0)
+        refs.x = (refs.x & keep) | bits;
+    else if (word == 1)
+        refs.y = (refs.y & keep) | bits;
+    else if (word == 2)
+        refs.z = (refs.z & keep) | bits;
+    else
+        refs.w = (refs.w & keep) | bits;
+    return refs;
+}
+
+// the word of the list Refs holding its place Count (0 .. 15)
+uint snRefWord(uvec4 refs, int count)
+{
+    int word = count >> 2;
+    if (word == 0)
+        return refs.x;
+    if (word == 1)
+        return refs.y;
+    if (word == 2)
+        return refs.z;
+    return refs.w;
 }
 
 // the sprites of the texel of the layer centred at UV (PixelUV its size in the uv), as the layer holds them
@@ -383,7 +426,10 @@ uvec4 snList(vec2 uv, vec2 span, float pixelUV)
         if (count >= 2)
             break;   // two flakes at most, the rest of the list for the lumps
         if (snFlakeCell(pF, hereF + ivec2(1 - k % 3, 1 - k / 3), perF, pixelUV, reachF, flakes))
-            snRef(uint(k), refs, count);
+        {
+            refs = snRefPut(refs, count, uint(k));
+            ++count;
+        }
     }
     vec2 perL = span / snow_lump_cell;
     float reachL = half_diagonal * max(perL.x, perL.y) * 1.25 + 0.05;
@@ -391,14 +437,18 @@ uvec4 snList(vec2 uv, vec2 span, float pixelUV)
     {
         if ((layer.a >= SN_LIST_COVERED) || (count >= SN_REFS))
             break;   // the grids over this one cover the texel, or the list is full
-        vec2 pL = uv * perL + sn_grids[g].shift;
+        lump_grid grid = snGrid(g);
+        vec2 pL = uv * perL + grid.shift;
         ivec2 hereL = ivec2(floor(pL));
         for (int k = 0; k < 9; ++k)
         {
             if (count >= SN_REFS)
                 break;   // the list is full: nothing more worked out, and the cover counts only the sprites the glass lays
-            if (snLumpCell(pL, hereL + ivec2(1 - k % 3, 1 - k / 3), perL, sn_grids[g], pixelUV, reachL, layer))
-                snRef(uint(16 * (g + 1) + k), refs, count);
+            if (snLumpCell(pL, hereL + ivec2(1 - k % 3, 1 - k / 3), perL, grid, pixelUV, reachL, layer))
+            {
+                refs = snRefPut(refs, count, uint(16 * (g + 1) + k));
+                ++count;
+            }
         }
     }
     return refs;
@@ -417,7 +467,7 @@ snow_layer_s snComposeRefs(vec2 uv, vec2 centreUV, vec2 span, float pixelUV, uve
     vec2 perL = span / snow_lump_cell;
     for (int r = 0; r < SN_REFS; ++r)
     {
-        uint ref = (refs[r >> 2] >> (8u * uint(r & 3))) & 255u;
+        uint ref = (snRefWord(refs, r) >> (8u * uint(r & 3))) & 255u;
         if (ref == 0u)
             break;
         --ref;
@@ -431,11 +481,25 @@ snow_layer_s snComposeRefs(vec2 uv, vec2 centreUV, vec2 span, float pixelUV, uve
         }
         if ((list > SN_GRIDS) || (k >= 9) || (layer.a >= SN_COVERED))
             continue;   // nothing laid, or the grids over this one cover the pixel
-        lump_grid grid = sn_grids[list - 1];
+        lump_grid grid = snGrid(list - 1);
         ivec2 here = ivec2(floor(centreUV * perL + grid.shift));
         snLumpCell(uv * perL + grid.shift, here + offset, perL, grid, pixelUV, 0.0, layer);
     }
     return snFinish(flakes, layer);
+}
+
+// the K-th (0 .. 8) of the texel itself, the ones beside it and the corners: (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1),
+// (-1, 1), (1, -1), (-1, -1)
+ivec2 snNear(int k)
+{
+    if (k == 0)
+        return ivec2(0);
+    if (k <= 4)
+    {
+        int side = ((k & 1) == 1) ? 1 : -1;
+        return (k <= 2) ? ivec2(side, 0) : ivec2(0, side);
+    }
+    return ivec2(((k & 1) == 1) ? 1 : -1, (k <= 6) ? 1 : -1);
 }
 
 // the metres of the glass in a unit of its uv at UV, from the texel of its map there or, at the edge of the glass, the nearest
@@ -445,10 +509,9 @@ bool snSpan(uint slot, vec2 uv, out vec2 span)
     span = vec2(0.05);
     ivec2 at = clamp(ivec2(floor(uv * float(WATER_MAP))), ivec2(0), ivec2(WATER_MAP - 1));
     // the texel itself first, then the ones beside it, then the corners
-    const ivec2 near[9] = ivec2[9](ivec2(0), ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1), ivec2(1), ivec2(-1, 1), ivec2(1, -1), ivec2(-1));
     for (int k = 0; k < 9; ++k)
     {
-        ivec2 t = clamp(at + near[k], ivec2(0), ivec2(WATER_MAP - 1));
+        ivec2 t = clamp(at + snNear(k), ivec2(0), ivec2(WATER_MAP - 1));
         uint axis = (slot * uint(WATER_MAP * WATER_MAP) + uint(t.y * WATER_MAP + t.x)) * 2u;
         if (water_axes[axis].w > 0.0)
         {

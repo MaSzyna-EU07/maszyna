@@ -55,6 +55,7 @@ std::string_view to_string(test_result const Result)
 	case timeout: return "timeout";
 	case standstill: return "standstill";
 	case error: return "error";
+	case derailment: return "derailment";
 	}
 	return "unknown";
 }
@@ -155,6 +156,25 @@ std::optional<test_verdict> evaluate_frame(test_progress &Progress, test_frame c
 	if (Limits.timeout > 0.0 && Progress.time >= Limits.timeout)
 		return test_verdict{timeout, std::format("no result after {:.0f} s", Limits.timeout)};
 	return std::nullopt;
+}
+
+std::optional<test_verdict> evaluate_derailment(test_progress &Progress, bool const Tested, std::string_view const Description, test_limits const &Limits)
+{
+	if (false == Tested)
+		return std::nullopt;
+	if (Limits.fail_on_derailment)
+		return test_verdict{test_result::derailment, std::string(Description)};
+	if (Progress.derailments++ == 0)
+		Progress.firstderailment = Description;
+	return std::nullopt;
+}
+
+std::string verdict_reason(test_verdict const &Verdict, test_progress const &Progress)
+{
+	if (Verdict.result == test_result::derailment || Progress.derailments <= 0)
+		return Verdict.reason;
+	return std::format("{} [derailed: {}{}]", Verdict.reason, Progress.firstderailment,
+	                   Progress.derailments > 1 ? std::format(", and {} more", Progress.derailments - 1) : std::string());
 }
 
 } // namespace simulation

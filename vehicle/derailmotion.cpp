@@ -452,6 +452,11 @@ double formation::height(double const X, double const Z) const {
 	return top - (across - half_width) / std::max(slope, 0.1);
 }
 
+bool formation::reaches(double const X, double const Z) const {
+	auto const across{std::abs(glm::dot(glm::dvec3{X, 0.0, Z} - glm::dvec3{point.x, 0.0, point.z}, left_of(level(direction))))};
+	return across <= half_width + std::max(toe, 0.0) * std::max(slope, 0.1);
+}
+
 std::optional<double> site::height(double const X, double const Z, double const Ceiling) const {
 	auto const bed{m_bed.height(X, Z)};
 	std::optional<double> result;
@@ -461,6 +466,11 @@ std::optional<double> site::height(double const X, double const Z, double const 
 	}
 	else {
 		result = m_terrain->height(X, Z, Ceiling);
+		if (false == result.has_value() && false == m_bed.reaches(X, Z)) {
+			// terrain, but none here, and past the toe of the bed: nothing says where the ground is. (where the terrain
+			// has ground, the slope goes on under it, so a field deeper than the toe is found, not a floor at the toe)
+			return std::nullopt;
+		}
 	}
 	if (bed <= Ceiling && (false == result.has_value() || bed > *result)) {
 		result = bed;

@@ -210,7 +210,8 @@ std::vector<VkDescriptorSetLayoutBinding> reflect_bindings(std::vector<std::uint
 	return bindings;
 }
 
-bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::shared_ptr<shader_code const> const &Shader, VkDescriptorSetLayout Passlayout, std::vector<std::uint32_t> const &Specialization, std::string const &Name)
+bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::shared_ptr<shader_code const> const &Shader, VkDescriptorSetLayout Passlayout, std::vector<std::uint32_t> const &Specialization, std::string const &Name,
+                            PipelineGuard const Guard)
 {
 	m_name = Name;
 	auto const bindings{reflect_bindings(Shader->spirv, COMPUTE_PUSH_SET, VK_SHADER_STAGE_COMPUTE_BIT)};
@@ -243,7 +244,7 @@ bool compute_kernel::create(VkDevice Device, pipeline_library &Pipelines, std::s
 	{
 		return false;
 	}
-	m_pipeline = Pipelines.compute(Shader, m_layout, Specialization, Name);
+	m_pipeline = Pipelines.compute(Shader, m_layout, Specialization, Name, Guard);
 	return m_pipeline != VK_NULL_HANDLE;
 }
 

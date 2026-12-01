@@ -42,6 +42,13 @@ existing data.
 - **Test mode** (#266, `--test`; see `tests/scenarios/README.md`): takes no input from outside, does not read the
   player's own eu07.ini, writes only its verdict to the standard output, and has exit codes of its own (kept clear of 1
   and 3).
+- **A derailment is logged in one line of its own** (derailment event PR): `derailment: <vehicle> derailed (<cause>) on
+  track <track> at <speed> km/h`, once each time a vehicle leaves the rails, with any `physics.derailment`, next to the
+  `Bad driving` lines that were there before. The black box writes it too, as a derailment record (0x38) with phase 2,
+  and every derailment record gets the finer cause and the track name at its end (see `blackbox_doc.md`). Notices: log
+  checks that count lines with "derailed"; readers of the black box that took every 0x38 record for one off the track.
+  The settings dump at the start of log.txt has `test.fail_on_derailment` (default `no`); with `yes` a derailment of
+  a tested train ends a test run with the new exit code 15. Needs: nothing.
 
 ## AI
 
@@ -105,6 +112,12 @@ existing data.
   `couplerphysics` (slack, hysteresis and breaking of the coupler; commits c85aab4f to 226155d4, no PR number) are
   off by default.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
+- **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
+  (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
+  EU07 overturning at 130 km/h stops some 140 m on instead of 170 m. Where the terrain of the scenery has no ground
+  under it (a hole, past what was gathered around it), the slope of the track bed ends 3 m under the ballast and the
+  vehicle keeps its height beyond it, rather than sinking under the terrain. Needs: nothing; `old` and `monitor` are
+  not affected.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).
@@ -114,6 +127,10 @@ existing data.
 - **New putvalues commands** for sceneries: `Crew:<vehicle> <cab> <flags>` puts an AI driver in a vehicle or takes
   it off (#422); `SignalAreaEnd` (#305, above); the parameter `H` after the coupling of a vehicle prepares it for
   hauling dead in a train, the "pullee mode" (#419).
+- **A scenery can react to a derailment** (derailment event PR, optional): when it declares the memory cell
+  `__simulation.derailment`, the simulator writes the vehicle, the cause, the track, the speed and the code of the
+  cause into it on each derailment, then runs the event `__simulation.derailment` and the event `<vehicle>:derailed`
+  when the scenery has them. Nothing is made or run for a scenery without them. See `tests/scenarios/README.md`.
 
 ## Data keys that need new data
 
