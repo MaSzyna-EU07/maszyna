@@ -369,6 +369,102 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST mapstate tiles on the ground %zu, at guessed heights %zu", grounded, guessed));
 		return selftest_result::handled;
 	}
+	if (command == "modelmode")
+	{
+		// the field of work of the models
+		choose_work_area(work_area::models);
+		WriteLog("SELFTEST modelmode");
+		return selftest_result::handled;
+	}
+	if (command == "modeltool")
+	{
+		// lights, parts, elements or animations
+		std::string name;
+		words >> name;
+		using model_tool = eu07m_model_panel::tool;
+		auto tool{model_tool::lights};
+		if (name == "parts")
+			tool = model_tool::parts;
+		else if (name == "elements")
+			tool = model_tool::elements;
+		else if (name == "animations")
+			tool = model_tool::animations;
+		ui()->model_panel().choose_tool(tool);
+		WriteLog("SELFTEST modeltool " + name);
+		return selftest_result::handled;
+	}
+	if (command == "modelplace")
+	{
+		// a model of the folder of the models put in front of the camera, with the parameters of the node after its skin
+		std::string file;
+		words >> file;
+		std::string parameters;
+		std::getline(words >> std::ws, parameters);
+		place_model_file(file, parameters);
+		WriteLog("SELFTEST modelplace " + file + (m_node != nullptr ? "" : ": not placed"));
+		return selftest_result::handled;
+	}
+	if (command == "modelvehicle")
+	{
+		// a vehicle of the name, its body or its cab ("cab")
+		std::string name;
+		std::string part;
+		words >> name >> part;
+		auto const picked{ui()->model_panel().pick_vehicle(name, part == "cab" ? 1 : 0)};
+		WriteLog("SELFTEST modelvehicle " + name + " " + part + (picked ? "" : ": no such vehicle"));
+		return selftest_result::handled;
+	}
+	if (command == "modelsave")
+	{
+		auto const saved{ui()->model_panel().save_model()};
+		WriteLog(std::string{"SELFTEST modelsave"} + (saved ? "" : ": not saved"));
+		return selftest_result::handled;
+	}
+	if (command == "modelbrightness")
+	{
+		float brightness{1.f};
+		words >> brightness;
+		auto const set{ui()->model_panel().set_brightness(brightness)};
+		WriteLog("SELFTEST modelbrightness " + std::to_string(brightness) + (set ? "" : ": no light picked"));
+		return selftest_result::handled;
+	}
+	if (command == "modelimport")
+	{
+		auto const imported{ui()->model_panel().import_model()};
+		WriteLog(std::string{"SELFTEST modelimport"} + (imported ? "" : ": not imported"));
+		return selftest_result::handled;
+	}
+	if (command == "modeladdlight")
+	{
+		// a light added in the middle of the part picked: spot or point
+		std::string kind;
+		words >> kind;
+		auto const added{ui()->model_panel().add_test_light(kind == "spot")};
+		WriteLog("SELFTEST modeladdlight " + kind + (added ? "" : ": not added"));
+		return selftest_result::handled;
+	}
+	if (command == "modelundo" || command == "modelredo" || command == "modelremove")
+	{
+		auto &panel{ui()->model_panel()};
+		auto done{false};
+		if (command == "modelundo")
+			done = panel.undo();
+		else if (command == "modelredo")
+			done = panel.redo();
+		else
+			done = panel.remove_selected();
+		WriteLog("SELFTEST " + command + (done ? "" : ": nothing done"));
+		return selftest_result::handled;
+	}
+	if (command == "modelnode")
+	{
+		// a node picked in the window of the EU07M model shown
+		std::string name;
+		words >> name;
+		auto const found{ui()->select_model_node(name)};
+		WriteLog("SELFTEST modelnode " + name + (found ? "" : ": no such node"));
+		return selftest_result::handled;
+	}
 	if (command == "selectmodel")
 	{
 		glm::dvec3 point{0.0};

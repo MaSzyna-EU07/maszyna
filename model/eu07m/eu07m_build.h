@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
+#include <span>
+
 namespace eu07m {
 
 struct tangent_frame {
@@ -50,5 +52,23 @@ std::vector<std::uint32_t> find_nodes(model const &Model, std::string_view Name)
 
 // the bounds of every node (its own geometry, in its space) and of the whole model, and the spheres of the primitives
 void compute_bounds(model &Model);
+
+// puts Node in as the last child of Parent (-1: as the last root) and moves each reference to the nodes after it: the parents and
+// the subtrees, the transforms, the primitives, the skins, the tracks of the clips, the targets of the components and the nodes
+// in their data. the index of the names and the bounds, where the model has them, are built again. returns the index of the node
+std::uint32_t insert_node(model &Model, std::int32_t Parent, node_record Node);
+// the node can be taken out: a leaf which nothing points at but what goes with it (its components, its transform, its own mesh), whose
+// mesh no other node draws, has no vertex groups and no component aimed at it, and whose components aren't pointed at by the data of
+// others (the bindings of a channel, the light sources of a light slot, the sockets of a spring, a chain or a model reference, a
+// property whose value is a component)
+bool node_removable(model &Model, std::uint32_t Node);
+// takes out the node, which node_removable() allows, with its components, its transform and its mesh with the primitives; their
+// vertices and indices, where no other primitive shares them, leave the streams. each reference to the nodes, the meshes, the
+// primitives, the components and the vertices after them moves back; the data of the components taken out stays unreferenced. the
+// index of the names and the bounds, where the model has them, are built again. false, and nothing changed, when it can't be
+bool remove_node(model &Model, std::uint32_t Node);
+// appends a component of the type aimed at the target, with its data; returns its index. a node or a vertex group without
+// components lists it as its range
+std::uint32_t add_component(model &Model, std::uint32_t Type, target_kind Kind, std::uint32_t Target, std::span<std::byte const> Data);
 
 } // namespace eu07m

@@ -292,8 +292,72 @@ With `modelformat ng3d` in `eu07.ini`, a model with an `.ng3d` file beside its `
 - The code of the game which reads the vertices of a model (pantograph, bounds, picking, the editor) gets them as
   `gfx::basic_vertex`, made from the streams the first time they are read.
 - The stars (`STAR`) keep their colour in the normal, so they go as `gfx::basic_vertex` in Vulkan too.
+- A `LGHT` node without an `LMAT` (a light made in the editor or exported anew) shines whenever its node is shown: its threshold of
+  self-illumination is that of `selfillum: true` of a `.t3d`. Before, such a light never lit anything. The converter gives every
+  light of E3D an `LMAT` with the threshold it had, so the converted models don't change.
 - A node with `range_max_sq` 0 has no distance limit; before, such a node (of a model made anew, not converted from E3D) wasn't
   drawn at all.
+
+### In the editor
+
+The models are a field of work of the editor of their own, "Models" (F7), beside the surroundings, the tracks, the roads, the
+terrain and the catenary (`application/editoruimodel.cpp`). It is made for someone who doesn't know the format: the parts are
+called by what they are (a part of a vehicle by its name, such as "Left headlamp, front"), and the fields of the format are kept
+under "Advanced". The model edited is the scenery model selected, a vehicle picked in the list of the vehicles, or with neither,
+the vehicle driven (its body or its cab), so a vehicle can be driven, the editor opened with F11, a light changed and looked at
+from the cab again after F11. "Edit this model (F7)" in the inspector of a scenery model loaded from an `.ng3d` file opens it
+there. A model without an `.ng3d` file, or one which can't be read, says so and isn't edited.
+
+The cab of a vehicle is loaded only by getting in. When it isn't loaded yet, "Get in the cab" does what the simulation does then: it
+makes the train of the vehicle (`TTrain::Init`, which loads the cab, its controls and its sounds) and makes it the vehicle driven,
+and puts the camera in the seat of the driver. While the cab is edited the editor draws it as from the seat of the driver
+(`FreeFlyModeFlag` off, the vehicle the owner of the camera, which moves in the cab with the vehicle); with the body picked, or
+in another field of work, the view is free again.
+
+- **A model without a file of the format.** "Import to EU07M" writes `<model>.ng3d` beside its `.e3d` (or its `.t3d`), made of
+  the model as the game loaded it, as `eu07 -eu07m convert` makes it (`eu07m::import_model`); for a vehicle, its body or its cab,
+  that is what the game writes to the `.e3d` it makes of a `.t3d`. From then on the game loads the model from it, in every
+  scenery. So a model of the data whose lights aren't set, such as a lamp post or a cab with its one default light, gets its light
+  sources here.
+- **Models and vehicles in the scenery loaded.** "Put a model in the scenery" lists the `.e3d` and `.t3d` files of the folder of
+  the models; a click puts one in front of the camera, selected (a change of the scenery, taken back with Ctrl+Z and saved with
+  it). "Whole model" in the toolbar hands the gizmo of the editor the scenery model shown, to move or turn it in the scenery.
+  "Put a vehicle on a track..." opens the Trainset tool of the tracks.
+- **The windows.** The window of the node bank says what is edited and lists the vehicles (a click picks one and takes the camera
+  to it). The tool options hold the page of the tool chosen in the toolbar, with "Save the changes", "Undo" and "Redo" and a short
+  "How it works". The inspector holds the settings of the part picked.
+- **The tools.** "Lights" lists the light sources of the model; "+ Add a bulb" and "+ Add a spot" put one where the model is
+  clicked next, a spot shining towards the camera, as the last child of the part clicked (`light_<n>`, a `LGHT` point or spot
+  light; the references to the nodes after it move on, `eu07m::insert_node`). "Parts of the vehicle" holds the pantographs of the
+  vehicle up or down, and its lamps, coupler hooks and hoses (`headlamp11`, `coupler1`, `cpneumatic1` and the like) in the `_on`,
+  `_off` or `_xon` state of their submodels, whatever the vehicle does with them, until "As the vehicle has it"; a held pantograph
+  moves at its own pace, in the editor too, up to the wire above it when there is one (1.6 m over its rest without one). Nothing
+  of these holds goes into the file. "All parts" is the tree of the nodes with a search by name. "Animations" holds the clips of a
+  scenery model, with their flags and a time to hold the instance at (the time stands still in the editor), and its channels,
+  tried on the instance without changing the file. "Move", "Turn" and "Marks of the lights" set the gizmo and the marks.
+- **The 3d view.** A click on the model picks its part: the smallest box of geometry of a part shown holding the point clicked. A
+  click on another scenery model edits that one; a click on anything else changes nothing. The part picked is framed and shows its
+  axes and a gizmo, which moves or turns it. The light sources are marked with their colour (a spot with its axis, the -z of its
+  node), and a click on a mark picks its light. A press on the gizmo or on a mark doesn't pick a scenery node.
+- **The settings of a part.** A light: a bulb or a spot, its colour (with a few common ones), its brightness, its glowing spot,
+  the width of the beam and its bright middle (in degrees from its axis), and whether it casts shadows, has a soft edge and lights
+  its own model. The place: the gizmo, and under "Exact values" the position, the rotation (in degrees) and the scale, unless a
+  matrix of `XFRM` places the node; and the distances it is seen from and up to. A part without parts under it, which nothing else
+  points at (an animation, a light slot, a skin), is taken out with "Remove this part" ("Remove this light" for a light) or Del,
+  with what it draws: its components, its transform and its own mesh, whose vertices and indices leave the streams where no other
+  primitive shares them; the primitives and the references to the geometry store after them move back (`eu07m::remove_node`). So
+  the flat glowing patch under a lamp post of E3D (`placek`) is taken out and a real light source put in the lamp instead. "Advanced" holds the fields of the common components (`SOCK`, `JOIN`,
+  `CHNL` with its bindings, `LGHT`, `LSLT`, `EMIT`, `COLL`, `MREF`; the others are shown by their size, strings are edited by their
+  text) and "Add a light to this part".
+- **Changes.** A change shows at once on the model the game has (on every instance of it), when that model is the one of the file.
+  Ctrl+Z and Ctrl+Y take the changes of the model back and make them again, a light added or taken out among them, and then those
+  of the scenery (a model put in or moved as a whole); with "Whole model" chosen, those of the scenery. Del doesn't delete scenery
+  nodes in this field of work. "Save the changes" checks the model and writes the
+  file again (the store of the family is kept); the game uses the change once it loads the model again. Another model asked for
+  while the one edited has changes not saved asks first whether to save them, throw them away (the model the game has goes back
+  to the file) or go on with the one edited.
+
+The geometry, the mapping and the materials aren't edited there; that is the work of the exporter.
 
 ### Animation clips
 

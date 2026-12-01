@@ -43,6 +43,9 @@ static_assert(sizeof(eu07m::attributes) == sizeof(gfx::compact_attributes));
 static_assert(offsetof(eu07m::attributes, qtangent) == offsetof(gfx::compact_attributes, qtangent));
 static_assert(offsetof(eu07m::attributes, uv) == offsetof(gfx::compact_attributes, texture));
 
+// the threshold of the self-illumination of a light source without the material of E3D: always lit, as "selfillum: true" of a .t3d
+constexpr float light_always_lit{2.f};
+
 // what E3D keeps in the submodel and EU07M in the components of the node
 struct legacy_parts {
 	std::optional<eu07m::payload::light> light;
@@ -111,12 +114,12 @@ class submodel_builder {
 	void build(std::uint32_t Index, TSubModel &Submodel);
 	// the vertices and the indices of all the submodels, on several threads for a big model
 	void fill_geometry();
+	static void light(eu07m::payload::light const &Light, TSubModel &Submodel);
 
   private:
 	void links(std::uint32_t Index, TSubModel &Submodel) const;
 	void transform(std::uint32_t Index, TSubModel &Submodel);
 	void material(std::uint32_t Material, TSubModel &Submodel);
-	static void light(eu07m::payload::light const &Light, TSubModel &Submodel);
 	void geometry(eu07m::primitive_record const &Primitive, legacy_parts const &Parts, TSubModel &Submodel);
 	void fill(geometry_job const &Job) const;
 	void indices(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const;
@@ -162,6 +165,10 @@ void submodel_builder::build(std::uint32_t const Index, TSubModel &Submodel) {
 	if (parts.light) {
 		Submodel.eType = TP_FREESPOTLIGHT;
 		light(*parts.light, Submodel);
+		// a light source without the material of E3D (made in the editor or exported anew) shines whenever its node is shown, as a
+		// light of a .t3d with "selfillum: true"; the converter gives every light of E3D its material, with the threshold it had
+		if (parts.material == eu07m::no_index)
+			Submodel.fLight = light_always_lit;
 	}
 	if (node.mesh >= 0) {
 		auto const &mesh{m_model.meshes[node.mesh]};
@@ -590,4 +597,86 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 	finish_binary(dynamic, true);
 	WriteLog("Finished loading EU07M model data from \"" + FileName + "\"", logtype::model);
 	return true;
+}
+
+void TModel3d::ApplyEU07MLight(TSubModel &Submodel, eu07m::payload::light const &Light) {
+	submodel_builder::light(Light, Submodel);
+}
+
+TSubModel &TModel3d::AddEditorLight(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local, std::uint32_t const Flags, eu07m::payload::light const &Light) {
+	auto &submodel{*m_editorsubmodels.emplace_back(std::make_unique<TSubModel>())};
+	submodel.eType = TP_FREESPOTLIGHT;
+	submodel.iFlags = Flags;
+	submodel.pName = Name;
+	submodel_builder::light(Light, submodel);
+	// it has no material of E3D: it shines whenever its node is shown, as the loader has it
+	submodel.fLight = light_always_lit;
+	submodel.Parent = &Parent;
+	// the last child, as the node is the last child of its parent in the file
+	if (Parent.Child == nullptr) {
+		Parent.Child = &submodel;
+	}
+	else {
+		auto *last{Parent.Child};
+		while (last->Next != nullptr)
+			last = last->Next;
+		last->Next = &submodel;
+	}
+	SetEditorTransform(submodel, Local);
+	return submodel;
+}
+
+void TModel3d::SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local) {
+	if (Submodel.fMatrix == nullptr)
+		Submodel.fMatrix = m_editormatrices.emplace_back(std::make_unique<float4x4>()).get();
+	*Submodel.fMatrix = float4x4(glm::value_ptr(Local));
+	Submodel.iFlags |= 0x8000;
+	submodels_changed();
+}
+
+void TModel3d::SetEditorRange(TSubModel &Submodel, float const MinSq, float const MaxSq) {
+	Submodel.fSquareMinDist = MinSq;
+	Submodel.fSquareMaxDist = MaxSq > 0.f ? MaxSq : TSubModel{}.fSquareMaxDist;
+	submodels_changed();
+}
+
+TSubModel *TModel3d::UnlinkEditorSubmodel(TSubModel &Submodel) {
+	auto *parent{Submodel.Parent};
+	if (parent == nullptr)
+		return nullptr;
+	TSubModel *previous{nullptr};
+	auto *child{parent->Child};
+	while ((child != nullptr) && (child != &Submodel)) {
+		previous = child;
+		child = child->Next;
+	}
+	if (child == nullptr)
+		return nullptr;
+	if (previous == nullptr)
+		parent->Child = Submodel.Next;
+	else
+		previous->Next = Submodel.Next;
+	Submodel.Next = nullptr;
+	submodels_changed();
+	return previous;
+}
+
+void TModel3d::LinkEditorSubmodel(TSubModel &Submodel, TSubModel &Parent, TSubModel *Previous) {
+	Submodel.Parent = &Parent;
+	if (Previous == nullptr) {
+		Submodel.Next = Parent.Child;
+		Parent.Child = &Submodel;
+	}
+	else {
+		Submodel.Next = Previous->Next;
+		Previous->Next = &Submodel;
+	}
+	submodels_changed();
+}
+
+void TModel3d::submodels_changed() {
+	if (Root != nullptr)
+		iFlags |= Root->FlagsCheck();
+	m_lodboundsfound = false;
+	state_changed();
 }
