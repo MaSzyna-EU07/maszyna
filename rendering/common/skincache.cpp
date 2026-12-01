@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
+#include "utilities/Globals.h"
 
 #include <functional>
 
@@ -69,8 +70,6 @@ geometry_handle skin_cache::geometry(TSubModel &Submodel, TModel3d const &Model,
 		cached.posed = (false == skinning::rest_pose(palette, 1e-5f, skinning::palette_scale(mesh, joints)));
 		if (cached.posed && (palette != cached.palette))
 		{
-			cached.vertices.resize(source->rest.size());
-			skinning::skin_vertices(source->rest, source->weights, palette, cached.vertices);
 			cached.pending = true;
 		}
 		cached.palette = std::move(palette);
@@ -85,6 +84,9 @@ geometry_handle skin_cache::geometry(TSubModel &Submodel, TModel3d const &Model,
 void skin_cache::flush(unsigned int const Frame)
 {
 	std::scoped_lock lock{m_mutex};
+	// the instances not drawn for a while let go of their geometry; the geometry of those seen posed the first time is made, in the
+	// bind pose, to be moved below
+	auto remade{false};
 	for (auto it = m_entries.begin(); it != m_entries.end();)
 	{
 		auto &cached{it->second};
@@ -93,36 +95,73 @@ void skin_cache::flush(unsigned int const Frame)
 			if (cached.handle != null_handle)
 			{
 				GfxRenderer->Erase(cached.handle);
+				remade = true;
 			}
 			it = m_entries.erase(it);
 			continue;
 		}
+		if (cached.pending && (cached.handle == null_handle))
+		{
+			make(cached);
+			remade = true;
+		}
 		++it;
-		if (false == cached.pending)
+	}
+	// a chunk made or emptied makes the buffers of the bank anew from the vertices the cpu holds: what the gpu wrote over them is gone
+	if (remade)
+	{
+		for (auto &entry : m_entries)
 		{
-			continue;
-		}
-		cached.pending = false;
-		// the renderer takes the arrays over
-		auto vertices{cached.vertices};
-		auto indices{cached.source->indices};
-		gfx::userdata_array userdata;
-		if (cached.handle == null_handle)
-		{
-			if (m_bank == null_handle)
+			if (entry.second.gpu && entry.second.posed)
 			{
-				m_bank = GfxRenderer->Create_Bank();
+				entry.second.pending = true;
 			}
-			cached.handle = indices.empty() ? GfxRenderer->Insert(vertices, userdata, m_bank, cached.type) : GfxRenderer->Insert(indices, vertices, userdata, m_bank, cached.type);
 		}
-		else if (indices.empty())
+	}
+	for (auto &entry : m_entries)
+	{
+		auto &cached{entry.second};
+		if (cached.pending)
 		{
-			GfxRenderer->Replace(vertices, userdata, cached.handle, cached.type);
+			cached.pending = false;
+			move(cached);
 		}
-		else
-		{
-			GfxRenderer->Replace_Indexed(indices, vertices, userdata, cached.handle);
-		}
+	}
+}
+
+void skin_cache::make(entry &Cached)
+{
+	if (m_bank == null_handle)
+	{
+		m_bank = GfxRenderer->Create_Bank();
+	}
+	// the renderer takes the arrays over
+	auto vertices{Cached.source->rest};
+	auto indices{Cached.source->indices};
+	gfx::userdata_array userdata;
+	Cached.handle = indices.empty() ? GfxRenderer->Insert(vertices, userdata, m_bank, Cached.type) : GfxRenderer->Insert(indices, vertices, userdata, m_bank, Cached.type);
+}
+
+void skin_cache::move(entry &Cached)
+{
+	Cached.gpu = Global.gfx_skinning_gpu && GfxRenderer->Skin_Geometry(Cached.handle, Cached.source, Cached.palette);
+	if (Cached.gpu)
+	{
+		return;
+	}
+	Cached.vertices.resize(Cached.source->rest.size());
+	skinning::skin_vertices(Cached.source->rest, Cached.source->weights, Cached.palette, Cached.vertices);
+	// the renderer takes the arrays over
+	auto vertices{Cached.vertices};
+	auto indices{Cached.source->indices};
+	gfx::userdata_array userdata;
+	if (indices.empty())
+	{
+		GfxRenderer->Replace(vertices, userdata, Cached.handle, Cached.type);
+	}
+	else
+	{
+		GfxRenderer->Replace_Indexed(indices, vertices, userdata, Cached.handle);
 	}
 }
 

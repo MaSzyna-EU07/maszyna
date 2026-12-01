@@ -949,6 +949,7 @@ void vulkan14_renderer::destroy_scene()
 	destroy_weather();
 	destroy_ao();
 	destroy_cab_probe();
+	destroy_skinning();
 	scene.skyocclusion.destroy();
 	scene.skyocclusion_heights_empty.reset();
 	scene.skyocclusion_empty.reset();

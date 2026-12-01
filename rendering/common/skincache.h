@@ -25,9 +25,10 @@ namespace gfx
 {
 
 // the skinned submodels of the instances drawn (EU07M skins), moved by the pose of the joints of each instance. the walks of the passes
-// work out the vertices once a frame for each instance and submodel, on the CPU, when the pose changed; the geometry is made and
-// replaced by flush(), before the walks of the next frame, as nothing the walks draw may change while they draw (gfx::walk_sync). so
-// the vertices drawn follow the joints a frame late, and the first frame an instance is seen it's drawn in the bind pose
+// work out the palette of the joints once a frame for each instance and submodel; flush(), before the walks of the next frame, moves
+// the vertices of those whose pose changed: in a compute shader where the renderer can (Skin_Geometry(), gfx.skinning.gpu), else on
+// the CPU, replacing their geometry, as nothing the walks draw may change while they draw (gfx::walk_sync). so the vertices drawn
+// follow the joints a frame late, and the first frame an instance is seen it's drawn in the bind pose
 class skin_cache
 {
   public:
@@ -60,9 +61,15 @@ class skin_cache
 		std::vector<glm::mat4> palette;
 		gfx::vertex_array vertices;
 		bool posed{false}; // the joints aren't in the bind pose
-		bool pending{false}; // the vertices are to go to the renderer
+		bool pending{false}; // the vertices are to be moved
+		bool gpu{false}; // moved by the renderer on the gpu the last time
 		geometry_handle handle{};
 	};
+
+	// the geometry of the instance, in the bind pose
+	void make(entry &Cached);
+	// the vertices of the instance moved by its palette, on the gpu or the cpu
+	void move(entry &Cached);
 
 	mutable std::mutex m_mutex;
 	std::unordered_map<key, entry, key_hash> m_entries;
