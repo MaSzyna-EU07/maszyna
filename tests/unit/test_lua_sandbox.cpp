@@ -161,6 +161,20 @@ TEST_CASE("lua sandbox: a scenery reads its scripts only from its own folder") {
 	}
 }
 
+TEST_CASE("lua sandbox: a script and a file of the scenery named in another case are read (GE#542)") {
+	test::scratch_folder const root{"lua_sandbox_case"};
+	root.write("scenery/Scripts/Module.LUA", "return 5");
+	root.write("scenery/Data.TXT", "text");
+	auto const folder{root.path("scenery") + "/"};
+	// the names as the scenery asks for them, the folder and the files named in another case on the disk
+	CHECK(lua_sandbox::read_script_file(folder, "scripts/module.lua") == std::optional<std::string>{"return 5"});
+	lua_sandbox::file_folders const folders{folder, {}};
+	sandboxed_state const lua;
+	lua_sandbox::open_file_library(lua.get(), &folders);
+	CHECK(lua.run("return eu07.read_file('data.txt')") == "text");
+	CHECK(lua.run("return eu07.read_file('nothing.txt')") == "nil");
+}
+
 TEST_CASE("lua sandbox: a script larger than the limit isn't read") {
 	test::scratch_folder const root{"lua_sandbox_size"};
 	root.write("scenery/limit.lua", std::string(static_cast<std::size_t>(lua_sandbox::max_script_file), ' '));
