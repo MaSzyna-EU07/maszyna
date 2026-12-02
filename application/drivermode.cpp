@@ -521,7 +521,7 @@ bool driver_mode::update()
 		// edit session starts in the editor. the switch is made after the initial update on purpose, so the
 		// simulation state is set up the same way as when the editor is entered by hand right after the load
 		m_editorpending = false;
-		Application.push_mode(eu07_application::mode::editor);
+		push_editor();
 	}
 
 	return true;
@@ -537,7 +537,8 @@ void driver_mode::enter()
 	Global.pCamera = Camera;
 	Global.pDebugCamera = DebugCamera;
 
-	if (Global.RailSinging && Global.bSoundEnabled)
+	// the test mode has no sound, so the sound of the singing isn't made either
+	if (Global.RailSinging && Global.bSoundEnabled && false == Global.test.enabled)
 	{
 		// the sound of the singing rails takes a while to make: on a thread of its own, from now on
 		m_railsinging.begin();
@@ -595,6 +596,12 @@ void driver_mode::exit()
 {
 	// the scenery may change in the other mode (the editor), so the singing lets go of the tracks it follows
 	m_railsinging.stop();
+}
+
+void driver_mode::push_editor()
+{
+	m_railsinging.stop();
+	Application.push_mode(eu07_application::mode::editor);
 }
 
 void driver_mode::on_key(int const Key, int const Scancode, int const Action, int const Mods)
@@ -1173,7 +1180,7 @@ void driver_mode::OnKeyDown(int cKey)
 		// editor mode
 		if (false == Global.ctrlState && false == Global.shiftState)
 		{
-			Application.push_mode(eu07_application::mode::editor);
+			push_editor();
 		}
 		break;
 	}

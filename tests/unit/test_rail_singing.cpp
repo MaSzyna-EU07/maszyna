@@ -216,10 +216,11 @@ TEST_CASE("rail singing: the sound is the same for the same seed, its loops all 
 
 TEST_CASE("rail singing: what a near train gives peaks at -3 dB of the full scale") {
 	auto const &loops { sound() };
+	using enum rs::part;
 	auto peak { 0 };
 	for( std::size_t idx = 0; idx < rs::loop_length; ++idx ) {
 		auto sum { 0 };
-		for( auto const part : { rs::part::singing, rs::part::smacks_near, rs::part::plums_near, rs::part::voice } ) {
+		for( auto const part : { singing, smacks_near, plums_near, voice } ) {
 			sum += loops[ rs::index( part ) ][ idx ];
 		}
 		peak = std::max( peak, std::abs( sum ) );

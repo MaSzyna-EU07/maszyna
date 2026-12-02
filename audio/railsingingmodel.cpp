@@ -29,21 +29,21 @@ namespace {
 // the spectrum of a rail singing before a train, measured from a recording of one: the level in dB of every 1/24 of an octave
 // from 25 Hz up, 0 at the loudest
 std::array<float, 232> constexpr measured_levels {
-    -13.4, -13.2, -12.9, -12.6, -12.3, -12.1, -11.5, -10.0, -8.8, -8.0, -8.1, -8.2, -8.5, -8.9, -9.5, -9.4,
-    -9.1, -8.8, -8.5, -8.2, -8.0, -7.8, -7.9, -8.0, -8.2, -8.5, -8.9, -9.2, -9.1, -7.7, -6.7, -7.1,
-    -7.5, -7.8, -8.0, -8.1, -8.1, -8.1, -7.1, -7.3, -8.1, -8.5, -8.7, -9.6, -8.0, -5.8, -7.3, -4.2,
-    0.0, -2.3, -7.6, -6.6, -9.1, -7.9, -8.0, -10.0, -8.2, -6.6, -0.9, -5.5, -12.4, -13.7, -14.3, -16.4,
-    -17.3, -15.6, -14.4, -17.8, -17.7, -17.5, -17.7, -17.3, -18.6, -18.2, -17.4, -20.3, -19.4, -20.7, -21.0, -20.2,
-    -18.8, -21.2, -22.1, -22.2, -21.7, -21.7, -22.4, -23.4, -22.7, -23.9, -25.1, -24.1, -25.1, -25.3, -26.1, -25.5,
-    -28.0, -27.8, -27.8, -27.4, -28.3, -27.2, -27.1, -28.1, -28.9, -29.1, -29.5, -30.1, -31.2, -32.3, -32.6, -30.9,
-    -32.0, -32.4, -31.6, -32.4, -31.0, -31.6, -31.4, -33.0, -33.7, -32.8, -34.9, -33.8, -34.2, -33.3, -33.0, -31.1,
-    -31.8, -33.1, -33.3, -33.2, -31.0, -32.6, -25.3, -25.4, -24.6, -18.4, -19.3, -23.9, -21.8, -20.8, -33.3, -40.0,
-    -40.0, -41.5, -42.5, -43.2, -43.8, -43.3, -43.3, -45.2, -44.9, -45.7, -46.5, -47.2, -47.0, -48.0, -48.0, -48.1,
-    -48.5, -48.6, -48.9, -49.6, -49.7, -50.6, -50.4, -50.5, -50.6, -50.8, -50.7, -51.0, -51.2, -51.9, -52.0, -51.6,
-    -51.6, -51.7, -51.3, -51.1, -51.2, -51.7, -51.8, -52.2, -52.2, -51.9, -52.0, -51.7, -51.7, -51.4, -51.5, -51.7,
-    -51.1, -50.9, -50.4, -49.4, -48.9, -46.5, -43.0, -40.4, -41.4, -43.4, -44.8, -47.9, -50.9, -52.0, -52.2, -53.1,
-    -53.3, -53.7, -53.6, -53.4, -53.3, -52.7, -50.1, -50.4, -51.1, -51.0, -50.7, -48.8, -46.9, -48.4, -49.6, -48.4,
-    -46.2, -46.2, -47.1, -46.4, -46.5, -46.5, -46.5, -46.1
+    -13.4f, -13.2f, -12.9f, -12.6f, -12.3f, -12.1f, -11.5f, -10.0f, -8.8f, -8.0f, -8.1f, -8.2f, -8.5f, -8.9f, -9.5f, -9.4f,
+    -9.1f, -8.8f, -8.5f, -8.2f, -8.0f, -7.8f, -7.9f, -8.0f, -8.2f, -8.5f, -8.9f, -9.2f, -9.1f, -7.7f, -6.7f, -7.1f,
+    -7.5f, -7.8f, -8.0f, -8.1f, -8.1f, -8.1f, -7.1f, -7.3f, -8.1f, -8.5f, -8.7f, -9.6f, -8.0f, -5.8f, -7.3f, -4.2f,
+    0.0f, -2.3f, -7.6f, -6.6f, -9.1f, -7.9f, -8.0f, -10.0f, -8.2f, -6.6f, -0.9f, -5.5f, -12.4f, -13.7f, -14.3f, -16.4f,
+    -17.3f, -15.6f, -14.4f, -17.8f, -17.7f, -17.5f, -17.7f, -17.3f, -18.6f, -18.2f, -17.4f, -20.3f, -19.4f, -20.7f, -21.0f, -20.2f,
+    -18.8f, -21.2f, -22.1f, -22.2f, -21.7f, -21.7f, -22.4f, -23.4f, -22.7f, -23.9f, -25.1f, -24.1f, -25.1f, -25.3f, -26.1f, -25.5f,
+    -28.0f, -27.8f, -27.8f, -27.4f, -28.3f, -27.2f, -27.1f, -28.1f, -28.9f, -29.1f, -29.5f, -30.1f, -31.2f, -32.3f, -32.6f, -30.9f,
+    -32.0f, -32.4f, -31.6f, -32.4f, -31.0f, -31.6f, -31.4f, -33.0f, -33.7f, -32.8f, -34.9f, -33.8f, -34.2f, -33.3f, -33.0f, -31.1f,
+    -31.8f, -33.1f, -33.3f, -33.2f, -31.0f, -32.6f, -25.3f, -25.4f, -24.6f, -18.4f, -19.3f, -23.9f, -21.8f, -20.8f, -33.3f, -40.0f,
+    -40.0f, -41.5f, -42.5f, -43.2f, -43.8f, -43.3f, -43.3f, -45.2f, -44.9f, -45.7f, -46.5f, -47.2f, -47.0f, -48.0f, -48.0f, -48.1f,
+    -48.5f, -48.6f, -48.9f, -49.6f, -49.7f, -50.6f, -50.4f, -50.5f, -50.6f, -50.8f, -50.7f, -51.0f, -51.2f, -51.9f, -52.0f, -51.6f,
+    -51.6f, -51.7f, -51.3f, -51.1f, -51.2f, -51.7f, -51.8f, -52.2f, -52.2f, -51.9f, -52.0f, -51.7f, -51.7f, -51.4f, -51.5f, -51.7f,
+    -51.1f, -50.9f, -50.4f, -49.4f, -48.9f, -46.5f, -43.0f, -40.4f, -41.4f, -43.4f, -44.8f, -47.9f, -50.9f, -52.0f, -52.2f, -53.1f,
+    -53.3f, -53.7f, -53.6f, -53.4f, -53.3f, -52.7f, -50.1f, -50.4f, -51.1f, -51.0f, -50.7f, -48.8f, -46.9f, -48.4f, -49.6f, -48.4f,
+    -46.2f, -46.2f, -47.1f, -46.4f, -46.5f, -46.5f, -46.5f, -46.1f
 };
 double constexpr measured_first { 25.0 }; // Hz, the frequency of the first level
 double constexpr measured_step { 1.0 / 24.0 }; // octave, between the levels
@@ -268,7 +268,7 @@ public:
         return output; }
 
 private:
-    std::mt19937 m_generator;
+    std::mt19937 m_generator; // NOSONAR: the noise of a sound, made the same for a seed on every compiler, not for security
 };
 
 // makes the loops, step by step as in the recording
@@ -519,8 +519,8 @@ private:
     // goes to the sixth of an octave its frequency is nearest the middle of
     static std::vector<double> smoothed( std::vector<double> const &Frequencies, std::vector<double> const &Power, std::size_t const Count ) {
 
-        std::vector<double> sums( Count, 0.0 );
-        std::vector<int> counts( Count, 0 );
+        std::vector sums( Count, 0.0 );
+        std::vector counts( Count, 0 );
         for( std::size_t idx = 0; idx < Frequencies.size(); ++idx ) {
             auto const position { std::floor( std::log2( Frequencies[ idx ] / measured_first ) * 6.0 + 0.5 ) };
             if( position < 0.0 || position >= static_cast<double>( Count ) ) {
@@ -555,8 +555,10 @@ private:
             measured.emplace_back( std::pow( 10.0, measured_level( frequency ) / 10.0 ) );
         }
         std::vector<double> centres;
-        for( auto centre { measured_first }; centre < std::min( 20000.0, 0.5 * m_rate ); centre *= std::pow( 2.0, 1.0 / 6.0 ) ) {
+        auto centre { measured_first };
+        while( centre < std::min( 20000.0, 0.5 * m_rate ) ) {
             centres.emplace_back( centre );
+            centre *= std::pow( 2.0, 1.0 / 6.0 );
         }
         auto const target { smoothed( frequencies, measured, centres.size() ) };
         auto const actual { smoothed( frequencies, made, centres.size() ) };

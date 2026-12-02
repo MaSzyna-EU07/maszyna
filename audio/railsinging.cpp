@@ -247,12 +247,10 @@ std::vector<rail_line> hear_lines( rail_singing::tuning const &Tuning, std::size
         if( lines.size() >= Count ) {
             break;
         }
-        auto const known {
-            std::ranges::any_of(
+        if( std::ranges::any_of(
                 lines,
                 [ &rail ]( rail_line const &Line ) {
-                    return std::ranges::find( Line.covered, rail.track ) != std::end( Line.covered ); } ) };
-        if( known ) {
+                    return std::ranges::find( Line.covered, rail.track ) != std::end( Line.covered ); } ) ) {
             // another stretch of a line already heard
             continue;
         }
@@ -277,7 +275,7 @@ rail_singing_effect::begin() {
     m_maker = std::jthread(
         [ this ]() {
             m_loops = rail_singing::make_sound( sound_rate, sound_seed );
-            m_made.store( true, std::memory_order_release ); } );
+            m_made.store( true ); } );
 }
 
 void
@@ -406,7 +404,7 @@ rail_singing_effect::prepare() {
         return;
     }
     begin();
-    if( false == m_made.load( std::memory_order_acquire ) ) {
+    if( false == m_made.load() ) {
         return;
     }
     m_maker.join();

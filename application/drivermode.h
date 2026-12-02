@@ -97,6 +97,9 @@ private:
     };
 
 // methods
+    // the editor opened over this mode. push_mode() doesn't call exit() of the mode it covers, so the singing of the rails is
+    // stopped here: its loops would go on playing in the editor, and the scenery may change there
+    void push_editor();
     void update_camera( const double Deltatime );
     double shake_fraction() const;
     // handles vehicle change flag

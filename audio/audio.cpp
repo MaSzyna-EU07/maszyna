@@ -305,7 +305,7 @@ buffer_manager::create( std::string const &Name, std::vector<std::int16_t> const
     // no caption: there's no file it could be named after
     buffer.id = upload_sound( sound );
     m_buffers.emplace_back( std::move( buffer ) );
-    m_buffermappings.emplace( Name, handle );
+    m_buffermappings.try_emplace( Name, handle );
 
     return handle;
 }
