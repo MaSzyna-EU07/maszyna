@@ -558,7 +558,7 @@ void TTrain::UpdateCab()
 	if (DynamicObject->Mechanik // może nie być?
 	    && DynamicObject->Mechanik->AIControllFlag() && iCabn != cabindex && false == InitializeCab(occupied->CabOccupied(), occupied->TypeName + ".mmd"))
 	{
-		ErrorLog(std::format("Bad config: \"{}{}.mmd\" has no \"cab{}definition:\" entry, cab{}definition: stays loaded", DynamicObject->asBaseDir, occupied->TypeName, cabindex, iCabn));
+		ErrorLog(std::format(R"(Bad config: "{}{}.mmd" has no "cab{}definition:" entry, cab{}definition: stays loaded)", DynamicObject->asBaseDir, occupied->TypeName, cabindex, iCabn));
 		missingCabIndex = cabindex;
 		return;
 	}
@@ -575,7 +575,7 @@ bool TTrain::initializeCabOrFallback(int const CabNo, std::string const &FileNam
 	auto const cabindex{cab_definitions::Index(CabNo)};
 	if (auto const cab{cab_definitions::Fallback(CabNo, cab_definitions::Find(FileName, DynamicObject->asBaseDir))}; cab.has_value() && cab_definitions::Index(*cab) != cabindex)
 	{
-		ErrorLog(std::format("Bad config: \"{}{}\" has no \"cab{}definition:\" entry, cab{}definition: is used instead", DynamicObject->asBaseDir, FileName, cabindex, cab_definitions::Index(*cab)));
+		ErrorLog(std::format(R"(Bad config: "{}{}" has no "cab{}definition:" entry, cab{}definition: is used instead)", DynamicObject->asBaseDir, FileName, cabindex, cab_definitions::Index(*cab)));
 		if (InitializeCab(*cab, FileName))
 		{
 			missingCabIndex = cabindex;

@@ -79,7 +79,7 @@ TEST_CASE("cab definitions: looking for the cabs leaves the shared random engine
 	folder.write("b.inc", "cab1definition:\n");
 	folder.write("c.inc", "cab1definition:\n");
 
-	auto const before{Global.random_engine};
+	auto const before{Global.random_engine}; // NOSONAR(cpp:S2245) a copy of the simulation's engine, to compare and put back; not security
 	CHECK(cab_definitions::Find("random.mmd", folder.path()).Has(1));
 	CHECK(Global.random_engine == before);
 

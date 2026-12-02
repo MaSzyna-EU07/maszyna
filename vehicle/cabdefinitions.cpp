@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include <cstdlib>
+#include <format>
 #include <vector>
 
 namespace cab_definitions {
@@ -32,7 +33,7 @@ Definitions Find(std::string const &FileName, std::string const &Path) {
 	Definitions cabs;
 	// a random set of includes draws from the shared random engine, kept in sync across the network: the look ahead
 	// leaves it as it was, so the cab loaded afterwards draws the same and the rest of the run doesn't change
-	auto const randomengine{Global.random_engine};
+	auto const randomengine{Global.random_engine}; // NOSONAR(cpp:S2245) a copy of the simulation's engine, put back below; not security
 	// the same parser TTrain::InitializeCab() looks for the cab with, so both see the same entries
 	cParser parser(FileName, cParser::buffer_FILE, Path, true, std::vector<std::string>(), true);
 	std::string token;
@@ -41,7 +42,7 @@ Definitions Find(std::string const &FileName, std::string const &Path) {
 		parser.getTokens();
 		parser >> token;
 		for (auto index{0}; index < 3; ++index) {
-			if (token == "cab" + std::to_string(index) + "definition:") {
+			if (token == std::format("cab{}definition:", index)) {
 				cabs.defined[index] = true;
 			}
 		}
