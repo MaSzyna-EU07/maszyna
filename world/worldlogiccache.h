@@ -36,6 +36,8 @@ struct statement {
 	std::uint64_t region{0};
 	// the index of the transformations the statement was read with, in the list of contexts
 	std::uint32_t context{0};
+	// the state of the tape at the start of the statement, for a reader moved there (parser_tape::reader::seek)
+	parser_tape::state start;
 
 	friend bool operator==(statement const &, statement const &) = default;
 };
@@ -106,5 +108,7 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 // reads the bytes of the tape of the cache, if the cache is there and current: of this engine, whole, and made from the files and
 // settings as they are now. returns the empty string when the tape can be replayed, the reason why not otherwise
 std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape);
+// as above, with the statement table of the cache and the names of the files of the tape, both empty when the cache has no table
+std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape, statement_table &Statements, std::vector<std::string> &Files);
 
 } // namespace world_logic_cache

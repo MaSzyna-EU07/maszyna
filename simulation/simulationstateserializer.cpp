@@ -63,6 +63,90 @@ std::string catenary_file( cParser const &Input ) {
 
 } // namespace
 
+namespace {
+
+// the transformations a statement is read with
+world_logic_cache::context
+transformations_of( scene::scratch_data::location_data const &Location ) {
+
+    world_logic_cache::context context;
+    context.has_offset = ( false == Location.offset.empty() );
+    if( context.has_offset ) {
+        context.offset_x = Location.offset.top().x;
+        context.offset_y = Location.offset.top().y;
+        context.offset_z = Location.offset.top().z;
+    }
+    context.has_scale = ( false == Location.scale.empty() );
+    if( context.has_scale ) {
+        context.scale_x = Location.scale.top().x;
+        context.scale_y = Location.scale.top().y;
+        context.scale_z = Location.scale.top().z;
+    }
+    context.rotation_x = Location.rotation.x;
+    context.rotation_y = Location.rotation.y;
+    context.rotation_z = Location.rotation.z;
+    return context;
+}
+
+// sets the transformations a statement was read with, for a statement read out of the order of the file
+void
+restore_transformations( scene::scratch_data::location_data &Location, world_logic_cache::context const &Context ) {
+
+    Location.offset = {};
+    if( Context.has_offset ) {
+        Location.offset.emplace( Context.offset_x, Context.offset_y, Context.offset_z );
+    }
+    Location.scale = {};
+    if( Context.has_scale ) {
+        Location.scale.emplace( Context.scale_x, Context.scale_y, Context.scale_z );
+    }
+    Location.rotation = { Context.rotation_x, Context.rotation_y, Context.rotation_z };
+}
+
+// the order to replay the statements in, asked for by EU07_WORLD_REPLAY_ORDER: "file", the order of the file, by seeks on the tape;
+// "regions", the statements of the whole package first, then those of each region; "regions-first", the regions first. none with no variable or no table: then the tape
+// plays through as it was recorded
+std::vector<std::size_t>
+replay_order( world_logic_cache::statement_table const &Table ) {
+
+    std::vector<std::size_t> order;
+    auto const *asked { std::getenv( "EU07_WORLD_REPLAY_ORDER" ) };
+    if( asked == nullptr || Table.statements.empty() ) {
+        return order;
+    }
+    std::string_view const mode { asked };
+    if( mode == "file" ) {
+        for( std::size_t index = 0; index < Table.statements.size(); ++index ) {
+            order.push_back( index );
+        }
+    }
+    else if( mode == "regions" || mode == "regions-first" ) {
+        // the statements of the whole package ahead of the regions, or after them
+        std::vector<std::size_t> package;
+        std::map<std::uint64_t, std::vector<std::size_t>> regions;
+        for( std::size_t index = 0; index < Table.statements.size(); ++index ) {
+            if( Table.statements[ index ].region == 0 ) {
+                package.push_back( index );
+            }
+            else {
+                regions[ Table.statements[ index ].region ].push_back( index );
+            }
+        }
+        if( mode == "regions" ) {
+            order = package;
+        }
+        for( auto const &[ region, indices ] : regions ) {
+            order.insert( order.end(), indices.begin(), indices.end() );
+        }
+        if( mode == "regions-first" ) {
+            order.insert( order.end(), package.begin(), package.end() );
+        }
+    }
+    return order;
+}
+
+} // namespace
+
 // the hash of this build for the logic cache: the tokens the loader asks for may change with any version
 std::uint64_t
 state_serializer::logic_cache_engine() {
@@ -89,10 +173,18 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     }
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
     std::string tape;
-    if( auto const reason { world_logic_cache::read( cachefile, logic_cache_engine(), settings, tape ) }; true == reason.empty() ) {
+    world_logic_cache::statement_table table;
+    std::vector<std::string> files;
+    if( auto const reason { world_logic_cache::read( cachefile, logic_cache_engine(), settings, tape, table, files ) }; true == reason.empty() ) {
         WriteLog( "Logic cache current: \"" + cachefile + "\", the scenery is replayed from it" );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( tape ) ) };
         state->cachesettings = std::move( settings );
+        state->order = replay_order( table );
+        if( false == state->order.empty() ) {
+            WriteLog( "Logic cache: " + std::to_string( state->order.size() ) + " statements replayed in the order of EU07_WORLD_REPLAY_ORDER=" + std::getenv( "EU07_WORLD_REPLAY_ORDER" ) );
+        }
+        state->replaytable = std::move( table );
+        state->tapefiles = std::move( files );
         return state;
     }
     else {
@@ -214,6 +306,52 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 }
 
 // continues deserialization for given context, amount limited by time, returns true if needs to be called again
+// the statement the keyword begins: the deserializer of the keyword, the catenary, the default skin of its suspensions, or a fault
+void
+state_serializer::deserialize_statement( deserializer_state &State, std::string const &Token ) {
+
+    auto &Input { State.input };
+	auto lookup = State.functionmap.find( Token );
+	if( lookup != State.functionmap.end() ) {
+        lookup->second();
+    }
+    else if( Token == "catenary" ) {
+        // sieć trakcyjna: plik z podwieszeniami, "catenary <plik> endcatenary"
+        catenary_scene_load( Input );
+    }
+    else if( Token == "skin" ) {
+        // domyślna tekstura podwieszeń sieci z tego pliku: plik sieci z dyrektywy "catenary" dołączony jako warstwa
+        catenary_scene_skin( Input, catenary_file( Input ) );
+    }
+    else {
+        ErrorLog( "Bad scenario: unexpected token \"" + Token + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( Input.Line() - 1 ) + ")" );
+    }
+}
+
+// replays the statements of the tape in the order of the state, each from its own place on the tape with the transformations it was
+// read with. returns: true if it has to be called again, false once every statement was read
+bool
+state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started ) {
+
+    auto const &statements { State.replaytable.statements };
+    while( State.ordercursor < State.order.size() ) {
+        auto const index { State.order[ State.ordercursor++ ] };
+        auto const &item { statements[ index ] };
+        // the statement ends where the next one in the file begins, the last one ahead of the end mark of the tape
+        auto const end { index + 1 < statements.size() ? statements[ index + 1 ].offset : State.tape.size() - 1 };
+        State.replayer.seek( static_cast<std::size_t>( item.offset ), static_cast<std::size_t>( end ), item.start, State.tapefiles );
+        restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
+        if( auto const token { State.input.getToken<std::string>() }; false == token.empty() ) {
+            deserialize_statement( State, token );
+        }
+        if( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - Started ).count() >= 200 ) {
+            Application.set_progress( static_cast<int>( 100 * State.ordercursor / State.order.size() ), static_cast<int>( 100 * State.ordercursor / State.order.size() ) );
+            return true;
+        }
+    }
+    return false;
+}
+
 bool
 state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state) {
 	cParser &Input = state->input;
@@ -221,57 +359,37 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     // deserialize content from the provided input
 	auto timelast { std::chrono::steady_clock::now() };
+    if( false == state->order.empty() ) {
+        // the statements of the tape one by one, in the order asked for (EU07_WORLD_REPLAY_ORDER)
+        if( true == deserialize_ordered( *state, timelast ) ) {
+            return true;
+        }
+    }
+    else {
     // where the statement begins on the tape being recorded, and where its first node went
     auto statementstart { state->recording ? state->recorder.position() : 0 };
+    auto statementstate { state->recording ? state->recorder.last_state() : parser_tape::state {} };
     std::string token { Input.getToken<std::string>() };
     while( false == token.empty() ) {
 
         world_logic_cache::context context;
         if( true == state->recording ) {
             simulation::Region->take_insert();
-            // the transformations the statement is read with
-            auto const &location { Scratchpad.location };
-            context.has_offset = ( false == location.offset.empty() );
-            if( context.has_offset ) {
-                context.offset_x = location.offset.top().x;
-                context.offset_y = location.offset.top().y;
-                context.offset_z = location.offset.top().z;
-            }
-            context.has_scale = ( false == location.scale.empty() );
-            if( context.has_scale ) {
-                context.scale_x = location.scale.top().x;
-                context.scale_y = location.scale.top().y;
-                context.scale_z = location.scale.top().z;
-            }
-            context.rotation_x = location.rotation.x;
-            context.rotation_y = location.rotation.y;
-            context.rotation_z = location.rotation.z;
+            context = transformations_of( Scratchpad.location );
         }
-		auto lookup = state->functionmap.find( token );
-		if( lookup != state->functionmap.end() ) {
-            lookup->second();
-        }
-        else if( token == "catenary" ) {
-            // sieć trakcyjna: plik z podwieszeniami, "catenary <plik> endcatenary"
-            catenary_scene_load( Input );
-        }
-        else if( token == "skin" ) {
-            // domyślna tekstura podwieszeń sieci z tego pliku: plik sieci z dyrektywy "catenary" dołączony jako warstwa
-            catenary_scene_skin( Input, catenary_file( Input ) );
-        }
-        else {
-            ErrorLog( "Bad scenario: unexpected token \"" + token + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( Input.Line() - 1 ) + ")" );
-        }
+        deserialize_statement( *state, token );
 
         if( true == state->recording ) {
             world_logic_cache::statement item;
             item.offset = statementstart;
+            item.start = statementstate;
             if( auto const location { simulation::Region->take_insert() }; location.has_value() ) {
                 item.region = world_logic_cache::statement_region( location->x, location->z );
             }
             item.context = state->statements.context_index( context );
             state->statements.statements.push_back( item );
             statementstart = state->recorder.position();
+            statementstate = state->recorder.last_state();
         }
 
 		auto timenow = std::chrono::steady_clock::now();
@@ -281,6 +399,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
 
         token = Input.getToken<std::string>();
+    }
     }
 
     if( false == Scratchpad.initialized ) {
