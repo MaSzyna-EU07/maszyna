@@ -2310,6 +2310,9 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "moths.share" ) { readvalue( moths_share, 0.f, 1.f ); }
     else if( Token == "moths.range" ) { readvalue( moths_range, 0.f, 500.f ); }
     else if( Token == "moths.temperature" ) { readvalue( moths_temperature, -50.f, 50.f ); }
+    else if( Token == "insects" ) { readswitch( insects ); }
+    else if( Token == "insects.density" ) { readvalue( insectsDensity, 0.f, 3.f ); }
+    else if( Token == "insects.range" ) { readvalue( insectsRange, 10.f, 100.f ); }
     else if( Token == "deer" ) { readswitch( deer ); }
     else if( Token == "deer.interval" ) { readvalue( deer_interval, 0.0f, 100000.0f ); }
     else if( Token == "deer.distance" ) { readvalue( deer_distance, 100.0f, 10000.0f ); }
@@ -2902,6 +2905,9 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "moths.share", moths_share );
     export_as_text( Output, "moths.range", moths_range );
     export_as_text( Output, "moths.temperature", moths_temperature );
+    export_as_text( Output, "insects", insects );
+    export_as_text( Output, "insects.density", insectsDensity );
+    export_as_text( Output, "insects.range", insectsRange );
     export_as_text( Output, "deer", deer );
     export_as_text( Output, "deer.interval", deer_interval );
     export_as_text( Output, "deer.distance", deer_distance );

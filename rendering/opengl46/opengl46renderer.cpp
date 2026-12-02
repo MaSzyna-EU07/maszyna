@@ -763,6 +763,9 @@ bool opengl46_renderer::Render()
 	{
 		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
 		m_locallights.reset();
+		// what the insects knew of the materials, the models and the shapes, and the atlas looked up again
+		insectPlaces.Reset();
+		butterflyAtlasTried = false;
 		m_skyocclusion.clear();
 		m_localshadows.reset_lamps();
 		m_localshadows.reset_headlights();
@@ -2098,7 +2101,12 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		{
 			gpupart("grass");
 			Render_grass(future);
+			gpupart("insects");
+			renderInsectPlaces(future);
 		}
+		// the moths at the lamps, in every view which draws the scenery (as the swarms were models of it)
+		gpupart("moths");
+		renderMoths(future);
 
         Render_vr_models();
 
@@ -5556,11 +5564,100 @@ void opengl46_renderer::Render_grass(glm::mat4 const &Future)
 	model_ubs.alpha_mult = 1.f;
 	model_ubs.opacity = 0.5f;
 	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
-	auto const triangles{m_grass.render(m_renderpass.pass_camera, view, [this](glm::mat4 const &Modelview) {
-		model_ubs.set_modelview(Modelview);
-		model_ubo->update(model_ubs);
-	})};
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	auto const triangles{m_grass.render(m_renderpass.pass_camera, view, modelview)};
 	m_renderpass.draw_stats.triangles += static_cast<int>(triangles);
+	// the butterflies and the flies over the grass drawn (none when no grass was)
+	auto const insects{gfx::FieldInsects::Now()};
+	if ((triangles > 0) && insects.Any())
+	{
+		auto const atlas{butterflyAtlas()};
+		if (atlas != null_handle)
+		{
+			m_textures.bind(4, atlas);
+		}
+		m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderInsects(view, modelview, insects, atlas != null_handle));
+	}
+}
+
+// the atlas of the butterflies and the moths, fetched the first time; null_handle without it (looked up quietly, only the flies are
+// drawn then)
+texture_handle opengl46_renderer::butterflyAtlas()
+{
+	if (false == butterflyAtlasTried)
+	{
+		butterflyAtlasTried = true;
+		butterflyAtlasHandle = gfx::ButterflyAtlasThere() ? Fetch_Texture("fx/butterflies") : null_handle;
+	}
+	return butterflyAtlasHandle;
+}
+
+// hands a modelview to the model block of the draws which follow
+void opengl46_renderer::modelviewOfDraws(glm::mat4 const &modelview)
+{
+	model_ubs.set_modelview(modelview);
+	model_ubo->update(model_ubs);
+}
+
+// the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the moths of the atlas fx/butterflies
+void opengl46_renderer::renderMoths(glm::mat4 const &future)
+{
+	auto const &swarms{gfx::Moths.Swarms()};
+	if (swarms.empty())
+	{
+		return;
+	}
+	auto const atlas{butterflyAtlas()};
+	if (atlas == null_handle)
+	{
+		return;
+	}
+	glDebug("render moths");
+	// as a model of a plain material (Diffuse 255, Specular 0)
+	model_ubs.future = future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 0.f, 0.f, 1.f);
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	// the atlas at unit 4 (insects.frag)
+	m_textures.bind(4, atlas);
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderMoths(view, m_renderpass.pass_camera.position(), modelview, swarms));
+}
+
+// the butterflies and the flies at the places of the classic terrain painted with grass or water near the camera
+void opengl46_renderer::renderInsectPlaces(glm::mat4 const &future)
+{
+	auto const insects{gfx::FieldInsects::Now()};
+	if (false == insects.Any())
+	{
+		return;
+	}
+	auto const atlas{butterflyAtlas()};
+	auto const &places{insectPlaces.Gather(m_renderpass.pass_camera.position(), insects, atlas != null_handle)};
+	if (places.empty())
+	{
+		return;
+	}
+	glDebug("render insects");
+	// as the grass: they bring their colour, the lights do the rest
+	model_ubs.future = future;
+	model_ubs.param[0] = glm::vec4(1.f);
+	model_ubs.param[1] = glm::vec4(1.f, 1.f, 0.f, 1.f); // diffuse, specular, reflection, glossiness
+	model_ubs.param[2] = glm::vec4(0.f);
+	model_ubs.emission = 0.f;
+	model_ubs.alpha_mult = 1.f;
+	model_ubs.opacity = 0.5f;
+	if (atlas != null_handle)
+	{
+		m_textures.bind(4, atlas);
+	}
+	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
+	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderInsectPlaces(view, modelview, places, insects));
 }
 
 void opengl46_renderer::Render_particles()

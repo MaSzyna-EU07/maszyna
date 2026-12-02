@@ -10,6 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/opengl46/opengl46grass.h"
 
+#include <array>
+#include <format>
+
 #include "rendering/openglcamera.h"
 #include "model/Texture.h"
 #include "utilities/Globals.h"
@@ -70,6 +73,50 @@ bool opengl46_grass::init()
 	m_uniforms.dry = 19;
 	m_uniforms.season = 23;
 	m_state = 1;
+	return true;
+}
+
+bool opengl46_grass::initInsects()
+{
+	if (insectState != 0)
+		return insectState > 0;
+	insectState = -1;
+	try
+	{
+		gl::shader const vertex("insects.vert");
+		gl::shader const fragment("insects.frag");
+		insectProgram = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
+	}
+	catch (gl::shader_exception const &e)
+	{
+		ErrorLog(std::format("heightmap terrain: can't use the shader of the insects over the grass: {}", e.what()));
+		return false;
+	}
+	if (m_vao == nullptr)
+		m_vao = std::make_unique<gl::vao>();
+	insectState = 1;
+	return true;
+}
+
+bool opengl46_grass::initMoths()
+{
+	if (mothState != 0)
+		return mothState > 0;
+	mothState = -1;
+	try
+	{
+		gl::shader const vertex("moths.vert");
+		gl::shader const fragment("insects.frag");
+		mothProgram = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
+	}
+	catch (gl::shader_exception const &e)
+	{
+		ErrorLog(std::format("can't use the shader of the moths: {}", e.what()));
+		return false;
+	}
+	if (m_vao == nullptr)
+		m_vao = std::make_unique<gl::vao>();
+	mothState = 1;
 	return true;
 }
 
@@ -159,4 +206,116 @@ std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const 
 	// the units of the textures were taken behind the back of the texture cache
 	opengl_texture::reset_unit_cache();
 	return triangles();
+}
+
+std::size_t opengl46_grass::RenderInsects(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, gfx::FieldInsects const &Insects, bool const Atlas)
+{
+	if ((false == Insects.Any()) || chunk_draws().empty() || (false == initInsects()) || (m_vao == nullptr))
+		return 0;
+	// the locations insects.vert gives its uniforms, those of grass.vert and the counts of the insects
+	GLint constexpr tileLocation{0};
+	GLint constexpr part{1};
+	GLint constexpr chunkplace{2};
+	GLint constexpr camera{3};
+	GLint constexpr wind{5};
+	GLint constexpr insects{24};
+	insectProgram->bind();
+	m_vao->bind();
+	::glDisable(GL_CULL_FACE);
+	::glUniform4fv(wind, 1, glm::value_ptr(frame().wind));
+	std::size_t triangles{0};
+	auto const &tileDraws{tile_draws()};
+	for (auto const &chunkDraw : chunk_draws())
+	{
+		auto const lookup{m_textures.find(chunkDraw.id)};
+		if (lookup == m_textures.end())
+			continue;
+		bool bound{false};
+		for (auto i = chunkDraw.first; i < chunkDraw.first + chunkDraw.count; ++i)
+		{
+			auto const &draw{tileDraws[i]};
+			if (draw.distance > Insects.reach)
+				continue;
+			auto const butterflies{Atlas ? Insects.ButterfliesOf(draw.tile.z, draw.part.z, draw.part.w) : 0};
+			auto const flies{Insects.FliesOf(draw.tile.z, draw.part.z, draw.part.w)};
+			if (butterflies + flies == 0)
+				continue;
+			if (false == bound)
+			{
+				// the chunk is drawn relative to its corner, the heights as they are
+				Modelview(glm::translate(View, glm::vec3{chunkDraw.offset}));
+				::glUniform4fv(chunkplace, 1, glm::value_ptr(chunkDraw.chunk));
+				::glUniform4fv(camera, 1, glm::value_ptr(chunkDraw.camera));
+				std::array<GLuint, 3> const units{lookup->second.heights, lookup->second.density, lookup->second.holes};
+				::glBindTextures(0, static_cast<GLsizei>(units.size()), units.data());
+				bound = true;
+			}
+			::glUniform4fv(tileLocation, 1, glm::value_ptr(draw.tile));
+			::glUniform4fv(part, 1, glm::value_ptr(draw.part));
+			::glUniform4f(insects, static_cast<float>(butterflies), static_cast<float>(flies), Insects.reach, 0.f); // a tile
+			// two quads, the wings of a butterfly (a fly takes the first one)
+			::glDrawArraysInstanced(GL_TRIANGLES, 0, 12, butterflies + flies);
+			triangles += static_cast<std::size_t>(butterflies) * 4 + static_cast<std::size_t>(flies) * 2;
+		}
+	}
+	::glEnable(GL_CULL_FACE);
+	gl::vao::unbind();
+	opengl_texture::reset_unit_cache();
+	return triangles;
+}
+
+std::size_t opengl46_grass::RenderInsectPlaces(glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::InsectPlace> const &Places, gfx::FieldInsects const &Insects)
+{
+	if (Places.empty() || (false == initInsects()))
+		return 0;
+	GLint constexpr tileLocation{0};
+	GLint constexpr part{1};
+	GLint constexpr camera{3};
+	GLint constexpr wind{5};
+	GLint constexpr insects{24};
+	insectProgram->bind();
+	m_vao->bind();
+	::glDisable(GL_CULL_FACE);
+	// the places are relative to the camera, at the origin of the view
+	Modelview(View);
+	::glUniform4f(wind, 0.f, 0.f, 0.f, gfx::InsectPlaces::Time());
+	::glUniform4f(camera, 0.f, 0.f, 0.f, 0.f);
+	std::size_t triangles{0};
+	for (auto const &place : Places)
+	{
+		::glUniform4fv(tileLocation, 1, glm::value_ptr(place.point));
+		::glUniform4fv(part, 1, glm::value_ptr(place.ground));
+		::glUniform4f(insects, static_cast<float>(place.butterflies), static_cast<float>(place.flies), Insects.reach, 1.f); // a place
+		::glDrawArraysInstanced(GL_TRIANGLES, 0, 12, place.butterflies + place.flies);
+		triangles += static_cast<std::size_t>(place.butterflies) * 4 + static_cast<std::size_t>(place.flies) * 2;
+	}
+	::glEnable(GL_CULL_FACE);
+	gl::vao::unbind();
+	return triangles;
+}
+
+std::size_t opengl46_grass::RenderMoths(glm::mat4 const &View, glm::dvec3 const &Camera, std::function<void(glm::mat4 const &)> const &Modelview, std::vector<gfx::moths::DrawnSwarm> const &Swarms)
+{
+	if (Swarms.empty() || (false == initMoths()))
+		return 0;
+	GLint constexpr seed{0};
+	GLint constexpr clockLocation{1};
+	GLsizei constexpr vertices{120}; // ten moths, two quads each (moths.vert)
+	mothProgram->bind();
+	m_vao->bind();
+	// the wings are single quads seen from both sides
+	::glDisable(GL_CULL_FACE);
+	std::size_t triangles{0};
+	// the clock of the insects, from 0 again every hour (moths.vert)
+	::glUniform1f(clockLocation, gfx::InsectPlaces::Time());
+	for (auto const &swarm : Swarms)
+	{
+		Modelview(glm::translate(View, glm::vec3{swarm.position - Camera}));
+		::glUniform1ui(seed, swarm.seed);
+		::glDrawArrays(GL_TRIANGLES, 0, vertices);
+		triangles += vertices / 3;
+	}
+	::glEnable(GL_CULL_FACE);
+	gl::vao::unbind();
+	return triangles;
 }

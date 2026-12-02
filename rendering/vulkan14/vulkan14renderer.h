@@ -31,6 +31,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/temporalaa.h"
 #include "rendering/common/freecameramotion.h"
 #include "rendering/common/screenreflections.h"
+#include "rendering/common/fieldinsects.h"
+#include "rendering/common/moths.h"
 #include "rendering/particles.h"
 #include "model/material.h"
 #include "vehicle/Camera.h"
@@ -40,10 +42,12 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <string_view>
 
 class world_environment;
 struct texture_source;
 struct VkRenderingInfo;
+struct VkDescriptorImageInfo;
 namespace vk14
 {
 struct scene_program;
@@ -515,6 +519,18 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_particlesoft{false};
 	// the grass of the heightmap terrain seen from the main view, over the opaque scene (opengl46_renderer::Render_grass())
 	void render_grass(glm::mat4 const &Future);
+	// the butterflies and the flies over the grass of the tiles render_grass() drew (gfx::FieldInsects)
+	void renderInsects(gfx::FieldInsects const &insects);
+	// the butterflies and the flies at the places of the classic terrain near the camera (gfx::InsectPlaces)
+	void renderInsectPlaces(glm::mat4 const &future);
+	// the swarms of moths at the lit lamps (gfx::moths), worked out by moths.vert, the pictures of the atlas of the butterflies
+	void renderMoths(glm::mat4 const &future);
+	// a program of the insects or the moths, made the first time; nullptr when it can't be
+	vk14::scene_program *insectProgram(std::shared_ptr<vk14::scene_program> &program, bool &tried, std::string_view vertex);
+	// the atlas of the butterflies, looked for the first time: whether it's made (Atlas its image, white till then)
+	bool butterflyAtlas(VkDescriptorImageInfo &atlas);
+	// the draws of the insects of a chunk of the grass which follow: its textures and constants. returns: false when no draw is left
+	bool bindInsectChunk(glm::mat4 const &modelview, glm::vec4 const &camera, VkDescriptorImageInfo const *descriptors, vk14::draw_constants &constants);
 	// a pass of the post-processing: the fragment shader drawn over the whole of the target, reading the images (Pass: a pass of
 	// its own, for the gpu times). Repeated: a bit for each input read texel by texel and repeated (the noise of the ssao)
 	void post_pass(char const *Fragment, vk14::image &Target, std::vector<vk14::image *> const &Inputs, vk14::draw_constants const &Constants, char const *Pass = nullptr, unsigned const Repeated = 0);
@@ -617,6 +633,10 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	texture_handle m_suntexture{-1};
 	texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};
+	// the atlas of the butterflies and the moths (butterflyAtlas()), looked for once they're first drawn
+	texture_handle butterflyAtlasHandle{null_handle};
+	bool butterflyAtlasTried{false};
+	gfx::InsectPlaces insectPlaces; // the places of the insects on the classic terrain (renderInsectPlaces())
 	texture_handle m_headlightstexture{-1};
 	texture_handle m_precipitationtexture{-1};
 	float m_precipitationovercast{-1.f};
