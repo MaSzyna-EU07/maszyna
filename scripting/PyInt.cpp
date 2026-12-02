@@ -23,6 +23,33 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
+// the folders site.addsitepackages() puts on sys.path (python64 and python64\Lib\site-packages on Windows,
+// lib/python3.x/site-packages elsewhere), the same way, but without running the .pth files in them. importing site
+// doesn't run its main() when the interpreter was started without it
+constexpr char const *site_packages_code = R"(
+import os, site, sys
+_known = {site.makepath(_path)[1] for _path in sys.path if _path}
+for _folder in site.getsitepackages():
+    if os.path.isdir(_folder):
+        _folder, _case = site.makepath(_folder)
+        if _case not in _known:
+            sys.path.append(_folder)
+            _known.add(_case)
+)";
+
+// appends the folders of the installed packages (site-packages) of the interpreter to sys.path, as the site module does,
+// but without running the .pth files in them. returns false when they couldn't be told or added
+auto add_site_packages() -> bool
+{
+	PyObject *globals = PyDict_New();
+	PyObject *result = globals != nullptr ? PyRun_String(site_packages_code, Py_file_input, globals, globals) : nullptr;
+	bool const added = result != nullptr;
+	Py_XDECREF(result);
+	Py_XDECREF(globals);
+	PyErr_Clear();
+	return added;
+}
+
 // the file a script is in, looked for in the path given and then in python/local, and its text. no file name when there's none
 auto read_script(std::string_view File, std::string_view Path) -> std::pair<std::string, std::string>
 {
@@ -352,6 +379,10 @@ auto python_taskqueue::init() -> bool
 		PyConfig config;
 		PyConfig_InitPythonConfig(&config);
 		config.install_signal_handlers = 0; // matches former Py_InitializeEx(0)
+		// no site module: besides putting site-packages on sys.path it runs every .pth file there, and those an older
+		// install left in the game folder (easy-install.pth of a Python 2.7 one) put its Pillow ahead of the one the game
+		// comes with, so the import failed and no screen was drawn. add_site_packages() puts the folders on sys.path instead
+		config.site_import = 0;
 
 		PyStatus status = PyConfig_SetString(&config, &config.home, pythonhome);
 		if (PyStatus_Exception(status))
@@ -374,6 +405,11 @@ auto python_taskqueue::init() -> bool
 			return false;
 		}
 		PyConfig_Clear(&config);
+	}
+
+	if (false == add_site_packages())
+	{
+		ErrorLog("Python Interpreter: failed to add the site-packages folders to sys.path");
 	}
 
 	// make CWD-local packages (e.g. the asset-side "scripts" package used by
