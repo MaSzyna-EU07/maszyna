@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "version_info.h"
+#include <set>
 #include "world/worldlogiccache.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
@@ -220,9 +221,14 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     // deserialize content from the provided input
 	auto timelast { std::chrono::steady_clock::now() };
+    // where the statement begins on the tape being recorded, and where its first node went
+    auto statementstart { state->recording ? state->recorder.position() : 0 };
     std::string token { Input.getToken<std::string>() };
     while( false == token.empty() ) {
 
+        if( true == state->recording ) {
+            simulation::Region->take_insert();
+        }
 		auto lookup = state->functionmap.find( token );
 		if( lookup != state->functionmap.end() ) {
             lookup->second();
@@ -237,6 +243,16 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
         else {
             ErrorLog( "Bad scenario: unexpected token \"" + token + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( Input.Line() - 1 ) + ")" );
+        }
+
+        if( true == state->recording ) {
+            world_logic_cache::statement item;
+            item.offset = statementstart;
+            if( auto const location { simulation::Region->take_insert() }; location.has_value() ) {
+                item.region = world_logic_cache::statement_region( location->x, location->z );
+            }
+            state->statements.push_back( item );
+            statementstart = state->recorder.position();
         }
 
 		auto timenow = std::chrono::steady_clock::now();
@@ -262,11 +278,20 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
         auto const bytes { state->recorder.finish() };
-        if( auto const error { world_logic_cache::write( FileOnDiskToWrite( cachefile ), bytes, files, logic_cache_engine(), state->cachesettings ) }; false == error.empty() ) {
+        if( auto const error { world_logic_cache::write( FileOnDiskToWrite( cachefile ), bytes, files, logic_cache_engine(), state->cachesettings, state->statements ) }; false == error.empty() ) {
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
         }
         else {
-            WriteLog( "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, " + std::to_string( bytes.size() ) + " bytes" );
+            std::set<std::uint64_t> regions;
+            std::size_t packagewide { 0 };
+            for( auto const &item : state->statements ) {
+                if( item.region == 0 ) { ++packagewide; }
+                else { regions.insert( item.region ); }
+            }
+            WriteLog(
+                "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
+                + std::to_string( bytes.size() ) + " bytes; " + std::to_string( state->statements.size() ) + " statements in " + std::to_string( regions.size() )
+                + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package" );
         }
         state->recording = false;
     }

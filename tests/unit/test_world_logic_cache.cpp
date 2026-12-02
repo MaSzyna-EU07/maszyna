@@ -75,3 +75,21 @@ TEST_CASE("the logic cache is read back while it's current, and refused when the
 	CHECK_FALSE(world_logic_cache::read(cachefile, engine, settings, back).empty());
 	CHECK_FALSE(world_logic_cache::read(folder.path("missing.logic.eu07"), engine, settings, back).empty());
 }
+
+TEST_CASE("the statements of the logic cache: their regions of 8192 m and their table as bytes") {
+	// a region of the logic is a tile of level 10 of the plane, 8192 m from the zero of .scn
+	auto const at_zero{world_logic_cache::statement_region(0.0, 0.0)};
+	CHECK(at_zero != 0);
+	CHECK(world_logic_cache::statement_region(8191.999, 8191.999) == at_zero);
+	CHECK(world_logic_cache::statement_region(8192.0, 0.0) != at_zero);
+	CHECK(world_logic_cache::statement_region(-0.001, 0.0) != at_zero);
+	CHECK(world_geometry::tile_id::from_raw(at_zero).level() == world_geometry::logic_region_level);
+	std::vector<world_logic_cache::statement> const table{{0, 0}, {17, at_zero}, {17'000'000'000ULL, world_logic_cache::statement_region(400'000.0, -3.5)}, {17'000'000'123ULL, 0}};
+	auto const bytes{world_logic_cache::encode_statements(table)};
+	std::vector<world_logic_cache::statement> back;
+	REQUIRE(world_logic_cache::decode_statements(bytes, back));
+	CHECK(back == table);
+	for (std::size_t length = 0; length < bytes.size(); ++length)
+		CHECK_FALSE(world_logic_cache::decode_statements(std::string_view{bytes}.substr(0, length), back));
+	CHECK_FALSE(world_logic_cache::decode_statements(bytes + "x", back));
+}

@@ -25,6 +25,24 @@ http://mozilla.org/MPL/2.0/.
 namespace world_logic_cache {
 
 inline constexpr std::uint32_t tape_tag{world_cache::four_cc('T', 'A', 'P', 'E')};
+inline constexpr std::uint32_t statements_tag{world_cache::four_cc('S', 'T', 'M', 'T')};
+
+// a statement of the scenery on the tape: where its first entry is, and the region of the logic it belongs to, a tile of level 10 of
+// the plane body (8192 m) where it put its first node or shape, or none (0) for a statement of the whole package: an event with no
+// place, the time, the weather, a trainset. the logic still loads whole, in the order of the tape; the table is what loading it by
+// regions will go by (section 13, D4)
+struct statement {
+	std::uint64_t offset{0};
+	std::uint64_t region{0};
+
+	friend bool operator==(statement const &, statement const &) = default;
+};
+// the region of a statement that put its first node or shape at the point, in metres of the scenery
+std::uint64_t statement_region(double X, double Z);
+// the table as bytes: the offsets as differences, in variable-length integers
+std::string encode_statements(std::vector<statement> const &Statements);
+// returns false, leaving the table as it was, if the bytes aren't a whole table
+bool decode_statements(std::string_view Bytes, std::vector<statement> &Statements);
 // the tape goes into package blocks of this size at most
 inline constexpr std::size_t tape_part_size{64u * 1024u * 1024u};
 
@@ -52,7 +70,7 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 
 // writes the cache of the tape (its bytes, and the names of the files it was recorded from), through a temporary file. returns the
 // empty string on success, the reason of the failure otherwise
-std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings);
+std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, std::vector<statement> const &Statements = {});
 // reads the bytes of the tape of the cache, if the cache is there and current: of this engine, whole, and made from the files and
 // settings as they are now. returns the empty string when the tape can be replayed, the reason why not otherwise
 std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape);

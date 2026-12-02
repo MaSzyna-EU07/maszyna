@@ -52,6 +52,71 @@ std::pair<std::uint64_t, std::uint64_t> file_state(std::string const &Name) {
 
 } // namespace
 
+std::uint64_t statement_region(double const X, double const Z) {
+	auto const tile{world_geometry::plane_tile_at({world_geometry::micrometres(X), 0, world_geometry::micrometres(Z)}, world_geometry::logic_region_level)};
+	return tile.raw();
+}
+
+namespace {
+
+void put_varint(std::string &Output, std::uint64_t Value) {
+	while (Value >= 0x80) {
+		Output.push_back(static_cast<char>((Value & 0x7F) | 0x80));
+		Value >>= 7;
+	}
+	Output.push_back(static_cast<char>(Value));
+}
+
+bool get_varint(std::string_view const Bytes, std::size_t &Position, std::uint64_t &Value) {
+	Value = 0;
+	for (int shift = 0; shift < 64; shift += 7) {
+		if (Position >= Bytes.size())
+			return false;
+		auto const byte{static_cast<std::uint8_t>(Bytes[Position++])};
+		Value |= static_cast<std::uint64_t>(byte & 0x7F) << shift;
+		if ((byte & 0x80) == 0)
+			return true;
+	}
+	return false;
+}
+
+} // namespace
+
+std::string encode_statements(std::vector<statement> const &Statements) {
+	std::string bytes;
+	put_varint(bytes, Statements.size());
+	std::uint64_t previous{0};
+	for (auto const &item : Statements) {
+		put_varint(bytes, item.offset - previous);
+		put_varint(bytes, item.region);
+		previous = item.offset;
+	}
+	return bytes;
+}
+
+bool decode_statements(std::string_view const Bytes, std::vector<statement> &Statements) {
+	std::size_t position{0};
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, position, count) || count > Bytes.size())
+		return false;
+	std::vector<statement> result;
+	result.reserve(static_cast<std::size_t>(count));
+	std::uint64_t offset{0};
+	for (std::uint64_t k = 0; k < count; ++k) {
+		std::uint64_t delta{0};
+		statement item;
+		if (!get_varint(Bytes, position, delta) || !get_varint(Bytes, position, item.region))
+			return false;
+		offset += delta;
+		item.offset = offset;
+		result.push_back(item);
+	}
+	if (position != Bytes.size())
+		return false;
+	Statements = std::move(result);
+	return true;
+}
+
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile) {
 	auto name{Scenariofile};
 	auto const marks{name.find_first_not_of('$')};
@@ -89,7 +154,7 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 	return hash;
 }
 
-std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings) {
+std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, std::vector<statement> const &Statements) {
 	auto const &text{Tape};
 	world_cache::file_contents contents;
 	contents.header.body = world_geometry::body::plane();
@@ -103,6 +168,14 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 		block.tag = tape_tag;
 		block.data.resize(length);
 		std::memcpy(block.data.data(), text.data() + start, length);
+		contents.package.push_back(std::move(block));
+	}
+	if (!Statements.empty()) {
+		auto const table{encode_statements(Statements)};
+		world_cache::package_block block;
+		block.tag = statements_tag;
+		block.data.resize(table.size());
+		std::memcpy(block.data.data(), table.data(), table.size());
 		contents.package.push_back(std::move(block));
 	}
 	// a failure throws, so the temporary file is removed rather than put in place

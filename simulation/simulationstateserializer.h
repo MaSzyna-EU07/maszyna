@@ -21,6 +21,8 @@ struct deserializer_state {
 	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or the bytes of
 	// the tape it replays and their reader
 	parser_tape::writer recorder;
+	// the statements of the scenery on the tape being recorded, with their regions
+	std::vector<world_logic_cache::statement> statements;
 	std::string tape;
 	parser_tape::reader replayer;
 	bool recording { false };

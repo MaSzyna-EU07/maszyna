@@ -69,6 +69,8 @@ public:
 	std::string finish();
 
 	std::size_t entries() const { return m_entries; }
+	// how many bytes the tape has so far: the place of the entry written next
+	std::size_t position() const { return m_bytes.size(); }
 	// the names of the files the tape refers to, in the order of their indices
 	std::vector<std::string> const &files() const { return m_files; }
 
