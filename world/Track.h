@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <deque>
 #include <array>
+#include <memory>
 
 #include <glm/glm.hpp>
 #include <glm/mat4x4.hpp>
@@ -30,6 +31,9 @@ http://mozilla.org/MPL/2.0/.
 
 namespace scene {
 class basic_cell;
+}
+namespace bufferstop {
+struct installation;
 }
 
 enum TTrackType {
@@ -292,6 +296,9 @@ public:
     track_uneven::attribute m_uneven; // plain tracks and switches
     track_buckle::declared m_buckledeclared; // the buckle entered in the scenery; plain rail tracks
     track_buckle::cwr m_cwr; // the welded rail, for the buckling by the temperature
+    // the values of the attributes bufferstop1 and bufferstop2 as the scenery gives them (physics/bufferstop.h), kept to be
+    // written back; empty for none
+    std::array<std::string, 2> m_bufferstopattributes;
 private:
     double fVelocity = -1.0; // ograniczenie prędkości // prędkość dla AI (powyżej rośnie prawdopowobieństwo wykolejenia)
 public:
@@ -431,6 +438,12 @@ public:
         return m_buckle; }
     bool is_buckled() const {
         return track_buckle::active( m_buckle ); }
+    // the buffer stop at the end of the track (0 at its point 1, 1 at its point 2), nullptr for none (physics.bufferstops,
+    // see path_table::InitBufferStops())
+    std::shared_ptr<bufferstop::installation> const &bufferstop( int const End ) const {
+        return m_bufferstops[ End & 1 ]; }
+    void bufferstop( int const End, std::shared_ptr<bufferstop::installation> Stop ) {
+        m_bufferstops[ End & 1 ] = std::move( Stop ); }
     // buckles the track during the game as the values say, or with none straightens it, and makes its geometry again. Cause goes to the log
     bool buckle_now( track_buckle::declared const &Values, std::string const &Cause );
     // the buckling of the tracks by the temperature of the rails, physics.trackbuckling auto; once a minute
@@ -502,6 +515,7 @@ private:
     };
     switch_stray m_switchstray;
     track_buckle::shape m_buckle;
+    std::array<std::shared_ptr<bufferstop::installation>, 2> m_bufferstops;
     // the buckling by the temperature: the passes of the trains over the track, and the pass which will buckle it as its head leaves
     std::uint32_t m_buckle_passes { 0 };
     bool m_buckle_armed { false };
@@ -569,6 +583,14 @@ public:
     // physics.trackcheck: logs the geometry of the rail tracks the checks of world/TrackCheck.h find suspicious
     void
         CheckTracks() const;
+    // physics.bufferstops: makes the buffer stops at the free ends of the rail tracks, of the attributes bufferstop1 and
+    // bufferstop2 of the tracks, and with auto of the models of the stops placed at the ends (world/bufferstops.cpp)
+    void
+        InitBufferStops();
+    // how many there are: none, the vehicles don't look for them
+    std::size_t
+        buffer_stops() const {
+            return m_bufferstopcount; }
     // legacy method, sends list of occupied paths over network
     void
         TrackBusyList() const;
@@ -578,6 +600,9 @@ public:
     // legacy method, sends state of specified path section over network
     void
         IsolatedBusy( std::string const &Name ) const;
+
+private:
+    std::size_t m_bufferstopcount { 0 };
 };
 
 //---------------------------------------------------------------------------

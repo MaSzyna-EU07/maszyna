@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
 #include "simulation/blackboxrecorder.h"
+#include "physics/bufferstop.h"
 
 #include "utilities/Globals.h"
 #include "world/Event.h"
@@ -151,6 +152,26 @@ state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::not
     tell( derailment::derailed_name( Vehicle.name() ) );
     Blackbox.derailed( &Vehicle, Notice );
     test().vehicle_derailed( Vehicle, Notice );
+}
+
+void
+state_manager::report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice ) {
+
+    auto const text { bufferstop::cell_text( Notice ) };
+    auto const tell { [ & ]( std::string const &Name ) {
+        if( auto *cell { Memory.find( Name ) } ) {
+            cell->UpdateValues(
+                text,
+                Notice.velocity,
+                static_cast<double>( static_cast<int>( Notice.result ) ),
+                basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+        }
+        if( auto *launched { Events.FindEvent( Name ) } ) {
+            Events.AddToQuery( launched, &Vehicle );
+        }
+    } };
+    tell( std::string( bufferstop_name ) );
+    tell( bufferstop::cell_name( Notice.track ) );
 }
 
 // legacy method, calculates changes in simulation state over specified time

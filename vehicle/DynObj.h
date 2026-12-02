@@ -1035,6 +1035,9 @@ public:
     TDynamicObject * Neighbour(int &dir);
     // updates potential collision sources
     void update_neighbours();
+    // physics.bufferstops: finds the buffer stops ahead of the ends of the vehicle, past the neighbours there, and tells
+    // the scenery of a hit of the frame before (vehicle/dynamic/bufferstop.cpp)
+    void update_track_ends();
     // physics.derailment new: the vehicle and the other one, one of them off the track, are in line, close enough
     // across to run into each other
     bool in_line_with( TDynamicObject const &Other ) const;

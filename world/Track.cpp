@@ -789,6 +789,11 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
                 m_cwr = track_buckle::read_cwr( values );
             }
         }
+        else if( str == "bufferstop1" || str == "bufferstop2" ) {
+            // bufferstop<n> <kind>[;<a>[;<b>[;<setback>]]]: a buffer stop at the end n of the track, see physics/bufferstop.h.
+            // checked once the tracks are joined (path_table::InitBufferStops()); the semicolons stay in the token
+            m_bufferstopattributes[ str.back() - '1' ] = parser->getToken<std::string>( false, "\n\r\t " );
+        }
         else if( str == "friction" ) {
             // memory cell holding friction value modifiers
             m_friction.first = parser->getToken<std::string>();
@@ -2952,6 +2957,11 @@ TTrack::export_as_text_( std::ostream &Output ) const {
     Output << track_uneven::write_attribute( m_uneven, eType == tt_Switch );
     if( eType == tt_Normal && iCategoryFlag == 1 ) {
         Output << track_buckle::write_buckle( m_buckledeclared ) << track_buckle::write_cwr( m_cwr );
+    }
+    for( std::size_t end = 0; end < m_bufferstopattributes.size(); ++end ) {
+        if( false == m_bufferstopattributes[ end ].empty() ) {
+            Output << "bufferstop" << end + 1 << ' ' << m_bufferstopattributes[ end ] << ' ';
+        }
     }
     if( false == m_friction.first.empty() ) {
         Output << "friction " << m_friction.first << ' ';

@@ -1102,6 +1102,16 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.bufferstops")
+    {
+        // marked: the track ends the scenery marks as buffer stops, auto: those and the ends with a model of a stop,
+        // off: none (physics/bufferstop.h)
+        std::string mode;
+        ParseOne(Parser, mode, 1);
+        buffer_stops = bufferstop_mode_of(mode);
+        return true;
+    }
+
     if (token == "controlcoupling.enginecheck")
     {
         ParseOne(Parser, control_coupling_engine_check, 1);
@@ -2602,6 +2612,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.derailment.trustlimits", derailment_trust_limits );
     export_as_text( Output, "physics.trackcheck", track_check );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
+    export_as_text( Output, "physics.bufferstops", std::string{ name_of( buffer_stops ) } );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );
     export_as_text( Output, "gfxrenderer", GfxRenderer );

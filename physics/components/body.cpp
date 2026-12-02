@@ -311,6 +311,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
 				CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
+		buffer_stop_contact(dt);
 		check_pushed_off(dt, std::abs(dL));
 
 	} // liczone dL, predkosc i przyspieszenie
@@ -389,6 +390,7 @@ double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Sh
 		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
 				CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
+		buffer_stop_contact(dt);
 		check_pushed_off(dt, std::abs(dL));
 	} // liczone dL, predkosc i przyspieszenie
 
