@@ -164,9 +164,47 @@ vehicle reads the cell of that vehicle, `<vehicle>:derailed`, not `__simulation.
 | 11 | `track_type` | a track of another kind (a road vehicle on rails, say) |
 | 12 | `trailed_switch` | it trailed through a switch with a movable nose set the other way |
 | 13 | `other` | something else set the derailment (a `SetDamage` command) |
+| 14 | `run_through` | it ran through a switch set the other way faster than 60 km/h (`new`, see [A switch run through](#a-switch-run-through)) |
+| 15 | `split_switch` | running onto a switch run through before from its points it ran forked on the loose blades (`new`) |
 
 The memory cell isn't made by the simulator because a node made at the start would take the random numbers of the
 scene and change every run of a scenery. `eu07_td_off_track_end_scenery_told` is an example.
+
+### A switch run through
+
+A rail vehicle running onto a switch from its frog end by the way the switch isn't set to pushes its blades over
+("rozprucie zwrotnicy", `world/switchfork.h`). It always went that way: the switch is thrown to that way at once, the
+events `<switch>:forced+` / `<switch>:forced-` of the scenery run, and the train goes on along the way it came by (a
+switch with a movable nose derails it, cause 12). Since the run-through PR the switch is also damaged for the rest of
+the run, and the log tells it once for each run-through:
+
+```
+switch zwr02 run through by ep07-424 at 23 km/h
+```
+
+Only a vehicle moving on a loaded scenery counts: one laid onto the tracks as the scenery loads, across a switch set
+the other way, throws it as before and damages nothing. With `physics.derailment new`:
+
+- the damaged switch is out of use, as the rules of PKP PLK have it until it's checked on site (Ir-1 § 5 ust. 14,
+  Ie-10 (E-18) § 29-30):
+  `switch` events (the signaller's levers among them) don't throw it any more, the first refused throw is told
+  (`switch <name> was run through: out of use until checked, its throws refused`). Wheels coming from the frog end by
+  the other way still push it over;
+- a vehicle running onto it from its points (the train that ran through backing over it, which Ir-9 § 9 ust. 10
+  forbids): the flange of its leading wheel pushes the loose blades over to the other way (`Switch "<name>", run through
+  before, gave way under <vehicle> ...`), the axles after it take that way and the vehicle runs forked, as at a switch
+  thrown under it: past the limits of forked running it leaves the rails (`Bad driving: <vehicle> derailed running
+  forked on a switch run through before, ...`, cause 15 `split_switch`);
+- a vehicle running through faster than 60 km/h (`switch_fork::run_through_speed`, a guess above the run-throughs at up
+  to 53 km/h that didn't derail in the reports of PKBWK) leaves the rails at it (cause 14 `run_through`).
+
+With `monitor` (the default) nothing of that happens: the log tells what `new` would do (`derailment monitor: switch
+<name> was run through, physics.derailment new refuses its throws`, `derailment monitor: <vehicle> ran onto switch
+"<name>" from its points, run through before: ...`). `old` and `off`: the log line of the run-through only.
+
+A scenery that wants to react declares the memory cell and the event `__simulation.runthrough`, as for a derailment:
+the cell gets the text `<switch> <vehicle>`, value 1 the speed [km/h], value 2 the way the blades were pushed over to,
+then the event runs, the vehicle its activator.
 
 A signal is passed at danger when the head of a train goes past a signal which its driver
 has in its speed table, showing stop. So it's the driver's view that counts: a train without
@@ -661,6 +699,18 @@ On `staging` f15ea405, before the switch fork, the six thrown facing cases fail:
 by the way the switch was set to then (the locomotive jumped 0.78 m off its track at the end of the switch), the train
 split onto the two tracks with nothing in the log, and the AI traced its route through the switch as set (after the
 throw under the standing train through `tor1p`, track 1, while its head was on track 2).
+
+The `eu07_td_switch_run_through_*` cases (fragment `td_switch_run_through.scn`, see [A switch run through](#a-switch-run-through))
+run through `zwr02` from its frog end: the route of track 1 sets it for the train, and as the train starts on track 1
+(`event2` of `tdo_n1734`) it is thrown back to track 2. The fragment declares `__simulation.runthrough`, whose
+event checks the switch and the way in the cell.
+
+| case | what | result |
+| --- | --- | --- |
+| `eu07_td_switch_run_through_trailing` | the timetable train (EU07 and three coaches) runs through at 40 km/h | stays on the rails, the switch is told run through, the scenery is told; stops at Przystanek after 1403 m |
+| `eu07_td_switch_run_through_trailing_new` | as above, `physics.derailment new`; the switch thrown back to track 2 under the coaches once the locomotive is on the line | under 60 km/h it stays on the rails; the throw is refused, the coaches go on along track 1 |
+| `eu07_td_switch_run_through_backs` | an EU07 alone runs through at 26 km/h, stops on the line before a memory cell at stop at z 1500, changes direction and backs over `zwr02` from its points | `monitor`: backs onto track 1 on the rails, the log tells what `new` would do; passes on `tdo_n1744` |
+| `eu07_td_switch_run_through_backs_derails` | as above, `physics.derailment new` | its leading wheel pushes the loose blades to track 2, the rear bogie takes it: forked, it derails (`split_switch`) at 32 km/h, which ends the test |
 
 ### Cases on a mission of a scenery
 

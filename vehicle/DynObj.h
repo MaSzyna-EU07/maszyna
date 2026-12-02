@@ -686,6 +686,9 @@ private:
     void update_forks();
     // running forked past what the vehicle takes, as physics.derailment has it
     void fork_past( fork_watch &Watch, int const Side, std::string const &Why );
+    // the leading axle ran onto the Switch, run through before, from its points: its flange pushes the loose blades over,
+    // the axles after it run forked (physics.derailment new), or the log tells they would (monitor)
+    void split_at( TTrack &Switch );
 
     std::string rTypeName; // nazwa typu pojazdu
 	std::string rReplacableSkin; // nazwa tekstury pojazdu

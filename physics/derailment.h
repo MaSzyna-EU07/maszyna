@@ -248,7 +248,9 @@ enum class reason : std::uint8_t {
 	track_gauge = 10, // the gauge of the track doesn't fit the vehicle
 	track_type = 11, // a track of another kind than the vehicle
 	trailed_switch = 12, // it trailed through a switch with a movable nose set the other way
-	other = 13 // something else derailed it: a SetDamage command of a scenery
+	other = 13, // something else derailed it: a SetDamage command of a scenery
+	run_through = 14, // it ran through a switch set the other way too fast (new, world/switchfork.h)
+	split_switch = 15 // running onto a switch run through before from its points it ran forked on the loose blades (new)
 };
 // the name of the cause in the log and the memory cell, e.g. "end_of_track"
 std::string_view reason_name(reason Reason);

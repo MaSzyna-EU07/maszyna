@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 // a switch thrown under a train (forked running, "jazda widłowa"). the wheels past the tips of the blades stay on the
@@ -91,5 +93,51 @@ state coupling(double Offset);
 // a heading (x, z) of the plane of the scenery as an angle [rad], the way DynObj and TTrackFollower have it:
 // atan2(-x, z)
 double heading(double X, double Z);
+
+// ---- a switch run through ("rozprucie zwrotnicy")
+//
+// an axle coming onto a switch from its frog end by the way the switch isn't set to: its wheel flanges push the blades
+// over to that way, against the drive and the lock. the blades follow the wheels, so the train goes on along the way it
+// came by (TTrack::SwitchForced(), as it always did here), but the switch is damaged: its blades may be bent or no longer
+// fit the stock rail, its lock and its drive broken, and the signal box loses the detection of its position. the rules
+// of PKP PLK take such a switch out of use until it's been checked on site (Ir-1 § 5 ust. 14, Id-4 annex 17, Ie-10 (E-18)
+// §29 ust. 5 and §30), and forbid the train that ran through it to back over it (Ir-9 § 9 ust. 10): the blades, locked no
+// more, may gape or stand between the two ways, and a move from the points splits on them. here the switch stays damaged
+// for the rest of the run: physics.derailment new refuses the throws of the events (the signaller's levers among them),
+// and the flange of the leading wheel of each vehicle running onto it from its points pushes the loose blades over to the
+// other way: the axles after it take that way, the vehicle runs forked and the limits of forked running above derail it
+// (TDynamicObject::split_at()). monitor tells both in the log and changes nothing; old and off neither. every switch is
+// taken as trailable, as it always was here: it's thrown by the wheels, not left between the ways
+
+// the axle came onto the switch from its frog end by the way Path [0, 1]; the switch is set the Set way: it runs through
+bool runs_through(int Path, int Set);
+
+// the way the loose blades of a switch run through before, set the Set way, go to under the flange of a wheel running
+// onto it from its points: the other one
+int pushed_over(int Set);
+
+// the speed [km/h] above which running through a switch derails the vehicle that does it (physics.derailment new). no
+// rule or report gives one. the run-throughs the Polish accident board looked into didn't derail the train that ran
+// through: an SA138 at 35-39 km/h (PKBWK 2/2025, Gdynia Główna 2023), an EMU at about 53 km/h (PKBWK 6/2024,
+// Skierniewice 2023), only the switch and its point machine were damaged. the limit is taken above them, so that none of
+// those would derail here; a guess, to be replaced by a number from a source
+inline constexpr double run_through_speed{60.0};
+bool run_through_derails(double Speed);
+
+// what physics.derailment does about a switch run through
+enum class run_through_model {
+	legacy, // old, off: the log line and the damage only
+	monitor, // the log tells what new would do
+	physical // new
+};
+struct run_through_rules {
+	bool refuses_throws{false}; // the throws of the events are refused
+	bool derails{false}; // a vehicle the switch splits, or that runs through it too fast, leaves the rails
+	bool tells{false}; // the log tells what new would do: a throw it would refuse, a vehicle it would derail
+};
+run_through_rules rules_of(run_through_model Model);
+
+// the log line of a run-through: "switch <name> run through by <vehicle> at <speed> km/h"
+std::string run_through_text(std::string_view Switch, std::string_view Vehicle, double Speed);
 
 } // namespace switch_fork

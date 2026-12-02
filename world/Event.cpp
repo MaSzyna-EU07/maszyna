@@ -1897,6 +1897,11 @@ switch_event::run_() {
     for( auto &target : m_targets ) {
         auto *targettrack { static_cast<TTrack *>( std::get<scene::basic_node *>( target ) ) };
         if( targettrack == nullptr ) { continue; }
+        // a switch run through stays as the wheels left it, out of use until checked (physics.derailment new)
+        if( targettrack->eType == tt_Switch
+         && targettrack->throw_refused( m_switchstate ) ) {
+            continue;
+        }
         // event effect code
         targettrack->Switch(
             m_switchstate,

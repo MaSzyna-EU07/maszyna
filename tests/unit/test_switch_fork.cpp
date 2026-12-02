@@ -292,3 +292,75 @@ TEST_CASE("switch fork: coupled vehicles forked on the switch of td.scn") {
 	// 15.5 m into the switch, the ends 0.48 m apart
 	CHECK(*derails == doctest::Approx(15.5).epsilon(0.03));
 }
+
+// a switch run through ("rozprucie zwrotnicy"): an axle coming onto it from the frog end by the way it isn't set to
+
+TEST_CASE("switch run through: an axle from the frog end by the way the switch isn't set to") {
+	// set the way it comes by: it runs on as it always did
+	CHECK_FALSE(sf::runs_through(0, 0));
+	CHECK_FALSE(sf::runs_through(1, 1));
+	// set the other way: its flanges push the blades over
+	CHECK(sf::runs_through(0, 1));
+	CHECK(sf::runs_through(1, 0));
+	// the set way is taken by its lowest bit, as TTrack::Switch() does
+	CHECK_FALSE(sf::runs_through(1, 3));
+	CHECK(sf::runs_through(0, 3));
+	// no way of the switch, a crossroads or a turntable: no run-through
+	CHECK_FALSE(sf::runs_through(-1, 0));
+	CHECK_FALSE(sf::runs_through(2, 0));
+}
+
+TEST_CASE("switch run through: the loose blades under a wheel from the points") {
+	// the flange of the leading wheel pushes them over to the other way: the axles after it take that one, forked
+	CHECK(sf::pushed_over(0) == 1);
+	CHECK(sf::pushed_over(1) == 0);
+	CHECK(sf::pushed_over(3) == 0);
+	// the leading axle keeps the way it ran onto, the one after it is on the other: forked
+	CHECK(sf::forked(sf::pushed_over(1), 1));
+	CHECK(sf::forked(sf::pushed_over(0), 0));
+}
+
+TEST_CASE("switch run through: the speed it derails over") {
+	CHECK(sf::run_through_speed == 60.0);
+	// a shunting move, a train leaving a station: the train passes, the switch is damaged
+	CHECK_FALSE(sf::run_through_derails(0.0));
+	CHECK_FALSE(sf::run_through_derails(25.0));
+	// the run-throughs of the accident reports, none of them derailed: an SA138 at 35-39 km/h (PKBWK 2/2025), an EMU at
+	// about 53 km/h (PKBWK 6/2024)
+	CHECK_FALSE(sf::run_through_derails(39.0));
+	CHECK_FALSE(sf::run_through_derails(53.0));
+	CHECK_FALSE(sf::run_through_derails(60.0));
+	// over it the leading wheel climbs
+	CHECK(sf::run_through_derails(60.5));
+	CHECK(sf::run_through_derails(80.0));
+	// going backwards the speed counts the same
+	CHECK(sf::run_through_derails(-80.0));
+	CHECK_FALSE(sf::run_through_derails(-20.0));
+}
+
+TEST_CASE("switch run through: what physics.derailment does about it") {
+	SUBCASE("new refuses the throws and derails, telling nothing more") {
+		auto const rules{sf::rules_of(sf::run_through_model::physical)};
+		CHECK(rules.refuses_throws);
+		CHECK(rules.derails);
+		CHECK_FALSE(rules.tells);
+	}
+	SUBCASE("monitor changes nothing, the log tells") {
+		auto const rules{sf::rules_of(sf::run_through_model::monitor)};
+		CHECK_FALSE(rules.refuses_throws);
+		CHECK_FALSE(rules.derails);
+		CHECK(rules.tells);
+	}
+	SUBCASE("old and off: the log line of the run-through and the damage only") {
+		auto const rules{sf::rules_of(sf::run_through_model::legacy)};
+		CHECK_FALSE(rules.refuses_throws);
+		CHECK_FALSE(rules.derails);
+		CHECK_FALSE(rules.tells);
+	}
+}
+
+TEST_CASE("switch run through: the log line") {
+	CHECK(sf::run_through_text("zwr02", "autotest_eu07_td_x", 23.4) == "switch zwr02 run through by autotest_eu07_td_x at 23 km/h");
+	CHECK(sf::run_through_text("zwr02", "sm42-123", -7.6) == "switch zwr02 run through by sm42-123 at 8 km/h");
+	CHECK(sf::run_through_text("", "sm42-123", 5.0) == "switch (unnamed) run through by sm42-123 at 5 km/h");
+}
