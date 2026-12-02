@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/climatestations.h"
 #include "environment/psychrometry.h"
 #include "environment/weather.h"
+#include "utilities/utilities.h"
 
 namespace climate
 {
@@ -491,8 +492,9 @@ table const &stations()
 {
 	static table const result{[]() {
 		table loaded;
-		// a table beside the simulator (other normals, other stations, wind roses) takes the place of the one built in
-		if (false == loaded.load("climate/stations.txt"))
+		// a table beside the simulator (other normals, other stations, wind roses) takes the place of the one built in. its name
+		// as it's on the disk, as the other files of the data are read (a Climate/Stations.txt made on Windows, found on Linux)
+		if (false == loaded.load(FileOnDisk("climate/stations.txt")))
 			loaded.builtin();
 		return loaded;
 	}()};

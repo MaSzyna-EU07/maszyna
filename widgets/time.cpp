@@ -118,6 +118,9 @@ void ui::time_panel::render_weather()
 	ImGui::Text(STR_C("Weather %s, climate of %s"), weather_mode_name(), scenery_station(weather).name.c_str());
 	if (false == weather.live_status().empty())
 		ImGui::TextWrapped("%s", weather.live_status().c_str());
+	// the terms of the free API of Open-Meteo: its data are under CC BY 4.0, which asks for the source to be named where they're shown
+	if (Global.WeatherMode == global_settings::weather_mode::live)
+		ImGui::TextDisabled("%s", STR_C("Weather data by Open-Meteo.com (CC BY 4.0)"));
 
 	std::array<char const *, static_cast<std::size_t>(climate::preset::count) + 2> kinds{};
 	kinds[0] = STR_C("set by hand");

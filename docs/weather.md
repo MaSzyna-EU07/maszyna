@@ -142,7 +142,11 @@ so the clock of the simulation stays the one of the system; `no` lets it go fast
 weather report (`environment/liveweather.h`, `environment/liveweatherreport.cpp`): the wind at 10 m with its gusts, the visibility,
 what falls by the weather code of the WMO (the freezing rain and drizzle and the fog leaving rime too), the low clouds with a base the
 spread of the temperature and the dew point gives, the middle and the high ones, the temperature and the dew point. The window
-**Time and environment** shows the last report and the place it is of.
+**Time and environment** shows the last report and the place it is of, with the source of the data named under it ("Weather data by
+Open-Meteo.com (CC BY 4.0)"): the free API of Open-Meteo is for non-commercial use, its data under CC BY 4.0, which asks for the
+source to be named where they're shown, and it takes fewer than 10 000 calls a day, 5 000 an hour and 600 a minute from one user.
+One simulator fetches at most one report a minute (`weather.live.interval` 60..300 s of real time, the retry after a minute), so it
+stays far within them.
 
 ## Snow lying
 
