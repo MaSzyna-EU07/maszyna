@@ -880,6 +880,9 @@ set(CORE_SOURCES
 "world/timetablereader.cpp"
 "world/stationnames.cpp"
 "world/eventconditions.cpp"
+# the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
+"world/worldgeometry.cpp"
+"world/worldtiles.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"
@@ -889,6 +892,11 @@ set(CORE_SOURCES
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings)
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+	# the floating-point results as MSVC gives them: no multiply and add fused into one where the target has FMA, which GNU C++
+	# allows by default (docs/world-format-eu07.md, section 6)
+	target_compile_options(eu07_settings INTERFACE -ffp-contract=off)
+endif()
 set_target_properties(eu07_core PROPERTIES
 	ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	FOLDER "libraries")
