@@ -133,6 +133,9 @@ std::uint64_t leaf_id(int const Face, std::uint32_t const I, std::uint32_t const
 
 // the raw id of the ancestor of the tile at the level
 std::uint64_t ancestor(std::uint64_t const Raw, int const Level) {
+	// a level out of range is no tile
+	if (Level < 0 || Level > max_tile_level)
+		return 0;
 	auto const lowest{std::uint64_t{1} << (2 * (max_tile_level - Level))};
 	return (Raw & (~lowest + 1)) | lowest;
 }
@@ -186,8 +189,7 @@ tile_id tile_id::from_raw(std::uint64_t const Raw) {
 tile_id tile_id::from_face_ij(int const Face, int const Level, std::uint32_t const I, std::uint32_t const J) {
 	if (Face < 0 || Face > plane_face || Level < 0 || Level > max_tile_level)
 		return {};
-	auto const side{std::uint64_t{1} << Level};
-	if (I >= side || J >= side)
+	if (auto const side{std::uint64_t{1} << Level}; I >= side || J >= side)
 		return {};
 	auto const shift{max_tile_level - Level};
 	return tile_id{ancestor(leaf_id(Face, I << shift, J << shift), Level)};
@@ -197,7 +199,7 @@ bool tile_id::valid() const {
 	if (m_id == 0 || (m_id >> face_shift) > static_cast<std::uint64_t>(plane_face))
 		return false;
 	// the marker bit sits at an even distance from the bottom
-	return (lowest_bit() & 0x1555'5555'5555'5555ull) != 0;
+	return (lowest_bit() & 0x1555'5555'5555'5555ULL) != 0;
 }
 
 int tile_id::face() const {
@@ -292,12 +294,16 @@ tile_id tile_at(glm::dvec3 const &Direction, int const Level) {
 }
 
 glm::dvec3 centre_direction(tile_id const Tile) {
+	if (!Tile.valid())
+		return {};
 	auto const cell{Tile.to_face_ij()};
 	auto const side{static_cast<double>(std::uint64_t{1} << Tile.level())};
 	return face_st_direction(cell.face, (cell.i + 0.5) / side, (cell.j + 0.5) / side);
 }
 
 glm::dvec3 corner_direction(tile_id const Tile, int const Corner) {
+	if (!Tile.valid())
+		return {};
 	auto const cell{Tile.to_face_ij()};
 	auto const side{static_cast<double>(std::uint64_t{1} << Tile.level())};
 	constexpr std::array<int, 4> corner_i{0, 1, 1, 0};
@@ -384,8 +390,7 @@ bool read(std::istream &Input, tile_frame &Frame) {
 	frame.orientation.z = sn_utils::ld_float64(Input);
 	if (!Input || !frame.tile.valid())
 		return false;
-	auto const norm{glm::length(frame.orientation)};
-	if (!(std::abs(norm - 1.0) < 1e-9))
+	if (auto const norm{glm::length(frame.orientation)}; !(std::abs(norm - 1.0) < 1e-9))
 		return false;
 	Frame = frame;
 	return true;
