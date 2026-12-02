@@ -1,0 +1,283 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+// Power lines: the catalogue the power line tool of the editor builds from (data/powerline_catalog.txt, written by hand
+// from the makers' catalogues). One entry a line, "<kind> <code> key=value ...", each naming its source; the numbers are
+// kept here in the units of the simulator (metres, newtons, kilograms), converted from those of the catalogues as read.
+// An entry with check="..." holds a value the source doesn't give (estimated, or measured off a drawing): the editor
+// marks it. Code independent of the rest of the simulator (the standard library only).
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace powerline
+{
+
+double constexpr Gravity{9.80665};
+
+struct Source
+{
+	std::string id;
+	std::string url;
+	std::string title;
+};
+
+// what every entry has: its code, its source and what of it is to be checked
+struct EntryInfo
+{
+	std::string code;
+	std::string source;
+	std::string check; // empty: all of it as the source gives it
+};
+
+// a spun pole of type E: a cone of the same taper all along
+struct SpunPole
+{
+	EntryInfo info;
+	double length{0.0}; // m
+	double force{0.0}; // N, the nominal force at the top
+	double breakForce{0.0}; // N
+	double topDiameter{0.0}; // m
+	double baseDiameter{0.0}; // m
+	double mass{0.0}; // kg
+	std::string mark; // the colour of the band on the head
+};
+
+// a two-branch pole of type ZN: a rectangle narrowing to the top, open between the branches in its middle part
+struct ZnPole
+{
+	EntryInfo info;
+	double length{0.0}; // m
+	double topAcross{0.0}; // m, a: across the line
+	double topAlong{0.0}; // m, b: along the line, the side the openings go through
+	double baseAcross{0.0}; // m, c
+	double baseAlong{0.0}; // m, d
+	double forceAlong{0.0}; // N, Px
+	double forceAcross{0.0}; // N, Py
+	double mass{0.0}; // kg
+	double openingsFrom{0.0}; // share of the length from the top where the openings start
+	double openingsTo{0.0}; // and end
+	int openings{0};
+	double tie{0.0}; // m, the concrete between two openings
+};
+
+// a spun lighting pole: a cone with a thicker butt up to the step, a door to the box in it
+struct LightingPole
+{
+	EntryInfo info;
+	double length{0.0}; // m
+	double topDiameter{0.0}; // m
+	double baseDiameter{0.0}; // m
+	double upperDiameter{0.0}; // m, just above the step
+	double lowerDiameter{0.0}; // m, just below it
+	double step{0.0}; // m above the butt
+	double force{0.0}; // N
+	double breakForce{0.0}; // N
+	double mass{0.0}; // kg
+	double doorHeight{0.0}; // m
+	double doorWidth{0.0}; // m
+	double doorBottom{0.0}; // m above the butt
+};
+
+// an arm for a luminaire: a tube up the head of the pole, a bend, then the reach at its tilt
+struct Arm
+{
+	EntryInfo info;
+	double reach{0.0}; // m
+	double tilt{0.0}; // degrees above the level
+	double height{0.0}; // m, from the bottom of the tube to the end of the reach
+	double mass{0.0}; // kg
+	double tube{0.0}; // m, the outer diameter
+	double vertical{0.0}; // m, the straight part on the head
+	double bend{0.0}; // m, the radius of the bend
+};
+
+enum class ConductorKind
+{
+	bundle, // the cores twisted together, insulated (AsXSn): one rope
+	bare // one wire a phase on insulators (AFL)
+};
+
+struct Conductor
+{
+	EntryInfo info;
+	ConductorKind kind{ConductorKind::bare};
+	int cores{1};
+	double area{0.0}; // m2, of one core
+	double diameter{0.0}; // m, of the whole rope
+	double massPerMetre{0.0}; // kg/m, of the whole rope
+	double modulus{0.0}; // Pa
+	double expansion{0.0}; // 1/K
+	double stress{0.0}; // Pa, the reference stress, over the cores carrying it
+	double temperature{0.0}; // C, of the reference stress
+	double referenceLoad{1.0}; // the weight of the reference state over that of the bare conductor: more with the normal ice
+	// the cross-section carrying the tension, m2
+	double LoadedArea() const
+	{
+		return area * cores;
+	}
+	// the weight of a metre, N/m
+	double WeightPerMetre() const
+	{
+		return massPerMetre * Gravity;
+	}
+};
+
+enum class FluxKind
+{
+	luminaire, // what the luminaire gives
+	lamp // what its lamp gives; the luminaire gives less by its light output ratio
+};
+
+struct Luminaire
+{
+	EntryInfo info;
+	std::string maker;
+	std::string name;
+	double power{0.0}; // W
+	double flux{0.0}; // lm
+	FluxKind fluxKind{FluxKind::luminaire};
+	double cct{0.0}; // K
+	double tilt{0.0}; // degrees
+	double spigotMin{0.0}; // m, the diameters of the arm it fits
+	double spigotMax{0.0}; // m
+	double length{0.0}; // m
+	double width{0.0}; // m
+	double height{0.0}; // m
+	std::optional<double> beamWide; // degrees, the whole cone the light spreads in its wider way (along the road)
+	std::optional<double> beamNarrow; // degrees, and in its narrower one; none of them: the sheet doesn't give them
+};
+
+enum class PoleFamily
+{
+	spun,
+	zn,
+	lighting
+};
+
+struct Embedment
+{
+	EntryInfo info; // the code is the family
+	PoleFamily family{PoleFamily::spun};
+	double depth{0.0}; // m
+};
+
+struct Clearance
+{
+	EntryInfo info; // the code says over what
+	double height{0.0}; // m
+};
+
+// what went wrong in a line of the catalogue, or what may be: its line and what of it
+struct Remark
+{
+	std::size_t line{0};
+	std::string text;
+};
+
+class Catalog
+{
+  public:
+	// reads the file; false when it can't be opened. what's wrong in its lines goes to Errors(), what may be to Warnings()
+	bool Load(std::filesystem::path const &Path);
+	// reads the lines of a catalogue given as a text
+	void Parse(std::string_view Text);
+
+	std::vector<Source> const &Sources() const
+	{
+		return sourceList;
+	}
+	std::vector<SpunPole> const &SpunPoles() const
+	{
+		return spunList;
+	}
+	std::vector<ZnPole> const &ZnPoles() const
+	{
+		return znList;
+	}
+	std::vector<LightingPole> const &LightingPoles() const
+	{
+		return lightingList;
+	}
+	std::vector<Arm> const &Arms() const
+	{
+		return armList;
+	}
+	std::vector<Conductor> const &Conductors() const
+	{
+		return conductorList;
+	}
+	std::vector<Luminaire> const &Luminaires() const
+	{
+		return luminaireList;
+	}
+	std::vector<Embedment> const &Embedments() const
+	{
+		return embedmentList;
+	}
+	std::vector<Clearance> const &Clearances() const
+	{
+		return clearanceList;
+	}
+	std::vector<Remark> const &Errors() const
+	{
+		return errorList;
+	}
+	std::vector<Remark> const &Warnings() const
+	{
+		return warningList;
+	}
+
+	SpunPole const *FindSpun(std::string_view Code) const;
+	ZnPole const *FindZn(std::string_view Code) const;
+	LightingPole const *FindLighting(std::string_view Code) const;
+	Arm const *FindArm(std::string_view Code) const;
+	Conductor const *FindConductor(std::string_view Code) const;
+	Luminaire const *FindLuminaire(std::string_view Code) const;
+	Source const *FindSource(std::string_view Id) const;
+	// how deep a pole of the family is set; nullopt when the catalogue doesn't say
+	std::optional<double> EmbedmentDepth(PoleFamily Family) const;
+	std::optional<double> ClearanceHeight(std::string_view Over) const;
+
+  private:
+	struct Line;
+
+	void parseLine(std::string_view Text, std::size_t Number);
+	void addSource(Line &Entry);
+	void addSpun(Line &Entry);
+	void addZn(Line &Entry);
+	void addLighting(Line &Entry);
+	void addArm(Line &Entry);
+	void addConductor(Line &Entry);
+	void addLuminaire(Line &Entry);
+	void addEmbedment(Line &Entry);
+	void addClearance(Line &Entry);
+	void finish(Line &Entry);
+	void checkSources();
+
+	std::vector<Source> sourceList;
+	std::vector<SpunPole> spunList;
+	std::vector<ZnPole> znList;
+	std::vector<LightingPole> lightingList;
+	std::vector<Arm> armList;
+	std::vector<Conductor> conductorList;
+	std::vector<Luminaire> luminaireList;
+	std::vector<Embedment> embedmentList;
+	std::vector<Clearance> clearanceList;
+	std::vector<Remark> errorList;
+	std::vector<Remark> warningList;
+	std::vector<std::pair<std::size_t, std::string>> namedSources; // the sources entries name, checked once all are read
+};
+
+} // namespace powerline

@@ -1,0 +1,140 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "world/powerline_span.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace powerline
+{
+
+namespace
+{
+
+// forces of the catalogue closer than this are the same force (N)
+double constexpr forceTolerance{1.0};
+// poles of the catalogue closer than this are of the same length (m)
+double constexpr lengthTolerance{0.01};
+
+// the weight of a metre of the conductor over its loaded cross-section (N/m3)
+double specificWeight(Conductor const &Wire, double const LoadFactor)
+{
+	return Wire.WeightPerMetre() * LoadFactor / Wire.LoadedArea();
+}
+
+// the positive root of s^3 - A s^2 - K = 0 (K > 0): the only one, as the cubic grows past it. Newton's method from a
+// point past the root, where it only comes down
+double stressRoot(double const A, double const K)
+{
+	auto stress{std::max(A, 0.0) + std::cbrt(K)};
+	for (int iteration = 0; iteration < 100; ++iteration)
+	{
+		auto const value{stress * stress * (stress - A) - K};
+		auto const slope{stress * (3.0 * stress - 2.0 * A)};
+		if (slope <= 0.0)
+		{
+			break;
+		}
+		auto const next{stress - value / slope};
+		if (std::abs(next - stress) <= 1e-9 * stress)
+		{
+			return next;
+		}
+		stress = next;
+	}
+	return stress;
+}
+
+} // namespace
+
+double StressAt(Conductor const &Wire, double const Length, double const Temperature, double const LoadFactor)
+{
+	if (Wire.LoadedArea() <= 0.0 || Wire.stress <= 0.0 || Length <= 0.0)
+	{
+		return Wire.stress;
+	}
+	auto const modulus{Wire.modulus};
+	auto const reference{Wire.stress};
+	auto const weightThen{specificWeight(Wire, Wire.referenceLoad) * Length};
+	auto const weightNow{specificWeight(Wire, LoadFactor) * Length};
+	auto const a{reference - modulus * weightThen * weightThen / (24.0 * reference * reference) - Wire.expansion * modulus * (Temperature - Wire.temperature)};
+	auto const k{modulus * weightNow * weightNow / 24.0};
+	return stressRoot(a, k);
+}
+
+double TensionOf(Conductor const &Wire, double const Stress)
+{
+	return Stress * Wire.LoadedArea();
+}
+
+double CatenaryParameter(Conductor const &Wire, double const Stress, double const LoadFactor)
+{
+	return Stress / specificWeight(Wire, LoadFactor);
+}
+
+std::vector<SpanPoint> SpanCurve(double const Length, double const Rise, double const Parameter, int const Samples)
+{
+	auto const count{std::max(2, Samples)};
+	std::vector<SpanPoint> points;
+	points.reserve(static_cast<std::size_t>(count));
+	// the lowest point of the curve (which may lie past a support of a steep span) is Vertex along the span
+	auto const vertex{0.5 * Length - Parameter * std::asinh(Rise / (2.0 * Parameter * std::sinh(Length / (2.0 * Parameter))))};
+	auto const startHeight{std::cosh(vertex / Parameter)};
+	for (int i = 0; i < count; ++i)
+	{
+		auto const along{Length * i / (count - 1)};
+		points.push_back({along, Parameter * (std::cosh((along - vertex) / Parameter) - startHeight)});
+	}
+	// the last point exactly on the support, whatever the rounding
+	points.back().up = Rise;
+	return points;
+}
+
+double MidSag(double const Length, double const Rise, double const Parameter)
+{
+	auto const middle{SpanCurve(Length, Rise, Parameter, 3)[1]};
+	return 0.5 * Rise - middle.up;
+}
+
+double EquivalentTopForce(std::span<Pull const> Pulls, double const ForceHeight)
+{
+	if (ForceHeight <= 0.0)
+	{
+		return 0.0;
+	}
+	// the moments at the ground add up as vectors: opposite pulls of a straight line cancel out
+	double momentX{0.0};
+	double momentZ{0.0};
+	for (auto const &pull : Pulls)
+	{
+		momentX += pull.towardX * pull.tension * pull.height;
+		momentZ += pull.towardZ * pull.tension * pull.height;
+	}
+	return std::hypot(momentX, momentZ) / ForceHeight;
+}
+
+SpunPole const *PickSpun(Catalog const &Catalogue, double const Length, double const Force)
+{
+	SpunPole const *best{nullptr};
+	for (auto const &pole : Catalogue.SpunPoles())
+	{
+		if (std::abs(pole.length - Length) > lengthTolerance || pole.force < Force)
+		{
+			continue;
+		}
+		if (best == nullptr || pole.force < best->force - forceTolerance || (std::abs(pole.force - best->force) <= forceTolerance && pole.mass < best->mass))
+		{
+			best = &pole;
+		}
+	}
+	return best;
+}
+
+} // namespace powerline

@@ -1,0 +1,154 @@
+#include "stdafx.h"
+#include "doctest.h"
+
+#include "world/powerline_catalog.h"
+#include "world/powerline_span.h"
+
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <numbers>
+
+// how the conductors of the power lines hang (world/powerline_span.h): the change-of-state equation against its own
+// identities and against the parabola of the textbooks, the catenary between supports at different heights, and the force a
+// line puts on its poles
+
+namespace
+{
+
+powerline::Catalog realCatalogue()
+{
+	powerline::Catalog catalogue;
+	REQUIRE(catalogue.Load(std::filesystem::path{EU07_UNIT_TESTS_DATA} / "powerline_catalog.txt"));
+	return catalogue;
+}
+
+// the left side of the change-of-state equation: the same for every state of a conductor in one span
+double stateOf(powerline::Conductor const &Wire, double const Length, double const Stress, double const Temperature, double const LoadFactor)
+{
+	auto const weight{Wire.WeightPerMetre() * LoadFactor / Wire.LoadedArea() * Length};
+	return Stress - Wire.modulus * weight * weight / (24.0 * Stress * Stress) + Wire.expansion * Wire.modulus * Temperature;
+}
+
+} // namespace
+
+TEST_CASE("power line span: the stress of the reference state is given back at its temperature")
+{
+	auto const catalogue{realCatalogue()};
+	for (auto const &wire : catalogue.Conductors())
+	{
+		INFO(wire.info.code);
+		// in a span so short that the weight doesn't matter, the reference stress holds at the reference temperature and load
+		CHECK(powerline::StressAt(wire, 0.5, wire.temperature, wire.referenceLoad) == doctest::Approx(wire.stress).epsilon(1e-4));
+		// and every state found keeps the equation: its left side the same as of the reference state
+		for (double const length : {20.0, 40.0, 60.0, 90.0})
+		{
+			auto const reference{stateOf(wire, length, wire.stress, wire.temperature, wire.referenceLoad)};
+			for (double const temperature : {-25.0, -5.0, 10.0, 40.0})
+			{
+				auto const stress{powerline::StressAt(wire, length, temperature)};
+				CHECK(stress > 0.0);
+				CHECK(stateOf(wire, length, stress, temperature, 1.0) == doctest::Approx(reference).epsilon(1e-6));
+			}
+		}
+	}
+}
+
+TEST_CASE("power line span: warmer, a conductor loses stress and hangs lower; iced, it hangs lower too")
+{
+	auto const catalogue{realCatalogue()};
+	auto const &wire{*catalogue.FindConductor("AsXSn4x70")};
+	auto const cold{powerline::StressAt(wire, 40.0, -20.0)};
+	auto const mild{powerline::StressAt(wire, 40.0, 10.0)};
+	auto const hot{powerline::StressAt(wire, 40.0, 40.0)};
+	CHECK(cold > mild);
+	CHECK(mild > hot);
+	auto const sagMild{powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, mild))};
+	auto const sagHot{powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, hot))};
+	CHECK(sagHot > sagMild);
+	// a 40 m span of a low voltage line hangs some decimetres to a metre
+	CHECK(sagMild > 0.2);
+	CHECK(sagHot < 1.5);
+	auto const iced{powerline::StressAt(wire, 40.0, -5.0, 2.0)};
+	auto const sagIced{powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, iced, 2.0))};
+	CHECK(sagIced > powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, powerline::StressAt(wire, 40.0, -5.0))));
+}
+
+TEST_CASE("power line span: a level span sags as the parabola of the textbooks when the sag is small")
+{
+	auto const catalogue{realCatalogue()};
+	auto const &wire{*catalogue.FindConductor("AFL-6_70")};
+	auto const stress{powerline::StressAt(wire, 80.0, 10.0)};
+	auto const weight{wire.WeightPerMetre() / wire.LoadedArea()};
+	auto const parabola{weight * 80.0 * 80.0 / (8.0 * stress)};
+	CHECK(powerline::MidSag(80.0, 0.0, powerline::CatenaryParameter(wire, stress)) == doctest::Approx(parabola).epsilon(0.005));
+	// the tension is the stress over the cores
+	CHECK(powerline::TensionOf(wire, stress) == doctest::Approx(stress * wire.LoadedArea()));
+}
+
+TEST_CASE("power line span: the catenary reaches both supports, whatever their heights")
+{
+	for (double const rise : {-6.0, -1.0, 0.0, 0.5, 4.0, 12.0})
+	{
+		INFO("rise ", rise);
+		auto const curve{powerline::SpanCurve(45.0, rise, 300.0, 31)};
+		REQUIRE(curve.size() == 31);
+		CHECK(curve.front().along == doctest::Approx(0.0));
+		CHECK(curve.front().up == doctest::Approx(0.0));
+		CHECK(curve.back().along == doctest::Approx(45.0));
+		CHECK(curve.back().up == doctest::Approx(rise));
+		// the last point lies on the curve, not only set there: the one before it is as close as its neighbours
+		auto const step{curve[1].up - curve[0].up};
+		CHECK(std::abs(curve[30].up - curve[29].up - (curve[29].up - curve[28].up)) < std::abs(step) + 0.1);
+		// a hanging rope is under the straight line between its supports, everywhere between them
+		for (auto const &point : curve)
+		{
+			CHECK(point.up <= rise * point.along / 45.0 + 1e-9);
+		}
+	}
+	// level: symmetric, lowest in the middle
+	auto const level{powerline::SpanCurve(40.0, 0.0, 250.0, 41)};
+	for (std::size_t i = 0; i < level.size(); ++i)
+	{
+		CHECK(level[i].up == doctest::Approx(level[level.size() - 1 - i].up));
+	}
+	CHECK(level[20].up == doctest::Approx(-250.0 * (std::cosh(20.0 / 250.0) - 1.0)));
+}
+
+TEST_CASE("power line span: the pulls of a line bend its poles as the line turns")
+{
+	auto const pull = [](double const Angle, double const Tension, double const Height) { return powerline::Pull{std::cos(Angle), std::sin(Angle), Tension, Height}; };
+	auto const pi{std::numbers::pi};
+	// straight through: the pulls cancel out
+	std::array const straight{pull(0.0, 4000.0, 8.0), pull(pi, 4000.0, 8.0)};
+	CHECK(powerline::EquivalentTopForce(straight, 8.0) == doctest::Approx(0.0).epsilon(1e-9));
+	// the end of a line: all the tension
+	std::array const end{pull(0.0, 4000.0, 8.0)};
+	CHECK(powerline::EquivalentTopForce(end, 8.0) == doctest::Approx(4000.0));
+	// and fixed lower than the force is given at, less of it
+	CHECK(powerline::EquivalentTopForce(end, 10.0) == doctest::Approx(3200.0));
+	// a corner of 90 degrees: the root of two times the tension
+	std::array const corner{pull(0.0, 4000.0, 8.0), pull(pi / 2.0, 4000.0, 8.0)};
+	CHECK(powerline::EquivalentTopForce(corner, 8.0) == doctest::Approx(4000.0 * std::numbers::sqrt2));
+	// a line turning by an angle: twice the tension times the sine of its half
+	auto const turn{pi / 9.0};
+	std::array const bend{pull(0.0, 4000.0, 8.0), pull(pi - turn, 4000.0, 8.0)};
+	CHECK(powerline::EquivalentTopForce(bend, 8.0) == doctest::Approx(2.0 * 4000.0 * std::sin(turn / 2.0)));
+}
+
+TEST_CASE("power line span: the weakest pole holding the force is picked, the lighter one of two alike")
+{
+	auto const catalogue{realCatalogue()};
+	auto const *const light{powerline::PickSpun(catalogue, 12.0, 1500.0)};
+	REQUIRE(light != nullptr);
+	CHECK(light->info.code == "E12/2,5");
+	auto const *const middle{powerline::PickSpun(catalogue, 12.0, 5000.0)};
+	REQUIRE(middle != nullptr);
+	// E12/6c and E12/6 both hold 6 kN; the thinner c is lighter
+	CHECK(middle->info.code == "E12/6c");
+	auto const *const strong{powerline::PickSpun(catalogue, 10.5, 33000.0)};
+	REQUIRE(strong != nullptr);
+	CHECK(strong->info.code == "E10,5/35");
+	CHECK(powerline::PickSpun(catalogue, 10.5, 40000.0) == nullptr);
+	CHECK(powerline::PickSpun(catalogue, 11.0, 1000.0) == nullptr);
+}

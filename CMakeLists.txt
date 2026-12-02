@@ -879,6 +879,10 @@ set(CORE_SOURCES
 "world/timetableflags.cpp"
 "world/timetablereader.cpp"
 "world/stationnames.cpp"
+# the catalogue, the poles and the spans of the power lines of the editor, which the unit tests check against the catalogues
+"world/powerline_catalog.cpp"
+"world/powerline_profile.cpp"
+"world/powerline_span.cpp"
 "world/eventconditions.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
