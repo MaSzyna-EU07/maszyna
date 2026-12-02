@@ -83,5 +83,8 @@ double seconds_since( off_track_clock::time_point const Start );
 // the direction they are apart in, which for ends gone past each other is the other way than along the track
 void measure_off_track( neighbour_data &Neighbour, TDynamicObject const &Self, VehicleEnd End );
 
+// the two axles run on one way: the same track, and on a switch the same way of it
+bool same_way( TTrackFollower const &One, TTrackFollower const &Other );
+
 } // namespace vehicle_dynamic
 

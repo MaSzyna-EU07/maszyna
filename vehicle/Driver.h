@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include "utilities/Classes.h"
@@ -344,7 +345,15 @@ public:
     double BrakesReleaseLevel() const { return fReady; }
     // the distance to the obstacle ahead on the track
     double TrackObstacle() const;
+    // the driver's part of a simulation snapshot (simulation/simulationsnapshotdriver.cpp): its orders, its place in the
+    // timetable and what it has made up its mind about, written to an entry of the snapshot and set from one. Left tells
+    // the vehicles the load left as the scenery made them, which can't be the ends of the consist
+    void snapshot_save( simulation::snapshot::record &Entry ) const;
+    void snapshot_load( simulation::snapshot::record const &Entry, std::function<bool( TDynamicObject const * )> const &Left );
 private:
+    void snapshot_save_table( simulation::snapshot::record &Entry ) const;
+    bool snapshot_load_table( simulation::snapshot::record const &Entry );
+    struct snapshot_members; // the variables the snapshot keeps one for one
     // tells the black box of the train at the station of its timetable it makes for, at the stop point given
     void record_station( TSpeedPos const &Point, std::uint8_t Kind ) const;
     void Activation(); // umieszczenie obsady w odpowiednim członie
@@ -649,6 +658,15 @@ private:
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
     void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
     void TableCheck( double fDistance );
+    // the way of a switch the train runs on, where it isn't the way the switch is set to: the way of the axle on the
+    // switch nearest the head of the train, as the switch was thrown under it (world/switchfork.h). -1 for a switch set
+    // the way the train runs, a switch the train isn't on, or a track
+    int TableTrainPath( TTrack const *Track ) const;
+    // the length of the track along the way the train runs on it
+    double TableTrackLength( TTrack const *Track ) const;
+    // a switch of the table behind the front of the train changed: thrown under the axles of the train, or before the
+    // axles of the head of the train got to it. not when the axles running onto it from the frog end pushed it over
+    bool TableSwitchThrownUnder( TTrack const *Track ) const;
     // called after TSpeedPos::Update() of a position of the speed table, with its spElapsed flag from before it:
     // reports the head of the train going past it, if it's a signal: to the black box, and to the test mode if it showed stop
     void CheckSignalPassed( TSpeedPos const &Point, bool Passedbefore ) const;

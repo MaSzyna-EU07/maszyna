@@ -459,6 +459,9 @@ commanddescription_sequence Commands_descriptions = {
     {"gensettoggle", command_target::vehicle, command_mode::oneoff},
     {"gensetenable", command_target::vehicle, command_mode::oneoff},
     {"gensetdisable", command_target::vehicle, command_mode::oneoff},
+    // the flashlight is the player's own: an entity command, which stays on the machine it was given on (command_queue::is_network_target())
+    {"flashlighttoggle", command_target::entity, command_mode::oneoff},
+    {"snapshotsave", command_target::simulation, command_mode::oneoff},
 };
 
 // Maps of command and coresponding strings
@@ -897,6 +900,8 @@ std::unordered_map<std::string, user_command> const commandMap = {
     {"gensettoggle", user_command::gensettoggle},
     {"gensetenable", user_command::gensetenable},
     {"gensetdisable", user_command::gensetdisable},
+    {"flashlighttoggle", user_command::flashlighttoggle},
+    {"snapshotsave", user_command::snapshotsave},
 	{"none", user_command::none}};
 
 } // namespace simulation

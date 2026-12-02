@@ -48,6 +48,12 @@ float const CAB_RANGE_MIN{0.25f};
 // walls are where they are for both
 float const CAB_SHARE_DISTANCE{1.0f};
 
+// the light is the flashlight of the player (gfx::local_lights::add_flashlight())
+bool is_flashlight(gfx::local_lights::light const &Light)
+{
+	return Light.owner == &Global.flashlight;
+}
+
 } // namespace
 
 local_shadows::level_setup local_shadows::setup(int const Level)
@@ -346,7 +352,12 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	m_frame = Framestamp;
 	m_wanted.clear();
 	auto const level{std::clamp(Global.gfx_lights_shadows, 0, 3)};
-	auto const count{level > 0 ? Global.gfx_lights_shadows_lamps : 0};
+	auto const lamps{level > 0 ? Global.gfx_lights_shadows_lamps : 0};
+	// the flashlight of the player gets a map of its own, past those of the lamps, from when it is first switched on (the maps
+	// are made anew then, once). it goes with the player, so its map is drawn anew in nearly every frame: among the maps of the
+	// lamps it would take the first of them for itself, and with it the few drawings of their scenery a frame allows
+	m_flashlightslot = m_flashlightslot || (Global.flashlight && (lamps > 0));
+	auto const count{((lamps > 0) && m_flashlightslot) ? lamps + 1 : lamps};
 	auto const size{count > 0 ? Global.gfx_lights_shadows_lamps_size : 0};
 	if ((static_cast<std::size_t>(count) != m_slots.size()) || (size != m_lampssize))
 	{
@@ -358,15 +369,17 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	}
 	m_sceneryleft = setup(level).sceneryperframe;
 	auto const reach{static_cast<double>(Global.gfx_lights_shadows_lamps_range)};
+	// the slots of the lamps: all of them but the last, when that is the flashlight's
+	auto const lampslots{m_slots.size() - (m_flashlightslot ? 1 : 0)};
 	// the lights come the most important first: the first ones within reach get the slots
 	std::vector<gfx::local_lights::light const *> picked;
 	for (auto const &light : Lights)
 	{
-		if (picked.size() >= m_slots.size())
+		if (picked.size() >= lampslots)
 		{
 			break;
 		}
-		if ((light.owner == nullptr) || (false == light.cast_shadows) || (light.range < LAMP_RANGE_MIN) || (glm::length(light.position - Camera) > reach))
+		if ((light.owner == nullptr) || is_flashlight(light) || (false == light.cast_shadows) || (light.range < LAMP_RANGE_MIN) || (glm::length(light.position - Camera) > reach))
 		{
 			continue;
 		}
@@ -377,7 +390,7 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	for (auto const *light : picked)
 	{
 		auto placed{false};
-		for (std::size_t idx = 0; idx < m_slots.size(); ++idx)
+		for (std::size_t idx = 0; idx < lampslots; ++idx)
 		{
 			auto &slot{m_slots[idx]};
 			if ((slot.owner == light->owner) && (slot.part == light->part) && (slot.wantedframe != Framestamp))
@@ -405,7 +418,7 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 	// the others take the slots of lamps no longer picked
 	for (auto const *light : unplaced)
 	{
-		for (std::size_t idx = 0; idx < m_slots.size(); ++idx)
+		for (std::size_t idx = 0; idx < lampslots; ++idx)
 		{
 			auto &slot{m_slots[idx]};
 			if (slot.wantedframe == Framestamp)
@@ -424,6 +437,10 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 			break;
 		}
 	}
+	if (auto const flashlight{std::ranges::find_if(Lights, is_flashlight)}; m_flashlightslot && (flashlight != Lights.end()) && flashlight->cast_shadows)
+	{
+		place_flashlight(*flashlight, Framestamp);
+	}
 	// the scene changed (events, the editor): the scenery parts are out of date
 	for (auto &slot : m_slots)
 	{
@@ -433,6 +450,25 @@ void local_shadows::update_lamps(std::vector<gfx::local_lights::light> const &Li
 			slot.vehicles = false;
 		}
 	}
+}
+
+void local_shadows::place_flashlight(gfx::local_lights::light const &Light, unsigned int const Framestamp)
+{
+	auto const idx{m_slots.size() - 1};
+	auto &slot{m_slots[idx]};
+	if ((slot.owner != Light.owner) || (glm::length(slot.position - Light.position) > LAMP_MOVED))
+	{
+		// switched on, or carried on: its map is drawn anew
+		slot = lamp_slot{};
+		slot.owner = Light.owner;
+		slot.part = Light.part;
+	}
+	slot.position = Light.position;
+	slot.range = Light.range;
+	slot.nearplane = lamp_near(Light);
+	slot.shade_self = Light.shade_self;
+	slot.wantedframe = Framestamp;
+	m_wanted.emplace_back(idx);
 }
 
 void local_shadows::reset_lamps()
@@ -446,7 +482,16 @@ void local_shadows::reset_lamps()
 
 bool local_shadows::scenery_wanted(std::size_t const Slot)
 {
-	if (m_slots[Slot].scenery || (m_sceneryleft <= 0))
+	if (m_slots[Slot].scenery)
+	{
+		return false;
+	}
+	// the map of the flashlight is drawn when it needs it, and not out of what the frame allows the lamps
+	if (m_flashlightslot && (Slot + 1 == m_slots.size()))
+	{
+		return true;
+	}
+	if (m_sceneryleft <= 0)
 	{
 		return false;
 	}

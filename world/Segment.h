@@ -116,8 +116,12 @@ class TSegment
     };
     setting m_setting;
     double fLength { -1.0 }; // długość policzona
-    std::vector<double> fTsBuffer; // wartości parametru krzywej t dla równych odcinków s
-    std::vector<double> fTsSlope; // nachylenie dt/du (= dt/ds * fStep) w tych samych punktach
+    // the curve at equal intervals of s, for FastGetTFromS(): the two it reads of a point side by side, in one cache line
+    struct ts_point {
+        double t; // wartość parametru krzywej t dla równych odcinków s
+        double slope; // nachylenie dt/du (= dt/ds * fStep) w tym punkcie
+    };
+    std::vector<ts_point> fTs;
     double fStep = 0.0;
     int iSegCount = 0; // ilość odcinków do rysowania krzywej
     double fDirection = 0.0; // Ra: kąt prostego w planie; dla łuku kąt od Point1
@@ -275,7 +279,7 @@ public:
     inline
     int
         RaSegCount() const {
-            return fTsBuffer.empty() ? 1 : iSegCount; };
+            return fTs.empty() ? 1 : iSegCount; };
 
 	void
 	    render_lines(std::vector<gfx::basic_vertex> &out, float quality = 1.0f) const;

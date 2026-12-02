@@ -34,6 +34,10 @@ http://mozilla.org/MPL/2.0/.
 class TractionDrive;
 
 class cParser;
+namespace simulation::snapshot
+{
+class record; // simulation/simulationsnapshot.h
+}
 namespace physics
 {
 class Vehicle;
@@ -450,6 +454,9 @@ class TSecuritySystem
 	bool radiostop_available() const;
 	bool has_separate_acknowledge() const;
 	void load(std::string const &line, double vmax);
+	// what the device keeps from one step to the next, its timers and latches: read and put back by a snapshot of the simulation
+	std::vector<double> state() const;
+	void state(std::vector<double> const &State);
 
 	double MagnetLocation = 0.0;
 };
@@ -667,6 +674,7 @@ class Vehicle
 	int BearingType = 1; /*lozyska: 0 - slizgowe, 1 - toczne*/
 	double const &ADist() const { return aDist; }
 	double const &BDist() const { return bDist; } /*odlegosc osi oraz czopow skretu*/
+	double const &Rmin() const { return rMin; } // the tightest curve the vehicle runs through [m] (Wheels: Rmin), 0 when the definition gives none
 	int SandCapacity = 0; /*zasobnik piasku [kg]*/
 
 	int const &WiperSwitchPos() const { return wiperSwitchPos; } // pozycja przelacznika wycieraczek
@@ -1226,6 +1234,10 @@ class Vehicle
 	// the vehicle leaves the rails in a collision, the reason told in the log, and slides on as the criteria of
 	// derailment.h have it
 	void derail_in_collision(DerailReason Reason, std::string const &Why);
+	// physics.derailment new: running forked (world/switchfork.h) the vehicle came past what it takes, the flange climbs
+	// the rail: it leaves the rails upright, the reason told in the log. Side is the side of its front the way the
+	// switch was thrown to lies on (1 the left, -1 the right, 0 unknown), the way it goes off the track to
+	void derail_forked(int Side, std::string const &Why);
 	bool DirectionForward();
 	bool DirectionBackward(void); /*! kierunek ruchu*/
 	bool EIMDirectionChangeAllow(void) const;
@@ -1309,6 +1321,8 @@ class Vehicle
 	bool CabDeactivisation(bool const Enforce = false);
 	bool CabActivisationAuto(bool const Enforce = false);
 	bool CabDeactivisationAuto(bool const Enforce = false);
+	// whether the cab mirrors fold (or stay folded): above MirrorVelClose, in an inactive cab when InactiveCabFlag says so, or switched off
+	bool MirrorsFold() const;
 
 	/*! funkcje zwiekszajace/zmniejszajace nastawniki*/
 	/*! glowny nastawnik:*/
@@ -1796,8 +1810,15 @@ class Vehicle
 	// the cab interior light the light preset at given position (1-based, as lightsPos) sets, if it sets one
 	std::optional<lights_preset_cablight> LightsPresetCabLight(int Position) const;
 
+	// the state of the running vehicle in an entry of a snapshot of the simulation (physics/components/snapshot.cpp): what it
+	// carries, how it moves, what its machinery is set to and the air in its brakes. Load sets what the entry has and leaves
+	// the rest as the vehicle has it; the couplings belong to the pair of vehicles and aren't touched
+	void SnapshotSave(simulation::snapshot::record &Entry) const;
+	void SnapshotLoad(simulation::snapshot::record const &Entry);
+
   private:
 	// the state and the definition no code outside the vehicle uses
+	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
 	double eimicReal = 0;
@@ -1892,6 +1913,7 @@ class Vehicle
 	DerailReason collisionDerail{NONE};
 	bool autoRelayFlag = false;
 	double bDist = 0.0;
+	double rMin = 0.0;
 	bool physicActivation = true;
 	bool waterCircuitsLink{false};
 	bool enableModernDimmerValue{false};
