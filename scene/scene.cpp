@@ -50,7 +50,7 @@ region_file_name( std::string const &Scenariofile ) {
     }
     erase_extension( filename );
     filename = Global.asCurrentSceneryPath + filename;
-    filename += EU07_FILEEXTENSION_REGION;
+    filename += region_file_extension();
 
     return filename;
 }
@@ -1239,6 +1239,48 @@ classic_section_index( section_key const Key ) {
     return static_cast<std::uint32_t>( Key.row * EU07_REGIONSIDESECTIONCOUNT + Key.column );
 }
 
+bool
+classic_section( section_key const Key ) {
+
+    return Key.row >= 0 && Key.row < EU07_REGIONSIDESECTIONCOUNT && Key.column >= 0 && Key.column < EU07_REGIONSIDESECTIONCOUNT;
+}
+
+std::string
+region_file_extension() {
+
+    return region_bounded() ? EU07_FILEEXTENSION_REGION : ".unbounded" + EU07_FILEEXTENSION_REGION;
+}
+
+std::string
+binary_terrain_extension() {
+
+    return region_bounded() ? ".btf" : ".unbounded.btf";
+}
+
+bool
+region_bounded() {
+
+    return false == Global.world_binary;
+}
+
+int
+region_index_low( int const Index ) {
+
+    return region_bounded() ? std::max( 0, Index ) : Index;
+}
+
+int
+region_index_high( int const Index ) {
+
+    return region_bounded() ? std::min( EU07_REGIONSIDESECTIONCOUNT - 1, Index ) : Index;
+}
+
+bool
+section_in_region( int const Row, int const Column ) {
+
+    return false == region_bounded() || classic_section( section_key { Row, Column } );
+}
+
 basic_region::basic_region() = default;
 
 basic_region::~basic_region() {
@@ -1359,6 +1401,11 @@ basic_region::is_scene( std::string const &Scenariofile ) const {
 void
 basic_region::serialize( std::string const &Scenariofile ) const {
 
+    if( std::ranges::any_of( m_sections, []( auto const &Entry ) { return false == classic_section( Entry.first ); } ) ) {
+        // the indices of the file reach only as far as the classic square
+        WriteLog( "Binary version of the scenery not made: the scenery reaches beyond the square of +-250 km the file can hold" );
+        return;
+    }
     // a file there in another case is written over, not joined by a second one next to it
     auto const filename { FileOnDiskToWrite( region_file_name( Scenariofile ) ) };
 
@@ -1741,11 +1788,8 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
     auto const padding { 0.0 }; // { EU07_SECTIONSIZE * 0.25 }; // TODO: check if we can get away with padding of 0
 
     for( int row = originz; row <= originz + sectioncount; ++row ) {
-        if( row < 0 ) { continue; }
-        if( row >= EU07_REGIONSIDESECTIONCOUNT ) { break; }
         for( int column = originx; column <= originx + sectioncount; ++column ) {
-            if( column < 0 ) { continue; }
-            if( column >= EU07_REGIONSIDESECTIONCOUNT ) { break; }
+            if( false == section_in_region( row, column ) ) { continue; }
 
             auto *section { find_section( row, column ) };
             if( section != nullptr
@@ -1761,6 +1805,13 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
 bool
 basic_region::point_inside( glm::dvec3 const &Location ) {
 
+    if( false == region_bounded() ) {
+        // as far as the nodes reach; a broken point still stays out, and so does one far beyond any world (a typo such as 1e13),
+        // whose section key wouldn't fit in its integers: a million kilometres, past the Moon
+        constexpr double sanity_bound { 1e9 };
+        return std::isfinite( Location.x ) && std::isfinite( Location.z )
+            && std::abs( Location.x ) < sanity_bound && std::abs( Location.z ) < sanity_bound;
+    }
     double const regionboundary = EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE;
     return Location.x > -regionboundary && Location.x < regionboundary && Location.z > -regionboundary && Location.z < regionboundary;
 }
@@ -1948,10 +1999,10 @@ basic_section &
 basic_region::section( glm::dvec3 const &Location ) {
 
     auto const located { section_key_at( Location ) };
-    // a point beyond the classic square goes to the section at its edge, as it always did
+    // a point beyond the classic square goes to the section at its edge, as it always did, unless the region is unbounded (world.binary)
     section_key const key {
-        std::clamp( located.row,    0, EU07_REGIONSIDESECTIONCOUNT - 1 ),
-        std::clamp( located.column, 0, EU07_REGIONSIDESECTIONCOUNT - 1 ) };
+        region_index_high( region_index_low( located.row ) ),
+        region_index_high( region_index_low( located.column ) ) };
 
     auto &section { m_sections[ key ] };
 

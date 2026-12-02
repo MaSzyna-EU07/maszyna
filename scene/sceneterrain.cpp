@@ -493,6 +493,12 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 	std::vector<std::uint32_t> sections;
 	for (auto const &[key, section] : region->all_sections())
 	{
+		if (false == classic_section(key))
+		{
+			// the indices of the file reach only as far as the classic square
+			Message = "terrain beyond the square of +-250 km can't be a part of binary terrain";
+			return false;
+		}
 		auto const index{classic_section_index(key)};
 		if (std::any_of(std::begin(section->m_cells), std::end(section->m_cells), [](basic_cell const &Cell) { return false == Cell.m_shapestranslucent.empty(); }))
 		{
@@ -752,7 +758,8 @@ std::uint16_t terrain_file::reference_of(std::string const &File)
 	for (std::size_t index{0}; index < list.size() && index < std::numeric_limits<std::uint16_t>::max(); ++index)
 	{
 		auto const base{Global.asCurrentSceneryPath + list[index].file};
-		if (file.ends_with(base + ".txtf") || file.ends_with(base + ".btf"))
+		// the binary file of the scenery out of the classic square has an extension of its own (scene::binary_terrain_extension())
+		if (file.ends_with(base + ".txtf") || file.ends_with(base + ".btf") || file.ends_with(base + scene::binary_terrain_extension()))
 		{
 			return static_cast<std::uint16_t>(index + 1);
 		}
@@ -938,7 +945,7 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 bool terrain_file::read_triangles(terrain_reference const &Reference, triangle_visitor const &Visit, std::string *Message, bool *Text)
 {
 	auto const textfile{Global.asCurrentSceneryPath + Reference.file + ".txtf"};
-	auto const binaryfile{Global.asCurrentSceneryPath + Reference.file + ".btf"};
+	auto const binaryfile{Global.asCurrentSceneryPath + Reference.file + binary_terrain_extension()};
 	std::string message;
 	auto result{false};
 	auto const fromtext{FileExists(textfile)};

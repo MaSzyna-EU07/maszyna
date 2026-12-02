@@ -1516,7 +1516,7 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
         Scratchpad.location.rotation } );
 
     auto const textfile { Global.asCurrentSceneryPath + File + ".txtf" };
-    auto const binaryfile { Global.asCurrentSceneryPath + File + ".btf" };
+    auto const binaryfile { Global.asCurrentSceneryPath + File + scene::binary_terrain_extension() };
     // what the directive gives the parser depends on both files, so a recorded tape follows the changes of both
     Input.recordFile( textfile );
     Input.recordFile( binaryfile );

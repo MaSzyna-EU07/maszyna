@@ -53,6 +53,20 @@ glm::dvec3 section_center( section_key const Key );
 std::uint32_t constexpr classic_section_count { static_cast<std::uint32_t>( EU07_REGIONSIDESECTIONCOUNT * EU07_REGIONSIDESECTIONCOUNT ) };
 section_key classic_section_key( std::uint32_t const Index );
 std::uint32_t classic_section_index( section_key const Key );
+// whether the section lies in the classic square, the only ones the binary files can keep
+bool classic_section( section_key const Key );
+// the region ends at the classic square, unless world.binary (the new world format) lets it reach as far as its nodes do
+bool region_bounded();
+// the first and the last row or column of a run of them, cut to the region
+int region_index_low( int const Index );
+int region_index_high( int const Index );
+// whether the row and the column lie in the region
+bool section_in_region( int const Row, int const Column );
+// the extensions of the binary files of the scenery (.sbt) and of its terrain files (.btf). an unbounded region keeps its own
+// (.unbounded.sbt, .unbounded.btf): a file made with the region ending at +-250 km has the nodes beyond left out or put at the edge,
+// and must not stand in for them, nor the other way round
+std::string region_file_extension();
+std::string binary_terrain_extension();
 
 struct scratch_data {
 

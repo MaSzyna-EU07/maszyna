@@ -337,23 +337,11 @@ void scene_walk::Render(scene::basic_region *Region)
 
 	for (int row = originz; row <= originz + segmentcount; ++row)
 	{
-		if (row < 0)
-		{
-			continue;
-		}
-		if (row >= scene::EU07_REGIONSIDESECTIONCOUNT)
-		{
-			break;
-		}
 		for (int column = originx; column <= originx + segmentcount; ++column)
 		{
-			if (column < 0)
+			if (false == scene::section_in_region(row, column))
 			{
 				continue;
-			}
-			if (column >= scene::EU07_REGIONSIDESECTIONCOUNT)
-			{
-				break;
 			}
 			auto *section{Region->find_section(row, column)};
 			if ((section != nullptr) && (m_renderpass.pass_camera.visible(section->m_area)))
