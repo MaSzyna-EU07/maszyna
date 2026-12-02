@@ -138,7 +138,9 @@ struct meeting {
 	// the bend: the angle [rad] the second body turns off the axis of the first, to the left of its end positive
 	double bend{0.0};
 	glm::dvec3 push{0.0, 0.0, 1.0}; // outwards from the first, the bisector of the bend: the buffers push the other way
-	glm::dvec3 pull{0.0, 0.0, 1.0}; // the way the coupling draws the first: to the beam of the second
+	// the way the coupling draws the first: hook to hook (hook_depth), along the line between the headstocks of the two
+	// bodies; to the beam of the second once the ends have gone past each other
+	glm::dvec3 pull{0.0, 0.0, 1.0};
 	glm::dvec3 point{0.0}; // the middle of the beam of the first
 	// how well the buffers meet in height: 0 they miss each other (one body lower than the other, or rolled against it), to 1
 	double overlap{1.0};
@@ -153,6 +155,11 @@ end_force force_on(meeting const &Meeting, double Compression);
 // how far the buffers and the coupling stand out of the body at each end [m]: the body box is shorter by them, so two
 // ends meeting through their buffers (meet(), force_on()) don't touch as bodies until the buffers are pressed in by that
 inline constexpr double buffer_length{0.6};
+// how far behind the faces of its buffers the coupling of an end turns sideways [m]: the draw hook swings in the
+// headstock, which the buffers stand out of by their length (UIC, 620 mm). the screw coupling and the two hooks are
+// drawn straight between the headstocks, some 1.2 m apart with the buffers touching: two ends side by side, 0.4 m apart
+// across, pull each other at less than 20 degrees to their axes, not across them (GH#579)
+inline constexpr double hook_depth{buffer_length};
 // the least overlap in height [m] two bodies run into each other with: lower, one goes over the other
 inline constexpr double height_overlap{0.2};
 // the bodies part after a hit with this share of the speed they met at

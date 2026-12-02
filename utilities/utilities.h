@@ -86,15 +86,6 @@ int RandomInt(int min, int max);
 void set_thread_random_engine(std::mt19937 *Engine); // NOSONAR: randomness of the simulation, not of anything security-relevant
 // the engine set for the calling thread by set_thread_random_engine(), or none
 std::mt19937 *thread_random_engine(); // NOSONAR: randomness of the simulation, not of anything security-relevant
-// an engine seeded from two numbers (std::seed_seq) only when the first draw needs it: seeding a std::mt19937 takes longer than
-// most of the work it's made for, a step of a group of vehicles of which most don't draw at all
-struct lazy_random_engine {
-    std::uint32_t seed[ 2 ] {};
-    std::optional<std::mt19937> engine; // NOSONAR: randomness of the simulation, not of anything security-relevant
-};
-// the engine Random() draws from in the calling thread ahead of the one of set_thread_random_engine(), or none for that one again
-void set_thread_lazy_random_engine(lazy_random_engine *Engine);
-lazy_random_engine *thread_lazy_random_engine();
 // a test run without the assets (test.noassets) has the vehicles and the events draw from engines of their own, so that what one
 // draws doesn't depend on what else the scenery has (the road vehicles). the seeds are made of the run's seed, the frame and the
 // part of the frame drawn in (Phase), and of the name of the one drawing
@@ -288,10 +279,18 @@ std::optional<bool> exists(std::string const &Name);
 void keep_exists(std::string const &Name, bool Exists);
 } // namespace load_cache
 // the file as it's named on the disk when only the case of its name or of its folders differs, as in the sceneries made on Windows;
-// empty when there's none. on Windows, finding the names in any case itself, the file given or none
+// empty when there's none. on Windows, finding the names in any case itself, the file given or none. a file found only in another
+// case is counted, and written to the log once with logs.filecase in eu07.ini
 std::string FileCased(std::filesystem::path const &Filename);
 // the file to open: as it's named on the disk, the name given when there's none
 std::string FileOnDisk(std::string const &Filename);
+// the file to write: as it's named on the disk when it's there in any case, otherwise a new file of the name given in the folders
+// as they're named on the disk, those missing in any case named as given, to be made
+std::string FileOnDiskToWrite(std::string const &Filename);
+// how many names asked for so far were found on the disk only in another case; none on Windows
+std::size_t FilesInAnotherCase();
+// one line with that count in the log, none when it's 0
+void LogFilesInAnotherCase();
 // the name (relative to the folder, without extension) as it's named on the disk with the first of the extensions it has a file with,
 // found in any case; the name given when there's none
 std::string FileStemOnDisk(std::string const &Folder, std::string const &Name, std::vector<std::string> const &Extensions);

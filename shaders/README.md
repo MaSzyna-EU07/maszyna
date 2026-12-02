@@ -18,7 +18,7 @@ even with the binaries: the directives of the materials (`#pragma texture`, `#pr
     python shaders/compile_spirv.py
 
 compiles every shader of `ogl46/` (with the variant `MODEL_DRAWS` of the vertex and fragment shaders) and of `vk14/` with
-`glslc` (Vulkan SDK, `VULKAN_SDK`, or `--glslc <path>`). A single file compiles the same way by hand:
+`glslc` (Vulkan SDK, `VULKAN_SDK`, or on `PATH`). A single file compiles the same way by hand:
 
     glslc --target-env=opengl4.5 ogl46/mat_default.frag -o ogl46bin/mat_default.frag.spv
     glslc --target-env=opengl4.5 -DMODEL_DRAWS=1 ogl46/vertex.vert -o ogl46bin/vertex.vert.MODEL_DRAWS.spv

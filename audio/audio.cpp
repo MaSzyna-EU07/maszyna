@@ -367,6 +367,16 @@ buffer_manager::emplace( std::string Filename ) {
         buffer.name = Filename;
         m_buffers.emplace_back( std::move( buffer ) );
     }
+    else if( nullptr == ::alcGetCurrentContext() ) {
+        // no audio device (the sound off, as in a test run): the decoded samples would have nowhere to go, upload_sound() makes
+        // no buffer without a context. the file is found and its caption read, as with the device, but it isn't decoded:
+        // the decoding took a fifth of the loading of a scenery in a test run
+        WriteLog( "sound: loading file: " + Filename );
+        openal_buffer buffer;
+        buffer.name = Filename;
+        buffer.fetch_caption();
+        m_buffers.emplace_back( std::move( buffer ) );
+    }
     else if( true == Global.AudioAsyncLoad ) {
         // the file is decoded in the background, the AL buffer is made once the data is ready or when the buffer is needed
         WriteLog( "sound: loading file: " + Filename );

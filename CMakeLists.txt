@@ -110,7 +110,14 @@ option(WITH_OPENVR "Compile with OpenVR" OFF)
 option(WITH_ZMQ "Compile with cppzmq" OFF)
 option(WITH_CRASHPAD "Compile with crashpad" OFF)
 option(WITH_DISCORD_RPC "Compile with DISCORD RICH PRESENCE" ON)
-option(USE_LTO "Use link-time optimization" OFF)
+# link-time optimization of the Release build, on by default with MSVC (/GL, /LTCG): MSVC doesn't inline the small getters
+# and the brake valves' virtuals across files without it; the link of the game takes some 3.5 minutes longer
+if(MSVC)
+	set(USE_LTO_DEFAULT ON)
+else()
+	set(USE_LTO_DEFAULT OFF)
+endif()
+option(USE_LTO "Use link-time optimization (Release)" ${USE_LTO_DEFAULT})
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
@@ -226,6 +233,7 @@ set(SOURCES
 "vehicle/dynamic/visual.cpp"
 "EU07.cpp"
 "export_e3d_standalone.cpp"
+"model/e4d/e4d_convert.cpp"
 "export_btf_standalone.cpp"
 "nodebank_previews_standalone.cpp"
 "world/Event.cpp"
@@ -318,6 +326,7 @@ set(SOURCES
 "editor/editorGauge.cpp"
 "editor/editorInfra.cpp"
 "editor/editorTerrainStreamer.cpp"
+"editor/editorScatter.cpp"
 "editor/editorOrthophoto.cpp"
 "editor/editorHttp.cpp"
 "editor/editorNmt.cpp"
@@ -358,6 +367,7 @@ set(SOURCES
 "application/editormodelineside.cpp"
 "application/editormodevehicle.cpp"
 "application/editormodeselection.cpp"
+"application/editormodebrush.cpp"
 "application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
@@ -418,7 +428,6 @@ set(SOURCES
 
 "${DEPS_DIR}/glad/src/glad.c"
 "${DEPS_DIR}/dds-ktx/src/dds-ktx.c"
-"${DEPS_DIR}/zstd/zstd.c"
 
 "gl/shader.cpp"
 "gl/vao.cpp"
@@ -821,6 +830,7 @@ set(CORE_SOURCES
 "vehicle/derailmotion.cpp"
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
+"world/switchfork.cpp"
 "physics/oerlikonest.cpp"
 "utilities/logfiles.cpp"
 "utilities/parser.cpp"
@@ -863,6 +873,11 @@ set(CORE_SOURCES
 "world/stationnames.cpp"
 "world/eventconditions.cpp"
 "utilities/wholefile.cpp"
+# the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
+"model/e4d/e4d_io.cpp"
+"model/e4d/e4d_build.cpp"
+"model/e4d/e4d_dump.cpp"
+"${DEPS_DIR}/zstd/zstd.c"
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings)
@@ -914,7 +929,8 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	# /wd4996: disable "deprecation" warnings
 	# /wd4244: disable warnings for conversion with possible loss of data
 	# /wd5033: disable because it is all over Python headers
-	target_compile_options(eu07_settings INTERFACE /wd4996 /wd4244 /wd5033)
+	# the sources are UTF-8, and so are the texts the game shows: without it the literals of the files with a BOM came out in the code page of the build machine
+	target_compile_options(eu07_settings INTERFACE /utf-8 /wd4996 /wd4244 /wd5033)
 	set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "/LARGEADDRESSAWARE")
 endif()
 
@@ -946,7 +962,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 endif()
 
 if (USE_LTO)
-	set_property(TARGET ${PROJECT_NAME} eu07_core PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+	set_property(TARGET ${PROJECT_NAME} eu07_core PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()
 
 if (WITH_OPENVR)
@@ -1194,8 +1210,10 @@ if(GENERATE_PDB)
         add_link_options(/DEBUG /MAP)
 
         # Ensure that the PCH is built with the correct runtime library for each configuration
-        set_target_properties(${PROJECT_NAME} eu07_core PROPERTIES
-            COMPILE_OPTIONS "$<$<CONFIG:Debug>:/MDd>$<$<CONFIG:Release>:/MD>")
+        # added to the options the targets have, not put in their place: setting COMPILE_OPTIONS dropped /utf-8 and the rest
+        foreach(target ${PROJECT_NAME} eu07_core)
+            target_compile_options(${target} PRIVATE "$<$<CONFIG:Debug>:/MDd>$<$<CONFIG:Release>:/MD>")
+        endforeach()
     else()
         # GCC/Clang (ensure -g is set for all configurations)
         add_compile_options(-g)

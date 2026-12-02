@@ -670,19 +670,56 @@ TEST_CASE("derail motion: the buffers and the coupling of two ends") {
 	dm::end_point low{second};
 	low.point.y -= dm::buffer_head;
 	CHECK(dm::force_on(dm::meet(first, low), 200e3).point.x == doctest::Approx(0.0));
-	// the coupling pulls towards the other beam, taken 1 m to the side
+	// the other beam taken 1 m to the side: the gap is between the beams, the coupling pulls hook to hook, from the
+	// headstock of the first to that of the second, each behind its beam by the depth of the hook (GH#579)
 	dm::end_point aside{second};
 	aside.point = glm::dvec3{1.0, 1.0, 0.5};
 	auto const pulled{dm::meet(first, aside)};
 	CHECK(pulled.gap == doctest::Approx(std::hypot(1.0, 0.5)).epsilon(0.1));
 	auto const pull{dm::force_on(pulled, -100e3)};
-	CHECK(pull.force.x == doctest::Approx(100e3 / std::hypot(1.0, 0.5)));
-	// gone past each other side by side: the coupling stretched
+	auto const hooks{glm::dvec3{1.0, 0.0, 0.5} + glm::dvec3{std::sin(angle), 0.0, 1.0 + std::cos(angle)} * dm::hook_depth};
+	CHECK(pull.force.x == doctest::Approx(100e3 * hooks.x / glm::length(hooks)));
+	CHECK(pull.force.z == doctest::Approx(100e3 * hooks.z / glm::length(hooks)));
+	// gone past each other side by side: the coupling stretched, drawing them back between the beams
 	aside.point = glm::dvec3{3.0, 1.0, -5.0};
-	CHECK(dm::meet(first, aside).gap > 5.0);
+	auto const past{dm::meet(first, aside)};
+	CHECK(past.gap > 5.0);
+	CHECK(past.pull.x == doctest::Approx(3.0 / std::hypot(3.0, 5.0)));
+	CHECK(past.pull.z == doctest::Approx(-5.0 / std::hypot(3.0, 5.0)));
 	// a body turned about, its end facing the same way as the first one, 5 m behind it: they don't press each other
 	dm::end_point const about{glm::dvec3{0.0, 1.0, -5.0}, glm::dvec3{0.0, 0.0, 1.0}};
 	CHECK(dm::meet(first, about).gap == doctest::Approx(5.0));
+}
+
+TEST_CASE("derail motion: ends side by side, the buffers almost touching, are drawn hook to hook, not across (GH#579)") {
+	// the end of a body off the track 0.4 m to the side of the end of its neighbour, 50 mm apart along, the coupling
+	// stretched: the hooks behind the beams are some 1.25 m apart along, so the pull is at under 20 degrees to the axes
+	dm::end_point const first{glm::dvec3{0.0, 1.0, 0.0}, glm::dvec3{0.0, 0.0, 1.0}};
+	dm::end_point const second{glm::dvec3{0.4, 1.0, 0.05}, glm::dvec3{0.0, 0.0, -1.0}};
+	auto const meeting{dm::meet(first, second)};
+	// the gap is taken between the beams as before
+	CHECK(meeting.gap == doctest::Approx(std::hypot(0.05, 0.4) - 0.4 * 0.5));
+	auto const angle{std::atan2(meeting.pull.x, meeting.pull.z)};
+	CHECK(angle == doctest::Approx(std::atan2(0.4, 0.05 + 2.0 * dm::hook_depth)));
+	CHECK(angle > 10.0 * degree);
+	CHECK(angle < 20.0 * degree);
+	// the second end is drawn the other way along the same line
+	auto const back{dm::meet(second, first)};
+	CHECK(back.pull.x == doctest::Approx(-meeting.pull.x));
+	CHECK(back.pull.z == doctest::Approx(-meeting.pull.z));
+	// 150 kN in the coupling: the part across is a third of it, a coach of 40 t on 4 axles stays on the rails; the
+	// line between the beams (83 degrees) put nearly all of it across, over the climbing limit
+	auto const force{dm::force_on(meeting, -150e3).force};
+	CHECK(std::abs(force.x) == doctest::Approx(150e3 * std::sin(angle)));
+	CHECK(dm::pull_ratio(150e3, angle, 40e3, 4) < dr::climbing_limit);
+	CHECK(dm::pull_ratio(150e3, std::atan2(0.4, 0.05), 40e3, 4) > dr::climbing_limit);
+	// in line the hooks change nothing: the pull straight along the axes
+	dm::end_point ahead{second};
+	ahead.point = glm::dvec3{0.0, 1.0, 0.3};
+	auto const straight{dm::meet(first, ahead)};
+	CHECK(straight.gap == doctest::Approx(0.3));
+	CHECK(straight.pull.x == doctest::Approx(0.0));
+	CHECK(straight.pull.z == doctest::Approx(1.0));
 }
 
 TEST_CASE("derail motion: the yaw of the body") {

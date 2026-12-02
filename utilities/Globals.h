@@ -144,6 +144,9 @@ struct global_settings {
     std::optional<bool> BlackBox;
     bool ShowSystemConsole{ false }; // toggle visibility of the OS console window with log output
     unsigned int DisabledLogTypes{ 0 };
+    // logs.filecase: each file found on the disk only in another case than asked for (not on Windows) is written to the log;
+    // without it only their count is, once, at the closing
+    bool FileCaseLog{ false };
     bool ParserLogIncludes{ true };
     // simulation
     bool RealisticControlMode{ false }; // controls ability to steer the vehicle from outside views
@@ -211,6 +214,9 @@ struct global_settings {
     std::string GfxRenderer{ "default" };
     bool RenderShadows{ true };
 	bool applicationQuitOrder{false};
+	// the flashlight of the player is on: a cone of light from the camera where it looks (gfx::local_lights), switched with
+	// flashlighttoggle (Ctrl+Shift+F). off at the start, not kept between the runs
+	bool flashlight{false};
     int RenderCabShadowsRange{ 0 };
     struct shadowtune_t {
         unsigned int map_size{ 2048 };

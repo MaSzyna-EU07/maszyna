@@ -3,6 +3,7 @@
 #include "doctest.h"
 
 #include "utilities/utilities.h"
+#include "utilities/lazyrandom.h"
 
 #include <random>
 #include <vector>
@@ -46,7 +47,7 @@ TEST_CASE("random engine: the lazily seeded engine draws as one seeded up front 
 TEST_CASE("random engine: the lazy engine is seeded at the first draw only, and stands ahead of the thread's engine")
 {
 	std::mt19937 threadengine{1u}; // NOSONAR: randomness of the simulation, not of anything security-relevant
-	auto const untouched{threadengine}; // NOSONAR: a copy of the simulation's engine to compare draws with; nothing secret is drawn
+	auto const untouched{threadengine}; // NOSONAR: randomness of the simulation, not of anything security-relevant
 	set_thread_random_engine(&threadengine);
 
 	lazy_random_engine lazy;
