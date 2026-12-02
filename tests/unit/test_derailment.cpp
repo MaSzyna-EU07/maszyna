@@ -155,6 +155,35 @@ TEST_CASE("derailment: a peak shorter than the window doesn't derail") {
 	CHECK(stretch.distance() == doctest::Approx(2.0));
 }
 
+TEST_CASE("derailment: a step of no distance changes nothing of an idle monitor") {
+	// physics::Vehicle::check_derailment() skips the criteria of a vehicle standing still while the monitor is idle
+	dr::vehicle_state vehicle;
+	vehicle.mass = 80000.0;
+	vehicle.axles = 4;
+	vehicle.length = 16.0;
+	vehicle.axle_base = 2.5;
+	vehicle.centre_of_gravity = eu07;
+	dr::track_state track;
+	track.radius = 150.0;
+	auto const fast{60.0}; // [m/s], far too fast for the curve: it would overturn
+	dr::monitor monitor;
+	CHECK(monitor.idle());
+	auto const verdict{monitor.update(vehicle, track, fast, 0.0)};
+	CHECK(verdict.unloading >= 1.0);
+	CHECK(verdict.result == dr::outcome::none);
+	CHECK(monitor.idle());
+	CHECK(monitor.update(vehicle, track, 0.0, 0.0).result == dr::outcome::none);
+	CHECK(monitor.idle());
+	// over a distance they count: no more idle, and a step of no distance keeps what they held, it's not skipped
+	CHECK(monitor.update(vehicle, track, fast, 1.0).result == dr::outcome::none);
+	CHECK_FALSE(monitor.idle());
+	CHECK(monitor.update(vehicle, track, fast, 0.0).result == dr::outcome::none);
+	CHECK_FALSE(monitor.idle());
+	CHECK(monitor.update(vehicle, track, fast, 1.0).result != dr::outcome::none);
+	monitor.reset();
+	CHECK(monitor.idle());
+}
+
 TEST_CASE("derailment: a vehicle without a mass never derails") {
 	// a definition without M (or with all of it in the rotating masses) gives no forces, not a lifted wheel
 	dr::vehicle_state massless;

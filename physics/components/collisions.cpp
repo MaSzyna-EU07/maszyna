@@ -682,6 +682,11 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 		derailment_monitor.reset();
 		return;
 	}
+	// standing still, with nothing held over a distance: the criteria have nothing to go on (derailment::monitor::idle())
+	if (Distance == 0.0 && derailment_monitor.idle())
+	{
+		return;
+	}
 	derailment::vehicle_state vehicle;
 	vehicle.mass = totalMass - mred;
 	vehicle.axles = nAxles > 0 ? nAxles : 4;
