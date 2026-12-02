@@ -394,6 +394,12 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         // the autopilot switched on or off
         simulation::Blackbox.driver_changed( pVehicle, Aidriver );
     }
+    if( independentBrakeAsked.has_value() ) {
+        // the handle of an independent brake valve worked by time goes back to the position the AI asked for, not
+        // the fill, lap or release it was moved to for the AI's last update (SetTimeControllers())
+        occupied->brakes.SetIndependentPosition( *independentBrakeAsked );
+        independentBrakeAsked.reset();
+    }
     if (Aidriver) //żeby nie wykonywać dwa razy
     { // teraz AI prowadzi
         aiControlled = AIdriver;

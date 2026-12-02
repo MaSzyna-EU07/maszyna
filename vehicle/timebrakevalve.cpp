@@ -1,0 +1,22 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "vehicle/timebrakevalve.h"
+
+double time_brake_valve::HandlePosition(double const askedPressure, double const pressure) {
+
+	if (askedPressure - pressure > pressureTolerance) {
+		return fillPosition;
+	}
+	if (askedPressure <= pressureTolerance) {
+		return releasePosition;
+	}
+	return lapPosition;
+}

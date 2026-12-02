@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
+#include "vehicle/timebrakevalve.h"
 #include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
@@ -1160,6 +1161,16 @@ void TController::SetTimeControllers()
 		}
 	}
 	//2. Check the type of Secondary Brake Handle
+    // an independent brake valve worked by time (LocBrakeHandle=Knorr) sets how fast its cylinder fills or empties,
+    // not the pressure: worked like the position of a valve that sets the pressure, it released until past the middle
+    // and filled seconds late. the AI moves it to fill, lap or release towards the pressure of the position it asks
+    // for, and has that position back for its own decisions at the next update (CheckTimeControllers())
+    if( occupied->brakes.independentValve->Time ) {
+        independentBrakeAsked = occupied->brakes.IndependentPosition();
+        occupied->brakes.SetIndependentPosition( time_brake_valve::HandlePosition(
+            *independentBrakeAsked * occupied->brakes.config.maxCylinderPressure[ 0 ],
+            occupied->brakes.independentValve->GetCP() ) );
+    }
 
 	//3. Check the type od EIMCtrlType
 /*
@@ -1344,6 +1355,12 @@ void TController::CheckTimeControllers()
 			occupied->BrakeLevelSet(occupied->brakes.driverValve->GetPos(bh_RP));
 	}
 	//2. Check the type of Secondary Brake Handle
+    // the position of the independent brake the AI asked for, which SetTimeControllers() turned into the fill, lap
+    // or release of a valve worked by time
+    if( independentBrakeAsked.has_value() ) {
+        occupied->brakes.SetIndependentPosition( *independentBrakeAsked );
+        independentBrakeAsked.reset();
+    }
 
 	//3. Check the type od EIMCtrlType
 	if (occupied->EIMCtrlType > 0)

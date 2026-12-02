@@ -1,0 +1,43 @@
+#include "stdafx.h"
+#include "doctest.h"
+
+#include "vehicle/timebrakevalve.h"
+
+// an independent brake valve worked by time (LocBrakeHandle=Knorr): the AI asks for a pressure and moves the handle to
+// fill, lap or release towards it. worked like a valve that sets the pressure, an ET21 shunting released its brake until
+// the handle got past the middle, braked 4.5-6 s after it was to, and passed a signal at stop
+
+using time_brake_valve::fillPosition;
+using time_brake_valve::HandlePosition;
+using time_brake_valve::lapPosition;
+using time_brake_valve::releasePosition;
+
+TEST_CASE("an independent brake valve worked by time fills towards a higher pressure") {
+
+	// the full brake asked for at once, the cylinder empty: the handle goes to fill, not through release first
+	CHECK(HandlePosition(5.0, 0.0) == doctest::Approx(fillPosition));
+	CHECK(HandlePosition(2.0, 1.9) == doctest::Approx(fillPosition));
+}
+
+TEST_CASE("an independent brake valve worked by time laps at the pressure asked for") {
+
+	CHECK(HandlePosition(2.0, 2.0) == doctest::Approx(lapPosition));
+	CHECK(HandlePosition(2.0, 2.04) == doctest::Approx(lapPosition));
+	CHECK(HandlePosition(2.0, 1.96) == doctest::Approx(lapPosition));
+	// lap is just above the middle: at the middle the valve lets the cylinder down
+	CHECK(lapPosition > 0.5);
+	CHECK(lapPosition < 0.51);
+}
+
+TEST_CASE("an independent brake valve worked by time stays at release with no braking asked for") {
+
+	CHECK(HandlePosition(0.0, 0.0) == doctest::Approx(releasePosition));
+	CHECK(HandlePosition(0.03, 0.0) == doctest::Approx(releasePosition));
+}
+
+TEST_CASE("an independent brake valve worked by time releases only when no braking is asked for") {
+
+	CHECK(HandlePosition(0.0, 4.0) == doctest::Approx(releasePosition));
+	// less braking asked for: it keeps what there is, as letting it down would let it all go
+	CHECK(HandlePosition(2.0, 3.0) == doctest::Approx(lapPosition));
+}

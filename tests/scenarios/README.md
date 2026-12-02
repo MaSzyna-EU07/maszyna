@@ -385,7 +385,12 @@ on `tor1k`, the track in front of the signal.
 stop, starting `vars.offset` m into `tdo_n1734`: `eu07_td_shunt_red_signal` alone and
 `eu07_td_shunt_push_red_signal` pushing three coaches, both from 30 km/h, have to stop before the signal,
 151 m from the start (the shunting AI used to coast up to it and pass it at about 28 km/h, fixed
-by #409). They stop after 145 m and 141 m.
+by #409). They stop after 145 m and 141 m. `et21_td_shunt_red_signal` is the first with an ET21, whose
+independent brake valve is worked by time (`LocBrakeHandle=Knorr`, `TH1405`): the position of its handle sets how fast
+the cylinder fills, and at the middle and below it lets the cylinder down. The AI moved its handle like that of a
+valve that sets the pressure, a step at a time from release, so the brake came on 4.5-6 s after it was asked for, and
+the ET21 passed the signal by 9.6 m. Now the AI moves it to fill, to lap just above the middle at the pressure it asks
+for, and to release when it asks for none.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the
