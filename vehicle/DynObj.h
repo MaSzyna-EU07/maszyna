@@ -353,7 +353,6 @@ private:
     TAnimValveGear *pValveGear;
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
-    TAnim *pants; // indeks obiektu animującego dla pantografu 0
     TAnim *wipers; // wycieraczki
 	std::vector<double> wiperOutTimer = std::vector<double>(8, 0.0);
 	std::vector<double> wiperParkTimer = std::vector<double>(8, 0.0);
@@ -572,8 +571,6 @@ private:
     TButton btShutters1; // cooling shutters for primary water circuit
     TButton btShutters2; // cooling shutters for auxiliary water circuit
 
-    double dRailLength { 0.0 };
-    std::vector<axle_sounds> m_axlesounds;
     // engine sounds
     powertrain_sounds m_powertrainsounds;
     sound_source sDirectionRelayD { sound_placement::engine }; // przekaznik kierunkowy do przodu
@@ -635,7 +632,6 @@ private:
     sound_source rscurve { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // youBy
     sound_source rsDerailment { sound_placement::external, 2 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // McZapkie-051202
 
-    exchange_data m_exchange; // state of active load exchange procedure, if any
     exchange_sounds m_exchangesounds; // sounds associated with the load exchange
 
     std::vector<doorspeaker_sounds> m_doorspeakers;
@@ -720,6 +716,14 @@ private:
     bool bDisplayCab; // czy wyswietlac kabine w train.cpp
     int iCabs; // maski bitowe modeli kabin
     TTrack *MyTrack; // McZapkie-030303: tor na ktorym stoi, ABu
+    // what Update() reads of every vehicle in every frame, kept here with MyTrack and the drivers: each was alone on a line
+    // of the cache between the sounds and the buttons of the model, which nothing else of the frame reads
+    TAnim *pants; // indeks obiektu animującego dla pantografu 0
+  private:
+    double dRailLength { 0.0 };
+    exchange_data m_exchange; // state of active load exchange procedure, if any
+    std::vector<axle_sounds> m_axlesounds;
+  public:
     int iOverheadMask; // maska przydzielana przez AI pojazdom posiadającym pantograf, aby wymuszały jazdę bezprądową
     TTractionParam tmpTraction;
     double fAdjustment; // korekcja - docelowo przenieść do TrkFoll.cpp wraz z odległością od poprzedniego
