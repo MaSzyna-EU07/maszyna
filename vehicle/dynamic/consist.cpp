@@ -277,6 +277,7 @@ TDynamicObject::update_neighbours() {
 //            neighbour.vehicle = coupler.Connected;
 //            neighbour.vehicle_end = coupler.ConnectedNr;
             neighbour.distance = physics::Vehicle::CouplerDist( physics, coupler.Connected );
+            neighbour.other_length = neighbour.vehicle->physics->Dim.L;
             neighbour.off_track = false;
             if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
                 // physics.derailment new: off the track the bodies turn against each other, the ends meet where they are
@@ -303,6 +304,7 @@ TDynamicObject::update_neighbours() {
             neighbour.vehicle = std::get<TDynamicObject *>( lookup );
             neighbour.vehicle_end = std::get<int>( lookup );
             neighbour.distance = std::get<double>( lookup );
+            neighbour.other_length = ( neighbour.vehicle != nullptr ? neighbour.vehicle->physics->Dim.L : 0.0 );
 
             if( neighbour.vehicle
              && neighbour.distance < (neighbour.vehicle->physics->CategoryFlag == 2 ? 50 : 100) ) {
