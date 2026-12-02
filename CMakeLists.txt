@@ -838,6 +838,8 @@ set(CORE_SOURCES
 "physics/oerlikonest.cpp"
 "utilities/logfiles.cpp"
 "utilities/parser.cpp"
+# the tape a scenery parser records and replays, for the cache of the world format
+"utilities/parsertape.cpp"
 "utilities/utilities.cpp"
 "utilities/hardwareinfo.cpp"
 "scene/sn_utils.cpp"

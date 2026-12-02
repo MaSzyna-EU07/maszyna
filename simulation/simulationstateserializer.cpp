@@ -547,8 +547,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
     // a run of plain model instances is taken straight from the text, instead of token by token
     if( true == deserialize_models( Input, Scratchpad, nodedata, inputline, sourcebegin ) ) { return; }
-    // the text of the header as written, for the entries which need the case of their names
-    auto const header { Input.remainingText() };
+    // the text of the header as written, for the entries which need the case of their names: its four words (also when the
+    // parser records or replays a tape, utilities/parsertape.h)
+    auto const header { Input.headerText( 4 ) };
     // common data and node type indicator
     Input.getTokens( 4 );
     Input
