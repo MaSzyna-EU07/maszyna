@@ -340,6 +340,10 @@ public:
     double NextVelocity() const { return VelNext; }
     double ProximityDistance() const { return ActualProximityDist; }
     bool AtPassengerStop() const { return IsAtPassengerStop; }
+    // the distance the scan ahead has found to the first semaphore, [m]; 10000 when none is in range
+    double first_semaphore_distance() const { return FirstSemaphorDist; }
+    // how much time is left of the load exchange the train is in the middle of, [s]
+    float exchange_time() const { return ExchangeTime; }
     // how far the brakes of the consist are released (fReady), the most braked vehicle counting
     double BrakesReleaseLevel() const { return fReady; }
     // the distance to the obstacle ahead on the track
