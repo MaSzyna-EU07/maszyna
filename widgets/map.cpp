@@ -92,12 +92,11 @@ void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_si
     m_colored_paths.highlighted.clear();
 	m_section_handles.clear();
 
-	for (int row = 0; row < scene::EU07_REGIONSIDESECTIONCOUNT; row++)
+	// every section the region has, row by row as the grid of 500 x 500 went
+	for (auto const &[key, section] : simulation::Region->all_sections())
 	{
-		for (int column = 0; column < scene::EU07_REGIONSIDESECTIONCOUNT; column++)
 		{
-			scene::basic_section *section = simulation::Region->get_section(row * scene::EU07_REGIONSIDESECTIONCOUNT + column);
-			if (section && frustum.sphere_inside(section->area().center, section->area().radius) > 0.f)
+			if (frustum.sphere_inside(section->area().center, section->area().radius) > 0.f)
 			{
 				const gfx::geometrybank_handle handle = section->get_map_geometry();
 				if (handle != null_handle)

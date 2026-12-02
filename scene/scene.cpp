@@ -1209,14 +1209,48 @@ basic_section::cell( glm::dvec3 const &Location, const glm::ivec2 &offset ) {
 
 
 
-basic_region::basic_region() {
+section_key
+section_key_at( glm::dvec3 const &Location ) {
 
-    m_sections.fill( nullptr );
+    return {
+        static_cast<std::int32_t>( std::floor( Location.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ),
+        static_cast<std::int32_t>( std::floor( Location.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
 }
+
+glm::dvec3
+section_center( section_key const Key ) {
+
+    auto const centeroffset = -( EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE ) + EU07_SECTIONSIZE / 2;
+    glm::dvec3 const regioncornercenter { centeroffset, 0, centeroffset };
+    return regioncornercenter + glm::dvec3{ Key.column * EU07_SECTIONSIZE, 0.0, Key.row * EU07_SECTIONSIZE };
+}
+
+section_key
+classic_section_key( std::uint32_t const Index ) {
+
+    return {
+        static_cast<std::int32_t>( Index / EU07_REGIONSIDESECTIONCOUNT ),
+        static_cast<std::int32_t>( Index % EU07_REGIONSIDESECTIONCOUNT ) };
+}
+
+std::uint32_t
+classic_section_index( section_key const Key ) {
+
+    return static_cast<std::uint32_t>( Key.row * EU07_REGIONSIDESECTIONCOUNT + Key.column );
+}
+
+basic_region::basic_region() = default;
 
 basic_region::~basic_region() {
 
-    for( auto *section : m_sections ) { if( section != nullptr ) { delete section; } }
+    for( auto const &[ key, section ] : m_sections ) { delete section; }
+}
+
+basic_section *
+basic_region::find_section( section_key const Key ) const {
+
+    auto const found { m_sections.find( Key ) };
+    return found != m_sections.end() ? found->second : nullptr;
 }
 
 // potentially activates event handler with the same name as provided node, and within handler activation range
@@ -1312,7 +1346,7 @@ basic_region::is_scene( std::string const &Scenariofile ) const {
     // file type and version check, and whether the sections add up to the whole file. a file cut short (by a write
     // interrupted with an older version, or a copy) is caught here, while the scenery can still be loaded from the text
     std::ifstream input( filename, std::ios::binary );
-    if( auto const layout { region_file::check_layout( input, EU07_FILEHEADER, EU07_FILEVERSION_REGION, static_cast<std::uint32_t>( m_sections.size() ) ) };
+    if( auto const layout { region_file::check_layout( input, EU07_FILEHEADER, EU07_FILEVERSION_REGION, classic_section_count ) };
         false == layout.empty() ) {
         WriteLog( "Bad file: \"" + filename + "\" " + layout + ", ignored" );
         return false;
@@ -1337,21 +1371,13 @@ basic_region::serialize( std::string const &Scenariofile ) const {
         sn_utils::ls_uint32( output, EU07_FILEVERSION_REGION );
         // sections
         // TBD, TODO: build table of sections and file offsets, if we postpone section loading until they're within range
-        std::uint32_t sectioncount { 0 };
-        for( auto *section : m_sections ) {
-            if( section != nullptr ) {
-                ++sectioncount;
-            }
-        }
+        auto const sectioncount { static_cast<std::uint32_t>( m_sections.size() ) };
         // section count, followed by section data
         sn_utils::ls_uint32( output, sectioncount );
-        std::uint32_t sectionindex { 0 };
-        for( auto *section : m_sections ) {
+        for( auto const &[ key, section ] : m_sections ) {
             // section data: section index, followed by length of section data, followed by section data
-            if( section != nullptr ) {
-                sn_utils::ls_uint32( output, sectionindex );
-                section->serialize( output ); }
-            ++sectionindex;
+            sn_utils::ls_uint32( output, classic_section_index( key ) );
+            section->serialize( output );
         } } ) };
     if( false == error.empty() ) {
         ErrorLog( "Bad file: binary version of the scenery wasn't written, " + error );
@@ -1372,7 +1398,7 @@ basic_region::deserialize( std::string const &Scenariofile ) {
     // region file version 1
     // file type and version check, and whether the sections add up to the whole file
     std::ifstream input( filename, std::ios::binary );
-    auto const sectionlimit { static_cast<std::uint32_t>( m_sections.size() ) };
+    auto const sectionlimit { classic_section_count };
     auto error { region_file::check_layout( input, EU07_FILEHEADER, EU07_FILEVERSION_REGION, sectionlimit ) };
     if( false == error.empty() ) {
         ErrorLog( "Bad file: \"" + filename + "\" " + error + ", the geometry it holds is missing" );
@@ -1401,11 +1427,12 @@ basic_region::deserialize( std::string const &Scenariofile ) {
         return false;
     }
     for( auto &[ sectionindex, section ] : sections ) {
-        if( m_sections[ sectionindex ] == nullptr ) {
-            m_sections[ sectionindex ] = section.release();
+        auto &target { m_sections[ classic_section_key( sectionindex ) ] };
+        if( target == nullptr ) {
+            target = section.release();
         }
         else {
-            m_sections[ sectionindex ]->merge( std::move( *section ) );
+            target->merge( std::move( *section ) );
         }
     }
 
@@ -1430,11 +1457,9 @@ basic_region::discard_scene( std::string const &Scenariofile ) const {
 void
 basic_region::export_as_text( std::ostream &Output ) const {
 
-    for( auto *section : m_sections ) {
+    for( auto const &[ key, section ] : m_sections ) {
         // text format export dumps only relevant basic objects from non-empty sections
-        if( section != nullptr ) {
-            section->export_as_text( Output );
-        }
+        section->export_as_text( Output );
     }
 }
 
@@ -1720,7 +1745,7 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
             if( column < 0 ) { continue; }
             if( column >= EU07_REGIONSIDESECTIONCOUNT ) { break; }
 
-            auto *section { m_sections[ row * EU07_REGIONSIDESECTIONCOUNT + column ] };
+            auto *section { find_section( row, column ) };
             if( section != nullptr
              && glm::length2(section->area().center - Point) <= sq(section->area().radius + padding + Radius) ) {
 
@@ -1920,21 +1945,19 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
 basic_section &
 basic_region::section( glm::dvec3 const &Location ) {
 
-    auto const column { static_cast<int>( std::floor( Location.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
-    auto const row    { static_cast<int>( std::floor( Location.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
+    auto const located { section_key_at( Location ) };
+    // a point beyond the classic square goes to the section at its edge, as it always did
+    section_key const key {
+        std::clamp( located.row,    0, EU07_REGIONSIDESECTIONCOUNT - 1 ),
+        std::clamp( located.column, 0, EU07_REGIONSIDESECTIONCOUNT - 1 ) };
 
-    auto &section =
-        m_sections[
-              std::clamp( row,    0, EU07_REGIONSIDESECTIONCOUNT - 1 ) * EU07_REGIONSIDESECTIONCOUNT
-            + std::clamp( column, 0, EU07_REGIONSIDESECTIONCOUNT - 1 ) ] ;
+    auto &section { m_sections[ key ] };
 
     if( section == nullptr ) {
         // there's no guarantee the section exists at this point, so check and if needed, create it
         section = new basic_section();
-        // assign center of the section
-        auto const centeroffset = -( EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE ) + EU07_SECTIONSIZE / 2;
-        glm::dvec3 regioncornercenter { centeroffset, 0, centeroffset };
-        section->center( regioncornercenter + glm::dvec3{ column * EU07_SECTIONSIZE, 0.0, row * EU07_SECTIONSIZE } );
+        // assign center of the section. NOTE: the column and the row before the clamp, as it always was
+        section->center( section_center( located ) );
     }
 
     return *section;
@@ -1944,22 +1967,16 @@ void basic_region::create_map_geometry()
 {
     m_map_geometrybank = GfxRenderer->Create_Bank();
 
-    for (int row = 0; row < EU07_REGIONSIDESECTIONCOUNT; row++)
-        for (int column = 0; column < EU07_REGIONSIDESECTIONCOUNT; column++)
-        {
-            basic_section *s = m_sections[row * EU07_REGIONSIDESECTIONCOUNT + column];
-            if (s)
-                s->create_map_geometry(m_map_geometrybank);
-        }
+    for( auto const &[ key, section ] : m_sections ) {
+        section->create_map_geometry( m_map_geometrybank );
+    }
 }
 
 // loads all geometry kept in binary terrain files which wasn't needed so far
 void basic_region::load_terrain()
 {
-    for( auto *section : m_sections ) {
-        if( section != nullptr ) {
-            section->load_terrain();
-        }
+    for( auto const &[ key, section ] : m_sections ) {
+        section->load_terrain();
     }
 }
 
