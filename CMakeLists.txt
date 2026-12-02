@@ -247,6 +247,7 @@ set(SOURCES
 "model/MdlMngr.cpp"
 "world/MemCell.cpp"
 "model/Model3d.cpp"
+"model/t3dwriter.cpp"
 "world/mtable.cpp"
 "rendering/nullrenderer.cpp"
 "rendering/renderer.cpp"
