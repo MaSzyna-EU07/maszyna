@@ -70,7 +70,14 @@ struct file_output::state {
 file_output::file_output() : m_state{std::make_unique<state>()} {}
 
 file_output::~file_output() {
-	close();
+	// close() locks the mutex and joins the thread, and either may throw std::system_error, which mustn't leave a
+	// destructor
+	try {
+		close();
+	}
+	catch (...) {
+		// the recording is being dropped anyway: what didn't reach the file stays out of it
+	}
 }
 
 bool file_output::open(std::string const &Filename) {

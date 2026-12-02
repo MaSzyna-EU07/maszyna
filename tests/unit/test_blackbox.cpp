@@ -590,7 +590,7 @@ public:
 		return bytes.str();
 	}
 	// waits up to five seconds for the file to hold Bytes
-	bool holds(std::string const &Bytes) const {
+	bool holds(std::string_view const Bytes) const {
 		auto const until{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
 		while (read() != Bytes && std::chrono::steady_clock::now() < until)
 			std::this_thread::sleep_for(std::chrono::milliseconds{10});
