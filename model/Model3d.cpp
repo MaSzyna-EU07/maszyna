@@ -14,6 +14,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "stdafx.h"
 #include "model/Model3d.h"
+#include "model/e3dlightpower.h"
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -2184,9 +2185,10 @@ void TSubModel::deserialize(std::istream &s)
 	fHotspotPower = sn_utils::ld_float32(s);
 	if (fHotspotPower <= 0.f)
 	{
-		// file without the power of its own, where the diffuse colour holds it, or files older than both: 0 in either slot
-		fHotspotPower = diffusemultiplier > 0.f ? diffusemultiplier : 1.f;
-		if (eType == TP_FREESPOTLIGHT)
+		// file without the power of its own, where the diffuse colour may hold it, or files older than both: 0 in either slot
+		auto const legacy{e3d::LegacyLightPowerOf(diffusemultiplier, f4Diffuse.r, f4Diffuse.g, f4Diffuse.b)};
+		fHotspotPower = legacy.power;
+		if ((eType == TP_FREESPOTLIGHT) && legacy.colourHoldsPower)
 		{
 			f4Diffuse /= fHotspotPower;
 		}
