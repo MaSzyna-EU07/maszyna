@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parsertape.h"
 
+#include <algorithm>
+
 namespace parser_tape {
 
 namespace {
@@ -221,19 +223,28 @@ reader::reader(std::string_view const Bytes) : m_bytes{Bytes} {
 
 std::string const &reader::file_name(std::uint32_t const Index) const {
 	static std::string const none;
-	return Index < m_files.size() ? m_files[Index] : none;
+	auto const &table{files()};
+	return Index < table.size() ? table[Index] : none;
 }
 
 void reader::decode() {
 	m_next = entry_kind::end;
 	m_nexttext = {};
+	if (m_position >= m_end) {
+		// the end of the part seek() set
+		return;
+	}
 	while (!m_broken && m_position < m_bytes.size()) {
 		decoder input{m_bytes, m_position};
 		auto const kind{input.byte()};
 		if (kind == static_cast<std::uint8_t>(entry_kind::file)) {
-			m_files.emplace_back(input.text());
+			auto const name{input.text()};
+			if (m_fulltable == nullptr)
+				m_files.emplace_back(name);
 			if (!input.ok())
 				m_broken = true;
+			if (m_position >= m_end)
+				return;
 			continue;
 		}
 		if (kind > static_cast<std::uint8_t>(entry_kind::end)) {
@@ -249,8 +260,8 @@ void reader::decode() {
 		if (m_next == entry_kind::token || m_next == entry_kind::text)
 			m_nexttext = input.text();
 		if (m_next == entry_kind::token)
-			m_nextstate = get_state(input, m_current, m_nexttext.size(), m_files.size());
-		if (!input.ok() || (m_next == entry_kind::token && m_nextstate.file >= m_files.size())) {
+			m_nextstate = get_state(input, m_current, m_nexttext.size(), files().size());
+		if (!input.ok() || (m_next == entry_kind::token && m_nextstate.file >= files().size())) {
 			m_broken = true;
 			m_next = entry_kind::end;
 		}
@@ -258,6 +269,15 @@ void reader::decode() {
 	}
 	if (!m_broken)
 		m_broken = true; // the bytes ran out before the end mark
+}
+
+void reader::seek(std::size_t const Offset, std::size_t const End, state const &State, std::vector<std::string> const &Files) {
+	m_position = std::min(Offset, m_bytes.size());
+	m_end = std::min(End, m_bytes.size());
+	m_current = State;
+	m_fulltable = &Files;
+	m_broken = false;
+	decode();
 }
 
 void reader::pop() {

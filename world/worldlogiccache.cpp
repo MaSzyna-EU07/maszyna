@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -59,6 +60,178 @@ std::pair<std::uint64_t, std::uint64_t> file_state(std::string const &Name) {
 
 } // namespace
 
+std::uint64_t statement_region(double const X, double const Z) {
+	auto const tile{world_geometry::plane_tile_at({world_geometry::micrometres(X), 0, world_geometry::micrometres(Z)}, world_geometry::logic_region_level)};
+	return tile.raw();
+}
+
+namespace {
+
+void put_varint(std::string &Output, std::uint64_t Value) {
+	while (Value >= 0x80) {
+		Output.push_back(static_cast<char>((Value & 0x7F) | 0x80));
+		Value >>= 7;
+	}
+	Output.push_back(static_cast<char>(Value));
+}
+
+bool get_varint(std::string_view const Bytes, std::size_t &Position, std::uint64_t &Value) {
+	Value = 0;
+	for (int shift = 0; shift < 64; shift += 7) {
+		if (Position >= Bytes.size())
+			return false;
+		auto const byte{static_cast<std::uint8_t>(Bytes[Position++])};
+		Value |= static_cast<std::uint64_t>(byte & 0x7F) << shift;
+		if ((byte & 0x80) == 0)
+			return true;
+	}
+	return false;
+}
+
+void put_bits(std::string &Output, double const Value) {
+	put_varint(Output, std::bit_cast<std::uint64_t>(Value));
+}
+
+void put_bits(std::string &Output, float const Value) {
+	put_varint(Output, std::bit_cast<std::uint32_t>(Value));
+}
+
+bool get_bits(std::string_view const Bytes, std::size_t &Position, double &Value) {
+	std::uint64_t raw{0};
+	if (!get_varint(Bytes, Position, raw))
+		return false;
+	Value = std::bit_cast<double>(raw);
+	return true;
+}
+
+bool get_bits(std::string_view const Bytes, std::size_t &Position, float &Value) {
+	std::uint64_t raw{0};
+	if (!get_varint(Bytes, Position, raw) || raw > 0xFFFF'FFFFULL)
+		return false;
+	Value = std::bit_cast<float>(static_cast<std::uint32_t>(raw));
+	return true;
+}
+
+void put_context(std::string &Output, context const &Context) {
+	Output.push_back(static_cast<char>((Context.has_offset ? 1 : 0) | (Context.has_scale ? 2 : 0)));
+	put_bits(Output, Context.offset_x);
+	put_bits(Output, Context.offset_y);
+	put_bits(Output, Context.offset_z);
+	put_bits(Output, Context.scale_x);
+	put_bits(Output, Context.scale_y);
+	put_bits(Output, Context.scale_z);
+	put_bits(Output, Context.rotation_x);
+	put_bits(Output, Context.rotation_y);
+	put_bits(Output, Context.rotation_z);
+}
+
+bool get_context(std::string_view const Bytes, std::size_t &Position, context &Context) {
+	if (Position >= Bytes.size())
+		return false;
+	auto const flags{static_cast<std::uint8_t>(Bytes[Position++])};
+	if (flags > 3)
+		return false;
+	Context.has_offset = (flags & 1) != 0;
+	Context.has_scale = (flags & 2) != 0;
+	return get_bits(Bytes, Position, Context.offset_x) && get_bits(Bytes, Position, Context.offset_y) && get_bits(Bytes, Position, Context.offset_z)
+	    && get_bits(Bytes, Position, Context.scale_x) && get_bits(Bytes, Position, Context.scale_y) && get_bits(Bytes, Position, Context.scale_z)
+	    && get_bits(Bytes, Position, Context.rotation_x) && get_bits(Bytes, Position, Context.rotation_y) && get_bits(Bytes, Position, Context.rotation_z);
+}
+
+std::uint64_t zigzag(std::int64_t const Value) {
+	return (static_cast<std::uint64_t>(Value) << 1) ^ static_cast<std::uint64_t>(Value >> 63);
+}
+
+std::int64_t unzigzag(std::uint64_t const Raw) {
+	return static_cast<std::int64_t>(Raw >> 1) ^ -static_cast<std::int64_t>(Raw & 1);
+}
+
+void put_tape_state(std::string &Output, parser_tape::state const &State) {
+	put_varint(Output, State.file);
+	put_varint(Output, State.line);
+	put_varint(Output, zigzag(State.line_main));
+	put_varint(Output, zigzag(State.begin));
+	put_varint(Output, zigzag(State.end));
+	Output.push_back(State.layer_file ? 1 : 0);
+}
+
+bool get_tape_state(std::string_view const Bytes, std::size_t &Position, parser_tape::state &State) {
+	std::uint64_t file{0};
+	std::uint64_t line{0};
+	std::uint64_t main{0};
+	std::uint64_t begin{0};
+	std::uint64_t end{0};
+	if (!get_varint(Bytes, Position, file) || !get_varint(Bytes, Position, line) || !get_varint(Bytes, Position, main) || !get_varint(Bytes, Position, begin)
+	    || !get_varint(Bytes, Position, end) || Position >= Bytes.size() || file > 0xFFFF'FFFFULL)
+		return false;
+	State.file = static_cast<std::uint32_t>(file);
+	State.line = static_cast<std::size_t>(line);
+	State.line_main = static_cast<int>(unzigzag(main));
+	State.begin = static_cast<std::streamoff>(unzigzag(begin));
+	State.end = static_cast<std::streamoff>(unzigzag(end));
+	State.layer_file = Bytes[Position++] != 0;
+	return true;
+}
+
+bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uint64_t &Offset, std::size_t const Contexts, statement &Item) {
+	std::uint64_t delta{0};
+	std::uint64_t index{0};
+	if (!get_varint(Bytes, Position, delta) || !get_varint(Bytes, Position, Item.region) || !get_varint(Bytes, Position, index) || index >= Contexts)
+		return false;
+	Offset += delta;
+	Item.offset = Offset;
+	Item.context = static_cast<std::uint32_t>(index);
+	return get_tape_state(Bytes, Position, Item.start);
+}
+
+} // namespace
+
+std::uint32_t statement_table::context_index(context const &Context) {
+	if (contexts.empty() || !(contexts.back() == Context))
+		contexts.push_back(Context);
+	return static_cast<std::uint32_t>(contexts.size() - 1);
+}
+
+std::string encode_statements(statement_table const &Table) {
+	std::string bytes;
+	put_varint(bytes, Table.contexts.size());
+	for (auto const &item : Table.contexts)
+		put_context(bytes, item);
+	put_varint(bytes, Table.statements.size());
+	std::uint64_t previous{0};
+	for (auto const &item : Table.statements) {
+		put_varint(bytes, item.offset - previous);
+		put_varint(bytes, item.region);
+		put_varint(bytes, item.context);
+		put_tape_state(bytes, item.start);
+		previous = item.offset;
+	}
+	return bytes;
+}
+
+bool decode_statements(std::string_view const Bytes, statement_table &Table) {
+	std::size_t position{0};
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, position, count) || count > Bytes.size())
+		return false;
+	statement_table result;
+	result.contexts.resize(static_cast<std::size_t>(count));
+	for (auto &item : result.contexts)
+		if (!get_context(Bytes, position, item))
+			return false;
+	if (!get_varint(Bytes, position, count) || count > Bytes.size())
+		return false;
+	result.statements.resize(static_cast<std::size_t>(count));
+	std::uint64_t offset{0};
+	for (auto &item : result.statements)
+		if (!get_statement(Bytes, position, offset, result.contexts.size(), item))
+			return false;
+	if (position != Bytes.size())
+		return false;
+	Table = std::move(result);
+	return true;
+}
+
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile) {
 	// the Rainsted marks stay: a scenario written with them holds other trainsets and time than the one without
 	auto name{Scenariofile};
@@ -96,7 +269,7 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 	return hash;
 }
 
-std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings) {
+std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
 	auto const &text{Tape};
 	world_cache::file_contents contents;
 	contents.header.body = world_geometry::body::plane();
@@ -112,6 +285,14 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 		std::memcpy(block.data.data(), text.data() + start, length);
 		contents.package.push_back(std::move(block));
 	}
+	if (!Statements.statements.empty()) {
+		auto const table{encode_statements(Statements)};
+		world_cache::package_block block;
+		block.tag = statements_tag;
+		block.data.resize(table.size());
+		std::memcpy(block.data.data(), table.data(), table.size());
+		contents.package.push_back(std::move(block));
+	}
 	// a failure throws, so the temporary file is removed rather than put in place
 	return scene::region_file::write_through_temporary(Filename, [&contents](std::ostream &Output) {
 		if (auto const failure{world_cache::write(Output, contents)}; !failure.empty())
@@ -120,6 +301,12 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 }
 
 std::string read(std::string const &Filename, std::uint64_t const Engine, load_settings const &Settings, std::string &Tape) {
+	statement_table statements;
+	std::vector<std::string> files;
+	return read(Filename, Engine, Settings, Tape, statements, files);
+}
+
+std::string read(std::string const &Filename, std::uint64_t const Engine, load_settings const &Settings, std::string &Tape, statement_table &Statements, std::vector<std::string> &Files) {
 	std::ifstream input{std::filesystem::path{Filename}, std::ios::binary};
 	if (!input)
 		return "no cache";
@@ -136,12 +323,18 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 		total += entry.tag == tape_tag ? entry.raw_size : 0;
 	text.reserve(total);
 	std::vector<std::byte> part;
+	statement_table statements;
 	for (auto const &entry : cache.package()) {
-		if (entry.tag != tape_tag)
+		if (entry.tag != tape_tag && entry.tag != statements_tag)
 			continue;
 		if (auto const error{cache.read_package_block(input, entry, part)}; !error.empty())
 			return error;
-		text.append(reinterpret_cast<char const *>(part.data()), part.size());
+		if (entry.tag == tape_tag) {
+			text.append(reinterpret_cast<char const *>(part.data()), part.size());
+		}
+		else if (!decode_statements(std::string_view{reinterpret_cast<char const *>(part.data()), part.size()}, statements)) {
+			return "the statement table doesn't read";
+		}
 	}
 	std::vector<std::string> files;
 	std::size_t entries{0};
@@ -150,6 +343,8 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 	if (cache.header().source_hash != source_hash(files, Settings))
 		return "the sources or the settings changed";
 	Tape = std::move(text);
+	Statements = std::move(statements);
+	Files = std::move(files);
 	return {};
 }
 
