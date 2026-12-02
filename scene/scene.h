@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <unordered_map>
 #include <map>
+#include <optional>
+#include <utility>
 
 #include "utilities/parser.h"
 #include "rendering/geometrybank.h"
@@ -553,6 +555,7 @@ public:
     void
         insert( Type_ *Node ) {
             auto const location { Node->location() };
+            note_insert( location );
             if( false == point_inside( location ) ) {
                 // NOTE: nodes placed outside of region boundaries are discarded
                 // TBD, TODO: clamp coordinates to region boundaries?
@@ -566,6 +569,15 @@ public:
             for( auto const &point : Node->endpoints() ) {
                 if( point_inside( point ) ) {
                     section( point ).register_node( Node, point ); } } }
+    // where the first node or shape inserted since the last take_insert() went, for the region of the statement of the scenery that
+    // put it there (the logic cache, world/worldlogiccache.h)
+    void
+        note_insert( glm::dvec3 const &Location ) {
+            if( false == m_lastinsert.has_value() ) {
+                m_lastinsert = Location; } }
+    std::optional<glm::dvec3>
+        take_insert() {
+            return std::exchange( m_lastinsert, std::nullopt ); }
     // removes specified node from the region
     template <class Type_>
     void
@@ -651,6 +663,7 @@ public:
 // members
     section_array m_sections;
     region_scratchpad m_scratchpad;
+    std::optional<glm::dvec3> m_lastinsert;
 
 };
 

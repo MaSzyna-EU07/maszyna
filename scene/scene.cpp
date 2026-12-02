@@ -1579,6 +1579,7 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
     for( auto &shape : shapes ) {
         // with the potential splitting done we can calculate each chunk's bounding radius
 		shape.invalidate_radius();
+        note_insert( shape.m_data.area.center );
         if( point_inside( shape.m_data.area.center ) ) {
             // NOTE: nodes placed outside of region boundaries are discarded
             section( shape.m_data.area.center ).insert( shape );
@@ -1624,6 +1625,7 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
     Lines.m_data.area.center /= Lines.m_data.vertices.size();
     Lines.compute_radius();
     // move the data into appropriate section
+    note_insert( Lines.m_data.area.center );
     if( point_inside( Lines.m_data.area.center ) ) {
         // NOTE: nodes placed outside of region boundaries are discarded
         section( Lines.m_data.area.center ).insert( Lines );

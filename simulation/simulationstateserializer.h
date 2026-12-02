@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/parser.h"
+#include "world/worldlogiccache.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 
@@ -17,6 +18,17 @@ namespace simulation {
 
 struct deserializer_state {
 	std::string scenariofile;
+	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or the bytes of
+	// the tape it replays and their reader
+	parser_tape::writer recorder;
+	// the statements of the scenery on the tape being recorded, with their regions
+	world_logic_cache::statement_table statements;
+	std::string tape;
+	parser_tape::reader replayer;
+	bool recording { false };
+	bool replaying { false };
+	// the settings the tape depends on besides the files (world/worldlogiccache.h)
+	world_logic_cache::load_settings cachesettings;
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;
@@ -26,6 +38,9 @@ struct deserializer_state {
 
 	deserializer_state(std::string const &File, cParser::buffertype const Type, const std::string &Path, bool const Loadtraction)
 	    : scenariofile(File), input(File, Type, Path, Loadtraction) { }
+	// replays the tape of the logic cache instead of reading the files
+	deserializer_state(std::string const &File, std::string &&Tape)
+	    : scenariofile(File), tape(std::move(Tape)), replayer(tape), replaying(true), input(replayer) { }
 };
 
 class state_serializer {
@@ -56,6 +71,10 @@ public:
 
 private:
 // methods
+    // the hash of this build for the logic cache
+    static std::uint64_t logic_cache_engine();
+    // the state of a scenery load: from its files, or from the tape of its logic cache (world.binary)
+    static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain );
     // restores class data from provided stream
     void deserialize_area( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad );
