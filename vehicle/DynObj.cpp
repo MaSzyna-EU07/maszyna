@@ -642,6 +642,16 @@ float door_position( TMoverParameters const &Mover, TAnim const *Animation ) {
             side::left ) ].position;
 }
 
+// the same for a folding wing, with the rocking of the wings while they hold on closing
+float fold_door_position( TMoverParameters const &Mover, TAnim const *Animation ) {
+
+    auto const &door { Mover.Doors.instances[ (
+        door_wings::on_right_side( Animation->iNumber ) ?
+            side::right :
+            side::left ) ] };
+    return door.position + door.fold.rock;
+}
+
 // the wing in the main model, and its namesake in the low poly interior; either can be missing
 std::array<TSubModel *, 2> wing_parts( TAnim const *Animation ) {
 
@@ -697,7 +707,7 @@ void TDynamicObject::UpdateDoorFold(TAnim *pAnim) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const angles { door_wings::fold( door_position( *MoverParameters, pAnim ) ) };
+    auto const angles { door_wings::fold( fold_door_position( *MoverParameters, pAnim ) ) };
     for( auto *wing : wing_parts( pAnim ) ) {
         fold_wing( wing, angles );
     }
@@ -734,7 +744,7 @@ void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &
                 break;
             }
             case door_wings::fold_type: {
-                fold_wing( wing, door_wings::fold( position ) );
+                fold_wing( wing, door_wings::fold( door_wings::wing_position( fold_door_position( *MoverParameters, pAnim ), MoverParameters->Doors.range, Spec.range ) ) );
                 break;
             }
             case door_wings::plug_type: {

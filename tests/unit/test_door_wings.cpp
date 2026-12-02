@@ -4,6 +4,10 @@
 #include "vehicle/doorwings.h"
 #include "utilities/parser.h"
 
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 // the poses of the animated door wings (eu07/maszyna#512): a wing of the main model and its namesake in the low
 // poly interior get the same pose, worked out once from the door position of the mover
 
@@ -204,4 +208,149 @@ TEST_CASE("door wings: a wing with its own range is as far along it as the door 
 	auto const open{door_wings::plug(door_wings::wing_position(80.f, 80.f, 0.9f), 0.06f)};
 	CHECK(open.x == doctest::Approx(0.06f));
 	CHECK(open.z == doctest::Approx(0.87f));
+}
+
+namespace {
+
+// a folding door of 80 degrees, its hold at 40 degrees
+constexpr float fold_range{80.f};
+constexpr float fold_hold{40.f};
+// the coaches: OpenSpeed=32 CloseSpeed=53.3 DoorFoldHold=3.3 over 80 degrees
+door_wings::fold_times const fold_coach{door_wings::fold_times_of(fold_range, 32.f, 80.f / 1.5f, 3.3f)};
+
+// the time a folding door takes from Position to the end of its move, in steps of Deltatime
+float fold_move_time(float const Position, bool const Opening, float const Deltatime) {
+	door_wings::fold_state state;
+	door_wings::fold_begin(state, Position, fold_range, Opening, fold_coach, {});
+	auto position{Position};
+	auto const end{Opening ? fold_range : 0.f};
+	auto time{0.f};
+	while (std::abs(position - end) > 0.f && time < 100.f) {
+		position = door_wings::fold_advance(state, position, fold_range, Deltatime);
+		time += Deltatime;
+	}
+	return time;
+}
+
+// the speed of the folding door at the position, in degrees a second
+float fold_speed(float const Position, bool const Opening) {
+	return door_wings::fold_speed(Position, fold_range, Opening, fold_coach);
+}
+
+// a folding door moved in steps of 1/60 s, which records where it was at each step and how much its wings rocked
+struct fold_run {
+	std::vector<float> positions;
+	std::vector<float> rocks;
+	fold_run(float const Position, bool const Opening, door_wings::fold_rocking const &Rocking, float const Seconds) {
+		door_wings::fold_state state;
+		door_wings::fold_begin(state, Position, fold_range, Opening, fold_coach, Rocking);
+		auto position{Position};
+		for (auto step = 0; step < static_cast<int>(Seconds * 60.f); ++step) {
+			position = door_wings::fold_advance(state, position, fold_range, 1.f / 60.f);
+			positions.emplace_back(position);
+			rocks.emplace_back(state.rock);
+		}
+	}
+	// the number of steps the door stood at the hold
+	int held() const {
+		return static_cast<int>(std::ranges::count_if(positions, [](float const Position) { return std::abs(Position - fold_hold) < 1e-4f; }));
+	}
+};
+
+} // namespace
+
+TEST_CASE("door wings: a folding door opens in 2.5 s and closes in 1.5 s and its hold, whatever the step") {
+	for (auto const step : {1.f / 60.f, 1.f / 15.f}) {
+		CHECK(fold_move_time(0.f, true, step) == doctest::Approx(2.5f).epsilon(0.03));
+		CHECK(fold_move_time(fold_range, false, step) == doctest::Approx(4.8f).epsilon(0.02));
+	}
+	CHECK(fold_move_time(0.f, true, 0.5f) == doctest::Approx(2.5f).epsilon(0.2));
+	CHECK(fold_move_time(fold_range, false, 0.5f) == doctest::Approx(4.8f).epsilon(0.1));
+}
+
+TEST_CASE("door wings: a closing folding door holds at 50% with its wings rocking, an opening one slows down there") {
+	door_wings::fold_rocking const rocking{2.f, 0.4f, 0.5f};
+	// closing: 3.3 s at 40 degrees, the wings rocking by up to the amplitude and still again after it
+	fold_run const closing{fold_range, false, rocking, 7.f};
+	CHECK(closing.held() == doctest::Approx(198).epsilon(0.02));
+	// towards the closed door only, so it never looks like opening again
+	CHECK(std::ranges::all_of(closing.rocks, [](float const Rock) { return Rock <= 0.f; }));
+	CHECK(std::ranges::min(closing.rocks) < -1.f);
+	CHECK(std::ranges::min(closing.rocks) >= -2.f);
+	CHECK(closing.rocks.back() == 0.f);
+	CHECK(closing.positions.back() == 0.f);
+	// opening: no hold, the wings still, but at 50% at a quarter of the speed a little before and after it
+	fold_run const opening{0.f, true, rocking, 4.f};
+	CHECK(opening.held() < 3);
+	CHECK(std::ranges::all_of(opening.rocks, [](float const Rock) { return Rock == 0.f; }));
+	CHECK(opening.positions.back() == fold_range);
+	CHECK(fold_speed(40.f, true) < 0.4f * fold_speed(28.f, true));
+	CHECK(fold_speed(40.f, true) < 0.4f * fold_speed(52.f, true));
+}
+
+TEST_CASE("door wings: a closing folding door holds only when it passes the place of the hold") {
+	// from 30 degrees: below the hold, so no hold
+	fold_run const below{30.f, false, {}, 2.f};
+	CHECK(below.held() == 0);
+	CHECK(below.positions.back() == 0.f);
+	// from 60 degrees: it holds at 40 on the way
+	fold_run const above{60.f, false, {}, 5.f};
+	CHECK(above.held() > 190);
+	CHECK(above.positions.back() == 0.f);
+}
+
+TEST_CASE("door wings: an opening folding door is fastest at the closed door and slows down towards the open one") {
+	CHECK(fold_speed(1.f, true) > fold_speed(20.f, true));
+	CHECK(fold_speed(60.f, true) > fold_speed(72.f, true));
+	CHECK(fold_speed(79.f, true) < 0.2f * fold_speed(1.f, true));
+}
+
+TEST_CASE("door wings: a closing folding door swings and shuts at once, each speeding up and slowing down to its end") {
+	// it moves from the start: no creeping at the open door
+	CHECK(fold_speed(fold_range, false) > 0.2f * fold_speed(60.f, false));
+	// the swing fastest in its middle, slower at its start and before the hold
+	CHECK(fold_speed(60.f, false) > fold_speed(78.f, false));
+	CHECK(fold_speed(60.f, false) > fold_speed(42.f, false));
+	// the shutting fastest in its middle too
+	CHECK(fold_speed(20.f, false) > fold_speed(38.f, false));
+	CHECK(fold_speed(20.f, false) > fold_speed(2.f, false));
+	// the swing over in 0.8 s, then the hold and the shutting
+	fold_run const closing{fold_range, false, {}, 1.f};
+	CHECK(std::abs(closing.positions[49] - fold_hold) < 1e-4f);
+	CHECK(closing.positions[43] > fold_hold);
+}
+
+TEST_CASE("door wings: a folding door stops at the closed and at the open position, and no further") {
+	door_wings::fold_state state;
+	door_wings::fold_begin(state, 40.f, fold_range, true, fold_coach, {});
+	CHECK(door_wings::fold_advance(state, 40.f, fold_range, 10.f) == fold_range);
+	door_wings::fold_begin(state, 20.f, fold_range, false, fold_coach, {});
+	CHECK(door_wings::fold_advance(state, 20.f, fold_range, 10.f) == 0.f);
+	// no door range: it stays where it is
+	door_wings::fold_begin(state, 1.f, 0.f, false, fold_coach, {});
+	CHECK(door_wings::fold_advance(state, 1.f, 0.f, 0.25f) == 1.f);
+}
+
+TEST_CASE("door wings: a folding door takes the times of the .fiz, and holds only with DoorFoldHold") {
+	// the times of the speeds of the .fiz
+	auto const coach{door_wings::fold_times_of(80.f, 32.f, 80.f / 1.5f, 3.3f)};
+	CHECK(coach.open == doctest::Approx(2.5f));
+	CHECK(coach.close == doctest::Approx(1.5f));
+	CHECK(coach.hold == doctest::Approx(3.3f));
+	// a bus without DoorFoldHold (88 degrees, OpenSpeed=30 CloseSpeed=38): its own times, and no hold
+	auto const bus{door_wings::fold_times_of(88.f, 30.f, 38.f, 0.f)};
+	door_wings::fold_state state;
+	door_wings::fold_begin(state, 88.f, 88.f, false, bus, {2.f, 0.4f, 0.f});
+	CHECK(state.hold_done);
+	auto position{88.f};
+	auto time{0.f};
+	while (position > 0.f && time < 10.f) {
+		position = door_wings::fold_advance(state, position, 88.f, 1.f / 60.f);
+		CHECK(state.rock == 0.f);
+		time += 1.f / 60.f;
+	}
+	CHECK(time == doctest::Approx(88.f / 38.f).epsilon(0.02));
+	// no speed in the .fiz: the door stays where it is, as it did at the constant speed of zero
+	door_wings::fold_begin(state, 0.f, 80.f, true, door_wings::fold_times_of(80.f, 0.f, 0.f, 0.f), {});
+	CHECK(door_wings::fold_advance(state, 0.f, 80.f, 1.f) == 0.f);
 }

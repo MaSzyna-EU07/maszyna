@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "collision.h"
 #include "scripting/ladderlogic.h"
 #include "vehicle/derailmotion.h"
+#include "vehicle/doorwings.h"
 #include "vehicle/odometerreading.h"
 
 class cParser;
@@ -1544,6 +1545,7 @@ class TMoverParameters
 		float close_delay{0.f}; // delay between activation of closing state and actual closing
 		float open_delay{0.f}; // delay between activation of opening state and actual opening
 		float position{0.f}; // current shift of the door from the closed position
+		door_wings::fold_state fold; // the motion of a folding door (type 3), which holds on the way; its rocking is for the animation only
 		float step_position{0.f}; // current shift of the movable step from the retracted position
 		// ld outputs
 		bool is_closed{true}; // the door is fully closed
@@ -1567,6 +1569,7 @@ class TMoverParameters
 		int type{2};
 		float range{0.f}; // extent of primary move/rotation
 		float range_out{0.f}; // extent of shift outward, applicable for plug doors
+		float fold_hold{0.f}; // folding doors: the hold at half way on closing [s] (DoorFoldHold)
 		int step_type{2};
 		float step_rate{0.5f};
 		float step_range{0.f};
@@ -3155,6 +3158,7 @@ class TMoverParameters
 	// not const: the door they change is one of Doors.instances
 	void update_door_requests(basic_door &door, bool localopencontrol, bool remoteopencontrol, bool localclosecontrol, bool remoteclosecontrol);
 	void move_door(basic_door &door, double Deltatime);
+	float fold_door_move(basic_door &door, bool Opening, double Deltatime) const;
 	bool door_open_request(basic_door const &door, bool localopencontrol, bool remoteopencontrol) const;
 	bool door_close_request(basic_door const &door, bool localclosecontrol, bool remoteclosecontrol) const;
 	bool doors_powered() const;
