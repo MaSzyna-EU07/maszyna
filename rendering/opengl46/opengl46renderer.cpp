@@ -1336,8 +1336,7 @@ void opengl46_renderer::Update_Memory_Info()
 		auto const shape = [ &shapes ]( scene::shape_node const &Shape ) {
 			++shapes.count;
 			shapes.bytes += memory_of( Shape.data().vertices ) + memory_of( Shape.data().userdata ); };
-		for( auto const *section : simulation::Region->m_sections ) {
-			if( section == nullptr ) { continue; }
+		for( auto const &[ key, section ] : simulation::Region->all_sections() ) {
 			for( auto const &item : section->m_shapes ) { shape( item ); }
 			for( auto const &cell : section->m_cells ) {
 				for( auto const &item : cell.m_shapesopaque ) { shape( item ); }
@@ -5024,7 +5023,7 @@ void opengl46_renderer::Update_Texture_Prefetch()
 		{
 			continue;
 		}
-		auto *section{region->m_sections[row * scene::EU07_REGIONSIDESECTIONCOUNT + column]};
+		auto *section{region->find_section(row, column)};
 		if (section == nullptr)
 		{
 			continue;

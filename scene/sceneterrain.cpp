@@ -491,13 +491,9 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 
 	// sections holding any geometry
 	std::vector<std::uint32_t> sections;
-	for (std::size_t index{0}; index < region->m_sections.size(); ++index)
+	for (auto const &[key, section] : region->all_sections())
 	{
-		auto const *section{region->m_sections[index]};
-		if (section == nullptr)
-		{
-			continue;
-		}
+		auto const index{classic_section_index(key)};
 		if (std::any_of(std::begin(section->m_cells), std::end(section->m_cells), [](basic_cell const &Cell) { return false == Cell.m_shapestranslucent.empty(); }))
 		{
 			sections.emplace_back(static_cast<std::uint32_t>(index));
@@ -544,7 +540,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		std::string directory;
 		for (auto const sectionindex : sections)
 		{
-			auto *section{region->m_sections[sectionindex]};
+			auto *section{region->find_section(classic_section_key(sectionindex))};
 			data.clear();
 			put(data, EU07_TERRAINBLOCK);
 			put(data, sectionindex);
@@ -1006,7 +1002,7 @@ bool terrain_file::attach(std::string const &Binaryfile, basic_region &Region, b
 		block.offset = reader.get<std::uint64_t>();
 		block.size = reader.get<std::uint32_t>();
 		auto const radius{reader.get<float>()};
-		if (false == reader.good() || sectionindex >= Region.m_sections.size())
+		if (false == reader.good() || sectionindex >= classic_section_count)
 		{
 			break;
 		}

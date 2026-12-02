@@ -36,6 +36,24 @@ int constexpr EU07_CELLSIZE = 250;
 int constexpr EU07_SECTIONSIZE = 1000;
 int constexpr EU07_REGIONSIDESECTIONCOUNT = 500; // number of sections along a side of square region
 
+// a section of the region by its row (along z) and column (along x), counted with the middle of the region at 250, 250 as the region
+// always counted them. the region keeps only the sections that hold something, in a map of these keys, ordered row by row: the same
+// order as the index of the classic square of 500 x 500 sections, which the binary files (.sbt, .btf) keep
+struct section_key {
+    std::int32_t row { 0 };
+    std::int32_t column { 0 };
+
+    friend constexpr auto operator<=>( section_key const &, section_key const & ) = default;
+};
+// the section of the point
+section_key section_key_at( glm::dvec3 const &Location );
+// the middle of the section
+glm::dvec3 section_center( section_key const Key );
+// the count of the sections of the classic square, and the index of a section in it, as the binary files keep it
+std::uint32_t constexpr classic_section_count { static_cast<std::uint32_t>( EU07_REGIONSIDESECTIONCOUNT * EU07_REGIONSIDESECTIONCOUNT ) };
+section_key classic_section_key( std::uint32_t const Index );
+std::uint32_t classic_section_index( section_key const Key );
+
 struct scratch_data {
 
     struct binary_data {
@@ -600,8 +618,19 @@ public:
     // loads all geometry kept in binary terrain files which wasn't needed so far
     void
         load_terrain();
+    // the section of the index of the classic square, if the region has it
     basic_section* get_section(size_t section)
-	    { return m_sections[section]; }
+	    { return find_section( classic_section_key( static_cast<std::uint32_t>( section ) ) ); }
+    // the section of the key, if the region has it
+    basic_section *
+        find_section( section_key const Key ) const;
+    basic_section *
+        find_section( int const Row, int const Column ) const {
+            return find_section( section_key { Row, Column } ); }
+    // every section the region has, row by row
+    std::map<section_key, basic_section *> const &
+        all_sections() const {
+            return m_sections; }
 	gfx::geometrybank_handle
 	    get_map_poi_geometry() { return m_map_poipoints; }
 	glm::vec3 find_nearest_track_point(const glm::dvec3 &pos)
@@ -609,7 +638,7 @@ public:
 
 //private:
 // types
-    using section_array = std::array<basic_section *, sq(EU07_REGIONSIDESECTIONCOUNT)>;
+    using section_array = std::map<section_key, basic_section *>;
 
     struct region_scratchpad {
 

@@ -355,7 +355,7 @@ void scene_walk::Render(scene::basic_region *Region)
 			{
 				break;
 			}
-			auto *section{Region->m_sections[row * scene::EU07_REGIONSIDESECTIONCOUNT + column]};
+			auto *section{Region->find_section(row, column)};
 			if ((section != nullptr) && (m_renderpass.pass_camera.visible(section->m_area)))
 			{
 				m_sectionqueue.emplace_back(section);
