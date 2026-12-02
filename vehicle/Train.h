@@ -1064,6 +1064,9 @@ private:
     inline physics::Vehicle const *Controlled() const { return controlled; };
     inline physics::Vehicle *Occupied() { return occupied; };
     inline physics::Vehicle const *Occupied() const { return occupied; };
+    // the blink phase of the vigilance (CA) light of the cab, [s]: it counts up to fCzuwakBlink,
+    // wraps to -fCzuwakBlink, and the lamp is lit while it is positive
+    inline double BlinkTimer() const { return fBlinkTimer; }
     void DynamicSet(TDynamicObject *d);
     void MoveToVehicle( TDynamicObject *target );
     // checks whether specified point is within boundaries of the active cab
