@@ -67,8 +67,14 @@ public:
     int EventallFlags() const {
         return iEventallFlag; }
     // puts the axle where a saved simulation had it: counted in on the track and out of the one it was on, with no event
-    // set off and no switch thrown under it. returns: false if there's no such place
+    // set off and no switch thrown under it. on a switch it keeps to the way of the Path, as if it ran onto that one.
+    // returns: false if there's no such place
     bool Place( TTrack *Track, int const Path, double const Distance, double const Direction, int const Eventflags, int const Eventallflags );
+    // for a simulation snapshot: the ways of the switches the axle ran over last, and to put them back (Place() leaves them)
+    switch_fork::path_memory const &Paths() const {
+        return m_paths; }
+    void SetPaths( switch_fork::path_memory const &Paths ) {
+        m_paths = Paths; }
 	void Reset();
     void Render(float fNr);
 // members

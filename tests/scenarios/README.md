@@ -224,7 +224,9 @@ loads, the positions of their controls, the air in their pipes and reservoirs wi
 brake valves, the state of their couplers, the orders and timetable positions of their drivers with what
 they see ahead, the wind, the traction power sources, the random numbers still to be drawn, the lights of
 the signals, how many axles each isolated section counts, a derailment (what derailed a vehicle, the
-derailment the scenery was told of, and with `physics.derailment new` its motion off the track). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
+derailment the scenery was told of, and with `physics.derailment new` its motion off the track), a switch
+thrown under a train (the way of the switch each axle ran onto and the ways it remembers of the switches
+behind it, and a vehicle or a coupling running forked on the two ways). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
 snapshot cases below. What isn't kept: sounds, animations and the poses of models other than signal lamps,
 Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
 of the road traffic of the spawn points (a car on the road in the snapshot isn't put back, the log counts them;
@@ -748,6 +750,11 @@ four files stay in `out/<case>/` (`first`, `reference`, `resaved`, `continued`),
 snapshot: an SM42 starts on the track of an isolated section added beside td.scn and runs into a portal next
 to it about 30 s in. The snapshot of 90 s has it as removed; loaded, the section has to count no axles, as in
 the run which went on (the log of the loaded run mustn't say a section "counted other axles").
+
+`snapshot_td_switch_thrown` (fragment `td_switch_thrown.scn`) takes its snapshot at 92.5 s, while the second
+coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't
+derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
+which went on, without the throw under it being found again.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.

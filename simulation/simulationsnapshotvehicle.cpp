@@ -44,6 +44,35 @@ void save_axle(snapshot::record &Entry, int const Index, TTrackFollower const &A
 		Entry.set(indexed("path", Index), path);
 	// which events of the track the axle has yet to set off: of the trains with a driver, and of any vehicle
 	Entry.set(indexed("events", Index), Axle.EventFlags() | (Axle.EventallFlags() << 2));
+	// the ways of the switches the axle ran over last, the oldest first: the axle behind it coming onto one of them
+	// after a throw is checked against them for running forked (world/switchfork.h)
+	auto const paths{Axle.Paths().entries()};
+	for (std::size_t index{0}; index < paths.size(); ++index)
+	{
+		Entry.set(indexed("axle", Index, std::format("switch{}", index)), snapshot::track_reference(static_cast<TTrack const *>(paths[index].first)));
+		Entry.set(indexed("axle", Index, std::format("way{}", index)), paths[index].second);
+	}
+}
+
+// the ways of the switches the axle ran over last as the entry has them; an entry without them leaves none
+void load_paths(snapshot::record const &Entry, int const Index, TTrackFollower &Axle)
+{
+	switch_fork::path_memory paths;
+	for (std::size_t index{0}; index < switch_fork::path_memory::size; ++index)
+	{
+		auto const key{indexed("axle", Index, std::format("switch{}", index))};
+		if (false == Entry.has(key))
+			break;
+		auto const *track{snapshot::find_track(Entry.text(key))};
+		if (track == nullptr || track->eType != tt_Switch)
+		{
+			Entry.refuse(key, "it isn't a switch of the scenery");
+			continue;
+		}
+		if (auto way{0}; Entry.get(indexed("axle", Index, std::format("way{}", index)), way, 0, 1))
+			paths.record(track, way);
+	}
+	Axle.SetPaths(paths);
 }
 
 // where an entry has an axle
@@ -204,6 +233,15 @@ void TDynamicObject::snapshot_save_machinery(simulation::snapshot::record &Entry
 		Entry.set("offtracktime", m_offtracktotal).set("offtracklog", m_offtracklogdue).set("offtrackaxles", m_offtrackaxles);
 		Entry.set("offtrackfrom", snapshot::numbers_text(std::array{m_offtrackfrom.x, m_offtrackfrom.y, m_offtrackfrom.z}));
 	}
+	// a switch thrown under the train (world/switchfork.h): the switch the bogies of the vehicle, or an end of it and
+	// the vehicle coupled there, run forked on, and whether that came past what the vehicle takes and was told of
+	auto const save_fork = [&Entry](std::string const &Key, fork_watch const &Watch) {
+		if (Watch.Switch != nullptr)
+			Entry.set(Key, snapshot::track_reference(Watch.Switch)).set(Key + "told", Watch.told);
+	};
+	save_fork("forkbogies", m_forkbogies);
+	for (auto const end : VehicleEnds)
+		save_fork(indexed("fork", NumberOf(end)), m_forkends[end]);
 }
 
 void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const &Entry)
@@ -276,6 +314,22 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 		if (physics->OffTrack.at_rest())
 			crop_off_track_terrain();
 	}
+	auto const load_fork = [&Entry](std::string const &Key, fork_watch &Watch) {
+		Watch = {};
+		if (false == Entry.has(Key))
+			return;
+		auto const *track{snapshot::find_track(Entry.text(Key))};
+		if (track == nullptr || track->eType != tt_Switch)
+		{
+			Entry.refuse(Key, "it isn't a switch of the scenery");
+			return;
+		}
+		Watch.Switch = track;
+		Entry.get(Key + "told", Watch.told);
+	};
+	load_fork("forkbogies", m_forkbogies);
+	for (auto const end : VehicleEnds)
+		load_fork(indexed("fork", NumberOf(end)), m_forkends[end]);
 }
 
 void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const
@@ -354,6 +408,8 @@ bool TDynamicObject::snapshot_place(simulation::snapshot::record const &Entry)
 		// place in the world the entry gives tells
 		if (snapshot::placed_where_saved(Entry, vPosition.x, vPosition.y, vPosition.z))
 		{
+			load_paths(Entry, 0, Axle0);
+			load_paths(Entry, 1, Axle1);
 			settle(*this);
 			return true;
 		}

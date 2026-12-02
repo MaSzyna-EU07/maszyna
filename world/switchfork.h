@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <utility>
 
 // a switch thrown under a train (forked running, "jazda widłowa"). the wheels past the tips of the blades stay on the
@@ -39,6 +40,9 @@ public:
 	std::optional<int> path_of(void const *Switch) const;
 	void clear() { m_count = 0; }
 	std::size_t count() const { return m_count; }
+	// the records, the oldest first: recorded in this order into an empty memory they give the same one (a simulation
+	// snapshot keeps them so)
+	std::span<std::pair<void const *, int> const> entries() const { return {m_entries.data(), m_count}; }
 
 private:
 	std::array<std::pair<void const *, int>, size> m_entries{};
