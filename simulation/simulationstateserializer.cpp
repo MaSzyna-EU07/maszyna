@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/powerline_node.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
@@ -342,6 +343,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Roads.create_geometry( Scratchpad );
 	simulation::Junctions.create_geometry( Scratchpad );
 	simulation::Roadpoints.create_geometry();
+	simulation::PowerLines.CreateGeometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
 
 	return false;
@@ -816,6 +818,24 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         }
         scene::Groups.insert( scene::Groups.handle(), point );
         scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
+    }
+    else if( nodedata.type == "powerline" ) {
+        // a conductor of a power line hung from point to point (world/powerline_line.h)
+        auto *line { new powerline_node( nodedata ) };
+        if( false == line->ImportFrom(
+                Input,
+                ( Scratchpad.location.offset.empty() ?
+                    glm::dvec3 { 0.0 } :
+                    glm::dvec3 { Scratchpad.location.offset.top() } ) ) ) {
+            // the reason is in the log; a broken entry isn't drawn nor written back
+            delete line;
+            return;
+        }
+        if( false == simulation::PowerLines.insert( line ) ) {
+            ErrorLog( "Bad scenario: duplicate power line name \"" + line->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
+        }
+        scene::Groups.insert( scene::Groups.handle(), line );
+        scene::Layers.track( line, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "traction" ) {
 
@@ -2043,6 +2063,12 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 	for( auto const *sweep : Sweeps.sequence() ) {
 		if( sweep != nullptr && false == sweep->m_editorremoved && sweep->dirty() == Dirty && sweep->group() == null_handle ) {
 			sweep->export_as_text( scmfile );
+		}
+	}
+	// power lines
+	for( auto const *line : PowerLines.sequence() ) {
+		if( line != nullptr && false == line->editorRemoved && line->dirty() == Dirty && line->group() == null_handle ) {
+			line->export_as_text( scmfile );
 		}
 	}
 	// traction

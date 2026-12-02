@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/powerline_node.h"
 
 #include "simulation/simulation.h"
 #include "model/AnimModel.h"
@@ -1350,6 +1351,57 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		state.patches[source.layer].edits.emplace_back(std::move(edit));
 		rewritten.emplace(point);
 	}
+	// the conductors of the power lines
+	std::vector<powerline_node *> savedlines;
+	std::vector<powerline_node const *> droppedlines;
+	for (auto *line : simulation::PowerLines.sequence())
+	{
+		if (line == nullptr || line->from_template())
+		{
+			continue;
+		}
+		auto const nodelayer{resolve(line->layer())};
+		if (false == is_output(nodelayer))
+		{
+			continue;
+		}
+		auto const lookup{m_sources.find(line)};
+		if (lookup == m_sources.end())
+		{
+			if (line->editorRemoved || false == line->dirty())
+			{
+				continue;
+			}
+			created[nodelayer].emplace_back(line, line->TextAt(layer(nodelayer).context_insert().offset));
+			savedlines.push_back(line);
+			continue;
+		}
+		auto const &source{lookup->second};
+		if ((false == line->editorRemoved && false == line->dirty()) || false == writable(source.layer))
+		{
+			continue;
+		}
+		if (false == load(source.layer))
+		{
+			return fail(state.error);
+		}
+		file_patch::edit edit;
+		edit.begin = source.span.begin;
+		edit.end = source.span.end;
+		if (line->editorRemoved)
+		{
+			droppedlines.push_back(line);
+		}
+		else
+		{
+			edit.text = line->TextAt(source.context.offset);
+			edit.length = edit.text.size();
+			edit.node = line;
+			savedlines.push_back(line);
+		}
+		state.patches[source.layer].edits.emplace_back(std::move(edit));
+		rewritten.emplace(line);
+	}
 	for (auto const &erased : m_erased)
 	{
 		file_patch::edit edit;
@@ -1974,6 +2026,14 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	for (auto const *point : droppedroadpoints)
 	{
 		m_sources.erase(point);
+	}
+	for (auto *line : savedlines)
+	{
+		line->m_dirty = false;
+	}
+	for (auto const *line : droppedlines)
+	{
+		m_sources.erase(line);
 	}
 	removedterrain |= m_shapeserased;
 	m_shapeserased = false;
