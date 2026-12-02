@@ -928,6 +928,33 @@ bool physics::Vehicle::leaves_track() const
 	       false == OffTrack.active();
 }
 
+void physics::Vehicle::DerailFlank(int const Side, double const Acceleration, std::string const &Why)
+{
+	if (false == DamageFlag.Set(VehicleDamage::derailed))
+	{
+		return;
+	}
+	// upright, the flange climbed the rail the push across took it over; physics.derailment new: off the track to that side
+	derailOutcome = derailment::outcome::off_rails;
+	derailCause = derail_motion::cause::pulled_off;
+	derailAcceleration = Acceleration;
+	derailSide = Side;
+	noteDerailment(derailment::reason::flank_collision);
+	eventFlag = true;
+	MainSwitch(false, range_t::local);
+	if (Vel < 5.0)
+	{
+		// HACK: prevent permanent axle spin in static vehicle after a collision
+		nrotValue = 0.0;
+		slippingWheels = false;
+	}
+	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
+	tear_brake_hoses(*this);
+	derailment_monitor.reset();
+	pushed_off_monitor.reset();
+	ErrorLog(std::format("Bad driving: {} derailed in a flank collision, {}", Name, Why));
+}
+
 void physics::Vehicle::pull_off(int const Side, double const Acceleration, std::string const &Why)
 {
 	if (Global.derailment != global_settings::derailment_model::physical || false == DamageFlag.Set(VehicleDamage::derailed))

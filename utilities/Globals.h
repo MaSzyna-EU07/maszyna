@@ -394,6 +394,9 @@ struct global_settings {
 	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
+	// physics.collisions.flank: with physics.collisions new, the vehicles on the rails at a switch, short of its fouling point,
+	// meet by their sides (vehicle/flankcontact.h); no: they pass through each other there, as before
+	bool collisions_flank = true;
 	// physics.trackcheck: the geometry of the rail tracks the criteria of derailment find suspicious, to the log once the
 	// scenery loaded (trackcheck:, see world/TrackCheck.h)
 	bool track_check = false;

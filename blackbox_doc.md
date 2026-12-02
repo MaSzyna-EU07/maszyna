@@ -572,7 +572,7 @@ track: no offset, no roll, nothing travelled.
 | `f32`   | roll [rad] of its body, to the left positive: about 1.57 on its side           |
 | `f32`   | distance [m] it went on the ground since it left the rails                     |
 | `u8`    | 1 lying on its side, 0 upright                                                 |
-| `u8`    | what derailed it, finer: the code of the cause of the memory cell `__simulation.derailment` (tests/scenarios/README.md): 1 the flange climbed, 2 overturned, 3 the end of the track, 4 pulled off, 5 a collision (the legacy model), 6 a buckle, 7 overriding, 8 pushed off, 9 too fast in a curve (the legacy draw), 10 the gauge, 11 a track of another kind, 12 a trailed switch, 13 something else. In phases 0 and 1 too |
+| `u8`    | what derailed it, finer: the code of the cause of the memory cell `__simulation.derailment` (tests/scenarios/README.md): 1 the flange climbed, 2 overturned, 3 the end of the track, 4 pulled off, 5 a collision (the legacy model), 6 a buckle, 7 overriding, 8 pushed off, 9 too fast in a curve (the legacy draw), 10 the gauge, 11 a track of another kind, 12 a trailed switch, 13 something else, 14 a flank collision. In phases 0 and 1 too |
 | `str`   | name of the track it derailed on, empty for a track without a name                |
 
 The last two came later: a reader of an older file finds the record shorter. The finer cause is 0 when the

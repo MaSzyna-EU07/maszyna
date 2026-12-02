@@ -58,6 +58,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
+#include "vehicle/dynamic/flankzones.h"
+#include "vehicle/flankcontact.h"
 
 namespace
 {
@@ -328,6 +330,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     Timer::subsystem.vehicles_forces.stop();
 
     update_off_track_contacts( totaltime );
+    update_flank_contacts( totaltime );
 
     Timer::subsystem.vehicles_update.start();
     {
@@ -555,6 +558,233 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
     if( took > off_track_slow ) {
         ErrorLog( std::format( "derailment: warning: the contacts of {} vehicles off the track took {:.0f} ms", offtrack.size(), took * 1000.0 ) );
     }
+}
+
+namespace {
+
+// a vehicle on the rails of the flank contacts: enabled, on rails, not off them
+bool on_rails( TDynamicObject const &Vehicle ) {
+
+    return Vehicle.bEnabled
+        && TestFlag( Vehicle.physics->CategoryFlag, 1 )
+        && ( false == Vehicle.physics->OffTrack.active() );
+}
+
+// coupled to each other, or the neighbours the search along the track found: their ends meet, not their sides
+bool joined( TDynamicObject const &First, TDynamicObject const &Second ) {
+
+    for( auto const end : VehicleEnds ) {
+        auto const &coupler { First.physics->Couplers[ end ] };
+        if( coupler.Connected == Second.physics && coupler.CouplingFlag != Coupling::none ) { return true; }
+        if( First.physics->Neighbours[ end ].vehicle == &Second ) { return true; }
+        if( Second.physics->Neighbours[ end ].vehicle == &First ) { return true; }
+    }
+    return false;
+}
+
+// two vehicles in line meeting by their buffers: the collision of their ends (collision.cpp) takes them, as in the search for
+// the neighbours on a switch, also after it broke their couplers or lost them as neighbours
+bool ends_meet( TDynamicObject const &First, TDynamicObject const &Second ) {
+
+    auto const placed = []( TDynamicObject const &Vehicle ) {
+        return flank::Placed { Vehicle.GetPosition(), Vehicle.VectorFront(), Vehicle.physics->Dim.L, Vehicle.physics->Dim.W > 0.5 ? Vehicle.physics->Dim.W : 3.0 }; };
+    return flank::EndsMeet( placed( First ), placed( Second ) );
+}
+
+// the vehicle in a flank contact
+flank::Body flank_body( TDynamicObject const &Vehicle, derail_motion::footprint const &Print ) {
+
+    auto const &physics { *Vehicle.physics };
+    flank::Body body;
+    body.mass = physics.TotalMass();
+    body.wheelMass = physics.TotalMass() - physics.Mred();
+    body.axles = physics.NAxles() > 0 ? physics.NAxles() : 4;
+    body.pivots = physics.BDist();
+    body.print = Print;
+    glm::dvec3 const front { Vehicle.VectorFront().x, 0.0, Vehicle.VectorFront().z };
+    auto const length { glm::length( front ) };
+    body.guide = length > 1e-6 ? front / length : glm::dvec3 { 0.0, 0.0, 1.0 };
+    body.speed = physics.V();
+    return body;
+}
+
+// the change of the speed along the rails by the force through the step
+void push_along( TDynamicObject &Vehicle, double const Force, double const Deltatime ) {
+
+    auto &physics { *Vehicle.physics };
+    if( Force == 0.0 || physics.TotalMass() <= 0.0 ) { return; }
+    physics.SetV( physics.V() + Force * Deltatime / physics.TotalMass() );
+}
+
+// whether the wheels of the vehicle climbed the rail in the contact: then it leaves the rails
+void climb_off( TDynamicObject &Vehicle, flank::Climb &Climb, flank::Load const &Load, double const Deltatime, std::string_view const Other ) {
+
+    auto &physics { *Vehicle.physics };
+    if( physics.DamageFlag.HasAll( VehicleDamage::derailed ) || false == Global.crash_damage || DebugModeFlag ) {
+        Climb.Reset();
+        return;
+    }
+    auto const travel { std::abs( physics.V() ) * Deltatime };
+    if( false == Climb.Update( Load, travel ) ) { return; }
+    auto const mass { physics.TotalMass() - physics.Mred() };
+    auto const how { ( Load.corner && Load.ratio < 3.0 * derailment::climbing_limit ) ? std::format( ", the flange climbing over {:.2f} m", Climb.Distance() ) : std::string { ", at once" } };
+    physics.DerailFlank(
+        Load.across >= 0.0 ? 1 : -1,
+        mass > 0.0 ? std::abs( Load.across ) / mass : 0.0,
+        std::format( "Y/Q {:.2f} from {}, {:.0f} kN across{}", std::min( Load.ratio, 99.0 ), Other, std::abs( Load.across ) / 1000.0, how ) );
+    Climb.Reset();
+}
+
+// which of the two hit the other: the one with its end in the contact, of two such or none the faster one
+bool first_strikes( flank::Response const &Response, TDynamicObject const &First, TDynamicObject const &Second ) {
+
+    if( Response.first.corner != Response.second.corner ) {
+        return Response.first.corner;
+    }
+    return std::abs( First.physics->V() ) >= std::abs( Second.physics->V() );
+}
+
+// how the two met, for the log
+std::string_view meeting_of( flank::Response const &Response ) {
+
+    if( Response.first.corner && Response.second.corner ) { return "corner to corner"; }
+    if( Response.first.corner || Response.second.corner ) { return "an end into a side"; }
+    return "side to side";
+}
+
+} // namespace
+
+void
+vehicle_table::update_flank_contacts( double const Deltatime ) {
+
+    if( Global.collisions != global_settings::collision_model::physical || false == Global.collisions_flank || Deltatime <= 0.0 ) {
+        return;
+    }
+    if( m_flankzones == nullptr ) {
+        m_flankzones = std::make_shared<flank_zones>();
+    }
+    if( false == m_flankzones->built_for( simulation::Paths ) ) {
+        auto const started { off_track_clock::now() };
+        m_flankzones->build( simulation::Paths );
+        WriteLog( std::format( "flank contacts: the fouling zones of {} switches, made in {:.0f} ms", m_flankzones->switch_count(), vehicle_dynamic::seconds_since( started ) * 1000.0 ) );
+    }
+    // the moving vehicles with an axle in a fouling zone, with those on the other way of its switch: most have none
+    m_flankpairs.clear();
+    for( auto *vehicle : m_items ) {
+        if( on_rails( *vehicle ) && std::abs( vehicle->physics->V() ) > 0.01 ) {
+            gather_flank_pairs( vehicle );
+        }
+    }
+    auto &contacts { m_flankzones->contacts };
+    if( m_flankpairs.empty() && contacts.empty() ) {
+        return;
+    }
+    // each pair once, in the order of the table: the same in every run
+    std::unordered_map<TDynamicObject const *, std::size_t> places;
+    for( std::size_t place = 0; place < m_items.size(); ++place ) {
+        places.emplace( m_items[ place ], place );
+    }
+    for( auto &pair : m_flankpairs ) {
+        if( places[ pair.second ] < places[ pair.first ] ) {
+            std::swap( pair.first, pair.second );
+        }
+    }
+    std::ranges::sort( m_flankpairs, [ &places ]( auto const &Left, auto const &Right ) {
+        return std::pair { places[ Left.first ], places[ Left.second ] } < std::pair { places[ Right.first ], places[ Right.second ] }; } );
+    auto const repeated { std::ranges::unique( m_flankpairs ) };
+    m_flankpairs.erase( repeated.begin(), repeated.end() );
+    for( auto &entry : contacts ) {
+        entry.second.seen = false;
+    }
+    for( auto const &[ first, second ] : m_flankpairs ) {
+        flank_contact( *first, *second, Deltatime );
+    }
+    // the contacts which ended: told in the log
+    std::erase_if( contacts, []( auto const &Entry ) {
+        auto const &contact { Entry.second };
+        if( contact.seen ) { return false; }
+        WriteLog( std::format(
+            "flank collision: {} apart again, overlapped by up to {:.2f} m, {:.0f} kN at most, Y/Q up to {:.2f} / {:.2f}",
+            contact.names, contact.depth, contact.force / 1000.0, std::min( contact.ratio1, 99.0 ), std::min( contact.ratio2, 99.0 ) ) );
+        return true; } );
+}
+
+void
+vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle ) {
+
+    for( auto const *axle : { &Vehicle->Axle0, &Vehicle->Axle1 } ) {
+        auto const *zones { m_flankzones->zones_of( axle->GetTrack() ) };
+        if( zones == nullptr ) { continue; }
+        for( auto const &zone : *zones ) {
+            // the way of the switch the vehicle is on: of its track, on the switch of its axle
+            auto const way { zone.path >= 0 ? zone.path : axle->GetPath() };
+            if( way < 0 ) { continue; }
+            // the vehicles on the switch on the other way, and on the tracks of the other way
+            for( auto *other : zone.track->Dynamics ) {
+                if( other != Vehicle && other->path_on( zone.track ) != way ) {
+                    m_flankpairs.emplace_back( Vehicle, other );
+                }
+            }
+            for( auto const *track : m_flankzones->tracks_of( zone.track, 1 - way ) ) {
+                for( auto *other : track->Dynamics ) {
+                    if( other != Vehicle ) {
+                        m_flankpairs.emplace_back( Vehicle, other );
+                    }
+                }
+            }
+        }
+    }
+}
+
+void
+vehicle_table::flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime ) {
+
+    if( false == on_rails( First ) || false == on_rails( Second ) || joined( First, Second ) || ends_meet( First, Second ) ) {
+        return;
+    }
+    // the bounding circles first
+    auto const apart { Second.GetPosition() - First.GetPosition() };
+    auto const reach { 0.5 * ( First.physics->Dim.L + Second.physics->Dim.L ) + std::max( First.physics->Dim.W, Second.physics->Dim.W ) + 1.0 };
+    if( glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach ) {
+        return;
+    }
+    auto const print { footprint_of( First ) };
+    auto const otherprint { footprint_of( Second ) };
+    auto const hit { derail_motion::collide( print, otherprint ) };
+    if( false == hit.has_value() ) {
+        return;
+    }
+    auto const firstbody { flank_body( First, print ) };
+    auto const secondbody { flank_body( Second, otherprint ) };
+    auto const response { flank::Respond( *hit, firstbody, secondbody, Deltatime ) };
+    auto &contacts { m_flankzones->contacts };
+    auto const key { std::pair<TDynamicObject const *, TDynamicObject const *> { &First, &Second } };
+    auto found { contacts.find( key ) };
+    if( found == contacts.end() ) {
+        if( response.force <= 0.0 ) {
+            // side by side without closing in: placed so by the scenery, or tracks too close together. nothing to tell
+            return;
+        }
+        auto const strikes { first_strikes( response, First, Second ) };
+        auto const &striker { strikes ? First : Second };
+        auto const &struck { strikes ? Second : First };
+        auto const relative { glm::length( secondbody.guide * secondbody.speed - firstbody.guide * firstbody.speed ) };
+        WriteLog( std::format(
+            "flank collision: {} hit {} at {:.0f} km/h, {:.0f} km/h between them, closing in at {:.1f} km/h, {}",
+            striker.physics->Name, struck.physics->Name, std::abs( striker.physics->V() ) * 3.6, relative * 3.6, response.closing * 3.6, meeting_of( response ) ) );
+        found = contacts.try_emplace( key ).first;
+        found->second.names = std::format( "{} and {}", First.physics->Name, Second.physics->Name );
+    }
+    auto &contact { found->second };
+    contact.seen = true;
+    contact.depth = std::max( contact.depth, hit->depth );
+    contact.force = std::max( contact.force, response.force );
+    contact.ratio1 = std::max( contact.ratio1, response.first.ratio );
+    contact.ratio2 = std::max( contact.ratio2, response.second.ratio );
+    push_along( First, response.first.along, Deltatime );
+    push_along( Second, response.second.along, Deltatime );
+    climb_off( First, contact.first, response.first, Deltatime, Second.physics->Name );
+    climb_off( Second, contact.second, response.second, Deltatime, First.physics->Name );
 }
 
 std::shared_ptr<derail_motion::mesh_ground const>

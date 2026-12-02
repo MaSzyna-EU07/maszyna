@@ -359,9 +359,10 @@ TEST_CASE("derailment: what the scenery and the test mode are told") {
 		CHECK(static_cast<int>(dr::reason::track_type) == 11);
 		CHECK(static_cast<int>(dr::reason::trailed_switch) == 12);
 		CHECK(static_cast<int>(dr::reason::other) == 13);
+		CHECK(static_cast<int>(dr::reason::flank_collision) == 14);
 	}
 	SUBCASE("each cause has a name of one word") {
-		for (int code = 0; code <= 13; ++code) {
+		for (int code = 0; code <= 14; ++code) {
 			auto const name{dr::reason_name(static_cast<dr::reason>(code))};
 			CAPTURE(code);
 			CHECK_FALSE(name.empty());

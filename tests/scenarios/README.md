@@ -164,6 +164,7 @@ vehicle reads the cell of that vehicle, `<vehicle>:derailed`, not `__simulation.
 | 11 | `track_type` | a track of another kind (a road vehicle on rails, say) |
 | 12 | `trailed_switch` | it trailed through a switch with a movable nose set the other way |
 | 13 | `other` | something else set the derailment (a `SetDamage` command) |
+| 14 | `flank_collision` | hit on the rails by the side or the corner of a vehicle on another track, at a switch or short of its fouling point (`physics.collisions new`) |
 
 The memory cell isn't made by the simulator because a node made at the start would take the random numbers of the
 scene and change every run of a scenery. `eu07_td_off_track_end_scenery_told` is an example.
@@ -661,6 +662,20 @@ On `staging` f15ea405, before the switch fork, the six thrown facing cases fail:
 by the way the switch was set to then (the locomotive jumped 0.78 m off its track at the end of the switch), the train
 split onto the two tracks with nothing in the log, and the AI traced its route through the switch as set (after the
 throw under the standing train through `tor1p`, track 1, while its head was on track 2).
+
+The `eu07_td_switch_flank_*` cases (fragment `td_switch_thrown.scn` too) take two bdhpumn coaches standing on track 2 of
+Stacja1 with their end towards `zwr01`, and the EU07 with three coaches running from the west line through `zwr01` set to
+track 1 (`keyctrl02`) at about 25 km/h. Past the frog end of `zwr01` (z 370) the axes of the two tracks part by 0.114 m a
+metre, from 1.93 m to the 3.50 m of the fouling point at z 384 (`physics.collisions new`, `physics.collisions.flank yes`):
+
+| case | where the end of the coaches stands | what happens |
+|---|---|---|
+| `eu07_td_switch_flank_foul_buffers` | z 368, 2 m short of the frog end: the ends 1.7 m apart across | a pair of buffers meets: the search on the switch keeps the two in line (`flank::EndsMeet()`), the collision of the ends takes them (collided at 24 km/h, both override); no flank contact |
+| `eu07_td_switch_flank_foul` | z 375.5, 8 m short of the fouling point: the ends 2.55 m apart across, the bodies 0.4 m into each other | only the corners meet: `flank collision: ... hit ..._foul2 at 27 km/h, ..., corner to corner`, the coach struck derails (`flank_collision`), the first coach of the train sweeping past it too |
+| `eu07_td_switch_flank_clear` | z 390, past the fouling point | the train passes, no flank contact; the zones are made (`flank contacts: the fouling zones of 2 switches`) |
+
+With `physics.collisions.flank no` the corner case gives a buffer crush of ends 2.55 m apart (both override), and the
+bodies of the clear case are never looked at.
 
 ### Cases on a mission of a scenery
 
