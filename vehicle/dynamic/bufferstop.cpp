@@ -21,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
+#include <utility>
 
 namespace {
 
@@ -37,9 +39,9 @@ void TDynamicObject::update_track_ends() {
 	for (auto const end : VehicleEnds) {
 		auto &contact{physics->TrackEnds[end]};
 		// the scenery is told of the hit of the frame before, on the main thread
-		if (contact.pending) {
-			simulation::State.report_buffer_stop(*this, *contact.pending);
-			contact.pending.reset();
+		// taken out first: what the scenery does with it can't reach the one held here
+		if (auto const notice{std::exchange(contact.pending, std::nullopt)}; notice.has_value()) {
+			simulation::State.report_buffer_stop(*this, *notice);
 		}
 	}
 	auto const active{simulation::Paths.buffer_stops() > 0 && Global.buffer_stops != global_settings::bufferstop_mode::off &&

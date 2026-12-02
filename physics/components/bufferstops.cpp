@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <string>
 
@@ -116,7 +117,8 @@ void physics::Vehicle::buffer_stop_contact(double const dt)
 			auto would{bufferstop::outcome::none};
 			auto vehiclecrush{0.0};
 			input.dt = monitor_step;
-			for (auto time = 0.0; time < monitor_time; time += monitor_step)
+			auto const steps{static_cast<int>(std::ceil(monitor_time / monitor_step - 1e-9))};
+			for (auto index{0}; index < steps; ++index)
 			{
 				auto const step{bufferstop::contact(installation.stop, state, input)};
 				would = bufferstop::worse(would, step.result);
