@@ -323,9 +323,16 @@ void TDynamicObject::updateDriver( double const dt1 )
         distributeInductionBraking( dt1 );
     }
 
-    Timer::subsystem.vehicles_ai.start();
+    // the time of the ai is for the debug panel only, which the test mode doesn't show: there it isn't measured, which took
+    // two readings of the clock for each vehicle with a driver
+    auto const timed { false == Global.test.enabled };
+    if( timed ) {
+        Timer::subsystem.vehicles_ai.start();
+    }
     Mechanik->Update(dt1); // przebłyski świadomości AI
-    Timer::subsystem.vehicles_ai.stop();
+    if( timed ) {
+        Timer::subsystem.vehicles_ai.stop();
+    }
 }
 
 // the consist with induction motors driven and braked as a whole: its braking blended between the ED and the EP brakes
