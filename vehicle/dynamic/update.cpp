@@ -157,7 +157,10 @@ bool TDynamicObject::Update(double dt, double dt1)
                       }
          }   */
 
-    updateWheelAngles( dt1 );
+    // the angles of the wheels turn the wheels and the levers of the model only: the test mode draws neither
+    if( false == Global.test.enabled ) {
+        updateWheelAngles( dt1 );
+    }
     updateCurrentCollectors( dt1 );
     // the wipers and the mirrors only move in the cab and make their sounds: the test mode shows and plays neither
     if( false == Global.test.enabled ) {
@@ -415,7 +418,10 @@ double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
     Move(dDOMoveLen);
     update_off_track( dt1 );
 
-	m_future_movement = (vPosition - old_pos) / dt1 * Timer::GetDeltaRenderTime();
+    // the movement ahead is for drawing the vehicle between the steps only: the test mode doesn't draw it
+    if( false == Global.test.enabled ) {
+        m_future_movement = (vPosition - old_pos) / dt1 * Timer::GetDeltaRenderTime();
+    }
     return dDOMoveLen;
 }
 
