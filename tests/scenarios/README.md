@@ -168,6 +168,12 @@ vehicle reads the cell of that vehicle, `<vehicle>:derailed`, not `__simulation.
 The memory cell isn't made by the simulator because a node made at the start would take the random numbers of the
 scene and change every run of a scenery. `eu07_td_off_track_end_scenery_told` is an example.
 
+A hit on a buffer stop (`physics.bufferstops`, see `physics/bufferstop.h`) is told the same way, once the hit is over:
+the memory cells `__simulation.bufferstop` and `<track>:bufferstop` get the text `<vehicle> <outcome> <track>`, value 1
+the speed [km/h] it hit at and value 2 the code of the outcome (1 `held`, 2 `damaged`, 3 `rode_up`, 4 `demolished`,
+5 `overrun`), then the events of those names run, the vehicle their activator. `eu07_td_bufferstop_scenery_told` is an
+example. A vehicle riding up a stop also derails, as `overriding` (7).
+
 A signal is passed at danger when the head of a train goes past a signal which its driver
 has in its speed table, showing stop. So it's the driver's view that counts: a train without
 a driver isn't watched, and neither is a signal the driver never scanned (a train placed at
@@ -794,6 +800,11 @@ the row instead, logged by builds from this branch on.
   black box, either way along) are `min_bend` degrees or more; with `alternate` neighbouring bends of that size turn
   opposite ways (a zigzag), with `both_sides` some of the vehicles rest on either side of the track. A vehicle that
   stayed on the rails has no bend with its neighbours.
+- `bufferstop`, optional `vehicle` (a regex of the name, any by default), `track`, `outcome` (`held`, `damaged`,
+  `rode_up`, `demolished`, `overrun`), `min_speed`/`max_speed` [km/h], `min_deformed`/`max_deformed` (the frame of the
+  stop) and `min_slid`/`max_slid` (a sliding stop) [m], `min_crushed`/`max_crushed` (the end of the vehicle) [m],
+  `max_peak` [kN] (a check on the log): the first hit of the vehicle on a buffer stop, as the line
+  `bufferstop: <vehicle> hit the buffer stop of <track> (<kind>) at <speed> km/h: <outcome>, ...` tells it.
 - `no_overlap` `max_transient`, `max_at_rest` (a check on the log): with `physics.derailment new` the bodies of the
   vehicles off the track and of those near them don't go into each other. The simulator logs every second the most
   any two of them overlapped by (`derailment: the bodies overlap by up to ... m (which two, how they are related)
