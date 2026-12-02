@@ -145,6 +145,9 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        Tab; curve: a curve traced between bends, the shape of before, reached by the self-test alone; default:
 //                                        as the user who hasn't chosen, traced where the photo is on
 //   laysigma <m>                         the noise of the clicks from now on; 0: two pixels of the view at each
+//   stationfail <end|line>               the next station traced on the photo made to fail: the turnout it ends with not laid (after the
+//                                        one it starts with), or the track between the turnouts (after both)
+//   historycap <steps>                   the cap of the size of the history from now on, as its window sets it: the oldest steps dropped
 //   laysettings <0|1>                    the settings of the lay tool opened under the line of their summary, or folded into it, as a
 //                                        click on that line does while the points are clicked
 //   endcurves                            logs every free end of the rails: where, the way out and the curvature its track goes on with

@@ -877,6 +877,14 @@ editor_mode::selftest_result editor_mode::selftest_expect(std::string const &com
 		if (false == malformed(what, words))
 			expectation(m_lay.tabs == tabs && m_lay.enters == enters, what, format("%d Tab, %d Enter", m_lay.tabs, m_lay.enters), format("%d Tab, %d Enter", tabs, enters));
 	}
+	else if (kind == "laypoints")
+	{
+		// the points of the lay tool clicked and not laid yet
+		std::size_t wanted{0};
+		words >> wanted;
+		if (false == malformed(what, words))
+			expectation(m_lay.points.size() == wanted, what, std::to_string(m_lay.points.size()), std::to_string(wanted));
+	}
 	else if (kind == "laycontinue")
 	{
 		int wanted{0};

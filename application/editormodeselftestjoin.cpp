@@ -508,6 +508,23 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		WriteLog(format("SELFTEST laysigma: %.3f m", m_lay.sigma_given));
 		return selftest_result::handled;
 	}
+	// the next station traced made to fail: end (the turnout it ends with not laid, after the one it starts with) or line (the track
+	// between the turnouts not laid, after both), for the cases of what it leaves behind
+	if (command == "stationfail")
+	{
+		words >> m_selftest.station_fails;
+		WriteLog("SELFTEST stationfail: next at " + m_selftest.station_fails);
+		return selftest_result::handled;
+	}
+	// the cap of the size of the history from now on (the setting of the history window), the oldest steps dropped past it
+	if (command == "historycap")
+	{
+		int cap{m_max_history_size};
+		words >> cap;
+		m_max_history_size = std::max(1, cap);
+		WriteLog(format("SELFTEST historycap: %d", m_max_history_size));
+		return selftest_result::handled;
+	}
 	if (command == "laysettings")
 	{
 		// as a click on the line of their summary while the points are clicked: the settings shown under it, or folded into it again

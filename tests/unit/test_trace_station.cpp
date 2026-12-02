@@ -412,3 +412,29 @@ TEST_CASE("trace_station: the arc joining the diverging track of a turnout onto 
 	// running alongside already, no arc
 	CHECK_FALSE(trace_station::join_alongside({0.0, 4.75}, {1.0, 0.0}, alongside, {}, {}, 300.0).valid);
 }
+
+TEST_CASE("trace_station: the track a station starts on picked by the height clicked before the distance in plan") {
+	auto constexpr reach{1.5};
+	// a flyover 7 m above the click, nearer in plan, and the track at the height clicked: the one at the height
+	CHECK(trace_station::pick_station_track({{0.2, 7.0}, {1.1, 0.1}}, reach) == 1);
+	// the other way round in the list: the same track
+	CHECK(trace_station::pick_station_track({{1.1, 0.1}, {0.2, 7.0}}, reach) == 0);
+	// a track in a cutting below the bridge clicked on: the bridge
+	CHECK(trace_station::pick_station_track({{0.3, -8.5}, {1.2, -0.4}}, reach) == 1);
+	// within one band of 3 m the nearer in plan, whatever the height: on a high embankment the click at the ground is 2.4 m below
+	CHECK(trace_station::pick_station_track({{1.0, 0.2}, {0.4, 2.4}}, reach) == 1);
+	// a station on an embankment, or clicked before the terrain came: the only track in reach is far above or below the click, still taken
+	CHECK(trace_station::pick_station_track({{0.6, 12.0}}, reach) == 0);
+	CHECK(trace_station::pick_station_track({{0.6, -30.0}}, reach) == 0);
+	// of two far off the click the nearer in height first: 9.5 m above against 13 m below
+	CHECK(trace_station::pick_station_track({{0.1, -13.0}, {1.4, 9.5}}, reach) == 1);
+	// out of reach in plan: not taken, at any height
+	CHECK(trace_station::pick_station_track({{1.5, 0.0}, {2.0, 0.0}}, reach) == -1);
+	CHECK(trace_station::pick_station_track({{1.6, 0.0}, {0.9, 6.5}}, reach) == 1);
+	CHECK(trace_station::pick_station_track({}, reach) == -1);
+	// two alike: the first
+	CHECK(trace_station::pick_station_track({{0.5, 1.0}, {0.5, -1.0}}, reach) == 0);
+	// the bands are those asked for: 1 m bands tell 0.5 m from 2 m above apart
+	CHECK(trace_station::pick_station_track({{0.1, 2.0}, {1.0, 0.5}}, reach, 1.0) == 1);
+	CHECK(trace_station::pick_station_track({{0.1, 2.0}, {1.0, 0.5}}, reach) == 0);
+}

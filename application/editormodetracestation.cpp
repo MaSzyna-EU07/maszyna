@@ -124,13 +124,9 @@ editor_mode::station_catalogue const &editor_mode::station_shapes(std::string co
 editor_mode::track_under editor_mode::station_track_at(glm::dvec3 const &Point) const
 {
 	track_under result;
-	TTrack *found{nullptr};
-	auto best{kStationReach};
-	// a track at the height clicked wins over one above or below it (a bridge, a flyover): the tracks in reach in plan are compared
-	// in bands of 3 m of height, and by the distance in plan within one. The height clicked is a guess where the terrain isn't there
-	// yet, and the ground plus the bed is off on an embankment, so a track in reach only far above or below it is still taken
-	double constexpr kHeightBand{3.0};
-	auto bestband{std::numeric_limits<int>::max()};
+	// the tracks near the click, chosen by trace_station::pick_station_track: by bands of height, then by the distance in plan
+	std::vector<TTrack *> tracks;
+	std::vector<trace_station::track_near> nearby;
 	for (auto *section : simulation::Region->sections(Point, 40.f))
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
@@ -138,17 +134,13 @@ editor_mode::track_under editor_mode::station_track_at(glm::dvec3 const &Point) 
 				if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || (track->iCategoryFlag & 15) != kRailCategory)
 					continue;
 				auto const nearest{editor_track::point_at(*track, editor_track::nearest_parameter(*track, Point))};
-				auto const distance{plan_distance(nearest, Point)};
-				auto const band{static_cast<int>(std::min(std::abs(nearest.y - Point.y) / kHeightBand, 1000.0))};
-				if (distance < kStationReach && (band < bestband || (band == bestband && distance < best)))
-				{
-					bestband = band;
-					best = distance;
-					found = track;
-				}
+				tracks.push_back(track);
+				nearby.emplace_back(plan_distance(nearest, Point), nearest.y - Point.y);
 			}
-	if (found == nullptr)
+	auto const picked{trace_station::pick_station_track(nearby, kStationReach)};
+	if (picked < 0)
 		return result;
+	auto *found{tracks[static_cast<std::size_t>(picked)]};
 	// by a free end the line goes on from the end, or ends at it
 	if (editor_track::find_free_end(nullptr, kRailCategory, Point, kStationEndAway, {}).track != nullptr)
 		return result;
@@ -594,6 +586,15 @@ editor_mode::traced_station const &editor_mode::traced_station_of(std::vector<gl
 	return done();
 }
 
+bool editor_mode::selftest_station_fails(std::string_view const Where)
+{
+	if (m_selftest.station_fails != Where)
+		return false;
+	m_selftest.station_fails.clear();
+	WriteLog("SELFTEST stationfail: " + std::string{Where} + " not laid");
+	return true;
+}
+
 void editor_mode::lay_station(traced_station const &Station, editor_track::snap_target const &End)
 {
 	auto &tool{m_lay};
@@ -735,7 +736,11 @@ void editor_mode::lay_station(traced_station const &Station, editor_track::snap_
 	}
 	if (Station.end.has_value())
 	{
-		auto *laid{lay_turnout(*Station.end)};
+		TTrack *laid{nullptr};
+		if (selftest_station_fails("end"))
+			m_switch.status.clear();
+		else
+			laid = lay_turnout(*Station.end);
 		into = branch_end(laid);
 		if (into.track == nullptr)
 			return back(m_switch.status.empty() ? std::string{STR_C("The turnout couldn't be laid")} : m_switch.status);
@@ -778,7 +783,10 @@ void editor_mode::lay_station(traced_station const &Station, editor_track::snap_
 	auto const line_top{history_top()};
 	m_station_laying = true;
 	m_station_design = Station.design;
-	lay_finish(into);
+	if (selftest_station_fails("line"))
+		tool.status.clear();
+	else
+		lay_finish(into);
 	m_station_laying = false;
 	m_station_design.reset();
 	if (history_top() <= line_top)
