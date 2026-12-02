@@ -1260,7 +1260,7 @@ binary_terrain_extension() {
 bool
 region_bounded() {
 
-    return false == Global.world_unbounded;
+    return false == Global.world_binary;
 }
 
 int
@@ -1626,6 +1626,7 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
     for( auto &shape : shapes ) {
         // with the potential splitting done we can calculate each chunk's bounding radius
 		shape.invalidate_radius();
+        note_insert( shape.m_data.area.center );
         if( point_inside( shape.m_data.area.center ) ) {
             // NOTE: nodes placed outside of region boundaries are discarded
             section( shape.m_data.area.center ).insert( shape );
@@ -1671,6 +1672,7 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
     Lines.m_data.area.center /= Lines.m_data.vertices.size();
     Lines.compute_radius();
     // move the data into appropriate section
+    note_insert( Lines.m_data.area.center );
     if( point_inside( Lines.m_data.area.center ) ) {
         // NOTE: nodes placed outside of region boundaries are discarded
         section( Lines.m_data.area.center ).insert( Lines );
@@ -1994,7 +1996,7 @@ basic_section &
 basic_region::section( glm::dvec3 const &Location ) {
 
     auto const located { section_key_at( Location ) };
-    // a point beyond the classic square goes to the section at its edge, as it always did, unless the region is unbounded
+    // a point beyond the classic square goes to the section at its edge, as it always did, unless the region is unbounded (world.binary)
     section_key const key {
         region_index_high( region_index_low( located.row ) ),
         region_index_high( region_index_low( located.column ) ) };

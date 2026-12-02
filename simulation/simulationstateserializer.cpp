@@ -36,6 +36,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "version_info.h"
+#include <set>
+#include "world/worldlogiccache.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
 
@@ -60,6 +63,50 @@ std::string catenary_file( cParser const &Input ) {
 
 } // namespace
 
+// the hash of this build for the logic cache: the tokens the loader asks for may change with any version
+std::uint64_t
+state_serializer::logic_cache_engine() {
+    return world_logic_cache::engine_hash( std::string { GIT_HASH } + " " + SRC_DATE );
+}
+
+// the state of a scenery load: from the files, or with world.binary from the tape of the logic cache while it's current, recording
+// the tape anew when it isn't. not in the editor, which keeps track of the files of the nodes, nor for a Rainsted override
+std::shared_ptr<deserializer_state>
+state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain ) {
+
+    auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" };
+    if( false == cached ) {
+        return std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
+    }
+    world_logic_cache::load_settings settings;
+    settings.load_traction = Global.bLoadTraction;
+    settings.binary_terrain = Binaryterrain;
+    settings.prepend = Global.prepend_scn;
+    std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
+    std::ranges::sort( overrides );
+    for( auto const &[ line, text ] : overrides ) {
+        settings.trainset_overrides += std::to_string( line ) + "=" + text + ";";
+    }
+    auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
+    std::string tape;
+    if( auto const reason { world_logic_cache::read( cachefile, logic_cache_engine(), settings, tape ) }; true == reason.empty() ) {
+        WriteLog( "Logic cache current: \"" + cachefile + "\", the scenery is replayed from it" );
+        auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( tape ) ) };
+        state->cachesettings = std::move( settings );
+        return state;
+    }
+    else {
+        WriteLog( "Logic cache not used (" + reason + "), the scenery is read from its files and recorded" );
+    }
+    auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
+    state->cachesettings = std::move( settings );
+    if( true == state->input.ok() ) {
+        state->input.startRecording( state->recorder );
+        state->recording = true;
+    }
+    return state;
+}
+
 std::shared_ptr<deserializer_state>
 state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
@@ -81,18 +128,16 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // the weather section of the previous scenery doesn't carry over
     simulation::Environment.weather().reset();
 
-	// NOTE: for the time being import from text format is a given, since we don't have full binary serialization
-	std::shared_ptr<deserializer_state> state =
-	        std::make_shared<deserializer_state>(Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction);
+    // compilation to binary file isn't supported for rainsted-created overrides
+    // NOTE: we postpone actual loading of the scene until we process time, season and weather data
+    auto const binaryterrain { true == Global.file_binary_terrain && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
 
-    // TODO: check first for presence of serialized binary files
-    // if this fails, fall back on the legacy text format
+	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain ) };
+
 	state->scratchpad.name = Scenariofile;
     if( true == Global.file_binary_terrain
      && Scenariofile != "$.scn" ) {
-        // compilation to binary file isn't supported for rainsted-created overrides
-        // NOTE: we postpone actual loading of the scene until we process time, season and weather data
-		state->scratchpad.binary.terrain = Region->is_scene( Scenariofile ) ;
+		state->scratchpad.binary.terrain = binaryterrain;
 		state->scratchpad.binary.terrain_default = state->scratchpad.binary.terrain;
     }
 	Global.file_binary_terrain_skipped = 0;
@@ -176,9 +221,32 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     // deserialize content from the provided input
 	auto timelast { std::chrono::steady_clock::now() };
+    // where the statement begins on the tape being recorded, and where its first node went
+    auto statementstart { state->recording ? state->recorder.position() : 0 };
     std::string token { Input.getToken<std::string>() };
     while( false == token.empty() ) {
 
+        world_logic_cache::context context;
+        if( true == state->recording ) {
+            simulation::Region->take_insert();
+            // the transformations the statement is read with
+            auto const &location { Scratchpad.location };
+            context.has_offset = ( false == location.offset.empty() );
+            if( context.has_offset ) {
+                context.offset_x = location.offset.top().x;
+                context.offset_y = location.offset.top().y;
+                context.offset_z = location.offset.top().z;
+            }
+            context.has_scale = ( false == location.scale.empty() );
+            if( context.has_scale ) {
+                context.scale_x = location.scale.top().x;
+                context.scale_y = location.scale.top().y;
+                context.scale_z = location.scale.top().z;
+            }
+            context.rotation_x = location.rotation.x;
+            context.rotation_y = location.rotation.y;
+            context.rotation_z = location.rotation.z;
+        }
 		auto lookup = state->functionmap.find( token );
 		if( lookup != state->functionmap.end() ) {
             lookup->second();
@@ -193,6 +261,17 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
         else {
             ErrorLog( "Bad scenario: unexpected token \"" + token + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( Input.Line() - 1 ) + ")" );
+        }
+
+        if( true == state->recording ) {
+            world_logic_cache::statement item;
+            item.offset = statementstart;
+            if( auto const location { simulation::Region->take_insert() }; location.has_value() ) {
+                item.region = world_logic_cache::statement_region( location->x, location->z );
+            }
+            item.context = state->statements.context_index( context );
+            state->statements.statements.push_back( item );
+            statementstart = state->recorder.position();
         }
 
 		auto timenow = std::chrono::steady_clock::now();
@@ -211,6 +290,30 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     scene::Groups.close();
     scene::Layers.close();
+
+    if( true == state->recording ) {
+        // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
+        auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile ) };
+        auto const entries { state->recorder.entries() };
+        auto const files { state->recorder.files() };
+        auto const bytes { state->recorder.finish() };
+        if( auto const error { world_logic_cache::write( FileOnDiskToWrite( cachefile ), bytes, files, logic_cache_engine(), state->cachesettings, state->statements ) }; false == error.empty() ) {
+            ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
+        }
+        else {
+            std::set<std::uint64_t> regions;
+            std::size_t packagewide { 0 };
+            for( auto const &item : state->statements.statements ) {
+                if( item.region == 0 ) { ++packagewide; }
+                else { regions.insert( item.region ); }
+            }
+            WriteLog(
+                "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
+                + std::to_string( bytes.size() ) + " bytes; " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
+                + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations" );
+        }
+        state->recording = false;
+    }
 
 	scene::Groups.update_map();
 	Region->create_map_geometry();
@@ -547,8 +650,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
     // a run of plain model instances is taken straight from the text, instead of token by token
     if( true == deserialize_models( Input, Scratchpad, nodedata, inputline, sourcebegin ) ) { return; }
-    // the text of the header as written, for the entries which need the case of their names
-    auto const header { Input.remainingText() };
+    // the text of the header as written, for the entries which need the case of their names: its four words (also when the
+    // parser records or replays a tape, utilities/parsertape.h)
+    auto const header { Input.headerText( 4 ) };
     // common data and node type indicator
     Input.getTokens( 4 );
     Input
