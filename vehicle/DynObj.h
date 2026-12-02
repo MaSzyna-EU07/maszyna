@@ -1125,9 +1125,9 @@ private:
     // the table: taken on the threads of worker_pool along with the neighbours, so that those loops read a short array in
     // place of the objects of a thousand vehicles. read where they were read before, with nothing changing them between
     struct vehicle_facts {
-        static constexpr std::uint32_t none { std::numeric_limits<std::uint32_t>::max() };
-        static constexpr std::uint32_t unseen { none - 1 }; // coupled with one it doesn't see next to it, or one not in the table
-        std::array<std::uint32_t, 2> neighbours { none, none }; // the places of the vehicles at its ends
+        static constexpr std::uint32_t nowhere { std::numeric_limits<std::uint32_t>::max() }; // no vehicle at that end
+        static constexpr std::uint32_t unseen { nowhere - 1 }; // coupled with one it doesn't see next to it, or one not in the table
+        std::array<std::uint32_t, 2> neighbours { nowhere, nowhere }; // the places of the vehicles at its ends
         bool active { false }; // its physics on, or the user in it
         bool loading { false }; // exchanging its load
     };
@@ -1135,6 +1135,12 @@ private:
     // maintenance; removes from tracks consists with vehicles marked as disabled
     bool
         erase_disabled();
+    // the constants of the physics of the vehicles, the vehicles next to them and then their facts, on the threads of worker_pool
+    void
+        update_neighbours_and_facts();
+    // the facts of the vehicle at Index in the table, once the places of all of them are set
+    void
+        take_facts( std::size_t const Index );
     // working space of update_steps_parallel(), kept between the updates: the groups of the vehicles (joined by union find), the
     // group of each root, the groups done on the threads and in the main thread
     std::vector<std::uint32_t> m_groupparent;

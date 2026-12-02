@@ -54,8 +54,9 @@ class hose_trains_cache
 	pipe brake;
 	pipe main;
 	// calls Work(index) for each index below Count, in any order and on any threads, and returns when all are done
-	// (worker_pool::run()). none: one after another
-	std::function<void(std::size_t Count, std::function<void(std::size_t)> const &Work)> run;
+	// (worker_pool::run()). Members is how many vehicles all of them exchange, for telling whether the work is worth more
+	// than one thread. none: one after another
+	std::function<void(std::size_t Count, std::size_t Members, std::function<void(std::size_t)> const &Work)> run;
 };
 
 // physics::Vehicle::UpdatePipeCouplers(), with the trains kept in Cache from one call to the next. for one list of

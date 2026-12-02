@@ -169,6 +169,73 @@ vehicle_table::update_coupler_physics() const {
     }
 }
 
+// the constants of the physics of each vehicle and the vehicles next to it, on the threads of worker_pool: a vehicle
+// changes only its own, and the others are looked at where they are, which nothing changes here (the wires of
+// update_traction() don't count). so the results are those of doing the vehicles one after another. then the facts of
+// each vehicle the loops of update() go by (vehicle_facts), once the places of all of them are known. a thread for each
+// VEHICLES_PER_THREAD vehicles, up to all the cores: with fewer, waking the threads takes longer than the work
+void
+vehicle_table::update_neighbours_and_facts() {
+
+    std::size_t constexpr VEHICLES_PER_PART { 16 };
+    std::size_t constexpr VEHICLES_PER_THREAD { 64 };
+    auto const itemcount { m_items.size() };
+    auto const parts { ( itemcount + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
+    m_facts.resize( itemcount );
+    auto const part = [ this, itemcount ]( std::size_t const Part ) {
+        auto const last { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
+        for( auto index { Part * VEHICLES_PER_PART }; index < last; ++index ) {
+            auto *vehicle { m_items[ index ] };
+            vehicle->m_tableindex = static_cast<std::uint32_t>( index );
+            if( false == vehicle->bEnabled ) { continue; }
+            vehicle->physics->ComputeConstans();
+            vehicle->update_neighbours();
+        }
+    };
+    auto const factpart = [ this, itemcount ]( std::size_t const Part ) {
+        auto const last { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
+        for( auto index { Part * VEHICLES_PER_PART }; index < last; ++index ) {
+            take_facts( index );
+        }
+    };
+    if( auto const threads { std::min( { worker_pool::capacity(), parts, itemcount / VEHICLES_PER_THREAD } ) }; threads > 1 ) {
+        Workers().run( parts, threads, part );
+        Workers().run( parts, threads, factpart );
+        return;
+    }
+    for( std::size_t index = 0; index < parts; ++index ) {
+        part( index );
+    }
+    for( std::size_t index = 0; index < parts; ++index ) {
+        factpart( index );
+    }
+}
+
+// the facts of the vehicle at Index in the table (vehicle_facts), once the places of all of them (m_tableindex) are set
+void
+vehicle_table::take_facts( std::size_t const Index ) {
+
+    auto const itemcount { m_items.size() };
+    auto const *vehicle { m_items[ Index ] };
+    auto const *physics { vehicle->physics };
+    auto &fact { m_facts[ Index ] };
+    fact.active = physics->PhysicActivation() || vehicle->MechInside;
+    fact.loading = ( physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f );
+    for( auto const side : VehicleEnds ) {
+        auto const *neighbour { physics->Neighbours[ side ].vehicle };
+        auto &place { fact.neighbours[ side == VehicleEnd::front ? 0 : 1 ] };
+        place = vehicle_facts::nowhere;
+        if( ( physics->Couplers[ side ].Connected != nullptr )
+         && ( ( neighbour == nullptr ) || ( neighbour->physics != physics->Couplers[ side ].Connected ) ) ) {
+            place = vehicle_facts::unseen;
+            continue;
+        }
+        if( neighbour == nullptr ) { continue; }
+        auto const other { neighbour->m_tableindex };
+        place = ( ( other >= itemcount ) || ( m_items[ other ] != neighbour ) ) ? vehicle_facts::unseen : other;
+    }
+}
+
 // legacy method, calculates changes in simulation state over specified time
 void
 vehicle_table::update( double Deltatime, int Iterationcount ) {
@@ -257,62 +324,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
             update_traction( vehicle );
         }
     }
-    // the constants of the physics of each vehicle and the vehicles next to it, on the threads of worker_pool: a vehicle
-    // changes only its own, and the others are looked at where they are, which nothing changes here (the wires above
-    // don't count). so the results are those of doing the vehicles one after another
-    // then the facts of each vehicle the loops below go by (vehicle_facts), once the places of all of them are known
-    {
-        auto constexpr VEHICLES_PER_PART { 16 };
-        auto const itemcount { m_items.size() };
-        auto const parts { ( itemcount + VEHICLES_PER_PART - 1 ) / VEHICLES_PER_PART };
-        m_facts.resize( itemcount );
-        auto const part = [ this, itemcount ]( std::size_t const Part ) {
-            auto const end { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
-            for( auto index { Part * VEHICLES_PER_PART }; index < end; ++index ) {
-                auto *vehicle { m_items[ index ] };
-                vehicle->m_tableindex = static_cast<std::uint32_t>( index );
-                if( false == vehicle->bEnabled ) { continue; }
-                vehicle->physics->ComputeConstans();
-                vehicle->update_neighbours();
-            }
-        };
-        auto const factpart = [ this, itemcount ]( std::size_t const Part ) {
-            auto const end { std::min( itemcount, ( Part + 1 ) * VEHICLES_PER_PART ) };
-            for( auto index { Part * VEHICLES_PER_PART }; index < end; ++index ) {
-                auto const *vehicle { m_items[ index ] };
-                auto const *physics { vehicle->physics };
-                auto &fact { m_facts[ index ] };
-                fact.active = physics->PhysicActivation() || vehicle->MechInside;
-                fact.loading = ( physics->LoadStatus() != 0 ) || ( vehicle->LoadExchangeTime() > 0.f );
-                for (auto const end : VehicleEnds) {
-                    auto const *neighbour { physics->Neighbours[ end ].vehicle };
-                    auto &place { fact.neighbours[ end == VehicleEnd::front ? 0 : 1 ] };
-                    place = vehicle_facts::none;
-                    if( ( physics->Couplers[ end ].Connected != nullptr )
-                     && ( ( neighbour == nullptr ) || ( neighbour->physics != physics->Couplers[ end ].Connected ) ) ) {
-                        place = vehicle_facts::unseen;
-                        continue;
-                    }
-                    if( neighbour == nullptr ) { continue; }
-                    auto const other { neighbour->m_tableindex };
-                    place = ( ( other >= itemcount ) || ( m_items[ other ] != neighbour ) ) ? vehicle_facts::unseen : other;
-                }
-            }
-        };
-        auto const partthreads { std::min( worker_pool::capacity(), parts ) };
-        if( partthreads > 1 ) {
-            Workers().run( parts, partthreads, part );
-            Workers().run( parts, partthreads, factpart );
-        }
-        else {
-            for( std::size_t index = 0; index < parts; ++index ) {
-                part( index );
-            }
-            for( std::size_t index = 0; index < parts; ++index ) {
-                factpart( index );
-            }
-        }
-    }
+    update_neighbours_and_facts();
     update_coupler_physics();
     Timer::subsystem.vehicles_prepare.stop();
     Timer::subsystem.vehicles_forces.start();
@@ -630,11 +642,12 @@ vehicle_table::update_brake_pipes( double const Deltatime ) {
             m_brakepipes.push_back( vehicle->physics );
         }
     }
-    // the clusters of the trains at once, on the threads of worker_pool
+    // the clusters of the trains at once, on the threads of worker_pool: a thread for each MEMBERS_PER_THREAD vehicles
+    // exchanged, up to all the cores. with fewer, waking the threads takes longer than the work, so they go one after another
     if( false == static_cast<bool>( m_hosetrains.run ) ) {
-        m_hosetrains.run = []( std::size_t const Count, std::function<void( std::size_t )> const &Work ) {
-            auto const threads { std::min( worker_pool::capacity(), Count ) };
-            if( threads > 1 ) {
+        m_hosetrains.run = []( std::size_t const Count, std::size_t const Members, std::function<void( std::size_t )> const &Work ) {
+            std::size_t constexpr MEMBERS_PER_THREAD { 64 };
+            if( auto const threads { std::min( { worker_pool::capacity(), Count, Members / MEMBERS_PER_THREAD } ) }; threads > 1 ) {
                 Workers().run( Count, threads, Work );
                 return;
             }
@@ -687,7 +700,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
             if( other == vehicle_facts::unseen ) {
                 return false;
             }
-            if( other == vehicle_facts::none ) { continue; }
+            if( other == vehicle_facts::nowhere ) { continue; }
             auto const left { root( static_cast<std::uint32_t>( index ) ) };
             auto const right { root( other ) };
             if( left != right ) {
@@ -713,8 +726,8 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
     std::size_t largest { 0 };
     for( std::size_t group = 0; group < groupcount; ++group ) {
         largest = std::max( largest, m_groups[ group ].size() );
-        auto const loading { std::any_of(
-            std::begin( m_groups[ group ] ), std::end( m_groups[ group ] ),
+        auto const loading { std::ranges::any_of(
+            m_groups[ group ],
             [ this ]( std::uint32_t const Index ) {
                 return m_facts[ Index ].loading; } ) };
         ( loading ? m_maingroups : m_threadgroups ).push_back( static_cast<std::uint32_t>( group ) );

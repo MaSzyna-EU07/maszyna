@@ -224,13 +224,14 @@ TEST_CASE("brake pipe: the trains of the hose exchange taken a cluster at a time
 	};
 	test::consist serial;
 	test::consist clusters;
-	with(serialdraws, [&] { build(serial); serial.run(10.0); });
-	with(clusterdraws, [&] { build(clusters); clusters.run(10.0); });
+	with(serialdraws, [&build, &serial] { build(serial); serial.run(10.0); });
+	with(clusterdraws, [&build, &clusters] { build(clusters); clusters.run(10.0); });
 	// the exchange alone, as vehicle_table::update_brake_pipes() makes it: the clusters backwards, the last one first
 	physics::hose_trains_cache serialcache;
 	physics::hose_trains_cache clustercache;
 	std::size_t most{0};
-	clustercache.run = [&most](std::size_t const Count, std::function<void(std::size_t)> const &Work) {
+	// all the clusters whatever the amount of work, which vehicle_table's runner would leave to one thread here
+	clustercache.run = [&most](std::size_t const Count, std::size_t, auto const &Work) {
 		most = std::max(most, Count);
 		for (auto index = Count; index > 0; --index) {
 			Work(index - 1);
