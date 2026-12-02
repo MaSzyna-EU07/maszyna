@@ -274,7 +274,7 @@ snow_wake::SourcePool::SourcePool(std::size_t const Size) : m_sources(Size) {}
 
 std::size_t snow_wake::SourcePool::VehicleOf(std::size_t const Source) const
 {
-	return (Source < m_sources.size() ? m_sources[Source].vehicle : NONE);
+	return (Source < m_sources.size() ? m_sources[Source].vehicle : UNLENT);
 }
 
 std::vector<snow_wake::SourcePool::Change> const &snow_wake::SourcePool::Lend(std::span<Candidate const> const Candidates, double const Time, Rules const &By)
@@ -301,7 +301,7 @@ std::vector<snow_wake::SourcePool::Change> const &snow_wake::SourcePool::Lend(st
 	auto draining{drainingCount(Time)};
 	for (auto const &waiting : m_waiting)
 	{
-		if (auto const source{freeSource(Time)}; source != NONE)
+		if (auto const source{freeSource(Time)}; source != UNLENT)
 		{
 			m_sources[source].vehicle = waiting.vehicle;
 			m_changes.emplace_back(source, waiting.vehicle);
@@ -310,7 +310,7 @@ std::vector<snow_wake::SourcePool::Change> const &snow_wake::SourcePool::Lend(st
 		{
 			--draining;
 		}
-		else if (auto const furthest{furthestLent(waiting.distance + NEARER)}; furthest != NONE)
+		else if (auto const furthest{furthestLent(waiting.distance + NEARER)}; furthest != UNLENT)
 		{
 			// the vehicle gets it once its particles are gone
 			takeBack(furthest, Time + By.drain);
@@ -324,7 +324,7 @@ std::vector<snow_wake::SourcePool::Change> const &snow_wake::SourcePool::TakeBac
 	m_changes.clear();
 	for (std::size_t source = 0; source < m_sources.size(); ++source)
 	{
-		if (m_sources[source].vehicle != NONE)
+		if (m_sources[source].vehicle != UNLENT)
 		{
 			takeBack(source, Time + Drain);
 		}
@@ -334,9 +334,9 @@ std::vector<snow_wake::SourcePool::Change> const &snow_wake::SourcePool::TakeBac
 
 void snow_wake::SourcePool::takeBack(std::size_t const Source, double const Free)
 {
-	m_sources[Source].vehicle = NONE;
+	m_sources[Source].vehicle = UNLENT;
 	m_sources[Source].freeAt = Free;
-	m_changes.emplace_back(Source, NONE);
+	m_changes.emplace_back(Source, UNLENT);
 }
 
 // the sources of the vehicles which went beyond the reach, left the tracks or are no more among the candidates are taken back
@@ -353,7 +353,7 @@ void snow_wake::SourcePool::takeBackLeft(std::span<Candidate const> const Candid
 	for (std::size_t source = 0; source < m_sources.size(); ++source)
 	{
 		auto const vehicle{m_sources[source].vehicle};
-		if (vehicle == NONE)
+		if (vehicle == UNLENT)
 		{
 			continue;
 		}
@@ -366,24 +366,24 @@ void snow_wake::SourcePool::takeBackLeft(std::span<Candidate const> const Candid
 
 std::size_t snow_wake::SourcePool::freeSource(double const Time) const
 {
-	auto const found{std::ranges::find_if(m_sources, [Time](Lending const &Of) { return (Of.vehicle == NONE) && (Of.freeAt <= Time); })};
-	return (found != m_sources.end() ? static_cast<std::size_t>(std::distance(m_sources.begin(), found)) : NONE);
+	auto const found{std::ranges::find_if(m_sources, [Time](Lending const &Of) { return (Of.vehicle == UNLENT) && (Of.freeAt <= Time); })};
+	return (found != m_sources.end() ? static_cast<std::size_t>(std::distance(m_sources.begin(), found)) : UNLENT);
 }
 
 std::size_t snow_wake::SourcePool::drainingCount(double const Time) const
 {
-	return static_cast<std::size_t>(std::ranges::count_if(m_sources, [Time](Lending const &Of) { return (Of.vehicle == NONE) && (Of.freeAt > Time); }));
+	return static_cast<std::size_t>(std::ranges::count_if(m_sources, [Time](Lending const &Of) { return (Of.vehicle == UNLENT) && (Of.freeAt > Time); }));
 }
 
-// the source lent to the vehicle furthest from the camera, if it's further than Beyond m; NONE otherwise
+// the source lent to the vehicle furthest from the camera, if it's further than Beyond m; UNLENT otherwise
 std::size_t snow_wake::SourcePool::furthestLent(double const Beyond) const
 {
-	auto result{NONE};
+	auto result{UNLENT};
 	auto furthest{Beyond};
 	for (std::size_t source = 0; source < m_sources.size(); ++source)
 	{
 		auto const vehicle{m_sources[source].vehicle};
-		if (vehicle == NONE)
+		if (vehicle == UNLENT)
 		{
 			continue;
 		}

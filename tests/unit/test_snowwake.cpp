@@ -103,7 +103,7 @@ std::vector<std::size_t> lentVehicles(snow_wake::SourcePool const &Pool)
 	std::vector<std::size_t> result;
 	for (std::size_t source = 0; source < Pool.Size(); ++source)
 	{
-		if (auto const vehicle{Pool.VehicleOf(source)}; vehicle != snow_wake::SourcePool::NONE)
+		if (auto const vehicle{Pool.VehicleOf(source)}; vehicle != snow_wake::SourcePool::UNLENT)
 		{
 			result.emplace_back(vehicle);
 		}
@@ -126,7 +126,7 @@ TEST_CASE("snow wake sources: lent to the nearest vehicles within the reach, as 
 	CHECK(lentVehicles(pool) == std::vector<std::size_t>{1, 2});
 	// the size stays: the storage of the particles is laid out once
 	CHECK(pool.Size() == 2);
-	CHECK(pool.VehicleOf(7) == snow_wake::SourcePool::NONE);
+	CHECK(pool.VehicleOf(7) == snow_wake::SourcePool::UNLENT);
 }
 
 TEST_CASE("snow wake sources: kept a little past the reach, taken back beyond it, off the tracks or gone")
@@ -137,10 +137,10 @@ TEST_CASE("snow wake sources: kept a little past the reach, taken back beyond it
 	// 0 just past the reach keeps it; 1 far past it, 2 not on the tracks any more
 	auto const &changes{pool.Lend(std::vector<snow_wake::Candidate>{{0, 115.0, true}, {1, 130.0, true}, {2, 50.0, false}}, 1.0, sourceRules)};
 	CHECK(changes.size() == 2);
-	CHECK(std::ranges::all_of(changes, [](snow_wake::SourcePool::Change const &Change) { return Change.vehicle == snow_wake::SourcePool::NONE; }));
+	CHECK(std::ranges::all_of(changes, [](snow_wake::SourcePool::Change const &Change) { return Change.vehicle == snow_wake::SourcePool::UNLENT; }));
 	CHECK(lentVehicles(pool) == std::vector<std::size_t>{0});
 	// one the caller no longer gives gives its source back too
-	pool.Lend(std::vector<snow_wake::Candidate>{}, 2.0, sourceRules);
+	pool.Lend({}, 2.0, sourceRules);
 	CHECK(lentVehicles(pool).empty());
 }
 

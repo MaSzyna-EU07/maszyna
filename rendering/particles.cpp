@@ -671,7 +671,7 @@ particle_manager::apply_snow_wake_changes( std::vector<snow_wake::SourcePool::Ch
 
     for( auto const &change : Changes ) {
         auto &source { m_sources[ m_snowsources[ change.source ] ] };
-        if( change.vehicle == snow_wake::SourcePool::NONE ) {
+        if( change.vehicle == snow_wake::SourcePool::UNLENT ) {
             source.m_resting = true;
             continue;
         }

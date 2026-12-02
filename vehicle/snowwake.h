@@ -164,15 +164,15 @@ struct Candidate {
 class SourcePool {
 public:
 	// a source lent to no vehicle
-	static constexpr std::size_t NONE{std::numeric_limits<std::size_t>::max()};
+	static constexpr std::size_t UNLENT{std::numeric_limits<std::size_t>::max()};
 	// a vehicle keeps its source up to this share of the reach further: one going to and fro over its edge doesn't swap it
 	static constexpr double KEEP{1.1};
 	// a vehicle nearer the camera than the furthest one with a source by this much, m, takes the source over once it's free
 	static constexpr double NEARER{25.0};
-	// a source lent to a vehicle in an update, or taken back from it (vehicle NONE)
+	// a source lent to a vehicle in an update, or taken back from it (vehicle UNLENT)
 	struct Change {
 		std::size_t source{0};
-		std::size_t vehicle{NONE};
+		std::size_t vehicle{UNLENT};
 	};
 	struct Rules {
 		double reach{0.0}; // m from the camera within which a vehicle gets a source (Detail::noneFrom)
@@ -181,7 +181,7 @@ public:
 	explicit SourcePool(std::size_t const Size = 0);
 	std::size_t Size() const {
 		return m_sources.size(); }
-	// the vehicle the source is lent to, NONE for none
+	// the vehicle the source is lent to, UNLENT for none
 	std::size_t VehicleOf(std::size_t const Source) const;
 	// the sources lent and taken back in the update at Time, s, a clock which only goes forward
 	std::vector<Change> const &Lend(std::span<Candidate const> const Candidates, double const Time, Rules const &By);
@@ -189,7 +189,7 @@ public:
 	std::vector<Change> const &TakeBackAll(double const Time, double const Drain);
 private:
 	struct Lending {
-		std::size_t vehicle{NONE};
+		std::size_t vehicle{UNLENT};
 		double freeAt{0.0}; // when the particles it threw are gone
 	};
 	void takeBack(std::size_t const Source, double const Free);

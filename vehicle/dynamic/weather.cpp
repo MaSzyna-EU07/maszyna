@@ -36,7 +36,7 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
     m_snowthrown = 0.f;
     if( false == Global.physics_snow ) { return; }
     auto const moving { std::abs( physics->V() ) > 0.05 };
-    for( auto *axle : { &Axle0, &Axle1 } ) {
+    for( auto const *axle : { &Axle0, &Axle1 } ) {
         auto *track { axle->GetTrack() };
         // the tracks of the trains; the roads keep their snow as they are
         if( ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
@@ -102,7 +102,7 @@ void TDynamicObject::rails_on_track( TTrackParam &Track ) {
     }
     auto const &rails { simulation::Environment.weather().rails().state() };
     auto factor { 1.0 };
-    for( auto *axle : { &Axle0, &Axle1 } ) {
+    for( auto const *axle : { &Axle0, &Axle1 } ) {
         auto const *track { axle->GetTrack() };
         if( ( track == nullptr ) || ( ( track->iCategoryFlag & 1 ) == 0 ) ) { continue; }
         auto const distance { axle->GetTranslation() };
@@ -116,7 +116,7 @@ void TDynamicObject::rails_on_track( TTrackParam &Track ) {
     }
     Track.friction = Track.friction_dry * factor;
     if( std::abs( physics->V() ) > 0.05 ) {
-        for( auto *axle : { &Axle0, &Axle1 } ) {
+        for( auto const *axle : { &Axle0, &Axle1 } ) {
             if( auto *track { axle->GetTrack() }; ( track != nullptr ) && ( ( track->iCategoryFlag & 1 ) != 0 ) ) {
                 track->wheels_passed( axle->GetTranslation() );
             }
@@ -149,8 +149,7 @@ TWeatherParam TDynamicObject::weather_around( TTrackParam const &Track ) const {
     auto const wind { simulation::Environment.wind() };
     auto const front3 { VectorFront() };
     glm::dvec2 front { front3.x, front3.z };
-    auto const length { glm::length( front ) };
-    if( length > 1e-3 ) {
+    if( auto const length { glm::length( front ) }; length > 1e-3 ) {
         front /= length;
         glm::dvec2 const air { wind.x, wind.z };
         weather.wind_along = glm::dot( air, front );
@@ -186,8 +185,8 @@ bool TDynamicObject::wire_ice_break( TAnimPant &Pantograph, int const Index, int
             settings, snow.wire_ice( kind::glaze ), snow.wire_ice( kind::rime_hard ), snow.wire_ice( kind::rime_soft ), snow.wire_ice( kind::wet_snow ) ) };
     // the first pantograph on the wire in the direction of the travel scrapes the ice off for the ones behind it
     auto const leading { ( Activepantographs < 2 ) || ( Pantograph.vPos.x * physics->V() >= 0.0 ) };
-    auto const rate { weather_physics::break_rate( settings, ice, snow.plaster(), physics->V(), leading ) };
-    if( ( rate <= 0.0 ) || ( Random() >= rate * Deltatime ) ) { return false; }
+    if( auto const rate { weather_physics::break_rate( settings, ice, snow.plaster(), physics->V(), leading ) };
+        ( rate <= 0.0 ) || ( Random() >= rate * Deltatime ) ) { return false; }
     Pantograph.contact_break = weather_physics::break_length( settings, ice, Random() );
     Pantograph.contact_broken = true;
     ++contact_breaks;
