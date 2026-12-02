@@ -425,8 +425,12 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 	// than a hit takes them in a step. the legacy collision pushes them apart; their springs, the stops at both ends
 	// and the neighbours found at either end there make up any closing velocity, not a hit
 	auto const stop{std::max(thiscoupler.DmaxB + othercoupler.DmaxB, thiscoupler.physics.buffers.travel + othercoupler.physics.buffers.travel) + thiscoupler.crush + othercoupler.crush};
+	// ends that crushed already are in a hit, not put down: in the game the distance to the neighbour lags the movement
+	// by the steps of a frame, and at 100 km/h and more it ran past this check right after the override (Szczekociny
+	// on td.scn: the EP09 stopped crushing at 0.37 m and the coaches behind it climbed one another)
 	auto const overlap{-static_cast<double>(Neighbours[End].distance)};
-	if (overlap > stop + collision::inside_margin + closing * dt)
+	auto const inhit{thiscoupler.crush > 0.0 || othercoupler.crush > 0.0};
+	if (false == inhit && overlap > stop + collision::inside_margin + closing * dt)
 	{
 		// nor is what their springs took in pressed past the stop and back a hit, for as long as the buffers touch
 		thiscoupler.contact.inside();
