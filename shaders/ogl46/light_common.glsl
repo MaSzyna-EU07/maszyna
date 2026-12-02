@@ -15,7 +15,7 @@ layout(binding = SCENE_AO_TEX) uniform sampler2D scene_ao;
 // itself with again (gl::cab_probe_data)
 layout(binding = CAB_PROBE_TEX) uniform samplerCube cab_probe_light;
 layout(binding = CAB_PROBE_ALBEDO_TEX) uniform samplerCube cab_probe_albedo;
-layout(std430, binding = CAB_PROBE_SSBO_BINDING) readonly buffer cab_probe_ssbo
+layout(std140, binding = CAB_PROBE_UBO_BINDING) uniform cab_probe_ubo
 {
     vec4 cab_probe_sh[9];
 };
@@ -725,7 +725,7 @@ vec3 material_diffuse()
     return (value > 0.0 ? diffusecolor * (param[1].x / value) : vec3(0.0));
 }
 
-// directional part of the sky ambient light (sky_ssbo, bands 1 and 2 of the spherical harmonics) for a world space direction
+// directional part of the sky ambient light (sky_ubo, bands 1 and 2 of the spherical harmonics) for a world space direction
 vec3 sky_ambient_directional(vec3 n)
 {
     return sky_ambient_sh[1].rgb * (0.488603 * n.y)
