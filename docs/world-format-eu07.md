@@ -82,6 +82,15 @@ range (±9.2·10⁹ km), no scale (a metre is a metre everywhere) and no centre.
   neighbouring tiles lie close together in a file, across the edges of the faces too. Level 13 gives tiles of about 1.2 km (a quarter
   of the circumference, 10 019 km, divided by 8192). The equator passes through 4 faces with no seam, so a loop around it is an
   ordinary path through tiles.
+- **Tiles of the plane body.** The plane has no cube, so it takes the seventh value of the 3 bits of the face, 6, which the cube
+  leaves free: a flat square split by the same quadtree, in the same Hilbert order, with ids of the same kind. Its side is
+  8192 × 1024 m ≈ 8389 km, with its middle at the zero of the `.scn` system: a tile of level 13 is exactly 1024 m, a region of the
+  logic (level 10) 8192 m, and the edges of tiles lie every 1024 m from the zero. The range of ±4194 km holds today's region
+  (±250 km) and the largest sceneries (±130 km) with a wide margin. i runs along x and j along z of `.scn`; a tile at the edge of the
+  square has no neighbour beyond it. The size of a tile needn't be decimal, as positions are in µm anyway, and the tile of a
+  position is computed in integers: a leaf of the square is 7.8125 mm, so i = ⌊2·(x + 4 194 304 000 000) / 15 625⌋ with x in µm. The
+  frame of a tile of the plane has its anchor in the middle of the tile, at the mean height of its terrain, and no rotation. So the
+  directory, the order in the files, the regions of the logic, the streaming and the neighbours are the same code for all bodies.
 - **The local frame of a tile.** The anchor (int64 µm) and the orientation (the ellipsoid's vertical plus north; the axes as in `.scn`
   today: x to the west, y up, z to the north) are written in the tile index as data. The anchor lies on the ellipsoid's normal
   through the middle of the tile, at the mean height of the tile's terrain, so that the int32 µm positions in the tile (±2147 m)
@@ -244,7 +253,7 @@ state (vehicles, distance along a track, the camera) stays in double, or tile + 
 
 What is not settled is whether the positions the logic takes from `.scn` may be quantised at all:
 
-**Open decision D1: the track geometry of the logic, exact or compact.** The gate of step 2 (section 13) is "the state of the logic from
+**Decision D1: the track geometry of the logic, exact or compact.** The gate of step 2 (section 13) is "the state of the logic from
 `.eu07` the same as from `.scn`". A `.scn` coordinate quantised to 1 µm converts back to the same double when it has at most six decimal
 places, as both the parser and the division of the integer by 10⁶ round correctly to the nearest double. A coordinate computed
 through the `origin`, `rotate` or `scale` of an include generally doesn't. Quantised track points that don't convert back give the
@@ -260,7 +269,15 @@ follower other positions, gradients and curvature than the `.scn` path, so with 
   `.eu07` is read only with it on), the PR says so, and a recorded run is valid only for the source it was recorded from. In a network
   session every machine has to read the same source.
 
-Until a maintainer decides, the table shows the target of (b); under (a) the rows marked D1 stay as they are today.
+**Proposal (02.12.2026), to be confirmed by the maintainers: (a) on the plane body, (b) on a sphere.** On the plane the gate of step
+2, the physicslog bit for bit, is the one strong proof that the compiler broke nothing; without it a compiled scenery is a change of
+behaviour with a tolerance, a switch and a note in the PR, and blackboxes and a network session between a client reading `.scn` and
+one reading the compiled scenery part ways. The cost is small now: the logic is released with its region (section 5), so the savings
+of (b) matter less, and the largest gain, `world_vertex`, comes with either option. An import onto a sphere (step 6) changes the
+lengths of tracks anyway, so there the positions are plain µm, as they are in new sceneries made in the source format. The compiler of
+step 2 reports how many values fell back to double.
+
+The table shows the target of (b), which the proposal uses on a sphere; on the plane body the rows marked D1 stay as they are today.
 
 | Object | Fields today | Target in memory | Why |
 | --- | --- | --- | --- |
@@ -819,7 +836,7 @@ renderer merge.
 1. **The world geometry library.** The body, ECEF in int64 µm, tile ids, the frames of tiles written in the data. Unit tests: writing
    and reading back, the neighbours of tiles across the edges of the faces, a loop around the equator closing to 1 µm.
 2. **A compiler of `.scn` onto the plane body.** The new source and the cache, with the layers apart. A run on the compiled scenery
-   gives the same numbers as from `.scn` (physicslog bit for bit; under D1 (b) within a stated tolerance). A switch in `eu07.ini`
+   gives the same numbers as from `.scn` (physicslog bit for bit, by D1 (a) on the plane). A switch in `eu07.ini`
    (`world.binary`).
 3. **Streaming of the layers.** Terrain, surroundings and infrastructure by the camera; the logic by regions, by the state of the
    simulation. The tile index replaces the grid of 500 × 500 sections.
@@ -878,20 +895,20 @@ Proposed on 02.12.2026, after the second review of #516; to be confirmed by the 
 | Cube grid | our own, not S2: only the id, parent and children, neighbours across the edges of faces and the Hilbert order are needed, and the frames of tiles are data anyway. S2 pulls in Abseil (a large dependency to build on MSVC and GCC) and computes on a sphere in double from geographic coordinates, while the tiles lie on the ellipsoid. The documented scheme of S2 (the layout of the faces, the quadratic UV transform, the Hilbert order) is the model |
 | Terrain and photos of the Earth outside sceneries | Copernicus DEM (GLO-30, with GLO-90 as a coarser level) and our own mosaic from Sentinel-2 L2A; NASA Blue Marble as the coarsest level. Copernicus data are free for any use with attribution, Blue Marble is in the public domain. Ready cloud-free mosaics (e.g. EOX Sentinel-2 cloudless) have different licences in different years, some non-commercial, so only after reading their licence. The heights of Copernicus DEM are relative to EGM2008, so the import converts them to ellipsoidal heights. The licences are to be confirmed against their text before the first import |
 | Geoid | PL-geoid2021 (GUGiK, heights in PL-EVRF2007-NH, the system of the Polish DTM) in Poland, EGM2008 outside it. Both are grids for PROJ (PROJ-data), so the import needs no code of its own. Used only on import and to show heights in the editor, never in the simulation. The file names of the grids to be checked when it is built |
+| Logic positions (D1) | (a) on the plane body: int64 µm where the `.scn` value converts back, double elsewhere, so the gate of step 2 holds bit for bit; (b) on a sphere and in sceneries made in the source format, as an import onto the sphere changes the lengths anyway (section 5) |
+| Tiles of the plane body | the free face value 6 of the id: a square of 8192 × 1024 m with its middle at the zero of `.scn`, the same quadtree and Hilbert order, tiles of 1024 m at level 13 and regions of 8192 m at level 10, frames with no rotation (section 3) |
 | Loading the logic in multiplayer | only from the shared state of the simulation: the rules of section 5 (consists at F0 or F1 and the regions next to them, the route ahead within the scanning range, the targets of queued events, the signal boxes), released with a hysteresis in simulation time, the state of a released region kept as a small record |
 
 Open decisions for the maintainers (each with its options and consequences in the section named):
 
 | | Topic | Options | Where |
 | --- | --- | --- | --- |
-| D1 | Positions of the logic read from `.scn` | (a) exact, int64 µm where the value converts back and double elsewhere, the gate of step 2 bit for bit; (b) compact int64 µm nodes with int32 µm offsets, the gate a tolerance and a change of behaviour | section 5 |
+| D1 | Positions of the logic read from `.scn` | (a) exact, int64 µm where the value converts back and double elsewhere, the gate of step 2 bit for bit; (b) compact int64 µm nodes with int32 µm offsets, the gate a tolerance and a change of behaviour. Proposed: (a) on the plane, (b) on a sphere | section 5 |
 | D2 | Per-vehicle random streams | moved with the physics | `docs/physics-country-scale.md` |
 | D3 | Caches and the SVN, for `.eu07` and EU07M alike | (a) the SVN keeps the sources, the release tool builds the caches into the packages; (b) caches in the SVN too | section 10 |
 
 Still to settle:
 
-- [ ] The tile grid of the plane body: the tiles, layers and streaming are the same for all bodies, but how a plane is cut into tiles
-  with ids of the same kind is not said yet.
 - [ ] The size of the logic per region of level 10, and the reach around the trains (about 20 km). To be measured on Wrzosy.
 - [ ] The size of a cache block of the surroundings at level 13. To be measured on Wrzosy.
 - [ ] How many vertices does indexing save on real sceneries? To be measured in step 2.
