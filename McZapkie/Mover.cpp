@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "MOVER.h"
 
 #include "vehicle/DynObj.h"
+#include "vehicle/doorwings.h"
 #include "Oerlikon_ESt.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -11219,6 +11220,27 @@ float TMoverParameters::door_open_duration(basic_door const &door, bool const lo
 	return -1.f;
 }
 
+// the position of a folding door after Deltatime of its move, in the times of the .fiz. closing, it swings to 50% and,
+// with DoorFoldHold, holds there with the wings rocking a little towards the closed door, a bit differently each time,
+// then shuts; opening, it slows down there
+float TMoverParameters::fold_door_move(basic_door &door, bool const Opening, double const Deltatime) const
+{
+	if (false == door.fold.begun || door.fold.opening != Opening)
+	{
+		auto const times{door_wings::fold_times_of(Doors.range, Doors.open_rate, Doors.close_rate, Doors.fold_hold)};
+		door_wings::fold_rocking rocking;
+		if (false == Opening && times.hold > 0.f)
+		{
+			// drawn only for a hold, so the random numbers of the vehicles without one go as they did
+			rocking.amplitude = static_cast<float>(Random(1.0, 2.5));
+			rocking.frequency = static_cast<float>(Random(0.25, 0.5));
+			rocking.phase = static_cast<float>(Random(0.0, 6.283));
+		}
+		door_wings::fold_begin(door.fold, door.position, Doors.range, Opening, times, rocking);
+	}
+	return door_wings::fold_advance(door.fold, door.position, Doors.range, static_cast<float>(Deltatime));
+}
+
 // a door and its step moved as they open or close
 void TMoverParameters::move_door(basic_door &door, double const Deltatime)
 {
@@ -11232,7 +11254,8 @@ void TMoverParameters::move_door(basic_door &door, double const Deltatime)
 			door.open_delay += static_cast<float>(Deltatime);
 			if (door.open_delay > Doors.open_delay)
 			{
-				door.position = std::min<float>(Doors.range, static_cast<float>(door.position + Doors.open_rate * Deltatime));
+				door.position = Doors.type == door_wings::fold_type ? fold_door_move(door, true, Deltatime) :
+				                                                      std::min<float>(Doors.range, static_cast<float>(door.position + Doors.open_rate * Deltatime));
 			}
 		}
 		door.close_delay = 0.f;
@@ -11243,7 +11266,8 @@ void TMoverParameters::move_door(basic_door &door, double const Deltatime)
 		door.close_delay += static_cast<float>(Deltatime);
 		if (door.close_delay > Doors.close_delay)
 		{
-			door.position = std::max<float>(0.f, static_cast<float>(door.position - Doors.close_rate * Deltatime));
+			door.position = Doors.type == door_wings::fold_type ? fold_door_move(door, false, Deltatime) :
+			                                                      std::max<float>(0.f, static_cast<float>(door.position - Doors.close_rate * Deltatime));
 		}
 		door.open_delay = 0.f;
 	}
@@ -13202,6 +13226,8 @@ void TMoverParameters::LoadFIZ_Doors(std::string const &line)
 	extract_value(Doors.range, "DoorMaxShiftL", line, "");
 	extract_value(Doors.range, "DoorMaxShiftR", line, "");
 	extract_value(Doors.range_out, "DoorMaxShiftPlug", line, "");
+	// folding doors: the hold at half way on closing [s], none without it
+	extract_value(Doors.fold_hold, "DoorFoldHold", line, "");
 
 	std::map<std::string, int, std::less<>> doortypes{
 	    {"Shift", 1},
