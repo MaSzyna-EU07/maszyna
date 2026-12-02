@@ -574,8 +574,7 @@ bool on_rails( TDynamicObject const &Vehicle ) {
 bool joined( TDynamicObject const &First, TDynamicObject const &Second ) {
 
     for( auto const end : VehicleEnds ) {
-        auto const &coupler { First.physics->Couplers[ end ] };
-        if( coupler.Connected == Second.physics && coupler.CouplingFlag != Coupling::none ) { return true; }
+        if( auto const &coupler { First.physics->Couplers[ end ] }; coupler.Connected == Second.physics && coupler.CouplingFlag != Coupling::none ) { return true; }
         if( First.physics->Neighbours[ end ].vehicle == &Second ) { return true; }
         if( Second.physics->Neighbours[ end ].vehicle == &First ) { return true; }
     }
@@ -624,8 +623,7 @@ void climb_off( TDynamicObject &Vehicle, flank::Climb &Climb, flank::Load const 
         Climb.Reset();
         return;
     }
-    auto const travel { std::abs( physics.V() ) * Deltatime };
-    if( false == Climb.Update( Load, travel ) ) { return; }
+    if( auto const travel { std::abs( physics.V() ) * Deltatime }; false == Climb.Update( Load, travel ) ) { return; }
     auto const mass { physics.TotalMass() - physics.Mred() };
     auto const how { ( Load.corner && Load.ratio < 3.0 * derailment::climbing_limit ) ? std::format( ", the flange climbing over {:.2f} m", Climb.Distance() ) : std::string { ", at once" } };
     physics.DerailFlank(
@@ -684,17 +682,17 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
     for( std::size_t place = 0; place < m_items.size(); ++place ) {
         places.emplace( m_items[ place ], place );
     }
-    for( auto &pair : m_flankpairs ) {
-        if( places[ pair.second ] < places[ pair.first ] ) {
-            std::swap( pair.first, pair.second );
+    for( auto &[ first, second ] : m_flankpairs ) {
+        if( places[ second ] < places[ first ] ) {
+            std::swap( first, second );
         }
     }
     std::ranges::sort( m_flankpairs, [ &places ]( auto const &Left, auto const &Right ) {
         return std::pair { places[ Left.first ], places[ Left.second ] } < std::pair { places[ Right.first ], places[ Right.second ] }; } );
     auto const repeated { std::ranges::unique( m_flankpairs ) };
     m_flankpairs.erase( repeated.begin(), repeated.end() );
-    for( auto &entry : contacts ) {
-        entry.second.seen = false;
+    for( auto &[ vehicles, contact ] : contacts ) {
+        contact.seen = false;
     }
     for( auto const &[ first, second ] : m_flankpairs ) {
         flank_contact( *first, *second, Deltatime );
@@ -737,15 +735,15 @@ vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle ) {
 }
 
 void
-vehicle_table::flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime ) {
+vehicle_table::flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime ) const {
 
     if( false == on_rails( First ) || false == on_rails( Second ) || joined( First, Second ) || ends_meet( First, Second ) ) {
         return;
     }
     // the bounding circles first
     auto const apart { Second.GetPosition() - First.GetPosition() };
-    auto const reach { 0.5 * ( First.physics->Dim.L + Second.physics->Dim.L ) + std::max( First.physics->Dim.W, Second.physics->Dim.W ) + 1.0 };
-    if( glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach ) {
+    if( auto const reach { 0.5 * ( First.physics->Dim.L + Second.physics->Dim.L ) + std::max( First.physics->Dim.W, Second.physics->Dim.W ) + 1.0 };
+        glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach ) {
         return;
     }
     auto const print { footprint_of( First ) };

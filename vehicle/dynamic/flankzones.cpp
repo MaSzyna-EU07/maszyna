@@ -84,12 +84,13 @@ walked walk(TTrack const &Switch, int const Path)
 		result.tracks.emplace_back(track, done);
 		sample(*segment, direction > 0.0, done, result);
 		done += segment->GetLength();
-		auto *next{track->Connected(direction > 0.0 ? 1 : -1, direction, track->eType == tt_Switch ? path : -1)};
+		auto const *next{track->Connected(direction > 0.0 ? 1 : -1, direction, track->eType == tt_Switch ? path : -1)};
 		if (next == nullptr || next->eType == tt_Cross || (next->iCategoryFlag & 1) == 0)
 		{
 			break;
 		}
-		path = next->eType == tt_Switch ? way_onto(*next, track, direction > 0.0 ? 0 : 1) : 0;
+		auto const end{direction > 0.0 ? 0 : 1};
+		path = next->eType == tt_Switch ? way_onto(*next, track, end) : 0;
 		track = next;
 	}
 	return result;
@@ -154,7 +155,14 @@ void flank_zones::build(path_table const &Paths)
 		for (int path = 0; path < 2; ++path)
 		{
 			auto const &trace{way[path]};
-			entry.fouling[path] = found ? along_to(trace, path == 0 ? place.main : place.branch) : (trace.along.empty() ? 0.0 : trace.along.back());
+			if (found)
+			{
+				entry.fouling[path] = along_to(trace, path == 0 ? place.main : place.branch);
+			}
+			else
+			{
+				entry.fouling[path] = trace.along.empty() ? 0.0 : trace.along.back();
+			}
 			for (auto const &[on, start] : trace.tracks)
 			{
 				if (on != track && start < entry.fouling[path] + zoneMargin)

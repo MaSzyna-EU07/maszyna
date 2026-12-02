@@ -99,7 +99,9 @@ struct outcome {
 outcome run(runner Striker, runner Struck, double const Dt) {
 	outcome result;
 	auto braking{false};
-	for (auto time{0.0}; time < 6.0 && false == result.striker; time += Dt) {
+	// in steps of Dt, as many as 6 s takes
+	auto const steps{static_cast<int>(std::lround(6.0 / Dt))};
+	for (auto step{0}; step < steps && false == result.striker; ++step) {
 		for (auto *vehicle : {&Striker, &Struck}) {
 			vehicle->travelled += vehicle->speed * Dt;
 			if (braking) {

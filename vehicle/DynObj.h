@@ -1192,7 +1192,7 @@ private:
         gather_flank_pairs( TDynamicObject *Vehicle );
     // one pair of them in the update
     void
-        flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime );
+        flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime ) const;
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
     // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and

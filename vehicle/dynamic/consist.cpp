@@ -68,8 +68,7 @@ int entry_path( TTrack const *Track, TTrack const *From, int const Entry ) {
 
     if( Track == nullptr || Track->eType != tt_Switch || Track->SwitchExtension == nullptr ) { return -1; }
     auto const first { Track->path_neighbour( 0, Entry ) == From };
-    auto const second { Track->path_neighbour( 1, Entry ) == From };
-    if( first != second ) {
+    if( auto const second { Track->path_neighbour( 1, Entry ) == From }; first != second ) {
         return first ? 0 : 1;
     }
     return Track->SwitchExtension->CurrentIndex & 1;
@@ -368,7 +367,7 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     auto foundcoupler { -1 }; // numer sprzęgu w znalezionym obiekcie (znaleziony wypełni)
     auto distance { 0.0 }; // przeskanowana odleglość; odległość do zawalidrogi
     // on a switch the way of it the axle is on
-    auto *foundobject { ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine, track != nullptr && track->eType == tt_Switch ? path_on( track ) : -1 ) }; // zaczynamy szukać na tym samym torze
+    auto *foundobject { ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine, track->eType == tt_Switch ? path_on( track ) : -1 ) }; // zaczynamy szukać na tym samym torze
 
     if( foundobject == nullptr ) {
         // jeśli nie ma na tym samym, szukamy po okolicy szukanie najblizszego toru z jakims obiektem
