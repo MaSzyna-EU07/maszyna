@@ -198,7 +198,10 @@ horizon and the difference of the vertical per kilometre of track, so it is an o
   the plane body.
 
 **The sky** (sun, moon, stars) is computed from the latitude and longitude of the camera. It is only the image, so trigonometry is
-allowed there. Behind a switch, because it changes the look: today the sky is computed from one point (`latitude` in `eu07.ini`).
+allowed there. On by default, with a switch to turn it off (settled 03.12.2026). Today the sky is computed from one point (`latitude`
+in `eu07.ini`), so for a scenery with a georeference the sun and the stars move to where they are at the camera: `AGENTS.md` asks for
+a change of the look to be turned on by the player or to come gradually, so the PR of the sky says plainly that it is on by default and
+what it changes.
 
 ## 5. Two layers: logic and image
 
@@ -784,10 +787,13 @@ How much it gives has to be measured on real sceneries in step 2: the compiler c
 applied to this project.
 
 - **Old files read as before.** `.scn` with includes, `.sbt`, `.btf`/`.txtf` and `.tch` stay, with no change of keywords or units.
-- **Switches in `eu07.ini`.** Working name `world.binary` for `.eu07`. Parsed in `global_settings::ConfigParse*` and written by
-  `export_as_text` to the log. There is no switch for the curvature: it is in the data, and the sphere comes only with an explicit
-  import (section 4). An existing scenery stays on the plane body and looks and runs as today. The sky from the camera's position has
-  its own switch (section 4). Per-vehicle random streams: open decision D2 (`docs/physics-country-scale.md`).
+- **One switch in `eu07.ini`: `world.binary`** (settled 03.12.2026), for the new format and everything that comes with it: the
+  logic cache, the region reaching as far as the nodes do, and later the streaming of the layers and of the logic by regions. Every
+  combination of switches would be one more path to test and keep working, and the parts of the format make sense only together.
+  Parsed in `global_settings::ConfigParse*` and written by `export_as_text` to the log. Off by default, and then the game does exactly
+  what it did. Separate switches only for changes of the look, which the player turns on or off apart from the format (the sky,
+  section 4). There is no switch for the curvature: it is in the data, and the sphere comes only with an explicit import (section 4).
+  An existing scenery stays on the plane body. Per-vehicle random streams: open decision D2 (`docs/physics-country-scale.md`).
 - **The plane body gives today's numbers.** The vertical (0, 1, 0) everywhere and unit rotations of the tiles, so the physics, the
   editor and the renderer compute exactly what they compute today.
 - **No requirements on the SVN.** The source and the cache are made locally from `.scn`. Whether the packages carry ready caches
@@ -858,8 +864,9 @@ renderer merge.
 | --- | --- | --- |
 | 1 | #598 | the geometry library, with the tiles of the plane body |
 | 2 | #600 (on #598) | the cache container, the parser tape, `world.binary`; checked in the game: the physics logs of `td.scn` and `Glinojeck.scn` the same bit for bit from the files, recorded and replayed |
-| 3a | #601 | the sections of the region in a map by row and column instead of the grid of 500 × 500; the `.sbt` and `.btf` files byte for byte the same |
-| 3b | #603 (on #601) | `world.unbounded`: the region reaches as far as its nodes, with its own `.unbounded.sbt` / `.unbounded.btf`; `td.scn` moved 400 km out runs as at its own place |
+| 3c | #604 (on #600) | the statements of the scenery on the logic tape, each with its region of 8192 m and the transformations it was read with; the logic still loads whole |
+| 3a | #601 (on #604) | the sections of the region in a map by row and column instead of the grid of 500 × 500; the `.sbt` and `.btf` files byte for byte the same |
+| 3b | #603 (on #601) | with `world.binary` the region reaches as far as its nodes, with its own `.unbounded.sbt` / `.unbounded.btf`; `td.scn` moved 400 km out runs as at its own place |
 
 **The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
 infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic
@@ -895,7 +902,7 @@ Settled on 26.11.2026:
 | Rainsted after E3 | supported through the export to `.scn` |
 | Scenery logic | in the end Lua; classic events always read (`docs/scenery-lua.md`) |
 | File name | .eu07 |
-| Sky | computed from the position of the camera, behind a switch (section 4) |
+| Sky | computed from the position of the camera; on by default since 03.12.2026, with a switch to turn it off (section 4) |
 | Full F0 physics | a radius of 5 km from the player; for a dispatcher, from the signal box |
 | Timetable motion F2 | yes, for trains far from players (`docs/physics-country-scale.md`) |
 | Tracks and traction on the GPU | a separate step after the GPU blocks of the cache |
@@ -915,6 +922,7 @@ Proposed on 02.12.2026, after the second review of #516; to be confirmed by the 
 | Bodies | the Earth, a fictional planet and a plane; old `.scn` on the plane, behaving as today (section 4) |
 | Files | the source (package → layer → region, text where it can be) apart from the GPU cache (section 7) |
 | Logic | by regions, by the state of the simulation, with a coarse network always in memory (section 5) |
+| Switches | one, `world.binary`, for the format and everything that comes with it; separate ones only for changes of the look (section 12; settled 03.12.2026) |
 | Track geometry | railway geometry (straight, transition curve as a clothoid or a cubic parabola, arcs, compound arcs too, cant with its ramps, vertical curves) as a new, optional kind of segment in the source; Bézier still read. The track editor already designs it (`alignment::` in `editor/editorAlignment.hpp`) and keeps the design in `//$h` lines (`editor/editorAlignmentStore.hpp`), while `.scn` gets Bézier segments. The compiler takes the elements from `//$h` where they are, and Bézier from `.scn` elsewhere. In step 2 the physics still runs on the Bézier segments; running on the railway geometry is a later step behind a switch, as it changes the result |
 | Tile levels | the surroundings at level 13 (about 1.2 km): closest to today's 1 km sections, and the largest tile of that level on the cube grid (edges differ by about 1.4×) still fits in int32 µm (±2147 m) from its anchor; level 12 doesn't. Level 14 only if the measurement on Wrzosy shows the blocks too heavy. Logic regions at level 10 (about 9.8 km), larger than the F0 radius (5 km), so an F0 circle covers at most 3 × 3 regions |
 | Cube grid | our own, not S2: only the id, parent and children, neighbours across the edges of faces and the Hilbert order are needed, and the frames of tiles are data anyway. S2 pulls in Abseil (a large dependency to build on MSVC and GCC) and computes on a sphere in double from geographic coordinates, while the tiles lie on the ellipsoid. The documented scheme of S2 (the layout of the faces, the quadratic UV transform, the Hilbert order) is the model |
