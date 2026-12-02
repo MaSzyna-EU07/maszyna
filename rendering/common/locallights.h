@@ -146,6 +146,8 @@ class local_lights
 	void gather_instance(TAnimModel *Instance, glm::dvec3 const &Camera, float const Brightness, unsigned int const Framestamp);
 	void gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Freespotbrightness, float const Compartmentbrightness);
 	void gather_cab_lights(gfx::geometrybank_manager const &Geometry);
+	// the flashlight of the player, when it's on (Global.flashlight), added by gather()
+	void add_flashlight();
 	bool has_light_points(TModel3d *Model);
 	cell_data const &cell_instances(scene::basic_cell &Cell, bool const Rebuild);
 	// the instances of the list with light points not yet in Added, appended to Lit

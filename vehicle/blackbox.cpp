@@ -394,6 +394,8 @@ void writer::derailment(derailment_state const &State) {
 	out.f32(State.roll);
 	out.f32(State.travelled);
 	out.u8(State.lying ? 1 : 0);
+	out.u8(State.reason);
+	out.text(State.track);
 	emit(record::derailment);
 }
 

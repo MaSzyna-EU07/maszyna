@@ -180,6 +180,11 @@ scales can also be changed in the **Light clusters** debug window.
   shines always). Their colour, power, cone and the optional `Radius:`/`SoftFalloff:`/`CastShadows:` are those of the light
   point (brightness `gfx.lights.freespot.intensity`, the self-illumination threshold doesn't matter), and they fade in the
   daylight as the cab lamp does. The dimming of the cab lamp applies only to the lamp under the top.
+- **Lamps seen from afar** (`gfx.lights.freespot.far`, default `yes`): a scenery model with light points (not `LightOnly`) is
+  drawn however small it is in the view, so its lamps are seen as far as the ranges of their submodels (`MaxDistance` of the
+  light point and of every submodel above it) and the draw range reach. Before, a model smaller than 0.3% of the view was left
+  out whole, lamps too: a dwarf signal at a few hundred metres, a signal head at a kilometre or two. `no` brings that back. It
+  holds in the colour pass only; shadows and reflections leave small models out as before.
 - **`LightOnly: true`** (an optional entry of any `FreeSpotLight`, after `HotspotAngle:` with the others; in e3d the flag 0x8
   after the radius) makes the light point only a light: it lights its surroundings, but its glowing point and its glare,
   seen from afar, aren't drawn. For lights hidden in fittings, the backlight of a desk and the like.

@@ -61,7 +61,7 @@ class swapchain
 	bool latency_sleep(VkSemaphore Semaphore, std::uint64_t Value) const;
 	// reflex: the point Marker of the frame with the id PresentId reached
 	void latency_marker(std::uint64_t PresentId, VkLatencyMarkerNV Marker) const;
-	void destroy();
+	void destroy() noexcept;
 
 	// the image of the frame Frame (index of the frame in flight), and Generated more for the frames generated from it, which are
 	// shown before it (as many of them as there is room for, generated_count())

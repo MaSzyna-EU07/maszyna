@@ -1195,6 +1195,9 @@ void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int con
 	draw.cull = VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
 	draw.depthtest = -1;
 	draw.depthwrite = -1;
+	draw.depthBias = -1;
+	draw.decal = false;
+	draw.biasHeld = false;
 	draw.pushed_draw = ~0u;
 	draw.block = ~0u;
 	draw.cullface = true;
@@ -1868,9 +1871,12 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 
 	// opaque parts... what the prepass drew with the alpha test keeps its depth (draw_state::keepdepth)
 	ctx.passes.begin_pass("colour, opaque");
-	m_draw->keepdepth = scenedepth && m_keepprepassdepth && (false == m_prepassincomplete);
+	auto const keepPrepassDepth{scenedepth && m_keepprepassdepth && (false == m_prepassincomplete)};
 	walk_blending(false);
-	// without rain/snow we can render the cab early to limit the overdraw
+	// without rain/snow we can render the cab early to limit the overdraw. the cab writes all of its depth, as in the rain and in the
+	// opengl renderer: drawn first with the depth of the prepass kept, its alpha tested parts (the screens, the stickers, the lamps of
+	// the desk) left no depth of their own, and the simplified desk of the outer model a few centimetres behind them came through
+	m_draw->keepdepth = false;
 	if (!FreeFlyModeFlag && Global.Overcast <= 1.0f && Global.render_cab && simulation::Train)
 	{
 		model_ubs.future = m_cabfuture;
@@ -1884,6 +1890,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	}
 	setup_shadow_color(m_shadowcolor);
 	model_ubs.future = future;
+	m_draw->keepdepth = keepPrepassDepth;
 	walk_region(simulation::Region, false);
 	m_indirectcolourpending = false;
 	m_draw->keepdepth = false;

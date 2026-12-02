@@ -1,0 +1,59 @@
+{
+  "description": "The scenery is told of a derailment: eu07_td_off_track_end (an EU07 with three coaches and no driver runs off the end of autotest_stub at 60 km/h) with the memory cell __simulation.derailment, the event of the same name (logvalues of the cell) and the memory cell and the event <vehicle>:derailed of the locomotive declared in the fragment. The cells hold the vehicle, the cause, the track and the speed and the code of the cause when the events run; the event of the locomotive checks its own cell (its name, end of track: code 3), logs it and marks a cell of the case. test.fail_on_derailment yes doesn't end the test: the derailed train isn't the one under test (the EU07 standing on track 1), so the run ends on the timeout as eu07_td_off_track_end does.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_off_track.scn",
+  "vars": {
+    "track": "autotest_stub",
+    "offset": "100",
+    "velocity": "60",
+    "track_nodes": "node -1 0 autotest_stub track normal 150.0 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n-150.0 0.2 600.0  0.0  //point 1\n0.0 0.0 0.0  //control vector 1\n0.0 0.0 0.0  //control vector 2\n-150.0 0.2 750.0  0.0  //point 2\n0\nendtrack\nnode -1 0 __simulation.derailment memcell 0 0 0 none 0 0 none endmemcell\nnode -1 0 {{vehicle}}_off:derailed memcell 0 0 0 none 0 0 none endmemcell\nnode -1 0 autotest_seen memcell 0 0 0 none 0 0 none endmemcell\nevent __simulation.derailment logvalues 0 __simulation.derailment endevent\nevent {{vehicle}}_off:derailed multiple 0 {{vehicle}}_off:derailed autotest_derail_seen autotest_derail_log autotest_derail_own_log condition memcompare {{vehicle}}_off* * 3 endevent\nevent autotest_derail_seen UpdateValues 0 autotest_seen end_of_track_seen 1 * endevent\nevent autotest_derail_log logvalues 0 autotest_seen endevent\nevent autotest_derail_own_log logvalues 0 {{vehicle}}_off:derailed endevent",
+    "consist": [
+      "node -1 0 {{vehicle}}_off dynamic pkp\\4e_v1 4e-004 4e 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_off_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_off_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608011-6 BDHPUMN_NG_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_off_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "test_config": [
+    "test.fail_on_derailment yes"
+  ],
+  "duration": 60,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_off derailed \\(end_of_track\\) on track autotest_stub at [0-9]+ km/h"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Memcell __simulation\\.derailment: \\[autotest_\\S+_off end_of_track autotest_stub\\] \\[(59|60)\\.[0-9]+\\] \\[3\\.00\\]"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Memcell autotest_\\S+_off:derailed: \\[autotest_\\S+_off end_of_track autotest_stub\\] \\[(59|60)\\.[0-9]+\\] \\[3\\.00\\]"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Memcell autotest_seen: \\[end_of_track_seen\\] \\[1\\.00\\]"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "test: derailment"
+    },
+    {
+      "type": "leaves_track",
+      "vehicle": "{{vehicle}}_off",
+      "cause": "end of track",
+      "max_offset": 0.5,
+      "min_distance": 5,
+      "max_distance": 60,
+      "lying": false
+    }
+  ]
+}

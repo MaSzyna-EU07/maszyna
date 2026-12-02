@@ -12,7 +12,8 @@ mode should end with, and checks on the vehicle's physics log. The runner:
      that turns on physicslog,
   3. waits until the simulator quits by itself and reads the test result from its exit
      code: pass, fail, signal passed at danger, timeout (after `duration` seconds of
-     simulation, if the case gives one), standstill or error,
+     simulation, if the case gives one), standstill, error or derailment (with
+     test.fail_on_derailment),
   4. compares the result with the one the case expects, evaluates the checks on the
      physicslog and prints PASS/FAIL per check.
 
@@ -37,7 +38,7 @@ import struct
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -65,6 +66,7 @@ EXIT_RESULTS = {
     12: "timeout",
     13: "standstill",
     14: "error",
+    15: "derailment",
 }
 # the timeout of the simulator's real time watchdog (test.wall_timeout) has the timeout code too; told
 # apart by its verdict, so a run that hung doesn't pass a case that expects the simulation time to run out
@@ -311,7 +313,7 @@ BLACKBOX_TRACK = 0x10  # the map: a rail track, or one way of a switch, as point
 BLACKBOX_VEHICLE = 0x12  # a vehicle: its number and its name
 BLACKBOX_VEHICLES = 0x21  # once a second: the vehicles which moved, changed speed or got another driver
 BLACKBOX_COUPLING = 0x37  # a coupler of a vehicle coupled, uncoupled, or its hoses and cables changed
-BLACKBOX_DERAILMENT = 0x38  # a vehicle left the track, or came to rest off it (physics.derailment new)
+BLACKBOX_DERAILMENT = 0x38  # a vehicle derailed (phase 2), left the track or came to rest off it (physics.derailment new)
 DERAILMENT_CAUSES = {1: "flange climbed", 2: "overturned", 3: "end of track", 4: "pulled off", 5: "collision"}
 COUPLING_COUPLER = 0x01  # of the bits telling what is coupled: the coupler itself
 BLACKBOX_DRIVERS = {"none": 0, "user": 1, "ai": 2}  # the driver byte of a vehicle state
@@ -843,12 +845,21 @@ def check_log_contains(log, pattern):
     return True, f"log: {found}"
 
 
-def check_log_lacks(log, pattern):
-    """No line of the run's log.txt matches the regex."""
-    found = [line.strip() for line in log.splitlines() if re.search(pattern, line)]
+def check_log_lacks(log, pattern, before=None):
+    """No line of the run's log.txt matches the regex; given `before`, none of the lines before the first one that
+    matches `before` (which has to be there), e.g. nothing derailed before the vehicle that derails first."""
+    lines = log.splitlines()
+    where = ""
+    if before is not None:
+        end = next((i for i, line in enumerate(lines) if re.search(before, line)), None)
+        if end is None:
+            return False, f"no log line matches /{before}/"
+        lines = lines[:end]
+        where = f" before the line matching /{before}/"
+    found = [line.strip() for line in lines if re.search(pattern, line)]
     if found:
-        return False, f"{len(found)} log line(s) match /{pattern}/, first: {found[0]}"
-    return True, f"no log line matches /{pattern}/"
+        return False, f"{len(found)} log line(s) match /{pattern}/{where}, first: {found[0]}"
+    return True, f"no log line matches /{pattern}/{where}"
 
 
 # checks on the text of the run's log.txt rather than on the physicslog rows
@@ -1190,16 +1201,17 @@ def _coupled_pairs(box, chosen, upto):
             if flags & COUPLING_COUPLER and vehicle in chosen and other in chosen}
 
 
-def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0):
+def check_on_track(box, vehicles, max_offset=0.75, max_detour=5.0, exclude=None):
     """Every vehicle whose name starts with `vehicles` stays on the line of a track in every state the black box has of
     it, and the vehicles coupled to each other stay on one way: the way along the tracks from one to the other is no
     more than `max_detour` [m] longer than the straight line between them. A vehicle thrown sideways has its middle off
     any track; one with its bogies on two tracks that part too, once they are apart; and a train whose vehicles went
     two ways at a switch runs on with two coupled vehicles on two tracks, side by side, with the way between them back
-    through the switch."""
+    through the switch. Vehicles whose name starts with `exclude` are left out (a coach running forked, say)."""
     if not box.tracks:
         return False, "the black box has no map of the tracks"
-    chosen = {number: name for number, name in box.vehicles.items() if name.lower().startswith(vehicles.lower())}
+    chosen = {number: name for number, name in box.vehicles.items() if name.lower().startswith(vehicles.lower())
+              and not (exclude and name.lower().startswith(exclude.lower()))}
     if not chosen:
         return False, f"the black box has no vehicle named {vehicles}..."
     network = _TrackMap(box.tracks)
@@ -1282,6 +1294,26 @@ def count_lines(path: Path) -> int:
         return 0
 
 
+# the simulator's verdict line: "test: <result> (exit code N) after T s of simulation time: <reason>", the reason
+# of a derailment "<vehicle> derailed (<cause>) on track <track> at <v> km/h"; a run that ended otherwise after a
+# train under test derailed has " [derailed: <the same>]" at its end (simulation/simulationtestrules.h)
+VERDICT_REASON = re.compile(r"^test: .*? \(exit code \d+\) after [\d.]+ s of simulation time: (.*)$")
+VERDICT_DERAILED = re.compile(r" \[derailed: (.*)\]$")
+
+
+def derailment_note(verdict: str, exit_code: int | None) -> str:
+    """What the summary says of a derailment of a train under test, from the verdict line; empty for none."""
+    if EXIT_RESULTS.get(exit_code) == "derailment":
+        reason = VERDICT_REASON.match(verdict)
+        return "derailment: " + (reason.group(1) if reason else verdict)
+    derailed = VERDICT_DERAILED.search(verdict)
+    return "derailed: " + derailed.group(1) if derailed else ""
+
+
+# notes for the summary of the cases run, by name: a derailment of the train under test
+NOTES: dict[str, str] = {}
+
+
 def describe_exit(code: int | None) -> str:
     if code is None:
         return "none, still running"
@@ -1305,6 +1337,47 @@ def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool
         return "XPASS"
     say(f"  XFAIL  fails as expected: {case['xfail']}")
     return "XFAIL"
+
+
+def expected_length(name: str) -> tuple[bool, float, float]:
+    """How long a case is likely to run, to start the long ones first with -j: a case marked slow is longer
+    than any other, then the longer simulator timeout, then the longer simulated duration."""
+    case = load_case(name)
+    return (bool(case.get("slow")), float(case.get("timeout", 600)), float(case.get("duration", 0)))
+
+
+# a slow case loads a whole scenery, up to 2.4 GB a simulator: with the default -j at most this many of them
+# run at once, so that the slow ones of a --slow run don't all start together and push a 16 GB machine into swap
+SLOW_AT_ONCE = 2
+
+
+def next_case(pending: list[str], slow: dict[str, bool], slow_running: int, slow_limit: int | None) -> str | None:
+    """The first pending case that may start now: one marked slow only while fewer than slow_limit of those run."""
+    for n in pending:
+        if not slow[n] or slow_limit is None or slow_running < slow_limit:
+            return n
+    return None
+
+
+def run_together(names: list[str], jobs: int, slow_limit: int | None, job):
+    """Runs the cases on `jobs` simulators at once, starting them in the given order, at most slow_limit of those
+    marked slow at a time (None: no limit). Yields what job() returns as each case is done."""
+    slow = {n: bool(load_case(n).get("slow")) for n in names}
+    pending = list(names)
+    running = {}
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        while pending or running:
+            while len(running) < jobs:
+                n = next_case(pending, slow, sum(slow[m] for m in running.values()), slow_limit)
+                if n is None:
+                    break
+                pending.remove(n)
+                print(f"started {n}", flush=True)
+                running[pool.submit(job, n)] = n
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            for fut in done:
+                del running[fut]
+                yield fut.result()
 
 
 def exclusive_case(case: dict) -> bool:
@@ -1395,6 +1468,9 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
     else:
         if result.verdict:
             say(f"  {result.verdict}")
+        note = derailment_note(result.verdict, result.exit_code)
+        if note:
+            NOTES[name] = note
         got = EXIT_RESULTS.get(result.exit_code) if result.exit_code is not None else None
         if got == "timeout" and "of real time" in result.verdict:
             got = WALL_TIMEOUT
@@ -1461,13 +1537,26 @@ def main() -> int:
                          "closed after the case's duration; the exit code isn't checked")
     ap.add_argument("--timespeed", type=float, default=1.0,
                     help="with --watch: simulation time multiplier, the simulator offers 1, 5, 20 and 60 (default 1)")
-    ap.add_argument("-j", "--jobs", type=int, default=1,
-                    help="cases run at once, each in a simulator of its own (default 1)")
+    ap.add_argument("-j", "--jobs", type=int, default=None,
+                    help="cases run at once, each in a simulator of its own (default: half the logical CPUs, "
+                         f"about the physical cores, with at most {SLOW_AT_ONCE} cases marked slow at once; "
+                         "1 with --watch)")
     ap.add_argument("--seed", help="seed of the simulator's random numbers for this run (randomseed), a number or a "
                                    "word; the default is the fixed one of the test mode. For bugs that show up only sometimes")
     ap.add_argument("--slow", action="store_true",
                     help="with no cases named: run the ones marked slow too (they are skipped otherwise)")
     args = ap.parse_args()
+    # a case description may hold characters the console's code page lacks (², ‰), which would stop the run
+    # with UnicodeEncodeError when the output goes to a file or a pipe
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    # with -j given the user chose how many simulators fit in memory, so the slow cases aren't limited then
+    slow_limit = SLOW_AT_ONCE if args.jobs is None else None
+    if args.jobs is None:
+        # one simulator per physical core was the fastest on 6 cores / 12 threads: 86 cases took 73 s with
+        # -j 6 against 89 s with -j 4 and 88 s with -j 8. --watch opens a window per case, so one at a time
+        args.jobs = 1 if args.watch else max(1, (os.cpu_count() or 2) // 2)
 
     if not args.game_dir:
         sys.exit("pass --game-dir or set EU07_GAME_DIR")
@@ -1497,7 +1586,9 @@ def main() -> int:
         # a case on a mission of the base scenery removes the physicslogs written while it ran, so it runs
         # alone, after the others
         alone = [n for n in names if exclusive_case(load_case(n))]
-        together = [n for n in names if n not in alone]
+        # the longest first: a mission marked slow takes up to 25 minutes, and started last among the short
+        # cases it would run on alone long after they are done. sorted() keeps the name order among equals
+        together = sorted((n for n in names if n not in alone), key=expected_length, reverse=True)
         if alone:
             print(f"run alone after the others, they clear the physicslogs of the game dir: {', '.join(alone)}")
         # each case prints its block when it is done, so parallel output does not interleave
@@ -1508,20 +1599,18 @@ def main() -> int:
                     lines.append(line)
             status = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed)
             return n, status, lines
-        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            for n in together:
-                print(f"started {n}", flush=True)
-            for fut in as_completed([pool.submit(job, n) for n in together]):
-                n, status, lines = fut.result()
-                print("\n".join(lines), flush=True)
-                results[n] = status
+        if slow_limit is not None and sum(bool(load_case(n).get("slow")) for n in together) > slow_limit:
+            print(f"at most {slow_limit} slow cases at once, each takes up to 2.4 GB (pass -j to lift the limit)")
+        for n, status, lines in run_together(together, args.jobs, slow_limit, job):
+            print("\n".join(lines), flush=True)
+            results[n] = status
         for n in alone:
             results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch,
                                   lambda line, progress=False: print(line, flush=True), args.seed)
 
     print(f"\n=== summary ({time.monotonic() - started:.0f}s)")
     for n in names:
-        print(f"  {results[n]:5}  {n}")
+        print(f"  {results[n]:5}  {n}" + (f"  ({NOTES[n]})" if n in NOTES else ""))
     # a known failure keeps the suite green; one that stopped failing doesn't, so that its mark gets removed
     return 0 if all(status in ("PASS", "XFAIL") for status in results.values()) else 1
 

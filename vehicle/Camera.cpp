@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 
 #include "utilities/Globals.h"
+#include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "utilities/glmHelpers.h"
 #include "Console.h"
@@ -52,6 +53,21 @@ static double ComputeAxisSpeed(double param, double walkspeed, double maxspeed, 
     return (param >= 0.0 ? 1.0 : -1.0) * (walk + run);
 }
 
+
+// the flashlight of the player, switched as the key goes up. it is this player's alone: the command is an entity one, so it
+// reaches only the camera of the machine it was given on, never the other players of a network game.
+// the flashlight is one of the local lights, which go through the light clusters: with gfx.lights.clustered off it lights
+// nothing, and the log says so to the player who turns it on
+static void toggle_flashlight( int const Action ) {
+
+    if( Action != GLFW_RELEASE ) {
+        return;
+    }
+    Global.flashlight = !Global.flashlight;
+    if( Global.flashlight && false == Global.gfx_lights_clustered ) {
+        WriteLog( "The flashlight is on, but it lights nothing while gfx.lights.clustered is off in eu07.ini" );
+    }
+}
 
 bool
 TCamera::OnCommand( command_data const &Command ) {
@@ -129,6 +145,11 @@ TCamera::OnCommand( command_data const &Command ) {
             // up-down
             m_moverate.y = ComputeAxisSpeed(Command.param1, walkspeed, movespeed, stickthreshold) * speedmultiplier;
 
+            break;
+        }
+
+        case user_command::flashlighttoggle: {
+            toggle_flashlight( Command.action );
             break;
         }
 

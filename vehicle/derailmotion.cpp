@@ -148,7 +148,12 @@ meeting meet(end_point const &First, end_point const &Second) {
 	auto const along{glm::dot(apart, result.push)};
 	auto const across{glm::dot(apart, left_of(result.push))};
 	auto const distance{glm::length(apart)};
-	result.pull = distance > 0.05 ? apart / distance : result.push;
+	// the coupling draws hook to hook, between the headstocks behind the buffers: along the bisector of the bend by the
+	// depth of both, across as far as the ends are apart across. so ends side by side with their buffers almost touching
+	// pull each other at a modest angle, not straight across (GH#579)
+	auto const hooks{apart + (outward - otherward) * hook_depth};
+	auto const hooksalong{glm::dot(hooks, result.push)};
+	result.pull = hooksalong > 0.05 ? hooks / glm::length(hooks) : result.push;
 	// the ends face each other (bent by less than a right angle) and meet within the depth of the buffers and the ends
 	// crushed behind them
 	auto const facing{glm::dot(outward, otherward) < 0.0};
@@ -157,8 +162,11 @@ meeting meet(end_point const &First, end_point const &Second) {
 		result.gap = along;
 	}
 	else if (along <= 0.0) {
-		// the ends went past each other, or one body turned about: only the coupling holds them, stretched
+		// the ends went past each other, or one body turned about: only the coupling holds them, stretched as far as the
+		// beams are apart, and it draws them back the way that closes it: between the beams, not hook to hook, whose line
+		// turns about over the hooks gone past each other
 		result.gap = distance;
+		result.pull = distance > 0.05 ? apart / distance : result.push;
 	}
 	else {
 		// apart, the coupling between the middles of the beams; as they come together, the buffers in line
@@ -452,6 +460,11 @@ double formation::height(double const X, double const Z) const {
 	return top - (across - half_width) / std::max(slope, 0.1);
 }
 
+bool formation::reaches(double const X, double const Z) const {
+	auto const across{std::abs(glm::dot(glm::dvec3{X, 0.0, Z} - glm::dvec3{point.x, 0.0, point.z}, left_of(level(direction))))};
+	return across <= half_width + std::max(toe, 0.0) * std::max(slope, 0.1);
+}
+
 std::optional<double> site::height(double const X, double const Z, double const Ceiling) const {
 	auto const bed{m_bed.height(X, Z)};
 	std::optional<double> result;
@@ -461,6 +474,11 @@ std::optional<double> site::height(double const X, double const Z, double const 
 	}
 	else {
 		result = m_terrain->height(X, Z, Ceiling);
+		if (false == result.has_value() && false == m_bed.reaches(X, Z)) {
+			// terrain, but none here, and past the toe of the bed: nothing says where the ground is. (where the terrain
+			// has ground, the slope goes on under it, so a field deeper than the toe is found, not a floor at the toe)
+			return std::nullopt;
+		}
 	}
 	if (bed <= Ceiling && (false == result.has_value() || bed > *result)) {
 		result = bed;

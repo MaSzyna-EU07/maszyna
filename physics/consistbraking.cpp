@@ -193,11 +193,17 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
 // the log of the braking of the consist opened, once it brakes while moving
 void physics::ConsistBrakeBlending::OpenLog(Step const &state, Vehicle const &Lead)
 {
-    if (state.Fzad > 1 && !log.is_open() && Lead.Vel > 1)
+    if (state.Fzad > 1 && !log.is_open() && false == logUnavailable && Lead.Vel > 1)
     {
         log.open(
             "MEDLOGS/" + Lead.Name + "_" + std::to_string( ++logCount ) + ".csv",
             std::ios::in | std::ios::out | std::ios::trunc );
+        if( false == log.is_open() ) {
+            // no MEDLOGS folder (the usual case, the game doesn't come with one): not tried again for this vehicle.
+            // an attempt costs a file system call, and it used to be made on every step of the braking
+            logUnavailable = true;
+            return;
+        }
         log << "t\tVel\tMasa\tOsie\tFmaxPN\tFmaxED\tFfulED\tFrED\tFzad\tFzadED\tFzadPN";
         for(int k=1;k<=state.np;k++)
         {

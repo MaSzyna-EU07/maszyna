@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicletypes.h"
 #include "physics/derailment.h"
 #include "physics/consistbraking.h"
+#include "physics/components/hosetrains.h"
 #include "vehicle/derailmotion.h"
 #include "world/TrkFoll.h"
 #include "vehicle/Button.h"
@@ -694,6 +695,24 @@ private:
     // where the strip of a pantograph meets the wire, world space
     glm::dvec3 pantograph_head( TAnimPant const &Pantograph ) const;
   private:
+    // forked running (world/switchfork.h): a switch thrown under the train put two axles following each other on its
+    // two ways. the vehicle whose axle came to the points after the throw keeps watch: of its two bogies, or of its end
+    // and the vehicle coupled there. none while they run on one way
+    struct fork_watch {
+        TTrack const *Switch { nullptr };
+        bool told { false }; // past what the vehicle takes: derailed, or told in the log
+    };
+    fork_watch m_forkbogies;
+    ByEnd<fork_watch> m_forkends;
+    // the axle of the vehicle coupled at the End that is nearest to this vehicle, none without one
+    TTrackFollower const *coupled_axle( VehicleEnd const End ) const;
+    // the axles that ran onto a switch from its points in the move by the Distance [m]: did the one ahead of each take
+    // the same way
+    void watch_fork_entries( double const Distance );
+    // the vehicle running forked: how far the bogies turned under the body, or the coupled ends are apart sideways
+    void update_forks();
+    // running forked past what the vehicle takes, as physics.derailment has it
+    void fork_past( fork_watch &Watch, int const Side, std::string const &Why );
 
     std::string rTypeName; // nazwa typu pojazdu
 	std::string rReplacableSkin; // nazwa tekstury pojazdu
@@ -809,6 +828,11 @@ public:
     // physics.derailment new, the vehicle off the track (vehicle/derailmotion.h): the offset of its body from the axis of
     // the track at the place nearest to it, to the left of its front positive [m]; 0 while it's on the track
     double off_track_offset() const;
+    // the vehicle derailed since the last look, by any model: what the scenery and the test mode are told, once each
+    // time it leaves the rails; nothing otherwise. put back on the rails it's forgotten
+    derailment::notice const *new_derailment();
+    // its derailment while it's off the rails, nothing on them
+    derailment::notice const *derailment_notice() const { return m_derailment ? &*m_derailment : nullptr; }
     // the gap between the ends of the vehicle and the one at its End, as they meet off the track [m]: negative the
     // buffers pressed in
     double off_track_gap( VehicleEnd End ) const;
@@ -832,6 +856,9 @@ private:
     // the path as it lies, a buckle on it
     derail_motion::formation track_bed() const;
     glm::dvec3 track_front() const;
+    // the bogies running forked on the two ways of a switch: the axle leading by the way the vehicle goes, whose track
+    // is the line of the bed. none while the axles run on one way, the bed then between them
+    TTrackFollower const *forked_leading_axle() const;
     int outward_side() const;
     // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, over the step
     // of the time [s]
@@ -858,6 +885,7 @@ private:
     bool m_offtrackplaced { false }; // placed off the track: placed on it again once it's back on the rails
     ByEnd<derailment::stretch> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
     derailment::stretch m_struck; // on the rails: the distance a body off the track pushed it sideways over the climbing limit
+    std::optional<derailment::notice> m_derailment; // of new_derailment(), while the vehicle is off the rails
     // the model, the axes and the coupling points placed by the motion off the track
     void place_off_track();
 public:
@@ -1164,6 +1192,9 @@ private:
     // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
     void
         update_brake_pipes( double const Deltatime );
+    // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
+    void
+        report_derailments();
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
     // what the bodies overlap by goes to the log every second
@@ -1178,6 +1209,8 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
+    // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay
+    physics::hose_trains_cache m_hosetrains;
     std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()
 };
 

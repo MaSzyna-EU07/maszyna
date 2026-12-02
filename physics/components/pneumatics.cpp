@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
+#include "physics/components/hosetrains.h"
 
 
 // Nastawianie hamulców
@@ -1425,24 +1426,95 @@ std::vector<std::size_t> hose_trains(std::vector<physics::Vehicle *> const &Vehi
 	return trains;
 }
 
+// the trains of the pipe laid out: the vehicles of each train, in the order of the list, for going through a train alone. a
+// sub-step of a train then costs its own vehicles, not a look at every vehicle of the list (all of the scenery's, in
+// update_brake_pipes()), and takes them in the same order as that did
+void lay_out_trains(physics::hose_trains_cache::pipe &Layout, std::vector<std::size_t> Trains)
+{
+	Layout.trains = std::move(Trains);
+	std::size_t count{0};
+	for (auto const train : Layout.trains)
+	{
+		if (train != std::numeric_limits<std::size_t>::max())
+		{
+			count = std::max(count, train + 1);
+		}
+	}
+	Layout.firsts.assign(count + 1, 0);
+	for (auto const train : Layout.trains)
+	{
+		if (train < count)
+		{
+			++Layout.firsts[train + 1];
+		}
+	}
+	for (std::size_t train = 0; train < count; ++train)
+	{
+		Layout.firsts[train + 1] += Layout.firsts[train];
+	}
+	Layout.members.resize(Layout.firsts.back());
+	auto next{Layout.firsts};
+	for (std::size_t index = 0; index < Layout.trains.size(); ++index)
+	{
+		if (Layout.trains[index] < count)
+		{
+			Layout.members[next[Layout.trains[index]]++] = index;
+		}
+	}
+}
+
+// what hose_trains() goes by, of each vehicle of the list: whether it stepped the pipe and the neighbours its hoses join it to
+void hose_inputs(std::vector<physics::hose_trains_cache::input> &Inputs, std::vector<physics::Vehicle *> const &Vehicles, train_pipe const &trainPipe)
+{
+	Inputs.resize(Vehicles.size());
+	for (std::size_t index = 0; index < Vehicles.size(); ++index)
+	{
+		auto const &vehicle{*Vehicles[index]};
+		auto &input{Inputs[index]};
+		input.vehicle = &vehicle;
+		input.pending = (vehicle.*trainPipe.pipe).CouplersPending();
+		std::size_t end{0};
+		for (auto const &hose : vehicle.Couplers)
+		{
+			input.joined[end++] = (hose.Connected != nullptr && hose.CouplingFlag.HasAll(trainPipe.hose)) ? hose.Connected : nullptr;
+		}
+	}
+}
+
 // the air exchange through the hoses of the pipe, for the vehicles which stepped it since the last call, in the order
 // they stepped: each train in as many sub-steps of dt as its vehicle needing the most of them takes, each going through
 // its vehicles one after another, as the step of the vehicles does. the air of a train stays in it, so a train comes out
 // the same whichever other vehicles are exchanged in the same call: all of them, or the ones of a group of
-// vehicle_table::update_steps_parallel()
-void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, train_pipe const &trainPipe, double const dt)
+// vehicle_table::update_steps_parallel(). with a Cache, the trains of the call before are taken again when what they
+// were worked out from is the same
+void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, train_pipe const &trainPipe, double const dt, physics::hose_trains_cache::pipe *Cache = nullptr)
 {
-	auto const trains{hose_trains(Vehicles, trainPipe)};
-	std::vector<int> substeps;
+	physics::hose_trains_cache::pipe fresh;
+	auto *layout{&fresh};
+	if (Cache != nullptr)
+	{
+		hose_inputs(Cache->scratch, Vehicles, trainPipe);
+		if (false == Cache->valid || Cache->scratch != Cache->inputs)
+		{
+			lay_out_trains(*Cache, hose_trains(Vehicles, trainPipe));
+			std::swap(Cache->inputs, Cache->scratch);
+			Cache->valid = true;
+		}
+		layout = Cache;
+	}
+	else
+	{
+		lay_out_trains(fresh, hose_trains(Vehicles, trainPipe));
+	}
+	auto const &trains{layout->trains};
+	auto const &firsts{layout->firsts};
+	auto const &members{layout->members};
+	std::vector<int> substeps(firsts.size() - 1, 1);
 	for (std::size_t index = 0; index < Vehicles.size(); ++index)
 	{
 		if (false == (Vehicles[index]->*trainPipe.pipe).CouplersPending())
 		{
 			continue;
-		}
-		if (substeps.size() <= trains[index])
-		{
-			substeps.resize(trains[index] + 1, 1);
 		}
 		substeps[trains[index]] = std::max(substeps[trains[index]], hose_substeps(*Vehicles[index], trainPipe, dt));
 	}
@@ -1451,13 +1523,9 @@ void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, tra
 		auto const substep{dt / substeps[train]};
 		for (auto i = 0; i < substeps[train]; ++i)
 		{
-			for (std::size_t index = 0; index < Vehicles.size(); ++index)
+			for (auto member = firsts[train]; member < firsts[train + 1]; ++member)
 			{
-				if (false == (Vehicles[index]->*trainPipe.pipe).CouplersPending() || trains[index] != train)
-				{
-					continue;
-				}
-				auto *vehicle{Vehicles[index]};
+				auto *vehicle{Vehicles[members[member]]};
 				auto &pipe{*(vehicle->*trainPipe.pipe).reservoir};
 				pipe.Act(); // what the neighbours have sent in the meantime
 				(vehicle->*trainPipe.pipe).SetPressure(pipe.P());
@@ -1505,6 +1573,12 @@ void physics::Vehicle::UpdatePipeCouplers(std::vector<physics::Vehicle *> const 
 {
 	exchange_through_hoses(Vehicles, brake_pipe, dt);
 	exchange_through_hoses(Vehicles, main_reservoir_pipe, dt);
+}
+
+void physics::UpdatePipeCouplers(std::vector<physics::Vehicle *> const &Vehicles, double const dt, hose_trains_cache &Cache)
+{
+	exchange_through_hoses(Vehicles, brake_pipe, dt, &Cache.brake);
+	exchange_through_hoses(Vehicles, main_reservoir_pipe, dt, &Cache.main);
 }
 
 bool physics::Vehicle::UpdateStopBrakeRelease(double const Demand, double const Dt)

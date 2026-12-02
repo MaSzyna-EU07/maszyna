@@ -41,6 +41,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
+#include "utilities/lazyrandom.h"
+#include "physics/components/hosetrains.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
 #include "Console.h"
@@ -197,12 +199,16 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         && Global.network_servers.empty()
         && ( false == Global.network_client.has_value() ) };
     auto const camera { Global.pCamera.Pos };
-    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+    // the counts and the times by kind are for the debug panel only, which the test mode doesn't show: there the loop is
+    // gone through only for the coarse steps, and the vehicles aren't timed
+    auto const counted { false == Global.test.enabled };
+    for( std::size_t index = 0; ( counted || roadlod ) && index < m_items.size(); ++index ) {
         auto const *vehicle { m_items[ index ] };
         auto const road { ( vehicle->physics->CategoryFlag & 2 ) != 0 };
         auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem.VEHICLE_NEAR * Timer::subsystem.VEHICLE_NEAR };
         kinds[ index ] = static_cast<std::uint8_t>( ( road ? 2 : 0 ) + ( distant ? 1 : 0 ) );
         coarse[ index ] = static_cast<std::uint8_t>( roadlod && road && distant && ( false == vehicle->MechInside ) && ( Iterationcount > 1 ) );
+        if( false == counted ) { continue; }
         if( false == vehicle->bEnabled ) { continue; }
         ++counts.kind[ kinds[ index ] ];
         auto const *physics { vehicle->physics };
@@ -225,6 +231,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
     }
     auto const lap = [ & ]( std::size_t const Index, std::array<Timer::frame_stopwatch, 4> &Times, std::chrono::steady_clock::time_point &Mark ) {
+        if( false == counted ) { return; }
         auto const now { std::chrono::steady_clock::now() };
         if( Index < kinds.size() ) {
             Times[ kinds[ Index ] ].add( std::chrono::duration<float, std::milli>( now - Mark ).count() );
@@ -232,6 +239,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         Mark = now;
     };
     for( auto const *vehicle : m_items ) {
+        if( false == counted ) { break; }
         if( false == vehicle->bEnabled ) { continue; }
         ++counts.enabled;
         if( vehicle->physics->CategoryFlag & 2 ) { ++counts.road; }
@@ -286,7 +294,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     if( threads > 1 ) {
         counts.singlethread = "a vehicle coupled with one it doesn't see";
     }
-    auto mark { std::chrono::steady_clock::now() };
+    auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
     if( Iterationcount > 1 ) {
         // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
         for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
@@ -324,7 +332,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     Timer::subsystem.vehicles_update.start();
     {
         std::size_t index { 0 };
-        auto mark { std::chrono::steady_clock::now() };
+        auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
         for( auto *vehicle : m_items ) {
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
             // Ra 2015-01: tylko tu przelicza sieć trakcyjną
@@ -334,6 +342,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     }
     update_brake_pipes( Deltatime );
     Timer::subsystem.vehicles_update.stop();
+
+    report_derailments();
 
     // jeśli jest coś do usunięcia z listy, to trzeba na końcu
     erase_disabled();
@@ -410,6 +420,17 @@ std::string_view overlap_kind( TDynamicObject const &First, TDynamicObject const
 }
 
 } // namespace
+
+void
+vehicle_table::report_derailments() {
+
+    for( auto *vehicle : m_items ) {
+        if( false == vehicle->bEnabled ) { continue; }
+        if( auto const *notice { vehicle->new_derailment() } ) {
+            simulation::State.report_derailment( *vehicle, *notice );
+        }
+    }
+}
 
 void
 vehicle_table::update_off_track_contacts( double const Deltatime ) {
@@ -567,7 +588,7 @@ vehicle_table::update_brake_pipes( double const Deltatime ) {
             m_brakepipes.push_back( vehicle->physics );
         }
     }
-    physics::Vehicle::UpdatePipeCouplers( m_brakepipes, Deltatime );
+    physics::UpdatePipeCouplers( m_brakepipes, Deltatime, m_hosetrains );
 }
 
 // records the odometer states of the vehicles and saves them for the next sessions (eu07/maszyna#72)
@@ -671,10 +692,12 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
     auto const seed { static_cast<std::uint32_t>( Global.random_engine() ) };
     auto const steps = [ & ]( std::uint32_t const Group ) {
         auto const &members { m_groups[ Group ] };
-        std::seed_seq groupseed { seed, members.front() };
-        std::mt19937 engine { groupseed }; // NOSONAR: randomness of the simulation, not of anything security-relevant
-        auto *const threadengine { thread_random_engine() };
-        set_thread_random_engine( &engine );
+        // seeded at the first draw, if the group makes one: the seeding took longer than the steps of most groups
+        lazy_random_engine engine;
+        engine.seed[ 0 ] = seed;
+        engine.seed[ 1 ] = members.front();
+        auto *const threadengine { thread_lazy_random_engine() };
+        set_thread_lazy_random_engine( &engine );
         // the hoses join only vehicles coupled with each other, which are in one group: the air they carry is exchanged
         // within the group after each step, as update_brake_pipes() does for all the vehicles in one thread
         std::vector<physics::Vehicle *> pipes;
@@ -701,7 +724,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
             // the vehicles going by one step take it with the time of all of them
             m_items[ index ]->UpdateForce( coarse( index ) ? totaltime : Deltatime );
         }
-        set_thread_random_engine( threadengine ); };
+        set_thread_lazy_random_engine( threadengine ); };
 
     Workers().run(
         m_threadgroups.size(), Threads,
