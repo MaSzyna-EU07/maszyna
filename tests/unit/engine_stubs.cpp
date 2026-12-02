@@ -19,9 +19,12 @@
 
 // settings ---------------------------------------------------------------------------------------
 
-global_settings &GetGlobalSettings() {
+std::atomic<global_settings *> global_settings_detail::instance{nullptr};
+
+global_settings &global_settings_detail::make() {
 	// defaults, as before reading eu07.ini
 	static global_settings settings;
+	instance.store(&settings, std::memory_order_release);
 	return settings;
 }
 

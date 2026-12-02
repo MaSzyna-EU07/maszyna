@@ -2966,8 +2966,11 @@ template <> void global_settings::export_as_text(std::ostream &Output, std::stri
 	Output << Key << " " << (Value ? "yes" : "no") << "\n";
 }
 
-global_settings &GetGlobalSettings()
+std::atomic<global_settings *> global_settings_detail::instance{nullptr};
+
+global_settings &global_settings_detail::make()
 {
 	static global_settings global{};
+	instance.store(&global, std::memory_order_release);
 	return global;
 }
