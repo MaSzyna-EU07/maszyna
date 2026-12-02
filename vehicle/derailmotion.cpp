@@ -198,7 +198,10 @@ footprint footprint_of(pose const &Pose, double const Length, double const Width
 	footprint result;
 	result.axis = level(Pose.front);
 	auto const left{left_of(result.axis)};
-	result.half_length = std::max(0.5 * Length - buffer_length, 0.5) * std::max(std::hypot(Pose.front.x, Pose.front.z), 0.1);
+	auto const flat{std::max(std::hypot(Pose.front.x, Pose.front.z), 0.1)};
+	auto const crushedfront{std::max(Pose.crushed_front, 0.0)};
+	auto const crushedrear{std::max(Pose.crushed_rear, 0.0)};
+	result.half_length = std::max(0.5 * (Length - crushedfront - crushedrear) - buffer_length, 0.5) * flat;
 	// the corners of its cross section, from the rails to the roof, as it is rolled
 	auto low{std::numeric_limits<double>::max()};
 	auto high{std::numeric_limits<double>::lowest()};
@@ -215,9 +218,10 @@ footprint footprint_of(pose const &Pose, double const Length, double const Width
 		}
 	}
 	result.half_width = 0.5 * (mostleft - mostright);
-	result.centre = glm::dvec3{Pose.position.x, 0.0, Pose.position.z} + left * (0.5 * (mostleft + mostright));
+	// the crushed ends move the middle of what is left of the body away from the end crushed more
+	result.centre = glm::dvec3{Pose.position.x, 0.0, Pose.position.z} + left * (0.5 * (mostleft + mostright)) + result.axis * (0.5 * (crushedrear - crushedfront) * flat);
 	// pitched, the ends rise and drop by the slope over half its length
-	auto const rise{std::abs(Pose.front.y) / std::max(std::hypot(Pose.front.x, Pose.front.z), 0.1) * result.half_length};
+	auto const rise{std::abs(Pose.front.y) / flat * result.half_length};
 	result.low = low - rise;
 	result.high = high + rise;
 	return result;
@@ -769,6 +773,11 @@ void body::nudge(glm::dvec3 const &Offset) {
 	}
 	m_position += glm::dvec3{Offset.x, 0.0, Offset.z};
 	place();
+}
+
+void body::crushed(double const Front, double const Rear) {
+	m_pose.crushed_front = std::max(Front, 0.0);
+	m_pose.crushed_rear = std::max(Rear, 0.0);
 }
 
 double body::yaw() const {

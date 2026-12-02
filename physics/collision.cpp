@@ -36,12 +36,12 @@ double crush_curve::force(double const Crush) const {
 		return std::numeric_limits<double>::infinity();
 	}
 	if (Crush < onset) {
-		return peak;
+		return std::min(peak, ceiling);
 	}
 	if (Crush < densify) {
-		return plateau;
+		return std::min(plateau, ceiling);
 	}
-	return plateau * (1.0 + hardening * (Crush - densify));
+	return std::min(plateau * (1.0 + hardening * (Crush - densify)), ceiling);
 }
 
 double crush_curve::energy(double const From, double const To) const {
@@ -52,29 +52,37 @@ double crush_curve::energy(double const From, double const To) const {
 	}
 	auto work{0.0};
 	// the peak
-	work += peak * std::max(0.0, std::min(to, onset) - from);
+	work += std::min(peak, ceiling) * std::max(0.0, std::min(to, onset) - from);
 	// the plateau
 	auto const plateaufrom{std::max(from, onset)};
 	auto const plateauto{std::min(to, std::max(densify, onset))};
-	work += plateau * std::max(0.0, plateauto - plateaufrom);
-	// packing down
+	work += std::min(plateau, ceiling) * std::max(0.0, plateauto - plateaufrom);
+	// packing down, up to the ceiling
 	auto const densefrom{std::max(from, std::max(densify, onset))};
-	if (to > densefrom) {
-		work += linear_work(force(densefrom), plateau * (1.0 + hardening * (to - densify)), to - densefrom);
+	if (to <= densefrom) {
+		return work;
 	}
+	auto top{to};
+	if (hardening > 0.0 && plateau > 0.0 && std::isfinite(ceiling)) {
+		top = std::clamp(densify + (ceiling / plateau - 1.0) / hardening, densefrom, to);
+	}
+	work += linear_work(force(densefrom), std::min(plateau * (1.0 + hardening * (top - densify)), ceiling), top - densefrom);
+	// and on at the ceiling
+	work += std::min(plateau * (1.0 + hardening * (to - densify)), ceiling) * std::max(0.0, to - top);
 	return work;
 }
 
 crush_curve default_crush(vehicle_kind const Kind) {
+	constexpr auto unlimited{std::numeric_limits<double>::infinity()};
 	switch (Kind) {
 	case vehicle_kind::locomotive:
-		return {4.0e6, 3.0e6, 0.05, 0.6, 2.0, 1.2};
+		return {4.0e6, 3.0e6, 0.05, 0.6, 2.0, 6.0e6, 4.0};
 	case vehicle_kind::crash_zone:
-		return {2.0e6, 2.0e6, 0.0, 0.8, 2.5, 1.2};
+		return {2.0e6, 2.0e6, 0.0, 0.8, 2.5, unlimited, 1.2};
 	case vehicle_kind::wagon:
 	case vehicle_kind::coach:
 	default:
-		return {3.0e6, 2.0e6, 0.05, 0.8, 2.0, 1.5};
+		return {3.0e6, 2.0e6, 0.05, 0.8, 2.0, 4.0e6, 4.0};
 	}
 }
 
@@ -90,11 +98,14 @@ vehicle_kind kind_of(bool const Powered, bool const Passenger, bool const CrashZ
 
 crush_curve crush_of(end_definition const &Definition, vehicle_kind const Kind) {
 	auto curve{default_crush(Definition.crash_zone.value_or(false) ? vehicle_kind::crash_zone : Kind)};
+	// the ceiling of the kind goes with the plateau given
+	auto const ceiling{curve.ceiling / curve.plateau};
 	curve.peak = std::max(Definition.peak.value_or(curve.peak), 1.0);
 	curve.plateau = std::max(Definition.plateau.value_or(curve.plateau), 1.0);
 	curve.onset = std::max(Definition.onset.value_or(curve.onset), 0.0);
 	curve.densify = std::max(Definition.densify.value_or(curve.densify), curve.onset);
 	curve.hardening = std::max(Definition.hardening.value_or(curve.hardening), 0.0);
+	curve.ceiling = std::max(Definition.ceiling.value_or(ceiling * curve.plateau), curve.plateau);
 	curve.limit = std::max(Definition.limit.value_or(curve.limit), curve.onset);
 	return curve;
 }
@@ -316,33 +327,39 @@ hit_result hit(end_state const &First, end_state const &Second, hit_input const 
 
 override_result override_of(override_input const &Input) {
 	override_result result;
-	if (Input.anticlimbers) {
+	// the structure of an end used up: packed down past its densify
+	auto const spent1{Input.zone1 <= 0.0 || Input.crush1 >= Input.zone1};
+	auto const spent2{Input.zone2 <= 0.0 || Input.crush2 >= Input.zone2};
+	auto const anticlimbers{Input.anticlimber1 || Input.anticlimber2};
+	if (Input.anticlimber1 && Input.anticlimber2 && false == spent1 && false == spent2) {
 		// interlocked, they keep the ends level until the crush zone of one of them is used up
-		auto const spent1{Input.zone1 <= 0.0 || Input.crush1 >= Input.zone1};
-		auto const spent2{Input.zone2 <= 0.0 || Input.crush2 >= Input.zone2};
-		if (false == spent1 && false == spent2) {
-			return result;
-		}
-	}
-	auto const crush{Input.crush1 + Input.crush2};
-	if (crush > override_both) {
-		result.first = true;
-		result.second = true;
 		return result;
 	}
-	if (crush <= override_crush) {
+	if (Input.anticlimber1 != Input.anticlimber2 && false == (Input.anticlimber1 ? spent1 : spent2)) {
+		// one alone holds the buffer beam of the other end down until its own crush zone is used up
 		return result;
 	}
+	if (Input.crush1 + Input.crush2 <= override_crush) {
+		// the buffer beams hold the ends level
+		return result;
+	}
+	auto const height1{Input.height1 - (Input.derailed1 ? derailed_drop : 0.0)};
+	auto const height2{Input.height2 - (Input.derailed2 ? derailed_drop : 0.0)};
 	if (Input.mass1 * override_mass_ratio < Input.mass2) {
 		result.first = true;
 	}
 	else if (Input.mass2 * override_mass_ratio < Input.mass1) {
 		result.second = true;
 	}
-	else if (false == Input.anticlimbers && std::abs(Input.height1 - Input.height2) >= override_height - 1e-9) {
+	else if (false == anticlimbers && std::abs(height1 - height2) >= override_height - 1e-9) {
 		// the higher one rides up
-		result.first = Input.height1 > Input.height2;
+		result.first = height1 > height2;
 		result.second = false == result.first;
+	}
+	else if (spent1 || spent2) {
+		// alike and level, past the structure of an end nothing holds them in line any more
+		result.first = true;
+		result.second = true;
 	}
 	return result;
 }

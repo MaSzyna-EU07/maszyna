@@ -111,6 +111,18 @@ existing data.
   legacy draw decides, the log tells what the criteria would do); `new` is opt-in. `physics.trackcheck` and
   `couplerphysics` (slack, hysteresis and breaking of the coupler; commits c85aab4f to 226155d4, no PR number) are
   off by default.
+- **Collisions past the buffers calibrated against the head-on collision of Szczekociny 2012** (`physics.collisions
+  new`, feat/collision-calibration). Ends without a crash zone crush for up to 4 m instead of 1.2 m (locomotive) and
+  1.5 m (wagon, coach), the force packing down to at most twice the plateau (6 MN and 4 MN); crash zones (EN 15227)
+  keep their 1.2 m. Two alike vehicles meeting level no longer both leave the rails at 0.6 m of crush of both ends,
+  only once one end is crushed past its structure (0.8 m, 0.6 m for a locomotive); the lighter (by 1.3 times) or the
+  higher (by 40 mm) one still climbs past 0.35 m. A vehicle off the rails sits 0.15 m lower, unless it got off them
+  climbing; an anticlimber works for its own end; an end crushed back to its running gear (the outer axle) derails the
+  vehicle. With `physics.derailment new` a vehicle that climbed stays on the line, carried by the underframe it rides,
+  while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
+  the crush of its ends. Notices: in a hard collision the locomotives and the first vehicles crush for metres and fewer
+  vehicles behind them derail (Szczekociny: 6-7 of 13 derail, all 13 did); a train hitting at 50-60 km/h crushes deeper.
+  New optional `.fiz` key `BuffCoupl: FcrushMax` (kN), the most the crushed end packs down to. Needs: nothing.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
