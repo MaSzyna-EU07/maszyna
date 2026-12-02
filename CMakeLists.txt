@@ -885,6 +885,8 @@ set(CORE_SOURCES
 "world/worldtiles.cpp"
 # and its cache files: the header, the name table, the directory of tiles and the tile blocks
 "world/worldcache.cpp"
+# and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
+"world/worldlogiccache.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"

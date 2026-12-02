@@ -30,6 +30,7 @@ enum class section_id : std::uint32_t {
 	names = 1,
 	directory = 2,
 	blocks = 3,
+	package = 4,
 };
 
 // the fixed part of the header, before the count of sections: magic, type, versions, flags, the body (17), package, layer, tile
@@ -40,6 +41,8 @@ constexpr std::size_t section_entry_size{4 + 8 + 8};
 constexpr std::uint32_t section_limit{64};
 // a chunk: its tag, flags and size, then its data padded to 4 bytes
 constexpr std::size_t chunk_header_size{4 + 4 + 4};
+// a package entry: its tag, offset, the stored and the raw size, and the CRC
+constexpr std::size_t package_entry_size{4 + 8 + 4 + 4 + 4};
 
 constexpr std::array<std::uint32_t, 256> crc_table() {
 	std::array<std::uint32_t, 256> table{};
@@ -108,6 +111,40 @@ struct stored_block {
 	directory_entry entry;
 	std::vector<std::byte> bytes;
 };
+
+struct stored_package_block {
+	package_entry entry;
+	std::vector<std::byte> bytes;
+};
+
+// the package blocks checked and packed, in the order given
+std::string store_package(file_contents const &Contents, std::vector<stored_package_block> &Blocks) {
+	for (auto const &block : Contents.package) {
+		if (block.data.size() > block_size_limit)
+			return "a package block over the size limit";
+		stored_package_block stored;
+		stored.entry.tag = block.tag;
+		if (!pack(block.data, stored.bytes))
+			return "a package block couldn't be packed";
+		stored.entry.raw_size = static_cast<std::uint32_t>(block.data.size());
+		stored.entry.stored_size = static_cast<std::uint32_t>(stored.bytes.size());
+		stored.entry.crc = crc32(stored.bytes.data(), stored.bytes.size());
+		Blocks.push_back(std::move(stored));
+	}
+	return {};
+}
+
+// unpacks stored bytes checked by their CRC
+std::string unpack(std::vector<std::byte> const &Stored, std::uint32_t const Crc, std::vector<std::byte> &Raw) {
+	if (crc32(Stored.data(), Stored.size()) != Crc)
+		return "the CRC of a block doesn't match";
+	if (!Raw.empty()) {
+		auto const size{ZSTD_decompress(Raw.data(), Raw.size(), Stored.data(), Stored.size())};
+		if (ZSTD_isError(size) || size != Raw.size())
+			return "a block doesn't unpack to its size";
+	}
+	return {};
+}
 
 // the tiles checked, packed and sorted by tile and level of detail
 std::string store_blocks(file_contents const &Contents, std::vector<stored_block> &Blocks) {
@@ -226,19 +263,29 @@ std::string write(std::ostream &Output, file_contents const &Contents) {
 	std::vector<stored_block> blocks;
 	if (auto const error{store_blocks(Contents, blocks)}; !error.empty())
 		return error;
-	// the layout: the header, the sections, the names, the directory, then the blocks from the first multiple of 4 KB
-	constexpr std::uint32_t section_count{3};
+	std::vector<stored_package_block> package;
+	if (auto const error{store_package(Contents, package)}; !error.empty())
+		return error;
+	// the layout: the header, the sections, the names, the directory, the table of package blocks, then the blocks from the first
+	// multiple of 4 KB, the tiles' first
+	constexpr std::uint32_t section_count{4};
 	std::uint64_t names_size{4};
 	for (auto const &name : Contents.names)
 		names_size += 4 + name.size();
 	auto const names_offset{static_cast<std::uint64_t>(header_size + 4 + section_count * section_entry_size)};
 	auto const directory_offset{names_offset + names_size};
 	auto const directory_size{4 + blocks.size() * directory_entry_size};
-	auto const blocks_offset{aligned(directory_offset + directory_size)};
+	auto const package_offset{directory_offset + directory_size};
+	auto const package_size{4 + package.size() * package_entry_size};
+	auto const blocks_offset{aligned(package_offset + package_size)};
 	auto offset{blocks_offset};
 	for (auto &block : blocks) {
 		if (block.bytes.empty())
 			continue;
+		block.entry.offset = offset;
+		offset = aligned(offset + block.bytes.size());
+	}
+	for (auto &block : package) {
 		block.entry.offset = offset;
 		offset = aligned(offset + block.bytes.size());
 	}
@@ -251,6 +298,7 @@ std::string write(std::ostream &Output, file_contents const &Contents) {
 	}};
 	section(section_id::names, names_offset, names_size);
 	section(section_id::directory, directory_offset, directory_size);
+	section(section_id::package, package_offset, package_size);
 	section(section_id::blocks, blocks_offset, offset - blocks_offset);
 	sn_utils::ls_uint32(Output, static_cast<std::uint32_t>(Contents.names.size()));
 	for (auto const &name : Contents.names) {
@@ -260,14 +308,26 @@ std::string write(std::ostream &Output, file_contents const &Contents) {
 	sn_utils::ls_uint32(Output, static_cast<std::uint32_t>(blocks.size()));
 	for (auto const &block : blocks)
 		write_entry(Output, block.entry);
-	auto written{directory_offset + directory_size};
-	for (auto const &block : blocks) {
-		if (block.bytes.empty())
-			continue;
-		put_zeros(Output, block.entry.offset - written);
-		put_bytes(Output, block.bytes);
-		written = block.entry.offset + block.bytes.size();
+	sn_utils::ls_uint32(Output, static_cast<std::uint32_t>(package.size()));
+	for (auto const &block : package) {
+		sn_utils::ls_uint32(Output, block.entry.tag);
+		sn_utils::ls_uint64(Output, block.entry.offset);
+		sn_utils::ls_uint32(Output, block.entry.stored_size);
+		sn_utils::ls_uint32(Output, block.entry.raw_size);
+		sn_utils::ls_uint32(Output, block.entry.crc);
 	}
+	auto written{package_offset + package_size};
+	auto const put_block{[&Output, &written](std::uint64_t const Offset, std::vector<std::byte> const &Bytes) {
+		put_zeros(Output, Offset - written);
+		put_bytes(Output, Bytes);
+		written = Offset + Bytes.size();
+	}};
+	for (auto const &block : blocks) {
+		if (!block.bytes.empty())
+			put_block(block.entry.offset, block.bytes);
+	}
+	for (auto const &block : package)
+		put_block(block.entry.offset, block.bytes);
 	put_zeros(Output, offset - written);
 	if (!Output)
 		return "the cache file couldn't be written";
@@ -318,6 +378,7 @@ struct section_entry {
 struct sections {
 	section_entry names;
 	section_entry directory;
+	section_entry package;
 };
 
 std::string read_sections(std::istream &Input, std::uint64_t const Filesize, sections &Sections) {
@@ -337,6 +398,8 @@ std::string read_sections(std::istream &Input, std::uint64_t const Filesize, sec
 			Sections.names = entry;
 		else if (id == static_cast<std::uint32_t>(section_id::directory))
 			Sections.directory = entry;
+		else if (id == static_cast<std::uint32_t>(section_id::package))
+			Sections.package = entry;
 	}
 	if (!Sections.names.present || !Sections.directory.present)
 		return "the cache file has no name table or no directory";
@@ -388,11 +451,34 @@ std::string read_directory(std::istream &Input, section_entry const &Section, re
 	return {};
 }
 
+// the table of package blocks; a file without one has none
+std::string read_package(std::istream &Input, section_entry const &Section, std::uint64_t const Filesize, std::vector<package_entry> &Package) {
+	if (!Section.present)
+		return {};
+	Input.seekg(static_cast<std::streamoff>(Section.offset));
+	auto const count{sn_utils::ld_uint32(Input)};
+	if (!Input || Section.size < 4 || count > (Section.size - 4) / package_entry_size)
+		return "the table of package blocks isn't valid";
+	for (std::uint32_t k = 0; k < count; ++k) {
+		package_entry entry;
+		entry.tag = sn_utils::ld_uint32(Input);
+		entry.offset = sn_utils::ld_uint64(Input);
+		entry.stored_size = sn_utils::ld_uint32(Input);
+		entry.raw_size = sn_utils::ld_uint32(Input);
+		entry.crc = sn_utils::ld_uint32(Input);
+		if (!Input || entry.offset > Filesize || entry.stored_size > Filesize - entry.offset || entry.raw_size > block_size_limit)
+			return "a package block points beyond the file";
+		Package.push_back(entry);
+	}
+	return {};
+}
+
 } // namespace
 
 std::string reader::open(std::istream &Input) {
 	m_names.clear();
 	m_directory.clear();
+	m_package.clear();
 	Input.seekg(0, std::ios::end);
 	auto const end{Input.tellg()};
 	Input.seekg(0, std::ios::beg);
@@ -406,7 +492,9 @@ std::string reader::open(std::istream &Input) {
 		return error;
 	if (auto const error{read_names(Input, found.names, m_names)}; !error.empty())
 		return error;
-	return read_directory(Input, found.directory, {m_header.lod_count, m_size}, m_directory);
+	if (auto const error{read_directory(Input, found.directory, {m_header.lod_count, m_size}, m_directory)}; !error.empty())
+		return error;
+	return read_package(Input, found.package, m_size, m_package);
 }
 
 std::optional<directory_entry> reader::find(world_geometry::tile_id const Tile, std::uint8_t const Lod) const {
@@ -427,15 +515,21 @@ std::string reader::read_block(std::istream &Input, directory_entry const &Entry
 	Input.read(reinterpret_cast<char *>(stored.data()), static_cast<std::streamsize>(stored.size()));
 	if (!Input)
 		return "a tile block couldn't be read";
-	if (crc32(stored.data(), stored.size()) != Entry.crc)
-		return "the CRC of a tile block doesn't match";
 	std::vector<std::byte> raw(Entry.raw_size);
-	if (!raw.empty()) {
-		auto const size{ZSTD_decompress(raw.data(), raw.size(), stored.data(), stored.size())};
-		if (ZSTD_isError(size) || size != raw.size())
-			return "a tile block doesn't unpack to its size";
-	}
+	if (auto const error{unpack(stored, Entry.crc, raw)}; !error.empty())
+		return error;
 	return split_chunks(raw, Chunks);
+}
+
+std::string reader::read_package_block(std::istream &Input, package_entry const &Entry, std::vector<std::byte> &Data) const {
+	std::vector<std::byte> stored(Entry.stored_size);
+	Input.clear();
+	Input.seekg(static_cast<std::streamoff>(Entry.offset));
+	Input.read(reinterpret_cast<char *>(stored.data()), static_cast<std::streamsize>(stored.size()));
+	if (!Input)
+		return "a package block couldn't be read";
+	Data.assign(Entry.raw_size, std::byte{0});
+	return unpack(stored, Entry.crc, Data);
 }
 
 } // namespace world_cache

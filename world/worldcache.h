@@ -115,11 +115,32 @@ struct directory_entry {
 	friend bool operator==(directory_entry const &, directory_entry const &) = default;
 };
 
+// a block of the whole package rather than of a tile, read when the package loads (the coarse track network, or the tape of the
+// logic until the logic is split into regions): a tag, and the data
+struct package_block {
+	std::uint32_t tag{0};
+	std::vector<std::byte> data;
+
+	friend bool operator==(package_block const &, package_block const &) = default;
+};
+
+// a package block as the file holds it; the blocks of one tag follow each other in the order they were given
+struct package_entry {
+	std::uint32_t tag{0};
+	std::uint64_t offset{0};
+	std::uint32_t stored_size{0};
+	std::uint32_t raw_size{0};
+	std::uint32_t crc{0};
+
+	friend bool operator==(package_entry const &, package_entry const &) = default;
+};
+
 // what a cache file holds, for the writer
 struct file_contents {
 	file_header header;
 	std::vector<std::string> names;
 	std::vector<tile_block> tiles;
+	std::vector<package_block> package;
 };
 
 // the zstd level of the blocks; fixed, so that the same contents give the same bytes
@@ -141,6 +162,7 @@ public:
 	file_header const &header() const { return m_header; }
 	std::vector<std::string> const &names() const { return m_names; }
 	std::vector<directory_entry> const &directory() const { return m_directory; }
+	std::vector<package_entry> const &package() const { return m_package; }
 	// whether the cache was made by this layout of the engine from these sources; when not, it is built again
 	bool current(std::uint64_t Engine, std::uint64_t Source) const {
 		return m_header.engine_hash == Engine && m_header.source_hash == Source;
@@ -150,11 +172,14 @@ public:
 	// reads the block of the entry, checks its CRC, unpacks it and splits it into chunks. returns the empty string on success, the
 	// reason of the failure otherwise. an empty entry gives no chunks
 	std::string read_block(std::istream &Input, directory_entry const &Entry, std::vector<chunk> &Chunks) const;
+	// reads a package block, checks its CRC and unpacks it. returns the empty string on success, the reason of the failure otherwise
+	std::string read_package_block(std::istream &Input, package_entry const &Entry, std::vector<std::byte> &Data) const;
 
 private:
 	file_header m_header;
 	std::vector<std::string> m_names;
 	std::vector<directory_entry> m_directory;
+	std::vector<package_entry> m_package;
 	std::uint64_t m_size{0};
 };
 
