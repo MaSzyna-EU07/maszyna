@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parsertape.h"
 
+#include <algorithm>
+
 namespace parser_tape {
 
 namespace {
@@ -227,13 +229,21 @@ std::string const &reader::file_name(std::uint32_t const Index) const {
 void reader::decode() {
 	m_next = entry_kind::end;
 	m_nexttext = {};
+	if (m_position >= m_end) {
+		// the end of the part seek() set
+		return;
+	}
 	while (!m_broken && m_position < m_bytes.size()) {
 		decoder input{m_bytes, m_position};
 		auto const kind{input.byte()};
 		if (kind == static_cast<std::uint8_t>(entry_kind::file)) {
-			m_files.emplace_back(input.text());
+			auto const name{input.text()};
+			if (!m_fulltable)
+				m_files.emplace_back(name);
 			if (!input.ok())
 				m_broken = true;
+			if (m_position >= m_end)
+				return;
 			continue;
 		}
 		if (kind > static_cast<std::uint8_t>(entry_kind::end)) {
@@ -258,6 +268,16 @@ void reader::decode() {
 	}
 	if (!m_broken)
 		m_broken = true; // the bytes ran out before the end mark
+}
+
+void reader::seek(std::size_t const Offset, std::size_t const End, state const &State, std::vector<std::string> const &Files) {
+	m_position = std::min(Offset, m_bytes.size());
+	m_end = std::min(End, m_bytes.size());
+	m_current = State;
+	m_files = Files;
+	m_fulltable = true;
+	m_broken = false;
+	decode();
 }
 
 void reader::pop() {

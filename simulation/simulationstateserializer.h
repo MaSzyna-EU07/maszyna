@@ -23,6 +23,12 @@ struct deserializer_state {
 	parser_tape::writer recorder;
 	// the statements of the scenery on the tape being recorded, with their regions
 	world_logic_cache::statement_table statements;
+	// replaying statement by statement in another order than the tape's (EU07_WORLD_REPLAY_ORDER): the table of the cache, the names
+	// of the files of the tape, the order and the place in it
+	world_logic_cache::statement_table replaytable;
+	std::vector<std::string> tapefiles;
+	std::vector<std::size_t> order;
+	std::size_t ordercursor { 0 };
 	std::string tape;
 	parser_tape::reader replayer;
 	bool recording { false };
@@ -75,6 +81,10 @@ private:
     static std::uint64_t logic_cache_engine();
     // the state of a scenery load: from its files, or from the tape of its logic cache (world.binary)
     static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain );
+    // the statement the keyword begins
+    void deserialize_statement( deserializer_state &State, std::string const &Token );
+    // replays the statements of the tape in the order of the state
+    bool deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started );
     // restores class data from provided stream
     void deserialize_area( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad );

@@ -131,6 +131,41 @@ bool get_context(std::string_view const Bytes, std::size_t &Position, context &C
 	    && get_bits(Bytes, Position, Context.rotation_x) && get_bits(Bytes, Position, Context.rotation_y) && get_bits(Bytes, Position, Context.rotation_z);
 }
 
+std::uint64_t zigzag(std::int64_t const Value) {
+	return (static_cast<std::uint64_t>(Value) << 1) ^ static_cast<std::uint64_t>(Value >> 63);
+}
+
+std::int64_t unzigzag(std::uint64_t const Raw) {
+	return static_cast<std::int64_t>(Raw >> 1) ^ -static_cast<std::int64_t>(Raw & 1);
+}
+
+void put_tape_state(std::string &Output, parser_tape::state const &State) {
+	put_varint(Output, State.file);
+	put_varint(Output, State.line);
+	put_varint(Output, zigzag(State.line_main));
+	put_varint(Output, zigzag(State.begin));
+	put_varint(Output, zigzag(State.end));
+	Output.push_back(State.layer_file ? 1 : 0);
+}
+
+bool get_tape_state(std::string_view const Bytes, std::size_t &Position, parser_tape::state &State) {
+	std::uint64_t file{0};
+	std::uint64_t line{0};
+	std::uint64_t main{0};
+	std::uint64_t begin{0};
+	std::uint64_t end{0};
+	if (!get_varint(Bytes, Position, file) || !get_varint(Bytes, Position, line) || !get_varint(Bytes, Position, main) || !get_varint(Bytes, Position, begin)
+	    || !get_varint(Bytes, Position, end) || Position >= Bytes.size() || file > 0xFFFF'FFFFULL)
+		return false;
+	State.file = static_cast<std::uint32_t>(file);
+	State.line = static_cast<std::size_t>(line);
+	State.line_main = static_cast<int>(unzigzag(main));
+	State.begin = static_cast<std::streamoff>(unzigzag(begin));
+	State.end = static_cast<std::streamoff>(unzigzag(end));
+	State.layer_file = Bytes[Position++] != 0;
+	return true;
+}
+
 bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uint64_t &Offset, std::size_t const Contexts, statement &Item) {
 	std::uint64_t delta{0};
 	std::uint64_t index{0};
@@ -139,7 +174,7 @@ bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uin
 	Offset += delta;
 	Item.offset = Offset;
 	Item.context = static_cast<std::uint32_t>(index);
-	return true;
+	return get_tape_state(Bytes, Position, Item.start);
 }
 
 } // namespace
@@ -161,6 +196,7 @@ std::string encode_statements(statement_table const &Table) {
 		put_varint(bytes, item.offset - previous);
 		put_varint(bytes, item.region);
 		put_varint(bytes, item.context);
+		put_tape_state(bytes, item.start);
 		previous = item.offset;
 	}
 	return bytes;
@@ -258,6 +294,12 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 }
 
 std::string read(std::string const &Filename, std::uint64_t const Engine, load_settings const &Settings, std::string &Tape) {
+	statement_table statements;
+	std::vector<std::string> files;
+	return read(Filename, Engine, Settings, Tape, statements, files);
+}
+
+std::string read(std::string const &Filename, std::uint64_t const Engine, load_settings const &Settings, std::string &Tape, statement_table &Statements, std::vector<std::string> &Files) {
 	std::ifstream input{std::filesystem::path{Filename}, std::ios::binary};
 	if (!input)
 		return "no cache";
@@ -274,12 +316,18 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 		total += entry.tag == tape_tag ? entry.raw_size : 0;
 	text.reserve(total);
 	std::vector<std::byte> part;
+	statement_table statements;
 	for (auto const &entry : cache.package()) {
-		if (entry.tag != tape_tag)
+		if (entry.tag != tape_tag && entry.tag != statements_tag)
 			continue;
 		if (auto const error{cache.read_package_block(input, entry, part)}; !error.empty())
 			return error;
-		text.append(reinterpret_cast<char const *>(part.data()), part.size());
+		if (entry.tag == tape_tag) {
+			text.append(reinterpret_cast<char const *>(part.data()), part.size());
+		}
+		else if (!decode_statements(std::string_view{reinterpret_cast<char const *>(part.data()), part.size()}, statements)) {
+			return "the statement table doesn't read";
+		}
 	}
 	std::vector<std::string> files;
 	std::size_t entries{0};
@@ -288,6 +336,8 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 	if (cache.header().source_hash != source_hash(files, Settings))
 		return "the sources or the settings changed";
 	Tape = std::move(text);
+	Statements = std::move(statements);
+	Files = std::move(files);
 	return {};
 }
 
