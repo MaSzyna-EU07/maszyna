@@ -363,8 +363,8 @@ than setting it to none: it is to keep within 1 km/h of the 80 (80.3 km/h at the
 coming off at once, it ran up to 81.8 km/h). `traxx_coaches_td_downgrade04` (fragment `td_downgrade04.scn`, the same
 line with 4 per mille and no restriction) runs a TRAXX (E186) with three coaches, a train with a pneumatic brake that
 needs some power to hold its speed there. Its stepped controller (`EIMCtrlType` 1) runs the power down at 0.14 of full
-power a second once the AI asks for none: with the power forecast as coming off at once it ran up to 80.2 km/h, with
-the time it takes 78.0 km/h. `en57_td_downgrade20_hold` runs an EN57 on the 20 per mille line of
+power a second once the AI asks for none: with the power forecast as coming off at once it ran up to 80.2 km/h; with
+the power counted for half the time it takes to run down, as it falls evenly to none, 78.0 km/h. `en57_td_downgrade20_hold` runs an EN57 on the 20 per mille line of
 `td_downgrade_w4_signal.scn` with the 80 km/h timetable, which doesn't stop at Dol: there it has to keep braking, and
 it is to hold its speed just below the limit (`keeps_moving`, 77 km/h at the least between 900 and 1800 m). With
 the pull of the gradient forecast over the whole time a pneumatic brake takes to respond, it held 74.0-75.7 km/h.

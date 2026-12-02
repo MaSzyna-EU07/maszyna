@@ -11,15 +11,16 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/downhillhold.h"
 
 #include <algorithm>
+#include <limits>
 
 double downhill_hold::LastingAcceleration(double const acceleration, double const gravity) {
 
 	return std::min(acceleration, gravity);
 }
 
-double downhill_hold::LastingTime(double const horizon, bool const pneumaticBrake) {
+double downhill_hold::LastingTime(double const horizon, bool const quickBrake) {
 
-	if (pneumaticBrake) {
+	if (!quickBrake) {
 		return horizon;
 	}
 	return std::min(horizon, quickBrakeResponseTime);
@@ -31,9 +32,9 @@ double downhill_hold::HandOffTime(double const power, double const rampRate, dou
 		return 0.0;
 	}
 	if (rampRate <= 0.0) {
-		return delay;
+		return std::numeric_limits<double>::infinity();
 	}
-	return delay + power / rampRate;
+	return delay + 0.5 * power / rampRate;
 }
 
 double downhill_hold::RemainingDelay(double const delay, double const sinceSwitch, bool const switched) {

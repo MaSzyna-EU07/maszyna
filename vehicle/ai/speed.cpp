@@ -682,10 +682,11 @@ TController::adjust_desired_speed_for_target_speed( double const Range ) {
     }
 }
 
-// time [s] the power of the vehicle takes to come off once the AI asks for none. a controller that runs the power
-// down rather than setting it to none keeps part of it on meanwhile: the four-position one (EIMCtrlType 2, the Elf)
-// from its delay on at its own pace, the stepped one (EIMCtrlType 1, the TRAXX) at once at a steady pace. the others
-// take it off in a moment
+// time [s] at the present power that the power of the vehicle adds once the AI asks for none (HandOffTime()). a
+// controller that runs the power down rather than setting it to none keeps part of it on meanwhile: the four-position
+// one (EIMCtrlType 2, the Elf) from its delay on at its own pace, the stepped one (EIMCtrlType 1, the TRAXX) at once
+// at a steady pace. the others take it off in a moment. the vehicle is the one the driver sits in: its controller is
+// the one that runs eimic down (CheckEIMIC()), also where the powered vehicle is another one
 static double
 powerHandOffTime( physics::Vehicle const &vehicle ) {
     switch( vehicle.EIMCtrlType ) {
@@ -743,13 +744,16 @@ TController::adjustDesiredSpeedDownhill( double const vel ) {
     // brake applies and releases on its own time scale, which in G is tens of seconds
     // only the part of it that lasts: counted in, the power shows a train still below the limit as about to
     // exceed it, and the demand swings between the brake and the power with every update
-    auto const pneumaticbrake { BrakeSystem == TBrakeSystem::Pneumatic };
+    // only an electro-pneumatic brake acts again in a moment: not in the running brake test, where it brakes on air
+    // (ForcePNBrake, as IncBrake() has it), and not a vehicle with a brake of its own only (Individual), which keeps
+    // the whole horizon as before
+    auto const quickbrake { ( BrakeSystem == TBrakeSystem::ElectroPneumatic ) && ( false == ForcePNBrake ) };
     auto const lastingAcceleration { downhill_hold::LastingAcceleration( AbsAccS, fAccGravity ) };
     auto const horizon { vehicle_ai::brake_response_horizon( occupied, BrakeSystem, lastingAcceleration, fBrake_a0[ 0 ] ) };
     // and only for as long as it lasts: an electro-pneumatic or electric brake acts again within a second or two
     auto const speedestimate { downhill_hold::ForecastSpeed(
-        vel, AbsAccS, lastingAcceleration, downhill_hold::LastingTime( horizon, pneumaticbrake ), horizon,
-        powerHandOffTime( *mvControlling ) ) };
+        vel, AbsAccS, lastingAcceleration, downhill_hold::LastingTime( horizon, quickbrake ), horizon,
+        powerHandOffTime( *occupied ) ) };
     // already below a lower limit ahead, the train has no business speeding up towards it
     auto holdlimit { VelDesired };
     if( ( VelNext > 0.0 )

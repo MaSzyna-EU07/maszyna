@@ -46,11 +46,11 @@ TEST_CASE("downhill, a coasting train keeps what it has") {
 TEST_CASE("downhill, an electro-pneumatic brake acts again within 2 s") {
 
 	// a pneumatic brake takes the whole horizon to change what it does
-	CHECK(LastingTime(horizon, true) == doctest::Approx(horizon));
+	CHECK(LastingTime(horizon, false) == doctest::Approx(horizon));
 	// an electro-pneumatic or electric brake acts again within 2 s: on 20 per mille, the gradient counted over the
 	// whole 7.5 s put the forecast 5.3 km/h above the speed, and an EN57 held 3 km/h lower than it was to
-	CHECK(LastingTime(horizon, false) == doctest::Approx(2.0));
-	CHECK(LastingTime(1.0, false) == doctest::Approx(1.0));
+	CHECK(LastingTime(horizon, true) == doctest::Approx(2.0));
+	CHECK(LastingTime(1.0, true) == doctest::Approx(1.0));
 }
 
 TEST_CASE("downhill, a train under power below the limit isn't forecast above the hold speed") {
@@ -64,7 +64,7 @@ TEST_CASE("downhill, a train under power below the limit isn't forecast above th
 
 	// without the power, and for the 2 s an electro-pneumatic brake takes to act again, both are close below the
 	// speed, and below the hold speed
-	auto const lasting{LastingTime(horizon, false)};
+	auto const lasting{LastingTime(horizon, true)};
 	double const powered{ForecastSpeed(velocity, underPower, LastingAcceleration(underPower, gravity), lasting, horizon, 0.0)};
 	double const released{ForecastSpeed(velocity, braked, LastingAcceleration(braked, gravity), lasting, horizon, 0.0)};
 	CHECK(powered == doctest::Approx(75.6336));
@@ -73,15 +73,25 @@ TEST_CASE("downhill, a train under power below the limit isn't forecast above th
 	CHECK(powered - released < 2.0);
 }
 
-TEST_CASE("downhill, a controller that runs the power down takes the delay and the run down to take it off") {
+TEST_CASE("downhill, a controller that runs the power down adds the delay and half the run down") {
 
-	// an Elf (EIMCtrlType 2): 1 s before the controller acts, then 0.2 of full power a second
+	// an Elf (EIMCtrlType 2): 1 s before the controller acts, then 0.2 of full power a second. from 0.6 of full power
+	// the run down takes 3 s, in which the power falls evenly to none: as much as 1.5 s at the present power
 	double const delay{1.0};
 	double const rate{0.2};
-	CHECK(HandOffTime(0.6, rate, delay) == doctest::Approx(4.0));
+	CHECK(HandOffTime(0.6, rate, delay) == doctest::Approx(2.5));
 	CHECK(HandOffTime(0.0, rate, delay) == doctest::Approx(0.0));
 	CHECK(HandOffTime(-0.3, rate, delay) == doctest::Approx(0.0));
-	CHECK(HandOffTime(0.6, 0.0, delay) == doctest::Approx(delay));
+}
+
+TEST_CASE("downhill, a controller with no rate to run the power down keeps it") {
+
+	// SCDelay missing from the data: the controller at its hold position never moves eimic, so the power lasts the
+	// whole forecast
+	double const power{0.6};
+	CHECK(HandOffTime(power, 0.0, 1.0) > 1000.0);
+	CHECK(ForecastSpeed(velocity, 0.3, gravity, 2.0, horizon, HandOffTime(power, 0.0, 1.0))
+	      == doctest::Approx(ForecastSpeed(velocity, 0.3, gravity, 2.0, horizon, horizon)));
 }
 
 TEST_CASE("downhill, only what is left of the delay of the controller counts") {
@@ -91,16 +101,16 @@ TEST_CASE("downhill, only what is left of the delay of the controller counts") {
 	// moved to the hold position 0.4 s ago, 0.6 s of it is left; once it is over, none
 	CHECK(RemainingDelay(1.0, 0.4, true) == doctest::Approx(0.6));
 	CHECK(RemainingDelay(1.0, 3.0, true) == doctest::Approx(0.0));
-	// the power running down after the delay takes only the run down
-	CHECK(HandOffTime(0.4, 0.2, RemainingDelay(1.0, 3.0, true)) == doctest::Approx(2.0));
+	// the power running down after the delay counts only for half its run down
+	CHECK(HandOffTime(0.4, 0.2, RemainingDelay(1.0, 3.0, true)) == doctest::Approx(1.0));
 }
 
 TEST_CASE("downhill, a stepped controller runs the power down at once at a steady pace") {
 
-	// a TRAXX (EIMCtrlType 1): set to T- the power runs down at 0.14 of full power a second, with no delay; at 0.7 of
-	// full power it takes 5 s, in which a train under power on 3 to 4 per mille gained 2.4 km/h and went past an
-	// 80 km/h limit
-	CHECK(HandOffTime(0.7, 0.14, 0.0) == doctest::Approx(5.0));
+	// a TRAXX (EIMCtrlType 1): set to T- the power runs down at 0.14 of full power a second, with no delay; from 0.7 of
+	// full power it takes 5 s, as much as 2.5 s at the present power. a TRAXX with coaches under power on 4 per mille
+	// gained 2.4 km/h in the 5.3 s its power took, and went past an 80 km/h limit
+	CHECK(HandOffTime(0.7, 0.14, 0.0) == doctest::Approx(2.5));
 	CHECK(HandOffTime(0.0, 0.14, 0.0) == doctest::Approx(0.0));
 }
 
@@ -111,7 +121,7 @@ TEST_CASE("downhill, the power is forecast for as long as it takes to come off")
 	double const fullPower{0.9};
 	double const at{72.0};
 	auto const lasting{LastingAcceleration(fullPower, gravity)};
-	auto const lastingTime{LastingTime(horizon, false)};
+	auto const lastingTime{LastingTime(horizon, true)};
 	CHECK(ForecastSpeed(at, fullPower, lasting, lastingTime, horizon, 0.0) < holdSpeed);
 	CHECK(ForecastSpeed(at, fullPower, lasting, lastingTime, horizon, 4.0)
 	      == doctest::Approx(at + 3.6 * (lastingTime * gravity + 4.0 * (fullPower - gravity))));
