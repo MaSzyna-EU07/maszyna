@@ -2,9 +2,14 @@
 #include "doctest.h"
 
 #include "vehicle/blackbox.h"
+#include "vehicle/blackboxfile.h"
 
+#include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
+#include <thread>
 #include <string_view>
 
 // the black box is read by other programs (the starter, a viewer), from the layout in blackbox_doc.md alone.
@@ -560,4 +565,92 @@ TEST_CASE("blackbox: texts are UTF-8 after their length in 7 bit groups, low fir
 
 	CHECK(static_cast<std::uint8_t>(all[2].payload[4]) == 0);
 	CHECK(all[2].payload.size() == 4 + 1 + 24);
+}
+
+namespace {
+
+// the file of a test, in the build folder of the tests, removed with the object
+class scratch_file {
+public:
+	explicit scratch_file(std::string const &Name) : m_path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / ("eu07_blackbox_test_" + Name + ".blackbox")} {
+		std::filesystem::remove(m_path);
+	}
+	~scratch_file() {
+		std::error_code error;
+		std::filesystem::remove(m_path, error);
+	}
+	scratch_file(scratch_file const &) = delete;
+	scratch_file &operator=(scratch_file const &) = delete;
+
+	std::string name() const { return m_path.string(); }
+	std::string read() const {
+		std::ifstream file{m_path, std::ios::binary};
+		std::ostringstream bytes;
+		bytes << file.rdbuf();
+		return bytes.str();
+	}
+	// waits up to five seconds for the file to hold Bytes
+	bool holds(std::string const &Bytes) const {
+		auto const until{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
+		while (read() != Bytes && std::chrono::steady_clock::now() < until)
+			std::this_thread::sleep_for(std::chrono::milliseconds{10});
+		return read() == Bytes;
+	}
+
+private:
+	std::filesystem::path m_path;
+};
+
+} // namespace
+
+TEST_CASE("blackbox: the file output writes what was handed over, in order, and the rest when closed") {
+	scratch_file const scratch{"output"};
+	blackbox::file_output output;
+	REQUIRE(output.open(scratch.name()));
+	CHECK(output.is_open());
+
+	// the same bytes as a stream in memory would get
+	std::ostringstream expected;
+	blackbox::writer reference{expected};
+	blackbox::writer out{output.stream()};
+	reference.header();
+	out.header();
+	reference.signal(0, "first", {1.0, 2.0, 3.0});
+	out.signal(0, "first", {1.0, 2.0, 3.0});
+	// nothing goes to the file before it is handed over
+	std::this_thread::sleep_for(std::chrono::milliseconds{20});
+	CHECK(scratch.read().empty());
+	output.hand_over();
+	CHECK(scratch.holds(expected.str()));
+
+	// several parts handed over in a row, a byte by itself among them
+	for (std::uint32_t i = 1; i < 200; ++i) {
+		reference.clock(i, 2026, 336, 3600.0 + i);
+		out.clock(i, 2026, 336, 3600.0 + i);
+		expected.put(static_cast<char>(i));
+		output.stream().put(static_cast<char>(i));
+		output.hand_over();
+	}
+	// the last part only at the closing
+	reference.end(200.0);
+	out.end(200.0);
+	output.close();
+	CHECK(false == output.is_open());
+	CHECK(scratch.read() == expected.str());
+}
+
+TEST_CASE("blackbox: the file output drops what it is given while it isn't open, and can't open a file in no folder") {
+	scratch_file const scratch{"unopened"};
+	blackbox::file_output output;
+	CHECK(false == output.is_open());
+	output.stream() << "lost";
+	output.hand_over();
+	CHECK(false == output.open((std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "eu07_blackbox_test_no_such_folder" / "x.blackbox").string()));
+	// opened later, it starts empty
+	REQUIRE(output.open(scratch.name()));
+	output.stream() << "kept";
+	output.close();
+	CHECK(scratch.read() == "kept");
+	// closed twice, and by the destructor once more
+	output.close();
 }

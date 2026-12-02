@@ -848,6 +848,7 @@ set(CORE_SOURCES
 "vehicle/aipower.cpp"
 "vehicle/aiwire.cpp"
 "vehicle/blackbox.cpp"
+"vehicle/blackboxfile.cpp"
 "utilities/physicslog.cpp"
 "vehicle/enginestart.cpp"
 "vehicle/brakesetting.cpp"

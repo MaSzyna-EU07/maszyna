@@ -10,11 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "vehicle/blackbox.h"
+#include "vehicle/blackboxfile.h"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <fstream>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -123,8 +123,7 @@ private:
 	std::uint32_t signal_of(TMemCell const *Cell) const;
 
 	std::mutex m_mutex;
-	std::array<char, 256 * 1024> m_filebuffer{};
-	std::ofstream m_file;
+	blackbox::file_output m_output;
 	std::unique_ptr<blackbox::writer> m_writer;
 	bool m_started{false}; // tried to start, made or not
 	bool m_taping{false}; // the recording was to be made: its tapes are kept from then on, the file made or not, closed or not
