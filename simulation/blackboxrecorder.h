@@ -115,6 +115,8 @@ private:
 	void write_camera();
 	// the timetable of the train the user is in, written again when it is another one; none isn't written
 	void look_at_timetable(TDynamicObject const &Vehicle, std::uint32_t Id);
+	// what is known of the vehicle, its number given (and the vehicle written) on first sight
+	vehicle_entry &entry_of(TDynamicObject const *Vehicle);
 	// number of the vehicle, given (and the vehicle written) on first sight
 	std::uint32_t vehicle_id(TDynamicObject const *Vehicle);
 	// the number of a vehicle still on the scenery, no_vehicle for none or one taken off it
@@ -135,6 +137,8 @@ private:
 	double m_lookdue{0.0};
 	double m_keyframedue{0.0};
 	std::unordered_map<TDynamicObject const *, vehicle_entry> m_vehicles;
+	// the vehicles of the current look, in their order, with their entries: each looked up once in a look
+	std::vector<std::pair<TDynamicObject *, vehicle_entry *>> m_looked;
 	std::uint32_t m_nextvehicle{1};
 	std::vector<switch_entry> m_switches;
 	std::vector<signal_entry> m_signals;
