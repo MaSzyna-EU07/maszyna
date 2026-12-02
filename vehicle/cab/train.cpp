@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
+#include "vehicle/cabdefinitions.h"
 #include "vehicle/mainctrlact.h"
 #include "utilities/Globals.h"
 #include "simulation/simulation.h"
@@ -122,7 +123,7 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 
 		auto const filename{occupied->TypeName + ".mmd"};
 		LoadMMediaFile(filename);
-		InitializeCab(occupied->CabOccupied(), filename);
+		initializeCabOrFallback(occupied->CabOccupied(), filename);
 
 		Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
 
@@ -547,16 +548,44 @@ TDynamicObject *TTrain::find_nearest_consist_vehicle(bool freefly, glm::vec3 pos
 // cab movement update, fixed step part
 void TTrain::UpdateCab()
 {
-
+	auto const cabindex{occupied->CabOccupied() == -1 ? 2 : occupied->CabOccupied()}; // numer kabiny (-1: kabina B)
+	if (cabindex == missingCabIndex)
+	{
+		// the .mmd has no such cab: the cab loaded in its place stays
+		return;
+	}
 	// Ra: przesiadka, jeśli AI zmieniło kabinę (a człon?)...
 	if (DynamicObject->Mechanik // może nie być?
-	    && DynamicObject->Mechanik->AIControllFlag() && iCabn != ( // numer kabiny (-1: kabina B)
-		                 occupied->CabOccupied() == -1 ? 2 : occupied->CabOccupied()))
+	    && DynamicObject->Mechanik->AIControllFlag() && iCabn != cabindex && false == InitializeCab(occupied->CabOccupied(), occupied->TypeName + ".mmd"))
 	{
-
-		InitializeCab(occupied->CabOccupied(), occupied->TypeName + ".mmd");
+		ErrorLog(std::format("Bad config: \"{}{}.mmd\" has no \"cab{}definition:\" entry, cab{}definition: stays loaded", DynamicObject->asBaseDir, occupied->TypeName, cabindex, iCabn));
+		missingCabIndex = cabindex;
+		return;
 	}
-	iCabn = occupied->CabOccupied() == -1 ? 2 : occupied->CabOccupied();
+	iCabn = cabindex;
+}
+
+bool TTrain::initializeCabOrFallback(int const CabNo, std::string const &FileName)
+{
+	missingCabIndex = -1;
+	if (InitializeCab(CabNo, FileName))
+	{
+		return true;
+	}
+	auto const cabindex{cab_definitions::Index(CabNo)};
+	if (auto const cab{cab_definitions::Fallback(CabNo, cab_definitions::Find(FileName, DynamicObject->asBaseDir))}; cab.has_value() && cab_definitions::Index(*cab) != cabindex)
+	{
+		ErrorLog(std::format("Bad config: \"{}{}\" has no \"cab{}definition:\" entry, cab{}definition: is used instead", DynamicObject->asBaseDir, FileName, cabindex, cab_definitions::Index(*cab)));
+		if (InitializeCab(*cab, FileName))
+		{
+			missingCabIndex = cabindex;
+			return true;
+		}
+	}
+	// no cab in the .mmd at all (a car, say): no cab model and no controls, as it always was
+	clearCab();
+	iCabn = cabindex;
+	return false;
 }
 
 void TTrain::add_distance(double const Distance)
@@ -586,8 +615,15 @@ bool TTrain::CabChange(int iDirection)
 	}
 	else
 	{ // jeśli pojazd prowadzony ręcznie albo wcale (wagon)
+		auto const filename{occupied->TypeName + ".mmd"};
+		auto const step{cab_definitions::ChangeStep(occupied->CabOccupied(), iDirection, cab_definitions::Find(filename, DynamicObject->asBaseDir))};
+		if (step == 0)
+		{
+			// the .mmd has no cab that way: the player stays in the cab they are in
+			return false;
+		}
 		occupied->CabDeactivisationAuto();
-		if (occupied->ChangeCab(iDirection) && InitializeCab(occupied->CabOccupied(), occupied->TypeName + ".mmd"))
+		if (occupied->ChangeCab(step) && InitializeCab(occupied->CabOccupied(), filename))
 		{
 			// zmiana kabiny w ramach tego samego pojazdu
 			occupied->CabActivisationAuto(); // załączenie rozrządu (wirtualne kabiny)
@@ -762,7 +798,7 @@ void TTrain::MoveToVehicle(TDynamicObject *target)
 		{
 			auto const filename{Occupied()->TypeName + ".mmd"};
 			LoadMMediaFile(filename);
-			InitializeCab(Occupied()->CabActive, filename);
+			initializeCabOrFallback(Occupied()->CabActive, filename);
 		}
 
 		Dynamic()->ABuSetModelShake({}); // zerowanie przesunięcia przed powrotem?

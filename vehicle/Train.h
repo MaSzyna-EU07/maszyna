@@ -964,6 +964,11 @@ public: // reszta może by?publiczna
     glm::vec2 pMechViewAngle { 0.0, 0.0 }; // camera pitch and yaw values, preserved while in external view
 
 private:
+    // drops the cab loaded so far: its model, its controls and its screens
+    void clearCab();
+    // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
+    bool initializeCabOrFallback(int CabNo, std::string const &FileName);
+    int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
     float fConverterTimer; // hunter-261211: dla przekaznika

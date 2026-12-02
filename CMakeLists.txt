@@ -866,6 +866,7 @@ set(CORE_SOURCES
 "vehicle/linebreaker.cpp"
 "vehicle/smoke.cpp"
 "vehicle/odometer.cpp"
+"vehicle/cabdefinitions.cpp"
 "world/timetablestart.cpp"
 "vehicle/timetableservice.cpp"
 "world/timetableflags.cpp"

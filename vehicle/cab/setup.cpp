@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
+#include "vehicle/cabdefinitions.h"
 #include "vehicle/mainctrlact.h"
 #include "utilities/Globals.h"
 #include "simulation/simulation.h"
@@ -177,7 +178,7 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 	return true;
 }
 
-bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
+void TTrain::clearCab()
 {
 	m_controlmapper.clear();
 	// clear python screens
@@ -208,27 +209,16 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 	}
 	// reset view angles
 	pMechViewAngle = {0.0, 0.0};
+	DynamicObject->mdKabina = nullptr; // likwidacja wskaźnika na dotychczasową kabinę
+}
 
+bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
+{
 	is_cab_initialized = true; // the attempt may fail, but it's the attempt that counts
 
 	bool parse = false;
-	int cabindex = 0;
-	DynamicObject->mdKabina = nullptr; // likwidacja wskaźnika na dotychczasową kabinę
-	switch (NewCabNo)
-	{ // ustalenie numeru kabiny do wczytania
-	case -1:
-		cabindex = 2;
-		break;
-	case 1:
-		cabindex = 1;
-		break;
-	case 0:
-		cabindex = 0;
-		break;
-	default:
-		break;
-	}
-	iCabn = cabindex;
+	// ustalenie numeru kabiny do wczytania
+	int const cabindex{cab_definitions::Index(NewCabNo)};
 
 	std::string cabstr("cab" + std::to_string(cabindex) + "definition:");
 
@@ -244,7 +234,15 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		parser >> token;
 	} while (token != "" && token != cabstr);
 
-	if (token == cabstr)
+	if (token != cabstr)
+	{
+		// the .mmd has no such cab: the cab loaded so far stays as it is, the caller decides what to do without the new one
+		return false;
+	}
+	clearCab();
+	iCabn = cabindex;
+	auto const nullvector{glm::vec3()};
+
 	{
 		// jeśli znaleziony wpis kabiny
 		Cabine[cabindex].Load(parser);
@@ -473,10 +471,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 				screen.updatetime = -screen.updatetime * 0.001;
 			}
 		}
-	}
-	else
-	{
-		return false;
 	}
 	/*
 	    if (DynamicObject->mdKabina)
