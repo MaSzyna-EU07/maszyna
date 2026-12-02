@@ -201,6 +201,30 @@ class PantographAir
 		pressureSwitchActive = PressureSwitchPrimed;
 	}
 
+	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
+	struct Snapshot
+	{
+		double volume{0.48};
+		double pressure{0.0};
+		bool compressorRunning{false};
+		bool connectedToMainReservoir{true};
+		bool pressureSwitchActive{false};
+		bool pressureLockActive{false};
+	};
+	Snapshot TakeSnapshot() const
+	{
+		return {volume, pressure, compressorRunning, connectedToMainReservoir, pressureSwitchActive, pressureLockActive};
+	}
+	void RestoreSnapshot(Snapshot const &State)
+	{
+		volume = State.volume;
+		pressure = State.pressure;
+		compressorRunning = State.compressorRunning;
+		connectedToMainReservoir = State.connectedToMainReservoir;
+		pressureSwitchActive = State.pressureSwitchActive;
+		pressureLockActive = State.pressureLockActive;
+	}
+
   private:
 	double volume{0.48}; // so that the raised pantographs drop soon with the compressor off
 	double pressure{0.0};
