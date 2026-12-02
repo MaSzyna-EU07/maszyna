@@ -132,6 +132,11 @@ public:
     static TIsolated * Find(const std::string &n); // znalezienie obiektu albo utworzenie nowego
     void AssignEvents();
     void Modify(int i, TDynamicObject *o); // dodanie lub odjęcie osi
+    // the axles counted in, for a simulation snapshot: read, and set without a word to the events or the cell
+    int axles() const {
+        return iAxles; }
+    void axles( int const Count ) {
+        iAxles = Count; }
     inline
     bool
         Busy() {
@@ -412,6 +417,12 @@ public:
     void MovedUp1(float const dh);
     void VelocitySet(float v);
     double VelocityGet();
+    // the speed limit as the track keeps it, which VelocityGet() doesn't give for a damaged track, and setting it
+    // past what VelocitySet() makes of it on a switch: for a simulation snapshot, which puts back what it read
+    double velocity_limit() const {
+        return fVelocity; }
+    void velocity_limit( double const Velocity ) {
+        fVelocity = Velocity; }
     float Friction() const;
     // the snow lying on the track at Distance from its start, m over the ground (environment/snowcover.h): what the weather
     // brought since a vehicle last went over that place, no more than lies around it. 0 with physics.snow off

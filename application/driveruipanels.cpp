@@ -639,12 +639,13 @@ debug_panel::render() {
 		render_section_developer(); // Developer tools
 #ifdef WITH_UART
         if(true == render_section( "UART", m_uartlines)) {
-            auto ports_num = static_cast<int>(UartStatus.available_ports.size());
-            auto avlports = new char*[ports_num];
-            for (int i=0; i < ports_num; i++) {
-                avlports[i] = (char *) UartStatus.available_ports[i].c_str();
+            // the names of the ports for the list, kept by the vector for the call only (they were leaked every frame)
+            std::vector<char const *> avlports;
+            avlports.reserve(UartStatus.available_ports.size());
+            for (auto const &port : UartStatus.available_ports) {
+                avlports.push_back(port.c_str());
             }
-            ImGui::Combo("Port", &UartStatus.selected_port_index, avlports, ports_num);
+            ImGui::Combo("Port", &UartStatus.selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
             ImGui::Combo("Baud", &UartStatus.selected_baud_index, uart_baudrates_list, static_cast<int>(uart_baudrates_list_num));
             ImGui::Checkbox("Enabled", &UartStatus.enabled);
         }

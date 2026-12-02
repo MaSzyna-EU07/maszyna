@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "simulation/blackboxrecorder.h"
 #include "scene/scene.h"
 #include "rendering/lightarray.h"
@@ -365,6 +366,8 @@ bool driver_mode::update()
 		{
 			simulation::test().update(deltatime);
 		}
+		// the frame is complete: the snapshots asked for at this time are taken (--snapshot-at)
+		simulation::snapshot::update();
 	}
 
 	// render time routines follow:
@@ -487,13 +490,18 @@ bool driver_mode::update()
 	Timer::subsystem.switching.update();
 
 	Timer::subsystem.loop_audio.start();
-	simulation::Region->update_sounds();
+	// the test mode has no sound: the sounds of the scenery and of the vehicles aren't gone through. they draw from the local
+	// engine of Random() only (LocalRandom()), and clear the sound flags of the vehicles, which nothing else reads
+	if (false == Global.test.enabled)
+		simulation::Region->update_sounds();
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
 	Timer::subsystem.loop_audio.stop();
 
 	// NOTE: particle system runs on simulation time, but needs actual camera position to determine how to update each particle source
+	// nor smoke in the test mode, which draws nothing: the particles draw from the local engine of Random() only
 	Timer::subsystem.loop_particles.start();
-	simulation::Particles.update();
+	if (false == Global.test.enabled)
+		simulation::Particles.update();
 	Timer::subsystem.loop_particles.stop();
 
 	Timer::subsystem.loop_renderer_update.start();
@@ -554,6 +562,9 @@ void driver_mode::enter()
 	}
 
 	Timer::ResetTimers();
+
+	// the scenery is loaded and nothing runs yet: the state saved in a snapshot goes over it (--load-snapshot)
+	simulation::snapshot::start();
 
 	if (Global.test.enabled)
 	{

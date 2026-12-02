@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/luasandbox.h"
 
 #include "scripting/scriptscreenrules.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <array>
@@ -134,7 +135,12 @@ std::optional<std::string> read_file(std::filesystem::path const &Folder, std::s
 	}
 	// a folder or a device (CON, NUL, COM1...) isn't a regular file. in the code page of the system, as the game opens
 	// its files
-	auto const path{Folder / with_forward_slashes(Path)};
+	auto path{Folder / with_forward_slashes(Path)};
+#ifndef _WIN32
+	// named in another case on the disk, as the game finds its other files (on Windows the name is found as it is, and
+	// the folder of the player's files may be named outside of the code page)
+	path = FileOnDisk(path.string());
+#endif
 	std::error_code error;
 	if (false == std::filesystem::is_regular_file(path, error))
 	{

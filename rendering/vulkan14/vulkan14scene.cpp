@@ -1776,6 +1776,11 @@ void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 		m_indirectsubmodel = nullptr;
 		return;
 	}
+	if (false == bool(m_context))
+	{
+		// no device yet (own_shadow_program() checks it too): nothing to bind
+		return;
+	}
 	auto &draw{*m_draw};
 	auto &scene{m_context->scene};
 	if (own != nullptr)

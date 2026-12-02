@@ -198,6 +198,12 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& tok
         return true;
     }
 
+    if (token == "snapshotsdir")
+    {
+        ParseOne(Parser, snapshot_dir, 1);
+        return true;
+    }
+
     if (token == "execonexit")
     {
         ParseOne(Parser, exec_on_exit, 1);
@@ -1698,6 +1704,12 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
         return true;
     }
 
+    if (token == "logs.filecase")
+    {
+        ParseOne(Parser, FileCaseLog);
+        return true;
+    }
+
     if (token == "rollfix")
     {
         ParseOne(Parser, bRollFix);
@@ -2726,6 +2738,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "crashdump.full", crashdump_full );
     export_as_text( Output, "showsystemconsole", ShowSystemConsole );
     export_as_text( Output, "logs.filter", DisabledLogTypes );
+    export_as_text( Output, "logs.filecase", FileCaseLog );
     Output
         << "mousescale "
         << fMouseXScale << " "
@@ -3157,6 +3170,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << network_client->first << " " << network_client->second << "\n";
     }
     export_as_text( Output, "execonexit", exec_on_exit );
+    export_as_text( Output, "snapshotsdir", snapshot_dir );
 }
 
 template <>

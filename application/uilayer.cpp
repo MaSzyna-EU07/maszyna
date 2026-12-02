@@ -440,7 +440,9 @@ bool ui_layer::init(GLFWwindow *Window)
 
 void ui_layer::shutdown()
 {
-	ImGui::EndFrame();
+	// the frame begun last, if there was one: the test mode begins none (eu07_application::begin_ui_frame())
+	if (GImGui != nullptr && GImGui->WithinFrameScope)
+		ImGui::EndFrame();
 
 	// the vulkan renderer is gone by now (its backend of imgui went with it)
 	if (auto *renderer{GfxRenderer->GetImguiRenderer()})
