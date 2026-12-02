@@ -229,9 +229,9 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 			auto const camerax{static_cast<int>(std::floor(Camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
 			auto const cameraz{static_cast<int>(std::floor(Camera.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
 			auto const reach{static_cast<int>(std::ceil(range / scene::EU07_SECTIONSIZE))};
-			for (int row = std::max(0, cameraz - reach); row <= std::min(scene::EU07_REGIONSIDESECTIONCOUNT - 1, cameraz + reach); ++row)
+			for (int row = scene::region_index_low(cameraz - reach); row <= scene::region_index_high(cameraz + reach); ++row)
 			{
-				for (int column = std::max(0, camerax - reach); column <= std::min(scene::EU07_REGIONSIDESECTIONCOUNT - 1, camerax + reach); ++column)
+				for (int column = scene::region_index_low(camerax - reach); column <= scene::region_index_high(camerax + reach); ++column)
 				{
 					auto *section{Region.find_section(row, column)};
 					if (section == nullptr)

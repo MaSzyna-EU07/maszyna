@@ -1283,7 +1283,7 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
         Scratchpad.location.rotation } );
 
     auto const textfile { Global.asCurrentSceneryPath + File + ".txtf" };
-    auto const binaryfile { Global.asCurrentSceneryPath + File + ".btf" };
+    auto const binaryfile { Global.asCurrentSceneryPath + File + scene::binary_terrain_extension() };
     auto const textpresent { FileExists( textfile ) };
     // binary file holds the geometry where the text alone puts it, it can't stand in for a file placed with an offset or rotation
     auto const relocated {

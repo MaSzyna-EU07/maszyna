@@ -5019,7 +5019,7 @@ void opengl46_renderer::Update_Texture_Prefetch()
 		auto const cellindex{index % cellspersection};
 		auto const row{originz + sectionindex / side};
 		auto const column{originx + sectionindex % side};
-		if ((row < 0) || (row >= scene::EU07_REGIONSIDESECTIONCOUNT) || (column < 0) || (column >= scene::EU07_REGIONSIDESECTIONCOUNT))
+		if (false == scene::section_in_region(row, column))
 		{
 			continue;
 		}
