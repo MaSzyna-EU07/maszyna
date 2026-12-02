@@ -163,6 +163,19 @@ glm::dvec3 face_st_direction(int const Face, double const S, double const T) {
 
 constexpr double unit_tolerance{1e-12};
 
+// the middle of the square of the plane lies at the zero of .scn
+constexpr std::int64_t plane_half{plane_side_micrometres / 2};
+// a leaf of the square in micrometres is 15625 / 2: the side, 2^29 · 15625 µm, over 2^30 leaves
+constexpr std::int64_t plane_leaf_numerator{15'625};
+
+// the leaf coordinate of a coordinate of the plane in micrometres, or -1 outside the square
+std::int64_t plane_leaf(std::int64_t const Micrometres) {
+	auto const offset{Micrometres + plane_half};
+	if (offset < 0 || offset >= plane_side_micrometres)
+		return -1;
+	return (2 * offset) / plane_leaf_numerator;
+}
+
 } // namespace
 
 tile_id tile_id::from_raw(std::uint64_t const Raw) {
@@ -171,7 +184,7 @@ tile_id tile_id::from_raw(std::uint64_t const Raw) {
 }
 
 tile_id tile_id::from_face_ij(int const Face, int const Level, std::uint32_t const I, std::uint32_t const J) {
-	if (Face < 0 || Face >= face_count || Level < 0 || Level > max_tile_level)
+	if (Face < 0 || Face > plane_face || Level < 0 || Level > max_tile_level)
 		return {};
 	auto const side{std::uint64_t{1} << Level};
 	if (I >= side || J >= side)
@@ -181,7 +194,7 @@ tile_id tile_id::from_face_ij(int const Face, int const Level, std::uint32_t con
 }
 
 bool tile_id::valid() const {
-	if (m_id == 0 || (m_id >> face_shift) >= static_cast<std::uint64_t>(face_count))
+	if (m_id == 0 || (m_id >> face_shift) > static_cast<std::uint64_t>(plane_face))
 		return false;
 	// the marker bit sits at an even distance from the bottom
 	return (lowest_bit() & 0x1555'5555'5555'5555ull) != 0;
@@ -239,6 +252,15 @@ std::array<tile_id, 4> tile_id::edge_neighbours() const {
 	auto const size{std::int64_t{1} << (max_tile_level - levels)};
 	auto const i{static_cast<std::int64_t>(cell.i) * size};
 	auto const j{static_cast<std::int64_t>(cell.j) * size};
+	if (planar()) {
+		// the plane doesn't wrap: no tile beyond the edge of the square
+		auto const at{[levels](std::int64_t const I, std::int64_t const J) {
+			if (I < 0 || J < 0 || I >= leaf_size || J >= leaf_size)
+				return tile_id{};
+			return tile_id::from_raw(ancestor(leaf_id(plane_face, static_cast<std::uint32_t>(I), static_cast<std::uint32_t>(J)), levels));
+		}};
+		return {at(i, j - size), at(i + size, j), at(i, j + size), at(i - size, j)};
+	}
 	return {
 		tile_id{wrapped_tile(cell.face, i, j - size, levels)},
 		tile_id{wrapped_tile(cell.face, i + size, j, levels)},
@@ -248,9 +270,16 @@ std::array<tile_id, 4> tile_id::edge_neighbours() const {
 
 tile_id tile_id::next_wrapped() const {
 	auto const next{m_id + (lowest_bit() << 1)};
-	if ((next >> face_shift) < static_cast<std::uint64_t>(face_count))
+	auto const next_face{static_cast<int>(next >> face_shift)};
+	if (planar()) {
+		// past the last tile of the plane: its first one
+		if (next_face == plane_face)
+			return tile_id{next};
+		return tile_id{(static_cast<std::uint64_t>(plane_face) << face_shift) | lowest_bit()};
+	}
+	if (next_face < face_count)
 		return tile_id{next};
-	// past the last face: the first tile of the level on face 0
+	// past the last face of the cube: the first tile of the level on face 0
 	return tile_id{lowest_bit()};
 }
 
@@ -277,16 +306,43 @@ glm::dvec3 corner_direction(tile_id const Tile, int const Corner) {
 	return face_st_direction(cell.face, (cell.i + corner_i[k]) / side, (cell.j + corner_j[k]) / side);
 }
 
+tile_id plane_tile_at(position const &Position, int const Level) {
+	if (Level < 0 || Level > max_tile_level)
+		return {};
+	auto const i{plane_leaf(Position.x)};
+	auto const j{plane_leaf(Position.z)};
+	if (i < 0 || j < 0)
+		return {};
+	return tile_id::from_raw(ancestor(leaf_id(plane_face, static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(j)), Level));
+}
+
+position plane_tile_centre(tile_id const Tile) {
+	auto const cell{Tile.to_face_ij()};
+	// the middle of the tile is (2i + 1) halves of its size, and the size is 15625 · 2^(30 - level) / 2 µm
+	auto const quarters{plane_leaf_numerator << (max_tile_level - Tile.level())};
+	auto const middle{[quarters](std::uint32_t const Index) {
+		return (static_cast<std::int64_t>(2 * static_cast<std::uint64_t>(Index) + 1) * quarters) / 4 - plane_half;
+	}};
+	return {middle(cell.i), 0, middle(cell.j)};
+}
+
 tile_frame make_frame(body const &Body, tile_id const Tile, double const Height) {
+	if (Tile.planar() == Body.curved())
+		return {};
 	tile_frame frame;
 	frame.tile = Tile;
+	if (!Body.curved()) {
+		frame.anchor = plane_tile_centre(Tile);
+		frame.anchor.y = micrometres(Height);
+		return frame;
+	}
 	auto const surface{Body.surface_along(centre_direction(Tile))};
 	auto const up{Body.up(surface)};
 	frame.anchor = from_metres(surface + up * Height);
 	glm::dvec3 const pole{0.0, 0.0, 1.0};
 	auto north{pole - up * glm::dot(pole, up)};
 	if (glm::length(north) < unit_tolerance) {
-		// at a pole: away from the meridian of 180 degrees, that is along +x towards the prime meridian on the north pole
+		// at a pole: as the north just short of the pole on the prime meridian, towards -x on the north pole and +x on the south one
 		glm::dvec3 const meridian{up.z > 0.0 ? -1.0 : 1.0, 0.0, 0.0};
 		north = meridian - up * glm::dot(meridian, up);
 	}

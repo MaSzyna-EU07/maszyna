@@ -124,7 +124,9 @@ TEST_CASE("a tile id gives back its face, level and coordinates") {
 			}
 		}
 	}
-	CHECK_FALSE(tile_id::from_face_ij(6, 3, 0, 0).valid());
+	CHECK_FALSE(tile_id::from_face_ij(7, 3, 0, 0).valid());
+	CHECK(tile_id::from_face_ij(plane_face, 3, 0, 0).planar());
+	CHECK_FALSE(tile_id::from_face_ij(5, 3, 0, 0).planar());
 	CHECK_FALSE(tile_id::from_face_ij(0, 3, 8, 0).valid());
 	CHECK_FALSE(tile_id::from_raw(0).valid());
 	CHECK_FALSE(tile_id::from_raw(std::uint64_t{7} << 61 | 1).valid());
@@ -234,6 +236,80 @@ TEST_CASE("the frame of a tile: the vertical, the north, and positions there and
 		auto const polar{make_frame(earth, tile_at(direction, 0), 0.0)};
 		CHECK(std::abs(glm::length(polar.orientation) - 1.0) < 1e-12);
 	}
+}
+
+TEST_CASE("the tiles of the plane: 1024 m at level 13, edges every 1024 m from the zero, in integers") {
+	auto const metres_xz{[](double const X, double const Z) { return position{micrometres(X), 0, micrometres(Z)}; }};
+	auto const origin{plane_tile_at({}, surroundings_tile_level)};
+	REQUIRE(origin.valid());
+	CHECK(origin.planar());
+	CHECK(origin.level() == surroundings_tile_level);
+	CHECK(origin.to_face_ij().i == 4096);
+	CHECK(origin.to_face_ij().j == 4096);
+	CHECK(plane_tile_centre(origin) == metres_xz(512.0, 512.0));
+	// the edges every 1024 m: the last micrometre before one is still in the tile
+	CHECK(plane_tile_at(metres_xz(1023.999999, 0.0), surroundings_tile_level) == origin);
+	CHECK(plane_tile_at(metres_xz(1024.0, 0.0), surroundings_tile_level).to_face_ij().i == 4097);
+	CHECK(plane_tile_at(metres_xz(-0.000001, 0.0), surroundings_tile_level).to_face_ij().i == 4095);
+	CHECK(plane_tile_at(metres_xz(-131'072.0, 250'000.0), surroundings_tile_level).to_face_ij().i == 4096 - 128);
+	// a region of the logic is 8192 m
+	auto const region{plane_tile_at(metres_xz(8191.999999, 8191.999999), logic_region_level)};
+	CHECK(region == origin.parent(logic_region_level));
+	CHECK(plane_tile_centre(region) == metres_xz(4096.0, 4096.0));
+	// y doesn't count; the square ends at ±4194.304 km
+	CHECK(plane_tile_at({0, 2'000'000'000, 0}, surroundings_tile_level) == origin);
+	CHECK(plane_tile_at(metres_xz(-4'194'304.0, 0.0), surroundings_tile_level).to_face_ij().i == 0);
+	CHECK_FALSE(plane_tile_at(metres_xz(4'194'304.0, 0.0), surroundings_tile_level).valid());
+	CHECK_FALSE(plane_tile_at(metres_xz(0.0, -4'194'304.000001), surroundings_tile_level).valid());
+	// the middle of every tile of a level is in that tile
+	for (auto const tile : {tile_id::from_face_ij(plane_face, 13, 0, 8191), tile_id::from_face_ij(plane_face, 28, 12345, 99), tile_id::from_face_ij(plane_face, 2, 3, 1)})
+		CHECK(plane_tile_at(plane_tile_centre(tile), tile.level()) == tile);
+}
+
+TEST_CASE("the tiles of the plane have neighbours within the square, in Hilbert order, and frames with no rotation") {
+	auto const side{std::uint32_t{1} << 4};
+	for (std::uint32_t i = 0; i < side; ++i) {
+		for (std::uint32_t j = 0; j < side; ++j) {
+			auto const tile{tile_id::from_face_ij(plane_face, 4, i, j)};
+			auto const edges{static_cast<int>(i == 0) + static_cast<int>(j == 0) + static_cast<int>(i + 1 == side) + static_cast<int>(j + 1 == side)};
+			int beyond{0};
+			for (auto const neighbour : tile.edge_neighbours()) {
+				if (!neighbour.valid()) {
+					++beyond;
+					continue;
+				}
+				CHECK(neighbour.planar());
+				CHECK(shares_edge(neighbour, tile));
+			}
+			CHECK(beyond == edges);
+		}
+	}
+	// the Hilbert order runs through neighbours and comes back to the first tile of the plane, not onto the cube
+	auto const first{tile_id::from_raw((std::uint64_t{plane_face} << 61) | (std::uint64_t{1} << (2 * (max_tile_level - 4))))};
+	REQUIRE(first.planar());
+	auto current{first};
+	for (std::uint32_t k = 0; k + 1 < side * side; ++k) {
+		auto const next{current.next_wrapped()};
+		CHECK(shares_edge(current, next));
+		current = next;
+	}
+	CHECK(current.next_wrapped() == first);
+	// nor does the cube run onto the plane
+	auto const last_of_cube{tile_id::from_raw((std::uint64_t{plane_face} << 61) - (std::uint64_t{1} << (2 * (max_tile_level - 4))))};
+	REQUIRE(last_of_cube.face() == 5);
+	CHECK(last_of_cube.next_wrapped().face() == 0);
+	// the frame: the anchor in the middle at the height, no rotation, positions there and back exact
+	auto const tile{plane_tile_at({micrometres(-1500.25), 0, micrometres(700.5)}, surroundings_tile_level)};
+	auto const frame{make_frame(body::plane(), tile, 212.5)};
+	CHECK(frame.tile == tile);
+	CHECK(frame.anchor == position{micrometres(-1536.0), micrometres(212.5), micrometres(512.0)});
+	CHECK(frame.orientation == glm::dquat{1.0, 0.0, 0.0, 0.0});
+	position const point{micrometres(-1500.25), micrometres(230.0), micrometres(700.5)};
+	CHECK(to_local(frame, point) == to_metres(point - frame.anchor));
+	CHECK(to_position(frame, to_local(frame, point)) == point);
+	// a tile of the cube has no frame on the plane, nor a tile of the plane on the Earth
+	CHECK_FALSE(make_frame(body::plane(), tile_at({1.0, 0.0, 0.0}, 13)).tile.valid());
+	CHECK_FALSE(make_frame(body::earth(), tile).tile.valid());
 }
 
 TEST_CASE("a frame is written and read back bit for bit, and a broken record doesn't read") {
