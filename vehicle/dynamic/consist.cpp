@@ -262,6 +262,17 @@ TDynamicObject::Neighbour(int &dir) {
     return neighbour;
 };
 
+namespace {
+
+// the length of a vehicle found near this one, none when there's no vehicle
+double
+length_of( TDynamicObject const *Vehicle ) {
+
+    return ( Vehicle != nullptr ? Vehicle->physics->Dim.L : 0.0 );
+}
+
+} // namespace
+
 // updates potential collision sources
 void
 TDynamicObject::update_neighbours() {
@@ -304,7 +315,7 @@ TDynamicObject::update_neighbours() {
             neighbour.vehicle = std::get<TDynamicObject *>( lookup );
             neighbour.vehicle_end = std::get<int>( lookup );
             neighbour.distance = std::get<double>( lookup );
-            neighbour.other_length = ( neighbour.vehicle != nullptr ? neighbour.vehicle->physics->Dim.L : 0.0 );
+            neighbour.other_length = length_of( neighbour.vehicle );
 
             if( neighbour.vehicle
              && neighbour.distance < (neighbour.vehicle->physics->CategoryFlag == 2 ? 50 : 100) ) {

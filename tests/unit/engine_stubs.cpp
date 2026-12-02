@@ -19,12 +19,12 @@
 
 // settings ---------------------------------------------------------------------------------------
 
-std::atomic<global_settings *> global_settings_detail::instance{nullptr};
+std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
 
 global_settings &global_settings_detail::make() {
 	// defaults, as before reading eu07.ini
 	static global_settings settings;
-	instance.store(&settings, std::memory_order_release);
+	instance.store(&settings, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()
 	return settings;
 }
 
