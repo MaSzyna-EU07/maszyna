@@ -881,14 +881,14 @@ inline std::string_view name_of( global_settings::derailment_model const Model )
 namespace global_settings_detail
 {
 // zero until the settings are made: set before any other thread starts
-extern std::atomic<global_settings *> instance;
+extern std::atomic<global_settings *> instance; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
 // makes the settings on the first call, keeps the pointer to them
 global_settings &make();
 } // namespace global_settings_detail
 
 inline global_settings &GetGlobalSettings()
 {
-	auto *const instance{global_settings_detail::instance.load(std::memory_order_acquire)};
+	auto *const instance{global_settings_detail::instance.load(std::memory_order_acquire)}; // NOSONAR(cpp:S8417): acquire pairs with the release store of make(), which is all a reader needs; seq_cst would cost a fence on each use of Global
 	return instance != nullptr ? *instance : global_settings_detail::make();
 }
 

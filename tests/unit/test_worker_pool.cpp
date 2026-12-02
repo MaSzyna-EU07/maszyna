@@ -40,7 +40,7 @@ struct multithreading_on
 bool each_once(worker_pool &Pool, std::size_t const Count, std::size_t const Threads)
 {
 	std::vector<std::atomic<int>> calls(Count);
-	Pool.run(Count, Threads, [&](std::size_t const Index) { calls[Index].fetch_add(1, std::memory_order_relaxed); });
+	Pool.run(Count, Threads, [&calls](std::size_t const Index) { calls[Index].fetch_add(1, std::memory_order_relaxed); });
 	return std::ranges::all_of(calls, [](std::atomic<int> const &Calls) { return Calls.load() == 1; });
 }
 
@@ -96,7 +96,7 @@ TEST_CASE("worker pool: the threads of the pool take part in the work")
 	worker_pool pool;
 	// a job of two calls which wait for each other: it ends only if a thread of the pool takes one of them
 	std::atomic<int> arrived{0};
-	pool.run(2, 2, [&](std::size_t) {
+	pool.run(2, 2, [&arrived](std::size_t) {
 		arrived.fetch_add(1);
 		while (arrived.load() < 2)
 		{
@@ -107,7 +107,7 @@ TEST_CASE("worker pool: the threads of the pool take part in the work")
 	// and again once it went to sleep
 	std::this_thread::sleep_for(worker_pool::spin_time * 4);
 	arrived = 0;
-	pool.run(2, 2, [&](std::size_t) {
+	pool.run(2, 2, [&arrived](std::size_t) {
 		arrived.fetch_add(1);
 		while (arrived.load() < 2)
 		{

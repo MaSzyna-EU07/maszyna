@@ -54,7 +54,7 @@ class worker_pool
 	{
 		std::binary_semaphore start{0}; // released to wake the thread from its sleep
 		std::atomic<bool> sleeping{false}; // set by the thread before it sleeps, taken by the one which wakes it
-		std::thread thread;
+		std::jthread thread; // joined by the destructor of the pool
 	};
 
 	// the ticket of a job: its number in the upper bits, the seats left for the threads of the pool in the lower ones
@@ -66,9 +66,9 @@ class worker_pool
 	// Seen: the number of the last job before the thread was made, which isn't for it
 	void worker(thread_data &Data, std::uint64_t Seen);
 	// the ticket of the first job after the one numbered Seen: looked out for, then slept for
-	std::uint64_t next_job(thread_data &Data, std::uint64_t const Seen);
+	std::uint64_t next_job(thread_data &Data, std::uint64_t const Seen) const;
 	// wakes up to Count sleeping threads while the job of the ticket has seats left
-	void wake(std::uint64_t const Job, std::size_t Count);
+	void wake(std::uint64_t const Job, std::size_t Count) const;
 	// takes the indices left of the current job
 	void work(std::function<void(std::size_t)> const &Work, std::size_t const Count);
 

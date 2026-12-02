@@ -77,7 +77,7 @@ void worker_pool::grow(std::size_t const Workers)
 	while (m_threads.size() < Workers)
 	{
 		auto &data{*m_threads.emplace_back(std::make_unique<thread_data>())};
-		data.thread = std::thread(&worker_pool::worker, this, std::ref(data), seen);
+		data.thread = std::jthread(&worker_pool::worker, this, std::ref(data), seen);
 	}
 }
 
@@ -97,14 +97,14 @@ void worker_pool::run(std::size_t const Count, std::size_t const Threads, std::f
 	// the job is set before its ticket: the threads take it from there
 	m_work = &Work;
 	m_count = Count;
-	m_next.store(0, std::memory_order_relaxed);
-	m_finished.store(0, std::memory_order_relaxed);
+	m_next.store(0, std::memory_order_relaxed); // NOSONAR(cpp:S8417): no thread of the pool looks at it before the seq_cst store of the ticket below publishes it
+	m_finished.store(0, std::memory_order_relaxed); // NOSONAR(cpp:S8417): no thread of the pool looks at it before the seq_cst store of the ticket below publishes it
 	{
 		std::scoped_lock lock(m_mutex);
 		m_exception = nullptr;
 	}
 	auto const seats{static_cast<std::uint64_t>(threads - 1)};
-	auto const job{(m_ticket.load(std::memory_order_relaxed) >> seat_bits) + 1};
+	auto const job{(m_ticket.load(std::memory_order_relaxed) >> seat_bits) + 1}; // NOSONAR(cpp:S8417): only this thread changes the job number, so it reads its own last store
 	m_ticket.store((job << seat_bits) | seats);
 	wake(job, 2);
 	// the calling thread works too
@@ -114,14 +114,15 @@ void worker_pool::run(std::size_t const Count, std::size_t const Threads, std::f
 	auto ticket{m_ticket.load()};
 	while (false == m_ticket.compare_exchange_weak(ticket, job << seat_bits))
 	{
+		// nothing else to do: a failed exchange has put the current ticket in ticket, and it is tried again with that
 	}
 	auto const joined{static_cast<std::size_t>(seats - (ticket & seat_mask))};
 	spin_budget budget{spin_time};
-	for (auto finished{m_finished.load(std::memory_order_acquire)}; finished != joined; finished = m_finished.load(std::memory_order_acquire))
+	for (auto finished{m_finished.load(std::memory_order_acquire)}; finished != joined; finished = m_finished.load(std::memory_order_acquire)) // NOSONAR(cpp:S8417): acquire pairs with the release add of the threads done with the job
 	{
 		if (budget.spent())
 		{
-			m_finished.wait(finished, std::memory_order_acquire);
+			m_finished.wait(finished, std::memory_order_acquire); // NOSONAR(cpp:S8417): acquire pairs with the release add of the threads done with the job
 		}
 	}
 	m_work = nullptr;
@@ -136,16 +137,15 @@ void worker_pool::run(std::size_t const Count, std::size_t const Threads, std::f
 	}
 }
 
-void worker_pool::wake(std::uint64_t const Job, std::size_t Count)
+void worker_pool::wake(std::uint64_t const Job, std::size_t Count) const
 {
-	for (auto &data : m_threads)
+	for (auto const &data : m_threads)
 	{
 		if (Count == 0)
 		{
 			return;
 		}
-		auto const ticket{m_ticket.load()};
-		if ((ticket >> seat_bits) != Job || (ticket & seat_mask) == 0)
+		if (auto const ticket{m_ticket.load()}; (ticket >> seat_bits) != Job || (ticket & seat_mask) == 0)
 		{
 			return;
 		}
@@ -179,15 +179,15 @@ void worker_pool::work(std::function<void(std::size_t)> const &Work, std::size_t
 	}
 }
 
-std::uint64_t worker_pool::next_job(thread_data &Data, std::uint64_t const Seen)
+std::uint64_t worker_pool::next_job(thread_data &Data, std::uint64_t const Seen) const
 {
-	auto ticket{m_ticket.load(std::memory_order_acquire)};
+	auto ticket{m_ticket.load(std::memory_order_acquire)}; // NOSONAR(cpp:S8417): acquire pairs with the seq_cst store of the ticket, which publishes the job set before it
 	spin_budget budget{spin_time};
 	while ((ticket >> seat_bits) == Seen)
 	{
 		if (false == budget.spent())
 		{
-			ticket = m_ticket.load(std::memory_order_acquire);
+			ticket = m_ticket.load(std::memory_order_acquire); // NOSONAR(cpp:S8417): acquire pairs with the seq_cst store of the ticket, which publishes the job set before it
 			continue;
 		}
 		// to sleep: the flag first, then a last look. a job set after it finds the flag and wakes the thread, one set before it
@@ -198,7 +198,7 @@ std::uint64_t worker_pool::next_job(thread_data &Data, std::uint64_t const Seen)
 		{
 			Data.start.acquire();
 		}
-		ticket = m_ticket.load(std::memory_order_acquire);
+		ticket = m_ticket.load(std::memory_order_acquire); // NOSONAR(cpp:S8417): acquire pairs with the seq_cst store of the ticket, which publishes the job set before it
 		budget = spin_budget{spin_time};
 	}
 	return ticket;
@@ -234,7 +234,7 @@ void worker_pool::worker(thread_data &Data, std::uint64_t Seen)
 		}
 		wake(Seen, 2);
 		work(*m_work, m_count);
-		m_finished.fetch_add(1, std::memory_order_release);
+		m_finished.fetch_add(1, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the work of this thread to the acquire load of the thread which waits for the job
 		m_finished.notify_one();
 	}
 	set_thread_random_engine(nullptr);
