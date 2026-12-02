@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -80,40 +81,111 @@ bool get_varint(std::string_view const Bytes, std::size_t &Position, std::uint64
 	return false;
 }
 
+void put_bits(std::string &Output, double const Value) {
+	put_varint(Output, std::bit_cast<std::uint64_t>(Value));
+}
+
+void put_bits(std::string &Output, float const Value) {
+	put_varint(Output, std::bit_cast<std::uint32_t>(Value));
+}
+
+bool get_bits(std::string_view const Bytes, std::size_t &Position, double &Value) {
+	std::uint64_t raw{0};
+	if (!get_varint(Bytes, Position, raw))
+		return false;
+	Value = std::bit_cast<double>(raw);
+	return true;
+}
+
+bool get_bits(std::string_view const Bytes, std::size_t &Position, float &Value) {
+	std::uint64_t raw{0};
+	if (!get_varint(Bytes, Position, raw) || raw > 0xFFFF'FFFFULL)
+		return false;
+	Value = std::bit_cast<float>(static_cast<std::uint32_t>(raw));
+	return true;
+}
+
+void put_context(std::string &Output, context const &Context) {
+	Output.push_back(static_cast<char>((Context.has_offset ? 1 : 0) | (Context.has_scale ? 2 : 0)));
+	put_bits(Output, Context.offset_x);
+	put_bits(Output, Context.offset_y);
+	put_bits(Output, Context.offset_z);
+	put_bits(Output, Context.scale_x);
+	put_bits(Output, Context.scale_y);
+	put_bits(Output, Context.scale_z);
+	put_bits(Output, Context.rotation_x);
+	put_bits(Output, Context.rotation_y);
+	put_bits(Output, Context.rotation_z);
+}
+
+bool get_context(std::string_view const Bytes, std::size_t &Position, context &Context) {
+	if (Position >= Bytes.size())
+		return false;
+	auto const flags{static_cast<std::uint8_t>(Bytes[Position++])};
+	if (flags > 3)
+		return false;
+	Context.has_offset = (flags & 1) != 0;
+	Context.has_scale = (flags & 2) != 0;
+	return get_bits(Bytes, Position, Context.offset_x) && get_bits(Bytes, Position, Context.offset_y) && get_bits(Bytes, Position, Context.offset_z)
+	    && get_bits(Bytes, Position, Context.scale_x) && get_bits(Bytes, Position, Context.scale_y) && get_bits(Bytes, Position, Context.scale_z)
+	    && get_bits(Bytes, Position, Context.rotation_x) && get_bits(Bytes, Position, Context.rotation_y) && get_bits(Bytes, Position, Context.rotation_z);
+}
+
+bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uint64_t &Offset, std::size_t const Contexts, statement &Item) {
+	std::uint64_t delta{0};
+	std::uint64_t index{0};
+	if (!get_varint(Bytes, Position, delta) || !get_varint(Bytes, Position, Item.region) || !get_varint(Bytes, Position, index) || index >= Contexts)
+		return false;
+	Offset += delta;
+	Item.offset = Offset;
+	Item.context = static_cast<std::uint32_t>(index);
+	return true;
+}
+
 } // namespace
 
-std::string encode_statements(std::vector<statement> const &Statements) {
+std::uint32_t statement_table::context_index(context const &Context) {
+	if (contexts.empty() || !(contexts.back() == Context))
+		contexts.push_back(Context);
+	return static_cast<std::uint32_t>(contexts.size() - 1);
+}
+
+std::string encode_statements(statement_table const &Table) {
 	std::string bytes;
-	put_varint(bytes, Statements.size());
+	put_varint(bytes, Table.contexts.size());
+	for (auto const &item : Table.contexts)
+		put_context(bytes, item);
+	put_varint(bytes, Table.statements.size());
 	std::uint64_t previous{0};
-	for (auto const &item : Statements) {
+	for (auto const &item : Table.statements) {
 		put_varint(bytes, item.offset - previous);
 		put_varint(bytes, item.region);
+		put_varint(bytes, item.context);
 		previous = item.offset;
 	}
 	return bytes;
 }
 
-bool decode_statements(std::string_view const Bytes, std::vector<statement> &Statements) {
+bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 	std::size_t position{0};
 	std::uint64_t count{0};
 	if (!get_varint(Bytes, position, count) || count > Bytes.size())
 		return false;
-	std::vector<statement> result;
-	result.reserve(static_cast<std::size_t>(count));
-	std::uint64_t offset{0};
-	for (std::uint64_t k = 0; k < count; ++k) {
-		std::uint64_t delta{0};
-		statement item;
-		if (!get_varint(Bytes, position, delta) || !get_varint(Bytes, position, item.region))
+	statement_table result;
+	result.contexts.resize(static_cast<std::size_t>(count));
+	for (auto &item : result.contexts)
+		if (!get_context(Bytes, position, item))
 			return false;
-		offset += delta;
-		item.offset = offset;
-		result.push_back(item);
-	}
+	if (!get_varint(Bytes, position, count) || count > Bytes.size())
+		return false;
+	result.statements.resize(static_cast<std::size_t>(count));
+	std::uint64_t offset{0};
+	for (auto &item : result.statements)
+		if (!get_statement(Bytes, position, offset, result.contexts.size(), item))
+			return false;
 	if (position != Bytes.size())
 		return false;
-	Statements = std::move(result);
+	Table = std::move(result);
 	return true;
 }
 
@@ -154,7 +226,7 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 	return hash;
 }
 
-std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, std::vector<statement> const &Statements) {
+std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
 	auto const &text{Tape};
 	world_cache::file_contents contents;
 	contents.header.body = world_geometry::body::plane();
@@ -170,7 +242,7 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 		std::memcpy(block.data.data(), text.data() + start, length);
 		contents.package.push_back(std::move(block));
 	}
-	if (!Statements.empty()) {
+	if (!Statements.statements.empty()) {
 		auto const table{encode_statements(Statements)};
 		world_cache::package_block block;
 		block.tag = statements_tag;

@@ -76,7 +76,7 @@ TEST_CASE("the logic cache is read back while it's current, and refused when the
 	CHECK_FALSE(world_logic_cache::read(folder.path("missing.logic.eu07"), engine, settings, back).empty());
 }
 
-TEST_CASE("the statements of the logic cache: their regions of 8192 m and their table as bytes") {
+TEST_CASE("the statements of the logic cache: their regions of 8192 m, their transformations and their table as bytes") {
 	// a region of the logic is a tile of level 10 of the plane, 8192 m from the zero of .scn
 	auto const at_zero{world_logic_cache::statement_region(0.0, 0.0)};
 	CHECK(at_zero != 0);
@@ -84,9 +84,22 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m and their 
 	CHECK(world_logic_cache::statement_region(8192.0, 0.0) != at_zero);
 	CHECK(world_logic_cache::statement_region(-0.001, 0.0) != at_zero);
 	CHECK(world_geometry::tile_id::from_raw(at_zero).level() == world_geometry::logic_region_level);
-	std::vector<world_logic_cache::statement> const table{{0, 0}, {17, at_zero}, {17'000'000'000ULL, world_logic_cache::statement_region(400'000.0, -3.5)}, {17'000'000'123ULL, 0}};
+	world_logic_cache::statement_table table;
+	world_logic_cache::context plain;
+	world_logic_cache::context moved;
+	moved.has_offset = true;
+	moved.offset_x = 24000.123456789;
+	moved.offset_z = -48000.5;
+	moved.rotation_y = 37.5f;
+	moved.has_scale = true;
+	moved.scale_x = 1.5f;
+	CHECK(table.context_index(plain) == 0);
+	CHECK(table.context_index(plain) == 0);
+	CHECK(table.context_index(moved) == 1);
+	CHECK(table.context_index(plain) == 2);
+	table.statements = {{0, 0, 0}, {17, at_zero, 1}, {17'000'000'000ULL, world_logic_cache::statement_region(400'000.0, -3.5), 1}, {17'000'000'123ULL, 0, 2}};
 	auto const bytes{world_logic_cache::encode_statements(table)};
-	std::vector<world_logic_cache::statement> back;
+	world_logic_cache::statement_table back;
 	REQUIRE(world_logic_cache::decode_statements(bytes, back));
 	CHECK(back == table);
 	for (std::size_t length = 0; length < bytes.size(); ++length)

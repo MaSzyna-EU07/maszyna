@@ -22,7 +22,7 @@ struct deserializer_state {
 	// the tape it replays and their reader
 	parser_tape::writer recorder;
 	// the statements of the scenery on the tape being recorded, with their regions
-	std::vector<world_logic_cache::statement> statements;
+	world_logic_cache::statement_table statements;
 	std::string tape;
 	parser_tape::reader replayer;
 	bool recording { false };

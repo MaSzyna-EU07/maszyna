@@ -226,8 +226,26 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     std::string token { Input.getToken<std::string>() };
     while( false == token.empty() ) {
 
+        world_logic_cache::context context;
         if( true == state->recording ) {
             simulation::Region->take_insert();
+            // the transformations the statement is read with
+            auto const &location { Scratchpad.location };
+            context.has_offset = ( false == location.offset.empty() );
+            if( context.has_offset ) {
+                context.offset_x = location.offset.top().x;
+                context.offset_y = location.offset.top().y;
+                context.offset_z = location.offset.top().z;
+            }
+            context.has_scale = ( false == location.scale.empty() );
+            if( context.has_scale ) {
+                context.scale_x = location.scale.top().x;
+                context.scale_y = location.scale.top().y;
+                context.scale_z = location.scale.top().z;
+            }
+            context.rotation_x = location.rotation.x;
+            context.rotation_y = location.rotation.y;
+            context.rotation_z = location.rotation.z;
         }
 		auto lookup = state->functionmap.find( token );
 		if( lookup != state->functionmap.end() ) {
@@ -251,7 +269,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             if( auto const location { simulation::Region->take_insert() }; location.has_value() ) {
                 item.region = world_logic_cache::statement_region( location->x, location->z );
             }
-            state->statements.push_back( item );
+            item.context = state->statements.context_index( context );
+            state->statements.statements.push_back( item );
             statementstart = state->recorder.position();
         }
 
@@ -284,14 +303,14 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         else {
             std::set<std::uint64_t> regions;
             std::size_t packagewide { 0 };
-            for( auto const &item : state->statements ) {
+            for( auto const &item : state->statements.statements ) {
                 if( item.region == 0 ) { ++packagewide; }
                 else { regions.insert( item.region ); }
             }
             WriteLog(
                 "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
-                + std::to_string( bytes.size() ) + " bytes; " + std::to_string( state->statements.size() ) + " statements in " + std::to_string( regions.size() )
-                + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package" );
+                + std::to_string( bytes.size() ) + " bytes; " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
+                + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations" );
         }
         state->recording = false;
     }

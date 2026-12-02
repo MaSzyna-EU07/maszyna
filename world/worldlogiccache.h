@@ -34,15 +34,47 @@ inline constexpr std::uint32_t statements_tag{world_cache::four_cc('S', 'T', 'M'
 struct statement {
 	std::uint64_t offset{0};
 	std::uint64_t region{0};
+	// the index of the transformations the statement was read with, in the list of contexts
+	std::uint32_t context{0};
 
 	friend bool operator==(statement const &, statement const &) = default;
 };
+
+// the transformations in force as a statement is read: the top of the origin stack and of the scale stack, if any, and the rotation;
+// what a region loaded on its own has to set before each of its statements, the directives that set them being of the whole package.
+// kept as the bits of the numbers, so they come back exactly
+struct context {
+	bool has_offset{false};
+	double offset_x{0.0};
+	double offset_y{0.0};
+	double offset_z{0.0};
+	bool has_scale{false};
+	float scale_x{1.0f};
+	float scale_y{1.0f};
+	float scale_z{1.0f};
+	float rotation_x{0.0f};
+	float rotation_y{0.0f};
+	float rotation_z{0.0f};
+
+	friend bool operator==(context const &, context const &) = default;
+};
+
+// the statements and the contexts they refer to
+struct statement_table {
+	std::vector<statement> statements;
+	std::vector<context> contexts;
+
+	friend bool operator==(statement_table const &, statement_table const &) = default;
+	// the index of the context, added when it differs from the last one
+	std::uint32_t context_index(context const &Context);
+};
 // the region of a statement that put its first node or shape at the point, in metres of the scenery
 std::uint64_t statement_region(double X, double Z);
-// the table as bytes: the offsets as differences, in variable-length integers
-std::string encode_statements(std::vector<statement> const &Statements);
+// the table as bytes: the contexts with the bits of their numbers, then the statements, the offsets as differences, in
+// variable-length integers
+std::string encode_statements(statement_table const &Table);
 // returns false, leaving the table as it was, if the bytes aren't a whole table
-bool decode_statements(std::string_view Bytes, std::vector<statement> &Statements);
+bool decode_statements(std::string_view Bytes, statement_table &Table);
 // the tape goes into package blocks of this size at most
 inline constexpr std::size_t tape_part_size{64u * 1024u * 1024u};
 
@@ -70,7 +102,7 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 
 // writes the cache of the tape (its bytes, and the names of the files it was recorded from), through a temporary file. returns the
 // empty string on success, the reason of the failure otherwise
-std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, std::vector<statement> const &Statements = {});
+std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements = {});
 // reads the bytes of the tape of the cache, if the cache is there and current: of this engine, whole, and made from the files and
 // settings as they are now. returns the empty string when the tape can be replayed, the reason why not otherwise
 std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape);
