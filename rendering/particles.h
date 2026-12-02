@@ -145,6 +145,9 @@ public:
     std::size_t
         max_particles() const {
             return m_max_particles; }
+    // the longest a particle of the source lives, s: until its opacity runs out (opacity_change:); 0 if it never does
+    float
+        lifetime() const;
     // share of the opacity of a particle the age has let through so far, 0-1 (fade_in:)
     float
         fade_in( float const Age ) const {
@@ -236,6 +239,9 @@ private:
     // m from the camera up to which such a source throws all its particles, and from which none (snow_wake::Detail)
     float m_detailfull { 0.f };
     float m_detailnone { 0.f };
+    // such a source taken back from its vehicle (snow_wake::SourcePool): it throws no more, the particles it threw live out
+    // their time. one never lent to a vehicle has none and is passed over
+    bool m_resting { false };
     // the vector of m_span along the world axes now
     glm::vec3 span() const;
     // where the source was at the last update of the particles worked out on the cpu, for the velocity it carries them with
@@ -270,12 +276,17 @@ public:
         insert( std::string const &Sourcetemplate, TDynamicObject const *Vehicle, glm::dvec3 const Location );
     bool
         insert( std::string const &Sourcetemplate, TAnimModel const *Node, glm::dvec3 const Location );
-    // adds a vehicle to those throwing up a cloud of snow (vehicle/snowwake.h): it stirs the haze, and the source of its particles,
-    // at Location relative to the vehicle with their births spread over Length m along it, is made once it comes within their
-    // reach of the camera; its template is built in, no data file needed. Level: of gfx.snow.wake, which sets how many particles
-    // there are and how far from the camera (snow_wake::DetailOf())
+    // adds a vehicle to those throwing up a cloud of snow (vehicle/snowwake.h): it stirs the haze, and while it's within the reach
+    // of the particles from the camera, among the nearest, it's lent one of the sources of them, at Location relative to the
+    // vehicle with their births spread over Length m along it. the sources are made with the first such vehicle, all at once,
+    // from a template built in, no data file needed. Level: of gfx.snow.wake, which sets how many particles there are, how far
+    // from the camera and for how many vehicles (snow_wake::DetailOf())
     void
         insert_snow_wake( TDynamicObject const *Vehicle, glm::dvec3 const Location, float const Length, int const Level );
+    // the vehicles were moved elsewhere (a snapshot put back): the snow they threw up where they were is gone, and the sources of
+    // the particles are taken back from them, to be lent again where they are now
+    void
+        snow_wake_moved();
     // updates state of all owned emitters
     void
         update();
@@ -311,15 +322,13 @@ public:
 private:
 // types
     using source_map = std::unordered_map<std::string, smoke_source>;
-    // a vehicle which threw up snow: it stirs the haze while it's near enough, and its particles get a source the first time it
-    // comes within their reach of the camera. a source keeps its places of the gpu for good, so a vehicle never seen from close by
-    // takes none
+    // a vehicle which threw up snow: it stirs the haze while it's near enough, and its particles are thrown by a source of the
+    // pool while it has one (snow_wake::SourcePool)
     struct snow_stirrer {
         TDynamicObject const *vehicle;
         glm::dvec3 location; // of the source, relative to the vehicle
         float length; // the births spread over it along the vehicle
         int level; // of gfx.snow.wake
-        bool sourced { false };
     };
 // methods
     smoke_source *
@@ -327,12 +336,19 @@ private:
     void
         update_snow_stirrers( double const Timedelta );
     void
-        add_snow_wake_source( snow_stirrer const &Stirrer );
+        make_snow_wake_sources( int const Level );
+    void
+        apply_snow_wake_changes( std::vector<snow_wake::SourcePool::Change> const &Changes );
 // members
     source_map m_sourcetemplates; // cached particle emitter configurations
     std::optional<smoke_source> m_snowwaketemplate; // made the first time a vehicle throws up snow
     source_sequence m_sources; // all owned particle emitters
     std::vector<snow_stirrer> m_snowstirrers; // the vehicles which threw up snow, in the order they did
+    snow_wake::SourcePool m_snowpool; // the sources of their particles, lent to the nearest...
+    std::vector<std::size_t> m_snowsources; // ...which are these of m_sources, one for each of the pool
+    snow_wake::SourcePool::Rules m_snowrules;
+    std::vector<snow_wake::Candidate> m_snowcandidates; // of an update, kept for its storage
+    double m_time { 0.0 }; // s the particles went on for, a clock which only goes forward
     snow_wake::Haze m_snowhaze;
     bool m_gpu { false };
     std::uint64_t m_updates { 0 };

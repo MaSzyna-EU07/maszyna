@@ -80,6 +80,121 @@ TEST_CASE("snow wake: the particles are the detail next to the camera, fewer at 
 	CHECK(snow_wake::DetailShare(medium, 75.0) > 0.f);
 }
 
+TEST_CASE("snow wake sources: a fixed number for the vehicles near the camera, within the places of the gpu")
+{
+	auto const none{snow_wake::DetailOf(snow_wake::LEVEL_NONE)};
+	auto const medium{snow_wake::DetailOf(snow_wake::LEVEL_MEDIUM)};
+	auto const most{snow_wake::DetailOf(snow_wake::LEVEL_MAX)};
+	CHECK(none.sources == 0);
+	CHECK(medium.sources > 0);
+	CHECK(medium.sources <= most.sources);
+	// a small share of the places of particles of the gpu (rendering/common/gpuparticles.cpp, 1 << 19), the smoke has the rest
+	CHECK(most.sources * most.places < (std::size_t{1} << 19) / 4);
+	CHECK(medium.sources * medium.places < (std::size_t{1} << 19) / 4);
+}
+
+namespace
+{
+
+snow_wake::SourcePool::Rules const sourceRules{110.0, 3.0};
+
+std::vector<std::size_t> lentVehicles(snow_wake::SourcePool const &Pool)
+{
+	std::vector<std::size_t> result;
+	for (std::size_t source = 0; source < Pool.Size(); ++source)
+	{
+		if (auto const vehicle{Pool.VehicleOf(source)}; vehicle != snow_wake::SourcePool::NONE)
+		{
+			result.emplace_back(vehicle);
+		}
+	}
+	std::ranges::sort(result);
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("snow wake sources: lent to the nearest vehicles within the reach, as many as there are")
+{
+	snow_wake::SourcePool pool{2};
+	std::vector<snow_wake::Candidate> const candidates{{0, 90.0, true}, {1, 10.0, true}, {2, 50.0, true}, {3, 200.0, true}, {4, 5.0, false}};
+	auto const &changes{pool.Lend(candidates, 0.0, sourceRules)};
+	CHECK(changes.size() == 2);
+	CHECK(lentVehicles(pool) == std::vector<std::size_t>{1, 2});
+	// the same again: nothing changes, no source goes over to another vehicle
+	CHECK(pool.Lend(candidates, 0.1, sourceRules).empty());
+	CHECK(lentVehicles(pool) == std::vector<std::size_t>{1, 2});
+	// the size stays: the storage of the particles is laid out once
+	CHECK(pool.Size() == 2);
+	CHECK(pool.VehicleOf(7) == snow_wake::SourcePool::NONE);
+}
+
+TEST_CASE("snow wake sources: kept a little past the reach, taken back beyond it, off the tracks or gone")
+{
+	snow_wake::SourcePool pool{3};
+	pool.Lend(std::vector<snow_wake::Candidate>{{0, 100.0, true}, {1, 100.0, true}, {2, 100.0, true}}, 0.0, sourceRules);
+	REQUIRE(lentVehicles(pool) == std::vector<std::size_t>{0, 1, 2});
+	// 0 just past the reach keeps it; 1 far past it, 2 not on the tracks any more
+	auto const &changes{pool.Lend(std::vector<snow_wake::Candidate>{{0, 115.0, true}, {1, 130.0, true}, {2, 50.0, false}}, 1.0, sourceRules)};
+	CHECK(changes.size() == 2);
+	CHECK(std::ranges::all_of(changes, [](snow_wake::SourcePool::Change const &Change) { return Change.vehicle == snow_wake::SourcePool::NONE; }));
+	CHECK(lentVehicles(pool) == std::vector<std::size_t>{0});
+	// one the caller no longer gives gives its source back too
+	pool.Lend(std::vector<snow_wake::Candidate>{}, 2.0, sourceRules);
+	CHECK(lentVehicles(pool).empty());
+}
+
+TEST_CASE("snow wake sources: one taken back is lent again only once the particles it threw are gone")
+{
+	snow_wake::SourcePool pool{1};
+	pool.Lend(std::vector<snow_wake::Candidate>{{0, 20.0, true}}, 0.0, sourceRules);
+	// 0 leaves the tracks at 1 s, 1 comes near: the particles of 0 live until 4 s
+	std::vector<snow_wake::Candidate> const after{{0, 20.0, false}, {1, 30.0, true}};
+	pool.Lend(after, 1.0, sourceRules);
+	CHECK(lentVehicles(pool).empty());
+	CHECK(pool.Lend(after, 3.9, sourceRules).empty());
+	auto const &changes{pool.Lend(after, 4.0, sourceRules)};
+	REQUIRE(changes.size() == 1);
+	CHECK(changes.front().source == 0);
+	CHECK(changes.front().vehicle == 1);
+}
+
+TEST_CASE("snow wake sources: a vehicle much nearer the camera takes over the furthest source, once its particles are gone")
+{
+	snow_wake::SourcePool pool{2};
+	pool.Lend(std::vector<snow_wake::Candidate>{{0, 100.0, true}, {1, 60.0, true}}, 0.0, sourceRules);
+	REQUIRE(lentVehicles(pool) == std::vector<std::size_t>{0, 1});
+	// a little nearer than the furthest one isn't enough: no swapping back and forth
+	CHECK(pool.Lend(std::vector<snow_wake::Candidate>{{0, 100.0, true}, {1, 60.0, true}, {2, 90.0, true}}, 0.5, sourceRules).empty());
+	// 2 and 3 come close: each takes the source of one of the furthest, which throws no more
+	std::vector<snow_wake::Candidate> const closer{{0, 100.0, true}, {1, 60.0, true}, {2, 10.0, true}, {3, 20.0, true}};
+	auto const &changes{pool.Lend(closer, 1.0, sourceRules)};
+	CHECK(changes.size() == 2);
+	CHECK(lentVehicles(pool).empty());
+	// the next updates wait for them rather than take more
+	CHECK(pool.Lend(closer, 2.0, sourceRules).empty());
+	// free: the two near ones get them, and keep them
+	CHECK(pool.Lend(closer, 4.0, sourceRules).size() == 2);
+	CHECK(lentVehicles(pool) == std::vector<std::size_t>{2, 3});
+	CHECK(pool.Lend(closer, 5.0, sourceRules).empty());
+}
+
+TEST_CASE("snow wake sources: all taken back when the vehicles are moved elsewhere")
+{
+	snow_wake::SourcePool pool{2};
+	std::vector<snow_wake::Candidate> const candidates{{0, 10.0, true}, {1, 20.0, true}};
+	pool.Lend(candidates, 0.0, sourceRules);
+	CHECK(pool.TakeBackAll(1.0, sourceRules.drain).size() == 2);
+	CHECK(lentVehicles(pool).empty());
+	// nothing to take back from a pool with none lent, or with no sources at all
+	CHECK(pool.TakeBackAll(1.5, sourceRules.drain).empty());
+	CHECK(snow_wake::SourcePool{}.TakeBackAll(0.0, 1.0).empty());
+	// lent again where they are, after the particles are gone
+	CHECK(pool.Lend(candidates, 3.9, sourceRules).empty());
+	pool.Lend(candidates, 4.0, sourceRules);
+	CHECK(lentVehicles(pool) == std::vector<std::size_t>{0, 1});
+}
+
 namespace
 {
 
@@ -211,6 +326,25 @@ TEST_CASE("snow haze: the slices nothing is left of go, and the track takes a ne
 	// the next train over the same place starts from the floor again
 	runTrain(haze, 20.0, 40.0, 0.5, 1000.0);
 	CHECK(haze.State(sliceAt(haze, 999.0)).top < 2.f);
+}
+
+TEST_CASE("snow haze: cleared when the vehicles are moved elsewhere, out of date for the drawing")
+{
+	snow_wake::Haze haze;
+	auto const empty{haze.Version()};
+	// nothing to clear: what was drawn stays as it is
+	haze.Clear();
+	CHECK(haze.Version() == empty);
+	runTrain(haze, 100.0, 40.0, 2.0, 500.0);
+	REQUIRE(false == haze.Slices().empty());
+	auto const version{haze.Version()};
+	haze.Clear();
+	CHECK(haze.Slices().empty());
+	CHECK(haze.Version() != version);
+	// the places are free for a new passage
+	runTrain(haze, 20.0, 40.0, 0.5, 500.0);
+	CHECK(false == haze.Slices().empty());
+	CHECK(haze.State(sliceAt(haze, 499.0)).top < 2.f);
 }
 
 TEST_CASE("snow haze: a slower train throws up a thinner cloud")

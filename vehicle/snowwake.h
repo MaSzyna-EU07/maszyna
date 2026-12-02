@@ -9,7 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -61,6 +64,7 @@ struct Detail {
 	std::size_t places{0}; // room for the particles of a vehicle
 	float fullUpTo{0.f}; // m from the camera up to which a vehicle throws all of them...
 	float noneFrom{0.f}; // ...and from which none: the haze alone shows the cloud there
+	std::size_t sources{0}; // of the particles, lent to the vehicles nearest the camera (SourcePool)
 };
 Detail DetailOf(int const Level);
 // share of its particles a vehicle Distance m from the camera throws, 0..1
@@ -120,6 +124,8 @@ public:
 	void Stir(snow_wake::Stir const &Stirring);
 	// the time goes on by Timedelta seconds: the slices nothing is left of go
 	void Update(double const Timedelta, GroundWind const &Wind);
+	// nothing hangs in the air any more: the vehicles were moved elsewhere (a snapshot put back)
+	void Clear();
 	std::vector<Slice> const &Slices() const {
 		return m_slices; }
 	// what a slice is like now
@@ -143,6 +149,58 @@ private:
 	std::uint32_t m_pass{0};
 	std::vector<std::size_t> m_stirred; // the slices stirred since the last update: still under a vehicle
 	std::uint64_t m_version{0};
+};
+
+// a vehicle throwing up snow, as the sources of the particles see it in an update
+struct Candidate {
+	std::size_t vehicle{0}; // the caller's number for it, the same in every update
+	double distance{0.0}; // from the camera, m
+	bool throws{false}; // the time goes on for it on the tracks (TDynamicObject::bEnabled)
+};
+// the sources of the particles of the cloud: a fixed number of them, made at once, each lent in turn to a vehicle within the
+// reach of the particles, the nearest to the camera first. a source taken back from a vehicle throws no more and is lent again
+// once the particles it threw are gone: the storage of the particles on the gpu is laid out once, and no particle goes over to
+// another vehicle while it lives
+class SourcePool {
+public:
+	// a source lent to no vehicle
+	static constexpr std::size_t NONE{std::numeric_limits<std::size_t>::max()};
+	// a vehicle keeps its source up to this share of the reach further: one going to and fro over its edge doesn't swap it
+	static constexpr double KEEP{1.1};
+	// a vehicle nearer the camera than the furthest one with a source by this much, m, takes the source over once it's free
+	static constexpr double NEARER{25.0};
+	// a source lent to a vehicle in an update, or taken back from it (vehicle NONE)
+	struct Change {
+		std::size_t source{0};
+		std::size_t vehicle{NONE};
+	};
+	struct Rules {
+		double reach{0.0}; // m from the camera within which a vehicle gets a source (Detail::noneFrom)
+		double drain{0.0}; // s the particles of a source live after its last birth
+	};
+	explicit SourcePool(std::size_t const Size = 0);
+	std::size_t Size() const {
+		return m_sources.size(); }
+	// the vehicle the source is lent to, NONE for none
+	std::size_t VehicleOf(std::size_t const Source) const;
+	// the sources lent and taken back in the update at Time, s, a clock which only goes forward
+	std::vector<Change> const &Lend(std::span<Candidate const> const Candidates, double const Time, Rules const &By);
+	// every source taken back at Time: the vehicles were moved elsewhere
+	std::vector<Change> const &TakeBackAll(double const Time, double const Drain);
+private:
+	struct Lending {
+		std::size_t vehicle{NONE};
+		double freeAt{0.0}; // when the particles it threw are gone
+	};
+	void takeBack(std::size_t const Source, double const Free);
+	void takeBackLeft(std::span<Candidate const> const Candidates, double const Time, Rules const &By);
+	std::size_t freeSource(double const Time) const;
+	std::size_t drainingCount(double const Time) const;
+	std::size_t furthestLent(double const Beyond) const;
+	std::vector<Lending> m_sources;
+	std::unordered_map<std::size_t, double> m_distances; // of the vehicles throwing snow in the update, by their number
+	std::vector<Candidate> m_waiting;
+	std::vector<Change> m_changes;
 };
 
 } // namespace snow_wake

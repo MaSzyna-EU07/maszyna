@@ -58,8 +58,8 @@ void TDynamicObject::snow_on_track( TTrackParam &Track ) {
     m_snowlifted = snow_wake::Lifted( m_snowahead, tunnel ? 0.0 : static_cast<double>( snow.depth() ) );
     m_snowthrown = snow_wake::Strength( { physics->V(), m_snowlifted, snow.fresh(), snow.wetness() } );
     // the first time it goes through snow which can fly up, it joins the vehicles throwing up a cloud: it stirs the haze of the
-    // snow over its track, and once near the camera it gets the source of the particles of its cloud, all along it a little over
-    // the heads of the rails (particle_manager::update())
+    // snow over its track, and while it's among the nearest to the camera within the reach of the particles of its cloud, it's
+    // lent a source of them, all along it a little over the heads of the rails (particle_manager::update())
     if( auto const level { SnowWakeLevel() }; moving && ( false == m_snowwake ) && ( m_snowlifted > 0.02 ) && ( level > snow_wake::LEVEL_NONE ) ) {
         m_snowwake = true;
         simulation::Particles.insert_snow_wake( this, { 0.0, 0.25, 0.0 }, static_cast<float>( std::max( physics->Dim.L - 1.0, 1.0 ) ), level );

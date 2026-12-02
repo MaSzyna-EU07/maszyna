@@ -206,8 +206,8 @@ vehicle meets the snow on the track, the ones behind it lift what lies beside th
 | `gfx.snow.wake` | what is drawn |
 |---|---|
 | `no` | nothing |
-| `medium` (the default; `yes` is the same) | the haze of the snow on a map of 3 m a texel, and up to 700 particles a vehicle within 110 m of the camera |
-| `max` | the haze on a map of 1.5 m a texel, and up to 1400 particles a vehicle within 200 m of the camera |
+| `medium` (the default; `yes` is the same) | the haze of the snow on a map of 3 m a texel, and up to 700 particles a vehicle for the 32 vehicles nearest the camera within 110 m of it |
+| `max` | the haze on a map of 1.5 m a texel, and up to 1400 particles a vehicle for the 48 vehicles nearest the camera within 200 m of it |
 
 The cloud has two parts:
 
@@ -230,8 +230,16 @@ Why the cloud isn't made of particles alone: it was at first, with a source unde
 half a minute. A vehicle then took 48 000 places of particles (all of them simulated and looked through every frame, used or
 not), the particles of a long train in deep powder were half a million billboards of 2.4 m drawn over one another, and behind
 the last vehicle the sources of its wheel sets showed as separate jets. The haze has no such places, and the particles take 700
-or 1400 places a vehicle, only for the vehicles which came within the reach of the particles of the camera (110 or 200 m): a
-vehicle stirs the haze from the first time it throws up snow, and gets its source of particles the first time it's that near.
+or 1400 places a vehicle, only for the vehicles within the reach of the particles of the camera (110 or 200 m).
+
+The sources of the particles are a fixed number, 32 at `medium` and 48 at `max`, made together the first time a vehicle throws up
+snow, so the storage of the particles on the gpu is laid out once and a train coming near doesn't make it lay them out again.
+A vehicle stirs the haze from the first time it throws up snow. While it's within the reach of the particles it's lent a free
+source, the nearest to the camera first, and keeps it up to a tenth further than the reach. A source given back (the vehicle went
+beyond that, left the tracks, or a snapshot was put back) throws no more and is lent again only once the particles it threw are
+gone, so none of them goes over to another vehicle. When there are more vehicles within the reach than sources, one 25 m or more
+nearer the camera than the furthest with a source gets that source once its particles are gone; the ones without a source show
+their cloud with the haze. Putting a snapshot back clears the haze, which hung where the vehicles were before.
 
 ## In a network session and in a test run
 

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 
 namespace {
 
@@ -66,14 +67,15 @@ int snow_wake::ParseLevel(std::string_view const Value)
 snow_wake::Detail snow_wake::DetailOf(int const Level)
 {
 	// a particle lives up to about 3 seconds and a vehicle throws up to 4 times the rate (RateScale()): the places are the
-	// most alive at once, with a margin
+	// most alive at once, with a margin. the sources: about the vehicles of two tracks within the reach, 20 m each; the ones
+	// beyond them show the cloud with the haze alone. 32 * 700 and 48 * 1400 places, a small share of those of the gpu
 	if (Level >= LEVEL_MAX)
 	{
-		return {90.f, 1400, 70.f, 200.f};
+		return {90.f, 1400, 70.f, 200.f, 48};
 	}
 	if (Level == LEVEL_MEDIUM)
 	{
-		return {45.f, 700, 50.f, 110.f};
+		return {45.f, 700, 50.f, 110.f, 32};
 	}
 	return {};
 }
@@ -143,6 +145,19 @@ void snow_wake::Haze::Stir(snow_wake::Stir const &Stirring)
 	air.width = std::max(air.width, Stirring.width);
 	air.stirred = m_time;
 	m_stirred.push_back(lookup->second);
+	++m_version;
+}
+
+void snow_wake::Haze::Clear()
+{
+	if (m_slices.empty())
+	{
+		return;
+	}
+	m_slices.clear();
+	m_cells.clear();
+	m_stirred.clear();
+	// what was drawn of it is out of date: the map is cleared where it was
 	++m_version;
 }
 
@@ -253,4 +268,130 @@ float snow_wake::RateScale(double const Speed)
 float snow_wake::VelocityScale(double const Speed)
 {
 	return 0.6f + 0.1f * std::min(static_cast<float>(std::abs(Speed)), 40.f);
+}
+
+snow_wake::SourcePool::SourcePool(std::size_t const Size) : m_sources(Size) {}
+
+std::size_t snow_wake::SourcePool::VehicleOf(std::size_t const Source) const
+{
+	return (Source < m_sources.size() ? m_sources[Source].vehicle : NONE);
+}
+
+std::vector<snow_wake::SourcePool::Change> const &snow_wake::SourcePool::Lend(std::span<Candidate const> const Candidates, double const Time, Rules const &By)
+{
+	m_changes.clear();
+	takeBackLeft(Candidates, Time, By);
+
+	// the vehicles within the reach without a source, the nearest first
+	m_waiting.clear();
+	for (auto const &candidate : Candidates)
+	{
+		if (candidate.throws && (candidate.distance < By.reach))
+		{
+			m_waiting.emplace_back(candidate);
+		}
+	}
+	for (auto const &source : m_sources)
+	{
+		std::erase_if(m_waiting, [&source](Candidate const &Waiting) { return Waiting.vehicle == source.vehicle; });
+	}
+	std::ranges::sort(m_waiting, {}, &Candidate::distance);
+
+	// a source taken back and not free yet is kept for the nearest of those waiting, one each
+	auto draining{drainingCount(Time)};
+	for (auto const &waiting : m_waiting)
+	{
+		if (auto const source{freeSource(Time)}; source != NONE)
+		{
+			m_sources[source].vehicle = waiting.vehicle;
+			m_changes.emplace_back(source, waiting.vehicle);
+		}
+		else if (draining > 0)
+		{
+			--draining;
+		}
+		else if (auto const furthest{furthestLent(waiting.distance + NEARER)}; furthest != NONE)
+		{
+			// the vehicle gets it once its particles are gone
+			takeBack(furthest, Time + By.drain);
+		}
+	}
+	return m_changes;
+}
+
+std::vector<snow_wake::SourcePool::Change> const &snow_wake::SourcePool::TakeBackAll(double const Time, double const Drain)
+{
+	m_changes.clear();
+	for (std::size_t source = 0; source < m_sources.size(); ++source)
+	{
+		if (m_sources[source].vehicle != NONE)
+		{
+			takeBack(source, Time + Drain);
+		}
+	}
+	return m_changes;
+}
+
+void snow_wake::SourcePool::takeBack(std::size_t const Source, double const Free)
+{
+	m_sources[Source].vehicle = NONE;
+	m_sources[Source].freeAt = Free;
+	m_changes.emplace_back(Source, NONE);
+}
+
+// the sources of the vehicles which went beyond the reach, left the tracks or are no more among the candidates are taken back
+void snow_wake::SourcePool::takeBackLeft(std::span<Candidate const> const Candidates, double const Time, Rules const &By)
+{
+	m_distances.clear();
+	for (auto const &candidate : Candidates)
+	{
+		if (candidate.throws)
+		{
+			m_distances.try_emplace(candidate.vehicle, candidate.distance);
+		}
+	}
+	for (std::size_t source = 0; source < m_sources.size(); ++source)
+	{
+		auto const vehicle{m_sources[source].vehicle};
+		if (vehicle == NONE)
+		{
+			continue;
+		}
+		if (auto const found{m_distances.find(vehicle)}; (found == m_distances.end()) || (found->second >= By.reach * KEEP))
+		{
+			takeBack(source, Time + By.drain);
+		}
+	}
+}
+
+std::size_t snow_wake::SourcePool::freeSource(double const Time) const
+{
+	auto const found{std::ranges::find_if(m_sources, [Time](Lending const &Of) { return (Of.vehicle == NONE) && (Of.freeAt <= Time); })};
+	return (found != m_sources.end() ? static_cast<std::size_t>(std::distance(m_sources.begin(), found)) : NONE);
+}
+
+std::size_t snow_wake::SourcePool::drainingCount(double const Time) const
+{
+	return static_cast<std::size_t>(std::ranges::count_if(m_sources, [Time](Lending const &Of) { return (Of.vehicle == NONE) && (Of.freeAt > Time); }));
+}
+
+// the source lent to the vehicle furthest from the camera, if it's further than Beyond m; NONE otherwise
+std::size_t snow_wake::SourcePool::furthestLent(double const Beyond) const
+{
+	auto result{NONE};
+	auto furthest{Beyond};
+	for (std::size_t source = 0; source < m_sources.size(); ++source)
+	{
+		auto const vehicle{m_sources[source].vehicle};
+		if (vehicle == NONE)
+		{
+			continue;
+		}
+		if (auto const found{m_distances.find(vehicle)}; (found != m_distances.end()) && (found->second > furthest))
+		{
+			furthest = found->second;
+			result = source;
+		}
+	}
+	return result;
 }
