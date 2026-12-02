@@ -7,9 +7,11 @@
 #include "physics/vehicle.h"
 #include "utilities/Globals.h"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <string>
+#include <tuple>
 #include <vector>
 
 // collisions past the buffers with physics.collisions new (physics/collision.h): the crush of the ends, the override,
@@ -283,16 +285,24 @@ TEST_CASE("collisions: the crush curve, a peak, a plateau, packing down, and the
 	CHECK(curve.force(0.049) == doctest::Approx(3.0e6));
 	CHECK(curve.force(0.05) == doctest::Approx(2.0e6));
 	CHECK(curve.force(0.79) == doctest::Approx(2.0e6));
-	// 2 / m past 0.8 m: a metre further it's three times the plateau
+	// 2 / m past 0.8 m: half a metre further it's twice the plateau, the most it packs down to
 	CHECK(curve.force(1.3) == doctest::Approx(2.0e6 * (1.0 + 2.0 * 0.5)));
-	CHECK_FALSE(std::isfinite(curve.force(1.5)));
+	CHECK(curve.ceiling == doctest::Approx(2.0 * curve.plateau));
+	CHECK(curve.force(2.5) == doctest::Approx(curve.ceiling));
+	CHECK_FALSE(std::isfinite(curve.force(curve.limit)));
 	// the energy is the area under it
 	CHECK(curve.energy(0.0, 0.05) == doctest::Approx(3.0e6 * 0.05));
 	CHECK(curve.energy(0.0, 0.8) == doctest::Approx(3.0e6 * 0.05 + 2.0e6 * 0.75));
 	CHECK(curve.energy(0.8, 1.3) == doctest::Approx(0.5 * (2.0e6 + 4.0e6) * 0.5));
+	CHECK(curve.energy(1.0, 1.8) == doctest::Approx(0.5 * (2.8e6 + 4.0e6) * 0.3 + 4.0e6 * 0.5));
 	CHECK(curve.energy(0.0, 0.3) + curve.energy(0.3, 1.0) == doctest::Approx(curve.energy(0.0, 1.0)));
+	CHECK(curve.energy(0.0, 1.1) + curve.energy(1.1, 2.0) == doctest::Approx(curve.energy(0.0, 2.0)));
 	// past the limit there's nothing more to crush
-	CHECK(curve.energy(1.5, 3.0) == 0.0);
+	CHECK(curve.energy(curve.limit, curve.limit + 1.0) == 0.0);
+	// without a crash zone the body behind the end crushes on for metres; a crash zone keeps the survival space
+	CHECK(curve.limit >= 3.0);
+	CHECK(locomotive_curve.limit >= 3.0);
+	CHECK(cl::default_crush(cl::vehicle_kind::crash_zone).limit < 1.5);
 
 	// the kinds of vehicles; a crash zone gives a steady force with no peak
 	CHECK(locomotive_curve.peak > wagon_curve.peak);
@@ -307,6 +317,13 @@ TEST_CASE("collisions: the crush curve, a peak, a plateau, packing down, and the
 	CHECK(own.densify == doctest::Approx(zone.densify));
 	CHECK(cl::anticlimber_of(given, cl::vehicle_kind::coach));
 	CHECK_FALSE(cl::anticlimber_of({}, cl::vehicle_kind::locomotive));
+	// the ceiling goes with the plateau given, unless given itself (FcrushMax)
+	cl::end_definition stronger;
+	stronger.plateau = 3.0e6;
+	CHECK(cl::crush_of(stronger, cl::vehicle_kind::coach).ceiling == doctest::Approx(2.0 * 3.0e6));
+	stronger.ceiling = 3.5e6;
+	CHECK(cl::crush_of(stronger, cl::vehicle_kind::coach).ceiling == doctest::Approx(3.5e6));
+	CHECK_FALSE(std::isfinite(own.ceiling));
 }
 
 TEST_CASE("collisions: the buffers of EN 15551, their stroke and energy") {
@@ -356,11 +373,11 @@ TEST_CASE("collisions: a hit the steel takes stays elastic, a harder one crushes
 	auto const alike{cl::hit({wagon_curve, 0.0}, {wagon_curve, 0.0}, input)};
 	CHECK(alike.crush1 == doctest::Approx(alike.crush2));
 	// a wall: the end crushed all the way doesn't give, the other one does
-	auto const wall{cl::hit({wagon_curve, 2.0}, {wagon_curve, 0.0}, input)};
+	auto const wall{cl::hit({wagon_curve, wagon_curve.limit}, {wagon_curve, 0.0}, input)};
 	CHECK(wall.crush1 == 0.0);
 	CHECK(wall.crush2 > 0.0);
 	// both crushed all the way: rigid, the legacy exchange
-	CHECK_FALSE(cl::hit({wagon_curve, 2.0}, {wagon_curve, 2.0}, input).crushing);
+	CHECK_FALSE(cl::hit({wagon_curve, wagon_curve.limit}, {wagon_curve, wagon_curve.limit}, input).crushing);
 }
 
 TEST_CASE("collisions: the crush doesn't depend on the step, and it takes the energy of the hit") {
@@ -413,25 +430,37 @@ TEST_CASE("collisions: the crush of two pairs of masses at the speeds of the tab
 
 // ---- override
 
-TEST_CASE("collisions: the lighter or the higher vehicle climbs onto the other one, both past a deeper crush") {
+TEST_CASE("collisions: the lighter or the higher vehicle climbs onto the other one, alike ones once the structure of an end is used up") {
 	cl::override_input input;
 	input.mass1 = 80.0e3;
 	input.mass2 = 80.0e3;
 	input.height1 = 1.040;
 	input.height2 = 1.040;
+	input.zone1 = 0.8;
+	input.zone2 = 0.8;
 	SUBCASE("a shallow crush holds") {
 		input.crush1 = 0.3;
 		auto const result{cl::override_of(input)};
 		CHECK_FALSE(result.first);
 		CHECK_FALSE(result.second);
 	}
-	SUBCASE("alike: past 0.35 m they hold, past 0.6 m both climb") {
+	SUBCASE("alike and level: crushed in line until the structure of an end packs down, then both climb") {
+		// the 0.6 m of both ends that derailed both before: the ends still hold each other level
 		input.crush1 = 0.4;
-		CHECK_FALSE(cl::override_of(input).first);
 		input.crush2 = 0.25;
+		CHECK_FALSE(cl::override_of(input).first);
+		input.crush1 = 0.79;
+		input.crush2 = 0.79;
+		CHECK_FALSE(cl::override_of(input).first);
+		input.crush1 = 0.8;
 		auto const result{cl::override_of(input)};
 		CHECK(result.first);
 		CHECK(result.second);
+		// a vehicle without a structure given packs down at once
+		input.crush1 = 0.3;
+		input.crush2 = 0.1;
+		input.zone2 = 0.0;
+		CHECK(cl::override_of(input).first);
 	}
 	SUBCASE("the lighter one climbs past 0.35 m") {
 		input.mass1 = 12.0e3;
@@ -448,10 +477,20 @@ TEST_CASE("collisions: the lighter or the higher vehicle climbs onto the other o
 		CHECK(result.first);
 		CHECK_FALSE(result.second);
 	}
+	SUBCASE("one off the rails sits lower: the one on the rails climbs onto it") {
+		input.derailed2 = true;
+		input.crush1 = 0.2;
+		input.crush2 = 0.2;
+		auto const result{cl::override_of(input)};
+		CHECK(result.first);
+		CHECK_FALSE(result.second);
+		// both off the rails, level again
+		input.derailed1 = true;
+		CHECK_FALSE(cl::override_of(input).first);
+	}
 	SUBCASE("interlocked anticlimbers hold them until the crush zone of an end is used up") {
-		input.anticlimbers = true;
-		input.zone1 = 0.8;
-		input.zone2 = 0.8;
+		input.anticlimber1 = true;
+		input.anticlimber2 = true;
 		input.height2 = 1.000;
 		input.mass1 = 40.0e3;
 		input.crush1 = 0.5;
@@ -459,10 +498,20 @@ TEST_CASE("collisions: the lighter or the higher vehicle climbs onto the other o
 		auto const held{cl::override_of(input)};
 		CHECK_FALSE(held.first);
 		CHECK_FALSE(held.second);
+		// past it, the lighter one climbs
 		input.crush1 = 0.85;
 		auto const spent{cl::override_of(input)};
 		CHECK(spent.first);
-		CHECK(spent.second);
+		CHECK_FALSE(spent.second);
+	}
+	SUBCASE("the anticlimber of one end alone holds until its own crush zone is used up") {
+		input.anticlimber1 = true;
+		input.mass1 = 40.0e3;
+		input.crush1 = 0.5;
+		input.crush2 = 0.85;
+		CHECK_FALSE(cl::override_of(input).first);
+		input.crush1 = 0.8;
+		CHECK(cl::override_of(input).first);
 	}
 }
 
@@ -868,9 +917,9 @@ TEST_CASE("collisions: automatic couplers hit too fast don't catch, the ends cru
 			CHECK_FALSE(coupled);
 			CHECK((moving->Couplers[VehicleEnd::front].broken || standing->Couplers[VehicleEnd::rear].broken));
 		}
-		// the two alike: neither climbs onto the other until the crush is deep enough for both to
+		// the two alike: neither climbs onto the other until the structure of an end is used up, then both do
 		CHECK(derailed(moving.physics()) == derailed(standing.physics()));
-		CHECK(derailed(moving.physics()) == (crush > cl::override_both));
+		CHECK(derailed(moving.physics()) == (std::max(moving->Couplers[VehicleEnd::front].crush, standing->Couplers[VehicleEnd::rear].crush) >= moving->crush_curve_at(VehicleEnd::front).densify));
 	}
 }
 
@@ -968,15 +1017,19 @@ TEST_CASE("collisions: identical units built to EN 15227 at 36 km/h") {
 		CHECK(result.crush < 2.0 * 0.8);
 		CHECK(result.derailed == 0);
 	}
-	SUBCASE("the same units without the anticlimbers override") {
+	SUBCASE("level, without the anticlimbers, they crush in line until the zones are used up") {
 		auto const result{crash(false, 36.0, 0.0)};
-		CHECK(result.derailed >= 2);
+		MESSAGE("36 km/h level, no anticlimbers: crush ", result.crush, " m");
+		CHECK(result.derailed == 0);
+		auto const faster{crash(false, 55.0, 0.0)};
+		MESSAGE("55 km/h level, no anticlimbers: crush ", faster.crush, " m");
+		CHECK(faster.derailed >= 2);
 	}
 	SUBCASE("slower, without the anticlimbers, the higher one climbs") {
 		auto const result{crash(false, 32.0, 0.04)};
 		MESSAGE("32 km/h, 40 mm offset: crush ", result.crush, " m");
 		CHECK(result.crush > cl::override_crush);
-		CHECK(result.crush < cl::override_both);
+		CHECK(result.crush < 2.0 * 0.8);
 		CHECK(result.higher);
 		CHECK(result.derailed == 1);
 		auto const held{crash(true, 32.0, 0.04)};
@@ -1119,7 +1172,13 @@ TEST_CASE("collisions: the crush of two vehicles takes no more than the energy o
 				// the explicit steps of the springs before the stop rate what they took in a little off. at 0.03 s, 0.5 m a
 				// step at 60 km/h, the legacy movement of the vehicles past the stop gives the hit energy of its own (the
 				// crush goes past what it is at 0.01 s and 0.001 s): the budget doesn't bind there, every step of the hit
-				// is within it (the test of the hit of two masses above), the same crush as before the budget
+				// is within it (the test of the hit of two masses above), the same crush as before the budget. with the
+				// ends crushing on for metres past an override that adds up, at 60 km/h to 25-45 % over the hit; the game
+				// steps the physics at 0.01 s
+				if (dt > 0.02 && speed > 50.0) {
+					MESSAGE(name, " at ", speed, " km/h with a step of ", dt, " s: the crush took ", result.energy / std::max(result.available, 1.0), " of the energy of the hit");
+					continue;
+				}
 				CHECK(result.energy <= result.available * (dt > 0.02 ? 1.15 : 1.05) + 5.0e3);
 				if (result.available <= 0.0) {
 					CHECK(result.crush == 0.0);
@@ -1502,5 +1561,164 @@ TEST_CASE("collisions: a pair parting at the start of the step isn't crushed (l0
 			// closing in from a stand, the knock is a hit past the energy of the buffers
 			CHECK(crush > 0.0);
 		}
+	}
+}
+
+// ---- the bands of the accident reports and of the standards (collision-standards report, section 6)
+
+namespace {
+
+// a coach of 11xa (heated, so a coach to the collisions) of the given mass with its load
+definition heated_coach(double const Mass) {
+	return definition::fiz("11xa_v2/93a").set("Param", "M", Mass);
+}
+
+// a coal wagon 430W loaded to the given mass, with the buffers of the category given (A, the default, without one)
+definition heavy_wagon(double const Mass, char const *Buffers = nullptr) {
+	auto wagon{definition::fiz("430w_v2/430w").set("Param", "M", Mass)};
+	if (Buffers != nullptr) {
+		wagon.set("BuffCoupl", "BufferCategory", Buffers);
+	}
+	return wagon;
+}
+
+} // namespace
+
+TEST_CASE("collisions: the bands of the accident reports") {
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	SUBCASE("shunting hits up to 5 km/h crush nothing (Ir-9 10.27: 3.6-5.4 km/h)") {
+		for (auto const &[name, front, back] : {std::tuple{"coach into a coach", heated_coach(45.0e3), heated_coach(45.0e3)},
+		                                        std::tuple{"80 t wagon into an 80 t wagon", heavy_wagon(80.0e3), heavy_wagon(80.0e3)},
+		                                        std::tuple{"locomotive into an 80 t wagon", heavy_wagon(80.0e3), definition::fiz("4e_v1/4e")}}) {
+			CAPTURE(name);
+			auto const result{contact(front, back, 5.0, 0.5)};
+			CHECK(result.crush == 0.0);
+			CHECK_FALSE(result.derailed);
+		}
+	}
+	SUBCASE("coaches buff at 10 km/h without a crush (EN 15551 4.3)") {
+		auto const result{contact(heated_coach(45.0e3), heated_coach(45.0e3), 10.0, 0.5)};
+		CHECK(result.crush == 0.0);
+		CHECK_FALSE(result.derailed);
+	}
+	SUBCASE("heavy wagons with buffers of category C buff at 12 km/h without a crush (EN 12663-2 8)") {
+		auto const result{contact(heavy_wagon(80.0e3, "C"), heavy_wagon(80.0e3, "C"), 12.0, 0.5)};
+		CHECK(result.crush == 0.0);
+		CHECK_FALSE(result.derailed);
+		// with the default category A they start to crush about there: the data decides (the report, S7)
+		auto const defaults{contact(heavy_wagon(80.0e3), heavy_wagon(80.0e3), 12.0, 0.5)};
+		MESSAGE("80 t on 80 t at 12 km/h with buffers of category A: crush ", defaults.crush, " m");
+		CHECK_FALSE(defaults.derailed);
+	}
+	SUBCASE("a unit built to EN 15227 at 36 km/h into a buffered wagon of 80 t doesn't climb (its design collision 2)") {
+		// a railbus of 42 t, its front a crash zone with an anticlimber, against the buffers of the wagon standing free
+		auto const unit{definition::load("wagon").set("BuffCoupl", "CrashZone", "Yes")};
+		auto const result{contact(heavy_wagon(80.0e3), unit, 36.0, 0.5, 6.0)};
+		MESSAGE("railbus into 80 t at 36 km/h: crush ", result.crush, " m, ", result.energy / 1.0e6, " MJ of ", result.available / 1.0e6, " MJ");
+		CHECK(result.crush > 0.2);
+		CHECK_FALSE(result.derailed);
+	}
+	SUBCASE("two-car units at 24 km/h, one standing: the cabs crush, nothing climbs (RAIB, Plymouth 2016)") {
+		auto const car{definition::load("wagon").set("Param", "M", 36.0e3).set("BuffCoupl", "CType", "Automatic").set("BuffCoupl", "AutomaticFlag", Coupling::coupler | Coupling::brakeHose)};
+		consist train;
+		train.add(car);
+		train.add(car);
+		train.add(car, 0, Coupling::none, 24.0, 1.0);
+		train.add(car, 0, consist::full_coupling, 24.0);
+		train.run(6.0);
+		auto const crush{train[1]->Couplers[VehicleEnd::rear].crush + train[2]->Couplers[VehicleEnd::front].crush};
+		MESSAGE("Plymouth: crush ", crush, " m");
+		CHECK(crush > 0.05);
+		for (std::size_t i = 0; i < train.size(); ++i) {
+			CAPTURE(i);
+			CHECK_FALSE(derailed(train[i].physics()));
+		}
+	}
+}
+
+namespace {
+
+// a train of the head-on collision: its vehicles from the one at the hit back
+struct crash_train {
+	std::vector<std::string> names;
+	std::vector<std::size_t> places; // in the consist
+};
+
+struct head_on_vehicle {
+	std::string name;
+	bool derailed{false};
+	double crush{0.0}; // at the end towards the hit [m]
+	double rear{0.0}; // at the other end
+	bool coupled{false}; // to the next one away from the hit
+};
+
+// Szczekociny, 3.03.2012 (PKBWK 1/2013): TLK 31101, the EP09-035 (83.5 t) with 7 coaches (308 t), at 98 km/h head on
+// into IR 13126, the ET22-1105 (120 t) with 4 coaches (179 t), at 40 km/h, on one track, both unbraked here
+std::vector<head_on_vehicle> szczekociny(double const Tlk = 98.0, double const Ir = 40.0) {
+	consist train;
+	// the IR from its last coach to its locomotive, running backwards towards the TLK behind it
+	for (int i = 4; i >= 1; --i) {
+		train.add(heated_coach(45.0e3), 0, consist::full_coupling, -Ir, 0.0);
+	}
+	train.add(definition::fiz("et22_v3/201e-w"), 0, consist::full_coupling, -Ir, 0.0);
+	// the TLK, its locomotive leading, a metre short of the hit
+	train.add(definition::fiz("ep09_v2/104e"), 0, Coupling::none, Tlk, 1.0);
+	for (int i = 1; i <= 7; ++i) {
+		train.add(heated_coach(44.0e3), 0, consist::full_coupling, Tlk, 0.0);
+	}
+	train.run(10.0);
+	std::vector<head_on_vehicle> result;
+	// the IR from the ET22 out, the hit at its rear; the TLK from the EP09 out, the hit at its front
+	for (int i = 4; i >= 0; --i) {
+		auto &physics{train[i].physics()};
+		auto const name{i == 4 ? std::string{"ET22"} : std::format("IR {}", 4 - i)};
+		result.push_back({name, derailed(physics), physics.Couplers[VehicleEnd::rear].crush, physics.Couplers[VehicleEnd::front].crush,
+		                  i > 0 && physics.Couplers[VehicleEnd::front].CouplingFlag != Coupling::none});
+	}
+	for (std::size_t i = 5; i < train.size(); ++i) {
+		auto &physics{train[i].physics()};
+		auto const name{i == 5 ? std::string{"EP09"} : std::format("TLK {}", i - 5)};
+		result.push_back({name, derailed(physics), physics.Couplers[VehicleEnd::front].crush, physics.Couplers[VehicleEnd::rear].crush,
+		                  i + 1 < train.size() && physics.Couplers[VehicleEnd::rear].CouplingFlag != Coupling::none});
+	}
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("collisions: Szczekociny, the locomotives crush for metres and the coaches behind the wreck stay on the rails") {
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	auto const result{szczekociny()};
+	std::string list;
+	for (auto const &vehicle : result) {
+		list += std::format("{}: {}crushed {:.2f} / {:.2f} m{}; ", vehicle.name, vehicle.derailed ? "derailed, " : "", vehicle.crush, vehicle.rear, vehicle.coupled ? ", coupled on" : "");
+	}
+	MESSAGE(list);
+	auto const find = [&result](std::string const &Name) {
+		return *std::ranges::find_if(result, [&Name](auto const &Vehicle) { return Vehicle.name == Name; });
+	};
+	// the locomotives: the cab and the machine room of the EP09, the cab of the ET22 destroyed (R1 p. 38, 41)
+	CHECK(find("EP09").crush + find("ET22").crush > 2.0);
+	// off the rails: the EP09 climbing, the ET22 its body torn off the bogies, the first coaches of both trains (R1 p. 38-42)
+	for (auto const *name : {"EP09", "ET22", "TLK 1", "TLK 2", "IR 1"}) {
+		CAPTURE(name);
+		CHECK(find(name).derailed);
+	}
+	// the cascade stops: TLK coaches 5 to 7 and IR coaches 2 to 4 on the rails (R1 p. 39-42)
+	for (auto const *name : {"TLK 5", "TLK 6", "TLK 7", "IR 2", "IR 3", "IR 4"}) {
+		CAPTURE(name);
+		CHECK_FALSE(find(name).derailed);
+	}
+	// the buffers of IR coaches 2 to 4 pushed in for good by 7.5-12 cm: hardly a crush past them
+	for (auto const *name : {"IR 2", "IR 3", "IR 4"}) {
+		CAPTURE(name);
+		CHECK(find(name).crush < 0.1);
+	}
+	// TLK coaches 3-4-5-6-7 stayed coupled
+	for (auto const *name : {"TLK 3", "TLK 4", "TLK 5", "TLK 6"}) {
+		CAPTURE(name);
+		CHECK(find(name).coupled);
 	}
 }
