@@ -1157,6 +1157,12 @@ private:
     // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
     void
         update_brake_pipes( double const Deltatime );
+    // the vehicle goes into m_brakepipes if its step of the physics left the air of its hoses to exchange
+    void
+        collect_brake_pipes( TDynamicObject const *Vehicle );
+    // the exchange of update_brake_pipes() for the vehicles in m_brakepipes
+    void
+        exchange_brake_pipes( double const Deltatime );
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
     // what the bodies overlap by goes to the log every second
