@@ -50,10 +50,11 @@ std::uint64_t engine_hash(std::string_view Version);
 // such) and the settings. names left empty, those of the texts the program made, are skipped
 std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings const &Settings);
 
-// writes the cache of the tape, through a temporary file. returns the empty string on success, the reason of the failure otherwise
-std::string write(std::string const &Filename, parser_tape::tape const &Tape, std::uint64_t Engine, load_settings const &Settings);
-// reads the tape of the cache, if the cache is there and current: of this engine, and made from the files and settings as they are
-// now. returns the empty string when the tape can be replayed, the reason why not otherwise
-std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, parser_tape::tape &Tape);
+// writes the cache of the tape (its bytes, and the names of the files it was recorded from), through a temporary file. returns the
+// empty string on success, the reason of the failure otherwise
+std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings);
+// reads the bytes of the tape of the cache, if the cache is there and current: of this engine, whole, and made from the files and
+// settings as they are now. returns the empty string when the tape can be replayed, the reason why not otherwise
+std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape);
 
 } // namespace world_logic_cache

@@ -89,16 +89,14 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 	return hash;
 }
 
-std::string write(std::string const &Filename, parser_tape::tape const &Tape, std::uint64_t const Engine, load_settings const &Settings) {
-	std::ostringstream bytes;
-	parser_tape::write(bytes, Tape);
-	auto const text{bytes.str()};
+std::string write(std::string const &Filename, std::string const &Tape, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings) {
+	auto const &text{Tape};
 	world_cache::file_contents contents;
 	contents.header.body = world_geometry::body::plane();
 	contents.header.layer = world_cache::layer_kind::logic;
 	contents.header.tile_level = world_geometry::logic_region_level;
 	contents.header.engine_hash = Engine;
-	contents.header.source_hash = source_hash(Tape.files, Settings);
+	contents.header.source_hash = source_hash(Files, Settings);
 	for (std::size_t start = 0; start < text.size(); start += tape_part_size) {
 		auto const length{std::min(tape_part_size, text.size() - start)};
 		world_cache::package_block block;
@@ -114,7 +112,7 @@ std::string write(std::string const &Filename, parser_tape::tape const &Tape, st
 	});
 }
 
-std::string read(std::string const &Filename, std::uint64_t const Engine, load_settings const &Settings, parser_tape::tape &Tape) {
+std::string read(std::string const &Filename, std::uint64_t const Engine, load_settings const &Settings, std::string &Tape) {
 	std::ifstream input{std::filesystem::path{Filename}, std::ios::binary};
 	if (!input)
 		return "no cache";
@@ -126,6 +124,10 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 	if (cache.header().engine_hash != Engine)
 		return "made by another build";
 	std::string text;
+	std::size_t total{0};
+	for (auto const &entry : cache.package())
+		total += entry.tag == tape_tag ? entry.raw_size : 0;
+	text.reserve(total);
 	std::vector<std::byte> part;
 	for (auto const &entry : cache.package()) {
 		if (entry.tag != tape_tag)
@@ -134,13 +136,13 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 			return error;
 		text.append(reinterpret_cast<char const *>(part.data()), part.size());
 	}
-	std::istringstream bytes{text};
-	parser_tape::tape tape;
-	if (!parser_tape::read(bytes, tape))
+	std::vector<std::string> files;
+	std::size_t entries{0};
+	if (!parser_tape::check(text, files, entries))
 		return "the tape doesn't read";
-	if (cache.header().source_hash != source_hash(tape.files, Settings))
+	if (cache.header().source_hash != source_hash(files, Settings))
 		return "the sources or the settings changed";
-	Tape = std::move(tape);
+	Tape = std::move(text);
 	return {};
 }
 

@@ -51,14 +51,7 @@ inline bool startsWithBOM(const std::string &s)
 // know the outermost one, so it is lent to them while the outermost parser reads a token
 struct parser_tape_recorder
 {
-	parser_tape::tape *tape { nullptr };
-	std::unordered_map<std::string, std::uint32_t> files;
-
-	std::uint32_t file_index( std::string const &Name ) {
-		auto const [ found, added ] { files.try_emplace( Name, static_cast<std::uint32_t>( tape->files.size() ) ) };
-		if( added ) {
-			tape->files.push_back( Name ); }
-		return found->second; }
+	parser_tape::writer *tape { nullptr };
 };
 
 namespace
@@ -71,9 +64,7 @@ void record_side_effect(parser_tape::entry_kind const Kind)
 {
 	if (active_recorder != nullptr)
 	{
-		parser_tape::entry item;
-		item.kind = Kind;
-		active_recorder->tape->entries.push_back(std::move(item));
+		active_recorder->tape->side_effect(Kind);
 	}
 }
 
@@ -174,10 +165,10 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	}
 }
 
-cParser::cParser(parser_tape::tape const &Tape) : m_replay{&Tape}
+cParser::cParser(parser_tape::reader &Tape) : m_replay{&Tape}
 {
-	mSize = static_cast<std::streamoff>(Tape.entries.size());
-	mLine = Tape.start.line;
+	mSize = static_cast<std::streamoff>(Tape.size());
+	mLine = Tape.current().line;
 }
 
 // destructor
@@ -696,17 +687,26 @@ void cParser::readToken(std::string &out, bool ToLower, const char *Break)
 	}
 }
 
-void cParser::startRecording(parser_tape::tape &Tape)
+namespace
+{
+// what the reader may ask the parser about the token read last, for the tape
+parser_tape::state parser_state(cParser const &Parser)
+{
+	parser_tape::state result;
+	result.line = Parser.Line();
+	result.line_main = Parser.LineMain();
+	result.begin = Parser.TokenBegin();
+	result.end = Parser.TokenEnd();
+	result.layer_file = Parser.InLayerFile();
+	return result;
+}
+} // namespace
+
+void cParser::startRecording(parser_tape::writer &Tape)
 {
 	m_recorder = std::make_shared<parser_tape_recorder>();
 	m_recorder->tape = &Tape;
-	Tape = {};
-	Tape.start.file = m_recorder->file_index(Name());
-	Tape.start.line = Line();
-	Tape.start.line_main = LineMain();
-	Tape.start.begin = TokenBegin();
-	Tape.start.end = TokenEnd();
-	Tape.start.layer_file = InLayerFile();
+	Tape.begin(Name(), parser_state(*this));
 }
 
 void cParser::recordToken(std::string const &Token)
@@ -716,23 +716,14 @@ void cParser::recordToken(std::string const &Token)
 		// the end of the data: the replay ends where the tape does
 		return;
 	}
-	parser_tape::entry item;
-	item.text = Token;
-	item.file = m_recorder->file_index(Name());
-	item.line = Line();
-	item.line_main = LineMain();
-	item.begin = TokenBegin();
-	item.end = TokenEnd();
-	item.layer_file = InLayerFile();
-	m_recorder->tape->entries.push_back(std::move(item));
+	m_recorder->tape->token(Token, Name(), parser_state(*this));
 }
 
 void cParser::replaySideEffects()
 {
-	auto const &entries{m_replay->entries};
-	while (m_replayAt < entries.size() && entries[m_replayAt].kind != parser_tape::entry_kind::token && entries[m_replayAt].kind != parser_tape::entry_kind::text)
+	while (true)
 	{
-		switch (entries[m_replayAt].kind)
+		switch (m_replay->next_kind())
 		{
 		case parser_tape::entry_kind::group_create:
 			scene::Groups.create();
@@ -744,32 +735,31 @@ void cParser::replaySideEffects()
 			++Global.file_binary_terrain_skipped;
 			break;
 		default:
-			break;
+			// a token, a text, or the end
+			return;
 		}
-		++m_replayAt;
+		m_replay->pop();
 	}
 }
 
 void cParser::replayToken(std::string &out)
 {
 	replaySideEffects();
-	auto const &entries{m_replay->entries};
-	if (m_replayAt >= entries.size() || entries[m_replayAt].kind != parser_tape::entry_kind::token)
+	if (m_replay->next_kind() != parser_tape::entry_kind::token)
 	{
 		// the end of the tape, or text the reader didn't ask for: the data ends here
 		out.clear();
 		mEofBit = true;
 		return;
 	}
-	out = entries[m_replayAt].text;
-	m_replayToken = static_cast<std::ptrdiff_t>(m_replayAt);
-	++m_replayAt;
-	mPosition = static_cast<std::streamoff>(m_replayAt);
+	out = m_replay->next_text();
+	m_replay->pop();
+	mPosition = static_cast<std::streamoff>(m_replay->consumed());
 }
 
-parser_tape::entry const &cParser::replayState() const
+parser_tape::state const &cParser::replayState() const
 {
-	return m_replayToken >= 0 ? m_replay->entries[static_cast<std::size_t>(m_replayToken)] : m_replay->start;
+	return m_replay->current();
 }
 
 std::string_view cParser::headerText(std::size_t const Words)
@@ -777,12 +767,13 @@ std::string_view cParser::headerText(std::size_t const Words)
 	if (m_replay != nullptr)
 	{
 		replaySideEffects();
-		auto const &entries{m_replay->entries};
-		if (m_replayAt < entries.size() && entries[m_replayAt].kind == parser_tape::entry_kind::text)
+		if (m_replay->next_kind() != parser_tape::entry_kind::text)
 		{
-			return entries[m_replayAt++].text;
+			return {};
 		}
-		return {};
+		auto const text{m_replay->next_text()};
+		m_replay->pop();
+		return text;
 	}
 	// the text up to the end of the given word
 	auto const text{remainingTextSource()};
@@ -796,10 +787,7 @@ std::string_view cParser::headerText(std::size_t const Words)
 	auto const header{text.substr(0, position)};
 	if (m_recorder != nullptr)
 	{
-		parser_tape::entry item;
-		item.kind = parser_tape::entry_kind::text;
-		item.text = std::string{header};
-		m_recorder->tape->entries.push_back(std::move(item));
+		m_recorder->tape->text(header);
 	}
 	return header;
 }
@@ -1006,8 +994,7 @@ std::string cParser::Name() const
 {
 	if (m_replay != nullptr)
 	{
-		auto const file{replayState().file};
-		return file < m_replay->files.size() ? m_replay->files[file] : std::string{};
+		return m_replay->file_name(replayState().file);
 	}
 	if (mIncludeParser)
 	{

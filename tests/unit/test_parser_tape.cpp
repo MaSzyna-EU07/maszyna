@@ -5,9 +5,7 @@
 #include "utilities/parsertape.h"
 #include "utilities/Globals.h"
 
-#include <algorithm>
 #include <format>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -24,32 +22,82 @@ std::vector<std::string> read_all(cParser &Input) {
 		transcript.push_back(std::format("{} | {} {} {} {} {} {}", What, Input.Name(), Input.Line(), Input.LineMain(), Input.TokenBegin(), Input.TokenEnd(), Input.InLayerFile()));
 	}};
 	while (true) {
-		auto const header{Input.headerText(4)};
+		auto const header{std::string{Input.headerText(4)}};
 		auto const keyword{Input.getToken<std::string>()};
 		if (keyword.empty())
 			break;
 		state(std::format("keyword {} [{}]", keyword, header));
-		if (keyword == "node") {
-			Input.getTokens(4);
-			std::string name;
-			std::string type;
-			double range_max{0.0};
-			double range_min{0.0};
-			Input >> range_max >> range_min >> name >> type;
-			state(std::format("node {} {} {} {}", range_max, range_min, name, type));
-			auto const position{Input.getToken<glm::vec3>()};
-			state(std::format("at {} {} {}", position.x, position.y, position.z));
-			auto const texture{Input.getToken<std::string>(false)};
-			state("texture " + texture);
-			Input.getTokens(1);
-			state("peek " + Input.peek());
-			Input.getTokens(1);
-			std::string end;
-			Input >> end;
-			state("end " + end);
-		}
+		if (keyword != "node")
+			continue;
+		Input.getTokens(4);
+		std::string name;
+		std::string type;
+		double range_max{0.0};
+		double range_min{0.0};
+		Input >> range_max >> range_min >> name >> type;
+		state(std::format("node {} {} {} {}", range_max, range_min, name, type));
+		auto const position{Input.getToken<glm::vec3>()};
+		state(std::format("at {} {} {}", position.x, position.y, position.z));
+		auto const texture{Input.getToken<std::string>(false)};
+		state("texture " + texture);
+		Input.getTokens(1);
+		state("peek " + Input.peek());
+		Input.getTokens(1);
+		std::string end;
+		Input >> end;
+		state("end " + end);
 	}
 	return transcript;
+}
+
+std::string const injected{"node 1 0 Injected model 0 0 0 none 4 endmodel"};
+
+struct recording {
+	std::vector<std::string> transcript;
+	std::string bytes;
+	std::vector<std::string> files;
+};
+
+// reads the scenery with recording, and checks that the reader got what it gets with no tape and gets from the replayed tape
+recording record_and_replay(test::scratch_folder const &Folder, std::string const &File, bool const Loadtraction) {
+	recording result;
+	parser_tape::writer tape;
+	{
+		cParser input{File, cParser::buffer_FILE, Folder.path(), Loadtraction};
+		input.injectString(injected);
+		input.startRecording(tape);
+		result.transcript = read_all(input);
+	}
+	result.files = tape.files();
+	result.bytes = tape.finish();
+	std::vector<std::string> plain;
+	{
+		cParser input{File, cParser::buffer_FILE, Folder.path(), Loadtraction};
+		input.injectString(injected);
+		plain = read_all(input);
+	}
+	CHECK(result.transcript == plain);
+	std::vector<std::string> files;
+	std::size_t entries{0};
+	CHECK(parser_tape::check(result.bytes, files, entries));
+	CHECK(files == result.files);
+	std::vector<std::string> replayed;
+	{
+		parser_tape::reader reader{result.bytes};
+		cParser input{reader};
+		// the loader injects its text again; the tape holds it already
+		input.injectString(injected);
+		replayed = read_all(input);
+	}
+	CHECK(replayed == result.transcript);
+	return result;
+}
+
+std::string joined(std::vector<std::string> const &Lines) {
+	std::string all;
+	for (auto const &line : Lines)
+		all += line + "\n";
+	return all;
 }
 
 } // namespace
@@ -68,74 +116,44 @@ TEST_CASE("a parser replaying its tape gives the reader the same tokens and the 
 	folder.write("tpl/inner.inc", "node 100 0 Inner model 0 0 0 none 2 endmodel\n");
 	folder.write("tr/wire.scm", "node 900 0 Wire traction 0 0 0 none 3 endtraction\n");
 
-	auto const record_and_replay{[&folder](bool const Loadtraction) {
-		parser_tape::tape recording;
-		std::vector<std::string> recorded;
-		{
-			cParser input{"main.scn", cParser::buffer_FILE, folder.path(), Loadtraction};
-			input.injectString("node 1 0 Injected model 0 0 0 none 4 endmodel");
-			input.startRecording(recording);
-			recorded = read_all(input);
-		}
-		// the same reading from the files, without a tape
-		std::vector<std::string> plain;
-		{
-			cParser input{"main.scn", cParser::buffer_FILE, folder.path(), Loadtraction};
-			input.injectString("node 1 0 Injected model 0 0 0 none 4 endmodel");
-			plain = read_all(input);
-		}
-		CHECK(recorded == plain);
-		// and from the tape, through bytes, with the files gone
-		std::stringstream bytes;
-		parser_tape::write(bytes, recording);
-		parser_tape::tape back;
-		REQUIRE(parser_tape::read(bytes, back));
-		CHECK(back == recording);
-		std::vector<std::string> replayed;
-		{
-			cParser input{back};
-			// the loader injects its text again; the tape holds it already
-			input.injectString("node 1 0 Injected model 0 0 0 none 4 endmodel");
-			replayed = read_all(input);
-		}
-		CHECK(replayed == recorded);
-		return std::pair{recorded, recording};
-	}};
-
-	auto const [with_traction, tape]{record_and_replay(true)};
-	CHECK(with_traction.size() > 30);
+	auto const with_traction{record_and_replay(folder, "main.scn", true)};
+	CHECK(with_traction.transcript.size() > 30);
 	// the parameters of the template are in the tokens, the nested include expanded
-	auto const joined{[](std::vector<std::string> const &Lines) {
-		std::string all;
-		for (auto const &line : Lines)
-			all += line + "\n";
-		return all;
-	}};
-	CHECK(joined(with_traction).find("node 300 0 pole_1 model") != std::string::npos);
-	CHECK(joined(with_traction).find("node 100 0 inner model") != std::string::npos);
-	CHECK(joined(with_traction).find("wire traction") != std::string::npos);
+	CHECK(joined(with_traction.transcript).find("node 300 0 pole_1 model") != std::string::npos);
+	CHECK(joined(with_traction.transcript).find("node 100 0 inner model") != std::string::npos);
+	CHECK(joined(with_traction.transcript).find("wire traction") != std::string::npos);
 	// the two templates opened and closed their node groups, and the tape holds that
-	auto const count{[&tape](parser_tape::entry_kind const Kind) { return std::ranges::count(tape.entries, Kind, &parser_tape::entry::kind); }};
-	CHECK(count(parser_tape::entry_kind::group_create) == 2);
-	CHECK(count(parser_tape::entry_kind::group_close) == 2);
+	int creates{0};
+	int closes{0};
+	parser_tape::reader reader{with_traction.bytes};
+	while (reader.next_kind() != parser_tape::entry_kind::end) {
+		creates += reader.next_kind() == parser_tape::entry_kind::group_create ? 1 : 0;
+		closes += reader.next_kind() == parser_tape::entry_kind::group_close ? 1 : 0;
+		reader.pop();
+	}
+	CHECK_FALSE(reader.broken());
+	CHECK(creates == 2);
+	CHECK(closes == 2);
 	// with the traction left out, its include is skipped in the tape as in the files
-	auto const without_traction{record_and_replay(false).first};
-	CHECK(joined(without_traction).find("wire traction") == std::string::npos);
+	auto const without_traction{record_and_replay(folder, "main.scn", false)};
+	CHECK(joined(without_traction.transcript).find("wire traction") == std::string::npos);
 
 	SUBCASE("a terrain file the binary terrain stands in for is counted on replay as on the first reading") {
 		folder.write("terrain.scn", "include x_ter.scm end\nnode 1 0 After model 0 0 0 none 1 endmodel\n");
 		auto const previous_state{Global.file_binary_terrain_state};
 		Global.file_binary_terrain_state = true;
 		auto const before{Global.file_binary_terrain_skipped};
-		parser_tape::tape terrain;
+		parser_tape::writer terrain;
 		{
 			cParser input{"terrain.scn", cParser::buffer_FILE, folder.path()};
 			input.startRecording(terrain);
 			read_all(input);
 		}
 		CHECK(Global.file_binary_terrain_skipped == before + 1);
+		auto const bytes{terrain.finish()};
 		{
-			cParser input{terrain};
+			parser_tape::reader replay{bytes};
+			cParser input{replay};
 			read_all(input);
 		}
 		CHECK(Global.file_binary_terrain_skipped == before + 2);
@@ -143,26 +161,29 @@ TEST_CASE("a parser replaying its tape gives the reader the same tokens and the 
 	}
 }
 
-TEST_CASE("a broken tape doesn't read") {
-	parser_tape::tape tape;
-	tape.files = {"a.scn"};
-	parser_tape::entry token;
-	token.text = "node";
-	token.line = 3;
-	token.begin = 10;
-	token.end = 14;
-	tape.entries.push_back(token);
-	std::stringstream bytes;
-	parser_tape::write(bytes, tape);
-	auto const whole{bytes.str()};
-	for (std::size_t length = 0; length < whole.size(); ++length) {
-		std::stringstream cut{whole.substr(0, length)};
-		parser_tape::tape back;
-		CHECK_FALSE(parser_tape::read(cut, back));
-	}
+TEST_CASE("a cut or foreign tape doesn't read") {
+	parser_tape::writer tape;
+	parser_tape::state start;
+	start.line = 1;
+	tape.begin("a.scn", start);
+	parser_tape::state state;
+	state.line = 3;
+	state.begin = 10;
+	state.end = 14;
+	tape.token("node", "a.scn", state);
+	tape.side_effect(parser_tape::entry_kind::group_create);
+	tape.token("track", "b.inc", state);
+	tape.text("node 1 0 x");
+	auto const whole{tape.finish()};
+	std::vector<std::string> files;
+	std::size_t entries{0};
+	REQUIRE(parser_tape::check(whole, files, entries));
+	CHECK(files == std::vector<std::string>{"a.scn", "b.inc"});
+	CHECK(entries == 4);
+	for (std::size_t length = 0; length < whole.size(); ++length)
+		CHECK_FALSE(parser_tape::check(whole.substr(0, length), files, entries));
+	CHECK_FALSE(parser_tape::check(whole + "x", files, entries));
 	auto wrong{whole};
 	wrong[0] = 9; // another version
-	std::stringstream other{wrong};
-	parser_tape::tape back;
-	CHECK_FALSE(parser_tape::read(other, back));
+	CHECK_FALSE(parser_tape::check(wrong, files, entries));
 }

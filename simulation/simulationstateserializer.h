@@ -18,8 +18,11 @@ namespace simulation {
 
 struct deserializer_state {
 	std::string scenariofile;
-	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or replays
-	parser_tape::tape tape;
+	// with world.binary: the tape of the logic cache the parser records, to be written when the scenery is loaded, or the bytes of
+	// the tape it replays and their reader
+	parser_tape::writer recorder;
+	std::string tape;
+	parser_tape::reader replayer;
 	bool recording { false };
 	bool replaying { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
@@ -34,8 +37,8 @@ struct deserializer_state {
 	deserializer_state(std::string const &File, cParser::buffertype const Type, const std::string &Path, bool const Loadtraction)
 	    : scenariofile(File), input(File, Type, Path, Loadtraction) { }
 	// replays the tape of the logic cache instead of reading the files
-	deserializer_state(std::string const &File, parser_tape::tape &&Tape)
-	    : scenariofile(File), tape(std::move(Tape)), replaying(true), input(tape) { }
+	deserializer_state(std::string const &File, std::string &&Tape)
+	    : scenariofile(File), tape(std::move(Tape)), replayer(tape), replaying(true), input(replayer) { }
 };
 
 class state_serializer {

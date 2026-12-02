@@ -87,7 +87,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         settings.trainset_overrides += std::to_string( line ) + "=" + text + ";";
     }
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
-    parser_tape::tape tape;
+    std::string tape;
     if( auto const reason { world_logic_cache::read( cachefile, logic_cache_engine(), settings, tape ) }; true == reason.empty() ) {
         WriteLog( "Logic cache current: \"" + cachefile + "\", the scenery is replayed from it" );
         auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( tape ) ) };
@@ -100,7 +100,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
     state->cachesettings = std::move( settings );
     if( true == state->input.ok() ) {
-        state->input.startRecording( state->tape );
+        state->input.startRecording( state->recorder );
         state->recording = true;
     }
     return state;
@@ -259,13 +259,16 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
         auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile ) };
-        if( auto const error { world_logic_cache::write( FileOnDiskToWrite( cachefile ), state->tape, logic_cache_engine(), state->cachesettings ) }; false == error.empty() ) {
+        auto const entries { state->recorder.entries() };
+        auto const files { state->recorder.files() };
+        auto const bytes { state->recorder.finish() };
+        if( auto const error { world_logic_cache::write( FileOnDiskToWrite( cachefile ), bytes, files, logic_cache_engine(), state->cachesettings ) }; false == error.empty() ) {
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
         }
         else {
-            WriteLog( "Logic cache written: \"" + cachefile + "\", " + std::to_string( state->tape.entries.size() ) + " entries from " + std::to_string( state->tape.files.size() ) + " files" );
+            WriteLog( "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, " + std::to_string( bytes.size() ) + " bytes" );
         }
-        state->tape = {};
+        state->recording = false;
     }
 
 	scene::Groups.update_map();

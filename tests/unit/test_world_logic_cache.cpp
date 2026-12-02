@@ -44,20 +44,22 @@ TEST_CASE("the logic cache is read back while it's current, and refused when the
 	test::scratch_folder const folder{"logic_cache"};
 	folder.write("main.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\n");
 	folder.write("part.inc", "node 2 0 b model 0 0 0 none 2 endmodel\n");
-	parser_tape::tape tape;
+	parser_tape::writer recorder;
 	{
 		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
-		input.startRecording(tape);
+		input.startRecording(recorder);
 		while (!input.getToken<std::string>().empty()) {
 		}
 	}
-	REQUIRE(tape.files.size() >= 2);
+	auto const files{recorder.files()};
+	REQUIRE(files.size() >= 2);
+	auto const tape{recorder.finish()};
 	world_logic_cache::load_settings settings;
 	auto const cachefile{folder.path("main.logic.eu07")};
 	constexpr std::uint64_t engine{0x1234};
-	REQUIRE(world_logic_cache::write(cachefile, tape, engine, settings).empty());
+	REQUIRE(world_logic_cache::write(cachefile, tape, files, engine, settings).empty());
 
-	parser_tape::tape back;
+	std::string back;
 	CHECK(world_logic_cache::read(cachefile, engine, settings, back).empty());
 	CHECK(back == tape);
 

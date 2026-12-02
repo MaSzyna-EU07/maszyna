@@ -44,7 +44,7 @@ class cParser //: public std::stringstream
     cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
     // about and the side effects of the includes at the same places; the tape has to outlive the parser
-    explicit cParser( parser_tape::tape const &Tape );
+    explicit cParser( parser_tape::reader &Tape );
     // destructor:
     virtual ~cParser();
     // methods:
@@ -129,7 +129,7 @@ class cParser //: public std::stringstream
 	static bool parseNumber( std::string_view Token, Type_ &Output );
 	// records into the tape everything this parser gives its reader from now on (utilities/parsertape.h). for the outermost parser
 	// of a scenery, not for one that registers scenery layers. the tape has to outlive the parser
-	void startRecording( parser_tape::tape &Tape );
+	void startRecording( parser_tape::writer &Tape );
 	// the parser records or replays a tape: its readers take every token from it, none straight from the text
 	bool taped() const {
 		return m_recorder != nullptr || m_replay != nullptr; }
@@ -184,7 +184,7 @@ class cParser //: public std::stringstream
 	std::string_view remainingTextSource() const;
 	// applies the side effects the tape holds up to its next token
 	void replaySideEffects();
-	parser_tape::entry const &replayState() const;
+	parser_tape::state const &replayState() const;
 	static std::vector<std::string> readParameters( cParser &Input );
     std::string readQuotes( char const Quote = '\"' );
     void skipComment( std::string const &Endmark );
@@ -230,10 +230,8 @@ class cParser //: public std::stringstream
 	// the recording this outermost parser makes, and how deep in its own reads it is: only the reads made by its reader count
 	std::shared_ptr<parser_tape_recorder> m_recorder;
 	int m_recordDepth { 0 };
-	// the tape this parser replays, and the place in it
-	parser_tape::tape const *m_replay { nullptr };
-	std::size_t m_replayAt { 0 };
-	std::ptrdiff_t m_replayToken { -1 };
+	// the tape this parser replays
+	parser_tape::reader *m_replay { nullptr };
 };
 
 
