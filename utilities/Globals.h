@@ -117,6 +117,9 @@ struct global_settings {
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan
     bool file_binary_terrain{ true }; // enable binary terrain (de)serialization
+    // world.binary: the logic of a scenery is kept in a cache file of the world format next to it (<scenery>.logic.eu07) and read back
+    // from it while it's current, with no include expanded; off by default, then nothing is written and nothing changes
+    bool world_binary{ false };
     int file_binary_terrain_checksum{ 1 }; // check of a binary terrain file (.btf) against its text: 0 = none, 1 = length of the text, 2 = length and checksum
 	bool file_binary_terrain_state{true};
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load

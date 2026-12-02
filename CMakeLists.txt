@@ -840,6 +840,8 @@ set(CORE_SOURCES
 "physics/oerlikonest.cpp"
 "utilities/logfiles.cpp"
 "utilities/parser.cpp"
+# the tape a scenery parser records and replays, for the cache of the world format
+"utilities/parsertape.cpp"
 "utilities/utilities.cpp"
 "utilities/hardwareinfo.cpp"
 "scene/sn_utils.cpp"
@@ -883,6 +885,10 @@ set(CORE_SOURCES
 # the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
 "world/worldgeometry.cpp"
 "world/worldtiles.cpp"
+# and its cache files: the header, the name table, the directory of tiles and the tile blocks
+"world/worldcache.cpp"
+# and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
+"world/worldlogiccache.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"
