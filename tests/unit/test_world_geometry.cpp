@@ -35,6 +35,20 @@ bool shares_edge(tile_id const A, tile_id const B) {
 	return std::ranges::find(neighbours, B) != neighbours.end();
 }
 
+// how many edges of a tile of the plane have no neighbour beyond them; the neighbours there are of the plane and have the tile back
+int plane_edges_beyond(tile_id const Tile) {
+	int beyond{0};
+	for (auto const neighbour : Tile.edge_neighbours()) {
+		if (!neighbour.valid()) {
+			++beyond;
+			continue;
+		}
+		CHECK(neighbour.planar());
+		CHECK(shares_edge(neighbour, Tile));
+	}
+	return beyond;
+}
+
 // the angle between two directions, in radians
 double angle(glm::dvec3 const &A, glm::dvec3 const &B) {
 	return std::atan2(glm::length(glm::cross(A, B)), glm::dot(A, B));
@@ -158,7 +172,7 @@ TEST_CASE("the tile at the middle of a tile is the tile, and the corners surroun
 		}
 	}
 	// at level 13, of about 1.2 km on the Earth
-	for (auto const direction : {glm::dvec3{1.0, 0.2, 0.3}, glm::dvec3{-0.3, 0.1, -1.0}, glm::dvec3{0.6, 0.6, 0.53}}) {
+	for (auto const &direction : {glm::dvec3{1.0, 0.2, 0.3}, glm::dvec3{-0.3, 0.1, -1.0}, glm::dvec3{0.6, 0.6, 0.53}}) {
 		auto const tile{tile_at(direction, surroundings_tile_level)};
 		CHECK(tile.level() == surroundings_tile_level);
 		CHECK(tile_at(centre_direction(tile), surroundings_tile_level) == tile);
@@ -189,7 +203,7 @@ TEST_CASE("each tile has four neighbours across the edges, across the edges of t
 TEST_CASE("the Hilbert order runs through neighbouring tiles, across the faces too") {
 	for (int level : {1, 3, 5}) {
 		// the first tile of the level on face 0 starts the order
-		auto const first{tile_id::from_raw((std::uint64_t{1} << (2 * (max_tile_level - level))))};
+		auto const first{tile_id::from_raw(std::uint64_t{1} << (2 * (max_tile_level - level)))};
 		auto const count{face_count * (std::size_t{1} << (2 * level))};
 		std::set<tile_id> seen;
 		auto current{first};
@@ -232,7 +246,7 @@ TEST_CASE("the frame of a tile: the vertical, the north, and positions there and
 	auto const height{to_geodetic(earth, to_metres(kilometre)).height};
 	CHECK(height == doctest::Approx(0.0785).epsilon(0.02));
 	// the frames at the poles have a north too
-	for (auto const direction : {glm::dvec3{0.0, 0.0, 1.0}, glm::dvec3{0.0, 0.0, -1.0}}) {
+	for (auto const &direction : {glm::dvec3{0.0, 0.0, 1.0}, glm::dvec3{0.0, 0.0, -1.0}}) {
 		auto const polar{make_frame(earth, tile_at(direction, 0), 0.0)};
 		CHECK(std::abs(glm::length(polar.orientation) - 1.0) < 1e-12);
 	}
@@ -272,16 +286,7 @@ TEST_CASE("the tiles of the plane have neighbours within the square, in Hilbert 
 		for (std::uint32_t j = 0; j < side; ++j) {
 			auto const tile{tile_id::from_face_ij(plane_face, 4, i, j)};
 			auto const edges{static_cast<int>(i == 0) + static_cast<int>(j == 0) + static_cast<int>(i + 1 == side) + static_cast<int>(j + 1 == side)};
-			int beyond{0};
-			for (auto const neighbour : tile.edge_neighbours()) {
-				if (!neighbour.valid()) {
-					++beyond;
-					continue;
-				}
-				CHECK(neighbour.planar());
-				CHECK(shares_edge(neighbour, tile));
-			}
-			CHECK(beyond == edges);
+			CHECK(plane_edges_beyond(tile) == edges);
 		}
 	}
 	// the Hilbert order runs through neighbours and comes back to the first tile of the plane, not onto the cube
