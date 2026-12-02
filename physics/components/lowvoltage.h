@@ -95,6 +95,28 @@ class LowVoltageSupply
 	void Set24vAvailableForTest(bool const State) { power24vAvailable = State; }
 	void Set110vAvailableForTest(bool const State) { power110vAvailable = State; }
 
+	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
+	struct Snapshot
+	{
+		bool batteryOn{false};
+		double batteryVoltage{0.0};
+		bool power110vAvailable{false};
+		bool power24vAvailable{false};
+		double power24vVoltage{0.0};
+	};
+	Snapshot TakeSnapshot() const
+	{
+		return {batteryOn, batteryVoltage, power110vAvailable, power24vAvailable, power24vVoltage};
+	}
+	void RestoreSnapshot(Snapshot const &State)
+	{
+		batteryOn = State.batteryOn;
+		batteryVoltage = State.batteryVoltage;
+		power110vAvailable = State.power110vAvailable;
+		power24vAvailable = State.power24vAvailable;
+		power24vVoltage = State.power24vVoltage;
+	}
+
   private:
 	bool batteryOn{false};
 	double batteryVoltage{0.0};
