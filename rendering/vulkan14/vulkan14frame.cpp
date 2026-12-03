@@ -3075,7 +3075,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 			continue;
 		}
 		// the chunk is drawn relative to its corner, the heights as they are
-		model_ubs.set_modelview(glm::translate(view, glm::vec3{chunk.offset}));
+		model_ubs.set_modelview(chunk.modelview(view));
 		auto const block{push_draw_block()};
 		if (block == ~0u)
 		{

@@ -70,6 +70,11 @@ struct grass_chunk
 	std::array<int, 4> kinds{-1, -1, -1, -1}; // indices of the kinds of the samples, -1 unused
 	int holes{0}; // hole samples along a side less one, 0: none
 	std::uint8_t const *hole_mask{nullptr}; // (holes + 1)^2, 255: cut
+	// a chunk of a scenery put onto a body (world.planet): where the point of its corner at the height 0 is in the world, and the
+	// frame turning the axes of the scenery there into the world's. Otherwise the chunk is in the world's axes as it is
+	bool placed{false};
+	glm::dvec3 origin{0.0};
+	glm::dmat3 frame{1.0};
 };
 } // namespace gfx
 

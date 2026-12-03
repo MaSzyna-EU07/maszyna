@@ -48,6 +48,8 @@ struct scenery_placement {
 
 	glm::dvec3 place(glm::dvec3 const &Local) const;
 	glm::dmat3 frame(glm::dvec3 const &Local) const;
+	// the point of the scenery placed at a point of the world: the inverse of place(), to the micrometre of its positions
+	glm::dvec3 locate(glm::dvec3 const &World) const;
 };
 // the placement of the scenery being read, nullptr when it stays on the plane as it always did
 scenery_placement const *current_scenery_placement();
