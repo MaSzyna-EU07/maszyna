@@ -100,6 +100,20 @@ glm::dmat3 scenery_placement::frame(glm::dvec3 const &Local) const {
 	return placement_frame(Body, Placement, Local);
 }
 
+glm::dvec3 scenery_placement::locate(glm::dvec3 const &World) const {
+	// from the frame at the zero, then steps by the frame where the guess is placed: the projection differs from the frame by about
+	// (rho / R)^2, so each step leaves that much of the miss, and two or three reach the micrometre the positions are kept in
+	auto local{glm::transpose(frame(glm::dvec3{0.0})) * (World - place(glm::dvec3{0.0}))};
+	for (int step = 0; step < 6; ++step) {
+		auto const miss{World - place(local)};
+		local += glm::transpose(frame(local)) * miss;
+		if (glm::length(miss) < 1e-5) {
+			break;
+		}
+	}
+	return local;
+}
+
 namespace {
 
 struct placement_state {

@@ -153,4 +153,16 @@ TEST_CASE("the placement of the scenery being read: none until set, the projecti
 	CHECK(current_scenery_placement() == nullptr);
 }
 
+TEST_CASE("locate() finds the point of the scenery placed at a point of the world, near the zero and far from it") {
+	scenery_placement const placement{body::fictional_planet(), eu07_424_anchor()};
+	for (auto const &point : {glm::dvec3{0.0}, glm::dvec3{120.0, 4.0, -350.0}, glm::dvec3{-9'500.0, 180.0, 6'200.0}, glm::dvec3{48'000.0, -20.0, -61'000.0},
+	                          glm::dvec3{-140'000.0, 900.0, 95'000.0}}) {
+		auto const found{placement.locate(placement.place(point))};
+		CHECK(glm::length(found - point) < 1e-4);
+	}
+	// a point above the ground goes up along the vertical of its place, as place() puts it
+	auto const above{placement.place(glm::dvec3{3'000.0, 0.0, 2'000.0}) + placement.frame(glm::dvec3{3'000.0, 0.0, 2'000.0})[1] * 55.0};
+	CHECK(glm::length(placement.locate(above) - glm::dvec3{3'000.0, 55.0, 2'000.0}) < 1e-3);
+}
+
 } // TEST_SUITE
