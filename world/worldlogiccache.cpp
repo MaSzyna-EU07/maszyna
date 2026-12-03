@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <map>
+#include <optional>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -174,9 +176,16 @@ bool get_tape_state(std::string_view const Bytes, std::size_t &Position, parser_
 	return true;
 }
 
-bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uint64_t &Offset, std::size_t const Contexts, statement &Item) {
+bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uint64_t &Offset, std::uint32_t &Segment, std::size_t const Contexts, statement &Item) {
 	std::uint64_t delta{0};
 	std::uint64_t index{0};
+	std::uint64_t segment{0};
+	if (!get_varint(Bytes, Position, segment) || segment > 0xFFFF'FFFFULL)
+		return false;
+	if (segment != Segment)
+		Offset = 0;
+	Segment = static_cast<std::uint32_t>(segment);
+	Item.segment = Segment;
 	if (!get_varint(Bytes, Position, delta) || !get_varint(Bytes, Position, Item.region) || !get_varint(Bytes, Position, index) || index >= Contexts)
 		return false;
 	Offset += delta;
@@ -281,8 +290,14 @@ std::string encode_statements(statement_table const &Table) {
 	for (auto const &item : Table.contexts)
 		put_context(bytes, item);
 	put_varint(bytes, Table.statements.size());
+	// the offsets as differences within a segment, from 0 at the start of each
 	std::uint64_t previous{0};
+	std::uint32_t segment{0};
 	for (auto const &item : Table.statements) {
+		put_varint(bytes, item.segment);
+		if (item.segment != segment)
+			previous = 0;
+		segment = item.segment;
 		put_varint(bytes, item.offset - previous);
 		put_varint(bytes, item.region);
 		put_varint(bytes, item.context);
@@ -314,8 +329,9 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 		return false;
 	result.statements.resize(static_cast<std::size_t>(count));
 	std::uint64_t offset{0};
+	std::uint32_t segment{0};
 	for (auto &item : result.statements)
-		if (!get_statement(Bytes, position, offset, result.contexts.size(), item))
+		if (!get_statement(Bytes, position, offset, segment, result.contexts.size(), item))
 			return false;
 	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions))
 		return false;
@@ -439,6 +455,308 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 	Tape = std::move(text);
 	Statements = std::move(statements);
 	Files = std::move(files);
+	return {};
+}
+
+namespace {
+
+// the end of the statement on the tape: where the next one begins, the last one ahead of the end mark
+std::size_t statement_end(statement_table const &Table, std::size_t const Index, std::size_t const Tapesize) {
+	return Index + 1 < Table.statements.size() ? static_cast<std::size_t>(Table.statements[Index + 1].offset) : Tapesize - 1;
+}
+
+// moves the reader past the entries ahead of the first token
+void skip_leading(parser_tape::reader &Reader) {
+	while (Reader.next_kind() != parser_tape::entry_kind::token && Reader.next_kind() != parser_tape::entry_kind::end)
+		Reader.pop();
+}
+
+// whether the statement came from an included file, and the file of its first token
+struct statement_origin {
+	bool included{false};
+	std::string file;
+};
+
+statement_origin origin_of(parser_tape::reader &Reader) {
+	while (Reader.next_kind() != parser_tape::entry_kind::token && Reader.next_kind() != parser_tape::entry_kind::end)
+		Reader.pop();
+	if (Reader.next_kind() == parser_tape::entry_kind::end)
+		return {};
+	Reader.pop();
+	auto const &state{Reader.current()};
+	auto const &file{Reader.file_name(state.file)};
+	// index 0 is the scenario file; a file with no name is a text the program made
+	return {state.file != 0 && !file.empty(), file};
+}
+
+// copies the entries the reader is moved over to the writer, or only those ahead of the first token
+void copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool const Leading = false) {
+	while (Reader.next_kind() != parser_tape::entry_kind::end) {
+		auto const kind{Reader.next_kind()};
+		if (kind == parser_tape::entry_kind::token && Leading)
+			return;
+		if (kind == parser_tape::entry_kind::token) {
+			std::string const text{Reader.next_text()};
+			Reader.pop();
+			auto const &state{Reader.current()};
+			Writer.token(text, Reader.file_name(state.file), state);
+			continue;
+		}
+		if (kind == parser_tape::entry_kind::text)
+			Writer.text(Reader.next_text());
+		else
+			Writer.side_effect(kind);
+		Reader.pop();
+	}
+}
+
+void put_blocks(world_cache::file_contents &Contents, std::uint32_t const Tag, std::string_view const Bytes) {
+	for (std::size_t start = 0; start < Bytes.size(); start += tape_part_size) {
+		auto const length{std::min(tape_part_size, Bytes.size() - start)};
+		world_cache::package_block block;
+		block.tag = Tag;
+		block.data.resize(length);
+		std::memcpy(block.data.data(), Bytes.data() + start, length);
+		Contents.package.push_back(std::move(block));
+	}
+}
+
+world_cache::file_contents logic_contents(std::uint64_t const Engine, std::uint64_t const Source) {
+	world_cache::file_contents contents;
+	contents.header.body = world_geometry::body::plane();
+	contents.header.layer = world_cache::layer_kind::logic;
+	contents.header.tile_level = world_geometry::logic_region_level;
+	contents.header.engine_hash = Engine;
+	contents.header.source_hash = Source;
+	return contents;
+}
+
+std::string write_contents(std::string const &Filename, world_cache::file_contents const &Contents) {
+	// a failure throws, so the temporary file is removed rather than put in place
+	return scene::region_file::write_through_temporary(Filename, [&Contents](std::ostream &Output) {
+		if (auto const failure{world_cache::write(Output, Contents)}; !failure.empty())
+			throw std::runtime_error{failure};
+	});
+}
+
+// the package blocks of the file with the tags asked for, the blocks of each tag joined in their order, and its source hash
+std::string read_blocks(std::string const &Filename, std::uint64_t const Engine, std::map<std::uint32_t, std::string> &Blocks, std::uint64_t &Source) {
+	std::ifstream input{std::filesystem::path{Filename}, std::ios::binary};
+	if (!input)
+		return "no cache";
+	world_cache::reader cache;
+	if (auto const error{cache.open(input)}; !error.empty())
+		return error;
+	if (cache.header().layer != world_cache::layer_kind::logic || cache.header().body.kind != world_geometry::body_kind::plane)
+		return "not a cache of the logic on the plane";
+	if (cache.header().engine_hash != Engine)
+		return "made by another build";
+	std::vector<std::byte> part;
+	for (auto const &entry : cache.package()) {
+		auto const lookup{Blocks.find(entry.tag)};
+		if (lookup == Blocks.end())
+			continue;
+		if (auto const error{cache.read_package_block(input, entry, part)}; !error.empty())
+			return error;
+		lookup->second.append(reinterpret_cast<char const *>(part.data()), part.size());
+	}
+	Source = cache.header().source_hash;
+	return {};
+}
+
+// the hash of the bytes of a shared segment; never 0, which stands for a segment of the scenario
+std::uint64_t segment_hash(std::string_view const Tape) {
+	return fnv1a(Tape) | 1u;
+}
+
+// reads the segment named in the list: its tape from the cache of the scenario or from its own file
+std::string read_segment(std::string const &Sceneryfolder, std::uint64_t const Engine, std::uint64_t const Size, std::string &Inline, std::size_t &Inlineposition, segment &Part) {
+	if (Part.shared == 0) {
+		// past a segment taken over, the bytes are gone: a damaged list naming another one is refused here
+		if (Inlineposition > Inline.size() || Size > Inline.size() - Inlineposition)
+			return "a segment of the scenario is cut short";
+		if (Inlineposition == 0 && Size == Inline.size()) {
+			// the only segment of the scenario: its bytes are taken over rather than copied, which would hold them twice for a while
+			Part.tape = std::move(Inline);
+			Inline.clear();
+			Inlineposition = static_cast<std::size_t>(Size);
+			return {};
+		}
+		Part.tape = Inline.substr(Inlineposition, static_cast<std::size_t>(Size));
+		Inlineposition += static_cast<std::size_t>(Size);
+		return {};
+	}
+	std::map<std::uint32_t, std::string> shared{{tape_tag, {}}};
+	std::uint64_t hash{0};
+	if (auto const error{read_blocks(segment_file_name(Sceneryfolder, Part.shared), Engine, shared, hash)}; !error.empty())
+		return "a shared segment: " + error;
+	Part.tape = std::move(shared[tape_tag]);
+	if (hash != Part.shared || Part.tape.size() != Size || segment_hash(Part.tape) != Part.shared)
+		return "a shared segment differs from its name";
+	return {};
+}
+
+} // namespace
+
+std::string split_tape(std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments) {
+	Segments.clear();
+	auto &statements{Table.statements};
+	if (statements.empty() || Tape.empty())
+		return "no statements";
+	parser_tape::reader reader{Tape};
+	std::vector<statement_origin> origins(statements.size());
+	// the include the statement begins, if any: the last place an include of the outermost file opened at within its entries
+	std::vector<std::optional<std::size_t>> opened(statements.size());
+	for (std::size_t index = 0; index < statements.size(); ++index) {
+		auto const begin{static_cast<std::size_t>(statements[index].offset)};
+		auto const end{statement_end(Table, index, Tape.size())};
+		reader.seek(begin, end, statements[index].start, Files);
+		origins[index] = origin_of(reader);
+		auto const after{std::ranges::lower_bound(Includes, end)};
+		if (after != Includes.begin() && *std::prev(after) >= begin)
+			opened[index] = *std::prev(after);
+	}
+	// the runs of statements of the same origin, each into a tape of its own; a run of the included files ends where another
+	// include of the outermost file opens. the entries at the boundary (the end of the group of a template, as an include closes,
+	// comes on the tape ahead of the first token after it) go with the run they end: those ahead of the opening of the next include,
+	// or ahead of the first token of a statement of the scenario file after a run of the included files. so the bytes of a run are
+	// the same whatever the scenario has around it
+	std::vector<statement> moved(statements.size());
+	std::size_t first{0};
+	// where the first statement of the run is copied from, if not from its beginning, and whether its leading entries went before
+	std::optional<std::size_t> from;
+	auto skipleading{false};
+	while (first < statements.size()) {
+		auto const shared{origins[first].included};
+		auto last{first + 1};
+		while (last < statements.size() && origins[last].included == shared && !(shared && opened[last].has_value()))
+			++last;
+		parser_tape::writer writer;
+		// a shared segment starts in the file of its first token, with nothing of the scenario file which led to it. the tokens
+		// read from an include know no line of the scenario file (cParser::LineMain() is -1 for them)
+		if (shared)
+			writer.begin(origins[first].file, parser_tape::state{});
+		else
+			writer.begin(statements[first].start.file < Files.size() ? Files[statements[first].start.file] : std::string{}, statements[first].start);
+		for (auto index{first}; index < last; ++index) {
+			auto &item{moved[index]};
+			item = statements[index];
+			item.offset = writer.position();
+			item.start = writer.last_state();
+			item.segment = static_cast<std::uint32_t>(Segments.size());
+			auto const begin{(index == first && from.has_value()) ? *from : static_cast<std::size_t>(statements[index].offset)};
+			reader.seek(begin, statement_end(Table, index, Tape.size()), statements[index].start, Files);
+			if (index == first && skipleading)
+				skip_leading(reader);
+			copy_entries(reader, writer);
+		}
+		from.reset();
+		skipleading = false;
+		if (last < statements.size()) {
+			reader.seek(static_cast<std::size_t>(statements[last].offset), statement_end(Table, last, Tape.size()), statements[last].start, Files);
+			if (origins[last].included && opened[last].has_value()) {
+				// up to the opening of the include the next run begins with
+				reader.seek(static_cast<std::size_t>(statements[last].offset), *opened[last], statements[last].start, Files);
+				copy_entries(reader, writer);
+				from = opened[last];
+			}
+			else if (shared) {
+				copy_entries(reader, writer, true);
+				skipleading = true;
+			}
+		}
+		segment part;
+		part.files = writer.files();
+		part.tape = writer.finish();
+		part.shared = (shared && part.tape.size() >= shared_segment_minimum) ? segment_hash(part.tape) : 0;
+		Segments.push_back(std::move(part));
+		first = last;
+	}
+	statements = std::move(moved);
+	return {};
+}
+
+std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t const Hash) {
+	return std::format("{}logic/{:016x}.tape.eu07", Sceneryfolder, Hash);
+}
+
+std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
+	std::string list;
+	std::string inline_tapes;
+	put_varint(list, Segments.size());
+	for (auto const &part : Segments) {
+		put_varint(list, part.shared);
+		put_varint(list, part.tape.size());
+		if (part.shared == 0) {
+			inline_tapes += part.tape;
+			continue;
+		}
+		// the same bytes have the same name: a file already there is the one this would write
+		auto const name{segment_file_name(Sceneryfolder, part.shared)};
+		std::error_code error;
+		if (std::filesystem::exists(std::filesystem::path{name}, error))
+			continue;
+		std::filesystem::create_directories(std::filesystem::path{name}.parent_path(), error);
+		auto contents{logic_contents(Engine, part.shared)};
+		put_blocks(contents, tape_tag, part.tape);
+		if (auto const failure{write_contents(name, contents)}; !failure.empty())
+			return failure;
+	}
+	std::string names;
+	for (auto const &name : Files) {
+		names += name;
+		names.push_back('\n');
+	}
+	auto contents{logic_contents(Engine, source_hash(Files, Settings))};
+	put_blocks(contents, files_tag, names);
+	put_blocks(contents, segments_tag, list);
+	put_blocks(contents, tape_tag, inline_tapes);
+	put_blocks(contents, statements_tag, encode_statements(Statements));
+	return write_contents(Filename, contents);
+}
+
+std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements) {
+	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {segments_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
+	std::uint64_t source{0};
+	if (auto const error{read_blocks(Filename, Engine, blocks, source)}; !error.empty())
+		return error;
+	if (blocks[segments_tag].empty())
+		return "not a split cache";
+	std::vector<std::string> files;
+	std::istringstream names{blocks[files_tag]};
+	for (std::string name; std::getline(names, name);)
+		files.push_back(name);
+	if (source != source_hash(files, Settings))
+		return "the sources or the settings changed";
+	statement_table table;
+	if (!decode_statements(blocks[statements_tag], table))
+		return "the statement table doesn't read";
+	std::string_view const list{blocks[segments_tag]};
+	std::size_t position{0};
+	std::uint64_t count{0};
+	if (!get_varint(list, position, count) || count > list.size())
+		return "the list of segments doesn't read";
+	std::vector<segment> parts(static_cast<std::size_t>(count));
+	std::size_t inlineposition{0};
+	auto &inline_tapes{blocks[tape_tag]};
+	auto const inlinesize{inline_tapes.size()};
+	for (auto &part : parts) {
+		std::uint64_t size{0};
+		if (!get_varint(list, position, part.shared) || !get_varint(list, position, size))
+			return "the list of segments doesn't read";
+		if (auto const error{read_segment(Sceneryfolder, Engine, size, inline_tapes, inlineposition, part)}; !error.empty())
+			return error;
+		std::size_t entries{0};
+		if (!parser_tape::check(part.tape, part.files, entries))
+			return "the tape of a segment doesn't read";
+	}
+	if (position != list.size() || inlineposition != inlinesize)
+		return "the list of segments doesn't match the tapes";
+	for (auto const &item : table.statements)
+		if (item.segment >= parts.size() || item.offset >= parts[item.segment].tape.size())
+			return "a statement lies outside the segments";
+	Segments = std::move(parts);
+	Statements = std::move(table);
 	return {};
 }
 

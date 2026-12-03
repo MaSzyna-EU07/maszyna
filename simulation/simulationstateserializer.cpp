@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/logicregions.h"
 
 #include <format>
+#include <numeric>
 #include <type_traits>
 
 namespace simulation {
@@ -253,6 +254,33 @@ place_events( deserializer_state &State ) {
     return placed;
 }
 
+// the folder of the cache file, which holds the folder of the shared segments
+std::string
+cache_folder( std::string const &Cachefile ) {
+
+    auto const split { Cachefile.find_last_of( "/\\" ) };
+    return ( split == std::string::npos ? std::string {} : Cachefile.substr( 0, split + 1 ) );
+}
+
+// the segments of a cache for the log: how many are shared and how many bytes they hold, and the same of those of the scenario
+std::string
+segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
+
+    std::size_t shared { 0 };
+    std::size_t sharedbytes { 0 };
+    std::size_t ownbytes { 0 };
+    for( auto const &part : Segments ) {
+        if( part.shared != 0 ) {
+            ++shared;
+            sharedbytes += part.tape.size();
+        }
+        else {
+            ownbytes += part.tape.size();
+        }
+    }
+    return std::format( "{} shared segments of {} bytes, {} of the scenario of {} bytes", shared, sharedbytes, Segments.size() - shared, ownbytes );
+}
+
 // with world.regions and no EU07_WORLD_REPLAY_ORDER: the statements of the start regions of the table, in the order of the tape, then
 // those of the whole package, as "regions-first" plays them; the other regions are left out. none when the table has no start regions
 std::vector<std::size_t>
@@ -305,12 +333,11 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         settings.trainset_overrides += std::to_string( line ) + "=" + text + ";";
     }
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile ) ) };
-    std::string tape;
+    std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
-    std::vector<std::string> files;
-    if( auto const reason { world_logic_cache::read( cachefile, logic_cache_engine(), settings, tape, table, files ) }; true == reason.empty() ) {
-        WriteLog( "Logic cache current: \"" + cachefile + "\", the scenery is replayed from it" );
-        auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( tape ) ) };
+    if( auto const reason { world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table ) }; true == reason.empty() ) {
+        WriteLog( std::format( "Logic cache current: \"{}\", the scenery is replayed from it ({})", cachefile, segments_text( segments ) ) );
+        auto state { std::make_shared<deserializer_state>( Scenariofile, std::move( segments ) ) };
         state->cachesettings = std::move( settings );
         state->order = replay_order( table );
         if( false == state->order.empty() ) {
@@ -329,11 +356,12 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
                 "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
                 state->order.size(), table.statements.size(), loaded.size(), regions.size() ) );
         }
-        // the table and the files are needed only to seek on the tape: in an order, or by regions
-        if( false == state->order.empty() ) {
-            state->replaytable = std::move( table );
-            state->tapefiles = std::move( files );
+        if( true == state->order.empty() ) {
+            // the statements in the order of the tape
+            state->order.resize( table.statements.size() );
+            std::iota( state->order.begin(), state->order.end(), std::size_t { 0 } );
         }
+        state->replaytable = std::move( table );
         return state;
     }
     else {
@@ -503,9 +531,17 @@ state_serializer::replay_statement( deserializer_state &State, std::size_t const
 
     auto const &statements { State.replaytable.statements };
     auto const &item { statements[ Index ] };
-    // the statement ends where the next one in the file begins, the last one ahead of the end mark of the tape
-    auto const end { Index + 1 < statements.size() ? statements[ Index + 1 ].offset : State.tape.size() - 1 };
-    State.replayer.seek( static_cast<std::size_t>( item.offset ), static_cast<std::size_t>( end ), item.start, State.tapefiles );
+    auto const &segment { State.segments[ item.segment ] };
+    if( State.replaysegment != item.segment ) {
+        State.replayer = parser_tape::reader { segment.tape };
+        State.replaysegment = item.segment;
+    }
+    // the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
+    auto const end {
+        ( Index + 1 < statements.size() && statements[ Index + 1 ].segment == item.segment ) ?
+            static_cast<std::size_t>( statements[ Index + 1 ].offset ) :
+            segment.tape.size() - 1 };
+    State.replayer.seek( static_cast<std::size_t>( item.offset ), end, item.start, segment.files );
     restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
     // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)
     table_statement_order() = Index;
@@ -706,8 +742,16 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         state->statements.start_regions = world_logic_cache::with_bound_regions( state->statements, regions_around_vehicles() );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
+        auto const includes { state->recorder.includes() };
         auto const bytes { state->recorder.finish() };
-        if( auto const error { world_logic_cache::write( FileOnDiskToWrite( cachefile ), bytes, files, logic_cache_engine(), state->cachesettings, state->statements ) }; false == error.empty() ) {
+        // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
+        auto const writtenfile { FileOnDiskToWrite( cachefile ) };
+        std::vector<world_logic_cache::segment> segments;
+        auto error { world_logic_cache::split_tape( bytes, files, includes, state->statements, segments ) };
+        if( true == error.empty() ) {
+            error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, files, logic_cache_engine(), state->cachesettings, state->statements );
+        }
+        if( false == error.empty() ) {
             ErrorLog( "Bad logic cache: \"" + cachefile + "\" couldn't be written: " + error );
         }
         else {
@@ -719,7 +763,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             }
             WriteLog(
                 "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
-                + std::to_string( bytes.size() ) + " bytes; " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
+                + std::to_string( bytes.size() ) + " bytes (" + segments_text( segments ) + "); " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
                 + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
                 + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names and events, in " + std::to_string( world_logic_cache::bound_regions( state->statements ).size() ) + " groups; " + std::to_string( placedevents ) + " events placed in the regions of their targets" );
         }

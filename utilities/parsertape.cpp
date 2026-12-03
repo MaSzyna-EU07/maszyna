@@ -163,6 +163,7 @@ void writer::begin(std::string_view const File, state const &Start) {
 	m_files.clear();
 	m_fileindices.clear();
 	m_entries = 0;
+	m_includes.clear();
 	m_bytes.push_back(static_cast<char>(tape_version));
 	// the state first, then the name of its file as the first file entry, index 0
 	put_full_state(m_bytes, Start);
