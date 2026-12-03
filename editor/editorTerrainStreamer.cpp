@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "world/worldgeometry.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1087,6 +1088,32 @@ bool terrain_streamer::height_at(double X, double Z, double &Height) const
 
 void terrain_streamer::gather_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const
 {
+	gather_cells(Min, Max, false, Out);
+}
+
+void terrain_streamer::gather_plan_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const
+{
+	if (false == m_placement.has_value())
+	{
+		gather_cells(Min, Max, false, Out);
+		return;
+	}
+	// the rectangle of the scenery around the corners of the one of the plan, put on the body and located in the scenery, with a
+	// metre for the bend of its sides between them
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
+	for (int corner = 0; corner < 4; ++corner)
+	{
+		glm::dvec3 const plan{(corner & 1) != 0 ? Max.x : Min.x, 0.0, (corner & 2) != 0 ? Max.y : Min.y};
+		auto const scenery{m_placement->locate(world_geometry::plan_on_body(plan))};
+		low = glm::min(low, glm::dvec2{scenery.x, scenery.z});
+		high = glm::max(high, glm::dvec2{scenery.x, scenery.z});
+	}
+	gather_cells(low - 1.0, high + 1.0, true, Out);
+}
+
+void terrain_streamer::gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max, bool const Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const
+{
 	auto const first{heightmap::chunk_at(Min.x, Min.y)};
 	auto const last{heightmap::chunk_at(Max.x, Max.y)};
 	for (int cz = first.second; cz <= last.second; ++cz)
@@ -1101,7 +1128,11 @@ void terrain_streamer::gather_triangles(glm::dvec2 const &Min, glm::dvec2 const 
 			// the cells overlapping the rectangle
 			auto const xs{index_range(low.x, step, data.cells, Min.x - step, Max.x)};
 			auto const zs{index_range(low.y, step, data.cells, Min.y - step, Max.y)};
-			auto const point = [&](int const Ix, int const Iz) { return glm::dvec3{low.x + Ix * step, data.height(Ix, Iz), low.y + Iz * step}; };
+			auto const piece{piece_at(chunk_centre({cx, cz}))};
+			auto const point = [&data, &low, step, Plan, &piece](int const Ix, int const Iz) {
+				glm::dvec3 const scenery{low.x + Ix * step, data.height(Ix, Iz), low.y + Iz * step};
+				return Plan ? world_geometry::plan_point(piece.point(scenery)) : scenery;
+			};
 			for (int iz = zs.first; iz <= zs.second && iz < data.cells; ++iz)
 				for (int ix = xs.first; ix <= xs.second && ix < data.cells; ++ix)
 				{

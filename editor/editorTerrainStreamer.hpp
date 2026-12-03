@@ -75,6 +75,9 @@ class terrain_streamer
 	bool raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direction, double Reach, glm::dvec3 &Hit) const;
 	// triangles of the full grid of the chunks in memory overlapping the rectangle (x, z)
 	void gather_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// the same for a rectangle (x, z) of the plan of the world (world_geometry::plan_point), the triangles in the plan: on the plane
+	// gather_triangles(); on a scenery put onto a body the cells under the rectangle, turned as their chunks are drawn
+	void gather_plan_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const;
 	// true if the geometry belongs to the terrain (or its water)
 	bool owns(gfx::geometry_handle const &Geometry) const;
 	std::size_t resident() const { return m_chunks.size(); }
@@ -331,6 +334,8 @@ class terrain_streamer
 	void publish_grass(glm::dvec3 const &Camera);
 	// the place in the world of the piece of the terrain around Centre (in the scenery)
 	piece_place piece_at(glm::dvec3 const &Centre) const;
+	// the triangles of the cells within the rectangle of the scenery; Plan: each turned as its chunk is drawn, taken into the plan
+	void gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const;
 	// the camera in the axes of the scenery
 	glm::dvec3 scenery_camera(glm::dvec3 const &Eye) const;
 	// chunk loaded right away from its pack file, for editing far from the camera

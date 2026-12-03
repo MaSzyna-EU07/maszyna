@@ -166,6 +166,8 @@ glm::dvec3 plan_point(glm::dvec3 const &Point);
 glm::dvec3 plan_vector(glm::dvec3 const &Vector);
 // a point of the plan back in the world, on the tangent plane (the inverse of plan_point); as it is on the plane
 glm::dvec3 plan_world_point(glm::dvec3 const &Plan);
+// a vector of the plan back in the axes of the world (the inverse of plan_vector); as it is on the plane
+glm::dvec3 plan_world_vector(glm::dvec3 const &Plan);
 // the point Plan.y above the surface of the body under the point of the plan (x, z): a place picked on a map drawn in the plan; on the
 // plane the point itself
 glm::dvec3 plan_on_body(glm::dvec3 const &Plan);
