@@ -846,6 +846,8 @@ set(CORE_SOURCES
 "scene/regionfile.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
+# which glyphs the fonts of the interface get with the language
+"application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"

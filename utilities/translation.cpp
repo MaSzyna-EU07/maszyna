@@ -94,6 +94,17 @@ const char* locale::lookup_n(const char *singular, const char *plural, long long
 	return forms[form].empty() ? (n == 1 ? singular : plural) : forms[form].c_str();
 }
 
+std::string locale::translated_texts() const
+{
+	std::string texts;
+	for (auto const &[msgid, msgstr] : lang_mapping)
+		texts += msgstr;
+	for (auto const &[msgid, forms] : plural_mapping)
+		for (auto const &form : forms)
+			texts += form;
+	return texts;
+}
+
 std::size_t locale::plural_form(long long n) const
 {
 	n = std::llabs(n);
