@@ -89,6 +89,12 @@ StarterNG takes a published policy only with a signature one of its built-in pub
 only when its version is newer than the one it has, and looks for one once a day at most
 (`starter.gpupolicy.url`). Until a key is built in, nothing is fetched.
 
+## Before a release candidate
+
+`gate.py` sorts the candidate's signatures into P0, P1 and P2 against the release before, by the rules of
+`triage.json`; the *Crash gate* workflow runs it on the server's reports and fails on a P0. The process around it,
+the priorities and the text for players are in `docs/crash-triage.md`.
+
 ## Testing it
 
 ```
