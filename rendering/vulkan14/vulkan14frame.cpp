@@ -1446,7 +1446,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		auto const lightvector{gfx::shadow_fit::light_vector(m_sunlight.direction)};
 		// ...place the light source at the calculated centre and setup world space light view matrix...
 		camera.position() = pass_camera + glm::dvec3{frustumchunkcentre};
-		viewmatrix *= glm::lookAt(camera.position(), camera.position() + glm::dvec3{lightvector}, glm::dvec3{0.f, 1.f, 0.f});
+		viewmatrix *= glm::lookAt(camera.position(), camera.position() + glm::dvec3{lightvector}, glm::dvec3{gfx::shadow_fit::light_up()});
 		// ...projection matrix: calculate boundaries of the frustum chunk in light space...
 		auto const lightviewmatrix = glm::translate(glm::mat4{glm::mat3{viewmatrix}}, -frustumchunkcentre);
 		for (auto &point : frustumchunkshapepoints)

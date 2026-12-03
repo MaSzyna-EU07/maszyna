@@ -164,7 +164,7 @@ void water_surface(vec2 coords, vec3 wavenormal, float specularity, float roughn
 	float shadow = 0.0;
 	if ((lights_count > 0U) && (shadow_tone < 1.0))
 		shadow = clamp(calc_shadow(), 0.0, 1.0);
-	float cloudsun = (lights_count > 0U) ? cloud_shadow(world) : 0.0;
+	float cloudsun = (lights_count > 0U) ? cloud_shadow(mat3(world_frame) * world) : 0.0;
 
 	// the lamps and the headlights: their light the water scatters, and their highlights. add_local_light() scales the highlight by
 	// param[1].y, which the water materials give as the exponent of the old highlight

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/openglcamera.h"
 #include "utilities/Globals.h"
+#include "world/worldgeometry.h"
 
 namespace gfx
 {
@@ -82,13 +83,27 @@ float shadow_fit::unorder(std::uint32_t const Value)
 glm::vec3 shadow_fit::light_vector(glm::vec3 const &Sun)
 {
 	// cap the vertical angle to keep shadows from getting too long
-	return glm::normalize(glm::vec3{Sun.x, std::min(Sun.y, Global.gfx_shadow_angle_min), Sun.z});
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+		return glm::normalize(glm::vec3{Sun.x, std::min(Sun.y, Global.gfx_shadow_angle_min), Sun.z});
+	// on a curved body against the vertical at the camera
+	auto const frame{glm::mat3{world_geometry::local_frame(body, Global.pCamera.Pos)}};
+	auto const local{frame * Sun};
+	return glm::transpose(frame) * glm::normalize(glm::vec3{local.x, std::min(local.y, Global.gfx_shadow_angle_min), local.z});
+}
+
+glm::vec3 shadow_fit::light_up()
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+		return glm::vec3{0.f, 1.f, 0.f};
+	return glm::vec3{body.up(Global.pCamera.Pos)};
 }
 
 glm::mat3 shadow_fit::light_rotation(glm::vec3 const &Sun)
 {
 	// the rotation of the view of the shadow pass (setup_pass())
-	return glm::mat3{glm::lookAt(glm::vec3{0.f}, light_vector(Sun), glm::vec3{0.f, 1.f, 0.f})};
+	return glm::mat3{glm::lookAt(glm::vec3{0.f}, light_vector(Sun), light_up())};
 }
 
 std::array<float, gl::MAX_CASCADES + 1> shadow_fit::fixed_splits()
