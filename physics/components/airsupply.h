@@ -254,6 +254,30 @@ class AirCompressor
 		return step;
 	}
 
+	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
+	struct Snapshot
+	{
+		bool running{false};
+		bool allow{false};
+		bool allowLocal{true};
+		bool governorLock{false};
+		double powerTime{0.0};
+		int listPosition{0};
+	};
+	Snapshot TakeSnapshot() const
+	{
+		return {running, allow, allowLocal, governorLock, powerTime, listPosition};
+	}
+	void RestoreSnapshot(Snapshot const &State)
+	{
+		running = State.running;
+		allow = State.allow;
+		allowLocal = State.allowLocal;
+		governorLock = State.governorLock;
+		powerTime = State.powerTime;
+		listPosition = State.listPosition;
+	}
+
   private:
 	bool running{false};
 	bool allow{false};
@@ -317,6 +341,22 @@ class AirSupply
 
 	// for the tests: the pressure in the reservoir as given, whatever its air
 	void SetPressureForTest(double const Value) { mainReservoirPressure = Value; }
+
+	// what a snapshot of the simulation keeps of it (physics/components/snapshot.cpp), put back as it was
+	struct Snapshot
+	{
+		double mainReservoirPressure{0.0};
+		double compressedVolume{0.0};
+	};
+	Snapshot TakeSnapshot() const
+	{
+		return {mainReservoirPressure, compressedVolume};
+	}
+	void RestoreSnapshot(Snapshot const &State)
+	{
+		mainReservoirPressure = State.mainReservoirPressure;
+		compressedVolume = State.compressedVolume;
+	}
 
   private:
 	double mainReservoirPressure{0.0};

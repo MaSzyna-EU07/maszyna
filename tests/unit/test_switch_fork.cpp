@@ -2,9 +2,11 @@
 #include "doctest.h"
 #include "world/switchfork.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <utility>
 
 // a switch thrown under a train (world/switchfork.h): the way of a switch an axle keeps, how two axles following each
 // other in the train come to run on its two ways, and how far a vehicle runs forked before it derails
@@ -124,6 +126,39 @@ TEST_CASE("switch fork: the ways an axle remembers") {
 		memory.clear();
 		CHECK(memory.path_of(&a) == std::nullopt);
 	}
+}
+
+TEST_CASE("switch fork: the ways an axle remembers, recorded again from their list") {
+	// a simulation snapshot keeps the list and records it into the memory of the axle it puts back
+	int a{};
+	int b{};
+	int c{};
+	int d{};
+	int e{};
+	int f{};
+	sf::path_memory memory;
+	CHECK(memory.entries().empty());
+	memory.record(&a, 0);
+	memory.record(&b, 1);
+	memory.record(&c, 0);
+	memory.record(&a, 1);
+	memory.record(&d, 1);
+	memory.record(&e, 0);
+	// b went, the oldest after a was run over again; the oldest first
+	auto const listed{memory.entries()};
+	REQUIRE(listed.size() == sf::path_memory::size);
+	CHECK(listed[0] == std::pair<void const *, int>{&c, 0});
+	CHECK(listed[1] == std::pair<void const *, int>{&a, 1});
+	CHECK(listed[3] == std::pair<void const *, int>{&e, 0});
+	sf::path_memory again;
+	for (auto const &[switch_, path] : listed)
+		again.record(switch_, path);
+	CHECK(std::ranges::equal(again.entries(), memory.entries()));
+	// and it forgets the same one next
+	memory.record(&f, 1);
+	again.record(&f, 1);
+	CHECK(std::ranges::equal(again.entries(), memory.entries()));
+	CHECK(again.path_of(&c) == std::nullopt);
 }
 
 TEST_CASE("switch fork: two axles on the two ways") {

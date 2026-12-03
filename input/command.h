@@ -462,6 +462,7 @@ enum class user_command
 	// the flashlight of the player (Global.flashlight), at the end so the numbers of the commands before it stay as they were.
 	// an entity command, taken by the camera of the player (TCamera::OnCommand()): it isn't sent to the other machines of a network game
 	flashlighttoggle,
+	snapshotsave, // writes a snapshot of the simulation to the snapshots folder (simulation/simulationsnapshotworld.h)
 	none = -1
 };
 
