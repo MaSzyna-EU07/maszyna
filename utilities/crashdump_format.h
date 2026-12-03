@@ -40,23 +40,31 @@ enum class Phase : std::uint8_t
 };
 std::string_view PhaseName(Phase Value);
 
-// what a run was busy with, each kept apart: the scenery file being read, the model or texture being loaded, the shader
-// being compiled, the step of the renderer
+// what a thread was busy with, each kept apart: the file being parsed (a scenery, a vehicle's .fiz, a .mmd...), the model
+// and the texture being loaded, the shader being compiled, the step of the renderer. kept per thread, so a texture streamed
+// on another thread doesn't overwrite what the crashed thread was doing
 enum class Activity : std::uint8_t
 {
-	scenery,
-	loading,
+	file,
+	model,
+	texture,
 	shader,
 	renderer,
 	count
 };
 std::string_view ActivityName(Activity Value);
-// what the run is busy with in Slot (the file it loads, the shader it compiles...), empty when it is done with it. from any
-// thread; the last one to set a slot is what it shows
+inline constexpr std::size_t activityCapacity{384};
+// the system's id of the calling thread, the one a crash report names
+std::uint32_t CurrentThreadId();
+// what the calling thread is busy with in Slot, empty when it is done with it
 void SetActivity(Activity Slot, std::string_view Text);
-// what Slot holds, read without a lock where the report of a crash is written: valid until the slot is set again
+// what the calling thread holds in Slot
 std::string_view ActivityText(Activity Slot);
-// sets Slot for as long as it lives, and empties it after
+// what thread Thread holds in Slot, read without a lock where the report of a crash is written: empty for a thread that
+// never set anything (or that the table had no room for)
+std::string_view ActivityTextOf(std::uint32_t Thread, Activity Slot);
+// sets Slot of the calling thread for as long as it lives, then puts back what was there before: a texture loaded while a
+// model loads leaves the model in its slot, and nested files leave the outer one
 class ActivityScope
 {
   public:
@@ -67,6 +75,8 @@ class ActivityScope
 
   private:
 	Activity m_slot;
+	std::array<char, activityCapacity> m_previous{};
+	std::size_t m_previousLength{0};
 };
 
 // what made the report: a crash of the process, or an error the simulator ended with or reported itself

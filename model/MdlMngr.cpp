@@ -68,7 +68,7 @@ TModelsManager::memory() {
 TModel3d *
 TModelsManager::LoadModel(std::string const &Name, std::string const &virtualName, bool dynamic) {
     // the model a crash in the loading happened on, for the crash report
-    crashdump::ActivityScope const loading{crashdump::Activity::loading, Name};
+    crashdump::ActivityScope const loading{crashdump::Activity::model, Name};
     m_models.emplace_back();
     auto model = m_models.back().LoadModel( Name, dynamic );
     if( model != nullptr ) {

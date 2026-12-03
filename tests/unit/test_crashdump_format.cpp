@@ -2,6 +2,8 @@
 
 #include "doctest.h"
 
+#include <thread>
+
 #include "utilities/crashdump_format.h"
 
 #include <set>
@@ -182,21 +184,65 @@ TEST_CASE("crash report: the names of the phases and activities")
 
 TEST_CASE("crash report: what the run is busy with, set for a scope and kept short")
 {
-	CHECK(crashdump::ActivityText(crashdump::Activity::loading).empty());
+	CHECK(crashdump::ActivityText(crashdump::Activity::model).empty());
 	{
-		crashdump::ActivityScope const loading{crashdump::Activity::loading, "models/tory/zwrotnica.t3d"};
-		CHECK(crashdump::ActivityText(crashdump::Activity::loading) == "models/tory/zwrotnica.t3d");
+		crashdump::ActivityScope const loading{crashdump::Activity::model, "models/tory/zwrotnica.t3d"};
+		CHECK(crashdump::ActivityText(crashdump::Activity::model) == "models/tory/zwrotnica.t3d");
 		CHECK(crashdump::ActivityText(crashdump::Activity::shader).empty());
 	}
-	CHECK(crashdump::ActivityText(crashdump::Activity::loading).empty());
+	CHECK(crashdump::ActivityText(crashdump::Activity::model).empty());
 
 	crashdump::SetActivity(crashdump::Activity::shader, std::string(1000, 'x'));
-	CHECK(crashdump::ActivityText(crashdump::Activity::shader).size() == 383);
+	CHECK(crashdump::ActivityText(crashdump::Activity::shader).size() == crashdump::activityCapacity - 1);
 	crashdump::SetActivity(crashdump::Activity::shader, {});
 	CHECK(crashdump::ActivityText(crashdump::Activity::shader).empty());
 	// a slot past the last is no slot
 	crashdump::SetActivity(crashdump::Activity::count, "nothing");
 	CHECK(crashdump::ActivityText(crashdump::Activity::count).empty());
+}
+
+TEST_CASE("crash report: a texture loaded while a model loads leaves the model in its slot")
+{
+	crashdump::ActivityScope const model{crashdump::Activity::model, "dynamic/pkp/ep07/ep07.t3d"};
+	{
+		// a texture of the model's materials, loaded right there (Loadnow)
+		crashdump::ActivityScope const texture{crashdump::Activity::texture, "dynamic/pkp/ep07/ep07.dds"};
+		CHECK(crashdump::ActivityText(crashdump::Activity::model) == "dynamic/pkp/ep07/ep07.t3d");
+		CHECK(crashdump::ActivityText(crashdump::Activity::texture) == "dynamic/pkp/ep07/ep07.dds");
+		{
+			// nested in the same slot: the outer one comes back after
+			crashdump::ActivityScope const nested{crashdump::Activity::model, "dynamic/pkp/ep07/pantograf.t3d"};
+			CHECK(crashdump::ActivityText(crashdump::Activity::model) == "dynamic/pkp/ep07/pantograf.t3d");
+		}
+		CHECK(crashdump::ActivityText(crashdump::Activity::model) == "dynamic/pkp/ep07/ep07.t3d");
+	}
+	CHECK(crashdump::ActivityText(crashdump::Activity::model) == "dynamic/pkp/ep07/ep07.t3d");
+	CHECK(crashdump::ActivityText(crashdump::Activity::texture).empty());
+}
+
+TEST_CASE("crash report: each thread keeps what it is busy with, and the report reads it by the thread's id")
+{
+	crashdump::ActivityScope const mainTexture{crashdump::Activity::texture, "textures/main.dds"};
+	auto const mainThread{crashdump::CurrentThreadId()};
+	std::uint32_t streamingThread{0};
+	std::string seenFromStreaming;
+	std::string mainSeenFromStreaming;
+	std::thread streaming{[&] {
+		// a texture streamed on another thread doesn't touch the main thread's slot
+		crashdump::SetActivity(crashdump::Activity::texture, "textures/streamed.dds");
+		streamingThread = crashdump::CurrentThreadId();
+		seenFromStreaming = crashdump::ActivityTextOf(streamingThread, crashdump::Activity::texture);
+		mainSeenFromStreaming = crashdump::ActivityTextOf(mainThread, crashdump::Activity::texture);
+	}};
+	streaming.join();
+	CHECK(streamingThread != mainThread);
+	CHECK(seenFromStreaming == "textures/streamed.dds");
+	CHECK(mainSeenFromStreaming == "textures/main.dds");
+	CHECK(crashdump::ActivityText(crashdump::Activity::texture) == "textures/main.dds");
+	CHECK(crashdump::ActivityTextOf(mainThread, crashdump::Activity::texture) == "textures/main.dds");
+	// a thread that has ended gave its record back
+	CHECK(crashdump::ActivityTextOf(streamingThread, crashdump::Activity::texture).empty());
+	CHECK(crashdump::ActivityTextOf(0, crashdump::Activity::texture).empty());
 }
 
 TEST_CASE("crash report: the crashes made on purpose, as the command line names them")

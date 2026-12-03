@@ -697,6 +697,19 @@ void write_gpu(crashdump::JsonWriter &Json)
 	Json.EndObject();
 }
 
+void write_activity(crashdump::JsonWriter &Json, std::string_view const Name, std::uint32_t const Thread)
+{
+	Json.Key(Name);
+	Json.BeginObject();
+	Json.FieldInteger("thread", static_cast<std::int64_t>(Thread));
+	for (std::size_t slot = 0; slot < static_cast<std::size_t>(crashdump::Activity::count); ++slot)
+	{
+		auto const activity{static_cast<crashdump::Activity>(slot)};
+		Json.Field(crashdump::ActivityName(activity), crashdump::ActivityTextOf(Thread, activity));
+	}
+	Json.EndObject();
+}
+
 void write_session(crashdump::JsonWriter &Json)
 {
 	auto const phase{crashdump::CurrentPhase()};
@@ -727,14 +740,12 @@ void write_session(crashdump::JsonWriter &Json)
 	Json.Field("scenery", info_value("scenario"));
 	Json.Field("vehicle", info_value("vehicle"));
 	Json.Field("launcher", text_of(launcher_name));
-	Json.Key("activity");
-	Json.BeginObject();
-	for (std::size_t slot = 0; slot < static_cast<std::size_t>(crashdump::Activity::count); ++slot)
+	// what the thread of the crash was busy with, and the main thread too when the crash was on another one
+	write_activity(Json, "activity", static_cast<std::uint32_t>(crash_thread_id));
+	if (crash_thread_id != main_thread_id)
 	{
-		auto const activity{static_cast<crashdump::Activity>(slot)};
-		Json.Field(crashdump::ActivityName(activity), crashdump::ActivityText(activity));
+		write_activity(Json, "activity_main", static_cast<std::uint32_t>(main_thread_id));
 	}
-	Json.EndObject();
 	Json.EndObject();
 }
 

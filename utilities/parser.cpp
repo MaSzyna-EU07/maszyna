@@ -54,8 +54,11 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	if (Type == buffertype::buffer_FILE)
 	{
 		mFile = Stream;
-		// the file of the scenery (or another one) last opened, for a crash report of the loading
-		crashdump::SetActivity(crashdump::Activity::scenery, Stream);
+		// the file being parsed (a scenery, a vehicle's .fiz, a .mmd...), for a crash report of the loading; the file it
+		// was included from comes back when this parser is done
+		mPreviousFileActivity = crashdump::ActivityText(crashdump::Activity::file);
+		mFileActivitySet = true;
+		crashdump::SetActivity(crashdump::Activity::file, Stream);
 	}
 	// reset pointers and attach proper type of buffer
 	switch (Type)
@@ -133,6 +136,10 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 // destructor
 cParser::~cParser()
 {
+	if (mFileActivitySet)
+	{
+		crashdump::SetActivity(crashdump::Activity::file, mPreviousFileActivity);
+	}
 
 	if (true == mIncFile)
 	{
