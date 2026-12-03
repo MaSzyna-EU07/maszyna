@@ -34,6 +34,8 @@ namespace scene {
 
 int constexpr EU07_CELLSIZE = 250;
 int constexpr EU07_SECTIONSIZE = 1000;
+// the side of the cubes of space the sections on the tiles of a curved body are looked up by, metres
+double constexpr EU07_TILECUBESIZE = 2048.0;
 int constexpr EU07_REGIONSIDESECTIONCOUNT = 500; // number of sections along a side of square region
 // on a curved body (docs/world-format-eu07.md, step 4) a section is a tile of the cube of this level, 0.6 to 0.85 km across on the
 // Earth: within the 1 km of the cells of a section, laid out in the local axes of the body at its middle
@@ -71,7 +73,7 @@ int region_index_high( int const Index );
 // whether the row and the column lie in the region
 bool section_in_region( int const Row, int const Column );
 // whether the sections are tiles of the cube of a curved body rather than the squares of the plane; then the sections near a point
-// are found among the ones the region holds, not by rows and columns around it
+// are found by the cubes of space their centres lie in, not by rows and columns around it
 bool sections_on_tiles();
 // the extensions of the binary files of the scenery (.sbt) and of its terrain files (.btf). an unbounded region keeps its own
 // (.unbounded.sbt, .unbounded.btf): a file made with the region ending at +-250 km has the nodes beyond left out or put at the edge,
@@ -450,7 +452,8 @@ public:
             // some node types can extend bounding area of the target cell
             m_area.radius = std::max(
                 m_area.radius,
-                static_cast<float>( glm::length( m_area.center - targetcell.area().center ) + targetcell.area().radius ) ); }
+                static_cast<float>( glm::length( m_area.center - targetcell.area().center ) + targetcell.area().radius ) );
+            note_radius( m_area.radius ); }
     // erases provided node from the section
     template <class Type_>
     void
@@ -507,6 +510,15 @@ public:
     bounding_area const &
         area() const {
             return m_area; }
+    // the largest radius any section has reached, the reach the lookup of the sections near a point on the tiles of a curved body adds
+    // to the radius it looks in
+    static
+    float
+        largest_radius();
+    // takes the radius a section reached into the largest one
+    static
+    void
+        note_radius( float Radius );
 
     const gfx::geometrybank_handle get_map_geometry()
 	    { return m_map_geometryhandle;}
@@ -704,9 +716,18 @@ public:
 	// provides access to section enclosing specified point
 	basic_section &
 	    section( glm::dvec3 const &Location );
+    // takes a section made on the tiles of a curved body into the cubes of space sections() looks in
+    void
+        index_section( section_key const &Key, basic_section *Section );
+    // the sections in the cube of space given by its key, for sections() on the tiles of a curved body: where there is no grid of rows
+    // and columns to look the sections up by, as the tiles have none across the edges of the faces of the cube
+    void
+        gather_tile_sections( std::uint64_t Cube, glm::dvec3 const &Point, float Radius, std::vector<std::pair<section_key, basic_section *>> &Found ) const;
 
 // members
     section_array m_sections;
+    // the sections on the tiles of a curved body by the cube of space (EU07_TILECUBESIZE on a side) their centres lie in
+    std::unordered_map<std::uint64_t, std::vector<std::pair<section_key, basic_section *>>> m_tilecubes;
     region_scratchpad m_scratchpad;
     std::optional<glm::dvec3> m_lastinsert;
 

@@ -131,6 +131,13 @@ struct global_settings {
     // a test of the curved body from end to end, not the import of the world format; not in the editor, which would save the
     // scenery in the axes of the planet. off by default: the scenery stays on the plane, as always
     bool world_planet{ false };
+    // world.planet.radius: the fictional planet as a sphere of this radius in metres, for a world small enough to go round in a test
+    // (the acceptance test of step 7); 0, the default, the planet on the WGS84 ellipsoid
+    double world_planet_radius{ 0.0 };
+    // world.planet.ecef: the coordinates of the .scn are those of the planet itself (metres from its centre, ECEF) and go in as they
+    // are, with no projection: a scenery made on the body, such as the loop around the equator of the acceptance test, which no flat
+    // scenery can hold without stretching the lengths of its tracks. off by default: the flat scenery projected around its zero
+    bool world_planet_ecef{ false };
     int file_binary_terrain_checksum{ 1 }; // check of a binary terrain file (.btf) against its text: 0 = none, 1 = length of the text, 2 = length and checksum
 	bool file_binary_terrain_state{true};
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load

@@ -971,6 +971,22 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "world.planet.radius")
+    {
+        Parser.getTokens(1, false);
+        Parser >> world_planet_radius;
+        // a sphere smaller than a kilometre has its tracks bend more than the physics expects; 0 is the ellipsoid
+        if (world_planet_radius < 1000.0)
+            world_planet_radius = 0.0;
+        return true;
+    }
+
+    if (token == "world.planet.ecef")
+    {
+        ParseOne(Parser, world_planet_ecef, 1, false);
+        return true;
+    }
+
     if (token == "sky.cameraplace")
     {
         ParseOne(Parser, sky_camera_place, 1, false);
@@ -2717,6 +2733,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "sky.cameraplace", sky_camera_place );
     export_as_text( Output, "world.planet", world_planet );
+    export_as_text( Output, "world.planet.radius", world_planet_radius );
+    export_as_text( Output, "world.planet.ecef", world_planet_ecef );
     export_as_text( Output, "file.binary.terrain.checksum", std::string( file_binary_terrain_checksum == 0 ? "off" : file_binary_terrain_checksum == 1 ? "simple" : "full" ) );
     export_as_text( Output, "inactivepause", bInactivePause );
     export_as_text( Output, "slowmotion", iSlowMotionMask );
