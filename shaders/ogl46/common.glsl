@@ -391,6 +391,8 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     vec4 rain_state;
     // the rain fallen when a blade last went over a place of its sweep (the wiper mask / 64), see gl::scene_ubs
     vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
+    // the world space to the local axes of the body at the camera, x west, y up, z north (the identity on the plane), see gl::scene_ubs
+    mat4 world_frame;
 };
 
 #ifdef STAGE_VERTEX

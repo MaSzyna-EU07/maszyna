@@ -107,6 +107,12 @@ void set_current_body(body const &Body);
 // turns by 0.157 mrad per kilometre, so not one vertical per segment (docs/world-format-eu07.md, section 6)
 double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 const &Position);
 
+// the local frame of the body at a point, as the axes of .scn have it: the rows are the west, the vertical and the north at the
+// point, in the body's system, so the frame times a vector of the body gives it in the local axes (x to the west, y up, z to the
+// north). the renderer turns the world with it at the camera, so that its up is +y there (docs/world-format-eu07.md, step 4).
+// exactly the identity on the plane. at a pole, where the north isn't defined, the west is taken along -y of the body
+glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point);
+
 // geodetic coordinates on an ellipsoid: latitude and longitude in radians, the height above the ellipsoid in metres. for import and
 // for the sky only
 struct geodetic {

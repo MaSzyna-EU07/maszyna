@@ -2527,6 +2527,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	auto const colorinvview{scene_ubs.inv_view};
 	auto const colorcamerahi{scene_ubs.camera_hi};
 	auto const colorcameralo{scene_ubs.camera_lo};
+	auto const colorworldframe{scene_ubs.world_frame};
 	for (std::size_t idx = 0; idx < m_shadowpass.size(); ++idx)
 	{
 		ctx.passes.begin_pass(parts[idx], {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
@@ -2553,6 +2554,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	scene_ubs.inv_view = colorinvview;
 	scene_ubs.camera_hi = colorcamerahi;
 	scene_ubs.camera_lo = colorcameralo;
+	scene_ubs.world_frame = colorworldframe;
 	vk14::barriers(commands, {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 }
 

@@ -42,6 +42,7 @@ void scene_camera_place(gl::scene_ubs &Ubs, glm::dvec3 const &Place)
 	auto const high{glm::floor(Place / 64.0) * 64.0};
 	Ubs.camera_hi = glm::vec4{glm::vec3{high}, 0.f};
 	Ubs.camera_lo = glm::vec4{glm::vec3{Place - high}, 0.f};
+	Ubs.world_frame = glm::mat4{glm::mat3{world_geometry::local_frame(world_geometry::current_body(), Place)}};
 }
 } // namespace
 
@@ -2367,6 +2368,7 @@ if (!Global.gfx_skippipeline)
 		auto const colorinvview { scene_ubs.inv_view };
 		auto const colorcamerahi { scene_ubs.camera_hi };
 		auto const colorcameralo { scene_ubs.camera_lo };
+		auto const colorworldframe { scene_ubs.world_frame };
 		// the cascades fitted to the depth of the view (gfx.shadow.sdsm) go between the distances of its pixels, each map
 		// covering the area of the pixels its cascade takes
 		std::array<std::optional<std::array<glm::vec3, 8>>, gl::MAX_CASCADES> fitareas;
@@ -2419,6 +2421,7 @@ if (!Global.gfx_skippipeline)
 		scene_ubs.inv_view = colorinvview;
 		scene_ubs.camera_hi = colorcamerahi;
 		scene_ubs.camera_lo = colorcameralo;
+		scene_ubs.world_frame = colorworldframe;
 		scene_ubo->update( scene_ubs );
 
 		glDebug("rendermode::shadows end");
@@ -7133,6 +7136,7 @@ void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_ar
 	auto const colorinvview{scene_ubs.inv_view};
 	auto const colorcamerahi{scene_ubs.camera_hi};
 	auto const colorcameralo{scene_ubs.camera_lo};
+	auto const colorworldframe{scene_ubs.world_frame};
 	scene_ubs.projection = projection;
 	// the rotation and the place of the projector, as the ones of the sun in its shadows (see rendermode::shadows)
 	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{camera.modelview()}});
@@ -7155,6 +7159,7 @@ void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_ar
 	scene_ubs.inv_view = colorinvview;
 	scene_ubs.camera_hi = colorcamerahi;
 	scene_ubs.camera_lo = colorcameralo;
+	scene_ubs.world_frame = colorworldframe;
 	scene_ubo->update(scene_ubs);
 	m_renderpass = m_colorpass;
 	glPolygonMode(GL_FRONT_AND_BACK, Global.bWireFrame ? GL_LINE : GL_FILL);
