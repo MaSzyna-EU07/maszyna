@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
 #include "utilities/utilities.h"
+#include "world/worldgeometry.h"
 
 #include <fstream>
 #include <locale>
@@ -355,6 +356,9 @@ catenary_solid
 catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
 
     if( definition( Traction ) == nullptr ) { return {}; }
+    // on a curved body the solids aren't made yet: they're laid out from the points in the world with +y as up, and so would stand
+    // askew there. the lines of the span, turned into the world as the rest of the traction, show it from every distance
+    if( true == world_geometry::current_body().curved() ) { return {}; }
     auto &span { *Traction.m_catenaryspan };
     // odległość kamery od odcinka łączącego końce przewodu jezdnego
     auto const axis { Traction.pPoint2 - Traction.pPoint1 };

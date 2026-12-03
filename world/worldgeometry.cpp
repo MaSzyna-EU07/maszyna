@@ -87,7 +87,9 @@ glm::dvec3 body::up(glm::dvec3 const &Point) const {
 	auto const b2{b * b};
 	glm::dvec3 const normal{Point.x / a2, Point.y / a2, Point.z / b2};
 	auto const length{std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z)};
-	if (!(length > 0.0))
+	// at the middle of the body, or for a point that isn't a number, there is no vertical: the axis of the poles, not a NaN which would
+	// spread into the camera and all that's drawn
+	if (!(length > 0.0) || !std::isfinite(length))
 		return {0.0, 0.0, 1.0};
 	return normal / length;
 }
@@ -134,6 +136,7 @@ body const &current_body() {
 
 void set_current_body(body const &Body) {
 	current_body_storage() = Body;
+	view_gate::s_open.store(Body.curved(), std::memory_order_relaxed);
 }
 
 double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 const &Position) {
@@ -142,20 +145,103 @@ double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 cons
 	return -glm::dot(Front, Body.up(Position));
 }
 
-void raise(glm::dvec3 &Point, double const Height) {
+namespace {
+
+thread_local view const *t_view{nullptr};
+
+} // namespace
+
+view const *current_view() {
+	return t_view;
+}
+
+view_scope::view_scope(glm::dvec3 const &Origin) {
 	auto const &body{current_body()};
-	if (!body.curved()) {
+	if (!body.curved() || t_view != nullptr)
+		return;
+	m_view = {Origin, local_frame(body, Origin)};
+	t_view = &m_view;
+	m_active = true;
+}
+
+view_scope::~view_scope() {
+	if (m_active)
+		t_view = nullptr;
+}
+
+glm::dvec3 viewed_point(glm::dvec3 const &Point) {
+	if (t_view == nullptr)
+		return Point;
+	return t_view->origin + t_view->frame * (Point - t_view->origin);
+}
+
+glm::dvec3 viewed_vector(glm::dvec3 const &Vector) {
+	if (t_view == nullptr)
+		return Vector;
+	return t_view->frame * Vector;
+}
+
+glm::dvec3 world_point(glm::dvec3 const &Point) {
+	if (t_view == nullptr)
+		return Point;
+	return t_view->origin + glm::transpose(t_view->frame) * (Point - t_view->origin);
+}
+
+glm::dvec3 world_vector(glm::dvec3 const &Vector) {
+	if (t_view == nullptr)
+		return Vector;
+	return glm::transpose(t_view->frame) * Vector;
+}
+
+namespace {
+
+struct plan_state {
+	glm::dvec3 anchor{0.0};
+	glm::dmat3 frame{1.0};
+	bool active{false};
+};
+
+plan_state &plan_storage() {
+	static plan_state storage;
+	return storage;
+}
+
+} // namespace
+
+void set_plan_anchor(glm::dvec3 const &Anchor) {
+	auto &plan{plan_storage()};
+	plan.anchor = Anchor;
+	plan.frame = local_frame(current_body(), Anchor);
+	plan.active = current_body().curved();
+}
+
+void clear_plan_anchor() {
+	plan_storage().active = false;
+}
+
+glm::dvec3 plan_point(glm::dvec3 const &Point) {
+	auto const &plan{plan_storage()};
+	if (!plan.active)
+		return Point;
+	return plan.frame * (world_point(Point) - plan.anchor);
+}
+
+bool curved_here() {
+	return t_view == nullptr && current_body().curved();
+}
+
+void raise(glm::dvec3 &Point, double const Height) {
+	if (!curved_here()) {
 		Point.y += Height;
 		return;
 	}
-	Point += Height * body.up(Point);
+	Point += Height * current_body().up(Point);
 }
 
 glm::dvec3 lift(glm::dvec3 const &Point, double const Height) {
-	auto const &body{current_body()};
-	if (!body.curved())
+	if (!curved_here())
 		return {0.0, Height, 0.0};
-	return Height * body.up(Point);
+	return Height * current_body().up(Point);
 }
 
 glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {

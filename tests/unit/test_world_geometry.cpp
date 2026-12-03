@@ -513,4 +513,63 @@ TEST_CASE("the sections of a curved body: a tile of level 14 has its middle in i
 	CHECK(widest > 250.0);
 }
 
+TEST_CASE("the view: nothing on the plane; on a curved body the local axes at its origin, in and out exactly enough") {
+	REQUIRE(current_body() == body::plane());
+	{
+		view_scope const flat{{100.0, 2.0, 300.0}};
+		CHECK(current_view() == nullptr);
+		glm::dvec3 const point{1.5, 2.5, 3.5};
+		CHECK(view_point(point) == point);
+		CHECK(world_vector(point) == point);
+		CHECK(lift(point, 0.75) == glm::dvec3{0.0, 0.75, 0.0});
+		CHECK(plan_point(point) == point);
+	}
+	set_current_body(body::fictional_planet());
+	auto const &planet{current_body()};
+	// no NaN at the middle of the body, where there is no vertical
+	auto const middle{local_frame(planet, glm::dvec3{0.0})};
+	for (int column = 0; column < 3; ++column)
+		CHECK(std::isfinite(middle[column].x + middle[column].y + middle[column].z));
+	auto const origin{to_cartesian(planet, {0.001, 0.002, 10.0})};
+	CHECK(curved_here());
+	{
+		view_scope const view{origin};
+		REQUIRE(current_view() != nullptr);
+		CHECK_FALSE(curved_here());
+		// the origin stays, the vertical there is +y, a point 50 m up and 20 m along goes to those offsets
+		CHECK(glm::length(view_point(origin) - origin) < 1e-9);
+		auto const up{view_vector(planet.up(origin))};
+		CHECK(up.y == doctest::Approx(1.0));
+		auto const point{origin + 50.0 * planet.up(origin) + 20.0 * glm::transpose(local_frame(planet, origin)) * glm::dvec3{0.0, 0.0, 1.0}};
+		auto const offset{view_point(point) - origin};
+		CHECK(offset.y == doctest::Approx(50.0));
+		CHECK(offset.z == doctest::Approx(20.0));
+		CHECK(std::abs(offset.x) < 1e-6);
+		CHECK(glm::length(world_point(view_point(point)) - point) < 1e-6);
+		CHECK(glm::length(world_vector(view_vector(glm::dvec3{0.3, -0.4, 0.5})) - glm::dvec3{0.3, -0.4, 0.5}) < 1e-12);
+		// raised in the view along its y, as on the plane
+		CHECK(lift(point, 0.75) == glm::dvec3{0.0, 0.75, 0.0});
+		// an inner scope keeps the view of the outer one
+		auto const *outer{current_view()};
+		{
+			view_scope const inner{point};
+			CHECK(current_view() == outer);
+		}
+		CHECK(current_view() == outer);
+	}
+	CHECK(current_view() == nullptr);
+	// the plan of the fields: the same for a point of the world and for it seen in a view, near the anchor in the axes of the scenery
+	set_plan_anchor(origin);
+	auto const east{origin + 30.0 * glm::transpose(local_frame(planet, origin)) * glm::dvec3{-1.0, 0.0, 0.0}};
+	auto const plan{plan_point(east)};
+	CHECK(plan.x == doctest::Approx(-30.0));
+	{
+		view_scope const view{east};
+		CHECK(glm::length(plan_point(view_point(east)) - plan) < 1e-6);
+	}
+	clear_plan_anchor();
+	set_current_body(body::plane());
+	CHECK(plan_point(east) == east);
+}
+
 } // TEST_SUITE

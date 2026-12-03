@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <atomic>
 #include <compare>
 #include <cstdint>
 #include <iosfwd>
@@ -107,9 +108,64 @@ void set_current_body(body const &Body);
 // turns by 0.157 mrad per kilometre, so not one vertical per segment (docs/world-format-eu07.md, section 6)
 double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 const &Position);
 
-// a point of the current body raised by a height along its vertical at the point: its y alone on the plane, as always
+// a view of the world in the local axes of the body at a point, its origin (x west, y up, z north, docs/world-format-eu07.md,
+// "Curvature in the data"): the meshes of the tracks and of the wires are made in it as they always were on the plane, and turned
+// back into the world as they go to the renderer. a point is seen at Origin + Frame * (point - Origin), so a point minus the origin
+// is its offset in the local axes. the view is of the thread that set it, and only on a curved body: on the plane there is none
+struct view {
+	glm::dvec3 origin{0.0};
+	glm::dmat3 frame{1.0};
+};
+// the view of this thread, nullptr when there is none
+view const *current_view();
+// sets the view at a point for the life of the scope, on a curved body and when this thread has none yet (an inner scope keeps the
+// view of the outer one, so what is made in it fits); does nothing otherwise
+class view_scope {
+public:
+	explicit view_scope(glm::dvec3 const &Origin);
+	~view_scope();
+	view_scope(view_scope const &) = delete;
+	view_scope &operator=(view_scope const &) = delete;
+
+private:
+	view m_view;
+	bool m_active{false};
+};
+// whether a view can be set at all: the current body is curved. the getters of the tracks, run on every axle in every step, read it
+// before the view of their thread, so on the plane they cost a plain load and no call
+class view_gate {
+public:
+	static bool open() { return s_open.load(std::memory_order_relaxed); }
+
+private:
+	friend void set_current_body(body const &Body);
+	static inline std::atomic<bool> s_open{false};
+};
+// a point and a vector of the world as the view of this thread sees them, and back; as they are without a view
+glm::dvec3 viewed_point(glm::dvec3 const &Point);
+glm::dvec3 viewed_vector(glm::dvec3 const &Vector);
+inline glm::dvec3 view_point(glm::dvec3 const &Point) {
+	return view_gate::open() ? viewed_point(Point) : Point;
+}
+inline glm::dvec3 view_vector(glm::dvec3 const &Vector) {
+	return view_gate::open() ? viewed_vector(Vector) : Vector;
+}
+glm::dvec3 world_point(glm::dvec3 const &Point);
+glm::dvec3 world_vector(glm::dvec3 const &Vector);
+// whether points are to be taken on a curved body here: the body is curved and this thread has no view, in which the world is
+// flat around the origin of the view
+bool curved_here();
+
+// the plan the fields laid over the scenery are read in (the unevenness of the tracks): the world itself on the plane; on a curved
+// body the tangent plane at an anchor, the zero of the scenery placed on it, in the local axes there. a point seen in a view is taken
+// back into the world first, so the meshes and the physics read the same field
+void set_plan_anchor(glm::dvec3 const &Anchor);
+void clear_plan_anchor();
+glm::dvec3 plan_point(glm::dvec3 const &Point);
+
+// a point of the current body raised by a height along its vertical at the point: its y alone on the plane, as always, and in a view
 void raise(glm::dvec3 &Point, double Height);
-// the vector that raises a point of the current body by a height: (0, Height, 0) on the plane
+// the vector that raises a point of the current body by a height: (0, Height, 0) on the plane and in a view
 glm::dvec3 lift(glm::dvec3 const &Point, double Height);
 
 // the local frame of the body at a point, as the axes of .scn have it: the rows are the west, the vertical and the north at the
