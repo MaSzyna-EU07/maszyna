@@ -40,8 +40,8 @@ struct region_counts {
     std::size_t memorycells { 0 };
 };
 
-// the regions around the vehicles: the region of each and the eight around it
-std::unordered_set<std::uint64_t> regions_around_vehicles() {
+// the regions around the vehicles, as a set
+std::unordered_set<std::uint64_t> regions_around_vehicles_set() {
 
     std::unordered_set<std::uint64_t> result;
     for( auto const *vehicle : Vehicles.sequence() ) {
@@ -86,6 +86,14 @@ event_reach reach_of_events() {
 
 } // namespace
 
+std::vector<std::uint64_t> regions_around_vehicles() {
+
+    auto const around { regions_around_vehicles_set() };
+    std::vector<std::uint64_t> result { around.begin(), around.end() };
+    std::ranges::sort( result );
+    return result;
+}
+
 std::string logic_regions_report() {
 
     if( false == Global.world_binary ) { return {}; }
@@ -109,7 +117,7 @@ std::string logic_regions_report() {
     for( auto const &[ region, counts ] : regions ) {
         largest = std::max( largest, counts.tracks );
     }
-    auto const around { regions_around_vehicles() };
+    auto const around { regions_around_vehicles_set() };
     std::size_t tracksaround { 0 };
     for( auto const region : around ) {
         if( auto const lookup { regions.find( region ) }; lookup != regions.end() ) { tracksaround += lookup->second.tracks; }

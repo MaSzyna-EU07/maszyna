@@ -77,6 +77,8 @@ struct statement_table {
 	std::vector<statement> statements;
 	std::vector<context> contexts;
 	std::vector<region_binding> bindings;
+	// the regions a load by regions starts with: those around the vehicles of the scenery, with the regions bound to them; sorted
+	std::vector<std::uint64_t> start_regions;
 
 	friend bool operator==(statement_table const &, statement_table const &) = default;
 	// the index of the context, added when it differs from the last one
@@ -100,8 +102,10 @@ bool insert_binding(Table_ &Table, Item_ *Item, statement_table *Recording) {
 }
 // the regions the bindings join, in groups which have to load together: each group sorted, the groups by their first region
 std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Table);
+// the regions with all those bound to any of them by repeated names, sorted, each once. none (0) is left out
+std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions);
 // the table as bytes: the contexts with the bits of their numbers, then the statements, the offsets as differences, then the
-// bindings, in variable-length integers. a cache of another build is never read (the engine hash), so its layout needs no reading
+// bindings and the start regions, in variable-length integers. a cache of another build is never read (the engine hash), so its layout needs no reading
 std::string encode_statements(statement_table const &Table);
 // returns false, leaving the table as it was, if the bytes aren't a whole table
 bool decode_statements(std::string_view Bytes, statement_table &Table);

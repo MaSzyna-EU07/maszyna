@@ -9,7 +9,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace simulation {
 
@@ -18,5 +20,7 @@ namespace simulation {
 // their edges, the regions the events reach, and the share of the tracks in the regions around the vehicles. with world.binary, for
 // the memory report; empty otherwise
 std::string logic_regions_report();
+// the regions around the vehicles: the region of each and the eight around it, sorted. what a load by regions starts with
+std::vector<std::uint64_t> regions_around_vehicles();
 
 } // simulation

@@ -44,6 +44,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
+#include "simulation/logicregions.h"
 
 #include <format>
 #include <type_traits>
@@ -221,6 +222,60 @@ replay_order( world_logic_cache::statement_table const &Table ) {
     return order;
 }
 
+// puts the statement of each event whose targets lie in regions of the logic into the first of those regions, binding the others to
+// it, so the event loads with what it acts on; an event with no placed target, or whose name more than one statement gives, stays
+// with the whole package. returns: the number of events placed
+std::size_t
+place_events( deserializer_state &State ) {
+
+    std::size_t placed { 0 };
+    for( auto const *event : simulation::Events.sequence() ) {
+        auto const lookup { State.eventstatements.find( event->name() ) };
+        if( lookup == State.eventstatements.end() || lookup->second >= State.statements.statements.size() ) {
+            continue;
+        }
+        std::set<std::uint64_t> regions;
+        for( auto const *target : event->target_nodes() ) {
+            if( target != nullptr ) {
+                regions.insert( world_logic_cache::statement_region( target->location().x, target->location().z ) );
+            }
+        }
+        auto &statement { State.statements.statements[ lookup->second ] };
+        if( regions.empty() || statement.region != 0 ) {
+            continue;
+        }
+        for( auto const region : regions ) {
+            world_logic_cache::bind_regions( State.statements, *regions.begin(), region );
+        }
+        statement.region = *regions.begin();
+        ++placed;
+    }
+    return placed;
+}
+
+// with world.regions and no EU07_WORLD_REPLAY_ORDER: the statements of the start regions of the table, in the order of the tape, then
+// those of the whole package, as "regions-first" plays them; the other regions are left out. none when the table has no start regions
+std::vector<std::size_t>
+start_order( world_logic_cache::statement_table const &Table ) {
+
+    std::vector<std::size_t> order;
+    if( false == Global.world_regions || std::getenv( "EU07_WORLD_REPLAY_ORDER" ) != nullptr || Table.start_regions.empty() ) {
+        return order;
+    }
+    std::vector<std::size_t> package;
+    for( std::size_t index = 0; index < Table.statements.size(); ++index ) {
+        auto const region { Table.statements[ index ].region };
+        if( region == 0 ) {
+            package.push_back( index );
+        }
+        else if( std::ranges::binary_search( Table.start_regions, region ) ) {
+            order.push_back( index );
+        }
+    }
+    order.insert( order.end(), package.begin(), package.end() );
+    return order;
+}
+
 } // namespace
 
 // the hash of this build for the logic cache: the tokens the loader asks for may change with any version
@@ -260,7 +315,21 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         state->order = replay_order( table );
         if( false == state->order.empty() ) {
             WriteLog( "Logic cache: " + std::to_string( state->order.size() ) + " statements replayed in the order of EU07_WORLD_REPLAY_ORDER=" + std::getenv( "EU07_WORLD_REPLAY_ORDER" ) );
-            // the table and the files are needed only to seek on the tape
+        }
+        else if( state->order = start_order( table ); false == state->order.empty() ) {
+            std::set<std::uint64_t> regions;
+            std::set<std::uint64_t> loaded;
+            for( auto const &item : table.statements ) {
+                if( item.region == 0 ) { continue; }
+                regions.insert( item.region );
+                if( std::ranges::binary_search( table.start_regions, item.region ) ) { loaded.insert( item.region ); }
+            }
+            WriteLog( std::format(
+                "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
+                state->order.size(), table.statements.size(), loaded.size(), regions.size() ) );
+        }
+        // the table and the files are needed only to seek on the tape: in an order, or by regions
+        if( false == state->order.empty() ) {
             state->replaytable = std::move( table );
             state->tapefiles = std::move( files );
         }
@@ -452,7 +521,7 @@ state_serializer::insert_named( Table_ &Table, Item_ *Item ) {
     constexpr bool binds {
         std::is_same_v<Item_, TTrack> || std::is_same_v<Item_, TTraction> || std::is_same_v<Item_, TMemCell>
         || std::is_same_v<Item_, sound_source> || std::is_same_v<Item_, TAnimModel> };
-    return world_logic_cache::insert_binding( Table, Item, binds ? m_recording : nullptr );
+    return world_logic_cache::insert_binding( Table, Item, ( binds && m_recording != nullptr ) ? &m_recording->statements : nullptr );
 }
 
 bool
@@ -461,10 +530,10 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	scene::scratch_data &Scratchpad = state->scratchpad;
     // the nodes inserted while the tape is recorded note the regions their repeated names bind, the ones made later don't
     struct recording_scope {
-        world_logic_cache::statement_table *&target;
+        deserializer_state *&target;
         ~recording_scope() { target = nullptr; }
     } const recordingscope { m_recording };
-    m_recording = ( state->recording ? &state->statements : nullptr );
+    m_recording = ( state->recording ? state.get() : nullptr );
 
     // deserialize content from the provided input
 	auto timelast { std::chrono::steady_clock::now() };
@@ -529,6 +598,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
         auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile ) };
+        // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
+        auto const placedevents { place_events( *state ) };
+        state->statements.start_regions = world_logic_cache::with_bound_regions( state->statements, regions_around_vehicles() );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
         auto const bytes { state->recorder.finish() };
@@ -546,7 +618,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
                 + std::to_string( bytes.size() ) + " bytes; " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
                 + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
-                + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names, in " + std::to_string( world_logic_cache::bound_regions( state->statements ).size() ) + " groups" );
+                + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names and events, in " + std::to_string( world_logic_cache::bound_regions( state->statements ).size() ) + " groups; " + std::to_string( placedevents ) + " events placed in the regions of their targets" );
         }
         state->recording = false;
     }
@@ -758,6 +830,12 @@ state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratc
 
     event->deserialize( Input, Scratchpad );
 
+    if( m_recording != nullptr ) {
+        // the statement being read is the next one of the table
+        if( auto const [ entry, added ] { m_recording->eventstatements.try_emplace( event->name(), m_recording->statements.statements.size() ) }; false == added ) {
+            entry->second = std::string::npos;
+        }
+    }
     if( true == simulation::Events.insert( event ) ) {
         scene::Groups.insert( scene::Groups.handle(), event );
         scene::Layers.count( scene::Layers.handle(), scene::layer_item::event );
