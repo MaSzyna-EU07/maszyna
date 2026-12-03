@@ -514,7 +514,7 @@ jobs:
           Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
           $report = Get-ChildItem (Join-Path $work 'crashdumps') -Directory -Filter 'crash_*' | Select-Object -First 1
           if (-not $report) { throw 'no crash report was written' }
-          foreach ($name in 'crash.dmp', 'crash.json', 'info.txt') {
+          foreach ($name in 'crash.dmp', 'crash.upload.dmp', 'crash.json', 'info.txt') {
             if (-not (Test-Path (Join-Path $report.FullName $name))) { throw "the report has no $name" }
           }
           $json = Get-Content (Join-Path $report.FullName 'crash.json') -Raw | ConvertFrom-Json
@@ -671,9 +671,18 @@ jobs:
           du -sh store
 
       - name: Walk the dump of the self-test with the symbol store
+        shell: bash
         run: |
           python3 tools/crash/analyze.py crashtest-report --symbols store/symbols \
             --stackwalk ~/crash-tools/bin/minidump-stackwalk --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Walk the dump people send (crash.upload.dmp, paths and stack memory filtered) down to the crash test
+        shell: bash
+        run: |
+          python3 tools/crash/analyze.py crashtest-report --dump upload --symbols store/symbols --no-microsoft \
+            --stackwalk ~/crash-tools/bin/minidump-stackwalk --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
+          # and the folder the simulator ran from (the runner's workspace, D:\a\...) isn't in it: the module paths are filtered
+          python3 tools/crash/dump_paths.py crashtest-report/crash.upload.dmp --forbid 'D:\a\'
 
       - name: Aggregate the self-test's report (the aggregation runs on a real walked dump)
         run: |

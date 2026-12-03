@@ -102,7 +102,11 @@ unsigned long crashdump_write_upload_minidump(void *Process, crashdump::channel_
 	{
 		return ::GetLastError();
 	}
-	auto const type{static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules | MiniDumpIgnoreInaccessibleMemory)};
+	// what a stack walk needs and nothing that says who ran it: the paths of the modules filtered to their names (symbols
+	// are found by code id and debug id), the stack memory filtered to what the walk reads, no list of unloaded modules
+	// (their names keep their paths)
+	auto const type{static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpFilterModulePaths | MiniDumpFilterMemory |
+	                                           MiniDumpIgnoreInaccessibleMemory)};
 	MINIDUMP_EXCEPTION_INFORMATION exception{};
 	exception.ThreadId = Data.thread_id;
 	exception.ExceptionPointers = reinterpret_cast<PEXCEPTION_POINTERS>(static_cast<ULONG_PTR>(Data.exception_pointers));
