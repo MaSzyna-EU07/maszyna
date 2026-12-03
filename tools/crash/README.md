@@ -55,6 +55,18 @@ python3 tools/crash/analyze.py crashdumps/crash_…/                            
 the server when `vars.EU07_SYMBOL_SERVER` and `secrets.EU07_SYMBOL_TOKEN` are set) and prints the crashing stack,
 the signature that groups the same crash across reports, and what crash.json says of the run.
 
+Many reports at once:
+
+```
+python3 tools/crash/aggregate.py --server https://… --token … --days 14 --markdown week.md
+python3 tools/crash/aggregate.py reports/ --compare <commit before> <commit after>
+```
+
+groups them by signature, ranks the groups by installations (a player who crashed a hundred times counts once),
+shows what each group's crashes have in common (GPU vendor and architecture, driver, renderer, phase, builds, Wine)
+and, with `--compare`, which signatures are new, worse, better or gone between two builds, as shares of the
+installations that sent anything from each build. Walked reports are cached by crash id (`--cache`).
+
 ## Testing it
 
 ```
