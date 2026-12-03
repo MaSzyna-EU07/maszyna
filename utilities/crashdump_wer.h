@@ -36,9 +36,8 @@ struct wer_registration
 {
 	std::uint32_t magic;
 	std::uint32_t version;
-	// where the run is (crashdump::Phase), kept up to date by the simulator
-	std::uint32_t phase;
-	std::uint32_t reserved;
+	// the address of the byte of the phase of the run (crashdump::Phase) in the crashed process
+	std::uint64_t phase_address;
 	std::uint64_t main_module_base;
 	std::uint64_t start_unix_ms;
 	std::array<wchar_t, wer_path_capacity> report_directory;

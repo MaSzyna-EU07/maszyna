@@ -54,6 +54,15 @@ bool read_registration(HANDLE const Process, void const *Address, crashdump::wer
 	return (Registration.magic == crashdump::wer_magic) && (Registration.version == crashdump::wer_version);
 }
 
+// the phase the run was in, read from where the simulator keeps it
+crashdump::Phase read_phase(HANDLE const Process, crashdump::wer_registration const &Registration)
+{
+	std::uint8_t phase{static_cast<std::uint8_t>(crashdump::Phase::startup)};
+	SIZE_T read{0};
+	::ReadProcessMemory(Process, reinterpret_cast<void const *>(static_cast<ULONG_PTR>(Registration.phase_address)), &phase, sizeof(phase), &read);
+	return static_cast<crashdump::Phase>(phase);
+}
+
 void write_text(wchar_t const *Path, std::string_view const Text)
 {
 	auto const file{::CreateFileW(Path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
@@ -140,7 +149,7 @@ void write_json(wchar_t const *Path, crashdump::wer_registration const &Registra
 
 	json.Key("session");
 	json.BeginObject();
-	json.Field("phase", crashdump::PhaseName(static_cast<crashdump::Phase>(Registration.phase)));
+	json.Field("phase", crashdump::PhaseName(read_phase(Information.hProcess, Registration)));
 	json.Field("launcher", text_of(Registration.launcher));
 	json.EndObject();
 

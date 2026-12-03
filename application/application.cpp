@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsnapshotworld.h"
 #include "utilities/physicslog.h"
 #include "utilities/crashdump.h"
+#include "utilities/sessionstate.h"
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -519,6 +520,24 @@ int eu07_application::init(int Argc, char *Argv[])
 	// the crashes the simulator can't report itself go to eu07_wer.dll, unless crashdump.wer says no; not for a test run,
 	// which leaves nothing behind in the registry of whoever runs it
 	crashdump::EnableWerHelper(Global.crashdump_wer && (false == Global.test.enabled));
+	// the marker of the start, which the starter reads when the start doesn't get to the first frame: it offers the safe mode.
+	// a test run starts no marker, nobody is to recover it
+	if (false == Global.test.enabled)
+	{
+		crashdump::SessionInfo session;
+		session.folder = std::filesystem::current_path() / "crashdumps";
+		session.sessionId = crashdump::ReportUuid();
+		session.shortId = crashdump::ShortId();
+		session.gitSha = GIT_SHA;
+		session.renderer = Global.GfxRenderer;
+		auto const *launcher{std::getenv("EU07_LAUNCHER")};
+		session.launcher = launcher != nullptr ? launcher : "";
+		auto const *safemode{std::getenv("EU07_SAFE_MODE")};
+		session.safeMode = (safemode != nullptr) && (std::string_view{safemode} == "1");
+		crashdump::BeginSession(session);
+		if (session.safeMode)
+			WriteLog("Started in the safe mode of the starter");
+	}
 	// a crash made on purpose at the start (-crashtest <kind> startup), the log already being written
 	crashdump::TriggerCrashTest(crashdump::CrashTestMoment::startup);
 
