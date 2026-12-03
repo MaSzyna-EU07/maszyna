@@ -825,7 +825,7 @@ TController::determine_consist_state() {
             IsAnyConverterEnabled |= ( vehicle->converter.IsAllowed() || vehicle->converter.config.start == start_t::automatic ) && vehicle->converter.LocalSwitchOn();
             IsAnyConverterExplicitlyEnabled |= vehicle->converter.IsAllowed() && vehicle->converter.LocalSwitchOn();
             if( vehicle->Power > 0.01 ) {
-                IsAnyLineBreakerOpen |= !vehicle->lineBreaker.IsClosed(); } } );
+                IsAnyLineBreakerOpen |= is_line_breaker_open( *vehicle ); } } );
 
     // siłę generują pojazdy na pochyleniu ale działa ona całość składu, więc a=F/m
     fAccGravity *= iDirection >= 0 ? 1 : -1;

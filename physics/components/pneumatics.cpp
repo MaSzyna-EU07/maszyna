@@ -767,6 +767,12 @@ void physics::Vehicle::CompressorCheck(double dt)
 	CompressorInputs inputs;
 	inputs.converterAllowed = converter.IsAllowed();
 	inputs.mainCircuitPowered = MainCircuitPowered();
+	if (EngineType == TEngineType::SteamEngine && air.compressor.config.supply == CompressorSupply::engine)
+	{
+		// the air pump of a steam locomotive runs on the steam of its boiler, in place of the main circuit a compressor
+		// driven by the engine takes its power from
+		inputs.mainCircuitPowered = Steam.pressure() > steam::air_pump_pressure;
+	}
 	inputs.lowVoltage110v = lowVoltage.Is110vAvailable();
 	// for these multi-unit engines compressors turn off whenever any of them was affected by the governor
 	// NOTE: this is crude implementation, limited only to adjacent vehicles

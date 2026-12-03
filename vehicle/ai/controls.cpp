@@ -676,6 +676,12 @@ bool TController::IncSpeed()
 			}
 		}
         break;
+    case TEngineType::SteamEngine:
+        // the regulator opened a position at a time, the cutoff set by SpeedSet()
+        if( Ready || drivingFlags.press ) {
+            OK = mvControlling->IncMainCtrl( 1 );
+        }
+        break;
     case TEngineType::WheelsDriven:
         if (!mvControlling->CabActive)
             mvControlling->CabActivisation();
@@ -771,6 +777,10 @@ bool TController::DecSpeed(bool force)
 	case TEngineType::ElectricInductionMotor:
 		OK = DecSpeedEIM();
 		break;
+    case TEngineType::SteamEngine:
+        // the regulator closed, at once when forced
+        OK = mvControlling->DecMainCtrl( force ? mvControlling->MainCtrlPos() : 1 );
+        break;
     case TEngineType::WheelsDriven:
         if (!mvControlling->CabActive)
             mvControlling->CabActivisation();
@@ -1029,6 +1039,12 @@ void TController::SpeedSet() {
         break;
     }
     case TEngineType::ElectricInductionMotor: {
+        break;
+    }
+    case TEngineType::SteamEngine: {
+        set_steam_cutoff();
+        // the cylinder cocks open while starting, to blow the water out of the cylinders, and shut once under way
+        mvControlling->Steam.Controls.cylinder_cocks = ( mvControlling->MainCtrlPos() > 0 ) && ( mvControlling->Vel < steam_cocks_speed );
         break;
     }
     case TEngineType::DieselEngine: {

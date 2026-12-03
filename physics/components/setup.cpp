@@ -49,7 +49,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	Sand = SandCapacity;
 
 	// NOTE: for diesel-powered vehicles we automatically convert legacy "main" power source to more accurate "engine"
-	if (air.compressor.config.supply == CompressorSupply::mainCircuit && (EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric))
+	if (air.compressor.config.supply == CompressorSupply::mainCircuit && (EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric || EngineType == TEngineType::SteamEngine))
 	{
 		air.compressor.config.supply = CompressorSupply::engine;
 	}
@@ -114,6 +114,13 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	{
 		HeatingPowerSource.SourceType = TPowerSource::PowerCable;
 		HeatingPowerSource.PowerType = TPowerType::ElectricPower;
+	}
+
+	if (EngineType == TEngineType::SteamEngine)
+	{
+		// in steam, as the other locomotives come with their engines ready to be started
+		Steam.Parameters.wheel_diameter = WheelDiameter();
+		Steam.raise_steam();
 	}
 
 	// checking ready flag

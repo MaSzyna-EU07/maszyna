@@ -787,7 +787,8 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		if (brakes_changed_asleep())
 			switch_physics(true, wake_cause::other);
 
-		auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
+		// a steam locomotive's boiler and fire go on with no one in the cab
+		auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit() || steam_InSteam()};
 
 		auto const movingvehicleahead{Neighbours[VehicleEnd::front].vehicle != nullptr &&
 		                              (Neighbours[VehicleEnd::front].vehicle->physics->Vel > 0.0001 || Neighbours[VehicleEnd::front].vehicle->physics->accelerating())};

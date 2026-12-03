@@ -1049,6 +1049,14 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		return true;
 	}
 
+	if (issection("Steam:", inputline))
+	{
+		startBPT = false;
+		fizlines.try_emplace("Steam", inputline);
+		Steam.load(inputline);
+		return true;
+	}
+
 	if (issection("Switches:", inputline))
 	{
 		startBPT = false;

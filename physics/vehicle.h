@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/couplerphysics.h"
 #include "physics/derailment.h"
 #include "physics/collision.h"
+#include "physics/steam.h"
 #include "scripting/ladderlogic.h"
 #include "vehicle/derailmotion.h"
 #include "vehicle/odometerreading.h"
@@ -799,6 +800,9 @@ class Vehicle
 	DieselEngine diesel;
 	TorqueConverter torqueConverter;
 	Retarder retarder;
+	// the steam engine (EngineType=SteamEngine): the regulator follows the master controller, the cutoff the secondary
+	// one and the reverser, the rest is set by the crew in Steam.Controls. see physics/steam.h and the steam_* methods
+	SteamEngine Steam;
 	/*- dla lokomotyw spalinowo-elektrycznych -*/
 	double const &AnPos() const { return anPos; } // pozycja sterowania dokladnego (analogowego)
 	void SetAnPos(double const Value) { anPos = Value; }
@@ -1468,6 +1472,7 @@ class Vehicle
 	void ShuntFieldRelaysType46Up();
 	void ShuntFieldRelaysType46Down();
 	void InductionMotorTractionForce(double dt);
+	void SteamTractionForce();
 	void InductionMotorSpeedControl(double dt);
 	void SpeedControlByTime(double dt);
 	void SpeedControlByPosition(double dt);
@@ -1772,6 +1777,12 @@ class Vehicle
 	void dizel_Heat(double const dt);
 	bool dizel_StartupCheck();
 	bool dizel_Update(double dt);
+
+	/* the steam engine */
+	double steam_Regulator() const; // the regulator the master controller sets, 0..1
+	double steam_Cutoff() const; // the cutoff the secondary controller sets, of the stroke
+	void steam_Update(double const Deltatime); // the boiler, the fire and the cylinders, giving Steam.force
+	bool steam_InSteam() const; // a steam locomotive with its fire or its boiler alive, which needs its physics
 
 	/* funckje dla wagonow*/
 	bool AssignLoad(std::string const &Name, float const Amount = 0.f);

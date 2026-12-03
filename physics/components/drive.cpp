@@ -178,9 +178,34 @@ public:
 	}
 };
 
-// an engine with no model at all (steam, Main): nothing happens in the steps
+// an engine with no model at all (Main): nothing happens in the steps
 class UnmodelledDrive final : public TractionDrive
 {
+};
+
+// a steam locomotive (physics/steam.h): the boiler, the fire and the cylinders in the step of the revolutions, the force
+// of the steam on the pistons the way the valve gear is set
+class SteamDrive final : public TractionDrive
+{
+public:
+	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const & /*step*/) const override
+	{
+		vehicle.SteamTractionForce();
+	}
+	double UpdateEngineRevolutions(physics::Vehicle &vehicle, double const dt, double & /*transmission*/, double & /*moment*/) const override
+	{
+		vehicle.enrot = vehicle.Transmision.Ratio * vehicle.nrot();
+		vehicle.steam_Update(dt);
+		return 0.0;
+	}
+	bool IncreaseMainController(physics::Vehicle &vehicle, int const speed) const override
+	{
+		return increaseNotch(vehicle, speed);
+	}
+	bool DecreaseMainController(physics::Vehicle &vehicle, int const speed) const override
+	{
+		return decreaseNotch(vehicle, speed);
+	}
 };
 
 // an engine with no model: the power follows the share of the controller positions
@@ -553,6 +578,7 @@ public:
 
 NoEngineDrive const noEngineDrive{};
 UnmodelledDrive const unmodelledDrive{};
+SteamDrive const steamDrive{};
 DumbDrive const dumbDrive{};
 WheelsDrivenDrive const wheelsDrivenDrive{};
 SeriesMotorDrive const seriesMotorDrive{};
@@ -581,6 +607,7 @@ TractionDrive const &DriveOf(TEngineType const type)
 	case TEngineType::None:
 		return noEngineDrive;
 	case TEngineType::SteamEngine:
+		return steamDrive;
 	case TEngineType::Main:
 		return unmodelledDrive;
 	}
