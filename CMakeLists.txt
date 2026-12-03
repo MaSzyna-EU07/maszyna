@@ -833,6 +833,7 @@ set(CORE_SOURCES
 "physics/consistbraking.cpp"
 "physics/derailment.cpp"
 "physics/collision.cpp"
+"physics/jointjolt.cpp"
 "vehicle/derailmotion.cpp"
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
