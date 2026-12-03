@@ -102,13 +102,14 @@ public:
 	// moves past the next entry; past a token its state becomes the current one
 	void pop();
 	// moves to the entry at the offset, with the state a reader has there and the names of all the files of the tape (check() gives
-	// them), and reads only up to the end offset; for replaying the statements of a tape out of their order
+	// them; they have to outlive the reader, which keeps no copy), and reads only up to the end offset; for replaying the statements
+	// of a tape out of their order
 	void seek(std::size_t Offset, std::size_t End, state const &State, std::vector<std::string> const &Files);
 	// the state after the token popped last, or before the first one
 	state const &current() const { return m_current; }
 	std::string const &file_name(std::uint32_t Index) const;
-	// the names of the files met so far, in the order of their indices
-	std::vector<std::string> const &files() const { return m_files; }
+	// the names of the files met so far, in the order of their indices; all of them after seek()
+	std::vector<std::string> const &files() const { return m_fulltable != nullptr ? *m_fulltable : m_files; }
 	bool broken() const { return m_broken; }
 	// how far into the bytes the reader got, and their count, for the progress of a load
 	std::size_t consumed() const { return m_position; }
@@ -122,8 +123,8 @@ private:
 	std::size_t m_position{0};
 	// the end of the part being read, the end of the bytes unless seek() set it
 	std::size_t m_end{static_cast<std::size_t>(-1)};
-	// the table of files was given whole by seek(): the file entries met on the way add nothing to it
-	bool m_fulltable{false};
+	// the table of files given whole by seek(): the file entries met on the way add nothing to it
+	std::vector<std::string> const *m_fulltable{nullptr};
 	std::vector<std::string> m_files;
 	entry_kind m_next{entry_kind::end};
 	std::string_view m_nexttext;
