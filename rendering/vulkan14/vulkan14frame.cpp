@@ -4554,6 +4554,7 @@ scene::basic_node const *vulkan14_renderer::Pick_Node() const
 void vulkan14_renderer::Forget_Node(scene::basic_node const *Node)
 {
 	m_locallights.forget(Node);
+	Forget_Indirect_Records(Node);
 	if (m_picksceneryitem == Node)
 	{
 		m_picksceneryitem = nullptr;

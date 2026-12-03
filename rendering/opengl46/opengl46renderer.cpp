@@ -5772,6 +5772,7 @@ void opengl46_renderer::Update_Pick_Control()
 void opengl46_renderer::Forget_Node(scene::basic_node const *Node)
 {
 	m_locallights.forget(Node);
+	Forget_Indirect_Records(Node);
 	if (m_picksceneryitem == Node)
 		m_picksceneryitem = nullptr;
 	std::replace_if(m_picksceneryitems.begin(), m_picksceneryitems.end(), [Node](scene::basic_node const *Item) { return Item == Node; }, nullptr);

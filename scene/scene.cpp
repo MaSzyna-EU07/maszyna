@@ -2312,6 +2312,8 @@ basic_region::gather_tile_sections( std::uint64_t const Cube, glm::dvec3 const &
 
 void basic_region::create_map_geometry()
 {
+    // made once, when the map is first drawn: until then it would only take memory, and a renderer without the map never draws it
+    if( m_map_geometrybank != null_handle ) { return; }
     m_map_geometrybank = GfxRenderer->Create_Bank();
 
     for( auto const &[ key, section ] : m_sections ) {

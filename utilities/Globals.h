@@ -122,6 +122,11 @@ struct global_settings {
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
     // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
     bool world_binary{ false };
+    // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
+    // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
+    // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
+    // stays the same and the rest takes no memory. not in the editor, nor on a curved body. off by default: then nothing changes
+    bool world_chunks{ false };
     // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
     // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
     // worked out for 52 degrees north, 19 east, as always

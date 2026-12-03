@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "model/AnimModel.h"
+#include <cmath>
+#include <limits>
 
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
@@ -883,6 +885,25 @@ TAnimModel::deserialize_( std::istream &Input ) {
 //     `angles` block entirely
 //   - if any axis of rotation needs all three components, emit `angles X Y Z`
 //   - emit `scale X Y Z` only when m_scale isn't (1,1,1)
+std::optional<TAnimModel::surroundings_appearance>
+TAnimModel::surroundings() const {
+
+    // lights and their states, or a skin given some other way than by the definition, are more than a record keeps
+    if( pModel == nullptr || iNumLights != 0 ) { return std::nullopt; }
+    if( m_skintoken.empty() && m_materialdata.replacable_skins[ 1 ] != null_handle ) { return std::nullopt; }
+    if( m_rangesquaredmax >= std::numeric_limits<double>::max() ) { return std::nullopt; }
+    surroundings_appearance result;
+    // the model file as the export writes it, which Load() takes back
+    result.model = pModel->NameGet() + ".t3d";
+    if( result.model.find( paths::models ) == 0 ) {
+        result.model.erase( 0, std::string{ paths::models }.size() );
+    }
+    result.skin = ( m_skintoken.empty() ? std::string { "none" } : m_skintoken );
+    result.range_max = static_cast<float>( std::sqrt( m_rangesquaredmax ) );
+    result.range_min = static_cast<float>( std::sqrt( m_rangesquaredmin ) );
+    return result;
+}
+
 void
 TAnimModel::export_as_text_( std::ostream &Output ) const {
 

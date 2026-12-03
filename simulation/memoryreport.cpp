@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/memoryreport.h"
 #include "simulation/simulation.h"
+#include "simulation/scenerychunks.h"
 #include "model/MdlMngr.h"
 #include "model/AnimModel.h"
 #include "audio/audiorenderer.h"
@@ -207,6 +208,10 @@ program_memory_report() {
         table_text( "memory cells", simulation::Memory.sequence().size(), sizeof( TMemCell ) ),
         table_text( "instances in the table", simulation::Instances.sequence().size(), sizeof( TAnimModel ) ),
         table_text( "sounds", simulation::Sounds.sequence().size(), sizeof( sound_source ) ) );
+    // with world.chunks: the tiles of the surroundings, and how many of their instances are made
+    if( auto const chunks { simulation::chunks_report() }; false == chunks.empty() ) {
+        result.text += chunks + "\n";
+    }
     return result;
 }
 

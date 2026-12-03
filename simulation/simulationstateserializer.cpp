@@ -39,6 +39,8 @@ http://mozilla.org/MPL/2.0/.
 #include "version_info.h"
 #include <set>
 #include "world/worldlogiccache.h"
+#include "scene/scenerychunks.h"
+#include "simulation/scenerychunks.h"
 #include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
@@ -291,6 +293,8 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // TODO: move initialization to separate routine so we can reuse it
     SafeDelete( Region );
     Region = new scene::basic_region();
+    // the instances made from the tiles of the old scenery were in the old region, which is gone
+    clear_chunks();
 
     simulation::State.init_scripting_interface();
     // the weather section of the previous scenery doesn't carry over
@@ -528,7 +532,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     }
 
 	scene::Groups.update_map();
-	Region->create_map_geometry();
+	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
 
 	if( true == Global.file_binary_terrain
      && false == state->scratchpad.binary.terrain
@@ -541,6 +545,10 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		// versions of their terrain files instead, and a file holding all geometry of the scenery would only get in their way
 		Region->serialize( state->scenariofile );
 	}
+
+    // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
+    // binary file of the scenery is written, so that it holds what it holds without the key
+    finish_chunks( FileOnDiskToWrite( scene::surroundings_file_name( Global.asCurrentSceneryPath, state->scenariofile ) ) );
 
 	// geometry of the roads is generated on each load instead of being kept in the binary terrain file,
 	// so it's inserted in the region only after that file had its chance to be written
@@ -1236,9 +1244,15 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
 }
 
-// makes model instance defined by a scenery file a part of the simulation
-void
+// makes model instance defined by a scenery file a part of the simulation, or with world.chunks puts it into a tile of the
+// surroundings and deletes it. returns: whether the instance is a part of the simulation now
+bool
 state_serializer::insert_model( TAnimModel *Instance, cParser const &Input, std::size_t const Line, scene::source_span const &Span ) {
+
+    if( true == chunk_instance( *Instance ) ) {
+        delete Instance;
+        return false;
+    }
 
     if( Instance->Model() != nullptr ) {
         for( auto const &smokesource : Instance->Model()->smoke_sources() ) {
@@ -1260,6 +1274,7 @@ state_serializer::insert_model( TAnimModel *Instance, cParser const &Input, std:
     if( true == Global.editor_session ) {
         scene::Hierarchy[ Instance->uuid.to_string() ] = Instance;
     }
+    return true;
 }
 
 // loads a run of model instances straight from the text of the scenery file, starting with the instance whose node keyword
@@ -1309,15 +1324,16 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
                 ( entry.has_angles ? &entry.angles : nullptr ),
                 ( entry.has_scale ? &entry.scale : nullptr ),
                 false == entry.notransition );
-            if( twin == nullptr ) { twin = instance; }
             place_instance( *instance, origin_transform( entry.location, Scratchpad ) );
 
             // location of the first definition is known from its node keyword, which went through the parser
             auto const first { loaded == 0 };
-            insert_model(
+            auto const kept { insert_model(
                 instance, Input,
                 ( first ? Line : Line + entry.line ),
-                { ( first ? Sourcebegin : textbegin + static_cast<std::streamoff>( entry.begin ) ), textbegin + static_cast<std::streamoff>( entry.end ) } );
+                { ( first ? Sourcebegin : textbegin + static_cast<std::streamoff>( entry.begin ) ), textbegin + static_cast<std::streamoff>( entry.end ) } ) };
+            // an instance put into a tile of the surroundings is gone, the next ones locate their model and skin themselves
+            if( kept && twin == nullptr ) { twin = instance; }
             ++loaded;
         }
     }

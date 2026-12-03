@@ -212,6 +212,8 @@ void ui::map_panel::render_contents()
         is_open = false;
         return;
     }
+    // the lines of the tracks, made the first time the map is drawn
+    simulation::Region->create_map_geometry();
 
 	{
 		float prev_zoom = zoom;
