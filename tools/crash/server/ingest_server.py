@@ -2,9 +2,12 @@
 """The crash report server of MaSzyna, eu07.ingest/1, as one file with the standard library only: for any machine with
 Python (a VPS, a home server) until Sentry or the Cloudflare Worker (tools/crash/worker) takes over, and for the tests.
 
-    ingest_server.py --data /srv/eu07-crash --listen 127.0.0.1:8707 --maintainer-token-file ... --ci-token-file ...
+    EU07_MAINTAINER_TOKEN=... EU07_CI_TOKEN=... EU07_TLS_CERT=cert.pem EU07_TLS_KEY=key.pem \\
+        ingest_server.py --data /srv/eu07-crash --listen 0.0.0.0:8707
 
-Put it behind a reverse proxy that does the TLS (nginx, Caddy); it speaks plain HTTP itself.
+It speaks HTTPS only (a certificate of Let's Encrypt will do, or of the proxy in front of it). The tokens and the
+certificate come from the environment (a systemd EnvironmentFile, for one), never from the command line, where every
+user of the machine could read them in the list of the processes.
 
 The protocol (the same for every implementation):
 
@@ -36,6 +39,8 @@ import json
 import os
 import re
 import secrets
+import shutil
+import ssl
 import sys
 import threading
 import time
@@ -49,9 +54,12 @@ from urllib.parse import parse_qs, unquote, urlsplit
 PROTOCOL = "eu07.ingest/1"
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 SHORT_ID = re.compile(r"^MSZ-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
-PACKAGE_NAMES = {"report.json", "crash.upload.dmp", "log.txt"}
+REPORT_JSON = "report.json"
+UPLOAD_DUMP = "crash.upload.dmp"
+PACKAGE_NAMES = {REPORT_JSON, UPLOAD_DUMP, "log.txt"}
 SYMBOL_PATH = re.compile(r"^[A-Za-z0-9._+\-]+/[A-Fa-f0-9]+/[A-Za-z0-9._+\-]+$")
 BUILD_NAME = re.compile(r"^[A-Za-z0-9._\-]+\.json$")
+AREA_PATTERNS = {"symbols": SYMBOL_PATH, "builds": BUILD_NAME}
 
 
 @dataclass
@@ -109,22 +117,22 @@ def check_package(body: bytes, crash_id: str, limits: Limits) -> dict:
         unpacked = 0
         for info in archive.infolist():
             if info.filename not in PACKAGE_NAMES or info.is_dir():
-                raise PackageError(f"unexpected entry {info.filename!r}")
+                raise PackageError("an unexpected entry in the package")
             names.add(info.filename)
             unpacked += info.file_size
         if unpacked > limits.max_unpacked:
             raise PackageError("unpacks too large")
-        if "report.json" not in names:
+        if REPORT_JSON not in names:
             raise PackageError("no report.json")
         try:
-            report = json.loads(archive.read("report.json").decode("utf-8"))
+            report = json.loads(archive.read(REPORT_JSON).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise PackageError("report.json is no JSON") from error
         if not isinstance(report, dict) or not str(report.get("schema", "")).startswith("eu07.crash/"):
             raise PackageError("report.json is no eu07.crash report")
         if report.get("crash_id") != crash_id:
             raise PackageError("report.json names another crash")
-        if "crash.upload.dmp" in names and archive.read("crash.upload.dmp")[:4] != b"MDMP":
+        if UPLOAD_DUMP in names and archive.read(UPLOAD_DUMP)[:4] != b"MDMP":
             raise PackageError("crash.upload.dmp is no minidump")
         return report
 
@@ -182,9 +190,8 @@ class Store:
                 (self.root / "index" / short_id).write_text(crash_id, encoding="ascii")
             return True
 
-    def get_report(self, crash_id: str) -> bytes | None:
-        path = self._find(crash_id)
-        return path.read_bytes() if path else None
+    def report_path(self, crash_id: str) -> Path | None:
+        return self._find(crash_id)
 
     def list_reports(self, since: int) -> list[dict]:
         notes = []
@@ -214,187 +221,270 @@ class Store:
     def file_path(self, area: str, relative: str) -> Path:
         return self.root / area / relative
 
+    def put_file(self, area: str, relative: str, body: bytes) -> None:
+        target = self.file_path(area, relative)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + ".part")
+        temporary.write_bytes(body)
+        temporary.replace(target)
 
-def make_handler(config: Config, store: Store, limiter: RateLimiter):
-    class Handler(BaseHTTPRequestHandler):
-        server_version = "eu07-ingest/1"
-        protocol_version = "HTTP/1.1"
+    def find_file(self, area: str, relative: str) -> Path | None:
+        """A file of the store by a path of its form. The tools ask for a debug id in either case; the store keeps it
+        upper case and the names as built."""
+        if not AREA_PATTERNS[area].match(relative):
+            return None
+        candidates = [relative]
+        if area == "symbols":
+            name, ident, file = relative.split("/")
+            candidates.append(f"{name}/{ident.upper()}/{file}")
+        return next((self.file_path(area, candidate) for candidate in candidates if self.file_path(area, candidate).is_file()), None)
 
-        def log_message(self, format: str, *args) -> None:  # noqa: A002 - the name of the base class
-            # no addresses in the log
-            sys.stderr.write(f"{self.log_date_time_string()} {self.command} {self.path.split('?')[0]} {args[1] if len(args) > 1 else ''}\n")
 
-        # answers
+@dataclass
+class Service:
+    """What every request of a server works with."""
 
-        def answer(self, status: HTTPStatus, payload: dict | None = None, body: bytes | None = None, content_type: str = "application/json") -> None:
-            data = body if body is not None else json.dumps(payload or {"status": status.phrase}).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("X-EU07-Protocol", PROTOCOL)
-            if status >= HTTPStatus.BAD_REQUEST:
-                # a refusal may come before the body is read: what's left of it must not be taken for the next request
-                self.send_header("Connection", "close")
-                self.close_connection = True
-            self.end_headers()
-            if self.command != "HEAD":
-                try:
-                    self.wfile.write(data)
-                except (BrokenPipeError, ConnectionResetError):
-                    self.close_connection = True
+    config: Config
+    store: Store
+    limiter: RateLimiter
 
-        def refuse(self, status: HTTPStatus, reason: str) -> None:
-            self.answer(status, {"error": reason})
 
-        def authorized(self, token: str) -> bool:
-            given = self.headers.get("Authorization", "")
-            return bool(token) and hmac.compare_digest(given, f"Bearer {token}")
+# GET routes by prefix, longest first where one is the start of another
+GET_ROUTES = (("/v1/reports/", "get_report"), ("/symbols/", "get_symbol"), ("/builds/", "get_build"))
+PUT_ROUTES = (("/v1/reports/", "put_report"), ("/v1/symbols/", "put_symbol"), ("/v1/builds/", "put_build"))
+HEAD_ROUTES = (("/v1/symbols/", "head_symbol"), ("/v1/builds/", "head_build"))
+NO_ROUTE = "no such route"
 
-        def read_body(self, limit: int) -> bytes | None:
-            length = self.headers.get("Content-Length")
-            if length is None or not length.isdigit():
-                self.refuse(HTTPStatus.LENGTH_REQUIRED, "Content-Length required")
-                return None
-            if int(length) > limit:
-                self.refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"at most {limit} bytes")
-                return None
-            return self.rfile.read(int(length))
 
-        def address(self) -> str:
-            # behind a proxy the client is in X-Forwarded-For, which only the proxy may set
-            forwarded = self.headers.get("X-Forwarded-For", "")
-            return forwarded.split(",")[0].strip() if forwarded else self.client_address[0]
+class Handler(BaseHTTPRequestHandler):
+    server_version = "eu07-ingest/1"
+    protocol_version = "HTTP/1.1"
+    # a connection that says nothing (a TLS handshake never finished, a body that never comes) is dropped
+    timeout = 30
+    service: Service
 
-        # routes
+    def setup(self) -> None:
+        super().setup()
+        # the TLS handshake of the connection, in its own thread (see TlsServer.get_request)
+        if hasattr(self.connection, "do_handshake"):
+            self.connection.do_handshake()
 
-        def do_PUT(self) -> None:  # noqa: N802 - the name http.server calls
-            path = unquote(urlsplit(self.path).path)
-            if path.startswith("/v1/reports/"):
-                self.put_report(path.removeprefix("/v1/reports/"))
-            elif path.startswith("/v1/symbols/"):
-                self.put_file("symbols", path.removeprefix("/v1/symbols/"), SYMBOL_PATH)
-            elif path.startswith("/v1/builds/"):
-                self.put_file("builds", path.removeprefix("/v1/builds/"), BUILD_NAME)
-            else:
-                self.refuse(HTTPStatus.NOT_FOUND, "no such route")
+    def log_message(self, format: str, *args) -> None:  # noqa: A002 - the name of the base class
+        # no addresses in the log
+        status = args[1] if len(args) > 1 else ""
+        sys.stderr.write(f"{self.log_date_time_string()} {self.command} {self.path.split('?')[0]} {status}\n")
 
-        def do_HEAD(self) -> None:  # noqa: N802
-            path = unquote(urlsplit(self.path).path)
-            if path.startswith("/v1/symbols/") or path.startswith("/v1/builds/"):
-                if not self.authorized(config.ci_token):
-                    self.refuse(HTTPStatus.UNAUTHORIZED, "token required")
-                    return
-                area, relative = path.removeprefix("/v1/").split("/", 1)
-                pattern = SYMBOL_PATH if area == "symbols" else BUILD_NAME
-                present = bool(pattern.match(relative)) and store.file_path(area, relative).is_file()
-                self.answer(HTTPStatus.OK if present else HTTPStatus.NOT_FOUND)
-            else:
-                self.refuse(HTTPStatus.NOT_FOUND, "no such route")
+    # answers
 
-        def do_GET(self) -> None:  # noqa: N802
-            parts = urlsplit(self.path)
-            path = unquote(parts.path)
-            if path == "/v1/health":
-                self.answer(HTTPStatus.OK, {"protocol": PROTOCOL, "status": "ok"})
-            elif path == "/v1/reports":
-                self.list_reports(parse_qs(parts.query))
-            elif path.startswith("/v1/reports/"):
-                self.get_report(path.removeprefix("/v1/reports/"))
-            elif path.startswith("/symbols/"):
-                self.get_file("symbols", path.removeprefix("/symbols/"), SYMBOL_PATH)
-            elif path.startswith("/builds/"):
-                self.get_file("builds", path.removeprefix("/builds/"), BUILD_NAME)
-            else:
-                self.refuse(HTTPStatus.NOT_FOUND, "no such route")
+    def start_answer(self, status: HTTPStatus, content_type: str, length: int) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(length))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-EU07-Protocol", PROTOCOL)
+        if status >= HTTPStatus.BAD_REQUEST:
+            # a refusal may come before the body is read: what's left of it must not be taken for the next request
+            self.send_header("Connection", "close")
+            self.close_connection = True
 
-        def put_report(self, crash_id: str) -> None:
-            if not UUID.match(crash_id):
-                self.refuse(HTTPStatus.BAD_REQUEST, "the crash id is a version 4 UUID")
+    def send_json(self, status: HTTPStatus, payload: dict | None = None) -> None:
+        data = json.dumps(payload or {"status": status.phrase}).encode("utf-8")
+        self.start_answer(status, "application/json", len(data))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.write_out(io.BytesIO(data))
+
+    def send_file(self, path: Path, content_type: str) -> None:
+        """A file of the store as it is, as a download: never shown by a browser as a page."""
+        self.start_answer(HTTPStatus.OK, content_type, path.stat().st_size)
+        self.send_header("Content-Disposition", "attachment")
+        self.end_headers()
+        if self.command != "HEAD":
+            with path.open("rb") as source:
+                self.write_out(source)
+
+    def write_out(self, source) -> None:
+        try:
+            shutil.copyfileobj(source, self.wfile)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+
+    def refuse(self, status: HTTPStatus, reason: str) -> None:
+        self.send_json(status, {"error": reason})
+
+    def authorized(self, token: str) -> bool:
+        given = self.headers.get("Authorization", "")
+        return bool(token) and hmac.compare_digest(given, f"Bearer {token}")
+
+    def read_body(self, limit: int) -> bytes | None:
+        length = self.headers.get("Content-Length")
+        if length is None or not length.isdigit():
+            self.refuse(HTTPStatus.LENGTH_REQUIRED, "Content-Length required")
+            return None
+        if int(length) > limit:
+            self.refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"at most {limit} bytes")
+            return None
+        return self.rfile.read(int(length))
+
+    def address(self) -> str:
+        # behind a proxy the client is in X-Forwarded-For, which only the proxy may set
+        forwarded = self.headers.get("X-Forwarded-For", "")
+        return forwarded.split(",")[0].strip() if forwarded else self.client_address[0]
+
+    # routes
+
+    def route(self, routes: tuple[tuple[str, str], ...]) -> None:
+        path = unquote(urlsplit(self.path).path)
+        for prefix, name in routes:
+            if path.startswith(prefix):
+                getattr(self, name)(path.removeprefix(prefix))
                 return
-            if not limiter.allow("address:" + limiter.key(self.address()), config.limits.per_address_per_hour, 3600):
-                self.refuse(HTTPStatus.TOO_MANY_REQUESTS, "too many reports from here, try later")
-                return
-            body = self.read_body(config.limits.max_package)
-            if body is None:
-                return
-            try:
-                report = check_package(body, crash_id, config.limits)
-            except PackageError as error:
-                self.refuse(HTTPStatus.BAD_REQUEST, str(error))
-                return
-            install = str(report.get("install_id", ""))
-            if install and not limiter.allow("install:" + limiter.key(install), config.limits.per_install_per_day, 86400):
-                self.refuse(HTTPStatus.TOO_MANY_REQUESTS, "too many reports from this installation today")
-                return
-            stored = store.put_report(crash_id, body, report)
-            self.answer(HTTPStatus.CREATED if stored else HTTPStatus.OK,
-                        {"crash_id": crash_id, "short_id": report.get("short_id"), "received_unix": int(time.time()), "stored": stored})
+        self.refuse(HTTPStatus.NOT_FOUND, NO_ROUTE)
 
-        def get_report(self, report_id: str) -> None:
-            if not self.authorized(config.maintainer_token):
-                self.refuse(HTTPStatus.UNAUTHORIZED, "maintainers only")
-                return
-            crash_id = store.resolve(report_id)
-            body = store.get_report(crash_id) if crash_id else None
-            if body is None:
-                self.refuse(HTTPStatus.NOT_FOUND, "no such report")
-                return
-            self.answer(HTTPStatus.OK, body=body, content_type="application/zip")
+    def do_PUT(self) -> None:  # noqa: N802 - the name http.server calls
+        self.route(PUT_ROUTES)
 
-        def list_reports(self, query: dict) -> None:
-            if not self.authorized(config.maintainer_token):
-                self.refuse(HTTPStatus.UNAUTHORIZED, "maintainers only")
-                return
-            since = int(query.get("since", ["0"])[0]) if query.get("since", ["0"])[0].isdigit() else 0
-            self.answer(HTTPStatus.OK, {"reports": store.list_reports(since)})
+    def do_HEAD(self) -> None:  # noqa: N802
+        self.route(HEAD_ROUTES)
 
-        def put_file(self, area: str, relative: str, pattern: re.Pattern) -> None:
-            if not self.authorized(config.ci_token):
-                self.refuse(HTTPStatus.UNAUTHORIZED, "token required")
-                return
-            if not pattern.match(relative):
-                self.refuse(HTTPStatus.BAD_REQUEST, "not a path of the store")
-                return
-            body = self.read_body(config.limits.max_symbol)
-            if body is None:
-                return
-            target = store.file_path(area, relative)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            temporary = target.with_name(target.name + ".part")
-            temporary.write_bytes(body)
-            temporary.replace(target)
-            self.answer(HTTPStatus.CREATED, {"stored": f"{area}/{relative}"})
+    def do_GET(self) -> None:  # noqa: N802
+        parts = urlsplit(self.path)
+        path = unquote(parts.path)
+        if path == "/v1/health":
+            self.send_json(HTTPStatus.OK, {"protocol": PROTOCOL, "status": "ok"})
+        elif path == "/v1/reports":
+            self.list_reports(parse_qs(parts.query))
+        else:
+            self.route(GET_ROUTES)
 
-        def get_file(self, area: str, relative: str, pattern: re.Pattern) -> None:
-            if not pattern.match(relative):
-                self.refuse(HTTPStatus.NOT_FOUND, "not a path of the store")
-                return
-            target = store.file_path(area, relative)
-            if not target.is_file():
-                # the tools ask in different cases; the store keeps the ids upper case and the names as built
-                name, ident, file = relative.split("/") if area == "symbols" else ("", "", "")
-                if area == "symbols" and store.file_path(area, f"{name}/{ident.upper()}/{file}").is_file():
-                    target = store.file_path(area, f"{name}/{ident.upper()}/{file}")
-                else:
-                    self.refuse(HTTPStatus.NOT_FOUND, "not in the store")
-                    return
-            self.answer(HTTPStatus.OK, body=target.read_bytes(), content_type="application/octet-stream")
+    # reports
 
-    return Handler
+    def put_report(self, crash_id: str) -> None:
+        service = self.service
+        limits = service.config.limits
+        if not UUID.match(crash_id):
+            self.refuse(HTTPStatus.BAD_REQUEST, "the crash id is a version 4 UUID")
+            return
+        if not service.limiter.allow("address:" + service.limiter.key(self.address()), limits.per_address_per_hour, 3600):
+            self.refuse(HTTPStatus.TOO_MANY_REQUESTS, "too many reports from here, try later")
+            return
+        body = self.read_body(limits.max_package)
+        if body is None:
+            return
+        try:
+            report = check_package(body, crash_id, limits)
+        except PackageError as error:
+            self.refuse(HTTPStatus.BAD_REQUEST, str(error))
+            return
+        install = str(report.get("install_id", ""))
+        if install and not service.limiter.allow("install:" + service.limiter.key(install), limits.per_install_per_day, 86400):
+            self.refuse(HTTPStatus.TOO_MANY_REQUESTS, "too many reports from this installation today")
+            return
+        stored = service.store.put_report(crash_id, body, report)
+        short_id = report.get("short_id") if isinstance(report.get("short_id"), str) and SHORT_ID.match(report["short_id"]) else None
+        self.send_json(HTTPStatus.CREATED if stored else HTTPStatus.OK,
+                       {"crash_id": crash_id, "short_id": short_id, "received_unix": int(time.time()), "stored": stored})
+
+    def get_report(self, report_id: str) -> None:
+        if not self.authorized(self.service.config.maintainer_token):
+            self.refuse(HTTPStatus.UNAUTHORIZED, "maintainers only")
+            return
+        crash_id = self.service.store.resolve(report_id)
+        path = self.service.store.report_path(crash_id) if crash_id else None
+        if path is None:
+            self.refuse(HTTPStatus.NOT_FOUND, "no such report")
+            return
+        self.send_file(path, "application/zip")
+
+    def list_reports(self, query: dict) -> None:
+        if not self.authorized(self.service.config.maintainer_token):
+            self.refuse(HTTPStatus.UNAUTHORIZED, "maintainers only")
+            return
+        given = query.get("since", ["0"])[0]
+        since = int(given) if given.isdigit() else 0
+        self.send_json(HTTPStatus.OK, {"reports": self.service.store.list_reports(since)})
+
+    # the symbol store and the build manifests
+
+    def put_symbol(self, relative: str) -> None:
+        self.put_file("symbols", relative)
+
+    def put_build(self, relative: str) -> None:
+        self.put_file("builds", relative)
+
+    def head_symbol(self, relative: str) -> None:
+        self.head_file("symbols", relative)
+
+    def head_build(self, relative: str) -> None:
+        self.head_file("builds", relative)
+
+    def get_symbol(self, relative: str) -> None:
+        self.get_file("symbols", relative)
+
+    def get_build(self, relative: str) -> None:
+        self.get_file("builds", relative)
+
+    def put_file(self, area: str, relative: str) -> None:
+        if not self.authorized(self.service.config.ci_token):
+            self.refuse(HTTPStatus.UNAUTHORIZED, "token required")
+            return
+        if not AREA_PATTERNS[area].match(relative):
+            self.refuse(HTTPStatus.BAD_REQUEST, "not a path of the store")
+            return
+        body = self.read_body(self.service.config.limits.max_symbol)
+        if body is None:
+            return
+        self.service.store.put_file(area, relative, body)
+        self.send_json(HTTPStatus.CREATED, {"stored": f"{area}/{relative}"})
+
+    def head_file(self, area: str, relative: str) -> None:
+        if not self.authorized(self.service.config.ci_token):
+            self.refuse(HTTPStatus.UNAUTHORIZED, "token required")
+            return
+        found = self.service.store.find_file(area, relative)
+        self.send_json(HTTPStatus.OK if found else HTTPStatus.NOT_FOUND)
+
+    def get_file(self, area: str, relative: str) -> None:
+        found = self.service.store.find_file(area, relative)
+        if found is None:
+            self.refuse(HTTPStatus.NOT_FOUND, "not in the store")
+            return
+        self.send_file(found, "application/octet-stream")
 
 
-def read_token(path: str | None, variable: str) -> str:
-    if path:
-        return Path(path).read_text(encoding="utf-8").strip()
-    return os.environ.get(variable, "").strip()
+def make_handler(config: Config, store: Store, limiter: RateLimiter) -> type[Handler]:
+    """The handler class of a server, bound to what it serves."""
+    return type("BoundHandler", (Handler,), {"service": Service(config, store, limiter)})
+
+
+class TlsServer(ThreadingHTTPServer):
+    """The server speaks HTTPS only. Each connection is wrapped as it is accepted, its handshake done in its own thread
+    (Handler.setup), so a client that never finishes one holds up nobody else."""
+
+    def __init__(self, address: tuple[str, int], handler: type[Handler], context: ssl.SSLContext) -> None:
+        self.context = context
+        super().__init__(address, handler)
+
+    def get_request(self):
+        connection, address = self.socket.accept()
+        return self.context.wrap_socket(connection, server_side=True, do_handshake_on_connect=False), address
+
+
+def tls_context(certificate: str, key: str) -> ssl.SSLContext:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(certificate, key)
+    return context
+
+
+def environment(name: str) -> str:
+    return os.environ.get(name, "").strip()
 
 
 def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", type=Path, required=True, help="where the reports and the symbol store are kept")
-    parser.add_argument("--listen", default="127.0.0.1:8707", help="address:port, behind the proxy that does the TLS")
-    parser.add_argument("--maintainer-token-file", help="the token that reads reports (or EU07_MAINTAINER_TOKEN)")
-    parser.add_argument("--ci-token-file", help="the token that writes symbols (or EU07_CI_TOKEN)")
+    parser.add_argument("--listen", default="127.0.0.1:8707", help="address:port")
     parser.add_argument("--retention-days", type=int, default=90, help="how long a report is kept")
     parser.add_argument("--purge", action="store_true", help="remove the reports past the retention and end")
     return parser.parse_args(argv)
@@ -406,13 +496,17 @@ def main(argv: list[str]) -> int:
     if args.purge:
         print(f"removed {store.remove_older_than(args.retention_days)} reports")
         return 0
-    config = Config(args.data, read_token(args.maintainer_token_file, "EU07_MAINTAINER_TOKEN"), read_token(args.ci_token_file, "EU07_CI_TOKEN"))
+    config = Config(args.data, environment("EU07_MAINTAINER_TOKEN"), environment("EU07_CI_TOKEN"))
     if not config.maintainer_token or not config.ci_token:
-        print("both tokens are needed: --maintainer-token-file and --ci-token-file (or the variables)", file=sys.stderr)
+        print("both tokens are needed: EU07_MAINTAINER_TOKEN and EU07_CI_TOKEN", file=sys.stderr)
+        return 2
+    certificate, key = environment("EU07_TLS_CERT"), environment("EU07_TLS_KEY")
+    if not certificate or not key:
+        print("the certificate and its key are needed: EU07_TLS_CERT and EU07_TLS_KEY (PEM files)", file=sys.stderr)
         return 2
     host, port = args.listen.rsplit(":", 1)
-    server = ThreadingHTTPServer((host, int(port)), make_handler(config, store, RateLimiter()))
-    print(f"{PROTOCOL} on {args.listen}, data in {args.data}")
+    server = TlsServer((host, int(port)), make_handler(config, store, RateLimiter()), tls_context(certificate, key))
+    print(f"{PROTOCOL} over https on {args.listen}, data in {args.data}")
     server.serve_forever()
     return 0
 

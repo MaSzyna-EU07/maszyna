@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from crashlib import find_tool  # noqa: E402
 from pe_ids import ImageIds, NotAnImage, read_ids  # noqa: E402
 
 MANIFEST_SCHEMA = "eu07.build/1"
@@ -69,6 +70,8 @@ def breakpad_symbols(dump_syms: str, image: Path, pdb: Path, target: Path) -> st
 
 
 def add_build(args: argparse.Namespace) -> dict:
+    # dump_syms found by its name (the PATH, ~/crash-tools/bin), never a path from the command line
+    dump_syms = find_tool("dump_syms")
     store = args.out / "symbols"
     modules = []
     for image in image_files(args.images):
@@ -86,9 +89,9 @@ def add_build(args: argparse.Namespace) -> dict:
         place(image, store / ids.name / ids.code_id / ids.name)
         place(pdb, store / ids.pdb_name / ids.debug_id / ids.pdb_name)
         module = {"image": ids.name, "code_id": ids.code_id, "pdb": ids.pdb_name, "debug_id": ids.debug_id}
-        if args.dump_syms:
+        if dump_syms:
             stem = Path(ids.pdb_name).stem
-            error = breakpad_symbols(args.dump_syms, image, pdb, store / ids.pdb_name / ids.debug_id / f"{stem}.sym")
+            error = breakpad_symbols(dump_syms, image, pdb, store / ids.pdb_name / ids.debug_id / f"{stem}.sym")
             module["breakpad"] = error is None
             if error:
                 print(f"dump_syms failed for {ids.pdb_name}: {error}", file=sys.stderr)
@@ -122,7 +125,6 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--run", default="")
     parser.add_argument("--channel", default="local")
     parser.add_argument("--variant", default="")
-    parser.add_argument("--dump-syms", default=shutil.which("dump_syms"), help="dump_syms, for the Breakpad symbols; left out when not found")
     parser.add_argument("--require", action="append", default=[], help="an image that has to be in the store, or it fails")
     return parser.parse_args(argv)
 
@@ -135,7 +137,7 @@ def main(argv: list[str]) -> int:
     if missing:
         print(f"not in the store: {', '.join(missing)}", file=sys.stderr)
         return 1
-    if args.dump_syms is None:
+    if find_tool("dump_syms") is None:
         print("dump_syms not found: no Breakpad symbols, cdb and Visual Studio still read the PDBs", file=sys.stderr)
     return 0
 

@@ -34,6 +34,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from crashlib import inside  # noqa: E402
+
 SCHEMA = "eu07.gpupolicy/1"
 ACTIONS = {"warn": 1, "unsupported": 2, "use_opengl": 3}
 RULE_FIELDS = {"id", "match", "action", "note", "link"}
@@ -163,10 +166,55 @@ def load(path: Path) -> dict:
     return policy
 
 
-def main(argv: list[str]) -> int:
+def make_keys(args: argparse.Namespace) -> None:
+    key = inside(args.key)
+    openssl("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(key))
+    public = key.with_name(key.stem + ".pub.pem")
+    openssl("ec", "-in", str(key), "-pubout", "-out", str(public))
+    print(f"private {key} (keep it away from the repository), public {public} (for StarterNG's trusted keys)")
+
+
+def check_command(args: argparse.Namespace) -> None:
+    path = inside(args.policy)
+    policy = load(path)
+    print(f"{path}: version {policy['version']}, {len(policy['rules'])} rules, fine")
+
+
+def match_command(args: argparse.Namespace) -> None:
+    policy = load(inside(args.policy))
+    card = {"vendor_id": args.vendor_id, "device_id": args.device_id, "driver": args.driver, "renderer": args.renderer, "os": args.os}
+    hits = [rule for rule in policy["rules"] if matches(rule, card)]
+    for rule in hits:
+        print(f"{rule['id']}: {rule['action']}  {rule.get('note', '')}")
+    strongest = max(hits, key=lambda rule: ACTIONS[rule["action"]], default=None)
+    print(f"=> {strongest['action'] if strongest else 'none'}")
+
+
+def sign_command(args: argparse.Namespace) -> None:
+    path = inside(args.policy)
+    load(path)
+    signature = openssl("dgst", "-sha256", "-sign", str(inside(args.key)), data=path.read_bytes())
+    target = path.with_name(path.name + ".sig")
+    target.write_text(base64.b64encode(signature).decode("ascii") + "\n", encoding="ascii")
+    print(f"signed: {target}")
+
+
+def verify_command(args: argparse.Namespace) -> None:
+    path = inside(args.policy)
+    load(path)
+    signature = base64.b64decode(path.with_name(path.name + ".sig").read_text(encoding="ascii"))
+    with tempfile.NamedTemporaryFile(suffix=".sig") as file:
+        file.write(signature)
+        file.flush()
+        print(openssl("dgst", "-sha256", "-verify", str(inside(args.public)), "-signature", file.name, data=path.read_bytes()).decode().strip())
+
+
+def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check").add_argument("policy", type=Path)
+    checking = commands.add_parser("check")
+    checking.add_argument("policy", type=Path)
+    checking.set_defaults(run=check_command)
     matching = commands.add_parser("match")
     matching.add_argument("policy", type=Path)
     matching.add_argument("--vendor-id", type=lambda text: int(text, 16), required=True)
@@ -174,44 +222,26 @@ def main(argv: list[str]) -> int:
     matching.add_argument("--driver", default="")
     matching.add_argument("--renderer", default="vulkan", choices=["vulkan", "opengl"])
     matching.add_argument("--os", default="windows", choices=["windows", "wine", "linux"])
+    matching.set_defaults(run=match_command)
     signing = commands.add_parser("sign")
     signing.add_argument("policy", type=Path)
     signing.add_argument("--key", type=Path, required=True)
+    signing.set_defaults(run=sign_command)
     verifying = commands.add_parser("verify")
     verifying.add_argument("policy", type=Path)
     verifying.add_argument("--public", type=Path, required=True)
-    commands.add_parser("keygen").add_argument("key", type=Path)
-    args = parser.parse_args(argv)
+    verifying.set_defaults(run=verify_command)
+    keys = commands.add_parser("keygen")
+    keys.add_argument("key", type=Path)
+    keys.set_defaults(run=make_keys)
+    return parser.parse_args(argv)
 
-    if args.command == "keygen":
-        openssl("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(args.key))
-        public = args.key.with_name(args.key.stem + ".pub.pem")
-        openssl("ec", "-in", str(args.key), "-pubout", "-out", str(public))
-        print(f"private {args.key} (keep it away from the repository), public {public} (for StarterNG's trusted keys)")
-        return 0
-    policy = load(args.policy)
-    if args.command == "check":
-        print(f"{args.policy}: version {policy['version']}, {len(policy['rules'])} rules, fine")
-    elif args.command == "match":
-        card = {"vendor_id": args.vendor_id, "device_id": args.device_id, "driver": args.driver, "renderer": args.renderer, "os": args.os}
-        hits = [rule for rule in policy["rules"] if matches(rule, card)]
-        for rule in hits:
-            print(f"{rule['id']}: {rule['action']}  {rule.get('note', '')}")
-        strongest = max(hits, key=lambda rule: ACTIONS[rule["action"]], default=None)
-        print(f"=> {strongest['action'] if strongest else 'none'}")
-    elif args.command == "sign":
-        signature = openssl("dgst", "-sha256", "-sign", str(args.key), data=args.policy.read_bytes())
-        target = args.policy.with_name(args.policy.name + ".sig")
-        target.write_text(base64.b64encode(signature).decode("ascii") + "\n", encoding="ascii")
-        print(f"signed: {target}")
-    else:
-        signature = base64.b64decode(args.policy.with_name(args.policy.name + ".sig").read_text(encoding="ascii"))
-        with tempfile.NamedTemporaryFile(suffix=".sig") as file:
-            file.write(signature)
-            file.flush()
-            print(openssl("dgst", "-sha256", "-verify", str(args.public), "-signature", file.name, data=args.policy.read_bytes()).decode().strip())
-    return 0
+
+def main(argv: list[str]) -> None:
+    """Every path given is read and written inside the working folder."""
+    args = parse_arguments(argv)
+    args.run(args)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    main(sys.argv[1:])

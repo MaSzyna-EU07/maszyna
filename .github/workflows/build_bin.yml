@@ -666,7 +666,7 @@ jobs:
             [ -d "build/$variant/bin" ] || continue
             python3 tools/crash/symstore.py --images "build/$variant/bin" --pdbs "build/$variant/pdb" --out store \
               --sha "$SHA" --branch "$BRANCH" --run "$GITHUB_RUN_ID" --channel "$CHANNEL" --variant "$variant" \
-              --dump-syms ~/crash-tools/bin/dump_syms --require eu07
+              --require eu07
           done
           du -sh store
 
@@ -674,21 +674,20 @@ jobs:
         shell: bash
         run: |
           python3 tools/crash/analyze.py crashtest-report --symbols store/symbols \
-            --stackwalk ~/crash-tools/bin/minidump-stackwalk --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
+            --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Walk the dump people send (crash.upload.dmp, paths and stack memory filtered) down to the crash test
         shell: bash
         run: |
           python3 tools/crash/analyze.py crashtest-report --dump upload --symbols store/symbols --no-microsoft \
-            --stackwalk ~/crash-tools/bin/minidump-stackwalk --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
+            --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
           # and the folder the simulator ran from (the runner's workspace, D:\a\...) isn't in it: the module paths are filtered
           python3 tools/crash/dump_paths.py crashtest-report/crash.upload.dmp --forbid 'D:\a\'
 
       - name: Aggregate the self-test's report (the aggregation runs on a real walked dump)
         run: |
           python3 tools/crash/aggregate.py crashtest-report --symbols store/symbols --no-microsoft \
-            --stackwalk ~/crash-tools/bin/minidump-stackwalk --cache "$RUNNER_TEMP/crash-cache" \
-            --title "Crash self-test, aggregated" --json "$RUNNER_TEMP/aggregate.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            --cache .crash-cache --title "Crash self-test, aggregated" --json aggregate.json | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -c "import json,sys; g=json.load(open(sys.argv[1]))['groups']; sys.exit(0 if len(g)==1 and 'TriggerCrashTest' in g[0]['signature'] else 'expected one group with TriggerCrashTest')" "$RUNNER_TEMP/aggregate.json"
 
       - name: Upload the symbol store
@@ -712,7 +711,7 @@ jobs:
             echo "no symbol server set up (vars.EU07_SYMBOL_SERVER, secrets.EU07_SYMBOL_TOKEN): the store stays an artifact"
             exit 0
           fi
-          python3 tools/crash/upload_symbols.py store --server "$EU07_SYMBOL_SERVER" --token "$EU07_SYMBOL_TOKEN"
+          python3 tools/crash/upload_symbols.py store
 
   linux:
     name: Linux x64 / GCC / ${{ matrix.variant.name }}
