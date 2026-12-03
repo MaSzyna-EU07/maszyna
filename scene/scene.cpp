@@ -28,7 +28,9 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
 
+#include <filesystem>
 #include <format>
+#include <set>
 
 namespace scene {
 
@@ -1149,7 +1151,27 @@ basic_section::create_geometry() {
     }
 }
 
-// loads the geometry of the section kept in the region file, if it waits there
+namespace {
+
+// removes a region file which turned out to be damaged, so the next start writes it anew; once for each file
+void
+remove_damaged_region_file( std::string const &Filename ) {
+
+    static std::set<std::string> removed;
+    if( false == removed.insert( Filename ).second ) { return; }
+    std::error_code error;
+    if( true == std::filesystem::remove( Filename, error ) ) {
+        WriteLog( "Bad file: \"" + Filename + "\" removed, it will be made anew from the scenery on the next start" );
+    }
+    else if( error ) {
+        ErrorLog( "Bad file: \"" + Filename + "\" can't be removed, " + error.message() + ". Remove it to have it made anew from the scenery" );
+    }
+}
+
+} // namespace
+
+// loads the geometry of the section kept in the region file, if it waits there. a damaged block removes the file, as a damaged
+// file does at a whole load, so the next start writes it anew rather than missing the section on every start
 void
 basic_section::load_region_blocks() {
 
@@ -1164,6 +1186,7 @@ basic_section::load_region_blocks() {
         input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
         if( false == input.good() ) {
             ErrorLog( "Bad file: \"" + *block.file + "\" can't be read at a section, the geometry it holds is missing" );
+            remove_damaged_region_file( *block.file );
             continue;
         }
         std::istringstream sectioninput { std::move( data ) };
@@ -1171,6 +1194,7 @@ basic_section::load_region_blocks() {
         section.deserialize( sectioninput );
         if( true == sectioninput.fail() ) {
             ErrorLog( "Bad file: \"" + *block.file + "\" has a section shorter than its content, the geometry it holds is missing" );
+            remove_damaged_region_file( *block.file );
             continue;
         }
         merge( std::move( section ) );
@@ -1570,14 +1594,7 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
 void
 basic_region::discard_scene( std::string const &Scenariofile ) const {
 
-    auto const filename { region_file_name( Scenariofile ) };
-    std::error_code error;
-    if( true == std::filesystem::remove( filename, error ) ) {
-        WriteLog( "Bad file: \"" + filename + "\" removed, it will be made anew from the scenery on the next start" );
-    }
-    else if( error ) {
-        ErrorLog( "Bad file: \"" + filename + "\" can't be removed, " + error.message() + ". Remove it to have it made anew from the scenery" );
-    }
+    remove_damaged_region_file( region_file_name( Scenariofile ) );
 }
 
 // sends content of the class in legacy (text) format to provided stream
