@@ -15,8 +15,9 @@ http://mozilla.org/MPL/2.0/.
 
 // putting a flat scenery onto a curved body (docs/world-format-eu07.md, section 4, step 6 of section 13): an explicit import, not the
 // default path; an old .scn read directly stays on the plane body. the azimuthal equidistant projection around the zero of the scenery:
-// the distance and the direction from the zero are kept exactly, the lengths across grow on the sphere by about (rho / R)^2 / 6, under
-// 2 cm per kilometre for a scenery of 127 km across. heights and the vertical stay: the plane bends over the body
+// the distance and the direction from the zero are kept exactly, the lengths across shrink on the sphere by sin(rho / R) / (rho / R),
+// by about (rho / R)^2 / 6, under 2 cm per kilometre for a scenery of 127 km across. heights and the vertical stay: the plane bends
+// over the body
 namespace world_geometry {
 
 // where a flat scenery goes on a curved body: the point of its zero (latitude and longitude in radians, height above the body in
