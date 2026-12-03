@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "world/worldgeometry.h"
 #include <array>
 #include <optional>
 #include <utility>
@@ -179,17 +180,17 @@ public:
     inline 
     glm::dvec3
         GetDirection1() const {
-            return bCurve ? CPointOut - Point1 : CPointOut; };
+            return world_geometry::view_vector( bCurve ? CPointOut - Point1 : CPointOut ); };
     inline
     glm::dvec3
         GetDirection2() const {
-            return bCurve ? CPointIn - Point2 : CPointIn; };
+            return world_geometry::view_vector( bCurve ? CPointIn - Point2 : CPointIn ); };
 	glm::dvec3
         GetDirection(double const fDistance) const;
     inline
     glm::dvec3
         GetDirection() const {
-            return CPointOut; };
+            return world_geometry::view_vector( CPointOut ); };
 	glm::dvec3
         FastGetDirection(double const fDistance, double const fOffset) const;
 /*
@@ -221,7 +222,10 @@ public:
             return m_setting.designrolls[ End ]; }
     void
         set_joint( int const End, std::optional<std::pair<glm::dvec3, glm::dvec3>> const &Joint, float const Roll ) {
+            // kept in the world: a joint found in a view goes back out of it
             m_setting.joints[ End ] = Joint;
+            if( Joint && world_geometry::current_view() != nullptr ) {
+                m_setting.joints[ End ] = std::make_pair( world_geometry::world_point( Joint->first ), world_geometry::world_vector( Joint->second ) ); }
             ( End == 0 ? fRoll1 : fRoll2 ) = Roll; }
     // second derivative of the displacement along the path; times speed squared: acceleration of an axle
     glm::dvec3
@@ -237,11 +241,11 @@ public:
     inline
     glm::dvec3
         FastGetPoint_0() const {
-            return Point1; };
+            return world_geometry::view_point( Point1 ); };
     inline
     glm::dvec3
         FastGetPoint_1() const {
-            return Point2; };
+            return world_geometry::view_point( Point2 ); };
     inline
     float
         GetRoll(double const Distance) const {

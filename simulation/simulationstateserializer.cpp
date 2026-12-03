@@ -85,10 +85,13 @@ bool place_on_planet( std::string_view const Scenariofile ) {
     if( false == onplanet ) {
         world_geometry::set_current_body( world_geometry::body::plane() );
         world_geometry::clear_scenery_placement();
+        world_geometry::clear_plan_anchor();
         return false;
     }
     world_geometry::set_current_body( world_geometry::body::fictional_planet() );
     world_geometry::set_scenery_placement( { world_geometry::body::fictional_planet(), world_geometry::eu07_424_anchor() } );
+    // the fields over the scenery are read in the tangent plane at its zero
+    world_geometry::set_plan_anchor( world_geometry::scenery_point( glm::dvec3 { 0.0 } ) );
     WriteLog( "world.planet: the scenery goes onto the fictional planet, its zero at latitude 0, longitude 0" );
     return true;
 }
@@ -470,6 +473,11 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     scene::Groups.close();
     scene::Layers.close();
+    // the free camera of a scenery which sets none starts at the zero of the scenery: at 0, 0, 0 of the world on the plane, as always,
+    // and at the zero placed on the body otherwise, not at the middle of the body
+    if( world_geometry::current_scenery_placement() != nullptr && Global.FreeCameraInit[ 0 ] == glm::dvec3 { 0.0 } ) {
+        Global.FreeCameraInit[ 0 ] = world_geometry::scenery_point( glm::dvec3 { 0.0 } );
+    }
     // what is made from here on is made from what was placed already
     world_geometry::clear_scenery_placement();
 
