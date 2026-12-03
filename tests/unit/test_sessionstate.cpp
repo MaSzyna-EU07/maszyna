@@ -39,14 +39,20 @@ TEST_CASE("session marker: written at the start, rewritten at each phase, gone a
 	CHECK(crashdump::SessionMarkerPath() == marker);
 
 	auto text{ReadAll(marker)};
-	CHECK(text.find(R"("schema":"eu07.session/1")") != std::string::npos);
-	CHECK(text.find(R"("renderer":"vulkan")") != std::string::npos);
-	CHECK(text.find(R"("safe_mode":true)") != std::string::npos);
+	// raw strings stay out of the test macros: MSVC fails to stringize one with escapes in it
+	constexpr std::string_view expectedField1{R"("schema":"eu07.session/1")"};
+	CHECK(text.find(expectedField1) != std::string::npos);
+	constexpr std::string_view expectedField2{R"("renderer":"vulkan")"};
+	CHECK(text.find(expectedField2) != std::string::npos);
+	constexpr std::string_view expectedField3{R"("safe_mode":true)"};
+	CHECK(text.find(expectedField3) != std::string::npos);
 	// a run without a report id gets one of its own
-	CHECK(text.find(R"("short_id":"MSZ-)") != std::string::npos);
+	constexpr std::string_view expectedField4{R"("short_id":"MSZ-)"};
+	CHECK(text.find(expectedField4) != std::string::npos);
 
 	crashdump::SetPhase(crashdump::Phase::sceneryLoading);
-	CHECK(ReadAll(marker).find(R"("phase":"scenery_loading")") != std::string::npos);
+	constexpr std::string_view expectedField5{R"("phase":"scenery_loading")"};
+	CHECK(ReadAll(marker).find(expectedField5) != std::string::npos);
 	CHECK(crashdump::CurrentPhase() == crashdump::Phase::sceneryLoading);
 	CHECK(crashdump::SecondsSinceFirstFrame() < 0.0);
 

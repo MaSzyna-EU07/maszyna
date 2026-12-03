@@ -129,7 +129,9 @@ TEST_CASE("crash report: the JSON written is what it says")
 	json.Unsigned(7);
 	json.EndArray();
 	json.EndObject();
-	CHECK(json.Text() == R"({"schema":"eu07.crash/1","n":-42,"ok":true,"none":null,"list":["a\"b\\c\n",1.25,7]})");
+	// raw strings stay out of the test macros: MSVC fails to stringize one with escapes in it
+	constexpr std::string_view expectedJson1{R"({"schema":"eu07.crash/1","n":-42,"ok":true,"none":null,"list":["a\"b\\c\n",1.25,7]})"};
+	CHECK(json.Text() == expectedJson1);
 	CHECK_FALSE(json.Truncated());
 }
 
