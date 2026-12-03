@@ -230,7 +230,6 @@ std::size_t Model::Triangles() const
 std::string Model::Text(glm::dvec3 const &Origin) const
 {
 	std::string text{"// made by the editor of the simulator: the meshes, each under its parent, then the lights\n"};
-	std::string const root{meshList.empty() ? std::string{} : meshList.front().name};
 	for (auto const &part : meshList)
 	{
 		// a part with nothing in it and nothing under it is left out
@@ -238,12 +237,9 @@ std::string Model::Text(glm::dvec3 const &Origin) const
 		{
 			continue;
 		}
-		std::string parent{part.parent};
-		if (parent.empty())
-		{
-			parent = (part.name == root ? std::string{"none"} : root);
-		}
-		text += meshText(part, parent, Origin);
+		// a part without a parent is a root of the model: the loader keeps any number of them in its main chain
+		// (TModel3d::AddTo), so no part is put under another it wasn't made under, which may be left out
+		text += meshText(part, part.parent.empty() ? std::string{"none"} : part.parent, Origin);
 		text += "\n";
 	}
 	for (auto const &light : lightList)
