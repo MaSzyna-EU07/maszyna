@@ -67,7 +67,8 @@ def check(policy: object) -> list[str]:
     problems = []
     if policy.get("schema") != SCHEMA:
         problems.append(f"schema {policy.get('schema')!r}, not {SCHEMA}")
-    if not isinstance(policy.get("version"), int) or isinstance(policy.get("version"), bool) or policy["version"] < 1:
+    version = policy.get("version")
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         problems.append("version: a whole number from 1")
     rules = policy.get("rules")
     if not isinstance(rules, list):
@@ -78,47 +79,66 @@ def check(policy: object) -> list[str]:
     return problems
 
 
+def check_id(rule: dict, seen: set[str]) -> list[str]:
+    ident = rule.get("id")
+    if not isinstance(ident, str) or not ident:
+        return ["no id"]
+    if ident in seen:
+        return [f"the id {ident} twice"]
+    seen.add(ident)
+    return []
+
+
+def check_device_ids(device_ids: object) -> list[str]:
+    if not isinstance(device_ids, list):
+        return ["device_ids: a list"]
+    problems = []
+    for text in device_ids:
+        valid = isinstance(text, str) and bool(RANGE.match(text))
+        try:
+            if valid:
+                parse_range(text)
+        except ValueError:
+            valid = False
+        if not valid:
+            problems.append(f'device_ids: {text!r}, not "0x1380" or "0x1380-0x13ff"')
+    return problems
+
+
+def check_match(match: dict) -> list[str]:
+    problems = [f"unknown match field {name}" for name in match if name not in MATCH_FIELDS]
+    problems += [f"{name}: text" for name in ("vendor", "driver_below", "driver_at_least", "renderer", "os")
+                 if name in match and not isinstance(match[name], str)]
+    if not isinstance(match.get("arch", []), list):
+        problems.append("arch: a list")
+    return problems + check_device_ids(match.get("device_ids", []))
+
+
 def check_rule(rule: object, seen: set[str]) -> list[str]:
     if not isinstance(rule, dict):
         return ["an object"]
     problems = [f"unknown field {name}" for name in rule if name not in RULE_FIELDS]
-    ident = rule.get("id")
-    if not isinstance(ident, str) or not ident:
-        problems.append("no id")
-    elif ident in seen:
-        problems.append(f"the id {ident} twice")
-    else:
-        seen.add(ident)
+    problems += check_id(rule, seen)
     if rule.get("action") not in ACTIONS:
         problems.append(f"action {rule.get('action')!r}: one of {', '.join(ACTIONS)}")
     match = rule.get("match")
     if not isinstance(match, dict):
         return problems + ["no match"]
-    problems += [f"unknown match field {name}" for name in match if name not in MATCH_FIELDS]
-    for name in ("vendor", "driver_below", "driver_at_least", "renderer", "os"):
-        if name in match and not isinstance(match[name], str):
-            problems.append(f"{name}: text")
-    if not isinstance(match.get("arch", []), list):
-        problems.append("arch: a list")
-    for text in match.get("device_ids", []) if isinstance(match.get("device_ids", []), list) else ["?"]:
-        try:
-            if not isinstance(text, str) or not RANGE.match(text):
-                raise ValueError(f"{text!r}")
-            parse_range(text)
-        except ValueError as error:
-            problems.append(f"device_ids: {error}, not \"0x1380\" or \"0x1380-0x13ff\"")
-    return problems
+    return problems + check_match(match)
+
+
+def compare_parts(left: str, right: str) -> int:
+    """-1, 0 or 1 for one part of two versions: as numbers when both are (an empty part is 0), as text otherwise."""
+    if (left or "0").isdigit() and (right or "0").isdigit():
+        left_number, right_number = int(left or 0), int(right or 0)
+        return (left_number > right_number) - (left_number < right_number)
+    return (left > right) - (left < right)
 
 
 def compare_versions(left: str, right: str) -> int:
     a, b = left.split(".") if left else [], right.split(".") if right else []
     for index in range(max(len(a), len(b))):
-        x, y = (a[index] if index < len(a) else ""), (b[index] if index < len(b) else "")
-        x_number, y_number = (x or "0").isdigit(), (y or "0").isdigit()
-        if x_number and y_number:
-            order = (int(x or 0) > int(y or 0)) - (int(x or 0) < int(y or 0))
-        else:
-            order = (x > y) - (x < y)
+        order = compare_parts(a[index] if index < len(a) else "", b[index] if index < len(b) else "")
         if order:
             return order
     return 0

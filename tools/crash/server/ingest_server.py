@@ -207,7 +207,8 @@ class Store:
         limit = time.time() - days * 86400
         removed = 0
         for month in (self.root / "reports").iterdir():
-            for note in list(month.glob("*.json")):
+            # listed before any of them goes
+            for note in sorted(month.glob("*.json")):
                 data = json.loads(note.read_text(encoding="utf-8"))
                 if data.get("received_unix", 0) >= limit:
                     continue
