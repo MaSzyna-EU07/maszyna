@@ -47,6 +47,21 @@ http://mozilla.org/MPL/2.0/.
 #include <ranges>
 #include "vehicle/ai/internal.h"
 
+namespace {
+
+// the command a shunt signal behind the train with the given speed is reported as: none for a stop signal, there's no need
+// to bother with it, otherwise the shunt signal itself
+TCommandType
+shunt_signal_behind( double const Velocity ) {
+
+    if( Velocity == 0 ) {
+        return TCommandType::cm_Unknown;
+    }
+    return TCommandType::cm_ShuntVelocity;
+}
+
+} // namespace
+
 
 basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection, VehicleEnd const End)
 { // sprawdzanie eventu w torze, czy jest sygnałowym - skanowanie do tyłu
@@ -317,9 +332,7 @@ TCommandType TController::BackwardScan( double const Range )
 		*/
 		return VelNext > 0 ?
                         TCommandType::cm_Unknown : // no need to bother if we can continue in current direction
-                        scanvel == 0 ?
-                            TCommandType::cm_Unknown : // no need to bother with a stop signal
-                            TCommandType::cm_ShuntVelocity; // otherwise report a relevant shunt signal behind
+                        shunt_signal_behind( scanvel ); // otherwise report a relevant shunt signal behind, unless it's a stop signal
 		// if (move?...
     } // if (OrderCurrentGet()==Shunt)
 
@@ -377,9 +390,15 @@ TController::scan_obstacles( double const Range ) {
 
     int routescandirection;
     // for moving vehicle determine heading from velocity; for standing fall back on the set direction
-    if( std::abs(frontvehicle->physics->V()) > 0.5 ? // ignore potential micro-stutters in oposite direction during "almost stop"
-	        frontvehicle->physics->V() > 0.0 :
-	        pVehicle->DirectionGet() == frontvehicle->DirectionGet() ? iDirection >= 0 : iDirection <= 0 ) {
+    bool towardsfront;
+    if( std::abs(frontvehicle->physics->V()) > 0.5 ) {
+        // ignore potential micro-stutters in oposite direction during "almost stop"
+        towardsfront = frontvehicle->physics->V() > 0.0;
+    }
+    else {
+        towardsfront = pVehicle->DirectionGet() == frontvehicle->DirectionGet() ? iDirection >= 0 : iDirection <= 0;
+    }
+    if( towardsfront ) {
         // towards coupler 0
         routescandirection = NumberOf( VehicleEnd::front );
     }

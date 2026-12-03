@@ -245,6 +245,8 @@ TMemCell::deserialize_( std::istream &Input ) {
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void
 TMemCell::export_as_text_( std::ostream &Output ) const {
+    // the track name written without a resolved track binding
+    std::string const unboundtrackname { asTrackName.empty() ? "none" : asTrackName };
     // header
     Output << "memcell ";
     // location
@@ -257,7 +259,7 @@ TMemCell::export_as_text_( std::ostream &Output ) const {
         << fValue1 << ' '
         << fValue2 << ' '
     // associated track
-        << ( Track ? Track->name() : asTrackName.empty() ? "none" : asTrackName ) << ' '
+        << ( Track ? Track->name() : unboundtrackname ) << ' '
     // footer
         << "endmemcell"
         << "\n";
