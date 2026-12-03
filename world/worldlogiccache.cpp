@@ -189,6 +189,17 @@ bool get_bindings(std::string_view const Bytes, std::size_t &Position, std::vect
 	return true;
 }
 
+bool get_regions(std::string_view const Bytes, std::size_t &Position, std::vector<std::uint64_t> &Regions) {
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, Position, count) || count > Bytes.size())
+		return false;
+	Regions.resize(static_cast<std::size_t>(count));
+	for (auto &item : Regions)
+		if (!get_varint(Bytes, Position, item))
+			return false;
+	return true;
+}
+
 // the region a region is joined to, following the chain to its end, and shortening it on the way
 std::uint64_t root_of(std::map<std::uint64_t, std::uint64_t> &Parents, std::uint64_t Region) {
 	auto root{Region};
@@ -235,6 +246,22 @@ std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Tab
 	return result;
 }
 
+std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions) {
+	std::erase(Regions, std::uint64_t{0});
+	std::ranges::sort(Regions);
+	// the groups are apart, so what one of them adds touches no other
+	auto const asked{Regions};
+	for (auto const &group : bound_regions(Table)) {
+		auto const touches{std::ranges::any_of(group, [&asked](std::uint64_t const Region) { return std::ranges::binary_search(asked, Region); })};
+		if (touches)
+			Regions.insert(Regions.end(), group.begin(), group.end());
+	}
+	std::ranges::sort(Regions);
+	auto const [first, last]{std::ranges::unique(Regions)};
+	Regions.erase(first, last);
+	return Regions;
+}
+
 std::uint32_t statement_table::context_index(context const &Context) {
 	if (contexts.empty() || !(contexts.back() == Context))
 		contexts.push_back(Context);
@@ -260,6 +287,9 @@ std::string encode_statements(statement_table const &Table) {
 		put_varint(bytes, item.first);
 		put_varint(bytes, item.second);
 	}
+	put_varint(bytes, Table.start_regions.size());
+	for (auto const region : Table.start_regions)
+		put_varint(bytes, region);
 	return bytes;
 }
 
@@ -280,7 +310,7 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 	for (auto &item : result.statements)
 		if (!get_statement(Bytes, position, offset, result.contexts.size(), item))
 			return false;
-	if (!get_bindings(Bytes, position, result.bindings))
+	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions))
 		return false;
 	if (position != Bytes.size())
 		return false;

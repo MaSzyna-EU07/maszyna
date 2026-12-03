@@ -106,6 +106,7 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	world_logic_cache::bind_regions(table, 0, at_zero);
 	REQUIRE(table.bindings.size() == 1);
 	CHECK(table.bindings.front().first == std::min(at_zero, far_east));
+	table.start_regions = {at_zero, far_east};
 	auto const bytes{world_logic_cache::encode_statements(table)};
 	world_logic_cache::statement_table back;
 	REQUIRE(world_logic_cache::decode_statements(bytes, back));
@@ -128,4 +129,8 @@ TEST_CASE("the regions bound by repeated names load in groups") {
 	world_logic_cache::bind_regions(table, 12, 5);
 	CHECK(world_logic_cache::bound_regions(table) == groups{{3, 5, 7, 9, 12}});
 	CHECK(table.bindings.size() == 4);
+	// the regions with those bound to them: 3 brings its whole group, 20 is on its own, none is left out
+	using regions = std::vector<std::uint64_t>;
+	CHECK(world_logic_cache::with_bound_regions(table, {20, 3, 0, 20}) == regions{3, 5, 7, 9, 12, 20});
+	CHECK(world_logic_cache::with_bound_regions(world_logic_cache::statement_table{}, {4, 2}) == regions{2, 4});
 }

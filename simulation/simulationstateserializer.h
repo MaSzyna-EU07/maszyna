@@ -23,6 +23,8 @@ struct deserializer_state {
 	parser_tape::writer recorder;
 	// the statements of the scenery on the tape being recorded, with their regions
 	world_logic_cache::statement_table statements;
+	// the statement of each event recorded, by its name; npos for a name more than one statement gives
+	std::unordered_map<std::string, std::size_t> eventstatements;
 	// replaying statement by statement in another order than the tape's (EU07_WORLD_REPLAY_ORDER): the table of the cache, the names
 	// of the files of the tape, the order and the place in it
 	world_logic_cache::statement_table replaytable;
@@ -139,8 +141,8 @@ private:
     bool insert_named( Table_ &Table, Item_ *Item );
 
 // members
-    // the statement table of the logic cache being recorded, while deserialize_continue() runs; nullptr otherwise
-    world_logic_cache::statement_table *m_recording { nullptr };
+    // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
+    deserializer_state *m_recording { nullptr };
 };
 
 } // simulation
