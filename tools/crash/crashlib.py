@@ -242,13 +242,31 @@ def stackwalk(dump: Path, symbol_paths: list[str], symbol_urls: list[str]) -> Wa
 
 
 _TEMPLATE = re.compile(r"<[^<>]*>")
-_PARAMETERS = re.compile(r"\(.*\)\s*(const)?\s*$")
+_HEX_DIGITS = set("0123456789abcdefABCDEF")
+
+
+def _without_offset(name: str) -> str:
+    """name without a trailing "+0x1a2b" (spaces around the + allowed)."""
+    head, plus, tail = name.rpartition("+")
+    tail = tail.strip()
+    if plus and tail[:2] == "0x" and len(tail) > 2 and set(tail[2:]) <= _HEX_DIGITS:
+        return head.rstrip()
+    return name
+
+
+def _without_parameters(name: str) -> str:
+    """name without its parameter list (and a const after it): from the first "(" when the name ends with ")"."""
+    end = name.rstrip()
+    if end.endswith("const"):
+        end = end[: -len("const")].rstrip()
+    if end.endswith(")") and "(" in end:
+        return name[: end.index("(")]
+    return name
 
 
 def normalize_function(name: str) -> str:
     """A function's name without what changes between builds or calls: its parameters, template arguments and offsets."""
-    name = re.sub(r"\s*\+\s*0x[0-9a-fA-F]+$", "", name.strip())
-    name = _PARAMETERS.sub("", name)
+    name = _without_parameters(_without_offset(name.strip()))
     # the innermost argument lists first, each left as a mark without brackets until the outer ones are gone too
     previous = None
     while previous != name:
@@ -258,32 +276,37 @@ def normalize_function(name: str) -> str:
     return name
 
 
-def signature_of(frames: list[Frame], depth: int = SIGNATURE_FRAMES) -> Signature:
-    """The signature of a crash from the frames of its thread, the top one first."""
-    crash_module = frames[0].module if frames else ""
+def _frames_of_ours(frames: list[Frame], depth: int) -> tuple[list[str], list[str]]:
+    """The topmost frames of ours (normalized, at most depth), and the modules above the first of them."""
     ours: list[str] = []
     external: list[str] = []
     for frame in frames:
         if frame.ours:
-            if frame.function:
-                ours.append(normalize_function(frame.function))
-            else:
-                ours.append(f"{frame.module}+{frame.offset}")
+            ours.append(normalize_function(frame.function) if frame.function else f"{frame.module}+{frame.offset}")
             if len(ours) >= depth:
                 break
         elif not ours and frame.module and frame.module not in external:
             # the modules above the first frame of ours: where the crash happened, not what caused it
             external.append(frame.module)
-    in_ours = bool(frames) and frames[0].ours
+    return ours, external
+
+
+def _signature_text(ours: list[str], crash_module: str, in_ours: bool) -> str:
     if ours:
         text = " | ".join(ours)
-        if not in_ours and crash_module:
-            text = f"{crash_module.lower()} > {text}"
-    elif crash_module:
-        text = f"{crash_module.lower()} (no frame of ours)"
-    else:
-        text = "(no stack)"
-    return Signature(text=text, crash_module=crash_module, our_frames=ours, external_modules=external, in_our_code=in_ours)
+        return text if in_ours or not crash_module else f"{crash_module.lower()} > {text}"
+    if crash_module:
+        return f"{crash_module.lower()} (no frame of ours)"
+    return "(no stack)"
+
+
+def signature_of(frames: list[Frame], depth: int = SIGNATURE_FRAMES) -> Signature:
+    """The signature of a crash from the frames of its thread, the top one first."""
+    crash_module = frames[0].module if frames else ""
+    ours, external = _frames_of_ours(frames, depth)
+    in_ours = bool(frames) and frames[0].ours
+    return Signature(text=_signature_text(ours, crash_module, in_ours), crash_module=crash_module, our_frames=ours,
+                     external_modules=external, in_our_code=in_ours)
 
 
 def signature_without_dump(report: Report) -> Signature:

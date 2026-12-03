@@ -62,78 +62,109 @@ def line(label: str, value) -> str:
     return f"  {label:<18} {value if value not in (None, '') else '-'}"
 
 
+def build_lines(get) -> list[str]:
+    return [
+        "build",
+        line("version", get("build", "version")),
+        line("commit", f"{get('build', 'git_sha', default='')} ({get('build', 'branch', default='')})"),
+        line("channel", f"{get('build', 'channel', default='')}  run {get('build', 'ci_run', default='')}  dirty {get('build', 'dirty', default='')}"),
+        line("image / pdb", f"{get('build', 'exe', default='')} {get('build', 'code_id', default='')}  {get('build', 'pdb', default='')} {get('build', 'debug_id', default='')}"),
+    ]
+
+
+def machine_lines(get) -> list[str]:
+    out = [
+        "machine",
+        line("system", f"{get('os', 'version', default='')}{' (wine)' if get('os', 'wine') else ''}"),
+        line("cpu", f"{get('cpu', 'brand', default='')}  avx2 {get('cpu', 'avx2', default='')}"),
+        line("gpu", f"{get('gpu', 'name', default='')}  [{get('gpu', 'vendor', default='')} {get('gpu', 'arch', default='')}]"),
+        line("driver", f"{get('gpu', 'driver', default='')}  ({get('gpu', 'driver_raw', default='')})"),
+        line("api", f"{get('gpu', 'api', default='')} {get('gpu', 'api_version', default='')}"),
+    ]
+    if get("gpu", "fallback_reason"):
+        out.append(line("fallback", get("gpu", "fallback_reason")))
+    if get("gpu", "unsupported"):
+        out.append(line("unsupported", f"GPU policy rule {get('gpu', 'unsupported')}"))
+    out.append(line("memory", f"{get('memory', 'process_private_mb', default='?')} MB used, {get('memory', 'system_free_mb', default='?')} of {get('memory', 'system_total_mb', default='?')} MB free"))
+    return out
+
+
+def run_lines(get) -> list[str]:
+    out = [
+        "run",
+        line("phase", f"{get('session', 'phase', default='')}  ({get('session', 'mode', default='')})"),
+        line("time", f"{get('session', 'uptime_s', default='?')} s from the start, {get('session', 'since_first_frame_s', default='-')} s from the first frame"),
+        line("scenery", get("session", "scenery")),
+        line("vehicle", get("session", "vehicle")),
+    ]
+    for key, whose in (("activity", "the crashed thread"), ("activity_main", "the main thread")):
+        slots = get("session", key, default={}) or {}
+        out.extend(line(f"{slot} ({whose})", text) for slot, text in slots.items() if text and slot != "thread")
+    out.append(line("launcher", get("session", "launcher")))
+    return out
+
+
+def failure_lines(get) -> list[str]:
+    out = []
+    if get("error"):
+        out.extend(["error", line(get("error", "kind", default=""), get("error", "message"))])
+    if not get("exception"):
+        return out
+    out.extend([
+        "exception",
+        line("code", f"{get('exception', 'code', default='')} {get('exception', 'name', default='')}"),
+        line("at", f"{get('exception', 'module', default='?')}+{get('exception', 'offset', default='?')}"),
+    ])
+    if get("exception", "access"):
+        out.append(line("access", f"{get('exception', 'access')} of {get('exception', 'access_address', default='')}"))
+    if get("exception", "cpp"):
+        out.append(line("c++", get("exception", "cpp").strip().replace("\n", "; ")))
+    return out
+
+
+def stack_lines(walk: Walk) -> list[str]:
+    signature = signature_of(walk.frames)
+    out = [f"signature  {signature.text}", f"crashed in {'our code' if signature.in_our_code else signature.crash_module}"]
+    if signature.external_modules:
+        out.append(f"modules above our frames: {', '.join(signature.external_modules)}")
+    out.extend(["", f"stack of the crashed thread ({walk.crash_type} at {walk.crash_address}), * = ours"])
+    out.extend(("* " if frame.ours else "  ") + frame.describe() for frame in walk.frames[:SHOWN_FRAMES])
+    if len(walk.frames) > SHOWN_FRAMES:
+        out.append(f"  ... {len(walk.frames) - SHOWN_FRAMES} more")
+    ours_missing = [name for name in walk.missing_symbols if OUR_MODULES.match(Path(name.replace(chr(92), "/")).name)]
+    if ours_missing:
+        out.append(f"no symbols for our modules: {', '.join(ours_missing)} - is the build in the symbol store?")
+    return out
+
+
+def walk_lines(report: Report, walk: Walk | None, problem: str | None) -> list[str]:
+    if walk is not None and walk.frames:
+        return stack_lines(walk)
+    if report.dump is None:
+        return [f"signature  {signature_without_dump(report).text}", "no dump in the report"]
+    return [f"the stack wasn't walked: {problem}"]
+
+
+def closing_lines(report: Report) -> list[str]:
+    out = []
+    lines = report.get("log_tail", "lines", default=[]) or []
+    if lines:
+        out.extend(["", f"the last {min(len(lines), SHOWN_LOG_LINES)} lines of the log"])
+        out.extend(f"  {text}" for text in lines[-SHOWN_LOG_LINES:])
+    if report.dump is not None:
+        store = os.environ.get("EU07_SYMBOLS_URL", "<symbol store>/symbols")
+        out.extend(["", "a closer look in cdb (Debugging Tools for Windows):",
+                    f'  cdb -z "{report.dump}" -y "srv*C:\\symcache*{store};srv*C:\\symcache*{MICROSOFT_SYMBOLS}" -c ".ecxr; kn 40; q"'])
+    return out
+
+
 def describe(report: Report, walk: Walk | None, problem: str | None) -> list[str]:
     get = report.get
     out = [f"crash {report.short_id or '(no id)'}  {get('kind', default='')}  {get('created_utc', default='')}", ""]
-    out.append("build")
-    out.append(line("version", get("build", "version")))
-    out.append(line("commit", f"{get('build', 'git_sha', default='')} ({get('build', 'branch', default='')})"))
-    out.append(line("channel", f"{get('build', 'channel', default='')}  run {get('build', 'ci_run', default='')}  dirty {get('build', 'dirty', default='')}"))
-    out.append(line("image / pdb", f"{get('build', 'exe', default='')} {get('build', 'code_id', default='')}  {get('build', 'pdb', default='')} {get('build', 'debug_id', default='')}"))
-    out.append("machine")
-    out.append(line("system", f"{get('os', 'version', default='')}{' (wine)' if get('os', 'wine') else ''}"))
-    out.append(line("cpu", f"{get('cpu', 'brand', default='')}  avx2 {get('cpu', 'avx2', default='')}"))
-    out.append(line("gpu", f"{get('gpu', 'name', default='')}  [{get('gpu', 'vendor', default='')} {get('gpu', 'arch', default='')}]"))
-    out.append(line("driver", f"{get('gpu', 'driver', default='')}  ({get('gpu', 'driver_raw', default='')})"))
-    out.append(line("api", f"{get('gpu', 'api', default='')} {get('gpu', 'api_version', default='')}"))
-    if get("gpu", "fallback_reason"):
-        out.append(line("fallback", get("gpu", "fallback_reason")))
-    out.append(line("memory", f"{get('memory', 'process_private_mb', default='?')} MB used, {get('memory', 'system_free_mb', default='?')} of {get('memory', 'system_total_mb', default='?')} MB free"))
-    out.append("run")
-    out.append(line("phase", f"{get('session', 'phase', default='')}  ({get('session', 'mode', default='')})"))
-    out.append(line("time", f"{get('session', 'uptime_s', default='?')} s from the start, {get('session', 'since_first_frame_s', default='-')} s from the first frame"))
-    out.append(line("scenery", get("session", "scenery")))
-    out.append(line("vehicle", get("session", "vehicle")))
-    for key, whose in (("activity", "the crashed thread"), ("activity_main", "the main thread")):
-        for slot, text in (get("session", key, default={}) or {}).items():
-            if text and slot != "thread":
-                out.append(line(f"{slot} ({whose})", text))
-    out.append(line("launcher", get("session", "launcher")))
-    if get("error"):
-        out.append("error")
-        out.append(line(get("error", "kind", default=""), get("error", "message")))
-    if get("exception"):
-        out.append("exception")
-        out.append(line("code", f"{get('exception', 'code', default='')} {get('exception', 'name', default='')}"))
-        out.append(line("at", f"{get('exception', 'module', default='?')}+{get('exception', 'offset', default='?')}"))
-        if get("exception", "access"):
-            out.append(line("access", f"{get('exception', 'access')} of {get('exception', 'access_address', default='')}"))
-        if get("exception", "cpp"):
-            out.append(line("c++", get("exception", "cpp").strip().replace("\n", "; ")))
-
+    out.extend(build_lines(get) + machine_lines(get) + run_lines(get) + failure_lines(get))
     out.append("")
-    if walk is not None and walk.frames:
-        signature = signature_of(walk.frames)
-        out.append(f"signature  {signature.text}")
-        out.append(f"crashed in {'our code' if signature.in_our_code else signature.crash_module}")
-        if signature.external_modules:
-            out.append(f"modules above our frames: {', '.join(signature.external_modules)}")
-        out.append("")
-        out.append(f"stack of the crashed thread ({walk.crash_type} at {walk.crash_address}), * = ours")
-        for frame in walk.frames[:SHOWN_FRAMES]:
-            out.append(("* " if frame.ours else "  ") + frame.describe())
-        if len(walk.frames) > SHOWN_FRAMES:
-            out.append(f"  ... {len(walk.frames) - SHOWN_FRAMES} more")
-        if walk.missing_symbols:
-            ours_missing = [name for name in walk.missing_symbols if OUR_MODULES.match(Path(name.replace(chr(92), "/")).name)]
-            if ours_missing:
-                out.append(f"no symbols for our modules: {', '.join(ours_missing)} - is the build in the symbol store?")
-    elif report.dump is None:
-        out.append(f"signature  {signature_without_dump(report).text}")
-        out.append("no dump in the report")
-    else:
-        out.append(f"the stack wasn't walked: {problem}")
-
-    lines = get("log_tail", "lines", default=[]) or []
-    if lines:
-        out.append("")
-        out.append(f"the last {min(len(lines), SHOWN_LOG_LINES)} lines of the log")
-        out.extend(f"  {text}" for text in lines[-SHOWN_LOG_LINES:])
-    if report.dump is not None:
-        out.append("")
-        out.append("a closer look in cdb (Debugging Tools for Windows):")
-        store = os.environ.get("EU07_SYMBOLS_URL", "<symbol store>/symbols")
-        out.append(f'  cdb -z "{report.dump}" -y "srv*C:\\symcache*{store};srv*C:\\symcache*{MICROSOFT_SYMBOLS}" -c ".ecxr; kn 40; q"')
+    out.extend(walk_lines(report, walk, problem))
+    out.extend(closing_lines(report))
     return out
 
 
@@ -179,48 +210,57 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str]) -> int:
-    args = parse_arguments(argv)
+def source_of(args: argparse.Namespace) -> Path | None:
+    """The report to read: downloaded by its id, or the one given; None, with the reason printed, without either."""
     if args.id:
         server = server_from_environment()
         if server is None:
             print("--id needs the server in EU07_CRASH_SERVER (and its token in EU07_CRASH_TOKEN)", file=sys.stderr)
-            return 2
-        source = fetch_report(server[0], args.id, server[1])
-    elif args.report is not None:
-        source = args.report
-    else:
-        print("give a report, or --id with --server", file=sys.stderr)
-        return 2
-    report = open_report(source, args.dump)
-    if args.dump and report.dump is None:
-        print(f"{source}: no {args.dump} dump in the report", file=sys.stderr)
-        return 1
+            return None
+        return fetch_report(server[0], args.id, server[1])
+    if args.report is None:
+        print("give a report, or --id with the server in EU07_CRASH_SERVER", file=sys.stderr)
+    return args.report
 
+
+def walk_of(report: Report, args: argparse.Namespace) -> tuple[Walk | None, str | None]:
+    """The stacks of the report's dump, or why they weren't walked."""
+    if report.dump is None:
+        return None, None
     urls = list(args.symbols_url)
     if os.environ.get("EU07_SYMBOLS_URL"):
         urls.append(os.environ["EU07_SYMBOLS_URL"])
     if not args.no_microsoft:
         urls.append(MICROSOFT_SYMBOLS)
-    walk: Walk | None = None
-    problem: str | None = None
-    if report.dump is not None:
-        try:
-            walk = stackwalk(report.dump, [str(path) for path in args.symbols], urls)
-        except (FileNotFoundError, RuntimeError, ValueError) as error:
-            problem = str(error)
+    try:
+        return stackwalk(report.dump, [str(path) for path in args.symbols], urls), None
+    except (FileNotFoundError, RuntimeError, ValueError) as error:
+        return None, str(error)
 
+
+def missing_frames(walk: Walk | None, expected: list[str]) -> list[str]:
+    functions = [frame.function for frame in (walk.frames if walk else []) if frame.ours]
+    return [name for name in expected if not any(name in function for function in functions)]
+
+
+def main(argv: list[str]) -> int:
+    args = parse_arguments(argv)
+    source = source_of(args)
+    if source is None:
+        return 2
+    report = open_report(source, args.dump)
+    if args.dump and report.dump is None:
+        print(f"{source}: no {args.dump} dump in the report", file=sys.stderr)
+        return 1
+    walk, problem = walk_of(report, args)
     if args.json:
         print(json.dumps(summary(report, walk, problem), indent=2, ensure_ascii=False))
     else:
         print("\n".join(describe(report, walk, problem)))
-
-    if args.expect_frame:
-        functions = [frame.function for frame in (walk.frames if walk else []) if frame.ours]
-        missing = [name for name in args.expect_frame if not any(name in function for function in functions)]
-        if missing:
-            print(f"expected in the stack of ours and not found: {', '.join(missing)}", file=sys.stderr)
-            return 1
+    missing = missing_frames(walk, args.expect_frame)
+    if missing:
+        print(f"expected in the stack of ours and not found: {', '.join(missing)}", file=sys.stderr)
+        return 1
     return 0
 
 

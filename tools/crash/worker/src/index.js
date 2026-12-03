@@ -16,10 +16,18 @@ const BUILD_NAME = /^[A-Za-z0-9._-]+\.json$/;
 const MAX_PACKAGE = 32 * 1024 * 1024;
 const MAX_SYMBOL = 100 * 1024 * 1024; // the request body limit of the Workers plans; larger PDBs go to R2 directly
 
+// a file of the store goes out as a download, never shown by a browser as a page
+const DOWNLOAD_HEADERS = {
+  "Content-Type": "application/octet-stream",
+  "Content-Disposition": "attachment",
+  "X-Content-Type-Options": "nosniff",
+  "X-EU07-Protocol": PROTOCOL,
+};
+
 function answer(status, payload, headers = {}) {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { "Content-Type": "application/json", "X-EU07-Protocol": PROTOCOL, ...headers },
+    headers: { "Content-Type": "application/json", "X-Content-Type-Options": "nosniff", "X-EU07-Protocol": PROTOCOL, ...headers },
   });
 }
 
@@ -47,7 +55,7 @@ async function sameToken(given, token) {
 
 async function hashed(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`eu07:${text}`));
-  return [...new Uint8Array(digest).slice(0, 12)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return Array.from(new Uint8Array(digest, 0, 12), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function allowed(limiter, key) {
@@ -75,9 +83,9 @@ function month(now) {
 }
 
 async function findReport(bucket, crashId) {
-  const listed = await bucket.list({ prefix: "notes/", include: [] });
-  const found = listed.objects.find((object) => object.key.endsWith(`/${crashId}.json`));
-  return found ? found.key.replace(/^notes\//, "reports/").replace(/\.json$/, ".zip") : null;
+  // every page of the listing: a report from months ago is found as well as one of today
+  const found = (await listedKeys(bucket, "notes/")).find((key) => key.endsWith(`/${crashId}.json`));
+  return found ? found.replace(/^notes\//, "reports/").replace(/\.json$/, ".zip") : null;
 }
 
 async function resolve(bucket, reportId) {
@@ -138,22 +146,24 @@ async function getReport(env, reportId) {
   if (!object) {
     return refuse(404, "no such report");
   }
-  return new Response(object.body, { headers: { "Content-Type": "application/zip", "X-EU07-Protocol": PROTOCOL } });
+  return new Response(object.body, { headers: { ...DOWNLOAD_HEADERS, "Content-Type": "application/zip" } });
+}
+
+// the keys under prefix, page after page of the bucket's listing
+async function listedKeys(bucket, prefix, cursor = undefined) {
+  const listed = await bucket.list({ prefix, cursor });
+  const keys = listed.objects.map((object) => object.key);
+  return listed.truncated ? keys.concat(await listedKeys(bucket, prefix, listed.cursor)) : keys;
+}
+
+// the notes of the reports, each with its key
+async function notesOf(bucket) {
+  const keys = await listedKeys(bucket, "notes/");
+  return Promise.all(keys.map(async (key) => ({ key, note: await (await bucket.get(key)).json() })));
 }
 
 async function listReports(env, since) {
-  const notes = [];
-  let cursor;
-  do {
-    const listed = await env.CRASHES.list({ prefix: "notes/", cursor });
-    for (const object of listed.objects) {
-      const note = await (await env.CRASHES.get(object.key)).json();
-      if (note.received_unix >= since) {
-        notes.push(note);
-      }
-    }
-    cursor = listed.truncated ? listed.cursor : undefined;
-  } while (cursor);
+  const notes = (await notesOf(env.CRASHES)).map(({ note }) => note).filter((note) => note.received_unix >= since);
   notes.sort((left, right) => left.received_unix - right.received_unix);
   return answer(200, { reports: notes });
 }
@@ -183,71 +193,76 @@ async function getFile(env, area, relative, pattern, head) {
     return refuse(404, "not in the store");
   }
   return new Response(head ? null : object.body, {
-    headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=86400", "X-EU07-Protocol": PROTOCOL },
+    headers: { ...DOWNLOAD_HEADERS, "Cache-Control": "public, max-age=86400" },
   });
 }
+
+const REPORTS = "/v1/reports";
+
+async function handleReports(request, env, url, path, now) {
+  if (request.method === "PUT" && path.startsWith(`${REPORTS}/`)) {
+    return putReport(request, env, path.slice(REPORTS.length + 1), now);
+  }
+  if (request.method !== "GET") {
+    return refuse(404, "no such route");
+  }
+  if (!(await sameToken(request.headers.get("Authorization") ?? "", env.MAINTAINER_TOKEN))) {
+    return refuse(401, "maintainers only");
+  }
+  if (path === REPORTS) {
+    const since = Number.parseInt(url.searchParams.get("since") ?? "0", 10);
+    return listReports(env, Number.isFinite(since) ? since : 0);
+  }
+  return getReport(env, path.slice(REPORTS.length + 1));
+}
+
+// the symbol store and the build manifests: written and asked about by CI under /v1/, read by anyone
+async function handleStore(request, env, path, area, pattern) {
+  const head = request.method === "HEAD";
+  if (path.startsWith(`/${area}/`) && (request.method === "GET" || head)) {
+    return getFile(env, area, path.slice(area.length + 2), pattern, head);
+  }
+  if (request.method !== "PUT" && !head) {
+    return refuse(404, "no such route");
+  }
+  if (!(await sameToken(request.headers.get("Authorization") ?? "", env.CI_TOKEN))) {
+    return refuse(401, "token required");
+  }
+  const relative = path.slice(`/v1/${area}/`.length);
+  return head ? getFile(env, area, relative, pattern, true) : putFile(request, env, area, relative, pattern);
+}
+
+const STORE_AREAS = [
+  ["symbols", SYMBOL_PATH],
+  ["builds", BUILD_NAME],
+];
 
 export async function handle(request, env, now = Date.now()) {
   const url = new URL(request.url);
   const path = decodeURIComponent(url.pathname);
-  const authorization = request.headers.get("Authorization") ?? "";
-  const maintainer = () => sameToken(authorization, env.MAINTAINER_TOKEN);
-  const ci = () => sameToken(authorization, env.CI_TOKEN);
-
   if (request.method === "GET" && path === "/v1/health") {
     return answer(200, { protocol: PROTOCOL, status: "ok" });
   }
-  if (request.method === "PUT" && path.startsWith("/v1/reports/")) {
-    return putReport(request, env, path.slice("/v1/reports/".length), now);
+  if (path === REPORTS || path.startsWith(`${REPORTS}/`)) {
+    return handleReports(request, env, url, path, now);
   }
-  if (request.method === "GET" && (path === "/v1/reports" || path.startsWith("/v1/reports/"))) {
-    if (!(await maintainer())) {
-      return refuse(401, "maintainers only");
-    }
-    if (path === "/v1/reports") {
-      const since = Number.parseInt(url.searchParams.get("since") ?? "0", 10);
-      return listReports(env, Number.isFinite(since) ? since : 0);
-    }
-    return getReport(env, path.slice("/v1/reports/".length));
-  }
-  for (const [area, pattern] of [["symbols", SYMBOL_PATH], ["builds", BUILD_NAME]]) {
-    if (path.startsWith(`/v1/${area}/`) && (request.method === "PUT" || request.method === "HEAD")) {
-      if (!(await ci())) {
-        return refuse(401, "token required");
-      }
-      const relative = path.slice(`/v1/${area}/`.length);
-      return request.method === "PUT"
-        ? putFile(request, env, area, relative, pattern)
-        : getFile(env, area, relative, pattern, true);
-    }
-    if (path.startsWith(`/${area}/`) && (request.method === "GET" || request.method === "HEAD")) {
-      return getFile(env, area, path.slice(`/${area}/`.length), pattern, request.method === "HEAD");
-    }
-  }
-  return refuse(404, "no such route");
+  const store = STORE_AREAS.find(([area]) => path.startsWith(`/${area}/`) || path.startsWith(`/v1/${area}/`));
+  return store ? handleStore(request, env, path, store[0], store[1]) : refuse(404, "no such route");
 }
 
 export async function purge(env, days, now = Date.now()) {
   const limit = Math.floor(now / 1000) - days * 86400;
-  let removed = 0;
-  let cursor;
-  do {
-    const listed = await env.CRASHES.list({ prefix: "notes/", cursor });
-    for (const object of listed.objects) {
-      const note = await (await env.CRASHES.get(object.key)).json();
-      if (note.received_unix >= limit) {
-        continue;
-      }
-      const keys = [object.key, object.key.replace(/^notes\//, "reports/").replace(/\.json$/, ".zip")];
+  const old = (await notesOf(env.CRASHES)).filter(({ note }) => note.received_unix < limit);
+  await Promise.all(
+    old.map(({ key, note }) => {
+      const keys = [key, key.replace(/^notes\//, "reports/").replace(/\.json$/, ".zip")];
       if (note.short_id) {
         keys.push(`index/${note.short_id}`);
       }
-      await env.CRASHES.delete(keys);
-      removed += 1;
-    }
-    cursor = listed.truncated ? listed.cursor : undefined;
-  } while (cursor);
-  return removed;
+      return env.CRASHES.delete(keys);
+    }),
+  );
+  return old.length;
 }
 
 export default {

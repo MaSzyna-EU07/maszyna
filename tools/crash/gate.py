@@ -36,6 +36,21 @@ def install_of(report: dict) -> str:
     return str(report.get("install_id") or report.get("crash_id"))
 
 
+def at_p0(counted: int, share: float, min_installs: int | None, min_share: float | None) -> bool:
+    """Whether a signature reaches the decided threshold of P0, by installations or by their share."""
+    if counted == 0:
+        return False
+    return (min_installs is not None and counted >= min_installs) or (min_share is not None and share >= min_share)
+
+
+def priority_of(p0: bool, counted: int, change: str) -> str:
+    if p0:
+        return "P0"
+    if counted and change in ("new", "worse"):
+        return "P1"
+    return "P2"
+
+
 def classify(summaries: list[dict], candidate: str, baseline: str | None, triage: dict) -> dict:
     ours = [report for report in summaries if matches(report, candidate)]
     reporting = {install_of(report) for report in ours}
@@ -48,25 +63,18 @@ def classify(summaries: list[dict], candidate: str, baseline: str | None, triage
     for item in group(ours):
         counted = {install_of(report) for report in item.reports if supported(report)}
         share = len(counted) / len(reporting) if reporting else 0.0
-        p0 = decided and bool(counted) and ((min_installs is not None and len(counted) >= min_installs) or
-                                            (min_share is not None and share >= min_share))
         change = changes.get(item.signature, "new" if baseline else "unknown")
-        if p0:
-            priority = "P0"
-        elif counted and change in ("new", "worse"):
-            priority = "P1"
-        else:
-            priority = "P2"
+        priority = priority_of(decided and at_p0(len(counted), share, min_installs, min_share), len(counted), change)
         info = item.describe()
         rows.append({"priority": priority, "signature": item.signature, "installs": len(counted),
                      "installs_unsupported": len(item.installs) - len(counted), "share": round(share, 4), "change": change,
                      "reports": info["reports"], "gpu_vendor": info["gpu_vendor"], "driver": info["driver"],
                      "renderer": info["renderer"], "phase": info["phase"], "examples": info["examples"]})
     rows.sort(key=lambda row: (row["priority"], -row["installs"], row["signature"]))
-    p0 = [row for row in rows if row["priority"] == "P0"]
+    passed = not any(row["priority"] == "P0" for row in rows)
     return {"candidate": candidate, "baseline": baseline, "reporting_installs": len(reporting), "reports": len(ours),
             "decided": decided, "p0_min_installs": min_installs, "p0_min_share": min_share,
-            "passed": not p0, "rows": rows}
+            "passed": passed, "rows": rows}
 
 
 def markdown(result: dict) -> str:
