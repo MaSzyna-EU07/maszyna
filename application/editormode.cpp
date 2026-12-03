@@ -69,6 +69,7 @@ extern char **environ;
 #include "imgui/imgui_internal.h"
 #include "imgui/ImGuizmo.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
@@ -7552,6 +7553,7 @@ void editor_mode::ride_enter()
 
 void editor_mode::enter()
 {
+	crashdump::SetPhase(crashdump::Phase::editor);
     m_statebackup = {Global.pCamera, FreeFlyModeFlag, Global.ControlPicking};
     // the editor changes the tracks, their sleepers are worked out as they're needed
     track_sleepers::lay_in_background(false);

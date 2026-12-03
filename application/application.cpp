@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "utilities/physicslog.h"
+#include "utilities/crashdump.h"
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -515,6 +516,8 @@ int eu07_application::init(int Argc, char *Argv[])
 	}
 	// fpslimit is known now
 	begin_timer_period();
+	// a crash made on purpose at the start (-crashtest <kind> startup), the log already being written
+	crashdump::TriggerCrashTest(crashdump::CrashTestMoment::startup);
 
 	// the run's seed, settled once and kept in Globals: the engines come out of it.
 	// narrowed on purpose - mt19937 and seed_of() both work on 32 bits, and that is
@@ -850,6 +853,13 @@ int eu07_application::run()
 		if (m_modestack.empty())
 			break;
 
+		// the first frame of the simulation or of the editor is on the screen: the start went well
+		if (auto const shown{m_modestack.top()}; (shown == mode::driver) || (shown == mode::editor))
+		{
+			crashdump::MarkFirstFrame();
+			crashdump::TriggerCrashTest(crashdump::CrashTestMoment::afterLoad);
+		}
+
 		m_modes[m_modestack.top()]->on_event_poll();
 
 		if (m_screenshot_queued)
@@ -918,6 +928,7 @@ void eu07_application::release_python_lock()
 void eu07_application::exit()
 {
 	Global.applicationQuitOrder = true;
+	crashdump::SetPhase(crashdump::Phase::exit);
 	// each step of the closing in the log, to tell from it where a closing that hangs stops
 	auto const closing{std::chrono::steady_clock::now()};
 	auto const step = [closing](char const *What) {
@@ -1518,6 +1529,21 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with their values
 			i += simulation::snapshot::option_value_count(token);
 		}
+		else if (token == "-crashtest")
+		{
+			// a crash made on purpose, to try the crash report on a build as people get it: -crashtest <kind> [startup|afterload]
+			auto const kind{(i + 1 < Argc) ? std::string_view{Argv[i + 1]} : std::string_view{}};
+			auto const moment{(i + 2 < Argc) ? std::string_view{Argv[i + 2]} : std::string_view{}};
+			auto const withmoment{crashdump::ParseCrashTest(kind, moment)};
+			auto const test{withmoment ? withmoment : crashdump::ParseCrashTest(kind, {})};
+			if (false == test.has_value())
+			{
+				std::cerr << "-crashtest takes av, cpp, abort, stack or fastfail, then startup or afterload" << std::endl;
+				return -1;
+			}
+			i += withmoment ? 2 : 1;
+			crashdump::ArmCrashTest(*test);
+		}
 		else if (token == "-ini")
 		{
 			// extra settings file read on top of eu07.ini, so a run can override a few keys
@@ -1535,6 +1561,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
+			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
@@ -1602,6 +1629,7 @@ int eu07_application::init_glfw()
 		}
 	}
 
+	crashdump::SetPhase(crashdump::Phase::gfxInit);
 	select_gfx_backend();
 
 	return create_main_window();

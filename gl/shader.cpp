@@ -3,6 +3,7 @@
 #include "shader.h"
 #include "glsl_common.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump_format.h"
 
 #include <cstring>
 
@@ -161,6 +162,7 @@ bool gl::shader::load_binary(gfx::shader_source const &Source)
 
 GLuint gl::shader::compile_source(gfx::shader_source const &Source) const
 {
+    crashdump::ActivityScope const compiling{crashdump::Activity::shader, Source.name};
     const GLchar *cstr = Source.text.c_str();
 
     auto const id{glCreateShader(m_type)};
@@ -252,6 +254,8 @@ void gl::program::attach(const gl::shader &s)
 
 void gl::program::link()
 {
+    // the driver compiles at the link: the program a crash in it happened on, for the crash report
+    crashdump::ActivityScope const linking{crashdump::Activity::shader, m_attached.empty() ? std::string{} : m_attached.front()->name};
     // a program is linked either from SPIR-V binaries or from sources only: when one of the shaders has no binary, the others are
     // compiled from the source too
     auto const allbinary{std::all_of(m_attached.begin(), m_attached.end(), [](shader const *Shader) { return Shader->is_binary(); })};

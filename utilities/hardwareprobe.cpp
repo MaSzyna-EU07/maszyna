@@ -11,6 +11,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/hardwareprobe.h"
 
 #include "utilities/hardwareinfo.h"
+
+#include <format>
+#include "utilities/crashdump.h"
 #include "utilities/Logs.h"
 
 #include <array>
@@ -194,6 +197,9 @@ std::vector<gpu_adapter> probe_adapters()
 			entry.dedicated_video_memory = description.DedicatedVideoMemory;
 			entry.shared_system_memory = description.SharedSystemMemory;
 			entry.software = (description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0 || description.VendorId == vendor_microsoft;
+			// the version of the user mode driver, which DXGI gives for the interface of a device
+			if (LARGE_INTEGER version{}; SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
+				entry.driver_version = std::format("{}.{}.{}.{}", HIWORD(version.HighPart), LOWORD(version.HighPart), HIWORD(version.LowPart), LOWORD(version.LowPart));
 			IDXGIOutput *output{nullptr};
 			while (SUCCEEDED(adapter->EnumOutputs(static_cast<UINT>(entry.outputs), &output)))
 			{
@@ -319,6 +325,9 @@ void log_system()
 	adapters = probe_adapters();
 	for (std::size_t index = 0; index < adapters.size(); ++index)
 		WriteLog(format_adapter(static_cast<int>(index), adapters[index]));
+	// and for the crash report, which says what card and driver the run had
+	for (auto const &adapter : adapters)
+		crashdump::AddAdapter({adapter.vendor_id, adapter.device_id, adapter.description, adapter.driver_version});
 #endif
 }
 
