@@ -10,6 +10,7 @@
 #include <numbers>
 #include <set>
 #include <sstream>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -484,6 +485,32 @@ TEST_CASE("the local frame: the identity on the plane, west, up and north on a c
 		CHECK(glm::length(rows[1] - earth.up(at)) < 1e-12);
 		CHECK(glm::dot(glm::cross(rows[0], rows[1]), rows[2]) == doctest::Approx(1.0));
 	}
+}
+
+TEST_CASE("the sections of a curved body: a tile of level 14 has its middle in it and fits in the cells of a section around it") {
+	// scene::basic_section lays out its 4 x 4 cells of 250 m in the local axes of the body at the middle of its tile
+	// (scene::EU07_SECTIONTILELEVEL); a node beyond them goes to the cell at the edge, which grows to hold it
+	int constexpr level{14};
+	std::uint32_t constexpr last{(1u << level) - 1};
+	auto const earth{body::earth()};
+	double widest{0.0};
+	for (int face = 0; face < 6; ++face) {
+		for (auto const &[i, j] : {std::pair{0u, 0u}, std::pair{last, 0u}, std::pair{last / 2, last / 2}, std::pair{100u, 5000u}, std::pair{last, last}}) {
+			auto const tile{tile_id::from_face_ij(face, level, i, j)};
+			auto const middle{earth.surface_along(centre_direction(tile))};
+			CHECK(tile_at(middle, level) == tile);
+			auto const frame{local_frame(earth, middle)};
+			for (int corner = 0; corner < 4; ++corner) {
+				auto const local{frame * (earth.surface_along(corner_direction(tile, corner)) - middle)};
+				widest = std::max({widest, std::abs(local.x), std::abs(local.z)});
+				// the surface drops by under 0.1 m over the half of a tile
+				CHECK(std::abs(local.y) < 0.1);
+			}
+		}
+	}
+	MESSAGE("the widest reach of a corner from the middle of its tile: " << widest << " m");
+	CHECK(widest < 500.0);
+	CHECK(widest > 250.0);
 }
 
 } // TEST_SUITE

@@ -4984,30 +4984,47 @@ void opengl46_renderer::Update_Texture_Prefetch()
 
 	// the sections around the camera, the same way Render(scene::basic_region *) picks them
 	int constexpr cellspersection{(scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE) * (scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE)};
-	auto const camerax{static_cast<int>(std::floor(camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
-	auto const cameraz{static_cast<int>(std::floor(camera.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
-	int const segmentcount{2 * static_cast<int>(std::ceil(range / scene::EU07_SECTIONSIZE))};
-	int const side{segmentcount + 1};
-	int const originx{camerax - segmentcount / 2};
-	int const originz{cameraz - segmentcount / 2};
-	auto const cellcount{static_cast<std::size_t>(side) * side * cellspersection};
 	auto *region{simulation::Region};
-
-	// the first time the whole range at once: the textures around the start are read by the workers, not one by one by the first frame
-	auto const steps{m_prefetchcursor == 0 ? cellcount : cellsperframe};
-	for (std::size_t step = 0; step < steps; ++step, ++m_prefetchcursor)
+	if (scene::sections_on_tiles())
 	{
-		auto const index{m_prefetchcursor % cellcount};
-		auto const sectionindex{static_cast<int>(index / cellspersection)};
-		auto const row{originz + sectionindex / side};
-		auto const column{originx + sectionindex % side};
-		if (false == scene::section_in_region(row, column))
+		// on a curved body the sections are keyed by the tiles of the cube, which have no rows and columns across the edges of its
+		// faces: the cursor goes through the cells of the sections within the range
+		std::vector<scene::basic_section *> sections;
+		region->sections(camera, static_cast<float>(range), sections);
+		auto const tilecellcount{sections.size() * cellspersection};
+		auto const tilesteps{m_prefetchcursor == 0 ? tilecellcount : cellsperframe};
+		for (std::size_t step = 0; (step < tilesteps) && (tilecellcount > 0); ++step, ++m_prefetchcursor)
 		{
-			continue;
+			auto const index{m_prefetchcursor % tilecellcount};
+			Prefetch_Cell(*sections[index / cellspersection], index % cellspersection, camera, range, margin);
 		}
-		if (auto *section{region->find_section(row, column)}; section != nullptr)
+	}
+	else
+	{
+		auto const camerax{static_cast<int>(std::floor(camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
+		auto const cameraz{static_cast<int>(std::floor(camera.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
+		int const segmentcount{2 * static_cast<int>(std::ceil(range / scene::EU07_SECTIONSIZE))};
+		int const side{segmentcount + 1};
+		int const originx{camerax - segmentcount / 2};
+		int const originz{cameraz - segmentcount / 2};
+		auto const cellcount{static_cast<std::size_t>(side) * side * cellspersection};
+
+		// the first time the whole range at once: the textures around the start are read by the workers, not one by one by the first frame
+		auto const steps{m_prefetchcursor == 0 ? cellcount : cellsperframe};
+		for (std::size_t step = 0; step < steps; ++step, ++m_prefetchcursor)
 		{
-			Prefetch_Cell(*section, index % cellspersection, camera, range, margin);
+			auto const index{m_prefetchcursor % cellcount};
+			auto const sectionindex{static_cast<int>(index / cellspersection)};
+			auto const row{originz + sectionindex / side};
+			auto const column{originx + sectionindex % side};
+			if (false == scene::section_in_region(row, column))
+			{
+				continue;
+			}
+			if (auto *section{region->find_section(row, column)}; section != nullptr)
+			{
+				Prefetch_Cell(*section, index % cellspersection, camera, range, margin);
+			}
 		}
 	}
 

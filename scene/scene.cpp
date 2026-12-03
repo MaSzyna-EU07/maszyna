@@ -27,6 +27,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/aiwire.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
+#include "world/worldtiles.h"
 
 #include <filesystem>
 #include <format>
@@ -1110,10 +1112,18 @@ basic_section::center( glm::dvec3 Center ) {
     // NOTE: we should also update origin point for the contained nodes, but in practice we can skip this
     // as all nodes will be added only after the proper center point was set, and won't change
     auto const centeroffset = -( EU07_SECTIONSIZE / EU07_CELLSIZE / 2 * EU07_CELLSIZE ) + EU07_CELLSIZE / 2;
+    // on a curved body the cells are laid out in the local axes of the body at the middle of the section (its tile)
+    auto const tiled { sections_on_tiles() };
+    auto const toworld { tiled ? glm::transpose( world_geometry::local_frame( world_geometry::current_body(), Center ) ) : glm::dmat3 { 1.0 } };
     glm::dvec3 sectioncornercenter { m_area.center + glm::dvec3{ centeroffset, 0, centeroffset } };
     auto row { 0 }, column { 0 };
     for( auto &cell : m_cells ) {
-        cell.center( sectioncornercenter + glm::dvec3{ column * EU07_CELLSIZE, 0.0, row * EU07_CELLSIZE } );
+        if( tiled ) {
+            cell.center( m_area.center + toworld * glm::dvec3 { centeroffset + column * EU07_CELLSIZE, 0.0, centeroffset + row * EU07_CELLSIZE } );
+        }
+        else {
+            cell.center( sectioncornercenter + glm::dvec3{ column * EU07_CELLSIZE, 0.0, row * EU07_CELLSIZE } );
+        }
         if( ++column >= EU07_SECTIONSIZE / EU07_CELLSIZE ) {
             ++row;
             column = 0;
@@ -1259,8 +1269,12 @@ glm::vec3 basic_section::find_nearest_track_point(const glm::dvec3 &point)
 basic_cell &
 basic_section::cell( glm::dvec3 const &Location, const glm::ivec2 &offset ) {
 
-	auto const column = static_cast<int>( std::floor( ( Location.x - ( m_area.center.x - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.x;
-	auto const row = static_cast<int>( std::floor( ( Location.z - ( m_area.center.z - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.y;
+	// on a curved body the cells are laid out in the local axes of the body at the middle of the section
+	auto const local { sections_on_tiles() ?
+	    world_geometry::local_frame( world_geometry::current_body(), m_area.center ) * ( Location - m_area.center ) + m_area.center :
+	    Location };
+	auto const column = static_cast<int>( std::floor( ( local.x - ( m_area.center.x - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.x;
+	auto const row = static_cast<int>( std::floor( ( local.z - ( m_area.center.z - EU07_SECTIONSIZE / 2 ) ) / EU07_CELLSIZE ) ) + offset.y;
 
     return
         m_cells[
@@ -1270,9 +1284,17 @@ basic_section::cell( glm::dvec3 const &Location, const glm::ivec2 &offset ) {
 
 
 
+static_assert( section_key {}.face == world_geometry::plane_face, "a key of the plane has the face of the plane" );
+
 section_key
 section_key_at( glm::dvec3 const &Location ) {
 
+    if( sections_on_tiles() ) {
+        // the tile of the cube under the point, as seen from the centre of the body
+        auto const tile { world_geometry::tile_at( Location, EU07_SECTIONTILELEVEL ) };
+        auto const place { tile.to_face_ij() };
+        return { static_cast<std::int32_t>( place.j ), static_cast<std::int32_t>( place.i ), place.face };
+    }
     return {
         static_cast<std::int32_t>( std::floor( Location.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ),
         static_cast<std::int32_t>( std::floor( Location.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
@@ -1281,6 +1303,11 @@ section_key_at( glm::dvec3 const &Location ) {
 glm::dvec3
 section_center( section_key const Key ) {
 
+    if( Key.face != world_geometry::plane_face ) {
+        // the middle of the tile on the surface of the body
+        auto const tile { world_geometry::tile_id::from_face_ij( Key.face, EU07_SECTIONTILELEVEL, static_cast<std::uint32_t>( Key.column ), static_cast<std::uint32_t>( Key.row ) ) };
+        return world_geometry::current_body().surface_along( world_geometry::centre_direction( tile ) );
+    }
     auto const centeroffset = -( EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE ) + EU07_SECTIONSIZE / 2;
     glm::dvec3 const regioncornercenter { centeroffset, 0, centeroffset };
     return regioncornercenter + glm::dvec3{ Key.column * EU07_SECTIONSIZE, 0.0, Key.row * EU07_SECTIONSIZE };
@@ -1303,7 +1330,8 @@ classic_section_index( section_key const Key ) {
 bool
 classic_section( section_key const Key ) {
 
-    return Key.row >= 0 && Key.row < EU07_REGIONSIDESECTIONCOUNT && Key.column >= 0 && Key.column < EU07_REGIONSIDESECTIONCOUNT;
+    return Key.face == world_geometry::plane_face
+        && Key.row >= 0 && Key.row < EU07_REGIONSIDESECTIONCOUNT && Key.column >= 0 && Key.column < EU07_REGIONSIDESECTIONCOUNT;
 }
 
 std::string
@@ -1321,7 +1349,14 @@ binary_terrain_extension() {
 bool
 region_bounded() {
 
-    return false == Global.world_binary;
+    // a curved body has no square around a zero: its sections are the tiles of the cube
+    return false == Global.world_binary && false == sections_on_tiles();
+}
+
+bool
+sections_on_tiles() {
+
+    return world_geometry::current_body().curved();
 }
 
 int
@@ -1875,6 +1910,17 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
 
     Sections.clear();
 
+    if( sections_on_tiles() ) {
+        // the tiles of the cube have no rows and columns across the edges of its faces: the sections near the point are looked for
+        // among the ones the region holds
+        for( auto const &[ key, section ] : m_sections ) {
+            if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
+                Sections.emplace_back( section );
+            }
+        }
+        return;
+    }
+
     auto const centerx { static_cast<int>( std::floor( Point.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
     auto const centerz { static_cast<int>( std::floor( Point.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2 ) ) };
     auto const sectioncount { 2 * static_cast<int>( std::ceil( Radius / EU07_SECTIONSIZE ) ) };
@@ -1920,6 +1966,10 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
 
     if( Shape.m_data.vertices.size() != 3 ) {
         // tylko gdy jeden trójkąt
+        return false;
+    }
+    if( sections_on_tiles() ) {
+        // the squares of the plane cut nothing on a curved body: the triangle goes to the tile of its middle
         return false;
     }
 
@@ -2099,7 +2149,8 @@ basic_region::section( glm::dvec3 const &Location ) {
     // a point beyond the classic square goes to the section at its edge, as it always did, unless the region is unbounded (world.binary)
     section_key const key {
         region_index_high( region_index_low( located.row ) ),
-        region_index_high( region_index_low( located.column ) ) };
+        region_index_high( region_index_low( located.column ) ),
+        located.face };
 
     auto &section { m_sections[ key ] };
 

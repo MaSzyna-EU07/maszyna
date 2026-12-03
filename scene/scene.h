@@ -35,13 +35,21 @@ namespace scene {
 int constexpr EU07_CELLSIZE = 250;
 int constexpr EU07_SECTIONSIZE = 1000;
 int constexpr EU07_REGIONSIDESECTIONCOUNT = 500; // number of sections along a side of square region
+// on a curved body (docs/world-format-eu07.md, step 4) a section is a tile of the cube of this level, 0.6 to 0.85 km across on the
+// Earth: within the 1 km of the cells of a section, laid out in the local axes of the body at its middle
+int constexpr EU07_SECTIONTILELEVEL = 14;
 
 // a section of the region by its row (along z) and column (along x), counted with the middle of the region at 250, 250 as the region
 // always counted them. the region keeps only the sections that hold something, in a map of these keys, ordered row by row: the same
 // order as the index of the classic square of 500 x 500 sections, which the binary files (.sbt, .btf) keep
+//
+// on a curved body the row is the j and the column the i of a tile of the cube of EU07_SECTIONTILELEVEL, and face its face (0 to 5).
+// the face is 6 for the sections of the plane, the face of the plane in world_geometry's tiles, so a key of the plane is the one
+// it always was and comes in the same order
 struct section_key {
     std::int32_t row { 0 };
     std::int32_t column { 0 };
+    std::int32_t face { 6 };
 
     friend constexpr auto operator<=>( section_key const &, section_key const & ) = default;
 };
@@ -62,6 +70,9 @@ int region_index_low( int const Index );
 int region_index_high( int const Index );
 // whether the row and the column lie in the region
 bool section_in_region( int const Row, int const Column );
+// whether the sections are tiles of the cube of a curved body rather than the squares of the plane; then the sections near a point
+// are found among the ones the region holds, not by rows and columns around it
+bool sections_on_tiles();
 // the extensions of the binary files of the scenery (.sbt) and of its terrain files (.btf). an unbounded region keeps its own
 // (.unbounded.sbt, .unbounded.btf): a file made with the region ending at +-250 km has the nodes beyond left out or put at the edge,
 // and must not stand in for them, nor the other way round

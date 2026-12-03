@@ -85,6 +85,48 @@ bool is_listed_glow(std::string_view const Name, std::string_view const List)
 	return false;
 }
 
+// adds to the queue the sections of the region on the grid of rows and columns around the camera, the ones the camera sees
+void queue_grid_sections(scene::basic_region &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
+{
+	glm::vec3 const cameraposition{Camera.position()};
+	auto const camerax = static_cast<int>(std::floor(cameraposition.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
+	auto const cameraz = static_cast<int>(std::floor(cameraposition.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
+	int const segmentcount = 2 * static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE));
+	int const originx = camerax - segmentcount / 2;
+	int const originz = cameraz - segmentcount / 2;
+
+	for (int row = originz; row <= originz + segmentcount; ++row)
+	{
+		for (int column = originx; column <= originx + segmentcount; ++column)
+		{
+			if (false == scene::section_in_region(row, column))
+			{
+				continue;
+			}
+			auto *section{Region.find_section(row, column)};
+			if ((section != nullptr) && (Camera.visible(section->area())))
+			{
+				Queue.emplace_back(section);
+			}
+		}
+	}
+}
+
+// adds to the queue the sections of a region on a curved body within the range of the camera, the ones the camera sees. these are
+// keyed by the tiles of the cube, which have no rows and columns across the edges of its faces
+void queue_tile_sections(scene::basic_region const &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
+{
+	std::vector<scene::basic_section *> sections;
+	Region.sections(Camera.position(), Range, sections);
+	for (auto *section : sections)
+	{
+		if (Camera.visible(section->area()))
+		{
+			Queue.emplace_back(section);
+		}
+	}
+}
+
 } // namespace
 
 bool scene_walk::drawn_in_phase(TSubModel const *Submodel, int const Mask)
@@ -326,29 +368,15 @@ void scene_walk::Render(scene::basic_region *Region)
 	walk_region_begin();
 	m_modelcpudistances.clear();
 	// build a list of region sections to render
-	glm::vec3 const cameraposition{m_renderpass.pass_camera.position()};
-	auto const camerax = static_cast<int>(std::floor(cameraposition.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
-	auto const cameraz = static_cast<int>(std::floor(cameraposition.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2));
 	float section_range = m_renderpass.draw_range * Global.fDistanceFactor;
 	section_range = editor_track_view_range(section_range, EditorModeFlag && (m_renderpass.draw_mode == rendermode::color || m_renderpass.draw_mode == rendermode::pickscenery));
-	int const segmentcount = 2 * static_cast<int>(std::ceil(section_range / scene::EU07_SECTIONSIZE));
-	int const originx = camerax - segmentcount / 2;
-	int const originz = cameraz - segmentcount / 2;
-
-	for (int row = originz; row <= originz + segmentcount; ++row)
+	if (scene::sections_on_tiles())
 	{
-		for (int column = originx; column <= originx + segmentcount; ++column)
-		{
-			if (false == scene::section_in_region(row, column))
-			{
-				continue;
-			}
-			auto *section{Region->find_section(row, column)};
-			if ((section != nullptr) && (m_renderpass.pass_camera.visible(section->m_area)))
-			{
-				m_sectionqueue.emplace_back(section);
-			}
-		}
+		queue_tile_sections(*Region, m_renderpass.pass_camera, section_range, m_sectionqueue);
+	}
+	else
+	{
+		queue_grid_sections(*Region, m_renderpass.pass_camera, section_range, m_sectionqueue);
 	}
 
 	switch (m_renderpass.draw_mode)
