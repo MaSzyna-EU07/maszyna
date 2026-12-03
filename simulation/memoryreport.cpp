@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/memoryreport.h"
 #include "simulation/simulation.h"
 #include "simulation/scenerychunks.h"
+#include "simulation/logicregions.h"
 #include "model/MdlMngr.h"
 #include "model/AnimModel.h"
 #include "audio/audiorenderer.h"
@@ -212,6 +213,8 @@ program_memory_report() {
     if( auto const chunks { simulation::chunks_report() }; false == chunks.empty() ) {
         result.text += chunks + "\n";
     }
+    // with world.binary: the regions of the logic, which it is to be loaded by
+    result.text += simulation::logic_regions_report();
     return result;
 }
 
