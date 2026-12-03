@@ -2,13 +2,13 @@
 
 import json
 import sys
-import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from crashlib import Frame, normalize_function, open_report, parse_walk, signature_of, signature_without_dump  # noqa: E402
+from working_folder import working_folder  # noqa: E402
 
 
 def frame(module, function="", index=0, offset="0x10"):
@@ -72,7 +72,7 @@ class Walks(unittest.TestCase):
 
 class Reports(unittest.TestCase):
     def test_a_zipped_report_is_read_and_one_without_a_dump_is_signed_by_how_it_ended(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with working_folder() as folder:
             archive = Path(folder) / "report.zip"
             data = {"schema": "eu07.crash/1", "short_id": "MSZ-7K3FQ-9QX2M", "kind": "no_dump",
                     "exception": {"code": "0xcfffffff"}, "session": {"phase": "scenery_loading"}}
@@ -84,7 +84,7 @@ class Reports(unittest.TestCase):
             self.assertEqual(signature_without_dump(report).text, "no dump: 0xcfffffff in scenery_loading")
 
     def test_a_zip_reaching_out_of_its_folder_is_refused(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with working_folder() as folder:
             archive = Path(folder) / "evil.zip"
             with zipfile.ZipFile(archive, "w") as packed:
                 packed.writestr("../outside.json", "{}")

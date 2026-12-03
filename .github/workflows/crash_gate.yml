@@ -76,9 +76,10 @@ jobs:
         env:
           DAYS: ${{ inputs.days }}
         run: |
-          python3 tools/crash/aggregate.py --server "$EU07_CRASH_SERVER" --token "$EU07_CRASH_TOKEN" --days "${DAYS:-14}" \
-            --symbols-url "${EU07_CRASH_SERVER%/}/symbols" --stackwalk ~/crash-tools/bin/minidump-stackwalk \
-            --cache "$RUNNER_TEMP/crash-cache" --markdown "$RUNNER_TEMP/aggregate.md" --json "$RUNNER_TEMP/aggregate.json"
+          # the server and its token from the environment (EU07_CRASH_SERVER, EU07_CRASH_TOKEN), the outputs in the workspace
+          mkdir -p crash-gate
+          python3 tools/crash/aggregate.py --server --days "${DAYS:-14}" --symbols-url "${EU07_CRASH_SERVER%/}/symbols" \
+            --cache .crash-cache --markdown crash-gate/aggregate.md --json crash-gate/aggregate.json
 
       - name: Gate the candidate
         if: steps.server.outputs.ready == 'true'
@@ -87,10 +88,10 @@ jobs:
           BASELINE: ${{ inputs.baseline }}
         run: |
           set +e
-          python3 tools/crash/gate.py --summaries "$RUNNER_TEMP/aggregate.json" --candidate "$CANDIDATE" \
-            ${BASELINE:+--baseline "$BASELINE"} --markdown "$RUNNER_TEMP/gate.md" --json "$RUNNER_TEMP/gate.json" > /dev/null
+          python3 tools/crash/gate.py --summaries crash-gate/aggregate.json --candidate "$CANDIDATE" \
+            ${BASELINE:+--baseline "$BASELINE"} --markdown crash-gate/gate.md --json crash-gate/gate.json > /dev/null
           status=$?
-          cat "$RUNNER_TEMP/gate.md" >> "$GITHUB_STEP_SUMMARY"
+          cat crash-gate/gate.md >> "$GITHUB_STEP_SUMMARY"
           exit $status
 
       - name: Keep the gate's tables
@@ -98,8 +99,5 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: crash-gate-${{ inputs.candidate }}
-          path: |
-            ${{ runner.temp }}/gate.md
-            ${{ runner.temp }}/gate.json
-            ${{ runner.temp }}/aggregate.md
+          path: crash-gate/
           retention-days: 90

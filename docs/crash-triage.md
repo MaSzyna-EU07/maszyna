@@ -21,7 +21,8 @@ start doesn't, that difference is the first thing to note in the report.
 
 ## Triage, once a week and before every release candidate
 
-1. `python3 tools/crash/aggregate.py --server … --days 7 --markdown week.md` — the week's reports grouped by
+1. `python3 tools/crash/aggregate.py --server --days 7 --markdown week.md` (the server and the token in
+   `EU07_CRASH_SERVER` and `EU07_CRASH_TOKEN`) — the week's reports grouped by
    signature, ranked by installations.
 2. For each signature without an issue: open one example with `analyze.py --id MSZ-…`; open an issue titled with the
    signature, labelled with its priority, with the table row and the example ids. One issue per signature: further

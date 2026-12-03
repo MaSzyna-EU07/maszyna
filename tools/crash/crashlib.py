@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import urllib.parse
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,14 +101,73 @@ def inside(path: str | os.PathLike, root: str | os.PathLike | None = None) -> Pa
     return Path(resolved)
 
 
+# the report server and its maintainers' token come from the environment only: a token on the command line is in the list of
+# the processes for anyone to read
+SERVER_VARIABLE = "EU07_CRASH_SERVER"
+TOKEN_VARIABLE = "EU07_CRASH_TOKEN"
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+SHORT_ID = re.compile(r"^MSZ-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
+# where the CI and `cargo install --root ~/crash-tools` put the tools, beside the PATH
+TOOL_FOLDERS = (Path.home() / "crash-tools" / "bin", Path.home() / ".cargo" / "bin")
+
+
+def checked_url(url: str) -> str:
+    """url, when it is one the tools may talk to: https, or http to this computer (a server under test); no user, no
+    query, no fragment. ValueError otherwise."""
+    parts = urllib.parse.urlsplit(url.strip())
+    local = parts.hostname in LOCAL_HOSTS
+    if parts.scheme != "https" and not (parts.scheme == "http" and local):
+        raise ValueError(f"{url}: https only (http only to this computer)")
+    if not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError(f"{url}: a plain address of a server, without a user, a query or a fragment")
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", ""))
+
+
+def checked_report_id(report_id: str) -> str:
+    """report_id, when it is a crash id (UUID) or a short id (MSZ-...); ValueError otherwise."""
+    if not (UUID.match(report_id) or SHORT_ID.match(report_id)):
+        raise ValueError(f"{report_id!r}: neither a crash id nor a short id")
+    return report_id
+
+
+def server_from_environment() -> tuple[str, str] | None:
+    """The report server and the token from EU07_CRASH_SERVER and EU07_CRASH_TOKEN, None without a server."""
+    server = os.environ.get(SERVER_VARIABLE, "").strip()
+    if not server:
+        return None
+    return checked_url(server), os.environ.get(TOKEN_VARIABLE, "").strip()
+
+
+def scratch_folder() -> Path:
+    """A new folder in .crash-work of the working folder, for an unpacked or downloaded report: the dumps the tools walk
+    stay inside the working folder."""
+    work = inside(".crash-work")
+    work.mkdir(exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix="eu07-crash-", dir=work))
+
+
+def find_tool(name: str) -> str | None:
+    """A tool by its name, on the PATH or where the CI installs it; never a path given on the command line."""
+    found = shutil.which(name)
+    if found:
+        return found
+    for folder in TOOL_FOLDERS:
+        candidate = shutil.which(name, path=str(folder))
+        if candidate:
+            return candidate
+    return None
+
+
 DUMP_NAMES = {"full": "crash.dmp", "upload": "crash.upload.dmp"}
 
 
 def open_report(source: Path, dump: str | None = None) -> Report:
     """The report of a folder, a crash.json, or a .zip of a report (unpacked into a temporary folder). dump picks the
     dump to walk ("full" crash.dmp, "upload" crash.upload.dmp, the one people send); by default the first there is."""
+    source = inside(source)
     if source.is_file() and source.suffix.lower() == ".zip":
-        folder = Path(tempfile.mkdtemp(prefix="eu07-crash-"))
+        folder = scratch_folder()
         with zipfile.ZipFile(source) as archive:
             for member in archive.namelist():
                 target = (folder / member).resolve()
@@ -163,17 +223,18 @@ def parse_walk(output: dict) -> Walk:
     return walk
 
 
-def stackwalk(dump: Path, symbol_paths: list[str], symbol_urls: list[str], tool: str | None = None) -> Walk:
-    """Walks the stacks of the dump with minidump-stackwalk (rust-minidump) and the symbols given."""
-    tool = tool or shutil.which("minidump-stackwalk")
+def stackwalk(dump: Path, symbol_paths: list[str], symbol_urls: list[str]) -> Walk:
+    """Walks the stacks of the dump with minidump-stackwalk (rust-minidump) and the symbols given. The dump and the local
+    symbol stores are kept inside the working folder, the symbol servers to https (see checked_url)."""
+    tool = find_tool("minidump-stackwalk")
     if tool is None:
         raise FileNotFoundError("minidump-stackwalk not found: cargo install --locked minidump-stackwalk")
     command = [tool, "--json", "--pretty"]
     for path in symbol_paths:
-        command += ["--symbols-path", path]
+        command += ["--symbols-path", str(inside(path))]
     for url in symbol_urls:
-        command += ["--symbols-url", url]
-    command.append(str(dump))
+        command += ["--symbols-url", checked_url(url)]
+    command += ["--", str(inside(dump))]
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0 and not result.stdout.strip():
         raise RuntimeError(f"minidump-stackwalk failed: {result.stderr.strip()[-2000:]}")

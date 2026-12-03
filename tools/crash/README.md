@@ -26,7 +26,7 @@ One protocol, two implementations, the same tests:
 
 | | |
 |---|---|
-| `server/ingest_server.py` | one file, the standard library only: any machine with Python behind a TLS proxy |
+| `server/ingest_server.py` | one file, the standard library only, HTTPS only: any machine with Python; tokens and certificate from the environment |
 | `worker/` | a Cloudflare Worker over an R2 bucket (`wrangler.toml` says what to create first) |
 
 ```
@@ -47,7 +47,8 @@ nothing. Sentry can take over later behind the same starter interface (`ICrashTr
 ## For a maintainer
 
 ```
-python3 tools/crash/analyze.py --id MSZ-7K3FQ-9QX2M --server https://… --token …   # one report, symbolized
+export EU07_CRASH_SERVER=https://… EU07_CRASH_TOKEN=…                                # never on the command line
+python3 tools/crash/analyze.py --id MSZ-7K3FQ-9QX2M                                   # one report, symbolized
 python3 tools/crash/analyze.py crashdumps/crash_…/                                  # a report folder or .zip
 ```
 
@@ -58,7 +59,7 @@ the signature that groups the same crash across reports, and what crash.json say
 Many reports at once:
 
 ```
-python3 tools/crash/aggregate.py --server https://… --token … --days 14 --markdown week.md
+python3 tools/crash/aggregate.py --server --days 14 --markdown week.md
 python3 tools/crash/aggregate.py reports/ --compare <commit before> <commit after>
 ```
 
@@ -94,6 +95,10 @@ only when its version is newer than the one it has, and looks for one once a day
 `gate.py` sorts the candidate's signatures into P0, P1 and P2 against the release before, by the rules of
 `triage.json`; the *Crash gate* workflow runs it on the server's reports and fails on a P0. The process around it,
 the priorities and the text for players are in `docs/crash-triage.md`.
+
+The tools read and write only inside the folder they are run in (reports, symbol stores, outputs; a downloaded or
+unpacked report goes to `.crash-work/`), find `minidump-stackwalk` and `dump_syms` on the PATH or in `~/crash-tools/bin`,
+and talk to servers over https only (http only to this computer).
 
 ## Testing it
 

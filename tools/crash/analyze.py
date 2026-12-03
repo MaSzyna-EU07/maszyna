@@ -4,10 +4,12 @@ own functions with their files and lines.
 
     analyze.py crashdumps/crash_2026-12-03_05-12-00_MSZ-7K3FQ-9QX2M
     analyze.py report.zip --symbols-url https://symbols.example/symbols
-    analyze.py --id MSZ-7K3FQ-9QX2M --server https://crash.example --token ...
+    EU07_CRASH_SERVER=https://crash.example EU07_CRASH_TOKEN=... analyze.py --id MSZ-7K3FQ-9QX2M
     analyze.py <report> --json              (for the aggregation and other tools)
 
-The stack is walked by minidump-stackwalk (cargo install --locked minidump-stackwalk) with the symbols of the build:
+The report and the local symbol stores are read inside the working folder only. The stack is walked by
+minidump-stackwalk (cargo install --locked minidump-stackwalk, found on the PATH or in ~/crash-tools/bin) with the
+symbols of the build:
 a symbol store (tools/crash/symstore.py; EU07_SYMBOLS_URL or --symbols-url), a local folder of one (--symbols), and
 Microsoft's for the system libraries. Without minidump-stackwalk, or without a dump, what crash.json says is shown
 still, and the command cdb takes for a closer look.
@@ -19,24 +21,39 @@ import argparse
 import json
 import os
 import sys
-import tempfile
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crashlib import MICROSOFT_SYMBOLS, OUR_MODULES, Report, Walk, open_report, signature_of, signature_without_dump, stackwalk  # noqa: E402
+from crashlib import (  # noqa: E402
+    MICROSOFT_SYMBOLS,
+    OUR_MODULES,
+    Report,
+    Walk,
+    checked_report_id,
+    checked_url,
+    open_report,
+    scratch_folder,
+    server_from_environment,
+    signature_of,
+    signature_without_dump,
+    stackwalk,
+)
 
 SHOWN_FRAMES = 24
 SHOWN_LOG_LINES = 15
 
 
 def fetch_report(server: str, report_id: str, token: str | None) -> Path:
-    """Downloads the report the server keeps under its id, as the .zip the starter sent."""
-    request = urllib.request.Request(f"{server.rstrip('/')}/v1/reports/{report_id}")
+    """Downloads the report the server keeps under its id, as the .zip the starter sent. The server is checked
+    (checked_url: https), the id is a crash id or a short id, nothing else."""
+    report_id = checked_report_id(report_id)
+    request = urllib.request.Request(f"{checked_url(server)}/v1/reports/{urllib.parse.quote(report_id)}")
     if token:
         request.add_header("Authorization", f"Bearer {token}")
-    target = Path(tempfile.mkdtemp(prefix="eu07-crash-")) / f"{report_id}.zip"
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - the server is the one given
+    target = scratch_folder() / f"{report_id}.zip"
+    with urllib.request.urlopen(request, timeout=60) as response:
         target.write_bytes(response.read())
     return target
 
@@ -152,13 +169,10 @@ def summary(report: Report, walk: Walk | None, problem: str | None) -> dict:
 def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("report", nargs="?", type=Path, help="a report folder, its crash.json, or a .zip of a report")
-    parser.add_argument("--id", help="a report the server keeps, by its id (MSZ-... or the UUID)")
-    parser.add_argument("--server", default=os.environ.get("EU07_CRASH_SERVER"), help="the report server (EU07_CRASH_SERVER)")
-    parser.add_argument("--token", default=os.environ.get("EU07_CRASH_TOKEN"), help="the maintainers' token of the server (EU07_CRASH_TOKEN)")
+    parser.add_argument("--id", help="a report the server keeps, by its id (MSZ-... or the UUID); the server is EU07_CRASH_SERVER, its token EU07_CRASH_TOKEN")
     parser.add_argument("--symbols", action="append", default=[], help="a local symbol store, may be given more than once")
     parser.add_argument("--symbols-url", action="append", default=[], help="a symbol store over http, may be given more than once")
     parser.add_argument("--no-microsoft", action="store_true", help="without Microsoft's symbol server")
-    parser.add_argument("--stackwalk", help="the minidump-stackwalk to run")
     parser.add_argument("--dump", choices=["full", "upload"], help="the dump to walk: crash.dmp, or crash.upload.dmp people send")
     parser.add_argument("--json", action="store_true", help="the summary as JSON")
     parser.add_argument("--expect-frame", action="append", default=[], help="fails unless a frame of ours names this function (the CI's test)")
@@ -168,10 +182,11 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     args = parse_arguments(argv)
     if args.id:
-        if not args.server:
-            print("--id needs --server or EU07_CRASH_SERVER", file=sys.stderr)
+        server = server_from_environment()
+        if server is None:
+            print("--id needs the server in EU07_CRASH_SERVER (and its token in EU07_CRASH_TOKEN)", file=sys.stderr)
             return 2
-        source = fetch_report(args.server, args.id, args.token)
+        source = fetch_report(server[0], args.id, server[1])
     elif args.report is not None:
         source = args.report
     else:
@@ -191,8 +206,8 @@ def main(argv: list[str]) -> int:
     problem: str | None = None
     if report.dump is not None:
         try:
-            walk = stackwalk(report.dump, [str(path) for path in args.symbols], urls, args.stackwalk)
-        except (FileNotFoundError, RuntimeError, json.JSONDecodeError) as error:
+            walk = stackwalk(report.dump, [str(path) for path in args.symbols], urls)
+        except (FileNotFoundError, RuntimeError, ValueError) as error:
             problem = str(error)
 
     if args.json:

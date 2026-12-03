@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import aggregate  # noqa: E402
+from working_folder import working_folder  # noqa: E402
 
 
 def report(crash: int, install: str | None, signature: str, sha: str = "aaaa1111", vendor: str = "nvidia",
@@ -77,7 +77,7 @@ class AggregateTest(unittest.TestCase):
         self.assertIn("1 reports from 1 installations, 1 signatures.", text)
 
     def test_the_command_reads_summaries_and_writes_both_outputs(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
+        with working_folder() as folder:
             root = Path(folder)
             (root / "in.json").write_text(json.dumps([report(1, "a", "x", sha="aaaa"), report(2, "b", "y", sha="bbbb")]))
             code = aggregate.main(["--summaries", str(root / "in.json"), "--compare", "aaaa", "bbbb",

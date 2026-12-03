@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import io
+import shutil
+import ssl
+import subprocess
 import json
 import sys
 import tempfile
@@ -11,8 +14,7 @@ import time
 import unittest
 import uuid
 import zipfile
-from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -35,14 +37,33 @@ def package(crash_id: str, short_id: str = "MSZ-ABCDE-FGHJK", install: str = "in
     return buffer.getvalue()
 
 
+@unittest.skipUnless(shutil.which("openssl"), "openssl makes the test certificate")
 class ServerTest(unittest.TestCase):
+    certificates: tempfile.TemporaryDirectory
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # a certificate of localhost for the test: the server speaks HTTPS only, the client checks it as any would
+        cls.certificates = tempfile.TemporaryDirectory()
+        folder = Path(cls.certificates.name)
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                        "-keyout", str(folder / "key.pem"), "-out", str(folder / "cert.pem"), "-days", "1",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"],
+                       check=True, capture_output=True)
+        cls.context = server.tls_context(str(folder / "cert.pem"), str(folder / "key.pem"))
+        cls.client_context = ssl.create_default_context(cafile=str(folder / "cert.pem"))
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.certificates.cleanup()
+
     def setUp(self) -> None:
         self.folder = tempfile.TemporaryDirectory()
         self.root = Path(self.folder.name)
         limits = server.Limits(max_package=64 * 1024, per_address_per_hour=5, per_install_per_day=3)
         config = server.Config(self.root, MAINTAINER, CI, limits)
         self.store = server.Store(self.root)
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(config, self.store, server.RateLimiter()))
+        self.httpd = server.TlsServer(("127.0.0.1", 0), server.make_handler(config, self.store, server.RateLimiter()), self.context)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
 
@@ -53,7 +74,7 @@ class ServerTest(unittest.TestCase):
 
     def request(self, method: str, path: str, body: bytes | None = None, token: str | None = None,
                 headers: dict | None = None) -> tuple[int, bytes]:
-        connection = HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+        connection = HTTPSConnection("localhost", self.httpd.server_address[1], timeout=10, context=self.client_context)
         sent = dict(headers or {})
         if token:
             sent["Authorization"] = f"Bearer {token}"
@@ -145,6 +166,24 @@ class ServerTest(unittest.TestCase):
         note.write_text(json.dumps(data))
         self.assertEqual(self.store.remove_older_than(90), 1)
         self.assertEqual(self.request("GET", "/v1/reports/MSZ-ABCDE-FGHJK", token=MAINTAINER)[0], 404)
+
+    def test_plain_http_is_not_spoken(self) -> None:
+        connection = HTTPConnection("localhost", self.httpd.server_address[1], timeout=10)
+        with self.assertRaises((HTTPException, OSError)):
+            connection.request("GET", "/v1/health")
+            connection.getresponse()
+        connection.close()
+
+    def test_files_go_as_downloads_never_as_pages(self) -> None:
+        self.request("PUT", "/v1/builds/run-2.json", b"<script>alert(1)</script>", token=CI)
+        connection = HTTPSConnection("localhost", self.httpd.server_address[1], timeout=10, context=self.client_context)
+        connection.request("GET", "/builds/run-2.json")
+        response = connection.getresponse()
+        response.read()
+        self.assertEqual(response.getheader("Content-Type"), "application/octet-stream")
+        self.assertEqual(response.getheader("Content-Disposition"), "attachment")
+        self.assertEqual(response.getheader("X-Content-Type-Options"), "nosniff")
+        connection.close()
 
     def test_health(self) -> None:
         status, data = self.request("GET", "/v1/health")

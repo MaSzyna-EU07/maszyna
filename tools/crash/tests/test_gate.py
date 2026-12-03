@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import json
 import sys
-import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -14,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import gate  # noqa: E402
 from test_aggregate import report  # noqa: E402
+from working_folder import working_folder  # noqa: E402
 
 
 def unsupported(item: dict) -> dict:
@@ -61,7 +61,7 @@ class GateTest(unittest.TestCase):
         self.assertTrue(result["passed"])
 
     def test_the_command_fails_on_p0(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
+        with working_folder() as folder:
             root = Path(folder)
             (root / "aggregate.json").write_text(json.dumps({"summaries": SUMMARIES}))
             (root / "triage.json").write_text(json.dumps({"p0_min_installs": 5, "p0_min_share": None}))

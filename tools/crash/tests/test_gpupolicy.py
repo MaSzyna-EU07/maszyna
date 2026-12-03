@@ -7,7 +7,6 @@ import json
 import re
 import shutil
 import sys
-import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -16,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import gpupolicy  # noqa: E402
+from working_folder import working_folder  # noqa: E402
 
 POLICY = {
     "schema": "eu07.gpupolicy/1",
@@ -75,7 +75,7 @@ class GpuPolicyTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("openssl"), "no openssl")
     def test_a_signed_policy_verifies_and_a_changed_one_does_not(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
+        with working_folder() as folder:
             root = Path(folder)
             policy = root / "gpupolicy.json"
             policy.write_text(json.dumps(POLICY))

@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from aggregate import compare, group, matches  # noqa: E402
+from crashlib import inside  # noqa: E402
 
 DEFAULT_TRIAGE = Path(__file__).resolve().parent / "triage.json"
 
@@ -95,21 +96,23 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--summaries", type=Path, required=True, help="aggregate.py --json")
     parser.add_argument("--candidate", required=True, help="the commit of the release candidate (a prefix will do)")
     parser.add_argument("--baseline", help="the commit of the release before")
-    parser.add_argument("--triage", type=Path, default=DEFAULT_TRIAGE)
+    parser.add_argument("--triage", type=Path, help="the rules, tools/crash/triage.json when not given")
     parser.add_argument("--markdown", type=Path)
     parser.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
 
-    data = json.loads(args.summaries.read_text(encoding="utf-8"))
+    # every path given is read and written inside the working folder
+    data = json.loads(inside(args.summaries).read_text(encoding="utf-8"))
     summaries = data["summaries"] if isinstance(data, dict) else data
-    triage = json.loads(args.triage.read_text(encoding="utf-8"))
+    triage_path = inside(args.triage) if args.triage else DEFAULT_TRIAGE
+    triage = json.loads(triage_path.read_text(encoding="utf-8"))
     result = classify(summaries, args.candidate, args.baseline, triage)
     text = markdown(result)
     if args.markdown:
-        args.markdown.write_text(text, encoding="utf-8")
+        inside(args.markdown).write_text(text, encoding="utf-8")
     print(text)
     if args.json:
-        args.json.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+        inside(args.json).write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     return 0 if result["passed"] else 1
 
 

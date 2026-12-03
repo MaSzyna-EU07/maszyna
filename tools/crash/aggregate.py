@@ -4,11 +4,12 @@ what the crashes have in common (builds, graphics cards and drivers, renderer, p
 compares with another.
 
     aggregate.py reports/                                   every report folder and .zip under it
-    aggregate.py --server https://… --token … --days 14     what the server received in the last two weeks
+    aggregate.py --server --days 14                         what the server received in the last two weeks
+                                                            (EU07_CRASH_SERVER, its token in EU07_CRASH_TOKEN)
     aggregate.py reports/ --compare f4d31e78 9a0b1c2d       the build after against the build before
     aggregate.py reports/ --markdown triage.md --json triage.json
 
-Each report is walked once (analyze.py's summary, cached by its crash id in --cache), so a second run over the same
+Every path is read and written inside the working folder. Each report is walked once (analyze.py's summary, cached by its crash id in --cache), so a second run over the same
 reports takes seconds. An installation is counted once per signature however often it crashed: a hundred crashes of
 one player weigh as one, which is what the ranking is for.
 """
@@ -20,6 +21,7 @@ import json
 import os
 import sys
 import time
+import urllib.parse
 import urllib.request
 from collections import Counter
 from dataclasses import dataclass, field
@@ -27,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from analyze import summary  # noqa: E402
-from crashlib import MICROSOFT_SYMBOLS, open_report, stackwalk  # noqa: E402
+from crashlib import MICROSOFT_SYMBOLS, UUID, checked_url, inside, open_report, server_from_environment, stackwalk  # noqa: E402
 
 SHOWN_EXAMPLES = 5
 SHOWN_VALUES = 4
@@ -183,26 +185,32 @@ def local_sources(paths: list[Path]) -> list[Path]:
 
 
 def server_sources(server: str, token: str, days: int, cache: Path) -> list[Path]:
-    """The packages the server received in the last days, downloaded once into the cache."""
+    """The packages the server received in the last days, downloaded once into the cache. The server is checked
+    (https), and a crash id the server lists is used only when it is a UUID."""
     since = int(time.time()) - days * 86400
-    base = server.rstrip("/")
+    base = checked_url(server)
     headers = {"Authorization": f"Bearer {token}"}
-    with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/reports?since={since}", headers=headers), timeout=60) as response:  # noqa: S310
+    query = urllib.parse.urlencode({"since": since})
+    with urllib.request.urlopen(urllib.request.Request(f"{base}/v1/reports?{query}", headers=headers), timeout=60) as response:
         notes = json.load(response)["reports"]
     folder = cache / "packages"
     folder.mkdir(parents=True, exist_ok=True)
     sources = []
     for note in notes:
-        target = folder / f"{note['crash_id']}.zip"
+        crash_id = str(note.get("crash_id", ""))
+        if not UUID.match(crash_id):
+            print(f"the server listed {crash_id!r}, which is no crash id: skipped", file=sys.stderr)
+            continue
+        target = folder / f"{crash_id}.zip"
         if not target.is_file():
-            request = urllib.request.Request(f"{base}/v1/reports/{note['crash_id']}", headers=headers)
-            with urllib.request.urlopen(request, timeout=120) as response:  # noqa: S310 - the server is the one given
+            request = urllib.request.Request(f"{base}/v1/reports/{urllib.parse.quote(crash_id)}", headers=headers)
+            with urllib.request.urlopen(request, timeout=120) as response:
                 target.write_bytes(response.read())
         sources.append(target)
     return sources
 
 
-def summarize(source: Path, cache: Path, symbol_paths: list[str], symbol_urls: list[str], tool: str | None) -> dict | None:
+def summarize(source: Path, cache: Path, symbol_paths: list[str], symbol_urls: list[str]) -> dict | None:
     report = open_report(source)
     crash_id = report.get("crash_id")
     cached = cache / "summaries" / f"{crash_id}.json" if crash_id else None
@@ -211,8 +219,8 @@ def summarize(source: Path, cache: Path, symbol_paths: list[str], symbol_urls: l
     walk, problem = None, None
     if report.dump is not None:
         try:
-            walk = stackwalk(report.dump, symbol_paths, symbol_urls, tool)
-        except (FileNotFoundError, RuntimeError, json.JSONDecodeError) as error:
+            walk = stackwalk(report.dump, symbol_paths, symbol_urls)
+        except (FileNotFoundError, RuntimeError, ValueError) as error:
             problem = str(error)
     result = summary(report, walk, problem)
     if problem and report.dump is not None:
@@ -230,8 +238,7 @@ def summarize(source: Path, cache: Path, symbol_paths: list[str], symbol_urls: l
 def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("reports", nargs="*", type=Path, help="report folders, .zip packages, or folders of them")
-    parser.add_argument("--server", default=os.environ.get("EU07_CRASH_SERVER"), help="the report server (EU07_CRASH_SERVER)")
-    parser.add_argument("--token", default=os.environ.get("EU07_CRASH_TOKEN"), help="the maintainers' token (EU07_CRASH_TOKEN)")
+    parser.add_argument("--server", action="store_true", help="also what the report server received (EU07_CRASH_SERVER, its token EU07_CRASH_TOKEN)")
     parser.add_argument("--days", type=int, default=14, help="from the server: the reports of the last days")
     parser.add_argument("--cache", type=Path, default=Path(".crash-cache"), help="downloaded packages and walked summaries")
     parser.add_argument("--summaries", type=Path, help="a JSON list of summaries instead of reports (another run's --json)")
@@ -239,7 +246,6 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--symbols", action="append", default=[])
     parser.add_argument("--symbols-url", action="append", default=[])
     parser.add_argument("--no-microsoft", action="store_true")
-    parser.add_argument("--stackwalk")
     parser.add_argument("--json", type=Path, help="write the groups, the comparison and the summaries as JSON")
     parser.add_argument("--markdown", type=Path, help="write the table as Markdown (printed when not given)")
     parser.add_argument("--title", default="Crash reports")
@@ -248,21 +254,22 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
 
 def collect(args: argparse.Namespace) -> list[dict]:
     if args.summaries:
-        data = json.loads(args.summaries.read_text(encoding="utf-8"))
+        data = json.loads(inside(args.summaries).read_text(encoding="utf-8"))
         return data["summaries"] if isinstance(data, dict) else data
-    sources = local_sources(args.reports)
+    sources = local_sources([inside(path) for path in args.reports])
     if args.server:
-        if not args.token:
-            raise SystemExit("--server needs --token or EU07_CRASH_TOKEN")
-        sources += server_sources(args.server, args.token, args.days, args.cache)
+        server = server_from_environment()
+        if server is None or not server[1]:
+            raise SystemExit("--server needs EU07_CRASH_SERVER and EU07_CRASH_TOKEN")
+        sources += server_sources(server[0], server[1], args.days, inside(args.cache))
     urls = list(args.symbols_url) + ([os.environ["EU07_SYMBOLS_URL"]] if os.environ.get("EU07_SYMBOLS_URL") else [])
     if not args.no_microsoft:
         urls.append(MICROSOFT_SYMBOLS)
     summaries, seen = [], set()
     for source in sources:
         try:
-            result = summarize(source, args.cache, [str(path) for path in args.symbols], urls, args.stackwalk)
-        except (OSError, ValueError, json.JSONDecodeError) as error:
+            result = summarize(source, inside(args.cache), [str(path) for path in args.symbols], urls)
+        except (OSError, ValueError) as error:
             print(f"{source}: {error}", file=sys.stderr)
             continue
         key = result.get("crash_id") or str(source)
@@ -282,11 +289,11 @@ def main(argv: list[str]) -> int:
     comparison = compare(summaries, *args.compare) if args.compare else None
     text = markdown(groups, comparison, args.title)
     if args.markdown:
-        args.markdown.write_text(text, encoding="utf-8")
+        inside(args.markdown).write_text(text, encoding="utf-8")
     else:
         print(text)
     if args.json:
-        args.json.write_text(json.dumps({"groups": [item.describe() for item in groups], "comparison": comparison,
+        inside(args.json).write_text(json.dumps({"groups": [item.describe() for item in groups], "comparison": comparison,
                                          "summaries": summaries}, indent=2, ensure_ascii=False), encoding="utf-8")
     return 0
 
