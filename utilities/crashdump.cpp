@@ -671,6 +671,16 @@ void write_gpu(crashdump::JsonWriter &Json)
 	Json.Field("api", gpu_known ? text_of(gpu_in_use.api) : info_value("gfxrenderer"));
 	Json.Field("api_version", gpu_known ? text_of(gpu_in_use.api_version) : info_value("gl_version"));
 	Json.Field("fallback_reason", info_value("gfxrenderer_fallback"));
+	// the rule of gpupolicy.json that marks the card as unsupported, and the version of the policy the run had
+	if (auto const unsupported{info_value("gpu_unsupported")}; !unsupported.empty())
+	{
+		Json.Field("unsupported", unsupported);
+	}
+	else
+	{
+		Json.FieldNull("unsupported");
+	}
+	Json.Field("policy_version", info_value("gpu_policy"));
 	Json.Key("adapters");
 	Json.BeginArray();
 	for (std::size_t index = 0; index < adapter_count; ++index)
@@ -808,6 +818,13 @@ void write_json(wchar_t const *Path, crashdump::channel_data const &Data)
 	write_build(json);
 	write_system(json);
 	write_gpu(json);
+	json.Key("tags");
+	json.BeginArray();
+	if (false == info_value("gpu_unsupported").empty())
+	{
+		json.String("gpu_unsupported");
+	}
+	json.EndArray();
 	write_session(json);
 	write_exception(json);
 

@@ -331,6 +331,11 @@ void log_system()
 #endif
 }
 
+std::vector<gpu_adapter> const &adapters()
+{
+	return system_adapters();
+}
+
 void log_gl_context()
 {
 	auto const vendor{gl_string(GL_VENDOR)};

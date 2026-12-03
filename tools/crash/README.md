@@ -67,6 +67,28 @@ shows what each group's crashes have in common (GPU vendor and architecture, dri
 and, with `--compare`, which signatures are new, worse, better or gone between two builds, as shares of the
 installations that sent anything from each build. Walked reports are cached by crash id (`--cache`).
 
+## The GPU policy
+
+What the project knows of graphics cards and drivers the simulator crashes on, changeable without a new build
+(`eu07.gpupolicy/1`, `utilities/gpupolicy.h`). A rule names cards (maker, architecture, device ids), a range of drivers,
+a renderer and a system, and says what to do there: `use_opengl` (vulkan is not used), `unsupported` (the run and its
+reports are marked, `gpu.unsupported` and the tag `gpu_unsupported`, so they don't weigh as the simulator's own bugs),
+or `warn` (a line in the log). The simulator reads `gpupolicy.json` from the installation and `starter/gpupolicy.json`,
+the one StarterNG fetched and checked the signature of; the newer version counts; `gpu.policy no` in eu07.ini turns it
+off. No policy ships yet: which cards are supported (the legacy 580 branch of nvidia, for one) is the maintainers'
+decision; `gpupolicy.example.json` only shows the format.
+
+```
+python3 tools/crash/gpupolicy.py check gpupolicy.json
+python3 tools/crash/gpupolicy.py match gpupolicy.json --vendor-id 0x10de --device-id 0x13c2 --driver 576.02 --renderer vulkan
+python3 tools/crash/gpupolicy.py keygen policy-key.pem       # once, by whoever holds the key
+python3 tools/crash/gpupolicy.py sign gpupolicy.json --key policy-key.pem
+```
+
+StarterNG takes a published policy only with a signature one of its built-in public keys verifies (ECDSA P-256),
+only when its version is newer than the one it has, and looks for one once a day at most
+(`starter.gpupolicy.url`). Until a key is built in, nothing is fetched.
+
 ## Testing it
 
 ```

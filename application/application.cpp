@@ -41,6 +41,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/physicslog.h"
 #include "utilities/crashdump.h"
 #include "utilities/sessionstate.h"
+#include "utilities/gpupolicy.h"
+#include "utilities/hardwareinfo.h"
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -1652,9 +1654,86 @@ int eu07_application::init_glfw()
 	}
 
 	crashdump::SetPhase(crashdump::Phase::gfxInit);
+	apply_gpu_policy();
 	select_gfx_backend();
 
 	return create_main_window();
+}
+
+namespace
+{
+
+// the card the renderer will most likely run on: of the adapters the system lists, the one with the most memory of its own
+hardware::gpu_adapter const *main_adapter()
+{
+	hardware::gpu_adapter const *best{nullptr};
+	for (auto const &adapter : hardware::adapters())
+	{
+		if (!adapter.software && ((best == nullptr) || (adapter.dedicated_video_memory > best->dedicated_video_memory)))
+		{
+			best = &adapter;
+		}
+	}
+	return best;
+}
+
+std::string running_system()
+{
+#ifdef _WIN32
+	auto const ntdll{::GetModuleHandleW(L"ntdll.dll")};
+	return (ntdll != nullptr) && (::GetProcAddress(ntdll, "wine_get_version") != nullptr) ? "wine" : "windows";
+#else
+	return "linux";
+#endif
+}
+
+} // namespace
+
+void eu07_application::apply_gpu_policy()
+{
+	if (false == Global.gpu_policy)
+	{
+		return;
+	}
+	std::vector<std::string> problems;
+	// the starter's copy, checked against its signature, and the one of the installation: the newer counts
+	auto const policy{gpupolicy::LoadNewest({"starter/gpupolicy.json", "gpupolicy.json"}, problems)};
+	for (auto const &problem : problems)
+	{
+		WriteLog("gpu policy: " + problem + ", not used");
+	}
+	if (!policy)
+	{
+		return;
+	}
+	crashreport_add_info("gpu_policy", std::to_string(policy->version));
+	auto const *adapter{main_adapter()};
+	if (adapter == nullptr)
+	{
+		WriteLog("gpu policy " + std::to_string(policy->version) + ": no graphics adapter listed before the renderer starts, nothing checked");
+		return;
+	}
+	gpupolicy::Gpu const gpu{adapter->vendor_id, adapter->device_id, crashdump::DriverVersionFromWindows(adapter->vendor_id, adapter->driver_version),
+	                         Global.GfxRenderer == "vulkan" ? "vulkan" : "opengl", running_system()};
+	auto const verdict{gpupolicy::Evaluate(*policy, gpu)};
+	for (auto const *rule : verdict.matched)
+	{
+		WriteLog("gpu policy " + std::to_string(policy->version) + ": " + adapter->description + ", driver " + gpu.driver + ": rule " + rule->id + " (" +
+		         std::string{gpupolicy::ActionName(rule->action)} + ")" + (rule->note.empty() ? "" : ": " + rule->note) +
+		         (rule->link.empty() ? "" : " " + rule->link));
+	}
+	if ((verdict.decisive == nullptr) || (verdict.action == gpupolicy::Action::warn))
+	{
+		return;
+	}
+	// the reports of this run say it ran on a card the project doesn't support, so they don't weigh as the simulator's own bugs
+	crashreport_add_info("gpu_unsupported", verdict.decisive->id);
+	if ((verdict.action == gpupolicy::Action::useOpenGl) && (Global.GfxRenderer == "vulkan"))
+	{
+		WriteLog("gfxrenderer vulkan: not used on this card (gpu policy rule " + verdict.decisive->id + "), using opengl");
+		crashreport_add_info("gfxrenderer_fallback", "gpu policy rule " + verdict.decisive->id);
+		Global.GfxRenderer = "default";
+	}
 }
 
 void eu07_application::select_gfx_backend()
