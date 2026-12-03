@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
 #include "world/worldview.h"
+#include <array>
 #include "physics/vehicle.h"
 
 #include <format>
@@ -2583,9 +2584,16 @@ TTrack * TTrack::RaAnimate()
                         sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) ),
                         cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
                     SwitchExtension->vTrans = ac->TransGet();
-                    auto middle = location() + SwitchExtension->vTrans; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
-                    Segment->Init(middle + glm::dvec3(sina, 0.0, cosa), middle - glm::dvec3(sina, 0.0, cosa),
-                        10.0 ); // nowy odcinek
+                    // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
+                    // out in the view there and taken back into the world, the new segment is made outside it
+                    std::array<glm::dvec3, 2> ends;
+                    {
+                        world_geometry::view_scope const view{location()};
+                        auto const middle{location() + SwitchExtension->vTrans}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
+                        ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
+                        ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
+                    }
+                    Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
                     for( auto dynamic : Dynamics ) {
                         // minimalny ruch, aby przeliczyć pozycję
                         dynamic->Move( 0.000001 );

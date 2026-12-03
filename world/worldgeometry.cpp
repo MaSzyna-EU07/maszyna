@@ -211,6 +211,37 @@ glm::dvec3 plan_point(glm::dvec3 const &Point) {
 	return plan.frame * (world_point(Point) - plan.anchor);
 }
 
+glm::dvec3 plan_vector(glm::dvec3 const &Vector) {
+	auto const &plan{plan_storage()};
+	if (!plan.active)
+		return Vector;
+	return plan.frame * world_vector(Vector);
+}
+
+glm::dvec3 plan_world_point(glm::dvec3 const &Plan) {
+	auto const &plan{plan_storage()};
+	if (!plan.active)
+		return Plan;
+	// the frame is orthonormal: its transpose turns back
+	return plan.anchor + glm::transpose(plan.frame) * Plan;
+}
+
+glm::dvec3 plan_on_body(glm::dvec3 const &Plan) {
+	if (!plan_storage().active)
+		return Plan;
+	auto const &body{current_body()};
+	auto const ground{body.surface_along(plan_world_point(glm::dvec3{Plan.x, 0.0, Plan.z}))};
+	return ground + Plan.y * body.up(ground);
+}
+
+double height_above_body(glm::dvec3 const &Point) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return Point.y;
+	auto const ground{body.surface_along(Point)};
+	return glm::dot(Point - ground, body.up(ground));
+}
+
 bool curved_here() {
 	return t_view == nullptr && current_body().curved();
 }

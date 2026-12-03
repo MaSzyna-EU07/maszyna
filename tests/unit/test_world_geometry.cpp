@@ -518,9 +518,20 @@ TEST_CASE("the view: nothing on the plane; on a curved body the local axes at it
 		view_scope const view{east};
 		CHECK(glm::length(plan_point(view_point(east)) - plan) < 1e-6);
 	}
+	// back from the plan, and the directions in it
+	CHECK(glm::length(plan_world_point(plan) - east) < 1e-6);
+	CHECK(glm::length(plan_vector(planet.up(origin)) - glm::dvec3{0.0, 1.0, 0.0}) < 1e-12);
+	// a place picked in the plan 2 km away goes onto the body, at the height asked above its surface there
+	auto const picked{plan_on_body(glm::dvec3{-2'000.0, 12.0, 500.0})};
+	CHECK(height_above_body(picked) == doctest::Approx(12.0).epsilon(1e-6));
+	CHECK(glm::length(glm::dvec2{plan_point(picked).x, plan_point(picked).z} - glm::dvec2{-2'000.0, 500.0}) < 0.01);
 	clear_plan_anchor();
 	set_current_body(body::plane());
 	CHECK(plan_point(east) == east);
+	CHECK(plan_vector(east) == east);
+	CHECK(plan_world_point(east) == east);
+	CHECK(plan_on_body(east) == east);
+	CHECK(height_above_body(east) == east.y);
 }
 
 } // TEST_SUITE

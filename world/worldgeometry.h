@@ -138,6 +138,15 @@ bool curved_here();
 void set_plan_anchor(glm::dvec3 const &Anchor);
 void clear_plan_anchor();
 glm::dvec3 plan_point(glm::dvec3 const &Point);
+// a vector of the world in the axes of the plan; as it is on the plane
+glm::dvec3 plan_vector(glm::dvec3 const &Vector);
+// a point of the plan back in the world, on the tangent plane (the inverse of plan_point); as it is on the plane
+glm::dvec3 plan_world_point(glm::dvec3 const &Plan);
+// the point Plan.y above the surface of the body under the point of the plan (x, z): a place picked on a map drawn in the plan; on the
+// plane the point itself
+glm::dvec3 plan_on_body(glm::dvec3 const &Plan);
+// how high the point is above the surface of the body, along the vertical there; y on the plane
+double height_above_body(glm::dvec3 const &Point);
 
 // a point of the current body raised by a height along its vertical at the point: its y alone on the plane, as always, and in a view
 void raise(glm::dvec3 &Point, double Height);
