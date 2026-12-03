@@ -95,6 +95,53 @@ TEST_CASE("power line entry: a broken one is told, and the parser left past its 
 	check("powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 point 0 x 0 point 1 0 0 endpowerline", "three numbers");
 }
 
+TEST_CASE("power line entry: one cut short ends at its own end, the next entry is read whole")
+{
+	// a value missing right before the end of the entry: the end isn't taken for the value, so skipping the broken entry
+	// stops there and doesn't swallow the nodes after it
+	auto const check = [](std::string const &Broken, std::string_view Reason)
+	{
+		INFO(Broken);
+		cParser parser{Broken + " node -1 0 next " + entry};
+		REQUIRE(parser.getToken<std::string>() == "powerline");
+		powerline::LineDefinition line;
+		std::string error;
+		CHECK_FALSE(powerline::ReadLine(parser, glm::dvec3{0.0}, line, error));
+		CHECK(error.find(Reason) != std::string::npos);
+		CHECK(parser.getToken<std::string>() == "node");
+		CHECK(parser.getToken<std::string>() == "-1");
+		CHECK(parser.getToken<std::string>() == "0");
+		CHECK(parser.getToken<std::string>() == "next");
+		REQUIRE(parser.getToken<std::string>() == "powerline");
+		powerline::LineDefinition next;
+		CHECK(powerline::ReadLine(parser, glm::dvec3{0.0}, next, error));
+		CHECK(next.points.size() == 3);
+	};
+	std::string const wire{"powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 "};
+	check(wire + "point 1 2 endpowerline", "three numbers");
+	check(wire + "point 0 0 0 point 1 0 0 pole endpowerline", "pole of point 2");
+	check(wire + "point 0 0 0 point 1 0 0 colour 1 2 endpowerline", "colour");
+	check("powerline conductor endpowerline", "code of the conductor");
+	check("powerline conductor x diameter endpowerline", "isn't a number");
+	check("powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature endpowerline", "isn't a number");
+	// the end keyword is told apart whatever its case
+	check(wire + "point 1 2 EndPowerLine", "three numbers");
+}
+
+TEST_CASE("power line entry: one cut short by the end of the file is told and read no further")
+{
+	for (std::string const text : {"powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 point 1 2", "powerline conductor", "powerline point"})
+	{
+		INFO(text);
+		cParser parser{text};
+		REQUIRE(parser.getToken<std::string>() == "powerline");
+		powerline::LineDefinition line;
+		std::string error;
+		CHECK_FALSE(powerline::ReadLine(parser, glm::dvec3{0.0}, line, error));
+		CHECK(parser.getToken<std::string>().empty());
+	}
+}
+
 TEST_CASE("power line tube: from support to support, hanging as the span sags, as thick as the conductor")
 {
 	powerline::LineDefinition line;

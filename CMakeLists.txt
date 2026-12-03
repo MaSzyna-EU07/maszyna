@@ -884,6 +884,7 @@ set(CORE_SOURCES
 "world/powerline_catalog.cpp"
 "world/powerline_profile.cpp"
 "world/powerline_span.cpp"
+"world/powerline_reader.cpp"
 "world/powerline_line.cpp"
 "world/eventconditions.cpp"
 "utilities/wholefile.cpp"

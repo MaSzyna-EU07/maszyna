@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_line.h"
 
 #include "utilities/parser.h"
+#include "world/powerline_reader.h"
 #include "world/powerline_span.h"
 
 #include <algorithm>
@@ -35,52 +36,20 @@ double constexpr shortestSpan{0.1};
 
 std::string const endKeyword{"endpowerline"};
 
-// what is read of an entry, a token at a time, with one token kept back for the next keyword
-struct EntryReader
-{
-	cParser &input;
-	std::string pending;
-
-	std::string next(bool const ToLower = true)
-	{
-		if (false == pending.empty())
-		{
-			return std::exchange(pending, std::string{});
-		}
-		return input.getToken<std::string>(ToLower);
-	}
-	bool number(double &Value)
-	{
-		auto const text{next()};
-		if (text.empty())
-		{
-			return false;
-		}
-		char *end{nullptr};
-		Value = std::strtod(text.c_str(), &end);
-		return end != text.c_str() && *end == '\0' && std::isfinite(Value);
-	}
-	// skips the rest of the entry, up to and including its closing keyword
-	void skip()
-	{
-		auto token{next()};
-		while (false == token.empty() && token != endKeyword)
-		{
-			token = next();
-		}
-	}
-};
-
 bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 {
-	Wire.info.code = Reader.next(false);
+	if (false == Reader.Word(Wire.info.code, false))
+	{
+		Error = "the code of the conductor is missing";
+		return false;
+	}
 	static std::set<std::string, std::less<>> const keys{"diameter", "mass", "cores", "area", "modulus", "expansion", "stress", "temperature", "load"};
 	std::set<std::string, std::less<>> given;
-	auto token{Reader.next()};
+	auto token{Reader.Next()};
 	while (keys.contains(token))
 	{
 		double value{0.0};
-		if (false == Reader.number(value))
+		if (false == Reader.Number(value))
 		{
 			Error = std::format("the value of \"{}\" of conductor {} isn't a number", token, Wire.info.code);
 			return false;
@@ -122,9 +91,9 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 		{
 			Wire.referenceLoad = value;
 		}
-		token = Reader.next();
+		token = Reader.Next();
 	}
-	Reader.pending = token;
+	Reader.Unread(std::move(token));
 	auto const complete{std::ranges::all_of(keys, [&given](std::string const &Key) { return Key == "load" || given.contains(Key); })};
 	if (false == complete || Wire.diameter <= 0.0 || Wire.massPerMetre <= 0.0 || Wire.cores <= 0 || Wire.area <= 0.0 || Wire.modulus <= 0.0 || Wire.stress <= 0.0 || Wire.referenceLoad < 1.0)
 	{
@@ -137,19 +106,23 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 bool readPoint(EntryReader &Reader, glm::dvec3 const &Offset, LineDefinition &Line, std::string &Error)
 {
 	LinePoint point;
-	if (false == Reader.number(point.position.x) || false == Reader.number(point.position.y) || false == Reader.number(point.position.z))
+	if (false == Reader.Number(point.position.x) || false == Reader.Number(point.position.y) || false == Reader.Number(point.position.z))
 	{
 		Error = std::format("point {} isn't three numbers", Line.points.size() + 1);
 		return false;
 	}
 	point.position += Offset;
-	if (auto const token{Reader.next()}; token == "pole")
+	if (auto token{Reader.Next()}; token == "pole")
 	{
-		point.pole = Reader.next(false);
+		if (false == Reader.Word(point.pole, false))
+		{
+			Error = std::format("the pole of point {} is missing", Line.points.size() + 1);
+			return false;
+		}
 	}
 	else
 	{
-		Reader.pending = token;
+		Reader.Unread(std::move(token));
 	}
 	Line.points.push_back(std::move(point));
 	return true;
@@ -158,7 +131,7 @@ bool readPoint(EntryReader &Reader, glm::dvec3 const &Offset, LineDefinition &Li
 bool readColour(EntryReader &Reader, LineDefinition &Line, std::string &Error)
 {
 	glm::dvec3 colour{0.0};
-	if (false == Reader.number(colour.r) || false == Reader.number(colour.g) || false == Reader.number(colour.b))
+	if (false == Reader.Number(colour.r) || false == Reader.Number(colour.g) || false == Reader.Number(colour.b))
 	{
 		Error = "colour isn't three numbers";
 		return false;
@@ -211,16 +184,17 @@ void ring(glm::dvec3 const &Tangent, int const Sides, std::vector<glm::dvec3> &N
 bool ReadLine(cParser &Input, glm::dvec3 const &Offset, LineDefinition &Line, std::string &Error)
 {
 	Line = LineDefinition{};
-	EntryReader reader{Input, {}};
-	auto token{reader.next()};
+	EntryReader reader{Input, endKeyword};
+	auto token{reader.Next()};
 	while (false == token.empty() && token != endKeyword)
 	{
 		if (false == readPart(reader, token, Offset, Line, Error))
 		{
-			reader.skip();
+			// the end of the entry is never taken for a value, so this stops at the end of this entry
+			reader.SkipToEnd();
 			return false;
 		}
-		token = reader.next();
+		token = reader.Next();
 	}
 	if (Line.wire.info.code.empty())
 	{
