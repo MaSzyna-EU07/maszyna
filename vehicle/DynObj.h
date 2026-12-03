@@ -481,6 +481,16 @@ private:
         sound_source transmission { sound_placement::engine };
         sound_source rsEngageSlippery { sound_placement::engine }; // moved from cab
 		sound_source retarder { sound_placement::engine };
+        // the genset of a dual-mode vehicle, beside the sounds of its electric part
+        sound_source genset_engine { sound_placement::engine }; // genset: running, mixed by its revolutions
+        sound_source genset_revving { sound_placement::engine }; // gensetinc: its revolutions rising
+        sound_source genset_ignition { sound_placement::engine }; // gensetignition: the starter
+        sound_source genset_shutdown { sound_placement::engine }; // gensetshutdown: stopped
+        bool genset_cranking_last { false }; // helpers, the state of the genset in the previous update
+        bool genset_running_last { false };
+        double genset_volume { 0.0 };
+        float genset_revs_last { -1.f }; // [rpm]
+        float genset_revs_change { 0.f };
 
         void position( glm::vec3 const Location );
 		void render( physics::Vehicle const &Vehicle, double const Deltatime );
@@ -498,6 +508,7 @@ private:
         void renderFanSounds( physics::Vehicle const &Vehicle );
         void renderRelaySounds( physics::Vehicle const &Vehicle );
         void renderTransmissionSound( physics::Vehicle const &Vehicle );
+        void renderGensetSounds( physics::Vehicle const &Vehicle, double const Deltatime );
     };
     // single source per door (pair) on the centreline
     struct doorspeaker_sounds {
