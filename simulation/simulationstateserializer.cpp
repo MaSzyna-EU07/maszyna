@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "version_info.h"
 #include <set>
 #include "world/worldlogiccache.h"
+#include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
 
@@ -47,6 +48,59 @@ http://mozilla.org/MPL/2.0/.
 namespace simulation {
 
 namespace {
+
+// the origin, the scale and the turn of the scenery applied to a point of a node, as state_serializer::transform() applies them,
+// before the point goes into the world
+glm::dvec3 origin_transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad ) {
+
+    if( Scratchpad.location.rotation != glm::vec3( 0, 0, 0 ) ) {
+        auto const rotation = glm::radians( Scratchpad.location.rotation );
+        Location = glm::rotateY<double>( Location, rotation.y ); // Ra 2014-11: uwzględnienie rotacji
+    }
+    // Scale applies in local origin space — positions inside a `scale 2 2 2` block
+    // are pushed twice as far from the local origin along each axis, so a
+    // multi-node-model group (e.g. a building made of separate node models built
+    // around a shared origin) ends up looking uniformly scaled rather than just
+    // having one piece grow. Per-axis values stretch the assembly anisotropically.
+    if( false == Scratchpad.location.scale.empty() ) {
+        auto const &s = Scratchpad.location.scale.top();
+        Location.x *= static_cast<double>( s.x );
+        Location.y *= static_cast<double>( s.y );
+        Location.z *= static_cast<double>( s.z );
+    }
+    if( false == Scratchpad.location.offset.empty() ) {
+        Location += Scratchpad.location.offset.top();
+    }
+    return Location;
+}
+
+// sets the body of the scenery about to be read, and the placement on it: the fictional planet with world.planet (not in the
+// editor, which would save the scenery in the axes of the planet), the plane otherwise. returns whether it goes onto the planet
+bool place_on_planet( std::string_view const Scenariofile ) {
+
+    auto const onplanet { Global.world_planet && false == Global.editor_session && Scenariofile != "$.scn" };
+    if( Global.world_planet && false == onplanet ) {
+        WriteLog( "world.planet: the scenery stays on the plane in the editor" );
+    }
+    if( false == onplanet ) {
+        world_geometry::set_current_body( world_geometry::body::plane() );
+        world_geometry::clear_scenery_placement();
+        return false;
+    }
+    world_geometry::set_current_body( world_geometry::body::fictional_planet() );
+    world_geometry::set_scenery_placement( { world_geometry::body::fictional_planet(), world_geometry::eu07_424_anchor() } );
+    WriteLog( "world.planet: the scenery goes onto the fictional planet, its zero at latitude 0, longitude 0" );
+    return true;
+}
+
+// a model at a point of the scenery: put into the world, and with world.planet given the axes of the scenery there
+void place_instance( TAnimModel &Instance, glm::dvec3 const &Local ) {
+
+    Instance.location( world_geometry::scenery_point( Local ) );
+    if( auto const *placement { world_geometry::current_scenery_placement() }; placement != nullptr ) {
+        Instance.basis( placement->frame( Local ) );
+    }
+}
 
 double vehicle_length( std::string const &Folder, std::string const &Type ) {
 
@@ -220,9 +274,13 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // the weather section of the previous scenery doesn't carry over
     simulation::Environment.weather().reset();
 
+    // world.planet: the scenery goes onto the fictional planet as it is read. its binary files hold it on the plane, so they're
+    // neither read nor written then
+    auto const onplanet { place_on_planet( Scenariofile ) };
+
     // compilation to binary file isn't supported for rainsted-created overrides
     // NOTE: we postpone actual loading of the scene until we process time, season and weather data
-    auto const binaryterrain { true == Global.file_binary_terrain && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+    auto const binaryterrain { true == Global.file_binary_terrain && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
 
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain ) };
 
@@ -412,6 +470,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     scene::Groups.close();
     scene::Layers.close();
+    // what is made from here on is made from what was placed already
+    world_geometry::clear_scenery_placement();
 
     if( true == state->recording ) {
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
@@ -443,6 +503,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	if( true == Global.file_binary_terrain
      && false == state->scratchpad.binary.terrain
      && true == state->scratchpad.binary.terrain_textfiles.empty()
+	 && false == world_geometry::current_body().curved()
 	 && state->scenariofile != "$.scn" ) {
 		// if we didn't find usable binary version of the scenario files, create them now for future use
 		// as long as the scenario file wasn't rainsted-created base file override.
@@ -576,7 +637,7 @@ state_serializer::deserialize_camera( cParser &Input, scene::scratch_data &Scrat
     if( into < 0 )
         into = ++Global.iCameraLast;
     if( into < 10 ) { // przepisanie do odpowiedniego miejsca w tabelce
-        Global.FreeCameraInit[ into ] = xyz;
+        Global.FreeCameraInit[ into ] = world_geometry::scenery_point( xyz );
         Global.FreeCameraInitAngle[ into ] =
             glm::dvec3(
                 glm::radians( abc.x ),
@@ -1219,7 +1280,7 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
                 ( entry.has_scale ? &entry.scale : nullptr ),
                 false == entry.notransition );
             if( twin == nullptr ) { twin = instance; }
-            instance->location( transform( entry.location, Scratchpad ) );
+            place_instance( *instance, origin_transform( entry.location, Scratchpad ) );
 
             // location of the first definition is known from its node keyword, which went through the parser
             auto const first { loaded == 0 };
@@ -1421,6 +1482,11 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad ) {
     auto &binary { Scratchpad.binary };
 
     replace_slashes( File );
+    if( nullptr != world_geometry::current_scenery_placement() ) {
+        // the file holds the geometry on the plane, and the scenery goes onto the planet
+        WriteLog( "Included SBT file: " + File + " ignored, the scenery goes onto the planet (world.planet)" );
+        return;
+    }
     if( false == binary.terrain_textfiles.empty() ) {
         // the scenery keeps its terrain in files of the current format, which don't mix with a file holding all of its geometry
         WriteLog( "Included SBT file: " + File + " ignored, the scenery uses terrain files" );
@@ -1511,10 +1577,12 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
     auto const textfile { Global.asCurrentSceneryPath + File + ".txtf" };
     auto const binaryfile { Global.asCurrentSceneryPath + File + scene::binary_terrain_extension() };
     auto const textpresent { FileExists( textfile ) };
-    // binary file holds the geometry where the text alone puts it, it can't stand in for a file placed with an offset or rotation
+    // binary file holds the geometry where the text alone puts it, it can't stand in for a file placed with an offset or rotation,
+    // nor on the planet (world.planet)
     auto const relocated {
         ( false == Scratchpad.location.offset.empty() && Scratchpad.location.offset.top() != glm::dvec3( 0.0 ) )
-     || ( Scratchpad.location.rotation != glm::vec3( 0.f ) ) };
+     || ( Scratchpad.location.rotation != glm::vec3( 0.f ) )
+     || ( nullptr != world_geometry::current_scenery_placement() ) };
 
     auto state { scene::terrain_file::state::text };
     if( true == relocated ) {
@@ -1814,7 +1882,7 @@ state_serializer::deserialize_model( cParser &Input, scene::scratch_data &Scratc
     }
 
     if( instance->Load( &Input, false ) ) {
-        instance->location( transform( location, Scratchpad ) );
+        place_instance( *instance, origin_transform( location, Scratchpad ) );
     }
     else {
         // model nie wczytał się - ignorowanie node
@@ -1985,25 +2053,8 @@ state_serializer::skip_until( cParser &Input, std::string const &Token ) {
 glm::dvec3
 state_serializer::transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad ) {
 
-    if( Scratchpad.location.rotation != glm::vec3( 0, 0, 0 ) ) {
-        auto const rotation = glm::radians( Scratchpad.location.rotation );
-        Location = glm::rotateY<double>( Location, rotation.y ); // Ra 2014-11: uwzględnienie rotacji
-    }
-    // Scale applies in local origin space — positions inside a `scale 2 2 2` block
-    // are pushed twice as far from the local origin along each axis, so a
-    // multi-node-model group (e.g. a building made of separate node models built
-    // around a shared origin) ends up looking uniformly scaled rather than just
-    // having one piece grow. Per-axis values stretch the assembly anisotropically.
-    if( false == Scratchpad.location.scale.empty() ) {
-        auto const &s = Scratchpad.location.scale.top();
-        Location.x *= static_cast<double>( s.x );
-        Location.y *= static_cast<double>( s.y );
-        Location.z *= static_cast<double>( s.z );
-    }
-    if( false == Scratchpad.location.offset.empty() ) {
-        Location += Scratchpad.location.offset.top();
-    }
-    return Location;
+    // with world.planet the point goes onto the body
+    return world_geometry::scenery_point( origin_transform( Location, Scratchpad ) );
 }
 
 /*

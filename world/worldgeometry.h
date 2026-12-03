@@ -100,6 +100,11 @@ void set_current_body(body const &Body);
 // turns by 0.157 mrad per kilometre, so not one vertical per segment (docs/world-format-eu07.md, section 6)
 double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 const &Position);
 
+// a point of the current body raised by a height along its vertical at the point: its y alone on the plane, as always
+void raise(glm::dvec3 &Point, double Height);
+// the vector that raises a point of the current body by a height: (0, Height, 0) on the plane
+glm::dvec3 lift(glm::dvec3 const &Point, double Height);
+
 // the local frame of the body at a point, as the axes of .scn have it: the rows are the west, the vertical and the north at the
 // point, in the body's system, so the frame times a vector of the body gives it in the local axes (x to the west, y up, z to the
 // north). the renderer turns the world with it at the camera, so that its up is +y there (docs/world-format-eu07.md, step 4).

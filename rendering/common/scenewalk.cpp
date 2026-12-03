@@ -989,7 +989,8 @@ void scene_walk::Render(TAnimModel *Instance)
 		// signature and the same scale flows naturally into Render_Alpha and
 		// any other recursive callers.
 		auto const &scale = Instance->Scale();
-		bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f );
+		// an instance with the axes of a scenery put on a curved body takes the same path, the axes put before the angles
+		bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f ) || Instance->has_basis();
 		if( scaled ) {
 			// Per-axis scale applied between rotation and the submodel-local
 			// chain: build the per-instance transform here so we can inject
@@ -998,6 +999,7 @@ void scene_walk::Render(TAnimModel *Instance)
 			auto const Position = Instance->location() - m_renderpass.pass_camera.position();
 			auto const Angle = Instance->vAngle;
 			::glTranslated( Position.x, Position.y, Position.z );
+			if( Instance->has_basis() ) ::glMultMatrixd( glm::value_ptr( glm::dmat4( Instance->basis() ) ) );
 			if( Angle.y != 0.0 ) ::glRotated( Angle.y, 0.f, 1.f, 0.f );
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
@@ -2924,7 +2926,8 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 	if (Instance->pModel)
 	{
 		auto const &scale = Instance->Scale();
-		bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f );
+		// an instance with the axes of a scenery put on a curved body takes the same path, the axes put before the angles
+		bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f ) || Instance->has_basis();
 		if( scaled ) {
 			// scaled instance: build the per-instance transform locally and call
 			// the distance-only Render_Alpha so we can inject glScalef before
@@ -2933,6 +2936,7 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 			auto const Position = Instance->location() - m_renderpass.pass_camera.position();
 			auto const Angle = Instance->vAngle;
 			::glTranslated( Position.x, Position.y, Position.z );
+			if( Instance->has_basis() ) ::glMultMatrixd( glm::value_ptr( glm::dmat4( Instance->basis() ) ) );
 			if( Angle.y != 0.0 ) ::glRotated( Angle.y, 0.f, 1.f, 0.f );
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );

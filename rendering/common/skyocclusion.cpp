@@ -815,6 +815,8 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 					continue;
 				// placed as the walk of the scene places it: translated, turned about y, x, z, scaled
 				auto transform{glm::translate(map_transform(), instance->location())};
+				if (instance->has_basis())
+					transform = transform * glm::dmat4{instance->basis()};
 				auto const &angle{instance->vAngle};
 				if (angle.y != 0.f)
 					transform = glm::rotate(transform, glm::radians(static_cast<double>(angle.y)), glm::dvec3{0.0, 1.0, 0.0});

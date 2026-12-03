@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/inionlysettings.h"
 #include "utilities/utilities.h"
 #include "world/catenary_span.h"
+#include "world/worldimport.h"
 #include "Console.h"
 #include "scripting/PyInt.h"
 #include "utilities/Timer.h"
@@ -528,6 +529,8 @@ bool global_settings::ConfigParseInput(cParser& Parser, const std::string& token
         ParseOne(Parser, FreeFlyModeFlag);
         Parser.getTokens(3, false);
         Parser >> FreeCameraInit[0].x >> FreeCameraInit[0].y >> FreeCameraInit[0].z;
+        // from the config block of a scenery put onto the planet (world.planet), onto the planet as well
+        FreeCameraInit[0] = world_geometry::scenery_point(FreeCameraInit[0]);
         return true;
     }
 
@@ -923,6 +926,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "world.binary")
     {
         ParseOne(Parser, world_binary, 1, false);
+        return true;
+    }
+
+    if (token == "world.planet")
+    {
+        ParseOne(Parser, world_planet, 1, false);
         return true;
     }
 
@@ -2665,6 +2674,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "sky.cameraplace", sky_camera_place );
+    export_as_text( Output, "world.planet", world_planet );
     export_as_text( Output, "file.binary.terrain.checksum", std::string( file_binary_terrain_checksum == 0 ? "off" : file_binary_terrain_checksum == 1 ? "simple" : "full" ) );
     export_as_text( Output, "inactivepause", bInactivePause );
     export_as_text( Output, "slowmotion", iSlowMotionMask );

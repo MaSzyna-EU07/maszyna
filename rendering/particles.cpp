@@ -310,6 +310,10 @@ smoke_source::location() const {
             auto const rotationy { glm::angleAxis( glm::radians( m_owner.node->Angles().y ), glm::vec3{ 0.f, 1.f, 0.f } ) };
             auto const rotationz { glm::angleAxis( glm::radians( m_owner.node->Angles().z ), glm::vec3{ 0.f, 0.f, 1.f } ) };
             location = rotationy * rotationx * rotationz * glm::vec3{ m_offset };
+            if( m_owner.node->has_basis() ) {
+                // the axes of a scenery put on a curved body
+                location = m_owner.node->basis() * location;
+            }
             location += m_owner.node->location();
             break;
         }

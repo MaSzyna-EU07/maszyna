@@ -33,6 +33,28 @@ struct placement {
 // body that leaves the zero in its direction (Vincenty's direct formula; on a sphere the great circle), the height along the vertical
 position place_on_body(body const &Body, placement const &Placement, glm::dvec3 const &Local);
 
+// the axes of .scn at a point of the flat scenery, put on the body: the columns are the world directions of x (west), y (up) and z (north)
+// there. y is the vertical of the body at the placed point and z the direction the projection takes the north of the scenery to,
+// across the vertical; the frame is orthonormal and right-handed. a direction of the scenery at the point goes onto the body as
+// frame * direction
+glm::dmat3 placement_frame(body const &Body, placement const &Placement, glm::dvec3 const &Local);
+
+// a flat scenery put onto a body as it is read (world.planet): every point the loader places goes through place(), every direction
+// and orientation through frame() at its point
+struct scenery_placement {
+	body Body{body::plane()};
+	placement Placement{};
+
+	glm::dvec3 place(glm::dvec3 const &Local) const;
+	glm::dmat3 frame(glm::dvec3 const &Local) const;
+};
+// the placement of the scenery being read, nullptr when it stays on the plane as it always did
+scenery_placement const *current_scenery_placement();
+void set_scenery_placement(scenery_placement const &Placement);
+void clear_scenery_placement();
+// a point of the scenery being read as it goes into the world: put on the body while a placement is set, as it was otherwise
+glm::dvec3 scenery_point(glm::dvec3 const &Local);
+
 // the grid EU07-424 of the fictional sceneries (the //$g EU07-424 <east> <north> lines, kilometres) on the shared fictional planet:
 // the whole grid is one projection around its anchor, the point of latitude 0 and longitude 0, where the grid point of 500 km east
 // and 500 km north lies, with the north of the grid the north of the planet. so the sceneries of the grid join each other exactly

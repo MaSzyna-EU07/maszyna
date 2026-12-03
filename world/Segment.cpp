@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/Track.h"
 #include "rendering/renderer.h"
+#include "world/worldimport.h"
+#include "world/worldgeometry.h"
 
 void
 segment_data::deserialize( cParser &Input, glm::dvec3 const &Offset ) {
@@ -30,6 +32,20 @@ segment_data::deserialize( cParser &Input, glm::dvec3 const &Offset ) {
     Input
         >> rolls[ 1 ]
         >> radius;
+    if( auto const *placement { world_geometry::current_scenery_placement() }; placement != nullptr ) {
+        // world.planet: the ends go onto the body, and the control vectors turn with the axes of the scenery at their ends
+        if( ( points[ segment_data::point::control1 ] == glm::dvec3( 0.0 ) ) && ( points[ segment_data::point::control2 ] == glm::dvec3( 0.0 ) ) ) {
+            // a straight of the scenery follows the surface of the body: its controls at the thirds, turned with the ends, bend it with
+            // the body. TTrack straightens it back into the chord where it bulges by less than 2 cm, that is up to about 1.1 km
+            auto const third { ( points[ segment_data::point::end ] - points[ segment_data::point::start ] ) / 3.0 };
+            points[ segment_data::point::control1 ] = third;
+            points[ segment_data::point::control2 ] = -third;
+        }
+        points[ segment_data::point::control1 ] = placement->frame( points[ segment_data::point::start ] ) * points[ segment_data::point::control1 ];
+        points[ segment_data::point::control2 ] = placement->frame( points[ segment_data::point::end ] ) * points[ segment_data::point::control2 ];
+        points[ segment_data::point::start ] = placement->place( points[ segment_data::point::start ] );
+        points[ segment_data::point::end ] = placement->place( points[ segment_data::point::end ] );
+    }
 }
 
 
@@ -96,17 +112,20 @@ bool TSegment::Init(glm::dvec3 &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 N
         if (fRoll1 != 0.0)
         { // tylko jeśli jest przechyłka
             double w1 = std::abs(std::sin(fRoll1) * 0.75); // 0.5*w2+0.0325; //0.75m dla 1.435
-            Point1.y += w1; // modyfikacja musi być przed policzeniem dalszych parametrów
+            // along the vertical at the end, y alone on the plane
+            auto const lift { world_geometry::lift( Point1, w1 ) };
+            Point1 += lift; // modyfikacja musi być przed policzeniem dalszych parametrów
             if (bCurve)
-                CPointOut.y += w1; // prosty ma wektory jednostkowe
+                CPointOut += lift; // prosty ma wektory jednostkowe
             pOwner->MovedUp1(static_cast<float>(w1)); // zwrócić trzeba informację o podwyższeniu podsypki
         }
         if (fRoll2 != 0.f)
         {
             double w2 = std::abs(std::sin(fRoll2) * 0.75); // 0.5*w2+0.0325; //0.75m dla 1.435
-            Point2.y += w2; // modyfikacja musi być przed policzeniem dalszych parametrów
+            auto const lift { world_geometry::lift( Point2, w2 ) };
+            Point2 += lift; // modyfikacja musi być przed policzeniem dalszych parametrów
             if (bCurve)
-                CPointIn.y += w2; // prosty ma wektory jednostkowe
+                CPointIn += lift; // prosty ma wektory jednostkowe
             // zwrócić trzeba informację o podwyższeniu podsypki
         }
     }
@@ -483,7 +502,12 @@ glm::dvec3 TSegment::uneven_bend( double const Distance ) const {
             point += direction * ( ( At - on ) / glm::length( direction ) );
         }
         // the buckle left out: its curvature is taken on its own, see buckle_bend()
-        return stray( point, pOwner->uneven_at( At, m_setting.path ), At, glm::dvec3 { 0.0 } ); };
+        auto const offset { stray( point, pOwner->uneven_at( At, m_setting.path ), At, glm::dvec3 { 0.0 } ) };
+        if( auto const &body { world_geometry::current_body() }; body.curved() ) {
+            // in the local axes of the body at the point, see uneven_on_body()
+            return glm::transpose( world_geometry::local_frame( body, point ) ) * offset;
+        }
+        return offset; };
     return ( strayed( Distance + reach ) - 2.0 * strayed( Distance ) + strayed( Distance - reach ) ) / ( reach * reach );
 }
 
@@ -537,13 +561,34 @@ void TSegment::RaPositionGet(double const fDistance, glm::dvec3 &position, glm::
     // direction and slope stay as designed: the physics takes the curve radius and the grade from them, and the curvature of a buckle
     // on its own (buckle_bend())
     auto const gauge { std::max( std::abs( pOwner->fTrackWidth ), 0.1f ) };
-    glm::dvec3 const across { -std::cos( rotation.z ), 0.0, -std::sin( rotation.z ) };
     auto const amount { m_setting.uneven ? pOwner->uneven_at( fDistance, m_setting.path ) : track_uneven::amounts {} };
+    if( world_geometry::current_body().curved() ) {
+        uneven_on_body( fDistance, gauge, amount, position, rotation );
+        return;
+    }
+    glm::dvec3 const across { -std::cos( rotation.z ), 0.0, -std::sin( rotation.z ) };
     rotation.x += static_cast<float>( track_uneven::stray_up_per_mm * (
         amount.up * track_uneven::roll( position, across, gauge )
       + amount.cross * track_uneven::level( position, across ) / gauge ) );
     position += track_uneven::across_only( stray( position, amount, fDistance, across ), across );
 };
+
+void TSegment::uneven_on_body( double const Distance, double const Gauge, track_uneven::amounts const &Amount, glm::dvec3 &Position, glm::vec3 &Rotation ) const {
+    // the field is laid out across the path and up in the local axes of the body at the point (x west, y up, z north), as it is in
+    // the world on the plane, and the offset goes back to the world
+    auto const frame { world_geometry::local_frame( world_geometry::current_body(), Position ) };
+    auto const toworld { glm::transpose( frame ) };
+    auto const chord { FastGetPoint_1() - FastGetPoint_0() };
+    auto along { chord };
+    if( false == fTs.empty() ) {
+        along = FastGetDirection( FastGetTFromS( std::clamp( Distance, 0.0, fLength ) ), 0.1 / fLength );
+    }
+    auto const across { track_uneven::across_of( frame * along, frame * chord ) };
+    Rotation.x += static_cast<float>( track_uneven::stray_up_per_mm * (
+        Amount.up * track_uneven::roll( Position, toworld * across, Gauge )
+      + Amount.cross * track_uneven::level( Position, across ) / Gauge ) );
+    Position += toworld * track_uneven::across_only( stray( Position, Amount, Distance, across ), across );
+}
 
 void TSegment::plan_frame( double const Distance, glm::dvec3 &Point, glm::dvec3 &Across ) const {
     if( fTs.empty() ) {

@@ -111,4 +111,46 @@ TEST_CASE("the sceneries of the grid EU07-424 join each other exactly on the fic
 	CHECK(to_metres(zero).x == doctest::Approx(planet.a).epsilon(1e-12));
 }
 
+TEST_CASE("the frame of the import: the local axes at the zero, orthonormal everywhere, the way the points go") {
+	auto const planet{body::fictional_planet()};
+	auto const anchor{eu07_424_anchor()};
+	// at the zero, with the north of the scenery the north of the body: the local frame of the body there
+	auto const zero{placement_frame(planet, anchor, glm::dvec3{0.0})};
+	auto const local{glm::transpose(local_frame(planet, to_metres(place_on_body(planet, anchor, glm::dvec3{0.0}))))};
+	for (int column = 0; column < 3; ++column) {
+		CHECK(glm::length(zero[column] - local[column]) < 1e-6);
+	}
+	for (auto const &point : {glm::dvec3{0.0}, glm::dvec3{-30'000.0, 12.0, 40'000.0}, glm::dvec3{65'000.0, -3.0, -65'000.0}}) {
+		auto const frame{placement_frame(planet, anchor, point)};
+		CHECK(glm::length(frame[0]) == doctest::Approx(1.0));
+		CHECK(glm::length(frame[1]) == doctest::Approx(1.0));
+		CHECK(glm::length(frame[2]) == doctest::Approx(1.0));
+		CHECK(std::abs(glm::dot(frame[0], frame[1])) < 1e-9);
+		CHECK(std::abs(glm::dot(frame[1], frame[2])) < 1e-9);
+		CHECK(glm::dot(glm::cross(frame[0], frame[1]), frame[2]) == doctest::Approx(1.0));
+		// y is the vertical of the body at the placed point
+		auto const placed{to_metres(place_on_body(planet, anchor, point))};
+		CHECK(glm::length(frame[1] - planet.up(placed)) < 1e-12);
+		// a step of a metre along each axis of the scenery goes along the frame, within the bending of the projection
+		for (int axis = 0; axis < 3; ++axis) {
+			glm::dvec3 step{0.0};
+			step[axis] = 1.0;
+			auto const moved{to_metres(place_on_body(planet, anchor, point + step)) - placed};
+			CHECK(glm::length(moved - frame * step) < 1e-4);
+		}
+	}
+}
+
+TEST_CASE("the placement of the scenery being read: none until set, the projection and its frame while set") {
+	CHECK(current_scenery_placement() == nullptr);
+	set_scenery_placement({body::fictional_planet(), eu07_424_anchor()});
+	auto const *placement{current_scenery_placement()};
+	REQUIRE(placement != nullptr);
+	glm::dvec3 const point{120.0, 4.0, -350.0};
+	CHECK(placement->place(point) == to_metres(place_on_body(body::fictional_planet(), eu07_424_anchor(), point)));
+	CHECK(placement->frame(point) == placement_frame(body::fictional_planet(), eu07_424_anchor(), point));
+	clear_scenery_placement();
+	CHECK(current_scenery_placement() == nullptr);
+}
+
 } // TEST_SUITE

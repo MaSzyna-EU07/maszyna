@@ -79,6 +79,61 @@ position place_on_body(body const &Body, placement const &Placement, glm::dvec3 
 	return from_metres(to_cartesian(Body, {point.latitude, point.longitude, Placement.height + Local.y}));
 }
 
+glm::dmat3 placement_frame(body const &Body, placement const &Placement, glm::dvec3 const &Local) {
+	// the north from the points 10 m north and south of the point: the micrometres of the positions leave it 1e-7 off at most
+	double constexpr step{10.0};
+	auto const centre{to_metres(place_on_body(Body, Placement, Local))};
+	auto const ahead{to_metres(place_on_body(Body, Placement, Local + glm::dvec3{0.0, 0.0, step}))};
+	auto const behind{to_metres(place_on_body(Body, Placement, Local - glm::dvec3{0.0, 0.0, step}))};
+	auto const up{Body.up(centre)};
+	auto const along{ahead - behind};
+	auto const north{glm::normalize(along - up * glm::dot(along, up))};
+	auto const west{glm::cross(up, north)};
+	return glm::dmat3{west, up, north};
+}
+
+glm::dvec3 scenery_placement::place(glm::dvec3 const &Local) const {
+	return to_metres(place_on_body(Body, Placement, Local));
+}
+
+glm::dmat3 scenery_placement::frame(glm::dvec3 const &Local) const {
+	return placement_frame(Body, Placement, Local);
+}
+
+namespace {
+
+struct placement_state {
+	scenery_placement placement;
+	bool active{false};
+};
+
+placement_state &placement_storage() {
+	static placement_state storage;
+	return storage;
+}
+
+} // namespace
+
+scenery_placement const *current_scenery_placement() {
+	auto const &storage{placement_storage()};
+	return storage.active ? &storage.placement : nullptr;
+}
+
+void set_scenery_placement(scenery_placement const &Placement) {
+	auto &storage{placement_storage()};
+	storage.placement = Placement;
+	storage.active = true;
+}
+
+void clear_scenery_placement() {
+	placement_storage().active = false;
+}
+
+glm::dvec3 scenery_point(glm::dvec3 const &Local) {
+	auto const *placement{current_scenery_placement()};
+	return (placement != nullptr ? placement->place(Local) : Local);
+}
+
 placement eu07_424_anchor() {
 	return {};
 }

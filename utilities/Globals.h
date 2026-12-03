@@ -126,6 +126,11 @@ struct global_settings {
     // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
     // worked out for 52 degrees north, 19 east, as always
     bool sky_camera_place{ true };
+    // world.planet: a scenery read from its .scn is put onto the shared fictional planet as it is read (docs/world-format-eu07.md,
+    // step 7), its zero at the anchor of the grid EU07-424 (latitude 0, longitude 0), the north of the scenery the north of the planet.
+    // a test of the curved body from end to end, not the import of the world format; not in the editor, which would save the
+    // scenery in the axes of the planet. off by default: the scenery stays on the plane, as always
+    bool world_planet{ false };
     int file_binary_terrain_checksum{ 1 }; // check of a binary terrain file (.btf) against its text: 0 = none, 1 = length of the text, 2 = length and checksum
 	bool file_binary_terrain_state{true};
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load

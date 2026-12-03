@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 #include "world/TrackRails.h"
 #include "world/TrackCheck.h"
 #include "simulation/simulation.h"
@@ -53,6 +54,8 @@ TIsolated *TIsolated::pRoot = nullptr;
 
 namespace {
 
+using world_geometry::raise;
+
 // a part of a switch path, shaped like the path itself: heights on the rail heads, straights made of their own points
 void init_switch_piece( TSegment &Segment, segment_data const &Piece, bool const Rail ) {
 
@@ -61,8 +64,8 @@ void init_switch_piece( TSegment &Segment, segment_data const &Piece, bool const
     auto cp2 { Piece.points[ segment_data::point::control2 ] };
     auto p2 { Piece.points[ segment_data::point::end ] };
     if( Rail ) {
-        p1.y += 0.18;
-        p2.y += 0.18;
+        raise( p1, 0.18 );
+        raise( p2, 0.18 );
     }
     // one with its radius given is a curve however gently it bends, as a short path bent with the curve it's laid into
     if( Piece.radius == 0.f
@@ -941,8 +944,8 @@ void TTrack::init_segments( bool const Initial ) {
         { // zero na główce szyny
           // TODO: delay these calculations unti rail profile and thus height is known
             auto const railheight { 0.18 };
-            p1.y += railheight;
-            p2.y += railheight;
+            raise( p1, railheight );
+            raise( p2, railheight );
             // na przechyłce doliczyć jeszcze pół przechyłki
         }
 
@@ -1034,8 +1037,8 @@ void TTrack::init_segments( bool const Initial ) {
         { // zero na główce szyny
           // TODO: delay these calculations unti rail profile and thus height is known
             auto const railheight { 0.18 };
-            p1.y += railheight;
-            p2.y += railheight;
+            raise( p1, railheight );
+            raise( p2, railheight );
             // na przechyłce doliczyć jeszcze pół przechyłki?
         }
 
@@ -1098,8 +1101,8 @@ void TTrack::init_segments( bool const Initial ) {
         { // zero na główce szyny
           // TODO: delay these calculations unti rail profile and thus height is known
             auto const railheight{ 0.18 };
-            p3.y += railheight;
-            p4.y += railheight;
+            raise( p3, railheight );
+            raise( p4, railheight );
             // na przechyłce doliczyć jeszcze pół przechyłki?
         }
 
