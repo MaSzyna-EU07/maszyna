@@ -121,7 +121,9 @@ struct segment {
 inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
 // splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
 // and their start state on its tape. returns the empty string on success, the reason of the failure otherwise
-std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, statement_table &Table, std::vector<segment> &Segments);
+// Includes: the places the outermost parser opened its includes at (parser_tape::writer::includes()), where a run of the included
+// files ends and another begins, though no statement of the scenario file stands between them
+std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments);
 // the file of a shared segment, in the folder of the sceneries
 std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t Hash);
 

@@ -75,6 +75,10 @@ public:
 	state const &last_state() const { return m_previous; }
 	// the names of the files the tape refers to, in the order of their indices
 	std::vector<std::string> const &files() const { return m_files; }
+	// notes that the outermost parser opens an include here; kept beside the tape, not on it
+	void mark_include() { m_includes.push_back(m_bytes.size()); }
+	// the places the outermost parser opened its includes at, in order
+	std::vector<std::size_t> const &includes() const { return m_includes; }
 
 private:
 	std::uint32_t file_index(std::string_view Name);
@@ -84,6 +88,7 @@ private:
 	std::unordered_map<std::string, std::uint32_t> m_fileindices;
 	state m_previous;
 	std::size_t m_entries{0};
+	std::vector<std::size_t> m_includes;
 };
 
 // replays a tape, an entry at a time; the bytes have to outlive the reader

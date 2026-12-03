@@ -740,11 +740,12 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         state->statements.start_regions = world_logic_cache::with_bound_regions( state->statements, regions_around_vehicles() );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
+        auto const includes { state->recorder.includes() };
         auto const bytes { state->recorder.finish() };
         // the tape in segments: the runs of statements of the included files (the map) go into files shared by the scenarios
         auto const writtenfile { FileOnDiskToWrite( cachefile ) };
         std::vector<world_logic_cache::segment> segments;
-        auto error { world_logic_cache::split_tape( bytes, files, state->statements, segments ) };
+        auto error { world_logic_cache::split_tape( bytes, files, includes, state->statements, segments ) };
         if( true == error.empty() ) {
             error = world_logic_cache::write_split( writtenfile, cache_folder( writtenfile ), segments, files, logic_cache_engine(), state->cachesettings, state->statements );
         }

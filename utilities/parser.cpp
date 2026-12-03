@@ -577,6 +577,11 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 		}
 	}
 
+	if (m_recorder != nullptr)
+	{
+		// an include of the outermost file: where the runs of the map and of the scenario part on the tape (world_logic_cache::split_tape)
+		m_recorder->tape->mark_include();
+	}
 	mIncludeParser = std::make_shared<cParser>(
 		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, readParameters(srcParser)
 	);

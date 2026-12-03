@@ -143,6 +143,7 @@ namespace {
 struct recorded_scenario {
 	std::string tape;
 	std::vector<std::string> files;
+	std::vector<std::size_t> includes;
 	world_logic_cache::statement_table table;
 	// the tokens of each statement
 	std::vector<std::vector<std::string>> tokens;
@@ -175,6 +176,7 @@ recorded_scenario record_scenario(test::scratch_folder const &Folder, std::strin
 		}
 	}
 	result.files = recorder.files();
+	result.includes = recorder.includes();
 	result.tape = recorder.finish();
 	return result;
 }
@@ -213,8 +215,8 @@ TEST_CASE("the tape splits into the segments of the map, shared by the scenarios
 	REQUIRE(b.table.statements.size() == 2001);
 	std::vector<world_logic_cache::segment> segmentsa;
 	std::vector<world_logic_cache::segment> segmentsb;
-	REQUIRE(world_logic_cache::split_tape(a.tape, a.files, a.table, segmentsa).empty());
-	REQUIRE(world_logic_cache::split_tape(b.tape, b.files, b.table, segmentsb).empty());
+	REQUIRE(world_logic_cache::split_tape(a.tape, a.files, a.includes, a.table, segmentsa).empty());
+	REQUIRE(world_logic_cache::split_tape(b.tape, b.files, b.includes, b.table, segmentsb).empty());
 	// a: its node, those of the include, its node; b: its node, those of the include
 	REQUIRE(segmentsa.size() == 3);
 	REQUIRE(segmentsb.size() == 2);
@@ -263,12 +265,26 @@ TEST_CASE("the tape splits into the segments of the map, shared by the scenarios
 	std::filesystem::remove(world_logic_cache::segment_file_name(scenery, segmentsa[1].shared));
 	CHECK_FALSE(world_logic_cache::read_split(folder.path("b.logic.eu07"), scenery, engine, settings, back, table).empty());
 
+	// the map and the events of the scenario included one after the other: the map is still the same segment
+	folder.write("events_d.inc", "node 7 0 g model 0 0 0 none 7 endmodel\n");
+	folder.write("d.scn", "include part.inc end\ninclude events_d.inc end\n");
+	auto d{record_scenario(folder, "d.scn")};
+	std::vector<world_logic_cache::segment> segmentsd;
+	REQUIRE(world_logic_cache::split_tape(d.tape, d.files, d.includes, d.table, segmentsd).empty());
+	REQUIRE(segmentsd.size() == 2);
+	CHECK(segmentsd[0].shared == segmentsa[1].shared);
+	CHECK(segmentsd[1].shared == 0);
+	for (std::size_t index = 0; index < d.table.statements.size(); ++index) {
+		int line{0};
+		CHECK(replayed_tokens(segmentsd, d.table, index, line) == d.tokens[index]);
+	}
+
 	// a small run of an include stays with the scenario
 	folder.write("small.inc", "node 9 0 s model 0 0 0 none 9 endmodel\n");
 	folder.write("c.scn", "include small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
 	auto c{record_scenario(folder, "c.scn")};
 	std::vector<world_logic_cache::segment> segmentsc;
-	REQUIRE(world_logic_cache::split_tape(c.tape, c.files, c.table, segmentsc).empty());
+	REQUIRE(world_logic_cache::split_tape(c.tape, c.files, c.includes, c.table, segmentsc).empty());
 	REQUIRE(segmentsc.size() == 2);
 	CHECK(segmentsc[0].shared == 0);
 }

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <map>
+#include <optional>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -589,32 +590,42 @@ std::string read_segment(std::string const &Sceneryfolder, std::uint64_t const E
 
 } // namespace
 
-std::string split_tape(std::string_view const Tape, std::vector<std::string> const &Files, statement_table &Table, std::vector<segment> &Segments) {
+std::string split_tape(std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments) {
 	Segments.clear();
 	auto &statements{Table.statements};
 	if (statements.empty() || Tape.empty())
 		return "no statements";
 	parser_tape::reader reader{Tape};
 	std::vector<statement_origin> origins(statements.size());
+	// the include the statement begins, if any: the last place an include of the outermost file opened at within its entries
+	std::vector<std::optional<std::size_t>> opened(statements.size());
 	for (std::size_t index = 0; index < statements.size(); ++index) {
-		reader.seek(static_cast<std::size_t>(statements[index].offset), statement_end(Table, index, Tape.size()), statements[index].start, Files);
+		auto const begin{static_cast<std::size_t>(statements[index].offset)};
+		auto const end{statement_end(Table, index, Tape.size())};
+		reader.seek(begin, end, statements[index].start, Files);
 		origins[index] = origin_of(reader);
+		auto const after{std::ranges::lower_bound(Includes, end)};
+		if (after != Includes.begin() && *std::prev(after) >= begin)
+			opened[index] = *std::prev(after);
 	}
-	// the runs of statements of the same origin, each into a tape of its own. what an include does as it closes (the end of the
-	// group of a template) comes on the tape ahead of the first token after it, so it goes with the run of the include: the same
-	// whether the scenario has statements after the include or not
+	// the runs of statements of the same origin, each into a tape of its own; a run of the included files ends where another
+	// include of the outermost file opens. the entries at the boundary (the end of the group of a template, as an include closes,
+	// comes on the tape ahead of the first token after it) go with the run they end: those ahead of the opening of the next include,
+	// or ahead of the first token of a statement of the scenario file after a run of the included files. so the bytes of a run are
+	// the same whatever the scenario has around it
 	std::vector<statement> moved(statements.size());
 	std::size_t first{0};
-	auto skipfirst{false};
+	// where the first statement of the run is copied from, if not from its beginning, and whether its leading entries went before
+	std::optional<std::size_t> from;
+	auto skipleading{false};
 	while (first < statements.size()) {
-		auto last{first + 1};
-		while (last < statements.size() && origins[last].included == origins[first].included)
-			++last;
 		auto const shared{origins[first].included};
+		auto last{first + 1};
+		while (last < statements.size() && origins[last].included == shared && !(shared && opened[last].has_value()))
+			++last;
 		parser_tape::writer writer;
-		// a shared segment starts in the file of its first token, with nothing of the scenario file which led to it, so the same
-		// run read by another scenario gives the same bytes. the tokens read from an include know no line of the scenario file
-		// (cParser::LineMain() is -1 for them), so they are the same in every scenario too
+		// a shared segment starts in the file of its first token, with nothing of the scenario file which led to it. the tokens
+		// read from an include know no line of the scenario file (cParser::LineMain() is -1 for them)
 		if (shared)
 			writer.begin(origins[first].file, parser_tape::state{});
 		else
@@ -625,15 +636,26 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 			item.offset = writer.position();
 			item.start = writer.last_state();
 			item.segment = static_cast<std::uint32_t>(Segments.size());
-			reader.seek(static_cast<std::size_t>(statements[index].offset), statement_end(Table, index, Tape.size()), statements[index].start, Files);
-			if (index == first && skipfirst)
+			auto const begin{(index == first && from.has_value()) ? *from : static_cast<std::size_t>(statements[index].offset)};
+			reader.seek(begin, statement_end(Table, index, Tape.size()), statements[index].start, Files);
+			if (index == first && skipleading)
 				skip_leading(reader);
 			copy_entries(reader, writer);
 		}
-		skipfirst = shared && last < statements.size();
-		if (skipfirst) {
+		from.reset();
+		skipleading = false;
+		if (last < statements.size()) {
 			reader.seek(static_cast<std::size_t>(statements[last].offset), statement_end(Table, last, Tape.size()), statements[last].start, Files);
-			copy_entries(reader, writer, true);
+			if (origins[last].included && opened[last].has_value()) {
+				// up to the opening of the include the next run begins with
+				reader.seek(static_cast<std::size_t>(statements[last].offset), *opened[last], statements[last].start, Files);
+				copy_entries(reader, writer);
+				from = opened[last];
+			}
+			else if (shared) {
+				copy_entries(reader, writer, true);
+				skipleading = true;
+			}
 		}
 		segment part;
 		part.files = writer.files();
