@@ -591,6 +591,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// what the process and its parts keep in memory, for the debug panel, gathered every 2 s; whether the card tells its memory
 	// (GL_NVX_gpu_memory_info), -1 not asked yet
 	void Update_Memory_Info();
+	memory_report Memory_Report() const override;
 	std::string m_memorytext;
 	std::chrono::steady_clock::time_point m_memorytime {};
 	int m_nvxmemory { -1 };
