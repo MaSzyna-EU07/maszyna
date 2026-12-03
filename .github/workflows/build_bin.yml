@@ -453,12 +453,26 @@ jobs:
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           # the starter's variable: no message box waits for a click
           $env:EU07_LAUNCHER = 'ci-crashtest'
+          # a DLL the loader can't find ends the process with its status instead of a box nobody closes (inherited)
+          Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
+          # the DLLs the simulator loads at its start, and whether each is found beside it, on the PATH or in the system
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if ($dumpbin) {
+            $dependents = & $dumpbin /nologo /dependents $exe.FullName | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+            foreach ($dll in $dependents) {
+              $found = (Test-Path (Join-Path $bin $dll)) -or (Test-Path (Join-Path "$env:SystemRoot\System32" $dll)) -or ($null -ne (Get-Command $dll -ErrorAction SilentlyContinue))
+              Write-Host ("{0,-40} {1}" -f $dll, $(if ($found) { 'found' } else { 'MISSING' }))
+            }
+          }
           $process = Start-Process -FilePath $exe.FullName -ArgumentList '-crashtest', 'av', 'startup' -WorkingDirectory $work -PassThru
           if (-not $process.WaitForExit(180000)) {
             # what the run got to before it hung: the folder, its log, the processes beside it
             Get-ChildItem $work -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
             Get-ChildItem $work -Recurse -Filter 'log*.txt' | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
-            Get-Process | Where-Object { $_.ProcessName -match 'eu07|WerFault' } | Format-Table Id, ProcessName, StartTime -AutoSize | Out-String | Write-Host
+            # a message box up says what it waits for in its title (the loader's, the processor check's, the simulator's)
+            Get-Process | Where-Object { $_.ProcessName -match 'eu07|WerFault|csrss' } | Format-Table Id, ProcessName, StartTime, MainWindowTitle, @{ n = 'Threads'; e = { $_.Threads.Count } } -AutoSize | Out-String -Width 300 | Write-Host
             $process.Kill()
             throw 'the crash test hung'
           }
@@ -486,6 +500,8 @@ jobs:
           $work = Join-Path $env:RUNNER_TEMP 'crashtest-fastfail'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:EU07_LAUNCHER = 'ci-crashtest'
+          Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
           $process = Start-Process -FilePath $exe.FullName -ArgumentList '-crashtest', 'fastfail', 'startup' -WorkingDirectory $work -PassThru
           if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
           Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
