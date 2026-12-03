@@ -117,6 +117,15 @@ struct scratch_data {
 
 struct terrain_source;
 
+// a section of the region file (.sbt) waiting to be loaded: with world.binary the file is only looked through as the scenery loads,
+// and each section takes its geometry when it comes into use (docs/world-format-eu07.md, step 3)
+struct region_block {
+
+    std::shared_ptr<std::string const> file; // the name of the file, shared by its sections
+    std::uint64_t offset { 0 }; // the data of the section in the file, after its index and size
+    std::uint32_t size { 0 };
+};
+
 // piece of a binary terrain file holding geometry of a single section, waiting to be loaded
 struct terrain_block {
 
@@ -468,10 +477,17 @@ public:
     // whether create_geometry() has anything to make or to load
     bool
         geometry_pending() const {
-            return ( false == m_terrain.empty() ) || ( false == m_geometrycreated ); }
+            return ( false == m_terrain.empty() ) || ( false == m_regionblocks.empty() ) || ( false == m_geometrycreated ); }
     // loads geometry of the section kept in binary terrain files, if any is waiting
     void
         load_terrain();
+    // loads the geometry of the section kept in the region file, if it waits there (world.binary); the simulation calls it too before
+    // it reads the ground of the section, so what it does doesn't depend on what was drawn
+    void
+        load_region_blocks();
+    // adds a section of the region file to be loaded when the section comes into use, its bounding area taken over at once
+    void
+        defer( region_block Block, bounding_area const &Area );
 	void
 	    create_map_geometry(const gfx::geometrybank_handle handle);
 	void
@@ -501,6 +517,7 @@ public:
     cell_array m_cells; // partitioning scheme
     shapenode_sequence m_shapes; // large pieces of opaque geometry and (legacy) terrain
     std::vector<terrain_block> m_terrain; // geometry in binary terrain files, loaded when the section comes into use
+    std::vector<region_block> m_regionblocks; // geometry in the region file, loaded when the section comes into use (world.binary)
     // TODO: implement dedicated, higher fidelity, fixed resolution terrain mesh item
 	// gfx renderer data
     gfx::geometrybank_handle m_geometrybank;
@@ -632,6 +649,9 @@ public:
     // loads all geometry kept in binary terrain files which wasn't needed so far
     void
         load_terrain();
+    // looks through the region file, the sections loading their geometry as they come into use (world.binary)
+    bool
+        defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit );
     // the section of the index of the classic square, if the region has it
     basic_section* get_section(size_t section)
 	    { return find_section( classic_section_key( static_cast<std::uint32_t>( section ) ) ); }

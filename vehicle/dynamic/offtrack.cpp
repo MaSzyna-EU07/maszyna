@@ -122,7 +122,9 @@ ground_triangles scenery_ground( glm::dvec2 const &Min, glm::dvec2 const &Max ) 
     auto const centre { 0.5 * ( Min + Max ) };
     std::vector<scene::basic_section *> sections;
     simulation::Region->sections( glm::dvec3 { centre.x, 0.0, centre.y }, static_cast<float>( 0.5 * glm::length( Max - Min ) ), sections );
-    for( auto const *section : sections ) {
+    for( auto *section : sections ) {
+        // the geometry the region file keeps for the section, if it waits there, so the ground doesn't depend on what was drawn
+        section->load_region_blocks();
         for( auto const &shape : section->m_shapes ) {
             add_shape( shape, Min, Max, triangles );
         }
