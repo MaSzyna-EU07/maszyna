@@ -1538,22 +1538,23 @@ bool TSegment::RenderLoftSpan( gfx::vertex_array &Output, glm::dvec3 const &Orig
 
 void TSegment::render_lines(std::vector<gfx::basic_vertex> &out, float quality) const
 {
+	// the map is drawn in the plan: the world itself on the plane, the tangent plane at the zero of the scenery on a curved body
 	float step = 1.0f / iSegCount / quality;
 	auto const stepcount = static_cast<int>(static_cast<float>(iSegCount) * quality);
 
-	glm::vec3 previous = FastGetPoint(0.0);
+	glm::vec3 previous = world_geometry::plan_point(FastGetPoint(0.0));
 
 	for (int i = 1; i <= stepcount; ++i) {
 		float const x = std::min(1.0f, static_cast<float>(i) * step);
 		out.push_back(gfx::basic_vertex(previous, glm::vec3(0.0f), glm::vec2(0.0f)));
 
-		previous = glm::vec3(FastGetPoint(x));
+		previous = glm::vec3(world_geometry::plan_point(FastGetPoint(x)));
 		out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 	}
 
 	out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 
-	previous = glm::vec3(FastGetPoint(1.0));
+	previous = glm::vec3(world_geometry::plan_point(FastGetPoint(1.0)));
 	out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 }
 

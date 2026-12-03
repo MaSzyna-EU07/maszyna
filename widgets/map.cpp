@@ -9,6 +9,7 @@
 #include "model/AnimModel.h"
 #include "application/application.h"
 #include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
 
 ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 {
@@ -76,7 +77,7 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 float ui::map_panel::get_vehicle_rotation()
 {
 	const TDynamicObject *vehicle = simulation::Train->Dynamic();
-	glm::vec3 front = glm::dvec3(vehicle->VectorFront()) * (vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
+	glm::vec3 front = world_geometry::plan_vector(glm::dvec3(vehicle->VectorFront())) * (vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
 	glm::vec2 north_ptr(0.0f, 1.0f);
 	return glm::atan(front.z, front.x) - glm::atan(north_ptr.y, north_ptr.x);
 }
@@ -96,7 +97,7 @@ void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_si
 	for (auto const &[key, section] : simulation::Region->all_sections())
 	{
 		{
-			if (frustum.sphere_inside(section->area().center, section->area().radius) > 0.f)
+			if (frustum.sphere_inside(world_geometry::plan_point(section->area().center), section->area().radius) > 0.f)
 			{
 				const gfx::geometrybank_handle handle = section->get_map_geometry();
 				if (handle != null_handle)
@@ -190,7 +191,7 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 		if (label.empty() || label == "none")
 			label = ToUpper(vehicle->name());
 
-		glm::vec4 ndc_pos = transform * glm::vec4(glm::vec3(vehicle->GetPosition()), 1.0f);
+		glm::vec4 ndc_pos = transform * glm::vec4(glm::vec3(world_geometry::plan_point(vehicle->GetPosition())), 1.0f);
 		if (glm::abs(ndc_pos.x) > 1.0f || glm::abs(ndc_pos.z) > 1.0f)
 			continue;
 
@@ -255,7 +256,7 @@ void ui::map_panel::render_contents()
 
 		transform = glm::rotate(transform, rotation, glm::vec3(0.0f, 1.0f, 0.0f));
 
-		glm::dvec3 position = simulation::Train->Dynamic()->GetPosition();
+		glm::dvec3 position = world_geometry::plan_point(simulation::Train->Dynamic()->GetPosition());
 		translate = glm::vec2(position.x, position.z) * -zoom;
 	}
 	if (mode == MODE_CAMERA)
@@ -270,7 +271,7 @@ void ui::map_panel::render_contents()
 
 		transform = glm::rotate(transform, rotation, glm::vec3(0.0f, 1.0f, 0.0f));
 
-		glm::dvec3 position = Global.pCamera.Pos;
+		glm::dvec3 position = world_geometry::plan_point(Global.pCamera.Pos);
 		translate = glm::vec2(position.x, position.z) * -zoom;
 	}
 
@@ -326,9 +327,8 @@ void ui::map_panel::render_contents()
         if (FreeFlyModeFlag && ImGui::IsMouseClicked(2)) {
             glm::vec3 world_pos = glm::inverse(transform) * glm::vec4(ndc_pos.x, 0.0f, -ndc_pos.y, 1.0f);
 
-            Global.FreeCameraInit[0].x = world_pos.x;
-            Global.FreeCameraInit[0].y = Global.pCamera.Pos.y;
-            Global.FreeCameraInit[0].z = world_pos.z;
+            // picked in the plan, put on the body at the height the camera has above it
+            Global.FreeCameraInit[0] = world_geometry::plan_on_body(glm::dvec3{world_pos.x, world_geometry::height_above_body(Global.pCamera.Pos), world_pos.z});
         }
 		if (mode == 0 && ImGui::IsMouseDragging(0))
 		{
@@ -353,9 +353,10 @@ void ui::map_panel::render_contents()
 					handle_map_object_click(*this, objects.begin()->second);
 				else
 				{
-					glm::vec3 nearest = simulation::Region->find_nearest_track_point(world_pos);
+					glm::vec3 nearest = simulation::Region->find_nearest_track_point(world_geometry::plan_on_body(glm::dvec3{world_pos.x, 0.0, world_pos.z}));
+					auto const nearestplan{glm::vec3(world_geometry::plan_point(glm::dvec3{nearest}))};
 					if (!glm::isnan(nearest.x)
-					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearest.x, nearest.z)) < 60.0f)
+					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearestplan.x, nearestplan.z)) < 60.0f)
 						register_popup(std::make_unique<obstacle_insert_window>(*this, std::move(nearest)));
 				}
 			}
@@ -617,7 +618,7 @@ void ui::obstacle_insert_window::render_content()
 
 			auto obstacle = std::make_shared<map::obstacle>();
 			obstacle->name = entry.first;
-			obstacle->location = m_position;
+			obstacle->location = world_geometry::plan_point(m_position);
 			obstacle->model_name = name;
 
 			std::vector<gfx::basic_vertex> vertices;
