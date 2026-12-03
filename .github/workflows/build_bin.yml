@@ -454,7 +454,14 @@ jobs:
           # the starter's variable: no message box waits for a click
           $env:EU07_LAUNCHER = 'ci-crashtest'
           $process = Start-Process -FilePath $exe.FullName -ArgumentList '-crashtest', 'av', 'startup' -WorkingDirectory $work -PassThru
-          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
+          if (-not $process.WaitForExit(180000)) {
+            # what the run got to before it hung: the folder, its log, the processes beside it
+            Get-ChildItem $work -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
+            Get-ChildItem $work -Recurse -Filter 'log*.txt' | ForEach-Object { Write-Host "--- $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
+            Get-Process | Where-Object { $_.ProcessName -match 'eu07|WerFault' } | Format-Table Id, ProcessName, StartTime -AutoSize | Out-String | Write-Host
+            $process.Kill()
+            throw 'the crash test hung'
+          }
           Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
           $report = Get-ChildItem (Join-Path $work 'crashdumps') -Directory -Filter 'crash_*' | Select-Object -First 1
           if (-not $report) { throw 'no crash report was written' }
