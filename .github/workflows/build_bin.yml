@@ -613,6 +613,13 @@ jobs:
           python3 tools/crash/analyze.py crashtest-report --symbols store/symbols \
             --stackwalk ~/crash-tools/bin/minidump-stackwalk --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Aggregate the self-test's report (the aggregation runs on a real walked dump)
+        run: |
+          python3 tools/crash/aggregate.py crashtest-report --symbols store/symbols --no-microsoft \
+            --stackwalk ~/crash-tools/bin/minidump-stackwalk --cache "$RUNNER_TEMP/crash-cache" \
+            --title "Crash self-test, aggregated" --json "$RUNNER_TEMP/aggregate.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -c "import json,sys; g=json.load(open(sys.argv[1]))['groups']; sys.exit(0 if len(g)==1 and 'TriggerCrashTest' in g[0]['signature'] else 'expected one group with TriggerCrashTest')" "$RUNNER_TEMP/aggregate.json"
+
       - name: Upload the symbol store
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
