@@ -178,7 +178,8 @@ A fictional scenery has two places to choose from:
 1. **On the real Earth.** The package gives an anchor (latitude, longitude, azimuth) and a mask within which it replaces the base
    terrain. It joins real sceneries like any other.
 2. **On the shared fictional planet.** The `EU07-424` grid of the `//$g` lines (Całkowo, Zwierzyniec, Drawinowo) gets a fixed place
-   on that planet, so fictional sceneries can be joined with each other. Here a loop around the equator can be built without any
+   on that planet (proposed: the whole grid one projection around latitude 0, longitude 0, its grid point of 500 km east and 500 km
+   north there, the north of the grid the north of the planet), so fictional sceneries can be joined with each other. Here a loop around the equator can be built without any
    geographic data.
 
 The radius of the fictional planet is by default the Earth's. A smaller one would give a shorter loop, but it would change the
@@ -186,8 +187,9 @@ horizon and the difference of the vertical per kilometre of track, so it is an o
 
 **Putting a flat scenery onto the sphere** (an explicit import, not the default path):
 
-- A fictional scenery, or one without a georeference: the azimuthal equidistant projection around its centre. The radial scale is
-  exactly 1, the transverse one grows by ρ²/6R²: 1.7 cm/km at 65 km from the centre, 7 cm/km at 130 km. Wrzosy (about 127 km across)
+- A fictional scenery, or one without a georeference: the azimuthal equidistant projection around its centre, along the geodesics
+  of the body (Vincenty's direct formula; a sphere of the mean radius would make the lengths across the meridians wrong by about
+  1.3 m/km on the Earth). The radial scale is exactly 1, the transverse one grows by ρ²/6R²: 1.7 cm/km at 65 km from the centre, 7 cm/km at 130 km. Wrzosy (about 127 km across)
   change the lengths of tracks by less than 2 cm per kilometre, against 80 cm/km in the flat system of the earlier version. Heights
   and the vertical stay; only the plane bends over the sphere.
 - A scenery in PUWG 1992: two ways to choose from. "Faithful to geography" transforms every point through PROJ from EPSG:2180 to
@@ -867,6 +869,7 @@ renderer merge.
 | 3c | #604 (on #600) | the statements of the scenery on the logic tape, each with its region of 8192 m and the transformations it was read with; the logic still loads whole |
 | 3a | #601 (on #604) | the sections of the region in a map by row and column instead of the grid of 500 × 500; the `.sbt` and `.btf` files byte for byte the same |
 | 3b | #603 (on #601) | with `world.binary` the region reaches as far as its nodes, with its own `.unbounded.sbt` / `.unbounded.btf`; `td.scn` moved 400 km out runs as at its own place |
+| 6 (core) | #608 (on #603) | putting a flat scenery onto a curved body (azimuthal equidistant, along the geodesics), and the grid `EU07-424` as one projection around latitude 0, longitude 0 of the fictional planet, its grid point (500 km, 500 km) there |
 
 **The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
 infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic
