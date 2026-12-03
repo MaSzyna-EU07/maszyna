@@ -13,6 +13,7 @@ crash happened in isn't taken for its cause.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -89,8 +90,22 @@ class Report:
         return value
 
 
-def open_report(source: Path) -> Report:
-    """The report of a folder, a crash.json, or a .zip of a report (unpacked into a temporary folder)."""
+def inside(path: str | os.PathLike, root: str | os.PathLike | None = None) -> Path:
+    """path made absolute and kept inside root (the working folder by default): a path from the command line or from a
+    report can't reach a file outside the folder the tool works in."""
+    base = os.path.realpath(root if root is not None else os.getcwd())
+    resolved = os.path.realpath(os.path.join(base, path))
+    if resolved != base and not resolved.startswith(base + os.sep):
+        raise ValueError(f"{path}: outside {base}")
+    return Path(resolved)
+
+
+DUMP_NAMES = {"full": "crash.dmp", "upload": "crash.upload.dmp"}
+
+
+def open_report(source: Path, dump: str | None = None) -> Report:
+    """The report of a folder, a crash.json, or a .zip of a report (unpacked into a temporary folder). dump picks the
+    dump to walk ("full" crash.dmp, "upload" crash.upload.dmp, the one people send); by default the first there is."""
     if source.is_file() and source.suffix.lower() == ".zip":
         folder = Path(tempfile.mkdtemp(prefix="eu07-crash-"))
         with zipfile.ZipFile(source) as archive:
@@ -109,6 +124,9 @@ def open_report(source: Path) -> Report:
     if not json_path.is_file():
         json_path = source / "report.json"
     data = json.loads(json_path.read_text(encoding="utf-8")) if json_path.is_file() else {}
+    if dump is not None:
+        chosen = source / DUMP_NAMES[dump]
+        return Report(source, data, chosen if chosen.is_file() else None)
     dumps = sorted(source.glob("*.dmp"))
     return Report(source, data, dumps[0] if dumps else None)
 

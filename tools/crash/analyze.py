@@ -159,6 +159,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--symbols-url", action="append", default=[], help="a symbol store over http, may be given more than once")
     parser.add_argument("--no-microsoft", action="store_true", help="without Microsoft's symbol server")
     parser.add_argument("--stackwalk", help="the minidump-stackwalk to run")
+    parser.add_argument("--dump", choices=["full", "upload"], help="the dump to walk: crash.dmp, or crash.upload.dmp people send")
     parser.add_argument("--json", action="store_true", help="the summary as JSON")
     parser.add_argument("--expect-frame", action="append", default=[], help="fails unless a frame of ours names this function (the CI's test)")
     return parser.parse_args(argv)
@@ -176,7 +177,10 @@ def main(argv: list[str]) -> int:
     else:
         print("give a report, or --id with --server", file=sys.stderr)
         return 2
-    report = open_report(source)
+    report = open_report(source, args.dump)
+    if args.dump and report.dump is None:
+        print(f"{source}: no {args.dump} dump in the report", file=sys.stderr)
+        return 1
 
     urls = list(args.symbols_url)
     if os.environ.get("EU07_SYMBOLS_URL"):
