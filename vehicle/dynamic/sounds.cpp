@@ -1085,7 +1085,9 @@ TDynamicObject::powertrain_sounds::renderGensetSounds( physics::Vehicle const &V
         genset.is_active ?
             genset_engine.m_amplitudeoffset + genset_engine.m_amplitudefactor * genset.sound_share() :
             0.0 ) };
-    genset_volume = std::lerp( genset_volume, volume, 0.25 );
+    // eased towards the volume it heads for by the time gone, not by the frame, so it fades the same at any frame
+    // rate: a quarter of the way in a frame at 60 fps, as 1 - exp( -(1/60) / 0.058 ) is
+    genset_volume = std::lerp( genset_volume, volume, 1.0 - std::exp( -Deltatime / 0.058 ) );
 
     // the revolutions rising, which may take the place of the running engine
     auto revvolume { 0.0 };

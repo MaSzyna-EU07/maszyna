@@ -5,6 +5,8 @@
 #include "golden.h"
 
 #include "physics/brakes.h"
+#include "simulation/simulationsnapshot.h"
+#include "simulation/simulationsnapshotmover.h"
 #include "vehicle/genset.h"
 
 // the genset of a dual-mode vehicle (eu07/maszyna#536): a second source of the traction circuit of an induction
@@ -660,6 +662,32 @@ TEST_CASE("genset: a scenery command reaches the selector") {
 	CHECK_FALSE(cab.GensetSelected());
 }
 
+TEST_CASE("genset: a scenery command fills the tank") {
+	SUBCASE("to the level it gives, no more than the tank holds") {
+		vehicle dragon6{dragon_genset().set("Power", "GensetFuelCapacity", 100), 0.0, "test", 1};
+		auto &cab{dragon6.physics()};
+		wake(cab);
+		// as a scenery's PutValues event gives it
+		cab.PutCommand("GensetFuel", 30, 0, cab.Loc());
+		dragon6.step(no_wire);
+		CHECK(cab.Genset.fuel_level == doctest::Approx(30.0));
+		CHECK(cab.CommandIn.Command == VehicleCommand::none);
+		cab.PutCommand("GensetFuel", 150, 0, cab.Loc());
+		dragon6.step(no_wire);
+		CHECK(cab.Genset.fuel_level == 100.0);
+		CHECK(cab.CommandIn.Command == VehicleCommand::none);
+	}
+	SUBCASE("refused by a genset without a tank") {
+		vehicle dragon6{dragon_genset(), 0.0, "test", 1};
+		auto &cab{dragon6.physics()};
+		wake(cab);
+		cab.PutCommand("GensetFuel", 30, 0, cab.Loc());
+		dragon6.step(no_wire);
+		CHECK(cab.Genset.fuel_level == 0.0);
+		CHECK_FALSE(cab.Genset.has_tank());
+	}
+}
+
 // stage 2 (eu07/maszyna#536): the fuel of the genset, its fault, the lamps of the cab, its sound and its smoke
 
 namespace {
@@ -873,6 +901,116 @@ TEST_CASE("genset: the fuel command is ignored without a genset or a tank") {
 		CHECK(dragon6->Genset.fuel_level == 100.0);
 		CHECK(dragon6->GensetFuel(-3.0));
 		CHECK(dragon6->Genset.fuel_level == 0.0);
+	}
+}
+
+// the genset in a simulation snapshot (physics/components/snapshot.cpp): what's left in the tank, the fault and the
+// selector come back on a fresh vehicle, which would otherwise start with a full tank and no fault
+
+namespace {
+
+namespace snapshot = simulation::snapshot;
+
+snapshot::record state_of(physics::Vehicle const &Mover) {
+	snapshot::record entry{"vehicle", Mover.Name};
+	snapshot::capture_mover(entry, Mover);
+	return entry;
+}
+
+// the entry as a reader of the file gets it
+snapshot::record through_text(snapshot::record const &Entry) {
+	snapshot::document document;
+	document.add("snapshot", "1");
+	document.records.emplace_back(Entry);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.problems.empty());
+	REQUIRE(read.records.size() == 2);
+	return read.records[1];
+}
+
+} // namespace
+
+TEST_CASE("genset: a snapshot keeps the fuel, the fault and the selector") {
+	auto const tank{dragon_genset().set("Power", "GensetFuelCapacity", 50)};
+	SUBCASE("run dry, it stays dry and stopped") {
+		vehicle first{tank, 0.0, "test", 1};
+		auto &cab{first.physics()};
+		REQUIRE(start_on_genset(first));
+		REQUIRE(cab.GensetFuel(0.2));
+		REQUIRE(run_dry(first, 60.0) >= 0);
+		while (cab.DecMainCtrl(2)) {
+			// down to zero
+		}
+		run(first, 5.0);
+		auto const saved{through_text(state_of(cab))};
+		CHECK(saved.has("gensetfuel"));
+		CHECK(saved.has("gensetfault"));
+		CHECK(saved.has("tractionmode"));
+
+		vehicle second{tank, 0.0, "test", 1};
+		REQUIRE(second->Genset.fuel_level == 50.0);
+		snapshot::apply_mover(second.physics(), saved);
+		auto const &genset{second->Genset};
+		CHECK(genset.fuel_level == 0.0);
+		CHECK(genset.fault == physics::genset_device::fault_t::fuel);
+		CHECK(genset.fuel_used == cab.Genset.fuel_used);
+		CHECK(genset.is_enabled);
+		CHECK_FALSE(genset.is_active);
+		CHECK(second->GensetSelected());
+		CHECK(state_of(second.physics()) == saved);
+		// its switch still on, the fault holds it stopped
+		run(second, 10.0);
+		CHECK_FALSE(genset.is_cranking);
+		CHECK_FALSE(genset.is_active);
+	}
+	SUBCASE("running with some fuel left, it runs on") {
+		vehicle first{tank, 0.0, "test", 1};
+		auto &cab{first.physics()};
+		REQUIRE(start_on_genset(first));
+		REQUIRE(cab.GensetFuel(20.0));
+		run(first, 10.0);
+		REQUIRE(cab.Genset.is_active);
+		auto const saved{through_text(state_of(cab))};
+
+		vehicle second{tank, 0.0, "test", 1};
+		snapshot::apply_mover(second.physics(), saved);
+		auto const &genset{second->Genset};
+		CHECK(genset.fuel_level == cab.Genset.fuel_level);
+		CHECK(genset.fuel_level < 20.0);
+		CHECK(genset.fault == physics::genset_device::fault_t::none);
+		CHECK(genset.is_active);
+		CHECK(genset.revolutions == cab.Genset.revolutions);
+		CHECK(genset.voltage == cab.Genset.voltage);
+		CHECK(second->GensetSelected());
+		CHECK(state_of(second.physics()) == saved);
+		run(second, 10.0);
+		CHECK(genset.is_active);
+		CHECK(second->lineBreaker.IsClosed());
+	}
+	SUBCASE("values it can't have are refused") {
+		vehicle first{tank, 0.0, "test", 1};
+		REQUIRE(first->GensetFuel(20.0));
+		auto entry{state_of(first.physics())};
+		entry.set("gensetfuel", 80.0);
+		entry.set("gensetfault", 7);
+		entry.set("tractionmode", 2);
+		snapshot::take_refusals();
+		vehicle second{tank, 0.0, "test", 1};
+		snapshot::apply_mover(second.physics(), through_text(entry));
+		// more than the tank holds is a full tank, a fault or a selector position it hasn't is left as it was
+		CHECK(second->Genset.fuel_level == 50.0);
+		CHECK(second->Genset.fault == physics::genset_device::fault_t::none);
+		CHECK_FALSE(second->GensetSelected());
+		CHECK(snapshot::take_refusals().size() == 3);
+	}
+}
+
+TEST_CASE("genset: a vehicle without one has none of its keys in a snapshot") {
+	vehicle dragon6{dragon(), 0.0, "plain", 1};
+	auto const saved{state_of(dragon6.physics())};
+	for (auto const *key : {"genset", "gensetcranking", "gensettimer", "gensettarget", "gensetrevolutions", "gensetvoltage", "gensetfuel", "gensetfuelused", "gensetfault", "tractionmode"}) {
+		CAPTURE(key);
+		CHECK_FALSE(saved.has(key));
 	}
 }
 
