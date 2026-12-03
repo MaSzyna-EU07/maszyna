@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #include <stdexcept>
 
 #include "scene/regionfile.h"
+#include "utilities/utilities.h"
+#include "utilities/utilities.h"
 
 namespace world_logic_cache {
 
@@ -37,10 +39,15 @@ std::uint64_t mix(std::uint64_t const Hash, std::uint64_t const Value) {
 	return fnv1a(std::string_view{bytes.data(), bytes.size()}, Hash);
 }
 
-// the size and the time of the last change of the file; all ones when it isn't there
+// the size and the time of the last change of the file; all ones when it isn't there. the parser names the files in lowercase and
+// opens them in the case they have on a case-sensitive file system, and so is the file looked at here
 std::pair<std::uint64_t, std::uint64_t> file_state(std::string const &Name) {
 	std::error_code error;
-	std::filesystem::path const path{Name};
+	std::filesystem::path path{Name};
+	if (!std::filesystem::exists(path, error)) {
+		if (auto const cased{FileCased(path)}; !cased.empty())
+			path = cased;
+	}
 	auto const size{std::filesystem::file_size(path, error)};
 	if (error)
 		return {~std::uint64_t{0}, ~std::uint64_t{0}};
@@ -53,9 +60,8 @@ std::pair<std::uint64_t, std::uint64_t> file_state(std::string const &Name) {
 } // namespace
 
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile) {
+	// the Rainsted marks stay: a scenario written with them holds other trainsets and time than the one without
 	auto name{Scenariofile};
-	auto const marks{name.find_first_not_of('$')};
-	name.erase(0, std::min(marks, name.size()));
 	if (auto const dot{name.rfind('.')}; dot != std::string::npos && name.find_first_of("/\\", dot) == std::string::npos)
 		name.erase(dot);
 	return Sceneryfolder + name + ".logic.eu07";
@@ -84,6 +90,7 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 	}
 	hash = mix(hash, Settings.load_traction ? 1 : 0);
 	hash = mix(hash, Settings.binary_terrain ? 1 : 0);
+	hash = mix(hash, Settings.file_binary_terrain ? 1 : 0);
 	hash = mix(fnv1a(Settings.prepend, hash), Settings.prepend.size());
 	hash = mix(fnv1a(Settings.trainset_overrides, hash), Settings.trainset_overrides.size());
 	return hash;
