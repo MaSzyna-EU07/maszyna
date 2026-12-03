@@ -341,9 +341,12 @@ state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::s
         auto const end { index + 1 < statements.size() ? statements[ index + 1 ].offset : State.tape.size() - 1 };
         State.replayer.seek( static_cast<std::size_t>( item.offset ), static_cast<std::size_t>( end ), item.start, State.tapefiles );
         restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
+        // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)
+        table_statement_order() = index;
         if( auto const token { State.input.getToken<std::string>() }; false == token.empty() ) {
             deserialize_statement( State, token );
         }
+        table_statement_order().reset();
         if( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - Started ).count() >= 200 ) {
             Application.set_progress( static_cast<int>( 100 * State.ordercursor / State.order.size() ), static_cast<int>( 100 * State.ordercursor / State.order.size() ) );
             return true;
