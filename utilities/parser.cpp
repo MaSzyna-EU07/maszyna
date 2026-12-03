@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump_format.h"
 
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
@@ -53,6 +54,8 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	if (Type == buffertype::buffer_FILE)
 	{
 		mFile = Stream;
+		// the file of the scenery (or another one) last opened, for a crash report of the loading
+		crashdump::SetActivity(crashdump::Activity::scenery, Stream);
 	}
 	// reset pointers and attach proper type of buffer
 	switch (Type)

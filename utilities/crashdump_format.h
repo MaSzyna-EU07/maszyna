@@ -1,0 +1,185 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+// the parts of the crash report that don't depend on the system, so that they are built and tested everywhere: the identifier
+// of a report, the JSON it is described in (crash.json), the phases of a run and what it was busy with, and the names and the
+// versions of the graphics drivers. what runs while the report of a crash is written allocates nothing
+
+#include <array>
+#include <mutex>
+#include <optional>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace crashdump
+{
+
+// the version of crash.json; a field added keeps it, a field whose meaning changes or which goes away raises it
+constexpr std::string_view reportSchema{"eu07.crash/1"};
+
+// where a run was when it ended, in the order a run goes through them
+enum class Phase : std::uint8_t
+{
+	startup,
+	gfxInit,
+	sceneryLoading,
+	firstFrame,
+	running,
+	editor,
+	exit
+};
+std::string_view PhaseName(Phase Value);
+
+// what a run was busy with, each kept apart: the scenery file being read, the model or texture being loaded, the shader
+// being compiled, the step of the renderer
+enum class Activity : std::uint8_t
+{
+	scenery,
+	loading,
+	shader,
+	renderer,
+	count
+};
+std::string_view ActivityName(Activity Value);
+// what the run is busy with in Slot (the file it loads, the shader it compiles...), empty when it is done with it. from any
+// thread; the last one to set a slot is what it shows
+void SetActivity(Activity Slot, std::string_view Text);
+// what Slot holds, read without a lock where the report of a crash is written: valid until the slot is set again
+std::string_view ActivityText(Activity Slot);
+// sets Slot for as long as it lives, and empties it after
+class ActivityScope
+{
+  public:
+	ActivityScope(Activity Slot, std::string_view Text);
+	~ActivityScope();
+	ActivityScope(ActivityScope const &) = delete;
+	ActivityScope &operator=(ActivityScope const &) = delete;
+
+  private:
+	Activity m_slot;
+};
+
+// what made the report: a crash of the process, or an error the simulator ended with or reported itself
+enum class ReportKind : std::uint8_t
+{
+	crash,
+	fatalError,
+	noDump
+};
+std::string_view ReportKindName(ReportKind Value);
+
+// a crash made on purpose (-crashtest <kind> [startup|afterload]), to try the reporting on a build as people get it
+enum class CrashTestKind : std::uint8_t
+{
+	accessViolation,
+	cppException,
+	abort,
+	stackOverflow,
+	fastFail
+};
+enum class CrashTestMoment : std::uint8_t
+{
+	// as soon as the command line is read
+	startup,
+	// at the first frame drawn with the scenery loaded
+	afterLoad
+};
+struct CrashTest
+{
+	CrashTestKind kind;
+	CrashTestMoment moment;
+};
+// "av", "cpp", "abort", "stack" or "fastfail", and "startup" (also when empty) or "afterload"; nothing for anything else
+std::optional<CrashTest> ParseCrashTest(std::string_view Kind, std::string_view Moment);
+// the crash made when its moment comes; one at a time
+void ArmCrashTest(CrashTest Test);
+// makes the crash armed for Moment, if any; returns otherwise
+void TriggerCrashTest(CrashTestMoment Moment);
+
+using ReportId = std::array<std::uint8_t, 16>;
+// a random identifier as a version 4 UUID: Random with its version and variant bits set
+ReportId MakeReportId(ReportId Random);
+// 8-4-4-4-12 lowercase hex digits
+std::string FormatUuid(ReportId const &Id);
+// what a player reads out or types in: "MSZ-" and the first 50 bits in two groups of five Crockford base32 digits, which leave
+// out the letters taken for digits (I, L, O, U)
+std::string FormatShortId(ReportId const &Id);
+
+// the maker of a graphics card by its PCI vendor id: "nvidia", "amd", "intel"... or "unknown"
+std::string_view GpuVendorName(std::uint32_t VendorId);
+// the architecture of a graphics chip by its PCI ids, as far as the ranges of the device ids tell it; "unknown" where they don't.
+// what the report says, not what any decision of the renderer is based on
+std::string_view GpuArchitecture(std::uint32_t VendorId, std::uint32_t DeviceId);
+// the version of the driver as its maker numbers it, from the version Windows gives ("32.0.15.8157" of nvidia is 581.57);
+// the version as given where the maker's numbering isn't known
+std::string DriverVersionFromWindows(std::uint32_t VendorId, std::string_view Version);
+// the same from the driverVersion of vulkan, which each maker packs in its own way
+std::string DriverVersionFromVulkan(std::uint32_t VendorId, std::uint32_t Version);
+
+// writes JSON into a buffer given to it, without allocating, and keeps it valid when the buffer runs out: a string is cut where
+// it no longer fits, and the brackets still open are always closed. text that isn't valid UTF-8 has its stray bytes replaced
+class JsonWriter
+{
+  public:
+	explicit JsonWriter(std::span<char> Buffer);
+
+	void BeginObject();
+	void EndObject();
+	void BeginArray();
+	void EndArray();
+	void Key(std::string_view Name);
+	void String(std::string_view Text);
+	void Integer(std::int64_t Value);
+	void Unsigned(std::uint64_t Value);
+	void Number(double Value, int Decimals);
+	void Bool(bool Value);
+	void Null();
+
+	void Field(std::string_view Name, std::string_view Text);
+	void FieldInteger(std::string_view Name, std::int64_t Value);
+	void FieldBool(std::string_view Name, bool Value);
+	void FieldNull(std::string_view Name);
+
+	// the JSON written so far; whole once every bracket opened has been closed
+	std::string_view Text() const;
+	// something didn't fit and was cut or left out
+	bool Truncated() const;
+
+  private:
+	static constexpr std::size_t maxDepth{16};
+	// room kept at the end for the brackets still to close and a value cut short
+	static constexpr std::size_t reserve{2 * maxDepth + 8};
+
+	// starts a value or a key that needs Needed characters, with the comma before it; false when it doesn't fit, and from then
+	// on only the brackets still open are closed
+	bool Begin(std::size_t Needed);
+	void Abandon();
+	void Open(char Bracket);
+	void Close(char Bracket);
+	bool Fits(std::size_t Length) const;
+	void Raw(std::string_view Text);
+	void Quoted(std::string_view Text);
+	void Token(std::string_view Text);
+
+	std::span<char> m_buffer;
+	std::size_t m_length{0};
+	std::size_t m_depth{0};
+	// the brackets opened when nothing fitted any more, whose closing ones are left out too
+	std::size_t m_skipped{0};
+	std::array<bool, maxDepth> m_first{};
+	bool m_afterKey{false};
+	bool m_full{false};
+	bool m_truncated{false};
+};
+
+} // namespace crashdump

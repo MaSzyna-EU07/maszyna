@@ -715,6 +715,21 @@ if (GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
 	  OUTPUT_STRIP_TRAILING_WHITESPACE
 	)
 
+	# the whole commit and the branch, for the crash reports (crash.json) to say exactly which build crashed
+	execute_process(
+	  COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
+	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	  OUTPUT_VARIABLE GIT_SHA
+	  OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+
+	execute_process(
+	  COMMAND ${GIT_EXECUTABLE} rev-parse --abbrev-ref HEAD
+	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	  OUTPUT_VARIABLE GIT_BRANCH
+	  OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+
     execute_process(
 	  COMMAND ${GIT_EXECUTABLE} show -s --format=%cs
 	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -725,6 +740,26 @@ else()
 	string(TIMESTAMP SRC_SHORT_DATE %Y-%m-%d UTC)
 	string(TIMESTAMP SRC_DATE UTC)
 	set(GIT_HASH "(unknown)")
+	set(GIT_SHA "(unknown)")
+	set(GIT_BRANCH "(unknown)")
+endif()
+
+# the run of the CI that built it and the channel it goes out on (release, rc, staging, branch), from the CI; a build made
+# anywhere else is "local", and its crash reports are told apart from those of the builds people got
+if (DEFINED ENV{GITHUB_HEAD_REF} AND NOT "$ENV{GITHUB_HEAD_REF}" STREQUAL "")
+	set(GIT_BRANCH "$ENV{GITHUB_HEAD_REF}")
+elseif (DEFINED ENV{GITHUB_REF_NAME} AND NOT "$ENV{GITHUB_REF_NAME}" STREQUAL "")
+	set(GIT_BRANCH "$ENV{GITHUB_REF_NAME}")
+endif()
+if (DEFINED ENV{GITHUB_RUN_ID})
+	set(BUILD_RUN "$ENV{GITHUB_RUN_ID}")
+else()
+	set(BUILD_RUN "")
+endif()
+if (DEFINED ENV{EU07_BUILD_CHANNEL} AND NOT "$ENV{EU07_BUILD_CHANNEL}" STREQUAL "")
+	set(BUILD_CHANNEL "$ENV{EU07_BUILD_CHANNEL}")
+else()
+	set(BUILD_CHANNEL "local")
 endif()
 
 configure_file("${CMAKE_SOURCE_DIR}/version_info.h.in" "${CMAKE_BINARY_DIR}/geninc/version_info.h")
@@ -846,6 +881,7 @@ set(CORE_SOURCES
 "scene/regionfile.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
+"utilities/crashdump_format.cpp"
 "scripting/ladderlogic.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"

@@ -28,6 +28,7 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include "version_info.h"
 #include <cstdlib>
 #include <exception>
+#include <format>
 #include <new>
 #include <stdexcept>
 #include <string_view>
@@ -210,12 +211,15 @@ int main(int argc, char *argv[])
 		catch (std::bad_alloc const &Error)
 		{
 			ErrorLog("Critical error, memory allocation failure: " + std::string(Error.what()));
+			crashdump::ReportFatal("out_of_memory", Error.what());
 			exitcode = 1;
 		}
 #ifdef _WIN32
 		catch (std::runtime_error const &Error)
 		{
 			ErrorLog("Critical error: " + std::string(Error.what()));
+			// the report says what and when; where it was thrown is gone with the stack, the log tells more
+			crashdump::ReportFatal("exception", Error.what());
 			std::string msg = "Simulator crash occured :(\n";
 			msg += Error.what();
 			MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
@@ -237,7 +241,11 @@ int main(int argc, char *argv[])
 		// (why the start failed) would go with the process. after Application.exit() it has stopped already
 		finish_log();
 		if (initresult < 0)
+		{
+			// a start that failed gets a report too: the starter offers the safe mode for it, and the report says how far it got
+			crashdump::ReportFatal("start_failed", std::format("the start failed with {}", initresult));
 			exitcode = 1;
+		}
 	}
 #ifndef _WIN32
 	fflush(stdout);
