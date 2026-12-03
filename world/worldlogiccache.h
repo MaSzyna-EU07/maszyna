@@ -86,6 +86,9 @@ inline constexpr std::size_t tape_part_size{64u * 1024u * 1024u};
 struct load_settings {
 	bool load_traction{true};
 	bool binary_terrain{false};
+	// file.binary.terrain: whether the terrain files of a terrain directive load from their binary files, which decides what the
+	// directive gives the parser
+	bool file_binary_terrain{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };

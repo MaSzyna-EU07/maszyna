@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/worldgeometry.h"
 
+#include <cassert>
 #include <cmath>
 #include <istream>
 #include <ostream>
@@ -34,6 +35,14 @@ constexpr int geodetic_iterations{12};
 
 std::int64_t micrometres(double const Metres) {
 	return std::llround(Metres * micrometres_in_metre);
+}
+
+std::optional<std::int64_t> checked_micrometres(double const Metres) {
+	// within ±9.2·10¹² m, so that the product and its rounding stay inside an int64
+	constexpr double limit{9.2e12};
+	if (!std::isfinite(Metres) || std::abs(Metres) > limit)
+		return std::nullopt;
+	return micrometres(Metres);
 }
 
 double metres(std::int64_t const Micrometres) {
@@ -62,6 +71,7 @@ body body::fictional_planet() {
 }
 
 body body::fictional_planet(double const Radius) {
+	assert(Radius > 0.0 && std::isfinite(Radius));
 	return {body_kind::fictional_planet, Radius, Radius};
 }
 
@@ -72,6 +82,8 @@ glm::dvec3 body::up(glm::dvec3 const &Point) const {
 	auto const b2{b * b};
 	glm::dvec3 const normal{Point.x / a2, Point.y / a2, Point.z / b2};
 	auto const length{std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z)};
+	if (!(length > 0.0))
+		return {0.0, 0.0, 1.0};
 	return normal / length;
 }
 
@@ -103,11 +115,17 @@ bool read(std::istream &Input, body &Body) {
 	else if (kind > static_cast<std::uint8_t>(body_kind::plane) || !(b > 0.0) || b > a || !std::isfinite(a)) {
 		return false;
 	}
+	else if (kind == static_cast<std::uint8_t>(body_kind::earth) && (a != wgs84_a || b != wgs84_b)) {
+		// the kind says WGS84, so other axes are a broken record
+		return false;
+	}
 	Body = {static_cast<body_kind>(kind), a, b};
 	return true;
 }
 
 glm::dvec3 to_cartesian(body const &Body, geodetic const &Point) {
+	if (!Body.curved())
+		return {};
 	auto const e2{Body.eccentricity_squared()};
 	auto const sine{std::sin(Point.latitude)};
 	auto const cosine{std::cos(Point.latitude)};
@@ -119,6 +137,8 @@ glm::dvec3 to_cartesian(body const &Body, geodetic const &Point) {
 }
 
 geodetic to_geodetic(body const &Body, glm::dvec3 const &Point) {
+	if (!Body.curved())
+		return {};
 	auto const e2{Body.eccentricity_squared()};
 	auto const p{std::hypot(Point.x, Point.y)};
 	geodetic result;

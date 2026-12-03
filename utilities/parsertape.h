@@ -65,6 +65,9 @@ public:
 	void token(std::string_view Token, std::string_view File, state State);
 	void side_effect(entry_kind Kind);
 	void text(std::string_view Text);
+	// a file the scenery depends on whether or not it gives a token: an include of includes, an empty one, one that failed to open,
+	// a terrain file. it goes into the list of files, so that the cache follows its changes
+	void file(std::string_view Name) { file_index(Name); }
 	// ends the tape and gives its bytes away
 	std::string finish();
 
