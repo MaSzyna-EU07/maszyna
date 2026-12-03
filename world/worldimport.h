@@ -1,0 +1,46 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <glm/glm.hpp>
+
+#include "world/worldgeometry.h"
+
+// putting a flat scenery onto a curved body (docs/world-format-eu07.md, section 4, step 6 of section 13): an explicit import, not the
+// default path; an old .scn read directly stays on the plane body. the azimuthal equidistant projection around the zero of the scenery:
+// the distance and the direction from the zero are kept exactly, the lengths across shrink on the sphere by sin(rho / R) / (rho / R),
+// by about (rho / R)^2 / 6, under 2 cm per kilometre for a scenery of 127 km across. heights and the vertical stay: the plane bends
+// over the body
+namespace world_geometry {
+
+// where a flat scenery goes on a curved body: the point of its zero (latitude and longitude in radians, height above the body in
+// metres) and the azimuth of its z axis, its north, in radians clockwise from the north of the body
+struct placement {
+	double latitude{0.0};
+	double longitude{0.0};
+	double azimuth{0.0};
+	double height{0.0};
+};
+
+// the point of the body for a point of the flat scenery, in the axes of .scn (x to the west, y up, z to the north), by the azimuthal
+// equidistant projection around the placement: the point at the distance of the local one from the zero, along the geodesic of the
+// body that leaves the zero in its direction (Vincenty's direct formula; on a sphere the great circle), the height along the vertical
+position place_on_body(body const &Body, placement const &Placement, glm::dvec3 const &Local);
+
+// the grid EU07-424 of the fictional sceneries (the //$g EU07-424 <east> <north> lines, kilometres) on the shared fictional planet:
+// the whole grid is one projection around its anchor, the point of latitude 0 and longitude 0, where the grid point of 500 km east
+// and 500 km north lies, with the north of the grid the north of the planet. so the sceneries of the grid join each other exactly
+inline constexpr double eu07_424_anchor_east{500.0};
+inline constexpr double eu07_424_anchor_north{500.0};
+placement eu07_424_anchor();
+// a point of a scenery whose zero lies at the grid point given in kilometres, in the axes of .scn around the anchor of the grid
+glm::dvec3 eu07_424_grid_point(double EastKm, double NorthKm, glm::dvec3 const &Local);
+
+} // namespace world_geometry
