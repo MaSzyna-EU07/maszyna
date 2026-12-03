@@ -1123,9 +1123,10 @@ basic_section::center( glm::dvec3 Center ) {
 void
 basic_section::create_geometry() {
 
+    // this is the first thing done with a section about to be drawn or modified, which makes it the moment for the geometry kept in
+    // the region file and in binary terrain files to arrive
+    load_region_blocks();
     if( false == m_terrain.empty() ) {
-        // this is the first thing done with a section about to be drawn or modified, which makes it
-        // the moment for the geometry kept in binary terrain files to arrive
         load_terrain();
     }
 
@@ -1146,6 +1147,42 @@ basic_section::create_geometry() {
     for( auto &cell : m_cells ) {
         cell.create_geometry( m_geometrybank );
     }
+}
+
+// loads the geometry of the section kept in the region file, if it waits there
+void
+basic_section::load_region_blocks() {
+
+    if( true == m_regionblocks.empty() ) { return; }
+    // the list is emptied first, as loading can lead back here
+    auto const blocks { std::move( m_regionblocks ) };
+    m_regionblocks.clear();
+    for( auto const &block : blocks ) {
+        std::ifstream input( *block.file, std::ios::binary );
+        std::string data( block.size, '\0' );
+        input.seekg( static_cast<std::streamoff>( block.offset ) );
+        input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
+        if( false == input.good() ) {
+            ErrorLog( "Bad file: \"" + *block.file + "\" can't be read at a section, the geometry it holds is missing" );
+            continue;
+        }
+        std::istringstream sectioninput { std::move( data ) };
+        basic_section section;
+        section.deserialize( sectioninput );
+        if( true == sectioninput.fail() ) {
+            ErrorLog( "Bad file: \"" + *block.file + "\" has a section shorter than its content, the geometry it holds is missing" );
+            continue;
+        }
+        merge( std::move( section ) );
+    }
+}
+
+void
+basic_section::defer( region_block Block, bounding_area const &Area ) {
+
+    m_area.center = Area.center;
+    m_area.radius = std::max( m_area.radius, Area.radius );
+    m_regionblocks.emplace_back( std::move( Block ) );
 }
 
 // loads geometry of the section kept in binary terrain files, if any is waiting
@@ -1451,8 +1488,11 @@ basic_region::deserialize( std::string const &Scenariofile ) {
         ErrorLog( "Bad file: \"" + filename + "\" " + error + ", the geometry it holds is missing" );
         return false;
     }
+    if( true == Global.world_binary ) {
+        // the new world format: the file is only looked through, and each section takes its geometry when it comes into use
+        return defer_sections( input, filename, sectionlimit );
+    }
     // sections
-    // TBD, TODO: build table of sections and file offsets, if we postpone section loading until they're within range
     // the sections are restored apart from the region, which takes them over only once the whole file was read
     // without a fault: a damaged file leaves nothing of itself behind
     std::vector<std::pair<std::uint32_t, std::unique_ptr<basic_section>>> sections;
@@ -1483,6 +1523,46 @@ basic_region::deserialize( std::string const &Scenariofile ) {
         }
     }
 
+    return true;
+}
+
+// looks through the region file whose layout was checked, and gives each section its place in the file to load its geometry from when
+// it comes into use, with its bounding area at once so it can be culled before. returns: true on success, false otherwise
+bool
+basic_region::defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit ) {
+
+    auto const file { std::make_shared<std::string const>( Filename ) };
+    Input.clear();
+    Input.seekg( 2 * sizeof( std::uint32_t ), std::ios::beg );
+    auto sectioncount { sn_utils::ld_uint32( Input ) };
+    std::size_t deferred { 0 };
+    while( sectioncount-- > 0 ) {
+        std::uint32_t sectionindex { 0 };
+        std::uint32_t sectionsize { 0 };
+        if( auto const error { region_file::read_section_header( Input, Sectionlimit, sectionindex, sectionsize ) }; false == error.empty() ) {
+            ErrorLog( "Bad file: \"" + Filename + "\" " + error + ", the geometry it holds is missing" );
+            return false;
+        }
+        auto const dataoffset { static_cast<std::uint64_t>( Input.tellg() ) };
+        auto const datasize { sectionsize - region_file::section_header_size };
+        // the section data, after the index and the size its header holds, begins with its bounding area
+        bounding_area area;
+        area.deserialize( Input );
+        if( false == Input.good() ) {
+            ErrorLog( "Bad file: \"" + Filename + "\" ends inside a section, the geometry it holds is missing" );
+            return false;
+        }
+        auto const key { classic_section_key( sectionindex ) };
+        auto &target { m_sections[ key ] };
+        if( target == nullptr ) {
+            target = new basic_section();
+            target->center( section_center( key ) );
+        }
+        target->defer( region_block { file, dataoffset, datasize }, area );
+        ++deferred;
+        Input.seekg( static_cast<std::streamoff>( dataoffset + datasize ) );
+    }
+    WriteLog( "Region file: \"" + Filename + "\" looked through, " + std::to_string( deferred ) + " sections load their geometry as they come into use" );
     return true;
 }
 
@@ -2025,6 +2105,9 @@ void basic_region::create_map_geometry()
 // loads all geometry kept in binary terrain files which wasn't needed so far
 void basic_region::load_terrain()
 {
+    for( auto const &[ key, section ] : m_sections ) {
+        section->load_region_blocks();
+    }
     for( auto const &[ key, section ] : m_sections ) {
         section->load_terrain();
     }

@@ -287,6 +287,8 @@ ground ground_at(glm::dvec3 const &Point, double const Ceiling)
 	probe.ceiling = Ceiling;
 	for (auto *section : simulation::Region->sections(Point, 1.f))
 	{
+		// the geometry the region file keeps for the section, if it waits there, so the ground doesn't depend on what was drawn
+		section->load_region_blocks();
 		for (auto const &shape : section->m_shapes)
 		{
 			probe.shape(shape);
