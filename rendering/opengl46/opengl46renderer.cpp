@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/opengl46/opengl46renderer.h"
+#include "world/worldgeometry.h"
 #include "rendering/common/shadersource.h"
 #include "utilities/color.h"
 #include "utilities/Globals.h"
@@ -753,6 +754,10 @@ bool opengl46_renderer::Render()
 		// fog, clouds and stars of the weather, in the light of the sky worked out above
 		if (false == Global.gfx_skiprendering)
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
+		// the sky and the weather above take the sun in the local axes of the body at the camera; its light shades the world, whose
+		// axes those are only on the plane
+		if (auto const &body{world_geometry::current_body()}; body.curved())
+			m_sunlight.direction = glm::vec3{glm::transpose(world_geometry::local_frame(body, Global.pCamera.Pos)) * glm::dvec3{m_sunlight.direction}};
 		// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
 		if ((false == Global.gfx_skiprendering) && (simulation::Region != nullptr))
 			m_locallights.gather(Global.pCamera.Pos, *simulation::Region, m_geometry, m_framestamp);
@@ -3099,7 +3104,11 @@ bool opengl46_renderer::Render(world_environment *Environment)
 
     ::glBlendFunc( GL_SRC_ALPHA, GL_ONE );
 
-	auto const &modelview = OpenGLMatrices.data(GL_MODELVIEW);
+	// the sun, the moon and the stars are in the local axes of the body at the camera: on a curved body the view of the world is
+	// turned to them
+	glm::mat4 modelview{OpenGLMatrices.data(GL_MODELVIEW)};
+	if (auto const &body{world_geometry::current_body()}; body.curved())
+		modelview *= glm::mat4{glm::mat3{glm::transpose(world_geometry::local_frame(body, m_renderpass.pass_camera.position()))}};
 
     // stars of the catalogue, turned by the sidereal time; the fog and the clouds go over them
     m_weather.draw_stars(modelview, Environment->m_sun.getAngle(), Environment->m_sun.getSiderealTime(), Environment->m_sun.getLatitude());

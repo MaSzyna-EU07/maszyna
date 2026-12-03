@@ -122,6 +122,10 @@ struct global_settings {
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
     // events) or put into the sections at the edge. off by default: then nothing is written and nothing changes
     bool world_binary{ false };
+    // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
+    // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
+    // worked out for 52 degrees north, 19 east, as always
+    bool sky_camera_place{ true };
     int file_binary_terrain_checksum{ 1 }; // check of a binary terrain file (.btf) against its text: 0 = none, 1 = length of the text, 2 = length and checksum
 	bool file_binary_terrain_state{true};
 	int file_binary_terrain_skipped{0}; // number of terrain includes left out by the parser during the current scenery load
