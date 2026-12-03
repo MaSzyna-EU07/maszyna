@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/derailment.h"
 #include "scene/scene.h"
 #include "simulation/simulation.h"
+#include "simulation/memoryreport.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -275,6 +276,8 @@ bool test_manager::conclude(test_result const Result, std::string_view const Rea
 	// the process has no console of its own; whoever started it with a redirected output gets the verdict there too
 	std::fprintf(stdout, "%s\n", line.c_str());
 	std::fflush(stdout);
+	// with debug.memorystats: what the run keeps in memory at its end, against what it kept once loaded
+	log_memory_report("at the end of the test");
 	return true;
 }
 

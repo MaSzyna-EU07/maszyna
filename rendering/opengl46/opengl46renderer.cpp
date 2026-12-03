@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "audio/sound.h"
 #include "utilities/memorystats.h"
+#include "simulation/memoryreport.h"
 #include "utilities/Logs.h"
 #include "simulation/simulationtime.h"
 #include "application/application.h"
@@ -1231,16 +1232,11 @@ void opengl46_renderer::Update_Memory_Info()
 	m_memorytime = now;
 
 	auto const mb = []( std::uint64_t const Bytes ) {
-		return to_string( static_cast<double>( Bytes ) / ( 1024.0 * 1024.0 ), 1 ) + " MB"; };
-	auto const counted = []( memory_count const &Count, char const *Name ) {
-		return std::to_string( Count.count ) + " " + Name; };
+		return memory_megabytes( Bytes ); };
 	std::string text;
 
 	auto const process { query_process_memory() };
-	if( process.valid ) {
-		text += "process: " + mb( process.resident ) + " resident (peak " + mb( process.peak ) + ")"
-			+ ( process.committed > 0 ? ", " + mb( process.committed ) + " private" : std::string{} ) + "\n";
-	}
+	text += process_memory_line( process );
 	// the memory of the card, all processes: GL_NVX_gpu_memory_info (in kB)
 	if( m_nvxmemory < 0 ) {
 		m_nvxmemory = 0;
@@ -1269,127 +1265,46 @@ void opengl46_renderer::Update_Memory_Info()
 		m_memorytext = std::move( text );
 		return;
 	}
-	// what the program took with new: the rest of the private memory is of the drivers, libraries and the c runtime
-	auto const heap { query_heap_memory() };
-	text += "taken with new: " + mb( heap.bytes ) + " in " + std::to_string( heap.blocks ) + " blocks"
-		+ ( process.valid && ( process.committed > heap.bytes ) ? ", the rest of the private memory " + mb( process.committed - heap.bytes ) + " (drivers, libraries)" : std::string{} ) + "\n";
-	// the same by the size of the blocks, in wider ranges
-	{
-		struct range { std::size_t last; char const *name; }; // classes up to last, see heap_memory
-		static range const ranges[] = {
-			{ 6, "below 64 B" }, { 8, "64-255 B" }, { 10, "256 B-1 KB" }, { 12, "1-4 KB" }, { 16, "4-64 KB" }, { 20, "64 KB-1 MB" }, { 24, "1-16 MB" }, { heap_memory::CLASSES - 1, "16 MB and more" } };
-		std::size_t first { 0 };
-		text += " by block size:";
-		for( auto const &item : ranges ) {
-			std::uint64_t bytes { 0 }, blocks { 0 };
-			for( auto index { first }; index <= item.last; ++index ) {
-				bytes += heap.classbytes[ index ];
-				blocks += heap.classblocks[ index ];
-			}
-			first = item.last + 1;
-			if( blocks == 0 ) { continue; }
-			text += std::string( " " ) + item.name + ": " + mb( bytes ) + " in " + std::to_string( blocks ) + ";";
-		}
-		text += "\n";
-	}
-	// where the large blocks come from
-	{
-		auto const large { query_large_blocks() };
-		text += " blocks of " + std::to_string( large_blocks::LARGE_BLOCK / 1024 ) + " KB and more by the place which took them:\n";
-		std::size_t const shown { 15 };
-		std::uint64_t restbytes { 0 }, restblocks { 0 };
-		for( std::size_t index = 0; index < large.sites.size(); ++index ) {
-			auto const &site { large.sites[ index ] };
-			if( index >= shown ) {
-				restbytes += site.bytes;
-				restblocks += site.blocks;
-				continue;
-			}
-			text += "  " + mb( site.bytes ) + " in " + std::to_string( site.blocks ) + ": " + site.place + "\n";
-		}
-		if( restblocks > 0 ) {
-			text += "  " + mb( restbytes ) + " in " + std::to_string( restblocks ) + ": " + std::to_string( large.sites.size() - shown ) + " other places\n";
-		}
-		if( large.untracked > 0 ) {
-			text += "  " + std::to_string( large.untracked ) + " blocks not followed, the table of them was full\n";
-		}
-	}
-	std::uint64_t accounted { 0 };
+	// what the program took with new, by the size of the blocks and the large ones by the place which took them
+	text += heap_memory_report( process, 15 ).text;
+	// what the renderer keeps: the textures and the geometry banks
+	auto const renderer { Memory_Report() };
+	std::uint64_t accounted { renderer.accounted };
+	text += renderer.text;
+	// the models, the scenery, the sounds and the tables of the simulation
+	auto const program { program_memory_report() };
+	accounted += program.accounted;
+	text += program.text;
+	text += accounted_memory_line( process, accounted );
+	text += "gathered in " + to_string( std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - now ).count(), 2 ) + " ms, every 2 s";
+	m_memorytext = std::move( text );
+}
+
+// what the renderer keeps in memory: the copies of the data of the textures and of the geometry chunks in the process, and what
+// it takes the textures on the card to hold
+memory_report opengl46_renderer::Memory_Report() const
+{
+	memory_report result;
 	// textures: the copies of the data kept in the process after the upload
 	auto const textures { m_textures.memory() };
-	accounted += textures.cpu.bytes;
-	accounted += textures.readahead.bytes;
-	text += "textures: " + std::to_string( textures.cpu.count ) + " keep their data in ram, " + mb( textures.cpu.bytes ) + "; "
-		+ std::to_string( textures.gpu.count ) + " on the card, ~" + mb( textures.gpu.bytes ) + "\n";
+	result.accounted += textures.cpu.bytes;
+	result.accounted += textures.readahead.bytes;
+	result.text += std::format(
+		"textures: {} keep their data in ram, {}; {} on the card, ~{}\n", textures.cpu.count, memory_megabytes( textures.cpu.bytes ), textures.gpu.count,
+		memory_megabytes( textures.gpu.bytes ) );
 	if( textures.readahead.count + textures.reading + textures.waiting > 0 ) {
-		text += " streamed: " + std::to_string( textures.readahead.count ) + " read ahead, not drawn yet, " + mb( textures.readahead.bytes ) + "; "
-			+ std::to_string( textures.reading ) + " being read; " + std::to_string( textures.waiting ) + " not read until they're needed\n";
+		result.text += std::format(
+			" streamed: {} read ahead, not drawn yet, {}; {} being read; {} not read until they're needed\n", textures.readahead.count,
+			memory_megabytes( textures.readahead.bytes ), textures.reading, textures.waiting );
 	}
 	// geometry: the copies of the chunks sent to the card
 	auto const geometry { m_geometry.memory() };
-	accounted += geometry.vertices.bytes + geometry.indices.bytes + geometry.userdata.bytes;
-	text += "geometry banks: " + std::to_string( geometry.banks ) + ", " + counted( geometry.vertices, "chunks" ) + ": vertices " + mb( geometry.vertices.bytes )
-		+ ", indices " + mb( geometry.indices.bytes ) + ", user data " + mb( geometry.userdata.bytes ) + "\n";
-	text += gfx::opengl46_vaogeometrybank::shared_info();
-	// models: the geometry their submodels keep of their own
-	auto const models { TModelsManager::memory() };
-	accounted += models.submodels.bytes;
-	text += "models: " + std::to_string( models.models ) + ", " + counted( models.submodels, "submodels" ) + ", their own geometry " + mb( models.submodels.bytes ) + "\n";
-	// scenery: the world space vertices the shapes and lines keep, the transforms of the sleepers, the model instances
-	memory_count shapes, lines, sleepers;
-	std::uint64_t instances { 0 };
-	if( simulation::Region != nullptr ) {
-		auto const shape = [ &shapes ]( scene::shape_node const &Shape ) {
-			++shapes.count;
-			shapes.bytes += memory_of( Shape.data().vertices ) + memory_of( Shape.data().userdata ); };
-		for( auto const &[ key, section ] : simulation::Region->all_sections() ) {
-			for( auto const &item : section->m_shapes ) { shape( item ); }
-			for( auto const &cell : section->m_cells ) {
-				for( auto const &item : cell.m_shapesopaque ) { shape( item ); }
-				for( auto const &item : cell.m_shapestranslucent ) { shape( item ); }
-				for( auto const &item : cell.m_lines ) {
-					++lines.count;
-					lines.bytes += memory_of( item.data().vertices );
-				}
-				for( auto const *track : cell.m_paths ) {
-					if( track->m_sleeper_local_transforms.empty() ) { continue; }
-					++sleepers.count;
-					sleepers.bytes += memory_of( track->m_sleeper_local_transforms );
-				}
-				instances += cell.m_instancesopaque.size() + cell.m_instancetranslucent.size();
-			}
-		}
-	}
-	accounted += shapes.bytes + lines.bytes + sleepers.bytes;
-	text += "scenery: " + counted( shapes, "shapes" ) + " " + mb( shapes.bytes ) + ", " + counted( lines, "lines" ) + " " + mb( lines.bytes ) + ", sleepers of "
-		+ counted( sleepers, "tracks" ) + " " + mb( sleepers.bytes ) + "\n";
-	// the objects of the model instances themselves, without the strings and the containers they hold
-	accounted += instances * sizeof( TAnimModel );
-	text += "model instances: " + std::to_string( instances ) + ", their objects " + mb( instances * sizeof( TAnimModel ) ) + " (" + std::to_string( sizeof( TAnimModel ) ) + " bytes each)\n";
-	// sounds: the data of the buffers, which the AL keeps in the process
-	auto const sounds { audio::renderer.buffers_memory() };
-	accounted += sounds.bytes;
-	text += "sounds: " + counted( sounds, "buffers" ) + " " + mb( sounds.bytes ) + "\n";
-	text += "vehicles: " + std::to_string( simulation::Vehicles.sequence().size() ) + "\n";
-	// the objects of the tables of the simulation, without what they hold
-	{
-		auto const table = [ & ]( char const *Name, std::size_t const Count, std::size_t const Size ) {
-			return std::string( Name ) + " " + std::to_string( Count ) + " (" + mb( static_cast<std::uint64_t>( Count ) * Size ) + ")"; };
-		auto const tables {
-			table( "tracks", simulation::Paths.sequence().size(), sizeof( TTrack ) ) + ", "
-			+ table( "traction", simulation::Traction.sequence().size(), sizeof( TTraction ) ) + ", "
-			+ table( "memory cells", simulation::Memory.sequence().size(), sizeof( TMemCell ) ) + ", "
-			+ table( "instances in the table", simulation::Instances.sequence().size(), sizeof( TAnimModel ) ) + ", "
-			+ table( "sounds", simulation::Sounds.sequence().size(), sizeof( sound_source ) ) };
-		text += "tables: " + tables + "\n";
-	}
-	if( process.valid ) {
-		auto const total { process.committed > 0 ? process.committed : process.resident };
-		text += "counted above: " + mb( accounted ) + " of " + mb( total ) + ( process.committed > 0 ? " private" : " resident" ) + ", the rest "
-			+ mb( total > accounted ? total - accounted : 0 ) + " (other data, the heaps, the driver)\n";
-	}
-	text += "gathered in " + to_string( std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - now ).count(), 2 ) + " ms, every 2 s";
-	m_memorytext = std::move( text );
+	result.accounted += geometry.vertices.bytes + geometry.indices.bytes + geometry.userdata.bytes;
+	result.text += std::format(
+		"geometry banks: {}, {} chunks: vertices {}, indices {}, user data {}\n", geometry.banks, geometry.vertices.count,
+		memory_megabytes( geometry.vertices.bytes ), memory_megabytes( geometry.indices.bytes ), memory_megabytes( geometry.userdata.bytes ) );
+	result.text += gfx::opengl46_vaogeometrybank::shared_info();
+	return result;
 }
 
 void opengl46_renderer::cpu_timeline::begin( char const *Name )
