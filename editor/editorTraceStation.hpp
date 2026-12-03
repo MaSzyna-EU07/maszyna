@@ -136,4 +136,18 @@ struct head_place
 };
 head_place place_in_head(double From, double Length, double Low, double High, bool Before, bool After, double Least);
 
+// a track near the point a station starts or ends with a click on: how far in plan the nearest point of its axis is from the click, how
+// far that point is above it (below it, less than 0)
+struct track_near
+{
+	double plan{0.0}; // m
+	double height{0.0}; // m
+};
+
+// The track a station starts or ends on, of those near the point clicked: its index, -1 where none is within Reach in plan. A track at
+// the height clicked wins over one above or below it (a bridge, a flyover): the tracks are compared in bands of Band metres of height,
+// and by the distance in plan within one; of two alike the first. The height clicked is a guess where the terrain isn't there yet, and
+// the ground plus the bed is off on an embankment, so a track in reach only far above or below the click is still taken
+int pick_station_track(std::vector<track_near> const &Tracks, double Reach, double Band = 3.0);
+
 } // namespace trace_station

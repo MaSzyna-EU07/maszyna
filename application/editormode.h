@@ -2255,6 +2255,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// lays the turnouts of the station, then the line between them as the lay tool lays one from a free end, one step of the history; End:
 	// the free end the line reached
 	void lay_station(traced_station const &Station, editor_track::snap_target const &End);
+	// the self-test made this station fail at Where (stationfail): once, told in the log
+	bool selftest_station_fails(std::string_view Where);
 	bool m_station_laying{false}; // the line of a station laid from the ends of its turnouts: no station looked for again
 	std::optional<alignment::design> m_station_design; // the line designed of the station laid from the ends of its turnouts
 	// the tracer of the points given, kept from one call to the next as long as they go on from the ones before
@@ -3567,6 +3569,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		glm::vec2 badge_at{0.0f}; // its bottom left corner, in the pixels of the window
 		std::map<std::string, double> marks; // the heights of the ends of tracks kept by mark, for expect lift
 		std::optional<std::pair<bool, bool>> terrain_kept; // the terrain made while laying, and the answer without it, before nmtquestion
+		// the next station traced on the photo made to fail, for the cases of its failure path: end (the turnout it ends with isn't laid,
+		// after the one it starts with) or line (the track between the turnouts isn't, after both)
+		std::string station_fails;
 	};
 	selftest m_selftest;
 	using selftest_result = editor_selftest_result;

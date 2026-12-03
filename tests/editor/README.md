@@ -139,6 +139,7 @@ tool's `parallel <spacing> <side>` lay turnouts, crossovers and lines of the mod
 | `expect laid radius <curve> <R>[/<R>...] <tolerance %>`, `expect laid speed <curve> <km/h>`, `expect laid nearly <curve> <0\|1>` | a curve of it: the radii of its arcs, the speed it's laid for, nearly straight (R 5 km and more) |
 | `expect laid slowtracks <km/h> <at least>`, `expect laid joined <0\|1>` | its tracks given the speed of a curve slowed down; its first track joined at its start to the one it goes on from |
 | `expect laykeys <tabs> <enters>`, `expect laycontinue <0\|1>` | the shapes switched with Tab and the lines laid with Enter so far; the lay tool goes on from the end of the line laid |
+| `expect laypoints <count>` | the points of the lay tool clicked and not laid yet |
 | `expect layheights <fitted\|points\|level>` | the heights the line is laid at now: fitted to the ground (from the photo by itself till the heights are chosen), through the points clicked, level |
 | `expect laid steepest <per mille>`, `expect laywait <0\|1>`, `expect layguessed <count>` | the steepest grade of the tracks of the line laid last; the line waits for the terrain under its points to be laid; the points clicked whose height is a guess, no ground under them yet |
 | `expect station turnouts <count>`, `expect station turnout <0\|1> <type>`, `expect station moved <0\|1> <m> <tolerance>`, `expect station crossover <0\|1>` | the station traced on the photo last: the switches laid with its line; the type of the turnout it starts with (0) or ends with (1), `_` for spaces; how far the norms of the head moved that turnout; laid as a crossover of the solver |
@@ -246,6 +247,8 @@ as on the photo):
 | `st_2_crossover` | from a click on a track to one on the track 4.75 m beside it, only the points along the crossover between them: the crossover of the solver, two turnouts Rz 60E1-300-1:9, one step |
 | `st_3_alongside` | a line clicked about 4.08 m off a straight track laid exactly alongside it at 4.0 m |
 | `st_4_head_moved` | a turnout traced 6.3 m past the end of the one before it on the main track moved on to keep the 7.5 m straight the norms ask between them at 50 km/h, told so |
+| `st_5_station_failed` | the station of `st_1` made to fail (`stationfail`) after its first turnout, then after both turnouts, the line between them not laid: each time the turnouts laid taken back, the main track as it was, the clicks kept but the last one on the main track, the reason told, nothing left for Ctrl+Y; the last click again lays the station in full |
+| `st_6_station_history_cap` | the station of `st_1` laid with the history at a cap of 2 steps (`historycap`), so its size stops growing while the turnouts and the line are laid: laid in full, not taken for failed and taken back |
 
 and the assumptions of the project and the norms enforced when laying (`editor-project-setup.md`):
 

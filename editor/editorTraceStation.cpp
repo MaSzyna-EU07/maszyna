@@ -445,4 +445,23 @@ head_place place_in_head(double const From, double const Length, double const Lo
 	return result;
 }
 
+int pick_station_track(std::vector<track_near> const &Tracks, double const Reach, double const Band)
+{
+	int found{-1};
+	auto best{Reach};
+	auto bestband{std::numeric_limits<int>::max()};
+	for (std::size_t index = 0; index < Tracks.size(); ++index)
+	{
+		auto const &track{Tracks[index]};
+		auto const band{static_cast<int>(std::min(std::abs(track.height) / Band, 1000.0))};
+		if (track.plan < Reach && (band < bestband || (band == bestband && track.plan < best)))
+		{
+			bestband = band;
+			best = track.plan;
+			found = static_cast<int>(index);
+		}
+	}
+	return found;
+}
+
 } // namespace trace_station
