@@ -51,6 +51,19 @@ struct ray_draw
 	glm::vec4 placement{0.f};
 };
 
+// the draws of a frame for the ray tracing: the scenery, which may be kept from frame to frame, and the draws gathered for the frame
+// alone (the vehicles, or everything when the scenery isn't kept)
+struct RayScene
+{
+	// the scenery: the draws are to the world around Origin, where the camera was when they were gathered, offset is that origin less
+	// the camera of the frame. another generation each time they're gathered anew; none: no scenery kept
+	std::vector<ray_draw> const *scenery{nullptr};
+	std::uint64_t generation{0};
+	glm::vec3 offset{0.f};
+	// to the world around the camera of the frame
+	std::vector<ray_draw> const *frame{nullptr};
+};
+
 class ray_tracing
 {
   public:
@@ -82,8 +95,9 @@ class ray_tracing
 	void begin_frame(command_stream *Commands, std::uint32_t Slot, std::uint64_t Value);
 	// the scenery of the frame: the bottom level structures of the draws which aren't there yet (as many as a frame lets), the top
 	// level structure with the instances of the draws, their records and textures written to the set of the frame. outside of a
-	// rendering, before the passes which trace the rays
-	void build(command_stream *Commands, std::uint32_t Slot, std::uint64_t Value, std::uint64_t Frame, std::vector<ray_draw> const &Draws, image_table const &Images);
+	// rendering, before the passes which trace the rays. the instances and the records of the scenery are made once for a generation of
+	// it, and copied in the frames after, moved by its offset
+	void build(command_stream *Commands, std::uint32_t Slot, std::uint64_t Value, std::uint64_t Frame, RayScene const &Scene, image_table const &Images);
 	// the set of the frame
 	VkDescriptorSet set(std::uint32_t Slot) const
 	{
@@ -101,6 +115,17 @@ class ray_tracing
 	std::string info() const;
 
   private:
+	// the record of an instance the shading reads (shaders/vk14/rt_reflections.glsl, rt_record)
+	struct record
+	{
+		VkDeviceAddress vertices;
+		VkDeviceAddress indices;
+		std::uint32_t texture;
+		std::uint32_t flags;
+		float cutoff;
+		float glow;
+		glm::vec4 colour;
+	};
 	struct bottom
 	{
 		std::shared_ptr<buffer> storage;
@@ -137,6 +162,40 @@ class ray_tracing
 		written_texture written_terrain;
 	};
 
+	// the instances and the records of the scenery of a generation, its bottom level structures and the indices of its textures, kept
+	// while the scenery and the structures stay (the indices of their records are those of the scenery)
+	struct KeptScenery
+	{
+		std::uint64_t generation{0};
+		bool complete{false}; // every draw found its structure: none waits to be built
+		std::uint64_t bottoms{0}; // bottomsVersion it was made with
+		std::vector<record> records;
+		std::vector<VkAccelerationStructureInstanceKHR> instances;
+		std::vector<bottom *> structures;
+		std::vector<std::uint32_t> textures;
+		std::uint64_t terrainLayers{0};
+	};
+	// the bottom level structures to build in a frame, as the draws ask for them
+	struct BuildState;
+	// the texture array of the layers of the terrain the records read
+	struct TerrainState;
+	// the structure of a draw: found, or made (its build added to the state); null when there's none for it (yet)
+	bottom *resolve(ray_draw const &Draw, std::uint64_t Frame, std::uint64_t Value, BuildState &State, bool &Waits);
+	// the builds of the state recorded; without memory for their scratch the structures made for them go, and the pointers to them in
+	// the lists of the draws become null. false then
+	bool recordBuilds(command_stream *Commands, frame_data &Frame, BuildState &State, std::vector<bottom *> &Scenery, std::vector<bottom *> &Draws, std::uint64_t Value);
+	// what a draw puts in the buffers of the frame
+	struct Entry
+	{
+		record data;
+		VkAccelerationStructureInstanceKHR instance;
+	};
+	// the record and the instance of a draw with its structure; Index: of the record. the textures it uses added to Used
+	Entry makeEntry(ray_draw const &Draw, bottom const &Built, std::uint32_t Index, std::uint64_t Frame, TerrainState &Terrain, std::vector<std::uint32_t> &Used);
+	// the scenery of a generation made into its kept instances and records
+	void keepScenery(RayScene const &Scene, std::vector<bottom *> const &Found, bool Complete, std::uint64_t Frame, TerrainState &Terrain);
+	// the descriptors of the set of the frame which changed: the structure, the records, the textures, the layers of the terrain
+	void writeSet(frame_data &Frame, std::vector<std::uint32_t> &Used, TerrainState &Terrain, image_table const &Images);
 	// a buffer of the frame at least Size bytes, grown when it isn't (the old one stays when the new one can't be made)
 	bool ensure(std::shared_ptr<buffer> &Buffer, VkDeviceSize Size, VkBufferUsageFlags Usage, memory_kind Kind, char const *Name, std::uint64_t Value);
 	// the top level structure of the frame for Count instances, recorded to Commands; false: no memory
@@ -156,6 +215,8 @@ class ray_tracing
 	std::uint32_t m_scratchalignment{256};
 	std::vector<frame_data> m_frames;
 	std::unordered_map<std::uint64_t, bottom> m_bottoms; // by the chunk
+	std::uint64_t bottomsVersion{1}; // another one each time structures are taken out of m_bottoms (pointers to them go bad)
+	KeptScenery keptScenery;
 	VkDeviceSize m_bottombytes{0};
 	// the indices of the textures in the array: by the id of the image, the image of each index and the frame it was last used in
 	std::unordered_map<std::uint64_t, std::uint32_t> m_textureindices;

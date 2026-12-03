@@ -723,6 +723,9 @@ struct global_settings {
     // the range, metres, as gfx.reflections.fidelity says. taken at the start
     bool gfx_raytracing { false };
     float gfx_raytracing_range { 500.f };
+    // the scenery of the ray traced reflections gathered anew only as the camera moves, or after a while, or when it changes; the vehicles
+    // in every frame. no: everything in every frame, as before
+    bool gfxRaytracingCache { true };
     // weather of the opengl 4.6 renderer (debug window "Weather"); the weather itself comes from the scenery, see
     // environment/weather.h. fog: 1 volumetric (a volume over the view with the shafts of the sun, the shadows of the clouds and
     // the light of lamps and headlights, worked out along the ray past it), 0 analytic (the same fog along the ray only, the way

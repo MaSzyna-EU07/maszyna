@@ -48,6 +48,8 @@ VkPrimitiveTopology topology_of(unsigned int const Type)
 	}
 }
 
+vulkan14_geometrybank::vulkan14_geometrybank(resources const &Resources) : m_resources(Resources), version(++g_generation) {}
+
 vulkan14_geometrybank::~vulkan14_geometrybank()
 {
 	release_();
@@ -98,6 +100,7 @@ void vulkan14_geometrybank::release_()
 	m_indices.reset();
 	m_places.clear();
 	m_bytes = 0;
+	version.store(++g_generation, std::memory_order_release);
 	m_layoutdirty = true;
 	m_chunksdirty = false;
 }
@@ -230,6 +233,10 @@ void vulkan14_geometrybank::update()
 			indexparts.emplace_back(place.indexfirst * sizeof(gfx::basic_index), place.indexcount * sizeof(gfx::basic_index));
 		}
 	}
+	if (false == vertexparts.empty())
+	{
+		version.store(++g_generation, std::memory_order_release);
+	}
 	auto &uploads{*m_resources.uploads};
 	if (false == vertices.empty())
 	{
@@ -269,6 +276,7 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	Source.vertexfirst = place.vertexfirst;
 	Source.vertexcount = place.vertexcount;
 	Source.generation = place.generation;
+	Source.bankversion = version.load(std::memory_order_acquire);
 	if (m_resources.raytracing)
 	{
 		Source.vertex_address = m_vertices->address();

@@ -363,7 +363,17 @@ class scene_walk
 	// a scenery is being loaded: the tracks and the models the records were made for may be gone
 	void Clear_Indirect_Records();
 
+	// what the walk in the reflection mode goes through: all of it, the scenery alone (the sections, the tracks, the models) or the
+	// vehicles alone. the ray traced reflections keep the scenery from frame to frame and gather the vehicles in each
+	enum class ReflectionParts
+	{
+		all,
+		scenery,
+		vehicles
+	};
+
 	// members
+	ReflectionParts reflectionParts{ReflectionParts::all};
 	renderpass_config m_renderpass; // parameters for current render pass
 	section_sequence m_sectionqueue; // list of sections in current render pass
 	cell_sequence m_cellqueue;

@@ -387,6 +387,24 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	double m_rtbuildms{0.0};
 	std::vector<vk14::ray_draw> m_rtdraws;
 	std::vector<glm::mat4> m_rtinstances; // the modelviews of the instanced draws noted (walk_instances())
+	// the scenery of the ray tracing kept from frame to frame (gfx.raytracing.cache): its draws, where the camera was when they were
+	// gathered, the frame and the version of the instance records then, its generation, and the banks of geometry its draws read with
+	// their versions. gathered anew as the camera moves, after a while, or when the scenery or its geometry changes
+	struct RayScenery
+	{
+		std::vector<vk14::ray_draw> draws;
+		glm::dvec3 origin{0.0};
+		unsigned int frame{0};
+		unsigned int records{0};
+		std::uint64_t generation{0};
+		std::vector<std::pair<std::uint32_t, std::uint64_t>> banks;
+		bool valid{false};
+	};
+	RayScenery rayScenery;
+	// the kept scenery of the ray tracing has to be gathered anew for the camera at Camera
+	bool raySceneryStale(glm::dvec3 const &Camera) const;
+	// the draws just gathered kept as the scenery of the ray tracing
+	void keepRayScenery(glm::dvec3 const &Camera);
 	void render_picking(rendermode const Mode);
 	// the sky dome and the sun and the moon
 	void render_environment(world_environment *Environment);

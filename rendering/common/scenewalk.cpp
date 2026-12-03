@@ -454,7 +454,9 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 		case rendermode::shadows:
         case rendermode::pickscenery:
 		{
-			if (false == section->m_shapes.empty() && false == editor_far_tracks_only(far_paths, section->m_area, camera, scenery_limit))
+			// the vehicles alone of the reflections leave the shapes out
+			auto const shapes{(m_renderpass.draw_mode != rendermode::reflections) || (reflectionParts != ReflectionParts::vehicles)};
+			if (shapes && false == section->m_shapes.empty() && false == editor_far_tracks_only(far_paths, section->m_area, camera, scenery_limit))
 			{
 				// since all shapes of the section share center point we can optimize out a few calls here
 				::glPushMatrix();
@@ -581,6 +583,10 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
 		}
         case rendermode::reflections:
         {
+			if (reflectionParts == ReflectionParts::vehicles)
+			{
+				break;
+			}
 			// since all shapes of the section share center point we can optimize out a few calls here
 			::glPushMatrix();
 			auto const originoffset{cell->m_area.center - m_renderpass.pass_camera.position()};
@@ -739,6 +745,7 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
             // of the cell, which holds the locations of all its instances
             auto const cellnearestdistance { std::max( 0.0, glm::length( cell->m_area.center - m_renderpass.pass_camera.position() ) - cell->m_area.radius ) };
             if( ( Global.reflectiontune.fidelity >= 1 )
+             && ( reflectionParts != ReflectionParts::vehicles )
              && ( cellnearestdistance <= Global.reflectiontune.range_instances ) ) {
                 // opaque parts of instanced models -- accumulate into the
                 // frame-level map; flushed once per unique model after the loop.
@@ -749,7 +756,7 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
                     m_modelcomparekey = nullptr;
                 }
             }
-            if( Global.reflectiontune.fidelity >= 2 ) {
+            if( ( Global.reflectiontune.fidelity >= 2 ) && ( reflectionParts != ReflectionParts::scenery ) ) {
                 // opaque parts of vehicles, but the one the backend leaves out (the vehicle of the cab, seen from the inside)
                 for( auto *path : cell->m_paths ) {
                     for( auto *dynamic : path->Dynamics ) {

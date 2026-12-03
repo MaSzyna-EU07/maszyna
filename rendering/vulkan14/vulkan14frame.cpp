@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/color.h"
 
+#include <algorithm>
 #include <chrono>
 
 namespace
@@ -2197,25 +2198,102 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 	m_rtgather = true;
 	setup_pass(Viewport, m_renderpass, rendermode::reflections);
 	setup_matrices();
+	// the scenery kept from frame to frame and gathered anew when it has to be, the vehicles in each frame (gfx.raytracing.cache); the
+	// editor changes the scenery at any time, it has all of it gathered in each frame
+	auto const camera{m_renderpass.pass_camera.position()};
+	auto const keep{Global.gfxRaytracingCache && (false == EditorModeFlag)};
 	// the walk binds materials and notes the draws; nothing is recorded
 	auto &draw{*m_draw};
 	auto const rendering{draw.rendering};
 	draw.rendering = false;
 	draw.blending = false;
+	if (keep && raySceneryStale(camera))
+	{
+		reflectionParts = ReflectionParts::scenery;
+		Render(simulation::Region);
+		keepRayScenery(camera);
+		m_rtinstances.clear();
+	}
+	reflectionParts = (keep ? ReflectionParts::vehicles : ReflectionParts::all);
 	Render(simulation::Region);
+	reflectionParts = ReflectionParts::all;
 	draw.rendering = rendering;
 	m_rtgather = false;
 	m_shadowskipvehicle = skipvehicle;
 	m_renderpass = colourpass;
 	setup_matrices();
 
+	vk14::RayScene rayscene;
+	rayscene.frame = &m_rtdraws;
+	if (keep)
+	{
+		rayscene.scenery = &rayScenery.draws;
+		rayscene.generation = rayScenery.generation;
+		rayscene.offset = glm::vec3{rayScenery.origin - camera};
+	}
+	else
+	{
+		rayScenery.valid = false;
+	}
 	auto const buildstart{std::chrono::steady_clock::now()};
 	ctx.passes.begin_pass("ray tracing scene");
-	scene.raytracing->build(m_commands, ctx.slot, ctx.uploads.current_value(), m_framestamp, m_rtdraws, ctx.images);
+	scene.raytracing->build(m_commands, ctx.slot, ctx.uploads.current_value(), m_framestamp, rayscene, ctx.images);
 	ctx.passes.end_pass();
 	auto const buildend{std::chrono::steady_clock::now()};
 	m_rtwalkms += (std::chrono::duration<double, std::milli>(buildstart - walkstart).count() - m_rtwalkms) * 0.05;
 	m_rtbuildms += (std::chrono::duration<double, std::milli>(buildend - buildstart).count() - m_rtbuildms) * 0.05;
+}
+
+namespace
+{
+// the frames the kept scenery of the ray tracing lasts at most: the animations of the scenery and the textures made since show in the
+// reflections after as long
+unsigned int constexpr ray_scenery_frames{30};
+} // namespace
+
+bool vulkan14_renderer::raySceneryStale(glm::dvec3 const &Camera) const
+{
+	if ((false == rayScenery.valid) || (m_framestamp - rayScenery.frame >= ray_scenery_frames) || (rayScenery.records != m_instancerecordsversion))
+	{
+		return true;
+	}
+	// the range of the rays moves with the camera: by a small part of it the edge of the scenery kept is close enough
+	auto const moved{std::max(5.0, 0.02 * static_cast<double>(Global.gfx_raytracing_range))};
+	if (glm::length2(Camera - rayScenery.origin) > moved * moved)
+	{
+		return true;
+	}
+	// the draws keep the addresses of the buffers of their banks, which go when a bank is made anew
+	return std::ranges::any_of(rayScenery.banks, [this](auto const &Bank) {
+		auto const *bank{(Bank.first > 0) && (Bank.first <= m_banks.size()) ? m_banks[Bank.first - 1] : nullptr};
+		return (bank == nullptr) || (static_cast<vk14::vulkan14_geometrybank const *>(bank)->Version() != Bank.second);
+	});
+}
+
+void vulkan14_renderer::keepRayScenery(glm::dvec3 const &Camera)
+{
+	rayScenery.draws.swap(m_rtdraws);
+	m_rtdraws.clear();
+	rayScenery.origin = Camera;
+	rayScenery.frame = m_framestamp;
+	rayScenery.records = m_instancerecordsversion;
+	++rayScenery.generation;
+	rayScenery.valid = true;
+	// the version each bank had when its chunks were read; a bank read at two versions changed during the walk, and is gathered again in
+	// the next frame
+	rayScenery.banks.clear();
+	for (auto const &draw : rayScenery.draws)
+	{
+		rayScenery.banks.emplace_back(static_cast<std::uint32_t>(draw.key >> 32), draw.source.bankversion);
+	}
+	std::ranges::sort(rayScenery.banks);
+	auto const [first, last]{std::ranges::unique(rayScenery.banks)};
+	rayScenery.banks.erase(first, last);
+	auto const changed{std::ranges::adjacent_find(rayScenery.banks, [](auto const &Left, auto const &Right) { return Left.first == Right.first; })};
+	if (changed != rayScenery.banks.end())
+	{
+		rayScenery.frame = m_framestamp - ray_scenery_frames;
+	}
 }
 
 // a draw of the walk noted for the ray tracing: the chunk with its data on the gpu, the transform, the texture and the colour of the
