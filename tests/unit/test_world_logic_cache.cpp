@@ -5,8 +5,10 @@
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
+#include <map>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 // the cache of the logic of a scenery (world/worldlogiccache.h): the tape of the parser, in package blocks of a cache file, read
@@ -106,6 +108,13 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	CHECK(table.context_index(moved) == 1);
 	CHECK(table.context_index(plain) == 2);
 	table.statements = {{0, 0, 0}, {17, at_zero, 1}, {17'000'000'000ULL, world_logic_cache::statement_region(400'000.0, -3.5), 1}, {17'000'000'123ULL, 0, 2}};
+	auto const far_east{world_logic_cache::statement_region(400'000.0, -3.5)};
+	world_logic_cache::bind_regions(table, far_east, at_zero);
+	world_logic_cache::bind_regions(table, at_zero, far_east);
+	world_logic_cache::bind_regions(table, at_zero, at_zero);
+	world_logic_cache::bind_regions(table, 0, at_zero);
+	REQUIRE(table.bindings.size() == 1);
+	CHECK(table.bindings.front().first == std::min(at_zero, far_east));
 	auto const bytes{world_logic_cache::encode_statements(table)};
 	world_logic_cache::statement_table back;
 	REQUIRE(world_logic_cache::decode_statements(bytes, back));
@@ -113,6 +122,68 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	for (std::size_t length = 0; length < bytes.size(); ++length)
 		CHECK_FALSE(world_logic_cache::decode_statements(std::string_view{bytes}.substr(0, length), back));
 	CHECK_FALSE(world_logic_cache::decode_statements(bytes + "x", back));
+}
+
+namespace {
+
+struct named_item {
+	std::string label;
+	glm::dvec3 place{0.0};
+	std::string const &name() const { return label; }
+	glm::dvec3 const &location() const { return place; }
+};
+
+struct named_table {
+	std::map<std::string, named_item *> items;
+	named_item *find(std::string const &Name) const {
+		auto const lookup{items.find(Name)};
+		return lookup != items.end() ? lookup->second : nullptr;
+	}
+	bool insert(named_item *Item) { return items.try_emplace(Item->name(), Item).second; }
+};
+
+} // namespace
+
+TEST_CASE("a name repeated in two regions binds them while recorded, and only then") {
+	named_table table;
+	named_item first{"cell", {100.0, 0.0, 100.0}};
+	named_item close{"cell", {200.0, 0.0, 300.0}};
+	named_item distant{"cell", {50'000.0, 0.0, 100.0}};
+	named_item other{"other", {50'000.0, 0.0, 100.0}};
+	world_logic_cache::statement_table recording;
+	CHECK(world_logic_cache::insert_binding(table, &first, &recording));
+	CHECK(world_logic_cache::insert_binding(table, &other, &recording));
+	// the same region: nothing to bind
+	CHECK_FALSE(world_logic_cache::insert_binding(table, &close, &recording));
+	CHECK(recording.bindings.empty());
+	// another region: the two are bound, the first item keeps the name
+	CHECK_FALSE(world_logic_cache::insert_binding(table, &distant, &recording));
+	REQUIRE(recording.bindings.size() == 1);
+	auto const here{world_logic_cache::statement_region(100.0, 100.0)};
+	auto const there{world_logic_cache::statement_region(50'000.0, 100.0)};
+	world_logic_cache::region_binding const bound{std::min(here, there), std::max(here, there)};
+	CHECK(recording.bindings.front() == bound);
+	CHECK(table.find("cell") == &first);
+	// not recorded: the plain insert
+	named_table plain;
+	CHECK(world_logic_cache::insert_binding(plain, &first, nullptr));
+	CHECK_FALSE(world_logic_cache::insert_binding(plain, &distant, nullptr));
+	CHECK(plain.find("cell") == &first);
+}
+
+TEST_CASE("the regions bound by repeated names load in groups") {
+	world_logic_cache::statement_table table;
+	CHECK(world_logic_cache::bound_regions(table).empty());
+	// 5-9, 9-3 and 7-12: two groups, joined through 9 and on their own
+	world_logic_cache::bind_regions(table, 5, 9);
+	world_logic_cache::bind_regions(table, 12, 7);
+	world_logic_cache::bind_regions(table, 9, 3);
+	using groups = std::vector<std::vector<std::uint64_t>>;
+	CHECK(world_logic_cache::bound_regions(table) == groups{{3, 5, 9}, {7, 12}});
+	// 12-5 joins them
+	world_logic_cache::bind_regions(table, 12, 5);
+	CHECK(world_logic_cache::bound_regions(table) == groups{{3, 5, 7, 9, 12}});
+	CHECK(table.bindings.size() == 4);
 }
 
 TEST_CASE("the files which give no token count for the cache too: an include of includes, an empty one, a missing one") {

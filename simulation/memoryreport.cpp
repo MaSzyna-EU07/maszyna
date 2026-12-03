@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/memoryreport.h"
 #include "simulation/simulation.h"
 #include "simulation/scenerychunks.h"
+#include "simulation/logicregions.h"
 #include "model/MdlMngr.h"
 #include "model/AnimModel.h"
 #include "audio/audiorenderer.h"
@@ -238,7 +239,9 @@ log_memory_report( std::string_view const When ) {
     // the textures and the geometry banks, where the renderer counts them
     auto const renderer { GfxRenderer != nullptr ? GfxRenderer->Memory_Report() : memory_report {} };
     auto const program { program_memory_report() };
+    // with world.binary: the regions of the logic, which it is to be loaded by. only here, as the panel's report every 2 s would walk
+    // all the tracks and events each time
     WriteLog( std::format(
-        "memory {}:\n{}{}{}{}{}", When, process_memory_line( process ), heap.text, renderer.text, program.text,
-        accounted_memory_line( process, renderer.accounted + program.accounted ) ) );
+        "memory {}:\n{}{}{}{}{}{}", When, process_memory_line( process ), heap.text, renderer.text, program.text,
+        simulation::logic_regions_report(), accounted_memory_line( process, renderer.accounted + program.accounted ) ) );
 }

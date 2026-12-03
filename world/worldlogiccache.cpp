@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -184,7 +185,62 @@ bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uin
 	return get_tape_state(Bytes, Position, Item.start);
 }
 
+bool get_bindings(std::string_view const Bytes, std::size_t &Position, std::vector<region_binding> &Bindings) {
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, Position, count) || count > Bytes.size())
+		return false;
+	Bindings.resize(static_cast<std::size_t>(count));
+	for (auto &item : Bindings)
+		if (!get_varint(Bytes, Position, item.first) || !get_varint(Bytes, Position, item.second))
+			return false;
+	return true;
+}
+
+// the region a region is joined to, following the chain to its end, and shortening it on the way
+std::uint64_t root_of(std::map<std::uint64_t, std::uint64_t> &Parents, std::uint64_t Region) {
+	auto root{Region};
+	while (Parents[root] != root)
+		root = Parents[root];
+	while (Parents[Region] != root) {
+		auto const next{Parents[Region]};
+		Parents[Region] = root;
+		Region = next;
+	}
+	return root;
+}
+
 } // namespace
+
+void bind_regions(statement_table &Table, std::uint64_t const First, std::uint64_t const Second) {
+	if (First == Second || First == 0 || Second == 0)
+		return;
+	region_binding const binding{std::min(First, Second), std::max(First, Second)};
+	if (auto const place{std::ranges::lower_bound(Table.bindings, binding)}; place == Table.bindings.end() || *place != binding)
+		Table.bindings.insert(place, binding);
+}
+
+std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Table) {
+	std::map<std::uint64_t, std::uint64_t> parents;
+	for (auto const &item : Table.bindings) {
+		parents.try_emplace(item.first, item.first);
+		parents.try_emplace(item.second, item.second);
+	}
+	for (auto const &item : Table.bindings) {
+		auto const first{root_of(parents, item.first)};
+		auto const second{root_of(parents, item.second)};
+		if (first != second)
+			parents[std::max(first, second)] = std::min(first, second);
+	}
+	// the regions go in ascending order, so each group is sorted and the groups come by their first region
+	std::map<std::uint64_t, std::vector<std::uint64_t>> groups;
+	for (auto const &entry : parents)
+		groups[root_of(parents, entry.first)].push_back(entry.first);
+	std::vector<std::vector<std::uint64_t>> result;
+	result.reserve(groups.size());
+	for (auto &entry : groups)
+		result.push_back(std::move(entry.second));
+	return result;
+}
 
 std::uint32_t statement_table::context_index(context const &Context) {
 	if (contexts.empty() || !(contexts.back() == Context))
@@ -206,6 +262,11 @@ std::string encode_statements(statement_table const &Table) {
 		put_tape_state(bytes, item.start);
 		previous = item.offset;
 	}
+	put_varint(bytes, Table.bindings.size());
+	for (auto const &item : Table.bindings) {
+		put_varint(bytes, item.first);
+		put_varint(bytes, item.second);
+	}
 	return bytes;
 }
 
@@ -226,6 +287,8 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 	for (auto &item : result.statements)
 		if (!get_statement(Bytes, position, offset, result.contexts.size(), item))
 			return false;
+	if (!get_bindings(Bytes, position, result.bindings))
+		return false;
 	if (position != Bytes.size())
 		return false;
 	Table = std::move(result);
