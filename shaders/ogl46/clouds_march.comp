@@ -71,7 +71,7 @@ float cloud_phase(float cosangle, float scale)
 }
 
 // the light of the sky a face looking straight up (Up 1) or down (-1) gets: the uniform ambient light and the directional part of
-// the sky light (sky_ssbo, light_common.glsl: sky_ambient_directional) along the vertical. with the physical atmosphere it is bluer
+// the sky light (sky_ubo, light_common.glsl: sky_ambient_directional) along the vertical. with the physical atmosphere it is bluer
 // and brighter from above than from the sides, so the shaded sides of the clouds take the colour of the sky above them
 vec3 cloud_sky_light(float up)
 {
