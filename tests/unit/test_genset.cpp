@@ -658,3 +658,281 @@ TEST_CASE("genset: a scenery command reaches the selector") {
 	dragon6.step(no_wire);
 	CHECK_FALSE(cab.GensetSelected());
 }
+
+// stage 2 (eu07/maszyna#536): the fuel of the genset, its fault, the lamps of the cab, its sound and its smoke
+
+namespace {
+
+// the fuel the genset of dragon_genset() burns idling [l/h]: 8% of its power at idle revolutions, 250 g/kWh, 850 g/l
+double const idle_fuel_flow{250.0 * 0.08 * 520.0 * 700.0 / 1800.0 / 850.0};
+
+// runs at full power until the genset has given out its fuel, or Seconds; returns the step it ran dry in, or -1
+long run_dry(vehicle &Vehicle, double const Seconds) {
+	auto &cab{Vehicle.physics()};
+	notch_up(cab);
+	for (auto step_count = 0L; step_count < static_cast<long>(Seconds * 100); ++step_count) {
+		step(Vehicle, step_count);
+		if (cab.Genset.fault != physics::genset_device::fault_t::none) {
+			return step_count;
+		}
+	}
+	return -1;
+}
+
+} // namespace
+
+TEST_CASE("genset: the fuel keys reach the vehicle") {
+	SUBCASE("the defaults: 250 g/kWh, no tank") {
+		vehicle dragon6{dragon_genset(), 0.0, "test", 1};
+		auto const &genset{dragon6->Genset};
+		CHECK(genset.fuel_rate == 250.0);
+		CHECK(genset.fuel_capacity == 0.0);
+		CHECK(genset.fuel_level == 0.0);
+		CHECK_FALSE(genset.has_tank());
+		CHECK(genset.has_fuel());
+		CHECK_FALSE(genset.fuel_reserve());
+	}
+	SUBCASE("a tank starts full") {
+		vehicle dragon6{dragon_genset().set("Power", "GensetNomFuelConsRate", 220).set("Power", "GensetFuelCapacity", 800), 0.0, "test", 1};
+		auto const &genset{dragon6->Genset};
+		CHECK(genset.fuel_rate == 220.0);
+		CHECK(genset.fuel_capacity == 800.0);
+		CHECK(genset.fuel_level == 800.0);
+		CHECK(genset.has_tank());
+	}
+	SUBCASE("negative values are none") {
+		vehicle dragon6{dragon_genset().set("Power", "GensetNomFuelConsRate", -1).set("Power", "GensetFuelCapacity", -5), 0.0, "test", 1};
+		CHECK(dragon6->Genset.fuel_rate == 0.0);
+		CHECK(dragon6->Genset.fuel_capacity == 0.0);
+	}
+	SUBCASE("without GensetPower they mean nothing") {
+		vehicle dragon6{dragon().set("Power", "GensetFuelCapacity", 800), 0.0, "test", 1};
+		CHECK_FALSE(dragon6->Genset.fitted());
+		CHECK(dragon6->Genset.fuel_level == 0.0);
+	}
+}
+
+TEST_CASE("genset: it burns fuel by its output") {
+	vehicle dragon6{dragon_genset(), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	// running at idle with the line breaker open: it gives nothing and burns the idle share
+	wake(cab);
+	REQUIRE(cab.TractionModeSwitch(traction_mode::genset));
+	cab.GensetSwitch(true);
+	run(dragon6, 12.0);
+	REQUIRE(cab.Genset.is_active);
+	REQUIRE_FALSE(cab.lineBreaker.IsClosed());
+	CHECK(cab.Genset.output == 0.0);
+	CHECK(cab.Genset.fuel_flow == doctest::Approx(idle_fuel_flow).epsilon(0.001));
+	// standing with the line breaker closed: what the inverters draw at a stand
+	REQUIRE(start_on_genset(dragon6));
+	run(dragon6, 5.0);
+	CHECK(cab.Genset.output == doctest::Approx(0.001 * cab.EngineVoltage * cab.Itot).epsilon(0.001));
+	CHECK(cab.Genset.output < 0.15 * 520.0);
+	CHECK(cab.Genset.fuel_flow == doctest::Approx(250.0 * std::max(cab.Genset.output, 0.08 * cab.Genset.available_power()) / 850.0));
+	// at full power, by what it gives the traction, no more than its power
+	notch_up(cab);
+	auto const used{cab.Genset.fuel_used};
+	auto integral{0.0};
+	auto peak{0.0};
+	auto step_count{0L};
+	for (; step_count < 60000 && cab.Vel < 60.0; ++step_count) {
+		step(dragon6, step_count);
+		integral += cab.Genset.fuel_flow * 0.01 / 3600.0;
+		peak = std::max(peak, cab.Genset.output);
+		REQUIRE(cab.Genset.output <= cab.Genset.available_power());
+		if (cab.Vel > 40.0 && cab.Genset.output > 0.08 * cab.Genset.available_power()) {
+			REQUIRE(cab.Genset.fuel_flow == doctest::Approx(250.0 * cab.Genset.output / 850.0));
+		}
+	}
+	CAPTURE(peak);
+	REQUIRE(cab.Vel >= 60.0);
+	// the traction takes 442 kW at the wheels, more at the genset
+	CHECK(peak >= genset_traction_power);
+	CHECK(peak <= 520.0);
+	CHECK(cab.Genset.fuel_flow > 0.9 * 250.0 * genset_traction_power / 850.0);
+	CHECK(cab.Genset.fuel_used - used == doctest::Approx(integral).epsilon(0.01));
+	// no tank: nothing to run out of
+	CHECK(cab.Genset.fuel_level == 0.0);
+	CHECK(cab.Genset.is_active);
+}
+
+TEST_CASE("genset: out of fuel it stops and the line breaker opens") {
+	vehicle dragon6{dragon_genset().set("Power", "GensetFuelCapacity", 50), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	REQUIRE(start_on_genset(dragon6));
+	REQUIRE(cab.GensetFuel(0.2));
+	CHECK(cab.Genset.fuel_reserve());
+	auto const dry{run_dry(dragon6, 60.0)};
+	REQUIRE(dry >= 0);
+	CHECK(cab.Genset.fault == physics::genset_device::fault_t::fuel);
+	CHECK(cab.Genset.fuel_level == 0.0);
+	CHECK_FALSE(cab.Genset.is_active);
+	// coasting down from full revolutions, the voltage falls below the undervoltage limit, half of it, once the
+	// revolutions are down to half the idle ones: in spinup_time * ln(1800 / 350) at the most
+	auto step_count{0L};
+	for (; step_count < 1000 && cab.lineBreaker.IsClosed(); ++step_count) {
+		step(dragon6, step_count);
+	}
+	auto const seconds{step_count * 0.01};
+	CAPTURE(seconds);
+	CHECK_FALSE(cab.lineBreaker.IsClosed());
+	CHECK(seconds < 3.0 * std::log(1800.0 / 350.0) + 0.2);
+	// with its switch still on it stays stopped, and the line breaker open
+	for (auto second = 0; second < 30; ++second) {
+		close_line_breaker(cab);
+		run(dragon6, 1.0);
+		REQUIRE_FALSE(cab.Genset.is_cranking);
+	}
+	CHECK(cab.Genset.is_enabled);
+	CHECK_FALSE(cab.Genset.is_active);
+	CHECK_FALSE(cab.lineBreaker.IsClosed());
+	CHECK(cab.Genset.fuel_flow == 0.0);
+	CHECK(cab.diesel.fill == 0.0);
+}
+
+TEST_CASE("genset: refuelled and switched off and on, it starts again") {
+	SUBCASE("started by its switch") {
+		vehicle dragon6{dragon_genset().set("Power", "GensetFuelCapacity", 50), 0.0, "test", 1};
+		auto &cab{dragon6.physics()};
+		REQUIRE(start_on_genset(dragon6));
+		REQUIRE(cab.GensetFuel(0.2));
+		REQUIRE(run_dry(dragon6, 60.0) >= 0);
+		while (cab.DecMainCtrl(2)) {
+			// down to zero
+		}
+		run(dragon6, 5.0);
+		// refuelled by the scenery, it waits for the switch
+		cab.PutCommand("GensetFuel", 40, 0, cab.Loc());
+		dragon6.step(no_wire);
+		CHECK(cab.Genset.fuel_level == doctest::Approx(40.0).epsilon(0.001));
+		CHECK(cab.CommandIn.Command == VehicleCommand::none);
+		run(dragon6, 10.0);
+		CHECK_FALSE(cab.Genset.is_cranking);
+		CHECK(cab.Genset.fault == physics::genset_device::fault_t::fuel);
+		cab.GensetSwitch(false);
+		run(dragon6, 1.0);
+		CHECK(cab.Genset.fault == physics::genset_device::fault_t::none);
+		cab.GensetSwitch(true);
+		run(dragon6, 1.0);
+		CHECK(cab.Genset.is_cranking);
+		run(dragon6, 8.0);
+		CHECK(cab.Genset.is_active);
+		CHECK_FALSE(cab.Genset.fuel_reserve());
+	}
+	SUBCASE("started by the selector") {
+		vehicle dragon6{dragon_genset().set("Cntrl", "GensetStart", "Automatic").set("Power", "GensetFuelCapacity", 50), 0.0, "test", 1};
+		auto &cab{dragon6.physics()};
+		REQUIRE(start_on_genset(dragon6));
+		REQUIRE(cab.GensetFuel(0.2));
+		REQUIRE(run_dry(dragon6, 60.0) >= 0);
+		while (cab.DecMainCtrl(2)) {
+			// down to zero
+		}
+		run(dragon6, 5.0);
+		REQUIRE_FALSE(cab.lineBreaker.IsClosed());
+		REQUIRE(cab.GensetFuel(40.0));
+		run(dragon6, 10.0);
+		CHECK_FALSE(cab.Genset.is_cranking);
+		REQUIRE(cab.TractionModeSwitch(traction_mode::catenary));
+		run(dragon6, 1.0);
+		CHECK(cab.Genset.fault == physics::genset_device::fault_t::none);
+		REQUIRE(cab.TractionModeSwitch(traction_mode::genset));
+		run(dragon6, 9.0);
+		CHECK(cab.Genset.is_active);
+	}
+}
+
+TEST_CASE("genset: without a tank it never runs dry") {
+	vehicle dragon6{dragon_genset(), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	REQUIRE(start_on_genset(dragon6));
+	notch_up(cab);
+	run(dragon6, 120.0);
+	CHECK(cab.Genset.is_active);
+	CHECK(cab.Genset.fault == physics::genset_device::fault_t::none);
+	CHECK(cab.Genset.fuel_level == 0.0);
+	CHECK(cab.Genset.fuel_used > 0.0);
+}
+
+TEST_CASE("genset: the fuel command is ignored without a genset or a tank") {
+	SUBCASE("no genset") {
+		vehicle dragon6{dragon(), 0.0, "plain", 1};
+		CHECK_FALSE(dragon6->GensetFuel(10.0));
+		CHECK(dragon6->Genset.fuel_level == 0.0);
+	}
+	SUBCASE("no tank") {
+		vehicle dragon6{dragon_genset(), 0.0, "test", 1};
+		CHECK_FALSE(dragon6->GensetFuel(10.0));
+		CHECK(dragon6->Genset.fuel_level == 0.0);
+	}
+	SUBCASE("more than the tank holds, or less than nothing") {
+		vehicle dragon6{dragon_genset().set("Power", "GensetFuelCapacity", 100), 0.0, "test", 1};
+		CHECK(dragon6->GensetFuel(150.0));
+		CHECK(dragon6->Genset.fuel_level == 100.0);
+		CHECK(dragon6->GensetFuel(-3.0));
+		CHECK(dragon6->Genset.fuel_level == 0.0);
+	}
+}
+
+TEST_CASE("genset: the smoke fill follows the genset") {
+	vehicle dragon6{dragon_genset(), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	wake(cab);
+	REQUIRE(cab.TractionModeSwitch(traction_mode::genset));
+	run(dragon6, 2.0);
+	CHECK(cab.diesel.fill == 0.0);
+	cab.GensetSwitch(true);
+	run(dragon6, 4.0);
+	REQUIRE(cab.Genset.is_cranking);
+	CHECK(cab.diesel.fill == 0.0);
+	REQUIRE(start_on_genset(dragon6));
+	run(dragon6, 5.0);
+	auto const idle{cab.diesel.fill};
+	CHECK(idle >= 0.2);
+	notch_up(cab);
+	auto loaded{0.0};
+	for (auto step_count = 0L; step_count < 3000; ++step_count) {
+		step(dragon6, step_count);
+		loaded = std::max(loaded, cab.diesel.fill);
+	}
+	CHECK(loaded > idle + 0.2);
+	CHECK(loaded <= 1.0);
+	while (cab.DecMainCtrl(2)) {
+		// down to zero
+	}
+	cab.GensetSwitch(false);
+	run(dragon6, 1.0);
+	CHECK(cab.diesel.fill == 0.0);
+}
+
+TEST_CASE("genset: on the catenary the fill and the fuel stay at zero") {
+	vehicle dragon6{dragon_genset(), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	REQUIRE(test::start_up(test::driving(dragon6), wire));
+	test::release_brakes(cab);
+	notch_up(cab);
+	for (auto step_count = 0L; step_count < 6000; ++step_count) {
+		step(dragon6, step_count, wire);
+		REQUIRE(cab.diesel.fill == 0.0);
+		REQUIRE(cab.Genset.fuel_used == 0.0);
+		REQUIRE(cab.Genset.output == 0.0);
+	}
+	CHECK(cab.Vel > 20.0);
+}
+
+TEST_CASE("genset: the sound follows the revolutions and the load") {
+	physics::genset_device genset;
+	genset.power = 520.0;
+	genset.revolutions_idle = 700.0 / 60.0;
+	genset.revolutions_max = 1800.0 / 60.0;
+	CHECK(genset.sound_rpm() == 0.0);
+	CHECK(genset.sound_share() == 0.0);
+	genset.revolutions = genset.revolutions_idle;
+	CHECK(genset.sound_rpm() == doctest::Approx(700.0));
+	CHECK(genset.sound_share() == doctest::Approx(0.75 * 700.0 / 1800.0));
+	genset.revolutions = genset.revolutions_max;
+	genset.output = 520.0;
+	CHECK(genset.sound_rpm() == doctest::Approx(1800.0));
+	CHECK(genset.sound_share() == doctest::Approx(1.0));
+}

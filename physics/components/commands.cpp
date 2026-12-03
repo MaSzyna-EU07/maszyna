@@ -623,6 +623,11 @@ bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CVal
 		GensetSwitch(CValue1 > 0.5, range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
+	else if (Command == VehicleCommand::gensetFuel)
+	{
+		// for this vehicle only, as a scenery refuels it
+		OK = GensetFuel(CValue1);
+	}
 	else
 	{
 		return false;

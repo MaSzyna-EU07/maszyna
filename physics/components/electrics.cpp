@@ -640,8 +640,17 @@ void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 	}
 }
 
+namespace
+{
+// the share of its power at the present revolutions a running genset burns fuel for idling, and the density of the
+// fuel [g/l], as LoadFIZ_DList() takes it for NomFuelConsRate
+constexpr double gensetIdleFuelShare{0.08};
+constexpr double gensetFuelDensity{850.0};
+} // namespace
+
 // the genset of a dual-mode vehicle: started on request with the battery on, it cranks for start_time, then runs at
-// idle and up to full revolutions with the traction demand; stopped, it coasts down. regulated voltage from idle up
+// idle and up to full revolutions with the traction demand; stopped, it coasts down. regulated voltage from idle up.
+// it burns fuel by what it gives, and with a tank it stops when the tank runs dry, until it's asked to start again
 void physics::Vehicle::GensetCheck(double const Deltatime)
 {
 	if (false == Genset.fitted())
@@ -651,7 +660,14 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	auto &genset{Genset};
 	auto const wasactive{genset.is_active};
 	auto const lowvoltagepower{lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()};
-	auto const requested{lowvoltagepower && false == genset.is_disabled && (genset.start_type == start_t::automatic ? GensetSelected() : genset.is_enabled)};
+	auto const asked{lowvoltagepower && false == genset.is_disabled && (genset.start_type == start_t::automatic ? GensetSelected() : genset.is_enabled)};
+	// a fault holds it stopped until the start request is taken back (the switch off, or the selector away from it
+	// where it starts on its own), with fuel in the tank again
+	if (genset.fault != genset_device::fault_t::none && false == asked && genset.has_fuel())
+	{
+		genset.fault = genset_device::fault_t::none;
+	}
+	auto const requested{asked && genset.fault == genset_device::fault_t::none && genset.has_fuel()};
 	if (false == requested)
 	{
 		genset.is_active = false;
@@ -672,16 +688,19 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	// they coast down to 0, both with the time constant spinup_time
 	if (genset.is_cranking)
 	{
+		genset.target = genset.revolutions_idle;
 		genset.revolutions = std::max(genset.revolutions, genset.revolutions_idle * std::min(1.0, genset.timer / std::max(genset.start_time, 0.01)));
 	}
 	else if (genset.is_active && false == wasactive)
 	{
+		genset.target = genset.revolutions_idle;
 		genset.revolutions = std::max(genset.revolutions, genset.revolutions_idle);
 	}
 	else
 	{
 		auto const demand{GensetSelected() && lineBreaker.IsClosed() ? std::clamp(inductionMotor.forceShare, 0.0, 1.0) : 0.0};
 		auto const target{genset.is_active ? genset.revolutions_idle + (genset.revolutions_max - genset.revolutions_idle) * demand : 0.0};
+		genset.target = target;
 		genset.revolutions += (target - genset.revolutions) * std::min(1.0, Deltatime / genset.spinup_time);
 		if (genset.revolutions < 0.001)
 		{
@@ -690,6 +709,27 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	}
 	// no excitation while cranking; running or coasting down, regulated from idle up, proportional below it
 	genset.voltage = genset.is_cranking ? 0.0 : genset.voltage_nominal * std::clamp(genset.revolutions / genset.revolutions_idle, 0.0, 1.0);
+	// what it gives: the traction of its own vehicle on the genset (by the current of the step before), at most its
+	// power at the present revolutions. what the cars it feeds through the high voltage line take isn't counted
+	genset.output = GensetSelected() && genset.is_active && lineBreaker.IsClosed() ? std::clamp(0.001 * EngineVoltage * Itot, 0.0, genset.available_power()) : 0.0;
+	// the fuel: by what it gives, and at least what it burns idling
+	genset.fuel_flow = genset.is_active ? genset.fuel_rate * std::max(genset.output, gensetIdleFuelShare * genset.available_power()) / gensetFuelDensity : 0.0;
+	auto const burnt{genset.fuel_flow * Deltatime / 3600.0};
+	genset.fuel_used += burnt;
+	if (genset.has_tank())
+	{
+		genset.fuel_level = std::max(0.0, genset.fuel_level - burnt);
+		if (genset.fuel_level <= 0.0 && genset.is_active)
+		{
+			// ran dry: it coasts down from the next step, and the undervoltage trip opens the line breaker
+			genset.fault = genset_device::fault_t::fuel;
+			genset.is_active = false;
+			WriteLog("Genset of " + Name + ": out of fuel");
+		}
+	}
+	// its smoke, by the fill of a diesel engine which the smoke sources of the model take; no diesel engine here to
+	// share it with
+	diesel.fill = genset.smoke_fill();
 
 	if (genset.is_active != wasactive)
 	{
@@ -932,6 +972,18 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 	}
 
 	return Genset.is_enabled != initialstate;
+}
+
+// the fuel in the tank of the genset of a dual-mode vehicle, as a scenery sets it (GensetFuel); false without a genset
+// or without a tank. a genset which ran dry starts again once it's asked to anew
+bool physics::Vehicle::GensetFuel(double const Litres)
+{
+	if (false == Genset.fitted() || false == Genset.has_tank())
+	{
+		return false;
+	}
+	Genset.fuel_level = std::clamp(Litres, 0.0, Genset.fuel_capacity);
+	return true;
 }
 
 // the voltage of the vehicle's own source the traction selector picks: the catenary through the pantographs, or the

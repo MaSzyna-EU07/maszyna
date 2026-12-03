@@ -1624,6 +1624,7 @@ class Vehicle
 	double EnginePowerSourceVoltage() const; // returns voltage of defined main engine power source
 	bool TractionModeSwitch(traction_mode const Mode, range_t const Notify = range_t::consist); // traction selector of a dual-mode vehicle
 	bool GensetSwitch(bool const State, range_t const Notify = range_t::consist); // genset start/stop request
+	bool GensetFuel(double const Litres); // the fuel in the tank of the genset, from a scenery; false without a tank
 	double TractionSourceVoltage() const; // of the vehicle's own source the traction selector picks: the pantographs' or the genset's
 	double TractionSupplyVoltage() const; // what the traction circuit gets: the own source's, or the train's high voltage line's
 	double TractionSupplyMinVoltage() const; // below it the line breaker opens (undervoltage)
