@@ -12,6 +12,18 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <string>
 #include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+// the place in the scenery file of the statement being loaded, while the statements of a scenery load in another order than the
+// file's (docs/world-format-eu07.md, D4): a repeated name then goes to the item of the later statement, as a load in the order of the
+// file gives it, whatever order the statements load in. none otherwise: the item inserted later takes the name, as it always did
+inline std::optional<std::uint64_t> &
+table_statement_order() {
+    static std::optional<std::uint64_t> order;
+    return order;
+}
 
 template <typename Type_>
 class basic_table {
@@ -27,6 +39,11 @@ public:
     bool
         insert( Type_ *Item, std::string itemname ) {
             m_items.emplace_back( Item );
+            // the order of the item: its statement in the file while statements load out of order, after every item before otherwise
+            auto const order { table_statement_order().value_or( m_lastorder + 1 ) };
+            m_lastorder = std::max( m_lastorder, order );
+            m_orders.resize( m_items.size(), 0 );
+            m_orders.back() = order;
             if( true == itemname.empty() || itemname == "none" ) {
                 return true;
             }
@@ -36,8 +53,11 @@ public:
             if( true == mapping.second ) {
                 return true;
             }
-            // item with this name already exists; update mapping to point to the new one, for backward compatibility
-            mapping.first->second = itemhandle;
+            // item with this name already exists; update mapping to point to the later one, for backward compatibility. with the
+            // statements loading in the order of the file the later one is the one inserted now, as it always was
+            if( order >= m_orders[ mapping.first->second ] ) {
+                mapping.first->second = itemhandle;
+            }
             return false; }
 	bool insert (Type_ *Item)
 	{
@@ -117,6 +137,9 @@ protected:
 // members
     type_sequence m_items;
     index_map m_itemmap;
+    // the order of each item, and the latest one, see insert()
+    std::vector<std::uint64_t> m_orders;
+    std::uint64_t m_lastorder { 0 };
 
 public:
     // data access
