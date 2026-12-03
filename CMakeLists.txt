@@ -882,6 +882,7 @@ set(CORE_SOURCES
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
+"utilities/sessionstate.cpp"
 "scripting/ladderlogic.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"

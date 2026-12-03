@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "utilities/crashdump_format.h"
+#include "utilities/sessionstate.h"
 
 enum class crashdump_log_file
 {
@@ -43,10 +44,7 @@ struct GpuInUse
 	std::string driver;
 };
 
-// where the run is: the start, the graphics, the loading of the scenery, the first frame, driving, the editor, the end
-void SetPhase(Phase Value);
-// the first frame with the scenery loaded was drawn: the start went well
-void MarkFirstFrame();
+// SetPhase and MarkFirstFrame, where the run is: utilities/sessionstate.h
 void SetGpu(GpuInUse const &Gpu);
 
 // a graphics adapter the system lists, with the version of its driver as Windows gives it
@@ -66,6 +64,8 @@ void SetVehicle(std::string_view Name);
 void ReportFatal(std::string_view Kind, std::string_view Message);
 // "MSZ-XXXXX-XXXXX", the identifier the report of this run gets if there is one; empty without the reporting
 std::string ShortId();
+// the UUID of that report; empty without the reporting
+std::string ReportUuid();
 // hands the crashes the simulator can't report itself (a fail fast) to eu07_wer.dll through Windows Error Reporting, or
 // stops handing them (crashdump.wer in eu07.ini); after the settings are read. see utilities/crashdump_wer.h
 void EnableWerHelper(bool Enabled);

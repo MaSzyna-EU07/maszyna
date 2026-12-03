@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/cpu_features.h"
 #include "utilities/crashdump_channel.h"
 #include "utilities/crashdump_wer.h"
+#include "utilities/sessionstate.h"
 #include "version_info.h"
 
 #include <werapi.h>
@@ -91,10 +92,8 @@ std::array<char, MAX_PATH> pdb_name{};
 DWORD system_build{0};
 bool under_wine{false};
 
-// where the run is and what it is busy with, written as it goes and read without a lock at the crash
-std::atomic<std::uint8_t> run_phase{static_cast<std::uint8_t>(crashdump::Phase::startup)};
+// the start of the run; where it is now is kept by utilities/sessionstate.cpp
 ULONGLONG start_tick{0};
-std::atomic<ULONGLONG> first_frame_tick{0};
 
 struct gpu_record
 {
@@ -316,7 +315,7 @@ void describe_crash(crashdump::channel_data &Data, SYSTEMTIME const &Now)
 	{
 		append(buffer, "error reported: %s: %.1500s\n", fatal_kind.data(), fatal_message.data());
 	}
-	append(buffer, "phase: %s\n", crashdump::PhaseName(static_cast<crashdump::Phase>(run_phase.load())).data());
+	append(buffer, "phase: %s\n", crashdump::PhaseName(crashdump::CurrentPhase()).data());
 	append(buffer, "version: %s\n", Global.asVersion.c_str());
 	append(buffer, "build: %s, committed at %s\n", GIT_HASH, SRC_DATE);
 	append(buffer, "commit: %s, branch %s, run %s, channel %s\n", GIT_SHA, GIT_BRANCH, BUILD_RUN, BUILD_CHANNEL);
@@ -690,9 +689,9 @@ void write_gpu(crashdump::JsonWriter &Json)
 
 void write_session(crashdump::JsonWriter &Json)
 {
-	auto const phase{static_cast<crashdump::Phase>(run_phase.load())};
+	auto const phase{crashdump::CurrentPhase()};
 	auto const now{::GetTickCount64()};
-	auto const firstframe{first_frame_tick.load()};
+	auto const sincefirstframe{crashdump::SecondsSinceFirstFrame()};
 	Json.Key("session");
 	Json.BeginObject();
 	if (Global.test.enabled)
@@ -707,9 +706,9 @@ void write_session(crashdump::JsonWriter &Json)
 	Json.Key("uptime_s");
 	Json.Number(static_cast<double>(now - start_tick) / 1000.0, 1);
 	Json.Key("since_first_frame_s");
-	if (firstframe != 0)
+	if (sincefirstframe >= 0.0)
 	{
-		Json.Number(static_cast<double>(now - firstframe) / 1000.0, 1);
+		Json.Number(sincefirstframe, 1);
 	}
 	else
 	{
@@ -1187,7 +1186,7 @@ void fill_wer_block()
 {
 	wer_block.magic = crashdump::wer_magic;
 	wer_block.version = crashdump::wer_version;
-	wer_block.phase = run_phase.load();
+	wer_block.phase_address = reinterpret_cast<ULONG_PTR>(crashdump::PhaseCell());
 	wer_block.main_module_base = reinterpret_cast<ULONG_PTR>(::GetModuleHandleW(nullptr));
 	copy_wide_text(wer_block.report_directory, report_directory);
 	copy_wide_text(wer_block.log_path, log_paths[0]);
@@ -1371,28 +1370,6 @@ void crashdump_set_log_file(crashdump_log_file const File, std::string const &Pa
 namespace crashdump
 {
 
-void SetPhase(Phase const Value)
-{
-	// back in the simulation after the editor, its first frame long drawn
-	auto const phase{(Value == Phase::firstFrame) && (first_frame_tick.load() != 0) ? Phase::running : Value};
-	run_phase.store(static_cast<std::uint8_t>(phase));
-	wer_block.phase = static_cast<std::uint32_t>(phase);
-}
-
-void MarkFirstFrame()
-{
-	ULONGLONG expected{0};
-	if (false == first_frame_tick.compare_exchange_strong(expected, ::GetTickCount64()))
-	{
-		return;
-	}
-	auto awaited{static_cast<std::uint8_t>(Phase::firstFrame)};
-	if (run_phase.compare_exchange_strong(awaited, static_cast<std::uint8_t>(Phase::running)))
-	{
-		wer_block.phase = static_cast<std::uint32_t>(Phase::running);
-	}
-}
-
 void SetGpu(GpuInUse const &Gpu)
 {
 	std::scoped_lock lock(info_mutex);
@@ -1465,6 +1442,11 @@ std::string ShortId()
 	return std::string{text_of(report_short)};
 }
 
+std::string ReportUuid()
+{
+	return std::string{text_of(report_uuid)};
+}
+
 void EnableWerHelper(bool const Enabled)
 {
 	auto const helper{wer_helper_path()};
@@ -1504,10 +1486,6 @@ void crashdump_set_log_file(crashdump_log_file, std::string const &) {}
 namespace crashdump
 {
 
-void SetPhase(Phase) {}
-
-void MarkFirstFrame() {}
-
 void SetGpu(GpuInUse const &) {}
 
 void AddAdapter(AdapterSeen const &) {}
@@ -1517,6 +1495,11 @@ void SetVehicle(std::string_view) {}
 void ReportFatal(std::string_view, std::string_view) {}
 
 std::string ShortId()
+{
+	return {};
+}
+
+std::string ReportUuid()
 {
 	return {};
 }
