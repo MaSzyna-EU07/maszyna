@@ -12,11 +12,24 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/hardwareinfo.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cstdlib>
 #include <stdexcept>
 #ifdef _MSC_VER
 #include <intrin.h>
+#endif
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 #include <cmath>
 #include <format>
@@ -146,10 +159,12 @@ std::string_view ActivityName(Activity const Value)
 {
 	switch (Value)
 	{
-	case Activity::scenery:
-		return "scenery";
-	case Activity::loading:
-		return "loading";
+	case Activity::file:
+		return "file";
+	case Activity::model:
+		return "model";
+	case Activity::texture:
+		return "texture";
 	case Activity::shader:
 		return "shader";
 	case Activity::renderer:
@@ -160,19 +175,82 @@ std::string_view ActivityName(Activity const Value)
 	return "unknown";
 }
 
+std::uint32_t CurrentThreadId()
+{
+#ifdef _WIN32
+	return static_cast<std::uint32_t>(::GetCurrentThreadId());
+#else
+	return static_cast<std::uint32_t>(::syscall(SYS_gettid));
+#endif
+}
+
 namespace
 {
 
-struct ActivityStore
+constexpr std::size_t activitySlots{static_cast<std::size_t>(Activity::count)};
+// more threads than the simulator runs at once: a thread past them records nothing
+constexpr std::size_t activityThreads{64};
+
+// what one thread is busy with. only that thread writes its texts; the report reads them, of the crashed thread (stopped
+// then) and of the main thread, without a lock: a text is at worst torn, never beyond its array
+struct ThreadActivity
 {
-	std::array<std::array<char, 384>, static_cast<std::size_t>(Activity::count)> texts{};
-	std::mutex mutex;
+	std::atomic<std::uint32_t> thread{0};
+	std::array<std::array<char, activityCapacity>, activitySlots> texts{};
 };
 
-ActivityStore &Activities()
+std::array<ThreadActivity, activityThreads> &ActivityTable()
 {
-	static ActivityStore store;
-	return store;
+	static std::array<ThreadActivity, activityThreads> table;
+	return table;
+}
+
+// the record of the calling thread: claimed at its first activity, given back when the thread ends
+class ActivityClaim
+{
+  public:
+	ActivityClaim()
+	{
+		auto const self{CurrentThreadId()};
+		for (auto &entry : ActivityTable())
+		{
+			std::uint32_t free{0};
+			if (entry.thread.compare_exchange_strong(free, self))
+			{
+				m_entry = &entry;
+				return;
+			}
+		}
+	}
+	~ActivityClaim()
+	{
+		if (m_entry == nullptr)
+			return;
+		for (auto &text : m_entry->texts)
+			text[0] = '\0';
+		m_entry->thread.store(0);
+	}
+	ActivityClaim(ActivityClaim const &) = delete;
+	ActivityClaim &operator=(ActivityClaim const &) = delete;
+
+	ThreadActivity *entry() const
+	{
+		return m_entry;
+	}
+
+  private:
+	ThreadActivity *m_entry{nullptr};
+};
+
+ThreadActivity *OwnActivity()
+{
+	thread_local ActivityClaim const claim;
+	return claim.entry();
+}
+
+std::string_view TextOf(std::array<char, activityCapacity> const &Text)
+{
+	return {Text.data(), static_cast<std::size_t>(std::ranges::find(Text, '\0') - Text.begin())};
 }
 
 } // namespace
@@ -180,12 +258,13 @@ ActivityStore &Activities()
 void SetActivity(Activity const Slot, std::string_view const Text)
 {
 	auto const index{static_cast<std::size_t>(Slot)};
-	auto &store{Activities()};
-	if (index >= store.texts.size())
+	auto *const own{OwnActivity()};
+	if ((own == nullptr) || (index >= activitySlots))
 		return;
-	std::scoped_lock lock(store.mutex);
-	auto &target{store.texts[index]};
+	auto &target{own->texts[index]};
 	auto const length{std::min(Text.size(), target.size() - 1)};
+	// emptied first, so a reader never sees the end of the old text after the start of the new one
+	target[0] = '\0';
 	std::ranges::copy(Text.substr(0, length), target.begin());
 	target[length] = '\0';
 }
@@ -193,21 +272,36 @@ void SetActivity(Activity const Slot, std::string_view const Text)
 std::string_view ActivityText(Activity const Slot)
 {
 	auto const index{static_cast<std::size_t>(Slot)};
-	auto const &store{Activities()};
-	if (index >= store.texts.size())
+	auto const *const own{OwnActivity()};
+	if ((own == nullptr) || (index >= activitySlots))
 		return {};
-	auto const &text{store.texts[index]};
-	return {text.data(), static_cast<std::size_t>(std::ranges::find(text, '\0') - text.begin())};
+	return TextOf(own->texts[index]);
+}
+
+std::string_view ActivityTextOf(std::uint32_t const Thread, Activity const Slot)
+{
+	auto const index{static_cast<std::size_t>(Slot)};
+	if ((Thread == 0) || (index >= activitySlots))
+		return {};
+	for (auto const &entry : ActivityTable())
+	{
+		if (entry.thread.load() == Thread)
+			return TextOf(entry.texts[index]);
+	}
+	return {};
 }
 
 ActivityScope::ActivityScope(Activity const Slot, std::string_view const Text) : m_slot(Slot)
 {
+	auto const previous{ActivityText(Slot)};
+	m_previousLength = std::min(previous.size(), m_previous.size());
+	std::ranges::copy(previous.substr(0, m_previousLength), m_previous.begin());
 	SetActivity(Slot, Text);
 }
 
 ActivityScope::~ActivityScope()
 {
-	SetActivity(m_slot, {});
+	SetActivity(m_slot, {m_previous.data(), m_previousLength});
 }
 
 std::string_view ReportKindName(ReportKind const Value)

@@ -632,7 +632,7 @@ texture_source::load() {
 	if (data_state == resource_state::good)
 		return;
 	// the texture a crash in the loading happened on, for the crash report
-	crashdump::ActivityScope const loading{crashdump::Activity::loading, name};
+	crashdump::ActivityScope const loading{crashdump::Activity::texture, name};
 
     if( type == "make:" || type == "internalsrc:" ) {
         // for generated texture we delay data creation until texture is bound

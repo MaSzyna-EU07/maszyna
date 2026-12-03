@@ -67,9 +67,10 @@ def describe(report: Report, walk: Walk | None, problem: str | None) -> list[str
     out.append(line("time", f"{get('session', 'uptime_s', default='?')} s from the start, {get('session', 'since_first_frame_s', default='-')} s from the first frame"))
     out.append(line("scenery", get("session", "scenery")))
     out.append(line("vehicle", get("session", "vehicle")))
-    for slot, text in (get("session", "activity", default={}) or {}).items():
-        if text:
-            out.append(line(f"busy with {slot}", text))
+    for key, whose in (("activity", "the crashed thread"), ("activity_main", "the main thread")):
+        for slot, text in (get("session", key, default={}) or {}).items():
+            if text and slot != "thread":
+                out.append(line(f"{slot} ({whose})", text))
     out.append(line("launcher", get("session", "launcher")))
     if get("error"):
         out.append("error")
