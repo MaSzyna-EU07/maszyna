@@ -260,6 +260,66 @@ TEST_CASE("snapshot: entries and keys of a newer version pass through a reader w
 	CHECK(loose.records[1] == *read.find("memcell", "a"));
 }
 
+TEST_CASE("snapshot: a switch run through comes back damaged, one of an older snapshot undamaged")
+{
+	SUBCASE("run through, its refused throw told in the log: both come back from the text of the file")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_switch_damage(document.add("switch", "zwr02").set("state", 1).set("velocity", -1.0), {true, true});
+		auto const text{snapshot::to_text(document)};
+		CHECK(text.find("runthrough 1") != std::string::npos);
+		CHECK(text.find("runthroughtold 1") != std::string::npos);
+		auto const read{snapshot::parse(text)};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{true, true});
+		CHECK(read.find("switch", "zwr02")->value("state", 0) == 1);
+	}
+	SUBCASE("run through, no throw of it refused yet")
+	{
+		snapshot::record entry{"switch", "zwr02"};
+		snapshot::set_switch_damage(entry, {true, false});
+		CHECK(entry.has("runthrough"));
+		CHECK_FALSE(entry.has("runthroughtold"));
+		CHECK(snapshot::read_switch_damage(entry) == snapshot::switch_damage{true, false});
+	}
+	SUBCASE("a switch which wasn't run through has no keys for it, its entry as the snapshots before had it")
+	{
+		snapshot::record entry{"switch", "#17"};
+		entry.set("state", 1);
+		auto const before{entry};
+		snapshot::set_switch_damage(entry, {});
+		CHECK(entry == before);
+		CHECK(snapshot::read_switch_damage(entry) == snapshot::switch_damage{});
+	}
+	SUBCASE("an older snapshot, without the keys: the switch comes back undamaged, nothing refused")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse("snapshot 1 scenery td.scn endsnapshot switch zwr02 state 1 velocity -1 endswitch")};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{});
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a refusal told of a switch which wasn't run through is left out")
+	{
+		auto const read{snapshot::parse("snapshot 1 endsnapshot switch zwr02 state 0 runthrough 0 runthroughtold 1 endswitch")};
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{});
+	}
+	SUBCASE("a damaged value is refused and told of, the switch taken as undamaged")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse("snapshot 1 endsnapshot switch zwr02 state 0 runthrough yes endswitch")};
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{});
+		auto const refusals{snapshot::take_refusals()};
+		REQUIRE(refusals.size() == 1);
+		CHECK(refusals.front().find("runthrough") != std::string::npos);
+	}
+}
+
 TEST_CASE("snapshot: things of the scenery are named by their own names, or by their place in the table")
 {
 	CHECK(snapshot::reference("tor_12", 5, true) == "tor_12");

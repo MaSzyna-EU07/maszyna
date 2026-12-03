@@ -92,7 +92,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"weather", "weather"},
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
-	    entry{"switch", "switches: the path set"},
+	    entry{"switch", "switches: the path set, the damage of a run through"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
@@ -735,6 +735,24 @@ std::string fingerprint_changes(record const &Saved, record const &Now)
 			changed += std::format("{}{} {} (snapshot {})", changed.empty() ? "" : ", ", key, value, shortened(saved));
 	}
 	return changed;
+}
+
+void set_switch_damage(record &Entry, switch_damage const &Damage)
+{
+	if (false == Damage.runthrough)
+		return;
+	Entry.set("runthrough", true);
+	if (Damage.told)
+		Entry.set("runthroughtold", true);
+}
+
+switch_damage read_switch_damage(record const &Entry)
+{
+	switch_damage damage;
+	Entry.get("runthrough", damage.runthrough);
+	if (damage.runthrough)
+		Entry.get("runthroughtold", damage.told);
+	return damage;
 }
 
 std::string free_file(std::string const &File)

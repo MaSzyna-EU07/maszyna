@@ -338,8 +338,11 @@ void capture_tracks(document &Document)
 	constexpr int changedbyevents{0x100 | 0x200};
 	for (auto *track : Paths.sequence())
 	{
-		if (track != nullptr && track->eType == tt_Switch)
-			Document.add("switch", track_reference(track)).set("state", track->GetSwitchState()).set("velocity", track->velocity_limit());
+		if (track == nullptr || track->eType != tt_Switch)
+			continue;
+		auto &entry{Document.add("switch", track_reference(track)).set("state", track->GetSwitchState()).set("velocity", track->velocity_limit())};
+		if (auto const *extension{track->SwitchExtension.get()}; extension != nullptr)
+			set_switch_damage(entry, {extension->m_runthrough, extension->m_throwrefusaltold});
 	}
 	for (auto const *track : Paths.sequence())
 	{
@@ -421,6 +424,15 @@ bool apply_switch(record const &Entry)
 		track->Switch(state);
 	if (auto velocity{0.0}; Entry.get("velocity", velocity, -big_velocity, big_velocity))
 		track->velocity_limit(velocity);
+	// the damage of a run through, after the throw above: the switch is put over to the way it was left at, which a
+	// damaged switch refuses only to the events. a switch of the scenery as it's loaded wasn't run through, so one whose
+	// entry doesn't have it stays undamaged
+	if (track->SwitchExtension != nullptr)
+	{
+		auto const damage{read_switch_damage(Entry)};
+		track->SwitchExtension->m_runthrough = damage.runthrough;
+		track->SwitchExtension->m_throwrefusaltold = damage.told;
+	}
 	return true;
 }
 

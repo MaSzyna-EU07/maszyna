@@ -227,6 +227,19 @@ bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
 std::string fingerprint_changes(record const &Saved, record const &Now);
+// the damage of a switch run through from its frog end (world/switchfork.h): out of use for the rest of the run, its
+// throws refused. the entry of the switch has "runthrough 1" for it, and "runthroughtold 1" once the log told that a
+// throw of it was refused, which the log tells once. a switch which wasn't run through has neither key, as have the
+// switches of the snapshots taken before the damage was kept: those come back undamaged
+struct switch_damage {
+	bool runthrough{false};
+	bool told{false}; // the log told a throw of it was (or, monitor, would be) refused
+
+	bool operator==(switch_damage const &) const = default;
+};
+void set_switch_damage(record &Entry, switch_damage const &Damage);
+// the damage the entry gives; a refusal told of a switch which wasn't run through can't be, and is left out
+switch_damage read_switch_damage(record const &Entry);
 // the file to write in place of File, which is taken already: "<stem>_2<extension>", "<stem>_3<extension>"... the first
 // one which isn't. returns: File itself if it isn't taken
 std::string free_file(std::string const &File);
