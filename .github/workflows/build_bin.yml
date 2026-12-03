@@ -456,7 +456,8 @@ jobs:
           & ref/vcpkg/vcpkg.exe install libpng:x64-windows --classic
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libpng' }
           Copy-Item ref/vcpkg/installed/x64-windows/bin/libpng16.dll, ref/vcpkg/installed/x64-windows/bin/zlib1.dll $folder
-          & C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-x86_64-libserialport
+          # the runner's image comes without MSYS2's package lists: read them first, or no package is found
+          & C:/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-libserialport
           if ($LASTEXITCODE -ne 0) { throw 'pacman could not install libserialport' }
           Copy-Item C:/msys64/mingw64/bin/libserialport-0.dll $folder
           # what libserialport-0.dll needs of MinGW's own, beside it
