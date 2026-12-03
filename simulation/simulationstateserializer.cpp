@@ -525,7 +525,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     }
 
 	scene::Groups.update_map();
-	Region->create_map_geometry();
+	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
 
 	if( true == Global.file_binary_terrain
      && false == state->scratchpad.binary.terrain
