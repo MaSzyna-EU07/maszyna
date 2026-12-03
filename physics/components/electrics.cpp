@@ -542,7 +542,6 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 			                                             // TODO: add support for desired voltage selector
 			                         absrevolutions < generator.revolutions_min ?
 			                                             generator.voltage_min * absrevolutions / generator.revolutions_min :
-			                                             //                    absrevolutions > generator.revolutions_max ? generator.voltage_max * absrevolutions / generator.revolutions_max :
 			                                             std::lerp(generator.voltage_min, generator.voltage_max,
 			                                                         std::clamp((absrevolutions - generator.revolutions_min) / (generator.revolutions_max - generator.revolutions_min), 0.0, 1.0))) *
 			                    sign(generator.revolutions);
