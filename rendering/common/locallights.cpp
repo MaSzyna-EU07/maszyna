@@ -257,6 +257,17 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 // the lamps of the scenery within the range: the sections of the region there, the same way the render picks them
 void gfx::local_lights::gather_scenery(glm::dvec3 const &Camera, scene::basic_region &Region, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp)
 {
+	if (scene::sections_on_tiles())
+	{
+		// on a curved body the sections are keyed by the tiles of the cube, which have no rows and columns across the edges of its faces
+		std::vector<scene::basic_section *> sections;
+		Region.sections(Camera, Range, sections);
+		for (auto *section : sections)
+		{
+			gather_section(*section, Camera, Range, Brightness, Rebuild, Framestamp);
+		}
+		return;
+	}
 	auto const camerax{static_cast<int>(std::floor(Camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
 	auto const cameraz{static_cast<int>(std::floor(Camera.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
 	auto const reach{static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE))};
