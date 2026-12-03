@@ -725,8 +725,13 @@ namespace gl
         glm::vec4 settling;
         glm::vec4 color;
         glm::vec4 oldcolor;
+        // the local axes of the body at the emitter (x to the west, y up, z to the north) in the world: the velocities of the
+        // particles and the wind are in them. the axes of the world on the plane
+        glm::vec4 axis_x;
+        glm::vec4 axis_y;
+        glm::vec4 axis_z;
     };
-    static_assert(sizeof(particle_smoke_source) == 176, "bad size of particle_smoke_source");
+    static_assert(sizeof(particle_smoke_source) == 224, "bad size of particle_smoke_source");
 
     // layout std430: GLSL particle_draw_s, read by the draws as attributes of instances
     struct particle_draw
