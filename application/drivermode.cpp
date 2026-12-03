@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "utilities/translation.h"
 #include "simulation/simulation.h"
+#include "simulation/scenerychunks.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
@@ -494,6 +495,10 @@ bool driver_mode::update()
 	// engine of Random() only (LocalRandom()), and clear the sound flags of the vehicles, which nothing else reads
 	if (false == Global.test.enabled)
 		simulation::Region->update_sounds();
+	// with world.chunks: the instances of the tiles of the surroundings around the camera. the test mode draws nothing, so its tiles
+	// stay unmade
+	if (false == Global.test.enabled)
+		simulation::update_chunks();
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
 	Timer::subsystem.loop_audio.stop();
 

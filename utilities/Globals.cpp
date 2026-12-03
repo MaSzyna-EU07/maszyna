@@ -928,6 +928,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         ParseOne(Parser, world_binary, 1, false);
         return true;
     }
+    if (token == "world.chunks")
+    {
+        ParseOne(Parser, world_chunks, 1, false);
+        return true;
+    }
 
     if (token == "world.planet")
     {
@@ -2689,6 +2694,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "convertmodels", iConvertModels );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
+    export_as_text( Output, "world.chunks", world_chunks );
     export_as_text( Output, "sky.cameraplace", sky_camera_place );
     export_as_text( Output, "world.planet", world_planet );
     export_as_text( Output, "world.planet.radius", world_planet_radius );

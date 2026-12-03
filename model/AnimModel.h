@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <optional>
+
 #include "utilities/Classes.h"
 #include "utilities/Float3d.h"
 #include "model/Model3d.h"
@@ -125,6 +127,16 @@ public:
     // Twin: instance set up for the same model and texture, to take them after instead of locating them again; can be nullptr.
     // Angles, Scale: content of the optional blocks of the definition, nullptr for a block which isn't there
     void Load( std::string const &Name, std::string const &Texture, TAnimModel const *Twin, glm::vec3 const *Angles, glm::vec3 const *Scale, bool const Transition );
+    // what a record of a tile of the surroundings keeps of the instance (scene/scenerychunks.h): the model file and the skin the way
+    // Load() takes them, and the ranges. nothing if the instance holds more than a record does: lights, a skin it can't name
+    struct surroundings_appearance {
+        std::string model;
+        std::string skin;
+        float range_max { 0.f };
+        float range_min { 0.f };
+    };
+    std::optional<surroundings_appearance> surroundings() const;
+    bool transition() const { return m_transition; }
 	std::shared_ptr<TAnimContainer> AddContainer(std::string const &Name);
     // the instance drawn on its own from now on, not with the others of its model: one the game moves (the deer at the tracks),
     // whose place the renderer takes anew in every frame
