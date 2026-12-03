@@ -845,6 +845,7 @@ set(CORE_SOURCES
 "utilities/hardwareinfo.cpp"
 "scene/sn_utils.cpp"
 "scene/regionfile.cpp"
+"scene/scenerytext.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "scripting/ladderlogic.cpp"
