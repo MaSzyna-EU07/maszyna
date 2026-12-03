@@ -727,6 +727,9 @@ public:
     // legacy method, initializes events after deserialization from scenario file
     void
         InitEvents();
+    // initializes the events added from the index on, for a region of the logic loaded during the simulation
+    void
+        InitEvents( std::size_t First );
     // legacy method, initializes event launchers after deserialization from scenario file
     void
         InitLaunchers();

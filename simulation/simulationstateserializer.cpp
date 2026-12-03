@@ -312,6 +312,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
             WriteLog( "Logic cache: " + std::to_string( state->order.size() ) + " statements replayed in the order of EU07_WORLD_REPLAY_ORDER=" + std::getenv( "EU07_WORLD_REPLAY_ORDER" ) );
         }
         else if( state->order = start_order( table ); false == state->order.empty() ) {
+            state->partial = true;
             std::set<std::uint64_t> regions;
             std::set<std::uint64_t> loaded;
             for( auto const &item : table.statements ) {
@@ -477,26 +478,128 @@ state_serializer::deserialize_statement( deserializer_state &State, std::string 
 bool
 state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started ) {
 
-    auto const &statements { State.replaytable.statements };
     while( State.ordercursor < State.order.size() ) {
-        auto const index { State.order[ State.ordercursor++ ] };
-        auto const &item { statements[ index ] };
-        // the statement ends where the next one in the file begins, the last one ahead of the end mark of the tape
-        auto const end { index + 1 < statements.size() ? statements[ index + 1 ].offset : State.tape.size() - 1 };
-        State.replayer.seek( static_cast<std::size_t>( item.offset ), static_cast<std::size_t>( end ), item.start, State.tapefiles );
-        restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
-        // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)
-        table_statement_order() = index;
-        if( auto const token { State.input.getToken<std::string>() }; false == token.empty() ) {
-            deserialize_statement( State, token );
-        }
-        table_statement_order().reset();
+        replay_statement( State, State.order[ State.ordercursor++ ] );
         if( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - Started ).count() >= 200 ) {
             Application.set_progress( static_cast<int>( 100 * State.ordercursor / State.order.size() ), static_cast<int>( 100 * State.ordercursor / State.order.size() ) );
             return true;
         }
     }
     return false;
+}
+
+void
+state_serializer::replay_statement( deserializer_state &State, std::size_t const Index ) {
+
+    auto const &statements { State.replaytable.statements };
+    auto const &item { statements[ Index ] };
+    // the statement ends where the next one in the file begins, the last one ahead of the end mark of the tape
+    auto const end { Index + 1 < statements.size() ? statements[ Index + 1 ].offset : State.tape.size() - 1 };
+    State.replayer.seek( static_cast<std::size_t>( item.offset ), static_cast<std::size_t>( end ), item.start, State.tapefiles );
+    restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
+    // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)
+    table_statement_order() = Index;
+    if( auto const token { State.input.getToken<std::string>() }; false == token.empty() ) {
+        deserialize_statement( State, token );
+    }
+    table_statement_order().reset();
+}
+
+void
+state_serializer::keep_regions( std::shared_ptr<deserializer_state> const &State ) {
+
+    m_regions = {};
+    if( false == State->partial ) {
+        return;
+    }
+    auto const &table { State->replaytable };
+    for( std::size_t index = 0; index < table.statements.size(); ++index ) {
+        auto const region { table.statements[ index ].region };
+        if( region != 0 && false == std::ranges::binary_search( table.start_regions, region ) ) {
+            m_regions.waiting[ region ].push_back( index );
+        }
+    }
+    if( false == m_regions.waiting.empty() ) {
+        m_regions.state = State;
+    }
+}
+
+void
+state_serializer::update_regions( double const Deltatime ) {
+
+    if( m_regions.state == nullptr ) {
+        return;
+    }
+    m_regions.sincecheck += Deltatime;
+    if( m_regions.sincecheck < 1.0 ) {
+        return;
+    }
+    m_regions.sincecheck = 0.0;
+    std::vector<std::uint64_t> missing;
+    for( auto const region : world_logic_cache::with_bound_regions( m_regions.state->replaytable, regions_around_vehicles() ) ) {
+        if( m_regions.waiting.contains( region ) ) {
+            missing.push_back( region );
+        }
+    }
+    if( false == missing.empty() ) {
+        load_regions( missing );
+    }
+}
+
+namespace {
+
+// the geometry of the paths and the traction pieces added from the indices on, in the sections which made theirs already; the others
+// make it with the rest of theirs when they are first drawn
+void
+create_added_geometry( std::size_t const Firstpath, std::size_t const Firsttraction ) {
+
+    auto const &paths { simulation::Paths.sequence() };
+    for( auto index { Firstpath }; index < paths.size(); ++index ) {
+        if( auto &section { simulation::Region->section( paths[ index ]->location() ) }; section.m_geometrycreated ) {
+            paths[ index ]->create_geometry( section.m_geometrybank );
+        }
+    }
+    auto const &traction { simulation::Traction.sequence() };
+    for( auto index { Firsttraction }; index < traction.size(); ++index ) {
+        if( auto &section { simulation::Region->section( traction[ index ]->location() ) }; section.m_geometrycreated ) {
+            traction[ index ]->create_geometry( section.m_geometrybank );
+        }
+    }
+}
+
+} // namespace
+
+void
+state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
+
+    auto const started { std::chrono::steady_clock::now() };
+    std::vector<std::size_t> indices;
+    for( auto const region : Regions ) {
+        auto const lookup { m_regions.waiting.find( region ) };
+        indices.insert( indices.end(), lookup->second.begin(), lookup->second.end() );
+        m_regions.waiting.erase( lookup );
+    }
+    std::ranges::sort( indices );
+    auto const firstpath { simulation::Paths.sequence().size() };
+    auto const firsttraction { simulation::Traction.sequence().size() };
+    auto const firstevent { simulation::Events.sequence().size() };
+    auto const firstcell { simulation::Memory.sequence().size() };
+    for( auto const index : indices ) {
+        replay_statement( *m_regions.state, index );
+    }
+    // what the end of a load does, for what the regions made
+    simulation::Paths.InitTracks( firstpath );
+    simulation::Events.InitEvents( firstevent );
+    simulation::Memory.InitCells( firstcell );
+    create_added_geometry( firstpath, firsttraction );
+    WriteLog( std::format(
+        "Logic regions: {} loaded (world.regions), {} statements, {} tracks, {} events, {} memory cells in {} ms; {} regions left",
+        Regions.size(), indices.size(), simulation::Paths.sequence().size() - firstpath, simulation::Events.sequence().size() - firstevent,
+        simulation::Memory.sequence().size() - firstcell,
+        std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - started ).count(), m_regions.waiting.size() ) );
+    if( m_regions.waiting.empty() ) {
+        m_regions = {};
+    }
 }
 
 template <typename Table_, typename Item_>
@@ -622,6 +725,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
 
 	if( true == Global.file_binary_terrain
+     && false == state->partial
      && false == state->scratchpad.binary.terrain
      && true == state->scratchpad.binary.terrain_textfiles.empty()
 	 && false == world_geometry::current_body().curved()
@@ -640,6 +744,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Roadpoints.create_geometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
 
+	keep_regions( state );
 	return false;
 }
 

@@ -14,6 +14,10 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 
+#include <chrono>
+#include <map>
+#include <memory>
+
 namespace simulation {
 
 struct deserializer_state {
@@ -35,6 +39,8 @@ struct deserializer_state {
 	parser_tape::reader replayer;
 	bool recording { false };
 	bool replaying { false };
+	// loaded by regions (world.regions): some regions were left out, so nothing made of the whole scenery may be written
+	bool partial { false };
 	// the settings the tape depends on besides the files (world/worldlogiccache.h)
 	world_logic_cache::load_settings cachesettings;
 	cParser input;
@@ -76,6 +82,9 @@ public:
 	// everything else the included template defines is left out, and takes effect when the saved scenery is loaded.
 	// Context: placement in effect at the location of the directive. returns: number of created models and of skipped statements
 	std::pair<int, int> preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance);
+	// with world.regions: loads from the logic cache the regions around the vehicles which aren't loaded yet, looking once a second of
+	// the simulation time, so every run looks at the same moments. nothing once all are loaded, nor for a scenery loaded whole
+	void update_regions( double Deltatime );
 
 private:
 // methods
@@ -87,6 +96,12 @@ private:
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // replays the statements of the tape in the order of the state
     bool deserialize_ordered( deserializer_state &State, std::chrono::steady_clock::time_point const Started );
+    // replays the statement of the table of the state, of the given index
+    void replay_statement( deserializer_state &State, std::size_t Index );
+    // with world.regions: keeps the state of a load by regions for the regions left out, if there are any
+    void keep_regions( std::shared_ptr<deserializer_state> const &State );
+    // replays the statements of the regions, in the order of the tape, and initializes what they made
+    void load_regions( std::vector<std::uint64_t> const &Regions );
     // restores class data from provided stream
     void deserialize_area( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad );
@@ -143,6 +158,13 @@ private:
 // members
     // the state of the load whose logic cache is being recorded, while deserialize_continue() runs; nullptr otherwise
     deserializer_state *m_recording { nullptr };
+    // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
+    // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
+    struct region_source {
+        std::shared_ptr<deserializer_state> state;
+        std::map<std::uint64_t, std::vector<std::size_t>> waiting;
+        double sincecheck { 0.0 };
+    } m_regions;
 };
 
 } // simulation
