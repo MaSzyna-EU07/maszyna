@@ -126,6 +126,22 @@ double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 cons
 	return -glm::dot(Front, Body.up(Position));
 }
 
+glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
+	if (!Body.curved())
+		return glm::dmat3{1.0};
+	auto const up{Body.up(Point)};
+	// the east is the pole's axis crossed with the vertical; it vanishes only at a pole
+	glm::dvec3 east{-up.y, up.x, 0.0};
+	auto const length{std::sqrt(east.x * east.x + east.y * east.y)};
+	if (length < 1e-12)
+		east = {0.0, 1.0, 0.0};
+	else
+		east /= length;
+	auto const north{glm::cross(up, east)};
+	// glm keeps the columns, so the rows of the frame go in through the transpose
+	return glm::transpose(glm::dmat3{-east, up, north});
+}
+
 glm::dvec3 to_cartesian(body const &Body, geodetic const &Point) {
 	auto const e2{Body.eccentricity_squared()};
 	auto const sine{std::sin(Point.latitude)};

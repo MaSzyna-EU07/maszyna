@@ -413,4 +413,28 @@ TEST_CASE("the gradient of a track: on the plane exactly -front.y, on a curved b
 	CHECK(std::abs(-glm::dot(tangent, earth.up(at))) == doctest::Approx(1000.0 / 6'335'439.0).epsilon(1e-3));
 }
 
+TEST_CASE("the local frame: the identity on the plane, west, up and north on a curved body") {
+	auto const plane{local_frame(body::plane(), {1234.5, 6.0, -789.0})};
+	CHECK(plane == glm::dmat3{1.0});
+	auto const earth{body::earth()};
+	// at latitude 0, longitude 0 the vertical is +x, the east +y and the north +z of the body
+	auto const equator{local_frame(earth, {earth.a, 0.0, 0.0})};
+	auto const west{equator * glm::dvec3{0.0, -1.0, 0.0}};
+	CHECK(west.x == doctest::Approx(1.0));
+	auto const up{equator * glm::dvec3{1.0, 0.0, 0.0}};
+	CHECK(up.y == doctest::Approx(1.0));
+	auto const north{equator * glm::dvec3{0.0, 0.0, 1.0}};
+	CHECK(north.z == doctest::Approx(1.0));
+	// anywhere: orthonormal, right-handed as the axes of .scn, and the vertical in its middle row
+	for (auto const &point : {geodetic{0.9, 0.37, 120.0}, geodetic{-0.4, -2.5, 0.0}, geodetic{1.5707963267948966, 0.0, 0.0}}) {
+		auto const at{to_cartesian(earth, point)};
+		auto const frame{local_frame(earth, at)};
+		auto const rows{glm::transpose(frame)};
+		CHECK(glm::determinant(frame) == doctest::Approx(1.0));
+		CHECK(glm::dot(rows[0], rows[2]) == doctest::Approx(0.0).epsilon(1e-12));
+		CHECK(glm::length(rows[1] - earth.up(at)) < 1e-12);
+		CHECK(glm::dot(glm::cross(rows[0], rows[1]), rows[2]) == doctest::Approx(1.0));
+	}
+}
+
 } // TEST_SUITE
