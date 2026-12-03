@@ -137,27 +137,6 @@ bool TMemCell::Compare( std::string const &szTestText, double const fTestValue1,
     comparison_operator const TextOperator, comparison_operator const Value1Operator, comparison_operator const Value2Operator,
     comparison_pass const Pass ) const {
 // porównanie zawartości komórki pamięci z podanymi wartościami
-/*
-    if( TestFlag( CheckMask, basic_event::flags::text ) ) {
-        // porównać teksty
-        auto range = szTestText.find( '*' );
-        if( range != std::string::npos ) {
-            // compare string parts
-            if( 0 != szText.compare( 0, range, szTestText, 0, range ) ) {
-                return false;
-            }
-        }
-        else {
-            // compare full strings
-            if( szText != szTestText ) {
-                return false;
-            }
-        }
-    }
-    // tekst zgodny, porównać resztę
-    return ( ( !TestFlag( CheckMask, basic_event::flags::value1 ) || ( fValue1 == fTestValue1 ) )
-          && ( !TestFlag( CheckMask, basic_event::flags::value2 ) || ( fValue2 == fTestValue2 ) ) );
-*/
     bool checkpassed { false };
     bool checkfailed { false };
 

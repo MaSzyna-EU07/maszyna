@@ -253,15 +253,11 @@ void ErrorLog(const char* str, logtype type)
 
 void Error(const std::string &asMessage, bool /*box*/)
 {
-    // if (box)
-    //	MessageBox(NULL, asMessage.c_str(), string("EU07 " + Global.asRelease).c_str(), MB_OK);
     ErrorLog(asMessage);
 }
 
 void Error(const char *&asMessage, bool /*box*/)
 {
-    // if (box)
-    //	MessageBox(NULL, asMessage, string("EU07 " + Global.asRelease).c_str(), MB_OK);
     ErrorLog(asMessage);
     WriteLog(asMessage);
 }
@@ -280,18 +276,7 @@ void WriteLog(const std::string &str, logtype const Type )
 void CommLog(const char *str)
 { // Ra: warunkowa rejestracja komunikatów
     WriteLog(str);
-    /*    if (Global.iWriteLogEnabled & 4)
-    {
-    if (!comms.is_open())
-    {
-    comms.open("comms.txt", std::ios::trunc);
-    comms << AnsiString("EU07.EXE " + Global.asRelease).c_str() << "\n";
-    }
-    if (str)
-    comms << str;
-    comms << "\n";
-    comms.flush();
-    }*/
+    // the separate comms.txt log (debuglog bit 4) is no longer written
 };
 
 void CommLog(const std::string &str)

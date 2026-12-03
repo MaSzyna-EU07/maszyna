@@ -1081,14 +1081,6 @@ void TTrain::OnCommand_headlightsdimenable(TTrain *Train, command_data const &Co
 			Train->ggDimHeadlightsButton.UpdateValue(1.0, Train->dsbSwitch);
 		}
 
-		/* // to jest stara logika
-		if (true == Train->DynamicObject->DimHeadlights)
-		{
-		    return;
-		} // already enabled
-
-		Train->DynamicObject->DimHeadlights = true;
-		*/
 		Train->DynamicObject->physics->SetDimmerPosition(Train->DynamicObject->physics->clampDimmerPosition(1)); // ustawiamy modern dimmer na flage przyciemnienia
 		Train->DynamicObject->SetLightDimmings();
 	}
@@ -1109,12 +1101,6 @@ void TTrain::OnCommand_headlightsdimdisable(TTrain *Train, command_data const &C
 			Train->ggDimHeadlightsButton.UpdateValue(0.0, Train->dsbSwitch);
 		}
 
-		/* // stara logika przyciemniania
-		if( false == Train->DynamicObject->DimHeadlights ) { return; } // already enabled
-
-		Train->DynamicObject->DimHeadlights = false;
-
-		*/
 		Train->DynamicObject->physics->SetDimmerPosition(0); // ustawiamy modern dimmer na flage rozjasnienia
 		Train->DynamicObject->SetLightDimmings();
 	}
