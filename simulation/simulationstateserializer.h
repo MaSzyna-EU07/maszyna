@@ -29,13 +29,13 @@ struct deserializer_state {
 	world_logic_cache::statement_table statements;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
 	std::unordered_map<std::string, std::size_t> eventstatements;
-	// replaying statement by statement in another order than the tape's (EU07_WORLD_REPLAY_ORDER): the table of the cache, the names
-	// of the files of the tape, the order and the place in it
+	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
+	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;
-	std::vector<std::string> tapefiles;
+	std::vector<world_logic_cache::segment> segments;
 	std::vector<std::size_t> order;
 	std::size_t ordercursor { 0 };
-	std::string tape;
+	std::size_t replaysegment { static_cast<std::size_t>( -1 ) };
 	parser_tape::reader replayer;
 	bool recording { false };
 	bool replaying { false };
@@ -52,9 +52,9 @@ struct deserializer_state {
 
 	deserializer_state(std::string const &File, cParser::buffertype const Type, const std::string &Path, bool const Loadtraction)
 	    : scenariofile(File), input(File, Type, Path, Loadtraction) { }
-	// replays the tape of the logic cache instead of reading the files
-	deserializer_state(std::string const &File, std::string &&Tape)
-	    : scenariofile(File), tape(std::move(Tape)), replayer(tape), replaying(true), input(replayer) { }
+	// replays the segments of the logic cache instead of reading the files
+	deserializer_state(std::string const &File, std::vector<world_logic_cache::segment> &&Segments)
+	    : scenariofile(File), segments(std::move(Segments)), replaying(true), input(replayer) { }
 };
 
 class state_serializer {

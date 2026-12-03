@@ -27,18 +27,24 @@ namespace world_logic_cache {
 
 inline constexpr std::uint32_t tape_tag{world_cache::four_cc('T', 'A', 'P', 'E')};
 inline constexpr std::uint32_t statements_tag{world_cache::four_cc('S', 'T', 'M', 'T')};
+// the segments of a split cache, and the names of the files its tapes were recorded from
+inline constexpr std::uint32_t segments_tag{world_cache::four_cc('S', 'E', 'G', 'S')};
+inline constexpr std::uint32_t files_tag{world_cache::four_cc('F', 'I', 'L', 'E')};
 
 // a statement of the scenery on the tape: where its first entry is, and the region of the logic it belongs to, a tile of level 10 of
 // the plane body (8192 m) where it put its first node or shape, or none (0) for a statement of the whole package: an event with no
 // place, the time, the weather, a trainset. the logic still loads whole, in the order of the tape; the table is what loading it by
 // regions will go by (section 13, D4)
 struct statement {
+	// where its first entry is, on the tape of its segment (see segment)
 	std::uint64_t offset{0};
 	std::uint64_t region{0};
 	// the index of the transformations the statement was read with, in the list of contexts
 	std::uint32_t context{0};
 	// the state of the tape at the start of the statement, for a reader moved there (parser_tape::reader::seek)
 	parser_tape::state start;
+	// the index of its segment
+	std::uint32_t segment{0};
 
 	friend bool operator==(statement const &, statement const &) = default;
 };
@@ -100,6 +106,25 @@ bool decode_statements(std::string_view Bytes, statement_table &Table);
 // the tape goes into package blocks of this size at most
 inline constexpr std::size_t tape_part_size{64u * 1024u * 1024u};
 
+// a part of the tape of a scenario, a tape of its own with its own table of files: a run of statements read from the included files
+// (the map, the same for every scenario which includes it the same way) or a run of those of the scenario file itself. a shared
+// segment starts with nothing of the scenario file which led to it, and goes into a file of its own named after the hash of its
+// bytes, so every scenario whose tape has the same run uses the same file; the others are kept in the cache of the scenario
+struct segment {
+	std::string tape;
+	// the names of the files of the tape, in the order of their indices (parser_tape::check gives them)
+	std::vector<std::string> files;
+	// the hash of the bytes of a shared segment, 0 for one of the scenario
+	std::uint64_t shared{0};
+};
+// a run of statements of the included files smaller than this stays in the cache of the scenario, rather than a file of its own
+inline constexpr std::size_t shared_segment_minimum{64u * 1024u};
+// splits the tape recorded whole into its segments, and moves the statements of the table to them: their segment, their offset
+// and their start state on its tape. returns the empty string on success, the reason of the failure otherwise
+std::string split_tape(std::string_view Tape, std::vector<std::string> const &Files, statement_table &Table, std::vector<segment> &Segments);
+// the file of a shared segment, in the folder of the sceneries
+std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t Hash);
+
 // what decides the tokens a scenery gives besides its files, so a part of the source hash: the traction loaded or not, the binary
 // terrain file standing in for the terrain includes or not, the text put ahead of the scenery and the trainsets put in place of
 // those of the scenario
@@ -130,5 +155,11 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape);
 // as above, with the statement table of the cache and the names of the files of the tape, both empty when the cache has no table
 std::string read(std::string const &Filename, std::uint64_t Engine, load_settings const &Settings, std::string &Tape, statement_table &Statements, std::vector<std::string> &Files);
+// writes the split cache of a scenario: its segments (the shared ones into their files, unless those are there already), the names
+// of the files of the whole tape and the statement table. returns the empty string on success, the reason of the failure otherwise
+std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t Engine, load_settings const &Settings, statement_table const &Statements);
+// reads the split cache of a scenario with the files of its shared segments, if all are there and current. returns the empty string
+// when the statements can be replayed, the reason why not otherwise
+std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements);
 
 } // namespace world_logic_cache
