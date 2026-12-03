@@ -214,6 +214,9 @@ jobs:
 
       - name: Configure
         shell: pwsh
+        env:
+          # the channel the build goes out on, which its crash reports carry (version_info.h, crash.json)
+          EU07_BUILD_CHANNEL: ${{ github.ref == 'refs/heads/master' && 'release' || github.ref == 'refs/heads/staging' && 'staging' || startsWith(github.ref, 'refs/tags/') && 'rc' || github.event_name == 'pull_request' && 'pr' || 'branch' }}
         run: |
           $pythonExe = "${{ steps.python.outputs.python-path }}"
           $pythonRoot = Split-Path $pythonExe
@@ -437,6 +440,42 @@ jobs:
           # the files no pin names any more aren't kept for the next run
           Get-ChildItem -Path $downloads -File | Where-Object { $pinned -notcontains $_.Name } | Remove-Item -Force
 
+      # a crash made on purpose by the executable just built, in a folder of its own with no game data: the crash
+      # report has to come out whole, its dump to be walked with the symbols of this very build (job symbols)
+      - name: Crash report self-test
+        if: ${{ matrix.variant.tests }}
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          if (-not $exe) { throw "the simulator's executable isn't in $bin" }
+          $work = Join-Path $env:RUNNER_TEMP 'crashtest'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          # the starter's variable: no message box waits for a click
+          $env:EU07_LAUNCHER = 'ci-crashtest'
+          $process = Start-Process -FilePath $exe.FullName -ArgumentList '-crashtest', 'av', 'startup' -WorkingDirectory $work -PassThru
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
+          Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
+          $report = Get-ChildItem (Join-Path $work 'crashdumps') -Directory -Filter 'crash_*' | Select-Object -First 1
+          if (-not $report) { throw 'no crash report was written' }
+          foreach ($name in 'crash.dmp', 'crash.json', 'info.txt') {
+            if (-not (Test-Path (Join-Path $report.FullName $name))) { throw "the report has no $name" }
+          }
+          $json = Get-Content (Join-Path $report.FullName 'crash.json') -Raw | ConvertFrom-Json
+          if ($json.schema -ne 'eu07.crash/1') { throw "crash.json: schema $($json.schema)" }
+          if ($json.build.git_sha -ne '${{ github.sha }}' -and $json.build.git_sha -ne '${{ github.event.pull_request.head.sha }}') { Write-Host "crash.json names commit $($json.build.git_sha)" }
+          Write-Host "crash $($json.short_id), phase $($json.session.phase), exception $($json.exception.code) at $($json.exception.module)+$($json.exception.offset)"
+          Copy-Item -Recurse $report.FullName (Join-Path $env:RUNNER_TEMP 'crashtest-report')
+
+      - name: Upload the crash report of the self-test
+        if: ${{ matrix.variant.tests }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crashtest-report-${{ matrix.variant.suffix }}
+          path: ${{ runner.temp }}/crashtest-report
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload Windows build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -460,6 +499,112 @@ jobs:
   # ============================================================
   # Linux / GCC
   # ============================================================
+
+  # the symbol store of the build: its executables and PDBs filed by their ids, with the Breakpad symbols, so that a dump
+  # of any build people got can be walked to our functions (tools/crash/symstore.py). the crash report of the self-test
+  # is walked with it, which is the proof. kept as an artifact, and sent to the symbol server when one is set up
+  symbols:
+    name: Symbol store
+    needs: [changes, windows]
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      DUMP_SYMS_VERSION: "2.3.9"
+      STACKWALK_VERSION: "0.27.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: tools/crash
+
+      - name: Restore the crash tools
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/crash-tools
+          key: crash-tools-dump_syms-${{ env.DUMP_SYMS_VERSION }}-stackwalk-${{ env.STACKWALK_VERSION }}
+
+      - name: Build the crash tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked --root ~/crash-tools dump_syms@${DUMP_SYMS_VERSION} minidump-stackwalk@${STACKWALK_VERSION}
+
+      - name: Unit tests of the crash tools
+        run: python3 -m unittest discover -s tools/crash/tests -v
+
+      - name: Download the Windows build (AVX2)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-avx2-${{ env.CONFIG_WIN }}
+          path: build/avx2/bin
+
+      - name: Download the Windows symbols (AVX2)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-symbols-avx2-${{ env.CONFIG_WIN }}
+          path: build/avx2/pdb
+
+      - name: Download the Windows build (no AVX2)
+        if: contains(needs.changes.outputs.variants, 'noavx2')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-noavx2-${{ env.CONFIG_WIN }}
+          path: build/noavx2/bin
+
+      - name: Download the Windows symbols (no AVX2)
+        if: contains(needs.changes.outputs.variants, 'noavx2')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: maszyna-windows-x64-symbols-noavx2-${{ env.CONFIG_WIN }}
+          path: build/noavx2/pdb
+
+      - name: Download the crash report of the self-test
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: crashtest-report-avx2
+          path: crashtest-report
+
+      - name: Lay out the symbol store
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          CHANNEL: ${{ github.ref == 'refs/heads/master' && 'release' || github.ref == 'refs/heads/staging' && 'staging' || startsWith(github.ref, 'refs/tags/') && 'rc' || github.event_name == 'pull_request' && 'pr' || 'branch' }}
+        run: |
+          for variant in avx2 noavx2; do
+            [ -d "build/$variant/bin" ] || continue
+            python3 tools/crash/symstore.py --images "build/$variant/bin" --pdbs "build/$variant/pdb" --out store \
+              --sha "$SHA" --branch "$BRANCH" --run "$GITHUB_RUN_ID" --channel "$CHANNEL" --variant "$variant" \
+              --dump-syms ~/crash-tools/bin/dump_syms --require eu07
+          done
+          du -sh store
+
+      - name: Walk the dump of the self-test with the symbol store
+        run: |
+          python3 tools/crash/analyze.py crashtest-report --symbols store/symbols \
+            --stackwalk ~/crash-tools/bin/minidump-stackwalk --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the symbol store
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: symbol-store-${{ github.event.pull_request.head.sha || github.sha }}
+          path: store
+          if-no-files-found: error
+          retention-days: 90
+
+      # to the symbol server (eu07.ingest/1) when the repository has one set up; without it the artifact above is the store
+      - name: Send the symbols to the symbol server
+        if: github.event_name != 'pull_request'
+        env:
+          EU07_SYMBOL_SERVER: ${{ vars.EU07_SYMBOL_SERVER }}
+          EU07_SYMBOL_TOKEN: ${{ secrets.EU07_SYMBOL_TOKEN }}
+        run: |
+          if [ -z "$EU07_SYMBOL_SERVER" ] || [ -z "$EU07_SYMBOL_TOKEN" ]; then
+            echo "no symbol server set up (vars.EU07_SYMBOL_SERVER, secrets.EU07_SYMBOL_TOKEN): the store stays an artifact"
+            exit 0
+          fi
+          python3 tools/crash/upload_symbols.py store --server "$EU07_SYMBOL_SERVER" --token "$EU07_SYMBOL_TOKEN"
 
   linux:
     name: Linux x64 / GCC / ${{ matrix.variant.name }}
