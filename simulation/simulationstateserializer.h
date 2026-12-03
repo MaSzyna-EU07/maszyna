@@ -29,6 +29,16 @@ struct deserializer_state {
 	world_logic_cache::statement_table statements;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
 	std::unordered_map<std::string, std::size_t> eventstatements;
+	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles, and whether
+	// any of those keeps regions loaded (simulation::keeps_regions)
+	struct recorded_trainset {
+		std::size_t first { 0 };
+		std::size_t last { 0 };
+		std::vector<std::uint64_t> regions;
+		bool keeps { false };
+	};
+	std::vector<recorded_trainset> trainsets;
+	std::size_t trainsetstart { 0 };
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
 	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;

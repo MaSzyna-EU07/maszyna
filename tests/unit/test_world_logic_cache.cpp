@@ -109,6 +109,8 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	REQUIRE(table.bindings.size() == 1);
 	CHECK(table.bindings.front().first == std::min(at_zero, far_east));
 	table.start_regions = {at_zero, far_east};
+	// a statement of a consist standing with no driver, placed in the region of its track
+	table.statements[1].vehicles = true;
 	auto const bytes{world_logic_cache::encode_statements(table)};
 	world_logic_cache::statement_table back;
 	REQUIRE(world_logic_cache::decode_statements(bytes, back));

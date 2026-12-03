@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/logicregions.h"
 
 #include <format>
+#include <span>
 #include <numeric>
 
 namespace simulation {
@@ -278,6 +279,37 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     return std::format( "{} shared segments of {} bytes, {} of the scenario of {} bytes", shared, sharedbytes, Segments.size() - shared, ownbytes );
 }
 
+// puts the statements of each trainset whose consist stands with no driver into the first region of its vehicles, binding the others
+// to it: a load by regions makes the consist with its tracks, and only the vehicles which drive or move keep regions loaded. a trainset
+// whose statements hold anything else than its own stays with the whole package. returns: the number of consists placed
+std::size_t
+place_trainsets( deserializer_state &State ) {
+
+    auto &statements { State.statements.statements };
+    std::size_t placed { 0 };
+    for( auto const &trainset : State.trainsets ) {
+        if( trainset.keeps || trainset.regions.empty() || trainset.last >= statements.size() || trainset.first > trainset.last ) {
+            continue;
+        }
+        auto const others { std::ranges::any_of(
+            std::span { statements }.subspan( trainset.first, trainset.last - trainset.first + 1 ),
+            []( world_logic_cache::statement const &Item ) { return Item.region != 0; } ) };
+        if( others ) {
+            continue;
+        }
+        auto const region { std::ranges::min( trainset.regions ) };
+        for( auto const other : trainset.regions ) {
+            world_logic_cache::bind_regions( State.statements, region, other );
+        }
+        for( auto index { trainset.first }; index <= trainset.last; ++index ) {
+            statements[ index ].region = region;
+            statements[ index ].vehicles = true;
+        }
+        ++placed;
+    }
+    return placed;
+}
+
 // with world.regions and no EU07_WORLD_REPLAY_ORDER: the statements of the start regions of the table, in the order of the tape, then
 // those of the whole package, as "regions-first" plays them; the other regions are left out. none when the table has no start regions
 std::vector<std::size_t>
@@ -287,13 +319,21 @@ start_order( world_logic_cache::statement_table const &Table ) {
     if( false == Global.world_regions || std::getenv( "EU07_WORLD_REPLAY_ORDER" ) != nullptr || Table.start_regions.empty() ) {
         return order;
     }
+    // the vehicles of the start regions come with the package, in the order of the tape, so with every region loaded the vehicles are
+    // made in the order they always were
     std::vector<std::size_t> package;
     for( std::size_t index = 0; index < Table.statements.size(); ++index ) {
-        auto const region { Table.statements[ index ].region };
-        if( region == 0 ) {
+        auto const &item { Table.statements[ index ] };
+        if( item.region == 0 ) {
             package.push_back( index );
         }
-        else if( std::ranges::binary_search( Table.start_regions, region ) ) {
+        else if( false == std::ranges::binary_search( Table.start_regions, item.region ) ) {
+            continue;
+        }
+        else if( item.vehicles ) {
+            package.push_back( index );
+        }
+        else {
             order.push_back( index );
         }
     }
@@ -619,6 +659,8 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
         m_regions.waiting.erase( lookup );
     }
     std::ranges::sort( indices );
+    // the consists after the rest, in the order of the tape, so their tracks are there
+    std::ranges::stable_partition( indices, [ this ]( std::size_t const Index ) { return false == m_regions.state->replaytable.statements[ Index ].vehicles; } );
     auto const firstpath { simulation::Paths.sequence().size() };
     auto const firsttraction { simulation::Traction.sequence().size() };
     auto const firstevent { simulation::Events.sequence().size() };
@@ -737,6 +779,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
         auto const placedevents { place_events( *state ) };
+        auto const placedtrainsets { place_trainsets( *state ) };
         state->statements.start_regions = world_logic_cache::with_bound_regions( state->statements, regions_around_vehicles() );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
@@ -763,7 +806,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
                 + std::to_string( bytes.size() ) + " bytes (" + segments_text( segments ) + "); " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
                 + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
-                + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names and events, in " + std::to_string( world_logic_cache::bound_regions( state->statements ).size() ) + " groups; " + std::to_string( placedevents ) + " events placed in the regions of their targets" );
+                + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names and events, in " + std::to_string( world_logic_cache::bound_regions( state->statements ).size() ) + " groups; " + std::to_string( placedevents ) + " events placed in the regions of their targets; " + std::to_string( placedtrainsets ) + " consists standing with no driver placed in the regions of their tracks" );
         }
         state->recording = false;
     }
@@ -1738,6 +1781,10 @@ state_serializer::deserialize_trainset( cParser &Input, scene::scratch_data &Scr
 		}
 	}
 
+    if( m_recording != nullptr ) {
+        // the statement being read is the next one of the table
+        m_recording->trainsetstart = m_recording->statements.statements.size();
+    }
     if( true == Scratchpad.trainset.is_open ) {
         // shouldn't happen but if it does wrap up currently open trainset and report an error
         deserialize_endtrainset( Input, Scratchpad );
@@ -2065,6 +2112,17 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
         Scratchpad.trainset.vehicles.back()->RaLightsSet(
             -1,
             Scratchpad.trainset.driver != nullptr ? light::redmarker_left | light::redmarker_right | light::rearendsignals : light::rearendsignals );
+    }
+    if( m_recording != nullptr ) {
+        // where the consist stands, for a load by regions (world.regions)
+        deserializer_state::recorded_trainset record;
+        record.first = m_recording->trainsetstart;
+        record.last = m_recording->statements.statements.size();
+        for( auto const *vehicle : Scratchpad.trainset.vehicles ) {
+            record.regions.push_back( world_logic_cache::statement_region( vehicle->GetPosition().x, vehicle->GetPosition().z ) );
+            record.keeps = record.keeps || keeps_regions( *vehicle );
+        }
+        m_recording->trainsets.push_back( std::move( record ) );
     }
     // all done
     Scratchpad.trainset.is_open = false;
