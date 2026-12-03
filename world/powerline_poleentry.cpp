@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_poleentry.h"
 
 #include "utilities/parser.h"
+#include "world/powerline_reader.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -24,34 +25,31 @@ namespace
 
 std::string const endKeyword{"endpowerpole"};
 
+// the reader of the entry and what went wrong with it
 struct PoleReader
 {
-	cParser &input;
+	EntryReader entry;
 	std::string error;
 
-	std::string word(bool const ToLower = true)
+	// a word of the entry, or the error saying What is missing
+	bool word(std::string &Value, std::string_view What, bool const ToLower = true)
 	{
-		return input.getToken<std::string>(ToLower);
-	}
-	bool number(double &Value)
-	{
-		auto const text{word()};
-		char *end{nullptr};
-		Value = std::strtod(text.c_str(), &end);
-		return false == text.empty() && end != text.c_str() && *end == '\0' && std::isfinite(Value);
-	}
-	void skip(std::string Token)
-	{
-		while (false == Token.empty() && Token != endKeyword)
+		if (entry.Word(Value, ToLower))
 		{
-			Token = word();
+			return true;
 		}
+		error = std::format("{} is missing", What);
+		return false;
 	}
 };
 
 bool readFamily(PoleReader &Reader, PoleEntry &Pole)
 {
-	auto const name{Reader.word()};
+	std::string name;
+	if (false == Reader.word(name, "the family"))
+	{
+		return false;
+	}
 	if (name == "spun")
 	{
 		Pole.spec.family = PoleFamily::spun;
@@ -74,7 +72,11 @@ bool readFamily(PoleReader &Reader, PoleEntry &Pole)
 
 bool readFitting(PoleReader &Reader, PoleEntry &Pole)
 {
-	auto const kind{Reader.word()};
+	std::string kind;
+	if (false == Reader.word(kind, "the kind of the fitting"))
+	{
+		return false;
+	}
 	if (kind == "clamp")
 	{
 		Pole.spec.fitting = Fitting::clamp;
@@ -88,16 +90,17 @@ bool readFitting(PoleReader &Reader, PoleEntry &Pole)
 		Reader.error = std::format("the fitting is clamp or crossarm, not \"{}\"", kind);
 		return false;
 	}
-	Pole.spec.fittingCode = Reader.word(false);
-	return true;
+	return Reader.word(Pole.spec.fittingCode, "the code of the fitting", false);
 }
 
 bool readLamp(PoleReader &Reader, PoleEntry &Pole)
 {
 	LampSpec lamp;
-	lamp.arm = Reader.word(false);
-	lamp.luminaire = Reader.word(false);
-	if (false == Reader.number(lamp.heading))
+	if (false == Reader.word(lamp.arm, "the arm of the lamp", false) || false == Reader.word(lamp.luminaire, "the luminaire of the lamp", false))
+	{
+		return false;
+	}
+	if (false == Reader.entry.Number(lamp.heading))
 	{
 		Reader.error = std::format("the heading of the lamp {} isn't a number", lamp.luminaire);
 		return false;
@@ -108,7 +111,7 @@ bool readLamp(PoleReader &Reader, PoleEntry &Pole)
 
 bool readNumber(PoleReader &Reader, double &Value, std::string_view Key)
 {
-	if (Reader.number(Value))
+	if (Reader.entry.Number(Value))
 	{
 		return true;
 	}
@@ -121,8 +124,7 @@ bool readPart(PoleReader &Reader, std::string const &Keyword, PoleEntry &Pole)
 {
 	if (Keyword == "model")
 	{
-		Pole.model = Reader.word(false);
-		return true;
+		return Reader.word(Pole.model, "the model", false);
 	}
 	if (Keyword == "family")
 	{
@@ -130,8 +132,7 @@ bool readPart(PoleReader &Reader, std::string const &Keyword, PoleEntry &Pole)
 	}
 	if (Keyword == "code")
 	{
-		Pole.spec.code = Reader.word(false);
-		return true;
+		return Reader.word(Pole.spec.code, "the code", false);
 	}
 	if (Keyword == "depth")
 	{
@@ -150,8 +151,7 @@ bool readPart(PoleReader &Reader, std::string const &Keyword, PoleEntry &Pole)
 	}
 	if (Keyword == "material")
 	{
-		Pole.spec.material = Reader.word(false);
-		return true;
+		return Reader.word(Pole.spec.material, "the material", false);
 	}
 	if (Keyword == "lights")
 	{
@@ -185,24 +185,26 @@ std::string FamilyName(PoleFamily const Family)
 bool ReadPole(cParser &Input, glm::dvec3 const &Offset, PoleEntry &Pole, std::string &Error)
 {
 	Pole = PoleEntry{};
-	PoleReader reader{Input, {}};
-	if (false == reader.number(Pole.position.x) || false == reader.number(Pole.position.y) || false == reader.number(Pole.position.z) || false == reader.number(Pole.yaw))
+	PoleReader reader{EntryReader{Input, endKeyword}, {}};
+	auto &entry{reader.entry};
+	if (false == entry.Number(Pole.position.x) || false == entry.Number(Pole.position.y) || false == entry.Number(Pole.position.z) || false == entry.Number(Pole.yaw))
 	{
 		Error = "the place and the yaw aren't four numbers";
-		reader.skip(reader.word());
+		// the end of the entry is never taken for a value, so this stops at the end of this entry
+		entry.SkipToEnd();
 		return false;
 	}
 	Pole.position += Offset;
-	auto token{reader.word()};
+	auto token{entry.Next()};
 	while (false == token.empty() && token != endKeyword)
 	{
 		if (false == readPart(reader, token, Pole))
 		{
 			Error = reader.error;
-			reader.skip(reader.word());
+			entry.SkipToEnd();
 			return false;
 		}
-		token = reader.word();
+		token = entry.Next();
 	}
 	if (Pole.model.empty() || Pole.spec.code.empty())
 	{

@@ -72,3 +72,54 @@ TEST_CASE("power pole entry: a broken one is told and skipped")
 	broken("powerpole 1 2 3 0 model m family spun code c tower 3 endpowerpole", "\"tower\"");
 	broken("powerpole 1 2 3 0 family spun code c endpowerpole", "missing");
 }
+
+TEST_CASE("power pole entry: one cut short ends at its own end, the next entry is read whole")
+{
+	// a value missing right before the end of the entry: the end isn't taken for the value, so skipping the broken entry
+	// stops there and doesn't swallow the nodes after it
+	auto const check = [](std::string const &Broken, std::string_view Reason)
+	{
+		INFO(Broken);
+		cParser parser{Broken + " node -1 0 next " + entry};
+		REQUIRE(parser.getToken<std::string>() == "powerpole");
+		powerline::PoleEntry pole;
+		std::string error;
+		CHECK_FALSE(powerline::ReadPole(parser, glm::dvec3{0.0}, pole, error));
+		CHECK(error.find(Reason) != std::string::npos);
+		CHECK(parser.getToken<std::string>() == "node");
+		CHECK(parser.getToken<std::string>() == "-1");
+		CHECK(parser.getToken<std::string>() == "0");
+		CHECK(parser.getToken<std::string>() == "next");
+		REQUIRE(parser.getToken<std::string>() == "powerpole");
+		powerline::PoleEntry next;
+		CHECK(powerline::ReadPole(parser, glm::dvec3{0.0}, next, error));
+		CHECK(next.spec.lamps.size() == 1);
+	};
+	std::string const start{"powerpole 1 2 3 0 model m family spun code c "};
+	check(start + "lamp W1-50/5 SGS102-150 endpowerpole", "heading");
+	check(start + "lamp W1-50/5 endpowerpole", "luminaire of the lamp");
+	check(start + "lamp endpowerpole", "arm of the lamp");
+	check(start + "fitting clamp endpowerpole", "code of the fitting");
+	check(start + "fitting endpowerpole", "kind of the fitting");
+	check(start + "depth endpowerpole", "depth");
+	check(start + "lights endpowerpole", "lights");
+	check("powerpole 1 2 3 0 model endpowerpole", "the model is missing");
+	check("powerpole 1 2 3 0 model m family endpowerpole", "the family is missing");
+	check("powerpole 1 2 3 0 model m code endpowerpole", "the code is missing");
+	check("powerpole 1 2 3 endpowerpole", "four numbers");
+	check(start + "lamp W1-50/5 SGS102-150 EndPowerPole", "heading");
+}
+
+TEST_CASE("power pole entry: one cut short by the end of the file is told and read no further")
+{
+	for (std::string const text : {"powerpole 1 2 3 0 model m family spun code c lamp a l", "powerpole 1 2", "powerpole 1 2 3 0 model"})
+	{
+		INFO(text);
+		cParser parser{text};
+		REQUIRE(parser.getToken<std::string>() == "powerpole");
+		powerline::PoleEntry pole;
+		std::string error;
+		CHECK_FALSE(powerline::ReadPole(parser, glm::dvec3{0.0}, pole, error));
+		CHECK(parser.getToken<std::string>().empty());
+	}
+}
