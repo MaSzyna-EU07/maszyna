@@ -226,6 +226,13 @@ glm::dvec3 plan_world_point(glm::dvec3 const &Plan) {
 	return plan.anchor + glm::transpose(plan.frame) * Plan;
 }
 
+glm::dvec3 plan_world_vector(glm::dvec3 const &Plan) {
+	auto const &plan{plan_storage()};
+	if (!plan.active)
+		return Plan;
+	return glm::transpose(plan.frame) * Plan;
+}
+
 glm::dvec3 plan_on_body(glm::dvec3 const &Plan) {
 	if (!plan_storage().active)
 		return Plan;
