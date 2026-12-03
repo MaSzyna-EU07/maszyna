@@ -75,16 +75,24 @@ TEST_CASE("gpu policy: a policy this version doesn't fully understand is refused
 {
 	std::string error;
 	CHECK_FALSE(gpupolicy::Parse("not json", error));
-	CHECK_FALSE(gpupolicy::Parse(R"({"schema":"eu07.gpupolicy/2","version":1,"rules":[]})", error));
-	CHECK_FALSE(gpupolicy::Parse(R"({"schema":"eu07.gpupolicy/1","rules":[]})", error));
-	CHECK_FALSE(gpupolicy::Parse(R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{},"action":"reboot"}]})", error));
+	// raw strings stay out of the test macros: MSVC fails to stringize one with escapes in it
+	constexpr std::string_view policyJson1{R"({"schema":"eu07.gpupolicy/2","version":1,"rules":[]})"};
+	CHECK_FALSE(gpupolicy::Parse(policyJson1, error));
+	constexpr std::string_view policyJson2{R"({"schema":"eu07.gpupolicy/1","rules":[]})"};
+	CHECK_FALSE(gpupolicy::Parse(policyJson2, error));
+	constexpr std::string_view policyJson3{R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{},"action":"reboot"}]})"};
+	CHECK_FALSE(gpupolicy::Parse(policyJson3, error));
 	CHECK(error.find("reboot") != std::string::npos);
-	CHECK_FALSE(gpupolicy::Parse(R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{"vram_below":1},"action":"warn"}]})", error));
+	constexpr std::string_view policyJson4{R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{"vram_below":1},"action":"warn"}]})"};
+	CHECK_FALSE(gpupolicy::Parse(policyJson4, error));
 	CHECK(error.find("vram_below") != std::string::npos);
-	CHECK_FALSE(gpupolicy::Parse(R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{"device_ids":["0x20-0x10"]},"action":"warn"}]})", error));
-	CHECK_FALSE(gpupolicy::Parse(R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"match":{},"action":"warn"}]})", error));
+	constexpr std::string_view policyJson5{R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{"device_ids":["0x20-0x10"]},"action":"warn"}]})"};
+	CHECK_FALSE(gpupolicy::Parse(policyJson5, error));
+	constexpr std::string_view policyJson6{R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"match":{},"action":"warn"}]})"};
+	CHECK_FALSE(gpupolicy::Parse(policyJson6, error));
 	// an empty policy is a policy: nothing to do
-	CHECK(gpupolicy::Parse(R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[]})", error));
+	constexpr std::string_view policyJson7{R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[]})"};
+	CHECK(gpupolicy::Parse(policyJson7, error));
 }
 
 TEST_CASE("gpu policy: the newer of the installation's and the starter's policy counts")
