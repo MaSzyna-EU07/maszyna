@@ -97,7 +97,6 @@ TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, 
     TTrack *pTrackFrom; // odcinek poprzedni, do znajdywania końca dróg
     while (s < fDistance)
     {
-        // Track->ScannedFlag=true; //do pokazywania przeskanowanych torów
         pTrackFrom = Track; // zapamiętanie aktualnego odcinka
         s += fCurrentDistance; // doliczenie kolejnego odcinka do przeskanowanej długości
         if (fDirection > 0)
@@ -146,24 +145,9 @@ TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, 
 // sprawdzanie zdarzeń semaforów i ograniczeń szlakowych
 void TController::SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos )
 { // Ra:przeslanie do AI prędkości
-    /*
-     //!!!! zastąpić prawidłową reakcją AI na SetProximityVelocity !!!!
-     if (vel==0)
-     {//jeśli zatrzymanie, to zmniejszamy dystans o 10m
-      dist-=10.0;
-     };
-     if (dist<0.0) dist=0.0;
-     if ((vel<0)?true:dist>0.1*(physics->Vel*physics->Vel-vel*vel)+50)
-     {//jeśli jest dalej od umownej drogi hamowania
-    */
+    // an older version cut the distance by 10 m for a stop and sent the proximity velocity only beyond a rough
+    // braking distance of 0.1 * (V^2 - v^2) + 50 m; closer than that it set floor(0.2 * sqrt(dist) + vel) directly
     PutCommand( "SetProximityVelocity", dist, vel, pos );
-    /*
-     }
-     else
-     {//jeśli jest zagrożenie, że przekroczy
-      Mechanik->SetVelocity(floor(0.2*sqrt(dist)+vel),vel,stopError);
-     }
-     */
 }
 
 TCommandType TController::BackwardScan( double const Range )
@@ -266,55 +250,6 @@ TCommandType TController::BackwardScan( double const Range )
     if ((false == OrderCurrentGet().Empty() ? OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect) : true) && (move || e->input_command() == TCommandType::cm_ShuntVelocity)) // w Wait_for_orders też widzi tarcze
     {
 		// jeśli powyżej było SetVelocity 0 0, to dociągamy pod S1
-		/*
-		            if ((scandist > fMinProximityDist) &&
-		                ((occupied->Vel > EU07_AI_NOMOVEMENT) || (scanvel == 0.0)))
-		            {
-		                // jeśli tarcza jest daleko, to:
-		                //- jesli pojazd jedzie, to informujemy o zmianie prędkości
-		                //- jeśli stoi, to z własnej inicjatywy może podjechać pod zamkniętą tarczę
-		                if (occupied->Vel > EU07_AI_NOMOVEMENT) // tylko jeśli jedzie
-		                { // Mechanik->PutCommand("SetProximityVelocity",scandist,scanvel,sl);
-		#if LOGBACKSCAN
-		                  // WriteLog(edir+"SetProximityVelocity "+AnsiString(scandist)+"
-		                    // "+AnsiString(scanvel));
-		                    WriteLog(edir);
-		#endif
-		                    // SetProximityVelocity(scandist,scanvel,&sl);
-		                    // jeśli jedzie na W5 albo koniec toru, to można zmienić kierunek
-		                    return (drivingFlags.trackEnd) ? TCommandType::cm_ChangeDirection :
-		                                                           TCommandType::cm_Unknown;
-		                    // TBD: request direction change also if VelNext in current direction is 0,
-		                    // while signal behind requests movement?
-		                }
-		            }
-		            else
-		            {
-		                // ustawiamy prędkość tylko wtedy, gdy ma ruszyć, albo stanąć albo ma stać pod
-		                // tarczą stop trzeba powtarzać, bo inaczej zatrąbi i pojedzie sam if
-		                // ((physics->Vel==0.0)||(scanvel==0.0)) //jeśli jedzie lub ma stanąć/stać
-		                { // nie dostanie komendy jeśli jedzie i ma jechać
-		                  // PutCommand("ShuntVelocity",scanvel,e->Params[9].asMemCell->Value2(),&sl,stopSem);
-		#if LOGBACKSCAN
-		                    WriteLog(edir + " - [ShuntVelocity] [" + to_string(scanvel, 2) + "] [" +
-		                             to_string(e->input_value(2), 2) + "]");
-		#endif
-		                    return (scanvel > 0 ? TCommandType::cm_ShuntVelocity :
-		                                          TCommandType::cm_Unknown);
-		                }
-		            }
-		            // NOTE: dead code due to returns in branching above
-		            if ((scanvel != 0.0) && (scandist < 100.0))
-		            {
-		                // jeśli Tm w odległości do 100m podaje zezwolenie na jazdę, to od razu ją
-		                // ignorujemy, aby móc szukać kolejnej eSignSkip=e; //wtedy uznajemy ignorowaną przy
-		                // poszukiwaniu nowej
-		#if LOGBACKSCAN
-		                WriteLog(edir + " - will be ignored due to Ms2");
-		#endif
-		                return (scanvel > 0 ? TCommandType::cm_ShuntVelocity : TCommandType::cm_Unknown);
-		            }
-		*/
 		return VelNext > 0 ?
                         TCommandType::cm_Unknown : // no need to bother if we can continue in current direction
                         scanvel == 0 ?
@@ -387,12 +322,6 @@ TController::scan_obstacles( double const Range ) {
         // towards coupler 1
         routescandirection = NumberOf( VehicleEnd::rear );
     }
-/*
-    if( pVehicle->physics->CabOccupied() < 0 ) {
-        // flip the scan direction in the rear cab
-        routescandirection ^= routescandirection;
-    }
-*/
     Obstacle = neighbour_data();
     auto const obstaclescanrange { std::max( is_car() ? 250.0 : 1000.0, Range ) };
     auto const lookup { frontvehicle->find_vehicle( routescandirection, obstaclescanrange ) };
@@ -449,10 +378,6 @@ TController::check_route_ahead( double const Range ) {
         if( OrderCurrentGet().Without(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank).Empty() && occupied->Vel < 0.1 ) {
             // jedzie w dowolnym trybie albo Wait_for_orders
 			// dopiero jak stanie
-			/*
-			                PutCommand( eSignNext->text(), eSignNext->value( 1 ), eSignNext->value( 2 ), nullptr );
-			                eSignNext->StopCommandSent(); // się wykonało już
-			*/                      // replacement of the above
 			eSignNext->send_command(*this);
 		}
         break;

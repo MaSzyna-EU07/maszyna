@@ -601,14 +601,8 @@ TController::determine_braking_distance() {
         // HACK: make the induction motor powered EMUs start braking slightly earlier
         fBrakeDist += 10.0;
     }
-/*
-    // take into account effect of gravity (but to stay on safe side of calculations, only downhill)
-    if( fAccGravity > 0.025 ) {
-        fBrakeDist *= ( 1.0 + fAccGravity );
-        // TBD: use version which shortens route going uphill, too
-        //fBrakeDist = std::max( fBrakeDist, fBrakeDist * ( 1.0 + fAccGravity ) );
-    }
-*/
+    // gravity is left out here; a disabled variant lengthened the distance downhill only, to stay on the safe side:
+    // braking distance * (1 + gravity acceleration) when that acceleration exceeds 0.025
 }
 
 void
