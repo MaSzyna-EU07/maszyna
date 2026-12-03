@@ -45,17 +45,36 @@ bool powerpole_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 
 void powerpole_node::Define(powerline::PoleEntry const &Pole)
 {
-	Hide();
 	entry = Pole;
 	location(entry.position);
+	// an instance already made gets the new definition with the next Show(), in place: it stays the one the events know
 }
 
 void powerpole_node::Show()
 {
-	if (model != nullptr || editorRemoved || simulation::Region == nullptr)
+	if (editorRemoved || simulation::Region == nullptr)
 	{
 		return;
 	}
+	if (model == nullptr)
+	{
+		makeInstance();
+		return;
+	}
+	refitInstance();
+}
+
+void powerpole_node::Hide()
+{
+	// the instance is hidden, never deleted: the events bound to it keep a valid target (an editor's step taken back shows it again)
+	if (model != nullptr)
+	{
+		model->visible(false);
+	}
+}
+
+void powerpole_node::makeInstance()
+{
 	auto const range{m_rangesquaredmax < std::numeric_limits<double>::max() ? std::sqrt(m_rangesquaredmax) : defaultRange};
 	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, entry.model)};
 	model = simulation::State.create_model(text, m_name, entry.position);
@@ -64,6 +83,10 @@ void powerpole_node::Show()
 		ErrorLog(std::format(R"(Bad scenario: the model "{}" of power pole "{}" can't be loaded)", entry.model, m_name));
 		return;
 	}
+	if (simulation::Instances.find(m_name) != model)
+	{
+		ErrorLog(std::format(R"(Bad scenario: power pole "{}" has the name of another model: the events naming it reach that model)", m_name));
+	}
 	// the instance belongs to the pole: the scenery is saved with the entry of the pole, the instance isn't edited by itself
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);
 	model->layer(null_handle);
@@ -71,14 +94,16 @@ void powerpole_node::Show()
 	model->LightSet(0, static_cast<float>(entry.lights));
 }
 
-void powerpole_node::Hide()
+void powerpole_node::refitInstance()
 {
-	if (model == nullptr)
-	{
-		return;
-	}
-	simulation::State.delete_model(model);
-	model = nullptr;
+	// the region places a node by where it is and how far it reaches, both of which may change
+	simulation::Region->erase(model);
+	glm::vec3 const angles{0.0f, static_cast<float>(entry.yaw), 0.0f};
+	model->Load(entry.model, "none", nullptr, &angles, nullptr, true);
+	model->location(entry.position);
+	model->LightSet(0, static_cast<float>(entry.lights));
+	model->visible(true);
+	simulation::Region->insert(model);
 }
 
 float powerpole_node::radius_() const
@@ -99,17 +124,6 @@ void powerpole_node::deserialize_(std::istream & /*Input*/)
 void powerpole_node::export_as_text_(std::ostream &Output) const
 {
 	Output << powerline::PoleText(entry, ExportOffset()) << "\n";
-}
-
-void powerpole_table::CreateGeometry()
-{
-	for (auto *pole : m_items)
-	{
-		if (pole != nullptr)
-		{
-			pole->Show();
-		}
-	}
 }
 
 std::vector<powerline_entry *> PowerlineEntries()

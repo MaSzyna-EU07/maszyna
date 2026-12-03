@@ -353,7 +353,6 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Junctions.create_geometry( Scratchpad );
 	simulation::Roadpoints.create_geometry();
 	simulation::PowerLines.CreateGeometry();
-	simulation::PowerPoles.CreateGeometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
 
 	return false;
@@ -860,11 +859,17 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             delete pole;
             return;
         }
-        if( false == simulation::PowerPoles.insert( pole ) ) {
-            ErrorLog( "Bad scenario: duplicate power pole name \"" + pole->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
+        auto const inserted { simulation::PowerPoles.insert( pole ) };
+        if( false == inserted ) {
+            ErrorLog( std::format( R"(Bad scenario: duplicate power pole name "{}" defined in file "{}" (line {}))", pole->name(), Input.Name(), inputline ) );
         }
         scene::Groups.insert( scene::Groups.handle(), pole );
         scene::Layers.track( pole, { sourcebegin, Input.TokenEnd() } );
+        if( inserted ) {
+            // the model of the pole is there before the events look for their targets (deserialize_firstinit), as the
+            // model of a model node is, so that a lights event naming the pole finds it
+            pole->Show();
+        }
     }
     else if( nodedata.type == "traction" ) {
 

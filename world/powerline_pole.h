@@ -34,10 +34,13 @@ class powerpole_node : public powerline_entry
 	{
 		return entry;
 	}
-	// replaces the pole; its model is shown anew
+	// replaces the pole; Show() puts the new definition on its model
 	void Define(powerline::PoleEntry const &Pole);
-	// shows the model of the pole, or takes it away
+	// shows the model of the pole as the pole is defined: makes the instance the first time, refits it after Define().
+	// The instance is named as the pole, so that a lights event naming the pole switches its lamps. It's made as the pole
+	// is read, before the events of the scenery look for their targets, and it lives as long as the pole does
 	void Show();
+	// hides the instance; it isn't deleted, so the events bound to it keep their target
 	void Hide();
 	TAnimModel *Model() const
 	{
@@ -49,14 +52,14 @@ class powerpole_node : public powerline_entry
 	void serialize_(std::ostream &Output) const override;
 	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
+	void makeInstance();
+	void refitInstance();
 
 	powerline::PoleEntry entry;
 	TAnimModel *model{nullptr};
 };
 
+// the poles show their models as they're read (state_serializer::deserialize_node), so the table needs nothing more
 class powerpole_table : public basic_table<powerpole_node>
 {
-  public:
-	// shows the models of the poles
-	void CreateGeometry();
 };
