@@ -97,6 +97,16 @@ struct body {
 void write(std::ostream &Output, body const &Body);
 bool read(std::istream &Input, body &Body);
 
+// the body the world being simulated is set on: the plane, unless a world on a curved body is loaded (docs/world-format-eu07.md, step 5).
+// set only while a scenery loads, before the physics runs: every vehicle reads it in each step, so it doesn't change during a simulation
+body const &current_body();
+void set_current_body(body const &Body);
+
+// the gradient of a track under a vehicle: minus the share of the unit vector along the vehicle that goes up, the vertical taken at
+// the vehicle. on the plane exactly -Front.y, as the physics has always had it; on a curved body against the local vertical, which
+// turns by 0.157 mrad per kilometre, so not one vertical per segment (docs/world-format-eu07.md, section 6)
+double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 const &Position);
+
 // geodetic coordinates on an ellipsoid: latitude and longitude in radians, the height above the ellipsoid in metres. for import and
 // for the sky only
 struct geodetic {

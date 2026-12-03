@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
 #include "physics/vehicle.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
@@ -215,7 +216,11 @@ void TDynamicObject::updateTrackParameters()
     // Ra: składową pochylenia wzdłużnego mamy policzoną w jednostkowym wektorze
     // vFront
     ts.Len = 1.0; // std::max(physics->BDist(),physics->ADist());
-    ts.dHtrack = -vFront.y; // Axle1.pPosition.y-Axle0.pPosition.y; //wektor
+    // the gradient against the vertical at the vehicle: on the plane body -vFront.y, as always (world/worldgeometry.h). vPosition is in
+    // the body's own system, centred on it: on a curved body the simulation keeps its positions in metres of the body (ECEF for the
+    // Earth), and only what is drawn goes into the views of the image and of the tiles. a position kept against a local origin would
+    // need that origin added here, or the vertical of its tile passed in
+    ts.dHtrack = world_geometry::track_gradient( world_geometry::current_body(), vFront, vPosition ); // Axle1.pPosition.y-Axle0.pPosition.y; //wektor
     // między skrajnymi osiami
     // (!!!odwrotny)
     ts.dHrail = (Axle1.GetRoll() + Axle0.GetRoll()) * 0.5; //średnia przechyłka pudła
