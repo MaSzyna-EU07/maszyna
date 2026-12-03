@@ -4,6 +4,7 @@
 #include "world/worldtiles.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numbers>
 #include <set>
@@ -386,6 +387,30 @@ TEST_CASE("a track around the equator closes to the micrometre and runs through 
 	CHECK(circumference - length < 0.02);
 	// 4 faces of 8192 tiles each
 	CHECK(tiles.size() == 4 * 8192);
+}
+
+} // TEST_SUITE
+
+TEST_SUITE("world geometry") {
+
+TEST_CASE("the gradient of a track: on the plane exactly -front.y, on a curved body against the vertical at the vehicle") {
+	// the plane, as the physics has always had it, bit for bit
+	for (auto const &front : {glm::dvec3{0.6, -0.008, 0.8}, glm::dvec3{-0.0, 0.0, 1.0}, glm::dvec3{0.1, 0.0123456789, -0.99}}) {
+		auto const gradient{track_gradient(body::plane(), front, {1234.5, 6.0, -789.0})};
+		CHECK(std::bit_cast<std::uint64_t>(gradient) == std::bit_cast<std::uint64_t>(-front.y));
+	}
+	CHECK(current_body() == body::plane());
+	// on the Earth at the equator, where the vertical is +x: a vehicle running north and climbing by 1 per mille
+	auto const earth{body::earth()};
+	glm::dvec3 const at{earth.a, 0.0, 0.0};
+	auto const climbing{glm::normalize(glm::dvec3{0.001, 0.0, 1.0})};
+	CHECK(track_gradient(earth, climbing, at) == doctest::Approx(-0.001 / std::sqrt(1.000001)));
+	// level against the local vertical 1 km north: the vertical there has turned by 1000 / R
+	auto const north{to_cartesian(earth, {1000.0 / 6'335'439.0, 0.0, 0.0})};
+	auto const tangent{glm::normalize(glm::cross(earth.up(north), glm::dvec3{0.0, 1.0, 0.0}))};
+	CHECK(std::abs(track_gradient(earth, tangent, north)) < 1e-12);
+	// the same direction against the vertical of the start would show a gradient of about 0.157 per mille
+	CHECK(std::abs(-glm::dot(tangent, earth.up(at))) == doctest::Approx(1000.0 / 6'335'439.0).epsilon(1e-3));
 }
 
 } // TEST_SUITE

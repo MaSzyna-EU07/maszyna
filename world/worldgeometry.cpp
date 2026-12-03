@@ -30,6 +30,11 @@ constexpr double micrometres_in_metre{static_cast<double>(micrometres_per_metre)
 // enough for the latitude to settle to the last bit anywhere on the Earth; it settles in 3 to 4 steps
 constexpr int geodetic_iterations{12};
 
+body &current_body_storage() {
+	static body storage{body::plane()};
+	return storage;
+}
+
 } // namespace
 
 std::int64_t micrometres(double const Metres) {
@@ -105,6 +110,20 @@ bool read(std::istream &Input, body &Body) {
 	}
 	Body = {static_cast<body_kind>(kind), a, b};
 	return true;
+}
+
+body const &current_body() {
+	return current_body_storage();
+}
+
+void set_current_body(body const &Body) {
+	current_body_storage() = Body;
+}
+
+double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 const &Position) {
+	if (!Body.curved())
+		return -Front.y;
+	return -glm::dot(Front, Body.up(Position));
 }
 
 glm::dvec3 to_cartesian(body const &Body, geodetic const &Point) {
