@@ -168,6 +168,7 @@ class ray_tracing
 	{
 		std::uint64_t generation{0};
 		bool complete{false}; // every draw found its structure: none waits to be built
+		std::vector<std::uint32_t> waiting; // the draws whose structures weren't there yet, tried again in the frames after
 		std::uint64_t bottoms{0}; // bottomsVersion it was made with
 		std::vector<record> records;
 		std::vector<VkAccelerationStructureInstanceKHR> instances;
@@ -192,8 +193,15 @@ class ray_tracing
 	};
 	// the record and the instance of a draw with its structure; Index: of the record. the textures it uses added to Used
 	Entry makeEntry(ray_draw const &Draw, bottom const &Built, std::uint32_t Index, std::uint64_t Frame, TerrainState &Terrain, std::vector<std::uint32_t> &Used);
-	// the scenery of a generation made into its kept instances and records
-	void keepScenery(RayScene const &Scene, std::vector<bottom *> const &Found, bool Complete, std::uint64_t Frame, TerrainState &Terrain);
+	// the draws of the scenery tried in a frame (all of them, or those which waited), their structures and whether each one waits
+	struct SceneryTry
+	{
+		std::vector<std::uint32_t> indices;
+		std::vector<bottom *> found;
+		std::vector<char> waits;
+	};
+	// the draws of the scenery tried made into its kept instances and records, anew or added to those kept (Append)
+	void keepScenery(RayScene const &Scene, SceneryTry const &Tried, bool Append, std::uint64_t Frame, TerrainState &Terrain);
 	// the descriptors of the set of the frame which changed: the structure, the records, the textures, the layers of the terrain
 	void writeSet(frame_data &Frame, std::vector<std::uint32_t> &Used, TerrainState &Terrain, image_table const &Images);
 	// a buffer of the frame at least Size bytes, grown when it isn't (the old one stays when the new one can't be made)

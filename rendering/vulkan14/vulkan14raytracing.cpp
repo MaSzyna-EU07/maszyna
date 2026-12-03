@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstring>
+#include <numeric>
 
 namespace vk14
 {
@@ -38,6 +39,8 @@ std::uint32_t constexpr max_instances{1u << 20};
 // a bottom level structure not met in this many frames goes, and a texture keeps its index in the array this long
 std::uint64_t constexpr bottom_lifetime{1800};
 std::uint64_t constexpr texture_lifetime{600};
+// the frames between two looks for the structures not met for a while
+std::uint64_t constexpr eviction_period{64};
 // the size of the vertices of the banks (gfx::basic_vertex)
 VkDeviceSize constexpr vertex_stride{48};
 
@@ -678,27 +681,44 @@ ray_tracing::Entry ray_tracing::makeEntry(ray_draw const &Draw, bottom const &Bu
 	return result;
 }
 
-void ray_tracing::keepScenery(RayScene const &Scene, std::vector<bottom *> const &Found, bool const Complete, std::uint64_t const Frame, TerrainState &Terrain)
+void ray_tracing::keepScenery(RayScene const &Scene, SceneryTry const &Tried, bool const Append, std::uint64_t const Frame, TerrainState &Terrain)
 {
-	keptScenery.generation = Scene.generation;
-	keptScenery.complete = Complete;
-	keptScenery.bottoms = bottomsVersion;
-	keptScenery.records.clear();
-	keptScenery.instances.clear();
-	keptScenery.structures.clear();
-	keptScenery.textures.clear();
-	auto const &draws{*Scene.scenery};
-	for (std::size_t drawindex = 0; (drawindex < draws.size()) && (keptScenery.records.size() < max_instances); ++drawindex)
+	if (false == Append)
 	{
-		auto *built{Found[drawindex]};
+		keptScenery = KeptScenery{};
+		keptScenery.generation = Scene.generation;
+		keptScenery.bottoms = bottomsVersion;
+	}
+	Terrain.layers = keptScenery.terrainLayers;
+	auto const &draws{*Scene.scenery};
+	auto added{false};
+	keptScenery.waiting.clear();
+	for (std::size_t index = 0; index < Tried.indices.size(); ++index)
+	{
+		auto *built{Tried.found[index]};
 		if (built == nullptr)
+		{
+			if (Tried.waits[index] != 0)
+			{
+				keptScenery.waiting.push_back(Tried.indices[index]);
+			}
+			continue;
+		}
+		if (keptScenery.records.size() >= max_instances)
 		{
 			continue;
 		}
-		auto const made{makeEntry(draws[drawindex], *built, static_cast<std::uint32_t>(keptScenery.records.size()), Frame, Terrain, keptScenery.textures)};
+		auto const made{makeEntry(draws[Tried.indices[index]], *built, static_cast<std::uint32_t>(keptScenery.records.size()), Frame, Terrain, keptScenery.textures)};
 		keptScenery.records.push_back(made.data);
 		keptScenery.instances.push_back(made.instance);
 		keptScenery.structures.push_back(built);
+		added = true;
+	}
+	keptScenery.complete = keptScenery.waiting.empty();
+	keptScenery.terrainLayers = Terrain.layers;
+	if (false == added)
+	{
+		return;
 	}
 	std::ranges::sort(keptScenery.structures);
 	auto const [first, last]{std::ranges::unique(keptScenery.structures)};
@@ -706,7 +726,6 @@ void ray_tracing::keepScenery(RayScene const &Scene, std::vector<bottom *> const
 	std::ranges::sort(keptScenery.textures);
 	auto const [firsttexture, lasttexture]{std::ranges::unique(keptScenery.textures)};
 	keptScenery.textures.erase(firsttexture, lasttexture);
-	keptScenery.terrainLayers = Terrain.layers;
 }
 
 void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Frame, RayScene const &Scene, image_table const &Images)
@@ -720,8 +739,10 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 	static std::vector<ray_draw> const none;
 	auto const &draws{Scene.frame != nullptr ? *Scene.frame : none};
 	auto const *scenery{Scene.scenery};
-	// the scenery kept: its instances and records are made, and its structures are there
-	auto const reuse{(scenery != nullptr) && keptScenery.complete && (keptScenery.generation == Scene.generation) && (keptScenery.bottoms == bottomsVersion)};
+	// the scenery kept: its instances and records are made (all of them, or those whose structures were there; the others are tried
+	// again in the frames after, and added), and its structures stay
+	auto const same{(scenery != nullptr) && (keptScenery.generation == Scene.generation) && (keptScenery.bottoms == bottomsVersion)};
+	auto const reuse{same && keptScenery.complete};
 	if (scenery == nullptr)
 	{
 		keptScenery = KeptScenery{};
@@ -730,16 +751,25 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 	// the bottom level structures the draws need: the ones not there yet or out of date are built, as many as a frame lets. the structure
 	// of each draw is looked up once (null: none, the draw is left out); the map keeps its entries in place
 	BuildState state;
-	std::vector<bottom *> foundscenery;
-	auto scenerycomplete{true};
+	SceneryTry tried;
 	if ((scenery != nullptr) && (false == reuse))
 	{
-		foundscenery.resize(scenery->size(), nullptr);
-		for (std::size_t drawindex = 0; drawindex < scenery->size(); ++drawindex)
+		if (same)
+		{
+			tried.indices = keptScenery.waiting;
+		}
+		else
+		{
+			tried.indices.resize(scenery->size());
+			std::iota(tried.indices.begin(), tried.indices.end(), 0u);
+		}
+		tried.found.resize(tried.indices.size(), nullptr);
+		tried.waits.resize(tried.indices.size(), 0);
+		for (std::size_t index = 0; index < tried.indices.size(); ++index)
 		{
 			auto waits{false};
-			foundscenery[drawindex] = resolve((*scenery)[drawindex], Frame, Value, state, waits);
-			scenerycomplete = (scenerycomplete && (false == waits));
+			tried.found[index] = resolve((*scenery)[tried.indices[index]], Frame, Value, state, waits);
+			tried.waits[index] = (waits ? 1 : 0);
 		}
 	}
 	std::vector<bottom *> found(draws.size(), nullptr);
@@ -748,14 +778,22 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		auto waits{false};
 		found[drawindex] = resolve(draws[drawindex], Frame, Value, state, waits);
 	}
-	if (false == recordBuilds(Commands, frame, state, foundscenery, found, Value))
+	// a structure made in this frame which couldn't be built (no memory for the scratch) is tried again, as one which waits
+	auto const madefound{tried.found};
+	if (false == recordBuilds(Commands, frame, state, tried.found, found, Value))
 	{
-		scenerycomplete = false;
+		for (std::size_t index = 0; index < tried.found.size(); ++index)
+		{
+			if ((tried.found[index] == nullptr) && (madefound[index] != nullptr))
+			{
+				tried.waits[index] = 1;
+			}
+		}
 	}
 
 	TerrainState terrain{Images};
 	std::vector<std::uint32_t> usedtextures;
-	if (reuse)
+	if (same)
 	{
 		// what the kept scenery uses stays: its structures and the indices of its textures aren't let go
 		for (auto *structure : keptScenery.structures)
@@ -767,9 +805,9 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 			m_textureused[index] = Frame;
 		}
 	}
-	else if (scenery != nullptr)
+	if ((scenery != nullptr) && (false == reuse))
 	{
-		keepScenery(Scene, foundscenery, scenerycomplete, Frame, terrain);
+		keepScenery(Scene, tried, same, Frame, terrain);
 	}
 	usedtextures = (scenery != nullptr ? keptScenery.textures : std::vector<std::uint32_t>{});
 	terrain.layers = (scenery != nullptr ? keptScenery.terrainLayers : 0);
@@ -830,9 +868,9 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 	}
 	writeSet(frame, usedtextures, terrain, Images);
 
-	// the structures not met for a while go
+	// the structures not met for a while go, looked for once in a while: there are tens of thousands of them
 	auto const handle{m_device->handle()};
-	auto const erased{std::erase_if(m_bottoms, [this, handle, Frame, Value](auto &Entry) {
+	auto const erased{(Frame % eviction_period != 0) ? std::size_t{0} : std::erase_if(m_bottoms, [this, handle, Frame, Value](auto &Entry) {
 		if (Entry.second.used + bottom_lifetime >= Frame)
 		{
 			return false;
