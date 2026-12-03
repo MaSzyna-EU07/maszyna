@@ -442,6 +442,33 @@ jobs:
 
       # a crash made on purpose by the executable just built, in a folder of its own with no game data: the crash
       # report has to come out whole, its dump to be walked with the symbols of this very build (job symbols)
+      # the simulator imports libpng16.dll and libserialport-0.dll, which come with the game's own folder: ref/ has their
+      # import libraries only. for the self-tests they are taken from vcpkg (bootstrapped by setup.bat) and MSYS2 and put
+      # on the PATH, as lua51.dll is; like it, they don't go into the uploaded build
+      - name: Add libpng16.dll and libserialport-0.dll for the self-tests
+        if: ${{ matrix.variant.tests }}
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:RUNNER_TEMP 'selftest-dlls'
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          & ref/vcpkg/vcpkg.exe install libpng:x64-windows --classic
+          if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libpng' }
+          Copy-Item ref/vcpkg/installed/x64-windows/bin/libpng16.dll, ref/vcpkg/installed/x64-windows/bin/zlib1.dll $folder
+          & C:/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-x86_64-libserialport
+          if ($LASTEXITCODE -ne 0) { throw 'pacman could not install libserialport' }
+          Copy-Item C:/msys64/mingw64/bin/libserialport-0.dll $folder
+          # what libserialport-0.dll needs of MinGW's own, beside it
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          foreach ($dll in (& $dumpbin /nologo /dependents (Join-Path $folder 'libserialport-0.dll') | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() })) {
+            $mingw = Join-Path 'C:/msys64/mingw64/bin' $dll
+            if (Test-Path $mingw) { Copy-Item $mingw $folder }
+          }
+          Get-ChildItem $folder | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
+          $folder | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
       - name: Crash report self-test
         if: ${{ matrix.variant.tests }}
         shell: pwsh
@@ -453,9 +480,17 @@ jobs:
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           # the starter's variable: no message box waits for a click
           $env:EU07_LAUNCHER = 'ci-crashtest'
-          # a DLL the loader can't find ends the process with its status instead of a box nobody closes (inherited)
+          # a DLL the loader can't find ends the process with its status instead of a box nobody closes: the error mode is
+          # inherited by a process started by CreateProcess, not by ShellExecute, which Start-Process uses
           Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
           [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
+          function Start-Simulator([string] $Exe, [string] $Work, [string[]] $Arguments) {
+            $info = [System.Diagnostics.ProcessStartInfo]::new($Exe)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = $Work
+            foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+            [System.Diagnostics.Process]::Start($info)
+          }
           # the DLLs the simulator loads at its start, and whether each is found beside it, on the PATH or in the system
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
@@ -466,7 +501,7 @@ jobs:
               Write-Host ("{0,-40} {1}" -f $dll, $(if ($found) { 'found' } else { 'MISSING' }))
             }
           }
-          $process = Start-Process -FilePath $exe.FullName -ArgumentList '-crashtest', 'av', 'startup' -WorkingDirectory $work -PassThru
+          $process = Start-Simulator $exe.FullName $work @('-crashtest', 'av', 'startup')
           if (-not $process.WaitForExit(180000)) {
             # what the run got to before it hung: the folder, its log, the processes beside it
             Get-ChildItem $work -Recurse | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 300 | Write-Host
@@ -502,7 +537,11 @@ jobs:
           $env:EU07_LAUNCHER = 'ci-crashtest'
           Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
           [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
-          $process = Start-Process -FilePath $exe.FullName -ArgumentList '-crashtest', 'fastfail', 'startup' -WorkingDirectory $work -PassThru
+          $info = [System.Diagnostics.ProcessStartInfo]::new($exe.FullName)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = $work
+          foreach ($argument in '-crashtest', 'fastfail', 'startup') { $info.ArgumentList.Add($argument) }
+          $process = [System.Diagnostics.Process]::Start($info)
           if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
           Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
           # WER writes the report from a process of its own, a moment after
