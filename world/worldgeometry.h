@@ -97,7 +97,8 @@ struct body {
 void write(std::ostream &Output, body const &Body);
 bool read(std::istream &Input, body &Body);
 
-// the body the world being simulated is set on: the plane, unless a world on a curved body is loaded (docs/world-format-eu07.md, step 5)
+// the body the world being simulated is set on: the plane, unless a world on a curved body is loaded (docs/world-format-eu07.md, step 5).
+// set only while a scenery loads, before the physics runs: every vehicle reads it in each step, so it doesn't change during a simulation
 body const &current_body();
 void set_current_body(body const &Body);
 
