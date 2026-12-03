@@ -115,6 +115,8 @@ private:
     int  init_glfw();
     // the backend of the renderer picked by gfxrenderer, opengl if it can't run here
     void select_gfx_backend();
+    // gpupolicy.json against the graphics card, before the renderer is chosen: may turn vulkan to opengl
+    void apply_gpu_policy();
     int  create_main_window();
     // the backend picked can't run after all: the main window is made anew for opengl
     int  fallback_to_opengl( std::string const &Reason );

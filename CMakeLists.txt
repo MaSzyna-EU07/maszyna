@@ -883,6 +883,7 @@ set(CORE_SOURCES
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
 "utilities/sessionstate.cpp"
+"utilities/gpupolicy.cpp"
 "scripting/ladderlogic.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"
