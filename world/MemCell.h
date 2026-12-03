@@ -86,6 +86,9 @@ public:
     // legacy method, initializes traction after deserialization from scenario file
     void
         InitCells() const;
+    // initializes the cells added from the index on, for a region of the logic loaded during the simulation
+    void
+        InitCells( std::size_t First ) const;
     // legacy method, sends content of all cells to the log
     void
         log_all() const;

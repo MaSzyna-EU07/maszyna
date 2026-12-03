@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/Track.h"
+#include <algorithm>
 #include "world/worldgeometry.h"
 #include "world/TrackRails.h"
 #include "world/TrackCheck.h"
@@ -4062,11 +4063,148 @@ path_table::~path_table() {
 }
 
 // legacy method, initializes tracks after deserialization from scenario file
+// joins the track to the tracks around it and binds it to what it refers to by name: the loop body of InitTracks()
 void
-path_table::InitTracks() {
+path_table::init_track( TTrack *track ) {
 
     int connection { -1 };
     TTrack *matchingtrack { nullptr };
+
+    track->AssignEvents();
+
+    auto const trackname { track->name() };
+
+    switch (track->eType) {
+
+    case tt_Table: {
+        // obrotnicę też łączymy na starcie z innymi torami
+        // szukamy modelu o tej samej nazwie
+        auto *instance = simulation::Instances.find( trackname );
+        // wiązanie toru z modelem obrotnicy
+        track->RaAssign(
+            instance,
+            simulation::Events.FindEvent( trackname + ":done" ),
+            simulation::Events.FindEvent( trackname + ":joined" ) );
+        if( instance == nullptr ) {
+            // jak nie ma modelu to pewnie jest wykolejnica, a ta jest domyślnie zamknięta i wykoleja
+            break;
+        }
+        // no break on purpose:
+        // "jak coś pójdzie źle, to robimy z tego normalny tor"
+    }
+    case tt_Normal: {
+        // tylko proste są podłączane do rozjazdów, stąd dwa rozjazdy się nie połączą ze sobą
+        if( track->CurrentPrev() == nullptr ) {
+            // tylko jeśli jeszcze nie podłączony
+            std::tie( matchingtrack, connection ) = simulation::Region->find_path( track->CurrentSegment()->FastGetPoint_0(), track );
+            switch( connection ) {
+                case -1: // Ra: pierwsza koncepcja zawijania samochodów i statków
+                    // if ((Track->iCategoryFlag&1)==0) //jeśli nie jest torem szynowym
+                    // Track->ConnectPrevPrev(Track,0); //łączenie końca odcinka do samego siebie
+                    break;
+                case 0:
+                    track->ConnectPrevPrev( matchingtrack, 0 );
+                    break;
+                case 1:
+                    track->ConnectPrevNext( matchingtrack, 1 );
+                    break;
+                case 2:
+                    track->ConnectPrevPrev( matchingtrack, 0 ); // do Point1 pierwszego
+                    matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
+                    break;
+                case 3:
+                    track->ConnectPrevNext( matchingtrack, 1 ); // do Point2 pierwszego
+                    matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
+                    break;
+                case 4:
+                    matchingtrack->Switch( 1 );
+                    track->ConnectPrevPrev( matchingtrack, 2 ); // do Point1 drugiego
+                    matchingtrack->SetConnections( 1 ); // robi też Switch(0)
+                    matchingtrack->Switch( 0 );
+                    break;
+                case 5:
+                    matchingtrack->Switch( 1 );
+                    track->ConnectPrevNext( matchingtrack, 3 ); // do Point2 drugiego
+                    matchingtrack->SetConnections( 1 ); // robi też Switch(0)
+                    matchingtrack->Switch( 0 );
+                    break;
+                default:
+                    break;
+            }
+        }
+        if( track->CurrentNext() == nullptr ) {
+            // tylko jeśli jeszcze nie podłączony
+            std::tie( matchingtrack, connection ) = simulation::Region->find_path( track->CurrentSegment()->FastGetPoint_1(), track );
+            switch( connection ) {
+                case -1: // Ra: pierwsza koncepcja zawijania samochodów i statków
+                    // if ((Track->iCategoryFlag&1)==0) //jeśli nie jest torem szynowym
+                    // Track->ConnectNextNext(Track,1); //łączenie końca odcinka do samego siebie
+                    break;
+                case 0:
+                    track->ConnectNextPrev( matchingtrack, 0 );
+                    break;
+                case 1:
+                    track->ConnectNextNext( matchingtrack, 1 );
+                    break;
+                case 2:
+                    track->ConnectNextPrev( matchingtrack, 0 );
+                    matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
+                    break;
+                case 3:
+                    track->ConnectNextNext( matchingtrack, 1 );
+                    matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
+                    break;
+                case 4:
+                    matchingtrack->Switch( 1 );
+                    track->ConnectNextPrev( matchingtrack, 2 );
+                    matchingtrack->SetConnections( 1 ); // robi też Switch(0)
+                    // tmp->Switch(0);
+                    break;
+                case 5:
+                    matchingtrack->Switch( 1 );
+                    track->ConnectNextNext( matchingtrack, 3 );
+                    matchingtrack->SetConnections( 1 ); // robi też Switch(0)
+                    // tmp->Switch(0);
+                    break;
+                default:
+                    break;
+            }
+        }
+        break;
+    }
+    case tt_Switch: {
+        // dla rozjazdów szukamy eventów sygnalizacji rozprucia
+        track->AssignForcedEvents(
+            simulation::Events.FindEvent( trackname + ":forced+" ),
+            simulation::Events.FindEvent( trackname + ":forced-" ) );
+        break;
+    }
+    default: {
+        break;
+    }
+    } // switch
+
+    if( trackname[0] == '*'
+     && !track->CurrentPrev() && track->CurrentNext() ) {
+        // możliwy portal, jeśli nie podłączony od strony 1
+        // ustawienie flagi portalu
+        track->iCategoryFlag |= 0x100;
+    }
+
+    {
+        auto const inputcellname { track->m_friction.first };
+
+        if( false == inputcellname.empty() ) {
+            track->m_friction.second = simulation::Memory.find( inputcellname );
+            if( track->m_friction.second == nullptr ) {
+                ErrorLog( "Bad track: " + ( trackname.empty() ? "unnamed track" : "\"" + trackname + "\"" ) + " can't find assigned memory cell \"" + inputcellname + "\"" );
+            }
+        }
+    }
+}
+
+void
+path_table::InitTracks() {
 
 #ifdef EU07_IGNORE_LEGACYPROCESSINGORDER
     for( auto *track : m_items ) {
@@ -4076,137 +4214,7 @@ path_table::InitTracks() {
     for( auto first = std::rbegin(m_items); first != std::rend(m_items); ++first ) {
         auto *track = *first;
 #endif
-        track->AssignEvents();
-
-        auto const trackname { track->name() };
-
-        switch (track->eType) {
-
-        case tt_Table: {
-            // obrotnicę też łączymy na starcie z innymi torami
-            // szukamy modelu o tej samej nazwie
-            auto *instance = simulation::Instances.find( trackname );
-            // wiązanie toru z modelem obrotnicy
-            track->RaAssign(
-                instance,
-                simulation::Events.FindEvent( trackname + ":done" ),
-                simulation::Events.FindEvent( trackname + ":joined" ) );
-            if( instance == nullptr ) {
-                // jak nie ma modelu to pewnie jest wykolejnica, a ta jest domyślnie zamknięta i wykoleja
-                break;
-            }
-            // no break on purpose:
-            // "jak coś pójdzie źle, to robimy z tego normalny tor"
-        }
-        case tt_Normal: {
-            // tylko proste są podłączane do rozjazdów, stąd dwa rozjazdy się nie połączą ze sobą
-            if( track->CurrentPrev() == nullptr ) {
-                // tylko jeśli jeszcze nie podłączony
-                std::tie( matchingtrack, connection ) = simulation::Region->find_path( track->CurrentSegment()->FastGetPoint_0(), track );
-                switch( connection ) {
-                    case -1: // Ra: pierwsza koncepcja zawijania samochodów i statków
-                        // if ((Track->iCategoryFlag&1)==0) //jeśli nie jest torem szynowym
-                        // Track->ConnectPrevPrev(Track,0); //łączenie końca odcinka do samego siebie
-                        break;
-                    case 0:
-                        track->ConnectPrevPrev( matchingtrack, 0 );
-                        break;
-                    case 1:
-                        track->ConnectPrevNext( matchingtrack, 1 );
-                        break;
-                    case 2:
-                        track->ConnectPrevPrev( matchingtrack, 0 ); // do Point1 pierwszego
-                        matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
-                        break;
-                    case 3:
-                        track->ConnectPrevNext( matchingtrack, 1 ); // do Point2 pierwszego
-                        matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
-                        break;
-                    case 4:
-                        matchingtrack->Switch( 1 );
-                        track->ConnectPrevPrev( matchingtrack, 2 ); // do Point1 drugiego
-                        matchingtrack->SetConnections( 1 ); // robi też Switch(0)
-                        matchingtrack->Switch( 0 );
-                        break;
-                    case 5:
-                        matchingtrack->Switch( 1 );
-                        track->ConnectPrevNext( matchingtrack, 3 ); // do Point2 drugiego
-                        matchingtrack->SetConnections( 1 ); // robi też Switch(0)
-                        matchingtrack->Switch( 0 );
-                        break;
-                    default:
-                        break;
-                }
-            }
-            if( track->CurrentNext() == nullptr ) {
-                // tylko jeśli jeszcze nie podłączony
-                std::tie( matchingtrack, connection ) = simulation::Region->find_path( track->CurrentSegment()->FastGetPoint_1(), track );
-                switch( connection ) {
-                    case -1: // Ra: pierwsza koncepcja zawijania samochodów i statków
-                        // if ((Track->iCategoryFlag&1)==0) //jeśli nie jest torem szynowym
-                        // Track->ConnectNextNext(Track,1); //łączenie końca odcinka do samego siebie
-                        break;
-                    case 0:
-                        track->ConnectNextPrev( matchingtrack, 0 );
-                        break;
-                    case 1:
-                        track->ConnectNextNext( matchingtrack, 1 );
-                        break;
-                    case 2:
-                        track->ConnectNextPrev( matchingtrack, 0 );
-                        matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
-                        break;
-                    case 3:
-                        track->ConnectNextNext( matchingtrack, 1 );
-                        matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
-                        break;
-                    case 4:
-                        matchingtrack->Switch( 1 );
-                        track->ConnectNextPrev( matchingtrack, 2 );
-                        matchingtrack->SetConnections( 1 ); // robi też Switch(0)
-                        // tmp->Switch(0);
-                        break;
-                    case 5:
-                        matchingtrack->Switch( 1 );
-                        track->ConnectNextNext( matchingtrack, 3 );
-                        matchingtrack->SetConnections( 1 ); // robi też Switch(0)
-                        // tmp->Switch(0);
-                        break;
-                    default:
-                        break;
-                }
-            }
-            break;
-        }
-        case tt_Switch: {
-            // dla rozjazdów szukamy eventów sygnalizacji rozprucia
-            track->AssignForcedEvents(
-                simulation::Events.FindEvent( trackname + ":forced+" ),
-                simulation::Events.FindEvent( trackname + ":forced-" ) );
-            break;
-        }
-        default: {
-            break;
-        }
-        } // switch
-
-        if( trackname[0] == '*'
-         && !track->CurrentPrev() && track->CurrentNext() ) {
-            // możliwy portal, jeśli nie podłączony od strony 1
-            // ustawienie flagi portalu
-            track->iCategoryFlag |= 0x100;
-        }
-
-        {
-            auto const inputcellname { track->m_friction.first };
-
-            if( false == inputcellname.empty() ) {
-                track->m_friction.second = simulation::Memory.find( inputcellname );
-                if( track->m_friction.second == nullptr ) {
-                    ErrorLog( "Bad track: " + ( trackname.empty() ? "unnamed track" : "\"" + trackname + "\"" ) + " can't find assigned memory cell \"" + inputcellname + "\"" );
-                }
-            }
-        }
+        init_track( track );
     }
 
     // the plain tracks are joined to the switches above, a switch right after another one only here, once they are. Such joints were
@@ -4273,6 +4281,34 @@ path_table::InitTracks() {
     }
 
     TTrack::fetch_default_profiles();
+}
+
+// initializes the tracks added from the index on, as InitTracks() does all of them, for a region of the logic loaded during the
+// simulation: the joins to the tracks around them, older ones among them, the switches joined to switches, and the cant shared at
+// the joints of the new tracks and of those they were joined to
+void
+path_table::InitTracks( std::size_t const First ) {
+
+    for( auto index { m_items.size() }; index > First; --index ) {
+        init_track( m_items[ index - 1 ] );
+    }
+    std::vector<TTrack *> joined;
+    for( auto index { First }; index < m_items.size(); ++index ) {
+        auto *track { m_items[ index ] };
+        if( track->eType == tt_Switch ) {
+            track->join_switches();
+        }
+        joined.push_back( track );
+        for( auto *neighbour : { track->trPrev, track->trNext } ) {
+            if( neighbour != nullptr ) { joined.push_back( neighbour ); }
+        }
+    }
+    std::ranges::sort( joined );
+    auto const [ last, end ] { std::ranges::unique( joined ) };
+    joined.erase( last, end );
+    for( auto *track : joined ) {
+        track->share_joints();
+    }
 }
 
 namespace {

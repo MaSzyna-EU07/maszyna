@@ -2633,8 +2633,14 @@ event_manager::CheckQuery() {
 // legacy method, initializes events after deserialization from scenario file
 void
 event_manager::InitEvents() {
+    InitEvents( 0 );
+}
+
+void
+event_manager::InitEvents( std::size_t const First ) {
     //łączenie eventów z pozostałymi obiektami
-    for( auto *event : m_events ) {
+    for( auto index { First }; index < m_events.size(); ++index ) {
+        auto *event { m_events[ index ] };
         event->init();
         if( event->m_delay < 0 ) { AddToQuery( event, nullptr ); }
     }
