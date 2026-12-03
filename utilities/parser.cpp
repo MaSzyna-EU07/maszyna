@@ -68,6 +68,15 @@ void record_side_effect(parser_tape::entry_kind const Kind)
 	}
 }
 
+// a file the scenery depends on, into the list of files of the tape being recorded
+void record_file(std::string const &Name)
+{
+	if (active_recorder != nullptr)
+	{
+		active_recorder->tape->file(Name);
+	}
+}
+
 // lends the recorder to the parsers of the included files for the time of one read, and takes it back
 class recorder_scope
 {
@@ -582,6 +591,8 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 	);
 	mIncludeParser->allowRandomIncludes = allowRandomIncludes;
 	mIncludeParser->autoclear(m_autoclear);
+	// the file is a part of the scenery whether it gives tokens or not (an include of includes, an empty one, a missing one)
+	record_file(mIncludeParser->Name());
 
 	if (mIncludeParser->mSize <= 0) {
 		ErrorLog("Bad include: can't open file \"" + includefile + "\"");
@@ -707,6 +718,14 @@ void cParser::startRecording(parser_tape::writer &Tape)
 	m_recorder = std::make_shared<parser_tape_recorder>();
 	m_recorder->tape = &Tape;
 	Tape.begin(Name(), parser_state(*this));
+}
+
+void cParser::recordFile(std::string const &Name)
+{
+	if (m_recorder != nullptr)
+	{
+		m_recorder->tape->file(Name);
+	}
 }
 
 void cParser::recordToken(std::string const &Token)

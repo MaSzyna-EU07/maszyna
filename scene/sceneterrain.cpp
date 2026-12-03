@@ -758,7 +758,8 @@ std::uint16_t terrain_file::reference_of(std::string const &File)
 	for (std::size_t index{0}; index < list.size() && index < std::numeric_limits<std::uint16_t>::max(); ++index)
 	{
 		auto const base{Global.asCurrentSceneryPath + list[index].file};
-		if (file.ends_with(base + ".txtf") || file.ends_with(base + ".btf"))
+		// the binary file of the scenery out of the classic square has an extension of its own (scene::binary_terrain_extension())
+		if (file.ends_with(base + ".txtf") || file.ends_with(base + ".btf") || file.ends_with(base + scene::binary_terrain_extension()))
 		{
 			return static_cast<std::uint16_t>(index + 1);
 		}

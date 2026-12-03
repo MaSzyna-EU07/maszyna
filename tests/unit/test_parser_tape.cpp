@@ -161,6 +161,47 @@ TEST_CASE("a parser replaying its tape gives the reader the same tokens and the 
 	}
 }
 
+TEST_CASE("the statements of a tape replayed one by one through seek() give what the tape gives played through") {
+	test::scratch_folder const folder{"parser_tape_seek"};
+	folder.write("main.scn",
+		"node 1000 0 a model 1 2 3 none 7 endmodel\n"
+		"include part.scm end\n"
+		"node 500 0 b track 0 0 0 Rail none endtrack\n");
+	folder.write("part.scm", "node 10 0 c model 4 5 6 none 8 endmodel\ninclude inner.scm end\n");
+	folder.write("inner.scm", "node 20 0 d model 7 8 9 none 9 endmodel\n");
+	// each token is a statement here, taken where the loader takes one: the place and the state before its read
+	parser_tape::writer tape;
+	std::vector<std::pair<std::size_t, parser_tape::state>> starts;
+	std::vector<std::string> played;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(tape);
+		while (true) {
+			starts.emplace_back(tape.position(), tape.last_state());
+			auto const token{input.getToken<std::string>()};
+			if (token.empty())
+				break;
+			played.push_back(std::format("{} | {} {}", token, input.Name(), input.Line()));
+		}
+	}
+	starts.pop_back();
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	std::vector<std::string> sought;
+	{
+		parser_tape::reader reader{bytes};
+		cParser input{reader};
+		for (std::size_t k = 0; k < starts.size(); ++k) {
+			auto const end{k + 1 < starts.size() ? starts[k + 1].first : bytes.size() - 1};
+			reader.seek(starts[k].first, end, starts[k].second, files);
+			for (auto token{input.getToken<std::string>()}; !token.empty(); token = input.getToken<std::string>())
+				sought.push_back(std::format("{} | {} {}", token, input.Name(), input.Line()));
+		}
+	}
+	CHECK(sought == played);
+	CHECK(played.size() > 30);
+}
+
 TEST_CASE("a cut or foreign tape doesn't read") {
 	parser_tape::writer tape;
 	parser_tape::state start;

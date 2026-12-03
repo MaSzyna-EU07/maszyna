@@ -1886,8 +1886,11 @@ bool
 basic_region::point_inside( glm::dvec3 const &Location ) {
 
     if( false == region_bounded() ) {
-        // as far as the nodes reach; a broken point still stays out
-        return std::isfinite( Location.x ) && std::isfinite( Location.z );
+        // as far as the nodes reach; a broken point still stays out, and so does one far beyond any world (a typo such as 1e13),
+        // whose section key wouldn't fit in its integers: a million kilometres, past the Moon
+        constexpr double sanity_bound { 1e9 };
+        return std::isfinite( Location.x ) && std::isfinite( Location.z )
+            && std::abs( Location.x ) < sanity_bound && std::abs( Location.z ) < sanity_bound;
     }
     double const regionboundary = EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE;
     return Location.x > -regionboundary && Location.x < regionboundary && Location.z > -regionboundary && Location.z < regionboundary;
