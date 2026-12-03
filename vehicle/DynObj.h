@@ -1169,6 +1169,13 @@ public:
         off_track_terrain( glm::dvec2 const &Min, glm::dvec2 const &Max );
     void
         share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
+    // physics.collisions new: the fouling zones and the flank contacts going on of update_flank_contacts(), for the snapshots
+    // (simulation/simulationsnapshot.h, flank_contact). none before the first update looked for them; the one which isn't
+    // const makes them, without the zones, which the next update builds
+    flank_zones const *
+        flank_state() const { return m_flankzones.get(); }
+    flank_zones &
+        flank_state();
 
 private:
     // maintenance; removes from tracks consists with vehicles marked as disabled

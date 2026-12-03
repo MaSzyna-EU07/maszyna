@@ -798,6 +798,81 @@ TEST_CASE("snapshot: the fingerprint of a changed scenery says what changed")
 	CHECK(snapshot::fingerprint_changes(older, now).empty());
 }
 
+TEST_CASE("snapshot: the flank contacts going on come back, a vehicle of an older snapshot is in none")
+{
+	snapshot::flank_contact const into{"ET41-001", 1.25, 0.0, 0.375, 1.5e6, 1.3125, 0.5};
+	snapshot::flank_contact const along{"#12", 0.0, 0.0, 0.0625, 0.25e6, 0.25, 0.75};
+	SUBCASE("two contacts of a vehicle: they come back from the text of the file the very same")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		auto &entry{document.add("vehicle", "EN57-1001").set("track0", "tor_12").set("at0", 12.5)};
+		snapshot::set_flank_contacts(entry, {into, along});
+		auto const text{snapshot::to_text(document)};
+		CHECK(text.find("flankcontacts 2") != std::string::npos);
+		CHECK(text.find("flankcontact0 ET41-001") != std::string::npos);
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse(text)};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("vehicle", "EN57-1001") != nullptr);
+		CHECK(snapshot::read_flank_contacts(*read.find("vehicle", "EN57-1001")) == std::vector{into, along});
+		CHECK(read.find("vehicle", "EN57-1001")->text("track0") == "tor_12");
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a vehicle in no contact has no keys for it, its entry as the snapshots before had it")
+	{
+		snapshot::record entry{"vehicle", "#3"};
+		entry.set("track0", "tor_12");
+		auto const before{entry};
+		snapshot::set_flank_contacts(entry, {});
+		CHECK(entry == before);
+		CHECK(snapshot::read_flank_contacts(entry).empty());
+	}
+	SUBCASE("an older snapshot, without the keys: no contacts, nothing refused")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse("snapshot 1 scenery td.scn endsnapshot vehicle EN57-1001 track0 tor_12 at0 12.5 endvehicle")};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("vehicle", "EN57-1001") != nullptr);
+		CHECK(snapshot::read_flank_contacts(*read.find("vehicle", "EN57-1001")).empty());
+		CHECK(snapshot::take_refusals().empty());
+	}
+	SUBCASE("a damaged contact is refused and told of, the others of the vehicle kept")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse(
+		    "snapshot 1 endsnapshot vehicle EN57-1001 flankcontacts 4"
+		    " flankcontact0 ET41-001 flankcontact0state 1.25,0,0.375,1500000,1.3125,0.5"
+		    " flankcontact1 #12 flankcontact1state 0,0,x,250000,0.25,0.75"
+		    " flankcontact2 #13 flankcontact2state 0,0,0.1,-5,0.25,0.75"
+		    " flankcontact3 #14 flankcontact3state 0,0,0.1,inf,0.25 endvehicle")};
+		REQUIRE(read.find("vehicle", "EN57-1001") != nullptr);
+		CHECK(snapshot::read_flank_contacts(*read.find("vehicle", "EN57-1001")) == std::vector{into});
+		auto const refusals{snapshot::take_refusals()};
+		REQUIRE(refusals.size() == 3);
+		CHECK(refusals[0].find("flankcontact1state") != std::string::npos);
+		CHECK(refusals[1].find("flankcontact2state") != std::string::npos);
+		CHECK(refusals[2].find("flankcontact3state") != std::string::npos);
+	}
+	SUBCASE("a contact without the other vehicle, or a count which isn't one, is refused")
+	{
+		static_cast<void>(snapshot::take_refusals());
+		auto const read{snapshot::parse(
+		    "snapshot 1 endsnapshot vehicle a flankcontacts 1 flankcontact0state 0,0,0.1,1,0.25,0.75 endvehicle"
+		    " vehicle b flankcontacts lots endvehicle vehicle c flankcontacts 1000 endvehicle")};
+		for (auto const *name : {"a", "b", "c"})
+		{
+			REQUIRE(read.find("vehicle", name) != nullptr);
+			CHECK(snapshot::read_flank_contacts(*read.find("vehicle", name)).empty());
+		}
+		auto const refusals{snapshot::take_refusals()};
+		REQUIRE(refusals.size() == 3);
+		CHECK(refusals[0].find("flankcontact0") != std::string::npos);
+		CHECK(refusals[1].find("flankcontacts") != std::string::npos);
+		CHECK(refusals[2].find("flankcontacts") != std::string::npos);
+	}
+}
+
 TEST_CASE("snapshot: a snapshot saved where one of the same name is takes a name of its own")
 {
 	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "snapshot_names"};

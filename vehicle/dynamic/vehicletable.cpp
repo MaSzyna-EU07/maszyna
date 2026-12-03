@@ -707,6 +707,15 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
         return true; } );
 }
 
+flank_zones &
+vehicle_table::flank_state() {
+
+    if( m_flankzones == nullptr ) {
+        m_flankzones = std::make_shared<flank_zones>();
+    }
+    return *m_flankzones;
+}
+
 void
 vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle ) {
 

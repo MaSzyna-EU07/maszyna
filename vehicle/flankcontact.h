@@ -120,6 +120,8 @@ public:
 	bool Update(Load const &Pushed, double Travel);
 	void Reset() { m_window.reset(); }
 	double Distance() const { return m_window.distance(); }
+	// the distance a snapshot kept (simulation/simulationsnapshot.h)
+	void Restore(double Distance) { m_window.restore(Distance); }
 
 private:
 	derailment::stretch m_window;

@@ -260,3 +260,22 @@ TEST_CASE("flank contacts: the same with a step of 0.01, 0.03 and 0.05 s") {
 		CHECK(std::abs(result.depth - reference.depth) < within / 9.0 + 0.01);
 	}
 }
+
+TEST_CASE("flank contacts: the climbing of the wheels a snapshot kept goes on where it was") {
+	// an end in the contact at the climbing limit: the flange climbs over the window of EN 14363
+	flank::Load const climbing{0.0, 1.0e5, dr::climbing_limit * 1.1, true};
+	flank::Climb fresh;
+	CHECK_FALSE(fresh.Update(climbing, 0.5));
+	CHECK(fresh.Distance() == doctest::Approx(0.5));
+	// the same contact put back from a snapshot 0.25 m short of the window: off the rails within the next 0.5 m, as the run
+	// it was taken from would be, where one which started anew would climb on
+	flank::Climb restored;
+	restored.Restore(dr::window - 0.25);
+	CHECK(restored.Distance() == doctest::Approx(dr::window - 0.25));
+	CHECK(restored.Update(climbing, 0.5));
+	CHECK_FALSE(fresh.Update(climbing, 0.5));
+	// below the limit it starts over, restored or not
+	restored.Restore(dr::window - 0.25);
+	CHECK_FALSE(restored.Update(flank::Load{0.0, 1.0e4, 0.5, true}, 0.5));
+	CHECK(restored.Distance() == 0.0);
+}

@@ -181,6 +181,8 @@ public:
 	bool update(bool Holds, double Distance, double Window = window);
 	double distance() const { return m_distance; }
 	void reset() { m_distance = 0.0; }
+	// the distance a snapshot kept (simulation/simulationsnapshot.h)
+	void restore(double Distance) { m_distance = Distance; }
 
 private:
 	double m_distance{0.0};
