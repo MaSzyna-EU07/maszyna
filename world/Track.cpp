@@ -1625,6 +1625,7 @@ void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
         SwitchExtension->Geometry3 = gfx::geometry_handle{};
     }
     m_sleeper_local_transforms.clear();
+    ++sleeperRevision;
     // the sleepers of this track and of the tracks around depend on where it runs
     m_sleepers3d.dirty = true;
     track_sleepers::unsettle_around( *this );
@@ -4470,6 +4471,7 @@ std::optional<glm::mat4> sleeper_transform( TSegment const &Segment, double cons
 void TTrack::build_sleeper_transforms()
 {
     m_sleeper_local_transforms.clear();
+    ++sleeperRevision;
     m_sleeper_model = nullptr;
     m_sleeper_skin = 0;
 

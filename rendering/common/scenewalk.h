@@ -362,6 +362,10 @@ class scene_walk
 	void Expire_Indirect_Records();
 	// a scenery is being loaded: the tracks and the models the records were made for may be gone
 	void Clear_Indirect_Records();
+	// the instance records go out of date (m_instancerecordsversion changes) when events showed or hid instances or made them
+	// drawn on their own (scene::node_state_version), and in the editor when it placed, added or took out instances
+	// (scene::node_placement_version), or after a while. once a frame, before the passes
+	void updateInstanceRecordsVersion();
 
 	// what the walk in the reflection mode goes through: all of it, the scenery alone (the sections, the tracks, the models) or the
 	// vehicles alone. the ray traced reflections keep the scenery from frame to frame and gather the vehicles in each
@@ -386,9 +390,13 @@ class scene_walk
 	// geometry of neighbouring tracks of a cell which share the material, gathered to be drawn together. reused by each Render(path_sequence)
 	std::vector<gfx::geometrybank_handle> m_pathbatch;
 	// instance records kept by the buckets of scene cells are good as long as they carry this number.
-	// it changes with each frame drawn with the scenery editor active, as the editor moves and resizes instances in place,
-	// and whenever scene::node_state_version does, as instances are shown, hidden or drawn on their own
+	// it changes whenever scene::node_state_version does, as instances are shown, hidden or drawn on their own, and in the editor
+	// when it moves, turns, resizes, adds or takes out instances (updateInstanceRecordsVersion())
 	unsigned int m_instancerecordsversion{1};
+	// the versions of the scene m_instancerecordsversion was last checked against, and the frame of the editor it changed in
+	unsigned int nodeStateVersion{0};
+	unsigned int placementVersion{0};
+	unsigned int placementFrame{0};
 	// the model block of the draw being made
 	gl::model_ubs model_ubs;
 	unsigned int m_framestamp{0}; // id of currently rendered gfx frame
@@ -467,6 +475,7 @@ class scene_walk
 		material_handle skin{null_handle};
 		glm::mat4 const *transforms{nullptr};
 		std::size_t count{0};
+		std::uint64_t revision{0}; // TTrack::sleeperRevision
 		unsigned int frame{0}; // queued last
 	};
 	std::unordered_map<TTrack const *, sleeper_records> m_sleeperrecords;

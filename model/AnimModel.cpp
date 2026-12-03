@@ -450,6 +450,7 @@ void TAnimModel::Load( std::string const &Name, std::string const &Texture, TAni
     // the optional blocks, each with the effect it has in Load()
     if( Angles != nullptr ) {
         vAngle = *Angles;
+        ++scene::node_placement_version;
     }
     if( Scale != nullptr
      && Scale->x > 0.0f && Scale->y > 0.0f && Scale->z > 0.0f ) {

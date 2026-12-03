@@ -866,12 +866,8 @@ bool vulkan14_renderer::Render()
 			scene.raytracing->clear(ctx.uploads.current_value());
 		}
 	}
-	if ((EditorModeFlag) || (m_nodestateversion != scene::node_state_version))
-	{
-		// the editor moves and resizes model instances in place, events show and hide them: the instance records are out of date
-		++m_instancerecordsversion;
-		m_nodestateversion = scene::node_state_version;
-	}
+	// the editor moves and resizes model instances in place, events show and hide them: the instance records may be out of date
+	updateInstanceRecordsVersion();
 	// what the maps of the occlusion of the sky were given, copied to them
 	scene.skyocclusion.flush(m_commands);
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
@@ -2246,16 +2242,14 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 namespace
 {
 // the frames the kept scenery of the ray tracing lasts at most: the animations of the scenery and the textures made since show in the
-// reflections after as long. the editor moves the models in place without the version of the instance records telling it (it changes in
-// each of its frames): the edits show in the reflections after the frames of the editor
+// reflections after as long
 unsigned int constexpr ray_scenery_frames{30};
-unsigned int constexpr ray_scenery_frames_editor{8};
 } // namespace
 
 bool vulkan14_renderer::raySceneryStale(glm::dvec3 const &Camera) const
 {
-	auto const lasts{EditorModeFlag ? ray_scenery_frames_editor : ray_scenery_frames};
-	if ((false == rayScenery.valid) || (m_framestamp - rayScenery.frame >= lasts) || ((false == EditorModeFlag) && (rayScenery.records != m_instancerecordsversion)))
+	// the version of the instance records changes as events show or hide models, and as the editor places them
+	if ((false == rayScenery.valid) || (m_framestamp - rayScenery.frame >= ray_scenery_frames) || (rayScenery.records != m_instancerecordsversion))
 	{
 		return true;
 	}

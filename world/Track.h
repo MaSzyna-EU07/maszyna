@@ -259,6 +259,9 @@ public:
     material_handle m_blendmaterial3 { null_handle };
     TModel3d *m_sleeper_model { nullptr }; // resolved on init; nullptr means no model / failed to load
     material_handle m_sleeper_skin { 0 }; // resolved replacable skin handle, 0 = use model defaults
+    // another number each time m_sleeper_local_transforms is made anew or let go: the copies of them (the records of the renderers)
+    // are made anew then
+    std::uint64_t sleeperRevision { 0 };
     // precomputed local-space transforms (relative to m_origin) for every sleeper instance along the path.
     // Each matrix is translate(world_pos - m_origin) * rotate(direction, roll) * translate(local_offset).
     // The renderer composes this with (view * translate(m_origin - camera_pos)) per draw.

@@ -148,7 +148,8 @@ public:
     inline
     void
         Angles( glm::vec3 const &Angles ) {
-            vAngle = Angles; }
+            vAngle = Angles;
+            ++scene::node_placement_version; }
     inline
     glm::vec3
         Angles() const {
@@ -164,7 +165,8 @@ public:
             m_scale = glm::vec3(
                 Factor.x > 0.0f ? Factor.x : 1.0f,
                 Factor.y > 0.0f ? Factor.y : 1.0f,
-                Factor.z > 0.0f ? Factor.z : 1.0f ); }
+                Factor.z > 0.0f ? Factor.z : 1.0f );
+            ++scene::node_placement_version; }
     inline
     void
         Scale( float const Factor ) {

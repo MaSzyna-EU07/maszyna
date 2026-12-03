@@ -605,7 +605,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::size_t m_prefetchcursor { 0 };
 	std::chrono::steady_clock::time_point m_prefetchvehicletime;
 	std::chrono::steady_clock::time_point m_prefetchdroptime;
-	unsigned int m_nodestateversion { 0 }; // scene::node_state_version which m_instancerecordsversion was last checked against
 	// culling of instances in compute passes, run along the first color pass of the main viewport of a frame
 	// when Global.gfx_gpucull is set: the instances of the pass are drawn from its result (1), or the result is compared
 	// with the one of the cpu (2)

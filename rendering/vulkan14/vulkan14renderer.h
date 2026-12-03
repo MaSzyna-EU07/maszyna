@@ -643,7 +643,6 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::geometrybank_handle m_editor_overlay_bank{};
 	std::vector<gfx::geometry_handle> m_editor_overlay_geometry;
 	unsigned int m_editor_overlay_revision{0};
-	unsigned int m_nodestateversion{0};
 	// picking
 	std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_requests;
 	std::vector<std::function<void(scene::basic_node *)>> m_node_pick_requests;

@@ -1005,12 +1005,31 @@ void scene_walk::Render(TAnimModel *Instance)
 	}
 }
 
+namespace
+{
+// the frames of the editor after which the instance records are made anew in any case: a change of the placement of an instance made
+// without scene::node_placement_version telling it shows after as long
+unsigned int constexpr editor_records_frames{60};
+} // namespace
+
+void scene_walk::updateInstanceRecordsVersion()
+{
+	auto const edited{EditorModeFlag && ((placementVersion != scene::node_placement_version) || (m_framestamp - placementFrame >= editor_records_frames))};
+	if (edited || (nodeStateVersion != scene::node_state_version))
+	{
+		++m_instancerecordsversion;
+		nodeStateVersion = scene::node_state_version;
+		placementVersion = scene::node_placement_version;
+		placementFrame = m_framestamp;
+	}
+}
+
 // adds the bucketed instances of a scene cell to the frame-level buckets, for Render_Instanced() to draw.
 // Render_Instanced() culls each instance it's given by its record. the tests it makes are repeated here, with some slack
 // for the single precision of the records, and the instances which fail are left out of the queue
 void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 {
-	// the editor moves and resizes the instances in place. the records are made anew for each frame then,
+	// the editor moves and resizes the instances in place. the records are made anew when it does (updateInstanceRecordsVersion()),
 	// but aren't relied on to leave instances out of the queue
 	auto const userecords { false == EditorModeFlag };
 	auto const reflections { m_renderpass.draw_mode == rendermode::reflections };
