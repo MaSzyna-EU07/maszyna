@@ -1038,6 +1038,10 @@ LONG WINAPI crash_filter(EXCEPTION_POINTERS *Exception)
 	{
 		write_report();
 	}
+	// the report is written: the process ends here, at once. returned to the system, the crash would end it by ExitProcess,
+	// which stops the other threads wherever they are and then runs the DLLs' detach code, the C runtime flushing its
+	// streams among it: a lock a stopped thread held (the log being written) then waits for ever, and the process hangs
+	::TerminateProcess(::GetCurrentProcess(), Exception->ExceptionRecord->ExceptionCode);
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
