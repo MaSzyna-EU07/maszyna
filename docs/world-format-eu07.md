@@ -871,6 +871,7 @@ renderer merge.
 | 3b | #603 (on #601) | with `world.binary` the region reaches as far as its nodes, with its own `.unbounded.sbt` / `.unbounded.btf`; `td.scn` moved 400 km out runs as at its own place |
 | 6 (core) | #608 (on #603) | putting a flat scenery onto a curved body (azimuthal equidistant, along the geodesics), and the grid `EU07-424` as one projection around latitude 0, longitude 0 of the fictional planet, its grid point (500 km, 500 km) there |
 | 5 | #609 (on #608) | the gradient against the vertical at the vehicle, the body of the world at run time (the plane until a curved world loads); the cant, the wire, the camera and the particles follow with step 4 |
+| 3d | #610 (on #609) | with `world.binary` the region file (`.sbt`) is only looked through, each section loads its geometry as it comes into use (drawn, or its ground read by the simulation); not unloaded yet |
 
 **The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
 infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic
