@@ -688,7 +688,15 @@ bool vulkan14_renderer::context::create_core(std::uint32_t const Frames, std::st
 	}
 	uploads.init(memory, deletions, device.physical());
 	// the textures of the background threads filled by the host, where the device can do it to the layout they're sampled in
-	uploads.enable_host_copy(device.caps().host_image_copy && device.caps().host_copy_sampled);
+	// (gfx.vulkan.hostcopy). the driver of nvidia keeps such images in shared system memory: with the textures of srednica.scn at 2048
+	// px 4.3 GiB of them were there (and the gpu sampled them across the bus), 0.8 GiB with staging buffers
+	auto const hostcopywanted{(Global.gfxVulkanHostCopy > 0) || ((Global.gfxVulkanHostCopy < 0) && (device.caps().vendor_id != nvidia_vendor_id))};
+	uploads.enable_host_copy(hostcopywanted && device.caps().host_image_copy && device.caps().host_copy_sampled);
+	if ((false == hostcopywanted) && device.caps().host_image_copy)
+	{
+		vk14::log_info(Global.gfxVulkanHostCopy == 0 ? "the textures are filled through staging buffers (gfx.vulkan.hostcopy no)"
+		                                              : "the textures are filled through staging buffers: the driver of nvidia keeps the images filled by the host in shared system memory (gfx.vulkan.hostcopy yes fills them so)");
+	}
 	if (false == sampling.create(device, static_cast<float>(Global.AnisotropicFiltering), Reason, lod_bias))
 	{
 		return false;

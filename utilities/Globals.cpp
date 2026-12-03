@@ -2213,6 +2213,24 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_vulkan_asyncresources;
     }
+    else if (Token == "gfx.vulkan.hostcopy")
+    {
+        Parser.getTokens(1);
+        std::string mode;
+        Parser >> mode;
+        if ((mode == "yes") || (mode == "true") || (mode == "1"))
+        {
+            gfxVulkanHostCopy = 1;
+        }
+        else if ((mode == "no") || (mode == "false") || (mode == "0"))
+        {
+            gfxVulkanHostCopy = 0;
+        }
+        else
+        {
+            gfxVulkanHostCopy = -1;
+        }
+    }
     else if (Token == "gfx.vulkan.parallelpasses")
     {
         Parser.getTokens(1);
@@ -2874,6 +2892,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.vulkan.renderthread", gfx_vulkan_renderthread );
     export_as_text( Output, "gfx.threads", gfx_threads );
     export_as_text( Output, "gfx.vulkan.asyncresources", gfx_vulkan_asyncresources );
+    export_as_text( Output, "gfx.vulkan.hostcopy", std::string( gfxVulkanHostCopy < 0 ? "auto" : gfxVulkanHostCopy > 0 ? "yes" : "no" ) );
     export_as_text( Output, "gfx.vulkan.parallelpasses", gfx_vulkan_parallelpasses );
     export_as_text( Output, "gfx.vulkan.parallelmodels", gfx_vulkan_parallelmodels );
     export_as_text( Output, "gfx.vulkan.asynccompute", gfx_vulkan_asynccompute );

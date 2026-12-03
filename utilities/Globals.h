@@ -538,6 +538,9 @@ struct global_settings {
     // (vulkan) the pipelines and the textures a draw needs first made by the background threads, the draw left out till then (the
     // cab waits for them); the pipelines of the last session made ahead at the start
     bool gfx_vulkan_asyncresources { true };
+    // (vulkan) the textures filled by the host (host image copy) rather than through staging buffers: -1 (auto) where the driver keeps
+    // them in the memory of the gpu (not on nvidia, whose driver keeps them in shared system memory), 0 never, 1 wherever the device can
+    int gfxVulkanHostCopy { -1 };
     // (vulkan) the cascades of the sun shadows and the shadow maps of the lamps and the headlights walked by threads of their own while
     // the main thread walks the colour pass
     bool gfx_vulkan_parallelpasses { true };
