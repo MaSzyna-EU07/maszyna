@@ -133,6 +133,14 @@ private:
     // transforms provided location by specifed rotation and offset
     glm::dvec3 transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad );
     void export_nodes_to_stream( std::ostream &, bool Dirty ) const;
+    // adds the node to its table. when the name is taken and the logic cache is being recorded, the regions of the two nodes are
+    // noted as bound (world_logic_cache::bind_regions). returns: false if the name was taken
+    template <typename Table_, typename Item_>
+    bool insert_named( Table_ &Table, Item_ *Item );
+
+// members
+    // the statement table of the logic cache being recorded, while deserialize_continue() runs; nullptr otherwise
+    world_logic_cache::statement_table *m_recording { nullptr };
 };
 
 } // simulation

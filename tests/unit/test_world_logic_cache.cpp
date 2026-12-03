@@ -4,6 +4,7 @@
 #include "utilities/parser.h"
 #include "world/worldlogiccache.h"
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -98,6 +99,13 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	CHECK(table.context_index(moved) == 1);
 	CHECK(table.context_index(plain) == 2);
 	table.statements = {{0, 0, 0}, {17, at_zero, 1}, {17'000'000'000ULL, world_logic_cache::statement_region(400'000.0, -3.5), 1}, {17'000'000'123ULL, 0, 2}};
+	auto const far_east{world_logic_cache::statement_region(400'000.0, -3.5)};
+	world_logic_cache::bind_regions(table, far_east, at_zero);
+	world_logic_cache::bind_regions(table, at_zero, far_east);
+	world_logic_cache::bind_regions(table, at_zero, at_zero);
+	world_logic_cache::bind_regions(table, 0, at_zero);
+	REQUIRE(table.bindings.size() == 1);
+	CHECK(table.bindings.front().first == std::min(at_zero, far_east));
 	auto const bytes{world_logic_cache::encode_statements(table)};
 	world_logic_cache::statement_table back;
 	REQUIRE(world_logic_cache::decode_statements(bytes, back));
@@ -105,4 +113,19 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	for (std::size_t length = 0; length < bytes.size(); ++length)
 		CHECK_FALSE(world_logic_cache::decode_statements(std::string_view{bytes}.substr(0, length), back));
 	CHECK_FALSE(world_logic_cache::decode_statements(bytes + "x", back));
+}
+
+TEST_CASE("the regions bound by repeated names load in groups") {
+	world_logic_cache::statement_table table;
+	CHECK(world_logic_cache::bound_regions(table).empty());
+	// 5-9, 9-3 and 7-12: two groups, joined through 9 and on their own
+	world_logic_cache::bind_regions(table, 5, 9);
+	world_logic_cache::bind_regions(table, 12, 7);
+	world_logic_cache::bind_regions(table, 9, 3);
+	using groups = std::vector<std::vector<std::uint64_t>>;
+	CHECK(world_logic_cache::bound_regions(table) == groups{{3, 5, 9}, {7, 12}});
+	// 12-5 joins them
+	world_logic_cache::bind_regions(table, 12, 5);
+	CHECK(world_logic_cache::bound_regions(table) == groups{{3, 5, 7, 9, 12}});
+	CHECK(table.bindings.size() == 4);
 }

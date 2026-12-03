@@ -432,10 +432,33 @@ state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::s
     return false;
 }
 
+template <typename Table_, typename Item_>
+bool
+state_serializer::insert_named( Table_ &Table, Item_ *Item ) {
+
+    Item_ const *earlier { m_recording != nullptr ? Table.find( Item->name() ) : nullptr };
+    if( true == Table.insert( Item ) ) {
+        return true;
+    }
+    if( earlier != nullptr && earlier != Item ) {
+        world_logic_cache::bind_regions(
+            *m_recording,
+            world_logic_cache::statement_region( earlier->location().x, earlier->location().z ),
+            world_logic_cache::statement_region( Item->location().x, Item->location().z ) );
+    }
+    return false;
+}
+
 bool
 state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state) {
 	cParser &Input = state->input;
 	scene::scratch_data &Scratchpad = state->scratchpad;
+    // the nodes inserted while the tape is recorded note the regions their repeated names bind, the ones made later don't
+    struct recording_scope {
+        world_logic_cache::statement_table *&target;
+        ~recording_scope() { target = nullptr; }
+    } const recordingscope { m_recording };
+    m_recording = ( state->recording ? &state->statements : nullptr );
 
     // deserialize content from the provided input
 	auto timelast { std::chrono::steady_clock::now() };
@@ -519,7 +542,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             WriteLog(
                 "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
                 + std::to_string( bytes.size() ) + " bytes; " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
-                + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations" );
+                + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
+                + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names, in " + std::to_string( world_logic_cache::bound_regions( state->statements ).size() ) + " groups" );
         }
         state->recording = false;
     }
@@ -910,7 +934,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // from here on the scene owns it
         auto *path { made.release() };
         // duplicates of named tracks are currently experimentally allowed
-        if( false == simulation::Paths.insert( path ) ) {
+        if( false == insert_named( simulation::Paths, path ) ) {
             ErrorLog( "Bad scenario: duplicate track name \"" + path->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
 /*
             delete path;
@@ -929,7 +953,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             ( Scratchpad.location.offset.empty() ?
                 glm::dvec3 { 0.0 } :
                 glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == simulation::Roads.insert( road ) ) {
+        if( false == insert_named( simulation::Roads, road ) ) {
             ErrorLog( "Bad scenario: duplicate road name \"" + road->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
         scene::Groups.insert( scene::Groups.handle(), road );
@@ -968,7 +992,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             ( Scratchpad.location.offset.empty() ?
                 glm::dvec3 { 0.0 } :
                 glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == simulation::Sweeps.insert( sweep ) ) {
+        if( false == insert_named( simulation::Sweeps, sweep ) ) {
             ErrorLog( "Bad scenario: duplicate sweep name \"" + sweep->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
         scene::Groups.insert( scene::Groups.handle(), sweep );
@@ -990,7 +1014,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             nodedata.type = "road";
             auto *road { new road_node( nodedata ) };
             road->define( stretch );
-            if( false == simulation::Roads.insert( road ) ) {
+            if( false == insert_named( simulation::Roads, road ) ) {
                 ErrorLog( "Bad scenario: duplicate road name \"" + road->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
             }
             scene::Groups.insert( scene::Groups.handle(), road );
@@ -999,7 +1023,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
         }
         else {
-            if( false == simulation::Junctions.insert( junction ) ) {
+            if( false == insert_named( simulation::Junctions, junction ) ) {
                 ErrorLog( "Bad scenario: duplicate junction name \"" + junction->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
             }
             scene::Groups.insert( scene::Groups.handle(), junction );
@@ -1014,7 +1038,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             ( Scratchpad.location.offset.empty() ?
                 glm::dvec3 { 0.0 } :
                 glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == simulation::Roadpoints.insert( point ) ) {
+        if( false == insert_named( simulation::Roadpoints, point ) ) {
             ErrorLog( "Bad scenario: duplicate road point name \"" + point->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
         scene::Groups.insert( scene::Groups.handle(), point );
@@ -1026,7 +1050,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // traction loading is optional
         if( traction == nullptr ) { return; }
 
-        if( false == simulation::Traction.insert( traction ) ) {
+        if( false == insert_named( simulation::Traction, traction ) ) {
             ErrorLog( "Bad scenario: duplicate traction piece name \"" + traction->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
         scene::Groups.insert( scene::Groups.handle(), traction );
@@ -1039,7 +1063,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // traction loading is optional
         if( powersource == nullptr ) { return; }
 
-        if( false == simulation::Powergrid.insert( powersource ) ) {
+        if( false == insert_named( simulation::Powergrid, powersource ) ) {
             ErrorLog( "Bad scenario: duplicate power grid source name \"" + powersource->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
 /*
@@ -1161,7 +1185,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     else if( nodedata.type == "memcell" ) {
 
         auto *memorycell { deserialize_memorycell( Input, Scratchpad, nodedata ) };
-        if( false == simulation::Memory.insert( memorycell ) ) {
+        if( false == insert_named( simulation::Memory, memorycell ) ) {
             ErrorLog( "Bad scenario: duplicate memory cell name \"" + memorycell->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
         scene::Groups.insert( scene::Groups.handle(), memorycell );
@@ -1191,7 +1215,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     else if( nodedata.type == "sound" ) {
 
         auto *sound { deserialize_sound( Input, Scratchpad, nodedata ) };
-        if( false == simulation::Sounds.insert( sound ) ) {
+        if( false == insert_named( simulation::Sounds, sound ) ) {
             ErrorLog( "Bad scenario: duplicate sound node name \"" + sound->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }
         simulation::Region->insert( sound );
@@ -1252,7 +1276,7 @@ state_serializer::insert_model( TAnimModel *Instance, cParser const &Input, std:
         }
     }
 
-    if( false == simulation::Instances.insert( Instance ) ) {
+    if( false == insert_named( simulation::Instances, Instance ) ) {
         ErrorLog( "Bad scenario: duplicate 3d model instance name \"" + Instance->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( Line ) + ")" );
     }
     scene::Groups.insert( scene::Groups.handle(), Instance );
