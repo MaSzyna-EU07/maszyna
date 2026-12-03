@@ -22,9 +22,12 @@ http://mozilla.org/MPL/2.0/.
 
 // the tiles of the new world format (docs/world-format-eu07.md, section 3): a cube grid of the sphere. the 6 faces of a cube are
 // projected onto the body, each split by a quadtree. the layout of the faces, the quadratic transform between the face and the cube
-// and the Hilbert order follow the documented scheme of S2, so the ids are those S2 gives its cells: neighbouring tiles lie close
-// together in the order, across the edges of the faces too. level 13 gives tiles of about 1.2 km on the Earth. the grid is defined
-// on the directions from the centre of the body, so it is the same on any ellipsoid. the plane body has no cube: it takes the face
+// and the Hilbert order follow the documented scheme of S2, so the ids are those S2 gives its cells for the direction from the centre
+// of the body: neighbouring tiles lie close together in the order, across the edges of the faces too. level 13 gives tiles of about
+// 1.2 km on the Earth. the grid is defined on the directions from the centre of the body (geocentric), so it is the same on any
+// ellipsoid. a geodetic latitude and longitude go through to_cartesian() first, never straight into S2's latitude/longitude, which
+// would take the geodetic latitude for the geocentric one: up to about 0.19° apart (21 km) around 45°, another tile and region.
+// the records here carry no version of their own: the files that hold them do, in their headers the plane body has no cube: it takes the face
 // value 6, which the cube leaves free, for a flat square split by the same quadtree in the same order, so the directory, the order in
 // the files, the regions of the logic and the neighbours are the same code for all bodies
 namespace world_geometry {
@@ -89,15 +92,16 @@ private:
 
 // the tile of the cube at the level that holds the direction from the centre of the body (of any non-zero length)
 tile_id tile_at(glm::dvec3 const &Direction, int Level);
-// the direction from the centre of the body to the middle of a tile of the cube, of unit length
+// the direction from the centre of the body to the middle of a tile of the cube, of unit length; none (zero) for a tile of the plane
 glm::dvec3 centre_direction(tile_id Tile);
-// the direction to the corner of a tile of the cube, of unit length: 0 at the lowest coordinates of the face, then counter-clockwise
+// the direction to the corner of a tile of the cube, of unit length: 0 at the lowest coordinates of the face, then counter-clockwise;
+// none (zero) for a tile of the plane
 glm::dvec3 corner_direction(tile_id Tile, int Corner);
 
 // the tile of the plane at the level that holds the position (x and z of .scn; y doesn't count), computed in integers: i along x and
 // j along z, a leaf of the square 7.8125 mm. no tile outside the square
 tile_id plane_tile_at(position const &Position, int Level);
-// the middle of a tile of the plane, at the height zero; exact down to level 28
+// the middle of a tile of the plane, at the height zero; exact down to level 28. the zero position for a tile of the cube
 position plane_tile_centre(tile_id Tile);
 
 // the local frame of a tile, written in the data so that the game never computes it: the anchor, in micrometres, and the rotation
@@ -123,7 +127,8 @@ glm::dvec3 to_local(tile_frame const &Frame, position const &Position);
 position to_position(tile_frame const &Frame, glm::dvec3 const &Local);
 
 // the frame written as a record of 64 bytes, little-endian: the tile, the anchor, then the quaternion as w, x, y, z. a record with
-// no valid tile or a quaternion that isn't of unit length doesn't read
+// no valid tile or a quaternion that isn't of unit length doesn't read, nor a frame of the plane with a rotation or with its anchor
+// outside its tile
 inline constexpr std::size_t tile_frame_record_size{64};
 void write(std::ostream &Output, tile_frame const &Frame);
 bool read(std::istream &Input, tile_frame &Frame);

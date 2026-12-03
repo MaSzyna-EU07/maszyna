@@ -130,6 +130,9 @@ class cParser //: public std::stringstream
 	// records into the tape everything this parser gives its reader from now on (utilities/parsertape.h). for the outermost parser
 	// of a scenery, not for one that registers scenery layers. the tape has to outlive the parser
 	void startRecording( parser_tape::writer &Tape );
+	// puts the file into the list of files of the tape being recorded, if one is: a file the scenery depends on without a token from
+	// it, as the terrain files of a terrain directive
+	void recordFile( std::string const &Name );
 	// the parser records or replays a tape: its readers take every token from it, none straight from the text
 	bool taped() const {
 		return m_recorder != nullptr || m_replay != nullptr; }

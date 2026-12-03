@@ -71,11 +71,8 @@ int xyz_to_face(glm::dvec3 const &Point) {
 	auto const ax{std::abs(Point.x)};
 	auto const ay{std::abs(Point.y)};
 	auto const az{std::abs(Point.z)};
-	int axis{0};
-	if (ay > ax)
-		axis = 1;
-	if (az > std::max(ax, ay))
-		axis = 2;
+	// the largest component, the later axis on equal ones (z over y over x), as S2's LargestAbsComponent
+	int const axis{ax > ay ? (ax > az ? 0 : 2) : (ay > az ? 1 : 2)};
 	auto const negative{(axis == 0 && Point.x < 0.0) || (axis == 1 && Point.y < 0.0) || (axis == 2 && Point.z < 0.0)};
 	return negative ? axis + 3 : axis;
 }
@@ -294,7 +291,7 @@ tile_id tile_at(glm::dvec3 const &Direction, int const Level) {
 }
 
 glm::dvec3 centre_direction(tile_id const Tile) {
-	if (!Tile.valid())
+	if (!Tile.valid() || Tile.planar())
 		return {};
 	auto const cell{Tile.to_face_ij()};
 	auto const side{static_cast<double>(std::uint64_t{1} << Tile.level())};
@@ -302,7 +299,7 @@ glm::dvec3 centre_direction(tile_id const Tile) {
 }
 
 glm::dvec3 corner_direction(tile_id const Tile, int const Corner) {
-	if (!Tile.valid())
+	if (!Tile.valid() || Tile.planar())
 		return {};
 	auto const cell{Tile.to_face_ij()};
 	auto const side{static_cast<double>(std::uint64_t{1} << Tile.level())};
@@ -323,6 +320,8 @@ tile_id plane_tile_at(position const &Position, int const Level) {
 }
 
 position plane_tile_centre(tile_id const Tile) {
+	if (!Tile.valid() || !Tile.planar())
+		return {};
 	auto const cell{Tile.to_face_ij()};
 	// the middle of the tile is (2i + 1) halves of its size, and the size is 15625 · 2^(30 - level) / 2 µm
 	auto const quarters{plane_leaf_numerator << (max_tile_level - Tile.level())};
@@ -391,6 +390,10 @@ bool read(std::istream &Input, tile_frame &Frame) {
 	if (!Input || !frame.tile.valid())
 		return false;
 	if (auto const norm{glm::length(frame.orientation)}; !(std::abs(norm - 1.0) < 1e-9))
+		return false;
+	// a frame of the plane has no rotation, and its anchor lies in its tile: a cache made for another body doesn't read
+	if (frame.tile.planar()
+	    && (frame.orientation != glm::dquat{1.0, 0.0, 0.0, 0.0} || plane_tile_at(frame.anchor, frame.tile.level()) != frame.tile))
 		return false;
 	Frame = frame;
 	return true;

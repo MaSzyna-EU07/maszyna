@@ -223,7 +223,8 @@ reader::reader(std::string_view const Bytes) : m_bytes{Bytes} {
 
 std::string const &reader::file_name(std::uint32_t const Index) const {
 	static std::string const none;
-	return Index < m_files.size() ? m_files[Index] : none;
+	auto const &table{files()};
+	return Index < table.size() ? table[Index] : none;
 }
 
 void reader::decode() {
@@ -238,7 +239,7 @@ void reader::decode() {
 		auto const kind{input.byte()};
 		if (kind == static_cast<std::uint8_t>(entry_kind::file)) {
 			auto const name{input.text()};
-			if (!m_fulltable)
+			if (m_fulltable == nullptr)
 				m_files.emplace_back(name);
 			if (!input.ok())
 				m_broken = true;
@@ -259,8 +260,8 @@ void reader::decode() {
 		if (m_next == entry_kind::token || m_next == entry_kind::text)
 			m_nexttext = input.text();
 		if (m_next == entry_kind::token)
-			m_nextstate = get_state(input, m_current, m_nexttext.size(), m_files.size());
-		if (!input.ok() || (m_next == entry_kind::token && m_nextstate.file >= m_files.size())) {
+			m_nextstate = get_state(input, m_current, m_nexttext.size(), files().size());
+		if (!input.ok() || (m_next == entry_kind::token && m_nextstate.file >= files().size())) {
 			m_broken = true;
 			m_next = entry_kind::end;
 		}
@@ -274,8 +275,7 @@ void reader::seek(std::size_t const Offset, std::size_t const End, state const &
 	m_position = std::min(Offset, m_bytes.size());
 	m_end = std::min(End, m_bytes.size());
 	m_current = State;
-	m_files = Files;
-	m_fulltable = true;
+	m_fulltable = &Files;
 	m_broken = false;
 	decode();
 }

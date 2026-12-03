@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <compare>
 #include <cstdint>
 #include <iosfwd>
+#include <optional>
 
 #include <glm/glm.hpp>
 
@@ -44,9 +45,13 @@ struct position {
 position from_metres(glm::dvec3 const &Metres);
 // the position in metres, each coordinate correctly rounded to the nearest double
 glm::dvec3 to_metres(position const &Position);
-// a value of metres as micrometres and back, as above
+// a value of metres as micrometres and back, as above. micrometres() of NaN, of an infinity or of more than about 9.2·10¹² m has no
+// meaningful result: a value read from a file goes through checked_micrometres()
 std::int64_t micrometres(double Metres);
 double metres(std::int64_t Micrometres);
+// a value of metres as micrometres when it is finite and fits in an int64; none otherwise, for the importers to report with the file
+// and the line
+std::optional<std::int64_t> checked_micrometres(double Metres);
 
 // the kinds of body a world is set on (section 4)
 enum class body_kind : std::uint8_t {
@@ -70,12 +75,13 @@ struct body {
 	static body plane();
 	// a fictional planet on the WGS84 ellipsoid, the default
 	static body fictional_planet();
-	// a fictional planet as a sphere of the radius, in metres
+	// a fictional planet as a sphere of the radius, in metres; the radius is positive and finite
 	static body fictional_planet(double Radius);
 
 	bool curved() const { return kind != body_kind::plane; }
 	// the vertical at the point, in metres in the body's system: the normal of the ellipsoid, (x/a², y/a², z/b²) normalised, with no
-	// trigonometry; (0, 1, 0) on the plane. the square root is rounded exactly by IEEE, so the result is the same on MSVC and GCC.
+	// trigonometry; (0, 1, 0) on the plane. at the very centre of a curved body, where no direction is up, the polar axis (0, 0, 1).
+	// the square root is rounded exactly by IEEE, so the result is the same on MSVC and GCC.
 	// off the surface it is the normal of the ellipsoid scaled through the point, which turns from the geodetic vertical by about
 	// 5e-7 rad per kilometre of height on the Earth: 0.0005 per mille of gradient at 1 km up
 	glm::dvec3 up(glm::dvec3 const &Point) const;
@@ -86,8 +92,8 @@ struct body {
 	double eccentricity_squared() const;
 };
 
-// the body written as a record of 17 bytes, little-endian: the kind, then a and b; a record of an unknown kind or with axes out of
-// order doesn't read
+// the body written as a record of 17 bytes, little-endian: the kind, then a and b; a record of an unknown kind, with axes out of
+// order, or of the Earth with other axes than WGS84's doesn't read
 void write(std::ostream &Output, body const &Body);
 bool read(std::istream &Input, body &Body);
 
@@ -108,7 +114,7 @@ struct geodetic {
 	double height{0.0};
 };
 
-// metres in the body's system; both need a curved body
+// metres in the body's system; both need a curved body, and give zero on the plane
 glm::dvec3 to_cartesian(body const &Body, geodetic const &Point);
 // iterated to convergence, below a micrometre of height anywhere outside the very centre of the body
 geodetic to_geodetic(body const &Body, glm::dvec3 const &Point);

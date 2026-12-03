@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <set>
 #include <sstream>
@@ -316,6 +317,54 @@ TEST_CASE("the tiles of the plane have neighbours within the square, in Hilbert 
 	// a tile of the cube has no frame on the plane, nor a tile of the plane on the Earth
 	CHECK_FALSE(make_frame(body::plane(), tile_at({1.0, 0.0, 0.0}, 13)).tile.valid());
 	CHECK_FALSE(make_frame(body::earth(), tile).tile.valid());
+}
+
+TEST_CASE("the functions refuse what they aren't for, rather than give a quiet wrong answer") {
+	// the face of a direction on an edge: the later axis on equal components, as S2 does
+	CHECK(tile_at({1.0, 1.0, 0.5}, 0).face() == 1);
+	CHECK(tile_at({1.0, 1.0, 1.0}, 0).face() == 2);
+	CHECK(tile_at({-1.0, 0.5, -1.0}, 0).face() == 5);
+	CHECK(tile_at({1.0, 0.5, 0.5}, 0).face() == 0);
+	// a tile of the plane has no direction, a tile of the cube no place on the plane
+	auto const flat{plane_tile_at({}, surroundings_tile_level)};
+	REQUIRE(flat.valid());
+	CHECK(centre_direction(flat) == glm::dvec3{0.0});
+	CHECK(corner_direction(flat, 2) == glm::dvec3{0.0});
+	CHECK(plane_tile_centre(tile_at({0.3, -0.8, 0.5}, surroundings_tile_level)) == position{});
+	// geodetic coordinates need a curved body
+	CHECK(to_cartesian(body::plane(), {0.5, 0.5, 10.0}) == glm::dvec3{0.0});
+	CHECK(to_geodetic(body::plane(), {1.0, 2.0, 3.0}).height == 0.0);
+	// at the very centre no direction is up: the polar axis
+	CHECK(body::earth().up({0.0, 0.0, 0.0}) == glm::dvec3{0.0, 0.0, 1.0});
+	// the Earth is WGS84: other axes are a broken record
+	std::stringstream other;
+	write(other, body{body_kind::earth, 6'378'000.0, 6'356'000.0});
+	body back;
+	CHECK_FALSE(read(other, back));
+	// a value that doesn't fit in micrometres is no value
+	CHECK(checked_micrometres(1.5) == 1'500'000);
+	CHECK(checked_micrometres(-9.1e12).has_value());
+	CHECK_FALSE(checked_micrometres(1e13).has_value());
+	CHECK_FALSE(checked_micrometres(std::numeric_limits<double>::quiet_NaN()).has_value());
+	CHECK_FALSE(checked_micrometres(std::numeric_limits<double>::infinity()).has_value());
+	// a frame of the plane with a rotation, or with its anchor outside its tile, doesn't read
+	auto const plane_frame{make_frame(body::plane(), flat, 12.0)};
+	tile_frame read_back;
+	{
+		std::stringstream stream;
+		write(stream, plane_frame);
+		CHECK(read(stream, read_back));
+	}
+	auto turned{plane_frame};
+	turned.orientation = glm::dquat{0.0, 0.0, 1.0, 0.0};
+	std::stringstream turned_stream;
+	write(turned_stream, turned);
+	CHECK_FALSE(read(turned_stream, read_back));
+	auto moved{plane_frame};
+	moved.anchor.x += 2'000 * micrometres_per_metre;
+	std::stringstream moved_stream;
+	write(moved_stream, moved);
+	CHECK_FALSE(read(moved_stream, read_back));
 }
 
 TEST_CASE("a frame is written and read back bit for bit, and a broken record doesn't read") {
