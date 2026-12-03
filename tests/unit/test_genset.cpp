@@ -5,6 +5,7 @@
 #include "golden.h"
 
 #include "physics/brakes.h"
+#include "vehicle/genset.h"
 
 // the genset of a dual-mode vehicle (eu07/maszyna#536): a second source of the traction circuit of an induction
 // motor vehicle next to its pantographs, which the traction selector picks. the vehicle is the game's E6ACT
@@ -919,6 +920,57 @@ TEST_CASE("genset: on the catenary the fill and the fuel stay at zero") {
 		REQUIRE(cab.Genset.output == 0.0);
 	}
 	CHECK(cab.Vel > 20.0);
+}
+
+TEST_CASE("genset: the cab shows nothing of it on a vehicle without one") {
+	for (auto const *path : {"e6act_v2/e6acta", "br285_v1/br285", "4e_v1/4e"}) {
+		CAPTURE(path);
+		vehicle other{definition::fiz(path), 0.0, "plain", 1};
+		auto const shown{genset::shown(other.physics())};
+		CHECK_FALSE(shown.running);
+		CHECK_FALSE(shown.starting);
+		CHECK_FALSE(shown.fuel_reserve);
+		CHECK_FALSE(shown.fault);
+		CHECK_FALSE(shown.on_genset);
+		CHECK_FALSE(shown.on_catenary);
+	}
+}
+
+TEST_CASE("genset: the lamps of the cab follow the genset and the selector") {
+	vehicle dragon6{dragon_genset().set("Power", "GensetFuelCapacity", 100), 0.0, "test", 1};
+	auto &cab{dragon6.physics()};
+	wake(cab);
+	auto shown{genset::shown(cab)};
+	CHECK(shown.on_catenary);
+	CHECK_FALSE(shown.on_genset);
+	CHECK_FALSE(shown.running);
+	CHECK_FALSE(shown.starting);
+	REQUIRE(cab.TractionModeSwitch(traction_mode::genset));
+	cab.GensetSwitch(true);
+	run(dragon6, 2.0);
+	shown = genset::shown(cab);
+	CHECK(shown.on_genset);
+	CHECK_FALSE(shown.on_catenary);
+	CHECK(shown.starting);
+	CHECK_FALSE(shown.running);
+	run(dragon6, 8.0);
+	shown = genset::shown(cab);
+	CHECK_FALSE(shown.starting);
+	CHECK(shown.running);
+	CHECK_FALSE(shown.fuel_reserve);
+	CHECK_FALSE(shown.fault);
+	// the reserve: a tenth of the tank
+	REQUIRE(cab.GensetFuel(10.5));
+	CHECK_FALSE(genset::shown(cab).fuel_reserve);
+	REQUIRE(cab.GensetFuel(9.5));
+	CHECK(genset::shown(cab).fuel_reserve);
+	// out of fuel: the fault
+	REQUIRE(cab.GensetFuel(0.001));
+	run(dragon6, 2.0);
+	shown = genset::shown(cab);
+	CHECK(shown.fault);
+	CHECK_FALSE(shown.running);
+	CHECK(shown.fuel_reserve);
 }
 
 TEST_CASE("genset: the sound follows the revolutions and the load") {

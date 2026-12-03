@@ -873,6 +873,7 @@ set(CORE_SOURCES
 "vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
 "vehicle/smoke.cpp"
+"vehicle/genset.cpp"
 "vehicle/odometer.cpp"
 "world/timetablestart.cpp"
 "vehicle/timetableservice.cpp"
