@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#include "stdafx.h"
+// no stdafx.h: this is built into eu07_wer.dll too, which has none of the libraries of the game
 #include "utilities/crashdump_format.h"
 #include "utilities/hardwareinfo.h"
 
@@ -21,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <ranges>
+#include <string>
+#include <vector>
 
 namespace crashdump
 {

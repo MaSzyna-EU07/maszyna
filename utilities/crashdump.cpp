@@ -24,7 +24,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/cpu_features.h"
 #include "utilities/crashdump_channel.h"
+#include "utilities/crashdump_wer.h"
 #include "version_info.h"
+
+#include <werapi.h>
 
 #ifdef _MSC_VER
 #include <intrin.h>
@@ -118,6 +121,12 @@ std::array<char, 2048> fatal_message{};
 volatile LONG fatal_started{0};
 // one report at a time: a crash waits for the report of an error to be written, the other way round never happens
 volatile LONG report_busy{0};
+// what eu07_wer.dll reads of the run when Windows hands it a crash the filter never saw (utilities/crashdump_wer.h)
+crashdump::wer_registration wer_block{};
+bool wer_registered{false};
+
+// the error of the dump to be sent with the report, 0 when it was written
+unsigned long upload_dump_error{0};
 // crash.json is put together here, not on a heap a crash may have broken
 std::array<char, 96 * 1024> json_buffer{};
 std::array<char, 24 * 1024 + 1> log_linear{};
@@ -814,6 +823,14 @@ void write_json(wchar_t const *Path, crashdump::channel_data const &Data)
 		json.FieldNull("file");
 	}
 	json.Field("profile", Data.full_memory != 0 ? "full" : "small");
+	if (upload_dump_error == 0)
+	{
+		json.Field("upload_file", "crash.upload.dmp");
+	}
+	else
+	{
+		json.FieldNull("upload_file");
+	}
 	json.Field("written_by", starter_request != nullptr ? "eu07_starter" : "simulator");
 	json.FieldInteger("error", Data.error);
 	json.EndObject();
@@ -928,6 +945,11 @@ void write_report()
 		// without the starter, or it failed: from inside, which works for most of the crashes
 		crashdump_write_minidump(::GetCurrentProcess(), data, false);
 	}
+
+	// the dump the report is sent with, which keeps nothing the player didn't mean to send (the starter offers this one)
+	std::array<wchar_t, MAX_PATH * 3> uploadpath{};
+	std::swprintf(uploadpath.data(), uploadpath.size(), L"%ls\\crash.upload.dmp", folder.data());
+	upload_dump_error = crashdump_write_upload_minidump(::GetCurrentProcess(), data, false, uploadpath.data());
 
 	write_info_file(folderview, data, bystarter);
 	std::array<wchar_t, MAX_PATH * 3> path{};
@@ -1154,6 +1176,52 @@ void read_build_ids()
 	}
 }
 
+template <std::size_t Size>
+void copy_wide_text(std::array<wchar_t, Size> &Target, wchar_t const *Text)
+{
+	std::swprintf(Target.data(), Target.size(), L"%ls", Text);
+}
+
+// what eu07_wer.dll needs to write a report like this one, filled once the settings (the version) are read
+void fill_wer_block()
+{
+	wer_block.magic = crashdump::wer_magic;
+	wer_block.version = crashdump::wer_version;
+	wer_block.phase = run_phase.load();
+	wer_block.main_module_base = reinterpret_cast<ULONG_PTR>(::GetModuleHandleW(nullptr));
+	copy_wide_text(wer_block.report_directory, report_directory);
+	copy_wide_text(wer_block.log_path, log_paths[0]);
+	copy_wide_text(wer_block.errors_path, log_paths[1]);
+	copy_text(wer_block.short_id, text_of(report_short));
+	copy_text(wer_block.crash_id, text_of(report_uuid));
+	copy_text(wer_block.version_text, Global.asVersion);
+	copy_text(wer_block.git_sha, GIT_SHA);
+	copy_text(wer_block.branch, GIT_BRANCH);
+	copy_text(wer_block.channel, BUILD_CHANNEL);
+	copy_text(wer_block.ci_run, BUILD_RUN);
+	auto const *exe{std::strrchr(executable_path, '\\')};
+	copy_text(wer_block.exe, exe != nullptr ? exe + 1 : executable_path);
+	copy_text(wer_block.code_id, text_of(code_id));
+	copy_text(wer_block.debug_id, text_of(debug_id));
+	copy_text(wer_block.pdb, text_of(pdb_name));
+	copy_text(wer_block.launcher, text_of(launcher_name));
+	copy_text(wer_block.system, text_of(system_version, sizeof(system_version)));
+}
+
+// eu07_wer.dll beside the executable, empty when it isn't there
+std::wstring wer_helper_path()
+{
+	std::array<wchar_t, MAX_PATH * 2> path{};
+	auto const length{::GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()))};
+	if ((length == 0) || (length >= path.size()))
+	{
+		return {};
+	}
+	std::filesystem::path const helper{std::filesystem::path{path.data()}.parent_path() / L"eu07_wer.dll"};
+	std::error_code error;
+	return std::filesystem::is_regular_file(helper, error) ? helper.wstring() : std::wstring{};
+}
+
 // keeps the newest reports, each a folder or the files starting with the same "crash_<date>_<time>"
 void remove_old_reports()
 {
@@ -1296,6 +1364,7 @@ void crashdump_set_log_file(crashdump_log_file const File, std::string const &Pa
 	{
 		target[0] = L'\0';
 	}
+	copy_wide_text(File == crashdump_log_file::log ? wer_block.log_path : wer_block.errors_path, target);
 }
 
 
@@ -1307,6 +1376,7 @@ void SetPhase(Phase const Value)
 	// back in the simulation after the editor, its first frame long drawn
 	auto const phase{(Value == Phase::firstFrame) && (first_frame_tick.load() != 0) ? Phase::running : Value};
 	run_phase.store(static_cast<std::uint8_t>(phase));
+	wer_block.phase = static_cast<std::uint32_t>(phase);
 }
 
 void MarkFirstFrame()
@@ -1317,7 +1387,10 @@ void MarkFirstFrame()
 		return;
 	}
 	auto awaited{static_cast<std::uint8_t>(Phase::firstFrame)};
-	run_phase.compare_exchange_strong(awaited, static_cast<std::uint8_t>(Phase::running));
+	if (run_phase.compare_exchange_strong(awaited, static_cast<std::uint8_t>(Phase::running)))
+	{
+		wer_block.phase = static_cast<std::uint32_t>(Phase::running);
+	}
 }
 
 void SetGpu(GpuInUse const &Gpu)
@@ -1392,6 +1465,30 @@ std::string ShortId()
 	return std::string{text_of(report_short)};
 }
 
+void EnableWerHelper(bool const Enabled)
+{
+	auto const helper{wer_helper_path()};
+	if (helper.empty())
+	{
+		return;
+	}
+	DWORD const zero{0};
+	if (false == Enabled)
+	{
+		// a value left by a run before, which named this copy of the helper
+		::RegDeleteKeyValueW(HKEY_CURRENT_USER, wer_helper_key, helper.c_str());
+		return;
+	}
+	fill_wer_block();
+	// Windows hands a crash to a helper module named in the registry only; the key of the user needs no administrator
+	if (::RegSetKeyValueW(HKEY_CURRENT_USER, wer_helper_key, helper.c_str(), REG_DWORD, &zero, sizeof(zero)) != ERROR_SUCCESS)
+	{
+		return;
+	}
+	wer_registered = SUCCEEDED(::WerRegisterRuntimeExceptionModule(helper.c_str(), &wer_block));
+}
+
+
 } // namespace crashdump
 
 #else
@@ -1423,6 +1520,8 @@ std::string ShortId()
 {
 	return {};
 }
+
+void EnableWerHelper(bool) {}
 
 } // namespace crashdump
 

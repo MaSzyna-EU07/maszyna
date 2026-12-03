@@ -66,5 +66,8 @@ void SetVehicle(std::string_view Name);
 void ReportFatal(std::string_view Kind, std::string_view Message);
 // "MSZ-XXXXX-XXXXX", the identifier the report of this run gets if there is one; empty without the reporting
 std::string ShortId();
+// hands the crashes the simulator can't report itself (a fail fast) to eu07_wer.dll through Windows Error Reporting, or
+// stops handing them (crashdump.wer in eu07.ini); after the settings are read. see utilities/crashdump_wer.h
+void EnableWerHelper(bool Enabled);
 
 } // namespace crashdump

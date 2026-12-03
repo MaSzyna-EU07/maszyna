@@ -516,6 +516,9 @@ int eu07_application::init(int Argc, char *Argv[])
 	}
 	// fpslimit is known now
 	begin_timer_period();
+	// the crashes the simulator can't report itself go to eu07_wer.dll, unless crashdump.wer says no; not for a test run,
+	// which leaves nothing behind in the registry of whoever runs it
+	crashdump::EnableWerHelper(Global.crashdump_wer && (false == Global.test.enabled));
 	// a crash made on purpose at the start (-crashtest <kind> startup), the log already being written
 	crashdump::TriggerCrashTest(crashdump::CrashTestMoment::startup);
 

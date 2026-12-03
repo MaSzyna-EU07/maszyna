@@ -95,4 +95,21 @@ bool crashdump_write_minidump(void *Process, crashdump::channel_data &Data, bool
 	return result != FALSE;
 }
 
+unsigned long crashdump_write_upload_minidump(void *Process, crashdump::channel_data const &Data, bool const ClientPointers, wchar_t const *Path)
+{
+	auto const file{::CreateFileW(Path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
+	if (file == INVALID_HANDLE_VALUE)
+	{
+		return ::GetLastError();
+	}
+	auto const type{static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules | MiniDumpIgnoreInaccessibleMemory)};
+	MINIDUMP_EXCEPTION_INFORMATION exception{};
+	exception.ThreadId = Data.thread_id;
+	exception.ExceptionPointers = reinterpret_cast<PEXCEPTION_POINTERS>(static_cast<ULONG_PTR>(Data.exception_pointers));
+	exception.ClientPointers = ClientPointers ? TRUE : FALSE;
+	auto const result{::MiniDumpWriteDump(Process, Data.process_id, file, type, Data.exception_pointers != 0 ? &exception : nullptr, nullptr, nullptr)};
+	auto const error{result ? 0ul : static_cast<unsigned long>(::GetLastError())};
+	::CloseHandle(file);
+	return error;
+}
 #endif

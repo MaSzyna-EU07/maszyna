@@ -1329,6 +1329,23 @@ if (MSVC)
 	add_dependencies(${PROJECT_NAME} eu07_starter)
 endif()
 
+# eu07_wer.dll, the runtime exception helper module of Windows Error Reporting: writes the crash report of a fail fast, which
+# ends the simulator past its own handler (utilities/crashdump_wer.h). beside the executable, where the simulator looks for it
+if (MSVC AND WITHDUMPGEN)
+	add_library(eu07_wer SHARED "utilities/crashdump_wer.cpp" "utilities/crashdump_writer.cpp" "utilities/crashdump_format.cpp")
+	target_include_directories(eu07_wer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+	target_compile_definitions(eu07_wer PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+	# WER loads it into its own process, where no Visual C++ runtime of the game's folder is looked for
+	set_target_properties(eu07_wer PROPERTIES
+		MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+		PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pdb"
+		FOLDER "tools")
+	target_compile_options(eu07_wer PRIVATE $<IF:$<CONFIG:Debug>,/MTd,/MT>)
+	target_link_libraries(eu07_wer PRIVATE dbghelp psapi)
+	add_dependencies(${PROJECT_NAME} eu07_wer)
+endif()
+
 if(WITH_TESTS)
 	enable_testing()
 	add_subdirectory(tests/unit)

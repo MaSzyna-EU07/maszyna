@@ -467,6 +467,28 @@ jobs:
           Write-Host "crash $($json.short_id), phase $($json.session.phase), exception $($json.exception.code) at $($json.exception.module)+$($json.exception.offset)"
           Copy-Item -Recurse $report.FullName (Join-Path $env:RUNNER_TEMP 'crashtest-report')
 
+      # a fail fast ends the process past its own handler: only eu07_wer.dll, through Windows Error Reporting, can write
+      # its report. the runners may have WER turned down, so this one only tells what happened
+      - name: Crash report self-test of a fail fast
+        if: ${{ matrix.variant.tests }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $work = Join-Path $env:RUNNER_TEMP 'crashtest-fastfail'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:EU07_LAUNCHER = 'ci-crashtest'
+          $process = Start-Process -FilePath $exe.FullName -ArgumentList '-crashtest', 'fastfail', 'startup' -WorkingDirectory $work -PassThru
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
+          Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
+          # WER writes the report from a process of its own, a moment after
+          Start-Sleep -Seconds 20
+          $json = Get-ChildItem (Join-Path $work 'crashdumps') -Recurse -Filter 'crash.json' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $json) { throw 'no report of the fail fast (WER may be off on the runner)' }
+          $report = Get-Content $json.FullName -Raw | ConvertFrom-Json
+          Write-Host "report $($report.short_id) written by $($report.dump.written_by), exception $($report.exception.code)"
+
       - name: Upload the crash report of the self-test
         if: ${{ matrix.variant.tests }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
