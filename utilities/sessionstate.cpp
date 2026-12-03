@@ -121,7 +121,7 @@ void BeginSession(SessionInfo const &Info)
 		std::random_device random;
 		ReportId bytes{};
 		for (auto &byte : bytes)
-			byte = static_cast<std::uint8_t>(random());
+			byte = static_cast<std::byte>(random());
 		auto const id{MakeReportId(bytes)};
 		state.info.sessionId = FormatUuid(id);
 		state.info.shortId = FormatShortId(id);
@@ -153,7 +153,7 @@ Phase CurrentPhase()
 	return static_cast<Phase>(State().phase.load());
 }
 
-void const *PhaseCell()
+std::atomic<std::uint8_t> const *PhaseCell()
 {
 	return &State().phase;
 }
@@ -168,13 +168,14 @@ double SecondsSinceFirstFrame()
 
 void SetPhase(Phase const Value)
 {
+	using enum Phase;
 	auto &state{State()};
 	// back in the simulation after the editor, its first frame long drawn
-	auto const phase{(Value == Phase::firstFrame) && (state.firstFrameNs.load() != 0) ? Phase::running : Value};
+	auto const phase{(Value == firstFrame) && (state.firstFrameNs.load() != 0) ? running : Value};
 	std::scoped_lock lock(state.mutex);
 	SetPhaseLocked(state, phase);
 	// the run ends as it should: no start to recover from
-	if ((phase == Phase::exit) && state.active)
+	if ((phase == exit) && state.active)
 	{
 		state.active = false;
 		std::error_code error;
@@ -185,8 +186,7 @@ void SetPhase(Phase const Value)
 void MarkFirstFrame()
 {
 	auto &state{State()};
-	std::int64_t expected{0};
-	if (false == state.firstFrameNs.compare_exchange_strong(expected, NowNs()))
+	if (std::int64_t expected{0}; false == state.firstFrameNs.compare_exchange_strong(expected, NowNs()))
 		return;
 	{
 		auto awaited{static_cast<std::uint8_t>(Phase::firstFrame)};

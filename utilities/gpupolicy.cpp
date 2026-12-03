@@ -33,30 +33,32 @@ std::set<std::string, std::less<>> const knownRuleFields{"id", "match", "action"
 
 std::optional<Action> ParseAction(std::string_view Name)
 {
+	using enum Action;
 	if (Name == "warn")
 	{
-		return Action::warn;
+		return warn;
 	}
 	if (Name == "unsupported")
 	{
-		return Action::unsupported;
+		return unsupported;
 	}
 	if (Name == "use_opengl")
 	{
-		return Action::useOpenGl;
+		return useOpenGl;
 	}
 	return std::nullopt;
 }
 
 int Strength(Action Value)
 {
+	using enum Action;
 	switch (Value)
 	{
-	case Action::useOpenGl:
+	case useOpenGl:
 		return 3;
-	case Action::unsupported:
+	case unsupported:
 		return 2;
-	case Action::warn:
+	case warn:
 		return 1;
 	default:
 		return 0;
@@ -65,7 +67,7 @@ int Strength(Action Value)
 
 std::string Lower(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char Letter) { return static_cast<char>(std::tolower(Letter)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char Letter) { return static_cast<char>(std::tolower(Letter)); });
 	return Text;
 }
 
@@ -107,7 +109,7 @@ bool ParseMatch(json const &Match, Rule &Into, std::string &Error)
 {
 	for (auto const &field : Match.items())
 	{
-		if (knownMatchFields.count(field.key()) == 0)
+		if (false == knownMatchFields.contains(field.key()))
 		{
 			Error = "rule " + Into.id + ": unknown match field " + field.key();
 			return false;
@@ -135,9 +137,9 @@ bool ParseMatch(json const &Match, Rule &Into, std::string &Error)
 		for (auto const &range : devices.value())
 		{
 			auto const parsed{range.is_string() ? ParseRange(range.get<std::string>()) : std::nullopt};
-			if (!parsed)
+			if (false == parsed.has_value())
 			{
-				Error = "rule " + Into.id + ": device_ids are \"0x1380\" or \"0x1380-0x13ff\"";
+				Error = "rule " + Into.id + R"(: device_ids are "0x1380" or "0x1380-0x13ff")";
 				return false;
 			}
 			Into.devices.push_back(*parsed);
@@ -162,7 +164,7 @@ std::optional<Rule> ParseRule(json const &Object, std::string &Error)
 	}
 	for (auto const &field : Object.items())
 	{
-		if (knownRuleFields.count(field.key()) == 0)
+		if (false == knownRuleFields.contains(field.key()))
 		{
 			Error = "rule " + rule.id + ": unknown field " + field.key();
 			return std::nullopt;
@@ -192,12 +194,12 @@ std::optional<Rule> ParseRule(json const &Object, std::string &Error)
 
 bool AnyOf(std::vector<std::string> const &Names, std::string_view Name)
 {
-	return std::find(Names.begin(), Names.end(), Name) != Names.end();
+	return std::ranges::find(Names, Name) != Names.end();
 }
 
 bool InRanges(std::vector<DeviceRange> const &Ranges, std::uint32_t Device)
 {
-	return std::any_of(Ranges.begin(), Ranges.end(), [Device](DeviceRange const &Range) { return (Device >= Range.first) && (Device <= Range.last); });
+	return std::ranges::any_of(Ranges, [Device](DeviceRange const &Range) { return (Device >= Range.first) && (Device <= Range.last); });
 }
 
 bool DriverMatches(Rule const &Rule, std::string_view Driver)
@@ -226,37 +228,46 @@ std::optional<long long> Number(std::string_view Part)
 	{
 		return value;
 	}
-	auto const parsed{std::from_chars(Part.data(), Part.data() + Part.size(), value)};
-	if ((parsed.ec != std::errc{}) || (parsed.ptr != Part.data() + Part.size()))
+	if (auto const parsed{std::from_chars(Part.data(), Part.data() + Part.size(), value)};
+	    (parsed.ec != std::errc{}) || (parsed.ptr != Part.data() + Part.size()))
 	{
 		return std::nullopt;
 	}
 	return value;
 }
 
+// -1, 0 or 1 as A is less than, the same as or greater than B
+template <typename Value_> int Sign(Value_ const A, Value_ const B)
+{
+	if (A < B)
+	{
+		return -1;
+	}
+	return B < A ? 1 : 0;
+}
+
 int ComparePart(std::string_view A, std::string_view B)
 {
 	auto const numberA{Number(A)};
-	auto const numberB{Number(B)};
-	if (numberA && numberB)
+	if (auto const numberB{Number(B)}; numberA.has_value() && numberB.has_value())
 	{
-		return (*numberA > *numberB) - (*numberA < *numberB);
+		return Sign(*numberA, *numberB);
 	}
-	auto const order{A.compare(B)};
-	return (order > 0) - (order < 0);
+	return Sign(A.compare(B), 0);
 }
 
 } // namespace
 
 std::string_view ActionName(Action Value)
 {
+	using enum Action;
 	switch (Value)
 	{
-	case Action::warn:
+	case warn:
 		return "warn";
-	case Action::unsupported:
+	case unsupported:
 		return "unsupported";
-	case Action::useOpenGl:
+	case useOpenGl:
 		return "use_opengl";
 	default:
 		return "none";
@@ -342,7 +353,7 @@ bool Matches(Rule const &Rule, Gpu const &Gpu)
 	{
 		return false;
 	}
-	return DriverMatches(Rule, Gpu.driver);
+	return DriverMatches(Rule, Gpu.driverVersion);
 }
 
 Verdict Evaluate(Policy const &Policy, Gpu const &Gpu)
@@ -369,8 +380,7 @@ std::optional<Policy> LoadNewest(std::vector<std::filesystem::path> const &Paths
 	std::optional<Policy> newest;
 	for (auto const &path : Paths)
 	{
-		std::error_code error;
-		if (!std::filesystem::is_regular_file(path, error))
+		if (std::error_code error; false == std::filesystem::is_regular_file(path, error))
 		{
 			continue;
 		}

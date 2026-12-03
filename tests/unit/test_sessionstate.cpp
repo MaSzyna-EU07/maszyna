@@ -22,8 +22,8 @@ std::string ReadAll(std::filesystem::path const &Path)
 
 TEST_CASE("session marker: written at the start, rewritten at each phase, gone at the first frame")
 {
-	// a folder of the test's own, never the player's crashdumps
-	auto const folder{std::filesystem::temp_directory_path() / "eu07_test_sessionstate"};
+	// a folder of the test's own in the folder the tests run in (the build), never the player's crashdumps nor a folder every user can write to
+	auto const folder{std::filesystem::current_path() / "eu07_test_sessionstate"};
 	std::error_code error;
 	std::filesystem::remove_all(folder, error);
 

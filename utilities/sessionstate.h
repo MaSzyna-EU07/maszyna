@@ -8,6 +8,9 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #pragma once
+
+#include <atomic>
+#include <cstdint>
 // where a run is, on every system: the phase the crash reports carry, and the start marker the starter reads.
 //
 // the marker, crashdumps/session.json (eu07.session/1), is written when the start begins and removed when the first frame
@@ -56,8 +59,8 @@ void SetPhase(Phase Value);
 // the first frame with the scenery loaded was drawn: the start went well, the marker goes
 void MarkFirstFrame();
 Phase CurrentPhase();
-// the cell of the phase, which eu07_wer.dll reads from outside of the process
-void const *PhaseCell();
+// the cell of the phase, which eu07_wer.dll reads from outside of the process as one byte
+std::atomic<std::uint8_t> const *PhaseCell();
 // seconds since the first frame with the scenery loaded, negative before it
 double SecondsSinceFirstFrame();
 

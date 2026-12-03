@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <charconv>
 #include <cstdlib>
 #include <stdexcept>
@@ -68,6 +69,16 @@ constexpr std::array nvidiaRanges{
 constexpr std::string_view crockford{"0123456789ABCDEFGHJKMNPQRSTVWXYZ"};
 constexpr std::string_view hexDigits{"0123456789abcdef"};
 
+constexpr char HexDigit(unsigned int const Value)
+{
+	return hexDigits[Value & 0xFu];
+}
+
+constexpr unsigned int Bits(std::byte const Value)
+{
+	return std::to_integer<unsigned int>(Value);
+}
+
 // the length of the UTF-8 sequence starting at Text[Index], 0 when the bytes there aren't a valid one
 std::size_t Utf8SequenceLength(std::string_view Text, std::size_t Index)
 {
@@ -87,7 +98,7 @@ std::size_t Utf8SequenceLength(std::string_view Text, std::size_t Index)
 		return 0;
 	for (std::size_t offset = 1; offset < length; ++offset)
 	{
-		if ((static_cast<unsigned char>(Text[Index + offset]) & 0xC0) != 0x80)
+		if ((static_cast<std::byte>(Text[Index + offset]) & std::byte{0xC0}) != std::byte{0x80})
 			return 0;
 	}
 	return length;
@@ -99,9 +110,9 @@ std::string_view EscapeOf(char Character, std::array<char, 7> &Scratch)
 	switch (Character)
 	{
 	case '"':
-		return "\\\"";
+		return R"(\")";
 	case '\\':
-		return "\\\\";
+		return R"(\\)";
 	case '\n':
 		return "\\n";
 	case '\r':
@@ -114,7 +125,7 @@ std::string_view EscapeOf(char Character, std::array<char, 7> &Scratch)
 	auto const code{static_cast<unsigned char>(Character)};
 	if (code >= 0x20)
 		return {};
-	Scratch = {'\\', 'u', '0', '0', hexDigits[code >> 4], hexDigits[code & 0xF], '\0'};
+	Scratch = {'\\', 'u', '0', '0', HexDigit(code >> 4), HexDigit(code & 0xFu), '\0'};
 	return {Scratch.data(), 6};
 }
 
@@ -135,21 +146,22 @@ bool AllDigits(std::string_view Text)
 
 std::string_view PhaseName(Phase const Value)
 {
+	using enum Phase;
 	switch (Value)
 	{
-	case Phase::startup:
+	case startup:
 		return "startup";
-	case Phase::gfxInit:
+	case gfxInit:
 		return "gfx_init";
-	case Phase::sceneryLoading:
+	case sceneryLoading:
 		return "scenery_loading";
-	case Phase::firstFrame:
+	case firstFrame:
 		return "first_frame";
-	case Phase::running:
+	case running:
 		return "running";
-	case Phase::editor:
+	case editor:
 		return "editor";
-	case Phase::exit:
+	case exit:
 		return "exit";
 	}
 	return "unknown";
@@ -157,19 +169,20 @@ std::string_view PhaseName(Phase const Value)
 
 std::string_view ActivityName(Activity const Value)
 {
+	using enum Activity;
 	switch (Value)
 	{
-	case Activity::file:
+	case file:
 		return "file";
-	case Activity::model:
+	case model:
 		return "model";
-	case Activity::texture:
+	case texture:
 		return "texture";
-	case Activity::shader:
+	case shader:
 		return "shader";
-	case Activity::renderer:
+	case renderer:
 		return "renderer";
-	case Activity::count:
+	case count:
 		break;
 	}
 	return "unknown";
@@ -306,13 +319,14 @@ ActivityScope::~ActivityScope()
 
 std::string_view ReportKindName(ReportKind const Value)
 {
+	using enum ReportKind;
 	switch (Value)
 	{
-	case ReportKind::crash:
+	case crash:
 		return "crash";
-	case ReportKind::fatalError:
+	case fatalError:
 		return "fatal_error";
-	case ReportKind::noDump:
+	case noDump:
 		return "no_dump";
 	}
 	return "unknown";
@@ -320,17 +334,18 @@ std::string_view ReportKindName(ReportKind const Value)
 
 std::optional<CrashTest> ParseCrashTest(std::string_view const Kind, std::string_view const Moment)
 {
-	CrashTest test{CrashTestKind::accessViolation, CrashTestMoment::startup};
+	using enum CrashTestKind;
+	CrashTest test{accessViolation, CrashTestMoment::startup};
 	if (Kind == "av")
-		test.kind = CrashTestKind::accessViolation;
+		test.kind = accessViolation;
 	else if (Kind == "cpp")
-		test.kind = CrashTestKind::cppException;
+		test.kind = cppException;
 	else if (Kind == "abort")
-		test.kind = CrashTestKind::abort;
+		test.kind = abort;
 	else if (Kind == "stack")
-		test.kind = CrashTestKind::stackOverflow;
+		test.kind = stackOverflow;
 	else if (Kind == "fastfail")
-		test.kind = CrashTestKind::fastFail;
+		test.kind = fastFail;
 	else
 		return std::nullopt;
 	if (Moment == "afterload")
@@ -379,38 +394,40 @@ void ArmCrashTest(CrashTest const Test)
 
 void TriggerCrashTest(CrashTestMoment const Moment)
 {
+	using enum CrashTestKind;
 	auto const armed{ArmedCrashTest()};
 	if ((false == armed.has_value()) || (armed->moment != Moment))
 		return;
 	switch (armed->kind)
 	{
-	case CrashTestKind::accessViolation:
+	case accessViolation:
 	{
-		// a write to the first page, which no process has mapped
-		std::uintptr_t volatile address{0x10};
-		*reinterpret_cast<int volatile *>(address) = 1;
+		// a write to the first page, which no process has mapped. the address comes through an atomic, so the compiler
+		// can't tell it and drop the write
+		std::atomic<std::uintptr_t> const address{0x10};
+		*std::bit_cast<int *>(address.load()) = 1;
 		break;
 	}
-	case CrashTestKind::cppException:
+	case cppException:
 		// what main() doesn't catch, so it leaves the simulator as an unhandled exception
-		throw std::logic_error("crash test: an exception nothing catches");
-	case CrashTestKind::abort:
+		throw CrashTestException("crash test: an exception nothing catches");
+	case abort:
 		std::abort();
-	case CrashTestKind::stackOverflow:
+	case stackOverflow:
 	{
-		int volatile limit{1 << 30};
-		ExhaustStack(0, limit);
+		std::atomic<int> const limit{1 << 30};
+		ExhaustStack(0, limit.load());
 		break;
 	}
-	case CrashTestKind::fastFail:
+	case fastFail:
 		FailFast();
 	}
 }
 
 ReportId MakeReportId(ReportId Random)
 {
-	Random[6] = static_cast<std::uint8_t>((Random[6] & 0x0F) | 0x40);
-	Random[8] = static_cast<std::uint8_t>((Random[8] & 0x3F) | 0x80);
+	Random[6] = (Random[6] & std::byte{0x0F}) | std::byte{0x40};
+	Random[8] = (Random[8] & std::byte{0x3F}) | std::byte{0x80};
 	return Random;
 }
 
@@ -422,8 +439,8 @@ std::string FormatUuid(ReportId const &Id)
 	{
 		if ((index == 4) || (index == 6) || (index == 8) || (index == 10))
 			text += '-';
-		text += hexDigits[Id[index] >> 4];
-		text += hexDigits[Id[index] & 0xF];
+		text += HexDigit(Bits(Id[index]) >> 4);
+		text += HexDigit(Bits(Id[index]));
 	}
 	return text;
 }
@@ -433,8 +450,8 @@ std::string FormatShortId(ReportId const &Id)
 	// the first six bytes, all random, and two more random bits of the last byte: 50 bits, ten digits of five bits
 	std::uint64_t bits{0};
 	for (std::size_t index = 0; index < 6; ++index)
-		bits = (bits << 8) | Id[index];
-	bits = (bits << 2) | (Id[15] & 0x3u);
+		bits = (bits << 8) | Bits(Id[index]);
+	bits = (bits << 2) | (Bits(Id[15]) & 0x3u);
 	std::string text{"MSZ-"};
 	for (int digit = 9; digit >= 0; --digit)
 	{

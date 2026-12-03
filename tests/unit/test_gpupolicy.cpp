@@ -57,10 +57,10 @@ TEST_CASE("gpu policy: the strongest action of the rules that match decides")
 	CHECK(verdict.decisive->id == "maxwell-vulkan-old-driver");
 
 	// the same card on the newer driver, or with opengl already: nothing
-	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x13C2, "581.57", "vulkan", "windows"}).action == gpupolicy::Action::none);
-	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x13C2, "576.02", "opengl", "windows"}).action == gpupolicy::Action::none);
+	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x13C2, "581.57", "vulkan", "windows"}).action == gpupolicy::Action::noAction);
+	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x13C2, "576.02", "opengl", "windows"}).action == gpupolicy::Action::noAction);
 	// a driver nobody knows isn't taken for an old one
-	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x13C2, "", "vulkan", "windows"}).action == gpupolicy::Action::none);
+	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x13C2, "", "vulkan", "windows"}).action == gpupolicy::Action::noAction);
 
 	// kepler (GTX 780, 0x1004): unsupported, whatever the renderer
 	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x1004, "474.89", "opengl", "windows"}).action == gpupolicy::Action::unsupported);
@@ -68,7 +68,7 @@ TEST_CASE("gpu policy: the strongest action of the rules that match decides")
 	// device ids under wine
 	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x1C82, "", "opengl", "wine"}).action == gpupolicy::Action::warn);
 	CHECK(gpupolicy::Evaluate(policy, {0x1002, 0x2205, "", "vulkan", "wine"}).action == gpupolicy::Action::warn);
-	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x1C82, "", "opengl", "windows"}).action == gpupolicy::Action::none);
+	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x1C82, "", "opengl", "windows"}).action == gpupolicy::Action::noAction);
 }
 
 TEST_CASE("gpu policy: a policy this version doesn't fully understand is refused whole")
@@ -97,7 +97,7 @@ TEST_CASE("gpu policy: a policy this version doesn't fully understand is refused
 
 TEST_CASE("gpu policy: the newer of the installation's and the starter's policy counts")
 {
-	auto const folder{std::filesystem::temp_directory_path() / "eu07_test_gpupolicy"};
+	auto const folder{std::filesystem::current_path() / "eu07_test_gpupolicy"};
 	std::error_code error;
 	std::filesystem::remove_all(folder, error);
 	std::filesystem::create_directories(folder);

@@ -15,7 +15,7 @@ crashdump::ReportId Sequence(std::uint8_t const First)
 {
 	crashdump::ReportId bytes{};
 	for (std::size_t index = 0; index < bytes.size(); ++index)
-		bytes[index] = static_cast<std::uint8_t>(First + index * 17);
+		bytes[index] = static_cast<std::byte>(First + index * 17);
 	return bytes;
 }
 
@@ -72,7 +72,7 @@ TEST_CASE("crash report: the identifier is a version 4 UUID and reads out short"
 
 TEST_CASE("crash report: different identifiers read out differently")
 {
-	std::set<std::string> seen;
+	std::set<std::string, std::less<>> seen;
 	for (int first = 0; first < 64; ++first)
 		seen.insert(crashdump::FormatShortId(crashdump::MakeReportId(Sequence(static_cast<std::uint8_t>(first)))));
 	CHECK(seen.size() == 64);
