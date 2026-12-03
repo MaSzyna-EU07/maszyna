@@ -39,6 +39,18 @@ struct deserializer_state {
 	};
 	std::vector<recorded_trainset> trainsets;
 	std::size_t trainsetstart { 0 };
+	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
+	struct binding_source {
+		std::string_view reason;
+		std::string name;
+		std::uint64_t first { 0 };
+		std::uint64_t second { 0 };
+	};
+	std::vector<binding_source> bindingsources;
+	// the pairs of regions holding nodes of the same name, bound at the write only when something refers to that name
+	std::vector<binding_source> repeatednames;
+	// the statements isolated ... endisolated recorded, with the regions of their tracks
+	std::vector<std::pair<std::size_t, std::vector<std::uint64_t>>> isolatedstatements;
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
 	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;

@@ -88,6 +88,9 @@ struct statement_table {
 	std::vector<region_binding> bindings;
 	// the regions a load by regions starts with: those around the vehicles of the scenery, with the regions bound to them; sorted
 	std::vector<std::uint64_t> start_regions;
+	// the events placed in regions which events of the whole package set off, each with its region, sorted by the name: a load by
+	// regions keeps a launch of one whose region isn't loaded until it is
+	std::vector<std::pair<std::string, std::uint64_t>> deferred_events;
 
 	friend bool operator==(statement_table const &, statement_table const &) = default;
 	// the index of the context, added when it differs from the last one

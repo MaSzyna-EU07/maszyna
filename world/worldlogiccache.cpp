@@ -212,6 +212,23 @@ bool get_regions(std::string_view const Bytes, std::size_t &Position, std::vecto
 	return true;
 }
 
+bool get_deferred(std::string_view const Bytes, std::size_t &Position, std::vector<std::pair<std::string, std::uint64_t>> &Events) {
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, Position, count) || count > Bytes.size())
+		return false;
+	Events.resize(static_cast<std::size_t>(count));
+	for (auto &[name, region] : Events) {
+		std::uint64_t length{0};
+		if (!get_varint(Bytes, Position, length) || length > Bytes.size() - Position)
+			return false;
+		name.assign(Bytes.substr(Position, static_cast<std::size_t>(length)));
+		Position += static_cast<std::size_t>(length);
+		if (!get_varint(Bytes, Position, region))
+			return false;
+	}
+	return true;
+}
+
 // the region a region is joined to, following the chain to its end, and shortening it on the way
 std::uint64_t root_of(std::map<std::uint64_t, std::uint64_t> &Parents, std::uint64_t Region) {
 	auto root{Region};
@@ -309,6 +326,12 @@ std::string encode_statements(statement_table const &Table) {
 	put_varint(bytes, Table.start_regions.size());
 	for (auto const region : Table.start_regions)
 		put_varint(bytes, region);
+	put_varint(bytes, Table.deferred_events.size());
+	for (auto const &[name, region] : Table.deferred_events) {
+		put_varint(bytes, name.size());
+		bytes += name;
+		put_varint(bytes, region);
+	}
 	return bytes;
 }
 
@@ -330,7 +353,8 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 	for (auto &item : result.statements)
 		if (!get_statement(Bytes, position, offset, segment, result.contexts.size(), item))
 			return false;
-	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions))
+	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions)
+	    || !get_deferred(Bytes, position, result.deferred_events))
 		return false;
 	if (position != Bytes.size())
 		return false;

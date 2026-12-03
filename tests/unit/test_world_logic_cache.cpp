@@ -111,6 +111,8 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	table.start_regions = {at_zero, far_east};
 	// a statement of a consist standing with no driver, placed in the region of its track
 	table.statements[1].vehicles = true;
+	// the events of regions which events of the whole package set off
+	table.deferred_events = {{"lt_log", at_zero}, {"lt_log2", far_east}};
 	auto const bytes{world_logic_cache::encode_statements(table)};
 	world_logic_cache::statement_table back;
 	REQUIRE(world_logic_cache::decode_statements(bytes, back));
