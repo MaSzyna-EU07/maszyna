@@ -61,6 +61,15 @@ glm::dvec3 local_step(glm::dvec3 const &Step)
 	return world_geometry::local_frame(body, Global.pCamera.Pos) * Step;
 }
 
+// the local axes of the body at the point in the axes of the world, as the columns; the axes of the world on the plane
+glm::dmat3 local_axes(glm::dvec3 const &Point)
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+		return glm::dmat3{1.0};
+	return glm::transpose(world_geometry::local_frame(body, Point));
+}
+
 } // namespace
 
 bool gpu_particles::init()
@@ -196,6 +205,11 @@ void gpu_particles::simulate_smoke(particle_manager &Particles, glm::dvec3 const
 		record.settling = glm::vec4{state.settling, state.drag, state.settles ? 1.f : 0.f, state.fadein};
 		record.color = glm::vec4{glm::clamp(state.color, glm::vec3{0.f}, glm::vec3{1.f}), 0.f};
 		record.oldcolor = glm::vec4{glm::clamp(state.color * oldlight, glm::vec3{0.f}, glm::vec3{1.f}), 0.f};
+		// the particles rise and the wind blows in the local axes of the body at the emitter, as on the cpu (smoke_source::update())
+		auto const toworld{local_axes(state.location)};
+		record.axis_x = glm::vec4{glm::vec3{toworld[0]}, 0.f};
+		record.axis_y = glm::vec4{glm::vec3{toworld[1]}, 0.f};
+		record.axis_z = glm::vec4{glm::vec3{toworld[2]}, 0.f};
 		if (pool.size > 0)
 		{
 			pool.head = (pool.head + spawns) % pool.size;
