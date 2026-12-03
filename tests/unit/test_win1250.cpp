@@ -31,8 +31,78 @@ TEST_CASE("win1250: utf-8 written back the way a scenery file has it") {
 	CHECK(utf8_to_win1250("Bia\xC5\x82" "a Podlaska") == "Bia\xB3" "a Podlaska");
 	CHECK(utf8_to_win1250(kUtf8) == kWin1250);
 	CHECK(win1250_to_utf8(utf8_to_win1250(kUtf8)) == kUtf8);
-	// the letters other than the polish ones turn into question marks
-	CHECK(utf8_to_win1250("\xC3\xA9t\xC3\xA9") == "?t?");
+	// the other letters of the code page are written back too (e-acute)
+	CHECK(utf8_to_win1250("\xC3\xA9t\xC3\xA9") == "\xE9t\xE9");
+	// characters the code page doesn't have turn into one question mark each: n-tilde, cyrillic zhe, an emoji
+	CHECK(utf8_to_win1250("ma\xC3\xB1" "ana") == "ma?ana");
+	CHECK(utf8_to_win1250("\xD0\x96uk") == "?uk");
+	CHECK(utf8_to_win1250("a\xF0\x9F\x9A\x82" "b") == "a?b");
+}
+
+namespace
+{
+// a czech sentence with all the letters of the language which carry marks, in windows-1250 and in utf-8
+std::string const kCzechWin1250{"P\xF8\xEDli\x9A \x9Elu\x9Dou\xE8k\xFD k\xF9\xF2 \xFAp\xECl \xEF\xE1" "belsk\xE9 \xF3" "dy"};
+std::string const kCzechUtf8{"P\xC5\x99\xC3\xADli\xC5\xA1 \xC5\xBElu\xC5\xA5ou\xC4\x8Dk\xC3\xBD k\xC5\xAF\xC5\x88 \xC3\xBAp\xC4\x9Bl \xC4\x8F\xC3\xA1"
+                             "belsk\xC3\xA9 \xC3\xB3" "dy"};
+// typographic signs: low and high double quotes, en dash, em dash, ellipsis, euro, degree, section, no-break space
+std::string const kSignsWin1250{"\x84\x94\x96\x97\x85\x80\xB0\xA7\xA0"};
+std::string const kSignsUtf8{"\xE2\x80\x9E\xE2\x80\x9D\xE2\x80\x93\xE2\x80\x94\xE2\x80\xA6\xE2\x82\xAC\xC2\xB0\xC2\xA7\xC2\xA0"};
+} // namespace
+
+TEST_CASE("win1250: the letters of the other languages of the code page, both ways") {
+	CHECK(win1250_to_utf8(kCzechWin1250) == kCzechUtf8);
+	CHECK(utf8_to_win1250(kCzechUtf8) == kCzechWin1250);
+	// a czech letter (c-caron) used to come back as a question mark which swallowed the two bytes after it
+	CHECK(win1250_to_utf8("\xE8" "ab") == "\xC4\x8D" "ab");
+	CHECK(utf8_to_win1250(win1250_to_utf8("\xE8" "ab")) == "\xE8" "ab");
+}
+
+TEST_CASE("win1250: typographic signs, both ways") {
+	CHECK(win1250_to_utf8(kSignsWin1250) == kSignsUtf8);
+	CHECK(utf8_to_win1250(kSignsUtf8) == kSignsWin1250);
+	CHECK(win1250_to_utf8("\x84" "cytat\x94") == "\xE2\x80\x9E" "cytat\xE2\x80\x9D");
+}
+
+TEST_CASE("win1250: every byte of the code page goes to utf-8 and back") {
+	// the bytes the code page has no character for
+	std::string const undefined{"\x81\x83\x88\x90\x98"};
+	std::string all;
+	for (auto value{0x20}; value < 0x100; ++value) {
+		all += static_cast<char>(value);
+	}
+	auto const utf8{win1250_to_utf8(all)};
+	std::u32string decoded;
+	REQUIRE(utf8_to_utf32(utf8, decoded));
+	CHECK(decoded.size() == all.size());
+	CHECK(utf8 == data_text_to_utf8(all));
+	auto expected{all};
+	for (auto &character : expected) {
+		if (undefined.find(character) != std::string::npos) {
+			character = '?';
+		}
+	}
+	CHECK(utf8_to_win1250(utf8) == expected);
+	// one by one: a defined byte comes back as itself, an undefined one as a question mark, the neighbours stay
+	for (auto value{0x80}; value < 0x100; ++value) {
+		auto const byte{static_cast<char>(value)};
+		CAPTURE(value);
+		auto const text{std::string{"a"} + byte + "b"};
+		if (undefined.find(byte) != std::string::npos) {
+			CHECK(win1250_to_utf8(text) == "a?b");
+		}
+		else {
+			CHECK(utf8_to_win1250(win1250_to_utf8(text)) == text);
+		}
+	}
+}
+
+TEST_CASE("win1250: malformed utf-8 turns into question marks") {
+	// a lone continuation byte
+	CHECK(utf8_to_win1250("a\xB3" "b") == "a?b");
+	// a sequence cut short by the end of the text
+	CHECK(utf8_to_win1250("a\xC5") == "a?");
+	CHECK(utf8_to_win1250("\xE2\x82") == "?");
 }
 
 TEST_CASE("win1250: a text of a data file is turned into utf-8 for the user interface") {

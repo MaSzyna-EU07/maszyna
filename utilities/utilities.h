@@ -193,16 +193,18 @@ void win1250_to_ascii(std::string &Input);
 // TODO: unify with win1250_to_ascii()
 std::string Bezogonkow(std::string Input, bool const Underscorestospaces = false);
 
+// windows-1250 (ansi) text as utf-8: every character of the code page, the five bytes it has none for as question marks
 std::string win1250_to_utf8(const std::string &input);
-// counterpart of win1250_to_utf8(): the polish letters, the other characters outside of ascii as question marks
+// counterpart of win1250_to_utf8(): utf-8 text as windows-1250. a character the code page doesn't have, or a malformed
+// sequence (skipped by the length its first byte tells), becomes a question mark
 std::string utf8_to_win1250(std::string const &Text);
 // decodes utf-8 encoded text into unicode code points. returns false if the text isn't valid utf-8
 bool utf8_to_utf32(std::string const &Text, std::u32string &Output);
 // decodes windows-1250 (ansi) encoded text into unicode code points
 void win1250_to_utf32(std::string const &Text, std::u32string &Output);
 // a text of the data files as utf-8, for the user interface. the files are in windows-1250, some of the newer ones in
-// utf-8: a text which is valid utf-8 stays as it is, any other is read as windows-1250, every letter of the code page
-// (not only the polish ones win1250_to_utf8() knows) turned into utf-8
+// utf-8: a text which is valid utf-8 stays as it is, any other is read as windows-1250 and turned into utf-8 with
+// win1250_to_utf8()
 std::string data_text_to_utf8(std::string const &Text);
 // the same for a name (of a station, a train, an event, a node, a file) shown in a line of the user interface: what
 // Bezogonkow() is for, but the letters keep their marks. control characters become spaces and, when asked, underscores too
