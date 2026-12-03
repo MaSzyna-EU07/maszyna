@@ -597,6 +597,10 @@ private:
     // joins the track to the tracks around it and binds it to what it refers to by name
     void
         init_track( TTrack *track );
+    // binds the isolated section with its events and its memory cell, made when the scenery has none of its name
+    static
+    void
+        init_isolated( TIsolated *isolated );
 };
 
 //---------------------------------------------------------------------------

@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "version_info.h"
 #include <set>
 #include "world/worldlogiccache.h"
+#include "world/worldtiles.h"
 #include "scene/scenerychunks.h"
 #include "simulation/scenerychunks.h"
 #include "world/worldimport.h"
@@ -47,6 +48,9 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/logicregions.h"
 
 #include <format>
+#include <unordered_set>
+#include <ranges>
+#include <map>
 #include <span>
 #include <numeric>
 #include <type_traits>
@@ -224,32 +228,226 @@ replay_order( world_logic_cache::statement_table const &Table ) {
     return order;
 }
 
+// binds the two regions, noting what bound them when the pair is new
+void
+bind_noted( deserializer_state &State, std::uint64_t const First, std::uint64_t const Second, std::string_view const Reason, std::string_view const Name ) {
+
+    auto const before { State.statements.bindings.size() };
+    world_logic_cache::bind_regions( State.statements, First, Second );
+    if( State.statements.bindings.size() != before ) {
+        State.bindingsources.push_back( { Reason, std::string { Name }, First, Second } );
+    }
+}
+
+// how far apart two regions are, in regions along x or z, whichever is more
+std::uint32_t
+region_distance( std::uint64_t const First, std::uint64_t const Second ) {
+
+    auto const first { world_geometry::tile_id::from_raw( First ).to_face_ij() };
+    auto const second { world_geometry::tile_id::from_raw( Second ).to_face_ij() };
+    auto const apart = []( std::uint32_t const A, std::uint32_t const B ) { return ( A > B ? A - B : B - A ); };
+    return std::max( apart( first.i, second.i ), apart( first.j, second.j ) );
+}
+
+// what bound the regions, for the log: the pairs by their reason, then the pairs farthest apart with what bound them
+std::string
+bindings_text( std::vector<deserializer_state::binding_source> Sources ) {
+
+    std::map<std::string_view, std::size_t> reasons;
+    for( auto const &source : Sources ) {
+        ++reasons[ source.reason ];
+    }
+    std::string text { "regions bound by" };
+    for( auto const &[ reason, count ] : reasons ) {
+        text += std::format( " {}: {} pairs;", reason, count );
+    }
+    std::ranges::stable_sort( Sources, std::ranges::greater {}, []( deserializer_state::binding_source const &Source ) { return region_distance( Source.first, Source.second ); } );
+    text += " the farthest apart:";
+    for( auto const &source : Sources | std::views::take( 20 ) ) {
+        text += std::format( " {} \"{}\" ({} regions apart);", source.reason, source.name, region_distance( source.first, source.second ) );
+    }
+    return text;
+}
+
 // puts the statement of each event whose targets lie in regions of the logic into the first of those regions, binding the others to
 // it, so the event loads with what it acts on; an event with no placed target, or whose name more than one statement gives, stays
 // with the whole package. returns: the number of events placed
 std::size_t
 place_events( deserializer_state &State ) {
 
-    std::size_t placed { 0 };
+    auto &statements { State.statements.statements };
+    // each event recorded, with the regions of the places it refers to and the events it sets off
+    struct placed_event {
+        std::string_view name;
+        std::size_t statement;
+        std::set<std::uint64_t> regions;
+        std::vector<basic_event const *> events;
+    };
+    std::vector<placed_event> events;
+    std::unordered_map<basic_event const *, std::size_t> statementof;
     for( auto const *event : simulation::Events.sequence() ) {
         auto const lookup { State.eventstatements.find( event->name() ) };
-        if( lookup == State.eventstatements.end() || lookup->second >= State.statements.statements.size() ) {
+        if( lookup == State.eventstatements.end() || lookup->second >= statements.size() ) {
             continue;
         }
-        std::set<std::uint64_t> regions;
-        for( auto const *target : event->target_nodes() ) {
-            if( target != nullptr ) {
-                regions.insert( world_logic_cache::statement_region( target->location().x, target->location().z ) );
+        basic_event::references references;
+        event->collect_references( references );
+        placed_event item { event->name(), lookup->second, {}, std::move( references.events ) };
+        for( auto const &place : references.places ) {
+            item.regions.insert( world_logic_cache::statement_region( place.x, place.z ) );
+        }
+        statementof.emplace( event, item.statement );
+        events.push_back( std::move( item ) );
+    }
+    // an event goes into the first region of the places it refers to, binding the others
+    std::size_t placed { 0 };
+    auto const place = [ &State, &statements, &placed ]( placed_event const &Event, std::set<std::uint64_t> const &Regions, std::string_view const Reason ) {
+        for( auto const region : Regions ) {
+            bind_noted( State, *Regions.begin(), region, Reason, Event.name );
+        }
+        statements[ Event.statement ].region = *Regions.begin();
+        ++placed; };
+    for( auto const &item : events ) {
+        if( false == item.regions.empty() && statements[ item.statement ].region == 0 ) {
+            place( item, item.regions, "the places an event refers to" );
+        }
+    }
+    auto const region_of = [ &statementof, &statements ]( basic_event const *Event ) -> std::uint64_t {
+        auto const lookup { statementof.find( Event ) };
+        return ( lookup == statementof.end() ? 0 : statements[ lookup->second ].region ); };
+    // an event in a region comes with the events it sets off. an event of the whole package stays there and binds nothing: the events
+    // it sets off in regions are deferred, their launches kept until their regions load, so an event which sets off events all over
+    // the map doesn't bind the map into one group
+    std::set<std::pair<std::string, std::uint64_t>> deferred;
+    for( auto const &item : events ) {
+        auto const region { statements[ item.statement ].region };
+        for( auto const *child : item.events ) {
+            if( region != 0 ) {
+                bind_noted( State, region, region_of( child ), "the events an event sets off", item.name );
+            }
+            else if( auto const childregion { region_of( child ) }; childregion != 0 ) {
+                deferred.emplace( child->name(), childregion );
             }
         }
-        auto &statement { State.statements.statements[ lookup->second ] };
-        if( regions.empty() || statement.region != 0 ) {
+    }
+    State.statements.deferred_events.assign( deferred.begin(), deferred.end() );
+    return placed;
+}
+
+// binds the regions of the nodes of a repeated name when something refers to that name: the target nodes, the sounds and the input
+// cells of the events, the tracks of the memory cells and of the vehicles, the cells of the event launchers and of the friction of the
+// tracks, the tracks with isolated sections, the parallel runs of the traction. a load by regions then finds the same node of the name as
+// the whole logic does; a name nothing refers to (as the names the editor gives) binds nothing
+void
+bind_repeated_names( deserializer_state &State ) {
+
+    if( State.repeatednames.empty() ) {
+        return;
+    }
+    std::unordered_set<std::string> referred;
+    auto const refer = [ &referred ]( scene::basic_node const *Node ) {
+        if( Node != nullptr ) {
+            referred.insert( Node->name() );
+        } };
+    for( auto const *event : simulation::Events.sequence() ) {
+        basic_event::references references;
+        event->collect_references( references );
+        referred.insert( references.names.begin(), references.names.end() );
+    }
+    for( auto const *cell : simulation::Memory.sequence() ) {
+        refer( cell->Track );
+    }
+    for( auto const *launcher : simulation::Events.launchers() ) {
+        refer( launcher->MemCell );
+    }
+    for( auto const *track : simulation::Paths.sequence() ) {
+        refer( track->m_friction.second );
+        if( false == track->Isolated.empty() ) {
+            refer( track );
+        }
+    }
+    for( auto *vehicle : simulation::Vehicles.sequence() ) {
+        refer( vehicle->MyTrack );
+        refer( vehicle->GetTrack() );
+    }
+    for( auto const *traction : simulation::Traction.sequence() ) {
+        referred.insert( traction->asParallel );
+    }
+    for( auto const &pair : State.repeatednames ) {
+        if( referred.contains( pair.name ) ) {
+            bind_noted( State, pair.first, pair.second, pair.reason, pair.name );
+        }
+    }
+}
+
+// the groups of bound regions for the log: how many, and how many regions the largest holds
+std::string
+groups_text( std::vector<std::vector<std::uint64_t>> const &Groups ) {
+
+    std::size_t largest { 0 };
+    for( auto const &group : Groups ) {
+        largest = std::max( largest, group.size() );
+    }
+    return std::format( "{} groups, the largest of {} regions", Groups.size(), largest );
+}
+
+// binds the region of each node to the regions of what it refers to by name and binds when it is initialized: the events and the
+// friction cell of the tracks, the events and the memory cells of their isolated sections, the events and the cells of the event
+// launchers, the tracks and the events of the memory cells. a load by regions then makes them together. the isolated ... endisolated
+// statements go into the region of their tracks. call after place_events(). returns: the number of isolated statements placed
+std::size_t
+bind_references( deserializer_state &State ) {
+
+    auto &table { State.statements };
+    auto const region_at = []( scene::basic_node const *Node ) -> std::uint64_t {
+        return ( Node == nullptr ? 0 : world_logic_cache::statement_region( Node->location().x, Node->location().z ) ); };
+    auto const region_of_event = [ &State, &table ]( basic_event const *Event ) -> std::uint64_t {
+        if( Event == nullptr ) {
+            return 0;
+        }
+        auto const lookup { State.eventstatements.find( Event->name() ) };
+        return ( lookup == State.eventstatements.end() || lookup->second >= table.statements.size() ? 0 : table.statements[ lookup->second ].region ); };
+    auto const bind = [ &State ]( std::uint64_t const Region, std::uint64_t const Other, std::string_view const Reason, std::string_view const Name ) {
+        bind_noted( State, Region, Other, Reason, Name ); };
+
+    for( auto const *track : simulation::Paths.sequence() ) {
+        auto const region { region_at( track ) };
+        for( auto const *sequence : { &track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all } ) {
+            for( auto const &event : *sequence ) {
+                bind( region, region_of_event( event.second ), "the events of a track", track->name() );
+            }
+        }
+        bind( region, region_at( track->m_friction.second ), "the friction cell of a track", track->name() );
+        for( auto const *isolated : track->Isolated ) {
+            for( auto const *event : { isolated->evBusy, isolated->evFree, isolated->evInc, isolated->evDec } ) {
+                bind( region, region_of_event( event ), "an isolated section", isolated->asName );
+            }
+            if( isolated->pMemCell != nullptr && isolated->pMemCell->is_exportable ) {
+                bind( region, region_at( isolated->pMemCell ), "an isolated section", isolated->asName );
+            }
+        }
+    }
+    for( auto const *launcher : simulation::Events.launchers() ) {
+        auto const region { region_at( launcher ) };
+        bind( region, region_of_event( launcher->Event1 ), "an event launcher", launcher->name() );
+        bind( region, region_of_event( launcher->Event2 ), "an event launcher", launcher->name() );
+        bind( region, region_at( launcher->MemCell ), "an event launcher", launcher->name() );
+    }
+    for( auto const *cell : simulation::Memory.sequence() ) {
+        auto const region { region_at( cell ) };
+        bind( region, region_at( cell->Track ), "a memory cell", cell->name() );
+        bind( region, region_of_event( cell->sent_event() ), "a memory cell", cell->name() );
+    }
+    std::size_t placed { 0 };
+    for( auto const &[ index, regions ] : State.isolatedstatements ) {
+        if( index >= table.statements.size() || table.statements[ index ].region != 0 ) {
             continue;
         }
+        auto const first { std::ranges::min( regions ) };
         for( auto const region : regions ) {
-            world_logic_cache::bind_regions( State.statements, *regions.begin(), region );
+            bind( first, region, "an isolated statement", "" );
         }
-        statement.region = *regions.begin();
+        table.statements[ index ].region = first;
         ++placed;
     }
     return placed;
@@ -302,7 +500,7 @@ place_trainsets( deserializer_state &State ) {
         }
         auto const region { std::ranges::min( trainset.regions ) };
         for( auto const other : trainset.regions ) {
-            world_logic_cache::bind_regions( State.statements, region, other );
+            bind_noted( State, region, other, "a standing consist", "" );
         }
         for( auto index { trainset.first }; index <= trainset.last; ++index ) {
             statements[ index ].region = region;
@@ -395,6 +593,14 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
             WriteLog( std::format(
                 "Logic cache: loaded by regions (world.regions), {} of {} statements replayed, {} of {} regions of 8192 m: those around the vehicles and bound to them",
                 state->order.size(), table.statements.size(), loaded.size(), regions.size() ) );
+            // the events of the regions left out which events of the whole package set off wait for their regions
+            std::unordered_map<std::string, std::uint64_t> deferred;
+            for( auto const &[ name, region ] : table.deferred_events ) {
+                if( false == std::ranges::binary_search( table.start_regions, region ) ) {
+                    deferred.emplace( name, region );
+                }
+            }
+            simulation::Events.defer( std::move( deferred ) );
         }
         if( true == state->order.empty() ) {
             // the statements in the order of the tape
@@ -675,13 +881,20 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     auto const firsttraction { simulation::Traction.sequence().size() };
     auto const firstevent { simulation::Events.sequence().size() };
     auto const firstcell { simulation::Memory.sequence().size() };
+    auto const firstlaunchers { simulation::Events.launcher_counts() };
     for( auto const index : indices ) {
         replay_statement( *m_regions.state, index );
     }
-    // what the end of a load does, for what the regions made
+    // what the end of a load does, for what the regions made, in the order it does it
     simulation::Paths.InitTracks( firstpath );
+    simulation::Traction.InitTraction( firsttraction );
+    catenary_scene_resolve();
     simulation::Events.InitEvents( firstevent );
+    simulation::Events.InitLaunchers( firstlaunchers );
     simulation::Memory.InitCells( firstcell );
+    for( auto const region : Regions ) {
+        simulation::Events.release_deferred( region );
+    }
     create_added_geometry( firstpath, firsttraction );
     WriteLog( std::format(
         "Logic regions: {} loaded (world.regions), {} statements, {} tracks, {} events, {} memory cells in {} ms; {} regions left",
@@ -697,12 +910,19 @@ template <typename Table_, typename Item_>
 bool
 state_serializer::insert_named( Table_ &Table, Item_ *Item ) {
 
-    // only the nodes which go into the region while their statement is read bind regions: the statements of the others (roads,
-    // sweeps, junctions, road points, power sources, given their place after the load or none) are of the whole package
-    constexpr bool binds {
+    // only the nodes which go into the region while their statement is read note their repeated names: the statements of the others
+    // (roads, sweeps, junctions, road points, power sources, given their place after the load or none) are of the whole package
+    constexpr bool notes {
         std::is_same_v<Item_, TTrack> || std::is_same_v<Item_, TTraction> || std::is_same_v<Item_, TMemCell>
         || std::is_same_v<Item_, sound_source> || std::is_same_v<Item_, TAnimModel> };
-    return world_logic_cache::insert_binding( Table, Item, ( binds && m_recording != nullptr ) ? &m_recording->statements : nullptr );
+    return world_logic_cache::insert_noting(
+        Table, Item, notes && m_recording != nullptr,
+        [ this ]( Item_ const &Earlier, Item_ const &Later ) {
+            m_recording->repeatednames.push_back( {
+                "a repeated name", Later.name(),
+                world_logic_cache::statement_region( Earlier.location().x, Earlier.location().z ),
+                world_logic_cache::statement_region( Later.location().x, Later.location().z ) } );
+        } );
 }
 
 bool
@@ -780,8 +1000,10 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         // the scenery is loaded: its tape goes into the logic cache, to be replayed on the next load
         auto const cachefile { world_logic_cache::file_name( Global.asCurrentSceneryPath, state->scenariofile ) };
         // the events go with their targets, then what a load by regions starts with (world.regions), kept whether that is on or not
+        bind_repeated_names( *state );
         auto const placedevents { place_events( *state ) };
         auto const placedtrainsets { place_trainsets( *state ) };
+        auto const placedisolated { bind_references( *state ) };
         state->statements.start_regions = world_logic_cache::with_bound_regions( state->statements, regions_around_vehicles() );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
@@ -808,7 +1030,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
                 "Logic cache written: \"" + cachefile + "\", " + std::to_string( entries ) + " entries from " + std::to_string( files.size() ) + " files, "
                 + std::to_string( bytes.size() ) + " bytes (" + segments_text( segments ) + "); " + std::to_string( state->statements.statements.size() ) + " statements in " + std::to_string( regions.size() )
                 + " regions of 8192 m, " + std::to_string( packagewide ) + " of the whole package, " + std::to_string( state->statements.contexts.size() ) + " changes of the transformations; "
-                + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names and events, in " + std::to_string( world_logic_cache::bound_regions( state->statements ).size() ) + " groups; " + std::to_string( placedevents ) + " events placed in the regions of their targets; " + std::to_string( placedtrainsets ) + " consists standing with no driver placed in the regions of their tracks" );
+                + std::to_string( state->statements.bindings.size() ) + " pairs of regions bound by repeated names, events and references, in " + groups_text( world_logic_cache::bound_regions( state->statements ) ) + "; " + std::to_string( placedevents ) + " events placed in the regions of their targets; " + std::to_string( placedtrainsets ) + " consists standing with no driver placed in the regions of their tracks; " + std::to_string( placedisolated ) + " isolated sections placed in the regions of their tracks" );
+            WriteLog( "Logic cache: " + bindings_text( state->bindingsources ) );
         }
         state->recording = false;
     }
@@ -849,14 +1072,22 @@ state_serializer::deserialize_isolated( cParser &Input, scene::scratch_data &Scr
     // first parameter specifies name of parent piece...
     auto token { Input.getToken<std::string>() };
     auto *groupowner { TIsolated::Find( token ) };
+    // the regions of its tracks, for the logic cache being recorded
+    std::vector<std::uint64_t> regions;
     // ...followed by list of its tracks
     while( false == (token = Input.getToken<std::string>()).empty()
         && token != "endisolated" ) {
         auto *track { simulation::Paths.find( token ) };
-        if( track != nullptr )
+        if( track != nullptr ) {
             track->AddIsolated( groupowner );
+            regions.push_back( world_logic_cache::statement_region( track->location().x, track->location().z ) );
+        }
         else
             ErrorLog( "Bad scenario: track \"" + token + "\" not found" );
+    }
+    if( m_recording != nullptr && false == regions.empty() ) {
+        // the statement being read is the next one of the table
+        m_recording->isolatedstatements.emplace_back( m_recording->statements.statements.size(), std::move( regions ) );
     }
 }
 

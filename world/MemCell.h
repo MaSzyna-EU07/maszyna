@@ -51,6 +51,8 @@ public:
     TCommandType CommandCheck();
     bool IsVelocity() const;
     void AssignEvents(basic_event *e);
+    // the event set off after the cell sent a stopping command, as AssignEvents() bound it
+    basic_event const *sent_event() const { return OnSent; }
     std::string Values() const;
     void LogValues() const;
 // members

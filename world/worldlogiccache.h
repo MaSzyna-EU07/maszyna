@@ -88,6 +88,9 @@ struct statement_table {
 	std::vector<region_binding> bindings;
 	// the regions a load by regions starts with: those around the vehicles of the scenery, with the regions bound to them; sorted
 	std::vector<std::uint64_t> start_regions;
+	// the events placed in regions which events of the whole package set off, each with its region, sorted by the name: a load by
+	// regions keeps a launch of one whose region isn't loaded until it is
+	std::vector<std::pair<std::string, std::uint64_t>> deferred_events;
 
 	friend bool operator==(statement_table const &, statement_table const &) = default;
 	// the index of the context, added when it differs from the last one
@@ -97,16 +100,15 @@ struct statement_table {
 std::uint64_t statement_region(double X, double Z);
 // notes that the two regions hold objects of the same name. nothing for one region, or for a statement of the whole package (0)
 void bind_regions(statement_table &Table, std::uint64_t First, std::uint64_t Second);
-// adds the item to its table. when its name is taken and Recording is given, the regions of the earlier item of the name and of
-// this one are noted as bound. returns: false if the name was taken. the table has find(name) and insert(item), the items name()
-// and location()
-template <typename Table_, typename Item_>
-bool insert_binding(Table_ &Table, Item_ *Item, statement_table *Recording) {
-	Item_ const *earlier{Recording != nullptr ? Table.find(Item->name()) : nullptr};
+// adds the item to its table. when its name is taken and Noting is set, Repeated(earlier, item) is called with the earlier item of
+// the name, which keeps it. returns: false if the name was taken. the table has find(name) and insert(item), the items name()
+template <typename Table_, typename Item_, typename Repeated_>
+bool insert_noting(Table_ &Table, Item_ *Item, bool const Noting, Repeated_ const &Repeated) {
+	Item_ const *earlier{Noting ? Table.find(Item->name()) : nullptr};
 	if (true == Table.insert(Item))
 		return true;
 	if (earlier != nullptr && earlier != Item)
-		bind_regions(*Recording, statement_region(earlier->location().x, earlier->location().z), statement_region(Item->location().x, Item->location().z));
+		Repeated(*earlier, *Item);
 	return false;
 }
 // the regions the bindings join, in groups which have to load together: each group sorted, the groups by their first region

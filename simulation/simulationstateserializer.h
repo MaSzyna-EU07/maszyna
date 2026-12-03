@@ -39,6 +39,18 @@ struct deserializer_state {
 	};
 	std::vector<recorded_trainset> trainsets;
 	std::size_t trainsetstart { 0 };
+	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
+	struct binding_source {
+		std::string_view reason;
+		std::string name;
+		std::uint64_t first { 0 };
+		std::uint64_t second { 0 };
+	};
+	std::vector<binding_source> bindingsources;
+	// the pairs of regions holding nodes of the same name, bound at the write only when something refers to that name
+	std::vector<binding_source> repeatednames;
+	// the statements isolated ... endisolated recorded, with the regions of their tracks
+	std::vector<std::pair<std::size_t, std::vector<std::uint64_t>>> isolatedstatements;
 	// replaying the cache statement by statement: its table, the segments of its tape, the order to replay the statements in (that of
 	// the tape, of EU07_WORLD_REPLAY_ORDER or of world.regions), the place in it, the segment the reader is on, and the reader
 	world_logic_cache::statement_table replaytable;
@@ -161,7 +173,7 @@ private:
     glm::dvec3 transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad );
     void export_nodes_to_stream( std::ostream &, bool Dirty ) const;
     // adds the node to its table. when the name is taken and the logic cache is being recorded, the regions of the two nodes are
-    // noted as bound (world_logic_cache::insert_binding), for the nodes which go into the region as their statement is read: the
+    // noted (world_logic_cache::insert_noting), to be bound if something refers to the name, for the nodes which go into the region as their statement is read: the
     // tracks, the traction, the memory cells, the sounds and the model instances. returns: false if the name was taken
     template <typename Table_, typename Item_>
     bool insert_named( Table_ &Table, Item_ *Item );

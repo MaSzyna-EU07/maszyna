@@ -120,6 +120,8 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	table.start_regions = {at_zero, far_east};
 	// a statement of a consist standing with no driver, placed in the region of its track
 	table.statements[1].vehicles = true;
+	// the events of regions which events of the whole package set off
+	table.deferred_events = {{"lt_log", at_zero}, {"lt_log2", far_east}};
 	auto const bytes{world_logic_cache::encode_statements(table)};
 	world_logic_cache::statement_table back;
 	REQUIRE(world_logic_cache::decode_statements(bytes, back));
@@ -149,30 +151,27 @@ struct named_table {
 
 } // namespace
 
-TEST_CASE("a name repeated in two regions binds them while recorded, and only then") {
+TEST_CASE("a repeated name is noted with the item that keeps it while noting, and only then") {
 	named_table table;
 	named_item first{"cell", {100.0, 0.0, 100.0}};
-	named_item close{"cell", {200.0, 0.0, 300.0}};
 	named_item distant{"cell", {50'000.0, 0.0, 100.0}};
 	named_item other{"other", {50'000.0, 0.0, 100.0}};
-	world_logic_cache::statement_table recording;
-	CHECK(world_logic_cache::insert_binding(table, &first, &recording));
-	CHECK(world_logic_cache::insert_binding(table, &other, &recording));
-	// the same region: nothing to bind
-	CHECK_FALSE(world_logic_cache::insert_binding(table, &close, &recording));
-	CHECK(recording.bindings.empty());
-	// another region: the two are bound, the first item keeps the name
-	CHECK_FALSE(world_logic_cache::insert_binding(table, &distant, &recording));
-	REQUIRE(recording.bindings.size() == 1);
-	auto const here{world_logic_cache::statement_region(100.0, 100.0)};
-	auto const there{world_logic_cache::statement_region(50'000.0, 100.0)};
-	world_logic_cache::region_binding const bound{std::min(here, there), std::max(here, there)};
-	CHECK(recording.bindings.front() == bound);
+	std::vector<std::pair<named_item const *, named_item const *>> noted;
+	auto const note = [&noted](named_item const &Earlier, named_item const &Later) { noted.emplace_back(&Earlier, &Later); };
+	CHECK(world_logic_cache::insert_noting(table, &first, true, note));
+	CHECK(world_logic_cache::insert_noting(table, &other, true, note));
+	CHECK(noted.empty());
+	// the first item keeps the name, and the two are noted
+	CHECK_FALSE(world_logic_cache::insert_noting(table, &distant, true, note));
+	REQUIRE(noted.size() == 1);
+	CHECK(noted.front().first == &first);
+	CHECK(noted.front().second == &distant);
 	CHECK(table.find("cell") == &first);
-	// not recorded: the plain insert
+	// not noting: the plain insert
 	named_table plain;
-	CHECK(world_logic_cache::insert_binding(plain, &first, nullptr));
-	CHECK_FALSE(world_logic_cache::insert_binding(plain, &distant, nullptr));
+	CHECK(world_logic_cache::insert_noting(plain, &first, false, note));
+	CHECK_FALSE(world_logic_cache::insert_noting(plain, &distant, false, note));
+	CHECK(noted.size() == 1);
 	CHECK(plain.find("cell") == &first);
 }
 

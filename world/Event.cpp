@@ -1206,8 +1206,19 @@ multi_event::init() {
     // child events bindings
     for( auto &childevent : m_children ) {
         std::get<basic_event *>( childevent ) = simulation::Events.FindEvent( std::get<std::string>( childevent ) );
-        if( std::get<basic_event *>( childevent ) == nullptr ) {
+        if( std::get<basic_event *>( childevent ) == nullptr
+         && false == simulation::Events.is_deferred( std::get<std::string>( childevent ) ) ) {
             ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find event \"" + std::get<std::string>( childevent ) + "\"" );
+        }
+    }
+}
+
+void
+multi_event::rebind_children() {
+
+    for( auto &childevent : m_children ) {
+        if( std::get<basic_event *>( childevent ) == nullptr ) {
+            std::get<basic_event *>( childevent ) = simulation::Events.FindEvent( std::get<std::string>( childevent ) );
         }
     }
 }
@@ -1241,6 +1252,58 @@ std::vector<scene::basic_node *> basic_event::target_nodes() const {
         }
     }
     return result;
+}
+
+void
+basic_event::collect_references( references &References ) const {
+
+    for( auto const *node : target_nodes() ) {
+        References.places.push_back( node->location() );
+        References.names.push_back( node->name() );
+    }
+}
+
+void
+input_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    if( auto const *source { std::get<scene::basic_node *>( m_input.data_source ) }; source != nullptr ) {
+        References.places.push_back( source->location() );
+        References.names.push_back( source->name() );
+    }
+}
+
+void
+multi_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    for( auto const &child : m_children ) {
+        if( auto const *event { std::get<basic_event *>( child ) }; event != nullptr ) {
+            References.events.push_back( event );
+        }
+    }
+}
+
+void
+sound_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    for( auto const &target : m_sounds ) {
+        if( auto const *sound { std::get<sound_source *>( target ) }; sound != nullptr ) {
+            References.places.push_back( sound->location() );
+            References.names.push_back( sound->name() );
+        }
+    }
+}
+
+void
+texture_event::collect_references( references &References ) const {
+
+    basic_event::collect_references( References );
+    if( auto const *source { std::get<scene::basic_node *>( m_input.data_source ) }; source != nullptr ) {
+        References.places.push_back( source->location() );
+        References.names.push_back( source->name() );
+    }
 }
 
 std::vector<std::string> multi_event::dump_children_names() const {
@@ -1302,8 +1365,12 @@ multi_event::run_() {
         WriteLog( "Type: Multi-event" );
         for( auto &childwrapper : m_children ) {
             auto *childevent { std::get<basic_event*>( childwrapper ) };
-            if( childevent == nullptr ) { continue; }
             if( std::get<bool>( childwrapper ) != conditiontest ) { continue; }
+            if( childevent == nullptr ) {
+                // an event of a region of the logic not loaded yet runs when it is
+                simulation::Events.launch_deferred( std::get<std::string>( childwrapper ), m_activator );
+                continue;
+            }
 
             if( childevent != this ) {
                 // normalnie dodać
@@ -2647,16 +2714,57 @@ event_manager::InitEvents( std::size_t const First ) {
 }
 
 // legacy method, initializes event launchers after deserialization from scenario file
+bool
+event_manager::launch_deferred( std::string const &Name, TDynamicObject const *Owner ) {
+
+    auto const lookup { m_deferred.find( Name ) };
+    if( lookup == m_deferred.end() ) {
+        return false;
+    }
+    m_deferredlaunches[ lookup->second ].emplace_back( Name, Owner != nullptr ? Owner->name() : std::string {} );
+    return true;
+}
+
+void
+event_manager::release_deferred( std::uint64_t const Region ) {
+
+    for( auto *event : m_events ) {
+        if( auto *multi { dynamic_cast<multi_event *>( event ) }; multi != nullptr ) {
+            multi->rebind_children();
+        }
+    }
+    std::erase_if( m_deferred, [ Region ]( auto const &Item ) { return Item.second == Region; } );
+    auto const lookup { m_deferredlaunches.find( Region ) };
+    if( lookup == m_deferredlaunches.end() ) {
+        return;
+    }
+    auto const launches { std::move( lookup->second ) };
+    m_deferredlaunches.erase( lookup );
+    for( auto const &[ name, owner ] : launches ) {
+        if( auto *event { FindEvent( name ) }; event != nullptr ) {
+            AddToQuery( event, owner.empty() ? nullptr : simulation::Vehicles.find( owner ) );
+        }
+    }
+}
+
 void
 event_manager::InitLaunchers() {
 
-    std::vector<basic_table<TEventLauncher> *> launchertables {
-        &m_inputdrivenlaunchers,
-        &m_radiodrivenlaunchers
+    InitLaunchers( { 0, 0 } );
+}
+
+void
+event_manager::InitLaunchers( std::pair<std::size_t, std::size_t> const First ) {
+
+    std::vector<std::pair<basic_table<TEventLauncher> *, std::size_t>> launchertables {
+        { &m_inputdrivenlaunchers, First.first },
+        { &m_radiodrivenlaunchers, First.second }
     };
 
-    for( auto *launchertable : launchertables ) {
-        for( auto *launcher : launchertable->sequence() ) {
+    for( auto const &[ launchertable, first ] : launchertables ) {
+        auto const &launchers { launchertable->sequence() };
+        for( auto index { first }; index < launchers.size(); ++index ) {
+            auto *launcher { launchers[ index ] };
 
             if( launcher->iCheckMask != 0 ) {
                 if( launcher->asMemCellName != "none" ) {
