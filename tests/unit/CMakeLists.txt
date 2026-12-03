@@ -36,6 +36,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorFouling.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
+	# and the compression of the tga textures into bc1 and bc3
+	"${CMAKE_SOURCE_DIR}/rendering/common/blockcompression.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
 	"${CMAKE_SOURCE_DIR}/model/ktx2.cpp"
 	"${DEPS_DIR}/zstd/zstd.c"

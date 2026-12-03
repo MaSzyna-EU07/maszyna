@@ -856,6 +856,12 @@ bool vulkan14_texture::request_background()
 		return false;
 	}
 	++m_resources.pending->late_count;
+	if (request != nullptr)
+	{
+		// the workers of the texture loader read the data (decode, scale down and compress a tga file) meanwhile, many at a time: the
+		// background threads, which are few, only wait for it
+		prefetch();
+	}
 	// the texture outlives the job: its destruction waits for it (the background threads are stopped before the bank goes, too). a job
 	// the threads let go of without running it (they were stopped with it in their queue) leaves the texture as it was before it
 	auto const ticket{std::make_shared<job_ticket>(m_job, job_none)};
@@ -1128,6 +1134,11 @@ vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
 		data_state = resource_state::none;
 	}
 	return make_result::made;
+}
+
+bool vulkan14_texture::CompressesTga() const
+{
+	return Global.compress_tex;
 }
 
 void vulkan14_texture::release()

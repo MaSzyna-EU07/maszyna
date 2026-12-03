@@ -249,6 +249,8 @@ struct vulkan14_texture : public texture_source
 	{
 		return m_job != job_none;
 	}
+	// the tga textures go to the gpu as bc1 and bc3 (compresstex), as the opengl driver compresses them for the opengl renderer
+	bool CompressesTga() const override;
 	void destroy() override;
 	// made from the data of a file of which every texel passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()):
 	// its shadows need no test. read after resident()

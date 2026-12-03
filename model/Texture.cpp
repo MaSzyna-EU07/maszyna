@@ -25,13 +25,17 @@ http://mozilla.org/MPL/2.0/.
 #include "model/ktx2.h"
 #include "rendering/flip-s3tc.h"
 #include "rendering/common/texturealpha.h"
+#include "rendering/common/blockcompression.h"
 #include "stb/stb_image.h"
 //#include <png.h>
 #include "dds-ktx/dds-ktx.h"
 #include "winheaders.h"
 
+#include <array>
 #include <bit>
+#include <cstring>
 #include <format>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -58,6 +62,18 @@ struct texture_request {
     // is set; width and height are those of the first level read
     std::optional<ktx2::Description> ktx2image;
     std::size_t firstlevel { 0 };
+    // of a tga file: its texels are decoded and scaled down to maxSize (unless raw, trait r) by the worker; width and height are
+    // those the data comes out at
+    bool tga { false };
+    unsigned int maxSize { 0 };
+    bool raw { false };
+    // of a tga file the renderer wants compressed (texture_source::CompressesTga()): its texels are made into bc1 (opaque, or
+    // the alpha not used) or bc3 with the whole chain of mipmaps, the colour averaged in linear light for srgb; format is the
+    // format of the data then, and mapcount the count of its levels. set by the main thread before the request is submitted
+    bool compress { false };
+    bool srgb { true };
+    bool alphaIgnored { false };
+    GLint format { 0 };
     // handed to the workers (texture_source::prefetch()), and when: the main thread only
     bool submitted { false };
     std::chrono::steady_clock::time_point submittime;
@@ -147,6 +163,211 @@ std::optional<bool> dds_alpha_kept( texture_request const &Request ) {
         default: { return std::nullopt; }
     } }
 
+// what the header of a tga file tells of its image
+struct TgaHeader {
+    unsigned int width { 0 };
+    unsigned int height { 0 };
+    int bytesPerPixel { 0 };
+    int imageType { 0 }; // 2: uncompressed, 10: run length encoded
+    bool topFirst { false }; // the first row is the top one (bit 5 of the descriptor)
+};
+
+// reads the header of a tga file and skips its id, leaving the stream at the texels. none for an image the game can't read
+std::optional<TgaHeader> readTgaHeader( std::istream &File ) {
+    std::array<unsigned char, 18> header {};
+    File.read( reinterpret_cast<char *>( header.data() ), header.size() );
+    if( false == File.good() ) {
+        return std::nullopt;
+    }
+    File.ignore( header[ 0 ] );
+    TgaHeader result;
+    result.width = header[ 13 ] * 256u + header[ 12 ];
+    result.height = header[ 15 ] * 256u + header[ 14 ];
+    result.bytesPerPixel = header[ 16 ] / 8;
+    result.imageType = header[ 2 ];
+    result.topFirst = ( ( header[ 17 ] & 0x20 ) != 0 );
+    if( ( result.width == 0 )
+     || ( result.height == 0 )
+     || ( result.bytesPerPixel != 1 && result.bytesPerPixel != 3 && result.bytesPerPixel != 4 ) ) {
+        return std::nullopt;
+    }
+    return result;
+}
+
+// reads the texels of a tga file into Data, 4 bytes (bgra) each: grey ones copied to the colour, those without alpha opaque.
+// false for an unknown type of the image
+bool readTgaTexels( std::istream &File, TgaHeader const &Header, std::vector<unsigned char> &Data ) {
+
+    auto const pixelCount { static_cast<std::size_t>( Header.width ) * Header.height };
+    Data.resize( pixelCount * 4 );
+    // the alpha stays opaque for the images without it
+    std::array<unsigned char, 4> texel { 255, 255, 255, 255 };
+    auto const readTexel = [ &File, &texel, &Header ]() {
+        File.read( reinterpret_cast<char *>( texel.data() ), Header.bytesPerPixel );
+        if( Header.bytesPerPixel == 1 ) {
+            // expand greyscale data
+            texel[ 1 ] = texel[ 0 ];
+            texel[ 2 ] = texel[ 0 ];
+        } };
+
+    if( Header.imageType == 2 ) {
+        if( Header.bytesPerPixel == 4 ) {
+            File.read( reinterpret_cast<char *>( Data.data() ), static_cast<std::streamsize>( Data.size() ) );
+            return true;
+        }
+        for( std::size_t pixel = 0; pixel < pixelCount; ++pixel ) {
+            readTexel();
+            std::memcpy( &Data[ pixel * 4 ], texel.data(), texel.size() );
+        }
+        return true;
+    }
+    if( Header.imageType != 10 ) {
+        return false;
+    }
+    std::size_t pixel { 0 };
+    while( pixel < pixelCount ) {
+        unsigned char chunkHeader { 0 };
+        File.read( reinterpret_cast<char *>( &chunkHeader ), 1 );
+        if( false == File.good() ) {
+            // a file cut short: the rest stays as it is
+            break;
+        }
+        auto const count { std::min<std::size_t>( ( chunkHeader & 0x7f ) + 1u, pixelCount - pixel ) };
+        if( ( chunkHeader & 0x80 ) == 0 ) {
+            // the count of raw colour packets, plus 1
+            for( std::size_t i = 0; i < count; ++i, ++pixel ) {
+                readTexel();
+                std::memcpy( &Data[ pixel * 4 ], texel.data(), texel.size() );
+            }
+        }
+        else {
+            // run length chunk, the colour after it repeated the count plus 1 times
+            readTexel();
+            for( std::size_t i = 0; i < count; ++i, ++pixel ) {
+                std::memcpy( &Data[ pixel * 4 ], texel.data(), texel.size() );
+            }
+        }
+    }
+    return true;
+}
+
+// the size an image comes out at when scaled down to the specified size (scaleDownTexels()), with both of its sides halved
+// each time
+void scaledSize( unsigned int &Width, unsigned int &Height, unsigned int const Maxsize ) {
+    while( Width > Maxsize || Height > Maxsize ) {
+        if( Width < 2 || Height < 2 ) {
+            // can't go any smaller
+            break;
+        }
+        Width = ( Width - Width % 2 ) / 2;
+        Height = ( Height - Height % 2 ) / 2;
+    }
+}
+
+// scales the texels of an image down to the specified size, halving both of its sides each time. the memory of the larger data
+// is given back
+void scaleDownTexels( std::vector<unsigned char> &Data, unsigned int &Width, unsigned int &Height, GLuint const Format, unsigned int const Maxsize ) {
+    auto scaled { false };
+    while( Width > Maxsize || Height > Maxsize ) {
+        // scale down the base texture, if it's larger than allowed maximum
+        // NOTE: scaling is uniform along both axes, meaning non-square textures can drop below the maximum
+        if( Width < 2 || Height < 2 ) {
+            // can't go any smaller
+            break;
+        }
+
+        WriteLog( "Texture pixelcount exceeds specified limits, downsampling data" );
+        // trim potential odd texture sizes
+        Width -= Width % 2;
+        Height -= Height % 2;
+        switch( Format ) {
+
+            case GL_RGB:  { downsample< glm::tvec3<std::uint8_t> >( Width, Height, Data.data() ); break; }
+            case GL_BGRA:
+            case GL_RGBA: { downsample< glm::tvec4<std::uint8_t> >( Width, Height, Data.data() ); break; }
+            default:      { break; }
+        }
+        Width /= 2;
+        Height /= 2;
+        Data.resize( Data.size() / 4 );
+        scaled = true;
+    }
+    if( scaled ) {
+        // resize() keeps the memory of the data at its full size
+        Data.shrink_to_fit();
+    }
+}
+
+// swaps the rows of an image of 4 bytes per texel, the top one with the bottom one
+void flipRows( std::vector<unsigned char> &Data, unsigned int const Width, unsigned int const Height ) {
+    auto const rowSize { static_cast<std::size_t>( Width ) * 4 };
+    for( std::size_t row = 0; row < Height / 2; ++row ) {
+        auto const top { Data.begin() + static_cast<std::ptrdiff_t>( row * rowSize ) };
+        auto const bottom { Data.begin() + static_cast<std::ptrdiff_t>( ( Height - 1 - row ) * rowSize ) };
+        std::swap_ranges( top, top + static_cast<std::ptrdiff_t>( rowSize ), bottom );
+    }
+}
+
+// makes the texels a worker read of a tga file into bc1 or bc3 with their mipmaps
+void compressTga( texture_request &Request, unsigned int const Width, unsigned int const Height ) {
+    auto const opaque { Request.alphaIgnored || gfx::TexelsOpaque( Request.data ) };
+    gfx::CompressionSource source;
+    source.texels = Request.data;
+    source.width = Width;
+    source.height = Height;
+    source.order = gfx::TexelOrder::bgra;
+    source.format = ( opaque ? gfx::BlockFormat::bc1 : gfx::BlockFormat::bc3 );
+    source.srgb = Request.srgb;
+    auto compressed { gfx::CompressWithMipmaps( source ) };
+    if( compressed.levels == 0 ) {
+        // nothing to compress: the texels go as they are
+        return;
+    }
+    Request.data = std::move( compressed.data );
+    Request.format = ( opaque ? GL_COMPRESSED_RGB_S3TC_DXT1_EXT : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT );
+    Request.mapcount = static_cast<int>( compressed.levels );
+}
+
+// reads the texels of the tga file a request asks for, flips them to the bottom row first and scales them down. Check: the alpha
+// of the texels checked too
+void readTga( texture_request &Request, bool const Check ) {
+    Request.data.clear();
+    std::ifstream file( Request.file, std::ios::binary );
+    auto const header { readTgaHeader( file ) };
+    if( false == header.has_value() ) {
+        Request.failed = true;
+        return;
+    }
+    if( false == readTgaTexels( file, *header, Request.data ) ) {
+        Request.data = std::vector<unsigned char>();
+        Request.failed = true;
+        return;
+    }
+    auto width { header->width };
+    auto height { header->height };
+    if( header->topFirst ) {
+        // normally origin is bottom-left
+        flipRows( Request.data, width, height );
+    }
+    if( false == Request.raw ) {
+        scaleDownTexels( Request.data, width, height, GL_BGRA, Request.maxSize );
+    }
+    if( ( width != static_cast<unsigned int>( Request.width ) ) || ( height != static_cast<unsigned int>( Request.height ) ) ) {
+        // the file changed since its header was read
+        Request.data = std::vector<unsigned char>();
+        Request.error = "the size of the image changed while it was read";
+        Request.failed = true;
+        return;
+    }
+    Request.alphakept.reset();
+    if( Check ) {
+        Request.alphakept = gfx::texels_pass_alpha_test( gfx::alpha_layout::rgba8, Request.data );
+    }
+    if( Request.compress ) {
+        compressTga( Request, width, height );
+    }
+}
+
 // worker threads reading texture data from disk
 class texture_loader {
 
@@ -159,8 +380,11 @@ public:
         {
             std::lock_guard<std::mutex> lock( m_mutex );
             if( m_workers.empty() ) {
-                // reading the data is mostly waiting for the disk, a few threads are enough
-                auto const count { std::clamp<unsigned int>( std::thread::hardware_concurrency(), 2, 5 ) - 1 };
+                // reading a dds or ktx2 file is mostly waiting for the disk, but the tga files are decoded and scaled down, and made
+                // into bc1 or bc3 for the vulkan renderer: half of the threads of the cpu, at least 4 as before (or 1 less than the
+                // cpu has), at most 8
+                auto const threads { std::max( std::thread::hardware_concurrency(), 2u ) };
+                auto const count { std::clamp( threads / 2, std::min( threads - 1, 4u ), 8u ) };
                 for( unsigned int idx = 0; idx < count; ++idx ) {
                     m_workers.emplace_back( [ this ]() { work(); } );
                 }
@@ -235,6 +459,10 @@ private:
     static void read( texture_request &Request, bool const Check ) {
         if( Request.ktx2image.has_value() ) {
             read_ktx2( Request, Check );
+            return;
+        }
+        if( Request.tga ) {
+            readTga( Request, Check );
             return;
         }
         std::ifstream file( Request.file, std::ios::binary );
@@ -1370,135 +1598,66 @@ texture_source::load_TEX() {
 void
 texture_source::load_TGA() {
 
-    std::ifstream file( FileOnDisk( name + type ), std::ios::binary ); file.unsetf( std::ios::skipws );
-
-    // Read the header of the TGA, compare it with the known headers for compressed and uncompressed TGAs
-    unsigned char tgaheader[ 18 ];
-    file.read( (char *)tgaheader, sizeof( unsigned char ) * 18 );
-
-    while( tgaheader[ 0 ] > 0 ) {
-        --tgaheader[ 0 ];
-
-        unsigned char temp;
-        file.read( (char *)&temp, sizeof( unsigned char ) );
-    }
-
-    data_width = tgaheader[ 13 ] * 256 + tgaheader[ 12 ];
-    data_height = tgaheader[ 15 ] * 256 + tgaheader[ 14 ];
-    int const bytesperpixel = tgaheader[ 16 ] / 8;
-
-    // check whether width, height an BitsPerPixel are valid
-    if( data_width <= 0
-     || data_height <= 0
-     || ( bytesperpixel != 1 && bytesperpixel != 3 && bytesperpixel != 4 ) ) {
-
+    std::ifstream file( FileOnDisk( name + type ), std::ios::binary );
+    auto const header { readTgaHeader( file ) };
+    if( false == header.has_value() ) {
+        // width, height and bits per pixel not valid
         data_state = resource_state::failed;
         return;
     }
-
-    // allocate the data buffer
-    int const datasize = data_width * data_height * 4;
-	data.resize(datasize);
-
-    // call the appropriate loader-routine
-    if( tgaheader[ 2 ] == 2 ) {
-        // uncompressed TGA
-        if( bytesperpixel == 4 ) {
-            // read the data directly
-            file.read( reinterpret_cast<char*>( &data[0] ), datasize );
-        }
-        else {
-            // rgb or greyscale image, expand to bgra
-            unsigned char buffer[ 4 ] = { 255, 255, 255, 255 }; // alpha channel will be white
-
-            unsigned int *datapointer = (unsigned int*)&data[0];
-            unsigned int *bufferpointer = (unsigned int*)&buffer[ 0 ];
-
-            int const pixelcount = data_width * data_height;
-
-            for( int i = 0; i < pixelcount; ++i ) {
-
-                file.read( (char *)&buffer[ 0 ], sizeof( unsigned char ) * bytesperpixel );
-                if( bytesperpixel == 1 ) {
-                    // expand greyscale data
-                    buffer[ 1 ] = buffer[ 0 ];
-                    buffer[ 2 ] = buffer[ 0 ];
-                }
-                // copy all four values in one operation
-                *datapointer = *bufferpointer;
-                ++datapointer;
-            }
-        }
-    }
-    else if( tgaheader[ 2 ] == 10 ) {
-        // compressed TGA
-        int currentpixel = 0;
-
-        unsigned char buffer[ 4 ] = { 255, 255, 255, 255 };
-        const int pixelcount = data_width * data_height;
-
-        unsigned int *datapointer = (unsigned int *)&data[0];
-        unsigned int *bufferpointer = (unsigned int *)&buffer[ 0 ];
-
-        do {
-            unsigned char chunkheader = 0;
-
-            file.read( (char *)&chunkheader, sizeof( unsigned char ) );
-
-            if( (chunkheader & 0x80 ) == 0 ) {
-                // if the high bit is not set, it means it is the number of RAW color packets, plus 1
-                for( int i = 0; i <= chunkheader; ++i ) {
-
-                    file.read( (char *)&buffer[ 0 ], bytesperpixel );
-
-                    if( bytesperpixel == 1 ) {
-                        // expand greyscale data
-                        buffer[ 1 ] = buffer[ 0 ];
-                        buffer[ 2 ] = buffer[ 0 ];
-                    }
-                    // copy all four values in one operation
-                    *datapointer = *bufferpointer;
-
-                    ++datapointer;
-                    ++currentpixel;
-                }
-            }
-            else {
-                // rle chunk, the color supplied afterwards is reapeated header + 1 times (not including the highest bit)
-                chunkheader &= ~0x80;
-                // read the current color
-                file.read( (char *)&buffer[ 0 ], bytesperpixel );
-
-                if( bytesperpixel == 1 ) {
-                    // expand greyscale data
-                    buffer[ 1 ] = buffer[ 0 ];
-                    buffer[ 2 ] = buffer[ 0 ];
-                }
-                // copy the color into the image data as many times as dictated
-                for( int i = 0; i <= chunkheader; ++i ) {
-
-                    *datapointer = *bufferpointer;
-                    ++datapointer;
-                    ++currentpixel;
-                }
-            }
-
-        } while( currentpixel < pixelcount );
-    }
-    else {
+    if( ( header->imageType != 2 ) && ( header->imageType != 10 ) ) {
         // unrecognized TGA sub-type
         data_state = resource_state::failed;
         return;
     }
+    auto const raw { contains( traits, 'r' ) };
 
-    if( ( tgaheader[ 17 ] & 0x20 ) != 0 ) {
+    if( true == Global.gfx_texture_streaming ) {
+        // the texels are read, flipped and scaled down by a worker thread, everything else about the texture is known already.
+        // the limit of the size is the one of the first load: a texture of the cab is read again with the limit of the cab
+        if( sizeLimit == 0 ) {
+            sizeLimit = static_cast<unsigned int>( std::max( Global.CurrentMaxTextureSize, 1 ) );
+        }
+        auto width { header->width };
+        auto height { header->height };
+        if( false == raw ) {
+            scaledSize( width, height, sizeLimit );
+            if( width > sizeLimit || height > sizeLimit ) {
+                // for non-square textures there's currently possibility the scaling routine will have to abort
+                // before it gets all work done
+                data_state = resource_state::failed;
+                return;
+            }
+        }
+        request = std::make_shared<texture_request>();
+        request->file = FileOnDisk( name + type );
+        request->tga = true;
+        request->maxSize = sizeLimit;
+        request->raw = raw;
+        request->width = static_cast<int>( width );
+        request->height = static_cast<int>( height );
+        request->mapcount = 1;
+        data_width = width;
+        data_height = height;
+        data_mapcount = 1;
+        data_format = GL_BGRA;
+        data_components = ( header->bytesPerPixel == 4 ? GL_RGBA : GL_RGB );
+        // the data is read when it's going to be needed (prefetch()), or the first time the texture is made
+        data_state = resource_state::loading;
+        return;
+    }
+
+    data_width = header->width;
+    data_height = header->height;
+    readTgaTexels( file, *header, data );
+    if( header->topFirst ) {
         // normally origin is bottom-left
         // if byte 17 bit 5 is set, it is top-left and needs flip
         flip_vertical();
     }
 
     downsize( GL_BGRA );
-    if( ( false == contains( traits, 'r' ) )
+    if( ( false == raw )
      && ( data_width > Global.CurrentMaxTextureSize || data_height > Global.CurrentMaxTextureSize ) ) {
         // for non-square textures there's currently possibility the scaling routine will have to abort
         // before it gets all work done
@@ -1506,16 +1665,12 @@ texture_source::load_TGA() {
         return;
     }
 
-    // TODO: add horizontal/vertical data flip, based on the descriptor (18th) header byte
-
     // fill remaining data info
     data_mapcount = 1;
     data_format = GL_BGRA;
     data_components =
-        bytesperpixel == 4 ? GL_RGBA : GL_RGB;
+        header->bytesPerPixel == 4 ? GL_RGBA : GL_RGB;
     data_state = resource_state::good;
-
-    return;
 }
 
 bool
@@ -1726,6 +1881,11 @@ texture_source::complete_data() {
     }
     data.swap( completed->data );
     data_alphakept = completed->alphakept;
+    if( completed->format != 0 ) {
+        // the texels of a tga file made into a compressed format, with the mipmaps
+        data_format = completed->format;
+        data_mapcount = static_cast<unsigned int>( completed->mapcount );
+    }
     data_state = resource_state::good;
     size = data.size() / 1024;
 }
@@ -1745,6 +1905,14 @@ texture_source::prefetch( glm::dvec3 const *Origin ) {
     }
     if( ( request == nullptr ) || ( true == request->submitted ) ) { return; }
 
+    if( request->tga ) {
+        // what the material takes of the texture is known by now
+        auto const hint { ( components_hint != 0 ? components_hint : GL_SRGB_ALPHA ) };
+        auto const colour { ( hint == GL_SRGB_ALPHA ) || ( hint == GL_SRGB ) || ( hint == GL_RGBA ) || ( hint == GL_RGB ) };
+        request->compress = ( ( false == request->raw ) && colour && CompressesTga() );
+        request->srgb = ( ( hint == GL_SRGB_ALPHA ) || ( hint == GL_SRGB ) );
+        request->alphaIgnored = ( ( hint == GL_SRGB ) || ( hint == GL_RGB ) );
+    }
     request->submitted = true;
     request->submittime = std::chrono::steady_clock::now();
     request->ahead = ( Origin != nullptr );
@@ -1754,13 +1922,14 @@ texture_source::prefetch( glm::dvec3 const *Origin ) {
     texture_loader::instance().submit( request );
 }
 
-// the data of the texture is read from its file by worker threads when it's needed (gfx.textures.streaming), and not kept
+// the data of the texture is read from its file (dds, ktx2; tga decoded and scaled down) by worker threads when it's needed
+// (gfx.textures.streaming), and not kept
 // after the upload: it can be read again
 bool
 texture_source::streamed() const {
 
     return ( ( true == Global.gfx_texture_streaming )
-          && ( ( type == ".dds" ) || ( type == ".ktx2" ) )
+          && ( ( type == ".dds" ) || ( type == ".ktx2" ) || ( type == ".tga" ) )
           && ( false == is_rendertarget ) );
 }
 
@@ -1931,45 +2100,13 @@ texture_source::downsize( GLuint const Format ) {
         // raw data (trait r: the frames of the animations baked into textures, mat_vat): never scaled down
         return;
     }
-    while( data_width > Global.CurrentMaxTextureSize || data_height > Global.CurrentMaxTextureSize ) {
-        // scale down the base texture, if it's larger than allowed maximum
-        // NOTE: scaling is uniform along both axes, meaning non-square textures can drop below the maximum
-        // TODO: replace with proper scaling function once we have image middleware in place
-        if( data_width < 2 || data_height < 2 ) {
-            // can't go any smaller
-            break;
-        }
-
-        WriteLog( "Texture pixelcount exceeds specified limits, downsampling data" );
-        // trim potential odd texture sizes
-        data_width  -= data_width % 2;
-        data_height -= data_height % 2;
-        switch( Format ) {
-
-            case GL_RGB:  { downsample< glm::tvec3<std::uint8_t> >( data_width, data_height, data.data() ); break; }
-            case GL_BGRA:
-            case GL_RGBA: { downsample< glm::tvec4<std::uint8_t> >( data_width, data_height, data.data() ); break; }
-            default:      { break; }
-        }
-        data_width /= 2;
-        data_height /= 2;
-        data.resize( data.size() / 4 ); // not strictly needed, but, eh
-    };
+    scaleDownTexels( data, data_width, data_height, Format, static_cast<unsigned int>( std::max( Global.CurrentMaxTextureSize, 1 ) ) );
 }
 
 void
 texture_source::flip_vertical() {
 
-    auto const swapsize { data_width * 4 };
-    auto destination { data.begin() + ( data_height - 1 ) * swapsize };
-    auto sampler { data.begin() };
-
-    for( auto row = 0; row < data_height / 2; ++row ) {
-
-        std::swap_ranges( sampler, sampler + swapsize, destination );
-        sampler += swapsize;
-        destination -= swapsize;
-    }
+    flipRows( data, data_width, data_height );
 }
 
 void

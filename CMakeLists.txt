@@ -451,6 +451,7 @@ set(SOURCES
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
 "rendering/common/texturealpha.cpp"
+"rendering/common/blockcompression.cpp"
 "rendering/common/terrainmaterials.cpp"
 "rendering/common/grassfield.cpp"
 "rendering/common/gpuparticles.cpp"
