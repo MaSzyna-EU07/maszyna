@@ -697,7 +697,9 @@ jobs:
           name: symbol-store-${{ github.event.pull_request.head.sha || github.sha }}
           path: store
           if-no-files-found: error
-          retention-days: 90
+          # the builds people get (staging, master, the tags of releases) keep their symbols for 90 days; a pull request
+          # or another branch for 14, as long as the PDBs it is made of
+          retention-days: ${{ (github.event_name != 'pull_request' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/'))) && 90 || 14 }}
 
       # to the symbol server (eu07.ingest/1) when the repository has one set up; without it the artifact above is the store
       - name: Send the symbols to the symbol server
