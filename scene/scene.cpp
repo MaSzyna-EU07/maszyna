@@ -31,6 +31,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldtiles.h"
 #include "world/worldimport.h"
 
+#include <algorithm>
+#include <atomic>
 #include <format>
 
 namespace scene {
@@ -1008,6 +1010,7 @@ basic_section::merge( basic_section &&Other ) {
 
     m_area.center = Other.m_area.center;
     m_area.radius = std::max( m_area.radius, Other.m_area.radius );
+    note_radius( m_area.radius );
     m_shapes.insert( m_shapes.end(), std::make_move_iterator( Other.m_shapes.begin() ), std::make_move_iterator( Other.m_shapes.end() ) );
     Other.m_shapes.clear();
     for( std::size_t index { 0 }; index < m_cells.size(); ++index ) {
@@ -1035,6 +1038,7 @@ basic_section::insert( shape_node Shape ) {
     m_area.radius = std::max<float>(
         m_area.radius,
 	    static_cast<float>( glm::length( m_area.center - shapedata.area.center ) + Shape.radius() ) );
+    note_radius( m_area.radius );
 
     if( true == shapedata.translucent
      || shapedata.rangesquared_max <= 90000.0
@@ -1142,6 +1146,7 @@ void
 basic_section::center( glm::dvec3 Center ) {
 
     m_area.center = Center;
+    note_radius( m_area.radius );
     // set accordingly center points of the section's partitioning cells
     // NOTE: we should also update origin point for the contained nodes, but in practice we can skip this
     // as all nodes will be added only after the proper center point was set, and won't change
@@ -1228,7 +1233,38 @@ basic_section::defer( region_block Block, bounding_area const &Area ) {
 
     m_area.center = Area.center;
     m_area.radius = std::max( m_area.radius, Area.radius );
+    note_radius( m_area.radius );
     m_regionblocks.emplace_back( std::move( Block ) );
+}
+
+namespace {
+
+std::atomic<float> &
+largest_section_radius() {
+
+    static std::atomic<float> radius { 0.f };
+    return radius;
+}
+
+} // namespace
+
+float
+basic_section::largest_radius() {
+
+    return largest_section_radius().load( std::memory_order_relaxed );
+}
+
+void
+basic_section::note_radius( float const Radius ) {
+
+    auto &largest { largest_section_radius() };
+    auto seen { largest.load( std::memory_order_relaxed ) };
+    // another thread may have raised it meanwhile: compare_exchange_weak takes in seen what it holds now
+    while( Radius > seen ) {
+        if( largest.compare_exchange_weak( seen, Radius, std::memory_order_relaxed ) ) {
+            break;
+        }
+    }
 }
 
 // loads geometry of the section kept in binary terrain files, if any is waiting
@@ -1370,6 +1406,27 @@ sections_on_tiles() {
 
     return world_geometry::current_body().curved();
 }
+
+namespace {
+
+glm::i64vec3
+tile_cube_corner( glm::dvec3 const &Point ) {
+
+    return glm::i64vec3 { glm::floor( Point / EU07_TILECUBESIZE ) };
+}
+
+std::uint64_t
+tile_cube_key( glm::i64vec3 const &Corner ) {
+
+    // 21 bits a coordinate: +-2^20 cubes of 2 km, more than any body reaches
+    constexpr std::int64_t bias { std::int64_t { 1 } << 20 };
+    constexpr std::uint64_t mask { ( std::uint64_t { 1 } << 21 ) - 1 };
+    return ( ( static_cast<std::uint64_t>( Corner.x + bias ) & mask ) << 42 )
+         | ( ( static_cast<std::uint64_t>( Corner.y + bias ) & mask ) << 21 )
+         | ( static_cast<std::uint64_t>( Corner.z + bias ) & mask );
+}
+
+} // namespace
 
 int
 region_index_low( int const Index ) {
@@ -1585,9 +1642,11 @@ basic_region::deserialize( std::string const &Scenariofile ) {
         return false;
     }
     for( auto &[ sectionindex, section ] : sections ) {
-        auto &target { m_sections[ classic_section_key( sectionindex ) ] };
+        auto const key { classic_section_key( sectionindex ) };
+        auto &target { m_sections[ key ] };
         if( target == nullptr ) {
             target = section.release();
+            index_section( key, target );
         }
         else {
             target->merge( std::move( *section ) );
@@ -1628,6 +1687,7 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
         if( target == nullptr ) {
             target = new basic_section();
             target->center( section_center( key ) );
+            index_section( key, target );
         }
         target->defer( region_block { file, dataoffset, datasize }, area );
         ++deferred;
@@ -1936,12 +1996,32 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
     Sections.clear();
 
     if( sections_on_tiles() ) {
-        // the tiles of the cube have no rows and columns across the edges of its faces: the sections near the point are looked for
-        // among the ones the region holds
-        for( auto const &[ key, section ] : m_sections ) {
-            if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
-                Sections.emplace_back( section );
+        // the tiles of the cube have no rows and columns across the edges of its faces: the sections near the point are looked for in
+        // the cubes of space their centres can lie in, as far as the radius and the largest section reach
+        auto const reach { static_cast<double>( Radius ) + basic_section::largest_radius() };
+        auto const low { tile_cube_corner( Point - reach ) };
+        auto const high { tile_cube_corner( Point + reach ) };
+        auto const span { high - low + glm::i64vec3 { 1 } };
+        auto const cubes { span.x * span.y * span.z };
+        if( cubes > static_cast<std::int64_t>( m_sections.size() ) ) {
+            // more cubes than sections: each section is looked at once
+            for( auto const &[ key, section ] : m_sections ) {
+                if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
+                    Sections.emplace_back( section );
+                }
             }
+            return;
+        }
+        std::vector<std::pair<section_key, basic_section *>> found;
+        for( std::int64_t index = 0; index < cubes; ++index ) {
+            gather_tile_sections(
+                tile_cube_key( low + glm::i64vec3 { index / ( span.y * span.z ), index / span.z % span.y, index % span.z } ),
+                Point, Radius, found );
+        }
+        // in the order of their keys, as the whole region gives them
+        std::ranges::sort( found, {}, &std::pair<section_key, basic_section *>::first );
+        for( auto const &[ key, section ] : found ) {
+            Sections.emplace_back( section );
         }
         return;
     }
@@ -2181,9 +2261,33 @@ basic_region::section( glm::dvec3 const &Location ) {
         section = new basic_section();
         // assign center of the section. NOTE: the column and the row before the clamp, as it always was
         section->center( section_center( located ) );
+        index_section( key, section );
     }
 
     return *section;
+}
+
+void
+basic_region::index_section( section_key const &Key, basic_section *Section ) {
+
+    if( false == sections_on_tiles() ) {
+        return;
+    }
+    m_tilecubes[ tile_cube_key( tile_cube_corner( Section->area().center ) ) ].emplace_back( Key, Section );
+}
+
+void
+basic_region::gather_tile_sections( std::uint64_t const Cube, glm::dvec3 const &Point, float const Radius, std::vector<std::pair<section_key, basic_section *>> &Found ) const {
+
+    auto const lookup { m_tilecubes.find( Cube ) };
+    if( lookup == m_tilecubes.end() ) {
+        return;
+    }
+    for( auto const &[ key, section ] : lookup->second ) {
+        if( glm::length2( section->area().center - Point ) <= sq( section->area().radius + Radius ) ) {
+            Found.emplace_back( key, section );
+        }
+    }
 }
 
 void basic_region::create_map_geometry()

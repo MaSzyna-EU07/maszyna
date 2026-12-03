@@ -188,11 +188,37 @@ bool TDynamicObject::Update(double dt, double dt1)
 	return true; // Ra: chyba tak?
 }
 
+namespace {
+
+// the radius of the curve under a vehicle on a curved body, from the turn of the track between its outer axles about the vertical at
+// the vehicle, as the plane takes it from the angles of the axles in the plan (x, z) of the world, which a track along the y of the
+// world doesn't have: 0 for a straight track
+double radius_on_body( TTrackFollower const &Front, TTrackFollower const &Rear, glm::dvec3 const &Position, double const Base ) {
+
+    auto const frame { world_geometry::local_frame( world_geometry::current_body(), Position ) };
+    auto const yaw = [ &frame ]( glm::dvec3 const &Direction ) {
+        auto const local { frame * Direction };
+        return -std::atan2( local.x, local.z ); };
+    auto turn { yaw( Front.PathDirection() ) - yaw( Rear.PathDirection() ) };
+    if( turn > std::numbers::pi ) {
+        turn -= 2.0 * std::numbers::pi;
+    }
+    else if( turn < -std::numbers::pi ) {
+        turn += 2.0 * std::numbers::pi;
+    }
+    return turn != 0.0 ? -0.5 * Base / std::sin( turn * 0.5 ) : 0.0;
+}
+
+} // namespace
+
 // the shape and the parameters of the track under the vehicle, for its physics
 void TDynamicObject::updateTrackParameters()
 {
     // McZapkie: parametry powinny byc pobierane z toru
-    if (Axle0.vAngles.z != Axle1.vAngles.z)
+    if( world_geometry::current_body().curved() ) {
+        ts.R = radius_on_body( Axle0, Axle1, vPosition, physics->BDist() );
+    }
+    else if (Axle0.vAngles.z != Axle1.vAngles.z)
     { // wyliczenie promienia z obrotów osi - modyfikację zgłosił youBy
         ts.R = Axle0.vAngles.z - Axle1.vAngles.z; // różnica może dawać stałą ±M_2PI
         if( ts.R > 15000.0 || ts.R < -15000.0 ) {

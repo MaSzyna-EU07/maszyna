@@ -88,11 +88,25 @@ bool place_on_planet( std::string_view const Scenariofile ) {
         world_geometry::clear_plan_anchor();
         return false;
     }
-    world_geometry::set_current_body( world_geometry::body::fictional_planet() );
-    world_geometry::set_scenery_placement( { world_geometry::body::fictional_planet(), world_geometry::eu07_424_anchor() } );
+    auto const planet { Global.world_planet_radius > 0.0 ?
+        world_geometry::body::fictional_planet( Global.world_planet_radius ) :
+        world_geometry::body::fictional_planet() };
+    world_geometry::set_current_body( planet );
+    auto const shape { Global.world_planet_radius > 0.0 ? std::format( "a sphere of {:.0f} m", Global.world_planet_radius ) : std::string { "the WGS84 ellipsoid" } };
+    if( Global.world_planet_ecef ) {
+        // a scenery made on the body: its points are the points of the planet, no projection. the plan the fields and the map are read
+        // in is the tangent plane at latitude 0, longitude 0
+        world_geometry::clear_scenery_placement();
+        world_geometry::set_plan_anchor( planet.surface_along( glm::dvec3 { 1.0, 0.0, 0.0 } ) );
+        WriteLog( std::format( "world.planet: the scenery is read in the coordinates of the fictional planet ({}), with no projection", shape ) );
+        return true;
+    }
+    world_geometry::set_scenery_placement( { planet, world_geometry::eu07_424_anchor() } );
     // the fields over the scenery are read in the tangent plane at its zero
     world_geometry::set_plan_anchor( world_geometry::scenery_point( glm::dvec3 { 0.0 } ) );
-    WriteLog( "world.planet: the scenery goes onto the fictional planet, its zero at latitude 0, longitude 0" );
+    WriteLog( Global.world_planet_radius > 0.0 ?
+        std::format( "world.planet: the scenery goes onto the fictional planet ({}), its zero at latitude 0, longitude 0", shape ) :
+        std::string { "world.planet: the scenery goes onto the fictional planet, its zero at latitude 0, longitude 0" } );
     return true;
 }
 
