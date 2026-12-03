@@ -75,6 +75,9 @@ TEST_CASE("the logic cache is read back while it's current, and refused when the
 	other = settings;
 	other.file_binary_terrain = true;
 	CHECK_FALSE(world_logic_cache::read(cachefile, engine, other, back).empty());
+	other = settings;
+	other.planet = true;
+	CHECK_FALSE(world_logic_cache::read(cachefile, engine, other, back).empty());
 	// an included file changed
 	folder.write("part.inc", "node 2 0 b model 0 0 0 none 22 endmodel\n");
 	CHECK_FALSE(world_logic_cache::read(cachefile, engine, settings, back).empty());

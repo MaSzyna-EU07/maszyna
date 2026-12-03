@@ -173,6 +173,20 @@ public:
     glm::vec3 const &
         Scale() const {
             return m_scale; }
+    // the axes of the scenery at the instance, in the world: the turn put before its angles when a scenery is put onto a curved
+    // body as it's read (world.planet, world_geometry::scenery_placement::frame). none on the plane: the angles turn about the axes
+    // of the world, as always
+    void
+        basis( glm::dmat3 const &Basis ) {
+            m_basis = Basis;
+            m_hasbasis = true;
+            m_rotationscalevalid = false; }
+    bool
+        has_basis() const {
+            return m_hasbasis; }
+    glm::dmat3 const &
+        basis() const {
+            return m_basis; }
 // members
 	std::list<std::shared_ptr<TAnimContainer>> m_animlist;
 
@@ -202,6 +216,8 @@ public:
     TModel3d *pModel { nullptr };
     glm::vec3 vAngle; // bazowe obroty egzemplarza względem osi
     glm::vec3 m_scale { 1.0f, 1.0f, 1.0f }; // per-axis scale (see Scale() accessors above)
+    glm::dmat3 m_basis { 1.0 }; // see basis()
+    bool m_hasbasis { false };
     // rotation and scale part of the instance transform, cached for the instanced render path.
     // rebuilt by rotation_scale() whenever the angles or the scale differ from the ones it was built from
     glm::mat4 m_rotationscale { 1.0f };

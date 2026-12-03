@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Traction.h"
+#include "world/worldimport.h"
 #include "world/catenary_span.h"
 #include "world/TractionTail.h"
 
@@ -133,6 +134,11 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     fHeightDifference = ( pPoint3.y - pPoint1.y + pPoint4.y - pPoint2.y ) * 0.5 - minheight;
     auto const segmentlength { parser->getToken<double>() };
     iNumSections = segmentlength != 0.0 ? static_cast<int>(glm::length(pPoint1 - pPoint2) / segmentlength) : 0;
+    // world.planet: the points onto the body, once the heights and the sections are taken from the scenery
+    pPoint1 = world_geometry::scenery_point( pPoint1 );
+    pPoint2 = world_geometry::scenery_point( pPoint2 );
+    pPoint3 = world_geometry::scenery_point( pPoint3 );
+    pPoint4 = world_geometry::scenery_point( pPoint4 );
     parser->getTokens( 2 );
     *parser
         >> Wires

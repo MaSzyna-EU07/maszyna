@@ -29,12 +29,48 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "world/worldgeometry.h"
 #include "world/worldtiles.h"
+#include "world/worldimport.h"
 
 #include <filesystem>
 #include <format>
 #include <set>
 
 namespace scene {
+
+namespace {
+
+// world.planet: the vertices of a shape or of lines go onto the body, and the normals turn with the axes of the scenery at its middle
+// (the shape is small against the body, so one turn for all of it). false, with nothing changed, when the scenery stays on the plane
+bool place_on_body( std::vector<world_vertex> &Vertices ) {
+
+    auto const *placement { world_geometry::current_scenery_placement() };
+    if( ( placement == nullptr ) || Vertices.empty() ) {
+        return false;
+    }
+    glm::dvec3 middle { 0.0 };
+    for( auto const &vertex : Vertices ) {
+        middle += vertex.position;
+    }
+    middle /= static_cast<double>( Vertices.size() );
+    glm::mat3 const frame { placement->frame( middle ) };
+    for( auto &vertex : Vertices ) {
+        vertex.position = placement->place( vertex.position );
+        vertex.normal = frame * vertex.normal;
+    }
+    return true;
+}
+
+// the middle of the vertices
+glm::dvec3 middle_of( std::vector<world_vertex> const &Vertices ) {
+
+    glm::dvec3 middle { 0.0 };
+    for( auto const &vertex : Vertices ) {
+        middle += vertex.position;
+    }
+    return middle / static_cast<double>( Vertices.size() );
+}
+
+} // namespace
 
 std::string const EU07_FILEEXTENSION_REGION { ".sbt" };
 std::uint32_t const EU07_FILEHEADER { MAKE_ID4( 'E','U','0','7' ) };
@@ -1742,6 +1778,7 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
                 vertex.position += offset;
             }
         }
+        place_on_body( shape.m_data.vertices );
         // calculate bounding area
         for( auto const &vertex : shape.m_data.vertices ) {
             shape.m_data.area.center += vertex.position;
@@ -1753,6 +1790,10 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
                 ; // all work is done during expression check
             }
         }
+    }
+    else if( place_on_body( shape.m_data.vertices ) ) {
+        // the shapes of the terrain models come in the coordinates of the scenery, and go onto the body as well
+        shape.m_data.area.center = middle_of( shape.m_data.vertices );
     }
     // move the data into appropriate section(s)
     for( auto &shape : shapes ) {
@@ -1797,6 +1838,7 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
             vertex.position += offset;
         }
     }
+    place_on_body( Lines.m_data.vertices );
     // calculate bounding area
     for( auto const &vertex : Lines.m_data.vertices ) {
         Lines.m_data.area.center += vertex.position;

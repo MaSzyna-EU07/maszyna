@@ -142,6 +142,22 @@ double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 cons
 	return -glm::dot(Front, Body.up(Position));
 }
 
+void raise(glm::dvec3 &Point, double const Height) {
+	auto const &body{current_body()};
+	if (!body.curved()) {
+		Point.y += Height;
+		return;
+	}
+	Point += Height * body.up(Point);
+}
+
+glm::dvec3 lift(glm::dvec3 const &Point, double const Height) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return {0.0, Height, 0.0};
+	return Height * body.up(Point);
+}
+
 glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	if (!Body.curved())
 		return glm::dmat3{1.0};

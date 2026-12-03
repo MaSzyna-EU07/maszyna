@@ -153,6 +153,8 @@ class TSegment
     // displacement of a point by the unevenness, at a distance along the path, and by the buckle of the track across it, along Across
     // (none along a zero vector)
     glm::dvec3 stray( glm::dvec3 const &Point, track_uneven::amounts const &Amount, double const Distance, glm::dvec3 const &Across ) const;
+    // the unevenness of RaPositionGet() on a curved body: the field in the local axes of the body at the point, up along its vertical
+    void uneven_on_body( double const Distance, double const Gauge, track_uneven::amounts const &Amount, glm::dvec3 &Position, glm::vec3 &Rotation ) const;
 
 public:
     bool bCurve = false;

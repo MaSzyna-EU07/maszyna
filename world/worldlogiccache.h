@@ -89,6 +89,8 @@ struct load_settings {
 	// file.binary.terrain: whether the terrain files of a terrain directive load from their binary files, which decides what the
 	// directive gives the parser
 	bool file_binary_terrain{false};
+	// world.planet: the scenery is placed on a planet, which puts its nodes, and so the regions of its statements, elsewhere
+	bool planet{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };

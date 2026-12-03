@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "simulation/simulation.h"
 #include "rendering/geometrybank.h"
+#include "world/worldgeometry.h"
 
 namespace
 {
@@ -109,10 +110,22 @@ glm::vec3 light_axis(glm::mat4 const &Transform, glm::dmat4 const &Placement)
 	return (glm::length2(axis) > 0.f ? glm::normalize(axis) : glm::vec3{0.f, -1.f, 0.f});
 }
 
-// whether a light with the axis shines downwards, the way a lamp lights the ground under it
-bool shines_down(glm::vec3 const &Axis)
+// whether a light with the axis, at the place, shines downwards, the way a lamp lights the ground under it. on a curved body down is
+// against the vertical of the body at the light, on the plane against the world y
+bool shines_down(glm::vec3 const &Axis, glm::dvec3 const &Place)
 {
-	return (Axis.y <= -LAMP_DOWN_COS);
+	auto const &body{world_geometry::current_body()};
+	if (false == body.curved())
+	{
+		return (Axis.y <= -LAMP_DOWN_COS);
+	}
+	return (glm::dot(Axis, glm::vec3{body.up(Place)}) <= -LAMP_DOWN_COS);
+}
+
+// the place of a light point, in the world
+glm::dvec3 light_place(glm::mat4 const &Transform, glm::dmat4 const &Placement)
+{
+	return glm::dvec3{Placement * glm::dvec4{glm::dvec3{Transform[3]}, 1.0}};
 }
 
 // the cosines of the outer and inner half angles of the cone of a light, the outer one widened to gfx_lights_freespot_mincone when
@@ -568,7 +581,7 @@ void gfx::local_lights::walk(TSubModel *Submodel, glm::mat4 const &Transform, gl
 			}
 		}
 		// closer than its glare is seen from only a lamp shining downwards lights, not a signal
-		if ((TSubModel::fSquareDist < submodel->fSquareMinDist) && (submodel->eType == TP_FREESPOTLIGHT) && (false == shines_down(light_axis(transform, Placement))))
+		if ((TSubModel::fSquareDist < submodel->fSquareMinDist) && (submodel->eType == TP_FREESPOTLIGHT) && (false == shines_down(light_axis(transform, Placement), light_place(transform, Placement))))
 		{
 			continue;
 		}
@@ -607,7 +620,7 @@ void gfx::local_lights::add_light_point(TSubModel const &Submodel, glm::mat4 con
 	                       Submodel.DiffuseOverride};
 	auto const direction{light_axis(Transform, Placement)};
 	// a lamp of the scenery shining downwards: brighter by gfx_lights_lamps_gain, its cone widened to gfx_lights_freespot_mincone
-	auto const lamp{(m_walkowner != nullptr) && shines_down(direction)};
+	auto const lamp{(m_walkowner != nullptr) && shines_down(direction, light_place(Transform, Placement))};
 	auto const gain{lamp ? Global.gfx_lights_lamps_gain : 1.f};
 	auto const lightcolor{to_linear(diffuse) * (Brightness * gain * Submodel.fHotspotPower * Submodel.fVisible * std::min(Submodel.f4Emision.a, 1.f))};
 	if (max_component(lightcolor) <= LIGHT_THRESHOLD)
@@ -616,7 +629,7 @@ void gfx::local_lights::add_light_point(TSubModel const &Submodel, glm::mat4 con
 	}
 
 	light lightpoint;
-	lightpoint.position = glm::dvec3{Placement * glm::dvec4{glm::dvec3{Transform[3]}, 1.0}};
+	lightpoint.position = light_place(Transform, Placement);
 	lightpoint.direction = direction;
 	lightpoint.color = lightcolor;
 	// the cone of the glare: where the point is seen from is where it shines. the glare goes from no brightness at the falloff

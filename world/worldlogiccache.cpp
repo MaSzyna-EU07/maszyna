@@ -264,6 +264,7 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, load_settings c
 	hash = mix(hash, Settings.load_traction ? 1 : 0);
 	hash = mix(hash, Settings.binary_terrain ? 1 : 0);
 	hash = mix(hash, Settings.file_binary_terrain ? 1 : 0);
+	hash = mix(hash, Settings.planet ? 1 : 0);
 	hash = mix(fnv1a(Settings.prepend, hash), Settings.prepend.size());
 	hash = mix(fnv1a(Settings.trainset_overrides, hash), Settings.trainset_overrides.size());
 	return hash;
