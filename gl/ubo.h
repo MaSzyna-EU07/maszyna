@@ -225,9 +225,12 @@ namespace gl
         // the sky and the weather are worked out in, x to the west, y up, z to the north. the identity on the plane, where the world
         // space is these axes everywhere (docs/world-format-eu07.md, step 4)
         glm::mat4 world_frame{1.f};
+        // the world space to the axes the maps of the occlusion of the sky are laid out in (gfx::sky_occlusion): on a curved body the
+        // local axes of the body at an anchor near the camera, the identity on the plane
+        glm::mat4 sky_occlusion_frame{1.f};
     };
 
-    static_assert(sizeof(scene_ubs) == 1072 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1136 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
