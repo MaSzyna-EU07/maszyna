@@ -45,6 +45,9 @@ struct statement {
 	parser_tape::state start;
 	// the index of its segment
 	std::uint32_t segment{0};
+	// a statement of a trainset (trainset, its vehicles, endtrainset) put into the region of its track, as the consist stands with no
+	// driver: a load by regions makes it with the package, in the order of the tape, when its region is one it starts with
+	bool vehicles{false};
 
 	friend bool operator==(statement const &, statement const &) = default;
 };

@@ -186,8 +186,11 @@ bool get_statement(std::string_view const Bytes, std::size_t &Position, std::uin
 		Offset = 0;
 	Segment = static_cast<std::uint32_t>(segment);
 	Item.segment = Segment;
-	if (!get_varint(Bytes, Position, delta) || !get_varint(Bytes, Position, Item.region) || !get_varint(Bytes, Position, index) || index >= Contexts)
+	std::uint64_t vehicles{0};
+	if (!get_varint(Bytes, Position, delta) || !get_varint(Bytes, Position, Item.region) || !get_varint(Bytes, Position, vehicles) || vehicles > 1
+	    || !get_varint(Bytes, Position, index) || index >= Contexts)
 		return false;
+	Item.vehicles = vehicles != 0;
 	Offset += delta;
 	Item.offset = Offset;
 	Item.context = static_cast<std::uint32_t>(index);
@@ -300,6 +303,7 @@ std::string encode_statements(statement_table const &Table) {
 		segment = item.segment;
 		put_varint(bytes, item.offset - previous);
 		put_varint(bytes, item.region);
+		put_varint(bytes, item.vehicles ? 1 : 0);
 		put_varint(bytes, item.context);
 		put_tape_state(bytes, item.start);
 		previous = item.offset;
