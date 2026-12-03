@@ -2198,10 +2198,9 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 	m_rtgather = true;
 	setup_pass(Viewport, m_renderpass, rendermode::reflections);
 	setup_matrices();
-	// the scenery kept from frame to frame and gathered anew when it has to be, the vehicles in each frame (gfx.raytracing.cache); the
-	// editor changes the scenery at any time, it has all of it gathered in each frame
+	// the scenery kept from frame to frame and gathered anew when it has to be, the vehicles in each frame (gfx.raytracing.cache)
 	auto const camera{m_renderpass.pass_camera.position()};
-	auto const keep{Global.gfxRaytracingCache && (false == EditorModeFlag)};
+	auto const keep{Global.gfxRaytracingCache};
 	// the walk binds materials and notes the draws; nothing is recorded
 	auto &draw{*m_draw};
 	auto const rendering{draw.rendering};
@@ -2247,13 +2246,16 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 namespace
 {
 // the frames the kept scenery of the ray tracing lasts at most: the animations of the scenery and the textures made since show in the
-// reflections after as long
+// reflections after as long. the editor moves the models in place without the version of the instance records telling it (it changes in
+// each of its frames): the edits show in the reflections after the frames of the editor
 unsigned int constexpr ray_scenery_frames{30};
+unsigned int constexpr ray_scenery_frames_editor{8};
 } // namespace
 
 bool vulkan14_renderer::raySceneryStale(glm::dvec3 const &Camera) const
 {
-	if ((false == rayScenery.valid) || (m_framestamp - rayScenery.frame >= ray_scenery_frames) || (rayScenery.records != m_instancerecordsversion))
+	auto const lasts{EditorModeFlag ? ray_scenery_frames_editor : ray_scenery_frames};
+	if ((false == rayScenery.valid) || (m_framestamp - rayScenery.frame >= lasts) || ((false == EditorModeFlag) && (rayScenery.records != m_instancerecordsversion)))
 	{
 		return true;
 	}
