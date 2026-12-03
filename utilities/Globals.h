@@ -386,10 +386,10 @@ struct global_settings {
 	// legacy draw of the lateral acceleration against the gauge to the height of the vehicle in every step, which stops
 	// it; off, it stays on the rails at any speed; monitor, the legacy draw decides and the log tells where the criteria
 	// would derail a vehicle (derailment monitor:, once for a vehicle on a track), for the run of a scenery as it was.
-	// monitor is the default until the speed limits of the bundled sceneries are checked against the criteria (some
-	// tracks allow more than the reference vehicle survives there): new is opt-in until then
+	// new is the default: the tracks whose speed limit allows more than a vehicle survives in their curve (144 of them
+	// in 12 bundled sceneries) don't derail a train driven at the limit, physics.derailment.trustlimits below
 	enum class derailment_model { off, old, physical, monitor };
-	derailment_model derailment = derailment_model::monitor;
+	derailment_model derailment = derailment_model::physical;
 	// physics.derailment.trustlimits, with new: under the speed limit of a track (and 10 % and 5 km/h over it) the curve
 	// and the cant alone derail nothing, the limit is a defect of the scenery, told once in the log (derailment monitor:
 	// data:). what the couplings, a buckle or the damage of the track bring about derails at any speed, see
@@ -874,13 +874,13 @@ inline std::string_view name_of( global_settings::collision_model const Model ) 
         default: { return "new"; }
     }
 }
-// the models of physics.derailment by their names in eu07.ini: new, old, off or no, monitor (the default, also for a
-// name it doesn't know)
+// the models of physics.derailment by their names in eu07.ini: new (the default, also for a name it doesn't know), old,
+// off or no, monitor
 inline global_settings::derailment_model derailment_model_of(std::string_view const Name) {
-    if( Name == "new" ) { return global_settings::derailment_model::physical; }
     if( Name == "old" ) { return global_settings::derailment_model::old; }
     if( Name == "off" || Name == "no" ) { return global_settings::derailment_model::off; }
-    return global_settings::derailment_model::monitor;
+    if( Name == "monitor" ) { return global_settings::derailment_model::monitor; }
+    return global_settings::derailment_model::physical;
 }
 inline std::string_view name_of( global_settings::derailment_model const Model ) {
     switch( Model ) {

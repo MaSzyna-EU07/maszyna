@@ -1,5 +1,5 @@
 {
-  "description": "Switch thrown under a train running facing through it (#289 review 2b): as eu07_td_switch_thrown_facing_head, but zwr01 is thrown to track 1 when the locomotive has left the switch for track 2 (event of tor2p, set off by its rear axle), with the coaches still before and on the switch. The axles on the switch keep their way (track 2), those that come to the points after the throw take track 1: the second coach runs with its front bogie on the way to track 2 and its rear one on the way to track 1, and physics.derailment monitor tells in the log that it derails once its bogies turn under it more than in the tightest curve it is built for (Rmin=80 of its definition). The AI stops before the exit signal of track 2.",
+  "description": "Switch thrown under a train running facing through it (#289 review 2b): as eu07_td_switch_thrown_facing_head, but zwr01 is thrown to track 1 when the locomotive has left the switch for track 2 (event of tor2p, set off by its rear axle), with the coaches still before and on the switch. The axles on the switch keep their way (track 2), those that come to the points after the throw take track 1: the second coach runs with its front bogie on the way to track 2 and its rear one on the way to track 1, and physics.derailment monitor (set by the case, the default is new: see eu07_td_switch_thrown_facing_behind_derails) tells in the log that it derails once its bogies turn under it more than in the tightest curve it is built for (Rmin=80 of its definition). The AI stops before the exit signal of track 2.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_switch_thrown.scn",
@@ -60,6 +60,7 @@
     }
   ],
   "ini": [
-    "debuglog 11"
+    "debuglog 11",
+    "physics.derailment monitor"
   ]
 }
