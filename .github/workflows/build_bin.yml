@@ -556,6 +556,12 @@ jobs:
       - name: Unit tests of the crash tools
         run: python3 -m unittest discover -s tools/crash/tests -v
 
+      - name: Tests of the report server (Python and the Cloudflare Worker)
+        run: |
+          python3 -m unittest discover -s tools/crash/server -p "test_*.py" -v
+          node --version
+          node --test tools/crash/worker/test/*.test.js
+
       - name: Download the Windows build (AVX2)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
