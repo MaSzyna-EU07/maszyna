@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "world/worldgeometry.h"
 
 namespace gfx
 {
@@ -50,6 +51,15 @@ precipitation_kind constexpr SNOW{1.1f, 0.01f, 0.85f, 0.25f, 0.9f};
 double constexpr WIND_SHARE{0.5};
 // the camera faster than this from a frame to the next was moved, not driven or flown
 double constexpr CAMERA_JUMP{120.0};
+
+// a step of the camera in the local axes of the body at the camera, which the precipitation falls in; the step itself on the plane
+glm::dvec3 local_step(glm::dvec3 const &Step)
+{
+	auto const &body{world_geometry::current_body()};
+	if (!body.curved())
+		return Step;
+	return world_geometry::local_frame(body, Global.pCamera.Pos) * Step;
+}
 
 } // namespace
 
@@ -257,11 +267,20 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 			m_time = std::fmod(m_time + seconds, 3600.0);
 			if (m_camerastarted)
 			{
-				auto const velocity{(View.camera - m_lastcamera) / seconds};
+				auto const velocity{local_step(View.camera - m_lastcamera) / seconds};
 				if (glm::length(velocity) < CAMERA_JUMP)
 					m_cameravelocity = glm::mix(m_cameravelocity, velocity, 1.0 - std::exp(-10.0 * seconds));
 			}
 		}
+		// the rain and the snow fall in the local axes of the body at the camera, and their boxes go with its place in them. on the
+		// plane those axes are the world's, and the place is the camera. after a jump of 10 km or more the place starts again from the
+		// camera, a world position in an accumulator of local steps: on a curved body that moves the boxes once, as any jump does
+		if (false == world_geometry::current_body().curved())
+			m_place = View.camera;
+		else if (m_camerastarted && (glm::length(View.camera - m_lastcamera) < 10000.0))
+			m_place += local_step(View.camera - m_lastcamera);
+		else
+			m_place = View.camera;
 		m_lastcamera = View.camera;
 		m_camerastarted = true;
 	}
@@ -284,10 +303,11 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 	auto const second{static_cast<std::uint32_t>(count * BOX_SHARE[0])};
 	auto const third{static_cast<std::uint32_t>(count * (BOX_SHARE[0] + BOX_SHARE[1]))};
 	draw.counts = glm::uvec4{second, third, count, Snow ? 1u : 0u};
+	auto const place{world_geometry::current_body().curved() ? m_place + local_step(View.camera - m_lastcamera) : View.camera};
 	for (std::size_t box = 0; box < BOX_SIZE.size(); ++box)
 	{
 		auto const size{static_cast<double>(BOX_SIZE[box])};
-		draw.offsets[box] = glm::vec4{glm::vec3{glm::mod(m_drift[box] - glm::mod(View.camera, size), size)}, static_cast<float>(m_fall[box])};
+		draw.offsets[box] = glm::vec4{glm::vec3{glm::mod(m_drift[box] - glm::mod(place, size), size)}, static_cast<float>(m_fall[box])};
 	}
 	draw.sizes = glm::vec4{BOX_SIZE[0], BOX_SIZE[1], BOX_SIZE[2], 0.f};
 	auto const velocity{glm::vec3{glm::dvec3{simulation::Environment.wind()} * WIND_SHARE - m_cameravelocity}};
