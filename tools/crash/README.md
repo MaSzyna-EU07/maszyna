@@ -1,0 +1,65 @@
+# Crash reports of MaSzyna
+
+What happens when the simulator goes down, and how a maintainer gets from a player's "it crashed" to a line of code.
+
+## On the player's computer
+
+1. **The simulator** (`utilities/crashdump*.cpp`) writes a report folder `crashdumps/crash_<date>_<time>_<MSZ-id>/`:
+   `crash.dmp` (the full dump, stays home), `crash.upload.dmp` (a small dump: threads, stacks, modules, without the
+   environment, handles or the memory the stack points to), `crash.json` (`eu07.crash/1`: build, system, graphics
+   card and driver, phase, what it was doing, exception, the end of the log), `log.txt`, `errors.txt`.
+   Fast-fail crashes, which bypass the process's own handler, are written by `eu07_wer.dll` through Windows Error
+   Reporting (`crashdump.wer` in eu07.ini, on by default).
+   Every report has an id, `MSZ-XXXXX-XXXXX`, that the player can quote on Discord or in an issue.
+2. **The start marker** (`crashdumps/session.json`, `eu07.session/1`) lives from the start until the first frame
+   with the scenery loaded. Left behind by a process that's gone, it is a start that failed.
+3. **StarterNG** reads the marker before the next start and offers the safe mode (the other renderer, lower
+   settings, the shader cache made anew), shows the crash id after a crash, and, when a server is set, asks
+   whether to send the report. Nothing is sent without the player's word (`starter.crashreports`: ask, always,
+   never). What goes is `report.json` (crash.json with the user's name, home folder, computer name and e-mail
+   addresses taken out, plus a random installation id and the consent), `crash.upload.dmp` and the end of the log,
+   scrubbed the same way. A report that can't go now is tried again at a later start.
+
+## On the server: eu07.ingest/1
+
+One protocol, two implementations, the same tests:
+
+| | |
+|---|---|
+| `server/ingest_server.py` | one file, the standard library only: any machine with Python behind a TLS proxy |
+| `worker/` | a Cloudflare Worker over an R2 bucket (`wrangler.toml` says what to create first) |
+
+```
+PUT  /v1/reports/{crash id}            report package (.zip) from the starter      201 new, 200 already there
+GET  /v1/reports/{crash or short id}   the package                                 maintainer token
+GET  /v1/reports?since=<unix>          what came in since                           maintainer token
+PUT  /v1/symbols/{path}, /v1/builds/…  symbol store and build manifests from CI     CI token
+GET  /symbols/{path}, /builds/{name}   the symbol store, for cdb and the stackwalker  anyone
+```
+
+The server checks each package without trusting the sender (size, id, only the three expected names, the report
+names the same crash, the dump is a minidump), stores the same crash once however often it comes, limits uploads
+per address and per installation, and keeps reports for 90 days (`--purge` from cron, or the Worker's own cron).
+
+Until a server is deployed nothing changes for players: with no server set the starter offers nothing and sends
+nothing. Sentry can take over later behind the same starter interface (`ICrashTransport`).
+
+## For a maintainer
+
+```
+python3 tools/crash/analyze.py --id MSZ-7K3FQ-9QX2M --server https://… --token …   # one report, symbolized
+python3 tools/crash/analyze.py crashdumps/crash_…/                                  # a report folder or .zip
+```
+
+`analyze.py` takes the symbols from the build's symbol store (CI keeps one per build, `symstore.py`, and sends it to
+the server when `vars.EU07_SYMBOL_SERVER` and `secrets.EU07_SYMBOL_TOKEN` are set) and prints the crashing stack,
+the signature that groups the same crash across reports, and what crash.json says of the run.
+
+## Testing it
+
+```
+python3 -m unittest discover -s tools/crash/tests
+python3 -m unittest discover -s tools/crash/server -p "test_*.py"
+node --test tools/crash/worker/test/*.test.js
+eu07.exe -crashtest av|cpp|abort|stack|fastfail startup|afterload   # a real crash of a real build
+```
