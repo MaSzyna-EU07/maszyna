@@ -143,7 +143,11 @@ void TController::AutoRewident()
     // 1. Zebranie informacji o składzie pociągu, od czoła do końca
     std::vector<brake_setting::vehicle> consist;
     for (auto const *d = pVehicles[0]; d != nullptr; d = d->Next()) {
-        consist.emplace_back(brake_setting::describe(*d->physics, d == pVehicle));
+        // a powered vehicle works in the train when it's the one driven, has a driver of its own, or is worked from the
+        // driven one by multiple control (as CheckVehicles() counts ControlledEnginesCount); else it's hauled dead and
+        // counts into the length and mass of the train (Cw-1 §6, §19.2)
+        auto const working{d == pVehicle || d->Mechanik != nullptr || d->is_connected(pVehicle, Coupling::control)};
+        consist.emplace_back(brake_setting::describe(*d->physics, d == pVehicle, working));
     }
     // 2. Określenie typu pociągu i nastaw: by the brake instruction Cw-1 (eu07/maszyna#350), or as the releases before it did.
     // brakes are cut out (Cw-1 §19.9) only in a train (a bank engine's run included), not in a consist being shunted
