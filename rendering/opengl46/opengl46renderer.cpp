@@ -4970,35 +4970,6 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	auto const camera{m_colorpass.pass_camera.position()};
 	auto const range{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + margin};
 
-	auto const prefetch_material = [this, &camera](material_handle const Material) {
-		if (Material <= 0)
-		{
-			return;
-		}
-		auto const &material{m_materials.material(Material)};
-		for (auto const texture : material.textures)
-		{
-			m_textures.prefetch(texture, camera);
-		}
-		for (auto const &variant : material.texture_variants)
-		{
-			for (auto const texture : variant)
-			{
-				m_textures.prefetch(texture, camera);
-			}
-		}
-	};
-	auto const prefetch_model = [this, &camera](TModel3d *Model) {
-		if (Model == nullptr)
-		{
-			return;
-		}
-		for (auto const texture : Model_Textures(Model))
-		{
-			m_textures.prefetch(texture, camera);
-		}
-	};
-
 	// the sections around the camera, the same way Render(scene::basic_region *) picks them
 	int constexpr cellspersection{(scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE) * (scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE)};
 	auto const camerax{static_cast<int>(std::floor(camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
@@ -5016,101 +4987,23 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	{
 		auto const index{m_prefetchcursor % cellcount};
 		auto const sectionindex{static_cast<int>(index / cellspersection)};
-		auto const cellindex{index % cellspersection};
 		auto const row{originz + sectionindex / side};
 		auto const column{originx + sectionindex % side};
 		if (false == scene::section_in_region(row, column))
 		{
 			continue;
 		}
-		auto *section{region->find_section(row, column)};
-		if (section == nullptr)
+		if (auto *section{region->find_section(row, column)}; section != nullptr)
 		{
-			continue;
+			Prefetch_Cell(*section, index % cellspersection, camera, range, margin);
 		}
-		if ((cellindex == 0) && (glm::length(section->m_area.center - camera) - section->m_area.radius <= range))
-		{
-			for (auto const &shape : section->m_shapes)
-			{
-				prefetch_material(shape.data().material);
-			}
-		}
-		auto const &cell{section->m_cells[cellindex]};
-		if ((false == cell.m_active) || (glm::length(cell.m_area.center - camera) - cell.m_area.radius > range))
-		{
-			continue;
-		}
-		for (auto const &shape : cell.m_shapesopaque)
-		{
-			prefetch_material(shape.data().material);
-		}
-		for (auto const &shape : cell.m_shapestranslucent)
-		{
-			prefetch_material(shape.data().material);
-		}
-		for (auto const *track : cell.m_paths)
-		{
-			prefetch_material(track->m_material1);
-			prefetch_material(track->m_material2);
-			prefetch_material(track->m_sleeper_skin);
-			if (track->SwitchExtension != nullptr)
-			{
-				prefetch_material(track->SwitchExtension->m_material3);
-			}
-		}
-		// the instances which will be seen from within the margin. the ones asked for once aren't gone through again until they're
-		// out of reach, it's when their data could have been dropped
-		auto const prefetch_instances = [&](scene::basic_cell::instance_sequence const &Instances) {
-			for (auto *instance : Instances)
-			{
-				auto const distance{glm::length(instance->location() - camera)};
-				auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + margin};
-				if ((distance > reach) || (false == instance->visible()))
-				{
-					if (distance > reach + margin)
-					{
-						instance->m_texturesprefetched = false;
-					}
-					continue;
-				}
-				if (true == instance->m_texturesprefetched)
-				{
-					continue;
-				}
-				instance->m_texturesprefetched = true;
-				prefetch_model(instance->Model());
-				for (auto const skin : instance->Material()->replacable_skins)
-				{
-					prefetch_material(skin);
-				}
-			}
-		};
-		prefetch_instances(cell.m_instancesopaque);
-		prefetch_instances(cell.m_instancetranslucent);
 	}
 
 	auto const now{std::chrono::steady_clock::now()};
 	if (now - m_prefetchvehicletime >= std::chrono::seconds(1))
 	{
 		m_prefetchvehicletime = now;
-		for (auto *vehicle : simulation::Vehicles.sequence())
-		{
-			if ((vehicle == nullptr) || (glm::length(vehicle->vPosition - camera) - vehicle->radius() > range))
-			{
-				continue;
-			}
-			prefetch_model(vehicle->mdModel);
-			prefetch_model(vehicle->mdLowPolyInt);
-			prefetch_model(vehicle->mdLoad);
-			for (auto *attachment : vehicle->mdAttachments)
-			{
-				prefetch_model(attachment);
-			}
-			for (auto const skin : vehicle->m_materialdata.replacable_skins)
-			{
-				prefetch_material(skin);
-			}
-		}
+		Prefetch_Vehicles(camera, range);
 	}
 	// the data read for what wasn't drawn after all goes: when the camera went away from where it was read for (the instances which
 	// wanted it are out of reach then), or after a while (the details of models seen only from close, a turn not taken)
@@ -5118,6 +5011,129 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	{
 		m_prefetchdroptime = now;
 		m_textures.drop_read_ahead(std::chrono::minutes(5), camera, 2.0 * range);
+	}
+}
+
+// reads ahead the textures of the material, its variants included
+void opengl46_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Camera)
+{
+	if (Material <= 0)
+	{
+		return;
+	}
+	auto const &material{m_materials.material(Material)};
+	for (auto const texture : material.textures)
+	{
+		m_textures.prefetch(texture, Camera);
+	}
+	for (auto const &variant : material.texture_variants)
+	{
+		for (auto const texture : variant)
+		{
+			m_textures.prefetch(texture, Camera);
+		}
+	}
+}
+
+// reads ahead the textures of the model
+void opengl46_renderer::Prefetch_Model(TModel3d *Model, glm::dvec3 const &Camera)
+{
+	if (Model == nullptr)
+	{
+		return;
+	}
+	for (auto const texture : Model_Textures(Model))
+	{
+		m_textures.prefetch(texture, Camera);
+	}
+}
+
+// reads ahead the textures of what the cell of the section holds, and of the shapes of the section along with its first cell
+void opengl46_renderer::Prefetch_Cell(scene::basic_section &Section, std::size_t const Cellindex, glm::dvec3 const &Camera, double const Range, double const Margin)
+{
+	if ((Cellindex == 0) && (glm::length(Section.m_area.center - Camera) - Section.m_area.radius <= Range))
+	{
+		for (auto const &shape : Section.m_shapes)
+		{
+			Prefetch_Material(shape.data().material, Camera);
+		}
+	}
+	auto const &cell{Section.m_cells[Cellindex]};
+	if ((false == cell.m_active) || (glm::length(cell.m_area.center - Camera) - cell.m_area.radius > Range))
+	{
+		return;
+	}
+	for (auto const &shape : cell.m_shapesopaque)
+	{
+		Prefetch_Material(shape.data().material, Camera);
+	}
+	for (auto const &shape : cell.m_shapestranslucent)
+	{
+		Prefetch_Material(shape.data().material, Camera);
+	}
+	for (auto const *track : cell.m_paths)
+	{
+		Prefetch_Material(track->m_material1, Camera);
+		Prefetch_Material(track->m_material2, Camera);
+		Prefetch_Material(track->m_sleeper_skin, Camera);
+		if (track->SwitchExtension != nullptr)
+		{
+			Prefetch_Material(track->SwitchExtension->m_material3, Camera);
+		}
+	}
+	Prefetch_Instances(cell.m_instancesopaque, Camera, Margin);
+	Prefetch_Instances(cell.m_instancetranslucent, Camera, Margin);
+}
+
+// the instances which will be seen from within the margin. the ones asked for once aren't gone through again until they're out of
+// reach, it's when their data could have been dropped
+void opengl46_renderer::Prefetch_Instances(scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Margin)
+{
+	for (auto *instance : Instances)
+	{
+		auto const distance{glm::length(instance->location() - Camera)};
+		auto const reach{std::sqrt(instance->m_rangesquaredmax * Global.fDistanceFactor) + Margin};
+		if ((distance > reach) || (false == instance->visible()))
+		{
+			if (distance > reach + Margin)
+			{
+				instance->m_texturesprefetched = false;
+			}
+			continue;
+		}
+		if (true == instance->m_texturesprefetched)
+		{
+			continue;
+		}
+		instance->m_texturesprefetched = true;
+		Prefetch_Model(instance->Model(), Camera);
+		for (auto const skin : instance->Material()->replacable_skins)
+		{
+			Prefetch_Material(skin, Camera);
+		}
+	}
+}
+
+// reads ahead the textures of the vehicles within the range
+void opengl46_renderer::Prefetch_Vehicles(glm::dvec3 const &Camera, double const Range)
+{
+	for (auto *vehicle : simulation::Vehicles.sequence())
+	{
+		if ((vehicle == nullptr) || (glm::length(vehicle->vPosition - Camera) - vehicle->radius() > Range))
+		{
+			continue;
+		}
+		Prefetch_Model(vehicle->mdModel, Camera);
+		Prefetch_Model(vehicle->mdLowPolyInt, Camera);
+		Prefetch_Model(vehicle->mdLoad, Camera);
+		for (auto *attachment : vehicle->mdAttachments)
+		{
+			Prefetch_Model(attachment, Camera);
+		}
+		for (auto const skin : vehicle->m_materialdata.replacable_skins)
+		{
+			Prefetch_Material(skin, Camera);
+		}
 	}
 }
 
