@@ -532,8 +532,8 @@ int eu07_application::init(int Argc, char *Argv[])
 		session.shortId = crashdump::ShortId();
 		session.gitSha = GIT_SHA;
 		session.renderer = Global.GfxRenderer;
-		auto const *launcher{std::getenv("EU07_LAUNCHER")};
-		session.launcher = launcher != nullptr ? launcher : "";
+		auto const *launcherName{std::getenv("EU07_LAUNCHER")};
+		session.launcher = launcherName != nullptr ? launcherName : "";
 		auto const *safemode{std::getenv("EU07_SAFE_MODE")};
 		session.safeMode = (safemode != nullptr) && (std::string_view{safemode} == "1");
 		crashdump::BeginSession(session);
@@ -1710,7 +1710,7 @@ void eu07_application::apply_gpu_policy()
 	auto const *adapter{main_adapter()};
 	if (adapter == nullptr)
 	{
-		WriteLog("gpu policy " + std::to_string(policy->version) + ": no graphics adapter listed before the renderer starts, nothing checked");
+		WriteLog(std::format("gpu policy {}: no graphics adapter listed before the renderer starts, nothing checked", policy->version));
 		return;
 	}
 	gpupolicy::Gpu const gpu{adapter->vendor_id, adapter->device_id, crashdump::DriverVersionFromWindows(adapter->vendor_id, adapter->driver_version),
@@ -1718,9 +1718,8 @@ void eu07_application::apply_gpu_policy()
 	auto const verdict{gpupolicy::Evaluate(*policy, gpu)};
 	for (auto const *rule : verdict.matched)
 	{
-		WriteLog("gpu policy " + std::to_string(policy->version) + ": " + adapter->description + ", driver " + gpu.driver + ": rule " + rule->id + " (" +
-		         std::string{gpupolicy::ActionName(rule->action)} + ")" + (rule->note.empty() ? "" : ": " + rule->note) +
-		         (rule->link.empty() ? "" : " " + rule->link));
+		WriteLog(std::format("gpu policy {}: {}, driver {}: rule {} ({}){}{}{}{}", policy->version, adapter->description, gpu.driverVersion, rule->id,
+		                     gpupolicy::ActionName(rule->action), rule->note.empty() ? "" : ": ", rule->note, rule->link.empty() ? "" : " ", rule->link));
 	}
 	if ((verdict.decisive == nullptr) || (verdict.action == gpupolicy::Action::warn))
 	{

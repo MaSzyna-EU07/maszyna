@@ -127,6 +127,19 @@ void raise_open_files_limit()
 #endif
 }
 
+// what the end of a start leaves for the starter; true when the start failed
+bool endOfStart(int const initResult)
+{
+	// the start ended as the player asked (a window closed before the scenery): no start to recover from
+	if (initResult > 0)
+		crashdump::EndSession();
+	if (initResult >= 0)
+		return false;
+	// a start that failed gets a report too: the starter offers the safe mode for it, and the report says how far it got
+	crashdump::ReportFatal("start_failed", std::format("the start failed with {}", initResult));
+	return true;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -241,15 +254,8 @@ int main(int argc, char *argv[])
 		// after a failed start or an error caught above the log thread still runs, and what it hasn't written yet
 		// (why the start failed) would go with the process. after Application.exit() it has stopped already
 		finish_log();
-		// the start ended as the player asked (a window closed before the scenery): no start to recover from
-		if (initresult > 0)
-			crashdump::EndSession();
-		if (initresult < 0)
-		{
-			// a start that failed gets a report too: the starter offers the safe mode for it, and the report says how far it got
-			crashdump::ReportFatal("start_failed", std::format("the start failed with {}", initresult));
+		if (endOfStart(initresult))
 			exitcode = 1;
-		}
 	}
 #ifndef _WIN32
 	fflush(stdout);

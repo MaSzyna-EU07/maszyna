@@ -1148,7 +1148,7 @@ void draw_report_id()
 		auto const value{random()};
 		for (std::size_t part = 0; part < 4; ++part)
 		{
-			bytes[index + part] = static_cast<std::uint8_t>(value >> (8 * part));
+			bytes[index + part] = static_cast<std::byte>(value >> (8 * part));
 		}
 	}
 	auto const id{crashdump::MakeReportId(bytes)};
@@ -1518,13 +1518,25 @@ void crashdump_set_log_file(crashdump_log_file, std::string const &) {}
 namespace crashdump
 {
 
-void SetGpu(GpuInUse const &) {}
+void SetGpu(GpuInUse const &) 
+{
+	// the crash report is written on Windows only: elsewhere there is nothing to keep it for
+}
 
-void AddAdapter(AdapterSeen const &) {}
+void AddAdapter(AdapterSeen const &) 
+{
+	// the crash report is written on Windows only: elsewhere there is nothing to keep it for
+}
 
-void SetVehicle(std::string_view) {}
+void SetVehicle(std::string_view) 
+{
+	// the crash report is written on Windows only: elsewhere there is nothing to keep it for
+}
 
-void ReportFatal(std::string_view, std::string_view) {}
+void ReportFatal(std::string_view, std::string_view) 
+{
+	// the crash report is written on Windows only: elsewhere there is nothing to keep it for
+}
 
 std::string ShortId()
 {
@@ -1536,7 +1548,10 @@ std::string ReportUuid()
 	return {};
 }
 
-void EnableWerHelper(bool) {}
+void EnableWerHelper(bool) 
+{
+	// the crash report is written on Windows only: elsewhere there is nothing to keep it for
+}
 
 } // namespace crashdump
 

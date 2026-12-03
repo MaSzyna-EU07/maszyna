@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <span>
 #include <string>
+#include <stdexcept>
 #include <string_view>
 
 namespace crashdump
@@ -114,9 +115,15 @@ std::optional<CrashTest> ParseCrashTest(std::string_view Kind, std::string_view 
 // the crash made when its moment comes; one at a time
 void ArmCrashTest(CrashTest Test);
 // makes the crash armed for Moment, if any; returns otherwise
+// what -crashtest cpp throws, and nothing catches
+class CrashTestException : public std::logic_error
+{
+  public:
+	using std::logic_error::logic_error;
+};
 void TriggerCrashTest(CrashTestMoment Moment);
 
-using ReportId = std::array<std::uint8_t, 16>;
+using ReportId = std::array<std::byte, 16>;
 // a random identifier as a version 4 UUID: Random with its version and variant bits set
 ReportId MakeReportId(ReportId Random);
 // 8-4-4-4-12 lowercase hex digits

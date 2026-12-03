@@ -31,7 +31,7 @@ inline constexpr std::string_view schema{"eu07.gpupolicy/1"};
 
 enum class Action
 {
-	none,
+	noAction,
 	warn, // a line in the log
 	unsupported, // the run is marked, in the log and in its crash reports
 	useOpenGl, // vulkan is not used, opengl instead; marked as unsupported too
@@ -56,7 +56,7 @@ struct Rule
 	std::string driverAtLeast;
 	std::string renderer; // "vulkan" or "opengl"
 	std::string system; // "windows", "wine" or "linux"
-	Action action{Action::none};
+	Action action{Action::noAction};
 	std::string note; // for the player and for whoever reads the report
 	std::string link;
 };
@@ -73,14 +73,14 @@ struct Gpu
 {
 	std::uint32_t vendorId{0};
 	std::uint32_t deviceId{0};
-	std::string driver; // as its maker numbers it
+	std::string driverVersion; // as its maker numbers it
 	std::string renderer;
 	std::string system;
 };
 
 struct Verdict
 {
-	Action action{Action::none};
+	Action action{Action::noAction};
 	// the rule that decided the action, and every rule that matched
 	Rule const *decisive{nullptr};
 	std::vector<Rule const *> matched;
