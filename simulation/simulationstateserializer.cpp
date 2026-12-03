@@ -103,9 +103,11 @@ restore_transformations( scene::scratch_data::location_data &Location, world_log
     Location.rotation = { Context.rotation_x, Context.rotation_y, Context.rotation_z };
 }
 
-// the order to replay the statements in, asked for by EU07_WORLD_REPLAY_ORDER: "file", the order of the file, by seeks on the tape;
-// "regions", the statements of the whole package first, then those of each region; "regions-first", the regions first. none with no variable or no table: then the tape
-// plays through as it was recorded
+// the order to replay the statements in, asked for by EU07_WORLD_REPLAY_ORDER, a debugging aid for the loading by regions of the next
+// steps and not a setting for players: "file", the order of the file, by seeks on the tape; "regions", the statements of the whole
+// package first, then those of each region; "regions-first", the regions first. the region orders don't load a real scenery yet:
+// the vehicles and the groups are of the whole package, and come before or after the tracks and nodes they need. none with no
+// variable or no table: then the tape plays through as it was recorded
 std::vector<std::size_t>
 replay_order( world_logic_cache::statement_table const &Table ) {
 
@@ -165,6 +167,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     world_logic_cache::load_settings settings;
     settings.load_traction = Global.bLoadTraction;
     settings.binary_terrain = Binaryterrain;
+    settings.file_binary_terrain = Global.file_binary_terrain;
     settings.prepend = Global.prepend_scn;
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
     std::ranges::sort( overrides );
@@ -182,9 +185,10 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         state->order = replay_order( table );
         if( false == state->order.empty() ) {
             WriteLog( "Logic cache: " + std::to_string( state->order.size() ) + " statements replayed in the order of EU07_WORLD_REPLAY_ORDER=" + std::getenv( "EU07_WORLD_REPLAY_ORDER" ) );
+            // the table and the files are needed only to seek on the tape
+            state->replaytable = std::move( table );
+            state->tapefiles = std::move( files );
         }
-        state->replaytable = std::move( table );
-        state->tapefiles = std::move( files );
         return state;
     }
     else {
@@ -343,7 +347,10 @@ state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::s
         restore_transformations( State.scratchpad.location, State.replaytable.contexts[ item.context ] );
         // a repeated name goes to the item of the later statement in the file, whatever the order they load in (D4)
         table_statement_order() = index;
-        if( auto const token { State.input.getToken<std::string>() }; false == token.empty() ) {
+        // the statement, and what follows it up to the next one, as the loop over the tape plays it: a stray token is a keyword
+        // there too. the read that ends the part replays what the tape holds after the statement (the closes of the files it
+        // ends), so the order of the file gives the order of the tape
+        for( auto token { State.input.getToken<std::string>() }; false == token.empty(); token = State.input.getToken<std::string>() ) {
             deserialize_statement( State, token );
         }
         table_statement_order().reset();
@@ -1489,7 +1496,7 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad ) {
 // only for the text file of the same name, and has no bearing on how the rest of the scenery is loaded.
 // a file which is to be read as text is added to Includes, for the caller to pass to the parser
 void
-include_terrain_file( std::string File, std::string &Includes, scene::scratch_data &Scratchpad ) {
+include_terrain_file( std::string File, std::string &Includes, scene::scratch_data &Scratchpad, cParser &Input ) {
 
     auto &binary { Scratchpad.binary };
 
@@ -1510,6 +1517,9 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
 
     auto const textfile { Global.asCurrentSceneryPath + File + ".txtf" };
     auto const binaryfile { Global.asCurrentSceneryPath + File + scene::binary_terrain_extension() };
+    // what the directive gives the parser depends on both files, so a recorded tape follows the changes of both
+    Input.recordFile( textfile );
+    Input.recordFile( binaryfile );
     auto const textpresent { FileExists( textfile ) };
     // binary file holds the geometry where the text alone puts it, it can't stand in for a file placed with an offset or rotation
     auto const relocated {
@@ -1602,10 +1612,15 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 	{
 		if (file.ends_with(".txtf") || file.ends_with(".btf"))
 		{
-			include_terrain_file(file, includes, Scratchpad);
+			include_terrain_file(file, includes, Scratchpad, Input);
 		}
 		else if (Global.file_binary_terrain && file.ends_with(".sbt"))
 		{
+			// whether the file can be used decides which terrain includes the scenery skips, so a recorded tape follows it
+			auto stem{file};
+			replace_slashes(stem);
+			erase_extension(stem);
+			Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + ".sbt"));
 			include_binary_terrain(file, Scratchpad);
 		}
 	}
