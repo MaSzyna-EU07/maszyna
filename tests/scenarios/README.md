@@ -430,6 +430,12 @@ vehicle holds one command at a time. The AI knows nothing of the genset: it clos
 and drives the timetable on it, at most 520 kW x 0.85 = 442 kW at the wheels (`traction_power`).
 `e6actad_catenary_td_timetable` is the same variant without the events: it stays on the catenary and takes several
 times that, which shows the check tells the two apart.
+`e6actad_genset_out_of_fuel` is the genset run with a tank of 1 l on the genset (`GensetFuelCapacity=1` added to the
+`Power:` line). The genset runs dry some 25 s after the train leaves, about 200 m out, at full power: the log says
+`Genset of <vehicle>: out of fuel`, the genset stops, the line breaker opens on the falling voltage and from 300 m on
+the train takes no traction force (`traction` `at_most` 0). The AI doesn't know why it lost the power (stage 3 of
+#536): it coasts on, and on 2026-12-03 it rolled past Przystanek at 20 km/h without braking, so the case doesn't
+check where the train ends.
 
 ### Heavy trains
 
