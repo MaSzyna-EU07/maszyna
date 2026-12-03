@@ -447,7 +447,6 @@ contact_result contact(definition const &Stop, state &Stop_state, contact_input 
 				result.travel += hit.crush1 + hit.crush2;
 				result.duration = std::min(Input.dt, result.duration + hit.duration);
 				velocity = hit.velocity;
-				time = Input.dt;
 				if (climbs(vehiclecrush)) {
 					auto const climbed{after_override(Stop, now, Input.mass, velocity)};
 					result.climbed = true;

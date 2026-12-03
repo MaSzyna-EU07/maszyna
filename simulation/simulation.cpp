@@ -158,12 +158,14 @@ void
 state_manager::report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice ) {
 
     auto const text { bufferstop::cell_text( Notice ) };
-    auto const tell { [ & ]( std::string const &Name ) {
+    auto const velocity { Notice.velocity };
+    auto const result { static_cast<double>( static_cast<int>( Notice.result ) ) };
+    auto const tell { [ &text, velocity, result, &Vehicle ]( std::string const &Name ) {
         if( auto *cell { Memory.find( Name ) } ) {
             cell->UpdateValues(
                 text,
-                Notice.velocity,
-                static_cast<double>( static_cast<int>( Notice.result ) ),
+                velocity,
+                result,
                 basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
         }
         if( auto *launched { Events.FindEvent( Name ) } ) {
