@@ -40,7 +40,7 @@ std::string_view constexpr LightOffName{"Light_Off00"};
 struct MeshPart
 {
 	std::string name;
-	std::string parent; // empty: the root of the model, or a part under it
+	std::string parent; // the mesh it's under; empty: a root of the model (a model may have several)
 	std::string material; // empty: no texture, the colour alone
 	glm::ivec3 colour{255, 255, 255};
 	double selfIllum{SelfIllumNever};
@@ -70,7 +70,7 @@ struct SpotLight
 class Model
 {
   public:
-	// the mesh of that name, made if there's none. Parent names a mesh made before, empty for the root; a parent not made
+	// the mesh of that name, made if there's none. Parent names a mesh made before, empty for a root; a parent not made
 	// yet is an error (std::invalid_argument), so the text lists every parent before its children
 	MeshPart &Mesh(std::string_view Name, std::string_view Parent = {}, std::string_view Material = {}, glm::ivec3 const &Colour = {255, 255, 255});
 	// a light under a mesh made before (std::invalid_argument otherwise)

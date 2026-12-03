@@ -349,11 +349,45 @@ TEST_CASE("t3d writer: an empty part is left out unless something is under it")
 	auto const submodels{readModel(model.Text({0.0, 0.0, 0.0}))};
 	CHECK(std::ranges::find(submodels, "unused", &ReadSubmodel::name) == submodels.end());
 	CHECK(named(submodels, "Light_On00").vertices.empty());
-	// a second part without a parent goes under the first one
+	// a second part without a parent is a root too, not a part of the first one
 	t3d::Model loose;
 	t3d::Builder{loose.Mesh("first"), 1.0}.Bar({0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, 0.1, 0.1);
 	t3d::Builder{loose.Mesh("second"), 1.0}.Bar({0.0, 1.0, 0.0}, {1.0, 1.0, 0.0}, 0.1, 0.1);
-	CHECK(named(readModel(loose.Text({0.0, 0.0, 0.0})), "second").parent == "first");
+	CHECK(named(readModel(loose.Text({0.0, 0.0, 0.0})), "second").parent == "none");
+}
+
+TEST_CASE("t3d writer: every parent in the text is a part written before it, also when the first part is left out")
+{
+	// the loader takes a parent only from the parts it has read so far (TModel3d::LoadFromTextFile)
+	auto const parentsWrittenBefore{[](std::vector<ReadSubmodel> const &Submodels) {
+		std::vector<std::string> written;
+		for (auto const &submodel : Submodels)
+		{
+			if (submodel.parent != "none" && std::ranges::find(written, submodel.parent) == written.end())
+			{
+				return false;
+			}
+			written.push_back(submodel.name);
+		}
+		return true;
+	}};
+	t3d::Model model;
+	model.Mesh("empty");
+	t3d::Builder{model.Mesh("body"), 1.0}.Bar({0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, 0.1, 0.1);
+	auto &group{model.Mesh("group")};
+	t3d::Builder{model.Mesh("leaf", "group"), 1.0}.Bar({0.0, 1.0, 0.0}, {1.0, 1.0, 0.0}, 0.1, 0.1);
+	t3d::Builder{model.Mesh("twig", "leaf"), 1.0}.Bar({0.0, 2.0, 0.0}, {1.0, 2.0, 0.0}, 0.1, 0.1);
+	model.Mesh(t3d::LightOnName, "group");
+	model.Light({.name = "lamp.star", .parent = std::string{t3d::LightOnName}});
+	auto const submodels{readModel(model.Text({0.0, 0.0, 0.0}))};
+	CHECK(group.points.empty());
+	CHECK(std::ranges::find(submodels, "empty", &ReadSubmodel::name) == submodels.end());
+	CHECK(named(submodels, "body").parent == "none");
+	CHECK(named(submodels, "group").parent == "none");
+	CHECK(named(submodels, "leaf").parent == "group");
+	CHECK(named(submodels, "twig").parent == "leaf");
+	CHECK(named(submodels, "Light_On00").parent == "group");
+	CHECK(parentsWrittenBefore(submodels));
 }
 
 TEST_CASE("t3d writer: the file is written into a folder made for it")
