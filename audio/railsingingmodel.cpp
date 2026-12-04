@@ -745,9 +745,17 @@ loops make_sound( unsigned const Rate, std::uint32_t const Seed ) {
 
 std::vector<double> BalanceCentres( double const Rate ) {
 
+    auto const top { std::min( 20000.0, 0.5 * Rate ) };
+    if( top <= measured_first ) {
+        return {};
+    }
+    // how many sixths of an octave from measured_first stay under the top, counted up front so that the loop runs on an
+    // integer. each centre is still the one before times 2^(1/6), as the sound has always been balanced over
+    auto const count { static_cast<std::size_t>( std::ceil( std::log2( top / measured_first ) * 6.0 ) ) };
     std::vector<double> centres;
+    centres.reserve( count );
     auto centre { measured_first };
-    while( centre < std::min( 20000.0, 0.5 * Rate ) ) {
+    for( std::size_t step = 0; step < count; ++step ) {
         centres.emplace_back( centre );
         centre *= std::pow( 2.0, 1.0 / 6.0 );
     }
