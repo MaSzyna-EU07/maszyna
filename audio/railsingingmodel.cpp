@@ -554,12 +554,7 @@ private:
             made.emplace_back( std::norm( data[ idx ] ) );
             measured.emplace_back( std::pow( 10.0, measured_level( frequency ) / 10.0 ) );
         }
-        std::vector<double> centres;
-        auto centre { measured_first };
-        while( centre < std::min( 20000.0, 0.5 * m_rate ) ) {
-            centres.emplace_back( centre );
-            centre *= std::pow( 2.0, 1.0 / 6.0 );
-        }
+        auto const centres { BalanceCentres( m_rate ) };
         auto const target { smoothed( frequencies, measured, centres.size() ) };
         auto const actual { smoothed( frequencies, made, centres.size() ) };
         std::vector<double> gains;
@@ -746,6 +741,17 @@ loops make_sound( unsigned const Rate, std::uint32_t const Seed ) {
         return {};
     }
     return sound_maker( Rate, Seed ).make();
+}
+
+std::vector<double> BalanceCentres( double const Rate ) {
+
+    std::vector<double> centres;
+    auto centre { measured_first };
+    while( centre < std::min( 20000.0, 0.5 * Rate ) ) {
+        centres.emplace_back( centre );
+        centre *= std::pow( 2.0, 1.0 / 6.0 );
+    }
+    return centres;
 }
 
 } // namespace audio::rail_singing

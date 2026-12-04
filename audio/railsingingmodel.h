@@ -123,4 +123,8 @@ using loops = std::array<std::vector<std::int16_t>, part_count>;
 std::size_t constexpr loop_length { std::size_t { 1 } << 18 };
 loops make_sound( unsigned Rate, std::uint32_t Seed );
 
+// the middles of the sixths of an octave the bands of the sound are balanced over: from 25 Hz up, below 20 kHz and below
+// half the given sample rate
+std::vector<double> BalanceCentres( double Rate );
+
 } // namespace audio::rail_singing
