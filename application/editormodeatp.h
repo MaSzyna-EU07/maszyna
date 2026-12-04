@@ -12,10 +12,12 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editortool.h"
 #include "world/TrackPointDefinition.h"
 
+#include <array>
 #include <cstddef>
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -31,25 +33,40 @@ struct TrackPointChanges
 	bool empty() const { return changed.empty() && created.empty() && removed.empty(); }
 };
 
-// the points of the train protection (ATP) on the tracks: placed by a click on a track, their facing, cell, data and model set,
-// listed. the SHP resonators for now, the points of the other systems once these are in the simulator
+// the points of the train protection (ATP) on the tracks: placed by a click on a track or at the signals, dragged from track to
+// track, bound to the signals they stand before, their facing, cell, data and model set, listed. the SHP resonators for now, the
+// points of the other systems once these are in the simulator
 class AtpTool final : public editor_tool
 {
   public:
-	AtpTool(editor_view &View, editor_history &History) : view{View}, history{History} {}
+	AtpTool(editor_view &View, editor_history &History, editor_signals &Signals) : view{View}, history{History}, signals{Signals} {}
 	void update() override;
 	void draw_overlay() const override;
 	void render_options() override;
 	void forget(scene::basic_node const *Node) override;
 	editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) override;
-	void SetOpen(bool const Open) { open = Open; }
+	void SetOpen(bool const Open)
+	{
+		open = Open;
+		if (false == Open)
+			grab = {};
+	}
 	bool IsOpen() const { return open; }
 	// what a click at the point of the track under the mouse does, for the label at the mouse; Valid: it does something
 	std::string Hover(TTrack const *Track, glm::dvec3 const &Point, bool &Valid);
-	// the click the last Hover() told of: a point placed, or the one under the mouse selected
+	// the press the last Hover() told of: a point placed, or the one under the mouse selected and taken to be dragged
 	void Click();
+	// a point taken by the press is dragged: Drag() follows the track under the mouse each frame, Release() puts it there
+	bool Grabbing() const { return grab.active; }
+	void Drag(TTrack const *Track, glm::dvec3 const &Point);
+	void Release();
+	// the point given selected and the camera taken to it (its model clicked elsewhere in the editor)
+	void SelectPoint(TrackPoint *Point);
 	// the tracks given changed, all of them if none is given: the points on them follow them
 	void TracksChanged(std::vector<TTrack *> const &Tracks);
+	// the signal moved from where Before tells to where After does: the points bound to it go with it, as far before it as they
+	// stood. returns: what they changed, a part of the step of the history of the move
+	TrackPointChanges FollowSignal(standing_signal const &Before, standing_signal const &After);
 	// a step of the history made or taken back: the panel shows the points as they are now
 	void AfterHistory();
 	// the selected point, nullptr for none
@@ -58,40 +75,86 @@ class AtpTool final : public editor_tool
 	static void Restore(TrackPointChanges const &Changes, bool const Undo, TrackPointChanges &Opposite);
 
   private:
+	// a point being dragged to another place
+	struct Grab
+	{
+		bool active{false};
+		bool moved{false}; // the mouse went farther than a click
+		glm::dvec2 pressed{0.0}; // [px] where the press was
+		TTrack const *track{nullptr}; // where it goes, nullptr while it's over no rail track
+		double offset{0.0};
+		glm::dvec3 place{0.0};
+		glm::dvec3 way{0.0, 0.0, 1.0};
+	};
+	// a signal found ahead of a place on the tracks
+	struct SignalAhead
+	{
+		standing_signal const *signal{nullptr};
+		double distance{0.0}; // [m] along the tracks
+		int way{1}; // the trains reading it run 1: towards the end of the path of the track of the place, -1: towards its start
+	};
+
 	editor_view &view;
 	editor_history &history;
+	editor_signals &signals;
 	bool open{false};
 	// what the next point placed is like
 	int towards{0}; // of the trains it faces: 0 both ways, 1 those running away from the camera, 2 those running towards it
 	bool withModel{true};
+	bool bindNew{true}; // a point placed by hand belongs to the signal ahead of it
+	// the points placed at the signals
+	double approach{200.0}; // [m] before the signal
+	std::array<bool, 3> kinds{true, true, true}; // the signals they go with: main, block, warning discs
 	// what the mouse is over
 	TrackPoint *hovered{nullptr};
 	TTrack const *target{nullptr};
 	glm::dvec3 targetPlace{0.0}; // on the axis of the target
 	glm::dvec3 targetWay{0.0, 0.0, 1.0}; // of the target there, towards the end of its path
+	double targetOffset{0.0};
+	Grab grab;
 	// the selected point and its fields being edited
 	TrackPoint *selected{nullptr};
 	TrackPointDefinition draft;
 	double draftOffset{0.0}; // of the draft along its track
 	std::string status;
 	bool refused{false};
+	// the signals of the scenery as they were looked at last, and those standing by each track
+	std::vector<standing_signal> known;
+	std::unordered_map<TTrack const *, std::vector<std::size_t>> knownOn;
+	double knownTime{-100.0};
 
 	void select(TrackPoint *Point);
 	// the facing of a point placed now: the way the trains it faces run, as the panel gives it, against the way of its track
 	TrackPointFacing facingOf(glm::dvec3 const &Way) const;
-	TrackPoint *place(TTrack const &Track, glm::dvec3 const &Point, TrackPointFacing const Facing);
+	TrackPoint *place(TTrack const &Track, double const Offset, TrackPointFacing const Facing);
 	// the draft given to the selected point: one step of the history
 	void commit();
 	void removeSelected();
+	// the selected point moved to the place given, keeping the way the trains it faces run: one step of the history
+	void moveSelected(TTrack const &Track, double const Offset);
 	void refuse(std::string Text);
+	TrackPoint *pointUnderMouse() const;
+	// the signals looked at again, at once (Force) or once they were looked at a while ago
+	void refreshSignals(bool const Force);
+	bool takes(standing_signal const &Signal) const;
+	// the nearest signal the point gets bound to, ahead of the place for the trains it faces, none if there's none near
+	std::optional<SignalAhead> signalAhead(TTrack const &Track, double const Offset, TrackPointFacing const Facing) const;
+	standing_signal const *signalNamed(std::string const &Name) const;
+	// the definition bound to the signal ahead of the place, or to none
+	void bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const;
+	// an SHP point Approach before each signal of the kinds chosen which has none: one step of the history
+	void placeAtSignals();
 	void renderNew();
+	void renderSignals();
 	void renderSelected();
+	void renderBinding();
 	void renderList();
 	bool renderModel(TrackPointModel &Model);
 	bool renderData(std::vector<std::pair<std::string, std::string>> &Data);
 	void focus(TrackPoint const &Point);
 	void selftestPlace(std::map<std::string, std::string> const &Values);
 	void selftestSet(std::map<std::string, std::string> const &Values);
+	void selftestMove(std::map<std::string, std::string> const &Values);
 	void selftestCount() const;
 
 	static TrackPoint *create(TrackPointDefinition const &Definition);

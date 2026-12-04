@@ -207,10 +207,21 @@ physics::AtpTelegram TrackPoint::Telegram(bool const Along) const
 void TrackPoint::Show()
 {
 	Hide();
-	if (m_editorremoved || track == nullptr || false == definition.model.has_value() || definition.model->file.empty() || simulation::Region == nullptr ||
-	    false == simulation::TrackPoints.ModelsReady())
+	if (definition.model.has_value())
+		showModel(*definition.model);
+}
+
+void TrackPoint::Preview(TrackPointModel const &Look)
+{
+	Hide();
+	showModel(Look);
+}
+
+void TrackPoint::showModel(TrackPointModel const &Look)
+{
+	if (m_editorremoved || track == nullptr || Look.file.empty() || simulation::Region == nullptr || false == simulation::TrackPoints.ModelsReady())
 		return;
-	auto const &look{*definition.model};
+	auto const &look{Look};
 	// the frame of the model is turned as a signal facing the trains is, the way the editor turns rezonator.inc
 	auto frame{headingOf(Facing()) + 180.0};
 	if (frame >= 360.0)
@@ -304,4 +315,12 @@ std::vector<TrackPoint *> const *TrackPointTable::On(TTrack const *Track) const
 {
 	auto const found{index.find(Track)};
 	return found != index.end() ? &found->second : nullptr;
+}
+
+TrackPoint *TrackPointTable::OfModel(scene::basic_node const *Node) const
+{
+	if (Node == nullptr)
+		return nullptr;
+	auto const found{std::ranges::find_if(m_items, [Node](TrackPoint const *Point) { return Point != nullptr && Point->Model() == Node; })};
+	return found != m_items.end() ? *found : nullptr;
 }

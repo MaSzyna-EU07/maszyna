@@ -14,11 +14,13 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
 #include "editor/editorFormat.hpp"
+#include "editor/editorTrack.hpp"
 
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #include "world/Segment.h"
 #include "world/Track.h"
 #include "world/TrackPoint.h"
@@ -29,23 +31,40 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <functional>
+#include <limits>
 #include <map>
+#include <optional>
+#include <string_view>
 
 namespace
 {
 
 double constexpr kOverlayRange{1500.0}; // [m] from the camera, the points drawn
 double constexpr kLabelRange{250.0}; // [m] the names of the points drawn
-float constexpr kPickRadius{14.f}; // [px] of the mouse, a point taken for the one clicked
+float constexpr kPickRadius{10.f}; // [px] of the mouse from the foot of a point, the point taken for the one clicked
+float constexpr kDragStart{6.f}; // [px] the mouse goes with the button held before a press is a drag
 double constexpr kStake{1.6}; // [m] the height of the mark of a point
-double constexpr kArrow{3.0}; // [m] the length of the arrow of the way the trains it faces run
+double constexpr kPost{0.07}; // [m] half the width of its post
+double constexpr kArrow{2.6}; // [m] the length of the arrow of the way the trains it faces run
+double constexpr kHead{0.9}; // [m] the length of its head
+double constexpr kShaft{0.11}; // [m] half the width of its shaft
+double constexpr kBarb{0.42}; // [m] half the width of its head
+double constexpr kThick{0.12}; // [m] half its thickness
+double constexpr kBindReach{1500.0}; // [m] ahead of a point, the farthest the signal it's bound to is looked for
+double constexpr kShiftReach{60.0}; // [m] a point placed at a signal goes farther back, off a switch, at most
+double constexpr kSignalsPeriod{2.0}; // [s] the signals are looked at again after
 
 ImU32 constexpr kShp{IM_COL32(255, 170, 40, 255)};
 ImU32 constexpr kSelected{IM_COL32(40, 220, 255, 255)};
 ImU32 constexpr kHovered{IM_COL32(255, 255, 255, 255)};
 ImU32 constexpr kTarget{IM_COL32(255, 170, 40, 140)};
+
+// the kinds of the signals an SHP point goes with, in the order of the switches of the panel
+std::array<std::string_view, 3> constexpr kSignalKinds{"main", "block", "warning"};
 
 // a rail track a point can be put on
 bool usable(TTrack const &Track)
@@ -53,32 +72,55 @@ bool usable(TTrack const &Track)
 	return (Track.iCategoryFlag & 15) == 1 && Track.eType == tt_Normal && false == Track.m_editorremoved && Track.CurrentSegment() != nullptr;
 }
 
-glm::dvec3 pointAt(TTrack const &Track, double const Offset)
+// a rail track a train runs on to a point or a signal: a plain one or a switch
+bool runnable(TTrack const &Track)
+{
+	return (Track.iCategoryFlag & 15) == 1 && (Track.eType == tt_Normal || Track.eType == tt_Switch) && false == Track.m_editorremoved && Track.CurrentSegment() != nullptr;
+}
+
+// the path of the track: of a switch the one given, the one it's set to for none
+TSegment const *segmentOf(TTrack const &Track, int const Path)
+{
+	if (Path >= 0 && Path < 2 && Track.eType == tt_Switch && Track.SwitchExtension != nullptr && Track.SwitchExtension->Segments[Path] != nullptr)
+		return Track.SwitchExtension->Segments[Path].get();
+	return Track.CurrentSegment().get();
+}
+
+glm::dvec3 pointOn(TSegment const &Segment, double const Offset)
 {
 	glm::dvec3 point{0.0};
 	glm::vec3 angles{0.f};
-	Track.CurrentSegment()->RaPositionGet(Offset, point, angles);
+	Segment.RaPositionGet(Offset, point, angles);
 	return point;
 }
 
-// [m] from the start of the path of the track, of its place nearest to the point
-double offsetOf(TTrack const &Track, glm::dvec3 const &Point)
+glm::dvec3 pointAt(TTrack const &Track, double const Offset)
 {
-	auto const &segment{*Track.CurrentSegment()};
-	auto const length{segment.GetLength()};
+	return pointOn(*Track.CurrentSegment(), Offset);
+}
+
+// [m] from the start of the path, of its place nearest to the point
+double offsetOn(TSegment const &Segment, glm::dvec3 const &Point)
+{
+	auto const length{Segment.GetLength()};
 	auto const steps{std::max(1, static_cast<int>(std::ceil(length * 2.0)))};
 	auto best{0.0};
-	auto nearest{glm::distance(pointAt(Track, 0.0), Point)};
+	auto nearest{glm::distance(pointOn(Segment, 0.0), Point)};
 	for (int i = 1; i <= steps; ++i)
 	{
 		auto const offset{length * i / steps};
-		if (auto const distance{glm::distance(pointAt(Track, offset), Point)}; distance < nearest)
+		if (auto const distance{glm::distance(pointOn(Segment, offset), Point)}; distance < nearest)
 		{
 			nearest = distance;
 			best = offset;
 		}
 	}
 	return best;
+}
+
+double offsetOf(TTrack const &Track, glm::dvec3 const &Point)
+{
+	return offsetOn(*Track.CurrentSegment(), Point);
 }
 
 // the way the path of the track goes at the place, towards its end, a unit in the plan
@@ -88,6 +130,164 @@ glm::dvec3 wayAt(TTrack const &Track, double const Offset)
 	auto way{pointAt(Track, std::min(length, Offset + 0.25)) - pointAt(Track, std::max(0.0, Offset - 0.25))};
 	way.y = 0.0;
 	return glm::length(way) > 1e-9 ? glm::normalize(way) : glm::dvec3{0.0, 0.0, 1.0};
+}
+
+TrackPointFacing facingFor(int const Way)
+{
+	return Way > 0 ? TrackPointFacing::along : TrackPointFacing::against;
+}
+
+// the facing of a point on a track going the way given there, read by the trains running the way Before in the plan
+TrackPointFacing facingKept(TrackPointFacing const Facing, glm::dvec3 const &Before, glm::dvec3 const &Way)
+{
+	if (Facing == TrackPointFacing::both)
+		return Facing;
+	return facingFor(glm::dot(Before, Way) >= 0.0 ? 1 : -1);
+}
+
+bool sameName(std::string const &A, std::string const &B)
+{
+	return A.size() == B.size() && ToLower(A) == ToLower(B);
+}
+
+// a place on the tracks, with the way a train runs there
+struct Walker
+{
+	TTrack *track{nullptr};
+	int path{-1}; // of a switch, the path it runs; -1 on a plain track
+	double offset{0.0}; // [m] along the path from its start
+	int way{1}; // 1 towards the end of the path, -1 towards its start
+};
+
+double lengthOf(Walker const &At)
+{
+	return segmentOf(*At.track, At.path)->GetLength();
+}
+
+// the walker onto the track joined at the end it runs to. returns: false where it can't go on: the line ends, a crossing, or a
+// switch run onto from its blades, whose path depends on how it's set
+bool stepOn(Walker &At)
+{
+	auto direction{static_cast<double>(At.way)};
+	auto *next{At.track->Connected(At.way, direction, At.track->eType == tt_Switch ? At.path : -1)};
+	if (next == nullptr || false == runnable(*next))
+		return false;
+	auto path{-1};
+	if (next->eType == tt_Switch)
+	{
+		if (direction > 0.0 || next->SwitchExtension == nullptr)
+			return false;
+		auto const &nexts{next->SwitchExtension->pNexts};
+		auto const *found{std::ranges::find(nexts, At.track)};
+		if (found == std::end(nexts))
+			return false;
+		path = static_cast<int>(found - std::begin(nexts));
+	}
+	At.track = next;
+	At.path = path;
+	At.way = direction > 0.0 ? 1 : -1;
+	At.offset = At.way > 0 ? 0.0 : lengthOf(At);
+	return true;
+}
+
+// what is looked for along a stretch of a path the walker runs, from where it is to To; Walked: [m] from the start of the walk to
+// it. returns: true once it's found, the walk stops there
+using StretchVisit = std::function<bool(Walker const &At, double const To, double const Walked)>;
+
+// the walker run Distance along the tracks, the stretches passed handed to Visit. returns: [m] how far it went, less than Distance
+// where the tracks end or split or Visit found what it looked for
+double walk(Walker &At, double const Distance, StretchVisit const &Visit)
+{
+	auto walked{0.0};
+	while (true)
+	{
+		auto const room{At.way > 0 ? lengthOf(At) - At.offset : At.offset};
+		auto const run{std::clamp(Distance - walked, 0.0, std::max(0.0, room))};
+		auto const to{At.offset + At.way * run};
+		if (Visit && Visit(At, to, walked))
+			return walked;
+		walked += run;
+		At.offset = to;
+		if (walked >= Distance - 1e-9 || false == stepOn(At))
+			return walked;
+	}
+}
+
+// the walker back from where the trains reading it read the signal, Distance against the way they run, onto a plain track.
+// Passed: the tracks it went over. returns: false where the tracks end or split before
+bool walkBack(standing_signal const &Signal, double const Distance, Walker &At, std::vector<TTrack *> &Passed)
+{
+	Passed.clear();
+	if (Signal.track == nullptr || Signal.facing == 0 || false == runnable(*Signal.track))
+		return false;
+	At = {Signal.track, -1, offsetOf(*Signal.track, Signal.position), -Signal.facing};
+	auto const visit = [&Passed](Walker const &Stretch, double, double) {
+		if (Passed.empty() || Passed.back() != Stretch.track)
+			Passed.push_back(Stretch.track);
+		return false;
+	};
+	if (walk(At, Distance, visit) < Distance - 1e-6)
+		return false;
+	// a point lies on a plain track: off a switch it goes farther back
+	auto shifted{0.0};
+	while (At.track->eType != tt_Normal)
+	{
+		if (shifted >= kShiftReach || walk(At, 1.0, visit) < 1.0 - 1e-6)
+			return false;
+		shifted += 1.0;
+	}
+	return usable(*At.track);
+}
+
+// the place of the signal lies on the stretch of the walker, to To
+bool onStretch(Walker const &Stretch, double const To, double const At)
+{
+	if (Stretch.way > 0)
+		return At >= Stretch.offset - 1e-6 && At <= To + 1e-6;
+	return At <= Stretch.offset + 1e-6 && At >= To - 1e-6;
+}
+
+// [m] along the tracks from the place on, the way given, to where the trains running that way read the signal; none past Reach
+std::optional<double> distanceTo(Walker At, standing_signal const &Signal, double const Reach)
+{
+	std::optional<double> result;
+	walk(At, Reach, [&Signal, &result](Walker const &Stretch, double const To, double const Walked) {
+		if (Stretch.track != Signal.track || Signal.facing != Stretch.way)
+			return false;
+		auto const at{offsetOn(*segmentOf(*Stretch.track, Stretch.path), Signal.position)};
+		if (false == onStretch(Stretch, To, at))
+			return false;
+		result = Walked + std::abs(at - Stretch.offset);
+		return true;
+	});
+	return result;
+}
+
+// the ways the trains reading a point run, 1 towards the end of the path of its track, -1 towards its start
+std::vector<int> waysOf(TrackPointFacing const Facing)
+{
+	switch (Facing)
+	{
+	case TrackPointFacing::along: return {1};
+	case TrackPointFacing::against: return {-1};
+	default: return {1, -1};
+	}
+}
+
+// an older SHP resonator on the track: an event of rezonator.inc, named <name>_shp
+bool olderResonator(TTrack &Track)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto const &event : editor_track::events(Track, list))
+			if (ToLower(event.first).ends_with("_shp"))
+				return true;
+	return false;
+}
+
+bool shpPointOn(TTrack const &Track)
+{
+	auto const *points{simulation::TrackPoints.On(&Track)};
+	return points != nullptr && std::ranges::any_of(*points, [](TrackPoint const *Point) { return Point->Definition().system == physics::AtpSystem::shp; });
 }
 
 char const *facingLabel(TrackPointFacing const Facing)
@@ -109,25 +309,172 @@ void drawLabel(ImDrawList *Drawlist, ImVec2 const &At, ImU32 const Colour, std::
 	Drawlist->AddText({from.x + 3.f, from.y + 2.f}, Colour, Text.c_str());
 }
 
-// an arrow along the plan from the point, the way given
-void drawArrow(screen_projection const &Projection, ImDrawList *Drawlist, glm::dvec3 const &From, glm::dvec3 const &Way, ImU32 const Colour)
+// a face of the mark of a point, a convex polygon
+struct Face
 {
-	auto const tip{From + Way * kArrow};
-	glm::dvec3 const side{Way.z, 0.0, -Way.x};
-	Projection.line(Drawlist, From, tip, Colour, 2.5f);
-	Projection.line(Drawlist, tip, tip - Way * 0.8 + side * 0.5, Colour, 2.5f);
-	Projection.line(Drawlist, tip, tip - Way * 0.8 - side * 0.5, Colour, 2.5f);
+	std::array<glm::dvec3, 4> corners{};
+	int count{4};
+	double shade{1.0}; // of its colour, by the way it faces the light
+};
+
+// a prism standing on the convex outline given in the plan, from Low to High
+void addPrism(std::vector<Face> &Faces, std::array<glm::dvec3, 4> const &Outline, int const Count, double const Low, double const High)
+{
+	glm::dvec3 const light{glm::normalize(glm::dvec3{0.45, 0.0, 0.8})};
+	glm::dvec3 middle{0.0};
+	for (int i = 0; i < Count; ++i)
+		middle += Outline[i];
+	middle /= static_cast<double>(Count);
+	Face top;
+	Face bottom;
+	top.count = Count;
+	bottom.count = Count;
+	bottom.shade = 0.4;
+	for (int i = 0; i < Count; ++i)
+	{
+		top.corners[i] = {Outline[i].x, High, Outline[i].z};
+		bottom.corners[i] = {Outline[i].x, Low, Outline[i].z};
+		auto const &from{Outline[i]};
+		auto const &to{Outline[(i + 1) % Count]};
+		Face side;
+		side.corners = {glm::dvec3{from.x, Low, from.z}, glm::dvec3{to.x, Low, to.z}, glm::dvec3{to.x, High, to.z}, glm::dvec3{from.x, High, from.z}};
+		auto outward{0.5 * (from + to) - middle};
+		outward.y = 0.0;
+		if (glm::length(outward) > 1e-9)
+			outward = glm::normalize(outward);
+		side.shade = 0.55 + 0.35 * std::max(0.0, glm::dot(outward, light));
+		Faces.push_back(side);
+	}
+	Faces.push_back(top);
+	Faces.push_back(bottom);
 }
 
-// the mark of a point: a stake with the arrows of the ways the trains it faces run
-void drawPoint(screen_projection const &Projection, ImDrawList *Drawlist, glm::dvec3 const &Place, glm::dvec3 const &Way, TrackPointFacing const Facing, ImU32 const Colour)
+// an arrow in the plan from the point the way given, Height over it: a shaft and a head, both with some thickness
+void addArrow(std::vector<Face> &Faces, glm::dvec3 const &From, glm::dvec3 const &Way, double const Height)
 {
-	auto const top{Place + glm::dvec3{0.0, kStake, 0.0}};
-	Projection.line(Drawlist, Place, top, Colour, 3.f);
+	glm::dvec3 const side{Way.z, 0.0, -Way.x};
+	auto const start{From + Way * (kPost + 0.05)};
+	auto const neck{From + Way * (kArrow - kHead)};
+	auto const tip{From + Way * kArrow};
+	auto const low{Height - kThick};
+	auto const high{Height + kThick};
+	addPrism(Faces, {start - side * kShaft, neck - side * kShaft, neck + side * kShaft, start + side * kShaft}, 4, low, high);
+	addPrism(Faces, {neck - side * kBarb, tip, neck + side * kBarb, glm::dvec3{0.0}}, 3, low, high);
+}
+
+// the mark of a point: a post with the arrows of the ways the trains it faces run on its top
+std::vector<Face> markOf(glm::dvec3 const &Place, glm::dvec3 const &Way, TrackPointFacing const Facing)
+{
+	std::vector<Face> faces;
+	glm::dvec3 const side{Way.z, 0.0, -Way.x};
+	auto const top{Place.y + kStake};
+	addPrism(faces, {Place - Way * kPost - side * kPost, Place + Way * kPost - side * kPost, Place + Way * kPost + side * kPost, Place - Way * kPost + side * kPost}, 4, Place.y, top - kThick);
 	if (Facing != TrackPointFacing::against)
-		drawArrow(Projection, Drawlist, top, Way, Colour);
+		addArrow(faces, glm::dvec3{Place.x, 0.0, Place.z}, Way, top);
 	if (Facing != TrackPointFacing::along)
-		drawArrow(Projection, Drawlist, top, -Way, Colour);
+		addArrow(faces, glm::dvec3{Place.x, 0.0, Place.z}, -Way, top);
+	return faces;
+}
+
+// the face on the screen; false if a corner of it is behind the camera
+bool projected(screen_projection const &Projection, Face const &Face, std::array<ImVec2, 4> &Screen)
+{
+	for (int i = 0; i < Face.count; ++i)
+		if (false == Projection.project(Face.corners[i], Screen[i]))
+			return false;
+	return true;
+}
+
+ImU32 shaded(ImU32 const Colour, double const Shade)
+{
+	auto const channel = [Colour, Shade](unsigned const Shift) { return static_cast<ImU32>(std::clamp(static_cast<double>((Colour >> Shift) & 0xFFu) * Shade, 0.0, 255.0)) << Shift; };
+	return channel(IM_COL32_R_SHIFT) | channel(IM_COL32_G_SHIFT) | channel(IM_COL32_B_SHIFT) | (Colour & IM_COL32_A_MASK);
+}
+
+double faceDepth(Face const &Face, glm::dvec3 const &Camera)
+{
+	glm::dvec3 middle{0.0};
+	for (int i = 0; i < Face.count; ++i)
+		middle += Face.corners[i];
+	return glm::distance(middle / static_cast<double>(Face.count), Camera);
+}
+
+// the polygon of the screen turned clockwise, as the smoothed fill of ImGui takes it
+void clockwise(std::array<ImVec2, 4> &Screen, int const Count)
+{
+	auto area{0.f};
+	for (int i = 0; i < Count; ++i)
+	{
+		auto const &a{Screen[i]};
+		auto const &b{Screen[(i + 1) % Count]};
+		area += a.x * b.y - b.x * a.y;
+	}
+	if (area < 0.f)
+		std::reverse(Screen.begin(), Screen.begin() + Count);
+}
+
+void drawMark(screen_projection const &Projection, ImDrawList *Drawlist, glm::dvec3 const &Place, glm::dvec3 const &Way, TrackPointFacing const Facing, ImU32 const Colour)
+{
+	auto faces{markOf(Place, Way, Facing)};
+	// the farthest first, so the nearer ones cover them
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	std::ranges::sort(faces, std::greater<>{}, [&camera](Face const &Face) { return faceDepth(Face, camera); });
+	auto const outline{shaded(Colour, 0.3)};
+	for (auto const &face : faces)
+	{
+		std::array<ImVec2, 4> screen;
+		if (false == projected(Projection, face, screen))
+			continue;
+		clockwise(screen, face.count);
+		Drawlist->AddConvexPolyFilled(screen.data(), face.count, shaded(Colour, face.shade));
+		Drawlist->AddPolyline(screen.data(), face.count, outline, ImDrawFlags_Closed, 1.f);
+	}
+}
+
+// the point of the screen is Margin or less from the edge of the convex polygon
+bool nearEdge(std::array<ImVec2, 4> const &Polygon, int const Count, ImVec2 const &Point, float const Margin)
+{
+	for (int i = 0; i < Count; ++i)
+	{
+		auto const &a{Polygon[i]};
+		auto const &b{Polygon[(i + 1) % Count]};
+		ImVec2 const edge{b.x - a.x, b.y - a.y};
+		auto const length2{edge.x * edge.x + edge.y * edge.y};
+		auto const t{length2 > 1e-6f ? std::clamp(((Point.x - a.x) * edge.x + (Point.y - a.y) * edge.y) / length2, 0.f, 1.f) : 0.f};
+		auto const dx{a.x + edge.x * t - Point.x};
+		auto const dy{a.y + edge.y * t - Point.y};
+		if (dx * dx + dy * dy <= Margin * Margin)
+			return true;
+	}
+	return false;
+}
+
+// the point of the screen lies within the convex polygon, or within Margin of its edges
+bool inside(std::array<ImVec2, 4> const &Polygon, int const Count, ImVec2 const &Point, float const Margin)
+{
+	auto positive{false};
+	auto negative{false};
+	for (int i = 0; i < Count; ++i)
+	{
+		auto const &a{Polygon[i]};
+		auto const &b{Polygon[(i + 1) % Count]};
+		auto const cross{(b.x - a.x) * (Point.y - a.y) - (b.y - a.y) * (Point.x - a.x)};
+		positive = positive || cross > 0.f;
+		negative = negative || cross < 0.f;
+	}
+	return (false == (positive && negative)) || nearEdge(Polygon, Count, Point, Margin);
+}
+
+// the mouse is over the mark of the point or by its foot, where its model stands
+bool marked(screen_projection const &Projection, TrackPoint const &Point, ImVec2 const &Mouse)
+{
+	if (Projection.mouse_distance2(Point.Place()) <= kPickRadius * kPickRadius)
+		return true;
+	auto const faces{markOf(Point.Place(), Point.Way(), Point.Definition().facing)};
+	return std::ranges::any_of(faces, [&Projection, &Mouse](Face const &Face) {
+		std::array<ImVec2, 4> screen;
+		return projected(Projection, Face, screen) && inside(screen, Face.count, Mouse, 3.f);
+	});
 }
 
 // a name for a point placed now, of its system, one no other point has
@@ -142,14 +489,15 @@ std::string pointName(physics::AtpSystem const System)
 	return name;
 }
 
-bool vectorField(char const *Label, glm::dvec3 &Value)
+// three numbers dragged with the mouse, or typed after a double click. Live: they changed while being dragged. returns: they were
+// changed and let go
+bool dragField(char const *Label, glm::dvec3 &Value, float const Speed, char const *Format, bool &Live)
 {
-	std::array<float, 3> values{static_cast<float>(Value.x), static_cast<float>(Value.y), static_cast<float>(Value.z)};
-	ImGui::InputFloat3(Label, values.data(), "%.2f");
-	if (false == ImGui::IsItemDeactivatedAfterEdit())
-		return false;
-	Value = {values[0], values[1], values[2]};
-	return true;
+	if (ImGui::DragScalarN(Label, ImGuiDataType_Double, &Value.x, 3, Speed, nullptr, nullptr, Format) && ImGui::IsItemActive())
+		Live = true;
+	auto const done{ImGui::IsItemDeactivatedAfterEdit()};
+	item_tooltip("Drag to change, double click to type a value");
+	return done;
 }
 
 bool textField(char const *Label, std::string &Value)
@@ -187,9 +535,19 @@ void AtpTool::select(TrackPoint *Point)
 	draftOffset = Point->Offset();
 }
 
+void AtpTool::SelectPoint(TrackPoint *Point)
+{
+	select(Point);
+	status.clear();
+	refused = false;
+	if (Point != nullptr)
+		focus(*Point);
+}
+
 void AtpTool::AfterHistory()
 {
 	hovered = nullptr;
+	grab = {};
 	if (selected != nullptr && selected->m_editorremoved)
 		selected = nullptr;
 	select(selected);
@@ -212,39 +570,47 @@ TrackPointFacing AtpTool::facingOf(glm::dvec3 const &Way) const
 	return away == (towards == 1) ? TrackPointFacing::along : TrackPointFacing::against;
 }
 
-std::string AtpTool::Hover(TTrack const *Track, glm::dvec3 const &Point, bool &Valid)
+TrackPoint *AtpTool::pointUnderMouse() const
 {
-	Valid = false;
-	hovered = nullptr;
-	target = nullptr;
-	// a point near the mouse is selected rather than another put by it
 	screen_projection const projection;
-	auto best{kPickRadius * kPickRadius};
+	auto const &mouse{ImGui::GetIO().MousePos};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	TrackPoint *found{nullptr};
+	auto nearest{std::numeric_limits<double>::max()};
 	for (auto *point : simulation::TrackPoints.sequence())
 	{
 		if (point == nullptr || point->m_editorremoved || point->Track() == nullptr)
 			continue;
-		if (auto const distance{projection.mouse_distance2(point->Place() + glm::dvec3{0.0, kStake, 0.0})}; distance < best)
-		{
-			best = distance;
-			hovered = point;
-		}
+		auto const distance{glm::distance(point->Place(), camera)};
+		if ((false == Global.EditorOrtho && distance > kOverlayRange) || distance >= nearest || false == marked(projection, *point, mouse))
+			continue;
+		nearest = distance;
+		found = point;
 	}
+	return found;
+}
+
+std::string AtpTool::Hover(TTrack const *Track, glm::dvec3 const &Point, bool &Valid)
+{
+	Valid = false;
+	target = nullptr;
+	// a point under the mouse is selected rather than another put by it
+	hovered = pointUnderMouse();
 	if (hovered != nullptr)
 	{
 		Valid = true;
-		return format(STR_C("Click: select the point %s"), hovered->name().c_str());
+		return format(STR_C("Click: select the point %s, drag: move it along the tracks"), hovered->name().c_str());
 	}
 	if (Track == nullptr)
 		return STR("Click a rail track to put an SHP point on it");
 	if (false == usable(*Track))
 		return STR("An SHP point goes on a plain rail track, not on a switch nor a road");
-	auto const offset{offsetOf(*Track, Point)};
+	targetOffset = offsetOf(*Track, Point);
 	target = Track;
-	targetPlace = pointAt(*Track, offset);
-	targetWay = wayAt(*Track, offset);
+	targetPlace = pointAt(*Track, targetOffset);
+	targetWay = wayAt(*Track, targetOffset);
 	Valid = true;
-	return format(STR_C("Click: an SHP point here, %.1f m from the start of the track"), offset);
+	return format(STR_C("Click: an SHP point here, %.1f m from the start of the track"), targetOffset);
 }
 
 void AtpTool::Click()
@@ -254,26 +620,86 @@ void AtpTool::Click()
 	{
 		select(hovered);
 		status.clear();
+		auto const &mouse{ImGui::GetIO().MousePos};
+		grab = {};
+		grab.active = true;
+		grab.pressed = {mouse.x, mouse.y};
 		return;
 	}
 	if (target == nullptr)
 		return;
-	if (auto *point{place(*target, targetPlace, facingOf(targetWay))}; point != nullptr)
+	auto *point{place(*target, targetOffset, facingOf(targetWay))};
+	if (point == nullptr)
+		return;
+	if (point->Definition().signal.empty())
 		status = format(STR_C("The SHP point %s placed. Ctrl+Z takes it back"), point->name().c_str());
+	else
+		status = format(STR_C("The SHP point %s placed, it belongs to the signal %s. Ctrl+Z takes it back"), point->name().c_str(), point->Definition().signal.c_str());
 }
 
-TrackPoint *AtpTool::place(TTrack const &Track, glm::dvec3 const &Point, TrackPointFacing const Facing)
+void AtpTool::Drag(TTrack const *Track, glm::dvec3 const &Point)
+{
+	if (false == grab.active || selected == nullptr)
+		return;
+	auto const &mouse{ImGui::GetIO().MousePos};
+	if (false == grab.moved && glm::distance(glm::dvec2{mouse.x, mouse.y}, grab.pressed) <= kDragStart)
+		return;
+	grab.moved = true;
+	// off the rail tracks it stays where it was over one last
+	if (Track == nullptr || false == usable(*Track))
+		return;
+	grab.track = Track;
+	grab.offset = offsetOf(*Track, Point);
+	grab.place = pointAt(*Track, grab.offset);
+	grab.way = wayAt(*Track, grab.offset);
+}
+
+void AtpTool::Release()
+{
+	auto const dropped{grab};
+	grab = {};
+	if (false == dropped.moved || dropped.track == nullptr || selected == nullptr || dropped.track->m_editorremoved)
+		return;
+	moveSelected(*dropped.track, dropped.offset);
+}
+
+void AtpTool::moveSelected(TTrack const &Track, double const Offset)
+{
+	if (selected == nullptr)
+		return;
+	refused = false;
+	refreshSignals(false);
+	auto const before{selected->Facing()};
+	draft = selected->Definition();
+	draft.position = pointAt(Track, Offset);
+	draft.track = Track.name() != "none" ? Track.name() : std::string{};
+	draft.facing = facingKept(draft.facing, before, wayAt(Track, Offset));
+	if (bindNew || false == draft.signal.empty())
+		bind(draft, Track, Offset);
+	commit();
+	if (refused)
+		return;
+	if (selected->Definition().signal.empty())
+		status = format(STR_C("The point %s moved. Ctrl+Z takes it back"), selected->name().c_str());
+	else
+		status = format(STR_C("The point %s moved, it belongs to the signal %s. Ctrl+Z takes it back"), selected->name().c_str(), selected->Definition().signal.c_str());
+}
+
+TrackPoint *AtpTool::place(TTrack const &Track, double const Offset, TrackPointFacing const Facing)
 {
 	if (simulation::Region == nullptr)
 		return nullptr;
+	refreshSignals(false);
 	TrackPointDefinition definition;
-	definition.position = Point;
+	definition.position = pointAt(Track, Offset);
 	if (false == Track.name().empty() && Track.name() != "none")
 		definition.track = Track.name();
 	definition.facing = Facing;
 	definition.system = physics::AtpSystem::shp;
 	if (withModel)
 		definition.model = ShpResonatorModel();
+	if (bindNew)
+		bind(definition, Track, Offset);
 	auto *point{create(definition)};
 	if (point == nullptr)
 		return nullptr;
@@ -298,6 +724,7 @@ void AtpTool::commit()
 	{
 		refuse(format(STR_C("The point can't be changed: %s"), reason.c_str()));
 		select(selected);
+		selected->Show();
 		return;
 	}
 	TrackPointChanges changes;
@@ -366,6 +793,163 @@ void AtpTool::TracksChanged(std::vector<TTrack *> const &Tracks)
 	select(selected);
 }
 
+void AtpTool::refreshSignals(bool const Force)
+{
+	auto const now{ImGui::GetTime()};
+	if (false == Force && now - knownTime < kSignalsPeriod)
+		return;
+	knownTime = now;
+	signals.standing_signals(known, Force);
+	knownOn.clear();
+	for (std::size_t i = 0; i < known.size(); ++i)
+		if (known[i].track != nullptr && known[i].facing != 0)
+			knownOn[known[i].track].push_back(i);
+}
+
+bool AtpTool::takes(standing_signal const &Signal) const
+{
+	for (std::size_t i = 0; i < kSignalKinds.size(); ++i)
+		if (kinds[i] && Signal.kind == kSignalKinds[i])
+			return true;
+	return false;
+}
+
+std::optional<AtpTool::SignalAhead> AtpTool::signalAhead(TTrack const &Track, double const Offset, TrackPointFacing const Facing) const
+{
+	std::optional<SignalAhead> best;
+	for (auto const way : waysOf(Facing))
+	{
+		Walker at{const_cast<TTrack *>(&Track), -1, Offset, way}; // NOSONAR: the walker only reads the tracks, Connected() hands them out non-const
+		walk(at, kBindReach, [this, way, &best](Walker const &Stretch, double const To, double const Walked) {
+			auto const found{knownOn.find(Stretch.track)};
+			if (found == knownOn.end())
+				return false;
+			for (auto const index : found->second)
+			{
+				auto const &signal{known[index]};
+				auto const at{offsetOn(*segmentOf(*Stretch.track, Stretch.path), signal.position)};
+				if (signal.facing != Stretch.way || false == takes(signal) || false == onStretch(Stretch, To, at))
+					continue;
+				if (auto const distance{Walked + std::abs(at - Stretch.offset)}; false == best.has_value() || distance < best->distance)
+					best = SignalAhead{&signal, distance, way};
+			}
+			return best.has_value() && best->way == way;
+		});
+	}
+	return best;
+}
+
+standing_signal const *AtpTool::signalNamed(std::string const &Name) const
+{
+	if (Name.empty())
+		return nullptr;
+	auto const found{std::ranges::find_if(known, [&Name](standing_signal const &Signal) { return sameName(Signal.name, Name); })};
+	return found != known.end() ? &*found : nullptr;
+}
+
+void AtpTool::bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const
+{
+	auto const ahead{signalAhead(Track, Offset, Definition.facing)};
+	Definition.signal = ahead.has_value() ? ahead->signal->name : std::string{};
+}
+
+TrackPointChanges AtpTool::FollowSignal(standing_signal const &Before, standing_signal const &After)
+{
+	TrackPointChanges changes;
+	if (Before.name.empty())
+		return changes;
+	for (auto *point : simulation::TrackPoints.sequence())
+	{
+		if (point == nullptr || point->m_editorremoved || point->Track() == nullptr || false == sameName(point->Definition().signal, Before.name) || false == scene::Layers.editable(point))
+			continue;
+		// as far before the signal as it stood, the way the trains reading the signal run
+		std::optional<double> distance;
+		for (auto const way : waysOf(point->Definition().facing))
+			if (false == distance.has_value())
+				distance = distanceTo({point->Track(), -1, point->Offset(), way}, Before, kBindReach);
+		Walker at;
+		std::vector<TTrack *> passed;
+		if (false == distance.has_value() || false == walkBack(After, *distance, at, passed))
+			continue;
+		auto definition{point->Definition()};
+		definition.position = pointAt(*at.track, at.offset);
+		definition.track = at.track->name() != "none" ? at.track->name() : std::string{};
+		if (definition.facing != TrackPointFacing::both)
+			definition.facing = facingFor(-at.way);
+		definition.signal = After.name;
+		if (definition == point->Definition())
+			continue;
+		changes.changed.emplace_back(point, point->Definition());
+		apply(*point, definition);
+	}
+	select(selected);
+	return changes;
+}
+
+void AtpTool::placeAtSignals()
+{
+	refreshSignals(true);
+	if (known.empty())
+	{
+		refuse(STR("No signals found: the signal templates are still being looked for, or the scenery has no signals of the templates"));
+		return;
+	}
+	TrackPointChanges changes;
+	std::size_t bound{0};
+	std::size_t older{0};
+	std::size_t blocked{0};
+	for (auto const &signal : known)
+	{
+		if (false == takes(signal) || signal.track == nullptr || signal.facing == 0)
+			continue;
+		auto const owned = [&signal](TrackPoint const *Point) { return Point != nullptr && false == Point->m_editorremoved && sameName(Point->Definition().signal, signal.name); };
+		if (std::ranges::any_of(simulation::TrackPoints.sequence(), owned))
+		{
+			++bound;
+			continue;
+		}
+		Walker at;
+		std::vector<TTrack *> passed;
+		if (false == walkBack(signal, approach, at, passed))
+		{
+			++blocked;
+			continue;
+		}
+		if (std::ranges::any_of(passed, [](TTrack *Track) { return olderResonator(*Track) || shpPointOn(*Track); }))
+		{
+			++older;
+			continue;
+		}
+		TrackPointDefinition definition;
+		definition.position = pointAt(*at.track, at.offset);
+		definition.track = at.track->name() != "none" ? at.track->name() : std::string{};
+		definition.facing = facingFor(-at.way);
+		definition.system = physics::AtpSystem::shp;
+		definition.signal = signal.name;
+		if (withModel)
+			definition.model = ShpResonatorModel();
+		changes.created.push_back(create(definition));
+	}
+	status = format(STR_C("SHP points placed at %zu signals. Left out: %zu with their point already, %zu with an SHP resonator before them, %zu whose track ends or splits before them"), changes.created.size(), bound, older,
+	                blocked);
+	refused = false;
+	if (changes.empty())
+		return;
+	history.push_trackpoint_snapshot(std::move(changes));
+}
+
+void AtpTool::Restore(TrackPointChanges const &Changes, bool const Undo, TrackPointChanges &Opposite)
+{
+	// what the points are like now is what the opposite step brings back
+	Opposite = Changes;
+	for (auto &entry : Opposite.changed)
+		entry.second = entry.first->Definition();
+	remove(Undo ? Changes.created : Changes.removed);
+	for (auto const &[point, definition] : Changes.changed)
+		apply(*point, definition);
+	revive(Undo ? Changes.removed : Changes.created);
+}
+
 TrackPoint *AtpTool::create(TrackPointDefinition const &Definition)
 {
 	scene::node_data data;
@@ -423,18 +1007,6 @@ void AtpTool::revive(std::vector<TrackPoint *> const &Points)
 	simulation::TrackPoints.Reindex();
 }
 
-void AtpTool::Restore(TrackPointChanges const &Changes, bool const Undo, TrackPointChanges &Opposite)
-{
-	// what the points are like now is what the opposite step brings back
-	Opposite = Changes;
-	for (auto &entry : Opposite.changed)
-		entry.second = entry.first->Definition();
-	remove(Undo ? Changes.created : Changes.removed);
-	for (auto const &[point, definition] : Changes.changed)
-		apply(*point, definition);
-	revive(Undo ? Changes.removed : Changes.created);
-}
-
 void AtpTool::draw_overlay() const
 {
 	if (false == open)
@@ -454,20 +1026,28 @@ void AtpTool::draw_overlay() const
 			colour = kSelected;
 		else if (point == hovered)
 			colour = kHovered;
-		drawPoint(projection, drawlist, point->Place(), point->Way(), point->Definition().facing, colour);
+		drawMark(projection, drawlist, point->Place(), point->Way(), point->Definition().facing, colour);
 		ImVec2 screen;
-		if ((point == selected || distance < kLabelRange) && projection.project(point->Place() + glm::dvec3{0.0, kStake + 0.4, 0.0}, screen))
+		if ((point == selected || distance < kLabelRange) && projection.project(point->Place() + glm::dvec3{0.0, kStake + 0.5, 0.0}, screen))
 			drawLabel(drawlist, screen, colour, point->name());
 	}
-	if (target != nullptr && hovered == nullptr)
-		drawPoint(projection, drawlist, targetPlace, targetWay, facingOf(targetWay), kTarget);
+	// the selected point is tied to its signal by a line
+	if (auto const *signal{selected != nullptr && selected->Track() != nullptr ? signalNamed(selected->Definition().signal) : nullptr}; signal != nullptr)
+		projection.line(drawlist, selected->Place() + glm::dvec3{0.0, kStake, 0.0}, signal->position + glm::dvec3{0.0, 3.0, 0.0}, kSelected, 1.5f);
+	if (grab.active && grab.moved && grab.track != nullptr && selected != nullptr)
+		drawMark(projection, drawlist, grab.place, grab.way, facingKept(selected->Definition().facing, selected->Facing(), grab.way), kTarget);
+	else if (target != nullptr && hovered == nullptr && false == grab.active)
+		drawMark(projection, drawlist, targetPlace, targetWay, facingOf(targetWay), kTarget);
 }
 
 void AtpTool::render_options()
 {
-	ImGui::TextWrapped("%s", STR_C("The points of the train protection (ATP) on the tracks. LMB on a rail track puts an SHP point there, the track resonator which sets off the cab signal; LMB on a point selects it. "
+	ImGui::TextWrapped("%s", STR_C("The points of the train protection (ATP) on the tracks. LMB on a rail track puts an SHP point there, the track resonator which sets off the cab signal; LMB on a point selects it, dragged it goes to another place on the tracks. "
 	                               "A scenery saved with them can't be opened by a simulator older than this one"));
+	if (selected != nullptr)
+		refreshSignals(false);
 	renderNew();
+	renderSignals();
 	renderSelected();
 	renderList();
 	if (false == status.empty())
@@ -489,6 +1069,66 @@ void AtpTool::renderNew()
 	item_tooltip("The trains which read the point placed: both ways, or only those running one way. The arrows at the mouse show it");
 	ImGui::Checkbox(STR_C("With the model of the resonator"), &withModel);
 	item_tooltip("The point gets the model of the SHP resonator (pkp/rezonator.t3d), as rezonator.inc puts it. Its place, rotation and scale are set for the point selected");
+	ImGui::Checkbox(STR_C("Belongs to the signal ahead"), &bindNew);
+	item_tooltip("A point placed or dragged by hand belongs to the nearest signal ahead of it for the trains it faces, of the kinds chosen below. Moved, the signal takes its points along");
+}
+
+void AtpTool::renderSignals()
+{
+	ImGui::SeparatorText(STR_C("At the signals"));
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::InputDouble(STR_C("m before the signal"), &approach, 10.0, 50.0, "%.0f");
+	approach = std::clamp(approach, 10.0, 1000.0);
+	item_tooltip("How far before a signal its SHP point goes, along the tracks: 200 m by the rules, 180 to 300 m");
+	std::array<char const *, 3> const labels{STR_C("Main signals"), STR_C("Block signals"), STR_C("Warning discs")};
+	for (std::size_t i = 0; i < labels.size(); ++i)
+	{
+		if (i > 0)
+			ImGui::SameLine();
+		ImGui::Checkbox(labels[i], &kinds[i]);
+	}
+	if (ImGui::Button(STR_C("Place SHP points at the signals")))
+		placeAtSignals();
+	item_tooltip("Each signal of the kinds chosen gets an SHP point the distance given before it, unless it has one already or an older SHP resonator (an event of rezonator.inc) stands before it. One step of the history");
+}
+
+void AtpTool::renderBinding()
+{
+	if (draft.signal.empty())
+	{
+		ImGui::TextDisabled("%s", STR_C("It belongs to no signal"));
+	}
+	else if (auto const *signal{signalNamed(draft.signal)}; signal == nullptr)
+	{
+		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("It belongs to the signal %s, which isn't found"), draft.signal.c_str()).c_str());
+	}
+	else
+	{
+		std::optional<double> distance;
+		for (auto const way : waysOf(draft.facing))
+			if (false == distance.has_value())
+				distance = distanceTo({selected->Track(), -1, selected->Offset(), way}, *signal, kBindReach);
+		if (distance.has_value())
+			ImGui::TextUnformatted(format(STR_C("It belongs to the signal %s, %.0f m ahead"), signal->name.c_str(), *distance).c_str());
+		else
+			ImGui::TextUnformatted(format(STR_C("It belongs to the signal %s, not ahead of it on the tracks"), signal->name.c_str()).c_str());
+	}
+	if (ImGui::Button(STR_C("Bind to the signal ahead")))
+	{
+		bind(draft, *selected->Track(), selected->Offset());
+		if (draft.signal.empty())
+			refuse(STR("No signal of the kinds chosen ahead of the point"));
+		commit();
+	}
+	if (false == draft.signal.empty())
+	{
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Unbind")))
+		{
+			draft.signal.clear();
+			commit();
+		}
+	}
 }
 
 void AtpTool::renderSelected()
@@ -516,6 +1156,7 @@ void AtpTool::renderSelected()
 			draft.position = pointAt(*track, draftOffset);
 			changed = true;
 		}
+		renderBinding();
 	}
 	auto facing{static_cast<int>(draft.facing)};
 	std::array<char const *, 3> const facings{STR_C(facingLabel(TrackPointFacing::both)), STR_C(facingLabel(TrackPointFacing::along)), STR_C(facingLabel(TrackPointFacing::against))};
@@ -591,17 +1232,21 @@ bool AtpTool::renderData(std::vector<std::pair<std::string, std::string>> &Data)
 bool AtpTool::renderModel(TrackPointModel &Model)
 {
 	auto changed{false};
+	auto live{false};
 	ImGui::SetNextItemWidth(220.0f);
 	changed = textField(STR_C("File"), Model.file) || changed;
 	ImGui::SetNextItemWidth(220.0f);
 	changed = textField(STR_C("Skin"), Model.skin) || changed;
 	ImGui::SetNextItemWidth(220.0f);
-	changed = vectorField(STR_C("Offset (m)"), Model.offset) || changed;
+	changed = dragField(STR_C("Offset (m)"), Model.offset, 0.01f, "%.2f", live) || changed;
 	item_tooltip("From the point on the axis of the track: x to the right of the trains it faces, y up, z towards them");
 	ImGui::SetNextItemWidth(220.0f);
-	changed = vectorField(STR_C("Rotation (degrees)"), Model.rotation) || changed;
+	changed = dragField(STR_C("Rotation (degrees)"), Model.rotation, 0.5f, "%.1f", live) || changed;
 	ImGui::SetNextItemWidth(220.0f);
-	changed = vectorField(STR_C("Scale"), Model.scale) || changed;
+	changed = dragField(STR_C("Scale"), Model.scale, 0.01f, "%.2f", live) || changed;
+	// the model follows the fields while they're dragged; let go, the change is one step of the history
+	if (live && false == changed && selected != nullptr)
+		selected->Preview(Model);
 	return changed;
 }
 
@@ -627,7 +1272,10 @@ void AtpTool::renderList()
 	{
 		if (point == nullptr || point->m_editorremoved)
 			continue;
-		auto const label{point->Track() == nullptr ? std::format("{} ({})", point->name(), STR("on no track")) : std::format("{} ({}, {})", point->name(), physics::AtpSystemName(point->Definition().system), TrackPointFacingName(point->Definition().facing))};
+		auto const &definition{point->Definition()};
+		auto label{point->Track() == nullptr ? std::format("{} ({})", point->name(), STR("on no track")) : std::format("{} ({}, {})", point->name(), physics::AtpSystemName(definition.system), TrackPointFacingName(definition.facing))};
+		if (false == definition.signal.empty())
+			label += std::format(" - {}", definition.signal);
 		if (ImGui::Selectable(label.c_str(), point == selected))
 		{
 			select(point);
@@ -652,14 +1300,16 @@ std::string pointText(TrackPoint const &Point)
 	std::string track{"-"};
 	if (Point.Track() != nullptr)
 		track = Point.Track()->name();
-	return std::format("{} on {} at {:.2f} facing {} model {}", Point.name(), track, Point.Offset(), TrackPointFacingName(Point.Definition().facing), Point.Definition().model.has_value() ? 1 : 0);
+	auto const &definition{Point.Definition()};
+	return std::format("{} on {} at {:.2f} facing {} model {} signal {}", Point.name(), track, Point.Offset(), TrackPointFacingName(definition.facing), definition.model.has_value() ? 1 : 0,
+	                   definition.signal.empty() ? std::string{"-"} : definition.signal);
 }
 
 } // namespace
 
 void AtpTool::selftestPlace(std::map<std::string, std::string> const &Values)
 {
-	// atpplace track=<name> at=<m from its start> [facing=both|along|against] [model=0]: a point placed there
+	// atpplace track=<name> at=<m from its start> [facing=both|along|against] [model=0] [bind=0]: a point placed there
 	auto const *track{simulation::Paths.find(selftestValue(Values, "track"))};
 	if (track == nullptr || false == usable(*track))
 	{
@@ -668,8 +1318,10 @@ void AtpTool::selftestPlace(std::map<std::string, std::string> const &Values)
 	}
 	auto const offset{std::clamp(std::atof(selftestValue(Values, "at").c_str()), 0.0, track->CurrentSegment()->GetLength())};
 	withModel = selftestValue(Values, "model") != "0";
+	bindNew = selftestValue(Values, "bind") != "0";
+	refreshSignals(true);
 	auto const facing{TrackPointFacingNamed(selftestValue(Values, "facing")).value_or(TrackPointFacing::both)};
-	if (auto const *point{place(*track, pointAt(*track, offset), facing)}; point != nullptr)
+	if (auto const *point{place(*track, offset, facing)}; point != nullptr)
 		WriteLog("SELFTEST atpplace: " + pointText(*point));
 	else
 		WriteLog("SELFTEST atpplace: not placed");
@@ -677,7 +1329,7 @@ void AtpTool::selftestPlace(std::map<std::string, std::string> const &Values)
 
 void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 {
-	// atpset [at=<m>] [facing=<f>] [memcell=<name>] [kind=<kind>] [model=0|1]: the selected point changed, one step of the history
+	// atpset [at=<m>] [facing=<f>] [memcell=<name>] [kind=<kind>] [model=0|1] [offset=x,y,z]: the selected point changed, one step
 	if (selected == nullptr)
 	{
 		WriteLog("SELFTEST atpset: nothing selected");
@@ -697,14 +1349,35 @@ void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 		if (selftestValue(Values, "model") == "1")
 			draft.model = ShpResonatorModel();
 	}
+	if (auto const offset{selftestValue(Values, "offset")}; false == offset.empty() && draft.model.has_value())
+	{
+		glm::dvec3 value{0.0};
+		if (std::sscanf(offset.c_str(), "%lf,%lf,%lf", &value.x, &value.y, &value.z) == 3) // NOSONAR: a selftest argument, three numbers
+			draft.model->offset = value;
+	}
 	commit();
 	WriteLog("SELFTEST atpset: " + pointText(*selected));
+}
+
+void AtpTool::selftestMove(std::map<std::string, std::string> const &Values)
+{
+	// atpmove track=<name> at=<m from its start>: the selected point dragged there
+	auto const *track{simulation::Paths.find(selftestValue(Values, "track"))};
+	if (selected == nullptr || track == nullptr || false == usable(*track))
+	{
+		WriteLog("SELFTEST atpmove: nothing selected or no such rail track");
+		return;
+	}
+	refreshSignals(true);
+	moveSelected(*track, std::clamp(std::atof(selftestValue(Values, "at").c_str()), 0.0, track->CurrentSegment()->GetLength()));
+	WriteLog("SELFTEST atpmove: " + pointText(*selected));
 }
 
 void AtpTool::selftestCount() const
 {
 	std::size_t live{0};
 	std::size_t bound{0};
+	std::size_t signalled{0};
 	for (auto const *point : simulation::TrackPoints.sequence())
 	{
 		if (point == nullptr || point->m_editorremoved)
@@ -712,8 +1385,10 @@ void AtpTool::selftestCount() const
 		++live;
 		if (point->Track() != nullptr)
 			++bound;
+		if (false == point->Definition().signal.empty())
+			++signalled;
 	}
-	WriteLog(std::format("SELFTEST atpcount: {} points, {} on tracks, index {}", live, bound, simulation::TrackPoints.Active() ? 1 : 0));
+	WriteLog(std::format("SELFTEST atpcount: {} points, {} on tracks, {} of signals, index {}", live, bound, signalled, simulation::TrackPoints.Active() ? 1 : 0));
 }
 
 editor_selftest_result AtpTool::selftest(std::string const &Command, std::istringstream &Words)
@@ -727,10 +1402,20 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 	{
 		// atpselect name=<point>
 		select(simulation::TrackPoints.find(selftestValue(values, "name")));
-		WriteLog("SELFTEST atpselect: " + (selected != nullptr ? selected->name() : std::string{"none"}));
+		WriteLog("SELFTEST atpselect: " + (selected != nullptr ? pointText(*selected) : std::string{"none"}));
 	}
 	else if (Command == "atpset")
 		selftestSet(values);
+	else if (Command == "atpmove")
+		selftestMove(values);
+	else if (Command == "atpsignals")
+	{
+		// atpsignals [distance=<m>]: the SHP points placed at the signals
+		if (auto const distance{selftestValue(values, "distance")}; false == distance.empty())
+			approach = std::atof(distance.c_str());
+		placeAtSignals();
+		WriteLog("SELFTEST atpsignals: " + status);
+	}
 	else if (Command == "atpremove")
 	{
 		removeSelected();

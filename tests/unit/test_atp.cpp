@@ -44,6 +44,7 @@ TEST_CASE("atp: a track point with the defaults, an SHP point both ways on the n
 	CHECK(point.facing == TrackPointFacing::both);
 	CHECK(point.system == physics::AtpSystem::shp);
 	CHECK(point.memcell.empty());
+	CHECK(point.signal.empty());
 	CHECK(point.data.empty());
 	CHECK_FALSE(point.model.has_value());
 }
@@ -51,7 +52,7 @@ TEST_CASE("atp: a track point with the defaults, an SHP point both ways on the n
 TEST_CASE("atp: a track point with all its properties, written and read back the same") {
 	std::vector<std::string> problems;
 	auto const entry{
-	    "trackpoint 1 2 3 track t_12 facing against system shp kind main memcell sem_a data nid_c 51 data Speed 40 "
+	    "trackpoint 1 2 3 track t_12 facing against system shp kind main memcell sem_a signal A_12 data nid_c 51 data Speed 40 "
 	    "model pkp/rezonator.t3d none offset 0.1 0 0 rotation 0 180 0 scale 1 1.5 1 endmodel endtrackpoint"};
 	auto const point{read_point(entry, problems)};
 	CHECK(problems.empty());
@@ -59,6 +60,7 @@ TEST_CASE("atp: a track point with all its properties, written and read back the
 	CHECK(point.facing == TrackPointFacing::against);
 	CHECK(point.kind == "main");
 	CHECK(point.memcell == "sem_a");
+	CHECK(point.signal == "a_12");
 	REQUIRE(point.data.size() == 2);
 	// keys are read as the names of the scenery are, the values as they're written
 	CHECK(point.data[1].first == "speed");
@@ -79,8 +81,9 @@ TEST_CASE("atp: a track point with all its properties, written and read back the
 
 TEST_CASE("atp: what can't be read of a track point is told, the rest is read") {
 	std::vector<std::string> problems;
-	auto const point{read_point("trackpoint 0 0 0 facing sideways system lzb colour memcell none track none endtrackpoint", problems)};
+	auto const point{read_point("trackpoint 0 0 0 facing sideways system lzb colour memcell none track none signal none endtrackpoint", problems)};
 	CHECK(problems.size() == 3);
+	CHECK(point.signal.empty());
 	CHECK(point.facing == TrackPointFacing::both);
 	CHECK(point.system == physics::AtpSystem::shp);
 	CHECK(point.memcell.empty());
@@ -105,11 +108,13 @@ TEST_CASE("atp: the trains a track point is read by") {
 TEST_CASE("atp: what a track point tells the train") {
 	TrackPointDefinition point;
 	point.kind = "distant";
+	point.signal = "k1";
 	point.data = {{"speed", "40"}, {"distance", "1000"}};
 	auto const telegram{TrackPointTelegram(point, "p1", false)};
 	CHECK(telegram.system == physics::AtpSystem::shp);
 	CHECK(telegram.point == "p1");
 	CHECK(telegram.kind == "distant");
+	CHECK(telegram.signal == "k1");
 	CHECK(telegram.data.at("distance") == "1000");
 	CHECK_FALSE(telegram.along);
 	CHECK_FALSE(telegram.switched);

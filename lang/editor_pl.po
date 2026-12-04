@@ -16501,9 +16501,6 @@ msgstr "Pliki terenu lub sieci trakcyjnej mogą być już zapisane, pliki scener
 msgid "Train protection"
 msgstr "Zabezpieczenie pociągu"
 
-msgid "The points of the train protection on the tracks (ATP): LMB on a track puts an SHP point there, LMB on a point selects it"
-msgstr "Punkty zabezpieczenia pociągu na torach (ATP): LPM na torze stawia tam punkt SHP, LPM na punkcie go zaznacza"
-
 msgid "an SHP point there"
 msgstr "punkt SHP w tym miejscu"
 
@@ -16518,9 +16515,6 @@ msgstr "Pociągi jadące w stronę początku toru"
 
 msgid "The trains running both ways"
 msgstr "Pociągi jadące w obu kierunkach"
-
-msgid "Click: select the point %s"
-msgstr "Klik: zaznacz punkt %s"
 
 msgid "Click a rail track to put an SHP point on it"
 msgstr "Kliknij tor kolejowy, aby postawić na nim punkt SHP"
@@ -16545,9 +16539,6 @@ msgstr "Nie można usunąć punktu: %s"
 
 msgid "The point %s removed. Ctrl+Z takes it back"
 msgstr "Usunięto punkt %s. Ctrl+Z go przywraca"
-
-msgid "The points of the train protection (ATP) on the tracks. LMB on a rail track puts an SHP point there, the track resonator which sets off the cab signal; LMB on a point selects it. A scenery saved with them can't be opened by a simulator older than this one"
-msgstr "Punkty zabezpieczenia pociągu (ATP) na torach. LPM na torze kolejowym stawia tam punkt SHP, rezonator torowy wyzwalający sygnalizację kabinową; LPM na punkcie go zaznacza. Scenerii zapisanej z nimi nie otworzy symulator starszy niż ten"
 
 msgid "New points"
 msgstr "Nowe punkty"
@@ -16623,3 +16614,86 @@ msgstr "Punkty scenerii (%zu)###atplist"
 
 msgid "on no track"
 msgstr "poza torem"
+
+# scenery editor: train protection (ATP), the signals and dragging
+
+msgid "The points of the train protection on the tracks (ATP): LMB on a track puts an SHP point there, LMB on a point selects it, dragged it goes to another place on the tracks; the SHP points can be put at the signals at once"
+msgstr "Punkty zabezpieczenia pociągu na torach (ATP): LPM na torze stawia tam punkt SHP, LPM na punkcie go zaznacza, przeciągnięty przechodzi w inne miejsce na torach; punkty SHP można też postawić od razu przy sygnalizatorach"
+
+msgid "to another place on the tracks"
+msgstr "w inne miejsce na torach"
+
+msgid "Click: select the point %s, drag: move it along the tracks"
+msgstr "Klik: zaznacz punkt %s, przeciągnij: przesuń go po torach"
+
+msgid "The SHP point %s placed, it belongs to the signal %s. Ctrl+Z takes it back"
+msgstr "Postawiono punkt SHP %s, należy do sygnalizatora %s. Ctrl+Z go cofa"
+
+msgid "The point %s moved. Ctrl+Z takes it back"
+msgstr "Przesunięto punkt %s. Ctrl+Z go cofa"
+
+msgid "The point %s moved, it belongs to the signal %s. Ctrl+Z takes it back"
+msgstr "Przesunięto punkt %s, należy do sygnalizatora %s. Ctrl+Z go cofa"
+
+msgid "No signals found: the signal templates are still being looked for, or the scenery has no signals of the templates"
+msgstr "Nie znaleziono sygnalizatorów: szablony sygnalizatorów są jeszcze wyszukiwane albo sceneria nie ma sygnalizatorów z szablonów"
+
+msgid "SHP points placed at %zu signals. Left out: %zu with their point already, %zu with an SHP resonator before them, %zu whose track ends or splits before them"
+msgstr "Postawiono punkty SHP przy %zu sygnalizatorach. Pominięto: %zu mających już swój punkt, %zu z rezonatorem SHP przed nimi, %zu, przed którymi tor się kończy lub rozgałęzia"
+
+msgid "The points of the train protection (ATP) on the tracks. LMB on a rail track puts an SHP point there, the track resonator which sets off the cab signal; LMB on a point selects it, dragged it goes to another place on the tracks. A scenery saved with them can't be opened by a simulator older than this one"
+msgstr "Punkty zabezpieczenia pociągu (ATP) na torach. LPM na torze kolejowym stawia tam punkt SHP, rezonator torowy wyzwalający sygnalizację kabinową; LPM na punkcie go zaznacza, przeciągnięty przechodzi w inne miejsce na torach. Scenerii zapisanej z nimi nie otworzy symulator starszy niż ten"
+
+msgid "Belongs to the signal ahead"
+msgstr "Należy do sygnalizatora przed nim"
+
+msgid "A point placed or dragged by hand belongs to the nearest signal ahead of it for the trains it faces, of the kinds chosen below. Moved, the signal takes its points along"
+msgstr "Punkt postawiony lub przeciągnięty ręcznie należy do najbliższego sygnalizatora przed nim dla pociągów, których dotyczy, z rodzajów wybranych niżej. Przesunięty sygnalizator zabiera swoje punkty ze sobą"
+
+msgid "At the signals"
+msgstr "Przy sygnalizatorach"
+
+msgid "m before the signal"
+msgstr "m przed sygnalizatorem"
+
+msgid "How far before a signal its SHP point goes, along the tracks: 200 m by the rules, 180 to 300 m"
+msgstr "Jak daleko przed sygnalizatorem staje jego punkt SHP, mierząc wzdłuż torów: według przepisów 200 m, od 180 do 300 m"
+
+msgid "Main signals"
+msgstr "Semafory"
+
+msgid "Block signals"
+msgstr "Semafory SBL"
+
+msgid "Warning discs"
+msgstr "Tarcze ostrzegawcze"
+
+msgid "Place SHP points at the signals"
+msgstr "Postaw punkty SHP przy sygnalizatorach"
+
+msgid "Each signal of the kinds chosen gets an SHP point the distance given before it, unless it has one already or an older SHP resonator (an event of rezonator.inc) stands before it. One step of the history"
+msgstr "Każdy sygnalizator wybranych rodzajów dostaje punkt SHP w podanej odległości przed sobą, chyba że już go ma albo stoi przed nim starszy rezonator SHP (event z rezonator.inc). Jeden krok historii"
+
+msgid "It belongs to no signal"
+msgstr "Nie należy do żadnego sygnalizatora"
+
+msgid "It belongs to the signal %s, which isn't found"
+msgstr "Należy do sygnalizatora %s, którego nie znaleziono"
+
+msgid "It belongs to the signal %s, %.0f m ahead"
+msgstr "Należy do sygnalizatora %s, %.0f m dalej"
+
+msgid "It belongs to the signal %s, not ahead of it on the tracks"
+msgstr "Należy do sygnalizatora %s, który nie stoi przed nim na torach"
+
+msgid "Bind to the signal ahead"
+msgstr "Przypisz do sygnalizatora przed nim"
+
+msgid "No signal of the kinds chosen ahead of the point"
+msgstr "Przed punktem nie ma sygnalizatora wybranych rodzajów"
+
+msgid "Unbind"
+msgstr "Odepnij"
+
+msgid "Drag to change, double click to type a value"
+msgstr "Przeciągnij, aby zmienić, kliknij dwukrotnie, aby wpisać wartość"

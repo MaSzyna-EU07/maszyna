@@ -40,6 +40,7 @@ struct AtpTelegram
 	AtpSystem system{AtpSystem::shp};
 	std::string point; // the name of the point, for the log
 	std::string kind; // what the point is within its system; empty for a system of points of a single kind (SHP)
+	std::string signal; // the signal the point belongs to, the one it stands before; empty for none
 	std::map<std::string, std::string, std::less<>> data; // the static data written into the point
 	// the memory cell of a point the scenery switches (a signal ahead of it, a level crossing): what it holds at the moment
 	bool switched{false}; // the point has a cell, the three below are its content

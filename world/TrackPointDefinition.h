@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // what a point of the train protection along the track is, as the scenery gives it (world/TrackPoint.h puts it on its track):
 //
 // node <max> <min> <name> trackpoint <x> <y> <z> [track <name>] [facing along|against|both] [system <name>] [kind <kind>]
-//     [memcell <name>] [data <key> <value>]... [model <file> <skin> [offset <x> <y> <z>] [rotation <x> <y> <z>] [scale <x> <y> <z>]
+//     [memcell <name>] [signal <name>] [data <key> <value>]... [model <file> <skin> [offset <x> <y> <z>] [rotation <x> <y> <z>] [scale <x> <y> <z>]
 //     endmodel] endtrackpoint
 //
 // - the point lies on the axis of a rail track where the place given meets it: on the track named, or on the nearest one
@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 // - system: the system of the train protection it belongs to (physics::AtpSystem), shp by default,
 // - kind: what it is within its system, for a system of points of more kinds,
 // - memcell: a cell the scenery switches the point by, read when a train runs over it (a signal ahead, a level crossing),
+// - signal: the signal the point belongs to, the one it stands before (the SHP resonator of a signal): the editor moves the point
+//   with it,
 // - data: the static data the point tells the trains, as the system takes it,
 // - model: a model put at the point, turned the way of the trains it faces as a signal is; its offset, rotation (degrees) and
 //   scale are taken in that frame: x to the right of the trains, y up, z towards them
@@ -66,6 +68,7 @@ struct TrackPointDefinition
 	physics::AtpSystem system{physics::AtpSystem::shp};
 	std::string kind;
 	std::string memcell;
+	std::string signal; // the signal it belongs to; empty for none
 	std::vector<std::pair<std::string, std::string>> data;
 	std::optional<TrackPointModel> model;
 

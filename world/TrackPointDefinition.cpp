@@ -96,6 +96,8 @@ bool readProperty(cParser &Input, std::string const &Token, TrackPointDefinition
 		Definition.kind = Input.getToken<std::string>();
 	else if (Token == "memcell")
 		Definition.memcell = readName(Input);
+	else if (Token == "signal")
+		Definition.signal = readName(Input);
 	else if (Token == "data")
 	{
 		auto key{Input.getToken<std::string>()};
@@ -181,6 +183,8 @@ std::string TrackPointText(TrackPointDefinition const &Definition, glm::dvec3 co
 		text += std::format(" kind {}", Definition.kind);
 	if (false == Definition.memcell.empty())
 		text += std::format(" memcell {}", Definition.memcell);
+	if (false == Definition.signal.empty())
+		text += std::format(" signal {}", Definition.signal);
 	for (auto const &[key, value] : Definition.data)
 		text += std::format(" data {} {}", key, value);
 	if (Definition.model.has_value())
@@ -199,6 +203,7 @@ physics::AtpTelegram TrackPointTelegram(TrackPointDefinition const &Definition, 
 	telegram.system = Definition.system;
 	telegram.point = Name;
 	telegram.kind = Definition.kind;
+	telegram.signal = Definition.signal;
 	for (auto const &[key, value] : Definition.data)
 		telegram.data.insert_or_assign(key, value);
 	telegram.along = Along;

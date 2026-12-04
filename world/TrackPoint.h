@@ -55,10 +55,15 @@ class TrackPoint : public scene::basic_node
 	// puts the model of the point in the scene, or takes it back
 	void Show();
 	void Hide();
+	// puts the model given in the scene in place of the one of the point, until it's shown again (a model being edited)
+	void Preview(TrackPointModel const &Look);
+	// the model put in the scene, nullptr for none
+	TAnimModel const *Model() const { return model; }
 	// members
 	bool m_editorremoved{false}; // removed in the editor; kept around so the removal can be undone
 
   private:
+	void showModel(TrackPointModel const &Look);
 	float radius_() const override;
 	void serialize_(std::ostream &Output) const override;
 	void deserialize_(std::istream &Input) override;
@@ -88,6 +93,8 @@ class TrackPointTable : public basic_table<TrackPoint>
 	bool Active() const { return false == index.empty(); }
 	// the points lying on the track, by their distance from the start of its path; nullptr for none
 	std::vector<TrackPoint *> const *On(TTrack const *Track) const;
+	// the point whose model is the node given, nullptr for none
+	TrackPoint *OfModel(scene::basic_node const *Node) const;
 
   private:
 	std::unordered_map<TTrack const *, std::vector<TrackPoint *>> index;
