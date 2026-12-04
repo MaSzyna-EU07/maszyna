@@ -5,9 +5,10 @@ Python (a VPS, a home server) until Sentry or the Cloudflare Worker (tools/crash
     EU07_MAINTAINER_TOKEN=... EU07_CI_TOKEN=... EU07_TLS_CERT=cert.pem EU07_TLS_KEY=key.pem \\
         ingest_server.py --data /srv/eu07-crash --listen 0.0.0.0:8707
 
-It speaks HTTPS only (a certificate of Let's Encrypt will do, or of the proxy in front of it). Behind a proxy that sets
-X-Forwarded-For, --behind-proxy makes the per-address limit go by the client's address; without a proxy it stays off,
-as a client could set the header itself. The tokens and the
+It speaks HTTPS only (a certificate of Let's Encrypt will do, or of the proxy in front of it). Behind one proxy that adds
+the client's address to X-Forwarded-For (nginx's $proxy_add_x_forwarded_for, Caddy), --behind-proxy makes the
+per-address limit go by that address, the last of the header; without a proxy it stays off, as a client could set the
+header itself. The tokens and the
 certificate come from the environment (a systemd EnvironmentFile, for one), never from the command line, where every
 user of the machine could read them in the list of the processes.
 
@@ -333,10 +334,11 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(int(length))
 
     def address(self) -> str:
-        # behind a declared proxy the client is in X-Forwarded-For, which the proxy sets; without one the header is the
-        # client's own word, a new one with each upload if it likes, and the connection's address counts
+        # behind a declared proxy the client's address is the last of X-Forwarded-For, the one the proxy added: what comes
+        # before it the client may have sent itself. without a proxy the whole header is the client's own word, a new one
+        # with each upload if it likes, and the connection's address counts
         forwarded = self.headers.get("X-Forwarded-For", "") if self.service.config.behind_proxy else ""
-        return forwarded.split(",")[0].strip() if forwarded else self.client_address[0]
+        return forwarded.split(",")[-1].strip() if forwarded.strip() else self.client_address[0]
 
     # routes
 
@@ -491,7 +493,8 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--retention-days", type=int, default=90, help="how long a report is kept")
     parser.add_argument("--purge", action="store_true", help="remove the reports past the retention and end")
     parser.add_argument("--behind-proxy", action="store_true",
-                        help="a proxy in front sets X-Forwarded-For: the per-address limit goes by it; never without one")
+                        help="one proxy in front adds the client to X-Forwarded-For: the per-address limit goes by the last "
+                             "address of it; never without a proxy")
     return parser.parse_args(argv)
 
 

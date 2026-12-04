@@ -112,7 +112,7 @@ void write_hex(crashdump::JsonWriter &Json, std::string_view const Name, unsigne
 }
 
 void write_json(wchar_t const *Path, crashdump::wer_registration const &Registration, WER_RUNTIME_EXCEPTION_INFORMATION const &Information, bool const Dumped,
-                unsigned long const DumpError)
+                unsigned long const DumpError, bool const UploadDumped)
 {
 	static std::array<char, 16 * 1024> buffer{};
 	SYSTEMTIME utc;
@@ -146,6 +146,27 @@ void write_json(wchar_t const *Path, crashdump::wer_registration const &Registra
 	json.Field("family", "windows");
 	json.Field("version", text_of(Registration.system));
 	json.EndObject();
+
+	// the card marked unsupported by the GPU policy, as in the simulator's own reports: the gate doesn't count it
+	auto const unsupported{text_of(Registration.gpu_unsupported)};
+	json.Key("gpu");
+	json.BeginObject();
+	if (unsupported.empty())
+	{
+		json.FieldNull("unsupported");
+	}
+	else
+	{
+		json.Field("unsupported", unsupported);
+	}
+	json.EndObject();
+	json.Key("tags");
+	json.BeginArray();
+	if (false == unsupported.empty())
+	{
+		json.String("gpu_unsupported");
+	}
+	json.EndArray();
 
 	json.Key("session");
 	json.BeginObject();
@@ -181,11 +202,17 @@ void write_json(wchar_t const *Path, crashdump::wer_registration const &Registra
 	if (Dumped)
 	{
 		json.Field("file", "crash.dmp");
-		json.Field("upload_file", "crash.upload.dmp");
 	}
 	else
 	{
 		json.FieldNull("file");
+	}
+	if (UploadDumped)
+	{
+		json.Field("upload_file", "crash.upload.dmp");
+	}
+	else
+	{
 		json.FieldNull("upload_file");
 	}
 	json.Field("profile", "small");
@@ -228,10 +255,10 @@ void write_report(crashdump::wer_registration const &Registration, WER_RUNTIME_E
 	std::array<wchar_t, MAX_PATH * 3> path{};
 	std::swprintf(path.data(), path.size(), L"%ls\\crash.upload.dmp", folder.data());
 	// written from WerFault's process: no thread of the crashed one writes it
-	crashdump_write_upload_minidump(Information.hProcess, data, false, path.data(), 0);
+	auto const uploaded{crashdump_write_upload_minidump(Information.hProcess, data, false, path.data(), 0) == 0};
 
 	std::swprintf(path.data(), path.size(), L"%ls\\crash.json", folder.data());
-	write_json(path.data(), Registration, Information, dumped, data.error);
+	write_json(path.data(), Registration, Information, dumped, data.error, uploaded);
 	std::swprintf(path.data(), path.size(), L"%ls\\info.txt", folder.data());
 	write_text(path.data(), {data.comment, data.comment_length});
 	copy_log(Registration.log_path.data(), folder.data(), L"log.txt");

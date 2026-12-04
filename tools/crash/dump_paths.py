@@ -3,10 +3,11 @@
 simulator ran from) is among them or anywhere in the dump as text.
 
     dump_paths.py crashdumps/crash_.../crash.upload.dmp
-    dump_paths.py crash.upload.dmp --forbid 'C:\\Users\\' --forbid 'D:\\a\\'
+    dump_paths.py crash.upload.dmp --forbid 'C:\\Users\\Jan' --forbid 'D:\\Games\\MaSzyna'
 
-The CI runs it on the dump people send (crash.upload.dmp), written with the module paths filtered: what it lists
-should be names, not paths. The standard library only.
+The CI runs it right after the crash self-test on the dump people send (crash.upload.dmp), with the folders of that run
+(the build's, the working one, the user's profile): what it lists should be names, not paths, and each hit says where
+it lies (the stack of which thread, the name or debug record of which module, which stream). The standard library only.
 """
 
 from __future__ import annotations

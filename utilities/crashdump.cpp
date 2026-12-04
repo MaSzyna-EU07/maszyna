@@ -1368,6 +1368,11 @@ void crashdump_set_info(char const *Name, std::string const &Value)
 	}
 	auto &entry{info_entries[index]};
 	std::snprintf(entry.value, sizeof(entry.value), "%s", Value.c_str());
+	// a fail fast, reported by eu07_wer.dll, is marked as the simulator's own reports are
+	if (std::string_view{Name} == "gpu_unsupported")
+	{
+		copy_text(wer_block.gpu_unsupported, Value);
+	}
 	if (index == used)
 	{
 		std::snprintf(entry.name, sizeof(entry.name), "%s", Name);

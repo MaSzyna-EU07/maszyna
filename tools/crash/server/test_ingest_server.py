@@ -150,9 +150,11 @@ class ServerTest(unittest.TestCase):
 
         # with no proxy declared, a client changing the header each time is still one address: five an hour
         self.assertEqual([upload(index, f"203.0.113.{index}") for index in range(6)], [201] * 5 + [429])
-        # behind a declared proxy the header is the client's address
+        # behind a declared proxy the address is the one the proxy added, the last: what the client sent before it is
+        # the client's own word
         self.service_config.behind_proxy = True
         self.assertEqual(upload(10, "198.51.100.7"), 201)
+        self.assertEqual([upload(20 + index, f"203.0.113.{index}, 198.51.100.8") for index in range(6)], [201] * 5 + [429])
 
     def test_the_symbol_store_takes_files_from_ci_and_gives_them_to_anyone(self) -> None:
         path = "eu07.pdb/0123456789ABCDEF0123456789ABCDEF1/eu07.sym"
