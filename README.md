@@ -50,7 +50,7 @@ MaSzyna compiles and runs natively on **Linux** and **Windows**. Other platforms
 
 **1) Software** _(oldest tested in parentheses)_
 
--   [CMake](https://cmake.org/) _(3.26)_
+-   [CMake](https://cmake.org/) _(3.26, the minimum `CMakeLists.txt` declares)_
     
 -   [make](https://www.gnu.org/software/make/)
     
@@ -93,7 +93,7 @@ MaSzyna compiles and runs natively on **Linux** and **Windows**. Other platforms
 
 -   **OpenGL 4.6** (core profile), required by the default renderer; see [docs/opengl46-renderer.md](docs/opengl46-renderer.md)
     
--   **Vulkan 1.4**, optional, for the Vulkan renderer (`-DWITH_VULKAN=ON`, the default; the headers come from the `ref/Vulkan-Headers` submodule, the loader is loaded when the program runs)
+-   **Vulkan 1.4**, optional, for the Vulkan renderer (`-DWITH_VULKAN=ON`, the default; it needs the `ref/Vulkan-Headers`, `ref/volk`, `ref/VulkanMemoryAllocator` and `ref/glslang` submodules, so clone with submodules; the loader is loaded when the program runs)
 
 
 ### CMake flags
@@ -234,7 +234,7 @@ MaSzyna needs a **64-bit x86 processor** (x86-64) and a **64-bit system**: **Win
 
 |   | Minimum | Recommended |
 |---|---------|-------------|
-| **OS** | Windows 10 64-bit; Linux x86-64 (the CI builds need glibc 2.39 and the C++ library of GCC 13 or newer, as in Ubuntu 24.04) | Windows 10/11 64-bit; Linux as in the minimum |
+| **OS** | Windows 10 64-bit; Linux x86-64 (the CI builds are made and tested on Ubuntu 24.04: glibc 2.39, GCC 13) | Windows 10/11 64-bit; Linux as in the minimum |
 | **Processor** | 4 cores with **AVX2** (e.g. Intel Core i5-4430 / AMD Ryzen 3 1200) | 4 cores with AVX2 at 3 GHz or more (e.g. Intel Core i5-6600 / AMD Ryzen 5 1600); more cores help |
 | **RAM** | 6 GB | 16 GB |
 | **Graphics card** | **OpenGL 4.6** (core profile), at least 1 GB VRAM | OpenGL 4.6, at least 6 GB VRAM; **Vulkan 1.4** for the optional Vulkan renderer |
@@ -246,7 +246,7 @@ The RAM, VRAM, disk and processor figures are those of the previous release and 
 
 **Graphics card.** The default renderer needs an OpenGL 4.6 core profile context and has no fallback: without one, the simulator writes the OpenGL version the driver offers to `log.txt` (on Windows also in a message box) and ends. See [docs/opengl46-renderer.md](docs/opengl46-renderer.md). OpenGL 4.6 drivers exist for:
 
--   **NVIDIA:** GeForce 400 (Fermi) and newer on Windows, GeForce 600 (Kepler) and newer on Linux; current drivers support newer generations only.
+-   **NVIDIA:** GeForce 400 (Fermi) and newer on Windows, Kepler GPUs (most GeForce 600, GeForce 700) and newer on Linux; current drivers support newer generations only.
 -   **AMD:** Radeon HD 7700 and newer (GCN) on Windows (Adrenalin 18.4.1 or newer) and on Linux (Mesa, `radeonsi`). The older TeraScale cards (HD 5000/6000, HD 7350–7670) stop at OpenGL 4.5 on Windows.
 -   **Intel:** HD Graphics 500 series (6th generation Core, Skylake) and newer on Windows. Haswell and Broadwell graphics (HD 4x00, HD 5x00, HD 6000) stop at OpenGL 4.3/4.4 on Windows.
 
