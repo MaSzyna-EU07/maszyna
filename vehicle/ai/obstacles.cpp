@@ -147,6 +147,7 @@ void TController::SetProximityVelocity( double dist, double vel, glm::dvec3 cons
 { // Ra:przeslanie do AI prędkości
     // an older version cut the distance by 10 m for a stop and sent the proximity velocity only beyond a rough
     // braking distance of 0.1 * (V^2 - v^2) + 50 m; closer than that it set floor(0.2 * sqrt(dist) + vel) directly
+    // open: this should become a proper AI reaction to the proximity velocity rather than a command
     PutCommand( "SetProximityVelocity", dist, vel, pos );
 }
 
@@ -250,6 +251,7 @@ TCommandType TController::BackwardScan( double const Range )
     if ((false == OrderCurrentGet().Empty() ? OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::connect) : true) && (move || e->input_command() == TCommandType::cm_ShuntVelocity)) // w Wait_for_orders też widzi tarcze
     {
 		// jeśli powyżej było SetVelocity 0 0, to dociągamy pod S1
+		// open question: request a direction change also when VelNext in the current direction is 0 while the signal behind requests movement?
 		return VelNext > 0 ?
                         TCommandType::cm_Unknown : // no need to bother if we can continue in current direction
                         scanvel == 0 ?
