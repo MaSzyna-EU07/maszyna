@@ -346,6 +346,8 @@ std::optional<CrashTest> ParseCrashTest(std::string_view const Kind, std::string
 		test.kind = stackOverflow;
 	else if (Kind == "fastfail")
 		test.kind = fastFail;
+	else if (Kind == "fatal")
+		test.kind = errorThenCrash;
 	else
 		return std::nullopt;
 	if (Moment == "afterload")
@@ -401,6 +403,7 @@ void TriggerCrashTest(CrashTestMoment const Moment)
 	switch (armed->kind)
 	{
 	case accessViolation:
+	case errorThenCrash:
 	{
 		// a write to the first page, which no process has mapped. the address comes through an atomic, so the compiler
 		// can't tell it and drop the write
@@ -422,6 +425,12 @@ void TriggerCrashTest(CrashTestMoment const Moment)
 	case fastFail:
 		FailFast();
 	}
+}
+
+bool CrashTestReportsFirst(CrashTestMoment const Moment)
+{
+	auto const armed{ArmedCrashTest()};
+	return armed.has_value() && (armed->moment == Moment) && (armed->kind == CrashTestKind::errorThenCrash);
 }
 
 ReportId MakeReportId(ReportId Random)

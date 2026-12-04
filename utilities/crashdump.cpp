@@ -1457,10 +1457,11 @@ void ReportFatal(std::string_view const Kind, std::string_view const Message)
 	report_kind = ReportKind::fatalError;
 	crash_exception = &pointers;
 	crash_thread_id = ::GetCurrentThreadId();
+	bool written{true};
 	if (reporter_thread != nullptr)
 	{
 		::SetEvent(report_request);
-		::WaitForSingleObject(report_done, static_cast<DWORD>((Global.crashdump_full ? 16 : 4) * 60 * 1000));
+		written = ::WaitForSingleObject(report_done, static_cast<DWORD>((Global.crashdump_full ? 16 : 4) * 60 * 1000)) == WAIT_OBJECT_0;
 	}
 	else
 	{
@@ -1469,6 +1470,14 @@ void ReportFatal(std::string_view const Kind, std::string_view const Message)
 	// the pointers are gone with this frame
 	crash_exception = nullptr;
 	report_kind = ReportKind::crash;
+	// a crash after the error, the one it leads to most of the time, gets a report of its own: an id of its own, which the
+	// server takes as another report, and a folder of its own. not while the report is still being written, which reads it
+	if (written)
+	{
+		draw_report_id();
+		copy_text(wer_block.short_id, text_of(report_short));
+		copy_text(wer_block.crash_id, text_of(report_uuid));
+	}
 	::InterlockedExchange(&report_busy, 0);
 }
 

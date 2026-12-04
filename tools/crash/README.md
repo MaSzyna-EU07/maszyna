@@ -72,9 +72,10 @@ installations that sent anything from each build. Walked reports are cached by c
 
 What the project knows of graphics cards and drivers the simulator crashes on, changeable without a new build
 (`eu07.gpupolicy/1`, `utilities/gpupolicy.h`). A rule names cards (maker, architecture, device ids), a range of drivers,
-a renderer and a system, and says what to do there: `use_opengl` (vulkan is not used), `unsupported` (the run and its
-reports are marked, `gpu.unsupported` and the tag `gpu_unsupported`, so they don't weigh as the simulator's own bugs),
-or `warn` (a line in the log). The simulator reads `gpupolicy.json` from the installation and `starter/gpupolicy.json`,
+a renderer and a system, and says what to do there: `use_opengl` (vulkan is not used; opengl being supported, the run
+isn't marked for that), `unsupported` (the run and its reports are marked, `gpu.unsupported` and the tag
+`gpu_unsupported`, so they don't weigh as the simulator's own bugs), or `warn` (a line in the log). Each kind of rule
+does its own: a card matched by both is marked and moved to opengl. The simulator reads `gpupolicy.json` from the installation and `starter/gpupolicy.json`,
 the one StarterNG fetched and checked the signature of; the newer version counts; `gpu.policy no` in eu07.ini turns it
 off. No policy ships yet: which cards are supported (the legacy 580 branch of nvidia, for one) is the maintainers'
 decision; `gpupolicy.example.json` only shows the format.

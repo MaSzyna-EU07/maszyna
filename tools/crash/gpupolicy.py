@@ -70,6 +70,8 @@ def check(policy: object) -> list[str]:
     version = policy.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         problems.append("version: a whole number from 1")
+    if "issued_utc" in policy and not isinstance(policy["issued_utc"], str):
+        problems.append("issued_utc: text")
     rules = policy.get("rules")
     if not isinstance(rules, list):
         return problems + ["rules: a list"]
@@ -119,6 +121,7 @@ def check_rule(rule: object, seen: set[str]) -> list[str]:
         return ["an object"]
     problems = [f"unknown field {name}" for name in rule if name not in RULE_FIELDS]
     problems += check_id(rule, seen)
+    problems += [f"{name}: text" for name in ("note", "link") if name in rule and not isinstance(rule[name], str)]
     if rule.get("action") not in ACTIONS:
         problems.append(f"action {rule.get('action')!r}: one of {', '.join(ACTIONS)}")
     match = rule.get("match")
@@ -210,8 +213,13 @@ def match_command(args: argparse.Namespace) -> None:
     hits = [rule for rule in policy["rules"] if matches(rule, card)]
     for rule in hits:
         print(f"{rule['id']}: {rule['action']}  {rule.get('note', '')}")
-    strongest = max(hits, key=lambda rule: ACTIONS[rule["action"]], default=None)
-    print(f"=> {strongest['action'] if strongest else 'none'}")
+    # as the simulator does: marked by an unsupported rule, moved to opengl by a use_opengl rule, each on its own
+    effects = []
+    for action in ("unsupported", "use_opengl"):
+        first = next((rule for rule in hits if rule["action"] == action), None)
+        if first:
+            effects.append(f"{action} ({first['id']})")
+    print(f"=> {', '.join(effects) or ('warn' if hits else 'none')}")
 
 
 def sign_command(args: argparse.Namespace) -> None:

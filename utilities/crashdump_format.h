@@ -96,7 +96,9 @@ enum class CrashTestKind : std::uint8_t
 	cppException,
 	abort,
 	stackOverflow,
-	fastFail
+	fastFail,
+	// an error reported first (crashdump::ReportFatal), then the access violation: two reports of one run
+	errorThenCrash
 };
 enum class CrashTestMoment : std::uint8_t
 {
@@ -110,7 +112,7 @@ struct CrashTest
 	CrashTestKind kind;
 	CrashTestMoment moment;
 };
-// "av", "cpp", "abort", "stack" or "fastfail", and "startup" (also when empty) or "afterload"; nothing for anything else
+// "av", "cpp", "abort", "stack", "fastfail" or "fatal", and "startup" (also when empty) or "afterload"; nothing for anything else
 std::optional<CrashTest> ParseCrashTest(std::string_view Kind, std::string_view Moment);
 // the crash made when its moment comes; one at a time
 void ArmCrashTest(CrashTest Test);
@@ -122,6 +124,8 @@ class CrashTestException : public std::logic_error
 	using std::logic_error::logic_error;
 };
 void TriggerCrashTest(CrashTestMoment Moment);
+// whether the crash armed for Moment is to follow an error reported first, which its caller reports (crashdump::ReportFatal)
+bool CrashTestReportsFirst(CrashTestMoment Moment);
 
 using ReportId = std::array<std::byte, 16>;
 // a random identifier as a version 4 UUID: Random with its version and variant bits set
