@@ -137,7 +137,8 @@ private:
 	double m_lookdue{0.0};
 	double m_keyframedue{0.0};
 	std::unordered_map<TDynamicObject const *, vehicle_entry> m_vehicles;
-	// the vehicles of the current look, in their order, with their entries: each looked up once in a look
+	// the vehicles of the current look, in their order, with their entries: each looked up once in a look, and emptied
+	// when the look ends
 	std::vector<std::pair<TDynamicObject *, vehicle_entry *>> m_looked;
 	std::uint32_t m_nextvehicle{1};
 	std::vector<switch_entry> m_switches;

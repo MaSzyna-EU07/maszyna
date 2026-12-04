@@ -549,6 +549,8 @@ void blackbox_recorder::look_around(bool const Keyframe) {
 	auto const switches{clock::now()};
 	look_at_signals();
 	auto const signals{clock::now()};
+	// its pointers aren't kept past the look: a vehicle taken off the scenery before the next one would leave them dangling
+	m_looked.clear();
 	using milliseconds = std::chrono::duration<double, std::milli>;
 	if (milliseconds{signals - start}.count() > slowlook) {
 		WriteLog(std::format("Black box: a look around at {:.1f} s took {:.1f} ms: vehicles {:.1f} ({}{}), couplers {:.1f}, switches {:.1f}, signals {:.1f}", m_time,
