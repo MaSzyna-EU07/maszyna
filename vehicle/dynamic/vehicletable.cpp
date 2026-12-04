@@ -180,15 +180,22 @@ kinematic_clear( std::vector<TDynamicObject *> const &Train ) {
                 || neighbour.distance > kinematic_clearance; } ); } );
 }
 
-// the driver of the vehicle, if it's the AI leading a consist on a train run
+// the driver of the vehicle, if it's the AI leading a consist on a plain train run: not shunting, coupling or uncoupling, changing
+// the direction, banking or starting or stopping the engine, which touch other vehicles or need the circuits
 TController const *
 kinematic_driver( TDynamicObject const *Vehicle ) {
 
     auto const *driver { Vehicle->Mechanik };
     if( driver == nullptr
      || false == driver->AIControllFlag()
-     || false == driver->primary()
-     || false == driver->order_current().HasAny( DriverOrder::obeyTrain ) ) {
+     || false == driver->primary() ) {
+        return nullptr;
+    }
+    auto const order { driver->order_current() };
+    auto const others {
+        DriverOrder::prepareEngine | DriverOrder::releaseEngine | DriverOrder::changeDirection | DriverOrder::connect
+        | DriverOrder::disconnect | DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::bank };
+    if( false == order.HasAny( DriverOrder::obeyTrain ) || order.HasAny( others ) ) {
         return nullptr;
     }
     return driver;
