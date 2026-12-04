@@ -390,6 +390,48 @@ class scene_walk
 		TDynamicObject *vehicle{nullptr};
 	};
 	std::vector<TranslucentItem> translucentQueue; // kept from pass to pass for its allocation
+	// the translucent pass of the cells notes the draws of the translucent submodels of the models and the vehicles instead of making
+	// them (deferTranslucent), and makes them after all of them were walked, from the farthest to the nearest by the middle of each
+	// (TSubModel::geometryCentre): the parts of one model, and of models which go into one another, blend in the order of their
+	// distance. a draw is noted with what it was made with: the transform, the material (the replaceable skins resolved), the model
+	// block as the material made it, the variant seed and the shade of the vehicle. the glares and the points of the lights met go
+	// after the translucent parts, in the order they were met
+	struct TranslucentDraw
+	{
+		float distance{0.f}; // the square of the distance of the middle of the submodel from the camera
+		std::uint32_t order{0}; // as walked, for the draws at the same distance
+		material_handle material{null_handle};
+		TSubModel const *submodel{nullptr};
+		gfx::geometry_handle geometry;
+		std::uint32_t variantSeed{0};
+		float sunlight{1.f};
+		gl::model_ubs ubs{};
+		glm::mat4 modelview{1.f};
+	};
+	enum class TranslucentLightKind
+	{
+		glare,
+		point
+	};
+	struct TranslucentLight
+	{
+		TranslucentLightKind kind{TranslucentLightKind::point};
+		bool query{false}; // the point is the one the visibility of its light is asked of (walk_light_query())
+		TSubModel *submodel{nullptr};
+		gfx::geometry_handle geometry;
+		gl::model_ubs ubs{};
+		glm::mat4 modelview{1.f};
+	};
+	std::vector<TranslucentDraw> translucentDraws;
+	std::vector<TranslucentLight> translucentLights;
+	bool deferTranslucent{false};
+	float translucentSunlight{1.f}; // the shade of the vehicle being walked (walk_sunlight())
+	// a draw of a translucent submodel noted, after its material set the model block
+	void noteTranslucent(TSubModel const *Submodel, material_handle Material);
+	// a glare or a point of a light noted, with the model block and the transform set for it
+	void noteTranslucentLight(TranslucentLightKind Kind, TSubModel *Submodel, gfx::geometry_handle const &Geometry, bool Query = false);
+	// the noted draws made: the translucent parts sorted, then the lights
+	void drawTranslucent();
 	// frame-level accumulation of per-cell opaque instance buckets. Each visited
 	// cell's buckets are merged here keyed by (TModel3d*, skins), so that
 	// Render_Instanced() runs once per unique model across the whole pass instead

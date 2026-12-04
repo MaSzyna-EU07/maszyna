@@ -2852,6 +2852,10 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 	}
 	// the order of the cells for the ones at the same distance, so nothing flickers between frames
 	std::ranges::stable_sort(translucentQueue, std::ranges::greater{}, &TranslucentItem::distance);
+	// their translucent submodels noted as they're walked, and drawn sorted after all of them
+	translucentDraws.clear();
+	translucentLights.clear();
+	deferTranslucent = true;
 	for (auto const &item : translucentQueue)
 	{
 		gfx::walk_sync::yield();
@@ -2864,6 +2868,8 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 			Render_Alpha(item.vehicle);
 		}
 	}
+	deferTranslucent = false;
+	drawTranslucent();
 	// third pass draws the wires;
 	// wires use section vbos, but for the time being we want to draw them at the very end
 	{
@@ -2896,6 +2902,98 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 			++first;
 		}
 	}
+}
+
+void scene_walk::noteTranslucent(TSubModel const *Submodel, material_handle const Material)
+{
+	auto const &modelview{OpenGLMatrices.data(GL_MODELVIEW)};
+	glm::vec3 const centre{modelview * glm::vec4{Submodel->geometryCentre, 1.f}};
+	auto &draw{translucentDraws.emplace_back()};
+	draw.distance = glm::length2(centre);
+	draw.order = static_cast<std::uint32_t>(translucentDraws.size());
+	draw.material = Material;
+	draw.submodel = Submodel;
+	draw.geometry = Submodel->m_geometry.handle;
+	draw.variantSeed = TSubModel::iVariantSeed;
+	draw.sunlight = translucentSunlight;
+	draw.ubs = model_ubs;
+	draw.modelview = modelview;
+}
+
+void scene_walk::noteTranslucentLight(TranslucentLightKind const Kind, TSubModel *Submodel, gfx::geometry_handle const &Geometry, bool const Query)
+{
+	auto &light{translucentLights.emplace_back()};
+	light.kind = Kind;
+	light.query = Query;
+	light.submodel = Submodel;
+	light.geometry = Geometry;
+	light.ubs = model_ubs;
+	light.modelview = OpenGLMatrices.data(GL_MODELVIEW);
+}
+
+void scene_walk::drawTranslucent()
+{
+	// from the farthest to the nearest; at the same distance in the order they were walked
+	std::ranges::sort(translucentDraws, [](TranslucentDraw const &Left, TranslucentDraw const &Right) {
+		return (Left.distance != Right.distance) ? (Left.distance > Right.distance) : (Left.order < Right.order);
+	});
+	auto const seed{TSubModel::iVariantSeed};
+	auto sunlight{1.f};
+	for (auto const &draw : translucentDraws)
+	{
+		if (draw.sunlight != sunlight)
+		{
+			walk_sunlight(draw.sunlight);
+			sunlight = draw.sunlight;
+		}
+		// the material binds its textures (of the variant of the instance) and its program; the model block is the one it made when
+		// the submodel was walked
+		TSubModel::iVariantSeed = draw.variantSeed;
+		walk_material(draw.material, draw.submodel);
+		model_ubs = draw.ubs;
+		::glPushMatrix();
+		::glLoadMatrixf(glm::value_ptr(draw.modelview));
+		walk_draw(draw.geometry);
+		::glPopMatrix();
+	}
+	if (sunlight != 1.f)
+	{
+		walk_sunlight();
+	}
+	TSubModel::iVariantSeed = seed;
+	for (auto const &light : translucentLights)
+	{
+		::glPushMatrix();
+		::glLoadMatrixf(glm::value_ptr(light.modelview));
+		if (light.kind == TranslucentLightKind::glare)
+		{
+			walk_glare(true);
+			walk_program(walk_shader::billboard);
+			walk_texture(0, m_glaretexture);
+			model_ubs = light.ubs;
+			walk_glare_draw(light.submodel, light.geometry);
+			walk_glare(false);
+		}
+		else
+		{
+			walk_program(walk_shader::freespot);
+			model_ubs = light.ubs;
+			if (light.query)
+			{
+				walk_light_query(light.submodel, true);
+			}
+			walk_draw(light.geometry);
+			if (light.query)
+			{
+				walk_light_query(light.submodel, false);
+			}
+		}
+		::glPopMatrix();
+	}
+	model_ubs.emission = 0.0f;
+	model_ubs.fog_density = 1.0f / m_fogrange;
+	translucentDraws.clear();
+	translucentLights.clear();
 }
 
 void scene_walk::Render_Alpha(TAnimModel *Instance)
@@ -3156,6 +3254,7 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
 	{
 		// change light level based on light level of the occupied track
 		walk_sunlight(gfx::vehicle_shade(Dynamic));
+		translucentSunlight = gfx::vehicle_shade(Dynamic);
 	}
 
     // render
@@ -3186,6 +3285,7 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
 	{
 		// restore regular light level
 		walk_sunlight();
+		translucentSunlight = 1.f;
 	}
 
 	::glPopMatrix();
@@ -3309,8 +3409,15 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					if (isemissive)
 						model_ubs.emission = Submodel->f4Emision.a;
 
-					// main draw call
-					walk_draw(Submodel->m_geometry.handle);
+					// main draw call, or noted to be made in the order of the distances
+					if (deferTranslucent)
+					{
+						noteTranslucent(Submodel, Submodel->m_material < 0 ? submodel_material(Submodel) : Submodel->m_material);
+					}
+					else
+					{
+						walk_draw(Submodel->m_geometry.handle);
+					}
 
 					model_ubs.emission = 0.0f;
 					break;
@@ -3398,7 +3505,14 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 
 						// main draw call
 						// drawn where the light itself was seen in the last frame (an occlusion query of the opengl renderer)
-						walk_glare_draw(Submodel, m_billboardgeometry);
+						if (deferTranslucent)
+						{
+							noteTranslucentLight(TranslucentLightKind::glare, Submodel, m_billboardgeometry);
+						}
+						else
+						{
+							walk_glare_draw(Submodel, m_billboardgeometry);
+						}
 
 						walk_glare(false);
 
@@ -3453,16 +3567,28 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
                         model_ubs.param[1].x = pointsize * fogfactor * 4.0f;
 						model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * std::min(1.f, lightlevel) * 0.5f);
 
-						walk_draw(Submodel->m_geometry.handle);
+						if (deferTranslucent)
+						{
+							noteTranslucentLight(TranslucentLightKind::point, Submodel, Submodel->m_geometry.handle);
+						}
+						else
+						{
+							walk_draw(Submodel->m_geometry.handle);
+						}
 					}
                     model_ubs.param[1].x = pointsize * 4.0f;
 					model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * std::min(1.f, lightlevel));
 
-                    walk_light_query(Submodel, true);
-
-					walk_draw(Submodel->m_geometry.handle);
-
-                    walk_light_query(Submodel, false);
+					if (deferTranslucent)
+					{
+						noteTranslucentLight(TranslucentLightKind::point, Submodel, Submodel->m_geometry.handle, true);
+					}
+					else
+					{
+						walk_light_query(Submodel, true);
+						walk_draw(Submodel->m_geometry.handle);
+						walk_light_query(Submodel, false);
+					}
 
 					// post-draw reset
 					model_ubs.emission = 0.0f;

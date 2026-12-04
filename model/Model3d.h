@@ -162,6 +162,9 @@ public: // chwilowo
 	gfx::userdata_array Userdata;
     gfx::index_array Indices;
     float m_boundingradius { 0 };
+    // the middle of the box around the vertices of the submodel, in its own space: where the translucent submodels are sorted by their
+    // distance from the camera
+    glm::vec3 geometryCentre { 0.0f, 0.0f, 0.0f };
     std::uintptr_t iAnimOwner{ 0 }; // roboczy numer egzemplarza, który ustawił animację
     TAnimType b_aAnim{ TAnimType::at_None }; // kody animacji oddzielnie, bo zerowane
 	std::shared_ptr<float4x4> mAnimMatrix; // macierz do animacji kwaternionowych
