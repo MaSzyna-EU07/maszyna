@@ -6,61 +6,51 @@ there.
 
 ## How to work: think first, keep it simple, change only what the task needs
 
-General rules against the common mistakes of coding agents, after Andrej Karpathy's observations
-(source: `https://github.com/multica-ai/andrej-karpathy-skills/blob/main/CLAUDE.md`). The project rules in the sections below
-take precedence where they say more. These rules lean towards caution over speed; for a trivial task, use judgment.
+These rules are against the mistakes coding agents tend to make. The ideas come from Andrej Karpathy's observations, as collected
+in `https://github.com/multica-ai/andrej-karpathy-skills`; the wording here is the project's own. Where one of these rules and a
+project rule in the sections below say different things, the project rule wins. The rules favour care over speed; a trivial task
+doesn't need the whole procedure.
 
-### Think before coding
+### Before writing code
 
-Don't assume. Don't hide confusion. Surface tradeoffs. Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
-- If there are several interpretations, present them; don't pick one silently.
-- If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop, name what is confusing, and ask.
+- Write down what you assume. When something is unclear, ask before you build on a guess.
+- When the request can be read in more than one way, list the readings rather than picking one quietly.
+- When there is a simpler way than the one asked for, say so, and argue against the request where it is wrong.
+- When nobody can answer (a CI or cloud run without a person), don't stop: state the assumption in the PR and go on with the most
+  conservative reading.
 
-### Simplicity first
+### Keep it small
 
-The minimum code that solves the problem, nothing speculative:
-- No features beyond what was asked.
-- No abstractions for single-use code.
-- No "flexibility" or "configurability" that wasn't requested.
-- No error handling for impossible scenarios.
-- If you write 200 lines and it could be 50, rewrite it.
+Write the least code that solves the task:
 
-Ask yourself whether a senior engineer would call it overcomplicated. If so, simplify.
+- Nothing beyond what was asked: no extra features, no abstraction for something used once, no error handling for cases that
+  can't happen.
+- No settings or options nobody asked for, except the `eu07.ini` switch that the compatibility rules ("Game data and backward
+  compatibility") ask for whenever a change alters what existing sceneries or vehicles do.
+- If the result looks longer than the problem deserves, rewrite it shorter. Would an experienced reviewer call it overbuilt? Then
+  it is.
 
-### Surgical changes
+### Change only what the task needs
 
-Touch only what you must, and clean up only your own mess. When editing existing code:
-- Don't "improve" adjacent code, comments or formatting.
-- Don't refactor things that aren't broken.
-- Match the existing style, even if you would do it differently.
-- If you notice unrelated dead code, mention it; don't delete it.
+- Leave neighbouring code, comments and formatting alone, and don't refactor what works.
+- Fit the code around it in naming and layout. New code still follows the Sonar rules below (explicit lambda captures,
+  `std::ranges`, `std::format`, no nested `?:` and the rest), even where the old code around it doesn't.
+- Remove what your own change left unused (includes, variables, functions). Dead code that was there before stays; mention it
+  instead.
+- Every changed line should be explainable by the request.
 
-When your changes leave something unused:
-- Remove the includes, variables and functions that your own change made unused.
-- Don't remove dead code that was there before unless asked.
+### Work towards a check
 
-The test: every changed line traces directly to the request.
+Turn the task into something that can be checked, and keep going until the check passes:
 
-### Goal-driven execution
+- a bug fix starts with a test that shows the bug, then makes it pass;
+- new validation comes with tests for the bad input;
+- a refactor passes the same tests before and after.
 
-Define the success criteria, and loop until they are verified. Turn tasks into goals that can be checked:
-- "Add validation" becomes "write tests for invalid input, then make them pass".
-- "Fix the bug" becomes "write a test that reproduces it, then make it pass".
-- "Refactor X" becomes "the tests pass before and after".
-
-For a task of several steps, state a brief plan, each step with its check:
-
-```
-1. [Step] -> verify: [check]
-2. [Step] -> verify: [check]
-3. [Step] -> verify: [check]
-```
-
-Strong criteria let you work on your own; weak ones ("make it work") need constant clarification. These rules work if the diffs
-have fewer unnecessary changes, fewer rewrites come from overcomplication, and clarifying questions come before the
-implementation rather than after the mistakes.
+For a task of several steps, write a short plan first, each step with how you will check it, for example
+`1. <step> -> check: <how>`. A clear check lets you work without asking at every turn; a vague one ("make it work") doesn't. The
+rules are doing their job when diffs carry fewer unrelated changes, fewer rewrites are needed, and questions come before the code
+rather than after the mistake.
 
 ## The code builds and works with GCC, not only MSVC
 
