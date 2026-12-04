@@ -78,7 +78,7 @@ void gl::glsl_common_setup()
     "#define ENVMAP_GGX_LEVELS " + std::to_string(ENVMAP_GGX_LEVELS) + "\n" +
     "#define ENVMAP_GGX_ROUGHNESS_MIN " + std::to_string(ENVMAP_GGX_ROUGHNESS_MIN) + "\n" +
     "#define ENVMAP_GGX_GROUP_SIZE " + std::to_string(ENVMAP_GGX_GROUP_SIZE) + "\n" +
-    "#define SKY_SSBO_BINDING " + std::to_string(SKY_SSBO_BINDING) + "\n" +
+    "#define SKY_UBO_BINDING " + std::to_string(SKY_UBO_BINDING) + "\n" +
     "#define EXPOSURE_SSBO_BINDING " + std::to_string(EXPOSURE_SSBO_BINDING) + "\n" +
     "#define EXPOSURE_HISTOGRAM_BINS " + std::to_string(EXPOSURE_HISTOGRAM_BINS) + "\n" +
     "#define EXPOSURE_HISTOGRAM_GROUP_SIZE " + std::to_string(EXPOSURE_HISTOGRAM_GROUP_SIZE) + "\n" +
@@ -116,6 +116,7 @@ void gl::glsl_common_setup()
     "#define SKY_OCCLUSION_HEIGHT_TEX " + std::to_string(SKY_OCCLUSION_HEIGHT_TEX) + "\n" +
     "#define SKY_OCCLUSION_TEX " + std::to_string(SKY_OCCLUSION_TEX) + "\n" +
     "#define SNOW_WAKE_TEX " + std::to_string(SNOW_WAKE_TEX) + "\n" +
+    "#define CAB_PROBE_UBO_BINDING " + std::to_string(CAB_PROBE_UBO_BINDING) + "\n" +
     "#define CAB_PROBE_SSBO_BINDING " + std::to_string(CAB_PROBE_SSBO_BINDING) + "\n" +
     "#define SNOW_SSBO_BINDING " + std::to_string(SNOW_SSBO_BINDING) + "\n" +
     "#define SNOW_GROUP_SIZE " + std::to_string(SNOW_GROUP_SIZE) + "\n" +

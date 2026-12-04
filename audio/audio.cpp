@@ -311,6 +311,29 @@ buffer_manager::create_generated( std::string const &Name, std::vector<std::int1
     return handle;
 }
 
+// creates buffer object holding provided 16 bit mono samples made by the code, under specified name. returns: handle to the buffer
+audio::buffer_handle
+buffer_manager::create( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate ) {
+
+    if( auto const lookup { find_buffer( Name ) }; lookup != null_handle ) {
+        return lookup;
+    }
+    decoded_sound sound;
+    sound.samples = Samples;
+    sound.rate = Rate;
+
+    buffer_handle const handle { m_buffers.size() };
+    openal_buffer buffer;
+    buffer.name = Name;
+    buffer.rate = Rate;
+    // no caption: there's no file it could be named after
+    buffer.id = upload_sound( sound );
+    m_buffers.emplace_back( std::move( buffer ) );
+    m_buffermappings.try_emplace( Name, handle );
+
+    return handle;
+}
+
 // provides direct access to a specified buffer
 audio::openal_buffer const &
 buffer_manager::buffer( audio::buffer_handle const Buffer ) const {

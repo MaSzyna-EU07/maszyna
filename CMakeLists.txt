@@ -289,6 +289,7 @@ set(SOURCES
 "model/vertex.cpp"
 "audio/audio.cpp"
 "audio/audiorenderer.cpp"
+"audio/railsinging.cpp"
 "audio/radiostream.cpp"
 "audio/fmradio.cpp"
 "utilities/motiontelemetry.cpp"
@@ -821,6 +822,7 @@ add_library(eu07_settings INTERFACE)
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
 "audio/startsample.cpp"
+"audio/railsingingmodel.cpp"
 "physics/friction.cpp"
 "physics/weatherphysics.cpp"
 "physics/brakes.cpp"
