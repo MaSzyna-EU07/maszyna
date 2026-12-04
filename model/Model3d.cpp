@@ -1484,6 +1484,8 @@ void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoff
 		// since we're comparing squared radii, we need to square it back for correct results
 		m_boundingradius *= m_boundingradius;
 		auto const submodeloffset{offset(std::numeric_limits<float>::max())};
+		glm::vec3 low{std::numeric_limits<float>::max()};
+		glm::vec3 high{std::numeric_limits<float>::lowest()};
 		for (auto const &vertex : GfxRenderer->Vertices(m_geometry.handle))
 		{
 			squaredradius = glm::length2(submodeloffset + vertex.position);
@@ -1491,6 +1493,12 @@ void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoff
 			{
 				m_boundingradius = squaredradius;
 			}
+			low = glm::min(low, glm::vec3{vertex.position});
+			high = glm::max(high, glm::vec3{vertex.position});
+		}
+		if (low.x <= high.x)
+		{
+			geometryCentre = (low + high) * 0.5f;
 		}
 		if (m_boundingradius > 0.f)
 		{

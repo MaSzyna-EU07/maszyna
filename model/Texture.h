@@ -42,8 +42,9 @@ http://mozilla.org/MPL/2.0/.
 struct texture_request; // texture data read by a worker thread, with gfx.textures.streaming
 
 // a texture as its file gives it, whichever api draws it: read and decoded (dds, ktx2, tga, png, bmp, jpg, ktx, tex), with the
-// mipmaps the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds or ktx2 file is read (and the
-// levels of a ktx2 file packed with zstd unpacked) by worker threads. the
+// mipmaps the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds, ktx2 or tga file is read (the
+// levels of a ktx2 file packed with zstd unpacked, a tga file decoded and scaled down) by worker threads, and not kept after the
+// upload. the
 // data is laid out as opengl takes it (the bottom row first) and its formats are the values of opengl (GL_RGBA,
 // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ...), which the renderers take as they are. a renderer makes its own object of the texture
 // from the data (create())
@@ -81,6 +82,9 @@ struct texture_source : public ITexture {
     bool
         get_is_ready() const override {
             return is_ready; }
+    std::optional<bool> AlphaCutout() const override {
+            auto const value { alphaCutout.load( std::memory_order_relaxed ) };
+            return ( value < 0 ? std::nullopt : std::optional<bool>{ value > 0 } ); }
     virtual
     std::string_view
         get_traits() const override {
@@ -111,6 +115,11 @@ struct texture_source : public ITexture {
     // the other threads to read until it's done
     virtual bool
         busy() const {
+            return false; }
+    // the renderer takes the texels of a tga file compressed (bc1, bc3) with their mipmaps, made by the worker thread which reads
+    // them (gfx.textures.streaming)
+    virtual bool
+        CompressesTga() const {
             return false; }
 
 // members
@@ -149,10 +158,16 @@ public:
     bool is_static = false; // is excluded from garbage collection
     bool is_rendertarget = false; // is used as postfx rendertarget, without loaded data
     bool is_texstub = false; // for make_from_memory internal_src: functionality
+    // the size the texels of a streamed tga file are scaled down to, that of its first load: the textures of the cab have a limit
+    // of their own (maxcabtexturesize), which the data read again later keeps
+    unsigned int sizeLimit { 0 };
     std::vector<unsigned char> data; // texture data (stored GL-style, bottom-left origin)
     // whether every texel of the data passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()), when the worker
     // thread which read it checked that; unknown otherwise
     std::optional<bool> data_alphakept;
+    // whether the alpha of the texels cuts out shapes (AlphaCutout()): -1 not known (yet), 0 no, 1 yes. worked out from the texels of a
+    // tga file as they're read; written by the thread which takes the data over, read by the walks of the renderer
+    std::atomic<int> alphaCutout { -1 };
     resource_state data_state{ resource_state::none }; // current state of texture data
     unsigned int data_width{ 0 },
         data_height{ 0 },

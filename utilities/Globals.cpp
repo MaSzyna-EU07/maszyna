@@ -2213,6 +2213,24 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_vulkan_asyncresources;
     }
+    else if (Token == "gfx.vulkan.hostcopy")
+    {
+        Parser.getTokens(1);
+        std::string mode;
+        Parser >> mode;
+        if ((mode == "yes") || (mode == "true") || (mode == "1"))
+        {
+            gfxVulkanHostCopy = 1;
+        }
+        else if ((mode == "no") || (mode == "false") || (mode == "0"))
+        {
+            gfxVulkanHostCopy = 0;
+        }
+        else
+        {
+            gfxVulkanHostCopy = -1;
+        }
+    }
     else if (Token == "gfx.vulkan.parallelpasses")
     {
         Parser.getTokens(1);
@@ -2411,6 +2429,8 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.ssr.roughness" ) { readvalue( gfx_ssr_roughness, 0.f, 1.f ); }
     else if( Token == "gfx.raytracing" ) { readswitch( gfx_raytracing ); }
     else if( Token == "gfx.raytracing.range" ) { readvalue( gfx_raytracing_range, 10.f, 5000.f ); }
+    else if( Token == "gfx.raytracing.cache" ) { readswitch( gfxRaytracingCache ); }
+    else if( Token == "gfx.alphatest.cutout" ) { readswitch( gfxAlphaTestCutout ); }
     else if( Token == "gfx.fog" ) {
         // volumetric (yes) or analytic (no, old): the same weather either way
         Parser.getTokens( 1 );
@@ -2873,6 +2893,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.vulkan.renderthread", gfx_vulkan_renderthread );
     export_as_text( Output, "gfx.threads", gfx_threads );
     export_as_text( Output, "gfx.vulkan.asyncresources", gfx_vulkan_asyncresources );
+    export_as_text( Output, "gfx.vulkan.hostcopy", std::string( gfxVulkanHostCopy < 0 ? "auto" : gfxVulkanHostCopy > 0 ? "yes" : "no" ) );
     export_as_text( Output, "gfx.vulkan.parallelpasses", gfx_vulkan_parallelpasses );
     export_as_text( Output, "gfx.vulkan.parallelmodels", gfx_vulkan_parallelmodels );
     export_as_text( Output, "gfx.vulkan.asynccompute", gfx_vulkan_asynccompute );
@@ -2967,6 +2988,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.ssr.roughness", gfx_ssr_roughness );
     export_as_text( Output, "gfx.raytracing", gfx_raytracing );
     export_as_text( Output, "gfx.raytracing.range", gfx_raytracing_range );
+    export_as_text( Output, "gfx.raytracing.cache", gfxRaytracingCache );
+    export_as_text( Output, "gfx.alphatest.cutout", gfxAlphaTestCutout );
     export_as_text( Output, "gfx.fog", std::string{ gfx_fog == 1 ? "volumetric" : "analytic" } );
     export_as_text( Output, "gfx.fog.quality", std::string{ gfx_fog_quality == 1 ? "low" : gfx_fog_quality == 3 ? "high" : gfx_fog_quality == 4 ? "ultra" : "medium" } );
     export_as_text( Output, "gfx.fog.range", gfx_fog_range );

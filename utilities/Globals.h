@@ -538,6 +538,9 @@ struct global_settings {
     // (vulkan) the pipelines and the textures a draw needs first made by the background threads, the draw left out till then (the
     // cab waits for them); the pipelines of the last session made ahead at the start
     bool gfx_vulkan_asyncresources { true };
+    // (vulkan) the textures filled by the host (host image copy) rather than through staging buffers: -1 (auto) where the driver keeps
+    // them in the memory of the gpu (not on nvidia, whose driver keeps them in shared system memory), 0 never, 1 wherever the device can
+    int gfxVulkanHostCopy { -1 };
     // (vulkan) the cascades of the sun shadows and the shadow maps of the lamps and the headlights walked by threads of their own while
     // the main thread walks the colour pass
     bool gfx_vulkan_parallelpasses { true };
@@ -723,6 +726,13 @@ struct global_settings {
     // the range, metres, as gfx.reflections.fidelity says. taken at the start
     bool gfx_raytracing { false };
     float gfx_raytracing_range { 500.f };
+    // the scenery of the ray traced reflections gathered anew only as the camera moves, or after a while, or when it changes; the vehicles
+    // in every frame. no: everything in every frame, as before
+    bool gfxRaytracingCache { true };
+    // the translucent parts whose textures cut out shapes with their alpha (leaves, fences: mostly clear or opaque texels) drawn with
+    // the alpha test and the depth, as the opaque ones, rather than blended: their triangles, which lie over each other in any order,
+    // cover each other as they should. the soft edges of the alpha go. no: blended, as before
+    bool gfxAlphaTestCutout { false };
     // weather of the opengl 4.6 renderer (debug window "Weather"); the weather itself comes from the scenery, see
     // environment/weather.h. fog: 1 volumetric (a volume over the view with the shafts of the sun, the shadows of the clouds and
     // the light of lamps and headlights, worked out along the ray past it), 0 analytic (the same fog along the ray only, the way

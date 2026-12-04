@@ -362,11 +362,81 @@ class scene_walk
 	void Expire_Indirect_Records();
 	// a scenery is being loaded: the tracks and the models the records were made for may be gone
 	void Clear_Indirect_Records();
+	// the instance records go out of date (m_instancerecordsversion changes) when events showed or hid instances or made them
+	// drawn on their own (scene::node_state_version), and in the editor when it placed, added or took out instances
+	// (scene::node_placement_version), or after a while. once a frame, before the passes
+	void updateInstanceRecordsVersion();
+
+	// what the walk in the reflection mode goes through: all of it, the scenery alone (the sections, the tracks, the models) or the
+	// vehicles alone. the ray traced reflections keep the scenery from frame to frame and gather the vehicles in each
+	enum class ReflectionParts
+	{
+		all,
+		scenery,
+		vehicles
+	};
 
 	// members
+	ReflectionParts reflectionParts{ReflectionParts::all};
 	renderpass_config m_renderpass; // parameters for current render pass
 	section_sequence m_sectionqueue; // list of sections in current render pass
 	cell_sequence m_cellqueue;
+	// a model instance or a vehicle with translucent parts, with the square of its distance from the camera: those of all the cells of
+	// the pass are drawn from the farthest to the nearest, so the nearer ones blend over the farther ones whichever cells they're in
+	struct TranslucentItem
+	{
+		double distance{0.0};
+		TAnimModel *instance{nullptr};
+		TDynamicObject *vehicle{nullptr};
+	};
+	std::vector<TranslucentItem> translucentQueue; // kept from pass to pass for its allocation
+	// the translucent pass of the cells notes the draws of the translucent submodels of the models and the vehicles instead of making
+	// them (deferTranslucent), and makes them after all of them were walked, from the farthest to the nearest by the middle of each
+	// (TSubModel::geometryCentre): the parts of one model, and of models which go into one another, blend in the order of their
+	// distance. a draw is noted with what it was made with: the transform, the material (the replaceable skins resolved), the model
+	// block as the material made it, the variant seed and the shade of the vehicle. the glares and the points of the lights met go
+	// after the translucent parts, in the order they were met
+	struct TranslucentDraw
+	{
+		float distance{0.f}; // the square of the distance of the middle of the submodel from the camera
+		std::uint32_t order{0}; // as walked, for the draws at the same distance
+		material_handle material{null_handle};
+		TSubModel const *submodel{nullptr};
+		gfx::geometry_handle geometry;
+		std::uint32_t variantSeed{0};
+		float sunlight{1.f};
+		bool cutout{false}; // its texture cuts out shapes: drawn with the alpha test and the depth (gfx.alphatest.cutout)
+		gl::model_ubs ubs{};
+		glm::mat4 modelview{1.f};
+	};
+	enum class TranslucentLightKind
+	{
+		glare,
+		point
+	};
+	struct TranslucentLight
+	{
+		TranslucentLightKind kind{TranslucentLightKind::point};
+		bool query{false}; // the point is the one the visibility of its light is asked of (walk_light_query())
+		TSubModel *submodel{nullptr};
+		gfx::geometry_handle geometry;
+		gl::model_ubs ubs{};
+		glm::mat4 modelview{1.f};
+	};
+	std::vector<TranslucentDraw> translucentDraws;
+	std::vector<TranslucentLight> translucentLights;
+	bool deferTranslucent{false};
+	float translucentSunlight{1.f}; // the shade of the vehicle being walked (walk_sunlight())
+	// a draw of a translucent submodel noted, after its material set the model block
+	void noteTranslucent(TSubModel const *Submodel, material_handle Material);
+	// a glare or a point of a light noted, with the model block and the transform set for it
+	void noteTranslucentLight(TranslucentLightKind Kind, TSubModel *Submodel, gfx::geometry_handle const &Geometry, bool Query = false);
+	// the noted draws made: the translucent parts sorted, then the lights
+	void drawTranslucent();
+	// the texture of the material cuts out shapes with its alpha, and those are drawn with the alpha test (gfx.alphatest.cutout)
+	bool translucentCutout(material_handle Material) const;
+	// a noted draw made; Sunlight: the shade set, changed to that of the draw
+	void replayTranslucent(TranslucentDraw const &Draw, float &Sunlight);
 	// frame-level accumulation of per-cell opaque instance buckets. Each visited
 	// cell's buckets are merged here keyed by (TModel3d*, skins), so that
 	// Render_Instanced() runs once per unique model across the whole pass instead
@@ -376,9 +446,13 @@ class scene_walk
 	// geometry of neighbouring tracks of a cell which share the material, gathered to be drawn together. reused by each Render(path_sequence)
 	std::vector<gfx::geometrybank_handle> m_pathbatch;
 	// instance records kept by the buckets of scene cells are good as long as they carry this number.
-	// it changes with each frame drawn with the scenery editor active, as the editor moves and resizes instances in place,
-	// and whenever scene::node_state_version does, as instances are shown, hidden or drawn on their own
+	// it changes whenever scene::node_state_version does, as instances are shown, hidden or drawn on their own, and in the editor
+	// when it moves, turns, resizes, adds or takes out instances (updateInstanceRecordsVersion())
 	unsigned int m_instancerecordsversion{1};
+	// the versions of the scene m_instancerecordsversion was last checked against, and the frame of the editor it changed in
+	unsigned int nodeStateVersion{0};
+	unsigned int placementVersion{0};
+	unsigned int placementFrame{0};
 	// the model block of the draw being made
 	gl::model_ubs model_ubs;
 	unsigned int m_framestamp{0}; // id of currently rendered gfx frame
@@ -457,6 +531,7 @@ class scene_walk
 		material_handle skin{null_handle};
 		glm::mat4 const *transforms{nullptr};
 		std::size_t count{0};
+		std::uint64_t revision{0}; // TTrack::sleeperRevision
 		unsigned int frame{0}; // queued last
 	};
 	std::unordered_map<TTrack const *, sleeper_records> m_sleeperrecords;

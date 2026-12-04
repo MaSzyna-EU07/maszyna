@@ -1,5 +1,10 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
 using texture_handle = int;
 
 #define null_handle (0)
@@ -33,6 +38,12 @@ struct ITexture
 	{
 		// the image went in place right away
 		return true;
+	}
+	// the alpha of the texels cuts out shapes (foliage, fences): mostly clear or opaque, few texels between. true or false once the
+	// data was read and looked at, unknown until then (or for the kinds of data which aren't looked at)
+	virtual std::optional<bool> AlphaCutout() const
+	{
+		return std::nullopt;
 	}
 	static ITexture *null_texture()
 	{

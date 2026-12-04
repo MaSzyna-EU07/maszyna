@@ -773,12 +773,9 @@ bool opengl46_renderer::Render()
     opengl_texture::reset_unit_cache();
 	// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
 	m_terrainmaterials.update();
-	if( ( EditorModeFlag ) || ( m_nodestateversion != scene::node_state_version ) ) {
-		// the editor moves and resizes model instances in place, events show and hide them and make them drawn on
-		// their own: the instance records are out of date
-		++m_instancerecordsversion;
-		m_nodestateversion = scene::node_state_version;
-	}
+	// the editor moves and resizes model instances in place, events show and hide them and make them drawn on their own: the
+	// instance records may be out of date
+	updateInstanceRecordsVersion();
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records

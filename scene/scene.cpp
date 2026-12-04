@@ -434,6 +434,7 @@ void
 basic_cell::insert( TAnimModel *Instance ) {
 
     m_active = true;
+    ++node_placement_version;
 
     auto const flags = Instance->Flags();
     auto alpha =
@@ -536,6 +537,7 @@ basic_cell::unregister_end( TTrack *Path ) {
 void
 basic_cell::erase( TAnimModel *Instance ) {
 
+    ++node_placement_version;
     auto const flags = Instance->Flags();
     auto alpha =
         Instance->Material() != nullptr ? Instance->Material()->textures_alpha : 0x30300030;

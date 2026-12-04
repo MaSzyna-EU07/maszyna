@@ -357,6 +357,10 @@ private:
 // changes whenever a node is shown or hidden, or a model instance stops being drawn along with other instances of its
 // model. copies of these states (instance records of the renderer) are made anew once it changes
 inline unsigned int node_state_version { 1 };
+// changes whenever a node is placed anew (its location, the angles or the scale of a model instance) or a model instance is
+// added to the scene or taken out of it. the editor does these to the nodes in place: the renderers make the copies of the
+// placement of the instances anew once it changes, instead of in each frame of the editor
+inline unsigned int node_placement_version { 1 };
 
 // base interface for nodes which can be actvated in scenario editor
 class basic_node {
@@ -461,6 +465,7 @@ inline
 void
 basic_node::location( glm::dvec3 const Location ) {
     m_area.center = Location;
+    ++node_placement_version;
 }
 
 inline

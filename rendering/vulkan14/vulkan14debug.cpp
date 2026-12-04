@@ -184,7 +184,7 @@ std::string vulkan14_renderer::scene_info()
 	}
 	if (scene.raytracing && m_raytracingon)
 	{
-		text += scene.raytracing->info() + "; processor: walk " + to_string(m_rtwalkms, 2) + " ms, build " + to_string(m_rtbuildms, 2) + " ms, " + std::to_string(m_rtdraws.size()) + " draws\n";
+		text += scene.raytracing->info() + "; processor: walk " + to_string(m_rtwalkms, 2) + " ms, build " + to_string(m_rtbuildms, 2) + " ms, " + std::to_string(m_rtdraws.size()) + " draws, " + std::to_string(rayScenery.valid ? rayScenery.draws.size() : 0) + " kept\n";
 	}
 	return text;
 }
@@ -349,9 +349,7 @@ void vulkan14_renderer::draw_debug_ui()
 			raytracing = m_context->scene.raytracing->info();
 			if (m_raytracingon)
 			{
-				char cpu[96];
-				std::snprintf(cpu, sizeof(cpu), "\nprocessor: walk %.2f ms, build %.2f ms, %zu draws", m_rtwalkms, m_rtbuildms, m_rtdraws.size());
-				raytracing += cpu;
+				raytracing += std::format("\nprocessor: walk {:.2f} ms, build {:.2f} ms, {} draws, {} kept", m_rtwalkms, m_rtbuildms, m_rtdraws.size(), rayScenery.valid ? rayScenery.draws.size() : std::size_t{0});
 			}
 		}
 		else

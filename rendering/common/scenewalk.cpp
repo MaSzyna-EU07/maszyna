@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
+#include "rendering/renderer.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -454,7 +455,9 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 		case rendermode::shadows:
         case rendermode::pickscenery:
 		{
-			if (false == section->m_shapes.empty() && false == editor_far_tracks_only(far_paths, section->m_area, camera, scenery_limit))
+			// the vehicles alone of the reflections leave the shapes out
+			auto const shapes{(m_renderpass.draw_mode != rendermode::reflections) || (reflectionParts != ReflectionParts::vehicles)};
+			if (shapes && false == section->m_shapes.empty() && false == editor_far_tracks_only(far_paths, section->m_area, camera, scenery_limit))
 			{
 				// since all shapes of the section share center point we can optimize out a few calls here
 				::glPushMatrix();
@@ -581,6 +584,10 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
 		}
         case rendermode::reflections:
         {
+			if (reflectionParts == ReflectionParts::vehicles)
+			{
+				break;
+			}
 			// since all shapes of the section share center point we can optimize out a few calls here
 			::glPushMatrix();
 			auto const originoffset{cell->m_area.center - m_renderpass.pass_camera.position()};
@@ -739,6 +746,7 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
             // of the cell, which holds the locations of all its instances
             auto const cellnearestdistance { std::max( 0.0, glm::length( cell->m_area.center - m_renderpass.pass_camera.position() ) - cell->m_area.radius ) };
             if( ( Global.reflectiontune.fidelity >= 1 )
+             && ( reflectionParts != ReflectionParts::vehicles )
              && ( cellnearestdistance <= Global.reflectiontune.range_instances ) ) {
                 // opaque parts of instanced models -- accumulate into the
                 // frame-level map; flushed once per unique model after the loop.
@@ -749,7 +757,7 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
                     m_modelcomparekey = nullptr;
                 }
             }
-            if( Global.reflectiontune.fidelity >= 2 ) {
+            if( ( Global.reflectiontune.fidelity >= 2 ) && ( reflectionParts != ReflectionParts::scenery ) ) {
                 // opaque parts of vehicles, but the one the backend leaves out (the vehicle of the cab, seen from the inside)
                 for( auto *path : cell->m_paths ) {
                     for( auto *dynamic : path->Dynamics ) {
@@ -998,12 +1006,33 @@ void scene_walk::Render(TAnimModel *Instance)
 	}
 }
 
+namespace
+{
+// the alpha below which the texels of a translucent part cutting out shapes are left out (gfx.alphatest.cutout)
+float constexpr cutout_opacity{0.5f};
+// the frames of the editor after which the instance records are made anew in any case: a change of the placement of an instance made
+// without scene::node_placement_version telling it shows after as long
+unsigned int constexpr editor_records_frames{60};
+} // namespace
+
+void scene_walk::updateInstanceRecordsVersion()
+{
+	auto const edited{EditorModeFlag && ((placementVersion != scene::node_placement_version) || (m_framestamp - placementFrame >= editor_records_frames))};
+	if (edited || (nodeStateVersion != scene::node_state_version))
+	{
+		++m_instancerecordsversion;
+		nodeStateVersion = scene::node_state_version;
+		placementVersion = scene::node_placement_version;
+		placementFrame = m_framestamp;
+	}
+}
+
 // adds the bucketed instances of a scene cell to the frame-level buckets, for Render_Instanced() to draw.
 // Render_Instanced() culls each instance it's given by its record. the tests it makes are repeated here, with some slack
 // for the single precision of the records, and the instances which fail are left out of the queue
 void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 {
-	// the editor moves and resizes the instances in place. the records are made anew for each frame then,
+	// the editor moves and resizes the instances in place. the records are made anew when it does (updateInstanceRecordsVersion()),
 	// but aren't relied on to leave instances out of the queue
 	auto const userecords { false == EditorModeFlag };
 	auto const reflections { m_renderpass.draw_mode == rendermode::reflections };
@@ -2801,37 +2830,49 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 			++first;
 		}
 	}
-	// second pass draws elements with their own vbos
+	// second pass draws elements with their own vbos: the translucent parts of the model instances and of the vehicles, from the farthest to
+	// the nearest by the distance of each from the camera. the cells go from the farthest to the nearest by their centres, so what lies in
+	// a cell nearer than its centre would be drawn before what lies farther in the next cell, and the order within a cell is none
+	translucentQueue.clear();
+	for (auto first{First}; first != Last; ++first)
 	{
-		auto first{First};
-		while (first != Last)
+		auto const *cell = first->second;
+		if (distant(cell))
 		{
-
-			auto const *cell = first->second;
-			gfx::walk_sync::yield();
-			if (distant(cell))
+			continue;
+		}
+		for (auto *instance : cell->m_instancetranslucent)
+		{
+			translucentQueue.push_back({glm::length2(instance->location() - camera), instance, nullptr});
+		}
+		for (auto *path : cell->m_paths)
+		{
+			for (auto *dynamic : path->Dynamics)
 			{
-				++first;
-				continue;
+				translucentQueue.push_back({glm::length2(dynamic->vPosition - camera), nullptr, dynamic});
 			}
-
-			// translucent parts of instanced models
-			for (auto *instance : cell->m_instancetranslucent)
-			{
-				Render_Alpha(instance);
-			}
-			// translucent parts of vehicles
-			for (auto *path : cell->m_paths)
-			{
-				for (auto *dynamic : path->Dynamics)
-				{
-					Render_Alpha(dynamic);
-				}
-			}
-
-			++first;
 		}
 	}
+	// the order of the cells for the ones at the same distance, so nothing flickers between frames
+	std::ranges::stable_sort(translucentQueue, std::ranges::greater{}, &TranslucentItem::distance);
+	// their translucent submodels noted as they're walked, and drawn sorted after all of them
+	translucentDraws.clear();
+	translucentLights.clear();
+	deferTranslucent = true;
+	for (auto const &item : translucentQueue)
+	{
+		gfx::walk_sync::yield();
+		if (item.instance != nullptr)
+		{
+			Render_Alpha(item.instance);
+		}
+		else
+		{
+			Render_Alpha(item.vehicle);
+		}
+	}
+	deferTranslucent = false;
+	drawTranslucent();
 	// third pass draws the wires;
 	// wires use section vbos, but for the time being we want to draw them at the very end
 	{
@@ -2864,6 +2905,137 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 			++first;
 		}
 	}
+}
+
+void scene_walk::noteTranslucent(TSubModel const *Submodel, material_handle const Material)
+{
+	auto const &modelview{OpenGLMatrices.data(GL_MODELVIEW)};
+	glm::vec3 const centre{modelview * glm::vec4{Submodel->geometryCentre, 1.f}};
+	auto &draw{translucentDraws.emplace_back()};
+	draw.distance = glm::length2(centre);
+	draw.order = static_cast<std::uint32_t>(translucentDraws.size());
+	draw.material = Material;
+	draw.submodel = Submodel;
+	draw.geometry = Submodel->m_geometry.handle;
+	draw.variantSeed = TSubModel::iVariantSeed;
+	draw.sunlight = translucentSunlight;
+	draw.ubs = model_ubs;
+	draw.modelview = modelview;
+}
+
+void scene_walk::noteTranslucentLight(TranslucentLightKind const Kind, TSubModel *Submodel, gfx::geometry_handle const &Geometry, bool const Query)
+{
+	auto &light{translucentLights.emplace_back()};
+	light.kind = Kind;
+	light.query = Query;
+	light.submodel = Submodel;
+	light.geometry = Geometry;
+	light.ubs = model_ubs;
+	light.modelview = OpenGLMatrices.data(GL_MODELVIEW);
+}
+
+bool scene_walk::translucentCutout(material_handle const Material) const
+{
+	if ((false == Global.gfxAlphaTestCutout) || (Material == null_handle))
+	{
+		return false;
+	}
+	auto const texture{walk_material_data(Material).textures[0]};
+	return (texture != null_handle) && GfxRenderer->Texture(texture).AlphaCutout().value_or(false);
+}
+
+void scene_walk::replayTranslucent(TranslucentDraw const &Draw, float &Sunlight)
+{
+	if (Draw.sunlight != Sunlight)
+	{
+		walk_sunlight(Draw.sunlight);
+		Sunlight = Draw.sunlight;
+	}
+	// the material binds its textures (of the variant of the instance) and its program; the model block is the one it made when the
+	// submodel was walked
+	TSubModel::iVariantSeed = Draw.variantSeed;
+	walk_material(Draw.material, Draw.submodel);
+	model_ubs = Draw.ubs;
+	if (Draw.cutout)
+	{
+		// the alpha test, as the opaque parts have it
+		model_ubs.opacity = cutout_opacity;
+	}
+	::glPushMatrix();
+	::glLoadMatrixf(glm::value_ptr(Draw.modelview));
+	walk_draw(Draw.geometry);
+	::glPopMatrix();
+}
+
+void scene_walk::drawTranslucent()
+{
+	// the parts which cut out shapes with their alpha first, with the depth (gfx.alphatest.cutout): they cover each other and what's
+	// behind them in any order. then the blended ones from the farthest to the nearest; at the same distance in the order they were walked
+	for (auto &draw : translucentDraws)
+	{
+		draw.cutout = translucentCutout(draw.material);
+	}
+	std::ranges::sort(translucentDraws, [](TranslucentDraw const &Left, TranslucentDraw const &Right) {
+		if (Left.cutout != Right.cutout)
+		{
+			return Left.cutout;
+		}
+		return (Left.distance != Right.distance) ? (Left.distance > Right.distance) : (Left.order < Right.order);
+	});
+	auto const seed{TSubModel::iVariantSeed};
+	auto sunlight{1.f};
+	auto blending{true};
+	for (auto const &draw : translucentDraws)
+	{
+		if (draw.cutout == blending)
+		{
+			blending = (false == draw.cutout);
+			walk_blending(blending);
+		}
+		replayTranslucent(draw, sunlight);
+	}
+	if (false == blending)
+	{
+		walk_blending(true);
+	}
+	if (sunlight != 1.f)
+	{
+		walk_sunlight();
+	}
+	TSubModel::iVariantSeed = seed;
+	for (auto const &light : translucentLights)
+	{
+		::glPushMatrix();
+		::glLoadMatrixf(glm::value_ptr(light.modelview));
+		if (light.kind == TranslucentLightKind::glare)
+		{
+			walk_glare(true);
+			walk_program(walk_shader::billboard);
+			walk_texture(0, m_glaretexture);
+			model_ubs = light.ubs;
+			walk_glare_draw(light.submodel, light.geometry);
+			walk_glare(false);
+		}
+		else
+		{
+			walk_program(walk_shader::freespot);
+			model_ubs = light.ubs;
+			if (light.query)
+			{
+				walk_light_query(light.submodel, true);
+			}
+			walk_draw(light.geometry);
+			if (light.query)
+			{
+				walk_light_query(light.submodel, false);
+			}
+		}
+		::glPopMatrix();
+	}
+	model_ubs.emission = 0.0f;
+	model_ubs.fog_density = 1.0f / m_fogrange;
+	translucentDraws.clear();
+	translucentLights.clear();
 }
 
 void scene_walk::Render_Alpha(TAnimModel *Instance)
@@ -3124,6 +3296,7 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
 	{
 		// change light level based on light level of the occupied track
 		walk_sunlight(gfx::vehicle_shade(Dynamic));
+		translucentSunlight = gfx::vehicle_shade(Dynamic);
 	}
 
     // render
@@ -3154,6 +3327,7 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
 	{
 		// restore regular light level
 		walk_sunlight();
+		translucentSunlight = 1.f;
 	}
 
 	::glPopMatrix();
@@ -3277,8 +3451,15 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					if (isemissive)
 						model_ubs.emission = Submodel->f4Emision.a;
 
-					// main draw call
-					walk_draw(Submodel->m_geometry.handle);
+					// main draw call, or noted to be made in the order of the distances
+					if (deferTranslucent)
+					{
+						noteTranslucent(Submodel, Submodel->m_material < 0 ? submodel_material(Submodel) : Submodel->m_material);
+					}
+					else
+					{
+						walk_draw(Submodel->m_geometry.handle);
+					}
 
 					model_ubs.emission = 0.0f;
 					break;
@@ -3366,7 +3547,14 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 
 						// main draw call
 						// drawn where the light itself was seen in the last frame (an occlusion query of the opengl renderer)
-						walk_glare_draw(Submodel, m_billboardgeometry);
+						if (deferTranslucent)
+						{
+							noteTranslucentLight(TranslucentLightKind::glare, Submodel, m_billboardgeometry);
+						}
+						else
+						{
+							walk_glare_draw(Submodel, m_billboardgeometry);
+						}
 
 						walk_glare(false);
 
@@ -3421,16 +3609,28 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
                         model_ubs.param[1].x = pointsize * fogfactor * 4.0f;
 						model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * std::min(1.f, lightlevel) * 0.5f);
 
-						walk_draw(Submodel->m_geometry.handle);
+						if (deferTranslucent)
+						{
+							noteTranslucentLight(TranslucentLightKind::point, Submodel, Submodel->m_geometry.handle);
+						}
+						else
+						{
+							walk_draw(Submodel->m_geometry.handle);
+						}
 					}
                     model_ubs.param[1].x = pointsize * 4.0f;
 					model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * std::min(1.f, lightlevel));
 
-                    walk_light_query(Submodel, true);
-
-					walk_draw(Submodel->m_geometry.handle);
-
-                    walk_light_query(Submodel, false);
+					if (deferTranslucent)
+					{
+						noteTranslucentLight(TranslucentLightKind::point, Submodel, Submodel->m_geometry.handle, true);
+					}
+					else
+					{
+						walk_light_query(Submodel, true);
+						walk_draw(Submodel->m_geometry.handle);
+						walk_light_query(Submodel, false);
+					}
 
 					// post-draw reset
 					model_ubs.emission = 0.0f;

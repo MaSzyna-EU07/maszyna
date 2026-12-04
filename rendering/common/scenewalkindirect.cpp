@@ -216,7 +216,7 @@ void scene_walk::Queue_Sleepers(TTrack *Track)
 	auto &records{m_sleeperrecords[Track]};
 	auto const &transforms{Track->m_sleeper_local_transforms};
 	if ((records.bucket.recordsversion != m_instancerecordsversion) || (records.model != Track->m_sleeper_model) || (records.skin != Track->m_sleeper_skin) ||
-	    (records.transforms != transforms.data()) || (records.count != transforms.size()))
+	    (records.transforms != transforms.data()) || (records.count != transforms.size()) || (records.revision != Track->sleeperRevision))
 	{
 		// each sleeper is a record placed and turned by its transform, relative to the origin of the track (the centre of its
 		// cell), with the sphere Render_Sleepers() tests against the frustum
@@ -253,6 +253,7 @@ void scene_walk::Queue_Sleepers(TTrack *Track)
 		records.skin = Track->m_sleeper_skin;
 		records.transforms = transforms.data();
 		records.count = transforms.size();
+		records.revision = Track->sleeperRevision;
 	}
 	records.frame = m_framestamp;
 	m_passcull->add_sleepers(records.key, records.bucket, records.area);

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14common.h"
 #include "rendering/vulkan14/vulkan14memory.h"
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -45,6 +46,7 @@ struct chunk_source
 	VkDeviceAddress vertex_address{0};
 	VkDeviceAddress index_address{0};
 	std::uint64_t generation{0};
+	std::uint64_t bankversion{0}; // vulkan14_geometrybank::Version() when the chunk was read
 };
 
 // the vulkan primitive of a primitive of opengl (GL_TRIANGLES ...)
@@ -53,7 +55,7 @@ VkPrimitiveTopology topology_of(unsigned int Type);
 class vulkan14_geometrybank : public gfx::geometry_bank
 {
   public:
-	explicit vulkan14_geometrybank(resources const &Resources) : m_resources(Resources) {}
+	explicit vulkan14_geometrybank(resources const &Resources);
 	~vulkan14_geometrybank() override;
 
 	// the chunk with its data on the gpu: uploaded now when it changed since the last time. false: nothing to draw.
@@ -64,6 +66,12 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	VkDeviceSize gpu_bytes() const
 	{
 		return m_bytes;
+	}
+	// the number of the data of the bank on the gpu: another one each time its buffers are made anew or let go, or chunks are copied
+	// to them. what keeps the addresses of the buffers (the scenery of the ray tracing kept from frame to frame) is good while it stays
+	std::uint64_t Version() const
+	{
+		return version.load(std::memory_order_acquire);
 	}
 
   private:
@@ -103,6 +111,7 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	bool m_failed{false};
 	std::chrono::steady_clock::time_point m_failedat{};
 	VkDeviceSize m_bytes{0};
+	std::atomic<std::uint64_t> version{0}; // Version()
 	// the buffers made or updated by one of the threads drawing from the bank at a time
 	std::mutex m_mutex;
 };
