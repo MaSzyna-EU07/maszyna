@@ -837,7 +837,7 @@ bool physics::Vehicle::dizel_StartupCheck()
 	if (false == FuelPump.is_active || (EngineType == TEngineType::DieselEngine && RList[mainCtrlPos].R == 0.0))
 	{
 		engineisready = false;
-		// with manual pump control startup procedure is done only once per starter switch press
+		// the startup procedure is done once per starter switch press, whatever the fuel pump control (the manual-only check was dropped)
 		diesel.startupRequested = false;
 	}
 	// test the oil pump
