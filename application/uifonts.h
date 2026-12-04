@@ -20,7 +20,7 @@ namespace ui_fonts
 // over a second
 enum class cjk_glyphs
 {
-	none, // a language written in the latin script
+	latinOnly, // a language written in the latin script: no CJK glyphs
 	full, // the whole set the CJK font has, for any text the interface may show
 	common, // the 2500 common ideographs and the texts of the translation, for a font too large for the whole set
 };

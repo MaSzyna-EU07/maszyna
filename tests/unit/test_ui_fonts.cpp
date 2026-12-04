@@ -18,8 +18,8 @@ TEST_CASE("ui fonts: a latin language gets no CJK glyphs, whatever the size")
 {
 	for (auto const size : {8.f, 13.f, ui_fonts::full_cjk_max_size, 48.f})
 	{
-		CHECK(ui_fonts::cjk_glyphs_for("pl", size) == ui_fonts::cjk_glyphs::none);
-		CHECK(ui_fonts::cjk_glyphs_for("en", size) == ui_fonts::cjk_glyphs::none);
+		CHECK(ui_fonts::cjk_glyphs_for("pl", size) == ui_fonts::cjk_glyphs::latinOnly);
+		CHECK(ui_fonts::cjk_glyphs_for("en", size) == ui_fonts::cjk_glyphs::latinOnly);
 	}
 }
 

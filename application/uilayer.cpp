@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/uilayer.h"
 
+#include <format>
 #include <utility>
 
 #include "utilities/Globals.h"
@@ -214,7 +215,7 @@ ImWchar const *common_cjk_ranges(ImFontAtlas &Atlas)
 void merge_cjk_glyphs(ImFontAtlas &Atlas, char const *File, float const Size)
 {
 	auto const glyphs{ui_fonts::cjk_glyphs_for(Global.asLang, Size)};
-	if (glyphs == ui_fonts::cjk_glyphs::none || false == FileExists(File))
+	if (glyphs == ui_fonts::cjk_glyphs::latinOnly || false == FileExists(File))
 		return;
 	ImFontConfig config;
 	config.MergeMode = true;
@@ -349,8 +350,13 @@ bool ui_layer::init(GLFWwindow *Window)
     {
         0x0020, 0x00FF, // Basic Latin + Latin Supplement
         0x0100, 0x017F, // Latin Extended-A
+        0x02C7, 0x02DD, // spacing modifier letters, the caron, breve, dot, ogonek and double acute of cp1250
+        0x2000, 0x206F, // General Punctuation: dashes, quotes, ellipsis, per mille, bullet
         0x2070, 0x2079, // superscript
+        0x20AC, 0x20AC, // euro sign
+        0x2122, 0x2122, // trade mark sign
         0x2500, 0x256C, // box drawings
+        0xFFFD, 0xFFFD, // replacement character, the glyph imgui shows for a missing one
         0,
     };
 
@@ -394,7 +400,7 @@ bool ui_layer::init(GLFWwindow *Window)
 		font_loading = font_default;
 	// built here rather than by the renderer, to tell its size in the log
 	if (m_imguiio->Fonts->Build())
-		WriteLog("ui: font atlas " + std::to_string(m_imguiio->Fonts->TexWidth) + "x" + std::to_string(m_imguiio->Fonts->TexHeight) + " for language " + Global.asLang);
+		WriteLog(std::format("ui: font atlas {}x{} for language {}", m_imguiio->Fonts->TexWidth, m_imguiio->Fonts->TexHeight, Global.asLang));
 
 	imgui_style();
 
