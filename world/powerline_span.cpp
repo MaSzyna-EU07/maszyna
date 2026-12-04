@@ -74,6 +74,22 @@ double TensionOf(Conductor const &Wire, double const Stress)
 	return Stress * Wire.LoadedArea();
 }
 
+std::optional<double> RulingSpan(std::span<double const> const Lengths)
+{
+	if (Lengths.empty() || false == std::ranges::all_of(Lengths, [](double const Length) { return std::isfinite(Length) && Length > 0.0; }))
+	{
+		return std::nullopt;
+	}
+	auto cubes{0.0};
+	auto sum{0.0};
+	for (auto const length : Lengths)
+	{
+		cubes += length * length * length;
+		sum += length;
+	}
+	return std::sqrt(cubes / sum);
+}
+
 double CatenaryParameter(Conductor const &Wire, double const Stress, double const LoadFactor)
 {
 	return Stress / specificWeight(Wire, LoadFactor);

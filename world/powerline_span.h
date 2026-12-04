@@ -30,6 +30,11 @@ namespace powerline
 // weight (1: the bare conductor; more with ice); the reference state of the catalogue has the load it names
 double StressAt(Conductor const &Wire, double Length, double Temperature, double LoadFactor = 1.0);
 
+// the span a tension section of the Lengths (m) of its spans behaves as (ruling span): sqrt(sum a^3 / sum a). A conductor
+// strung through suspension fittings has one horizontal stress in all the spans of a section, the stress StressAt() gives for
+// this span. nullopt for no spans, or a length not above 0 or not finite
+std::optional<double> RulingSpan(std::span<double const> Lengths);
+
 // the horizontal tension (N) the conductor pulls with at that stress
 double TensionOf(Conductor const &Wire, double Stress);
 

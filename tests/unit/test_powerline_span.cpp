@@ -10,6 +10,7 @@
 #include <limits>
 #include <filesystem>
 #include <numbers>
+#include <span>
 
 // how the conductors of the power lines hang (world/powerline_span.h): the change-of-state equation against its own
 // identities and against the parabola of the textbooks, the catenary between supports at different heights, and the force a
@@ -210,4 +211,24 @@ TEST_CASE("power line span: every span that hangs gives finite points, from supp
 			CHECK(finiteCurves(length, parameter) == (length / (2.0 * parameter) <= powerline::SteepestHalfSpan));
 		}
 	}
+}
+
+TEST_CASE("power line span: a tension section behaves as its ruling span")
+{
+	// one span: the span itself
+	CHECK(powerline::RulingSpan(std::array{40.0}).value() == doctest::Approx(40.0));
+	// equal spans: any of them
+	CHECK(powerline::RulingSpan(std::array{35.0, 35.0, 35.0}).value() == doctest::Approx(35.0));
+	// sqrt((30^3 + 40^3 + 50^3) / 120) = sqrt(1800)
+	auto const mixed{powerline::RulingSpan(std::array{30.0, 40.0, 50.0}).value()};
+	CHECK(mixed == doctest::Approx(std::sqrt(1800.0)));
+	// between the mean and the longest
+	CHECK(mixed > 40.0);
+	CHECK(mixed < 50.0);
+	// nothing to rule
+	CHECK_FALSE(powerline::RulingSpan(std::span<double const>{}).has_value());
+	CHECK_FALSE(powerline::RulingSpan(std::array{40.0, 0.0}).has_value());
+	CHECK_FALSE(powerline::RulingSpan(std::array{40.0, -5.0}).has_value());
+	CHECK_FALSE(powerline::RulingSpan(std::array{40.0, std::numeric_limits<double>::quiet_NaN()}).has_value());
+	CHECK_FALSE(powerline::RulingSpan(std::array{40.0, std::numeric_limits<double>::infinity()}).has_value());
 }
