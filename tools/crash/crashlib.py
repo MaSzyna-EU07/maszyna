@@ -167,17 +167,7 @@ def open_report(source: Path, dump: str | None = None) -> Report:
     dump to walk ("full" crash.dmp, "upload" crash.upload.dmp, the one people send); by default the first there is."""
     source = inside(source)
     if source.is_file() and source.suffix.lower() == ".zip":
-        folder = scratch_folder()
-        with zipfile.ZipFile(source) as archive:
-            for member in archive.namelist():
-                target = (folder / member).resolve()
-                if folder.resolve() not in target.parents and target != folder.resolve():
-                    raise ValueError(f"{source}: {member} points out of the report")
-            archive.extractall(folder)
-        candidates = list(folder.rglob("crash.json")) or list(folder.rglob("report.json"))
-        if not candidates:
-            raise FileNotFoundError(f"{source}: no crash.json in it")
-        source = candidates[0].parent
+        source = _unpacked(source)
     if source.is_file():
         source = source.parent
     json_path = source / "crash.json"
@@ -189,6 +179,21 @@ def open_report(source: Path, dump: str | None = None) -> Report:
         return Report(source, data, chosen if chosen.is_file() else None)
     dumps = sorted(source.glob("*.dmp"))
     return Report(source, data, dumps[0] if dumps else None)
+
+
+def _unpacked(archive_path: Path) -> Path:
+    """The folder of the report a .zip holds, unpacked into a temporary folder."""
+    folder = scratch_folder()
+    with zipfile.ZipFile(archive_path) as archive:
+        for member in archive.namelist():
+            target = (folder / member).resolve()
+            if folder.resolve() not in target.parents and target != folder.resolve():
+                raise ValueError(f"{archive_path}: {member} points out of the report")
+        archive.extractall(folder)
+    candidates = list(folder.rglob("crash.json")) or list(folder.rglob("report.json"))
+    if not candidates:
+        raise FileNotFoundError(f"{archive_path}: no crash.json in it")
+    return candidates[0].parent
 
 
 def _frame(entry: dict, index: int) -> Frame:
@@ -249,7 +254,7 @@ def _without_offset(name: str) -> str:
     """name without a trailing "+0x1a2b" (spaces around the + allowed)."""
     head, plus, tail = name.rpartition("+")
     tail = tail.strip()
-    if plus and tail[:2] == "0x" and len(tail) > 2 and set(tail[2:]) <= _HEX_DIGITS:
+    if plus and tail.startswith("0x") and len(tail) > 2 and set(tail[2:]) <= _HEX_DIGITS:
         return head.rstrip()
     return name
 
