@@ -390,10 +390,11 @@ struct global_settings {
 	// in 12 bundled sceneries) don't derail a train driven at the limit, physics.derailment.trustlimits below
 	enum class derailment_model { off, old, physical, monitor };
 	derailment_model derailment = derailment_model::physical;
-	// physics.derailment.trustlimits, with new: under the speed limit of a track (and 10 % and 5 km/h over it) the curve
-	// and the cant alone derail nothing, the limit is a defect of the scenery, told once in the log (derailment monitor:
-	// data:). what the couplings, a buckle or the damage of the track bring about derails at any speed, see
-	// derailment::limited_verdict(). no: the criteria decide at any speed
+	// physics.derailment.trustlimits, with new: on a track whose speed limit (and 10 % and 5 km/h over it) the curve and
+	// the cant alone don't take, a defect of the scenery, nothing the curve, the cant and the couplings bring about
+	// derails a vehicle under that speed; the track is told once in the log (derailment monitor: data:). what a buckle or
+	// the damage or unevenness of the track bring about derails at any speed, and so does everything on a track whose
+	// limit the curve takes, see derailment::limit_answers_for(). no: the criteria decide at any speed
 	bool derailment_trust_limits = true;
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
 	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe

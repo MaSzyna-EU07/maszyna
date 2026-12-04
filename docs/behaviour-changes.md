@@ -111,12 +111,17 @@ existing data.
   (the legacy draw decides, the log tells what the criteria would do), `new` opt-in; it defaults to `new` since the
   entry below. `physics.trackcheck` and `couplerphysics` (slack, hysteresis and breaking of the coupler; commits
   c85aab4f to 226155d4, no PR number) are off by default.
-- **`physics.derailment` defaults to `new`** (physics.derailment default PR, after #546): the physical criteria
+- **`physics.derailment` defaults to `new`** (#631, after #546): the physical criteria
   decide (overturning, the flange climbing the rail, a train running forked on a switch thrown under it, a coupling
   pulling a vehicle off, the end of the track), and a derailed vehicle leaves the track and moves on the ground. The
   legacy draw of the lateral acceleration is no longer the default. With `physics.derailment.trustlimits` (the default
   `yes`, #546) a curve whose speed limit is too high for it derails nothing driven under 1.1 times the limit and
-  5 km/h; the log names such a track once (`derailment monitor: data: ...`). An unknown name now means `new` as well.
+  5 km/h, the forces of the couplings of a train braking or pushing there included (#631); a buckle, the damage flags
+  or the unevenness of the track still derail at any speed. The log names such a track once (`derailment monitor:
+  data: ...`). An unknown name now means `new` as well. The damage of a switch run through from its frog end (#587:
+  its throws refused, a train running onto it from its points split) has its own key, `physics.derailment.runthrough`,
+  default `no`, so with this default such a switch obeys the signaller and is run over as before; only a run-through
+  over 60 km/h derails.
   Notices: a train driven well over the limit of a curve overturns, a switch thrown under a train derails it, a train
   run off the end of a track goes on onto the ground. Needs: nothing; `physics.derailment monitor` in eu07.ini brings
   back the previous default, `old` the legacy draw alone.
