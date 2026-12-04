@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <mutex>
 #include <ostream>
+#include <stop_token>
 #include <streambuf>
 #include <thread>
 
@@ -44,20 +45,22 @@ struct file_output::state {
 	memory_buffer buffer;
 	std::ostream stream{&buffer};
 	std::ofstream file;
-	std::thread thread;
 	std::mutex mutex;
-	std::condition_variable wake;
+	// woken by a hand-over, and by the request to stop
+	std::condition_variable_any wake;
 	std::string pending; // handed over, not taken by the thread yet
 	std::string writing; // taken by the thread: kept between the parts, so its memory is used again
-	bool closing{false};
+	// the last member, so it is destroyed first: its destructor asks the thread to stop and joins it while what the
+	// thread uses is still there
+	std::jthread thread;
 
-	void run() {
+	void run(std::stop_token const &Stop) {
 		for (;;) {
 			{
 				std::unique_lock lock{mutex};
-				wake.wait(lock, [this] { return closing || false == pending.empty(); });
+				wake.wait(lock, Stop, [this] { return false == pending.empty(); });
 				if (pending.empty())
-					return; // closing, and all of it written
+					return; // asked to stop, and all of it written
 				writing.swap(pending);
 			}
 			file.write(writing.data(), static_cast<std::streamsize>(writing.size()));
@@ -71,7 +74,7 @@ file_output::file_output() : m_state{std::make_unique<state>()} {}
 
 file_output::~file_output() {
 	// close() locks the mutex and joins the thread, and either may throw std::system_error, which mustn't leave a
-	// destructor
+	// destructor. a thread still running then is stopped and joined by the destructor of its std::jthread
 	try {
 		close();
 	}
@@ -85,8 +88,7 @@ bool file_output::open(std::string const &Filename) {
 	m_state->file.open(Filename, std::ios::out | std::ios::binary | std::ios::trunc);
 	if (false == m_state->file.is_open())
 		return false;
-	m_state->closing = false;
-	m_state->thread = std::thread{[state = m_state.get()] { state->run(); }};
+	m_state->thread = std::jthread{[state = m_state.get()](std::stop_token const &Stop) { state->run(Stop); }};
 	return true;
 }
 
@@ -121,11 +123,7 @@ void file_output::hand_over() {
 void file_output::close() {
 	hand_over();
 	if (m_state->thread.joinable()) {
-		{
-			std::scoped_lock lock{m_state->mutex};
-			m_state->closing = true;
-		}
-		m_state->wake.notify_one();
+		m_state->thread.request_stop();
 		m_state->thread.join();
 	}
 	if (m_state->file.is_open())
