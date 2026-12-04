@@ -22,7 +22,7 @@ namespace
 powerline::Catalog realCatalogue()
 {
 	powerline::Catalog catalogue;
-	REQUIRE(catalogue.Load(std::filesystem::path{EU07_UNIT_TESTS_DATA} / "powerline_catalog.txt"));
+	REQUIRE(catalogue.Load(std::filesystem::path{EU07_GAME_DATA} / "powerline_catalog.txt"));
 	return catalogue;
 }
 

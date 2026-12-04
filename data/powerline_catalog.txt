@@ -1,4 +1,6 @@
 # Power lines: the catalogue of the editor's power line tool (data/powerline_catalog.txt in the game data).
+# This file in the code repository is the one copy: the unit tests check it at every build, and it goes into the data/
+# folder of the game as it is, with the executable.
 # Concrete poles, arms, conductors and luminaires as their makers give them, one entry a line:
 #
 #   <kind> <code> key=value key=value ...
@@ -12,8 +14,8 @@
 #                  force_x, force_y daN; mass kg; openings: from, to (share of the length from the top), count, tie (mm)
 #   pole_lighting  length m; top, base, upper, lower (diameters: at the top, at the butt, above and below the step) mm;
 #                  step (height of the step above the butt) mm; force, break kN; mass kg; door (height x width, bottom) mm
-#   arm            reach (W) cm; tilt degrees (0 to 45); height (H) cm; mass kg; tube (diameter) mm; vertical (straight part) mm;
-#                  bend (radius) mm
+#   arm            reach (W) cm; tilt degrees (0 to 45); height (H) cm; mass kg; tube (diameter) mm; vertical (straight
+#                  part) mm; bend (radius) mm
 #   conductor      cores; area (one core, aluminium) mm2; diameter mm; mass kg/km; modulus MPa; expansion 1/K;
 #                  stress (the reference stress) MPa at temperature (C) under load (its weight over the bare
 #                  conductor's: 1 without ice)

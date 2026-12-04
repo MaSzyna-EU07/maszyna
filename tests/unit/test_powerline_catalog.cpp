@@ -22,7 +22,7 @@ namespace
 powerline::Catalog realCatalogue()
 {
 	powerline::Catalog catalogue;
-	REQUIRE(catalogue.Load(std::filesystem::path{EU07_UNIT_TESTS_DATA} / "powerline_catalog.txt"));
+	REQUIRE(catalogue.Load(std::filesystem::path{EU07_GAME_DATA} / "powerline_catalog.txt"));
 	return catalogue;
 }
 
@@ -282,9 +282,9 @@ TEST_CASE("power line catalogue: a catalogue is read once, the entries it pointe
 	CHECK(catalogue.FindSpun("E9/6") == pole);
 	// the same with a file read twice
 	powerline::Catalog file;
-	REQUIRE(file.Load(std::filesystem::path{EU07_UNIT_TESTS_DATA} / "powerline_catalog.txt"));
+	REQUIRE(file.Load(std::filesystem::path{EU07_GAME_DATA} / "powerline_catalog.txt"));
 	REQUIRE(file.Errors().empty());
-	REQUIRE(file.Load(std::filesystem::path{EU07_UNIT_TESTS_DATA} / "powerline_catalog.txt"));
+	REQUIRE(file.Load(std::filesystem::path{EU07_GAME_DATA} / "powerline_catalog.txt"));
 	CHECK(file.Errors().size() == 1);
 	CHECK(file.SpunPoles().size() == 72);
 }

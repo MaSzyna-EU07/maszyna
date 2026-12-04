@@ -10,8 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 // Power lines: the catalogue the power line tool of the editor builds from (data/powerline_catalog.txt, written by hand
-// from the makers' catalogues). One entry a line, "<kind> <code> key=value ...", each naming its source; the numbers are
-// kept here in the units of the simulator (metres, newtons, kilograms), converted from those of the catalogues as read.
+// from the makers' catalogues, kept in the code repository and copied into the game's data/ as it is). One entry a line,
+// "<kind> <code> key=value ...", each naming its source; the numbers are kept here in the units of the simulator (metres,
+// newtons, kilograms), converted from those of the catalogues as read.
 // An entry with check="..." holds a value the source doesn't give (estimated, or measured off a drawing): the editor
 // marks it. Code independent of the rest of the simulator (the standard library only).
 
