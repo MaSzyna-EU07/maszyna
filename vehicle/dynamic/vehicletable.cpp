@@ -136,6 +136,9 @@ constexpr double kinematic_hysteresis { 1000.0 };
 constexpr double kinematic_braking { 1.2 };
 constexpr double kinematic_starting { 0.8 };
 constexpr double kinematic_overspeed_braking { 0.5 };
+// a consist goes kinematically only while it runs: from this speed on [km/h], and back by its forces once it stands. standing, its
+// driver gets the vehicles ready (pantographs, the main switch, the air) and starts the train, which the kinematic step doesn't do
+constexpr double kinematic_entry_speed { 10.0 };
 // a consist going kinematically is stepped once in this many steps of the table, and its vehicles left alone in the others: the
 // ticks of the consists are spread over the steps
 constexpr int kinematic_period { 10 };
@@ -207,10 +210,8 @@ kinematic_motion( TController const &Driver, physics::Vehicle const &Occupied, d
     if( speed > limit ) {
         acceleration = std::min( acceleration, -kinematic_overspeed_braking );
     }
-    // standing, the train starts once the driver set the direction and applies the power
-    auto const *controlling { Driver.Controlling() };
-    auto const powered { ( controlling != nullptr ) && ( ( controlling->MainCtrlPos() > 0 ) || ( controlling->EimicReal() > 0.0 ) ) };
-    if( ( speed == 0.0 ) && ( ( direction == 0 ) || ( false == powered ) ) ) {
+    // a train standing doesn't start kinematically, it goes by its forces again
+    if( speed == 0.0 ) {
         acceleration = std::min( acceleration, 0.0 );
     }
     auto next { std::max( 0.0, speed + acceleration * Deltatime ) };
@@ -338,8 +339,12 @@ vehicle_table::update_kinematic_consist( TDynamicObject &Head, TController const
         return glm::length2( Head.GetPosition() - Observer ) <= radius * radius; };
     auto const others = [ &Head ]( TDynamicObject const *Vehicle ) {
         return ( Vehicle != &Head ) && ( kinematic_driver( Vehicle ) != nullptr ); };
+    // the speed is set in the frame of the vehicle the driver sits in
+    auto const occupied { std::ranges::find( train, Driver.Occupied(), []( TDynamicObject const *Vehicle ) -> physics::Vehicle const * { return Vehicle->physics; } ) };
+    auto *physics { occupied != train.end() ? ( *occupied )->physics : Head.physics };
     auto const eligible {
         Enabled
+        && physics->Vel > ( state.active ? 0.0 : kinematic_entry_speed )
         && false == std::ranges::any_of( Observers, inreach )
         && std::ranges::all_of( train, kinematic_vehicle )
         && false == std::ranges::any_of( train, others )
@@ -352,9 +357,6 @@ vehicle_table::update_kinematic_consist( TDynamicObject &Head, TController const
     auto const time { state.active ? state.pending : Deltatime };
     state.pending = 0.0;
     state.vehicles = train.size();
-    // the speed is set in the frame of the vehicle the driver sits in
-    auto const occupied { std::ranges::find( train, Driver.Occupied(), []( TDynamicObject const *Vehicle ) -> physics::Vehicle const * { return Vehicle->physics; } ) };
-    auto *physics { occupied != train.end() ? ( *occupied )->physics : Head.physics };
     if( time > 0.0 ) {
         auto const [ speed, acceleration ] { kinematic_motion( Driver, *physics, time ) };
         physics->SetConsistMotionKinematic( speed, acceleration );
