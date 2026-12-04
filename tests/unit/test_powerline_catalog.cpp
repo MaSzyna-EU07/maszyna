@@ -4,9 +4,14 @@
 #include "world/powerline_catalog.h"
 #include "world/powerline_profile.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 // the catalogue of the power line tool (world/powerline_catalog.h): the real file, as the game data has it, read in full and
 // checked against what the makers' catalogues say of their poles; then what a broken line leads to
@@ -81,8 +86,8 @@ TEST_CASE("power line catalogue: the values are converted from the units of the 
 	CHECK(lamp->spigotMax == doctest::Approx(0.060));
 	CHECK(catalogue.FindLuminaire("SGS102-150")->fluxKind == powerline::FluxKind::lamp);
 
-	CHECK(catalogue.EmbedmentDepth(powerline::PoleFamily::spun) == doctest::Approx(2.0));
-	CHECK(catalogue.ClearanceHeight("ground_lv") == doctest::Approx(5.0));
+	CHECK(catalogue.EmbedmentDepth(powerline::PoleFamily::spun).value() == doctest::Approx(2.0));
+	CHECK(catalogue.ClearanceHeight("ground_lv").value() == doctest::Approx(5.0));
 }
 
 TEST_CASE("power line catalogue: every spun pole tapers 15 mm/m and breaks well past its force")
@@ -166,6 +171,122 @@ TEST_CASE("power line catalogue: a broken line is reported and the rest read")
 	}
 	// a kind unknown, a key unknown: skipped, the rest of the line read
 	CHECK(warningLines == std::vector<std::size_t>{8, 9});
+}
+
+namespace
+{
+
+// the lines of the errors of a catalogue read from Text
+std::vector<std::size_t> errorLinesOf(powerline::Catalog const &Catalogue)
+{
+	std::vector<std::size_t> lines;
+	for (auto const &error : Catalogue.Errors())
+	{
+		lines.push_back(error.line);
+	}
+	return lines;
+}
+
+// the Lines of a catalogue after the source they name
+std::string withSource(std::string_view const Lines)
+{
+	return std::format("source a url=x title=t\n{}", Lines);
+}
+
+} // namespace
+
+TEST_CASE("power line catalogue: an entry of a code there already is reported and left out, whatever its kind")
+{
+	// the second of each pair: a Find* would never reach it
+	powerline::Catalog catalogue;
+	catalogue.Parse(withSource("pole_spun E9/6 length=9 force=6 break=10.8 top=218 base=353 mass=1058 src=a\n"
+	                             "pole_spun E9/6 length=9 force=6 break=10.8 top=218 base=353 mass=1059 src=a\n"
+	                             "pole_zn ZN10/200 length=10 top_a=180 top_b=140 base_c=330 base_d=290 force_x=200 force_y=300 mass=800 openings_from=0.21 openings_to=0.70 openings=9 tie=60 src=a\n"
+	                             "pole_zn ZN10/200 length=10 top_a=180 top_b=140 base_c=330 base_d=290 force_x=200 force_y=300 mass=801 openings_from=0.21 openings_to=0.70 openings=9 tie=60 src=a\n"
+	                             "arm W1 reach=50 tilt=5 height=52 mass=2.58 tube=48.3 vertical=300 bend=170 src=a\n"
+	                             "arm W1 reach=60 tilt=5 height=52 mass=2.58 tube=48.3 vertical=300 bend=170 src=a\n"
+	                             "luminaire L1 maker=m name=n power=50 flux=5000 cct=3000 spigot=42-60 length=600 width=250 height=100 src=a\n"
+	                             "luminaire L1 maker=m name=n power=60 flux=5000 cct=3000 spigot=42-60 length=600 width=250 height=100 src=a\n"
+	                             "embedment spun depth=2.0 src=a\n"
+	                             "embedment spun depth=2.5 src=a\n"
+	                             "clearance ground_lv height=5.0 src=a\n"
+	                             "clearance ground_lv height=6.0 src=a\n"));
+	CHECK(errorLinesOf(catalogue) == std::vector<std::size_t>{3, 5, 7, 9, 11, 13});
+	CHECK(catalogue.SpunPoles().size() == 1);
+	CHECK(catalogue.FindSpun("E9/6")->mass == doctest::Approx(1058.0));
+	CHECK(catalogue.ZnPoles().size() == 1);
+	REQUIRE(catalogue.Arms().size() == 1);
+	CHECK(catalogue.Arms().front().reach == doctest::Approx(0.5));
+	REQUIRE(catalogue.Luminaires().size() == 1);
+	CHECK(catalogue.Luminaires().front().power == doctest::Approx(50.0));
+	CHECK(catalogue.EmbedmentDepth(powerline::PoleFamily::spun).value() == doctest::Approx(2.0));
+	CHECK(catalogue.ClearanceHeight("ground_lv").value() == doctest::Approx(5.0));
+}
+
+// a luminaire line of the Code with the Keys added
+std::string luminaireLine(std::string_view Code, std::string_view Keys)
+{
+	return std::format("luminaire {} maker=m name=n power=50 flux=5000 cct=3000 spigot=42-60 length=600 width=250 height=100 src=a {}\n", Code, Keys);
+}
+
+TEST_CASE("power line catalogue: tilts are from 0 to 45 degrees, a luminaire's one or a range")
+{
+	std::string const armTail{" height=52 mass=2.58 tube=48.3 vertical=300 bend=170 src=a\n"};
+	powerline::Catalog catalogue;
+	catalogue.Parse(withSource("arm A0 reach=50 tilt=0" + armTail + "arm A45 reach=50 tilt=45" + armTail + "arm Aneg reach=50 tilt=-1" + armTail +
+	                "arm A46 reach=50 tilt=45.5" + armTail + luminaireLine("L1", "tilt=15") + luminaireLine("L2", "tilt=0-15") + luminaireLine("L3", "") +
+	                luminaireLine("L4", "tilt=15-5") + luminaireLine("L5", "tilt=0-50") + luminaireLine("L6", "tilt=-5") + luminaireLine("L7", "tilt=x") +
+	                luminaireLine("L8", "tilt=45-45")));
+	// below 0 and past 45 for the arms; a range the wrong way round, past 45, below 0 and not a number for the luminaires
+	CHECK(errorLinesOf(catalogue) == std::vector<std::size_t>{4, 5, 9, 10, 11, 12});
+	CHECK(catalogue.Arms().size() == 2);
+	REQUIRE(catalogue.Luminaires().size() == 4);
+	auto const &list{catalogue.Luminaires()};
+	CHECK(std::pair{list[0].tiltFrom, list[0].tiltTo} == std::pair{15.0, 15.0});
+	CHECK(std::pair{list[1].tiltFrom, list[1].tiltTo} == std::pair{0.0, 15.0});
+	// none given: level
+	CHECK(std::pair{list[2].tiltFrom, list[2].tiltTo} == std::pair{0.0, 0.0});
+	CHECK(std::pair{list[3].tiltFrom, list[3].tiltTo} == std::pair{45.0, 45.0});
+}
+
+TEST_CASE("power line catalogue: a beam is above 0 and up to 180 degrees, the light output ratio above 0 and up to 1")
+{
+	powerline::Catalog catalogue;
+	catalogue.Parse(withSource(luminaireLine("L1", "beam=130/80") + luminaireLine("L2", "beam=180/180") + luminaireLine("L3", "beam=130/0") +
+	                luminaireLine("L4", "beam=181/80") + luminaireLine("L5", "beam=-130/80") + luminaireLine("L6", "lor=0.8") + luminaireLine("L7", "lor=1") +
+	                luminaireLine("L8", "lor=0") + luminaireLine("L9", "lor=1.2") + luminaireLine("L10", "lor=x") + luminaireLine("L11", "")));
+	CHECK(errorLinesOf(catalogue) == std::vector<std::size_t>{4, 5, 6, 9, 10, 11});
+	REQUIRE(catalogue.Luminaires().size() == 5);
+	auto const &list{catalogue.Luminaires()};
+	CHECK(*list[0].beamWide == doctest::Approx(130.0));
+	CHECK(*list[0].beamNarrow == doctest::Approx(80.0));
+	CHECK(*list[1].beamWide == doctest::Approx(180.0));
+	CHECK_FALSE(list[0].lor.has_value());
+	CHECK(*list[2].lor == doctest::Approx(0.8));
+	CHECK(*list[3].lor == doctest::Approx(1.0));
+	// none given: the flux is taken as it is
+	CHECK_FALSE(list[4].lor.has_value());
+}
+
+TEST_CASE("power line catalogue: a catalogue is read once, the entries it pointed at stay")
+{
+	powerline::Catalog catalogue;
+	catalogue.Parse(withSource("pole_spun E9/6 length=9 force=6 break=10.8 top=218 base=353 mass=1058 src=a\n"));
+	auto const *const pole{catalogue.FindSpun("E9/6")};
+	REQUIRE(pole != nullptr);
+	REQUIRE(catalogue.Errors().empty());
+	catalogue.Parse(withSource("pole_spun E10/6 length=10 force=6 break=10.8 top=218 base=368 mass=1200 src=a\n"));
+	REQUIRE(catalogue.Errors().size() == 1);
+	CHECK(catalogue.Errors().front().line == 0);
+	CHECK(catalogue.FindSpun("E10/6") == nullptr);
+	CHECK(catalogue.FindSpun("E9/6") == pole);
+	// the same with a file read twice
+	powerline::Catalog file;
+	REQUIRE(file.Load(std::filesystem::path{EU07_UNIT_TESTS_DATA} / "powerline_catalog.txt"));
+	REQUIRE(file.Errors().empty());
+	REQUIRE(file.Load(std::filesystem::path{EU07_UNIT_TESTS_DATA} / "powerline_catalog.txt"));
+	CHECK(file.Errors().size() == 1);
+	CHECK(file.SpunPoles().size() == 72);
 }
 
 TEST_CASE("power line catalogue: a missing file is told apart")

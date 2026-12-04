@@ -4,8 +4,10 @@
 #include "world/powerline_catalog.h"
 #include "world/powerline_span.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <filesystem>
 #include <numbers>
 
@@ -63,15 +65,15 @@ TEST_CASE("power line span: warmer, a conductor loses stress and hangs lower; ic
 	auto const hot{powerline::StressAt(wire, 40.0, 40.0)};
 	CHECK(cold > mild);
 	CHECK(mild > hot);
-	auto const sagMild{powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, mild))};
-	auto const sagHot{powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, hot))};
+	auto const sagMild{powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, mild)).value()};
+	auto const sagHot{powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, hot)).value()};
 	CHECK(sagHot > sagMild);
 	// a 40 m span of a low voltage line hangs some decimetres to a metre
 	CHECK(sagMild > 0.2);
 	CHECK(sagHot < 1.5);
 	auto const iced{powerline::StressAt(wire, 40.0, -5.0, 2.0)};
-	auto const sagIced{powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, iced, 2.0))};
-	CHECK(sagIced > powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, powerline::StressAt(wire, 40.0, -5.0))));
+	auto const sagIced{powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, iced, 2.0)).value()};
+	CHECK(sagIced > powerline::MidSag(40.0, 0.0, powerline::CatenaryParameter(wire, powerline::StressAt(wire, 40.0, -5.0))).value());
 }
 
 TEST_CASE("power line span: a level span sags as the parabola of the textbooks when the sag is small")
@@ -81,7 +83,7 @@ TEST_CASE("power line span: a level span sags as the parabola of the textbooks w
 	auto const stress{powerline::StressAt(wire, 80.0, 10.0)};
 	auto const weight{wire.WeightPerMetre() / wire.LoadedArea()};
 	auto const parabola{weight * 80.0 * 80.0 / (8.0 * stress)};
-	CHECK(powerline::MidSag(80.0, 0.0, powerline::CatenaryParameter(wire, stress)) == doctest::Approx(parabola).epsilon(0.005));
+	CHECK(powerline::MidSag(80.0, 0.0, powerline::CatenaryParameter(wire, stress)).value() == doctest::Approx(parabola).epsilon(0.005));
 	// the tension is the stress over the cores
 	CHECK(powerline::TensionOf(wire, stress) == doctest::Approx(stress * wire.LoadedArea()));
 }
@@ -151,4 +153,61 @@ TEST_CASE("power line span: the weakest pole holding the force is picked, the li
 	CHECK(strong->info.code == "E10,5/35");
 	CHECK(powerline::PickSpun(catalogue, 10.5, 40000.0) == nullptr);
 	CHECK(powerline::PickSpun(catalogue, 11.0, 1000.0) == nullptr);
+}
+
+TEST_CASE("power line span: a span which doesn't hang gives no curve, never NaN or infinity")
+{
+	auto const nan{std::numeric_limits<double>::quiet_NaN()};
+	auto const infinity{std::numeric_limits<double>::infinity()};
+	struct Case
+	{
+		double length;
+		double rise;
+		double parameter;
+	};
+	for (auto const &[length, rise, parameter] : {Case{0.0, 0.0, 300.0}, Case{-10.0, 0.0, 300.0}, Case{40.0, 0.0, 0.0}, Case{40.0, 0.0, -300.0}, Case{40.0, 1.0, 0.39},
+	                                             Case{nan, 0.0, 300.0}, Case{40.0, nan, 300.0}, Case{40.0, 0.0, nan}, Case{infinity, 0.0, 300.0}, Case{40.0, infinity, 300.0}})
+	{
+		INFO(length, " ", rise, " ", parameter);
+		CHECK(powerline::SpanCurve(length, rise, parameter, 11).empty());
+		CHECK_FALSE(powerline::MidSag(length, rise, parameter).has_value());
+	}
+	// a rise far beyond the span: a curve of finite points or none at all
+	for (double const rise : {1e6, -1e6, 1e154, 1e308, -1e308})
+	{
+		for (double const parameter : {1.0, 300.0, 1e6})
+		{
+			INFO(rise, " ", parameter);
+			auto const curve{powerline::SpanCurve(40.0, rise, parameter, 11)};
+			CHECK(std::ranges::all_of(curve, [](powerline::SpanPoint const &Point) { return std::isfinite(Point.up); }));
+			auto const sag{powerline::MidSag(40.0, rise, parameter)};
+			CHECK((false == sag.has_value() || std::isfinite(*sag)));
+		}
+	}
+	// the edge of the steepest span hangs, just past it doesn't
+	CHECK_FALSE(powerline::SpanCurve(100.0, 0.0, 1.0, 11).empty());
+	CHECK(powerline::SpanCurve(100.0, 0.0, 100.0 / (2.0 * powerline::SteepestHalfSpan) * 0.999, 11).empty());
+}
+
+// the curves of a span of every rise from a steep fall to a steep climb are finite, from support to support
+bool finiteCurves(double const Length, double const Parameter)
+{
+	return std::ranges::all_of(std::array{-1.0, -0.5, 0.0, 0.25, 1.0}, [Length, Parameter](double const Share) {
+		auto const curve{powerline::SpanCurve(Length, Share * Length, Parameter, 21)};
+		auto const sag{powerline::MidSag(Length, Share * Length, Parameter)};
+		return curve.size() == 21 && sag.has_value() && std::isfinite(*sag) && curve.back().up == Share * Length &&
+		       std::ranges::all_of(curve, [](powerline::SpanPoint const &Point) { return std::isfinite(Point.along) && std::isfinite(Point.up); });
+	});
+}
+
+TEST_CASE("power line span: every span that hangs gives finite points, from support to support")
+{
+	for (double const length : {0.5, 1.0, 10.0, 40.0, 120.0, 400.0, 1000.0})
+	{
+		for (double const parameter : {10.0, 100.0, 1000.0, 10000.0})
+		{
+			INFO(length, " ", parameter);
+			CHECK(finiteCurves(length, parameter) == (length / (2.0 * parameter) <= powerline::SteepestHalfSpan));
+		}
+	}
 }

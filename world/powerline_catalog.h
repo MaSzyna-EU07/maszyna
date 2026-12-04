@@ -149,7 +149,9 @@ struct Luminaire
 	double flux{0.0}; // lm
 	FluxKind fluxKind{FluxKind::luminaire};
 	double cct{0.0}; // K
-	double tilt{0.0}; // degrees
+	// degrees above the level, the sheet's: one tilt (from = to), or the range the luminaire is set in on its arm
+	double tiltFrom{0.0};
+	double tiltTo{0.0};
 	double spigotMin{0.0}; // m, the diameters of the arm it fits
 	double spigotMax{0.0}; // m
 	double length{0.0}; // m
@@ -157,6 +159,9 @@ struct Luminaire
 	double height{0.0}; // m
 	std::optional<double> beamWide; // degrees, the whole cone the light spreads in its wider way (along the road)
 	std::optional<double> beamNarrow; // degrees, and in its narrower one; none of them: the sheet doesn't give them
+	// the share of the flux of its lamp the luminaire gives out (light output ratio), for a flux given as the lamp's; none:
+	// the sheet doesn't give it, and the flux is taken as it is
+	std::optional<double> lor;
 };
 
 enum class PoleFamily
@@ -191,7 +196,8 @@ class Catalog
   public:
 	// reads the file; false when it can't be opened. what's wrong in its lines goes to Errors(), what may be to Warnings()
 	bool Load(std::filesystem::path const &Path);
-	// reads the lines of a catalogue given as a text
+	// reads the lines of a catalogue given as a text. A catalogue is read once: the pointers Find* gives stay valid for as
+	// long as it does; another file, or the same one read again, goes into a catalogue of its own (an error otherwise)
 	void Parse(std::string_view Text);
 
 	std::vector<Source> const &Sources() const
@@ -263,6 +269,9 @@ class Catalog
 	void addLuminaire(Line &Entry);
 	void addEmbedment(Line &Entry);
 	void addClearance(Line &Entry);
+	static void readTilt(Line &Entry, Luminaire &Into);
+	// the code of the entry is in the list already: an error, the entry is left out
+	template <typename Entry> static bool repeated(Line &Read, std::vector<Entry> const &List);
 	void finish(Line &Entry);
 	void checkSources();
 
@@ -278,6 +287,7 @@ class Catalog
 	std::vector<Remark> errorList;
 	std::vector<Remark> warningList;
 	std::vector<std::pair<std::size_t, std::string>> namedSources; // the sources entries name, checked once all are read
+	bool read{false}; // Parse() has been: the catalogue is read once
 };
 
 } // namespace powerline

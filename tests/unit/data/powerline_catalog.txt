@@ -12,13 +12,15 @@
 #                  force_x, force_y daN; mass kg; openings: from, to (share of the length from the top), count, tie (mm)
 #   pole_lighting  length m; top, base, upper, lower (diameters: at the top, at the butt, above and below the step) mm;
 #                  step (height of the step above the butt) mm; force, break kN; mass kg; door (height x width, bottom) mm
-#   arm            reach (W) cm; tilt degrees; height (H) cm; mass kg; tube (diameter) mm; vertical (straight part) mm;
+#   arm            reach (W) cm; tilt degrees (0 to 45); height (H) cm; mass kg; tube (diameter) mm; vertical (straight part) mm;
 #                  bend (radius) mm
 #   conductor      cores; area (one core, aluminium) mm2; diameter mm; mass kg/km; modulus MPa; expansion 1/K;
 #                  stress (the reference stress) MPa at temperature (C) under load (its weight over the bare
 #                  conductor's: 1 without ice)
-#   luminaire      power W; flux lm (flux_kind: luminaire or lamp); cct K; tilt degrees; spigot (diameter range) mm;
-#                  length, width, height mm; beam (wide/narrow, whole cone) degrees
+#   luminaire      power W; flux lm (flux_kind: luminaire or lamp); cct K; tilt degrees (0 to 45: one, or the range
+#                  <from>-<to> it's set in on its arm); spigot (diameter range) mm; length, width, height mm; beam
+#                  (wide/narrow, whole cone, each above 0 and up to 180) degrees; lor (light output ratio, above 0 and up
+#                  to 1, optional: the share of the flux of the lamp the luminaire gives out)
 #   embedment      depth m: how deep a pole of the family is set in the ground
 #   clearance      height m: the least height of a conductor over the ground, a road, a track
 

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/powerline_catalog.h"
 
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -43,11 +44,15 @@ struct SpanPoint
 };
 
 // a catenary of the Parameter between two supports Length apart, the second Rise higher than the first. Samples points
-// from the first support to the second, both of them included
+// from the first support to the second, both of them included. A span hangs for Length and Parameter above 0, all three
+// finite, and Length / (2 Parameter) up to SteepestHalfSpan; for any other the curve is empty, not a made-up one
 std::vector<SpanPoint> SpanCurve(double Length, double Rise, double Parameter, int Samples);
+// past it a rope would hang orders of magnitude lower than its span is long, which no conductor does (and cosh overflows)
+double constexpr SteepestHalfSpan{50.0};
 
-// how far the curve hangs below the straight line between its supports, in the middle of the span
-double MidSag(double Length, double Rise, double Parameter);
+// how far the curve hangs below the straight line between its supports, in the middle of the span; nullopt for a span
+// that doesn't hang (SpanCurve())
+std::optional<double> MidSag(double Length, double Rise, double Parameter);
 
 // the pull of a conductor (or of the conductors of a circuit together) on a pole
 struct Pull

@@ -81,6 +81,10 @@ double CatenaryParameter(Conductor const &Wire, double const Stress, double cons
 
 std::vector<SpanPoint> SpanCurve(double const Length, double const Rise, double const Parameter, int const Samples)
 {
+	if (false == (std::isfinite(Length) && std::isfinite(Rise) && std::isfinite(Parameter) && Length > 0.0 && Parameter > 0.0 && Length / (2.0 * Parameter) <= SteepestHalfSpan))
+	{
+		return {};
+	}
 	auto const count{std::max(2, Samples)};
 	std::vector<SpanPoint> points;
 	points.reserve(static_cast<std::size_t>(count));
@@ -94,13 +98,22 @@ std::vector<SpanPoint> SpanCurve(double const Length, double const Rise, double 
 	}
 	// the last point exactly on the support, whatever the rounding
 	points.back().up = Rise;
+	// a rise far beyond the span may still overflow cosh: no curve rather than one of infinities
+	if (false == std::ranges::all_of(points, [](SpanPoint const &Point) { return std::isfinite(Point.up); }))
+	{
+		return {};
+	}
 	return points;
 }
 
-double MidSag(double const Length, double const Rise, double const Parameter)
+std::optional<double> MidSag(double const Length, double const Rise, double const Parameter)
 {
-	auto const middle{SpanCurve(Length, Rise, Parameter, 3)[1]};
-	return 0.5 * Rise - middle.up;
+	auto const curve{SpanCurve(Length, Rise, Parameter, 3)};
+	if (curve.empty())
+	{
+		return std::nullopt;
+	}
+	return 0.5 * Rise - curve[1].up;
 }
 
 double EquivalentTopForce(std::span<Pull const> Pulls, double const ForceHeight)

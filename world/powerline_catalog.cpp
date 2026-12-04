@@ -149,6 +149,12 @@ template <typename Entry> Entry const *findCode(std::vector<Entry> const &List, 
 	return found != List.end() ? &*found : nullptr;
 }
 
+// the most an arm or a luminaire is tilted above the level (degrees): past it the shape of an arm (a straight head, a bend,
+// the reach) isn't that of the W1 arms any more, and the reach of an arm would grow without end towards 90
+double constexpr steepestTilt{45.0};
+// the widest a beam of a luminaire spreads (degrees, the whole cone)
+double constexpr widestBeam{180.0};
+
 } // namespace
 
 // a line being read: its words by their keys, and what of them was taken
@@ -235,6 +241,13 @@ bool Catalog::Load(std::filesystem::path const &Path)
 
 void Catalog::Parse(std::string_view Text)
 {
+	if (read)
+	{
+		// the entries Find* points at stay where they are for as long as the catalogue: another file is another catalogue
+		errorList.push_back({0, "the catalogue is read already: another file goes into a catalogue of its own"});
+		return;
+	}
+	read = true;
 	std::size_t number{0};
 	std::size_t start{0};
 	while (start <= Text.size())
@@ -346,9 +359,8 @@ void Catalog::addSpun(Line &Entry)
 		Entry.error(std::format("pole_spun {}: it tapers {:.1f} mm/m, the spun poles 15 mm/m: misread?", pole.info.code, taper * 1000.0));
 		return;
 	}
-	if (FindSpun(pole.info.code) != nullptr)
+	if (repeated(Entry, spunList))
 	{
-		Entry.error(std::format("pole_spun {} is there twice", pole.info.code));
 		return;
 	}
 	namedSources.emplace_back(Entry.number, pole.info.source);
@@ -378,6 +390,10 @@ void Catalog::addZn(Line &Entry)
 	if (pole.openings < 0 || pole.openingsFrom < 0.0 || pole.openingsTo > 1.0 || (pole.openings > 0 && pole.openingsFrom >= pole.openingsTo))
 	{
 		Entry.error(std::format("pole_zn {}: the openings don't fit in the pole", pole.info.code));
+		return;
+	}
+	if (repeated(Entry, znList))
+	{
 		return;
 	}
 	namedSources.emplace_back(Entry.number, pole.info.source);
@@ -419,6 +435,10 @@ void Catalog::addLighting(Line &Entry)
 		Entry.error(std::format("pole_lighting {}: the step doesn't fit in the pole", pole.info.code));
 		return;
 	}
+	if (repeated(Entry, lightingList))
+	{
+		return;
+	}
 	namedSources.emplace_back(Entry.number, pole.info.source);
 	lightingList.push_back(std::move(pole));
 }
@@ -429,12 +449,20 @@ void Catalog::addArm(Line &Entry)
 	arm.info = Entry.info();
 	arm.reach = Entry.positive("reach", centimetre);
 	arm.tilt = Entry.value("tilt", 1.0, 0.0);
+	if (arm.tilt < 0.0 || arm.tilt > steepestTilt)
+	{
+		Entry.error(std::format("arm {}: tilt is from 0 to {} degrees, not {}", arm.info.code, steepestTilt, arm.tilt));
+	}
 	arm.height = Entry.positive("height", centimetre);
 	arm.mass = Entry.positive("mass", 1.0);
 	arm.tube = Entry.positive("tube", millimetre);
 	arm.vertical = Entry.positive("vertical", millimetre);
 	arm.bend = Entry.positive("bend", millimetre);
 	if (Entry.failed)
+	{
+		return;
+	}
+	if (repeated(Entry, armList))
 	{
 		return;
 	}
@@ -475,6 +503,10 @@ void Catalog::addConductor(Line &Entry)
 	{
 		return;
 	}
+	if (repeated(Entry, conductorList))
+	{
+		return;
+	}
 	namedSources.emplace_back(Entry.number, conductor.info.source);
 	conductorList.push_back(std::move(conductor));
 }
@@ -496,7 +528,7 @@ void Catalog::addLuminaire(Line &Entry)
 		Entry.error(std::format("luminaire {}: flux_kind is luminaire or lamp, not {}", luminaire.info.code, kind));
 	}
 	luminaire.cct = Entry.positive("cct", 1.0);
-	luminaire.tilt = Entry.value("tilt", 1.0, 0.0);
+	readTilt(Entry, luminaire);
 	if (auto const spigot{toPair(Entry.text("spigot"), '-')}; spigot.has_value())
 	{
 		luminaire.spigotMin = spigot->first * millimetre;
@@ -511,22 +543,60 @@ void Catalog::addLuminaire(Line &Entry)
 	luminaire.height = Entry.positive("height", millimetre);
 	if (auto const beam{Entry.text("beam", false)}; false == beam.empty())
 	{
-		if (auto const angles{toPair(beam, '/')}; angles.has_value())
+		if (auto const angles{toPair(beam, '/')}; angles.has_value() && std::min(angles->first, angles->second) > 0.0 && std::max(angles->first, angles->second) <= widestBeam)
 		{
 			luminaire.beamWide = std::max(angles->first, angles->second);
 			luminaire.beamNarrow = std::min(angles->first, angles->second);
 		}
 		else
 		{
-			Entry.error(std::format("luminaire {}: beam isn't <wide>/<narrow>: {}", luminaire.info.code, beam));
+			Entry.error(std::format("luminaire {}: beam isn't <wide>/<narrow>, each above 0 and up to {} degrees: {}", luminaire.info.code, widestBeam, beam));
 		}
+	}
+	if (auto const ratio{Entry.value("lor", 1.0, 1.0, false)}; ratio <= 0.0 || ratio > 1.0)
+	{
+		Entry.error(std::format("luminaire {}: lor is above 0 and up to 1, not {}", luminaire.info.code, ratio));
+	}
+	else if (Entry.values.contains("lor"))
+	{
+		luminaire.lor = ratio;
 	}
 	if (Entry.failed)
 	{
 		return;
 	}
+	if (repeated(Entry, luminaireList))
+	{
+		return;
+	}
 	namedSources.emplace_back(Entry.number, luminaire.info.source);
 	luminaireList.push_back(std::move(luminaire));
+}
+
+void Catalog::readTilt(Line &Entry, Luminaire &Into)
+{
+	// the tilt the sheet gives: one, or the range the luminaire is set in on its arm ("0-15")
+	auto const raw{Entry.text("tilt", false)};
+	if (raw.empty())
+	{
+		return;
+	}
+	auto const range{toPair(raw, '-')};
+	auto const single{toNumber(raw)};
+	if (range.has_value())
+	{
+		Into.tiltFrom = range->first;
+		Into.tiltTo = range->second;
+	}
+	else if (single.has_value())
+	{
+		Into.tiltFrom = *single;
+		Into.tiltTo = *single;
+	}
+	if ((false == range.has_value() && false == single.has_value()) || Into.tiltFrom < 0.0 || Into.tiltTo > steepestTilt || Into.tiltFrom > Into.tiltTo)
+	{
+		Entry.error(std::format("luminaire {}: tilt is <degrees> or <from>-<to>, from 0 to {}: {}", Into.info.code, steepestTilt, raw));
+	}
 }
 
 void Catalog::addEmbedment(Line &Entry)
@@ -546,6 +616,10 @@ void Catalog::addEmbedment(Line &Entry)
 	{
 		return;
 	}
+	if (repeated(Entry, embedmentList))
+	{
+		return;
+	}
 	namedSources.emplace_back(Entry.number, embedment.info.source);
 	embedmentList.push_back(std::move(embedment));
 }
@@ -559,8 +633,23 @@ void Catalog::addClearance(Line &Entry)
 	{
 		return;
 	}
+	if (repeated(Entry, clearanceList))
+	{
+		return;
+	}
 	namedSources.emplace_back(Entry.number, clearance.info.source);
 	clearanceList.push_back(std::move(clearance));
+}
+
+template <typename Entry> bool Catalog::repeated(Line &Read, std::vector<Entry> const &List)
+{
+	// a Find* finds the first entry of a code: a second one would be passed over without a word
+	if (findCode(List, Read.code) == nullptr)
+	{
+		return false;
+	}
+	Read.error(std::format("{} {} is there twice", Read.kind, Read.code));
+	return true;
 }
 
 void Catalog::checkSources()
