@@ -161,14 +161,18 @@ def matches(rule: dict, card: dict) -> bool:
     for name, key in (("renderer", "renderer"), ("os", "os")):
         if match.get(name) and match[name].lower() != card[key]:
             return False
+    return driver_matches(match, card["driver"])
+
+
+def driver_matches(match: dict, driver: str) -> bool:
     below, at_least = match.get("driver_below"), match.get("driver_at_least")
     if not below and not at_least:
         return True
-    if not card["driver"]:
+    if not driver:
         return False
-    if below and compare_versions(card["driver"], below) >= 0:
+    if below and compare_versions(driver, below) >= 0:
         return False
-    return not at_least or compare_versions(card["driver"], at_least) >= 0
+    return not at_least or compare_versions(driver, at_least) >= 0
 
 
 def openssl(*arguments: str, data: bytes | None = None) -> bytes:

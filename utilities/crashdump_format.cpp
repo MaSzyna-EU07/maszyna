@@ -122,10 +122,10 @@ std::string_view EscapeOf(char Character, std::array<char, 7> &Scratch)
 	default:
 		break;
 	}
-	auto const code{static_cast<unsigned char>(Character)};
-	if (code >= 0x20)
+	auto const code{static_cast<std::byte>(Character)};
+	if (Bits(code) >= 0x20)
 		return {};
-	Scratch = {'\\', 'u', '0', '0', HexDigit(code >> 4), HexDigit(code & 0xFu), '\0'};
+	Scratch = {'\\', 'u', '0', '0', HexDigit(Bits(code >> 4)), HexDigit(Bits(code)), '\0'};
 	return {Scratch.data(), 6};
 }
 

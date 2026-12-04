@@ -175,9 +175,13 @@ class ServerTest(unittest.TestCase):
 
     def test_plain_http_is_not_spoken(self) -> None:
         connection = HTTPConnection("localhost", self.httpd.server_address[1], timeout=10)
-        with self.assertRaises((HTTPException, OSError)):
+
+        def plain_get() -> None:
             connection.request("GET", "/v1/health")
             connection.getresponse()
+
+        with self.assertRaises((HTTPException, OSError)):
+            plain_get()
         connection.close()
 
     def test_files_go_as_downloads_never_as_pages(self) -> None:

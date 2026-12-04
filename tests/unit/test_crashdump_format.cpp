@@ -184,21 +184,22 @@ TEST_CASE("crash report: the names of the phases and activities")
 
 TEST_CASE("crash report: what the run is busy with, set for a scope and kept short")
 {
-	CHECK(crashdump::ActivityText(crashdump::Activity::model).empty());
+	using enum crashdump::Activity;
+	CHECK(crashdump::ActivityText(model).empty());
 	{
-		crashdump::ActivityScope const loading{crashdump::Activity::model, "models/tory/zwrotnica.t3d"};
-		CHECK(crashdump::ActivityText(crashdump::Activity::model) == "models/tory/zwrotnica.t3d");
-		CHECK(crashdump::ActivityText(crashdump::Activity::shader).empty());
+		crashdump::ActivityScope const loading{model, "models/tory/zwrotnica.t3d"};
+		CHECK(crashdump::ActivityText(model) == "models/tory/zwrotnica.t3d");
+		CHECK(crashdump::ActivityText(shader).empty());
 	}
-	CHECK(crashdump::ActivityText(crashdump::Activity::model).empty());
+	CHECK(crashdump::ActivityText(model).empty());
 
-	crashdump::SetActivity(crashdump::Activity::shader, std::string(1000, 'x'));
-	CHECK(crashdump::ActivityText(crashdump::Activity::shader).size() == crashdump::activityCapacity - 1);
-	crashdump::SetActivity(crashdump::Activity::shader, {});
-	CHECK(crashdump::ActivityText(crashdump::Activity::shader).empty());
+	crashdump::SetActivity(shader, std::string(1000, 'x'));
+	CHECK(crashdump::ActivityText(shader).size() == crashdump::activityCapacity - 1);
+	crashdump::SetActivity(shader, {});
+	CHECK(crashdump::ActivityText(shader).empty());
 	// a slot past the last is no slot
-	crashdump::SetActivity(crashdump::Activity::count, "nothing");
-	CHECK(crashdump::ActivityText(crashdump::Activity::count).empty());
+	crashdump::SetActivity(count, "nothing");
+	CHECK(crashdump::ActivityText(count).empty());
 }
 
 TEST_CASE("crash report: a texture loaded while a model loads leaves the model in its slot")
@@ -222,27 +223,28 @@ TEST_CASE("crash report: a texture loaded while a model loads leaves the model i
 
 TEST_CASE("crash report: each thread keeps what it is busy with, and the report reads it by the thread's id")
 {
-	crashdump::ActivityScope const mainTexture{crashdump::Activity::texture, "textures/main.dds"};
+	using enum crashdump::Activity;
+	crashdump::ActivityScope const mainTexture{texture, "textures/main.dds"};
 	auto const mainThread{crashdump::CurrentThreadId()};
 	std::uint32_t streamingThread{0};
 	std::string seenFromStreaming;
 	std::string mainSeenFromStreaming;
-	std::thread streaming{[&] {
+	std::jthread streaming{[&streamingThread, &seenFromStreaming, &mainSeenFromStreaming, mainThread] {
 		// a texture streamed on another thread doesn't touch the main thread's slot
-		crashdump::SetActivity(crashdump::Activity::texture, "textures/streamed.dds");
+		crashdump::SetActivity(texture, "textures/streamed.dds");
 		streamingThread = crashdump::CurrentThreadId();
-		seenFromStreaming = crashdump::ActivityTextOf(streamingThread, crashdump::Activity::texture);
-		mainSeenFromStreaming = crashdump::ActivityTextOf(mainThread, crashdump::Activity::texture);
+		seenFromStreaming = crashdump::ActivityTextOf(streamingThread, texture);
+		mainSeenFromStreaming = crashdump::ActivityTextOf(mainThread, texture);
 	}};
 	streaming.join();
 	CHECK(streamingThread != mainThread);
 	CHECK(seenFromStreaming == "textures/streamed.dds");
 	CHECK(mainSeenFromStreaming == "textures/main.dds");
-	CHECK(crashdump::ActivityText(crashdump::Activity::texture) == "textures/main.dds");
-	CHECK(crashdump::ActivityTextOf(mainThread, crashdump::Activity::texture) == "textures/main.dds");
+	CHECK(crashdump::ActivityText(texture) == "textures/main.dds");
+	CHECK(crashdump::ActivityTextOf(mainThread, texture) == "textures/main.dds");
 	// a thread that has ended gave its record back
-	CHECK(crashdump::ActivityTextOf(streamingThread, crashdump::Activity::texture).empty());
-	CHECK(crashdump::ActivityTextOf(0, crashdump::Activity::texture).empty());
+	CHECK(crashdump::ActivityTextOf(streamingThread, texture).empty());
+	CHECK(crashdump::ActivityTextOf(0, texture).empty());
 }
 
 TEST_CASE("crash report: the crashes made on purpose, as the command line names them")
