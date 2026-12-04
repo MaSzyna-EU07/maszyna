@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <numbers>
 #include <set>
+#include <span>
 #include <utility>
 
 namespace powerline
@@ -35,6 +36,12 @@ double constexpr megapascal{1.0e6};
 double constexpr shortestSpan{0.1};
 
 std::string const endKeyword{"endpowerline"};
+
+// how far apart two points are on the level
+double levelLength(glm::dvec3 const &Start, glm::dvec3 const &End)
+{
+	return glm::length(glm::dvec2{End.x - Start.x, End.z - Start.z});
+}
 
 bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 {
@@ -119,6 +126,14 @@ bool readPoint(EntryReader &Reader, glm::dvec3 const &Offset, LineDefinition &Li
 			Error = std::format("the pole of point {} is missing", Line.points.size() + 1);
 			return false;
 		}
+	}
+	else
+	{
+		Reader.Unread(std::move(token));
+	}
+	if (auto token{Reader.Next()}; token == "anchor")
+	{
+		point.anchor = true;
 	}
 	else
 	{
@@ -227,13 +242,44 @@ std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset)
 		{
 			text += std::format(" pole {}", point.pole);
 		}
+		if (point.anchor)
+		{
+			text += " anchor";
+		}
 		text += "\n";
 	}
 	text += endKeyword;
 	return text;
 }
 
-std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start, glm::dvec3 const &End, double const Temperature, int const Sides, int const Samples)
+std::vector<double> SpanStresses(LineDefinition const &Line, double const Temperature)
+{
+	auto const &points{Line.points};
+	std::vector<double> stresses(points.size() > 1 ? points.size() - 1 : 0, 0.0);
+	std::size_t first{0};
+	for (std::size_t i = 0; i < stresses.size(); ++i)
+	{
+		if (i + 1 < stresses.size() && false == points[i + 1].anchor)
+		{
+			continue;
+		}
+		// the spans first..i are a tension section: the ones long enough to hang rule it
+		std::vector<double> lengths;
+		for (auto span{first}; span <= i; ++span)
+		{
+			if (auto const length{levelLength(points[span].position, points[span + 1].position)}; length >= shortestSpan)
+			{
+				lengths.push_back(length);
+			}
+		}
+		auto const ruling{RulingSpan(lengths)};
+		std::ranges::fill(std::span{stresses}.subspan(first, i + 1 - first), ruling.has_value() ? StressAt(Line.wire, *ruling, Temperature) : 0.0);
+		first = i + 1;
+	}
+	return stresses;
+}
+
+std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start, glm::dvec3 const &End, double const Stress, int const Sides, int const Samples)
 {
 	glm::dvec2 const level{End.x - Start.x, End.z - Start.z};
 	auto const length{glm::length(level)};
@@ -241,13 +287,16 @@ std::vector<TubeVertex> SpanTube(Conductor const &Wire, glm::dvec3 const &Start,
 	{
 		return {};
 	}
-	auto const stress{StressAt(Wire, length, Temperature)};
-	auto const parameter{CatenaryParameter(Wire, stress)};
+	auto const parameter{CatenaryParameter(Wire, Stress)};
 	if (false == std::isfinite(parameter) || parameter <= 0.0)
 	{
 		return {};
 	}
 	auto const curve{SpanCurve(length, End.y - Start.y, parameter, std::max(2, Samples))};
+	if (curve.empty())
+	{
+		return {};
+	}
 	auto const way{level / length};
 	std::vector<glm::dvec3> points;
 	points.reserve(curve.size());

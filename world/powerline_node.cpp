@@ -99,7 +99,7 @@ void powerline_node::Define(powerline::LineDefinition const &Line)
 	}
 }
 
-void powerline_node::showSpan(std::size_t const Index, double const Temperature)
+void powerline_node::showSpan(std::size_t const Index, double const Stress)
 {
 	auto &span{spans[Index]};
 	span.shapes.hide();
@@ -109,11 +109,11 @@ void powerline_node::showSpan(std::size_t const Index, double const Temperature)
 	lighting_data paint;
 	paint.diffuse = glm::vec4{glm::vec3{entry.colour} / 255.f, 1.f};
 	paint.ambient = paint.diffuse;
-	if (auto const nearTube{powerline::SpanTube(entry.wire, start.position, end.position, Temperature, nearSides, nearSamples)}; false == nearTube.empty())
+	if (auto const nearTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, nearSides, nearSamples)}; false == nearTube.empty())
 	{
 		shapes.emplace_back(tubeShape(nearTube, paint, 0.0, nearRange));
 	}
-	if (auto const farTube{powerline::SpanTube(entry.wire, start.position, end.position, Temperature, farSides, farSamples)}; false == farTube.empty())
+	if (auto const farTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, farSides, farSamples)}; false == farTube.empty())
 	{
 		shapes.emplace_back(tubeShape(farTube, paint, nearRange, farRange));
 	}
@@ -127,6 +127,7 @@ void powerline_node::Show(double const Temperature)
 		return;
 	}
 	auto const heightmap{EditorTerrain.active()};
+	auto const stresses{powerline::SpanStresses(entry, Temperature)};
 	for (std::size_t i = 0; i < spans.size(); ++i)
 	{
 		auto const ground{heightmap && groundLoaded(middleOf(entry.points[i], entry.points[i + 1]))};
@@ -136,7 +137,7 @@ void powerline_node::Show(double const Temperature)
 			// made once the chunk under it is loaded
 			continue;
 		}
-		showSpan(i, Temperature);
+		showSpan(i, stresses[i]);
 	}
 }
 
@@ -155,13 +156,19 @@ void powerline_node::Update(double const Temperature)
 	{
 		return;
 	}
+	// worked out only when a span is to be made: this runs at every look at the terrain
+	std::vector<double> stresses;
 	for (std::size_t i = 0; i < spans.size(); ++i)
 	{
 		auto const ground{groundLoaded(middleOf(entry.points[i], entry.points[i + 1]))};
 		if (ground && false == spans[i].ground)
 		{
 			// the chunk has just been loaded: the span hangs as the air is now
-			showSpan(i, Temperature);
+			if (stresses.empty())
+			{
+				stresses = powerline::SpanStresses(entry, Temperature);
+			}
+			showSpan(i, stresses[i]);
 		}
 		spans[i].ground = ground;
 	}

@@ -60,7 +60,8 @@ class powerline_node : public scene::basic_node
 		bool ground{false}; // the chunk under its middle was loaded the last time it was looked at
 	};
 
-	void showSpan(std::size_t Index, double Temperature);
+	// puts the span in the scene, hanging at the horizontal Stress of its section (powerline::SpanStresses())
+	void showSpan(std::size_t Index, double Stress);
 	float radius_() const override;
 	void serialize_(std::ostream &Output) const override;
 	void deserialize_(std::istream &Input) override;

@@ -5,7 +5,10 @@
 #include "world/powerline_line.h"
 #include "world/powerline_span.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <initializer_list>
 #include <string>
 
 // the entry of a power line in the scenery (world/powerline_line.h): read with the parser of the game and written back the
@@ -71,6 +74,77 @@ TEST_CASE("power line entry: written back byte for byte, and from an origin bloc
 	powerline::LineDefinition iced;
 	REQUIRE(read(powerline::LineText(line, glm::dvec3{0.0}), iced, error));
 	CHECK(iced.wire.referenceLoad == doctest::Approx(3.0));
+}
+
+TEST_CASE("power line entry: an anchor point is read and written back, after its pole")
+{
+	std::string const anchored{"powerline conductor AsXSn4x70 diameter 31.2 mass 941 cores 4 area 70 modulus 59000 expansion 2.3e-05 stress 15.4 temperature -5 colour 30 30 30\n"
+	                           "point 10.0000 8.5000 -4.2500 pole s1\n"
+	                           "point 50.0000 8.7500 -4.2500 pole S2 anchor\n"
+	                           "point 70.0000 8.7500 -4.2500 anchor\n"
+	                           "point 88.5000 8.2000 2.0000\n"
+	                           "endpowerline"};
+	powerline::LineDefinition line;
+	std::string error;
+	REQUIRE(read(anchored, line, error));
+	REQUIRE(line.points.size() == 4);
+	CHECK_FALSE(line.points[0].anchor);
+	CHECK(line.points[1].anchor);
+	CHECK(line.points[1].pole == "S2");
+	CHECK(line.points[2].anchor);
+	CHECK(line.points[2].pole.empty());
+	CHECK(powerline::LineText(line, glm::dvec3{0.0}) == anchored);
+	// an entry without anchors is written as it was
+	REQUIRE(read(entry, line, error));
+	CHECK(std::ranges::none_of(line.points, &powerline::LinePoint::anchor));
+	CHECK(powerline::LineText(line, glm::dvec3{0.0}) == entry);
+}
+
+TEST_CASE("power line spans: one stress in a tension section, that of its ruling span")
+{
+	powerline::LineDefinition line;
+	std::string error;
+	REQUIRE(read(entry, line, error));
+	auto const at = [&line](std::initializer_list<double> const Along, std::initializer_list<bool> const Anchors) {
+		line.points.clear();
+		auto anchor{Anchors.begin()};
+		for (auto const x : Along)
+		{
+			line.points.push_back({glm::dvec3{x, 8.0, 0.0}, {}, *anchor++});
+		}
+	};
+	auto const stressOf = [&line](double const Length) { return powerline::StressAt(line.wire, Length, 15.0); };
+	// no anchors: one section of spans 30, 40 and 50
+	at({0.0, 30.0, 70.0, 120.0}, {false, false, false, false});
+	auto const whole{powerline::RulingSpan(std::array{30.0, 40.0, 50.0}).value()};
+	auto stresses{powerline::SpanStresses(line, 15.0)};
+	REQUIRE(stresses.size() == 3);
+	for (auto const stress : stresses)
+	{
+		CHECK(stress == doctest::Approx(stressOf(whole)));
+	}
+	// an anchor at the second point: the first span alone, then the other two
+	at({0.0, 30.0, 70.0, 120.0}, {false, true, false, false});
+	stresses = powerline::SpanStresses(line, 15.0);
+	CHECK(stresses[0] == doctest::Approx(stressOf(30.0)));
+	CHECK(stresses[1] == doctest::Approx(stressOf(powerline::RulingSpan(std::array{40.0, 50.0}).value())));
+	CHECK(stresses[2] == stresses[1]);
+	// anchors at the ends change nothing; every point anchored: each span its own
+	at({0.0, 30.0, 70.0, 120.0}, {true, false, false, true});
+	CHECK(powerline::SpanStresses(line, 15.0)[1] == doctest::Approx(stressOf(whole)));
+	at({0.0, 30.0, 70.0, 120.0}, {true, true, true, true});
+	stresses = powerline::SpanStresses(line, 15.0);
+	CHECK(stresses[0] == doctest::Approx(stressOf(30.0)));
+	CHECK(stresses[2] == doctest::Approx(stressOf(50.0)));
+	// two points on one pole don't rule their section, nor hang: a section of them alone has no stress
+	at({0.0, 30.0, 30.0, 70.0}, {false, false, false, false});
+	stresses = powerline::SpanStresses(line, 15.0);
+	CHECK(stresses[0] == doctest::Approx(stressOf(powerline::RulingSpan(std::array{30.0, 40.0}).value())));
+	at({0.0, 30.0, 30.0, 70.0}, {false, true, true, false});
+	CHECK(powerline::SpanStresses(line, 15.0)[1] == 0.0);
+	// one point, no spans
+	at({0.0}, {false});
+	CHECK(powerline::SpanStresses(line, 15.0).empty());
 }
 
 TEST_CASE("power line entry: a broken one is told, and the parser left past its end")
@@ -152,15 +226,15 @@ TEST_CASE("power line tube: from support to support, hanging as the span sags, a
 	glm::dvec3 const end{30.0, 9.0, 40.0}; // 50 m on the level, a metre up
 	int const sides{6};
 	int const samples{21};
-	auto const tube{powerline::SpanTube(wire, start, end, 15.0, sides, samples)};
+	auto const stress{powerline::StressAt(wire, 50.0, 15.0)};
+	auto const tube{powerline::SpanTube(wire, start, end, stress, sides, samples)};
 	REQUIRE(tube.size() == static_cast<std::size_t>((samples - 1) * sides * 6));
 	auto const radius{0.5 * wire.diameter};
 	// the first ring around the start, the last around the end
 	CHECK(glm::distance(tube[0].position, start) == doctest::Approx(radius));
 	CHECK(glm::distance(tube[tube.size() - 2].position, end) == doctest::Approx(radius));
 	// the middle of the span sags below the chord as much as the catenary does
-	auto const stress{powerline::StressAt(wire, 50.0, 15.0)};
-	auto const sag{powerline::MidSag(50.0, 1.0, powerline::CatenaryParameter(wire, stress))};
+	auto const sag{powerline::MidSag(50.0, 1.0, powerline::CatenaryParameter(wire, stress)).value()};
 	auto lowest{1e9};
 	for (auto const &vertex : tube)
 	{
@@ -178,5 +252,8 @@ TEST_CASE("power line tube: from support to support, hanging as the span sags, a
 		CHECK(glm::dot(face, glm::dvec3{tube[i].normal + tube[i + 1].normal + tube[i + 2].normal}) > 0.0);
 	}
 	// two points on one pole don't hang
-	CHECK(powerline::SpanTube(wire, start, start + glm::dvec3{0.0, 0.5, 0.0}, 15.0, sides, samples).empty());
+	CHECK(powerline::SpanTube(wire, start, start + glm::dvec3{0.0, 0.5, 0.0}, stress, sides, samples).empty());
+	// nor a span at a stress that can't hang it
+	CHECK(powerline::SpanTube(wire, start, end, 0.0, sides, samples).empty());
+	CHECK(powerline::SpanTube(wire, start, end, -stress, sides, samples).empty());
 }
