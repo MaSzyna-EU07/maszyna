@@ -872,6 +872,61 @@ TEST_CASE("genset: refuelled and switched off and on, it starts again") {
 	}
 }
 
+TEST_CASE("genset: its tank emptied by the scenery, it stops as one that ran dry") {
+	SUBCASE("running") {
+		vehicle dragon6{dragon_genset().set("Power", "GensetFuelCapacity", 50), 0.0, "test", 1};
+		auto &cab{dragon6.physics()};
+		REQUIRE(start_on_genset(dragon6));
+		REQUIRE(cab.Genset.is_active);
+		cab.PutCommand("GensetFuel", 0, 0, cab.Loc());
+		run(dragon6, 1.0);
+		CHECK(cab.Genset.fuel_level == 0.0);
+		CHECK(cab.Genset.fault == physics::genset_device::fault_t::fuel);
+		CHECK_FALSE(cab.Genset.is_active);
+		run(dragon6, 10.0);
+		CHECK_FALSE(cab.lineBreaker.IsClosed());
+		// refuelled with its switch still on, it waits for the switch, as after running dry
+		REQUIRE(cab.GensetFuel(40.0));
+		run(dragon6, 10.0);
+		CHECK_FALSE(cab.Genset.is_cranking);
+		CHECK_FALSE(cab.Genset.is_active);
+		CHECK(cab.Genset.fault == physics::genset_device::fault_t::fuel);
+		cab.GensetSwitch(false);
+		run(dragon6, 1.0);
+		CHECK(cab.Genset.fault == physics::genset_device::fault_t::none);
+		cab.GensetSwitch(true);
+		run(dragon6, 9.0);
+		CHECK(cab.Genset.is_active);
+	}
+	SUBCASE("cranking") {
+		vehicle dragon6{dragon_genset().set("Power", "GensetFuelCapacity", 50), 0.0, "test", 1};
+		auto &cab{dragon6.physics()};
+		wake(cab);
+		REQUIRE(cab.TractionModeSwitch(traction_mode::genset));
+		cab.GensetSwitch(true);
+		run(dragon6, 2.0);
+		REQUIRE(cab.Genset.is_cranking);
+		REQUIRE(cab.GensetFuel(0.0));
+		dragon6.step(no_wire);
+		CHECK(cab.Genset.fault == physics::genset_device::fault_t::fuel);
+		CHECK_FALSE(cab.Genset.is_cranking);
+		REQUIRE(cab.GensetFuel(40.0));
+		run(dragon6, 10.0);
+		CHECK_FALSE(cab.Genset.is_cranking);
+		CHECK_FALSE(cab.Genset.is_active);
+	}
+	SUBCASE("standing still, it has nothing to stop and no fault") {
+		vehicle dragon6{dragon_genset().set("Power", "GensetFuelCapacity", 50), 0.0, "test", 1};
+		auto &cab{dragon6.physics()};
+		wake(cab);
+		REQUIRE(cab.GensetFuel(0.0));
+		cab.GensetSwitch(true);
+		run(dragon6, 2.0);
+		CHECK_FALSE(cab.Genset.is_cranking);
+		CHECK(cab.Genset.fault == physics::genset_device::fault_t::none);
+	}
+}
+
 TEST_CASE("genset: without a tank it never runs dry") {
 	vehicle dragon6{dragon_genset(), 0.0, "test", 1};
 	auto &cab{dragon6.physics()};

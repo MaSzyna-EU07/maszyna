@@ -646,6 +646,18 @@ namespace
 // fuel [g/l], as LoadFIZ_DList() takes it for NomFuelConsRate
 constexpr double gensetIdleFuelShare{0.08};
 constexpr double gensetFuelDensity{850.0};
+
+// a running or cranking genset still asked to run, with its tank emptied under it (GensetFuel 0, say), stops as one
+// that ran dry does: with the fuel fault, which holds it until the start request is taken back. Returns whether it did
+bool gensetLostFuel(physics::genset_device &Genset, bool const Asked)
+{
+	if (false == Asked || Genset.fault != physics::genset_device::fault_t::none || Genset.has_fuel() || false == (Genset.is_active || Genset.is_cranking))
+	{
+		return false;
+	}
+	Genset.fault = physics::genset_device::fault_t::fuel;
+	return true;
+}
 } // namespace
 
 // the genset of a dual-mode vehicle: started on request with the battery on, it cranks for start_time, then runs at
@@ -666,6 +678,10 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 	if (genset.fault != genset_device::fault_t::none && false == asked && genset.has_fuel())
 	{
 		genset.fault = genset_device::fault_t::none;
+	}
+	if (gensetLostFuel(genset, asked))
+	{
+		WriteLog("Genset of " + Name + ": out of fuel");
 	}
 	auto const requested{asked && genset.fault == genset_device::fault_t::none && genset.has_fuel()};
 	if (false == requested)
@@ -727,8 +743,9 @@ void physics::Vehicle::GensetCheck(double const Deltatime)
 			WriteLog("Genset of " + Name + ": out of fuel");
 		}
 	}
-	// its smoke, by the fill of a diesel engine which the smoke sources of the model take; no diesel engine here to
-	// share it with
+	// its smoke, by the fill of a diesel engine which the smoke sources of the model take. No diesel engine here to
+	// share it with: the vehicle's setup drops GensetPower on anything but an induction motor vehicle fed from the line
+	// (physics::Vehicle::CheckLocomotiveParameters()), so no drive of its own works out this fill
 	diesel.fill = genset.smoke_fill();
 
 	if (genset.is_active != wasactive)
