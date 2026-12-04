@@ -17,7 +17,8 @@ http://mozilla.org/MPL/2.0/.
 namespace time_brake_valve {
 
 inline constexpr double releasePosition{0.0};
-// just above the middle: the cylinder fills 0.001 as fast as at fillPosition, which keeps its pressure
+// just above the middle: the cylinder fills 0.001 as fast as at fillPosition, which keeps its pressure. on a long
+// stand it creeps up a little above the pressure asked for, which only brakes more
 inline constexpr double lapPosition{0.5005};
 inline constexpr double fillPosition{1.0};
 // [bar] the difference from the pressure asked for that the handle leaves in lap
@@ -27,5 +28,9 @@ inline constexpr double pressureTolerance{0.05};
 // above it, release with no braking asked for. it lets the pressure down only all at once, so a little less braking
 // asked for keeps what there is rather than lets it all go and fills again
 double HandlePosition(double askedPressure, double pressure);
+
+// the position of the handle when the AI hands over, with pressure [bar] from the valve: lap while it holds a pressure,
+// so that the vehicle stays braked, release with none
+double HandOverPosition(double pressure);
 
 } // namespace time_brake_valve

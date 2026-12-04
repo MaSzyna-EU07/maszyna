@@ -560,6 +560,9 @@ private:
     // the position of the independent brake the AI asks for, kept while SetTimeControllers() has the handle of a valve
     // worked by time at fill, lap or release instead
     std::optional<double> independentBrakeAsked;
+    void workIndependentValveByTime();
+    void restoreIndependentValve();
+    void handOverIndependentValve();
     std::optional<int> iDirectionBackup; // consist direction to be restored after coupling/uncoupling and similar direction-changing operations
     std::optional<std::pair<TDynamicObject*,int>> iCouplingVehicle; // <vehicle, coupler> to be coupled with another consist in current coupling operation
     int iVehicleCount = -2; // wartość neutralna // ilość pojazdów do odłączenia albo zabrania ze składu (-1=wszystkie)

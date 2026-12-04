@@ -20,3 +20,11 @@ double time_brake_valve::HandlePosition(double const askedPressure, double const
 	}
 	return lapPosition;
 }
+
+double time_brake_valve::HandOverPosition(double const pressure) {
+
+	if (pressure > pressureTolerance) {
+		return lapPosition;
+	}
+	return releasePosition;
+}

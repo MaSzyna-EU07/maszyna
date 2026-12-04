@@ -9,6 +9,7 @@
 
 using time_brake_valve::fillPosition;
 using time_brake_valve::HandlePosition;
+using time_brake_valve::HandOverPosition;
 using time_brake_valve::lapPosition;
 using time_brake_valve::releasePosition;
 
@@ -40,4 +41,12 @@ TEST_CASE("an independent brake valve worked by time releases only when no braki
 	CHECK(HandlePosition(0.0, 4.0) == doctest::Approx(releasePosition));
 	// less braking asked for: it keeps what there is, as letting it down would let it all go
 	CHECK(HandlePosition(2.0, 3.0) == doctest::Approx(lapPosition));
+}
+
+TEST_CASE("an independent brake valve worked by time handed over keeps its pressure") {
+
+	// the AI held the vehicle with 1.5 bar, asking for a position in the release half of the handle: put back, that
+	// position would let the cylinder down at once
+	CHECK(HandOverPosition(1.5) == doctest::Approx(lapPosition));
+	CHECK(HandOverPosition(0.0) == doctest::Approx(releasePosition));
 }
