@@ -308,6 +308,9 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 			m_offtrackfrom = {from[0], from[1], from[2]};
 		else
 			m_offtrackfrom = physics->OffTrack.current().position;
+		// its ends as crushed, from the crush of its couplers put back with the mover, as when it left the rails: the
+		// motion of the snapshot doesn't keep them
+		physics->OffTrack.crushed(physics->Couplers[VehicleEnd::front].crush, physics->Couplers[VehicleEnd::rear].crush);
 		// the terrain it slides over, gathered anew around where it is, as when it left the rails
 		gather_off_track_terrain();
 		m_offtracksite = derail_motion::site{m_offtrackterrain.get(), track_bed()};
