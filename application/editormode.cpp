@@ -1062,6 +1062,13 @@ void editor_mode::undo_one()
         return;
     }
 
+    if (snap.action == EditorSnapshot::Action::TrackPoints)
+    {
+        restore_trackpoints(snap, true);
+        g_redo.push_back(std::move(snap));
+        return;
+    }
+
     if (snap.action == EditorSnapshot::Action::Bend)
     {
         restore_bend(snap, true);
@@ -1236,6 +1243,13 @@ void editor_mode::redo_one()
     if (snap.action == EditorSnapshot::Action::Kilometrage)
     {
         restore_kilometrage(snap);
+        m_history.push_back(std::move(snap));
+        return;
+    }
+
+    if (snap.action == EditorSnapshot::Action::TrackPoints)
+    {
+        restore_trackpoints(snap, false);
         m_history.push_back(std::move(snap));
         return;
     }
@@ -1668,6 +1682,7 @@ bool editor_mode::update()
         m_srk.update();
         kilometrage::follow(m_track_edits);
         m_km.update();
+        m_atp.update();
         steps.step("srk km");
         draw_track_hints();
         draw_empty_scenery_hint();
@@ -1678,6 +1693,7 @@ bool editor_mode::update()
         m_joints.draw_overlay();
         m_srk.draw_overlay();
         m_km.draw_overlay();
+        m_atp.draw_overlay();
         steps.step("overlays");
     }
     else

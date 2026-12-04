@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/pantographs.h"
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
+#include "physics/components/atp.h"
 
 class TractionDrive;
 
@@ -452,6 +453,8 @@ class TSecuritySystem
 	bool is_braking() const;
 	bool is_engine_blocked() const;
 	bool radiostop_available() const;
+	// the vehicle has the cab signal (AwareSystem=CabSignal), which the SHP points along the track set off
+	bool HasCabSignal() const { return cabsignal_enabled; }
 	bool has_separate_acknowledge() const;
 	void load(std::string const &line, double vmax);
 	// what the device keeps from one step to the next, its timers and latches: read and put back by a snapshot of the simulation
@@ -715,6 +718,7 @@ class Vehicle
 	bool isDoubleClickForMeasureNeeded = {false}; // czy rozpoczecie pomiaru odleglosci odbywa sie po podwojnym wcisnienciu przycisku?
 	float DistanceCounterDoublePressPeriod = {1.f}; // czas w jakim nalezy podwojnie wcisnac przycisk, aby rozpoczac pomiar odleglosci
 	TSecuritySystem SecuritySystem;
+	Atp atp; // the automatic train protection, the systems which read the points along the track (physics/components/atp.h)
 	int EmergencyBrakeWarningSignal{0}; // combined with basic warningSignal when manual emergency brake is active
 	horn_supply const &HornSupply() const { return hornSupply; } // of the low and high tone horns (warningSignal 1 and 2)
 	horn_supply Horn3Supply{horn_supply::air}; // of the third horn (warningSignal 4)
@@ -1371,6 +1375,9 @@ class Vehicle
 	/*! zbijanie czuwaka/SHP*/
 	void SecuritySystemReset(void);
 	void SecuritySystemCheck(double dt);
+	// a point of the train protection along the track, run over by the antenna of the cab driven from. returns: true if a system
+	// of the vehicle acts on it
+	bool AtpRead(AtpTelegram const &Telegram);
 
 	bool BatterySwitch(bool State, range_t const Notify = range_t::consist);
 	bool EpFuseSwitch(bool State);

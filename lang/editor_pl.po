@@ -16495,3 +16495,131 @@ msgstr "Nie udało się zapisać terenu: %s. Pliki sieci trakcyjnej są już zap
 
 msgid "Files of the terrain or of the catenary may be written already, the scenery files aren't: save again once it's fixed"
 msgstr "Pliki terenu lub sieci trakcyjnej mogą być już zapisane, pliki scenerii nie: zapisz ponownie po usunięciu przyczyny"
+
+# scenery editor: train protection (ATP)
+
+msgid "Train protection"
+msgstr "Zabezpieczenie pociągu"
+
+msgid "The points of the train protection on the tracks (ATP): LMB on a track puts an SHP point there, LMB on a point selects it"
+msgstr "Punkty zabezpieczenia pociągu na torach (ATP): LPM na torze stawia tam punkt SHP, LPM na punkcie go zaznacza"
+
+msgid "an SHP point there"
+msgstr "punkt SHP w tym miejscu"
+
+msgid "LMB on a point"
+msgstr "LPM na punkcie"
+
+msgid "The trains running towards the end of the track"
+msgstr "Pociągi jadące w stronę końca toru"
+
+msgid "The trains running towards the start of the track"
+msgstr "Pociągi jadące w stronę początku toru"
+
+msgid "The trains running both ways"
+msgstr "Pociągi jadące w obu kierunkach"
+
+msgid "Click: select the point %s"
+msgstr "Klik: zaznacz punkt %s"
+
+msgid "Click a rail track to put an SHP point on it"
+msgstr "Kliknij tor kolejowy, aby postawić na nim punkt SHP"
+
+msgid "An SHP point goes on a plain rail track, not on a switch nor a road"
+msgstr "Punkt SHP stawia się na zwykłym torze kolejowym, nie na rozjeździe ani na drodze"
+
+msgid "Click: an SHP point here, %.1f m from the start of the track"
+msgstr "Klik: punkt SHP tutaj, %.1f m od początku toru"
+
+msgid "The SHP point %s placed. Ctrl+Z takes it back"
+msgstr "Postawiono punkt SHP %s. Ctrl+Z go cofa"
+
+msgid "The point lies on no track"
+msgstr "Punkt nie leży na żadnym torze"
+
+msgid "The point can't be changed: %s"
+msgstr "Nie można zmienić punktu: %s"
+
+msgid "The point can't be removed: %s"
+msgstr "Nie można usunąć punktu: %s"
+
+msgid "The point %s removed. Ctrl+Z takes it back"
+msgstr "Usunięto punkt %s. Ctrl+Z go przywraca"
+
+msgid "The points of the train protection (ATP) on the tracks. LMB on a rail track puts an SHP point there, the track resonator which sets off the cab signal; LMB on a point selects it. A scenery saved with them can't be opened by a simulator older than this one"
+msgstr "Punkty zabezpieczenia pociągu (ATP) na torach. LPM na torze kolejowym stawia tam punkt SHP, rezonator torowy wyzwalający sygnalizację kabinową; LPM na punkcie go zaznacza. Scenerii zapisanej z nimi nie otworzy symulator starszy niż ten"
+
+msgid "New points"
+msgstr "Nowe punkty"
+
+msgid "System: SHP"
+msgstr "System: SHP"
+
+msgid "Both ways"
+msgstr "W obu kierunkach"
+
+msgid "Running away from the camera"
+msgstr "Jadące od kamery"
+
+msgid "Running towards the camera"
+msgstr "Jadące w stronę kamery"
+
+msgid "The trains which read the point placed: both ways, or only those running one way. The arrows at the mouse show it"
+msgstr "Pociągi, które odczytują stawiany punkt: w obu kierunkach albo tylko jadące w jedną stronę. Pokazują to strzałki przy kursorze"
+
+msgid "With the model of the resonator"
+msgstr "Z modelem rezonatora"
+
+msgid "The point gets the model of the SHP resonator (pkp/rezonator.t3d), as rezonator.inc puts it. Its place, rotation and scale are set for the point selected"
+msgstr "Punkt dostaje model rezonatora SHP (pkp/rezonator.t3d), ustawiony tak jak w rezonator.inc. Jego położenie, obrót i skalę ustawia się dla zaznaczonego punktu"
+
+msgid "Selected point"
+msgstr "Zaznaczony punkt"
+
+msgid "None: LMB on a point selects it"
+msgstr "Brak: LPM na punkcie go zaznacza"
+
+msgid "It lies on no track"
+msgstr "Nie leży na żadnym torze"
+
+msgid "On the track %s, %.1f m from its start"
+msgstr "Na torze %s, %.1f m od jego początku"
+
+msgid "m from the start of the track"
+msgstr "m od początku toru"
+
+msgid "Turn about"
+msgstr "Odwróć"
+
+msgid "A cell the scenery switches the point by, read as a train runs over it: what it holds goes to the train with the point. Empty for a point which always acts, as an SHP resonator does"
+msgstr "Komórka, którą sceneria przełącza punkt, odczytywana, gdy pociąg nad nim przejeżdża: jej zawartość trafia do pociągu razem z punktem. Pusta dla punktu, który działa zawsze, jak rezonator SHP"
+
+msgid "What the point is within its system, for a system of points of more kinds. Empty for SHP"
+msgstr "Czym jest punkt w swoim systemie, dla systemów z punktami kilku rodzajów. Pusty dla SHP"
+
+msgid "Model"
+msgstr "Model"
+
+msgid "Data of the point"
+msgstr "Dane punktu"
+
+msgid "What the point tells the trains beside its system: pairs of a key and a value, as the system takes them. SHP takes none"
+msgstr "Co punkt przekazuje pociągom poza swoim systemem: pary klucz i wartość, w postaci przyjmowanej przez system. SHP nie przyjmuje żadnych"
+
+msgid "Add an entry"
+msgstr "Dodaj wpis"
+
+msgid "Offset (m)"
+msgstr "Przesunięcie (m)"
+
+msgid "From the point on the axis of the track: x to the right of the trains it faces, y up, z towards them"
+msgstr "Od punktu na osi toru: x w prawo od pociągów, których dotyczy, y w górę, z w ich stronę"
+
+msgid "Rotation (degrees)"
+msgstr "Obrót (stopnie)"
+
+msgid "The points of the scenery (%zu)###atplist"
+msgstr "Punkty scenerii (%zu)###atplist"
+
+msgid "on no track"
+msgstr "poza torem"

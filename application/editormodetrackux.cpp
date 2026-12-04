@@ -742,6 +742,16 @@ editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
 		}
 		return intent;
 	}
+	if (m_track_tab == track_tab::atp)
+	{
+		bool valid{false};
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.track != nullptr ? m_hover.point : ground;
+		intent.action = m_atp.Hover(m_hover.track, intent.position, valid);
+		intent.what = valid ? kind::atp : kind::none;
+		return intent;
+	}
 	if (m_track_tab == track_tab::kilometrage && m_hover.track != nullptr)
 	{
 		intent.track = m_hover.track;
@@ -1148,6 +1158,7 @@ void editor_mode::track_press(track_intent const &Intent)
 		return;
 	case kind::srk_boundary: m_srk.boundary_click(); return;
 	case kind::srk_joint: m_srk.joint_click(); return;
+	case kind::atp: m_atp.Click(); return;
 	case kind::fouling:
 		if (Intent.path == 1)
 			m_fouling.fix(Intent.index);

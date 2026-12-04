@@ -104,6 +104,7 @@ extern road_table Roads;
 extern sweep_table Sweeps;
 extern junction_table Junctions;
 extern roadpoint_table Roadpoints;
+extern TrackPointTable TrackPoints;
 extern traction_table Traction;
 extern powergridsource_table Powergrid;
 extern instance_table Instances;

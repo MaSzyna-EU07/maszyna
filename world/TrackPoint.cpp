@@ -1,0 +1,307 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the points of the train protection on the tracks
+
+#include "stdafx.h"
+#include "world/TrackPoint.h"
+
+#include "model/AnimModel.h"
+#include "scene/scene.h"
+#include "scene/scenelayers.h"
+#include "simulation/simulation.h"
+#include "utilities/Logs.h"
+#include "utilities/parser.h"
+#include "world/MemCell.h"
+#include "world/Segment.h"
+#include "world/Track.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <limits>
+#include <numbers>
+
+namespace
+{
+
+double constexpr kModelRange{400.0}; // [m] the model is drawn from, as rezonator.inc draws its own
+double constexpr kWayReach{0.25}; // [m] either way of the point, for the way its track goes there
+
+// a rail track a point can lie on: a plain one, switches and crossings have more than one path
+bool usable(TTrack const &Track)
+{
+	return (Track.iCategoryFlag & 15) == 1 && Track.eType == tt_Normal && false == Track.m_editorremoved && Track.CurrentSegment() != nullptr;
+}
+
+glm::dvec3 pointAt(TSegment const &Segment, double const Distance)
+{
+	glm::dvec3 point{0.0};
+	glm::vec3 angles{0.f};
+	Segment.RaPositionGet(Distance, point, angles);
+	return point;
+}
+
+// the place of the path of a track nearest to a point
+struct TrackPlace
+{
+	double offset{0.0}; // [m] from the start of the path
+	double distance{std::numeric_limits<double>::max()}; // [m] of the point from the axis there
+};
+
+TrackPlace nearestPlace(TSegment const &Segment, glm::dvec3 const &Point)
+{
+	auto const length{Segment.GetLength()};
+	auto const steps{std::max(1, static_cast<int>(std::ceil(length)))};
+	auto const step{length / steps};
+	auto const distance_at = [&Segment, &Point](double const Offset) { return glm::distance(pointAt(Segment, Offset), Point); };
+	auto best{0};
+	auto bestdistance{distance_at(0.0)};
+	for (int i = 1; i <= steps; ++i)
+	{
+		auto const distance{distance_at(i * step)};
+		if (distance < bestdistance)
+		{
+			bestdistance = distance;
+			best = i;
+		}
+	}
+	// the nearest place lies within a step of the nearest sample: narrowed down to a millimetre or so
+	auto low{std::max(0.0, (best - 1) * step)};
+	auto high{std::min(length, (best + 1) * step)};
+	for (int i = 0; i < 40 && high - low > 1e-4; ++i)
+	{
+		auto const left{low + (high - low) / 3.0};
+		auto const right{high - (high - low) / 3.0};
+		if (distance_at(left) < distance_at(right))
+			high = right;
+		else
+			low = left;
+	}
+	auto const offset{0.5 * (low + high)};
+	return {offset, distance_at(offset)};
+}
+
+// the rail track whose axis passes the nearest to the point, within Reach of it
+TTrack *nearestTrack(glm::dvec3 const &Point, double const Reach, double &Offset)
+{
+	TTrack *result{nullptr};
+	auto best{Reach};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || false == usable(*track))
+			continue;
+		// the path lies within its chord from the middle of its ends
+		if (glm::distance(track->location(), Point) > 2.0 * track->radius() + Reach + 1.0)
+			continue;
+		auto const place{nearestPlace(*track->CurrentSegment(), Point)};
+		if (place.distance > best)
+			continue;
+		best = place.distance;
+		Offset = place.offset;
+		result = track;
+	}
+	return result;
+}
+
+// [degrees] the heading of a way in the plan, as the editor gives the headings of the signals
+double headingOf(glm::dvec3 const &Way)
+{
+	auto const degrees{std::atan2(Way.x, Way.z) * 180.0 / std::numbers::pi};
+	return degrees < 0.0 ? degrees + 360.0 : degrees;
+}
+
+} // namespace
+
+TrackPoint::TrackPoint(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
+
+void TrackPoint::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
+{
+	std::vector<std::string> problems;
+	definition = ReadTrackPoint(Input, problems);
+	definition.position += Offset;
+	for (auto const &problem : problems)
+		ErrorLog(std::format("Bad scenario: track point \"{}\": {}", m_name, problem));
+	location(definition.position);
+}
+
+void TrackPoint::Define(TrackPointDefinition const &Definition)
+{
+	definition = Definition;
+	location(definition.position);
+	m_area.radius = -1.f;
+}
+
+bool TrackPoint::Bind()
+{
+	Unbind();
+	if (m_editorremoved)
+		return false;
+	TTrack *found{nullptr};
+	auto along{0.0};
+	if (false == definition.track.empty())
+	{
+		found = simulation::Paths.find(definition.track);
+		if (found != nullptr && usable(*found))
+			along = nearestPlace(*found->CurrentSegment(), definition.position).offset;
+		else
+			found = nullptr;
+	}
+	if (found == nullptr)
+		found = nearestTrack(definition.position, kTrackPointReach, along);
+	if (found == nullptr)
+		return false;
+	auto const &segment{*found->CurrentSegment()};
+	auto const length{segment.GetLength()};
+	track = found;
+	offset = std::clamp(along, 0.0, length);
+	place = pointAt(segment, offset);
+	auto tangent{pointAt(segment, std::min(length, offset + kWayReach)) - pointAt(segment, std::max(0.0, offset - kWayReach))};
+	tangent.y = 0.0;
+	way = glm::length(tangent) > 1e-9 ? glm::normalize(tangent) : glm::dvec3{0.0, 0.0, 1.0};
+	location(place);
+	if (false == definition.memcell.empty())
+	{
+		memcell = simulation::Memory.find(definition.memcell);
+		if (memcell == nullptr)
+			ErrorLog(std::format("Bad scenario: track point \"{}\" can't find memcell \"{}\"", m_name, definition.memcell));
+	}
+	return true;
+}
+
+void TrackPoint::Unbind()
+{
+	track = nullptr;
+	memcell = nullptr;
+}
+
+glm::dvec3 TrackPoint::Facing() const
+{
+	return definition.facing == TrackPointFacing::against ? -way : way;
+}
+
+bool TrackPoint::ReadBy(bool const Along) const
+{
+	return track != nullptr && false == m_editorremoved && TrackPointReadBy(definition.facing, Along);
+}
+
+physics::AtpTelegram TrackPoint::Telegram(bool const Along) const
+{
+	auto telegram{TrackPointTelegram(definition, m_name, Along)};
+	if (memcell != nullptr)
+	{
+		telegram.switched = true;
+		telegram.cellText = memcell->Text();
+		telegram.cellValue1 = memcell->Value1();
+		telegram.cellValue2 = memcell->Value2();
+	}
+	return telegram;
+}
+
+void TrackPoint::Show()
+{
+	Hide();
+	if (m_editorremoved || track == nullptr || false == definition.model.has_value() || definition.model->file.empty() || simulation::Region == nullptr ||
+	    false == simulation::TrackPoints.ModelsReady())
+		return;
+	auto const &look{*definition.model};
+	// the frame of the model is turned as a signal facing the trains is, the way the editor turns rezonator.inc
+	auto frame{headingOf(Facing()) + 180.0};
+	if (frame >= 360.0)
+		frame -= 360.0;
+	auto const entry{std::format("node {} 0 none model 0 0 0 0 {} {} endmodel", kModelRange, look.file, look.skin.empty() ? std::string{"none"} : look.skin)};
+	auto const at{place + glm::rotateY(look.offset, glm::radians(frame))};
+	auto *instance{simulation::State.create_model(entry, "none", at)};
+	if (instance == nullptr)
+		return;
+	// not a part of the scenery: no layer of it, not saved, not edited; the point is
+	scene::Layers.count(instance->layer(), scene::layer_item::model, -1);
+	instance->layer(null_handle);
+	instance->m_dirty = false;
+	instance->m_generated = true;
+	simulation::Region->erase(instance);
+	instance->Angles(glm::vec3{static_cast<float>(look.rotation.x), static_cast<float>(frame + look.rotation.y), static_cast<float>(look.rotation.z)});
+	instance->Scale(glm::vec3{look.scale});
+	simulation::Region->insert(instance);
+	++scene::node_state_version;
+	model = instance;
+}
+
+void TrackPoint::Hide()
+{
+	if (model == nullptr)
+		return;
+	simulation::State.delete_model(model);
+	++scene::node_state_version;
+	model = nullptr;
+}
+
+float TrackPoint::radius_() const
+{
+	return 1.f;
+}
+
+// serialize() subclass details, sends content of the subclass to provided stream
+void TrackPoint::serialize_(std::ostream &Output) const
+{
+	// the points aren't kept in the binary terrain file, they're read from the scenery each time
+	static_cast<void>(Output);
+}
+
+// deserialize() subclass details, restores content of the subclass from provided stream
+void TrackPoint::deserialize_(std::istream &Input)
+{
+	static_cast<void>(Input);
+}
+
+// export() subclass details, sends basic content of the class in legacy (text) format to provided stream
+void TrackPoint::export_as_text_(std::ostream &Output) const
+{
+	Output << TrackPointText(definition) << "\n";
+}
+
+void TrackPointTable::Bind()
+{
+	for (auto *point : m_items)
+	{
+		if (point == nullptr || point->m_editorremoved)
+			continue;
+		if (false == point->Bind())
+		{
+			auto const &position{point->Definition().position};
+			ErrorLog(std::format("Bad scenario: track point \"{}\" at {:.2f} {:.2f} {:.2f} lies on no rail track{}", point->name(), position.x, position.y, position.z,
+			                     point->Definition().track.empty() ? std::string{} : std::format(" (it names \"{}\")", point->Definition().track)));
+		}
+	}
+	Reindex();
+}
+
+void TrackPointTable::CreateModels()
+{
+	modelsPlaced = true;
+	for (auto *point : m_items)
+		if (point != nullptr)
+			point->Show();
+}
+
+void TrackPointTable::Reindex()
+{
+	index.clear();
+	for (auto *point : m_items)
+		if (point != nullptr && false == point->m_editorremoved && point->Track() != nullptr)
+			index[point->Track()].push_back(point);
+	for (auto &[track, points] : index)
+		std::ranges::sort(points, {}, &TrackPoint::Offset);
+}
+
+std::vector<TrackPoint *> const *TrackPointTable::On(TTrack const *Track) const
+{
+	auto const found{index.find(Track)};
+	return found != index.end() ? &found->second : nullptr;
+}

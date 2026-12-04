@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/TrackPoint.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
@@ -231,6 +232,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Roads.create_geometry( Scratchpad );
 	simulation::Junctions.create_geometry( Scratchpad );
 	simulation::Roadpoints.create_geometry();
+	simulation::TrackPoints.CreateModels();
 	simulation::Sweeps.create_geometry( Scratchpad );
 
 	return false;
@@ -486,6 +488,8 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     simulation::Roads.InitRoads();
     // crossings and traffic points go by the lanes, which are complete at this point
     simulation::Roadpoints.InitRoadpoints();
+    // the points of the train protection lie on the tracks, which are complete at this point
+    simulation::TrackPoints.Bind();
     // the catenary entries of the scenery files make their spans before these get tied together
     catenary_scene_loaded();
     simulation::Traction.InitTraction();
@@ -706,6 +710,20 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         scene::Groups.insert( scene::Groups.handle(), point );
         scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
     }
+    else if( nodedata.type == "trackpoint" ) {
+        // a point of the train protection on a track: an SHP resonator, a balise
+        auto *point { new TrackPoint( nodedata ) };
+        point->ImportFrom(
+            Input,
+            ( Scratchpad.location.offset.empty() ?
+                glm::dvec3 { 0.0 } :
+                glm::dvec3 { Scratchpad.location.offset.top() } ) );
+        if( false == simulation::TrackPoints.insert( point ) ) {
+            ErrorLog( "Bad scenario: duplicate track point name \"" + point->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
+        }
+        scene::Groups.insert( scene::Groups.handle(), point );
+        scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
+    }
     else if( nodedata.type == "traction" ) {
 
         auto *traction { deserialize_traction( Input, Scratchpad, nodedata ) };
@@ -895,6 +913,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             { "spawn", scene::layer_item::track },
             { "despawn", scene::layer_item::track },
             { "crosswalk", scene::layer_item::track },
+            { "trackpoint", scene::layer_item::track },
             { "traction", scene::layer_item::traction },
             { "tractionpowersource", scene::layer_item::powersource },
             { "model", scene::layer_item::model },
@@ -1919,6 +1938,11 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 		}
 	}
 	for( auto const *point : Roadpoints.sequence() ) {
+		if( point != nullptr && false == point->m_editorremoved && point->dirty() == Dirty && point->group() == null_handle ) {
+			point->export_as_text( scmfile );
+		}
+	}
+	for( auto const *point : TrackPoints.sequence() ) {
 		if( point != nullptr && false == point->m_editorremoved && point->dirty() == Dirty && point->group() == null_handle ) {
 			point->export_as_text( scmfile );
 		}

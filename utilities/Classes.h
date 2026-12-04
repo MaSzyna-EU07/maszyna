@@ -52,6 +52,8 @@ class junction_node;
 class junction_table;
 class roadpoint_node; // przejazd kolejowy albo miejsce, w którym pojazdy drogowe się pojawiają lub znikają
 class roadpoint_table;
+class TrackPoint; // a point of the train protection on a track: an SHP resonator, a balise
+class TrackPointTable;
 struct dictionary_source;
 class trainset_desc;
 class scenery_desc;

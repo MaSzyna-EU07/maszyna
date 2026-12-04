@@ -1,0 +1,144 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "scenario.h"
+#include "vehicle.h"
+
+#include "physics/vehicle.h"
+#include "utilities/parser.h"
+#include "world/TrackPointDefinition.h"
+
+#include <string>
+#include <vector>
+
+// the train protection (ATP): the points along the track as the scenery gives them (trackpoint), what they tell a train, and
+// the SHP of a vehicle set off by one
+
+using test::definition;
+using test::scenario;
+using test::vehicle;
+using namespace test::channels;
+
+namespace {
+
+// a point read from its scenery entry, which starts with the keyword of the node
+TrackPointDefinition read_point(std::string const &Entry, std::vector<std::string> &Problems) {
+	cParser parser(Entry, cParser::buffer_TEXT);
+	REQUIRE(parser.getToken<std::string>() == "trackpoint");
+	return ReadTrackPoint(parser, Problems);
+}
+
+} // namespace
+
+TEST_CASE("atp: the systems named in the scenery files, in any case") {
+	CHECK(physics::AtpSystemName(physics::AtpSystem::shp) == "shp");
+	CHECK(physics::AtpSystemNamed("SHP") == physics::AtpSystem::shp);
+	CHECK_FALSE(physics::AtpSystemNamed("etcs").has_value());
+}
+
+TEST_CASE("atp: a track point with the defaults, an SHP point both ways on the nearest track") {
+	std::vector<std::string> problems;
+	auto const point{read_point("trackpoint 10.5 2 -300.25 endtrackpoint", problems)};
+	CHECK(problems.empty());
+	CHECK(point.position == glm::dvec3{10.5, 2.0, -300.25});
+	CHECK(point.track.empty());
+	CHECK(point.facing == TrackPointFacing::both);
+	CHECK(point.system == physics::AtpSystem::shp);
+	CHECK(point.memcell.empty());
+	CHECK(point.data.empty());
+	CHECK_FALSE(point.model.has_value());
+}
+
+TEST_CASE("atp: a track point with all its properties, written and read back the same") {
+	std::vector<std::string> problems;
+	auto const entry{
+	    "trackpoint 1 2 3 track t_12 facing against system shp kind main memcell sem_a data nid_c 51 data Speed 40 "
+	    "model pkp/rezonator.t3d none offset 0.1 0 0 rotation 0 180 0 scale 1 1.5 1 endmodel endtrackpoint"};
+	auto const point{read_point(entry, problems)};
+	CHECK(problems.empty());
+	CHECK(point.track == "t_12");
+	CHECK(point.facing == TrackPointFacing::against);
+	CHECK(point.kind == "main");
+	CHECK(point.memcell == "sem_a");
+	REQUIRE(point.data.size() == 2);
+	// keys are read as the names of the scenery are, the values as they're written
+	CHECK(point.data[1].first == "speed");
+	CHECK(point.data[1].second == "40");
+	REQUIRE(point.model.has_value());
+	CHECK(point.model->file == "pkp/rezonator.t3d");
+	CHECK(point.model->offset == glm::dvec3{0.1, 0.0, 0.0});
+	CHECK(point.model->rotation == glm::dvec3{0.0, 180.0, 0.0});
+	CHECK(point.model->scale == glm::dvec3{1.0, 1.5, 1.0});
+
+	auto const again{read_point(TrackPointText(point), problems)};
+	CHECK(problems.empty());
+	CHECK(again == point);
+	// written in the frame of a layer placed elsewhere
+	auto const moved{read_point(TrackPointText(point, glm::dvec3{1.0, 1.0, 1.0}), problems)};
+	CHECK(moved.position == glm::dvec3{0.0, 1.0, 2.0});
+}
+
+TEST_CASE("atp: what can't be read of a track point is told, the rest is read") {
+	std::vector<std::string> problems;
+	auto const point{read_point("trackpoint 0 0 0 facing sideways system lzb colour memcell none track none endtrackpoint", problems)};
+	CHECK(problems.size() == 3);
+	CHECK(point.facing == TrackPointFacing::both);
+	CHECK(point.system == physics::AtpSystem::shp);
+	CHECK(point.memcell.empty());
+	CHECK(point.track.empty());
+	problems.clear();
+	// a model left open ends the entry with it
+	auto const open{read_point("trackpoint 0 0 0 model a.t3d none scale 2 2 2 endtrackpoint", problems)};
+	CHECK(problems.size() == 1);
+	REQUIRE(open.model.has_value());
+	CHECK(open.model->scale == glm::dvec3{2.0});
+}
+
+TEST_CASE("atp: the trains a track point is read by") {
+	CHECK(TrackPointReadBy(TrackPointFacing::both, true));
+	CHECK(TrackPointReadBy(TrackPointFacing::both, false));
+	CHECK(TrackPointReadBy(TrackPointFacing::along, true));
+	CHECK_FALSE(TrackPointReadBy(TrackPointFacing::along, false));
+	CHECK_FALSE(TrackPointReadBy(TrackPointFacing::against, true));
+	CHECK(TrackPointReadBy(TrackPointFacing::against, false));
+}
+
+TEST_CASE("atp: what a track point tells the train") {
+	TrackPointDefinition point;
+	point.kind = "distant";
+	point.data = {{"speed", "40"}, {"distance", "1000"}};
+	auto const telegram{TrackPointTelegram(point, "p1", false)};
+	CHECK(telegram.system == physics::AtpSystem::shp);
+	CHECK(telegram.point == "p1");
+	CHECK(telegram.kind == "distant");
+	CHECK(telegram.data.at("distance") == "1000");
+	CHECK_FALSE(telegram.along);
+	CHECK_FALSE(telegram.switched);
+}
+
+TEST_CASE("atp: an SHP point sets off the cab signal of a vehicle with one, the others pass it") {
+	scenario scenario{"atp/shp point", motion() + brakes()};
+	scenario.add("4e_v1/4e", 1);
+	REQUIRE(scenario.start_up());
+	auto &eu07{scenario.cab()};
+	REQUIRE(eu07.atp.Equipped());
+	CHECK(eu07.atp.config.antennaLocation == doctest::Approx(eu07.SecuritySystem.MagnetLocation));
+	eu07.SecuritySystemReset();
+	scenario.train().run(1.0, scenario.line());
+	REQUIRE_FALSE(eu07.SecuritySystem.is_cabsignal_blinking());
+
+	physics::AtpTelegram shp;
+	shp.system = physics::AtpSystem::shp;
+	CHECK(eu07.AtpRead(shp));
+	scenario.train().run(1.0, scenario.line());
+	CHECK(eu07.SecuritySystem.is_cabsignal_blinking());
+	// acknowledged as any cab signal
+	eu07.SecuritySystem.cabsignal_reset();
+	scenario.train().run(1.0, scenario.line());
+	CHECK_FALSE(eu07.SecuritySystem.is_cabsignal_blinking());
+	// nothing of the train protection brakes by itself
+	CHECK_FALSE(eu07.atp.Demand().emergencyBrake);
+
+	vehicle alerter{definition::fiz("4e_v1/4e").set("Security", "AwareSystem", "Active")};
+	CHECK_FALSE(alerter->atp.Equipped());
+	CHECK_FALSE(alerter->AtpRead(shp));
+}

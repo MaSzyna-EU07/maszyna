@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
+#include "world/TrackPoint.h"
 
 
 void TDynamicObject::FastMove(double fDistance)
@@ -115,6 +116,85 @@ void TDynamicObject::move_axles(double fDistance)
         bEnabled &= Axle1.Move(fDistance, iAxleFirst != 0); // oś z tyłu pojazdu prusza się pierwsza
         bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
     }
+    moveAtpAntennas(fDistance);
+}
+
+void TDynamicObject::moveAtpAntennas(double const Distance)
+{
+    if (false == simulation::TrackPoints.Active() || false == physics->atp.Equipped())
+    {
+        // nothing to read, or nothing to read it with
+        atpPlaced = false;
+        return;
+    }
+    if (false == atpPlaced)
+    {
+        // placed where the axles are now, after their move
+        placeAtpAntennas();
+        return;
+    }
+    for (auto &antenna : atpAntennas)
+        antenna.Move(Distance, false);
+    readAtpPoints();
+}
+
+void TDynamicObject::placeAtpAntennas()
+{
+    auto *track{Axle0.GetTrack()};
+    if (track == nullptr)
+        return;
+    // the front axle is half the distance of the axles ahead of the middle of the vehicle, the antennas are the place of the
+    // magnet in from its ends
+    auto const reach{std::max(0.0, 0.5 * physics->Dim.L - physics->atp.config.antennaLocation)};
+    auto const axle{0.5 * fAxleDist};
+    for (std::size_t end = 0; end < atpAntennas.size(); ++end)
+    {
+        auto &antenna{atpAntennas[end]};
+        antenna.MakeProbe(this, &atpPassages[end]);
+        if (false == antenna.Place(track, Axle0.Path(), Axle0.GetTranslation(), Axle0.GetDirection(), 0, 0))
+            return;
+        antenna.Move((end == 0 ? reach : -reach) - axle, false);
+        // the way to the place isn't run over
+        atpPassages[end].clear();
+    }
+    atpPlaced = true;
+}
+
+namespace {
+
+// the point lies on the stretch of its track the antenna ran along: the place reached in the move counts, the one it started from
+// was counted with the move before
+bool passed(TTrackFollower::Passage const &Passage, double const Offset)
+{
+    return Passage.to > Passage.from ?
+        ( Offset > Passage.from && Offset <= Passage.to ) :
+        ( Offset < Passage.from && Offset >= Passage.to );
+}
+
+} // namespace
+
+void TDynamicObject::readAtpPoints()
+{
+    // the antenna of the cab driven from reads, the other one only goes along
+    auto const cab{physics->CabOccupied()};
+    auto const &passages{atpPassages[cab < 0 ? 1 : 0]};
+    for (auto const &passage : passages)
+    {
+        auto const *points{simulation::TrackPoints.On(passage.track)};
+        if (cab == 0 || points == nullptr || passage.from == passage.to)
+            continue;
+        auto const along{passage.to > passage.from};
+        for (auto const *point : *points)
+        {
+            if (false == passed(passage, point->Offset()) || false == point->ReadBy(along))
+                continue;
+            auto const read{physics->AtpRead(point->Telegram(along))};
+            if (Global.iWriteLogEnabled & 8)
+                WriteLog(std::format("ATP: {} ran over the track point {} ({}){}", name(), point->name(), physics::AtpSystemName(point->Definition().system), read ? "" : ", not read"));
+        }
+    }
+    for (auto &entries : atpPassages)
+        entries.clear();
 }
 
 void TDynamicObject::place_by_axles()
