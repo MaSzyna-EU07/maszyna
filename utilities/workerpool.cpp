@@ -182,10 +182,10 @@ void worker_pool::work(std::function<void(std::size_t)> const &Work, std::size_t
 std::uint64_t worker_pool::next_job(thread_data &Data, std::uint64_t const Seen) const
 {
 	auto ticket{m_ticket.load(std::memory_order_acquire)}; // NOSONAR(cpp:S8417): acquire pairs with the seq_cst store of the ticket, which publishes the job set before it
-	spin_budget budget{spin_time};
+	spin_budget budget{m_lookout};
 	while ((ticket >> seat_bits) == Seen)
 	{
-		if (false == budget.spent())
+		if ((m_lookout > std::chrono::microseconds::zero()) && (false == budget.spent()))
 		{
 			ticket = m_ticket.load(std::memory_order_acquire); // NOSONAR(cpp:S8417): acquire pairs with the seq_cst store of the ticket, which publishes the job set before it
 			continue;
@@ -199,7 +199,7 @@ std::uint64_t worker_pool::next_job(thread_data &Data, std::uint64_t const Seen)
 			Data.start.acquire();
 		}
 		ticket = m_ticket.load(std::memory_order_acquire); // NOSONAR(cpp:S8417): acquire pairs with the seq_cst store of the ticket, which publishes the job set before it
-		budget = spin_budget{spin_time};
+		budget = spin_budget{m_lookout};
 	}
 	return ticket;
 }
