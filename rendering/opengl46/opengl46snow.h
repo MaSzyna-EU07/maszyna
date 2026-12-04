@@ -25,7 +25,7 @@ class opengl46_sky_occlusion;
 
 // the snow lying around the camera for the opengl 4.6 renderer (environment/snowcover.h, Global.gfx_snow): the drifts are worked
 // out on the gpu from the surface of the scenery the maps of the occlusion of the sky hold (snow_drift.comp, then
-// snow_settle.comp) into a buffer of cells which every pass reads (gl::SNOW_SSBO_BINDING, snow.glsl): the shading puts the snow on
+// snow_settle.comp) into a texture of cells which every pass reads (gl::SNOW_CELLS_TEX, snow.glsl): the shading puts the snow on
 // the surfaces by it, and the surface of the drifts is drawn over the ground with it (snow_surface.*). without the maps (gfx.skyvisibility
 // no) the snow lies evenly on the surfaces turned up, and there are no drifts.
 // what the drifts are made of changes slowly: they're worked out again only when the maps, the snow (its depth, the drifting and
@@ -74,7 +74,7 @@ class opengl46_snow
 	std::unique_ptr<gl::program> m_settle;
 	std::unique_ptr<gl::program> m_surface;
 	std::unique_ptr<gl::vao> m_vao; // without attributes, the grid is made of the numbers of its vertices
-	GLuint m_cells{0}; // the buffer of the cells, four floats each
+	GLuint m_cells{0}; // the texture of the cells, four floats each (RGBA32F)
 	GLuint m_standin{0}; // a single cell of nothing
 	GLuint m_drifted{0}; // RG32F, what snow_drift.comp works out
 	int m_side{0};

@@ -113,6 +113,12 @@ namespace gl
     // gl::weather_ubs::snow_wake_*; RGBA16F: the extinction at the ground, the height of its top, the height of its base), which the
     // fog volume takes into its density. bound directly, like the ones above (20 and 21 are WATER_SNOW_*_TEX, below)
     const size_t SNOW_WAKE_TEX = MAX_TEXTURES + HELPER_TEXTURES + 22;
+    // the snow lying around the camera (opengl46_snow, snow.glsl): a texel of four floats (RGBA32F) for every texel of the maps of
+    // the occlusion of the sky (gfx::sky_occlusion), toroidal as they are: the height of the surface of the snow, its depth, the
+    // ceiling over it and how much it is blown off (-1) or blown in (1). a texture and not a storage buffer, as the storage buffer
+    // points integrated Intel graphics offer are all taken (MAX_SSBO_BINDINGS). bound directly with every pass, a stand-in of one
+    // texel without the drifts
+    const size_t SNOW_CELLS_TEX = MAX_TEXTURES + HELPER_TEXTURES + 23;
 
     struct scene_ubs
     {
@@ -506,11 +512,7 @@ namespace gl
     // compute passes
     const GLuint CAB_PROBE_UBO_BINDING = 7;
     const GLuint CAB_PROBE_SSBO_BINDING = 9;
-    // the snow lying around the camera (opengl46_snow, snow.glsl): a cell of four floats for every texel of the maps of the occlusion
-    // of the sky (gfx::sky_occlusion), toroidal as they are: the height of the surface of the snow, its depth, the ceiling over it and
-    // how much it is blown off (-1) or blown in (1). bound with every pass, a stand-in of one cell without them
-    const GLuint SNOW_SSBO_BINDING = 18;
-    // the work groups of the passes working the drifts out, 8x8 cells
+    // the work groups of the passes working the drifts of the snow out (opengl46_snow), 8x8 cells
     const GLuint SNOW_GROUP_SIZE = 8;
     // the face of the level of the probe the spherical harmonics are taken from, at most, and the work group of cabprobe_sh.comp
     const size_t CAB_PROBE_SH_SIZE = 16;

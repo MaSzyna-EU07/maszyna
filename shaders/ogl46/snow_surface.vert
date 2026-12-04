@@ -39,7 +39,7 @@ vec4 cell_at(ivec2 texel)
 {
 	int side = int(sky_occlusion_params.y + 0.5);
 	ivec2 t = ((texel % side) + side) % side;
-	return snow_cells[t.y * side + t.x];
+	return snow_cell(t);
 }
 
 // the height of the surface of the snow at a texel, or Fallback where there's none

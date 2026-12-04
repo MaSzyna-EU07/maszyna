@@ -126,17 +126,20 @@ opengl46_snow::~opengl46_snow()
 {
 	release();
 	if (m_standin != 0)
-		glDeleteBuffers(1, &m_standin);
+		glDeleteTextures(1, &m_standin);
 }
 
 void opengl46_snow::init()
 {
 	if (m_state != 0)
 		return;
-	// a buffer with nothing to read from is undefined, also where the shading doesn't read it
-	glCreateBuffers(1, &m_standin);
+	// a sampler with nothing to read from is undefined, also where the shading doesn't read it
+	glCreateTextures(GL_TEXTURE_2D, 1, &m_standin);
 	glm::vec4 const none{-1.0e4f, 0.f, 1.0e4f, 0.f};
-	glNamedBufferStorage(m_standin, sizeof(glm::vec4), &none, 0);
+	glTextureStorage2D(m_standin, 1, GL_RGBA32F, 1, 1);
+	glTextureSubImage2D(m_standin, 0, 0, 0, 1, 1, GL_RGBA, GL_FLOAT, &none);
+	glTextureParameteri(m_standin, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTextureParameteri(m_standin, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	try
 	{
 		gl::shader const drift("snow_drift.comp");
@@ -162,7 +165,7 @@ void opengl46_snow::init()
 void opengl46_snow::release()
 {
 	if (m_cells != 0)
-		glDeleteBuffers(1, &m_cells);
+		glDeleteTextures(1, &m_cells);
 	if (m_drifted != 0)
 		glDeleteTextures(1, &m_drifted);
 	m_cells = 0;
@@ -175,9 +178,10 @@ void opengl46_snow::release()
 bool opengl46_snow::allocate(int const Side)
 {
 	release();
-	auto const cells{static_cast<GLsizeiptr>(Side) * Side * static_cast<GLsizeiptr>(sizeof(glm::vec4))};
-	glCreateBuffers(1, &m_cells);
-	glNamedBufferStorage(m_cells, cells, nullptr, 0);
+	glCreateTextures(GL_TEXTURE_2D, 1, &m_cells);
+	glTextureStorage2D(m_cells, 1, GL_RGBA32F, Side, Side);
+	glTextureParameteri(m_cells, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTextureParameteri(m_cells, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 	glCreateTextures(GL_TEXTURE_2D, 1, &m_drifted);
 	glTextureStorage2D(m_drifted, 1, GL_RG32F, Side, Side);
 	glTextureParameteri(m_drifted, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -220,10 +224,11 @@ void opengl46_snow::work_out(opengl46_sky_occlusion const &Maps, glm::ivec2 cons
 	m_settle->bind();
 	glBindTextureUnit(0, Maps.surface_texture());
 	glBindTextureUnit(1, m_drifted);
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, gl::SNOW_SSBO_BINDING, m_cells);
+	glBindImageTexture(0, m_cells, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
 	glProgramUniform4i(*m_settle, 0, m_side, First, 0, 0);
 	m_settle->dispatch(groups(m_side), groups(Rows), 1);
-	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+	glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA32F);
 	// the units of the textures were taken behind the back of the texture cache
 	opengl_texture::reset_unit_cache();
 	m_worktimer.end();
@@ -291,7 +296,7 @@ void opengl46_snow::update(opengl46_sky_occlusion const &Maps, glm::dvec3 const 
 
 void opengl46_snow::bind() const
 {
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, gl::SNOW_SSBO_BINDING, m_active ? m_cells : m_standin);
+	glBindTextureUnit(gl::SNOW_CELLS_TEX, m_active ? m_cells : m_standin);
 }
 
 bool opengl46_snow::drawn() const
