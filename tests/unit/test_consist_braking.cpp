@@ -34,9 +34,13 @@ struct elf {
 	// the steps of the game: the physics of the cars, then the blending from the head car
 	double step(double Seconds, double Dt = 0.01) {
 		auto amax{0.0};
-		for (auto time{0.0}; time < Seconds; time += Dt) {
+		// steps of Dt while the time summed so far is short of Seconds, as the cases were written; the time isn't a loop counter
+		// (S2193)
+		auto time{0.0};
+		while (time < Seconds) {
 			unit.step(line, Dt);
 			amax = blending.Update(cab(), cars, {}, Dt);
+			time += Dt;
 		}
 		return amax;
 	}

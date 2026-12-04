@@ -63,6 +63,50 @@ void tear_brake_hoses(physics::Vehicle &Vehicle)
 	}
 }
 
+// what the scenery and the test mode are told of a derailment the legacy way or in a collision
+derailment::reason reason_of(DerailReason const Reason)
+{
+	switch (Reason)
+	{
+	case END_OF_TRACK: return derailment::reason::end_of_track;
+	case TOO_HIGH_SPEED: return derailment::reason::overspeed;
+	case GAUGE_MISMATCH: return derailment::reason::track_gauge;
+	case WRONG_TRACK_TYPE: return derailment::reason::track_type;
+	case COLLISION: return derailment::reason::collision;
+	case TRAILED_SWITCH: return derailment::reason::trailed_switch;
+	case COLLISION_OVERRIDE: return derailment::reason::overriding;
+	case COLLISION_PUSHED_OFF: return derailment::reason::pushed_off;
+	default: return derailment::reason::other;
+	}
+}
+
+// what they are told of a derailment by the criteria (physics.derailment new)
+derailment::reason reason_of(derailment::verdict const &Verdict, derailment::track_state const &Track)
+{
+	// a buckle under it is what derailed it, whichever way it went
+	if (Track.buckle_curvature != 0.0)
+	{
+		return derailment::reason::buckle;
+	}
+	return Verdict.result == derailment::outcome::overturned ? derailment::reason::overturned : derailment::reason::flange_climb;
+}
+
+// the log of a derailment the legacy way
+void log_derailment(std::string const &Name, DerailReason const Reason)
+{
+	switch (Reason)
+	{
+	case END_OF_TRACK: ErrorLog("Bad driving: " + Name + " derailed due to end of track"); break;
+	case TOO_HIGH_SPEED: ErrorLog("Bad driving: " + Name + " derailed due to too high speed"); break;
+	case GAUGE_MISMATCH: ErrorLog("Bad dynamic: " + Name + " derailed due to track width"); break; // błąd w scenerii
+	case WRONG_TRACK_TYPE: ErrorLog("Bad dynamic: " + Name + " derailed due to wrong track type"); break; // błąd w scenerii
+	// this reason also generates its own message in `physics::Vehicle::CollisionDetect()`
+	case COLLISION: WriteLog("Bad driving: " + Name + " derailed"); break;
+	case TRAILED_SWITCH: ErrorLog("Bad driving: " + Name + " derailed trailing through a switch with a movable nose set the other way"); break;
+	default: break;
+	}
+}
+
 } // namespace
 
 // *************************************************************************************************
@@ -264,6 +308,7 @@ void physics::Vehicle::derail_in_collision(DerailReason const Reason, std::strin
 	derailAcceleration = 0.0;
 	derailSide = 0;
 	collisionDerail = Reason;
+	noteDerailment(reason_of(Reason));
 	eventFlag = true;
 	MainSwitch(false, range_t::local);
 	if (Vel < 5.0)
@@ -277,6 +322,32 @@ void physics::Vehicle::derail_in_collision(DerailReason const Reason, std::strin
 	derailment_monitor.reset();
 	pushed_off_monitor.reset();
 	ErrorLog(std::format("Bad driving: {} derailed in a collision, {}: {}", Name, Reason == COLLISION_OVERRIDE ? "overriding" : "pushed off the track", Why));
+}
+
+void physics::Vehicle::derail_forked(int const Side, std::string const &Why)
+{
+	if (false == DamageFlag.Set(VehicleDamage::derailed))
+	{
+		return;
+	}
+	// upright, the flange climbed the rail: it slides on the sleepers as one derailed by the criteria of derailment.h
+	derailOutcome = derailment::outcome::off_rails;
+	// physics.derailment new: it leaves the track to the side the other way of the switch lies on
+	derailCause = derail_motion::cause::off_rails;
+	derailAcceleration = 0.0;
+	derailSide = Side;
+	eventFlag = true;
+	MainSwitch(false, range_t::local);
+	if (Vel < 5.0)
+	{
+		// HACK: prevent permanent axle spin in static vehicle after a collision
+		nrotValue = 0.0;
+		slippingWheels = false;
+	}
+	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
+	tear_brake_hoses(*this);
+	derailment_monitor.reset();
+	ErrorLog(std::format("Bad driving: {} derailed running forked, {}", Name, Why));
 }
 namespace
 {
@@ -744,6 +815,7 @@ void physics::Vehicle::derail(derailment::verdict const &Verdict, derailment::ve
 	}
 	derailOutcome = Verdict.result;
 	derailCause = Verdict.result == derailment::outcome::overturned ? derail_motion::cause::overturned : derail_motion::cause::off_rails;
+	noteDerailment(reason_of(Verdict, Track));
 	// out of the curve; a buckle bending the line against the curve more than the curve does throws it into the curve
 	derailAcceleration = std::abs(Track.radius) > 1e-3 && derailment::line_curvature(Track) < 0.0 ? -Verdict.acceleration : Verdict.acceleration;
 	derailSide = 0;
@@ -763,6 +835,8 @@ void physics::Vehicle::rerail()
 {
 	DamageFlag.Clear(VehicleDamage::derailed);
 	derailOutcome = derailment::outcome::none;
+	derailedBy = derailment::reason::none;
+	derailVelocity = 0.0;
 	// and back on the track; what derailed it before has no say in how it leaves the track the next time
 	OffTrack.reset();
 	derailCause = derail_motion::cause::off_rails;
@@ -803,53 +877,49 @@ void physics::Vehicle::repair_damage()
 
 void physics::Vehicle::Derail(DerailReason const Reason)
 {
-	if (DamageFlag.Set(VehicleDamage::derailed))
+	if (false == DamageFlag.Set(VehicleDamage::derailed))
 	{
-		eventFlag = true;
-		MainSwitch(false, range_t::local);
-
-		auto const velocity{travelSpeed};
-		accS *= 0.65;
-		travelSpeed *= 0.65;
-		// physics.collisions new: the vehicles coupled to it lose the speed with it. the cut in a step stands for the
-		// train coming to a stop with the vehicle; the coupled ones keeping their speed would run into it at a third of
-		// the speed of the train, and crush their ends and ride up onto it for a hit no train had
-		if (Global.collisions == global_settings::collision_model::physical && TestFlag(CategoryFlag, 1))
-		{
-			change_train_velocity(travelSpeed - velocity);
-		}
-		RunningShape.R = 0;
-		if (Vel < 5.0)
-		{
-			// HACK: prevent permanent axle spin in static vehicle after a collision
-			nrotValue = 0.0;
-			slippingWheels = false;
-		}
-		// physics.derailment new: off the end of the track the vehicle runs on straight on its wheels, sliding on the
-		// ground as the vehicles the criteria derail do, and its brake hoses tear
-		if (Reason == END_OF_TRACK && Global.derailment == global_settings::derailment_model::physical && TestFlag(CategoryFlag, 1))
-		{
-			derailOutcome = derailment::outcome::off_rails;
-			derailCause = derail_motion::cause::end_of_track;
-			derailAcceleration = 0.0;
-			derailSide = 0;
-			tear_brake_hoses(*this);
-		}
-
-		// Print a message in the log.
-		if (Reason == END_OF_TRACK)
-			ErrorLog("Bad driving: " + Name + " derailed due to end of track");
-		else if (Reason == TOO_HIGH_SPEED)
-			ErrorLog("Bad driving: " + Name + " derailed due to too high speed");
-		else if (Reason == GAUGE_MISMATCH)
-			ErrorLog("Bad dynamic: " + Name + " derailed due to track width"); // błąd w scenerii
-		else if (Reason == WRONG_TRACK_TYPE)
-			ErrorLog("Bad dynamic: " + Name + " derailed due to wrong track type"); // błąd w scenerii
-		else if (Reason == COLLISION)
-			WriteLog("Bad driving: " + Name + " derailed"); // This reason also generates its own message in `physics::Vehicle::CollisionDetect()`
-		else if (Reason == TRAILED_SWITCH)
-			ErrorLog("Bad driving: " + Name + " derailed trailing through a switch with a movable nose set the other way");
+		return;
 	}
+	noteDerailment(reason_of(Reason));
+	eventFlag = true;
+	MainSwitch(false, range_t::local);
+
+	auto const velocity{travelSpeed};
+	accS *= 0.65;
+	travelSpeed *= 0.65;
+	// physics.collisions new: the vehicles coupled to it lose the speed with it. the cut in a step stands for the
+	// train coming to a stop with the vehicle; the coupled ones keeping their speed would run into it at a third of
+	// the speed of the train, and crush their ends and ride up onto it for a hit no train had
+	if (Global.collisions == global_settings::collision_model::physical && TestFlag(CategoryFlag, 1))
+	{
+		change_train_velocity(travelSpeed - velocity);
+	}
+	RunningShape.R = 0;
+	if (Vel < 5.0)
+	{
+		// HACK: prevent permanent axle spin in static vehicle after a collision
+		nrotValue = 0.0;
+		slippingWheels = false;
+	}
+	// physics.derailment new: off the end of the track the vehicle runs on straight on its wheels, sliding on the
+	// ground as the vehicles the criteria derail do, and its brake hoses tear
+	if (Reason == END_OF_TRACK && Global.derailment == global_settings::derailment_model::physical && TestFlag(CategoryFlag, 1))
+	{
+		derailOutcome = derailment::outcome::off_rails;
+		derailCause = derail_motion::cause::end_of_track;
+		derailAcceleration = 0.0;
+		derailSide = 0;
+		tear_brake_hoses(*this);
+	}
+
+	log_derailment(Name, Reason);
+}
+
+void physics::Vehicle::noteDerailment(derailment::reason const Reason)
+{
+	derailedBy = Reason;
+	derailVelocity = std::abs(travelSpeed) * 3.6;
 }
 
 bool physics::Vehicle::leaves_track() const
@@ -869,6 +939,7 @@ void physics::Vehicle::pull_off(int const Side, double const Acceleration, std::
 	derailCause = derail_motion::cause::pulled_off;
 	derailAcceleration = Acceleration;
 	derailSide = Side;
+	noteDerailment(derailment::reason::pulled_off);
 	eventFlag = true;
 	MainSwitch(false, range_t::local);
 	tear_brake_hoses(*this);

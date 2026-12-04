@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #include "widgets/map_objects.h"
 #include "physics/vehicle.h"
 
@@ -1662,7 +1663,7 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     { // animacja z pliku VMD
         {
             m_animationfilename = token;
-            std::ifstream file( paths::models + m_animationfilename, std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
+            std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
             // animation size, previously held in param 7
@@ -2467,6 +2468,7 @@ event_manager::FindEvent( std::string const &Name )
 bool
 event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, double delay ) {
 
+    if( m_suspended )          { return false; } // a saved state is being put back, see suspend()
     if( Event->m_passive )     { return false; } // jeśli może być dodany do kolejki (nie używany w skanowaniu)
     if( Event->m_inqueue > 0 ) { // jeśli nie dodany jeszcze do kolejki
         // a call of another train is lost, the event runs once, for whoever queued it first.
@@ -2562,6 +2564,37 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
         }
     }
 
+    return true;
+}
+
+// takes every event out of the queue
+void
+event_manager::clear_queue() {
+
+    while( QueryRootEvent != nullptr ) {
+        auto *queued { QueryRootEvent };
+        QueryRootEvent = queued->m_next;
+        queued->m_next = nullptr;
+        queued->m_inqueue = 0;
+    }
+}
+
+// puts the event in the queue to run at the given time, with none of its delays added
+bool
+event_manager::restore_queued( basic_event *Event, TDynamicObject const *Activator, double const Launchtime ) {
+
+    if( Event == nullptr || Event->m_inqueue > 0 ) { return false; }
+
+    Event->m_activator = Activator;
+    Event->m_launchtime = Launchtime;
+    Event->m_inqueue = 1;
+    // behind the events which run no later than it does, the way AddToQuery() keeps the queue
+    auto **link { &QueryRootEvent };
+    while( *link != nullptr && ( *link )->m_launchtime <= Launchtime ) {
+        link = &( *link )->m_next;
+    }
+    Event->m_next = *link;
+    *link = Event;
     return true;
 }
 

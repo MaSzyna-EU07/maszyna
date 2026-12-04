@@ -7502,6 +7502,15 @@ bool opengl46_renderer::Init_caps()
 		WriteLog("shadows map size capped at " + std::to_string(m_shadowbuffersize) + "p");
 	}
 
+	// the storage buffer binding points the shaders use (gl::MAX_SSBO_BINDINGS); with fewer, the materials don't compile
+	{
+		GLint ssbobindings{0};
+		::glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &ssbobindings);
+		WriteLog(std::format("shader storage buffer binding points: {}", ssbobindings));
+		if (ssbobindings < static_cast<GLint>(gl::MAX_SSBO_BINDINGS))
+			ErrorLog(std::format("the shaders need {} shader storage buffer binding points, the driver offers {}", gl::MAX_SSBO_BINDINGS, ssbobindings));
+	}
+
 	clamp_multisampling();
 	if (Global.iMultisampling)
 	{

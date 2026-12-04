@@ -167,6 +167,11 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 		Axle1.Move((iDirection ? fDist : -fDist) - fAxleDistHalf, false); // false, żeby nie generować eventów
 		break;
 	}
+	// put on the track anew: the axles ran over the switches on the way to their places, not the train
+	Axle0.TakeFacingEntry();
+	Axle1.TakeFacingEntry();
+	m_forkbogies = {};
+	m_forkends = {};
 	// the stretches the criteria of derailment held over were on the track the vehicle left (consistteleport)
 	physics->derailment_monitor.reset();
 	physics->SetDerailmentDistance(0.0);
@@ -748,6 +753,9 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         // Axle3.Move((iDirection?fDist:-fDist)+(fAxleDistHalf-physics->ADist()*0.5),false);
         break;
     }
+    // the axles ran over the switches on the way to their places, not the train
+    Axle0.TakeFacingEntry();
+    Axle1.TakeFacingEntry();
     // potrzebne do wyliczenia aktualnej pozycji; nie może być zero, bo nie przeliczy pozycji
     // teraz jeszcze trzeba przypisać pojazdy do nowego toru, bo przesuwanie początkowe osi nie
     // zrobiło tego

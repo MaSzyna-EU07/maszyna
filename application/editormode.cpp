@@ -817,51 +817,6 @@ void editor_mode::snap_to_ground(scene::basic_node *node, bool const Alone, bool
     m_editor.translate(node, target, true); // true == apply the computed Y (free vertical move)
 }
 
-void editor_mode::handle_brush_mouse_hold(int Action, int Button)
-{
-    auto const mode = ui()->mode();
-    auto const rotation_mode = ui()->rot_mode();
-    auto const fixed_rotation_value = ui()->rot_val();
-
-    if(mode != nodebank_panel::BRUSH)
-        return;
-    
-    GfxRenderer->Pick_Node_Callback(
-        [this, mode, rotation_mode, fixed_rotation_value, Action, Button](scene::basic_node * /*node*/) {
-            // picks are resolved a few frames later; drop the ones queued before the button went up,
-            // or for a press that turned out to belong to the UI
-            if (!mouseHold || !viewport_click())
-                return;
-
-            // spacing is measured in world space: the mouse offset is camera-relative and the camera may move mid-stroke
-            glm::dvec3 const newPos = Camera.Pos + clamp_mouse_offset_to_max(GfxRenderer->Mouse_Position());
-            if (m_brush_has_last && glm::distance(newPos, oldPos) < ui()->getSpacing())
-                return;
-
-            // picked only when a placement is due, so a random pick from a set isn't drawn every tick
-            const std::string *src = ui()->get_active_node_template();
-            if (!src || src->starts_with(editor_includes::directive_mark)) // scenery templates are placed one at a time
-                return;
-
-            // NOTE: no name for what the brush puts in, as with thousands of nodes the names take their share of the time
-            // the scenery needs to load. a node which needs one, to be referred to by an event, gets it in the node properties
-            TAnimModel *cloned = simulation::State.create_model(*src, std::string{}, placement_on_ground(newPos));
-            oldPos = newPos;
-            m_brush_has_last = true;
-            if (!cloned)
-                return;
-
-            apply_rotation_for_new_node(cloned, rotation_mode, fixed_rotation_value);
-
-            std::string as_text;
-            cloned->export_as_text(as_text);
-            push_snapshot(cloned, EditorSnapshot::Action::Add, as_text);
-
-            m_node = cloned;
-            ui()->set_node(m_node);
-        });
-}
-
 void editor_mode::add_to_hierarchy(scene::basic_node *node)
 {
     if (!node) return;
@@ -1034,6 +989,8 @@ void editor_mode::restore_terrain(EditorSnapshot &Snapshot)
 
 void editor_mode::undo_last()
 {
+    // Ctrl+Z with the brush still held: the stroke so far is a step of its own, the one taken back, and the dabs stop there
+    end_brush_stroke();
     first_step_done(first_step::undo);
     // the warning by the cursor told of the step taken back now: "Ctrl+Z takes it back" is done
     ui()->drop_refusal();
@@ -1237,6 +1194,8 @@ void editor_mode::redo_last()
     m_history_busy = true;
     terrain_history_step();
     m_history_busy = false;
+    // Ctrl+Y with the brush still held: the stroke is over and the dabs stop, its step stays as it is
+    end_brush_stroke();
     // the first of the changes made together is on the top, the others follow it
     std::vector<scene::basic_node *> touched;
     do
@@ -1520,6 +1479,11 @@ bool editor_mode::update()
             if(ui()->mode() == nodebank_panel::BRUSH)
                 handle_brush_mouse_hold(GLFW_REPEAT, GLFW_MOUSE_BUTTON_LEFT);
         }
+        else
+        {
+            // the button let go: the stroke's models make one step of the history
+            end_brush_stroke();
+        }
 
         // decelerate camera velocity with thresholding
         Camera.Velocity *= 0.65f;
@@ -1741,6 +1705,9 @@ bool editor_mode::update()
     // --- area fill: outline overlay while the mode is active (its settings are drawn in the node bank window) ---
     if (ui()->mode() == nodebank_panel::FILL)
         draw_area_fill_outline();
+    // --- the brush of models: the cross on the ground under the cursor, the circle of the brush of many ---
+    if (ui()->mode() == nodebank_panel::BRUSH && false == ImGui::GetIO().WantCaptureMouse)
+        draw_brush_cursor();
     background->PopClipRect();
     draw_ortho_compass();
 
@@ -8055,6 +8022,12 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             area_finish(false);
             break;
         }
+        // the line of the brush being clicked given up
+        if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
+        {
+            m_brush_line.clear();
+            break;
+        }
         // area fill: the outline dropped, an area picked up for a change left as it was
         if (is_press(Action) && ui()->mode() == nodebank_panel::FILL && false == ImGui::GetIO().WantTextInput && (false == m_fill_points.empty() || false == m_fill_editing.empty()))
         {
@@ -8154,6 +8127,9 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         // area fill: remove the last outline point
         if (is_press(Action) && ui()->mode() == nodebank_panel::FILL && !m_fill_points.empty())
             m_fill_points.pop_back();
+        // the line of the brush: the last point taken back
+        if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
+            m_brush_line.pop_back();
         if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK && m_lay.active && !m_lay.points.empty())
             lay_back();
         if (is_press(Action) && m_route.trace.active && route_active() && !m_route.trace.points.empty())
@@ -8180,6 +8156,9 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         }
         if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK && m_lay.active)
             lay_enter();
+        // the models of the brush put along the line clicked
+        if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
+            brush_line_finish();
         if (is_press(Action) && m_route.trace.active && route_active())
             route_trace_end(true);
         break;
@@ -8337,6 +8316,14 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
         {
             mouseHold = true;
             m_brush_has_last = false; // every brush stroke starts with a placement
+
+            // the brush puts models, it doesn't select
+            if (mode == nodebank_panel::BRUSH)
+            {
+                brush_press();
+                m_input.mouse.button(Button, Action);
+                return;
+            }
 
             // in area fill mode the left button only adds outline points, it doesn't touch the selection
             if (mode == nodebank_panel::FILL)
@@ -8684,7 +8671,8 @@ void editor_mode::starter_trainset(std::vector<std::string> &Trailing)
         auto const &layer{scene::Layers.layer(static_cast<scene::layer_handle>(handle))};
         if (layer.created)
             continue;
-        std::ifstream input{Global.asCurrentSceneryPath + layer.name, std::ios_base::binary};
+        // the file as it's named on the disk, as node_layers::path() reads it
+        std::ifstream input{FileOnDisk(Global.asCurrentSceneryPath + layer.name), std::ios_base::binary};
         std::string const content{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
         if (std::regex_search(content, trainset))
             return;
