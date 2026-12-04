@@ -7,28 +7,49 @@ import { deflateRawSync } from "node:zlib";
 
 import { handle, purge } from "../src/index.js";
 
+// R2 as the Worker uses it: put, get, head, delete, and a listing with each object's upload time. it counts the
+// reads, as R2 bills them and a Worker has a limit of them per invocation
 class MemoryBucket {
   constructor() {
     this.objects = new Map();
+    this.reads = 0;
+    this.now = () => Date.now();
+    // R2 lists at most 1000 objects a page; fewer here, so the tests see the pages
+    this.pageSize = 1000;
   }
   async put(key, value) {
-    this.objects.set(key, typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value));
+    const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value);
+    this.objects.set(key, { bytes, uploaded: new Date(this.now()) });
   }
   async get(key) {
-    const value = this.objects.get(key);
-    if (!value) {
+    this.reads += 1;
+    const object = this.objects.get(key);
+    if (!object) {
       return null;
     }
-    return { body: value, text: async () => new TextDecoder().decode(value), json: async () => JSON.parse(new TextDecoder().decode(value)) };
+    const text = () => new TextDecoder().decode(object.bytes);
+    return { body: object.bytes, uploaded: object.uploaded, text: async () => text(), json: async () => JSON.parse(text()) };
+  }
+  async head(key) {
+    this.reads += 1;
+    const object = this.objects.get(key);
+    return object ? { key, uploaded: object.uploaded } : null;
   }
   async delete(keys) {
     for (const key of [keys].flat()) {
       this.objects.delete(key);
     }
   }
-  async list({ prefix }) {
-    const objects = [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort().map((key) => ({ key }));
-    return { objects, truncated: false };
+  async list({ prefix, cursor }) {
+    this.reads += 1;
+    const all = [...this.objects.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, object]) => ({ key, uploaded: object.uploaded }));
+    const start = Number(cursor ?? 0);
+    const objects = all.slice(start, start + this.pageSize);
+    const truncated = start + this.pageSize < all.length;
+    return { objects, truncated, cursor: truncated ? String(start + this.pageSize) : undefined };
   }
 }
 
@@ -205,10 +226,51 @@ test("the retention removes old reports with their short ids", async () => {
   const env = environment();
   const crashId = randomUUID();
   const long_ago = Date.now() - 100 * 86400 * 1000;
+  // R2 keeps the time an object was uploaded: the report's objects as of then
+  env.CRASHES.now = () => long_ago;
   await handle(new Request(`https://crash.example/v1/reports/${crashId}`, { method: "PUT", body: pack(crashId) }), env, long_ago);
+  env.CRASHES.now = () => Date.now();
   const recent = randomUUID();
   await call(env, "PUT", `/v1/reports/${recent}`, { body: pack(recent, { shortId: "MSZ-ZZZZZ-ZZZZZ", install: "two" }) });
   assert.equal(await purge(env, 90), 1);
   assert.equal((await call(env, "GET", "/v1/reports/MSZ-ABCDE-FGHJK", { token: "maintainer" })).status, 404);
   assert.equal((await call(env, "GET", "/v1/reports/MSZ-ZZZZZ-ZZZZZ", { token: "maintainer" })).status, 200);
+  // its id is gone too: the same crash may come again as a new report
+  assert.equal((await call(env, "PUT", `/v1/reports/${crashId}`, { body: pack(crashId), address: "198.51.100.1" })).status, 201);
+});
+
+test("an upload reads the same few objects however many reports the bucket holds", async () => {
+  const reads = async (stored) => {
+    const env = environment();
+    env.CRASHES.pageSize = 5;
+    env.REPORT_LIMITER = new Limiter(1000);
+    env.INSTALL_LIMITER = new Limiter(1000);
+    for (let index = 0; index < stored; index += 1) {
+      const crashId = randomUUID();
+      await call(env, "PUT", `/v1/reports/${crashId}`, { body: pack(crashId, { shortId: null, install: `install-${index}` }) });
+    }
+    env.CRASHES.reads = 0;
+    const crashId = randomUUID();
+    assert.equal((await call(env, "PUT", `/v1/reports/${crashId}`, { body: pack(crashId) })).status, 201);
+    return env.CRASHES.reads;
+  };
+  assert.equal(await reads(40), await reads(1));
+});
+
+test("the list of reports since a time reads only the notes uploaded since", async () => {
+  const env = environment();
+  env.CRASHES.now = () => Date.now() - 10 * 86400 * 1000;
+  for (const install of ["one", "two", "three"]) {
+    const crashId = randomUUID();
+    await call(env, "PUT", `/v1/reports/${crashId}`, { body: pack(crashId, { shortId: null, install }) });
+  }
+  env.CRASHES.now = () => Date.now();
+  const recent = randomUUID();
+  await call(env, "PUT", `/v1/reports/${recent}`, { body: pack(recent, { shortId: null, install: "four" }) });
+  env.CRASHES.reads = 0;
+  const since = Math.floor(Date.now() / 1000) - 86400;
+  const response = await call(env, "GET", `/v1/reports?since=${since}`, { token: "maintainer" });
+  assert.deepEqual((await response.json()).reports.map((note) => note.crash_id), [recent]);
+  // the listing, and the one note uploaded since
+  assert.equal(env.CRASHES.reads, 2);
 });

@@ -62,6 +62,7 @@ class ServerTest(unittest.TestCase):
         self.root = Path(self.folder.name)
         limits = server.Limits(max_package=64 * 1024, per_address_per_hour=5, per_install_per_day=3)
         config = server.Config(self.root, MAINTAINER, CI, limits)
+        self.service_config = config
         self.store = server.Store(self.root)
         self.httpd = server.TlsServer(("127.0.0.1", 0), server.make_handler(config, self.store, server.RateLimiter()), self.context)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -140,6 +141,18 @@ class ServerTest(unittest.TestCase):
         statuses = [self.request("PUT", f"/v1/reports/{crash}", package(crash, install=f"other-{index}"))[0]
                     for index, crash in enumerate(str(uuid.uuid4()) for _ in range(2))]
         self.assertEqual(statuses, [201, 429], "five an hour from one address")
+
+    def test_a_forwarded_address_counts_only_behind_a_declared_proxy(self) -> None:
+        def upload(index: int, forwarded: str) -> int:
+            crash = str(uuid.uuid4())
+            return self.request("PUT", f"/v1/reports/{crash}", package(crash, install=f"install-{index}"),
+                                headers={"X-Forwarded-For": forwarded})[0]
+
+        # with no proxy declared, a client changing the header each time is still one address: five an hour
+        self.assertEqual([upload(index, f"203.0.113.{index}") for index in range(6)], [201] * 5 + [429])
+        # behind a declared proxy the header is the client's address
+        self.service_config.behind_proxy = True
+        self.assertEqual(upload(10, "198.51.100.7"), 201)
 
     def test_the_symbol_store_takes_files_from_ci_and_gives_them_to_anyone(self) -> None:
         path = "eu07.pdb/0123456789ABCDEF0123456789ABCDEF1/eu07.sym"
