@@ -123,6 +123,14 @@ bool load_point(snapshot::record const &Entry, std::string const &Key, TSpeedPos
 	return (Point.trTrack != nullptr) == Entry.has(Key + "track") && (Point.evEvent != nullptr) == Entry.has(Key + "event");
 }
 
+// the independent brake the AI asked for (TController::independentBrakeAsked). returns: empty with no key
+std::optional<double> load_independent_brake_asked(simulation::snapshot::record const &Entry)
+{
+	if (auto asked{0.0}; Entry.get("independentbrakeasked", asked, 0.0, 1.0))
+		return asked;
+	return std::nullopt;
+}
+
 } // namespace
 
 // the variables kept one for one, by groups in the order of the entry. they're members so that they can name the private
@@ -574,9 +582,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	iDirectionBackup.reset();
 	if (auto direction{0}; Entry.get("directionbackup", direction, -1, 1))
 		iDirectionBackup = direction;
-	independentBrakeAsked.reset();
-	if (auto asked{0.0}; Entry.get("independentbrakeasked", asked, 0.0, 1.0))
-		independentBrakeAsked = asked;
+	independentBrakeAsked = load_independent_brake_asked(Entry);
 	iCouplingVehicle.reset();
 	// the end of the vehicle to couple to is one of its two couplers
 	if (auto *vehicle{snapshot::find_vehicle(Entry.text("couplingvehicle"))}; vehicle != nullptr)
