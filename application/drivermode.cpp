@@ -34,6 +34,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
 #include "physics/vehicle.h"
+#include "simulation/fixedstep.h"
+#include "simulation/renderposes.h"
 
 #include <algorithm>
 
@@ -194,6 +196,8 @@ blackbox::camera_state blackbox_camera(TCamera const &Camera, std::uint8_t const
 bool driver_mode::update()
 {
 
+	// with physics.fixedstep the time of the simulation goes by its frames, not by the frames drawn
+	Timer::set_simulation_frames(Global.physics_fixedstep);
 	Timer::UpdateTimers(Global.iPause != 0);
 	Timer::subsystem.sim_total.start();
 
@@ -207,167 +211,23 @@ bool driver_mode::update()
 	simulation::Environment.update();
 	Timer::subsystem.sim_environment.stop();
 
-	if (deltatime != 0.0 || false == simulation::is_ready)
+	if (Global.physics_fixedstep)
 	{
-		// jak pauza, to nie ma po co tego przeliczać
-		simulation::Time.update(deltatime);
-
-		// fixed step, simulation time based updates
-		//  m_primaryupdateaccumulator += dt; // unused for the time being
-		m_secondaryupdateaccumulator += deltatime;
-		/*
-		    // NOTE: until we have no physics state interpolation during render, we need to rely on the old code,
-		    // as doing fixed step calculations but flexible step render results in ugly mini jitter
-		    // core routines (physics)
-		    int updatecount = 0;
-		    while( ( m_primaryupdateaccumulator >= m_primaryupdaterate )
-		         &&( updatecount < 20 ) ) {
-		        // no more than 20 updates per single pass, to keep physics from hogging up all run time
-		        Ground.Update( m_primaryupdaterate, 1 );
-		        ++updatecount;
-		        m_primaryupdateaccumulator -= m_primaryupdaterate;
-		    }
-		*/
-		int updatecount = 1;
-		if (deltatime > m_primaryupdaterate) // normalnie 0.01s
+		// the simulation in frames of its own, of fixed length, whatever the frames drawn. before it's ready it goes through once in
+		// each drawn frame without time passing, so that where it starts doesn't depend on how long the first drawn frames were
+		if (simulation::is_ready)
 		{
-			/*
-			        // NOTE: experimentally disabled physics update cap
-			        auto const iterations = std::ceil(dt / m_primaryupdaterate);
-			        updatecount = std::min( 20, static_cast<int>( iterations ) );
-			*/
-			updatecount = std::ceil(deltatime / m_primaryupdaterate);
-			/*
-			        // NOTE: changing dt wrecks things further down the code. re-acquire proper value later or cleanup here
-			        dt = dt / iterations; // Ra: fizykę lepiej by było przeliczać ze stałym krokiem
-			*/
-		}
-		auto const stepdeltatime{deltatime / updatecount};
-		// NOTE: updates are limited to 20, but dt is distributed over potentially many more iterations
-		// this means at count > 20 simulation and render are going to desync. is that right?
-		// NOTE: experimentally changing this to prevent the desync.
-		// TODO: test what happens if we hit more than 20 * 0.01 sec slices, i.e. less than 5 fps
-		Timer::subsystem.sim_dynamics.start();
-		if (true == Global.FullPhysics)
-		{
-			// mixed calculation mode, steps calculated in ~0.05s chunks
-			while (updatecount >= 5)
-			{
-				simulation::State.update(stepdeltatime, 5);
-				updatecount -= 5;
-			}
-			if (updatecount)
-			{
-				simulation::State.update(stepdeltatime, updatecount);
-			}
+			update_simulation_fixed(deltatime);
 		}
 		else
 		{
-			// simplified calculation mode; faster but can lead to errors
-			simulation::State.update(stepdeltatime, updatecount);
+			m_fixedstepaccumulator = 0.0;
+			update_simulation(0.0);
 		}
-		Timer::subsystem.sim_dynamics.stop();
-
-		// secondary fixed step simulation time routines
-		Timer::subsystem.sim_secondary.start();
-		while (m_secondaryupdateaccumulator >= m_secondaryupdaterate)
-		{
-
-			// awaria PoKeys mogła włączyć pauzę - przekazać informację
-			if (Global.iMultiplayer) // dajemy znać do serwera o wykonaniu
-				if (iPause != Global.iPause)
-				{ // przesłanie informacji o pauzie do programu nadzorującego
-					multiplayer::WyslijParam(5, 3); // ramka 5 z czasem i stanem zapauzowania
-					iPause = Global.iPause;
-				}
-
-			// TODO: generic shake update pass for vehicles within view range
-			if (Camera.m_owner != nullptr)
-			{
-				Camera.m_owner->update_shake(m_secondaryupdaterate);
-			}
-
-			m_secondaryupdateaccumulator -= m_secondaryupdaterate; // these should be inexpensive enough we have no cap
-		}
-		Timer::subsystem.sim_secondary.stop();
-
-		// variable step simulation time routines
-
-		if (false == Global.editor_enter_vehicle.empty())
-		{
-			auto const name{std::move(Global.editor_enter_vehicle)};
-			Global.editor_enter_vehicle.clear();
-			if (auto *dynamic{simulation::Vehicles.find(name)})
-			{
-				if (false == FreeFlyModeFlag)
-					InOutKey();
-				m_relay.post(user_command::entervehicle, 0.0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(), &dynamic->name());
-				change_train = dynamic->name();
-			}
-		}
-
-		if (!change_train.empty())
-		{
-			TTrain *train = simulation::Trains.find(change_train);
-			if (train)
-			{
-				Global.local_start_vehicle = change_train;
-				simulation::Train = train;
-				InOutKey();
-				m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
-				change_train.clear();
-			}
-		}
-
-		if (simulation::Train == nullptr && false == FreeFlyModeFlag)
-		{
-			// intercept cases when the driven train got removed after entering portal
-			InOutKey();
-		}
-
-		if (!FreeFlyModeFlag && simulation::Train->Dynamic() != Camera.m_owner)
-		{
-			// fixup camera after vehicle switch
-			CabView();
-		}
-
-		if (simulation::Train != nullptr)
-			TSubModel::iInstance = reinterpret_cast<std::uintptr_t>(simulation::Train->Dynamic());
-		else
-			TSubModel::iInstance = 0;
-
-		Timer::subsystem.sim_trains.start();
-		if (Global.trainThreads > 0)
-			simulation::Trains.updateAsync(deltatime);
-		else
-			simulation::Trains.update(deltatime);
-		Timer::subsystem.sim_trains.stop();
-		Timer::subsystem.sim_events.start();
-		simulation::Events.update();
-		simulation::Region->update_events();
-		Timer::subsystem.sim_events.stop();
-		Timer::subsystem.sim_lights.start();
-		simulation::Lights.update();
-		Timer::subsystem.sim_lights.stop();
-		simulation::Deer.update(deltatime);
-		{
-			// where the user looks from, for the black box
-			auto const &camera{DebugCameraFlag ? DebugCamera : Camera};
-			auto const mode{DebugCameraFlag      ? blackbox::camera_modes::debug :
-			                false == FreeFlyModeFlag ? blackbox::camera_modes::cab :
-			                m_externalview       ? blackbox::camera_modes::external :
-			                                       blackbox::camera_modes::free};
-			simulation::Blackbox.camera(blackbox_camera(camera, mode, mode == blackbox::camera_modes::external ? m_externalviewmode : 0),
-			    DebugCameraFlag ? nullptr : camera.m_owner);
-		}
-		simulation::Blackbox.update(deltatime);
-
-		if (Global.test.enabled && simulation::is_ready)
-		{
-			simulation::test().update(deltatime);
-		}
-		// the frame is complete: the snapshots asked for at this time are taken (--snapshot-at)
-		simulation::snapshot::update();
+	}
+	else if (deltatime != 0.0 || false == simulation::is_ready)
+	{
+		update_simulation(deltatime);
 	}
 
 	// render time routines follow:
@@ -582,7 +442,7 @@ void driver_mode::enter()
 	if (Global.test.enabled)
 	{
 		// the test runs as fast as it can compute, in steps of fixed length, so that runs on different machines agree
-		Timer::set_fixed_step(simulation::test_manager::frame_step);
+		Timer::set_fixed_step(Global.test.framestep);
 		simulation::test().start();
 	}
 
@@ -596,6 +456,8 @@ void driver_mode::exit()
 {
 	// the scenery may change in the other mode (the editor), so the singing lets go of the tracks it follows
 	m_railsinging.stop();
+	// the other modes keep the time of the simulation by the frames drawn
+	Timer::set_simulation_frames(false);
 }
 
 void driver_mode::push_editor()
@@ -694,6 +556,202 @@ bool driver_mode::is_command_processor() const
 {
 
 	return true;
+}
+
+// the simulation of a frame of Deltatime seconds: the physics in steps of 10 ms, the cabs, the events, the lights and the rest of
+// what runs in simulation time
+void driver_mode::update_simulation(double const deltatime)
+{
+	// jak pauza, to nie ma po co tego przeliczać
+	simulation::Time.update(deltatime);
+
+	// fixed step, simulation time based updates
+	//  m_primaryupdateaccumulator += dt; // unused for the time being
+	m_secondaryupdateaccumulator += deltatime;
+	/*
+	    // NOTE: until we have no physics state interpolation during render, we need to rely on the old code,
+	    // as doing fixed step calculations but flexible step render results in ugly mini jitter
+	    // core routines (physics)
+	    int updatecount = 0;
+	    while( ( m_primaryupdateaccumulator >= m_primaryupdaterate )
+	         &&( updatecount < 20 ) ) {
+	        // no more than 20 updates per single pass, to keep physics from hogging up all run time
+	        Ground.Update( m_primaryupdaterate, 1 );
+	        ++updatecount;
+	        m_primaryupdateaccumulator -= m_primaryupdaterate;
+	    }
+	*/
+	int updatecount = 1;
+	if (deltatime > m_primaryupdaterate) // normalnie 0.01s
+	{
+		/*
+		        // NOTE: experimentally disabled physics update cap
+		        auto const iterations = std::ceil(dt / m_primaryupdaterate);
+		        updatecount = std::min( 20, static_cast<int>( iterations ) );
+		*/
+		updatecount = std::ceil(deltatime / m_primaryupdaterate);
+		/*
+		        // NOTE: changing dt wrecks things further down the code. re-acquire proper value later or cleanup here
+		        dt = dt / iterations; // Ra: fizykę lepiej by było przeliczać ze stałym krokiem
+		*/
+	}
+	auto const stepdeltatime{deltatime / updatecount};
+	// NOTE: updates are limited to 20, but dt is distributed over potentially many more iterations
+	// this means at count > 20 simulation and render are going to desync. is that right?
+	// NOTE: experimentally changing this to prevent the desync.
+	// TODO: test what happens if we hit more than 20 * 0.01 sec slices, i.e. less than 5 fps
+	Timer::subsystem.sim_dynamics.start();
+	if (true == Global.FullPhysics)
+	{
+		// mixed calculation mode, steps calculated in ~0.05s chunks
+		while (updatecount >= 5)
+		{
+			simulation::State.update(stepdeltatime, 5);
+			updatecount -= 5;
+		}
+		if (updatecount)
+		{
+			simulation::State.update(stepdeltatime, updatecount);
+		}
+	}
+	else
+	{
+		// simplified calculation mode; faster but can lead to errors
+		simulation::State.update(stepdeltatime, updatecount);
+	}
+	Timer::subsystem.sim_dynamics.stop();
+
+	// secondary fixed step simulation time routines
+	Timer::subsystem.sim_secondary.start();
+	while (m_secondaryupdateaccumulator >= m_secondaryupdaterate)
+	{
+
+		// awaria PoKeys mogła włączyć pauzę - przekazać informację
+		if (Global.iMultiplayer) // dajemy znać do serwera o wykonaniu
+			if (iPause != Global.iPause)
+			{ // przesłanie informacji o pauzie do programu nadzorującego
+				multiplayer::WyslijParam(5, 3); // ramka 5 z czasem i stanem zapauzowania
+				iPause = Global.iPause;
+			}
+
+		// TODO: generic shake update pass for vehicles within view range
+		if (Camera.m_owner != nullptr)
+		{
+			Camera.m_owner->update_shake(m_secondaryupdaterate);
+		}
+
+		m_secondaryupdateaccumulator -= m_secondaryupdaterate; // these should be inexpensive enough we have no cap
+	}
+	Timer::subsystem.sim_secondary.stop();
+
+	// variable step simulation time routines
+
+	if (false == Global.editor_enter_vehicle.empty())
+	{
+		auto const name{std::move(Global.editor_enter_vehicle)};
+		Global.editor_enter_vehicle.clear();
+		if (auto *dynamic{simulation::Vehicles.find(name)})
+		{
+			if (false == FreeFlyModeFlag)
+				InOutKey();
+			m_relay.post(user_command::entervehicle, 0.0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(), &dynamic->name());
+			change_train = dynamic->name();
+		}
+	}
+
+	if (!change_train.empty())
+	{
+		TTrain *train = simulation::Trains.find(change_train);
+		if (train)
+		{
+			Global.local_start_vehicle = change_train;
+			simulation::Train = train;
+			InOutKey();
+			m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
+			change_train.clear();
+		}
+	}
+
+	if (simulation::Train == nullptr && false == FreeFlyModeFlag)
+	{
+		// intercept cases when the driven train got removed after entering portal
+		InOutKey();
+	}
+
+	if (!FreeFlyModeFlag && simulation::Train->Dynamic() != Camera.m_owner)
+	{
+		// fixup camera after vehicle switch
+		CabView();
+	}
+
+	if (simulation::Train != nullptr)
+		TSubModel::iInstance = reinterpret_cast<std::uintptr_t>(simulation::Train->Dynamic());
+	else
+		TSubModel::iInstance = 0;
+
+	Timer::subsystem.sim_trains.start();
+	if (Global.trainThreads > 0)
+		simulation::Trains.updateAsync(deltatime);
+	else
+		simulation::Trains.update(deltatime);
+	Timer::subsystem.sim_trains.stop();
+	Timer::subsystem.sim_events.start();
+	simulation::Events.update();
+	simulation::Region->update_events();
+	Timer::subsystem.sim_events.stop();
+	Timer::subsystem.sim_lights.start();
+	simulation::Lights.update();
+	Timer::subsystem.sim_lights.stop();
+	simulation::Deer.update(deltatime);
+	{
+		// where the user looks from, for the black box
+		auto const &camera{DebugCameraFlag ? DebugCamera : Camera};
+		auto const mode{DebugCameraFlag      ? blackbox::camera_modes::debug :
+		                false == FreeFlyModeFlag ? blackbox::camera_modes::cab :
+		                m_externalview       ? blackbox::camera_modes::external :
+		                                       blackbox::camera_modes::free};
+		simulation::Blackbox.camera(blackbox_camera(camera, mode, mode == blackbox::camera_modes::external ? m_externalviewmode : 0),
+		    DebugCameraFlag ? nullptr : camera.m_owner);
+	}
+	simulation::Blackbox.update(deltatime);
+
+	if (Global.test.enabled && simulation::is_ready)
+	{
+		simulation::test().update(deltatime);
+	}
+	// the frame is complete: the snapshots asked for at this time are taken (--snapshot-at)
+	simulation::snapshot::update();
+}
+
+// with physics.fixedstep: the frames of the simulation, each simulation::fixed_step::frame long, the time of the drawn frame gives,
+// with what the frames before left. the clocks go by these frames while they run. the poses of the vehicles before the last of them
+// are kept, for the vehicles to be drawn between them and the poses after it
+void driver_mode::update_simulation_fixed(double const Deltatime)
+{
+	auto const plan{simulation::fixed_step::plan_frames(m_fixedstepaccumulator, Deltatime)};
+	m_fixedstepaccumulator = plan.leftover;
+	for (int frame = 0; frame < plan.frames; ++frame)
+	{
+		auto const last{frame + 1 == plan.frames};
+		if (last)
+			simulation::RenderPoses().before_frame();
+		Timer::begin_simulation_frame(simulation::fixed_step::frame);
+		update_simulation(simulation::fixed_step::frame);
+		Timer::end_simulation_frame();
+		if (last)
+			simulation::RenderPoses().after_frame();
+	}
+}
+
+void driver_mode::begin_render()
+{
+	if (Global.physics_fixedstep && simulation::is_ready)
+		simulation::RenderPoses().apply(m_fixedstepaccumulator, Global.pCamera);
+}
+
+void driver_mode::end_render()
+{
+	simulation::RenderPoses().restore(Global.pCamera);
 }
 
 double driver_mode::shake_fraction() const

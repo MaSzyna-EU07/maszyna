@@ -629,6 +629,14 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
         return true;
     }
 
+    if (Token == "test.framestep")
+    {
+        double value{ test.framestep };
+        ParseOne(Parser, value);
+        test.framestep = std::clamp(value, 0.001, 0.2);
+        return true;
+    }
+
     if (Token == "test.vehicle")
     {
         // a vehicle of a train under test, by its name in the scenery; the pass and the standstill wait for its
@@ -720,6 +728,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "physics.sleepheld")
     {
         ParseOne(Parser, physics_sleepheld);
+        return true;
+    }
+
+    if (token == "physics.fixedstep")
+    {
+        ParseOne(Parser, physics_fixedstep);
         return true;
     }
 
@@ -2595,6 +2609,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "fullphysics", FullPhysics );
     export_as_text( Output, "physics.sleepheld", physics_sleepheld );
+    export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );
     export_as_text( Output, "performance.multithreading", performance_multithreading );
@@ -2819,6 +2834,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     if( test.wall_timeout.has_value() ) {
         export_as_text( Output, "test.wall_timeout", *test.wall_timeout );
     }
+    export_as_text( Output, "test.framestep", test.framestep );
     export_as_text( Output, "test.standstill", test.standstill );
     export_as_text( Output, "test.pass_on_standstill", test.pass_on_standstill );
     export_as_text( Output, "test.fail_if_stop_overran", test.fail_if_stop_overran );

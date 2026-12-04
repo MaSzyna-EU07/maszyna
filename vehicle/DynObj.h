@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/mirrors.h"
 #include "vehicle/doorwings.h"
 #include "scripting/scriptscreenrules.h"
+#include "simulation/fixedstep.h"
 
 #include <array>
 #include <vector>
@@ -220,6 +221,13 @@ public:
     
     glm::dvec3 m_future_movement;
     glm::dvec3 m_future_wheels_angle;
+
+public:
+    // with physics.fixedstep: the pose before the last frame of the simulation, and the pose of the physics kept while the vehicle
+    // is drawn in a pose between the two (simulation/renderposes.h)
+    simulation::fixed_step::pose m_stepbefore;
+    simulation::fixed_step::pose m_physicspose;
+    bool m_hasstepbefore { false };
 
 public:
     // parametry położenia pojazdu dostępne publicznie
