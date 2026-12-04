@@ -170,6 +170,14 @@ private:
     std::unordered_set<std::string> m_names;
 };
 
+// the power lines and their poles are placed by the offset of the block they're in alone: a rotation or a scale of the
+// block isn't applied to them, which the log tells
+void reportUnturned( std::string_view const Kind, std::string const &Name, cParser const &Input, std::size_t const Line, scene::scratch_data const &Scratchpad ) {
+
+    if( Scratchpad.location.rotation == glm::vec3( 0.f ) && Scratchpad.location.scale.empty() ) { return; }
+    ErrorLog( std::format( R"(Bad scenario: {} "{}" in file "{}" (line {}) is in a rotated or scaled block: only the offset of the block is applied to it)", Kind, Name, Input.Name(), Line ) );
+}
+
 } // namespace
 
 std::shared_ptr<deserializer_state>
@@ -831,6 +839,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             delete line;
             return;
         }
+        reportUnturned( "power line", line->name(), Input, inputline, Scratchpad );
         if( false == simulation::PowerLines.insert( line ) ) {
             ErrorLog( "Bad scenario: duplicate power line name \"" + line->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }

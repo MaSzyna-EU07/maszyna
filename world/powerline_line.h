@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 // scenery; between two of them it hangs in the catenary of its stress at the temperature of the air when the span is made.
 // An anchor point ends a tension section (the first and the last point always do): the conductor has one horizontal stress in
 // all the spans of a section, that of its ruling span (powerline::RulingSpan()). A line without anchors is one section.
+// Inside an origin block the points are moved by its offset alone: a rotate or a scale around the entry isn't applied (the
+// log says so); the editor writes the points where they are.
 // The release before the power lines doesn't know the entry: it shows up only in sceneries where the editor made a line.
 
 #include "world/powerline_catalog.h"
