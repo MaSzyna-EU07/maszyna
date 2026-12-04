@@ -11,6 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/memorystats.h"
 
+#include <cstdint>
+#include <string>
+#include <vector>
+
 #if defined(__APPLE__) && !__has_include(<AL/al.h>)
 #include <OpenAL/al.h>
 #include <OpenAL/alc.h>
@@ -56,6 +60,10 @@ public:
     // creates buffer object out of data stored in specified file. returns: handle to the buffer or null_handle if creation failed
     buffer_handle
         create( std::string const &Filename );
+    // creates buffer object holding provided 16 bit mono samples made by the code, under specified name. a buffer of that name
+    // already made is returned as it is. returns: handle to the buffer
+    buffer_handle
+        create( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate );
     // provides direct access to a specified buffer. a buffer still decoded in the background is completed first
     audio::openal_buffer const &
         buffer( audio::buffer_handle const Buffer ) const;

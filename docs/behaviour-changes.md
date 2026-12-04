@@ -118,14 +118,19 @@ existing data.
   only once one end is crushed past its structure (0.8 m, 0.6 m for a locomotive); the lighter (by 1.3 times) or the
   higher (by 40 mm) one still climbs past 0.35 m. A vehicle off the rails sits 0.15 m lower, unless it got off them
   climbing; an anticlimber works for its own end; an end crushed back to its running gear (the outer axle) derails the
-  vehicle. With `physics.derailment new` a vehicle that climbed stays on the line, carried by the underframe it rides,
+  vehicle, where the `L`, `Ad` and `Bd` of its `.fiz` put the running gear behind the crush zone of the end (0.6 m,
+  0.8 m), the buffers left out. Where they don't (many shunters, steam locomotives and wagons give an `Ad` and a `Bd`
+  that fill the whole length, such as the SM41 with 11.30 m, 1.75 m and 10.3 m), the rule doesn't apply. With
+  `physics.derailment new` a vehicle that climbed stays on the line, carried by the underframe it rides,
   while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
-  the crush of its ends. A pair whose ends crushed already is never taken for one put down inside each other by the
-  scenery (at 100 km/h and more the hit ran past that check in the game and stopped crushing). Notices: in a hard
+  the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
+  never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
+  the game and stopped crushing); the crush left from an earlier hit doesn't count. Notices: in a hard
   collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
   (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
   100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.
-  New optional `.fiz` key `BuffCoupl: FcrushMax` (kN), the most the crushed end packs down to. Needs: nothing.
+  New optional `.fiz` key `BuffCoupl: FcrushMax` (kN), the most force the crushed end gives at, packing down to it;
+  never below the peak (`FcrushPeak`) nor the plateau (`FcrushPlateau`). Needs: nothing.
 - **Buffer stops at the free ends of the tracks** (`physics.bufferstops`, feat/buffer-stops, with `physics.collisions
   new`). A track end marked `bufferstop1 <kind>` or `bufferstop2 <kind>` in the scenery is a stop of that kind:
   `rigid` (rails bent up or concrete with a beam, BN-79), `buffered`, `hydraulic` or `friction` (sliding on brake

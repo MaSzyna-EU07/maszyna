@@ -324,6 +324,34 @@ TEST_CASE("collisions: the crush curve, a peak, a plateau, packing down, and the
 	stronger.ceiling = 3.5e6;
 	CHECK(cl::crush_of(stronger, cl::vehicle_kind::coach).ceiling == doctest::Approx(3.5e6));
 	CHECK_FALSE(std::isfinite(own.ceiling));
+	// nor does the ceiling take the peak down: a wagon given only a lower plateau keeps its peak of 3 MN, and so does
+	// one given a FcrushMax under its peak
+	cl::end_definition weaker;
+	weaker.plateau = 1.0e6;
+	auto const lower{cl::crush_of(weaker, cl::vehicle_kind::wagon)};
+	CHECK(lower.ceiling == doctest::Approx(3.0e6));
+	CHECK(lower.force(0.0) == doctest::Approx(3.0e6));
+	CHECK(lower.force(0.5) == doctest::Approx(1.0e6));
+	weaker.ceiling = 1.5e6;
+	auto const capped{cl::crush_of(weaker, cl::vehicle_kind::wagon)};
+	CHECK(capped.ceiling == doctest::Approx(3.0e6));
+	CHECK(capped.force(0.0) == doctest::Approx(3.0e6));
+}
+
+TEST_CASE("collisions: the crush reaches the running gear only where the .fiz places it behind the crush zone") {
+	constexpr double buffers{0.6};
+	// the ET22 and the EP09 of Szczekociny, a coach 11xa: metres of the body before their bogies
+	CHECK(cl::running_gear_reach(19.24, 10.30, 3.05, buffers, locomotive_curve.densify).value_or(0.0) == doctest::Approx(2.345));
+	CHECK(cl::running_gear_reach(16.74, 7.97, 3.2, buffers, locomotive_curve.densify).value_or(0.0) == doctest::Approx(2.185));
+	CHECK(cl::running_gear_reach(24.5, 17.2, 2.5, buffers, wagon_curve.densify).value_or(0.0) == doctest::Approx(1.8));
+	// the SM41 (and the SM40): the pivots and the axle base fill the whole length, no room for the crush zone
+	CHECK_FALSE(cl::running_gear_reach(11.30, 10.3, 1.75, buffers, locomotive_curve.densify).has_value());
+	// the Pt31 with its pivots and axle base swapped, the 409Va and the Eamnos: less than the crush zone
+	CHECK_FALSE(cl::running_gear_reach(14.3, 2.6, 12.22, buffers, locomotive_curve.densify).has_value());
+	CHECK_FALSE(cl::running_gear_reach(10.64, 8.5, 1.9, buffers, wagon_curve.densify).has_value());
+	CHECK_FALSE(cl::running_gear_reach(11.54, 9.0, 1.9, buffers, wagon_curve.densify).has_value());
+	// a crush zone given as none still needs the running gear behind the buffers
+	CHECK_FALSE(cl::running_gear_reach(11.30, 10.3, 1.75, buffers, 0.0).has_value());
 }
 
 TEST_CASE("collisions: the buffers of EN 15551, their stroke and energy") {
@@ -1720,5 +1748,42 @@ TEST_CASE("collisions: Szczekociny, the locomotives crush for metres and the coa
 	for (auto const *name : {"TLK 3", "TLK 4", "TLK 5", "TLK 6"}) {
 		CAPTURE(name);
 		CHECK(find(name).coupled);
+	}
+}
+
+TEST_CASE("collisions: vehicles whose .fiz puts the running gear at the headstock don't lose their body at a small crush") {
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	// L 14.3 m, Ad 12.22 m, Bd 2.6 m, as the .fiz of the Pt31 has them
+	auto const pt31{definition::load("wagon").set("Param", "M", 100.0e3).set("Dimensions", "L", 14.3).set("Wheels", "Ad", 12.22).set("Wheels", "Bd", 2.6)};
+	// the SM40 (L 11.30 m, Ad 1.75 m, Bd 10.3 m, as the SM41) shunting into a loaded wagon, and the Pt31 into one
+	for (auto const &[name, back] : {std::pair{"SM40", definition::fiz("sm40_v1/sm40")}, std::pair{"Pt31", pt31}}) {
+		CAPTURE(name);
+		for (auto const speed : {15.0, 20.0}) {
+			CAPTURE(speed);
+			auto const result{contact(heavy_wagon(80.0e3), back, speed, 0.5)};
+			MESSAGE(name, " into 80 t at ", speed, " km/h: crush ", result.crush, " m");
+			CHECK(result.crush > 0.0);
+			CHECK(result.crush < 0.5);
+			CHECK_FALSE(result.derailed);
+		}
+	}
+}
+
+TEST_CASE("collisions: vehicles put down inside each other at ends crushed in an earlier hit are still inside each other") {
+	// the crush stays until a repair: a vehicle a scenery event puts down against a crushed end isn't in a hit
+	model_setting const physical{global_settings::collision_model::physical};
+	flag_setting const crashdamage{Global.crash_damage, true};
+	for (auto const speed : {0.0, 10.0, 15.0}) {
+		CAPTURE(speed);
+		consist train;
+		auto &front{train.add(definition::fiz("sm42_v1/6d1"))};
+		auto &back{train.add(definition::fiz("su45_v2/301d"), 0, Coupling::none, speed, -3.0)};
+		front->Couplers[VehicleEnd::rear].crush = 0.2;
+		back->Couplers[VehicleEnd::front].crush = 0.2;
+		train.run(10.0);
+		CHECK(front->Couplers[VehicleEnd::rear].crush + back->Couplers[VehicleEnd::front].crush == doctest::Approx(0.4));
+		CHECK_FALSE(derailed(front.physics()));
+		CHECK_FALSE(derailed(back.physics()));
 	}
 }

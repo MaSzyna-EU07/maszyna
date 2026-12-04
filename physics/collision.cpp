@@ -105,9 +105,18 @@ crush_curve crush_of(end_definition const &Definition, vehicle_kind const Kind) 
 	curve.onset = std::max(Definition.onset.value_or(curve.onset), 0.0);
 	curve.densify = std::max(Definition.densify.value_or(curve.densify), curve.onset);
 	curve.hardening = std::max(Definition.hardening.value_or(curve.hardening), 0.0);
-	curve.ceiling = std::max(Definition.ceiling.value_or(ceiling * curve.plateau), curve.plateau);
+	// the ceiling caps the packing down only: it never takes the peak or the plateau down with it
+	curve.ceiling = std::max({Definition.ceiling.value_or(ceiling * curve.plateau), curve.plateau, curve.peak});
 	curve.limit = std::max(Definition.limit.value_or(curve.limit), curve.onset);
 	return curve;
+}
+
+std::optional<double> running_gear_reach(double const Length, double const Pivots, double const AxleBase, double const Buffers, double const Zone) {
+	auto const reach{0.5 * (Length - Pivots - AxleBase) - Buffers};
+	if (reach <= 0.0 || reach < Zone) {
+		return std::nullopt;
+	}
+	return reach;
 }
 
 bool anticlimber_of(end_definition const &Definition, vehicle_kind const Kind) {

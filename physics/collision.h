@@ -51,7 +51,8 @@ struct crush_curve {
 	double onset{0.05}; // the crush past which the peak drops to the plateau [m]
 	double densify{0.8}; // the crush past which the crushed structure packs down and stiffens [m]
 	double hardening{2.0}; // the growth of the force past it, to the plateau for each metre [1/m]
-	// the force packing down grows to at most [N]: the structure behind the end crushes at it on to the limit
+	// the most force the end gives at [N], never below the peak nor the plateau: the force packing down grows to it, and
+	// the structure behind the end crushes at it on to the limit
 	double ceiling{std::numeric_limits<double>::infinity()};
 	double limit{1.5}; // the end can't be crushed past it, it's rigid from there [m]
 
@@ -105,6 +106,12 @@ struct end_definition {
 };
 vehicle_kind kind_of(bool Powered, bool Passenger, bool CrashZone);
 crush_curve crush_of(end_definition const &Definition, vehicle_kind Kind);
+// how deep an end crushes before it reaches the running gear [m]: half of the length of the vehicle (Length) past its
+// pivots (Pivots) and the axle base of its bogies (AxleBase), less the buffers in front of the headstock (Buffers).
+// none where the dimensions don't place the running gear behind the crush zone of the end (Zone, its densify): many
+// .fiz give pivots and an axle base that fill the whole length or more (the SM41: 11.30 m, 10.3 m and 1.75 m), and
+// with them the body would be torn off at the first centimetre of crush
+std::optional<double> running_gear_reach(double Length, double Pivots, double AxleBase, double Buffers, double Zone);
 bool anticlimber_of(end_definition const &Definition, vehicle_kind Kind);
 // height of the buffers above the rail [m]: UIC 940 to 1065 mm. without a given one, a wagon has them at the top of
 // the range empty and lower by 125 mm fully loaded on its springs, a locomotive or a coach at 1040 mm
@@ -131,6 +138,10 @@ double buffer_capacity(end_definition const &Definition, vehicle_kind Kind);
 // than a hit could have taken them in a step, are inside each other: a scenery put them down overlapping. no hit the
 // crush could tell anything of, the legacy collision handles them [m]
 inline constexpr double inside_margin{0.5};
+// a pair whose ends crushed within this time is still in its hit, not put down inside each other: in the game the
+// distance to the neighbour lags the movement by the steps of a frame, so for that long it may say more than the crush
+// does. the crush left from an earlier hit doesn't count, nor does a vehicle put down against a crushed end later [s]
+inline constexpr double hit_window{1.0};
 
 // ---- the energy of a hit, for the crush
 
