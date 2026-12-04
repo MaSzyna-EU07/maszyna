@@ -170,6 +170,57 @@ void save_coupler(snapshot::record &Entry, int const Index, TCoupling const &Cou
 	Entry.set(indexed("coupler", Index, "flags"), coupled ? Coupler.CouplingFlag.Bits() : 0);
 }
 
+// a hit on a buffer stop under way at an end of the vehicle (physics.bufferstops): the stop, the hit so far, and what the
+// log and the scenery were told of it. the stop itself is kept with its track (capture_buffer_stops())
+void save_buffer_stop_hits(snapshot::record &Entry, physics::Vehicle const &Vehicle)
+{
+	for (auto const end : VehicleEnds)
+	{
+		auto const &contact{Vehicle.TrackEnds[end]};
+		if (contact.stop == nullptr || (false == contact.touching && false == contact.pending.has_value()))
+			continue;
+		auto const *track{snapshot::buffer_stop_track(contact.stop.get())};
+		if (track == nullptr)
+			continue;
+		snapshot::buffer_stop_hit hit;
+		hit.track = snapshot::track_reference(track);
+		hit.end = contact.stop->end;
+		hit.speed = contact.speed;
+		hit.worst = static_cast<int>(contact.worst);
+		hit.crush = contact.vehicle_crush;
+		hit.reported = contact.reported;
+		hit.pending = contact.pending.has_value();
+		snapshot::set_buffer_stop_hit(Entry, NumberOf(end), hit);
+	}
+}
+
+// the hit back at the stop it was on, which the next frame finds the end against again (update_track_ends()); a stop
+// the scenery hasn't there now is refused, the end with no hit under way
+void load_buffer_stop_hits(snapshot::record const &Entry, physics::Vehicle &Vehicle)
+{
+	for (auto const end : VehicleEnds)
+	{
+		auto const hit{snapshot::read_buffer_stop_hit(Entry, NumberOf(end))};
+		if (false == hit.has_value())
+			continue;
+		auto const *track{snapshot::find_track(hit->track)};
+		if (track == nullptr || track->bufferstop(hit->end) == nullptr)
+		{
+			Entry.refuse(indexed("bufferstop", NumberOf(end)), "there's no buffer stop at that end of the track");
+			continue;
+		}
+		auto &contact{Vehicle.TrackEnds[end]};
+		contact.stop = track->bufferstop(hit->end);
+		contact.touching = true;
+		contact.speed = hit->speed;
+		contact.worst = static_cast<bufferstop::outcome>(hit->worst);
+		contact.vehicle_crush = hit->crush;
+		contact.reported = hit->reported;
+		if (hit->pending)
+			contact.pending = bufferstop::notice{Vehicle.Name, contact.stop->track, contact.worst, contact.speed};
+	}
+}
+
 } // namespace
 
 // what the vehicle keeps of its machinery beside its physics: the pantographs as they stand, the passengers getting on and off
@@ -242,6 +293,7 @@ void TDynamicObject::snapshot_save_machinery(simulation::snapshot::record &Entry
 	save_fork("forkbogies", m_forkbogies);
 	for (auto const end : VehicleEnds)
 		save_fork(indexed("fork", NumberOf(end)), m_forkends[end]);
+	save_buffer_stop_hits(Entry, *physics);
 }
 
 void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const &Entry)
@@ -333,6 +385,7 @@ void TDynamicObject::snapshot_load_machinery(simulation::snapshot::record const 
 	load_fork("forkbogies", m_forkbogies);
 	for (auto const end : VehicleEnds)
 		load_fork(indexed("fork", NumberOf(end)), m_forkends[end]);
+	load_buffer_stop_hits(Entry, *physics);
 }
 
 void TDynamicObject::snapshot_save(simulation::snapshot::record &Entry) const

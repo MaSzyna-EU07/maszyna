@@ -762,6 +762,11 @@ coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the
 derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
 which went on, without the throw under it being found again.
 
+`snapshot_td_bufferstop_friction` (fragment `td_off_track.scn`) takes its snapshot at 5 s, while the train of
+eu07_td_bufferstop_friction_held pushes the sliding stop of autotest_stub along its run-out. Loaded, the stop has to
+slide on from where it was and the hit has to go on as the same one: the loaded run logs it once, at the speed of the
+first touch, with the whole slide.
+
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.
 
