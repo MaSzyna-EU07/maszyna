@@ -27,7 +27,7 @@ namespace
 powerline::Catalog realCatalogue()
 {
 	powerline::Catalog catalogue;
-	REQUIRE(catalogue.Load(std::filesystem::path{EU07_UNIT_TESTS_DATA} / "powerline_catalog.txt"));
+	REQUIRE(catalogue.Load(std::filesystem::path{EU07_GAME_DATA} / "powerline_catalog.txt"));
 	return catalogue;
 }
 
@@ -41,7 +41,7 @@ std::pair<double, double> heights(t3d::MeshPart const &Part)
 // the real catalogue with Extra lines added, or with the lines of a kind and a code (Drop: "<kind> <code> ") left out
 powerline::Catalog changedCatalogue(std::string_view Extra, std::string_view Drop = {})
 {
-	std::ifstream file{std::filesystem::path{EU07_UNIT_TESTS_DATA} / "powerline_catalog.txt", std::ios::binary};
+	std::ifstream file{std::filesystem::path{EU07_GAME_DATA} / "powerline_catalog.txt", std::ios::binary};
 	std::string text;
 	for (std::string line; std::getline(file, line);)
 	{
