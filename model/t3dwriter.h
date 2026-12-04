@@ -18,8 +18,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
-#include <deque>
 #include <filesystem>
+#include <list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -71,11 +71,12 @@ class Model
 {
   public:
 	// the mesh of that name, made if there's none. Parent names a mesh made before, empty for a root; a parent not made
-	// yet is an error (std::invalid_argument), so the text lists every parent before its children
+	// yet is an error (std::invalid_argument), so the text lists every parent before its children. Asked for again, the
+	// mesh is the same one only with the same parent, material and colour; anything else is an error (std::invalid_argument)
 	MeshPart &Mesh(std::string_view Name, std::string_view Parent = {}, std::string_view Material = {}, glm::ivec3 const &Colour = {255, 255, 255});
 	// a light under a mesh made before (std::invalid_argument otherwise)
 	void Light(SpotLight const &Spot);
-	std::deque<MeshPart> const &Meshes() const
+	std::list<MeshPart> const &Meshes() const
 	{
 		return meshList;
 	}
@@ -93,7 +94,7 @@ class Model
 	bool hasMesh(std::string_view Name) const;
 	bool hasChildren(std::string_view Name) const;
 
-	std::deque<MeshPart> meshList; // a deque: the parts handed out stay where they are as more are made
+	std::list<MeshPart> meshList; // a list: the parts handed out stay where they are as more are made, and it moves without throwing
 	std::vector<SpotLight> lightList;
 };
 

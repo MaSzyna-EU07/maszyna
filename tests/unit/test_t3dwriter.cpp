@@ -10,6 +10,8 @@
 #include <cmath>
 #include <fstream>
 #include <map>
+#include <stdexcept>
+#include <type_traits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -323,8 +325,8 @@ TEST_CASE("t3d writer: names and paths are single tokens of the text")
 	auto &part{model.Mesh("part one;x", {}, "elektryczne\\slup beton")};
 	CHECK(part.name == "part_one_x");
 	CHECK(part.material == "elektryczne/slup_beton");
-	// asked again by the name it was given, the same part
-	CHECK(&model.Mesh("part one;x") == &part);
+	// asked again by the name and the material it was given, the same part
+	CHECK(&model.Mesh("part one;x", {}, "elektryczne\\slup beton") == &part);
 }
 
 TEST_CASE("t3d writer: parents are made before their children")
@@ -374,7 +376,7 @@ TEST_CASE("t3d writer: every parent in the text is a part written before it, als
 	t3d::Model model;
 	model.Mesh("empty");
 	t3d::Builder{model.Mesh("body"), 1.0}.Bar({0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, 0.1, 0.1);
-	auto &group{model.Mesh("group")};
+	auto const &group{model.Mesh("group")};
 	t3d::Builder{model.Mesh("leaf", "group"), 1.0}.Bar({0.0, 1.0, 0.0}, {1.0, 1.0, 0.0}, 0.1, 0.1);
 	t3d::Builder{model.Mesh("twig", "leaf"), 1.0}.Bar({0.0, 2.0, 0.0}, {1.0, 2.0, 0.0}, 0.1, 0.1);
 	model.Mesh(t3d::LightOnName, "group");
@@ -400,4 +402,33 @@ TEST_CASE("t3d writer: the file is written into a folder made for it")
 	std::stringstream content;
 	content << file.rdbuf();
 	CHECK(content.str() == model.Text({0.0, 0.0, 0.0}));
+}
+
+TEST_CASE("t3d writer: a mesh asked for again is the same one only with the same parent, material and colour")
+{
+	t3d::Model model;
+	auto &body{model.Mesh("body", {}, "concrete", {168, 166, 160})};
+	model.Mesh("group");
+	// the same again: the same mesh, nothing new made
+	CHECK(&model.Mesh("body", {}, "concrete", {168, 166, 160}) == &body);
+	CHECK(model.Meshes().size() == 2);
+	// anything else would come out of the text other than asked: refused, the mesh as it was
+	CHECK_THROWS_AS(model.Mesh("body", "group", "concrete", {168, 166, 160}), std::invalid_argument);
+	CHECK_THROWS_AS(model.Mesh("body", {}, "steel", {168, 166, 160}), std::invalid_argument);
+	CHECK_THROWS_AS(model.Mesh("body", {}, "concrete", {255, 255, 255}), std::invalid_argument);
+	CHECK(model.Meshes().size() == 2);
+	CHECK(body.parent.empty());
+	CHECK(body.material == "concrete");
+	CHECK(body.colour == glm::ivec3{168, 166, 160});
+}
+
+TEST_CASE("t3d writer: a model moves without throwing")
+{
+	static_assert(std::is_nothrow_move_constructible_v<t3d::Model>);
+	static_assert(std::is_nothrow_move_assignable_v<t3d::Model>);
+	t3d::Model model;
+	t3d::Builder{model.Mesh("body"), 1.0}.Bar({0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, 0.1, 0.1);
+	auto const text{model.Text({0.0, 0.0, 0.0})};
+	auto const moved{std::move(model)};
+	CHECK(moved.Text({0.0, 0.0, 0.0}) == text);
 }
