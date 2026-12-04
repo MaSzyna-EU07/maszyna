@@ -64,7 +64,7 @@ class ServerTest(unittest.TestCase):
         config = server.Config(self.root, MAINTAINER, CI, limits)
         self.service_config = config
         self.store = server.Store(self.root)
-        self.httpd = server.TlsServer(("127.0.0.1", 0), server.make_handler(config, self.store, server.RateLimiter()), self.context)
+        self.httpd = server.https_server(("127.0.0.1", 0), server.make_handler(config, self.store, server.RateLimiter()), self.context)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
 

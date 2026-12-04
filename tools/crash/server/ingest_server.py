@@ -60,8 +60,8 @@ SHORT_ID = re.compile(r"^MSZ-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
 REPORT_JSON = "report.json"
 UPLOAD_DUMP = "crash.upload.dmp"
 PACKAGE_NAMES = {REPORT_JSON, UPLOAD_DUMP, "log.txt"}
-# module/debug id/file; a name starts with a letter, a digit or _, so "." and ".." never lead out of the area
-SYMBOL_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+\-]*/[A-Fa-f0-9]+/[A-Za-z0-9_][A-Za-z0-9._+\-]*$")
+# module/debug id/file; a name starts with a letter, a digit or _ (ASCII), so "." and ".." never lead out of the area
+SYMBOL_PATH = re.compile(r"^\w[\w.+\-]*/[A-Fa-f0-9]+/\w[\w.+\-]*$", re.ASCII)
 BUILD_NAME = re.compile(r"^[A-Za-z0-9._\-]+\.json$")
 AREA_PATTERNS = {"symbols": SYMBOL_PATH, "builds": BUILD_NAME}
 
@@ -272,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self) -> None:
         super().setup()
-        # the TLS handshake of the connection, in its own thread (see TlsServer)
+        # the TLS handshake of the connection, in its own thread (see https_server)
         if hasattr(self.connection, "do_handshake"):
             self.connection.do_handshake()
 
@@ -466,13 +466,12 @@ def make_handler(config: Config, store: Store, limiter: RateLimiter) -> type[Han
     return type("BoundHandler", (Handler,), {"service": Service(config, store, limiter)})
 
 
-class TlsServer(ThreadingHTTPServer):
+def https_server(address: tuple[str, int], handler: type[Handler], context: ssl.SSLContext) -> ThreadingHTTPServer:
     """The server speaks HTTPS only. Its listening socket is TLS; each accepted connection does its handshake in its
     own thread (Handler.setup), so a client that never finishes one holds up nobody else."""
-
-    def __init__(self, address: tuple[str, int], handler: type[Handler], context: ssl.SSLContext) -> None:
-        super().__init__(address, handler)
-        self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
+    server = ThreadingHTTPServer(address, handler)
+    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    return server
 
 
 def tls_context(certificate: str, key: str) -> ssl.SSLContext:
@@ -513,7 +512,7 @@ def main(argv: list[str]) -> int:
         print("the certificate and its key are needed: EU07_TLS_CERT and EU07_TLS_KEY (PEM files)", file=sys.stderr)
         return 2
     host, port = args.listen.rsplit(":", 1)
-    server = TlsServer((host, int(port)), make_handler(config, store, RateLimiter()), tls_context(certificate, key))
+    server = https_server((host, int(port)), make_handler(config, store, RateLimiter()), tls_context(certificate, key))
     print(f"{PROTOCOL} over https on {args.listen}, data in {args.data}")
     server.serve_forever()
     return 0
