@@ -61,6 +61,8 @@ struct global_settings {
     bool random_seed_given{ false };
     TCamera pCamera; // parametry kamery
     TCamera pDebugCamera;
+    // a point the free camera is to be moved to, as the map asks for it; driver_mode moves it there and clears it
+    std::optional<glm::dvec3> CameraTeleport;
     std::array<glm::dvec3, 10> FreeCameraInit; // pozycje kamery
     std::array<glm::vec3, 10> FreeCameraInitAngle;
     int iCameraLast{ -1 };

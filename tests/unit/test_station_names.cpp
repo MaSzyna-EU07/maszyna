@@ -19,6 +19,7 @@ using timetable::station_ascii;
 using timetable::station_caption;
 using timetable::station_key;
 using timetable::stop_point_is_for;
+using timetable::stop_point_station;
 
 namespace {
 
@@ -292,4 +293,13 @@ TEST_CASE("station names: the caption of a station is its name as written, in ut
 	CHECK(station_caption("").empty());
 	// a name already in utf-8 stays
 	CHECK(station_caption("Bia\xC5\x82" "a_Podlaska") == "Bia\xC5\x82" "a Podlaska");
+}
+
+TEST_CASE("station names: the station of a W4 text is what follows the prefix, up to the '#'") {
+	CHECK(stop_point_station("PassengerStopPoint:Biala_Podlaska") == "Biala_Podlaska");
+	CHECK(stop_point_station("PassengerStopPoint:Bia\xB3" "a Podlaska#W4-P1-T2-1") == "Bia\xB3" "a Podlaska");
+	CHECK(stop_point_station("PassengerStopPoint:Lodz_Zabieniec  #1") == "Lodz_Zabieniec");
+	CHECK(stop_point_station("PassengerStopPoint:#1").empty());
+	CHECK(stop_point_station("SetVelocity 40").empty());
+	CHECK(stop_point_station("").empty());
 }

@@ -36,6 +36,17 @@ bool stop_point_is_for(std::string_view const Text, std::string_view const Stati
 	return Text.starts_with(stop_point_prefix) && same_station(Text.substr(stop_point_prefix.size()), Station);
 }
 
+std::string stop_point_station(std::string_view Text) {
+	if (false == Text.starts_with(stop_point_prefix))
+		return {};
+	Text.remove_prefix(stop_point_prefix.size());
+	if (auto const hash{Text.find('#')}; hash != std::string_view::npos)
+		Text = Text.substr(0, hash);
+	while (false == Text.empty() && (Text.back() == ' ' || Text.back() == '	'))
+		Text.remove_suffix(1);
+	return std::string{Text};
+}
+
 std::string station_caption(std::string const &Name) {
 	return data_name_to_utf8(Name, true);
 }

@@ -113,6 +113,8 @@ private:
     // places the camera of the view of consist_views for the frame
     void update_consist_view( double const Deltatime );
 	void set_picking( bool const Picking );
+	// the free camera moved to Location, out of the cab if it was in it, looking the way it did
+	void teleport_camera( glm::dvec3 const &Location );
 
 // members
     drivermode_input m_input;

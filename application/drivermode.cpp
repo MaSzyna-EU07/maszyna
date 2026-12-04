@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 
 #include <algorithm>
+#include <format>
 
 /*
 namespace input {
@@ -704,6 +705,13 @@ double driver_mode::shake_fraction() const
 
 void driver_mode::update_camera(double const Deltatime)
 {
+
+	if (Global.CameraTeleport)
+	{
+		auto const location{*Global.CameraTeleport};
+		Global.CameraTeleport.reset();
+		teleport_camera(location);
+	}
 
 	auto *controlled = simulation::Train ? simulation::Train->Dynamic() : nullptr;
 
@@ -1466,6 +1474,18 @@ void driver_mode::InOutKey()
 	}
 	// update window title to reflect the situation
 	Application.set_title(Global.AppName + " (" + (train != nullptr ? train->Occupied()->Name : "") + " @ " + Global.SceneryFile + ")");
+}
+
+void driver_mode::teleport_camera(glm::dvec3 const &Location)
+{
+	if (false == FreeFlyModeFlag)
+	{
+		InOutKey(); // out of the cab first
+	}
+	// detached from the vehicle, so neither the external views nor the consist views take it back
+	Camera.Init(Location, Camera.Angle, nullptr);
+	Global.pCamera = Camera;
+	WriteLog(std::format("camera moved from the map to {:.1f} {:.1f} {:.1f}", Location.x, Location.y, Location.z));
 }
 
 void driver_mode::set_picking(bool const Picking)
