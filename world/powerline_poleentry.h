@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 // and passed over. lights is the state of the lights of the model as a lights event sets it (3: on when it's dark, the
 // default).
 // A lamp's tilt, roll and turn (world/powerline_model.h) are written only where they're given.
+// Inside an origin block the pole is moved by its offset alone: a rotate or a scale around the entry isn't applied (the log
+// says so).
 // The release before the power lines doesn't know the entry: it shows up only in sceneries where the editor put a pole.
 
 #include "world/powerline_model.h"

@@ -859,6 +859,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             delete pole;
             return;
         }
+        reportUnturned( "power pole", pole->name(), Input, inputline, Scratchpad );
         auto const inserted { simulation::PowerPoles.insert( pole ) };
         if( false == inserted ) {
             ErrorLog( std::format( R"(Bad scenario: duplicate power pole name "{}" defined in file "{}" (line {}))", pole->name(), Input.Name(), inputline ) );
