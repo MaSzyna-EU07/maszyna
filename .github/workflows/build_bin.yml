@@ -443,8 +443,9 @@ jobs:
       # a crash made on purpose by the executable just built, in a folder of its own with no game data: the crash
       # report has to come out whole, its dump to be walked with the symbols of this very build (job symbols)
       # the simulator imports libpng16.dll and libserialport-0.dll, which come with the game's own folder: ref/ has their
-      # import libraries only. for the self-tests they are taken from vcpkg (bootstrapped by setup.bat) and MSYS2 and put
-      # on the PATH, as lua51.dll is; like it, they don't go into the uploaded build
+      # import libraries only. for the self-tests libpng16.dll is taken from vcpkg (bootstrapped by setup.bat), and
+      # libserialport-0.dll is a stand-in built here: the self-tests never open a serial port. both go on the PATH, as
+      # lua51.dll does; like it, they don't go into the uploaded build
       - name: Add libpng16.dll and libserialport-0.dll for the self-tests
         if: ${{ matrix.variant.tests }}
         shell: pwsh
@@ -456,17 +457,20 @@ jobs:
           & ref/vcpkg/vcpkg.exe install libpng:x64-windows --classic
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libpng' }
           Copy-Item ref/vcpkg/installed/x64-windows/bin/libpng16.dll, ref/vcpkg/installed/x64-windows/bin/zlib1.dll $folder
-          # the runner's image comes without MSYS2's package lists: read them first, or no package is found
-          & C:/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-libserialport
-          if ($LASTEXITCODE -ne 0) { throw 'pacman could not install libserialport' }
-          Copy-Item C:/msys64/mingw64/bin/libserialport-0.dll $folder
-          # what libserialport-0.dll needs of MinGW's own, beside it
+          # libserialport-0.dll: every function the import library of ref/ names, each failing (SP_ERR_FAIL)
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
-          foreach ($dll in (& $dumpbin /nologo /dependents (Join-Path $folder 'libserialport-0.dll') | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() })) {
-            $mingw = Join-Path 'C:/msys64/mingw64/bin' $dll
-            if (Test-Path $mingw) { Copy-Item $mingw $folder }
-          }
+          $names = & $dumpbin /nologo /exports ref/libserialport/lib/x64/libserialport-0.lib | ForEach-Object { if ($_ -match '^\s+(sp_\w+)\s*$') { $Matches[1] } }
+          if (-not $names) { throw 'the import library of libserialport names no sp_ function' }
+          Write-Host "libserialport-0.dll stand-in: $(@($names).Count) functions"
+          $stub = Join-Path $env:RUNNER_TEMP 'serialport-stub'
+          New-Item -ItemType Directory -Force -Path $stub | Out-Null
+          Set-Content (Join-Path $stub 'stub.def') (@('LIBRARY libserialport-0', 'EXPORTS') + $names)
+          Set-Content (Join-Path $stub 'stub.c') ($names | ForEach-Object { "int $_(void) { return -2; }" })
+          cmd /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cd /d `"$stub`" && cl /nologo /LD stub.c /link /DEF:stub.def /OUT:libserialport-0.dll"
+          if ($LASTEXITCODE -ne 0) { throw 'the libserialport-0.dll stand-in was not built' }
+          Copy-Item (Join-Path $stub 'libserialport-0.dll') $folder
           Get-ChildItem $folder | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
           $folder | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
 
@@ -522,6 +526,19 @@ jobs:
           if ($json.schema -ne 'eu07.crash/1') { throw "crash.json: schema $($json.schema)" }
           if ($json.build.git_sha -ne '${{ github.sha }}' -and $json.build.git_sha -ne '${{ github.event.pull_request.head.sha }}') { Write-Host "crash.json names commit $($json.build.git_sha)" }
           Write-Host "crash $($json.short_id), phase $($json.session.phase), exception $($json.exception.code) at $($json.exception.module)+$($json.exception.offset)"
+          # the dump people send names no folder of this run (the executable's, the working one, the user's profile);
+          # the full dump does name the executable's, which shows the check finds what it looks for
+          $dumpPaths = Join-Path $env:GITHUB_WORKSPACE 'tools/crash/dump_paths.py'
+          Push-Location $report.FullName
+          python $dumpPaths crash.upload.dmp --forbid "$bin" --forbid $work --forbid $env:USERPROFILE
+          $upload = $LASTEXITCODE
+          python $dumpPaths crash.dmp --forbid "$bin" | Out-Null
+          $full = $LASTEXITCODE
+          Pop-Location
+          if ($upload -ne 0) { throw 'crash.upload.dmp names a folder of the run' }
+          if ($full -ne 1) { throw "dump_paths.py doesn't find the executable's folder in crash.dmp" }
+          # the step ends with the last exit code, which the check of crash.dmp leaves at 1 on purpose
+          $global:LASTEXITCODE = 0
           Copy-Item -Recurse $report.FullName (Join-Path $env:RUNNER_TEMP 'crashtest-report')
 
       # a fail fast ends the process past its own handler: only eu07_wer.dll, through Windows Error Reporting, can write
@@ -682,14 +699,13 @@ jobs:
         run: |
           python3 tools/crash/analyze.py crashtest-report --dump upload --symbols store/symbols --no-microsoft \
             --expect-frame TriggerCrashTest | tee -a "$GITHUB_STEP_SUMMARY"
-          # and the folder the simulator ran from (the runner's workspace, D:\a\...) isn't in it: the module paths are filtered
-          python3 tools/crash/dump_paths.py crashtest-report/crash.upload.dmp --forbid 'D:\a\'
 
       - name: Aggregate the self-test's report (the aggregation runs on a real walked dump)
+        shell: bash
         run: |
           python3 tools/crash/aggregate.py crashtest-report --symbols store/symbols --no-microsoft \
             --cache .crash-cache --title "Crash self-test, aggregated" --json aggregate.json | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 -c "import json,sys; g=json.load(open(sys.argv[1]))['groups']; sys.exit(0 if len(g)==1 and 'TriggerCrashTest' in g[0]['signature'] else 'expected one group with TriggerCrashTest')" "$RUNNER_TEMP/aggregate.json"
+          python3 -c "import json,sys; g=json.load(open(sys.argv[1]))['groups']; sys.exit(0 if len(g)==1 and 'TriggerCrashTest' in g[0]['signature'] else 'expected one group with TriggerCrashTest')" aggregate.json
 
       - name: Upload the symbol store
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
