@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/powerline_profile.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -572,6 +574,22 @@ std::string ModelName(PoleSpec const &Spec, BuiltPole const &Pole)
 		name += "_bez-opraw";
 	}
 	return name + std::format("_d{}_{:08x}.t3d", std::lround(Pole.depth * 100.0), hashOf(Pole.model.Text(glm::dvec3{0.0})));
+}
+
+std::optional<glm::dvec3> NearestFixing(std::vector<glm::dvec3> const &Fixings, glm::dvec3 const &Foot, double const Yaw, glm::dvec3 const &Point)
+{
+	// turned round the upright as TAnimModel::rotation_scale() turns the instance
+	auto const turn{glm::rotate(glm::dmat4{1.0}, radians(Yaw), glm::dvec3{0.0, 1.0, 0.0})};
+	std::optional<glm::dvec3> nearest;
+	for (auto const &fixing : Fixings)
+	{
+		glm::dvec3 const placed{Foot + glm::dvec3{turn * glm::dvec4{fixing, 1.0}}};
+		if (false == nearest.has_value() || glm::distance(placed, Point) < glm::distance(*nearest, Point))
+		{
+			nearest = placed;
+		}
+	}
+	return nearest;
 }
 
 glm::dvec3 ColourOf(double const Kelvin)

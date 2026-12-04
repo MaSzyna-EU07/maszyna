@@ -17,15 +17,24 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_entry.h"
 #include "world/powerline_poleentry.h"
 
+#include <optional>
 #include <string>
+#include <vector>
 
 class cParser;
 class TAnimModel;
 
-// the file of the model of the pole, in models/, made from the catalogue of the game data (data/powerline_catalog.txt)
-// into models/generated/powerline/ when it isn't there yet; the same pole asked for again in a session is the same file
-// at once. Empty, and Error set, when the pole can't be made
-std::string PoleModel(powerline::PoleSpec const &Spec, std::string &Error);
+// the model of a pole: its file, in models/, and where the conductors are fixed on it, in the axes of the pole
+struct PoleModelFile
+{
+	std::string file;
+	std::vector<glm::dvec3> fixings;
+};
+
+// the model of the pole, made from the catalogue of the game data (data/powerline_catalog.txt) into
+// models/generated/powerline/ when it isn't there yet; the same pole asked for again in a session is the same model at once.
+// The file empty, and Error set, when the pole can't be made
+PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error);
 
 class powerpole_node : public powerline_entry
 {
@@ -51,6 +60,8 @@ class powerpole_node : public powerline_entry
 	{
 		return model;
 	}
+	// the fixing of a conductor on the pole nearest to Point, in the scenery; nullopt when the pole has no model or no fittings
+	std::optional<glm::dvec3> NearestFixing(glm::dvec3 const &Point) const;
 
   private:
 	float radius_() const override;
@@ -62,7 +73,7 @@ class powerpole_node : public powerline_entry
 	void refitInstance();
 
 	powerline::PoleEntry entry;
-	std::string modelFile; // in models/, the one PoleModel() gives for the entry
+	PoleModelFile made; // the one PoleModel() gives for the entry
 	TAnimModel *model{nullptr};
 };
 

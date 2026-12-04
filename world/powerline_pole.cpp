@@ -64,10 +64,10 @@ bool modelThere(std::string const &File)
 
 } // namespace
 
-std::string PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
+PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 {
 	// what the pole is made of, as its entry says it: the same text, the same model
-	static std::map<std::string, std::string, std::less<>> made;
+	static std::map<std::string, PoleModelFile, std::less<>> made;
 	auto const key{powerline::PoleText(powerline::PoleEntry{.spec = powerline::Normalized(Spec)}, glm::dvec3{0.0})};
 	if (auto const found{made.find(key)}; found != made.end())
 	{
@@ -79,14 +79,14 @@ std::string PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 		Error = pole.error;
 		return {};
 	}
-	auto file{std::string{generatedFolder} + powerline::ModelName(Spec, pole)};
-	if (false == modelThere(file) && false == pole.model.Write(std::filesystem::path{paths::models} / file, glm::dvec3{0.0}))
+	PoleModelFile model{std::string{generatedFolder} + powerline::ModelName(Spec, pole), pole.attachments};
+	if (false == modelThere(model.file) && false == pole.model.Write(std::filesystem::path{paths::models} / model.file, glm::dvec3{0.0}))
 	{
-		Error = std::format(R"(the model "{}" can't be written)", file);
+		Error = std::format(R"(the model "{}" can't be written)", model.file);
 		return {};
 	}
-	made.emplace(key, file);
-	return file;
+	made.emplace(key, model);
+	return model;
 }
 
 powerpole_node::powerpole_node(scene::node_data const &Nodedata) : powerline_entry(Nodedata) {}
@@ -137,8 +137,8 @@ void powerpole_node::Hide()
 bool powerpole_node::fileOfModel()
 {
 	std::string error;
-	modelFile = PoleModel(entry.spec, error);
-	if (modelFile.empty())
+	made = PoleModel(entry.spec, error);
+	if (made.file.empty())
 	{
 		ErrorLog(std::format(R"(Bad scenario: the model of power pole "{}" can't be made: {})", m_name, error));
 		return false;
@@ -153,11 +153,11 @@ void powerpole_node::makeInstance()
 		return;
 	}
 	auto const range{m_rangesquaredmax < std::numeric_limits<double>::max() ? std::sqrt(m_rangesquaredmax) : defaultRange};
-	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, modelFile)};
+	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, made.file)};
 	model = simulation::State.create_model(text, m_name, entry.position);
 	if (model == nullptr)
 	{
-		ErrorLog(std::format(R"(Bad scenario: the model "{}" of power pole "{}" can't be loaded)", modelFile, m_name));
+		ErrorLog(std::format(R"(Bad scenario: the model "{}" of power pole "{}" can't be loaded)", made.file, m_name));
 		return;
 	}
 	if (simulation::Instances.find(m_name) != model)
@@ -182,11 +182,20 @@ void powerpole_node::refitInstance()
 	// the region places a node by where it is and how far it reaches, both of which may change
 	simulation::Region->erase(model);
 	glm::vec3 const angles{0.0f, static_cast<float>(entry.yaw), 0.0f};
-	model->Load(modelFile, "none", nullptr, &angles, nullptr, true);
+	model->Load(made.file, "none", nullptr, &angles, nullptr, true);
 	model->location(entry.position);
 	model->LightSet(0, static_cast<float>(entry.lights));
 	model->visible(true);
 	simulation::Region->insert(model);
+}
+
+std::optional<glm::dvec3> powerpole_node::NearestFixing(glm::dvec3 const &Point) const
+{
+	if (model == nullptr || editorRemoved)
+	{
+		return std::nullopt;
+	}
+	return powerline::NearestFixing(made.fixings, entry.position, entry.yaw, Point);
 }
 
 float powerpole_node::radius_() const

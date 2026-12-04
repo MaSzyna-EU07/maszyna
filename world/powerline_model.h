@@ -92,6 +92,10 @@ BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked);
 // a decimal comma 'p', anything else not a letter or a digit '-'
 std::string ModelName(PoleSpec const &Spec, BuiltPole const &Pole);
 
+// of the Fixings of a pole (BuiltPole::attachments) standing at Foot turned by Yaw (degrees, as an instance of a model is
+// turned), the one nearest to Point, in the axes of the scenery; nullopt when there are none
+std::optional<glm::dvec3> NearestFixing(std::vector<glm::dvec3> const &Fixings, glm::dvec3 const &Foot, double Yaw, glm::dvec3 const &Point);
+
 // the colour (0..255) of the light of a source of that colour temperature (K)
 glm::dvec3 ColourOf(double Kelvin);
 

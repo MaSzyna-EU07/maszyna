@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "world/powerline_pole.h"
 
 #include <algorithm>
 #include <format>
@@ -82,6 +83,7 @@ bool powerline_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 	{
 		location(entry.points.front().position);
 	}
+	hung = entry;
 	spans.clear();
 	spans.resize(entry.points.size() - 1);
 	return true;
@@ -91,6 +93,7 @@ void powerline_node::Define(powerline::LineDefinition const &Line)
 {
 	Hide();
 	entry = Line;
+	hung = entry;
 	spans.clear();
 	spans.resize(entry.points.size() > 1 ? entry.points.size() - 1 : 0);
 	if (false == entry.points.empty())
@@ -103,8 +106,8 @@ void powerline_node::showSpan(std::size_t const Index, double const Stress)
 {
 	auto &span{spans[Index]};
 	span.shapes.hide();
-	auto const &start{entry.points[Index]};
-	auto const &end{entry.points[Index + 1]};
+	auto const &start{hung.points[Index]};
+	auto const &end{hung.points[Index + 1]};
 	std::vector<scene::shape_node> shapes;
 	lighting_data paint;
 	paint.diffuse = glm::vec4{glm::vec3{entry.colour} / 255.f, 1.f};
@@ -126,11 +129,12 @@ void powerline_node::Show(double const Temperature)
 	{
 		return;
 	}
+	hung = hungLine();
 	auto const heightmap{EditorTerrain.active()};
-	auto const stresses{powerline::SpanStresses(entry, Temperature)};
+	auto const stresses{powerline::SpanStresses(hung, Temperature)};
 	for (std::size_t i = 0; i < spans.size(); ++i)
 	{
-		auto const ground{heightmap && groundLoaded(middleOf(entry.points[i], entry.points[i + 1]))};
+		auto const ground{heightmap && groundLoaded(middleOf(hung.points[i], hung.points[i + 1]))};
 		spans[i].ground = ground;
 		if (heightmap && false == ground)
 		{
@@ -160,18 +164,41 @@ void powerline_node::Update(double const Temperature)
 	std::vector<double> stresses;
 	for (std::size_t i = 0; i < spans.size(); ++i)
 	{
-		auto const ground{groundLoaded(middleOf(entry.points[i], entry.points[i + 1]))};
+		auto const ground{groundLoaded(middleOf(hung.points[i], hung.points[i + 1]))};
 		if (ground && false == spans[i].ground)
 		{
 			// the chunk has just been loaded: the span hangs as the air is now
 			if (stresses.empty())
 			{
-				stresses = powerline::SpanStresses(entry, Temperature);
+				stresses = powerline::SpanStresses(hung, Temperature);
 			}
 			showSpan(i, stresses[i]);
 		}
 		spans[i].ground = ground;
 	}
+}
+
+powerline::LineDefinition powerline_node::hungLine() const
+{
+	auto line{entry};
+	for (auto &point : line.points)
+	{
+		if (point.pole.empty())
+		{
+			continue;
+		}
+		// on the fitting of the pole it names, the one nearest to where the point is
+		auto const *pole{simulation::PowerPoles.find(point.pole)};
+		if (pole == nullptr)
+		{
+			continue;
+		}
+		if (auto const fixing{pole->NearestFixing(point.position)}; fixing.has_value())
+		{
+			point.position = *fixing;
+		}
+	}
+	return line;
 }
 
 std::size_t powerline_node::SpansShown() const

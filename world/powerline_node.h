@@ -63,7 +63,11 @@ class powerline_node : public powerline_entry
 	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
+	// the line as it hangs: each point naming a pole on the fixing of that pole nearest to it
+	powerline::LineDefinition hungLine() const;
+
 	powerline::LineDefinition entry;
+	powerline::LineDefinition hung; // the line as it's drawn (hungLine()); the entry is what's saved, as it was read
 	std::vector<SpanState> spans;
 };
 

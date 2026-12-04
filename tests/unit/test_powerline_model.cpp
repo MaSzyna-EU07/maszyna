@@ -4,6 +4,8 @@
 #include "world/powerline_catalog.h"
 #include "world/powerline_model.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -509,4 +511,27 @@ TEST_CASE("power line model: every pole, fitting, arm and luminaire of the catal
 	}
 	// most of them made, a few too short for their fittings
 	CHECK(made > broken);
+}
+
+TEST_CASE("power line model: a conductor hangs on the fixing of its pole nearest to its point, the pole turned as its instance")
+{
+	auto const catalogue{realCatalogue()};
+	auto const pole{powerline::BuildPole(catalogue, {.family = powerline::PoleFamily::spun, .code = "E12/10", .fitting = powerline::Fitting::crossarm, .fittingCode = "SN-flat"})};
+	REQUIRE(pole.error.empty());
+	REQUIRE(pole.attachments.size() == 3);
+	glm::dvec3 const foot{100.0, 5.0, -20.0};
+	// not turned: the fixing as it is on the pole, the nearest of the three
+	auto const straight{powerline::NearestFixing(pole.attachments, foot, 0.0, foot + pole.attachments[2] + glm::dvec3{0.0, -0.2, 0.1})};
+	REQUIRE(straight.has_value());
+	CHECK(glm::distance(*straight, foot + pole.attachments[2]) == doctest::Approx(0.0));
+	// turned by 90 degrees the way the renderer turns an instance: what was out along +z is out along +x
+	auto const turn{glm::rotate(glm::mat4{1.0f}, glm::radians(90.0f), glm::vec3{0.0f, 1.0f, 0.0f})};
+	auto const expected{foot + glm::dvec3{turn * glm::vec4{glm::vec3{pole.attachments[2]}, 1.0f}}};
+	auto const turned{powerline::NearestFixing(pole.attachments, foot, 90.0, expected + glm::dvec3{0.05})};
+	REQUIRE(turned.has_value());
+	CHECK(turned->x == doctest::Approx(expected.x).epsilon(1e-5));
+	CHECK(turned->z == doctest::Approx(expected.z).epsilon(1e-5));
+	CHECK(turned->x - foot.x == doctest::Approx(pole.attachments[2].z).epsilon(1e-5));
+	// a pole with nothing to fix to
+	CHECK_FALSE(powerline::NearestFixing({}, foot, 0.0, foot).has_value());
 }
