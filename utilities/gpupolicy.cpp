@@ -99,10 +99,11 @@ std::optional<DeviceRange> ParseRange(std::string_view Text)
 	return DeviceRange{*first, *last};
 }
 
+// a text field, empty when it is missing; of another type it throws json::type_error, which refuses the policy (Parse)
 std::string Text(json const &Object, char const *Name)
 {
 	auto const found{Object.find(Name)};
-	return (found != Object.end()) && found->is_string() ? found->get<std::string>() : std::string{};
+	return found != Object.end() ? found->get<std::string>() : std::string{};
 }
 
 bool ParseMatch(json const &Match, Rule &Into, std::string &Error)
@@ -122,6 +123,11 @@ bool ParseMatch(json const &Match, Rule &Into, std::string &Error)
 	Into.system = Lower(Text(Match, "os"));
 	if (auto const arch{Match.find("arch")}; arch != Match.end())
 	{
+		if (!arch->is_array())
+		{
+			Error = "rule " + Into.id + ": arch is a list of names";
+			return false;
+		}
 		for (auto const &name : arch.value())
 		{
 			if (!name.is_string())
@@ -134,6 +140,11 @@ bool ParseMatch(json const &Match, Rule &Into, std::string &Error)
 	}
 	if (auto const devices{Match.find("device_ids")}; devices != Match.end())
 	{
+		if (!devices->is_array())
+		{
+			Error = "rule " + Into.id + ": device_ids are a list";
+			return false;
+		}
 		for (auto const &range : devices.value())
 		{
 			auto const parsed{range.is_string() ? ParseRange(range.get<std::string>()) : std::nullopt};
@@ -274,7 +285,10 @@ std::string_view ActionName(Action Value)
 	}
 }
 
-std::optional<Policy> Parse(std::string_view Text, std::string &Error)
+namespace
+{
+
+std::optional<Policy> ParseDocument(std::string_view Text, std::string &Error)
 {
 	// not with braces: a json made with braces from a json is an array holding it
 	auto const document = json::parse(Text.begin(), Text.end(), nullptr, false);
@@ -283,7 +297,7 @@ std::optional<Policy> Parse(std::string_view Text, std::string &Error)
 		Error = "not a JSON object";
 		return std::nullopt;
 	}
-	if (auto const name{document.value("schema", std::string{})}; name != schema)
+	if (auto const name{gpupolicy::Text(document, "schema")}; name != schema)
 	{
 		Error = "schema " + name + ", not " + std::string{schema};
 		return std::nullopt;
@@ -296,7 +310,7 @@ std::optional<Policy> Parse(std::string_view Text, std::string &Error)
 		return std::nullopt;
 	}
 	policy.version = version->get<int>();
-	policy.issuedUtc = document.value("issued_utc", std::string{});
+	policy.issuedUtc = gpupolicy::Text(document, "issued_utc");
 	auto const rules{document.find("rules")};
 	if ((rules == document.end()) || !rules->is_array())
 	{
@@ -313,6 +327,22 @@ std::optional<Policy> Parse(std::string_view Text, std::string &Error)
 		policy.rules.push_back(std::move(*rule));
 	}
 	return policy;
+}
+
+} // namespace
+
+std::optional<Policy> Parse(std::string_view Text, std::string &Error)
+{
+	// a value of another type than the field takes (a number for a text) refuses the policy, as gpupolicy.py check does
+	try
+	{
+		return ParseDocument(Text, Error);
+	}
+	catch (json::exception const &problem)
+	{
+		Error = problem.what();
+		return std::nullopt;
+	}
 }
 
 int CompareVersions(std::string_view A, std::string_view B)
@@ -373,6 +403,12 @@ Verdict Evaluate(Policy const &Policy, Gpu const &Gpu)
 		}
 	}
 	return verdict;
+}
+
+Rule const *FirstOf(Verdict const &Verdict, Action const Action)
+{
+	auto const found{std::ranges::find(Verdict.matched, Action, &Rule::action)};
+	return found != Verdict.matched.end() ? *found : nullptr;
 }
 
 std::optional<Policy> LoadNewest(std::vector<std::filesystem::path> const &Paths, std::vector<std::string> &Problems)

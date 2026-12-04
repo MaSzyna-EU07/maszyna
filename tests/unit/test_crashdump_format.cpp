@@ -265,3 +265,15 @@ TEST_CASE("crash report: the crashes made on purpose, as the command line names 
 	CHECK_FALSE(crashdump::ParseCrashTest("segv", "").has_value());
 	CHECK_FALSE(crashdump::ParseCrashTest("av", "tomorrow").has_value());
 }
+
+TEST_CASE("crash report: a crash test after an error asks its caller to report the error first, at its moment only")
+{
+	auto const test{crashdump::ParseCrashTest("fatal", "afterload")};
+	REQUIRE(test.has_value());
+	CHECK(test->kind == crashdump::CrashTestKind::errorThenCrash);
+	crashdump::ArmCrashTest(*test);
+	CHECK(crashdump::CrashTestReportsFirst(crashdump::CrashTestMoment::afterLoad));
+	CHECK_FALSE(crashdump::CrashTestReportsFirst(crashdump::CrashTestMoment::startup));
+	crashdump::ArmCrashTest(*crashdump::ParseCrashTest("av", "afterload"));
+	CHECK_FALSE(crashdump::CrashTestReportsFirst(crashdump::CrashTestMoment::afterLoad));
+}

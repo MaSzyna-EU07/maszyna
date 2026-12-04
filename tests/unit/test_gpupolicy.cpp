@@ -71,6 +71,28 @@ TEST_CASE("gpu policy: the strongest action of the rules that match decides")
 	CHECK(gpupolicy::Evaluate(policy, {nvidia, 0x1C82, "", "opengl", "windows"}).action == gpupolicy::Action::noAction);
 }
 
+TEST_CASE("gpu policy: a card is marked unsupported by an unsupported rule only, and moved to opengl by a use_opengl rule")
+{
+	auto policy{Parsed(policyText)};
+	// a card moved to opengl runs a renderer the project supports: its reports aren't marked
+	auto const moved{gpupolicy::Evaluate(policy, {nvidia, 0x13C2, "576.02", "vulkan", "windows"})};
+	CHECK(gpupolicy::FirstOf(moved, gpupolicy::Action::unsupported) == nullptr);
+	REQUIRE(gpupolicy::FirstOf(moved, gpupolicy::Action::useOpenGl) != nullptr);
+	CHECK(gpupolicy::FirstOf(moved, gpupolicy::Action::useOpenGl)->id == "maxwell-vulkan-old-driver");
+
+	// both kinds of rule match: the card is unsupported and still moved to opengl, neither is lost to the other
+	gpupolicy::Rule keplerVulkan{policy.rules[1]};
+	keplerVulkan.id = "kepler-vulkan";
+	keplerVulkan.action = gpupolicy::Action::useOpenGl;
+	keplerVulkan.renderer = "vulkan";
+	policy.rules.push_back(keplerVulkan);
+	auto const both{gpupolicy::Evaluate(policy, {nvidia, 0x1004, "474.89", "vulkan", "windows"})};
+	REQUIRE(gpupolicy::FirstOf(both, gpupolicy::Action::unsupported) != nullptr);
+	CHECK(gpupolicy::FirstOf(both, gpupolicy::Action::unsupported)->id == "kepler");
+	REQUIRE(gpupolicy::FirstOf(both, gpupolicy::Action::useOpenGl) != nullptr);
+	CHECK(gpupolicy::FirstOf(both, gpupolicy::Action::useOpenGl)->id == "kepler-vulkan");
+}
+
 TEST_CASE("gpu policy: a policy this version doesn't fully understand is refused whole")
 {
 	std::string error;
@@ -93,6 +115,28 @@ TEST_CASE("gpu policy: a policy this version doesn't fully understand is refused
 	// an empty policy is a policy: nothing to do
 	constexpr std::string_view policyJson7{R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[]})"};
 	CHECK(gpupolicy::Parse(policyJson7, error));
+}
+
+TEST_CASE("gpu policy: a value of another type than the field takes is refused, not thrown, nor taken as empty")
+{
+	// each would have thrown out of Parse (the start crashing on every run), or matched every card
+	constexpr std::array<std::string_view, 8> policies{
+	    R"({"schema":"eu07.gpupolicy/1","version":1,"issued_utc":20261204,"rules":[]})",
+	    R"({"schema":5,"version":1,"rules":[]})",
+	    R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{"vendor":4318},"action":"unsupported"}]})",
+	    R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{"driver_below":580},"action":"warn"}]})",
+	    R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{},"action":"warn","note":["no"]}]})",
+	    R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":7,"match":{},"action":"warn"}]})",
+	    R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{"arch":"maxwell"},"action":"warn"}]})",
+	    R"({"schema":"eu07.gpupolicy/1","version":1,"rules":[{"id":"x","match":{"device_ids":"0x1380"},"action":"warn"}]})"};
+	for (auto const policy : policies)
+	{
+		std::string error;
+		std::optional<gpupolicy::Policy> parsed;
+		CHECK_NOTHROW(parsed = gpupolicy::Parse(policy, error));
+		CHECK_FALSE(parsed.has_value());
+		CHECK_FALSE(error.empty());
+	}
 }
 
 TEST_CASE("gpu policy: the newer of the installation's and the starter's policy counts")

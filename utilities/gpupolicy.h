@@ -34,7 +34,7 @@ enum class Action
 	noAction,
 	warn, // a line in the log
 	unsupported, // the run is marked, in the log and in its crash reports
-	useOpenGl, // vulkan is not used, opengl instead; marked as unsupported too
+	useOpenGl, // vulkan is not used, opengl instead; the run isn't marked, opengl being a renderer the project supports
 };
 
 std::string_view ActionName(Action Value);
@@ -98,6 +98,10 @@ bool Matches(Rule const &Rule, Gpu const &Gpu);
 
 // the strongest action of the rules that match: useOpenGl over unsupported over warn
 Verdict Evaluate(Policy const &Policy, Gpu const &Gpu);
+
+// the first rule of the verdict that matched with Action, nullptr when none did. marking a run unsupported and moving it
+// to opengl are each decided by its own kind of rule, whichever is the stronger
+Rule const *FirstOf(Verdict const &Verdict, Action Action);
 
 // the newer of the policies in the files that exist and parse; the problems with the others go to Problems
 std::optional<Policy> LoadNewest(std::vector<std::filesystem::path> const &Paths, std::vector<std::string> &Problems);

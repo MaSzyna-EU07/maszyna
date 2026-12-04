@@ -234,9 +234,13 @@ int main(int argc, char *argv[])
 			ErrorLog("Critical error: " + std::string(Error.what()));
 			// the report says what and when; where it was thrown is gone with the stack, the log tells more
 			crashdump::ReportFatal("exception", Error.what());
-			std::string msg = "Simulator crash occured :(\n";
-			msg += Error.what();
-			MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+			// started by the starter (EU07_LAUNCHER), the starter tells of it, as of a crash: no box waits for a click
+			if (std::getenv("EU07_LAUNCHER") == nullptr)
+			{
+				std::string msg = "Simulator crash occured :(\n";
+				msg += Error.what();
+				MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+			}
 			exitcode = 1;
 		}
 #else

@@ -547,6 +547,31 @@ jobs:
           # the step ends with the last exit code, which the check of crash.dmp leaves at 1 on purpose
           $global:LASTEXITCODE = 0
 
+      # an error reported, as a lost device is, then the crash it leads to: two reports of one run, each its own
+      - name: Crash report self-test of a crash after a reported error
+        if: ${{ matrix.variant.tests }}
+        shell: pwsh
+        run: |
+          $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $work = Join-Path $env:RUNNER_TEMP 'crashtest-fatal'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:EU07_LAUNCHER = 'ci-crashtest'
+          Add-Type -Namespace Win32 -Name ErrorMode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+          [Win32.ErrorMode]::SetErrorMode(0x8003) | Out-Null
+          $info = [System.Diagnostics.ProcessStartInfo]::new($exe.FullName)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = $work
+          foreach ($argument in '-crashtest', 'fatal', 'startup') { $info.ArgumentList.Add($argument) }
+          $process = [System.Diagnostics.Process]::Start($info)
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'the crash test hung' }
+          Write-Host ("exit code: 0x{0:X8}" -f $process.ExitCode)
+          $reports = @(Get-ChildItem (Join-Path $work 'crashdumps') -Recurse -Filter 'crash.json' | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json })
+          foreach ($report in $reports) { Write-Host "$($report.kind) $($report.short_id) $($report.crash_id)" }
+          if ($reports.Count -ne 2) { throw "two reports expected, the error's and the crash's: $($reports.Count) written" }
+          if (@($reports | ForEach-Object { $_.kind } | Sort-Object -Unique).Count -ne 2) { throw 'an error report and a crash report expected' }
+          if ($reports[0].crash_id -eq $reports[1].crash_id) { throw "the crash got the id of the error's report" }
+
       # a fail fast ends the process past its own handler: only eu07_wer.dll, through Windows Error Reporting, can write
       # its report. the runners may have WER turned down, so this one only tells what happened
       - name: Crash report self-test of a fail fast

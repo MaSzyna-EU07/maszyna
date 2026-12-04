@@ -64,6 +64,31 @@ class GpuPolicyTest(unittest.TestCase):
             self.assertIn(expected, text)
         self.assertTrue(gpupolicy.check({"schema": "eu07.gpupolicy/1", "version": 0, "rules": []}))
 
+    def test_match_says_marked_and_moved_each_by_its_own_rule(self) -> None:
+        policy = json.loads(json.dumps(POLICY))
+        policy["rules"].append({"id": "kepler-vulkan", "match": {"vendor": "nvidia", "arch": ["kepler"], "renderer": "vulkan"},
+                                "action": "use_opengl"})
+        with working_folder():
+            Path("policy.json").write_text(json.dumps(policy), encoding="utf-8")
+            outputs = []
+            for device, renderer in (("0x1004", "vulkan"), ("0x13C2", "vulkan"), ("0x1004", "opengl"), ("0x2805", "opengl")):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    gpupolicy.main(["match", "policy.json", "--vendor-id", "0x10DE", "--device-id", device, "--driver", "576.02",
+                                    "--renderer", renderer])
+                outputs.append(output.getvalue().splitlines()[-1])
+        self.assertEqual(outputs, ["=> unsupported (kepler), use_opengl (kepler-vulkan)", "=> use_opengl (maxwell-vulkan-old-driver)",
+                                   "=> unsupported (kepler)", "=> none"])
+
+    def test_a_text_field_of_another_type_is_refused_as_the_simulator_refuses_it(self) -> None:
+        bad = json.loads(json.dumps(POLICY))
+        bad["issued_utc"] = 20261204
+        bad["rules"][0]["note"] = ["no"]
+        bad["rules"][1]["link"] = 3
+        text = "\n".join(gpupolicy.check(bad))
+        for expected in ("issued_utc: text", "note: text", "link: text"):
+            self.assertIn(expected, text)
+
     def test_the_tables_are_the_simulators(self) -> None:
         source = (ROOT.parent.parent / "utilities" / "crashdump_format.cpp").read_text(encoding="utf-8")
         ranges = [(int(low, 16), int(high, 16), name) for low, high, name in

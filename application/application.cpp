@@ -266,6 +266,17 @@ void mark_gfx_start(bool const Starting)
 // the question about the report of the last crash, asked before the renderer starts when that crash came while it started: the window
 // of the question is drawn by the renderer (run_crashgui()), so a crash in its start, which repeats at every start, would never let it
 // show. a box of the system asks instead, on Windows, where the reports are made
+// the crash made on purpose for Moment, if armed; -crashtest fatal reports an error first, as a device lost is reported
+// before the crash it leads to
+void trigger_crash_test(crashdump::CrashTestMoment const Moment)
+{
+	if (crashdump::CrashTestReportsFirst(Moment))
+	{
+		crashdump::ReportFatal("crash_test", "crash test: an error reported before the crash");
+	}
+	crashdump::TriggerCrashTest(Moment);
+}
+
 void ask_crash_report_before_gfx()
 {
 #if defined(WITH_CRASHPAD) && defined(_WIN32)
@@ -541,7 +552,7 @@ int eu07_application::init(int Argc, char *Argv[])
 			WriteLog("Started in the safe mode of the starter");
 	}
 	// a crash made on purpose at the start (-crashtest <kind> startup), the log already being written
-	crashdump::TriggerCrashTest(crashdump::CrashTestMoment::startup);
+	trigger_crash_test(crashdump::CrashTestMoment::startup);
 
 	// the run's seed, settled once and kept in Globals: the engines come out of it.
 	// narrowed on purpose - mt19937 and seed_of() both work on 32 bits, and that is
@@ -881,7 +892,7 @@ int eu07_application::run()
 		if (auto const shown{m_modestack.top()}; (shown == mode::driver) || (shown == mode::editor))
 		{
 			crashdump::MarkFirstFrame();
-			crashdump::TriggerCrashTest(crashdump::CrashTestMoment::afterLoad);
+			trigger_crash_test(crashdump::CrashTestMoment::afterLoad);
 		}
 
 		m_modes[m_modestack.top()]->on_event_poll();
@@ -1721,16 +1732,16 @@ void eu07_application::apply_gpu_policy()
 		WriteLog(std::format("gpu policy {}: {}, driver {}: rule {} ({}){}{}{}{}", policy->version, adapter->description, gpu.driverVersion, rule->id,
 		                     gpupolicy::ActionName(rule->action), rule->note.empty() ? "" : ": ", rule->note, rule->link.empty() ? "" : " ", rule->link));
 	}
-	if ((verdict.decisive == nullptr) || (verdict.action == gpupolicy::Action::warn))
-	{
-		return;
-	}
 	// the reports of this run say it ran on a card the project doesn't support, so they don't weigh as the simulator's own bugs
-	crashreport_add_info("gpu_unsupported", verdict.decisive->id);
-	if ((verdict.action == gpupolicy::Action::useOpenGl) && (Global.GfxRenderer == "vulkan"))
+	if (auto const *unsupported{gpupolicy::FirstOf(verdict, gpupolicy::Action::unsupported)}; unsupported != nullptr)
 	{
-		WriteLog("gfxrenderer vulkan: not used on this card (gpu policy rule " + verdict.decisive->id + "), using opengl");
-		crashreport_add_info("gfxrenderer_fallback", "gpu policy rule " + verdict.decisive->id);
+		crashreport_add_info("gpu_unsupported", unsupported->id);
+	}
+	// moved to opengl, the run is on a renderer the project supports: not marked for that
+	if (auto const *opengl{gpupolicy::FirstOf(verdict, gpupolicy::Action::useOpenGl)}; (opengl != nullptr) && (Global.GfxRenderer == "vulkan"))
+	{
+		WriteLog("gfxrenderer vulkan: not used on this card (gpu policy rule " + opengl->id + "), using opengl");
+		crashreport_add_info("gfxrenderer_fallback", "gpu policy rule " + opengl->id);
 		Global.GfxRenderer = "default";
 	}
 }
