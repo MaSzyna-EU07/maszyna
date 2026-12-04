@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace vk14
 {
@@ -103,6 +104,27 @@ struct job_ticket
 	int idle;
 	std::atomic<bool> taken{false};
 };
+
+// the sampler of a texture of the scene by the traits of its file: s clamps u, t clamps v, each on its own (opengl_texture sets
+// GL_TEXTURE_WRAP_S and GL_TEXTURE_WRAP_T apart). a forest wall with the t trait repeats along its length
+VkSampler scene_sampler(samplers const &Samplers, std::string_view const Traits)
+{
+	auto const clamps{Traits.find('s') != std::string_view::npos};
+	auto const clampt{Traits.find('t') != std::string_view::npos};
+	if (clamps && clampt)
+	{
+		return Samplers.clamp_aniso;
+	}
+	if (clamps)
+	{
+		return Samplers.clamp_s_aniso;
+	}
+	if (clampt)
+	{
+		return Samplers.clamp_t_aniso;
+	}
+	return Samplers.repeat_aniso;
+}
 
 } // namespace
 
@@ -946,9 +968,8 @@ vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
 		return failed();
 	}
 
-	// the traits of the file: clamped along s or t
-	auto const clamped{(traits.find('s') != std::string::npos) || (traits.find('t') != std::string::npos)};
-	auto const sampler{clamped ? m_resources.sampling->clamp_aniso : m_resources.sampling->repeat_aniso};
+	// the traits of the file: clamped along s, along t or both, each axis on its own as in the opengl renderer
+	auto const sampler{scene_sampler(*m_resources.sampling, traits)};
 	if (Background)
 	{
 		// the thread of the renderer puts it in the table (publish())
