@@ -480,15 +480,18 @@ void TDynamicObject::split_at( TTrack &Switch ) {
      || DebugModeFlag ) {
         return;
     }
-    auto const rules { run_through_rules() };
+    auto const rules { switch_fork::configured_rules() };
     auto const set { Switch.SwitchExtension->CurrentIndex & 1 };
-    if( rules.tells ) {
+    if( rules.tells_damage
+     && false == Switch.SwitchExtension->m_splittold ) {
+        // once for a switch, not for each vehicle of each train running onto it
+        Switch.SwitchExtension->m_splittold = true;
         WriteLog(
             "derailment monitor: " + physics->Name + " ran onto switch \"" + switch_name( &Switch ) + "\" from its points, run through before:"
             " physics.derailment new pushes its loose blades over to way " + std::to_string( switch_fork::pushed_over( set ) )
             + " under it, its axles after the first one run forked" );
     }
-    if( false == rules.derails ) {
+    if( false == rules.splits ) {
         return;
     }
     // the flange of its leading wheel pushes the loose blades over: the axles after it take the other way, as at a switch
@@ -509,7 +512,8 @@ void TDynamicObject::fork_past( fork_watch &Watch, int const Side, std::string c
     switch( Global.derailment ) {
         case global_settings::derailment_model::physical: {
             Watch.told = true;
-            if( Watch.Switch->run_through() ) {
+            if( Watch.Switch->run_through()
+             && switch_fork::configured_rules().splits ) {
                 // the loose blades of a switch run through before put it on the two ways: split by the switch
                 physics->derail_at_switch( Side, derailment::reason::split_switch, "running forked on a switch run through before, " + Why );
             }

@@ -342,7 +342,7 @@ void capture_tracks(document &Document)
 			continue;
 		auto &entry{Document.add("switch", track_reference(track)).set("state", track->GetSwitchState()).set("velocity", track->velocity_limit())};
 		if (auto const *extension{track->SwitchExtension.get()}; extension != nullptr)
-			set_switch_damage(entry, {extension->m_runthrough, extension->m_throwrefusaltold});
+			set_switch_damage(entry, {extension->m_runthrough, extension->m_throwrefusaltold, extension->m_splittold});
 	}
 	for (auto const *track : Paths.sequence())
 	{
@@ -432,6 +432,7 @@ bool apply_switch(record const &Entry)
 		auto const damage{read_switch_damage(Entry)};
 		track->SwitchExtension->m_runthrough = damage.runthrough;
 		track->SwitchExtension->m_throwrefusaltold = damage.told;
+		track->SwitchExtension->m_splittold = damage.splittold;
 	}
 	return true;
 }

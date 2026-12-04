@@ -744,14 +744,18 @@ void set_switch_damage(record &Entry, switch_damage const &Damage)
 	Entry.set("runthrough", true);
 	if (Damage.told)
 		Entry.set("runthroughtold", true);
+	if (Damage.splittold)
+		Entry.set("runthroughsplittold", true);
 }
 
 switch_damage read_switch_damage(record const &Entry)
 {
 	switch_damage damage;
 	Entry.get("runthrough", damage.runthrough);
-	if (damage.runthrough)
-		Entry.get("runthroughtold", damage.told);
+	if (false == damage.runthrough)
+		return damage;
+	Entry.get("runthroughtold", damage.told);
+	Entry.get("runthroughsplittold", damage.splittold);
 	return damage;
 }
 

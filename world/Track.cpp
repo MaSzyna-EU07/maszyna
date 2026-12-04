@@ -2334,14 +2334,14 @@ void mark_run_through( TTrack &Track, TDynamicObject &o ) {
      || DebugModeFlag ) {
         return;
     }
-    auto const rules { run_through_rules() };
+    auto const rules { switch_fork::configured_rules() };
     auto const why { std::format(
         "running through switch \"{}\" set the other way at {:.0f} km/h, more than the {:.0f} km/h its blades and lock are taken to stand",
         Track.name(), speed, switch_fork::run_through_speed ) };
     if( rules.derails ) {
         o.physics->derail_at_switch( 0, derailment::reason::run_through, why );
     }
-    else if( rules.tells ) {
+    else if( rules.tells_derail ) {
         WriteLog( "derailment monitor: " + o.name() + " derailed " + why );
     }
 }
@@ -2386,15 +2386,6 @@ void trail_switch( TTrack &Track, int const i, TDynamicObject *o ) {
 
 } // namespace
 
-switch_fork::run_through_rules run_through_rules() {
-
-    switch( Global.derailment ) {
-        case global_settings::derailment_model::physical: { return switch_fork::rules_of( switch_fork::run_through_model::physical ); }
-        case global_settings::derailment_model::monitor: { return switch_fork::rules_of( switch_fork::run_through_model::monitor ); }
-        default: { return switch_fork::rules_of( switch_fork::run_through_model::legacy ); }
-    }
-}
-
 bool TTrack::run_through() const {
 
     return eType == tt_Switch && SwitchExtension != nullptr && SwitchExtension->m_runthrough;
@@ -2406,13 +2397,13 @@ bool TTrack::throw_refused( int const State ) {
      || ( State & 1 ) == SwitchExtension->CurrentIndex ) {
         return false;
     }
-    auto const rules { run_through_rules() };
+    auto const rules { switch_fork::configured_rules() };
     if( false == SwitchExtension->m_throwrefusaltold ) {
         if( rules.refuses_throws ) {
             SwitchExtension->m_throwrefusaltold = true;
             WriteLog( "switch " + name() + " was run through: out of use until checked, its throws refused" );
         }
-        else if( rules.tells ) {
+        else if( rules.tells_damage ) {
             SwitchExtension->m_throwrefusaltold = true;
             WriteLog( "derailment monitor: switch " + name() + " was run through, physics.derailment new refuses its throws" );
         }

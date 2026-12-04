@@ -183,7 +183,9 @@ switch zwr02 run through by ep07-424 at 23 km/h
 ```
 
 Only a vehicle moving on a loaded scenery counts: one laid onto the tracks as the scenery loads, across a switch set
-the other way, throws it as before and damages nothing. With `physics.derailment new`:
+the other way, throws it as before and damages nothing. With `physics.derailment new` and
+`physics.derailment.runthrough yes` (the damage of a run-through has its own key, default `no`: existing sceneries trail
+through switches set against the train in ordinary play, see below):
 
 - the damaged switch is out of use, as the rules of PKP PLK have it until it's checked on site (Ir-1 § 5 ust. 14,
   Ie-10 (E-18) § 29-30):
@@ -194,13 +196,22 @@ the other way, throws it as before and damages nothing. With `physics.derailment
   forbids): the flange of its leading wheel pushes the loose blades over to the other way (`Switch "<name>", run through
   before, gave way under <vehicle> ...`), the axles after it take that way and the vehicle runs forked, as at a switch
   thrown under it: past the limits of forked running it leaves the rails (`Bad driving: <vehicle> derailed running
-  forked on a switch run through before, ...`, cause 15 `split_switch`);
+  forked on a switch run through before, ...`, cause 15 `split_switch`).
+
+With `physics.derailment new` alone:
+
 - a vehicle running through faster than 60 km/h (`switch_fork::run_through_speed`, a guess above the run-throughs at up
   to 53 km/h that didn't derail in the reports of PKBWK) leaves the rails at it (cause 14 `run_through`).
 
-With `monitor` (the default) nothing of that happens: the log tells what `new` would do (`derailment monitor: switch
-<name> was run through, physics.derailment new refuses its throws`, `derailment monitor: <vehicle> ran onto switch
-"<name>" from its points, run through before: ...`). `old` and `off`: the log line of the run-through only.
+With `physics.derailment.runthrough no` (the default) the run-through is still told in the log, kept by the switch
+(and by the snapshots) and given to the scenery, but the switch obeys the throws and is run over from its points as
+before.
+
+With `monitor` (the default) nothing of that happens: the log tells what `new` would do with the same
+`physics.derailment.runthrough`, once for a switch (`derailment monitor: switch <name> was run through,
+physics.derailment new refuses its throws`, `derailment monitor: <vehicle> ran onto switch "<name>" from its points, run
+through before: ...`, both with `physics.derailment.runthrough yes` only; `derailment monitor: <vehicle> derailed running
+through switch ...` over 60 km/h). `old` and `off`: the log line of the run-through only.
 
 A scenery that wants to react declares the memory cell and the event `__simulation.runthrough`, as for a derailment:
 the cell gets the text `<switch> <vehicle>`, value 1 the speed [km/h], value 2 the way the blades were pushed over to,
@@ -770,9 +781,10 @@ event checks the switch and the way in the cell.
 | case | what | result |
 | --- | --- | --- |
 | `eu07_td_switch_run_through_trailing` | the timetable train (EU07 and three coaches) runs through at 40 km/h | stays on the rails, the switch is told run through, the scenery is told; stops at Przystanek after 1403 m |
-| `eu07_td_switch_run_through_trailing_new` | as above, `physics.derailment new`; the switch thrown back to track 2 under the coaches once the locomotive is on the line | under 60 km/h it stays on the rails; the throw is refused, the coaches go on along track 1 |
-| `eu07_td_switch_run_through_backs` | an EU07 alone runs through at 26 km/h, stops on the line before a memory cell at stop at z 1500, changes direction and backs over `zwr02` from its points | `monitor`: backs onto track 1 on the rails, the log tells what `new` would do; passes on `tdo_n1744` |
-| `eu07_td_switch_run_through_backs_derails` | as above, `physics.derailment new` | its leading wheel pushes the loose blades to track 2, the rear bogie takes it: forked, it derails (`split_switch`) at 32 km/h, which ends the test |
+| `eu07_td_switch_run_through_trailing_new` | as above, `physics.derailment new` and `physics.derailment.runthrough yes`; the switch thrown back to track 2 under the coaches once the locomotive is on the line | under 60 km/h it stays on the rails; the throw is refused, the coaches go on along track 1 |
+| `eu07_td_switch_run_through_backs` | an EU07 alone runs through at 26 km/h, stops on the line before a memory cell at stop at z 1500, changes direction and backs over `zwr02` from its points; `physics.derailment.runthrough yes` | `monitor`: backs onto track 1 on the rails, the log tells what `new` would do; passes on `tdo_n1744` |
+| `eu07_td_switch_run_through_backs_new` | as above, `physics.derailment new`, `physics.derailment.runthrough` left at `no` | the run-through is told, the blades aren't pushed over: backs onto track 1 on the rails; passes on `tdo_n1744` |
+| `eu07_td_switch_run_through_backs_derails` | as above, `physics.derailment new` and `physics.derailment.runthrough yes` | its leading wheel pushes the loose blades to track 2, the rear bogie takes it: forked, it derails (`split_switch`) at 32 km/h, which ends the test |
 
 ### Snapshot cases
 

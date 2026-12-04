@@ -1,5 +1,5 @@
 {
-  "description": "As eu07_td_switch_run_through_backs, with physics.derailment new: backing over zwr02 from its points, run through before, the EU07 pushes its loose blades over with its leading wheel, its rear bogie takes the other way and the locomotive runs forked: past the limit of its bogies it leaves the rails (cause split_switch), and with test.fail_on_derailment the derailment ends the test.",
+  "description": "As eu07_td_switch_run_through_backs, with physics.derailment new and physics.derailment.runthrough yes: backing over zwr02 from its points, run through before, the EU07 pushes its loose blades over with its leading wheel, its rear bogie takes the other way and the locomotive runs forked: past the limit of its bogies it leaves the rails (cause split_switch), and with test.fail_on_derailment the derailment ends the test.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_switch_run_through.scn",
@@ -30,7 +30,8 @@
   },
   "ini": [
     "gfxrenderer null",
-    "physics.derailment new"
+    "physics.derailment new",
+    "physics.derailment.runthrough yes"
   ],
   "test_config": [
     "test.timeout 500",

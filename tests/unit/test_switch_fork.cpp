@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "world/switchfork.h"
+#include "utilities/Globals.h"
 
 #include <algorithm>
 #include <cmath>
@@ -374,23 +375,107 @@ TEST_CASE("switch run through: the speed it derails over") {
 }
 
 TEST_CASE("switch run through: what physics.derailment does about it") {
-	SUBCASE("new refuses the throws and derails, telling nothing more") {
-		auto const rules{sf::rules_of(sf::run_through_model::physical)};
+	SUBCASE("new with physics.derailment.runthrough yes refuses the throws, splits and derails, telling nothing more") {
+		auto const rules{sf::rules_of(sf::run_through_model::physical, true)};
 		CHECK(rules.refuses_throws);
+		CHECK(rules.splits);
 		CHECK(rules.derails);
-		CHECK_FALSE(rules.tells);
+		CHECK_FALSE(rules.tells_damage);
+		CHECK_FALSE(rules.tells_derail);
 	}
-	SUBCASE("monitor changes nothing, the log tells") {
-		auto const rules{sf::rules_of(sf::run_through_model::monitor)};
+	SUBCASE("new with physics.derailment.runthrough no: the throws obeyed, nothing split, only a run-through too fast derails") {
+		auto const rules{sf::rules_of(sf::run_through_model::physical, false)};
 		CHECK_FALSE(rules.refuses_throws);
-		CHECK_FALSE(rules.derails);
-		CHECK(rules.tells);
+		CHECK_FALSE(rules.splits);
+		CHECK(rules.derails);
+		CHECK_FALSE(rules.tells_damage);
+		CHECK_FALSE(rules.tells_derail);
 	}
-	SUBCASE("old and off: the log line of the run-through and the damage only") {
-		auto const rules{sf::rules_of(sf::run_through_model::legacy)};
+	SUBCASE("monitor changes nothing, the log tells what new would do with the same physics.derailment.runthrough") {
+		for (auto const damage : {false, true}) {
+			CAPTURE(damage);
+			auto const rules{sf::rules_of(sf::run_through_model::monitor, damage)};
+			CHECK_FALSE(rules.refuses_throws);
+			CHECK_FALSE(rules.splits);
+			CHECK_FALSE(rules.derails);
+			CHECK(rules.tells_damage == damage);
+			CHECK(rules.tells_derail);
+		}
+	}
+	SUBCASE("old and off: the log line of the run-through and the damage only, whatever physics.derailment.runthrough") {
+		for (auto const damage : {false, true}) {
+			CAPTURE(damage);
+			auto const rules{sf::rules_of(sf::run_through_model::legacy, damage)};
+			CHECK_FALSE(rules.refuses_throws);
+			CHECK_FALSE(rules.splits);
+			CHECK_FALSE(rules.derails);
+			CHECK_FALSE(rules.tells_damage);
+			CHECK_FALSE(rules.tells_derail);
+		}
+	}
+}
+
+namespace {
+
+// physics.derailment and physics.derailment.runthrough for the test, restored after it
+class run_through_setting {
+public:
+	run_through_setting(global_settings::derailment_model const Model, bool const Damage) :
+	    m_model{Global.derailment}, m_damage{Global.derailment_run_through_damage} {
+		Global.derailment = Model;
+		Global.derailment_run_through_damage = Damage;
+	}
+	~run_through_setting() {
+		Global.derailment = m_model;
+		Global.derailment_run_through_damage = m_damage;
+	}
+	run_through_setting(run_through_setting const &) = delete;
+	run_through_setting &operator=(run_through_setting const &) = delete;
+
+private:
+	global_settings::derailment_model m_model;
+	bool m_damage;
+};
+
+} // namespace
+
+TEST_CASE("switch run through: physics.derailment.runthrough, off by default, gates the damage of new") {
+	using model = global_settings::derailment_model;
+	// off until the bundled sceneries are checked: they trail through switches set against the train in ordinary play
+	CHECK_FALSE(global_settings{}.derailment_run_through_damage);
+	SUBCASE("new with the default: the switch obeys the signaller, a train from its points isn't split") {
+		run_through_setting const setting{model::physical, false};
+		auto const rules{sf::configured_rules()};
 		CHECK_FALSE(rules.refuses_throws);
-		CHECK_FALSE(rules.derails);
-		CHECK_FALSE(rules.tells);
+		CHECK_FALSE(rules.splits);
+		CHECK(rules.derails);
+	}
+	SUBCASE("new with yes: out of use, a train from its points split") {
+		run_through_setting const setting{model::physical, true};
+		auto const rules{sf::configured_rules()};
+		CHECK(rules.refuses_throws);
+		CHECK(rules.splits);
+		CHECK(rules.derails);
+	}
+	SUBCASE("monitor tells the damage only with yes") {
+		{
+			run_through_setting const setting{model::monitor, false};
+			CHECK_FALSE(sf::configured_rules().tells_damage);
+			CHECK(sf::configured_rules().tells_derail);
+		}
+		run_through_setting const setting{model::monitor, true};
+		CHECK(sf::configured_rules().tells_damage);
+		CHECK_FALSE(sf::configured_rules().refuses_throws);
+	}
+	SUBCASE("old and off: nothing, with yes too") {
+		for (auto const derailment : {model::old, model::off}) {
+			run_through_setting const setting{derailment, true};
+			auto const rules{sf::configured_rules()};
+			CHECK_FALSE(rules.refuses_throws);
+			CHECK_FALSE(rules.splits);
+			CHECK_FALSE(rules.derails);
+			CHECK_FALSE(rules.tells_damage);
+		}
 	}
 }
 

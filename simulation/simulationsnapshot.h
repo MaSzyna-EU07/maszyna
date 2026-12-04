@@ -228,12 +228,14 @@ bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
 std::string fingerprint_changes(record const &Saved, record const &Now);
 // the damage of a switch run through from its frog end (world/switchfork.h): out of use for the rest of the run, its
-// throws refused. the entry of the switch has "runthrough 1" for it, and "runthroughtold 1" once the log told that a
-// throw of it was refused, which the log tells once. a switch which wasn't run through has neither key, as have the
-// switches of the snapshots taken before the damage was kept: those come back undamaged
+// throws refused. the entry of the switch has "runthrough 1" for it, "runthroughtold 1" once the log told that a
+// throw of it was refused, and "runthroughsplittold 1" once monitor told that a vehicle would split on it, which the log
+// tells once each. a switch which wasn't run through has none of the keys, as have the switches of the snapshots taken
+// before the damage was kept: those come back undamaged
 struct switch_damage {
 	bool runthrough{false};
 	bool told{false}; // the log told a throw of it was (or, monitor, would be) refused
+	bool splittold{false}; // monitor: the log told a vehicle running onto it from its points would split on it
 
 	bool operator==(switch_damage const &) const = default;
 };

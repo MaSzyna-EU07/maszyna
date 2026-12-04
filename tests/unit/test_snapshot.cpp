@@ -276,6 +276,19 @@ TEST_CASE("snapshot: a switch run through comes back damaged, one of an older sn
 		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{true, true});
 		CHECK(read.find("switch", "zwr02")->value("state", 0) == 1);
 	}
+	SUBCASE("run through under monitor, a split on it told: told once, after the snapshot too")
+	{
+		snapshot::document document;
+		document.add("snapshot", "1").set("scenery", "td.scn");
+		snapshot::set_switch_damage(document.add("switch", "zwr02").set("state", 0), {true, false, true});
+		auto const text{snapshot::to_text(document)};
+		CHECK(text.find("runthroughsplittold 1") != std::string::npos);
+		CHECK(text.find("runthroughtold") == std::string::npos);
+		auto const read{snapshot::parse(text)};
+		CHECK(read.problems.empty());
+		REQUIRE(read.find("switch", "zwr02") != nullptr);
+		CHECK(snapshot::read_switch_damage(*read.find("switch", "zwr02")) == snapshot::switch_damage{true, false, true});
+	}
 	SUBCASE("run through, no throw of it refused yet")
 	{
 		snapshot::record entry{"switch", "zwr02"};

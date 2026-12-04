@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/switchfork.h"
 
+#include "utilities/Globals.h"
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -99,13 +101,33 @@ bool run_through_derails(double const Speed) {
 	return std::abs(Speed) > run_through_speed;
 }
 
-run_through_rules rules_of(run_through_model const Model) {
+run_through_rules rules_of(run_through_model const Model, bool const Damage) {
+	run_through_rules rules;
 	switch (Model) {
-	case run_through_model::physical: return {true, true, false};
-	case run_through_model::monitor: return {false, false, true};
+	case run_through_model::physical:
+		rules.refuses_throws = Damage;
+		rules.splits = Damage;
+		rules.derails = true;
+		break;
+	case run_through_model::monitor:
+		rules.tells_damage = Damage;
+		rules.tells_derail = true;
+		break;
 	case run_through_model::legacy:
-	default: return {};
+	default: break;
 	}
+	return rules;
+}
+
+run_through_rules configured_rules() {
+	auto model{run_through_model::legacy};
+	if (Global.derailment == global_settings::derailment_model::physical) {
+		model = run_through_model::physical;
+	}
+	else if (Global.derailment == global_settings::derailment_model::monitor) {
+		model = run_through_model::monitor;
+	}
+	return rules_of(model, Global.derailment_run_through_damage);
 }
 
 std::string run_through_text(std::string_view const Switch, std::string_view const Vehicle, double const Speed) {

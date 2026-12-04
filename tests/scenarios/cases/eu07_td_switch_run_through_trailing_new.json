@@ -1,5 +1,5 @@
 {
-  "description": "As eu07_td_switch_run_through_trailing, with physics.derailment new: under the 60 km/h of switch_fork::run_through_speed the train runs through zwr02 and stays on the rails, the switch is damaged. When the locomotive has run onto the line (event2 of tdo_n145) an event throws zwr02 back to track 2 under the coaches, as a signaller's lever would: the switch run through is out of use, the throw is refused (told once in the log), and the coaches go on along track 1 as before.",
+  "description": "As eu07_td_switch_run_through_trailing, with physics.derailment new and physics.derailment.runthrough yes: under the 60 km/h of switch_fork::run_through_speed the train runs through zwr02 and stays on the rails, the switch is damaged. When the locomotive has run onto the line (event2 of tdo_n145) an event throws zwr02 back to track 2 under the coaches, as a signaller's lever would: the switch run through is out of use, the throw is refused (told once in the log), and the coaches go on along track 1 as before.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_switch_run_through.scn",
@@ -23,7 +23,8 @@
   },
   "ini": [
     "gfxrenderer null",
-    "physics.derailment new"
+    "physics.derailment new",
+    "physics.derailment.runthrough yes"
   ],
   "duration": 300,
   "timeout": 600,

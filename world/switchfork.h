@@ -107,11 +107,15 @@ double heading(double X, double Z);
 // of PKP PLK take such a switch out of use until it's been checked on site (Ir-1 § 5 ust. 14, Id-4 annex 17, Ie-10 (E-18)
 // §29 ust. 5 and §30), and forbid the train that ran through it to back over it (Ir-9 § 9 ust. 10): the blades, locked no
 // more, may gape or stand between the two ways, and a move from the points splits on them. here the switch stays damaged
-// for the rest of the run: physics.derailment new refuses the throws of the events (the signaller's levers among them),
-// and the flange of the leading wheel of each vehicle running onto it from its points pushes the loose blades over to the
-// other way: the axles after it take that way, the vehicle runs forked and the limits of forked running above derail it
-// (TDynamicObject::split_at()). monitor tells both in the log and changes nothing; old and off neither. every switch is
-// taken as trailable, as it always was here: it's thrown by the wheels, not left between the ways
+// for the rest of the run. with physics.derailment new and physics.derailment.runthrough yes the damage acts: the throws
+// of the events (the signaller's levers among them) are refused, and the flange of the leading wheel of each vehicle
+// running onto it from its points pushes the loose blades over to the other way: the axles after it take that way, the
+// vehicle runs forked and the limits of forked running above derail it (TDynamicObject::split_at()). monitor with
+// physics.derailment.runthrough yes tells both in the log, once for a switch, and changes nothing. with
+// physics.derailment.runthrough no (the default: existing sceneries trail through switches set against the train in
+// ordinary play) the run-through is told in the log and kept as before, but nothing comes of it. old and off: the log
+// line only. every switch is taken as trailable, as it always was here: it's thrown by the wheels, not left between the
+// ways
 
 // the axle came onto the switch from its frog end by the way Path [0, 1]; the switch is set the Set way: it runs through
 bool runs_through(int Path, int Set);
@@ -136,10 +140,17 @@ enum class run_through_model {
 };
 struct run_through_rules {
 	bool refuses_throws{false}; // the throws of the events are refused
-	bool derails{false}; // a vehicle the switch splits, or that runs through it too fast, leaves the rails
-	bool tells{false}; // the log tells what new would do: a throw it would refuse, a vehicle it would derail
+	bool splits{false}; // a vehicle running onto the switch from its points pushes its loose blades over, and runs forked
+	bool derails{false}; // a vehicle running through it too fast leaves the rails
+	bool tells_damage{false}; // the log tells a throw new would refuse and a vehicle it would split
+	bool tells_derail{false}; // the log tells a vehicle new would derail running through too fast
 };
-run_through_rules rules_of(run_through_model Model);
+// the rules of a model. Damage, physics.derailment.runthrough: the damage of a switch run through acts (new) or is told
+// (monitor), its throws refused and the vehicles running onto it from its points split. without it, only a run-through
+// too fast derails (new) or is told (monitor)
+run_through_rules rules_of(run_through_model Model, bool Damage);
+// the rules of physics.derailment and physics.derailment.runthrough as eu07.ini set them (Global)
+run_through_rules configured_rules();
 
 // the log line of a run-through: "switch <name> run through by <vehicle> at <speed> km/h"
 std::string run_through_text(std::string_view Switch, std::string_view Vehicle, double Speed);

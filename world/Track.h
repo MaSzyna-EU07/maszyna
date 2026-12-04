@@ -56,9 +56,6 @@ enum TEnvironmentType {
 
 class basic_event;
 class TTrack;
-
-// what the physics.derailment set does about a switch run through (world/switchfork.h)
-switch_fork::run_through_rules run_through_rules();
 class TGroundNode;
 class TSubRect;
 class TTraction;
@@ -114,6 +111,7 @@ class TSwitchExtension
            *evMinus = nullptr; // zdarzenia sygnalizacji rozprucia
     bool m_runthrough { false }; // run through by a vehicle: damaged for the rest of the run (world/switchfork.h)
     bool m_throwrefusaltold { false }; // the log told a throw of it was (or, monitor, would be) refused
+    bool m_splittold { false }; // monitor: the log told a vehicle running onto it from its points would split on it
     float fVelocity = -1.0; // maksymalne ograniczenie prędkości (ustawianej eventem)
 	glm::dvec3 vTrans; // docelowa translacja przesuwnicy
     material_handle m_material3 = 0; // texture of auto generated switch trackbed
@@ -349,8 +347,9 @@ public:
     bool SwitchForced(int i, TDynamicObject *o);
     // a switch run through by a vehicle (world/switchfork.h), damaged
     bool run_through() const;
-    // a throw of the switch to the State by an event: physics.derailment new refuses it at a switch run through,
-    // monitor tells it would. true when it's refused, the log told once for the switch
+    // a throw of the switch to the State by an event: physics.derailment new with physics.derailment.runthrough yes
+    // refuses it at a switch run through, monitor with it tells it would. true when it's refused, the log told once
+    // for the switch
     bool throw_refused( int State );
     int CrossSegment(int from, int into);
     inline int GetSwitchState() {
