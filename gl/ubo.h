@@ -109,6 +109,13 @@ namespace gl
     // the probe of the cab drawn last, a small level of its albedo, which the drawing of the probe reads to tell where the windows of
     // the cab are (gfx::cab_probe, gl::scene_ubs::cab_probe_sun). bound directly, like the ones above
     const size_t CAB_PROBE_MASK_TEX = MAX_TEXTURES + HELPER_TEXTURES + 19;
+    // the snow lying around the camera (opengl46_snow, snow.glsl): a texel of four floats (RGBA32F) for every texel of the maps of
+    // the occlusion of the sky (gfx::sky_occlusion), toroidal as they are: the height of the surface of the snow, its depth, the
+    // ceiling over it and how much it is blown off (-1) or blown in (1). a texture and not a storage buffer: integrated Intel
+    // graphics offer 16 storage buffer points, and the point 18 it had was the one of the cells of the rain as well. bound directly
+    // with every pass, a stand-in of one texel without the drifts (20 and 21 are WATER_SNOW_*_TEX, below; 22 is left to the haze
+    // of the snow the vehicles throw up, #577)
+    const size_t SNOW_CELLS_TEX = MAX_TEXTURES + HELPER_TEXTURES + 23;
 
     struct scene_ubs
     {
@@ -502,11 +509,7 @@ namespace gl
     // compute passes
     const GLuint CAB_PROBE_UBO_BINDING = 7;
     const GLuint CAB_PROBE_SSBO_BINDING = 9;
-    // the snow lying around the camera (opengl46_snow, snow.glsl): a cell of four floats for every texel of the maps of the occlusion
-    // of the sky (gfx::sky_occlusion), toroidal as they are: the height of the surface of the snow, its depth, the ceiling over it and
-    // how much it is blown off (-1) or blown in (1). bound with every pass, a stand-in of one cell without them
-    const GLuint SNOW_SSBO_BINDING = 18;
-    // the work groups of the passes working the drifts out, 8x8 cells
+    // the work groups of the passes working the drifts of the snow out (opengl46_snow), 8x8 cells
     const GLuint SNOW_GROUP_SIZE = 8;
     // the face of the level of the probe the spherical harmonics are taken from, at most, and the work group of cabprobe_sh.comp
     const size_t CAB_PROBE_SH_SIZE = 16;

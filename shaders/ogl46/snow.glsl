@@ -16,14 +16,19 @@ const float SNOW_TRACKED = 4.0;
 // snow_settle.comp): higher than that is something else over its width, a platform, a wall, which holds its snow
 const float SNOW_CAP_OVER = 0.3;
 
+// a texture and not a storage buffer: the storage buffer points integrated Intel graphics offer are all taken (gl/ubo.h,
+// MAX_SSBO_BINDINGS). snow_settle.comp writes it as an image, everything else fetches its texels
 #ifdef SNOW_WRITE
-layout(std430, binding = SNOW_SSBO_BINDING) writeonly buffer snow_ssbo
+layout(binding = 0, rgba32f) uniform writeonly image2D snow_cells;
 #else
-layout(std430, binding = SNOW_SSBO_BINDING) readonly buffer snow_ssbo
-#endif
+layout(binding = SNOW_CELLS_TEX) uniform sampler2D snow_cells;
+
+// the cell of a texel of the maps (Texel within them). without the drifts the texture is a stand-in of one texel of nothing
+vec4 snow_cell(ivec2 texel)
 {
-	vec4 snow_cells[];
-};
+	return texelFetch(snow_cells, min(texel, textureSize(snow_cells, 0) - 1), 0);
+}
+#endif
 
 // the hash and the value noise the snow is broken up with
 float snow_hash(vec2 p)
@@ -142,9 +147,10 @@ float snow_coverage(vec3 world, vec3 worldnormal, out float depth, out float exp
 	float depthsum = 0.0;
 	float exposuresum = 0.0;
 	float trackedsum = 0.0;
+	int side = int(sky_occlusion_params.y + 0.5);
 	for (int i = 0; i < 4; ++i)
 	{
-		vec4 cell = snow_cells[cells[i]];
+		vec4 cell = snow_cell(ivec2(cells[i] % side, cells[i] / side));
 		float w = weights[i];
 		if (cell.x < SNOW_NONE)
 		{

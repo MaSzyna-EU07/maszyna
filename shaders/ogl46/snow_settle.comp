@@ -34,12 +34,11 @@ void main()
 	ivec2 texel = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, map.y);
 	if ((texel.x >= map.x) || (texel.y >= map.x))
 		return;
-	int index = texel.y * map.x + texel.x;
 	vec4 here = texelFetch(surface, texel, 0);
 	vec2 own = texelFetch(drifted, texel, 0).xy;
 	if ((here.x < NONE) || (own.x < 0.0))
 	{
-		snow_cells[index] = vec4(SNOW_NONE - 1.0, 0.0, here.y, 0.0);
+		imageStore(snow_cells, texel, vec4(SNOW_NONE - 1.0, 0.0, here.y, 0.0));
 		return;
 	}
 	float sum = 0.0;
@@ -69,5 +68,5 @@ void main()
 		depth = (here.w >= 0.0) ? max(clamp(kept, 0.0, depth), kept - 0.14 + here.w) : clamp(kept, 0.0, depth);
 		buried = here.w > 0.17;
 	}
-	snow_cells[index] = vec4(here.x + depth, depth, (capped && !buried) ? here.z : here.y, own.y);
+	imageStore(snow_cells, texel, vec4(here.x + depth, depth, (capped && !buried) ? here.z : here.y, own.y));
 }
