@@ -86,6 +86,40 @@ TEST_CASE("worker pool: jobs right after one another, and after the threads went
 	}
 }
 
+TEST_CASE("worker pool: a pool whose threads sleep right after each job, as the one of the vulkan renderer")
+{
+	multithreading_on const multithreading;
+	worker_pool pool{std::chrono::microseconds::zero()};
+	auto const threads{worker_pool::capacity()};
+	// back to back: each job wakes the threads it gets a seat for
+	auto failures{0};
+	for (int job = 0; job < 2000; ++job)
+	{
+		if (false == each_once(pool, 1 + job % 97, 2 + job % threads))
+		{
+			++failures;
+		}
+	}
+	CHECK(failures == 0);
+	if (threads < 2)
+	{
+		return;
+	}
+	// a job of two calls which wait for each other ends only if a sleeping thread of the pool is woken for one of them
+	for (int job = 0; job < 20; ++job)
+	{
+		std::atomic<int> arrived{0};
+		pool.run(2, 2, [&arrived](std::size_t) {
+			arrived.fetch_add(1);
+			while (arrived.load() < 2)
+			{
+				std::this_thread::yield();
+			}
+		});
+		CHECK(arrived.load() == 2);
+	}
+}
+
 TEST_CASE("worker pool: the threads of the pool take part in the work")
 {
 	multithreading_on const multithreading;

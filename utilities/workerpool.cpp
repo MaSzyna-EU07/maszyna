@@ -97,14 +97,14 @@ void worker_pool::run(std::size_t const Count, std::size_t const Threads, std::f
 	// the job is set before its ticket: the threads take it from there
 	m_work = &Work;
 	m_count = Count;
-	m_next.store(0, std::memory_order_relaxed); // NOSONAR(cpp:S8417): no thread of the pool looks at it before the seq_cst store of the ticket below publishes it
-	m_finished.store(0, std::memory_order_relaxed); // NOSONAR(cpp:S8417): no thread of the pool looks at it before the seq_cst store of the ticket below publishes it
+	m_next.store(0);
+	m_finished.store(0);
 	{
 		std::scoped_lock lock(m_mutex);
 		m_exception = nullptr;
 	}
 	auto const seats{static_cast<std::uint64_t>(threads - 1)};
-	auto const job{(m_ticket.load(std::memory_order_relaxed) >> seat_bits) + 1}; // NOSONAR(cpp:S8417): only this thread changes the job number, so it reads its own last store
+	auto const job{(m_ticket.load() >> seat_bits) + 1};
 	m_ticket.store((job << seat_bits) | seats);
 	wake(job, 2);
 	// the calling thread works too
@@ -182,10 +182,10 @@ void worker_pool::work(std::function<void(std::size_t)> const &Work, std::size_t
 std::uint64_t worker_pool::next_job(thread_data &Data, std::uint64_t const Seen) const
 {
 	auto ticket{m_ticket.load(std::memory_order_acquire)}; // NOSONAR(cpp:S8417): acquire pairs with the seq_cst store of the ticket, which publishes the job set before it
-	spin_budget budget{spin_time};
+	spin_budget budget{m_lookout};
 	while ((ticket >> seat_bits) == Seen)
 	{
-		if (false == budget.spent())
+		if ((m_lookout > std::chrono::microseconds::zero()) && (false == budget.spent()))
 		{
 			ticket = m_ticket.load(std::memory_order_acquire); // NOSONAR(cpp:S8417): acquire pairs with the seq_cst store of the ticket, which publishes the job set before it
 			continue;
@@ -199,7 +199,7 @@ std::uint64_t worker_pool::next_job(thread_data &Data, std::uint64_t const Seen)
 			Data.start.acquire();
 		}
 		ticket = m_ticket.load(std::memory_order_acquire); // NOSONAR(cpp:S8417): acquire pairs with the seq_cst store of the ticket, which publishes the job set before it
-		budget = spin_budget{spin_time};
+		budget = spin_budget{m_lookout};
 	}
 	return ticket;
 }
