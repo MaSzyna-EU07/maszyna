@@ -57,7 +57,8 @@ SHORT_ID = re.compile(r"^MSZ-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
 REPORT_JSON = "report.json"
 UPLOAD_DUMP = "crash.upload.dmp"
 PACKAGE_NAMES = {REPORT_JSON, UPLOAD_DUMP, "log.txt"}
-SYMBOL_PATH = re.compile(r"^[A-Za-z0-9._+\-]+/[A-Fa-f0-9]+/[A-Za-z0-9._+\-]+$")
+# module/debug id/file; a name starts with a letter, a digit or _, so "." and ".." never lead out of the area
+SYMBOL_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+\-]*/[A-Fa-f0-9]+/[A-Za-z0-9_][A-Za-z0-9._+\-]*$")
 BUILD_NAME = re.compile(r"^[A-Za-z0-9._\-]+\.json$")
 AREA_PATTERNS = {"symbols": SYMBOL_PATH, "builds": BUILD_NAME}
 
@@ -266,7 +267,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self) -> None:
         super().setup()
-        # the TLS handshake of the connection, in its own thread (see TlsServer.get_request)
+        # the TLS handshake of the connection, in its own thread (see TlsServer)
         if hasattr(self.connection, "do_handshake"):
             self.connection.do_handshake()
 
@@ -459,16 +460,12 @@ def make_handler(config: Config, store: Store, limiter: RateLimiter) -> type[Han
 
 
 class TlsServer(ThreadingHTTPServer):
-    """The server speaks HTTPS only. Each connection is wrapped as it is accepted, its handshake done in its own thread
-    (Handler.setup), so a client that never finishes one holds up nobody else."""
+    """The server speaks HTTPS only. Its listening socket is TLS; each accepted connection does its handshake in its
+    own thread (Handler.setup), so a client that never finishes one holds up nobody else."""
 
     def __init__(self, address: tuple[str, int], handler: type[Handler], context: ssl.SSLContext) -> None:
-        self.context = context
         super().__init__(address, handler)
-
-    def get_request(self):
-        connection, address = self.socket.accept()
-        return self.context.wrap_socket(connection, server_side=True, do_handshake_on_connect=False), address
+        self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
 
 
 def tls_context(certificate: str, key: str) -> ssl.SSLContext:
