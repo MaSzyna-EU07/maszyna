@@ -2827,35 +2827,41 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 			++first;
 		}
 	}
-	// second pass draws elements with their own vbos
+	// second pass draws elements with their own vbos: the translucent parts of the model instances and of the vehicles, from the farthest to
+	// the nearest by the distance of each from the camera. the cells go from the farthest to the nearest by their centres, so what lies in
+	// a cell nearer than its centre would be drawn before what lies farther in the next cell, and the order within a cell is none
+	translucentQueue.clear();
+	for (auto first{First}; first != Last; ++first)
 	{
-		auto first{First};
-		while (first != Last)
+		auto const *cell = first->second;
+		if (distant(cell))
 		{
-
-			auto const *cell = first->second;
-			gfx::walk_sync::yield();
-			if (distant(cell))
+			continue;
+		}
+		for (auto *instance : cell->m_instancetranslucent)
+		{
+			translucentQueue.push_back({glm::length2(instance->location() - camera), instance, nullptr});
+		}
+		for (auto *path : cell->m_paths)
+		{
+			for (auto *dynamic : path->Dynamics)
 			{
-				++first;
-				continue;
+				translucentQueue.push_back({glm::length2(dynamic->vPosition - camera), nullptr, dynamic});
 			}
-
-			// translucent parts of instanced models
-			for (auto *instance : cell->m_instancetranslucent)
-			{
-				Render_Alpha(instance);
-			}
-			// translucent parts of vehicles
-			for (auto *path : cell->m_paths)
-			{
-				for (auto *dynamic : path->Dynamics)
-				{
-					Render_Alpha(dynamic);
-				}
-			}
-
-			++first;
+		}
+	}
+	// the order of the cells for the ones at the same distance, so nothing flickers between frames
+	std::ranges::stable_sort(translucentQueue, std::ranges::greater{}, &TranslucentItem::distance);
+	for (auto const &item : translucentQueue)
+	{
+		gfx::walk_sync::yield();
+		if (item.instance != nullptr)
+		{
+			Render_Alpha(item.instance);
+		}
+		else
+		{
+			Render_Alpha(item.vehicle);
 		}
 	}
 	// third pass draws the wires;

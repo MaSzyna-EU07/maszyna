@@ -381,6 +381,15 @@ class scene_walk
 	renderpass_config m_renderpass; // parameters for current render pass
 	section_sequence m_sectionqueue; // list of sections in current render pass
 	cell_sequence m_cellqueue;
+	// a model instance or a vehicle with translucent parts, with the square of its distance from the camera: those of all the cells of
+	// the pass are drawn from the farthest to the nearest, so the nearer ones blend over the farther ones whichever cells they're in
+	struct TranslucentItem
+	{
+		double distance{0.0};
+		TAnimModel *instance{nullptr};
+		TDynamicObject *vehicle{nullptr};
+	};
+	std::vector<TranslucentItem> translucentQueue; // kept from pass to pass for its allocation
 	// frame-level accumulation of per-cell opaque instance buckets. Each visited
 	// cell's buckets are merged here keyed by (TModel3d*, skins), so that
 	// Render_Instanced() runs once per unique model across the whole pass instead
