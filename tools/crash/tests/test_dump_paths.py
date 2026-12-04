@@ -15,9 +15,9 @@ import dump_paths  # noqa: E402
 from crashlib import inside  # noqa: E402
 
 
-def minidump(names: list[str], extra: bytes = b"") -> bytes:
-    """A minidump with a module list of the given names and nothing else of use."""
-    header_size, directory_size = 32, 12
+def minidump(names: list[str], extra: bytes = b"", stack: bytes = b"") -> bytes:
+    """A minidump with a module list of the given names, and with a stack a thread list of one thread (id 7) when given."""
+    header_size, directory_size = 32, 12 * (2 if stack else 1)
     module_list = header_size + directory_size
     strings = module_list + 4 + len(names) * dump_paths.MODULE_SIZE
     body = bytearray(struct.pack("<I", len(names)))
@@ -31,9 +31,15 @@ def minidump(names: list[str], extra: bytes = b"") -> bytes:
         blobs += struct.pack("<I", len(encoded)) + encoded
     header = bytearray(header_size)
     header[:4] = b"MDMP"
-    struct.pack_into("<II", header, 8, 1, header_size)
+    struct.pack_into("<II", header, 8, 2 if stack else 1, header_size)
     directory = struct.pack("<III", dump_paths.MODULE_LIST_STREAM, len(body), module_list)
-    return bytes(header) + directory + bytes(body) + bytes(blobs) + extra
+    if not stack:
+        return bytes(header) + directory + bytes(body) + bytes(blobs) + extra
+    threads = module_list + len(body) + len(blobs)
+    stack_rva = threads + 4 + dump_paths.THREAD_SIZE
+    thread = struct.pack("<IIIIQQII", 7, 0, 0, 0, 0, 0x10000, len(stack), stack_rva) + bytes(8)
+    directory += struct.pack("<III", dump_paths.THREAD_LIST_STREAM, 4 + len(thread), threads)
+    return bytes(header) + directory + bytes(body) + bytes(blobs) + struct.pack("<I", 1) + thread + stack + extra
 
 
 class DumpPathsTest(unittest.TestCase):
@@ -47,6 +53,15 @@ class DumpPathsTest(unittest.TestCase):
         stray = minidump(["eu07.exe"], "D:\\a\\maszyna".encode("utf-16-le") + b" D:\\a\\other")
         self.assertEqual(dump_paths.forbidden_in(stray, ["eu07.exe"], ["D:\\a\\"]), ["D:\\a\\"])
         self.assertEqual(dump_paths.forbidden_in(minidump(["eu07.exe"]), ["eu07.exe"], ["D:\\a\\"]), [])
+
+    def test_each_hit_says_where_it_lies(self) -> None:
+        dump = minidump(["C:\\Users\\Jan\\eu07.exe"], "C:\\Users\\Jan".encode("utf-8"),
+                        stack=b"\0" * 8 + "C:\\Users\\Jan\\crashdumps".encode("utf-16-le"))
+        places = dump_paths.places(dump, "c:\\users\\jan")
+        self.assertEqual([place.split(" ", 1)[1] for place in places],
+                         ["(name of module C:\\Users\\Jan\\eu07.exe)", "(stack of thread 7)", "(outside every stream)"])
+        self.assertTrue(all(place.startswith("0x") for place in places))
+        self.assertEqual(dump_paths.places(minidump(["eu07.exe"]), "c:\\users\\"), [])
 
     def test_not_a_minidump_is_refused(self) -> None:
         with self.assertRaises(ValueError):

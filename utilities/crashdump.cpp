@@ -976,7 +976,10 @@ void write_report()
 	// the dump the report is sent with, which keeps nothing the player didn't mean to send (the starter offers this one)
 	std::array<wchar_t, MAX_PATH * 3> uploadpath{};
 	std::swprintf(uploadpath.data(), uploadpath.size(), L"%ls\\crash.upload.dmp", folder.data());
-	upload_dump_error = crashdump_write_upload_minidump(::GetCurrentProcess(), data, false, uploadpath.data());
+	// without the reporter thread: its stack holds the paths of the report. written by the crashed thread itself (no
+	// reporter thread), that thread stays, as the walk needs it
+	auto const writer{::GetCurrentThreadId()};
+	upload_dump_error = crashdump_write_upload_minidump(::GetCurrentProcess(), data, false, uploadpath.data(), writer != data.thread_id ? writer : 0);
 
 	write_info_file(folderview, data, bystarter);
 	std::array<wchar_t, MAX_PATH * 3> path{};
