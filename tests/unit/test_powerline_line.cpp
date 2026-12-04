@@ -164,6 +164,7 @@ TEST_CASE("power line entry: a broken one is told, and the parser left past its 
 		CHECK(parser.getToken<std::string>() == "node");
 	};
 	check("powerline conductor x diameter 1 mass 1 cores 1 section 1 modulus 1 expansion 1 stress 1 temperature 0 point 0 0 0 endpowerline", "two points");
+	check("powerline conductor x diameter 1 mass 1 cores 2.5 section 1 modulus 1 expansion 1 stress 1 temperature 0 point 0 0 0 point 1 0 0 endpowerline", "whole number");
 	check("powerline conductor x diameter 1 mass 1 cores 1 point 0 0 0 point 1 0 0 endpowerline", "incomplete");
 	check("powerline conductor x diameter 1 mass q cores 1 point 0 0 0 point 1 0 0 endpowerline", "isn't a number");
 	check("powerline point 0 0 0 point 10 0 0 endpowerline", "conductor is missing");

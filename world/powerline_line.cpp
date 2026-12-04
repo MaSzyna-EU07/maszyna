@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <limits>
 #include <numbers>
 #include <set>
 #include <span>
@@ -72,7 +73,8 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 		}
 		else if (token == "cores")
 		{
-			Wire.cores = static_cast<int>(std::lround(value));
+			// a whole number, as in the catalogue: 2.5 cores aren't rounded into a conductor (0: told as incomplete below)
+			Wire.cores = value == std::floor(value) && value >= 1.0 && value <= std::numeric_limits<int>::max() ? static_cast<int>(value) : 0;
 		}
 		else if (token == "section")
 		{
@@ -104,7 +106,7 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 	auto const complete{std::ranges::all_of(keys, [&given](std::string const &Key) { return Key == "load" || given.contains(Key); })};
 	if (false == complete || Wire.diameter <= 0.0 || Wire.massPerMetre <= 0.0 || Wire.cores <= 0 || Wire.area <= 0.0 || Wire.modulus <= 0.0 || Wire.stress <= 0.0 || Wire.referenceLoad < 1.0)
 	{
-		Error = std::format("conductor {} is incomplete: diameter, mass, cores, section, modulus, expansion, stress and temperature, all above 0", Wire.info.code);
+		Error = std::format("conductor {} is incomplete: diameter, mass, cores, section, modulus, expansion, stress and temperature, all above 0, the cores a whole number", Wire.info.code);
 		return false;
 	}
 	return true;
