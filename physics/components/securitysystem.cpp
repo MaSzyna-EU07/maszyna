@@ -285,12 +285,33 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 	// the shunt mode of the SM42 switches its vigilance device (CA) off, on the vehicles with AwareOffInShuntMode=Yes (eu07/maszyna#457)
 	SecuritySystem.set_shunt_mode(ShuntMode);
 	SecuritySystem.update(dt, Vel, isPower, CabActive);
-	atp.Update({Vel, isPower, CabActive}, dt);
+	AtpInputs inputs;
+	inputs.velocity = Vel;
+	inputs.powered = isPower;
+	inputs.cab = CabActive;
+	inputs.moved = travelSpeed * dt * CabActive;
+	inputs.brakePipe = brakePipe.Pressure();
+	atp.Update(inputs, dt);
 
 	if (!lowVoltage.IsBatteryOn() || !radio || !radioFuse)
 	{ // wyłączenie baterii deaktywuje sprzęt
 		RadiostopSwitch(false);
 	}
+}
+
+bool physics::Vehicle::AtpRadio(EtcsMessage const &Message)
+{
+	return atp.EtcsRadio(Message);
+}
+
+bool physics::Vehicle::AtpInfill(EtcsMessage const &Message)
+{
+	return atp.EtcsInfill(Message);
+}
+
+void physics::Vehicle::AtpDmi(EtcsRequest const Request, int const Value)
+{
+	atp.EtcsRequest(Request, Value);
 }
 
 // a point of the train protection run over: the unit of its system takes it, an SHP resonator sets off the cab signal

@@ -59,6 +59,7 @@ double constexpr kShiftReach{60.0}; // [m] a point placed at a signal goes farth
 double constexpr kSignalsPeriod{2.0}; // [s] the signals are looked at again after
 
 ImU32 constexpr kShp{IM_COL32(255, 170, 40, 255)};
+ImU32 constexpr kEtcs{IM_COL32(250, 225, 40, 255)}; // as yellow as a Eurobalise
 ImU32 constexpr kSelected{IM_COL32(40, 220, 255, 255)};
 ImU32 constexpr kHovered{IM_COL32(255, 255, 255, 255)};
 ImU32 constexpr kTarget{IM_COL32(255, 170, 40, 140)};
@@ -602,14 +603,16 @@ std::string AtpTool::Hover(TTrack const *Track, glm::dvec3 const &Point, bool &V
 		return format(STR_C("Click: select the point %s, drag: move it along the tracks"), hovered->name().c_str());
 	}
 	if (Track == nullptr)
-		return STR("Click a rail track to put an SHP point on it");
+		return newSystem == physics::AtpSystem::shp ? STR("Click a rail track to put an SHP point on it") : STR("Click a rail track to put an ETCS balise group on it");
 	if (false == usable(*Track))
-		return STR("An SHP point goes on a plain rail track, not on a switch nor a road");
+		return STR("A point of the train protection goes on a plain rail track, not on a switch nor a road");
 	targetOffset = offsetOf(*Track, Point);
 	target = Track;
 	targetPlace = pointAt(*Track, targetOffset);
 	targetWay = wayAt(*Track, targetOffset);
 	Valid = true;
+	if (newSystem == physics::AtpSystem::etcs)
+		return format(STR_C("Click: an ETCS balise group here, %.1f m from the start of the track"), targetOffset);
 	return format(STR_C("Click: an SHP point here, %.1f m from the start of the track"), targetOffset);
 }
 
@@ -632,9 +635,9 @@ void AtpTool::Click()
 	if (point == nullptr)
 		return;
 	if (point->Definition().signal.empty())
-		status = format(STR_C("The SHP point %s placed. Ctrl+Z takes it back"), point->name().c_str());
+		status = format(STR_C("The point %s placed. Ctrl+Z takes it back"), point->name().c_str());
 	else
-		status = format(STR_C("The SHP point %s placed, it belongs to the signal %s. Ctrl+Z takes it back"), point->name().c_str(), point->Definition().signal.c_str());
+		status = format(STR_C("The point %s placed, it belongs to the signal %s. Ctrl+Z takes it back"), point->name().c_str(), point->Definition().signal.c_str());
 }
 
 void AtpTool::Drag(TTrack const *Track, glm::dvec3 const &Point)
@@ -695,11 +698,16 @@ TrackPoint *AtpTool::place(TTrack const &Track, double const Offset, TrackPointF
 	if (false == Track.name().empty() && Track.name() != "none")
 		definition.track = Track.name();
 	definition.facing = Facing;
-	definition.system = physics::AtpSystem::shp;
-	if (withModel)
-		definition.model = ShpResonatorModel();
-	if (bindNew)
-		bind(definition, Track, Offset);
+	definition.system = newSystem;
+	if (newSystem == physics::AtpSystem::etcs)
+		defineBalise(definition, Track, Offset);
+	else
+	{
+		if (withModel)
+			definition.model = ShpResonatorModel();
+		if (bindNew)
+			bind(definition, Track, Offset);
+	}
 	auto *point{create(definition)};
 	if (point == nullptr)
 		return nullptr;
@@ -886,6 +894,23 @@ TrackPointChanges AtpTool::FollowSignal(standing_signal const &Before, standing_
 	return changes;
 }
 
+void AtpTool::defineBalise(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const
+{
+	if (baliseKind == 0)
+	{
+		// at a signal: the authority of the route it opens
+		Definition.kind = "signal";
+		bind(Definition, Track, Offset);
+		return;
+	}
+	Definition.kind = "level";
+	std::array<char const *, 4> const levels{"0", "1", "2", "shp"};
+	Definition.data.emplace_back("level", levels[std::clamp(transitionLevel, 0, 3)]);
+	Definition.data.emplace_back("distance", std::to_string(transitionDistance));
+	if (transitionLevel == 2)
+		Definition.data.emplace_back("rbc", std::to_string(transitionRbc));
+}
+
 void AtpTool::placeAtSignals()
 {
 	refreshSignals(true);
@@ -902,7 +927,9 @@ void AtpTool::placeAtSignals()
 	{
 		if (false == takes(signal) || signal.track == nullptr || signal.facing == 0)
 			continue;
-		auto const owned = [&signal](TrackPoint const *Point) { return Point != nullptr && false == Point->m_editorremoved && sameName(Point->Definition().signal, signal.name); };
+		auto const owned = [this, &signal](TrackPoint const *Point) {
+			return Point != nullptr && false == Point->m_editorremoved && Point->Definition().system == newSystem && sameName(Point->Definition().signal, signal.name);
+		};
 		if (std::ranges::any_of(simulation::TrackPoints.sequence(), owned))
 		{
 			++bound;
@@ -910,12 +937,13 @@ void AtpTool::placeAtSignals()
 		}
 		Walker at;
 		std::vector<TTrack *> passed;
-		if (false == walkBack(signal, approach, at, passed))
+		auto const shp{newSystem == physics::AtpSystem::shp};
+		if (false == walkBack(signal, shp ? approach : baliseApproach, at, passed))
 		{
 			++blocked;
 			continue;
 		}
-		if (std::ranges::any_of(passed, [](TTrack *Track) { return olderResonator(*Track) || shpPointOn(*Track); }))
+		if (shp && std::ranges::any_of(passed, [](TTrack *Track) { return olderResonator(*Track) || shpPointOn(*Track); }))
 		{
 			++older;
 			continue;
@@ -924,14 +952,19 @@ void AtpTool::placeAtSignals()
 		definition.position = pointAt(*at.track, at.offset);
 		definition.track = at.track->name() != "none" ? at.track->name() : std::string{};
 		definition.facing = facingFor(-at.way);
-		definition.system = physics::AtpSystem::shp;
+		definition.system = newSystem;
 		definition.signal = signal.name;
-		if (withModel)
+		if (false == shp)
+			definition.kind = "signal";
+		else if (withModel)
 			definition.model = ShpResonatorModel();
 		changes.created.push_back(create(definition));
 	}
-	status = format(STR_C("SHP points placed at %zu signals. Left out: %zu with their point already, %zu with an SHP resonator before them, %zu whose track ends or splits before them"), changes.created.size(), bound, older,
-	                blocked);
+	if (newSystem == physics::AtpSystem::shp)
+		status = format(STR_C("SHP points placed at %zu signals. Left out: %zu with their point already, %zu with an SHP resonator before them, %zu whose track ends or splits before them"), changes.created.size(), bound, older,
+		                blocked);
+	else
+		status = format(STR_C("ETCS balise groups placed at %zu signals. Left out: %zu with their group already, %zu whose track ends or splits before them"), changes.created.size(), bound, blocked);
 	refused = false;
 	if (changes.empty())
 		return;
@@ -1021,7 +1054,7 @@ void AtpTool::draw_overlay() const
 		auto const distance{glm::distance(point->Place(), camera)};
 		if (false == Global.EditorOrtho && distance > kOverlayRange)
 			continue;
-		auto colour{kShp};
+		auto colour{point->Definition().system == physics::AtpSystem::etcs ? kEtcs : kShp};
 		if (point == selected)
 			colour = kSelected;
 		else if (point == hovered)
@@ -1062,24 +1095,63 @@ void AtpTool::render_options()
 void AtpTool::renderNew()
 {
 	ImGui::SeparatorText(STR_C("New points"));
-	ImGui::TextUnformatted(STR_C("System: SHP"));
+	auto system{static_cast<int>(newSystem)};
+	std::array<char const *, 2> const systems{STR_C("SHP: a track resonator"), STR_C("ETCS: a balise group")};
+	ImGui::SetNextItemWidth(-1.0f);
+	if (ImGui::Combo("##atpsystem", &system, systems.data(), static_cast<int>(systems.size())))
+		newSystem = static_cast<physics::AtpSystem>(system);
+	if (newSystem == physics::AtpSystem::etcs)
+		renderBalise();
 	std::array<char const *, 3> const choices{STR_C("Both ways"), STR_C("Running away from the camera"), STR_C("Running towards the camera")};
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::Combo("##atptowards", &towards, choices.data(), static_cast<int>(choices.size()));
 	item_tooltip("The trains which read the point placed: both ways, or only those running one way. The arrows at the mouse show it");
-	ImGui::Checkbox(STR_C("With the model of the resonator"), &withModel);
-	item_tooltip("The point gets the model of the SHP resonator (pkp/rezonator.t3d), as rezonator.inc puts it. Its place, rotation and scale are set for the point selected");
+	if (newSystem == physics::AtpSystem::shp)
+	{
+		ImGui::Checkbox(STR_C("With the model of the resonator"), &withModel);
+		item_tooltip("The point gets the model of the SHP resonator (pkp/rezonator.t3d), as rezonator.inc puts it. Its place, rotation and scale are set for the point selected");
+	}
 	ImGui::Checkbox(STR_C("Belongs to the signal ahead"), &bindNew);
 	item_tooltip("A point placed or dragged by hand belongs to the nearest signal ahead of it for the trains it faces, of the kinds chosen below. Moved, the signal takes its points along");
+}
+
+void AtpTool::renderBalise()
+{
+	std::array<char const *, 2> const kinds{STR_C("At a signal: the authority of its route"), STR_C("The order of a level transition")};
+	ImGui::SetNextItemWidth(-1.0f);
+	ImGui::Combo("##atpbalise", &baliseKind, kinds.data(), static_cast<int>(kinds.size()));
+	item_tooltip("A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given");
+	if (baliseKind == 0)
+		return;
+	std::array<char const *, 4> const levels{STR_C("Level 0"), STR_C("Level 1"), STR_C("Level 2"), STR_C("SHP (national system)")};
+	ImGui::SetNextItemWidth(160.0f);
+	ImGui::Combo(STR_C("Level"), &transitionLevel, levels.data(), static_cast<int>(levels.size()));
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::InputInt(STR_C("m to the border"), &transitionDistance, 10, 100);
+	transitionDistance = std::clamp(transitionDistance, 0, 5000);
+	if (transitionLevel != 2)
+		return;
+	ImGui::SetNextItemWidth(120.0f);
+	ImGui::InputInt(STR_C("Radio block centre"), &transitionRbc, 1, 10);
+	transitionRbc = std::max(transitionRbc, 1);
 }
 
 void AtpTool::renderSignals()
 {
 	ImGui::SeparatorText(STR_C("At the signals"));
 	ImGui::SetNextItemWidth(120.0f);
-	ImGui::InputDouble(STR_C("m before the signal"), &approach, 10.0, 50.0, "%.0f");
-	approach = std::clamp(approach, 10.0, 1000.0);
-	item_tooltip("How far before a signal its SHP point goes, along the tracks: 200 m by the rules, 180 to 300 m");
+	if (newSystem == physics::AtpSystem::shp)
+	{
+		ImGui::InputDouble(STR_C("m before the signal"), &approach, 10.0, 50.0, "%.0f");
+		approach = std::clamp(approach, 10.0, 1000.0);
+		item_tooltip("How far before a signal its SHP point goes, along the tracks: 200 m by the rules, 180 to 300 m");
+	}
+	else
+	{
+		ImGui::InputDouble(STR_C("m before the signal##balise"), &baliseApproach, 1.0, 10.0, "%.0f");
+		baliseApproach = std::clamp(baliseApproach, 1.0, 200.0);
+		item_tooltip("How far before a signal its balise group goes, along the tracks: a few metres, so the train reads the signal it passes");
+	}
 	std::array<char const *, 3> const labels{STR_C("Main signals"), STR_C("Block signals"), STR_C("Warning discs")};
 	for (std::size_t i = 0; i < labels.size(); ++i)
 	{
@@ -1087,9 +1159,16 @@ void AtpTool::renderSignals()
 			ImGui::SameLine();
 		ImGui::Checkbox(labels[i], &kinds[i]);
 	}
-	if (ImGui::Button(STR_C("Place SHP points at the signals")))
+	if (newSystem == physics::AtpSystem::shp)
+	{
+		if (ImGui::Button(STR_C("Place SHP points at the signals")))
+			placeAtSignals();
+		item_tooltip("Each signal of the kinds chosen gets an SHP point the distance given before it, unless it has one already or an older SHP resonator (an event of rezonator.inc) stands before it. One step of the history");
+		return;
+	}
+	if (ImGui::Button(STR_C("Place ETCS balise groups at the signals")))
 		placeAtSignals();
-	item_tooltip("Each signal of the kinds chosen gets an SHP point the distance given before it, unless it has one already or an older SHP resonator (an event of rezonator.inc) stands before it. One step of the history");
+	item_tooltip("Each signal of the kinds chosen gets a balise group of level 1 the distance given before it, unless it has one already: it gives the trains the authority of the route the signal opens. One step of the history");
 }
 
 void AtpTool::renderBinding()
@@ -1319,12 +1398,26 @@ void AtpTool::selftestPlace(std::map<std::string, std::string> const &Values)
 	auto const offset{std::clamp(std::atof(selftestValue(Values, "at").c_str()), 0.0, track->CurrentSegment()->GetLength())};
 	withModel = selftestValue(Values, "model") != "0";
 	bindNew = selftestValue(Values, "bind") != "0";
+	selftestSystem(Values);
 	refreshSignals(true);
 	auto const facing{TrackPointFacingNamed(selftestValue(Values, "facing")).value_or(TrackPointFacing::both)};
 	if (auto const *point{place(*track, offset, facing)}; point != nullptr)
 		WriteLog("SELFTEST atpplace: " + pointText(*point));
 	else
 		WriteLog("SELFTEST atpplace: not placed");
+}
+
+void AtpTool::selftestSystem(std::map<std::string, std::string> const &Values)
+{
+	// system=shp|etcs [kind=signal|level] [level=0|1|2|shp] [distance=<m>] [rbc=<n>]: what is placed next
+	newSystem = physics::AtpSystemNamed(selftestValue(Values, "system")).value_or(physics::AtpSystem::shp);
+	baliseKind = selftestValue(Values, "kind") == "level" ? 1 : 0;
+	auto const level{selftestValue(Values, "level")};
+	transitionLevel = level == "shp" ? 3 : std::clamp(std::atoi(level.c_str()), 0, 2);
+	if (auto const distance{selftestValue(Values, "distance")}; false == distance.empty() && baliseKind == 1)
+		transitionDistance = std::atoi(distance.c_str());
+	if (auto const rbc{selftestValue(Values, "rbc")}; false == rbc.empty())
+		transitionRbc = std::atoi(rbc.c_str());
 }
 
 void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
@@ -1410,9 +1503,10 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 		selftestMove(values);
 	else if (Command == "atpsignals")
 	{
-		// atpsignals [distance=<m>]: the SHP points placed at the signals
+		// atpsignals [system=shp|etcs] [distance=<m>]: the SHP points or the balise groups placed at the signals
+		selftestSystem(values);
 		if (auto const distance{selftestValue(values, "distance")}; false == distance.empty())
-			approach = std::atof(distance.c_str());
+			(newSystem == physics::AtpSystem::shp ? approach : baliseApproach) = std::atof(distance.c_str());
 		placeAtSignals();
 		WriteLog("SELFTEST atpsignals: " + status);
 	}

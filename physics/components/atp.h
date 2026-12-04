@@ -19,40 +19,11 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 
 #include "physics/atp.h"
+#include "physics/components/atpunit.h"
+#include "physics/etcs/etcsonboard.h"
 
 namespace physics
 {
-
-// what a unit asks of the vehicle while it protects the train
-struct AtpDemand
-{
-	bool emergencyBrake{false}; // the brake pipe vented, as the alerter does
-};
-
-// what the vehicle tells the units each step
-struct AtpInputs
-{
-	double velocity{0.0}; // [km/h]
-	bool powered{false}; // the low voltage the equipment runs on is there
-	int cab{0}; // the cab driven from: 1, -1, 0 for none
-};
-
-// a system of the train protection on board
-class AtpUnit
-{
-  public:
-	virtual ~AtpUnit() = default;
-	virtual AtpSystem System() const = 0;
-	// a point of the system run over. returns: true if the unit acts on it
-	virtual bool Read(AtpTelegram const &Telegram) = 0;
-	// a step of the simulation
-	virtual AtpDemand Update(AtpInputs const &Inputs, double const dt) = 0;
-
-  protected:
-	AtpUnit() = default;
-	AtpUnit(AtpUnit const &) = default;
-	AtpUnit &operator=(AtpUnit const &) = default;
-};
 
 // SHP: a track resonator sets off the cab signal. the lamp, the buzzer, the acknowledgement and the emergency braking which
 // follows without it are the cab signal of the security system (TSecuritySystem), which the vehicle sets off when the unit
@@ -76,28 +47,48 @@ class Atp
   public:
 	struct Config
 	{
-		bool shp{false}; // Security: AwareSystem=CabSignal
+		bool shp{false}; // Security: AwareSystem=CabSignal, or AtpSystems=SHP
+		bool etcsLevel1{false}; // Security: AtpSystems=ETCSL1
+		bool etcsLevel2{false}; // Security: AtpSystems=ETCSL2
 		// Security: MagnetLocation, the place of the antenna: m from the end of the vehicle at the cab driven from, inwards
 		double antennaLocation{0.0};
+		double tractionCutOff{1.0}; // [s] Security: EtcsTractionCutOff, from the command of the brake to the traction gone
+		double maxSpeed{0.0}; // [km/h] of the vehicle
 	};
 	Config config;
 
+	// the units take what the .fiz gave them, once it's read
+	void Configure();
 	// the vehicle carries a system of the train protection: it reads the points along the track
-	bool Equipped() const { return config.shp; }
+	bool Equipped() const { return config.shp || EtcsEquipped(); }
+	bool EtcsEquipped() const { return config.etcsLevel1 || config.etcsLevel2; }
 	bool Has(AtpSystem const System) const;
 	// a point run over, handed to the unit of its system. returns: true if a unit acts on it
 	bool Read(AtpTelegram const &Telegram);
 	// a step of the units: what they ask of the vehicle is kept until the next one (Demand())
 	void Update(AtpInputs const &Inputs, double const dt);
 	AtpDemand const &Demand() const { return demand; }
-	// SHP: a resonator was read since the last call
-	bool TakeCabSignal() { return shp.TakeCabSignal(); }
+	// SHP acts: the vehicle has no ETCS, or its ETCS runs SHP as its national system or doesn't supervise the train
+	bool ShpActive() const;
+	// SHP: a resonator was read since the last call, while it acts
+	bool TakeCabSignal();
+	// the ETCS on board
+	EtcsOnboard const &Etcs() const { return etcs; }
+	// what the DMI of the ETCS hands over
+	void EtcsRequest(physics::EtcsRequest const Request, int const Value);
+	// a message of the radio block centre. returns: true if the ETCS takes it
+	bool EtcsRadio(EtcsMessage const &Message);
+	// the authority of the infill of level 1 (EtcsOnboard::Infill()). returns: true if the ETCS takes it
+	bool EtcsInfill(EtcsMessage const &Message) { return EtcsEquipped() && etcs.Infill(Message); }
+	// the test of the vehicle starts a mission directly
+	void EtcsStartForTest(EtcsLevel const Level, EtcsTrainData const &Train) { etcs.StartForTest(Level, Train); }
 
   private:
 	// the units the vehicle carries
-	std::array<AtpUnit *, 1> Units() { return {config.shp ? &shp : nullptr}; }
+	std::array<AtpUnit *, 2> Units() { return {config.shp ? &shp : nullptr, EtcsEquipped() ? &etcs : nullptr}; }
 
 	ShpUnit shp;
+	EtcsOnboard etcs;
 	AtpDemand demand;
 };
 

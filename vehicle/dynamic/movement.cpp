@@ -57,6 +57,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 #include "world/TrackPoint.h"
+#include "vehicle/etcstrackside.h"
+#include "utilities/Timer.h"
 
 
 void TDynamicObject::FastMove(double fDistance)
@@ -136,6 +138,7 @@ void TDynamicObject::moveAtpAntennas(double const Distance)
     for (auto &antenna : atpAntennas)
         antenna.Move(Distance, false);
     readAtpPoints();
+    updateEtcsRadio();
 }
 
 void TDynamicObject::placeAtpAntennas()
@@ -188,13 +191,74 @@ void TDynamicObject::readAtpPoints()
         {
             if (false == passed(passage, point->Offset()) || false == point->ReadBy(along))
                 continue;
-            auto const read{physics->AtpRead(point->Telegram(along))};
+            auto telegram{point->Telegram(along)};
+            // a balise group of the ETCS tells what the route set ahead of it allows
+            if (telegram.system == physics::AtpSystem::etcs)
+                telegram.etcs = etcstrackside::BaliseMessage(point->Definition(), etcsRouteRequest());
+            auto const read{physics->AtpRead(telegram)};
             if (Global.iWriteLogEnabled & 8)
                 WriteLog(std::format("ATP: {} ran over the track point {} ({}){}", name(), point->name(), physics::AtpSystemName(point->Definition().system), read ? "" : ", not read"));
         }
     }
     for (auto &entries : atpPassages)
         entries.clear();
+}
+
+etcstrackside::RouteRequest TDynamicObject::etcsRouteRequest() const
+{
+    etcstrackside::RouteRequest request;
+    auto const cab{physics->CabOccupied()};
+    if (cab == 0 || false == atpPlaced)
+        return request;
+    // the antenna runs the way the vehicle faces with its follower, the cab at the rear the other way
+    auto const &antenna{atpAntennas[cab < 0 ? 1 : 0]};
+    auto *track{antenna.GetTrack()};
+    if (track == nullptr)
+        return request;
+    request.place.track = track;
+    request.place.path = track->eType == tt_Switch ? antenna.GetPath() : -1;
+    request.place.offset = antenna.GetTranslation();
+    request.place.way = (antenna.GetDirection() > 0.0 ? 1 : -1) * (cab < 0 ? -1 : 1);
+    request.ahead = physics->atp.config.antennaLocation;
+    return request;
+}
+
+void TDynamicObject::updateEtcsRadio()
+{
+    double constexpr period{2.0}; // [s] between the messages of the radio block centre
+    if (physics->atp.EtcsEquipped() && (Global.iWriteLogEnabled & 8))
+    {
+        auto const &etcs{physics->atp.Etcs()};
+        auto const now{std::format("{} level {}", physics::EtcsModeName(etcs.Mode()), physics::EtcsLevelName(etcs.Level()))};
+        if (now != etcsLogged)
+        {
+            WriteLog(std::format("ETCS: {} {}", name(), now));
+            etcsLogged = now;
+        }
+    }
+    auto const radio{physics->atp.Etcs().RadioSession()};
+    if (false == radio && false == physics->atp.Etcs().WantsInfill())
+    {
+        etcsRadioTimer = 0.0;
+        return;
+    }
+    etcsRadioTimer -= Timer::GetDeltaTime();
+    if (etcsRadioTimer > 0.0)
+        return;
+    etcsRadioTimer = period;
+    auto request{etcsRouteRequest()};
+    if (request.place.track == nullptr)
+        return;
+    if (false == radio)
+    {
+        // the infill of level 1 tells what the balise group at the signal ahead will: its route
+        physics->AtpInfill(etcstrackside::RouteAhead(request));
+        return;
+    }
+    // the interlocking ahead as the radio block centre knows it: many blocks, many kilometres
+    request.reach = 8000.0;
+    request.signals = 8;
+    physics->AtpRadio(etcstrackside::RouteAhead(request));
 }
 
 void TDynamicObject::place_by_axles()

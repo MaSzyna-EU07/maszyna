@@ -989,6 +989,9 @@ double physics::Vehicle::MainValveHandlePosition() const
 		if (SpeedCtrlUnit.BrakeInterventionUnbraking)
 			pos = brakes.driverValve->GetPos(bh_RP);
 	}
+	// the service brake of the train protection: a full service application, unless the driver brakes harder
+	if (atp.Demand().serviceBrake && pos < brakes.driverValve->GetPos(bh_FB))
+		pos = brakes.driverValve->GetPos(bh_FB);
 	return pos;
 }
 

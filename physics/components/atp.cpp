@@ -31,7 +31,7 @@ struct SystemName
 	std::string_view name;
 };
 
-constexpr std::array<SystemName, 1> kSystemNames{{{AtpSystem::shp, "shp"}}};
+constexpr std::array<SystemName, 2> kSystemNames{{{AtpSystem::shp, "shp"}, {AtpSystem::etcs, "etcs"}}};
 
 bool sameName(std::string_view const Left, std::string_view const Right)
 {
@@ -75,9 +75,46 @@ bool ShpUnit::TakeCabSignal()
 	return std::exchange(cabSignal, false);
 }
 
+void Atp::Configure()
+{
+	etcs.config.level1 = config.etcsLevel1;
+	etcs.config.level2 = config.etcsLevel2;
+	etcs.config.nationalSystem = config.shp;
+	etcs.config.tractionCutOff = config.tractionCutOff;
+	if (config.maxSpeed > 0.0)
+		etcs.config.maxSpeed = config.maxSpeed;
+}
+
 bool Atp::Has(AtpSystem const System) const
 {
-	return System == AtpSystem::shp && config.shp;
+	switch (System)
+	{
+	case AtpSystem::shp: return config.shp;
+	case AtpSystem::etcs: return EtcsEquipped();
+	default: return false;
+	}
+}
+
+bool Atp::ShpActive() const
+{
+	return config.shp && (false == EtcsEquipped() || etcs.NationalSystemActive());
+}
+
+bool Atp::TakeCabSignal()
+{
+	// a resonator read while SHP is left out is forgotten
+	return shp.TakeCabSignal() && ShpActive();
+}
+
+void Atp::EtcsRequest(physics::EtcsRequest const Request, int const Value)
+{
+	if (EtcsEquipped())
+		etcs.Request(Request, Value);
+}
+
+bool Atp::EtcsRadio(EtcsMessage const &Message)
+{
+	return EtcsEquipped() && etcs.Radio(Message);
 }
 
 bool Atp::Read(AtpTelegram const &Telegram)
@@ -98,6 +135,8 @@ void Atp::Update(AtpInputs const &Inputs, double const dt)
 			continue;
 		auto const asked{unit->Update(Inputs, dt)};
 		demand.emergencyBrake = demand.emergencyBrake || asked.emergencyBrake;
+		demand.serviceBrake = demand.serviceBrake || asked.serviceBrake;
+		demand.tractionCutOff = demand.tractionCutOff || asked.tractionCutOff;
 	}
 }
 

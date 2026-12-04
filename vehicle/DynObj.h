@@ -39,6 +39,7 @@ namespace simulation::snapshot {
 class record; // simulation/simulationsnapshot.h
 }
 namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
+namespace etcstrackside { struct RouteRequest; } // vehicle/etcstrackside.h
 enum class script_language; // scripting/scriptscreens.h
 
 #define EU07_SOUND_BOGIESOUNDS
@@ -834,10 +835,17 @@ private:
     void moveAtpAntennas( double const Distance );
     void placeAtpAntennas();
     void readAtpPoints();
+    // the radio block centre of the ETCS sends the train what the route ahead allows, every few seconds of a session; in level 1
+    // the infill ahead of a signal does, as the train comes to its end of authority
+    void updateEtcsRadio();
+    // the route ahead of the antenna of the cab driven from, for the track side of the ETCS
+    etcstrackside::RouteRequest etcsRouteRequest() const;
     // at the place of the magnet (MagnetLocation) from the ends of the vehicle: by the front (coupler 0), by the rear
     std::array<TTrackFollower, 2> atpAntennas;
     std::array<std::vector<TTrackFollower::Passage>, 2> atpPassages;
     bool atpPlaced { false };
+    double etcsRadioTimer { 0.0 }; // [s] to the next message of the radio block centre
+    std::string etcsLogged; // the mode and the level of the ETCS the log told of last
     // the vehicle placed on the track by its axles
     void place_by_axles();
     // the vehicle leaves the track: its motion on the ground begun, with the terrain around it

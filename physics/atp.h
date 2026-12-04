@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 
+#include "physics/etcs/etcstypes.h"
+
 namespace physics
 {
 
@@ -26,7 +28,8 @@ namespace physics
 // here, its name in AtpSystemName(), and its unit on board in physics::Atp
 enum class AtpSystem
 {
-	shp // the Polish SHP: a track resonator sets off the cab signal, which the driver acknowledges
+	shp, // the Polish SHP: a track resonator sets off the cab signal, which the driver acknowledges
+	etcs // the European train control system: its balise groups give the movement authority in level 1, the levels to change to
 };
 
 // the name of the system in the scenery files (trackpoint ... system <name>), lower case
@@ -48,6 +51,8 @@ struct AtpTelegram
 	double cellValue1{0.0};
 	double cellValue2{0.0};
 	bool along{true}; // the antenna ran over the point towards the end of the path of its track (Point2), against it otherwise
+	// of a balise group of the ETCS: what it tells the train, worked out by the track as the train runs over it
+	std::optional<EtcsMessage> etcs;
 };
 
 } // namespace physics

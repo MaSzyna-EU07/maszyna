@@ -216,6 +216,8 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	// the train protection: the SHP resonators along the track set off the cab signal, read at the place of its magnet
 	atp.config.shp = SecuritySystem.HasCabSignal();
 	atp.config.antennaLocation = SecuritySystem.MagnetLocation;
+	atp.config.maxSpeed = Vmax();
+	atp.Configure();
 
 	return OK;
 }

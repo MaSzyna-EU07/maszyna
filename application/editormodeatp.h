@@ -101,6 +101,13 @@ class AtpTool final : public editor_tool
 	// what the next point placed is like
 	int towards{0}; // of the trains it faces: 0 both ways, 1 those running away from the camera, 2 those running towards it
 	bool withModel{true};
+	physics::AtpSystem newSystem{physics::AtpSystem::shp};
+	// a balise group of the ETCS placed: 0 at a signal, its authority given by the route ahead, 1 the order of a level transition
+	int baliseKind{0};
+	int transitionLevel{1}; // 0, 1, 2, 3 the national system SHP
+	int transitionDistance{300}; // [m] from the balise group to the border
+	int transitionRbc{1};
+	double baliseApproach{10.0}; // [m] before the signal its balise group goes
 	bool bindNew{true}; // a point placed by hand belongs to the signal ahead of it
 	// the points placed at the signals
 	double approach{200.0}; // [m] before the signal
@@ -140,6 +147,9 @@ class AtpTool final : public editor_tool
 	// the nearest signal the point gets bound to, ahead of the place for the trains it faces, none if there's none near
 	std::optional<SignalAhead> signalAhead(TTrack const &Track, double const Offset, TrackPointFacing const Facing) const;
 	standing_signal const *signalNamed(std::string const &Name) const;
+	// what a balise group of the ETCS placed now is: its kind and the data of its level transition, or the signal it belongs to
+	void defineBalise(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const;
+	void renderBalise();
 	// the definition bound to the signal ahead of the place, or to none
 	void bind(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const;
 	// an SHP point Approach before each signal of the kinds chosen which has none: one step of the history
@@ -154,6 +164,7 @@ class AtpTool final : public editor_tool
 	void focus(TrackPoint const &Point);
 	void selftestPlace(std::map<std::string, std::string> const &Values);
 	void selftestSet(std::map<std::string, std::string> const &Values);
+	void selftestSystem(std::map<std::string, std::string> const &Values);
 	void selftestMove(std::map<std::string, std::string> const &Values);
 	void selftestCount() const;
 

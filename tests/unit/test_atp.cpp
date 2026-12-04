@@ -32,7 +32,8 @@ TrackPointDefinition read_point(std::string const &Entry, std::vector<std::strin
 TEST_CASE("atp: the systems named in the scenery files, in any case") {
 	CHECK(physics::AtpSystemName(physics::AtpSystem::shp) == "shp");
 	CHECK(physics::AtpSystemNamed("SHP") == physics::AtpSystem::shp);
-	CHECK_FALSE(physics::AtpSystemNamed("etcs").has_value());
+	CHECK(physics::AtpSystemNamed("ETCS") == physics::AtpSystem::etcs);
+	CHECK_FALSE(physics::AtpSystemNamed("lzb").has_value());
 }
 
 TEST_CASE("atp: a track point with the defaults, an SHP point both ways on the nearest track") {

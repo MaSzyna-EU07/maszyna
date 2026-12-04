@@ -16519,14 +16519,8 @@ msgstr "Pociągi jadące w obu kierunkach"
 msgid "Click a rail track to put an SHP point on it"
 msgstr "Kliknij tor kolejowy, aby postawić na nim punkt SHP"
 
-msgid "An SHP point goes on a plain rail track, not on a switch nor a road"
-msgstr "Punkt SHP stawia się na zwykłym torze kolejowym, nie na rozjeździe ani na drodze"
-
 msgid "Click: an SHP point here, %.1f m from the start of the track"
 msgstr "Klik: punkt SHP tutaj, %.1f m od początku toru"
-
-msgid "The SHP point %s placed. Ctrl+Z takes it back"
-msgstr "Postawiono punkt SHP %s. Ctrl+Z go cofa"
 
 msgid "The point lies on no track"
 msgstr "Punkt nie leży na żadnym torze"
@@ -16542,9 +16536,6 @@ msgstr "Usunięto punkt %s. Ctrl+Z go przywraca"
 
 msgid "New points"
 msgstr "Nowe punkty"
-
-msgid "System: SHP"
-msgstr "System: SHP"
 
 msgid "Both ways"
 msgstr "W obu kierunkach"
@@ -16626,9 +16617,6 @@ msgstr "w inne miejsce na torach"
 msgid "Click: select the point %s, drag: move it along the tracks"
 msgstr "Klik: zaznacz punkt %s, przeciągnij: przesuń go po torach"
 
-msgid "The SHP point %s placed, it belongs to the signal %s. Ctrl+Z takes it back"
-msgstr "Postawiono punkt SHP %s, należy do sygnalizatora %s. Ctrl+Z go cofa"
-
 msgid "The point %s moved. Ctrl+Z takes it back"
 msgstr "Przesunięto punkt %s. Ctrl+Z go cofa"
 
@@ -16697,3 +16685,68 @@ msgstr "Odepnij"
 
 msgid "Drag to change, double click to type a value"
 msgstr "Przeciągnij, aby zmienić, kliknij dwukrotnie, aby wpisać wartość"
+
+# scenery editor: train protection (ATP), the balise groups of the ETCS
+
+msgid "Click a rail track to put an ETCS balise group on it"
+msgstr "Kliknij tor kolejowy, aby postawić na nim grupę balis ETCS"
+
+msgid "A point of the train protection goes on a plain rail track, not on a switch nor a road"
+msgstr "Punkt zabezpieczenia pociągu stawia się na zwykłym torze kolejowym, nie na rozjeździe ani drodze"
+
+msgid "Click: an ETCS balise group here, %.1f m from the start of the track"
+msgstr "Klik: grupa balis ETCS tutaj, %.1f m od początku toru"
+
+msgid "The point %s placed. Ctrl+Z takes it back"
+msgstr "Postawiono punkt %s. Ctrl+Z go cofa"
+
+msgid "The point %s placed, it belongs to the signal %s. Ctrl+Z takes it back"
+msgstr "Postawiono punkt %s, należy do sygnalizatora %s. Ctrl+Z go cofa"
+
+msgid "ETCS balise groups placed at %zu signals. Left out: %zu with their group already, %zu whose track ends or splits before them"
+msgstr "Postawiono grupy balis ETCS przy %zu sygnalizatorach. Pominięto: %zu mających już swoją grupę, %zu, przed którymi tor się kończy lub rozgałęzia"
+
+msgid "SHP: a track resonator"
+msgstr "SHP: rezonator torowy"
+
+msgid "ETCS: a balise group"
+msgstr "ETCS: grupa balis"
+
+msgid "At a signal: the authority of its route"
+msgstr "Przy sygnalizatorze: zezwolenie na jazdę jego przebiegu"
+
+msgid "The order of a level transition"
+msgstr "Rozkaz zmiany poziomu"
+
+msgid "A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given"
+msgstr "Grupa balis przy sygnalizatorze należy do sygnalizatora przed nią i daje pociągom w poziomie 1 zezwolenie na jazdę przebiegu, który sygnalizator otwiera. Grupa z rozkazem każe pociągom zmienić poziom po podanej odległości"
+
+msgid "Level 0"
+msgstr "Poziom 0"
+
+msgid "Level 1"
+msgstr "Poziom 1"
+
+msgid "Level 2"
+msgstr "Poziom 2"
+
+msgid "SHP (national system)"
+msgstr "SHP (system krajowy)"
+
+msgid "m to the border"
+msgstr "m do granicy"
+
+msgid "Radio block centre"
+msgstr "Centrum RBC"
+
+msgid "m before the signal##balise"
+msgstr "m przed sygnalizatorem##balise"
+
+msgid "How far before a signal its balise group goes, along the tracks: a few metres, so the train reads the signal it passes"
+msgstr "Jak daleko przed sygnalizatorem staje jego grupa balis, mierząc wzdłuż torów: kilka metrów, żeby pociąg odczytał sygnalizator, który mija"
+
+msgid "Place ETCS balise groups at the signals"
+msgstr "Postaw grupy balis ETCS przy sygnalizatorach"
+
+msgid "Each signal of the kinds chosen gets a balise group of level 1 the distance given before it, unless it has one already: it gives the trains the authority of the route the signal opens. One step of the history"
+msgstr "Każdy sygnalizator wybranych rodzajów dostaje grupę balis poziomu 1 w podanej odległości przed sobą, chyba że już ją ma: daje ona pociągom zezwolenie na jazdę przebiegu, który sygnalizator otwiera. Jeden krok historii"
