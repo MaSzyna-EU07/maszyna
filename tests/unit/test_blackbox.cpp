@@ -1,12 +1,12 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include "vehicle/blackbox.h"
 #include "vehicle/blackboxfile.h"
 
 #include <chrono>
 #include <cstring>
-#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <thread>
@@ -569,44 +569,28 @@ TEST_CASE("blackbox: texts are UTF-8 after their length in 7 bit groups, low fir
 
 namespace {
 
-// the file of a test, in the build folder of the tests, removed with the object
-class scratch_file {
-public:
-	explicit scratch_file(std::string const &Name) : m_path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / ("eu07_blackbox_test_" + Name + ".blackbox")} {
-		std::filesystem::remove(m_path);
-	}
-	~scratch_file() {
-		std::error_code error;
-		std::filesystem::remove(m_path, error);
-	}
-	scratch_file(scratch_file const &) = delete;
-	scratch_file &operator=(scratch_file const &) = delete;
+std::string read_file(std::string const &Path) {
+	std::ifstream file{Path, std::ios::binary};
+	std::ostringstream bytes;
+	bytes << file.rdbuf();
+	return bytes.str();
+}
 
-	std::string name() const { return m_path.string(); }
-	std::string read() const {
-		std::ifstream file{m_path, std::ios::binary};
-		std::ostringstream bytes;
-		bytes << file.rdbuf();
-		return bytes.str();
-	}
-	// waits up to five seconds for the file to hold Bytes
-	bool holds(std::string_view const Bytes) const {
-		auto const until{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
-		while (read() != Bytes && std::chrono::steady_clock::now() < until)
-			std::this_thread::sleep_for(std::chrono::milliseconds{10});
-		return read() == Bytes;
-	}
-
-private:
-	std::filesystem::path m_path;
-};
+// waits up to five seconds for the file to hold Bytes
+bool file_holds(std::string const &Path, std::string_view const Bytes) {
+	auto const until{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
+	while (read_file(Path) != Bytes && std::chrono::steady_clock::now() < until)
+		std::this_thread::sleep_for(std::chrono::milliseconds{10});
+	return read_file(Path) == Bytes;
+}
 
 } // namespace
 
 TEST_CASE("blackbox: the file output writes what was handed over, in order, and the rest when closed") {
-	scratch_file const scratch{"output"};
+	test::scratch_folder const scratch{"blackbox_output"};
+	auto const name{scratch.path("output.blackbox")};
 	blackbox::file_output output;
-	REQUIRE(output.open(scratch.name()));
+	REQUIRE(output.open(name));
 	CHECK(output.is_open());
 
 	// the same bytes as a stream in memory would get
@@ -619,9 +603,9 @@ TEST_CASE("blackbox: the file output writes what was handed over, in order, and 
 	out.signal(0, "first", {1.0, 2.0, 3.0});
 	// nothing goes to the file before it is handed over
 	std::this_thread::sleep_for(std::chrono::milliseconds{20});
-	CHECK(scratch.read().empty());
+	CHECK(read_file(name).empty());
 	output.hand_over();
-	CHECK(scratch.holds(expected.str()));
+	CHECK(file_holds(name, expected.str()));
 
 	// several parts handed over in a row, a byte by itself among them
 	for (std::uint32_t i = 1; i < 200; ++i) {
@@ -636,21 +620,22 @@ TEST_CASE("blackbox: the file output writes what was handed over, in order, and 
 	out.end(200.0);
 	output.close();
 	CHECK(false == output.is_open());
-	CHECK(scratch.read() == expected.str());
+	CHECK(read_file(name) == expected.str());
 }
 
 TEST_CASE("blackbox: the file output drops what it is given while it isn't open, and can't open a file in no folder") {
-	scratch_file const scratch{"unopened"};
+	test::scratch_folder const scratch{"blackbox_unopened"};
+	auto const name{scratch.path("unopened.blackbox")};
 	blackbox::file_output output;
 	CHECK(false == output.is_open());
 	output.stream() << "lost";
 	output.hand_over();
-	CHECK(false == output.open((std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "eu07_blackbox_test_no_such_folder" / "x.blackbox").string()));
+	CHECK(false == output.open(scratch.path("no_such_folder/x.blackbox")));
 	// opened later, it starts empty
-	REQUIRE(output.open(scratch.name()));
+	REQUIRE(output.open(name));
 	output.stream() << "kept";
 	output.close();
-	CHECK(scratch.read() == "kept");
+	CHECK(read_file(name) == "kept");
 	// closed twice, and by the destructor once more
 	output.close();
 }
