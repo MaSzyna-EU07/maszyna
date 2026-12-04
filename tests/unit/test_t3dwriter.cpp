@@ -10,12 +10,15 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <type_traits>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 // the models the editor writes in the text format of the simulator (model/t3dwriter.h): read back with the parser of the
@@ -457,4 +460,66 @@ TEST_CASE("t3d writer: a model moves without throwing")
 	auto const text{model.Text({0.0, 0.0, 0.0})};
 	auto const moved{std::move(model)};
 	CHECK(moved.Text({0.0, 0.0, 0.0}) == text);
+}
+
+namespace
+{
+
+// a light of the sample model's lamp, another one, with one value changed
+void spoiltLight(t3d::Model &Model, std::function<void(t3d::SpotLight &)> const &Spoil)
+{
+	t3d::SpotLight light{.name = "spoilt.star",
+	                     .parent = std::string{t3d::LightOnName},
+	                     .position = {0.0, 9.75, 0.5},
+	                     .direction = {0.0, -1.0, 0.0},
+	                     .colour = {255.0, 214.0, 170.0},
+	                     .falloffAngle = 140.0,
+	                     .hotspotAngle = 70.0,
+	                     .hotspotPower = 85.0,
+	                     .farDecayRadius = 40.0,
+	                     .maxDistance = 1500.0,
+	                     .minDistance = 0.0};
+	Spoil(light);
+	Model.Light(light);
+}
+
+} // namespace
+
+TEST_CASE("t3d writer: a value that isn't finite is refused, naming its part, and no file is written")
+{
+	auto const nan{std::numeric_limits<double>::quiet_NaN()};
+	auto const infinity{std::numeric_limits<double>::infinity()};
+	// each value spoilt in turn, of a mesh and of a light
+	std::vector<std::pair<std::string, std::function<void(t3d::Model &)>>> const spoilt{
+	    {"pole", [nan](t3d::Model &Model) { Model.Mesh("pole", {}, "elektryczne/slup_beton").points.front().y = nan; }},
+	    {"pole", [infinity](t3d::Model &Model) { Model.Mesh("pole", {}, "elektryczne/slup_beton").normals.front().x = infinity; }},
+	    {"pole", [](t3d::Model &Model) { Model.Mesh("pole", {}, "elektryczne/slup_beton").uvs.front().x = std::numeric_limits<float>::quiet_NaN(); }},
+	    {"pole", [infinity](t3d::Model &Model) { Model.Mesh("pole", {}, "elektryczne/slup_beton").maxDistance = infinity; }},
+	    {"spoilt.star", [nan](t3d::Model &Model) { spoiltLight(Model, [nan](t3d::SpotLight &Light) { Light.position.z = nan; }); }},
+	    {"spoilt.star", [nan](t3d::Model &Model) { spoiltLight(Model, [nan](t3d::SpotLight &Light) { Light.direction.y = nan; }); }},
+	    {"spoilt.star", [infinity](t3d::Model &Model) { spoiltLight(Model, [infinity](t3d::SpotLight &Light) { Light.hotspotPower = infinity; }); }},
+	    {"spoilt.star", [nan](t3d::Model &Model) { spoiltLight(Model, [nan](t3d::SpotLight &Light) { Light.falloffAngle = nan; }); }},
+	    {"spoilt.star", [nan](t3d::Model &Model) { spoiltLight(Model, [nan](t3d::SpotLight &Light) { Light.colour.g = nan; }); }}};
+	test::scratch_folder const folder{"t3dwriter_finite"};
+	auto const path{folder.root() / "pole.t3d"};
+	{
+		std::ofstream old{path, std::ios::binary};
+		old << "an older model";
+	}
+	for (auto const &[part, spoil] : spoilt)
+	{
+		auto model{poleWithLamp()};
+		spoil(model);
+		INFO(part);
+		CHECK_THROWS_WITH_AS(model.Text({0.0, 0.0, 0.0}), doctest::Contains(part.c_str()), std::invalid_argument);
+		CHECK_FALSE(model.Write(path, {0.0, 0.0, 0.0}));
+	}
+	// what was there stays, nothing beside it
+	std::ifstream file{path, std::ios::binary};
+	std::stringstream content;
+	content << file.rdbuf();
+	CHECK(content.str() == "an older model");
+	CHECK(std::distance(std::filesystem::directory_iterator{folder.root()}, std::filesystem::directory_iterator{}) == 1);
+	// a whole model writes as before
+	CHECK(poleWithLamp().Write(path, {0.0, 0.0, 0.0}));
 }

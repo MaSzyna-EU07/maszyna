@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 #include <tuple>
 
@@ -37,10 +38,28 @@ std::string tokenOf(std::string_view Text)
 	return token;
 }
 
-// a number of the text: four places, and no "-0.0000" for what rounds to nothing
+// a number of the text: four places, and no "-0.0000" for what rounds to nothing. A value that isn't finite has no
+// place in a model: the loader would read "nan" or "inf" as something else without a word
 std::string number(double const Value)
 {
+	if (false == std::isfinite(Value))
+	{
+		throw std::invalid_argument("t3d: a value isn't finite");
+	}
 	return std::format("{:.4f}", std::abs(Value) < 0.00005 ? 0.0 : Value);
+}
+
+// the text of a part, or the error saying which part has a value that isn't finite
+template <typename Make> std::string partText(std::string_view const Name, Make const &Text)
+{
+	try
+	{
+		return Text();
+	}
+	catch (std::invalid_argument const &)
+	{
+		throw std::invalid_argument(std::format(R"(t3d: a value of "{}" isn't finite)", Name));
+	}
 }
 
 // a point of the scenery as one of the model: x the other way, the height third
@@ -246,12 +265,12 @@ std::string Model::Text(glm::dvec3 const &Origin) const
 		}
 		// a part without a parent is a root of the model: the loader keeps any number of them in its main chain
 		// (TModel3d::AddTo), so no part is put under another it wasn't made under, which may be left out
-		text += meshText(part, part.parent.empty() ? std::string{"none"} : part.parent, Origin);
+		text += partText(part.name, [&part, &Origin] { return meshText(part, part.parent.empty() ? std::string{"none"} : part.parent, Origin); });
 		text += "\n";
 	}
 	for (auto const &light : lightList)
 	{
-		text += lightText(light, Origin);
+		text += partText(light.name, [&light, &Origin] { return lightText(light, Origin); });
 		text += "\n";
 	}
 	return text;
@@ -259,6 +278,16 @@ std::string Model::Text(glm::dvec3 const &Origin) const
 
 bool Model::Write(std::filesystem::path const &Path, glm::dvec3 const &Origin) const
 {
+	std::string text;
+	try
+	{
+		text = Text(Origin);
+	}
+	catch (std::invalid_argument const &)
+	{
+		// a model with a value that isn't finite isn't written: what was there stays
+		return false;
+	}
 	if (Path.has_parent_path())
 	{
 		std::error_code error;
@@ -274,7 +303,7 @@ bool Model::Write(std::filesystem::path const &Path, glm::dvec3 const &Origin) c
 	temporary += std::format(".{:08x}.tmp", std::random_device{}());
 	{
 		std::ofstream file{temporary, std::ios::binary};
-		file << Text(Origin);
+		file << text;
 		if (false == file.good())
 		{
 			file.close();
