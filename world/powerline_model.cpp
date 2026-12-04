@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <limits>
 #include <numbers>
+#include <stdexcept>
 
 namespace powerline
 {
@@ -456,6 +457,21 @@ bool clearOfGround(Catalog const &Catalogue, std::string const &Code, BuiltPole 
 	return true;
 }
 
+// the model has a text: no value of it is other than finite (ModelName() and the file are made of the text)
+bool finiteText(BuiltPole &Pole)
+{
+	try
+	{
+		static_cast<void>(Pole.model.Text(glm::dvec3{0.0}));
+		return true;
+	}
+	catch (std::invalid_argument const &Error)
+	{
+		Pole.error = Error.what();
+		return false;
+	}
+}
+
 // a word of a name of a file: in lower case, a decimal comma 'p', anything else not a letter or a digit '-'
 std::string fileWord(std::string_view Text)
 {
@@ -538,7 +554,7 @@ BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked)
 	{
 		built = buildCrossarm(pole.model, Catalogue, spec.fittingCode, pole);
 	}
-	built = built && buildLamps(Catalogue, spec, *profile, pole) && clearOfGround(Catalogue, spec.code, pole);
+	built = built && buildLamps(Catalogue, spec, *profile, pole) && clearOfGround(Catalogue, spec.code, pole) && finiteText(pole);
 	if (false == built)
 	{
 		pole.model = t3d::Model{};
