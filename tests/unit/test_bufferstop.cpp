@@ -142,6 +142,11 @@ TEST_CASE("bufferstop: the attribute of the track") {
 		CHECK_FALSE(bs::read_attribute("hydraulic;336;0").has_value());
 		CHECK_FALSE(bs::read_attribute("rigid;;;x").has_value());
 		CHECK_FALSE(bs::read_attribute("").has_value());
+		// a friction stop whose face stands at the end or past it has no run-out to slide over: it would hold as its
+		// base frame, harder than a rigid stop
+		CHECK_FALSE(bs::read_attribute("friction;;;0").has_value());
+		CHECK_FALSE(bs::read_attribute("friction;6;8;-0.5").has_value());
+		CHECK(bs::read_attribute("friction;6;8;0.5").has_value());
 	}
 }
 

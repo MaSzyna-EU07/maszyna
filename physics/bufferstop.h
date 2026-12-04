@@ -78,7 +78,8 @@ definition preset(kind Kind);
 // the value of the attribute bufferstop1 / bufferstop2 of a track: <kind>[;<a>[;<b>[;<setback>]]], with a and b
 // buffered: the energy of its buffers [kJ]; hydraulic: the energy [kJ] and the stroke [m]; friction: the elements and
 // the run-out [m]. what's left out (or empty) comes from the preset, the setback of a friction stop is its run-out. none
-// for a value that isn't one: an unknown kind, a value that isn't a number, a negative one where it can't be
+// for a value that isn't one: an unknown kind, a value that isn't a number, a negative one where it can't be, a friction
+// stop whose setback leaves it no run-out (0 or past the end)
 std::optional<definition> read_attribute(std::string_view Value);
 // the spring buffers of the stop, both side by side; a travel of 0 for none
 coupler_physics::spring_curve buffers_of(definition const &Stop);
@@ -101,6 +102,8 @@ struct state {
 	bool sliding{false}; // the body of a sliding stop moves with the vehicle
 	// the stop gives nothing any more: past it the end is a free one
 	bool spent() const { return demolished || overrun; }
+	// a vehicle met it since the scenery loaded: anything of it differs from a stop as it was built (a snapshot keeps it)
+	bool touched() const;
 };
 
 // how a hit came out. the codes are public: the memory cell __simulation.bufferstop holds them in its value 2

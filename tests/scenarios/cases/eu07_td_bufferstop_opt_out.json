@@ -17,7 +17,8 @@
     "physics.collisions new",
     "physics.derailment new",
     "couplerphysics all",
-    "physics.bufferstops auto"
+    "physics.bufferstops auto",
+    "debuglog 7"
   ],
   "expect": "timeout",
   "duration": 60,

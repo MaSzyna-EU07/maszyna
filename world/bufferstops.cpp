@@ -70,6 +70,66 @@ bool is_free(TTrack const &Track, int const End) {
 // a model must stand about level with the end: not on a bridge over it, nor under it [m]
 constexpr double model_height_reach{3.0};
 
+// a free end without the attribute, for the models
+struct free_end {
+	TTrack *track{nullptr};
+	int end{0};
+	glm::dvec3 point;
+	glm::dvec3 outward;
+};
+
+// the models of the stops: each counts for the nearest free end it stands at, the nearest model for an end, which
+// Install makes a stop of
+template <typename Install_> void install_models(std::vector<free_end> const &Ends, Install_ const &Install) {
+	auto const rules{bufferstop::default_rules()};
+	struct pick {
+		bufferstop::model_rule rule;
+		bufferstop::placement placement;
+		std::string model;
+	};
+	std::vector<std::optional<pick>> picks(Ends.size());
+	for (auto const *instance : simulation::Instances.sequence()) {
+		if (instance == nullptr || instance->Model() == nullptr) {
+			continue;
+		}
+		auto const &file{instance->Model()->NameGet()};
+		auto const rule{bufferstop::match(file, rules)};
+		if (false == rule.has_value()) {
+			continue;
+		}
+		auto const &location{instance->location()};
+		std::optional<std::size_t> nearest;
+		bufferstop::placement placement;
+		for (std::size_t index = 0; index < Ends.size(); ++index) {
+			auto const &end{Ends[index]};
+			if (std::abs(location.y - end.point.y) > model_height_reach) {
+				continue;
+			}
+			auto const here{bufferstop::place(end.point.x, end.point.z, end.outward.x, end.outward.z, location.x, location.z)};
+			if (bufferstop::at_end(here) && (false == nearest.has_value() || here.distance < placement.distance)) {
+				nearest = index;
+				placement = here;
+			}
+		}
+		if (false == nearest.has_value()) {
+			continue;
+		}
+		auto &chosen{picks[*nearest]};
+		if (false == chosen.has_value() || placement.distance < chosen->placement.distance) {
+			chosen = pick{*rule, placement, file};
+		}
+	}
+	for (std::size_t index = 0; index < Ends.size(); ++index) {
+		if (false == picks[index].has_value()) {
+			continue;
+		}
+		auto const &chosen{*picks[index]};
+		auto stop{bufferstop::preset(chosen.rule.type)};
+		stop.setback = bufferstop::model_setback(chosen.placement, chosen.rule);
+		Install(*Ends[index].track, Ends[index].end, stop, std::format("model {} at {:.2f} m", chosen.model, chosen.placement.distance));
+	}
+}
+
 } // namespace
 
 void path_table::InitBufferStops() {
@@ -86,16 +146,13 @@ void path_table::InitBufferStops() {
 		stop->source = Source;
 		Track.bufferstop(End, std::move(stop));
 		++m_bufferstopcount;
-		WriteLog(std::format("bufferstop: {} end {}: {}, by {}, its face {:.2f} m before the end", Track.name(), End + 1, bufferstop::kind_name(Stop.type), Source, Stop.setback));
+		// each one with debuglog only: with auto a big scenery has hundreds of them
+		if ((Global.iWriteLogEnabled & 4) != 0) {
+			WriteLog(std::format("bufferstop: {} end {}: {}, by {}, its face {:.2f} m before the end", Track.name(), End + 1, bufferstop::kind_name(Stop.type), Source, Stop.setback));
+		}
 	};
 
 	// the free ends without the attribute, for the models
-	struct free_end {
-		TTrack *track{nullptr};
-		int end{0};
-		glm::dvec3 point;
-		glm::dvec3 outward;
-	};
 	std::vector<free_end> ends;
 	auto const automatic{Global.buffer_stops == global_settings::bufferstop_mode::automatic};
 	for (auto *track : m_items) {
@@ -126,56 +183,9 @@ void path_table::InitBufferStops() {
 			install(*track, end, *stop, "the attribute");
 		}
 	}
-	if (ends.empty()) {
-		return;
-	}
-
-	// the models of the stops: each counts for the nearest free end it stands at, the nearest model for an end
-	auto const rules{bufferstop::default_rules()};
-	struct pick {
-		bufferstop::model_rule rule;
-		bufferstop::placement placement;
-		std::string model;
-	};
-	std::vector<std::optional<pick>> picks(ends.size());
-	for (auto const *instance : simulation::Instances.sequence()) {
-		if (instance == nullptr || instance->Model() == nullptr) {
-			continue;
-		}
-		auto const &file{instance->Model()->NameGet()};
-		auto const rule{bufferstop::match(file, rules)};
-		if (false == rule.has_value()) {
-			continue;
-		}
-		auto const &location{instance->location()};
-		std::optional<std::size_t> nearest;
-		bufferstop::placement placement;
-		for (std::size_t index = 0; index < ends.size(); ++index) {
-			auto const &end{ends[index]};
-			if (std::abs(location.y - end.point.y) > model_height_reach) {
-				continue;
-			}
-			auto const here{bufferstop::place(end.point.x, end.point.z, end.outward.x, end.outward.z, location.x, location.z)};
-			if (bufferstop::at_end(here) && (false == nearest.has_value() || here.distance < placement.distance)) {
-				nearest = index;
-				placement = here;
-			}
-		}
-		if (false == nearest.has_value()) {
-			continue;
-		}
-		auto &chosen{picks[*nearest]};
-		if (false == chosen.has_value() || placement.distance < chosen->placement.distance) {
-			chosen = pick{*rule, placement, file};
-		}
-	}
-	for (std::size_t index = 0; index < ends.size(); ++index) {
-		if (false == picks[index].has_value()) {
-			continue;
-		}
-		auto const &chosen{*picks[index]};
-		auto stop{bufferstop::preset(chosen.rule.type)};
-		stop.setback = bufferstop::model_setback(chosen.placement, chosen.rule);
-		install(*ends[index].track, ends[index].end, stop, std::format("model {} at {:.2f} m", chosen.model, chosen.placement.distance));
+	auto const marked{m_bufferstopcount};
+	install_models(ends, install);
+	if (m_bufferstopcount > 0) {
+		WriteLog(std::format("bufferstop: {} buffer stops, {} marked on their tracks, {} by the models at the ends", m_bufferstopcount, marked, m_bufferstopcount - marked));
 	}
 }

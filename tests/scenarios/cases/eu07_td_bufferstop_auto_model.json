@@ -1,5 +1,5 @@
 {
-  "description": "physics.bufferstops (physics/bufferstop.h) on autotest_stub, the 150 m track eu07_td_off_track_end adds to td.scn, its point 2 free: physics.bufferstops auto, the track without the attribute and the model kolejowe/koziolbeton.e3d standing at its free end: the end is a rigid stop by the model, and an EU07 alone at 4 km/h is held by it.",
+  "description": "physics.bufferstops (physics/bufferstop.h) on autotest_stub, the 150 m track eu07_td_off_track_end adds to td.scn, its point 2 free: physics.bufferstops auto, the track without the attribute and the model kolejowe/koziolbeton.e3d standing at its free end: the end is a rigid stop by the model (listed with debuglog, counted in the summary line), and an EU07 alone at 4 km/h is held by it.",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_off_track.scn",
@@ -17,7 +17,8 @@
     "physics.collisions new",
     "physics.derailment new",
     "couplerphysics all",
-    "physics.bufferstops auto"
+    "physics.bufferstops auto",
+    "debuglog 7"
   ],
   "expect": "timeout",
   "duration": 60,
@@ -26,6 +27,10 @@
     {
       "type": "log_contains",
       "pattern": "bufferstop: autotest_stub end 2: rigid, by model \\S*kolejowe/koziolbeton"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "bufferstop: \\d+ buffer stops, \\d+ marked on their tracks, [1-9]\\d* by the models at the ends"
     },
     {
       "type": "bufferstop",

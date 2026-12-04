@@ -232,7 +232,17 @@ std::optional<definition> read_attribute(std::string_view const Value) {
 			stop.runout = std::min(stop.runout, std::max(*setback, 0.0));
 		}
 	}
+	if (*type == kind::friction && stop.runout <= 0.0) {
+		// a face at the end or past it leaves no run-out: the stop couldn't slide at all and would hold as its base
+		// frame, harder than a rigid stop. not a friction stop
+		return std::nullopt;
+	}
 	return stop;
+}
+
+bool state::touched() const {
+	return absorber > 0.0 || slid > 0.0 || crush > 0.0 || demolished || overrun || climbed || peak_force > 0.0 || absorbed > 0.0 || std::abs(elastic.force) > 0.0 ||
+	       std::abs(elastic.deflection) > 0.0 || sliding;
 }
 
 coupler_physics::spring_curve buffers_of(definition const &Stop) {

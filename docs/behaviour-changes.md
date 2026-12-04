@@ -137,8 +137,10 @@ existing data.
   elements over a run-out). A vehicle running into it is held by its buffers and the stop up to a few km/h; harder,
   the frame of the stop deforms, and a rigid stop is ridden up from about 9-12 km/h (Enfield 2021) and demolished past
   that (Kirkby 2021), the vehicle going on off the end; a sliding stop slides up to its run-out, then is overrun; a
-  hydraulic one takes 336 kJ over 0.6 m and recovers. The log tells each hit (`bufferstop: ...`); a scenery that
-  declares the memory cell `__simulation.bufferstop` or `<track>:bufferstop` gets the vehicle, the outcome, the track,
+  hydraulic one takes 336 kJ over 0.6 m and recovers. A `friction` stop whose setback leaves it no run-out is refused
+  with `Bad track: ...`, and its end stays a free one. At load the log counts the stops in one line and lists each one
+  only with `debuglog` (bit 4). A snapshot keeps the stops a vehicle met and the hits under way; older snapshots load
+  with the stops as built. The log tells each hit (`bufferstop: ...`); a scenery that declares the memory cell `__simulation.bufferstop` or `<track>:bufferstop` gets the vehicle, the outcome, the track,
   the speed and the code of the outcome in it, and its events of those names run. With `physics.bufferstops auto` a
   free end with a model of a stop (`koziol*`, `*oporow*`, `prellbock*`, `bufferstop*`) standing within 3 m of it is a
   stop too, unless the track says `bufferstopN none`. The default is `marked`: only the ends the scenery marks; `off`
