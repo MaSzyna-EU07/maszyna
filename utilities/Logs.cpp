@@ -276,7 +276,7 @@ void WriteLog(const std::string &str, logtype const Type )
 void CommLog(const char *str)
 { // Ra: warunkowa rejestracja komunikatów
     WriteLog(str);
-    // the separate comms.txt log (debuglog bit 4) is no longer written
+    // the separate comms.txt log (debuglog flag 4) is no longer written
 };
 
 void CommLog(const std::string &str)
