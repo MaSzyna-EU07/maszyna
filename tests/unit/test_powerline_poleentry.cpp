@@ -55,6 +55,29 @@ TEST_CASE("power pole entry: read with the case of its names, written back byte 
 	CHECK(powerline::PoleText(moved, origin) == entry);
 }
 
+TEST_CASE("power pole entry: how a luminaire sits on its arm is read and written only where it's given")
+{
+	std::string const mounted{"powerpole 1.0000 2.0000 3.0000 0.0000 model m family lighting code EOP10,5/2,5 "
+	                          "lamp W1-150/5 SET-0-15 0.0000 tilt 10.0000 roll -3.0000 lamp W1-150/5 SET-0-15 180.0000 turn 4.0000 "
+	                          "lamp W1-150/5 SGS102-150 90.0000 lights 3 endpowerpole"};
+	powerline::PoleEntry pole;
+	std::string error;
+	REQUIRE(read(mounted, pole, error));
+	REQUIRE(pole.spec.lamps.size() == 3);
+	auto const &first{pole.spec.lamps[0]};
+	REQUIRE(first.tilt.has_value());
+	CHECK(*first.tilt == doctest::Approx(10.0));
+	CHECK(first.roll == doctest::Approx(-3.0));
+	CHECK(first.turn == doctest::Approx(0.0));
+	CHECK_FALSE(pole.spec.lamps[1].tilt.has_value());
+	CHECK(pole.spec.lamps[1].turn == doctest::Approx(4.0));
+	CHECK_FALSE(pole.spec.lamps[2].tilt.has_value());
+	CHECK(powerline::PoleText(pole, glm::dvec3{0.0}) == mounted);
+	// a mounting value that isn't a number
+	CHECK_FALSE(read("powerpole 1 2 3 0 model m family spun code c lamp a l 0 tilt x endpowerpole", pole, error));
+	CHECK(error.find("tilt") != std::string::npos);
+}
+
 TEST_CASE("power pole entry: a broken one is told and skipped")
 {
 	auto const broken = [](std::string const &Text, std::string_view Reason)

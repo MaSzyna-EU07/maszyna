@@ -105,6 +105,33 @@ bool readLamp(PoleReader &Reader, PoleEntry &Pole)
 		Reader.error = std::format("the heading of the lamp {} isn't a number", lamp.luminaire);
 		return false;
 	}
+	// how the luminaire sits on its arm, where it isn't as its sheet and its arm have it
+	for (auto token{Reader.entry.Next()};; token = Reader.entry.Next())
+	{
+		double *value{nullptr};
+		if (token == "tilt")
+		{
+			value = &lamp.tilt.emplace(0.0);
+		}
+		else if (token == "roll")
+		{
+			value = &lamp.roll;
+		}
+		else if (token == "turn")
+		{
+			value = &lamp.turn;
+		}
+		else
+		{
+			Reader.entry.Unread(std::move(token));
+			break;
+		}
+		if (false == Reader.entry.Number(*value))
+		{
+			Reader.error = std::format("the {} of the lamp {} isn't a number", token, lamp.luminaire);
+			return false;
+		}
+	}
 	Pole.spec.lamps.push_back(std::move(lamp));
 	return true;
 }
@@ -230,6 +257,18 @@ std::string PoleText(PoleEntry const &Pole, glm::dvec3 const &Offset)
 	for (auto const &lamp : Pole.spec.lamps)
 	{
 		text += std::format(" lamp {} {} {}", lamp.arm, lamp.luminaire, number(lamp.heading));
+		if (lamp.tilt.has_value())
+		{
+			text += std::format(" tilt {}", number(*lamp.tilt));
+		}
+		if (lamp.roll != 0.0)
+		{
+			text += std::format(" roll {}", number(lamp.roll));
+		}
+		if (lamp.turn != 0.0)
+		{
+			text += std::format(" turn {}", number(lamp.turn));
+		}
 	}
 	if (false == Pole.spec.material.empty())
 	{

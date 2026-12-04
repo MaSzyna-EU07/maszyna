@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <format>
+#include <limits>
 #include <numbers>
 
 namespace powerline
@@ -37,8 +39,13 @@ int constexpr poleSides{16};
 int constexpr tubeSides{8};
 // the straight pieces a bend of an arm is drawn with
 int constexpr bendPieces{4};
-// an arm of a pole of a line goes on its side this far below its top (a lighting pole takes it on its top)
+// an arm of a pole of a line goes on its side this far below its top (a lighting pole takes it on its top), or lower to
+// keep clear of the conductors
 double constexpr armBelowTop{0.6};
+// the clearances of the catalogue the fittings keep: an arm with its luminaire below the lowest conductor, and the lowest
+// fixing of a conductor or an arm over the ground
+std::string_view constexpr armClearance{"arm_conductors"};
+std::string_view constexpr groundClearance{"fittings_ground"};
 // the share of the side of a ZN pole, along the line, each of its two branches takes where it's open between them
 double constexpr branchShare{0.3};
 // the cone of a luminaire whose sheet gives none, the whole of it (degrees)
@@ -51,6 +58,33 @@ double constexpr belowBowl{0.01};
 double radians(double const Degrees)
 {
 	return Degrees * std::numbers::pi / 180.0;
+}
+
+// Vector turned by Angle (radians) round the unit Axis, the right-hand way
+glm::dvec3 turned(glm::dvec3 const &Vector, glm::dvec3 const &Axis, double const Angle)
+{
+	return Vector * std::cos(Angle) + glm::cross(Axis, Vector) * std::sin(Angle) + Axis * glm::dot(Axis, Vector) * (1.0 - std::cos(Angle));
+}
+
+// how far from the axis of the pole its face is, going out the way of Heading (radians) at a section
+double faceDistance(Section const &At, double const Heading)
+{
+	if (At.shape == SectionShape::round)
+	{
+		return 0.5 * At.across;
+	}
+	// a rectangle: whichever of its sides the way meets first
+	auto const alongWay{std::abs(std::sin(Heading))};
+	auto const acrossWay{std::abs(std::cos(Heading))};
+	auto const alongLimit{alongWay > 1e-9 ? 0.5 * At.along / alongWay : std::numeric_limits<double>::infinity()};
+	auto const acrossLimit{acrossWay > 1e-9 ? 0.5 * At.across / acrossWay : std::numeric_limits<double>::infinity()};
+	return std::min(alongLimit, acrossLimit);
+}
+
+// the round of an angle to the whole degree
+double wholeDegrees(double const Degrees)
+{
+	return std::round(Degrees);
 }
 
 std::optional<PoleProfile> profileOf(Catalog const &Catalogue, PoleSpec const &Spec)
@@ -215,54 +249,95 @@ std::array<glm::dvec3, 8> luminaireBox(glm::dvec3 const &End, glm::dvec3 const &
 	return {End - height - half, End - height - half + length, End - height + half + length, End - height + half, End - half, End - half + length, End + half + length, End + half};
 }
 
-bool buildLamp(t3d::Model &Model, Catalog const &Catalogue, LampSpec const &Spec, std::size_t const Index, glm::dvec3 const &Foot, BuiltPole &Pole)
+// the tilt the luminaire is set at on its arm: the asked one, in the range of its sheet, or the lowest of the range;
+// nullopt when the asked one isn't in it
+std::optional<double> lampTilt(Luminaire const &Lamp, LampSpec const &Spec)
 {
-	auto const *arm{Catalogue.FindArm(Spec.arm)};
-	auto const *lamp{Catalogue.FindLuminaire(Spec.luminaire)};
-	if (arm == nullptr || lamp == nullptr)
+	auto const tilt{Spec.tilt.value_or(Lamp.tiltFrom)};
+	if (tilt < Lamp.tiltFrom || tilt > Lamp.tiltTo)
 	{
-		Pole.error = std::format("the arm {} or the luminaire {} isn't in the catalogue", Spec.arm, Spec.luminaire);
-		return false;
+		return std::nullopt;
 	}
+	return tilt;
+}
+
+// what's wrong with how the lamp is asked to sit on its arm; empty: nothing
+std::string lampFault(Arm const &Arm, Luminaire const &Lamp, LampSpec const &Spec)
+{
+	auto const tilt{lampTilt(Lamp, Spec)};
+	if (false == tilt.has_value())
+	{
+		return std::format("the luminaire {} is set at {} to {} degrees on its arm, not {}", Lamp.info.code, Lamp.tiltFrom, Lamp.tiltTo, Spec.tilt.value_or(0.0));
+	}
+	if (Arm.tilt + *tilt > SteepestLamp)
+	{
+		return std::format("the luminaire {} on the arm {} is tilted {} degrees, more than {}", Lamp.info.code, Arm.info.code, Arm.tilt + *tilt, SteepestLamp);
+	}
+	if (std::abs(Spec.roll) > MountingSlack || std::abs(Spec.turn) > MountingSlack)
+	{
+		return std::format("the luminaire {} is rolled {} and turned {} degrees, more than the {} of its mounting", Lamp.info.code, Spec.roll, Spec.turn, MountingSlack);
+	}
+	return {};
+}
+
+// the arm and the luminaire of a lamp, as found in the catalogue
+struct LampParts
+{
+	Arm const *arm{nullptr};
+	Luminaire const *luminaire{nullptr};
+};
+
+// the lamp on the arm from its foot; Index numbers its bowls and its light
+void buildLamp(t3d::Model &Model, LampParts const &Parts, LampSpec const &Spec, std::size_t const Index, glm::dvec3 const &Foot, double const ReferenceIntensity)
+{
+	auto const &arm{*Parts.arm};
+	auto const &lamp{*Parts.luminaire};
 	auto const heading{radians(Spec.heading)};
 	glm::dvec3 const out{std::sin(heading), 0.0, std::cos(heading)};
-	auto const axis{armAxis(*arm, Foot, out)};
+	auto const axis{armAxis(arm, Foot, out)};
 	t3d::Builder const tube{Model.Mesh("arms", "pole", {}, steel), 1.0};
 	for (std::size_t i = 0; i + 1 < axis.size(); ++i)
 	{
 		tube.Frustum({.base = axis[i],
 		              .axis = glm::normalize(axis[i + 1] - axis[i]),
 		              .length = glm::distance(axis[i], axis[i + 1]),
-		              .baseRadius = 0.5 * arm->tube,
-		              .topRadius = 0.5 * arm->tube,
+		              .baseRadius = 0.5 * arm.tube,
+		              .topRadius = 0.5 * arm.tube,
 		              .segments = tubeSides,
 		              .uRepeat = 1.0,
 		              .caps = (i + 2 == axis.size())});
 	}
-	// the luminaire sits on the end of the arm at its own tilt, or the arm's where its sheet gives none
-	auto const pitch{radians(lamp->tilt > 0.0 ? lamp->tilt : arm->tilt)};
-	glm::dvec3 const along{out * std::cos(pitch) + glm::dvec3{0.0, std::sin(pitch), 0.0}};
-	glm::dvec3 const side{glm::normalize(glm::cross(glm::dvec3{0.0, 1.0, 0.0}, out))};
+	// the luminaire on the end of the arm, tilted up by the arm and by itself, then as it's mounted: turned aside round
+	// the upright and rolled about its own axis
+	glm::dvec3 const upright{0.0, 1.0, 0.0};
+	auto const pitch{radians(arm.tilt + lampTilt(lamp, Spec).value_or(lamp.tiltFrom))};
+	auto along{out * std::cos(pitch) + upright * std::sin(pitch)};
+	auto side{glm::normalize(glm::cross(upright, out))};
+	along = turned(along, upright, radians(Spec.turn));
+	side = turned(side, upright, radians(Spec.turn));
+	side = turned(side, along, radians(Spec.roll));
 	auto const up{glm::cross(along, side)};
 	auto const &end{axis.back()};
 	t3d::Builder const body{Model.Mesh("luminaires", "pole", {}, housing), 1.0};
-	body.Solid(luminaireBox(end, along, side, up, *lamp));
-	// the bowl under the housing: lit with the light, grey without it
-	auto const centre{end + along * (0.5 * lamp->length) - up * lamp->height};
-	auto const halfLength{along * (0.4 * lamp->length)};
-	auto const halfWidth{side * (0.4 * lamp->width)};
+	body.Solid(luminaireBox(end, along, side, up, lamp));
+	// the bowl under the housing: lit with the light, grey without it. The meshes the lights switch hold the bowls of all
+	// the lamps, each of its own colour
+	auto const centre{end + along * (0.5 * lamp.length) - up * lamp.height};
+	auto const halfLength{along * (0.4 * lamp.length)};
+	auto const halfWidth{side * (0.4 * lamp.width)};
 	auto const bowl = [&centre, &halfLength, &halfWidth, &up](t3d::MeshPart &Part)
 	{
 		t3d::Builder const face{Part, 1.0};
 		face.Quad(centre - halfLength - halfWidth, centre + halfLength - halfWidth, centre + halfLength + halfWidth, centre - halfLength + halfWidth, -up);
 	};
-	auto const colour{ColourOf(lamp->cct)};
-	auto &lit{Model.Mesh(t3d::LightOnName, "luminaires", {}, glm::ivec3{glm::round(colour)})};
+	auto const colour{ColourOf(lamp.cct)};
+	Model.Mesh(t3d::LightOnName, "luminaires");
+	Model.Mesh(t3d::LightOffName, "luminaires");
+	auto &lit{Model.Mesh(std::format("bowl{}.on", Index + 1), t3d::LightOnName, {}, glm::ivec3{glm::round(colour)})};
 	lit.selfIllum = t3d::SelfIllumAlways;
 	bowl(lit);
-	bowl(Model.Mesh(t3d::LightOffName, "luminaires", {}, bowlUnlit));
-	auto const cone{ConeOf(*lamp)};
-	auto const reference{Catalogue.Light().has_value() ? Catalogue.Light()->referenceIntensity : 0.0};
+	bowl(Model.Mesh(std::format("bowl{}.off", Index + 1), t3d::LightOffName, {}, bowlUnlit));
+	auto const cone{ConeOf(lamp)};
 	Model.Light({.name = std::format("lamp{}.star", Index + 1),
 	             .parent = std::string{t3d::LightOnName},
 	             .position = centre - up * belowBowl,
@@ -270,90 +345,233 @@ bool buildLamp(t3d::Model &Model, Catalog const &Catalogue, LampSpec const &Spec
 	             .colour = colour,
 	             .falloffAngle = cone.falloff,
 	             .hotspotAngle = cone.hotspot,
-	             .hotspotPower = HotspotPowerOf(*lamp, reference),
+	             .hotspotPower = HotspotPowerOf(lamp, ReferenceIntensity),
 	             .farDecayRadius = lightReach,
 	             .maxDistance = -1.0,
 	             .minDistance = 0.0});
+}
+
+// how high the arm with its luminaire reaches above its foot
+double lampRise(LampParts const &Parts, LampSpec const &Spec)
+{
+	t3d::Model scratch;
+	scratch.Mesh("pole");
+	buildLamp(scratch, Parts, Spec, 0, glm::dvec3{0.0}, 1.0);
+	auto top{0.0};
+	for (auto const &part : scratch.Meshes())
+	{
+		for (auto const &point : part.points)
+		{
+			top = std::max(top, point.y);
+		}
+	}
+	return top;
+}
+
+// the clearance of the catalogue, or the error saying it isn't there
+std::optional<double> clearance(Catalog const &Catalogue, std::string_view Key, BuiltPole &Pole)
+{
+	auto const height{Catalogue.ClearanceHeight(Key)};
+	if (false == height.has_value())
+	{
+		Pole.error = std::format("the clearance {} isn't in the catalogue", Key);
+	}
+	return height;
+}
+
+// the lamps of the pole, each on its arm on the side of the pole (a lighting pole without fittings: on its head), clear
+// below the conductors; false and the error of the pole set when one can't be
+bool buildLamps(Catalog const &Catalogue, PoleSpec const &Spec, PoleProfile const &Profile, BuiltPole &Pole)
+{
+	if (Spec.lamps.empty())
+	{
+		return true;
+	}
+	if (false == Catalogue.Light().has_value())
+	{
+		Pole.error = "the photometry isn't in the catalogue";
+		return false;
+	}
+	auto const onHead{Spec.family == PoleFamily::lighting && Pole.attachments.empty()};
+	// the highest the top of an arm with its luminaire may be: clear below the lowest conductor
+	std::optional<double> clearTop;
+	if (false == Pole.attachments.empty())
+	{
+		auto const gap{clearance(Catalogue, armClearance, Pole)};
+		if (false == gap.has_value())
+		{
+			return false;
+		}
+		clearTop = std::ranges::min(Pole.attachments, {}, [](glm::dvec3 const &Point) { return Point.y; }).y - *gap;
+	}
+	for (std::size_t i = 0; i < Spec.lamps.size(); ++i)
+	{
+		auto const &spec{Spec.lamps[i]};
+		LampParts const parts{Catalogue.FindArm(spec.arm), Catalogue.FindLuminaire(spec.luminaire)};
+		if (parts.arm == nullptr || parts.luminaire == nullptr)
+		{
+			Pole.error = std::format("the arm {} or the luminaire {} isn't in the catalogue", spec.arm, spec.luminaire);
+			return false;
+		}
+		if (auto fault{lampFault(*parts.arm, *parts.luminaire, spec)}; false == fault.empty())
+		{
+			Pole.error = std::move(fault);
+			return false;
+		}
+		auto const heading{radians(spec.heading)};
+		// on the head, or on the side below the top, and lower while the arm would rise too close to the conductors
+		auto y{onHead ? Pole.height : Pole.height - armBelowTop};
+		if (clearTop.has_value())
+		{
+			y = std::min(y, *clearTop - lampRise(parts, spec));
+		}
+		auto const face{onHead ? 0.0 : faceDistance(Profile.At(y + Pole.depth), heading)};
+		glm::dvec3 const foot{std::sin(heading) * face, y, std::cos(heading) * face};
+		Pole.feet.push_back(foot);
+		buildLamp(Pole.model, parts, spec, i, foot, Catalogue.Light()->referenceIntensity);
+	}
 	return true;
 }
 
+// nothing fixed to the pole is lower over the ground than the clearance of the catalogue
+bool clearOfGround(Catalog const &Catalogue, std::string const &Code, BuiltPole &Pole)
+{
+	if (Pole.attachments.empty() && Pole.feet.empty())
+	{
+		return true;
+	}
+	auto const lowest{clearance(Catalogue, groundClearance, Pole)};
+	if (false == lowest.has_value())
+	{
+		return false;
+	}
+	auto const below = [&lowest](glm::dvec3 const &Point) { return Point.y < *lowest; };
+	if (std::ranges::any_of(Pole.attachments, below) || std::ranges::any_of(Pole.feet, below))
+	{
+		Pole.error = std::format("the pole {} set {} m deep has its fittings lower than {} m over the ground", Code, Pole.depth, *lowest);
+		return false;
+	}
+	return true;
+}
+
+// a word of a name of a file: in lower case, a decimal comma 'p', anything else not a letter or a digit '-'
 std::string fileWord(std::string_view Text)
 {
 	std::string word;
 	for (auto const letter : Text)
 	{
-		auto const plain{std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '-' || letter == '.'};
-		word += plain ? letter : '_';
+		if (std::isalnum(static_cast<unsigned char>(letter)) != 0)
+		{
+			word += static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+			continue;
+		}
+		word += letter == ',' ? 'p' : '-';
 	}
 	return word;
 }
 
+// a 64-bit FNV-1a hash of the text, folded to 32 bits
+std::uint32_t hashOf(std::string_view Text)
+{
+	std::uint64_t hash{14695981039346656037ULL};
+	for (auto const letter : Text)
+	{
+		hash ^= static_cast<unsigned char>(letter);
+		hash *= 1099511628211ULL;
+	}
+	return static_cast<std::uint32_t>(hash ^ (hash >> 32));
+}
+
 } // namespace
 
-BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Spec)
+PoleSpec Normalized(PoleSpec const &Spec)
 {
+	auto spec{Spec};
+	if (spec.depth.has_value())
+	{
+		spec.depth = std::round(*spec.depth * 100.0) / 100.0;
+	}
+	for (auto &lamp : spec.lamps)
+	{
+		lamp.heading = wholeDegrees(lamp.heading - 360.0 * std::floor(lamp.heading / 360.0));
+		if (lamp.heading >= 360.0)
+		{
+			lamp.heading -= 360.0;
+		}
+		if (lamp.tilt.has_value())
+		{
+			lamp.tilt = wholeDegrees(*lamp.tilt);
+		}
+		lamp.roll = wholeDegrees(lamp.roll);
+		lamp.turn = wholeDegrees(lamp.turn);
+	}
+	return spec;
+}
+
+BuiltPole BuildPole(Catalog const &Catalogue, PoleSpec const &Asked)
+{
+	auto const spec{Normalized(Asked)};
 	BuiltPole pole;
-	auto const profile{profileOf(Catalogue, Spec)};
+	auto const profile{profileOf(Catalogue, spec)};
 	if (false == profile.has_value())
 	{
-		pole.error = std::format("the pole {} isn't in the catalogue", Spec.code);
+		pole.error = std::format("the pole {} isn't in the catalogue", spec.code);
 		return pole;
 	}
-	auto const depth{Spec.depth.has_value() ? Spec.depth : Catalogue.EmbedmentDepth(Spec.family)};
+	auto const depth{spec.depth.has_value() ? spec.depth : Catalogue.EmbedmentDepth(spec.family)};
 	if (false == depth.has_value() || *depth <= 0.0 || *depth >= profile->Length())
 	{
-		pole.error = std::format("how deep the pole {} is set isn't known", Spec.code);
+		pole.error = std::format("how deep the pole {} is set isn't known", spec.code);
 		return pole;
 	}
+	pole.depth = *depth;
 	pole.height = HeightAboveGround(*profile, *depth);
-	buildShaft(pole.model, *profile, *depth, Spec.material);
-	auto fitted{true};
-	if (Spec.fitting == Fitting::clamp)
+	buildShaft(pole.model, *profile, *depth, spec.material);
+	auto built{true};
+	if (spec.fitting == Fitting::clamp)
 	{
-		fitted = buildClamp(pole.model, Catalogue, Spec.fittingCode, *profile, *depth, pole);
+		built = buildClamp(pole.model, Catalogue, spec.fittingCode, *profile, *depth, pole);
 	}
-	else if (Spec.fitting == Fitting::crossarm)
+	else if (spec.fitting == Fitting::crossarm)
 	{
-		fitted = buildCrossarm(pole.model, Catalogue, Spec.fittingCode, pole);
+		built = buildCrossarm(pole.model, Catalogue, spec.fittingCode, pole);
 	}
-	if (false == fitted)
+	built = built && buildLamps(Catalogue, spec, *profile, pole) && clearOfGround(Catalogue, spec.code, pole);
+	if (false == built)
 	{
 		pole.model = t3d::Model{};
-		return pole;
-	}
-	for (std::size_t i = 0; i < Spec.lamps.size(); ++i)
-	{
-		// a lighting pole takes the arm on its head, a pole of a line on its side, below the conductors
-		auto const heading{radians(Spec.lamps[i].heading)};
-		auto const y{Spec.family == PoleFamily::lighting ? pole.height : pole.height - armBelowTop};
-		auto const face{Spec.family == PoleFamily::lighting ? 0.0 : halfAcross(*profile, *depth, y)};
-		glm::dvec3 const foot{std::sin(heading) * face, y, std::cos(heading) * face};
-		if (false == buildLamp(pole.model, Catalogue, Spec.lamps[i], i, foot, pole))
-		{
-			pole.model = t3d::Model{};
-			return pole;
-		}
+		pole.attachments.clear();
+		pole.feet.clear();
 	}
 	return pole;
 }
 
-std::string ModelName(PoleSpec const &Spec, double const Depth)
+std::string ModelName(PoleSpec const &Spec, BuiltPole const &Pole)
 {
-	std::string name{fileWord(Spec.code)};
-	name += std::format("_d{}", static_cast<int>(std::lround(Depth * 100.0)));
-	if (Spec.fitting != Fitting::none)
+	auto const spec{Normalized(Spec)};
+	std::string name{fileWord(spec.code)};
+	name += spec.fitting == Fitting::none ? std::string{"_bez-osprzetu"} : "_" + fileWord(spec.fittingCode);
+	// the lamps as groups of the same arm and luminaire, in the order they first come
+	std::vector<std::pair<std::string, int>> groups;
+	for (auto const &lamp : spec.lamps)
 	{
-		name += "_" + fileWord(Spec.fittingCode);
+		auto const kind{fileWord(lamp.arm) + "-" + fileWord(lamp.luminaire)};
+		if (auto const found{std::ranges::find(groups, kind, &std::pair<std::string, int>::first)}; found != groups.end())
+		{
+			++found->second;
+			continue;
+		}
+		groups.emplace_back(kind, 1);
 	}
-	for (auto const &lamp : Spec.lamps)
+	for (auto const &[kind, count] : groups)
 	{
-		name += std::format("_{}-{}-{}", fileWord(lamp.arm), fileWord(lamp.luminaire), static_cast<int>(std::lround(lamp.heading)));
+		name += std::format("_{}x-{}", count, kind);
 	}
-	if (false == Spec.material.empty())
+	if (groups.empty())
 	{
-		name += "_" + fileWord(Spec.material);
+		name += "_bez-opraw";
 	}
-	return name + ".t3d";
+	return name + std::format("_d{}_{:08x}.t3d", std::lround(Pole.depth * 100.0), hashOf(Pole.model.Text(glm::dvec3{0.0})));
 }
 
 glm::dvec3 ColourOf(double const Kelvin)
@@ -379,7 +597,7 @@ glm::dvec3 ColourOf(double const Kelvin)
 Cone ConeOf(Luminaire const &Lamp)
 {
 	auto const falloff{Lamp.beamWide.value_or(defaultFalloff)};
-	return {falloff, Lamp.beamNarrow.value_or(0.5 * falloff)};
+	return {falloff, 0.5 * falloff};
 }
 
 double HotspotPowerOf(Luminaire const &Lamp, double const ReferenceIntensity)
@@ -388,9 +606,11 @@ double HotspotPowerOf(Luminaire const &Lamp, double const ReferenceIntensity)
 	{
 		return 100.0;
 	}
-	// the flux spread evenly over the cone: its solid angle 2 pi (1 - cos of its half)
+	// the flux the luminaire gives out: a lamp's less what the luminaire keeps, where its sheet says how much
+	auto const flux{Lamp.fluxKind == FluxKind::lamp ? Lamp.flux * Lamp.lor.value_or(1.0) : Lamp.flux};
+	// spread evenly over the cone: its solid angle 2 pi (1 - cos of its half), above 0 for a beam above 0 (the catalogue's)
 	auto const solidAngle{2.0 * std::numbers::pi * (1.0 - std::cos(radians(0.5 * ConeOf(Lamp).falloff)))};
-	return 100.0 * Lamp.flux / solidAngle / ReferenceIntensity;
+	return 100.0 * flux / solidAngle / ReferenceIntensity;
 }
 
 } // namespace powerline

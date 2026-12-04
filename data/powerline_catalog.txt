@@ -28,7 +28,7 @@
 #                  insulator, insulator_diameter mm
 #   photometry     reference cd: the luminous intensity the simulator draws as a light of HotspotPower 100 %
 #   embedment      depth m: how deep a pole of the family is set in the ground
-#   clearance      height m: the least height of a conductor over the ground, a road, a track
+#   clearance      height m: the least height of a conductor over the ground, a road, a track; of the fittings of a pole
 
 source strunobet_e url="https://www.strunobet.pl/oferta/zerdzie-wirowane-typu-e/" title="Strunobet-Migacz: zerdzie wirowane typu E, tabele TABs16 i TABs17"
 source strunobet_zn url="https://www.strunobet.pl/oferta/zerdzie-zelbetowe-zn/" title="Strunobet-Migacz: zerdzie zelbetowe ZN, tabela i rysunek"
@@ -201,6 +201,11 @@ embedment lighting depth=1.6 src=strunobet_eop check="estimated off the EOP draw
 
 # The least height of a conductor in the middle of a span over the ground (nN, N SEP-E-003: 4.5 m and 0.5 m spare)
 clearance ground_lv height=5.0 src=ensto_lsni
+
+# The clearances the power line tool keeps with the fittings it puts on a pole: the top of an arm with its luminaire this
+# far below the lowest conductor, and nothing a conductor or an arm is fixed with lower than this over the ground
+clearance arm_conductors height=0.6 src=simulator
+clearance fittings_ground height=4.0 src=simulator
 
 # The fittings the conductors are fixed with. Their places and sizes are those of the usual fittings; the cards of the
 # albums give them per pole, which the editor will take once they're copied in

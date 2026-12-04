@@ -11,11 +11,13 @@ http://mozilla.org/MPL/2.0/.
 
 // Power lines: a pole of the scenery, its entry.
 //   node <max> <min> <name> powerpole <x> <y> <z> <yaw> model <file> family <spun|zn|lighting> code <code> depth <m>
-//     [fitting <clamp|crossarm> <code>] [lamp <arm> <luminaire> <heading>]... [material <texture>] [lights <state>]
+//     [fitting <clamp|crossarm> <code>] [lamp <arm> <luminaire> <heading> [tilt <deg>] [roll <deg>] [turn <deg>]]...
+//     [material <texture>] [lights <state>]
 //   endpowerpole
 // The model is the file the editor made of the pole (world/powerline_model.h), named in models/ as the model entries name
 // their files; the rest says what it was made of, for the editor to make it anew. lights is the state of the lights of the
 // model as a lights event sets it (3: on when it's dark, the default).
+// A lamp's tilt, roll and turn (world/powerline_model.h) are written only where they're given.
 // The release before the power lines doesn't know the entry: it shows up only in sceneries where the editor put a pole.
 
 #include "world/powerline_model.h"
