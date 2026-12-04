@@ -154,15 +154,18 @@ void powerpole_node::makeInstance()
 	}
 	auto const range{m_rangesquaredmax < std::numeric_limits<double>::max() ? std::sqrt(m_rangesquaredmax) : defaultRange};
 	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, made.file)};
+	// asked before the instance is made: the table maps a name to the newest of its items, so afterwards the name always
+	// finds the pole's own (a model read after the pole is told by its own loading, as a duplicate)
+	auto const taken{simulation::Instances.find(m_name) != nullptr};
 	model = simulation::State.create_model(text, m_name, entry.position);
 	if (model == nullptr)
 	{
 		ErrorLog(std::format(R"(Bad scenario: the model "{}" of power pole "{}" can't be loaded)", made.file, m_name));
 		return;
 	}
-	if (simulation::Instances.find(m_name) != model)
+	if (taken)
 	{
-		ErrorLog(std::format(R"(Bad scenario: power pole "{}" has the name of another model: the events naming it reach that model)", m_name));
+		ErrorLog(std::format(R"(Bad scenario: power pole "{}" has the name of a model read before it: the events naming it reach the pole)", m_name));
 	}
 	// the instance belongs to the pole: the scenery is saved with the entry of the pole, the instance isn't edited by itself
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);

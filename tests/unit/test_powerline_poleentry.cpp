@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "scenery_directives.h"
+
 #include "utilities/parser.h"
 #include "world/powerline_poleentry.h"
 
@@ -156,4 +158,17 @@ TEST_CASE("power pole entry: one cut short by the end of the file is told and re
 		CHECK_FALSE(powerline::ReadPole(parser, glm::dvec3{0.0}, pole, error));
 		CHECK(parser.getToken<std::string>().empty());
 	}
+}
+
+TEST_CASE("power pole entry: no word of it is a directive of a release reading it as tokens between nodes")
+{
+	powerline::PoleEntry pole;
+	std::string error;
+	REQUIRE(read(entry, pole, error));
+	pole.spec.lamps.front().tilt = 5.0;
+	pole.spec.lamps.front().roll = 2.0;
+	pole.spec.lamps.front().turn = -3.0;
+	auto const text{powerline::PoleText(pole, glm::dvec3{0.0})};
+	CHECK(text.find(" turn ") != std::string::npos);
+	CHECK(test::DirectivesIn(text).empty());
 }
