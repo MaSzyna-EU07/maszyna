@@ -653,14 +653,18 @@ namespace gl
         // x 1 / the side of the map, m, y the texels across it, z the width of its edge the haze fades out over, as a share of the
         // side, w how much the haze billows (the noise of the fog taken into its density and its top), 0..1
         glm::vec4 snow_wake_params;
+        // the vehicle the camera is in, whose air is clear of that haze (gfx::SnowWakeField::ClearBoxOf()): the world around the
+        // camera of the fog volume to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
+        glm::mat4 snow_wake_clear;
         cloud_layer_ubs cloud_layers[MAX_CLOUD_LAYERS];
         // filled on the gpu (fog_horizon.comp) while the atmosphere is used, by the cpu otherwise
         glm::vec4 fog_horizon[FOG_HORIZON_SAMPLES];
     };
 
-    static_assert(offsetof(weather_ubs, cloud_layers) == 288, "bad layout of weather_ubs");
-    static_assert(offsetof(weather_ubs, fog_horizon) == 288 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
-    static_assert(sizeof(weather_ubs) == 288 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
+    static_assert(offsetof(weather_ubs, snow_wake_clear) == 288, "bad layout of weather_ubs");
+    static_assert(offsetof(weather_ubs, cloud_layers) == 352, "bad layout of weather_ubs");
+    static_assert(offsetof(weather_ubs, fog_horizon) == 352 + 80 * MAX_CLOUD_LAYERS, "bad layout of weather_ubs");
+    static_assert(sizeof(weather_ubs) == 352 + 80 * MAX_CLOUD_LAYERS + 16 * FOG_HORIZON_SAMPLES, "bad size of weather_ubs");
 
     // the weather buffer is written by fog_horizon.comp as a storage block bound here for the pass. the point is one of the
     // instance culling, which binds its buffers before every use

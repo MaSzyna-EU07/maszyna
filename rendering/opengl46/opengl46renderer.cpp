@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
 #include "vehicle/DynObj.h"
+#include "rendering/common/snowwakeview.h"
 #include <imgui/imgui_impl_opengl3.h>
 #include <filesystem>
 
@@ -758,8 +759,13 @@ bool opengl46_renderer::Render()
 			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
 			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
 			// map lies: the fog volume reads this frame's map from this frame's place
-			m_snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, Global.gfx_fog == 1 ? SnowWakeLevel() : 0);
-			m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params());
+			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
+			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
+			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
+			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weather.fog_range(), vr != nullptr)};
+			simulation::Particles.snow_sight(wakeview.sight.range);
+			m_snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			m_weather.snow_wake(m_snowwake.Origin(Global.pCamera.Pos), m_snowwake.Params(), wakeview.clearBox);
 			m_weather.update(m_sky, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
 		}
 		// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
@@ -779,7 +785,7 @@ bool opengl46_renderer::Render()
 		m_locallights.reset();
 		m_skyocclusion.clear();
 		m_snowwake.Clear();
-		m_weather.snow_wake(glm::vec4{0.f}, glm::vec4{0.f});
+		m_weather.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
 		m_localshadows.reset_lamps();
 		m_localshadows.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own

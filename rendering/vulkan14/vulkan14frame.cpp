@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "utilities/color.h"
+#include "rendering/common/snowwakeview.h"
 
 #include <chrono>
 
@@ -835,8 +836,13 @@ bool vulkan14_renderer::Render()
 			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
 			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
 			// map lies: the fog volume reads this frame's map from this frame's place. the copy to the map is recorded below
-			scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, Global.gfx_fog == 1 ? SnowWakeLevel() : 0);
-			m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params());
+			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
+			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
+			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
+			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), false)};
+			simulation::Particles.snow_sight(wakeview.sight.range);
+			scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+			m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
 			update_weather();
 		}
 		if (m_asyncframe)
@@ -861,7 +867,7 @@ bool vulkan14_renderer::Render()
 		m_locallights.reset();
 		scene.skyocclusion.clear();
 		scene.snowwake.Clear();
-		m_weatherstate.snow_wake(glm::vec4{0.f}, glm::vec4{0.f});
+		m_weatherstate.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
 		scene.lamps.reset_lamps();
 		scene.lamps.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own

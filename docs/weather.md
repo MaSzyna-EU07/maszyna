@@ -224,6 +224,19 @@ The cloud has two parts:
   three seconds. They are the detail of the cloud next to the camera, and all of it in the views which have no fog volume (the
   mirrors, the reflections): the vehicles further from the camera than the table says throw none.
 
+Only what can be seen is worked out:
+
+- the haze goes into the map only where the main view can show it: within the distance the fog lets one see (twice the
+  fog range, where the renderers stop drawing the scenery as well; and the depth of the fog volume, `gfx.fog.range`), over the ground the view takes in, with a margin of 10 degrees to
+  either side and 30 m all around the camera. The fog volume of the main view is the only reader of the map; with a headset, more
+  viewports or the debug camera the haze is worked out all around;
+- the vehicles stir the haze as far as it can be seen and as far beyond as the camera gets while a cloud hangs (15 s at the
+  speed of the camera), 900 m at most. A camera standing in thick fog leaves the trains it can't see alone; one in a train
+  at speed stirs all of the 900 m;
+- the air inside the vehicle the camera is in is clear of the haze (the box of its width, height and length), so the cab doesn't
+  fill with it when the train meets another one or runs in its own cloud;
+- a vehicle standing, or on a track with no snow to lift, throws no particles and holds no source of them.
+
 The debug panel shows how many slices of the haze are in the map and how much of the map was given to the gpu in the frame.
 
 Why the cloud isn't made of particles alone: it was at first, with a source under each wheel set and particles kept for up to
@@ -233,7 +246,9 @@ the last vehicle the sources of its wheel sets showed as separate jets. The haze
 or 1400 places a vehicle, only for the vehicles within the reach of the particles of the camera (110 or 200 m).
 
 The sources of the particles are a fixed number, 32 at `medium` and 48 at `max`, made together the first time a vehicle throws up
-snow, so the storage of the particles on the gpu is laid out once and a train coming near doesn't make it lay them out again.
+snow within their reach of the camera, so the storage of the particles on the gpu is laid out once and a train coming near doesn't
+make it lay them out again, and a train far from the camera costs no particles at all. Their places grow with the fidelity of the
+smoke, up to 131 072 for all the sources together (a quarter of the places of particles of the gpu).
 A vehicle stirs the haze from the first time it throws up snow. While it's within the reach of the particles it's lent a free
 source, the nearest to the camera first, and keeps it up to a tenth further than the reach. A source given back (the vehicle went
 beyond that, left the tracks, or a snapshot was put back) throws no more and is lent again only once the particles it threw are

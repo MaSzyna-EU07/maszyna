@@ -461,6 +461,7 @@ set(SOURCES
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
 "rendering/common/snowwakefield.cpp"
+"rendering/common/snowwakeview.cpp"
 "rendering/common/texturealpha.cpp"
 "rendering/common/terrainmaterials.cpp"
 "rendering/common/grassfield.cpp"

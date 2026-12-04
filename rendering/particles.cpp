@@ -184,10 +184,6 @@ double snow_wake_speed( TDynamicObject const &Vehicle ) {
     return Vehicle.GetVelocity() / 3.6;
 }
 
-// m from the camera within which the vehicles stir the haze of the snow: past the map the renderers draw it from, so a train
-// coming into it brings its cloud along
-double constexpr SNOW_HAZE_REACH { 900.0 };
-
 // the velocity a snow wake source gives its particles born now: a share of the way its vehicle went in the update (the air it
 // drags along), none over a jump (the vehicle placed elsewhere)
 glm::vec3 snow_wake_carried( TDynamicObject const &Vehicle, glm::dvec3 const &From, glm::dvec3 const &To, double const Timedelta ) {
@@ -632,21 +628,20 @@ particle_manager::insert_snow_wake( TDynamicObject const *Vehicle, glm::dvec3 co
         m_snowwaketemplate = source;
     }
     if( snow_wake::DetailOf( Level ).places == 0 ) { return; }
-    if( m_snowsources.empty() ) {
-        make_snow_wake_sources( Level );
-    }
+    // the sources of the particles come with the first vehicle which throws snow up near the camera (update_snow_stirrers())
     m_snowstirrers.emplace_back( Vehicle, Location, Length, Level );
 }
 
 // the sources of the particles of the clouds of snow, all at once: the storage of the particles on the gpu takes them in one go.
-// none throws until it's lent to a vehicle
+// none throws until it's lent to a vehicle. made when a vehicle first throws snow up within their reach, not with the first
+// vehicle on snow anywhere: a train out of sight of the camera costs no particles
 void
 particle_manager::make_snow_wake_sources( int const Level ) {
 
     auto const detail { snow_wake::DetailOf( Level ) };
     // room for what the vehicle throws up in the life of a particle and no more: the places of every source are simulated and
-    // looked through every frame, used or not
-    auto const places { static_cast<std::size_t>( static_cast<float>( detail.places ) * std::max( Global.SmokeFidelity, 0.25f ) ) };
+    // looked through every frame, used or not, so all of them together are kept within snow_wake::MOST_PLACES
+    auto const places { snow_wake::PlacesOf( detail, Global.SmokeFidelity ) };
     m_snowpool = snow_wake::SourcePool( detail.sources );
     m_snowsources.clear();
     for( std::size_t index = 0; index < detail.sources; ++index ) {
@@ -693,14 +688,27 @@ void
 particle_manager::update_snow_stirrers( double const Timedelta ) {
 
     auto const camera { glm::dvec3{ Global.pCamera.Pos } };
+    // the haze is stirred as far as it can be seen, and as far beyond as the camera gets while a cloud hangs: a camera put
+    // elsewhere counts as a fast one, which gives all of the reach
+    auto const cameraspeed { m_snowcameraset && ( Timedelta > 0.0 ) ? glm::length( camera - m_snowcamera ) / Timedelta : 0.0 };
+    m_snowcamera = camera;
+    m_snowcameraset = true;
+    auto const stirreach { snow_wake::StirReach( m_snowsight, cameraspeed ) };
+    auto throwing { false };
     m_snowcandidates.clear();
     for( std::size_t index = 0; index < m_snowstirrers.size(); ++index ) {
         auto const &stirrer { m_snowstirrers[ index ] };
         auto const viewerdistance { glm::length( stirrer.vehicle->GetPosition() - camera ) - 0.5 * stirrer.length };
-        if( viewerdistance < SNOW_HAZE_REACH ) {
+        if( viewerdistance < stirreach ) {
             stirrer.vehicle->stir_snow_haze( m_snowhaze, Timedelta );
         }
-        m_snowcandidates.emplace_back( index, viewerdistance, stirrer.vehicle->bEnabled );
+        // a vehicle standing, or on a track with nothing to lift, throws nothing: it holds no source a passing train needs
+        auto const throws { stirrer.vehicle->bEnabled && ( snow_wake_strength( *stirrer.vehicle ) > 0.f ) };
+        throwing = throwing || ( throws && ( viewerdistance < snow_wake::DetailOf( stirrer.level ).noneFrom ) );
+        m_snowcandidates.emplace_back( index, viewerdistance, throws );
+    }
+    if( throwing && m_snowsources.empty() ) {
+        make_snow_wake_sources( m_snowstirrers.front().level );
     }
     apply_snow_wake_changes( m_snowpool.Lend( m_snowcandidates, m_time, m_snowrules ) );
 }

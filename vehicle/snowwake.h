@@ -67,8 +67,22 @@ struct Detail {
 	std::size_t sources{0}; // of the particles, lent to the vehicles nearest the camera (SourcePool)
 };
 Detail DetailOf(int const Level);
+// the places of particles the sources of a level take on the gpu at most, all of them together: they're simulated and looked
+// through every frame, used or not
+inline constexpr std::size_t MOST_PLACES{std::size_t{1} << 17};
+// room for the particles of a source at a fidelity of the smoke (Global.SmokeFidelity, which multiplies the births): what a
+// vehicle throws up in the life of a particle, as long as the sources together stay within MOST_PLACES
+std::size_t PlacesOf(Detail const &Of, float const Fidelity);
 // share of its particles a vehicle Distance m from the camera throws, 0..1
 float DetailShare(Detail const &Of, double const Distance);
+
+// m from the camera within which the vehicles stir the haze at most: past the map the renderers draw it from, so a train coming
+// into it brings its cloud along
+inline constexpr double HAZE_REACH{900.0};
+// m from the camera within which the vehicles stir the haze: as far as the haze can be seen (Sight, m: the fog and the map of
+// the renderer end it), and as far beyond as a camera going Speed m/s gets while a cloud stirred now hangs there.
+// never more than HAZE_REACH; a standing camera in thick fog leaves the trains it can't see alone
+double StirReach(double const Sight, double const Speed);
 
 // a vehicle stirring the air over a place of its track in an update
 struct Stir {
@@ -153,9 +167,11 @@ private:
 
 // a vehicle throwing up snow, as the sources of the particles see it in an update
 struct Candidate {
-	std::size_t vehicle{0}; // the caller's number for it, the same in every update
+	std::size_t vehicle{0}; // the caller's number for it, the same in every update and counted from 0
 	double distance{0.0}; // from the camera, m
-	bool throws{false}; // the time goes on for it on the tracks (TDynamicObject::bEnabled)
+	// it throws snow up now: the time goes on for it on the tracks (TDynamicObject::bEnabled) and there's snow for it to lift at
+	// its speed (Strength() over 0). one standing, or on a cleared track, holds no source
+	bool throws{false};
 };
 // the sources of the particles of the cloud: a fixed number of them, made at once, each lent in turn to a vehicle within the
 // reach of the particles, the nearest to the camera first. a source taken back from a vehicle throws no more and is lent again
@@ -198,7 +214,9 @@ private:
 	std::size_t drainingCount(double const Time) const;
 	std::size_t furthestLent(double const Beyond) const;
 	std::vector<Lending> m_sources;
-	std::unordered_map<std::size_t, double> m_distances; // of the vehicles throwing snow in the update, by their number
+	// m from the camera of the vehicle of a number, as far as can be for one which throws no snow in the update or isn't there
+	double distanceOf(std::size_t const Vehicle) const;
+	std::vector<double> m_distances; // of the vehicles in the update, by their number
 	std::vector<Candidate> m_waiting;
 	std::vector<Change> m_changes;
 };

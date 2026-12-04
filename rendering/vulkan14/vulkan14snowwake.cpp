@@ -170,6 +170,14 @@ void SnowWakeMap::Flush(command_stream *Commands)
 			info.pRegions = regions.data();
 			Commands->copy_buffer_to_image2(&info);
 		}
+		else
+		{
+			// the rectangles are lost, and with them what the map held where the haze was and is no more: the field takes them
+			// as given, so nothing of the haze is drawn rather than what is left of an old one
+			VkClearColorValue const none{};
+			VkImageSubresourceRange const all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+			Commands->clear_color_image(m_map->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &none, 1, &all);
+		}
 	}
 	transition(Commands, *m_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, READ_STAGES, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 	m_patches.clear();

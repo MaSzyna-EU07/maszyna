@@ -14,6 +14,9 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <cmath>
 #include <format>
+#include <numbers>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace gfx
 {
@@ -34,6 +37,17 @@ float constexpr FULL_WEIGHT{1.f};
 // share of the side of the map the haze fades out over at its edge, and how much it billows
 float constexpr EDGE_SHARE{0.06f};
 float constexpr BILLOWS{0.55f};
+// the sight of the main view (SnowWakeField::Sight). m around the camera the haze is worked in whatever the direction: the
+// cloud the camera is in or next to
+double constexpr SIGHT_NEAR{30.0};
+// the length along the ground of the unit vector of the view under which the view counts as looking straight down or up
+double constexpr SIGHT_STEEP{0.2};
+// rad added to either side of what the view takes in: the haze just out of the view is there when the view turns to it within
+// a frame, and the fog volume blends its cells with those beside them
+double constexpr SIGHT_MARGIN{10.0 * std::numbers::pi / 180.0};
+// a map made for a sight serves one this little off it, m of its range and rad of its direction and width
+double constexpr SIGHT_RANGE_STEP{2.0};
+double constexpr SIGHT_TURN_STEP{0.5 * std::numbers::pi / 180.0};
 
 // a float as a half: without the rounding, the subnormals (zero) and the infinities (the largest) the values of the map never need
 std::uint16_t halfOf(float const Value)
@@ -261,10 +275,92 @@ bool SnowWakeField::strayed(glm::dvec3 const &Camera) const
 	return (aside > DRIFT_TEXELS * texel) || (std::abs(Camera.y - m_place.corner.y) > DRIFT_HEIGHT);
 }
 
-void SnowWakeField::gather(snow_wake::Haze const &From)
+bool SnowWakeField::Sight::Sees(glm::dvec2 const &Offset, double const Radius) const
+{
+	auto const distance{glm::length(Offset)};
+	if (distance - Radius > range)
+	{
+		return false;
+	}
+	if (everywhere || (distance <= Radius + SIGHT_NEAR))
+	{
+		return true;
+	}
+	// the angle from the middle of the view to the centre of the circle, less the half of the angle the circle takes up
+	auto const aside{std::acos(std::clamp(glm::dot(Offset, forward) / distance, -1.0, 1.0))};
+	return aside - std::asin(std::min(Radius / distance, 1.0)) <= halfAngle;
+}
+
+bool SnowWakeField::Sight::Near(Sight const &Other) const
+{
+	if (everywhere != Other.everywhere)
+	{
+		return false;
+	}
+	// two endless ranges are the same one
+	if ((range != Other.range) && (false == (std::abs(range - Other.range) <= SIGHT_RANGE_STEP)))
+	{
+		return false;
+	}
+	return everywhere || ((std::abs(halfAngle - Other.halfAngle) <= SIGHT_TURN_STEP) && (glm::dot(forward, Other.forward) >= std::cos(SIGHT_TURN_STEP)));
+}
+
+SnowWakeField::Sight SnowWakeField::SightOf(glm::dmat3 const &Rotation, double const Tanwidth, double const Tanheight, double const Range)
+{
+	Sight result;
+	result.range = Range;
+	// the axes of the eye along those of the world are the rows of the rotation
+	auto const axes{glm::transpose(Rotation)};
+	auto const ahead{-axes[2]};
+	glm::dvec2 const flat{ahead.x, ahead.z};
+	auto const length{glm::length(flat)};
+	if (false == (length > SIGHT_STEEP))
+	{
+		return result;
+	}
+	auto const forward{flat / length};
+	// the corners of the view reach the furthest aside along the ground. one which points back or straight down or up: the
+	// view takes in the ground all around
+	auto widest{0.0};
+	for (auto const corner : {glm::dvec2{-1.0, -1.0}, glm::dvec2{1.0, -1.0}, glm::dvec2{-1.0, 1.0}, glm::dvec2{1.0, 1.0}})
+	{
+		auto const ray{ahead + axes[0] * (corner.x * Tanwidth) + axes[1] * (corner.y * Tanheight)};
+		glm::dvec2 const rayflat{ray.x, ray.z};
+		auto const along{glm::dot(rayflat, forward)};
+		auto const raylength{glm::length(rayflat)};
+		if (false == ((along > 0.0) && (raylength > 0.0)))
+		{
+			return result;
+		}
+		widest = std::max(widest, std::acos(std::clamp(along / raylength, -1.0, 1.0)));
+	}
+	result.halfAngle = widest + SIGHT_MARGIN;
+	result.forward = forward;
+	result.everywhere = (result.halfAngle >= std::numbers::pi);
+	return result;
+}
+
+double SnowWakeField::ReachOf(int const Level)
+{
+	auto const layout{LayoutOf(Level)};
+	return 0.5 * std::numbers::sqrt2 * static_cast<double>(layout.texel) * layout.side;
+}
+
+glm::mat4 SnowWakeField::ClearBoxOf(glm::dmat4 const &Vehicle, glm::dvec3 const &Size)
+{
+	// the vehicle stands on the origin of its model, along z, up to its height
+	glm::dvec3 const centre{0.0, 0.5 * Size.y, 0.0};
+	auto const halfsize{glm::max(0.5 * glm::dvec3{Size.x, Size.y, Size.z}, glm::dvec3{0.1})};
+	auto const tobox{glm::scale(glm::dmat4{1.0}, 1.0 / halfsize) * glm::translate(glm::dmat4{1.0}, -centre)};
+	return glm::mat4{tobox * glm::inverse(Vehicle)};
+}
+
+void SnowWakeField::gather(snow_wake::Haze const &From, glm::dvec3 const &Camera)
 {
 	m_clouds.clear();
 	auto const reach{static_cast<double>(m_layout.texel) * m_layout.side};
+	// what the filtering of the map spreads a cloud by
+	auto const spread{2.0 * static_cast<double>(m_layout.texel)};
 	for (auto const &slice : From.Slices())
 	{
 		auto const cloud{From.State(slice)};
@@ -274,6 +370,11 @@ void SnowWakeField::gather(snow_wake::Haze const &From)
 			continue;
 		}
 		if (false == reaches(cloud, m_place.corner, reach))
+		{
+			continue;
+		}
+		// out of the main view, or further than the fog lets one see
+		if (false == m_sight.Sees(glm::dvec2{cloud.centre.x - Camera.x, cloud.centre.z - Camera.z}, static_cast<double>(cloud.radius) + spread))
 		{
 			continue;
 		}
@@ -302,7 +403,7 @@ void SnowWakeField::give(Rectangle const &Filled)
 	m_active = (false == Filled.Empty());
 }
 
-void SnowWakeField::Update(snow_wake::Haze const &From, glm::dvec3 const &Camera, int const Level)
+void SnowWakeField::Update(snow_wake::Haze const &From, glm::dvec3 const &Camera, int const Level, Sight const &By)
 {
 	layOut(Level);
 	if (false == m_allocated)
@@ -310,19 +411,20 @@ void SnowWakeField::Update(snow_wake::Haze const &From, glm::dvec3 const &Camera
 		return;
 	}
 	auto const moved{strayed(Camera)};
-	if ((false == moved) && m_versioned && (m_version == From.Version()))
+	if ((false == moved) && m_versioned && (m_version == From.Version()) && m_sight.Near(By))
 	{
 		return;
 	}
 	m_version = From.Version();
 	m_versioned = true;
+	m_sight = By;
 	if (moved)
 	{
 		// the map is laid around the camera again. what the gpu holds outside the rectangle of the haze is zero, so the rectangle
 		// it held and the one filled now cover all that was or is there: give() clears the one and fills the other
 		place(Camera);
 	}
-	gather(From);
+	gather(From, Camera);
 	if (m_clouds.empty() && m_held.Empty())
 	{
 		m_active = false;

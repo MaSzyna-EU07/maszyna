@@ -80,6 +80,30 @@ snow_wake::Detail snow_wake::DetailOf(int const Level)
 	return {};
 }
 
+std::size_t snow_wake::PlacesOf(Detail const &Of, float const Fidelity)
+{
+	if ((Of.sources == 0) || (Of.places == 0))
+	{
+		return 0;
+	}
+	auto const wanted{static_cast<std::size_t>(static_cast<float>(Of.places) * std::clamp(Fidelity, 0.25f, 4.f))};
+	return std::min(wanted, MOST_PLACES / Of.sources);
+}
+
+double snow_wake::StirReach(double const Sight, double const Speed)
+{
+	// s a cloud stirred now is thick enough to be noticed: a tenth of what it was is left after 2.3 * SETTLE_TIME
+	double constexpr seenFor{15.0};
+	// m for the length of the vehicle whose middle the distance is taken to, and for the way of a frame
+	double constexpr margin{50.0};
+	if (false == (Sight >= 0.0) || false == (Speed >= 0.0))
+	{
+		// not a number: nothing is known of what can be seen
+		return HAZE_REACH;
+	}
+	return std::min(Sight + Speed * seenFor + margin, HAZE_REACH);
+}
+
 float snow_wake::DetailShare(Detail const &Of, double const Distance)
 {
 	if (Of.noneFrom <= Of.fullUpTo)
@@ -342,13 +366,18 @@ void snow_wake::SourcePool::takeBack(std::size_t const Source, double const Free
 // the sources of the vehicles which went beyond the reach, left the tracks or are no more among the candidates are taken back
 void snow_wake::SourcePool::takeBackLeft(std::span<Candidate const> const Candidates, double const Time, Rules const &By)
 {
-	m_distances.clear();
+	std::ranges::fill(m_distances, std::numeric_limits<double>::infinity());
 	for (auto const &candidate : Candidates)
 	{
-		if (candidate.throws)
+		if (false == candidate.throws)
 		{
-			m_distances.try_emplace(candidate.vehicle, candidate.distance);
+			continue;
 		}
+		if (candidate.vehicle >= m_distances.size())
+		{
+			m_distances.resize(candidate.vehicle + 1, std::numeric_limits<double>::infinity());
+		}
+		m_distances[candidate.vehicle] = std::min(m_distances[candidate.vehicle], candidate.distance);
 	}
 	for (std::size_t source = 0; source < m_sources.size(); ++source)
 	{
@@ -357,11 +386,16 @@ void snow_wake::SourcePool::takeBackLeft(std::span<Candidate const> const Candid
 		{
 			continue;
 		}
-		if (auto const found{m_distances.find(vehicle)}; (found == m_distances.end()) || (found->second >= By.reach * KEEP))
+		if (distanceOf(vehicle) >= By.reach * KEEP)
 		{
 			takeBack(source, Time + By.drain);
 		}
 	}
+}
+
+double snow_wake::SourcePool::distanceOf(std::size_t const Vehicle) const
+{
+	return (Vehicle < m_distances.size() ? m_distances[Vehicle] : std::numeric_limits<double>::infinity());
 }
 
 std::size_t snow_wake::SourcePool::freeSource(double const Time) const
@@ -387,9 +421,10 @@ std::size_t snow_wake::SourcePool::furthestLent(double const Beyond) const
 		{
 			continue;
 		}
-		if (auto const found{m_distances.find(vehicle)}; (found != m_distances.end()) && (found->second > furthest))
+		// one which throws no more was taken back in takeBackLeft(), so the distances left are real ones
+		if (auto const distance{distanceOf(vehicle)}; std::isfinite(distance) && (distance > furthest))
 		{
-			furthest = found->second;
+			furthest = distance;
 			result = source;
 		}
 	}

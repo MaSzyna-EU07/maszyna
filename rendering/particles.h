@@ -316,6 +316,10 @@ public:
     snow_wake::Haze const &
         snow_haze() const {
             return m_snowhaze; }
+    // m from the camera the haze can be seen up to in the main view, as the renderer drawing it knows (the fog, its map): the vehicles further than that, and than the camera gets while a cloud hangs, don't stir it (snow_wake::StirReach())
+    void
+        snow_sight( double const Range ) {
+            m_snowsight = Range; }
 
 // members
 
@@ -344,12 +348,17 @@ private:
     std::optional<smoke_source> m_snowwaketemplate; // made the first time a vehicle throws up snow
     source_sequence m_sources; // all owned particle emitters
     std::vector<snow_stirrer> m_snowstirrers; // the vehicles which threw up snow, in the order they did
-    snow_wake::SourcePool m_snowpool; // the sources of their particles, lent to the nearest...
+    // the sources of their particles, lent to the nearest: made when the first of the vehicles throws snow up within their reach,
+    // as their particles take room and time on the gpu from then on, lent or not...
+    snow_wake::SourcePool m_snowpool;
     std::vector<std::size_t> m_snowsources; // ...which are these of m_sources, one for each of the pool
     snow_wake::SourcePool::Rules m_snowrules;
     std::vector<snow_wake::Candidate> m_snowcandidates; // of an update, kept for its storage
     double m_time { 0.0 }; // s the particles went on for, a clock which only goes forward
     snow_wake::Haze m_snowhaze;
+    double m_snowsight { snow_wake::HAZE_REACH }; // snow_sight(); all of the reach until a renderer says otherwise
+    glm::dvec3 m_snowcamera { 0.0 }; // where the camera was in the last update, for its speed
+    bool m_snowcameraset { false };
     bool m_gpu { false };
     std::uint64_t m_updates { 0 };
     double m_timedelta { 0.0 };

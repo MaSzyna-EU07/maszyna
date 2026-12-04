@@ -14,7 +14,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 TEST_CASE("snow wake: none standing, none without snow, none in wet snow")
 {
@@ -193,6 +196,72 @@ TEST_CASE("snow wake sources: all taken back when the vehicles are moved elsewhe
 	CHECK(pool.Lend(candidates, 3.9, sourceRules).empty());
 	pool.Lend(candidates, 4.0, sourceRules);
 	CHECK(lentVehicles(pool) == std::vector<std::size_t>{0, 1});
+}
+
+TEST_CASE("snow wake sources: vehicles standing on the snow hold none, a train passing them gets them")
+{
+	// two tracks of standing wagons next to the camera, more of them than there are sources
+	snow_wake::SourcePool pool{4};
+	std::vector<snow_wake::Candidate> candidates;
+	for (std::size_t wagon = 0; wagon < 6; ++wagon)
+	{
+		candidates.emplace_back(wagon, 10.0 + 5.0 * static_cast<double>(wagon), true);
+	}
+	pool.Lend(candidates, 0.0, sourceRules);
+	CHECK(lentVehicles(pool).size() == 4);
+	// they stand: nothing is thrown up, their sources come back
+	for (auto &candidate : candidates)
+	{
+		candidate.throws = false;
+	}
+	pool.Lend(candidates, 1.0, sourceRules);
+	CHECK(lentVehicles(pool).empty());
+	// a train comes by further from the camera than any of them: once the particles of the sources are gone it has them all
+	for (std::size_t vehicle = 6; vehicle < 9; ++vehicle)
+	{
+		candidates.emplace_back(vehicle, 60.0 + 20.0 * static_cast<double>(vehicle - 6), true);
+	}
+	pool.Lend(candidates, 1.0 + sourceRules.drain, sourceRules);
+	CHECK(lentVehicles(pool) == std::vector<std::size_t>{6, 7, 8});
+	// a number far past the others is as good as any
+	candidates.emplace_back(1000, 5.0, true);
+	pool.Lend(candidates, 2.0 + sourceRules.drain, sourceRules);
+	CHECK(lentVehicles(pool) == std::vector<std::size_t>{6, 7, 8, 1000});
+}
+
+TEST_CASE("snow wake sources: their places grow with the fidelity of the smoke, within what the gpu is given")
+{
+	for (auto const level : {snow_wake::LEVEL_MEDIUM, snow_wake::LEVEL_MAX})
+	{
+		auto const detail{snow_wake::DetailOf(level)};
+		CHECK(snow_wake::PlacesOf(detail, 1.f) == detail.places);
+		CHECK(snow_wake::PlacesOf(detail, 0.5f) == detail.places / 2);
+		CHECK(snow_wake::PlacesOf(detail, 0.f) == detail.places / 4);
+		CHECK(snow_wake::PlacesOf(detail, 2.f) >= detail.places);
+		for (auto const fidelity : {1.f, 2.f, 4.f, 100.f})
+		{
+			CHECK(detail.sources * snow_wake::PlacesOf(detail, fidelity) <= snow_wake::MOST_PLACES);
+		}
+	}
+	// a quarter of the places of particles of the gpu at most (rendering/common/gpuparticles.cpp, 1 << 19)
+	CHECK(snow_wake::MOST_PLACES <= (std::size_t{1} << 19) / 4);
+	CHECK(snow_wake::PlacesOf(snow_wake::DetailOf(snow_wake::LEVEL_NONE), 1.f) == 0);
+}
+
+TEST_CASE("snow haze: stirred as far as it can be seen, and as far beyond as the camera gets while it hangs")
+{
+	// a camera standing in thick fog leaves the trains it can't see alone
+	CHECK(snow_wake::StirReach(120.0, 0.0) < 200.0);
+	CHECK(snow_wake::StirReach(120.0, 0.0) > 120.0);
+	// one going fast meets the cloud a train left ahead of it
+	CHECK(snow_wake::StirReach(120.0, 20.0) > snow_wake::StirReach(120.0, 0.0) + 250.0);
+	// never past the reach of the haze, whatever the sight and the speed, a camera put elsewhere in an update included
+	CHECK(snow_wake::StirReach(543.0, 44.0) == snow_wake::HAZE_REACH);
+	CHECK(snow_wake::StirReach(1.0e9, 0.0) == snow_wake::HAZE_REACH);
+	CHECK(snow_wake::StirReach(50.0, 1.0e6) == snow_wake::HAZE_REACH);
+	CHECK(snow_wake::StirReach(std::numeric_limits<double>::infinity(), 0.0) == snow_wake::HAZE_REACH);
+	CHECK(snow_wake::StirReach(std::numeric_limits<double>::quiet_NaN(), 0.0) == snow_wake::HAZE_REACH);
+	CHECK(snow_wake::StirReach(100.0, std::numeric_limits<double>::quiet_NaN()) == snow_wake::HAZE_REACH);
 }
 
 namespace
@@ -525,23 +594,26 @@ class RecordedMap : public gfx::SnowWakeField
 
 } // namespace
 
+// a view which takes in the ground all around, however far
+static gfx::SnowWakeField::Sight const allAround{};
+
 TEST_CASE("snow wake map: given to the gpu only while the haze changes, where it is or was")
 {
 	RecordedMap map;
 	snow_wake::Haze haze;
 	glm::dvec3 const camera{950.0, 2.0, 30.0};
 	// no map at the level none, and nothing to say of it
-	map.Update(haze, camera, snow_wake::LEVEL_NONE);
+	map.Update(haze, camera, snow_wake::LEVEL_NONE, allAround);
 	CHECK(map.allocated == 0);
 	CHECK(map.Origin(camera).w == 0.f);
 	// a map, and nothing given while no vehicle stirred the air
-	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM);
+	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, allAround);
 	CHECK(map.allocated == 256);
 	CHECK(map.uploads.empty());
 	CHECK(map.Origin(camera).w == 0.f);
 	// a train went by: the rectangle with its haze, far smaller than the map
 	runTrain(haze, 100.0, 40.0, 3.0, 1000.0);
-	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM);
+	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, allAround);
 	REQUIRE(map.uploads.size() == 1);
 	CHECK(map.uploads.back().any);
 	CHECK(map.uploads.back().width < 100);
@@ -549,12 +621,12 @@ TEST_CASE("snow wake map: given to the gpu only while the haze changes, where it
 	CHECK(map.Origin(camera).w == 1.f);
 	CHECK(map.Params().x == doctest::Approx(1.f / 768.f));
 	// the same haze again: nothing to give
-	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM);
+	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, allAround);
 	CHECK(map.uploads.size() == 1);
 	// the camera a little further: the map stays where it lies, its middle is told from the new place
 	auto const before{map.Origin(camera)};
 	glm::dvec3 const stepped{camera.x + 10.0, camera.y, camera.z};
-	map.Update(haze, stepped, snow_wake::LEVEL_MEDIUM);
+	map.Update(haze, stepped, snow_wake::LEVEL_MEDIUM, allAround);
 	CHECK(map.uploads.size() == 1);
 	CHECK(map.Origin(stepped).x == doctest::Approx(before.x - 10.f));
 	// far enough for the map to be laid around it again: the haze lies 200 m (66 or 67 texels) further to the -x in the map now.
@@ -562,7 +634,7 @@ TEST_CASE("snow wake map: given to the gpu only while the haze changes, where it
 	// now are given, not all of the map
 	auto const first{map.uploads.front()};
 	glm::dvec3 const away{camera.x + 200.0, camera.y, camera.z};
-	map.Update(haze, away, snow_wake::LEVEL_MEDIUM);
+	map.Update(haze, away, snow_wake::LEVEL_MEDIUM, allAround);
 	REQUIRE(map.uploads.size() == 2);
 	auto const moved{map.uploads.back()};
 	CHECK(moved.any);
@@ -577,14 +649,138 @@ TEST_CASE("snow wake map: given to the gpu only while the haze changes, where it
 	{
 		haze.Update(1.0 / 60.0, snow_wake::GroundWind{0.f});
 	}
-	map.Update(haze, away, snow_wake::LEVEL_MEDIUM);
+	map.Update(haze, away, snow_wake::LEVEL_MEDIUM, allAround);
 	REQUIRE(map.uploads.size() == 3);
 	CHECK_FALSE(map.uploads.back().any);
 	CHECK(map.Origin(away).w == 0.f);
 	haze.Update(1.0 / 60.0, snow_wake::GroundWind{0.f});
-	map.Update(haze, away, snow_wake::LEVEL_MEDIUM);
+	map.Update(haze, away, snow_wake::LEVEL_MEDIUM, allAround);
 	CHECK(map.uploads.size() == 3);
 	// another level: another map
-	map.Update(haze, away, snow_wake::LEVEL_MAX);
+	map.Update(haze, away, snow_wake::LEVEL_MAX, allAround);
 	CHECK(map.allocated == 512);
+}
+
+namespace
+{
+
+// the rotation of a view from the world axes to those of the eye: turned Yaw rad to the right of -z, tipped Pitch rad up
+glm::dmat3 viewRotation(double const Yaw, double const Pitch)
+{
+	auto const pitched{glm::rotate(glm::dmat4{1.0}, -Pitch, glm::dvec3{1.0, 0.0, 0.0})};
+	return glm::dmat3{glm::rotate(pitched, Yaw, glm::dvec3{0.0, 1.0, 0.0})};
+}
+
+double const tanWidth{std::tan(glm::radians(35.0))};
+double const tanHeight{std::tan(glm::radians(22.5))};
+
+} // namespace
+
+TEST_CASE("snow wake sight: the ground the view takes in, up to its range")
+{
+	// level, along -z
+	auto const ahead{gfx::SnowWakeField::SightOf(viewRotation(0.0, 0.0), tanWidth, tanHeight, 400.0)};
+	REQUIRE(false == ahead.everywhere);
+	CHECK(ahead.forward.x == doctest::Approx(0.0));
+	CHECK(ahead.forward.y == doctest::Approx(-1.0));
+	// what the view takes in and a margin, no more
+	CHECK(ahead.halfAngle > glm::radians(35.0));
+	CHECK(ahead.halfAngle < glm::radians(50.0));
+	CHECK(ahead.Sees(glm::dvec2{0.0, -200.0}, 5.0));
+	CHECK(ahead.Sees(glm::dvec2{100.0, -200.0}, 5.0));
+	CHECK(false == ahead.Sees(glm::dvec2{0.0, 200.0}, 5.0));
+	CHECK(false == ahead.Sees(glm::dvec2{200.0, 0.0}, 5.0));
+	CHECK(false == ahead.Sees(glm::dvec2{-200.0, -50.0}, 5.0));
+	// a cloud wide enough to reach into the view from beside it
+	CHECK(ahead.Sees(glm::dvec2{200.0, -150.0}, 60.0));
+	// around the camera whatever the direction
+	CHECK(ahead.Sees(glm::dvec2{0.0, 20.0}, 5.0));
+	CHECK(ahead.Sees(glm::dvec2{0.0, 0.0}, 5.0));
+	// not past the range, but for what reaches into it
+	CHECK(false == ahead.Sees(glm::dvec2{0.0, -420.0}, 5.0));
+	CHECK(ahead.Sees(glm::dvec2{0.0, -420.0}, 30.0));
+
+	// turned a quarter to the right: along +x
+	auto const right{gfx::SnowWakeField::SightOf(viewRotation(glm::radians(90.0), 0.0), tanWidth, tanHeight, 400.0)};
+	REQUIRE(false == right.everywhere);
+	CHECK(right.forward.x == doctest::Approx(1.0));
+	CHECK(right.Sees(glm::dvec2{200.0, 0.0}, 5.0));
+	CHECK(false == right.Sees(glm::dvec2{0.0, -200.0}, 5.0));
+
+	// tipped down, the view takes in more of the ground to its sides; straight down, all around
+	auto const down{gfx::SnowWakeField::SightOf(viewRotation(0.0, glm::radians(-40.0)), tanWidth, tanHeight, 400.0)};
+	REQUIRE(false == down.everywhere);
+	CHECK(down.halfAngle > ahead.halfAngle);
+	auto const steep{gfx::SnowWakeField::SightOf(viewRotation(0.0, glm::radians(-75.0)), tanWidth, tanHeight, 400.0)};
+	CHECK(steep.everywhere);
+	CHECK(steep.Sees(glm::dvec2{0.0, 200.0}, 5.0));
+	CHECK(false == steep.Sees(glm::dvec2{0.0, 450.0}, 5.0));
+	CHECK(gfx::SnowWakeField::SightOf(viewRotation(0.3, glm::radians(89.0)), tanWidth, tanHeight, 400.0).everywhere);
+
+	// a view as good as the same needs no new map; one turned, or seeing further, does
+	CHECK(ahead.Near(ahead));
+	CHECK(ahead.Near(gfx::SnowWakeField::SightOf(viewRotation(glm::radians(0.1), 0.0), tanWidth, tanHeight, 400.5)));
+	CHECK(false == ahead.Near(gfx::SnowWakeField::SightOf(viewRotation(glm::radians(3.0), 0.0), tanWidth, tanHeight, 400.0)));
+	CHECK(false == ahead.Near(gfx::SnowWakeField::SightOf(viewRotation(0.0, 0.0), tanWidth, tanHeight, 300.0)));
+	CHECK(false == ahead.Near(steep));
+	CHECK(allAround.Near(gfx::SnowWakeField::Sight{}));
+	CHECK(allAround.Sees(glm::dvec2{0.0, 5000.0}, 1.0));
+}
+
+TEST_CASE("snow wake map: only the haze the main view can show is worked into it")
+{
+	RecordedMap map;
+	snow_wake::Haze haze;
+	// the haze of a train lies along x from 880 to 1000, the camera stands beside its middle, 30 m off the track
+	glm::dvec3 const camera{950.0, 2.0, 30.0};
+	runTrain(haze, 100.0, 40.0, 3.0, 1000.0);
+	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, allAround);
+	REQUIRE(map.uploads.size() == 1);
+	auto const whole{map.uploads.back()};
+	CHECK(whole.any);
+	// looking away from the track (+z): the slices next to the camera stay, the ends of the cloud behind its back don't
+	auto const away{gfx::SnowWakeField::SightOf(viewRotation(glm::radians(180.0), 0.0), tanWidth, tanHeight, 1000.0)};
+	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, away);
+	REQUIRE(map.uploads.size() == 2);
+	// the same view again: nothing to give
+	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, away);
+	CHECK(map.uploads.size() == 2);
+	// turned to the track: all of the cloud in the view is there again
+	auto const towards{gfx::SnowWakeField::SightOf(viewRotation(0.0, 0.0), tanWidth, tanHeight, 1000.0)};
+	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, towards);
+	REQUIRE(map.uploads.size() == 3);
+	CHECK(map.uploads.back().any);
+	CHECK(map.Origin(camera).w == 1.f);
+	// in fog one sees 10 m through, a cloud 30 m away isn't drawn at all: the map is emptied where it was
+	auto fogged{towards};
+	fogged.range = 10.0;
+	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, fogged);
+	REQUIRE(map.uploads.size() == 4);
+	CHECK(false == map.uploads.back().any);
+	CHECK(map.Origin(camera).w == 0.f);
+}
+
+TEST_CASE("snow wake map: the air inside the vehicle of the camera is clear of the haze")
+{
+	// a vehicle 20 m long, 3 m wide and 4 m high, 2 m below the camera and 5 m ahead of it, turned a quarter (along x)
+	auto const vehicle{glm::translate(glm::dmat4{1.0}, glm::dvec3{0.0, -2.0, -5.0}) * glm::rotate(glm::dmat4{1.0}, glm::radians(90.0), glm::dvec3{0.0, 1.0, 0.0})};
+	auto const box{gfx::SnowWakeField::ClearBoxOf(vehicle, glm::dvec3{3.0, 4.0, 20.0})};
+	auto const inBox{[&box](glm::vec3 const &World) {
+		auto const place{glm::abs(glm::vec3{box * glm::vec4{World, 1.f}})};
+		return std::max({place.x, place.y, place.z}) < 1.f;
+	}};
+	// the block reads the matrix as set when its last element is
+	CHECK(box[3][3] == doctest::Approx(1.f));
+	// in the vehicle: over its floor, under its roof, along it
+	CHECK(inBox(glm::vec3{0.f, 0.f, -5.f}));
+	CHECK(inBox(glm::vec3{9.f, 1.5f, -4.f}));
+	CHECK(inBox(glm::vec3{-9.f, -1.5f, -6.f}));
+	// beside it, past its ends, over its roof and under its floor
+	CHECK(false == inBox(glm::vec3{0.f, 0.f, -2.f}));
+	CHECK(false == inBox(glm::vec3{0.f, 0.f, -8.f}));
+	CHECK(false == inBox(glm::vec3{11.f, 0.f, -5.f}));
+	CHECK(false == inBox(glm::vec3{0.f, 2.5f, -5.f}));
+	CHECK(false == inBox(glm::vec3{0.f, -2.5f, -5.f}));
+	// the camera in no vehicle: the matrix is zero, and reads as not set
+	CHECK(glm::mat4{0.f}[3][3] == 0.f);
 }

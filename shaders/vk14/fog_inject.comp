@@ -300,6 +300,13 @@ float snow_wake_density(vec3 world)
 	vec4 field = textureLod(snow_wake_map, coords, 0.0);
 	if ((field.r <= 0.0) || (field.a <= 0.0))
 		return 0.0;
+	// the air inside the vehicle the camera is in is clear of it
+	if (snow_wake_clear[3][3] > 0.5)
+	{
+		vec3 box = abs((snow_wake_clear * vec4(world, 1.0)).xyz);
+		if (max(box.x, max(box.y, box.z)) < 1.0)
+			return 0.0;
+	}
 	// the heights are kept multiplied by the coverage of the texel (a): divided by it after the filtering, they don't sink to
 	// the height of the map where the texels around the cloud, which hold nothing, blend in at its edge
 	vec2 heights = field.gb / field.a;

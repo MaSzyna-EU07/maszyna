@@ -71,6 +71,9 @@ layout(std140, binding = WEATHER_UBO_BINDING) uniform weather_ubo
 	// x: 1 / the side of the map, m, y: texels across it, z: the share of the side the haze fades out over at its edge, w: how much
 	// the haze billows, 0..1
 	vec4 snow_wake_params;
+	// the vehicle the camera is in, whose air is clear of that haze: the world around the camera of the fog volume
+	// to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
+	mat4 snow_wake_clear;
 	cloud_layer_s cloud_layers[MAX_CLOUD_LAYERS];
 	// colour of the fog towards the horizon by the angle from the azimuth of the sun, 0 to 180 degrees, in the units of the
 	// scene. filled on the gpu from the sky-view table of the atmosphere
