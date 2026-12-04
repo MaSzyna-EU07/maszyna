@@ -4,6 +4,64 @@ These are the instructions for every coding agent that works in this repository:
 other tool that reads `AGENTS.md`. `CLAUDE.md` and `GEMINI.md` only point to this file, so a rule is added or changed here, never
 there.
 
+## How to work: think first, keep it simple, change only what the task needs
+
+General rules against the common mistakes of coding agents, after Andrej Karpathy's observations
+(source: `https://github.com/multica-ai/andrej-karpathy-skills/blob/main/CLAUDE.md`). The project rules in the sections below
+take precedence where they say more. These rules lean towards caution over speed; for a trivial task, use judgment.
+
+### Think before coding
+
+Don't assume. Don't hide confusion. Surface tradeoffs. Before implementing:
+- State your assumptions explicitly. If uncertain, ask.
+- If there are several interpretations, present them; don't pick one silently.
+- If a simpler approach exists, say so. Push back when warranted.
+- If something is unclear, stop, name what is confusing, and ask.
+
+### Simplicity first
+
+The minimum code that solves the problem, nothing speculative:
+- No features beyond what was asked.
+- No abstractions for single-use code.
+- No "flexibility" or "configurability" that wasn't requested.
+- No error handling for impossible scenarios.
+- If you write 200 lines and it could be 50, rewrite it.
+
+Ask yourself whether a senior engineer would call it overcomplicated. If so, simplify.
+
+### Surgical changes
+
+Touch only what you must, and clean up only your own mess. When editing existing code:
+- Don't "improve" adjacent code, comments or formatting.
+- Don't refactor things that aren't broken.
+- Match the existing style, even if you would do it differently.
+- If you notice unrelated dead code, mention it; don't delete it.
+
+When your changes leave something unused:
+- Remove the includes, variables and functions that your own change made unused.
+- Don't remove dead code that was there before unless asked.
+
+The test: every changed line traces directly to the request.
+
+### Goal-driven execution
+
+Define the success criteria, and loop until they are verified. Turn tasks into goals that can be checked:
+- "Add validation" becomes "write tests for invalid input, then make them pass".
+- "Fix the bug" becomes "write a test that reproduces it, then make it pass".
+- "Refactor X" becomes "the tests pass before and after".
+
+For a task of several steps, state a brief plan, each step with its check:
+
+```
+1. [Step] -> verify: [check]
+2. [Step] -> verify: [check]
+3. [Step] -> verify: [check]
+```
+
+Strong criteria let you work on your own; weak ones ("make it work") need constant clarification. These rules work if the diffs
+have fewer unnecessary changes, fewer rewrites come from overcomplication, and clarifying questions come before the
+implementation rather than after the mistakes.
+
 ## The code builds and works with GCC, not only MSVC
 
 The Linux CI (`.github/workflows/build.yml`) builds with GCC 13 on ubuntu-24.04, through the Sonar build-wrapper, and `sonar.yml`
