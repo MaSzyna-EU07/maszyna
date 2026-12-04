@@ -165,7 +165,10 @@ struct station_found
 	std::vector<glm::dvec3> stops;
 };
 
-void add_stop(std::map<std::string, station_found> &Found, std::string_view const Text, glm::dvec3 const &Point)
+// the stations by their keys, in the order of the names
+using station_map = std::map<std::string, station_found, std::less<>>;
+
+void add_stop(station_map &Found, std::string_view const Text, glm::dvec3 const &Point)
 {
 	auto const name{timetable::stop_point_station(Text)};
 	if (name.empty())
@@ -418,17 +421,17 @@ void ui::map_panel::gather_stations()
 		return;
 	m_stations_seen = seen;
 	// by the key, so the list goes in the order of the names and two spellings of a station are one entry
-	std::map<std::string, station_found> found;
+	station_map found;
 	for (auto const *cell : simulation::Memory.sequence())
 	{
 		if (cell != nullptr)
 			add_stop(found, cell->Text(), cell->location());
 	}
-	for (auto const *event : simulation::Events.sequence())
+	for (auto const *sceneryEvent : simulation::Events.sequence())
 	{
 		// the event keeps the text without its '#' part
-		if (event != nullptr && event->input_command() == TCommandType::cm_PassengerStopPoint)
-			add_stop(found, event->input_text(), event->input_location());
+		if (sceneryEvent != nullptr && sceneryEvent->input_command() == TCommandType::cm_PassengerStopPoint)
+			add_stop(found, sceneryEvent->input_text(), sceneryEvent->input_location());
 	}
 	std::vector<station> stations;
 	for (auto &[key, entry] : found)

@@ -42,7 +42,7 @@ std::string stop_point_station(std::string_view Text) {
 	Text.remove_prefix(stop_point_prefix.size());
 	if (auto const hash{Text.find('#')}; hash != std::string_view::npos)
 		Text = Text.substr(0, hash);
-	while (false == Text.empty() && (Text.back() == ' ' || Text.back() == '	'))
+	while (false == Text.empty() && (Text.back() == ' ' || Text.back() == '\t'))
 		Text.remove_suffix(1);
 	return std::string{Text};
 }
