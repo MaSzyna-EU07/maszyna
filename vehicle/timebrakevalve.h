@@ -33,4 +33,8 @@ double HandlePosition(double askedPressure, double pressure);
 // so that the vehicle stays braked, release with none
 double HandOverPosition(double pressure);
 
+// the position the AI asks for when it takes over, from handlePosition and pressure [bar] of the valve and the
+// maximum cylinder pressure [bar]: the pressure there is while the handle is above the middle, none at or below it
+double TakeOverPosition(double handlePosition, double pressure, double maxPressure);
+
 } // namespace time_brake_valve

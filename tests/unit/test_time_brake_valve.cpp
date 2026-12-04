@@ -12,6 +12,7 @@ using time_brake_valve::HandlePosition;
 using time_brake_valve::HandOverPosition;
 using time_brake_valve::lapPosition;
 using time_brake_valve::releasePosition;
+using time_brake_valve::TakeOverPosition;
 
 TEST_CASE("an independent brake valve worked by time fills towards a higher pressure") {
 
@@ -49,4 +50,15 @@ TEST_CASE("an independent brake valve worked by time handed over keeps its press
 	// position would let the cylinder down at once
 	CHECK(HandOverPosition(1.5) == doctest::Approx(lapPosition));
 	CHECK(HandOverPosition(0.0) == doctest::Approx(releasePosition));
+}
+
+TEST_CASE("an independent brake valve worked by time is asked for the pressure it holds when the AI takes over") {
+
+	// a handle a player left in the release half asked for no brake, whatever its position: not 30 % of the maximum
+	CHECK(TakeOverPosition(0.3, 0.0, 3.8) == doctest::Approx(releasePosition));
+	CHECK(TakeOverPosition(0.5, 0.4, 3.8) == doctest::Approx(releasePosition));
+	// at lap, as the AI leaves it handing over: the pressure it holds, not about half the maximum
+	CHECK(TakeOverPosition(lapPosition, 1.9, 3.8) == doctest::Approx(0.5));
+	CHECK(TakeOverPosition(lapPosition, 0.38, 3.8) == doctest::Approx(0.1));
+	CHECK(TakeOverPosition(fillPosition, 4.0, 3.8) == doctest::Approx(fillPosition));
 }

@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/timebrakevalve.h"
 
+#include <algorithm>
+
 double time_brake_valve::HandlePosition(double const askedPressure, double const pressure) {
 
 	if (askedPressure - pressure > pressureTolerance) {
@@ -27,4 +29,12 @@ double time_brake_valve::HandOverPosition(double const pressure) {
 		return lapPosition;
 	}
 	return releasePosition;
+}
+
+double time_brake_valve::TakeOverPosition(double const handlePosition, double const pressure, double const maxPressure) {
+
+	if (handlePosition <= 0.5 || maxPressure <= 0.0) {
+		return releasePosition;
+	}
+	return std::clamp(pressure / maxPressure, releasePosition, fillPosition);
 }

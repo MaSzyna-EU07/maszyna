@@ -1364,11 +1364,20 @@ void TController::handOverIndependentValve()
     independentBrakeAsked.reset();
 }
 
+// taking over, the handle of a valve worked by time isn't the AI's ask: anywhere up to the middle it releases, and
+// above it the cylinder holds or fills to the pressure there is now
+void TController::takeOverIndependentValve()
+{
+    if( false == occupied->brakes.independentValve->Time ) { return; }
+    independentBrakeAsked = time_brake_valve::TakeOverPosition(
+        occupied->brakes.IndependentPosition(),
+        occupied->brakes.independentValve->GetCP(),
+        occupied->brakes.config.maxCylinderPressure[ 0 ] );
+}
+
 void TController::CheckTimeControllers()
 {
     // TODO: rework this method to use hint system and regardless of driver type
-    // before the return below: it checks the cab of the powered vehicle, the valve is the driver's
-    restoreIndependentValve();
     if( false == aiControlled || 0 == mvControlling->CabActive ) { return; }
 
 	//1. Check the type of Main Brake Handle
