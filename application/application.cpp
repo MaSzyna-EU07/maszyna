@@ -137,6 +137,14 @@ void write_performance_log()
 	slow = 0;
 	stalled = 0;
 	frames = 0;
+	// the simulation of the drawn frame, part by part, and what the vehicle update went through in its last frame
+	auto const &parts{Timer::subsystem};
+	auto const &vehicles{parts.vehicleslast};
+	out << std::format("simulation: {:.2f} ms, vehicles {:.2f} ms (prepare {:.2f}, forces {:.2f}, update {:.2f}, of it ai {:.2f}), cabs {:.2f} ms, events {:.2f} ms\n",
+	    parts.sim_total.average(), parts.sim_dynamics.average(), parts.vehicles_prepare.average(), parts.vehicles_forces.average(), parts.vehicles_update.average(),
+	    parts.vehicles_ai.average(), parts.sim_trains.average(), parts.sim_events.average());
+	out << std::format("vehicles: {} enabled, {} with the ai, {} with the physics on, {} kinematic, {} steps, {} threads\n", vehicles.enabled, vehicles.ai, vehicles.active, vehicles.kinematic, vehicles.steps,
+	    vehicles.threads);
 	out << GfxRenderer->info_times() << "\n" << GfxRenderer->info_stats() << "\n";
 }
 } // namespace

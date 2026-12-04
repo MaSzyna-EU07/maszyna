@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <limits>
+#include <ranges>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -47,6 +48,27 @@ bool legacy_derailed_slides(physics::Vehicle const &Vehicle)
 {
 	return Global.collisions == global_settings::collision_model::physical && TestFlag(Vehicle.CategoryFlag, 1) && Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) &&
 	       Vehicle.Derailed() == derailment::outcome::none;
+}
+
+// the vehicles coupled to this one in a line, this one first, each with the direction of its axis to the axis of this one
+std::vector<std::pair<physics::Vehicle *, int>> coupled_line(physics::Vehicle &Vehicle)
+{
+	std::vector<std::pair<physics::Vehicle *, int>> train{{&Vehicle, 1}};
+	for (std::size_t i = 0; i < train.size(); ++i)
+	{
+		auto const [vehicle, direction] = train[i];
+		for (auto const end : VehicleEnds)
+		{
+			auto const &coupler{vehicle->Couplers[end]};
+			auto *other{coupler.Connected};
+			if (other == nullptr || coupler.CouplingFlag == Coupling::none || std::ranges::any_of(train, [other](auto const &Entry) { return Entry.first == other; }))
+			{
+				continue;
+			}
+			train.emplace_back(other, direction * DirPatch(end, coupler.ConnectedEnd()));
+		}
+	}
+	return train;
 }
 
 } // namespace
@@ -168,24 +190,40 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 
 void physics::Vehicle::change_train_velocity(double const Change)
 {
-	// the vehicles coupled to this one in a line, each with the direction of its axis to the axis of this one
-	std::vector<std::pair<physics::Vehicle *, int>> train{{this, 1}};
-	for (std::size_t i = 0; i < train.size(); ++i)
+	auto const train{coupled_line(*this)};
+	// the vehicles coupled to this one, not this one
+	for (auto const &[vehicle, direction] : train | std::views::drop(1))
 	{
-		auto const [vehicle, direction] = train[i];
-		for (auto const end : VehicleEnds)
-		{
-			auto const &coupler{vehicle->Couplers[end]};
-			auto *other{coupler.Connected};
-			if (other == nullptr || coupler.CouplingFlag == Coupling::none || std::any_of(train.begin(), train.end(), [other](auto const &Entry) { return Entry.first == other; }))
-			{
-				continue;
-			}
-			auto const otherdirection{direction * DirPatch(end, coupler.ConnectedEnd())};
-			other->travelSpeed += Change * otherdirection;
-			train.emplace_back(other, otherdirection);
-		}
+		vehicle->travelSpeed += Change * direction;
 	}
+}
+
+void physics::Vehicle::SetConsistMotionKinematic(double const Speed, double const Acceleration)
+{
+	for (auto const &[vehicle, direction] : coupled_line(*this))
+	{
+		vehicle->travelSpeed = Speed * direction;
+		vehicle->accS = Acceleration * direction;
+		vehicle->accSVBased = vehicle->accS;
+		vehicle->accN = 0.0;
+		vehicle->Vel = std::abs(Speed) * 3.6;
+		vehicle->nrotValue = vehicle->travelSpeed / M_PI / vehicle->wheelDiameter;
+	}
+}
+
+double physics::Vehicle::KinematicMovement(double const Deltatime)
+{
+	auto const distance{travelSpeed * Deltatime};
+	distCounter += std::abs(distance) / 1000.0;
+	Odometer.run(distance);
+	if (loadStatus > 0)
+	{
+		LastLoadChangeTime += Deltatime;
+	}
+	// the commands the driver sends along the consist, and the doors it opens and closes at the stops
+	RunInternalCommand();
+	update_doors(Deltatime);
+	return distance;
 }
 
 // *************************************************************************************************

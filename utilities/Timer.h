@@ -211,6 +211,7 @@ struct subsystem_stopwatches {
         unsigned int ai { 0 };
         unsigned int active { 0 };
         unsigned int steps { 0 };
+        unsigned int kinematic { 0 }; // physics.lod: in the consists going kinematically
         // enabled vehicles of each kind (see vehicles_forces_kind), and of them the ones standing still
         std::array<unsigned int, 4> kind {};
         std::array<unsigned int, 4> standing {};
@@ -246,7 +247,9 @@ struct subsystem_stopwatches {
                 part.commit(); }
             for( auto &part : vehicles_update_kind ) {
                 part.commit(); }
-            vehicleslast = vehicles;
+            // with physics.fixedstep a drawn frame may run no step of the simulation: the counts of the last one that did are kept
+            if( vehicles.steps > 0 ) {
+                vehicleslast = vehicles; }
             vehicles = {}; }
     stopwatch mainloop_total;
     // parts of the main loop outside the simulation and Render(), for the debug panel

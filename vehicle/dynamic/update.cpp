@@ -187,6 +187,36 @@ bool TDynamicObject::Update(double dt, double dt1)
 	return true; // Ra: chyba tak?
 }
 
+void TDynamicObject::UpdateKinematic(double const Deltatime)
+{
+    if( Deltatime == 0.0 || MyTrack == nullptr || false == bEnabled ) {
+        return;
+    }
+    tp.Velmax = MyTrack->VelocityGet();
+    if( Mechanik != nullptr ) {
+        Timer::subsystem.vehicles_ai.start();
+        Mechanik->Update( Deltatime );
+        Timer::subsystem.vehicles_ai.stop();
+    }
+    auto const distance { GetdMoveLen() + physics->KinematicMovement( Deltatime ) };
+    if( Mechanik != nullptr ) {
+        Mechanik->MoveDistanceAdd( distance );
+    }
+    auto const oldposition { vPosition };
+    Move( distance );
+    if( false == bEnabled ) {
+        // left the tracks
+        bDynamicRemove = true;
+        return;
+    }
+    m_future_movement = ( vPosition - oldposition ) / Deltatime * Timer::GetDeltaRenderTime();
+    ResetdMoveLen();
+    if( physics->LoadStatus() ) {
+        LoadUpdate();
+    }
+    update_exchange( Deltatime );
+}
+
 // the shape and the parameters of the track under the vehicle, for its physics
 void TDynamicObject::updateTrackParameters()
 {

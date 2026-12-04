@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <functional>
 
@@ -786,7 +787,21 @@ private:
     // feeds the script destination sign with fresh data, when it is shown and due
     void update_script_destination();
     bool Update(double dt, double dt1);
+    // physics.lod: the step of a vehicle of a consist going kinematically, far from everyone (vehicle_table::update()): its driver,
+    // the distance and the stops, without the forces, the clatter, the wheels and the current collectors
+    void UpdateKinematic(double Deltatime);
 private:
+    // physics.lod (vehicle_table::update_kinematic_consists()): a vehicle of a consist going kinematically, stepped only in the
+    // ticks of its consist; the parts marked "head" are kept by the vehicle of the consist's driver
+    struct KinematicState {
+        bool active { false };
+        int phase { -1 }; // of the steps between the ticks, the one of the ticks of its consist (head)
+        std::uint64_t ticked { 0 }; // the step of the table of its last tick
+        std::size_t vehicles { 0 }; // in its consist at the last tick (head)
+        double pending { 0.0 }; // the time its consist has gone since the last tick [s] (head)
+        double time { 0.0 }; // the time the vehicle goes in the tick [s]
+    };
+    KinematicState kinematic;
     // the steps of Update() (vehicle/dynamic/update.cpp)
     void updateTrackParameters();
     void updateCouplingState();
@@ -1185,6 +1200,15 @@ private:
     // the trains it closes in on
     void
         update_coupler_physics() const;
+    // physics.lod: marks in Coarse the vehicles of the consists far from everyone, which go kinematically: 2 those of the consists
+    // which have their tick in this update, and get their speed for the time since the last one; 3 the others, left alone
+    void
+        update_kinematic_consists( double const Deltatime, std::vector<std::uint8_t> &Coarse );
+    void
+        update_kinematic_consist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime );
+    std::uint64_t m_kinematicstep { 0 }; // the steps of update_kinematic_consists()
+    int m_kinematicphases { 0 }; // the phases given out to the consists, for the next one
+    unsigned int m_kinematiccount { 0 }; // the vehicles going kinematically after the last step
     // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
     void
         update_brake_pipes( double const Deltatime );
