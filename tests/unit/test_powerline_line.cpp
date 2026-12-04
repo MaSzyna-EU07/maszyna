@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "scenery_directives.h"
+
 #include "utilities/parser.h"
 #include "world/powerline_line.h"
 #include "world/powerline_span.h"
@@ -17,7 +19,7 @@
 namespace
 {
 
-std::string const entry{"powerline conductor AsXSn4x70 diameter 31.2 mass 941 cores 4 area 70 modulus 59000 expansion 2.3e-05 stress 15.4 temperature -5 colour 30 30 30\n"
+std::string const entry{"powerline conductor AsXSn4x70 diameter 31.2 mass 941 cores 4 section 70 modulus 59000 expansion 2.3e-05 stress 15.4 temperature -5 colour 30 30 30\n"
                         "point 10.0000 8.5000 -4.2500 pole s1\n"
                         "point 50.0000 8.7500 -4.2500 pole S2\n"
                         "point 88.5000 8.2000 2.0000\n"
@@ -78,7 +80,7 @@ TEST_CASE("power line entry: written back byte for byte, and from an origin bloc
 
 TEST_CASE("power line entry: an anchor point is read and written back, after its pole")
 {
-	std::string const anchored{"powerline conductor AsXSn4x70 diameter 31.2 mass 941 cores 4 area 70 modulus 59000 expansion 2.3e-05 stress 15.4 temperature -5 colour 30 30 30\n"
+	std::string const anchored{"powerline conductor AsXSn4x70 diameter 31.2 mass 941 cores 4 section 70 modulus 59000 expansion 2.3e-05 stress 15.4 temperature -5 colour 30 30 30\n"
 	                           "point 10.0000 8.5000 -4.2500 pole s1\n"
 	                           "point 50.0000 8.7500 -4.2500 pole S2 anchor\n"
 	                           "point 70.0000 8.7500 -4.2500 anchor\n"
@@ -161,12 +163,12 @@ TEST_CASE("power line entry: a broken one is told, and the parser left past its 
 		// whatever comes after the entry is read as it would be
 		CHECK(parser.getToken<std::string>() == "node");
 	};
-	check("powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 point 0 0 0 endpowerline", "two points");
+	check("powerline conductor x diameter 1 mass 1 cores 1 section 1 modulus 1 expansion 1 stress 1 temperature 0 point 0 0 0 endpowerline", "two points");
 	check("powerline conductor x diameter 1 mass 1 cores 1 point 0 0 0 point 1 0 0 endpowerline", "incomplete");
 	check("powerline conductor x diameter 1 mass q cores 1 point 0 0 0 point 1 0 0 endpowerline", "isn't a number");
 	check("powerline point 0 0 0 point 10 0 0 endpowerline", "conductor is missing");
-	check("powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 tower 3 point 0 0 0 point 1 0 0 endpowerline", "\"tower\"");
-	check("powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 point 0 x 0 point 1 0 0 endpowerline", "three numbers");
+	check("powerline conductor x diameter 1 mass 1 cores 1 section 1 modulus 1 expansion 1 stress 1 temperature 0 tower 3 point 0 0 0 point 1 0 0 endpowerline", "\"tower\"");
+	check("powerline conductor x diameter 1 mass 1 cores 1 section 1 modulus 1 expansion 1 stress 1 temperature 0 point 0 x 0 point 1 0 0 endpowerline", "three numbers");
 }
 
 TEST_CASE("power line entry: one cut short ends at its own end, the next entry is read whole")
@@ -191,20 +193,20 @@ TEST_CASE("power line entry: one cut short ends at its own end, the next entry i
 		CHECK(powerline::ReadLine(parser, glm::dvec3{0.0}, next, error));
 		CHECK(next.points.size() == 3);
 	};
-	std::string const wire{"powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 "};
+	std::string const wire{"powerline conductor x diameter 1 mass 1 cores 1 section 1 modulus 1 expansion 1 stress 1 temperature 0 "};
 	check(wire + "point 1 2 endpowerline", "three numbers");
 	check(wire + "point 0 0 0 point 1 0 0 pole endpowerline", "pole of point 2");
 	check(wire + "point 0 0 0 point 1 0 0 colour 1 2 endpowerline", "colour");
 	check("powerline conductor endpowerline", "code of the conductor");
 	check("powerline conductor x diameter endpowerline", "isn't a number");
-	check("powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature endpowerline", "isn't a number");
+	check("powerline conductor x diameter 1 mass 1 cores 1 section 1 modulus 1 expansion 1 stress 1 temperature endpowerline", "isn't a number");
 	// the end keyword is told apart whatever its case
 	check(wire + "point 1 2 EndPowerLine", "three numbers");
 }
 
 TEST_CASE("power line entry: one cut short by the end of the file is told and read no further")
 {
-	for (std::string const text : {"powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 point 1 2", "powerline conductor", "powerline point"})
+	for (std::string const text : {"powerline conductor x diameter 1 mass 1 cores 1 section 1 modulus 1 expansion 1 stress 1 temperature 0 point 1 2", "powerline conductor", "powerline point"})
 	{
 		INFO(text);
 		cParser parser{text};
@@ -256,4 +258,20 @@ TEST_CASE("power line tube: from support to support, hanging as the span sags, a
 	// nor a span at a stress that can't hang it
 	CHECK(powerline::SpanTube(wire, start, end, 0.0, sides, samples).empty());
 	CHECK(powerline::SpanTube(wire, start, end, -stress, sides, samples).empty());
+}
+
+TEST_CASE("power line entry: no word of it is a directive of a release reading it as tokens between nodes")
+{
+	// a release without power lines reads the entry token by token: one of its words that's a directive would start it
+	// there, an "area" reading on to an "endarea" past the rest of the scenery
+	powerline::LineDefinition line;
+	std::string error;
+	REQUIRE(read(entry, line, error));
+	line.points.front().anchor = true;
+	auto const text{powerline::LineText(line, glm::dvec3{0.0})};
+	CHECK(text.find(" section ") != std::string::npos);
+	CHECK(text.find(" anchor") != std::string::npos);
+	CHECK(test::DirectivesIn(text).empty());
+	// the old name of the key is no key of the entry any more
+	CHECK_FALSE(read("powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 point 0 0 0 point 1 0 0 endpowerline", line, error));
 }

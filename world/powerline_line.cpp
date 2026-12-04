@@ -50,7 +50,7 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 		Error = "the code of the conductor is missing";
 		return false;
 	}
-	static std::set<std::string, std::less<>> const keys{"diameter", "mass", "cores", "area", "modulus", "expansion", "stress", "temperature", "load"};
+	static std::set<std::string, std::less<>> const keys{"diameter", "mass", "cores", "section", "modulus", "expansion", "stress", "temperature", "load"};
 	std::set<std::string, std::less<>> given;
 	auto token{Reader.Next()};
 	while (keys.contains(token))
@@ -74,7 +74,7 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 		{
 			Wire.cores = static_cast<int>(std::lround(value));
 		}
-		else if (token == "area")
+		else if (token == "section")
 		{
 			Wire.area = value * squareMillimetre;
 		}
@@ -104,7 +104,7 @@ bool readConductor(EntryReader &Reader, Conductor &Wire, std::string &Error)
 	auto const complete{std::ranges::all_of(keys, [&given](std::string const &Key) { return Key == "load" || given.contains(Key); })};
 	if (false == complete || Wire.diameter <= 0.0 || Wire.massPerMetre <= 0.0 || Wire.cores <= 0 || Wire.area <= 0.0 || Wire.modulus <= 0.0 || Wire.stress <= 0.0 || Wire.referenceLoad < 1.0)
 	{
-		Error = std::format("conductor {} is incomplete: diameter, mass, cores, area, modulus, expansion, stress and temperature, all above 0", Wire.info.code);
+		Error = std::format("conductor {} is incomplete: diameter, mass, cores, section, modulus, expansion, stress and temperature, all above 0", Wire.info.code);
 		return false;
 	}
 	return true;
@@ -227,7 +227,7 @@ bool ReadLine(cParser &Input, glm::dvec3 const &Offset, LineDefinition &Line, st
 std::string LineText(LineDefinition const &Line, glm::dvec3 const &Offset)
 {
 	auto const &wire{Line.wire};
-	std::string text{std::format("powerline conductor {} diameter {} mass {} cores {} area {} modulus {} expansion {} stress {} temperature {}", wire.info.code, wire.diameter / millimetre,
+	std::string text{std::format("powerline conductor {} diameter {} mass {} cores {} section {} modulus {} expansion {} stress {} temperature {}", wire.info.code, wire.diameter / millimetre,
 	                             wire.massPerMetre / perKilometre, wire.cores, wire.area / squareMillimetre, wire.modulus / megapascal, wire.expansion, wire.stress / megapascal, wire.temperature)};
 	if (wire.referenceLoad != 1.0)
 	{

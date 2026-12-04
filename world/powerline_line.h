@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 // Power lines: a line of the scenery, a conductor (or a bundle of them) hung from point to point, and how it's drawn.
 // Scenery entry:
 //   node <max> <min> <name> powerline
-//     conductor <code> diameter <mm> mass <kg/km> cores <n> area <mm2> modulus <MPa> expansion <1/K> stress <MPa>
+//     conductor <code> diameter <mm> mass <kg/km> cores <n> section <mm2> modulus <MPa> expansion <1/K> stress <MPa>
 //       temperature <C> [load <factor>]
 //     [colour <r> <g> <b>]
 //     point <x> <y> <z> [pole <name>] [anchor]
