@@ -227,7 +227,8 @@ void write_report(crashdump::wer_registration const &Registration, WER_RUNTIME_E
 	auto const dumped{crashdump_write_minidump(Information.hProcess, data, false)};
 	std::array<wchar_t, MAX_PATH * 3> path{};
 	std::swprintf(path.data(), path.size(), L"%ls\\crash.upload.dmp", folder.data());
-	crashdump_write_upload_minidump(Information.hProcess, data, false, path.data());
+	// written from WerFault's process: no thread of the crashed one writes it
+	crashdump_write_upload_minidump(Information.hProcess, data, false, path.data(), 0);
 
 	std::swprintf(path.data(), path.size(), L"%ls\\crash.json", folder.data());
 	write_json(path.data(), Registration, Information, dumped, data.error);

@@ -457,7 +457,9 @@ jobs:
           & ref/vcpkg/vcpkg.exe install libpng:x64-windows --classic
           if ($LASTEXITCODE -ne 0) { throw 'vcpkg could not install libpng' }
           Copy-Item ref/vcpkg/installed/x64-windows/bin/libpng16.dll, ref/vcpkg/installed/x64-windows/bin/zlib1.dll $folder
-          # libserialport-0.dll: every function the import library of ref/ names, each failing (SP_ERR_FAIL)
+          # libserialport-0.dll: every function the import library of ref/ names, each failing (SP_ERR_FAIL). never to be
+          # called into: all are int f(void), so one that returns a pointer (sp_last_error_message, sp_get_port_name)
+          # would give a bad one. a test that opens a serial port needs the real library
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
@@ -526,20 +528,24 @@ jobs:
           if ($json.schema -ne 'eu07.crash/1') { throw "crash.json: schema $($json.schema)" }
           if ($json.build.git_sha -ne '${{ github.sha }}' -and $json.build.git_sha -ne '${{ github.event.pull_request.head.sha }}') { Write-Host "crash.json names commit $($json.build.git_sha)" }
           Write-Host "crash $($json.short_id), phase $($json.session.phase), exception $($json.exception.code) at $($json.exception.module)+$($json.exception.offset)"
-          # the dump people send names no folder of this run (the executable's, the working one, the user's profile);
-          # the full dump does name the executable's, which shows the check finds what it looks for
+          # kept as the artifact whatever the checks below say, to look into when they fail
+          Copy-Item -Recurse $report.FullName (Join-Path $env:RUNNER_TEMP 'crashtest-report')
+          # the dump people send names no folder of this run: not the build's (the executable's folder, the PDB path of
+          # its debug record), the working one or the user's profile. the full dump does name the executable's folder,
+          # which shows the check finds what it looks for. (the DLLs built here for the self-tests may carry their own
+          # PDB paths; the game's folder brings its own copies)
           $dumpPaths = Join-Path $env:GITHUB_WORKSPACE 'tools/crash/dump_paths.py'
           Push-Location $report.FullName
-          python $dumpPaths crash.upload.dmp --forbid "$bin" --forbid $work --forbid $env:USERPROFILE
+          python $dumpPaths crash.upload.dmp --forbid (Join-Path $env:GITHUB_WORKSPACE 'build') --forbid $work --forbid $env:USERPROFILE
           $upload = $LASTEXITCODE
-          python $dumpPaths crash.dmp --forbid "$bin" | Out-Null
+          python $dumpPaths crash.dmp --forbid "$bin" 2>&1 | Out-Null
           $full = $LASTEXITCODE
           Pop-Location
           if ($upload -ne 0) { throw 'crash.upload.dmp names a folder of the run' }
           if ($full -ne 1) { throw "dump_paths.py doesn't find the executable's folder in crash.dmp" }
+          Write-Host "crash.dmp names the executable's folder, as the full dump should; crash.upload.dmp names no folder of the run"
           # the step ends with the last exit code, which the check of crash.dmp leaves at 1 on purpose
           $global:LASTEXITCODE = 0
-          Copy-Item -Recurse $report.FullName (Join-Path $env:RUNNER_TEMP 'crashtest-report')
 
       # a fail fast ends the process past its own handler: only eu07_wer.dll, through Windows Error Reporting, can write
       # its report. the runners may have WER turned down, so this one only tells what happened
@@ -570,7 +576,7 @@ jobs:
           Write-Host "report $($report.short_id) written by $($report.dump.written_by), exception $($report.exception.code)"
 
       - name: Upload the crash report of the self-test
-        if: ${{ matrix.variant.tests }}
+        if: ${{ !cancelled() && matrix.variant.tests }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: crashtest-report-${{ matrix.variant.suffix }}

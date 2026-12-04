@@ -50,6 +50,27 @@ BOOL CALLBACK dump_callback(PVOID Parameter, PMINIDUMP_CALLBACK_INPUT const Inpu
 	}
 }
 
+// the upload dump: every thread but the one writing the report, which the walk of the crash doesn't need
+BOOL CALLBACK upload_callback(PVOID Parameter, PMINIDUMP_CALLBACK_INPUT const Input, PMINIDUMP_CALLBACK_OUTPUT Output)
+{
+	if ((Input == nullptr) || (Output == nullptr))
+	{
+		return FALSE;
+	}
+	switch (Input->CallbackType)
+	{
+	case IncludeThreadCallback:
+		return Input->IncludeThread.ThreadId != *static_cast<unsigned long const *>(Parameter) ? TRUE : FALSE;
+	case IncludeModuleCallback:
+	case ThreadCallback:
+	case ThreadExCallback:
+	case ModuleCallback:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
 } // namespace
 
 bool crashdump_write_minidump(void *Process, crashdump::channel_data &Data, bool const ClientPointers)
@@ -95,7 +116,7 @@ bool crashdump_write_minidump(void *Process, crashdump::channel_data &Data, bool
 	return result != FALSE;
 }
 
-unsigned long crashdump_write_upload_minidump(void *Process, crashdump::channel_data const &Data, bool const ClientPointers, wchar_t const *Path)
+unsigned long crashdump_write_upload_minidump(void *Process, crashdump::channel_data const &Data, bool const ClientPointers, wchar_t const *Path, unsigned long SkipThreadId)
 {
 	auto const file{::CreateFileW(Path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)};
 	if (file == INVALID_HANDLE_VALUE)
@@ -111,7 +132,10 @@ unsigned long crashdump_write_upload_minidump(void *Process, crashdump::channel_
 	exception.ThreadId = Data.thread_id;
 	exception.ExceptionPointers = reinterpret_cast<PEXCEPTION_POINTERS>(static_cast<ULONG_PTR>(Data.exception_pointers));
 	exception.ClientPointers = ClientPointers ? TRUE : FALSE;
-	auto const result{::MiniDumpWriteDump(Process, Data.process_id, file, type, Data.exception_pointers != 0 ? &exception : nullptr, nullptr, nullptr)};
+	MINIDUMP_CALLBACK_INFORMATION callback{};
+	callback.CallbackRoutine = upload_callback;
+	callback.CallbackParam = &SkipThreadId;
+	auto const result{::MiniDumpWriteDump(Process, Data.process_id, file, type, Data.exception_pointers != 0 ? &exception : nullptr, nullptr, &callback)};
 	auto const error{result ? 0ul : static_cast<unsigned long>(::GetLastError())};
 	::CloseHandle(file);
 	return error;
