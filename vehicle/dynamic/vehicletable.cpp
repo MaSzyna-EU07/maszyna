@@ -128,7 +128,8 @@ trains_within( std::vector<TDynamicObject *> const &Train, std::vector<TDynamicO
 // physics.lod: how far a free end of a consist going kinematically keeps from any other vehicle [m]. nearer, the consist goes
 // by its forces again, which see a collision coming
 constexpr double kinematic_clearance { 1000.0 };
-// a consist goes kinematically from this much beyond the radius of physics.lod, and stays so down to the radius [m]
+// a consist goes kinematically from this much beyond the radius of physics.lod, at most the radius again, and stays so down to
+// the radius [m]
 constexpr double kinematic_hysteresis { 1000.0 };
 // the most the speed of a consist going kinematically changes by [m/s2]: about what a train brakes and starts with, and what it
 // slows down by when the limit fell below its speed
@@ -332,7 +333,7 @@ vehicle_table::update_kinematic_consist( TDynamicObject &Head, TController const
 
     auto &state { Head.kinematic };
     auto const train { coupled_train( &Head ) };
-    auto const radius { Global.physics_lod + ( state.active ? 0.0 : kinematic_hysteresis ) };
+    auto const radius { Global.physics_lod + ( state.active ? 0.0 : std::min( kinematic_hysteresis, Global.physics_lod ) ) };
     auto const inreach = [ &Head, radius ]( glm::dvec3 const &Observer ) {
         return glm::length2( Head.GetPosition() - Observer ) <= radius * radius; };
     auto const others = [ &Head ]( TDynamicObject const *Vehicle ) {

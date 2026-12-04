@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/physicslog.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
+#include "vehicle/Driver.h"
+#include "physics/vehicle.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #ifdef _WIN32
@@ -254,8 +256,24 @@ void test_manager::signal_passed_at_danger(std::string_view const Vehicle, std::
 
 void test_manager::finish(test_result const Result, std::string_view const Reason)
 {
+	// on the main thread, where the vehicles can be looked at: what each train got to, for comparing runs (physics.lod on and off)
+	if (false == m_finished && Global.test.enabled)
+		log_trains();
 	if (conclude(Result, Reason))
 		Application.queue_quit(true);
+}
+
+void test_manager::log_trains() const
+{
+	for (auto const *vehicle : simulation::Vehicles.sequence())
+	{
+		auto const *driver { vehicle->Mechanik };
+		if (driver == nullptr || false == driver->primary())
+			continue;
+		auto const &physics { *vehicle->physics };
+		WriteLog(std::format("test: train {} ({}), station {} of {}, {:.3f} km run, {:.1f} km/h", driver->TrainName(), physics.Name, driver->StationIndex(), driver->StationCount(),
+		                     physics.DistCounter(), physics.Vel));
+	}
 }
 
 bool test_manager::conclude(test_result const Result, std::string_view const Reason)
