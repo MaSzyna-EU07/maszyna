@@ -761,6 +761,12 @@ coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the
 derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
 which went on, without the throw under it being found again.
 
+`snapshot_td_et21_shunt_red_signal` (fragment `td_shunt_red_signal.scn`) runs the ET21 of
+`et21_td_shunt_red_signal`, whose independent brake valve is worked by time, and takes its snapshot at 8.7 s, as
+it begins to brake: the AI asks for less than the full brake while the handle is at fill. The snapshot has to keep
+the position the AI asks for apart from the handle's; without it the loaded run took the handle's fill for the ask,
+filled the cylinder 4.1 bar higher and stood 0.8 m sooner.
+
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.
 

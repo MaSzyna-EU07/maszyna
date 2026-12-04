@@ -399,6 +399,9 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	Entry.set("lighthint0", m_lighthints[VehicleEnd::front]).set("lighthint1", m_lighthints[VehicleEnd::rear]);
 	if (iDirectionBackup.has_value())
 		Entry.set("directionbackup", *iDirectionBackup);
+	// the independent brake the AI asks for, while the handle of a valve worked by time is at fill, lap or release
+	if (independentBrakeAsked.has_value())
+		Entry.set("independentbrakeasked", *independentBrakeAsked);
 	if (iCouplingVehicle.has_value() && iCouplingVehicle->first != nullptr)
 		Entry.set("couplingvehicle", snapshot::vehicle_reference(iCouplingVehicle->first)).set("couplingend", iCouplingVehicle->second);
 	save_event(Entry, "signskip", eSignSkip);
@@ -571,6 +574,9 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	iDirectionBackup.reset();
 	if (auto direction{0}; Entry.get("directionbackup", direction, -1, 1))
 		iDirectionBackup = direction;
+	independentBrakeAsked.reset();
+	if (auto asked{0.0}; Entry.get("independentbrakeasked", asked, 0.0, 1.0))
+		independentBrakeAsked = asked;
 	iCouplingVehicle.reset();
 	// the end of the vehicle to couple to is one of its two couplers
 	if (auto *vehicle{snapshot::find_vehicle(Entry.text("couplingvehicle"))}; vehicle != nullptr)
