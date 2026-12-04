@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <numbers>
+#include <random>
 #include <stdexcept>
 #include <system_error>
 #include <tuple>
@@ -267,13 +268,30 @@ bool Model::Write(std::filesystem::path const &Path, glm::dvec3 const &Origin) c
 			return false;
 		}
 	}
-	std::ofstream file{Path, std::ios::binary};
-	if (false == file.good())
+	// written whole under a name of its own first, then put in place: a model being read (by the game, while another
+	// instance writes it) is never seen half written, and a write that fails leaves what was there
+	auto temporary{Path};
+	temporary += std::format(".{:08x}.tmp", std::random_device{}());
 	{
+		std::ofstream file{temporary, std::ios::binary};
+		file << Text(Origin);
+		if (false == file.good())
+		{
+			file.close();
+			std::error_code ignored;
+			std::filesystem::remove(temporary, ignored);
+			return false;
+		}
+	}
+	std::error_code error;
+	std::filesystem::rename(temporary, Path, error);
+	if (error)
+	{
+		std::error_code ignored;
+		std::filesystem::remove(temporary, ignored);
 		return false;
 	}
-	file << Text(Origin);
-	return file.good();
+	return true;
 }
 
 void Builder::vertex(glm::dvec3 const &Point, glm::dvec3 const &Normal, glm::vec2 const &Uv) const
