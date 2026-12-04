@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 
+#include "utilities/Classes.h"
+
 // the cabs a vehicle's .mmd defines (cab0definition:, cab1definition:, cab2definition:). The cab the vehicle is occupied
 // from is a matter of its physics (-1, 0, 1), and the AI changes it on any vehicle, but the player can only sit in a cab
 // the .mmd defines. A single-desk locomotive may define its one cab only: the player then stays in it whichever way the
@@ -22,6 +24,8 @@ namespace cab_definitions {
 // the index of the cab of the given number in the .mmd and in TTrain::Cabine: 0 the middle one (the engine room),
 // 1 the front one, 2 the rear one
 int Index(int CabNo);
+// the cab number of the physics for the cab of the given index, the other way round
+int CabNumber(int Index);
 
 struct Definitions {
 	std::array<bool, 3> defined{}; // by the index of the cab
@@ -45,5 +49,11 @@ int ChangeStep(int CabNo, int Direction, Definitions const &Cabs);
 // the cab to load for the occupied one: that one where the .mmd defines it, otherwise the front, the rear or the middle
 // one, in this order, whichever it defines first; none if it defines no cab at all
 std::optional<int> Fallback(int CabNo, Definitions const &Cabs);
+
+// moves the vehicle's occupied cab to the cab of the given index, as the player's cab change does: the cab in use is
+// deactivated, ChangeCab() resets the controls and the new cab is activated, where the vehicle does that by itself. A
+// player working the cab loaded in place of a missing one drives from it, so the direction, the lights and the odometer
+// follow that cab rather than the one the .mmd doesn't define. Returns whether the vehicle is occupied from it now
+bool MoveOccupied(physics::Vehicle &Vehicle, int Index);
 
 } // namespace cab_definitions

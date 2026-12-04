@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "scratch.h"
+#include "drive.h"
+#include "vehicle.h"
 
 #include "vehicle/cabdefinitions.h"
 #include "utilities/Globals.h"
@@ -30,7 +32,7 @@ Definitions cabs(bool const Middle, bool const Front, bool const Rear) {
 Definitions const all{cabs(true, true, true)};
 Definitions const frontOnly{cabs(false, true, false)};
 Definitions const noMiddle{cabs(false, true, true)};
-Definitions const none{cabs(false, false, false)};
+Definitions const noCab{cabs(false, false, false)};
 
 } // namespace
 
@@ -42,7 +44,7 @@ TEST_CASE("cab definitions: the cab numbers of the physics name the entries of t
 	CHECK_FALSE(frontOnly.Has(-1));
 	CHECK_FALSE(frontOnly.Has(0));
 	CHECK(frontOnly.Any());
-	CHECK_FALSE(none.Any());
+	CHECK_FALSE(noCab.Any());
 }
 
 TEST_CASE("cab definitions: the .mmd is read for its cab entries, in its includes as well") {
@@ -124,9 +126,9 @@ TEST_CASE("cab definitions: a vehicle without the middle cab changes from one en
 
 TEST_CASE("cab definitions: a vehicle without any cab leaves the player where they are") {
 	// a car the player walked into: the change fails and the player goes on through the gangway, if there is one
-	CHECK(ChangeStep(1, -1, none) == 0);
-	CHECK(ChangeStep(0, 1, none) == 0);
-	CHECK(ChangeStep(-1, -1, none) == -1);
+	CHECK(ChangeStep(1, -1, noCab) == 0);
+	CHECK(ChangeStep(0, 1, noCab) == 0);
+	CHECK(ChangeStep(-1, -1, noCab) == -1);
 }
 
 TEST_CASE("cab definitions: the cab loaded in place of one the .mmd doesn't define") {
@@ -138,5 +140,44 @@ TEST_CASE("cab definitions: the cab loaded in place of one the .mmd doesn't defi
 	CHECK(Fallback(0, noMiddle) == std::optional<int>{1});
 	CHECK(Fallback(1, cabs(false, false, true)) == std::optional<int>{-1});
 	CHECK(Fallback(1, cabs(true, false, false)) == std::optional<int>{0});
-	CHECK_FALSE(Fallback(1, none).has_value());
+	CHECK_FALSE(Fallback(1, noCab).has_value());
+}
+
+TEST_CASE("cab definitions: a player in the cab loaded in place of a missing one drives from it") {
+	// the scenery puts the player in the rear cab of a locomotive whose .mmd defines the front one only: the front cab is
+	// loaded, and the vehicle is occupied from it as after a cab change (TTrain::UpdateCab()), so its reverser drives the
+	// vehicle the way the player looks
+	test::vehicle locomotive{test::definition::fiz("4e_v1/4e").set("Cntrl", "AutomaticCabActivation", "Yes"), 0.0, "test", -1};
+	test::track const line{0.15, 0.0, test::catenary_3kv};
+	REQUIRE(test::start_up(test::driving(locomotive), line));
+	REQUIRE(locomotive->CabOccupied() == -1);
+	auto const loaded{Fallback(-1, frontOnly)};
+	REQUIRE(loaded == std::optional<int>{1});
+	CHECK(cab_definitions::CabNumber(cab_definitions::Index(*loaded)) == 1);
+	CHECK(cab_definitions::MoveOccupied(locomotive.physics(), cab_definitions::Index(*loaded)));
+	CHECK(locomotive->CabOccupied() == 1);
+	CHECK(locomotive->CabActive == 1);
+	// already there: nothing to do
+	CHECK(cab_definitions::MoveOccupied(locomotive.physics(), 1));
+	CHECK(locomotive->CabOccupied() == 1);
+
+	test::release_brakes(locomotive.physics());
+	for (int i = 0; i < 3 && locomotive->DirActive <= 0; ++i) {
+		locomotive->DirectionForward();
+	}
+	test::drive(test::driving(locomotive), line, 20.0);
+	for (int i = 0; i < 10; ++i) {
+		locomotive->IncMainCtrl(1);
+		test::drive(test::driving(locomotive), line, 1.5);
+	}
+	test::drive(test::driving(locomotive), line, 10.0);
+	// forward from the front cab is the vehicle's forward
+	CHECK(locomotive->V() > 3.0);
+}
+
+TEST_CASE("cab definitions: the cab numbers and the indices of the .mmd turn into each other") {
+	for (auto const cab : {-1, 0, 1}) {
+		CAPTURE(cab);
+		CHECK(cab_definitions::CabNumber(cab_definitions::Index(cab)) == cab);
+	}
 }

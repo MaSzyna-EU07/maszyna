@@ -551,14 +551,22 @@ void TTrain::UpdateCab()
 	auto const cabindex{occupied->CabOccupied() == -1 ? 2 : occupied->CabOccupied()}; // numer kabiny (-1: kabina B)
 	if (cabindex == missingCabIndex)
 	{
-		// the .mmd has no such cab: the cab loaded in its place stays
+		// the .mmd has no such cab: the cab loaded in its place stays. The AI drives on from the cab it chose, but a player
+		// works the loaded cab, so the vehicle is occupied from that one, as after a cab change: otherwise the reverser of
+		// the desk the player sees would drive the vehicle the other way, and the lights and the odometer would follow suit
+		if (DynamicObject->Controller == Humandriver && DynamicObject->Mechanik != nullptr && cab_definitions::MoveOccupied(*occupied, iCabn))
+		{
+			missingCabIndex = -1;
+			DynamicObject->Mechanik->DirectionChange();
+		}
 		return;
 	}
 	// Ra: przesiadka, jeśli AI zmieniło kabinę (a człon?)...
 	if (DynamicObject->Mechanik // może nie być?
 	    && DynamicObject->Mechanik->AIControllFlag() && iCabn != cabindex && false == InitializeCab(occupied->CabOccupied(), occupied->TypeName + ".mmd"))
 	{
-		ErrorLog(std::format(R"(Bad config: "{}{}.mmd" has no "cab{}definition:" entry, cab{}definition: stays loaded)", DynamicObject->asBaseDir, occupied->TypeName, cabindex, iCabn));
+		// a single-desk vehicle may define its one cab only, so this is no fault of the .mmd
+		WriteLog(std::format(R"("{}{}.mmd" has no "cab{}definition:" entry, cab{}definition: stays loaded)", DynamicObject->asBaseDir, occupied->TypeName, cabindex, iCabn));
 		missingCabIndex = cabindex;
 		return;
 	}
@@ -575,7 +583,8 @@ bool TTrain::initializeCabOrFallback(int const CabNo, std::string const &FileNam
 	auto const cabindex{cab_definitions::Index(CabNo)};
 	if (auto const cab{cab_definitions::Fallback(CabNo, cab_definitions::Find(FileName, DynamicObject->asBaseDir))}; cab.has_value() && cab_definitions::Index(*cab) != cabindex)
 	{
-		ErrorLog(std::format(R"(Bad config: "{}{}" has no "cab{}definition:" entry, cab{}definition: is used instead)", DynamicObject->asBaseDir, FileName, cabindex, cab_definitions::Index(*cab)));
+		// a single-desk vehicle may define its one cab only, so this is no fault of the .mmd
+		WriteLog(std::format(R"("{}{}" has no "cab{}definition:" entry, cab{}definition: is used instead)", DynamicObject->asBaseDir, FileName, cabindex, cab_definitions::Index(*cab)));
 		if (InitializeCab(*cab, FileName))
 		{
 			missingCabIndex = cabindex;
@@ -619,7 +628,8 @@ bool TTrain::CabChange(int iDirection)
 		auto const step{cab_definitions::ChangeStep(occupied->CabOccupied(), iDirection, cab_definitions::Find(filename, DynamicObject->asBaseDir))};
 		if (step == 0)
 		{
-			// the .mmd has no cab that way: the player stays in the cab they are in
+			// the .mmd has no cab that way: the player stays in the cab they are in, or, with a gangway coupled at that end,
+			// the caller takes the false as a cue to walk them on to the next vehicle, as at the end of any vehicle
 			return false;
 		}
 		occupied->CabDeactivisationAuto();

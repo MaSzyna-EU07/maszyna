@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/cabdefinitions.h"
 #include "utilities/parser.h"
 #include "utilities/Globals.h"
+#include "physics/vehicle.h"
 
 #include <cstdlib>
 #include <format>
@@ -22,6 +23,17 @@ int Index(int const CabNo) {
 	switch (CabNo) {
 	case -1:
 		return 2;
+	case 1:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+int CabNumber(int const Index) {
+	switch (Index) {
+	case 2:
+		return -1;
 	case 1:
 		return 1;
 	default:
@@ -77,6 +89,17 @@ std::optional<int> Fallback(int const CabNo, Definitions const &Cabs) {
 		}
 	}
 	return std::nullopt;
+}
+
+bool MoveOccupied(physics::Vehicle &Vehicle, int const Index) {
+	auto const target{CabNumber(Index)};
+	if (Vehicle.CabOccupied() == target) {
+		return true;
+	}
+	Vehicle.CabDeactivisationAuto();
+	auto const moved{Vehicle.ChangeCab(target - Vehicle.CabOccupied())};
+	Vehicle.CabActivisationAuto();
+	return moved;
 }
 
 } // namespace cab_definitions
