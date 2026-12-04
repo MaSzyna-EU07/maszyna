@@ -15,19 +15,79 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "world/powerline_node.h"
 
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <limits>
+#include <map>
 
 namespace
 {
 
 // the radius the instance of a pole is drawn within when its entry gives none (metres)
 double constexpr defaultRange{2000.0};
+// where the models of the poles are made, in models/
+std::string_view constexpr generatedFolder{"generated/powerline/"};
+
+// the catalogue of the game data, read once, the first time a pole needs it
+powerline::Catalog const &gameCatalogue()
+{
+	static powerline::Catalog const catalogue{[] {
+		powerline::Catalog read;
+		auto const path{std::string{paths::data} + "powerline_catalog.txt"};
+		if (false == read.Load(path))
+		{
+			ErrorLog(std::format(R"(Bad scenario: the catalogue of the power lines "{}" can't be read)", path));
+		}
+		for (auto const &error : read.Errors())
+		{
+			ErrorLog(std::format(R"(Bad catalogue: "{}" (line {}): {})", path, error.line, error.text));
+		}
+		for (auto const &warning : read.Warnings())
+		{
+			WriteLog(std::format(R"(Catalogue "{}" (line {}): {})", path, warning.line, warning.text));
+		}
+		return read;
+	}()};
+	return catalogue;
+}
+
+// the model is there: as the T3D made of it, or as the binary one convertmodels made of that
+bool modelThere(std::string const &File)
+{
+	auto const stem{std::string{paths::models} + File.substr(0, File.size() - std::string_view{".t3d"}.size())};
+	return false == FileCased(stem + ".t3d").empty() || false == FileCased(stem + ".e3d").empty();
+}
 
 } // namespace
+
+std::string PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
+{
+	// what the pole is made of, as its entry says it: the same text, the same model
+	static std::map<std::string, std::string, std::less<>> made;
+	auto const key{powerline::PoleText(powerline::PoleEntry{.spec = powerline::Normalized(Spec)}, glm::dvec3{0.0})};
+	if (auto const found{made.find(key)}; found != made.end())
+	{
+		return found->second;
+	}
+	auto const pole{powerline::BuildPole(gameCatalogue(), Spec)};
+	if (false == pole.error.empty())
+	{
+		Error = pole.error;
+		return {};
+	}
+	auto file{std::string{generatedFolder} + powerline::ModelName(Spec, pole)};
+	if (false == modelThere(file) && false == pole.model.Write(std::filesystem::path{paths::models} / file, glm::dvec3{0.0}))
+	{
+		Error = std::format(R"(the model "{}" can't be written)", file);
+		return {};
+	}
+	made.emplace(key, file);
+	return file;
+}
 
 powerpole_node::powerpole_node(scene::node_data const &Nodedata) : powerline_entry(Nodedata) {}
 
@@ -73,14 +133,31 @@ void powerpole_node::Hide()
 	}
 }
 
+// the file of the model of the entry, made if needed; false and the reason in the log when there's none
+bool powerpole_node::fileOfModel()
+{
+	std::string error;
+	modelFile = PoleModel(entry.spec, error);
+	if (modelFile.empty())
+	{
+		ErrorLog(std::format(R"(Bad scenario: the model of power pole "{}" can't be made: {})", m_name, error));
+		return false;
+	}
+	return true;
+}
+
 void powerpole_node::makeInstance()
 {
+	if (false == fileOfModel())
+	{
+		return;
+	}
 	auto const range{m_rangesquaredmax < std::numeric_limits<double>::max() ? std::sqrt(m_rangesquaredmax) : defaultRange};
-	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, entry.model)};
+	auto const text{std::format("node {} {} none model 0 0 0 {} {} none endmodel", range, std::sqrt(m_rangesquaredmin), entry.yaw, modelFile)};
 	model = simulation::State.create_model(text, m_name, entry.position);
 	if (model == nullptr)
 	{
-		ErrorLog(std::format(R"(Bad scenario: the model "{}" of power pole "{}" can't be loaded)", entry.model, m_name));
+		ErrorLog(std::format(R"(Bad scenario: the model "{}" of power pole "{}" can't be loaded)", modelFile, m_name));
 		return;
 	}
 	if (simulation::Instances.find(m_name) != model)
@@ -96,10 +173,16 @@ void powerpole_node::makeInstance()
 
 void powerpole_node::refitInstance()
 {
+	if (false == fileOfModel())
+	{
+		// the instance keeps the model it has, hidden: a pole that can't be made isn't shown as another
+		model->visible(false);
+		return;
+	}
 	// the region places a node by where it is and how far it reaches, both of which may change
 	simulation::Region->erase(model);
 	glm::vec3 const angles{0.0f, static_cast<float>(entry.yaw), 0.0f};
-	model->Load(entry.model, "none", nullptr, &angles, nullptr, true);
+	model->Load(modelFile, "none", nullptr, &angles, nullptr, true);
 	model->location(entry.position);
 	model->LightSet(0, static_cast<float>(entry.lights));
 	model->visible(true);

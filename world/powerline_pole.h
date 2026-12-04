@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 // Power lines in the scenery: a pole (world/powerline_poleentry.h for its entry) as a node of the scene. The node shows
-// the model the editor made of the pole as an instance of a model of its own, named as the pole is, so a lights event
+// the model of the pole (PoleModel()) as an instance of a model of its own, named as the pole is, so a lights event
 // naming the pole switches its luminaires. The instance belongs to the pole: it isn't saved nor edited by itself.
 
 #include "utilities/Names.h"
@@ -21,6 +21,11 @@ http://mozilla.org/MPL/2.0/.
 
 class cParser;
 class TAnimModel;
+
+// the file of the model of the pole, in models/, made from the catalogue of the game data (data/powerline_catalog.txt)
+// into models/generated/powerline/ when it isn't there yet; the same pole asked for again in a session is the same file
+// at once. Empty, and Error set, when the pole can't be made
+std::string PoleModel(powerline::PoleSpec const &Spec, std::string &Error);
 
 class powerpole_node : public powerline_entry
 {
@@ -52,10 +57,12 @@ class powerpole_node : public powerline_entry
 	void serialize_(std::ostream &Output) const override;
 	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
+	bool fileOfModel();
 	void makeInstance();
 	void refitInstance();
 
 	powerline::PoleEntry entry;
+	std::string modelFile; // in models/, the one PoleModel() gives for the entry
 	TAnimModel *model{nullptr};
 };
 

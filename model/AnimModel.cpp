@@ -312,6 +312,14 @@ TAnimModel::is_keyword( std::string const &Token ) const {
 // assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
 void TAnimModel::assign_model( std::string &name, std::string const &texture, bool const ter )
 {
+    // an instance given another model (a power pole made anew) keeps none of the lights and variants of the one before
+    LightsOn = {};
+    LightsOff = {};
+    sm_winter_variant = nullptr;
+    sm_spring_variant = nullptr;
+    sm_summer_variant = nullptr;
+    sm_autumn_variant = nullptr;
+    iNumLights = 0;
     if (!Init( name, texture ))
     {
         if (name != "notload")

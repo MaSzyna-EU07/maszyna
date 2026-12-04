@@ -151,7 +151,9 @@ bool readPart(PoleReader &Reader, std::string const &Keyword, PoleEntry &Pole)
 {
 	if (Keyword == "model")
 	{
-		return Reader.word(Pole.model, "the model", false);
+		// the file the editor named before the game made the models itself: the name is the pole's now (ModelName())
+		std::string ignored;
+		return Reader.word(ignored, "the model", false);
 	}
 	if (Keyword == "family")
 	{
@@ -233,9 +235,9 @@ bool ReadPole(cParser &Input, glm::dvec3 const &Offset, PoleEntry &Pole, std::st
 		}
 		token = entry.Next();
 	}
-	if (Pole.model.empty() || Pole.spec.code.empty())
+	if (Pole.spec.code.empty())
 	{
-		Error = "the model or the code is missing";
+		Error = "the code is missing";
 		return false;
 	}
 	return true;
@@ -244,8 +246,8 @@ bool ReadPole(cParser &Input, glm::dvec3 const &Offset, PoleEntry &Pole, std::st
 std::string PoleText(PoleEntry const &Pole, glm::dvec3 const &Offset)
 {
 	auto const position{Pole.position - Offset};
-	std::string text{std::format("powerpole {} {} {} {} model {} family {} code {}", number(position.x), number(position.y), number(position.z), number(Pole.yaw), Pole.model,
-	                             FamilyName(Pole.spec.family), Pole.spec.code)};
+	std::string text{
+	    std::format("powerpole {} {} {} {} family {} code {}", number(position.x), number(position.y), number(position.z), number(Pole.yaw), FamilyName(Pole.spec.family), Pole.spec.code)};
 	if (Pole.spec.depth.has_value())
 	{
 		text += std::format(" depth {}", number(*Pole.spec.depth));
