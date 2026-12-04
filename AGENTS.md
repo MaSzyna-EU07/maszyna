@@ -6,9 +6,9 @@ there.
 
 ## The code builds and works with GCC, not only MSVC
 
-The Linux CI (`.github/workflows/build.yml`) builds with GCC 13 on ubuntu-24.04, through the Sonar build-wrapper, and `sonar.yml`
-analyses that build once it has passed. A change that compiles with MSVC only fails there, and a failed GCC build also leaves Sonar
-without an analysis of the PR. So every change has to compile with GCC, and behave the same with it, as well as with MSVC.
+The "Linux x64 / GCC" job of `.github/workflows/build_bin.yml` builds with GCC 13 on ubuntu-24.04, and it has to pass. A change
+that compiles with MSVC only fails there, as a failed "Build binaries" check. So every change has to compile with GCC, and behave the
+same with it, as well as with MSVC.
 
 Where no GCC is at hand, read the new code for what MSVC lets through and GCC doesn't:
 
@@ -38,8 +38,9 @@ Any bug or vulnerability on the new code lowers its rating below A, so each one 
 positive). Code smells count only together, through the maintainability rating, so a single one rarely fails the gate, but many in a
 large PR can. A hotspot is reviewed by marking it in SonarCloud as safe or fixed, which is the user's step there, not a reason to
 rewrite the code. A remark that doesn't fail the gate doesn't have to be fixed. Leave large restructurings that only answer such a
-remark (splitting a class or a file, rewriting a working algorithm) out of the PR. The analysis runs on the GCC build, so a PR that
-fails to build with GCC gets no analysis at all, and so it doesn't pass the gate.
+remark (splitting a class or a file, rewriting a working algorithm) out of the PR. Sonar doesn't compile anything: it analyses the
+compilation database that `build.yml` writes at configure time, so a PR that fails to build with GCC still gets an analysis, and the
+break shows up as the failed "Build binaries" check instead.
 
 Fixing a remark must not change what the code does:
 
