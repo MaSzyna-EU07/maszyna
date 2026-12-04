@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <span>
 #include <utility>
 #include <vector>
@@ -114,6 +115,19 @@ inline double PowerTrim( std::span<double const> distances, double const referen
         inside += Fade( distance, reference, rolloffInside ) * Fade( distance, reference, rolloffInside );
     }
     return ( inside > 0.0 ? std::sqrt( outside / inside ) : 1.0 );
+}
+
+// the member that stands for a group: the part of the least name, the same whichever member the group was looked for from. Members
+// that aren't parts may be unnamed and tie, so they're taken only where there are no parts
+template <typename Member, typename IsPart, typename Name>
+Member Representative( std::span<Member const> members, IsPart const &isPart, Name const &name ) {
+
+    std::vector<Member> parts;
+    std::ranges::copy_if( members, std::back_inserter( parts ), isPart );
+    if( parts.empty() ) {
+        return *std::ranges::min_element( members, {}, name );
+    }
+    return *std::ranges::min_element( parts, {}, name );
 }
 
 } // namespace rail_clatter

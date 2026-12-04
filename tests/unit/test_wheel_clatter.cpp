@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cmath>
+#include <string>
 #include <vector>
 
 // the clatter of the wheels: the gaps of switches and crossings found where rails cross, and the volume of the clatter heard inside a vehicle
@@ -89,6 +90,28 @@ TEST_CASE("wheel clatter: a crossing of two tracks at 1:9 has its acute frogs an
 	CHECK( gaps[ 0 ] == doctest::Approx( 20.0 - acute ).epsilon( 0.01 ) );
 	CHECK( gaps[ 1 ] == doctest::Approx( 20.0 ).epsilon( 0.01 ) );
 	CHECK( gaps[ 2 ] == doctest::Approx( 20.0 + acute ).epsilon( 0.01 ) );
+}
+
+TEST_CASE("wheel clatter: a double slip has the same representative whichever of its tracks it was looked for from")
+{
+	// the tracks of a slip as found from its part a and from its part b: the plain tracks between and before the parts unnamed
+	struct Member {
+		std::string name;
+		bool part;
+	};
+	std::array const tracks { Member { "x_a", true }, Member { "", false }, Member { "x_b", true }, Member { "", false },
+							  Member { "x_c", true }, Member { "x_d", true }, Member { "none", false } };
+	std::vector const fromA { &tracks[ 0 ], &tracks[ 1 ], &tracks[ 6 ], &tracks[ 2 ], &tracks[ 4 ], &tracks[ 3 ], &tracks[ 5 ] };
+	std::vector const fromB { &tracks[ 2 ], &tracks[ 3 ], &tracks[ 0 ], &tracks[ 5 ], &tracks[ 1 ], &tracks[ 6 ], &tracks[ 4 ] };
+	auto const isPart { []( Member const *member ) { return member->part; } };
+	auto const name { []( Member const *member ) { return member->name; } };
+	auto const ofA { rail_clatter::Representative( std::span<Member const *const>( fromA ), isPart, name ) };
+	auto const ofB { rail_clatter::Representative( std::span<Member const *const>( fromB ), isPart, name ) };
+	CHECK( ofA == &tracks[ 0 ] );
+	CHECK( ofB == ofA );
+	// a group without parts falls back to the member of the least name
+	std::vector const alone { &tracks[ 6 ] };
+	CHECK( rail_clatter::Representative( std::span<Member const *const>( alone ), isPart, name ) == &tracks[ 6 ] );
 }
 
 TEST_CASE("wheel clatter: a gap is run over going either way, and not on a step short of it")
