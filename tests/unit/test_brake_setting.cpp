@@ -672,3 +672,27 @@ TEST_CASE("brake setting: describe() takes a powered vehicle not working in the 
 	CHECK_FALSE(brake_setting::describe(wagon.physics(), false, false).hauled);
 	CHECK_FALSE(brake_setting::describe(wagon.physics(), false, true).hauled);
 }
+
+TEST_CASE("brake setting: a locomotive with a crew that doesn't drive it is hauled dead") {
+	constexpr bool driven{true};
+	constexpr bool crewdrives{true};
+	constexpr bool multiplecontrol{true};
+	// the vehicle driven, one whose own crew drives it, one worked from the driven one by multiple control
+	CHECK(brake_setting::works(driven, false, false));
+	CHECK(brake_setting::works(false, crewdrives, false));
+	CHECK(brake_setting::works(false, false, multiplecontrol));
+	// a passenger (the scenery's "p") or a crew made passive is no crew that drives: the locomotive is hauled dead, and
+	// counts into the length and mass of the train
+	CHECK_FALSE(brake_setting::works(false, false, false));
+	test::vehicle shunter{test::definition::load("diesel_shunter")};
+	CHECK(brake_setting::describe(shunter.physics(), false, brake_setting::works(false, false, false)).hauled);
+	CHECK_FALSE(brake_setting::describe(shunter.physics(), false, brake_setting::works(false, crewdrives, false)).hauled);
+	// in a heavy freight train it tips the setting to G, as a dead locomotive does
+	auto consist{train(locomotive(), 24, freight_wagon(20.0, 52.0))};
+	consist.push_back(brake_setting::describe(shunter.physics(), false, brake_setting::works(false, false, false)));
+	consist.back().length = 17.0;
+	consist.back().mass = 80000.0;
+	CHECK(brake_setting::choose_train_setting(consist) == train_setting::freight_g);
+	consist.back().hauled = false;
+	CHECK(brake_setting::choose_train_setting(consist) == train_setting::freight_gp);
+}

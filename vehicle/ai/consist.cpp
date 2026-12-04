@@ -143,10 +143,12 @@ void TController::AutoRewident()
     // 1. Zebranie informacji o składzie pociągu, od czoła do końca
     std::vector<brake_setting::vehicle> consist;
     for (auto const *d = pVehicles[0]; d != nullptr; d = d->Next()) {
-        // a powered vehicle works in the train when it's the one driven, has a driver of its own, or is worked from the
-        // driven one by multiple control (as CheckVehicles() counts ControlledEnginesCount); else it's hauled dead and
-        // counts into the length and mass of the train (Cw-1 §6, §19.2)
-        auto const working{d == pVehicle || d->Mechanik != nullptr || d->is_connected(pVehicle, Coupling::control)};
+        // a powered vehicle works in the train when it's the one driven, a driver of its own drives it, or it's worked
+        // from the driven one by multiple control (the control coupling CheckVehicles() counts ControlledEnginesCount by);
+        // else it's hauled dead and counts into the length and mass of the train (Cw-1 §6, §19.2). A controller that
+        // isn't primary doesn't drive (TController::Update()): a passenger (the scenery's "p") or a crew made passive
+        auto const crewdrives{d->Mechanik != nullptr && d->Mechanik->primary()};
+        auto const working{brake_setting::works(d == pVehicle, crewdrives, d->is_connected(pVehicle, Coupling::control))};
         consist.emplace_back(brake_setting::describe(*d->physics, d == pVehicle, working));
     }
     // 2. Określenie typu pociągu i nastaw: by the brake instruction Cw-1 (eu07/maszyna#350), or as the releases before it did.

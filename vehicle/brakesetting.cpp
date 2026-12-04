@@ -273,6 +273,10 @@ vehicle describe(physics::Vehicle const &Vehicle, bool const Driven, bool const 
 	return described;
 }
 
+bool works(bool const Driven, bool const CrewDrives, bool const MultipleControl) {
+	return Driven || CrewDrives || MultipleControl;
+}
+
 bool apply(physics::Vehicle &Vehicle, int const Setting, bool const Standstill) {
 	auto &brake{*Vehicle.brakes.distributor};
 	if (Vehicle.brakes.cutOutByInspector && false == is_cut_out(Vehicle)) {
