@@ -11,7 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
+#include "simulation/fixedstep.h"
+
 class TCamera;
+class TDynamicObject;
 
 namespace simulation {
 
@@ -31,6 +34,8 @@ public:
 	void restore(TCamera &Camera);
 
 private:
+	void update_tick(TDynamicObject &Vehicle, fixed_step::pose const &Now) const;
+
 	bool m_framed { false };
 	bool m_applied { false };
 	glm::dvec3 m_camerapos { 0.0 };

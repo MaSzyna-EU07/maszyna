@@ -229,6 +229,13 @@ public:
     simulation::fixed_step::pose m_stepbefore;
     simulation::fixed_step::pose m_physicspose;
     bool m_hasstepbefore { false };
+    // physics.lod: a vehicle going kinematically moves only in the ticks of its consist. it's drawn going from where it was before
+    // the last tick to where the tick put it, over the time of the tick: one tick behind, and smooth instead of a jump every tick
+    simulation::fixed_step::pose m_tickfrom;
+    simulation::fixed_step::pose m_tickto;
+    double m_tickspan { 0.0 }; // the time of the last tick [s]
+    double m_tickat { 0.0 }; // the time of the simulation it was seen at [s]
+    bool m_hastick { false };
 
 public:
     // parametry położenia pojazdu dostępne publicznie
@@ -790,6 +797,9 @@ private:
     // physics.lod: the step of a vehicle of a consist going kinematically, far from everyone (vehicle_table::update()): its driver,
     // the distance and the stops, without the forces, the clatter, the wheels and the current collectors
     void UpdateKinematic(double Deltatime);
+    // physics.lod: the vehicle goes kinematically, and the time of its last tick [s]
+    bool IsKinematic() const { return kinematic.active; }
+    double KinematicTickTime() const { return kinematic.time; }
 private:
     // physics.lod (vehicle_table::update_kinematic_consists()): a vehicle of a consist going kinematically, stepped only in the
     // ticks of its consist; the parts marked "head" are kept by the vehicle of the consist's driver
