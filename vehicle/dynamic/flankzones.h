@@ -25,7 +25,7 @@ class path_table;
 
 // the fouling zones of the switches, for the flank contacts of vehicle_table::update_flank_contacts() (vehicle/flankcontact.h):
 // for each switch of the rail tracks, the tracks along each of its ways from its points on, up to its fouling point (where the
-// axes of the two ways are 3.50 m apart, editor/editorFouling.hpp) and a vehicle length past it. made once, from the
+// axes of the two ways are 3.50 m apart, world/Fouling.h) and a vehicle length past it. made once, from the
 // scenery, the first time the contacts are looked for. a vehicle with an axle on none of these tracks is never looked at
 class flank_zones
 {

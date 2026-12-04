@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <limits>
 
-#include "editor/editorFouling.hpp"
+#include "world/Fouling.h"
 #include "world/Segment.h"
 #include "world/Track.h"
 
