@@ -1444,6 +1444,19 @@ ClatterSet clatterSet( TTrack const &track ) {
     return plainClatterSet( track );
 }
 
+// the track that stands for the group: the switch of the least name, the same whichever of its tracks the group was looked for from.
+// The plain tracks of a double slip are often unnamed and would tie, while its parts differ by their letters
+TTrack const *clatterRepresentative( std::vector<TTrack const *> const &tracks ) {
+
+    auto const byName { []( TTrack const *track ) { return track->name(); } };
+    std::vector<TTrack const *> switches;
+    std::ranges::copy_if( tracks, std::back_inserter( switches ), []( TTrack const *track ) { return track->eType == tt_Switch; } );
+    if( switches.empty() ) {
+        return *std::ranges::min_element( tracks, {}, byName );
+    }
+    return *std::ranges::min_element( switches, {}, byName );
+}
+
 } // namespace
 
 void TTrack::settleClatter() {
@@ -1455,8 +1468,7 @@ void TTrack::settleClatter() {
         return;
     }
     if( set.grouped ) {
-        // the one with the least name stands for the group, whichever of its tracks the group is looked for from
-        clatter.group = *std::ranges::min_element( set.tracks, {}, []( TTrack const *track ) { return track->name(); } );
+        clatter.group = clatterRepresentative( set.tracks );
         // a movable nose closes the flangeway of the frog of a plain switch
         if( set.tracks.size() == 1 && SwitchExtension != nullptr && SwitchExtension->m_movablenose ) {
             return;

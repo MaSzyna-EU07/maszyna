@@ -807,12 +807,16 @@ bool crossedOnto( TTrack &last, double const from, TTrack &next, double const to
         || rail_clatter::PassesAny( runGaps( next ), enteredAt, to );
 }
 
-// the length of the rails counted on the Track: 0 on a switch or a double slip, which have their joints where they are; Previous where the
-// track doesn't say
+// the length of the rails counted on the Track: 0 on a switch or a double slip, which have their joints where they are, and on a track
+// without clatter; Previous where there is no track
 double railLengthUnder( TTrack *track, double const previous ) {
 
-    if( track == nullptr || track->fSoundDistance == -1.f ) {
+    if( track == nullptr ) {
         return previous;
+    }
+    if( track->fSoundDistance == -1.f ) {
+        // no joints counted on a track without clatter, as with the centre of the vehicle on it
+        return 0.0;
     }
     if( track->ClatterGroup() != nullptr ) {
         return 0.0;
