@@ -151,9 +151,15 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((status, data), (200, b"MODULE windows x86_64"))
         status, _ = self.request("GET", f"/symbols/{path.replace('ABCDEF1', 'abcdef1')}")
         self.assertEqual(status, 200, "the id in either case")
-        for wrong in ("../../etc/passwd", "eu07.pdb/../../x", "a/b", "eu07.pdb/xyz/eu07.sym"):
+        for wrong in ("../../etc/passwd", "eu07.pdb/../../x", "a/b", "eu07.pdb/xyz/eu07.sym",
+                      "../0123ABCD/eu07.sym", "./0123ABCD/eu07.sym", "eu07.pdb/0123ABCD/..", "eu07.pdb/0123ABCD/."):
             with self.subTest(wrong):
                 self.assertIn(self.request("PUT", f"/v1/symbols/{wrong}", b"x", token=CI)[0], (400, 404))
+        # nor read out of the symbols, by a name of their form
+        outside = self.store.root / "0123ABCD" / "eu07.sym"
+        outside.parent.mkdir(parents=True, exist_ok=True)
+        outside.write_bytes(b"not a symbol file")
+        self.assertEqual(self.request("GET", "/symbols/../0123ABCD/eu07.sym")[0], 404)
         self.assertEqual(self.request("PUT", "/v1/builds/run-1.json", b"{}", token=CI)[0], 201)
         self.assertEqual(self.request("GET", "/builds/run-1.json"), (200, b"{}"))
 
