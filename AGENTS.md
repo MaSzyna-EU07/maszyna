@@ -8,8 +8,7 @@ there.
 
 The Linux CI (`.github/workflows/build.yml`) builds with GCC 13 on ubuntu-24.04, through the Sonar build-wrapper, and `sonar.yml`
 analyses that build once it has passed. A change that compiles with MSVC only fails there, and a failed GCC build also leaves Sonar
-without an analysis of the PR. So every change has to compile with GCC, and behave the same with it, as well as with MSVC. The CI
-builds with `-DWITH_BETTER_RENDERER=OFF` and Sonar excludes `betterRenderer/`, so that part is neither built on CI nor analysed.
+without an analysis of the PR. So every change has to compile with GCC, and behave the same with it, as well as with MSVC.
 
 Where no GCC is at hand, read the new code for what MSVC lets through and GCC doesn't:
 
@@ -137,26 +136,26 @@ couplers, collisions, derailment) and `vehicle/` (the vehicle in the scenery, th
 - The renderer and the rest of the simulator outside `physics/` and `vehicle/` read a vehicle through `TDynamicObject` (its
   dimensions, speed, active cab, lights), not through `physics/vehicle.h`.
 
-## Renderers: the move to OpenGL 4.6 and Vulkan
+## Renderers: OpenGL 4.6 and Vulkan
 
-The renderers on `master` are to be replaced. `feat/gl46-migration` (PR #216, a draft with milestone 27.04, to be merged after the
-26.11 release) replaces the OpenGL 3.3 renderer with an OpenGL 4.6 core one and adds a Vulkan 1.4 renderer beside it. It also
-removes the legacy OpenGL 2.1, the OpenGL ES / ANGLE and the NVRHI (`betterRenderer/`) paths.
+On `staging` the game draws with an OpenGL 4.6 core renderer (`rendering/opengl46/`, the default) or a Vulkan 1.4 one
+(`rendering/vulkan14/`). The code they share is in `rendering/common/`, and `rendering/nullrenderer.*` draws nothing
+(`gfxrenderer null`, used by test runs). Both came with `feat/gl46-migration` (#468 and #525, 2026-11-27). The legacy OpenGL 2.1,
+OpenGL 3.3, OpenGL ES / ANGLE and NVRHI (`betterRenderer/`) paths are gone. `docs/opengl46-renderer.md` describes the OpenGL 4.6
+renderer.
 
-- `betterRenderer/` will be removed. Don't put work into it.
-- On that branch, of the `rendering/opengl*` files only `openglcamera.*` and `openglmatrixstack.*` stay. The whole
-  `rendering/opengl33*` family and the rest of the legacy `rendering/opengl*` go, and the new renderers are in
-  `rendering/opengl46/`, `rendering/vulkan14/` and `rendering/common/`. The shared `rendering/renderer.*`, `geometrybank.*`,
-  `particles.*` and the like stay. The shaders move from `shaders/` to `shaders/ogl46/` and `shaders/vk14/`.
-- So a change on `master` to the code that goes away, or to the shaders, may be pointless. Keep it to fixes and to what a feature
-  on `master` needs in order to be drawn at all. For such a change, say in the PR where `feat/gl46-migration` has the counterpart,
-  or that the branch already carries the change.
+- Of the `rendering/opengl*` files only `openglcamera.*` and `openglmatrixstack.*` are left beside the new renderers. The shared
+  `rendering/renderer.*`, `geometrybank.*`, `particles.*` and the like are used by both.
+- The shaders are in `shaders/ogl46/` and `shaders/vk14/`. `shaders/README.md` says how their SPIR-V is built.
+- `master` keeps the old renderers until `staging` goes into it. A renderer change goes to `staging`, like any other change.
 
 ## Building, testing and running
 
 - The unit tests (`tests/unit`) run at the end of the build, which prints `Unit tests: N/N passed` and fails on any failed case.
   `-DWITH_TESTS=OFF` builds the game without them.
-- A new feature goes on its own branch from `master`, not on whatever branch is checked out. Say which branch the work lands on
+- A new feature or fix goes on its own branch from `staging`, not on whatever branch is checked out, and its pull request targets
+  `staging`. `staging` goes into `master` through one pull request before a release. When something is merged into `master`
+  directly, it is merged back into `staging` too, so that a branch from `staging` has it. Say which branch the work lands on
   before the first edit. A fresh worktree has empty submodules, so it doesn't build until they are filled.
 - The editor runs a script when `EU07_EDITOR_SELFTEST=<file>` is set: one command per line, `#` for comments. The commands are in
   `application/editormodeselftest*.cpp` (`camera`, `wait`, `select`, `lay`, `screenshot`, `save`, `quit` and many more).
