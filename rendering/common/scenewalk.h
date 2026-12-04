@@ -405,6 +405,7 @@ class scene_walk
 		gfx::geometry_handle geometry;
 		std::uint32_t variantSeed{0};
 		float sunlight{1.f};
+		bool cutout{false}; // its texture cuts out shapes: drawn with the alpha test and the depth (gfx.alphatest.cutout)
 		gl::model_ubs ubs{};
 		glm::mat4 modelview{1.f};
 	};
@@ -432,6 +433,10 @@ class scene_walk
 	void noteTranslucentLight(TranslucentLightKind Kind, TSubModel *Submodel, gfx::geometry_handle const &Geometry, bool Query = false);
 	// the noted draws made: the translucent parts sorted, then the lights
 	void drawTranslucent();
+	// the texture of the material cuts out shapes with its alpha, and those are drawn with the alpha test (gfx.alphatest.cutout)
+	bool translucentCutout(material_handle Material) const;
+	// a noted draw made; Sunlight: the shade set, changed to that of the draw
+	void replayTranslucent(TranslucentDraw const &Draw, float &Sunlight);
 	// frame-level accumulation of per-cell opaque instance buckets. Each visited
 	// cell's buckets are merged here keyed by (TModel3d*, skins), so that
 	// Render_Instanced() runs once per unique model across the whole pass instead

@@ -83,6 +83,8 @@ struct texture_request {
     std::vector<unsigned char> data;
     // every texel passes the alpha test of the shadow maps: checked by the worker threads, not by a thread waiting for the data
     std::optional<bool> alphakept;
+    // the alpha of a tga file cuts out shapes (texture_source::alphaCutout); none for the files not looked at
+    std::optional<bool> cutout;
     bool failed { false };
     std::string error; // why the data couldn't be read, when the reader knows
     bool done { false }; // guarded by the mutex of the loader
@@ -308,6 +310,26 @@ void flipRows( std::vector<unsigned char> &Data, unsigned int const Width, unsig
     }
 }
 
+// whether the alpha of texels of 4 bytes each (the alpha last) cuts out shapes, as the leaves, the fences and the decals do: at least a
+// tenth of the texels clear, and of those not opaque at most a quarter between clear and opaque (their soft edges). glass, which is
+// translucent all over, isn't
+bool alphaCutsOut( std::span<std::uint8_t const> const Texels ) {
+    std::size_t total { 0 };
+    std::size_t clear { 0 };
+    std::size_t between { 0 };
+    for( std::size_t offset = 3; offset < Texels.size(); offset += 4 ) {
+        auto const alpha { Texels[ offset ] };
+        ++total;
+        if( alpha < 24 ) {
+            ++clear;
+        }
+        else if( alpha <= 232 ) {
+            ++between;
+        }
+    }
+    return ( clear * 10 >= total ) && ( clear > 0 ) && ( between * 3 <= clear );
+}
+
 // makes the texels a worker read of a tga file into bc1 or bc3 with their mipmaps
 void compressTga( texture_request &Request, unsigned int const Width, unsigned int const Height ) {
     auto const opaque { Request.alphaIgnored || gfx::TexelsOpaque( Request.data ) };
@@ -363,6 +385,8 @@ void readTga( texture_request &Request, bool const Check ) {
     if( Check ) {
         Request.alphakept = gfx::texels_pass_alpha_test( gfx::alpha_layout::rgba8, Request.data );
     }
+    // looked at by the thread waiting for the data too: what the renderer draws with the alpha test doesn't depend on who read it
+    Request.cutout = ( header->bytesPerPixel == 4 ? alphaCutsOut( Request.data ) : false );
     if( Request.compress ) {
         compressTga( Request, width, height );
     }
@@ -1656,6 +1680,7 @@ texture_source::load_TGA() {
         flip_vertical();
     }
 
+    alphaCutout.store( ( header->bytesPerPixel == 4 ) && alphaCutsOut( data ) ? 1 : 0, std::memory_order_relaxed );
     downsize( GL_BGRA );
     if( ( false == raw )
      && ( data_width > Global.CurrentMaxTextureSize || data_height > Global.CurrentMaxTextureSize ) ) {
@@ -1881,6 +1906,9 @@ texture_source::complete_data() {
     }
     data.swap( completed->data );
     data_alphakept = completed->alphakept;
+    if( completed->cutout.has_value() ) {
+        alphaCutout.store( *completed->cutout ? 1 : 0, std::memory_order_relaxed );
+    }
     if( completed->format != 0 ) {
         // the texels of a tga file made into a compressed format, with the mipmaps
         data_format = completed->format;

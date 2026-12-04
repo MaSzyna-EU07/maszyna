@@ -82,6 +82,9 @@ struct texture_source : public ITexture {
     bool
         get_is_ready() const override {
             return is_ready; }
+    std::optional<bool> AlphaCutout() const override {
+            auto const value { alphaCutout.load( std::memory_order_relaxed ) };
+            return ( value < 0 ? std::nullopt : std::optional<bool>{ value > 0 } ); }
     virtual
     std::string_view
         get_traits() const override {
@@ -162,6 +165,9 @@ public:
     // whether every texel of the data passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()), when the worker
     // thread which read it checked that; unknown otherwise
     std::optional<bool> data_alphakept;
+    // whether the alpha of the texels cuts out shapes (AlphaCutout()): -1 not known (yet), 0 no, 1 yes. worked out from the texels of a
+    // tga file as they're read; written by the thread which takes the data over, read by the walks of the renderer
+    std::atomic<int> alphaCutout { -1 };
     resource_state data_state{ resource_state::none }; // current state of texture data
     unsigned int data_width{ 0 },
         data_height{ 0 },

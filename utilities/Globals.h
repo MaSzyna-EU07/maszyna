@@ -729,6 +729,10 @@ struct global_settings {
     // the scenery of the ray traced reflections gathered anew only as the camera moves, or after a while, or when it changes; the vehicles
     // in every frame. no: everything in every frame, as before
     bool gfxRaytracingCache { true };
+    // the translucent parts whose textures cut out shapes with their alpha (leaves, fences: mostly clear or opaque texels) drawn with
+    // the alpha test and the depth, as the opaque ones, rather than blended: their triangles, which lie over each other in any order,
+    // cover each other as they should. the soft edges of the alpha go. no: blended, as before
+    bool gfxAlphaTestCutout { false };
     // weather of the opengl 4.6 renderer (debug window "Weather"); the weather itself comes from the scenery, see
     // environment/weather.h. fog: 1 volumetric (a volume over the view with the shafts of the sun, the shadows of the clouds and
     // the light of lamps and headlights, worked out along the ray past it), 0 analytic (the same fog along the ray only, the way

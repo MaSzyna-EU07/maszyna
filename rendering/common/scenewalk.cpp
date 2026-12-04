@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/common/skyocclusion.h"
+#include "rendering/renderer.h"
 #include <algorithm>
 #include <chrono>
 #include <string>
@@ -1007,6 +1008,8 @@ void scene_walk::Render(TAnimModel *Instance)
 
 namespace
 {
+// the alpha below which the texels of a translucent part cutting out shapes are left out (gfx.alphatest.cutout)
+float constexpr cutout_opacity{0.5f};
 // the frames of the editor after which the instance records are made anew in any case: a change of the placement of an instance made
 // without scene::node_placement_version telling it shows after as long
 unsigned int constexpr editor_records_frames{60};
@@ -2931,30 +2934,69 @@ void scene_walk::noteTranslucentLight(TranslucentLightKind const Kind, TSubModel
 	light.modelview = OpenGLMatrices.data(GL_MODELVIEW);
 }
 
+bool scene_walk::translucentCutout(material_handle const Material) const
+{
+	if ((false == Global.gfxAlphaTestCutout) || (Material == null_handle))
+	{
+		return false;
+	}
+	auto const texture{walk_material_data(Material).textures[0]};
+	return (texture != null_handle) && GfxRenderer->Texture(texture).AlphaCutout().value_or(false);
+}
+
+void scene_walk::replayTranslucent(TranslucentDraw const &Draw, float &Sunlight)
+{
+	if (Draw.sunlight != Sunlight)
+	{
+		walk_sunlight(Draw.sunlight);
+		Sunlight = Draw.sunlight;
+	}
+	// the material binds its textures (of the variant of the instance) and its program; the model block is the one it made when the
+	// submodel was walked
+	TSubModel::iVariantSeed = Draw.variantSeed;
+	walk_material(Draw.material, Draw.submodel);
+	model_ubs = Draw.ubs;
+	if (Draw.cutout)
+	{
+		// the alpha test, as the opaque parts have it
+		model_ubs.opacity = cutout_opacity;
+	}
+	::glPushMatrix();
+	::glLoadMatrixf(glm::value_ptr(Draw.modelview));
+	walk_draw(Draw.geometry);
+	::glPopMatrix();
+}
+
 void scene_walk::drawTranslucent()
 {
-	// from the farthest to the nearest; at the same distance in the order they were walked
+	// the parts which cut out shapes with their alpha first, with the depth (gfx.alphatest.cutout): they cover each other and what's
+	// behind them in any order. then the blended ones from the farthest to the nearest; at the same distance in the order they were walked
+	for (auto &draw : translucentDraws)
+	{
+		draw.cutout = translucentCutout(draw.material);
+	}
 	std::ranges::sort(translucentDraws, [](TranslucentDraw const &Left, TranslucentDraw const &Right) {
+		if (Left.cutout != Right.cutout)
+		{
+			return Left.cutout;
+		}
 		return (Left.distance != Right.distance) ? (Left.distance > Right.distance) : (Left.order < Right.order);
 	});
 	auto const seed{TSubModel::iVariantSeed};
 	auto sunlight{1.f};
+	auto blending{true};
 	for (auto const &draw : translucentDraws)
 	{
-		if (draw.sunlight != sunlight)
+		if (draw.cutout == blending)
 		{
-			walk_sunlight(draw.sunlight);
-			sunlight = draw.sunlight;
+			blending = (false == draw.cutout);
+			walk_blending(blending);
 		}
-		// the material binds its textures (of the variant of the instance) and its program; the model block is the one it made when
-		// the submodel was walked
-		TSubModel::iVariantSeed = draw.variantSeed;
-		walk_material(draw.material, draw.submodel);
-		model_ubs = draw.ubs;
-		::glPushMatrix();
-		::glLoadMatrixf(glm::value_ptr(draw.modelview));
-		walk_draw(draw.geometry);
-		::glPopMatrix();
+		replayTranslucent(draw, sunlight);
+	}
+	if (false == blending)
+	{
+		walk_blending(true);
 	}
 	if (sunlight != 1.f)
 	{
