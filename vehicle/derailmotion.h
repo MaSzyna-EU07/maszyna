@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -408,9 +409,17 @@ public:
 	// the vehicle the motion was begun with
 	vehicle_shape const &shape() const { return m_shape; }
 
+	// for a simulation snapshot: every number of the motion, in a fixed order, and the motion set from such a list.
+	// returns: false, the motion as it was, for a list of another length or with a choice out of its range
+	std::vector<double> state() const;
+	bool state(std::span<double const> State);
+
 	static constexpr double half_turn{1.5707963267948966};
 
 private:
+	// the members of the motion in the order of state(), for Visit
+	template <typename Body_, typename Visit_> static void members(Body_ &Body, Visit_ &&Visit);
+
 	// the ground under the supports of the vehicle
 	struct footing {
 		double level{0.0}; // under the middle, not under any support

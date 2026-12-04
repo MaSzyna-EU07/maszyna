@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "simulation/blackboxrecorder.h"
 #include "scene/scene.h"
 #include "rendering/lightarray.h"
@@ -365,6 +366,8 @@ bool driver_mode::update()
 		{
 			simulation::test().update(deltatime);
 		}
+		// the frame is complete: the snapshots asked for at this time are taken (--snapshot-at)
+		simulation::snapshot::update();
 	}
 
 	// render time routines follow:
@@ -488,9 +491,15 @@ bool driver_mode::update()
 
 	Timer::subsystem.loop_audio.start();
 	// the test mode has no sound: the sounds of the scenery and of the vehicles aren't gone through. they draw from the local
-	// engine of Random() only (LocalRandom()), and clear the sound flags of the vehicles, which nothing else reads
+	// engine of Random() only (LocalRandom()), and clear the sound flags of the vehicles, which nothing else reads. nor do the rails sing
 	if (false == Global.test.enabled)
+	{
 		simulation::Region->update_sounds();
+		if (Global.RailSinging)
+		{
+			m_railsinging.update(deltarealtime);
+		}
+	}
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
 	Timer::subsystem.loop_audio.stop();
 
@@ -512,7 +521,7 @@ bool driver_mode::update()
 		// edit session starts in the editor. the switch is made after the initial update on purpose, so the
 		// simulation state is set up the same way as when the editor is entered by hand right after the load
 		m_editorpending = false;
-		Application.push_mode(eu07_application::mode::editor);
+		push_editor();
 	}
 
 	return true;
@@ -527,6 +536,13 @@ void driver_mode::enter()
 	Camera.Init(Global.FreeCameraInit[0], Global.FreeCameraInitAngle[0], nullptr);
 	Global.pCamera = Camera;
 	Global.pDebugCamera = DebugCamera;
+
+	// the test mode has no sound, so the sound of the singing isn't made either
+	if (Global.RailSinging && Global.bSoundEnabled && false == Global.test.enabled)
+	{
+		// the sound of the singing rails takes a while to make: on a thread of its own, from now on
+		m_railsinging.begin();
+	}
 
 	FreeFlyModeFlag = true;
 	DebugCamera = Camera;
@@ -560,6 +576,9 @@ void driver_mode::enter()
 
 	Timer::ResetTimers();
 
+	// the scenery is loaded and nothing runs yet: the state saved in a snapshot goes over it (--load-snapshot)
+	simulation::snapshot::start();
+
 	if (Global.test.enabled)
 	{
 		// the test runs as fast as it can compute, in steps of fixed length, so that runs on different machines agree
@@ -573,7 +592,17 @@ void driver_mode::enter()
 }
 
 // maintenance method, called when the mode is deactivated
-void driver_mode::exit() {}
+void driver_mode::exit()
+{
+	// the scenery may change in the other mode (the editor), so the singing lets go of the tracks it follows
+	m_railsinging.stop();
+}
+
+void driver_mode::push_editor()
+{
+	m_railsinging.stop();
+	Application.push_mode(eu07_application::mode::editor);
+}
 
 void driver_mode::on_key(int const Key, int const Scancode, int const Action, int const Mods)
 {
@@ -1151,7 +1180,7 @@ void driver_mode::OnKeyDown(int cKey)
 		// editor mode
 		if (false == Global.ctrlState && false == Global.shiftState)
 		{
-			Application.push_mode(eu07_application::mode::editor);
+			push_editor();
 		}
 		break;
 	}
