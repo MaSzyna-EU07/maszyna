@@ -96,7 +96,7 @@ class Model
 	bool hasMesh(std::string_view Name) const;
 	bool hasChildren(std::string_view Name) const;
 
-	std::list<MeshPart> meshList; // a list: the parts handed out stay where they are as more are made, and it moves without throwing
+	std::list<MeshPart> meshList; // a list: the parts handed out stay where they are as more are made
 	std::vector<SpotLight> lightList;
 };
 

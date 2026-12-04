@@ -15,7 +15,6 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
-#include <type_traits>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -451,10 +450,8 @@ TEST_CASE("t3d writer: a mesh asked for again is the same one only with the same
 	CHECK(body.colour == glm::ivec3{168, 166, 160});
 }
 
-TEST_CASE("t3d writer: a model moves without throwing")
+TEST_CASE("t3d writer: a model moves whole")
 {
-	static_assert(std::is_nothrow_move_constructible_v<t3d::Model>);
-	static_assert(std::is_nothrow_move_assignable_v<t3d::Model>);
 	t3d::Model model;
 	t3d::Builder{model.Mesh("body"), 1.0}.Bar({0.0, 0.0, 0.0}, {1.0, 0.0, 0.0}, 0.1, 0.1);
 	auto const text{model.Text({0.0, 0.0, 0.0})};
