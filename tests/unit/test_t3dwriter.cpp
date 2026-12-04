@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <stdexcept>
 #include <type_traits>
@@ -402,6 +404,30 @@ TEST_CASE("t3d writer: the file is written into a folder made for it")
 	std::stringstream content;
 	content << file.rdbuf();
 	CHECK(content.str() == model.Text({0.0, 0.0, 0.0}));
+}
+
+TEST_CASE("t3d writer: a file is replaced whole, nothing left beside it; a failed write leaves what was there")
+{
+	test::scratch_folder const folder{"t3dwriter_replace"};
+	auto const path{folder.root() / "pole.t3d"};
+	{
+		std::ofstream old{path, std::ios::binary};
+		old << "an older model";
+	}
+	auto const model{poleWithLamp()};
+	REQUIRE(model.Write(path, {0.0, 0.0, 0.0}));
+	std::ifstream file{path, std::ios::binary};
+	std::stringstream content;
+	content << file.rdbuf();
+	CHECK(content.str() == model.Text({0.0, 0.0, 0.0}));
+	// only the model in the folder: the temporary file is gone
+	CHECK(std::distance(std::filesystem::directory_iterator{folder.root()}, std::filesystem::directory_iterator{}) == 1);
+	// a folder in the way of the file: it can't be written, the folder stays, nothing is left beside it
+	auto const blocked{folder.root() / "blocked.t3d"};
+	std::filesystem::create_directories(blocked / "inside");
+	CHECK_FALSE(model.Write(blocked, {0.0, 0.0, 0.0}));
+	CHECK(std::filesystem::is_directory(blocked / "inside"));
+	CHECK(std::distance(std::filesystem::directory_iterator{folder.root()}, std::filesystem::directory_iterator{}) == 2);
 }
 
 TEST_CASE("t3d writer: a mesh asked for again is the same one only with the same parent, material and colour")

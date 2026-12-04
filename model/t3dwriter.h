@@ -87,7 +87,8 @@ class Model
 	std::size_t Triangles() const;
 	// the text of the model, the points given from Origin (in the axes of the scenery)
 	std::string Text(glm::dvec3 const &Origin) const;
-	// writes the text into the file, making its folder if needed
+	// writes the text into the file, making its folder if needed. The file is replaced whole or not at all: never left
+	// half written, for a reader or after a failure
 	bool Write(std::filesystem::path const &Path, glm::dvec3 const &Origin) const;
 
   private:
