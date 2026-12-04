@@ -138,6 +138,18 @@ TEST_CASE("win1250: a text of a data file is turned into utf-8 for the user inte
 	CHECK(decoded.size() == all.size());
 }
 
+TEST_CASE("win1250: a description a scenery author saved in utf-8 is shown as it is, a windows-1250 one converted") {
+	// the launcher, the stations of the editor's minimap and the blackbox read the texts of the data with
+	// data_text_to_utf8(): "//$d Lodz" with its polish letters, saved in utf-8 (the default of most editors) and in
+	// windows-1250
+	CHECK(data_text_to_utf8("\xC5\x81\xC3\xB3" "d\xC5\xBA") == "\xC5\x81\xC3\xB3" "d\xC5\xBA");
+	CHECK(data_text_to_utf8("\xA3\xF3" "d\x9F") == "\xC5\x81\xC3\xB3" "d\xC5\xBA");
+	// win1250_to_utf8() re-encodes every byte above ascii: l-stroke in utf-8 (C5 82) would come out as L-acute and a
+	// low quotation mark
+	CHECK(win1250_to_utf8("\xC5\x82") == "\xC4\xB9\xE2\x80\x9A");
+	CHECK(data_text_to_utf8("\xC5\x82") == "\xC5\x82");
+}
+
 TEST_CASE("win1250: a name of a data file is shown in one line, with its letters") {
 	// what Bezogonkow() did for the user interface, but for the marks: control characters and, when asked,
 	// underscores turn into spaces

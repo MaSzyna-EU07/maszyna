@@ -75,13 +75,13 @@ std::optional<ALCint> switch_value( std::string_view const Name ) {
     return std::nullopt;
 }
 
-// returns: given device name read as code page 1250 text and turned into utf-8, or nothing if the name is valid utf-8
-// already (plain ascii included): such a name is meant as utf-8, and read as 1250 it would only be garbled
+// returns: given device name read as code page 1250 text and turned into utf-8, or nothing if data_text_to_utf8() takes
+// it for utf-8 already (plain ascii included): such a name is meant as utf-8, and read as 1250 it would only be garbled.
+// a 1250 name which happens to be valid utf-8 too (two capital letters with marks in a row) still gets the 1250 reading
 std::optional<std::string> win1250_reading( std::string const &Name ) {
 
-    std::u32string decoded;
-    if( utf8_to_utf32( Name, decoded ) ) { return std::nullopt; }
-    return win1250_to_utf8( Name );
+    if( auto utf8 { data_text_to_utf8( Name ) }; utf8 != Name ) { return utf8; }
+    return std::nullopt;
 }
 
 // returns: name of an output device without the prefix OpenAL Soft may put before the names of the devices it lists on
