@@ -912,6 +912,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		Couplers[end].hit_handled = false;
 		Couplers[end].hit_force = 0.0;
 		Couplers[end].hit_duration = 0.0;
+		Couplers[end].since_crush += dt;
 		Couplers[end].closing = 0.0;
 		if (Neighbours[end].vehicle != nullptr)
 		{

@@ -518,7 +518,8 @@ void scale_strength(coupler_physics::link_strength &Link, double const Factor)
 //   FcrushPeak, FcrushPlateau [kN] the force the end starts to crush at, and keeps crushing at
 //   CrushOnset, CrushDensify, CrushLimit [m] the crush the peak drops at, it packs down past, it can't go past
 //   CrushHardening [1/m] the growth of the force past CrushDensify, to the plateau for each metre
-//   FcrushMax [kN] the force it grows to at most, crushing on at it to CrushLimit
+//   FcrushMax [kN] the most force it gives at, never below the peak nor the plateau: it packs down to it, crushing on
+//     at it to CrushLimit
 //   CrashZone [yes/no] built to EN 15227: energy absorbers and anticlimbers; AntiClimber [yes/no] on its own
 //   BufferHeight [m] of the empty vehicle above the rail
 //   BufferCategory [A/B/C/L/P] the buffers of EN 15551 (P those of the coaches) in place of kB and DmaxB

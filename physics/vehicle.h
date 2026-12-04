@@ -568,6 +568,8 @@ struct TCoupling
 	bool hit_handled{false};
 	double hit_force{0.0};
 	double hit_duration{0.0};
+	// the time since a hit of the pair at this end last crushed [s]: the hit still going on (collision::hit_window)
+	double since_crush{std::numeric_limits<double>::infinity()};
 	// physics.collisions monitor: the log told of the crush of this hit of the pair already
 	bool crush_monitored{false};
 	// the energy the contact of the pair brought to its buffers, for the budget of the crush

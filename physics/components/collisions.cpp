@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -64,10 +65,11 @@ void tear_brake_hoses(physics::Vehicle &Vehicle)
 }
 
 // the end crushes this deep before it reaches the running gear: the outer axle, of the bogie or of a two-axle vehicle,
-// the buffers in front of the headstock left out [m]
-double running_gear_crush(physics::Vehicle const &Vehicle)
+// the buffers in front of the headstock left out [m]; none where the dimensions of its .fiz don't place the running gear
+// behind the crush zone of the end (collision::running_gear_reach())
+std::optional<double> running_gear_crush(physics::Vehicle const &Vehicle, VehicleEnd const End)
 {
-	return std::max(0.5 * (Vehicle.Dim.L - Vehicle.BDist() - Vehicle.ADist()) - derail_motion::buffer_length, 0.0);
+	return collision::running_gear_reach(Vehicle.Dim.L, Vehicle.BDist(), Vehicle.ADist(), derail_motion::buffer_length, Vehicle.crush_curve_at(End).densify);
 }
 
 // what the scenery and the test mode are told of a derailment the legacy way or in a collision
@@ -425,11 +427,12 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 	// than a hit takes them in a step. the legacy collision pushes them apart; their springs, the stops at both ends
 	// and the neighbours found at either end there make up any closing velocity, not a hit
 	auto const stop{std::max(thiscoupler.DmaxB + othercoupler.DmaxB, thiscoupler.physics.buffers.travel + othercoupler.physics.buffers.travel) + thiscoupler.crush + othercoupler.crush};
-	// ends that crushed already are in a hit, not put down: in the game the distance to the neighbour lags the movement
-	// by the steps of a frame, and at 100 km/h and more it ran past this check right after the override (Szczekociny
-	// on td.scn: the EP09 stopped crushing at 0.37 m and the coaches behind it climbed one another)
+	// ends that crushed in the last second are in a hit, not put down: in the game the distance to the neighbour lags the
+	// movement by the steps of a frame, and at 100 km/h and more it ran past this check right after the override
+	// (Szczekociny on td.scn: the EP09 stopped crushing at 0.37 m and the coaches behind it climbed one another). the
+	// crush left from an earlier hit doesn't count: a vehicle put down against a crushed end later is inside it
 	auto const overlap{-static_cast<double>(Neighbours[End].distance)};
-	auto const inhit{thiscoupler.crush > 0.0 || othercoupler.crush > 0.0};
+	auto const inhit{thiscoupler.since_crush < collision::hit_window || othercoupler.since_crush < collision::hit_window};
 	if (false == inhit && overlap > stop + collision::inside_margin + closing * dt)
 	{
 		// nor is what their springs took in pressed past the stop and back a hit, for as long as the buffers touch
@@ -542,6 +545,9 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 	// the other vehicle doesn't take it again in this step
 	thiscoupler.hit_handled = true;
 	othercoupler.hit_handled = true;
+	// the pair is in its hit, for the check of the vehicles put down inside each other
+	thiscoupler.since_crush = 0.0;
+	othercoupler.since_crush = 0.0;
 
 	// the hit at the force the weaker end gives at pushes the vehicles apart: the velocities alone change, along this
 	// vehicle's axis as in CollisionDetect()
@@ -636,13 +642,13 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 	// an end crushed back to its running gear tears the body off its bogie, off the rails it lifts or sinks to; the ET22
 	// of Szczekociny with its cab gone lay beside its bogies (PKBWK 1/2013)
 	auto const torn = [&pair, &closing](physics::Vehicle &Vehicle, VehicleEnd const Torn) {
-		auto const reach{running_gear_crush(Vehicle)};
-		if (Vehicle.Couplers[Torn].crush < reach)
+		auto const reach{running_gear_crush(Vehicle, Torn)};
+		if (false == reach.has_value() || Vehicle.Couplers[Torn].crush < *reach)
 		{
 			return;
 		}
 		Vehicle.derail_in_collision(COLLISION_OVERRIDE, std::format("its {} end crushed by {:.2f} m at {:.0f} km/h, into its running gear {:.2f} m behind the headstock: the body torn off it ({})",
-		                                                          end_name(Torn), Vehicle.Couplers[Torn].crush, closing * 3.6, reach, pair()));
+		                                                          end_name(Torn), Vehicle.Couplers[Torn].crush, closing * 3.6, *reach, pair()));
 	};
 	torn(*this, End);
 	torn(*othervehicle, otherend);
@@ -733,6 +739,7 @@ void restore_end(TCoupling &Coupler)
 	Coupler.hit_handled = false;
 	Coupler.hit_force = 0.0;
 	Coupler.hit_duration = 0.0;
+	Coupler.since_crush = std::numeric_limits<double>::infinity();
 	Coupler.crush_monitored = false;
 	Coupler.inside_reported = false;
 }
@@ -975,7 +982,7 @@ bool physics::Vehicle::leaves_track() const
 		auto const *other{Neighbours[End].vehicle};
 		return other != nullptr && false == Neighbours[End].off_track && Couplers[End].crush > 0.0 && Couplers[End].closing > collision::carried_closing;
 	};
-	return collisionDerail != COLLISION_OVERRIDE || std::none_of(std::begin(VehicleEnds), std::end(VehicleEnds), crushing);
+	return collisionDerail != COLLISION_OVERRIDE || std::ranges::none_of(VehicleEnds, crushing);
 }
 
 void physics::Vehicle::pull_off(int const Side, double const Acceleration, std::string const &Why)
