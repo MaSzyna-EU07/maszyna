@@ -23,6 +23,10 @@
 #                  <from>-<to> it's set in on its arm); spigot (diameter range) mm; length, width, height mm; beam
 #                  (wide/narrow, whole cone, each above 0 and up to 180) degrees; lor (light output ratio, above 0 and up
 #                  to 1, optional: the share of the flux of the lamp the luminaire gives out)
+#   clamp          drop, offset m (below the top of the pole, out of its face); width, height, depth mm
+#   crossarm       drop, length m; section mm; positions (of the insulators along the arm, from the pole) m, a/b/c;
+#                  insulator, insulator_diameter mm
+#   photometry     reference cd: the luminous intensity the simulator draws as a light of HotspotPower 100 %
 #   embedment      depth m: how deep a pole of the family is set in the ground
 #   clearance      height m: the least height of a conductor over the ground, a road, a track
 
@@ -39,6 +43,7 @@ source philips_sonpia url="https://www.assets.signify.com/is/content/Signify/LP_
 source philips_brp101 url="https://www.assets.signify.com/is/content/Signify/LP_CF_BRP101_EU.pl_PL.PROF.CF" title="Philips CoreLine Malaga LED BRP101/BRP102, karta rodziny"
 source rosa_iskra url="https://chmielnik.biuletyn.net/fls/bip_pliki/2022_04/BIPF5DBD3E0C00A63Z/11.2.1.5._slup_niski_oprawa.pdf" title="Rosa: oprawa ISKRA LED, karta"
 source ledvance_slv url="https://ledvance.com/pl/product-datasheet/9035/136559" title="Ledvance: Streetlight Value 60 W 3000 K, karta produktu"
+source simulator url="https://github.com/MaSzyna-EU07/maszyna" title="A convention of the simulator itself, not of a catalogue"
 source spectrum_streetos url="https://sklep.elektrospark.pl/upload/m/download/18671637/streetos-100w-uliczna-sli027015nw-pw.pdf" title="Spectrum LED: STREETOS 100 W, karta katalogowa"
 
 # Spun prestressed poles of type E: all of them taper 15 mm/m. mark: the colour of the band on the head (the force)
@@ -196,3 +201,12 @@ embedment lighting depth=1.6 src=strunobet_eop check="estimated off the EOP draw
 
 # The least height of a conductor in the middle of a span over the ground (nN, N SEP-E-003: 4.5 m and 0.5 m spare)
 clearance ground_lv height=5.0 src=ensto_lsni
+
+# The fittings the conductors are fixed with. Their places and sizes are those of the usual fittings; the cards of the
+# albums give them per pole, which the editor will take once they're copied in
+clamp ABC-bracket drop=0.30 offset=0.12 width=60 height=120 depth=80 src=ensto_lsni check="estimated: a bracket with a suspension clamp of the Ensto system"
+crossarm SN-flat drop=0.25 length=1.90 section=80 positions=-0.80/0.35/0.80 insulator=210 insulator_diameter=120 src=ensto_lsni check="estimated: a flat 15 kV crossarm with pin insulators"
+
+# A light of HotspotPower 100 % is one of 3183 cd: 10 000 lm spread in a cone of 120 degrees. The luminaires get the power of
+# their luminous intensity: their flux spread over their cone
+photometry light reference=3183 src=simulator

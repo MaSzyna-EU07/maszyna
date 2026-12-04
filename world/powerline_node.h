@@ -17,9 +17,9 @@ http://mozilla.org/MPL/2.0/.
 // loaded, and made anew each time that chunk is loaded again; in any other scenery all spans are made once the scenery is
 // loaded.
 
-#include "scene/scenenode.h"
 #include "utilities/Names.h"
 #include "world/Road.h"
+#include "world/powerline_entry.h"
 #include "world/powerline_line.h"
 
 #include <chrono>
@@ -28,7 +28,7 @@ http://mozilla.org/MPL/2.0/.
 
 class cParser;
 
-class powerline_node : public scene::basic_node
+class powerline_node : public powerline_entry
 {
   public:
 	explicit powerline_node(scene::node_data const &Nodedata);
@@ -48,10 +48,6 @@ class powerline_node : public scene::basic_node
 	// to be called now and then: makes the spans over the chunks of the heightmap terrain loaded since the last call
 	void Update(double Temperature);
 	std::size_t SpansShown() const;
-	// the text of the entry, the points given from Offset: what a scenery file holding it in an origin block takes
-	std::string TextAt(glm::dvec3 const &Offset) const;
-
-	bool editorRemoved{false}; // removed in the editor; kept around so the removal can be undone
 
   private:
 	struct SpanState
@@ -69,7 +65,6 @@ class powerline_node : public scene::basic_node
 
 	powerline::LineDefinition entry;
 	std::vector<SpanState> spans;
-	mutable glm::dvec3 exportOffset{0.0}; // given to export_as_text_() by TextAt()
 };
 
 class powerline_table : public basic_table<powerline_node>

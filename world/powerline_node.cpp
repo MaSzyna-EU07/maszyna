@@ -68,7 +68,7 @@ bool groundLoaded(glm::dvec3 const &Point)
 
 } // namespace
 
-powerline_node::powerline_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
+powerline_node::powerline_node(scene::node_data const &Nodedata) : powerline_entry(Nodedata) {}
 
 bool powerline_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
@@ -201,10 +201,10 @@ void powerline_node::deserialize_(std::istream & /*Input*/)
 
 void powerline_node::export_as_text_(std::ostream &Output) const
 {
-	Output << powerline::LineText(entry, exportOffset) << "\n";
+	Output << powerline::LineText(entry, ExportOffset()) << "\n";
 }
 
-std::string powerline_node::TextAt(glm::dvec3 const &Offset) const
+std::string powerline_entry::TextAt(glm::dvec3 const &Offset) const
 {
 	exportOffset = Offset;
 	std::string text;

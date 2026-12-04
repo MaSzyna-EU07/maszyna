@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
 #include "world/powerline_node.h"
+#include "world/powerline_pole.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
@@ -352,6 +353,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Junctions.create_geometry( Scratchpad );
 	simulation::Roadpoints.create_geometry();
 	simulation::PowerLines.CreateGeometry();
+	simulation::PowerPoles.CreateGeometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
 
 	return false;
@@ -845,6 +847,24 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         }
         scene::Groups.insert( scene::Groups.handle(), line );
         scene::Layers.track( line, { sourcebegin, Input.TokenEnd() } );
+    }
+    else if( nodedata.type == "powerpole" ) {
+        // a pole of a power line, showing the model the editor made of it (world/powerline_poleentry.h)
+        auto *pole { new powerpole_node( nodedata ) };
+        if( false == pole->ImportFrom(
+                Input,
+                ( Scratchpad.location.offset.empty() ?
+                    glm::dvec3 { 0.0 } :
+                    glm::dvec3 { Scratchpad.location.offset.top() } ) ) ) {
+            // the reason is in the log; a broken entry isn't shown nor written back
+            delete pole;
+            return;
+        }
+        if( false == simulation::PowerPoles.insert( pole ) ) {
+            ErrorLog( "Bad scenario: duplicate power pole name \"" + pole->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
+        }
+        scene::Groups.insert( scene::Groups.handle(), pole );
+        scene::Layers.track( pole, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "traction" ) {
 
@@ -2074,10 +2094,10 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 			sweep->export_as_text( scmfile );
 		}
 	}
-	// power lines
-	for( auto const *line : PowerLines.sequence() ) {
-		if( line != nullptr && false == line->editorRemoved && line->dirty() == Dirty && line->group() == null_handle ) {
-			line->export_as_text( scmfile );
+	// power lines and their poles
+	for( auto const *entry : PowerlineEntries() ) {
+		if( entry != nullptr && false == entry->editorRemoved && entry->dirty() == Dirty && entry->group() == null_handle ) {
+			entry->export_as_text( scmfile );
 		}
 	}
 	// traction
