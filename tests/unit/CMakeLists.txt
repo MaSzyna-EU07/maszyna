@@ -34,8 +34,6 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the fouling points of the switches, widened in the curves as the gauge is
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorFouling.cpp"
-	# and the models made in the text format of the simulator (T3D), the poles and lamps of the power lines
-	"${CMAKE_SOURCE_DIR}/model/t3dwriter.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with

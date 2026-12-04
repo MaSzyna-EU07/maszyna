@@ -178,19 +178,25 @@ MeshPart &Model::Mesh(std::string_view Name, std::string_view Parent, std::strin
 	{
 		throw std::invalid_argument("t3d: a mesh without a name");
 	}
+	auto const parent{tokenOf(Parent)};
+	auto const material{tokenOf(Material)};
 	if (auto const found{std::ranges::find(meshList, name, &MeshPart::name)}; found != meshList.end())
 	{
+		// the same mesh asked for again; made with something else, it would come out of the text other than asked
+		if (found->parent != parent || found->material != material || found->colour != Colour)
+		{
+			throw std::invalid_argument(std::format(R"(t3d: the mesh "{}" is made already under "{}" of "{}" coloured {} {} {})", name, found->parent, found->material, found->colour.r, found->colour.g, found->colour.b));
+		}
 		return *found;
 	}
-	auto const parent{tokenOf(Parent)};
 	if (false == parent.empty() && false == hasMesh(parent))
 	{
-		throw std::invalid_argument(std::format("t3d: the parent \"{}\" of the mesh \"{}\" isn't made yet", parent, name));
+		throw std::invalid_argument(std::format(R"(t3d: the parent "{}" of the mesh "{}" isn't made yet)", parent, name));
 	}
 	auto &made{meshList.emplace_back()};
 	made.name = name;
 	made.parent = parent;
-	made.material = tokenOf(Material);
+	made.material = material;
 	made.colour = Colour;
 	return made;
 }
@@ -202,7 +208,7 @@ void Model::Light(SpotLight const &Spot)
 	light.parent = tokenOf(Spot.parent);
 	if (light.name.empty() || false == hasMesh(light.parent))
 	{
-		throw std::invalid_argument(std::format("t3d: the light \"{}\" needs a name and a mesh made before to be under, not \"{}\"", light.name, light.parent));
+		throw std::invalid_argument(std::format(R"(t3d: the light "{}" needs a name and a mesh made before to be under, not "{}")", light.name, light.parent));
 	}
 	lightList.push_back(std::move(light));
 }
