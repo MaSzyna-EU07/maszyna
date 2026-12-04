@@ -9,6 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
+#include <utility>
+#include <vector>
+
 #include <glm/glm.hpp>
 
 #include "physics/derailment.h"
@@ -60,6 +65,53 @@ bool EndsMeet(Placed const &First, Placed const &Second);
 // whether the search of the neighbours of the first vehicle, going over a switch by its way Path, goes past the second one,
 // which has its axle there on its way OtherPath: on another way and beside it, not ahead of it. a way not known (-1) is any one
 bool PassesBy(int Path, int OtherPath, Placed const &First, Placed const &Second);
+
+// ---- the fouling zones (vehicle/dynamic/flankzones.h)
+
+// the most ways of tracks the zone of one way of a switch walks: a guard against a scenery whose tracks loop back on themselves
+inline constexpr std::size_t zoneWays{256};
+
+// the tracks the fouling zone of a switch takes along one of its ways: from the switch on, over every way of the switches the
+// walk runs onto from their points (a ladder: a vehicle on the diverging way of the next switch, short of the fouling point of
+// the first one, is in its zone as well), as long as a track starts short of Limit [m] from the points of the first switch.
+// First: the way of the switch the walk starts from. a Step has the members track and path; Next(Step) gives the steps that
+// follow it (all the ways of a switch run onto from its points, the way joined to it of one run onto from its frog end, none
+// past the end of the rail tracks), Length(Step) the length of its way [m]. each way of a track is walked once, from the
+// nearest start it is met at; each track is told once, in the order the walk met them, the first switch among them
+template <typename Step, typename NextSteps, typename StepLength>
+auto ZoneReach(Step const &First, double const Limit, NextSteps const &Next, StepLength const &Length)
+{
+	std::vector<decltype(First.track)> tracks;
+	std::vector<std::pair<decltype(First.track), int>> walked;
+	std::vector<std::pair<Step, double>> open{{First, 0.0}};
+	while (false == open.empty() && walked.size() < zoneWays)
+	{
+		// the nearest first: a way met again further on is walked already
+		auto const nearest{std::ranges::min_element(open, {}, &std::pair<Step, double>::second)};
+		auto const [step, start]{*nearest};
+		open.erase(nearest);
+		auto const way{std::pair{step.track, step.path}};
+		auto const length{Length(step)};
+		if (length <= 0.0 || std::ranges::find(walked, way) != walked.end())
+		{
+			continue;
+		}
+		walked.push_back(way);
+		if (std::ranges::find(tracks, step.track) == tracks.end())
+		{
+			tracks.push_back(step.track);
+		}
+		if (start + length >= Limit)
+		{
+			continue;
+		}
+		for (auto const &following : Next(step))
+		{
+			open.emplace_back(following, start + length);
+		}
+	}
+	return tracks;
+}
 
 // ---- the contact
 

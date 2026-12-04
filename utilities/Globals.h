@@ -396,10 +396,12 @@ struct global_settings {
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
 	// physics.collisions.flank: with physics.collisions new, the vehicles on the rails at a switch, short of its fouling point,
-	// meet by their sides (vehicle/flankcontact.h); no: they pass through each other there, as before
+	// meet by their sides (vehicle/flankcontact.h); with monitor they pass through each other and the log tells of it (flank
+	// collision monitor:); no: they pass through each other there, as before, untold
 	bool collisions_flank = true;
 	// physics.trackcheck: the geometry of the rail tracks the criteria of derailment find suspicious, to the log once the
-	// scenery loaded (trackcheck:, see world/TrackCheck.h)
+	// scenery loaded (trackcheck:, see world/TrackCheck.h), and at the first update the vehicles standing foul of a switch
+	// (vehicle_table::log_foul_vehicles())
 	bool track_check = false;
 	bool control_coupling_engine_check = true; // no multiple-unit control between electric and diesel traction vehicles (eu07/maszyna#520)
 	bool gui_defaultwindows = true;

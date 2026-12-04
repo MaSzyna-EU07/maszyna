@@ -1176,6 +1176,10 @@ public:
         flank_state() const { return m_flankzones.get(); }
     flank_zones &
         flank_state();
+    // the editor changed the rail tracks in place (moved, reshaped, connected or retired one): the fouling zones of the flank
+    // contacts are made anew at the next update
+    void
+        tracks_changed();
 
 private:
     // maintenance; removes from tracks consists with vehicles marked as disabled
@@ -1207,14 +1211,23 @@ private:
     // physics.collisions new: the bodies of the vehicles on the rails at the switches, up to their fouling points, run into
     // each other from the side (vehicle/flankcontact.h): the force of the contact along their rails and across them, the
     // wheels of a vehicle pushed over the rail off it. looked at only for a vehicle moving with an axle in a fouling zone
+    // with physics.collisions monitor the log tells of the contacts and they don't act; with physics.trackcheck the vehicles
+    // standing foul of a switch at the start go to the log, whatever the collisions
     void
         update_flank_contacts( double const Deltatime );
+    // the fouling zones, made if they aren't, or made anew if the tracks changed
+    void
+        prepare_flank_zones();
+    // physics.trackcheck: the vehicles with a corner of the body in the room of the other way of a switch, closer to its axis
+    // than half the spacing of the axes at the fouling point (trackcheck: <vehicle>: stands foul of the switch ...)
+    void
+        log_foul_vehicles() const;
     // the vehicle and those on the other way of the switch of a zone it is in: the pairs of update_flank_contacts()
     void
         gather_flank_pairs( TDynamicObject *Vehicle );
-    // one pair of them in the update
+    // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
-        flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime ) const;
+        flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
     // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
@@ -1230,6 +1243,7 @@ private:
     // the fouling zones of the switches and the contacts going on, of update_flank_contacts(); the pairs of an update
     std::shared_ptr<flank_zones> m_flankzones;
     std::vector<std::pair<TDynamicObject *, TDynamicObject *>> m_flankpairs;
+    bool m_foulchecked { false }; // the vehicles standing foul went to the log (physics.trackcheck)
 };
 
 

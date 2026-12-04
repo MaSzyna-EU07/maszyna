@@ -27,12 +27,11 @@ constexpr double zoneMargin{30.0};
 // [m] between the points of the axis of a way
 constexpr double sampleStep{1.0};
 
-// the axis of a way of a switch from its points on, and the tracks it runs over with the distance to the start of each
+// the axis of a way of a switch from its points on, over the first way of the switches it runs onto from their points
 struct walked
 {
 	std::vector<glm::dvec3> points;
 	std::vector<double> along;
-	std::vector<std::pair<TTrack const *, double>> tracks;
 };
 
 // the points of the segment from the end the way runs onto it at (Forward: from its point 1), Done [m] the way had run before it
@@ -67,6 +66,41 @@ int way_onto(TTrack const &Switch, TTrack const *From, int const End)
 	return 0;
 }
 
+// a way of a track the zone of a switch goes over: the direction it is walked in, as TTrack::Connected() takes it
+struct zone_step
+{
+	TTrack const *track{nullptr};
+	int path{0};
+	double direction{1.0};
+};
+
+// the ways the walk of a zone goes on to past the step: both of a switch run onto from its points
+std::vector<zone_step> next_steps(zone_step const &Step)
+{
+	auto direction{Step.direction};
+	auto const *next{Step.track->Connected(direction > 0.0 ? 1 : -1, direction, Step.track->eType == tt_Switch ? Step.path : -1)};
+	if (next == nullptr || next->eType == tt_Cross || (next->iCategoryFlag & 1) == 0)
+	{
+		return {};
+	}
+	auto const end{direction > 0.0 ? 0 : 1};
+	if (next->eType != tt_Switch)
+	{
+		return {zone_step{next, 0, direction}};
+	}
+	if (end == 0)
+	{
+		return {zone_step{next, 0, direction}, zone_step{next, 1, direction}};
+	}
+	return {zone_step{next, way_onto(*next, Step.track, end), direction}};
+}
+
+double step_length(zone_step const &Step)
+{
+	auto const *segment{Step.track->path_segment(Step.path)};
+	return segment != nullptr ? segment->GetLength() : 0.0;
+}
+
 walked walk(TTrack const &Switch, int const Path)
 {
 	walked result;
@@ -81,7 +115,6 @@ walked walk(TTrack const &Switch, int const Path)
 		{
 			break;
 		}
-		result.tracks.emplace_back(track, done);
 		sample(*segment, direction > 0.0, done, result);
 		done += segment->GetLength();
 		auto const *next{track->Connected(direction > 0.0 ? 1 : -1, direction, track->eType == tt_Switch ? path : -1)};
@@ -108,6 +141,19 @@ double along_to(walked const &Way, glm::dvec3 const &Point)
 	}
 	glm::dvec3 const offset{foot.x - Way.points[segment].x, 0.0, foot.z - Way.points[segment].z};
 	return Way.along[segment] + glm::length(offset);
+}
+
+// the points of the axis up to the fouling point, and the one past it
+void keep_axis(walked const &Way, double const Fouling, std::vector<glm::dvec3> &Axis)
+{
+	for (std::size_t index = 0; index < Way.points.size() && index < Way.along.size(); ++index)
+	{
+		Axis.push_back(Way.points[index]);
+		if (Way.along[index] >= Fouling)
+		{
+			return;
+		}
+	}
 }
 
 } // namespace
@@ -163,9 +209,11 @@ void flank_zones::build(path_table const &Paths)
 			{
 				entry.fouling[path] = trace.along.empty() ? 0.0 : trace.along.back();
 			}
-			for (auto const &[on, start] : trace.tracks)
+			keep_axis(trace, entry.fouling[path], entry.axes[path]);
+			// over both ways of a switch of a ladder past this one
+			for (auto const *on : flank::ZoneReach(zone_step{track, path, 1.0}, entry.fouling[path] + zoneMargin, next_steps, step_length))
 			{
-				if (on != track && start < entry.fouling[path] + zoneMargin)
+				if (on != track)
 				{
 					entry.tracks[path].push_back(on);
 				}
@@ -212,4 +260,22 @@ double flank_zones::fouling(TTrack const *Switch, int const Path) const
 		return 0.0;
 	}
 	return found->second.fouling[Path];
+}
+
+double flank_zones::clearance(TTrack const *Switch, int const Path, glm::dvec3 const &Point) const
+{
+	auto const found{m_switches.find(Switch)};
+	if (found == m_switches.end() || Path < 0 || Path > 1 || found->second.axes[Path].empty())
+	{
+		return std::numeric_limits<double>::max();
+	}
+	auto const &axis{found->second.axes[Path]};
+	if (axis.size() == 1)
+	{
+		return glm::length(glm::dvec2{Point.x - axis.front().x, Point.z - axis.front().z});
+	}
+	double distance;
+	std::size_t segment;
+	::fouling::nearest_on(axis, Point, distance, segment);
+	return distance;
 }

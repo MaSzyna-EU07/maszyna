@@ -27,11 +27,13 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <format>
 #include <random>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <string_view>
@@ -60,6 +62,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/flankzones.h"
 #include "vehicle/flankcontact.h"
+#include "world/Fouling.h"
 
 namespace
 {
@@ -570,11 +573,14 @@ bool on_rails( TDynamicObject const &Vehicle ) {
         && ( false == Vehicle.physics->OffTrack.active() );
 }
 
-// coupled to each other, or the neighbours the search along the track found: their ends meet, not their sides
-bool joined( TDynamicObject const &First, TDynamicObject const &Second ) {
+// coupled to each other, or the neighbours the search along the track found: their ends meet, not their sides. without
+// Neighbours (physics.collisions monitor) only the couplings: the legacy search takes a vehicle on the other way of a switch,
+// beside this one, for one ahead of it, and the monitor is to tell what the flank contacts would make of such a pair
+bool joined( TDynamicObject const &First, TDynamicObject const &Second, bool const Neighbours ) {
 
     for( auto const end : VehicleEnds ) {
         if( auto const &coupler { First.physics->Couplers[ end ] }; coupler.Connected == Second.physics && coupler.CouplingFlag != Coupling::none ) { return true; }
+        if( false == Neighbours ) { continue; }
         if( First.physics->Neighbours[ end ].vehicle == &Second ) { return true; }
         if( Second.physics->Neighbours[ end ].vehicle == &First ) { return true; }
     }
@@ -650,14 +656,54 @@ std::string_view meeting_of( flank::Response const &Response ) {
     return "side to side";
 }
 
+// [m] from the axis of a way the room of a vehicle on it reaches at the fouling point: half the spacing of the axes there
+constexpr double foulRoom { 0.5 * fouling::kNominal };
+
+// the corners of the body of the vehicle, level
+std::array<glm::dvec3, 4> corners_of( TDynamicObject const &Vehicle ) {
+
+    auto const print { footprint_of( Vehicle ) };
+    glm::dvec3 const side { print.axis.z, 0.0, -print.axis.x };
+    std::array<glm::dvec3, 4> corners;
+    for( std::size_t corner = 0; corner < corners.size(); ++corner ) {
+        corners[ corner ] = print.centre + print.axis * ( corner < 2 ? print.half_length : -print.half_length ) + side * ( corner % 2 == 0 ? print.half_width : -print.half_width );
+    }
+    return corners;
+}
+
+// how far the body of the vehicle reaches into the room of the other way of a switch whose zone it stands in [m], by the
+// switch: a corner of it closer to the axis of that way, up to its fouling point, than foulRoom
+std::vector<std::pair<TTrack const *, double>> foul_of( TDynamicObject const &Vehicle, flank_zones const &Zones ) {
+
+    std::vector<std::pair<TTrack const *, double>> result;
+    auto const corners { corners_of( Vehicle ) };
+    for( auto const *axle : { &Vehicle.Axle0, &Vehicle.Axle1 } ) {
+        auto const *zones { Zones.zones_of( axle->GetTrack() ) };
+        if( zones == nullptr ) { continue; }
+        for( auto const &zone : *zones ) {
+            auto const way { zone.path >= 0 ? zone.path : axle->GetPath() };
+            if( way < 0 ) { continue; }
+            auto nearest { std::numeric_limits<double>::max() };
+            for( auto const &corner : corners ) {
+                nearest = std::min( nearest, Zones.clearance( zone.track, 1 - way, corner ) );
+            }
+            if( nearest >= foulRoom ) { continue; }
+            if( auto const known { std::ranges::find( result, zone.track, &std::pair<TTrack const *, double>::first ) }; known != result.end() ) {
+                known->second = std::max( known->second, foulRoom - nearest );
+            }
+            else {
+                result.emplace_back( zone.track, foulRoom - nearest );
+            }
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 void
-vehicle_table::update_flank_contacts( double const Deltatime ) {
+vehicle_table::prepare_flank_zones() {
 
-    if( Global.collisions != global_settings::collision_model::physical || false == Global.collisions_flank || Deltatime <= 0.0 ) {
-        return;
-    }
     if( m_flankzones == nullptr ) {
         m_flankzones = std::make_shared<flank_zones>();
     }
@@ -665,6 +711,50 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
         auto const started { off_track_clock::now() };
         m_flankzones->build( simulation::Paths );
         WriteLog( std::format( "flank contacts: the fouling zones of {} switches, made in {:.0f} ms", m_flankzones->switch_count(), vehicle_dynamic::seconds_since( started ) * 1000.0 ) );
+    }
+}
+
+void
+vehicle_table::log_foul_vehicles() const {
+
+    std::size_t count { 0 };
+    for( auto const *vehicle : m_items ) {
+        if( false == on_rails( *vehicle ) ) { continue; }
+        auto const foul { foul_of( *vehicle, *m_flankzones ) };
+        for( auto const &[ track, depth ] : foul ) {
+            WriteLog( std::format( "trackcheck: {}: stands foul of the switch {}, {:.2f} m into the room of its other way", vehicle->name(), track->name(), depth ) );
+        }
+        count += foul.empty() ? 0 : 1;
+    }
+    WriteLog( std::format( "trackcheck: {} vehicles stand foul of a switch, short of its fouling point", count ) );
+}
+
+void
+vehicle_table::tracks_changed() {
+
+    if( m_flankzones != nullptr ) {
+        m_flankzones->invalidate();
+    }
+}
+
+void
+vehicle_table::update_flank_contacts( double const Deltatime ) {
+
+    // physics.collisions new: the contacts act; monitor: the log tells of them, the vehicles go through each other as before
+    auto const acting { Global.collisions == global_settings::collision_model::physical && Global.collisions_flank };
+    auto const watching { Global.collisions == global_settings::collision_model::monitor && Global.collisions_flank };
+    // physics.trackcheck: the vehicles standing foul of a switch, once at the start, whatever the collisions
+    auto const checking { Global.track_check && false == m_foulchecked };
+    if( ( false == acting && false == watching && false == checking ) || Deltatime <= 0.0 ) {
+        return;
+    }
+    prepare_flank_zones();
+    if( checking ) {
+        m_foulchecked = true;
+        log_foul_vehicles();
+    }
+    if( false == acting && false == watching ) {
+        return;
     }
     // the moving vehicles with an axle in a fouling zone, with those on the other way of its switch: most have none
     m_flankpairs.clear();
@@ -695,12 +785,16 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
         contact.seen = false;
     }
     for( auto const &[ first, second ] : m_flankpairs ) {
-        flank_contact( *first, *second, Deltatime );
+        flank_contact( *first, *second, Deltatime, acting );
     }
     // the contacts which ended: told in the log
-    std::erase_if( contacts, []( auto const &Entry ) {
+    std::erase_if( contacts, [ acting ]( auto const &Entry ) {
         auto const &contact { Entry.second };
         if( contact.seen ) { return false; }
+        if( false == acting ) {
+            WriteLog( std::format( "flank collision monitor: {} apart again, overlapped by up to {:.2f} m", contact.names, contact.depth ) );
+            return true;
+        }
         WriteLog( std::format(
             "flank collision: {} apart again, overlapped by up to {:.2f} m, {:.0f} kN at most, Y/Q up to {:.2f} / {:.2f}",
             contact.names, contact.depth, contact.force / 1000.0, std::min( contact.ratio1, 99.0 ), std::min( contact.ratio2, 99.0 ) ) );
@@ -744,9 +838,9 @@ vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle ) {
 }
 
 void
-vehicle_table::flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime ) const {
+vehicle_table::flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const {
 
-    if( false == on_rails( First ) || false == on_rails( Second ) || joined( First, Second ) || ends_meet( First, Second ) ) {
+    if( false == on_rails( First ) || false == on_rails( Second ) || joined( First, Second, Acting ) || ends_meet( First, Second ) ) {
         return;
     }
     // the bounding circles first
@@ -777,14 +871,18 @@ vehicle_table::flank_contact( TDynamicObject &First, TDynamicObject &Second, dou
         auto const &struck { strikes ? Second : First };
         auto const relative { glm::length( secondbody.guide * secondbody.speed - firstbody.guide * firstbody.speed ) };
         WriteLog( std::format(
-            "flank collision: {} hit {} at {:.0f} km/h, {:.0f} km/h between them, closing in at {:.1f} km/h, {}",
-            striker.physics->Name, struck.physics->Name, std::abs( striker.physics->V() ) * 3.6, relative * 3.6, response.closing * 3.6, meeting_of( response ) ) );
+            "{} {} {} {} at {:.0f} km/h, {:.0f} km/h between them, closing in at {:.1f} km/h, {}",
+            Acting ? "flank collision:" : "flank collision monitor:", striker.physics->Name, Acting ? "hit" : "would hit", struck.physics->Name, std::abs( striker.physics->V() ) * 3.6, relative * 3.6, response.closing * 3.6, meeting_of( response ) ) );
         found = contacts.try_emplace( key ).first;
         found->second.names = std::format( "{} and {}", First.physics->Name, Second.physics->Name );
     }
     auto &contact { found->second };
     contact.seen = true;
     contact.depth = std::max( contact.depth, hit->depth );
+    if( false == Acting ) {
+        // physics.collisions monitor: told only, they go through each other
+        return;
+    }
     contact.force = std::max( contact.force, response.force );
     contact.ratio1 = std::max( contact.ratio1, response.first.ratio );
     contact.ratio2 = std::max( contact.ratio2, response.second.ratio );

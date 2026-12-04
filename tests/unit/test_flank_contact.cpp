@@ -279,3 +279,55 @@ TEST_CASE("flank contacts: the climbing of the wheels a snapshot kept goes on wh
 	CHECK_FALSE(restored.Update(flank::Load{0.0, 1.0e4, 0.5, true}, 0.5));
 	CHECK(restored.Distance() == 0.0);
 }
+
+namespace {
+
+// a way of a track of the ladder below
+struct ladderStep {
+	int track{0};
+	int path{0};
+};
+
+// a ladder: the switch 1, its way 0 on to the track 2, its way 1 onto the switch 3 from its points, whose way 0 goes on to the
+// track 4 and its way 1 to the track 5, then 6. the track 4 runs on to 7, which joins it again (a loop of the scenery)
+std::vector<ladderStep> ladderNext(ladderStep const &Step) {
+	switch (Step.track) {
+	case 1:
+		if (Step.path == 0) {
+			return {ladderStep{2, 0}};
+		}
+		return {ladderStep{3, 0}, ladderStep{3, 1}};
+	case 3: return {ladderStep{Step.path == 0 ? 4 : 5, 0}};
+	case 4: return {ladderStep{7, 0}};
+	case 5: return {ladderStep{6, 0}};
+	case 7: return {ladderStep{4, 0}};
+	default: return {};
+	}
+}
+
+double ladderLength(ladderStep const &Step) {
+	switch (Step.track) {
+	case 1: return 30.0;
+	case 3: return 25.0;
+	case 5: return 100.0;
+	default: return 50.0;
+	}
+}
+
+} // namespace
+
+TEST_CASE("flank contacts: the zone of a switch of a ladder takes both ways of the next switch") {
+	// the switch 1 ends 30 m from its points, the switch 3 55 m on both its ways, the tracks past it start short of 70 m
+	auto const reached{[](int const Path, double const Limit) {
+		auto tracks{flank::ZoneReach(ladderStep{1, Path}, Limit, ladderNext, ladderLength)};
+		std::ranges::sort(tracks);
+		return tracks;
+	}};
+	CHECK(reached(1, 70.0) == std::vector{1, 3, 4, 5});
+	// 3 starts short of 40 m, the tracks past it don't
+	CHECK(reached(1, 40.0) == std::vector{1, 3});
+	// the way 0 of the switch 1 goes on to 2 only
+	CHECK(reached(0, 70.0) == std::vector{1, 2});
+	// far enough the whole ladder, each track once, the loop of 4 and 7 walked once
+	CHECK(reached(1, 1.0e6) == std::vector{1, 3, 4, 5, 6, 7});
+}
