@@ -45,7 +45,7 @@ TEST_CASE("movement axis: the second key is looked up only when the first one is
 {
 	std::vector<int> lookedup;
 	bool firstheld{true};
-	auto const isheld{[&](int const Key) {
+	auto const isheld{[&lookedup, &firstheld](int const Key) {
 		lookedup.push_back(Key);
 		return Key == first ? firstheld : true;
 	}};
