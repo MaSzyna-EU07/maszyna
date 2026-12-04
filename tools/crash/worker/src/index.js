@@ -4,7 +4,8 @@
 // Bindings (wrangler.toml): CRASHES (R2 bucket), MAINTAINER_TOKEN and CI_TOKEN (secrets), optionally REPORT_LIMITER
 // and INSTALL_LIMITER (rate limiting bindings). Without the limiters the bucket's own limits are the only ones.
 //
-// R2 layout: reports/<yyyy-mm>/<crash id>.zip, notes/<yyyy-mm>/<crash id>.json, index/<short id>, symbols/..., builds/...
+// R2 layout: reports/<yyyy-mm>/<crash id>.zip, notes/<yyyy-mm>/<crash id>.json, ids/<crash id> (its month), index/<short id>,
+// symbols/..., builds/...
 
 import { checkPackage, PackageError } from "./package.js";
 
@@ -82,10 +83,10 @@ function month(now) {
   return new Date(now).toISOString().slice(0, 7);
 }
 
+// the key of a report's package, by its own key ids/<crash id>: one read, however many reports the bucket holds
 async function findReport(bucket, crashId) {
-  // every page of the listing: a report from months ago is found as well as one of today
-  const found = (await listedKeys(bucket, "notes/")).find((key) => key.endsWith(`/${crashId}.json`));
-  return found ? found.replace(/^notes\//, "reports/").replace(/\.json$/, ".zip") : null;
+  const id = await bucket.get(`ids/${crashId}`);
+  return id ? `reports/${(await id.text()).trim()}/${crashId}.zip` : null;
 }
 
 async function resolve(bucket, reportId) {
@@ -126,13 +127,14 @@ async function putReport(request, env, crashId, now) {
   }
   const received = Math.floor(now / 1000);
   const shortId = typeof report.short_id === "string" && SHORT_ID.test(report.short_id) ? report.short_id : null;
-  if (await findReport(env.CRASHES, crashId)) {
+  if (await env.CRASHES.head(`ids/${crashId}`)) {
     return answer(200, { crash_id: crashId, short_id: shortId, received_unix: received, stored: false });
   }
   const folder = month(now);
   await env.CRASHES.put(`reports/${folder}/${crashId}.zip`, body, { httpMetadata: { contentType: "application/zip" } });
   const note = { crash_id: crashId, short_id: shortId, install_id: install || null, received_unix: received, bytes: body.length };
   await env.CRASHES.put(`notes/${folder}/${crashId}.json`, JSON.stringify(note));
+  await env.CRASHES.put(`ids/${crashId}`, folder);
   if (shortId) {
     await env.CRASHES.put(`index/${shortId}`, crashId);
   }
@@ -149,21 +151,21 @@ async function getReport(env, reportId) {
   return new Response(object.body, { headers: { ...DOWNLOAD_HEADERS, "Content-Type": "application/zip" } });
 }
 
-// the keys under prefix, page after page of the bucket's listing
-async function listedKeys(bucket, prefix, cursor = undefined) {
+// the objects under prefix (key and upload time), page after page of the bucket's listing
+async function listedObjects(bucket, prefix, cursor = undefined) {
   const listed = await bucket.list({ prefix, cursor });
-  const keys = listed.objects.map((object) => object.key);
-  return listed.truncated ? keys.concat(await listedKeys(bucket, prefix, listed.cursor)) : keys;
+  return listed.truncated ? listed.objects.concat(await listedObjects(bucket, prefix, listed.cursor)) : listed.objects;
 }
 
-// the notes of the reports, each with its key
-async function notesOf(bucket) {
-  const keys = await listedKeys(bucket, "notes/");
-  return Promise.all(keys.map(async (key) => ({ key, note: await (await bucket.get(key)).json() })));
+// the notes of the reports uploaded in the window [from, until) (milliseconds), each with its key: only those are read,
+// the listing tells the upload time of each
+async function notesOf(bucket, from, until = Number.POSITIVE_INFINITY) {
+  const objects = (await listedObjects(bucket, "notes/")).filter(({ uploaded }) => uploaded >= from && uploaded < until);
+  return Promise.all(objects.map(async ({ key }) => ({ key, note: await (await bucket.get(key)).json() })));
 }
 
 async function listReports(env, since) {
-  const notes = (await notesOf(env.CRASHES)).map(({ note }) => note).filter((note) => note.received_unix >= since);
+  const notes = (await notesOf(env.CRASHES, since * 1000)).map(({ note }) => note);
   notes.sort((left, right) => left.received_unix - right.received_unix);
   return answer(200, { reports: notes });
 }
@@ -251,11 +253,11 @@ export async function handle(request, env, now = Date.now()) {
 }
 
 export async function purge(env, days, now = Date.now()) {
-  const limit = Math.floor(now / 1000) - days * 86400;
-  const old = (await notesOf(env.CRASHES)).filter(({ note }) => note.received_unix < limit);
+  // by the time R2 took each note: only the notes past the retention are read, for their short ids
+  const old = await notesOf(env.CRASHES, 0, now - days * 86400 * 1000);
   await Promise.all(
     old.map(({ key, note }) => {
-      const keys = [key, key.replace(/^notes\//, "reports/").replace(/\.json$/, ".zip")];
+      const keys = [key, key.replace(/^notes\//, "reports/").replace(/\.json$/, ".zip"), `ids/${note.crash_id}`];
       if (note.short_id) {
         keys.push(`index/${note.short_id}`);
       }
