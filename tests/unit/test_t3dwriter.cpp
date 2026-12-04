@@ -466,7 +466,7 @@ namespace
 {
 
 // a light of the sample model's lamp, another one, with one value changed
-void spoiltLight(t3d::Model &Model, std::function<void(t3d::SpotLight &)> const &Spoil)
+template <typename Spoil> void spoiltLight(t3d::Model &Model, Spoil const &Change)
 {
 	t3d::SpotLight light{.name = "spoilt.star",
 	                     .parent = std::string{t3d::LightOnName},
@@ -479,7 +479,7 @@ void spoiltLight(t3d::Model &Model, std::function<void(t3d::SpotLight &)> const 
 	                     .farDecayRadius = 40.0,
 	                     .maxDistance = 1500.0,
 	                     .minDistance = 0.0};
-	Spoil(light);
+	Change(light);
 	Model.Light(light);
 }
 
