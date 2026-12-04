@@ -183,9 +183,10 @@ conductor AFL-6_50 kind=bare cores=1 area=56.3 diameter=9.6 mass=196 modulus=810
 conductor AFL-6_70 kind=bare cores=1 area=79.4 diameter=11.3 mass=275 modulus=81000 expansion=0.0000191 stress=90 temperature=-5 load=3 src=bn83_0325_12 check="mass, area, stress, ice load and material constants to be confirmed"
 
 # Street luminaires. The bodies are drawn in grey, the bowl lit at night. flux_kind=lamp: the flux of the lamp the
-# luminaire takes (the luminaire gives less by its light output ratio, which its sheet doesn't state)
-luminaire SGS102-150 maker=Philips name="Malaga SGS102 SON-T 150 W" power=150 flux=16600 flux_kind=lamp cct=2000 tilt=15 spigot=42-60 length=640 width=280 height=200 src=philips_sgs102 check="body dimensions estimated; flux and cct from philips_sonpia"
-luminaire SGS102-100 maker=Philips name="Malaga SGS102 SON-T 100 W" power=100 flux=9500 flux_kind=lamp cct=2000 tilt=15 spigot=42-60 length=640 width=280 height=200 src=philips_sgs102 check="body dimensions estimated; flux and cct from philips_sonpia"
+# luminaire takes (the luminaire gives less by its light output ratio, lor=, taken from the photometry of the same variant
+# where it's found). tilt: the standard tilt of the sheet (the SGS102: 15 degrees post-top and side entry)
+luminaire SGS102-150 maker=Philips name="Malaga SGS102 SON-T 150 W" power=150 flux=16600 flux_kind=lamp cct=2000 tilt=15 spigot=42-60 length=640 width=280 height=200 src=philips_sgs102 check="body dimensions estimated; flux and cct from philips_sonpia; no photometry of this variant found for its lor: the flux of the lamp as it is"
+luminaire SGS102-100 maker=Philips name="Malaga SGS102 SON-T 100 W" power=100 flux=9500 flux_kind=lamp cct=2000 tilt=15 spigot=42-60 length=640 width=280 height=200 src=philips_sgs102 check="body dimensions estimated; flux and cct from philips_sonpia; no photometry of this variant found for its lor: the flux of the lamp as it is"
 luminaire BRP101-LED44 maker=Philips name="CoreLine Malaga LED BRP101 LED44/740" power=25 flux=3784 flux_kind=luminaire cct=4000 tilt=0 spigot=42-60 length=470 width=200 height=90 src=philips_brp101 check="body dimensions estimated"
 luminaire BRP101-LED41 maker=Philips name="CoreLine Malaga LED BRP101 LED41/730" power=28 flux=3526 flux_kind=luminaire cct=3000 tilt=0 spigot=42-60 length=470 width=200 height=90 src=philips_brp101 check="body dimensions estimated"
 luminaire BRP102-LED110 maker=Philips name="CoreLine Malaga LED BRP102 LED110/740" power=69 flux=9680 flux_kind=luminaire cct=4000 tilt=0 spigot=42-60 length=640 width=260 height=100 src=philips_brp101 check="body dimensions estimated"
