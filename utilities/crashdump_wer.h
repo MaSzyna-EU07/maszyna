@@ -26,7 +26,7 @@ namespace crashdump
 {
 
 constexpr std::uint32_t wer_magic{0x52455745}; // "EWER"
-constexpr std::uint32_t wer_version{1};
+constexpr std::uint32_t wer_version{2};
 constexpr std::size_t wer_path_capacity{520};
 constexpr wchar_t const *wer_helper_key{L"Software\\Microsoft\\Windows\\Windows Error Reporting\\RuntimeExceptionHelperModules"};
 
@@ -56,6 +56,8 @@ struct wer_registration
 	std::array<char, 128> pdb;
 	std::array<char, 64> launcher;
 	std::array<char, 96> system;
+	// the rule of the GPU policy that marks the card unsupported, empty when none does (version 2)
+	std::array<char, 64> gpu_unsupported;
 };
 
 } // namespace crashdump
