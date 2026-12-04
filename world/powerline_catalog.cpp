@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <sstream>
 #include <system_error>
@@ -204,6 +205,22 @@ struct Catalog::Line
 		}
 		return *read * Unit;
 	}
+	// a count: a whole number of at least Least (3 or 3.0, not 2.5), not rounded into one
+	int count(std::string_view Key, int const Least)
+	{
+		auto const raw{text(Key)};
+		if (raw.empty())
+		{
+			return Least;
+		}
+		auto const read{toNumber(raw)};
+		if (false == read.has_value() || *read != std::floor(*read) || *read < Least || *read > std::numeric_limits<int>::max())
+		{
+			error(std::format("{} {}: \"{}\" isn't a whole number of at least {}: {}", kind, code, Key, Least, raw));
+			return Least;
+		}
+		return static_cast<int>(*read);
+	}
 	// a number which may be 0 or below, or missing (Fallback then)
 	double value(std::string_view Key, double const Unit, double const Fallback, bool const Required = true)
 	{
@@ -381,7 +398,7 @@ void Catalog::addZn(Line &Entry)
 	pole.mass = Entry.positive("mass", 1.0);
 	pole.openingsFrom = Entry.value("openings_from", 1.0, 0.0);
 	pole.openingsTo = Entry.value("openings_to", 1.0, 0.0);
-	pole.openings = static_cast<int>(std::lround(Entry.value("openings", 1.0, 0.0)));
+	pole.openings = Entry.count("openings", 0);
 	pole.tie = Entry.value("tie", millimetre, 0.0);
 	if (Entry.failed)
 	{
@@ -486,7 +503,7 @@ void Catalog::addConductor(Line &Entry)
 	{
 		Entry.error(std::format("conductor {}: kind is bundle or bare, not {}", conductor.info.code, kind));
 	}
-	conductor.cores = static_cast<int>(std::lround(Entry.positive("cores", 1.0)));
+	conductor.cores = Entry.count("cores", 1);
 	conductor.area = Entry.positive("area", squareMillimetre);
 	conductor.diameter = Entry.positive("diameter", millimetre);
 	conductor.massPerMetre = Entry.positive("mass", perKilometre);

@@ -295,3 +295,23 @@ TEST_CASE("power line catalogue: a missing file is told apart")
 	CHECK_FALSE(catalogue.Load(std::filesystem::path{EU07_UNIT_TESTS_DATA} / "no_such_catalogue.txt"));
 	CHECK(catalogue.SpunPoles().empty());
 }
+
+TEST_CASE("power line catalogue: counts are whole numbers, not rounded into one")
+{
+	powerline::Catalog catalogue;
+	auto const conductor = [](std::string_view Code, std::string_view Cores) {
+		return std::format("conductor {} kind=bundle cores={} area=70 diameter=31.2 mass=941 modulus=59000 expansion=0.000023 stress=15.4 temperature=-5 src=a\n", Code, Cores);
+	};
+	auto const zn = [](std::string_view Code, std::string_view Openings) {
+		return std::format("pole_zn {} length=10 top_a=180 top_b=140 base_c=330 base_d=290 force_x=200 force_y=300 mass=800 openings_from=0.21 openings_to=0.70 openings={} tie=60 src=a\n", Code, Openings);
+	};
+	catalogue.Parse(withSource(conductor("C4", "4") + conductor("C4.0", "4.0") + conductor("C0.4", "0.4") + conductor("C0", "0") + conductor("C2.5", "2.5") +
+	                           conductor("Cx", "x") + zn("Z9", "9") + zn("Z0", "0") + zn("Z2.5", "2.5") + zn("Zneg", "-1")));
+	CHECK(errorLinesOf(catalogue) == std::vector<std::size_t>{4, 5, 6, 7, 10, 11});
+	REQUIRE(catalogue.Conductors().size() == 2);
+	CHECK(catalogue.Conductors()[0].cores == 4);
+	CHECK(catalogue.Conductors()[1].cores == 4);
+	REQUIRE(catalogue.ZnPoles().size() == 2);
+	CHECK(catalogue.ZnPoles()[0].openings == 9);
+	CHECK(catalogue.ZnPoles()[1].openings == 0);
+}
