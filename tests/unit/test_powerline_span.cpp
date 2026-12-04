@@ -219,7 +219,7 @@ TEST_CASE("power line span: a tension section behaves as its ruling span")
 	CHECK(powerline::RulingSpan(std::array{40.0}).value() == doctest::Approx(40.0));
 	// equal spans: any of them
 	CHECK(powerline::RulingSpan(std::array{35.0, 35.0, 35.0}).value() == doctest::Approx(35.0));
-	// sqrt((30^3 + 40^3 + 50^3) / 120) = sqrt(1800)
+	// the square root of the cubes of 30, 40 and 50 over their sum, 120: of 1800
 	auto const mixed{powerline::RulingSpan(std::array{30.0, 40.0, 50.0}).value()};
 	CHECK(mixed == doctest::Approx(std::sqrt(1800.0)));
 	// between the mean and the longest

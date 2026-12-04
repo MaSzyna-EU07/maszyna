@@ -270,9 +270,6 @@ class Catalog
 	void addLuminaire(Line &Entry);
 	void addEmbedment(Line &Entry);
 	void addClearance(Line &Entry);
-	static void readTilt(Line &Entry, Luminaire &Into);
-	// the code of the entry is in the list already: an error, the entry is left out
-	template <typename Entry> static bool repeated(Line &Read, std::vector<Entry> const &List);
 	void finish(Line &Entry);
 	void checkSources();
 

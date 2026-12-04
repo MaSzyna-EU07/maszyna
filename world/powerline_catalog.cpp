@@ -156,6 +156,45 @@ double constexpr steepestTilt{45.0};
 // the widest a beam of a luminaire spreads (degrees, the whole cone)
 double constexpr widestBeam{180.0};
 
+// the code of the entry is in the list already: an error, the entry is left out
+template <typename Read, typename Entry> bool repeated(Read &Item, std::vector<Entry> const &List)
+{
+	// a Find* finds the first entry of a code: a second one would be passed over without a word
+	if (findCode(List, Item.code) == nullptr)
+	{
+		return false;
+	}
+	Item.error(std::format("{} {} is there twice", Item.kind, Item.code));
+	return true;
+}
+
+// the tilt the sheet gives a luminaire into it (a line of the catalogue: Read, its type private to the catalogue)
+template <typename Read> void readTilt(Read &Entry, Luminaire &Into)
+{
+	// one, or the range the luminaire is set in on its arm ("0-15")
+	auto const raw{Entry.text("tilt", false)};
+	if (raw.empty())
+	{
+		return;
+	}
+	auto const range{toPair(raw, '-')};
+	auto const single{toNumber(raw)};
+	if (range.has_value())
+	{
+		Into.tiltFrom = range->first;
+		Into.tiltTo = range->second;
+	}
+	else if (single.has_value())
+	{
+		Into.tiltFrom = *single;
+		Into.tiltTo = *single;
+	}
+	if ((false == range.has_value() && false == single.has_value()) || Into.tiltFrom < 0.0 || Into.tiltTo > steepestTilt || Into.tiltFrom > Into.tiltTo)
+	{
+		Entry.error(std::format("luminaire {}: tilt is <degrees> or <from>-<to>, from 0 to {}: {}", Into.info.code, steepestTilt, raw));
+	}
+}
+
 } // namespace
 
 // a line being read: its words by their keys, and what of them was taken
@@ -261,7 +300,7 @@ void Catalog::Parse(std::string_view Text)
 	if (read)
 	{
 		// the entries Find* points at stay where they are for as long as the catalogue: another file is another catalogue
-		errorList.push_back({0, "the catalogue is read already: another file goes into a catalogue of its own"});
+		errorList.emplace_back(0, "the catalogue is read already: another file goes into a catalogue of its own");
 		return;
 	}
 	read = true;
@@ -590,32 +629,6 @@ void Catalog::addLuminaire(Line &Entry)
 	luminaireList.push_back(std::move(luminaire));
 }
 
-void Catalog::readTilt(Line &Entry, Luminaire &Into)
-{
-	// the tilt the sheet gives: one, or the range the luminaire is set in on its arm ("0-15")
-	auto const raw{Entry.text("tilt", false)};
-	if (raw.empty())
-	{
-		return;
-	}
-	auto const range{toPair(raw, '-')};
-	auto const single{toNumber(raw)};
-	if (range.has_value())
-	{
-		Into.tiltFrom = range->first;
-		Into.tiltTo = range->second;
-	}
-	else if (single.has_value())
-	{
-		Into.tiltFrom = *single;
-		Into.tiltTo = *single;
-	}
-	if ((false == range.has_value() && false == single.has_value()) || Into.tiltFrom < 0.0 || Into.tiltTo > steepestTilt || Into.tiltFrom > Into.tiltTo)
-	{
-		Entry.error(std::format("luminaire {}: tilt is <degrees> or <from>-<to>, from 0 to {}: {}", Into.info.code, steepestTilt, raw));
-	}
-}
-
 void Catalog::addEmbedment(Line &Entry)
 {
 	Embedment embedment;
@@ -656,17 +669,6 @@ void Catalog::addClearance(Line &Entry)
 	}
 	namedSources.emplace_back(Entry.number, clearance.info.source);
 	clearanceList.push_back(std::move(clearance));
-}
-
-template <typename Entry> bool Catalog::repeated(Line &Read, std::vector<Entry> const &List)
-{
-	// a Find* finds the first entry of a code: a second one would be passed over without a word
-	if (findCode(List, Read.code) == nullptr)
-	{
-		return false;
-	}
-	Read.error(std::format("{} {} is there twice", Read.kind, Read.code));
-	return true;
 }
 
 void Catalog::checkSources()
