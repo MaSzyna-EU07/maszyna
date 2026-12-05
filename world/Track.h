@@ -463,6 +463,11 @@ public:
     static std::vector<TTrack *> switch_followers( std::vector<TTrack *> const &Tracks );
     void ConnectionsLog();
     bool DoubleSlip() const;
+    // the switch or double slip the track is part of, for the clatter of the wheels: one of its tracks standing for all of them;
+    // nullptr for a plain track on its own. Its rail joints are where it meets other tracks, none within a double slip
+    TTrack const *ClatterGroup();
+    // where along the path the wheels run over a gap in the rails: the frog of a switch, the frogs and crossings of a double slip
+    std::vector<double> const &ClatterGaps( int const path );
     static void fetch_default_profiles();
 	std::string tooltip() const override;
 
@@ -512,6 +517,14 @@ private:
         int stamp { -1 };
     };
     switch_stray m_switchstray;
+    // ClatterGroup and ClatterGaps, worked out once per layout
+    struct ClatterLayout {
+        TTrack const *group { nullptr };
+        std::array<std::vector<double>, 2> gaps;
+        int stamp { -1 };
+    };
+    ClatterLayout clatter;
+    void settleClatter();
     track_buckle::shape m_buckle;
     // the buckling by the temperature: the passes of the trains over the track, and the pass which will buckle it as its head leaves
     std::uint32_t m_buckle_passes { 0 };
