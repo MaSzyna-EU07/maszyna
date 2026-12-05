@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "simulation/blackboxrecorder.h"
 
 #include "utilities/Globals.h"
@@ -38,6 +39,9 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "world/catenary_scene.h"
 #include "physics/vehicle.h"
+
+#include <format>
+#include <utility>
 
 namespace simulation {
 
@@ -159,6 +163,9 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
     // aktualizacja animacji krokiem FPS: dt=krok czasu [s], dt*iter=czas od ostatnich przeliczeń
     if (Deltatime == 0.0) { return; }
 
+    // ahead of everything which goes through the vehicles, as the added ones change their list
+    place_queued_trainsets();
+
     auto const totaltime { Deltatime * Iterationcount };
     // NOTE: we perform animations first, as they can determine factors like contact with powergrid
     Timer::subsystem.sim_animations.start();
@@ -176,6 +183,25 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
     simulation::Vehicles.update( Deltatime, Iterationcount );
     // the tracks the heat buckles, by itself or under the trains just moved
     TTrack::update_buckling( totaltime );
+}
+
+void
+state_manager::queue_trainsets( std::string Definition ) {
+
+    m_queuedtrainsets.emplace_back( std::move( Definition ) );
+}
+
+void
+state_manager::place_queued_trainsets() {
+
+    if( true == m_queuedtrainsets.empty() ) { return; }
+    // taken out of the queue first, so that what placing the vehicles leads to can queue more for the next update
+    auto const queued { std::exchange( m_queuedtrainsets, {} ) };
+    for( auto const &definition : queued ) {
+        if( auto const vehicles { m_serializer.insert_trainsets( definition ) }; false == vehicles.empty() ) {
+            WriteLog( std::format( "Placed {} vehicle(s) of the trainsets given while the simulation runs, the first of them \"{}\"", vehicles.size(), vehicles.front()->name() ) );
+        }
+    }
 }
 
 void
@@ -554,6 +580,10 @@ void state_manager::process_commands() {
 			glm::dvec3 location = commanddata.location;
 			if (vehicle && vehicle->Mechanik)
 				vehicle->Mechanik->PutCommand(command, commanddata.param1, commanddata.param2, &location);
+		}
+
+		if (commanddata.command == user_command::snapshotsave && commanddata.action == GLFW_PRESS) {
+			snapshot::save_now();
 		}
 
 		if (commanddata.command == user_command::quitsimulation) {

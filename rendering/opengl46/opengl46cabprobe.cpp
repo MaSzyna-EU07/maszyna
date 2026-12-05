@@ -97,7 +97,7 @@ void opengl46_cab_probe::bind()
 	glBindTextureUnit(gl::CAB_PROBE_ALBEDO_TEX, (m_albedo != 0) ? m_albedo : m_empty);
 	glBindTextureUnit(gl::CAB_PROBE_MASK_TEX, (m_mask != 0) ? m_mask : m_empty);
 	if (m_sh)
-		m_sh->bind_base();
+		m_sh->bind_uniform(gl::CAB_PROBE_UBO_BINDING);
 }
 
 bool opengl46_cab_probe::gpu_allocate(int const Size)
@@ -174,7 +174,8 @@ void opengl46_cab_probe::gpu_end()
 	glProgramUniform2i(*m_sh_program, SH_LEVEL_LOCATION, sh_level(), sh_size());
 	m_sh->bind_base();
 	m_sh_program->dispatch(1);
-	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+	// the shading reads it as a uniform block
+	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_UNIFORM_BARRIER_BIT);
 	opengl_texture::reset_unit_cache();
 	m_timer.end();
 }

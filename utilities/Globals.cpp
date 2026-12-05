@@ -197,6 +197,12 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& tok
         return true;
     }
 
+    if (token == "snapshotsdir")
+    {
+        ParseOne(Parser, snapshot_dir, 1);
+        return true;
+    }
+
     if (token == "execonexit")
     {
         ParseOne(Parser, exec_on_exit, 1);
@@ -284,6 +290,42 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
     if (token == "sound.volume.ambient")
     {
         ParseOneClamped(Parser, EnvironmentAmbientVolume, 0.f, 1.f);
+        return true;
+    }
+
+    if (token == "sound.railsinging")
+    {
+        ParseOne(Parser, RailSinging);
+        return true;
+    }
+
+    if (token == "sound.railsinging.volume")
+    {
+        ParseOneClamped(Parser, RailSingingVolume, 0.0, 2.0);
+        return true;
+    }
+
+    if (token == "sound.railsinging.range")
+    {
+        ParseOneClamped(Parser, RailSingingRange, 100.0, 5000.0);
+        return true;
+    }
+
+    if (token == "sound.railsinging.full")
+    {
+        ParseOneClamped(Parser, RailSingingFull, 0.0, 5000.0);
+        return true;
+    }
+
+    if (token == "sound.railsinging.decay")
+    {
+        ParseOneClamped(Parser, RailSingingDecay, 0.0, 0.2);
+        return true;
+    }
+
+    if (token == "sound.railsinging.nearboost")
+    {
+        ParseOneClamped(Parser, RailSingingNearBoost, 0.0, 20.0);
         return true;
     }
 
@@ -2686,6 +2728,12 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.volume.vehicle", VehicleVolume );
     export_as_text( Output, "sound.volume.positional", EnvironmentPositionalVolume );
     export_as_text( Output, "sound.volume.ambient", EnvironmentAmbientVolume );
+    export_as_text( Output, "sound.railsinging", RailSinging );
+    export_as_text( Output, "sound.railsinging.volume", RailSingingVolume );
+    export_as_text( Output, "sound.railsinging.range", RailSingingRange );
+    export_as_text( Output, "sound.railsinging.full", RailSingingFull );
+    export_as_text( Output, "sound.railsinging.decay", RailSingingDecay );
+    export_as_text( Output, "sound.railsinging.nearboost", RailSingingNearBoost );
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
     export_as_text( Output, "fmradio.enabled", fmradio_enabled );
     export_as_text( Output, "fmradio.cleansound", fmradio_cleansound );
@@ -3153,6 +3201,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << network_client->first << " " << network_client->second << "\n";
     }
     export_as_text( Output, "execonexit", exec_on_exit );
+    export_as_text( Output, "snapshotsdir", snapshot_dir );
 }
 
 template <>
