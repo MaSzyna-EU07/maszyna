@@ -32,6 +32,9 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/powerline_directives.h"
+#include "world/powerline_node.h"
+#include "world/powerline_pole.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
@@ -168,6 +171,25 @@ private:
     int m_trainsets { 0 };
     std::unordered_set<std::string> m_names;
 };
+
+// the power lines and their poles are placed by the offset of the block they're in alone: a rotation or a scale of the
+// block isn't applied to them, which the log tells
+void reportUnturned( std::string_view const Kind, std::string const &Name, cParser const &Input, std::size_t const Line, scene::scratch_data const &Scratchpad ) {
+
+    auto const &location { Scratchpad.location };
+    // a block scaled by 1 1 1 changes nothing: the top of the stack is the whole scale
+    bool const unscaled { location.scale.empty() || location.scale.top() == glm::vec3( 1.f ) };
+    if( location.rotation == glm::vec3( 0.f ) && unscaled ) { return; }
+    ErrorLog( std::format( R"(Bad scenario: {} "{}" in file "{}" (line {}) is in a rotated or scaled block: only the offset of the block is applied to it)", Kind, Name, Input.Name(), Line ) );
+}
+
+// a release before the power lines reads the words of an entry one by one: a pole named as a directive of its starts one
+void reportDirectivePoles( powerline::LineDefinition const &Line, std::string const &Name, cParser const &Input, std::size_t const Number ) {
+
+    auto const found { std::ranges::find_if( Line.points, []( powerline::LinePoint const &Point ) { return powerline::IsSceneryDirective( Point.pole ); } ) };
+    if( found == Line.points.end() ) { return; }
+    ErrorLog( std::format( R"(Bad scenario: power line "{}" in file "{}" (line {}) names a pole "{}", which an older release takes for a directive)", Name, Input.Name(), Number, found->pole ) );
+}
 
 } // namespace
 
@@ -342,6 +364,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Roads.create_geometry( Scratchpad );
 	simulation::Junctions.create_geometry( Scratchpad );
 	simulation::Roadpoints.create_geometry();
+	simulation::PowerLines.CreateGeometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
 
 	return false;
@@ -816,6 +839,51 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         }
         scene::Groups.insert( scene::Groups.handle(), point );
         scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
+    }
+    else if( nodedata.type == "powerline" ) {
+        // a conductor of a power line hung from point to point (world/powerline_line.h)
+        auto *line { new powerline_node( nodedata ) };
+        if( false == line->ImportFrom(
+                Input,
+                ( Scratchpad.location.offset.empty() ?
+                    glm::dvec3 { 0.0 } :
+                    glm::dvec3 { Scratchpad.location.offset.top() } ) ) ) {
+            // the reason is in the log; a broken entry isn't drawn nor written back
+            delete line;
+            return;
+        }
+        reportUnturned( "power line", line->name(), Input, inputline, Scratchpad );
+        reportDirectivePoles( line->Definition(), line->name(), Input, inputline );
+        if( false == simulation::PowerLines.insert( line ) ) {
+            ErrorLog( "Bad scenario: duplicate power line name \"" + line->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
+        }
+        scene::Groups.insert( scene::Groups.handle(), line );
+        scene::Layers.track( line, { sourcebegin, Input.TokenEnd() } );
+    }
+    else if( nodedata.type == "powerpole" ) {
+        // a pole of a power line, showing the model the editor made of it (world/powerline_poleentry.h)
+        auto *pole { new powerpole_node( nodedata ) };
+        if( false == pole->ImportFrom(
+                Input,
+                ( Scratchpad.location.offset.empty() ?
+                    glm::dvec3 { 0.0 } :
+                    glm::dvec3 { Scratchpad.location.offset.top() } ) ) ) {
+            // the reason is in the log; a broken entry isn't shown nor written back
+            delete pole;
+            return;
+        }
+        reportUnturned( "power pole", pole->name(), Input, inputline, Scratchpad );
+        auto const inserted { simulation::PowerPoles.insert( pole ) };
+        if( false == inserted ) {
+            ErrorLog( std::format( R"(Bad scenario: duplicate power pole name "{}" defined in file "{}" (line {}))", pole->name(), Input.Name(), inputline ) );
+        }
+        scene::Groups.insert( scene::Groups.handle(), pole );
+        scene::Layers.track( pole, { sourcebegin, Input.TokenEnd() } );
+        if( inserted ) {
+            // the model of the pole is there before the events look for their targets (deserialize_firstinit), as the
+            // model of a model node is, so that a lights event naming the pole finds it
+            pole->Show();
+        }
     }
     else if( nodedata.type == "traction" ) {
 
@@ -2045,6 +2113,12 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 			sweep->export_as_text( scmfile );
 		}
 	}
+	// power lines and their poles
+	for( auto const *entry : PowerlineEntries() ) {
+		if( entry != nullptr && false == entry->editorRemoved && entry->dirty() == Dirty && entry->group() == null_handle ) {
+			entry->export_as_text( scmfile );
+		}
+	}
 	// traction
 	scmfile << "// traction\n";
 	for( auto const *traction : Traction.sequence() ) {
@@ -2149,7 +2223,7 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 	    { "dynamic", "enddynamic" }, { "track", "endtrack" }, { "road", "endroad" }, { "junction", "endjunction" }, { "crossing", "endcrossing" }, { "spawn", "endspawn" }, { "despawn", "enddespawn" },
 	    { "crosswalk", "endcrosswalk" }, { "traction", "endtraction" }, { "tractionpowersource", "end" }, { "model", "endmodel" },
 	    { "triangles", "endtri" }, { "triangle_strip", "endtri" }, { "triangle_fan", "endtri" }, { "lines", "endline" }, { "line_strip", "endline" }, { "line_loop", "endline" },
-	    { "memcell", "endmemcell" }, { "eventlauncher", "end" }, { "sound", "endsound" } };
+	    { "memcell", "endmemcell" }, { "eventlauncher", "end" }, { "sound", "endsound" }, { "powerline", "endpowerline" }, { "powerpole", "endpowerpole" } };
 	static std::unordered_map<std::string, std::string> const statementends {
 	    { "event", "endevent" }, { "trainset", "endtrainset" }, { "isolated", "endisolated" }, { "area", "endarea" }, { "assignment", "endassignment" },
 	    { "atmo", "endatmo" }, { "camera", "endcamera" }, { "config", "endconfig" }, { "description", "enddescription" }, { "light", "endlight" },

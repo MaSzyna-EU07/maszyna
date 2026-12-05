@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "simulation/simulation.h"
+#include "world/powerline_node.h"
 #include "simulation/simulationsounds.h"
 #include "simulation/blackboxrecorder.h"
 #include "vehicle/Train.h"
@@ -834,7 +835,11 @@ int eu07_application::run()
 		// once the simulation is live (avoid streaming while the scenery is still loading)
 		Timer::subsystem.loop_terrain.start();
 		if (simulation::is_ready && EditorTerrain.active())
+		{
 			EditorTerrain.update(Global.pCamera.Pos);
+			// the spans of the power lines over the chunks just loaded hang as the air is now
+			simulation::PowerLines.Update();
+		}
 		Timer::subsystem.loop_terrain.stop();
 
 		Timer::subsystem.loop_tasks.start();

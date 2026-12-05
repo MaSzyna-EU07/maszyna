@@ -164,6 +164,8 @@ set(SOURCES
 "world/Road.cpp"
 "world/Sweep.cpp"
 "world/RoadPoint.cpp"
+"world/powerline_node.cpp"
+"world/powerline_pole.cpp"
 "world/Traction.cpp"
 "world/catenary_solver.cpp"
 "world/catenary_network.cpp"
@@ -881,12 +883,21 @@ set(CORE_SOURCES
 "world/timetableflags.cpp"
 "world/timetablereader.cpp"
 "world/stationnames.cpp"
+# the catalogue, the poles and the spans of the power lines of the editor, which the unit tests check against the catalogues
+"world/powerline_catalog.cpp"
+"world/powerline_profile.cpp"
+"world/powerline_span.cpp"
+"world/powerline_reader.cpp"
+"world/powerline_line.cpp"
+"world/powerline_model.cpp"
+"world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"
 "model/e4d/e4d_build.cpp"
 "model/e4d/e4d_dump.cpp"
+"model/t3dwriter.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})
@@ -1111,6 +1122,11 @@ if (WITH_ZMQ)
 	target_include_directories(eu07_settings INTERFACE ${cppzmq_INCLUDE_DIR})
 	target_link_libraries(eu07_settings INTERFACE ${cppzmq_LIBRARY})
 endif()
+
+# the data the code ships itself (the catalogue of the power lines) next to the program, where the game reads it
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/data"
+	VERBATIM)
 
 if (WIN32)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
