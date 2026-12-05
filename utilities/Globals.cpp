@@ -1161,6 +1161,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.collisions.flank")
+    {
+        ParseOne(Parser, collisions_flank, 1);
+        return true;
+    }
+
     if (token == "physics.collisions")
     {
         // new: the crush of the ends past the buffers (physics/collision.h), old: the legacy rule, monitor: the legacy
@@ -2688,6 +2694,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.derailment.runthrough", derailment_run_through_damage );
     export_as_text( Output, "physics.trackcheck", track_check );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
+    export_as_text( Output, "physics.collisions.flank", collisions_flank );
     export_as_text( Output, "physics.bufferstops", std::string{ name_of( buffer_stops ) } );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
     export_as_text( Output, "scalespeculars", ScaleSpecularValues );

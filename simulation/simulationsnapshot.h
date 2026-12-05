@@ -279,6 +279,28 @@ switch_damage read_switch_damage(record const &Entry);
 // one which isn't. returns: File itself if it isn't taken
 std::string free_file(std::string const &File);
 
+// a flank contact going on (physics.collisions new, vehicle/dynamic/flankzones.h): the vehicle of the entry and another one,
+// after it in the table of the vehicles, at a switch with their bodies in each other. the log told of the contact when they
+// met, and tells of it again when they part, with the most of it; the wheels of each may be climbing the rail over the
+// window of EN 14363. the entry of the first vehicle has "flankcontacts <count>", and for each contact "flankcontact<n>" the
+// other vehicle and "flankcontact<n>state" the numbers below. a vehicle in no contact has no keys for it, as have the
+// vehicles of the snapshots taken before the contacts were kept: those meet anew, told of again
+struct flank_contact {
+	std::string other; // the reference of the other vehicle (vehicle_reference())
+	double climb1{0.0}; // [m] the wheels of the vehicle of the entry climbed the rail over so far (flank::Climb)
+	double climb2{0.0}; // the same of the other one
+	double depth{0.0}; // the most they overlapped by [m]
+	double force{0.0}; // the most force of the contact [N]
+	double ratio1{0.0}; // the most Y / Q of each
+	double ratio2{0.0};
+
+	bool operator==(flank_contact const &) const = default;
+};
+void set_flank_contacts(record &Entry, std::vector<flank_contact> const &Contacts);
+// the contacts the entry gives. a contact without the other vehicle, or with a state which isn't six numbers, finite and
+// not below 0, is refused (refuse()) and left out
+std::vector<flank_contact> read_flank_contacts(record const &Entry);
+
 // the snapshots asked for on the command line of the simulator
 struct command_line {
 	struct save_request {

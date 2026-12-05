@@ -161,6 +161,13 @@ existing data.
   apart along, at about 18 degrees in that case. Notices: fewer neighbours pulled off by a coupling, more of the force
   of the coupling along the vehicles, a derailed train folding a little less (19 of 32 scattered trains of the unit
   test fold where 23 did). Needs: nothing; `old` and `monitor` are not affected.
+- **Flank collisions at switches** (#591, `physics.collisions.flank`, default `yes`): with `physics.collisions new`, two
+  vehicles on the rails on the two ways of a switch, short of its fouling point, meet by their bodies: they slow down,
+  their sides crush, the corner that strikes may derail (new cause `flank_collision`, 16). Before, they went through each
+  other. Notices: a train running past a vehicle that a scenery placed foul of a switch now hits it. With `monitor` the
+  log tells of such contacts (`flank collision monitor:`) and nothing acts; `physics.trackcheck yes` lists at the start
+  the vehicles standing foul of a switch (`trackcheck: <vehicle>: stands foul of the switch ...`). Needs: nothing;
+  `physics.collisions.flank no` or `physics.collisions old` bring back the earlier behaviour.
 - **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
   <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
   and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`

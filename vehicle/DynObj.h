@@ -677,7 +677,11 @@ private:
     std::string asModel;
 
   private:
-    TDynamicObject *ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine = false ) const;
+    // Path: on a switch, the way of it the search goes over (-1 not known, or not a switch): physics.collisions new, a vehicle
+    // on the other way beside this one isn't ahead of it (vehicle/flankcontact.h)
+    TDynamicObject *ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine = false, int const Path = -1 ) const;
+    // the way of the switch an axle of the vehicle is on, -1 off it or with its axles on both ways of it
+    int path_on( TTrack const *Switch ) const;
     void ABuCheckMyTrack();
     // forked running (world/switchfork.h): a switch thrown under the train put two axles following each other on its
     // two ways. the vehicle whose axle came to the points after the throw keeps watch: of its two bogies, or of its end
@@ -1075,6 +1079,9 @@ public:
     // physics.derailment new: the vehicle and the other one, one of them off the track, are in line, close enough
     // across to run into each other
     bool in_line_with( TDynamicObject const &Other ) const;
+    // physics.collisions new: on a switch the vehicle and the other one, on two ways of it, are beside each other, not
+    // one ahead of the other (vehicle/flankcontact.h, flank::PassesBy())
+    bool passes_by( TDynamicObject const &Other, int const Path, int const OtherPath ) const;
     // locates potential collision source within specified range, scanning its route in specified direction. InLine:
     // physics.derailment new, the scan goes on past a vehicle off the track beside the line (or beside this one off it)
     auto find_vehicle( int const Direction, double const Range, bool const InLine = false ) const -> std::tuple<TDynamicObject *, int, double, bool>;
@@ -1160,6 +1167,8 @@ public:
 
 
 
+class flank_zones; // vehicle/dynamic/flankzones.h
+
 class vehicle_table : public basic_table<TDynamicObject> {
 
 public:
@@ -1185,6 +1194,17 @@ public:
         off_track_terrain( glm::dvec2 const &Min, glm::dvec2 const &Max );
     void
         share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
+    // physics.collisions new: the fouling zones and the flank contacts going on of update_flank_contacts(), for the snapshots
+    // (simulation/simulationsnapshot.h, flank_contact). none before the first update looked for them; the one which isn't
+    // const makes them, without the zones, which the next update builds
+    flank_zones const *
+        flank_state() const { return m_flankzones.get(); }
+    flank_zones &
+        flank_state();
+    // the editor changed the rail tracks in place (moved, reshaped, connected or retired one): the fouling zones of the flank
+    // contacts are made anew at the next update
+    void
+        tracks_changed();
     // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
     void
         restart_draws() { m_drawframe = 0; }
@@ -1240,6 +1260,26 @@ private:
     // what the bodies overlap by goes to the log every second
     void
         update_off_track_contacts( double const Deltatime );
+    // physics.collisions new: the bodies of the vehicles on the rails at the switches, up to their fouling points, run into
+    // each other from the side (vehicle/flankcontact.h): the force of the contact along their rails and across them, the
+    // wheels of a vehicle pushed over the rail off it. looked at only for a vehicle moving with an axle in a fouling zone
+    // with physics.collisions monitor the log tells of the contacts and they don't act; with physics.trackcheck the vehicles
+    // standing foul of a switch at the start go to the log, whatever the collisions
+    void
+        update_flank_contacts( double const Deltatime );
+    // the fouling zones, made if they aren't, or made anew if the tracks changed
+    void
+        prepare_flank_zones();
+    // physics.trackcheck: the vehicles with a corner of the body in the room of the other way of a switch, closer to its axis
+    // than half the spacing of the axes at the fouling point (trackcheck: <vehicle>: stands foul of the switch ...)
+    void
+        log_foul_vehicles() const;
+    // the vehicle and those on the other way of the switch of a zone it is in: the pairs of update_flank_contacts()
+    void
+        gather_flank_pairs( TDynamicObject *Vehicle );
+    // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
+    void
+        flank_contact( TDynamicObject &First, TDynamicObject &Second, double const Deltatime, bool const Acting ) const;
 
     double m_odometersavetimer { 0.0 }; // simulation time since the odometers were last saved
     // the most the bodies overlapped by, of the vehicles of update_off_track_contacts(), since it was logged last [m], and
@@ -1256,6 +1296,10 @@ private:
     // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay
     physics::hose_trains_cache m_hosetrains;
     std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()
+    // the fouling zones of the switches and the contacts going on, of update_flank_contacts(); the pairs of an update
+    std::shared_ptr<flank_zones> m_flankzones;
+    std::vector<std::pair<TDynamicObject *, TDynamicObject *>> m_flankpairs;
+    bool m_foulchecked { false }; // the vehicles standing foul went to the log (physics.trackcheck)
 };
 
 

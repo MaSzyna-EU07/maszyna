@@ -1236,6 +1236,10 @@ class Vehicle
 	// physics.derailment new: a coupling of a vehicle off the track pulls this one off the rails sideways, to the Side
 	// (1 the left of its front, -1 the right), with the lateral acceleration [m/s2] of the pull on it
 	void pull_off(int Side, double Acceleration, std::string const &Why);
+	// physics.collisions new: hit on the rails by a vehicle on another track at a switch (vehicle/flankcontact.h), its
+	// wheels climbed the rail: it leaves the rails upright, with physics.derailment new sideways to the Side (1 the left of
+	// its front, -1 the right) with the lateral acceleration [m/s2] of the push, the reason told in the log
+	void DerailFlank(int Side, double Acceleration, std::string const &Why);
 	// physics.collisions new: what the vehicle is for the defaults of its crush and its buffers, the crush curve and the
 	// height of the buffers of an end, and how long the push of its ends held its wheels over the climbing limit
 	collision::vehicle_kind collision_kind() const;

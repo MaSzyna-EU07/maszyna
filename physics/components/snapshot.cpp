@@ -1031,7 +1031,7 @@ struct physics::Vehicle::snapshot_members
 		Entry.get("derailmentdistance", V.derailmentDistance);
 		if (auto outcome{0}; Entry.get("derailed", outcome, 0, static_cast<int>(derailment::outcome::overturned)))
 			V.derailOutcome = static_cast<derailment::outcome>(outcome);
-		if (auto reason{0}; Entry.get("derailedby", reason, 0, static_cast<int>(derailment::reason::other)))
+		if (auto reason{0}; Entry.get("derailedby", reason, 0, static_cast<int>(derailment::reason::flank_collision)))
 			V.derailedBy = static_cast<derailment::reason>(reason);
 		Entry.get("derailvelocity", V.derailVelocity);
 		if (auto cause{0}; Entry.get("derailcause", cause, 0, static_cast<int>(derail_motion::cause::collision)))

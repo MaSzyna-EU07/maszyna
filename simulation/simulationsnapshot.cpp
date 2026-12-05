@@ -103,7 +103,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"event", "queued events: seconds left, the vehicle which set them off"},
 	    entry{"launcher", "event launchers: their timers"},
 	    entry{"model", "lights of the models which events switch: the signals"},
-	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery"},
+	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
 	    entry{"player", "the vehicle of the player"},
 	};
@@ -870,6 +870,51 @@ std::string free_file(std::string const &File)
 		file = std::format("{}_{}{}", stem, number, extension);
 	}
 	return file;
+}
+
+void set_flank_contacts(record &Entry, std::vector<flank_contact> const &Contacts)
+{
+	if (Contacts.empty())
+		return;
+	Entry.set("flankcontacts", Contacts.size());
+	for (std::size_t index = 0; index < Contacts.size(); ++index)
+	{
+		auto const &contact{Contacts[index]};
+		Entry.set(std::format("flankcontact{}", index), contact.other);
+		Entry.set(std::format("flankcontact{}state", index),
+		          numbers_text(std::array{contact.climb1, contact.climb2, contact.depth, contact.force, contact.ratio1, contact.ratio2}));
+	}
+}
+
+std::vector<flank_contact> read_flank_contacts(record const &Entry)
+{
+	std::vector<flank_contact> contacts;
+	auto const count{read_count(Entry, "flankcontacts")};
+	if (false == count.has_value())
+		return contacts;
+	for (std::size_t index = 0; index < *count; ++index)
+	{
+		auto const key{std::format("flankcontact{}", index)};
+		auto const statekey{key + "state"};
+		auto const other{Entry.text(key)};
+		if (other.empty())
+		{
+			Entry.refuse(key, "a flank contact without the other vehicle");
+			continue;
+		}
+		// each of the six has to be a number, finite and not below 0: text_numbers() leaves out what isn't a number
+		auto const state{Entry.text(statekey)};
+		auto const numbers{text_numbers(state)};
+		auto const parts{state.empty() ? std::size_t{0} : static_cast<std::size_t>(std::ranges::count(state, ',')) + 1};
+		if (parts != numbers.size() || numbers.size() != 6 ||
+		    false == std::ranges::all_of(numbers, [](double const Number) { return std::isfinite(Number) && Number >= 0.0; }))
+		{
+			Entry.refuse(statekey, "the state of a flank contact has to be six numbers, finite and not below 0");
+			continue;
+		}
+		contacts.push_back({other, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]});
+	}
+	return contacts;
 }
 
 } // namespace simulation::snapshot

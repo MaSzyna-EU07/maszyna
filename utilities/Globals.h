@@ -422,6 +422,10 @@ struct global_settings {
 	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
 	enum class collision_model { old, physical, monitor };
 	collision_model collisions = collision_model::physical;
+	// physics.collisions.flank: with physics.collisions new, the vehicles on the rails at a switch, short of its fouling point,
+	// meet by their sides (vehicle/flankcontact.h); with monitor they pass through each other and the log tells of it (flank
+	// collision monitor:); no: they pass through each other there, as before, untold
+	bool collisions_flank = true;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
@@ -430,7 +434,8 @@ struct global_settings {
 	enum class bufferstop_mode { off, marked, automatic };
 	bufferstop_mode buffer_stops = bufferstop_mode::marked;
 	// physics.trackcheck: the geometry of the rail tracks the criteria of derailment find suspicious, to the log once the
-	// scenery loaded (trackcheck:, see world/TrackCheck.h)
+	// scenery loaded (trackcheck:, see world/TrackCheck.h), and at the first update the vehicles standing foul of a switch
+	// (vehicle_table::log_foul_vehicles())
 	bool track_check = false;
 	bool control_coupling_engine_check = true; // no multiple-unit control between electric and diesel traction vehicles (eu07/maszyna#520)
 	bool gui_defaultwindows = true;
