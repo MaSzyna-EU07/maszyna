@@ -280,13 +280,15 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         // engage independent brake if applicable, if the vehicle is to be on standby
         // NOTE: with more than one driver in the consist this is likely to go awery, since all but one will be sent to sleep
         // TBD, TODO: have the virtual helper release independent brakes during consist check?
-        if( DriverType != ""
-         && physics->brakes.config.localKind != TLocalBrake::ManualBrake
-         && fVel < 1.0 ) {
-            physics->IncLocalBrakeLevel( LocalBrakePosNo );
-			if ( physics->EIMCtrlEmergency() ) {
-				physics->DecLocalBrakeLevel(1);
-			}
+        if( DriverType != "" ) {
+            if( physics->brakes.config.localKind != TLocalBrake::ManualBrake ) {
+                if( fVel < 1.0 ) {
+                    physics->IncLocalBrakeLevel( LocalBrakePosNo );
+					if ( physics->EIMCtrlEmergency() ) {
+						physics->DecLocalBrakeLevel(1);
+					}
+                }
+            }
         }
     }
     else
@@ -355,11 +357,13 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 physics->air.Fill(0.0);
             }
 
-            if ( contains( ActPar, '1' ) // wylaczanie 10%
-              && Random(10) < 1 ) // losowanie 1/10
+            if ( contains( ActPar, '1' ) ) // wylaczanie 10%
             {
-                physics->brakes.distributor->ForceEmptiness();
-                physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
+                if (Random(10) < 1) // losowanie 1/10
+                {
+                    physics->brakes.distributor->ForceEmptiness();
+                    physics->brakes.distributor->SetBrakeStatus( physics->brakes.distributor->GetBrakeStatus() | b_dmg ); // wylacz
+                }
             }
             if ( contains( ActPar, 'X') ) // agonalny wylaczanie 20%, usrednienie przekladni
             {
@@ -552,10 +556,10 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             // chodnikiem
             physics->SetOffsetTrackH(-0.5 * (Track->WidthTotal() - physics->Dim.W) + 0.05);
         iHornWarning = 0; // nie będzie trąbienia po podaniu zezwolenia na jazdę
-        if (fDist < 0.0 //-0.5*physics->Dim.L) //jeśli jest przesunięcie do tyłu
-         && !Track->CurrentPrev()) // a nie ma tam odcinka i trzeba by coś
-            // wygenerować
-            fDist = -fDist; // to traktujemy, jakby przesunięcie było w drugą stronę
+        if (fDist < 0.0) //-0.5*physics->Dim.L) //jeśli jest przesunięcie do tyłu
+            if (!Track->CurrentPrev()) // a nie ma tam odcinka i trzeba by coś
+                // wygenerować
+                fDist = -fDist; // to traktujemy, jakby przesunięcie było w drugą stronę
     }
 
     create_controller( DriverType, !TrainName.empty() );

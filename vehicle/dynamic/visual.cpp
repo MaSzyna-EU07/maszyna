@@ -86,8 +86,9 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
         }
     }
 
-    if (mdLoad && vFloor.z > 0.0) // tymczasowo ładunek na poziom podłogi
-        mdLoad->GetSMRoot()->SetTranslate(modelShake + vFloor);
+    if (mdLoad) // tymczasowo ładunek na poziom podłogi
+        if (vFloor.z > 0.0)
+            mdLoad->GetSMRoot()->SetTranslate(modelShake + vFloor);
 
     // model jest współdzielony przez pojazdy, a pora roku może się zmienić w trakcie symulacji
     if (Global.UpdateMaterials)

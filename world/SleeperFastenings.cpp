@@ -851,8 +851,10 @@ void fastened_rails::fit( std::vector<fastening> &Fastenings, beam const &Beam, 
                     continue;
                 }
             }
-            else if( plates( first ) && false == plates( second ) && false == clip( first, 1.0, apart - extent( second ).x - fastening_gap ) ) {
-                drop( first );
+            else if( plates( first ) && false == plates( second ) ) {
+                if( false == clip( first, 1.0, apart - extent( second ).x - fastening_gap ) ) {
+                    drop( first );
+                }
             }
         }
         // the plates of two rails still lying over each other, as of the stock rails back to back, one plate under both
