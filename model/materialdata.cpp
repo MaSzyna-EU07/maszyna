@@ -19,16 +19,30 @@ http://mozilla.org/MPL/2.0/.
 #include <mutex>
 #include <unordered_map>
 
+namespace {
+
+// every vehicle of a type looks for the same destination signs and skins, and a miss costs a check of each path with each
+// extension, so the answers are kept while a scenario loads and runs
+struct texture_lookups {
+    std::mutex mutex;
+    std::unordered_map<std::string, std::string> found;
+};
+
+texture_lookups &
+textureLookups() {
+    static texture_lookups lookups;
+    return lookups;
+}
+
+} // namespace
+
 // Ra 2015-01: sprawdzenie dostępności tekstury o podanej nazwie
 std::string
 TextureTest( std::string const &Name ) {
-    // every vehicle of a type looks for the same destination signs and skins, and a miss costs a check of each path with each
-    // extension, so the answers are kept for the session
-    static std::mutex lookupsmutex;
-    static std::unordered_map<std::string, std::string> lookups;
+    auto &lookups { textureLookups() };
     auto key { Global.asCurrentTexturePath + '|' + Name };
-    std::scoped_lock const lock { lookupsmutex };
-    if( auto const known { lookups.find( key ) }; known != lookups.end() ) {
+    std::scoped_lock const lock { lookups.mutex };
+    if( auto const known { lookups.found.find( key ) }; known != lookups.found.end() ) {
         return known->second;
     }
     auto const lookup {
@@ -36,7 +50,14 @@ TextureTest( std::string const &Name ) {
             { Global.asCurrentTexturePath + Name, Name, paths::textures + Name },
             { ".mat", ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
 
-    return lookups.emplace( std::move( key ), lookup.first + lookup.second ).first->second;
+    return lookups.found.try_emplace( std::move( key ), lookup.first + lookup.second ).first->second;
+}
+
+void
+ClearTextureTests() {
+    auto &lookups { textureLookups() };
+    std::scoped_lock const lock { lookups.mutex };
+    lookups.found.clear();
 }
 
 // assigns specified texture or a group of textures to replacable texture slots

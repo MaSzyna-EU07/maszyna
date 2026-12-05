@@ -434,8 +434,14 @@ buffer_manager::find_buffer( std::string const &Buffername ) const {
         return null_handle;
 }
 
+void
+buffer_manager::clear_file_lookups() {
+
+    m_filelookups.clear();
+}
+
 std::string
-buffer_manager::find_file( std::string const &Filename ) const {
+buffer_manager::find_file( std::string const &Filename ) {
 
     if( auto const known { m_filelookups.find( Filename ) }; known != m_filelookups.end() ) {
         return known->second;
@@ -445,7 +451,7 @@ buffer_manager::find_file( std::string const &Filename ) const {
             { Filename },
             { ".ogg", ".flac", ".wav", ".opus", ".mp3" } ) };
 
-    return m_filelookups.emplace( Filename, lookup.first + lookup.second ).first->second;
+    return m_filelookups.try_emplace( Filename, lookup.first + lookup.second ).first->second;
 }
 
 } // audio

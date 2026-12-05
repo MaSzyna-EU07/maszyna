@@ -276,7 +276,8 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
     }
     else if( asReplacableTexture != "none" ) {
         // the same skin is typically shared by lots of instances, and locating its files takes a couple dozen disk lookups.
-        // NOTE: only located skins are kept, so a missing one is still searched for each time, the way it used to be
+        // NOTE: only located skins are kept here. A missing one is searched for again, but TextureTest() keeps its misses for the
+        // scenario, so that search is cheap and no negative cache is needed on top of it
         static std::unordered_map<std::string, material_data> skins;
         auto const skinkey { Global.asCurrentTexturePath + '|' + asReplacableTexture };
         auto const lookup { skins.find( skinkey ) };
