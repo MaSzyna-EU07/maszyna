@@ -47,6 +47,34 @@ constexpr std::array<ConditionName, 14> kConditionNames{{{nonStoppingArea, "non_
 
 // the keys of the data of the ETCS: the others a point may have are kept as they are
 constexpr std::array<std::string_view, 10> kKeys{"release", "overlap", "level", "distance", "rbc", "condition", "tsr", "mode", "text", "authority"};
+// the keys of the authority, which a variant doesn't change: the signal does, by its aspect
+constexpr std::array<std::string_view, 3> kCommonKeys{"release", "overlap", "authority"};
+
+// a key of the data split into its name and the variant it belongs to, after "@": none for the content always sent
+struct VariantKey
+{
+	std::string_view name;
+	std::string_view variant;
+};
+
+VariantKey variantKey(std::string const &Key)
+{
+	std::string_view const key{Key};
+	auto const at{key.find('@')};
+	if (at == std::string_view::npos)
+		return {key, {}};
+	return {key.substr(0, at), key.substr(at + 1)};
+}
+
+bool etcsKey(std::string_view const Name)
+{
+	return std::ranges::find(kKeys, Name) != kKeys.end();
+}
+
+bool commonKey(std::string_view const Name)
+{
+	return std::ranges::find(kCommonKeys, Name) != kCommonKeys.end();
+}
 
 // the parts of a value, by the colons between them
 std::vector<std::string> parts(std::string const &Value)
@@ -112,7 +140,7 @@ void readMode(std::string const &Value, EtcsBaliseContent &Content)
 	Content.modeAreas.push_back(area);
 }
 
-void readEntry(std::string const &Key, std::string const &Value, EtcsBaliseContent &Content)
+void readEntry(std::string_view const Key, std::string const &Value, EtcsBaliseContent &Content)
 {
 	if (Key == "release")
 		Content.releaseSpeed = std::atof(Value.c_str());
@@ -146,6 +174,27 @@ std::string levelValue(physics::EtcsLevel const Level)
 	return Level == physics::EtcsLevel::ntc ? std::string{"shp"} : std::string{physics::EtcsLevelName(Level)};
 }
 
+// the entries of the variant read into the content. returns: true if one of them gives a level
+bool readVariant(TrackPointDefinition const &Point, std::string_view const Variant, EtcsBaliseContent &Content)
+{
+	auto levelGiven{false};
+	for (auto const &[key, value] : Point.data)
+	{
+		auto const split{variantKey(key)};
+		if (split.variant != Variant || (false == Variant.empty() && commonKey(split.name)))
+			continue;
+		readEntry(split.name, value, Content);
+		levelGiven = levelGiven || split.name == "level";
+	}
+	return levelGiven;
+}
+
+// the name of a key of the variant
+std::string keyOf(std::string_view const Name, std::string_view const Variant)
+{
+	return Variant.empty() ? std::string{Name} : std::format("{}@{}", Name, Variant);
+}
+
 } // namespace
 
 std::string_view EtcsTrackConditionName(physics::EtcsTrackConditionKind const Kind)
@@ -167,49 +216,99 @@ bool EtcsTrackConditionValued(physics::EtcsTrackConditionKind const Kind)
 	return Kind == tractionSystem || Kind == currentLimit || Kind == stationPlatform;
 }
 
-EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point)
+EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point, std::string_view const Variant)
 {
 	EtcsBaliseContent content;
 	content.authority = false == Point.signal.empty() || Point.kind == "signal";
-	for (auto const &[key, value] : Point.data)
-		readEntry(key, value, content);
+	auto levelGiven{readVariant(Point, {}, content)};
+	// the variant adds its lists to those always sent, and gives its level order and text instead of theirs
+	if (false == Variant.empty())
+	{
+		EtcsBaliseContent variant;
+		auto const variantLevel{readVariant(Point, Variant, variant)};
+		if (variantLevel)
+		{
+			content.levelOrder = variant.levelOrder;
+			levelGiven = true;
+		}
+		content.conditions.insert(content.conditions.end(), variant.conditions.begin(), variant.conditions.end());
+		content.restrictions.insert(content.restrictions.end(), variant.restrictions.begin(), variant.restrictions.end());
+		content.modeAreas.insert(content.modeAreas.end(), variant.modeAreas.begin(), variant.modeAreas.end());
+		if (false == variant.text.empty())
+			content.text = variant.text;
+	}
 	// a level order without its level isn't one
-	if (content.levelOrder.has_value() && std::ranges::none_of(Point.data, [](auto const &Entry) { return Entry.first == "level"; }))
+	if (false == levelGiven)
 		content.levelOrder.reset();
 	return content;
 }
 
-void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Point)
+EtcsBaliseContent ReadEtcsBaliseVariant(TrackPointDefinition const &Point, std::string_view const Variant)
 {
-	std::erase_if(Point.data, [](auto const &Entry) { return std::ranges::find(kKeys, Entry.first) != kKeys.end(); });
-	Point.kind = Content.authority ? "signal" : "info";
-	auto &data{Point.data};
-	// a group at a signal gives the authority unless told not to
-	if (false == Content.authority && false == Point.signal.empty())
-		data.emplace_back("authority", "0");
-	if (Content.authority)
+	if (Variant.empty())
+		return ReadEtcsBalise(Point);
+	EtcsBaliseContent content;
+	if (false == readVariant(Point, Variant, content))
+		content.levelOrder.reset();
+	return content;
+}
+
+std::vector<std::string> EtcsBaliseVariants(TrackPointDefinition const &Point)
+{
+	std::vector<std::string> variants;
+	for (auto const &entry : Point.data)
 	{
-		data.emplace_back("release", metres(Content.releaseSpeed));
-		data.emplace_back("overlap", metres(Content.overlap));
+		auto const split{variantKey(entry.first)};
+		if (false == split.variant.empty() && etcsKey(split.name) && std::ranges::find(variants, split.variant) == variants.end())
+			variants.emplace_back(split.variant);
+	}
+	return variants;
+}
+
+void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Point, std::string_view const Variant)
+{
+	std::erase_if(Point.data, [Variant](auto const &Entry) {
+		auto const split{variantKey(Entry.first)};
+		return split.variant == Variant && etcsKey(split.name);
+	});
+	auto &data{Point.data};
+	if (Variant.empty())
+	{
+		Point.kind = Content.authority ? "signal" : "info";
+		// a group at a signal gives the authority unless told not to
+		if (false == Content.authority && false == Point.signal.empty())
+			data.emplace_back("authority", "0");
+		if (Content.authority)
+		{
+			data.emplace_back("release", metres(Content.releaseSpeed));
+			data.emplace_back("overlap", metres(Content.overlap));
+		}
 	}
 	if (Content.levelOrder.has_value())
 	{
-		data.emplace_back("level", levelValue(Content.levelOrder->level));
-		data.emplace_back("distance", metres(Content.levelOrder->distance));
+		data.emplace_back(keyOf("level", Variant), levelValue(Content.levelOrder->level));
+		data.emplace_back(keyOf("distance", Variant), metres(Content.levelOrder->distance));
 		if (Content.levelOrder->level == physics::EtcsLevel::level2)
-			data.emplace_back("rbc", std::to_string(Content.levelOrder->rbc));
+			data.emplace_back(keyOf("rbc", Variant), std::to_string(Content.levelOrder->rbc));
 	}
 	for (auto const &condition : Content.conditions)
 	{
 		auto value{std::format("{}:{}:{}", EtcsTrackConditionName(condition.kind), metres(condition.start), metres(condition.length))};
 		if (EtcsTrackConditionValued(condition.kind))
 			value += std::format(":{}", condition.value);
-		data.emplace_back("condition", value);
+		data.emplace_back(keyOf("condition", Variant), value);
 	}
 	for (auto const &restriction : Content.restrictions)
-		data.emplace_back("tsr", std::format("{}:{}:{}", metres(restriction.speed), metres(restriction.start), metres(restriction.length)));
+		data.emplace_back(keyOf("tsr", Variant), std::format("{}:{}:{}", metres(restriction.speed), metres(restriction.start), metres(restriction.length)));
 	for (auto const &area : Content.modeAreas)
-		data.emplace_back("mode", std::format("{}:{}:{}:{}", area.mode == physics::EtcsMode::shunting ? "sh" : "os", metres(area.start), metres(area.length), metres(area.speed)));
+		data.emplace_back(keyOf("mode", Variant), std::format("{}:{}:{}:{}", area.mode == physics::EtcsMode::shunting ? "sh" : "os", metres(area.start), metres(area.length), metres(area.speed)));
 	if (false == Content.text.empty())
-		data.emplace_back("text", Content.text);
+		data.emplace_back(keyOf("text", Variant), Content.text);
+}
+
+void RemoveEtcsBaliseVariant(TrackPointDefinition &Point, std::string_view const Variant)
+{
+	if (Variant.empty())
+		return;
+	std::erase_if(Point.data, [Variant](auto const &Entry) { return variantKey(Entry.first).variant == Variant; });
 }

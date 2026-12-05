@@ -335,9 +335,9 @@ bool renderText(EtcsBaliseContent &Content)
 
 } // namespace
 
-bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal)
+bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool const Variant)
 {
-	auto changed{renderAuthority(Content, BoundToSignal)};
+	auto changed{false == Variant && renderAuthority(Content, BoundToSignal)};
 	changed = renderLevelOrder(Content) || changed;
 	changed = renderConditions(Content) || changed;
 	changed = renderRestrictions(Content) || changed;

@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
+#include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
@@ -172,6 +174,9 @@ bool TrackPoint::Bind()
 		if (memcell == nullptr)
 			ErrorLog(std::format("Bad scenario: track point \"{}\" can't find memcell \"{}\"", m_name, definition.memcell));
 	}
+	for (auto const *name : {&definition.event, &definition.eventAlong, &definition.eventAgainst})
+		if (false == name->empty() && simulation::Events.FindEvent(*name) == nullptr)
+			ErrorLog(std::format("Bad scenario: track point \"{}\" can't find event \"{}\"", m_name, *name));
 	return true;
 }
 
@@ -189,6 +194,18 @@ glm::dvec3 TrackPoint::Facing() const
 bool TrackPoint::ReadBy(bool const Along) const
 {
 	return track != nullptr && false == m_editorremoved && TrackPointReadBy(definition.facing, Along);
+}
+
+void TrackPoint::RunEvents(bool const Along, bool const Read, TDynamicObject const *Owner) const
+{
+	for (auto const &name : TrackPointEvents(definition, Along, Read))
+		if (auto *event{simulation::Events.FindEvent(name)}; event != nullptr)
+			simulation::Events.AddToQuery(event, Owner);
+}
+
+std::string TrackPoint::Variant() const
+{
+	return memcell != nullptr ? ToLower(memcell->Text()) : std::string{};
 }
 
 physics::AtpTelegram TrackPoint::Telegram(bool const Along) const

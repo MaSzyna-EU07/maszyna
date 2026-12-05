@@ -16945,3 +16945,60 @@ msgstr "Pochyl z przechyłką"
 
 msgid "The rotation about z set to the cant of the track at the point, so the model leans as the track does on a curve. A balise of the ETCS gets it by itself as it's placed or moved"
 msgstr "Obrót wokół osi z ustawiony według przechyłki toru w miejscu punktu, żeby model pochylał się jak tor na łuku. Balisa ETCS dostaje go sama przy wstawianiu i przesuwaniu"
+
+msgid "A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same"
+msgstr "Komórka, którą sceneria przełącza punkt swoimi eventami (UpdateValues), odczytywana, gdy pociąg przejeżdża. Jej tekst \"off\" wyłącza punkt; w grupie balis ETCS tekst wybiera wysyłany wariant treści. Pusta dla punktu, który zawsze działa tak samo"
+
+msgid "Pick one of the scenery, by a part of its name"
+msgstr "Wybierz z obecnych w scenerii, po części nazwy"
+
+msgid "%s isn't in the scenery"
+msgstr "%s nie ma w scenerii"
+
+msgid "A part of the name"
+msgstr "Część nazwy"
+
+msgid "Events as a train runs over it"
+msgstr "Eventy przy przejeździe pociągu"
+
+msgid "The events of the scenery run for a train as it runs over the point: to switch a signal, a memory cell, a sound, a message of the scenario"
+msgstr "Eventy scenerii uruchamiane dla pociągu, gdy przejeżdża przez punkt: do przełączenia semafora, komórki pamięci, dźwięku, komunikatu scenariusza"
+
+msgid "Either way"
+msgstr "W obu kierunkach"
+
+msgid "Towards the end of the track"
+msgstr "W stronę końca toru"
+
+msgid "Towards its start"
+msgstr "W stronę jego początku"
+
+msgid "Every train driven from a cab"
+msgstr "Każdy pociąg prowadzony z kabiny"
+
+msgid "Only a train whose train protection reads the point"
+msgstr "Tylko pociąg, którego system ochrony odczytuje punkt"
+
+msgid "Every train: whatever way the point faces and whatever train protection the train has. Only a train which reads it: one with the system of the point, running the way it faces, the point not switched off"
+msgstr "Każdy pociąg: bez względu na kierunek punktu i system ochrony pociągu. Tylko pociąg, który go odczytuje: z systemem punktu, jadący w kierunku, w który punkt jest skierowany, gdy punkt nie jest wyłączony"
+
+msgid "Variants of the content"
+msgstr "Warianty treści"
+
+msgid "Always sent"
+msgstr "Wysyłane zawsze"
+
+msgid "The content edited below: what the group always sends, or a variant, sent besides it while the text of the memory cell of the point is the name of the variant (UpdateValues <cell> <variant> 0 0). A variant adds its conditions, restrictions and areas, and gives its level order and text instead"
+msgstr "Treść edytowana poniżej: to, co grupa wysyła zawsze, albo wariant, wysyłany dodatkowo, gdy tekst komórki pamięci punktu jest nazwą wariantu (UpdateValues <komórka> <wariant> 0 0). Wariant dodaje swoje warunki, ograniczenia i obszary, a rozkaz zmiany poziomu i tekst daje zamiast tamtych"
+
+msgid "Add a variant"
+msgstr "Dodaj wariant"
+
+msgid "Remove the variant"
+msgstr "Usuń wariant"
+
+msgid "works, closed..."
+msgstr "roboty, zamkniete..."
+
+msgid "Without a memory cell the group sends only what it always sends"
+msgstr "Bez komórki pamięci grupa wysyła tylko to, co zawsze"

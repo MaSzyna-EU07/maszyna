@@ -98,6 +98,19 @@ bool readProperty(cParser &Input, std::string const &Token, TrackPointDefinition
 		Definition.memcell = readName(Input);
 	else if (Token == "signal")
 		Definition.signal = readName(Input);
+	else if (Token == "event")
+		Definition.event = readName(Input);
+	else if (Token == "eventalong")
+		Definition.eventAlong = readName(Input);
+	else if (Token == "eventagainst")
+		Definition.eventAgainst = readName(Input);
+	else if (Token == "eventif")
+	{
+		auto const when{Input.getToken<std::string>()};
+		if (when != "any" && when != "read")
+			Problems.emplace_back(std::format("unknown condition of its events \"{}\"", when));
+		Definition.eventIfRead = when == "read";
+	}
 	else if (Token == "data")
 	{
 		auto key{Input.getToken<std::string>()};
@@ -203,6 +216,11 @@ std::string TrackPointText(TrackPointDefinition const &Definition, glm::dvec3 co
 		text += std::format(" signal {}", Definition.signal);
 	for (auto const &[key, value] : Definition.data)
 		text += std::format(" data {} {}", key, valueText(value));
+	for (auto const &[keyword, name] : {std::pair{"event", &Definition.event}, std::pair{"eventalong", &Definition.eventAlong}, std::pair{"eventagainst", &Definition.eventAgainst}})
+		if (false == name->empty())
+			text += std::format(" {} {}", keyword, *name);
+	if (Definition.eventIfRead)
+		text += " eventif read";
 	if (Definition.model.has_value())
 	{
 		auto const &model{*Definition.model};
@@ -211,6 +229,18 @@ std::string TrackPointText(TrackPointDefinition const &Definition, glm::dvec3 co
 	}
 	text += " endtrackpoint";
 	return text;
+}
+
+std::vector<std::string> TrackPointEvents(TrackPointDefinition const &Definition, bool const Along, bool const Read)
+{
+	std::vector<std::string> names;
+	if (Definition.eventIfRead && false == Read)
+		return names;
+	auto const &directed{Along ? Definition.eventAlong : Definition.eventAgainst};
+	for (auto const *name : {&Definition.event, &directed})
+		if (false == name->empty())
+			names.push_back(*name);
+	return names;
 }
 
 physics::AtpTelegram TrackPointTelegram(TrackPointDefinition const &Definition, std::string const &Name, bool const Along)

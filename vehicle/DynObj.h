@@ -835,6 +835,8 @@ private:
     void moveAtpAntennas( double const Distance );
     void placeAtpAntennas();
     void readAtpPoints();
+    // the point handed to the train protection of the vehicle. returns: true if it read it
+    bool readAtpPoint( TrackPoint const &Point, bool const Along );
     // the radio block centre of the ETCS sends the train what the route ahead allows, every few seconds of a session; in level 1
     // the infill ahead of a signal does, as the train comes to its end of authority
     void updateEtcsRadio();

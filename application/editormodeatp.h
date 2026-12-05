@@ -124,7 +124,10 @@ class AtpTool final : public editor_tool
 	// the selected point and its fields being edited
 	TrackPoint *selected{nullptr};
 	TrackPointDefinition draft;
-	EtcsBaliseContent etcsDraft; // what the draft transmits, of a balise group of the ETCS
+	EtcsBaliseContent etcsDraft; // what the draft transmits, of a balise group of the ETCS: of the variant edited
+	std::string etcsVariant; // the variant of the content edited, none for what is always sent
+	std::array<char, 64> pickFilter{}; // of the list of the names of the scenery picked from
+	std::array<char, 32> newVariant{};
 	double draftOffset{0.0}; // of the draft along its track
 	std::string status;
 	bool refused{false};
@@ -163,6 +166,12 @@ class AtpTool final : public editor_tool
 	void renderBinding();
 	void renderList();
 	bool renderModel(TrackPointModel &Model);
+	// the variants of the content of the selected balise group, the one edited chosen. returns: true once the draft changed
+	bool renderVariants();
+	// the events the selected point runs as a train runs over it. returns: true once the draft changed
+	bool renderEvents();
+	// a name typed, or picked from those of the scenery: of the events, or of the memory cells. returns: true once it changed
+	bool nameField(char const *Label, std::string &Value, bool const Events);
 	bool renderData(std::vector<std::pair<std::string, std::string>> &Data);
 	void focus(TrackPoint const &Point);
 	void selftestPlace(std::map<std::string, std::string> const &Values);

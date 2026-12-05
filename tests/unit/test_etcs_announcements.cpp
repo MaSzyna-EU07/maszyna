@@ -271,3 +271,46 @@ TEST_CASE("etcs: an area of on sight of the mode profile, its acknowledgement an
 	CHECK(unit.Mode() == physics::EtcsMode::fullSupervision);
 	CHECK(unit.Display().acknowledgement == physics::EtcsAcknowledgement::none);
 }
+
+TEST_CASE("etcs: the variants of a switchable balise group, selected by the text of its cell") {
+	TrackPointDefinition point;
+	point.system = physics::AtpSystem::etcs;
+	point.memcell = "c_works";
+	point.data = {{"tsr", "80:100:200"},        {"text", "always"},           {"tsr@works", "40:500:300"}, {"text@works", "Roboty"},
+	              {"level@works", "2"},         {"distance@works", "300"},   {"release@works", "30"},     {"condition@neutral", "main_switch_off:600:60"}};
+	CHECK(EtcsBaliseVariants(point) == std::vector<std::string>{"works", "neutral"});
+
+	// what is always sent alone, without a variant or with one the data hasn't
+	for (auto const *variant : {"", "closed"}) {
+		auto const always{ReadEtcsBalise(point, variant)};
+		CHECK(always.restrictions.size() == 1);
+		CHECK(always.text == "always");
+		CHECK_FALSE(always.levelOrder.has_value());
+		CHECK(always.conditions.empty());
+	}
+	// the variant adds its restriction, gives its text and level order; it doesn't change the authority
+	auto const works{ReadEtcsBalise(point, "works")};
+	REQUIRE(works.restrictions.size() == 2);
+	CHECK(works.restrictions[1].speed == 40.0);
+	CHECK(works.text == "Roboty");
+	REQUIRE(works.levelOrder.has_value());
+	CHECK(works.levelOrder->level == physics::EtcsLevel::level2);
+	CHECK(works.releaseSpeed == 15.0);
+	CHECK(ReadEtcsBalise(point, "neutral").conditions.size() == 1);
+
+	// the editor edits a variant alone, and writes it back without touching the rest
+	auto edited{ReadEtcsBaliseVariant(point, "works")};
+	CHECK(edited.restrictions.size() == 1);
+	edited.restrictions.clear();
+	edited.text = "Roboty torowe";
+	WriteEtcsBalise(edited, point, "works");
+	CHECK(ReadEtcsBalise(point, "works").restrictions.size() == 1);
+	CHECK(ReadEtcsBalise(point, "works").text == "Roboty torowe");
+	CHECK(ReadEtcsBalise(point).text == "always");
+	CHECK(ReadEtcsBalise(point, "neutral").conditions.size() == 1);
+	RemoveEtcsBaliseVariant(point, "works");
+	CHECK(EtcsBaliseVariants(point) == std::vector<std::string>{"neutral"});
+	// writing what is always sent keeps the variants
+	WriteEtcsBalise(ReadEtcsBalise(point), point);
+	CHECK(EtcsBaliseVariants(point) == std::vector<std::string>{"neutral"});
+}

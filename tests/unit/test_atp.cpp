@@ -54,7 +54,7 @@ TEST_CASE("atp: a track point with all its properties, written and read back the
 	std::vector<std::string> problems;
 	auto const entry{
 	    "trackpoint 1 2 3 track t_12 facing against system shp kind main memcell sem_a signal A_12 data nid_c 51 data Speed 40 data text \"Roboty na torze\" "
-	    "model pkp/rezonator.t3d none offset 0.1 0 0 rotation 0 180 0 scale 1 1.5 1 endmodel endtrackpoint"};
+	    "event p_any eventalong p_along eventagainst p_against eventif read model pkp/rezonator.t3d none offset 0.1 0 0 rotation 0 180 0 scale 1 1.5 1 endmodel endtrackpoint"};
 	auto const point{read_point(entry, problems)};
 	CHECK(problems.empty());
 	CHECK(point.track == "t_12");
@@ -67,6 +67,10 @@ TEST_CASE("atp: a track point with all its properties, written and read back the
 	CHECK(point.data[1].first == "speed");
 	CHECK(point.data[1].second == "40");
 	CHECK(point.data[2].second == "Roboty na torze"); // a value with spaces, in quotes
+	CHECK(point.event == "p_any");
+	CHECK(point.eventAlong == "p_along");
+	CHECK(point.eventAgainst == "p_against");
+	CHECK(point.eventIfRead);
 	REQUIRE(point.model.has_value());
 	CHECK(point.model->file == "pkp/rezonator.t3d");
 	CHECK(point.model->offset == glm::dvec3{0.1, 0.0, 0.0});
@@ -148,4 +152,33 @@ TEST_CASE("atp: an SHP point sets off the cab signal of a vehicle with one, the 
 	vehicle alerter{definition::fiz("4e_v1/4e").set("Security", "AwareSystem", "Active")};
 	CHECK_FALSE(alerter->atp.Equipped());
 	CHECK_FALSE(alerter->AtpRead(shp));
+}
+
+TEST_CASE("atp: the events a track point runs for a train running over it") {
+	TrackPointDefinition point;
+	CHECK(TrackPointEvents(point, true, true).empty());
+	point.event = "any";
+	point.eventAgainst = "back";
+	CHECK(TrackPointEvents(point, true, false) == std::vector<std::string>{"any"});
+	CHECK(TrackPointEvents(point, false, false) == std::vector<std::string>{"any", "back"});
+	// only for a train which read the point
+	point.eventIfRead = true;
+	CHECK(TrackPointEvents(point, false, false).empty());
+	CHECK(TrackPointEvents(point, false, true).size() == 2);
+}
+
+TEST_CASE("atp: a point switched off by the text of its cell isn't read") {
+	CHECK(physics::Atp::SwitchedOff("off"));
+	CHECK(physics::Atp::SwitchedOff("OFF"));
+	CHECK_FALSE(physics::Atp::SwitchedOff("of"));
+	CHECK_FALSE(physics::Atp::SwitchedOff("works"));
+	vehicle eu07{definition::fiz("4e_v1/4e")};
+	REQUIRE(eu07->atp.Equipped());
+	physics::AtpTelegram shp;
+	shp.system = physics::AtpSystem::shp;
+	shp.switched = true;
+	shp.cellText = "Off";
+	CHECK_FALSE(eu07->AtpRead(shp));
+	shp.cellText = "none";
+	CHECK(eu07->AtpRead(shp));
 }

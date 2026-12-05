@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <string_view>
 
 #include "physics/atp.h"
 #include "physics/components/atpunit.h"
@@ -64,6 +65,8 @@ class Atp
 	void Configure();
 	// the vehicle carries a system of the train protection: it reads the points along the track
 	bool Equipped() const { return config.shp || EtcsEquipped(); }
+	// the text of the cell of a point switches it off, whatever its system: "off", in any case
+	static bool SwitchedOff(std::string_view const CellText);
 	bool EtcsEquipped() const { return config.etcsLevel1 || config.etcsLevel2; }
 	bool Has(AtpSystem const System) const;
 	// a point run over, handed to the unit of its system. returns: true if a unit acts on it

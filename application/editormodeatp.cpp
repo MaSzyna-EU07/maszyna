@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "world/Event.h"
+#include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
 #include "world/TrackPoint.h"
@@ -31,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -146,6 +149,36 @@ double cantRotation(TTrack const &Track, double const Offset, TrackPointFacing c
 	auto const facing{Facing == TrackPointFacing::against ? -way : way};
 	auto const axis{glm::rotateY(-facing, glm::radians(RotationY))};
 	return glm::dot(axis, way) > 0.0 ? roll : -roll;
+}
+
+// the names of the items which hold the filter, in any case: at most so many, for a list to pick one from
+template <typename Items_> std::vector<std::string> namesHolding(Items_ const &Items, std::string_view const Filter)
+{
+	std::size_t constexpr limit{200};
+	auto const filter{ToLower(std::string{Filter})};
+	std::vector<std::string> names;
+	for (auto const *item : Items)
+	{
+		if (names.size() >= limit)
+			break;
+		if (item == nullptr || item->name().empty() || (false == filter.empty() && ToLower(item->name()).find(filter) == std::string::npos))
+			continue;
+		names.push_back(item->name());
+	}
+	return names;
+}
+
+// the name of a variant as typed, made one the data takes: lower case, without spaces, @ and colons; "off" isn't one, it switches
+// the point off
+std::string variantName(std::string_view const Typed)
+{
+	std::string name;
+	for (auto const letter : Typed)
+	{
+		auto const lower{static_cast<char>(std::tolower(static_cast<unsigned char>(letter)))};
+		name += std::isalnum(static_cast<unsigned char>(lower)) != 0 || lower == '-' ? lower : '_';
+	}
+	return name == "off" ? std::string{} : name;
 }
 
 // the model a point of the system gets when it's given one
@@ -558,11 +591,14 @@ void AtpTool::forget(scene::basic_node const *Node)
 
 void AtpTool::select(TrackPoint *Point)
 {
+	// another point is edited from what it always sends
+	if (Point != selected)
+		etcsVariant.clear();
 	selected = Point;
 	if (Point == nullptr)
 		return;
 	draft = Point->Definition();
-	etcsDraft = ReadEtcsBalise(draft);
+	etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
 	draftOffset = Point->Offset();
 }
 
@@ -1294,15 +1330,16 @@ void AtpTool::renderSelected()
 	// the model turned with the point keeps leaning with the cant
 	if (changed && track != nullptr)
 		fitToCant(draft, *track, draftOffset);
-	ImGui::SetNextItemWidth(180.0f);
-	changed = textField(STR_C("Memory cell"), draft.memcell) || changed;
-	item_tooltip("A cell the scenery switches the point by, read as a train runs over it: what it holds goes to the train with the point. Empty for a point which always acts, as an SHP resonator does");
+	changed = nameField(STR_C("Memory cell"), draft.memcell, false) || changed;
+	item_tooltip("A cell the scenery switches the point by with its events (UpdateValues), read as a train runs over it. Its text \"off\" switches the point off; of a balise group of the ETCS, the text selects the variant of its content sent. Empty for a point which always acts the same");
+	changed = renderEvents() || changed;
 	if (draft.system == physics::AtpSystem::etcs)
 	{
+		changed = renderVariants() || changed;
 		// the telegram field by field: the data of the point follow it
-		if (RenderEtcsBalise(etcsDraft, false == draft.signal.empty()))
+		if (RenderEtcsBalise(etcsDraft, false == draft.signal.empty(), false == etcsVariant.empty()))
 		{
-			WriteEtcsBalise(etcsDraft, draft);
+			WriteEtcsBalise(etcsDraft, draft, etcsVariant);
 			changed = true;
 		}
 	}
@@ -1338,6 +1375,126 @@ void AtpTool::renderSelected()
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Remove")))
 		removeSelected();
+}
+
+bool AtpTool::nameField(char const *Label, std::string &Value, bool const Events)
+{
+	ImGui::PushID(Label);
+	ImGui::SetNextItemWidth(180.0f);
+	auto changed{textField("##name", Value)};
+	ImGui::SameLine();
+	if (ImGui::SmallButton("..."))
+	{
+		pickFilter = {};
+		ImGui::OpenPopup("pick");
+	}
+	item_tooltip("Pick one of the scenery, by a part of its name");
+	ImGui::SameLine();
+	ImGui::TextUnformatted(Label);
+	auto const known{Value.empty() || (Events ? simulation::Events.FindEvent(Value) != nullptr : simulation::Memory.find(Value) != nullptr)};
+	if (false == known)
+		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", format(STR_C("%s isn't in the scenery"), Value.c_str()).c_str());
+	if (ImGui::BeginPopup("pick"))
+	{
+		ImGui::SetNextItemWidth(220.0f);
+		if (ImGui::IsWindowAppearing())
+			ImGui::SetKeyboardFocusHere();
+		ImGui::InputTextWithHint("##filter", STR_C("A part of the name"), pickFilter.data(), pickFilter.size());
+		auto const names{Events ? namesHolding(simulation::Events.sequence(), pickFilter.data()) : namesHolding(simulation::Memory.sequence(), pickFilter.data())};
+		if (names.empty())
+			ImGui::TextDisabled("%s", STR_C("None"));
+		for (auto const &name : names)
+		{
+			if (false == ImGui::Selectable(name.c_str()))
+				continue;
+			Value = name;
+			changed = true;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+	ImGui::PopID();
+	return changed;
+}
+
+bool AtpTool::renderEvents()
+{
+	auto const any{false == draft.event.empty() || false == draft.eventAlong.empty() || false == draft.eventAgainst.empty()};
+	ImGui::SetNextItemOpen(any, ImGuiCond_Appearing);
+	if (false == ImGui::TreeNode(STR_C("Events as a train runs over it")))
+		return false;
+	item_tooltip("The events of the scenery run for a train as it runs over the point: to switch a signal, a memory cell, a sound, a message of the scenario");
+	auto changed{nameField(STR_C("Either way"), draft.event, true)};
+	changed = nameField(STR_C("Towards the end of the track"), draft.eventAlong, true) || changed;
+	changed = nameField(STR_C("Towards its start"), draft.eventAgainst, true) || changed;
+	std::array<char const *, 2> const conditions{STR_C("Every train driven from a cab"), STR_C("Only a train whose train protection reads the point")};
+	auto condition{draft.eventIfRead ? 1 : 0};
+	ImGui::SetNextItemWidth(-1.0f);
+	if (ImGui::Combo("##eventif", &condition, conditions.data(), static_cast<int>(conditions.size())))
+	{
+		draft.eventIfRead = condition == 1;
+		changed = true;
+	}
+	item_tooltip("Every train: whatever way the point faces and whatever train protection the train has. Only a train which reads it: one with the system of the point, running the way it faces, the point not switched off");
+	ImGui::TreePop();
+	return changed;
+}
+
+bool AtpTool::renderVariants()
+{
+	ImGui::SeparatorText(STR_C("Variants of the content"));
+	auto variants{EtcsBaliseVariants(draft)};
+	if (false == etcsVariant.empty() && std::ranges::find(variants, etcsVariant) == variants.end())
+		variants.push_back(etcsVariant);
+	std::vector<char const *> labels{STR_C("Always sent")};
+	for (auto const &variant : variants)
+		labels.push_back(variant.c_str());
+	auto current{0};
+	if (auto const found{std::ranges::find(variants, etcsVariant)}; false == etcsVariant.empty() && found != variants.end())
+		current = static_cast<int>(found - variants.begin()) + 1;
+	ImGui::SetNextItemWidth(160.0f);
+	if (ImGui::Combo("##variant", &current, labels.data(), static_cast<int>(labels.size())))
+	{
+		etcsVariant = current == 0 ? std::string{} : variants[current - 1];
+		etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
+	}
+	item_tooltip("The content edited below: what the group always sends, or a variant, sent besides it while the text of the memory cell of the point is the name of the variant (UpdateValues <cell> <variant> 0 0). A variant adds its conditions, restrictions and areas, and gives its level order and text instead");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Add a variant")))
+	{
+		newVariant = {};
+		ImGui::OpenPopup("newvariant");
+	}
+	auto changed{false};
+	if (false == etcsVariant.empty())
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C("Remove the variant")))
+		{
+			RemoveEtcsBaliseVariant(draft, etcsVariant);
+			etcsVariant.clear();
+			etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
+			changed = true;
+		}
+	}
+	if (ImGui::BeginPopup("newvariant"))
+	{
+		if (ImGui::IsWindowAppearing())
+			ImGui::SetKeyboardFocusHere();
+		ImGui::SetNextItemWidth(160.0f);
+		auto const entered{ImGui::InputTextWithHint("##name", STR_C("works, closed..."), newVariant.data(), newVariant.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
+		ImGui::SameLine();
+		if (auto const name{variantName(newVariant.data())}; (ImGui::Button(STR_C("Add")) || entered) && false == name.empty())
+		{
+			etcsVariant = name;
+			etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+	if (false == variants.empty() && draft.memcell.empty())
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("Without a memory cell the group sends only what it always sends"));
+	return changed;
 }
 
 bool AtpTool::renderData(std::vector<std::pair<std::string, std::string>> &Data)
@@ -1488,7 +1645,9 @@ void AtpTool::selftestSystem(std::map<std::string, std::string> const &Values)
 
 void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 {
-	// atpset [at=<m>] [facing=<f>] [memcell=<name>] [kind=<kind>] [model=0|1] [offset=x,y,z]: the selected point changed, one step
+	// atpset [at=<m>] [facing=<f>] [memcell=<name>] [kind=<kind>] [event=<name>] [eventalong=<name>] [eventagainst=<name>]
+	// [eventif=any|read] [variant=<name>] [model=0|1] [offset=x,y,z]: the selected point changed, one step; the variant of a balise
+	// group is the one edited from then on
 	if (selected == nullptr)
 	{
 		WriteLog("SELFTEST atpset: nothing selected");
@@ -1502,6 +1661,16 @@ void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 		draft.memcell = selftestValue(Values, "memcell");
 	if (Values.contains("kind"))
 		draft.kind = selftestValue(Values, "kind");
+	for (auto const &[key, field] : {std::pair{"event", &draft.event}, std::pair{"eventalong", &draft.eventAlong}, std::pair{"eventagainst", &draft.eventAgainst}})
+		if (Values.contains(key))
+			*field = selftestValue(Values, key);
+	if (Values.contains("eventif"))
+		draft.eventIfRead = selftestValue(Values, "eventif") == "read";
+	if (Values.contains("variant"))
+	{
+		etcsVariant = variantName(selftestValue(Values, "variant"));
+		etcsDraft = ReadEtcsBaliseVariant(draft, etcsVariant);
+	}
 	if (Values.contains("model"))
 	{
 		draft.model.reset();

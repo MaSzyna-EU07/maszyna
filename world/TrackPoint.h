@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 class TTrack;
 class TMemCell;
+class TDynamicObject;
 class TAnimModel;
 class cParser;
 
@@ -52,6 +53,11 @@ class TrackPoint : public scene::basic_node
 	bool ReadBy(bool const Along) const;
 	// what the point tells such a train, the cell of a switched point read now
 	physics::AtpTelegram Telegram(bool const Along) const;
+	// the events of the point put in the queue for the train of the Owner running over it towards the end of the path (Along) or
+	// towards its start, which the train protection of the train Read or not
+	void RunEvents(bool const Along, bool const Read, TDynamicObject const *Owner) const;
+	// the variant of the data the cell of the point selects: its text in lower case; empty for a point without a cell
+	std::string Variant() const;
 	// puts the model of the point in the scene, or takes it back
 	void Show();
 	void Hide();

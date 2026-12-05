@@ -22,7 +22,13 @@ http://mozilla.org/MPL/2.0/.
 //   data text "<text>"                              a text message (72), shown as the train passes the group
 //
 // the distances are from the balise group, the way the trains it faces run. a condition, a restriction, a mode area and a text
-// may come more than once
+// may come more than once.
+//
+// a group with a memory cell (memcell) is switchable, as a group of an encoder (LEU) or a temporary one is: a key with a variant,
+// "data tsr@works 40:500:300", is sent only while the text of the cell is the name of the variant (works), besides the keys
+// without one, which are always sent. the variant adds its conditions, restrictions and mode areas to those always sent and
+// gives its level order and text instead of theirs; the authority of a signal isn't a part of a variant. a cell with the text
+// "off" switches the point off: no train reads it (physics::Atp::Read())
 
 #pragma once
 
@@ -55,10 +61,18 @@ struct EtcsBaliseContent
 	std::string text;
 };
 
-// what the group transmits, read from its point; what doesn't belong to the ETCS is left out
-EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point);
-// the content written into the point: its kind and the data of the ETCS, the data of other keys kept
-void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Point);
+// what the group transmits while its cell selects the Variant (none: only what is always sent), read from its point; what
+// doesn't belong to the ETCS is left out
+EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point, std::string_view const Variant = {});
+// the entries of the variant alone, as the editor edits them; none: those always sent
+EtcsBaliseContent ReadEtcsBaliseVariant(TrackPointDefinition const &Point, std::string_view const Variant);
+// the names of the variants the data of the point has, as they come first
+std::vector<std::string> EtcsBaliseVariants(TrackPointDefinition const &Point);
+// the content written into the point as the variant given (none: what is always sent, with the kind of the point), the data of
+// other keys and of the other variants kept
+void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Point, std::string_view const Variant = {});
+// all the entries of the variant taken out of the data of the point
+void RemoveEtcsBaliseVariant(TrackPointDefinition &Point, std::string_view const Variant);
 
 // the names of the track conditions in the scenery files, and the conditions of the names
 std::string_view EtcsTrackConditionName(physics::EtcsTrackConditionKind const Kind);

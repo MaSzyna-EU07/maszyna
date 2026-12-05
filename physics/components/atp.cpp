@@ -86,6 +86,11 @@ void Atp::Configure()
 		etcs.config.maxSpeed = config.maxSpeed;
 }
 
+bool Atp::SwitchedOff(std::string_view const CellText)
+{
+	return std::ranges::equal(CellText, std::string_view{"off"}, [](char const A, char const B) { return std::tolower(static_cast<unsigned char>(A)) == B; });
+}
+
 bool Atp::Has(AtpSystem const System) const
 {
 	switch (System)
@@ -120,6 +125,9 @@ bool Atp::EtcsRadio(EtcsMessage const &Message)
 
 bool Atp::Read(AtpTelegram const &Telegram)
 {
+	// a point switched off by its cell, as a balise group of a temporary restriction no longer in force
+	if (Telegram.switched && SwitchedOff(Telegram.cellText))
+		return false;
 	auto taken{false};
 	for (auto *unit : Units())
 		if (unit != nullptr && unit->System() == Telegram.system)

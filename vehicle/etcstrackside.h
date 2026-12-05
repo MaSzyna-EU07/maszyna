@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <string_view>
+
 #include "physics/atp.h"
 #include "world/TrackPointDefinition.h"
 
@@ -48,7 +50,7 @@ physics::EtcsMessage RouteAhead(RouteRequest const &Request);
 
 // what a balise group of the ETCS read at the place tells the train: the level transition its data orders (data level, distance,
 // rbc) and, at a signal (one it belongs to, or of the kind "signal"), the authority of the route ahead with "stop if in staff
-// responsible" when the signal shows stop
-physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequest const &Request);
+// responsible" when the signal shows stop; and what the variant of its data its cell selects adds (world/EtcsBalise.h)
+physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequest const &Request, std::string_view const Variant = {});
 
 } // namespace etcstrackside

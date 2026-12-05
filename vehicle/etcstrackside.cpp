@@ -290,9 +290,9 @@ physics::EtcsMessage RouteAhead(RouteRequest const &Request)
 	return message;
 }
 
-physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequest const &Request)
+physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequest const &Request, std::string_view const Variant)
 {
-	auto const content{ReadEtcsBalise(Balise)};
+	auto const content{ReadEtcsBalise(Balise, Variant)};
 	auto const ordered{content.levelOrder.has_value() ? std::optional<physics::EtcsLevel>{content.levelOrder->level} : std::nullopt};
 	physics::EtcsMessage message;
 	// at a signal, and where level 1 begins, the authority of the route ahead: the train takes it before the border

@@ -10,8 +10,9 @@ http://mozilla.org/MPL/2.0/.
 // what a point of the train protection along the track is, as the scenery gives it (world/TrackPoint.h puts it on its track):
 //
 // node <max> <min> <name> trackpoint <x> <y> <z> [track <name>] [facing along|against|both] [system <name>] [kind <kind>]
-//     [memcell <name>] [signal <name>] [data <key> <value>]... [model <file> <skin> [offset <x> <y> <z>] [rotation <x> <y> <z>] [scale <x> <y> <z>]
-//     endmodel] endtrackpoint
+//     [memcell <name>] [signal <name>] [data <key> <value>]... [event <name>] [eventalong <name>] [eventagainst <name>]
+//     [eventif any|read] [model <file> <skin> [offset <x> <y> <z>] [rotation <x> <y> <z>] [scale <x> <y> <z>] endmodel]
+//     endtrackpoint
 //
 // - the point lies on the axis of a rail track where the place given meets it: on the track named, or on the nearest one
 //   passing within kTrackPointReach of the place,
@@ -23,6 +24,9 @@ http://mozilla.org/MPL/2.0/.
 // - signal: the signal the point belongs to, the one it stands before (the SHP resonator of a signal): the editor moves the point
 //   with it,
 // - data: the static data the point tells the trains, as the system takes it,
+// - event, eventalong, eventagainst: the events run as a train runs over the point, whatever way it runs, towards the end of the
+//   path, towards its start; the train is the one with a cab driven, whatever its facing and its train protection (eventif any,
+//   the default) or one whose train protection read the point (eventif read),
 // - model: a model put at the point, turned the way of the trains it faces as a signal is; its offset, rotation (degrees) and
 //   scale are taken in that frame: x to the right of the trains, y up, z towards them
 
@@ -70,6 +74,11 @@ struct TrackPointDefinition
 	std::string memcell;
 	std::string signal; // the signal it belongs to; empty for none
 	std::vector<std::pair<std::string, std::string>> data;
+	// the events run as a train runs over the point: whatever way it runs, towards the end of the path, towards its start
+	std::string event;
+	std::string eventAlong;
+	std::string eventAgainst;
+	bool eventIfRead{false}; // only for a train whose train protection read the point
 	std::optional<TrackPointModel> model;
 
 	bool operator==(TrackPointDefinition const &) const = default;
@@ -83,6 +92,10 @@ std::string_view TrackPointFacingName(TrackPointFacing const Facing);
 std::optional<TrackPointFacing> TrackPointFacingNamed(std::string_view const Name);
 // the point is read by a train which runs over it towards the end of the path of its track (Along), or towards its start
 bool TrackPointReadBy(TrackPointFacing const Facing, bool const Along);
+
+// the names of the events the point runs as a train runs over it towards the end of the path of its track (Along), or towards its
+// start; whether the train protection of the train Read the point. none named: none
+std::vector<std::string> TrackPointEvents(TrackPointDefinition const &Definition, bool const Along, bool const Read);
 
 // the model of an SHP track resonator, placed as rezonator.inc of the scenery templates places it
 TrackPointModel ShpResonatorModel();

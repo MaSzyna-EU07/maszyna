@@ -15,5 +15,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/EtcsBalise.h"
 
-// the content edited. BoundToSignal: the point belongs to a signal. returns: true once a field was changed
-bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal);
+// the content edited. BoundToSignal: the point belongs to a signal; Variant: the content is of a variant, which has no authority of
+// its own. returns: true once a field was changed
+bool RenderEtcsBalise(EtcsBaliseContent &Content, bool const BoundToSignal, bool const Variant);

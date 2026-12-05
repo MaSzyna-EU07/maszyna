@@ -176,6 +176,18 @@ bool passed(TTrackFollower::Passage const &Passage, double const Offset)
 
 } // namespace
 
+bool TDynamicObject::readAtpPoint(TrackPoint const &Point, bool const Along)
+{
+    auto telegram{Point.Telegram(Along)};
+    // a balise group of the ETCS tells what the route set ahead of it allows, and the variant of its data its cell selects
+    if (telegram.system == physics::AtpSystem::etcs)
+        telegram.etcs = etcstrackside::BaliseMessage(Point.Definition(), etcsRouteRequest(), Point.Variant());
+    auto const read{physics->AtpRead(telegram)};
+    if (Global.iWriteLogEnabled & 8)
+        WriteLog(std::format("ATP: {} ran over the track point {} ({}){}", name(), Point.name(), physics::AtpSystemName(Point.Definition().system), read ? "" : ", not read"));
+    return read;
+}
+
 void TDynamicObject::readAtpPoints()
 {
     // the antenna of the cab driven from reads, the other one only goes along
@@ -189,15 +201,11 @@ void TDynamicObject::readAtpPoints()
         auto const along{passage.to > passage.from};
         for (auto const *point : *points)
         {
-            if (false == passed(passage, point->Offset()) || false == point->ReadBy(along))
+            if (false == passed(passage, point->Offset()))
                 continue;
-            auto telegram{point->Telegram(along)};
-            // a balise group of the ETCS tells what the route set ahead of it allows
-            if (telegram.system == physics::AtpSystem::etcs)
-                telegram.etcs = etcstrackside::BaliseMessage(point->Definition(), etcsRouteRequest());
-            auto const read{physics->AtpRead(telegram)};
-            if (Global.iWriteLogEnabled & 8)
-                WriteLog(std::format("ATP: {} ran over the track point {} ({}){}", name(), point->name(), physics::AtpSystemName(point->Definition().system), read ? "" : ", not read"));
+            auto const read{point->ReadBy(along) && readAtpPoint(*point, along)};
+            // the events of the point run for the train whatever its facing, unless they're only for a train which read it
+            point->RunEvents(along, read, this);
         }
     }
     for (auto &entries : atpPassages)
