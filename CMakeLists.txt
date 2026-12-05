@@ -972,7 +972,8 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 
 	# the debug record of the executable names its PDB by the file name alone, not the folder it was built in (a user's
 	# folder, on a player's own build), which a crash dump would carry along: symbols are found by name and debug id
-	target_link_options(${PROJECT_NAME} PRIVATE "/MAP" "/PDBALTPATH:%_PDB%")
+	# (the name is given by CMake: the linker's %_PDB% didn't come through the generator whole)
+	target_link_options(${PROJECT_NAME} PRIVATE "/MAP" "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:${PROJECT_NAME}>")
 
 	# /wd4996: disable "deprecation" warnings
 	# /wd4244: disable warnings for conversion with possible loss of data
@@ -1348,7 +1349,7 @@ if (MSVC AND WITHDUMPGEN)
 	target_compile_options(eu07_wer PRIVATE $<IF:$<CONFIG:Debug>,/MTd,/MT>)
 	target_link_libraries(eu07_wer PRIVATE dbghelp psapi)
 	# its PDB by the file name alone, as the simulator's
-	target_link_options(eu07_wer PRIVATE "/PDBALTPATH:%_PDB%")
+	target_link_options(eu07_wer PRIVATE "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:eu07_wer>")
 	add_dependencies(${PROJECT_NAME} eu07_wer)
 endif()
 

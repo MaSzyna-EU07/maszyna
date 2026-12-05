@@ -719,7 +719,7 @@ jobs:
             [ -d "build/$variant/bin" ] || continue
             python3 tools/crash/symstore.py --images "build/$variant/bin" --pdbs "build/$variant/pdb" --out store \
               --sha "$SHA" --branch "$BRANCH" --run "$GITHUB_RUN_ID" --channel "$CHANNEL" --variant "$variant" \
-              --require eu07
+              --require eu07-
           done
           du -sh store
 
