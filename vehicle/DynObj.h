@@ -1278,6 +1278,10 @@ private:
         double braking { 0.0 };
         double speed { 0.0 };
         double acceleration { 0.0 };
+        // the places of the vehicles of the train, and whether its couplings join none but them, so that the ticks applied at
+        // once touch none of the vehicles of each other
+        std::vector<std::uint32_t> places;
+        bool separate { false };
     };
     kinematic_decision
         decide_kinematic_consist( TDynamicObject &Head, TController const &Driver, bool const Enabled, std::vector<glm::dvec3> const &Observers, double const Deltatime ) const;
@@ -1302,6 +1306,10 @@ private:
     // TDynamicObject::kinematic, so that the updates go past the vehicles left alone without reading them
     std::vector<std::uint64_t> m_kinematicticked;
     std::vector<std::uint8_t> m_kinematicactive;
+    std::vector<std::uint64_t> m_kinematicapplied; // the step whose tick touched each vehicle, to find the trains which share one
+    // whether the ticks of the step touch none of the vehicles of each other, so that they are applied at once
+    bool
+        kinematic_ticks_separate();
     // the places of the vehicles with a driver, gathered anew every kinematic period and when vehicles come
     std::vector<std::uint32_t> m_kinematicdrivers;
     int m_kinematicdriversdue { 0 }; // the steps till they are gathered anew

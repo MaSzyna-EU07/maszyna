@@ -228,6 +228,21 @@ kinematic_vehicle( TDynamicObject const *Vehicle ) {
         && false == physics.CouplerPhysics();
 }
 
+// whether the couplings of the vehicles of the train join none but the vehicles next to them in it: the vehicles a tick of the train
+// sets the motion of (physics::Vehicle::SetConsistMotionKinematic(), along all the couplings) are then those of the train
+bool
+kinematic_separate( std::vector<TDynamicObject *> const &Train ) {
+
+    return std::ranges::all_of( Train, []( TDynamicObject const *Vehicle ) {
+        return std::ranges::all_of( VehicleEnds, [ Vehicle ]( VehicleEnd const End ) {
+            auto const &coupler { Vehicle->physics->Couplers[ End ] };
+            if( coupler.Connected == nullptr || coupler.CouplingFlag == Coupling::none ) {
+                return true;
+            }
+            auto const *next { Vehicle->physics->Neighbours[ End ].vehicle };
+            return coupler.CouplingFlag.HasAny( Coupling::coupler ) && ( next != nullptr ) && ( next->physics == coupler.Connected ); } ); } );
+}
+
 // whether no other vehicle is near the free ends of the train. a train standing (Standing) minds only those which move. the
 // neighbours the vehicles keep (update_neighbours()) reach only some tens of metres, so the track is looked along from each free end
 // as far as the clearance
@@ -483,9 +498,8 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
             decision.driver = driver;
         }
     }
-    // the ticks decide at once, as none of them changes anything, and then are done one after another in the order of the
-    // drivers: a tick sees the others as they were before the step, whatever the number of the threads. a thread for each
-    // CONSISTS_PER_THREAD ticks, up to all the cores
+    // the ticks decide at once, as none of them changes anything: a tick sees the others as they were before the step, whatever
+    // the number of the threads. a thread for each CONSISTS_PER_THREAD ticks, up to all the cores
     std::size_t constexpr CONSISTS_PER_THREAD { 8 };
     auto const decide = [ this, &decisions, enabled, &observers, Deltatime ]( std::size_t const Index ) {
         auto &decision { decisions[ Index ] };
@@ -498,8 +512,17 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
             decide( index );
         }
     }
-    for( auto const &decision : decisions ) {
-        update_kinematic_consist( decision );
+    // then they are applied at once too, when none of them touches the vehicles of another, as each changes only the vehicles of
+    // its train; else one after another in the order of the drivers
+    auto const apply = [ this, &decisions ]( std::size_t const Index ) {
+        update_kinematic_consist( decisions[ Index ] ); };
+    if( auto const threads { std::min( worker_pool::capacity(), decisions.size() / CONSISTS_PER_THREAD ) }; ( threads > 1 ) && kinematic_ticks_separate() ) {
+        Workers().run( decisions.size(), threads, apply );
+    }
+    else {
+        for( std::size_t index = 0; index < decisions.size(); ++index ) {
+            apply( index );
+        }
     }
     // the vehicles of the consists without a tick in this step are left alone, but those which left their consist
     auto count { 0u };
@@ -535,6 +558,11 @@ vehicle_table::decide_kinematic_consist( TDynamicObject &Head, TController const
     auto const &state { Head.kinematic };
     decision.train = coupled_train( &Head );
     auto const &train { decision.train };
+    decision.places.reserve( train.size() );
+    for( auto const *vehicle : train ) {
+        decision.places.emplace_back( vehicle->m_tableindex );
+    }
+    decision.separate = kinematic_separate( train );
     auto const radius { Global.physics_lod + ( state.active ? 0.0 : std::min( kinematic_hysteresis, Global.physics_lod ) ) };
     auto const inreach = [ &Head, radius ]( glm::dvec3 const &Observer ) {
         return glm::length2( Head.GetPosition() - Observer ) <= radius * radius; };
@@ -635,6 +663,23 @@ vehicle_table::place_kinematic_vehicles() {
     }
 }
 
+bool
+vehicle_table::kinematic_ticks_separate() {
+
+    for( auto const &decision : m_kinematicdecisions ) {
+        if( false == decision.separate ) {
+            return false;
+        }
+        for( auto const place : decision.places ) {
+            if( m_kinematicapplied[ place ] == m_kinematicstep ) {
+                return false;
+            }
+            m_kinematicapplied[ place ] = m_kinematicstep;
+        }
+    }
+    return true;
+}
+
 void
 vehicle_table::index_new_vehicles() {
 
@@ -647,6 +692,7 @@ vehicle_table::index_new_vehicles() {
     m_indexed = m_items.size();
     m_kinematicticked.resize( m_indexed, 0 );
     m_kinematicactive.resize( m_indexed, 0 );
+    m_kinematicapplied.resize( m_indexed, 0 );
     m_positions.reserve( m_indexed );
     for( auto index { m_positions.size() }; index < m_indexed; ++index ) {
         m_positions.emplace_back( m_items[ index ]->GetPosition() );
