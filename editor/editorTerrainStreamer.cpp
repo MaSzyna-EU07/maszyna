@@ -920,6 +920,7 @@ bool terrain_streamer::waits_for_ground(heightmap::surface_patch const &Patch) c
 	for (auto z{std::min(first.second, last.second)}; z <= std::max(first.second, last.second); ++z)
 		for (auto x{std::min(first.first, last.first)}; x <= std::max(first.first, last.first); ++x)
 		{
+			using enum pack_state::state;
 			chunk_key const key{x, z};
 			if (m_chunks.contains(key) || m_removed.contains(key))
 				continue;

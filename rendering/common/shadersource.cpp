@@ -399,36 +399,38 @@ std::string shader_binary_dir(shader_api const Api)
 
 shader_stage shader_stage_of(std::string const &Name)
 {
+	using enum shader_stage;
 	if (ends_with(Name, ".vert"))
 	{
-		return shader_stage::vertex;
+		return vertex;
 	}
 	if (ends_with(Name, ".frag"))
 	{
-		return shader_stage::fragment;
+		return fragment;
 	}
 	if (ends_with(Name, ".geom"))
 	{
-		return shader_stage::geometry;
+		return geometry;
 	}
 	if (ends_with(Name, ".comp"))
 	{
-		return shader_stage::compute;
+		return compute;
 	}
 	throw shader_exception("unknown shader " + Name);
 }
 
 char const *shader_stage_define(shader_stage const Stage)
 {
+	using enum shader_stage;
 	switch (Stage)
 	{
-	case shader_stage::vertex:
+	case vertex:
 		return "STAGE_VERTEX";
-	case shader_stage::fragment:
+	case fragment:
 		return "STAGE_FRAGMENT";
-	case shader_stage::geometry:
+	case geometry:
 		return "STAGE_GEOMETRY";
-	case shader_stage::compute:
+	case compute:
 		return "STAGE_COMPUTE";
 	}
 	return "STAGE_VERTEX";

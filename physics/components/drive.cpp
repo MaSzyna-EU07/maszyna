@@ -563,24 +563,25 @@ DieselElectricDrive const dieselElectricDrive{};
 
 TractionDrive const &DriveOf(TEngineType const type)
 {
+	using enum TEngineType;
 	switch (type)
 	{
-	case TEngineType::Dumb:
+	case Dumb:
 		return dumbDrive;
-	case TEngineType::WheelsDriven:
+	case WheelsDriven:
 		return wheelsDrivenDrive;
-	case TEngineType::ElectricSeriesMotor:
+	case ElectricSeriesMotor:
 		return seriesMotorDrive;
-	case TEngineType::ElectricInductionMotor:
+	case ElectricInductionMotor:
 		return inductionMotorDrive;
-	case TEngineType::DieselEngine:
+	case DieselEngine:
 		return dieselMechanicalDrive;
-	case TEngineType::DieselElectric:
+	case DieselElectric:
 		return dieselElectricDrive;
-	case TEngineType::None:
+	case None:
 		return noEngineDrive;
-	case TEngineType::SteamEngine:
-	case TEngineType::Main:
+	case SteamEngine:
+	case Main:
 		return unmodelledDrive;
 	}
 	return unmodelledDrive;

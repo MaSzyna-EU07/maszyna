@@ -253,6 +253,7 @@ TEST_CASE("ktx2: the orientation key tells where the first row is")
 
 TEST_CASE("ktx2: the formats of the bc family and plain bytes are known")
 {
+	using enum ktx2::Format;
 	struct Case
 	{
 		std::uint32_t vkFormat;

@@ -1310,21 +1310,22 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	{
 		return;
 	}
+	using enum rendermode;
 	switch (Mode)
 	{
-	case rendermode::color:
+	case color:
 		Config.draw_range = Global.BaseDrawRange * Global.fDistanceFactor * Viewport.draw_range;
 		break;
-	case rendermode::shadows:
+	case shadows:
 		Config.draw_range = Global.shadowtune.range;
 		break;
-	case rendermode::reflections:
+	case reflections:
 		Config.draw_range = Global.BaseDrawRange * Viewport.draw_range;
 		break;
-	case rendermode::pickcontrols:
+	case pickcontrols:
 		Config.draw_range = 50.f;
 		break;
-	case rendermode::pickscenery:
+	case pickscenery:
 		Config.draw_range = Global.BaseDrawRange * Viewport.draw_range * 0.5f;
 		break;
 	default:

@@ -138,6 +138,7 @@ void read_ktx2( texture_request &Request, bool const Check ) {
 
 // the alpha test of the shadow maps checked on the data of a dds file, block by block of its format
 std::optional<bool> dds_alpha_kept( texture_request const &Request ) {
+    using enum gfx::alpha_layout;
     switch( Request.fourcc ) {
         case FOURCC_DXT1: { return gfx::texels_pass_alpha_test( gfx::alpha_layout::bc1, Request.data ); }
         case FOURCC_DXT3: { return gfx::texels_pass_alpha_test( gfx::alpha_layout::bc2, Request.data ); }

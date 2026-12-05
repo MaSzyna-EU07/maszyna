@@ -237,14 +237,15 @@ enum class verdict {
 
 // with Train the track has a train going over it hard enough, Draw is the draw of the pass, 0 to 1
 inline verdict decide( double const Rise, limits const &Limits, bool const Train, double const Draw ) {
+    using enum verdict;
 
     if( Rise >= Limits.high ) {
-        return verdict::by_itself;
+        return by_itself;
     }
     if( Train && Rise >= Limits.low && Draw < chance( Rise, Limits ) ) {
-        return verdict::under_train;
+        return under_train;
     }
-    return verdict::none;
+    return none;
 }
 
 // a train stirs the track up when it goes fast or brakes on it

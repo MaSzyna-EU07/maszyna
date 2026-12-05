@@ -2656,12 +2656,13 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 
     if( false == simulation::is_ready ) { return; }
     // setup draw range
+    using enum rendermode;
     switch( Mode ) {
-        case rendermode::color:        { Config.draw_range = Global.BaseDrawRange * Global.fDistanceFactor * Viewport.draw_range; break; }
-        case rendermode::shadows:      { Config.draw_range = Global.shadowtune.range; break; }
-        case rendermode::reflections:  { Config.draw_range = Global.BaseDrawRange * Viewport.draw_range; break; }
-        case rendermode::pickcontrols: { Config.draw_range = 50.f; break; }
-        case rendermode::pickscenery:  { Config.draw_range = Global.BaseDrawRange * Viewport.draw_range * 0.5f; break; }
+        case color:        { Config.draw_range = Global.BaseDrawRange * Global.fDistanceFactor * Viewport.draw_range; break; }
+        case shadows:      { Config.draw_range = Global.shadowtune.range; break; }
+        case reflections:  { Config.draw_range = Global.BaseDrawRange * Viewport.draw_range; break; }
+        case pickcontrols: { Config.draw_range = 50.f; break; }
+        case pickscenery:  { Config.draw_range = Global.BaseDrawRange * Viewport.draw_range * 0.5f; break; }
         default:                       { Config.draw_range = 0.f; break; }
     }
 
@@ -2893,21 +2894,22 @@ void opengl46_renderer::setup_drawing(bool const Alpha)
 		m_blendingenabled = false;
 	}
 
+	using enum rendermode;
 	switch (m_renderpass.draw_mode)
 	{
-	case rendermode::color:
-	case rendermode::reflections:
+	case color:
+	case reflections:
 	{
 		glCullFace(GL_BACK);
 		break;
 	}
-	case rendermode::shadows:
+	case shadows:
 	{
 		glCullFace(GL_FRONT);
 		break;
 	}
-	case rendermode::pickcontrols:
-	case rendermode::pickscenery:
+	case pickcontrols:
+	case pickscenery:
 	{
 		glCullFace(GL_BACK);
 		break;
@@ -3419,6 +3421,7 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
             // submodel-based parameters
 			if (sm)
 			{
+                using enum gfx::shader_param_default;
                 switch( entry.defaultparam ) {
                     case gl::shader::defaultparam_e::ambient: {
                         src = sm->f4Ambient;
@@ -3439,6 +3442,7 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
 			}
             if( lighting )                 
             {
+                using enum gfx::shader_param_default;
                 switch( entry.defaultparam ) {
                     case gl::shader::defaultparam_e::ambient: {
                         src = lighting->ambient;
@@ -5171,21 +5175,22 @@ opengl_material const &opengl46_renderer::walk_material_data(TSubModel const *Su
 
 void opengl46_renderer::walk_program(walk_shader const Program)
 {
+	using enum walk_shader;
 	switch (Program)
 	{
-	case walk_shader::pick:
+	case pick:
 		m_pick_shader->bind();
 		break;
-	case walk_shader::pick_surface:
+	case pick_surface:
 		m_pick_surface_shader->bind();
 		break;
-	case walk_shader::line:
+	case line:
 		m_line_shader->bind();
 		break;
-	case walk_shader::billboard:
+	case billboard:
 		m_billboard_shader->bind();
 		break;
-	case walk_shader::freespot:
+	case freespot:
 		m_freespot_shader->bind();
 		break;
 	}
