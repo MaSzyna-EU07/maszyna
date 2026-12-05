@@ -55,6 +55,10 @@ public:
 private:
     void update_simulation(double deltatime);
     void update_simulation_fixed(double Deltatime);
+    // physics.fixedstep in this session
+    static bool fixed_step_on();
+    // the smoke and the other particles
+    void update_particles();
 
 // types
     enum view {

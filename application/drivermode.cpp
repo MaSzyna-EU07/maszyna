@@ -197,7 +197,7 @@ bool driver_mode::update()
 {
 
 	// with physics.fixedstep the time of the simulation goes by its frames, not by the frames drawn
-	Timer::set_simulation_frames(Global.physics_fixedstep);
+	Timer::set_simulation_frames(fixed_step_on());
 	Timer::UpdateTimers(Global.iPause != 0);
 	Timer::subsystem.sim_total.start();
 
@@ -211,7 +211,7 @@ bool driver_mode::update()
 	simulation::Environment.update();
 	Timer::subsystem.sim_environment.stop();
 
-	if (Global.physics_fixedstep)
+	if (fixed_step_on())
 	{
 		// the simulation in frames of its own, of fixed length, whatever the frames drawn. before it's ready it goes through once in
 		// each drawn frame without time passing, so that where it starts doesn't depend on how long the first drawn frames were
@@ -363,12 +363,9 @@ bool driver_mode::update()
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
 	Timer::subsystem.loop_audio.stop();
 
-	// NOTE: particle system runs on simulation time, but needs actual camera position to determine how to update each particle source
-	// nor smoke in the test mode, which draws nothing: the particles draw from the local engine of Random() only
-	Timer::subsystem.loop_particles.start();
-	if (false == Global.test.enabled)
-		simulation::Particles.update();
-	Timer::subsystem.loop_particles.stop();
+	// with physics.fixedstep the smoke comes from where the vehicles are drawn, around Render()
+	if (false == fixed_step_on())
+		update_particles();
 
 	Timer::subsystem.loop_renderer_update.start();
 	GfxRenderer->Update(deltarealtime);
@@ -728,7 +725,7 @@ void driver_mode::update_simulation(double const deltatime)
 // are kept, for the vehicles to be drawn between them and the poses after it
 void driver_mode::update_simulation_fixed(double const Deltatime)
 {
-	auto const plan{simulation::fixed_step::plan_frames(m_fixedstepaccumulator, Deltatime)};
+	auto const plan{simulation::fixed_step::plan_frames(m_fixedstepaccumulator, Deltatime, Global.fTimeSpeed)};
 	m_fixedstepaccumulator = plan.leftover;
 	for (int frame = 0; frame < plan.frames; ++frame)
 	{
@@ -743,10 +740,34 @@ void driver_mode::update_simulation_fixed(double const Deltatime)
 	}
 }
 
+// with physics.fixedstep: not in a network session, whose machines would step the same time in different ways when only some of them
+// have it on in their eu07.ini
+bool driver_mode::fixed_step_on()
+{
+	return Global.physics_fixedstep && Global.network_servers.empty() && (false == Global.network_client.has_value());
+}
+
+void driver_mode::update_particles()
+{
+	// NOTE: particle system runs on simulation time, but needs actual camera position to determine how to update each particle source
+	// nor smoke in the test mode, which draws nothing: the particles draw from the local engine of Random() only
+	Timer::subsystem.loop_particles.start();
+	if (false == Global.test.enabled)
+		simulation::Particles.update();
+	Timer::subsystem.loop_particles.stop();
+}
+
 void driver_mode::begin_render()
 {
-	if (Global.physics_fixedstep && simulation::is_ready)
-		simulation::RenderPoses().apply(m_fixedstepaccumulator, Global.pCamera);
+	if (false == fixed_step_on())
+		return;
+	if (simulation::is_ready)
+	{
+		// the eye of the trackside view stands by the track: only where it looks goes with the vehicle
+		auto const rides{false == (consist_view_active() && m_externalviewmode == view::trackside)};
+		simulation::RenderPoses().apply(m_fixedstepaccumulator, Global.pCamera, rides);
+	}
+	update_particles();
 }
 
 void driver_mode::end_render()
@@ -756,6 +777,10 @@ void driver_mode::end_render()
 
 double driver_mode::shake_fraction() const
 {
+	// with physics.fixedstep the steps of the shake come with the frames of the simulation, each of which leaves its accumulator
+	// empty: the shake goes between them as the vehicles do
+	if (fixed_step_on())
+		return simulation::fixed_step::drawn_fraction(m_fixedstepaccumulator);
 	// how far the simulation time has got from the last step of the shake towards the next one
 	return std::clamp(m_secondaryupdateaccumulator / m_secondaryupdaterate, 0.0, 1.0);
 }

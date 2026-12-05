@@ -17,12 +17,13 @@ http://mozilla.org/MPL/2.0/.
 
 namespace simulation::fixed_step {
 
-plan plan_frames(double const Accumulator, double const Drawn) {
+plan plan_frames(double const Accumulator, double const Drawn, double const Timespeed) {
 	plan result;
-	auto const time { std::min(Accumulator + std::max(Drawn, 0.0), most_lag) };
+	auto const speed { std::max(Timespeed, 1.0) };
+	auto const time { std::min(Accumulator + std::max(Drawn, 0.0), most_lag * speed) };
 	// a hair under a whole frame counts as one, so that drawn frames of exactly 20 ms don't lose one to the rounding of their sum
 	auto const frames { static_cast<int>(std::floor(time / frame + 1e-9)) };
-	result.frames = std::min(frames, most_frames);
+	result.frames = std::min(frames, static_cast<int>(std::ceil(most_frames * speed)));
 	result.leftover = std::max(time - result.frames * frame, 0.0);
 	return result;
 }
