@@ -49,5 +49,10 @@ struct channel_data
 // writes the minidump of the process described by the block to its dump_path and sets its state and error.
 // ClientPointers: the exception pointers are an address in the dumped process, not in the calling one
 bool crashdump_write_minidump(void *Process, crashdump::channel_data &Data, bool ClientPointers);
+// writes the small dump a crash report is sent with, to Path: the stacks of the threads, the modules and the exception, and
+// nothing the player didn't mean to send: no environment of the process (the name of the user and of the machine, the
+// paths of the profile), no names of the open files and no memory the stacks point into. SkipThreadId: a thread left out,
+// the one writing the report inside the process (its stack holds the report's paths), 0 for none. the error, 0 when written
+unsigned long crashdump_write_upload_minidump(void *Process, crashdump::channel_data const &Data, bool ClientPointers, wchar_t const *Path, unsigned long SkipThreadId);
 
 #endif

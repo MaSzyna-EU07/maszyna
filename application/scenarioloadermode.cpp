@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/scenarioloaderuilayer.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump.h"
 #include "utilities/translation.h"
 #include "audio/audiorenderer.h"
 
@@ -132,6 +133,7 @@ void scenarioloader_mode::enter() {
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 
     simulation::is_ready = false;
+	crashdump::SetPhase(crashdump::Phase::sceneryLoading);
 
     Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
 	m_userinterface->set_progress(STR("Loading scenery"));

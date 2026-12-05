@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "utilities/crashdump.h"
 
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
@@ -312,6 +313,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 		}
 		else
 		{
+			crashdump::ActivityScope const compiling{crashdump::Activity::shader, Name};
 			code->spirv = compile(code->source);
 			code->origin = "compiled";
 			write_file(cachepath, code->spirv.data(), code->spirv.size() * sizeof(std::uint32_t));
@@ -450,6 +452,8 @@ bool pipeline_library::init(device const &Device, std::string &Reason)
 		uuid += std::format("{:02x}", byte);
 	}
 	crashGuard.Init(cachedir, std::format("vulkan {:04x}:{:04x} {} {} {} {:08x} {}", caps.vendor_id, caps.device_id, caps.device_name, caps.driver_name, caps.driver_info, caps.driver_version, uuid));
+	// the card and the driver the crash reports name
+	crashdump::SetGpu({caps.vendor_id, caps.device_id, caps.device_name, "vulkan", version_string(caps.api_version), crashdump::DriverVersionFromVulkan(caps.vendor_id, caps.driver_version)});
 	return true;
 }
 

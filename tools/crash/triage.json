@@ -1,0 +1,7 @@
+{
+  "schema": "eu07.triage/1",
+  "comment": "The rules of the crash gate (tools/crash/gate.py). p0_min_installs and p0_min_share are the maintainers' decision (D2): null until it is made, and then the gate only reports. window_days: how far back the gate looks at the server.",
+  "p0_min_installs": null,
+  "p0_min_share": null,
+  "window_days": 14
+}
