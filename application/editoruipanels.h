@@ -16,21 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorScatter.hpp"
 
 #include <functional>
-/*
-// helper, associated bool is set when the primary value was changed and expects processing at the observer's leisure
-template<typename Type_>
-using changeable = std::pair<Type_, bool>;
 
-// helper, holds a set of changeable properties for a scene node
-struct item_properties {
-
-    scene::basic_node const *node { nullptr }; // properties' owner
-
-    changeable<std::string> name {};
-    changeable<glm::dvec3> location {};
-    changeable<glm::vec3> rotation {};
-};
-*/
 // include of a scenery template selected in the editor, with the values its directive passes to the template.
 // owned by the editor mode; the node properties let the user change the values
 struct include_selection

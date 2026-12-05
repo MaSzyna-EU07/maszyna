@@ -39,7 +39,11 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
 
+#include <algorithm>
 #include <format>
+#include <iterator>
+#include <string_view>
+#include <unordered_set>
 
 namespace simulation {
 
@@ -57,6 +61,113 @@ std::string catenary_file( cParser const &Input ) {
     auto const layer { scene::Layers.handle() };
     return ( ( layer != null_handle && Input.InLayerFile() ) ? scene::Layers.layer( layer ).name : Input.Name() );
 }
+
+// checks the definition of trainsets to be placed while the simulation runs. it can hold only what a scenery file has
+// from "trainset" to "endtrainset", each trainset on a track which exists, with vehicles of names not in use yet
+class trainset_check {
+
+public:
+    explicit trainset_check( std::string const &Definition ) :
+        m_input( Definition, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction )
+    {}
+    // returns: what keeps the definition from being placed, or nothing if it can be
+    std::string fault() {
+        auto token { m_input.getToken<std::string>() };
+        while( false == token.empty() && true == m_fault.empty() ) {
+            statement( token );
+            token = m_input.getToken<std::string>();
+        }
+        if( false == m_fault.empty() ) { return m_fault; }
+        if( true == m_open ) { return "the last trainset doesn't end with \"endtrainset\""; }
+        if( m_trainsets == 0 ) { return "no trainset is defined"; }
+        return {};
+    }
+
+private:
+    void statement( std::string const &Token ) {
+        if( Token == "trainset" ) { header(); }
+        else if( Token == "reversed" ) { reversed(); }
+        else if( Token == "assignment" ) { assignment(); }
+        else if( Token == "node" ) { vehicle(); }
+        else if( Token == "endtrainset" ) { close(); }
+        else { m_fault = std::format( "unexpected token \"{}\"", Token ); }
+    }
+    void header() {
+        if( true == m_open ) {
+            m_fault = "a trainset begins before the previous one ends";
+            return;
+        }
+        std::string name;
+        std::string track;
+        m_input.getTokens( 4 );
+        m_input >> name >> track;
+        if( simulation::Paths.find( track ) == nullptr ) {
+            m_fault = std::format( "track \"{}\" of trainset \"{}\" doesn't exist", track, name );
+            return;
+        }
+        m_open = true;
+        m_vehicles = 0;
+    }
+    void reversed() {
+        if( false == m_open || m_vehicles > 0 ) {
+            m_fault = "\"reversed\" has to follow the trainset header, ahead of its vehicles";
+        }
+    }
+    void assignment() {
+        if( false == m_open ) {
+            m_fault = "\"assignment\" outside of a trainset";
+            return;
+        }
+        skip_until( "endassignment" );
+    }
+    void vehicle() {
+        if( false == m_open ) {
+            m_fault = "a node outside of a trainset";
+            return;
+        }
+        std::string rangemax;
+        std::string rangemin;
+        std::string name;
+        std::string type;
+        m_input.getTokens( 4 );
+        m_input >> rangemax >> rangemin >> name >> type;
+        if( type != "dynamic" ) {
+            m_fault = std::format( "node \"{}\" of type \"{}\", only vehicles can be placed", name, type );
+            return;
+        }
+        skip_until( "enddynamic" );
+        ++m_vehicles;
+        if( name.empty() || name == "none" ) { return; }
+        if( simulation::Vehicles.find( name ) != nullptr || false == m_names.insert( name ).second ) {
+            m_fault = std::format( "vehicle name \"{}\" is in use", name );
+        }
+    }
+    void close() {
+        if( false == m_open ) {
+            m_fault = "\"endtrainset\" outside of a trainset";
+            return;
+        }
+        if( m_vehicles == 0 ) {
+            m_fault = "a trainset without vehicles";
+            return;
+        }
+        m_open = false;
+        ++m_trainsets;
+    }
+    void skip_until( std::string_view Token ) {
+        auto token { m_input.getToken<std::string>() };
+        while( false == token.empty() && token != Token ) {
+            token = m_input.getToken<std::string>();
+        }
+    }
+
+    cParser m_input;
+    std::string m_fault;
+    bool m_open { false };
+    int m_vehicles { 0 };
+    int m_trainsets { 0 };
+    std::unordered_set<std::string> m_names;
+};
 
 } // namespace
 
@@ -1166,6 +1277,12 @@ state_serializer::deserialize_trainset( cParser &Input, scene::scratch_data &Scr
 		}
 	}
 
+	open_trainset( Input, Scratchpad );
+}
+
+void
+state_serializer::open_trainset( cParser &Input, scene::scratch_data &Scratchpad ) {
+
     if( true == Scratchpad.trainset.is_open ) {
         // shouldn't happen but if it does wrap up currently open trainset and report an error
         deserialize_endtrainset( Input, Scratchpad );
@@ -1999,6 +2116,32 @@ std::vector<TDynamicObject *> state_serializer::insert_trainset(std::string cons
 	}
 	auto const vehicles { scratch.trainset.vehicles };
 	if (false == vehicles.empty()) { deserialize_endtrainset(parser, scratch); }
+	return vehicles;
+}
+
+std::vector<TDynamicObject *> state_serializer::insert_trainsets(std::string const &Definition) {
+	// checked in full first, so that nothing is placed when a part of it can't be
+	if (auto const fault { trainset_check(Definition).fault() }; false == fault.empty()) {
+		ErrorLog(std::format("Bad trainset: {}, the trainsets given while the simulation runs weren't placed", fault));
+		return {};
+	}
+	scene::scratch_data scratch;
+	cParser parser(Definition, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction);
+	std::vector<TDynamicObject *> vehicles;
+	auto token { parser.getToken<std::string>() };
+	while (false == token.empty()) {
+		// the check leaves nothing else to come across. the header is read without the overrides of the scenario
+		// starter, which go by the line of the scenario file
+		if (token == "trainset") { open_trainset(parser, scratch); }
+		else if (token == "reversed") { deserialize_reversed(parser, scratch); }
+		else if (token == "assignment") { deserialize_assignment(parser, scratch); }
+		else if (token == "node") { deserialize_node(parser, scratch); }
+		else if (token == "endtrainset") {
+			std::ranges::copy(scratch.trainset.vehicles, std::back_inserter(vehicles));
+			deserialize_endtrainset(parser, scratch);
+		}
+		token = parser.getToken<std::string>();
+	}
 	return vehicles;
 }
 
