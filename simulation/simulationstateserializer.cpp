@@ -48,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/logicregions.h"
 #include "world/SleeperWorker.h"
 #include "simulation/simulationsnapshotworld.h"
+#include "vehicle/crew.h"
 
 #include <algorithm>
 #include <format>
@@ -510,9 +511,32 @@ place_trainsets( deserializer_state &State ) {
             statements[ index ].region = region;
             statements[ index ].vehicles = true;
         }
+        for( auto const &vehicle : trainset.vehicles ) {
+            State.statements.parked_vehicles.emplace_back( vehicle, region );
+        }
         ++placed;
     }
+    std::ranges::sort( State.statements.parked_vehicles );
     return placed;
+}
+
+// the regions a load by regions starts with: those around the vehicles which keep regions loaded, and those of the parked vehicles the
+// crew commands of the events name ("Crew:<vehicle>"), which may get a driver whenever an event sets them off. call after
+// place_trainsets()
+std::vector<std::uint64_t>
+starting_regions( world_logic_cache::statement_table const &Table ) {
+
+    auto regions { regions_around_vehicles() };
+    for( auto const *event : simulation::Events.sequence() ) {
+        auto const *values { dynamic_cast<putvalues_event const *>( event ) };
+        if( values == nullptr ) {
+            continue;
+        }
+        if( auto const text { values->input_text() }; crew::is_command( text ) ) {
+            regions.push_back( world_logic_cache::parked_vehicle_region( Table, crew::parse( text, 0.0, 0.0 ).vehicle ) );
+        }
+    }
+    return world_logic_cache::with_bound_regions( Table, std::move( regions ) );
 }
 
 // with world.regions and no EU07_WORLD_REPLAY_ORDER: the statements of the start regions of the table, in the order of the tape, then
@@ -837,18 +861,42 @@ state_serializer::keep_regions( std::shared_ptr<deserializer_state> const &State
     // the snapshot to be put over the scenery was taken with these regions loaded after the start, in this order: they load so
     // again, so the tables of the scenery fill as they did then
     load_region_groups( snapshot::requested_region_groups() );
+    load_start_vehicle_region();
+}
+
+void
+state_serializer::load_start_vehicle_region() {
+
+    if( m_regions.state == nullptr ) {
+        return;
+    }
+    auto const &table { m_regions.state->replaytable };
+    auto const region { world_logic_cache::parked_vehicle_region( table, Global.local_start_vehicle ) };
+    if( region == 0 ) {
+        return;
+    }
+    if( auto const waiting { waiting_among( world_logic_cache::with_bound_regions( table, { region } ) ) }; false == waiting.empty() ) {
+        WriteLog( std::format( "Logic regions: the region of the start vehicle \"{}\" loads at once (world.regions)", Global.local_start_vehicle ) );
+        load_regions( waiting );
+    }
 }
 
 void
 state_serializer::load_region_groups( std::vector<std::vector<std::uint64_t>> const &Groups ) {
 
     for( auto const &group : Groups ) {
-        std::vector<std::uint64_t> waiting;
-        std::ranges::copy_if( group, std::back_inserter( waiting ), [ this ]( std::uint64_t const Region ) { return m_regions.waiting.contains( Region ); } );
-        if( false == waiting.empty() ) {
+        if( auto const waiting { waiting_among( group ) }; false == waiting.empty() ) {
             load_regions( waiting );
         }
     }
+}
+
+std::vector<std::uint64_t>
+state_serializer::waiting_among( std::vector<std::uint64_t> const &Regions ) const {
+
+    std::vector<std::uint64_t> waiting;
+    std::ranges::copy_if( Regions, std::back_inserter( waiting ), [ this ]( std::uint64_t const Region ) { return m_regions.waiting.contains( Region ); } );
+    return waiting;
 }
 
 void
@@ -1072,7 +1120,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         auto const placedevents { place_events( *state ) };
         auto const placedtrainsets { place_trainsets( *state ) };
         auto const placedisolated { bind_references( *state ) };
-        state->statements.start_regions = world_logic_cache::with_bound_regions( state->statements, regions_around_vehicles() );
+        state->statements.start_regions = starting_regions( state->statements );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
         auto const includes { state->recorder.includes() };
@@ -2451,6 +2499,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
         for( auto const *vehicle : Scratchpad.trainset.vehicles ) {
             record.regions.push_back( world_logic_cache::statement_region( vehicle->GetPosition().x, vehicle->GetPosition().z ) );
             add_track_regions( record.regions, *vehicle );
+            record.vehicles.push_back( vehicle->name() );
             record.keeps = record.keeps || keeps_regions( *vehicle );
         }
         m_recording->trainsets.push_back( std::move( record ) );

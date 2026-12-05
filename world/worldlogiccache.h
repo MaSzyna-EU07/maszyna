@@ -91,6 +91,10 @@ struct statement_table {
 	// the events placed in regions which events of the whole package set off, each with its region, sorted by the name: a load by
 	// regions keeps a launch of one whose region isn't loaded until it is
 	std::vector<std::pair<std::string, std::uint64_t>> deferred_events;
+	// the vehicles of the consists standing with no driver which went into regions, each with the region of its consist, sorted by
+	// the name: a load by regions loads the region of the vehicle the player starts in, and starts with those of the vehicles the
+	// crew commands of the events name
+	std::vector<std::pair<std::string, std::uint64_t>> parked_vehicles;
 
 	friend bool operator==(statement_table const &, statement_table const &) = default;
 	// the index of the context, added when it differs from the last one
@@ -115,6 +119,9 @@ bool insert_noting(Table_ &Table, Item_ *Item, bool const Noting, Repeated_ cons
 std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Table);
 // the regions with all those bound to any of them by repeated names, sorted, each once. none (0) is left out
 std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions);
+// the region of the consist of the vehicle of the name among the parked vehicles of the table; none (0) for a vehicle which isn't
+// one of them
+std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view Name);
 // the table as bytes: the contexts with the bits of their numbers, then the statements, the offsets as differences, then the
 // bindings and the start regions, in variable-length integers. a cache of another build is never read (the engine hash), so its layout needs no reading
 std::string encode_statements(statement_table const &Table);

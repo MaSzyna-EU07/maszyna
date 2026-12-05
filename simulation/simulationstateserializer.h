@@ -32,12 +32,13 @@ struct deserializer_state {
 	world_logic_cache::statement_table statements;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
 	std::unordered_map<std::string, std::size_t> eventstatements;
-	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles, and whether
-	// any of those keeps regions loaded (simulation::keeps_regions)
+	// the trainsets recorded: their first statement (trainset) and last (endtrainset), the regions of their vehicles and of the
+	// tracks under them, the names of the vehicles, and whether any of those keeps regions loaded (simulation::keeps_regions)
 	struct recorded_trainset {
 		std::size_t first { 0 };
 		std::size_t last { 0 };
 		std::vector<std::uint64_t> regions;
+		std::vector<std::string> vehicles;
 		bool keeps { false };
 	};
 	std::vector<recorded_trainset> trainsets;
@@ -134,6 +135,11 @@ private:
     void load_regions( std::vector<std::uint64_t> const &Regions );
     // loads the regions of each group which still wait, each group at once, in the order given
     void load_region_groups( std::vector<std::vector<std::uint64_t>> const &Groups );
+    // loads the region of the vehicle the player starts in (-v, humanctrlvehicle, the snapshot), with the regions bound to it, if
+    // it's a parked vehicle of a region which waits
+    void load_start_vehicle_region();
+    // the regions given which still wait, in their order
+    std::vector<std::uint64_t> waiting_among( std::vector<std::uint64_t> const &Regions ) const;
     // restores class data from provided stream
     void deserialize_area( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad );

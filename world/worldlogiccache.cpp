@@ -303,6 +303,11 @@ std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std:
 	return Regions;
 }
 
+std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view const Name) {
+	auto const lookup{std::ranges::lower_bound(Table.parked_vehicles, Name, std::less<>{}, [](auto const &Item) { return std::string_view{Item.first}; })};
+	return (lookup != Table.parked_vehicles.end() && lookup->first == Name ? lookup->second : 0);
+}
+
 std::uint32_t statement_table::context_index(context const &Context) {
 	if (contexts.empty() || !(contexts.back() == Context))
 		contexts.push_back(Context);
@@ -338,11 +343,13 @@ std::string encode_statements(statement_table const &Table) {
 	put_varint(bytes, Table.start_regions.size());
 	for (auto const region : Table.start_regions)
 		put_varint(bytes, region);
-	put_varint(bytes, Table.deferred_events.size());
-	for (auto const &[name, region] : Table.deferred_events) {
-		put_varint(bytes, name.size());
-		bytes += name;
-		put_varint(bytes, region);
+	for (auto const *named : {&Table.deferred_events, &Table.parked_vehicles}) {
+		put_varint(bytes, named->size());
+		for (auto const &[name, region] : *named) {
+			put_varint(bytes, name.size());
+			bytes += name;
+			put_varint(bytes, region);
+		}
 	}
 	return bytes;
 }
@@ -366,7 +373,7 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 		if (!get_statement(Bytes, position, offset, segment, result.contexts.size(), item))
 			return false;
 	if (!get_bindings(Bytes, position, result.bindings) || !get_regions(Bytes, position, result.start_regions)
-	    || !get_deferred(Bytes, position, result.deferred_events))
+	    || !get_deferred(Bytes, position, result.deferred_events) || !get_deferred(Bytes, position, result.parked_vehicles))
 		return false;
 	if (position != Bytes.size())
 		return false;

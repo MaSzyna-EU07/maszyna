@@ -122,6 +122,13 @@ TEST_CASE("the statements of the logic cache: their regions of 8192 m, their tra
 	table.statements[1].vehicles = true;
 	// the events of regions which events of the whole package set off
 	table.deferred_events = {{"lt_log", at_zero}, {"lt_log2", far_east}};
+	// the vehicles of the consists standing with no driver, by the name, with the regions of their consists
+	table.parked_vehicles = {{"et22-001", far_east}, {"sm42-002", at_zero}, {"sm42-003", at_zero}};
+	CHECK(world_logic_cache::parked_vehicle_region(table, "sm42-002") == at_zero);
+	CHECK(world_logic_cache::parked_vehicle_region(table, "et22-001") == far_east);
+	CHECK(world_logic_cache::parked_vehicle_region(table, "sm42") == 0);
+	CHECK(world_logic_cache::parked_vehicle_region(table, "ghostview") == 0);
+	CHECK(world_logic_cache::parked_vehicle_region(table, "") == 0);
 	auto const bytes{world_logic_cache::encode_statements(table)};
 	world_logic_cache::statement_table back;
 	REQUIRE(world_logic_cache::decode_statements(bytes, back));
