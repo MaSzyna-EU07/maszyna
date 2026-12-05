@@ -27,14 +27,15 @@ std::string fourcc_name(std::uint32_t const Id) {
 namespace {
 
 std::string_view topology_name(std::uint32_t const Flags) {
+	using enum topology;
 	switch (static_cast<topology>(Flags & primitive_flags::topology_mask)) {
-		case topology::points: return "points";
-		case topology::lines: return "lines";
-		case topology::line_loop: return "line loop";
-		case topology::line_strip: return "line strip";
-		case topology::triangles: return "triangles";
-		case topology::triangle_strip: return "triangle strip";
-		case topology::triangle_fan: return "triangle fan";
+		case points: return "points";
+		case lines: return "lines";
+		case line_loop: return "line loop";
+		case line_strip: return "line strip";
+		case triangles: return "triangles";
+		case triangle_strip: return "triangle strip";
+		case triangle_fan: return "triangle fan";
 		default: return "?";
 	}
 }

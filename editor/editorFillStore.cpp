@@ -105,7 +105,16 @@ void load()
 			{
 				entry = area{};
 				entry.layer = layer;
-				std::string seed, density, spacing, scale, rotation, rotationkind, ground, set, objects, label;
+				std::string seed;
+				std::string density;
+				std::string spacing;
+				std::string scale;
+				std::string rotation;
+				std::string rotationkind;
+				std::string ground;
+				std::string set;
+				std::string objects;
+				std::string label;
 				int groundvalue{1};
 				unsigned seedvalue{0};
 				line >> entry.id >> seed >> seedvalue >> density >> entry.density >> spacing >> entry.spacing >> scale >> entry.scale_min >> entry.scale_max;

@@ -686,6 +686,10 @@ int eu07_application::run()
 {
 	auto frame{0};
 	frame_pacer framepacer;
+	// the window of the test mode is hidden and takes no input: its messages are looked at a few times a second. looked for
+	// every frame, PeekMessage gives up the rest of the time slice of the thread when there are none, which in a short frame
+	// came to a tenth of it
+	auto nextpoll{std::chrono::steady_clock::now()};
 	Timer::subsystem.mainloop_period.start();
 	// main application loop
 	while (!glfwWindowShouldClose(m_windows.front()) && !m_modestack.empty())
@@ -696,7 +700,11 @@ int eu07_application::run()
 		Timer::subsystem.mainloop_total.start();
 		GfxRenderer->Frame_Start();
 		Timer::subsystem.loop_input.start();
-		glfwPollEvents();
+		if (false == Global.test.enabled || std::chrono::steady_clock::now() >= nextpoll)
+		{
+			glfwPollEvents();
+			nextpoll = std::chrono::steady_clock::now() + std::chrono::milliseconds{50};
+		}
 
 		if (m_headtrack)
 			m_headtrack->update();
@@ -1408,7 +1416,11 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	auto const testcommandline{simulation::parse_test_command_line(arguments)};
 	if (false == testcommandline.error.empty())
 	{
-		simulation::test().conclude(simulation::test_result::error, testcommandline.error);
+		if (false == simulation::test().conclude(simulation::test_result::error, testcommandline.error))
+		{
+			// not a test run (--test-no-assets alone): told in the log, as any other start that fails
+			ErrorLog("Bad init: " + testcommandline.error);
+		}
 		return -1;
 	}
 	if (testcommandline.timeout.has_value())
@@ -1513,6 +1525,10 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
+		else if (token == "--test-no-assets")
+		{
+			// taken from the command line above, applied once the settings files are read
+		}
 		else if (token == "--load-snapshot" || token == "--snapshot-at" || token == "--load-snapshot-force")
 		{
 			// taken from the command line above, with their values
@@ -1535,7 +1551,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
-			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds]]"
+			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
@@ -1563,7 +1579,16 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			simulation::test().conclude(simulation::test_result::error, "--test needs a scenery given with -s");
 			return -1;
 		}
+		// the command line wins over test.noassets of the settings files
+		if (testcommandline.no_assets)
+		{
+			Global.test.no_assets = true;
+		}
 		simulation::apply_test_mode_settings();
+		if (Global.test.skip_assets())
+		{
+			WriteLog("test: no textures, sounds, terrain nor models of the scenery loaded, model instances without a name left out (test.noassets)");
+		}
 	}
 
 	// a renderer this build doesn't have: the values of the removed renderers are taken for "default" as eu07.ini is read

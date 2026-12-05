@@ -737,8 +737,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool pick_terrain_target();
 	bool terrain_clicking() const
 	{
-		return m_terrain_tool == terrain_tool::chunks || m_terrain_tool == terrain_tool::spacing || m_terrain_tool == terrain_tool::water || m_terrain_tool == terrain_tool::fill ||
-		       m_terrain_tool == terrain_tool::fields;
+		using enum terrain_tool;
+		return m_terrain_tool == chunks || m_terrain_tool == spacing || m_terrain_tool == water || m_terrain_tool == fill ||
+		       m_terrain_tool == fields;
 	}
 	// fills the outlined area with the material of the chosen palette entry, turned by m_paint_rotation
 	void fill_terrain_area();

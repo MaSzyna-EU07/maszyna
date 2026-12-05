@@ -123,12 +123,13 @@ void change(request const &Request, TDynamicObject const *Activator) {
 	}
 	auto const decision{decide(Request, state_of(*vehicle))};
 	WriteLog("Crew: [" + name + "] " + std::string{describe(decision)});
+	using enum action;
 	switch (decision) {
-	case action::add_front:
-	case action::add_rear:
+	case add_front:
+	case add_rear:
 		add_driver(*vehicle, Request.cab);
 		break;
-	case action::remove:
+	case remove:
 		remove_driver(*vehicle);
 		break;
 	default:

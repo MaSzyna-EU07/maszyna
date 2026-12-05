@@ -311,6 +311,8 @@ class memcells_panel : public ui_panel
   private:
 	// methods
 	void render_list();
+	// a row of the list, for the cell
+	void renderListRow(TMemCell *Cell);
 	void render_cell();
 	void select(TMemCell *Cell);
 	// members

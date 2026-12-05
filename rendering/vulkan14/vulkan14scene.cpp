@@ -82,6 +82,7 @@ std::uint32_t drawn_instances(std::size_t const Count, std::uint32_t const First
 vk14::vertex_layout layout_of(vk14::vertex_kind const Kind)
 {
 	vk14::vertex_layout layout;
+	using enum vk14::vertex_kind;
 	switch (Kind)
 	{
 	case vk14::vertex_kind::scene:
@@ -1600,6 +1601,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		// submodel-based parameters
 		if (walked)
 		{
+			using enum gfx::shader_param_default;
 			switch (entry.defaultparam)
 			{
 			case gfx::shader_param_default::ambient:
@@ -1617,6 +1619,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		}
 		if (Lighting)
 		{
+			using enum gfx::shader_param_default;
 			switch (entry.defaultparam)
 			{
 			case gfx::shader_param_default::ambient:
@@ -1820,21 +1823,22 @@ opengl_material const &vulkan14_renderer::walk_material_data(TSubModel const *Su
 void vulkan14_renderer::walk_program(walk_shader const Program)
 {
 	auto &scene{m_context->scene};
+	using enum walk_shader;
 	switch (Program)
 	{
-	case walk_shader::pick:
+	case pick:
 		m_draw->program = scene.pick.get();
 		break;
-	case walk_shader::pick_surface:
+	case pick_surface:
 		m_draw->program = scene.pick_surface.get();
 		break;
-	case walk_shader::line:
+	case line:
 		m_draw->program = scene.line.get();
 		break;
-	case walk_shader::billboard:
+	case billboard:
 		m_draw->program = scene.billboard.get();
 		break;
-	case walk_shader::freespot:
+	case freespot:
 		m_draw->program = scene.freespot.get();
 		break;
 	}

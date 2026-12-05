@@ -162,7 +162,7 @@ int read_timetable(std::istream &fin, timetable_data &Data) {
 				fin >> s;
 			} while (!(s == "|" || fin.fail()));
 			fin >> Data.LocSeries;
-			fin >> Data.LocLoad; // = s2rE(ReadWord(fin));
+			fin >> Data.LocLoad;
 			do {
 				fin >> s;
 			} while (!(contains(s, "[______________") || fin.fail()));

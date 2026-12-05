@@ -157,7 +157,8 @@ double GetDistanceToEvent(TTrack const *track, basic_event const *event, double 
     if ((1 == krok || seg_len <= dzielnik || seg_len > 1.0 - dzielnik) && iter < 3)
     { // przejście na inny tor
         track = track->Connected(int(sd), sd);
-        start_dist += 1 == krok ? 0 : back ? -segment->GetLength() : segment->GetLength();
+        double const segmentlength { back ? -segment->GetLength() : segment->GetLength() };
+        start_dist += 1 == krok ? 0 : segmentlength;
         if( track != nullptr
          && track->eType == tt_Cross ) {
             // NOTE: tracing through crossroads currently poses risk of tracing through wrong segment

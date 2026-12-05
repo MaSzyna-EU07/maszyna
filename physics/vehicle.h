@@ -12,12 +12,14 @@ http://mozilla.org/MPL/2.0/.
 // Q: 20160805 - odlaczenie pliku fizyki .pas od kompilacji
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include "physics/brakes.h"
 #include "physics/couplerphysics.h"
 #include "physics/derailment.h"
 #include "physics/collision.h"
+#include "physics/bufferstop.h"
 #include "scripting/ladderlogic.h"
 #include "vehicle/derailmotion.h"
 #include "vehicle/odometerreading.h"
@@ -568,6 +570,8 @@ struct TCoupling
 	bool hit_handled{false};
 	double hit_force{0.0};
 	double hit_duration{0.0};
+	// the time since a hit of the pair at this end last crushed [s]: the hit still going on (collision::hit_window)
+	double since_crush{std::numeric_limits<double>::infinity()};
 	// physics.collisions monitor: the log told of the crush of this hit of the pair already
 	bool crush_monitored{false};
 	// the energy the contact of the pair brought to its buffers, for the budget of the crush
@@ -589,6 +593,22 @@ struct TCoupling
 	}
 };
 
+// physics.bufferstops: the buffer stop ahead of an end of the vehicle at a free end of its track, with nothing in
+// between, found at the start of the frame (TDynamicObject::update_track_ends()); see physics/bufferstop.h
+struct track_end_contact
+{
+	std::shared_ptr<bufferstop::installation> stop; // owned by the end of the track, shared by every vehicle meeting it
+	double gap{10000.0}; // from the buffer face of the vehicle to the face of the stop along the track, at the start of the frame [m]
+	// the hit under way: its speed [km/h] at the first touch, the worst it came to, the crush of the end in it, and
+	// whether the log and the scenery were told of it (physics.collisions monitor: what it would be)
+	bool touching{false};
+	double speed{0.0};
+	bufferstop::outcome worst{bufferstop::outcome::none};
+	double vehicle_crush{0.0};
+	bool reported{false};
+	// for the scenery, told on the main thread at the start of the next frame
+	std::optional<bufferstop::notice> pending;
+};
 
 struct speed_control
 {
@@ -714,6 +734,9 @@ class Vehicle
 	int HideDirStatusSpeed{1}; // Predkosc od ktorej lampki kierunku sa wylaczane
 	bool isDoubleClickForMeasureNeeded = {false}; // czy rozpoczecie pomiaru odleglosci odbywa sie po podwojnym wcisnienciu przycisku?
 	float DistanceCounterDoublePressPeriod = {1.f}; // czas w jakim nalezy podwojnie wcisnac przycisk, aby rozpoczac pomiar odleglosci
+	// read in every step with the security system (SecuritySystemCheck()), so kept next to it: before the table of the
+	// diesel-electric drive it took a line of the cache which most vehicles read for nothing else
+	bool ShuntMode = false;
 	TSecuritySystem SecuritySystem;
 	int EmergencyBrakeWarningSignal{0}; // combined with basic warningSignal when manual emergency brake is active
 	horn_supply const &HornSupply() const { return hornSupply; } // of the low and high tone horns (warningSignal 1 and 2)
@@ -803,7 +826,6 @@ class Vehicle
 	double const &AnPos() const { return anPos; } // pozycja sterowania dokladnego (analogowego)
 	void SetAnPos(double const Value) { anPos = Value; }
 	bool ShuntModeAllow = false;
-	bool ShuntMode = false;
 
 	TDESchemeTable DElist;
 	TWiperSchemeTable WiperList;
@@ -868,6 +890,7 @@ class Vehicle
 	bool const &CouplerPhysics() const { return couplerPhysics; }
 	void SetCouplerPhysics(bool const Value) { couplerPhysics = Value; }
 	ByEnd<neighbour_data> Neighbours; // potential collision sources
+	ByEnd<track_end_contact> TrackEnds; // the buffer stops ahead of the ends, past the neighbours there
 	// something out of the ordinary happened (the line breaker knocked out, a derailment), for the sounds to follow up
 	bool EventFlag() const { return eventFlag; }
 	void RaiseEventFlag() { eventFlag = true; }
@@ -1213,6 +1236,10 @@ class Vehicle
 	// physics.derailment new: a coupling of a vehicle off the track pulls this one off the rails sideways, to the Side
 	// (1 the left of its front, -1 the right), with the lateral acceleration [m/s2] of the pull on it
 	void pull_off(int Side, double Acceleration, std::string const &Why);
+	// physics.collisions new: hit on the rails by a vehicle on another track at a switch (vehicle/flankcontact.h), its
+	// wheels climbed the rail: it leaves the rails upright, with physics.derailment new sideways to the Side (1 the left of
+	// its front, -1 the right) with the lateral acceleration [m/s2] of the push, the reason told in the log
+	void DerailFlank(int Side, double Acceleration, std::string const &Why);
 	// physics.collisions new: what the vehicle is for the defaults of its crush and its buffers, the crush curve and the
 	// height of the buffers of an end, and how long the push of its ends held its wheels over the climbing limit
 	collision::vehicle_kind collision_kind() const;
@@ -1231,6 +1258,10 @@ class Vehicle
 	// the force pressing the ends pushes the vehicle off the track (physics.collisions new), the step travelled the
 	// Distance [m]: the flange climbs while the wheels roll on
 	void check_pushed_off(double dt, double Distance);
+	// physics.bufferstops with physics.collisions new: the ends of the vehicle meet the buffer stops ahead of them
+	// (TrackEnds), see physics/bufferstop.h. the velocity takes the hit; a ride-up derails the vehicle onto the stop.
+	// physics.collisions monitor: the log tells what the hit would be, once for a hit, nothing changes
+	void buffer_stop_contact(double dt);
 	// the vehicle leaves the rails in a collision, the reason told in the log, and slides on as the criteria of
 	// derailment.h have it
 	void derail_in_collision(DerailReason Reason, std::string const &Why);
@@ -1238,6 +1269,10 @@ class Vehicle
 	// the rail: it leaves the rails upright, the reason told in the log. Side is the side of its front the way the
 	// switch was thrown to lies on (1 the left, -1 the right, 0 unknown), the way it goes off the track to
 	void derail_forked(int Side, std::string const &Why);
+	// physics.derailment new: the vehicle leaves the rails upright at a switch, as derail_forked() has it, for the
+	// Reason (none: not told, as running forked): it ran through the switch too fast, or the switch run through before
+	// split it (world/switchfork.h). Why goes to the log after "Bad driving: <name> derailed "
+	void derail_at_switch(int Side, derailment::reason Reason, std::string const &Why);
 	bool DirectionForward();
 	bool DirectionBackward(void); /*! kierunek ruchu*/
 	bool EIMDirectionChangeAllow(void) const;
@@ -1624,6 +1659,7 @@ class Vehicle
 	double EnginePowerSourceVoltage() const; // returns voltage of defined main engine power source
 	bool TractionModeSwitch(traction_mode const Mode, range_t const Notify = range_t::consist); // traction selector of a dual-mode vehicle
 	bool GensetSwitch(bool const State, range_t const Notify = range_t::consist); // genset start/stop request
+	bool GensetFuel(double const Litres); // the fuel in the tank of the genset, from a scenery; false without a tank
 	double TractionSourceVoltage() const; // of the vehicle's own source the traction selector picks: the pantographs' or the genset's
 	double TractionSupplyVoltage() const; // what the traction circuit gets: the own source's, or the train's high voltage line's
 	double TractionSupplyMinVoltage() const; // below it the line breaker opens (undervoltage)

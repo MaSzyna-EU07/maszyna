@@ -4,12 +4,59 @@ These are the instructions for every coding agent that works in this repository:
 other tool that reads `AGENTS.md`. `CLAUDE.md` and `GEMINI.md` only point to this file, so a rule is added or changed here, never
 there.
 
+## How to work: think first, keep it simple, change only what the task needs
+
+These rules are against the mistakes coding agents tend to make. The ideas come from Andrej Karpathy's observations, as collected
+in `https://github.com/multica-ai/andrej-karpathy-skills`; the wording here is the project's own. Where one of these rules and a
+project rule in the sections below say different things, the project rule wins. The rules favour care over speed; a trivial task
+doesn't need the whole procedure.
+
+### Before writing code
+
+- Write down what you assume. When something is unclear, ask before you build on a guess.
+- When the request can be read in more than one way, list the readings rather than picking one quietly.
+- When there is a simpler way than the one asked for, say so, and argue against the request where it is wrong.
+- When nobody can answer (a CI or cloud run without a person), don't stop: state the assumption in the PR and go on with the most
+  conservative reading.
+
+### Keep it small
+
+Write the least code that solves the task:
+
+- Nothing beyond what was asked: no extra features, no abstraction for something used once, no error handling for cases that
+  can't happen.
+- No settings or options nobody asked for, except the `eu07.ini` switch that the compatibility rules ("Game data and backward
+  compatibility") ask for whenever a change alters what existing sceneries or vehicles do.
+- If the result looks longer than the problem deserves, rewrite it shorter. Would an experienced reviewer call it overbuilt? Then
+  it is.
+
+### Change only what the task needs
+
+- Leave neighbouring code, comments and formatting alone, and don't refactor what works.
+- Fit the code around it in naming and layout. New code still follows the Sonar rules below (explicit lambda captures,
+  `std::ranges`, `std::format`, no nested `?:` and the rest), even where the old code around it doesn't.
+- Remove what your own change left unused (includes, variables, functions). Dead code that was there before stays; mention it
+  instead.
+- Every changed line should be explainable by the request.
+
+### Work towards a check
+
+Turn the task into something that can be checked, and keep going until the check passes:
+
+- a bug fix starts with a test that shows the bug, then makes it pass;
+- new validation comes with tests for the bad input;
+- a refactor passes the same tests before and after.
+
+For a task of several steps, write a short plan first, each step with how you will check it, for example
+`1. <step> -> check: <how>`. A clear check lets you work without asking at every turn; a vague one ("make it work") doesn't. The
+rules are doing their job when diffs carry fewer unrelated changes, fewer rewrites are needed, and questions come before the code
+rather than after the mistake.
+
 ## The code builds and works with GCC, not only MSVC
 
-The Linux CI (`.github/workflows/build.yml`) builds with GCC 13 on ubuntu-24.04, through the Sonar build-wrapper, and `sonar.yml`
-analyses that build once it has passed. A change that compiles with MSVC only fails there, and a failed GCC build also leaves Sonar
-without an analysis of the PR. So every change has to compile with GCC, and behave the same with it, as well as with MSVC. The CI
-builds with `-DWITH_BETTER_RENDERER=OFF` and Sonar excludes `betterRenderer/`, so that part is neither built on CI nor analysed.
+The "Linux x64 / GCC" job of `.github/workflows/build_bin.yml` builds with GCC 13 on ubuntu-24.04, and it has to pass. A change
+that compiles with MSVC only fails there, as a failed "Build binaries" check. So every change has to compile with GCC, and behave the
+same with it, as well as with MSVC.
 
 Where no GCC is at hand, read the new code for what MSVC lets through and GCC doesn't:
 
@@ -39,8 +86,9 @@ Any bug or vulnerability on the new code lowers its rating below A, so each one 
 positive). Code smells count only together, through the maintainability rating, so a single one rarely fails the gate, but many in a
 large PR can. A hotspot is reviewed by marking it in SonarCloud as safe or fixed, which is the user's step there, not a reason to
 rewrite the code. A remark that doesn't fail the gate doesn't have to be fixed. Leave large restructurings that only answer such a
-remark (splitting a class or a file, rewriting a working algorithm) out of the PR. The analysis runs on the GCC build, so a PR that
-fails to build with GCC gets no analysis at all, and so it doesn't pass the gate.
+remark (splitting a class or a file, rewriting a working algorithm) out of the PR. Sonar doesn't compile anything: it analyses the
+compilation database that `build.yml` writes at configure time, so a PR that fails to build with GCC still gets an analysis, and the
+break shows up as the failed "Build binaries" check instead.
 
 Fixing a remark must not change what the code does:
 
@@ -137,26 +185,26 @@ couplers, collisions, derailment) and `vehicle/` (the vehicle in the scenery, th
 - The renderer and the rest of the simulator outside `physics/` and `vehicle/` read a vehicle through `TDynamicObject` (its
   dimensions, speed, active cab, lights), not through `physics/vehicle.h`.
 
-## Renderers: the move to OpenGL 4.6 and Vulkan
+## Renderers: OpenGL 4.6 and Vulkan
 
-The renderers on `master` are to be replaced. `feat/gl46-migration` (PR #216, a draft with milestone 27.04, to be merged after the
-26.11 release) replaces the OpenGL 3.3 renderer with an OpenGL 4.6 core one and adds a Vulkan 1.4 renderer beside it. It also
-removes the legacy OpenGL 2.1, the OpenGL ES / ANGLE and the NVRHI (`betterRenderer/`) paths.
+On `staging` the game draws with an OpenGL 4.6 core renderer (`rendering/opengl46/`, the default) or a Vulkan 1.4 one
+(`rendering/vulkan14/`). The code they share is in `rendering/common/`, and `rendering/nullrenderer.*` draws nothing
+(`gfxrenderer null`, used by test runs). Both came with `feat/gl46-migration` (#468 and #525, 2026-11-27). The legacy OpenGL 2.1,
+OpenGL 3.3, OpenGL ES / ANGLE and NVRHI (`betterRenderer/`) paths are gone. `docs/opengl46-renderer.md` describes the OpenGL 4.6
+renderer.
 
-- `betterRenderer/` will be removed. Don't put work into it.
-- On that branch, of the `rendering/opengl*` files only `openglcamera.*` and `openglmatrixstack.*` stay. The whole
-  `rendering/opengl33*` family and the rest of the legacy `rendering/opengl*` go, and the new renderers are in
-  `rendering/opengl46/`, `rendering/vulkan14/` and `rendering/common/`. The shared `rendering/renderer.*`, `geometrybank.*`,
-  `particles.*` and the like stay. The shaders move from `shaders/` to `shaders/ogl46/` and `shaders/vk14/`.
-- So a change on `master` to the code that goes away, or to the shaders, may be pointless. Keep it to fixes and to what a feature
-  on `master` needs in order to be drawn at all. For such a change, say in the PR where `feat/gl46-migration` has the counterpart,
-  or that the branch already carries the change.
+- Of the `rendering/opengl*` files only `openglcamera.*` and `openglmatrixstack.*` are left beside the new renderers. The shared
+  `rendering/renderer.*`, `geometrybank.*`, `particles.*` and the like are used by both.
+- The shaders are in `shaders/ogl46/` and `shaders/vk14/`. `shaders/README.md` says how their SPIR-V is built.
+- `master` keeps the old renderers until `staging` goes into it. A renderer change goes to `staging`, like any other change.
 
 ## Building, testing and running
 
 - The unit tests (`tests/unit`) run at the end of the build, which prints `Unit tests: N/N passed` and fails on any failed case.
   `-DWITH_TESTS=OFF` builds the game without them.
-- A new feature goes on its own branch from `master`, not on whatever branch is checked out. Say which branch the work lands on
+- A new feature or fix goes on its own branch from `staging`, not on whatever branch is checked out, and its pull request targets
+  `staging`. `staging` goes into `master` through one pull request before a release. When something is merged into `master`
+  directly, it is merged back into `staging` too, so that a branch from `staging` has it. Say which branch the work lands on
   before the first edit. A fresh worktree has empty submodules, so it doesn't build until they are filled.
 - The editor runs a script when `EU07_EDITOR_SELFTEST=<file>` is set: one command per line, `#` for comments. The commands are in
   `application/editormodeselftest*.cpp` (`camera`, `wait`, `select`, `lay`, `screenshot`, `save`, `quit` and many more).
