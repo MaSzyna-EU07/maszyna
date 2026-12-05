@@ -1,0 +1,44 @@
+{
+  "description": "An EN57 (electro-pneumatic brake) on the line of eu07_td_downgrade_w4_signal, 20 per mille, at the 80 km/h of its timetable, which doesn't stop at Dol, to the signal at stop. On 20 per mille it has to keep braking to hold its speed: it is to hold it just below the limit, not some km/h lower, as it did with the pull of the gradient forecast over the whole time a pneumatic brake takes to respond.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_downgrade_w4_signal.scn",
+  "timetable": "td_downgrade80.txt",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp/en57_v2 EN57-1000ra EN57RA_GSO_WKM1_KM_NS_N 0 headdriver 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_s dynamic pkp/en57_v2 EN57-1000s EN57S_WKM1_KM_NS_S 0 nobody 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_rb dynamic pkp/en57_v2 EN57-1000rb EN57RB_GSO_WKM1_KM_NS 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "expect": "standstill",
+  "duration": 600,
+  "timeout": 900,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "max_speed",
+      "limit": 80,
+      "tolerance": 3
+    },
+    {
+      "type": "keeps_moving",
+      "moving_speed": 20,
+      "min_speed": 77,
+      "from_distance": 900,
+      "until_distance": 1800
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 1.0,
+      "hold": 20,
+      "min_distance": 2500,
+      "max_distance": 2700
+    }
+  ]
+}

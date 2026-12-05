@@ -1,0 +1,43 @@
+{
+  "description": "A 36WEa (Impuls, three cars, electro-pneumatic brake blended with the electric one) on the line of 45we_td_downgrade09_restriction: 9 per mille, 60 km/h for the first 600 m of the gradient, then the 80 km/h of the timetable, to the signal at stop. It is to hold the speed with the power or the brake, not with the two in turn.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_downgrade09_restriction.scn",
+  "timetable": "td_downgrade80.txt",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp/impuls_v1 36WEa-014a 36WEa-A_KD 0 headdriver 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_b dynamic pkp/impuls_v1 36WEa-014b 36WEa-B_KD 0 nobody 255 0 enddynamic",
+      "node -1 0 {{vehicle}}_c dynamic pkp/impuls_v1 36WEa-014c 36WEa-C_KD 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "expect": "standstill",
+  "duration": 600,
+  "timeout": 900,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "max_speed",
+      "limit": 80,
+      "tolerance": 3
+    },
+    {
+      "type": "power_brake_switches",
+      "from_distance": 50,
+      "to_distance": 2300,
+      "at_most": 8
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 1.0,
+      "hold": 20,
+      "min_distance": 2500,
+      "max_distance": 2700
+    }
+  ]
+}
