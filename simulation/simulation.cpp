@@ -132,27 +132,33 @@ state_manager::init_scripting_interface() {
     simulation::test().init_result_cell();
 }
 
+namespace {
+
+// the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
+// for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
+void tellDerailment( std::string const &Name, std::string const &Text, derailment::notice const &Notice, TDynamicObject const &Vehicle ) {
+
+    if( auto *cell { Memory.find( Name ) } ) {
+        cell->UpdateValues(
+            Text,
+            Notice.velocity,
+            static_cast<double>( static_cast<int>( Notice.why ) ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( Name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
+}
+
+} // namespace
+
 void
 state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) {
 
     WriteLog( "derailment: " + derailment::describe( Notice ) );
     auto const text { derailment::cell_text( Notice ) };
-    // the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
-    // for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
-    auto const tell { [ & ]( std::string const &Name ) {
-        if( auto *cell { Memory.find( Name ) } ) {
-            cell->UpdateValues(
-                text,
-                Notice.velocity,
-                static_cast<double>( static_cast<int>( Notice.why ) ),
-                basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
-        }
-        if( auto *launched { Events.FindEvent( Name ) } ) {
-            Events.AddToQuery( launched, &Vehicle );
-        }
-    } };
-    tell( std::string( derailment_name ) );
-    tell( derailment::derailed_name( Vehicle.name() ) );
+    tellDerailment( std::string( derailment_name ), text, Notice, Vehicle );
+    tellDerailment( derailment::derailed_name( Vehicle.name() ), text, Notice, Vehicle );
     Blackbox.derailed( &Vehicle, Notice );
     test().vehicle_derailed( Vehicle, Notice );
 }
