@@ -35,6 +35,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <memory>
 
+// the snow the vehicles throw up hanging in the air over the tracks (vehicle/snowwake.h)
+namespace snow_wake { class Haze; }
+
 class script_screen; // scripting/scriptscreens.h
 namespace simulation::snapshot {
 class record; // simulation/simulationsnapshot.h
@@ -638,6 +641,10 @@ private:
     // moving part and other external sounds
     sound_source m_startjolt { sound_placement::general }; // movement start jolt, played once on initial acceleration at slow enough speed
     bool m_startjoltplayed { false };
+    bool m_snowwake { false }; // it's among the vehicles throwing up a cloud of snow (gfx.snow.wake), particle_manager::insert_snow_wake()
+    double m_snowahead { 0.0 }; // m, the snow lying on the track just before the vehicle, not yet cleared by its axles
+    double m_snowlifted { 0.0 }; // m, the snow it throws up: before it, or beside the track behind a vehicle which cleared it (snow_wake::Lifted())
+    float m_snowthrown { 0.f }; // 0..1, how much of a cloud it makes of that at its speed, in the snow as it lies now (snow_wake::Strength())
     ByEnd<coupler_sounds> m_couplersounds; // always front and rear
     std::vector<pantograph_sounds> m_pantographsounds; // typically 2 but can be less (or more?)
     std::vector<door_sounds> m_doorsounds; // can expect symmetrical arrangement, but don't count on it
@@ -709,6 +716,12 @@ private:
   public:
     // where the strip of a pantograph meets the wire, world space
     glm::dvec3 pantograph_head( TAnimPant const &Pantograph ) const;
+    // how much snow it throws up now, 0..1 (snow_wake::Strength()): none without the snow on the tracks in the physics
+    float snow_thrown() const {
+        return m_snowthrown; }
+    // the vehicle stirs the air over its track in an update of Timedelta seconds: the slices of the haze of the snow under it,
+    // from buffer to buffer, take what it throws up (snow_wake::Haze, gfx.snow.wake)
+    void stir_snow_haze( snow_wake::Haze &Into, double const Timedelta ) const;
   private:
     // forked running (world/switchfork.h): a switch thrown under the train put two axles following each other on its
     // two ways. the vehicle whose axle came to the points after the throw keeps watch: of its two bogies, or of its end

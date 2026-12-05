@@ -198,6 +198,68 @@ With `gfx.wetsurfaces yes` (off by default) the OpenGL 4.6 renderer shows the wa
 surfaces in the open, as the physics has them on the rails: darker and glossier where wet, glassy where iced; none under a roof, a
 bridge, in a tunnel or under the snow.
 
+## Snow thrown up by the trains
+
+A vehicle going through loose snow throws up a cloud of it (`gfx.snow.wake`, with `gfx.snow` and `physics.snow` on: it comes
+from the snow lying on the tracks). How much depends on the snow and on the speed: none from a few millimetres, from wet or packed
+snow hardly any, the full cloud from 10 cm of dry powder; hardly any up to 10 km/h, the full cloud from about 35 km/h. The first
+vehicle meets the snow on the track, the ones behind it lift what lies beside the track; in a tunnel none lies there.
+
+`gfx.snow.wake` has three levels:
+
+| `gfx.snow.wake` | what is drawn |
+|---|---|
+| `no` | nothing |
+| `medium` (the default; `yes` is the same) | the haze of the snow on a map of 3 m a texel, and up to 700 particles a vehicle for the 32 vehicles nearest the camera within 110 m of it |
+| `max` | the haze on a map of 1.5 m a texel, and up to 1400 particles a vehicle for the 48 vehicles nearest the camera within 200 m of it |
+
+The cloud has two parts:
+
+- **the haze**: the snow hanging in the air over the track. Each vehicle stirs the air over the places under it; the cloud is
+  low and thin under the first vehicle, grows along the train up to the roofs, rolls up higher and wider than the train behind
+  its last vehicle, where it is thickest, follows the train a little, drifts with the wind at the ground, and thins and settles:
+  thick for a few seconds, gone in 10 to 15, sooner in the wind. The renderers draw it as fog: a map of the ground 768 m
+  across around the camera holds how thick the haze is, how high it reaches and at what height it lies, and the fog volume of the
+  main view takes it into its density. So it is lit as the fog is (the sun and its shadows, the shadows of the clouds, the lamps
+  and the headlights, which show as beams in it), it has the colour of the light around, not white whatever the light, and it
+  costs the same however many vehicles there are. It needs the fog volume (`gfx.fog 1`, the default); with the fog drawn along
+  the ray only (`gfx.fog 0`) there is no haze;
+- **the particles**: soft puffs coming out from under the floor all along a vehicle, thrown out to either side, gone in two or
+  three seconds. They are the detail of the cloud next to the camera, and all of it in the views which have no fog volume (the
+  mirrors, the reflections): the vehicles further from the camera than the table says throw none.
+
+Only what can be seen is worked out:
+
+- the haze goes into the map only where the main view can show it: within the distance the fog lets one see (twice the
+  fog range, where the renderers stop drawing the scenery as well; and the depth of the fog volume, `gfx.fog.range`), over the ground the view takes in, with a margin of 10 degrees to
+  either side and 30 m all around the camera. The fog volume of the main view is the only reader of the map; with a headset, more
+  viewports or the debug camera the haze is worked out all around;
+- the vehicles stir the haze as far as it can be seen and as far beyond as the camera gets while a cloud hangs (15 s at the
+  speed of the camera), 900 m at most. A camera standing in thick fog leaves the trains it can't see alone; one in a train
+  at speed stirs all of the 900 m;
+- the air inside the vehicle the camera is in is clear of the haze (the box of its width, height and length), so the cab doesn't
+  fill with it when the train meets another one or runs in its own cloud;
+- a vehicle standing, or on a track with no snow to lift, throws no particles and holds no source of them.
+
+The debug panel shows how many slices of the haze are in the map and how much of the map was given to the gpu in the frame.
+
+Why the cloud isn't made of particles alone: it was at first, with a source under each wheel set and particles kept for up to
+half a minute. A vehicle then took 48 000 places of particles (all of them simulated and looked through every frame, used or
+not), the particles of a long train in deep powder were half a million billboards of 2.4 m drawn over one another, and behind
+the last vehicle the sources of its wheel sets showed as separate jets. The haze has no such places, and the particles take 700
+or 1400 places a vehicle, only for the vehicles within the reach of the particles of the camera (110 or 200 m).
+
+The sources of the particles are a fixed number, 32 at `medium` and 48 at `max`, made together the first time a vehicle throws up
+snow within their reach of the camera, so the storage of the particles on the gpu is laid out once and a train coming near doesn't
+make it lay them out again, and a train far from the camera costs no particles at all. Their places grow with the fidelity of the
+smoke, up to 131 072 for all the sources together (a quarter of the places of particles of the gpu).
+A vehicle stirs the haze from the first time it throws up snow. While it's within the reach of the particles it's lent a free
+source, the nearest to the camera first, and keeps it up to a tenth further than the reach. A source given back (the vehicle went
+beyond that, left the tracks, or a snapshot was put back) throws no more and is lent again only once the particles it threw are
+gone, so none of them goes over to another vehicle. When there are more vehicles within the reach than sources, one 25 m or more
+nearer the camera than the furthest with a source gets that source once its particles are gone; the ones without a source show
+their cloud with the haze. Putting a snapshot back clears the haze, which hung where the vehicles were before.
+
 ## In a network session and in a test run
 
 The weather model isn't kept the same on the machines of a network session yet: each would work out a weather of its own from

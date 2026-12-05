@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Driver.h"
+#include "vehicle/snowwake.h"
 #include "utilities/Logs.h"
 #include "utilities/inionlysettings.h"
 #include "utilities/utilities.h"
@@ -2561,6 +2562,12 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         else if( ( level == "surfaces" ) || ( level == "1" ) ) { gfx_snow = 1; }
         else { gfx_snow = 2; } }
     else if( Token == "gfx.wetsurfaces" ) { readswitch( gfx_wetsurfaces ); }
+    else if( Token == "gfx.snow.wake" ) {
+        // no, medium or max; yes, as of a switch, is medium
+        Parser.getTokens( 1 );
+        std::string level;
+        Parser >> level;
+        gfx_snow_wake = snow_wake::ParseLevel( level ); }
     else if( Token == "gfx.skyvisibility.fog" ) { readswitch( gfx_skyvisibility_fog ); }
     else if( Token == "gfx.skyvisibility.tunnels" ) { readswitch( gfx_skyvisibility_tunnels ); }
     else if( Token == "gfx.tunnelflags" ) { readswitch( gfx_tunnelflags ); }
@@ -3203,6 +3210,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
         export_as_text( Output, "gfx.snow", std::string{ snowlevels[ static_cast<std::size_t>( std::clamp( gfx_snow, 0, 2 ) ) ] } );
     }
     export_as_text( Output, "gfx.wetsurfaces", gfx_wetsurfaces );
+    {
+        std::array<std::string_view, 3> const wakelevels { "no", "medium", "max" };
+        export_as_text( Output, "gfx.snow.wake", std::string{ wakelevels[ static_cast<std::size_t>( std::clamp( gfx_snow_wake, 0, 2 ) ) ] } );
+    }
     export_as_text( Output, "gfx.skyvisibility.fog", gfx_skyvisibility_fog );
     export_as_text( Output, "gfx.skyvisibility.tunnels", gfx_skyvisibility_tunnels );
     export_as_text( Output, "gfx.tunnelflags", gfx_tunnelflags );

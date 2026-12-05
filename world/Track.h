@@ -443,7 +443,8 @@ public:
     float Friction() const;
     // the snow lying on the track at Distance from its start, m over the ground (environment/snowcover.h): what the weather
     // brought since a vehicle last went over that place, no more than lies around it. 0 with physics.snow off
-    double snow_at( double const Distance ) const;
+    // Slack: m around the stretch a passage cleared which counts as cleared too (the axles of the physics step over it)
+    double snow_at( double const Distance, double const Slack = 1.0 ) const;
     // a vehicle goes over the place at Distance: it pushes the snow lying there away
     void snow_cleared( double const Distance );
     // the wheels of a vehicle go over the place at Distance: they take off a part of what lies on the heads of the rails

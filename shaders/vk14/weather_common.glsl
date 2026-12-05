@@ -67,6 +67,15 @@ layout(std140, set = PASS_SET, binding = WEATHER_UBO) uniform weather_ubo
 	// what lies on the heads of the rails and the surfaces in the open (environment/railsurface.h, the state the adhesion of the
 	// rails comes from): x the water, y the ice, z the leaves, 0..1, w the ice on the wires of the catenary, mm
 	vec4 surface_state;
+	// the haze of the snow the vehicles throw up (gfx.snow.wake, gl::weather_ubs::snow_wake_*, snow_wake_map): xy world x and z of
+	// the middle of its map from the camera, z the height the bases of its texels are from, from the camera, w 1 when it holds any
+	vec4 snow_wake_origin;
+	// x: 1 / the side of the map, m, y: texels across it, z: the share of the side the haze fades out over at its edge, w: how much
+	// the haze billows, 0..1
+	vec4 snow_wake_params;
+	// the vehicle the camera is in, whose air is clear of that haze: the world around the camera of the fog volume
+	// to the box of the vehicle, -1 .. 1 inside. all zero when the camera is in none
+	mat4 snow_wake_clear;
 	cloud_layer_s cloud_layers[MAX_CLOUD_LAYERS];
 };
 
