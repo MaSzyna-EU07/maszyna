@@ -4450,7 +4450,7 @@ msgid "The first and the last selected node are at one place along the road: the
 msgstr "Pierwszy i ostatni zaznaczony węzeł leżą w jednym miejscu drogi: nie ma między nimi pochylenia"
 
 msgid "The vertical profile of the selected road, in a window of its own"
-msgstr "Profil podłużny zaznaczonej drogi, w osobnym oknie"
+msgstr "Profil pionowy zaznaczonej drogi, w osobnym oknie"
 
 msgid "Split the selected track at the cursor, a break of the grade at the height of the ground"
 msgstr "Podziel zaznaczony tor przy kursorze, załamanie niwelety na wysokości terenu"
