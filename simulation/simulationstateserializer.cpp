@@ -47,8 +47,11 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "simulation/logicregions.h"
 #include "world/SleeperWorker.h"
+#include "simulation/simulationsnapshotworld.h"
 
+#include <algorithm>
 #include <format>
+#include <iterator>
 #include <unordered_set>
 #include <ranges>
 #include <map>
@@ -522,6 +525,11 @@ start_order( world_logic_cache::statement_table const &Table ) {
     if( false == Global.world_regions || std::getenv( "EU07_WORLD_REPLAY_ORDER" ) != nullptr || Table.start_regions.empty() ) {
         return order;
     }
+    if( snapshot::requested_whole_logic() ) {
+        // the tables of the scenery fill in the order the statements load, and the snapshot holds the places in them
+        WriteLog( "world.regions: the whole logic is loaded, as the snapshot to be loaded was taken in a session which loaded it whole" );
+        return order;
+    }
     if( world_geometry::current_scenery_placement() != nullptr ) {
         // world.planet: the placement on the body goes as the load ends, and a region loaded later would read its points without it
         WriteLog( "world.regions: the whole logic is loaded, as the scenery is placed on the body (world.planet) and a region loaded later would miss the placement" );
@@ -811,9 +819,11 @@ void
 state_serializer::keep_regions( std::shared_ptr<deserializer_state> const &State ) {
 
     m_regions = {};
+    m_lateregions.reset();
     if( false == State->partial ) {
         return;
     }
+    m_lateregions.emplace();
     auto const &table { State->replaytable };
     for( std::size_t index = 0; index < table.statements.size(); ++index ) {
         auto const region { table.statements[ index ].region };
@@ -824,6 +834,33 @@ state_serializer::keep_regions( std::shared_ptr<deserializer_state> const &State
     if( false == m_regions.waiting.empty() ) {
         m_regions.state = State;
     }
+    // the snapshot to be put over the scenery was taken with these regions loaded after the start, in this order: they load so
+    // again, so the tables of the scenery fill as they did then
+    load_region_groups( snapshot::requested_region_groups() );
+}
+
+void
+state_serializer::load_region_groups( std::vector<std::vector<std::uint64_t>> const &Groups ) {
+
+    for( auto const &group : Groups ) {
+        std::vector<std::uint64_t> waiting;
+        std::ranges::copy_if( group, std::back_inserter( waiting ), [ this ]( std::uint64_t const Region ) { return m_regions.waiting.contains( Region ); } );
+        if( false == waiting.empty() ) {
+            load_regions( waiting );
+        }
+    }
+}
+
+void
+state_serializer::load_waiting_regions() {
+
+    if( m_regions.waiting.empty() ) {
+        return;
+    }
+    std::vector<std::uint64_t> regions;
+    regions.reserve( m_regions.waiting.size() );
+    std::ranges::copy( std::views::keys( m_regions.waiting ), std::back_inserter( regions ) );
+    load_regions( regions );
 }
 
 void
@@ -892,6 +929,9 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
         auto const lookup { m_regions.waiting.find( region ) };
         indices.insert( indices.end(), lookup->second.begin(), lookup->second.end() );
         m_regions.waiting.erase( lookup );
+    }
+    if( m_lateregions.has_value() ) {
+        m_lateregions->push_back( Regions );
     }
     std::ranges::sort( indices );
     // the consists after the rest, in the order of the tape, and only once the tracks of the regions are joined, as the firstinit of a

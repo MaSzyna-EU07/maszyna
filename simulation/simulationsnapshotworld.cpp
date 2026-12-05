@@ -167,6 +167,9 @@ void capture_header(document &Document)
 	header.set("seed", Global.random_seed);
 	header.set("timer", Timer::GetTime());
 	capture_fingerprint(header);
+	// with world.regions: the regions loaded after the start, which a session putting the snapshot over its scenery loads first
+	if (auto const &late{State.late_regions()}; late.has_value())
+		header.set("regions", region_groups_text(*late));
 }
 
 void capture_time(document &Document)
@@ -1091,6 +1094,11 @@ bool check_scenery(record const &Header, bool const Force, apply_summary &Summar
 		    std::format("the snapshot was taken with random seed {}, the scenery was loaded with {}: what it draws at random while it loads may differ", seed,
 		                Global.random_seed));
 	}
+	if (Header.has("regions") != State.late_regions().has_value())
+	{
+		Summary.notes.emplace_back(std::format("the snapshot was taken in a session which loaded the logic of the scenery {}, this one loaded it {} (world.regions)",
+		                                       Header.has("regions") ? "by regions" : "whole", State.late_regions().has_value() ? "by regions" : "whole"));
+	}
 	record now;
 	capture_fingerprint(now);
 	auto const changed{fingerprint_changes(Header, now)};
@@ -1184,6 +1192,9 @@ basic_event *find_event(std::string const &Name, int const Sibling)
 
 document capture()
 {
+	// a scenery loaded by regions (world.regions) loads the regions still waiting first: the snapshot holds the whole logic then,
+	// the launches of events kept for regions not loaded among the rest, and a session putting it over its scenery loads them all
+	State.load_waiting_regions();
 	document result;
 	capture_header(result);
 	capture_time(result);
@@ -1335,6 +1346,28 @@ std::string requested_player_vehicle()
 		return {};
 	auto const players{pending->of("player")};
 	return players.empty() ? std::string{} : players.front()->name;
+}
+
+bool requested_whole_logic()
+{
+	auto const *pending{accepted_pending()};
+	auto const *header{pending != nullptr ? pending->header() : nullptr};
+	return header != nullptr && false == header->has("regions");
+}
+
+std::vector<std::vector<std::uint64_t>> requested_region_groups()
+{
+	auto const *pending{accepted_pending()};
+	auto const *header{pending != nullptr ? pending->header() : nullptr};
+	if (header == nullptr || false == header->has("regions"))
+		return {};
+	auto groups{region_groups(header->text("regions"))};
+	if (false == groups.has_value())
+	{
+		ErrorLog(std::format("snapshot: \"{}\": the regions of its header can't be read, the regions it was taken with aren't loaded", requested().requests.load));
+		return {};
+	}
+	return std::move(*groups);
 }
 
 void start()

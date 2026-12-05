@@ -15,8 +15,11 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 
 #include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
+#include <vector>
 
 namespace simulation {
 
@@ -107,6 +110,11 @@ public:
 	// with world.regions: loads from the logic cache the regions around the vehicles which aren't loaded yet, looking once a second of
 	// the simulation time, so every run looks at the same moments. nothing once all are loaded, nor for a scenery loaded whole
 	void update_regions( double Deltatime );
+	// with world.regions: the regions loaded after the start of a scenery loaded by regions, in groups each loaded at once, in the order
+	// they were loaded in; nullopt for a scenery loaded whole. a snapshot keeps them, as the tables of the scenery fill in that order
+	std::optional<std::vector<std::vector<std::uint64_t>>> const &late_regions() const { return m_lateregions; }
+	// with world.regions: loads every region of the logic still waiting, at once. nothing for a scenery loaded whole
+	void load_waiting_regions();
 
 private:
 // methods
@@ -124,6 +132,8 @@ private:
     void keep_regions( std::shared_ptr<deserializer_state> const &State );
     // replays the statements of the regions, in the order of the tape, and initializes what they made
     void load_regions( std::vector<std::uint64_t> const &Regions );
+    // loads the regions of each group which still wait, each group at once, in the order given
+    void load_region_groups( std::vector<std::vector<std::uint64_t>> const &Groups );
     // restores class data from provided stream
     void deserialize_area( cParser &Input, scene::scratch_data &Scratchpad );
     void deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad );
@@ -188,6 +198,8 @@ private:
         std::map<std::uint64_t, std::vector<std::size_t>> waiting;
         double sincecheck { 0.0 };
     } m_regions;
+    // with world.regions: the groups of regions loaded after the start (late_regions())
+    std::optional<std::vector<std::vector<std::uint64_t>>> m_lateregions;
 };
 
 } // simulation

@@ -227,6 +227,13 @@ bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
 std::string fingerprint_changes(record const &Saved, record const &Now);
+// the regions of the logic a session loaded after its start (world.regions), in groups each loaded at once, in the order they were
+// loaded in. the tables of the scenery fill in that order, and the places in them ("#12") and the fingerprint hold only for a scenery
+// loaded the same way, so a snapshot of a session loaded by regions keeps them in its header ("regions"), and a session which puts
+// it over its scenery loads them again first. as text: "start", then "|" ahead of each group, its regions in hexadecimal parted by ","
+std::string region_groups_text(std::vector<std::vector<std::uint64_t>> const &Groups);
+// the groups the text gives. returns: nullopt where the text isn't such a list
+std::optional<std::vector<std::vector<std::uint64_t>>> region_groups(std::string_view Text);
 // the file to write in place of File, which is taken already: "<stem>_2<extension>", "<stem>_3<extension>"... the first
 // one which isn't. returns: File itself if it isn't taken
 std::string free_file(std::string const &File);

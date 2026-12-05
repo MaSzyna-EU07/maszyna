@@ -72,6 +72,12 @@ public:
 	// with world.regions: loads the regions of the logic the vehicles came near
 	void
 	    update_regions( double const Deltatime ) { m_serializer.update_regions( Deltatime ); }
+	// with world.regions: the groups of regions loaded after the start of a scenery loaded by regions, nullopt for one loaded whole
+	std::optional<std::vector<std::vector<std::uint64_t>>> const &
+	    late_regions() const { return m_serializer.late_regions(); }
+	// with world.regions: loads every region of the logic still waiting
+	void
+	    load_waiting_regions() { m_serializer.load_waiting_regions(); }
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
