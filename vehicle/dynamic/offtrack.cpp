@@ -417,6 +417,8 @@ void TDynamicObject::begin_off_track() {
     // each vehicle its own way of going off, from the seed of the run (the same seed, the same way)
     auto const scatter { derail_motion::draw_scatter( derail_motion::seed_of( Global.random_seed, physics->Name ) ) };
     physics->OffTrack.begin( start, shape, m_offtracksite, scatter );
+    // its ends as crushed in the collision that derailed it, if one did
+    physics->OffTrack.crushed( physics->Couplers[ VehicleEnd::front ].crush, physics->Couplers[ VehicleEnd::rear ].crush );
     m_pulledoff = {};
     m_offtracklogdue = 0.0;
     m_offtrackslowdue = 0.0;

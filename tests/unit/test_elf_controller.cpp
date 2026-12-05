@@ -459,8 +459,9 @@ TEST_CASE("elf holding brake: it comes back when the demand drops to zero at sta
 }
 
 TEST_CASE("elf holding brake: two Elfs coupled let it go as one does") {
-	elf one{{data::plain}, elf_delay};
-	elf two{{data::plain, data::plain}, elf_delay};
+	using enum data;
+	elf one{{plain}, elf_delay};
+	elf two{{plain, plain}, elf_delay};
 	REQUIRE(one.ready);
 	REQUIRE(two.ready);
 	REQUIRE(two.unit.size() == 6);

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <string_view>
 
 namespace vk14
 {
@@ -88,8 +89,12 @@ struct rendering_call
 struct barrier_call
 {
 	VkDependencyFlags flags;
-	std::uint32_t memory_count, buffer_count, image_count;
-	std::size_t memory, buffers, images;
+	std::uint32_t memory_count;
+	std::uint32_t buffer_count;
+	std::uint32_t image_count;
+	std::size_t memory;
+	std::size_t buffers;
+	std::size_t images;
 };
 struct pipeline_call
 {
@@ -114,8 +119,10 @@ struct constants_call
 };
 struct vertex_buffers_call
 {
-	std::uint32_t first, count;
-	std::size_t buffers, offsets;
+	std::uint32_t first;
+	std::uint32_t count;
+	std::size_t buffers;
+	std::size_t offsets;
 };
 struct index_buffer_call
 {
@@ -125,11 +132,16 @@ struct index_buffer_call
 };
 struct draw_call
 {
-	std::uint32_t vertices, instances, first_vertex, first_instance;
+	std::uint32_t vertices;
+	std::uint32_t instances;
+	std::uint32_t first_vertex;
+	std::uint32_t first_instance;
 };
 struct draw_indexed_call
 {
-	std::uint32_t indices, instances, first_index;
+	std::uint32_t indices;
+	std::uint32_t instances;
+	std::uint32_t first_index;
 	std::int32_t vertex_offset;
 	std::uint32_t first_instance;
 };
@@ -137,15 +149,19 @@ struct indirect_call
 {
 	VkBuffer buffer;
 	VkDeviceSize offset;
-	std::uint32_t count, stride;
+	std::uint32_t count;
+	std::uint32_t stride;
 };
 struct dispatch_call
 {
-	std::uint32_t x, y, z;
+	std::uint32_t x;
+	std::uint32_t y;
+	std::uint32_t z;
 };
 struct viewports_call
 {
-	std::uint32_t first, count;
+	std::uint32_t first;
+	std::uint32_t count;
 	std::size_t data;
 };
 struct value_call
@@ -154,18 +170,22 @@ struct value_call
 };
 struct bias_call
 {
-	float constant, clamp, slope;
+	float constant;
+	float clamp;
+	float slope;
 };
 struct fill_call
 {
 	VkBuffer buffer;
-	VkDeviceSize offset, size;
+	VkDeviceSize offset;
+	VkDeviceSize size;
 	std::uint32_t data;
 };
 struct update_call
 {
 	VkBuffer buffer;
-	VkDeviceSize offset, size;
+	VkDeviceSize offset;
+	VkDeviceSize size;
 	std::size_t data;
 };
 // the builds of acceleration structures: the infos, the geometries of all of them one after another and their ranges
@@ -204,7 +224,8 @@ struct query_call
 {
 	VkPipelineStageFlags2 stage;
 	VkQueryPool pool;
-	std::uint32_t query, count;
+	std::uint32_t query;
+	std::uint32_t count;
 	VkQueryControlFlags flags;
 };
 struct label_call
@@ -946,7 +967,7 @@ void command_stream::end_query(VkQueryPool const Pool, std::uint32_t const Query
 void command_stream::begin_debug_utils_label(VkDebugUtilsLabelEXT const *Label)
 {
 	auto const call{add(call_begin_label, sizeof(label_call))};
-	auto const name{append(Label->pLabelName, (Label->pLabelName != nullptr) ? std::strlen(Label->pLabelName) + 1 : 0)};
+	auto const name{append(Label->pLabelName, (Label->pLabelName != nullptr) ? std::string_view(Label->pLabelName).size() + 1 : 0)};
 	auto &data{payload<label_call>(call)};
 	std::copy(std::begin(Label->color), std::end(Label->color), data.colour);
 	data.name = name;

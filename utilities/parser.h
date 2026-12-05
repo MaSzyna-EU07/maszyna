@@ -120,7 +120,9 @@ class cParser //: public std::stringstream
 	// text which follows the most recently read token, for the readers which take entries of a known kind straight from
 	// the text instead of token by token. empty if the tokens can't be taken that way: some wait to be picked up, there
 	// are parameters of an include to put in them, or comment marks other than the standard ones are in use
-	std::string_view remainingText() const;
+	// Parameters: given, the text is given for a file included with parameters too (by a parser on the way with them): their values are
+	// added to it, for a reader which only looks for the end of an entry it passes over, and has to know what the values could make
+	std::string_view remainingText(std::vector<std::string const *> *Parameters = nullptr) const;
 	// moves past specified amount of the text returned by remainingText(): Lines is the number of line breaks in it,
 	// Tokenlength the length of the token it ends with
 	void skipText(std::size_t Count, std::size_t Lines, std::size_t Tokenlength);
@@ -184,7 +186,7 @@ class cParser //: public std::stringstream
 	void recordToken(std::string const &Token);
 	void replayToken(std::string &out);
 	// remainingText() as the text gives it, with or without a tape
-	std::string_view remainingTextSource() const;
+	std::string_view remainingTextSource(std::vector<std::string const *> *Parameters = nullptr) const;
 	// applies the side effects the tape holds up to its next token
 	void replaySideEffects();
 	parser_tape::state const &replayState() const;

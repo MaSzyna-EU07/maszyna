@@ -248,7 +248,8 @@ float shadow_fit::fit_slice(std::vector<glm::vec4> &Points, std::array<glm::vec3
 	// a cascade fitted to the depth of the view (gfx.shadow.sdsm) covers the area of the pixels it takes, within the slice of the
 	// view. the areas are compared across the light, the depth along it stays the one of the slice
 	auto quantizationstep{0.f};
-	glm::vec3 slicemin{std::numeric_limits<float>::max()}, slicemax{std::numeric_limits<float>::lowest()};
+	glm::vec3 slicemin{std::numeric_limits<float>::max()};
+	glm::vec3 slicemax{std::numeric_limits<float>::lowest()};
 	for (auto const &point : Points)
 	{
 		auto const lightpoint{Lightrotation * glm::vec3{point}};
@@ -258,7 +259,8 @@ float shadow_fit::fit_slice(std::vector<glm::vec4> &Points, std::array<glm::vec3
 	Slicesize = std::max(slicemax.x - slicemin.x, slicemax.y - slicemin.y);
 	if (Area != nullptr)
 	{
-		glm::vec3 areamin{std::numeric_limits<float>::max()}, areamax{std::numeric_limits<float>::lowest()};
+		glm::vec3 areamin{std::numeric_limits<float>::max()};
+		glm::vec3 areamax{std::numeric_limits<float>::lowest()};
 		for (auto const &point : *Area)
 		{
 			auto const lightpoint{Lightrotation * point};

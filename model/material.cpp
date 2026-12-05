@@ -294,7 +294,7 @@ void opengl_material::finalize(bool Loadnow)
 
     for (auto it : shader->texture_conf)
     {
-        gfx::shader_texture_entry &entry = it.second;
+        gfx::shader_texture_entry const &entry = it.second;
         if( ( textures[ entry.id ] == null_handle ) && ( entry.fallback != gfx::shader_texture_default::none ) ) {
             // a texture the shader can do without: its unit shows a single texel, in the sets of the variants too
             auto const fallback { default_texture( entry.fallback ) };

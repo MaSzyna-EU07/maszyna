@@ -1016,7 +1016,8 @@ TDynamicObject::powertrain_sounds::position( glm::vec3 const Location ) {
         &inverter,
         &motor_relay, &dsbWejscie_na_bezoporow, &motor_parallel, &motor_shuntfield, &rsWentylator,
         &engine, &engine_ignition, &engine_shutdown, &engine_revving, &engine_turbo, &oil_pump, &fuel_pump, &water_pump, &water_heater, &radiator_fan, &radiator_fan_aux,
-        &transmission, &rsEngageSlippery, &retarder
+        &transmission, &rsEngageSlippery, &retarder,
+        &genset_engine, &genset_revving, &genset_ignition, &genset_shutdown
     };
     for( auto sound : enginesounds ) {
         if( sound->offset() == nullvector ) {
@@ -1042,6 +1043,90 @@ TDynamicObject::powertrain_sounds::render( physics::Vehicle const &Vehicle, doub
     renderFanSounds( Vehicle );
     renderRelaySounds( Vehicle );
     renderTransmissionSound( Vehicle );
+    if( Vehicle.Genset.fitted() ) {
+        renderGensetSounds( Vehicle, Deltatime );
+    }
+}
+
+// the sounds of the genset of a dual-mode vehicle: the starter, the stop, the running engine mixed by its revolutions
+// (as engine: of a diesel) and their rise. the sounds of the electric part, the line breaker's too, are as without it
+void
+TDynamicObject::powertrain_sounds::renderGensetSounds( physics::Vehicle const &Vehicle, double const Deltatime ) {
+
+    auto const &genset { Vehicle.Genset };
+    // the starter
+    if( genset.is_cranking && false == genset_cranking_last ) {
+        genset_shutdown.stop();
+        genset_ignition
+            .pitch( genset_ignition.m_frequencyoffset + genset_ignition.m_frequencyfactor * 1.f )
+            .gain( genset_ignition.m_amplitudeoffset + genset_ignition.m_amplitudefactor * 1.f )
+            .play( sound_flags::exclusive );
+    }
+    genset_cranking_last = genset.is_cranking;
+    // stopped (switched off, or out of fuel)
+    if( genset_running_last && false == genset.is_active ) {
+        genset_ignition.stop();
+        genset_shutdown
+            .pitch( genset_shutdown.m_frequencyoffset + genset_shutdown.m_frequencyfactor * 1.f )
+            .gain( genset_shutdown.m_amplitudeoffset + genset_shutdown.m_amplitudefactor * 1.f )
+            .play( sound_flags::exclusive );
+    }
+    genset_running_last = genset.is_active;
+
+    // the running engine: pitched by the revolutions while it runs and while it coasts down, its volume fading out
+    // once it stopped
+    auto const normalizer { (
+        true == genset_engine.is_combined() ?
+            // a combined sound takes its sound point in rpm, 1/100th of it as for engine:
+            60.f * 0.01f :
+            1.f ) };
+    auto const frequency { genset_engine.m_frequencyoffset + genset_engine.m_frequencyfactor * genset.revolutions * normalizer };
+    auto const volume { (
+        genset.is_active ?
+            genset_engine.m_amplitudeoffset + genset_engine.m_amplitudefactor * genset.sound_share() :
+            0.0 ) };
+    // eased towards the volume it heads for by the time gone, not by the frame, so it fades the same at any frame
+    // rate: a quarter of the way in a frame at 60 fps, as 1 - exp( -(1/60) / 0.058 ) is
+    genset_volume = std::lerp( genset_volume, volume, 1.0 - std::exp( -Deltatime / 0.058 ) );
+
+    // the revolutions rising, which may take the place of the running engine
+    auto revvolume { 0.0 };
+    if( genset.is_active ) {
+        auto const revolutionsperminute { genset.sound_rpm() };
+        if( genset_revs_last != -1.f ) {
+            auto const revolutionsdifference { revolutionsperminute - genset_revs_last };
+            genset_revs_change = static_cast<float>( std::max( 0.0, genset_revs_change - 2.5 * Deltatime ) );
+            if( revolutionsperminute > 1.01 * genset.revolutions_idle * 60.0
+             && revolutionsdifference > 1.0 * Deltatime ) {
+                genset_revs_change = static_cast<float>( std::clamp( genset_revs_change + 5.0 * Deltatime, 0.0, 1.25 ) );
+            }
+            revvolume = 0.8 * genset_revs_change;
+        }
+        genset_revs_last = static_cast<float>( revolutionsperminute );
+    }
+    else {
+        genset_revs_last = -1.f;
+        genset_revs_change = 0.f;
+    }
+    if( revvolume > 0.02 ) {
+        genset_revving
+            .pitch( true == genset_revving.is_combined() ? frequency : genset_revving.m_frequencyoffset + 1.f * genset_revving.m_frequencyfactor )
+            .gain( revvolume )
+            .play( sound_flags::exclusive );
+    }
+    else {
+        genset_revving.stop();
+    }
+
+    if( genset_volume >= 0.05 ) {
+        genset_engine
+            .pitch( frequency )
+            .gain( revvolume > 0.02 && true == genset_revving.is_combined() ? std::max( 0.0, genset_volume - revvolume ) : genset_volume )
+            .play( sound_flags::exclusive | sound_flags::looping );
+    }
+    else {
+        genset_engine.stop();
+    }
 }
 
 // the sounds of the oil, fuel and water pumps and of the water heater
