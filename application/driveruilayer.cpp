@@ -20,7 +20,6 @@ http://mozilla.org/MPL/2.0/.
 
 driver_ui::driver_ui()
 {
-
 	clear_panels();
 	// bind the panels with ui object. maybe not the best place for this but, eh
 	add_external_panel(&m_aidpanel);
@@ -37,6 +36,11 @@ driver_ui::driver_ui()
 	add_external_panel(&m_logpanel);
 	add_external_panel(&m_perfgraphpanel);
 	add_external_panel(&m_cameraviewpanel);
+	add_external_panel(&m_hudpanel);
+	// (no speed panel and no separate signal strip - both are part of the main HUD panel)
+	add_external_panel(&m_hudcustompanel);
+	// switching to the Custom mode automatically opens the customisation window
+	hudcfg::set_custom_window( &m_hudcustompanel );
 	m_logpanel.is_open = false;
 
 	m_aidpanel.title = STR("Driving Aid");
@@ -65,6 +69,11 @@ driver_ui::driver_ui()
 		m_trainingcardpanel.is_open = true;
 		m_vehiclelist.is_open = true;
 	}
+
+	// HUD layout settings are read from the HUD's own config file (hud.ini)
+	hudcfg::set_panels( &m_hudpanel );
+	// visibility is driven entirely by hudcfg (the loaded mode and the group switch): a fresh install
+	// starts with the HUD off and the Mode windows menu brings it up, so is_open is not touched here
 }
 
 void driver_ui::render_menu_contents()
@@ -81,6 +90,19 @@ void driver_ui::render_menu_contents()
 		ImGui::MenuItem(m_vehiclelist.name().c_str(), nullptr, &m_vehiclelist.is_open);
 		ImGui::MenuItem(m_trainingcardpanel.name().c_str(), nullptr, &m_trainingcardpanel.is_open);
 		ImGui::MenuItem(m_cameraviewpanel.name().c_str(), nullptr, &m_cameraviewpanel.is_open);
+		if (ImGui::BeginMenu(STR_C("HUD")))
+		{
+			// HUD display modes; there is no default hotkey, the menu is the way in (entering Custom opens
+			// the setup window)
+			for (int i = 0; i < hudcfg::mode_count(); ++i)
+			{
+				if (ImGui::MenuItem(STR_C(hudcfg::mode_name(i)), nullptr, hudcfg::mode() == i))
+					hudcfg::set_mode(i);
+			}
+			ImGui::Separator();
+			ImGui::MenuItem(STR_C("HUD customisation"), nullptr, &m_hudcustompanel.is_open);
+			ImGui::EndMenu();
+		}
 		if (DebugModeFlag)
 			ImGui::MenuItem(m_perfgraphpanel.name().c_str(), nullptr, &m_perfgraphpanel.is_open);
 
