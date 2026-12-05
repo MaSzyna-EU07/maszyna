@@ -180,8 +180,7 @@ bool shadow_fit::fit(unsigned int const Frame, opengl_camera const &Camera, char
 		state.reason = "the view turned too fast";
 		return false;
 	}
-	auto const &projection{camera.projection()};
-	if ((std::abs(projection[0][0] - source.projection[0][0]) > 0.02f * std::abs(projection[0][0])) || (std::abs(projection[1][1] - source.projection[1][1]) > 0.02f * std::abs(projection[1][1])))
+	if (auto const &projection{camera.projection()}; (std::abs(projection[0][0] - source.projection[0][0]) > 0.02f * std::abs(projection[0][0])) || (std::abs(projection[1][1] - source.projection[1][1]) > 0.02f * std::abs(projection[1][1])))
 	{
 		state.reason = "the field of view changed";
 		return false;

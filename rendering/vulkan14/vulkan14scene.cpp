@@ -637,8 +637,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 	{
 		VkFormatProperties properties{};
 		vkGetPhysicalDeviceFormatProperties(ctx.device.physical(), scene.bloom_format, &properties);
-		auto const needed{VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT};
-		if ((properties.optimalTilingFeatures & needed) != needed)
+		if (auto const needed{VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT}; (properties.optimalTilingFeatures & needed) != needed)
 		{
 			scene.bloom_format = VK_FORMAT_R16G16B16A16_SFLOAT;
 		}
@@ -804,8 +803,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			auto const cullface{draw.cullface};
 			draw.cullface = false;
 			apply_draw_state();
-			auto const block{push_draw_block()};
-			if (block != ~0u)
+			if (auto const block{push_draw_block()}; block != ~0u)
 			{
 				// after the block, which may have opened a new window of the blocks the pass set is bound with
 				if (draw.set_dirty)
@@ -1228,11 +1226,11 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	update_pass_sets();
-	auto const stale = [&]() {
-		std::scoped_lock lock(ctx.passsets_mutex);
-		return (Cull->set_pool == VK_NULL_HANDLE) || (Cull->sets_generation != scene.pass_generation) || (Cull->sets_output != Cull->output_buffer());
-	};
-	if (stale())
+	if (auto const stale = [&]() {
+			std::scoped_lock lock(ctx.passsets_mutex);
+			return (Cull->set_pool == VK_NULL_HANDLE) || (Cull->sets_generation != scene.pass_generation) || (Cull->sets_output != Cull->output_buffer());
+		};
+		stale())
 	{
 		// written by a walker while the main thread doesn't change what they hold (gfx::walk_sync)
 		gfx::walk_sync::change change{m_main != nullptr};
@@ -1551,8 +1549,7 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 		return nullptr;
 	}
 	auto &materials{m_context->scene.materials};
-	auto const lookup{materials.find(name)};
-	if (lookup != materials.end())
+	if (auto const lookup{materials.find(name)}; lookup != materials.end())
 	{
 		return lookup->second;
 	}
@@ -1790,8 +1787,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 			{
 				return;
 			}
-			auto &texture{m_context->textures->mark_as_used(materialtextures[0])};
-			if ((false == texture_ready(texture)) || (m_context->images.find(texture.get_id()) == nullptr))
+			if (auto &texture{m_context->textures->mark_as_used(materialtextures[0])}; (false == texture_ready(texture)) || (m_context->images.find(texture.get_id()) == nullptr))
 			{
 				// the colour pass writes the depth of the draws of the texture itself (prepassed_alpha())
 				if (std::ranges::find(m_prepassunready, materialtextures[0]) == m_prepassunready.end())
@@ -1873,8 +1869,7 @@ void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 texture_handle vulkan14_renderer::Indirect_Shadow_Texture(material_handle const Material) const
 {
 	auto const texture{gfx::scene_walk::Indirect_Shadow_Texture(Material)};
-	auto const &main{m_main != nullptr ? *m_main : *this};
-	if ((texture == null_handle) || (false == main.m_shadowskipalphatest))
+	if (auto const &main{m_main != nullptr ? *m_main : *this}; (texture == null_handle) || (false == main.m_shadowskipalphatest))
 	{
 		return texture;
 	}
@@ -2885,8 +2880,7 @@ void vulkan14_renderer::list_prewarm_pipelines()
 		ctx.prewarm.push_back(std::move(pipeline));
 	};
 	auto const main{std::ranges::find_if(m_viewports, [](viewport_config const &Viewport) { return Viewport.main; })};
-	auto const index{static_cast<std::size_t>(std::distance(m_viewports.begin(), main))};
-	if ((main != m_viewports.end()) && make_viewport_targets(index))
+	if (auto const index{static_cast<std::size_t>(std::distance(m_viewports.begin(), main))}; (main != m_viewports.end()) && make_viewport_targets(index))
 	{
 		auto const &targets{scene.targets[index].formats};
 		for (auto const &material : scene.materials)
@@ -3073,22 +3067,19 @@ void vulkan14_renderer::context::save_scene_pipelines()
 void vulkan14_renderer::apply_draw_state(bool const Triangles)
 {
 	auto &draw{*m_draw};
-	auto const cull{draw.cullface ? (draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE};
-	if (cull != draw.cull)
+	if (auto const cull{draw.cullface ? (draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE}; cull != draw.cull)
 	{
 		draw.commands->set_cull_mode(cull);
 		draw.cull = cull;
 	}
-	auto const depthtest{draw.glare ? 0 : 1};
-	if (depthtest != draw.depthtest)
+	if (auto const depthtest{draw.glare ? 0 : 1}; depthtest != draw.depthtest)
 	{
 		draw.commands->set_depth_test_enable(depthtest ? VK_TRUE : VK_FALSE);
 		draw.depthtest = depthtest;
 	}
 	// the depth the prepass of the scene drew already isn't written again (draw_state::keepdepth)
 	auto const kept{draw.keepdepth && draw.prepassed && Triangles};
-	auto const depthwrite{(draw.blending || draw.depthmask_off || kept) ? 0 : 1};
-	if (depthwrite != draw.depthwrite)
+	if (auto const depthwrite{(draw.blending || draw.depthmask_off || kept) ? 0 : 1}; depthwrite != draw.depthwrite)
 	{
 		draw.commands->set_depth_write_enable(depthwrite ? VK_TRUE : VK_FALSE);
 		draw.depthwrite = depthwrite;
@@ -3165,8 +3156,7 @@ int vulkan14_renderer::prepass_class(material_handle const Material)
 		return 0;
 	}
 	auto &scene{m_context->scene};
-	auto const lookup{scene.prepass_classes.find(material.shader.get())};
-	if (lookup != scene.prepass_classes.end())
+	if (auto const lookup{scene.prepass_classes.find(material.shader.get())}; lookup != scene.prepass_classes.end())
 	{
 		return lookup->second;
 	}

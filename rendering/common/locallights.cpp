@@ -372,8 +372,7 @@ void gfx::local_lights::gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const
 	}
 	// light points: the models with any are gone through after the setup the render makes before it draws the vehicle
 	std::array<TModel3d *, 2> models{Vehicle->mdModel, Vehicle->mdLowPolyInt};
-	auto const haslightpoints = [this](TModel3d *Model) { return (Model != nullptr) && has_light_points(Model); };
-	if (std::any_of(std::begin(models), std::end(models), haslightpoints) || std::any_of(std::begin(Vehicle->mdAttachments), std::end(Vehicle->mdAttachments), haslightpoints))
+	if (auto const haslightpoints = [this](TModel3d *Model) { return (Model != nullptr) && has_light_points(Model); }; std::any_of(std::begin(models), std::end(models), haslightpoints) || std::any_of(std::begin(Vehicle->mdAttachments), std::end(Vehicle->mdAttachments), haslightpoints))
 	{
 		TSubModel::iInstance = reinterpret_cast<std::uintptr_t>(Vehicle);
 		TSubModel::iVariantSeed = Vehicle->variant_seed();
@@ -493,8 +492,7 @@ void gfx::local_lights::gather_cab_lights(gfx::geometrybank_manager const &Geome
 
 	// the lamp of a cab model without light points of its own: under the ceiling, in the middle of the cab, at the level of its
 	// switch (off, dimmed, with or without the 110 V)
-	auto const cablevel{std::max(vehicle->InteriorLightLevel, 0.f) * daylight};
-	if ((false == lightpoints) && (cablevel > 0.f))
+	if (auto const cablevel{std::max(vehicle->InteriorLightLevel, 0.f) * daylight}; (false == lightpoints) && (cablevel > 0.f))
 	{
 		auto const lamp{glm::vec3{bounds.center.x, std::max(bounds.center.y, bounds.center.y + bounds.extent.y - 0.25f), bounds.center.z}};
 		cab_light cablight;
@@ -658,8 +656,7 @@ void gfx::local_lights::add_lamp_points(TSubModel const &Submodel, glm::mat4 con
 
 bool gfx::local_lights::has_light_points(TModel3d *Model)
 {
-	auto lookup{m_modellights.find(Model)};
-	if (lookup != m_modellights.end())
+	if (auto lookup{m_modellights.find(Model)}; lookup != m_modellights.end())
 	{
 		return lookup->second;
 	}
@@ -721,14 +718,12 @@ gfx::local_lights::cell_data const &gfx::local_lights::cell_instances(scene::bas
 
 gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry)
 {
-	auto lookup{m_sections.find(Section)};
-	if (lookup != m_sections.end())
+	if (auto lookup{m_sections.find(Section)}; lookup != m_sections.end())
 	{
 		return lookup->second;
 	}
 	section_data data;
-	glm::mat4 transform{1.f};
-	if (find_parent_transform(Model->Root, Section, glm::mat4{1.f}, transform))
+	if (glm::mat4 transform{1.f}; find_parent_transform(Model->Root, Section, glm::mat4{1.f}, transform))
 	{
 		glm::vec3 min{std::numeric_limits<float>::max()};
 		glm::vec3 max{std::numeric_limits<float>::lowest()};
@@ -744,8 +739,7 @@ gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const
 
 gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d *Model, gfx::geometrybank_manager const &Geometry)
 {
-	auto lookup{m_models.find(Model)};
-	if (lookup != m_models.end())
+	if (auto lookup{m_models.find(Model)}; lookup != m_models.end())
 	{
 		return lookup->second;
 	}

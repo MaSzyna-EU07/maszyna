@@ -736,8 +736,7 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
             // of its instances would fail the range test done for it in Render_Instanced() and Render( TAnimModel * ).
             // like the cull of the regular passes above, the test goes by the nearest point of the bounding sphere
             // of the cell, which holds the locations of all its instances
-            auto const cellnearestdistance { std::max( 0.0, glm::length( cell->m_area.center - m_renderpass.pass_camera.position() ) - cell->m_area.radius ) };
-            if( ( Global.reflectiontune.fidelity >= 1 )
+            if( auto const cellnearestdistance { std::max( 0.0, glm::length( cell->m_area.center - m_renderpass.pass_camera.position() ) - cell->m_area.radius ) }; ( Global.reflectiontune.fidelity >= 1 )
              && ( cellnearestdistance <= Global.reflectiontune.range_instances ) ) {
                 // opaque parts of instanced models -- accumulate into the
                 // frame-level map; flushed once per unique model after the loop.
@@ -928,13 +927,11 @@ void scene_walk::Render(TAnimModel *Instance)
 		return;
 	}
      // crude way to reject early items too far to affect the output (mostly relevant for shadow passes)
-    auto const drawdistancethreshold{ m_renderpass.draw_range + 250 };
-    if( distancesquared > sq(drawdistancethreshold) ) {
+    if( auto const drawdistancethreshold{ m_renderpass.draw_range + 250 }; distancesquared > sq(drawdistancethreshold) ) {
         return;
     }
    // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
-    auto const radiussquared { Instance->radius() * Instance->radius() };
-    if( ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
@@ -969,8 +966,7 @@ void scene_walk::Render(TAnimModel *Instance)
 		// signature and the same scale flows naturally into Render_Alpha and
 		// any other recursive callers.
 		auto const &scale = Instance->Scale();
-		bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f );
-		if( scaled ) {
+		if( bool const scaled = ( scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f ); scaled ) {
 			// Per-axis scale applied between rotation and the submodel-local
 			// chain: build the per-instance transform here so we can inject
 			// glScalef before the submodel walk.
@@ -1019,10 +1015,10 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 
 	for( auto const &bucket : Cell->m_instancebuckets_opaque ) {
 		auto const &instancebucket { bucket.second };
-		auto const stale = [ & ]() {
-			return ( instancebucket.recordsversion != m_instancerecordsversion )
-			    || ( instancebucket.records.size() != instancebucket.instances.size() ); };
-		if( stale() ) {
+		if( auto const stale = [ & ]() {
+				return ( instancebucket.recordsversion != m_instancerecordsversion )
+				    || ( instancebucket.records.size() != instancebucket.instances.size() ); };
+			stale() ) {
 			// the records the passes share are made by one walk at a time (walk_sync)
 			gfx::walk_sync::change change;
 			if( stale() ) {
@@ -1048,8 +1044,7 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 			if( userecords ) {
 				auto const &record { records[ idx ] };
 				auto const center { instancebucket.recordorigin + glm::dvec3{ record.position } };
-				auto const distancesquared { glm::length2( center - cameraposition ) };
-				if( distancesquared > distancetested ) {
+				if( auto const distancesquared { glm::length2( center - cameraposition ) }; distancesquared > distancetested ) {
 					auto const scaleddistancesquared { distancesquared * distancescale };
 					if( scaleddistancesquared > distancelimit ) { continue; }
 					if( scaleddistancesquared + distanceoffset >= slack * std::min( instancebucket.lodrangesquared, record.rangesquaredmax ) ) { continue; }
@@ -1185,10 +1180,10 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 // through it doesn't see it change
 scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene::basic_cell const &Cell ) const
 {
-	auto const stale = [ this, &Cell ]() {
-		return ( Cell.m_instancessingleversion != m_instancerecordsversion )
-		    || ( Cell.m_instancessinglesource != Cell.m_instancesopaque.size() ); };
-	if( stale() ) {
+	if( auto const stale = [ this, &Cell ]() {
+			return ( Cell.m_instancessingleversion != m_instancerecordsversion )
+			    || ( Cell.m_instancessinglesource != Cell.m_instancesopaque.size() ); };
+		stale() ) {
 		// the lists the passes share are made by one walk at a time (walk_sync)
 		gfx::walk_sync::change change;
 		if( stale() ) {
@@ -1242,8 +1237,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	if( distancesquared >= slack * Bucket.rangesquared ) { return true; }
 	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) { return true; }
 	// the largest instance at the nearest location takes the largest part of the view
-	auto const radiusmax { static_cast<double>( Bucket.recordradiusmax ) };
-	if( ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( Bucket.recordlightpoints ) ) ) { return true; }
+	if( auto const radiusmax { static_cast<double>( Bucket.recordradiusmax ) }; ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( Bucket.recordlightpoints ) ) ) { return true; }
 
 	return false;
 }
@@ -1352,11 +1346,9 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		if( ( distancesquared < record.rangesquaredmin )
 		 || ( distancesquared >= record.rangesquaredmax ) ) { continue; }
 
-		auto const drawdistancethreshold { m_renderpass.draw_range + 250 };
-		if( distancesquared > sq( drawdistancethreshold ) ) { continue; }
+		if( auto const drawdistancethreshold { m_renderpass.draw_range + 250 }; distancesquared > sq( drawdistancethreshold ) ) { continue; }
 
-		auto const radiussquared { record.radius * record.radius };
-		if( ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+		if( auto const radiussquared { record.radius * record.radius }; ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
 		 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { continue; }
 
 		auto *instance { queued.bucket->instances[ queued.index ] };
@@ -1505,8 +1497,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	auto const camerapos = m_renderpass.pass_camera.position();
 	auto const trackpos  = Track->location();
 	auto const distsq    = glm::length2( trackpos - camerapos );
-	auto const cutoffsq  = static_cast<double>( Global.SleeperDistance ) * static_cast<double>( Global.SleeperDistance );
-	if( distsq > cutoffsq ) { return; }
+	if( auto const cutoffsq  = static_cast<double>( Global.SleeperDistance ) * static_cast<double>( Global.SleeperDistance ); distsq > cutoffsq ) { return; }
 
 	// build camera-space modelview matrices.
 	// each sleeper's stored matrix is in track-local space (relative to Track->m_origin).
@@ -1933,8 +1924,7 @@ bool scene_walk::Render(TDynamicObject *Dynamic)
 	}
 	}
     // crude way to reject early items too far to affect the output (mostly relevant for shadow and reflection passes)
-    auto const drawdistancethreshold{ m_renderpass.draw_range + 250 };
-    if( squaredistance > sq(drawdistancethreshold) ) {
+    if( auto const drawdistancethreshold{ m_renderpass.draw_range + 250 }; squaredistance > sq(drawdistancethreshold) ) {
         return false;
     }
     // second stage visibility cull, reject vehicles too far away to be noticeable
@@ -2899,9 +2889,7 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 		while (first != Last)
 		{
 
-			auto const *cell = first->second;
-
-			if (false == cell->m_shapestranslucent.empty() && false == distant(cell))
+			if (auto const *cell = first->second; false == cell->m_shapestranslucent.empty() && false == distant(cell))
 			{
 				// since all shapes of the cell share center point we can optimize out a few calls here
 				::glPushMatrix();
@@ -2958,9 +2946,7 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 		while (first != Last)
 		{
 
-			auto const *cell = first->second;
-
-			if ((false == cell->m_traction.empty() || (false == cell->m_lines.empty())) && false == distant(cell))
+			if (auto const *cell = first->second; (false == cell->m_traction.empty() || (false == cell->m_lines.empty())) && false == distant(cell))
 			{
 				// since all shapes of the cell share center point we can optimize out a few calls here
 				::glPushMatrix();
@@ -3011,13 +2997,11 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 		return;
 	}
      // crude way to reject early items too far to affect the output (mostly relevant for shadow passes)
-    auto const drawdistancethreshold{ m_renderpass.draw_range + 250 };
-    if( distancesquared > sq(drawdistancethreshold) ) {
+    if( auto const drawdistancethreshold{ m_renderpass.draw_range + 250 }; distancesquared > sq(drawdistancethreshold) ) {
         return;
     }
    // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
-    auto const radiussquared { Instance->radius() * Instance->radius() };
-    if( ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+    if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
@@ -3392,8 +3376,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					}
 					// ...luminance
 
-					auto const isemissive { ( Submodel->f4Emision.a > 0.f ) && ( Global.fLuminance < Submodel->fLight ) };
-					if (isemissive)
+					if (auto const isemissive { ( Submodel->f4Emision.a > 0.f ) && ( Global.fLuminance < Submodel->fLight ) }; isemissive)
 						model_ubs.emission = Submodel->f4Emision.a;
 
 					// main draw call
