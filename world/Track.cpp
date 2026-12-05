@@ -16,9 +16,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/Track.h"
 #include <algorithm>
+#include <iterator>
 #include "world/worldgeometry.h"
 #include "world/TrackRails.h"
 #include "world/TrackCheck.h"
+#include "world/switchjoints.h"
 #include "simulation/simulation.h"
 #include "scene/scene.h"
 #include "utilities/Globals.h"
@@ -2126,18 +2128,8 @@ bool TTrack::SetConnections(int i)
 
 namespace {
 
-// the ends of the paths as the codes of the track joined to them have them: 0 the start of a switch, where both paths begin, 1 the end of
-// its first path, 3 the end of its second one; a vehicle going on onto a start keeps its direction, onto an end it turns
-int joined_end_code( int const Endpoint ) {
-
-    if( Endpoint == 3 ) {
-        return 1;
-    }
-    if( Endpoint == 5 ) {
-        return 3;
-    }
-    return 0;
-}
+using switch_joints::JoinedEndCode;
+using switch_joints::BindSwitch;
 
 // the code of an end of a path of the switch, as the switch joined there has it: 0 the start, 1 the end of the first path, 3 of the second one
 int own_end_code( int const Path, int const End ) {
@@ -2146,17 +2138,6 @@ int own_end_code( int const Path, int const End ) {
         return 0;
     }
     return ( Path ? 3 : 1 );
-}
-
-// the paths of the switch joined to its neighbours as it's set, as Switch() takes them
-void bind_switch( TTrack &Switch ) {
-
-    auto const &extension { *Switch.SwitchExtension };
-    auto const state { extension.CurrentIndex & 1 };
-    Switch.trNext = extension.pNexts[ state ];
-    Switch.trPrev = extension.pPrevs[ state ];
-    Switch.iNextDirection = extension.iNextDirection[ state ];
-    Switch.iPrevDirection = extension.iPrevDirection[ state ];
 }
 
 // the free end of a path of the switch joined to the end of another switch in the same point, and that one joined back to it; the
@@ -2176,26 +2157,15 @@ TTrack const *join_switch_end( TTrack &Switch, int const Path, int const End ) {
     if( End == 0 ) {
         own.pPrevs[ 0 ] = other;
         own.pPrevs[ 1 ] = other;
-        own.iPrevDirection[ 0 ] = joined_end_code( endpoint );
+        own.iPrevDirection[ 0 ] = JoinedEndCode( endpoint );
         own.iPrevDirection[ 1 ] = own.iPrevDirection[ 0 ];
     }
     else {
         own.pNexts[ Path ] = other;
-        own.iNextDirection[ Path ] = joined_end_code( endpoint );
+        own.iNextDirection[ Path ] = JoinedEndCode( endpoint );
     }
-    auto const ours { own_end_code( Path, End ) };
-    if( endpoint == 2 || endpoint == 4 ) {
-        theirs.pPrevs[ 0 ] = &Switch;
-        theirs.pPrevs[ 1 ] = &Switch;
-        theirs.iPrevDirection[ 0 ] = ours;
-        theirs.iPrevDirection[ 1 ] = ours;
-    }
-    else {
-        auto const theirpath { endpoint == 5 ? 1 : 0 };
-        theirs.pNexts[ theirpath ] = &Switch;
-        theirs.iNextDirection[ theirpath ] = ours;
-    }
-    bind_switch( *other );
+    switch_joints::AttachAtSwitch( theirs, endpoint, &Switch, own_end_code( Path, End ) );
+    BindSwitch( *other );
     return other;
 }
 
@@ -2214,8 +2184,13 @@ std::vector<TTrack const *> TTrack::join_switches()
             }
         }
     }
-    bind_switch( *this );
+    BindSwitch( *this );
     return joined;
+}
+
+void TTrack::JointsChanged() {
+
+    ++s_layoutstamp;
 }
 
 bool TTrack::Switch(int i, float const t, float const d)
@@ -4083,13 +4058,176 @@ path_table::init_isolated( TIsolated *isolated ) {
     isolated->pMemCell = memorycell;
 }
 
+namespace {
+
+// the start of a plain track joined to the track found at it, as the load of the whole scenery joins it
+void join_plain_start( TTrack &Track, TTrack *Matching, int const Connection ) {
+
+    switch( Connection ) {
+        case -1: // Ra: pierwsza koncepcja zawijania samochodów i statków
+            // if ((Track->iCategoryFlag&1)==0) //jeśli nie jest torem szynowym
+            // Track->ConnectPrevPrev(Track,0); //łączenie końca odcinka do samego siebie
+            break;
+        case 0:
+            Track.ConnectPrevPrev( Matching, 0 );
+            break;
+        case 1:
+            Track.ConnectPrevNext( Matching, 1 );
+            break;
+        case 2:
+            Track.ConnectPrevPrev( Matching, 0 ); // do Point1 pierwszego
+            Matching->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
+            break;
+        case 3:
+            Track.ConnectPrevNext( Matching, 1 ); // do Point2 pierwszego
+            Matching->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
+            break;
+        case 4:
+            Matching->Switch( 1 );
+            Track.ConnectPrevPrev( Matching, 2 ); // do Point1 drugiego
+            Matching->SetConnections( 1 ); // robi też Switch(0)
+            Matching->Switch( 0 );
+            break;
+        case 5:
+            Matching->Switch( 1 );
+            Track.ConnectPrevNext( Matching, 3 ); // do Point2 drugiego
+            Matching->SetConnections( 1 ); // robi też Switch(0)
+            Matching->Switch( 0 );
+            break;
+        default:
+            break;
+    }
+}
+
+// the end of a plain track joined to the track found at it, as the load of the whole scenery joins it
+void join_plain_finish( TTrack &Track, TTrack *Matching, int const Connection ) {
+
+    switch( Connection ) {
+        case -1: // Ra: pierwsza koncepcja zawijania samochodów i statków
+            // if ((Track->iCategoryFlag&1)==0) //jeśli nie jest torem szynowym
+            // Track->ConnectNextNext(Track,1); //łączenie końca odcinka do samego siebie
+            break;
+        case 0:
+            Track.ConnectNextPrev( Matching, 0 );
+            break;
+        case 1:
+            Track.ConnectNextNext( Matching, 1 );
+            break;
+        case 2:
+            Track.ConnectNextPrev( Matching, 0 );
+            Matching->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
+            break;
+        case 3:
+            Track.ConnectNextNext( Matching, 1 );
+            Matching->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
+            break;
+        case 4:
+            Matching->Switch( 1 );
+            Track.ConnectNextPrev( Matching, 2 );
+            Matching->SetConnections( 1 ); // robi też Switch(0)
+            // tmp->Switch(0);
+            break;
+        case 5:
+            Matching->Switch( 1 );
+            Track.ConnectNextNext( Matching, 3 );
+            Matching->SetConnections( 1 ); // robi też Switch(0)
+            // tmp->Switch(0);
+            break;
+        default:
+            break;
+    }
+}
+
+// an end of a plain track (0 its start, 1 its end) joined to the end of a switch which was there before, and may be in use: into the slots
+// of the switch, which stays set as it was (switch_joints::JoinSetSwitch())
+void join_set_switch( TTrack &Track, int const End, TTrack &Switch, int const Endpoint ) {
+
+    switch_joints::JoinSetSwitch( Track, End, Switch, Endpoint );
+    TTrack::JointsChanged();
+}
+
+// whether the end of a track found is that of a switch which was there before the region of the logic being joined: Added holds the
+// tracks of that region, none at the load of the whole scenery
+bool earlier_switch( TTrack const *Matching, int const Connection, std::unordered_set<TTrack const *> const *Added ) {
+
+    return Added != nullptr
+        && Connection >= 2 && Connection <= 5
+        && Matching->eType == tt_Switch && Matching->SwitchExtension != nullptr
+        && false == Added->contains( Matching );
+}
+
+// the free end of a plain track (0 its start, 1 its end) joined to the track found at it
+void join_plain_end( TTrack &Track, int const End, std::unordered_set<TTrack const *> const *Added ) {
+
+    auto const point { End == 0 ? Track.CurrentSegment()->FastGetPoint_0() : Track.CurrentSegment()->FastGetPoint_1() };
+    auto const [ matching, connection ] { simulation::Region->find_path( point, &Track ) };
+    if( earlier_switch( matching, connection, Added ) ) {
+        join_set_switch( Track, End, *matching, connection );
+        return;
+    }
+    if( End == 0 ) {
+        join_plain_start( Track, matching, connection );
+    }
+    else {
+        join_plain_finish( Track, matching, connection );
+    }
+}
+
+// the free ends of a switch of a region of the logic loaded late joined to the plain tracks which were there before: a plain track
+// joins a switch, and these were joined when the switch wasn't there. Into the slots of the switch, as it's set
+void join_earlier_plain_tracks( TTrack &Switch, std::unordered_set<TTrack const *> const &Added, std::vector<TTrack *> &Joined ) {
+
+    auto const &extension { *Switch.SwitchExtension };
+    for( auto const endpoint : { 2, 3, 4, 5 } ) {
+        auto const path { endpoint < 4 ? 0 : 1 };
+        auto const start { endpoint % 2 == 0 };
+        auto const &segment { extension.Segments[ path ] };
+        if( segment == nullptr || ( start ? extension.pPrevs[ path ] : extension.pNexts[ path ] ) != nullptr ) {
+            continue;
+        }
+        auto const point { start ? segment->FastGetPoint_0() : segment->FastGetPoint_1() };
+        auto const [ other, end ] { simulation::Region->find_path( point, &Switch ) };
+        if( other == nullptr || other->eType != tt_Normal || end < 0 || end > 1 || Added.contains( other ) ) {
+            continue;
+        }
+        join_set_switch( *other, end, Switch, endpoint );
+        Joined.push_back( other );
+    }
+}
+
+// the track and the tracks joined to it, those of both paths of a switch
+void add_with_neighbours( TTrack *Track, std::vector<TTrack *> &Tracks ) {
+
+    Tracks.push_back( Track );
+    std::vector<TTrack *> neighbours { Track->trPrev, Track->trNext };
+    if( Track->eType == tt_Switch && Track->SwitchExtension != nullptr ) {
+        auto const &extension { *Track->SwitchExtension };
+        neighbours.insert( neighbours.end(), { extension.pPrevs[ 0 ], extension.pPrevs[ 1 ], extension.pNexts[ 0 ], extension.pNexts[ 1 ] } );
+    }
+    std::ranges::copy_if( neighbours, std::back_inserter( Tracks ), []( TTrack const *Neighbour ) { return Neighbour != nullptr; } );
+}
+
+// the portal flag of a track named *..., as init_track() sets it, for a track loaded earlier whose joints changed: a portal only while
+// its start is free and its end joined
+void refresh_portal( TTrack &Track ) {
+
+    if( false == Track.name().starts_with( '*' ) ) {
+        return;
+    }
+    if( switch_joints::IsPortal( Track.name(), Track.CurrentPrev() != nullptr, Track.CurrentNext() != nullptr ) ) {
+        Track.iCategoryFlag |= 0x100;
+    }
+    else {
+        Track.iCategoryFlag &= ~0x100;
+    }
+}
+
+} // namespace
+
 // legacy method, initializes tracks after deserialization from scenario file
 // joins the track to the tracks around it and binds it to what it refers to by name: the loop body of InitTracks()
 void
-path_table::init_track( TTrack *track ) {
-
-    int connection { -1 };
-    TTrack *matchingtrack { nullptr };
+path_table::init_track( TTrack *track, std::unordered_set<TTrack const *> const *Added ) {
 
     track->AssignEvents();
 
@@ -4117,79 +4255,11 @@ path_table::init_track( TTrack *track ) {
         // tylko proste są podłączane do rozjazdów, stąd dwa rozjazdy się nie połączą ze sobą
         if( track->CurrentPrev() == nullptr ) {
             // tylko jeśli jeszcze nie podłączony
-            std::tie( matchingtrack, connection ) = simulation::Region->find_path( track->CurrentSegment()->FastGetPoint_0(), track );
-            switch( connection ) {
-                case -1: // Ra: pierwsza koncepcja zawijania samochodów i statków
-                    // if ((Track->iCategoryFlag&1)==0) //jeśli nie jest torem szynowym
-                    // Track->ConnectPrevPrev(Track,0); //łączenie końca odcinka do samego siebie
-                    break;
-                case 0:
-                    track->ConnectPrevPrev( matchingtrack, 0 );
-                    break;
-                case 1:
-                    track->ConnectPrevNext( matchingtrack, 1 );
-                    break;
-                case 2:
-                    track->ConnectPrevPrev( matchingtrack, 0 ); // do Point1 pierwszego
-                    matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
-                    break;
-                case 3:
-                    track->ConnectPrevNext( matchingtrack, 1 ); // do Point2 pierwszego
-                    matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
-                    break;
-                case 4:
-                    matchingtrack->Switch( 1 );
-                    track->ConnectPrevPrev( matchingtrack, 2 ); // do Point1 drugiego
-                    matchingtrack->SetConnections( 1 ); // robi też Switch(0)
-                    matchingtrack->Switch( 0 );
-                    break;
-                case 5:
-                    matchingtrack->Switch( 1 );
-                    track->ConnectPrevNext( matchingtrack, 3 ); // do Point2 drugiego
-                    matchingtrack->SetConnections( 1 ); // robi też Switch(0)
-                    matchingtrack->Switch( 0 );
-                    break;
-                default:
-                    break;
-            }
+            join_plain_end( *track, 0, Added );
         }
         if( track->CurrentNext() == nullptr ) {
             // tylko jeśli jeszcze nie podłączony
-            std::tie( matchingtrack, connection ) = simulation::Region->find_path( track->CurrentSegment()->FastGetPoint_1(), track );
-            switch( connection ) {
-                case -1: // Ra: pierwsza koncepcja zawijania samochodów i statków
-                    // if ((Track->iCategoryFlag&1)==0) //jeśli nie jest torem szynowym
-                    // Track->ConnectNextNext(Track,1); //łączenie końca odcinka do samego siebie
-                    break;
-                case 0:
-                    track->ConnectNextPrev( matchingtrack, 0 );
-                    break;
-                case 1:
-                    track->ConnectNextNext( matchingtrack, 1 );
-                    break;
-                case 2:
-                    track->ConnectNextPrev( matchingtrack, 0 );
-                    matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
-                    break;
-                case 3:
-                    track->ConnectNextNext( matchingtrack, 1 );
-                    matchingtrack->SetConnections( 0 ); // zapamiętanie ustawień w Segmencie
-                    break;
-                case 4:
-                    matchingtrack->Switch( 1 );
-                    track->ConnectNextPrev( matchingtrack, 2 );
-                    matchingtrack->SetConnections( 1 ); // robi też Switch(0)
-                    // tmp->Switch(0);
-                    break;
-                case 5:
-                    matchingtrack->Switch( 1 );
-                    track->ConnectNextNext( matchingtrack, 3 );
-                    matchingtrack->SetConnections( 1 ); // robi też Switch(0)
-                    // tmp->Switch(0);
-                    break;
-                default:
-                    break;
-            }
+            join_plain_end( *track, 1, Added );
         }
         break;
     }
@@ -4290,12 +4360,14 @@ path_table::InitTracks() {
 
 // initializes the tracks added from the index on, as InitTracks() does all of them, for a region of the logic loaded during the
 // simulation: the joins to the tracks around them, older ones among them, the switches joined to switches, and the cant shared at
-// the joints of the new tracks and of those they were joined to
+// the joints of the new tracks and of those they were joined to. The switches loaded before may be in use: they are joined as they
+// are set, not thrown over, and a new switch is joined to the plain tracks loaded before, which aren't run again
 void
 path_table::InitTracks( std::size_t const First ) {
 
+    std::unordered_set<TTrack const *> const added { std::next( m_items.begin(), static_cast<std::ptrdiff_t>( First ) ), m_items.end() };
     for( auto index { m_items.size() }; index > First; --index ) {
-        init_track( m_items[ index - 1 ] );
+        init_track( m_items[ index - 1 ], &added );
     }
     // the isolated sections the new tracks made: those without their memory cell yet
     for( auto *isolated { TIsolated::Root() }; isolated != nullptr; isolated = isolated->Next() ) {
@@ -4306,18 +4378,19 @@ path_table::InitTracks( std::size_t const First ) {
     std::vector<TTrack *> joined;
     for( auto index { First }; index < m_items.size(); ++index ) {
         auto *track { m_items[ index ] };
-        if( track->eType == tt_Switch ) {
+        if( track->eType == tt_Switch && track->SwitchExtension != nullptr ) {
             track->join_switches();
+            join_earlier_plain_tracks( *track, added, joined );
         }
-        joined.push_back( track );
-        for( auto *neighbour : { track->trPrev, track->trNext } ) {
-            if( neighbour != nullptr ) { joined.push_back( neighbour ); }
-        }
+        add_with_neighbours( track, joined );
     }
     std::ranges::sort( joined );
     auto const [ last, end ] { std::ranges::unique( joined ) };
     joined.erase( last, end );
     for( auto *track : joined ) {
+        if( false == added.contains( track ) ) {
+            refresh_portal( *track );
+        }
         track->share_joints();
     }
 }
