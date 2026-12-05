@@ -183,7 +183,8 @@ struct footprint {
 	double high{4.0};
 };
 struct pose;
-// the footprint of the body of Length (over the buffers), Width and Height (above the rails) in the Pose
+// the footprint of the body of Length (over the buffers), Width and Height (above the rails) in the Pose, shorter by the
+// crush of its ends
 footprint footprint_of(pose const &Pose, double Length, double Width, double Height);
 // two bodies in each other: how deep (the least the rectangles overlap across any of their sides), the way out of the
 // first into the second (level), and the point they touch at
@@ -339,6 +340,10 @@ struct pose {
 	glm::dvec3 front{0.0, 0.0, 1.0};
 	glm::dvec3 left{1.0, 0.0, 0.0};
 	glm::dvec3 up{0.0, 1.0, 0.0};
+	// how much shorter the body is at its front and at its rear, its ends crushed in a collision [m]: the vehicle at
+	// that end crushed into the room, the two bodies don't meet in it (footprint_of())
+	double crushed_front{0.0};
+	double crushed_rear{0.0};
 };
 
 class body {
@@ -350,6 +355,8 @@ public:
 	void step(double Dt, double Distance, double Speed, ground const &Ground, std::array<end_force, 2> const &Ends = {});
 	// back on the rails, or never off them
 	void reset() { *this = body{}; }
+	// the ends of the vehicle crushed by so much [m], for the room its body takes
+	void crushed(double Front, double Rear);
 
 	bool active() const { return m_active; }
 	pose const &current() const { return m_pose; }

@@ -127,17 +127,18 @@ std::string strip_quotes(std::string Text)
 // the genus of a layer of a report, which names only the convective ones: by the height, the amount and the precipitation
 cloud_type report_genus(float const Base, float const Coverage, bool const Precipitation, bool const Showers)
 {
+	using enum cloud_type;
 	if (Base < 2000.f)
 	{
 		if (Coverage >= 0.99f)
-			return Precipitation ? cloud_type::nimbostratus : (Base < 600.f ? cloud_type::stratus : cloud_type::stratocumulus);
+			return Precipitation ? nimbostratus : (Base < 600.f ? stratus : stratocumulus);
 		if (Coverage > 0.5f)
-			return (Showers ? cloud_type::cumulus : (Base < 400.f ? cloud_type::stratus : cloud_type::stratocumulus));
-		return cloud_type::cumulus;
+			return (Showers ? cumulus : (Base < 400.f ? stratus : stratocumulus));
+		return cumulus;
 	}
 	if (Base < 6000.f)
-		return (Coverage > 0.5f ? cloud_type::altostratus : cloud_type::altocumulus);
-	return (Coverage > 0.5f ? cloud_type::cirrostratus : cloud_type::cirrus);
+		return (Coverage > 0.5f ? altostratus : altocumulus);
+	return (Coverage > 0.5f ? cirrostratus : cirrus);
 }
 
 float coverage_from_amount(std::string_view Amount)
@@ -495,7 +496,13 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 	};
 	std::vector<report_layer> layers;
 	std::optional<float> visibility;
-	bool fog{false}, shallowfog{false}, patchyfog{false}, mist{false}, haze{false}, showers{false}, thunder{false};
+	bool fog{false};
+	bool shallowfog{false};
+	bool patchyfog{false};
+	bool mist{false};
+	bool haze{false};
+	bool showers{false};
+	bool thunder{false};
 	std::optional<float> verticalvisibility;
 	precipitation_type precipitation{precipitation_type::none};
 	float intensity{0.f};
@@ -578,7 +585,8 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 				body.erase(0, 1);
 			if (auto const slash = body.find('/'); slash != std::string::npos)
 			{
-				auto const numerator{body.substr(0, slash)}, denominator{body.substr(slash + 1)};
+				auto const numerator{body.substr(0, slash)};
+				auto const denominator{body.substr(slash + 1)};
 				if (all_digits(numerator) && all_digits(denominator) && std::stoi(denominator) > 0)
 					miles = static_cast<float>(std::stoi(numerator)) / static_cast<float>(std::stoi(denominator));
 				// a whole number before the fraction
@@ -668,7 +676,9 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 				continue;
 			}
 			bool recognized{false};
-			bool shallow{false}, patches{false}, freezing{false};
+			bool shallow{false};
+			bool patches{false};
+			bool freezing{false};
 			while (body.size() >= 2)
 			{
 				auto const code{body.substr(0, 2)};

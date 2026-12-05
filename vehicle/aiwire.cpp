@@ -77,12 +77,13 @@ bool stops_under_wire(bool const Collector, bool const Livetraction, bool const 
 	if (!Collector || !Livetraction || Overheadrestricted) {
 		return false;
 	}
+	using enum stop_kind;
 	switch (Kind) {
-	case stop_kind::track_end:
-	case stop_kind::timetable_stop:
+	case track_end:
+	case timetable_stop:
 		return true;
-	case stop_kind::signal:
-	case stop_kind::coupling:
+	case signal:
+	case coupling:
 	default:
 		return false;
 	}

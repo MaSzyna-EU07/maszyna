@@ -629,6 +629,7 @@ struct physics::Vehicle::snapshot_members
 		capture_device(Entry, "compartmentlights", V.CompartmentLights);
 		Entry.set("lights0", V.litLights[VehicleEnd::front]);
 		Entry.set("lights1", V.litLights[VehicleEnd::rear]);
+		capture_genset(Entry, V);
 	}
 
 	static void apply_devices(Vehicle &V, parts &P, snap::record const &Entry)
@@ -663,6 +664,49 @@ struct physics::Vehicle::snapshot_members
 		apply_device(Entry, "compartmentlights", V.CompartmentLights);
 		Entry.get("lights0", V.litLights[VehicleEnd::front]);
 		Entry.get("lights1", V.litLights[VehicleEnd::rear]);
+		apply_genset(V, Entry);
+	}
+
+	// the genset of a dual-mode vehicle and its traction selector. nothing for a vehicle without one, so the entries of
+	// the others stay as they were; a snapshot from before the genset was kept has none of the keys, and the genset
+	// stays as the .fiz left it
+	static void capture_genset(snap::record &Entry, Vehicle const &V)
+	{
+		auto const &genset{V.Genset};
+		if (false == genset.fitted())
+			return;
+		capture_device(Entry, "genset", genset);
+		Entry.set("gensetcranking", genset.is_cranking);
+		Entry.set("gensettimer", genset.timer);
+		Entry.set("gensettarget", genset.target);
+		Entry.set("gensetrevolutions", genset.revolutions);
+		Entry.set("gensetvoltage", genset.voltage);
+		Entry.set("gensetfuel", genset.fuel_level);
+		Entry.set("gensetfuelused", genset.fuel_used);
+		Entry.set("gensetfault", static_cast<int>(genset.fault));
+		Entry.set("tractionmode", static_cast<int>(V.tractionModeSetting));
+	}
+
+	static void apply_genset(Vehicle &V, snap::record const &Entry)
+	{
+		auto &genset{V.Genset};
+		if (false == genset.fitted())
+			return;
+		apply_device(Entry, "genset", genset);
+		Entry.get("gensetcranking", genset.is_cranking);
+		Entry.get("gensettimer", genset.timer);
+		Entry.get("gensettarget", genset.target);
+		Entry.get("gensetrevolutions", genset.revolutions);
+		Entry.get("gensetvoltage", genset.voltage);
+		// the tank can't hold more than it takes, nor less than nothing
+		Entry.get_clamped("gensetfuel", genset.fuel_level, 0.0, genset.fuel_capacity);
+		Entry.get("gensetfuelused", genset.fuel_used);
+		if (auto fault{static_cast<int>(genset.fault)};
+		    Entry.get("gensetfault", fault, static_cast<int>(genset_device::fault_t::none), static_cast<int>(genset_device::fault_t::fuel)))
+			genset.fault = static_cast<genset_device::fault_t>(fault);
+		if (auto mode{static_cast<int>(V.tractionModeSetting)};
+		    Entry.get("tractionmode", mode, static_cast<int>(traction_mode::catenary), static_cast<int>(traction_mode::genset)))
+			V.tractionModeSetting = static_cast<traction_mode>(mode);
 	}
 
 	static void capture_doors(snap::record &Entry, Vehicle const &V)
@@ -987,7 +1031,7 @@ struct physics::Vehicle::snapshot_members
 		Entry.get("derailmentdistance", V.derailmentDistance);
 		if (auto outcome{0}; Entry.get("derailed", outcome, 0, static_cast<int>(derailment::outcome::overturned)))
 			V.derailOutcome = static_cast<derailment::outcome>(outcome);
-		if (auto reason{0}; Entry.get("derailedby", reason, 0, static_cast<int>(derailment::reason::other)))
+		if (auto reason{0}; Entry.get("derailedby", reason, 0, static_cast<int>(derailment::reason::flank_collision)))
 			V.derailedBy = static_cast<derailment::reason>(reason);
 		Entry.get("derailvelocity", V.derailVelocity);
 		if (auto cause{0}; Entry.get("derailcause", cause, 0, static_cast<int>(derail_motion::cause::collision)))

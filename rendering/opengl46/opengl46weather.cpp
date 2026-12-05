@@ -250,7 +250,8 @@ void opengl46_weather::update(opengl46_sky const &Sky, glm::vec3 const &Keylight
 			glTextureParameteri(m_panorama, GL_TEXTURE_WRAP_S, GL_REPEAT);
 			m_state.panorama_resized();
 		}
-		int first, rows;
+		int first;
+		int rows;
 		m_state.panorama_band(m_panorama_size, first, rows);
 		m_panorama_timer.begin();
 		bind_noise();
@@ -411,7 +412,8 @@ void opengl46_weather::draw_stars(glm::mat4 const &View, float const Sunangle, d
 {
 	if (!m_stars_vao || m_stars_count == 0 || !m_stars_program)
 		return;
-	glm::mat4 toworld, toview;
+	glm::mat4 toworld;
+	glm::mat4 toview;
 	glm::vec4 params;
 	if (false == m_state.stars(Sunangle, Siderealtime, Latitude, View, toworld, toview, params))
 		return;

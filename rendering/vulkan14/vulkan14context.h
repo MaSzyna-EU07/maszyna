@@ -669,8 +669,9 @@ struct vulkan14_renderer::context
 	// the frame being recorded: its index among the frames in flight, its commands
 	std::uint32_t slot{0};
 	vk14::command_stream *commands{nullptr};
-	// the threads recording the command buffers of the frames: a pool of its own, the one of the application is for the simulation
-	worker_pool workers;
+	// the threads recording the command buffers of the frames: a pool of its own, the one of the application is for the simulation.
+	// its one job a frame comes too far after the last for the threads to look out for it: they sleep right after each job
+	worker_pool workers{std::chrono::microseconds::zero()};
 	// the cpu time the command buffers of the last frame took to record, in milliseconds; its calls and chunks
 	std::atomic<double> record_time{0.0};
 	std::atomic<std::size_t> record_calls{0};

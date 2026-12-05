@@ -36,7 +36,7 @@ void grass_field::destroy()
 	m_resources = nullptr;
 }
 
-std::shared_ptr<image> grass_field::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, char const *Name)
+std::shared_ptr<image> grass_field::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, char const *Name) const
 {
 	image_desc desc;
 	desc.format = Format;

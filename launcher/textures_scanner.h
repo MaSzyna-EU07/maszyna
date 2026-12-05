@@ -44,7 +44,6 @@ struct skin_set {
 
 	std::shared_ptr<skin_meta> meta;
 	std::string skin;
-	//std::vector<std::filesystem::path> skins;
 	deferred_image mini;
 	std::string group;
 };

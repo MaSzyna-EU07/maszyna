@@ -110,7 +110,7 @@ std::string vulkan14_renderer::cull_info()
 // the statistics of the scene (the part "Scene statistics" of opengl46_renderer::Update_Debug_Info())
 std::string vulkan14_renderer::scene_info()
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	debug_stats shadowstats;
 	for (auto const &shadowpass : m_shadowpass)
 	{
@@ -419,7 +419,7 @@ void vulkan14_renderer::render_cluster_heatmap(std::size_t const Index)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto &targets{scene.targets[Index]};
+	auto const &targets{scene.targets[Index]};
 	auto &draw{*m_draw};
 	auto const commands{m_commands};
 	if ((scene.clusters.params.valid == 0) || (false == bool(targets.output)) || (false == bool(targets.depth)))

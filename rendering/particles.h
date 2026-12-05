@@ -248,7 +248,6 @@ private:
     glm::dvec3 m_lastlocation { 0.0 };
     bool m_lastlocationset { false };
     glm::vec3 m_carried { 0.f };
-//    texture_handle m_texture { -1 }; // texture assigned to particle billboards
     // current state
     float m_spawncount { 0.f }; // number of particles to spawn during next update
     particle_sequence m_particles; // collection of spawned particles

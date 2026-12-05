@@ -311,6 +311,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
 				CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
+		buffer_stop_contact(dt);
 		check_pushed_off(dt, std::abs(dL));
 
 	} // liczone dL, predkosc i przyspieszenie
@@ -389,6 +390,7 @@ double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Sh
 		for (auto const b : VehicleEnds)
 			if (Couplers[b].CheckCollision)
 				CollisionDetect(b, dt); // zmienia niejawnie AccS, V !!!
+		buffer_stop_contact(dt);
 		check_pushed_off(dt, std::abs(dL));
 	} // liczone dL, predkosc i przyspieszenie
 
@@ -915,6 +917,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		Couplers[end].hit_handled = false;
 		Couplers[end].hit_force = 0.0;
 		Couplers[end].hit_duration = 0.0;
+		Couplers[end].since_crush += dt;
 		Couplers[end].closing = 0.0;
 		if (Neighbours[end].vehicle != nullptr)
 		{

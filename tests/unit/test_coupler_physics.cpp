@@ -431,12 +431,13 @@ TEST_CASE("coupler physics: buffers hit at a walking pace give back less than th
 }
 
 TEST_CASE("coupler physics: coupled vehicles at rest stay at rest") {
+	using enum VehicleEnd;
 	flag_setting const physics{Global.coupler_physics, true};
 	flag_setting const everywhere{Global.coupler_physics_all, true};
 	auto first{vehicle{definition::load("wagon"), 0.0, "first"}};
 	auto second{vehicle{definition::load("wagon"), 0.0, "second"}};
-	join(first, VehicleEnd::rear, second, VehicleEnd::front);
-	test::pair pair{first, VehicleEnd::rear, second, VehicleEnd::front, 0.0};
+	join(first, rear, second, front);
+	test::pair pair{first, rear, second, front, 0.0};
 
 	pair.run(5.0);
 	CHECK(std::abs(first.speed()) < 0.01);
@@ -510,55 +511,57 @@ TEST_CASE("coupler physics: automatic couplers still catch a wagon rolling into 
 }
 
 TEST_CASE("couplers: a broken coupling of vehicles facing each other uncouples the ends coupled") {
+	using enum VehicleEnd;
 	// it used to uncouple the far end of the other vehicle, presuming the vehicles faced the same way
 	auto first{vehicle{definition::load("wagon"), 0.0, "first"}};
 	auto second{vehicle{definition::load("wagon"), 0.0, "second"}};
 	auto third{vehicle{definition::load("wagon"), 0.0, "third"}};
-	join(first, VehicleEnd::front, second, VehicleEnd::front);
-	join(second, VehicleEnd::rear, third, VehicleEnd::front);
+	join(first, front, second, front);
+	join(second, rear, third, front);
 
-	first->damage_coupler(VehicleEnd::front);
-	CHECK(first->Couplers[VehicleEnd::front].CouplingFlag == Coupling::none);
-	CHECK(second->Couplers[VehicleEnd::front].CouplingFlag == Coupling::none);
+	first->damage_coupler(front);
+	CHECK(first->Couplers[front].CouplingFlag == Coupling::none);
+	CHECK(second->Couplers[front].CouplingFlag == Coupling::none);
 	// the other coupling of the second vehicle stays
-	CHECK(second->Couplers[VehicleEnd::rear].CouplingFlag == Coupling::coupler);
+	CHECK(second->Couplers[rear].CouplingFlag == Coupling::coupler);
 }
 
 TEST_CASE("couplers: a broken coupler is repaired alone, with the one of the vehicle it was coupled with") {
+	using enum VehicleEnd;
 	auto first{vehicle{definition::load("wagon"), 0.0, "first"}};
 	auto second{vehicle{definition::load("wagon"), 0.0, "second"}};
 	auto third{vehicle{definition::load("wagon"), 0.0, "third"}};
-	join(first, VehicleEnd::rear, second, VehicleEnd::front, Coupling::coupler | Coupling::brakeHose);
-	join(second, VehicleEnd::rear, third, VehicleEnd::front, Coupling::coupler | Coupling::brakeHose);
+	join(first, rear, second, front, Coupling::coupler | Coupling::brakeHose);
+	join(second, rear, third, front, Coupling::coupler | Coupling::brakeHose);
 
 	// both couplings of the second wagon break
-	second->damage_coupler(VehicleEnd::front);
-	second->damage_coupler(VehicleEnd::rear);
-	REQUIRE(second->Couplers[VehicleEnd::front].broken);
-	REQUIRE(first->Couplers[VehicleEnd::rear].broken);
-	REQUIRE(third->Couplers[VehicleEnd::front].broken);
+	second->damage_coupler(front);
+	second->damage_coupler(rear);
+	REQUIRE(second->Couplers[front].broken);
+	REQUIRE(first->Couplers[rear].broken);
+	REQUIRE(third->Couplers[front].broken);
 	REQUIRE(second->DamageFlag.HasAll(VehicleDamage::coupling));
 
 	// nothing to repair at the far end of the first wagon
-	CHECK_FALSE(first->repair_coupler(VehicleEnd::front));
+	CHECK_FALSE(first->repair_coupler(front));
 
 	// repaired from the first wagon: the coupling between the first two, the other one stays broken
-	CHECK(first->repair_coupler(VehicleEnd::rear));
-	CHECK_FALSE(first->Couplers[VehicleEnd::rear].broken);
-	CHECK_FALSE(second->Couplers[VehicleEnd::front].broken);
-	CHECK(second->Couplers[VehicleEnd::rear].broken);
-	CHECK(third->Couplers[VehicleEnd::front].broken);
+	CHECK(first->repair_coupler(rear));
+	CHECK_FALSE(first->Couplers[rear].broken);
+	CHECK_FALSE(second->Couplers[front].broken);
+	CHECK(second->Couplers[rear].broken);
+	CHECK(third->Couplers[front].broken);
 	// the second wagon keeps its damage, and its emergency braking, while a coupler of it is broken
 	CHECK(second->DamageFlag.HasAll(VehicleDamage::coupling));
 	CHECK(second->brakes.alarmChain);
 
-	CHECK(third->repair_coupler(VehicleEnd::front));
-	CHECK_FALSE(second->Couplers[VehicleEnd::rear].broken);
+	CHECK(third->repair_coupler(front));
+	CHECK_FALSE(second->Couplers[rear].broken);
 	CHECK_FALSE(second->DamageFlag.HasAll(VehicleDamage::coupling));
 	CHECK_FALSE(second->brakes.alarmChain);
 	// repaired, not coupled: the vehicles are coupled again as usual
-	CHECK(second->Couplers[VehicleEnd::rear].CouplingFlag == Coupling::none);
-	CHECK(second->Attach(VehicleEnd::rear, VehicleEnd::front, &third.physics(), Coupling::coupler, true, false));
+	CHECK(second->Couplers[rear].CouplingFlag == Coupling::none);
+	CHECK(second->Attach(rear, front, &third.physics(), Coupling::coupler, true, false));
 }
 
 TEST_CASE("coupler physics: with couplerphysics yes, only the pairs with a vehicle covered take the physical model") {

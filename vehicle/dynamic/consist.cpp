@@ -59,6 +59,23 @@ http://mozilla.org/MPL/2.0/.
 
 
 
+namespace {
+
+// the way of a switch a search running onto it from the track From goes over, by the end it runs onto it at (0: point 1,
+// the points; 1: point 2, the frog end): the way joined to that track there. from the points both are, and the search
+// takes the one the switch is set to. -1 off a switch
+int entry_path( TTrack const *Track, TTrack const *From, int const Entry ) {
+
+    if( Track == nullptr || Track->eType != tt_Switch || Track->SwitchExtension == nullptr ) { return -1; }
+    auto const first { Track->path_neighbour( 0, Entry ) == From };
+    if( auto const second { Track->path_neighbour( 1, Entry ) == From }; first != second ) {
+        return first ? 0 : 1;
+    }
+    return Track->SwitchExtension->CurrentIndex & 1;
+}
+
+} // namespace
+
 //---------------------------------------------------------------------------
 TDynamicObject * TDynamicObject::FirstFind(int &coupler_nr, CouplingSet const cf)
 { // szukanie skrajnego połączonego pojazdu w pociagu
@@ -262,6 +279,17 @@ TDynamicObject::Neighbour(int &dir) {
     return neighbour;
 };
 
+namespace {
+
+// the length of a vehicle found near this one, none when there's no vehicle
+double
+length_of( TDynamicObject const *Vehicle ) {
+
+    return ( Vehicle != nullptr ? Vehicle->physics->Dim.L : 0.0 );
+}
+
+} // namespace
+
 // updates potential collision sources
 void
 TDynamicObject::update_neighbours() {
@@ -277,6 +305,7 @@ TDynamicObject::update_neighbours() {
 //            neighbour.vehicle = coupler.Connected;
 //            neighbour.vehicle_end = coupler.ConnectedNr;
             neighbour.distance = physics::Vehicle::CouplerDist( physics, coupler.Connected );
+            neighbour.other_length = neighbour.vehicle->physics->Dim.L;
             neighbour.off_track = false;
             if( physics->OffTrack.active() || neighbour.vehicle->physics->OffTrack.active() ) {
                 // physics.derailment new: off the track the bodies turn against each other, the ends meet where they are
@@ -303,6 +332,7 @@ TDynamicObject::update_neighbours() {
             neighbour.vehicle = std::get<TDynamicObject *>( lookup );
             neighbour.vehicle_end = std::get<int>( lookup );
             neighbour.distance = std::get<double>( lookup );
+            neighbour.other_length = length_of( neighbour.vehicle );
 
             if( neighbour.vehicle
              && neighbour.distance < (neighbour.vehicle->physics->CategoryFlag == 2 ? 50 : 100) ) {
@@ -349,7 +379,8 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     auto const mycoupler { NumberOf( initialdirection < 0 ? VehicleEnd::rear : VehicleEnd::front ) }; // numer sprzęgu do podłączenia w obiekcie szukajacym
     auto foundcoupler { -1 }; // numer sprzęgu w znalezionym obiekcie (znaleziony wypełni)
     auto distance { 0.0 }; // przeskanowana odleglość; odległość do zawalidrogi
-    auto *foundobject { ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine ) }; // zaczynamy szukać na tym samym torze
+    // on a switch the way of it the axle is on
+    auto *foundobject { ABuFindObject( foundcoupler, distance, track, direction, mycoupler, InLine, track->eType == tt_Switch ? path_on( track ) : -1 ) }; // zaczynamy szukać na tym samym torze
 
     if( foundobject == nullptr ) {
         // jeśli nie ma na tym samym, szukamy po okolicy szukanie najblizszego toru z jakims obiektem
@@ -360,6 +391,7 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
             distance = RaTranslationGet(); // odległość osi od Point1 toru
 
         while (distance < Distance) {
+            auto const *from { track };
             if (direction > 0) {
                 // w kierunku Point2 toru
                 if( track ?
@@ -386,7 +418,7 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
             }
             if (track) {
                 // jesli jest kolejny odcinek toru
-                foundobject = ABuFindObject(foundcoupler, distance, track, direction, mycoupler, InLine); // przejrzenie pojazdów tego toru
+                foundobject = ABuFindObject(foundcoupler, distance, track, direction, mycoupler, InLine, entry_path( track, from, direction > 0 ? 0 : 1 ) ); // przejrzenie pojazdów tego toru
                 if (foundobject) {
                     break;
                 }

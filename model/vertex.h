@@ -23,7 +23,7 @@ struct world_vertex {
 	}
 
 // overloads
-    // operator+
+    // adding a scalar
     template <typename Scalar_>
     world_vertex &
         operator+=( Scalar_ const &Right ) {
@@ -37,7 +37,7 @@ struct world_vertex {
         operator+( world_vertex Left, Scalar_ const &Right ) {
             Left += Right;
             return Left; }
-    // operator*
+    // multiplying by a scalar
     template <typename Scalar_>
     world_vertex &
         operator*=( Scalar_ const &Right ) {

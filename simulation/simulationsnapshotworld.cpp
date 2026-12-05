@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
+#include "vehicle/dynamic/flankzones.h"
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
@@ -40,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace simulation::snapshot {
 
@@ -338,14 +340,57 @@ void capture_tracks(document &Document)
 	constexpr int changedbyevents{0x100 | 0x200};
 	for (auto *track : Paths.sequence())
 	{
-		if (track != nullptr && track->eType == tt_Switch)
-			Document.add("switch", track_reference(track)).set("state", track->GetSwitchState()).set("velocity", track->velocity_limit());
+		if (track == nullptr || track->eType != tt_Switch)
+			continue;
+		auto &entry{Document.add("switch", track_reference(track)).set("state", track->GetSwitchState()).set("velocity", track->velocity_limit())};
+		if (auto const *extension{track->SwitchExtension.get()}; extension != nullptr)
+			set_switch_damage(entry, {extension->m_runthrough, extension->m_throwrefusaltold, extension->m_splittold});
 	}
 	for (auto const *track : Paths.sequence())
 	{
 		if (track != nullptr && track->eType != tt_Switch && (track->iAction & changedbyevents) != 0)
 			Document.add("track", track_reference(track)).set("velocity", track->velocity_limit()).set("damage", track->iDamageFlag);
 	}
+}
+
+// the buffer stops a vehicle met (physics.bufferstops): an entry for the track, with a key for each end whose stop was
+// met. the stops no vehicle met come back as the scenery builds them, as do those of a snapshot taken before they were
+// kept
+void capture_buffer_stops(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (track == nullptr || (track->bufferstop(0) == nullptr && track->bufferstop(1) == nullptr))
+			continue;
+		record entry{"bufferstop", track_reference(track)};
+		for (auto end{0}; end < 2; ++end)
+		{
+			if (auto const &stop{track->bufferstop(end)}; stop != nullptr)
+				set_buffer_stop(entry, end, stop->now);
+		}
+		if (false == entry.fields.empty())
+			Document.records.push_back(std::move(entry));
+	}
+}
+
+bool apply_buffer_stop(record const &Entry)
+{
+	auto const *track{find_track(Entry.name)};
+	if (track == nullptr)
+		return false;
+	for (auto end{0}; end < 2; ++end)
+	{
+		auto const &stop{track->bufferstop(end)};
+		if (stop == nullptr)
+		{
+			// physics.bufferstops off, or another setting than the snapshot was taken with
+			if (Entry.has(std::format("end{}", end + 1)))
+				Entry.refuse(std::format("end{}", end + 1), "there's no buffer stop at that end of the track");
+			continue;
+		}
+		read_buffer_stop(Entry, end, stop->now);
+	}
+	return true;
 }
 
 // the crossings of roads: which of the ways through was taken last. the crossing has it as its current segment, by
@@ -421,6 +466,16 @@ bool apply_switch(record const &Entry)
 		track->Switch(state);
 	if (auto velocity{0.0}; Entry.get("velocity", velocity, -big_velocity, big_velocity))
 		track->velocity_limit(velocity);
+	// the damage of a run through, after the throw above: the switch is put over to the way it was left at, which a
+	// damaged switch refuses only to the events. a switch of the scenery as it's loaded wasn't run through, so one whose
+	// entry doesn't have it stays undamaged
+	if (track->SwitchExtension != nullptr)
+	{
+		auto const damage{read_switch_damage(Entry)};
+		track->SwitchExtension->m_runthrough = damage.runthrough;
+		track->SwitchExtension->m_throwrefusaltold = damage.told;
+		track->SwitchExtension->m_splittold = damage.splittold;
+	}
 	return true;
 }
 
@@ -550,13 +605,32 @@ bool apply_lights(record const &Entry)
 	return true;
 }
 
+// the flank contacts going on (vehicle/dynamic/flankzones.h), by the first vehicle of each pair, the one earlier in the table
+std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_contacts()
+{
+	std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> result;
+	auto const *state{std::as_const(Vehicles).flank_state()};
+	if (state == nullptr)
+		return result;
+	for (auto const &[pair, contact] : state->contacts)
+	{
+		result[pair.first].push_back(
+		    {vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2});
+	}
+	return result;
+}
+
 void capture_vehicles(document &Document)
 {
+	auto const contacts{flank_contacts()};
 	for (auto const *vehicle : Vehicles.sequence())
 	{
 		if (vehicle == nullptr || vehicle->physics == nullptr)
 			continue;
-		vehicle->snapshot_save(Document.add("vehicle", vehicle_reference(vehicle)));
+		auto &entry{Document.add("vehicle", vehicle_reference(vehicle))};
+		vehicle->snapshot_save(entry);
+		if (auto const found{contacts.find(vehicle)}; found != contacts.end())
+			set_flank_contacts(entry, found->second);
 	}
 }
 
@@ -816,6 +890,57 @@ vehicle_set apply_vehicles(document const &Document, apply_summary &Summary)
 	    unknown != 0)
 		Summary.notes.emplace_back(std::format("{} vehicles of the scenery aren't in the snapshot, they stay as the scenery made them", unknown));
 	return std::move(left);
+}
+
+// the flank contacts going on when the snapshot was taken, after the vehicles are in place: the pairs in them aren't told of
+// as meeting anew, and the climbing of their wheels goes on. a contact of a vehicle Left as the scenery made it, or of one
+// the scenery hasn't, is dropped: their bodies aren't where the snapshot has them
+void apply_flank_contacts(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+{
+	std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>> saved;
+	for (auto const *entry : Document.of("vehicle"))
+	{
+		if (auto contacts{read_flank_contacts(*entry)}; false == contacts.empty())
+			saved.emplace_back(find_vehicle(entry->name), std::move(contacts));
+	}
+	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
+	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
+		return;
+	auto &contacts{Vehicles.flank_state().contacts};
+	contacts.clear();
+	std::unordered_map<TDynamicObject const *, std::size_t> places;
+	for (std::size_t place = 0; place < Vehicles.sequence().size(); ++place)
+		places.emplace(Vehicles.sequence()[place], place);
+	auto dropped{0};
+	for (auto const &[vehicle, list] : saved)
+	{
+		for (auto const &kept : list)
+		{
+			auto *other{find_vehicle(kept.other)};
+			if (false == with_physics(vehicle) || false == with_physics(other) || vehicle == other || Left.contains(vehicle) || Left.contains(other))
+			{
+				++dropped;
+				continue;
+			}
+			// the pair in the order of the table, as update_flank_contacts() keys it
+			auto const inorder{places[vehicle] < places[other]};
+			auto *first{inorder ? vehicle : other};
+			auto *second{inorder ? other : vehicle};
+			auto &contact{contacts[{first, second}]};
+			contact = {};
+			contact.first.Restore(inorder ? kept.climb1 : kept.climb2);
+			contact.second.Restore(inorder ? kept.climb2 : kept.climb1);
+			contact.names = std::format("{} and {}", first->physics->Name, second->physics->Name);
+			contact.depth = kept.depth;
+			contact.force = kept.force;
+			contact.ratio1 = inorder ? kept.ratio1 : kept.ratio2;
+			contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
+		}
+	}
+	if (false == contacts.empty())
+		Summary.remarks.emplace_back(std::format("flank contacts: {} going on", contacts.size()));
+	if (dropped != 0)
+		Summary.notes.emplace_back(std::format("{} flank contacts of the snapshot are of vehicles which aren't where it has them, they're left out", dropped));
 }
 
 // a hash of the text of a name, which finds a string key by any kind of string
@@ -1152,6 +1277,15 @@ TTrack *find_track(std::string const &Reference)
 	return Reference.empty() ? nullptr : find_in(Paths, Reference);
 }
 
+TTrack const *buffer_stop_track(bufferstop::installation const *Stop)
+{
+	if (Stop == nullptr)
+		return nullptr;
+	auto const &tracks{Paths.sequence()};
+	auto const found{std::ranges::find_if(tracks, [Stop](TTrack const *Track) { return Track != nullptr && Track->bufferstop(Stop->end).get() == Stop; })};
+	return found != tracks.end() ? *found : nullptr;
+}
+
 std::string vehicle_reference(TDynamicObject const *Vehicle)
 {
 	return reference_in(Vehicles, vehicle_index(), Vehicle);
@@ -1190,6 +1324,7 @@ document capture()
 	capture_weather(result);
 	capture_memcells(result);
 	capture_tracks(result);
+	capture_buffer_stops(result);
 	capture_crossings(result);
 	capture_made_tracks(result);
 	capture_power(result);
@@ -1237,10 +1372,12 @@ apply_summary apply(document const &Document, bool const Force)
 	// the switches first: a vehicle is put on the path a switch is set to
 	apply_each(Document, "switch", summary, apply_switch);
 	apply_each(Document, "track", summary, apply_track);
+	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);
 	apply_each(Document, "powersource", summary, apply_power);
 	auto const left{apply_vehicles(Document, summary)};
+	apply_flank_contacts(Document, left, summary);
 	// the sections the vehicles were counted in and out of as they were put on their tracks
 	auto const moved{apply_isolated(Document, left_axles(Document, left), summary)};
 	apply_drivers(Document, left, summary);

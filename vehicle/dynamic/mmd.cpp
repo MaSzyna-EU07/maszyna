@@ -41,6 +41,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
+
+// Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
+extern thread_local bool g_model_layout_only_request;
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
@@ -322,7 +325,18 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                     erase_leading_slashes( asModel );
                     asModel = asBaseDir + asModel; // McZapkie-200702 - dynamics maja swoje modele w dynamic/basedir
                     Global.asCurrentTexturePath = asBaseDir; // biezaca sciezka do tekstur to dynamic/...
-                    mdLowPolyInt = TModelsManager::GetModel(asModel, true);
+                    // a test run without the assets needs of the interior the names and places of its parts only: the
+                    // compartments, the driver figures, the doors. the geometry is drawn and nothing else
+                    {
+                        // cleared again however GetModel() leaves, a throw included
+                        struct layout_only_request {
+                            explicit layout_only_request( bool const Request ) { g_model_layout_only_request = Request; }
+                            ~layout_only_request() { g_model_layout_only_request = false; }
+                            layout_only_request( layout_only_request const & ) = delete;
+                            layout_only_request &operator=( layout_only_request const & ) = delete;
+                        } const request { Global.test.skip_assets() };
+                        mdLowPolyInt = TModelsManager::GetModel(asModel, true);
+                    }
                 }
 
                 else if(token == "coupleradapter:") {
@@ -1104,6 +1118,26 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                 else if( token == "waterheater:" ) {
                     m_powertrainsounds.water_heater.deserialize( parser, sound_type::single );
                     m_powertrainsounds.water_heater.owner( this );
+                }
+
+                // the genset of a dual-mode vehicle (eu07/maszyna#536), heard only on a vehicle with GensetPower
+                else if( token == "genset:" ) {
+                    // running, mixed by its revolutions in rpm as engine: of a diesel
+                    m_powertrainsounds.genset_engine.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
+                    m_powertrainsounds.genset_engine.owner( this );
+                }
+                else if( token == "gensetinc:" ) {
+                    // its revolutions rising, as dieselinc:
+                    m_powertrainsounds.genset_revving.deserialize( parser, sound_type::single, sound_parameters::range );
+                    m_powertrainsounds.genset_revving.owner( this );
+                }
+                else if( token == "gensetignition:" ) {
+                    m_powertrainsounds.genset_ignition.deserialize( parser, sound_type::single );
+                    m_powertrainsounds.genset_ignition.owner( this );
+                }
+                else if( token == "gensetshutdown:" ) {
+                    m_powertrainsounds.genset_shutdown.deserialize( parser, sound_type::single );
+                    m_powertrainsounds.genset_shutdown.owner( this );
                 }
 
                 else {
