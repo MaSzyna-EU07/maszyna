@@ -892,6 +892,10 @@ set(CORE_SOURCES
 "world/timetableflags.cpp"
 "world/timetablereader.cpp"
 "world/stationnames.cpp"
+# the catalogue, the poles and the spans of the power lines of the editor, which the unit tests check against the catalogues
+"world/powerline_catalog.cpp"
+"world/powerline_profile.cpp"
+"world/powerline_span.cpp"
 "world/eventconditions.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
@@ -1122,6 +1126,11 @@ if (WITH_ZMQ)
 	target_include_directories(eu07_settings INTERFACE ${cppzmq_INCLUDE_DIR})
 	target_link_libraries(eu07_settings INTERFACE ${cppzmq_LIBRARY})
 endif()
+
+# the data the code ships itself (the catalogue of the power lines) next to the program, where the game reads it
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/data"
+	VERBATIM)
 
 if (WIN32)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
