@@ -137,6 +137,7 @@ struct region_block {
     std::shared_ptr<std::string const> file; // the name of the file, shared by its sections
     std::uint64_t offset { 0 }; // the data of the section in the file, after its index and size
     std::uint32_t size { 0 };
+    bool own { false }; // the game's own region file of the scenario, which goes when it's found damaged; not a file a scenery names
 };
 
 // piece of a binary terrain file holding geometry of a single section, waiting to be loaded
@@ -585,7 +586,7 @@ public:
         serialize( std::string const &Scenariofile ) const;
     // restores content of the class from file with specified name. returns: true on success, false otherwise
     bool
-        deserialize( std::string const &Scenariofile );
+        deserialize( std::string const &Scenariofile, bool const Ownfile = true );
     // removes the region file of specified scenario file, which turned out to be damaged, so the next start writes it anew
     void
         discard_scene( std::string const &Scenariofile ) const;
@@ -674,7 +675,7 @@ public:
         load_terrain();
     // looks through the region file, the sections loading their geometry as they come into use (world.binary)
     bool
-        defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit );
+        defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );
     // the section of the index of the classic square, if the region has it
     basic_section* get_section(size_t section)
 	    { return find_section( classic_section_key( static_cast<std::uint32_t>( section ) ) ); }

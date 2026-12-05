@@ -906,7 +906,8 @@ add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings)
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 	# the floating-point results as MSVC gives them: no multiply and add fused into one where the target has FMA, which GNU C++
-	# allows by default (docs/world-format-eu07.md, section 6)
+	# allows by default (docs/world-format-eu07.md, section 6). eu07_core passes eu07_settings on to what links it, so
+	# this reaches the whole game and the tests, not only eu07_core
 	target_compile_options(eu07_settings INTERFACE -ffp-contract=off)
 endif()
 set_target_properties(eu07_core PROPERTIES

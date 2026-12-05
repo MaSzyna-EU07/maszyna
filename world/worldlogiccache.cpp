@@ -22,8 +22,13 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <stdexcept>
 
+#include <charconv>
+#include <chrono>
+#include <functional>
+#include <set>
+#include <thread>
+
 #include "scene/regionfile.h"
-#include "utilities/utilities.h"
 #include "utilities/utilities.h"
 
 namespace world_logic_cache {
@@ -616,11 +621,12 @@ std::string read_segment(std::string const &Sceneryfolder, std::uint64_t const E
 	}
 	std::map<std::uint32_t, std::string> shared{{tape_tag, {}}};
 	std::uint64_t hash{0};
-	if (auto const error{read_blocks(segment_file_name(Sceneryfolder, Part.shared), Engine, shared, hash)}; !error.empty())
-		return "a shared segment: " + error;
+	auto const name{segment_file_name(Sceneryfolder, Part.shared)};
+	if (auto const error{read_blocks(name, Engine, shared, hash)}; !error.empty())
+		return std::format("a shared segment \"{}\": {}", name, error);
 	Part.tape = std::move(shared[tape_tag]);
 	if (hash != Part.shared || Part.tape.size() != Size || segment_hash(Part.tape) != Part.shared)
-		return "a shared segment differs from its name";
+		return std::format("a shared segment \"{}\" differs from its name", name);
 	return {};
 }
 
@@ -708,6 +714,94 @@ std::string segment_file_name(std::string const &Sceneryfolder, std::uint64_t co
 	return std::format("{}logic/{:016x}.tape.eu07", Sceneryfolder, Hash);
 }
 
+namespace {
+
+// whether the shared segment of the name is there and was made by this build for these bytes: one made by another build is
+// refused when read, and is written anew rather than kept
+bool segment_is_current(std::string const &Name, std::uint64_t const Engine, std::uint64_t const Hash) {
+	std::ifstream input{std::filesystem::path{Name}, std::ios::binary};
+	if (!input)
+		return false;
+	world_cache::reader cache;
+	if (auto const error{cache.open(input)}; !error.empty())
+		return false;
+	auto const &header{cache.header()};
+	return header.layer == world_cache::layer_kind::logic && header.body.kind == world_geometry::body_kind::plane && header.engine_hash == Engine
+	    && header.source_hash == Hash;
+}
+
+// writes a shared segment through a temporary file of a name of its own, so that two games writing the same segment at once don't
+// write into one temporary file. the same bytes give the same file, so when the other game put its copy in place first, that one
+// is kept
+std::string write_segment(std::string const &Name, world_cache::file_contents const &Contents, std::uint64_t const Engine, std::uint64_t const Hash) {
+	auto const unique{std::hash<std::thread::id>{}(std::this_thread::get_id()) ^ static_cast<std::size_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
+	auto const own{std::format("{}.{:x}", Name, unique)};
+	if (auto const failure{write_contents(own, Contents)}; !failure.empty())
+		return failure;
+	std::error_code error;
+	std::filesystem::rename(std::filesystem::path{own}, std::filesystem::path{Name}, error);
+	if (!error)
+		return {};
+	std::error_code ignored;
+	std::filesystem::remove(std::filesystem::path{own}, ignored);
+	if (segment_is_current(Name, Engine, Hash))
+		return {};
+	return std::format("can't replace file \"{}\": {}", Name, error.message());
+}
+
+// the shared segments the list of a cache names
+void listed_segments(std::string_view const List, std::set<std::uint64_t> &Listed) {
+	std::size_t position{0};
+	std::uint64_t count{0};
+	if (!get_varint(List, position, count) || count > List.size())
+		return;
+	for (std::uint64_t index = 0; index < count; ++index) {
+		std::uint64_t shared{0};
+		std::uint64_t size{0};
+		if (!get_varint(List, position, shared) || !get_varint(List, position, size))
+			return;
+		if (shared != 0)
+			Listed.insert(shared);
+	}
+}
+
+// removes the shared segments of the folder that no current cache of the sceneries in it names any more. each edit of a scenery
+// gives its changed part another name, and caches made by another build are written anew, so without this the folder only grows
+void remove_unlisted_segments(std::string const &Sceneryfolder, std::uint64_t const Engine) {
+	std::filesystem::path const folder{Sceneryfolder.empty() ? std::string{"."} : Sceneryfolder};
+	std::filesystem::path const logic{folder / "logic"};
+	std::error_code error;
+	if (!std::filesystem::is_directory(logic, error))
+		return;
+	std::set<std::uint64_t> listed;
+	for (std::filesystem::recursive_directory_iterator entry{folder, std::filesystem::directory_options::skip_permission_denied, error}, end;
+	     !error && entry != end; entry.increment(error)) {
+		auto const name{entry->path().filename().string()};
+		std::error_code kind;
+		if (!name.ends_with(".logic.eu07") || !entry->is_regular_file(kind))
+			continue;
+		std::map<std::uint32_t, std::string> blocks{{segments_tag, {}}};
+		std::uint64_t source{0};
+		if (read_blocks(entry->path().string(), Engine, blocks, source).empty())
+			listed_segments(blocks[segments_tag], listed);
+	}
+	if (error)
+		return; // a folder that couldn't be read through may hold a cache naming any of them
+	for (std::filesystem::directory_iterator entry{logic, error}, end; !error && entry != end; entry.increment(error)) {
+		// the names segment_file_name() gives: 16 hexadecimal digits and the extension
+		auto const name{entry->path().filename().string()};
+		if (name.size() != 16 + std::string_view{".tape.eu07"}.size() || !name.ends_with(".tape.eu07"))
+			continue;
+		std::uint64_t hash{0};
+		if (auto const [end, failure]{std::from_chars(name.data(), name.data() + 16, hash, 16)}; failure != std::errc{} || end != name.data() + 16 || listed.contains(hash))
+			continue;
+		std::error_code ignored;
+		std::filesystem::remove(entry->path(), ignored);
+	}
+}
+
+} // namespace
+
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
 	std::string list;
 	std::string inline_tapes;
@@ -719,15 +813,15 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 			inline_tapes += part.tape;
 			continue;
 		}
-		// the same bytes have the same name: a file already there is the one this would write
+		// the same bytes have the same name: a file already there is the one this would write, if this build made it
 		auto const name{segment_file_name(Sceneryfolder, part.shared)};
-		std::error_code error;
-		if (std::filesystem::exists(std::filesystem::path{name}, error))
+		if (segment_is_current(name, Engine, part.shared))
 			continue;
+		std::error_code error;
 		std::filesystem::create_directories(std::filesystem::path{name}.parent_path(), error);
 		auto contents{logic_contents(Engine, part.shared)};
 		put_blocks(contents, tape_tag, part.tape);
-		if (auto const failure{write_contents(name, contents)}; !failure.empty())
+		if (auto const failure{write_segment(name, contents, Engine, part.shared)}; !failure.empty())
 			return failure;
 	}
 	std::string names;
@@ -740,7 +834,10 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 	put_blocks(contents, segments_tag, list);
 	put_blocks(contents, tape_tag, inline_tapes);
 	put_blocks(contents, statements_tag, encode_statements(Statements));
-	return write_contents(Filename, contents);
+	if (auto const failure{write_contents(Filename, contents)}; !failure.empty())
+		return failure;
+	remove_unlisted_segments(Sceneryfolder, Engine);
+	return {};
 }
 
 std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements) {

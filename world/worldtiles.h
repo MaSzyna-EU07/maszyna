@@ -27,7 +27,7 @@ http://mozilla.org/MPL/2.0/.
 // 1.2 km on the Earth. the grid is defined on the directions from the centre of the body (geocentric), so it is the same on any
 // ellipsoid. a geodetic latitude and longitude go through to_cartesian() first, never straight into S2's latitude/longitude, which
 // would take the geodetic latitude for the geocentric one: up to about 0.19° apart (21 km) around 45°, another tile and region.
-// the records here carry no version of their own: the files that hold them do, in their headers the plane body has no cube: it takes the face
+// the records here carry no version of their own: the files that hold them do, in their headers. the plane body has no cube: it takes the face
 // value 6, which the cube leaves free, for a flat square split by the same quadtree in the same order, so the directory, the order in
 // the files, the regions of the logic and the neighbours are the same code for all bodies
 namespace world_geometry {

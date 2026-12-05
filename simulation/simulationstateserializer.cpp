@@ -1308,7 +1308,7 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
 			// it's known whether all of them can be used. the list holds each file once
 			for (auto const &terrainfile : Scratchpad.binary.terrain_files)
 			{
-				Region->deserialize(terrainfile);
+				Region->deserialize(terrainfile, false);
 			}
 		}
 			
@@ -2117,7 +2117,7 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad ) {
     WriteLog( "Included SBT file: " + File );
     if( true == Scratchpad.initialized ) {
         // past the initialization there's nothing to wait for
-        simulation::Region->deserialize( File );
+        simulation::Region->deserialize( File, false );
     }
 }
 
@@ -2248,11 +2248,12 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 		}
 		else if (Global.file_binary_terrain && file.ends_with(".sbt"))
 		{
-			// whether the file can be used decides which terrain includes the scenery skips, so a recorded tape follows it
+			// whether the file can be used decides which terrain includes the scenery skips, so a recorded tape follows it. the
+			// file the loader reads is the one with the region extension (.unbounded.sbt with world.binary), so that one is watched
 			auto stem{file};
 			replace_slashes(stem);
 			erase_extension(stem);
-			Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + ".sbt"));
+			Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::region_file_extension()));
 			include_binary_terrain(file, Scratchpad);
 		}
 	}

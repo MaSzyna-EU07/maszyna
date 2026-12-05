@@ -159,8 +159,8 @@ struct load_settings {
 	std::string trainset_overrides;
 };
 
-// the cache of the scenario file: its name without the extension (and without the $ marks Rainsted puts ahead), in the folder of
-// the sceneries, with .logic.eu07 after it
+// the cache of the scenario file: its name without the extension, in the folder of the sceneries, with .logic.eu07 after it. the $
+// marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile);
 
 // FNV-1a, 64 bits

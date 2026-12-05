@@ -18,11 +18,11 @@ http://mozilla.org/MPL/2.0/.
 #include "input/command.h"
 #include "utilities/comparison.h"
 
-#ifdef WITH_LUA
-#include "scripting/lua.h"
-
 #include <map>
 #include <unordered_map>
+
+#ifdef WITH_LUA
+#include "scripting/lua.h"
 #endif
 
 // common event interface

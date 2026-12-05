@@ -129,8 +129,8 @@ struct global_settings {
     bool world_chunks{ false };
     // world.regions: with world.binary, the logic loads by its regions of 8192 m (docs/world-format-eu07.md, section 13, step 3): of
     // a current logic cache only the statements of the whole package and of the regions around the vehicles of the scenery (with the
-    // regions bound to them by repeated names) are replayed, the rest is left out. nothing is loaded later yet, so a train leaving
-    // those regions runs out of track. off by default: then the whole logic loads
+    // regions bound to them by repeated names) are replayed first, and the rest comes in region by region as the vehicles come near
+    // it. off by default: then the whole logic loads
     bool world_regions{ false };
     // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
     // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're

@@ -1204,12 +1204,10 @@ basic_section::create_geometry() {
 
 namespace {
 
-// removes a region file which turned out to be damaged, so the next start writes it anew; once for each file
+// removes a region file which turned out to be damaged, so the next start writes it anew
 void
 remove_damaged_region_file( std::string const &Filename ) {
 
-    static std::set<std::string> removed;
-    if( false == removed.insert( Filename ).second ) { return; }
     std::error_code error;
     if( true == std::filesystem::remove( Filename, error ) ) {
         WriteLog( "Bad file: \"" + Filename + "\" removed, it will be made anew from the scenery on the next start" );
@@ -1219,10 +1217,31 @@ remove_damaged_region_file( std::string const &Filename ) {
     }
 }
 
+// the game's own region files found damaged at a section during the session. they're removed with the region, when no section
+// waits on them any more: removed at once, the sections still to load from the file would lose their geometry too
+std::set<std::string> &
+damaged_region_files() {
+
+    static std::set<std::string> files;
+    return files;
+}
+
+// notes a region file found damaged at a section: the game's own goes with the region, a file a scenery names stays
+void
+note_damaged_region_file( region_block const &Block ) {
+
+    if( false == Block.own ) {
+        ErrorLog( "Bad file: \"" + *Block.file + "\" is named by the scenery and stays; remove or replace it to have the section back" );
+        return;
+    }
+    damaged_region_files().insert( *Block.file );
+}
+
 } // namespace
 
-// loads the geometry of the section kept in the region file, if it waits there. a damaged block removes the file, as a damaged
-// file does at a whole load, so the next start writes it anew rather than missing the section on every start
+// loads the geometry of the section kept in the region file, if it waits there. a damaged block of the game's own region file has the
+// file removed with the region, as a damaged file is at a whole load, so the next start writes it anew rather than missing the
+// section on every start
 void
 basic_section::load_region_blocks() {
 
@@ -1237,7 +1256,7 @@ basic_section::load_region_blocks() {
         input.read( data.data(), static_cast<std::streamsize>( data.size() ) );
         if( false == input.good() ) {
             ErrorLog( "Bad file: \"" + *block.file + "\" can't be read at a section, the geometry it holds is missing" );
-            remove_damaged_region_file( *block.file );
+            note_damaged_region_file( block );
             continue;
         }
         std::istringstream sectioninput { std::move( data ) };
@@ -1245,7 +1264,7 @@ basic_section::load_region_blocks() {
         section.deserialize( sectioninput );
         if( true == sectioninput.fail() ) {
             ErrorLog( "Bad file: \"" + *block.file + "\" has a section shorter than its content, the geometry it holds is missing" );
-            remove_damaged_region_file( *block.file );
+            note_damaged_region_file( block );
             continue;
         }
         merge( std::move( section ) );
@@ -1475,6 +1494,11 @@ basic_region::basic_region() = default;
 basic_region::~basic_region() {
 
     for( auto const &[ key, section ] : m_sections ) { delete section; }
+    // no section waits on a damaged file any more, and the next start writes it anew
+    for( auto const &file : damaged_region_files() ) {
+        remove_damaged_region_file( file );
+    }
+    damaged_region_files().clear();
 }
 
 basic_section *
@@ -1622,7 +1646,7 @@ basic_region::serialize( std::string const &Scenariofile ) const {
 
 // restores content of the class from file with specified name. returns: true on success, false otherwise
 bool
-basic_region::deserialize( std::string const &Scenariofile ) {
+basic_region::deserialize( std::string const &Scenariofile, bool const Ownfile ) {
 
     // the file as it's named on the disk, the names the scenery includes come in lowercase
     auto const filename { FileOnDisk( region_file_name( Scenariofile ) ) };
@@ -1642,7 +1666,7 @@ basic_region::deserialize( std::string const &Scenariofile ) {
     }
     if( true == Global.world_binary ) {
         // the new world format: the file is only looked through, and each section takes its geometry when it comes into use
-        return defer_sections( input, filename, sectionlimit );
+        return defer_sections( input, filename, sectionlimit, Ownfile );
     }
     // sections
     // the sections are restored apart from the region, which takes them over only once the whole file was read
@@ -1683,7 +1707,7 @@ basic_region::deserialize( std::string const &Scenariofile ) {
 // looks through the region file whose layout was checked, and gives each section its place in the file to load its geometry from when
 // it comes into use, with its bounding area at once so it can be culled before. returns: true on success, false otherwise
 bool
-basic_region::defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit ) {
+basic_region::defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile ) {
 
     auto const file { std::make_shared<std::string const>( Filename ) };
     Input.clear();
@@ -1713,7 +1737,7 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
             target->center( section_center( key ) );
             index_section( key, target );
         }
-        target->defer( region_block { file, dataoffset, datasize }, area );
+        target->defer( region_block { file, dataoffset, datasize, Ownfile }, area );
         ++deferred;
         Input.seekg( static_cast<std::streamoff>( dataoffset + datasize ) );
     }
