@@ -189,7 +189,7 @@ std::string next_id()
 void put(area Entry)
 {
 	load();
-	std::set<scene::layer_handle> layers{Entry.layer};
+	std::set layers{Entry.layer};
 	auto const existing{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Other) { return Other.id == Entry.id; })};
 	if (existing != g_areas.end())
 	{

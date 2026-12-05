@@ -278,7 +278,7 @@ VkDescriptorPool make_pass_pool(VkDevice const Device, VkDescriptorSetLayout con
 	{
 		return VK_NULL_HANDLE;
 	}
-	std::vector<VkDescriptorSetLayout> layouts(Count, Layout);
+	std::vector layouts(Count, Layout);
 	VkDescriptorSetAllocateInfo allocation{};
 	allocation.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 	allocation.descriptorPool = pool;
@@ -398,7 +398,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 	VkPushConstantRange const graphicsconstants{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, PUSH_CONSTANTS_SIZE};
 	// the ray traced reflections: the scenery around the camera, set RT_SET of the scene, which the shaders of the scene read when they
 	// were made with REFLECTION_RAYS (vk14::binding_preamble())
-	std::vector<VkDescriptorSetLayout> scenesets{scene.pass_layout, scene.material_set.layout};
+	std::vector scenesets{scene.pass_layout, scene.material_set.layout};
 	if (ctx.device.raytracing_enabled())
 	{
 		scene.raytracing = std::make_unique<vk14::ray_tracing>();
@@ -1094,7 +1094,7 @@ void vulkan14_renderer::update_pass_sets()
 		return;
 	}
 	// the walkers write the pass sets of their cullings from the same state (use_cull_pass_sets())
-	std::lock_guard<std::mutex> lock(ctx.passsets_mutex);
+	std::scoped_lock lock(ctx.passsets_mutex);
 	scene.pass_sets_stale = false;
 	scene.headlights_view = headlights;
 	scene.pass_images = pass_images;
@@ -1214,14 +1214,14 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 	auto &scene{ctx.scene};
 	update_pass_sets();
 	auto const stale = [&]() {
-		std::lock_guard<std::mutex> lock(ctx.passsets_mutex);
+		std::scoped_lock lock(ctx.passsets_mutex);
 		return (Cull->set_pool == VK_NULL_HANDLE) || (Cull->sets_generation != scene.pass_generation) || (Cull->sets_output != Cull->output_buffer());
 	};
 	if (stale())
 	{
 		// written by a walker while the main thread doesn't change what they hold (gfx::walk_sync)
 		gfx::walk_sync::change change{m_main != nullptr};
-		std::lock_guard<std::mutex> lock(ctx.passsets_mutex);
+		std::scoped_lock lock(ctx.passsets_mutex);
 		auto const device{ctx.device.handle()};
 		if (Cull->set_pool != VK_NULL_HANDLE)
 		{
@@ -2509,7 +2509,7 @@ bool vulkan14_renderer::bind_scene_pipeline(vk14::scene_program &Program, vk14::
 		auto found{false};
 		auto pending{false};
 		{
-			std::lock_guard<std::mutex> lock(Program.mutex);
+			std::scoped_lock lock(Program.mutex);
 			auto const lookup{Program.pipelines.find(key)};
 			if (lookup != Program.pipelines.end())
 			{
@@ -2543,7 +2543,7 @@ bool vulkan14_renderer::bind_scene_pipeline(vk14::scene_program &Program, vk14::
 			{
 				pipeline = ctx.make_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single);
 			}
-			std::lock_guard<std::mutex> lock(Program.mutex);
+			std::scoped_lock lock(Program.mutex);
 			Program.pipelines.emplace(key, pipeline);
 		}
 		draw.lastprogram = &Program;
@@ -2577,7 +2577,7 @@ std::shared_ptr<vk14::shader_code const> vulkan14_renderer::context::scene_fragm
 		return Program.fragment;
 	}
 	{
-		std::lock_guard<std::mutex> lock(Program.mutex);
+		std::scoped_lock lock(Program.mutex);
 		if (Program.fragment_single)
 		{
 			return Program.fragment_single;
@@ -2600,7 +2600,7 @@ std::shared_ptr<vk14::shader_code const> vulkan14_renderer::context::scene_fragm
 	}
 	if (fragment != nullptr)
 	{
-		std::lock_guard<std::mutex> lock(Program.mutex);
+		std::scoped_lock lock(Program.mutex);
 		if (!Program.fragment_single)
 		{
 			Program.fragment_single = fragment;
@@ -2640,7 +2640,7 @@ VkPipeline vulkan14_renderer::context::make_scene_pipeline(vk14::scene_program &
 		record.settings = Settings;
 		record.name = Program.name;
 		auto line{record.line()};
-		std::lock_guard<std::mutex> lock(ctx.warm_mutex);
+		std::scoped_lock lock(ctx.warm_mutex);
 		if (ctx.warm_lines.insert(line).second)
 		{
 			ctx.warm_records.push_back(std::move(record));
@@ -2668,7 +2668,7 @@ void vulkan14_renderer::context::queue_scene_pipeline(vk14::scene_program &Progr
 {
 	auto &ctx{*this};
 	{
-		std::lock_guard<std::mutex> lock(Program.mutex);
+		std::scoped_lock lock(Program.mutex);
 		if (false == Program.pending.insert(Key).second)
 		{
 			// being made already
@@ -2682,7 +2682,7 @@ void vulkan14_renderer::context::queue_scene_pipeline(vk14::scene_program &Progr
 	// the program and the renderer outlive the background threads (stopped first when the scene goes)
 	ctx.background.add([this, program = &Program, targets = Targets, Blend, Primitiveclass, Settings, Single, Key]() {
 		auto const pipeline{make_scene_pipeline(*program, targets, Blend, Primitiveclass, Settings, Single)};
-		std::lock_guard<std::mutex> lock(program->mutex);
+		std::scoped_lock lock(program->mutex);
 		program->pipelines.emplace(Key, pipeline);
 		program->pending.erase(Key);
 	});
@@ -2817,7 +2817,7 @@ void vulkan14_renderer::context::warm_scene_pipelines()
 	}
 	{
 		// the list of this session keeps them, in their order, even when nothing asks for them now
-		std::lock_guard<std::mutex> lock(ctx.warm_mutex);
+		std::scoped_lock lock(ctx.warm_mutex);
 		for (auto const &record : records)
 		{
 			if (ctx.warm_lines.insert(record.line()).second)
@@ -2859,7 +2859,7 @@ void vulkan14_renderer::context::save_scene_pipelines()
 	auto &ctx{*this};
 	std::vector<vk14::scene_pipeline_record> records;
 	{
-		std::lock_guard<std::mutex> lock(ctx.warm_mutex);
+		std::scoped_lock lock(ctx.warm_mutex);
 		records = ctx.warm_records;
 	}
 	if (records.empty())

@@ -1218,7 +1218,7 @@ span_tension( scene_chain const &Chain, std::size_t const Span, double &Messenge
     auto const points { chain_points( Chain ) };
     if( Span + 1 >= points ) { return false; }
     // odległości wzdłuż łańcucha od początku do środka przęsła i od środka przęsła do końca
-    std::vector<double> along( points, 0.0 );
+    std::vector along( points, 0.0 );
     double previous[ 3 ], wire[ 3 ], rope[ 3 ];
     bool anchored;
     for( std::size_t point = 0; point < points; ++point ) {

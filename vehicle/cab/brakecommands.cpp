@@ -663,17 +663,14 @@ void TTrain::OnCommand_epbrakecontrolenable(TTrain *Train, command_data const &C
 {
 	auto const istoggle{(static_cast<int>(Train->ggEPFuseButton.type()) & static_cast<int>(TGaugeType::toggle)) != 0};
 	// command only works for bistable switch
-	if (Command.action == GLFW_PRESS && istoggle)
+	if (Command.action == GLFW_PRESS && istoggle && Train->occupied->EpFuseSwitch(true))
 	{
-		if (Train->occupied->EpFuseSwitch(true))
+		// audio feedback
+		if (Train->dsbPneumaticSwitch)
 		{
-			// audio feedback
-			if (Train->dsbPneumaticSwitch)
-			{
-				Train->dsbPneumaticSwitch->play();
-			}
-			Train->ggEPFuseButton.UpdateValue(1.0f, Train->dsbSwitch);
+			Train->dsbPneumaticSwitch->play();
 		}
+		Train->ggEPFuseButton.UpdateValue(1.0f, Train->dsbSwitch);
 	}
 }
 
@@ -681,12 +678,9 @@ void TTrain::OnCommand_epbrakecontroldisable(TTrain *Train, command_data const &
 {
 	auto const istoggle{(static_cast<int>(Train->ggEPFuseButton.type()) & static_cast<int>(TGaugeType::toggle)) != 0};
 	// command only works for bistable switch
-	if (Command.action == GLFW_PRESS && istoggle)
+	if (Command.action == GLFW_PRESS && istoggle && Train->occupied->EpFuseSwitch(false))
 	{
-		if (Train->occupied->EpFuseSwitch(false))
-		{
-			Train->ggEPFuseButton.UpdateValue(0.0f, Train->dsbSwitch);
-		}
+		Train->ggEPFuseButton.UpdateValue(0.0f, Train->dsbSwitch);
 	}
 }
 
@@ -721,14 +715,11 @@ void TTrain::OnCommand_epbrakecontroltoggle(TTrain *Train, command_data const &C
 				Train->occupied->EpFuseSwitch(false);
 			}
 		}
-		else if (ispush)
+		else if (ispush && Train->occupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
 		{
 			// potentially turn on
 			// audio feedback
-			if (Train->occupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
-			{
-				Train->dsbPneumaticSwitch->play();
-			}
+			Train->dsbPneumaticSwitch->play();
 		}
 		// visual feedback
 		Train->ggEPFuseButton.UpdateValue(ispush ? 1.0f : // push or pushtoggle

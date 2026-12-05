@@ -139,14 +139,11 @@ bool physics::Vehicle::IncMainCtrlSeriesMotor(int const CtrlSpeed)
 	{ // CtrlSpeed == 1
 		++mainCtrlPos;
 		OK = true;
-		if (Imax == imaxHi && RList[mainCtrlPos].Bn > 1)
+		// NOTE: relay configuration was moved to compute_movement_
+		if (Imax == imaxHi && RList[mainCtrlPos].Bn > 1 && trainType == train_type::et42)
 		{
-			// NOTE: relay configuration was moved to compute_movement_
-			if (trainType == train_type::et42)
-			{
-				--mainCtrlPos;
-				OK = false;
-			}
+			--mainCtrlPos;
+			OK = false;
 		}
 	}
 

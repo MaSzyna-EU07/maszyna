@@ -93,13 +93,13 @@ void TDynamicObject::RaLightsSet(int head, int rear)
     { // jeśli koniec pociągu, to trzeba ustalić, czy
         // jest tam czynna lokomotywa
         // EN57 może nie mieć końcówek od środka członu
-        if (physics->Power > 1.0) // jeśli ma moc napędową
-            if (!physics->DirActive) // jeśli nie ma ustawionego kierunku
-            { // jeśli ma zarówno światła jak i końcówki, ustalić, czy jest w stanie aktywnym
-                // np. lokomotywa na zimno będzie mieć końcówki a nie światła
-                rear = light::rearendsignals; // tablice blaszane
-                // trzeba to uzależnić od "załączenia baterii" w pojeździe
-            }
+        if (physics->Power > 1.0 // jeśli ma moc napędową
+         && !physics->DirActive) // jeśli nie ma ustawionego kierunku
+        { // jeśli ma zarówno światła jak i końcówki, ustalić, czy jest w stanie aktywnym
+            // np. lokomotywa na zimno będzie mieć końcówki a nie światła
+            rear = light::rearendsignals; // tablice blaszane
+            // trzeba to uzależnić od "załączenia baterii" w pojeździe
+        }
         if( rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) ) // jeśli nadal obydwie możliwości
             if( iInventory[
                 iDirection ?
@@ -196,11 +196,7 @@ void TDynamicObject::SetLightDimmings()
 		// obsługa długich
 		if (dps.isHighBeam)
 		{
-			// obsługa długich
-			if (dps.isHighBeam)
-			{
-				HighBeamLights = true;
-			}
+			HighBeamLights = true;
 		}
 	}
 }

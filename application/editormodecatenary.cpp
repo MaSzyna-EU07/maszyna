@@ -480,7 +480,7 @@ bool catenary_editor::catenary_snap_span(TTrack *&Track, int &Path, double &Para
 	if (target <= 1.0 || glm::length(cursor - from) - target > 0.5 * target)
 		return false;
 	// the track under the cursor and the ones joined to it, a few each way (a line is often made of short paths)
-	std::vector<TTrack *> tracks{Track};
+	std::vector tracks{Track};
 	for (int way = 0; way < 2; ++way)
 	{
 		auto *came{Track};
@@ -4140,14 +4140,11 @@ void catenary_editor::render_catenary_chain_state()
 		if (catenary_anchor_of(*chain, catenary_chain_file(index), start) >= catenary_anchor_size())
 		{
 			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Anchor here and end")))
+			if (ImGui::Button(STR_C("Anchor here and end")) && catenary_anchor_create(index, start, -1))
 			{
-				if (catenary_anchor_create(index, start, -1))
-				{
-					catenary_chain_end();
-					tool.chain_selected = static_cast<int>(index);
-					tool.status = STR("Anchored and ended: the anchor pole is 24 m past the last pole; its settings are on the Wires page");
-				}
+				catenary_chain_end();
+				tool.chain_selected = static_cast<int>(index);
+				tool.status = STR("Anchored and ended: the anchor pole is 24 m past the last pole; its settings are on the Wires page");
 			}
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("An anchor pole 24 m past the last pole, in line with it, with the weight tensioning device; the chain is ended"));

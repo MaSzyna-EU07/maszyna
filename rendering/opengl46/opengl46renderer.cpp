@@ -103,7 +103,7 @@ GLint format_samples(GLenum const Format)
 	::glGetInternalformativ(GL_RENDERBUFFER, Format, GL_NUM_SAMPLE_COUNTS, 1, &counts);
 	if (counts <= 0)
 		return 1;
-	std::vector<GLint> samples(static_cast<std::size_t>(counts), 1);
+	std::vector samples(static_cast<std::size_t>(counts), 1);
 	::glGetInternalformativ(GL_RENDERBUFFER, Format, GL_SAMPLES, counts, samples.data());
 	return std::ranges::max(samples);
 }
@@ -2266,7 +2266,7 @@ if (!Global.gfx_skippipeline)
 			// the dither goes to the last pass before the window: the chromatic aberration, when it follows
 			model_ubs.param[1] = glm::vec4{Global.gfx_postfx_chromaticaberration_enabled ? 0.f : 1.f, m_exposure.white_balance()};
 			model_ubo->update(model_ubs);
-			std::vector<opengl_texture *> tonemapinput{vp.main2_tex.get()};
+			std::vector tonemapinput{vp.main2_tex.get()};
 			if (bloomtexture != nullptr)
 				tonemapinput.push_back(bloomtexture);
 
