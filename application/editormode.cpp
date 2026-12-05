@@ -8462,7 +8462,7 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
     if (!anyModifier && m_userinterface->on_key(Key, Action))
         return;
 
-    // riding along the track the keys drive the camera; Y starts the ride on the track under the cursor
+    // riding along the track the keys drive the camera (the ride is started and left by its command, Ctrl+Shift+Y)
     if (false == ImGui::GetIO().WantTextInput)
     {
         std::string status;
@@ -8475,133 +8475,19 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             m_track_context.armed = false;
             return;
         }
-        // not with a button held: a drag going on would lose its release to the ride
-        if (Key == GLFW_KEY_Y && Action == GLFW_PRESS && false == anyModifier && false == m_ride.active() && m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) != GLFW_PRESS && m_input.mouse.button(GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS)
-        {
-            ride_enter();
-            return;
-        }
     }
 
     if (ui()->mode() == nodebank_panel::TRACK && is_press(Action) && (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && typed_key(Key))
         return;
 
-    // the catenary tool may have keys of its own
+    // the catenary tool takes Esc for what it has going on
     if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_on_key(Key, Action, Mods))
         return;
 
-    // gizmo transform shortcuts (Q/W/E/R) — only when the camera isn't being flown (RMB up).
-    // handled before the camera keyboard step because Q/W/E are also the fly-mode movement keys,
-    // which would otherwise consume them.
-    if (!anyModifier && is_press(Action)
-        && m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) != GLFW_PRESS)
-    {
-        if (ui()->mode() == nodebank_panel::TRACK && false == m_track_gizmo_using && false == m_straights.dragging && false == m_switch.placing && track_shortcut(Key))
-            return;
-        bool handled = true;
-        switch (Key)
-        {
-        case GLFW_KEY_O: toggle_ortho(); break;
-        // in the tracks they also bring the gizmo out, hidden until then
-        case GLFW_KEY_Q: m_gizmo_op = gizmo_operation::translate; m_track_gizmo_on |= ui()->mode() == nodebank_panel::TRACK; break;
-        case GLFW_KEY_W: m_gizmo_op = gizmo_operation::rotate; m_track_gizmo_on |= ui()->mode() == nodebank_panel::TRACK; break;
-        case GLFW_KEY_E: m_gizmo_op = gizmo_operation::scale; m_track_gizmo_on |= ui()->mode() == nodebank_panel::TRACK; break;
-        case GLFW_KEY_R: m_gizmo_local = !m_gizmo_local; break;
-        case GLFW_KEY_B: handled = ui()->mode() != nodebank_panel::TRACK && bend_shortcut(); break;
-        case GLFW_KEY_F1: m_shortcuts_open = !m_shortcuts_open; break;
-        // the fields of work in the order of their row
-        case GLFW_KEY_F2: choose_work_area(work_area::surroundings); break;
-        case GLFW_KEY_F3: choose_work_area(work_area::tracks); break;
-        case GLFW_KEY_F4: choose_work_area(work_area::roads); break;
-        case GLFW_KEY_F5: choose_work_area(work_area::terrain); break;
-        case GLFW_KEY_F6: choose_work_area(work_area::catenary); break;
-        // the edit modes in the order of the toolbar; in the track mode the digits typed as a value were taken already
-        case GLFW_KEY_1: handled = ui()->mode() != nodebank_panel::TRACK; if (handled) choose_edit_mode(nodebank_panel::MODIFY); break;
-        case GLFW_KEY_2: handled = ui()->mode() != nodebank_panel::TRACK; if (handled) choose_edit_mode(nodebank_panel::ADD); break;
-        case GLFW_KEY_3: handled = ui()->mode() != nodebank_panel::TRACK; if (handled) choose_edit_mode(nodebank_panel::BRUSH); break;
-        case GLFW_KEY_4: handled = ui()->mode() != nodebank_panel::TRACK; if (handled) choose_edit_mode(nodebank_panel::FILL); break;
-        case GLFW_KEY_5: handled = ui()->mode() != nodebank_panel::TRACK; if (handled) choose_edit_mode(nodebank_panel::COPY); break;
-        default: handled = false; break;
-        }
-        if (handled)
-            return;
-    }
-
-    // the minimap with the stations
-    if (Global.ctrlState && false == Global.shiftState && Key == GLFW_KEY_M)
-    {
-        if (is_press(Action))
-            m_minimap.toggle();
+    // the commands of the table (editor/editorCommands.hpp): F1-F12, Ctrl+Shift with a key, the Ctrl keys every program has, Del.
+    // ahead of the camera keys, which have the letters bound to flying
+    if (is_press(Action) && command_key(Key, Mods))
         return;
-    }
-
-    // all docks unpinned and hidden at the edges, for the most of the view, or pinned back
-    if (Global.ctrlState && false == Global.shiftState && Key == GLFW_KEY_SPACE)
-    {
-        if (is_press(Action))
-            ui()->toggle_docks();
-        return;
-    }
-
-    // the selection: copy, paste at the cursor, group and ungroup. ahead of the camera keys, the letters may be bound there
-    if (Global.ctrlState && (Key == GLFW_KEY_C || Key == GLFW_KEY_V || Key == GLFW_KEY_G) && ui()->mode() != nodebank_panel::TRACK && false == m_roadtool.window)
-    {
-        if (is_press(Action))
-        {
-            if (Key == GLFW_KEY_C)
-                copy_selection();
-            else if (Key == GLFW_KEY_V)
-                paste_clipboard(cursor_ground());
-            else if (Global.shiftState)
-                ungroup_selection();
-            else
-                group_selection();
-        }
-        return;
-    }
-
-    // the properties of a track copied and pasted on the selected ones
-    if (Global.ctrlState && Global.shiftState && (Key == GLFW_KEY_C || Key == GLFW_KEY_V) && ui()->mode() == nodebank_panel::TRACK)
-    {
-        if (is_press(Action) && false == ImGui::GetIO().WantTextInput)
-        {
-            auto const tracks{selected_tracks()};
-            if (Key == GLFW_KEY_C)
-            {
-                // the selected track, or the one under the cursor when there are more of them
-                auto *from{tracks.size() == 1 ? tracks.front() : m_hover.track};
-                if (from != nullptr)
-                    copy_track_style(*from);
-                else
-                    ui()->set_status(STR_C("Select one track, or point at one, to take its properties"), true);
-            }
-            else if (m_track_style.values.empty())
-                ui()->set_status(STR_C("Take the properties of a track first: Ctrl+Shift+C"), true);
-            else if (tracks.empty())
-                ui()->set_status(STR_C("Select the tracks to set the properties on"), true);
-            else
-                paste_track_style(tracks);
-        }
-        return;
-    }
-
-    // save; checked ahead of the camera keys, which have S bound to moving back
-    if (Global.ctrlState && false == Global.shiftState && Key == GLFW_KEY_S)
-    {
-        if (is_press(Action))
-            save();
-        return;
-    }
-
-    if (Global.ctrlState && false == Global.shiftState && Key == GLFW_KEY_F && ui()->mode() == nodebank_panel::TRACK)
-    {
-        if (is_press(Action))
-        {
-            show_track_tab(m_track_tab);
-            m_track_search.focus = true;
-        }
-        return;
-    }
 
     // then internal input handling
     if (m_input.keyboard.key(Key, Action))
@@ -8610,55 +8496,9 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
     if (Action == GLFW_RELEASE)
         return;
 
-    // shortcuts: undo/redo. not in the middle of a drag, it would go on from the state which was undone
-    if (Global.ctrlState && (Key == GLFW_KEY_Z || Key == GLFW_KEY_Y) && is_press(Action) && (m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active || m_roadtool.lifting))
-        return;
-    if (Global.ctrlState && Key == GLFW_KEY_Z && is_press(Action))
-    {
-        // in the catenary tool its own changes are taken back first
-        if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_undo())
-            return;
-        undo_last();
-        return;
-    }
-    if (Global.ctrlState && Key == GLFW_KEY_Y && is_press(Action))
-    {
-        redo_last();
-        return;
-    }
-
     // legacy hardcoded keyboard commands
     switch (Key)
     {
-    case GLFW_KEY_F11:
-        if (Action != GLFW_PRESS)
-            break;
-
-        if (!Global.ctrlState && !Global.shiftState)
-        {
-            Application.pop_mode();
-        }
-        else if (Global.ctrlState && Global.shiftState)
-        {
-            export_scenery();
-        }
-        break;
-
-    case GLFW_KEY_F12:
-        if (Global.ctrlState && Global.shiftState && is_press(Action))
-        {
-            DebugModeFlag = !DebugModeFlag;
-        }
-        break;
-
-    case GLFW_KEY_DELETE:
-        // the chunks of the terrain selected, where the terrain is the field of work; else what's selected in the scenery
-        if (is_press(Action) && m_terrain_open && false == m_terrain_selection.empty())
-            remove_selected_chunks();
-        else if (is_press(Action))
-            delete_selected();
-        break;
-
     case GLFW_KEY_ESCAPE:
         // an open list or menu takes this Esc for itself, the selection behind it stays
         if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
@@ -8752,23 +8592,6 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             lay_switch_mode();
         break;
 
-    case GLFW_KEY_GRAVE_ACCENT:
-        // ~ (left of 1): the orthophoto shown or hidden; with Ctrl what the camera sees downloaded before anything else
-        if (false == is_press(Action) || ImGui::GetIO().WantTextInput)
-            break;
-        if (Mods & GLFW_MOD_CONTROL)
-        {
-            orthophoto_hurry();
-            break;
-        }
-        if (false == anyModifier)
-        {
-            // as the button of the toolbar: the scenery's, and the terrain model doesn't turn it on again behind the user
-            choose_orthophoto(false == m_orthophoto.enabled());
-            ui()->set_status(m_orthophoto.enabled() ? STR("Orthophoto on (~)") : STR("Orthophoto off (~)"));
-        }
-        break;
-
     case GLFW_KEY_BACKSPACE:
         // the switch being clicked off the view: the last point taken back
         if (m_switch_designer.open && m_switch_designer.picking)
@@ -8824,43 +8647,6 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             brush_line_finish();
         if (is_press(Action) && m_route.trace.active && route_active())
             route_trace_end(true);
-        break;
-
-    case GLFW_KEY_P:
-        // the vertical profile of the selected road, in its own window
-        if (is_press(Action) && false == anyModifier && false == ImGui::GetIO().WantTextInput && current_work_area() == work_area::roads)
-            road_profile_window_toggle();
-        break;
-
-    case GLFW_KEY_K:
-        if (is_press(Action) && road_split())
-        {
-            break;
-        }
-        if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK && selected_track() != nullptr)
-        {
-            auto const under{split_spot()};
-            if (under.track != nullptr)
-                split_track_at(*under.track, under.point);
-        }
-        break;
-
-    case GLFW_KEY_F:
-        if (is_press(Action) && m_node)
-        {
-            // start smooth focus camera on selected node
-            start_focus(m_node, 0.6);
-        }
-        break;
-
-    case GLFW_KEY_END:
-        if (is_press(Action) && m_node)
-        {
-            // Unreal-style "snap to floor": drop the selected node onto the surface below it.
-            // works against triangle geometry (shape_node terrain / opaque shapes); once a proper
-            // editable terrain mesh exists, dropping onto it works without further changes here.
-            drop_selection_to_ground();
-        }
         break;
 
     default:

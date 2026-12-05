@@ -169,6 +169,9 @@ protected:
 	}
 	static int m_accent; // accent set at the moment
    ui_log_panel m_logpanel { "Log", true };
+	// the question whether to quit (F10) asked, or taken back
+	void toggle_quit() { m_quit_active = false == m_quit_active; }
+	bool quit_asked() const { return m_quit_active; }
 	bool m_suppress_menu = false; // if `true`, the menu at the top of the window will not be present
 	bool m_menu_always = false; // if `true`, the menu is shown all the time, not only when the mouse is at the top of the window
 	int m_dockspaceframe{-1}; // frame the dockspace was last submitted in

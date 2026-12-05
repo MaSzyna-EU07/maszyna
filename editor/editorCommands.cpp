@@ -53,66 +53,66 @@ constexpr chord csf(int const Number)
 
 constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     // the main functions
-    {command::help, STRN("Keyboard shortcuts"), STRN("The window with every key and mouse action of the editor, grouped by the field of work. Press again to close it."), icon::help, fkey(1), everywhere, group::help},
+    {command::help, STRN("Keyboard shortcuts"), STRN("A window with all the keys and mouse actions of the editor, grouped by mode of work. F1 opens and closes it at any time."), icon::help, fkey(1), everywhere, group::help},
     {command::area_surroundings, STRN("Surroundings"), STRN("The field of work of the models of the scenery: buildings, trees, everything that isn't a track, a road or the terrain."), icon::work_surroundings, fkey(2), everywhere, group::work_areas},
     {command::area_tracks, STRN("Tracks"), STRN("The field of work of the tracks: laying, plan, switches, signals, the kilometrage and the checks of the line."), icon::work_tracks, fkey(3), everywhere, group::work_areas},
     {command::area_roads, STRN("Roads"), STRN("The field of work of the roads: building them, junctions, level crossings and the points where the road vehicles come and go."), icon::work_roads, fkey(4), everywhere, group::work_areas},
     {command::area_terrain, STRN("Terrain"), STRN("The field of work of the terrain: shaping it, its materials, grass, water, holes and the chunks it is made of."), icon::work_terrain, fkey(5), everywhere, group::work_areas},
     {command::area_catenary, STRN("Catenary"), STRN("The field of work of the catenary: poles with cantilevers, gantries and the wires between them."), icon::work_catenary, fkey(6), everywhere, group::work_areas},
-    {command::top_view, STRN("Top view, orthographic"), STRN("The view from straight above, without perspective, as a map. Press again for the view in perspective."), icon::ortho, fkey(7), everywhere, group::view},
-    {command::orthophoto, STRN("Orthophoto"), STRN("The aerial photo of geoportal.gov.pl laid under the scenery by its place on the map. It is downloaded around the camera and kept on the disk."), icon::orthophoto, fkey(8), everywhere, group::map},
-    {command::log, STRN("Log"), STRN("The window of the log: what the simulator and the editor wrote, the warnings and the errors."), icon::log, fkey(9), everywhere, group::windows},
-    {command::quit, STRN("Quit"), STRN("Asks whether to close the simulator. What isn't saved is lost."), icon::quit, fkey(10), everywhere, group::general},
+    {command::top_view, STRN("Top view, orthographic"), STRN("Switches between the perspective camera and the view straight down without perspective, as on a map. Pressed again, it brings the camera back as it was. In the top view the wheel zooms."), icon::ortho, fkey(7), everywhere, group::view},
+    {command::orthophoto, STRN("Orthophoto"), STRN("Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."), icon::orthophoto, fkey(8), everywhere, group::map},
+    {command::log, STRN("Log"), STRN("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."), icon::log, fkey(9), everywhere, group::windows},
+    {command::quit, STRN("Quit"), STRN("Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."), icon::quit, fkey(10), everywhere, group::general},
     {command::leave_editor, STRN("Leave the editor"), STRN("Back to the simulator, the scenery as it is now. What isn't saved stays only until the simulator is closed."), icon::leave_editor, fkey(11), everywhere, group::general},
-    {command::minimap, STRN("Minimap"), STRN("The map of the scenery around the camera with the names of the stations; a click on it takes the camera there."), icon::minimap, fkey(12), everywhere, group::map},
+    {command::minimap, STRN("Minimap"), STRN("A small map of the whole scenery in its own window: the tracks and the camera. A click on it takes the camera there, and the stations (W4) can be found by name."), icon::minimap, fkey(12), everywhere, group::map},
     // file
-    {command::new_scenery, STRN("New scenery..."), STRN("Starts a new, empty scenery. The simulator is started again for it; the scenery open now is closed."), icon::new_scenery, cs(keys::insert), everywhere, group::file},
-    {command::open_scenery, STRN("Open scenery..."), STRN("Opens another scenery in the editor. The simulator is started again for it; the scenery open now is closed."), icon::open_scenery, cs(keys::home), everywhere, group::file},
-    {command::save, STRN("Save"), STRN("Writes the changes into the files of the scenery. Only what was changed is written again, the rest of the files stays byte for byte."), icon::save, ctrl('S'), everywhere, group::file},
-    {command::export_dump, STRN("Export scenery dump"), STRN("Writes the whole scenery as it is loaded into one text file, to look for faults in it. The files of the scenery aren't changed."), icon::export_dump, csf(11), everywhere, group::file},
+    {command::new_scenery, STRN("New scenery..."), STRN("Closes this scenery and starts the editor again with the wizard of a new scenery, where you give its name and its place on the map. Save first with Ctrl+S what you want to keep."), icon::new_scenery, cs(keys::insert), everywhere, group::file},
+    {command::open_scenery, STRN("Open scenery..."), STRN("Starts the editor again with another scenery, chosen from the scenery folder. Save first with Ctrl+S what you want to keep here."), icon::open_scenery, cs(keys::home), everywhere, group::file},
+    {command::save, STRN("Save"), STRN("Writes the changes into the scenery files they came from. The definitions you didn't change stay in the files byte for byte, an edited object is written anew. It works when the scenery was loaded with -edit."), icon::save, ctrl('S'), everywhere, group::file},
+    {command::export_dump, STRN("Export scenery dump"), STRN("Writes the whole scene as the editor holds it to files with _export in their names, next to the scenario. The scenery files aren't changed. Useful to see what the editor has loaded, or as a start for another scenery."), icon::export_dump, csf(11), everywhere, group::file},
     // edit
-    {command::undo, STRN("Undo"), STRN("Takes the last change back. Not while something is being dragged."), icon::undo, ctrl('Z'), everywhere, group::edit},
-    {command::redo, STRN("Redo"), STRN("Makes the change taken back again."), icon::redo, ctrl('Y'), everywhere, group::edit},
-    {command::delete_selection, STRN("Delete"), STRN("Deletes what is selected: models, a track or tracks, a road, a pole, a signal or the chunks of the terrain."), icon::delete_selection, {keys::del, held::nothing}, everywhere, group::edit},
-    {command::copy, STRN("Copy"), STRN("Copies the selected models, to be pasted elsewhere."), icon::copy, ctrl('C'), models, group::edit},
-    {command::paste, STRN("Paste"), STRN("Pastes the models copied where the cursor points on the ground."), icon::paste, ctrl('V'), models, group::edit},
-    {command::group_selection, STRN("Group together"), STRN("Joins the selected models into a group, selected and moved as one."), icon::group, cs('G'), models, group::edit},
-    {command::ungroup_selection, STRN("Ungroup"), STRN("Takes the selected group apart into its models."), icon::ungroup, cs('U'), models, group::edit},
-    {command::drop_to_ground, STRN("Drop to the ground"), STRN("Puts the selected models down onto the ground or the surface under them."), icon::drop_to_ground, cs(keys::end), everywhere, group::edit},
-    {command::fly_to, STRN("Fly to the selected"), STRN("The camera flies to what is selected and looks at it."), icon::fly_to, cs('F'), everywhere, group::edit},
-    {command::find_track, STRN("Find a track by its name"), STRN("Puts the cursor into the search of the tracks: a track found by its name is selected and the camera flies to it."), icon::find_track, ctrl('F'), track_tools, group::edit},
-    {command::bend_along, STRN("Bend the selected along the track"), STRN("Bends the selected model along the track under it, as a fence or a platform edge follows the curve."), icon::bend_along, cs('B'), models, group::edit},
+    {command::undo, STRN("Undo"), STRN("Takes back the last change made in the editor, such as a move, an object added or deleted, or a change of the tracks or the terrain. Pressed again, it goes further back. Ctrl+Y makes a change taken back again."), icon::undo, ctrl('Z'), everywhere, group::edit},
+    {command::redo, STRN("Redo"), STRN("Makes the change taken back with Ctrl+Z again, one by one, in the order they were taken back."), icon::redo, ctrl('Y'), everywhere, group::edit},
+    {command::delete_selection, STRN("Delete"), STRN("Deletes what's selected: a model, tracks, a piece or a point of a road, a signal or an included scenery template. Ctrl+Z brings it back."), icon::delete_selection, {keys::del, held::nothing}, everywhere, group::edit},
+    {command::copy, STRN("Copy"), STRN("Copies the selected models, with all the models of their groups, to the clipboard of the editor. Ctrl+V puts them at the cursor, Ctrl+RMB at the point clicked in the view."), icon::copy, ctrl('C'), models, group::edit},
+    {command::paste, STRN("Paste"), STRN("Puts new copies of the copied models at the cursor, set around it as they were around the selected one. Ctrl+RMB in the view pastes them where you click. Each paste makes new copies."), icon::paste, ctrl('V'), models, group::edit},
+    {command::group_selection, STRN("Group together"), STRN("Ties the selected models into a group: from now on they move and turn together, and a click on one of them selects them all. First select the models with Shift+LMB."), icon::group, cs('G'), models, group::edit},
+    {command::ungroup_selection, STRN("Ungroup"), STRN("Breaks the group of the selected model: each of its models is selected and moved by itself again."), icon::ungroup, cs('U'), models, group::edit},
+    {command::drop_to_ground, STRN("Drop to the ground"), STRN("Moves each selected model, and each model of their groups, straight down or up onto the terrain or the object under it. The turn of the models stays as it was."), icon::drop_to_ground, cs(keys::end), everywhere, group::edit},
+    {command::fly_to, STRN("Fly to the selected"), STRN("The camera flies smoothly to the selected object and stops a little way off, looking at it."), icon::fly_to, cs('F'), everywhere, group::edit},
+    {command::find_track, STRN("Find a track by its name"), STRN("Opens the track panel at the search field: type the name of a track, Polish letters too, and the editor finds it and takes the camera there."), icon::find_track, ctrl('F'), track_tools, group::edit},
+    {command::bend_along, STRN("Bend the selected along the track"), STRN("Bends the selected model, such as a platform edge or a fence, along the nearest track, so it follows the curve. How it bends is set in the inspector."), icon::bend_along, cs('B'), models, group::edit},
     // view
     {command::top_view_tracks, STRN("Tracks in the top view"), STRN("How the tracks are drawn in the top view, in turn: whole, without the ballast, the rails only."), icon::ortho_tracks, csf(7), everywhere, group::view},
     {command::track_colours, STRN("Track colours"), STRN("What the colour of a track tells, in turn: nothing, its radius in m, its speed in km/h, its grade in per mille."), icon::track_colours, csd(6), everywhere, group::view},
-    {command::track_labels, STRN("Track labels in the top view"), STRN("The names of the tracks written over them in the top view."), icon::track_labels, csd(7), everywhere, group::view},
-    {command::show_lanes, STRN("Show lanes"), STRN("The lanes of the roads drawn as the paths the road vehicles take."), icon::lanes, csd(8), everywhere, group::view},
-    {command::cursor_capture, STRN("Cursor drawn into the picture (streams)"), STRN("The cursor drawn into the picture of the editor, so a stream or a recording of the window shows it."), icon::cursor_capture, csd(9), everywhere, group::view},
-    {command::structure_gauge, STRN("Structure gauge"), STRN("The window of the structure gauge: the outline the vehicles need, checked along the selected track against what stands by it."), icon::gauge, csd(0), everywhere, group::view},
-    {command::weather_time, STRN("Weather and time"), STRN("The window of the weather and the time of the day in the editor: the hour, the date, the clouds, the fog, the rain or snow."), icon::weather, csf(4), everywhere, group::view},
+    {command::track_labels, STRN("Track labels in the top view"), STRN("In the top view, zoomed in, the curves show their radius and length and the switches their name and type, as on a track plan. Where labels would overlap, some are left out."), icon::track_labels, csd(7), everywhere, group::view},
+    {command::show_lanes, STRN("Show lanes"), STRN("Draws on the roads the lanes the road vehicles drive along, so you can check where they go at junctions and roundabouts."), icon::lanes, csd(8), everywhere, group::view},
+    {command::cursor_capture, STRN("Cursor drawn into the picture (streams)"), STRN("The editor draws the mouse pointer into the picture itself, so it is seen by those who watch a stream or a recording of the window: Discord, OBS and the capture of the system leave the pointer of the system out."), icon::cursor_capture, csd(9), everywhere, group::view},
+    {command::structure_gauge, STRN("Structure gauge"), STRN("A window that checks the models along the tracks against the structure gauge and over the roads against the clearance, and lists those that stick into them, so they can be moved."), icon::gauge, csd(0), everywhere, group::view},
+    {command::weather_time, STRN("Weather and time"), STRN("Sets the time of day, the day of the year, the visibility, the clouds and the air temperature, to see the scenery in the editor as it will look at that time. It doesn't change the scenery files."), icon::weather, csf(4), everywhere, group::view},
     // map
     {command::orthophoto_first, STRN("Download what the camera sees first"), STRN("The tiles of the orthophoto the camera looks at are downloaded before all the others waiting."), icon::download_first, cs(keys::grave_accent), everywhere, group::map},
-    {command::orthophoto_settings, STRN("Orthophoto settings..."), STRN("The window of the settings of the orthophoto: its opacity, the range downloaded and further WMS layers of your own."), icon::orthophoto_settings, csf(8), everywhere, group::map},
-    {command::drop_instances, STRN("Put all instances of the selected model on the ground"), STRN("Every model of the scenery of the same file as the selected one is put down onto the ground under it."), icon::drop_instances, cs(keys::slash), models, group::map},
+    {command::orthophoto_settings, STRN("Orthophoto settings..."), STRN("Opens the window of the settings of the orthophoto, and closes it."), icon::orthophoto_settings, csf(8), everywhere, group::map},
+    {command::drop_instances, STRN("Put all instances of the selected model on the ground"), STRN("Every model in the scenery made from the same file as the selected one is moved straight down or up to the ground under it. Useful after the terrain has changed under many copies of one model."), icon::drop_instances, cs(keys::slash), models, group::map},
     // windows
-    {command::tutorial, STRN("Tutorial"), STRN("Short lessons, each with a picture of the keys and the mouse, from the camera and the first track to a whole line, the terrain and saving."), icon::tutorial, csf(1), everywhere, group::help},
-    {command::editor_settings, STRN("Editor Settings"), STRN("The window of the settings of the editor: the camera, the colours, the keys of flying, the terrain and the tracks."), icon::settings, csf(2), everywhere, group::windows},
-    {command::change_history, STRN("Change History"), STRN("The window with the list of the changes made, which Undo takes back one by one, and how many are kept."), icon::history, csf(3), everywhere, group::windows},
-    {command::layers, STRN("Layers"), STRN("The files the scenery is made of, the layer new things go into, and the base layers under the scenery."), icon::layers, csf(5), everywhere, group::windows},
-    {command::scene, STRN("Scene"), STRN("The objects of the scenery by layer and group, found by name or uuid: a click selects one, a double click flies to it."), icon::scene, csf(6), everywhere, group::windows},
-    {command::node_bank, STRN("Node bank"), STRN("The models to put into the scenery, found by name and kept in groups."), icon::node_bank, cs(keys::left_bracket), everywhere, group::windows},
-    {command::model_sets, STRN("Model sets"), STRN("Sets of models put down at random, such as several kinds of trees or houses: at each click one model of the set is picked."), icon::model_sets, cs(keys::right_bracket), everywhere, group::windows},
-    {command::include_database, STRN("Include database"), STRN("The descriptions of the scenery templates (includes): their parameters and what they mean, shown as named fields."), icon::include_database, cs(keys::backslash), everywhere, group::windows},
-    {command::memory_cells, STRN("Memory cells"), STRN("The memory cells of the scenery and what they hold, for the events and the scenarios."), icon::memory_cells, cs(keys::semicolon), everywhere, group::windows},
-    {command::tool_options, STRN("Tool options"), STRN("The settings of the tool in use, such as the radius of a track, the profile of a road or the brush of the terrain."), icon::tool_options, cs(keys::comma), everywhere, group::windows},
-    {command::inspector, STRN("Inspector"), STRN("The properties of what is selected: its position and turn, the model and its textures, the parameters of a track."), icon::inspector, cs(keys::period), everywhere, group::windows},
-    {command::reset_layout, STRN("Reset window layout"), STRN("The windows docked back in their first places, at the sizes they had."), icon::reset_layout, cs(keys::minus), everywhere, group::windows},
-    {command::docks, STRN("Unpin all docks"), STRN("All the docked windows hidden at the edges of the window, for the most of the view, or pinned back."), icon::docks, cs(keys::space), everywhere, group::windows},
-    {command::ascii_names, STRN("Track names outside of ASCII..."), STRN("Lists the tracks whose names have letters beyond ASCII, which older programs read wrong, and renames them."), icon::ascii_names, cs(keys::apostrophe), everywhere, group::windows},
+    {command::tutorial, STRN("Tutorial"), STRN("Short lessons, each with a picture of the keys and the mouse, from the camera and the first track to a whole line, the terrain and saving. The lessons done are ticked off."), icon::tutorial, csf(1), everywhere, group::help},
+    {command::editor_settings, STRN("Editor Settings"), STRN("The settings of the editor, such as the colours of the interface, the node bank and the signals. They are kept in eu07_editor.ini in the user's profile and come back at the next start."), icon::settings, csf(2), everywhere, group::windows},
+    {command::change_history, STRN("Change History"), STRN("The window of the changes made in this session, the newest at the end, which Ctrl+Z takes back one by one. In it you set how many changes are kept and how far from the camera an object may be placed."), icon::history, csf(3), everywhere, group::windows},
+    {command::layers, STRN("Layers"), STRN("The files the scenery is made of (the scenery and its includes) and the base layers of the map. Here you choose which file new objects go to, hide a layer and save."), icon::layers, csf(5), everywhere, group::windows},
+    {command::scene, STRN("Scene"), STRN("What the scene holds, by its kind and name, with a search. From here you select an object without looking for it in the view."), icon::scene, csf(6), everywhere, group::windows},
+    {command::node_bank, STRN("Node bank"), STRN("The bank of what can be placed: models, tracks and scenery templates, in groups with previews. Choose one, then click in the view to put it there."), icon::node_bank, cs(keys::left_bracket), everywhere, group::windows},
+    {command::model_sets, STRN("Model sets"), STRN("Sets of models put down at random, such as several kinds of trees or houses: at each click one model of the set is picked, so the place doesn't look copied."), icon::model_sets, cs(keys::right_bracket), everywhere, group::windows},
+    {command::include_database, STRN("Include database"), STRN("The descriptions of the scenery templates (includes): what parameters they take and what the parameters mean, so the editor shows them as named fields. Only the descriptions are kept, the templates aren't changed."), icon::include_database, cs(keys::backslash), everywhere, group::windows},
+    {command::memory_cells, STRN("Memory cells"), STRN("Looks up the memory cells of the scenery, shows what's in them and sets it by hand"), icon::memory_cells, cs(keys::semicolon), everywhere, group::windows},
+    {command::tool_options, STRN("Tool options"), STRN("The settings of the tool in use, such as the radius and the type of a track, the profile of a road or the brush of the terrain. What it shows changes with the tool."), icon::tool_options, cs(keys::comma), everywhere, group::windows},
+    {command::inspector, STRN("Inspector"), STRN("The properties of what is selected: its position and turn, the model and its textures, the parameters of a track and more. A change made here goes into the scene at once and Ctrl+Z takes it back."), icon::inspector, cs(keys::period), everywhere, group::windows},
+    {command::reset_layout, STRN("Reset window layout"), STRN("Puts all the windows and docks of the editor back where they are at the first start."), icon::reset_layout, cs(keys::minus), everywhere, group::windows},
+    {command::docks, STRN("Unpin all docks"), STRN("Unpinned, the docks hide at the edges of the screen and slide out when the cursor comes to them, leaving more room for the view. Pinned, they stay open."), icon::docks, cs(keys::space), everywhere, group::windows},
+    {command::ascii_names, STRN("Track names outside of ASCII..."), STRN("The tracks whose names have Polish letters or other characters outside of ASCII, and what an ASCII name would collide with; nothing is changed"), icon::ascii_names, cs(keys::apostrophe), everywhere, group::windows},
     // general
-    {command::logging, STRN("Logging to log.txt"), STRN("What the log shows is written into the file log.txt as well."), icon::logging, csf(9), everywhere, group::general},
-    {command::screenshot, STRN("Screenshot"), STRN("A picture of the window written into the folder of the screenshots."), icon::screenshot, csf(10), everywhere, group::general},
-    {command::debug_mode, STRN("Debug mode"), STRN("The debug mode of the simulator: windows and information for looking for faults."), icon::debug_mode, csf(12), everywhere, group::general},
+    {command::logging, STRN("Logging to log.txt"), STRN("Writes the messages of the simulator to its log file: log.txt in the game folder, or a file for each run in the logs folder when the simulator keeps them apart. Turned off, nothing more is written there until it's turned on again. The choice lasts until the simulator is closed."), icon::logging, csf(9), everywhere, group::general},
+    {command::screenshot, STRN("Screenshot"), STRN("Saves the picture of the window as a PNG file in the screenshots folder, named by the date and time. The file is written in the background, a moment after the click."), icon::screenshot, csf(10), everywhere, group::general},
+    {command::debug_mode, STRN("Debug mode"), STRN("Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."), icon::debug_mode, csf(12), everywhere, group::general},
     // the gizmo
     {command::gizmo_translate, STRN("Translate"), STRN("The gizmo moves what is selected: drag an arrow along its axis or a square in its plane, in m."), icon::translate, cs('Q'), everywhere, group::gizmo},
     {command::gizmo_rotate, STRN("Rotate"), STRN("The gizmo turns what is selected: drag a ring around its axis, in degrees."), icon::rotate, cs('W'), everywhere, group::gizmo},
@@ -255,6 +255,18 @@ std::string text(chord const &Key)
 	default:
 		return key_name(Key.key);
 	}
+}
+
+char const *key_text(command const Id)
+{
+	// built once, on the first call: the table doesn't change while the editor runs
+	static auto const texts{[]() {
+		std::array<std::string, table.size()> result;
+		for (std::size_t index = 0; index < table.size(); ++index)
+			result[index] = text(table[index].key);
+		return result;
+	}()};
+	return texts[static_cast<std::size_t>(Id)].c_str();
 }
 
 bool allowed(chord const &Key)

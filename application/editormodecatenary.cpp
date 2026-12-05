@@ -5973,26 +5973,38 @@ bool catenary_editor::catenary_on_key(int const Key, int const Action, int const
 		}
 		return false;
 	}
-	if (Key == GLFW_KEY_C && tool.selected >= 0)
+	return false;
+}
+
+bool catenary_editor::catenary_command(editor_commands::command const Id)
+{
+	auto &tool{m_catenary};
+	switch (Id)
 	{
+	case editor_commands::command::catenary_continue:
+		if (tool.selected < 0)
+			return false;
 		catenary_chain_continue(static_cast<std::size_t>(tool.selected));
 		return true;
-	}
-	// the swap of the short and the long cantilever: of the selected pole, or of the next one
-	if (Key == GLFW_KEY_X && (tool.page == 0 || tool.selected >= 0 || tool.anchor_cantilever >= 0 || (tool.page == 1 && tool.gantry_selected >= 0)))
-	{
+	case editor_commands::command::catenary_swap:
+		// the swap of the short and the long cantilever: of the selected pole, or of the next one
+		if (false == (tool.page == 0 || tool.selected >= 0 || tool.anchor_cantilever >= 0 || (tool.page == 1 && tool.gantry_selected >= 0)))
+			return false;
 		catenary_flip();
 		return true;
-	}
-	// the step of the next span: at the cursor, the recommended one, the own one
-	if (Key == GLFW_KEY_M && tool.page == 0 && tool.selected < 0)
+	case editor_commands::command::catenary_span_step:
 	{
+		// the step of the next span: at the cursor, the recommended one, the own one
+		if (tool.page != 0 || tool.selected >= 0)
+			return false;
 		tool.span_step = (tool.span_step + 1) % 3;
-		char const *const steps[] = {"The next pole where the cursor is", "The next pole at the recommended span from the last one", "The next pole at the span set in the panel"};
+		std::array<char const *, 3> const steps{"The next pole where the cursor is", "The next pole at the recommended span from the last one", "The next pole at the span set in the panel"};
 		tool.status = STR(steps[tool.span_step]);
 		return true;
 	}
-	return false;
+	default:
+		return false;
+	}
 }
 
 bool catenary_editor::catenary_pick_part(void const *Node)
@@ -6067,6 +6079,7 @@ bool editor_mode::catenary_undo() { return catenary_tool().catenary_undo(); }
 int editor_mode::catenary_page() { return catenary_tool().m_catenary.page; }
 void editor_mode::catenary_choose_page(int const Page) { catenary_tool().catenary_choose_page(Page); }
 bool editor_mode::catenary_on_key(int const Key, int const Action, int const Mods) { return catenary_tool().catenary_on_key(Key, Action, Mods); }
+bool editor_mode::catenary_command(editor_commands::command const Id) { return catenary_tool().catenary_command(Id); }
 std::string editor_mode::catenary_mode_name() const { return m_catenary_editor ? m_catenary_editor->catenary_mode_name() : STR_C("Catenary: LMB by the track places a pole on that side, LMB on a pole selects it"); }
 void editor_mode::catenary_key_hints(std::vector<key_hint> &Hints) const
 {

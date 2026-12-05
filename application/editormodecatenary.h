@@ -389,4 +389,6 @@ struct catenary_editor
 	std::string catenary_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	bool catenary_on_key(int const Key, int const Action, int const Mods);
+	// the commands of the catenary (editor/editorCommands.hpp). returns: false if it can't be run now
+	bool catenary_command(editor_commands::command const Id);
 };

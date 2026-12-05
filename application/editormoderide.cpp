@@ -378,20 +378,16 @@ bool track_ride::key(int const Key, int const Action, int const Mods, glm::dvec3
 		if (press && false == jump_side(Key == GLFW_KEY_A || Key == GLFW_KEY_LEFT ? -1 : 1, Look))
 			Status = STR("No track alongside");
 		return held;
-	case GLFW_KEY_Z:
-		if (shortcut)
-			return false;
-		if (press)
-			cycle_choice();
-		return held;
-	case GLFW_KEY_Y:
-		if (shortcut)
-			return false;
-		if (press)
-			leave();
-		return held;
 	default: return false;
 	}
+}
+
+bool track_ride::choose_way()
+{
+	if (false == active())
+		return false;
+	cycle_choice();
+	return true;
 }
 
 void track_ride::wheel(double const Notches)

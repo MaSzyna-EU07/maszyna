@@ -391,6 +391,7 @@ set(SOURCES
 "editor/editorIcons.cpp"
 "editor/editorClips.cpp"
 "application/editormode.cpp"
+"application/editormodecommands.cpp"
 "application/editormodetrack.cpp"
 "application/editormoderoute.cpp"
 "application/editormodestraights.cpp"

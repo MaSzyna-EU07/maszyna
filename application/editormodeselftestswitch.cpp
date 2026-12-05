@@ -479,7 +479,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 	// the key H as pressed over the view: the selected switch thrown over
 	if (command == "keyh")
 	{
-		auto const handled{track_shortcut(GLFW_KEY_H)};
+		auto const handled{track_shortcut(editor_commands::command::tracks_throw_switch)};
 		auto const *track{selected_track()};
 		auto const switched{track != nullptr && track->eType == tt_Switch && track->SwitchExtension != nullptr};
 		WriteLog(format("SELFTEST keyh: %s, %s set to %d, blades at %.3f of %.3f", handled ? "thrown" : "not taken", track != nullptr ? track->name().c_str() : "-", switched ? track->SwitchExtension->CurrentIndex : -1, switched ? track->SwitchExtension->fOffset : 0.f,

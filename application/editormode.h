@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneeditor.h"
 #include "scene/scenenode.h"
 #include "editor/editorTerrain.hpp"
+#include "editor/editorCommands.hpp"
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "editor/editorNmt.hpp"
@@ -128,6 +129,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static TCamera& get_camera() { return Camera; }
 	static glm::mat4 projection_matrix(float const Aspect);
 	void toggle_ortho();
+	// the commands of the table (editor/editorCommands.hpp): the scopes they work in now, run one, whether one can be run now and
+	// whether what it switches is on; a key pressed with the modifiers held runs the command it belongs to. returns: false if the
+	// command can't be run now (run_command), or no command has the key (command_key)
+	std::uint8_t command_scopes() const;
+	bool run_command(editor_commands::command const Id);
+	bool command_enabled(editor_commands::command const Id) const;
+	bool command_on(editor_commands::command const Id) const;
+	bool command_key(int const Key, int const Mods);
 	static bool change_history() { return m_change_history; }
 	static void set_change_history(bool enabled) { m_change_history = enabled; }
 	static bool settings_open() { return m_settings_open; }
@@ -2772,6 +2781,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		char const *tooltip;
 		editor_icons::icon picture;
 		int family; // 0 builds the track, 1 equips it, 2 checks it
+		editor_commands::command command{editor_commands::command::count}; // the one which opens it, count if none
 	};
 	static std::array<track_mode, 17> const &track_modes();
 	bool track_plan_tab() const { return m_track_tab == track_tab::straights || m_track_tab == track_tab::route; }
@@ -2834,7 +2844,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_nothing_selected();
 	void show_track_tab(track_tab const Wanted) override;
 	bool track_analysis_tab() const { return m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::norms || m_track_tab == track_tab::infra; }
-	bool track_shortcut(int const Key);
+	bool track_shortcut(editor_commands::command const Command);
 	bool track_busy() const; // something going on in the mode, which Esc drops before it leaves the mode
 	std::string track_mode_name() const;
 	void render_turnout_ui();
@@ -3613,6 +3623,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back
 	bool catenary_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
+	bool catenary_command(editor_commands::command const Id); // false: it can't be run now
 	std::string catenary_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	// the digits typed are the span of the next pole from the last one

@@ -44,6 +44,8 @@ editor_ui::editor_ui()
 	add_external_panel(&m_layerspanel);
 	add_external_panel(&m_includespanel);
 	add_external_panel(&m_memcellspanel);
+	// the log (F9), which clear_panels() took away with the panels of the driving mode
+	add_external_panel(&m_logpanel);
 
 	// the menu is a part of the layout of the editor, not a pop-up as in the driver mode
 	m_menu_always = true;
@@ -1516,6 +1518,127 @@ void editor_ui::render_tools_menu()
 }
 
 // the windows of the editor and their layout, in the windows menu after the common ones (log, hierarchy, history, settings)
+bool editor_ui::window_command(editor_commands::command const Id)
+{
+	using enum editor_commands::command;
+	if (false == window_command_enabled(Id))
+		return false;
+	auto const island{islands()};
+	switch (Id)
+	{
+	case log:
+		m_logpanel.is_open = false == m_logpanel.is_open;
+		return true;
+	case quit:
+		toggle_quit();
+		return true;
+	case layers:
+		if (island)
+			m_drawer = m_drawer == drawer::layers ? drawer::none : drawer::layers;
+		else if (m_layerspanel.is_open)
+			m_layerspanel.is_open = false;
+		else
+			show_layers();
+		return true;
+	case scene:
+		if (island)
+			m_drawer = m_drawer == drawer::scene ? drawer::none : drawer::scene;
+		else
+		{
+			m_sceneopen = false == m_sceneopen;
+			m_scenefocus = m_sceneopen;
+		}
+		return true;
+	case node_bank:
+		if (island)
+			m_trayforced = false == m_trayshown;
+		else
+			m_nodebankpanel.is_open = false == m_nodebankpanel.is_open;
+		return true;
+	case model_sets:
+		if (island && false == m_trayshown)
+			m_trayforced = true;
+		m_nodebankpanel.open_sets_window();
+		return true;
+	case include_database:
+		m_includespanel.is_open = false == m_includespanel.is_open;
+		return true;
+	case memory_cells:
+		m_memcellspanel.is_open = false == m_memcellspanel.is_open;
+		return true;
+	case tool_options:
+		m_tooloptionsopen = false == m_tooloptionsopen;
+		return true;
+	case inspector:
+		m_inspectoropen = false == m_inspectoropen;
+		return true;
+	case reset_layout:
+		m_layoutreset = true;
+		return true;
+	case docks:
+		toggle_docks();
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool editor_ui::window_command_on(editor_commands::command const Id) const
+{
+	using enum editor_commands::command;
+	auto const island{islands()};
+	switch (Id)
+	{
+	case log:
+		return m_logpanel.is_open;
+	case quit:
+		return quit_asked();
+	case layers:
+		return island ? m_drawer == drawer::layers : m_layerspanel.is_open;
+	case scene:
+		return island ? m_drawer == drawer::scene : m_sceneopen;
+	case node_bank:
+		return island ? m_trayshown : m_nodebankpanel.is_open;
+	case include_database:
+		return m_includespanel.is_open;
+	case memory_cells:
+		return m_memcellspanel.is_open;
+	case tool_options:
+		return island || m_tooloptionsopen;
+	case inspector:
+		return island || m_inspectoropen;
+	default:
+		return false;
+	}
+}
+
+bool editor_ui::window_command_enabled(editor_commands::command const Id) const
+{
+	using enum editor_commands::command;
+	switch (Id)
+	{
+	case node_bank:
+		// in insert, brush and area fill the mode keeps the tray shown
+		return false == islands() || m_trayforced || false == m_trayshown;
+	case tool_options:
+	case inspector:
+	case reset_layout:
+	case docks:
+		// the islands are always there and have no docks
+		return false == islands();
+	case log:
+	case quit:
+	case layers:
+	case scene:
+	case model_sets:
+	case include_database:
+	case memory_cells:
+		return true;
+	default:
+		return false;
+	}
+}
+
 void editor_ui::render_windows_menu()
 {
 	ImGui::Separator();

@@ -488,21 +488,21 @@ std::array<editor_mode::track_mode, 17> const &editor_mode::track_modes()
 {
 	static std::array<track_mode, 17> const modes{{
 	    {"Select", "Esc", track_tab::path, "LMB on a path selects it: its points, control vectors and parameters", editor_icons::icon::select, 0},
-	    {"Lay track", "L", track_tab::lay, "Lays new track through the clicked points, on the ground or from a free end of a track", editor_icons::icon::lay_track, 0},
-	    {"Plan", "G", track_tab::straights, "The plan of the line laid: LMB on a straight drags its ends or the middle, on a curve its vertex and radius. C works too", editor_icons::icon::curve, 0},
-	    {"Switch", "T", track_tab::turnout, "Puts switches into a straight or a curve: press on it and drag along the way the switch goes. Edits the geometry of the selected switch", editor_icons::icon::turnout, 0},
-	    {"Parallel", "N", track_tab::parallel, "A second track beside a track: LMB on it, then the side and the spacing", editor_icons::icon::parallel, 0},
-	    {"Turntable", "U", track_tab::turntable, "Places a turntable, leads tracks out of it and fits the tracks around to it", editor_icons::icon::turntable, 1},
-	    {"Signals", "I", track_tab::signals, "Signals placed by hand from the templates in the panel: LMB by a track places the one chosen, a signal dragged slides along its track, LMB on one selects it", editor_icons::icon::signal, 1},
+	    {"Lay track", editor_commands::key_text(editor_commands::command::tracks_lay), track_tab::lay, "Lays new track through the clicked points, on the ground or from a free end of a track", editor_icons::icon::lay_track, 0, editor_commands::command::tracks_lay},
+	    {"Plan", editor_commands::key_text(editor_commands::command::tracks_plan), track_tab::straights, "The plan of the line laid: LMB on a straight drags its ends or the middle, on a curve its vertex and radius", editor_icons::icon::curve, 0, editor_commands::command::tracks_plan},
+	    {"Switch", editor_commands::key_text(editor_commands::command::tracks_switch), track_tab::turnout, "Puts switches into a straight or a curve: press on it and drag along the way the switch goes. Edits the geometry of the selected switch", editor_icons::icon::turnout, 0, editor_commands::command::tracks_switch},
+	    {"Parallel", editor_commands::key_text(editor_commands::command::tracks_parallel), track_tab::parallel, "A second track beside a track: LMB on it, then the side and the spacing", editor_icons::icon::parallel, 0, editor_commands::command::tracks_parallel},
+	    {"Turntable", editor_commands::key_text(editor_commands::command::tracks_turntable), track_tab::turntable, "Places a turntable, leads tracks out of it and fits the tracks around to it", editor_icons::icon::turntable, 1, editor_commands::command::tracks_turntable},
+	    {"Signals", editor_commands::key_text(editor_commands::command::tracks_signals), track_tab::signals, "Signals placed by hand from the templates in the panel: LMB by a track places the one chosen, a signal dragged slides along its track, LMB on one selects it", editor_icons::icon::signal, 1, editor_commands::command::tracks_signals},
 	    {"Station", nullptr, track_tab::station, "A station of the scenery: LMB on a switch lays it out as a schematic. Its name and code, the numbers of its switches and tracks, its track circuits", editor_icons::icon::station, 1},
 	    {"Station signals", nullptr, track_tab::station_signals, "The signals of a whole station placed at once, named after its code, and what its signalling lacks: LMB on a switch opens the station", editor_icons::icon::station_signals, 1},
 	    {"Line block", nullptr, track_tab::line_block, "The block of the lines out of a station: its block signals, warning discs and block sections", editor_icons::icon::line_block, 1},
-	    {"Kilometrage", "X", track_tab::kilometrage, "The km of the railway lines: LMB on a track puts a point of the km there, a jump of the km too", editor_icons::icon::kilometrage, 1},
-	    {"Catenary", "F6", track_tab::catenary, "Poles with cantilevers by the track, the card chosen from the catalogue by the distance of the pole; the spans checked against the catalogue", editor_icons::icon::catenary, 1},
-	    {"Posts", "B", track_tab::lineside, "Along the track: the hectometre posts every 100 m, the W17 fouling point markers, trainsets", editor_icons::icon::objects, 1},
-	    {"Profile", "P", track_tab::profile, "Vertical profile (grade line) along the line", editor_icons::icon::profile, 2},
-	    {"Speed", "V", track_tab::speed, "Speed limits of the paths against the speed their geometry allows", editor_icons::icon::speed, 2},
-	    {"Joints", "J", track_tab::joints, "Ends of the paths which almost meet, steps, kinks, jumps of the cant and of the grade at the joints", editor_icons::icon::joints, 2},
+	    {"Kilometrage", editor_commands::key_text(editor_commands::command::tracks_kilometrage), track_tab::kilometrage, "The km of the railway lines: LMB on a track puts a point of the km there, a jump of the km too", editor_icons::icon::kilometrage, 1, editor_commands::command::tracks_kilometrage},
+	    {"Catenary", editor_commands::key_text(editor_commands::command::area_catenary), track_tab::catenary, "Poles with cantilevers by the track, the card chosen from the catalogue by the distance of the pole; the spans checked against the catalogue", editor_icons::icon::catenary, 1, editor_commands::command::area_catenary},
+	    {"Posts", editor_commands::key_text(editor_commands::command::tracks_posts), track_tab::lineside, "Along the track: the hectometre posts every 100 m, the W17 fouling point markers, trainsets", editor_icons::icon::objects, 1, editor_commands::command::tracks_posts},
+	    {"Profile", editor_commands::key_text(editor_commands::command::tracks_profile), track_tab::profile, "Vertical profile (grade line) along the line", editor_icons::icon::profile, 2, editor_commands::command::tracks_profile},
+	    {"Speed", editor_commands::key_text(editor_commands::command::tracks_speed), track_tab::speed, "Speed limits of the paths against the speed their geometry allows", editor_icons::icon::speed, 2, editor_commands::command::tracks_speed},
+	    {"Joints", editor_commands::key_text(editor_commands::command::tracks_joints), track_tab::joints, "Ends of the paths which almost meet, steps, kinks, jumps of the cant and of the grade at the joints", editor_icons::icon::joints, 2, editor_commands::command::tracks_joints},
 	    {"Norms", nullptr, track_tab::norms, "The geometry of the tracks against the norms of a profile (PLK, TSI, EN 13803, AB-EBV): what is beyond them, read only", editor_icons::icon::norms, 2},
 	    // the infrastructure tool (track_tab::infra) is left out: no button nor key
 	}};
@@ -581,14 +581,14 @@ void editor_mode::arm_switch()
 	}
 }
 
-bool editor_mode::track_shortcut(int const Key)
+bool editor_mode::track_shortcut(editor_commands::command const Command)
 {
-	if (Key == GLFW_KEY_M)
+	if (Command == editor_commands::command::tracks_tape)
 	{
 		m_tape = {false == m_tape.active, {}, m_tape.mouse};
 		return true;
 	}
-	if (Key == GLFW_KEY_H)
+	if (Command == editor_commands::command::tracks_throw_switch)
 	{
 		auto *track{selected_track()};
 		if (track == nullptr || track->eType != tt_Switch)
@@ -596,10 +596,9 @@ bool editor_mode::track_shortcut(int const Key)
 		throw_switch(*track);
 		return true;
 	}
-	auto const key{Key == GLFW_KEY_C ? GLFW_KEY_G : Key};
 	for (auto const &mode : track_modes())
 	{
-		if (mode.key == nullptr || mode.key[1] != '\0' || key != GLFW_KEY_A + (mode.key[0] - 'A'))
+		if (mode.command != Command || mode.tab == track_tab::catenary)
 			continue;
 		// the key of the mode on leaves it
 		auto const on{m_track_tab == mode.tab || (mode.tab == track_tab::straights && track_plan_tab())};
@@ -608,9 +607,10 @@ bool editor_mode::track_shortcut(int const Key)
 		if (auto const pending{m_lay.active ? lay_pending() : 0}; pending >= 1 && m_lay.points.size() >= 2 && (leaving ? track_tab::path : mode.tab) != track_tab::lay)
 		{
 			auto const now{ImGui::GetTime()};
-			if (m_lay.leave_key != Key || now - m_lay.leave_time >= 3.0)
+			auto const key{static_cast<int>(Command) + 1};
+			if (m_lay.leave_key != key || now - m_lay.leave_time >= 3.0)
 			{
-				m_lay.leave_key = Key;
+				m_lay.leave_key = key;
 				m_lay.leave_time = now;
 				m_lay.escape_time = now;
 				m_lay.status = format(STR_P("%s again drops the point not laid, Enter lays it", "%s again drops the %zu points not laid, Enter lays them", static_cast<long long>(pending)), mode.key, pending);
@@ -620,7 +620,7 @@ bool editor_mode::track_shortcut(int const Key)
 			m_lay.leave_key = 0;
 		}
 		show_track_tab(leaving ? track_tab::path : mode.tab);
-		// B opens on the posts, as the button of Posts does, also from the trainset
+		// the posts open on the hectometre posts, as the button of Posts does, also from the trainset
 		if (mode.tab == track_tab::lineside && false == leaving)
 			m_hekto.tab().expand = true;
 		return true;

@@ -238,6 +238,8 @@ entry const &of(command const Id);
 entry const *find(chord const &Key, std::uint8_t const Active);
 // the key as it's written for the user: "F7", "Ctrl+S", "Ctrl+Shift+L"; empty without a key
 std::string text(chord const &Key);
+// the key of a command as text kept for the whole run, for the tables of the tools which hold their keys as C strings
+char const *key_text(command const Id);
 // whether the key keeps to the rules of the keys: F1-F12 alone for the main functions, Del alone, Ctrl only with the keys every
 // program has, Ctrl+Shift for the rest
 bool allowed(chord const &Key);

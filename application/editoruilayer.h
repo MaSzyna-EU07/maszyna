@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uilayer.h"
 #include "application/editoruipanels.h"
 #include "editor/editorIslands.hpp"
+#include "editor/editorCommands.hpp"
 
 #include <string>
 
@@ -274,6 +275,11 @@ class editor_ui : public ui_layer
 	}
 	// the unpinned docks are kept in imgui.ini along with the layout; the handler has to be there before the file is read
 	static void register_settings();
+	// the commands of the windows of the editor (editor/editorCommands.hpp): run one, whether its window is open, whether it can be
+	// run in the layout in use. returns: false if it isn't a command of the windows, or can't be run now
+	bool window_command(editor_commands::command const Id);
+	bool window_command_on(editor_commands::command const Id) const;
+	bool window_command_enabled(editor_commands::command const Id) const;
 	// shows outcome of an operation in the layers window
 	void set_status(std::string const &Status, bool const Error = false);
 	// the same in the colour of a warning: allowed, with a condition told
