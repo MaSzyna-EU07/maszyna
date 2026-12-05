@@ -844,7 +844,7 @@ void opengl46_renderer::SwapBuffers()
 {
 	Timer::subsystem.gfx_swap.start();
 
-	for (auto &viewport : m_viewports) {
+	for (auto const &viewport : m_viewports) {
         if (viewport->window && viewport->real_window)
 			glfwSwapBuffers(viewport->window);
 	}
@@ -1935,7 +1935,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
         if (vr && (vp.proj_type == viewport_config::vr_left || vp.proj_type == viewport_config::vr_right)) {
             glDebug("vr hiddenarea");
-            TModel3d *mask = vr->get_hiddenarea_mesh((vp.proj_type == viewport_config::vr_left) ? vr_interface::eye_left : vr_interface::eye_right);
+            TModel3d const *mask = vr->get_hiddenarea_mesh((vp.proj_type == viewport_config::vr_left) ? vr_interface::eye_left : vr_interface::eye_right);
 
             if (mask) {
                 glDisable(GL_CULL_FACE);
@@ -2718,7 +2718,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
         if (Global.headtrack_conf.magic_window)
             Viewport.projection.pe = Global.viewport_move;
 
-        TCamera *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
+        TCamera const *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
         camera.position() = cam->Pos;
         cam->SetMatrix(viewmatrix);
 
@@ -2756,7 +2756,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
         std::vector<glm::vec4> frustumchunkshapepoints;
         glm::dvec3 pass_camera;
 
-        for (std::unique_ptr<viewport_config> &conf : m_viewports) {
+        for (std::unique_ptr<viewport_config> const &conf : m_viewports) {
             if (!conf->shadow)
                 continue;
 
