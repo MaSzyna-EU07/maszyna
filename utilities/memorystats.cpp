@@ -155,6 +155,20 @@ void forget_large(void *Block)
 	}
 }
 
+// the block just allocated added to the counts of the heap
+void countNew(void *Block)
+{
+	auto const size{block_size(Block)};
+	g_heapbytes.fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
+	g_heapblocks.fetch_add(1, std::memory_order_relaxed);
+	g_classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
+	g_classblocks[size_class(size)].fetch_add(1, std::memory_order_relaxed);
+	if (size >= large_blocks::LARGE_BLOCK)
+	{
+		note_large(Block, size);
+	}
+}
+
 void *counted_new(std::size_t Size)
 {
 	if (Size == 0)
@@ -167,15 +181,7 @@ void *counted_new(std::size_t Size)
 		{
 			if (g_counting.load(std::memory_order_relaxed))
 			{
-				auto const size{block_size(block)};
-				g_heapbytes.fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-				g_heapblocks.fetch_add(1, std::memory_order_relaxed);
-				g_classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size), std::memory_order_relaxed);
-				g_classblocks[size_class(size)].fetch_add(1, std::memory_order_relaxed);
-				if (size >= large_blocks::LARGE_BLOCK)
-				{
-					note_large(block, size);
-				}
+				countNew(block);
 			}
 			return block;
 		}
