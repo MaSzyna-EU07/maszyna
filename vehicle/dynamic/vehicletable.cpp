@@ -209,18 +209,22 @@ kinematic_vehicle( TDynamicObject const *Vehicle ) {
         && false == physics.CouplerPhysics();
 }
 
-// whether no other vehicle is near the free ends of the train. a train standing (Standing) minds only those which move
+// whether no other vehicle is near the free ends of the train. a train standing (Standing) minds only those which move. the
+// neighbours the vehicles keep (update_neighbours()) reach only some tens of metres, so the track is looked along from each free end
+// as far as the clearance
 bool
 kinematic_clear( std::vector<TDynamicObject *> const &Train, bool const Standing ) {
 
     return std::ranges::all_of( Train, [ Standing ]( TDynamicObject const *Vehicle ) {
-        auto const &physics { *Vehicle->physics };
-        return std::ranges::all_of( VehicleEnds, [ & ]( VehicleEnd const End ) {
-            auto const &neighbour { physics.Neighbours[ End ] };
-            return physics.Couplers[ End ].CouplingFlag.HasAny( Coupling::coupler )
-                || neighbour.vehicle == nullptr
-                || neighbour.distance > kinematic_clearance
-                || ( Standing && neighbour.vehicle->physics->Vel < kinematic_standing_speed ); } ); } );
+        return std::ranges::all_of( VehicleEnds, [ Vehicle, Standing ]( VehicleEnd const End ) {
+            if( Vehicle->physics->Couplers[ End ].CouplingFlag.HasAny( Coupling::coupler ) ) {
+                return true;
+            }
+            auto const [ other, otherend, distance, found ] { Vehicle->find_vehicle( NumberOf( End ), kinematic_clearance, true ) };
+            return ( false == found )
+                || ( other == nullptr )
+                || ( distance > kinematic_clearance )
+                || ( Standing && other->physics->Vel < kinematic_standing_speed ); } ); } );
 }
 
 // the driver of the vehicle, if it's the AI leading a consist on a plain train run or shunting: not coupling or uncoupling, changing
