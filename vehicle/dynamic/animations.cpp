@@ -578,27 +578,6 @@ void TDynamicObject::UpdateWiper(TAnim* pAnim)
 		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, -rotateAngle, dWiperPos[i]));
 }
 
-/*
-void TDynamicObject::UpdateLeverDouble(TAnim *pAnim)
-{ // animacja gałki zależna od double
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fSpeed * *pAnim->fDoubleBase);
-};
-void TDynamicObject::UpdateLeverFloat(TAnim *pAnim)
-{ // animacja gałki zależna od float
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fSpeed * *pAnim->fFloatBase);
-};
-void TDynamicObject::UpdateLeverInt(TAnim *pAnim)
-{ // animacja gałki zależna od int
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fSpeed * *pAnim->iIntBase);
-};
-void TDynamicObject::UpdateLeverEnum(TAnim *pAnim)
-{ // ustawienie kąta na
-    // wartość wskazaną przez
-    // int z tablicy fParam
-    // pAnim->fParam[0]; - dodać lepkość
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fParam[*pAnim->iIntBase]);
-};
-*/
 // sets light levels for registered interior sections
 void
 TDynamicObject::toggle_lights() {
