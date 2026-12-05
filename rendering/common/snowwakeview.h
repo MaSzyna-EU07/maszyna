@@ -27,6 +27,6 @@ struct SnowWakeView
 // the view of the frame, from the camera, the window and the vehicle of the cab as they are now. Level: of gfx.snow.wake;
 // Fogrange: of the fog of the frame, m (gfx::weather_state::fog_range(); things show up to twice it); Allaround: the frame has views whose
 // directions aren't those of the camera (a headset, more viewports), so the haze is worked out all around
-SnowWakeView SnowWakeViewOf(int const Level, double const Visibility, bool const Allaround);
+SnowWakeView SnowWakeViewOf(int const Level, double const Fogrange, bool const Allaround);
 
 } // namespace gfx
