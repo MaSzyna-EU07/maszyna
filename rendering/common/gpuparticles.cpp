@@ -299,7 +299,8 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 	draw.velocity = glm::vec4{velocity.x, velocity.y, velocity.z, kind.fall};
 	draw.timing = glm::vec4{static_cast<float>(m_time), kind.exposure, kind.opacity, static_cast<float>(m_precipitationcapacity)};
 	draw.view = View.modelview;
-	draw.options = glm::vec4{1.f, kind.forward, kind.brightness, 0.f};
+	// w: the flakes of the snow drawn as flakes (gfx.precipitation.flakes), as the streaks they always were otherwise
+	draw.options = glm::vec4{1.f, kind.forward, kind.brightness, Global.gfx_precipitation_flakes ? 1.f : 0.f};
 	draw.planes = planes(View);
 	// the width of a pixel a metre in front of the camera, for the least width of a streak
 	auto const pixel{(View.height > 0) && (View.projection[1][1] != 0.f) ? 2.f / (std::abs(View.projection[1][1]) * static_cast<float>(View.height)) : 0.f};

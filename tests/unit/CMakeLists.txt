@@ -43,6 +43,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/CrossingPanels.cpp"
 	# and the surface of the roads at the level crossings, in the plane of the heads of the rails (test_level_crossing.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorCrossing.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
+	# the answer of the live weather read into a report
+	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
@@ -57,6 +60,11 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
+	# the snow lying, as the weather lays it, drifts and melts it
+	"${CMAKE_SOURCE_DIR}/environment/snowcover.cpp"
+	# and the weather made of the climate of a place
+	"${CMAKE_SOURCE_DIR}/environment/climate.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/climatestations.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
 	# and what the switch tool tells of the drives of the switches
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
