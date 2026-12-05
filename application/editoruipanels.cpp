@@ -2743,7 +2743,7 @@ void memcells_panel::render_cell()
 		return;
 	}
 	auto *cell{m_selected};
-	auto const location{cell->location()};
+	auto const &location{cell->location()};
 	ImGui::Text(STR_C("\"%s\": %s %g %g"), cell->name().c_str(), cell->Text().c_str(), cell->Value1(), cell->Value2());
 	ImGui::SameLine();
 	ImGui::BeginDisabled(false == static_cast<bool>(focus) || location == glm::dvec3{0.0});
