@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <deque>
 #include <array>
+#include <memory>
 
 #include <glm/glm.hpp>
 #include <glm/mat4x4.hpp>
@@ -27,9 +28,13 @@ http://mozilla.org/MPL/2.0/.
 #include "model/material.h"
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
+#include "world/switchfork.h"
 
 namespace scene {
 class basic_cell;
+}
+namespace bufferstop {
+struct installation;
 }
 
 enum TTrackType {
@@ -108,6 +113,9 @@ class TSwitchExtension
     TTrack *pNextAnim = nullptr; // następny tor do animowania
     basic_event *evPlus = nullptr,
            *evMinus = nullptr; // zdarzenia sygnalizacji rozprucia
+    bool m_runthrough { false }; // run through by a vehicle: damaged for the rest of the run (world/switchfork.h)
+    bool m_throwrefusaltold { false }; // the log told a throw of it was (or, monitor, would be) refused
+    bool m_splittold { false }; // monitor: the log told a vehicle running onto it from its points would split on it
     float fVelocity = -1.0; // maksymalne ograniczenie prędkości (ustawianej eventem)
 	glm::dvec3 vTrans; // docelowa translacja przesuwnicy
     material_handle m_material3 = 0; // texture of auto generated switch trackbed
@@ -132,6 +140,11 @@ public:
     static TIsolated * Find(const std::string &n); // znalezienie obiektu albo utworzenie nowego
     void AssignEvents();
     void Modify(int i, TDynamicObject *o); // dodanie lub odjęcie osi
+    // the axles counted in, for a simulation snapshot: read, and set without a word to the events or the cell
+    int axles() const {
+        return iAxles; }
+    void axles( int const Count ) {
+        iAxles = Count; }
     inline
     bool
         Busy() {
@@ -292,6 +305,9 @@ public:
     track_uneven::attribute m_uneven; // plain tracks and switches
     track_buckle::declared m_buckledeclared; // the buckle entered in the scenery; plain rail tracks
     track_buckle::cwr m_cwr; // the welded rail, for the buckling by the temperature
+    // the values of the attributes bufferstop1 and bufferstop2 as the scenery gives them (physics/bufferstop.h), kept to be
+    // written back; empty for none
+    std::array<std::string, 2> m_bufferstopattributes;
 private:
     double fVelocity = -1.0; // ograniczenie prędkości // prędkość dla AI (powyżej rośnie prawdopowobieństwo wykolejenia)
 public:
@@ -336,6 +352,12 @@ public:
     std::vector<TTrack const *> join_switches(); // the switches the free ends were joined to, one for each joint
     bool Switch(int i, float const t = -1.f, float const d = -1.f);
     bool SwitchForced(int i, TDynamicObject *o);
+    // a switch run through by a vehicle (world/switchfork.h), damaged
+    bool run_through() const;
+    // a throw of the switch to the State by an event: physics.derailment new with physics.derailment.runthrough yes
+    // refuses it at a switch run through, monitor with it tells it would. true when it's refused, the log told once
+    // for the switch
+    bool throw_refused( int State );
     int CrossSegment(int from, int into);
     inline int GetSwitchState() {
         return SwitchExtension ? SwitchExtension->CurrentIndex : -1; };
@@ -412,6 +434,12 @@ public:
     void MovedUp1(float const dh);
     void VelocitySet(float v);
     double VelocityGet();
+    // the speed limit as the track keeps it, which VelocityGet() doesn't give for a damaged track, and setting it
+    // past what VelocitySet() makes of it on a switch: for a simulation snapshot, which puts back what it read
+    double velocity_limit() const {
+        return fVelocity; }
+    void velocity_limit( double const Velocity ) {
+        fVelocity = Velocity; }
     float Friction() const;
     // a switch has two paths, any other track the one
     int path_count() const;
@@ -431,6 +459,12 @@ public:
         return m_buckle; }
     bool is_buckled() const {
         return track_buckle::active( m_buckle ); }
+    // the buffer stop at the end of the track (0 at its point 1, 1 at its point 2), nullptr for none (physics.bufferstops,
+    // see path_table::InitBufferStops())
+    std::shared_ptr<bufferstop::installation> const &bufferstop( int const End ) const {
+        return m_bufferstops[ End & 1 ]; }
+    void bufferstop( int const End, std::shared_ptr<bufferstop::installation> Stop ) {
+        m_bufferstops[ End & 1 ] = std::move( Stop ); }
     // buckles the track during the game as the values say, or with none straightens it, and makes its geometry again. Cause goes to the log
     bool buckle_now( track_buckle::declared const &Values, std::string const &Cause );
     // the buckling of the tracks by the temperature of the rails, physics.trackbuckling auto; once a minute
@@ -502,6 +536,7 @@ private:
     };
     switch_stray m_switchstray;
     track_buckle::shape m_buckle;
+    std::array<std::shared_ptr<bufferstop::installation>, 2> m_bufferstops;
     // the buckling by the temperature: the passes of the trains over the track, and the pass which will buckle it as its head leaves
     std::uint32_t m_buckle_passes { 0 };
     bool m_buckle_armed { false };
@@ -569,6 +604,14 @@ public:
     // physics.trackcheck: logs the geometry of the rail tracks the checks of world/TrackCheck.h find suspicious
     void
         CheckTracks() const;
+    // physics.bufferstops: makes the buffer stops at the free ends of the rail tracks, of the attributes bufferstop1 and
+    // bufferstop2 of the tracks, and with auto of the models of the stops placed at the ends (world/bufferstops.cpp)
+    void
+        InitBufferStops();
+    // how many there are: none, the vehicles don't look for them
+    std::size_t
+        buffer_stops() const {
+            return m_bufferstopcount; }
     // legacy method, sends list of occupied paths over network
     void
         TrackBusyList() const;
@@ -578,6 +621,9 @@ public:
     // legacy method, sends state of specified path section over network
     void
         IsolatedBusy( std::string const &Name ) const;
+
+private:
+    std::size_t m_bufferstopcount { 0 };
 };
 
 //---------------------------------------------------------------------------

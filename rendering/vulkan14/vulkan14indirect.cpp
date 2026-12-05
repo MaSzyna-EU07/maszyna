@@ -82,7 +82,7 @@ void vulkan14_renderer::destroy_cull()
 	}
 	for (auto *culls : {&cull.headlights, &cull.lamps})
 	{
-		for (auto &culling : *culls)
+		for (auto const &culling : *culls)
 		{
 			if (culling)
 			{
@@ -233,7 +233,7 @@ void vulkan14_renderer::suspend_rendering()
 void vulkan14_renderer::resume_rendering()
 {
 	auto &draw{*m_draw};
-	auto &resume{draw.resume};
+	auto const &resume{draw.resume};
 	if (draw.rendering || (false == resume.valid) || (draw.targets == nullptr))
 	{
 		return;
@@ -257,6 +257,8 @@ void vulkan14_renderer::resume_rendering()
 	auto const cullface{draw.cullface};
 	auto const glare{draw.glare};
 	auto const depthmask_off{draw.depthmask_off};
+	auto const decal{draw.decal};
+	auto const biasHeld{draw.biasHeld};
 	auto *program{draw.program};
 	auto const textures{draw.textures};
 	start_draws(*draw.targets, static_cast<int>(draw.extent.width), static_cast<int>(draw.extent.height), set, shadows);
@@ -264,11 +266,14 @@ void vulkan14_renderer::resume_rendering()
 	draw.cullface = cullface;
 	draw.glare = glare;
 	draw.depthmask_off = depthmask_off;
+	draw.decal = decal;
+	draw.biasHeld = biasHeld;
 	draw.program = program;
 	draw.textures = textures;
-	if (draw.depthpass)
+	if (draw.depthpass || draw.biasHeld)
 	{
-		// the bias of the depth pass of the scene (render_scene_depth())
+		// the bias of the depth pass of the scene (render_scene_depth()) and of the depth drawn inside the colour pass
+		// (draw_indirect_depth())
 		commands->set_depth_bias_enable(VK_TRUE);
 		commands->set_depth_bias(-1.f, 0.f, -1.f);
 	}
@@ -379,7 +384,7 @@ vk14::scene_program *vulkan14_renderer::compact_program(vk14::scene_program &Pro
 	return program_variant(Program, Pending, true);
 }
 
-bool vulkan14_renderer::draw_indirect(vk14::instance_cull &Cull, command_set const Set, std::size_t const First, std::uint32_t const Count, vk14::scene_program &Program, vk14::blend_mode const Blend)
+bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_set const Set, std::size_t const First, std::uint32_t const Count, vk14::scene_program &Program, vk14::blend_mode const Blend)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -424,7 +429,7 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull &Cull, command_set con
 	}
 	else
 	{
-		auto &draws{scene.draws};
+		auto const &draws{scene.draws};
 		auto &window{draw.draws_window};
 		auto const size{static_cast<VkDeviceSize>(Count) * draws.stride};
 		auto slice{(window.open && (size <= draws.window)) ? draw.draws_cache.allocate_before(size, draws.stride, window.base, window.base + draws.window) : vk14::ring_slice{}};
@@ -556,7 +561,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_colour(vk14:
 vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::instance_cull &Cull, command_set const Set)
 {
 	auto &draw{*m_draw};
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	auto const commands{m_commands};
 	// as in draw_indirect_colour(): the seed the draws were recorded with
 	TSubModel::iVariantSeed = 0;
@@ -599,6 +604,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	{
 		commands->set_depth_bias_enable(VK_TRUE);
 		commands->set_depth_bias(-1.f, 0.f, -1.f);
+		draw.biasHeld = true;
 	}
 	walk_blending(false);
 	// the draws without the alpha test first, then the ones with it, one program each
@@ -650,13 +656,16 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	if (insidecolour)
 	{
 		commands->set_depth_bias_enable(VK_FALSE);
+		// the draws of the colour pass set theirs again (apply_draw_state())
+		draw.biasHeld = false;
+		draw.depthBias = -1;
 	}
 	return counts;
 }
 
 vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set)
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
 	indirect_counts counts;
 	auto const count{m_indirectdraws.size()};
 	auto const longest{static_cast<std::size_t>(scene.draws.window / scene.draws.stride)};
@@ -744,10 +753,10 @@ void vulkan14_renderer::render_instances_indirect()
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &cull{scene.cull.main};
-	auto &draw{*m_draw};
+	auto const &draw{*m_draw};
 	auto const commands{m_commands};
 	auto const viewport{static_cast<std::size_t>(m_current_viewport - m_viewports.data())};
-	auto *targets{viewport < scene.targets.size() ? &scene.targets[viewport] : nullptr};
+	auto const *targets{viewport < scene.targets.size() ? &scene.targets[viewport] : nullptr};
 	auto const projection{OpenGLMatrices.data(GL_PROJECTION)};
 
 	suspend_rendering();
@@ -945,7 +954,7 @@ void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
 	{
 		return;
 	}
-	auto &targets{scene.targets[Viewport]};
+	auto const &targets{scene.targets[Viewport]};
 	auto const commands{m_commands};
 	vk14::barriers(commands, {vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)});
 	gfx::shadow_fit::view const view{m_colorpass.pass_camera.position(), m_colorpass.pass_camera.projection(), glm::mat3{m_colorpass.pass_camera.modelview()},

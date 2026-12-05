@@ -336,6 +336,7 @@ private:
     bool m_instancesubmodelslocated { false };
     std::vector<float> m_lodbounds; // filled on first use, see lod_bounds()
     bool m_lodboundsfound { false };
+    bool m_lightpoints { false }; // see HasLightPoints()
     std::uint32_t m_stateversion { 0 }; // see state_version()
     std::vector<skinning::skin> m_skins; // of an EU07M model, the skinned submodels refer to them
     std::vector<animation::clip> m_clips; // of an EU07M model, the nodes are the submodels of the same index
@@ -352,6 +353,7 @@ private:
     void submodels_changed();
     std::vector<std::unique_ptr<TSubModel>> m_editorsubmodels; // added by the editor, linked into the tree
     std::vector<std::unique_ptr<float4x4>> m_editormatrices; // given by the editor to submodels which had none
+    bool m_layoutonly { false }; // read without the geometry, see LoadFromBinFile()
 
 public:
     // the geometry of the model may be streamed (modelstreaming): set by who asks for the model before it's loaded
@@ -375,6 +377,9 @@ public:
     // returns the distinct bounds of the visibility ranges of the submodels (fSquareMinDist and fSquareMaxDist, squared), sorted:
     // they split the distance into bands in which the same submodels are drawn. found once for the model, like instance_parts()
     std::vector<float> const & lod_bounds();
+    // whether the model holds light points seen from afar: freespot lights which aren't only lights (lightonly:). found as it loads
+    bool HasLightPoints() const {
+        return m_lightpoints; }
     // the submodels of the model are shared by everything drawn with it, which sets their state (lights, animations, visibility)
     // before it's drawn. the version changes when something which may set it differently than the last time did, or the submodels
     // changed, so the renderer can tell whether what it worked out from them still holds
@@ -425,6 +430,10 @@ public:
 	int TerrainCount() const;
 	TSubModel * TerrainSquare(int n);
 	void deserialize(std::istream &s, size_t size, bool dynamic);
+    // the model holds the submodels, their names and transforms, but none of their geometry (a model of the scenery in a
+    // test run with test.noassets)
+    bool layout_only() const {
+        return m_layoutonly; }
 };
 
 //---------------------------------------------------------------------------

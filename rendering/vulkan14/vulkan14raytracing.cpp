@@ -142,7 +142,7 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 		return false;
 	}
 	m_frames.resize(Frames);
-	std::vector<VkDescriptorSetLayout> const layouts(Frames, m_layout);
+	std::vector const layouts(Frames, m_layout);
 	std::vector<std::uint32_t> const counts(Frames, m_texturecount);
 	std::vector<VkDescriptorSet> sets(Frames, VK_NULL_HANDLE);
 	VkDescriptorSetVariableDescriptorCountAllocateInfo variable{};

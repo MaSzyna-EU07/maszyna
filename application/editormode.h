@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <random>
+
 #include "application/applicationmode.h"
 #include "application/editoruipanels.h"
 #include "input/editormouseinput.h"
@@ -44,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSpeed.hpp"
 #include "editor/editorRoad.hpp"
+#include "editor/editorScatter.hpp"
 #include "editor/editorProfile.hpp"
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorInfra.hpp"
@@ -217,6 +220,27 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void restore_kilometrage(EditorSnapshot &Snapshot);
 	bool m_history_busy{false}; // undo or redo under way
 	void handle_brush_mouse_hold(int Action, int Button);
+	// the brush of models (editormodebrush.cpp): the press starts a stroke of many, or puts one model; the point on the ground under
+	// the cursor, the height of the ground near a height, a model of the template the brush paints, turned and scaled as it says
+	void brush_press();
+	void end_brush_stroke();
+	void draw_brush_cursor();
+	bool brush_ground(glm::dvec3 &Point);
+	double brush_height(glm::dvec2 const &Point, double Around);
+	// one dab of the stroke of many models, at the cursor on the ground
+	void brush_dab();
+	// the step of the history of the stroke going on, looked up by its serial; Make: made if the stroke has none yet, with its
+	// first model. nullptr: the stroke has no step (yet, or any more)
+	EditorSnapshot *brush_step(bool Make);
+	// the places (x, z) of the models of the scene within Reach of Centre
+	std::vector<glm::dvec2> brush_standing(glm::dvec2 const &Centre, double Reach) const;
+	// the many along a line: a point of it at the cursor, the models put along it, the line and its band drawn on the ground
+	// the brush is the one of many models along a line: the keys of the line (Enter, Backspace, Esc) are its
+	bool brush_on_line() const;
+	void brush_line_point();
+	void brush_line_finish();
+	void draw_brush_line(glm::dvec3 const *Cursor);
+	TAnimModel *place_brush_model(glm::dvec3 const &At, float Scale = 1.0f);
 	void apply_rotation_for_new_node(scene::basic_node *node, int rotation_mode, float fixed_rotation_value);
 	// members
 	state_backup m_statebackup; // helper, cached variables to be restored on mode exit
@@ -245,8 +269,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::pair<TAnimModel *, int>> m_retired; // models replaced after changes of includes, with the frames left until they're destroyed
 	bool m_takesnapshot{true}; // helper, hints whether snapshot of selected node(s) should be taken before modification
 	bool m_dragging = false;
-	glm::dvec3 oldPos; // world position of the last brush placement
-	bool m_brush_has_last{false}; // false at the start of a brush stroke, so the first placement ignores spacing
+	glm::dvec3 oldPos; // world position of the last dab of the brush
+	bool m_brush_has_last{false}; // false at the start of a brush stroke, so the first dab ignores the step
+	bool m_brush_stroke{false}; // a stroke of the brush of many models is on
+	std::uint64_t m_brush_step{0}; // the serial of the step of the history the stroke puts its models into, 0 before its first model
+	scatter::stroke m_brush_done; // what the stroke has done so far: the places of its models and the circles of its dabs
+	std::vector<glm::dvec3> m_brush_line; // the points of the line the brush of many puts models along, in the order clicked
+	std::mt19937 m_brush_random{std::random_device{}()}; // NOSONAR(cpp:S2245) where the brush puts models, not security
 	bool m_draw_cursor{false}; // the cursor drawn into the picture (View menu), on only while the editor is
 	bool mouseHold{false};
 	float kMaxPlacementDistance = 200.0f;
@@ -509,6 +538,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool offered{false}; // the terrain was offered to the scenery begun without it
 		bool prompt{false}; // the offer is shown
 		bool moving{false}; // the place being picked again
+		bool chosen{false}; // a place was clicked on the map or typed in this panel, not just the old one shown
 		char place[96]{}; // typed: degrees or PUWG 1992
 		int shown{-1}; // the frame the terrain panel showed how far the work got
 	};
@@ -712,8 +742,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool pick_terrain_target();
 	bool terrain_clicking() const
 	{
-		return m_terrain_tool == terrain_tool::chunks || m_terrain_tool == terrain_tool::spacing || m_terrain_tool == terrain_tool::water || m_terrain_tool == terrain_tool::fill ||
-		       m_terrain_tool == terrain_tool::fields;
+		using enum terrain_tool;
+		return m_terrain_tool == chunks || m_terrain_tool == spacing || m_terrain_tool == water || m_terrain_tool == fill ||
+		       m_terrain_tool == fields;
 	}
 	// fills the outlined area with the material of the chosen palette entry, turned by m_paint_rotation
 	void fill_terrain_area();
@@ -1030,6 +1061,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec2 m_georeference_origin{0.0}; // northing, easting
 	std::string m_georeference_line;
 	void read_georeference();
+	void read_georeference(std::vector<std::filesystem::path> &Files, std::size_t Index);
 	void draw_orthophoto();
 	void draw_ortho_compass() const;
 	// picks up the stored settings and the origin of the current scenery, and the offset of the terrain model the scenery has

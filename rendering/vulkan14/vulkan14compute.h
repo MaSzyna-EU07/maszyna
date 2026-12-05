@@ -69,8 +69,9 @@ class compute_kernel
 	compute_kernel &operator=(compute_kernel const &) = delete;
 
 	// the kernel of the shader: Passlayout is the layout of the pass set of the scene, set 0 of every kernel; the bindings of
-	// set 1 are those the shader declares. Specialization: the values of the constants 0, 1, 2 ...
-	bool create(VkDevice Device, pipeline_library &Pipelines, std::shared_ptr<shader_code const> const &Shader, VkDescriptorSetLayout Passlayout, std::vector<std::uint32_t> const &Specialization, std::string const &Name);
+	// set 1 are those the shader declares. Specialization: the values of the constants 0, 1, 2 ...; Guard: how the pipeline is made
+	bool create(VkDevice Device, pipeline_library &Pipelines, std::shared_ptr<shader_code const> const &Shader, VkDescriptorSetLayout Passlayout, std::vector<std::uint32_t> const &Specialization, std::string const &Name,
+	            PipelineGuard Guard = PipelineGuard::none);
 	void destroy(VkDevice Device);
 	explicit operator bool() const
 	{

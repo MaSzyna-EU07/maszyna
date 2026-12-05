@@ -86,7 +86,7 @@ layout(std140, set = COMPUTE_SET, binding = 7) uniform kernel_block
 	// x: scale of the squared distance, y: added to it past the range test, z: range of the scaled distance before the
 	// addition (reflections), w: squared draw range
 	vec4 distance_params;
-	// x: zoom factor
+	// x: zoom factor, y: 1 when instances of models with light points are kept however small in the view
 	vec4 size_params;
 	// occlusion test: projection of the pass, x: on, y: levels of the pyramid, zw: size of its first level
 	mat4 hiz_projection;
@@ -107,6 +107,7 @@ layout(set = COMPUTE_SET, binding = 6) uniform sampler2D hiz;
 
 const uint INSTANCE_VISIBLE = 1u;
 const uint INSTANCE_INSTANCEABLE = 2u;
+const uint INSTANCE_LIGHTPOINTS = 4u;
 // smallest part of the view an instance has to take
 const float MIN_SCREEN_SIZE = 0.003;
 // header of the counters, see gl::INSTANCE_COUNTER_HEADER
@@ -206,7 +207,9 @@ bool passes(instance_cull_job job, instance_record record, out vec3 location, ou
 			return false;
 		if (distancesquared > distance_params.w)
 			return false;
-		if (record.radius * record.radius * size_params.x / distancesquared < MIN_SCREEN_SIZE * MIN_SCREEN_SIZE)
+		// a model with light points stays for its lamps to be seen from afar
+		bool lightpoints = ((record.flags & INSTANCE_LIGHTPOINTS) != 0u) && (size_params.y != 0.0);
+		if ((record.radius * record.radius * size_params.x / distancesquared < MIN_SCREEN_SIZE * MIN_SCREEN_SIZE) && (!lightpoints))
 			return false;
 	}
 

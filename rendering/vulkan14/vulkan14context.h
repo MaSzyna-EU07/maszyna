@@ -409,6 +409,16 @@ struct glare_point_hash
 	}
 };
 
+// what the occlusion queries of a point of light told last, and how much of its glare is drawn by it
+struct glare_state
+{
+	bool seen{true}; // any of the point was seen by the last query the gpu was done with
+	// the part of the glare drawn with Global.gfx_lights_glare_fade: follows seen over time (gfx::glare_fade()), so that a flake of
+	// snow going past the point doesn't blink the glare
+	float shown{0.f};
+	unsigned int frame{0}; // the frame the last result of the point came in (scene_state::glare_frame)
+};
+
 // what the scene is drawn with
 struct scene_state
 {
@@ -543,7 +553,18 @@ struct scene_state
 	// for; the glare of a lamp is drawn where its point was seen in the frame the gpu was done with last
 	std::vector<VkQueryPool> occlusion_pools;
 	std::vector<std::vector<glare_point>> occlusion_submodels;
-	std::unordered_map<glare_point, bool, glare_point_hash> glare_visible;
+	std::unordered_map<glare_point, glare_state, glare_point_hash> glare_visible;
+	// the frame being drawn (vulkan14_renderer::m_framestamp of the main renderer), which the frames of glare_visible are counted
+	// from, and the frame the points with no results for long were last dropped in
+	unsigned int glare_frame{0};
+	unsigned int glare_pruned{0};
+	// the points of light of the frame which got no query, there being more of them than queries: their glare stays whole
+	std::vector<glare_point> glare_unasked;
+	// the frames a result is good for past those in flight: a point with none for longer may have something else in front of
+	// it now, and starts over unseen (with gfx.lights.glare.fade)
+	static constexpr unsigned int glare_result_frames{2};
+	// the frames after which the points with no results are dropped
+	static constexpr unsigned int glare_keep_frames{600};
 	static constexpr std::uint32_t occlusion_queries{1024};
 	// the images of the scene were put in their layouts (the stand-ins cleared)
 	bool images_ready{false};
@@ -669,8 +690,9 @@ struct vulkan14_renderer::context
 	// the frame being recorded: its index among the frames in flight, its commands
 	std::uint32_t slot{0};
 	vk14::command_stream *commands{nullptr};
-	// the threads recording the command buffers of the frames: a pool of its own, the one of the application is for the simulation
-	worker_pool workers;
+	// the threads recording the command buffers of the frames: a pool of its own, the one of the application is for the simulation.
+	// its one job a frame comes too far after the last for the threads to look out for it: they sleep right after each job
+	worker_pool workers{std::chrono::microseconds::zero()};
 	// the cpu time the command buffers of the last frame took to record, in milliseconds; its calls and chunks
 	std::atomic<double> record_time{0.0};
 	std::atomic<std::size_t> record_calls{0};
@@ -803,6 +825,7 @@ struct vulkan14_renderer::draw_state
 	VkCullModeFlags cull{VK_CULL_MODE_FLAG_BITS_MAX_ENUM};
 	int depthtest{-1};
 	int depthwrite{-1};
+	int depthBias{-1}; // the bias of the colour pass apply_draw_state() set (colourDepthBias()), -1 not known
 	std::uint32_t pushed_draw{~0u};
 	// the state of the walk (setup_drawing() and the glare of the opengl renderer)
 	bool blending{false};
@@ -812,9 +835,14 @@ struct vulkan14_renderer::draw_state
 	// the colour pass of the opaque scene after its depth (render_scene_depth()), keepdepth: the draws whose depth the prepass drew with
 	// the alpha test (prepassed, set by walk_material()) find it in the depth buffer and don't write it again. without the write the
 	// depth is tested before their fragment shaders, which discard, and the hidden leaves aren't lit. the solid surfaces write theirs
-	// as they did, so what's in front of what stays as it was
+	// as they did. what's in front of what among the draws which don't write it is kept by the bias they test it with
+	// (colourDepthBias())
 	bool keepdepth{false};
 	bool prepassed{false};
+	// a decal drawn pulled towards the camera, over the surface it lies on (walk_decal())
+	bool decal{false};
+	// the bias is the one of the depth drawn inside the colour pass (draw_indirect_depth()), apply_draw_state() leaves it as it is
+	bool biasHeld{false};
 	// the pipelines and the textures a draw needs first may be made by the background threads, the draw left out till then (the walks
 	// of the scene, gfx.vulkan.asyncresources); the draws outside of them (the cab, the sky, the particles) wait for what they need
 	bool async{false};

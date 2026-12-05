@@ -561,7 +561,7 @@ TEST_CASE("eu07m: a file with random bytes changed is read or refused, never mor
 		auto const good{variant < 2 ? sample_file(compress) : eu07m::write(grid_model(), {true, 9, true})};
 		std::mt19937 random{static_cast<unsigned>(7 + variant * 4)}; // NOSONAR: seeded on purpose, the test changes the same bytes every run; nothing secret
 		std::uniform_int_distribution<std::size_t> position{0, good.size() - 1};
-		std::uniform_int_distribution<int> value{0, 255};
+		std::uniform_int_distribution value{0, 255};
 		for (int attempt = 0; attempt < 3000; ++attempt) {
 			auto file{good};
 			auto const changes{1 + attempt % 4};

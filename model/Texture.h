@@ -31,11 +31,19 @@ http://mozilla.org/MPL/2.0/.
 #ifndef GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM
 #define GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM 0x8E8D
 #endif
+// BC6H, of the same extension: data_format of BC6H ktx2 files
+#ifndef GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT
+#define GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT 0x8E8E
+#endif
+#ifndef GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT
+#define GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT 0x8E8F
+#endif
 
 struct texture_request; // texture data read by a worker thread, with gfx.textures.streaming
 
-// a texture as its file gives it, whichever api draws it: read and decoded (dds, tga, png, bmp, jpg, ktx, tex), with the mipmaps
-// the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds file is read by worker threads. the
+// a texture as its file gives it, whichever api draws it: read and decoded (dds, ktx2, tga, png, bmp, jpg, ktx, tex), with the
+// mipmaps the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds or ktx2 file is read (and the
+// levels of a ktx2 file packed with zstd unpacked) by worker threads. the
 // data is laid out as opengl takes it (the bottom row first) and its formats are the values of opengl (GL_RGBA,
 // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ...), which the renderers take as they are. a renderer makes its own object of the texture
 // from the data (create())
@@ -120,6 +128,7 @@ public:
     void load_PNG();
     void load_DDS();
     void load_KTX();
+    void load_KTX2();
     void load_TEX();
     void load_STBI();
     void load_TGA();
@@ -151,10 +160,6 @@ public:
     GLint data_format{ 0 },
         data_components{ 0 };
     GLint data_type = GL_UNSIGNED_BYTE;
-/*
-    std::atomic<bool> is_loaded{ false }; // indicates the texture data was loaded and can be processed
-    std::atomic<bool> is_good{ false }; // indicates the texture data was retrieved without errors
-*/
     // the compressed formats the files give, with the bytes of their blocks of 4x4 texels
     static std::unordered_map<GLint, int> precompressed_formats;
 
@@ -379,22 +384,10 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
     Colortype_ *sampler = reinterpret_cast<Colortype_*>( Imagedata );
 
     Colortype_ accumulator, color;
-/*
-    _Colortype color;
-    float component;
-*/
     for( std::size_t row = 0; row < Height; row += 2, sampler += Width ) { // column movement advances us down another row
         for( std::size_t column = 0; column < Width; column += 2, sampler += 2 ) {
-/*
-            // straightforward, but won't work with byte data
-            auto color = (
-                *sampler
-                + *( sampler + 1 )
-                + *( sampler + Width )
-                + *( sampler + Width + 1 ) );
-            color /= 4;
-*/
-            // manual version of the above, but drops colour resolution to 6 bits
+            // summing the four texels before the division won't work with byte data, so each one is divided by 4 first;
+            // this drops colour resolution to 6 bits, a per-component sum would keep the full 8 bits
             accumulator = *sampler;
             accumulator /= 4;
             color = accumulator;
@@ -409,20 +402,6 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
             color += accumulator;
 
             *destination++ = color;
-/*
-            // "full" 8bit resolution
-            color = Colortype_(); component = 0;
-            for( int idx = 0; idx < sizeof( Colortype_ ); ++idx ) {
-
-                component = (
-                    (*sampler)[idx]
-                    + ( *( sampler + 1 ) )[idx]
-                    + ( *( sampler + Width ) )[idx]
-                    + ( *( sampler + Width + 1 ))[idx] );
-                color[ idx ] = component /= 4;
-            }
-            *destination++ = color;
-*/
         }
     }
 }

@@ -282,7 +282,7 @@ std::vector<std::uint32_t> find_nodes(model const &Model, std::string_view const
 
 void compute_bounds(model &Model) {
 	std::vector<box> boxes(Model.nodes.size());
-	std::vector<float> radii(Model.nodes.size(), 0.f);
+	std::vector radii(Model.nodes.size(), 0.f);
 	for (auto &primitive : Model.primitives) {
 		if (primitive.node >= Model.nodes.size() || primitive.vertex_count == 0)
 			continue;

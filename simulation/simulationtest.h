@@ -11,6 +11,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulationtestrules.h"
 
+class TDynamicObject;
+namespace derailment {
+struct notice;
+}
+
 #include <atomic>
 #include <mutex>
 #include <string_view>
@@ -25,8 +30,9 @@ class test_manager {
 public:
 	// name of the memory cell a scenery reports its result to
 	static constexpr std::string_view result_cell { "__test.result" };
-	// fixed simulation time step of one frame in test mode [s]: 3 physics steps of 10 ms
-	static constexpr double frame_step { 0.03 };
+	// fixed simulation time step of one frame in test mode [s]: 3 physics steps of 10 ms, unless test.step says otherwise (see
+	// test_frame_step())
+	static constexpr double frame_step { default_test_frame_step };
 
 	// creates the result cell; called with the other scripting interface cells, before the scenery is read
 	void init_result_cell() const;
@@ -36,6 +42,8 @@ public:
 	void update(double Deltatime);
 	// reported by a driver whose train went past a signal showing stop
 	void signal_passed_at_danger(std::string_view Vehicle, std::string_view Signal);
+	// the vehicle derailed: a vehicle of the tested trains ends the test with test.fail_on_derailment
+	void vehicle_derailed(TDynamicObject const &Vehicle, derailment::notice const &Notice);
 	// ends the test with given result and closes the application; the first call wins
 	void finish(test_result Result, std::string_view Reason);
 	// ends the test with given result, without closing the application: for the ways out that close it anyway
@@ -54,6 +62,8 @@ private:
 	void check_wall_clock(double Elapsed);
 	// every vehicle of the tested trains stands: the consists of test.vehicle, or every vehicle without it
 	bool tested_trains_at_rest() const;
+	// the vehicle is one of the tested trains: in a consist of test.vehicle as it is now, any vehicle without it
+	bool tested(TDynamicObject const &Vehicle) const;
 
 	// the watchdog may end the test from its own thread
 	mutable std::mutex m_lock;

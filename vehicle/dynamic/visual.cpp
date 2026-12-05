@@ -86,9 +86,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
         }
     }
 
-    if (mdLoad) // tymczasowo ładunek na poziom podłogi
-        if (vFloor.z > 0.0)
-            mdLoad->GetSMRoot()->SetTranslate(modelShake + vFloor);
+    if (mdLoad && vFloor.z > 0.0) // tymczasowo ładunek na poziom podłogi
+        mdLoad->GetSMRoot()->SetTranslate(modelShake + vFloor);
 
     // model jest współdzielony przez pojazdy, a pora roku może się zmienić w trakcie symulacji
     if (Global.UpdateMaterials)
@@ -326,26 +325,22 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             btCCtrl1.Turn( true );
             btnOn = true;
         }
-        // else btCCtrl1.TurnOff();
         if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::control))
         {
             btCCtrl2.Turn( true );
             btnOn = true;
         }
-        // else btCCtrl2.TurnOff();
         // McZapkie-181103: mostki przejsciowe
         if (physics->Couplers[0].CouplingFlag.HasAll(Coupling::gangway))
         {
             btCPass1.Turn( true );
             btnOn = true;
         }
-        // else btCPass1.TurnOff();
         if (physics->Couplers[1].CouplingFlag.HasAll(Coupling::gangway))
         {
             btCPass2.Turn( true );
             btnOn = true;
         }
-        // else btCPass2.TurnOff();
         if (physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable())
         { // sygnaly konca pociagu
             if (m_endsignals1.Active()) {
@@ -390,7 +385,6 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             m_endtab1.Turn( true );
             btnOn = true;
         }
-        // else btEndSignalsTab1.TurnOff();
         if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::rearendsignals)) {
             m_endtab2.Turn( true );
             btnOn = true;
@@ -479,7 +473,6 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
-        // else btHeadSignals13.TurnOff();
 		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_left) 
             && !HeadlightsBoff && !HighBeamLights)
         {
@@ -656,24 +649,23 @@ TDynamicObject::update_shake( double const Timedelta ) {
     if( Global.iSlowMotion == 0 ) { // musi być pełna prędkość
 
         glm::dvec3 shakevector;
-        if( physics->EngineType == TEngineType::DieselElectric
-         || physics->EngineType == TEngineType::DieselEngine ) {
-            if( std::abs( physics->enrot ) > 0.0 ) {
-                // engine vibration
-                shakevector.x +=
-                    std::sin(physics->eAngle() * 4.0) * Timedelta *
-				                 EngineShake.scale
-                    // fade in with rpm above threshold
-                    * std::clamp(
-                        ( physics->enrot - EngineShake.fadein_offset ) * EngineShake.fadein_factor,
-                        0.0, 1.0 )
-                    // fade out with rpm above threshold
-                    * std::lerp(
-                        1.0, 0.0,
-                        std::clamp(
-                            ( physics->enrot - EngineShake.fadeout_offset ) * EngineShake.fadeout_factor,
-                            0.0, 1.0 ) );
-            }
+        if( ( physics->EngineType == TEngineType::DieselElectric
+           || physics->EngineType == TEngineType::DieselEngine )
+         && std::abs( physics->enrot ) > 0.0 ) {
+            // engine vibration
+            shakevector.x +=
+                std::sin(physics->eAngle() * 4.0) * Timedelta *
+			                 EngineShake.scale
+                // fade in with rpm above threshold
+                * std::clamp(
+                    ( physics->enrot - EngineShake.fadein_offset ) * EngineShake.fadein_factor,
+                    0.0, 1.0 )
+                // fade out with rpm above threshold
+                * std::lerp(
+                    1.0, 0.0,
+                    std::clamp(
+                        ( physics->enrot - EngineShake.fadeout_offset ) * EngineShake.fadeout_factor,
+                        0.0, 1.0 ) );
         }
 
         if( HuntingShake.fadein_begin > 0.f

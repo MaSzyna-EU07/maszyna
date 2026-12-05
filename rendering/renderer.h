@@ -69,7 +69,9 @@ struct grass_chunk
 	std::uint64_t version{0}; // changes with every change of what the grass is made of
 	glm::dvec2 corner{0.0}; // x, z
 	float size{0.f}; // metres along a side
-	float low{0.f}, high{0.f}; // the lowest and the highest point
+	// the lowest and the highest point
+	float low{0.f};
+	float high{0.f};
 	int cells{0}; // quads of the grid along a side
 	float const *heights{nullptr}; // (cells + 1)^2, rows of growing z
 	int samples{0}; // grass samples along a side less one

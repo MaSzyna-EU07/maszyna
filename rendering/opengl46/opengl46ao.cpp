@@ -52,7 +52,7 @@ void opengl46_ao::init()
 	m_vao = std::make_unique<gl::vao>();
 }
 
-void opengl46_ao::compute(opengl_texture &Depth, opengl_texture &Raw, opengl_texture &Smooth, glm::mat4 const &Projection)
+void opengl46_ao::compute(opengl_texture &Depth, opengl_texture &Raw, opengl_texture const &Smooth, glm::mat4 const &Projection)
 {
 	if (m_denoise_program == nullptr)
 		return;
@@ -138,7 +138,7 @@ std::string opengl46_ao::info_times()
 	return text;
 }
 
-void opengl46_ao::draw_debug_ui(bool const Available)
+void opengl46_ao::draw_debug_ui(bool const Available) const
 {
 	if (!Available)
 	{

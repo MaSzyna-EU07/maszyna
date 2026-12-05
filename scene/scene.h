@@ -73,7 +73,9 @@ struct scratch_data {
         bool is_open { false };
         bool reversed { false };
         std::unordered_map<std::string, std::string> assignment;
+        int skipped { 0 }; // the road vehicles of the trainset left out (test.roadtraffic)
     } trainset;
+    std::size_t skipped_road_vehicles { 0 }; // the road vehicles of the scenery left out (test.roadtraffic)
 
     std::string name;
     std::string terrain_name;
@@ -273,6 +275,7 @@ public:
     enum instance_record_flags : std::uint32_t {
         instance_visible = 1 << 0,
         instance_instanceable = 1 << 1, // false once an event gave the instance animations or a skin of its own
+        instance_lightpoints = 1 << 2, // the model has light points seen from afar (TModel3d::HasLightPoints())
     };
     struct instance_bucket {
         std::vector<TAnimModel *> instances;
@@ -288,6 +291,7 @@ public:
         mutable float recordlocationradius { 0.f };
         mutable float recordradius { -1.f };
         mutable float recordradiusmax { 0.f };
+        mutable bool recordlightpoints { false }; // the model of the bucket has light points seen from afar
         mutable unsigned int recordsversion { 0 };
         // the frame the light states of the instances of a model with lights were last put in the records (gfx.instancedlights).
         // written under the lock of the walks (gfx::walk_sync), read without it by the walkers to tell whether to take it

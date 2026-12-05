@@ -257,7 +257,7 @@ void vulkan14_renderer::clear_sky_images()
 	}
 	vk14::barriers(commands, uses);
 	VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
-	for (auto *image : {sky.transmittance.get(), sky.multiscattering.get(), sky.skyview.get(), sky.ggx.get()})
+	for (auto const *image : {sky.transmittance.get(), sky.multiscattering.get(), sky.skyview.get(), sky.ggx.get()})
 	{
 		if (image != nullptr)
 		{
@@ -308,7 +308,7 @@ void vulkan14_renderer::update_sky()
 			ctx.passes.begin_pass("atmosphere");
 			vk14::update_buffer(commands, sky.atmosphere, &m_skylight.atmosphere(), sizeof(gl::atmosphere_ubs), 0);
 			bind_compute_set(sky.transmittance_kernel);
-			auto const sampled = [&](vk14::image &Image) { return vk14::image_descriptor(ctx.sampling.clamp_linear, Image.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); };
+			auto const sampled = [&](vk14::image const &Image) { return vk14::image_descriptor(ctx.sampling.clamp_linear, Image.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); };
 			if (medium)
 			{
 				vk14::barriers(commands, {vk14::use_of(*sky.transmittance, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
@@ -378,14 +378,15 @@ void vulkan14_renderer::render_stars(glm::mat4 const &View)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto &sky{scene.sky};
+	auto const &sky{scene.sky};
 	auto &draw{*m_draw};
 	if ((sky.star_count == 0) || (false == bool(sky.star_vertices)) || (false == bool(sky.stars)))
 	{
 		return;
 	}
 	auto const &sun{simulation::Environment.sun()};
-	glm::mat4 toworld, toview;
+	glm::mat4 toworld;
+	glm::mat4 toview;
 	glm::vec4 params;
 	if (false == m_weatherstate.stars(sun.getAngle(), sun.getSiderealTime(), sun.getLatitude(), View, toworld, toview, params))
 	{

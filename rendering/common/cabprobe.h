@@ -101,7 +101,7 @@ class cab_probe
 	// line for the statistics of the debug panel
 	std::string info() const;
 	// controls and counters for the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   protected:
 	// the maps of Size x Size faces with their mipmaps; false when they can't be made

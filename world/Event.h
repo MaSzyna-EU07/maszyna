@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "input/command.h"
 #include "utilities/comparison.h"
+#include "world/whoismode.h"
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
@@ -34,10 +35,10 @@ public:
         value2      = 1 << 2,
         // update values
         mode_add    = 1 << 3,
-        // whois
-        mode_alt    = 1 << 3,
-        whois_load  = 1 << 4,
-        whois_name  = 1 << 5,
+        // whois, see world/whoismode.h
+        mode_alt    = whois::alternative,
+        whois_load  = whois::load,
+        whois_name  = whois::name,
         // condition values
         track_busy  = 1 << 3,
         track_free  = 1 << 4,
@@ -694,6 +695,10 @@ public:
     // legacy method, updates event queues
     void
         update();
+    // a test run without the assets: the frames of the engines of the events' draws count from the start of the test
+    void
+        restart_draws() {
+            m_drawframe = 0; }
     // adds provided event to the collection. returns: true on success
     // TBD, TODO: return handle to the event
     bool
@@ -752,6 +757,18 @@ public:
 	        std::vector<TEventLauncher *> result( input.begin(), input.end() );
 	        result.insert( result.end(), radio.begin(), radio.end() );
 	        return result; }
+	// while suspended no event gets queued nor run, whoever asks for it: a simulation snapshot puts the vehicles and
+	// the rest of a saved state back without the scenery reacting to that
+	void
+	    suspend( bool const Suspended ) {
+	        m_suspended = Suspended; }
+	// takes every event out of the queue
+	void
+	    clear_queue();
+	// puts the event in the queue to run at the given time (Timer::GetTime()), with none of its delays added:
+	// for an event taken from a saved queue. returns: false if the event is in the queue already
+	bool
+	    restore_queued( basic_event *Event, TDynamicObject const *Activator, double const Launchtime );
 
 private:
 // types
@@ -772,6 +789,12 @@ private:
     basic_table<TEventLauncher> m_radiodrivenlaunchers;
     eventlauncher_sequence m_launcherqueue;
 	command_relay m_relay;
+	bool m_suspended { false }; // see suspend()
+    // a test run without the assets (test.noassets): each run of an event, and each global launcher, draws from an engine seeded by
+    // the frame and its name (and the number of the run of the event in the frame), not from the run's engine, so the trains draw
+    // the same whatever else the scenery has (the events of the road vehicles)
+    std::uint64_t m_drawframe { 0 };
+    std::unordered_map<basic_event const *, std::uint32_t> m_drawruns; // the runs of the events in the frame
 };
 
 

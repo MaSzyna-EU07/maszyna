@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
 #include "physics/vehicle.h"
+#include "physics/jointjolt.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -157,10 +158,16 @@ bool TDynamicObject::Update(double dt, double dt1)
                       }
          }   */
 
-    updateWheelAngles( dt1 );
+    // the angles of the wheels turn the wheels and the levers of the model only: the test mode draws neither
+    if( false == Global.test.enabled ) {
+        updateWheelAngles( dt1 );
+    }
     updateCurrentCollectors( dt1 );
-    updateWipers( dt1 );
-    updateMirrors( dt1 );
+    // the wipers and the mirrors only move in the cab and make their sounds: the test mode shows and plays neither
+    if( false == Global.test.enabled ) {
+        updateWipers( dt1 );
+        updateMirrors( dt1 );
+    }
 
     // compartment lights
     // if the vehicle has a controller, we base the light state on state of the controller otherwise we check the vehicle itself
@@ -320,9 +327,16 @@ void TDynamicObject::updateDriver( double const dt1 )
         distributeInductionBraking( dt1 );
     }
 
-    Timer::subsystem.vehicles_ai.start();
+    // the time of the ai is for the debug panel only, which the test mode doesn't show: there it isn't measured, which took
+    // two readings of the clock for each vehicle with a driver
+    auto const timed { false == Global.test.enabled };
+    if( timed ) {
+        Timer::subsystem.vehicles_ai.start();
+    }
     Mechanik->Update(dt1); // przebłyski świadomości AI
-    Timer::subsystem.vehicles_ai.stop();
+    if( timed ) {
+        Timer::subsystem.vehicles_ai.stop();
+    }
 }
 
 // the consist with induction motors driven and braked as a whole: its braking blended between the ED and the EP brakes
@@ -405,7 +419,10 @@ double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
     Move(dDOMoveLen);
     update_off_track( dt1 );
 
-	m_future_movement = (vPosition - old_pos) / dt1 * Timer::GetDeltaRenderTime();
+    // the movement ahead is for drawing the vehicle between the steps only: the test mode doesn't draw it
+    if( false == Global.test.enabled ) {
+        m_future_movement = (vPosition - old_pos) / dt1 * Timer::GetDeltaRenderTime();
+    }
     return dDOMoveLen;
 }
 
@@ -477,22 +494,17 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 void TDynamicObject::applyJointJolt( int const axleindex )
 {
     // crude bump simulation, drop down on even axles, move back up on
-    // the odd ones
-    // physics->AccVert() += (physics->Vel*0.1f) *
-    // the arguments keep the order they had up to 26.05.1, 0 in place of the value and the figure in place of the
-    // upper limit, so they work out as the old clamp worked them out up to 26.05.1: the headroom is
-    // Vmax - (Vel + 0.32 Vmax) whatever its sign, and the bump is capped from above only
-    double const headroom = safe_clamp( 0.0, physics->Vmax(), physics->Vmax() - ( physics->Vel + physics->Vmax() * 0.32f ) );
-    double const jolt = headroom * .05f * ( MyTrack->iDamageFlag * 0.25f );
+    // the odd ones (physics/jointjolt.h)
+    double const jolt = joint_jolt::strength( physics->Vmax(), physics->Vel, MyTrack->iDamageFlag );
     if (MyTrack->eType == tt_Normal)
     {
-        physics->ShakeVertically( safe_clamp( 0.0, 4.0, jolt ) );
+        physics->ShakeVertically( joint_jolt::on_plain_track( jolt ).vertical );
     }
     else if (MyTrack->eType == tt_Switch)
     {
-        double const accHorizontal = safe_clamp( 0.0, 1.0, jolt ) * ((axleindex % 2) != 0 ? 1 : -1);
-        physics->ShakeHorizontally( accHorizontal );
-        physics->ShakeVertically( safe_clamp( 0.0, 2.0, jolt ) );
+        auto const shake = joint_jolt::on_switch( jolt, axleindex );
+        physics->ShakeHorizontally( shake.horizontal );
+        physics->ShakeVertically( shake.vertical );
     }
 }
 
@@ -963,16 +975,14 @@ void TDynamicObject::updateWipers( double const dt1 )
     }
 }
 
-// the mirrors folded above their speed or when they may not be out, otherwise unfolded on the side of open doors
+// the mirrors folded above their speed, in an inactive cab where InactiveCabFlag says so or when they may not be out, otherwise unfolded on the side of open doors
 void TDynamicObject::updateMirrors( double const dt1 )
 {
     // mirrors
     auto const mirrorleft { dMirrorMoveL };
     auto const mirrorright { dMirrorMoveR };
-    if( physics->Vel > physics->MirrorVelClose
-		|| physics->CabActive == 0 && activation::mirrors
-		|| physics->MirrorForbidden() ) {
-        // automatically fold mirrors when above velocity threshold
+    if( physics->MirrorsFold() ) {
+        // automatically fold mirrors when above velocity threshold, in an inactive cab if the vehicle wants it, or when switched off
         if( dMirrorMoveL > 0.0 ) {
             dMirrorMoveL = std::max(
                 0.0,

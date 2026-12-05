@@ -117,7 +117,8 @@ bool swapchain::outdated() const
 	{
 		return true;
 	}
-	int width{0}, height{0};
+	int width{0};
+	int height{0};
 	glfwGetFramebufferSize(m_window, &width, &height);
 	return (width != m_framebuffer.x) || (height != m_framebuffer.y);
 }
@@ -127,7 +128,8 @@ bool swapchain::build(std::string &Reason)
 	auto const physical{m_device->physical()};
 	auto const device{m_device->handle()};
 
-	int width{0}, height{0};
+	int width{0};
+	int height{0};
 	glfwGetFramebufferSize(m_window, &width, &height);
 	if ((width <= 0) || (height <= 0))
 	{
@@ -414,20 +416,21 @@ swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uin
 			m_generated.push_back(image);
 		}
 	}
+	using enum acquire_result;
 	switch (result)
 	{
 	case VK_SUCCESS:
-		return acquire_result::ready;
+		return ready;
 	case VK_SUBOPTIMAL_KHR:
 		// the image is acquired and its semaphore will be signalled, so it's drawn and shown; the swapchain is made anew after
 		m_rebuild = true;
-		return acquire_result::ready;
+		return ready;
 	case VK_ERROR_OUT_OF_DATE_KHR:
 		m_rebuild = true;
-		return acquire_result::skipped;
+		return skipped;
 	case VK_ERROR_DEVICE_LOST:
 		log_error(std::string("vkAcquireNextImageKHR of ") + m_name + " failed with " + result_string(result));
-		return acquire_result::failed;
+		return failed;
 	default:
 		break;
 	}
@@ -633,13 +636,31 @@ void swapchain::destroy_retired(bool const Now)
 	m_retiredsemaphores.clear();
 }
 
-void swapchain::destroy()
+void swapchain::destroy() noexcept
 {
+	// everything goes at once here, so the present semaphores aren't kept for later like in release_images(): nothing to allocate,
+	// which the destructor can't afford
 	auto const device{m_device != nullptr ? m_device->handle() : VK_NULL_HANDLE};
 	if (device != VK_NULL_HANDLE)
 	{
-		release_images();
-		destroy_retired(true);
+		for (auto const view : m_views)
+		{
+			if (view != VK_NULL_HANDLE)
+			{
+				vkDestroyImageView(device, view, nullptr);
+			}
+		}
+		for (auto const semaphore : m_presentsemaphores)
+		{
+			if (semaphore != VK_NULL_HANDLE)
+			{
+				vkDestroySemaphore(device, semaphore, nullptr);
+			}
+		}
+		for (auto const semaphore : m_retiredsemaphores)
+		{
+			vkDestroySemaphore(device, semaphore, nullptr);
+		}
 		if (m_swapchain != VK_NULL_HANDLE)
 		{
 			vkDestroySwapchainKHR(device, m_swapchain, nullptr);
@@ -652,6 +673,12 @@ void swapchain::destroy()
 			}
 		}
 	}
+	m_acquired = 0;
+	m_views.clear();
+	m_presentsemaphores.clear();
+	m_retiredsemaphores.clear();
+	m_images.clear();
+	m_states.clear();
 	m_swapchain = VK_NULL_HANDLE;
 	m_acquiresemaphores.clear();
 	m_generated.clear();

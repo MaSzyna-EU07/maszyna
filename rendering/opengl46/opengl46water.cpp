@@ -11,12 +11,16 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46water.h"
 
 #include "model/Texture.h"
+#include "rendering/common/shadersource.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <iterator>
+#include <string>
 
 namespace
 {
@@ -47,30 +51,78 @@ constexpr std::array<char const *, 11> PROGRAM_NAMES{"water_trail.comp", "water_
                                                      "water_snowlayer.comp"};
 } // namespace
 
+namespace
+{
+
+// a program of the water made under the guard against the driver crashing on it
+struct GuardedProgram
+{
+	char const *name{nullptr};
+	std::unique_ptr<gl::program> program;
+};
+
+void runGuardedProgram(void *const context)
+{
+	auto *const job{static_cast<GuardedProgram *>(context)};
+	gl::shader shader(job->name);
+	job->program = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{shader});
+}
+
+// a string of the driver, empty when it gives none
+std::string driverString(GLenum const name)
+{
+	auto const *text{reinterpret_cast<char const *>(::glGetString(name))};
+	return (text != nullptr ? std::string(text) : std::string());
+}
+
+} // namespace
+
+bool opengl46_windscreen_water::makeGuardedProgram(std::size_t const index)
+{
+	if (false == crashGuardStarted)
+	{
+		crashGuardStarted = true;
+		auto const path{user_config_path("cache")};
+		auto const directory{path.empty() ? std::string("cache/opengl46/") : (path / "opengl46").string() + "/"};
+		crashGuard.Init(directory, std::format("opengl {} {} {}", driverString(GL_VENDOR), driverString(GL_RENDERER), driverString(GL_VERSION)));
+	}
+	// the program to the guard: its sources with their includes, so a changed one is tried again with a driver which crashed on it
+	auto const source{gfx::preprocess_shader(gfx::shader_api::opengl46, PROGRAM_NAMES[index], {}, {}, true)};
+	GuardedProgram job{PROGRAM_NAMES[index]};
+	if (crashGuard.Run(std::format("program {} {:016x}", PROGRAM_NAMES[index], gfx::shader_file_hash(source.text)), &runGuardedProgram, &job) != gfx::DriverCrashGuard::Outcome::made)
+	{
+		return false;
+	}
+	m_programs[index] = std::move(job.program);
+	return true;
+}
+
 // the program of a pass made; false when it doesn't compile (a pass of the snow then leaves the snow out, both of its passes)
 bool opengl46_windscreen_water::make_program(std::size_t const Index)
 {
+	std::string failure;
 	try
 	{
-		gl::shader shader(PROGRAM_NAMES[Index]);
-		m_programs[Index] = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{shader});
-		return true;
+		if (makeGuardedProgram(Index))
+			return true;
+		failure = "the driver crashed on it";
 	}
 	catch (gl::shader_exception const &e)
 	{
-		if (Index >= pass::snow)
-		{
-			ErrorLog("windscreen water: can't use " + std::string(PROGRAM_NAMES[Index]) + ", the glasses of the snow stay clear: " + std::string(e.what()));
-			m_nosnow = true;
-			m_programs[pass::snow].reset();
-			m_programs[pass::snowlayer].reset();
-		}
-		else
-		{
-			ErrorLog("windscreen water: " + std::string(PROGRAM_NAMES[Index]) + " not made: " + std::string(e.what()));
-		}
-		return false;
+		failure = e.what();
 	}
+	if (Index >= pass::snow)
+	{
+		ErrorLog("windscreen water: can't use " + std::string(PROGRAM_NAMES[Index]) + ", the glasses of the snow stay clear: " + failure);
+		m_nosnow = true;
+		m_programs[pass::snow].reset();
+		m_programs[pass::snowlayer].reset();
+	}
+	else
+	{
+		ErrorLog("windscreen water: " + std::string(PROGRAM_NAMES[Index]) + " not made: " + failure);
+	}
+	return false;
 }
 
 // the program of the cells of the rain (rain_cells.comp) made, once; its storage is made with the first bind()

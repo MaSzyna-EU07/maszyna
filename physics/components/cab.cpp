@@ -180,6 +180,11 @@ bool physics::Vehicle::CabDeactivisationAuto(bool const Enforce)
 	return OK;
 }
 
+bool physics::Vehicle::MirrorsFold() const
+{
+	return (Vel > MirrorVelClose) || (CabActive == 0 && (InactiveCabFlag & activation::mirrors) != 0) || mirrorForbidden;
+}
+
 // *************************************************************************************************
 // pullee mode ("jazda ciągniona", MaSzyna-EU07/maszyna#64): prepares the vehicle for being hauled dead in a
 // train, or puts it back in service. while in the mode the vehicle:
@@ -241,10 +246,8 @@ bool physics::Vehicle::DirectionBackward(void)
 bool physics::Vehicle::EIMDirectionChangeAllow(void) const
 {
 	bool OK = false;
-	/*
-	    // NOTE: disabled while eimic variables aren't immediately synced with master controller changes inside ai module
-	    OK = (EngineType != TEngineType::ElectricInductionMotor || ((eimic <= 0) && (eimicReal <= 0) && (Vel < 0.1)));
-	*/
+	// NOTE: induction motor vehicles would also need eimic and eimicReal <= 0 and Vel < 0.1 here; that check is disabled
+	// while the eimic variables aren't immediately synced with master controller changes inside the ai module
 	OK = mainCtrlPos <= mainCtrlMaxDirChangePos;
 	return OK;
 }

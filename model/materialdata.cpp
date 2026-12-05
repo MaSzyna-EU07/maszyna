@@ -23,7 +23,7 @@ TextureTest( std::string const &Name ) {
     auto const lookup {
         FileExists(
             { Global.asCurrentTexturePath + Name, Name, paths::textures + Name },
-            { ".mat", ".dds", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
+            { ".mat", ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
 
     return lookup.first + lookup.second;
 }
@@ -32,6 +32,10 @@ TextureTest( std::string const &Name ) {
 void
 material_data::assign( std::string const &Replacableskin ) {
 
+    if( true == Global.test.skip_assets() ) {
+        // a test run without the assets (test.noassets) has no textures, there's no point looking for the files of the skins
+        return;
+    }
     // a template puts its parameter after a folder ("tabl/(p6)"): a texture made by a script given there keeps its scheme
     if( auto const scheme { Replacableskin.find( "/make:" ) };
         scheme != std::string::npos

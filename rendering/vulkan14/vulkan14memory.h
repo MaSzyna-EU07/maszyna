@@ -15,9 +15,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/vulkan14/vulkan14common.h"
 
+#include <atomic>
 #include <deque>
 #include <mutex>
 #include <functional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 #include <vk_mem_alloc.h>
 
 namespace vk14
@@ -25,6 +30,45 @@ namespace vk14
 
 class instance;
 class device;
+
+// the device local memory the buffers and the images of one use hold: those made with the same name (without the number at its
+// end) or in the same group. the allocator keeps these, the buffers and the images count themselves to them
+struct MemoryTally
+{
+	explicit MemoryTally(std::string_view Group) : group{Group} {}
+	std::string const group;
+	std::atomic<VkDeviceSize> bytes{0};
+	std::atomic<std::uint32_t> count{0};
+};
+
+// what a buffer or an image counted to the tally of its use, given back when it goes
+struct MemoryCount
+{
+	MemoryTally *tally{nullptr}; // null where the memory isn't device local
+	VkDeviceSize bytes{0};
+	void Release() noexcept;
+};
+
+// a use of the device local memory as allocator::Uses() gives it
+struct MemoryUse
+{
+	std::string group;
+	VkDeviceSize bytes{0};
+	std::uint32_t count{0};
+};
+
+// the heaps which are local to the device, summed up, bytes
+struct MemoryHeaps
+{
+	VkDeviceSize usage{0}; // used by the process, as the driver tells it (the allocator's blocks, the swapchain, the driver's own)
+	VkDeviceSize budget{0}; // what the driver gives the process
+	VkDeviceSize blocks{0}; // the blocks of memory the allocator holds
+	VkDeviceSize allocations{0}; // what its buffers and images take of these
+};
+
+// the use a buffer or an image named Name counts to: Group, or where none is given, Name without the number at its end ("shadow
+// cascade 2" counts to "shadow cascade")
+std::string_view MemoryUseOf(std::string_view Name, std::string_view Group);
 
 // the allocator of the device memory
 class allocator
@@ -48,6 +92,12 @@ class allocator
 	}
 	// device memory used and the budget of the heaps which are local to the device, bytes
 	void budget(VkDeviceSize &Usage, VkDeviceSize &Budget) const;
+	// the same with what the allocator holds of the memory
+	MemoryHeaps Heaps() const;
+	// the device local memory held by the buffers and the images by their uses, the largest first
+	std::vector<MemoryUse> Uses() const;
+	// counts an allocation of Bytes in memory of the type Memorytype to the use Group, where that memory is device local. any thread
+	MemoryCount Count(std::string_view Group, std::uint32_t Memorytype, VkDeviceSize Bytes) const;
 	// the buffers and images made shared from now on are used by the queues of both families without transfers of their ownership
 	// (VK_SHARING_MODE_CONCURRENT, the async compute of M6); nothing changes when the families are the same
 	void share_between(std::uint32_t First, std::uint32_t Second);
@@ -60,6 +110,12 @@ class allocator
 	std::array<std::uint32_t, 2> m_shared{VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED};
 	std::uint32_t m_heapcount{0};
 	std::vector<bool> m_deviceheaps;
+	std::vector<bool> deviceTypes; // the memory types which are device local
+	// the tallies of the uses, in a deque where they stay in place as it grows (the buffers and the images point at them). counting
+	// doesn't change what the allocator does, so it's done by the const allocator the buffers and the images are made with
+	mutable std::mutex tallyMutex;
+	mutable std::deque<MemoryTally> tallies;
+	mutable std::unordered_map<std::string, MemoryTally *> tallyGroups;
 };
 
 // what the memory of the gpu holds by its device addresses, for the report of a lost device (device::fault_report()): the buffers, all
@@ -127,6 +183,7 @@ class buffer
 	VkDeviceSize m_size{0};
 	std::uint8_t *m_mapped{nullptr};
 	mutable VkDeviceAddress m_address{0}; // asked for the first time it's needed
+	MemoryCount counted;
 };
 
 // the state of an image the barriers start from: its layout and the last stage and access which used it
@@ -162,8 +219,9 @@ class image
 	image &operator=(image const &) = delete;
 	~image();
 
-	// a device local image with a view of all its levels and layers
-	bool create(allocator const &Allocator, image_desc const &Desc, std::string const &Name = {});
+	// a device local image with a view of all its levels and layers. Group: the use its memory counts to, where its name doesn't tell
+	// it (the textures, named after their files)
+	bool create(allocator const &Allocator, image_desc const &Desc, std::string const &Name = {}, std::string_view Group = {});
 	void destroy();
 
 	VkImage handle() const
@@ -198,6 +256,7 @@ class image
 	VmaAllocation m_allocation{VK_NULL_HANDLE};
 	VkDeviceSize m_bytes{0};
 	image_desc m_desc;
+	MemoryCount counted;
 };
 
 // a barrier of an image from its state to the given one, the state of the image updated. nothing when the image already is
@@ -218,7 +277,7 @@ class deletion_queue
 	void flush();
 	std::size_t size() const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		return m_entries.size();
 	}
 
@@ -256,13 +315,13 @@ class frame_ring
 	void flush() const;
 	VkDeviceSize used() const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		return m_used;
 	}
 	// the offset in the buffer the next allocation aligned to Alignment would get
 	VkDeviceSize next_offset(VkDeviceSize Alignment) const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		auto const alignment{std::max<VkDeviceSize>(Alignment, 4)};
 		return m_base + (m_used + alignment - 1) / alignment * alignment;
 	}

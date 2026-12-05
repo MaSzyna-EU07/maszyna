@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <memory>
 
+#include "rendering/common/drivercrashguard.h"
 #include "rendering/common/windscreenwater.h"
 #include "gl/shader.h"
 #include "gl/ssbo.h"
@@ -74,8 +75,14 @@ class opengl46_windscreen_water : public gfx::windscreen_water
 	bool m_raincelltried{false};
 	bool m_raincellsvalid{false}; // the cells worked out in this frame
 	bool m_nosnow{false}; // a pass of the snow didn't compile: the snow is left out
+	// the programs are made under the guard against the driver crashing on them (the compiler of the NVIDIA driver 610.88 did on
+	// water_snowlayer.comp), started with the first of them, in the context of the driver
+	gfx::DriverCrashGuard crashGuard;
+	bool crashGuardStarted{false};
 
 	bool make_program(std::size_t Index);
+	// the program of a pass made under crashGuard; false when the driver crashed on it, now or before. throws gl::shader_exception
+	bool makeGuardedProgram(std::size_t index);
 	void make_rain_cells_program();
 	// the storage of the cells made, once, cleared
 	void make_rain_cells_storage();

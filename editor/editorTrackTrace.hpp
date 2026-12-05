@@ -33,7 +33,7 @@ std::vector<glm::dvec3> trace(TTrack &Track, int const Path, bool const Forward,
 double parameter_of(TTrack const &Track, int const Path, glm::dvec3 const &Point);
 
 // the fouling point of a switch: where its branch is Spacing from its main track, more in the curves under 250 m by the
-// widening of the gauge (editorFouling), both followed Limit from its start
+// widening of the gauge (world/Fouling.h), both followed Limit from its start
 struct fouling
 {
 	glm::dvec3 main{0.0}; // on the axis of the main track

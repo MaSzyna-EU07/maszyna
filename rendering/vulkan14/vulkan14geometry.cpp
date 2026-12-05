@@ -233,7 +233,7 @@ bool vulkan14_geometrybank::build()
 bool vulkan14_geometrybank::make_buffers(void const *Vertices, VkDeviceSize const VertexBytes, std::vector<gfx::vertex_userdata> const &Userdata, gfx::compact_array const *Attributes,
                                          std::vector<gfx::basic_index> const &Indices)
 {
-	auto &memory{*m_resources.memory};
+	auto const &memory{*m_resources.memory};
 	auto &uploads{*m_resources.uploads};
 	// with the ray tracing the vertices and the indices are built into acceleration structures, and the shading reads them
 	auto const raytracing{m_resources.raytracing ? (VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR) : 0};
@@ -278,7 +278,9 @@ void vulkan14_geometrybank::update()
 	std::vector<gfx::basic_vertex> vertices;
 	std::vector<gfx::vertex_userdata> userdata;
 	std::vector<gfx::basic_index> indices;
-	std::vector<std::pair<VkDeviceSize, VkDeviceSize>> vertexparts, userdataparts, indexparts;
+	std::vector<std::pair<VkDeviceSize, VkDeviceSize>> vertexparts;
+	std::vector<std::pair<VkDeviceSize, VkDeviceSize>> userdataparts;
+	std::vector<std::pair<VkDeviceSize, VkDeviceSize>> indexparts;
 	for (std::size_t i = 0; i < m_places.size(); ++i)
 	{
 		auto &place{m_places[i]};

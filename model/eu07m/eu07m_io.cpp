@@ -185,10 +185,10 @@ class file_builder {
 		m_sections.back().element = sizeof(Type_);
 	}
 	void raw(std::uint32_t const Id, std::uint32_t const Flags, std::vector<std::byte> Data) {
-		m_sections.push_back({Id, Flags & section_flags::required, section_alignment, std::move(Data)});
+		m_sections.emplace_back(Id, Flags & section_flags::required, section_alignment, std::move(Data));
 	}
 	void add(std::uint32_t const Id, bool const Required, std::size_t const Alignment, std::vector<std::byte> Data) {
-		m_sections.push_back({Id, Required ? section_flags::required : 0u, Alignment, std::move(Data)});
+		m_sections.emplace_back(Id, Required ? section_flags::required : 0u, Alignment, std::move(Data));
 	}
 	std::vector<std::byte> finish(model const &Model, write_options const &Options);
 
@@ -643,7 +643,7 @@ bool file_reader::dispatch(section_entry const &Entry, section_bytes const &Sect
 		return fail(std::format("the model needs section {}, which this program doesn't know", fourcc_name(Entry.id)));
 	if (m_options.keep_unknown) {
 		auto const bytes{Section.bytes()};
-		Model.unknown.push_back({Entry.id, Entry.flags & section_flags::required, std::vector<std::byte>(bytes.begin(), bytes.end())});
+		Model.unknown.emplace_back(Entry.id, Entry.flags & section_flags::required, std::vector<std::byte>(bytes.begin(), bytes.end()));
 	}
 	return true;
 }

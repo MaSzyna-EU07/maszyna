@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include "utilities/Classes.h"
@@ -344,7 +345,15 @@ public:
     double BrakesReleaseLevel() const { return fReady; }
     // the distance to the obstacle ahead on the track
     double TrackObstacle() const;
+    // the driver's part of a simulation snapshot (simulation/simulationsnapshotdriver.cpp): its orders, its place in the
+    // timetable and what it has made up its mind about, written to an entry of the snapshot and set from one. Left tells
+    // the vehicles the load left as the scenery made them, which can't be the ends of the consist
+    void snapshot_save( simulation::snapshot::record &Entry ) const;
+    void snapshot_load( simulation::snapshot::record const &Entry, std::function<bool( TDynamicObject const * )> const &Left );
 private:
+    void snapshot_save_table( simulation::snapshot::record &Entry ) const;
+    bool snapshot_load_table( simulation::snapshot::record const &Entry );
+    struct snapshot_members; // the variables the snapshot keeps one for one
     // tells the black box of the train at the station of its timetable it makes for, at the stop point given
     void record_station( TSpeedPos const &Point, std::uint8_t Kind ) const;
     void Activation(); // umieszczenie obsady w odpowiednim członie
@@ -546,7 +555,6 @@ private:
     std::pair<double, double> VelLimitLastDist { 0.0, 0.0 }; // distance to velocity change point
     double SwitchClearDist { 0.0 }; // distance to point after farthest detected switch
     double SignalAreaEndDist { -1.0 }; // distance the train has to go to be past the nearest end of an interlocking area, -1 when none is in the scan
-    int iDirection = 0; // kierunek jazdy względem sprzęgów pojazdu, w którym siedzi AI (1=przód,-1=tył)
     int iDirectionOrder = 0; //żadany kierunek jazdy (służy do zmiany kierunku)
     std::optional<int> iDirectionBackup; // consist direction to be restored after coupling/uncoupling and similar direction-changing operations
     std::optional<std::pair<TDynamicObject*,int>> iCouplingVehicle; // <vehicle, coupler> to be coupled with another consist in current coupling operation
@@ -601,6 +609,13 @@ private:
     RunningBrakeTest brakeTest;
     double LastReactionTime = 0.0;
     double fActionTime = 0.0; // czas używany przy regulacji prędkości i zamykaniu drzwi
+    // what the update of the vehicle reads and writes in every frame along with the timers above, kept next to them: the
+    // timers of the log were past the timetable at the end of the driver, the others each on a line of the cache of its own
+    double LastUpdatedTime = 0.0; // czas od ostatniego logu
+    double ElapsedTime = 0.0; // czas od poczatku logu
+    double dMoveLen = 0.0; // odległość przejechana od ostatniego sprawdzenia tabelki
+    int iDirection = 0; // kierunek jazdy względem sprzęgów pojazdu, w którym siedzi AI (1=przód,-1=tył)
+    bool PhysicsLogBegun = false; // its log was begun, by this driver
     double m_radiocontroltime{ 0.0 }; // timer used to control speed of radio operations
     TAction eAction{ TAction::actUnknown }; // aktualny stan
     std::list< std::tuple<driver_hint, hintpredicate, float> > m_hints; // queued ai operations
@@ -649,6 +664,15 @@ private:
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
     void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
     void TableCheck( double fDistance );
+    // the way of a switch the train runs on, where it isn't the way the switch is set to: the way of the axle on the
+    // switch nearest the head of the train, as the switch was thrown under it (world/switchfork.h). -1 for a switch set
+    // the way the train runs, a switch the train isn't on, or a track
+    int TableTrainPath( TTrack const *Track ) const;
+    // the length of the track along the way the train runs on it
+    double TableTrackLength( TTrack const *Track ) const;
+    // a switch of the table behind the front of the train changed: thrown under the axles of the train, or before the
+    // axles of the head of the train got to it. not when the axles running onto it from the frog end pushed it over
+    bool TableSwitchThrownUnder( TTrack const *Track ) const;
     // called after TSpeedPos::Update() of a position of the speed table, with its spElapsed flag from before it:
     // reports the head of the train going past it, if it's a signal: to the black box, and to the test mode if it showed stop
     void CheckSignalPassed( TSpeedPos const &Point, bool Passedbefore ) const;
@@ -705,7 +729,6 @@ private:
     static constexpr std::size_t npos{ std::numeric_limits<std::size_t>::max() };
     std::size_t SemNextIndex{ npos };
     std::size_t SemNextStopIndex{ npos };
-    double dMoveLen = 0.0; // odległość przejechana od ostatniego sprawdzenia tabelki
     // a PointVelocity limit latched when the head passed its cell. kept apart from the speed table, which is built
     // anew on a change of direction, a change of the consist or a takeover, and measured by the movement in the world,
     // so stopping, backing up and going on between the cell and the point keeps it
@@ -808,10 +831,7 @@ private:
     void PhysicsLog();
     // its log begun anew, its file emptied and given the header
     void begin_physicslog();
-// members
-    bool PhysicsLogBegun = false; // its log was begun, by this driver
-    double LastUpdatedTime = 0.0; // czas od ostatniego logu
-    double ElapsedTime = 0.0; // czas od poczatku logu
+// members: PhysicsLogBegun, LastUpdatedTime and ElapsedTime are kept with the other timers, above
 
 // getters
 public:

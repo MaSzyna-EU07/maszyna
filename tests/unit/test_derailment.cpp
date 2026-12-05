@@ -155,6 +155,35 @@ TEST_CASE("derailment: a peak shorter than the window doesn't derail") {
 	CHECK(stretch.distance() == doctest::Approx(2.0));
 }
 
+TEST_CASE("derailment: a step of no distance changes nothing of an idle monitor") {
+	// physics::Vehicle::check_derailment() skips the criteria of a vehicle standing still while the monitor is idle
+	dr::vehicle_state vehicle;
+	vehicle.mass = 80000.0;
+	vehicle.axles = 4;
+	vehicle.length = 16.0;
+	vehicle.axle_base = 2.5;
+	vehicle.centre_of_gravity = eu07;
+	dr::track_state track;
+	track.radius = 150.0;
+	auto const fast{60.0}; // [m/s], far too fast for the curve: it would overturn
+	dr::monitor monitor;
+	CHECK(monitor.idle());
+	auto const verdict{monitor.update(vehicle, track, fast, 0.0)};
+	CHECK(verdict.unloading >= 1.0);
+	CHECK(verdict.result == dr::outcome::none);
+	CHECK(monitor.idle());
+	CHECK(monitor.update(vehicle, track, 0.0, 0.0).result == dr::outcome::none);
+	CHECK(monitor.idle());
+	// over a distance they count: no more idle, and a step of no distance keeps what they held, it's not skipped
+	CHECK(monitor.update(vehicle, track, fast, 1.0).result == dr::outcome::none);
+	CHECK_FALSE(monitor.idle());
+	CHECK(monitor.update(vehicle, track, fast, 0.0).result == dr::outcome::none);
+	CHECK_FALSE(monitor.idle());
+	CHECK(monitor.update(vehicle, track, fast, 1.0).result != dr::outcome::none);
+	monitor.reset();
+	CHECK(monitor.idle());
+}
+
 TEST_CASE("derailment: a vehicle without a mass never derails") {
 	// a definition without M (or with all of it in the rotating masses) gives no forces, not a lifted wheel
 	dr::vehicle_state massless;
@@ -342,6 +371,56 @@ TEST_CASE("derailment: the report of the log") {
 	      " couplings pushing 0 / 50 kN, track damage 31, cross level 0 mm)");
 	verdict.result = dr::outcome::off_rails;
 	CHECK(dr::report(verdict, vehicle, track, 20.0, "").starts_with("derailed, the flange climbed the rail at 72 km/h on track (none),"));
+}
+
+TEST_CASE("derailment: what the scenery and the test mode are told") {
+	SUBCASE("the codes of the causes are public, 1 to 5 those of the motion off the track") {
+		CHECK(static_cast<int>(dr::reason::flange_climb) == 1);
+		CHECK(static_cast<int>(dr::reason::overturned) == 2);
+		CHECK(static_cast<int>(dr::reason::end_of_track) == 3);
+		CHECK(static_cast<int>(dr::reason::pulled_off) == 4);
+		CHECK(static_cast<int>(dr::reason::collision) == 5);
+		CHECK(static_cast<int>(dr::reason::buckle) == 6);
+		CHECK(static_cast<int>(dr::reason::overriding) == 7);
+		CHECK(static_cast<int>(dr::reason::pushed_off) == 8);
+		CHECK(static_cast<int>(dr::reason::overspeed) == 9);
+		CHECK(static_cast<int>(dr::reason::track_gauge) == 10);
+		CHECK(static_cast<int>(dr::reason::track_type) == 11);
+		CHECK(static_cast<int>(dr::reason::trailed_switch) == 12);
+		CHECK(static_cast<int>(dr::reason::other) == 13);
+		CHECK(static_cast<int>(dr::reason::run_through) == 14);
+		CHECK(static_cast<int>(dr::reason::split_switch) == 15);
+		CHECK(static_cast<int>(dr::reason::flank_collision) == 16);
+	}
+	SUBCASE("each cause has a name of one word") {
+		for (int code = 0; code <= 16; ++code) {
+			auto const name{dr::reason_name(static_cast<dr::reason>(code))};
+			CAPTURE(code);
+			CHECK_FALSE(name.empty());
+			CHECK(name.find(' ') == std::string_view::npos);
+		}
+		CHECK(dr::reason_name(dr::reason::end_of_track) == "end_of_track");
+		CHECK(dr::reason_name(dr::reason::flange_climb) == "flange_climb");
+		CHECK(dr::reason_name(dr::reason::run_through) == "run_through");
+		CHECK(dr::reason_name(dr::reason::split_switch) == "split_switch");
+	}
+	SUBCASE("the memory cell: the vehicle, the cause and the track, none for a track without a name") {
+		dr::notice notice{"ep07-424", dr::reason::overturned, "tdo_n222", 113.4};
+		CHECK(dr::cell_text(notice) == "ep07-424 overturned tdo_n222");
+		notice.track.clear();
+		CHECK(dr::cell_text(notice) == "ep07-424 overturned none");
+	}
+	SUBCASE("the memory cell and the event of one vehicle: <vehicle>:derailed") {
+		CHECK(dr::derailed_name("ep07-424") == "ep07-424:derailed");
+		CHECK(dr::derailed_name("autotest_x_w1") == "autotest_x_w1:derailed");
+	}
+	SUBCASE("the log and the verdict of a test") {
+		dr::notice notice{"autotest_x", dr::reason::buckle, "tdo_n222", 46.4};
+		CHECK(dr::describe(notice) == "autotest_x derailed (buckle) on track tdo_n222 at 46 km/h");
+		notice.track.clear();
+		notice.velocity = -12.6;
+		CHECK(dr::describe(notice) == "autotest_x derailed (buckle) on a track without a name at 13 km/h");
+	}
 }
 
 // physics.derailment.trustlimits: the speed limit of a track trusted, a verdict of the curve alone under it held back
