@@ -879,7 +879,10 @@ int eu07_application::run()
 		m_screenqueue.update();
 		Timer::subsystem.loop_tasks.stop();
 
-		if (!GfxRenderer->Render())
+		m_modes[m_modestack.top()]->begin_render();
+		auto const rendered { GfxRenderer->Render() };
+		m_modes[m_modestack.top()]->end_render();
+		if (!rendered)
 			break;
 
 		GfxRenderer->SwapBuffers();

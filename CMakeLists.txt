@@ -285,6 +285,7 @@ set(SOURCES
 "scene/scene.cpp"
 "scene/scenenode.cpp"
 "simulation/simulation.cpp"
+"simulation/scenerystations.cpp"
 "simulation/blackboxrecorder.cpp"
 "model/vertex.cpp"
 "audio/audio.cpp"
@@ -305,6 +306,7 @@ set(SOURCES
 "rendering/screenshot.cpp"
 "input/driverkeyboardinput.cpp"
 "application/drivermode.cpp"
+"simulation/renderposes.cpp"
 "application/consistviews.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
@@ -825,6 +827,7 @@ set(CORE_SOURCES
 "physics/friction.cpp"
 "physics/brakes.cpp"
 "physics/vehiclecommand.cpp"
+"simulation/fixedstep.cpp"
 "physics/components/body.cpp"
 "physics/components/drive.cpp"
 "physics/components/cab.cpp"
@@ -929,6 +932,7 @@ set(CORE_SOURCES
 "model/t3dedit.cpp"
 # which T3D files include which, for the editor to say how many models a change of a file included changes
 "model/t3dusers.cpp"
+"model/t3dwriter.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
