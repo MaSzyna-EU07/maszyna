@@ -182,8 +182,7 @@ void physics::ConsistBrakeBlending::ComputeDemand(Step &state, Vehicle &Lead, do
     }
     // the holding brake lets go once power has been demanded for its delay (SBDReleaseDelay, none by default)
     auto const holdingbrakereleased { Lead.UpdateStopBrakeRelease( state.eimic, dt1 ) };
-    if (Lead.ShuntMode && false == holdingbrakereleased || state.doorisopen /*||
-        (Lead.V() * Lead.DirAbsolute < -0.2)*/)
+    if (Lead.ShuntMode && false == holdingbrakereleased || state.doorisopen)
     {
         auto const sbd { ( Lead.brakes.spring.isActive && Lead.brakes.spring.releasesParking ? 0.0 : Lead.brakes.holding.deceleration ) };
         state.Fzad = std::max( state.Fzad, sbd * state.masa );
@@ -226,11 +225,6 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
             Lead.EpFuse() ) ) {
         state.FzadED = std::min( state.Fzad, state.FmaxED );
     }
-    /*/ELF - wdrazanie ED po powrocie na utrzymanie hamowania - do usuniecia
-    if (Lead.EIMCtrlType == 2 && Lead.MainCtrlPos() < 2 && Lead.eimic > -0.999)
-    {
-        FzadED = std::min(FzadED, lastEdDemand);
-    } //*/
     //opoznienie wdrazania ED
     if (state.FzadED > lastEdDemand)
     {

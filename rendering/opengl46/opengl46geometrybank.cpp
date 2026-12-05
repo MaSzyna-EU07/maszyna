@@ -125,9 +125,8 @@ void opengl46_vaogeometrybank::setup_buffer()
     // may be better to initiate upload earlier (during update phase) and trust this effort won't go to waste
     if( true == m_chunks.empty() ) { return; }
 
-    std::size_t
-        vertexcount{ 0 },
-        indexcount{ 0 };
+    std::size_t vertexcount{ 0 };
+    std::size_t indexcount{ 0 };
     auto chunkiterator = m_chunks.cbegin();
 	bool has_userdata{ false };
     for( auto &chunkrecord : m_chunkrecords ) {
@@ -258,7 +257,12 @@ opengl46_vaogeometrybank::shared_info() {
 
     auto const &pages { geometry_pages() };
     if( pages.empty() ) { return {}; }
-    std::size_t users { 0 }, vertices { 0 }, vertexcapacity { 0 }, indices { 0 }, indexcapacity { 0 }, parts { 0 };
+    std::size_t users { 0 };
+    std::size_t vertices { 0 };
+    std::size_t vertexcapacity { 0 };
+    std::size_t indices { 0 };
+    std::size_t indexcapacity { 0 };
+    std::size_t parts { 0 };
     for( auto const &page : pages ) {
         users += page->users;
         vertexcapacity += page->vertexcapacity;

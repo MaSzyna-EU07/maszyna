@@ -26,6 +26,17 @@ inline_jolt as_it_was(double const Vmax, double const Vel, int const iDamageFlag
 	return {safe_clamp(0.0, 2.0, jolt), accHorizontal};
 }
 
+// the jolt on a switch, for each axle, the same as the inline computation
+void checkOnSwitch(double const Jolt, double const Vmax, double const Speed, int const Damage) {
+	for (int axle{0}; axle < 4; ++axle) {
+		CAPTURE(axle);
+		auto const onswitch{joint_jolt::on_switch(Jolt, axle)};
+		auto const switchwas{as_it_was(Vmax, Speed, Damage, true, axle)};
+		CHECK(onswitch.vertical == switchwas.vertical);
+		CHECK(onswitch.horizontal == switchwas.horizontal);
+	}
+}
+
 } // namespace
 
 TEST_CASE("joint jolt: the same to the bit as the inline computation it was taken out of") {
@@ -45,13 +56,7 @@ TEST_CASE("joint jolt: the same to the bit as the inline computation it was take
 				auto const plainwas{as_it_was(vmax, speed, damage, false, 0)};
 				CHECK(plain.vertical == plainwas.vertical);
 				CHECK(plain.horizontal == 0.0);
-				for (int axle{0}; axle < 4; ++axle) {
-					CAPTURE(axle);
-					auto const onswitch{joint_jolt::on_switch(jolt, axle)};
-					auto const switchwas{as_it_was(vmax, speed, damage, true, axle)};
-					CHECK(onswitch.vertical == switchwas.vertical);
-					CHECK(onswitch.horizontal == switchwas.horizontal);
-				}
+				checkOnSwitch(jolt, vmax, speed, damage);
 			}
 		}
 	}

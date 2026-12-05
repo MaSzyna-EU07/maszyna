@@ -413,18 +413,19 @@ void TTrain::OnCommand_pantographlowerselected(TTrain *Train, command_data const
 
 void TTrain::update_pantograph_valves()
 {
+	using enum VehicleEnd;
 	using enum operation_t;
 
 	auto const &presets{occupied->pantographCircuit.presets.first};
 	auto const &selection{occupied->pantographCircuit.presets.second[cab_to_end()]};
 
 	auto const preset{presets[selection] - '0'};
-	auto const swapends{cab_to_end() != VehicleEnd::front};
+	auto const swapends{cab_to_end() != front};
 	// check desired states for both pantographs; value: whether the pantograph should be raised
 	auto const frontstate{preset & (swapends ? 2 : 1)};
 	auto const rearstate{preset & (swapends ? 1 : 2)};
-	occupied->OperatePantographValve(VehicleEnd::front, frontstate ? enable : disable);
-	occupied->OperatePantographValve(VehicleEnd::rear, rearstate ? enable : disable);
+	occupied->OperatePantographValve(front, frontstate ? enable : disable);
+	occupied->OperatePantographValve(rear, rearstate ? enable : disable);
 }
 
 void TTrain::change_pantograph_selection(int const Change)

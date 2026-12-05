@@ -551,9 +551,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	opengl46_ao m_ao;
 	// true while the environment map bound for the shading is the real one (not the empty stand-in of the reflection pass)
 	bool m_envmap_bound{false};
-	/*
-	    float m_sunandviewangle; // cached dot product of sunlight and camera vectors
-    */
 	texture_handle m_suntexture{-1};
     texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};
@@ -579,7 +576,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	double m_updateaccumulator{0.0};
 	std::string m_debugtimestext;
 	std::string m_pickdebuginfo;
-	//debug_stats m_debugstats;
 	std::string m_debugstatstext;
 	std::vector<info_section> m_debugsections; // the same data in sections, for the debug panel
 	// what the process and its parts keep in memory, for the debug panel, gathered every 2 s; whether the card tells its memory
@@ -595,7 +591,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 
 	glm::vec4 m_baseambient{0.0f, 0.0f, 0.0f, 1.0f};
 	glm::vec4 m_shadowcolor{colors::shadow};
-	//    TEnvironmentType m_environment { e_flat };
 	float m_specularopaquescalefactor{1.f};
     float m_speculartranslucentscalefactor{1.f};
 

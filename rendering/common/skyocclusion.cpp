@@ -1059,7 +1059,8 @@ void sky_occlusion::filter(int const Slot)
 	auto const px{m_layout.tile_texels};
 	auto const margin{2};
 	auto const span{px + 2 * margin};
-	std::vector<float> top(static_cast<std::size_t>(span) * span), ceiling(top.size());
+	std::vector<float> top(static_cast<std::size_t>(span) * span);
+	std::vector<float> ceiling(top.size());
 	for (int z = -margin; z < px + margin; ++z)
 	{
 		for (int x = -margin; x < px + margin; ++x)
@@ -1082,7 +1083,8 @@ void sky_occlusion::filter(int const Slot)
 		}
 	}
 	// erosion then dilation of the top (the least of the largest), dilation then erosion of the ceiling
-	std::vector<float> top2(top.size(), NONE_TOP), ceiling2(top.size(), NONE_CEILING);
+	std::vector<float> top2(top.size(), NONE_TOP);
+	std::vector<float> ceiling2(top.size(), NONE_CEILING);
 	for (int z = 1; z < span - 1; ++z)
 	{
 		for (int x = 1; x < span - 1; ++x)
@@ -1149,7 +1151,8 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 	auto const margin{static_cast<int>(std::ceil(std::max(m_layout.reach, m_layout.sun_reach) / texel)) + 1};
 	auto const span{px + 2 * margin};
 	// the heights around the tile, nothing where the tiles aren't known
-	std::vector<float> top(static_cast<std::size_t>(span) * span), ceiling(top.size());
+	std::vector<float> top(static_cast<std::size_t>(span) * span);
+	std::vector<float> ceiling(top.size());
 	for (int z = -margin; z < px + margin; ++z)
 	{
 		for (int x = -margin; x < px + margin; ++x)

@@ -16,7 +16,8 @@ constexpr int cell_parts{8};
 } // namespace
 
 TEST_CASE("whois: the parameter divided by 8 is the question, +0 to +48") {
-	auto const questions = {question::train, question::destination, question::load, question::vehicle_type, question::vehicle_name, question::next_station, question::station_after_next};
+	using enum question;
+	auto const questions = {train, destination, load, vehicle_type, vehicle_name, next_station, station_after_next};
 	int offset{0};
 	for (auto const expected : questions) {
 		CAPTURE(offset);

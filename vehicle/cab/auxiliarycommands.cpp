@@ -321,9 +321,16 @@ void TTrain::OnCommand_tractionmodegenset(TTrain *Train, command_data const &Com
 	}
 }
 
-// the start request of the genset of a dual-mode vehicle, a two-state switch
+// the start request of the genset of a dual-mode vehicle: a two-state switch (genset_sw:), or push buttons, which
+// latch the request (genset_on_bt:, genset_off_bt:, or genset_sw: of the push type, which only starts it)
 void TTrain::OnCommand_gensettoggle(TTrain *Train, command_data const &Command)
 {
+	if (Train->ggGensetButton.type() == TGaugeType::push)
+	{
+		// a push button: no off position, so it always asks for the start
+		OnCommand_gensetenable(Train, Command);
+		return;
+	}
 	if (Command.action != GLFW_PRESS)
 	{
 		return;
@@ -340,13 +347,34 @@ void TTrain::OnCommand_gensettoggle(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_gensetenable(TTrain *Train, command_data const &Command)
 {
+	// only the controls the cab has: an update of one it hasn't plays the fallback sound, which a switch moved
+	// with it would play a second time. a cab with neither still sounds the switch once
+	auto const hasbutton{Train->ggGensetOnButton.SubModel != nullptr};
+	auto const updateswitch{Train->ggGensetButton.SubModel != nullptr || false == hasbutton};
+	if (Command.action == GLFW_RELEASE)
+	{
+		// the push buttons spring back, the request stays
+		if (hasbutton)
+		{
+			Train->ggGensetOnButton.UpdateValue(0.0, Train->dsbSwitch);
+		}
+		if (updateswitch && Train->ggGensetButton.type() == TGaugeType::push)
+		{
+			Train->ggGensetButton.UpdateValue(0.0, Train->dsbSwitch);
+		}
+		return;
+	}
 	if (Command.action != GLFW_PRESS)
 	{
 		return;
 	}
+	if (hasbutton)
+	{
+		Train->ggGensetOnButton.UpdateValue(1.0, Train->dsbSwitch);
+	}
 	// ignored by a genset which starts on its own: then the switch doesn't move
 	Train->controlled->GensetSwitch(true, range_t::consist);
-	if (Train->controlled->Genset.is_enabled)
+	if (updateswitch && (Train->controlled->Genset.is_enabled || Train->ggGensetButton.type() == TGaugeType::push))
 	{
 		Train->ggGensetButton.UpdateValue(1.0, Train->dsbSwitch);
 	}
@@ -354,12 +382,27 @@ void TTrain::OnCommand_gensetenable(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_gensetdisable(TTrain *Train, command_data const &Command)
 {
+	// as for the start: only the controls the cab has
+	auto const hasbutton{Train->ggGensetOffButton.SubModel != nullptr};
+	auto const updateswitch{Train->ggGensetButton.SubModel != nullptr || false == hasbutton};
+	if (Command.action == GLFW_RELEASE)
+	{
+		if (hasbutton)
+		{
+			Train->ggGensetOffButton.UpdateValue(0.0, Train->dsbSwitch);
+		}
+		return;
+	}
 	if (Command.action != GLFW_PRESS)
 	{
 		return;
 	}
+	if (hasbutton)
+	{
+		Train->ggGensetOffButton.UpdateValue(1.0, Train->dsbSwitch);
+	}
 	Train->controlled->GensetSwitch(false, range_t::consist);
-	if (false == Train->controlled->Genset.is_enabled)
+	if (updateswitch && false == Train->controlled->Genset.is_enabled && Train->ggGensetButton.type() != TGaugeType::push)
 	{
 		Train->ggGensetButton.UpdateValue(0.0, Train->dsbSwitch);
 	}

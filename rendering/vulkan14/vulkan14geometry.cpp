@@ -206,7 +206,9 @@ void vulkan14_geometrybank::update()
 	std::vector<gfx::basic_vertex> vertices;
 	std::vector<gfx::vertex_userdata> userdata;
 	std::vector<gfx::basic_index> indices;
-	std::vector<std::pair<VkDeviceSize, VkDeviceSize>> vertexparts, userdataparts, indexparts;
+	std::vector<std::pair<VkDeviceSize, VkDeviceSize>> vertexparts;
+	std::vector<std::pair<VkDeviceSize, VkDeviceSize>> userdataparts;
+	std::vector<std::pair<VkDeviceSize, VkDeviceSize>> indexparts;
 	for (std::size_t i = 0; i < m_places.size(); ++i)
 	{
 		auto &place{m_places[i]};

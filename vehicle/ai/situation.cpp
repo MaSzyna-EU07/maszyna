@@ -51,6 +51,7 @@ double const deltalog = 0.05; // przyrost czasu
 
 void
 TController::update_timers( double dt ) {
+    using enum DriverOrder;
 
     ElapsedTime += dt;
     WaitingTime += dt;
@@ -64,7 +65,7 @@ TController::update_timers( double dt ) {
     fActionTime += dt; // czas używany przy regulacji prędkości i zamykaniu drzwi
     LastReactionTime += dt;
     if( occupied->Vel < 0.05
-     && OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank) ) {
+     && OrderCurrentGet().HasAny(shunt | looseShunt | obeyTrain | bank) ) {
         IdleTime += dt;
     }
     else {
@@ -95,6 +96,7 @@ TController::update_logs( double const dt ) {
 
 void
 TController::control_wheelslip() {
+    using enum driver_hint;
     // a start that has slipped once keeps the sand on until the train is under way. with the sand off as soon as the
     // wheels grip again, the next notch slips again, and a heavy train on poor rails slips, grips and snatches over
     // and over, and may never get going (#187). a vehicle without sand starts as before
@@ -111,28 +113,28 @@ TController::control_wheelslip() {
     }
     // wheel slip
     if( mvControlling->SlippingWheels() ) {
-        cue_action( driver_hint::sandingon ); // piasku!
+        cue_action( sandingon ); // piasku!
         if( false == sandedStart.active ) {
-            cue_action( driver_hint::tractiveforcedecrease );
-            cue_action( driver_hint::antislip );
+            cue_action( tractiveforcedecrease );
+            cue_action( antislip );
         }
         else if( ElapsedTime - sandedStart.decreaseTime >= 1.0 ) {
             // starting, a step down at a time, and no anti-slip brake: taking the power off at once and braking the
             // locomotive brings a heavy train that has just got moving to a stand again, and the start begins anew
-            cue_action( driver_hint::tractiveforcedecrease );
+            cue_action( tractiveforcedecrease );
             sandedStart.decreaseTime = ElapsedTime;
         }
-        cue_action( driver_hint::brakingforcedecrease );
+        cue_action( brakingforcedecrease );
         ++iDriverFailCount;
     }
     else if( ( std::fabs( mvControlling->Im ) > 0.75 * mvControlling->ImaxHi() )
           || ( sandedStart.active && false == mvControlling->IsMainCtrlNoPowerPos() ) ) {
-        cue_action( driver_hint::sandingon ); // piaskujemy tory, coby się nie ślizgać
+        cue_action( sandingon ); // piaskujemy tory, coby się nie ślizgać
     }
     else {
         // deactivate sandbox if we aren't slipping
         if( mvControlling->SandDose() ) {
-            cue_action( driver_hint::sandingoff );
+            cue_action( sandingoff );
         }
     }
 }
@@ -236,11 +238,12 @@ TController::control_pantographs() {
                 else {
                     // use suggested pantograph setup
                     if( occupied->Vel > 5 ) {
+                        using enum driver_hint;
                         auto const pantographsetup{ occupied->AIHintPantstate() };
                         cue_action(
-                            pantographsetup & 1 << 0 ? driver_hint::frontpantographvalveon : driver_hint::frontpantographvalveoff );
+                            pantographsetup & 1 << 0 ? frontpantographvalveon : frontpantographvalveoff );
                         cue_action(
-                            pantographsetup & 1 << 1 ? driver_hint::rearpantographvalveon : driver_hint::rearpantographvalveoff );
+                            pantographsetup & 1 << 1 ? rearpantographvalveon : rearpantographvalveoff );
                     }
                 }
             }
@@ -282,24 +285,25 @@ TController::control_pantographs() {
 // a pantograph of the setup collects the voltage, so the vehicle doesn't lose its power on the way
 void
 TController::control_pantographs_setup( int const Setup ) {
+    using enum driver_hint;
 
     auto const front { ( Setup & 1 << 0 ) != 0 };
     auto const rear { ( Setup & 1 << 1 ) != 0 };
     if( front ) {
-        cue_action( driver_hint::frontpantographvalveon );
+        cue_action( frontpantographvalveon );
     }
     if( rear ) {
-        cue_action( driver_hint::rearpantographvalveon );
+        cue_action( rearpantographvalveon );
     }
     if( auto const setuplive { ( front && pantographUnit->pantographCircuit.FrontVoltage() != 0.0 ) || ( rear && pantographUnit->pantographCircuit.RearVoltage() != 0.0 ) };
         false == setuplive ) {
         return;
     }
     if( false == front ) {
-        cue_action( driver_hint::frontpantographvalveoff );
+        cue_action( frontpantographvalveoff );
     }
     if( false == rear ) {
-        cue_action( driver_hint::rearpantographvalveoff );
+        cue_action( rearpantographvalveoff );
     }
 }
 
@@ -338,30 +342,32 @@ TController::control_horns( double const Timedelta ) {
 void
 TController::control_security_system( double const Timedelta ) {
     if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
+        using enum driver_hint;
         // jak zadziałało SHP
         if( false == is_emu()
          && occupied->DirActive == 0 ) {
-            cue_action( driver_hint::directionforward );
+            cue_action( directionforward );
         }
-        cue_action( driver_hint::shpsystemreset ); // to skasuj
+        cue_action( shpsystemreset ); // to skasuj
         if( BrakeCtrlPosition == 0 // TODO: verify whether it's 0 in all vehicle types
          && AccDesired > 0.0
          && occupied->SecuritySystem.is_braking() ) {
-            cue_action( driver_hint::trainbrakerelease );
+            cue_action( trainbrakerelease );
         }
     }
 
     if( occupied->SecuritySystem.is_blinking() ) {
+        using enum driver_hint;
         // jak zadziałało CA/SHP
         if( false == is_emu()
          && occupied->DirActive == 0 ) {
-            cue_action( driver_hint::directionforward );
+            cue_action( directionforward );
         }
-        cue_action( driver_hint::securitysystemreset ); // to skasuj
+        cue_action( securitysystemreset ); // to skasuj
         if( BrakeCtrlPosition == 0 // TODO: verify whether it's 0 in all vehicle types
          && AccDesired > 0.0
          && occupied->SecuritySystem.is_braking() ) {
-            cue_action( driver_hint::trainbrakerelease );
+            cue_action( trainbrakerelease );
         }
     }
     // basic emergency stop handling, while at it
@@ -448,15 +454,16 @@ TController::control_handles() {
 // otherwise the next SetLights() call (e.g. from CheckVehicles()) reverts them to the untouched selector position
 void
 TController::sync_lights_selector() {
+    using enum VehicleEnd;
 
     if( occupied->LightsPosNo <= 0 ) { return; }
 
-    auto const *headvehicle { pVehicles[ VehicleEnd::front ] };
+    auto const *headvehicle { pVehicles[ front ] };
     if( headvehicle == nullptr ) { return; }
     // same choice of the light table as in TDynamicObject::SetLights()
-    auto const lightstable { ( occupied->CabOccupied() * pVehicle->DirectionGet() >= 0 ? VehicleEnd::front : VehicleEnd::rear ) };
+    auto const lightstable { ( occupied->CabOccupied() * pVehicle->DirectionGet() >= 0 ? front : rear ) };
     // same choice of the lit vehicle end as in TDynamicObject::RaLightsSet()
-    auto const headend { ( headvehicle->iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear ) };
+    auto const headend { ( headvehicle->iDirection > 0 ? front : rear ) };
     auto const position { handover::light_selector_position(
         *occupied, NumberOf( lightstable ), headvehicle->physics->LitLights()[ headend ], headvehicle->LightList( headend ) ) };
     if( position == occupied->LightsPos() ) { return; }
@@ -502,26 +509,27 @@ TController::control_lights() {
     if( is_train() ) {
         // jeśli jazda pociągowa
         if( true == OrderCurrentGet().HasAll(DriverOrder::obeyTrain) ) {
+            using enum VehicleEnd;
             // head lights
-            if( m_lighthints[ VehicleEnd::front ] == -1 ) {
+            if( m_lighthints[ front ] == -1 ) {
                 cue_action( driver_hint::headcodepc1 );
             }
-            else if( m_lighthints[ VehicleEnd::front ] == ( light::redmarker_left | light::headlight_right | light::headlight_upper ) ) {
+            else if( m_lighthints[ front ] == ( light::redmarker_left | light::headlight_right | light::headlight_upper ) ) {
                 cue_action( driver_hint::headcodepc2 );
             }
             else {
                 // custom light pattern
                 if( aiControlled ) {
-                    pVehicles[ VehicleEnd::front ]->RaLightsSet( m_lighthints[ VehicleEnd::front ], -1 );
+                    pVehicles[ front ]->RaLightsSet( m_lighthints[ front ], -1 );
                 }
             }
             // tail lights
-            if( m_lighthints[ VehicleEnd::rear ] == -1 ) {
+            if( m_lighthints[ rear ] == -1 ) {
                 cue_action( driver_hint::headcodepc5 );
             }
             else {
                 if( aiControlled ) {
-                    pVehicles[ VehicleEnd::rear ]->RaLightsSet( -1, m_lighthints[ VehicleEnd::rear ] );
+                    pVehicles[ rear ]->RaLightsSet( -1, m_lighthints[ rear ] );
                 }
             }
         }

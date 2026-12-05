@@ -86,9 +86,12 @@ void TTrain::update_script_screens()
 
 bool TTrain::find_screen_surface(std::string const &Target, std::string_view const Kind, TSubModel *&Submodel, ITexture *&Texture) const
 {
-	Submodel = DynamicObject->mdKabina     ? DynamicObject->mdKabina->GetFromName(Target) :
-	           DynamicObject->mdLowPolyInt ? DynamicObject->mdLowPolyInt->GetFromName(Target) :
-	                                         nullptr;
+	if (DynamicObject->mdKabina)
+		Submodel = DynamicObject->mdKabina->GetFromName(Target);
+	else if (DynamicObject->mdLowPolyInt)
+		Submodel = DynamicObject->mdLowPolyInt->GetFromName(Target);
+	else
+		Submodel = nullptr;
 	if (Submodel == nullptr)
 	{
 		WriteLog(std::format("{}: submodel {} not found - Ignoring screen", Kind, Target));

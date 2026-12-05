@@ -464,7 +464,8 @@ void vulkan14_renderer::update_weather()
 		}
 		if (weather.panorama)
 		{
-			int first, rows;
+			int first;
+			int rows;
 			m_weatherstate.panorama_band(weather.panorama_size, first, rows);
 			vk14::barriers(commands, {vk14::use_of(*weather.panorama, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write), vk14::use_of(*weather.depth_dummy, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
 			march_constants constants{};

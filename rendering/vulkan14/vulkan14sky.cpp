@@ -385,7 +385,8 @@ void vulkan14_renderer::render_stars(glm::mat4 const &View)
 		return;
 	}
 	auto const &sun{simulation::Environment.sun()};
-	glm::mat4 toworld, toview;
+	glm::mat4 toworld;
+	glm::mat4 toview;
 	glm::vec4 params;
 	if (false == m_weatherstate.stars(sun.getAngle(), sun.getSiderealTime(), sun.getLatitude(), View, toworld, toview, params))
 	{
