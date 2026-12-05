@@ -159,7 +159,7 @@ bool vulkan14_geometrybank::build()
 		return false;
 	}
 
-	auto &memory{*m_resources.memory};
+	auto const &memory{*m_resources.memory};
 	auto &uploads{*m_resources.uploads};
 	// with the ray tracing the vertices and the indices are built into acceleration structures, and the shading reads them
 	auto const raytracing{m_resources.raytracing ? (VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR) : 0};

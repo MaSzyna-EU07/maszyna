@@ -805,7 +805,7 @@ bool opengl46_renderer::Render()
     if (vr)
         vr->begin_frame();
 
-	for (auto &viewport : m_viewports) {
+	for (auto const &viewport : m_viewports) {
 		Render_pass(*viewport, rendermode::color);
 	}
 
@@ -844,7 +844,7 @@ void opengl46_renderer::SwapBuffers()
 {
 	Timer::subsystem.gfx_swap.start();
 
-	for (auto &viewport : m_viewports) {
+	for (auto const &viewport : m_viewports) {
         if (viewport->window && viewport->real_window)
 			glfwSwapBuffers(viewport->window);
 	}
@@ -1935,7 +1935,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
         if (vr && (vp.proj_type == viewport_config::vr_left || vp.proj_type == viewport_config::vr_right)) {
             glDebug("vr hiddenarea");
-            TModel3d *mask = vr->get_hiddenarea_mesh((vp.proj_type == viewport_config::vr_left) ? vr_interface::eye_left : vr_interface::eye_right);
+            TModel3d const *mask = vr->get_hiddenarea_mesh((vp.proj_type == viewport_config::vr_left) ? vr_interface::eye_left : vr_interface::eye_right);
 
             if (mask) {
                 glDisable(GL_CULL_FACE);
@@ -2718,7 +2718,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
         if (Global.headtrack_conf.magic_window)
             Viewport.projection.pe = Global.viewport_move;
 
-        TCamera *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
+        TCamera const *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
         camera.position() = cam->Pos;
         cam->SetMatrix(viewmatrix);
 
@@ -2756,7 +2756,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
         std::vector<glm::vec4> frustumchunkshapepoints;
         glm::dvec3 pass_camera;
 
-        for (std::unique_ptr<viewport_config> &conf : m_viewports) {
+        for (std::unique_ptr<viewport_config> const &conf : m_viewports) {
             if (!conf->shadow)
                 continue;
 
@@ -2981,7 +2981,7 @@ void opengl46_renderer::setup_shadow_color( glm::vec4 const &Shadowcolor ) {
     model_ubs.shadow_tone = glm::pow( Shadowcolor.x, 2.2f );
 }
 
-void opengl46_renderer::setup_env_map(gl::cubemap *tex)
+void opengl46_renderer::setup_env_map(gl::cubemap const *tex)
 {
 	if (tex)
 	{
@@ -3059,7 +3059,7 @@ void opengl46_renderer::upload_light_header()
     light_ssbo->update( &light_data, 0, offsetof( gl::light_data, lights ) + sizeof( gl::light_element ) );
 }
 
-bool opengl46_renderer::Render(world_environment *Environment)
+bool opengl46_renderer::Render(world_environment const *Environment)
 {
     m_shadowcolor = colors::white; // prevent shadow from affecting sky
     setup_shadow_color( m_shadowcolor );
@@ -4172,7 +4172,7 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 	auto const count { m_indirectdraws.size() };
 	for( std::size_t index = 0; index < count; ) {
 		auto const &draw { m_indirectdraws[ index ] };
-		auto *multidrawprogram { m_indirectmultidraw ? Multidraw_Program( Indirect_Program( draw.material ) ) : nullptr };
+		auto const *multidrawprogram { m_indirectmultidraw ? Multidraw_Program( Indirect_Program( draw.material ) ) : nullptr };
 		if( draw.blending ) { setup_drawing( true ); }
 		if( multidrawprogram != nullptr ) {
 			// the draws which follow with the same state, in one call
@@ -6970,7 +6970,7 @@ void opengl46_renderer::Render_lamp_shadows()
 		m_localshadows.lamps_timer_end();
 }
 
-void opengl46_renderer::Render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject *Cab)
+void opengl46_renderer::Render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject const *Cab)
 {
 	auto const &slot{m_localshadows.slot(Slot)};
 	glDebug("render lamp shadows");
@@ -7092,7 +7092,7 @@ void opengl46_renderer::Render_headlight_shadows()
 		m_localshadows.headlights_timer_end();
 }
 
-void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject *Cab)
+void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject const *Cab)
 {
 	glDebug("render headlight shadows");
 	glm::dvec3 projector;

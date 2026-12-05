@@ -77,7 +77,7 @@ class instance_cull : public gfx::instance_cull
 		return bool(m_shared);
 	}
 	// the frame being recorded (cull_environment::slot, value, completed)
-	void begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed);
+	void begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed) const;
 	// as opengl46_instance_cull::dispatch(), dispatch_second(), fill_commands(), outside a rendering
 	void dispatch(command_stream *Commands, glm::mat4 const &View, cull_occlusion const *Occlusion = nullptr, bool const Twophase = false);
 	void dispatch_second(command_stream *Commands, cull_occlusion const &Occlusion);
@@ -127,9 +127,9 @@ class instance_cull : public gfx::instance_cull
 		cull_environment environment;
 	};
 	// a buffer of the culling grown to hold at least Size bytes, at least doubled; the old one goes once the gpu is done with it
-	bool reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize Size, VkBufferUsageFlags Usage, char const *Name);
+	bool reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize Size, VkBufferUsageFlags Usage, char const *Name) const;
 	// the records sent since the last dispatch go with the uploads of the frame
-	void flush_records();
+	void flush_records() const;
 	// the descriptors of the culling kernel; Occlusion: the pyramid, or none
 	std::vector<descriptor> cull_descriptors(cull_occlusion const *Occlusion) const;
 	// the counters copied for the cpu
@@ -158,7 +158,7 @@ class hiz_pyramid
 	bool init(VkDevice Device, pipeline_library &Pipelines, shader_library &Shaders, VkDescriptorSetLayout Passlayout);
 	void destroy(VkDevice Device, deletion_queue *Deletions = nullptr, std::uint64_t Value = 0);
 	// the pyramid made from Depth (a sampled image of Width x Height, in the read only layout), the images made anew for another size
-	bool build(command_stream *Commands, VkDevice Device, allocator &Memory, deletion_queue &Deletions, std::uint64_t Value, VkImageView Depth, VkSampler Sampler, int Width, int Height);
+	bool build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t Value, VkImageView Depth, VkSampler Sampler, int Width, int Height);
 	// the occlusion test of the pass
 	cull_occlusion occlusion(VkSampler Sampler, glm::mat4 const &Projection) const;
 	// the frame the pyramid was made in last from the depth of the main view, and the matrix from the world axes around its camera

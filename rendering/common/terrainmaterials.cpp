@@ -105,7 +105,7 @@ int terrain_materials::layer_index(gfx::terrain_layer const &Layer)
 	{
 		// more room: the arrays are made anew, and every layer copied again
 		auto const capacity{m_capacity * 2};
-		for (auto &array : m_arrays)
+		for (auto const &array : m_arrays)
 			gpu_storage(array, capacity, true);
 		m_capacity = capacity;
 		for (auto &existing : m_layers)

@@ -177,7 +177,7 @@ class instance_cull
 		return m_ran;
 	}
 	// lines for the debug panel, Label naming the pass. Occlusion: the pass may test occlusion (the main view)
-	std::string info(std::string const &Label = "gpu cull", bool const Occlusion = true);
+	std::string info(std::string const &Label = "gpu cull", bool const Occlusion = true) const;
 
   protected:
 	// what the cullings of all passes share of the record buffer: records placed so far, the generation which tells current places

@@ -303,7 +303,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
         test = false;
         i = 0;
         float przek = 0;
-        for (auto *vehicle : Consist)
+        for (auto const *vehicle : Consist)
         {
             if (FzEP[i] > 0.01 &&
                 FzEP[i] > vehicle->TotalMass() * vehicle->inductionMotor.braking.maxEpDeceleration + std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 &&
@@ -326,7 +326,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
         }
         i = 0;
         przek = przek / (state.np - state.nPrzekrF);
-        for (auto *vehicle : Consist)
+        for (auto const *vehicle : Consist)
         {
             if (!PrzekrF[i])
             {
@@ -392,7 +392,7 @@ void physics::ConsistBrakeBlending::Record(Step const &state, Vehicle const &Lea
     {
         log << logTime << "\t" << Lead.Vel << "\t" << state.masa*0.001 << "\t" << state.osie << "\t" << state.FmaxPN*0.001 << "\t" << state.FmaxED*0.001 << "\t"
             << state.FfulED*0.001 << "\t" << state.FrED*0.001 << "\t" << state.Fzad*0.001 << "\t" << state.FzadED*0.001 << "\t" << state.FzadPN*0.001;
-        for (auto *vehicle : Consist)
+        for (auto const *vehicle : Consist)
         {
             log << "\t" << vehicle->brakes.cylinderPressure;
         }

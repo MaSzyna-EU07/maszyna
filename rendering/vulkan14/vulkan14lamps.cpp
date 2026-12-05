@@ -45,7 +45,7 @@ void vulkan14_renderer::begin_local_shadow_rendering()
 void vulkan14_renderer::begin_local_shadow_target()
 {
 	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &scene{ctx.scene};
 	auto const &target{m_draw->local_target};
 	auto const commands{m_commands};
 	if ((target.map == nullptr) || (target.view == VK_NULL_HANDLE))
@@ -90,7 +90,7 @@ void vulkan14_renderer::end_local_shadow_rendering()
 // the maps in the layout the shading reads them in: the ones made or drawn since
 void vulkan14_renderer::ready_lamp_maps()
 {
-	auto &lamps{m_context->scene.lamps};
+	auto const &lamps{m_context->scene.lamps};
 	std::vector<vk14::image_use> uses;
 	for (auto *map : {lamps.cab_map(), lamps.lamp_maps(), lamps.headlight_maps()})
 	{
@@ -256,7 +256,7 @@ void vulkan14_renderer::render_lamp_shadow(std::size_t const Slot, bool const Ve
 }
 
 // the walk of the map of a lamp set up by render_lamp_shadow()
-void vulkan14_renderer::walk_lamp(bool const Vehicles, std::vector<TDynamicObject *> const &Dynamics, TDynamicObject *Cab, TAnimModel const *Owner, vk14::instance_cull *Cull, float const Near)
+void vulkan14_renderer::walk_lamp(bool const Vehicles, std::vector<TDynamicObject *> const &Dynamics, TDynamicObject const *Cab, TAnimModel const *Owner, vk14::instance_cull *Cull, float const Near)
 {
 	// the near plane of the map, for shadowcube.vert, in the scene block begin_local_shadow_target() uploads
 	auto const previousnear{scene_ubs.shadow_fit.y};
@@ -404,7 +404,7 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 }
 
 // the walk of the map of a set of headlights set up by render_headlight_shadow()
-void vulkan14_renderer::walk_headlight(TDynamicObject const *Owner, TDynamicObject *Cab, vk14::instance_cull *Cull)
+void vulkan14_renderer::walk_headlight(TDynamicObject const *Owner, TDynamicObject const *Cab, vk14::instance_cull *Cull)
 {
 	// the matrices of the projector (the walker's own, made from the pass it was given)
 	setup_matrices();
@@ -424,7 +424,7 @@ void vulkan14_renderer::walk_headlight(TDynamicObject const *Owner, TDynamicObje
 vk14::instance_cull *vulkan14_renderer::light_shadow_cull(std::vector<std::unique_ptr<vk14::instance_cull>> &Culls, std::size_t const Index, bool const Enabled)
 {
 	auto &ctx{*m_context};
-	auto &cull{ctx.scene.cull};
+	auto const &cull{ctx.scene.cull};
 	// the same conditions as those of the other passes in walk_region_begin()
 	if ((Global.gfx_gpucull == 0) || (false == Enabled) || (m_current_viewport == nullptr) || (false == m_current_viewport->main) || (false == cull.ready))
 	{

@@ -775,7 +775,7 @@ void deletion_queue::collect(std::uint64_t Completed)
 			m_entries.pop_front();
 		}
 	}
-	for (auto &deleter : deleters)
+	for (auto const &deleter : deleters)
 	{
 		deleter();
 	}
@@ -788,7 +788,7 @@ void deletion_queue::flush()
 		std::lock_guard<std::mutex> lock(m_mutex);
 		entries.swap(m_entries);
 	}
-	for (auto &entry : entries)
+	for (auto const &entry : entries)
 	{
 		entry.second();
 	}

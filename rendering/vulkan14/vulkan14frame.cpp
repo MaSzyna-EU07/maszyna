@@ -201,7 +201,7 @@ void host_read_barrier(vk14::command_stream *Commands)
 }
 
 // the images the colour of a viewport is drawn to, as its rendering uses them
-std::vector<vk14::image_use> colour_target_uses(vk14::viewport_targets &targets)
+std::vector<vk14::image_use> colour_target_uses(vk14::viewport_targets const &targets)
 {
 	auto const msaa{targets.samples != VK_SAMPLE_COUNT_1_BIT};
 	std::vector<vk14::image_use> uses;
@@ -243,7 +243,7 @@ VkRenderingAttachmentInfo attachment_info(VkImageView View, VkImageLayout Layout
 
 void vulkan14_renderer::init_frame_data()
 {
-	auto &ctx{*m_context};
+	auto const &ctx{*m_context};
 	// rgb value for 5780 kelvin
 	Global.DayLight.diffuse[0] = 1.0f;
 	Global.DayLight.diffuse[1] = 0.9490196f;
@@ -311,7 +311,7 @@ void vulkan14_renderer::init_frame_data()
 namespace
 {
 
-bool make_targets(vk14::allocator &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::uint32_t &Formatscount, VkSampleCountFlags const Samplecounts, VkFormat const Bloomformat, VkFormat const Historyformat,
+bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::uint32_t &Formatscount, VkSampleCountFlags const Samplecounts, VkFormat const Bloomformat, VkFormat const Historyformat,
                   vk14::viewport_targets &Targets, int const Width, int const Height, int const OutputWidth, int const OutputHeight, bool const Srgb, bool const Taa, bool const Reflections, bool const Dlss)
 {
 	// as many samples as asked for, as far as the device has them for the colour and the depth; one for dlss
@@ -698,7 +698,7 @@ bool vulkan14_renderer::Render()
 	m_generationinputs = false;
 	auto const acquire_windows = [&]() {
 		ctx.acquired.clear();
-		for (auto &window : ctx.windows)
+		for (auto const &window : ctx.windows)
 		{
 			switch (window->acquire(slot, ((window == ctx.windows.front()) && generating) ? m_generated : 0))
 			{
@@ -1026,7 +1026,7 @@ bool vulkan14_renderer::Render()
 	scene.draws.ring.flush();
 	scene.instances.ring.flush();
 
-	for (auto *window : ctx.acquired)
+	for (auto const *window : ctx.acquired)
 	{
 		VkSemaphoreSubmitInfo wait{};
 		wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
@@ -1368,7 +1368,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		{
 			Viewport.projection.pe = Global.viewport_move;
 		}
-		TCamera *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
+		TCamera const *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
 		camera.position() = cam->Pos;
 		cam->SetMatrix(viewmatrix);
 		if (!Global.headtrack_conf.magic_window)
@@ -2114,7 +2114,7 @@ bool vulkan14_renderer::contact_shadows_wanted(viewport_config const &Viewport) 
 
 void vulkan14_renderer::setup_contact_shadows(std::size_t const Index)
 {
-	auto &targets{m_context->scene.targets[Index]};
+	auto const &targets{m_context->scene.targets[Index]};
 	if (false == bool(targets.scene_depth))
 	{
 		return;
@@ -2148,7 +2148,7 @@ bool vulkan14_renderer::ssr_wanted(viewport_config const &Viewport) const
 
 void vulkan14_renderer::setup_screen_reflections(std::size_t const Index, bool const Temporal)
 {
-	auto &targets{m_context->scene.targets[Index]};
+	auto const &targets{m_context->scene.targets[Index]};
 	if ((false == bool(targets.scene_depth)) || (false == bool(targets.ssr_history)))
 	{
 		return;
@@ -2301,7 +2301,7 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 void vulkan14_renderer::store_ssr_history(std::size_t const Index, vk14::image &Source)
 {
 	auto &ctx{*m_context};
-	auto &targets{ctx.scene.targets[Index]};
+	auto const &targets{ctx.scene.targets[Index]};
 	if (false == bool(targets.ssr_history))
 	{
 		return;
@@ -2372,7 +2372,7 @@ void vulkan14_renderer::store_ssr_history(std::size_t const Index, vk14::image &
 // its colour pass is over: a rendering of them with nothing drawn, which resolves them when it ends
 void vulkan14_renderer::resolve_colour(std::size_t const Index)
 {
-	auto &targets{m_context->scene.targets[Index]};
+	auto const &targets{m_context->scene.targets[Index]};
 	if (targets.samples == VK_SAMPLE_COUNT_1_BIT)
 	{
 		return;
@@ -2448,7 +2448,7 @@ void vulkan14_renderer::walk_editor_cursor()
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto &draw{*m_draw};
+	auto const &draw{*m_draw};
 	if ((m_main != nullptr) || (m_current_viewport == nullptr) || (false == m_current_viewport->main) || (false == draw.rendering) || scene.targets.empty())
 	{
 		return;
@@ -2458,7 +2458,7 @@ void vulkan14_renderer::walk_editor_cursor()
 	{
 		return;
 	}
-	auto &targets{scene.targets.front()};
+	auto const &targets{scene.targets.front()};
 	auto const commands{m_commands};
 	glm::vec2 mousepos = Global.cursor_pos;
 	// cursor coordinates are flipped compared to opengl, whose rows the images keep
@@ -2506,7 +2506,7 @@ void vulkan14_renderer::walk_editor_cursor()
 void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 {
 	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &scene{ctx.scene};
 	auto const commands{m_commands};
 	setup_pass(Viewport, m_renderpass, rendermode::shadows);
 	auto csmstageboundaries{gfx::shadow_fit::fixed_splits()};
@@ -2601,7 +2601,7 @@ void vulkan14_renderer::walk_cascade(std::size_t const Index)
 bool vulkan14_renderer::render_reflections(viewport_config &Viewport)
 {
 	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &scene{ctx.scene};
 	if (Global.reflectiontune.update_interval == 0)
 	{
 		return false;
@@ -2757,10 +2757,10 @@ void vulkan14_renderer::render_reflection_face(viewport_config &Viewport)
 
 // the sky dome (with the atmosphere), the stars, the sun and the moon, the clouds and the fog over the sky
 // (opengl46_renderer::Render(world_environment *))
-void vulkan14_renderer::render_environment(world_environment *Environment)
+void vulkan14_renderer::render_environment(world_environment const *Environment)
 {
 	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &scene{ctx.scene};
 	auto &draw{*m_draw};
 	m_shadowcolor = colors::white; // prevent shadow from affecting sky
 	setup_shadow_color(m_shadowcolor);
@@ -3111,7 +3111,7 @@ bool vulkan14_renderer::setup_particles_depth(std::size_t const Index)
 	// the fading works out the distance from the depth as the contact shadows do (contact_shadows_wanted())
 	auto &ctx{*m_context};
 	auto &targets{ctx.scene.targets[Index]};
-	auto &draw{*m_draw};
+	auto const &draw{*m_draw};
 	if (Global.gfx_skippipeline || Global.bWireFrame || (false == draw.rendering) || (false == draw.resume.valid))
 	{
 		return false;
@@ -3457,7 +3457,7 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 	std::array<vk14::descriptor, vk14::bindings::POST_TEXTURES + 1> descriptors;
 	for (std::size_t i = 0; i < vk14::bindings::POST_TEXTURES; ++i)
 	{
-		auto *input{i < Inputs.size() ? Inputs[i] : Inputs.front()};
+		auto const *input{i < Inputs.size() ? Inputs[i] : Inputs.front()};
 		// a depth as the opengl renderer reads its depth targets (filtered where the device can, the farthest depth past the edges)
 		auto const depth{input->desc().format == VK_FORMAT_D32_SFLOAT};
 		auto const repeated{(i < Inputs.size()) && ((Repeated & (1u << i)) != 0)};
@@ -3481,7 +3481,7 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 void vulkan14_renderer::render_dlss(std::size_t const Index)
 {
 	auto &ctx{*m_context};
-	auto &targets{ctx.scene.targets[Index]};
+	auto const &targets{ctx.scene.targets[Index]};
 	vk14::draw_constants motion;
 	auto const &reprojection{m_taa.reprojection()};
 	for (int column = 0; column < 4; ++column)
@@ -3627,7 +3627,7 @@ void vulkan14_renderer::flip_generation_inputs(std::size_t const Index)
 {
 	auto &ctx{*m_context};
 	auto &generation{ctx.scene.generation};
-	auto &targets{ctx.scene.targets[Index]};
+	auto const &targets{ctx.scene.targets[Index]};
 	if ((false == static_cast<bool>(targets.dlss_motion)) || (false == static_cast<bool>(targets.depth)))
 	{
 		return;
@@ -3782,7 +3782,7 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 		copies.push_back(window.generated_use(i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, transfer, VK_ACCESS_2_TRANSFER_WRITE_BIT));
 	}
 	ctx.passes.begin_pass("frame generation to the window", copies);
-	auto const send = [&](vk14::image &Source, VkImage const Destination) {
+	auto const send = [&](vk14::image const &Source, VkImage const Destination) {
 		if (generation.blit)
 		{
 			VkImageBlit2 region{};
@@ -3938,7 +3938,7 @@ void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image co
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto &targets{scene.targets[Index]};
+	auto const &targets{scene.targets[Index]};
 	auto const &window{*ctx.windows[m_viewports[Index].window]};
 	auto const commands{m_commands};
 	auto const format{Target != nullptr ? Target->desc().format : window.format()};
@@ -4222,7 +4222,7 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 	}
 }
 
-void vulkan14_renderer::write_local_light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View)
+void vulkan14_renderer::write_local_light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const
 {
 	// a cone wider than a half of the space is no limit for the culling, but the shading still fades the light out of it
 	Light.type = gl::light_element::SPOT;
@@ -4246,7 +4246,7 @@ void vulkan14_renderer::write_local_light(gl::light_element &Light, gfx::local_l
 	Light.headlight_weights = glm::vec4{-1.0f, (Source.cast_shadows ? 0.0f : 1.0f), 0.0f, 0.0f};
 }
 
-void vulkan14_renderer::headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview)
+void vulkan14_renderer::headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const
 {
 	auto const &ownerdimensions{Light.owner->Dimensions()};
 	auto const up{static_cast<glm::dvec3>(Light.owner->VectorUp())};

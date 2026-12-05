@@ -228,7 +228,7 @@ class local_shadows
 	// lines for the statistics of the debug panel
 	std::string info() const;
 	// controls for the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   protected:
 	// size, refresh interval (frames), filter radius (texels, 0: the 2x2 filter of the hardware) of a level, the number of

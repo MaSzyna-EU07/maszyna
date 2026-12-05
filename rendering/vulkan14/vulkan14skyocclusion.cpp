@@ -134,7 +134,7 @@ void sky_occlusion_maps::flush(command_stream *Commands)
 		region.bufferOffset += static_cast<VkDeviceSize>(entry.size) * entry.size * 4 * sizeof(float);
 		occlusion.push_back(region);
 	}
-	auto copy = [&](image &Target, std::vector<VkBufferImageCopy2> const &Regions) {
+	auto copy = [&](image const &Target, std::vector<VkBufferImageCopy2> const &Regions) {
 		VkCopyBufferToImageInfo2 info{};
 		info.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2;
 		info.srcBuffer = staging->handle();

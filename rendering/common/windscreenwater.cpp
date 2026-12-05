@@ -161,7 +161,7 @@ void windscreen_water::assign(bool const Assigned)
 	}
 }
 
-void windscreen_water::rasterize(TSubModel *Submodel, material_handle const Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const
+void windscreen_water::rasterize(TSubModel const *Submodel, material_handle const Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const
 {
 	if ((Submodel->m_material != Material) || (Submodel->eType != GL_TRIANGLES))
 	{
@@ -258,7 +258,7 @@ void windscreen_water::build(TModel3d &Cab)
 	std::vector<material_handle> materials;
 	glm::vec3 lower{std::numeric_limits<float>::max()};
 	glm::vec3 upper{std::numeric_limits<float>::lowest()};
-	visit_submodels(root, [&](TSubModel *Submodel) {
+	visit_submodels(root, [&](TSubModel const *Submodel) {
 		auto const &vertices{submodel_vertices(Submodel)};
 		if (false == vertices.empty())
 		{

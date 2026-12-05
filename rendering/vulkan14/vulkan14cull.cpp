@@ -122,7 +122,7 @@ void instance_cull::destroy(VkDevice Device)
 	sets = {};
 }
 
-void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed)
+void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed) const
 {
 	if (!m_shared)
 	{
@@ -134,7 +134,7 @@ void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Va
 	environment.completed = Completed;
 }
 
-bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name)
+bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) const
 {
 	if (Buffer && (Size <= Buffer->size()))
 	{
@@ -197,7 +197,7 @@ void instance_cull::send_records(std::uint32_t const First, scene::basic_cell::i
 	shared.parts.emplace_back(First * RECORD_SIZE, Count * RECORD_SIZE);
 }
 
-void instance_cull::flush_records()
+void instance_cull::flush_records() const
 {
 	auto &shared{*m_shared};
 	if (shared.pending.empty())
@@ -252,7 +252,7 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 	{
 		return;
 	}
-	auto &shared{*m_shared};
+	auto const &shared{*m_shared};
 	auto const &environment{shared.environment};
 	{
 		// the places of the records of the pass, the records the passes sent and the buffer they're in, together: another pass may start
@@ -337,7 +337,7 @@ void instance_cull::dispatch_second(command_stream *Commands, cull_occlusion con
 	{
 		return;
 	}
-	auto &shared{*m_shared};
+	auto const &shared{*m_shared};
 	// the draws of the first phase read the output and the commands the second phase writes (other slots of them)
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
 	               VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -363,7 +363,7 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 	{
 		return;
 	}
-	auto &shared{*m_shared};
+	auto const &shared{*m_shared};
 	auto const &environment{shared.environment};
 	// the first copy is sent, the others are made from it on the gpu
 	auto const size{static_cast<VkDeviceSize>(Commands_.size() * sizeof(gl::instance_draw_command))};
@@ -448,7 +448,7 @@ void hiz_pyramid::destroy(VkDevice Device, deletion_queue *Deletions, std::uint6
 	m_size = glm::ivec2{0};
 }
 
-bool hiz_pyramid::build(command_stream *Commands, VkDevice Device, allocator &Memory, deletion_queue &Deletions, std::uint64_t const Value, VkImageView const Depth, VkSampler const Sampler, int const Width, int const Height)
+bool hiz_pyramid::build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t const Value, VkImageView const Depth, VkSampler const Sampler, int const Width, int const Height)
 {
 	if ((Width <= 0) || (Height <= 0) || (false == bool(m_kernel)))
 	{
