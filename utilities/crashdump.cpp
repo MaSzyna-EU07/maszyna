@@ -1482,6 +1482,7 @@ void ReportFatal(std::string_view const Kind, std::string_view const Message)
 		draw_report_id();
 		copy_text(wer_block.short_id, text_of(report_short));
 		copy_text(wer_block.crash_id, text_of(report_uuid));
+		RenewSessionIds(text_of(report_uuid), text_of(report_short));
 	}
 	::InterlockedExchange(&report_busy, 0);
 }

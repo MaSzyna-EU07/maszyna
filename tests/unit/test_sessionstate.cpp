@@ -70,3 +70,27 @@ TEST_CASE("session marker: written at the start, rewritten at each phase, gone a
 
 	std::filesystem::remove_all(folder, error);
 }
+
+TEST_CASE("session marker: ids drawn anew after an error report are written into it")
+{
+	auto const folder{std::filesystem::current_path() / "eu07_test_sessionstate_ids"};
+	std::error_code error;
+	std::filesystem::remove_all(folder, error);
+
+	crashdump::SessionInfo info;
+	info.folder = folder;
+	info.sessionId = "first-id";
+	info.shortId = "MSZ-FIRST";
+	crashdump::BeginSession(info);
+	crashdump::RenewSessionIds("second-id", "MSZ-SECOND");
+	auto const text{ReadAll(folder / "session.json")};
+	constexpr std::string_view renewedId{R"("session_id":"second-id")"};
+	CHECK(text.find(renewedId) != std::string::npos);
+	constexpr std::string_view renewedShort{R"("short_id":"MSZ-SECOND")"};
+	CHECK(text.find(renewedShort) != std::string::npos);
+	crashdump::EndSession();
+	// without a marker none is made
+	crashdump::RenewSessionIds("third-id", "MSZ-THIRD");
+	CHECK_FALSE(std::filesystem::exists(folder / "session.json"));
+	std::filesystem::remove_all(folder, error);
+}
