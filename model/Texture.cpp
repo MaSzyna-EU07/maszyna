@@ -158,7 +158,7 @@ public:
 
     void submit( std::shared_ptr<texture_request> Request ) {
         {
-            std::lock_guard<std::mutex> lock( m_mutex );
+            std::scoped_lock lock( m_mutex );
             if( m_workers.empty() ) {
                 // reading the data is mostly waiting for the disk, a few threads are enough
                 auto const count { std::clamp<unsigned int>( std::thread::hardware_concurrency(), 2, 5 ) - 1 };
@@ -190,12 +190,12 @@ public:
 
     // bytes of the data read for a request, 0 while it isn't there yet
     std::size_t read_size( texture_request const &Request ) {
-        std::lock_guard<std::mutex> lock( m_mutex );
+        std::scoped_lock lock( m_mutex );
         return ( Request.done ? Request.data.capacity() : 0 ); }
 
     // gives back the data read for a request, once it's there. the request can be submitted again then
     bool drop( texture_request &Request ) {
-        std::lock_guard<std::mutex> lock( m_mutex );
+        std::scoped_lock lock( m_mutex );
         if( false == Request.done ) {
             return false;
         }
@@ -207,7 +207,7 @@ public:
 
     ~texture_loader() {
         {
-            std::lock_guard<std::mutex> lock( m_mutex );
+            std::scoped_lock lock( m_mutex );
             m_stop = true;
         }
         m_queued.notify_all();

@@ -832,7 +832,7 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
             distancesquared =
                 // TBD, TODO: bind offset value with setting variable?
                 sq(EU07_REFLECTIONFIDELITYOFFSET)
-                + glm::length2( ( data.area.center - m_renderpass.pass_camera.position() ) );
+                + glm::length2( data.area.center - m_renderpass.pass_camera.position() );
             break;
         }
 		default:
@@ -904,7 +904,7 @@ void scene_walk::Render(TAnimModel *Instance)
         // reflection mode draws simplified version of the shapes, by artificially increasing view range
         // it also ignores zoom settings and distance multipliers
         // TBD: take into account distance multipliers?
-        distancesquared = glm::length2((Instance->location() - m_renderpass.pass_camera.position())) /* / Global.fDistanceFactor */;
+        distancesquared = glm::length2(Instance->location() - m_renderpass.pass_camera.position()) /* / Global.fDistanceFactor */;
         // NOTE: arbitrary draw range limit
         if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) {
             return;
@@ -1296,7 +1296,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 			distancesquared = glm::length2( ( location - m_renderpass.viewport_camera.position() ) / (double)Global.ZoomFactor ) / Global.fDistanceFactor;
 			break;
 		case rendermode::reflections:
-			distancesquared = glm::length2( ( location - m_renderpass.pass_camera.position() ) );
+			distancesquared = glm::length2( location - m_renderpass.pass_camera.position() );
 			if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) { continue; }
 			distancesquared += sq( EU07_REFLECTIONFIDELITYOFFSET );
 			break;
@@ -1649,21 +1649,21 @@ void scene_walk::Render_Timbers( scene::basic_cell::path_sequence::const_iterato
 			}
 			continue;
 		}
-		if( auto const fastened = ( trackdistance < fasteningrange + track->radius() ); track->m_sleepers3d.dirty || ( fastened && false == track->m_sleepers3d.fastened ) ) {
-			// the nearest at once, the others while the frame has the time, the cells nearest coming first; till then a track draws
-			// what it had
-			if( trackdistance < track_sleepers::lay_near + track->radius() || m_timberlaying < track_sleepers::lay_budget ) {
-				// laid by one walk at a time (walk_sync)
-				gfx::walk_sync::change change;
-				auto const start = std::chrono::steady_clock::now();
-				if( track->m_sleepers3d.dirty ) {
-					track_sleepers::lay( *track, fastened );
-				}
-				else if( fastened && false == track->m_sleepers3d.fastened ) {
-					track_sleepers::fasten( *track );
-				}
-				m_timberlaying += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count();
+		auto const fastened = ( trackdistance < fasteningrange + track->radius() );
+		// the nearest at once, the others while the frame has the time, the cells nearest coming first; till then a track draws
+		// what it had
+		if( ( track->m_sleepers3d.dirty || ( fastened && false == track->m_sleepers3d.fastened ) )
+		 && ( trackdistance < track_sleepers::lay_near + track->radius() || m_timberlaying < track_sleepers::lay_budget ) ) {
+			// laid by one walk at a time (walk_sync)
+			gfx::walk_sync::change change;
+			auto const start = std::chrono::steady_clock::now();
+			if( track->m_sleepers3d.dirty ) {
+				track_sleepers::lay( *track, fastened );
 			}
+			else if( fastened && false == track->m_sleepers3d.fastened ) {
+				track_sleepers::fasten( *track );
+			}
+			m_timberlaying += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count();
 		}
 		if( track->m_sleepers3d.timbers == nullptr || track->m_sleepers3d.chunks.empty() ) { continue; }
 		m_timbertracks.push_back( track );
@@ -2321,9 +2321,8 @@ void scene_walk::Render(TSubModel *Submodel)
 			}
 			}
 		}
-		if (Submodel->Child != nullptr)
-			if (Submodel->iAlpha & Submodel->iFlags & 0x001F0000)
-				Render_children(Submodel);
+		if (Submodel->Child != nullptr && (Submodel->iAlpha & Submodel->iFlags & 0x001F0000))
+			Render_children(Submodel);
 
 		if (Submodel->iFlags & 0xC000)
 		{
@@ -2331,9 +2330,8 @@ void scene_walk::Render(TSubModel *Submodel)
 			::glPopMatrix();
 		}
 	}
-	if (Submodel->Next)
-		if (Submodel->iAlpha & Submodel->iFlags & 0x1F000000)
-			Render(Submodel->Next); // dalsze rekurencyjnie
+	if (Submodel->Next && (Submodel->iAlpha & Submodel->iFlags & 0x1F000000))
+		Render(Submodel->Next); // dalsze rekurencyjnie
 }
 
 void scene_walk::Render(TTrack *Track)
@@ -3305,45 +3303,42 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			// a point light (FalloffAngle 360) is seen all around
 			auto const pointlight{Submodel->fCosFalloffAngle <= -1.f};
 
-			if (Global.fLuminance < Submodel->fLight || Global.Overcast > 1.0f)
+			if ((Global.fLuminance < Submodel->fLight || Global.Overcast > 1.0f) && (pointlight || (Submodel->fCosViewAngle > Submodel->fCosFalloffAngle)))
 			{
-				if (pointlight || (Submodel->fCosViewAngle > Submodel->fCosFalloffAngle))
+				// only bother if the viewer is inside the visibility cone
+				// luminosity at night is at level of ~0.1, so the overall resulting transparency in clear conditions is ~0.5 at full 'brightness'
+				auto glarelevel{std::clamp(std::max<float>(0.6f - Global.fLuminance, // reduce the glare in bright daylight
+					                                  Global.Overcast - 1.f), // ensure some glare in rainy/foggy conditions
+					                  0.f, 1.f)};
+				// view angle attenuation
+				float const anglefactor{pointlight ? 1.f : std::clamp((Submodel->fCosViewAngle - Submodel->fCosFalloffAngle) / (Submodel->fCosHotspotAngle - Submodel->fCosFalloffAngle), 0.f, 1.f)};
+
+				glarelevel *= anglefactor;
+
+				if (glarelevel > 0.0f)
 				{
-					// only bother if the viewer is inside the visibility cone
-					// luminosity at night is at level of ~0.1, so the overall resulting transparency in clear conditions is ~0.5 at full 'brightness'
-					auto glarelevel{std::clamp(std::max<float>(0.6f - Global.fLuminance, // reduce the glare in bright daylight
-						                                  Global.Overcast - 1.f), // ensure some glare in rainy/foggy conditions
-						                  0.f, 1.f)};
-					// view angle attenuation
-					float const anglefactor{pointlight ? 1.f : std::clamp((Submodel->fCosViewAngle - Submodel->fCosFalloffAngle) / (Submodel->fCosHotspotAngle - Submodel->fCosFalloffAngle), 0.f, 1.f)};
+					walk_glare(true);
 
-					glarelevel *= anglefactor;
+					::glPushMatrix();
+					::glLoadIdentity(); // macierz jedynkowa
+					::glTranslatef(lightcenter.x, lightcenter.y, lightcenter.z); // początek układu zostaje bez zmian
+					::glRotated(std::atan2(lightcenter.x, lightcenter.z) * 180.0 / M_PI, 0.0, 1.0, 0.0); // jedynie obracamy w pionie o kąt
 
-					if (glarelevel > 0.0f)
-					{
-						walk_glare(true);
+					auto const lightcolor = glm::vec3(Submodel->DiffuseOverride.r < 0.f ? // -1 indicates no override
+					                           Submodel->f4Diffuse :
+					                           Submodel->DiffuseOverride);
 
-						::glPushMatrix();
-						::glLoadIdentity(); // macierz jedynkowa
-						::glTranslatef(lightcenter.x, lightcenter.y, lightcenter.z); // początek układu zostaje bez zmian
-						::glRotated(std::atan2(lightcenter.x, lightcenter.z) * 180.0 / M_PI, 0.0, 1.0, 0.0); // jedynie obracamy w pionie o kąt
+					walk_program( walk_shader::billboard );
+					walk_texture(0, m_glaretexture);
+					model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * glarelevel);
 
-						auto const lightcolor = glm::vec3(Submodel->DiffuseOverride.r < 0.f ? // -1 indicates no override
-						                           Submodel->f4Diffuse :
-						                           Submodel->DiffuseOverride);
+					// main draw call
+					// drawn where the light itself was seen in the last frame (an occlusion query of the opengl renderer)
+					walk_glare_draw(Submodel, m_billboardgeometry);
 
-						walk_program( walk_shader::billboard );
-						walk_texture(0, m_glaretexture);
-						model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * glarelevel);
+					walk_glare(false);
 
-						// main draw call
-						// drawn where the light itself was seen in the last frame (an occlusion query of the opengl renderer)
-						walk_glare_draw(Submodel, m_billboardgeometry);
-
-						walk_glare(false);
-
-						::glPopMatrix();
-					}
+					::glPopMatrix();
 				}
 			}
 
@@ -3429,9 +3424,8 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			::glPopMatrix();
 		}
 	}
-	if (Submodel->Next != nullptr)
-		if (Submodel->iAlpha & Submodel->iFlags & 0x2F000000)
-			Render_Alpha(Submodel->Next);
+	if (Submodel->Next != nullptr && (Submodel->iAlpha & Submodel->iFlags & 0x2F000000))
+		Render_Alpha(Submodel->Next);
 };
 
 } // namespace gfx

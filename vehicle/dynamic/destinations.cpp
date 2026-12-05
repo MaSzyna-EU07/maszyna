@@ -61,7 +61,7 @@ http://mozilla.org/MPL/2.0/.
 void TDynamicObject::destination_data::deserialize( cParser &Input ) {
 
     while( true == deserialize_mapping( Input ) ) {
-        ; // all work done by while()
+        // all work done by while()
     }
 }
 

@@ -70,14 +70,11 @@ void TTrain::OnCommand_pantographtogglefront(TTrain *Train, command_data const &
 			OnCommand_pantographraisefront(Train, Command);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->occupied->pantographCircuit.config.switchType == "impulse")
 	{
 		// impulse switches return automatically to neutral position
-		if (Train->occupied->pantographCircuit.config.switchType == "impulse")
-		{
-			auto const ismanual{Train->iCabn == 0};
-			Train->occupied->OperatePantographValve(VehicleEnd::front, operation_t::none, ismanual ? range_t::local : range_t::consist);
-		}
+		auto const ismanual{Train->iCabn == 0};
+		Train->occupied->OperatePantographValve(VehicleEnd::front, operation_t::none, ismanual ? range_t::local : range_t::consist);
 	}
 }
 
@@ -104,14 +101,11 @@ void TTrain::OnCommand_pantographtogglerear(TTrain *Train, command_data const &C
 			OnCommand_pantographraiserear(Train, Command);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->occupied->pantographCircuit.config.switchType == "impulse")
 	{
 		// impulse switches return automatically to neutral position
-		if (Train->occupied->pantographCircuit.config.switchType == "impulse")
-		{
-			auto const ismanual{Train->iCabn == 0};
-			Train->occupied->OperatePantographValve(VehicleEnd::rear, operation_t::none, ismanual ? range_t::local : range_t::consist);
-		}
+		auto const ismanual{Train->iCabn == 0};
+		Train->occupied->OperatePantographValve(VehicleEnd::rear, operation_t::none, ismanual ? range_t::local : range_t::consist);
 	}
 }
 

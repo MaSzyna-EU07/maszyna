@@ -197,7 +197,7 @@ void terrain_streamer::start_workers()
 void terrain_streamer::stop_workers()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 		m_jobs.clear();
 	}
@@ -206,7 +206,7 @@ void terrain_streamer::stop_workers()
 		if (worker.joinable())
 			worker.join();
 	m_workers.clear();
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	m_results.clear();
 	m_busy = 0;
 	m_stop = false;
@@ -217,7 +217,7 @@ void terrain_streamer::stop_workers()
 void terrain_streamer::submit(job Job)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_jobs.push_back(std::move(Job));
 	}
 	m_wakeup.notify_one();
@@ -255,7 +255,7 @@ void terrain_streamer::worker()
 			if (std::filesystem::exists(path, ec))
 			{
 				auto file{std::make_shared<heightmap::pack_file>()};
-				std::lock_guard<std::mutex> lock{m_filemutex};
+				std::scoped_lock lock{m_filemutex};
 				if (file->open(path, &done.error))
 					done.file = file;
 			}
@@ -263,7 +263,7 @@ void terrain_streamer::worker()
 		}
 		case job::kind::chunk:
 		{
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			done.data = task.file->read(task.chunk, &done.error);
 			break;
 		}
@@ -285,7 +285,7 @@ void terrain_streamer::worker()
 			break;
 		}
 		}
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_results.push_back(std::move(done));
 		--m_busy;
 	}
@@ -634,7 +634,7 @@ void terrain_streamer::update(glm::dvec3 const &Camera)
 	{
 		result done;
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			if (m_results.empty())
 				break;
 			done = std::move(m_results.front());
@@ -759,7 +759,7 @@ void terrain_streamer::update(glm::dvec3 const &Camera)
 	// meshes of the grid each chunk's distance asks for, the nearest first
 	std::size_t meshing{0};
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		meshing = m_busy;
 		for (auto const &queued : m_jobs)
 			if (queued.type == job::kind::mesh)
@@ -1105,7 +1105,7 @@ std::vector<std::pair<terrain_streamer::chunk_key, int>> terrain_streamer::store
 		auto const filename{item->path().filename().string()};
 		heightmap::pack_file file;
 		std::string error;
-		std::lock_guard<std::mutex> lock{m_filemutex};
+		std::scoped_lock lock{m_filemutex};
 		if (false == file.open(m_directory + filename, &error))
 		{
 			ErrorLog("Bad file: " + error, logtype::file);
@@ -1153,7 +1153,7 @@ editor_terrain *terrain_streamer::load_now(chunk_key const &Key)
 		{
 			auto file{std::make_shared<heightmap::pack_file>()};
 			std::string error;
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			if (file->open(path, &error))
 			{
 				pack.file = file;
@@ -1168,7 +1168,7 @@ editor_terrain *terrain_streamer::load_now(chunk_key const &Key)
 	std::shared_ptr<heightmap::chunk_data> data;
 	std::string error;
 	{
-		std::lock_guard<std::mutex> lock{m_filemutex};
+		std::scoped_lock lock{m_filemutex};
 		data = pack.file->read(Key, &error);
 	}
 	if (data == nullptr)
@@ -2338,7 +2338,7 @@ bool terrain_streamer::save(std::string *Error)
 		{
 			file = std::make_shared<heightmap::pack_file>();
 			std::string error;
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			if (false == file->open(path, &error))
 				return fail(error);
 			for (auto const &key : file->chunks())
@@ -2356,7 +2356,7 @@ bool terrain_streamer::save(std::string *Error)
 			if (heightmap::pack_of(entry.first) == packkey && taken.count(entry.first) == 0)
 				chunks.push_back(entry.second->shared());
 		{
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			if (chunks.empty())
 				std::filesystem::remove(path, ec);
 			else
@@ -2375,7 +2375,7 @@ bool terrain_streamer::save(std::string *Error)
 		{
 			auto reopened{std::make_shared<heightmap::pack_file>()};
 			std::string error;
-			std::lock_guard<std::mutex> lock{m_filemutex};
+			std::scoped_lock lock{m_filemutex};
 			if (reopened->open(path, &error))
 			{
 				pack.file = reopened;

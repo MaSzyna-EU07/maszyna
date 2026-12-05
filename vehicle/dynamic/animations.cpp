@@ -266,12 +266,10 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
 	int ten = 0;
 	int tamten = 0;
     ten = GetPneumatic(front, red); // 1=lewy skos,2=prawy skos,3=dwa proste
-    if (front)
-        if (PrevConnected()) // pojazd od strony sprzęgu 0
-            tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
-    if (!front)
-        if (NextConnected()) // pojazd od strony sprzęgu 1
-            tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
+    if (front && PrevConnected()) // pojazd od strony sprzęgu 0
+        tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
+    if (!front && NextConnected()) // pojazd od strony sprzęgu 1
+        tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
     if (ten == tamten) // jeśli układ jest symetryczny
         switch (ten)
         {
@@ -356,10 +354,10 @@ namespace
 // the position of the door the animated wing belongs to: its shift or angle from closed
 float door_position( physics::Vehicle const &Physics, TAnim const *Animation ) {
 
-    return Physics.Doors.instances[ (
+    return Physics.Doors.instances[
         door_wings::on_right_side( Animation->iNumber ) ?
             VehicleSide::right :
-            VehicleSide::left ) ].position;
+            VehicleSide::left ].position;
 }
 
 // the wing in the main model, and its namesake in the low poly interior; either can be missing
@@ -517,10 +515,10 @@ void TDynamicObject::UpdatePlatformTranslate( TAnim *pAnim ) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const &door { physics->Doors.instances[ (
+    auto const &door { physics->Doors.instances[
         ( pAnim->iNumber & 1 ) == 0 ?
             VehicleSide::right :
-            VehicleSide::left ) ] };
+            VehicleSide::left ] };
 
     pAnim->smAnimated->SetTranslate(
         glm::vec3{
@@ -534,10 +532,10 @@ void TDynamicObject::UpdatePlatformRotate( TAnim *pAnim ) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const &door { physics->Doors.instances[ (
+    auto const &door { physics->Doors.instances[
         ( pAnim->iNumber & 1 ) == 0 ?
             VehicleSide::right :
-            VehicleSide::left ) ] };
+            VehicleSide::left ] };
 
     pAnim->smAnimated->SetRotate(
         float3( 0, 1, 0 ),

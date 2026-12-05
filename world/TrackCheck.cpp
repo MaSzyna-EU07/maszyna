@@ -124,7 +124,7 @@ void check_unlimited(track const &Track, std::vector<reference> const &Reference
 } // namespace
 
 std::vector<reference> const &default_references() {
-	static std::vector<reference> const references{
+	static std::vector const references{
 	    make_reference("EU07", 80000.0, 15.915, 3.0, 4.348, derailment::vehicle_class::powered),
 	    make_reference("coach", 40000.0, 24.5, 2.5, 4.05, derailment::vehicle_class::unpowered),
 	};

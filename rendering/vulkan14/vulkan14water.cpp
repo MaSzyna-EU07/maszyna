@@ -252,7 +252,7 @@ void windscreen_water::update_rain_cells(float const Time, float const Rain)
 		float pad;
 	};
 	auto const groups = [](std::size_t const Count) { return static_cast<std::uint32_t>((Count + gl::RAIN_CELLS_GROUP_SIZE - 1) / gl::RAIN_CELLS_GROUP_SIZE); };
-	std::vector<descriptor> const descriptors{buffer_descriptor(m_raincells->handle(), 0, VK_WHOLE_SIZE)};
+	std::vector const descriptors{buffer_descriptor(m_raincells->handle(), 0, VK_WHOLE_SIZE)};
 	// the cells, then the reach of the drops into the quarters of each drop cell, which reads them
 	m_raincellkernel.dispatch(commands, descriptors, constants{Time, Rain, 0, 0.f}, groups(gl::RAIN_MASK_BASE));
 	compute_barrier(commands);
@@ -341,7 +341,7 @@ void windscreen_water::gpu_step(gl::water_ubs const &Block, std::uint32_t const 
 		return;
 	}
 	begin(commands);
-	std::vector<descriptor> const descriptors{buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs))};
+	std::vector const descriptors{buffer_descriptor(m_storage->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(slice.buffer, slice.offset, sizeof(gl::water_ubs))};
 	auto const run = [&](pass const Pass, std::uint32_t const Groups) {
 		if (Groups == 0)
 		{

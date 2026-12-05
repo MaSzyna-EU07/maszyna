@@ -670,7 +670,7 @@ bool vulkan14_renderer::Render()
 		std::vector<vk14::vulkan14_texture *> pending;
 		std::vector<vk14::vulkan14_texture *> made;
 		{
-			std::lock_guard<std::mutex> lock(ctx.pending.mutex);
+			std::scoped_lock lock(ctx.pending.mutex);
 			pending.swap(ctx.pending.textures);
 			made.swap(ctx.pending.made);
 		}
@@ -750,7 +750,7 @@ bool vulkan14_renderer::Render()
 	if (false == scene.images_ready)
 	{
 		scene.images_ready = true;
-		std::vector<vk14::image *> const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
+		std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
 		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
 		                                          scene.skyocclusion_empty.get()};
 		std::vector<vk14::image_use> clears;
@@ -872,7 +872,7 @@ bool vulkan14_renderer::Render()
 			scene.raytracing->clear(ctx.uploads.current_value());
 		}
 	}
-	if ((EditorModeFlag) || (m_nodestateversion != scene::node_state_version))
+	if (EditorModeFlag || (m_nodestateversion != scene::node_state_version))
 	{
 		// the editor moves and resizes model instances in place, events show and hide them: the instance records are out of date
 		++m_instancerecordsversion;
@@ -2013,7 +2013,7 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 		}
 	}
 	auto &depthimage{msaa ? *targets.msaa_depth : *targets.depth};
-	std::vector<vk14::image_use> uses{vk14::use_of(depthimage, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)};
+	std::vector uses{vk14::use_of(depthimage, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)};
 	// the first sample resolved to the depth of one sample, as the colour pass resolves it: the contact shadows copy it, the depth
 	// pyramid of the gpu culling is made from it
 	if (msaa)
@@ -3419,7 +3419,7 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 	auto &scene{ctx.scene};
 	auto const commands{m_commands};
 	VkExtent2D const extent{Target.desc().extent.width, Target.desc().extent.height};
-	std::vector<vk14::image_use> uses{vk14::use_of(Target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access)};
+	std::vector uses{vk14::use_of(Target, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access)};
 	for (auto *input : Inputs)
 	{
 		uses.push_back(vk14::use_of(*input, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, sampled_access));
@@ -3495,7 +3495,7 @@ void vulkan14_renderer::render_dlss(std::size_t const Index)
 	}
 	// the inputs read and the output written by the passes of the library, whichever stages they are
 	auto const stage{VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
-	std::vector<vk14::image_use> uses{vk14::use_of(*targets.colour, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
+	std::vector uses{vk14::use_of(*targets.colour, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
 	                                  vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
 	                                  vk14::use_of(*targets.dlss_motion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, VK_ACCESS_2_SHADER_READ_BIT),
 	                                  vk14::use_of(*targets.dlss_output, VK_IMAGE_LAYOUT_GENERAL, stage, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT)};
@@ -3698,7 +3698,7 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 			m_commands->end_rendering();
 			ctx.passes.end_pass();
 		}
-		std::vector<vk14::image_use> presents{window.use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)};
+		std::vector presents{window.use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)};
 		for (std::uint32_t i = 0; i < window.generated_count(); ++i)
 		{
 			presents.push_back(window.generated_use(i, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE));
@@ -3732,7 +3732,7 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 	// the frames between the last one and this one, by the passes of the library, whichever stages they are
 	auto const stage{VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
 	auto const read{VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT};
-	std::vector<vk14::image_use> uses{vk14::use_of(*generation.backbuffer, VK_IMAGE_LAYOUT_GENERAL, stage, read), vk14::use_of(*generation.hudless, VK_IMAGE_LAYOUT_GENERAL, stage, read),
+	std::vector uses{vk14::use_of(*generation.backbuffer, VK_IMAGE_LAYOUT_GENERAL, stage, read), vk14::use_of(*generation.hudless, VK_IMAGE_LAYOUT_GENERAL, stage, read),
 	                                  vk14::use_of(*generation.depth, VK_IMAGE_LAYOUT_GENERAL, stage, read), vk14::use_of(*generation.motion, VK_IMAGE_LAYOUT_GENERAL, stage, read)};
 	vk14::dlss::generation_inputs inputs;
 	inputs.backbuffer = generation.backbuffer.get();
@@ -3767,7 +3767,7 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 
 	// the frames to the images of the window: the ones generated first, in the order they are shown, then the one drawn
 	auto const transfer{VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT};
-	std::vector<vk14::image_use> copies{vk14::use_of(*generation.backbuffer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, transfer, VK_ACCESS_2_TRANSFER_READ_BIT),
+	std::vector copies{vk14::use_of(*generation.backbuffer, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, transfer, VK_ACCESS_2_TRANSFER_READ_BIT),
 	                                    window.use(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, transfer, VK_ACCESS_2_TRANSFER_WRITE_BIT)};
 	for (std::uint32_t i = 0; i < window.generated_count(); ++i)
 	{
@@ -3818,7 +3818,7 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 	}
 	send(*generation.backbuffer, window.image());
 	ctx.passes.end_pass();
-	std::vector<vk14::image_use> presents{window.use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)};
+	std::vector presents{window.use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)};
 	for (std::uint32_t i = 0; i < window.generated_count(); ++i)
 	{
 		presents.push_back(window.generated_use(i, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE));
@@ -3907,7 +3907,7 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	tonemap.data[0] = gfx::exposure_settings::tonemap_params(bloom != nullptr ? targets.bloom_sizes.size() : 0);
 	// the dither goes to the last pass before the window: the chromatic aberration, when it follows
 	tonemap.data[1] = glm::vec4{targets.aberration ? 0.f : 1.f, gfx::exposure_settings::white_balance()};
-	std::vector<vk14::image *> const tonemapinput{hdr, (bloom != nullptr ? bloom : hdr)};
+	std::vector const tonemapinput{hdr, (bloom != nullptr ? bloom : hdr)};
 	if (targets.aberration && targets.tonemapped)
 	{
 		post_pass("postfx_tonemapping.frag", *targets.tonemapped, tonemapinput, tonemap, "tonemapping, output");
