@@ -690,6 +690,10 @@ public:
     // legacy method, updates event queues
     void
         update();
+    // a test run without the assets: the frames of the engines of the events' draws count from the start of the test
+    void
+        restart_draws() {
+            m_drawframe = 0; }
     // adds provided event to the collection. returns: true on success
     // TBD, TODO: return handle to the event
     bool
@@ -781,6 +785,11 @@ private:
     eventlauncher_sequence m_launcherqueue;
 	command_relay m_relay;
 	bool m_suspended { false }; // see suspend()
+    // a test run without the assets (test.noassets): each run of an event, and each global launcher, draws from an engine seeded by
+    // the frame and its name (and the number of the run of the event in the frame), not from the run's engine, so the trains draw
+    // the same whatever else the scenery has (the events of the road vehicles)
+    std::uint64_t m_drawframe { 0 };
+    std::unordered_map<basic_event const *, std::uint32_t> m_drawruns; // the runs of the events in the frame
 };
 
 

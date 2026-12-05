@@ -38,6 +38,7 @@ namespace
 
 EShLanguage language_of(gfx::shader_stage const Stage)
 {
+	using enum gfx::shader_stage;
 	switch (Stage)
 	{
 	case gfx::shader_stage::vertex:
@@ -54,6 +55,7 @@ EShLanguage language_of(gfx::shader_stage const Stage)
 
 VkShaderStageFlagBits stage_bit(gfx::shader_stage const Stage)
 {
+	using enum gfx::shader_stage;
 	switch (Stage)
 	{
 	case gfx::shader_stage::vertex:
@@ -223,6 +225,7 @@ bool shader_library::init(std::string const &Preamble, std::string &Reason)
 	}
 	if (m_binaries)
 	{
+		using enum gfx::shader_api;
 		// the binaries are compiled with the constants written in the files, the sources get those of the renderer
 		std::vector<std::string> differences;
 		if (false == gfx::shader_constants_match(gfx::shader_api::vulkan14, "common.glsl", Preamble, {}, differences))

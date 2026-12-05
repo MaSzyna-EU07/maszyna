@@ -125,7 +125,8 @@ void imgui_backend::BeginFrame()
 		return;
 	}
 	unsigned char *pixels{nullptr};
-	int width{0}, height{0};
+	int width{0};
+	int height{0};
 	io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
 	image_options options;
 	// the alpha of the glyphs as it is, as the opengl renderer has it
@@ -154,7 +155,8 @@ std::uint64_t imgui_backend::Update_Image(std::uint64_t const Id, std::uint8_t c
 	auto const *current{(std::find(m_images.begin(), m_images.end(), Id) != m_images.end()) ? m_resources->images->find(Id) : nullptr};
 	auto const Image{current != nullptr ? Id : 0};
 	auto const format{Options.srgb ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM};
-	auto const width{static_cast<std::uint32_t>(Width)}, height{static_cast<std::uint32_t>(Height)};
+	auto const width{static_cast<std::uint32_t>(Width)};
+	auto const height{static_cast<std::uint32_t>(Height)};
 	auto const mipmaps{Options.mipmaps && m_resources->uploads->can_blit(format)};
 	auto const sampler{Options.nearest ? m_resources->sampling->clamp_nearest : m_resources->sampling->clamp_linear};
 
@@ -295,7 +297,8 @@ void imgui_backend::record(command_stream *Commands, VkExtent2D Extent, VkFormat
 	Commands->push_constants2(&push);
 
 	auto const clipoffset{drawdata->DisplayPos};
-	std::uint32_t vertexoffset{0}, indexoffset{0};
+	std::uint32_t vertexoffset{0};
+	std::uint32_t indexoffset{0};
 	std::uint64_t pushed{~0ull};
 	for (int list = 0; list < drawdata->CmdListsCount; ++list)
 	{

@@ -88,41 +88,42 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
     update_point_limits();
 
     for( std::size_t idx = 0; idx < sSpeedTable.size(); ++idx ) {
+        using enum SpeedPointFlag;
         // o ile dana pozycja tabelki jest istotna
-        if( false == sSpeedTable[ idx ].flags.HasAny(SpeedPointFlag::enabled) ) { continue; }
+        if( false == sSpeedTable[ idx ].flags.HasAny(enabled) ) { continue; }
 
         auto &point { sSpeedTable[ idx ] };
 
-        if( point.flags.HasAll(SpeedPointFlag::passengerStop) ) {
+        if( point.flags.HasAll(passengerStop) ) {
             if( TableUpdateStopPoint( go, point, d_to_next_sem ) ) { continue; }
         }
         v = point.fVelNext; // odczyt prędkości do zmiennej pomocniczej
-        if( point.flags.HasAll(SpeedPointFlag::switchTrack) ) {
+        if( point.flags.HasAll(switchTrack) ) {
             // zwrotnice są usuwane z tabelki dopiero po zjechaniu z nich
             drivingFlags.switchFound = true; // rozjazd z przodu/pod ogranicza np. sens skanowania wstecz
             SwitchClearDist = point.fDist + point.trTrack->Length() + fLength;
         }
-        else if ( point.flags.HasAll(SpeedPointFlag::event) && TableUpdateEvent(v, go, point, d_to_next_sem, idx) ) // W4 może się deaktywować
+        else if ( point.flags.HasAll(event) && TableUpdateEvent(v, go, point, d_to_next_sem, idx) ) // W4 może się deaktywować
         { // jeżeli event, może być potrzeba wysłania komendy, aby ruszył
 			continue;
 		}
 
-        auto const railwaytrackend { true == point.flags.HasAll(SpeedPointFlag::trackEnd) && is_train() };
+        auto const railwaytrackend { true == point.flags.HasAll(trackEnd) && is_train() };
         if( v >= 0.0 // pozycje z prędkością -1 można spokojnie pomijać
          || railwaytrackend ) {
 
             // a PointVelocity limit lies fPointDist beyond its entry and stays ahead of us until the head passes it
-            auto const ispointlimit { point.flags.HasAll(SpeedPointFlag::pointSpeed) };
+            auto const ispointlimit { point.flags.HasAll(pointSpeed) };
             d = point.fDist + point.fPointDist;
 
             if( v >= 0.0 ) {
                 // points located in front of us can potentially affect our acceleration and target speed
                 if( d > 0.0
-                 && ( false == point.flags.HasAll(SpeedPointFlag::elapsed) || ispointlimit ) ) {
+                 && ( false == point.flags.HasAll(elapsed) || ispointlimit ) ) {
                     // sygnał lub ograniczenie z przodu (+32=przejechane)
                     // 2014-02: jeśli stoi, a ma do przejechania kawałek, to niech jedzie
                     if( occupied->Vel < 0.01
-                     && true == point.flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::event | SpeedPointFlag::passengerStop)
+                     && true == point.flags.HasAll(enabled | event | passengerStop)
                      && false == IsAtPassengerStop ) {
                         // ma podjechać bliżej - czy na pewno w tym miejscu taki warunek?
                         a = d > passengerstopmaxdistance || drivingFlags.stopCloser ? fAcc : 0.0;
@@ -150,7 +151,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                     }
                 }
                 // points located behind can affect our current speed, but little else
-                else if ( point.flags & SpeedPointFlag::track) // jeśli tor
+                else if ( point.flags & track) // jeśli tor
                 { // tor ogranicza prędkość, dopóki cały skład nie przejedzie,
                     if( v >= 1.0 && d + point.trTrack->Length() < -fLength && false == railwaytrackend ) { // EU06 się zawieszało po dojechaniu na koniec toru postojowego
 						// zapętlenie, jeśli już wyjechał za ten odcinek
@@ -163,7 +164,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                     if( v < VelLimitLastDist.first ) {
                         VelLimitLastDist.second = d + point.trTrack->Length() + fLength;
                     }
-                    else if( VelLimitLastDist.second > 0 && false == point.flags.HasAny(SpeedPointFlag::switchTrack | SpeedPointFlag::passengerStop) ) { // the speed limit can potentially start afterwards, so don't mark it as broken too soon
+                    else if( VelLimitLastDist.second > 0 && false == point.flags.HasAny(switchTrack | passengerStop) ) { // the speed limit can potentially start afterwards, so don't mark it as broken too soon
 						speedlimitiscontinuous = false;
 					}
                     if( false == railwaytrackend ) {
@@ -203,7 +204,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                 fAcc = a; // zalecane przyspieszenie (nie musi być uwzględniane przez AI)
                 fNext = v; // istotna jest prędkość na końcu tego odcinka
                 fDist = d; // dlugość odcinka
-                bStopTargetIsPassengerStop = ( v == 0.0 ) && ( point.flags.HasAny(SpeedPointFlag::passengerStop) );
+                bStopTargetIsPassengerStop = ( v == 0.0 ) && ( point.flags.HasAny(passengerStop) );
             }
             // we'll pick first scanned target speed as our goal
             // farther scan table points can override it through previous clause, if they require lower acceleration or speed reduction
@@ -211,7 +212,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                 fAcc = a;
                 fNext = v;
                 fDist = d;
-                bStopTargetIsPassengerStop = ( v == 0.0 ) && ( point.flags.HasAny(SpeedPointFlag::passengerStop) );
+                bStopTargetIsPassengerStop = ( v == 0.0 ) && ( point.flags.HasAny(passengerStop) );
             }
             // potentially update our current speed limit
             // a point limit binds only the head at its point, it neither extends nor breaks a limit over a stretch of the line
@@ -220,11 +221,11 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
              && ( d < 0 // the point counts as part of last speed limit either if it's behind us
                || VelLimitLastDist.second > 0 ) ) { // or if we already have the last limit ongoing
                 VelLimitLastDist.second = d + fLength;
-                if( point.flags.HasAny(SpeedPointFlag::track) ) {
+                if( point.flags.HasAny(track) ) {
                     VelLimitLastDist.second += point.trTrack->Length();
                 }
             }
-            else if( false == point.flags.HasAny(SpeedPointFlag::switchTrack | SpeedPointFlag::passengerStop | SpeedPointFlag::pointSpeed) ) {
+            else if( false == point.flags.HasAny(switchTrack | passengerStop | pointSpeed) ) {
                 // if we found a point which isn't part of the current speed limit mark the limit as broken
                 // NOTE: we exclude switches from this rule, as speed limits generally extend through these
                 speedlimitiscontinuous = false;
@@ -232,14 +233,14 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
         } // if (v>=0.0)
         // finding a point which doesn't impose speed limit means any potential active speed limit can't extend through entire scan table
         // NOTE: we test actual speed value for the given point, as events may receive (v = -1) as a way to disable them in irrelevant modes
-        if( point.fVelNext < 0 && false == point.flags.HasAny(SpeedPointFlag::switchTrack | SpeedPointFlag::passengerStop | SpeedPointFlag::pointSpeed) ) {
+        if( point.fVelNext < 0 && false == point.flags.HasAny(switchTrack | passengerStop | pointSpeed) ) {
             // NOTE: we exclude switches from this rule, as speed limits generally extend through these
             // and point limits, which say nothing of the line they lie on
 			speedlimitiscontinuous = false;
 		}
         if (fNext >= 0.0)
         { // jeśli ograniczenie
-            if( (point.flags & (SpeedPointFlag::enabled | SpeedPointFlag::event)) == (SpeedPointFlag::enabled | SpeedPointFlag::event) && false == point.flags.HasAny(SpeedPointFlag::pointSpeed) && eSignNext == nullptr ) { // tylko sygnał przypisujemy (a point limit isn't one)
+            if( (point.flags & (enabled | event)) == (enabled | event) && false == point.flags.HasAny(pointSpeed) && eSignNext == nullptr ) { // tylko sygnał przypisujemy (a point limit isn't one)
 				// jeśli jeszcze nic nie zapisane tam
 				eSignNext = point.evEvent; // dla informacji
 			}
@@ -364,7 +365,7 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
             if ( false == Point.bMoved ) {
                 // potentially shift the stop point in accordance with its defined parameters
                 /*
-                // https://rainsted.com/pl/Wersja/18.2.133#Okr.C4.99gi_dla_W4_i_W32
+                https://rainsted.com/pl/Wersja/18.2.133#Okr.C4.99gi_dla_W4_i_W32
                 Pierwszy parametr ujemny - preferowane zatrzymanie czoła składu (np. przed przejściem).
                 Pierwszy parametr dodatni - preferowane zatrzymanie środka składu (np. przy wiacie, przejściu podziemnym).
                 Drugi parametr ujemny - wskazanie zatrzymania dla krótszych składów (W32).
@@ -466,14 +467,15 @@ TController::TableUpdateStopPoint( TCommandType &Command, TSpeedPos &Point, doub
                         // jeśli "@" w rozkładzie, to wykonanie dalszych komend
                         // wykonanie kolejnej komendy, nie dotyczy ostatniej stacji
                         if (drivingFlags.pushPull) {
+                            using enum DriverOrder;
                             // SN61 ma się też nie ruszać, chyba że ma wagony
                             drivingFlags.stopHere = true; // EZT ma stać przy peronie
-                            if (OrderNextGet() != DriverOrder::changeDirection) {
-                                OrderPush(DriverOrder::changeDirection); // zmiana kierunku
+                            if (OrderNextGet() != changeDirection) {
+                                OrderPush(changeDirection); // zmiana kierunku
                                 OrderPush(
                                     TrainParams.StationIndex < TrainParams.StationCount ?
-                                        DriverOrder::obeyTrain :
-                                        DriverOrder::shunt); // to dalej wg rozkładu
+                                        obeyTrain :
+                                        shunt); // to dalej wg rozkładu
                             }
                         }
                         else {
@@ -634,7 +636,8 @@ TController::held_road_velocity_beyond( TSpeedPos const &Point ) const {
 
     auto lowest { -1.0 };
     for( auto const &held : sSpeedTable ) {
-        if( ( held.flags & ( SpeedPointFlag::enabled | SpeedPointFlag::roadSpeed ) ) != ( SpeedPointFlag::enabled | SpeedPointFlag::roadSpeed )
+        using enum SpeedPointFlag;
+        if( ( held.flags & ( enabled | roadSpeed ) ) != ( enabled | roadSpeed )
          || held.fDist >= 0.0
          || held.fDist <= Point.fDist ) {
             continue;
@@ -730,8 +733,8 @@ double TController::point_limit_end( glm::dvec3 const &Heading ) const {
 void TController::latch_point_limit( TSpeedPos const &Point ) {
 
     if( point_limit_latched( Point.evEvent ) ) { return; }
-    m_pointlimits.push_back(
-        point_limit { Point.evEvent, Point.fVelNext, Point.fDist + Point.fPointDist, Point.fPointDist, travel_direction() } );
+    m_pointlimits.emplace_back(
+        Point.evEvent, Point.fVelNext, Point.fDist + Point.fPointDist, Point.fPointDist, travel_direction() );
     if( Global.iWriteLogEnabled & 8 ) {
         WriteLog( "Speed table update for " + OwnerName() + ", latched point limit of " + Point.evEvent->m_name
             + ": " + to_string( Point.fVelNext, 0 ) + " in " + to_string( m_pointlimits.back().distance, 0 ) + " m" );
@@ -822,8 +825,9 @@ void TController::update_point_limits() {
                 && std::any_of(
                 sSpeedTable.begin(), sSpeedTable.end(),
                 [&]( TSpeedPos const &Point ) {
+                    using enum SpeedPointFlag;
                     return Point.evEvent == Limit.source
-                        && Point.flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::event | SpeedPointFlag::pointSpeed)
+                        && Point.flags.HasAll(enabled | event | pointSpeed)
                         && Point.fDist > 0.0; } ); } );
 }
 
@@ -1264,9 +1268,10 @@ void TController::TablePurger()
     }
     // simplest approach should be good enough for start -- just copy whatever is still relevant, then swap
     auto const isexpendable = []( TSpeedPos const &Speedpoint ) {
+        using enum SpeedPointFlag;
         return
-            false == Speedpoint.flags.HasAny( SpeedPointFlag::enabled )
-         || ( ( Speedpoint.flags & ( SpeedPointFlag::elapsed | SpeedPointFlag::track | SpeedPointFlag::curve | SpeedPointFlag::switchTrack ) ) == ( SpeedPointFlag::elapsed | SpeedPointFlag::track | SpeedPointFlag::curve )
+            false == Speedpoint.flags.HasAny( enabled )
+         || ( ( Speedpoint.flags & ( elapsed | track | curve | switchTrack ) ) == ( elapsed | track | curve )
            && Speedpoint.fVelNext < 0.0 ); };
     // do a trial run first, to see if we need to bother at all
     std::size_t trimcount{ 0 };

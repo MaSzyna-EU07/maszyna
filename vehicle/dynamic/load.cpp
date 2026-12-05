@@ -116,18 +116,19 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
         auto const exchangespeed { LoadExchangeSpeed() };
 
         if( exchangespeed < ( m_exchange.platforms == 3 ? 2.f : 1.f ) ) {
+            using enum VehicleSide;
             // the exchange isn't performed at optimal rate, or at all. try to open viable vehicle doors to speed it up
             auto const lewe { DirectionGet() > 0 ? 1 : 2 };
             auto const prawe { 3 - lewe };
             if( m_exchange.platforms & lewe
-             && false == (physics->Doors.instances[VehicleSide::left].is_open || physics->Doors.instances[VehicleSide::left].is_opening) ) {
+             && false == (physics->Doors.instances[left].is_open || physics->Doors.instances[left].is_opening) ) {
                 // try to open left door
-                physics->OperateDoors( VehicleSide::left, true, range_t::local );
+                physics->OperateDoors( left, true, range_t::local );
             }
             if( m_exchange.platforms & prawe
-             && false == (physics->Doors.instances[VehicleSide::right].is_open || physics->Doors.instances[VehicleSide::right].is_opening) ) {
+             && false == (physics->Doors.instances[right].is_open || physics->Doors.instances[right].is_opening) ) {
                 // try to open right door
-                physics->OperateDoors( VehicleSide::right, true, range_t::local );
+                physics->OperateDoors( right, true, range_t::local );
             }
         }
 

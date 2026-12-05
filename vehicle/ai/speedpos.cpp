@@ -72,18 +72,19 @@ void TSpeedPos::Clear()
 
 void TSpeedPos::CommandCheck()
 { // sprawdzenie typu komendy w evencie i określenie prędkości
+    using enum SpeedPointFlag;
     TCommandType command = evEvent->input_command();
     double value1 = evEvent->input_value(1);
     double value2 = evEvent->input_value(2);
     // the point of a PointVelocity limit is taken anew from the current command
-    flags = flags.Without(SpeedPointFlag::pointSpeed);
+    flags = flags.Without(pointSpeed);
     fPointDist = 0.0;
     switch (command)
     {
     case TCommandType::cm_ShuntVelocity:
         // prędkość manewrową zapisać, najwyżej AI zignoruje przy analizie tabelki
         fVelNext = value1; // powinno być value2, bo druga określa "za"?
-        flags |= SpeedPointFlag::shuntSignal;
+        flags |= shuntSignal;
         break;
     case TCommandType::cm_SetVelocity:
         // w semaforze typu "m" jest ShuntVelocity dla Ms2 i SetVelocity dla S1
@@ -92,38 +93,38 @@ void TSpeedPos::CommandCheck()
         // SetVelocity -1 100 -> można jechać, przy następnym ograniczenie (SBL)
         // SetVelocity 40 -1  -> PutValues: jechać 40 aż do minięcia (koniec ograniczenia(
         fVelNext = value1;
-        flags = flags.Without(SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock);
-        flags |= SpeedPointFlag::signal;// nie manewrowa, nie przystanek, nie zatrzymać na SBL, ale semafor
+        flags = flags.Without(shuntSignal | passengerStop | stopOnAutomaticBlock);
+        flags |= signal;// nie manewrowa, nie przystanek, nie zatrzymać na SBL, ale semafor
         if (value1 == 0.0 && value2 != 0.0) // jeśli pierwsza zerowa
 		// a druga nie
 		{ // S1 na SBL, można przejechać po zatrzymaniu (tu nie mamy prędkości ani odległości)
 			fVelNext = value2; // normalnie będzie zezwolenie na jazdę, aby się usunął z tabelki
-			flags |= SpeedPointFlag::stopOnAutomaticBlock; // flaga, że ma zatrzymać; na pewno nie zezwoli na manewry
+			flags |= stopOnAutomaticBlock; // flaga, że ma zatrzymać; na pewno nie zezwoli na manewry
 		}
 		break;
     case TCommandType::cm_SectionVelocity:
         // odcinek z ograniczeniem prędkości
         fVelNext = value1;
         fSectionVelocityDist = value2;
-        flags |= SpeedPointFlag::sectionSpeed;
+        flags |= sectionSpeed;
         break;
     case TCommandType::cm_RoadVelocity:
         // prędkość drogowa (od tej pory będzie jako domyślna najwyższa)
         fVelNext = value1;
-        flags |= SpeedPointFlag::roadSpeed;
+        flags |= roadSpeed;
         break;
     case TCommandType::cm_PassengerStopPoint:
         // nie ma dostępu do rozkładu
         // przystanek, najwyżej AI zignoruje przy analizie tabelki
         fVelNext = 0.0;
-        flags |= SpeedPointFlag::passengerStop; // niestety nie da się w tym miejscu współpracować z rozkładem
+        flags |= passengerStop; // niestety nie da się w tym miejscu współpracować z rozkładem
         // NOTE: a stop flagged to ignore speed limits could lift the limit here (velocity -1); not done for now
         // as it might be unnecessary
         break;
     case TCommandType::cm_SetProximityVelocity:
         // musi zostać gdyż inaczej nie działają manewry
         fVelNext = -1;
-        flags |= SpeedPointFlag::proximitySpeed;
+        flags |= proximitySpeed;
         break;
     case TCommandType::cm_PointVelocity:
         // PointVelocity v d: the head has to be at v (-1: no limit) at the point d metres beyond the cell,
@@ -131,15 +132,15 @@ void TSpeedPos::CommandCheck()
         // what it says then holds for the point (the warning disc of a level crossing, Osp1/Osp2)
         fVelNext = value1;
         fPointDist = std::max( value2, 0.0 );
-        flags = flags.Without(SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock | SpeedPointFlag::signal); // not a signal, even if the cell was one before
-        flags |= SpeedPointFlag::pointSpeed;
+        flags = flags.Without(shuntSignal | passengerStop | stopOnAutomaticBlock | signal); // not a signal, even if the cell was one before
+        flags |= pointSpeed;
         break;
     case TCommandType::cm_OutsideStation:
         // w trybie manewrowym: skanować od niej wstecz i stanąć po wyjechaniu za sygnalizator i
         // zmienić kierunek
         // w trybie pociągowym: można przyspieszyć do wskazanej prędkości (po zjechaniu z rozjazdów)
         fVelNext = -1;
-        flags |= SpeedPointFlag::outsideStation; // W5
+        flags |= outsideStation; // W5
         break;
     case TCommandType::cm_EmergencyBrake:
         fVelNext = -1;
@@ -150,7 +151,7 @@ void TSpeedPos::CommandCheck()
     case TCommandType::cm_SignalAreaEnd:
         // imposes no speed of its own, it only ends the reduced speed of the signal passed last
         fVelNext = -1;
-        flags |= SpeedPointFlag::signalAreaEnd;
+        flags |= signalAreaEnd;
         break;
     default:
         // inna komenda w evencie skanowanym powoduje zatrzymanie i wysłanie tej komendy
@@ -159,7 +160,7 @@ void TSpeedPos::CommandCheck()
         fVelNext = 0.0;
         // TODO: check whether clearing spShuntSemaphor flag doesn't cause problems
         // potentially it can invalidate shunt semaphor used to transmit timetable or similar command
-        flags = flags.Without(SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock);
+        flags = flags.Without(shuntSignal | passengerStop | stopOnAutomaticBlock);
     }
 };
 
@@ -177,13 +178,14 @@ bool TSpeedPos::Update()
             fVelNext = trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
 
             if( trTrack->iCategoryFlag & 1 ) {
+                using enum SpeedPointFlag;
                 // railways
-                if( flags & SpeedPointFlag::switchTrack && (trTrack->GetSwitchState() & 1) != 0 != (flags.HasAny(SpeedPointFlag::switchState)) ) {
+                if( flags & switchTrack && (trTrack->GetSwitchState() & 1) != 0 != (flags.HasAny(switchState)) ) {
                     // jeśli odcinek zmienny
 					// czy stan się zmienił?
 					// Ra: zakładam, że są tylko 2 możliwe stany
-					flags ^= SpeedPointFlag::switchState;
-					if (false == flags.HasAny(SpeedPointFlag::elapsed))
+					flags ^= switchState;
+					if (false == flags.HasAny(elapsed))
 					{
 						// jeszcze trzeba skanowanie wykonać od tego toru
 						// problem jest chyba, jeśli zwrotnica się przełoży zaraz po zjechaniu z niej
@@ -241,14 +243,15 @@ std::string TSpeedPos::TableText() const
 
 bool TSpeedPos::IsProperSemaphor(DriverOrders order)
 { // sprawdzenie czy semafor jest zgodny z trybem jazdy
+	using enum SpeedPointFlag;
 	if (false == order.HasAny(trainOrders)) // Wait_for_orders, Prepare_engine, Change_direction, Connect, Disconnect, Shunt
     {
-        if (flags & (SpeedPointFlag::signal | SpeedPointFlag::shuntSignal))
+        if (flags & (signal | shuntSignal))
             return true;
-        else if (flags & SpeedPointFlag::outsideStation)
+        else if (flags & outsideStation)
             return true;
     }
-    else if (order & DriverOrder::obeyTrain && flags & SpeedPointFlag::signal)
+    else if (order & DriverOrder::obeyTrain && flags & signal)
     {
 		return true;
 	}

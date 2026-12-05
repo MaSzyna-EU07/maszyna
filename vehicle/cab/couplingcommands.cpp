@@ -100,6 +100,7 @@ void TTrain::OnCommand_nearestcarcoupleradapterattach(TTrain * /*Train*/, comman
 
 	if (true == Command.freefly && Command.action == GLFW_PRESS)
 	{
+		using enum VehicleEnd;
 		// tryb freefly, press only
 		auto *vehicle{std::get<TDynamicObject *>(simulation::Region->find_vehicle(Command.location, 50, false, true))};
 		if (vehicle == nullptr)
@@ -108,7 +109,7 @@ void TTrain::OnCommand_nearestcarcoupleradapterattach(TTrain * /*Train*/, comman
 		}
 
 		auto const couplerindex =
-		    glm::length2(glm::vec3{vehicle->CouplerPosition(VehicleEnd::front)} - Command.location) < glm::length2(glm::vec3{vehicle->CouplerPosition(VehicleEnd::rear)} - Command.location) ? VehicleEnd::front : VehicleEnd::rear;
+		    glm::length2(glm::vec3{vehicle->CouplerPosition(front)} - Command.location) < glm::length2(glm::vec3{vehicle->CouplerPosition(rear)} - Command.location) ? front : rear;
 
 		vehicle->attach_coupler_adapter(couplerindex);
 	}
@@ -119,6 +120,7 @@ void TTrain::OnCommand_nearestcarcoupleradapterremove(TTrain * /*Train*/, comman
 
 	if (true == Command.freefly && Command.action == GLFW_PRESS)
 	{
+		using enum VehicleEnd;
 		// tryb freefly, press only
 		auto *vehicle{std::get<TDynamicObject *>(simulation::Region->find_vehicle(Command.location, 50, false, true))};
 		if (vehicle == nullptr)
@@ -127,7 +129,7 @@ void TTrain::OnCommand_nearestcarcoupleradapterremove(TTrain * /*Train*/, comman
 		}
 
 		auto const couplerindex =
-		    glm::length2(glm::vec3{vehicle->CouplerPosition(VehicleEnd::front)} - Command.location) < glm::length2(glm::vec3{vehicle->CouplerPosition(VehicleEnd::rear)} - Command.location) ? VehicleEnd::front : VehicleEnd::rear;
+		    glm::length2(glm::vec3{vehicle->CouplerPosition(front)} - Command.location) < glm::length2(glm::vec3{vehicle->CouplerPosition(rear)} - Command.location) ? front : rear;
 
 		vehicle->remove_coupler_adapter(couplerindex);
 	}

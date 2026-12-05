@@ -123,10 +123,17 @@ std::string TController::OrderCurrent() const
 				    STR_C("the engine plus %d next vehicles"), // TODO: implement plural forms
                     count );
             }
-            auto const countstring { (
-				count == 0 ? STR("the engine") :
-				count == 1 ? STR("the engine plus the next vehicle") :
-                orderbuffer.data() ) };
+            // a copy, the buffer gets overwritten below
+            std::string countstring;
+            if( count == 0 ) {
+                countstring = STR("the engine");
+            }
+            else if( count == 1 ) {
+                countstring = STR("the engine plus the next vehicle");
+            }
+            else {
+                countstring = orderbuffer.data();
+            }
 
             std::snprintf(
                 orderbuffer.data(), orderbuffer.size(),

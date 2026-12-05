@@ -79,6 +79,10 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 		{
 			result.enabled = true;
 		}
+		else if (option == "--test-no-assets")
+		{
+			result.no_assets = true;
+		}
 		else if (option == "--test-timeout" || option == "--test-wall-timeout")
 		{
 			auto const seconds{option_seconds(Arguments, i)};
@@ -100,6 +104,9 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 			i += static_cast<std::size_t>(snapshot::option_value_count(option));
 		}
 	}
+	// a game started without the test mode loads the assets, it can't do without them
+	if (result.no_assets && false == result.enabled && result.error.empty())
+		result.error = "--test-no-assets needs --test";
 	return result;
 }
 
@@ -119,6 +126,13 @@ std::string describe_exception(std::exception_ptr const &Exception)
 	{
 		return "critical error: an exception of unknown type";
 	}
+}
+
+double test_frame_step(double const Configured)
+{
+	if (false == (Configured > 0.0))
+		return default_test_frame_step;
+	return std::clamp(Configured, 0.01, longest_test_frame_step);
 }
 
 double wall_clock_limit(std::optional<double> const Given, double const Simulationtimeout)

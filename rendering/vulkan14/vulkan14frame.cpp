@@ -45,7 +45,9 @@ int constexpr pick_buffer_size{1024};
 // range 1..0, an infinite far plane for the perspective ones
 glm::mat4 perspective_projection(viewport_proj_config const &c, float n, float f, glm::mat4 &frustum)
 {
-	glm::vec3 vr, vu, vn;
+	glm::vec3 vr;
+	glm::vec3 vu;
+	glm::vec3 vn;
 	vr = glm::normalize(c.pb - c.pa);
 	vu = glm::normalize(c.pc - c.pa);
 	vn = glm::normalize(glm::cross(vr, vu));
@@ -56,12 +58,18 @@ glm::mat4 perspective_projection(viewport_proj_config const &c, float n, float f
 	M[2] = glm::vec4(vn, 0.0f);
 	M = glm::transpose(M);
 
-	glm::vec3 va, vb, vc;
+	glm::vec3 va;
+	glm::vec3 vb;
+	glm::vec3 vc;
 	va = c.pa - c.pe;
 	vb = c.pb - c.pe;
 	vc = c.pc - c.pe;
 
-	float l, r, b, t, d;
+	float l;
+	float r;
+	float b;
+	float t;
+	float d;
 	d = -glm::dot(va, vn);
 
 	l = glm::dot(vr, va) * n / d;
@@ -1310,21 +1318,22 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	{
 		return;
 	}
+	using enum rendermode;
 	switch (Mode)
 	{
-	case rendermode::color:
+	case color:
 		Config.draw_range = Global.BaseDrawRange * Global.fDistanceFactor * Viewport.draw_range;
 		break;
-	case rendermode::shadows:
+	case shadows:
 		Config.draw_range = Global.shadowtune.range;
 		break;
-	case rendermode::reflections:
+	case reflections:
 		Config.draw_range = Global.BaseDrawRange * Viewport.draw_range;
 		break;
-	case rendermode::pickcontrols:
+	case pickcontrols:
 		Config.draw_range = 50.f;
 		break;
-	case rendermode::pickscenery:
+	case pickscenery:
 		Config.draw_range = Global.BaseDrawRange * Viewport.draw_range * 0.5f;
 		break;
 	default:
@@ -1416,7 +1425,8 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		// view...
 		auto quantizationstep{gfx::shadow_fit::fit_slice(frustumchunkshapepoints, m_shadowfitarea, gfx::shadow_fit::light_rotation(m_sunlight.direction), m_shadowslicesize)};
 		// ...modelview matrix: determine the centre of frustum chunk in world space...
-		glm::vec3 frustumchunkmin, frustumchunkmax;
+		glm::vec3 frustumchunkmin;
+		glm::vec3 frustumchunkmax;
 		bounding_box(frustumchunkmin, frustumchunkmax, std::begin(frustumchunkshapepoints), std::end(frustumchunkshapepoints));
 		auto const frustumchunkcentre = (frustumchunkmin + frustumchunkmax) * 0.5f;
 		// ...cap the vertical angle to keep shadows from getting too long...
@@ -4093,7 +4103,8 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 			glm::dvec3 projector;
 			glm::mat3 lightcam;
 			glm::mat4 depthproj;
-			float nearplane, fieldofview;
+			float nearplane;
+			float fieldofview;
 			headlight_projector(scenelight, projector, lightcam, depthproj, nearplane, fieldofview);
 			light->headlight_projection = coordmove * depthproj * glm::translate(glm::mat4{lightcam}, glm::vec3{m_renderpass.pass_camera.position() - projector}) * glm::mat4{glm::inverse(worldcam)};
 		}
