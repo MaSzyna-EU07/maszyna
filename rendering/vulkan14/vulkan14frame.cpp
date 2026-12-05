@@ -4765,10 +4765,9 @@ void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::d
 	{
 		return;
 	}
-	auto &textures{*bank};
 	auto const &material{m_materials.material(Material)};
-	auto const prefetch{[this, &textures, origin = Origin](texture_handle const Texture) {
-		textures.prefetch(Texture, origin);
+	auto const prefetch{[this, bank, origin = Origin](texture_handle const Texture) {
+		bank->prefetch(Texture, origin);
 		if (m_collectstart && (Texture > 0))
 		{
 			m_starttextures.push_back(Texture);
