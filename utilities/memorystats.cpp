@@ -538,7 +538,7 @@ large_blocks query_large_blocks()
 		if (lookup == sites.end())
 		{
 			lookup = sites.emplace(site, result.sites.size()).first;
-			result.sites.push_back({site});
+			result.sites.emplace_back(site);
 		}
 		auto &target{result.sites[lookup->second]};
 		target.bytes += record.size;
