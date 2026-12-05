@@ -540,7 +540,7 @@ void fastened_rails::along( std::vector<fastening> &Fastenings, beam const &Beam
         while( last + 1 < stretches.size() && stretches[ last + 1 ].line == stretches[ first ].line && stretches[ last + 1 ].from <= to + 0.01 ) {
             to = std::max( to, stretches[ ++last ].to );
         }
-        std::vector<glm::dvec2> free { glm::dvec2 { std::max( stretches[ first ].from, end ), std::min( to, length - end ) } };
+        std::vector free { glm::dvec2 { std::max( stretches[ first ].from, end ), std::min( to, length - end ) } };
         for( auto const &blocked : taken ) {
             std::vector<glm::dvec2> left;
             for( auto const &room : free ) {
@@ -851,10 +851,8 @@ void fastened_rails::fit( std::vector<fastening> &Fastenings, beam const &Beam, 
                     continue;
                 }
             }
-            else if( plates( first ) && false == plates( second ) ) {
-                if( false == clip( first, 1.0, apart - extent( second ).x - fastening_gap ) ) {
-                    drop( first );
-                }
+            else if( plates( first ) && false == plates( second ) && false == clip( first, 1.0, apart - extent( second ).x - fastening_gap ) ) {
+                drop( first );
             }
         }
         // the plates of two rails still lying over each other, as of the stock rails back to back, one plate under both

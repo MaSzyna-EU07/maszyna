@@ -263,12 +263,10 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
 		ten = 0,
 		tamten = 0;
     ten = GetPneumatic(front, red); // 1=lewy skos,2=prawy skos,3=dwa proste
-    if (front)
-        if (PrevConnected()) // pojazd od strony sprzęgu 0
-            tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
-    if (!front)
-        if (NextConnected()) // pojazd od strony sprzęgu 1
-            tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
+    if (front && PrevConnected()) // pojazd od strony sprzęgu 0
+        tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
+    if (!front && NextConnected()) // pojazd od strony sprzęgu 1
+        tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
     if (ten == tamten) // jeśli układ jest symetryczny
         switch (ten)
         {

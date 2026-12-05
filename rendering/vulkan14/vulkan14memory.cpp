@@ -51,7 +51,7 @@ std::size_t constexpr freed_kept{16384};
 
 void add(std::uint64_t const Handle, entry &&Entry)
 {
-	std::lock_guard<std::mutex> lock(g_mutex);
+	std::scoped_lock lock(g_mutex);
 	g_live[Handle] = std::move(Entry);
 }
 
@@ -97,7 +97,7 @@ std::string bytes(VkDeviceSize const Size)
 
 void enable(bool const Enabled)
 {
-	std::lock_guard<std::mutex> lock(g_mutex);
+	std::scoped_lock lock(g_mutex);
 	g_enabled = Enabled;
 	g_live.clear();
 	g_freed.clear();
@@ -114,7 +114,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 	{
 		return {};
 	}
-	std::lock_guard<std::mutex> lock(g_mutex);
+	std::scoped_lock lock(g_mutex);
 	// the addresses of the blocks of memory, from the buffers in them: an image is at the address of its block and its offset
 	std::unordered_map<VkDeviceMemory, VkDeviceAddress> blocks;
 	for (auto const &[handle, item] : g_live)
@@ -758,7 +758,7 @@ void transition(command_stream *Commands, image &Image, VkImageLayout Layout, Vk
 
 void deletion_queue::push(std::uint64_t Value, std::function<void()> &&Deleter)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_entries.emplace_back(Value, std::move(Deleter));
 }
 
@@ -768,7 +768,7 @@ void deletion_queue::collect(std::uint64_t Completed)
 	// value of the frame too). the deleters run outside of the lock
 	std::vector<std::function<void()>> deleters;
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		while ((false == m_entries.empty()) && (m_entries.front().first <= Completed))
 		{
 			deleters.emplace_back(std::move(m_entries.front().second));
@@ -785,7 +785,7 @@ void deletion_queue::flush()
 {
 	std::deque<std::pair<std::uint64_t, std::function<void()>>> entries;
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		entries.swap(m_entries);
 	}
 	for (auto &entry : entries)
@@ -813,14 +813,14 @@ void frame_ring::destroy()
 
 void frame_ring::begin_frame(std::uint32_t Frame)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_base = m_sizeperframe * Frame;
 	m_used = 0;
 }
 
 ring_slice frame_ring::allocate(VkDeviceSize Size, VkDeviceSize Alignment)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const alignment{std::max<VkDeviceSize>(Alignment, 4)};
 	auto const offset{(m_used + alignment - 1) / alignment * alignment};
 	if ((m_buffer.mapped() == nullptr) || (offset + Size > m_sizeperframe))
@@ -838,7 +838,7 @@ ring_slice frame_ring::allocate(VkDeviceSize Size, VkDeviceSize Alignment)
 
 void frame_ring::flush() const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_buffer.flush(m_base, m_used);
 }
 

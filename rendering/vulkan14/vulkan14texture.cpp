@@ -147,7 +147,7 @@ void uploader::init(allocator const &Allocator, deletion_queue &Deletions, VkPhy
 
 void uploader::reset()
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_allocator = nullptr;
 	m_deletions = nullptr;
 	m_physical = VK_NULL_HANDLE;
@@ -164,7 +164,7 @@ void uploader::reset()
 
 bool uploader::can_blit(VkFormat Format) const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const lookup{m_blittable.find(Format)};
 	if (lookup != m_blittable.end())
 	{
@@ -298,7 +298,7 @@ uploader::HostCopyLimits uploader::probeHostCopy(VkFormat Format) const
 
 void uploader::begin_frame(command_stream *Commands, std::uint64_t Value)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_commands = Commands;
 	m_value = Value;
 	m_recorded = false;
@@ -312,7 +312,7 @@ void uploader::begin_frame(command_stream *Commands, std::uint64_t Value)
 
 bool uploader::end_frame()
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if (m_buffercopies && (m_commands != nullptr))
 	{
 		// the draws of the frame read what was copied
@@ -355,7 +355,7 @@ bool uploader::upload_buffer(std::shared_ptr<buffer> const &Target, void const *
 	std::memcpy(upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	upload.staging->flush(0, Size);
 	m_uploaded += Size;
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if (m_commands != nullptr)
 	{
 		record(upload);
@@ -407,7 +407,7 @@ void uploader::submit(prepared &&Upload)
 	upload.staging = std::move(Upload.staging);
 	upload.levels = std::move(Upload.levels);
 	upload.mipmaps = Upload.mipmaps;
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if (m_commands != nullptr)
 	{
 		record(upload);
@@ -551,7 +551,7 @@ void uploader::record(job &Job)
 
 std::uint64_t image_table::add(std::shared_ptr<image> const &Image, VkSampler Sampler)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	std::uint64_t id;
 	if (false == m_free.empty())
 	{
@@ -569,7 +569,7 @@ std::uint64_t image_table::add(std::shared_ptr<image> const &Image, VkSampler Sa
 
 void image_table::replace(std::uint64_t Id, std::shared_ptr<image> const &Image, VkSampler Sampler)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if ((Id > 0) && (Id < m_entries.size()))
 	{
 		m_entries[Id] = entry{Image, Sampler};
@@ -578,7 +578,7 @@ void image_table::replace(std::uint64_t Id, std::shared_ptr<image> const &Image,
 
 void image_table::remove(std::uint64_t Id, deletion_queue &Deletions, std::uint64_t Value)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if ((Id == 0) || (Id >= m_entries.size()) || (m_entries[Id].target == nullptr))
 	{
 		return;
@@ -590,7 +590,7 @@ void image_table::remove(std::uint64_t Id, deletion_queue &Deletions, std::uint6
 
 image_table::entry const *image_table::find(std::uint64_t Id) const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if ((Id == 0) || (Id >= m_entries.size()) || (m_entries[Id].target == nullptr))
 	{
 		return nullptr;
@@ -600,7 +600,7 @@ image_table::entry const *image_table::find(std::uint64_t Id) const
 
 void image_table::clear()
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_entries.assign(1, entry{});
 	m_free.clear();
 }
@@ -732,7 +732,7 @@ vulkan14_texture::~vulkan14_texture()
 	wait_job();
 	if (m_resources.pending != nullptr)
 	{
-		std::lock_guard<std::mutex> lock(m_resources.pending->mutex);
+		std::scoped_lock lock(m_resources.pending->mutex);
 		for (auto *list : {&m_resources.pending->textures, &m_resources.pending->made})
 		{
 			list->erase(std::remove(list->begin(), list->end(), this), list->end());
@@ -877,7 +877,7 @@ bool vulkan14_texture::request_background()
 		}
 		m_madefailed = (result == make_result::failed);
 		m_madeempty = (result == make_result::none);
-		std::lock_guard<std::mutex> lock(m_resources.pending->mutex);
+		std::scoped_lock lock(m_resources.pending->mutex);
 		m_job = job_done;
 		m_resources.pending->made.push_back(this);
 	});
@@ -1176,7 +1176,7 @@ void vulkan14_texture::destroy()
 		// made and not taken over: what was made goes now
 		if (m_resources.pending != nullptr)
 		{
-			std::lock_guard<std::mutex> lock(m_resources.pending->mutex);
+			std::scoped_lock lock(m_resources.pending->mutex);
 			auto &list{m_resources.pending->made};
 			list.erase(std::remove(list.begin(), list.end(), this), list.end());
 		}
@@ -1212,13 +1212,13 @@ void vulkan14_texture::update_from_memory(size_t width, size_t height, const uin
 	if (std::this_thread::get_id() != m_resources.thread)
 	{
 		// the renderer takes it over in its frame (apply_pending())
-		std::lock_guard<std::mutex> lock(m_pendingmutex);
+		std::scoped_lock lock(m_pendingmutex);
 		m_pending.assign(raw, raw + width * height * 4);
 		m_pendingwidth = width;
 		m_pendingheight = height;
 		if (m_resources.pending != nullptr)
 		{
-			std::lock_guard<std::mutex> listlock(m_resources.pending->mutex);
+			std::scoped_lock listlock(m_resources.pending->mutex);
 			auto &list{m_resources.pending->textures};
 			if (std::find(list.begin(), list.end(), this) == list.end())
 			{
@@ -1235,7 +1235,7 @@ void vulkan14_texture::apply_pending()
 	std::vector<std::uint8_t> pending;
 	std::size_t width{0}, height{0};
 	{
-		std::lock_guard<std::mutex> lock(m_pendingmutex);
+		std::scoped_lock lock(m_pendingmutex);
 		pending.swap(m_pending);
 		width = m_pendingwidth;
 		height = m_pendingheight;

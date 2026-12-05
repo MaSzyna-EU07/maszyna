@@ -378,21 +378,19 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 			Train->allowBatteryToggle = true;
 			Train->batteryButtonFired = false;
 		}
-		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld)
+		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld && Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == false &&
+		         !Train->batteryButtonFired)
 		{
 			// trzymamy przycisk
-			if (Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == false && !Train->batteryButtonFired)
-			{
-				Train->occupied->BatterySwitch(true);
-				Train->batteryButtonFired = true;
+			Train->occupied->BatterySwitch(true);
+			Train->batteryButtonFired = true;
 
-				// side-effects
-				if (Train->occupied->LightsPosNo > 0)
-				{
-					Train->Dynamic()->SetLights();
-				}
-				Train->allowBatteryToggle = false;
+			// side-effects
+			if (Train->occupied->LightsPosNo > 0)
+			{
+				Train->Dynamic()->SetLights();
 			}
+			Train->allowBatteryToggle = false;
 		}
 	}
 }
@@ -460,21 +458,19 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 			Train->allowBatteryToggle = true;
 			Train->batteryButtonFired = false;
 		}
-		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld)
+		else if (Command.action == GLFW_REPEAT && Train->occupied->lowVoltage.config.batteryButtonHeld && Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == true &&
+		         !Train->batteryButtonFired)
 		{
 			// trzymamy przycisk
-			if (Train->fBatteryTimer <= 0.0 && Train->occupied->lowVoltage.IsBatteryOn() == true && !Train->batteryButtonFired)
-			{
-				Train->occupied->BatterySwitch(false);
-				Train->batteryButtonFired = true;
+			Train->occupied->BatterySwitch(false);
+			Train->batteryButtonFired = true;
 
-				// side-effects
-				if (Train->occupied->LightsPosNo > 0)
-				{
-					Train->Dynamic()->SetLights();
-				}
-				Train->allowBatteryToggle = false;
+			// side-effects
+			if (Train->occupied->LightsPosNo > 0)
+			{
+				Train->Dynamic()->SetLights();
 			}
+			Train->allowBatteryToggle = false;
 		}
 	}
 }

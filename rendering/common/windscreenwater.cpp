@@ -298,7 +298,7 @@ void windscreen_water::build(TModel3d &Cab)
 	auto const size{static_cast<int>(gl::WATER_MAP)};
 	for (auto const material : materials)
 	{
-		std::vector<glm::vec4> axes(texels * 2, glm::vec4{0.f});
+		std::vector axes(texels * 2, glm::vec4{0.f});
 		visit_submodels(root, [&](TSubModel *Submodel) { rasterize(Submodel, material, inside, axes); });
 		auto &glass{m_glasses[m_glasscount]};
 		glass = windscreen_water::glass{};

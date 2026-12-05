@@ -143,19 +143,16 @@ bool physics::Vehicle::IncMainCtrlSeriesMotor(int const CtrlSpeed)
 	{ // CtrlSpeed == 1
 		++mainCtrlPos;
 		OK = true;
-		if (Imax == imaxHi && RList[mainCtrlPos].Bn > 1)
+		/* NOTE: disabled, relay configuration was moved to compute_movement_
+		                            if( true == MaxCurrentSwitch( false )) {
+		                                // wylaczanie wysokiego rozruchu
+		                                SetFlag( soundFlag, sound::relay );
+		                            }
+		*/
+		if (Imax == imaxHi && RList[mainCtrlPos].Bn > 1 && trainType == train_type::et42)
 		{
-			/* NOTE: disabled, relay configuration was moved to compute_movement_
-			                            if( true == MaxCurrentSwitch( false )) {
-			                                // wylaczanie wysokiego rozruchu
-			                                SetFlag( soundFlag, sound::relay );
-			                            }
-			*/
-			if (trainType == train_type::et42)
-			{
-				--mainCtrlPos;
-				OK = false;
-			}
+			--mainCtrlPos;
+			OK = false;
 		}
 		//
 		// if (TrainType == "et40")

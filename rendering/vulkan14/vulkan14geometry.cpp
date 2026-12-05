@@ -248,7 +248,7 @@ bool vulkan14_geometrybank::source(gfx::geometry_handle const &Geometry, chunk_s
 	{
 		return false;
 	}
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	if (m_layoutdirty)
 	{
 		build();

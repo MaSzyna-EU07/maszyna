@@ -65,7 +65,7 @@ type_registry &types() {
 }
 
 void type_registry::directory( std::string const &Path ) {
-    std::lock_guard<std::mutex> lock { m_mutex };
+    std::scoped_lock lock { m_mutex };
     m_directory = Path;
     if( false == m_directory.empty() && m_directory.back() != '/' && m_directory.back() != '\\' ) { m_directory += '/'; }
 }
@@ -215,7 +215,7 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
 }
 
 network_definition const *type_registry::find( std::string const &Symbol ) {
-    std::lock_guard<std::mutex> lock { m_mutex };
+    std::scoped_lock lock { m_mutex };
     auto const lookup { m_types.find( Symbol ) };
     if( lookup != m_types.end() ) { return lookup->second.get(); }
     load_tables();
@@ -225,7 +225,7 @@ network_definition const *type_registry::find( std::string const &Symbol ) {
 }
 
 std::vector<double> type_registry::hanger_gaps( std::string const &Table, double const Length ) {
-    std::lock_guard<std::mutex> lock { m_mutex };
+    std::scoped_lock lock { m_mutex };
     load_tables();
     auto const table { m_spacing.find( Table ) };
     if( table == m_spacing.end() || table->second.empty() ) { return rule_gaps( Length, 2.0, 4.0 ); }

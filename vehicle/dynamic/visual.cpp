@@ -86,9 +86,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
         }
     }
 
-    if (mdLoad) // tymczasowo ładunek na poziom podłogi
-        if (vFloor.z > 0.0)
-            mdLoad->GetSMRoot()->SetTranslate(modelShake + vFloor);
+    if (mdLoad && vFloor.z > 0.0) // tymczasowo ładunek na poziom podłogi
+        mdLoad->GetSMRoot()->SetTranslate(modelShake + vFloor);
 
     // model jest współdzielony przez pojazdy, a pora roku może się zmienić w trakcie symulacji
     if (Global.UpdateMaterials)
@@ -650,24 +649,23 @@ TDynamicObject::update_shake( double const Timedelta ) {
     if( Global.iSlowMotion == 0 ) { // musi być pełna prędkość
 
         glm::dvec3 shakevector;
-        if( physics->EngineType == TEngineType::DieselElectric
-         || physics->EngineType == TEngineType::DieselEngine ) {
-            if( std::abs( physics->enrot ) > 0.0 ) {
-                // engine vibration
-                shakevector.x +=
-                    std::sin(physics->eAngle() * 4.0) * Timedelta *
-				                 EngineShake.scale
-                    // fade in with rpm above threshold
-                    * std::clamp(
-                        ( physics->enrot - EngineShake.fadein_offset ) * EngineShake.fadein_factor,
-                        0.0, 1.0 )
-                    // fade out with rpm above threshold
-                    * std::lerp(
-                        1.0, 0.0,
-                        std::clamp(
-                            ( physics->enrot - EngineShake.fadeout_offset ) * EngineShake.fadeout_factor,
-                            0.0, 1.0 ) );
-            }
+        if( ( physics->EngineType == TEngineType::DieselElectric
+           || physics->EngineType == TEngineType::DieselEngine )
+         && std::abs( physics->enrot ) > 0.0 ) {
+            // engine vibration
+            shakevector.x +=
+                std::sin(physics->eAngle() * 4.0) * Timedelta *
+			                 EngineShake.scale
+                // fade in with rpm above threshold
+                * std::clamp(
+                    ( physics->enrot - EngineShake.fadein_offset ) * EngineShake.fadein_factor,
+                    0.0, 1.0 )
+                // fade out with rpm above threshold
+                * std::lerp(
+                    1.0, 0.0,
+                    std::clamp(
+                        ( physics->enrot - EngineShake.fadeout_offset ) * EngineShake.fadeout_factor,
+                        0.0, 1.0 ) );
         }
 
         if( HuntingShake.fadein_begin > 0.f

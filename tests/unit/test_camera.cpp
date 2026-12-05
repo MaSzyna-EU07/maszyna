@@ -80,7 +80,7 @@ std::vector<turn> const turns{
 	{-0.6f, -2.1f},
 };
 
-std::vector<float> const rolls{0.1f, -0.2f, 0.5f};
+std::vector const rolls{0.1f, -0.2f, 0.5f};
 
 } // namespace
 

@@ -194,7 +194,7 @@ TEST_CASE("ktx2: levels packed with zstd are unpacked")
 	file.width = 8;
 	file.height = 8;
 	file.scheme = 2;
-	std::vector<Bytes> const plain{counting(4 * 8, 10), counting(8, 20), counting(8, 30), counting(8, 40)};
+	std::vector const plain{counting(4 * 8, 10), counting(8, 20), counting(8, 30), counting(8, 40)};
 	for (auto const &level : plain)
 	{
 		file.levels.push_back(pack(level));

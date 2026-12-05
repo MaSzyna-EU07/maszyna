@@ -74,7 +74,7 @@ void dump_components(model const &Model, std::uint32_t const First, std::uint32_
 }
 
 void dump_nodes(model const &Model, std::string &Output) {
-	std::vector<int> depth(Model.nodes.size(), 0);
+	std::vector depth(Model.nodes.size(), 0);
 	for (std::uint32_t idx = 0; idx < Model.nodes.size(); ++idx) {
 		auto const &node{Model.nodes[idx]};
 		if (node.parent >= 0 && node.parent < static_cast<std::int64_t>(idx))

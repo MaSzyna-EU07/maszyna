@@ -220,7 +220,7 @@ sky_occlusion::~sky_occlusion()
 	if (m_thread.joinable())
 	{
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			m_quit = true;
 		}
 		m_wake.notify_all();
@@ -295,7 +295,7 @@ void sky_occlusion::stop()
 	if (m_thread.joinable())
 	{
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			m_quit = true;
 		}
 		m_wake.notify_all();
@@ -399,7 +399,7 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 	{
 		std::deque<tile_result> results;
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			results.swap(m_results);
 		}
 		for (auto &result : results)
@@ -456,7 +456,7 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 	std::sort(wanted.begin(), wanted.end());
 	int queued{0};
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		queued = static_cast<int>(m_jobs.size());
 	}
 	auto const bulk{empty > tiles * tiles / 2};
@@ -493,16 +493,13 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 		{
 			m_checkslot = (m_checkslot + 1) % m_slots.size();
 			auto &target{m_slots[m_checkslot]};
-			if ((target.state == slot_state::ready) && (false == target.regather))
-			{
-				if (signature(Region, target.tile) != target.signature)
-					target.regather = true;
-			}
+			if ((target.state == slot_state::ready) && (false == target.regather) && (signature(Region, target.tile) != target.signature))
+				target.regather = true;
 		}
 	}
 
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		if (reassigned)
 		{
 			for (int index = 0; index < tiles * tiles; ++index)
@@ -869,7 +866,7 @@ bool sky_occlusion::worker_slot_valid(glm::ivec2 const &Tile) const
 
 void sky_occlusion::work()
 {
-	std::unique_lock<std::mutex> lock{m_mutex};
+	std::unique_lock lock{m_mutex};
 	while (false == m_quit)
 	{
 		m_wake.wait(lock, [this]() {
@@ -1051,7 +1048,7 @@ void sky_occlusion::filter(int const Slot)
 	std::vector<glm::ivec2> tiles;
 	std::vector<bool> raster;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		tile = m_workertiles[Slot];
 		tiles = m_workertiles;
 		raster = m_workerraster;
@@ -1137,7 +1134,7 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 	glm::vec3 keylight;
 	bool sun;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		tile = m_workertiles[Slot];
 		tiles = m_workertiles;
 		raster = m_workerraster;
@@ -1359,7 +1356,7 @@ std::string sky_occlusion::info() const
 	std::uint32_t done;
 	{
 		auto &mutex{const_cast<std::mutex &>(m_mutex)};
-		std::lock_guard<std::mutex> lock{mutex};
+		std::scoped_lock lock{mutex};
 		workertime = m_workertime;
 		done = m_workertiles_done;
 	}
