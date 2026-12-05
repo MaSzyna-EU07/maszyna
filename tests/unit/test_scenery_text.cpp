@@ -68,7 +68,7 @@ std::string saved_unchanged(std::string const &Text) {
 		auto const patched{node.find("memcell") != std::string::npos ? patch_memcell(node, std::nullopt, "", error) : patch_model(node, model_placement{}, error)};
 		CHECK(patched);
 		CHECK(error.empty());
-		changes.push_back({static_cast<std::size_t>(span.begin), static_cast<std::size_t>(span.end), node});
+		changes.emplace_back(static_cast<std::size_t>(span.begin), static_cast<std::size_t>(span.end), node);
 	}
 	auto result{Text};
 	apply(result, changes);

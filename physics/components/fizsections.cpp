@@ -1143,6 +1143,11 @@ void physics::Vehicle::LoadFIZ_Genset(std::string const &Line)
 	Genset.start_time = std::max(Genset.start_time, 0.0);
 	Genset.spinup_time = std::max(Genset.spinup_time, 0.01);
 	Genset.traction_share = std::clamp(Genset.traction_share, 0.0, 1.0);
+	extract_value(Genset.fuel_rate, "GensetNomFuelConsRate", Line, "250");
+	extract_value(Genset.fuel_capacity, "GensetFuelCapacity", Line, "0");
+	Genset.fuel_rate = std::max(Genset.fuel_rate, 0.0);
+	Genset.fuel_capacity = std::max(Genset.fuel_capacity, 0.0);
+	Genset.fuel_level = Genset.fuel_capacity; // the tank starts full
 }
 
 void physics::Vehicle::LoadFIZ_SpeedControl(std::string const &Line)

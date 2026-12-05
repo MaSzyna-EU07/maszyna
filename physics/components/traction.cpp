@@ -111,12 +111,10 @@ double physics::Vehicle::Current(double n, double U)
 	{ // wlaczone...
 		MotorCurrent = SeriesMotorCurrent(n, U, R, Mn);
 	}
-	//  writepaslog("MotorCurrent   ", FloatToStr(MotorCurrent));
 
 	if (brakes.electrodynamic.type == dbrake_switch && (brakes.cylinderPressure > 2.0 || brakePipe.Pressure() < 3.6))
 	{
 		Im = 0;
-		// Im:=0;
 		Itot = 0;
 	}
 	else
@@ -148,18 +146,13 @@ void physics::Vehicle::UpdateSeriesMotorDynamicBrakeFlag()
 
 	// wylacznik cisnieniowy yBARC - to jest chyba niepotrzebne tutaj   Q: no to usuwam...
 
-	// BrakeSubsystem = ss_LSt;
-	// if (BrakeSubsystem == ss_LSt) WriteLog("LSt");
-	// if (BrakeSubsystem == ss_LSt) // zrobiona funkcja virtualna
 	if (brakes.electrodynamic.on)
 	{
 		brakes.distributor->SetED(abs(Im / 350)); // hamulec ED na EP09 dziala az do zatrzymania lokomotywy
-		//-     WriteLog("A");
 	}
 	else
 	{
 		brakes.distributor->SetED(0);
-		//-     WriteLog("B");
 	}
 }
 
@@ -182,14 +175,9 @@ double physics::Vehicle::SeriesMotorCurrent(double const n, double const U, doub
 
 		if (brakes.electrodynamic.on) // hamowanie
 		{
-			// if DynamicBrakeType<>dbrake_automatic then
-			// MotorCurrent:=-fi*n/Rz  {hamowanie silnikiem na oporach rozruchowych}
-			/*               begin
-			U:=0;
-			Isf:=Isat;
-			Delta:=SQR(Isf*Rz+Mn*fi*n-U)+4*U*Isf*Rz;
-			MotorCurrent:=(U-Isf*Rz-Mn*fi*n+SQRT(Delta))/(2*Rz)
-			end*/
+			// the Pascal original braked on the starting resistors with MotorCurrent = -fi * n / Rz unless the brake was
+			// automatic, next to a disabled variant taking the driving current at U = 0 and Isf = Isat:
+			// (U - Isf * Rz - Mn * fi * n + sqrt(Delta)) / (2 * Rz), with Delta = (Isf * Rz + Mn * fi * n - U)^2 + 4 * U * Isf * Rz
 			// only the ET42's switched brake brakes on the starting resistors, otherwise the current is cut off (0)
 			if (brakes.electrodynamic.type == dbrake_switch && trainType == train_type::et42)
 			{ // z Megapacka
@@ -217,16 +205,8 @@ double physics::Vehicle::SeriesMotorDrivingCurrent(double const n, double const 
 	double Isf;
 	double U1; // napiecie z korekta
 	U1 = U + Mn * n * motor_param(SP).fi0 * motor_param(SP).fi;
-	//          writepaslog("U1             ", FloatToStr(U1));
-	//          writepaslog("Isat           ", FloatToStr(MotorParam[SP].Isat));
-	//          writepaslog("fi             ", FloatToStr(MotorParam[SP].fi));
 	Isf = Sign(U1) * motor_param(SP).Isat;
-	//          writepaslog("Isf            ", FloatToStr(Isf));
-	Delta = square(Isf * Rz + Mn * motor_param(SP).fi * n - U1) + 4.0 * U1 * Isf * Rz; // 105 * 1.67 + Mn * 140.9 * 20.532 - U1
-	//          DeltaQ = Isf * Rz + Mn * MotorParam[SP].fi * n - U1 + 4 * U1 * Isf * Rz;
-	//          writepaslog("Delta          ", FloatToStr(Delta));
-	//          writepaslog("DeltaQ         ", FloatToStr(DeltaQ));
-	//          writepaslog("U              ", FloatToStr(U));
+	Delta = square(Isf * Rz + Mn * motor_param(SP).fi * n - U1) + 4.0 * U1 * Isf * Rz;
 	if (MainCircuitPowered())
 	{
 		if (U > 0)
@@ -357,7 +337,9 @@ void physics::Vehicle::MotorBlowersCheck(double const Timestep)
 	for (auto &fan : MotorBlowers)
 	{
 
-		auto const revolutionstarget{(fan.is_active ? (fan.speed > 0.f ? fan.speed * static_cast<float>(enrot) * 60 : fan.speed * -1) : 0.f)};
+		// the revolutions of a working fan: a fraction of the engine revolutions, or a fixed speed given as a negative number
+		auto const activerevolutions{(fan.speed > 0.f ? fan.speed * static_cast<float>(enrot) * 60 : fan.speed * -1)};
+		auto const revolutionstarget{(fan.is_active ? activerevolutions : 0.f)};
 
 		if (std::abs(fan.revolutions - revolutionstarget) < 0.01f)
 		{
@@ -547,14 +529,8 @@ bool physics::Vehicle::DynamicBrakeSwitch(bool Switch)
 		brakes.electrodynamic.on = Switch;
 		DBS = true;
 		for (auto &thiscoupler : Couplers)
-			//  with Couplers[b] do
 			if (thiscoupler.CouplingFlag.HasAll(Coupling::control))
 				thiscoupler.Connected->brakes.electrodynamic.on = Switch;
-		// end;
-		// if (DynamicBrakeType=dbrake_passive) and (TrainType=train_type::et42) then
-		// begin
-		// DynamicBrakeFlag:=false;
-		// DynamicBrakeSwitch:=false;
 	}
 	else
 		DBS = false;
@@ -576,11 +552,6 @@ double physics::Vehicle::TractionForce(double dt)
 	eAngleValue += enrot * dt;
 	if (eAngleValue > M_PI * 2.0)
 		eAngleValue = std::fmod(eAngleValue, M_PI * 2.0);
-	/*
-	    while (eAngleValue > M_PI * 2.0)
-	        // eAngle = Pirazy2 - eAngle; <- ABu: a nie czasem tak, jak nizej?
-	        eAngleValue -= M_PI * 2.0;
-	*/
 	// hunter-091012: przeniesione z if DirActive<>0 (zeby po zejsciu z kierunku dalej spadala predkosc wentylatorow)
 	// wentylatory rozruchowe
 	// TBD, TODO: move this to update, it doesn't exactly have much to do with traction
@@ -932,13 +903,8 @@ void physics::Vehicle::ShuntFieldRelaysType45()
 	{
 		scndCtrlPos = 0;
 	}
-	/*
-	                            // crude woodward approximation; difference between rpm for consecutive positions is ~5%
-	                            // so we get full throttle until ~half way between desired and previous position, or zero on rpm reduction
-	                            auto const woodward { std::clamp(
-	                                ( DElist[ mainCtrlPos ].RPM / ( enrot * 60.0 ) - 1.0 ) * 50.0,
-	                                0.0, 1.0 ) };
-	*/
+	// not done: a crude woodward approximation, full throttle until about halfway between the rpm of the previous and the
+	// desired position (they are ~5% apart) and zero on an rpm drop, as clamp((RPM[position] / (enrot * 60) - 1) * 50, 0, 1)
 }
 
 // the relays of type 46, by the current and the speed: up from the 12th position, down under it below 50 km/h, at most two
@@ -1156,13 +1122,8 @@ void physics::Vehicle::InductionMotorBrakeBlending(double const ActiveInverters,
 		inductionMotor.state.forceDemand = PosRatio;
 		if (Flat && inductionMotor.traction.startingForce * inductionMotor.state.fullForce > 0)
 			PosRatio = std::min(PosRatio * inductionMotor.traction.startingForce / inductionMotor.state.fullForce, 1.);
-		/*                    if (ScndCtrlActualPos > 0) //speed control
-		                        if (vmax < 250)
-		                            PosRatio = std::min(PosRatio, std::max(-1, 0.5 * (ScndCtrlActualPos - Vel)));
-		                        else
-		                            PosRatio =
-		                                std::min(PosRatio, std::max(-1, 0.5 * (ScndCtrlActualPos * 2 - Vel))); */
-		// PosRatio = 1.0 * (PosRatio * 0 + 1) * PosRatio; // 1 * 1 * PosRatio = PosRatio
+		// not done: speed control by the secondary controller, which capped PosRatio at 0.5 * (ScndCtrlActualPos - Vel),
+		// not below -1, with twice the position as the set speed for a vmax of 250 km/h and up
 		brakes.distributor->SetED(0);
 		//           (Hamulec as TLSt).SetLBP(LocBrakePress);
 		tmp = 4; // szybkie malenie, powolne wzrastanie
@@ -1332,10 +1293,9 @@ void physics::Vehicle::InductionMotorForceLimits()
 	else
 	{
 		inductionMotor.state.fullForce = std::min(std::min(3.6 * inductionMotor.state.powerLimit / std::max(Vel, 1.), inductionMotor.traction.startingForce - Vel * inductionMotor.traction.forceDropPerSpeed), inductionMotor.state.absoluteMaxForce);
-		//           if(not Flat)then
 		inductionMotor.state.maxForce = inductionMotor.state.fullForce * inductionMotor.forceShare;
-		//           else
-		//             inductionMotor.state.maxForce:=std::min(inductionMotor.traction.startingForce*inductionMotor.forceShare,inductionMotor.state.fullForce);
+		// a flat characteristic is scaled in the force demand instead; the Pascal original capped it here at
+		// min(startingForce * forceShare, fullForce)
 		double pr = inductionMotor.forceShare;
 		if (inductionMotor.logForce)
 			pr = log(1 + 4 * pr) / log(5);
@@ -1479,7 +1439,6 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 	}
 
 	if (TestFlag(Relays, relay_t::primaryconverteroverload) && converter.config.overloadRelayStart == start_t::manual
-		    //         && ( false == Mains )
 		    && false == converter.IsAllowed())
 	{
 		// NOTE: false means the relay is operational
@@ -1514,9 +1473,7 @@ double physics::Vehicle::v2n(void)
 
 	n = travelSpeed / (M_PI * wheelDiameter); // predkosc obrotowa wynikajaca z liniowej [obr/s]
 	deltan = n - nrotValue; //"pochodna" prędkości obrotowej
-	/* if (slippingWheels)
-	    if (std::abs(deltan) < 0.001)
-	        slippingWheels = false; // wygaszenie poslizgu */ //poslizg jest w innym miejscu wygaszany też
+	// the slip is not cleared here, that happens elsewhere
 	if (slippingWheels) // nie ma zwiazku z predkoscia liniowa V
 	{ // McZapkie-221103: uszkodzenia kol podczas poslizgu
 		if (deltan > dmgn && FuzzyLogic(deltan, dmgn, p_slippdmg) && DamageFlag.Set(VehicleDamage::wheelWear)) // podkucie
@@ -1541,7 +1498,7 @@ double physics::Vehicle::Momentum(double I) const
 	if (ScndInMain && !(RList[MainCtrlActualPos].ScndAct == 255))
 		SP = RList[MainCtrlActualPos].ScndAct;
 
-	//     Momentum:=mfi*I*(1-1.0/(Abs(I)/mIsat+1));
+	// the Pascal original had no mfi0 term: mfi * I * (1 - 1 / (|I| / mIsat + 1)), the same |I| / (|I| + mIsat) factor
 	return motor_param(SP).mfi * I * (abs(I) / (abs(I) + motor_param(SP).mIsat) - motor_param(SP).mfi0);
 }
 
@@ -1645,7 +1602,6 @@ double physics::Vehicle::ShowCurrentP(int AmpN) const
 	int Bn;
 	bool Grupowy;
 
-	// ClearPendingExceptions;
 	Grupowy = delayCtrlFlag && trainType == train_type::et22; // przerzucanie walu grupowego w ET22;
 	Bn = RList[MainCtrlActualPos].Bn; // ile równoległych gałęzi silników
 

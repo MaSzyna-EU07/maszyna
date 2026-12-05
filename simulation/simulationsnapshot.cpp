@@ -93,7 +93,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"weather", "weather"},
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
-	    entry{"switch", "switches: the path set"},
+	    entry{"switch", "switches: the path set, the damage of a run through"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
 	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
@@ -830,6 +830,28 @@ std::optional<buffer_stop_hit> read_buffer_stop_hit(record const &Entry, int con
 	hit.reported = values[4] != 0.0;
 	hit.pending = values[5] != 0.0;
 	return hit;
+}
+
+void set_switch_damage(record &Entry, switch_damage const &Damage)
+{
+	if (false == Damage.runthrough)
+		return;
+	Entry.set("runthrough", true);
+	if (Damage.told)
+		Entry.set("runthroughtold", true);
+	if (Damage.splittold)
+		Entry.set("runthroughsplittold", true);
+}
+
+switch_damage read_switch_damage(record const &Entry)
+{
+	switch_damage damage;
+	Entry.get("runthrough", damage.runthrough);
+	if (false == damage.runthrough)
+		return damage;
+	Entry.get("runthroughtold", damage.told);
+	Entry.get("runthroughsplittold", damage.splittold);
+	return damage;
 }
 
 std::string free_file(std::string const &File)

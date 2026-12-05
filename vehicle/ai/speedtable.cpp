@@ -730,8 +730,8 @@ double TController::point_limit_end( glm::dvec3 const &Heading ) const {
 void TController::latch_point_limit( TSpeedPos const &Point ) {
 
     if( point_limit_latched( Point.evEvent ) ) { return; }
-    m_pointlimits.push_back(
-        point_limit { Point.evEvent, Point.fVelNext, Point.fDist + Point.fPointDist, Point.fPointDist, travel_direction() } );
+    m_pointlimits.emplace_back(
+        Point.evEvent, Point.fVelNext, Point.fDist + Point.fPointDist, Point.fPointDist, travel_direction() );
     if( Global.iWriteLogEnabled & 8 ) {
         WriteLog( "Speed table update for " + OwnerName() + ", latched point limit of " + Point.evEvent->m_name
             + ": " + to_string( Point.fVelNext, 0 ) + " in " + to_string( m_pointlimits.back().distance, 0 ) + " m" );

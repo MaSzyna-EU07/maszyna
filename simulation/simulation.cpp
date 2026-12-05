@@ -133,27 +133,33 @@ state_manager::init_scripting_interface() {
     simulation::test().init_result_cell();
 }
 
+namespace {
+
+// the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
+// for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
+void tellDerailment( std::string const &Name, std::string const &Text, derailment::notice const &Notice, TDynamicObject const &Vehicle ) {
+
+    if( auto *cell { Memory.find( Name ) } ) {
+        cell->UpdateValues(
+            Text,
+            Notice.velocity,
+            static_cast<double>( static_cast<int>( Notice.why ) ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( Name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
+}
+
+} // namespace
+
 void
 state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) {
 
     WriteLog( "derailment: " + derailment::describe( Notice ) );
     auto const text { derailment::cell_text( Notice ) };
-    // the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
-    // for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
-    auto const tell { [ & ]( std::string const &Name ) {
-        if( auto *cell { Memory.find( Name ) } ) {
-            cell->UpdateValues(
-                text,
-                Notice.velocity,
-                static_cast<double>( static_cast<int>( Notice.why ) ),
-                basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
-        }
-        if( auto *launched { Events.FindEvent( Name ) } ) {
-            Events.AddToQuery( launched, &Vehicle );
-        }
-    } };
-    tell( std::string( derailment_name ) );
-    tell( derailment::derailed_name( Vehicle.name() ) );
+    tellDerailment( std::string( derailment_name ), text, Notice, Vehicle );
+    tellDerailment( derailment::derailed_name( Vehicle.name() ), text, Notice, Vehicle );
     Blackbox.derailed( &Vehicle, Notice );
     test().vehicle_derailed( Vehicle, Notice );
 }
@@ -178,6 +184,22 @@ state_manager::report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::no
     } };
     tell( std::string( bufferstop_name ) );
     tell( bufferstop::cell_name( Notice.track ) );
+}
+
+void
+state_manager::report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double const Speed ) {
+
+    auto const name { std::string( run_through_name ) };
+    if( auto *cell { Memory.find( name ) } ) {
+        cell->UpdateValues(
+            ( Switch.name().empty() ? std::string( "none" ) : Switch.name() ) + " " + Vehicle.name(),
+            Speed,
+            static_cast<double>( Switch.SwitchExtension != nullptr ? Switch.SwitchExtension->CurrentIndex : 0 ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
 }
 
 // legacy method, calculates changes in simulation state over specified time

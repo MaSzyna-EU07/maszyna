@@ -260,6 +260,21 @@ void set_buffer_stop_hit(record &Entry, int Side, buffer_stop_hit const &Hit);
 // the hit the entry gives for the end (0 front, 1 rear) of the vehicle. returns: empty without the keys or for values
 // refused (an end of the track other than 0 or 1, an outcome which isn't one)
 std::optional<buffer_stop_hit> read_buffer_stop_hit(record const &Entry, int Side);
+// the damage of a switch run through from its frog end (world/switchfork.h): out of use for the rest of the run, its
+// throws refused. the entry of the switch has "runthrough 1" for it, "runthroughtold 1" once the log told that a
+// throw of it was refused, and "runthroughsplittold 1" once monitor told that a vehicle would split on it, which the log
+// tells once each. a switch which wasn't run through has none of the keys, as have the switches of the snapshots taken
+// before the damage was kept: those come back undamaged
+struct switch_damage {
+	bool runthrough{false};
+	bool told{false}; // the log told a throw of it was (or, monitor, would be) refused
+	bool splittold{false}; // monitor: the log told a vehicle running onto it from its points would split on it
+
+	bool operator==(switch_damage const &) const = default;
+};
+void set_switch_damage(record &Entry, switch_damage const &Damage);
+// the damage the entry gives; a refusal told of a switch which wasn't run through can't be, and is left out
+switch_damage read_switch_damage(record const &Entry);
 // the file to write in place of File, which is taken already: "<stem>_2<extension>", "<stem>_3<extension>"... the first
 // one which isn't. returns: File itself if it isn't taken
 std::string free_file(std::string const &File);

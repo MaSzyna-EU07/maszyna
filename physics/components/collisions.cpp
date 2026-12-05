@@ -335,9 +335,18 @@ void physics::Vehicle::derail_in_collision(DerailReason const Reason, std::strin
 
 void physics::Vehicle::derail_forked(int const Side, std::string const &Why)
 {
+	derail_at_switch(Side, derailment::reason::none, "running forked, " + Why);
+}
+
+void physics::Vehicle::derail_at_switch(int const Side, derailment::reason const Reason, std::string const &Why)
+{
 	if (false == DamageFlag.Set(VehicleDamage::derailed))
 	{
 		return;
+	}
+	if (Reason != derailment::reason::none)
+	{
+		noteDerailment(Reason);
 	}
 	// upright, the flange climbed the rail: it slides on the sleepers as one derailed by the criteria of derailment.h
 	derailOutcome = derailment::outcome::off_rails;
@@ -356,7 +365,7 @@ void physics::Vehicle::derail_forked(int const Side, std::string const &Why)
 	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
 	tear_brake_hoses(*this);
 	derailment_monitor.reset();
-	ErrorLog(std::format("Bad driving: {} derailed running forked, {}", Name, Why));
+	ErrorLog(std::format("Bad driving: {} derailed {}", Name, Why));
 }
 namespace
 {

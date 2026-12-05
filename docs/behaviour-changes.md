@@ -161,6 +161,15 @@ existing data.
   apart along, at about 18 degrees in that case. Notices: fewer neighbours pulled off by a coupling, more of the force
   of the coupling along the vehicles, a derailed train folding a little less (19 of 32 scattered trains of the unit
   test fold where 23 did). Needs: nothing; `old` and `monitor` are not affected.
+- **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
+  <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
+  and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`
+  a run-through over 60 km/h derails the vehicle doing it (cause 14). What the damage does has its own key,
+  `physics.derailment.runthrough`, default `no`: existing sceneries trail through switches set against the train in
+  ordinary play (four td.scn cases do), so the switch obeys the throws and is run over from its points as before. With
+  `yes` and `new` the switch refuses the throws of the events for the rest of the run and a vehicle running onto it from
+  its points splits on its loose blades (cause 15); with `yes` and `monitor` the log tells both, once for a switch.
+  Notices: one log line per run-through. Needs: nothing.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).
