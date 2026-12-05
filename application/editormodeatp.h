@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/editortool.h"
+#include "world/EtcsBalise.h"
 #include "world/TrackPointDefinition.h"
 
 #include <array>
@@ -102,7 +103,8 @@ class AtpTool final : public editor_tool
 	int towards{0}; // of the trains it faces: 0 both ways, 1 those running away from the camera, 2 those running towards it
 	bool withModel{true};
 	physics::AtpSystem newSystem{physics::AtpSystem::shp};
-	// a balise group of the ETCS placed: 0 at a signal, its authority given by the route ahead, 1 the order of a level transition
+	// a balise group of the ETCS placed: 0 at a signal, its authority given by the route ahead, 1 the order of a level transition,
+	// 2 the announcements of the track ahead only (track conditions, restrictions, a text), filled in once it's selected
 	int baliseKind{0};
 	int transitionLevel{1}; // 0, 1, 2, 3 the national system SHP
 	int transitionDistance{300}; // [m] from the balise group to the border
@@ -122,6 +124,7 @@ class AtpTool final : public editor_tool
 	// the selected point and its fields being edited
 	TrackPoint *selected{nullptr};
 	TrackPointDefinition draft;
+	EtcsBaliseContent etcsDraft; // what the draft transmits, of a balise group of the ETCS
 	double draftOffset{0.0}; // of the draft along its track
 	std::string status;
 	bool refused{false};

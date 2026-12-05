@@ -116,6 +116,14 @@ bool readProperty(cParser &Input, std::string const &Token, TrackPointDefinition
 	return true;
 }
 
+// a value of the data as the entry writes it: in quotes when it has a space, so it's read back whole
+std::string valueText(std::string const &Value)
+{
+	if (Value.empty() || Value.find_first_of(" 	") != std::string::npos)
+		return std::format("\"{}\"", Value);
+	return Value;
+}
+
 std::string vectorText(glm::dvec3 const &Vector)
 {
 	return std::format("{} {} {}", Vector.x, Vector.y, Vector.z);
@@ -186,7 +194,7 @@ std::string TrackPointText(TrackPointDefinition const &Definition, glm::dvec3 co
 	if (false == Definition.signal.empty())
 		text += std::format(" signal {}", Definition.signal);
 	for (auto const &[key, value] : Definition.data)
-		text += std::format(" data {} {}", key, value);
+		text += std::format(" data {} {}", key, valueText(value));
 	if (Definition.model.has_value())
 	{
 		auto const &model{*Definition.model};

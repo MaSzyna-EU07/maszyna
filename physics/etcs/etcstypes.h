@@ -98,6 +98,42 @@ struct EtcsModeArea
 	double speed{30.0}; // [km/h] in the area
 };
 
+// the track conditions (SUBSET-026 3.12.1, packets 39, 40, 67, 68): what the train is to do over a stretch of the track
+enum class EtcsTrackConditionKind
+{
+	nonStoppingArea, // the train is not to stop in it (a bridge, a tunnel)
+	tunnelStoppingArea, // the place to stop in a tunnel
+	soundHorn,
+	lowerPantograph, // a powerless section: the pantographs down
+	mainSwitchOff, // a powerless section: the main circuit breaker open (a neutral section)
+	radioHole, // no radio: the session isn't supervised
+	airTightness, // the air conditioning closed
+	regenerativeBrakeOff,
+	eddyCurrentBrakeOff,
+	magneticShoeBrakeOff,
+	bigMetalMasses, // the balises can't be read reliably
+	tractionSystem, // a change of the traction system, at its start; the value: 0 not fitted, 1 AC 25 kV, 2 AC 15 kV, 3 DC 3 kV,
+	                // 4 DC 1.5 kV, 5 DC 600/750 V
+	currentLimit, // the current the train may draw, from its start; the value [A]
+	stationPlatform // the value: the side, 1 left, 2 right, 3 both
+};
+
+struct EtcsTrackCondition
+{
+	EtcsTrackConditionKind kind{EtcsTrackConditionKind::lowerPantograph};
+	double start{0.0}; // [m] on the odometer, in a message from the head of the train
+	double length{0.0}; // [m]; 0 for a change at a place (the traction system, the current)
+	int value{0};
+};
+
+// a temporary speed restriction (packet 65)
+struct EtcsSpeedRestriction
+{
+	double start{0.0}; // [m]
+	double length{0.0}; // [m]
+	double speed{0.0}; // [km/h]
+};
+
 // a level the track orders the train to change to, at a place
 struct EtcsLevelTransition
 {
@@ -127,6 +163,8 @@ struct EtcsMessage
 	std::vector<EtcsSpeedStep> speedProfile; // the static speed profile from the place on, to the end of the authority
 	std::vector<EtcsGradientStep> gradients;
 	std::vector<EtcsModeArea> modeAreas;
+	std::vector<EtcsTrackCondition> conditions;
+	std::vector<EtcsSpeedRestriction> restrictions;
 	std::optional<EtcsLevelTransition> levelTransition;
 	bool stopIfInStaffResponsible{false}; // a balise group at a signal at stop: a train in SR passing it trips
 	bool signalAtStop{false}; // the signal of the balise group shows stop: a train in FS passing it is past its authority

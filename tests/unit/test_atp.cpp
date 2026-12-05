@@ -53,7 +53,7 @@ TEST_CASE("atp: a track point with the defaults, an SHP point both ways on the n
 TEST_CASE("atp: a track point with all its properties, written and read back the same") {
 	std::vector<std::string> problems;
 	auto const entry{
-	    "trackpoint 1 2 3 track t_12 facing against system shp kind main memcell sem_a signal A_12 data nid_c 51 data Speed 40 "
+	    "trackpoint 1 2 3 track t_12 facing against system shp kind main memcell sem_a signal A_12 data nid_c 51 data Speed 40 data text \"Roboty na torze\" "
 	    "model pkp/rezonator.t3d none offset 0.1 0 0 rotation 0 180 0 scale 1 1.5 1 endmodel endtrackpoint"};
 	auto const point{read_point(entry, problems)};
 	CHECK(problems.empty());
@@ -62,10 +62,11 @@ TEST_CASE("atp: a track point with all its properties, written and read back the
 	CHECK(point.kind == "main");
 	CHECK(point.memcell == "sem_a");
 	CHECK(point.signal == "a_12");
-	REQUIRE(point.data.size() == 2);
+	REQUIRE(point.data.size() == 3);
 	// keys are read as the names of the scenery are, the values as they're written
 	CHECK(point.data[1].first == "speed");
 	CHECK(point.data[1].second == "40");
+	CHECK(point.data[2].second == "Roboty na torze"); // a value with spaces, in quotes
 	REQUIRE(point.model.has_value());
 	CHECK(point.model->file == "pkp/rezonator.t3d");
 	CHECK(point.model->offset == glm::dvec3{0.1, 0.0, 0.0});

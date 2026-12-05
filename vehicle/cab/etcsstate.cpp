@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/dictionary.h"
 
+#include <algorithm>
 #include <format>
 #include <string>
 
@@ -43,12 +44,29 @@ std::string gradientsText(std::vector<physics::EtcsGradientStep> const &Steps)
 	return text;
 }
 
-// "<id>:<code>:<1 important>;..."
+// "<id>:<code>:<1 important>;...": a text message of the track is the code "text:<its text>", without semicolons
 std::string messagesText(std::vector<physics::EtcsTextMessage> const &Messages)
 {
 	std::string text;
 	for (auto const &message : Messages)
-		text += std::format("{}:{}:{};", message.id, message.code, message.important ? 1 : 0);
+	{
+		auto code{message.code};
+		std::ranges::replace(code, ';', ',');
+		text += std::format("{}:{}:{};", message.id, code, message.important ? 1 : 0);
+	}
+	return text;
+}
+
+// the track conditions, "<kind>:<m from the head>:<length m>:<value>:<phase>;...", the kind and the phase as the numbers of
+// physics::EtcsTrackConditionKind and physics::EtcsConditionPhase
+std::string conditionsText(std::vector<physics::EtcsConditionState> const &States)
+{
+	std::string text;
+	for (auto const &state : States)
+	{
+		auto const &condition{state.condition};
+		text += std::format("{}:{:.0f}:{:.0f}:{}:{};", static_cast<int>(condition.kind), condition.start, condition.length, condition.value, static_cast<int>(state.phase));
+	}
 	return text;
 }
 
@@ -115,6 +133,8 @@ void InsertEtcsState(dictionary_source &Dict, physics::Atp const &Atp)
 	Dict.insert("etcs_speeds", speedsText(display.speeds));
 	Dict.insert("etcs_gradients", gradientsText(display.gradients));
 	Dict.insert("etcs_messages", messagesText(display.messages));
+	Dict.insert("etcs_conditions", conditionsText(display.conditions));
+	Dict.insert("etcs_conditions_auto", display.conditionsAutomatic);
 	Dict.insert("etcs_shp_active", Atp.ShpActive());
 }
 

@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormodeatp.h"
+#include "application/editormodeatpetcs.h"
 #include "application/editormodeshared.h"
 #include "application/editorprojection.h"
 #include "editor/editorFormat.hpp"
@@ -533,6 +534,7 @@ void AtpTool::select(TrackPoint *Point)
 	if (Point == nullptr)
 		return;
 	draft = Point->Definition();
+	etcsDraft = ReadEtcsBalise(draft);
 	draftOffset = Point->Offset();
 }
 
@@ -896,19 +898,23 @@ TrackPointChanges AtpTool::FollowSignal(standing_signal const &Before, standing_
 
 void AtpTool::defineBalise(TrackPointDefinition &Definition, TTrack const &Track, double const Offset) const
 {
+	EtcsBaliseContent content;
 	if (baliseKind == 0)
 	{
 		// at a signal: the authority of the route it opens
-		Definition.kind = "signal";
+		content.authority = true;
 		bind(Definition, Track, Offset);
-		return;
 	}
-	Definition.kind = "level";
-	std::array<char const *, 4> const levels{"0", "1", "2", "shp"};
-	Definition.data.emplace_back("level", levels[std::clamp(transitionLevel, 0, 3)]);
-	Definition.data.emplace_back("distance", std::to_string(transitionDistance));
-	if (transitionLevel == 2)
-		Definition.data.emplace_back("rbc", std::to_string(transitionRbc));
+	else if (baliseKind == 1)
+	{
+		std::array const levels{physics::EtcsLevel::level0, physics::EtcsLevel::level1, physics::EtcsLevel::level2, physics::EtcsLevel::ntc};
+		EtcsBaliseLevelOrder order;
+		order.level = levels[std::clamp(transitionLevel, 0, 3)];
+		order.distance = transitionDistance;
+		order.rbc = transitionRbc;
+		content.levelOrder = order;
+	}
+	WriteEtcsBalise(content, Definition);
 }
 
 void AtpTool::placeAtSignals()
@@ -1117,11 +1123,12 @@ void AtpTool::renderNew()
 
 void AtpTool::renderBalise()
 {
-	std::array<char const *, 2> const kinds{STR_C("At a signal: the authority of its route"), STR_C("The order of a level transition")};
+	std::array<char const *, 3> const kinds{STR_C("At a signal: the authority of its route"), STR_C("The order of a level transition"), STR_C("Announcements of the track ahead")};
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::Combo("##atpbalise", &baliseKind, kinds.data(), static_cast<int>(kinds.size()));
-	item_tooltip("A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given");
-	if (baliseKind == 0)
+	item_tooltip("A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given. "
+	             "One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected");
+	if (baliseKind != 1)
 		return;
 	std::array<char const *, 4> const levels{STR_C("Level 0"), STR_C("Level 1"), STR_C("Level 2"), STR_C("SHP (national system)")};
 	ImGui::SetNextItemWidth(160.0f);
@@ -1253,10 +1260,22 @@ void AtpTool::renderSelected()
 	ImGui::SetNextItemWidth(180.0f);
 	changed = textField(STR_C("Memory cell"), draft.memcell) || changed;
 	item_tooltip("A cell the scenery switches the point by, read as a train runs over it: what it holds goes to the train with the point. Empty for a point which always acts, as an SHP resonator does");
-	ImGui::SetNextItemWidth(180.0f);
-	changed = textField(STR_C("Kind"), draft.kind) || changed;
-	item_tooltip("What the point is within its system, for a system of points of more kinds. Empty for SHP");
-	changed = renderData(draft.data) || changed;
+	if (draft.system == physics::AtpSystem::etcs)
+	{
+		// the telegram field by field: the data of the point follow it
+		if (RenderEtcsBalise(etcsDraft, false == draft.signal.empty()))
+		{
+			WriteEtcsBalise(etcsDraft, draft);
+			changed = true;
+		}
+	}
+	else
+	{
+		ImGui::SetNextItemWidth(180.0f);
+		changed = textField(STR_C("Kind"), draft.kind) || changed;
+		item_tooltip("What the point is within its system, for a system of points of more kinds. Empty for SHP");
+		changed = renderData(draft.data) || changed;
+	}
 	auto modelled{draft.model.has_value()};
 	if (ImGui::Checkbox(STR_C("Model"), &modelled))
 	{

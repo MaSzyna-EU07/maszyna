@@ -1018,6 +1018,7 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		atp.config.etcsLevel1 = systems.find("etcsl1") != std::string::npos;
 		atp.config.etcsLevel2 = systems.find("etcsl2") != std::string::npos;
 		extract_value(atp.config.tractionCutOff, "EtcsTractionCutOff", inputline, "");
+		atp.config.etcsTrainInterface = ToLower(extract_value("EtcsTrainInterface", inputline)) == "yes";
 		return true;
 	}
 

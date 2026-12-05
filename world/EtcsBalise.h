@@ -1,0 +1,67 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// what a balise group of the ETCS transmits, as the scenery gives it in the data of its trackpoint (world/TrackPointDefinition.h).
+// one description for the editor which writes it and the track side which reads it (vehicle/etcstrackside.h), after the packets
+// of UNISIG SUBSET-026 chapter 7 a scenery needs:
+//
+//   kind signal, or a signal the point belongs to   the movement authority of the route the signal opens (packets 12, 21, 27),
+//                                                   "stop if in staff responsible" at a signal at stop (137)
+//   data release <km/h>, data overlap <m>           the release speed and the overlap of that authority (15 km/h, 50 m)
+//   data level 0|1|2|shp, data distance <m>,        a level transition order (41), the session with the radio block centre (42)
+//   data rbc <id>
+//   data condition <kind>:<from m>:<length m>[:v]   a track condition (39, 40, 67, 68), the value of those which take one
+//   data tsr <km/h>:<from m>:<length m>             a temporary speed restriction (65)
+//   data mode os|sh:<from m>:<length m>[:<km/h>]    a mode profile (80): on sight or shunting
+//   data text "<text>"                              a text message (72), shown as the train passes the group
+//
+// the distances are from the balise group, the way the trains it faces run. a condition, a restriction, a mode area and a text
+// may come more than once
+
+#pragma once
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "physics/etcs/etcstypes.h"
+
+struct TrackPointDefinition;
+
+struct EtcsBaliseLevelOrder
+{
+	physics::EtcsLevel level{physics::EtcsLevel::level1};
+	double distance{300.0}; // [m] to the border
+	int rbc{1}; // of level 2
+};
+
+struct EtcsBaliseContent
+{
+	bool authority{false}; // of the route ahead: a group at a signal
+	double releaseSpeed{15.0};
+	double overlap{50.0};
+	std::optional<EtcsBaliseLevelOrder> levelOrder;
+	std::vector<physics::EtcsTrackCondition> conditions;
+	std::vector<physics::EtcsSpeedRestriction> restrictions;
+	std::vector<physics::EtcsModeArea> modeAreas;
+	std::string text;
+};
+
+// what the group transmits, read from its point; what doesn't belong to the ETCS is left out
+EtcsBaliseContent ReadEtcsBalise(TrackPointDefinition const &Point);
+// the content written into the point: its kind and the data of the ETCS, the data of other keys kept
+void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Point);
+
+// the names of the track conditions in the scenery files, and the conditions of the names
+std::string_view EtcsTrackConditionName(physics::EtcsTrackConditionKind const Kind);
+std::optional<physics::EtcsTrackConditionKind> EtcsTrackConditionNamed(std::string_view const Name);
+// the conditions which take a value: the traction system, the current [A], the side of a platform
+bool EtcsTrackConditionValued(physics::EtcsTrackConditionKind const Kind);

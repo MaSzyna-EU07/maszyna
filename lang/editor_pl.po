@@ -16750,3 +16750,186 @@ msgstr "Postaw grupy balis ETCS przy sygnalizatorach"
 
 msgid "Each signal of the kinds chosen gets a balise group of level 1 the distance given before it, unless it has one already: it gives the trains the authority of the route the signal opens. One step of the history"
 msgstr "Każdy sygnalizator wybranych rodzajów dostaje grupę balis poziomu 1 w podanej odległości przed sobą, chyba że już ją ma: daje ona pociągom zezwolenie na jazdę przebiegu, który sygnalizator otwiera. Jeden krok historii"
+
+msgid "Non-stopping area"
+msgstr "Obszar zakazu zatrzymania"
+
+msgid "Tunnel stopping area (W ETCS 14)"
+msgstr "Bezpieczne miejsce zatrzymania w tunelu (W ETCS 14)"
+
+msgid "Sound horn (W 6, W 6b, W 7, W ETCS 13)"
+msgstr "Daj sygnał Rp 1 (W 6, W 6b, W 7, W ETCS 13)"
+
+msgid "Powerless: lower the pantograph (We 1, We 2 ... We 3)"
+msgstr "Odcinek beznapięciowy: opuść pantograf (We 1, We 2 ... We 3)"
+
+msgid "Neutral section: main switch off (We 8 ... We 9)"
+msgstr "Odcinek neutralny: wyłącz wyłącznik szybki (We 8 ... We 9)"
+
+msgid "Radio hole"
+msgstr "Brak zasięgu radia"
+
+msgid "Air tightness"
+msgstr "Szczelność (zamknij wloty klimatyzacji)"
+
+msgid "Regenerative brake off (W ETCS 15)"
+msgstr "Zakaz hamowania odzyskowego (W ETCS 15)"
+
+msgid "Eddy current brake off (W ETCS 15)"
+msgstr "Zakaz hamulca wiroprądowego (W ETCS 15)"
+
+msgid "Magnetic shoe brake off (W ETCS 15)"
+msgstr "Zakaz hamulca szynowego (W ETCS 15)"
+
+msgid "Big metal masses"
+msgstr "Duże masy metalowe"
+
+msgid "Change of the traction system (We 10)"
+msgstr "Zmiana systemu zasilania (We 10)"
+
+msgid "Allowed current"
+msgstr "Dopuszczalny prąd"
+
+msgid "Station platform"
+msgstr "Peron"
+
+msgid "Movement authority"
+msgstr "Zezwolenie na jazdę"
+
+msgid "The authority of the route ahead"
+msgstr "Zezwolenie na jazdę przebiegu przed grupą"
+
+msgid "The group gives the trains the authority of the route set ahead of it: up to the first signal at stop, with the speeds of the tracks and their gradients, as the encoder at a signal does (packets 12, 21, 27). A train in staff responsible passing it while the signal shows stop trips (packet 137). On for a group at a signal"
+msgstr "Grupa daje pociągom zezwolenie na jazdę przebiegu ułożonego przed nią: do pierwszego sygnalizatora wskazującego stój, z prędkościami torów i ich pochyleniami, jak koder przy sygnalizatorze (pakiety 12, 21, 27). Pociąg w trybie SR mijający ją, gdy sygnalizator wskazuje stój, zostaje zatrzymany (pakiet 137). Włączone dla grupy przy sygnalizatorze"
+
+msgid "It belongs to a signal, but gives no authority"
+msgstr "Należy do sygnalizatora, ale nie daje zezwolenia na jazdę"
+
+msgid "Release speed (km/h)"
+msgstr "Prędkość zwolnienia (km/h)"
+
+msgid "The speed the train may approach the end of the authority at, close to it: 15 km/h; 0 to work it out on board"
+msgstr "Prędkość, z jaką pociąg może się zbliżać do końca zezwolenia w jego pobliżu: 15 km/h; 0, by wyliczył ją pokład"
+
+msgid "Overlap (m)"
+msgstr "Droga ochronna (m)"
+
+msgid "The danger point beyond the end of the authority: the overlap behind the signal, 50 m, 100 m for an entry faster than 60 km/h (Ie-4)"
+msgstr "Punkt niebezpieczny za końcem zezwolenia: droga ochronna za sygnalizatorem, 50 m, 100 m przy wjeździe szybszym niż 60 km/h (Ie-4)"
+
+msgid "Level transition"
+msgstr "Zmiana poziomu"
+
+msgid "Order a level transition"
+msgstr "Rozkaz zmiany poziomu"
+
+msgid "The trains change to the level given past the border, the distance given ahead of the group (packet 41), as the signs W ETCS 4/5 (level 1), 7/8 (level 2) and 6/9 (leaving the ETCS) mark it. Into level 2 the train calls the radio block centre given (packet 42). A transition to SHP or level 0 is acknowledged by the driver"
+msgstr "Pociągi przechodzą na podany poziom za granicą leżącą w podanej odległości przed grupą (pakiet 41), tak jak oznaczają ją wskaźniki W ETCS 4/5 (poziom 1), 7/8 (poziom 2) i 6/9 (wyjazd z ETCS). Przed poziomem 2 pociąg łączy się z podanym RBC (pakiet 42). Przejście na SHP lub poziom 0 maszynista potwierdza"
+
+msgid "Level##transition"
+msgstr "Poziom##transition"
+
+msgid "Not electrified"
+msgstr "Niezelektryfikowana"
+
+msgid "AC 25 kV 50 Hz"
+msgstr "AC 25 kV 50 Hz"
+
+msgid "AC 15 kV 16.7 Hz"
+msgstr "AC 15 kV 16,7 Hz"
+
+msgid "DC 3 kV"
+msgstr "DC 3 kV"
+
+msgid "DC 1.5 kV"
+msgstr "DC 1,5 kV"
+
+msgid "DC 600/750 V"
+msgstr "DC 600/750 V"
+
+msgid "System"
+msgstr "System"
+
+msgid "Current (A)"
+msgstr "Prąd (A)"
+
+msgid "On the left"
+msgstr "Po lewej"
+
+msgid "On the right"
+msgstr "Po prawej"
+
+msgid "On both sides"
+msgstr "Po obu stronach"
+
+msgid "Side"
+msgstr "Strona"
+
+msgid "m from the group"
+msgstr "m od grupy"
+
+msgid "m long"
+msgstr "m długości"
+
+msgid "Track conditions"
+msgstr "Warunki torowe"
+
+msgid "What the trains are to do over a stretch ahead of the group (packets 39, 40, 67, 68, 69): the ETCS announces it on the DMI as the train comes near, and a train whose interface carries them out lowers the pantographs or opens the main switch by itself. The conditions a group gives replace those the train has from where the first of them starts"
+msgstr "Co pociągi mają zrobić na odcinku przed grupą (pakiety 39, 40, 67, 68, 69): ETCS zapowiada to na DMI, gdy pociąg się zbliża, a pociąg, którego interfejs je wykonuje, sam opuszcza pantografy lub wyłącza wyłącznik szybki. Warunki podane przez grupę zastępują te, które pociąg ma, od początku pierwszego z nich"
+
+msgid "Add a track condition"
+msgstr "Dodaj warunek torowy"
+
+msgid "Temporary speed restrictions"
+msgstr "Doraźne ograniczenia prędkości"
+
+msgid "A speed the trains keep over a stretch ahead of the group, until the whole train is past it (packet 65): the speed of a restriction signed W 8, W 9 and W 14. A restriction given again over the same stretch replaces the one there"
+msgstr "Prędkość, której pociągi trzymają się na odcinku przed grupą, aż cały pociąg go minie (pakiet 65): prędkość ograniczenia oznaczonego W 8, W 9 i W 14. Ograniczenie podane ponownie na tym samym odcinku zastępuje dotychczasowe"
+
+msgid "km/h"
+msgstr "km/h"
+
+msgid "m from the group##tsr"
+msgstr "m od grupy##tsr"
+
+msgid "m long##tsr"
+msgstr "m długości##tsr"
+
+msgid "Add a restriction"
+msgstr "Dodaj ograniczenie"
+
+msgid "On sight (OS)"
+msgstr "Jazda na widoczność (OS)"
+
+msgid "Shunting (SH)"
+msgstr "Manewry (SH)"
+
+msgid "m from the group##mode"
+msgstr "m od grupy##mode"
+
+msgid "m long##mode"
+msgstr "m długości##mode"
+
+msgid "km/h##mode"
+msgstr "km/h##mode"
+
+msgid "Mode profile"
+msgstr "Profil trybów"
+
+msgid "Where the trains in full supervision change to on sight, as on a partly occupied track or on the substitute signal Sz, or to shunting, at the speed given (packet 80). The driver acknowledges the mode; without it the service brake applies after 5 s"
+msgstr "Gdzie pociągi w trybie FS przechodzą na jazdę na widoczność, jak na częściowo zajęty tor lub na sygnał zastępczy Sz, albo na manewry, z podaną prędkością (pakiet 80). Maszynista potwierdza tryb; bez tego po 5 s działa hamowanie służbowe"
+
+msgid "Add an area"
+msgstr "Dodaj obszar"
+
+msgid "Text message"
+msgstr "Komunikat tekstowy"
+
+msgid "A text the DMI shows the driver as the train passes the group (packet 72): a crossing, works on the track. Empty for none"
+msgstr "Tekst, który DMI pokazuje maszyniście, gdy pociąg mija grupę (pakiet 72): przejazd, roboty na torze. Pusty, gdy brak"
+
+msgid "Announcements of the track ahead"
+msgstr "Zapowiedzi toru przed grupą"
+
+msgid "A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given. One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected"
+msgstr "Grupa balis przy sygnalizatorze należy do sygnalizatora przed nią i daje pociągom na poziomie 1 zezwolenie na jazdę przebiegu, który sygnalizator otwiera. Grupa z rozkazem każe pociągom przejść na poziom po podanej odległości. Grupa zapowiedzi mówi pociągom o torze przed nimi: warunki torowe (odcinki neutralne, opuszczanie pantografów, sygnał Rp 1), ograniczenia prędkości, tekst; wypełnia się je po postawieniu i zaznaczeniu grupy"

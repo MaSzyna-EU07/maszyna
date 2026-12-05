@@ -371,6 +371,7 @@ set(SOURCES
 "application/editormodesrk.cpp"
 "application/editormodekm.cpp"
 "application/editormodeatp.cpp"
+"application/editormodeatpetcs.cpp"
 "application/editormodejoints.cpp"
 "application/editormodeparallel.cpp"
 "application/editormodelineside.cpp"
@@ -835,6 +836,7 @@ set(CORE_SOURCES
 "physics/etcs/etcstypes.cpp"
 "physics/etcs/etcscurves.cpp"
 "physics/etcs/etcsonboard.cpp"
+"physics/etcs/etcsconditions.cpp"
 "physics/components/snapshot.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
@@ -890,6 +892,7 @@ set(CORE_SOURCES
 "world/stationnames.cpp"
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
+"world/EtcsBalise.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/e4d/e4d_io.cpp"

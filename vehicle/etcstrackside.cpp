@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/etcstrackside.h"
 
+#include "world/EtcsBalise.h"
+
 #include "world/Event.h"
 #include "world/Segment.h"
 #include "world/Track.h"
@@ -226,6 +228,31 @@ Route walkRoute(RouteRequest const &Request)
 	return route;
 }
 
+// a stretch [from, from + length] of the balise group made one from the head of the train, which is Ahead of the group: false
+// for one already behind the head
+bool fromHead(double &Start, double &Length, double const Ahead)
+{
+	auto const end{Start + Length};
+	Start = std::max(Start - Ahead, 0.0);
+	Length = std::max(end - Ahead - Start, 0.0);
+	return end - Ahead >= 0.0;
+}
+
+// what the group announces over the track ahead: the track conditions, the temporary restrictions, the mode areas, a text
+void addAnnouncements(EtcsBaliseContent const &Content, double const Ahead, physics::EtcsMessage &Message)
+{
+	for (auto condition : Content.conditions)
+		if (fromHead(condition.start, condition.length, Ahead))
+			Message.conditions.push_back(condition);
+	for (auto restriction : Content.restrictions)
+		if (fromHead(restriction.start, restriction.length, Ahead))
+			Message.restrictions.push_back(restriction);
+	for (auto area : Content.modeAreas)
+		if (fromHead(area.start, area.length, Ahead))
+			Message.modeAreas.push_back(area);
+	Message.text = Content.text;
+}
+
 } // namespace
 
 physics::EtcsMessage RouteAhead(RouteRequest const &Request)
@@ -265,23 +292,28 @@ physics::EtcsMessage RouteAhead(RouteRequest const &Request)
 
 physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequest const &Request)
 {
+	auto const content{ReadEtcsBalise(Balise)};
+	auto const ordered{content.levelOrder.has_value() ? std::optional<physics::EtcsLevel>{content.levelOrder->level} : std::nullopt};
 	physics::EtcsMessage message;
-	auto const value = [&Balise](std::string const &Key) {
-		auto const found{std::ranges::find(Balise.data, Key, &std::pair<std::string, std::string>::first)};
-		return found != Balise.data.end() ? found->second : std::string{};
-	};
-	auto const level{value("level")};
-	auto const ordered{level == "shp" ? std::optional<physics::EtcsLevel>{physics::EtcsLevel::ntc} : physics::EtcsLevelNamed(level)};
 	// at a signal, and where level 1 begins, the authority of the route ahead: the train takes it before the border
-	auto const atSignal{false == Balise.signal.empty() || Balise.kind == "signal"};
-	if (atSignal || ordered == physics::EtcsLevel::level1)
-		message = RouteAhead(Request);
+	if (content.authority || ordered == physics::EtcsLevel::level1)
+	{
+		auto request{Request};
+		if (content.authority)
+		{
+			request.releaseSpeed = content.releaseSpeed;
+			request.overlap = content.overlap;
+		}
+		message = RouteAhead(request);
+	}
+	addAnnouncements(content, Request.ahead, message);
 	if (false == ordered.has_value())
 		return message;
 	physics::EtcsLevelTransition transition;
 	transition.level = *ordered;
-	transition.at = std::max(std::atof(value("distance").c_str()) - Request.ahead, 0.0);
-	transition.rbc = value("rbc");
+	transition.at = std::max(content.levelOrder->distance - Request.ahead, 0.0);
+	if (*ordered == physics::EtcsLevel::level2)
+		transition.rbc = std::to_string(content.levelOrder->rbc);
 	message.levelTransition = transition;
 	return message;
 }

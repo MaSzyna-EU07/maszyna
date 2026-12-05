@@ -1834,6 +1834,15 @@ class Vehicle
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
+	// what the train interface did on the orders of the track conditions of the ETCS, undone once they end
+	struct AtpOrdersFollowed
+	{
+		bool mainSwitchOff{false};
+		bool reclose{false}; // the breaker was closed when the order came
+		bool pantographsDown{false};
+	};
+	AtpOrdersFollowed atpOrders;
+	void followAtpOrders();
 	double eimicReal = 0;
 	std::string chkPath;
 	TPowerParameters SystemPowerSource; /*zrodlo mocy dla systemow sterowania/przetwornic/sprezarek*/

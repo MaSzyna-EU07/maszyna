@@ -53,6 +53,9 @@ class Atp
 		// Security: MagnetLocation, the place of the antenna: m from the end of the vehicle at the cab driven from, inwards
 		double antennaLocation{0.0};
 		double tractionCutOff{1.0}; // [s] Security: EtcsTractionCutOff, from the command of the brake to the traction gone
+		// Security: EtcsTrainInterface=Yes, the vehicle opens the main circuit breaker and lowers the pantographs over the
+		// sections the ETCS orders it to, and closes and raises them again after
+		bool etcsTrainInterface{false};
 		double maxSpeed{0.0}; // [km/h] of the vehicle
 	};
 	Config config;

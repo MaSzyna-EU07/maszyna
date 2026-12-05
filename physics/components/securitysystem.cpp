@@ -292,10 +292,34 @@ void physics::Vehicle::SecuritySystemCheck(double dt)
 	inputs.moved = travelSpeed * dt * CabActive;
 	inputs.brakePipe = brakePipe.Pressure();
 	atp.Update(inputs, dt);
+	followAtpOrders();
 
 	if (!lowVoltage.IsBatteryOn() || !radio || !radioFuse)
 	{ // wyłączenie baterii deaktywuje sprzęt
 		RadiostopSwitch(false);
+	}
+}
+
+// the orders of the track conditions the train interface carries out: the main circuit breaker opened over a neutral section and
+// closed again after it, the pantographs lowered over a powerless section and raised again
+void physics::Vehicle::followAtpOrders()
+{
+	auto const &demand{atp.Demand()};
+	if (demand.mainSwitchOff != atpOrders.mainSwitchOff)
+	{
+		atpOrders.mainSwitchOff = demand.mainSwitchOff;
+		if (demand.mainSwitchOff)
+		{
+			atpOrders.reclose = lineBreaker.IsClosed();
+			MainSwitch(false);
+		}
+		else if (atpOrders.reclose && false == atpOrders.pantographsDown)
+			MainSwitch(true);
+	}
+	if (demand.lowerPantographs != atpOrders.pantographsDown)
+	{
+		atpOrders.pantographsDown = demand.lowerPantographs;
+		DropAllPantographs(demand.lowerPantographs);
 	}
 }
 

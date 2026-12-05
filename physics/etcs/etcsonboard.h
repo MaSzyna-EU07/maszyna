@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "physics/components/atpunit.h"
+#include "physics/etcs/etcsconditions.h"
 #include "physics/etcs/etcscurves.h"
 #include "physics/etcs/etcstypes.h"
 
@@ -63,7 +64,8 @@ enum class EtcsAcknowledgement
 	onSight,
 	levelTransition, // the level announced, to a level which needs it
 	trip, // the train stands after a trip: the acknowledgement takes it to the post trip
-	brakeTestDue // "Przeprowadzić test systemu ETCS!"
+	brakeTestDue, // "Przeprowadzić test systemu ETCS!"
+	shunting // a shunting area of the mode profile reached: the acknowledgement takes the train into SH
 };
 
 // where the start of a mission is
@@ -136,6 +138,9 @@ struct EtcsDisplay
 	std::vector<EtcsGradientStep> gradients; // [m] from the head
 	std::vector<EtcsTextMessage> messages;
 	int informationSound{0}; // grows by each event the sound S_information goes with
+	// the track conditions announced, in force, ending, and ahead within the planning area, [m] from the head
+	std::vector<EtcsConditionState> conditions;
+	bool conditionsAutomatic{false}; // the train acts on them by itself: their symbols grey, not yellow
 };
 
 // the ETCS on board
@@ -149,6 +154,7 @@ class EtcsOnboard final : public AtpUnit
 		bool nationalSystem{false}; // SHP, run as the specific transmission module
 		double tractionCutOff{1.0}; // [s] of the vehicle
 		double maxSpeed{160.0}; // [km/h] of the vehicle, offered at the train data
+		bool trainInterface{false}; // the vehicle carries out the orders of the track conditions by itself
 	};
 	Config config;
 
@@ -214,6 +220,10 @@ class EtcsOnboard final : public AtpUnit
 	bool supervisesAuthority() const;
 	// what the track tells taken into what the train knows
 	void accept(EtcsMessage const &Message);
+	// what a message announces beside the authority: track conditions, temporary restrictions, mode areas, a text
+	void takeAnnouncements(EtcsMessage const &Message);
+	void modeProfile();
+	void reachModeArea(EtcsModeArea const &Area);
 	void announce(EtcsLevelTransition const &Transition);
 	// a transition to the level is announced
 	bool transitionTo(EtcsLevel const Level) const;
@@ -256,6 +266,8 @@ class EtcsOnboard final : public AtpUnit
 	std::vector<EtcsSpeedStep> staticProfile;
 	std::vector<EtcsGradientStep> gradients;
 	std::vector<EtcsModeArea> modeAreas;
+	std::vector<EtcsSpeedRestriction> restrictions;
+	EtcsTrackConditions trackConditions;
 	bool hasTransition{false};
 	EtcsLevelTransition transition;
 	bool transitionAcknowledged{false};
@@ -270,7 +282,9 @@ class EtcsOnboard final : public AtpUnit
 	std::vector<EtcsTarget> preparedTargets;
 	EtcsSupervision supervision;
 	Brakes brakes;
-	bool serviceForAcknowledgement{false}; // a level transition not acknowledged in time
+	bool serviceForAcknowledgement{false}; // a level transition, or a mode of the mode profile, not acknowledged in time
+	double modeAreaAsked{-1.0}; // [m] the start of the area of the mode profile its mode was asked for
+	double modeProfileSince{-1.0}; // [s] of the clock the mode of an area of the mode profile is to be acknowledged since
 	TestState test;
 	std::vector<EtcsTextMessage> messages;
 	int messageCounter{0};
