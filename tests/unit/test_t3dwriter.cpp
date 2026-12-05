@@ -512,10 +512,13 @@ TEST_CASE("t3d writer: a value that isn't finite is refused, naming its part, an
 		CHECK_FALSE(model.Write(path, {0.0, 0.0, 0.0}));
 	}
 	// what was there stays, nothing beside it
-	std::ifstream file{path, std::ios::binary};
-	std::stringstream content;
-	content << file.rdbuf();
-	CHECK(content.str() == "an older model");
+	{
+		// closed before the write below: Windows doesn't replace a file that is open
+		std::ifstream file{path, std::ios::binary};
+		std::stringstream content;
+		content << file.rdbuf();
+		CHECK(content.str() == "an older model");
+	}
 	CHECK(std::distance(std::filesystem::directory_iterator{folder.root()}, std::filesystem::directory_iterator{}) == 1);
 	// a whole model writes as before
 	CHECK(poleWithLamp().Write(path, {0.0, 0.0, 0.0}));
