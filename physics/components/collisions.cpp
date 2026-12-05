@@ -785,10 +785,11 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 		return;
 	}
 	auto const physical{Global.derailment == global_settings::derailment_model::physical};
-	// physics.derailment.trustlimits: under the trusted speed of the limit of the track the curve alone derails nothing,
-	// the limit is a defect of the scenery (derailment.h)
+	// physics.derailment.trustlimits: on a track whose limit the curve alone doesn't take, a defect of the scenery, the
+	// curve and the couplings derail nothing under its trusted speed (derailment.h)
 	auto const trusted{physical && Global.derailment_trust_limits &&
-	                   derailment::limited_verdict(verdict, derailment::from_track_alone(verdict, vehicle, track, travelSpeed), travelSpeed, Track.Velmax).result == derailment::outcome::none};
+	                   derailment::limited_verdict(verdict, derailment::limit_answers_for(verdict, vehicle, track, travelSpeed, Track.Velmax), travelSpeed, Track.Velmax).result ==
+	                       derailment::outcome::none};
 	if (physical && false == trusted)
 	{
 		derail(verdict, vehicle, track, Track.Name);

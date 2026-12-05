@@ -432,7 +432,7 @@ dr::verdict verdict_at(dr::vehicle_state const &Vehicle, dr::track_state const &
 // what goes of that verdict on a track with the limit [km/h]
 dr::outcome limited(dr::vehicle_state const &Vehicle, dr::track_state const &Track, double const Speed, double const Limit) {
 	auto const verdict{verdict_at(Vehicle, Track, Speed)};
-	return dr::limited_verdict(verdict, dr::from_track_alone(verdict, Vehicle, Track, Speed * kmh), Speed * kmh, Limit).result;
+	return dr::limited_verdict(verdict, dr::limit_answers_for(verdict, Vehicle, Track, Speed * kmh, Limit), Speed * kmh, Limit).result;
 }
 
 } // namespace
@@ -456,7 +456,9 @@ TEST_CASE("derailment: a speed limit too high for the curve is trusted up to its
 	SUBCASE("at 130 km/h, under the limit, it stays on the rails") {
 		auto const verdict{verdict_at(vehicle, track, 130.0)};
 		REQUIRE(verdict.result == dr::outcome::overturned);
-		CHECK(dr::from_track_alone(verdict, vehicle, track, 130.0 * kmh));
+		CHECK(dr::limit_too_high(vehicle, track, 130.0 * kmh, 140.0));
+		CHECK(dr::without_track_faults(verdict, vehicle, track, 130.0 * kmh));
+		CHECK(dr::limit_answers_for(verdict, vehicle, track, 130.0 * kmh, 140.0));
 		auto const held{dr::limited_verdict(verdict, true, 130.0 * kmh, 140.0)};
 		CHECK(held.result == dr::outcome::none);
 		// with the values of the verdict, for the log
@@ -480,7 +482,8 @@ TEST_CASE("derailment: a speed limit too high for the curve is trusted up to its
 	SUBCASE("no verdict stays none") {
 		dr::verdict none;
 		CHECK(dr::limited_verdict(none, true, 100.0 * kmh, 140.0).result == dr::outcome::none);
-		CHECK_FALSE(dr::from_track_alone(none, vehicle, track, 100.0 * kmh));
+		CHECK_FALSE(dr::without_track_faults(none, vehicle, track, 100.0 * kmh));
+		CHECK_FALSE(dr::limit_answers_for(none, vehicle, track, 100.0 * kmh, 140.0));
 	}
 	SUBCASE("the damage flags of line 107 don't take the trust from a curve the speed alone overturns in") {
 		track.damage = 31;
@@ -502,7 +505,9 @@ TEST_CASE("derailment: what the couplings, a buckle or the damage of the track b
 		track.radius = 190.0;
 		auto const verdict{verdict_at(wagon, track, 60.0)};
 		REQUIRE(verdict.result != dr::outcome::none);
-		CHECK_FALSE(dr::from_track_alone(verdict, wagon, track, 60.0 * kmh));
+		// the curve takes its limit: the wagon alone runs on at the trusted 71 km/h
+		CHECK_FALSE(dr::limit_too_high(wagon, track, 60.0 * kmh, 60.0));
+		CHECK_FALSE(dr::limit_answers_for(verdict, wagon, track, 60.0 * kmh, 60.0));
 		CHECK(limited(wagon, track, 60.0, 60.0) == verdict.result);
 		// not pushed it runs on
 		CHECK(verdict_at(pushed_wagon(0.0), track, 60.0).result == dr::outcome::none);
@@ -516,7 +521,8 @@ TEST_CASE("derailment: what the couplings, a buckle or the damage of the track b
 		track.uneven_cross = 50.0;
 		auto const verdict{verdict_at(wagon, track, 20.0)};
 		REQUIRE(verdict.result == dr::outcome::off_rails);
-		CHECK_FALSE(dr::from_track_alone(verdict, wagon, track, 20.0 * kmh));
+		CHECK_FALSE(dr::without_track_faults(verdict, wagon, track, 20.0 * kmh));
+		CHECK_FALSE(dr::limit_answers_for(verdict, wagon, track, 20.0 * kmh, 40.0));
 		CHECK(limited(wagon, track, 20.0, 40.0) == dr::outcome::off_rails);
 	}
 	SUBCASE("a buckle of a straight track") {
@@ -526,7 +532,8 @@ TEST_CASE("derailment: what the couplings, a buckle or the damage of the track b
 		track.buckle_curvature = 1.0 / 150.0;
 		auto const verdict{verdict_at(vehicle, track, 80.0)};
 		REQUIRE(verdict.result == dr::outcome::overturned);
-		CHECK_FALSE(dr::from_track_alone(verdict, vehicle, track, 80.0 * kmh));
+		CHECK_FALSE(dr::without_track_faults(verdict, vehicle, track, 80.0 * kmh));
+		CHECK_FALSE(dr::limit_too_high(vehicle, track, 80.0 * kmh, 100.0));
 		CHECK(limited(vehicle, track, 80.0, 100.0) == dr::outcome::overturned);
 	}
 	SUBCASE("a worn track tipping over a vehicle the curve alone doesn't overturn") {
@@ -540,7 +547,90 @@ TEST_CASE("derailment: what the couplings, a buckle or the damage of the track b
 		track.damage = 31;
 		auto const verdict{verdict_at(vehicle, track, speed)};
 		REQUIRE(verdict.result == dr::outcome::overturned);
-		CHECK_FALSE(dr::from_track_alone(verdict, vehicle, track, speed * kmh));
+		// the limit is too high for the curve, but the curve alone takes this speed: the damage overturns it
+		CHECK(dr::limit_too_high(vehicle, track, speed * kmh, 140.0));
+		CHECK_FALSE(dr::without_track_faults(verdict, vehicle, track, speed * kmh));
 		CHECK(limited(vehicle, track, speed, 140.0) == dr::outcome::overturned);
+	}
+}
+
+namespace {
+
+// EU07 at the head of a train braking or pushing: the force [N] in the buffers at both of its ends, coaches 24.5 m long
+// coupled to it
+dr::vehicle_state eu07_pushed(double const Compression) {
+	auto vehicle{eu07_alone()};
+	for (auto &end : vehicle.ends) {
+		end.compression = Compression;
+		end.other_length = 24.5;
+	}
+	return vehicle;
+}
+
+// the least of the forces [N] the EU07 is pushed with that overturns it or lets its flange climb on the track at the
+// speed [km/h]; none of them: 0
+double derailing_compression(dr::track_state const &Track, double const Speed) {
+	for (auto const compression : {50e3, 100e3, 200e3, 300e3, 400e3, 600e3, 800e3, 1000e3, 1500e3, 2000e3}) {
+		if (verdict_at(eu07_pushed(compression), Track, Speed).result != dr::outcome::none) {
+			return compression;
+		}
+	}
+	return 0.0;
+}
+
+} // namespace
+
+TEST_CASE("derailment: on a curve whose limit is too high, the couplings derail nothing under the trusted speed") {
+	// as on l053_noc: a 187 m curve without cant signed 120 km/h (trusted up to 137 km/h), where EU07 overturns at about
+	// 85 km/h. a train at 120 km/h is held on the rails; one braking or pushing a little under the overturning speed
+	// mustn't overturn where it doesn't
+	dr::track_state track;
+	track.radius = 187.0;
+	auto const overturning{dr::overturning_speed(187.0, 0.0, eu07, 1.435) / kmh};
+	REQUIRE(overturning > 83.0);
+	REQUIRE(overturning < 90.0);
+	auto const speed{overturning - 2.0};
+	REQUIRE(verdict_at(eu07_alone(), track, speed).result == dr::outcome::none);
+	auto const compression{derailing_compression(track, speed)};
+	REQUIRE(compression > 0.0);
+	auto const pushed{eu07_pushed(compression)};
+	auto const verdict{verdict_at(pushed, track, speed)};
+	REQUIRE(verdict.result != dr::outcome::none);
+
+	SUBCASE("at 120 km/h, at the limit, it stays on the rails") {
+		CHECK(limited(eu07_alone(), track, 120.0, 120.0) == dr::outcome::none);
+	}
+	SUBCASE("a little under the overturning speed, pushed in the buffers: held too, the limit is the defect") {
+		// the curve alone doesn't overturn it at this speed, as the guard of #546 asked; the track is classed by its
+		// trusted speed
+		CHECK(dr::limit_too_high(pushed, track, speed * kmh, 120.0));
+		CHECK(dr::without_track_faults(verdict, pushed, track, speed * kmh));
+		CHECK(limited(pushed, track, speed, 120.0) == dr::outcome::none);
+	}
+	SUBCASE("over the trusted speed the couplings derail it as before") {
+		CHECK(limited(pushed, track, 140.0, 120.0) != dr::outcome::none);
+	}
+	SUBCASE("with a limit the curve takes, the couplings derail it under the limit") {
+		// 70 km/h, trusted up to 82 km/h: under the overturning speed of the curve, so its limit is right
+		CHECK_FALSE(dr::limit_too_high(pushed, track, (speed - 5.0) * kmh, 70.0));
+		auto const slower{speed - 5.0};
+		auto const atlimit{derailing_compression(track, slower)};
+		REQUIRE(atlimit > 0.0);
+		CHECK(limited(eu07_pushed(atlimit), track, slower, 70.0) != dr::outcome::none);
+	}
+	SUBCASE("a buckle in that curve derails it under the limit") {
+		// EU07 alone at 70 km/h, the buckle bending the line with the curve by 1/150 m
+		auto buckled{track};
+		buckled.buckle_curvature = 1.0 / 150.0;
+		REQUIRE(verdict_at(eu07_alone(), track, 70.0).result == dr::outcome::none);
+		auto const buckle{verdict_at(eu07_alone(), buckled, 70.0)};
+		REQUIRE(buckle.result != dr::outcome::none);
+		CHECK(dr::limit_too_high(eu07_alone(), buckled, 70.0 * kmh, 120.0));
+		CHECK_FALSE(dr::without_track_faults(buckle, eu07_alone(), buckled, 70.0 * kmh));
+		CHECK(limited(eu07_alone(), buckled, 70.0, 120.0) == buckle.result);
+	}
+	SUBCASE("a track without a limit isn't trusted") {
+		CHECK_FALSE(dr::limit_too_high(pushed, track, speed * kmh, -1.0));
+		CHECK(limited(pushed, track, speed, -1.0) == verdict.result);
 	}
 }

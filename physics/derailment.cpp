@@ -322,26 +322,58 @@ std::optional<double> trusted_speed(double const Limit) {
 	return Limit * trusted_limit_factor + trusted_limit_margin;
 }
 
-bool from_track_alone(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double const Velocity) {
-	auto vehicle{Vehicle};
-	vehicle.ends = {};
+namespace {
+
+// the curve and the cant of the track, without a buckle, damage flags and unevenness
+track_state plain_track(track_state const &Track) {
 	track_state track;
 	track.radius = Track.radius;
 	track.cant = Track.cant;
 	track.gauge = Track.gauge;
-	switch (Verdict.result) {
+	return track;
+}
+
+// whether the criterion of the outcome holds for the vehicle on the track at the speed [m/s]
+bool criterion_holds(outcome const Result, vehicle_state const &Vehicle, track_state const &Track, double const Velocity) {
+	switch (Result) {
 	case outcome::overturned:
-		return unloading_ratio(body_acceleration(vehicle, track, Velocity), vehicle.centre_of_gravity, contact_spacing(track.gauge)) >= 1.0;
+		return unloading_ratio(body_acceleration(Vehicle, Track, Velocity), Vehicle.centre_of_gravity, contact_spacing(Track.gauge)) >= 1.0;
 	case outcome::off_rails:
-		return flange_forces(vehicle, track, Velocity).ratio() >= climbing_limit;
+		return flange_forces(Vehicle, Track, Velocity).ratio() >= climbing_limit;
 	default:
 		return false;
 	}
 }
 
-verdict limited_verdict(verdict const &Verdict, bool const TrackAlone, double const Velocity, double const Limit) {
+// whether the vehicle overturns or its flange climbs on the track at the speed [m/s]
+bool derails_on(vehicle_state const &Vehicle, track_state const &Track, double const Velocity) {
+	return criterion_holds(outcome::overturned, Vehicle, Track, Velocity) || criterion_holds(outcome::off_rails, Vehicle, Track, Velocity);
+}
+
+} // namespace
+
+bool limit_too_high(vehicle_state const &Vehicle, track_state const &Track, double const Velocity, double const Limit) {
 	auto const trusted{trusted_speed(Limit)};
-	if (Verdict.result == outcome::none || false == TrackAlone || false == trusted.has_value() || std::abs(Velocity) * 3.6 > *trusted) {
+	if (false == trusted.has_value()) {
+		return false;
+	}
+	auto vehicle{Vehicle};
+	vehicle.ends = {};
+	auto const track{plain_track(Track)};
+	return derails_on(vehicle, track, *trusted / 3.6) || derails_on(vehicle, track, Velocity);
+}
+
+bool without_track_faults(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double const Velocity) {
+	return criterion_holds(Verdict.result, Vehicle, plain_track(Track), Velocity);
+}
+
+bool limit_answers_for(verdict const &Verdict, vehicle_state const &Vehicle, track_state const &Track, double const Velocity, double const Limit) {
+	return Verdict.result != outcome::none && without_track_faults(Verdict, Vehicle, Track, Velocity) && limit_too_high(Vehicle, Track, Velocity, Limit);
+}
+
+verdict limited_verdict(verdict const &Verdict, bool const Held, double const Velocity, double const Limit) {
+	auto const trusted{trusted_speed(Limit)};
+	if (Verdict.result == outcome::none || false == Held || false == trusted.has_value() || std::abs(Velocity) * 3.6 > *trusted) {
 		return Verdict;
 	}
 	auto result{Verdict};

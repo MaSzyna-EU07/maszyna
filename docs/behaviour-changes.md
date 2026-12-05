@@ -107,10 +107,24 @@ existing data.
 - **`physics.collisions` defaults to `new`** (#379, with #377 and #378): rail vehicle collisions past the buffers
   crush the ends, a vehicle may ride up or be pushed off the track; road traffic keeps the old rule. `old` or
   `monitor` in eu07.ini bring back the earlier behaviour. Notices: harder collisions, derailments of struck vehicles,
-  crushed ends that stay until repaired (resetconsist or repair). `physics.derailment` defaults to `monitor` (the
-  legacy draw decides, the log tells what the criteria would do); `new` is opt-in. `physics.trackcheck` and
-  `couplerphysics` (slack, hysteresis and breaking of the coupler; commits c85aab4f to 226155d4, no PR number) are
-  off by default.
+  crushed ends that stay until repaired (resetconsist or repair). `physics.derailment` defaulted to `monitor` then
+  (the legacy draw decides, the log tells what the criteria would do), `new` opt-in; it defaults to `new` since the
+  entry below. `physics.trackcheck` and `couplerphysics` (slack, hysteresis and breaking of the coupler; commits
+  c85aab4f to 226155d4, no PR number) are off by default.
+- **`physics.derailment` defaults to `new`** (#631, after #546): the physical criteria
+  decide (overturning, the flange climbing the rail, a train running forked on a switch thrown under it, a coupling
+  pulling a vehicle off, the end of the track), and a derailed vehicle leaves the track and moves on the ground. The
+  legacy draw of the lateral acceleration is no longer the default. With `physics.derailment.trustlimits` (the default
+  `yes`, #546) a curve whose speed limit is too high for it derails nothing driven under 1.1 times the limit and
+  5 km/h, the forces of the couplings of a train braking or pushing there included (#631); a buckle, the damage flags
+  or the unevenness of the track still derail at any speed. The log names such a track once (`derailment monitor:
+  data: ...`). An unknown name now means `new` as well. The damage of a switch run through from its frog end (#587:
+  its throws refused, a train running onto it from its points split) has its own key, `physics.derailment.runthrough`,
+  default `no`, so with this default such a switch obeys the signaller and is run over as before; only a run-through
+  over 60 km/h derails.
+  Notices: a train driven well over the limit of a curve overturns, a switch thrown under a train derails it, a train
+  run off the end of a track goes on onto the ground. Needs: nothing; `physics.derailment monitor` in eu07.ini brings
+  back the previous default, `old` the legacy draw alone.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
