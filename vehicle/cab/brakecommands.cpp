@@ -167,16 +167,6 @@ void TTrain::OnCommand_independentbrakeset(TTrain *Train, command_data const &Co
 
 		Train->occupied->brakes.SetIndependentPosition(std::clamp(Command.param1, 0.0, 1.0));
 	}
-	/*
-	    Train->controlled->LocalBrakePos = (
-	        std::round(
-	            interpolate<double>(
-	                0.0,
-	                LocalBrakePosNo,
-	                clamp(
-	                    Command.param1,
-	                    0.0, 1.0 ) ) ) );
-	*/
 }
 
 void TTrain::OnCommand_independentbrakebailoff(TTrain *Train, command_data const &Command)
@@ -401,12 +391,6 @@ void TTrain::OnCommand_trainbrakeemergency(TTrain *Train, command_data const &Co
 	{
 
 		Train->set_train_brake(Train->occupied->brakes.driverValve->GetPos(bh_EB));
-		/*
-		        if( Train->occupied->BrakeCtrlPosNo <= 0.1 ) {
-		            // hamulec bezpieczeństwa dla wagonów
-		            Train->occupied->SetRadioStopFlag(true);
-		        }
-		*/
 	}
 }
 

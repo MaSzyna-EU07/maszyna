@@ -71,14 +71,7 @@ bool TTrain::Update(double const Deltatime)
 	updateClock();
 
 	Cabine[iCabn].Update(lowvoltagepower); // nowy sposób ustawienia animacji
-	/*
-	    if (ggZbS.SubModel)
-	    {
-	        ggZbS.UpdateValue(occupied->Handle->GetCP());
-	        ggZbS.Update();
-	    }
-	*/
-	// replacement for the above. TODO: move it to a more suitable place
+	// control pressure of the brake handle. TODO: move it to a more suitable place
 	m_brakehandlecp = occupied->brakes.driverValve->GetCP();
 
 	updateEngineGauges();
@@ -292,12 +285,6 @@ void TTrain::returnMasterController(double const Deltatime)
 	{
 		// dla ET40 i EU05 automatyczne cofanie nastawnika - i tak nie będzie to działać dobrze...
 		// TODO: use deltatime to stabilize speed
-		/*
-		            if( false == (
-		                ( input::command == user_command::mastercontrollerset )
-		                || ( input::command == user_command::mastercontrollerincrease )
-		                || ( input::command == user_command::mastercontrollerdecrease ) ) ) {
-		*/
 		if (false == (m_mastercontrollerinuse || Global.ctrlState))
 		{
 			m_mastercontrollerreturndelay -= static_cast<float>(Deltatime);
@@ -537,7 +524,7 @@ void TTrain::updateUnitStates()
 			bBrakes[i][1] = false;
 			bSlip[i] = false;
 			iUnits[i] = 0;
-			cCode[i] = 0; //'0';
+			cCode[i] = 0;
 			asCarName[i] = "";
 		}
 	}
@@ -548,11 +535,6 @@ void TTrain::updateUnitStates()
 // sets the induction motor values of the whole train and clears the slots of the units after the first in ones
 void TTrain::completeUnitStates(int const in)
 {
-	//        if (controlled == occupied)
-	//            fEIMParams[0][3] = controlled->inductionMotor.state.forceDemand; // procent zadany
-	//        else
-	//            fEIMParams[0][3] =
-	//                controlled->inductionMotor.state.forceDemand - occupied->LocalBrakeRatio(); // procent zadany
 	fEIMParams[0][3] = static_cast<float>(occupied->EimicReal());
 	fEIMParams[0][4] = std::max(fEIMParams[0][3], 0.f);
 	fEIMParams[0][5] = -std::min(fEIMParams[0][3], 0.f);
@@ -1304,8 +1286,7 @@ void TTrain::updateBrakeControllers()
 		else
 #endif
 		{
-			// else //standardowa prodedura z kranem powiązanym z klawiaturą
-			// ggBrakeCtrl.UpdateValue(double(occupied->BrakeCtrlPos));
+			// standardowa prodedura z kranem powiązanym z klawiaturą
 			ggBrakeCtrl.UpdateValue(static_cast<float>(occupied->brakes.HandlePositionSmooth()));
 			ggBrakeCtrl.Update();
 		}
@@ -1439,12 +1420,6 @@ void TTrain::updateButtons()
 	ggRadioFuseOnButton.Update();
 	ggRadioFuseOffButton.Update();
 	ggDepartureSignalButton.Update();
-	/*
-	    ggPantFrontButton.Update();
-	    ggPantRearButton.Update();
-	    ggPantFrontButtonOff.Update();
-	    ggPantRearButtonOff.Update();
-	*/
 	ggPantAllDownButton.Update();
 	ggPantSelectedDownButton.Update();
 	ggPantSelectedButton.Update();
