@@ -49,6 +49,68 @@ bool moths_fly()
 
 gfx::moths gfx::Moths;
 
+// a light point of the frame: the lamp met for the first time within the range is decided on, and gets a swarm if it's chosen
+void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Camera, unsigned int const Framestamp, double const Range)
+{
+	// the lamps of the scenery models, shining downwards (street and platform lamps; not the signals)
+	if ((Light.owner == nullptr) || (Light.part == nullptr) || (Light.direction.y > -0.5f))
+	{
+		return;
+	}
+	auto const key{std::make_pair(Light.owner, Light.part)};
+	auto lookup{m_lamps.find(key)};
+	if ((lookup != m_lamps.end()) && (glm::length(lookup->second.position - Light.position) > 0.5))
+	{
+		// another lamp in the place of the one met before (the editor took it away and put a new one)
+		if (lookup->second.model != nullptr)
+		{
+			lookup->second.model->visible(false);
+		}
+		lookup = m_lamps.end();
+		m_lamps.erase(key);
+	}
+	if (lookup == m_lamps.end())
+	{
+		if (glm::length(Light.position - Camera) > Range)
+		{
+			// decided when the lamp comes closer
+			return;
+		}
+		swarm entry;
+		entry.position = Light.position;
+		auto chosen{place_number(Light.position) < static_cast<double>(Global.moths_share)};
+		for (auto const &place : m_places)
+		{
+			if (glm::length(place - Light.position) < 1.0)
+			{
+				// the other light point of the same lamp has a swarm already
+				chosen = false;
+				break;
+			}
+		}
+		if (chosen)
+		{
+			auto const definition{"node " + std::to_string(static_cast<int>(std::ceil(Range))) + " 0 none model 0 0 0 0 " + std::string{Swarmmodel} + ".t3d none endmodel"};
+			auto *model{simulation::State.create_model(definition, "none", Light.position)};
+			if (model != nullptr)
+			{
+				// not a part of the scenery: no layer of it, not saved, not edited
+				scene::Layers.count(model->layer(), scene::layer_item::model, -1);
+				model->layer(null_handle);
+				model->m_dirty = false;
+				model->m_generated = true;
+				model->visible(false);
+				++scene::node_state_version;
+				entry.model = model;
+				m_places.emplace_back(Light.position);
+				++m_count;
+			}
+		}
+		lookup = m_lamps.emplace(key, entry).first;
+	}
+	lookup->second.seen = Framestamp;
+}
+
 void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dvec3 const &Camera, unsigned int const Framestamp)
 {
 	auto const flying{moths_fly() && (Global.moths_share > 0.f) && (Global.moths_range > 0.f)};
@@ -57,63 +119,7 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 		auto const range{static_cast<double>(Global.moths_range)};
 		for (auto const &light : Lights)
 		{
-			// the lamps of the scenery models, shining downwards (street and platform lamps; not the signals)
-			if ((light.owner == nullptr) || (light.part == nullptr) || (light.direction.y > -0.5f))
-			{
-				continue;
-			}
-			auto const key{std::make_pair(light.owner, light.part)};
-			auto lookup{m_lamps.find(key)};
-			if ((lookup != m_lamps.end()) && (glm::length(lookup->second.position - light.position) > 0.5))
-			{
-				// another lamp in the place of the one met before (the editor took it away and put a new one)
-				if (lookup->second.model != nullptr)
-				{
-					lookup->second.model->visible(false);
-				}
-				lookup = m_lamps.end();
-				m_lamps.erase(key);
-			}
-			if (lookup == m_lamps.end())
-			{
-				if (glm::length(light.position - Camera) > range)
-				{
-					// decided when the lamp comes closer
-					continue;
-				}
-				swarm entry;
-				entry.position = light.position;
-				auto chosen{place_number(light.position) < static_cast<double>(Global.moths_share)};
-				for (auto const &place : m_places)
-				{
-					if (glm::length(place - light.position) < 1.0)
-					{
-						// the other light point of the same lamp has a swarm already
-						chosen = false;
-						break;
-					}
-				}
-				if (chosen)
-				{
-					auto const definition{"node " + std::to_string(static_cast<int>(std::ceil(range))) + " 0 none model 0 0 0 0 " + std::string{Swarmmodel} + ".t3d none endmodel"};
-					auto *model{simulation::State.create_model(definition, "none", light.position)};
-					if (model != nullptr)
-					{
-						// not a part of the scenery: no layer of it, not saved, not edited
-						scene::Layers.count(model->layer(), scene::layer_item::model, -1);
-						model->layer(null_handle);
-						model->m_dirty = false;
-						model->m_generated = true;
-						model->visible(false);
-						++scene::node_state_version;
-						entry.model = model;
-						m_places.emplace_back(light.position);
-						++m_count;
-					}
-				}
-				lookup = m_lamps.emplace(key, entry).first;
-			}
-			lookup->second.seen = Framestamp;
+			meetLamp(light, Camera, Framestamp, range);
 		}
 	}
 	// the swarms of the lamps lit in this frame are shown. a swarm shown before stays so while its lamp is out of the lights of the

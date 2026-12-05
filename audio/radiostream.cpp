@@ -255,25 +255,9 @@ class content_decoder
 			case stage::size:
 			{
 				auto const character{static_cast<char>(Data[index++])};
-				if (character == '\n')
+				if (false == feedSize(character))
 				{
-					// chunk size is a hex number, optionally followed by extensions we don't care about
-					char *numberend{nullptr};
-					m_remaining = std::strtoul(m_line.c_str(), &numberend, 16);
-					if (numberend == m_line.c_str())
-					{
-						return false;
-					}
-					m_line.clear();
-					m_stage = (m_remaining > 0 ? stage::payload : stage::done);
-				}
-				else if (character != '\r')
-				{
-					m_line += character;
-					if (m_line.size() > 256)
-					{
-						return false;
-					}
+					return false;
 				}
 				break;
 			}
@@ -319,11 +303,53 @@ class content_decoder
 		separator,
 		done
 	};
+	// takes a character of the line with the chunk size. returns: false if the line is malformed
+	bool feedSize(char const Character)
+	{
+		if (Character == '\n')
+		{
+			// chunk size is a hex number, optionally followed by extensions we don't care about
+			char *numberend{nullptr};
+			m_remaining = std::strtoul(m_line.c_str(), &numberend, 16);
+			if (numberend == m_line.c_str())
+			{
+				return false;
+			}
+			m_line.clear();
+			m_stage = (m_remaining > 0 ? stage::payload : stage::done);
+		}
+		else if (Character != '\r')
+		{
+			m_line += Character;
+			if (m_line.size() > 256)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 	bool m_chunked;
 	stage m_stage{stage::size};
 	std::string m_line;
 	unsigned long m_remaining{0};
 };
+
+// mixes the channels of a decoded frame down to one, the sound is going to be emitted from a single point in the cab
+void mixDown(std::vector<std::int16_t> &Frame, int const Samplecount, int const Channels)
+{
+	if (Channels > 1)
+	{
+		for (auto index{0}; index < Samplecount; ++index)
+		{
+			auto sum{0};
+			for (auto channel{0}; channel < Channels; ++channel)
+			{
+				sum += Frame[index * Channels + channel];
+			}
+			Frame[index] = static_cast<std::int16_t>(sum / Channels);
+		}
+	}
+}
 
 } // namespace
 
@@ -675,19 +701,7 @@ radio_session::result radio_session::receive_audio(http_response const &Response
 			auto const samplecount{::drmp3dec_decode_frame(decoder.get(), input.data() + position, static_cast<int>(input.size() - position), frame.data(), &info)};
 			if (samplecount > 0)
 			{
-				if (info.channels > 1)
-				{
-					// mix the channels down, the sound is going to be emitted from a single point in the cab
-					for (auto index{0}; index < samplecount; ++index)
-					{
-						auto sum{0};
-						for (auto channel{0}; channel < info.channels; ++channel)
-						{
-							sum += frame[index * info.channels + channel];
-						}
-						frame[index] = static_cast<std::int16_t>(sum / info.channels);
-					}
-				}
+				mixDown(frame, samplecount, info.channels);
 				m_owner.store(frame.data(), static_cast<std::size_t>(samplecount), static_cast<unsigned int>(info.sample_rate), m_generation);
 				m_delivered = true;
 				junksize = 0;

@@ -59,6 +59,17 @@ std::string trim(std::string const &Text)
 	return Text.substr(first, last - first + 1);
 }
 
+// moves the two most recent samples of station audio on, by the whole samples the phase has passed
+void advanceInput(double &Phase, std::array<std::int16_t, 2> &Samples, std::vector<std::int16_t> const &Input, std::size_t &Index)
+{
+	while (Phase >= 1.0)
+	{
+		Samples[0] = Samples[1];
+		Samples[1] = (Index < Input.size() ? Input[Index++] : 0);
+		Phase -= 1.0;
+	}
+}
+
 } // namespace
 
 // filter designs follow the audio eq cookbook by Robert Bristow-Johnson
@@ -347,12 +358,7 @@ void fm_radio::generate_chunk(control_block const &Control, std::size_t const Sa
 			for (std::size_t index{0}; index < Samplecount; ++index)
 			{
 				m_inputphase += step;
-				while (m_inputphase >= 1.0)
-				{
-					m_inputsamples[0] = m_inputsamples[1];
-					m_inputsamples[1] = (inputindex < m_input.size() ? m_input[inputindex++] : 0);
-					m_inputphase -= 1.0;
-				}
+				advanceInput(m_inputphase, m_inputsamples, m_input, inputindex);
 				m_chunk[index] = static_cast<std::int16_t>(m_inputsamples[0] + (m_inputsamples[1] - m_inputsamples[0]) * m_inputphase);
 			}
 			reception = carrier;
