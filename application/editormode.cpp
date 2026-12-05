@@ -1759,8 +1759,17 @@ bool editor_mode::update()
             // free view none
             m_cabview = cabview;
             FreeFlyModeFlag = false == cabview;
+            display_cab(cabview ? panel.vehicle() : nullptr);
             if (false == cabview)
+            {
+                // the free camera has its angles in the world: the line it looked along in the cab is turned into them
+                if (Camera.m_owner != nullptr)
+                {
+                    auto const ahead{Camera.LookAt - Camera.Pos};
+                    Camera.Angle.y += static_cast<float>(std::atan2(-ahead.x, -ahead.z));
+                }
                 Camera.m_owner = nullptr;
+            }
             else if (Camera.m_owner != panel.vehicle())
             {
                 Camera.m_owner = panel.vehicle();
@@ -5857,6 +5866,10 @@ bool editor_mode::enter_cab(TDynamicObject &Vehicle)
 	auto *train{simulation::Trains.find(Vehicle.name())};
 	if (train == nullptr)
 	{
+		// a vehicle nobody drives has no cab taken, and the driver would sit in the room between the cabs: the one taken is the front
+		// cab, the one a player gets into
+		if ((Vehicle.Mechanik == nullptr) && (Vehicle.physics->CabOccupied() == 0))
+			Vehicle.physics->SetCabOccupied(1);
 		train = new TTrain();
 		if (false == train->Init(&Vehicle))
 		{
@@ -5871,16 +5884,43 @@ bool editor_mode::enter_cab(TDynamicObject &Vehicle)
 	simulation::Train = train;
 	if ((Vehicle.mdKabina == nullptr) || (Vehicle.mdKabina == Vehicle.mdModel))
 		return false;
-	// in the seat of the driver, looking ahead from the cab taken
-	auto const side{Vehicle.OccupiedCab() < 0 ? -1.0 : 1.0};
-	auto const look{Vehicle.VectorFront() * side};
-	Camera.Pos = Vehicle.GetWorldPosition(train->pMechSittingPosition);
-	Camera.Angle = glm::vec3(0.0f, static_cast<float>(std::atan2(-look.x, -look.z)), 0.0f);
+	// in the seat of the driver, looking ahead from the cab taken: the camera of a vehicle looks at LookAt, and its angles are the
+	// turn of the head from there (TCamera::SetMatrix)
 	Camera.m_owner = &Vehicle;
 	Camera.m_owneroffset = train->pMechSittingPosition;
+	Camera.Angle = glm::vec3(0.0f);
+	aim_cab_camera();
 	Global.pCamera = Camera;
 	ui()->set_status(format(STR_C("In the cab of %s; the editor draws it while the cab is edited"), Vehicle.name().c_str()));
 	return true;
+}
+
+void editor_mode::aim_cab_camera()
+{
+	// as the camera of the driver: at its place in the vehicle, looking ahead of the cab taken, upright with the vehicle
+	// (driver_mode::CabView)
+	auto const *vehicle{Camera.m_owner};
+	auto const side{vehicle->OccupiedCab() < 0 ? -1.0 : 1.0};
+	Camera.Pos = vehicle->GetWorldPosition(Camera.m_owneroffset);
+	Camera.LookAt = Camera.Pos + vehicle->VectorFront() * 5.0 * side;
+	Camera.vUp = vehicle->VectorUp();
+}
+
+void editor_mode::display_cab(TDynamicObject *Vehicle)
+{
+	// the vehicle whose cab was drawn is as it was
+	if (m_cabdisplayed.has_value())
+	{
+		if (auto *before{simulation::Vehicles.find(m_cabdisplayed->first)}; before != nullptr)
+			before->bDisplayCab = m_cabdisplayed->second;
+		m_cabdisplayed.reset();
+	}
+	if (Vehicle == nullptr)
+		return;
+	// the cab model drawn in place of the low poly inside of the vehicle, as when the driver gets in (driver_mode::InOutKey): the
+	// cab is the model the panel edits
+	m_cabdisplayed.emplace(Vehicle->name(), Vehicle->bDisplayCab);
+	Vehicle->bDisplayCab = true;
 }
 
 void editor_mode::place_model_file(std::string const &File, std::string const &Parameters)
@@ -7614,7 +7654,7 @@ void editor_mode::update_camera(double const Deltatime)
     Camera.Update();
     // in the cab the camera moves with the vehicle, by its offset in it, as the camera of the driver does
     if (m_cabview && Camera.m_owner != nullptr)
-        Camera.Pos = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset);
+        aim_cab_camera();
     if (Global.EditorOrtho)
     {
         Camera.Angle.x = -M_PI_2;
@@ -7817,6 +7857,9 @@ void editor_mode::exit()
 {
     // a pantograph held down by the model panel would cut the power of the vehicle driven next, one held up would rise without air
     ui()->model_panel().release_holds();
+    // the cab drawn for the editor is drawn as it was before
+    display_cab(nullptr);
+    m_cabview = false;
     // the vehicle driven before a cab was entered in the editor is the player's again
     if (m_driven_before_cab.has_value())
     {

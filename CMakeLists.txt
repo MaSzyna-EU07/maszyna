@@ -881,6 +881,8 @@ set(CORE_SOURCES
 "model/clip.cpp"
 # the text of the T3D models as the editor of the models changes it
 "model/t3dedit.cpp"
+# which T3D files include which, for the editor to say how many models a change of a file included changes
+"model/t3dusers.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"

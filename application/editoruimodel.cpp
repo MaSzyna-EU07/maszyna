@@ -706,7 +706,9 @@ bool transform_edits(t3d_edit::Submodel const &Record, bool const Turned, glm::m
 	{
 		auto const value{element(matrix, idx)};
 		auto const old{element(Record.matrix, idx)};
-		if (std::abs(value - old) > 1e-6f * std::max(1.f, std::abs(old)))
+		// what the floats the change went through leave (1 coming back as 1.000002) isn't a change: a hundredth of a millimetre is less
+		// than anyone moves a part
+		if (std::abs(value - old) > 1e-5f * std::max(1.f, std::abs(old)))
 		{
 			Edits.push_back({Record.transform[idx], t3d_edit::Number(value)});
 		}
@@ -912,7 +914,7 @@ void eu07m_model_panel::open(target const &Target)
 	m_path.clear();
 	m_problem.clear();
 	m_model = eu07m::model{};
-	t3dText = t3d_edit::Document{};
+	t3dFiles.clear();
 	t3dLinks.clear();
 	m_submodels.clear();
 	m_boxes.clear();
@@ -937,12 +939,15 @@ bool eu07m_model_panel::load(TModel3d &Model)
 		return false;
 	}
 	std::string error;
-	if (auto text{whole_file(path)}; (false == text.has_value()) || (false == t3d_edit::Parse(std::move(*text), t3dText, error)))
+	T3dFile own{path, t3d_edit::FileKey(Model.NameGet() + ".t3d"), {}};
+	if (auto text{whole_file(path)}; (false == text.has_value()) || (false == t3d_edit::Parse(std::move(*text), own.text, error)))
 	{
 		auto const reason{error.empty() ? std::string{STR_C("the file can't be opened")} : error};
 		m_problem = std::vformat(STR("The .t3d file of the model can't be read: {}"), std::make_format_args(reason));
 		return false;
 	}
+	t3dFiles.push_back(std::move(own));
+	readIncludes(0, 0);
 	// the model held while it's edited: made of the model as the game has it, its nodes in the order of the submodels
 	std::vector<std::string> faults;
 	m_model = eu07m::convert(Model, faults);
@@ -963,14 +968,50 @@ bool eu07m_model_panel::load(TModel3d &Model)
 	return true;
 }
 
+void eu07m_model_panel::readIncludes(std::size_t const File, int const Depth)
+{
+	// the game follows the includes as deep as they go; a file which includes itself is read once here
+	constexpr int deepest{16};
+	if (Depth >= deepest)
+	{
+		return;
+	}
+	auto const included{t3dFiles[File].text.included};
+	for (auto const &include : included)
+	{
+		auto name{t3d_edit::FileKey(include.file)};
+		if (std::ranges::any_of(t3dFiles, [&name](T3dFile const &Read) { return Read.name == name; }))
+		{
+			continue;
+		}
+		// named from the folder of the game, as the game opens it
+		auto path{FileCased(include.file)};
+		std::string error;
+		T3dFile read{std::move(path), std::move(name), {}};
+		if (read.path.empty())
+		{
+			continue;
+		}
+		if (auto text{whole_file(read.path)}; (false == text.has_value()) || (false == t3d_edit::Parse(std::move(*text), read.text, error)))
+		{
+			continue;
+		}
+		t3dFiles.push_back(std::move(read));
+		readIncludes(t3dFiles.size() - 1, Depth + 1);
+	}
+}
+
 void eu07m_model_panel::linkText(bool const Keep)
 {
-	// the submodels of the text by their parent and their name; a pair the file has twice can't be told apart
-	std::map<std::pair<std::string, std::string>, std::vector<std::size_t>> records;
-	for (std::size_t idx = 0; idx < t3dText.submodels.size(); ++idx)
+	// the submodels of the files by their parent and their name; a pair written twice can't be told apart
+	std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::size_t, std::size_t>>> records;
+	for (std::size_t file = 0; file < t3dFiles.size(); ++file)
 	{
-		auto const &record{t3dText.submodels[idx]};
-		records[{lowered(record.parent), lowered(record.name)}].push_back(idx);
+		auto const &submodels{t3dFiles[file].text.submodels};
+		for (std::size_t idx = 0; idx < submodels.size(); ++idx)
+		{
+			records[{lowered(submodels[idx].parent), lowered(submodels[idx].name)}].emplace_back(file, idx);
+		}
 	}
 	std::vector<std::pair<std::string, std::string>> keys;
 	std::map<std::pair<std::string, std::string>, std::size_t> counts;
@@ -987,9 +1028,13 @@ void eu07m_model_panel::linkText(bool const Keep)
 	{
 		auto const *submodel{m_submodels[idx]};
 		T3dLink link;
-		if (auto const found{records.find(keys[idx])}; (found != records.end()) && (found->second.size() == 1) && (counts[keys[idx]] == 1) && t3dText.submodels[found->second.front()].complete)
+		if (auto const found{records.find(keys[idx])}; (found != records.end()) && (found->second.size() == 1) && (counts[keys[idx]] == 1))
 		{
-			link.record = found->second.front();
+			if (auto const [file, record]{found->second.front()}; t3dFiles[file].text.submodels[record].complete)
+			{
+				link.file = file;
+				link.record = record;
+			}
 		}
 		if (auto const kept{previous.find(submodel)}; Keep && (kept != previous.end()))
 		{
@@ -1029,7 +1074,7 @@ void eu07m_model_panel::linkAxes(std::uint32_t const Node, T3dLink &Link) const
 		Link.axesKnown = up.axesKnown && ((false == up.turned) || animated || up.record.has_value());
 	}
 	auto const animated{(m_submodels[Node]->Flags() & 0x4000) != 0};
-	Link.turnsChildren = Link.turned && (false == animated) && Link.record.has_value() && t3dText.submodels[*Link.record].identity;
+	Link.turnsChildren = Link.turned && (false == animated) && Link.record.has_value() && t3dFiles[Link.file].text.submodels[*Link.record].identity;
 }
 
 void eu07m_model_panel::render_unsaved_popup()
@@ -1636,10 +1681,11 @@ void eu07m_model_panel::render_selection()
 	{
 		renderMotion(*moving);
 	}
+	renderSource(index);
 	if (false == writable(index))
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, warning_colour);
-		ImGui::TextWrapped("%s", STR_C("This part can't be changed here: it comes from another file the .t3d includes, or the .t3d gives its name to another part as well."));
+		ImGui::TextWrapped("%s", STR_C("This part can't be changed here: another part of the model has the same name, or the file it comes from can't be read."));
 		ImGui::PopStyleColor();
 		ImGui::PopItemWidth();
 		return;
@@ -2496,17 +2542,11 @@ void eu07m_model_panel::fly_to_vehicle(TDynamicObject const &Vehicle) const
 
 void eu07m_model_panel::save()
 {
-	if (m_path.empty())
+	if (m_path.empty() || t3dFiles.empty())
 	{
 		return;
 	}
-	// a file changed on the disk since it was read isn't written over: that change would be lost
-	if (auto const disk{whole_file(m_path)}; (false == disk.has_value()) || (*disk != t3dText.text))
-	{
-		m_message = STR("Not saved: the .t3d was changed on the disk since the model was opened here. Open the model again to see that change.");
-		return;
-	}
-	std::vector<t3d_edit::Edit> edits;
+	std::vector<std::vector<t3d_edit::Edit>> edits(t3dFiles.size());
 	std::string appended;
 	std::string fault;
 	auto done{removedEdits(edits, fault)};
@@ -2516,33 +2556,38 @@ void eu07m_model_panel::save()
 	}
 	if (done && (false == appended.empty()))
 	{
-		// the lights added go at the end, after the parts they hang on
-		auto const end{t3dText.text.size()};
-		edits.push_back({{end, end}, (t3dText.text.ends_with('\n') ? std::string{} : t3dText.newline) + appended});
-	}
-	std::string text;
-	if (done && (false == t3d_edit::Apply(t3dText.text, edits, text)))
-	{
-		fault = STR("the changes overlap in the file");
-		done = false;
+		// the lights added go at the end of the .t3d of the model, after the parts they hang on
+		auto const &own{t3dFiles.front().text};
+		auto const end{own.text.size()};
+		edits.front().push_back({{end, end}, (own.text.ends_with('\n') ? std::string{} : own.newline) + appended});
 	}
 	if (false == done)
 	{
 		m_message = std::vformat(STR("Not saved: {}"), std::make_format_args(fault));
 		return;
 	}
-	if (false == write_whole(m_path, text))
+	// every file is made before any is written: a fault leaves them all as they were
+	std::vector<std::pair<std::size_t, std::string>> written;
+	if (false == editedTexts(edits, written))
 	{
-		m_message = STR("Not saved: the file can't be written");
 		return;
 	}
-	// what the file holds now is where the next save starts from
-	std::string error;
-	t3d_edit::Parse(text, t3dText, error);
+	for (auto const &[file, text] : written)
+	{
+		if (false == write_whole(t3dFiles[file].path, text))
+		{
+			auto const name{std::filesystem::path{t3dFiles[file].path}.filename().string()};
+			m_message = std::vformat(STR("Not saved: {} can't be written"), std::make_format_args(name));
+			return;
+		}
+		// what the file holds now is where the next save starts from
+		std::string error;
+		t3d_edit::Parse(text, t3dFiles[file].text, error);
+	}
 	linkText(true);
 	m_dirty = false;
 	auto const aside{setBinaryAside()};
-	m_message = STR("Saved into the .t3d. The game shows the change when it loads the model again, the next time the scenery is opened.");
+	m_message = savedMessage(written);
 	if (false == aside.empty())
 	{
 		m_message += ' ';
@@ -2550,7 +2595,7 @@ void eu07m_model_panel::save()
 	}
 }
 
-bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<t3d_edit::Edit> &Edits, std::string &Appended, std::string &Fault) const
+bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Appended, std::string &Fault) const
 {
 	auto const &node{m_model.nodes[Node]};
 	auto const local{eu07m::local_transform(m_model, Node)};
@@ -2566,7 +2611,7 @@ bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<t3d_edit
 			return false;
 		}
 		auto const matrix{childrenTurned(node.parent) ? t3d_edit::AxesTurn() * local : local};
-		Appended += t3d_edit::LightText(m_model.string(m_model.nodes[static_cast<std::size_t>(node.parent)].name), m_model.string(node.name), matrix, t3d_light(*light, nullptr), t3dText.newline);
+		Appended += t3d_edit::LightText(m_model.string(m_model.nodes[static_cast<std::size_t>(node.parent)].name), m_model.string(node.name), matrix, t3d_light(*light, nullptr), t3dFiles.front().text.newline);
 		return true;
 	}
 	auto const &link{found->second};
@@ -2580,12 +2625,14 @@ bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<t3d_edit
 	if (false == writable(Node))
 	{
 		auto const name{part_name(Node)};
-		Fault = std::vformat(STR("{} isn't written in the .t3d itself, so its change can't be saved"), std::make_format_args(name));
+		Fault = std::vformat(STR("{} isn't written in the .t3d or the files it includes, so its change can't be saved"), std::make_format_args(name));
 		return false;
 	}
-	auto const &record{t3dText.submodels[*link.record]};
+	auto const &file{t3dFiles[link.file].text};
+	auto const &record{file.submodels[*link.record]};
+	auto &changes{Edits[link.file]};
 	// the change of the place is the same in the file: the turn the game gave the axes is taken off it and put back
-	if (moved && (false == transform_edits(record, link.turned, local * glm::inverse(link.local), Edits)))
+	if (moved && (false == transform_edits(record, link.turned, local * glm::inverse(link.local), changes)))
 	{
 		auto const name{part_name(Node)};
 		Fault = std::vformat(STR("the place of {} isn't a number"), std::make_format_args(name));
@@ -2593,16 +2640,16 @@ bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<t3d_edit
 	}
 	if (ranged)
 	{
-		std::ranges::move(t3d_edit::RangeEdits(record, node.range_min_sq, node.range_max_sq), std::back_inserter(Edits));
+		std::ranges::move(t3d_edit::RangeEdits(record, node.range_min_sq, node.range_max_sq), std::back_inserter(changes));
 	}
 	if (lit && light.has_value())
 	{
-		std::ranges::move(t3d_edit::LightEdits(record, t3d_light(*light, &record.settings), t3dText.newline), std::back_inserter(Edits));
+		std::ranges::move(t3d_edit::LightEdits(record, t3d_light(*light, &record.settings), file.newline), std::back_inserter(changes));
 	}
 	return true;
 }
 
-bool eu07m_model_panel::removedEdits(std::vector<t3d_edit::Edit> &Edits, std::string &Fault) const
+bool eu07m_model_panel::removedEdits(std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Fault) const
 {
 	for (auto const &[part, link] : t3dLinks)
 	{
@@ -2612,12 +2659,114 @@ bool eu07m_model_panel::removedEdits(std::vector<t3d_edit::Edit> &Edits, std::st
 		}
 		if (false == link.record.has_value())
 		{
-			Fault = STR("a part taken out isn't written in the .t3d itself");
+			Fault = STR("a part taken out isn't written in the .t3d or the files it includes");
 			return false;
 		}
-		Edits.push_back({t3dText.submodels[*link.record].whole, std::string{}});
+		Edits[link.file].emplace_back(t3dFiles[link.file].text.submodels[*link.record].whole, std::string{});
 	}
 	return true;
+}
+
+std::optional<std::size_t> eu07m_model_panel::fileOf(std::uint32_t const Node) const
+{
+	if (Node >= m_submodels.size())
+	{
+		return std::nullopt;
+	}
+	auto const found{t3dLinks.find(m_submodels[Node])};
+	if ((found == t3dLinks.end()) || (false == found->second.record.has_value()))
+	{
+		return std::nullopt;
+	}
+	return found->second.file;
+}
+
+void eu07m_model_panel::renderSource(std::uint32_t const Node)
+{
+	auto const file{fileOf(Node)};
+	if ((false == file.has_value()) || (*file == 0))
+	{
+		return;
+	}
+	auto const &name{t3dFiles[*file].name};
+	ImGui::TextWrapped("%s", std::vformat(STR("From the file {}, which the .t3d of the model includes. A change of this part is saved into that file."), std::make_format_args(name)).c_str());
+	// the models of the game read once, on a thread of their own, the first time a part of a file included is picked
+	includeIndex.Start(std::filesystem::current_path(), {std::filesystem::path{"dynamic"}, std::filesystem::path{"models"}});
+	if (false == includeIndex.Ready())
+	{
+		auto const read{includeIndex.FilesRead()};
+		auto const found{includeIndex.FilesFound()};
+		ImGui::TextDisabled("%s", std::vformat(STR("Counting the models which include it: {} of {} files read"), std::make_format_args(read, found)).c_str());
+		return;
+	}
+	auto const users{includeIndex.Users(name)};
+	auto const count{users.size()};
+	ImGui::PushStyleColor(ImGuiCol_Text, warning_colour);
+	ImGui::TextWrapped("%s", std::vformat(STR("The number of .t3d files which include it, directly or through other files: {}. A change saved here changes all of them."), std::make_format_args(count)).c_str());
+	ImGui::PopStyleColor();
+	if ((count > 0) && ImGui::TreeNode(STR_C("Which files")))
+	{
+		for (auto const &user : users)
+		{
+			ImGui::TextUnformatted(user.c_str());
+		}
+		ImGui::TreePop();
+	}
+}
+
+bool eu07m_model_panel::editedTexts(std::vector<std::vector<t3d_edit::Edit>> const &Edits, std::vector<std::pair<std::size_t, std::string>> &Written)
+{
+	// with no change at all the .t3d of the model is written as it was, as a save always did
+	auto const unchanged{std::ranges::all_of(Edits, [](std::vector<t3d_edit::Edit> const &Changes) { return Changes.empty(); })};
+	for (std::size_t file = 0; file < t3dFiles.size(); ++file)
+	{
+		if (Edits[file].empty() && ((file > 0) || (false == unchanged)))
+		{
+			continue;
+		}
+		// a file changed on the disk since it was read isn't written over: that change would be lost
+		if (auto const disk{whole_file(t3dFiles[file].path)}; (false == disk.has_value()) || (*disk != t3dFiles[file].text.text))
+		{
+			auto const name{std::filesystem::path{t3dFiles[file].path}.filename().string()};
+			m_message = std::vformat(STR("Not saved: {} was changed on the disk since the model was opened here. Open the model again to see that change."), std::make_format_args(name));
+			return false;
+		}
+		std::string text;
+		if (false == t3d_edit::Apply(t3dFiles[file].text.text, Edits[file], text))
+		{
+			auto const overlap{std::string{STR("the changes overlap in the file")}};
+			m_message = std::vformat(STR("Not saved: {}"), std::make_format_args(overlap));
+			return false;
+		}
+		Written.emplace_back(file, std::move(text));
+	}
+	return true;
+}
+
+std::string eu07m_model_panel::savedMessage(std::vector<std::pair<std::size_t, std::string>> const &Written) const
+{
+	auto const own{std::ranges::any_of(Written, [](std::pair<std::size_t, std::string> const &File) { return File.first == 0; })};
+	std::string message{own ? STR("Saved into the .t3d. The game shows the change when it loads the model again, the next time the scenery is opened.")
+	                        : STR("Saved. The game shows the change when it loads the model again, the next time the scenery is opened.")};
+	for (auto const &written : Written)
+	{
+		if (written.first == 0)
+		{
+			continue;
+		}
+		auto const &name{t3dFiles[written.first].name};
+		message += ' ';
+		if (includeIndex.Ready())
+		{
+			auto const count{includeIndex.Users(name).size()};
+			message += std::vformat(STR("Written into {} too, which this many .t3d files include: {}."), std::make_format_args(name, count));
+		}
+		else
+		{
+			message += std::vformat(STR("Written into {} too: every model which includes it changes with it."), std::make_format_args(name));
+		}
+	}
+	return message;
 }
 
 bool eu07m_model_panel::writable(std::uint32_t const Node) const

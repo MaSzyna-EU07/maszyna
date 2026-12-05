@@ -17245,3 +17245,39 @@ msgstr "Pozioma (niebieska)"
 
 msgid "Moves in the game"
 msgstr "Rusza się w grze"
+
+msgid "Not saved: {} was changed on the disk since the model was opened here. Open the model again to see that change."
+msgstr "Nie zapisano: plik {} zmienił się na dysku, odkąd model został tu otwarty. Otwórz model ponownie, żeby zobaczyć tę zmianę."
+
+msgid "Not saved: {} can't be written"
+msgstr "Nie zapisano: nie można zapisać pliku {}"
+
+msgid "{} isn't written in the .t3d or the files it includes, so its change can't be saved"
+msgstr "{} nie jest zapisana w pliku .t3d ani w plikach, które on dołącza, więc jej zmiany nie da się zapisać"
+
+msgid "a part taken out isn't written in the .t3d or the files it includes"
+msgstr "usuniętej części nie ma w pliku .t3d ani w plikach, które on dołącza"
+
+msgid "From the file {}, which the .t3d of the model includes. A change of this part is saved into that file."
+msgstr "Z pliku {}, który dołącza plik .t3d modelu. Zmiana tej części zostanie zapisana w tamtym pliku."
+
+msgid "Counting the models which include it: {} of {} files read"
+msgstr "Liczę modele, które go dołączają: przeczytano {} z {} plików"
+
+msgid "The number of .t3d files which include it, directly or through other files: {}. A change saved here changes all of them."
+msgstr "Liczba plików .t3d, które go dołączają, wprost albo przez inne pliki: {}. Zapisana tu zmiana zmieni je wszystkie."
+
+msgid "Which files"
+msgstr "Które pliki"
+
+msgid "Saved. The game shows the change when it loads the model again, the next time the scenery is opened."
+msgstr "Zapisano. Gra pokaże zmianę, gdy ponownie wczyta model, czyli przy następnym otwarciu scenerii."
+
+msgid "Written into {} too, which this many .t3d files include: {}."
+msgstr "Zapisano też w {}; liczba plików .t3d, które go dołączają: {}."
+
+msgid "Written into {} too: every model which includes it changes with it."
+msgstr "Zapisano też w {}: zmienia się każdy model, który go dołącza."
+
+msgid "This part can't be changed here: another part of the model has the same name, or the file it comes from can't be read."
+msgstr "Tej części nie można tu zmienić: inna część modelu ma tę samą nazwę albo nie da się odczytać pliku, z którego pochodzi."

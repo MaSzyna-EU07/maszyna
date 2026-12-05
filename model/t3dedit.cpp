@@ -351,7 +351,98 @@ void range_edit(std::vector<Edit> &Edits, Span const &Where, float const Written
 	}
 }
 
+bool space(char const Character)
+{
+	return (Character == ' ') || (Character == '\t') || (Character == '\r') || (Character == '\n');
+}
+
+// the place is in a comment: after // in its line, or after a /* not closed before it
+bool in_comment(std::string_view const Text, std::size_t const At)
+{
+	auto const line{Text.rfind('\n', At)};
+	auto const begin{line == std::string_view::npos ? 0 : line + 1};
+	if (Text.substr(begin, At - begin).find("//") != std::string_view::npos)
+	{
+		return true;
+	}
+	auto const opened{Text.rfind("/*", At)};
+	if (opened == std::string_view::npos)
+	{
+		return false;
+	}
+	auto const closed{Text.find("*/", opened + 2)};
+	return (closed == std::string_view::npos) || (closed > At);
+}
+
+// the file of the include which starts at At, and where it ends; none when the word there isn't include
+std::optional<std::pair<std::string, std::size_t>> include_at(std::string_view const Text, std::size_t const At)
+{
+	constexpr std::string_view keyword{"include"};
+	if (((At > 0) && (false == space(Text[At - 1]))) || (At + keyword.size() >= Text.size()) || (false == space(Text[At + keyword.size()])))
+	{
+		return std::nullopt;
+	}
+	if (lowered(Text.substr(At, keyword.size())) != keyword)
+	{
+		return std::nullopt;
+	}
+	auto begin{At + keyword.size()};
+	while ((begin < Text.size()) && space(Text[begin]))
+	{
+		++begin;
+	}
+	auto end{begin};
+	while ((end < Text.size()) && (false == space(Text[end])))
+	{
+		++end;
+	}
+	if (end == begin)
+	{
+		return std::nullopt;
+	}
+	return std::pair{std::string{Text.substr(begin, end - begin)}, end};
+}
+
 } // namespace
+
+std::vector<std::string> IncludedFiles(std::string_view const Text)
+{
+	// the word is looked for as the files write it, in lowercase, with a capital or in capitals: a search for the rest of it goes
+	// through the geometry, which has no n, fast
+	std::vector<std::size_t> starts;
+	for (std::string_view const tail : {std::string_view{"nclude"}, std::string_view{"NCLUDE"}})
+	{
+		for (auto at{Text.find(tail, 1)}; at != std::string_view::npos; at = Text.find(tail, at + tail.size()))
+		{
+			starts.push_back(at - 1);
+		}
+	}
+	std::ranges::sort(starts);
+	std::vector<std::string> files;
+	for (auto const at : starts)
+	{
+		if (auto const include{include_at(Text, at)}; include.has_value() && (false == in_comment(Text, at)))
+		{
+			files.push_back(include->first);
+		}
+	}
+	return files;
+}
+
+std::string FileKey(std::string_view const Path)
+{
+	auto key{lowered(Path)};
+	std::ranges::replace(key, '\\', '/');
+	while (key.starts_with("./"))
+	{
+		key.erase(0, 2);
+	}
+	while (key.starts_with('/'))
+	{
+		key.erase(0, 1);
+	}
+	return key;
+}
 
 bool Parse(std::string Text, Document &Result, std::string &Error)
 {
@@ -377,9 +468,22 @@ bool Parse(std::string Text, Document &Result, std::string &Error)
 		document.includes = true;
 		starts.push_back(idx);
 		included.push_back(true);
+		Include include;
 		while ((idx + 1 < tokens.size()) && (false == is(tokens[idx + 1], "end")))
 		{
 			++idx;
+			if (include.file.empty())
+			{
+				include.file = tokens[idx].text;
+			}
+			else
+			{
+				include.parameters.push_back(tokens[idx].text);
+			}
+		}
+		if (false == include.file.empty())
+		{
+			document.included.push_back(std::move(include));
 		}
 	}
 	for (std::size_t idx = 0; idx < starts.size(); ++idx)

@@ -1019,8 +1019,11 @@ public:
     // the parts of the models of the vehicle (its body, its cab) the editor shows moving, set after the animations of the vehicle
     // each time it's drawn (ABuLittleUpdate())
     part_poses &EditorPoses() { return editorPoses; }
+    // the same set on the cab model when it's drawn (Render_cab()): the cab is drawn apart from the vehicle, after the gauges of the
+    // cab have set its levers
+    void ApplyEditorPoses() const { editorPoses.Apply(); }
   private:
-    part_poses editorPoses; // see EditorPoses()
+    mutable part_poses editorPoses; // see EditorPoses(); changed by the drawing, which sees the vehicle const
     struct held_part_entry {
         char const *name;
         AirCoupler TDynamicObject::*part;

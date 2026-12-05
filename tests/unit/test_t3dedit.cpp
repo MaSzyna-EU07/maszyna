@@ -169,3 +169,27 @@ TEST_CASE("t3d edit: overlapping edits and numbers") {
 	auto const turn{t3d_edit::AxesTurn()};
 	CHECK(turn * turn == glm::mat4{1.f});
 }
+
+TEST_CASE("t3d edit: the includes of a text") {
+	auto const document{parsed(lamp)};
+	REQUIRE(document.included.size() == 1);
+	CHECK(document.included[0].file == "oprawa.inc");
+	REQUIRE(document.included[0].parameters.size() == 1);
+	CHECK(document.included[0].parameters[0] == "1");
+	// found fast in a text: not in comments, not as a part of another word, in any case
+	std::string const text{
+	    "Include Dynamic\\PKP\\a.t3d end\r\n"
+	    "// include commented.t3d end\r\n"
+	    "/* include blocked.t3d end */\r\n"
+	    "Name: preinclude\r\n"
+	    "include\tb.t3d 1 2 end\r\n"
+	    "INCLUDE c.t3d end"};
+	auto const files{t3d_edit::IncludedFiles(text)};
+	REQUIRE(files.size() == 3);
+	CHECK(files[0] == "Dynamic\\PKP\\a.t3d");
+	CHECK(files[1] == "b.t3d");
+	CHECK(files[2] == "c.t3d");
+	CHECK(t3d_edit::IncludedFiles("include").empty());
+	CHECK(t3d_edit::FileKey("./Dynamic\\PKP\\A.t3d") == "dynamic/pkp/a.t3d");
+	CHECK(t3d_edit::FileKey("/models/x.T3D") == "models/x.t3d");
+}

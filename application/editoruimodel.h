@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/eu07m/eu07m_model.h"
 #include "model/partposes.h"
 #include "model/t3dedit.h"
+#include "model/t3dusers.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
@@ -37,8 +38,8 @@ class basic_node;
 }
 
 // the field of work of the models in the editor: the model of a scenery model or of a vehicle, edited by someone who doesn't know
-// the formats. for now only a model with a .t3d file is edited, and the changes go back into that .t3d (the .ng3d of EU07M isn't
-// written here yet). the model is held as EU07M while it's edited, made of the model as the game has it; on Save only the values
+// the formats. for now only a model with a .t3d file is edited, and the changes go back into that .t3d and the .t3d files it includes
+// (the .ng3d of EU07M isn't written here yet); a part of a file included says how many other models include that file too. the model is held as EU07M while it's edited, made of the model as the game has it; on Save only the values
 // changed are written into the text of the .t3d (t3d_edit), the rest of the file stays as it was. the window of the node bank says
 // what is edited and lets a vehicle be picked, the tool options hold the page of the tool chosen in the toolbar (the lights, the
 // parts of the vehicle, all the parts of the model), the inspector the settings of the part picked. a click on the model picks its
@@ -186,8 +187,9 @@ class eu07m_model_panel
 	// how a submodel of the model the game has stands in the .t3d, as it was when the file was read or written last
 	struct T3dLink
 	{
-		std::optional<std::size_t> record; // of the submodel in the text; none when it isn't written in the file itself (an include)
-		                                   // or its name and that of its parent are those of another one too
+		std::optional<std::size_t> record; // of the submodel in the text of its file; none when no file read has it, or its name and
+		                                   // that of its parent are those of another one too
+		std::size_t file{0}; // of t3dFiles, the one which writes it
 		bool turned{false}; // its transform is in the axes of the scenery where the file has those of the model (t3d_edit::AxesTurn)
 		bool axesKnown{true}; // whether it is turned is known: the parts above it are written in the file, or don't pass the turn on
 		bool turnsChildren{false}; // the game turned its children when it loaded the text
@@ -215,11 +217,23 @@ class eu07m_model_panel
 	void linkText(bool Keep);
 	// whether the game turned the axes of the node, from the node above it
 	void linkAxes(std::uint32_t Node, T3dLink &Link) const;
-	// the changes of the node written as edits of the text, or the text of a light added; false with Fault when it can't be
-	bool nodeEdits(std::uint32_t Node, std::vector<t3d_edit::Edit> &Edits, std::string &Appended, std::string &Fault) const;
-	// the edits which take out the parts taken out since the file was written; false with Fault when one of them isn't in it
-	bool removedEdits(std::vector<t3d_edit::Edit> &Edits, std::string &Fault) const;
-	// the part can be changed and saved: it is written in the .t3d itself, under a name the file doesn't give twice
+	// the files the file of t3dFiles includes read after it, and those they include, as the game reads them
+	void readIncludes(std::size_t File, int Depth);
+	// the changes of the node written as edits of the text of its file (Edits by the files of t3dFiles), or the text of a light added
+	// to the .t3d of the model; false with Fault when it can't be
+	bool nodeEdits(std::uint32_t Node, std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Appended, std::string &Fault) const;
+	// the edits which take out the parts taken out since the files were written; false with Fault when one of them isn't in them
+	bool removedEdits(std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Fault) const;
+	// the file of t3dFiles which writes the part; none when no file read has it
+	std::optional<std::size_t> fileOf(std::uint32_t Node) const;
+	// the file a part picked comes from, when another file than the .t3d of the model, and the models which include it too
+	void renderSource(std::uint32_t Node);
+	// the texts of the files of t3dFiles with their Edits put in (a file with none left out, but for the .t3d of the model when
+	// nothing changed at all); false with the message saying why when one can't be made or was changed on the disk since
+	bool editedTexts(std::vector<std::vector<t3d_edit::Edit>> const &Edits, std::vector<std::pair<std::size_t, std::string>> &Written);
+	// what a save which wrote the files of t3dFiles given says
+	std::string savedMessage(std::vector<std::pair<std::size_t, std::string>> const &Written) const;
+	// the part can be changed and saved: one of the files read writes it, under a name no other part of the model has
 	bool writable(std::uint32_t Node) const;
 	// a light can be put on the part: the file can name it as the parent
 	bool canHoldLight(std::uint32_t Node) const;
@@ -316,7 +330,15 @@ class eu07m_model_panel
 	std::string m_path; // of the .t3d file, empty when the model has none
 	std::string m_problem; // why the model shown can't be edited
 	eu07m::model m_model;
-	t3d_edit::Document t3dText; // of the .t3d, as read or written last
+	// a .t3d file the model is read from, as read or written last
+	struct T3dFile
+	{
+		std::string path; // on the disk
+		std::string name; // as the game names it, from its folder (t3d_edit::FileKey)
+		t3d_edit::Document text;
+	};
+	std::vector<T3dFile> t3dFiles; // the .t3d of the model first, then the files it includes; empty when the model has none
+	t3d_edit::IncludeIndex includeIndex; // which files of the game include which, read when a part of a file included is first picked
 	std::unordered_map<TSubModel const *, T3dLink> t3dLinks; // the submodels the text had then, taken out since or not
 	std::vector<TSubModel *> m_submodels; // of the nodes of the file, in the model the game has; empty when they don't match
 	std::vector<std::optional<box>> m_boxes; // of the geometry of the nodes, each in its space

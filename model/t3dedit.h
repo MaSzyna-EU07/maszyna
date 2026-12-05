@@ -91,17 +91,31 @@ struct Submodel
 	std::array<bool, static_cast<std::size_t>(LightOption::count)> present{}; // the optional settings the file has
 };
 
+// an include of another file, as the file writes it
+struct Include
+{
+	std::string file; // as written: from the folder of the game
+	std::vector<std::string> parameters; // put in place of (p1), (p2)... in the text of the file
+};
+
 struct Document
 {
 	std::string text;
 	std::vector<Submodel> submodels; // in the order of the file
 	bool includes{false}; // the file includes others: their submodels aren't in it
+	std::vector<Include> included; // in the order of the file
 	std::string newline{"\n"}; // the line end the file uses
 };
 
 // the submodels of the text of a T3D file; false with Error when it can't be read at all. a submodel whose values can't all be
 // found stays incomplete, and is then only left alone
 bool Parse(std::string Text, Document &Result, std::string &Error);
+
+// the files the text includes, found without reading its submodels, so that many files are gone through fast: the token after
+// each include outside the comments
+std::vector<std::string> IncludedFiles(std::string_view Text);
+// a path of a file to compare with others as the game opens it: in lowercase, with / for \ and nothing like ./ before it
+std::string FileKey(std::string_view Path);
 
 // a change of the text: what is at the place becomes the text; an empty place at the end of the text appends it
 struct Edit

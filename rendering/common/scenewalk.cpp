@@ -2075,6 +2075,8 @@ bool scene_walk::Render_cab(TDynamicObject const *Dynamic, float const Lightleve
 		// ABu: Rendering kabiny jako ostatniej, zeby bylo widac przez szyby, tylko w widoku ze srodka
 		return false;
 	}
+	// the levers of the cab the editor shows moving, over what the gauges have set
+	Dynamic->ApplyEditorPoses();
 
 	if (Dynamic->mdKabina)
 	{ // bo mogła zniknąć przy przechodzeniu do innego pojazdu

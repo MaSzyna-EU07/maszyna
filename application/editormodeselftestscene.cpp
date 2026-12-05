@@ -67,6 +67,18 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		m_focus_active = false;
 		return selftest_result::handled;
 	}
+	if (command == "cameraturn")
+	{
+		// the camera turned up or down and to the side, degrees: in a cab the turn of the head from ahead of the cab
+		float pitch{0.f};
+		float yaw{0.f};
+		words >> pitch >> yaw;
+		Camera.Angle.x = glm::radians(pitch);
+		Camera.Angle.y = glm::radians(yaw);
+		Global.pCamera = Camera;
+		WriteLog(format("SELFTEST cameraturn %.1f %.1f", pitch, yaw));
+		return selftest_result::handled;
+	}
 	if (command == "zoom")
 	{
 		float factor{1.0f};
