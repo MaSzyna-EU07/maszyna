@@ -176,7 +176,7 @@ struct catenary_editor
 	// the scenery layer of this file name; 0 none
 	static std::size_t catenary_layer_of(std::string const &File);
 	// Placing: the spot of a new pole, which takes the zigzag proposed after the last pole and the step of the span
-	bool catenary_spot_at(TTrack &Track, int const Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor, int const Side, catenary_spot &Spot, bool const Placing = false) const;
+	bool catenary_spot_at(TTrack &Track, int const Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor, int const Side, catenary_spot &Spot, bool const Placing = false);
 	// the zigzag (Iet-107): the largest staggers allowed for the speed of the line, and those the next poles get
 	double zigzag_limit(bool const Curve) const;
 	double zigzag_stagger(bool const Curve) const;
@@ -257,28 +257,28 @@ struct catenary_editor
 		std::vector<chain_issue> issues;
 		std::vector<std::pair<std::size_t, double>> staggers; // the stagger at each pole, + towards its pole
 	};
-	mutable std::map<std::size_t, chain_report> m_chain_reports;
-	chain_report const &catenary_chain_report(std::size_t const Chain) const;
+	std::map<std::size_t, chain_report> m_chain_reports;
+	chain_report const &catenary_chain_report(std::size_t const Chain);
 	void render_catenary_zigzag_ui();
 	void render_catenary_chain_report(std::size_t const Chain);
 	// a pole of this type can't stand there: its group doesn't stand by switches and a switch is by it
-	bool catenary_switch_error(std::string const &Pole, glm::dvec3 const &Foot, TTrack const *Track) const;
-	bool catenary_switch_error(std::size_t const Index) const; // of a placed pole, remembered until it moves or changes type
+	bool catenary_switch_error(std::string const &Pole, glm::dvec3 const &Foot, TTrack const *Track);
+	bool catenary_switch_error(std::size_t const Index); // of a placed pole, remembered until it moves or changes type
 	struct switch_check
 	{
 		glm::dvec3 foot{0.0};
 		std::string pole;
 		bool error{false};
 	};
-	mutable std::vector<std::pair<TTrack const *, int>> m_switch_paths; // the paths of switches, gathered again when the number of tracks changes
-	mutable std::size_t m_switch_tracks{static_cast<std::size_t>(-1)};
-	mutable std::map<std::size_t, switch_check> m_switch_checks;
+	std::vector<std::pair<TTrack const *, int>> m_switch_paths; // the paths of switches, gathered again when the number of tracks changes
+	std::size_t m_switch_tracks{static_cast<std::size_t>(-1)};
+	std::map<std::size_t, switch_check> m_switch_checks;
 	// superelevation of the track at the spot (radians, unsigned) and the horizontal shift of the axis of a leaning
 	// pantograph at Height above the rail heads, towards the inside of the bend (table 23-0007, curve with superelevation)
 	static double catenary_cant(catenary_spot const &Spot);
 	static glm::dvec3 catenary_cant_shift(catenary_spot const &Spot, double Height);
-	void catenary_compose(catenary_spot &Spot, double const Clearance, double const Stagger, bool const Toward, std::string const &Pole = {}) const;
-	bool catenary_on_mast(catenary::gantry const &Gantry, double const Stagger, catenary_spot &Spot) const;
+	void catenary_compose(catenary_spot &Spot, double const Clearance, double const Stagger, bool const Toward, std::string const &Pole = {});
+	bool catenary_on_mast(catenary::gantry const &Gantry, double const Stagger, catenary_spot &Spot);
 	catenary_spot const *catenary_spot_of(std::size_t const Index);
 	// the same from the const paths (the overlay): the places are a cache filled on demand
 	catenary_spot const *catenary_spot_view(std::size_t const Index) const { return const_cast<catenary_editor *>(this)->catenary_spot_of(Index); }
@@ -296,13 +296,13 @@ struct catenary_editor
 	void catenary_umbrella_place(catenary_spot const &Spot);
 	// a cantilever on the pole of the anchor tool.anchor_cantilever, to this track; false when it can't be put there (Spot.problem
 	// says why when Spot.card is 0)
-	bool catenary_anchor_cantilever_spot(TTrack &Track, int Path, catenary_spot &Spot) const;
+	bool catenary_anchor_cantilever_spot(TTrack &Track, int Path, catenary_spot &Spot);
 	// the cantilever goes on the anchor pole, the anchor goes onto its pole (on <name>)
 	void catenary_anchor_cantilever_place(catenary_spot const &Spot);
 	// the two cantilevers of the umbrella of this suspension become separate ones
 	void catenary_umbrella_break(std::size_t Index);
 	// a cantilever of an umbrella or of spread cantilevers: composed with its pole (and its console mount) where they are
-	void catenary_keep_pole(catenary_spot &Spot, catenary::suspension const &Current, double Stagger, bool Toward) const;
+	void catenary_keep_pole(catenary_spot &Spot, catenary::suspension const &Current, double Stagger, bool Toward);
 	// spread cantilevers on the console of the pole: this one onto the first mount, a second one onto the other, same track
 	void catenary_spread_create(std::size_t Index);
 	// the pole of an umbrella or of spread cantilevers moved to Foot (rail heads): both cantilevers go with it
@@ -380,7 +380,7 @@ struct catenary_editor
 	void render_catenary_cantilever_ui();
 	void render_catenary_wires_ui();
 	void catenary_choose_page(int const Page);
-	void draw_catenary_overlay() const;
+	void draw_catenary_overlay();
 	std::string catenary_intent_label(catenary_spot const &Spot) const;
 	// a part picked as a node: what it belongs to selected in the tool
 	bool catenary_pick_part(void const *Node);

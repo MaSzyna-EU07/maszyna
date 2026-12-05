@@ -95,7 +95,7 @@ void consist::step(track const &Track, double Dt) {
 	update_brake_pipes(Dt);
 }
 
-void consist::update_brake_pipes(double Dt) const {
+void consist::update_brake_pipes(double Dt) {
 	// vehicle_table::update_brake_pipes()
 	std::vector<physics::Vehicle *> vehicles;
 	for (auto const &vehicle : m_vehicles) {
