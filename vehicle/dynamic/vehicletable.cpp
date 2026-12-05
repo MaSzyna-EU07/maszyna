@@ -145,6 +145,15 @@ constexpr double kinematic_entry_speed { 10.0 };
 constexpr double kinematic_standing_time { 60.0 };
 // a consist slower than this [km/h] stands
 constexpr double kinematic_standing_speed { 0.01 };
+// a consist running kinematically goes by its forces again before it has to stop (a stop, a signal at stop): this far ahead of where
+// it would brake to a stand at this deceleration [m/s2], and this much [m] farther. so its driver brakes it to the stand by its
+// forces, its brakes and its drive are as they would be at the stand, and it starts by them
+constexpr double kinematic_stop_braking { 0.3 };
+constexpr double kinematic_stop_margin { 300.0 };
+// a stop which comes up nearer than it would brake at this deceleration [m/s2], and this much [m] farther, such as a signal falling to
+// stop in front of it, the consist brakes for kinematically: its air brakes would take seconds to apply, and it would run past
+constexpr double kinematic_late_braking { 0.6 };
+constexpr double kinematic_late_margin { 50.0 };
 // the time the brakes of a consist going kinematically take to release, as a time constant [s]: once its driver stops braking they
 // keep slowing it down for a while, as the air brakes do
 constexpr double kinematic_brake_release { 10.0 };
@@ -256,6 +265,29 @@ kinematic_waiting( TController const &Driver, physics::Vehicle const &Occupied )
     return ( Occupied.Vel < kinematic_standing_speed ) && ( Driver.DesiredVelocity() <= 0.0 );
 }
 
+// the distance the consist brakes to a stand in at the deceleration [m/s2], and the margin [m]
+double
+kinematic_braking_distance( physics::Vehicle const &Occupied, double const Deceleration, double const Margin ) {
+
+    auto const speed { Occupied.Vel / 3.6 };
+    return speed * speed / ( 2.0 * Deceleration ) + Margin;
+}
+
+// whether the driver of the consist has to stop it soon: a speed of 0 ahead, nearer than the distance it would brake to a stand in.
+// Active: the consist goes kinematically, and a stop too near to brake for by its forces doesn't count
+bool
+kinematic_stopping( TController const &Driver, physics::Vehicle const &Occupied, bool const Active ) {
+
+    if( Driver.NextVelocity() != 0.0 ) {
+        return false;
+    }
+    auto const distance { Driver.ProximityDistance() };
+    if( distance >= kinematic_braking_distance( Occupied, kinematic_stop_braking, kinematic_stop_margin ) ) {
+        return false;
+    }
+    return ( false == Active ) || ( distance > kinematic_braking_distance( Occupied, kinematic_late_braking, kinematic_late_margin ) );
+}
+
 // whether the brakes of the train are settled: the pressure in no brake cylinder changing
 bool
 kinematic_brakes_settled( std::vector<TDynamicObject *> const &Train ) {
@@ -274,7 +306,7 @@ kinematic_speed( TController const &Driver, physics::Vehicle const &Occupied, bo
         return Steady && kinematic_waiting( Driver, Occupied );
     }
     if( Occupied.Vel > ( Active ? 0.0 : kinematic_entry_speed ) ) {
-        return true;
+        return false == kinematic_stopping( Driver, Occupied, Active );
     }
     return ( false == Active ) && Steady && ( Standing >= kinematic_standing_time );
 }
