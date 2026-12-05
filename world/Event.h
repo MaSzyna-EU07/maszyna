@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "input/command.h"
 #include "utilities/comparison.h"
+#include "world/whoismode.h"
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
@@ -34,10 +35,10 @@ public:
         value2      = 1 << 2,
         // update values
         mode_add    = 1 << 3,
-        // whois
-        mode_alt    = 1 << 3,
-        whois_load  = 1 << 4,
-        whois_name  = 1 << 5,
+        // whois, see world/whoismode.h
+        mode_alt    = whois::alternative,
+        whois_load  = whois::load,
+        whois_name  = whois::name,
         // condition values
         track_busy  = 1 << 3,
         track_free  = 1 << 4,
@@ -97,6 +98,7 @@ public:
     bool m_ignored { false }; // replacement for tp_ignored
     bool m_passive { false }; // false gdy ma nie być dodawany do kolejki (skanowanie sygnałów)
     int m_inqueue { 0 }; // ile razy dodany do kolejki
+    bool m_lostcalllogged { false }; // a lost call was already logged during the current stay in the queue
     TDynamicObject const *m_activator { nullptr };
     double m_launchtime { 0.0 };
     double m_delay { 0.0 };
@@ -122,9 +124,10 @@ protected:
         std::vector<TTrack *> tracks; // used by conditional_track
         bool has_else { false };
 
-        void deserialize( cParser &Input );
+        // the event name only goes to the log, for the faults found in the condition
+        void deserialize( cParser &Input, std::string_view Eventname );
         void bind( basic_event::node_sequence *Nodes );
-        void init();
+        void init( std::string_view Eventname );
         // verifies whether event meets execution condition(s)
         bool test() const;
         // sends basic content of the class in legacy (text) format to provided stream
@@ -745,6 +748,18 @@ public:
 	        std::vector<TEventLauncher *> result( input.begin(), input.end() );
 	        result.insert( result.end(), radio.begin(), radio.end() );
 	        return result; }
+	// while suspended no event gets queued nor run, whoever asks for it: a simulation snapshot puts the vehicles and
+	// the rest of a saved state back without the scenery reacting to that
+	void
+	    suspend( bool const Suspended ) {
+	        m_suspended = Suspended; }
+	// takes every event out of the queue
+	void
+	    clear_queue();
+	// puts the event in the queue to run at the given time (Timer::GetTime()), with none of its delays added:
+	// for an event taken from a saved queue. returns: false if the event is in the queue already
+	bool
+	    restore_queued( basic_event *Event, TDynamicObject const *Activator, double const Launchtime );
 
 private:
 // types
@@ -765,6 +780,7 @@ private:
     basic_table<TEventLauncher> m_radiodrivenlaunchers;
     eventlauncher_sequence m_launcherqueue;
 	command_relay m_relay;
+	bool m_suspended { false }; // see suspend()
 };
 
 

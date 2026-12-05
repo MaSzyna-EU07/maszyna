@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <sstream>
 #include <thread>
@@ -161,6 +162,22 @@ void hash_bytes(std::uint64_t &Hash, void const *Data, std::size_t const Size)
 template <typename Type_> void hash_value(std::uint64_t &Hash, Type_ const &Value)
 {
 	hash_bytes(Hash, &Value, sizeof(Value));
+}
+
+// a compute pipeline made under the guard against the driver crashing on it (pipeline_library::makeGuardedCompute()): the call
+// alone, nothing with a destructor in the way of a fault of the driver
+struct GuardedCompute
+{
+	VkDevice device{VK_NULL_HANDLE};
+	VkComputePipelineCreateInfo const *info{nullptr};
+	VkPipeline pipeline{VK_NULL_HANDLE};
+	VkResult result{VK_ERROR_UNKNOWN};
+};
+
+void runGuardedCompute(void *const context)
+{
+	auto *const job{static_cast<GuardedCompute *>(context)};
+	job->result = vkCreateComputePipelines(job->device, VK_NULL_HANDLE, 1, job->info, nullptr, &job->pipeline);
 }
 
 std::string user_cache_dir(std::string const &Name)
@@ -421,6 +438,15 @@ bool pipeline_library::init(device const &Device, std::string &Reason)
 		}
 	}
 	log_info("pipeline cache " + m_cachepath + (data.empty() ? " (empty)" : " (" + std::to_string(data.size() / 1024) + " KiB)"));
+
+	// the driver the records of the crashes name: its build, as the identity of the pipeline cache tells it apart
+	auto const &caps{Device.caps()};
+	std::string uuid;
+	for (auto const byte : caps.pipeline_cache_uuid)
+	{
+		uuid += std::format("{:02x}", byte);
+	}
+	crashGuard.Init(cachedir, std::format("vulkan {:04x}:{:04x} {} {} {} {:08x} {}", caps.vendor_id, caps.device_id, caps.device_name, caps.driver_name, caps.driver_info, caps.driver_version, uuid));
 	return true;
 }
 
@@ -757,7 +783,8 @@ VkPipeline pipeline_library::get(pipeline_desc const &Desc)
 	return keep(key, pipeline, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
-VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &Shader, VkPipelineLayout Layout, std::vector<std::uint32_t> const &Specialization, std::string const &Name)
+VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &Shader, VkPipelineLayout Layout, std::vector<std::uint32_t> const &Specialization, std::string const &Name,
+                                     PipelineGuard const Guard)
 {
 	std::uint64_t key{14695981039346656037ull};
 	hash_value(key, Shader.get());
@@ -802,16 +829,46 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 	info.layout = Layout;
 
 	VkPipeline pipeline{VK_NULL_HANDLE};
-	if (!VK14_VERIFY(vkCreateComputePipelines(m_device->handle(), m_cache, 1, &info, nullptr, &pipeline)))
+	if (Guard == PipelineGuard::driverCrash)
+	{
+		// the program to the guard: the code and the constants, so a changed shader is tried again with a driver which crashed on it
+		std::uint64_t code{14695981039346656037ull};
+		hash_bytes(code, Shader->spirv.data(), Shader->spirv.size() * sizeof(std::uint32_t));
+		for (auto const value : Specialization)
+		{
+			hash_value(code, value);
+		}
+		pipeline = makeGuardedCompute(info, std::format("compute pipeline {} {:016x}", (Name.empty() ? Shader->name : Name), code), Name);
+	}
+	else if (!VK14_VERIFY(vkCreateComputePipelines(m_device->handle(), m_cache, 1, &info, nullptr, &pipeline)))
 	{
 		log_error("the compute pipeline " + Name + " can't be made");
 		pipeline = VK_NULL_HANDLE;
 	}
-	else
+	if (pipeline != VK_NULL_HANDLE)
 	{
 		name_object(m_device->handle(), VK_OBJECT_TYPE_PIPELINE, handle_value(pipeline), Name);
 	}
 	return keep(key, pipeline, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+}
+
+VkPipeline pipeline_library::makeGuardedCompute(VkComputePipelineCreateInfo const &info, std::string const &key, std::string const &name)
+{
+	// no pipeline cache: the driver may have left a lock of it taken if it faulted in the middle. the drivers keep the compiled
+	// code on the disk themselves, so the pipeline is still made quickly in the sessions after
+	GuardedCompute job{m_device->handle(), &info};
+	auto const outcome{crashGuard.Run(key, &runGuardedCompute, &job)};
+	if (outcome != gfx::DriverCrashGuard::Outcome::made)
+	{
+		log_error("the compute pipeline " + name + " isn't made: the driver crashed on it");
+		return VK_NULL_HANDLE;
+	}
+	if (false == VK14_VERIFY(job.result))
+	{
+		log_error("the compute pipeline " + name + " can't be made");
+		return VK_NULL_HANDLE;
+	}
+	return job.pipeline;
 }
 
 std::string pipeline_library::info() const
@@ -898,6 +955,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("SKY_OCCLUSION_HEIGHT_TEX", SKY_OCCLUSION_HEIGHT_TEX);
 	define("SKY_OCCLUSION_TEX", SKY_OCCLUSION_TEX);
 	define("CAB_PROBE_MASK_TEX", CAB_PROBE_MASK_TEX);
+	define("RAIN_CELLS_SSBO", RAIN_CELLS_SSBO);
 	define("PASS_BINDING_COUNT", PASS_BINDING_COUNT);
 	define("MATERIAL_TEXTURE_FIRST", MATERIAL_TEXTURE_FIRST);
 	define("CL_CLUSTER_UBO", CL_CLUSTER_UBO);
@@ -930,6 +988,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("MAX_PARAMS", static_cast<unsigned int>(gl::MAX_PARAMS), "U");
 	define("MAX_HEADLIGHT_SHADOWS", static_cast<unsigned int>(gl::MAX_HEADLIGHT_SHADOWS), "U");
 	define("MAX_CAB_PROBE_LAMPS", static_cast<unsigned int>(gl::MAX_CAB_PROBE_LAMPS), "U");
+	define("WIPER_PASS_BUCKETS", static_cast<unsigned int>(gl::WIPER_PASS_BUCKETS));
 	define("CLUSTER_GRID_X", gl::CLUSTER_GRID_X);
 	define("CLUSTER_GRID_Y", gl::CLUSTER_GRID_Y);
 	define("CLUSTER_GRID_Z", gl::CLUSTER_GRID_Z);
@@ -969,6 +1028,8 @@ std::string binding_preamble(bool const Raytracing)
 	define("WATER_TRAIL", gl::WATER_TRAIL);
 	define("WATER_MAP", gl::WATER_MAP);
 	define("WATER_GROUP_SIZE", gl::WATER_GROUP_SIZE);
+	define("WATER_LAYER_TEXELS", gl::WATER_LAYER_TEXELS);
+	define("WATER_LAYER_BANDS", gl::WATER_LAYER_BANDS);
 	define("CAB_PROBE_SH_SIZE", static_cast<unsigned int>(gl::CAB_PROBE_SH_SIZE));
 	define("CAB_PROBE_SH_GROUP_SIZE", static_cast<unsigned int>(gl::CAB_PROBE_SH_GROUP_SIZE));
 	return preamble;

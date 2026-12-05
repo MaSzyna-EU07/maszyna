@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/color.h"
 #include "utilities/utilities.h"
+#include "vehicle/DynObj.h"
 
 #include <algorithm>
 #include <bit>
@@ -101,9 +102,11 @@ vk14::vertex_layout layout_of(vk14::vertex_kind const Kind)
 		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(glm::vec4)}};
 		break;
 	case vk14::vertex_kind::particle:
-		// position, colour, texture coordinates (opengl46_particles::particle_vertex)
-		layout.bindings = {{0, 36, VK_VERTEX_INPUT_RATE_VERTEX}};
-		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 12}, {2, 0, VK_FORMAT_R32G32_SFLOAT, 28}};
+		// position, colour, texture coordinates
+		layout.bindings = {{0, sizeof(vk14::particle_vertex), VK_VERTEX_INPUT_RATE_VERTEX}};
+		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<std::uint32_t>(offsetof(vk14::particle_vertex, position))},
+		                     {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(vk14::particle_vertex, color))},
+		                     {2, 0, VK_FORMAT_R32G32_SFLOAT, static_cast<std::uint32_t>(offsetof(vk14::particle_vertex, texture))}};
 		break;
 	case vk14::vertex_kind::position_uv:
 		layout.bindings = {{0, sizeof(glm::vec3), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(glm::vec2), VK_VERTEX_INPUT_RATE_VERTEX}};
@@ -179,6 +182,7 @@ VkDescriptorType pass_binding_type(std::uint32_t const Binding)
 	case CLUSTER_INDEX_SSBO:
 	case SKY_SSBO:
 	case WATER_SSBO:
+	case RAIN_CELLS_SSBO:
 	case CAB_PROBE_SSBO:
 		return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	case ATMOSPHERE_UBO:
@@ -303,6 +307,46 @@ VkImageView layer_view(VkDevice Device, vk14::image const &Image, std::uint32_t 
 	}
 	vk14::name_object(Device, VK_OBJECT_TYPE_IMAGE_VIEW, vk14::handle_value(view), Name);
 	return view;
+}
+
+// the biases of the depth, constant and slope. the depth is reversed (VK_COMPARE_OP_GREATER_OR_EQUAL): a positive bias comes nearer
+// the camera. the depth pass of the scene draws everything a little farther than it lies (render_scene_depth())
+struct DepthBias
+{
+	float constant{0.f};
+	float slope{0.f};
+};
+constexpr DepthBias prepassBias{-1.f, -1.f};
+// a decal goes as much nearer as glPolygonOffset(2, 8) of the opengl renderer takes it (slope 2, constant 8)
+constexpr DepthBias decalBias{8.f, 2.f};
+// a draw whose depth the prepass kept (draw_state::keepdepth) doesn't write it, and passes wherever its own depth is as near as the
+// one there. tested without a bias, it passed on a surface lying up to the whole bias of the prepass behind the one the prepass found
+// in front (a pixel's worth of the slope: at a grazing angle a few millimetres some metres away), and the draw made last covered the
+// other one: a sticker a millimetre off the body of a vehicle, drawn before the body, was lost. so it tests its depth moved as the
+// prepass moved it, nearer by two units and a sixteenth of the slope for what the two programs may still work out apart (the
+// position is invariant in both)
+constexpr DepthBias keptBias{prepassBias.constant + 2.f, prepassBias.slope + 1.f / 16.f};
+
+// the bias of a draw of the colour pass of the kind colourDepthKind() gives
+DepthBias colourDepthBias(int const Kind)
+{
+	DepthBias bias;
+	if ((Kind & 2) != 0)
+	{
+		bias = keptBias;
+	}
+	if ((Kind & 1) != 0)
+	{
+		bias.constant += decalBias.constant;
+		bias.slope += decalBias.slope;
+	}
+	return bias;
+}
+
+// which bias a draw of the colour pass tests its depth with: 0 none, 1 a decal, 2 its depth kept from the prepass, 3 both
+int colourDepthKind(bool const Kept, bool const Decal)
+{
+	return (Kept ? 2 : 0) | (Decal ? 1 : 0);
 }
 
 } // namespace
@@ -1090,6 +1134,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 	VkDescriptorBufferInfo const weatherblock{ctx.ring.handle(), 0, offsetof(gl::weather_ubs, fog_horizon)};
 	VkDescriptorBufferInfo const horizonblock{scene.weather_horizon.handle(), 0, sizeof(glm::vec4) * gl::FOG_HORIZON_SAMPLES};
 	VkDescriptorBufferInfo const water{scene.water.storage(), 0, VK_WHOLE_SIZE};
+	VkDescriptorBufferInfo const raincells{scene.water.rain_cells(), 0, VK_WHOLE_SIZE};
 	VkDescriptorBufferInfo const cabprobe{scene.cabprobe_bounce.handle(), 0, sizeof(gl::cab_probe_data)};
 	VkDescriptorImageInfo const headlightsinfo{scene.headlights_sampler, scene.headlights_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	std::vector<VkWriteDescriptorSet> writes;
@@ -1125,6 +1170,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 		write(handle, WEATHER_UBO, &weatherblock, nullptr);
 		write(handle, WEATHER_HORIZON_UBO, &horizonblock, nullptr);
 		write(handle, WATER_SSBO, &water, nullptr);
+		write(handle, RAIN_CELLS_SSBO, &raincells, nullptr);
 		write(handle, HEADLIGHT_TEX, nullptr, &headlightsinfo);
 		write(handle, SHADOW_TEX, nullptr, image(ctx.sampling.shadow, views[SHADOW_TEX]));
 		write(handle, ENV_TEX, nullptr, image(ctx.sampling.clamp_linear, views[ENV_TEX]));
@@ -1438,10 +1484,14 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 	}
 	// throws gfx::shader_exception, which the materials catch
 	auto program{std::make_shared<vk14::scene_program>()};
-	program->vertex = m_context->shaders.get("vertex.vert");
+	// a material can move its vertices in a vertex shader of its own, mat_<name>.vert (animals and people animated by textures,
+	// mat_vat.vert), the others take the common one
+	auto const ownvertex{std::filesystem::exists(gfx::shader_source_dir(gfx::shader_api::vulkan14) + "mat_" + name + ".vert")};
+	auto const vertexname{ownvertex ? "mat_" + name + ".vert" : std::string("vertex.vert")};
+	program->vertex = m_context->shaders.get(vertexname);
 	program->fragment = m_context->shaders.get("mat_" + name + ".frag");
 	program->fragment_name = "mat_" + name + ".frag";
-	program->vertex_name = "vertex.vert";
+	program->vertex_name = vertexname;
 	program->vertices = vk14::vertex_kind::scene;
 	program->name = "mat_" + name;
 	// the directives of the material, of both stages as the opengl program has them
@@ -1450,8 +1500,49 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 		program->texture_conf.insert(stage->source.texture_conf.begin(), stage->source.texture_conf.end());
 		program->param_conf.insert(stage->source.param_conf.begin(), stage->source.param_conf.end());
 	}
+	if (ownvertex)
+	{
+		// its sun shadows go through the same vertex shader (MATERIAL_SHADOW), so they are cast by where the vertices are
+		std::array<std::shared_ptr<vk14::scene_program>, 2> shadows;
+		for (auto alpha = 0; alpha < 2; ++alpha)
+		{
+			auto shadow{std::make_shared<vk14::scene_program>()};
+			char const *fragment{alpha ? "alphashadowmap.frag" : "shadowmap.frag"};
+			shadow->defines = "#define MATERIAL_SHADOW 1\n";
+			shadow->vertex = m_context->shaders.get(vertexname, shadow->defines);
+			shadow->fragment = m_context->shaders.get(fragment, shadow->defines);
+			shadow->vertex_name = vertexname;
+			shadow->fragment_name = fragment;
+			shadow->vertices = vk14::vertex_kind::scene;
+			shadow->name = vertexname + " (shadow) + " + fragment;
+			shadows[alpha] = std::move(shadow);
+		}
+		m_context->scene.own_shadows.emplace(program.get(), std::move(shadows));
+	}
 	materials.emplace(name, program);
 	return program;
+}
+
+// the program of the sun shadows of a material with a vertex shader of its own, nullptr for the others (and in the cube maps of
+// the lamps, which keep their own programs)
+vk14::scene_program *vulkan14_renderer::own_shadow_program(material_handle const Material) const
+{
+	if ((Material == null_handle) || m_cubeshadows || (false == bool(m_context)))
+	{
+		return nullptr;
+	}
+	auto const &material{m_materials.material(Material)};
+	if ((false == material.is_good) || (material.shader == nullptr))
+	{
+		return nullptr;
+	}
+	auto const &shadows{m_context->scene.own_shadows};
+	auto const lookup{shadows.find(material.shader.get())};
+	if (lookup == shadows.end())
+	{
+		return nullptr;
+	}
+	return lookup->second[material.textures[0] != null_handle ? 1 : 0].get();
 }
 
 std::string vulkan14_renderer::Shader_Name(std::shared_ptr<gfx::shader_program> const &Program) const
@@ -1657,6 +1748,12 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 
 void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 {
+	// a material which moves its vertices itself reads its params in the vertex shader of its shadow too
+	auto *own{own_shadow_program(Material)};
+	if (own != nullptr)
+	{
+		std::memcpy(&model_ubs.param[0], &m_materials.material(Material).params[0], sizeof(model_ubs.param));
+	}
 	if (m_indirectrecording)
 	{
 		// the walk of the groups of the gpu culling of a shadow pass only notes the material
@@ -1664,8 +1761,27 @@ void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 		m_indirectsubmodel = nullptr;
 		return;
 	}
+	if (false == bool(m_context))
+	{
+		// no device yet (own_shadow_program() checks it too): nothing to bind
+		return;
+	}
 	auto &draw{*m_draw};
 	auto &scene{m_context->scene};
+	if (own != nullptr)
+	{
+		// its textures (the alpha test and the ones its vertex shader reads) and its program
+		auto const &textures{m_materials.material(Material).textures};
+		for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
+		{
+			if (textures[unit] != null_handle)
+			{
+				walk_texture(unit, textures[unit]);
+			}
+		}
+		draw.program = own;
+		return;
+	}
 	// the cube maps of the lamps with programs of their own (the faces drawn by multiview)
 	if (auto const texture{Indirect_Shadow_Texture(Material)}; texture != null_handle)
 	{
@@ -1800,22 +1916,17 @@ void vulkan14_renderer::walk_decal(bool const Enabled)
 	{
 		return;
 	}
-	// the depth is reversed (VK_COMPARE_OP_GREATER_OR_EQUAL): a positive bias comes nearer the camera, as glPolygonOffset(2, 8) of
-	// the opengl renderer (slope 2, constant 8). the depth pass of the scene draws everything a little farther (-1, -1,
-	// render_scene_depth()), the decal goes as much nearer from there
+	// the depth pass of the scene draws everything a little farther (render_scene_depth()), the decal goes as much nearer from there
 	if (draw.depthpass)
 	{
 		if (Enabled)
-			draw.commands->set_depth_bias(-1.f + 8.f, 0.f, -1.f + 2.f);
+			draw.commands->set_depth_bias(prepassBias.constant + decalBias.constant, 0.f, prepassBias.slope + decalBias.slope);
 		else
-			draw.commands->set_depth_bias(-1.f, 0.f, -1.f);
+			draw.commands->set_depth_bias(prepassBias.constant, 0.f, prepassBias.slope);
 		return;
 	}
-	draw.commands->set_depth_bias_enable(Enabled ? VK_TRUE : VK_FALSE);
-	if (Enabled)
-	{
-		draw.commands->set_depth_bias(8.f, 0.f, 2.f);
-	}
+	// the colour pass sets it with the draws (apply_draw_state())
+	draw.decal = Enabled;
 }
 
 void vulkan14_renderer::walk_glare(bool const Enabled)
@@ -2804,6 +2915,22 @@ void vulkan14_renderer::apply_draw_state(bool const Triangles)
 	{
 		draw.commands->set_depth_write_enable(depthwrite ? VK_TRUE : VK_FALSE);
 		draw.depthwrite = depthwrite;
+	}
+	// the bias of the colour pass; the depth pass of the scene, the depth drawn inside the colour pass and the shadows set theirs
+	if (draw.shadows || draw.depthpass || draw.biasHeld)
+	{
+		return;
+	}
+	auto const biasKind{colourDepthKind(kept, draw.decal)};
+	if (biasKind != draw.depthBias)
+	{
+		draw.commands->set_depth_bias_enable(biasKind != 0 ? VK_TRUE : VK_FALSE);
+		if (biasKind != 0)
+		{
+			auto const bias{colourDepthBias(biasKind)};
+			draw.commands->set_depth_bias(bias.constant, 0.f, bias.slope);
+		}
+		draw.depthBias = biasKind;
 	}
 }
 

@@ -14313,6 +14313,198 @@ msgstr "Kursor rysowany w obrazie (stream)"
 msgid "The pointer drawn by the editor into the frame instead of the one of the system: seen by those watching a stream\nor a recording of the window (Discord, OBS, the capture of the system), which leave the system pointer out"
 msgstr "Wskaźnik rysowany przez edytor w klatce zamiast systemowego: widać go w streamie\ni w nagraniu okna (Discord, OBS, przechwytywanie systemowe), które pomijają wskaźnik systemu"
 
+msgid "Single model##brush"
+msgstr "Pojedynczy model##brush"
+
+msgid "Many models##brush"
+msgstr "Wiele modeli##brush"
+
+msgid "LMB: one model at the cross on the ground"
+msgstr "LPM: jeden model w miejscu krzyżyka na gruncie"
+
+msgid "Hold LMB: models in the circle along the cursor's path; one Ctrl+Z takes the whole stroke back"
+msgstr "Przytrzymaj LPM: modele w okręgu wzdłuż drogi kursora; jedno Ctrl+Z cofa całe pociągnięcie"
+
+msgid "Radius##brush"
+msgstr "Promień##brush"
+
+msgid "Random, anywhere in the circle"
+msgstr "Losowe"
+
+msgid "Uniform (grid)"
+msgstr "Równomierne (siatka)"
+
+msgid "Feathered to the edge"
+msgstr "Rozmyte do krawędzi"
+
+msgid "Fill##brush"
+msgstr "Wypełnienie##brush"
+
+msgid "Spacing##brush"
+msgstr "Odstęp##brush"
+
+msgid "The step of the grid the models stand on"
+msgstr "Krok siatki, na której stoją modele"
+
+msgid "The least distance between two models"
+msgstr "Najmniejsza odległość między dwoma modelami"
+
+msgid "Density##brush"
+msgstr "Gęstość##brush"
+
+msgid "%.1f per 100 m²"
+msgstr "%.1f na 100 m²"
+
+msgid "How many models a 100 m² the ground under the stroke gets, as many as the spacing lets in.\nGround the stroke has gone over gets no more when the cursor comes back over it"
+msgstr "Ile modeli na 100 m² dostaje teren pod pociągnięciem, o ile pozwala na to odstęp.\nTeren, po którym pociągnięcie już przeszło, nie dostaje więcej, gdy kursor na niego wraca"
+
+msgid "How many models a 100 m² the middle of the stroke gets, fewer and fewer towards its edge, as many as the spacing lets in.\nGround the stroke has gone over gets no more when the cursor comes back over it"
+msgstr "Ile modeli na 100 m² dostaje środek pociągnięcia, coraz mniej ku jego brzegowi, o ile pozwala na to odstęp.\nTeren, po którym pociągnięcie już przeszło, nie dostaje więcej, gdy kursor na niego wraca"
+
+msgid "Turn##brush"
+msgstr "Obrót##brush"
+
+msgid "Fixed##brushturn"
+msgstr "Stały##brushturn"
+
+msgid "Random##brushturn"
+msgstr "Losowy##brushturn"
+
+msgid "Angles x y z##brush"
+msgstr "Kąty x y z##brush"
+
+msgid "Each way x y z##brushturn"
+msgstr "W obie strony x y z##brushturn"
+
+msgid "Each model turned by a random angle up to this much each way: x and z tilt it, y turns it round (180: any way)"
+msgstr "Każdy model obrócony o losowy kąt do tylu stopni w obie strony: x i z go przechylają, y obraca wokół pionu (180: dowolnie)"
+
+msgid "Scale##brush"
+msgstr "Skala##brush"
+
+msgid "Fixed##brushscale"
+msgstr "Stała##brushscale"
+
+msgid "Random##brushscale"
+msgstr "Losowa##brushscale"
+
+msgid "Percent x y z##brush"
+msgstr "Procent x y z##brush"
+
+msgid "The same on every axis##brush"
+msgstr "Jednakowa na wszystkich osiach##brush"
+
+msgid "Each way##brushscale"
+msgstr "W obie strony##brushscale"
+
+msgid "Each way x y z##brushscale"
+msgstr "W obie strony x y z##brushscale"
+
+msgid "Each model scaled by a random share up to this much each way from its own size"
+msgstr "Każdy model przeskalowany losowo o tyle procent w obie strony od własnego rozmiaru"
+
+msgid "Brush: %zu models put; Ctrl+Z takes the whole stroke back"
+msgstr "Pędzel: postawiono %zu modeli; Ctrl+Z cofa całe pociągnięcie"
+
+msgid "Brush: a dab puts %d models at most; widen the spacing or narrow the circle for the rest"
+msgstr "Pędzel: jedno dotknięcie stawia najwyżej %d modeli; zwiększ odstęp albo zmniejsz koło, by objąć resztę"
+
+msgid "In a circle##brushshape"
+msgstr "W kole##brushshape"
+
+msgid "Along a line##brushshape"
+msgstr "Wzdłuż linii##brushshape"
+
+msgid "LMB: the points of the line; Enter puts the models, Backspace takes the last point back, Esc drops the line"
+msgstr "LPM: punkty linii; Enter stawia modele, Backspace cofa ostatni punkt, Esc porzuca linię"
+
+msgid "Width each side##brushline"
+msgstr "Szerokość w każdą stronę##brushline"
+
+msgid "How far to each side of the line the models go; 0: one row on the line itself"
+msgstr "Jak daleko w każdą stronę od linii sięgają modele; 0: jeden rząd na samej linii"
+
+msgid "Regular, in rows"
+msgstr "Regularnie, w rzędach"
+
+msgid "Irregular, anywhere in the band"
+msgstr "Nieregularnie, gdziekolwiek w pasie"
+
+msgid "Fill##brushline"
+msgstr "Wypełnienie##brushline"
+
+msgid "Spacing##brushline"
+msgstr "Odstęp##brushline"
+
+msgid "The step along the line and between the rows"
+msgstr "Krok wzdłuż linii i odstęp między rzędami"
+
+msgid "Irregularity##brushline"
+msgstr "Nieregularność##brushline"
+
+msgid "Each model moved off its place in the rows by up to this share of the spacing each way; 0: exactly in rows"
+msgstr "Każdy model przesunięty ze swojego miejsca w rzędzie o najwyżej taką część odstępu w każdą stronę; 0: dokładnie w rzędach"
+
+msgid "Density##brushline"
+msgstr "Gęstość##brushline"
+
+msgid "Fewer towards the edges##brushline"
+msgstr "Rzadziej ku krawędziom##brushline"
+
+msgid "Size at the edges##brushline"
+msgstr "Rozmiar na krawędziach##brushline"
+
+msgid "The size of the models at the edges of the band, as a share of their size on the line; between, it goes evenly from one to the other"
+msgstr "Rozmiar modeli na krawędziach pasa jako część ich rozmiaru na linii; pomiędzy zmienia się równomiernie od jednego do drugiego"
+
+msgid "Brush: a line needs two points at least"
+msgstr "Pędzel: linia potrzebuje co najmniej dwóch punktów"
+
+msgid "Brush: no models put along the line"
+msgstr "Pędzel: wzdłuż linii nie postawiono żadnego modelu"
+
+msgid "Brush: %zu models put along the line, the most one line puts; Ctrl+Z takes them back"
+msgstr "Pędzel: postawiono %zu modeli wzdłuż linii, najwięcej, ile stawia jedna linia; Ctrl+Z je cofa"
+
+msgid "Brush: %zu models put along the line; Ctrl+Z takes them back"
+msgstr "Pędzel: postawiono %zu modeli wzdłuż linii; Ctrl+Z je cofa"
+
+msgid "Track names outside of ASCII..."
+msgstr "Nazwy torów spoza ASCII..."
+
+msgid "The tracks whose names have Polish letters or other characters outside of ASCII, and what an ASCII name would collide with; nothing is changed"
+msgstr "Tory, których nazwy mają polskie litery lub inne znaki spoza ASCII, i z czym zderzyłaby się nazwa w ASCII; nic nie jest zmieniane"
+
+msgid "%zu track names have characters outside of ASCII; they work as they are, the list is in Tools"
+msgstr "%zu nazw torów ma znaki spoza ASCII; działają tak jak są, lista jest w menu Narzędzia"
+
+msgid "Track names outside of ASCII"
+msgstr "Nazwy torów spoza ASCII"
+
+msgid "These names work as they are and nothing here changes them. New names given in the editor are ASCII only. To give one of these tracks an ASCII name, rename it in the track properties: the memory cells and the includes which name it go along, the events named after it are listed there. A track named by a parameter of an include (From an include: yes) can't be renamed there: change that parameter in the line of the scenery which puts the include."
+msgstr "Te nazwy działają tak jak są i nic tutaj ich nie zmienia. Nowe nazwy nadawane w edytorze mogą mieć tylko znaki ASCII. Żeby dać któremuś z tych torów nazwę w ASCII, zmień ją we właściwościach toru: komórki pamięci i include'y, które go nazywają, zmienią się razem z nią, a eventy nazwane od niego są tam wypisane. Toru nazwanego parametrem include'a (Z include'a: tak) nie da się tam przemianować: zmień ten parametr w linii scenerii, która wstawia include."
+
+msgid "Check again"
+msgstr "Sprawdź ponownie"
+
+msgid "Tracks: %zu"
+msgstr "Torów: %zu"
+
+msgid "In ASCII"
+msgstr "W ASCII"
+
+msgid "Taken"
+msgstr "Zajęta"
+
+msgid "From an include"
+msgstr "Z include'a"
+
+msgid "In a file the editor writes"
+msgstr "W pliku zapisywanym przez edytor"
+
+msgid "The name can hold ASCII only: no Polish letters or other characters outside of it"
+msgstr "Nazwa może mieć tylko znaki ASCII: bez polskich liter i innych znaków spoza niego"
+
 
 msgid "Draws the imagery as part of the scene, so tracks, models and terrain in front of it hide it.\nIt is lit like the scene. Fully opaque, mouse placement lands on it as on any surface;\ntranslucent, it doesn't catch the mouse."
 msgstr "Rysuje zdjęcia jako część sceny, więc tory, modele i teren przed nimi je zasłaniają.\nJest oświetlone jak scena. W pełni kryjące łapie mysz przy wstawianiu jak każda powierzchnia;\nprzezroczyste nie łapie myszy."
@@ -15867,6 +16059,11 @@ msgstr "Nie udało się zapisać sieci trakcyjnej: jej plik \"%s\" jest plikiem 
 
 msgid "it's a part of the catenary, which is changed with the Catenary tool (F6)"
 msgstr "to część sieci trakcyjnej, którą zmienia się narzędziem Sieć trakcyjna (F6)"
+
+# scenery editor: moths at the lamps, made by the game
+
+msgid "it's made by the game while it runs (the moths at a lamp), not a part of the scenery"
+msgstr "to robi sama gra podczas jazdy (ćmy przy lampie), nie jest częścią scenerii"
 
 msgid "A part of the catenary: it's changed with the Catenary tool (F6)"
 msgstr "Część sieci trakcyjnej: zmienia się ją narzędziem Sieć trakcyjna (F6)"

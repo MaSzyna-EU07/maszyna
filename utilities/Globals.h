@@ -106,6 +106,7 @@ struct global_settings {
         bool pass_on_standstill{ false }; // the standstill end passes the test instead of failing it
         bool fail_if_stop_overran{ true }; // a train passing a signal at stop ends the test as failed; with false it's only logged
         bool no_movement_before_pass{ true }; // a pass waits until the tested trains stand still; with false it ends the test at once
+        bool fail_on_derailment{ false }; // a derailment of a vehicle of the tested trains ends the test; with false it's only logged
         std::vector<std::string> vehicles; // test.vehicle: the trains under test are the consists of these; none = every vehicle
         bool timeout_from_command_line{ false }; // --test-timeout given, the scenery doesn't override it
         std::optional<double> wall_timeout; // [s] of real time since the start; none = test.timeout + time for the loading, 0 = no limit
@@ -129,6 +130,9 @@ struct global_settings {
     std::optional<bool> BlackBox;
     bool ShowSystemConsole{ false }; // toggle visibility of the OS console window with log output
     unsigned int DisabledLogTypes{ 0 };
+    // logs.filecase: each file found on the disk only in another case than asked for (not on Windows) is written to the log;
+    // without it only their count is, once, at the closing
+    bool FileCaseLog{ false };
     bool ParserLogIncludes{ true };
     // simulation
     bool RealisticControlMode{ false }; // controls ability to steer the vehicle from outside views
@@ -147,10 +151,11 @@ struct global_settings {
     std::string Weather{ "cloudy:" }; // current weather
     std::string Period{}; // time of the day, based on sun position
     bool FullPhysics{ true }; // full calculations performed for each simulation step
-    bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see TMoverParameters::accelerating()
+    bool physics_sleepheld{ false }; // vehicles standing still and held by their brakes let their physics sleep, see physics::Vehicle::accelerating()
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
     float physics_pipewake{ 0.f }; // bar: air flowing along a pipe wakes the physics of a vehicle when it changes its pressure by more than this. 0: any flow does
     bool performance_multithreading{ true }; // work split over the logical cores of the machine (worker_pool), as many as each job is worth
+    float debug_perflog{ 0.f }; // every so many seconds the times and the counts of the renderer (its debug panel) go to perf.txt beside the log; 0: never
     bool debug_memorystats{ false }; // the memory of the parts of the program in the debug panel, with new and delete counted (start_heap_counting()). slows the loading down
     bool bnewAirCouplers{ true };
     float fMoveLight{ 0.f }; // numer dnia w roku albo -1
@@ -168,6 +173,7 @@ struct global_settings {
     bool bJoinEvents{ false }; // czy grupować eventy o tych samych nazwach
     int iHiddenEvents{ 1 }; // czy łączyć eventy z torami poprzez nazwę toru
     bool AITrainman{ true }; // virtual assistant performing consist coupling/decoupling and other maintenance tasks
+    bool DriverFigureFollowsDirection{ true }; // driverfigure.followsdirection: the player's lowpoly driver figure in a single desk vehicle faces the selected direction, no: the occupied cab as before eu07/maszyna#535
     bool AIBrakeSettingCw1{ true }; // ai.brakesetting.cw1: the AI wagon inspector sets the brakes (G/P/R/Mg) by the instruction Cw-1, no: as before eu07/maszyna#350
     // ui
     int PythonScreenUpdateRate{ 200 }; // delay between python-based screen updates, in milliseconds
@@ -194,6 +200,9 @@ struct global_settings {
     std::string GfxRenderer{ "default" };
     bool RenderShadows{ true };
 	bool applicationQuitOrder{false};
+	// the flashlight of the player is on: a cone of light from the camera where it looks (gfx::local_lights), switched with
+	// flashlighttoggle (Ctrl+Shift+F). off at the start, not kept between the runs
+	bool flashlight{false};
     int RenderCabShadowsRange{ 0 };
     struct shadowtune_t {
         unsigned int map_size{ 2048 };
@@ -278,6 +287,12 @@ struct global_settings {
     float VehicleVolume{ 1.0f };
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
+    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
+    double RailSingingVolume{ 0.45 }; // sound.railsinging.volume: the overall volume of the singing of the rails
+    double RailSingingRange{ 1500.0 }; // sound.railsinging.range: m, the farthest along the rails a train is heard from
+    double RailSingingFull{ 100.0 }; // sound.railsinging.full: m, from here in a train is heard in full
+    double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
+    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, a train within 40 m sounds louder by this, one at 40-100 m by a part of it growing as it comes
     int audio_max_sources = 30;
     std::string AudioRenderer;
     bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
@@ -350,6 +365,7 @@ struct global_settings {
     std::string asVersion; // z opisem
 	motiontelemetry::conf_t motiontelemetry_conf;
 	std::string screenshot_dir;
+	std::string snapshot_dir{"snapshots"}; // where the snapshotsave command writes the simulation snapshots
 	bool loading_log = false;
 	bool dds_upper_origin = false;
     bool captureonstart = true;
@@ -359,14 +375,14 @@ struct global_settings {
 	// buckles the scenery enters and its trackbuckle events; automatic, also by the temperature of the rails at the weak places
 	enum class track_buckling_mode { off, scenery, automatic };
 	track_buckling_mode track_buckling = track_buckling_mode::scenery;
-	// the physical model of the couplings (McZapkie/couplerphysics.h): progressive buffers and draw gear with hysteresis,
-	// the play of the coupling, its yield and breaking; the legacy model of TMoverParameters::CouplerForce() without it.
+	// the physical model of the couplings (physics/couplerphysics.h): progressive buffers and draw gear with hysteresis,
+	// the play of the coupling, its yield and breaking; the legacy model of physics::Vehicle::CouplerForce() without it.
 	// it covers the player's train and the trains it closes in on (vehicle_table::update_coupler_physics()), or every
 	// train with coupler_physics_all
 	bool coupler_physics = false;
 	bool coupler_physics_all = false;
 	// a vehicle too fast in a curve (physics.derailment in eu07.ini): new, it overturns or its flange climbs the rail
-	// by the criteria of McZapkie/derailment.h held over 2 m, and slides on with the friction of the ballast; old, the
+	// by the criteria of physics/derailment.h held over 2 m, and slides on with the friction of the ballast; old, the
 	// legacy draw of the lateral acceleration against the gauge to the height of the vehicle in every step, which stops
 	// it; off, it stays on the rails at any speed; monitor, the legacy draw decides and the log tells where the criteria
 	// would derail a vehicle (derailment monitor:, once for a vehicle on a track), for the run of a scenery as it was.
@@ -374,8 +390,13 @@ struct global_settings {
 	// tracks allow more than the reference vehicle survives there): new is opt-in until then
 	enum class derailment_model { off, old, physical, monitor };
 	derailment_model derailment = derailment_model::monitor;
+	// physics.derailment.trustlimits, with new: under the speed limit of a track (and 10 % and 5 km/h over it) the curve
+	// and the cant alone derail nothing, the limit is a defect of the scenery, told once in the log (derailment monitor:
+	// data:). what the couplings, a buckle or the damage of the track bring about derails at any speed, see
+	// derailment::limited_verdict(). no: the criteria decide at any speed
+	bool derailment_trust_limits = true;
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
-	// may ride up onto the other one or be pushed off the track (McZapkie/collision.h); old, the legacy rule of the safe
+	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe
 	// closing speed weighed by the masses; monitor, the legacy rule decides and the log tells what the crush would be
 	// (collision monitor:, once for a hit). the road vehicles of the traffic keep the legacy rule with any
 	enum class collision_model { old, physical, monitor };
@@ -487,7 +508,11 @@ struct global_settings {
     bool gfx_bufferstreaming = true;
     bool gfx_postfx_motionblur_enabled = true;
     // the colour pass writes the velocities of the pixels: for the motion blur, the temporal anti-aliasing or dlss
-    bool gfx_motion_vectors() const { return gfx_postfx_motionblur_enabled || gfx_taa() || gfx_dlss(); }
+    // the velocity target is there also without them: the windscreens (mat_rain_windscreen, mat_bugs_windscreen, mat_snow_windscreen)
+    // send the post-processing their drops and haze through it (not without the pipeline: no post-processing there). the renderers
+    // draw it and run the pass of the motion blur only in the frames which need it: with something moving and the motion blur on,
+    // with the anti-aliasing which takes it, or with a glass of the kind in the view (windscreen_water::wants_glass_requests())
+    bool gfx_motion_vectors() const { return ( false == gfx_skippipeline ) || gfx_postfx_motionblur_enabled; }
     float gfx_postfx_motionblur_shutter = 0.01f;
     GLenum gfx_postfx_motionblur_format = GL_RG16F;
     GLenum gfx_format_color = GL_RGB16F;
@@ -586,6 +611,9 @@ struct global_settings {
     bool gfx_lights_headlights { true };
     bool gfx_lights_cab { true }; // the lamp of the occupied cab is a point light instead of an addition to the ambient light
     float gfx_lights_freespot_intensity { 10.f }; // brightness of a light point of a model
+    // a scenery model with light points is drawn however small it is in the view, so its lamps are seen from afar as far as the ranges
+    // of their submodels reach. no: as before, a model smaller than 0.3% of the view is left out with its lamps
+    bool gfx_lights_freespot_far { true };
     float gfx_lights_compartment_intensity { 1.f }; // brightness of the light of a lit vehicle compartment
     float gfx_lights_cab_intensity { 1.5f }; // brightness of the cab lamp
     float gfx_lights_cab_bounce { 0.3f }; // share of the former ambient light of the cab lamp kept, for the light which bounces around the cab
@@ -644,6 +672,21 @@ struct global_settings {
     // the sound and the driver
     bool gfx_tunnelflags { false };
     float gfx_lights_range { 300.f }; // distance from the camera the lights of models and vehicles are taken from, metres
+    // moths flying about the lit lamps of the scenery (rendering/common/moths.cpp): a swarm (the model animals/cmy, animated by
+    // textures) at a part of the lamps shining downwards, picked by their places, in the warm months, within the range of the camera
+    bool moths { true };
+    float moths_share { 0.4f }; // part of the lamps with a swarm, 0-1
+    float moths_range { 80.f }; // distance from the camera the swarms are shown at, metres
+    float moths_temperature { 8.f }; // the lowest temperature of the air moths fly at, degrees Celsius
+    // deer at the tracks (world/deer.cpp): put on the path ahead of the train of the player, grazing, they run away from the horn
+    // or the train coming close. off unless turned on
+    bool deer { false };
+    float deer_interval { 2000.0f }; // metres the train covers between the deer, 0 none
+    float deer_distance { 2000.0f }; // metres ahead of the train a deer is put at
+    float deer_chance { 1.0f }; // of a deer at each interval, 0-1
+    float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
+    float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
+    float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres
     // shadows of the lamps (cube shadow maps), 0 none, 1 low, 2 medium, 3 high; see opengl46_local_shadows. for now the lamp of the
     // occupied cab, its shadows cast by the cab
     int gfx_lights_shadows { 2 };

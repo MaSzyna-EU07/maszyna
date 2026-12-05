@@ -139,7 +139,7 @@ std::string lowered(std::string Text)
 
 bool texture_extension(std::string const &Extension)
 {
-	return Extension == ".dds" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".ktx" || Extension == ".tex";
+	return Extension == ".dds" || Extension == ".ktx2" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".ktx" || Extension == ".tex";
 }
 
 // a name in two lines under a tile: as much as fits, then the rest; the end, where the names differ, is kept when the rest is too long

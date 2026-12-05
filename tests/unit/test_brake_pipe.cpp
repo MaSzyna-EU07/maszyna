@@ -1,12 +1,18 @@
 #include "stdafx.h"
 #include "doctest.h"
 
-#include "McZapkie/MOVER.h"
-#include "McZapkie/hamulce.h"
+#include "physics/vehicle.h"
+#include "physics/brakes.h"
+#include "utilities/Globals.h"
+#include "utilities/utilities.h"
 #include "consist.h"
 #include "vehicle.h"
 
-// the air exchange through the brake hoses between the vehicles of a train (TMoverParameters::UpdatePipeCouplers()).
+#include <cmath>
+#include <random>
+#include <vector>
+
+// the air exchange through the brake hoses between the vehicles of a train (physics::Vehicle::UpdatePipeCouplers()).
 // taken in one explicit step of 0.01 s, the hose between two short freight wagons carried twice the air which evens
 // out their pipes: the pipes overshot each other in turns, and an ESt3 distributor saw the pipe pressure up to
 // 0.28 bar off what was in it, lapped at the first stage of braking and kept the AI's train from leaving
@@ -22,8 +28,8 @@ void freight_train(test::consist &Train, int const Wagons) {
 	for (int i = 0; i < Wagons; ++i) {
 		auto &wagon{Train.add(definition::fiz("3wl_v2/3wl"))};
 		wagon->BrakeDelaySwitch(bdelay_G);
-		REQUIRE(wagon->BrakeValve == TBrakeValve::ESt3);
-		REQUIRE(wagon->Spg == doctest::Approx(0.792)); // the pipe of a freight wagon
+		REQUIRE(wagon->brakes.config.distributorType == TBrakeValve::ESt3);
+		REQUIRE(wagon->brakes.config.pipeSection == doctest::Approx(0.792)); // the pipe of a freight wagon
 	}
 	Train[0].hold_brake_pipe(5.0); // the locomotive's driver's valve in the running position
 }
@@ -33,7 +39,7 @@ void passenger_train(test::consist &Train, int const Cars) {
 	Train.add(definition::fiz("st44_v2/m62-1151"));
 	for (int i = 0; i < Cars; ++i) {
 		auto &car{Train.add(definition::fiz("11xa_v2/93a"))};
-		REQUIRE(car->Spg == doctest::Approx(0.507)); // the pipe of a passenger car
+		REQUIRE(car->brakes.config.pipeSection == doctest::Approx(0.507)); // the pipe of a passenger car
 	}
 	Train[0].hold_brake_pipe(5.0);
 }
@@ -42,10 +48,10 @@ void passenger_train(test::consist &Train, int const Cars) {
 // at Pressure [bar], the physics stepping by Dt
 double application_time(test::consist &Train, double const Pressure, double const Dt) {
 	auto &last{Train[Train.size() - 1]};
-	auto const start{last->PipePress};
+	auto const start{last->brakePipe.Pressure()};
 	Train[0].hold_brake_pipe(Pressure);
 	auto time{0.0};
-	while (last->PipePress > start - 0.5 && time < 60.0) {
+	while (last->brakePipe.Pressure() > start - 0.5 && time < 60.0) {
 		Train.step({}, Dt);
 		time += Dt;
 	}
@@ -70,13 +76,13 @@ TEST_CASE("brake pipe: the distributors of a standing freight train see the pres
 	train.run(300.0);
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		CAPTURE(i);
-		auto &wagon{train[i].mover()};
+		auto &wagon{train[i].physics()};
 		// the distributor's valve chamber follows the pressure the distributor works with: the pipe's own
-		CHECK(std::abs(wagon.Hamulec->GetVRP() - wagon.PipePress) < 0.005);
-		CHECK(wagon.PipePress > 4.9);
+		CHECK(std::abs(wagon.brakes.distributor->GetVRP() - wagon.brakePipe.Pressure()) < 0.005);
+		CHECK(wagon.brakePipe.Pressure() > 4.9);
 		// released, as the AI wants every vehicle before it starts (TController::CheckVehicles())
-		CHECK((wagon.Hamulec->GetBrakeStatus() & (b_on | b_hld)) == 0);
-		CHECK(wagon.BrakePress < 0.1);
+		CHECK((wagon.brakes.distributor->GetBrakeStatus() & (b_on | b_hld)) == 0);
+		CHECK(wagon.brakes.cylinderPressure < 0.1);
 	}
 	// the exchange between the 14 m wagons takes 3 sub-steps of a step of 0.01 s
 	CHECK(train[1]->PipeCouplersSubsteps(0.01) == 3);
@@ -105,14 +111,90 @@ TEST_CASE("brake pipe: a passenger train, whose exchange was stable in one step,
 	train.run(300.0);
 	for (std::size_t i = 1; i < train.size(); ++i) {
 		CAPTURE(i);
-		auto &car{train[i].mover()};
-		CHECK(std::abs(car.Hamulec->GetVRP() - car.PipePress) < 0.005);
-		CHECK((car.Hamulec->GetBrakeStatus() & (b_on | b_hld)) == 0);
-		CHECK(car.BrakePress < 0.1);
+		auto &car{train[i].physics()};
+		CHECK(std::abs(car.brakes.distributor->GetVRP() - car.brakePipe.Pressure()) < 0.005);
+		CHECK((car.brakes.distributor->GetBrakeStatus() & (b_on | b_hld)) == 0);
+		CHECK(car.brakes.cylinderPressure < 0.1);
 	}
 	auto const converged{application_time(passenger_train, 10, 3.5, 0.001)};
 	auto const usual{application_time(passenger_train, 10, 3.5, 0.01)};
 	CAPTURE(converged);
 	CAPTURE(usual);
 	CHECK(usual == doctest::Approx(converged).epsilon(0.05));
+}
+
+namespace {
+
+// Global.physics_sleepheld, off by default, on for the test it's made in
+struct sleepheld_on {
+	bool const was{Global.physics_sleepheld};
+	sleepheld_on() { Global.physics_sleepheld = true; }
+	~sleepheld_on() { Global.physics_sleepheld = was; }
+	sleepheld_on(sleepheld_on const &) = delete;
+	sleepheld_on &operator=(sleepheld_on const &) = delete;
+};
+
+} // namespace
+
+TEST_CASE("brake pipe: the trains of the hose exchange kept from one step to the next come out as worked out in every step") {
+	// a locomotive with five freight wagons on a gradient, charged and braked; the last two wagons uncoupled, then the train
+	// released. with Global.physics_sleepheld the wagons held by their brakes fall asleep and wake on the way (a vehicle
+	// asleep doesn't step its pipe, so it ends the trains of the hoses), and the uncoupling splits a train in two
+	sleepheld_on const sleepheld;
+	test::track slope;
+	slope.gradient = 0.01;
+	auto const build = [](test::consist &Train) {
+		Train.add(definition::fiz("st44_v2/m62-1151"));
+		for (int i = 0; i < 5; ++i) {
+			Train.add(definition::fiz("3wl_v2/3wl"));
+		}
+		Train[0].hold_brake_pipe(5.0);
+	};
+	// each train with an engine of its own for the draws of its physics, seeded alike
+	std::mt19937 keptdraws{12345}; // NOSONAR: randomness of the simulation, not of anything security-relevant
+	std::mt19937 freshdraws{12345}; // NOSONAR: randomness of the simulation, not of anything security-relevant
+	test::consist kept;
+	test::consist fresh;
+	fresh.keep_hose_trains(false);
+	auto const both = [&keptdraws, &freshdraws, &kept, &fresh](auto const &Action) {
+		set_thread_random_engine(&keptdraws);
+		Action(kept);
+		set_thread_random_engine(&freshdraws);
+		Action(fresh);
+		set_thread_random_engine(nullptr);
+	};
+	both(build);
+	// the vehicles which came out of a step differing between the two trains, and the times a vehicle fell asleep or woke
+	int differing{0};
+	int sleeps{0};
+	int wakes{0};
+	std::vector<bool> awake(kept.size(), true);
+	auto const run = [&both, &slope, &kept, &fresh, &differing, &sleeps, &wakes, &awake](double const Seconds) {
+		for (auto step = std::lround(Seconds / 0.01); step > 0; --step) {
+			both([&slope](test::consist &Train) { Train.step(slope); });
+			for (std::size_t i = 0; i < kept.size(); ++i) {
+				auto const &a{kept[i].physics()};
+				auto const &b{fresh[i].physics()};
+				if (a.brakePipe.Pressure() != b.brakePipe.Pressure() || a.brakePipe.reservoir->P() != b.brakePipe.reservoir->P() ||
+				    a.mainPipe.Pressure() != b.mainPipe.Pressure() || a.mainPipe.reservoir->P() != b.mainPipe.reservoir->P() ||
+				    a.brakes.cylinderPressure != b.brakes.cylinderPressure) {
+					++differing;
+				}
+				if (awake[i] != a.PhysicActivation()) {
+					++(a.PhysicActivation() ? wakes : sleeps);
+					awake[i] = a.PhysicActivation();
+				}
+			}
+		}
+	};
+	run(60.0);
+	both([](test::consist &Train) { Train[0].hold_brake_pipe(3.5); });
+	run(30.0);
+	both([](test::consist &Train) { REQUIRE(Train[3]->Dettach(VehicleEnd::rear)); });
+	run(60.0);
+	both([](test::consist &Train) { Train[0].hold_brake_pipe(5.0); });
+	run(60.0);
+	CHECK(differing == 0);
+	CHECK(sleeps > 0);
+	CHECK(wakes > 0);
 }

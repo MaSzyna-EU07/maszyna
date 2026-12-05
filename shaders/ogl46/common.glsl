@@ -61,9 +61,14 @@
 #define WATER_TRAIL 1024
 #define WATER_MAP 256
 #define WATER_GROUP_SIZE 64
-#define WATER_SSBO_BINDING 16
+#define WATER_SSBO_BINDING 5
+#define RAIN_CELLS_SSBO_BINDING 7
 #define WATER_UBO_BINDING 6
 #define WATER_MASK_TEX 25
+#define WATER_LAYER_TEXELS 2097152
+#define WATER_LAYER_BANDS 8
+#define WATER_SNOW_ATLAS_TEX 32
+#define WATER_SNOW_NORMAL_TEX 33
 #define INSTANCE_COUNTER_HEADER 8
 #define INSTANCE_JOB_SLEEPERS 1U
 #define LIGHT_SSBO_BINDING 0
@@ -82,12 +87,12 @@
 #define ENVMAP_GGX_LEVELS 7
 #define ENVMAP_GGX_ROUGHNESS_MIN 0.200000
 #define ENVMAP_GGX_GROUP_SIZE 8
-#define SKY_SSBO_BINDING 5
+#define SKY_UBO_BINDING 3
 #define EXPOSURE_SSBO_BINDING 6
 #define EXPOSURE_HISTOGRAM_BINS 256
 #define EXPOSURE_HISTOGRAM_GROUP_SIZE 16
 #define ATMOSPHERE_UBO_BINDING 4
-#define ATMOSPHERE_RESULT_SSBO_BINDING 7
+#define ATMOSPHERE_RESULT_SSBO_BINDING 9
 #define ATMOSPHERE_TRANSMITTANCE_WIDTH 256
 #define ATMOSPHERE_TRANSMITTANCE_HEIGHT 64
 #define ATMOSPHERE_MULTISCATTERING_SIZE 32
@@ -118,7 +123,8 @@
 #define SKY_OCCLUSION_HEIGHT_TEX 29
 #define SKY_OCCLUSION_TEX 30
 #define CAB_PROBE_MASK_TEX 31
-#define CAB_PROBE_SSBO_BINDING 17
+#define CAB_PROBE_UBO_BINDING 7
+#define CAB_PROBE_SSBO_BINDING 9
 #define CAB_PROBE_SH_SIZE 16
 #define CAB_PROBE_SH_GROUP_SIZE 64
 #define WEATHER_UBO_BINDING 5
@@ -128,6 +134,12 @@
 #define WEATHER_GROUP_SIZE 8
 #define FOG_VOLUME_BIAS 10.000000
 #endif
+
+// the places along the sweep of a blade whose rain is kept (gl::WIPER_PASS_BUCKETS): the renderer defines it, an older one doesn't
+#ifndef WIPER_PASS_BUCKETS
+#define WIPER_PASS_BUCKETS 64
+#endif
+
 
 const uint LIGHT_SPOT = 0U;
 const uint LIGHT_POINT = 1U;
@@ -186,7 +198,7 @@ layout(std430, binding = LIGHT_SSBO_BINDING) readonly buffer light_ssbo
         uint lights_count;
         // 1 if the shading takes the lights from the list of the cluster of a fragment, see cluster_ubo
         uint lights_clustered;
-        // scale of the directional part of the sky ambient light, see sky_ssbo
+        // scale of the directional part of the sky ambient light, see sky_ubo
         float sky_ambient_factor;
         // 1 if rough reflections come from the prefiltered environment map
         uint env_ggx;
@@ -196,7 +208,7 @@ layout(std430, binding = LIGHT_SSBO_BINDING) readonly buffer light_ssbo
 
 // directional part of the sky ambient light: real spherical harmonics (bands 1 and 2, band 0 is ambient) of the light
 // a surface facing a world space direction gets, in units of ambient. see gl::sky_data
-layout(std430, binding = SKY_SSBO_BINDING) readonly buffer sky_ssbo
+layout(std140, binding = SKY_UBO_BINDING) uniform sky_ubo
 {
         vec4 sky_ambient_sh[9];
 };
@@ -368,6 +380,17 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     vec4 cab_probe_sun_color;
     vec4 cab_probe_sun_box;
     vec4 cab_probe_sun_world;
+    // the insects met when the blades were at the ends of their sweep (mat_bugs_windscreen), see gl::scene_ubs
+    vec4 wiper_bugs_out;
+    vec4 wiper_bugs_return;
+    // the place of the camera of the pass in the world (whole 64 m, the rest), see gl::scene_ubs
+    vec4 camera_hi;
+    vec4 camera_lo;
+    // the rain the glass meets: x fallen so far, y how wet the glass is, z how fast it fills, w 1 with the cells of the rain
+    // worked out in this frame (mat_rain_windscreen), see gl::scene_ubs
+    vec4 rain_state;
+    // the rain fallen when a blade last went over a place of its sweep (the wiper mask / 64), see gl::scene_ubs
+    vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
 };
 
 #ifdef STAGE_VERTEX

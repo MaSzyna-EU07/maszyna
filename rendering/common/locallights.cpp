@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "rendering/common/locallights.h"
+#include "rendering/common/moths.h"
 
 #include <algorithm>
 #include <array>
@@ -211,6 +212,12 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 			gather_cab_lights(Geometry);
 		}
 
+		// the flashlight of the player, by day as well. the lights are put in order below, so it may be added before the others
+		if (Global.flashlight)
+		{
+			add_flashlight();
+		}
+
 		// lamps are lost in the daylight; this also spares the work of gathering them in the middle of the day
 		auto const darkness{1.f - glm::smoothstep(LIGHT_DUSK_LUMINANCE, LIGHT_DAY_LUMINANCE, static_cast<float>(Global.fLuminance))};
 		auto const range{gather_range()};
@@ -266,8 +273,40 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 		});
 	}
 
+	// the moths fly about the lamps of the scenery which shine
+	Moths.update(m_lights, Camera, Framestamp);
+
 	auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()};
 	m_gathertime = (m_gathertime == 0.0 ? elapsed : m_gathertime * 0.95 + elapsed * 0.05);
+}
+
+// the flashlight of the player (Global.flashlight): a cone of neutral white light where the camera looks, from the right hand, by
+// day as well. it casts shadows as the lamps of the scenery do (a cube map, made anew as it moves), so it doesn't
+// light the snow or the ground through the walls of the vehicles and the houses; Global.flashlight names it to the shadow maps
+void gfx::local_lights::add_flashlight()
+{
+	auto const &camera{Global.pCamera};
+	glm::dmat4 view{1.0};
+	camera.SetMatrix(view);
+	// the line of sight: the -z axis of the view, in the world
+	auto const forward{glm::normalize(-glm::dvec3{view[0][2], view[1][2], view[2][2]})};
+	auto const up{glm::normalize(glm::dvec3{view[0][1], view[1][1], view[2][1]})};
+	auto const right{glm::normalize(glm::dvec3{view[0][0], view[1][0], view[2][0]})};
+	light flashlight;
+	// held in the right hand, low by the hip: off the eye, so the shadows of what it lights are seen beside the things (a light
+	// at the eye hides every shadow right behind the thing which casts it)
+	flashlight.position = camera.Pos - up * 0.35 + right * 0.25;
+	flashlight.direction = glm::vec3{forward};
+	flashlight.color = to_linear(glm::vec3{1.f, 0.98f, 0.95f}) * 4.f;
+	flashlight.cos_outer = std::cos(glm::radians(16.f));
+	flashlight.cos_inner = std::cos(glm::radians(8.f));
+	flashlight.range = light_range(flashlight.color);
+	flashlight.radius = 0.02f;
+	flashlight.cast_shadows = true;
+	flashlight.shade_self = true;
+	flashlight.owner = &Global.flashlight;
+	flashlight.part = &Global.flashlight;
+	m_lights.emplace_back(flashlight);
 }
 
 void gfx::local_lights::reset()
@@ -280,6 +319,7 @@ void gfx::local_lights::reset()
 	m_sections.clear();
 	m_models.clear();
 	m_scenerycount = m_vehiclecount = m_compartmentcount = m_placed = m_dropped = 0;
+	Moths.reset();
 }
 
 void gfx::local_lights::forget(scene::basic_node const *)
@@ -373,7 +413,7 @@ void gfx::local_lights::gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const
 		{
 			auto const &name{section.compartment->pName};
 			cabsection &= (name.size() >= 4) && name.starts_with("cab");
-			auto const level{section.light_level * (cabsection ? 1.f : Vehicle->MoverParameters->CompartmentLights.intensity)};
+			auto const level{section.light_level * (cabsection ? 1.f : Vehicle->CompartmentLightIntensity())};
 			if ((level <= 0.f) || (Global.fLuminance > section.compartment->fLight) || (section.compartment->iVisible == 0))
 			{
 				continue;
@@ -737,7 +777,7 @@ std::string gfx::local_lights::info() const
 {
 	return "local lights: " + std::to_string(m_lights.size()) + " (scenery " + std::to_string(m_scenerycount) + ", vehicles " + std::to_string(m_vehiclecount) + ", compartments " +
 	       std::to_string(m_compartmentcount) + ")" + (m_cablampon ? " + cab lights " + std::to_string(m_cablights.size()) : "") + ", placed " + std::to_string(m_placed) + ", over capacity " + std::to_string(m_dropped) +
-	       ", gather " + to_string(m_gathertime, 2) + " ms";
+	       ", gather " + to_string(m_gathertime, 2) + " ms, moth swarms " + std::to_string(Moths.shown()) + "/" + std::to_string(Moths.count());
 }
 
 void gfx::local_lights::draw_debug_ui()
@@ -751,6 +791,10 @@ void gfx::local_lights::draw_debug_ui()
 	ImGui::SliderFloat("cab lamp brightness", &Global.gfx_lights_cab_intensity, 0.f, 10.f);
 	ImGui::SliderFloat("cab ambient kept", &Global.gfx_lights_cab_bounce, 0.f, 1.f);
 	ImGui::SliderFloat("range, m", &Global.gfx_lights_range, 0.f, 1000.f);
+	ImGui::Checkbox("moths at the lamps of the scenery", &Global.moths);
+	ImGui::SliderFloat("moths: part of the lamps", &Global.moths_share, 0.f, 1.f);
+	ImGui::SliderFloat("moths: range, m", &Global.moths_range, 0.f, 300.f);
+	ImGui::Text("moth swarms shown %u, made %u", static_cast<unsigned>(Moths.shown()), static_cast<unsigned>(Moths.count()));
 	ImGui::Text("gathered %u: scenery %u, vehicles %u, compartments %u, cab %u", static_cast<unsigned>(m_lights.size()), m_scenerycount, m_vehiclecount, m_compartmentcount,
 	            static_cast<unsigned>(m_cablights.size()));
 	ImGui::Text("in the light buffer %u, over capacity %u", m_placed, m_dropped);

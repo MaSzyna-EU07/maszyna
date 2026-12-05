@@ -1,0 +1,112 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "consist.h"
+#include "drive.h"
+
+#include "physics/consistbraking.h"
+#include "physics/brakes.h"
+
+#include <vector>
+
+// the blending of the brakes of a consist driven by induction motors (physics::ConsistBrakeBlending, the MED of the
+// .fiz), which the game runs from the vehicle with the driver (TDynamicObject::distributeInductionBraking())
+
+using test::definition;
+
+namespace {
+
+// a three-car Elf ready to run, standing with its brakes released, driven from the front cab of the head car
+struct elf {
+	elf() {
+		for (auto const *car : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
+			unit.add(definition::fiz(car), unit.size() == 0 ? 1 : 0);
+		}
+		ready = test::start_up(test::driving(unit), line);
+		for (int i = 0; i < 3 && cab().DirActive <= 0; ++i) {
+			cab().DirectionForward();
+		}
+		test::release_brakes(cab());
+		for (std::size_t index = 0; index < unit.size(); ++index) {
+			cars.emplace_back(&unit[index].physics());
+		}
+	}
+	physics::Vehicle &cab() { return unit[0].physics(); }
+	// the steps of the game: the physics of the cars, then the blending from the head car
+	double step(double Seconds, double Dt = 0.01) {
+		auto amax{0.0};
+		// steps of Dt while the time summed so far is short of Seconds, as the cases were written; the time isn't a loop counter
+		// (S2193)
+		auto time{0.0};
+		while (time < Seconds) {
+			unit.step(line, Dt);
+			amax = blending.Update(cab(), cars, {}, Dt);
+			time += Dt;
+		}
+		return amax;
+	}
+	test::consist unit;
+	test::track line{0.0, 0.0, test::catenary_3kv};
+	std::vector<physics::Vehicle *> cars;
+	physics::ConsistBrakeBlending blending;
+	bool ready{false};
+};
+
+// the figures of the debug screen, by their labels
+constexpr std::size_t mass{0}; // [t]
+constexpr std::size_t deceleration{1}; // the most of the service braking [m/s2]
+constexpr std::size_t demand{2}; // [kN]
+
+} // namespace
+
+TEST_CASE("consist braking: the full braking position demands the most deceleration of the consist, over all its mass") {
+	elf unit;
+	REQUIRE(unit.ready);
+	unit.cab().SetMainCtrlPos(0); // the full braking position of the Elf's controller
+	auto const amax{unit.step(2.0)};
+	CHECK(amax > 0.0);
+	CHECK(amax <= unit.cab().brakes.blending.maxDeceleration);
+	auto const &figures{unit.blending.Figures()};
+	CHECK(figures[deceleration] == doctest::Approx(amax));
+	auto mass_t{0.0};
+	for (auto const *car : unit.cars) {
+		mass_t += car->TotalMass() * 0.001;
+	}
+	CHECK(figures[mass] == doctest::Approx(mass_t));
+	// the holding brake standing still asks for no more than the service braking does
+	CHECK(figures[demand] == doctest::Approx(amax * mass_t));
+}
+
+TEST_CASE("consist braking: standing at full braking, every car brakes with its electropneumatic brake") {
+	elf unit;
+	REQUIRE(unit.ready);
+	unit.cab().SetMainCtrlPos(0);
+	unit.step(2.0);
+	for (auto const *car : unit.cars) {
+		CAPTURE(car->Name);
+		CHECK(car->brakes.IndependentPositionEim() > 0.0);
+		CHECK(car->brakes.IndependentPositionEim() <= 1.0);
+		// the shunting mode (the holding brake) of the head car goes to all of them
+		CHECK(car->ShuntMode == unit.cab().ShuntMode);
+	}
+}
+
+TEST_CASE("consist braking: with the controller at neutral and the train released, moving, nothing is demanded") {
+	elf unit;
+	REQUIRE(unit.ready);
+	while (unit.cab().MainCtrlPos() < unit.cab().MainCtrlNoPowerPos() && unit.cab().IncMainCtrl(1)) {
+		// up to neutral
+	}
+	// the controller's demand comes back from full braking to nothing gradually
+	unit.step(10.0);
+	REQUIRE(unit.cab().eimic == doctest::Approx(0.0));
+	for (auto *car : unit.cars) {
+		car->SetV(10.0); // [m/s], above the speed the holding brake comes in at
+		car->Vel = 36.0;
+	}
+	unit.blending.Update(unit.cab(), unit.cars, {}, 0.01);
+	CHECK(unit.blending.Figures()[demand] == doctest::Approx(0.0));
+	for (auto const *car : unit.cars) {
+		CAPTURE(car->Name);
+		CHECK(car->brakes.IndependentPositionEim() == doctest::Approx(0.0));
+	}
+}

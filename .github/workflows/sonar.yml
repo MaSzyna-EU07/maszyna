@@ -13,6 +13,18 @@ on:
     workflows: [ "Build" ]
     types: [ requested, completed ]
 
+# One analysis per pull request at a time: a newer commit's Build (its "requested" event already) cancels the
+# analysis of the older commit, which would otherwise hold a runner for about an hour for a result nobody reads.
+# workflow_run.pull_requests is empty for a pull request from a fork, so the fork and its branch name the group then.
+# A push to master gets a group of its own commit and is never cancelled, as in build.yml.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event.workflow_run.event == 'pull_request'
+    && format('pr-{0}', github.event.workflow_run.pull_requests[0].number
+    || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch))
+    || github.event.workflow_run.head_sha }}
+  cancel-in-progress: ${{ github.event.workflow_run.event == 'pull_request' }}
+
 # Default to nothing; each job opts in to exactly what it needs.
 permissions: {}
 
@@ -63,6 +75,9 @@ jobs:
     name: Analyze
     if: github.event.action == 'completed' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
+    # an analysis takes about an hour; one stuck in the scan or in the wait for the quality gate is stopped
+    # rather than holding the runner for the default 6 hours
+    timeout-minutes: 120
     permissions:
       contents: read      # fetch trusted config
       actions: read       # download artifact from the Build run
@@ -130,6 +145,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
@@ -137,7 +155,18 @@ jobs:
           echo "event=$event" >> "$GITHUB_OUTPUT"
 
           if [ "$event" != "pull_request" ]; then
-            echo "Branch build, no PR parameters."
+            # A push: the branch comes from the trusted event, not from the artifact. Only
+            # master is pushed to with a build (build.yml); anything else is refused rather than
+            # analysed as a branch of its own.
+            if [ "$RUN_EVENT" != "push" ] || [ "$RUN_REPO" != "$REPO" ]; then
+              echo "::error::branch build that isn't a push to this repository ($RUN_EVENT, $RUN_REPO)"
+              exit 1
+            fi
+            case "$RUN_BRANCH" in
+              master) echo "branch=$RUN_BRANCH" >> "$GITHUB_OUTPUT" ;;
+              *) echo "::error::no analysis for a push to $RUN_BRANCH"; exit 1 ;;
+            esac
+            echo "Branch build of $RUN_BRANCH, no PR parameters."
             exit 0
           fi
 
@@ -189,11 +218,9 @@ jobs:
             --define sonar.pullrequest.branch=${{ steps.meta.outputs.head }}
             --define sonar.pullrequest.base=${{ steps.meta.outputs.base }}
 
-      # No sonar.branch.name here on purpose: branch analysis is a paid feature,
-      # and passing it would push the scanner onto that code path. Omitting it
-      # means this is a plain main-branch analysis, which the Free plan allows.
+      # master is the main branch of the SonarQube Cloud project: no sonar.branch.name.
       - name: SonarQube Cloud scan (main branch)
-        if: steps.meta.outputs.event != 'pull_request'
+        if: steps.meta.outputs.event != 'pull_request' && steps.meta.outputs.branch == 'master'
         uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -226,4 +253,17 @@ jobs:
             -f state=failure \
             -f context="SonarQube Cloud" \
             -f description="Quality gate failed or analysis errored" \
+            -f target_url="$RUN_URL"
+
+      # cancelled by a newer commit of the pull request (concurrency above), or stopped by timeout-minutes:
+      # without this the commit would keep "Analysis in progress" for good
+      - name: Report cancellation
+        if: cancelled()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
+            -f state=error \
+            -f context="SonarQube Cloud" \
+            -f description="Analysis cancelled: a newer commit, or over the time limit" \
             -f target_url="$RUN_URL"

@@ -68,6 +68,15 @@ enum class vertex_kind : std::uint8_t
 	particle_instance // three vec4 of gl::particle_draw for each instance, the particles of the gpu
 };
 
+// the vertices of a particle of the smoke of the cpu (vertex_kind::particle, as opengl46_particles has them)
+struct particle_vertex
+{
+	glm::vec3 position;
+	glm::vec4 color;
+	glm::vec2 texture;
+};
+static_assert(sizeof(particle_vertex) == 36, "the layout of the vertices of the particles");
+
 // the push constants of the pipelines of the scene and of the post-processing (shaders/vk14/common.glsl, draw_constants_block)
 struct draw_constants
 {
@@ -506,6 +515,9 @@ struct scene_state
 	// the depth prepass of the scene (the stage P3): without and with the alpha test, and which of them a program of a material takes
 	std::shared_ptr<scene_program> prepass, prepass_alpha;
 	std::unordered_map<gfx::shader_program const *, int> prepass_classes;
+	// the sun shadows of the materials which move their vertices in a vertex shader of their own (mat_<name>.vert, the animals
+	// and people animated by textures): by the program of the material, without and with the alpha test; made with the program
+	std::unordered_map<gfx::shader_program const *, std::array<std::shared_ptr<scene_program>, 2>> own_shadows;
 	// the post-processing, by the fragment shader
 	std::unordered_map<std::string, std::shared_ptr<shader_code const>> post_fragments;
 	std::shared_ptr<shader_code const> quad;
@@ -784,6 +796,7 @@ struct vulkan14_renderer::draw_state
 	VkCullModeFlags cull{VK_CULL_MODE_FLAG_BITS_MAX_ENUM};
 	int depthtest{-1};
 	int depthwrite{-1};
+	int depthBias{-1}; // the bias of the colour pass apply_draw_state() set (colourDepthBias()), -1 not known
 	std::uint32_t pushed_draw{~0u};
 	// the state of the walk (setup_drawing() and the glare of the opengl renderer)
 	bool blending{false};
@@ -793,9 +806,14 @@ struct vulkan14_renderer::draw_state
 	// the colour pass of the opaque scene after its depth (render_scene_depth()), keepdepth: the draws whose depth the prepass drew with
 	// the alpha test (prepassed, set by walk_material()) find it in the depth buffer and don't write it again. without the write the
 	// depth is tested before their fragment shaders, which discard, and the hidden leaves aren't lit. the solid surfaces write theirs
-	// as they did, so what's in front of what stays as it was
+	// as they did. what's in front of what among the draws which don't write it is kept by the bias they test it with
+	// (colourDepthBias())
 	bool keepdepth{false};
 	bool prepassed{false};
+	// a decal drawn pulled towards the camera, over the surface it lies on (walk_decal())
+	bool decal{false};
+	// the bias is the one of the depth drawn inside the colour pass (draw_indirect_depth()), apply_draw_state() leaves it as it is
+	bool biasHeld{false};
 	// the pipelines and the textures a draw needs first may be made by the background threads, the draw left out till then (the walks
 	// of the scene, gfx.vulkan.asyncresources); the draws outside of them (the cab, the sky, the particles) wait for what they need
 	bool async{false};

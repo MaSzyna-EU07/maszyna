@@ -74,6 +74,9 @@ struct node_data {
     instance_handle instance { 0 }; // include of an *.inc template which defines the node, if it isn't defined directly by a scenery layer file
 };
 
+// gives the vertices of each triangle with a zero normal the flat normal of the triangle, by its authored winding
+void fill_missing_normals( std::vector<world_vertex> &Vertices );
+
 // holds unique piece of geometry, covered with single material
 class shape_node
 {
@@ -423,6 +426,7 @@ public:
     bool m_layerhidden { false }; // the node was visible until the editor hid its scenery layer, or the include which defines it
     bool m_preview { false }; // the node was made by the editor to show an include it placed or changed, and is replaced when the include changes
     bool m_catenary { false }; // a part the catenary assembled (world/catenary_scene.cpp): it's changed by the catenary tool, not edited as a node
+    bool m_generated { false }; // made by the game while it runs (the moths at the lamps, rendering/common/moths.cpp): not edited, not saved
     scene::layer_handle m_layer { null_handle }; // scenery layer this node belongs to, if any
     // include of an *.inc template which defines the node; 0 if the node is defined directly by a scenery layer file.
     // such nodes can't be rewritten one by one on scenery save. set only for scenery opened for editing

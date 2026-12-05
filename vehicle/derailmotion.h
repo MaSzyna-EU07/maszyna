@@ -13,16 +13,17 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
 
-// a rail vehicle off the rails (physics.derailment new, see McZapkie/derailment.h for when it derails): from then on
+// a rail vehicle off the rails (physics.derailment new, see physics/derailment.h for when it derails): from then on
 // it doesn't follow the track any more, it moves on the ground by itself until the friction stops it.
 //
-// along: the longitudinal motion stays with the physics of the vehicle (TMoverParameters), which brakes it with the
+// along: the longitudinal motion stays with the physics of the vehicle (physics::Vehicle), which brakes it with the
 //   friction() of this one, takes the grade() under it and passes the forces of the couplings on; each step gives
 //   the distance travelled along the heading of the vehicle
 // the heading: the way it travels; the one the vehicle had when it derailed, turned out of the curve by the sideways
@@ -39,7 +40,7 @@ http://mozilla.org/MPL/2.0/.
 // the height and the attitude: the ground under the supports of the vehicle (the ends of its wheelbase, the wheels
 //   of both sides) gives its height, its pitch and its roll; it doesn't sink into the ground, it falls off a step
 // tipping over: about the wheels of one side, the body as a rigid one with the lean of its suspension, so it tips at
-//   the very lateral acceleration the wheel unloading of McZapkie/derailment.h reaches 1 at. what tips it: the
+//   the very lateral acceleration the wheel unloading of physics/derailment.h reaches 1 at. what tips it: the
 //   overturning in the curve while its outer wheels still run on the rail (the curve keeps pushing it out as v^2/R,
 //   the excess over the limit the faster it tips), the slope of the ground across it, and the friction under it
 //   while it slides sideways. once over its tipping angle it falls on its side, at 90 degrees, and stays there
@@ -67,7 +68,7 @@ inline constexpr double guided_friction{0.1};
 // of the wheels, or of the body on its side, sliding across the heading
 inline constexpr double lateral_friction{0.5};
 // the friction along the heading: upright on its wheels on the sleepers and the ballast, rising to the friction of a
-// vehicle on its side (McZapkie/derailment.h) as it tips over
+// vehicle on its side (physics/derailment.h) as it tips over
 double sliding_friction(double Tipping, bool Guided);
 
 // ---- the way the vehicle leaves the track
@@ -138,7 +139,9 @@ struct meeting {
 	// the bend: the angle [rad] the second body turns off the axis of the first, to the left of its end positive
 	double bend{0.0};
 	glm::dvec3 push{0.0, 0.0, 1.0}; // outwards from the first, the bisector of the bend: the buffers push the other way
-	glm::dvec3 pull{0.0, 0.0, 1.0}; // the way the coupling draws the first: to the beam of the second
+	// the way the coupling draws the first: hook to hook (hook_depth), along the line between the headstocks of the two
+	// bodies; to the beam of the second once the ends have gone past each other
+	glm::dvec3 pull{0.0, 0.0, 1.0};
 	glm::dvec3 point{0.0}; // the middle of the beam of the first
 	// how well the buffers meet in height: 0 they miss each other (one body lower than the other, or rolled against it), to 1
 	double overlap{1.0};
@@ -153,6 +156,11 @@ end_force force_on(meeting const &Meeting, double Compression);
 // how far the buffers and the coupling stand out of the body at each end [m]: the body box is shorter by them, so two
 // ends meeting through their buffers (meet(), force_on()) don't touch as bodies until the buffers are pressed in by that
 inline constexpr double buffer_length{0.6};
+// how far behind the faces of its buffers the coupling of an end turns sideways [m]: the draw hook swings in the
+// headstock, which the buffers stand out of by their length (UIC, 620 mm). the screw coupling and the two hooks are
+// drawn straight between the headstocks, some 1.2 m apart with the buffers touching: two ends side by side, 0.4 m apart
+// across, pull each other at less than 20 degrees to their axes, not across them (GH#579)
+inline constexpr double hook_depth{buffer_length};
 // the least overlap in height [m] two bodies run into each other with: lower, one goes over the other
 inline constexpr double height_overlap{0.2};
 // the bodies part after a hit with this share of the speed they met at
@@ -270,11 +278,17 @@ struct formation {
 	double depth{0.2}; // of the top of the ballast under the rails [m]
 	double half_width{2.0}; // from the axis to the edge of the top [m]
 	double slope{1.5}; // run of the slope per metre of fall: 1:1.5, of an embankment
+	double toe{3.0}; // how far down below the top of the ballast [m] the slope is taken for ground where the terrain has none
 	double height(double X, double Z) const;
+	// whether the point lies on the top or on the slope of the bed, down to its toe
+	bool reaches(double X, double Z) const;
 };
 
 // the ground as the vehicle finds it: the terrain of the scenery where it has any, level with the top of the ballast
-// where it has none (a scenery without terrain), and the bed of the track over it
+// where it has none (a scenery without terrain), and the bed of the track over it. where the scenery has terrain but
+// none under the point (a hole in it, past the edge of what was gathered), the bed only as far as its slope reaches
+// and nothing further: none, the vehicle keeps its height there (GH#556: the slope went down for ever, the vehicle
+// fell through it under the terrain, and once under it the terrain was over it and never found again)
 class site final : public ground {
 public:
 	explicit site(ground const *Terrain = nullptr, formation const &Bed = {}) : m_terrain{Terrain}, m_bed{Bed} {}
@@ -299,7 +313,7 @@ struct vehicle_shape {
 	double centre_of_gravity{1.5}; // its height above the rail [m]
 	double contact_spacing{1.5}; // of the wheels of a wheelset [m]
 	double base{10.0}; // between the bogie pivots or the outer axles, which it rests on lengthwise [m]
-	// the lean of the body on the suspension, as McZapkie/derailment.h takes it: flexibility and roll centre
+	// the lean of the body on the suspension, as physics/derailment.h takes it: flexibility and roll centre
 	double flexibility{0.4};
 	double roll_centre{0.5};
 	// [kg] for the forces of the couplings on it; none: they don't move it
@@ -382,15 +396,23 @@ public:
 	double yaw_rate() const { return m_yawrate; }
 	// how many times the heading was turned about, the body having turned more than a right angle off the way it
 	// goes: the heading stays within a right angle of the front of the body, so the speed along the heading (of
-	// TMoverParameters, of its couplers at its ends) goes with the body; the speed changes its sign with each
+	// physics::Vehicle, of its couplers at its ends) goes with the body; the speed changes its sign with each
 	int reversals() const { return m_reversals; }
 	cause reason() const { return m_reason; }
 	// the vehicle the motion was begun with
 	vehicle_shape const &shape() const { return m_shape; }
 
+	// for a simulation snapshot: every number of the motion, in a fixed order, and the motion set from such a list.
+	// returns: false, the motion as it was, for a list of another length or with a choice out of its range
+	std::vector<double> state() const;
+	bool state(std::span<double const> State);
+
 	static constexpr double half_turn{1.5707963267948966};
 
 private:
+	// the members of the motion in the order of state(), for Visit
+	template <typename Body_, typename Visit_> static void members(Body_ &Body, Visit_ &&Visit);
+
 	// the ground under the supports of the vehicle
 	struct footing {
 		double level{0.0}; // under the middle, not under any support

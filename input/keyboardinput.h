@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <map>
+#include <set>
 #include <unordered_map>
 #include <array>
 #include "input/command.h"
@@ -79,11 +81,17 @@ protected:
         default_bindings() = 0;
     bool
         recall_bindings();
+    // a command added after the players wrote their bindings: where their file doesn't list it and gives the key of its default
+    // to another command, the command is left without a key, so that the one of the file goes on working. bind() gives a key
+    // two commands share to the one later in user_command, which a new command always is
+    void
+        yield_default( user_command const Command );
     void
         bind();
 
 // members
 	bindingsetup_sequence m_bindingsetups;
+    std::set<user_command> m_recalled; // the commands the file of the bindings lists
 
 private:
 // types

@@ -13,7 +13,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Float3d.h"
 #include "rendering/geometrybank.h"
 #include "model/material.h"
-#include "gl/query.h"
 
 #include <string_view>
 
@@ -102,6 +101,9 @@ public:
 				// bit 13: =1 wystarczy przesunięcie zamiast mnożenia macierzy (trzy jedynki)
 				// bit 14: =1 wymagane przechowanie macierzy (animacje)
 				// bit 15: =1 wymagane przechowanie macierzy (transform niejedynkowy)
+	// the pass bits (0x30) weren't in the file but guessed on load from the material (BinInit); a converter keeps them out,
+	// so the guess is made again with the real material where the model is drawn
+	bool m_passguessed{false};
 	union
 	{ // transform, nie każdy submodel musi mieć
 		float4x4 *fMatrix = nullptr; // pojedyncza precyzja wystarcza
@@ -265,7 +267,6 @@ public:
     void ReplaceMaterial(const std::string &name);
 	float MaxY( float4x4 const &m );
     std::shared_ptr<std::vector<glm::vec2>> screen_touch_list; // for python screen touching
-	std::optional<gl::query> occlusion_query;
     glm::mat4 future_transform;
 
 	void deserialize(std::istream&);
@@ -309,6 +310,7 @@ private:
     bool m_instancesubmodelslocated { false };
     std::vector<float> m_lodbounds; // filled on first use, see lod_bounds()
     bool m_lodboundsfound { false };
+    bool m_lightpoints { false }; // see HasLightPoints()
     std::uint32_t m_stateversion { 0 }; // see state_version()
 
 public:
@@ -324,6 +326,9 @@ public:
     // returns the distinct bounds of the visibility ranges of the submodels (fSquareMinDist and fSquareMaxDist, squared), sorted:
     // they split the distance into bands in which the same submodels are drawn. found once for the model, like instance_parts()
     std::vector<float> const & lod_bounds();
+    // whether the model holds light points seen from afar: freespot lights which aren't only lights (lightonly:). found as it loads
+    bool HasLightPoints() const {
+        return m_lightpoints; }
     // the submodels of the model are shared by everything drawn with it, which sets their state (lights, animations, visibility)
     // before it's drawn. the version changes when something which may set it differently than the last time did, or the submodels
     // changed, so the renderer can tell whether what it worked out from them still holds
