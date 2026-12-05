@@ -54,6 +54,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# and the suspensions and the supports of the catenary
 	"${CMAKE_SOURCE_DIR}/world/catenary_suspension.cpp"
+	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
+	"${CMAKE_SOURCE_DIR}/world/catenary_cantilever.cpp"
 	${UNIT_TEST_CASES})
 
 # the core library brings the game's build settings along
