@@ -405,21 +405,29 @@ char const *bank_description()
 	return STR_C("The bank of what can be placed: models, tracks and scenery templates, in groups with previews. Choose one, then click in the view to put it there.");
 }
 
-// a button of the rail: a square with a picture drawn by Draw, filled when it's chosen
-bool rail_button(char const *Id, char const *Tooltip, char const *Description, bool const Chosen, void (*Draw)(ImDrawList *, ImVec2, float, ImU32))
+// the strength of the picture of a button of the rail which isn't chosen
+float rail_alpha(bool const Hovered, bool const Usable)
+{
+	if (false == Usable)
+		return 0.3f;
+	return Hovered ? 1.0f : 0.7f;
+}
+
+// a button of the rail: a square with a picture drawn by Draw, filled when it's chosen, faint and not clicked when it can't be used
+bool rail_button(char const *Id, char const *Tooltip, char const *Description, bool const Chosen, void (*Draw)(ImDrawList *, ImVec2, float, ImU32), bool const Usable = true)
 {
 	auto const s{island_scale()};
 	auto const side{38.0f * s};
 	auto const position{ImGui::GetCursorScreenPos()};
-	auto const clicked{ImGui::InvisibleButton(Id, ImVec2(side, side))};
+	auto const clicked{ImGui::InvisibleButton(Id, ImVec2(side, side)) && Usable};
 	auto const hovered{ImGui::IsItemHovered()};
 	auto *list{ImGui::GetWindowDrawList()};
 	ImVec2 const end{position.x + side, position.y + side};
 	if (Chosen)
 		list->AddRectFilled(position, end, ImGui::GetColorU32(ImGuiCol_Text), 10.0f * s);
-	else if (hovered)
+	else if (hovered && Usable)
 		list->AddRectFilled(position, end, ImGui::GetColorU32(ImGuiCol_FrameBg), 10.0f * s);
-	auto const colour{Chosen ? ImGui::GetColorU32(ImGuiCol_WindowBg, 1.0f) : ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.7f)};
+	auto const colour{Chosen ? ImGui::GetColorU32(ImGuiCol_WindowBg, 1.0f) : ImGui::GetColorU32(ImGuiCol_Text, rail_alpha(hovered, Usable))};
 	Draw(list, ImVec2(position.x + side * 0.5f, position.y + side * 0.5f), s, colour);
 	if (hovered)
 		ImGui::SetTooltip("%s", Tooltip);
@@ -481,7 +489,9 @@ void editor_ui::render_rail()
 			toggle(drawer::scene);
 		if (rail_button("##raillayers", STR_C("Layers"), layers_description(), m_drawer == drawer::layers, &draw_layers))
 			toggle(drawer::layers);
-		if (rail_button("##railbank", STR_C("Node bank"), bank_description(), m_trayshown, &draw_bank))
+		// the track tools don't lay the models of the bank, it isn't shown with them
+		auto const usable{false == m_nodebankpanel.suppressed};
+		if (rail_button("##railbank", usable ? STR_C("Node bank") : STR_C("Node bank: not used by the track tools"), bank_description(), usable && m_trayshown, &draw_bank, usable))
 			m_trayforced = false == m_trayshown;
 	}
 	ImGui::End();
@@ -1646,7 +1656,7 @@ bool editor_ui::window_command_on(editor_commands::command const Id) const
 	case scene:
 		return island ? m_drawer == drawer::scene : m_sceneopen;
 	case node_bank:
-		return island ? m_trayshown : m_nodebankpanel.is_open;
+		return island ? m_trayshown && false == m_nodebankpanel.suppressed : m_nodebankpanel.is_open;
 	case include_database:
 		return m_includespanel.is_open;
 	case memory_cells:

@@ -19057,3 +19057,9 @@ msgid_plural "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes
 msgstr[0] "%d tor zszedł z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (Ctrl+Shift+G) ułożysz go znów według projektu albo usuniesz projekt"
 msgstr[1] "%d tory zeszły z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (Ctrl+Shift+G) ułożysz je znów według projektu albo go usuniesz"
 msgstr[2] "%d torów zeszło z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (Ctrl+Shift+G) ułożysz je znów według projektu albo go usuniesz"
+
+msgid "Node bank: not used by the track tools"
+msgstr "Bank obiektów: narzędzia torów z niego nie korzystają"
+
+msgid "The saved sets of the properties of a track: choose one to give it to the selected tracks"
+msgstr "Zapisane zestawy właściwości toru: wybierz jeden, żeby nadać go zaznaczonym torom"

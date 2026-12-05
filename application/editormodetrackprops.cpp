@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "application/editormodeselftest.h"
 #include "application/editormodeshared.h"
+#include "application/editorcommandmenu.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorTrackPresets.hpp"
@@ -1940,7 +1941,7 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 
 void editor_mode::render_track_presets_menu()
 {
-	if (false == ImGui::BeginMenu(STR_C("Track presets")))
+	if (false == ui::icon_submenu(editor_icons::icon::track_presets, "Track presets", STR_C("Track presets"), STR_C("The saved sets of the properties of a track: choose one to give it to the selected tracks")))
 		return;
 	auto const &presets{EditorTrackPresets.presets()};
 	if (presets.empty())

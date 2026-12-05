@@ -111,17 +111,34 @@ std::string menu_label(char const *Text)
 	return icon_room(editor_icons::size()) + Text;
 }
 
-bool command_submenu(editor_commands::command const Id, char const *Title, char const *Text)
+namespace
 {
-	auto const &item{editor_commands::of(Id)};
+// BeginMenu with the icon before the name
+bool begin_menu_with_icon(editor_icons::icon const Picture, char const *Title, char const *Text)
+{
 	auto const side{editor_icons::size()};
 	auto const at{ImGui::GetCursorScreenPos()};
 	auto const label{std::format("{}{}###{}", icon_room(side), Text, Title)};
 	auto const open{ImGui::BeginMenu(label.c_str())};
 	note_menu_title(Title);
-	editor_icons::draw(ImGui::GetWindowDrawList(), item.picture, ImVec2(at.x + side * 0.5f, at.y + ImGui::GetTextLineHeight() * 0.5f), ImGui::GetColorU32(ImGuiCol_Text));
+	editor_icons::draw(ImGui::GetWindowDrawList(), Picture, ImVec2(at.x + side * 0.5f, at.y + ImGui::GetTextLineHeight() * 0.5f), ImGui::GetColorU32(ImGuiCol_Text));
+	return open;
+}
+} // namespace
+
+bool command_submenu(editor_commands::command const Id, char const *Title, char const *Text)
+{
+	auto const open{begin_menu_with_icon(editor_commands::of(Id).picture, Title, Text)};
 	if (false == open)
 		command_tooltip(Id);
+	return open;
+}
+
+bool icon_submenu(editor_icons::icon const Picture, char const *Title, char const *Text, char const *Tooltip)
+{
+	auto const open{begin_menu_with_icon(Picture, Title, Text)};
+	if (false == open && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+		ImGui::SetTooltip("%s", Tooltip);
 	return open;
 }
 

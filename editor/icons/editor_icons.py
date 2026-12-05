@@ -952,13 +952,24 @@ def road_split(d):
     line(d, [(32, 4), (32, 60)], W - 8)
 
 
+def track_presets(d):
+    # cards of a set, one behind another, a piece of track on the front one
+    line(d, [(14, 10), (54, 10), (54, 44)], W - 8)
+    rect(d, 6, 18, 46, 58, outline=True, width=W - 6, radius=6)
+    for y in (28, 38, 48):
+        line(d, [(14, y), (38, y)], W - 12)
+    line(d, [(20, 24), (20, 52)], W - 10)
+    line(d, [(32, 24), (32, 52)], W - 10)
+
+
 COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode, save, undo, redo, copy, paste,
                  delete_selection, group, ungroup, fly_to, drop_to_ground, docks, ride, download_first, screenshot,
                  new_scenery, open_scenery, tutorial, settings, history, weather, layers, scene, node_bank, model_sets,
                  include_database, memory_cells, reset_layout, tool_options, inspector, track_labels, cursor_capture,
                  track_colours, ortho_tracks, ascii_names, logging, drop_instances, orthophoto_settings, bend_along,
                  find_track, tape_measure, throw_switch, split, take_properties, paste_properties, ride_way, no_gizmo,
-                 chain_continue, cantilever_swap, span_step, road_profile, road_split]
+                 chain_continue, cantilever_swap, span_step, road_profile, road_split,
+                 track_presets]
 ICONS += COMMAND_ICONS
 
 

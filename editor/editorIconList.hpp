@@ -128,6 +128,7 @@ enum class icon
 	span_step,
 	road_profile,
 	road_split,
+	track_presets,
 	count
 };
 

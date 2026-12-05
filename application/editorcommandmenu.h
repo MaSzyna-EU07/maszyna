@@ -31,6 +31,8 @@ char const *with_key(char const *Text, editor_commands::command const Id);
 // a submenu of choices which a command goes round (the tracks in the top view, the colours of the tracks): its icon, its name and the
 // tooltip of the command. Title: the name before it's translated, for the self-test. returns: open, as ImGui::BeginMenu
 bool command_submenu(editor_commands::command const Id, char const *Title, char const *Text);
+// a submenu which isn't a command: its icon, its name and a tooltip of what is in it. Title: the name before it's translated
+bool icon_submenu(editor_icons::icon Picture, char const *Title, char const *Text, char const *Tooltip);
 // the name of an entry without an icon, moved to line up with the names of the entries which have one
 std::string menu_label(char const *Text);
 
