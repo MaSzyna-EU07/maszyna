@@ -116,7 +116,7 @@ void minimap_tool::gather_stations()
 				int path{0};
 				track = kilometrage::track_near(stop.point, 15.0, path);
 			}
-			added.stops.push_back({stop.point, track});
+			added.stops.emplace_back(stop.point, track);
 		}
 		// the next stop kept for the stations still there
 		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())

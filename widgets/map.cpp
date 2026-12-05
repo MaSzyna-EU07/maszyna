@@ -148,6 +148,15 @@ glm::dvec3 teleport_target(glm::vec3 const &Point)
 	return {Point.x, Global.pCamera.Pos.y, Point.z};
 }
 
+// updates the lamp opacities of a model; other renderers (vulkan) leave those of the last frame drawn
+void update_lamps([[maybe_unused]] TAnimModel *model)
+{
+#ifdef WITH_OPENGL_MODERN
+	if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
+		gl->Update_AnimModel(model);
+#endif
+}
+
 } // namespace
 
 ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
@@ -690,11 +699,7 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> &obj)
 
 			for (int i = 0; i < iMaxNumLights; i++)
 			{
-#ifdef WITH_OPENGL_MODERN
-                // update lamp opacities; other renderers (vulkan) leave those of the last frame drawn
-                if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
-                    gl->Update_AnimModel(model);
-#endif
+				update_lamps(model);
 				auto state = model->LightGet(i);
 				if (!state)
 					continue;
