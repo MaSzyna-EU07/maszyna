@@ -209,8 +209,17 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case ride_start:
 		return m_ride.active();
 	default:
-		return ui()->window_command_on(Id);
+		break;
 	}
+	// the tools of the tracks: the one whose panel is open
+	if (editor_commands::of(Id).in == editor_commands::group::tracks_tools)
+	{
+		auto const open = [this, Id](track_mode const &Mode) {
+			return Mode.command == Id && m_track_window_open && (m_track_tab == Mode.tab || (Mode.tab == track_tab::straights && track_plan_tab()));
+		};
+		return ui()->mode() == nodebank_panel::TRACK && std::ranges::any_of(track_modes(), open);
+	}
+	return ui()->window_command_on(Id);
 }
 
 bool editor_mode::run_command(editor_commands::command const Id)
