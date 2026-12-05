@@ -215,10 +215,11 @@ std::vector<fastened_rails::hit> fastened_rails::rails_on( beam const &Beam ) co
     // one rail where several lie on one another, the stock rail before the rail checked, before a plain one; a blade with no
     // other rail there slides on the chair of its stock rail
     auto const rank = []( role const Kind ) {
+        using enum role;
         switch( Kind ) {
-            case role::stock: { return 3; }
-            case role::checked: { return 2; }
-            case role::plain: { return 1; }
+            case stock: { return 3; }
+            case checked: { return 2; }
+            case plain: { return 1; }
             default: { return 0; }
         } };
     std::vector<hit> rails;

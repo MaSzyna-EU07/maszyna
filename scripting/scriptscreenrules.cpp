@@ -248,22 +248,24 @@ enum class rest_match
 
 rest_match match_with(std::string_view const Pattern, pattern_item const &Item, rest_match const Rest)
 {
+	using enum rest_match;
+	using enum pattern_item::kind;
 	switch (Item.type)
 	{
 	case pattern_item::kind::paren:
 		return Rest;
 	case pattern_item::kind::end_anchor:
-		return rest_match::at_end;
+		return at_end;
 	case pattern_item::kind::single:
 		if (Item.quantifier == '*' || Item.quantifier == '-' || Item.quantifier == '?')
 		{
 			// matches nothing as well; '.' repeated goes on to the end of the subject
 			auto const dot{Item.quantifier != '?' && Item.end - Item.begin == 1 && Pattern[Item.begin] == '.'};
-			return dot && Rest == rest_match::at_end ? rest_match::always : Rest;
+			return dot && Rest == at_end ? always : Rest;
 		}
-		return rest_match::maybe;
+		return maybe;
 	default:
-		return rest_match::maybe;
+		return maybe;
 	}
 }
 

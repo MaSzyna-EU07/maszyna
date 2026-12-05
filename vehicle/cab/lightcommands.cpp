@@ -623,7 +623,7 @@ void TTrain::OnCommand_headlighttogglerearleft(TTrain *Train, command_data const
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_right) == 0)
 		{
@@ -646,7 +646,7 @@ void TTrain::OnCommand_headlightenablerearleft(TTrain *Train, command_data const
 
 	if (Command.action == GLFW_PRESS)
 	{
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		// already enabled
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_right) == 0)
 		{
@@ -667,7 +667,7 @@ void TTrain::OnCommand_headlightdisablerearleft(TTrain *Train, command_data cons
 	}
 	if (Command.action == GLFW_PRESS)
 	{
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		// already disabled
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_right) == 0)
 		{
@@ -686,7 +686,7 @@ void TTrain::OnCommand_headlighttogglerearright(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_left) == 0)
 		{
@@ -710,7 +710,7 @@ void TTrain::OnCommand_headlightenablerearright(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_left) == 0)
 		{
@@ -733,7 +733,7 @@ void TTrain::OnCommand_headlightdisablerearright(TTrain *Train, command_data con
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		// already disabled
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_left) == 0)
 		{
@@ -759,7 +759,7 @@ void TTrain::OnCommand_headlighttogglerearupper(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_upper) == 0)
 		{
 			OnCommand_headlightenablerearupper(Train, Command);
@@ -783,7 +783,7 @@ void TTrain::OnCommand_headlightenablerearupper(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_upper) == 0)
 		{
 			// turn on
@@ -806,7 +806,7 @@ void TTrain::OnCommand_headlightdisablerearupper(TTrain *Train, command_data con
 	if (Command.action == GLFW_PRESS)
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		// already disabled?
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::headlight_upper) == 0)
 		{
@@ -863,7 +863,7 @@ void TTrain::OnCommand_redmarkertogglerearleft(TTrain *Train, command_data const
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_right) == 0)
 		{
@@ -888,7 +888,7 @@ void TTrain::OnCommand_redmarkerenablerearleft(TTrain *Train, command_data const
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_right) == 0)
 		{
 			// turn on
@@ -911,7 +911,7 @@ void TTrain::OnCommand_redmarkerdisablerearleft(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_right) == 0)
 		{
 			return;
@@ -935,7 +935,7 @@ void TTrain::OnCommand_redmarkertogglerearright(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_left) == 0)
 		{
@@ -960,7 +960,7 @@ void TTrain::OnCommand_redmarkerenablerearright(TTrain *Train, command_data cons
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_left) == 0)
 		{
 			// turn on
@@ -983,7 +983,7 @@ void TTrain::OnCommand_redmarkerdisablerearright(TTrain *Train, command_data con
 	if (Command.action == GLFW_PRESS)
 	{
 		// NOTE: we toggle the light on opposite side, as 'rear right' is 'front left' on the rear end etc
-		auto const vehicleotherend{(Train->cab_to_end() == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const vehicleotherend{Opposite(Train->cab_to_end())};
 		if ((Train->occupied->LitLights()[vehicleotherend] & light::redmarker_left) == 0)
 		{
 			return;

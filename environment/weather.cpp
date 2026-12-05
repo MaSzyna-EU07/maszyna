@@ -117,17 +117,18 @@ std::string strip_quotes(std::string Text)
 // the genus of a layer of a report, which names only the convective ones: by the height, the amount and the precipitation
 cloud_type report_genus(float const Base, float const Coverage, bool const Precipitation, bool const Showers)
 {
+	using enum cloud_type;
 	if (Base < 2000.f)
 	{
 		if (Coverage >= 0.99f)
-			return Precipitation ? cloud_type::nimbostratus : (Base < 600.f ? cloud_type::stratus : cloud_type::stratocumulus);
+			return Precipitation ? nimbostratus : (Base < 600.f ? stratus : stratocumulus);
 		if (Coverage > 0.5f)
-			return (Showers ? cloud_type::cumulus : (Base < 400.f ? cloud_type::stratus : cloud_type::stratocumulus));
-		return cloud_type::cumulus;
+			return (Showers ? cumulus : (Base < 400.f ? stratus : stratocumulus));
+		return cumulus;
 	}
 	if (Base < 6000.f)
-		return (Coverage > 0.5f ? cloud_type::altostratus : cloud_type::altocumulus);
-	return (Coverage > 0.5f ? cloud_type::cirrostratus : cloud_type::cirrus);
+		return (Coverage > 0.5f ? altostratus : altocumulus);
+	return (Coverage > 0.5f ? cirrostratus : cirrus);
 }
 
 float coverage_from_amount(std::string_view Amount)

@@ -566,23 +566,25 @@ void build_solid( network_definition const &Definition, span_geometry const &Geo
     auto const yradius { 0.5 * wire_diameter( Definition.y_wire ) };
     auto const hangerradius { 0.5 * wire_diameter( Definition.hanger_wire ) };
     for( auto const &element : Geometry.elements ) {
+        using enum element_kind;
         switch( element.kind ) {
-            case element_kind::contact:   { add_prism( Wires, element.from, element.to, contactradius, 6 ); break; }
-            case element_kind::messenger: { add_prism( Wires, element.from, element.to, messengerradius, 6 ); break; }
-            case element_kind::y_rope:    { add_prism( Wires, element.from, element.to, yradius, 5 ); break; }
-            case element_kind::hanger:    { add_prism( Wires, element.from, element.to, hangerradius, 4 ); break; }
-            case element_kind::link:      { add_prism( Wires, element.from, element.to, hangerradius, 4 ); break; }
+            case contact:   { add_prism( Wires, element.from, element.to, contactradius, 6 ); break; }
+            case messenger: { add_prism( Wires, element.from, element.to, messengerradius, 6 ); break; }
+            case y_rope:    { add_prism( Wires, element.from, element.to, yradius, 5 ); break; }
+            case hanger:    { add_prism( Wires, element.from, element.to, hangerradius, 4 ); break; }
+            case link:      { add_prism( Wires, element.from, element.to, hangerradius, 4 ); break; }
         }
     }
     // bryły zastępcze w miejscach połączeń; wymiary przybliżone, do zastąpienia modelami uchwytów z katalogu
     auto const stack { Definition.type.messenger_stack };
     for( auto const &fitting : Geometry.fittings ) {
         auto center { fitting.position };
+        using enum fitting_kind;
         switch( fitting.kind ) {
-            case fitting_kind::rope_clamp: { center.y -= 0.015; add_box( Fittings, center, fitting.along, 0.05, 0.03, 0.06 ); break; }  // uchwyt wieszaka na linie (5440)
-            case fitting_kind::wire_clamp: { center.y += 0.015; add_box( Fittings, center, fitting.along, 0.04, 0.025, 0.05 ); break; } // uchwyt wieszaka na przewodzie (5420)
-            case fitting_kind::y_clamp:    { add_box( Fittings, center, fitting.along, 0.08, 0.035, 0.05 ); break; }                    // zacisk linki Y na linie nośnej
-            case fitting_kind::link_clamp: { add_box( Fittings, center, fitting.along, 0.05, 0.03, stack + 0.04 ); break; }             // zacisk łączący dwie liny (5430)
+            case rope_clamp: { center.y -= 0.015; add_box( Fittings, center, fitting.along, 0.05, 0.03, 0.06 ); break; }  // uchwyt wieszaka na linie (5440)
+            case wire_clamp: { center.y += 0.015; add_box( Fittings, center, fitting.along, 0.04, 0.025, 0.05 ); break; } // uchwyt wieszaka na przewodzie (5420)
+            case y_clamp:    { add_box( Fittings, center, fitting.along, 0.08, 0.035, 0.05 ); break; }                    // zacisk linki Y na linie nośnej
+            case link_clamp: { add_box( Fittings, center, fitting.along, 0.05, 0.03, stack + 0.04 ); break; }             // zacisk łączący dwie liny (5430)
         }
     }
 }

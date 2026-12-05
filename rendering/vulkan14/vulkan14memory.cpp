@@ -506,15 +506,16 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO;
+	using enum memory_kind;
 	switch (Kind)
 	{
-	case memory_kind::device:
+	case device:
 		allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 		break;
-	case memory_kind::upload:
+	case upload:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 		break;
-	case memory_kind::readback:
+	case readback:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
 		break;
 	}

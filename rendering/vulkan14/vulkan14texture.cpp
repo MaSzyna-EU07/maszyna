@@ -67,6 +67,7 @@ bool texels_pass_alpha_test(texture_format const &Format, alpha_source const &So
 		return false;
 	}
 	std::span const data{Source.data, static_cast<std::size_t>(Source.size)};
+	using enum gfx::alpha_layout;
 	switch (Format.format)
 	{
 	case VK_FORMAT_BC1_RGBA_SRGB_BLOCK:
@@ -795,17 +796,18 @@ bool vulkan14_texture::create(bool const Static)
 	}
 	auto const result{make(false)};
 	auto ready{true};
+	using enum make_result;
 	switch (result)
 	{
-	case make_result::none:
+	case none:
 		ready = false;
 		break;
-	case make_result::done:
+	case done:
 		break;
-	case make_result::failed:
+	case failed:
 		is_ready = true;
 		break;
-	case make_result::made:
+	case made:
 		if (type == "make:")
 		{
 			// for generated textures send a request to have the actual content of the texture generated

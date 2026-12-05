@@ -147,11 +147,12 @@ void editor_mode::render_terrain_chunks_window()
 
 	// the state of a chunk and what's drawn of it, as it's now
 	auto const state_of = [&](terrain_chunk_row const &Row, editor_terrain const *Chunk) {
+		using enum chunk_state;
 		if (false == Row.stored)
-			return chunk_state::added;
+			return added;
 		if (Chunk == nullptr)
-			return chunk_state::stored;
-		return Chunk->modified() ? chunk_state::edited : chunk_state::loaded;
+			return stored;
+		return Chunk->modified() ? edited : loaded;
 	};
 	auto const drawn_of = [](editor_terrain const *Chunk) -> std::size_t { return Chunk != nullptr ? Chunk->triangles() : 0; };
 

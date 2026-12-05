@@ -134,6 +134,7 @@ bool TController::IncBrake()
             break;
         }
         case TBrakeSystem::Pneumatic: {
+			using enum VehicleEnd;
 			if (bs != occupied->brakes.config.kind)
 			{
 				while (occupied->brakes.operatingMode > bom_PN)
@@ -147,12 +148,12 @@ bool TController::IncBrake()
              || occupied->TrainType() == train_type::et42 ) {
                 // NOTE: we're doing simplified checks full of presuptions here.
                 // they'll break if someone does strange thing like turning around the second unit
-                if( occupied->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::permanent
-                 && occupied->Couplers[VehicleEnd::rear].Connected->Couplers[VehicleEnd::rear].Connected != nullptr ) {
+                if( occupied->Couplers[rear].CouplingFlag & Coupling::permanent
+                 && occupied->Couplers[rear].Connected->Couplers[rear].Connected != nullptr ) {
                     standalone = false;
                 }
-                if( occupied->Couplers[VehicleEnd::front].CouplingFlag & Coupling::permanent
-                 && occupied->Couplers[VehicleEnd::front].Connected->Couplers[VehicleEnd::front].Connected != nullptr ) {
+                if( occupied->Couplers[front].CouplingFlag & Coupling::permanent
+                 && occupied->Couplers[front].Connected->Couplers[front].Connected != nullptr ) {
                     standalone = false;
                 }
             }
@@ -171,18 +172,18 @@ bool TController::IncBrake()
                     ( ( occupied->Couplers[ 0 ].CouplingFlag.Empty() )
                    && ( occupied->Couplers[ 1 ].CouplingFlag.Empty() ) );
 */
-                if( pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] ) {
+                if( pVehicles[ front ] != pVehicles[ rear ] ) {
                     // more detailed version, will use manual braking also for coupled sets of controlled vehicles
-                    auto *vehicle = pVehicles[ VehicleEnd::front ]; // start from first
+                    auto *vehicle = pVehicles[ front ]; // start from first
                     while( true == standalone
                         && vehicle != nullptr ) {
                         // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
                         // TODO: add easier ways to access front/rear coupler taking into account vehicle's direction
                         standalone =
-                            (vehicle->physics->Couplers[VehicleEnd::front].Connected == nullptr ||
-					                  (vehicle->physics->Couplers[VehicleEnd::front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[VehicleEnd::front].Connected->Power > 1)) &&
-					                 (vehicle->physics->Couplers[VehicleEnd::rear].Connected == nullptr ||
-					                  (vehicle->physics->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::control && vehicle->physics->Couplers[VehicleEnd::rear].Connected->Power > 1));
+                            (vehicle->physics->Couplers[front].Connected == nullptr ||
+					                  (vehicle->physics->Couplers[front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[front].Connected->Power > 1)) &&
+					                 (vehicle->physics->Couplers[rear].Connected == nullptr ||
+					                  (vehicle->physics->Couplers[rear].CouplingFlag & Coupling::control && vehicle->physics->Couplers[rear].Connected->Power > 1));
                         vehicle = vehicle->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
                     }
                 }
@@ -726,11 +727,12 @@ bool TController::IncSpeed()
         }
         // TODO: move this check to a more suitable place, or scrap it
         if( false == mvControlling->lineBreaker.IsClosed() ) {
+			using enum driver_hint;
 			SpeedCntrl(0.0);
             mvControlling->DecScndCtrl( 2 );
-            cue_action( driver_hint::linebreakerclose );
-            cue_action( driver_hint::converteron );
-            cue_action( driver_hint::compressoron );
+            cue_action( linebreakerclose );
+            cue_action( converteron );
+            cue_action( compressoron );
         }
 		break;
     }
