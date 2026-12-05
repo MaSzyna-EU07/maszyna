@@ -206,6 +206,9 @@ public:
 	// the step travelled the distance [m]; the condition at its end goes for the whole of it
 	verdict update(vehicle_state const &Vehicle, track_state const &Track, double Velocity, double Distance);
 	void reset();
+	// neither criterion held over any distance yet: a step of no distance then changes nothing of the monitor and derails
+	// nothing, whatever it would find (a stretch adds no distance, or is emptied when it is empty)
+	bool idle() const { return m_overturning.distance() == 0.0 && m_climbing.distance() == 0.0; }
 
 private:
 	stretch m_overturning;
