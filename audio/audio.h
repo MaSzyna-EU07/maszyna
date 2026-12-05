@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #if defined(__APPLE__) && !__has_include(<AL/al.h>)
@@ -95,6 +96,9 @@ private:
 // members
     mutable buffer_sequence m_buffers; // buffers decoded in the background are completed on first access
     index_map m_buffermappings;
+    // what find_file() found for each name, the file or none: every vehicle of a type looks for the same sounds in its own folder
+    // first and then in the sounds folder, and the files don't change while the simulator runs
+    mutable std::unordered_map<std::string, std::string> m_filelookups;
     mutable std::unique_ptr<decoder> m_decoder;
 };
 

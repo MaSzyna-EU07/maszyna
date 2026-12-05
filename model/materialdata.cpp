@@ -16,16 +16,27 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/Globals.h"
 
+#include <mutex>
+#include <unordered_map>
+
 // Ra 2015-01: sprawdzenie dostępności tekstury o podanej nazwie
 std::string
 TextureTest( std::string const &Name ) {
-
+    // every vehicle of a type looks for the same destination signs and skins, and a miss costs a check of each path with each
+    // extension, so the answers are kept for the session
+    static std::mutex lookupsmutex;
+    static std::unordered_map<std::string, std::string> lookups;
+    auto key { Global.asCurrentTexturePath + '|' + Name };
+    std::scoped_lock const lock { lookupsmutex };
+    if( auto const known { lookups.find( key ) }; known != lookups.end() ) {
+        return known->second;
+    }
     auto const lookup {
         FileExists(
             { Global.asCurrentTexturePath + Name, Name, paths::textures + Name },
             { ".mat", ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
 
-    return lookup.first + lookup.second;
+    return lookups.emplace( std::move( key ), lookup.first + lookup.second ).first->second;
 }
 
 // assigns specified texture or a group of textures to replacable texture slots

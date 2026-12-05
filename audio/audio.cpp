@@ -437,12 +437,15 @@ buffer_manager::find_buffer( std::string const &Buffername ) const {
 std::string
 buffer_manager::find_file( std::string const &Filename ) const {
 
+    if( auto const known { m_filelookups.find( Filename ) }; known != m_filelookups.end() ) {
+        return known->second;
+    }
     auto const lookup {
         FileExists(
             { Filename },
             { ".ogg", ".flac", ".wav", ".opus", ".mp3" } ) };
 
-    return lookup.first + lookup.second;
+    return m_filelookups.emplace( Filename, lookup.first + lookup.second ).first->second;
 }
 
 } // audio
