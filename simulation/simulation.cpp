@@ -163,6 +163,22 @@ state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::not
     test().vehicle_derailed( Vehicle, Notice );
 }
 
+void
+state_manager::report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double const Speed ) {
+
+    auto const name { std::string( run_through_name ) };
+    if( auto *cell { Memory.find( name ) } ) {
+        cell->UpdateValues(
+            ( Switch.name().empty() ? std::string( "none" ) : Switch.name() ) + " " + Vehicle.name(),
+            Speed,
+            static_cast<double>( Switch.SwitchExtension != nullptr ? Switch.SwitchExtension->CurrentIndex : 0 ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
+}
+
 // legacy method, calculates changes in simulation state over specified time
 void
 state_manager::update( double const Deltatime, int Iterationcount ) {

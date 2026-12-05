@@ -1238,6 +1238,10 @@ class Vehicle
 	// the rail: it leaves the rails upright, the reason told in the log. Side is the side of its front the way the
 	// switch was thrown to lies on (1 the left, -1 the right, 0 unknown), the way it goes off the track to
 	void derail_forked(int Side, std::string const &Why);
+	// physics.derailment new: the vehicle leaves the rails upright at a switch, as derail_forked() has it, for the
+	// Reason (none: not told, as running forked): it ran through the switch too fast, or the switch run through before
+	// split it (world/switchfork.h). Why goes to the log after "Bad driving: <name> derailed "
+	void derail_at_switch(int Side, derailment::reason Reason, std::string const &Why);
 	bool DirectionForward();
 	bool DirectionBackward(void); /*! kierunek ruchu*/
 	bool EIMDirectionChangeAllow(void) const;

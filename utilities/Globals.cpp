@@ -1128,6 +1128,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.derailment.runthrough")
+    {
+        ParseOne(Parser, derailment_run_through_damage, 1);
+        return true;
+    }
+
     if (token == "physics.trackcheck")
     {
         ParseOne(Parser, track_check, 1);
@@ -2648,6 +2654,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "couplerphysics", couplerphysics );
     export_as_text( Output, "physics.derailment", std::string{ name_of( derailment ) } );
     export_as_text( Output, "physics.derailment.trustlimits", derailment_trust_limits );
+    export_as_text( Output, "physics.derailment.runthrough", derailment_run_through_damage );
     export_as_text( Output, "physics.trackcheck", track_check );
     export_as_text( Output, "physics.collisions", std::string{ name_of( collisions ) } );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );

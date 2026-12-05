@@ -395,6 +395,12 @@ struct global_settings {
 	// data:). what the couplings, a buckle or the damage of the track bring about derails at any speed, see
 	// derailment::limited_verdict(). no: the criteria decide at any speed
 	bool derailment_trust_limits = true;
+	// physics.derailment.runthrough: the damage of a switch run through from its frog end (world/switchfork.h) acts with
+	// new, or is told with monitor: the throws of the events are refused for the rest of the run, and a vehicle running
+	// onto the switch from its points splits on its loose blades. no (the default, as existing sceneries trail through
+	// switches set against the train in ordinary play): the run-through is still told in the log, kept, and given to
+	// the scenery, but the switch is thrown and run over as before
+	bool derailment_run_through_damage = false;
 	// the collisions of rail vehicles past their buffers (physics.collisions in eu07.ini): new, the ends crush, a vehicle
 	// may ride up onto the other one or be pushed off the track (physics/collision.h); old, the legacy rule of the safe
 	// closing speed weighed by the masses; monitor, the legacy rule decides and the log tells what the crush would be
