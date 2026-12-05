@@ -139,5 +139,6 @@ void gfx::moths::reset()
 	// the instances go with the scenery
 	m_lamps.clear();
 	m_places.clear();
-	m_count = m_shown = 0;
+	m_shown = 0;
+	m_count = m_shown;
 }

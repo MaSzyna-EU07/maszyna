@@ -407,7 +407,7 @@ bool radio_session::connect(stream_address const &Address)
 	asio::ip::tcp::resolver::results_type endpoints;
 	bool done{false};
 
-	m_resolver.async_resolve(Address.host, Address.port, [&](asio::error_code const &Error, asio::ip::tcp::resolver::results_type Results) {
+	m_resolver.async_resolve(Address.host, Address.port, [&error, &endpoints, &done](asio::error_code const &Error, asio::ip::tcp::resolver::results_type Results) {
 		error = Error;
 		endpoints = std::move(Results);
 		done = true;
@@ -423,7 +423,7 @@ bool radio_session::connect(stream_address const &Address)
 	}
 
 	done = false;
-	asio::async_connect(m_socket, endpoints, [&](asio::error_code const &Error, asio::ip::tcp::endpoint const &) {
+	asio::async_connect(m_socket, endpoints, [&error, &done](asio::error_code const &Error, asio::ip::tcp::endpoint const &) {
 		error = Error;
 		done = true;
 	});
@@ -444,7 +444,7 @@ bool radio_session::send(std::string const &Data)
 	asio::error_code error;
 	bool done{false};
 
-	asio::async_write(m_socket, asio::buffer(Data), [&](asio::error_code const &Error, std::size_t) {
+	asio::async_write(m_socket, asio::buffer(Data), [&error, &done](asio::error_code const &Error, std::size_t) {
 		error = Error;
 		done = true;
 	});
@@ -466,7 +466,7 @@ std::size_t radio_session::receive(std::uint8_t *Data, std::size_t const Size)
 	std::size_t received{0};
 	bool done{false};
 
-	m_socket.async_read_some(asio::buffer(Data, Size), [&](asio::error_code const &Error, std::size_t const Count) {
+	m_socket.async_read_some(asio::buffer(Data, Size), [&error, &received, &done](asio::error_code const &Error, std::size_t const Count) {
 		error = Error;
 		received = Count;
 		done = true;
