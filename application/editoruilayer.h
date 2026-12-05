@@ -99,6 +99,11 @@ class editor_ui : public ui_layer
 	{
 		m_toolsmenu = std::move(Renderer);
 	}
+	// draws the entry of a menu for a command of the table and runs it when clicked (editor_mode::command_menu_item)
+	void set_command_item(std::function<void(editor_commands::command)> Renderer)
+	{
+		m_commanditem = std::move(Renderer);
+	}
 	// draws the fields of work of the editor mode in a row above the toolbar
 	// colour of the work mode as 0xRRGGBB, for the accents of the rounded palettes
 	void set_accent_source(std::function<int()> Source)
@@ -308,8 +313,9 @@ class editor_ui : public ui_layer
 	void scene_row(std::size_t const Entry);
 	void render_menu_contents() override;
 	void render_menus();
-	void render_windows_menu() override;
-	void render_tools_menu() override;
+	// the entry of a menu for a command of the table, drawn and run by the editor mode
+	void command_item(editor_commands::command const Id) const;
+	void render_windows_entries();
 	int palette() const override;
 	// the panels of the editor are opaque: the 3d scene, drawn under the whole window, doesn't show through the docks around the view;
 	// a window over the view which wants to be seen through says so itself (SetNextWindowBgAlpha)
@@ -353,6 +359,7 @@ class editor_ui : public ui_layer
 	std::function<int()> m_accentsource;
 	std::function<void()> m_editmenu;
 	std::function<void()> m_toolsmenu;
+	std::function<void(editor_commands::command)> m_commanditem;
 	bool m_layoutreset{false}; // the default layout is to be built again on the next frame
 	std::string m_refusal;
 	double m_refusaltime{-100.0};
@@ -397,7 +404,6 @@ class editor_ui : public ui_layer
 	void lay_islands();
 	void render_islands_status();
 	// the entry of the model sets of the windows menu, with its description
-	void render_model_sets_entry();
 	static void island_heading(char const *Kind, char const *Name);
 	void render_islands_dockspace(unsigned int const Dockspace);
 	void render_rail();

@@ -339,27 +339,17 @@ void editor_mode::render_context_menu()
 	else
 		ImGui::TextDisabled("%s", STR_C("Nothing selected"));
 	ImGui::Separator();
-	auto const item = [](char const *Label, char const *Keys, bool const Enabled, char const *Tooltip) {
-		auto const chosen{ImGui::MenuItem(Label, Keys, false, Enabled)};
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", Tooltip);
-		return chosen;
-	};
-	if (item(STR_C("Copy"), "Ctrl+C", model, STR_C("Copies the selected models with their groups")))
-		copy_selection();
-	if (item(STR_C("Paste here"), "Ctrl+V", false == m_clipboard.empty(), STR_C("Puts the copied models here, around this point as they were around the selected one")))
+	using cmd = editor_commands::command;
+	command_menu_item(cmd::copy);
+	// where Ctrl+RMB was clicked, not at the cursor
+	if (ui::command_menu_item(cmd::paste, false == m_clipboard.empty()))
 		paste_clipboard(m_contextpoint);
 	ImGui::Separator();
-	if (item(STR_C("Group together"), "Ctrl+G", model && count > 1, STR_C("The selected models move together from now on; a click on one selects them all")))
-		group_selection();
-	if (item(STR_C("Ungroup"), "Ctrl+Shift+G", selected && m_node->group() > 1, STR_C("The models of the group move each by itself again")))
-		ungroup_selection();
-	if (item(STR_C("Drop to the ground"), "End", selected, STR_C("Puts each selected model, also each model of their groups, down onto the terrain or the object under it")))
-		drop_selection_to_ground();
+	command_menu_item(cmd::group_selection);
+	command_menu_item(cmd::ungroup_selection);
+	command_menu_item(cmd::drop_to_ground);
 	ImGui::Separator();
-	if (item(STR_C("Fly to the selected"), "F", selected, STR_C("The camera flies to the selected model and looks at it")))
-		start_focus(m_node, 0.6);
-	if (item(STR_C("Delete"), STR_C("Del"), selected, STR_C("Deletes the selected models")))
-		delete_selected();
+	command_menu_item(cmd::fly_to);
+	command_menu_item(cmd::delete_selection);
 	ImGui::EndPopup();
 }

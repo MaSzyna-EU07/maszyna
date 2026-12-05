@@ -2257,10 +2257,10 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 	else if (m_track_tab == track_tab::route)
 		hints = {{"Drag a vertex", "the curve follows"}, {"Drag the radius grip", "changes the radius"}, {"Drag in the curvature band", "R up and down, transitions sideways"}, {"Apply", "writes the design into the tracks"}, {"Esc", "release the vertex"}};
 	else if (selected == nullptr)
-		hints = {{"LMB on a track", "selects it"}, {"Drag on the ground", "selects the tracks in a box"}, {"Shift+LMB", "adds a track to the selection, drag: a box"}, {"RMB on a track", "what can be done with it"}, {"L", "lay a new track"}};
+		hints = {{"LMB on a track", "selects it"}, {"Drag on the ground", "selects the tracks in a box"}, {"Shift+LMB", "adds a track to the selection, drag: a box"}, {"RMB on a track", "what can be done with it"}, {editor_commands::key_text(editor_commands::command::tracks_lay), "lay a new track"}};
 	else if (m_track_tab == track_tab::path && m_track_set.size() >= 2 && in_track_set(selected))
 	{
-		hints = {{"Inspector", "the properties of all of them at once"}, {"Gizmo", "moves them together"}, {"Shift+LMB", "adds or takes out a track"}, {"Ctrl+Shift+V", "sets what's ticked of the track taken"}, {"Esc", "deselects"}, {"Del", "deletes them"}};
+		hints = {{"Inspector", "the properties of all of them at once"}, {"Gizmo", "moves them together"}, {"Shift+LMB", "adds or takes out a track"}, {editor_commands::key_text(editor_commands::command::tracks_paste_properties), "sets what's ticked of the track taken"}, {"Esc", "deselects"}, {"Del", "deletes them"}};
 		gizmo = true;
 	}
 	else if (m_point_drag.moved)
@@ -2284,7 +2284,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 			action = "rings: direction, grade, cant; the joined tracks follow";
 		else if (m_gizmo_op == gizmo_operation::scale && selected != nullptr && track_gizmo_operation(*selected, false) == gizmo_operation::scale)
 			action = "lengthens the track at its free end, the curve keeps its radius";
-		hints = {{"Drag a point", "moves it, an end dropped on a free end joins it"}, {"Gizmo", action}, {"Q W E", "gizmo: move, turn, lengthen"}, {"Shift+LMB", "adds a track to the selection, drag: a box"}, {"L", "new track, also from a free end"}, {"Esc", "deselects"}, {"Del", "deletes the track"}};
+		hints = {{"Drag a point", "moves it, an end dropped on a free end joins it"}, {"Gizmo", action}, {"Q W E", "gizmo: move, turn, lengthen"}, {"Shift+LMB", "adds a track to the selection, drag: a box"}, {editor_commands::key_text(editor_commands::command::tracks_lay), "new track, also from a free end"}, {"Esc", "deselects"}, {"Del", "deletes the track"}};
 		gizmo = true;
 	}
 	// the gizmo hidden has no handles to drag: Q, W and E bring it out
@@ -2312,8 +2312,8 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 	{
 		if (gizmo && m_gizmo_snap > 0.0f)
 			hints.push_back({"Ctrl", format(STR_C("gizmo snaps by %.2f m"), m_gizmo_snap)});
-		hints.push_back({"K", "split the path under the cursor, a break of the grade at the height of the ground"});
-		hints.push_back({"O", "top view"});
+		hints.push_back({editor_commands::key_text(editor_commands::command::tracks_split), "split the path under the cursor, a break of the grade at the height of the ground"});
+		hints.push_back({editor_commands::key_text(editor_commands::command::top_view), "top view"});
 		hints.push_back({"Esc", "back to Select"});
 		hints.push_back({"Hold the wheel", "pans the view"});
 		hints.push_back({"Ctrl+Z", "undo"});

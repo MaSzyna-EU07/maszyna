@@ -285,6 +285,49 @@ bool allowed(chord const &Key)
 	}
 }
 
+bool toggles(command const Id)
+{
+	using enum command;
+	switch (Id)
+	{
+	case new_scenery:
+	case open_scenery:
+	case save:
+	case export_dump:
+	case undo:
+	case redo:
+	case delete_selection:
+	case copy:
+	case paste:
+	case group_selection:
+	case ungroup_selection:
+	case drop_to_ground:
+	case fly_to:
+	case find_track:
+	case bend_along:
+	case top_view_tracks:
+	case track_colours:
+	case orthophoto_first:
+	case drop_instances:
+	case model_sets:
+	case reset_layout:
+	case screenshot:
+	case leave_editor:
+	case tracks_throw_switch:
+	case tracks_split:
+	case tracks_take_properties:
+	case tracks_paste_properties:
+	case roads_split:
+	case catenary_continue:
+	case catenary_swap:
+	case catenary_span_step:
+	case ride_way:
+		return false;
+	default:
+		return true;
+	}
+}
+
 std::string scopes_text(std::uint8_t const Where)
 {
 	if ((Where & everywhere) == everywhere)

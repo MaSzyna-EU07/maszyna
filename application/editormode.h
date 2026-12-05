@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "editor/editorTerrain.hpp"
 #include "editor/editorCommands.hpp"
+#include "application/editorcommandmenu.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "editor/editorNmt.hpp"
@@ -137,6 +138,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool command_enabled(editor_commands::command const Id) const;
 	bool command_on(editor_commands::command const Id) const;
 	bool command_key(int const Key, int const Mods);
+	// the entry of a menu for a command, run when clicked: returns true when it ran
+	bool command_menu_item(editor_commands::command const Id);
 	static bool change_history() { return m_change_history; }
 	static void set_change_history(bool enabled) { m_change_history = enabled; }
 	static bool settings_open() { return m_settings_open; }

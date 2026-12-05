@@ -1381,15 +1381,11 @@ void editor_mode::render_track_context()
 	if (many)
 		ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_P("one of %d selected tracks", "one of %d selected tracks", static_cast<long long>(tracks.size())), static_cast<int>(tracks.size()));
 	ImGui::Separator();
-	if (ImGui::MenuItem(STR_C("Take its properties"), "Ctrl+Shift+C"))
+	// the track clicked, not the selected one
+	if (ui::command_menu_item(editor_commands::command::tracks_take_properties, true))
 		copy_track_style(*track);
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("The inspector lists what they change on the selected tracks, From another track or a preset"));
-	auto const paste{many ? format(STR_P("Set the properties taken on %d track", "Set the properties taken on %d tracks", static_cast<long long>(tracks.size())), static_cast<int>(tracks.size())) : std::string{STR_C("Set the properties taken")}};
-	if (ImGui::MenuItem(paste.c_str(), "Ctrl+Shift+V", false, false == m_track_style.values.empty()))
+	if (ui::command_menu_item(editor_commands::command::tracks_paste_properties, false == m_track_style.values.empty()))
 		paste_track_style(tracks);
-	if (false == m_track_style.values.empty() && ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Taken from %s: what's ticked in the inspector"), m_track_style.from.c_str());
 	if (ImGui::BeginMenu(STR_C("Select alike")))
 	{
 		char const *const keys[] = {"rails", "trackbed", "speed", "environment", "circuits"};
@@ -1404,16 +1400,16 @@ void editor_mode::render_track_context()
 		ImGui::EndMenu();
 	}
 	ImGui::Separator();
-	if (ImGui::MenuItem(STR_C("Split here, a break of the grade"), "K", false, normal))
+	if (ImGui::MenuItem(STR_C("Split here, a break of the grade"), editor_commands::key_text(editor_commands::command::tracks_split), false, normal))
 		split_track_at(*track, point);
 	ImGui::Separator();
-	if (ImGui::MenuItem(STR_C("Switch"), "T", false, normal || track->eType == tt_Switch))
+	if (ImGui::MenuItem(STR_C("Switch"), editor_commands::key_text(editor_commands::command::tracks_switch), false, normal || track->eType == tt_Switch))
 		show_track_tab(track_tab::turnout);
 	if (track->eType == tt_Switch && track->SwitchExtension != nullptr && ImGui::MenuItem(STR_C("Throw it over"), "H"))
 		throw_switch(*track);
-	if (ImGui::MenuItem(STR_C("Plan"), "G", false, normal))
+	if (ImGui::MenuItem(STR_C("Plan"), editor_commands::key_text(editor_commands::command::tracks_plan), false, normal))
 		show_track_tab(track_tab::straights);
-	if (ImGui::MenuItem(STR_C("Parallel track"), "N", false, normal))
+	if (ImGui::MenuItem(STR_C("Parallel track"), editor_commands::key_text(editor_commands::command::tracks_parallel), false, normal))
 	{
 		select_track(track);
 		show_track_tab(track_tab::parallel);

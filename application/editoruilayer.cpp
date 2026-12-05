@@ -460,17 +460,6 @@ bool editor_ui::drawer_takes_escape()
 	return islands() && m_drawer != drawer::none && false == ImGui::GetIO().WantTextInput;
 }
 
-void editor_ui::render_model_sets_entry()
-{
-	if (ImGui::MenuItem(STR_C("Model sets")))
-	{
-		if (islands() && false == m_trayshown)
-			m_trayforced = true;
-		m_nodebankpanel.open_sets_window();
-	}
-	ui::rest_description(STR_C("Sets of models put down at random, such as several kinds of trees or houses: at each click one model of the set is picked, so the place doesn't look copied."));
-}
-
 void editor_ui::render_islands_status()
 {
 	// the outcome of the last operation and the selected node, as a caption at the bottom left of the 3d view
@@ -1455,69 +1444,74 @@ void editor_ui::render_menu_contents()
 	ImGui::PopStyleColor();
 }
 
+void editor_ui::command_item(editor_commands::command const Id) const
+{
+	if (m_commanditem)
+		m_commanditem(Id);
+}
+
 void editor_ui::render_menus()
 {
+	using enum editor_commands::command;
 	if (ImGui::BeginMenu(STR_C("File")))
 	{
-		if (ImGui::MenuItem(STR_C("New scenery...")) && m_newscenery)
-			m_newscenery();
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The editor starts again with the wizard of a new scenery: its name and its centre on the map"));
-		ui::rest_description(STR_C("Closes this scenery and starts the editor again with the wizard of a new scenery, where you give its name and its place on the map. Save first with Ctrl+S what you want to keep."));
-		if (ImGui::MenuItem(STR_C("Open scenery...")) && m_openscenery)
-			m_openscenery();
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The editor starts again with another scenery of the scenery folder"));
-		ui::rest_description(STR_C("Starts the editor again with another scenery, chosen from the scenery folder. Save first with Ctrl+S what you want to keep here."));
-		// changes go to the scenery files only if the scenery was loaded with its sources tracked
-		auto const editsession{false == scene::Layers.empty()};
-		if (ImGui::MenuItem(STR_C("Save"), STR_C("Ctrl+S"), false, editsession) && m_save)
-		{
-			m_save();
-		}
-		if (false == editsession && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		{
-			ImGui::SetTooltip("%s", STR_C("Start the simulator with -edit <scenery file> to save changes to the scenery files"));
-		}
-		ui::rest_description(STR_C("Writes the changes into the scenery files they came from. The definitions you didn't change stay in the files byte for byte, an edited object is written anew. It works when the scenery was loaded with -edit."));
-		if (ImGui::MenuItem(STR_C("Export scenery dump"), STR_C("Ctrl+Shift+F11")) && m_export)
-		{
-			m_export();
-		}
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s", STR_C("Writes the whole scene to _export files next to the scenario, the scenery files are left as they are"));
-		}
-		ui::rest_description(STR_C("Writes the whole scene as the editor holds it to files with _export in their names, next to the scenario. The scenery files aren't changed. Useful to see what the editor has loaded, or as a start for another scenery."));
+		command_item(new_scenery);
+		command_item(open_scenery);
+		ImGui::Separator();
+		command_item(save);
+		command_item(export_dump);
 		ImGui::EndMenu();
 	}
 	if (m_editmenu)
 		m_editmenu();
-
-	ui_layer::render_menu_contents();
-
-	if (ImGui::BeginMenu(STR_C("Debug")))
+	if (ImGui::BeginMenu(STR_C("General")))
 	{
-		ImGui::MenuItem(STR_C("Memory cells"), nullptr, &m_memcellspanel.is_open);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Looks up the memory cells of the scenery, shows what's in them and sets it by hand"));
+		command_item(logging);
+		command_item(screenshot);
+		command_item(debug_mode);
+		ImGui::Separator();
+		command_item(leave_editor);
+		command_item(quit);
 		ImGui::EndMenu();
 	}
-
+	if (m_toolsmenu && ImGui::BeginMenu(STR_C("Tools")))
+	{
+		m_toolsmenu();
+		ImGui::EndMenu();
+	}
+	if (ImGui::BeginMenu(STR_C("Windows")))
+	{
+		render_windows_entries();
+		ImGui::EndMenu();
+	}
 	if (m_menuoptions)
 		m_menuoptions();
 }
 
-// the tools of the editor mode, in the tools menu after the common ones (logging, screenshot)
-void editor_ui::render_tools_menu()
+// the windows of the editor, each an entry of the table; those of the docks only where the docks are
+void editor_ui::render_windows_entries()
 {
-	if (!m_toolsmenu)
+	using enum editor_commands::command;
+	command_item(log);
+	command_item(change_history);
+	command_item(editor_settings);
+	render_debug_windows_entries();
+	ImGui::Separator();
+	command_item(tool_options);
+	command_item(inspector);
+	command_item(scene);
+	command_item(node_bank);
+	command_item(model_sets);
+	command_item(layers);
+	command_item(include_database);
+	command_item(memory_cells);
+	if (islands())
 		return;
 	ImGui::Separator();
-	m_toolsmenu();
+	command_item(reset_layout);
+	command_item(docks);
 }
 
-// the windows of the editor and their layout, in the windows menu after the common ones (log, hierarchy, history, settings)
 bool editor_ui::window_command(editor_commands::command const Id)
 {
 	using enum editor_commands::command;
@@ -1637,66 +1631,6 @@ bool editor_ui::window_command_enabled(editor_commands::command const Id) const
 	default:
 		return false;
 	}
-}
-
-void editor_ui::render_windows_menu()
-{
-	ImGui::Separator();
-	if (islands())
-	{
-		// the windows of the islands: the tool options and the selection are the cards on the right and always shown, the scene and the
-		// layers are the drawers of the rail, the node bank its tray; the entries open them as the rail does
-		auto scene{m_drawer == drawer::scene};
-		if (ImGui::MenuItem(STR_C("Scene"), nullptr, scene))
-			m_drawer = scene ? drawer::none : drawer::scene;
-		ui::rest_description(scene_description());
-		auto layers{m_drawer == drawer::layers};
-		if (ImGui::MenuItem(STR_C("Layers"), nullptr, layers))
-			m_drawer = layers ? drawer::none : drawer::layers;
-		ui::rest_description(layers_description());
-		// in insert, brush and area fill the mode keeps the tray shown
-		if (ImGui::MenuItem(STR_C("Node bank"), nullptr, m_trayshown, m_trayforced || false == m_trayshown))
-			m_trayforced = false == m_trayshown;
-		ui::rest_description(bank_description());
-	}
-	else
-	{
-		ImGui::MenuItem(STR_C("Tool options"), nullptr, &m_tooloptionsopen);
-		ui::rest_description(STR_C("The settings of the tool in use, such as the radius and the type of a track, the profile of a road or the brush of the terrain. What it shows changes with the tool."));
-		ImGui::MenuItem(STR_C("Inspector"), nullptr, &m_inspectoropen);
-		ui::rest_description(STR_C("The properties of what is selected: its position and turn, the model and its textures, the parameters of a track and more. A change made here goes into the scene at once and Ctrl+Z takes it back."));
-		// the one list of the objects of the scenery: opened, or brought forward where it's a tab behind another one
-		if (ImGui::MenuItem(STR_C("Scene"), nullptr, m_sceneopen))
-		{
-			m_sceneopen = true;
-			m_scenefocus = true;
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The objects of the scenery by layer and group, found by name or uuid: a click selects one, a double click flies to it"));
-		ui::rest_description(scene_description());
-		ImGui::MenuItem(STR_C("Node bank"), nullptr, &m_nodebankpanel.is_open);
-		ui::rest_description(bank_description());
-		// the model sets before the layers, as the menu had them before the islands
-		render_model_sets_entry();
-		ImGui::MenuItem(STR_C("Layers"), nullptr, &m_layerspanel.is_open);
-		ui::rest_description(layers_description());
-	}
-	if (islands())
-		render_model_sets_entry();
-	ImGui::MenuItem(STR_C("Include database"), nullptr, &m_includespanel.is_open);
-	ui::rest_description(STR_C("The descriptions of the scenery templates (includes): what parameters they take and what the parameters mean, so the editor shows them as named fields. Only the descriptions are kept, the templates aren't changed."));
-	// the layout of the docks: the islands have none
-	if (islands())
-		return;
-	ImGui::Separator();
-	if (ImGui::MenuItem(STR_C("Reset window layout")))
-		m_layoutreset = true;
-	ui::rest_description(STR_C("Puts all the windows and docks of the editor back where they are at the first start."));
-	std::vector<ImGuiDockNode *> pinned;
-	autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), pinned);
-	if (ImGui::MenuItem(pinned.empty() ? STR_C("Pin the docks back") : STR_C("Unpin all docks"), "Ctrl+Space", false, false == pinned.empty() || false == m_autohide.empty()))
-		toggle_docks();
-	ui::rest_description(STR_C("Unpinned, the docks hide at the edges of the screen and slide out when the cursor comes to them, leaving more room for the view. Pinned, they stay open. Ctrl+Space switches between the two."));
 }
 
 int editor_ui::palette() const

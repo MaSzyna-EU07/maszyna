@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "application/editoruilayer.h"
+#include "application/editorcommandmenu.h"
 #include "application/application.h"
 #include "model/AnimModel.h"
 #include "world/Track.h"
@@ -440,6 +441,12 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	if (editor_commands::of(Id).in == editor_commands::group::tracks_tools)
 		return false == m_track_gizmo_using && false == m_straights.dragging && false == m_switch.placing && track_shortcut(Id);
 	return ui()->window_command(Id);
+}
+
+bool editor_mode::command_menu_item(editor_commands::command const Id)
+{
+	auto const checked{editor_commands::toggles(Id) ? std::optional<bool>{command_on(Id)} : std::nullopt};
+	return ui::command_menu_item(Id, command_enabled(Id), checked) && run_command(Id);
 }
 
 bool editor_mode::command_key(int const Key, int const Mods)

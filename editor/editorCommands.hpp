@@ -243,6 +243,8 @@ char const *key_text(command const Id);
 // whether the key keeps to the rules of the keys: F1-F12 alone for the main functions, Del alone, Ctrl only with the keys every
 // program has, Ctrl+Shift for the rest
 bool allowed(chord const &Key);
+// whether the command turns something on and off (a window, a view, a mode), shown with a tick in the menus, rather than doing a thing once
+bool toggles(command const Id);
 // the name of the scopes, for the window of the shortcuts and the messages of the tests
 std::string scopes_text(std::uint8_t const Where);
 

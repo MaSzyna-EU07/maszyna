@@ -2524,7 +2524,7 @@ void editor_mode::render_road_selection()
 	{
 		// the road at the selected points
 		ImGui::Text(STR_C("Points selected: %d"), static_cast<int>(tool.points.size()));
-		gesture_rows({{"Shift+LMB", "adds a point, or takes it out"}, {"K", "on a selected piece: a point at the cursor"}});
+		gesture_rows({{"Shift+LMB", "adds a point, or takes it out"}, {editor_commands::key_text(editor_commands::command::roads_split), "on a selected piece: a point at the cursor"}});
 		auto const ends{editor_road::ends_at(tool.points.front())};
 		if (false == ends.empty())
 		{

@@ -325,7 +325,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		add(track_tab::lineside, false);
 		// the photo the tracks are laid over: shown or hidden for the scenery (~), and how much it covers, at hand
 		auto const photo{m_orthophoto.enabled()};
-		Buttons.push_back({icon::orthophoto, STR_C("Photo"), "~", STR_C("The aerial photo of geoportal.gov.pl under the scenery, shown or hidden in this scenery"), photo,
+		Buttons.push_back({icon::orthophoto, STR_C("Photo"), editor_commands::key_text(editor_commands::command::orthophoto), STR_C("The aerial photo of geoportal.gov.pl under the scenery, shown or hidden in this scenery"), photo,
 		                   [this, photo]() { choose_orthophoto(false == photo); }, true});
 		if (photo && false == m_orthophoto.settings().in_scene)
 		{
@@ -396,7 +396,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 				Buttons.back().description = descriptions[index];
 			}
 		}
-		Buttons.push_back({icon::profile, STR_C("Profile"), "P", STR_C("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"),
+		Buttons.push_back({icon::profile, STR_C("Profile"), editor_commands::key_text(editor_commands::command::roads_profile), STR_C("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"),
 		                   m_road_profile.open, [this]() { road_profile_window_toggle(); }, true});
 		Buttons.push_back({icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.lanes, [&tool]() { tool.lanes = !tool.lanes; }, true});
 		break;
@@ -472,23 +472,23 @@ editor_mode::section_tool const &editor_mode::surroundings_tool(nodebank_panel::
 	static std::array<section_tool, 5> const tools{{
 	    {icon::select,
 	     STRN("Select"),
-	     "1",
+	     editor_commands::key_text(editor_commands::command::surroundings_select),
 	     STRN("Picks the models of the scenery: their properties show in the inspector, the gizmo moves them"),
 	     {{"LMB on a model", "selects it"},
 	      {"Shift+LMB", "adds a model to the selection, or takes it out"},
-	      {"F", "flies to the selected"},
-	      {"End", "drops the selected onto the ground"},
+	      {editor_commands::key_text(editor_commands::command::fly_to), "flies to the selected"},
+	      {editor_commands::key_text(editor_commands::command::drop_to_ground), "drops the selected onto the ground"},
 	      {"Del", "deletes the selected"},
 	      {"Ctrl+C", "copies the selected, Ctrl+V pastes them at the cursor"},
 	      {"Ctrl+RMB", "the menu of the selection at the cursor"}}},
-	    {icon::copy_to_bank, STRN("Copy to bank"), "5", STRN("Takes a model of the scenery into the node bank, to insert it elsewhere"), {{"LMB on a model", "copies it to the node bank"}}},
+	    {icon::copy_to_bank, STRN("Copy to bank"), editor_commands::key_text(editor_commands::command::surroundings_copy_to_bank), STRN("Takes a model of the scenery into the node bank, to insert it elsewhere"), {{"LMB on a model", "copies it to the node bank"}}},
 	    {icon::insert,
 	     STRN("Insert"),
-	     "2",
+	     editor_commands::key_text(editor_commands::command::surroundings_insert),
 	     STRN("Puts the model chosen in the node bank where the cursor points"),
-	     {{"LMB", "inserts the model at the cursor"}, {"Click in the node bank", "the model inserted next"}, {"1", "back to Select"}}},
-	    {icon::brush, STRN("Brush"), "3", STRN("Paints the models of the node bank or of a set along the path of the cursor"), {{"Hold LMB", "paints models along the cursor path"}, {"Click in the node bank", "the model painted"}}},
-	    {icon::area_fill, STRN("Area fill"), "4", STRN("Scatters the models of a set over an area outlined in the view"), {{"LMB", "adds a point of the outline"}, {"Backspace", "takes the last point back"}, {"Enter", "fills and finishes"}, {"Esc", "drops the outline"}}},
+	     {{"LMB", "inserts the model at the cursor"}, {"Click in the node bank", "the model inserted next"}, {editor_commands::key_text(editor_commands::command::surroundings_select), "back to Select"}}},
+	    {icon::brush, STRN("Brush"), editor_commands::key_text(editor_commands::command::surroundings_brush), STRN("Paints the models of the node bank or of a set along the path of the cursor"), {{"Hold LMB", "paints models along the cursor path"}, {"Click in the node bank", "the model painted"}}},
+	    {icon::area_fill, STRN("Area fill"), editor_commands::key_text(editor_commands::command::surroundings_fill), STRN("Scatters the models of a set over an area outlined in the view"), {{"LMB", "adds a point of the outline"}, {"Backspace", "takes the last point back"}, {"Enter", "fills and finishes"}, {"Esc", "drops the outline"}}},
 	}};
 	return tools[static_cast<std::size_t>(std::clamp(static_cast<int>(Mode), 0, static_cast<int>(tools.size()) - 1))];
 }
@@ -516,7 +516,7 @@ editor_mode::section_tool editor_mode::road_tool_entry(int const Tool) const
 	        STRN("Select"),
 	        nullptr,
 	        STRN("LMB: a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"),
-	        {{"LMB", "a road piece, a junction, a point or a crossing"}, {"Shift+LMB", "adds a point, or takes it out"}, {"K", "on a selected piece: a point at the cursor"}, {"Del", "deletes the selected"}}};
+	        {{"LMB", "a road piece, a junction, a point or a crossing"}, {"Shift+LMB", "adds a point, or takes it out"}, {editor_commands::key_text(editor_commands::command::roads_split), "on a selected piece: a point at the cursor"}, {"Del", "deletes the selected"}}};
 }
 
 editor_mode::section_tool const &editor_mode::terrain_tool_entry(terrain_tool const Tool)
@@ -809,11 +809,11 @@ void editor_mode::render_mode_plate()
 	};
 	// the descriptions as those of the row of the work modes of the flat palettes, see render_workspaces()
 	std::array<area, 5> const areas{{
-	    {STR_C("Surroundings"), work_area::surroundings, icon::work_surroundings, "F2", STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank")},
-	    {STR_C("Tracks"), work_area::tracks, icon::work_tracks, "F3", STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line")},
-	    {STR_C("Roads"), work_area::roads, icon::work_roads, "F4", STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
-	    {STR_C("Terrain"), work_area::terrain, icon::work_terrain, "F5", STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto")},
-	    {STR_C("Catenary"), work_area::catenary, icon::work_catenary, "F6", STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
+	    {STR_C("Surroundings"), work_area::surroundings, icon::work_surroundings, editor_commands::key_text(editor_commands::command::area_surroundings), STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank")},
+	    {STR_C("Tracks"), work_area::tracks, icon::work_tracks, editor_commands::key_text(editor_commands::command::area_tracks), STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line")},
+	    {STR_C("Roads"), work_area::roads, icon::work_roads, editor_commands::key_text(editor_commands::command::area_roads), STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
+	    {STR_C("Terrain"), work_area::terrain, icon::work_terrain, editor_commands::key_text(editor_commands::command::area_terrain), STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto")},
+	    {STR_C("Catenary"), work_area::catenary, icon::work_catenary, editor_commands::key_text(editor_commands::command::area_catenary), STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
 	}};
 	auto const s{scale()};
 	auto const dark{EditorSettings.palette() == 3};
@@ -952,12 +952,12 @@ void editor_mode::render_viewport_gizmo()
 	};
 	std::vector<tool_button> buttons;
 	if (tracks)
-		buttons.push_back({icon::select, STR_C("No gizmo"), nullptr, STR_C("The gizmo hidden: a track is changed by dragging its ends, and won't move nor bend by chance; its control vectors come out with the gizmo"), false == on, [this]() { m_track_gizmo_on = false; }});
-	buttons.push_back({icon::translate, STR_C("Translate"), "Q", tooltip, on && m_gizmo_op == gizmo_operation::translate, [choose]() { choose(gizmo_operation::translate); }, tracks});
-	buttons.push_back({icon::rotate, STR_C("Rotate"), "W", tooltip, on && m_gizmo_op == gizmo_operation::rotate, [choose]() { choose(gizmo_operation::rotate); }});
-	buttons.push_back({icon::scale, STR_C("Scale"), "E", tooltip, on && m_gizmo_op == gizmo_operation::scale, [choose]() { choose(gizmo_operation::scale); }});
+		buttons.push_back({icon::no_gizmo, STR_C("No gizmo"), nullptr, STR_C("The gizmo hidden: a track is changed by dragging its ends, and won't move nor bend by chance; its control vectors come out with the gizmo"), false == on, [this]() { m_track_gizmo_on = false; }});
+	buttons.push_back({icon::translate, STR_C("Translate"), editor_commands::key_text(editor_commands::command::gizmo_translate), tooltip, on && m_gizmo_op == gizmo_operation::translate, [choose]() { choose(gizmo_operation::translate); }, tracks});
+	buttons.push_back({icon::rotate, STR_C("Rotate"), editor_commands::key_text(editor_commands::command::gizmo_rotate), tooltip, on && m_gizmo_op == gizmo_operation::rotate, [choose]() { choose(gizmo_operation::rotate); }});
+	buttons.push_back({icon::scale, STR_C("Scale"), editor_commands::key_text(editor_commands::command::gizmo_scale), tooltip, on && m_gizmo_op == gizmo_operation::scale, [choose]() { choose(gizmo_operation::scale); }});
 	// the gizmo always scales along the axes of the model
-	buttons.push_back({icon::local_space, STR_C("Local space"), "R", STR_C("The handles along the axes of the selected model instead of the axes of the world"), on && (m_gizmo_local || m_gizmo_op == gizmo_operation::scale),
+	buttons.push_back({icon::local_space, STR_C("Local space"), editor_commands::key_text(editor_commands::command::gizmo_local), STR_C("The handles along the axes of the selected model instead of the axes of the world"), on && (m_gizmo_local || m_gizmo_op == gizmo_operation::scale),
 	                   [this]() { m_gizmo_local = !m_gizmo_local; }, true, on && m_gizmo_op != gizmo_operation::scale});
 	// in a row at the top, in the middle
 	auto const side{button_side()};

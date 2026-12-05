@@ -887,15 +887,7 @@ void ui_layer::render_menu_contents()
 	{
 		ImGui::MenuItem(STR_C("Log"), "F9", &m_logpanel.is_open);
 		editor_description(STR_C("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."));
-		if (DebugModeFlag)
-		{
-			ImGui::MenuItem(STR_C("ImGui Demo"), nullptr, &m_imgui_demo);
-			editor_description(STR_C("The demo window of ImGui, the library these windows are made with. For those who work on the interface."));
-			bool ret = ImGui::MenuItem(STR_C("Headlight config"), nullptr, GfxRenderer->Debug_Ui_State(std::nullopt));
-
-			GfxRenderer->Debug_Ui_State(ret);
-			editor_description(STR_C("A debug window of the renderer with the settings of the headlights of the vehicles, to try them out live."));
-		}
+		render_debug_windows_entries();
 		if(EditorModeFlag){
 			// the objects of the scenery are listed in the window Scene of the editor, in the windows of the editor below
 			bool change_history_enabled = editor_mode::change_history();
@@ -914,6 +906,18 @@ void ui_layer::render_menu_contents()
 		render_windows_menu();
 		ImGui::EndMenu();
 	}
+}
+
+void ui_layer::render_debug_windows_entries()
+{
+	if (false == DebugModeFlag)
+		return;
+	ImGui::MenuItem(STR_C("ImGui Demo"), nullptr, &m_imgui_demo);
+	editor_description(STR_C("The demo window of ImGui, the library these windows are made with. For those who work on the interface."));
+	bool ret = ImGui::MenuItem(STR_C("Headlight config"), nullptr, GfxRenderer->Debug_Ui_State(std::nullopt));
+
+	GfxRenderer->Debug_Ui_State(ret);
+	editor_description(STR_C("A debug window of the renderer with the settings of the headlights of the vehicles, to try them out live."));
 }
 
 void ui_layer::render_menu()

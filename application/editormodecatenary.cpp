@@ -5912,15 +5912,15 @@ void catenary_editor::catenary_key_hints(std::vector<key_hint> &Hints) const
 		Hints.push_back({"Esc", "ends the chain: the next pole starts a new one"});
 	if (m_catenary.selected < 0 && m_catenary.page == 0)
 	{
-		Hints.push_back({"X", "swaps the next pole: short <-> long cantilever"});
-		Hints.push_back({"M", "the next span: at the cursor / recommended / own"});
+		Hints.push_back({editor_commands::key_text(editor_commands::command::catenary_swap), "swaps the next pole: short <-> long cantilever"});
+		Hints.push_back({editor_commands::key_text(editor_commands::command::catenary_span_step), "the next span: at the cursor / recommended / own"});
 	}
 	if (m_catenary.selected >= 0)
 	{
 		if (m_catenary.umbrella_from >= 0)
 			Hints.push_back({"LMB by the other track", "the second cantilever of the umbrella on this pole"});
-		Hints.push_back({"C", "the chain goes on from the selected pole"});
-		Hints.push_back({"X", "swaps the selected pole: short <-> long cantilever"});
+		Hints.push_back({editor_commands::key_text(editor_commands::command::catenary_continue), "the chain goes on from the selected pole"});
+		Hints.push_back({editor_commands::key_text(editor_commands::command::catenary_swap), "swaps the selected pole: short <-> long cantilever"});
 		Hints.push_back({"Del", "removes the selected pole"});
 		Hints.push_back({"Esc", "lets go of the selected pole"});
 	}
