@@ -292,12 +292,18 @@ node_region( deserializer_state const &State, scene::basic_node const *Node ) {
     return region_made_in( State, static_cast<void const *>( Node ) );
 }
 
->>>>
+// a launcher of the whole package: a global one, set off by the time, or one driven by radio. its statement is of the whole package
+// wherever it stands, and it sets off its event wherever that is
+bool
+launches_package_wide( TEventLauncher const &Launcher ) {
+
+    return Launcher.IsGlobal() || Launcher.IsRadioActivated();
+}
 
 // puts the statement of each event which refers to nodes made by statements of regions into the first of those regions, binding the
 // others to it, so the event loads with what it acts on, reads and tests (world_logic_cache::place_events()); an event which refers to
 // nothing in a region, or whose name more than one statement gives, stays with the whole package. the events in regions which the
-// events of the whole package set off are deferred. returns: the number of events placed
+// events and the launchers of the whole package set off are deferred. returns: the number of events placed
 std::size_t
 place_events( deserializer_state &State ) {
 
@@ -324,7 +330,18 @@ place_events( deserializer_state &State ) {
             }
         }
     }
-    auto const placement { world_logic_cache::place_events( State.statements, events ) };
+    std::vector<std::size_t> launched;
+    for( auto const *launcher : simulation::Events.launchers() ) {
+        if( false == launches_package_wide( *launcher ) ) {
+            continue;
+        }
+        for( auto const *event : { launcher->Event1, launcher->Event2 } ) {
+            if( auto const lookup { indexof.find( event ) }; lookup != indexof.end() ) {
+                launched.push_back( lookup->second );
+            }
+        }
+    }
+    auto const placement { world_logic_cache::place_events( State.statements, events, launched ) };
     for( auto const &binding : placement.bindings ) {
         State.bindingsources.push_back( {
             binding.children ? "the events an event sets off" : "the places an event refers to",
@@ -393,7 +410,8 @@ groups_text( std::vector<std::vector<std::uint64_t>> const &Groups ) {
 // binds the region of each node to the regions of what it refers to by name and binds when it is initialized: the events and the
 // friction cell of the tracks, the events and the memory cells of their isolated sections, the events and the cells of the event
 // launchers, the tracks and the events of the memory cells. a load by regions then makes them together. the isolated ... endisolated
-// statements go into the region of their tracks. call after place_events(). returns: the number of isolated statements placed
+// statements go into the region of their tracks. the launchers of the whole package bind nothing: their events are deferred
+// (place_events()). call after place_events(). returns: the number of isolated statements placed
 std::size_t
 bind_references( deserializer_state &State ) {
 
@@ -427,6 +445,9 @@ bind_references( deserializer_state &State ) {
         }
     }
     for( auto const *launcher : simulation::Events.launchers() ) {
+        if( launches_package_wide( *launcher ) ) {
+            continue;
+        }
         auto const region { region_at( launcher ) };
         bind( region, region_of_event( launcher->Event1 ), "an event launcher", launcher->name() );
         bind( region, region_of_event( launcher->Event2 ), "an event launcher", launcher->name() );
@@ -514,23 +535,29 @@ place_trainsets( deserializer_state &State ) {
     return placed;
 }
 
-// the regions a load by regions starts with: those around the vehicles which keep regions loaded, and those of the parked vehicles the
-// crew commands of the events name ("Crew:<vehicle>"), which may get a driver whenever an event sets them off. call after
-// place_trainsets()
+// the regions a load by regions starts with: those around the vehicles which keep regions loaded, those of the parked vehicles the
+// crew commands of the events name ("Crew:<vehicle>"), which may get a driver whenever an event sets them off, and those of the cells
+// the launchers of the whole package test whenever they are looked at. call after place_trainsets()
 std::vector<std::uint64_t>
-starting_regions( world_logic_cache::statement_table const &Table ) {
+starting_regions( deserializer_state const &State ) {
 
+    auto const &table { State.statements };
     auto regions { regions_around_vehicles() };
+    for( auto const *launcher : simulation::Events.launchers() ) {
+        if( launches_package_wide( *launcher ) ) {
+            regions.push_back( node_region( State, launcher->MemCell ) );
+        }
+    }
     for( auto const *event : simulation::Events.sequence() ) {
         auto const *values { dynamic_cast<putvalues_event const *>( event ) };
         if( values == nullptr ) {
             continue;
         }
         if( auto const text { values->input_text() }; crew::is_command( text ) ) {
-            regions.push_back( world_logic_cache::parked_vehicle_region( Table, crew::parse( text, 0.0, 0.0 ).vehicle ) );
+            regions.push_back( world_logic_cache::parked_vehicle_region( table, crew::parse( text, 0.0, 0.0 ).vehicle ) );
         }
     }
-    return world_logic_cache::with_bound_regions( Table, std::move( regions ) );
+    return world_logic_cache::with_bound_regions( table, std::move( regions ) );
 }
 
 // with world.regions and no EU07_WORLD_REPLAY_ORDER: the statements of the start regions of the table, in the order of the tape, then
@@ -982,9 +1009,7 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     for( auto const index : std::span { indices }.subspan( firstconsist ) ) {
         replay_statement( *m_regions.state, index );
     }
-    for( auto const region : Regions ) {
-        simulation::Events.release_deferred( region );
-    }
+    simulation::Events.release_deferred( Regions );
     unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
     WriteLog( std::format(
@@ -1113,7 +1138,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         auto const placedevents { place_events( *state ) };
         auto const placedtrainsets { place_trainsets( *state ) };
         auto const placedisolated { bind_references( *state ) };
-        state->statements.start_regions = starting_regions( state->statements );
+        state->statements.start_regions = starting_regions( *state );
         auto const entries { state->recorder.entries() };
         auto const files { state->recorder.files() };
         auto const includes { state->recorder.includes() };

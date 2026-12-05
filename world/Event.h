@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/comparison.h"
 
 #include <map>
+#include <span>
 #include <unordered_map>
 
 #ifdef WITH_LUA
@@ -51,8 +52,8 @@ public:
 // destructor
     virtual ~basic_event();
 // types
-    // what an event refers to by name, for a load by regions: the nodes and sounds it acts on or reads, by their addresses (of the
-    // scene::basic_node of a node), with their names, and the events it sets off
+    // what an event refers to by name, for a load by regions: the nodes and sounds it acts on, reads or tests (the tracks of its
+    // condition too), by their addresses (of the scene::basic_node of a node), with their names, and the events it sets off
     struct references {
         std::vector<void const *> nodes;
         std::vector<std::string> names;
@@ -142,6 +143,8 @@ protected:
         void deserialize( cParser &Input, std::string_view Eventname );
         void bind( basic_event::node_sequence *Nodes );
         void init( std::string_view Eventname );
+        // adds the tracks the condition tests (trackfree, trackoccupied) which init() found
+        void collect_tracks( references &References ) const;
         // verifies whether event meets execution condition(s)
         bool test() const;
         // sends basic content of the class in legacy (text) format to provided stream
@@ -212,6 +215,7 @@ public:
     void init() override;
     // returns: true if the event should be executed immediately
     bool is_instant() const override;
+    void collect_references( references &References ) const override;
 
 private:
 // methods
@@ -773,10 +777,10 @@ public:
     // holds
     bool
         launch_deferred( std::string const &Name, TDynamicObject const *Owner );
-    // for a region of the logic loaded: binds the events which set off its events, and puts the launches kept for it into the queue, in
-    // the order they came
+    // for the regions of the logic loaded: binds the events which set off their events and the launchers of the whole package which
+    // launch them, then puts the launches kept for each region into the queue, region by region, in the order they came
     void
-        release_deferred( std::uint64_t Region );
+        release_deferred( std::span<std::uint64_t const> Regions );
     // the numbers of event launchers driven by input and by radio
     std::pair<std::size_t, std::size_t>
         launcher_counts() const {
@@ -816,6 +820,14 @@ private:
     using event_sequence = std::deque<basic_event *>;
     using event_map = std::unordered_map<std::string, std::size_t>;
     using eventlauncher_sequence = std::vector<TEventLauncher *>;
+// methods
+    // a launcher of the whole package (global, or driven by radio) whose first event is in a region of the logic not loaded yet: the
+    // launch of the event is kept until the region loads, as the launcher sets it off. nothing for any other launcher
+    void
+        update_deferred_launcher( TEventLauncher &Launcher );
+    // binds the events missing from the events of the whole package and from its launchers, which the regions loaded may hold
+    void
+        rebind_deferred();
 // members
     event_sequence m_events;
     // the events of the regions of the logic not loaded yet, by name, with their regions; and the launches kept for each region, the

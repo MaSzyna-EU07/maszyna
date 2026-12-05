@@ -368,16 +368,24 @@ struct event_placer {
 				deferred.emplace(events[child].name, childregion);
 		}
 	}
+
+	// a launcher of the whole package sets its event off wherever the event is, so the event is deferred as a child is
+	void follow_launched(std::size_t const Event) {
+		if (auto const region{region_of(Event)}; region != 0)
+			deferred.emplace(events[Event].name, region);
+	}
 };
 
 } // namespace
 
-event_placement place_events(statement_table &Table, std::vector<event_references> const &Events) {
+event_placement place_events(statement_table &Table, std::vector<event_references> const &Events, std::vector<std::size_t> const &Launched) {
 	event_placer placer{Table, Events, {}, {}};
 	for (std::size_t index = 0; index < Events.size(); ++index)
 		placer.place(index);
 	for (std::size_t index = 0; index < Events.size(); ++index)
 		placer.follow_children(index);
+	for (auto const event : Launched)
+		placer.follow_launched(event);
 	Table.deferred_events.assign(placer.deferred.begin(), placer.deferred.end());
 	return std::move(placer.result);
 }

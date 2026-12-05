@@ -154,9 +154,9 @@ struct event_placement {
 std::vector<std::uint64_t> event_regions(std::vector<std::uint64_t> Regions);
 // puts the statement of each event of the whole package which refers to something in regions into the first of its event_regions(),
 // binding the others to it; then binds the region of each event put into a region to the regions of the events it sets off. the
-// events in regions which an event of the whole package sets off go into the deferred events of the table: a load by regions keeps
-// their launches until their regions load
-event_placement place_events(statement_table &Table, std::vector<event_references> const &Events);
+// events in regions which an event of the whole package sets off, or a launcher of the whole package (Launched, by their indices among
+// the events), go into the deferred events of the table: a load by regions keeps their launches until their regions load
+event_placement place_events(statement_table &Table, std::vector<event_references> const &Events, std::vector<std::size_t> const &Launched);
 // the statements a load by regions starts with, in the order to replay them: those of the start regions in the order of the tape,
 // then those of the whole package in that order, with the consists of the start regions (statement::vehicles) among them, as the
 // vehicles were made in that order with every region loaded. empty for a table with no start regions

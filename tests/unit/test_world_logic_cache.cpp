@@ -438,7 +438,7 @@ TEST_CASE("an event goes with the regions of the statements that made what it re
 		event_of("sem_east", 7, {east}),
 		event_of("placed", 8, {west}),
 	};
-	auto const placement{world_logic_cache::place_events(table, events)};
+	auto const placement{world_logic_cache::place_events(table, events, {6, 2, 1, 9})};
 	CHECK(placement.placed == 4);
 	CHECK(table.statements[2].region == west);
 	CHECK(table.statements[3].region == low);
@@ -453,8 +453,9 @@ TEST_CASE("an event goes with the regions of the statements that made what it re
 	REQUIRE(placement.bindings.size() == 1);
 	CHECK(placement.bindings.front() == world_logic_cache::event_placement::binding{1, false, low, high});
 	CHECK(table.bindings == std::vector<world_logic_cache::region_binding>{{low, high}});
-	// what the event of the whole package sets off in regions waits for them; "test_pass" is of the whole package
-	std::vector<std::pair<std::string, std::uint64_t>> const deferred{{"sem_east", east}, {"sem_west", west}};
+	// what the event of the whole package sets off in regions waits for them, so does what a launcher of the whole package sets off
+	// ("both", launched); "line_multi" and "test_pass" are of the whole package, and index 9 is no event
+	std::vector<std::pair<std::string, std::uint64_t>> const deferred{{"both", low}, {"sem_east", east}, {"sem_west", west}};
 	CHECK(table.deferred_events == deferred);
 }
 

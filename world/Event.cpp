@@ -70,6 +70,17 @@ basic_event::event_conditions::init( std::string_view const Eventname ) {
     }
 }
 
+void
+basic_event::event_conditions::collect_tracks( references &References ) const {
+
+    for( auto const *track : tracks ) {
+        if( track != nullptr ) {
+            References.nodes.push_back( static_cast<scene::basic_node const *>( track ) );
+            References.names.push_back( track->name() );
+        }
+    }
+}
+
 bool
 basic_event::event_conditions::test() const {
 
@@ -1274,9 +1285,17 @@ input_event::collect_references( references &References ) const {
 }
 
 void
+updatevalues_event::collect_references( references &References ) const {
+
+    input_event::collect_references( References );
+    m_conditions.collect_tracks( References );
+}
+
+void
 multi_event::collect_references( references &References ) const {
 
     basic_event::collect_references( References );
+    m_conditions.collect_tracks( References );
     for( auto const &child : m_children ) {
         if( auto const *event { std::get<basic_event *>( child ) }; event != nullptr ) {
             References.events.push_back( event );
@@ -2420,6 +2439,10 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
          && true == launcher->check_conditions() ) {
             // NOTE: only execution of event1 is supported for radio messages
             // TBD, TODO: consider ability/way to execute event2
+            if( launcher->Event1 == nullptr && true == launch_deferred( launcher->asEvent1Name, nullptr ) ) {
+                // the event is in a region of the logic not loaded yet, and runs when it loads
+                continue;
+            }
             simulation::Events.AddToQuery( launcher->Event1, nullptr );
         }
     }
@@ -2433,6 +2456,11 @@ event_manager::update() {
     CheckQuery();
     // test list of global events for possible new additions to the queue
     for( auto *launcher : m_launcherqueue ) {
+        if( launcher->Event1 == nullptr ) {
+            // nothing to launch, unless the event is in a region of the logic not loaded yet
+            update_deferred_launcher( *launcher );
+            continue;
+        }
 		if (launcher->check_conditions() && launcher->Event1) {
 			// NOTE: we're presuming global events aren't going to use event2
 
@@ -2446,6 +2474,23 @@ event_manager::update() {
 				m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &launcher->Event1->name());
 			}
 		}
+    }
+}
+
+void
+event_manager::update_deferred_launcher( TEventLauncher &Launcher ) {
+
+    if( false == is_deferred( Launcher.asEvent1Name ) || false == Launcher.check_conditions() ) {
+        return;
+    }
+    if( Launcher.check_activation() ) {
+        WriteLog( "Eventlauncher: " + Launcher.name() );
+        launch_deferred( Launcher.asEvent1Name, nullptr );
+    }
+    if( Launcher.check_activation_key() ) {
+        WriteLog( "Eventlauncher: " + Launcher.name() );
+        // the command keeps the launch when it comes, as the event isn't there (simulation::state_manager::process_commands())
+        m_relay.post( user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3( 0.0f ), &Launcher.asEvent1Name );
     }
 }
 
@@ -2726,23 +2771,43 @@ event_manager::launch_deferred( std::string const &Name, TDynamicObject const *O
 }
 
 void
-event_manager::release_deferred( std::uint64_t const Region ) {
+event_manager::rebind_deferred() {
 
     for( auto *event : m_events ) {
         if( auto *multi { dynamic_cast<multi_event *>( event ) }; multi != nullptr ) {
             multi->rebind_children();
         }
     }
-    std::erase_if( m_deferred, [ Region ]( auto const &Item ) { return Item.second == Region; } );
-    auto const lookup { m_deferredlaunches.find( Region ) };
-    if( lookup == m_deferredlaunches.end() ) {
-        return;
+    auto const rebind = [ this ]( basic_event *&Event, std::string const &Name ) {
+        if( Event == nullptr && Name != "none" ) {
+            Event = FindEvent( Name );
+        } };
+    for( auto *launcher : launchers() ) {
+        if( launcher->IsGlobal() || launcher->IsRadioActivated() ) {
+            rebind( launcher->Event1, launcher->asEvent1Name );
+            rebind( launcher->Event2, launcher->asEvent2Name );
+        }
     }
-    auto const launches { std::move( lookup->second ) };
-    m_deferredlaunches.erase( lookup );
-    for( auto const &[ name, owner ] : launches ) {
-        if( auto *event { FindEvent( name ) }; event != nullptr ) {
-            AddToQuery( event, owner.empty() ? nullptr : simulation::Vehicles.find( owner ) );
+}
+
+void
+event_manager::release_deferred( std::span<std::uint64_t const> const Regions ) {
+
+    auto const released { std::erase_if( m_deferred, [ Regions ]( auto const &Item ) { return std::ranges::find( Regions, Item.second ) != Regions.end(); } ) };
+    if( released > 0 ) {
+        rebind_deferred();
+    }
+    for( auto const region : Regions ) {
+        auto const lookup { m_deferredlaunches.find( region ) };
+        if( lookup == m_deferredlaunches.end() ) {
+            continue;
+        }
+        auto const launches { std::move( lookup->second ) };
+        m_deferredlaunches.erase( lookup );
+        for( auto const &[ name, owner ] : launches ) {
+            if( auto *event { FindEvent( name ) }; event != nullptr ) {
+                AddToQuery( event, owner.empty() ? nullptr : simulation::Vehicles.find( owner ) );
+            }
         }
     }
 }
@@ -2779,16 +2844,17 @@ event_manager::InitLaunchers( std::pair<std::size_t, std::size_t> const First ) 
                 }
             }
 
+            // an event in a region of the logic not loaded yet is bound when the region loads (release_deferred())
             if( launcher->asEvent1Name != "none" ) {
                 launcher->Event1 = simulation::Events.FindEvent( launcher->asEvent1Name );
-                if( launcher->Event1 == nullptr ) {
+                if( launcher->Event1 == nullptr && false == is_deferred( launcher->asEvent1Name ) ) {
                     ErrorLog( "Bad scenario: event launcher \"" + launcher->name() + "\" can't find event \"" + launcher->asEvent1Name + "\"" );
                 }
             }
 
             if( launcher->asEvent2Name != "none" ) {
                 launcher->Event2 = simulation::Events.FindEvent( launcher->asEvent2Name );
-                if( launcher->Event2 == nullptr ) {
+                if( launcher->Event2 == nullptr && false == is_deferred( launcher->asEvent2Name ) ) {
                     ErrorLog( "Bad scenario: event launcher \"" + launcher->name() + "\" can't find event \"" + launcher->asEvent2Name + "\"" );
                 }
             }
