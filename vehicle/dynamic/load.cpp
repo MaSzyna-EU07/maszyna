@@ -172,17 +172,15 @@ void TDynamicObject::update_exchange( double const Deltatime ) {
 
         physics->FinishLoadExchange();
         // if the exchange is completed (or canceled) close the door, if applicable
-        if( physics->Doors.close_control == control_t::passenger
-         || physics->Doors.close_control == control_t::mixed ) {
+        if( ( physics->Doors.close_control == control_t::passenger
+           || physics->Doors.close_control == control_t::mixed )
+         && ( physics->Vel > 2.0
+           || Random() < (
+                  // remotely controlled door are more likely to be left open
+                  physics->Doors.close_control == control_t::passenger ? 0.75 : 0.50) ) ) {
 
-            if( physics->Vel > 2.0
-             || Random() < (
-			                                                 // remotely controlled door are more likely to be left open
-			                                                 physics->Doors.close_control == control_t::passenger ? 0.75 : 0.50) ) {
-
-                physics->OperateDoors( VehicleSide::left, false, range_t::local );
-                physics->OperateDoors( VehicleSide::right, false, range_t::local );
-            }
+            physics->OperateDoors( VehicleSide::left, false, range_t::local );
+            physics->OperateDoors( VehicleSide::right, false, range_t::local );
         }
         // if the vehicle was emptied potentially switch load visualization model
         if( physics->LoadAmount() == 0 ) {

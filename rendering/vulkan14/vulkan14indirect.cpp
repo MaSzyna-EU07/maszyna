@@ -312,7 +312,7 @@ std::shared_ptr<vk14::scene_program> multidraw_variant(vk14::shader_library &Sha
 vk14::scene_program *vulkan14_renderer::multidraw_program(vk14::scene_program &Program, bool &Pending)
 {
 	// made by one of the threads walking the passes (M2)
-	std::lock_guard<std::mutex> lock(Program.mutex);
+	std::scoped_lock lock(Program.mutex);
 	Pending = false;
 	if (Program.multidraw_tried)
 	{

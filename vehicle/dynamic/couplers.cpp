@@ -109,96 +109,85 @@ TDynamicObject::couple( VehicleEnd const Side ) {
     auto *othervehicleparams{ othervehicle->physics };
     auto const &othercoupler { othervehicleparams->Couplers[ neighbour.vehicle_end ] };
 
-    if( coupler.CouplingFlag == Coupling::none ) {
-        // najpierw hak
-        if( ( coupler.AllowedFlag
-            & othercoupler.AllowedFlag
-            & Coupling::coupler ) == Coupling::coupler ) {
-            if( physics->Attach(
-                    Side, neighbour.FacingEnd(),
-                    othervehicleparams,
-                    Coupling::coupler ) ) {
-                // one coupling type per key press
-                return;
-            }
-            else {
-                WriteLog( "Mechanical coupling failed." );
-            }
+    // najpierw hak
+    if( coupler.CouplingFlag == Coupling::none
+     && ( coupler.AllowedFlag
+        & othercoupler.AllowedFlag
+        & Coupling::coupler ) == Coupling::coupler ) {
+        if( physics->Attach(
+                Side, neighbour.FacingEnd(),
+                othervehicleparams,
+                Coupling::coupler ) ) {
+            // one coupling type per key press
+            return;
+        }
+        else {
+            WriteLog( "Mechanical coupling failed." );
         }
     }
-    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::brakeHose) ) {
-        // pneumatyka
-        if( ( coupler.AllowedFlag
-            & othercoupler.AllowedFlag
-            & Coupling::brakeHose ) == Coupling::brakeHose ) {
-            if( physics->Attach(
-                    Side, neighbour.FacingEnd(),
-                    othervehicleparams,
-                    coupler.CouplingFlag | Coupling::brakeHose ) ) {
-                SetPneumatic( Side != VehicleEnd::front, true );
-                othervehicle->SetPneumatic( Side != VehicleEnd::front, true );
-                // one coupling type per key press
-                return;
-            }
-        }
+    // pneumatyka
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::brakeHose)
+     && ( coupler.AllowedFlag
+        & othercoupler.AllowedFlag
+        & Coupling::brakeHose ) == Coupling::brakeHose
+     && physics->Attach(
+            Side, neighbour.FacingEnd(),
+            othervehicleparams,
+            coupler.CouplingFlag | Coupling::brakeHose ) ) {
+        SetPneumatic( Side != VehicleEnd::front, true );
+        othervehicle->SetPneumatic( Side != VehicleEnd::front, true );
+        // one coupling type per key press
+        return;
     }
-    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::mainHose) ) {
-        // zasilajacy
-        if( ( coupler.AllowedFlag
-            & othercoupler.AllowedFlag
-            & Coupling::mainHose ) == Coupling::mainHose ) {
-            if( physics->Attach(
-                    Side, neighbour.FacingEnd(),
-                    othervehicleparams,
-                    coupler.CouplingFlag | Coupling::mainHose ) ) {
-                SetPneumatic( Side != VehicleEnd::front, false );
-                othervehicle->SetPneumatic( Side != VehicleEnd::front, false );
-                // one coupling type per key press
-                return;
-            }
-        }
+    // zasilajacy
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::mainHose)
+     && ( coupler.AllowedFlag
+        & othercoupler.AllowedFlag
+        & Coupling::mainHose ) == Coupling::mainHose
+     && physics->Attach(
+            Side, neighbour.FacingEnd(),
+            othervehicleparams,
+            coupler.CouplingFlag | Coupling::mainHose ) ) {
+        SetPneumatic( Side != VehicleEnd::front, false );
+        othervehicle->SetPneumatic( Side != VehicleEnd::front, false );
+        // one coupling type per key press
+        return;
     }
-    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::control) ) {
-        // ukrotnionko
-        if( (coupler.AllowedFlag & othercoupler.AllowedFlag & Coupling::control) == Coupling::control
-         && coupler.control_type == othercoupler.control_type
-         && physics->CompatibleCoupling( Side, *othervehicleparams, neighbour.FacingEnd(), coupler.CouplingFlag | Coupling::control ).HasAny( Coupling::control ) ) {
-            if( physics->Attach(
-                    Side, neighbour.FacingEnd(),
-                    othervehicleparams,
-                    coupler.CouplingFlag | Coupling::control ) ) {
-                // one coupling type per key press
-                return;
-            }
-        }
+    // ukrotnionko
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::control)
+     && (coupler.AllowedFlag & othercoupler.AllowedFlag & Coupling::control) == Coupling::control
+     && coupler.control_type == othercoupler.control_type
+     && physics->CompatibleCoupling( Side, *othervehicleparams, neighbour.FacingEnd(), coupler.CouplingFlag | Coupling::control ).HasAny( Coupling::control )
+     && physics->Attach(
+            Side, neighbour.FacingEnd(),
+            othervehicleparams,
+            coupler.CouplingFlag | Coupling::control ) ) {
+        // one coupling type per key press
+        return;
     }
-    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::gangway) ) {
-        // mostek
-        if( ( coupler.AllowedFlag
-            & othercoupler.AllowedFlag
-            & Coupling::gangway ) == Coupling::gangway ) {
-            if( physics->Attach(
-                    Side, neighbour.FacingEnd(),
-                    othervehicleparams,
-                    coupler.CouplingFlag | Coupling::gangway ) ) {
-                // one coupling type per key press
-                return;
-            }
-        }
+    // mostek
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::gangway)
+     && ( coupler.AllowedFlag
+        & othercoupler.AllowedFlag
+        & Coupling::gangway ) == Coupling::gangway
+     && physics->Attach(
+            Side, neighbour.FacingEnd(),
+            othervehicleparams,
+            coupler.CouplingFlag | Coupling::gangway ) ) {
+        // one coupling type per key press
+        return;
     }
-    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::heating) ) {
-        // heating
-        if( ( coupler.AllowedFlag
-            & othercoupler.AllowedFlag
-            & Coupling::heating ) == Coupling::heating ) {
-            if( physics->Attach(
-                    Side, neighbour.FacingEnd(),
-                    othervehicleparams,
-                    coupler.CouplingFlag | Coupling::heating ) ) {
-                // one coupling type per key press
-                return;
-            }
-        }
+    // heating
+    if( false == physics->Couplers[ Side ].CouplingFlag.HasAll(Coupling::heating)
+     && ( coupler.AllowedFlag
+        & othercoupler.AllowedFlag
+        & Coupling::heating ) == Coupling::heating
+     && physics->Attach(
+            Side, neighbour.FacingEnd(),
+            othervehicleparams,
+            coupler.CouplingFlag | Coupling::heating ) ) {
+        // one coupling type per key press
+        return;
     }
 
 }
@@ -289,7 +278,7 @@ void TDynamicObject::AttachNext(TDynamicObject *Object, int iType)
     // potentially attach automatic coupler adapter to allow the connection
     // HACK: we're doing it after establishin actual connection, as the method needs valid neighbour data
     auto &coupler { physics->Couplers[ vehicleend ] };
-    auto &othercoupler { Object->physics->Couplers[ ( othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr ) ] };
+    auto &othercoupler { Object->physics->Couplers[ othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr ] };
 
     if( coupler.type() != othercoupler.type() ) {
         if( othercoupler.type() == TCouplerType::Automatic ) {

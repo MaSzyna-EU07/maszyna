@@ -212,15 +212,12 @@ void editor_mode::render_terrain_chunks_window()
 		ImGui::TableSetupColumn(STR_C("State"), ImGuiTableColumnFlags_WidthStretch, 0.0f, column_state);
 		ImGui::TableHeadersRow();
 
-		if (auto *specs{ImGui::TableGetSortSpecs()}; specs != nullptr && specs->SpecsCount > 0)
+		if (auto *specs{ImGui::TableGetSortSpecs()}; specs != nullptr && specs->SpecsCount > 0 && specs->SpecsDirty)
 		{
-			if (specs->SpecsDirty)
-			{
-				list.sortcolumn = specs->Specs[0].ColumnUserID;
-				list.descending = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
-				specs->SpecsDirty = false;
-				list.resort = true;
-			}
+			list.sortcolumn = specs->Specs[0].ColumnUserID;
+			list.descending = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
+			specs->SpecsDirty = false;
+			list.resort = true;
 		}
 		if (list.resort)
 		{

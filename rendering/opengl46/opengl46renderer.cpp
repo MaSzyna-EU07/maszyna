@@ -103,7 +103,7 @@ GLint format_samples(GLenum const Format)
 	::glGetInternalformativ(GL_RENDERBUFFER, Format, GL_NUM_SAMPLE_COUNTS, 1, &counts);
 	if (counts <= 0)
 		return 1;
-	std::vector<GLint> samples(static_cast<std::size_t>(counts), 1);
+	std::vector samples(static_cast<std::size_t>(counts), 1);
 	::glGetInternalformativ(GL_RENDERBUFFER, Format, GL_SAMPLES, counts, samples.data());
 	return std::ranges::max(samples);
 }
@@ -772,7 +772,7 @@ bool opengl46_renderer::Render()
     opengl_texture::reset_unit_cache();
 	// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
 	m_terrainmaterials.update();
-	if( ( EditorModeFlag ) || ( m_nodestateversion != scene::node_state_version ) ) {
+	if( EditorModeFlag || ( m_nodestateversion != scene::node_state_version ) ) {
 		// the editor moves and resizes model instances in place, events show and hide them and make them drawn on
 		// their own: the instance records are out of date
 		++m_instancerecordsversion;
@@ -2266,7 +2266,7 @@ if (!Global.gfx_skippipeline)
 			// the dither goes to the last pass before the window: the chromatic aberration, when it follows
 			model_ubs.param[1] = glm::vec4{Global.gfx_postfx_chromaticaberration_enabled ? 0.f : 1.f, m_exposure.white_balance()};
 			model_ubo->update(model_ubs);
-			std::vector<opengl_texture *> tonemapinput{vp.main2_tex.get()};
+			std::vector tonemapinput{vp.main2_tex.get()};
 			if (bloomtexture != nullptr)
 				tonemapinput.push_back(bloomtexture);
 
@@ -3856,7 +3856,7 @@ int opengl46_renderer::Prepass_Class( material_handle const Material )
 	auto prepassclass { 0 };
 	for( auto const &shader : m_shaders ) {
 		if( shader.second.get() != material.shader.get() ) { continue; }
-		prepassclass = ( alphatested.count( shader.first ) > 0 ? 2 : solid.count( shader.first ) > 0 ? 1 : 0 );
+		prepassclass = ( alphatested.contains( shader.first ) ? 2 : solid.contains( shader.first ) ? 1 : 0 );
 		break;
 	}
 	m_prepassclasses.emplace( static_cast<gl::program const *>( material.shader.get() ), prepassclass );
@@ -4309,7 +4309,7 @@ gl::program *opengl46_renderer::Multidraw_Program( gl::program const *Program )
 		if( shader.second.get() != Program ) { continue; }
 		try {
 			gl::shader fragment( "mat_" + shader.first + ".frag", "#define MODEL_DRAWS 1\n" );
-			if( m_ownvertexprograms.count( Program ) > 0 ) {
+			if( m_ownvertexprograms.contains( Program ) ) {
 				// the vertex shader of the material itself, in its variant of the multi draws
 				gl::shader vertex( "mat_" + shader.first + ".vert", "#define MODEL_DRAWS 1\n" );
 				variant = std::make_unique<gl::program>( std::vector<std::reference_wrapper<const gl::shader>>{ fragment, vertex } );
@@ -4334,7 +4334,7 @@ gl::program *opengl46_renderer::Material_Shadow_Program( material_handle const M
 	auto const &material { m_materials.material( Material ) };
 	if( ( false == material.is_good ) || ( material.shader == nullptr ) ) { return nullptr; }
 	auto const *program { static_cast<gl::program const *>( material.shader.get() ) };
-	if( m_ownvertexprograms.count( program ) == 0 ) { return nullptr; }
+	if( !m_ownvertexprograms.contains( program ) ) { return nullptr; }
 	auto &programs { m_materialshadowprograms[ Alphatest ? 1 : 0 ] };
 	auto const lookup { programs.find( program ) };
 	if( lookup != programs.end() ) { return lookup->second.get(); }

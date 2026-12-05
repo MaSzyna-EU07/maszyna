@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 
 #include <cmath>
+#include <numbers>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -403,7 +404,12 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                 }
                 // następna kombinacja (kolejność: najbliższe długości najpierw, więc przy równej liczbie uwag zostaje pierwsza)
                 std::size_t index { 0 };
-                while( index < fits.size() && ++choice[ index ] == fits[ index ].second.size() ) { choice[ index ] = 0; ++index; }
+                while( index < fits.size() ) {
+                    ++choice[ index ];
+                    if( choice[ index ] != fits[ index ].second.size() ) { break; }
+                    choice[ index ] = 0;
+                    ++index;
+                }
                 if( index == fits.size() ) { break; }
             }
         }
@@ -518,7 +524,7 @@ assemble_umbrella( std::string const &Name, std::vector<std::size_t> const &List
     auto const spread { first.has_spread && Suspensions[ List.back() ].data.has_spread };
     if( spread != ( first.has_spread || Suspensions[ List.back() ].data.has_spread ) ) {
         // w edytorze (kolejne zmiany obu wpisów pary) to stan chwilowy: komunikat tylko przy wczytaniu
-        if( Report ) { ErrorLog( "Bad scenario: umbrella \"" + Name + "\" has \"spread\" in one suspension only; they're assembled separately" ); }
+        if( Report ) { ErrorLog( "Bad scenario: umbrella \"" + Name + R"(" has "spread" in one suspension only; they're assembled separately)" ); }
         for( auto const index : List ) { alone( index ); }
         return;
     }
@@ -1052,7 +1058,7 @@ assemble_anchor( scene_anchor &Anchor ) {
         auto const poleheading { std::atan2( sidex, sidez ) };
         catenary::cantilever_placement placement;
         if( pole->turn != 0.0 ) {
-            auto const angle { pole->turn * 3.14159265358979323846 / 180.0 };
+            auto const angle { pole->turn * std::numbers::pi / 180.0 };
             auto const c { std::cos( angle ) };
             auto const s { std::sin( angle ) };
             double const turned[ 9 ] { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
@@ -1213,7 +1219,7 @@ span_tension( scene_chain const &Chain, std::size_t const Span, double &Messenge
     auto const points { chain_points( Chain ) };
     if( Span + 1 >= points ) { return false; }
     // odległości wzdłuż łańcucha od początku do środka przęsła i od środka przęsła do końca
-    std::vector<double> along( points, 0.0 );
+    std::vector along( points, 0.0 );
     double previous[ 3 ], wire[ 3 ], rope[ 3 ];
     bool anchored;
     for( std::size_t point = 0; point < points; ++point ) {
@@ -1596,7 +1602,7 @@ assemble_middle( scene_chain &Chain ) {
             for( std::size_t k = 1; k < below.size(); ++k ) {
                 auto point { below[ k ] };
                 auto const t { static_cast<double>( k ) / ( below.size() - 1 ) };
-                point.y -= 0.25 * std::sin( 0.5 * 3.14159265358979323846 * t );
+                point.y -= 0.25 * std::sin( 0.5 * std::numbers::pi * t );
                 rope.push_back( point );
             }
         }
@@ -1797,7 +1803,7 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
 
     auto const skin { Input.getToken<std::string>( false ) };
     if( skin.empty() ) {
-        ErrorLog( "Bad scenario: \"skin\" without a texture name in file \"" + Input.Name() + "\" (line " + std::to_string( Input.Line() ) + ")" );
+        ErrorLog( R"(Bad scenario: "skin" without a texture name in file ")" + Input.Name() + "\" (line " + std::to_string( Input.Line() ) + ")" );
         return;
     }
     if( false == Global.bLoadTraction ) { return; }
@@ -1834,7 +1840,7 @@ catenary_scene_load( cParser &Input ) {
     // nazwa pliku z zachowaniem wielkości liter, potem reszta dyrektywy do endcatenary
     auto const filename { Input.getToken<std::string>( false ) };
     if( filename.empty() || filename == "endcatenary" ) {
-        ErrorLog( "Bad scenario: \"catenary\" without a file name in file \"" + Input.Name() + "\" (line " + std::to_string( Input.Line() ) + ")" );
+        ErrorLog( R"(Bad scenario: "catenary" without a file name in file ")" + Input.Name() + "\" (line " + std::to_string( Input.Line() ) + ")" );
         return;
     }
     {
@@ -2199,11 +2205,11 @@ catenary_scene_remove( std::size_t const Index ) {
             if( chain.removed || chain.file != suspension.file ) { continue; }
             auto &names { chain.data.suspensions };
             auto const before { names.size() };
-            names.erase( std::remove( names.begin(), names.end(), suspension.data.name ), names.end() );
+            std::erase( names, suspension.data.name );
             // lina nośna trzymana przez nie albo w jego punkcie: wraca do wysięgnika z listy
             auto &pairs { chain.data.messenger_from };
             auto const pairsbefore { pairs.size() };
-            pairs.erase( std::remove_if( pairs.begin(), pairs.end(), [ & ]( auto const &Pair ) { return Pair.first == suspension.data.name || Pair.second == suspension.data.name; } ), pairs.end() );
+            std::erase_if( pairs, [ & ]( auto const &Pair ) { return Pair.first == suspension.data.name || Pair.second == suspension.data.name; } );
             if( names.size() == before && pairs.size() == pairsbefore ) { continue; }
             if( names.size() < 2 ) { chain.removed = true; }
             rebuild_chain( chain );
@@ -2248,13 +2254,13 @@ catenary_scene_changed() {
 std::vector<std::string>
 catenary_scene_new_files() {
     std::vector<std::string> names;
-    for( auto const &file : Files ) { if( file.created && InlineFiles.count( file.name ) == 0 ) { names.push_back( file.name ); } }
+    for( auto const &file : Files ) { if( file.created && !InlineFiles.contains( file.name ) ) { names.push_back( file.name ); } }
     return names;
 }
 
 bool
 catenary_scene_file_inline( std::string const &File ) {
-    return InlineFiles.count( File ) != 0;
+    return InlineFiles.contains( File );
 }
 
 void
@@ -2405,7 +2411,7 @@ catenary_scene_save( std::string &Message ) {
     };
     for( auto &file : Files ) {
         // wpisy w pliku scenerii zapisuje zapis scenerii
-        if( false == file.changed || InlineFiles.count( file.name ) != 0 ) { continue; }
+        if( false == file.changed || InlineFiles.contains( file.name ) ) { continue; }
         std::size_t count { 0 };
         auto const text { file_text( file, count ) };
         auto const path { Global.asCurrentSceneryPath + file.name };
@@ -2704,7 +2710,7 @@ catenary_anchor_devices( std::string const &Only ) {
     static std::set<std::string> const middle { "0406", "0406-2", "0408", "0408-2", "0418", "0418-2" };
     if( auto const *devices { tensioners() }; devices != nullptr ) {
         for( auto const &device : devices->devices() ) {
-            if( device.only != Only || middle.count( device.name ) ) { continue; }
+            if( device.only != Only || middle.contains( device.name ) ) { continue; }
             // odmiany dla typów sieci (-10, -32, ...) dobiera się samo; połówki rozdzielonego (-m, -c) i nazwane - na liście
             auto const dash { device.name.find( '-' ) };
             auto const half { dash != std::string::npos && ( device.name.substr( dash ) == "-m" || device.name.substr( dash ) == "-c" ) };

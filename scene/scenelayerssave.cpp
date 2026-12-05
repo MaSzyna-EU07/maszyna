@@ -1258,9 +1258,9 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			continue;
 		}
-		if (layer(candidate).created || state.patches.count(candidate) != 0 || appended.count(candidate) != 0 || created.count(candidate) != 0 || placed.count(candidate) != 0 ||
-		    markedtext.count(candidate) != 0 || (candidate == root && (false == Rootstatements.empty() || false == Trailingstatements.empty())) || Layerstatements.count(candidate) != 0 ||
-		    blocktext.count(candidate) != 0)
+		if (layer(candidate).created || state.patches.contains(candidate) || appended.contains(candidate) || created.contains(candidate) || placed.contains(candidate) ||
+		    markedtext.contains(candidate) || (candidate == root && (false == Rootstatements.empty() || false == Trailingstatements.empty())) || Layerstatements.contains(candidate) ||
+		    blocktext.contains(candidate))
 		{
 			outputs.emplace_back(candidate);
 		}

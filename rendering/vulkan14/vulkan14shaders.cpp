@@ -257,7 +257,7 @@ void shader_library::shutdown()
 
 std::shared_ptr<shader_code const> shader_library::find(std::string const &Name, std::string const &Defines) const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const lookup{m_shaders.find(Name + "|" + Defines)};
 	return (lookup != m_shaders.end() ? lookup->second : nullptr);
 }
@@ -266,7 +266,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 {
 	auto const key{Name + "|" + Defines};
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		auto const lookup{m_shaders.find(key)};
 		if (lookup != m_shaders.end())
 		{
@@ -319,7 +319,7 @@ std::shared_ptr<shader_code const> shader_library::get(std::string const &Name, 
 	}
 	// the text isn't needed any more
 	code->source.text = std::string();
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const [entry, added]{m_shaders.emplace(key, code)};
 	if (added)
 	{
@@ -367,7 +367,7 @@ std::vector<std::uint32_t> shader_library::compile(gfx::shader_source const &Sou
 
 std::string shader_library::info() const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	return "shaders: " + std::to_string(m_shaders.size()) + " (" + std::to_string(m_frombinary) + " binaries, " + std::to_string(m_fromcache) + " from the cache, " + std::to_string(m_compiled) + " compiled)";
 }
 
@@ -551,7 +551,7 @@ VkPrimitiveTopology topology_class_head(VkPrimitiveTopology const Topology)
 	return Topology;
 }
 
-std::vector<VkDynamicState> const dynamic_states{VK_DYNAMIC_STATE_VIEWPORT,
+std::vector const dynamic_states{VK_DYNAMIC_STATE_VIEWPORT,
                                                  VK_DYNAMIC_STATE_SCISSOR,
                                                  VK_DYNAMIC_STATE_CULL_MODE,
                                                  VK_DYNAMIC_STATE_FRONT_FACE,
@@ -569,7 +569,7 @@ std::vector<VkDynamicState> const dynamic_states{VK_DYNAMIC_STATE_VIEWPORT,
 bool pipeline_library::find(pipeline_desc const &Desc, VkPipeline &Pipeline) const
 {
 	auto const key{key_of(Desc)};
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	auto const lookup{m_pipelines.find(key)};
 	if (lookup == m_pipelines.end())
 	{
@@ -581,7 +581,7 @@ bool pipeline_library::find(pipeline_desc const &Desc, VkPipeline &Pipeline) con
 
 VkPipeline pipeline_library::keep(std::uint64_t const Key, VkPipeline const Pipeline, double const Milliseconds)
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_creationms += Milliseconds;
 	auto const [entry, added]{m_pipelines.emplace(Key, Pipeline)};
 	if ((false == added) && (Pipeline != VK_NULL_HANDLE) && (entry->second != Pipeline))
@@ -596,7 +596,7 @@ VkPipeline pipeline_library::get(pipeline_desc const &Desc)
 {
 	auto const key{key_of(Desc)};
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		auto const lookup{m_pipelines.find(key)};
 		if (lookup != m_pipelines.end())
 		{
@@ -797,7 +797,7 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 		hash_value(key, value);
 	}
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		auto const lookup{m_pipelines.find(key)};
 		if (lookup != m_pipelines.end())
 		{
@@ -817,15 +817,15 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 	specialization.dataSize = Specialization.size() * sizeof(std::uint32_t);
 	specialization.pData = Specialization.data();
 
-	VkShaderModuleCreateInfo module{};
-	module.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-	module.codeSize = Shader->spirv.size() * sizeof(std::uint32_t);
-	module.pCode = Shader->spirv.data();
+	VkShaderModuleCreateInfo moduleInfo{};
+	moduleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+	moduleInfo.codeSize = Shader->spirv.size() * sizeof(std::uint32_t);
+	moduleInfo.pCode = Shader->spirv.data();
 
 	VkComputePipelineCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
 	info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	info.stage.pNext = &module;
+	info.stage.pNext = &moduleInfo;
 	info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
 	info.stage.pName = "main";
 	info.stage.pSpecializationInfo = (entries.empty() ? nullptr : &specialization);
@@ -876,7 +876,7 @@ VkPipeline pipeline_library::makeGuardedCompute(VkComputePipelineCreateInfo cons
 
 std::string pipeline_library::info() const
 {
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	char buffer[32] = {};
 	std::snprintf(buffer, sizeof(buffer), "%.1f", m_creationms);
 	return "pipelines: " + std::to_string(m_pipelines.size()) + " (made in " + buffer + " ms)";

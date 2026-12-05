@@ -208,7 +208,7 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
         // zacisk może leżeć poniżej górnej liny, np. gdy dolna lina jest do niej przypięta od spodu
         auto const junction { messenger.height( Atend ? length - reach : reach ) - lowerdrop };
         // nachylenie w punkcie s: ( ciężar linki na odcinku 0..s + wieszaki na 0..s ) / naciąg ; wysokość liczona wstecz od zacisku
-        std::vector<double> stations { 0.0, reach };
+        std::vector stations { 0.0, reach };
         for( auto const &load : yloads ) { stations.push_back( load.x ); }
         std::sort( stations.begin(), stations.end() );
         stations.erase( std::unique( stations.begin(), stations.end(), []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ), stations.end() );
@@ -323,7 +323,7 @@ void join_y( network_type const &Type, span_result &Span, double const Length, b
     for( auto const &load : Neighbour.loads ) { rope.add_load( mine.reach + load.first, load.second ); }
     rope.solve();
     // punkty linki w tym przęśle: oś podwieszenia, wieszaki, zacisk
-    std::vector<double> stations { 0.0, mine.reach };
+    std::vector stations { 0.0, mine.reach };
     for( auto const &load : mine.loads ) { stations.push_back( load.first ); }
     std::sort( stations.begin(), stations.end() );
     stations.erase( std::unique( stations.begin(), stations.end(), []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ), stations.end() );

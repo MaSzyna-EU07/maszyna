@@ -277,7 +277,7 @@ class deletion_queue
 	void flush();
 	std::size_t size() const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		return m_entries.size();
 	}
 
@@ -315,13 +315,13 @@ class frame_ring
 	void flush() const;
 	VkDeviceSize used() const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		return m_used;
 	}
 	// the offset in the buffer the next allocation aligned to Alignment would get
 	VkDeviceSize next_offset(VkDeviceSize Alignment) const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		auto const alignment{std::max<VkDeviceSize>(Alignment, 4)};
 		return m_base + (m_used + alignment - 1) / alignment * alignment;
 	}

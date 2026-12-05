@@ -595,7 +595,7 @@ std::vector<std::uint32_t> load_shader_binary(shader_source const &Source, std::
 		return {};
 	}
 	// the sources the binary was compiled from, as the manifest has them: a binary older than its sources isn't taken
-	std::lock_guard<std::mutex> lock(manifest_mutex);
+	std::scoped_lock lock(manifest_mutex);
 	auto const &manifest{manifest_of(directory)};
 	auto const entry{manifest.entries.find(name)};
 	if ((entry == manifest.entries.end()) && Source.has_source)

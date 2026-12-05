@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <fstream>
 #include <sstream>
 
@@ -18,7 +19,7 @@ namespace catenary {
 
 namespace {
 
-double const kPi { 3.14159265358979323846 };
+double const kPi { std::numbers::pi };
 
 std::vector<std::string> words_of( std::string Line ) {
     if( auto const comment { Line.find( "//" ) }; comment != std::string::npos ) { Line.erase( comment ); }

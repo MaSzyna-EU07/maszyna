@@ -189,7 +189,7 @@ std::string next_id()
 void put(area Entry)
 {
 	load();
-	std::set<scene::layer_handle> layers{Entry.layer};
+	std::set layers{Entry.layer};
 	auto const existing{std::find_if(g_areas.begin(), g_areas.end(), [&](area const &Other) { return Other.id == Entry.id; })};
 	if (existing != g_areas.end())
 	{
@@ -209,7 +209,7 @@ void forget(std::string const &Id)
 	for (auto const &entry : g_areas)
 		if (entry.id == Id)
 			layers.insert(entry.layer);
-	g_areas.erase(std::remove_if(g_areas.begin(), g_areas.end(), [&](area const &Entry) { return Entry.id == Id; }), g_areas.end());
+	std::erase_if(g_areas, [&](area const &Entry) { return Entry.id == Id; });
 	for (auto const layer : layers)
 		mark(layer);
 }
