@@ -346,10 +346,11 @@ void EtcsOnboard::supervise(AtpInputs const &Inputs)
 		input.releaseFrom = authority.endOfAuthority - kReleaseReach;
 	}
 	supervision = supervisor.Supervise(input);
-	// the brakes: the emergency one until the train stands, the service one until the speed is back under the permitted one
+	// the brakes: the emergency one until the train stands, the service one until the speed is back under the permitted one. the
+	// traction is cut off with a brake applied, not by the warning, which only sounds (3.13.10.3)
 	brakes.emergency = supervision.emergencyBrake || (brakes.emergency && speed >= kStandstill);
 	brakes.service = supervision.serviceBrake || serviceForAcknowledgement || (brakes.service && speed > supervision.permitted);
-	brakes.tractionCutOff = brakes.service || brakes.emergency || supervision.warning;
+	brakes.tractionCutOff = brakes.service || brakes.emergency;
 }
 
 AtpDemand EtcsOnboard::demandOf() const

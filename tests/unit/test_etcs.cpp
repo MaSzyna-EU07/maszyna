@@ -359,3 +359,19 @@ TEST_CASE("etcs: a vehicle with the ETCS leaves SHP out while the ETCS supervise
 	CHECK_FALSE(plain->atp.EtcsEquipped());
 	CHECK(plain->atp.ShpActive());
 }
+
+TEST_CASE("etcs: the warning above the permitted speed sounds without cutting the traction off, the intervention cuts it") {
+	auto unit{onboard()};
+	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
+	Run run{unit};
+	run(1.0, 0.0);
+	REQUIRE(unit.Read(balise(3000.0, 100.0)));
+	// 100 km/h: the warning above 104, the service brake above 105.5
+	run(1.0, 104.8);
+	CHECK(unit.Supervision().status == physics::EtcsSupervisionStatus::warning);
+	CHECK_FALSE(run.last.serviceBrake);
+	CHECK_FALSE(run.last.tractionCutOff);
+	run(1.0, 106.0);
+	CHECK(run.last.serviceBrake);
+	CHECK(run.last.tractionCutOff);
+}
