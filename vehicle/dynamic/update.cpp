@@ -191,6 +191,62 @@ bool TDynamicObject::Update(double dt, double dt1)
 	return true; // Ra: chyba tak?
 }
 
+void TDynamicObject::UpdateKinematic(double const Deltatime)
+{
+    if( Deltatime == 0.0 || MyTrack == nullptr || false == bEnabled ) {
+        return;
+    }
+    tp.Velmax = MyTrack->VelocityGet();
+    if( Mechanik != nullptr ) {
+        Timer::subsystem.vehicles_ai.start();
+        Mechanik->Update( Deltatime );
+        Timer::subsystem.vehicles_ai.stop();
+    }
+    auto const distance { GetdMoveLen() + physics->KinematicMovement( Deltatime ) };
+    if( Mechanik != nullptr ) {
+        Mechanik->MoveDistanceAdd( distance );
+    }
+    // the axles moved along the tracks, as Move() does; the vehicle is placed by them in PlaceKinematic()
+    m_placefrom = vPosition;
+    m_placetime = Deltatime;
+    m_future_movement = {};
+    if( physics->OffTrack.active() ) {
+        // not going kinematically off the track, but should it: on the ground, as Move() has it
+        Move( distance );
+        m_future_movement = ( vPosition - m_placefrom ) / Deltatime * Timer::GetDeltaRenderTime();
+    }
+    else {
+        move_axles( distance );
+        watch_fork_entries( distance );
+        m_placedue = ( distance != 0.0 ) || m_offtrackplaced;
+    }
+    if( false == bEnabled ) {
+        // left the tracks
+        bDynamicRemove = true;
+        m_placedue = false;
+        return;
+    }
+    ResetdMoveLen();
+    if( physics->LoadStatus() ) {
+        LoadUpdate();
+    }
+    update_exchange( Deltatime );
+}
+
+bool TDynamicObject::PlaceKinematic()
+{
+    if( false == m_placedue ) {
+        return false;
+    }
+    m_placedue = false;
+    m_offtrackplaced = false;
+    place_by_axles();
+    m_future_movement = ( vPosition - m_placefrom ) / m_placetime * Timer::GetDeltaRenderTime();
+    return ( m_forkbogies.Switch != nullptr )
+        || ( m_forkends[ VehicleEnd::front ].Switch != nullptr )
+        || ( m_forkends[ VehicleEnd::rear ].Switch != nullptr );
+}
+
 // the shape and the parameters of the track under the vehicle, for its physics
 void TDynamicObject::updateTrackParameters()
 {
