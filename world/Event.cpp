@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #include "widgets/map_objects.h"
 #include "physics/vehicle.h"
 
@@ -947,6 +948,9 @@ whois_event::run_() {
         return;
     }
 
+    // the question asked of the vehicle (world/whoismode.h), +56 asks what +40 asks
+    auto const question { whois::question_of( m_input.flags ) };
+
     for( auto &target : m_targets ) {
         auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
@@ -958,10 +962,8 @@ whois_event::run_() {
         // +16: load type, load amount, max load amount
         // +8: destination, direction, engine power
         // +0: train name, station count, stop on next station
-        if( ( m_input.flags & ( flags::whois_name | flags::whois_load | flags::mode_alt ) )
-            == ( flags::whois_name | flags::whois_load ) ) {
-            // +48 (the whois_name | whois_load combination was unused; +56, same with mode_alt
-            // set, stays free for a future mode)
+        if( question == whois::question::station_after_next ) {
+            // +48
             // the timetable entry one past the next stop, and whether the train stops there
             auto const *owner { (
                 m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
@@ -986,10 +988,10 @@ whois_event::run_() {
                 + "[X], "
                 + "[stop there: " + ( aheadstop != 0 ? "yes" : "no" ) + "]" );
         }
-        else if( m_input.flags & flags::whois_name ) {
+        else if( question == whois::question::next_station || question == whois::question::vehicle_name ) {
             // +32 or +40
             // next station name
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::next_station ) {
                 auto const *owner { (
                     m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
                         m_activator->Mechanik :
@@ -1030,10 +1032,10 @@ whois_event::run_() {
                     + "[X]" );
             }
         }
-        else if( m_input.flags & flags::whois_load ) {
+        else if( question == whois::question::vehicle_type || question == whois::question::load ) {
             // +16 or +24
             // jeśli pytanie o ładunek
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::vehicle_type ) {
                 // jeśli typ pojazdu
                 // TODO: define and recognize individual request types
                 auto const owner { (
@@ -1077,7 +1079,7 @@ whois_event::run_() {
             }
         }
         // +8
-        else if( m_input.flags & flags::mode_alt ) { // jeśli miejsce docelowe pojazdu
+        else if( question == whois::question::destination ) { // jeśli miejsce docelowe pojazdu
             targetcell->UpdateValues(
                 m_activator->asDestination, // adres docelowy
                 m_activator->DirectionGet(), // kierunek pojazdu względem czoła składu (1=zgodny,-1=przeciwny)
@@ -1662,7 +1664,7 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     { // animacja z pliku VMD
         {
             m_animationfilename = token;
-            std::ifstream file( paths::models + m_animationfilename, std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
+            std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
             // animation size, previously held in param 7
@@ -2467,6 +2469,7 @@ event_manager::FindEvent( std::string const &Name )
 bool
 event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, double delay ) {
 
+    if( m_suspended )          { return false; } // a saved state is being put back, see suspend()
     if( Event->m_passive )     { return false; } // jeśli może być dodany do kolejki (nie używany w skanowaniu)
     if( Event->m_inqueue > 0 ) { // jeśli nie dodany jeszcze do kolejki
         // a call of another train is lost, the event runs once, for whoever queued it first.
@@ -2562,6 +2565,37 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
         }
     }
 
+    return true;
+}
+
+// takes every event out of the queue
+void
+event_manager::clear_queue() {
+
+    while( QueryRootEvent != nullptr ) {
+        auto *queued { QueryRootEvent };
+        QueryRootEvent = queued->m_next;
+        queued->m_next = nullptr;
+        queued->m_inqueue = 0;
+    }
+}
+
+// puts the event in the queue to run at the given time, with none of its delays added
+bool
+event_manager::restore_queued( basic_event *Event, TDynamicObject const *Activator, double const Launchtime ) {
+
+    if( Event == nullptr || Event->m_inqueue > 0 ) { return false; }
+
+    Event->m_activator = Activator;
+    Event->m_launchtime = Launchtime;
+    Event->m_inqueue = 1;
+    // behind the events which run no later than it does, the way AddToQuery() keeps the queue
+    auto **link { &QueryRootEvent };
+    while( *link != nullptr && ( *link )->m_launchtime <= Launchtime ) {
+        link = &( *link )->m_next;
+    }
+    Event->m_next = *link;
+    *link = Event;
     return true;
 }
 

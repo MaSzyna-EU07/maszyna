@@ -77,8 +77,8 @@ void opengl46_sky::init()
 		Global.gfx_envmap_ggx = false;
 	}
 
-	m_sky_ssbo = std::make_unique<gl::ssbo>(sizeof(gl::sky_data), gl::SKY_SSBO_BINDING);
-	m_sky_ssbo->update(m_sky_data);
+	m_sky_ubo = std::make_unique<gl::ubo>(sizeof(gl::sky_data), gl::SKY_UBO_BINDING);
+	m_sky_ubo->update(m_sky_data);
 	m_atmosphere_ubo = std::make_unique<gl::ubo>(sizeof(gl::atmosphere_ubs), gl::ATMOSPHERE_UBO_BINDING);
 	m_atmosphere_result_ssbo = std::make_unique<gl::ssbo>(sizeof(gl::atmosphere_result), gl::ATMOSPHERE_RESULT_SSBO_BINDING);
 
@@ -92,9 +92,9 @@ void opengl46_sky::init()
 
 void opengl46_sky::bind()
 {
-	m_sky_ssbo->bind_base();
+	m_sky_ubo->bind_uniform();
 	m_atmosphere_ubo->bind_uniform();
-	m_atmosphere_result_ssbo->bind_base();
+	// the result of the atmosphere is bound by its pass only (update_atmosphere()): its point is shared by the compute passes
 }
 
 void opengl46_sky::update_atmosphere(glm::vec3 const &Sundirection)
@@ -159,7 +159,7 @@ void opengl46_sky::update(opengl46_light &Sunlight, glm::vec3 &Fogcolor, CSkyDom
 	if (!m_sky_data_uploaded || std::memcmp(&skydata, &m_sky_data, sizeof(skydata)) != 0)
 	{
 		m_sky_data = skydata;
-		m_sky_ssbo->update(m_sky_data);
+		m_sky_ubo->update(m_sky_data);
 		m_sky_data_uploaded = true;
 	}
 }

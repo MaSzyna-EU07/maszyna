@@ -128,14 +128,6 @@ void TTrain::OnCommand_generictoggle(TTrain *Train, command_data const &Command)
 
 	auto const itemindex = static_cast<int>(Command.command) - static_cast<int>(user_command::generictoggle0);
 	auto &item = Train->ggUniversals[itemindex];
-	/*
-	    if( item.SubModel == nullptr ) {
-	        if( Command.action == GLFW_PRESS ) {
-	            WriteLog( "Train generic item " + std::to_string( itemindex ) + " is missing, or wasn't defined" );
-	        }
-	        return;
-	    }
-	*/
 
 	if (Command.action == GLFW_PRESS)
 	{
