@@ -1,5 +1,7 @@
 #include "application/uilayer.h"
 
+#include <optional>
+
 class perfgraph_panel : public ui_panel
 {
 	std::array<float, 400> history = { 0 };
@@ -23,6 +25,8 @@ class perfgraph_panel : public ui_panel
 
 	float max = 50.0f;
 	timers_e current_timer = mainloop_total;
+
+	std::optional<float> last_milliseconds() const;
 
 	std::vector<std::string> timer_label =
 	{

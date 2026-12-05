@@ -80,14 +80,20 @@ public:
     void
         commit() {
             m_accumulator = 0.95f * m_accumulator + m_frame;
+            m_last = m_frame;
             m_frame = 0.f; }
     float
         average() const {
             return m_accumulator / 20.f; }
+    // the sum of the last whole frame [ms]
+    float
+        last() const {
+            return m_last; }
 
 private:
     std::chrono::time_point<std::chrono::steady_clock> m_start { std::chrono::steady_clock::now() };
     float m_frame { 0.f };
+    float m_last { 0.f };
     float m_accumulator { 0.f };
 };
 
@@ -171,7 +177,6 @@ struct subsystem_stopwatches {
     stopwatch sim_total;
     stopwatch sim_dynamics;
     stopwatch sim_events;
-    stopwatch sim_ai;
     // parts of sim_total for the debug panel, measured in driver_mode::update()
     stopwatch sim_scripting; // clocks and the scripting interface
     stopwatch sim_environment; // sky and weather

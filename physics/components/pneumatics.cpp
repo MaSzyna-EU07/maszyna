@@ -1255,11 +1255,13 @@ double physics::Vehicle::GetDVc(double dt)
 
 	dv1 = 0;
 	dv2 = 0;
+	// the cross-section of the pipe between the vehicles, the same towards both of them
+	double const pipesection{brakes.config.pipeSection / (1.0 + 0.015 / brakes.config.pipeSection * Dim.L)};
 	// sprzeg 1
 	if (Couplers[0].Connected != nullptr && Couplers[0].CouplingFlag.HasAll(Coupling::brakeHose))
 	{ //*0.85
 		c = Couplers[0].Connected; // skrot           //0.08           //e/D * L/D = e/D^2 * L
-		dv1 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), brakes.config.pipeSection / (1.0 + 0.015 / brakes.config.pipeSection * Dim.L));
+		dv1 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), pipesection);
 		c->brakePipe.reservoir->Flow(-dv1);
 		if (pipe_wakes(dv1, brakePipe.Pressure(), *c->brakePipe.reservoir))
 			c->switch_physics(true, wake_cause::mainpipe);
@@ -1268,7 +1270,7 @@ double physics::Vehicle::GetDVc(double dt)
 	if (Couplers[1].Connected != nullptr && Couplers[1].CouplingFlag.HasAll(Coupling::brakeHose))
 	{
 		c = Couplers[1].Connected; // skrot
-		dv2 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), brakes.config.pipeSection / (1.0 + 0.015 / brakes.config.pipeSection * Dim.L));
+		dv2 = 0.5 * dt * PF(brakePipe.Pressure(), neighbour_pipe_pressure(*c, c->brakePipe.Pressure(), *c->brakePipe.reservoir), pipesection);
 		c->brakePipe.reservoir->Flow(-dv2);
 		if (pipe_wakes(dv2, brakePipe.Pressure(), *c->brakePipe.reservoir))
 			c->switch_physics(true, wake_cause::mainpipe);
