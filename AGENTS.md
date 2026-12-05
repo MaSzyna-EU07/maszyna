@@ -154,6 +154,22 @@ removes the legacy OpenGL 2.1, the OpenGL ES / ANGLE and the NVRHI (`betterRende
 
 ## Building, testing and running
 
+`tools/agent/` holds scripts that do the usual steps and print only what matters, so their output stays short. Use
+them rather than the bare commands; Claude Code has a skill for each in `.claude/skills/`. Run them with Python 3.9 or
+later (`python3` on Linux, `py -3` on Windows where `python` isn't found):
+
+- `build.py`: the build and the unit tests; prints the errors, the warnings (each once) and the `Unit tests:` line, the
+  whole output in `<build dir>/agent-build.log`.
+- `gamelog.py <log or game folder>`: the errors and warnings of a game log grouped and counted, the last lines; `--grep`
+  for the matching lines only.
+- `selftest.py --script <file> --scenery <file>`: an editor self-test run by the rules below, its outcome only.
+- `setup_worktree.py --target <worktree>`: the submodules and DLLs a new worktree needs before it builds.
+
+The paths of each machine are not written in them: they come from options, or from the variables `EU07_BUILD_DIR`,
+`EU07_BUILD_CONFIG`, `EU07_BUILD_JOBS`, `EU07_CMAKE`, `EU07_GAME_DIR`, `EU07_EXE` and `EU07_SELFTEST_EXE`. For Claude Code,
+put them in the `env` of your own `.claude/settings.local.json`, which isn't committed. `EU07_BUILD_DIR` is relative to
+the checkout (such as `build`), so each worktree builds its own sources.
+
 - The unit tests (`tests/unit`) run at the end of the build, which prints `Unit tests: N/N passed` and fails on any failed case.
   `-DWITH_TESTS=OFF` builds the game without them.
 - A new feature goes on its own branch from `master`, not on whatever branch is checked out. Say which branch the work lands on
