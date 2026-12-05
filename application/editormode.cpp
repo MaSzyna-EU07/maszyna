@@ -30,6 +30,7 @@ extern char **environ;
 #include "application/editorprojection.h"
 
 #include "application/application.h"
+#include "editor/editorGeoreference.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSettings.hpp"
 #include "editor/editorModelSets.hpp"
@@ -4156,60 +4157,6 @@ void editor_mode::drop_model_instances()
 namespace
 {
 
-// the entry of that name in the folder, or the one named so but for the case of the letters; the path as given when there's none
-std::filesystem::path entry_whatever_case(std::filesystem::path const &Folder, std::filesystem::path const &Name)
-{
-    auto const path{Folder / Name};
-    std::error_code error;
-    if (std::filesystem::exists(path, error))
-        return path;
-    auto const wanted{ToLower(Name.string())};
-    for (std::filesystem::directory_iterator entry{Folder, error}, end; entry != end; entry.increment(error))
-    {
-        try
-        {
-            if (ToLower(entry->path().filename().string()) == wanted)
-                return entry->path();
-        }
-        catch (std::exception const &)
-        {
-            // a name the encoding of the system can't hold isn't the one looked for
-            continue;
-        }
-    }
-    return path;
-}
-
-// the file of that name under the folder, as the game finds it: each folder on the way and the file itself named so but for
-// the case of the letters; the path as given when there's none
-std::filesystem::path file_whatever_case(std::filesystem::path const &Folder, std::filesystem::path const &Name)
-{
-    std::error_code error;
-    if (auto const path{Folder / Name}; std::filesystem::exists(path, error))
-        return path;
-    auto cased{Folder};
-    for (auto const &part : Name)
-    {
-        if (part.empty() || part == ".")
-            continue;
-        cased = entry_whatever_case(cased, part);
-    }
-    return cased;
-}
-
-// the file a line of a scenery includes: include <file> ... end, the keyword in any case and after any whitespace, as the
-// parser of the scenery takes it; empty when the line includes none
-std::string included_file(std::string const &Line)
-{
-    std::istringstream words(Line);
-    std::string keyword;
-    std::string name;
-    if (false == static_cast<bool>(words >> keyword) || ToLower(keyword) != "include" || false == static_cast<bool>(words >> name) || name.find("//") == 0)
-        return {};
-    std::ranges::replace(name, '\\', '/');
-    return name;
-}
-
 // Rainsted writes the origin of the scenery as: //$g <system> <easting> <northing>, in kilometres. The origin read from
 // what follows the mark, as northing and easting in metres
 std::optional<glm::dvec2> georeference_origin(std::string const &Text)
@@ -4235,7 +4182,7 @@ void editor_mode::read_georeference()
     m_georeference_line.clear();
     // the scenery file first, then the files it includes near its top: a scenery made of an include (the IRT one) keeps its
     // origin in the included file. The name of the scenery is kept in lower case, the file may have capitals in its name
-    std::vector<std::filesystem::path> files{file_whatever_case(std::filesystem::path{Global.asCurrentSceneryPath}, std::filesystem::path{Global.SceneryFile})};
+    std::vector<std::filesystem::path> files{FileOnDisk(Global.asCurrentSceneryPath + Global.SceneryFile)};
     for (std::size_t index = 0; index < files.size() && false == m_georeference; ++index)
         read_georeference(files, index);
 }
@@ -4245,14 +4192,16 @@ void editor_mode::read_georeference()
 void editor_mode::read_georeference(std::vector<std::filesystem::path> &Files, std::size_t const Index)
 {
     std::ifstream stream(Files[Index]);
+    georeference::IncludeScanner includes;
     std::string line;
     for (int count = 0; count < 200 && std::getline(stream, line); ++count)
     {
+        auto const name{includes.Take(line)};
         auto const mark = line.find("//$g");
         if (mark == std::string::npos)
         {
-            if (auto const name{included_file(line)}; Index == 0 && Files.size() < 8 && false == name.empty())
-                Files.emplace_back(file_whatever_case(std::filesystem::path{Global.asCurrentSceneryPath}, std::filesystem::path{name}));
+            if (Index == 0 && Files.size() < 8 && false == name.empty())
+                Files.emplace_back(FileOnDisk(Global.asCurrentSceneryPath + name));
             continue;
         }
         auto const origin{georeference_origin(line.substr(mark + 4))};
@@ -4262,6 +4211,9 @@ void editor_mode::read_georeference(std::vector<std::filesystem::path> &Files, s
         m_georeference_line = line.substr(mark);
         if (false == m_georeference_line.empty() && m_georeference_line.back() == '\r')
             m_georeference_line.pop_back();
+        // a line out of an included file names it, as the panels show it
+        if (Index > 0)
+            m_georeference_line += " (" + Files[Index].filename().string() + ")";
         m_georeference = true;
         return;
     }
