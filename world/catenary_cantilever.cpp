@@ -1063,7 +1063,7 @@ private:
             auto const side { number( w[ 4 ] ) };
             auto const base { found.origin + found.normal * side - rope };
             auto const radius { length( hook ) };
-            // |base + dir*s|^2 = r^2
+            // s solves the equation: the squared length of (base + s * dir) equals r squared
             auto const b { dot( base, found.direction ) };
             auto const c { dot( base, base ) - radius * radius };
             auto const delta { b * b - c };

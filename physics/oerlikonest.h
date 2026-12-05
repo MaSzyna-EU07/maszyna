@@ -104,7 +104,6 @@ class TRapid : public TPrzekladnik {
   private:
     bool RapidStatus = false; // status rapidu
     double RapidMult = 0.0; // przelozenie (w dol)
-    //        Komora2: real;
     double DN = 0.0;
     double DL = 0.0; // srednice dysz napelniania i luzowania
 

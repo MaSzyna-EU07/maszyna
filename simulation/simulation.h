@@ -86,6 +86,13 @@ public:
         report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice );
     // name of the memory cell and of the event of a derailment of any vehicle
     static constexpr std::string_view derailment_name { "__simulation.derailment" };
+    // the vehicle ran through the switch (world/switchfork.h) at the Speed [km/h]: the scenery which asked for it. its
+    // memory cell __simulation.runthrough gets "<switch> <vehicle>", value 1 the speed, value 2 the way the blades were
+    // pushed over to, then its event of that name runs, the vehicle its activator. the events <switch>:forced+ and
+    // <switch>:forced- of the scenery run as they always did. as with the derailment, nothing is made at the start
+    void
+        report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double Speed );
+    static constexpr std::string_view run_through_name { "__simulation.runthrough" };
 
 private:
 // methods
