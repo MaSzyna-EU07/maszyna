@@ -739,6 +739,66 @@ std::string fingerprint_changes(record const &Saved, record const &Now)
 	return changed;
 }
 
+namespace {
+
+// the regions of a group of the header, in hexadecimal parted by ",". returns: nullopt where it isn't one, or holds none
+std::optional<std::vector<std::uint64_t>> region_group(std::string_view Text)
+{
+	std::vector<std::uint64_t> group;
+	while (true)
+	{
+		auto const end{std::min(Text.find(','), Text.size())};
+		std::uint64_t region{0};
+		auto const *const first{Text.data()};
+		auto const *const last{Text.data() + end};
+		if (auto const [stop, error]{std::from_chars(first, last, region, 16)}; end == 0 || error != std::errc{} || stop != last)
+			return std::nullopt;
+		group.push_back(region);
+		if (end == Text.size())
+			return group;
+		Text.remove_prefix(end + 1);
+	}
+}
+
+} // namespace
+
+std::string region_groups_text(std::vector<std::vector<std::uint64_t>> const &Groups)
+{
+	std::string text{"start"};
+	for (auto const &group : Groups)
+	{
+		auto separator{'|'};
+		for (auto const region : group)
+		{
+			text += std::format("{}{:x}", separator, region);
+			separator = ',';
+		}
+	}
+	return text;
+}
+
+std::optional<std::vector<std::vector<std::uint64_t>>> region_groups(std::string_view Text)
+{
+	constexpr std::string_view start{"start"};
+	if (false == Text.starts_with(start))
+		return std::nullopt;
+	Text.remove_prefix(start.size());
+	std::vector<std::vector<std::uint64_t>> groups;
+	while (false == Text.empty())
+	{
+		if (Text.front() != '|')
+			return std::nullopt;
+		Text.remove_prefix(1);
+		auto const end{std::min(Text.find('|'), Text.size())};
+		auto group{region_group(Text.substr(0, end))};
+		if (false == group.has_value())
+			return std::nullopt;
+		groups.push_back(std::move(*group));
+		Text.remove_prefix(end);
+	}
+	return groups;
+}
+
 namespace
 {
 

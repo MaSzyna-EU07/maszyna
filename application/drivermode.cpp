@@ -567,6 +567,8 @@ void driver_mode::update_simulation(double const deltatime)
 {
 	// jak pauza, to nie ma po co tego przeliczać
 	simulation::Time.update(deltatime);
+	// with world.regions: the regions of the logic the vehicles came near load ahead of the step which may take them there
+	simulation::State.update_regions(deltatime);
 
 	// fixed step, simulation time based updates
 	//  m_primaryupdateaccumulator += dt; // unused for the time being

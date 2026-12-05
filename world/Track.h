@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include <deque>
 #include <array>
+#include <unordered_set>
 #include <memory>
 
 #include <glm/glm.hpp>
@@ -350,6 +351,9 @@ public:
     // joins the free ends of the switch to the free ends of other switches in the same points, which the plain tracks joined to switches
     // leave out: a switch right after another one, at the end of either path of it, two facing at their starts or meeting at their ends
     std::vector<TTrack const *> join_switches(); // the switches the free ends were joined to, one for each joint
+    // tracks joined otherwise than by the Connect...() above, as a region of the logic loaded late joins them: what was worked out along
+    // the joined tracks is worked out again
+    static void JointsChanged();
     bool Switch(int i, float const t = -1.f, float const d = -1.f);
     bool SwitchForced(int i, TDynamicObject *o);
     // a switch run through by a vehicle (world/switchfork.h), damaged
@@ -601,6 +605,9 @@ public:
     // legacy method, initializes tracks after deserialization from scenario file
     void
         InitTracks();
+    // initializes the tracks added from the index on, for a region of the logic loaded during the simulation
+    void
+        InitTracks( std::size_t First );
     // physics.trackcheck: logs the geometry of the rail tracks the checks of world/TrackCheck.h find suspicious
     void
         CheckTracks() const;
@@ -623,6 +630,15 @@ public:
         IsolatedBusy( std::string const &Name ) const;
 
 private:
+    // joins the track to the tracks around it and binds it to what it refers to by name
+    // Added: the tracks of a region of the logic loaded late, the others were loaded before and are in use; none at the load of the
+    // whole scenery
+    void
+        init_track( TTrack *track, std::unordered_set<TTrack const *> const *Added = nullptr );
+    // binds the isolated section with its events and its memory cell, made when the scenery has none of its name
+    static
+    void
+        init_isolated( TIsolated *isolated );
     std::size_t m_bufferstopcount { 0 };
 };
 

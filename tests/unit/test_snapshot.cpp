@@ -964,6 +964,27 @@ TEST_CASE("snapshot: the fingerprint of a changed scenery says what changed")
 	CHECK(snapshot::fingerprint_changes(older, now).empty());
 }
 
+TEST_CASE("snapshot: the regions loaded after the start go into the header and come back in their groups and order")
+{
+	std::vector<std::vector<std::uint64_t>> const groups{{0x2a00000000000001ULL, 0x2a00000000000002ULL}, {0x1f}, {0x2a00000000000003ULL}};
+	auto const text{snapshot::region_groups_text(groups)};
+	CHECK(text == "start|2a00000000000001,2a00000000000002|1f|2a00000000000003");
+	CHECK(snapshot::region_groups(text) == groups);
+	// a session loaded by regions which loaded none later
+	CHECK(snapshot::region_groups_text({}) == "start");
+	REQUIRE(snapshot::region_groups("start").has_value());
+	CHECK(snapshot::region_groups("start")->empty());
+	// the text goes through the file as a plain token
+	snapshot::document document;
+	document.add("snapshot", "1").set("regions", text);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.header() != nullptr);
+	CHECK(read.header()->text("regions") == text);
+	// what isn't such a list
+	for (std::string_view const damaged : {"", "1f", "start|", "start||1f", "start|1f,", "start|,1f", "start|xyz", "start|1f;2a", "begin|1f"})
+		CHECK_FALSE(snapshot::region_groups(damaged).has_value());
+}
+
 TEST_CASE("snapshot: the flank contacts going on come back, a vehicle of an older snapshot is in none")
 {
 	snapshot::flank_contact const into{"ET41-001", 1.25, 0.0, 0.375, 1.5e6, 1.3125, 0.5};
