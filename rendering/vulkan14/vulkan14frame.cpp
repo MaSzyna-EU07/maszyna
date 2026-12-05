@@ -624,19 +624,18 @@ bool vulkan14_renderer::Render()
 	open_instance_window();
 	// the occlusion queries of the lamps the slot made the last time
 	{
+		scene.glare_frame = m_framestamp;
 		auto &submodels{scene.occlusion_submodels[slot]};
 		if (false == submodels.empty())
 		{
 			if (std::vector<std::uint32_t> results(submodels.size(), 1); vkGetQueryPoolResults(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()), results.size() * sizeof(std::uint32_t), results.data(), sizeof(std::uint32_t), 0) == VK_SUCCESS)
 			{
-				for (std::size_t i = 0; i < submodels.size(); ++i)
-				{
-					scene.glare_visible[submodels[i]] = (results[i] > 0);
-				}
+				read_glare_results(submodels, results);
 			}
 			vkResetQueryPool(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()));
 			submodels.clear();
 		}
+		settle_glares();
 	}
 
 	// the calls of the frame are kept, recorded into the command buffers once the frame is done
@@ -866,6 +865,7 @@ bool vulkan14_renderer::Render()
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
 		Clear_Indirect_Records();
 		scene.glare_visible.clear();
+		scene.glare_unasked.clear();
 		// and the geometry the structures of the ray tracing were built from
 		if (scene.raytracing)
 		{
