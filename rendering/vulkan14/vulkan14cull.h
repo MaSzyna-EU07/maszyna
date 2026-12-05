@@ -77,7 +77,7 @@ class instance_cull : public gfx::instance_cull
 		return bool(m_shared);
 	}
 	// the frame being recorded (cull_environment::slot, value, completed)
-	void begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed) const;
+	void begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed);
 	// as opengl46_instance_cull::dispatch(), dispatch_second(), fill_commands(), outside a rendering
 	void dispatch(command_stream *Commands, glm::mat4 const &View, cull_occlusion const *Occlusion = nullptr, bool const Twophase = false);
 	void dispatch_second(command_stream *Commands, cull_occlusion const &Occlusion);
@@ -127,9 +127,9 @@ class instance_cull : public gfx::instance_cull
 		cull_environment environment;
 	};
 	// a buffer of the culling grown to hold at least Size bytes, at least doubled; the old one goes once the gpu is done with it
-	bool reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize Size, VkBufferUsageFlags Usage, char const *Name) const;
+	bool reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize Size, VkBufferUsageFlags Usage, char const *Name);
 	// the records sent since the last dispatch go with the uploads of the frame
-	void flush_records() const;
+	void flush_records();
 	// the descriptors of the culling kernel; Occlusion: the pyramid, or none
 	std::vector<descriptor> cull_descriptors(cull_occlusion const *Occlusion) const;
 	// the counters copied for the cpu

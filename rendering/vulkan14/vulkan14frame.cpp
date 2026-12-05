@@ -311,7 +311,7 @@ void vulkan14_renderer::init_frame_data()
 namespace
 {
 
-bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::uint32_t &Formatscount, VkSampleCountFlags const Samplecounts, VkFormat const Bloomformat, VkFormat const Historyformat,
+bool make_targets(vk14::allocator &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::uint32_t &Formatscount, VkSampleCountFlags const Samplecounts, VkFormat const Bloomformat, VkFormat const Historyformat,
                   vk14::viewport_targets &Targets, int const Width, int const Height, int const OutputWidth, int const OutputHeight, bool const Srgb, bool const Taa, bool const Reflections, bool const Dlss)
 {
 	// as many samples as asked for, as far as the device has them for the colour and the depth; one for dlss
@@ -698,7 +698,7 @@ bool vulkan14_renderer::Render()
 	m_generationinputs = false;
 	auto const acquire_windows = [&]() {
 		ctx.acquired.clear();
-		for (auto const &window : ctx.windows)
+		for (auto &window : ctx.windows)
 		{
 			switch (window->acquire(slot, ((window == ctx.windows.front()) && generating) ? m_generated : 0))
 			{
@@ -1026,7 +1026,7 @@ bool vulkan14_renderer::Render()
 	scene.draws.ring.flush();
 	scene.instances.ring.flush();
 
-	for (auto const *window : ctx.acquired)
+	for (auto *window : ctx.acquired)
 	{
 		VkSemaphoreSubmitInfo wait{};
 		wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
@@ -1368,7 +1368,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		{
 			Viewport.projection.pe = Global.viewport_move;
 		}
-		TCamera const *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
+		TCamera *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
 		camera.position() = cam->Pos;
 		cam->SetMatrix(viewmatrix);
 		if (!Global.headtrack_conf.magic_window)
@@ -2757,10 +2757,10 @@ void vulkan14_renderer::render_reflection_face(viewport_config &Viewport)
 
 // the sky dome (with the atmosphere), the stars, the sun and the moon, the clouds and the fog over the sky
 // (opengl46_renderer::Render(world_environment *))
-void vulkan14_renderer::render_environment(world_environment const *Environment)
+void vulkan14_renderer::render_environment(world_environment *Environment)
 {
 	auto &ctx{*m_context};
-	auto const &scene{ctx.scene};
+	auto &scene{ctx.scene};
 	auto &draw{*m_draw};
 	m_shadowcolor = colors::white; // prevent shadow from affecting sky
 	setup_shadow_color(m_shadowcolor);

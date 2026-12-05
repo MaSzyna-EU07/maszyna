@@ -389,7 +389,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::vector<glm::mat4> m_rtinstances; // the modelviews of the instanced draws noted (walk_instances())
 	void render_picking(rendermode const Mode);
 	// the sky dome and the sun and the moon
-	void render_environment(world_environment const *Environment);
+	void render_environment(world_environment *Environment);
 	void render_particles();
 	void render_precipitation();
 	void render_editor_overlay();

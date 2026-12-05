@@ -326,7 +326,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
         }
         i = 0;
         przek = przek / (state.np - state.nPrzekrF);
-        for (auto const *vehicle : Consist)
+        for (auto *vehicle : Consist)
         {
             if (!PrzekrF[i])
             {

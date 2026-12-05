@@ -122,7 +122,7 @@ void instance_cull::destroy(VkDevice Device)
 	sets = {};
 }
 
-void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed) const
+void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed)
 {
 	if (!m_shared)
 	{
@@ -134,7 +134,7 @@ void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Va
 	environment.completed = Completed;
 }
 
-bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) const
+bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name)
 {
 	if (Buffer && (Size <= Buffer->size()))
 	{
@@ -197,7 +197,7 @@ void instance_cull::send_records(std::uint32_t const First, scene::basic_cell::i
 	shared.parts.emplace_back(First * RECORD_SIZE, Count * RECORD_SIZE);
 }
 
-void instance_cull::flush_records() const
+void instance_cull::flush_records()
 {
 	auto &shared{*m_shared};
 	if (shared.pending.empty())

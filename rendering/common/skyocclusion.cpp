@@ -767,7 +767,7 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 	}
 }
 
-void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const
+void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points)
 {
 	auto const tilesize{static_cast<double>(m_layout.tile)};
 	auto const reach{static_cast<double>(TUNNEL_MASK_REACH)};
@@ -778,9 +778,9 @@ void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const
 	std::vector<TTrack const *> done;
 	auto const &found{Region->sections(center, static_cast<float>(tilesize * 0.75 + reach))};
 	std::vector<scene::basic_section *> const sections{found.begin(), found.end()};
-	for (auto const *section : sections)
+	for (auto *section : sections)
 	{
-		for (auto const &cell : section->m_cells)
+		for (auto &cell : section->m_cells)
 		{
 			auto const &area{cell.area()};
 			auto const radius{static_cast<double>(area.radius)};
