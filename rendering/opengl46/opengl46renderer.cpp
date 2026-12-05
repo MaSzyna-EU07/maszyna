@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/color.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
+#include "rendering/common/glarefade.h"
 #include "vehicle/Train.h"
 #include "vehicle/Camera.h"
 #include "simulation/simulation.h"
@@ -767,6 +768,9 @@ bool opengl46_renderer::Render()
 		m_localshadows.reset_headlights();
 		// and so may the tracks the sleeper records were made for, and the models drawn on their own
 		Clear_Indirect_Records();
+		// and the light points the glares were kept for, with what was seen of them
+		m_glarequery = nullptr;
+		m_glares.clear();
 	}
 	// generate new frame
     opengl_texture::reset_unit_cache();
@@ -5385,15 +5389,15 @@ void opengl46_renderer::walk_glare_draw(TSubModel *Submodel, gfx::geometry_handl
 		draw(Geometry);
 		return;
 	}
-	// as bright as the part of the point seen in the main view, by the results of an earlier frame; none for a point not seen
-	// lately
+	// as bright as the part of the point seen in the main view, by the results of an earlier frame (followed over time with
+	// gfx.lights.glare.fade); none for a point not seen lately
 	auto const *entry{glare_entry(Submodel, false)};
-	if ((entry == nullptr) || (m_framestamp - entry->frame > GLARE_RESULT_FRAMES) || (entry->share <= 0.f))
+	if ((entry == nullptr) || (m_framestamp - entry->frame > GLARE_RESULT_FRAMES) || (entry->shown <= 0.f))
 	{
 		return;
 	}
 	auto const opacity{model_ubs.param[0].w};
-	model_ubs.param[0].w = opacity * entry->share;
+	model_ubs.param[0].w = opacity * entry->shown;
 	draw(Geometry);
 	model_ubs.param[0].w = opacity;
 }
@@ -5428,6 +5432,7 @@ void opengl46_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
 	{
 		// not drawn lately: what it saw then is no good, it starts over unseen
 		entry.share = 0.f;
+		entry.shown = 0.f;
 		entry.pending = false;
 	}
 	entry.frame = m_framestamp;
@@ -5435,6 +5440,8 @@ void opengl46_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
 	{
 		glare_read(entry);
 	}
+	// once a frame for the point: the glare follows the part seen over time, or is the part seen
+	entry.shown = (Global.gfx_lights_glare_fade ? gfx::glare_fade(entry.shown, entry.share, static_cast<float>(Timer::GetDeltaRenderTime())) : entry.share);
 	if (false == entry.pending)
 	{
 		// new queries once the results of the last ones are read

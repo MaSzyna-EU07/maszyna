@@ -22,6 +22,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
+#include "rendering/common/glarefade.h"
 #include "utilities/color.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
@@ -1941,14 +1943,78 @@ void vulkan14_renderer::walk_glare(bool const Enabled)
 
 void vulkan14_renderer::walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry)
 {
-	// the point of the light wasn't seen by the occlusion query of the last frame done by the gpu
-	auto const &visible{m_context->scene.glare_visible};
+	auto const &scene{m_context->scene};
+	auto const &visible{scene.glare_visible};
 	auto const lookup{visible.find(vk14::glare_point{Submodel, TSubModel::iInstance})};
-	if ((lookup != visible.end()) && (false == lookup->second))
+	if (false == Global.gfx_lights_glare_fade)
+	{
+		// all of it, or none where the point of the light wasn't seen by the occlusion query of the last frame done by the gpu
+		if ((lookup != visible.end()) && (false == lookup->second.seen))
+		{
+			return;
+		}
+		walk_draw(Geometry);
+		return;
+	}
+	// as much of it as the point being seen or not has brought by now (read_glare_results()); none for a point with no result
+	// lately, which may have something else in front of it by now
+	if (auto const fresh{vk14::scene_state::glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
+	    (lookup == visible.end()) || (scene.glare_frame - lookup->second.frame > fresh) || (lookup->second.shown <= 0.f))
 	{
 		return;
 	}
+	auto const opacity{model_ubs.param[0].w};
+	model_ubs.param[0].w = opacity * lookup->second.shown;
 	walk_draw(Geometry);
+	model_ubs.param[0].w = opacity;
+}
+
+// the results of the occlusion queries of a frame the gpu is done with, of the points of light they were made for: whether each
+// was seen, and with gfx.lights.glare.fade how much of its glare is drawn by that (once a frame for a point drawn in every frame)
+void vulkan14_renderer::read_glare_results(std::vector<vk14::glare_point> const &Points, std::vector<std::uint32_t> const &Results)
+{
+	auto &scene{m_context->scene};
+	auto const fresh{vk14::scene_state::glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
+	auto const seconds{static_cast<float>(Timer::GetDeltaRenderTime())};
+	for (std::size_t i = 0; i < Points.size(); ++i)
+	{
+		auto &state{scene.glare_visible[Points[i]]};
+		if (scene.glare_frame - state.frame > fresh)
+		{
+			// no results lately: it starts over unseen
+			state.shown = 0.f;
+		}
+		state.seen = (Results[i] > 0);
+		state.frame = scene.glare_frame;
+		state.shown = gfx::glare_fade(state.shown, state.seen ? 1.f : 0.f, seconds);
+	}
+}
+
+void vulkan14_renderer::settle_glares()
+{
+	auto &scene{m_context->scene};
+	if (false == Global.gfx_lights_glare_fade)
+	{
+		// without the fade a point keeps what its last query told for as long as the scenery is there, a point left without a
+		// query in a frame too: nothing is settled and nothing is dropped
+		scene.glare_unasked.clear();
+		return;
+	}
+	for (auto const &point : scene.glare_unasked)
+	{
+		auto &state{scene.glare_visible[point]};
+		state.seen = true;
+		state.shown = 1.f;
+		state.frame = scene.glare_frame;
+	}
+	scene.glare_unasked.clear();
+	if (scene.glare_frame - scene.glare_pruned > vk14::scene_state::glare_keep_frames)
+	{
+		scene.glare_pruned = scene.glare_frame;
+		auto const framestamp{scene.glare_frame};
+		auto const keep{vk14::scene_state::glare_keep_frames};
+		std::erase_if(scene.glare_visible, [framestamp, keep](auto const &Entry) { return framestamp - Entry.second.frame > keep; });
+	}
 }
 
 void vulkan14_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
@@ -1966,6 +2032,8 @@ void vulkan14_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
 	{
 		if (submodels.size() >= vk14::scene_state::occlusion_queries)
 		{
+			// no query left for the point: its glare is drawn whole (settle_glares())
+			scene.glare_unasked.push_back(vk14::glare_point{Submodel, TSubModel::iInstance});
 			draw.query = ~0u;
 			return;
 		}
