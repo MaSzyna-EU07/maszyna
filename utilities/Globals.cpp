@@ -640,6 +640,13 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
         return true;
     }
 
+    if (Token == "test.step")
+    {
+        // the length of a frame of the test, see simulation::test_frame_step()
+        ParseOne(Parser, test.step);
+        return true;
+    }
+
     if (Token == "test.standstill")
     {
         ParseOne(Parser, test.standstill);
@@ -662,6 +669,20 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
     if (Token == "test.no_movement_before_pass")
     {
         ParseOne(Parser, test.no_movement_before_pass);
+        return true;
+    }
+
+    if (Token == "test.noassets")
+    {
+        // no models, textures nor sounds in the test mode (eu07/maszyna#507); a scenery can't change it, see ini_only_settings
+        ParseOne(Parser, test.no_assets);
+        return true;
+    }
+
+    if (Token == "test.roadtraffic")
+    {
+        // the road vehicles in a test run without the assets; a scenery can't change it, it loads with it (ini_only_settings)
+        ParseOne(Parser, test.road_traffic);
         return true;
     }
 
@@ -2826,10 +2847,13 @@ global_settings::export_as_text( std::ostream &Output ) const {
     if( test.wall_timeout.has_value() ) {
         export_as_text( Output, "test.wall_timeout", *test.wall_timeout );
     }
+    export_as_text( Output, "test.step", test.step );
     export_as_text( Output, "test.standstill", test.standstill );
     export_as_text( Output, "test.pass_on_standstill", test.pass_on_standstill );
     export_as_text( Output, "test.fail_if_stop_overran", test.fail_if_stop_overran );
     export_as_text( Output, "test.no_movement_before_pass", test.no_movement_before_pass );
+    export_as_text( Output, "test.noassets", test.no_assets );
+    export_as_text( Output, "test.roadtraffic", test.road_traffic );
     export_as_text( Output, "test.fail_on_derailment", test.fail_on_derailment );
     for( auto const &vehicle : test.vehicles ) {
         export_as_text( Output, "test.vehicle", vehicle );

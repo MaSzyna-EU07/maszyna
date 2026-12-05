@@ -363,13 +363,16 @@ bool ui_layer::init(GLFWwindow *Window)
 	// an atlas of any height, not rounded up to a power of two: with the chinese glyphs up to almost half of it would be empty
 	m_imguiio->Fonts->Flags |= ImFontAtlasFlags_NoPowerOfTwoHeight;
 
-	if (FileExists("fonts/dejavusans.ttf"))
+	// a test run without the assets (test.noassets) shows its interface to nobody: the font of imgui will do. the fonts of the
+	// game take the best part of a second to rasterize, with the chinese glyphs
+	auto const gamefonts{false == Global.test.skip_assets()};
+	if (gamefonts && FileExists("fonts/dejavusans.ttf"))
 	{
 		font_default = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusans.ttf", Global.ui_fontsize, nullptr, &ranges[0]);
 		if (font_default)
 			merge_cjk_glyphs(*m_imguiio->Fonts, "fonts/NotoSansSC-Regular.ttf", Global.ui_fontsize);
 	}
-	if (FileExists("fonts/dejavusansmono.ttf"))
+	if (gamefonts && FileExists("fonts/dejavusansmono.ttf"))
 	{
 		font_mono = m_imguiio->Fonts->AddFontFromFileTTF("fonts/dejavusansmono.ttf", Global.ui_fontsize, nullptr, &ranges[0]);
 		if (font_mono)
@@ -377,13 +380,13 @@ bool ui_layer::init(GLFWwindow *Window)
 	}
 	for (auto const *bold : {"fonts/dejavusans-bold.ttf", "fonts/DejaVuSans-Bold.ttf"})
 	{
-		if (font_bold == nullptr && FileExists(bold))
+		if (gamefonts && font_bold == nullptr && FileExists(bold))
 		{
 			ImFontConfig bold_config;
 			font_bold = m_imguiio->Fonts->AddFontFromFileTTF(bold, Global.ui_fontsize * 1.25f, &bold_config, &ranges[0]);
 		}
 	}
-	if (FileExists("fonts/bahnschrift.ttf"))
+	if (gamefonts && FileExists("fonts/bahnschrift.ttf"))
 	{
 		font_loading = m_imguiio->Fonts->AddFontFromFileTTF("fonts/bahnschrift.ttf", 48, nullptr, &ranges[0]);
 		if (font_loading)
@@ -575,7 +578,15 @@ void ui_layer::begin_ui_frame()
 void ui_layer::begin_ui_frame_internal()
 {
 	GfxRenderer->GetImguiRenderer()->BeginFrame();
-	ImGui_ImplGlfw_NewFrame();
+	// a test run without the assets (test.noassets) shows its interface to nobody and takes no input: the part of the frame of the
+	// window system (its size, the mouse, the keyboard, the gamepads; a twentieth of a frame of a big scenery) is taken once, the
+	// frames after it keep what it gave
+	static bool platformframe{false};
+	if (false == Global.test.skip_assets() || false == platformframe)
+	{
+		ImGui_ImplGlfw_NewFrame();
+		platformframe = true;
+	}
 	ImGui::NewFrame();
 }
 

@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "utilities/uuid.hpp"
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
 
@@ -207,6 +208,11 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 		state->scratchpad.binary.terrain_default = state->scratchpad.binary.terrain;
     }
 	Global.file_binary_terrain_skipped = 0;
+    if( true == Global.test.skip_assets() ) {
+        // a test run without the assets (test.noassets) has no terrain: the geometry cache of the scenery isn't read
+        state->scratchpad.binary.terrain = false;
+        state->scratchpad.binary.terrain_default = false;
+    }
 
 	if (false != state->scratchpad.binary.terrain)
 	{
@@ -230,6 +236,9 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 
 	if( false == state->input.ok() )
 		throw invalid_scenery_exception();
+
+	// a test run keeps what it reads of the disk until the loading ends (load_cache)
+	load_cache::enable(Global.test.enabled);
 
 	// prepare deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
@@ -329,7 +338,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	if( true == Global.file_binary_terrain
      && false == state->scratchpad.binary.terrain
      && true == state->scratchpad.binary.terrain_textfiles.empty()
-	 && state->scenariofile != "$.scn" ) {
+	 && state->scenariofile != "$.scn"
+     // a test run without the assets left the geometry out, the cache made of what it has would be missing it
+     && false == Global.test.skip_assets() ) {
 		// if we didn't find usable binary version of the scenario files, create them now for future use
 		// as long as the scenario file wasn't rainsted-created base file override.
 		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
@@ -343,6 +354,12 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Junctions.create_geometry( Scratchpad );
 	simulation::Roadpoints.create_geometry();
 	simulation::Sweeps.create_geometry( Scratchpad );
+
+	load_cache::enable(false);
+
+	if( Scratchpad.skipped_road_vehicles > 0 ) {
+		WriteLog( std::format( "test: {} road vehicles left out (test.roadtraffic)", Scratchpad.skipped_road_vehicles ) );
+	}
 
 	return false;
 }
@@ -644,6 +661,73 @@ state_serializer::deserialize_light( cParser &Input, scene::scratch_data &Scratc
     skip_until( Input, "endlight" );
 }
 
+namespace {
+
+// moves the parser past the next token equal to Token straight in the text, the way skip_until() gets there token by token,
+// for the definitions a test run without the assets leaves out (the terrain, the decoration, the geometry of the switches in
+// the files included with parameters). returns: false, the parser left where it was, if the text can't be taken that way
+// (cParser::remainingText()), or a quote, a block comment, an include directive, a comment mark in the middle of a token, or a
+// parameter whose value could make up Token comes first: things the parser may take otherwise than as they're written
+bool skip_text_until( cParser &Input, std::string_view const Token ) {
+
+    std::vector<std::string const *> parameters;
+    auto const text { Input.remainingText( &parameters ) };
+    // a token with a parameter in it becomes the value put in: it can be Token only if a value is a part of Token
+    auto const parameterrisk { std::ranges::any_of( parameters, [ & ]( std::string const *Parameter ) {
+        auto value { *Parameter };
+        for( auto &character : value ) {
+            if( character >= 'A' && character <= 'Z' ) { character = static_cast<char>( character - 'A' + 'a' ); }
+        }
+        return Token.find( value ) != std::string_view::npos; } ) };
+    auto const size { text.size() };
+    auto const separator = []( char const Character ) {
+        return Character == ' ' || Character == '\n' || Character == '\r' || Character == '\t' || Character == ';'; };
+    std::size_t position { 0 };
+    std::size_t linebreaks { 0 };
+    while( position < size ) {
+        auto const character { text[ position ] };
+        if( separator( character ) ) {
+            if( character == '\n' ) { ++linebreaks; }
+            ++position;
+            continue;
+        }
+        if( character == '/' && position + 1 < size && text[ position + 1 ] == '/' ) {
+            // a line comment, up to the line break
+            position = text.find( '\n', position );
+            if( position == std::string_view::npos ) { return false; }
+            continue;
+        }
+        auto const begin { position };
+        while( position < size && false == separator( text[ position ] ) ) {
+            auto const tokencharacter { text[ position ] };
+            if( tokencharacter == '"'
+             || ( tokencharacter == '/' && position + 1 < size && ( text[ position + 1 ] == '/' || text[ position + 1 ] == '*' ) ) ) {
+                return false;
+            }
+            ++position;
+        }
+        auto const token { text.substr( begin, position - begin ) };
+        auto const lowered = []( std::string_view const Text, std::string_view const Keyword ) {
+            return Text.size() == Keyword.size()
+                && std::equal( Text.begin(), Text.end(), Keyword.begin(), []( char const Left, char const Right ) {
+                       return ( ( Left >= 'A' && Left <= 'Z' ) ? static_cast<char>( Left - 'A' + 'a' ) : Left ) == Right; } ); };
+        if( lowered( token, "include" )
+         || ( parameterrisk && token.find( "(p" ) != std::string_view::npos ) ) {
+            return false;
+        }
+        if( token.size() == Token.size()
+         && std::equal( token.begin(), token.end(), Token.begin(), []( char const Left, char const Right ) {
+                // the parser gives the tokens in lower case, which goes only for the ascii letters
+                return ( ( Left >= 'A' && Left <= 'Z' ) ? static_cast<char>( Left - 'A' + 'a' ) : Left ) == Right; } ) ) {
+            Input.skipText( position, linebreaks, Token.size() );
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 void
 state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -844,6 +928,14 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         simulation::Region.insert_powersource( powersource, Scratchpad );
 */
     }
+    else if( nodedata.type == "model"
+          && nodedata.range_min < 0.0
+          && true == Global.test.skip_assets() ) {
+        // 3d terrain, which a test run without the assets (test.noassets) leaves out
+        if( false == skip_text_until( Input, "endmodel" ) ) {
+            skip_until( Input, "endmodel" );
+        }
+    }
     else if( nodedata.type == "model" ) {
 
         if( nodedata.range_min < 0.0 ) {
@@ -881,6 +973,12 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 skip_until( Input, "endmodel" );
             }
         }
+        else if( true == nodedata.name.empty() && true == Global.test.skip_assets() ) {
+            // decoration, which a test run without the assets (test.noassets) leaves out, see deserialize_models()
+            if( false == skip_text_until( Input, "endmodel" ) ) {
+                skip_until( Input, "endmodel" );
+            }
+        }
         else {
             // regular instance of 3d mesh
             auto *instance { deserialize_model( Input, Scratchpad, nodedata ) };
@@ -888,6 +986,23 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             if( instance == nullptr ) { return; }
 
             insert_model( instance, Input, inputline, { sourcebegin, Input.TokenEnd() } );
+        }
+    }
+    else if( ( nodedata.type == "triangles"
+            || nodedata.type == "triangle_strip"
+            || nodedata.type == "triangle_fan" )
+          && true == Global.test.skip_assets() ) {
+        // the terrain and other static geometry, which a test run without the assets (test.noassets) leaves out
+        if( false == skip_text_until( Input, "endtri" ) ) {
+            skip_until( Input, "endtri" );
+        }
+    }
+    else if( ( nodedata.type == "lines"
+            || nodedata.type == "line_strip"
+            || nodedata.type == "line_loop" )
+          && true == Global.test.skip_assets() ) {
+        if( false == skip_text_until( Input, "endline" ) ) {
+            skip_until( Input, "endline" );
         }
     }
     else if( nodedata.type == "triangles"
@@ -1074,6 +1189,7 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
 
     Nodedata.type = "model";
     auto loaded { 0 };
+    auto firstentry { true };
     for( auto const &block : run.blocks ) {
         // instances of the same model with the same skin are set up after the first one of them
         std::vector<TAnimModel const *> twins( block.appearances.size(), nullptr );
@@ -1089,6 +1205,14 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
                 }
             }
             if( Nodedata.name == "none" ) { Nodedata.name.clear(); }
+            // location of the first definition is known from its node keyword, which went through the parser
+            auto const first { std::exchange( firstentry, false ) };
+            if( true == Nodedata.name.empty() && true == Global.test.skip_assets() ) {
+                // a test run without the assets (test.noassets) has no use for decoration: an instance without a name is
+                // out of reach of the events, the only way the simulation has to it. its uuid draws from an engine of its
+                // own (UID::random()), so leaving it out changes none of the random numbers of the simulation
+                continue;
+            }
 
             // what follows is what deserialize_model() does
             auto *instance = new TAnimModel( Nodedata );
@@ -1106,8 +1230,6 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
             if( twin == nullptr ) { twin = instance; }
             instance->location( transform( entry.location, Scratchpad ) );
 
-            // location of the first definition is known from its node keyword, which went through the parser
-            auto const first { loaded == 0 };
             insert_model(
                 instance, Input,
                 ( first ? Line : Line + entry.line ),
@@ -1488,6 +1610,16 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 		files.emplace_back(token);
 	}
 
+	if (Global.test.skip_assets())
+	{
+		// a test run without the assets (test.noassets) has no terrain: neither the files nor what they'd make are loaded
+		for (auto const &file : files)
+		{
+			WriteLog("Terrain file: " + file + " left out (test.noassets)");
+		}
+		return;
+	}
+
 	std::string includes; // terrain files to be read as text, in the order the directive names them
 	for (auto const &file : files)
 	{
@@ -1531,7 +1663,11 @@ state_serializer::deserialize_heightmapterrain(cParser &Input, scene::scratch_da
 		erase_extension( name );
 	}
 	scene::Layers.terrain_directive(true);
-	if( false == name.empty() ) {
+	if( true == Global.test.skip_assets() ) {
+		// a test run without the assets (test.noassets) has no terrain
+		WriteLog( "Heightmap terrain " + name + " left out (test.noassets)" );
+	}
+	else if( false == name.empty() ) {
 		EditorTerrain.open( name );
 	}
 }
@@ -1547,6 +1683,13 @@ state_serializer::deserialize_editorterrain(cParser &Input, scene::scratch_data 
 void
 state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    if( true == Scratchpad.trainset.is_open
+     && true == Scratchpad.trainset.vehicles.empty()
+     && Scratchpad.trainset.skipped > 0 ) {
+        // a trainset of road vehicles, left out (test.roadtraffic)
+        Scratchpad.trainset.is_open = false;
+        return;
+    }
     if( false == Scratchpad.trainset.is_open
      || true == Scratchpad.trainset.vehicles.empty() ) {
         // not bloody likely but we better check for it just the same
@@ -1753,17 +1896,37 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
     // load amount and type
     auto loadcount { Input.getToken<int>( false ) };
     auto loadtype = loadcount ? Input.getToken<std::string>() : "";
+    // the end of the entry, read already in place of the type of the load: the input isn't skipped to the next one
+    auto ended { false };
     if( loadtype == "enddynamic" ) {
         // idiotoodporność: ładunek bez podanego typu nie liczy się jako ładunek
         loadcount = 0;
         loadtype = "";
+        ended = true;
     }
 
     auto *path = Scratchpad.trainset.path != nullptr ? Scratchpad.trainset.path : simulation::Paths.find( pathname );
     if( path == nullptr ) {
 
         ErrorLog( "Bad scenario: vehicle \"" + Nodedata.name + "\" placed on nonexistent path \"" + pathname + "\" in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
-        skip_until( Input, "enddynamic" );
+        if( false == ended ) {
+            skip_until( Input, "enddynamic" );
+        }
+        return nullptr;
+    }
+    if( Global.test.skip_road_traffic()
+     && ( path->iCategoryFlag & 1 ) == 0
+     && ( path->iCategoryFlag & 2 ) != 0
+     && std::ranges::find( Global.test.vehicles, Nodedata.name ) == std::ranges::end( Global.test.vehicles ) ) {
+        // a road vehicle of a test run without the assets, left out (test.roadtraffic): a road doesn't join the rails, so the
+        // trains neither meet it nor see it
+        ++Scratchpad.skipped_road_vehicles;
+        if( true == Scratchpad.trainset.is_open ) {
+            ++Scratchpad.trainset.skipped;
+        }
+        if( false == ended ) {
+            skip_until( Input, "enddynamic" );
+        }
         return nullptr;
     }
 
@@ -1824,11 +1987,13 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
             vehicle->MyTrack->RemoveDynamicObject( vehicle );
         }
         delete vehicle;
-        skip_until( Input, "enddynamic" );
+        if( false == ended ) {
+            skip_until( Input, "enddynamic" );
+        }
         return nullptr;
     }
 
-    auto const destination { Input.getToken<std::string>() };
+    auto const destination { ended ? std::string { "enddynamic" } : Input.getToken<std::string>() };
     if( destination != "enddynamic" ) {
         // optional vehicle destination parameter
         vehicle->asDestination = Input.getToken<std::string>();

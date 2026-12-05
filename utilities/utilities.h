@@ -86,6 +86,11 @@ int RandomInt(int min, int max);
 void set_thread_random_engine(std::mt19937 *Engine); // NOSONAR: randomness of the simulation, not of anything security-relevant
 // the engine set for the calling thread by set_thread_random_engine(), or none
 std::mt19937 *thread_random_engine(); // NOSONAR: randomness of the simulation, not of anything security-relevant
+// a test run without the assets (test.noassets) has the vehicles and the events draw from engines of their own, so that what one
+// draws doesn't depend on what else the scenery has (the road vehicles). the seeds are made of the run's seed, the frame and the
+// part of the frame drawn in (Phase), and of the name of the one drawing
+std::uint32_t own_draw_seed(std::uint64_t Frame, std::uint32_t Phase);
+std::uint32_t own_draw_key(std::string_view Name);
 
 /// @author lxvia
 /// @brief Returns a random seed from the system's entropy source, if available. Otherwise, falls back to a clock-based seed.
@@ -260,6 +265,21 @@ template <typename Type_> bool extract_value(Type_ &Variable, std::string const 
 template <> bool extract_value(bool &Variable, std::string const &Key, std::string const &Input, std::string const &Default);
 
 bool FileExists(std::string const &Filename);
+// what the scenery loading of a test run reads of the disk, kept until the loading ends: the files the parser reads (the
+// templates, the .fiz and .mmd files of the vehicles, read again for each use) and whether the files looked for exist (the sounds
+// of each vehicle looked for in its folder, then among the common ones, in five formats). nothing writes the files a test run
+// reads while it loads, and opening a file took ~1 ms here; outside a test run the editor and the conversion of the models do
+namespace load_cache {
+// starts keeping (true) or forgets all and stops (false)
+void enable(bool Enable);
+bool enabled();
+// the content of the file, if it was read
+std::shared_ptr<std::string const> file(std::string const &Name);
+void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content);
+// whether the file exists, if it was looked for
+std::optional<bool> exists(std::string const &Name);
+void keep_exists(std::string const &Name, bool Exists);
+} // namespace load_cache
 // the file as it's named on the disk when only the case of its name or of its folders differs, as in the sceneries made on Windows;
 // empty when there's none. on Windows, finding the names in any case itself, the file given or none. a file found only in another
 // case is counted, and written to the log once with logs.filecase in eu07.ini

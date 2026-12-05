@@ -1075,6 +1075,9 @@ public:
     // locates potential collision source within specified range, scanning its route in specified direction. InLine:
     // physics.derailment new, the scan goes on past a vehicle off the track beside the line (or beside this one off it)
     auto find_vehicle( int const Direction, double const Range, bool const InLine = false ) const -> std::tuple<TDynamicObject *, int, double, bool>;
+    // a test run without the assets: own_draw_key() of the name, the part of the seeds of its engines which is the vehicle's own
+    // (vehicle_table::update()), made at the first use
+    mutable std::optional<std::uint32_t> m_drawkey;
     // locates potential vehicle connected with specific coupling type and satisfying supplied predicate
     template <typename Predicate_>
     auto find_vehicle( CouplingSet const couplings, Predicate_ const Predicate ) -> TDynamicObject *;
@@ -1179,6 +1182,9 @@ public:
         off_track_terrain( glm::dvec2 const &Min, glm::dvec2 const &Max );
     void
         share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
+    // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
+    void
+        restart_draws() { m_drawframe = 0; }
 
 private:
     // what the loops of update() and update_steps_parallel() over all the vehicles go by, of each vehicle by its place in
@@ -1240,6 +1246,10 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
+    // a test run without the assets (test.noassets): each vehicle, or group of the steps of the physics, draws from an engine seeded by
+    // the frame and its name, not by the run's engine, so the trains draw the same whatever else the scenery has (the road vehicles)
+    bool m_owndraws { false };
+    std::uint64_t m_drawframe { 0 }; // the frame of the update, for the seeds of the engines
     // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay
     physics::hose_trains_cache m_hosetrains;
     std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()

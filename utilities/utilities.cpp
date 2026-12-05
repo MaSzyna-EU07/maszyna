@@ -202,6 +202,27 @@ std::mt19937 &random_engine() // NOSONAR: randomness of the simulation, not of a
 }
 } // namespace
 
+std::uint32_t own_draw_seed(std::uint64_t const Frame, std::uint32_t const Phase)
+{
+	// splitmix64
+	auto value{(static_cast<std::uint64_t>(Global.random_seed) << 32) ^ (Frame * 8 + Phase)};
+	value += 0x9e3779b97f4a7c15ull;
+	value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ull;
+	value = (value ^ (value >> 27)) * 0x94d049bb133111ebull;
+	return static_cast<std::uint32_t>(value ^ (value >> 31));
+}
+
+std::uint32_t own_draw_key(std::string_view const Name)
+{
+	// FNV-1a
+	std::uint32_t key{2166136261u};
+	for (auto const character : Name)
+	{
+		key = (key ^ static_cast<std::uint8_t>(character)) * 16777619u;
+	}
+	return key;
+}
+
 void set_thread_lazy_random_engine(lazy_random_engine *Engine)
 {
 	t_lazy_random_engine = Engine;
@@ -735,9 +756,76 @@ template <> bool extract_value(bool &Variable, std::string const &Key, std::stri
 	}
 }
 
+namespace load_cache {
+namespace {
+std::mutex lock;
+// read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
+std::atomic<bool> active{false};
+std::unordered_map<std::string, std::shared_ptr<std::string const>> files;
+std::unordered_map<std::string, bool> existing;
+} // namespace
+
+void enable(bool const Enable)
+{
+	std::scoped_lock guard{lock};
+	active = Enable;
+	files.clear();
+	existing.clear();
+}
+
+bool enabled()
+{
+	return active;
+}
+
+std::shared_ptr<std::string const> file(std::string const &Name)
+{
+	if (false == active)
+		return {};
+	std::scoped_lock guard{lock};
+	if (false == active)
+		return {};
+	auto const found{files.find(Name)};
+	return found != files.end() ? found->second : nullptr;
+}
+
+void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content)
+{
+	if (false == active)
+		return;
+	std::scoped_lock guard{lock};
+	if (active)
+		files.insert_or_assign(Name, std::move(Content));
+}
+
+std::optional<bool> exists(std::string const &Name)
+{
+	if (false == active)
+		return std::nullopt;
+	std::scoped_lock guard{lock};
+	if (false == active)
+		return std::nullopt;
+	auto const found{existing.find(Name)};
+	return found != existing.end() ? std::optional<bool>{found->second} : std::nullopt;
+}
+
+void keep_exists(std::string const &Name, bool const Exists)
+{
+	if (false == active)
+		return;
+	std::scoped_lock guard{lock};
+	if (active)
+		existing.insert_or_assign(Name, Exists);
+}
+} // namespace load_cache
+
 bool FileExists(std::string const &Filename)
 {
-	return std::filesystem::exists(Filename);
+	if (auto const known{load_cache::exists(Filename)})
+		return *known;
+	auto const result{std::filesystem::exists(Filename)};
+	load_cache::keep_exists(Filename, result);
+	return result;
 }
 
 #ifndef _WIN32
@@ -893,8 +981,20 @@ namespace
 std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] bool const Report)
 {
 	std::error_code error;
+#ifdef _WIN32
+	{
+		auto const name{Filename.string()};
+		if (auto const known{load_cache::exists(name)})
+			return *known ? name : std::string{};
+		auto const found{std::filesystem::exists(Filename, error)};
+		load_cache::keep_exists(name, found);
+		if (found)
+			return name;
+	}
+#else
 	if (std::filesystem::exists(Filename, error))
 		return Filename.string();
+#endif
 #ifdef _WIN32
 	// the names there are found in any case already: no folder to go through for every file missing, nor names outside of the
 	// code page to throw on

@@ -129,6 +129,26 @@ trains_within( std::vector<TDynamicObject *> const &Train, std::vector<TDynamicO
 
 } // namespace
 
+namespace {
+
+// the seed of the engines a test run without the assets draws from in a frame (vehicle_table::m_owndraws), see own_draw_seed()
+std::uint32_t frame_draw_seed( std::uint64_t const Frame, std::uint32_t const Phase ) {
+
+    return own_draw_seed( Frame, Phase );
+}
+
+// the part of the seed of a vehicle's engine which is its own: of its name, the same whatever else the scenery has. made once,
+// the hash of the names of all the vehicles in each frame took a fiftieth of it
+std::uint32_t vehicle_draw_key( TDynamicObject const &Vehicle ) {
+
+    if( false == Vehicle.m_drawkey.has_value() ) {
+        Vehicle.m_drawkey = own_draw_key( Vehicle.name() );
+    }
+    return *Vehicle.m_drawkey;
+}
+
+} // namespace
+
 // the physical coupler model covers the player's train and the trains it closes in on, on the same track; the others
 // keep the legacy model, as the AI drives them in it
 void
@@ -244,6 +264,9 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     //    pojazdy stojące nie potrzebują aktualizacji, chyba że np. ktoś im zmieni nastawę hamulca
     //    oddzielną listę można by zrobić na pojazdy z napędem, najlepiej posortowaną wg typu napędu
     // what the update goes through, for the debug panel. the counts are of the last call in the frame
+    // a test run without the assets draws from engines of the vehicles' own, see m_owndraws
+    m_owndraws = Global.test.skip_assets();
+    ++m_drawframe;
     auto &counts { Timer::subsystem.vehicles };
     counts.all = static_cast<unsigned int>( m_items.size() );
     counts.enabled = counts.road = counts.ai = counts.active = 0;
@@ -353,7 +376,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         threads <= 1 ? std::string{ "too little work" } :
         std::string{} );
     counts.threads = 1;
-    auto const parallel { ( threads > 1 ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) };
+    // with the engines of their own the groups are made with one thread too: the draws are the same whether it is one or more
+    auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) };
     if( parallel ) {
         counts.threads = static_cast<unsigned int>( threads );
     }
@@ -361,6 +385,17 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     if( threads > 1 ) {
         counts.singlethread = "a vehicle coupled with one it doesn't see";
     }
+    // a test run without the assets: each vehicle draws from an engine of its own for all its steps of the frame
+    std::vector<lazy_random_engine> engines( m_owndraws ? m_items.size() : 0 );
+    for( std::size_t index = 0; index < engines.size(); ++index ) {
+        engines[ index ].seed[ 0 ] = frame_draw_seed( m_drawframe, 1 );
+        engines[ index ].seed[ 1 ] = vehicle_draw_key( *m_items[ index ] );
+    }
+    auto *const mainengine { thread_lazy_random_engine() };
+    auto const draws = [ & ]( std::size_t const Index ) {
+        if( Index < engines.size() ) {
+            set_thread_lazy_random_engine( &engines[ Index ] );
+        } };
     auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
     if( Iterationcount > 1 ) {
         // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
@@ -368,6 +403,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
             std::size_t index { 0 };
             for( auto *vehicle : m_items ) {
                 if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
+                    draws( index );
                     vehicle->UpdateForce( Deltatime );
                 }
                 lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
@@ -375,6 +411,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
             index = 0;
             for( auto *vehicle : m_items ) {
                 if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
+                    draws( index );
                     vehicle->FastUpdate( Deltatime );
                 }
                 lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
@@ -387,10 +424,12 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         for( auto *vehicle : m_items ) {
             // the vehicles going by one step take it with the time of all of them
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
+            draws( index );
             vehicle->UpdateForce( coarsestep ? totaltime : Deltatime );
             lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
         }
     }
+    set_thread_lazy_random_engine( mainengine );
     }
     Timer::subsystem.vehicles_forces.stop();
 
@@ -399,17 +438,27 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     Timer::subsystem.vehicles_update.start();
     {
         std::size_t index { 0 };
+        // a test run without the assets: each vehicle draws from an engine of its own, see m_owndraws
+        lazy_random_engine engine;
+        auto *const mainengine { thread_lazy_random_engine() };
         auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
         // the vehicles whose hoses exchange their air after the loop are taken right after their update, while their memory
         // is at hand: only the step of a vehicle itself leaves its hoses to exchange, and nothing else in the loop clears them
         m_brakepipes.clear();
         for( auto *vehicle : m_items ) {
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
+            if( m_owndraws ) {
+                engine.engine.reset();
+                engine.seed[ 0 ] = frame_draw_seed( m_drawframe, 2 );
+                engine.seed[ 1 ] = vehicle_draw_key( *vehicle );
+                set_thread_lazy_random_engine( &engine );
+            }
             // Ra 2015-01: tylko tu przelicza sieć trakcyjną
             vehicle->Update( coarsestep ? totaltime : Deltatime, totaltime );
             collect_brake_pipes( vehicle );
             lap( index++, Timer::subsystem.vehicles_update_kind, mark );
         }
+        set_thread_lazy_random_engine( mainengine );
     }
     exchange_brake_pipes( Deltatime );
     Timer::subsystem.vehicles_update.stop();
@@ -776,13 +825,14 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         return ( Index < Coarse.size() ) && ( Coarse[ Index ] != 0 ); };
     // the draws of Random() a group makes come from an engine of its own, seeded from the run's engine and the group: the same in
     // every run of a seed, whichever thread takes the group (the engines of the threads are seeded at random)
-    auto const seed { static_cast<std::uint32_t>( Global.random_engine() ) };
+    // (a test run without the assets: seeded from the frame, and by the name of the first vehicle of the group, see m_owndraws)
+    auto const seed { m_owndraws ? frame_draw_seed( m_drawframe, 0 ) : static_cast<std::uint32_t>( Global.random_engine() ) };
     auto const steps = [ & ]( std::uint32_t const Group ) {
         auto const &members { m_groups[ Group ] };
         // seeded at the first draw, if the group makes one: the seeding took longer than the steps of most groups
         lazy_random_engine engine;
         engine.seed[ 0 ] = seed;
-        engine.seed[ 1 ] = members.front();
+        engine.seed[ 1 ] = m_owndraws ? vehicle_draw_key( *m_items[ members.front() ] ) : members.front();
         auto *const threadengine { thread_lazy_random_engine() };
         set_thread_lazy_random_engine( &engine );
         // the hoses join only vehicles coupled with each other, which are in one group: the air they carry is exchanged
