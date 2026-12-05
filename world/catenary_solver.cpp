@@ -37,10 +37,13 @@ public:
         m_nodes.erase( std::unique( m_nodes.begin(), m_nodes.end(), []( double L, double R ) { return std::abs( L - R ) < 1e-9; } ), m_nodes.end() );
         // y(L) - y(0) = suma po odcinkach całki (R - W(x)) / H ; W(x) = obciążenie na lewo od x
         // na odcinku bez sił skupionych: W(x) = W0 + w (x - x0)  ->  całka = [ (R - W0) d - w d^2 / 2 ] / H
-        double sumcoefficient { 0.0 }, sumconstant { 0.0 }, loadleft { 0.0 };
+        double sumcoefficient { 0.0 };
+        double sumconstant { 0.0 };
+        double loadleft { 0.0 };
         m_segments.clear();
         for( std::size_t index = 0; index + 1 < m_nodes.size(); ++index ) {
-            auto const x0 { m_nodes[ index ] }, x1 { m_nodes[ index + 1 ] };
+            auto const x0 { m_nodes[ index ] };
+            auto const x1 { m_nodes[ index + 1 ] };
             for( auto const &load : m_loads ) {
                 if( std::abs( load.x - x0 ) < 1e-9 ) { loadleft += load.force; }
             }
@@ -73,15 +76,29 @@ public:
     std::vector<double> const &nodes() const { return m_nodes; }
 
 private:
-    struct zone { double x0, x1, tension, weight; };
-    struct segment { double x0, x1, tension, weight, loadleft; double y0 { 0.0 }; };
+    struct zone {
+        double x0;
+        double x1;
+        double tension;
+        double weight;
+    };
+    struct segment {
+        double x0;
+        double x1;
+        double tension;
+        double weight;
+        double loadleft;
+        double y0 { 0.0 };
+    };
     zone const &zone_at( double X ) const {
         for( auto const &zone : m_zones ) {
             if( X <= zone.x1 + 1e-9 ) { return zone; }
         }
         return m_zones.back();
     }
-    double m_length, m_ystart, m_yend;
+    double m_length;
+    double m_ystart;
+    double m_yend;
     std::vector<zone> m_zones;
     std::vector<point_load> m_loads;
     std::vector<double> m_nodes;
@@ -128,7 +145,8 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
     if( Type.y_tension <= 0.0 ) { ylength = 0.0; }
     auto const reachstart { Input.y_at_start ? 0.5 * ylength : 0.0 };
     auto const reachend { Input.y_at_end ? 0.5 * ylength : 0.0 };
-    auto const hasystart { reachstart > 0.0 }, hasyend { reachend > 0.0 };
+    auto const hasystart { reachstart > 0.0 };
+    auto const hasyend { reachend > 0.0 };
     auto const hasy { hasystart || hasyend };
     result.y_length = hasy ? ylength : 0.0;
 
@@ -140,7 +158,8 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
     auto const yweight { Type.y_mass * gravity };
 
     // siła pionowa przekazywana przez koniec linki Y na linę nośną (połowa linki po jednej stronie podwieszenia)
-    double ystartforce { 0.0 }, yendforce { 0.0 };
+    double ystartforce { 0.0 };
+    double yendforce { 0.0 };
     for( std::size_t index = 0; index < count; ++index ) {
         if( on_y_start( positions[ index ] ) ) { ystartforce += loads[ index ]; }
         if( on_y_end( positions[ index ] ) ) { yendforce += loads[ index ]; }
@@ -196,7 +215,8 @@ span_result solve_span( network_type const &Type, span_input const &Input, doubl
         std::vector<double> heights( stations.size() );
         heights.back() = junction;
         for( auto index = stations.size() - 1; index > 0; --index ) {
-            auto const s0 { stations[ index - 1 ] }, s1 { stations[ index ] };
+            auto const s0 { stations[ index - 1 ] };
+            auto const s1 { stations[ index ] };
             double carried { 0.0 };
             for( auto const &load : yloads ) {
                 if( load.x <= s0 + 1e-9 ) { carried += load.force; }

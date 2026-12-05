@@ -59,16 +59,17 @@ http://mozilla.org/MPL/2.0/.
 
 
 void TDynamicObject::SetLights() {
+    using enum VehicleEnd;
     auto const isfrontcaboccupied { physics->CabOccupied() * DirectionGet() >= 0 };
 	int const automaticmarkers { physics->CabActive == 0 && physics->InactiveCabFlag & activation::redmarkers
 								? light::redmarker_left + light::redmarker_right : 0 };
     auto const lightpos { physics->LightsPos() - 1 };
     ByEnd<int> const cablights {
-        automaticmarkers > 0 ? automaticmarkers : physics->Lights[ VehicleEnd::front ][ lightpos ],
-        automaticmarkers > 0 ? automaticmarkers : physics->Lights[ VehicleEnd::rear ][ lightpos ] };
+        automaticmarkers > 0 ? automaticmarkers : physics->Lights[ front ][ lightpos ],
+        automaticmarkers > 0 ? automaticmarkers : physics->Lights[ rear ][ lightpos ] };
     // the custom position keeps the lights lit at coupled ends as well
     auto const ignorecouplings { physics->LightsPos() == 18 };
-    auto *vehicle { GetFirstDynamic( physics->CabOccupied() >= 0 ? VehicleEnd::front : VehicleEnd::rear, Coupling::control ) };
+    auto *vehicle { GetFirstDynamic( physics->CabOccupied() >= 0 ? front : rear, Coupling::control ) };
     while( vehicle != nullptr ) {
         // set lights on given side if there's no coupling with another vehicle, turn them off otherwise
         auto const iscoupled { [ vehicle, ignorecouplings ]( VehicleEnd const Side ) {
@@ -76,7 +77,7 @@ void TDynamicObject::SetLights() {
                 && vehicle->physics->Couplers[ Side ].CouplingFlag.HasAny(Coupling::coupler)
                 && vehicle->physics->Neighbours[ Side ].vehicle != nullptr; } };
         auto const lights { lights_programmer::vehicle_lights(
-            cablights, isfrontcaboccupied, vehicle->iDirection, { iscoupled( VehicleEnd::front ), iscoupled( VehicleEnd::rear ) } ) };
+            cablights, isfrontcaboccupied, vehicle->iDirection, { iscoupled( front ), iscoupled( rear ) } ) };
         vehicle->RaLightsSet( lights.head, lights.rear );
         vehicle = isfrontcaboccupied ? vehicle->Next(Coupling::control) : vehicle->Prev(Coupling::control);
     }
@@ -128,7 +129,6 @@ void TDynamicObject::RaLightsSet(int head, int rear)
             // obsługa OFF
 			if (dps.isOff)
 			{
-				//physics->SetLitLights(vehicleend, physics->LitLights()[vehicleend] & (0 | light::rearendsignals)); // zostawiamy tylko tabliczki jesli sa
 				HighBeamLights = false;
 				DimHeadlights = false;
                 // the headlights at the end of the active cab: A at the front, B at the rear
@@ -238,12 +238,6 @@ bool TDynamicObject::has_signal_pc5_on() const {
 }
 
 bool TDynamicObject::has_signal_on( VehicleEnd const Side, int const Pattern ) const {
-/*
-    auto const vehicleend { iDirection > 0 ? Side : 1 - Side };
-    auto const pattern { iInventory[ vehicleend ] & Pattern };
-
-    return ( physics->LitLights()[ vehicleend ] == pattern );
-*/
     return physics->LitLights()[Side] == (Pattern & iInventory[Side]);
 }
 

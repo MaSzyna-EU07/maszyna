@@ -134,20 +134,21 @@ std::vector<reference> const &default_references() {
 }
 
 std::string_view name_of(kind const Kind) {
+	using enum kind;
 	switch (Kind) {
-	case kind::overturning:
+	case overturning:
 		return "overturning";
-	case kind::climbing:
+	case climbing:
 		return "flange climbing";
-	case kind::cant_on_straight:
+	case cant_on_straight:
 		return "cant on a straight";
-	case kind::cant_excess:
+	case cant_excess:
 		return "cant too high";
-	case kind::tight_curve:
+	case tight_curve:
 		return "tight curve too fast";
-	case kind::uneven:
+	case uneven:
 		return "uneven out of range";
-	case kind::unlimited_curve:
+	case unlimited_curve:
 		return "curve without a speed limit";
 	default:
 		return "?";

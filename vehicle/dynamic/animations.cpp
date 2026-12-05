@@ -222,7 +222,10 @@ TAnim::~TAnim()
 
 int TDynamicObject::GetPneumatic(bool front, bool red)
 {
-    int x, y, z; // 1=prosty, 2=skośny
+    // 1=prosty, 2=skośny
+    int x;
+    int y;
+    int z;
     if (red)
     {
         if (front)
@@ -259,9 +262,9 @@ int TDynamicObject::GetPneumatic(bool front, bool red)
 
 void TDynamicObject::SetPneumatic(bool front, bool red)
 {
-	int x = 0,
-		ten = 0,
-		tamten = 0;
+	int x = 0;
+	int ten = 0;
+	int tamten = 0;
     ten = GetPneumatic(front, red); // 1=lewy skos,2=prawy skos,3=dwa proste
     if (front && PrevConnected()) // pojazd od strony sprzęgu 0
         tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
@@ -489,7 +492,9 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
 
 void TDynamicObject::UpdatePant(TAnim *pAnim)
 { // animacja pantografu - 4 obracane ramiona, ślizg piąty
-	float a, b, c;
+	float a;
+	float b;
+	float c;
 	a = glm::degrees(pAnim->fParamPants->fAngleL - pAnim->fParamPants->fAngleL0);
 	b = glm::degrees(pAnim->fParamPants->fAngleU - pAnim->fParamPants->fAngleU0);
 	c = a + b;
