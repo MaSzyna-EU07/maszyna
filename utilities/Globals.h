@@ -130,6 +130,9 @@ struct global_settings {
     std::optional<bool> BlackBox;
     bool ShowSystemConsole{ false }; // toggle visibility of the OS console window with log output
     unsigned int DisabledLogTypes{ 0 };
+    // logs.filecase: each file found on the disk only in another case than asked for (not on Windows) is written to the log;
+    // without it only their count is, once, at the closing
+    bool FileCaseLog{ false };
     bool ParserLogIncludes{ true };
     // simulation
     bool RealisticControlMode{ false }; // controls ability to steer the vehicle from outside views
@@ -197,6 +200,9 @@ struct global_settings {
     std::string GfxRenderer{ "default" };
     bool RenderShadows{ true };
 	bool applicationQuitOrder{false};
+	// the flashlight of the player is on: a cone of light from the camera where it looks (gfx::local_lights), switched with
+	// flashlighttoggle (Ctrl+Shift+F). off at the start, not kept between the runs
+	bool flashlight{false};
     int RenderCabShadowsRange{ 0 };
     struct shadowtune_t {
         unsigned int map_size{ 2048 };
@@ -281,6 +287,12 @@ struct global_settings {
     float VehicleVolume{ 1.0f };
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
+    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
+    double RailSingingVolume{ 0.45 }; // sound.railsinging.volume: the overall volume of the singing of the rails
+    double RailSingingRange{ 1500.0 }; // sound.railsinging.range: m, the farthest along the rails a train is heard from
+    double RailSingingFull{ 100.0 }; // sound.railsinging.full: m, from here in a train is heard in full
+    double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
+    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, a train within 40 m sounds louder by this, one at 40-100 m by a part of it growing as it comes
     int audio_max_sources = 30;
     std::string AudioRenderer;
     bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
@@ -353,6 +365,7 @@ struct global_settings {
     std::string asVersion; // z opisem
 	motiontelemetry::conf_t motiontelemetry_conf;
 	std::string screenshot_dir;
+	std::string snapshot_dir{"snapshots"}; // where the snapshotsave command writes the simulation snapshots
 	bool loading_log = false;
 	bool dds_upper_origin = false;
     bool captureonstart = true;

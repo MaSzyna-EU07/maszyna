@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "version_info.h"
 #include "simulation/simulationtest.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "utilities/physicslog.h"
 #include <chrono>
 #include <filesystem>
@@ -922,6 +923,9 @@ void eu07_application::exit()
 	auto const step = [closing](char const *What) {
 		WriteLog(std::format("Closing: {} at {} ms", What, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - closing).count()));
 	};
+	// the files found in another case, counted over the whole run: the vehicles, sounds and textures loaded after the scenery
+	// count as well as those loaded with it
+	LogFilesInAnotherCase();
 	step("the sleepers laid in the background");
 	// the sleepers laid in the background read the scenery, which goes below
 	track_sleepers::stop_background();
@@ -991,7 +995,7 @@ void eu07_application::render_ui()
 		return;
 	}
 
-	if (m_modestack.empty())
+	if (m_modestack.empty() || Global.test.enabled)
 	{
 		return;
 	}
@@ -1002,7 +1006,9 @@ void eu07_application::render_ui()
 void eu07_application::begin_ui_frame()
 {
 
-	if (m_modestack.empty())
+	// in the test mode nobody sees the window (hidden, the null renderer): no ui frames, whose start polled the window,
+	// the mouse and the gamepads every frame through imgui's glfw backend
+	if (m_modestack.empty() || Global.test.enabled)
 	{
 		return;
 	}
@@ -1398,7 +1404,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 
 	// a test run is known before the rest of the command line is read (Global.test.enabled, see init()), so a
 	// command line it can't take ends with the error code of the test, not with 0, which would pass it
-	auto const testcommandline{simulation::parse_test_command_line(std::vector<char const *>(Argv, Argv + Argc))};
+	std::vector<char const *> const arguments(Argv, Argv + Argc);
+	auto const testcommandline{simulation::parse_test_command_line(arguments)};
 	if (false == testcommandline.error.empty())
 	{
 		simulation::test().conclude(simulation::test_result::error, testcommandline.error);
@@ -1413,6 +1420,15 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	{
 		Global.test.wall_timeout = testcommandline.wall_timeout;
 		Global.test.wall_timeout_from_command_line = true;
+	}
+
+	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
+	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
+	if (false == snapshotcommandline.error.empty())
+	{
+		std::cerr << snapshotcommandline.error << std::endl;
+		simulation::test().conclude(simulation::test_result::error, snapshotcommandline.error);
+		return -1;
 	}
 
 	fs::path iniPath = user_config_path("eu07.ini");
@@ -1435,6 +1451,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	// process command line arguments
 	bool sceneryfromcommandline{false};
 	bool editwithoutscenery{false};
+	bool seedfromcommandline{false};
+	bool vehiclefromcommandline{false};
 	for (int i = 1; i < Argc; ++i)
 	{
 
@@ -1453,6 +1471,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			if (i + 1 < Argc)
 			{
 				Global.local_start_vehicle = ToLower(Argv[++i]);
+				vehiclefromcommandline = true;
 			}
 		}
 		else if (token == "-edit")
@@ -1479,6 +1498,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 				{
 					Global.random_seed = *seed;
 					Global.random_seed_given = true;
+					seedfromcommandline = true;
 					WriteLog(std::format("seed given on the command line: {} -> {}", Argv[i], Global.random_seed));
 				}
 			}
@@ -1492,6 +1512,11 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		{
 			// taken from the command line above, with its value
 			++i;
+		}
+		else if (token == "--load-snapshot" || token == "--snapshot-at" || token == "--load-snapshot-force")
+		{
+			// taken from the command line above, with their values
+			i += simulation::snapshot::option_value_count(token);
 		}
 		else if (token == "-ini")
 		{
@@ -1510,13 +1535,26 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
-			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds]]" << std::endl;
+			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds]]"
+			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
 	}
 	if (editwithoutscenery && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();
+
+	simulation::snapshot::request(snapshotcommandline);
+	// the scenery of a snapshot loads the way it did when the snapshot was taken only with the seed it had then
+	if (auto const seed{simulation::snapshot::requested_seed()}; seed.has_value() && false == seedfromcommandline)
+	{
+		Global.random_seed = *seed;
+		Global.random_seed_given = true;
+		WriteLog(std::format("seed taken from the snapshot to load: {}", Global.random_seed));
+	}
+	// and the player goes on in the vehicle they were in
+	if (auto const vehicle{simulation::snapshot::requested_player_vehicle()}; false == vehicle.empty() && false == vehiclefromcommandline)
+		Global.local_start_vehicle = vehicle;
 
 	if (Global.test.enabled)
 	{

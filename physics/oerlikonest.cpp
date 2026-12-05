@@ -66,12 +66,12 @@ void TPrzekladnik::Update(double dt)
 
     double BCP{ Next->P() };
     double BVP{ BrakeRes->P() };
-
-    if ( BCP > P() )
-        dV = -PFVd(BCP, 0, d2A(10), P()) * dt;
+    // the pressure of the relay itself, read once: nothing changes it before the flows are applied (Act())
+    if ( double const ownP{ P() }; BCP > ownP )
+        dV = -PFVd(BCP, 0, d2A(10), ownP) * dt;
     else {
-        if( BCP < P() )
-            dV = PFVa( BVP, BCP, d2A( 10 ), P() ) * dt;
+        if( BCP < ownP )
+            dV = PFVa( BVP, BCP, d2A( 10 ), ownP ) * dt;
         else
             dV = 0;
     }
@@ -120,10 +120,10 @@ void TRapid::Update(double dt)
         ActMult = 1.0;
     }
 
-    if (BCP * RapidMult > P() * ActMult)
-        dV = -PFVd(BCP, 0, DL, P() * ActMult / RapidMult) * dt;
-    else if (BCP * RapidMult < P() * ActMult)
-        dV = PFVa(BVP, BCP, DN, P() * ActMult / RapidMult) * dt;
+    if (double const ownP{ P() }; BCP * RapidMult > ownP * ActMult)
+        dV = -PFVd(BCP, 0, DL, ownP * ActMult / RapidMult) * dt;
+    else if (BCP * RapidMult < ownP * ActMult)
+        dV = PFVa(BVP, BCP, DN, ownP * ActMult / RapidMult) * dt;
     else
         dV = 0.0;
 
@@ -145,10 +145,10 @@ void TPrzekCiagly::Update(double dt)
     double const BCP{ Next->P() };
     double dV;
 
-    if ( BCP > P() * Mult)
-        dV = -PFVd(BCP, 0, d2A(8.0), P() * Mult) * dt;
-    else if (BCP < P() * Mult)
-        dV = PFVa(BVP, BCP, d2A(8.0), P() * Mult) * dt;
+    if ( double const ownP{ P() }; BCP > ownP * Mult)
+        dV = -PFVd(BCP, 0, d2A(8.0), ownP * Mult) * dt;
+    else if (BCP < ownP * Mult)
+        dV = PFVa(BVP, BCP, d2A(8.0), ownP * Mult) * dt;
     else
         dV = 0.0;
 
@@ -193,10 +193,11 @@ void TPrzekED::SetP(double P)
 
 void TPrzekED::Update(double dt)
 {
-    if (Next->P() > MaxP)
+    // the pressure after the relay, read once: the flows change it only once applied (Act())
+    if (double const nextP{ Next->P() }; nextP > MaxP)
     {
         BrakeRes->Flow(dVol);
-        Next->Flow(PFVd(Next->P(), 0, d2A(10.0) * dt, MaxP));
+        Next->Flow(PFVd(nextP, 0, d2A(10.0) * dt, MaxP));
     }
     else
         Next->Flow(dVol);
@@ -232,7 +233,8 @@ double TNESt3::GetPF( double const PP, double const dt, double const Vel ) // pr
         dV = 0.0;
     //  BrakeCyl.Flow(-dV);
     Przekladniki[1]->Flow(-dV);
-    if ( (BrakeStatus & b_on) == b_on && Przekladniki[1]->P() * HBG300 < MaxBP )
+    // the flows above change the pressure of the cylinder only once applied (Act()), it's still BCP
+    if ( (BrakeStatus & b_on) == b_on && BCP * HBG300 < MaxBP )
         dV =
             PF( BVP, BCP, Nozzles[dTN] * (nastG + 2.0 * (BCP < Podskok ? 1.0 : 0.0)) + Nozzles[dON] * (1.0 - nastG) )
             * dt * (0.1 + 4.9 * std::min( 0.2, cel - BCP ) );
@@ -262,8 +264,11 @@ double TNESt3::GetPF( double const PP, double const dt, double const Vel ) // pr
     if( PrzekPZZ != nullptr )
         PrzekPZZ->SetLBP(LBP);
 
+    // the nozzle of the control reservoir's filler, the same for both flows below: the flows change the pressures it
+    // goes by only once applied (Act())
+    double const temp = CVs(BCP);
     // przeplyw testowy miedzypojemnosci
-    dV = PF(MPP, VVP, BVs(BCP)) + PF(MPP, CVP, CVs(BCP));
+    dV = PF(MPP, VVP, BVs(BCP)) + PF(MPP, CVP, temp);
     if (MPP - 0.05 > BVP)
         dV += PF(MPP - 0.05, BVP, Nozzles[dPT] * nastG + (1.0 - nastG) * Nozzles[dPO]);
     if (MPP > VVP)
@@ -271,7 +276,6 @@ double TNESt3::GetPF( double const PP, double const dt, double const Vel ) // pr
     Miedzypoj->Flow(dV * dt * 0.15);
 
     // przeplyw ZS <-> PG
-    double const temp = CVs(BCP);
     dV = PF(CVP, MPP, temp) * dt;
     CntrlRes->Flow(dV);
     ValveRes->Flow(-0.02 * dV);
@@ -303,6 +307,42 @@ double TNESt3::GetPF( double const PP, double const dt, double const Vel ) // pr
 void TNESt3::EStParams( double const /*i_crc*/ ) const // parametry charakterystyczne dla ESt
 {
 	// no effect for this device type
+}
+
+std::vector<double> TNESt3::latches() const
+{
+    auto state{TBrake::latches()};
+    state.emplace_back(Zamykajacy ? 1.0 : 0.0);
+    state.emplace_back(Przys_blok ? 1.0 : 0.0);
+    state.emplace_back(RapidStatus ? 1.0 : 0.0);
+    state.emplace_back(LBP);
+    state.emplace_back(LoadC);
+    return state;
+}
+
+void TNESt3::latches(std::vector<double> const &State)
+{
+    auto const first{TBrake::latches().size()};
+    if (State.size() < first + 5)
+        return;
+    TBrake::latches(State);
+    Zamykajacy = State[first + 0] != 0.0;
+    Przys_blok = State[first + 1] != 0.0;
+    RapidStatus = State[first + 2] != 0.0;
+    LBP = State[first + 3];
+    LoadC = State[first + 4];
+}
+
+std::vector<TReservoir *> TNESt3::reservoirs() const
+{
+    auto list { TBrake::reservoirs() };
+    list.emplace_back( CntrlRes.get() );
+    list.emplace_back( Miedzypoj.get() );
+    // the relays hold air of their own; a slot without a relay keeps its place in the list
+    for( auto const &relay : Przekladniki ) {
+        list.emplace_back( relay.get() );
+    }
+    return list;
 }
 
 void TNESt3::Init( double const PP, double const HPP, double const LPP, double const BP, int const BDF )

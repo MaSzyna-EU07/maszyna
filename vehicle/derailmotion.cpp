@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <limits>
 #include <random>
+#include <type_traits>
 
 namespace derail_motion {
 
@@ -148,7 +149,12 @@ meeting meet(end_point const &First, end_point const &Second) {
 	auto const along{glm::dot(apart, result.push)};
 	auto const across{glm::dot(apart, left_of(result.push))};
 	auto const distance{glm::length(apart)};
-	result.pull = distance > 0.05 ? apart / distance : result.push;
+	// the coupling draws hook to hook, between the headstocks behind the buffers: along the bisector of the bend by the
+	// depth of both, across as far as the ends are apart across. so ends side by side with their buffers almost touching
+	// pull each other at a modest angle, not straight across (GH#579)
+	auto const hooks{apart + (outward - otherward) * hook_depth};
+	auto const hooksalong{glm::dot(hooks, result.push)};
+	result.pull = hooksalong > 0.05 ? hooks / glm::length(hooks) : result.push;
 	// the ends face each other (bent by less than a right angle) and meet within the depth of the buffers and the ends
 	// crushed behind them
 	auto const facing{glm::dot(outward, otherward) < 0.0};
@@ -157,8 +163,11 @@ meeting meet(end_point const &First, end_point const &Second) {
 		result.gap = along;
 	}
 	else if (along <= 0.0) {
-		// the ends went past each other, or one body turned about: only the coupling holds them, stretched
+		// the ends went past each other, or one body turned about: only the coupling holds them, stretched as far as the
+		// beams are apart, and it draws them back the way that closes it: between the beams, not hook to hook, whose line
+		// turns about over the hooks gone past each other
 		result.gap = distance;
+		result.pull = distance > 0.05 ? apart / distance : result.push;
 	}
 	else {
 		// apart, the coupling between the middles of the beams; as they come together, the buffers in line
@@ -912,6 +921,130 @@ void body::place() {
 	m_pose.front = front;
 	m_pose.left = tippedleft;
 	m_pose.up = tippedup;
+}
+
+template <typename Body_, typename Visit_> void body::members(Body_ &Body, Visit_ &&Visit) {
+	Visit(Body.m_active);
+	Visit(Body.m_reason);
+	auto &shape{Body.m_shape};
+	for (auto *value : {&shape.length, &shape.width, &shape.height, &shape.centre_of_gravity, &shape.contact_spacing, &shape.base, &shape.flexibility,
+	                    &shape.roll_centre, &shape.mass}) {
+		Visit(*value);
+	}
+	for (auto *value : {&Body.m_pivot, &Body.m_lever, &Body.m_reach, &Body.m_tipangle, &Body.m_gyration}) {
+		Visit(*value);
+	}
+	Visit(Body.m_position);
+	Visit(Body.m_front);
+	Visit(Body.m_axis);
+	Visit(Body.m_yawrate);
+	Visit(Body.m_yawgyration);
+	auto &scatter{Body.m_scatter};
+	for (auto *value : {&scatter.departure, &scatter.yaw, &scatter.yaw_rate, &scatter.friction_front, &scatter.friction_rear, &scatter.dig_in,
+	                    &scatter.dig_in_time, &scatter.dig_in_friction}) {
+		Visit(*value);
+	}
+	Visit(scatter.dig_in_side);
+	Visit(Body.m_time);
+	Visit(Body.m_reversals);
+	Visit(Body.m_trip);
+	for (auto &end : Body.m_ends) {
+		Visit(end.force);
+		Visit(end.along);
+		Visit(end.across);
+	}
+	Visit(Body.m_origin);
+	Visit(Body.m_line);
+	Visit(Body.m_fallspeed);
+	Visit(Body.m_grounded);
+	for (auto *value : {&Body.m_lateral, &Body.m_grade, &Body.m_pitch, &Body.m_cross}) {
+		Visit(*value);
+	}
+	Visit(Body.m_side);
+	Visit(Body.m_tipping);
+	Visit(Body.m_tiprate);
+	Visit(Body.m_guided);
+	Visit(Body.m_guideacceleration);
+	Visit(Body.m_guidespeed);
+	Visit(Body.m_outward);
+	Visit(Body.m_guidetime);
+	Visit(Body.m_speed);
+	Visit(Body.m_travelled);
+	Visit(Body.m_pose.position);
+	Visit(Body.m_pose.front);
+	Visit(Body.m_pose.left);
+	Visit(Body.m_pose.up);
+}
+
+std::vector<double> body::state() const {
+	std::vector<double> numbers;
+	members(*this, [&numbers](auto const &Value) {
+		using value_type = std::remove_cvref_t<decltype(Value)>;
+		if constexpr (std::is_same_v<value_type, glm::dvec3>) {
+			numbers.insert(numbers.end(), {Value.x, Value.y, Value.z});
+		}
+		else if constexpr (std::is_enum_v<value_type>) {
+			numbers.emplace_back(static_cast<double>(static_cast<int>(Value)));
+		}
+		else {
+			numbers.emplace_back(static_cast<double>(Value));
+		}
+	});
+	return numbers;
+}
+
+bool body::state(std::span<double const> const State) {
+	auto restored{*this};
+	std::size_t index{0};
+	auto valid{true};
+	// a whole number within the range, or none
+	auto const whole = [](double const Number, int const Min, int const Max) -> std::optional<int> {
+		if (false == (Number >= Min && Number <= Max) || std::trunc(Number) != Number) {
+			return std::nullopt;
+		}
+		return static_cast<int>(Number);
+	};
+	members(restored, [&](auto &Value) {
+		using value_type = std::remove_cvref_t<decltype(Value)>;
+		constexpr std::size_t count{std::is_same_v<value_type, glm::dvec3> ? 3 : 1};
+		if (false == valid || index + count > State.size()) {
+			valid = false;
+			return;
+		}
+		auto const number{State[index]};
+		if constexpr (std::is_same_v<value_type, glm::dvec3>) {
+			Value = glm::dvec3{State[index], State[index + 1], State[index + 2]};
+		}
+		else if constexpr (std::is_same_v<value_type, bool>) {
+			Value = (number != 0.0);
+		}
+		else if constexpr (std::is_enum_v<value_type>) {
+			if (auto const choice{whole(number, 0, static_cast<int>(cause::collision))}; choice.has_value()) {
+				Value = static_cast<value_type>(*choice);
+			}
+			else {
+				valid = false;
+			}
+		}
+		else if constexpr (std::is_integral_v<value_type>) {
+			// the sides are -1, 0 or 1, the turns about of the heading a count
+			if (auto const choice{whole(number, -1000000, 1000000)}; choice.has_value()) {
+				Value = *choice;
+			}
+			else {
+				valid = false;
+			}
+		}
+		else {
+			Value = number;
+		}
+		index += count;
+	});
+	if (false == valid || index != State.size()) {
+		return false;
+	}
+	*this = restored;
+	return true;
 }
 
 } // namespace derail_motion

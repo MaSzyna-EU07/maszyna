@@ -323,6 +323,32 @@ void physics::Vehicle::derail_in_collision(DerailReason const Reason, std::strin
 	pushed_off_monitor.reset();
 	ErrorLog(std::format("Bad driving: {} derailed in a collision, {}: {}", Name, Reason == COLLISION_OVERRIDE ? "overriding" : "pushed off the track", Why));
 }
+
+void physics::Vehicle::derail_forked(int const Side, std::string const &Why)
+{
+	if (false == DamageFlag.Set(VehicleDamage::derailed))
+	{
+		return;
+	}
+	// upright, the flange climbed the rail: it slides on the sleepers as one derailed by the criteria of derailment.h
+	derailOutcome = derailment::outcome::off_rails;
+	// physics.derailment new: it leaves the track to the side the other way of the switch lies on
+	derailCause = derail_motion::cause::off_rails;
+	derailAcceleration = 0.0;
+	derailSide = Side;
+	eventFlag = true;
+	MainSwitch(false, range_t::local);
+	if (Vel < 5.0)
+	{
+		// HACK: prevent permanent axle spin in static vehicle after a collision
+		nrotValue = 0.0;
+		slippingWheels = false;
+	}
+	// the brake hoses tear: the brake pipe vents and the rest of the train brakes in emergency
+	tear_brake_hoses(*this);
+	derailment_monitor.reset();
+	ErrorLog(std::format("Bad driving: {} derailed running forked, {}", Name, Why));
+}
 namespace
 {
 

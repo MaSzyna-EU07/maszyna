@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "Console.h"
 #include "vehicle/Camera.h"
 #include "application/consistviews.h"
+#include "audio/railsinging.h"
 #include "utilities/Classes.h"
 #ifdef WITH_UART
 #include "utilities/uart.h"
@@ -96,6 +97,9 @@ private:
     };
 
 // methods
+    // the editor opened over this mode. push_mode() doesn't call exit() of the mode it covers, so the singing of the rails is
+    // stopped here: its loops would go on playing in the editor, and the scenery may change there
+    void push_editor();
     void update_camera( const double Deltatime );
     double shake_fraction() const;
     // handles vehicle change flag
@@ -129,4 +133,5 @@ private:
 	command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update
+    audio::rail_singing_effect m_railsinging; // the rail by the listener hissing with the trains coming along it
 };
