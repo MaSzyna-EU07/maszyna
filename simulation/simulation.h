@@ -133,6 +133,7 @@ extern sweep_table Sweeps;
 extern junction_table Junctions;
 extern roadpoint_table Roadpoints;
 extern powerline_table PowerLines;
+extern powerpole_table PowerPoles;
 extern traction_table Traction;
 extern powergridsource_table Powergrid;
 extern instance_table Instances;
