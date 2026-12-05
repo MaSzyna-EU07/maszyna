@@ -2684,35 +2684,39 @@ void memcells_panel::render_list()
 		{
 			for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
 			{
-				auto *cell{m_listed[row]};
-				ImGui::PushID(cell);
-				ImGui::TableNextRow();
-				ImGui::TableNextColumn();
-				if (auto const name{cell->name().empty() ? std::string{STR_C("(no name)")} : cell->name()}; ImGui::Selectable(name.c_str(), cell == m_selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
-				{
-					select(cell);
-					if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && focus && cell->location() != glm::dvec3{0.0})
-					{
-						focus(cell);
-					}
-				}
-				if (false == cell->is_exportable && ImGui::IsItemHovered())
-				{
-					ImGui::SetTooltip("%s", STR_C("Made by the simulator, it isn't saved with the scenery"));
-				}
-				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(cell->Text().c_str());
-				ImGui::TableNextColumn();
-				ImGui::Text("%g", cell->Value1());
-				ImGui::TableNextColumn();
-				ImGui::Text("%g", cell->Value2());
-				ImGui::TableNextColumn();
-				ImGui::TextUnformatted(cell->Track != nullptr ? cell->Track->name().c_str() : cell->asTrackName.c_str());
-				ImGui::PopID();
+				renderListRow(m_listed[row]);
 			}
 		}
 		ImGui::EndTable();
 	}
+}
+
+void memcells_panel::renderListRow(TMemCell *Cell)
+{
+	ImGui::PushID(Cell);
+	ImGui::TableNextRow();
+	ImGui::TableNextColumn();
+	if (auto const name{Cell->name().empty() ? std::string{STR_C("(no name)")} : Cell->name()}; ImGui::Selectable(name.c_str(), Cell == m_selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
+	{
+		select(Cell);
+		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && focus && Cell->location() != glm::dvec3{0.0})
+		{
+			focus(Cell);
+		}
+	}
+	if (false == Cell->is_exportable && ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("Made by the simulator, it isn't saved with the scenery"));
+	}
+	ImGui::TableNextColumn();
+	ImGui::TextUnformatted(Cell->Text().c_str());
+	ImGui::TableNextColumn();
+	ImGui::Text("%g", Cell->Value1());
+	ImGui::TableNextColumn();
+	ImGui::Text("%g", Cell->Value2());
+	ImGui::TableNextColumn();
+	ImGui::TextUnformatted(Cell->Track != nullptr ? Cell->Track->name().c_str() : Cell->asTrackName.c_str());
+	ImGui::PopID();
 }
 
 void memcells_panel::select(TMemCell *Cell)
@@ -2739,7 +2743,7 @@ void memcells_panel::render_cell()
 		return;
 	}
 	auto *cell{m_selected};
-	auto const location{cell->location()};
+	auto const &location{cell->location()};
 	ImGui::Text(STR_C("\"%s\": %s %g %g"), cell->name().c_str(), cell->Text().c_str(), cell->Value1(), cell->Value2());
 	ImGui::SameLine();
 	ImGui::BeginDisabled(false == static_cast<bool>(focus) || location == glm::dvec3{0.0});

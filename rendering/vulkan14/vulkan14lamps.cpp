@@ -323,7 +323,8 @@ void vulkan14_renderer::render_headlight_shadows()
 		glm::dvec3 projector;
 		glm::mat3 rotation;
 		glm::mat4 projection;
-		float nearplane, fieldofview;
+		float nearplane;
+		float fieldofview;
 		headlight_projector(*light, projector, rotation, projection, nearplane, fieldofview);
 		// a vehicle on the move needs its map anew, the things around it and the vehicles passing by only now and then
 		auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)};
@@ -352,7 +353,8 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 	glm::dvec3 projector;
 	glm::mat3 rotation;
 	glm::mat4 projection;
-	float nearplane, fieldofview;
+	float nearplane;
+	float fieldofview;
 	headlight_projector(Light, projector, rotation, projection, nearplane, fieldofview);
 	auto const reach{nearplane + Global.gfx_lights_shadows_headlights_range};
 	// the shadow pass from the projector of the beam, with its projection. the distances which pick the details of the models

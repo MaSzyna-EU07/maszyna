@@ -231,11 +231,6 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
     }
     // HACK: reduce light level for vehicle interior if there's strong global lighting source
     if( false == Alpha ) {
-/*
-        auto const luminance { static_cast<float>( std::min(
-            ( Dynamic->fShade > 0.0 ? Dynamic->fShade * Global.fLuminance : Global.fLuminance ),
-            Global.fLuminance - 0.5 * ( std::max( 0.3, Global.fLuminance - Global.Overcast ) ) ) ) };
-*/
         auto const luminance{ static_cast<float>(
             0.5
             * ( std::max(
@@ -447,12 +442,13 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 		}
 
 		// render shapes held by the section
+		using enum rendermode;
 		switch (m_renderpass.draw_mode)
 		{
-		case rendermode::color:
-		case rendermode::reflections:
-		case rendermode::shadows:
-        case rendermode::pickscenery:
+		case color:
+		case reflections:
+		case shadows:
+        case pickscenery:
 		{
 			if (false == section->m_shapes.empty() && false == editor_far_tracks_only(far_paths, section->m_area, camera, scenery_limit))
 			{
@@ -470,7 +466,7 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 			}
 			break;
 		}
-		case rendermode::pickcontrols:
+		case pickcontrols:
 		default:
 		{
 			break;
@@ -837,10 +833,6 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
                 // TBD, TODO: bind offset value with setting variable?
                 sq(EU07_REFLECTIONFIDELITYOFFSET)
                 + glm::length2( ( data.area.center - m_renderpass.pass_camera.position() ) );
-/*
-                // TBD: take into account distance multipliers?
-                / Global.fDistanceFactor;
-*/
             break;
         }
 		default:
@@ -856,20 +848,21 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 	}
 
 	// setup
+	using enum rendermode;
 	switch (m_renderpass.draw_mode)
 	{
-	case rendermode::color:
-	case rendermode::reflections:
+	case color:
+	case reflections:
 		walk_material(data.material, nullptr, &Shape.data().lighting );
 		break;
-	case rendermode::shadows:
+	case shadows:
 		// skip if the shadow caster rank is too low for currently set threshold
 		if( walk_material_data( data.material ).shadow_rank > Global.gfx_shadow_rank_cutoff )
 			return;
 		walk_shadow_material(data.material);
 		break;
-	case rendermode::pickscenery:
-	case rendermode::pickcontrols:
+	case pickscenery:
+	case pickcontrols:
 		walk_program( walk_shader::pick );
 		break;
 	default:
@@ -2338,10 +2331,6 @@ void scene_walk::Render(TSubModel *Submodel)
 			::glPopMatrix();
 		}
 	}
-	/*
-	    if( Submodel->b_Anim < at_SecondsJump )
-	        Submodel->b_Anim = at_None; // wyłączenie animacji dla kolejnego użycia subm
-	*/
 	if (Submodel->Next)
 		if (Submodel->iAlpha & Submodel->iFlags & 0x1F000000)
 			Render(Submodel->Next); // dalsze rekurencyjnie
@@ -2720,19 +2709,20 @@ void scene_walk::Render(TMemCell *Memcell)
 	auto const position = Memcell->location() - m_renderpass.pass_camera.position();
 	::glTranslated(position.x, position.y + 0.5, position.z);
 
+	using enum rendermode;
 	switch (m_renderpass.draw_mode)
 	{
-	case rendermode::color:
+	case color:
 	{
 		break;
 	}
-	case rendermode::shadows:
-    case rendermode::pickscenery:
+	case shadows:
+    case pickscenery:
 	{
 		break;
 	}
-	case rendermode::reflections:
-	case rendermode::pickcontrols:
+	case reflections:
+	case pickcontrols:
 	{
 		break;
 	}
@@ -3439,10 +3429,6 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			::glPopMatrix();
 		}
 	}
-	/*
-	    if( Submodel->b_aAnim < at_SecondsJump )
-	        Submodel->b_aAnim = at_None; // wyłączenie animacji dla kolejnego użycia submodelu
-	*/
 	if (Submodel->Next != nullptr)
 		if (Submodel->iAlpha & Submodel->iFlags & 0x2F000000)
 			Render_Alpha(Submodel->Next);

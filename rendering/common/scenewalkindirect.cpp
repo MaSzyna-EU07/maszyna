@@ -832,8 +832,8 @@ void scene_walk::Record_Indirect_Draw(gfx::geometry_handle const &Geometry)
 	gfx::indirect_source source;
 	if (walk_indirect_source(Geometry, source))
 	{
-		m_indirectcommands.push_back({source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0});
-		m_indirectdraws.push_back({model_ubs, m_indirectmaterial, m_indirectsubmodel, Geometry, source.type, walk_blending_enabled(), geometry.draw_group(Geometry)});
+		m_indirectcommands.emplace_back(source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0);
+		m_indirectdraws.emplace_back(model_ubs, m_indirectmaterial, m_indirectsubmodel, Geometry, source.type, walk_blending_enabled(), geometry.draw_group(Geometry));
 	}
 }
 
@@ -849,7 +849,7 @@ void scene_walk::Replay_Walk(walk_band const &Walk, bool const Shadows)
 		{
 			continue;
 		}
-		m_indirectcommands.push_back({source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0});
+		m_indirectcommands.emplace_back(source.count, 0, source.first, static_cast<std::uint32_t>(source.basevertex), 0, m_indirectentry, (source.indexed ? 1u : 0u), 0);
 		auto &draw{m_indirectdraws.emplace_back(walkdraw)};
 		draw.type = source.type;
 		draw.group = geometry.draw_group(walkdraw.geometry);
@@ -906,7 +906,7 @@ void scene_walk::Order_Indirect_Draws()
 		auto const &draw{m_indirectdraws[index]};
 		if (shadows)
 		{
-			m_indirectstatekeys.push_back({Indirect_Shadow_Texture(draw.material), 0u, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index)});
+			m_indirectstatekeys.emplace_back(Indirect_Shadow_Texture(draw.material), 0u, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index));
 			continue;
 		}
 		auto variant{0u};
@@ -918,7 +918,7 @@ void scene_walk::Order_Indirect_Draws()
 				variant = TSubModel::VariantId(draw.submodel) % static_cast<std::uint32_t>(material.texture_variants.size());
 			}
 		}
-		m_indirectstatekeys.push_back({draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index)});
+		m_indirectstatekeys.emplace_back(draw.material, variant, draw.group, draw.type, m_indirectcommands[index].indexed, draw.blending, static_cast<std::uint32_t>(index));
 	}
 	std::sort(std::begin(m_indirectstatekeys), std::end(m_indirectstatekeys), [](indirect_state_key const &Left, indirect_state_key const &Right) { return Left.tie() < Right.tie(); });
 	m_indirectdrawstates.resize(count);

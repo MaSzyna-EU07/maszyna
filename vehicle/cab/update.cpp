@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "vehicle/horn.h"
 #include "vehicle/linebreaker.h"
+#include "vehicle/genset.h"
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
@@ -738,6 +739,11 @@ void TTrain::updateEngineGauges()
 		}
 		ggIgnitionKey.Update();
 	}
+	else if (controlled->Genset.fitted())
+	{
+		// the tachometer of a dual-mode vehicle shows its genset [rev/s]
+		fEngine[1] = static_cast<float>(controlled->Genset.revolutions);
+	}
 }
 
 // sets the lamps of the wheel slip, the compressors, the dynamic brake permit and the active cab
@@ -834,6 +840,13 @@ void TTrain::updateCircuitLamps(double const Deltatime)
 	btLampkaSprezarkaOff.Turn(!controlled->air.compressor.IsRunning());
 	btLampkaFuelPumpOff.Turn(!controlled->FuelPump.is_active);
 	btLampkaOilPump.Turn(controlled->OilPump.is_active); // pre-lubrication pump, goes off once the engine is started
+	// the genset and the traction selector of a dual-mode vehicle
+	auto const gensetlamps{genset::shown(*controlled)};
+	btLampkaGenset.Turn(gensetlamps.running);
+	btLampkaGensetStart.Turn(gensetlamps.starting);
+	btLampkaGensetFuel.Turn(gensetlamps.fuel_reserve);
+	btLampkaTractionGenset.Turn(gensetlamps.on_genset);
+	btLampkaTractionCatenary.Turn(gensetlamps.on_catenary);
 
 	// boczniki
 	// Ra: w SU45 boczniki wchodzą na ScndCtrlPos, a nie na ScndCtrlActualPos
@@ -959,7 +972,7 @@ void TTrain::updateTrainLamps()
 	btLampkaRearLeftEndLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::redmarker_left) != 0);
 	btLampkaRearRightEndLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::redmarker_right) != 0);
 	// others
-	btLampkaMalfunction.Turn(controlled->diesel.heat.PA);
+	btLampkaMalfunction.Turn(controlled->diesel.heat.PA || genset::shown(*controlled).fault);
 	// overheat indicator lamps
 	btLampkaOilOverheat.Turn(controlled->diesel.heat.oil.is_hot);
 	btLampkaWaterOverheat.Turn(controlled->diesel.heat.water.is_hot);
@@ -1012,6 +1025,11 @@ void TTrain::turnOffLamps()
 	btLampkaSprezarkaOff.Turn(false);
 	btLampkaFuelPumpOff.Turn(false);
 	btLampkaOilPump.Turn(false);
+	btLampkaGenset.Turn(false);
+	btLampkaGensetStart.Turn(false);
+	btLampkaGensetFuel.Turn(false);
+	btLampkaTractionGenset.Turn(false);
+	btLampkaTractionCatenary.Turn(false);
 	btLampkaBezoporowa.Turn(false);
 	btLampkaHamowanie1zes.Turn(false);
 	btLampkaHamienie.Turn(false);
@@ -1128,7 +1146,8 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 				btLampkaPrzetwB.Turn(physics->converter.IsRunning()); // zalaczenie przetwornicy
 				btLampkaPrzetwBOff.Turn(false == physics->converter.IsRunning());
 				btLampkaHVoltageB.Turn(physics->protection.UndervoltageHolds() && physics->protection.OvervoltageHolds());
-				btLampkaMalfunctionB.Turn(physics->diesel.heat.PA);
+				btLampkaMalfunctionB.Turn(physics->diesel.heat.PA || genset::shown(*physics).fault);
+				btLampkaGensetB.Turn(genset::shown(*physics).running);
 				// motor fuse indicator turns on if the fuse was blown in any unit under control
 				if (physics->lineBreaker.IsClosed())
 				{
@@ -1150,6 +1169,7 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 				btLampkaPrzetwBOff.Turn(false);
 				btLampkaHVoltageB.Turn(false);
 				btLampkaMalfunctionB.Turn(false);
+				btLampkaGensetB.Turn(false);
 			}
 		}
 	}
@@ -1532,6 +1552,8 @@ void TTrain::updateAuxiliaryButtons(bool const lowvoltagepower)
 	ggOilFuelPumpButton.Update();
 	ggTractionModeSwitch.Update();
 	ggGensetButton.Update();
+	ggGensetOnButton.Update();
+	ggGensetOffButton.Update();
 	ggMotorBlowersFrontButton.Update();
 	ggMotorBlowersRearButton.Update();
 	ggMotorBlowersAllOffButton.Update();

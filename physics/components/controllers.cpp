@@ -134,10 +134,6 @@ bool physics::Vehicle::IncMainCtrlSeriesMotor(int const CtrlSpeed)
 			// all work is done in the loop header
 		}
 		OK = false; // shouldn't this be part of the loop above?
-		// if (TrainType=train_type::et40)  then
-		// while Abs (Im)>IminHi do
-		//   dec(mainCtrlPos);
-		//  OK:=false ;
 	}
 	else
 	{ // CtrlSpeed == 1
@@ -145,26 +141,13 @@ bool physics::Vehicle::IncMainCtrlSeriesMotor(int const CtrlSpeed)
 		OK = true;
 		if (Imax == imaxHi && RList[mainCtrlPos].Bn > 1)
 		{
-			/* NOTE: disabled, relay configuration was moved to compute_movement_
-			                            if( true == MaxCurrentSwitch( false )) {
-			                                // wylaczanie wysokiego rozruchu
-			                                SetFlag( soundFlag, sound::relay );
-			                            }
-			*/
+			// NOTE: relay configuration was moved to compute_movement_
 			if (trainType == train_type::et42)
 			{
 				--mainCtrlPos;
 				OK = false;
 			}
 		}
-		//
-		// if (TrainType == "et40")
-		//  if (Abs(Im) > IminHi)
-		//   {
-		//    mainCtrlPos--; //Blokada nastawnika po przekroczeniu minimalnego pradu
-		//    OK = false;
-		//   }
-		//}
 	}
 
 	if (trainType == train_type::et42 && true == brakes.electrodynamic.on && mainCtrlPos > 20)
@@ -248,12 +231,6 @@ bool physics::Vehicle::DecMainCtrlSeriesMotor(int const CtrlSpeed)
 	if (CtrlSpeed == 1) /*and (scndCtrlPos=0)*/
 	{
 		mainCtrlPos--;
-		//                if (mainCtrlPos=0) and (scndCtrlPos=0) and
-		//                (TrainType<>train_type::et40)and(TrainType<>train_type::ep05) then
-		//                 StLinFlag:=false;
-		//                if (mainCtrlPos=0) and (TrainType<>train_type::et40) and
-		//                (TrainType<>train_type::ep05) then
-		//                 MainCtrlActualPos:=0; //yBARC: co to tutaj robi? ;)
 		OK = true;
 	}
 	else if (CtrlSpeed > 1) /*and (scndCtrlPos=0)*/
@@ -541,7 +518,7 @@ bool physics::Vehicle::AutoRelaySwitch(bool State)
 
 bool physics::Vehicle::AutoRelayCheck(void)
 {
-	bool OK = false; // b:int;
+	bool OK = false;
 
 	auto const motorconnectorsoff{false == MotorConnectorsCheck()};
 
@@ -693,8 +670,6 @@ bool physics::Vehicle::AutoRelayMainUp(bool const ARFASI)
 bool physics::Vehicle::AutoRelayMainNotchUp()
 {
 	bool OK = false;
-	// WriteLog("LRT = " + FloatToStr(LastRelayTime) + ", " +
-	// FloatToStr(CtrlDelay));
 	if (trainType == train_type::et22 && mainCtrlPos > 1 && (RList[MainCtrlActualPos].Bn < RList[MainCtrlActualPos + 1].Bn || delayCtrlFlag))
 	{
 		// et22 z walem grupowym
@@ -710,10 +685,6 @@ bool physics::Vehicle::AutoRelayMainNotchUp()
 			delayCtrlFlag = false;
 			OK = true;
 		}
-		/*
-		                            else
-		                                ;
-		*/
 	}
 	else // nie ET22 z wałem grupowym
 	{

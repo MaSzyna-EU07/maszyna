@@ -46,7 +46,10 @@ double TTrack::plan_radius( double const Distance, int &Outward ) const {
     auto const length { Segment->GetLength() };
     auto const reach { std::min( 5.0, 0.25 * length ) };
     auto const at { std::clamp( Distance, reach, length - reach ) };
-    glm::dvec3 behind, middle, ahead, across;
+    glm::dvec3 behind;
+    glm::dvec3 middle;
+    glm::dvec3 ahead;
+    glm::dvec3 across;
     Segment->plan_frame( at - reach, behind, across );
     Segment->plan_frame( at + reach, ahead, across );
     Segment->plan_frame( at, middle, across );

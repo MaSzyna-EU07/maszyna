@@ -8,7 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
-#include "editor/editorFouling.hpp"
+#include "world/Fouling.h"
 #include "editor/editorGauge.hpp"
 
 #include <algorithm>

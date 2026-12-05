@@ -190,7 +190,10 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 	{
 		auto &chunk{entry.second};
 		// the kinds of the chunk, and the share of the blades of each against its densest
-		std::array<glm::vec4, 4> base{}, tip{}, shape{}, dry{};
+		std::array<glm::vec4, 4> base{};
+		std::array<glm::vec4, 4> tip{};
+		std::array<glm::vec4, 4> shape{};
+		std::array<glm::vec4, 4> dry{};
 		glm::vec4 share{0.f};
 		float densest{0.f};
 		for (std::size_t i = 0; i < chunk.kinds.size(); ++i)

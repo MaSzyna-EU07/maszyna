@@ -393,7 +393,8 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 	if (Outline.size() < 3 || (std::abs(m_waves.height) < 0.001f && m_waves.roughness < 0.001f))
 		return false;
 	auto const waves{m_waves};
-	glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
 	for (auto const &point : Outline)
 	{
 		low = glm::min(low, point);
@@ -561,7 +562,8 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 		for (auto const spacing : heightmap::spacings)
 			if (spacing <= finest + 1e-6)
 				target = spacing;
-		auto const first{heightmap::chunk_at(low.x, low.y)}, last{heightmap::chunk_at(high.x, high.y)};
+		auto const first{heightmap::chunk_at(low.x, low.y)};
+		auto const last{heightmap::chunk_at(high.x, high.y)};
 		bool finer{false};
 		for (int cx = std::min(first.first, last.first); cx <= std::max(first.first, last.first); ++cx)
 			for (int cz = std::min(first.second, last.second); cz <= std::max(first.second, last.second); ++cz)
@@ -666,7 +668,8 @@ void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std
 		{
 			if (false == All[i].paint)
 				continue;
-			glm::dvec2 low, high;
+			glm::dvec2 low;
+			glm::dvec2 high;
 			reach_of(All[i], low, high);
 			for (auto z{cell_of(low.y)}; z <= cell_of(high.y); ++z)
 				for (auto x{cell_of(low.x)}; x <= cell_of(high.x); ++x)
@@ -681,7 +684,8 @@ void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std
 					continue;
 				for (auto const other : lookup->second)
 				{
-					glm::dvec2 low, high;
+					glm::dvec2 low;
+					glm::dvec2 high;
 					reach_of(All[other], low, high);
 					if (low.x <= High.x && high.x >= Low.x && low.y <= High.y && high.y >= Low.y)
 						Take(other);
@@ -693,7 +697,8 @@ void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std
 		if (index >= All.size() || false == All[index].paint)
 			continue;
 		paint[index] = 1;
-		glm::dvec2 low, high;
+		glm::dvec2 low;
+		glm::dvec2 high;
 		reach_of(All[index], low, high);
 		auto const priority{paint_priority(All[index])};
 		// over it: higher in the order, or the same and later in the list
@@ -705,7 +710,8 @@ void editor_mode::repaint_patches(std::vector<heightmap::surface_patch> All, std
 	}
 	for (auto const &gone : Cleared)
 	{
-		glm::dvec2 low, high;
+		glm::dvec2 low;
+		glm::dvec2 high;
 		reach_of(gone, low, high);
 		// what was under it shows again; all the painted ones it touched get their edges back
 		touching(low, high, [&](std::size_t const Other) { paint[Other] = 1; });

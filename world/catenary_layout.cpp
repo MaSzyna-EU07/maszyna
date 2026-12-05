@@ -43,7 +43,8 @@ void layout_tables::parse( std::vector<std::string> const &Tokens, std::string c
         auto const &key { Tokens[ index++ ] };
         if( key == "span" ) {
             // span <symbol> <strefa I> <strefa II>
-            double first { 0.0 }, second { 0.0 };
+            double first { 0.0 };
+            double second { 0.0 };
             if( index + 3 <= count && to_number( Tokens[ index + 1 ], first ) && to_number( Tokens[ index + 2 ], second ) ) {
                 m_spans[ Tokens[ index ] ] = { first, second };
                 index += 3;

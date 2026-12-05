@@ -274,7 +274,8 @@ std::vector<source_span> node_definitions(std::string const &Text, std::set<std:
 		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		return text;
 	};
-	std::size_t begin{0}, end{0};
+	std::size_t begin{0};
+	std::size_t end{0};
 	while (next(begin, end))
 	{
 		if (word(begin, end) != "node")

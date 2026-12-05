@@ -101,7 +101,7 @@ catenary_span_delete( TTraction *Span ) {
     for( auto *neighbour : neighbours ) { catenary_span_refresh( *neighbour ); }
     catenary_span_release( *Span );
     simulation::Region->erase_and_unregister( Span );
-    auto const name { Span->name() };
+    auto const name { Span->name() }; // NOSONAR: a copy on purpose, purge() deletes the span and its name
     simulation::Traction.purge( Span );
     // nazwa prowadziła do usuniętego przęsła: zwolniona, żeby nowe przęsło o tej nazwie dało się znaleźć
     if( false == name.empty() && simulation::Traction.find( name ) == nullptr ) { simulation::Traction.detach( name ); }
