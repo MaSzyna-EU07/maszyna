@@ -75,6 +75,15 @@ std::optional<ALCint> switch_value( std::string_view const Name ) {
     return std::nullopt;
 }
 
+// returns: given device name read as code page 1250 text and turned into utf-8, or nothing if data_text_to_utf8() takes
+// it for utf-8 already (plain ascii included): such a name is meant as utf-8, and read as 1250 it would only be garbled.
+// a 1250 name which happens to be valid utf-8 too (two capital letters with marks in a row) still gets the 1250 reading
+std::optional<std::string> win1250_reading( std::string const &Name ) {
+
+    if( auto utf8 { data_text_to_utf8( Name ) }; utf8 != Name ) { return utf8; }
+    return std::nullopt;
+}
+
 // returns: name of an output device without the prefix OpenAL Soft may put before the names of the devices it lists on
 // Windows. it opens a device named either way, so the name in eu07.ini can come with it or without
 std::string_view bare_output_name( std::string_view const Name ) {
@@ -96,9 +105,9 @@ ALCdevice *open_output_device( bool &Fallback ) {
     if( auto *device { ::alcOpenDevice( Global.AudioRenderer.c_str() ) } ) {
         return device;
     }
-    if( auto const utf8name { win1250_to_utf8( Global.AudioRenderer ) }; utf8name != Global.AudioRenderer ) {
-        if( auto *device { ::alcOpenDevice( utf8name.c_str() ) } ) {
-            Global.AudioRenderer = utf8name;
+    if( auto const utf8name { win1250_reading( Global.AudioRenderer ) } ) {
+        if( auto *device { ::alcOpenDevice( utf8name->c_str() ) } ) {
+            Global.AudioRenderer = *utf8name;
             return device;
         }
     }
@@ -463,8 +472,8 @@ openal_renderer::find_preferred_output() const {
         return *match;
     };
     if( auto name { listed( Global.AudioRenderer ) } ) { return name; }
-    if( auto const utf8name { win1250_to_utf8( Global.AudioRenderer ) }; utf8name != Global.AudioRenderer ) {
-        return listed( utf8name );
+    if( auto const utf8name { win1250_reading( Global.AudioRenderer ) } ) {
+        return listed( *utf8name );
     }
     return std::nullopt;
 }

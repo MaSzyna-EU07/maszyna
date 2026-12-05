@@ -60,8 +60,9 @@ constexpr float cameraturn{0.05f};
 constexpr float listmove{0.1f};
 constexpr float listspeed{0.5f};
 
-std::string text_of(std::string_view const Win1250) {
-	return win1250_to_utf8(std::string{Win1250});
+// a text of the data files or of the settings (names of tracks, signals, vehicles, the scenery file) as utf-8
+std::string text_of(std::string_view const Text) {
+	return data_text_to_utf8(std::string{Text});
 }
 
 blackbox::driver driver_of(TDynamicObject const &Vehicle) {
