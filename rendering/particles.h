@@ -212,7 +212,6 @@ private:
     float m_spread { 0.f }; // spread:
     // optional time the particles take to show up after they're born, seconds, so they don't pop up at the exhaust
     float m_fadein { 0.f }; // fade_in:
-//    texture_handle m_texture { -1 }; // texture assigned to particle billboards
     // current state
     float m_spawncount { 0.f }; // number of particles to spawn during next update
     particle_sequence m_particles; // collection of spawned particles

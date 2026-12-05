@@ -51,6 +51,14 @@ double constexpr WIND_SHARE{0.5};
 // the camera faster than this from a frame to the next was moved, not driven or flown
 double constexpr CAMERA_JUMP{120.0};
 
+// the velocity of the camera follows its move since the last frame, unless it was moved rather than driven or flown
+void followCamera(glm::dvec3 &Velocity, glm::dvec3 const &Camera, glm::dvec3 const &Last, double const Seconds)
+{
+	auto const velocity{(Camera - Last) / Seconds};
+	if (glm::length(velocity) < CAMERA_JUMP)
+		Velocity = glm::mix(Velocity, velocity, 1.0 - std::exp(-10.0 * Seconds));
+}
+
 } // namespace
 
 bool gpu_particles::init()
@@ -244,8 +252,7 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 	{
 		m_framestarted = true;
 		m_frame = Frame;
-		auto const seconds{Timer::GetDeltaTime()};
-		if (seconds > 0.0)
+		if (auto const seconds{Timer::GetDeltaTime()}; seconds > 0.0)
 		{
 			auto const wind{glm::dvec3{simulation::Environment.wind()} * WIND_SHARE};
 			for (std::size_t box = 0; box < BOX_SIZE.size(); ++box)
@@ -257,9 +264,7 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 			m_time = std::fmod(m_time + seconds, 3600.0);
 			if (m_camerastarted)
 			{
-				auto const velocity{(View.camera - m_lastcamera) / seconds};
-				if (glm::length(velocity) < CAMERA_JUMP)
-					m_cameravelocity = glm::mix(m_cameravelocity, velocity, 1.0 - std::exp(-10.0 * seconds));
+				followCamera(m_cameravelocity, View.camera, m_lastcamera, seconds);
 			}
 		}
 		m_lastcamera = View.camera;

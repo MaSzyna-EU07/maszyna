@@ -88,8 +88,7 @@ std::optional<float> number(std::string_view Text)
 	stream >> value;
 	if (stream.fail())
 		return std::nullopt;
-	char rest;
-	if (stream >> rest)
+	if (char rest; stream >> rest)
 		return std::nullopt;
 	return value;
 }
@@ -127,17 +126,18 @@ std::string strip_quotes(std::string Text)
 // the genus of a layer of a report, which names only the convective ones: by the height, the amount and the precipitation
 cloud_type report_genus(float const Base, float const Coverage, bool const Precipitation, bool const Showers)
 {
+	using enum cloud_type;
 	if (Base < 2000.f)
 	{
 		if (Coverage >= 0.99f)
-			return Precipitation ? cloud_type::nimbostratus : (Base < 600.f ? cloud_type::stratus : cloud_type::stratocumulus);
+			return Precipitation ? nimbostratus : (Base < 600.f ? stratus : stratocumulus);
 		if (Coverage > 0.5f)
-			return (Showers ? cloud_type::cumulus : (Base < 400.f ? cloud_type::stratus : cloud_type::stratocumulus));
-		return cloud_type::cumulus;
+			return (Showers ? cumulus : (Base < 400.f ? stratus : stratocumulus));
+		return cumulus;
 	}
 	if (Base < 6000.f)
-		return (Coverage > 0.5f ? cloud_type::altostratus : cloud_type::altocumulus);
-	return (Coverage > 0.5f ? cloud_type::cirrostratus : cloud_type::cirrus);
+		return (Coverage > 0.5f ? altostratus : altocumulus);
+	return (Coverage > 0.5f ? cirrostratus : cirrus);
 }
 
 float coverage_from_amount(std::string_view Amount)
@@ -293,8 +293,7 @@ void parse_section(std::vector<std::string> const &Tokens, weather_conditions &C
 			if (i < Tokens.size())
 			{
 				auto const kind{lower(Tokens[i])};
-				auto const known{kind == "none" || kind == "rain" || kind == "snow" || kind == "auto" || kind == "automatic"};
-				if (known)
+				if (auto const known{kind == "none" || kind == "rain" || kind == "snow" || kind == "auto" || kind == "automatic"}; known)
 				{
 					++i;
 					Conditions.precipitation = (kind == "none") ? precipitation_type::none : (kind == "rain") ? precipitation_type::rain : (kind == "snow") ? precipitation_type::snow : precipitation_type::automatic;
@@ -495,7 +494,13 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 	};
 	std::vector<report_layer> layers;
 	std::optional<float> visibility;
-	bool fog{false}, shallowfog{false}, patchyfog{false}, mist{false}, haze{false}, showers{false}, thunder{false};
+	bool fog{false};
+	bool shallowfog{false};
+	bool patchyfog{false};
+	bool mist{false};
+	bool haze{false};
+	bool showers{false};
+	bool thunder{false};
 	std::optional<float> verticalvisibility;
 	precipitation_type precipitation{precipitation_type::none};
 	float intensity{0.f};
@@ -578,7 +583,8 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 				body.erase(0, 1);
 			if (auto const slash = body.find('/'); slash != std::string::npos)
 			{
-				auto const numerator{body.substr(0, slash)}, denominator{body.substr(slash + 1)};
+				auto const numerator{body.substr(0, slash)};
+				auto const denominator{body.substr(slash + 1)};
 				if (all_digits(numerator) && all_digits(denominator) && std::stoi(denominator) > 0)
 					miles = static_cast<float>(std::stoi(numerator)) / static_cast<float>(std::stoi(denominator));
 				// a whole number before the fraction
@@ -668,7 +674,9 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 				continue;
 			}
 			bool recognized{false};
-			bool shallow{false}, patches{false}, freezing{false};
+			bool shallow{false};
+			bool patches{false};
+			bool freezing{false};
 			while (body.size() >= 2)
 			{
 				auto const code{body.substr(0, 2)};
@@ -781,8 +789,7 @@ std::string to_metar(weather_conditions const &Conditions)
 		report << 'G' << std::setw(2) << std::min(gust, 99);
 	report << "KT ";
 	auto const fogged{Conditions.groundfog_thickness > 0.f};
-	auto const visibility{fogged ? Conditions.groundfog_visibility : Conditions.visibility};
-	if (visibility >= 10000.f)
+	if (auto const visibility{fogged ? Conditions.groundfog_visibility : Conditions.visibility}; visibility >= 10000.f)
 		report << "9999";
 	else
 		report << std::setw(4) << static_cast<int>(std::round(visibility / 50.f) * 50.f);
@@ -1038,8 +1045,7 @@ void world_weather::write_globals()
 	auto changed{false};
 	if (m_described_clouds)
 	{
-		auto const overcast{m_current.overcast()};
-		if (overcast != Global.Overcast)
+		if (auto const overcast{m_current.overcast()}; overcast != Global.Overcast)
 		{
 			Global.Overcast = overcast;
 			changed = true;
@@ -1130,9 +1136,9 @@ void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 			mixed.temperature_max = mix(m_from.temperature_max.value_or(m_from.temperature.value_or(*m_target.temperature_max)), *m_target.temperature_max);
 		}
 		// the same layers change their sizes; different ones fade out and in
-		auto const same{(m_from.clouds.size() == m_target.clouds.size()) &&
-		                std::equal(m_from.clouds.begin(), m_from.clouds.end(), m_target.clouds.begin(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.type == Right.type; })};
-		if (same)
+		if (auto const same{(m_from.clouds.size() == m_target.clouds.size()) &&
+		                    std::equal(m_from.clouds.begin(), m_from.clouds.end(), m_target.clouds.begin(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.type == Right.type; })};
+		    same)
 		{
 			for (std::size_t i = 0; i < mixed.clouds.size(); ++i)
 			{

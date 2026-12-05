@@ -48,7 +48,7 @@ inline float interpolate(std::vector<point> const &Points, float const Value) {
 	}
 	auto const &from{*std::prev(upper)};
 	auto const &to{*upper};
-	// from.value <= Value < to.value
+	// Value is at least from.value and below to.value
 	return std::lerp(from.scaled, to.scaled, (Value - from.value) / (to.value - from.value));
 }
 

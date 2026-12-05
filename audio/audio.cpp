@@ -410,7 +410,15 @@ audio::buffer_handle
 buffer_manager::emplace( std::string Filename ) {
 
     buffer_handle const handle { m_buffers.size() };
-    if( nullptr == ::alcGetCurrentContext() ) {
+    if( true == Global.test.skip_assets() ) {
+        // a test run without the assets (test.noassets) finds the file but doesn't decode it. the sound is there, silent as
+        // with the sound off: whoever asks whether a vehicle has a sound (the AI waits for the guard's whistle it has) gets
+        // the same answer as with the assets
+        openal_buffer buffer;
+        buffer.name = Filename;
+        m_buffers.emplace_back( std::move( buffer ) );
+    }
+    else if( nullptr == ::alcGetCurrentContext() ) {
         // no audio device (the sound off, as in a test run): the decoded samples would have nowhere to go, upload_sound() makes
         // no buffer without a context. the file is found and its caption read, as with the device, but it isn't decoded:
         // the decoding took a fifth of the loading of a scenery in a test run

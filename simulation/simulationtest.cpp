@@ -104,6 +104,12 @@ void apply_test_mode_settings()
 	// and the clock of the system in place of the scenario's, the weather in the physics would change the braking the test checks).
 	// global_settings::FinalizeConfig() does the same after every parse, a config block of the scenery included
 	Global.restrain_weather_model();
+	if (Global.test.skip_assets())
+	{
+		// without the assets (test.noassets) there's nothing for the screens of the vehicles to show, nor anybody to see them
+		Global.luascreens_enabled = false;
+		Global.wasm_enabled = false;
+	}
 	// and the same way every time, unless given another seed (-seed, or randomseed in the settings)
 	if (false == Global.random_seed_given) {
 		Global.random_seed = seed_of("test");
@@ -148,6 +154,14 @@ void test_manager::start()
 	}
 	// a pause set by the scenery or the settings would never be lifted, nobody is there to press the key
 	Global.iPause = 0;
+	if (Global.test.skip_assets())
+	{
+		// without the assets the draws of Random() start anew, and the vehicles draw from engines of their own (vehicle_table::update()):
+		// what the loading drew, and how many vehicles it made (the road ones, test.roadtraffic), doesn't change what the trains draw
+		Global.random_engine.seed(Global.random_seed);
+		simulation::Vehicles.restart_draws();
+		simulation::Events.restart_draws();
+	}
 	auto tested { std::string("every vehicle") };
 	if (false == Global.test.vehicles.empty())
 	{
@@ -156,12 +170,14 @@ void test_manager::start()
 			tested += " " + name;
 	}
 	auto const walllimit { m_walllimit.load() };
-	WriteLog(std::format("test: started, testing {}, timeout {:.0f} s, real time limit {}, standstill {:.0f} s{}{}{}{}", tested, Global.test.timeout,
+	auto const step { test_frame_step(Global.test.step) };
+	WriteLog(std::format("test: started, testing {}, timeout {:.0f} s, real time limit {}, standstill {:.0f} s{}{}{}{}{}", tested, Global.test.timeout,
 	                     walllimit > 0.0 ? std::format("{:.0f} s", walllimit) : std::string("none"), Global.test.standstill,
 	                     Global.test.pass_on_standstill ? ", standstill passes" : "",
 	                     Global.test.fail_if_stop_overran ? "" : ", signals passed at danger allowed",
 	                     Global.test.no_movement_before_pass ? "" : ", pass without waiting for a stop",
-	                     Global.test.fail_on_derailment ? ", a derailment fails" : ""));
+	                     Global.test.fail_on_derailment ? ", a derailment fails" : "",
+	                     step != default_test_frame_step ? std::format(", frames of {:.3f} s (test.step)", step) : std::string{}));
 }
 
 void test_manager::update(double const Deltatime)

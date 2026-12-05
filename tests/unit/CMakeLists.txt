@@ -34,9 +34,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
-	# and the fouling points of the switches, widened in the curves as the gauge is
+	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
-	"${CMAKE_SOURCE_DIR}/editor/editorFouling.cpp"
+	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
@@ -89,7 +89,7 @@ if (WITH_WASM)
 endif()
 target_include_directories(${UNIT_TESTS_NAME} PRIVATE "${DEPS_DIR}/doctest")
 # the names the tests CAPTURE are often C strings, shown as text rather than pointers
-target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
+target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" EU07_GAME_DATA="${CMAKE_CURRENT_SOURCE_DIR}/../../data" DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
 # the folders of the tests that write files (the scripts of test_script_screen_host.cpp) are made in the build folder,
 # and removed by the test that made them
 target_compile_definitions(${UNIT_TESTS_NAME} PRIVATE EU07_UNIT_TESTS_SCRATCH="${CMAKE_CURRENT_BINARY_DIR}")

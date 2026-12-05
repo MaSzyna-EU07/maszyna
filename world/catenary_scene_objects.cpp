@@ -73,8 +73,7 @@ catenary_span_create( std::string const &Name, double const RangeMax, double con
             neighbours.push_back( matching );
         }
     }
-    auto &section { simulation::Region->section( span->location() ) };
-    if( section.m_geometrycreated ) {
+    if( auto &section { simulation::Region->section( span->location() ) }; section.m_geometrycreated ) {
         span->create_geometry( section.m_geometrybank );
     }
     // sąsiedzi mają teraz z tej strony przęsło (np. wspólną linkę Y): ich linie i bryły od nowa
@@ -102,7 +101,7 @@ catenary_span_delete( TTraction *Span ) {
     for( auto *neighbour : neighbours ) { catenary_span_refresh( *neighbour ); }
     catenary_span_release( *Span );
     simulation::Region->erase_and_unregister( Span );
-    auto const name { Span->name() };
+    auto const name { Span->name() }; // NOSONAR: a copy on purpose, purge() deletes the span and its name
     simulation::Traction.purge( Span );
     // nazwa prowadziła do usuniętego przęsła: zwolniona, żeby nowe przęsło o tej nazwie dało się znaleźć
     if( false == name.empty() && simulation::Traction.find( name ) == nullptr ) { simulation::Traction.detach( name ); }

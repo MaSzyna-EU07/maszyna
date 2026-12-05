@@ -167,16 +167,6 @@ void TTrain::OnCommand_independentbrakeset(TTrain *Train, command_data const &Co
 
 		Train->occupied->brakes.SetIndependentPosition(std::clamp(Command.param1, 0.0, 1.0));
 	}
-	/*
-	    Train->controlled->LocalBrakePos = (
-	        std::round(
-	            interpolate<double>(
-	                0.0,
-	                LocalBrakePosNo,
-	                clamp(
-	                    Command.param1,
-	                    0.0, 1.0 ) ) ) );
-	*/
 }
 
 void TTrain::OnCommand_independentbrakebailoff(TTrain *Train, command_data const &Command)
@@ -401,12 +391,6 @@ void TTrain::OnCommand_trainbrakeemergency(TTrain *Train, command_data const &Co
 	{
 
 		Train->set_train_brake(Train->occupied->brakes.driverValve->GetPos(bh_EB));
-		/*
-		        if( Train->occupied->BrakeCtrlPosNo <= 0.1 ) {
-		            // hamulec bezpieczeństwa dla wagonów
-		            Train->occupied->SetRadioStopFlag(true);
-		        }
-		*/
 	}
 }
 
@@ -679,17 +663,14 @@ void TTrain::OnCommand_epbrakecontrolenable(TTrain *Train, command_data const &C
 {
 	auto const istoggle{(static_cast<int>(Train->ggEPFuseButton.type()) & static_cast<int>(TGaugeType::toggle)) != 0};
 	// command only works for bistable switch
-	if (Command.action == GLFW_PRESS && istoggle)
+	if (Command.action == GLFW_PRESS && istoggle && Train->occupied->EpFuseSwitch(true))
 	{
-		if (Train->occupied->EpFuseSwitch(true))
+		// audio feedback
+		if (Train->dsbPneumaticSwitch)
 		{
-			// audio feedback
-			if (Train->dsbPneumaticSwitch)
-			{
-				Train->dsbPneumaticSwitch->play();
-			}
-			Train->ggEPFuseButton.UpdateValue(1.0f, Train->dsbSwitch);
+			Train->dsbPneumaticSwitch->play();
 		}
+		Train->ggEPFuseButton.UpdateValue(1.0f, Train->dsbSwitch);
 	}
 }
 
@@ -697,12 +678,9 @@ void TTrain::OnCommand_epbrakecontroldisable(TTrain *Train, command_data const &
 {
 	auto const istoggle{(static_cast<int>(Train->ggEPFuseButton.type()) & static_cast<int>(TGaugeType::toggle)) != 0};
 	// command only works for bistable switch
-	if (Command.action == GLFW_PRESS && istoggle)
+	if (Command.action == GLFW_PRESS && istoggle && Train->occupied->EpFuseSwitch(false))
 	{
-		if (Train->occupied->EpFuseSwitch(false))
-		{
-			Train->ggEPFuseButton.UpdateValue(0.0f, Train->dsbSwitch);
-		}
+		Train->ggEPFuseButton.UpdateValue(0.0f, Train->dsbSwitch);
 	}
 }
 
@@ -737,14 +715,11 @@ void TTrain::OnCommand_epbrakecontroltoggle(TTrain *Train, command_data const &C
 				Train->occupied->EpFuseSwitch(false);
 			}
 		}
-		else if (ispush)
+		else if (ispush && Train->occupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
 		{
 			// potentially turn on
 			// audio feedback
-			if (Train->occupied->EpFuseSwitch(true) && Train->dsbPneumaticSwitch)
-			{
-				Train->dsbPneumaticSwitch->play();
-			}
+			Train->dsbPneumaticSwitch->play();
 		}
 		// visual feedback
 		Train->ggEPFuseButton.UpdateValue(ispush ? 1.0f : // push or pushtoggle

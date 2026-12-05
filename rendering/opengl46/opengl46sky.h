@@ -103,7 +103,7 @@ class opengl46_sky
 	// lines for the gpu times of the debug panel
 	std::string info_times();
 	// controls of the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   private:
 	// sets up the parameters of the atmosphere for the frame and runs the passes whose input changed

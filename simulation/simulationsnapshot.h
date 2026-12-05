@@ -26,6 +26,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 class cParser;
+namespace bufferstop {
+struct state;
+}
 
 // snapshot of a running simulation (stage A of the saved game): a text file in the syntax of the scenery files, which
 // names the scenery it was taken in and holds what changed since that scenery was loaded. loading one means loading the
@@ -227,9 +230,76 @@ bool placed_where_saved(record const &Entry, double X, double Y, double Z);
 // what differs between the fingerprint of the scenery in the header of a snapshot (Saved) and the one of the scenery
 // it's put over (Now): "tracks 812 (snapshot 811), names ...". returns: empty if they're the same
 std::string fingerprint_changes(record const &Saved, record const &Now);
+// a buffer stop at an end of a track which a vehicle met (physics/bufferstop.h, bufferstop::state::touched()): the
+// entry "bufferstop" of the track has "end1" for the stop at its point 1 and "end2" for the one at its point 2, the
+// numbers of what the stop went through: the stroke of its absorber, how far it slid, the crush of its frame, whether it
+// was demolished, overrun or ridden up, the peak force, and the contact under way (what its buffers took in, their
+// force and deflection, the body sliding). a stop no vehicle met has no key, as have the stops of the snapshots taken
+// before they were kept: those come back as the scenery built them
+void set_buffer_stop(record &Entry, int End, bufferstop::state const &State);
+// the state the entry gives for the stop at the end (0 or 1) into State. returns: false, State as it was, without the
+// key or for one refused (not eleven numbers, a negative depth)
+bool read_buffer_stop(record const &Entry, int End, bufferstop::state &State);
+// the hit of an end of a vehicle on a buffer stop under way (track_end_contact of physics/vehicle.h): the vehicle entry
+// has "bufferstop0" / "bufferstop1" for its front / rear end, the track of the stop, and "bufferstop0hit" with the
+// end of the track, the speed at the first touch [km/h], the worst outcome so far (its code), the crush of the end of
+// the vehicle in the hit, whether the log was told of it and whether the scenery is still to be. an end not in a hit
+// has no keys, as have the vehicles of the snapshots taken before
+struct buffer_stop_hit {
+	std::string track; // the reference of the track
+	int end{0}; // of the track: 0 its point 1, 1 its point 2
+	double speed{0.0}; // [km/h]
+	int worst{0}; // bufferstop::outcome
+	double crush{0.0}; // [m]
+	bool reported{false};
+	bool pending{false};
+
+	bool operator==(buffer_stop_hit const &) const = default;
+};
+void set_buffer_stop_hit(record &Entry, int Side, buffer_stop_hit const &Hit);
+// the hit the entry gives for the end (0 front, 1 rear) of the vehicle. returns: empty without the keys or for values
+// refused (an end of the track other than 0 or 1, an outcome which isn't one)
+std::optional<buffer_stop_hit> read_buffer_stop_hit(record const &Entry, int Side);
+// the damage of a switch run through from its frog end (world/switchfork.h): out of use for the rest of the run, its
+// throws refused. the entry of the switch has "runthrough 1" for it, "runthroughtold 1" once the log told that a
+// throw of it was refused, and "runthroughsplittold 1" once monitor told that a vehicle would split on it, which the log
+// tells once each. a switch which wasn't run through has none of the keys, as have the switches of the snapshots taken
+// before the damage was kept: those come back undamaged
+struct switch_damage {
+	bool runthrough{false};
+	bool told{false}; // the log told a throw of it was (or, monitor, would be) refused
+	bool splittold{false}; // monitor: the log told a vehicle running onto it from its points would split on it
+
+	bool operator==(switch_damage const &) const = default;
+};
+void set_switch_damage(record &Entry, switch_damage const &Damage);
+// the damage the entry gives; a refusal told of a switch which wasn't run through can't be, and is left out
+switch_damage read_switch_damage(record const &Entry);
 // the file to write in place of File, which is taken already: "<stem>_2<extension>", "<stem>_3<extension>"... the first
 // one which isn't. returns: File itself if it isn't taken
 std::string free_file(std::string const &File);
+
+// a flank contact going on (physics.collisions new, vehicle/dynamic/flankzones.h): the vehicle of the entry and another one,
+// after it in the table of the vehicles, at a switch with their bodies in each other. the log told of the contact when they
+// met, and tells of it again when they part, with the most of it; the wheels of each may be climbing the rail over the
+// window of EN 14363. the entry of the first vehicle has "flankcontacts <count>", and for each contact "flankcontact<n>" the
+// other vehicle and "flankcontact<n>state" the numbers below. a vehicle in no contact has no keys for it, as have the
+// vehicles of the snapshots taken before the contacts were kept: those meet anew, told of again
+struct flank_contact {
+	std::string other; // the reference of the other vehicle (vehicle_reference())
+	double climb1{0.0}; // [m] the wheels of the vehicle of the entry climbed the rail over so far (flank::Climb)
+	double climb2{0.0}; // the same of the other one
+	double depth{0.0}; // the most they overlapped by [m]
+	double force{0.0}; // the most force of the contact [N]
+	double ratio1{0.0}; // the most Y / Q of each
+	double ratio2{0.0};
+
+	bool operator==(flank_contact const &) const = default;
+};
+void set_flank_contacts(record &Entry, std::vector<flank_contact> const &Contacts);
+// the contacts the entry gives. a contact without the other vehicle, or with a state which isn't six numbers, finite and
+// not below 0, is refused (refuse()) and left out
+std::vector<flank_contact> read_flank_contacts(record const &Entry);
 
 // the snapshots asked for on the command line of the simulator
 struct command_line {

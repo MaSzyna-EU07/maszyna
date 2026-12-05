@@ -201,10 +201,6 @@ static double const BPT[9][2] = {{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +1).
 /// </summary>
 static double const BPT_394[7][2] = {{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}};
-// double *BPT = zero_based_BPT[2]; //tablica pozycji hamulca dla zakresu -2..6
-// double *BPT_394 = zero_based_BPT_394[1]; //tablica pozycji hamulca dla zakresu -1..5
-//    BPT: array[-2..6] of array [0..1] of real= ((0, 5.0), (12, 5.4), (9, 5.0), (9, 4.6), (9, 4.2), (9, 3.8), (9, 3.4), (9, 2.8), (34, 2.8));
-//       BPT: array[-2..6] of array [0..1] of real= ((0, 0),(0, 0),(0, 0),(0, 0),(0, 0),(0, 0),(0, 0),(0, 0),(0, 0));
 //  static double const pi = 3.141592653589793; //definicja w mctools
 
 /// <summary>
@@ -1007,23 +1003,6 @@ class TCV1 : public TBrake
 	}
 };
 
-// class TCV1R : public TCV1
-
-//{
-// private:
-//	TReservoir *ImplsRes;      //komora impulsowa
-//	bool RapidStatus;
-
-// public:
-//	//        function GetPF(PP, dt, Vel: real): real; override;     //przeplyw miedzy komora wstepna i PG
-//	//        procedure Init(PP, HPP, LPP, BP: real; BDF: int); override;
-
-//	inline TCV1R(double i_mbp, double i_bcr, double i_bcd, double i_brc,
-//		int i_bcn, int i_BD, int i_mat, int i_ba, int i_nbpa,
-//		double PP, double HPP, double LPP, double BP, int BDF) : TCV1(i_mbp, i_bcr, i_bcd, i_brc, i_bcn
-//			, i_BD, i_mat, i_ba, i_nbpa, PP, HPP, LPP, BP, BDF) { }
-//};
-
 /// <summary>
 /// CV1-L-TR distributor — locomotive variant of CV1 with auxiliary (local)
 /// brake input, impulse chamber and a high-pressure replenishing path.
@@ -1145,7 +1124,6 @@ class TDriverHandle
 {
 
   protected:
-	//        BCP: integer;
 	/// <summary>True if the handle automatically overcharges in the high-pressure position (e.g. -1).</summary>
 	bool AutoOvrld = false; // czy jest asymilacja automatyczna na pozycji -1
 	/// <summary>True if the handle supports manual overcharge/assimilation via a dedicated button.</summary>
@@ -1469,36 +1447,6 @@ class TMHZ_6P : public TDriverHandle
 	/// <summary>Default constructor.</summary>
 	using TDriverHandle::TDriverHandle;};
 
-/*    FBS2= class(TTDriverHandle)
-          private
-            CP, TP, RP: real;      //zbiornik sterujący, czasowy, redukcyjny
-            XP: real;              //komora powietrzna w reduktorze — jest potrzebna do odwzorowania fali
-                RedAdj: real;          //dostosowanie reduktora cisnienia (krecenie kapturkiem)
-//        Sounds: array[0..4] of real;       //wielkosci przeplywow dla dzwiekow
-                Fala: boolean;
-          public
-                function GetPF(i_bcp:real; pp, hp, dt, ep: real): real; override;
-                procedure Init(press: real); override;
-                procedure SetReductor(nAdj: real); override;
-                function GetSound(i: int): real; override;
-                function GetPos(i: int): real; override;
-          end;                    */
-
-/*    TD2= class(TTDriverHandle)
-              private
-                  CP, TP, RP: real;      //zbiornik sterujący, czasowy, redukcyjny
-                  XP: real;              //komora powietrzna w reduktorze — jest potrzebna do odwzorowania fali
-                RedAdj: real;          //dostosowanie reduktora cisnienia (krecenie kapturkiem)
-//        Sounds: array[0..4] of real;       //wielkosci przeplywow dla dzwiekow
-                Fala: boolean;
-              public
-                function GetPF(i_bcp:real; pp, hp, dt, ep: real): real; override;
-                procedure Init(press: real); override;
-                procedure SetReductor(nAdj: real); override;
-                function GetSound(i: int): real; override;
-                function GetPos(i: int): real; override;
-              end;*/
-
 /// <summary>
 /// Matrosow 394 — Russian/Soviet 5-position cab valve. Uses the BPT_394 table.
 /// </summary>
@@ -1656,8 +1604,6 @@ class TFD1 : public TDriverHandle
 	double GetCP() override;
 	/// <summary>Sets the action speed multiplier.</summary>
 	void SetSpeed(double nSpeed);
-	//        procedure Init(press: real; MaxBP: real); overload;
-
 	/// <summary>Default constructor.</summary>
 	using TDriverHandle::TDriverHandle;};
 
@@ -1681,8 +1627,6 @@ class TH1405 : public TDriverHandle
 	std::vector<double *> pressures() override;
 	/// <summary>Returns the currently commanded cylinder pressure (BP).</summary>
 	double GetCP() override;
-	//        procedure Init(press: real; MaxBP: real); overload;
-
 	/// <summary>Default constructor.</summary>
 	using TDriverHandle::TDriverHandle;};
 

@@ -95,8 +95,7 @@ y_at( TTraction const &Traction, int const End ) {
     auto const *neighbourdefinition { definition( *neighbour ) };
     if( own == nullptr || neighbourdefinition == nullptr ) { return false; }
     auto const &type { own->type };
-    auto const &neighbourtype { neighbourdefinition->type };
-    if( type.y_tension != neighbourtype.y_tension
+    if( auto const &neighbourtype { neighbourdefinition->type }; type.y_tension != neighbourtype.y_tension
      || type.y_mass != neighbourtype.y_mass
      || type.messenger_count != neighbourtype.messenger_count ) {
         return false;
@@ -113,8 +112,7 @@ solve( TTraction &Traction, catenary::span_solution &Solution ) {
     auto const *type { definition( Traction ) };
     if( type == nullptr ) { return false; }
 
-    std::string error;
-    if( false == catenary::solve_span_points( *type, Traction.m_catenaryspan->hangergaps, points( Traction ), y_at( Traction, 0 ), y_at( Traction, 1 ), Solution, error ) ) {
+    if( std::string error; false == catenary::solve_span_points( *type, Traction.m_catenaryspan->hangergaps, points( Traction ), y_at( Traction, 0 ), y_at( Traction, 1 ), Solution, error ) ) {
         ErrorLog(
             "Bad scenario: traction piece \"" + Traction.name() + "\" of type \"" + Traction.m_catenaryspan->symbol + "\" at location " + to_string( Traction.pPoint1 )
             + " can't be calculated, " + error + "; legacy geometry used instead" );
@@ -252,11 +250,12 @@ load_metals() {
     int linenumber { 0 };
     while( std::getline( file, line ) ) {
         ++linenumber;
-        auto const comment { line.find( "//" ) };
-        if( comment != std::string::npos ) { line.erase( comment ); }
+        if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
         std::istringstream stream { line };
         stream.imbue( std::locale::classic() );
-        std::string metal, part, state;
+        std::string metal;
+        std::string part;
+        std::string state;
         if( !( stream >> metal ) ) { continue; } // pusty wiersz
         catenary_metal value {};
         stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
@@ -386,7 +385,8 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
 
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry ) ) { return {}; }
-    std::vector<catenary::solid_vertex> wires, fittings;
+    std::vector<catenary::solid_vertex> wires;
+    std::vector<catenary::solid_vertex> fittings;
     catenary::build_solid( *definition( Traction ), geometry, wires, fittings );
     if( wires.empty() ) { return {}; }
     if( span.solidbank == null_handle ) {
