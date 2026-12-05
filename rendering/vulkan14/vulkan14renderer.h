@@ -79,6 +79,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	float Framerate() override;
 	// geometry
 	gfx::geometrybank_handle Create_Bank() override;
+	// the vertex buffers of its bank are storage buffers too, written by skin.comp (vulkan14skinning.cpp)
+	gfx::geometrybank_handle Create_Skinning_Bank() override;
 	gfx::geometry_handle Insert(gfx::index_array &Indices, gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
 	gfx::geometry_handle Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type) override;
 	// the compact streams stay as they are: the bank of an EU07M model keeps them on the gpu, 28 bytes a vertex
@@ -165,6 +167,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
   private:
 	// the objects of the vulkan api (vulkan14context.h)
 	struct context;
+
+	// a new geometry bank; Skinned: its plain vertex buffer is written by the skinning too (Create_Skinning_Bank())
+	gfx::geometrybank_handle makeBank(bool const Skinned);
 
 	// a viewport the scene is drawn to: the main window, an extra viewport (a window of its own or the main window drawn with
 	// another projection)

@@ -131,7 +131,7 @@ bool scenarioloader_mode::update() {
 // the geometry of the streamed models around the start (modelstreaming) loaded with the loading screen kept, so the simulation starts with
 // them drawn; two minutes at most, the rest comes as it's drawn
 bool scenarioloader_mode::geometry_ready() {
-	auto const geometry { Global.modelstreaming && GfxRenderer->Streams_Geometry() };
+	auto const geometry { GfxRenderer->Streams_Geometry() };
 	if( ( false == geometry ) && ( false == GfxRenderer->Prefetches_Textures() ) ) {
 		return true;
 	}
@@ -145,10 +145,10 @@ bool scenarioloader_mode::geometry_ready() {
 		GfxRenderer->Collect_Start_Textures( true );
 		gfx::model_prefetch::instance().update( start, true );
 		GfxRenderer->Collect_Start_Textures( false );
-		m_geometrytotal = streamer.pending();
+		m_geometrytotal = geometry ? streamer.pending() : 0;
 	}
 	// the geometry handed to the banks, the data of the textures read by their workers, then the textures made on the gpu
-	auto left { streamer.finish( std::chrono::milliseconds { 50 } ) + GfxRenderer->Textures_Being_Read() };
+	auto left { ( geometry ? streamer.finish( std::chrono::milliseconds { 50 } ) : 0 ) + GfxRenderer->Textures_Being_Read() };
 	if( left == 0 ) {
 		left = GfxRenderer->Make_Start_Textures();
 	}

@@ -117,6 +117,8 @@ public:
     virtual auto load( bank_data &Data, bool const Plain, std::string &Error ) const -> bool = 0;
     // what the data is of, for the log
     virtual auto name() const -> std::string const & = 0;
+    // whether the loads fail till the data is set up anew (the file was replaced since): the bank isn't tried again. any thread
+    virtual auto FailsForGood() const -> bool { return false; }
 };
 
 // whether the data of a streamed bank is there
@@ -213,14 +215,14 @@ public:
             return count; }
     // frees subclass-specific resources associated with the bank, typically called when the bank wasn't in use for a period of time
     void release();
-    // provides direct access to index data of specfied chunk
-    auto indices( gfx::geometry_handle const &Geometry ) const -> gfx::index_array const &;
+    // provides direct access to index data of specfied chunk. the data of a streamed bank is loaded for those who read it (load_now())
+    auto indices( gfx::geometry_handle const &Geometry ) -> gfx::index_array const &;
 	// the positions of the vertices of specified chunk, without the basic_vertex of a chunk of the compact layout being made
-	auto positions( gfx::geometry_handle const &Geometry ) const -> gfx::position_array;
+	auto positions( gfx::geometry_handle const &Geometry ) -> gfx::position_array;
 	// provides direct access to vertex data of specfied chunk
-	auto vertices( gfx::geometry_handle const &Geometry ) const -> gfx::vertex_array const &;
+	auto vertices( gfx::geometry_handle const &Geometry ) -> gfx::vertex_array const &;
 	// provides direct access to vertex user data of specfied chunk
-	auto userdata( gfx::geometry_handle const &Geometry ) const -> gfx::userdata_array const &;
+	auto userdata( gfx::geometry_handle const &Geometry ) -> gfx::userdata_array const &;
     // primitive type of specified chunk, 0 if there's no such chunk
     auto type( gfx::geometry_handle const &Geometry ) const -> unsigned int;
     // what the chunks keep in the process (a copy of what went to the gpu), added to the counts: chunks and vertex bytes, index bytes,
@@ -246,7 +248,7 @@ public:
     // a streamed bank noted as used, and asked of the streamer without being drawn (the prefetch). any thread
     void touch( float const Priority );
     // the data of a streamed bank loaded now by the thread which asks, unless it's there; Pin keeps it for good
-    void load_now( bool const Pin ) const;
+    void load_now( bool const Pin );
     // the streamer: a load begun for an absent bank. returns: false when the bank isn't absent
     auto begin_load( float const Priority ) -> bool;
     // the streamer: the data of a load begun at Epoch taken, unless the bank was let go of or loaded since. returns: whether it was taken
@@ -336,7 +338,8 @@ private:
     virtual auto compact_layout_() const -> bool { return false; }
     // a load of a streamed bank failed, with the locks held: the bank draws nothing and is tried again later (retry_due_())
     void note_failure_();
-    // whether a failed bank is to be tried again: 5 s after its first failure, twice as long after each one that follows, up to 5 min
+    // whether a failed bank is to be tried again: 5 s after its first failure, twice as long after each one that follows, up to 5 min;
+    // never when its source fails for good
     auto retry_due_() const -> bool;
 
 // members:

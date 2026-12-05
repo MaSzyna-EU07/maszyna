@@ -1683,6 +1683,12 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         Input >> m_animationsubmodel;
         m_animationtype = channel_animation;
         Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no value: the channel is set to 0, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 0.0;
+            ErrorLog( std::format( "Bad event: \"{}\" (type: {}) gives no value for channel \"{}\", it's set to 0", m_name, type(), m_animationsubmodel ) );
+            return;
+        }
         Input >> m_animationparams[ 0 ];
     }
     else if( token.ends_with(".vmd") ) // na razie tu, może będzie inaczej

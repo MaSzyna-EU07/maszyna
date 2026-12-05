@@ -169,6 +169,9 @@ public:
         material( material_handle const Material ) const { return m_materials[ Material ]; }
     opengl_material &
         material( material_handle const Material ) { return m_materials[ Material ]; }
+    // the number of the materials, the null one included: a valid handle is below it
+    std::size_t
+        size() const { return m_materials.size(); }
     // material updates executed when environment changes
     // TODO: registerable callbacks in environment manager
     void

@@ -66,7 +66,8 @@ bool compact_layout_usable();
 class vulkan14_geometrybank : public gfx::geometry_bank
 {
   public:
-	explicit vulkan14_geometrybank(resources const &Resources) : m_resources(Resources) {}
+	// Skinned: the plain vertex buffer is written by the skinning in a compute shader too (vulkan14skinning.cpp)
+	explicit vulkan14_geometrybank(resources const &Resources, bool const Skinned = false) : m_resources(Resources), m_skinned(Skinned) {}
 	~vulkan14_geometrybank() override;
 
 	// the chunk with its data on the gpu: uploaded now when it changed since the last time. false: nothing to draw.
@@ -117,6 +118,7 @@ class vulkan14_geometrybank : public gfx::geometry_bank
 	bool make_buffers(void const *Vertices, VkDeviceSize VertexBytes, std::vector<gfx::vertex_userdata> const &Userdata, gfx::compact_array const *Attributes, std::vector<gfx::basic_index> const &Indices);
 
 	resources const &m_resources;
+	bool m_skinned{false}; // the bank of the skinned geometry (gfx::skin_cache): its plain vertex buffer is a storage buffer too
 	// basic_vertex, or the positions of the compact layout
 	std::shared_ptr<buffer> m_vertices;
 	std::shared_ptr<buffer> m_userdata;

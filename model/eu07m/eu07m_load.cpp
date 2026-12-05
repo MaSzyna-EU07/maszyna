@@ -119,8 +119,9 @@ constexpr unsigned parallel_thread_limit{8};
 // fills the submodels from the nodes of the model
 class submodel_builder {
   public:
-	submodel_builder(eu07m::model const &Model, std::vector<std::string> &Textures, std::vector<std::string> &Names, std::vector<float4x4> &Matrices)
-	    : m_model(Model), m_textures(Textures), m_names(Names), m_matrices(Matrices), m_transforms(eu07m::local_transforms(Model)) {
+	submodel_builder(std::string_view FileName, eu07m::model const &Model, std::vector<std::string> &Textures, std::vector<std::string> &Names, std::vector<float4x4> &Matrices)
+	    : m_filename(FileName), m_model(Model), m_textures(Textures), m_names(Names), m_matrices(Matrices), m_transforms(eu07m::local_transforms(Model)),
+	      m_meshesreported(Model.meshes.size(), false) {
 		// texture 0 is "none" in the submodels
 		m_textures.emplace_back();
 	}
@@ -139,13 +140,17 @@ class submodel_builder {
 	void indices(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const;
 	void skinned(eu07m::primitive_record const &Primitive, TSubModel &Submodel) const;
 	int texture(std::string_view Name);
+	// a mesh of more than one primitive told in the log, once: only its first primitive becomes the geometry of the submodel
+	void reportUndrawnPrimitives(std::uint32_t Index);
 
+	std::string_view m_filename; // for the log
 	eu07m::model const &m_model;
 	std::vector<std::string> &m_textures;
 	std::vector<std::string> &m_names;
 	std::vector<float4x4> &m_matrices;
 	std::vector<glm::mat4> m_transforms;
 	std::vector<geometry_job> m_jobs;
+	std::vector<bool> m_meshesreported; // the meshes reportUndrawnPrimitives() told of
 	int m_vertexoffset{0};
 	int m_indexoffset{0};
 
@@ -186,6 +191,7 @@ void submodel_builder::build(std::uint32_t const Index, TSubModel &Submodel) {
 	}
 	if (node.mesh >= 0) {
 		auto const &mesh{m_model.meshes[node.mesh]};
+		reportUndrawnPrimitives(Index);
 		if (mesh.primitive_count > 0)
 			geometry(m_model.primitives[mesh.primitive_first], parts, Submodel);
 	}
@@ -209,6 +215,18 @@ void submodel_builder::transform(std::uint32_t const Index, TSubModel &Submodel)
 	}
 	Submodel.iMatrix = static_cast<int>(m_matrices.size());
 	m_matrices.emplace_back(glm::value_ptr(m_transforms[Index]));
+}
+
+void submodel_builder::reportUndrawnPrimitives(std::uint32_t const Index) {
+	auto const &node{m_model.nodes[Index]};
+	auto const meshindex{static_cast<std::size_t>(node.mesh)};
+	auto const &mesh{m_model.meshes[meshindex]};
+	if ((mesh.primitive_count <= 1) || m_meshesreported[meshindex])
+		return;
+	m_meshesreported[meshindex] = true;
+	auto const nodename{node.name != eu07m::no_index ? std::string{m_model.string(node.name)} : std::format("#{}", Index)};
+	ErrorLog(std::format("Bad model: \"{}\": the mesh of the node \"{}\" has {} primitives, only the first one is drawn", m_filename, nodename, mesh.primitive_count),
+	         logtype::model);
 }
 
 int submodel_builder::texture(std::string_view const Name) {
@@ -532,7 +550,9 @@ class streamed_geometry : public gfx::geometry_source {
 			return false;
 		}
 		if (result.content_hash != m_hash) {
-			Error = "the file changed since the model was loaded";
+			// read again it would fail the same way: the bank isn't tried again (FailsForGood())
+			m_replaced.store(true, std::memory_order_relaxed);
+			Error = "the file was replaced while the game runs, the model stays hidden until the next start or until it's loaded again";
 			return false;
 		}
 		auto const primitives{eu07m::drawn_primitives(model)};
@@ -548,6 +568,9 @@ class streamed_geometry : public gfx::geometry_source {
 	}
 	std::string const &name() const override {
 		return m_path;
+	}
+	bool FailsForGood() const override {
+		return m_replaced.load(std::memory_order_relaxed);
 	}
 
   private:
@@ -578,6 +601,7 @@ class streamed_geometry : public gfx::geometry_source {
 	std::string m_path;
 	std::uint64_t m_hash;
 	std::vector<unsigned int> m_types; // of the chunks
+	mutable std::atomic<bool> m_replaced{false}; // the file has another content than the model was loaded from
 };
 
 // the kind of geometry of the chunk of a submodel, as finish_binary() gives it
@@ -661,7 +685,7 @@ bool TModel3d::LoadFromEU07M(std::string const &FileName, bool const dynamic) {
 	Matrices.reserve(model.nodes.size());
 	iSubModelsCount = static_cast<int>(model.nodes.size());
 	Root = new TSubModel[model.nodes.size()];
-	submodel_builder builder{model, Textures, Names, Matrices};
+	submodel_builder builder{FileName, model, Textures, Names, Matrices};
 	try {
 		for (std::uint32_t idx = 0; idx < model.nodes.size(); ++idx)
 			builder.build(idx, Root[idx]);

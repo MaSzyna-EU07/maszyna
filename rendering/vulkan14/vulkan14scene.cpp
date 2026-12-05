@@ -1276,13 +1276,23 @@ void vulkan14_renderer::bind_compute_set(vk14::compute_kernel const &Kernel)
 
 gfx::geometrybank_handle vulkan14_renderer::Create_Bank()
 {
+	return makeBank(false);
+}
+
+gfx::geometrybank_handle vulkan14_renderer::Create_Skinning_Bank()
+{
+	return makeBank(true);
+}
+
+gfx::geometrybank_handle vulkan14_renderer::makeBank(bool const Skinned)
+{
 	// made while no walk of the passes draws (gfx::walk_sync)
 	gfx::walk_sync::change change;
 	if (!m_context)
 	{
 		return m_geometry.register_bank(std::make_unique<null_geometrybank>());
 	}
-	auto bank{std::make_unique<vk14::vulkan14_geometrybank>(m_context->resources)};
+	auto bank{std::make_unique<vk14::vulkan14_geometrybank>(m_context->resources, Skinned)};
 	auto *raw{bank.get()};
 	auto const handle{m_geometry.register_bank(std::move(bank))};
 	if (m_banks.size() < handle.bank)
@@ -1316,7 +1326,8 @@ std::vector<std::string> vulkan14_renderer::Memory_Report()
 
 bool vulkan14_renderer::Streams_Geometry() const
 {
-	return Global.modelstreaming && m_context;
+	// only the models of the .ng3d files are streamed: with modelformat legacy there's nothing to stream
+	return Global.modelformat_eu07m && Global.modelstreaming && m_context;
 }
 
 void vulkan14_renderer::Stream_Bank(gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source)

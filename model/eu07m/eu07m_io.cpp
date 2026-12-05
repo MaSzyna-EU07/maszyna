@@ -648,6 +648,80 @@ bool file_reader::dispatch(section_entry const &Entry, section_bytes const &Sect
 	return true;
 }
 
+// the elements the streams of a model read by its structure alone will have: those of its sections, and those of the primitives the
+// store of the family holds (insert_blocks() puts them back in their places when the streams are read)
+struct stream_sizes {
+	std::uint64_t vertices{0};
+	std::uint64_t indices16{0};
+	std::uint64_t indices32{0};
+};
+
+bool is_indexed(primitive_record const &Primitive) {
+	return (Primitive.flags & primitive_flags::indexed) != 0;
+}
+
+bool is_index32(primitive_record const &Primitive) {
+	return (Primitive.flags & primitive_flags::index32) != 0;
+}
+
+stream_sizes sizes_of_streams(model const &Model, std::vector<section_entry> const &Sections) {
+	stream_sizes sizes;
+	for (auto const &entry : Sections) {
+		if (entry.id == section::positions)
+			sizes.vertices += entry.size / sizeof(position);
+		else if (entry.id == section::indices16)
+			sizes.indices16 += entry.size / sizeof(std::uint16_t);
+		else if (entry.id == section::indices32)
+			sizes.indices32 += entry.size / sizeof(std::uint32_t);
+	}
+	for (auto const &reference : Model.geometry_references) {
+		if (reference.primitive >= Model.primitives.size())
+			continue;
+		auto const &primitive{Model.primitives[reference.primitive]};
+		sizes.vertices += primitive.vertex_count;
+		if (false == is_indexed(primitive))
+			continue;
+		if (is_index32(primitive))
+			sizes.indices32 += primitive.index_count;
+		else
+			sizes.indices16 += primitive.index_count;
+	}
+	return sizes;
+}
+
+// the structure read without the streams (the streaming of the geometry), whose validation has no streams to check the primitives
+// against: their counts checked against the sizes of the streams in the table of the sections, and the vertices and the indices of the
+// primitives of the nodes against the int offsets the loader adds them up into. returns: the fault, empty when there's none
+std::string stream_ranges_fault(model const &Model, std::vector<section_entry> const &Sections) {
+	auto const sizes{sizes_of_streams(Model, Sections)};
+	for (std::size_t idx = 0; idx < Model.primitives.size(); ++idx) {
+		auto const &primitive{Model.primitives[idx]};
+		if (std::uint64_t{primitive.base_vertex} + primitive.vertex_count > sizes.vertices)
+			return std::format("primitive {} has vertices out of range", idx);
+		if (false == is_indexed(primitive))
+			continue;
+		if (std::uint64_t{primitive.first_index} + primitive.index_count > (is_index32(primitive) ? sizes.indices32 : sizes.indices16))
+			return std::format("primitive {} has indices out of range", idx);
+	}
+	// each node with a mesh gets the first primitive of it (the loader of the game)
+	constexpr auto limit{static_cast<std::uint64_t>(std::numeric_limits<int>::max())};
+	std::uint64_t vertices{0};
+	std::uint64_t indices{0};
+	for (auto const &node : Model.nodes) {
+		if ((node.mesh < 0) || (static_cast<std::size_t>(node.mesh) >= Model.meshes.size()))
+			continue;
+		auto const &mesh{Model.meshes[static_cast<std::size_t>(node.mesh)]};
+		if ((mesh.primitive_count == 0) || (mesh.primitive_first >= Model.primitives.size()))
+			continue;
+		auto const &primitive{Model.primitives[mesh.primitive_first]};
+		vertices += primitive.vertex_count;
+		indices += is_indexed(primitive) ? primitive.index_count : 0u;
+		if ((vertices > limit) || (indices > limit))
+			return "the nodes have more vertices or indices than a model can hold";
+	}
+	return {};
+}
+
 read_result file_reader::run(model &Model) {
 	Model = model{};
 	file_header header;
@@ -705,6 +779,13 @@ read_result file_reader::read_sections(file_header const &Header, std::vector<se
 	if (auto const faults{validate(Model, 1, m_options.streams ? validate_scope::whole : validate_scope::structure)}; false == faults.empty()) {
 		Model = model{};
 		return {false, faults.front()};
+	}
+	if (m_options.streams) {
+		return result;
+	}
+	if (auto fault{stream_ranges_fault(Model, Sections)}; false == fault.empty()) {
+		Model = model{};
+		return {false, std::move(fault)};
 	}
 	return result;
 }

@@ -3308,7 +3308,8 @@ std::vector<std::string> opengl46_renderer::Memory_Report()
 
 bool opengl46_renderer::Streams_Geometry() const
 {
-	return Global.modelstreaming;
+	// only the models of the .ng3d files are streamed: with modelformat legacy there's nothing to stream
+	return Global.modelformat_eu07m && Global.modelstreaming;
 }
 
 void opengl46_renderer::Stream_Bank( gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source )

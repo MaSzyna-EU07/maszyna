@@ -247,9 +247,10 @@ bool vulkan14_geometrybank::make_buffers(void const *Vertices, VkDeviceSize cons
 		m_bytes += Size;
 		return true;
 	};
-	// the vertices of the plain layout may be written by the skinning in a compute shader (vulkan14skinning.cpp)
+	// the vertices of the plain layout of the bank of the skinned geometry are written by the skinning in a compute shader
+	// (vulkan14skinning.cpp)
 	VkBufferUsageFlags vertexusage{VK_BUFFER_USAGE_VERTEX_BUFFER_BIT};
-	if (Attributes == nullptr)
+	if (m_skinned && (Attributes == nullptr))
 	{
 		vertexusage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 	}

@@ -4756,7 +4756,7 @@ void vulkan14_renderer::Prefetch_Textures(TModel3d *Model, material_data const *
 
 void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::dvec3 const &Origin)
 {
-	if ((Material <= 0) || (false == Prefetches_Textures()))
+	if ((Material <= 0) || (static_cast<std::size_t>(Material) >= m_materials.size()) || (false == Prefetches_Textures()))
 	{
 		return;
 	}

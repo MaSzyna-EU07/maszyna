@@ -851,12 +851,13 @@ int eu07_application::run()
 		Timer::subsystem.loop_terrain.stop();
 
 		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
-		// banks it was read for, and let go of where it's unused
-		if ((Global.modelstreaming && GfxRenderer->Streams_Geometry()) || GfxRenderer->Prefetches_Textures())
+		// banks it was read for, and let go of where it's unused. the textures read ahead (gfx.textures.streaming) go by their own setting
 		{
-			if (simulation::is_ready)
+			auto const streamsgeometry{GfxRenderer->Streams_Geometry()};
+			if (simulation::is_ready && (streamsgeometry || GfxRenderer->Prefetches_Textures()))
 				gfx::model_prefetch::instance().update(Global.pCamera.Pos, false);
-			gfx::geometry_streamer::instance().update();
+			if (streamsgeometry)
+				gfx::geometry_streamer::instance().update();
 		}
 
 		Timer::subsystem.loop_tasks.start();

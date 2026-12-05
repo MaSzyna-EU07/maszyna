@@ -133,7 +133,8 @@ void skin_cache::make(entry &Cached)
 {
 	if (m_bank == null_handle)
 	{
-		m_bank = GfxRenderer->Create_Bank();
+		// the gpu writes the moved vertices over those of the bank (Skin_Geometry())
+		m_bank = GfxRenderer->Create_Skinning_Bank();
 	}
 	// the renderer takes the arrays over
 	auto vertices{Cached.source->rest};

@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/skyocclusion.h"
 #include "rendering/common/skincache.h"
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <string>
@@ -1037,7 +1038,7 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 		if( m_instancecullpass && bucket_has_lights( instancebucket ) ) {
 			// the culling of the gpu takes the light states of the instances from their records. only the first pass of the frame has
 			// them to refresh (Refresh_Light_Records() checks again under the lock), so the others don't stop the walkers for it
-			gfx::walk_sync::change change { instancebucket.lightsframe != m_framestamp };
+			gfx::walk_sync::change change { instancebucket.lightsframe.load( std::memory_order_relaxed ) != m_framestamp };
 			Refresh_Light_Records( instancebucket );
 		}
 		if( buckettests && Bucket_Culled( instancebucket ) ) {
@@ -1079,8 +1080,8 @@ bool scene_walk::bucket_has_lights( scene::basic_cell::instance_bucket const &Bu
 void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const &Bucket )
 {
 	// once a frame, by the first pass which gets to the bucket
-	if( ( Bucket.records.size() != Bucket.instances.size() ) || ( Bucket.lightsframe == m_framestamp ) ) { return; }
-	Bucket.lightsframe = m_framestamp;
+	if( ( Bucket.records.size() != Bucket.instances.size() ) || ( Bucket.lightsframe.load( std::memory_order_relaxed ) == m_framestamp ) ) { return; }
+	Bucket.lightsframe.store( m_framestamp, std::memory_order_relaxed );
 	for( std::size_t idx = 0; idx < Bucket.instances.size(); ++idx ) {
 		auto *instance { Bucket.instances[ idx ] };
 		if( instance == nullptr ) { continue; }
@@ -1376,8 +1377,10 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		// The rotation and scale part comes from the record, the translation goes into its last
 		// column. The scale is folded in so the GPU-instanced path produces visually identical output
 		// to the regular per-instance path; the shader applies it via effective_modelview = instance_mv * model_local.
+		// the w of the first column carries the light word of a lit instance (Refresh_Light_Records()), so it's zeroed here as
+		// instance_cull.comp does, or view * root would be sheared by it; the word goes into the modelview below
 		glm::mat4 const root {
-			record.rotationscale[ 0 ],
+			glm::vec4( glm::vec3( record.rotationscale[ 0 ] ), 0.f ),
 			record.rotationscale[ 1 ],
 			record.rotationscale[ 2 ],
 			glm::vec4( glm::vec3( location - m_renderpass.pass_camera.position() ), 1.f ) };

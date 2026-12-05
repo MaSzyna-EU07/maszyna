@@ -493,7 +493,7 @@ geometry_bank::release() {
 
 // provides direct access to indexdata of specfied chunk
 index_array const &
-geometry_bank::indices( gfx::geometry_handle const &Geometry ) const {
+geometry_bank::indices( gfx::geometry_handle const &Geometry ) {
 
     // the data of a streamed bank is loaded for those who read it
     if( state() != residency::resident ) { load_now( false ); }
@@ -503,8 +503,10 @@ geometry_bank::indices( gfx::geometry_handle const &Geometry ) const {
 // the positions of the vertices of specified chunk: of a chunk of the compact layout its stream as it is, without making the
 // basic_vertex of it which vertices() keeps for good
 position_array
-geometry_bank::positions( gfx::geometry_handle const &Geometry ) const {
+geometry_bank::positions( gfx::geometry_handle const &Geometry ) {
 
+    // the data of a streamed bank is loaded for those who read it, as for vertices()
+    if( state() != residency::resident ) { load_now( false ); }
     auto const &chunk { geometry_bank::chunk( Geometry ) };
     std::scoped_lock lock { m_decodemutex };
     if( chunk.compact() ) {
@@ -520,7 +522,7 @@ geometry_bank::positions( gfx::geometry_handle const &Geometry ) const {
 
 // provides direct access to vertex data of specfied chunk
 vertex_array const &
-geometry_bank::vertices( gfx::geometry_handle const &Geometry ) const {
+geometry_bank::vertices( gfx::geometry_handle const &Geometry ) {
 
     if( state() != residency::resident ) { load_now( false ); }
     auto const &chunk { geometry_bank::chunk( Geometry ) };
@@ -552,7 +554,7 @@ geometry_bank::primitive( gfx::geometry_handle const &Geometry ) const {
 
 // provides direct access to vertex user data of specfied chunk
 userdata_array const &
-geometry_bank::userdata( gfx::geometry_handle const &Geometry ) const {
+geometry_bank::userdata( gfx::geometry_handle const &Geometry ) {
 
     if( state() != residency::resident ) { load_now( false ); }
 	return geometry_bank::chunk( Geometry ).userdata;
@@ -623,6 +625,7 @@ geometry_bank::note_failure_() {
 bool
 geometry_bank::retry_due_() const {
 
+    if( ( m_source != nullptr ) && m_source->FailsForGood() ) { return false; }
     auto const failures { m_failures.load( std::memory_order_relaxed ) };
     auto const doublings { std::min<std::uint32_t>( failures > 0 ? failures - 1 : 0, 6 ) };
     auto const wait { std::min<std::uint32_t>( 5'000u << doublings, 300'000u ) };
@@ -708,14 +711,12 @@ geometry_bank::evict() {
 
 // the data of a streamed bank loaded now by the thread which asks
 void
-geometry_bank::load_now( bool const Pin ) const {
+geometry_bank::load_now( bool const Pin ) {
 
     if( false == streamed() ) { return; }
-    // the data is a part of the bank as it's read, though not of what the bank is to those who read it: a const bank is filled too
-    auto &bank { const_cast<geometry_bank &>( *this ) };
     std::scoped_lock loadlock { m_loadmutex };
     if( Pin ) {
-        bank.m_pinned.store( true, std::memory_order_relaxed );
+        m_pinned.store( true, std::memory_order_relaxed );
     }
     // a failed bank is read again here as touch() would ask for it again: once in a while
     if( auto const current { state() }; ( current == residency::resident ) || ( ( current == residency::failed ) && ( false == retry_due_() ) ) ) { return; }
@@ -727,14 +728,14 @@ geometry_bank::load_now( bool const Pin ) const {
     std::scoped_lock lock { m_buildmutex, m_decodemutex };
     if( state() == residency::resident ) { return; }
     if( ( false == loaded ) || ( data.size() != m_chunks.size() ) ) {
-        bank.note_failure_();
+        note_failure_();
         if( failures() == 1 ) {
             geometry_streamer::instance().report_failure( m_source->name(), loaded ? std::string { "its parts aren't those it had when it was loaded" } : error );
         }
         return;
     }
-    bank.take_( data );
-    geometry_streamer::instance().register_resident( bank );
+    take_( data );
+    geometry_streamer::instance().register_resident( *this );
 }
 
 // geometry bank manager, holds collection of geometry banks
