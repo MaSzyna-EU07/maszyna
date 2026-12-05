@@ -18,7 +18,8 @@ http://mozilla.org/MPL/2.0/.
 // tom II, 6.5-6.6): where their axes are nominally 3.50 m apart, more where a track lies there in a curve under 250 m, by the
 // widening of the gauge from its radius on the side of the other track, the widenings of both summed when both do; and as
 // Ie-1 wants the cant taken in, by the leaning of the cars of a track on its cant when they lean towards the other one (bD of
-// the same table)
+// the same table). the W17 tool of the editor (editor/editorTrackTrace.hpp) and the fouling zones of the flank contacts
+// (vehicle/dynamic/flankzones.h) both find it here
 namespace fouling
 {
 

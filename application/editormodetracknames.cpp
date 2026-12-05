@@ -92,8 +92,7 @@ void editor_mode::render_track_names_window()
 		check_track_names(false);
 	ImGui::SameLine();
 	ImGui::TextDisabled(STR_C("Tracks: %zu"), m_track_names.size());
-	auto constexpr flags{ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable};
-	if (ImGui::BeginTable("##tracknamesascii", 5, flags))
+	if (auto constexpr flags{ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable}; ImGui::BeginTable("##tracknamesascii", 5, flags))
 	{
 		ImGui::TableSetupScrollFreeze(0, 1);
 		ImGui::TableSetupColumn(STR_C("Name"));

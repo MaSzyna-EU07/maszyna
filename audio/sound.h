@@ -147,6 +147,9 @@ public:
         range( float const Range );
     float
         range() const;
+    // sets the main sound of the emitter to specified buffer, such as one made by the code
+    void
+        main_buffer( audio::buffer_handle const Buffer );
 
 // members
     float m_amplitudefactor { 1.f }; // helper, value potentially used by gain calculation

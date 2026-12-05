@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "scene/scenenode.h"
+#include "scene/scenerytext.h"
 
 #include <filesystem>
 #include <limits>
@@ -48,18 +49,6 @@ struct layer_context
 	// reverse of to_local()
 	glm::dvec3 to_world(glm::dvec3 Location) const;
 	bool matches(layer_context const &Other) const;
-};
-
-// location of a piece of text in a scenery file, as byte offsets
-struct source_span
-{
-	std::streamoff begin{-1};
-	std::streamoff end{-1};
-
-	bool valid() const
-	{
-		return begin >= 0 && end > begin;
-	}
 };
 
 // include directive bringing a scenery file into another one

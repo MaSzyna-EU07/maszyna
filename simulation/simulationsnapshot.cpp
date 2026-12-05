@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "simulation/simulationsnapshot.h"
 
+#include "physics/bufferstop.h"
 #include "utilities/parser.h"
 
 #include <algorithm>
@@ -92,8 +93,9 @@ std::string_view heading(std::string_view const Type)
 	    entry{"weather", "weather"},
 	    entry{"random", "random number engine"},
 	    entry{"memcell", "memory cells: text, value 1, value 2"},
-	    entry{"switch", "switches: the path set"},
+	    entry{"switch", "switches: the path set, the damage of a run through"},
 	    entry{"track", "tracks changed by events: speed limit, damage"},
+	    entry{"bufferstop", "buffer stops a vehicle met: absorber, slid, crush, demolished, overrun, ridden up, peak force, the contact under way"},
 	    entry{"crossing", "road crossings: the way through which was taken last"},
 	    entry{"madetrack", "tracks made on the run where a track of the scenery ends: turning loops, derailing tracks"},
 	    entry{"powersource", "traction power sources: voltage, current, admittance now and before, output, fuses, their timer and count"},
@@ -101,7 +103,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"event", "queued events: seconds left, the vehicle which set them off"},
 	    entry{"launcher", "event launchers: their timers"},
 	    entry{"model", "lights of the models which events switch: the signals"},
-	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery"},
+	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
 	    entry{"player", "the vehicle of the player"},
 	};
@@ -737,6 +739,121 @@ std::string fingerprint_changes(record const &Saved, record const &Now)
 	return changed;
 }
 
+namespace
+{
+
+// what a stop went through, in the order of its key: the stroke of the absorber, the slide, the crush of the frame,
+// demolished, overrun, ridden up, the peak force, what the buffers took in, their force and deflection, sliding
+constexpr std::size_t buffer_stop_numbers{11};
+// of those, the depths and the forces which can't be below zero
+constexpr std::array buffer_stop_magnitudes{std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{6}, std::size_t{7}};
+// the numbers of a hit: the end of the track, the speed, the worst outcome, the crush of the end, reported, pending
+constexpr std::size_t buffer_stop_hit_numbers{6};
+
+double flag(bool const Value)
+{
+	return Value ? 1.0 : 0.0;
+}
+
+} // namespace
+
+void set_buffer_stop(record &Entry, int const End, bufferstop::state const &State)
+{
+	if (false == State.touched())
+		return;
+	Entry.set(std::format("end{}", End + 1), numbers_text(std::array{State.absorber, State.slid, State.crush, flag(State.demolished), flag(State.overrun), flag(State.climbed), State.peak_force,
+	                                                                  State.absorbed, State.elastic.force, State.elastic.deflection, flag(State.sliding)}));
+}
+
+bool read_buffer_stop(record const &Entry, int const End, bufferstop::state &State)
+{
+	auto const key{std::format("end{}", End + 1)};
+	if (false == Entry.has(key))
+		return false;
+	auto const values{text_numbers(Entry.text(key))};
+	if (values.size() != buffer_stop_numbers)
+	{
+		Entry.refuse(key, "it isn't the eleven numbers of a buffer stop");
+		return false;
+	}
+	if (false == std::ranges::all_of(values, [](double const Value) { return std::isfinite(Value); }) ||
+	    std::ranges::any_of(buffer_stop_magnitudes, [&values](std::size_t const Index) { return values[Index] < 0.0; }))
+	{
+		Entry.refuse(key, "a depth or a force of the stop is below zero or not finite");
+		return false;
+	}
+	State.absorber = values[0];
+	State.slid = values[1];
+	State.crush = values[2];
+	State.demolished = values[3] != 0.0;
+	State.overrun = values[4] != 0.0;
+	State.climbed = values[5] != 0.0;
+	State.peak_force = values[6];
+	State.absorbed = values[7];
+	State.elastic.force = values[8];
+	State.elastic.deflection = values[9];
+	State.sliding = values[10] != 0.0;
+	return true;
+}
+
+void set_buffer_stop_hit(record &Entry, int const Side, buffer_stop_hit const &Hit)
+{
+	auto const key{std::format("bufferstop{}", Side)};
+	Entry.set(key, Hit.track);
+	Entry.set(key + "hit", numbers_text(std::array{static_cast<double>(Hit.end), Hit.speed, static_cast<double>(Hit.worst), Hit.crush, flag(Hit.reported), flag(Hit.pending)}));
+}
+
+std::optional<buffer_stop_hit> read_buffer_stop_hit(record const &Entry, int const Side)
+{
+	auto const key{std::format("bufferstop{}", Side)};
+	if (false == Entry.has(key))
+		return std::nullopt;
+	auto const values{text_numbers(Entry.text(key + "hit"))};
+	if (values.size() != buffer_stop_hit_numbers)
+	{
+		Entry.refuse(key + "hit", "it isn't the six numbers of a hit on a buffer stop");
+		return std::nullopt;
+	}
+	auto const end{whole_number(values[0], 0, 1)};
+	auto const worst{whole_number(values[2], 0, static_cast<int>(bufferstop::outcome::overrun))};
+	if (false == end.has_value() || false == worst.has_value() || false == std::isfinite(values[1]) || false == std::isfinite(values[3]))
+	{
+		Entry.refuse(key + "hit", "the end of the track or the outcome isn't one");
+		return std::nullopt;
+	}
+	buffer_stop_hit hit;
+	hit.track = Entry.text(key);
+	hit.end = *end;
+	hit.speed = values[1];
+	hit.worst = *worst;
+	hit.crush = values[3];
+	hit.reported = values[4] != 0.0;
+	hit.pending = values[5] != 0.0;
+	return hit;
+}
+
+void set_switch_damage(record &Entry, switch_damage const &Damage)
+{
+	if (false == Damage.runthrough)
+		return;
+	Entry.set("runthrough", true);
+	if (Damage.told)
+		Entry.set("runthroughtold", true);
+	if (Damage.splittold)
+		Entry.set("runthroughsplittold", true);
+}
+
+switch_damage read_switch_damage(record const &Entry)
+{
+	switch_damage damage;
+	Entry.get("runthrough", damage.runthrough);
+	if (false == damage.runthrough)
+		return damage;
+	Entry.get("runthroughtold", damage.told);
+	Entry.get("runthroughsplittold", damage.splittold);
+	return damage;
+}
+
 std::string free_file(std::string const &File)
 {
 	std::error_code error;
@@ -753,6 +870,51 @@ std::string free_file(std::string const &File)
 		file = std::format("{}_{}{}", stem, number, extension);
 	}
 	return file;
+}
+
+void set_flank_contacts(record &Entry, std::vector<flank_contact> const &Contacts)
+{
+	if (Contacts.empty())
+		return;
+	Entry.set("flankcontacts", Contacts.size());
+	for (std::size_t index = 0; index < Contacts.size(); ++index)
+	{
+		auto const &contact{Contacts[index]};
+		Entry.set(std::format("flankcontact{}", index), contact.other);
+		Entry.set(std::format("flankcontact{}state", index),
+		          numbers_text(std::array{contact.climb1, contact.climb2, contact.depth, contact.force, contact.ratio1, contact.ratio2}));
+	}
+}
+
+std::vector<flank_contact> read_flank_contacts(record const &Entry)
+{
+	std::vector<flank_contact> contacts;
+	auto const count{read_count(Entry, "flankcontacts")};
+	if (false == count.has_value())
+		return contacts;
+	for (std::size_t index = 0; index < *count; ++index)
+	{
+		auto const key{std::format("flankcontact{}", index)};
+		auto const statekey{key + "state"};
+		auto const other{Entry.text(key)};
+		if (other.empty())
+		{
+			Entry.refuse(key, "a flank contact without the other vehicle");
+			continue;
+		}
+		// each of the six has to be a number, finite and not below 0: text_numbers() leaves out what isn't a number
+		auto const state{Entry.text(statekey)};
+		auto const numbers{text_numbers(state)};
+		auto const parts{state.empty() ? std::size_t{0} : static_cast<std::size_t>(std::ranges::count(state, ',')) + 1};
+		if (parts != numbers.size() || numbers.size() != 6 ||
+		    false == std::ranges::all_of(numbers, [](double const Number) { return std::isfinite(Number) && Number >= 0.0; }))
+		{
+			Entry.refuse(statekey, "the state of a flank contact has to be six numbers, finite and not below 0");
+			continue;
+		}
+		contacts.push_back({other, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]});
+	}
+	return contacts;
 }
 
 } // namespace simulation::snapshot

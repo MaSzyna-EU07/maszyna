@@ -555,7 +555,6 @@ private:
     std::pair<double, double> VelLimitLastDist { 0.0, 0.0 }; // distance to velocity change point
     double SwitchClearDist { 0.0 }; // distance to point after farthest detected switch
     double SignalAreaEndDist { -1.0 }; // distance the train has to go to be past the nearest end of an interlocking area, -1 when none is in the scan
-    int iDirection = 0; // kierunek jazdy względem sprzęgów pojazdu, w którym siedzi AI (1=przód,-1=tył)
     int iDirectionOrder = 0; //żadany kierunek jazdy (służy do zmiany kierunku)
     // the position of the independent brake the AI asks for, kept while SetTimeControllers() has the handle of a valve
     // worked by time at fill, lap or release instead
@@ -617,6 +616,13 @@ private:
     RunningBrakeTest brakeTest;
     double LastReactionTime = 0.0;
     double fActionTime = 0.0; // czas używany przy regulacji prędkości i zamykaniu drzwi
+    // what the update of the vehicle reads and writes in every frame along with the timers above, kept next to them: the
+    // timers of the log were past the timetable at the end of the driver, the others each on a line of the cache of its own
+    double LastUpdatedTime = 0.0; // czas od ostatniego logu
+    double ElapsedTime = 0.0; // czas od poczatku logu
+    double dMoveLen = 0.0; // odległość przejechana od ostatniego sprawdzenia tabelki
+    int iDirection = 0; // kierunek jazdy względem sprzęgów pojazdu, w którym siedzi AI (1=przód,-1=tył)
+    bool PhysicsLogBegun = false; // its log was begun, by this driver
     double m_radiocontroltime{ 0.0 }; // timer used to control speed of radio operations
     TAction eAction{ TAction::actUnknown }; // aktualny stan
     std::list< std::tuple<driver_hint, hintpredicate, float> > m_hints; // queued ai operations
@@ -730,7 +736,6 @@ private:
     static constexpr std::size_t npos{ std::numeric_limits<std::size_t>::max() };
     std::size_t SemNextIndex{ npos };
     std::size_t SemNextStopIndex{ npos };
-    double dMoveLen = 0.0; // odległość przejechana od ostatniego sprawdzenia tabelki
     // a PointVelocity limit latched when the head passed its cell. kept apart from the speed table, which is built
     // anew on a change of direction, a change of the consist or a takeover, and measured by the movement in the world,
     // so stopping, backing up and going on between the cell and the point keeps it
@@ -833,10 +838,7 @@ private:
     void PhysicsLog();
     // its log begun anew, its file emptied and given the header
     void begin_physicslog();
-// members
-    bool PhysicsLogBegun = false; // its log was begun, by this driver
-    double LastUpdatedTime = 0.0; // czas od ostatniego logu
-    double ElapsedTime = 0.0; // czas od poczatku logu
+// members: PhysicsLogBegun, LastUpdatedTime and ElapsedTime are kept with the other timers, above
 
 // getters
 public:

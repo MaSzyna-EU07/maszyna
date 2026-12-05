@@ -59,8 +59,12 @@ inline bool active( shape const &Shape ) {
 
 // the wave and the window at a distance from the centre, with their derivatives
 struct parts {
-    double wave, wave1, wave2;
-    double window, window1, window2;
+    double wave;
+    double wave1;
+    double wave2;
+    double window;
+    double window1;
+    double window2;
 };
 
 inline parts parts_at( shape const &Shape, double const Distance ) {
@@ -205,8 +209,7 @@ inline limits limits_of( cwr const &Track, double const Radius, double const Sid
     auto const kind { Track.worked ? grade::weak : std::clamp( Track.grade, grade::good, grade::weak ) };
     auto result { grade_limits[ kind ] };
     auto less { 0.0 };
-    auto const radius { std::abs( Radius ) };
-    if( radius > 0.0 && radius < 300.0 ) {
+    if( auto const radius { std::abs( Radius ) }; radius > 0.0 && radius < 300.0 ) {
         less += 6.0;
     }
     else if( radius > 0.0 && radius < 600.0 ) {
@@ -237,14 +240,15 @@ enum class verdict {
 
 // with Train the track has a train going over it hard enough, Draw is the draw of the pass, 0 to 1
 inline verdict decide( double const Rise, limits const &Limits, bool const Train, double const Draw ) {
+    using enum verdict;
 
     if( Rise >= Limits.high ) {
-        return verdict::by_itself;
+        return by_itself;
     }
     if( Train && Rise >= Limits.low && Draw < chance( Rise, Limits ) ) {
-        return verdict::under_train;
+        return under_train;
     }
-    return verdict::none;
+    return none;
 }
 
 // a train stirs the track up when it goes fast or brakes on it

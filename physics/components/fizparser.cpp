@@ -652,14 +652,6 @@ bool physics::Vehicle::LoadFIZ(std::string const &chkpath)
 	std::string file = TypeName + ".fiz";
 
 	WriteLog("LOAD FIZ FROM " + file);
-	/*
-	    std::ifstream in(file);
-	    if (!in.is_open())
-	    {
-	        WriteLog("E8 - FIZ FILE NOT EXIST.");
-	        return false;
-	    }
-	*/
 	cParser fizparser(file, cParser::buffer_FILE, chkpath);
 	if (false == fizparser.ok())
 	{
@@ -705,9 +697,6 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	// ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 	std::map<std::string, std::string, std::less<>> fizlines;
 	std::string inputline;
-	/*
-	    while (std::getline(in, inputline))
-	*/
 	while (fizparser.ok())
 	{
 
@@ -741,9 +730,6 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 		}
 		LoadFIZ_TableRow(inputline);
 	} // while line
-	/*
-	    in.close();
-	*/
 	// Operacje na zebranych parametrach - przypisywanie do wlasciwych zmiennych i ustawianie
 	// zaleznosci
 
