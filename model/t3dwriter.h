@@ -89,7 +89,8 @@ class Model
 	// part, for a value that isn't finite (a point, a normal, a uv, a value of a light)
 	std::string Text(glm::dvec3 const &Origin) const;
 	// writes the text into the file, making its folder if needed. The file is replaced whole or not at all: never left
-	// half written, for a reader or after a failure. False, and nothing written, for a value that isn't finite
+	// half written, for a reader or after a failure. False, and nothing written, for a value that isn't finite, a failed
+	// write or (Windows) a file somebody holds open
 	bool Write(std::filesystem::path const &Path, glm::dvec3 const &Origin) const;
 
   private:
