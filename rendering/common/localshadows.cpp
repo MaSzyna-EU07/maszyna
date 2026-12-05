@@ -616,7 +616,7 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 	if (count > 0)
 	{
 		m_headlightcandidates.clear();
-		auto const camera{Camera.position()};
+		auto const &camera{Camera.position()};
 		auto const range{static_cast<double>(Global.gfx_lights_shadows_headlights_range)};
 		for (auto const &light : Lights.data)
 		{

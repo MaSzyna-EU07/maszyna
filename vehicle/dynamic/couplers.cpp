@@ -92,14 +92,6 @@ int TDynamicObject::Dettach(int dir)
     if( physics->Couplers[ dir ].CouplingFlag ) {
         // odczepianie, o ile coś podłączone
         physics->Dettach( dir );
-/*
-        if( true == physics->Dettach( dir ) ) {
-            auto *othervehicle { dir ? NextConnected : PrevConnected };
-            auto const othercoupler { dir ? NextConnectedNo() : PrevConnectedNo() };
-            ( othercoupler ? othervehicle->NextConnected : othervehicle->PrevConnected ) = nullptr;
-            ( dir ? NextConnected : PrevConnected ) = nullptr;
-        };
-*/
     }
     // sprzęg po rozłączaniu (czego się nie da odpiąć
     return physics->Couplers[dir].CouplingFlag.Bits();

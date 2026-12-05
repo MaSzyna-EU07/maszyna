@@ -30,6 +30,9 @@ class test_manager {
 public:
 	// name of the memory cell a scenery reports its result to
 	static constexpr std::string_view result_cell { "__test.result" };
+	// fixed simulation time step of one frame in test mode [s]: 3 physics steps of 10 ms, unless test.step says otherwise (see
+	// test_frame_step())
+	static constexpr double frame_step { default_test_frame_step };
 
 	// creates the result cell; called with the other scripting interface cells, before the scenery is read
 	void init_result_cell() const;

@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <string_view>
 
 namespace vk14
 {
@@ -946,7 +947,7 @@ void command_stream::end_query(VkQueryPool const Pool, std::uint32_t const Query
 void command_stream::begin_debug_utils_label(VkDebugUtilsLabelEXT const *Label)
 {
 	auto const call{add(call_begin_label, sizeof(label_call))};
-	auto const name{append(Label->pLabelName, (Label->pLabelName != nullptr) ? std::strlen(Label->pLabelName) + 1 : 0)};
+	auto const name{append(Label->pLabelName, (Label->pLabelName != nullptr) ? std::string_view(Label->pLabelName).size() + 1 : 0)};
 	auto &data{payload<label_call>(call)};
 	std::copy(std::begin(Label->color), std::end(Label->color), data.colour);
 	data.name = name;

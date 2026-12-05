@@ -338,14 +338,57 @@ void capture_tracks(document &Document)
 	constexpr int changedbyevents{0x100 | 0x200};
 	for (auto *track : Paths.sequence())
 	{
-		if (track != nullptr && track->eType == tt_Switch)
-			Document.add("switch", track_reference(track)).set("state", track->GetSwitchState()).set("velocity", track->velocity_limit());
+		if (track == nullptr || track->eType != tt_Switch)
+			continue;
+		auto &entry{Document.add("switch", track_reference(track)).set("state", track->GetSwitchState()).set("velocity", track->velocity_limit())};
+		if (auto const *extension{track->SwitchExtension.get()}; extension != nullptr)
+			set_switch_damage(entry, {extension->m_runthrough, extension->m_throwrefusaltold, extension->m_splittold});
 	}
 	for (auto const *track : Paths.sequence())
 	{
 		if (track != nullptr && track->eType != tt_Switch && (track->iAction & changedbyevents) != 0)
 			Document.add("track", track_reference(track)).set("velocity", track->velocity_limit()).set("damage", track->iDamageFlag);
 	}
+}
+
+// the buffer stops a vehicle met (physics.bufferstops): an entry for the track, with a key for each end whose stop was
+// met. the stops no vehicle met come back as the scenery builds them, as do those of a snapshot taken before they were
+// kept
+void capture_buffer_stops(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (track == nullptr || (track->bufferstop(0) == nullptr && track->bufferstop(1) == nullptr))
+			continue;
+		record entry{"bufferstop", track_reference(track)};
+		for (auto end{0}; end < 2; ++end)
+		{
+			if (auto const &stop{track->bufferstop(end)}; stop != nullptr)
+				set_buffer_stop(entry, end, stop->now);
+		}
+		if (false == entry.fields.empty())
+			Document.records.push_back(std::move(entry));
+	}
+}
+
+bool apply_buffer_stop(record const &Entry)
+{
+	auto const *track{find_track(Entry.name)};
+	if (track == nullptr)
+		return false;
+	for (auto end{0}; end < 2; ++end)
+	{
+		auto const &stop{track->bufferstop(end)};
+		if (stop == nullptr)
+		{
+			// physics.bufferstops off, or another setting than the snapshot was taken with
+			if (Entry.has(std::format("end{}", end + 1)))
+				Entry.refuse(std::format("end{}", end + 1), "there's no buffer stop at that end of the track");
+			continue;
+		}
+		read_buffer_stop(Entry, end, stop->now);
+	}
+	return true;
 }
 
 // the crossings of roads: which of the ways through was taken last. the crossing has it as its current segment, by
@@ -421,6 +464,16 @@ bool apply_switch(record const &Entry)
 		track->Switch(state);
 	if (auto velocity{0.0}; Entry.get("velocity", velocity, -big_velocity, big_velocity))
 		track->velocity_limit(velocity);
+	// the damage of a run through, after the throw above: the switch is put over to the way it was left at, which a
+	// damaged switch refuses only to the events. a switch of the scenery as it's loaded wasn't run through, so one whose
+	// entry doesn't have it stays undamaged
+	if (track->SwitchExtension != nullptr)
+	{
+		auto const damage{read_switch_damage(Entry)};
+		track->SwitchExtension->m_runthrough = damage.runthrough;
+		track->SwitchExtension->m_throwrefusaltold = damage.told;
+		track->SwitchExtension->m_splittold = damage.splittold;
+	}
 	return true;
 }
 
@@ -1152,6 +1205,15 @@ TTrack *find_track(std::string const &Reference)
 	return Reference.empty() ? nullptr : find_in(Paths, Reference);
 }
 
+TTrack const *buffer_stop_track(bufferstop::installation const *Stop)
+{
+	if (Stop == nullptr)
+		return nullptr;
+	auto const &tracks{Paths.sequence()};
+	auto const found{std::ranges::find_if(tracks, [Stop](TTrack const *Track) { return Track != nullptr && Track->bufferstop(Stop->end).get() == Stop; })};
+	return found != tracks.end() ? *found : nullptr;
+}
+
 std::string vehicle_reference(TDynamicObject const *Vehicle)
 {
 	return reference_in(Vehicles, vehicle_index(), Vehicle);
@@ -1190,6 +1252,7 @@ document capture()
 	capture_weather(result);
 	capture_memcells(result);
 	capture_tracks(result);
+	capture_buffer_stops(result);
 	capture_crossings(result);
 	capture_made_tracks(result);
 	capture_power(result);
@@ -1237,6 +1300,7 @@ apply_summary apply(document const &Document, bool const Force)
 	// the switches first: a vehicle is put on the path a switch is set to
 	apply_each(Document, "switch", summary, apply_switch);
 	apply_each(Document, "track", summary, apply_track);
+	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);
 	apply_each(Document, "powersource", summary, apply_power);

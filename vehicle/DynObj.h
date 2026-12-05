@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/scriptscreenrules.h"
 
 #include <array>
+#include <limits>
 #include <vector>
 #include <memory>
 
@@ -356,7 +357,6 @@ private:
     TAnimValveGear *pValveGear;
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
-    TAnim *pants; // indeks obiektu animującego dla pantografu 0
     TAnim *wipers; // wycieraczki
 	std::vector<double> wiperOutTimer = std::vector<double>(8, 0.0);
 	std::vector<double> wiperParkTimer = std::vector<double>(8, 0.0);
@@ -482,6 +482,16 @@ private:
         sound_source transmission { sound_placement::engine };
         sound_source rsEngageSlippery { sound_placement::engine }; // moved from cab
 		sound_source retarder { sound_placement::engine };
+        // the genset of a dual-mode vehicle, beside the sounds of its electric part
+        sound_source genset_engine { sound_placement::engine }; // genset: running, mixed by its revolutions
+        sound_source genset_revving { sound_placement::engine }; // gensetinc: its revolutions rising
+        sound_source genset_ignition { sound_placement::engine }; // gensetignition: the starter
+        sound_source genset_shutdown { sound_placement::engine }; // gensetshutdown: stopped
+        bool genset_cranking_last { false }; // helpers, the state of the genset in the previous update
+        bool genset_running_last { false };
+        double genset_volume { 0.0 };
+        float genset_revs_last { -1.f }; // [rpm]
+        float genset_revs_change { 0.f };
 
         void position( glm::vec3 const Location );
 		void render( physics::Vehicle const &Vehicle, double const Deltatime );
@@ -499,6 +509,7 @@ private:
         void renderFanSounds( physics::Vehicle const &Vehicle );
         void renderRelaySounds( physics::Vehicle const &Vehicle );
         void renderTransmissionSound( physics::Vehicle const &Vehicle );
+        void renderGensetSounds( physics::Vehicle const &Vehicle, double const Deltatime );
     };
     // single source per door (pair) on the centreline
     struct doorspeaker_sounds {
@@ -575,8 +586,6 @@ private:
     TButton btShutters1; // cooling shutters for primary water circuit
     TButton btShutters2; // cooling shutters for auxiliary water circuit
 
-    double dRailLength { 0.0 };
-    std::vector<axle_sounds> m_axlesounds;
     // engine sounds
     powertrain_sounds m_powertrainsounds;
     sound_source sDirectionRelayD { sound_placement::engine }; // przekaznik kierunkowy do przodu
@@ -638,7 +647,6 @@ private:
     sound_source rscurve { sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // youBy
     sound_source rsDerailment { sound_placement::external, 2 * EU07_SOUND_RUNNINGNOISECUTOFFRANGE }; // McZapkie-051202
 
-    exchange_data m_exchange; // state of active load exchange procedure, if any
     exchange_sounds m_exchangesounds; // sounds associated with the load exchange
 
     std::vector<doorspeaker_sounds> m_doorspeakers;
@@ -690,6 +698,9 @@ private:
     void update_forks();
     // running forked past what the vehicle takes, as physics.derailment has it
     void fork_past( fork_watch &Watch, int const Side, std::string const &Why );
+    // the leading axle ran onto the Switch, run through before, from its points: its flange pushes the loose blades over,
+    // the axles after it run forked (physics.derailment new), or the log tells they would (monitor)
+    void split_at( TTrack &Switch );
 
     std::string rTypeName; // nazwa typu pojazdu
 	std::string rReplacableSkin; // nazwa tekstury pojazdu
@@ -741,6 +752,14 @@ private:
     bool bDisplayCab; // czy wyswietlac kabine w train.cpp
     int iCabs; // maski bitowe modeli kabin
     TTrack *MyTrack; // McZapkie-030303: tor na ktorym stoi, ABu
+    // what Update() reads of every vehicle in every frame, kept here with MyTrack and the drivers: each was alone on a line
+    // of the cache between the sounds and the buttons of the model, which nothing else of the frame reads
+    TAnim *pants; // indeks obiektu animującego dla pantografu 0
+  private:
+    double dRailLength { 0.0 };
+    exchange_data m_exchange; // state of active load exchange procedure, if any
+    std::vector<axle_sounds> m_axlesounds;
+  public:
     int iOverheadMask; // maska przydzielana przez AI pojazdom posiadającym pantograf, aby wymuszały jazdę bezprądową
     TTractionParam tmpTraction;
     double fAdjustment; // korekcja - docelowo przenieść do TrkFoll.cpp wraz z odległością od poprzedniego
@@ -1073,12 +1092,18 @@ public:
     TDynamicObject * Neighbour(int &dir);
     // updates potential collision sources
     void update_neighbours();
+    // physics.bufferstops: finds the buffer stops ahead of the ends of the vehicle, past the neighbours there, and tells
+    // the scenery of a hit of the frame before (vehicle/dynamic/bufferstop.cpp)
+    void update_track_ends();
     // physics.derailment new: the vehicle and the other one, one of them off the track, are in line, close enough
     // across to run into each other
     bool in_line_with( TDynamicObject const &Other ) const;
     // locates potential collision source within specified range, scanning its route in specified direction. InLine:
     // physics.derailment new, the scan goes on past a vehicle off the track beside the line (or beside this one off it)
     auto find_vehicle( int const Direction, double const Range, bool const InLine = false ) const -> std::tuple<TDynamicObject *, int, double, bool>;
+    // a test run without the assets: own_draw_key() of the name, the part of the seeds of its engines which is the vehicle's own
+    // (vehicle_table::update()), made at the first use
+    mutable std::optional<std::uint32_t> m_drawkey;
     // locates potential vehicle connected with specific coupling type and satisfying supplied predicate
     template <typename Predicate_>
     auto find_vehicle( CouplingSet const couplings, Predicate_ const Predicate ) -> TDynamicObject *;
@@ -1187,11 +1212,31 @@ public:
     // where they are without reading each of them. a vehicle moved outside the update is seen there after the next update
     std::vector<glm::dvec3> const &
         positions() const { return m_positions; }
+    // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
+    void
+        restart_draws() { m_drawframe = 0; }
 
 private:
+    // what the loops of update() and update_steps_parallel() over all the vehicles go by, of each vehicle by its place in
+    // the table: taken on the threads of worker_pool along with the neighbours, so that those loops read a short array in
+    // place of the objects of a thousand vehicles. read where they were read before, with nothing changing them between
+    struct vehicle_facts {
+        static constexpr std::uint32_t nowhere { std::numeric_limits<std::uint32_t>::max() }; // no vehicle at that end
+        static constexpr std::uint32_t unseen { nowhere - 1 }; // coupled with one it doesn't see next to it, or one not in the table
+        std::array<std::uint32_t, 2> neighbours { nowhere, nowhere }; // the places of the vehicles at its ends
+        bool active { false }; // its physics on, or the user in it
+        bool loading { false }; // exchanging its load
+    };
+
     // maintenance; removes from tracks consists with vehicles marked as disabled
     bool
         erase_disabled();
+    // the constants of the physics of the vehicles, the vehicles next to them and then their facts, on the threads of worker_pool
+    void
+        update_neighbours_and_facts( std::vector<std::uint8_t> const &Coarse );
+    // the facts of the vehicle at Index in the table, once the places of all of them are set
+    void
+        take_facts( std::size_t const Index );
     // working space of update_steps_parallel(), kept between the updates: the groups of the vehicles (joined by union find), the
     // group of each root, the groups done on the threads and in the main thread
     std::vector<std::uint32_t> m_groupparent;
@@ -1199,6 +1244,7 @@ private:
     std::vector<std::vector<std::uint32_t>> m_groups;
     std::vector<std::uint32_t> m_threadgroups;
     std::vector<std::uint32_t> m_maingroups;
+    std::vector<vehicle_facts> m_facts; // by the place of the vehicle in the table, refilled at each update()
 
     // marks the vehicles the physical coupler model covers (couplerphysics yes in eu07.ini): the player's train and
     // the trains it closes in on
@@ -1229,6 +1275,12 @@ private:
     // Coarse: as in update()
     void
         update_brake_pipes( double const Deltatime, std::vector<std::uint8_t> const &Coarse );
+    // the vehicle goes into m_brakepipes if its step of the physics left the air of its hoses to exchange
+    void
+        collect_brake_pipes( TDynamicObject const *Vehicle );
+    // the exchange of update_brake_pipes() for the vehicles in m_brakepipes
+    void
+        exchange_brake_pipes( double const Deltatime );
     // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
     void
         report_derailments( std::vector<std::uint8_t> const &Coarse );
@@ -1247,6 +1299,10 @@ private:
     double m_overlapdue { 1.0 };
     bool m_overlaplogged { false };
     std::vector<physics::Vehicle *> m_brakepipes; // the vehicles of update_brake_pipes(), kept for the memory
+    // a test run without the assets (test.noassets): each vehicle, or group of the steps of the physics, draws from an engine seeded by
+    // the frame and its name, not by the run's engine, so the trains draw the same whatever else the scenery has (the road vehicles)
+    bool m_owndraws { false };
+    std::uint64_t m_drawframe { 0 }; // the frame of the update, for the seeds of the engines
     // the trains of the hoses of m_brakepipes, which change seldom: kept from one step to the next while they stay
     physics::hose_trains_cache m_hosetrains;
     std::vector<std::weak_ptr<derail_motion::mesh_ground const>> m_offtrackterrains; // of off_track_terrain()

@@ -439,7 +439,7 @@ void driver_mode::enter()
 	if (Global.test.enabled)
 	{
 		// the test runs as fast as it can compute, in steps of fixed length, so that runs on different machines agree
-		Timer::set_fixed_step(Global.test.framestep);
+		Timer::set_fixed_step(simulation::test_frame_step(Global.test.step));
 		simulation::test().start();
 	}
 

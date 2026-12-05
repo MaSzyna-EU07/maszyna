@@ -105,15 +105,18 @@ public:
 	}
 	friend constexpr EnumSet operator|(EnumSet left, EnumSet const right)
 	{
-		return left |= right;
+		left |= right;
+		return left;
 	}
 	friend constexpr EnumSet operator&(EnumSet left, EnumSet const right)
 	{
-		return left &= right;
+		left &= right;
+		return left;
 	}
 	friend constexpr EnumSet operator^(EnumSet left, EnumSet const right)
 	{
-		return left ^= right;
+		left ^= right;
+		return left;
 	}
 	friend constexpr bool operator==(EnumSet const &left, EnumSet const &right) = default;
 
