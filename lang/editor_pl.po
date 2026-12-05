@@ -18789,3 +18789,176 @@ msgstr "Żadna linia nie prowadzi przez kliknięte punkty do wolnego końca: kli
 
 msgid "Laid for %.0f km/h, slower than the line: a change of its radius lays it at the speed of the line"
 msgstr "Położony na %.0f km/h, wolniej niż linia: zmiana jego promienia kładzie go na prędkość linii"
+
+# scenery editor: the table of the commands (menus, keys, tooltips)
+
+msgid "The field of work of the models of the scenery: buildings, trees, everything that isn't a track, a road or the terrain."
+msgstr "Obszar pracy modeli scenerii: budynki, drzewa, wszystko, co nie jest torem, drogą ani terenem."
+
+msgid "The field of work of the tracks: laying, plan, switches, signals, the kilometrage and the checks of the line."
+msgstr "Obszar pracy torów: układanie, plan, rozjazdy, sygnalizatory, kilometraż i kontrole linii."
+
+msgid "The field of work of the roads: building them, junctions, level crossings and the points where the road vehicles come and go."
+msgstr "Obszar pracy dróg: budowa, skrzyżowania, przejazdy kolejowe i punkty, w których pojazdy drogowe się pojawiają i znikają."
+
+msgid "The field of work of the terrain: shaping it, its materials, grass, water, holes and the chunks it is made of."
+msgstr "Obszar pracy terenu: kształtowanie, materiały, trawa, woda, dziury i fragmenty, z których się składa."
+
+msgid "The field of work of the catenary: poles with cantilevers, gantries and the wires between them."
+msgstr "Obszar pracy sieci trakcyjnej: słupy z wysięgnikami, bramki i przewody między nimi."
+
+msgid "Back to the simulator, the scenery as it is now. What isn't saved stays only until the simulator is closed."
+msgstr "Powrót do symulatora ze scenerią w obecnym stanie. To, co niezapisane, zostaje tylko do zamknięcia symulatora."
+
+msgid "How the tracks are drawn in the top view, in turn: whole, without the ballast, the rails only."
+msgstr "Jak rysowane są tory w widoku z góry, po kolei: całe, bez podsypki, same szyny."
+
+msgid "What the colour of a track tells, in turn: nothing, its radius in m, its speed in km/h, its grade in per mille."
+msgstr "Co mówi kolor toru, po kolei: nic, promień w m, prędkość w km/h, pochylenie w promilach."
+
+msgid "Download what the camera sees first"
+msgstr "Najpierw pobierz to, co widzi kamera"
+
+msgid "The tiles of the orthophoto the camera looks at are downloaded before all the others waiting."
+msgstr "Kafle ortofotomapy, na które patrzy kamera, są pobierane przed wszystkimi innymi w kolejce."
+
+msgid "Opens the window of the settings of the orthophoto, and closes it."
+msgstr "Otwiera i zamyka okno ustawień ortofotomapy."
+
+msgid "Unpinned, the docks hide at the edges of the screen and slide out when the cursor comes to them, leaving more room for the view. Pinned, they stay open."
+msgstr "Odpięte doki chowają się przy krawędziach ekranu i wysuwają, gdy podjedzie do nich kursor, zostawiając więcej miejsca na widok. Przypięte zostają otwarte."
+
+msgid "The gizmo moves what is selected: drag an arrow along its axis or a square in its plane, in m."
+msgstr "Gizmo przesuwa zaznaczone: przeciągnij strzałkę wzdłuż jej osi albo kwadrat w jego płaszczyźnie, w m."
+
+msgid "The gizmo turns what is selected: drag a ring around its axis, in degrees."
+msgstr "Gizmo obraca zaznaczone: przeciągnij pierścień wokół jego osi, w stopniach."
+
+msgid "The gizmo scales what is selected: drag a box along its axis, 1 is the size of the model."
+msgstr "Gizmo skaluje zaznaczone: przeciągnij kostkę wzdłuż jej osi, 1 to rozmiar modelu."
+
+msgid "The axes of the gizmo along the model turned, or along the axes of the world."
+msgstr "Osie gizma wzdłuż obróconego modelu albo wzdłuż osi świata."
+
+msgid "LMB selects a model, Shift+LMB adds another one to the selection. The gizmo moves, turns and scales what is selected."
+msgstr "LPM zaznacza model, Shift+LPM dodaje kolejny do zaznaczenia. Gizmo przesuwa, obraca i skaluje zaznaczone."
+
+msgid "LMB puts the model chosen in the node bank where you click."
+msgstr "LPM stawia model wybrany w banku obiektów tam, gdzie klikniesz."
+
+msgid "LMB adds the points of the outline of an area, which is then filled with the models of a set."
+msgstr "LPM dodaje punkty obrysu obszaru, który potem zostaje wypełniony modelami zestawu."
+
+msgid "Lays new track through the clicked points, on the ground or from a free end of a track."
+msgstr "Układa nowy tor przez kliknięte punkty, na gruncie albo od wolnego końca toru."
+
+msgid "The plan of the line laid: LMB on a straight drags its ends or the middle, on a curve its vertex and radius."
+msgstr "Plan ułożonej linii: LPM na prostej przeciąga jej końce albo środek, na łuku jego wierzchołek i promień."
+
+msgid "Puts switches into a straight or a curve: press on it and drag along the way the switch goes."
+msgstr "Wstawia rozjazdy w prostą albo łuk: naciśnij na nim i przeciągnij w stronę, w którą idzie rozjazd."
+
+msgid "A second track beside a track: LMB on it, then the side and the spacing in m."
+msgstr "Drugi tor obok toru: LPM na nim, potem strona i rozstaw w m."
+
+msgid "Places a turntable, leads tracks out of it and fits the tracks around to it."
+msgstr "Stawia obrotnicę, wyprowadza z niej tory i dopasowuje do niej tory wokół."
+
+msgid "Signals placed by hand from the templates: LMB by a track places the one chosen, a signal dragged slides along its track."
+msgstr "Sygnalizatory stawiane ręcznie z szablonów: LPM przy torze stawia wybrany, przeciągnięty sygnalizator sunie wzdłuż swojego toru."
+
+msgid "The km of the railway lines: LMB on a track puts a point of the km there, a jump of the km too."
+msgstr "Kilometraż linii kolejowych: LPM na torze stawia tam punkt kilometrażu, także skok kilometrażu."
+
+msgid "Along the track: the hectometre posts every 100 m, the W17 fouling point markers, trainsets."
+msgstr "Wzdłuż toru: słupki hektometrowe co 100 m, wskaźniki ukresu W17, składy."
+
+msgid "The vertical profile of the line: its grades in per mille and the vertical curves, in a window under the view."
+msgstr "Profil podłużny linii: pochylenia w promilach i łuki pionowe, w oknie pod widokiem."
+
+msgid "The speed limits of the tracks in km/h against the speed their geometry allows."
+msgstr "Ograniczenia prędkości torów w km/h wobec prędkości, na jaką pozwala ich geometria."
+
+msgid "Ends of the tracks which almost meet, steps, kinks, jumps of the cant and of the grade at the joints."
+msgstr "Końce torów, które prawie się stykają, uskoki, załamania, skoki przechyłki i pochylenia na stykach."
+
+msgid "Tape measure"
+msgstr "Taśma miernicza"
+
+msgid "Measures in the view: LMB at the start and at the end, the distance in m and the difference of the heights."
+msgstr "Mierzy w widoku: LPM na początku i na końcu, odległość w m i różnica wysokości."
+
+msgid "Throw the switch"
+msgstr "Przestaw rozjazd"
+
+msgid "The selected switch thrown over to its other way."
+msgstr "Zaznaczony rozjazd przestawiony na drugi kierunek."
+
+msgid "Split here"
+msgstr "Podziel tutaj"
+
+msgid "The selected track split in two at the spot under the cursor."
+msgstr "Zaznaczony tor podzielony na dwa w miejscu pod kursorem."
+
+msgid "Takes the properties of the selected track, or of the one under the cursor: its textures, the trackbed, the speed."
+msgstr "Pobiera właściwości zaznaczonego toru albo toru pod kursorem: tekstury, podtorze, prędkość."
+
+msgid "Paste the properties"
+msgstr "Wklej właściwości"
+
+msgid "Sets the properties taken from a track on the selected tracks."
+msgstr "Ustawia właściwości pobrane z toru na zaznaczonych torach."
+
+msgid "Profile of the road"
+msgstr "Profil drogi"
+
+msgid "The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade in per cent or a vertical curve."
+msgstr "Profil podłużny zaznaczonej drogi we własnym oknie: jej węzły przeciągane, wyrównywane, z pochyleniem w procentach albo łukiem pionowym."
+
+msgid "Split the road"
+msgstr "Podziel drogę"
+
+msgid "The selected road split at the cursor, or a point of the road made there."
+msgstr "Zaznaczona droga podzielona przy kursorze albo w tym miejscu dodany punkt drogi."
+
+msgid "Continue the chain"
+msgstr "Kontynuuj łańcuch"
+
+msgid "The chain of the poles goes on from the selected pole."
+msgstr "Łańcuch słupów biegnie dalej od zaznaczonego słupa."
+
+msgid "Swap the cantilevers"
+msgstr "Zamień wysięgniki"
+
+msgid "The short and the long cantilever swapped: of the selected pole, the anchor, the gantry, or of the next pole."
+msgstr "Zamiana krótkiego i długiego wysięgnika: zaznaczonego słupa, kotwienia, bramki albo następnego słupa."
+
+msgid "Next span"
+msgstr "Następne przęsło"
+
+msgid "Where the next pole goes, in turn: at the cursor, at the recommended span from the last one, at the span set in the panel, in m."
+msgstr "Gdzie staje następny słup, po kolei: przy kursorze, w zalecanej odległości od ostatniego, w odległości ustawionej w panelu, w m."
+
+msgid "The camera rides along the track under the cursor, as a train would: W and S drive, A and D go to the track alongside. Press again to leave it."
+msgstr "Kamera jedzie po torze pod kursorem jak pociąg: W i S jadą, A i D przechodzą na tor obok. Ponowne naciśnięcie kończy jazdę."
+
+msgid "Choose the way at the switch"
+msgstr "Wybierz kierunek na rozjeździe"
+
+msgid "Which way the ride goes at the next switch ahead."
+msgstr "Którędy jazda pójdzie na najbliższym rozjeździe przed kamerą."
+
+msgid "Orthophoto on"
+msgstr "Ortofotomapa włączona"
+
+msgid "Orthophoto off"
+msgstr "Ortofotomapa wyłączona"
+
+msgid "can't be done now"
+msgstr "teraz się nie da"
+
+msgid "Clouds, fog and weather report"
+msgstr "Chmury, mgła i raport pogodowy"
+
+msgid "The mouse and the keys inside the tools"
+msgstr "Mysz i klawisze wewnątrz narzędzi"
