@@ -1050,8 +1050,8 @@ void TDynamicObject::TurnOff()
     btPneumatic1r.TurnOff();
     btPneumatic2.TurnOff();
     btPneumatic2r.TurnOff();
-    btCCtrl1.Turn( false );
-    btCCtrl2.Turn( false );
+    btCCtrl1.TurnOff();
+    btCCtrl2.TurnOff();
     btCPass1.Turn( false );
     btCPass2.Turn( false );
     m_endsignal12.Turn( false );

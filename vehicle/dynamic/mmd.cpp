@@ -788,6 +788,22 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
                     }
                 }
 
+                else if( token == "bonepoint:" ) {
+                    load_bonepoint( parser );
+                }
+
+                else if( token == "bone:" ) {
+                    load_bone( parser );
+                }
+
+                else if( token == "bonechain:" ) {
+                    load_bonechain( parser );
+                }
+
+                else if( token == "bonebend:" ) {
+                    load_bonebend( parser );
+                }
+
                 else {
                     return false;
                 }

@@ -62,6 +62,8 @@ http://mozilla.org/MPL/2.0/.
 void TDynamicObject::RenderSounds() {
 
     if( false == simulation::is_ready ) { return; }
+    // the bent submodels posed while the vehicle was set up for the renderer, into their geometry
+    upload_flexes();
     if( Global.iPause != 0 )            { return; }
 
     if( m_startjoltplayed
