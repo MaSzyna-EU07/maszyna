@@ -290,6 +290,7 @@ set(SOURCES
 "scene/scene.cpp"
 "scene/scenenode.cpp"
 "simulation/simulation.cpp"
+"simulation/scenerystations.cpp"
 "simulation/blackboxrecorder.cpp"
 "model/vertex.cpp"
 "audio/audio.cpp"
@@ -310,6 +311,7 @@ set(SOURCES
 "rendering/screenshot.cpp"
 "input/driverkeyboardinput.cpp"
 "application/drivermode.cpp"
+"simulation/renderposes.cpp"
 "application/consistviews.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
@@ -828,6 +830,7 @@ set(CORE_SOURCES
 "physics/weatherphysics.cpp"
 "physics/brakes.cpp"
 "physics/vehiclecommand.cpp"
+"simulation/fixedstep.cpp"
 "physics/components/body.cpp"
 "physics/components/drive.cpp"
 "physics/components/cab.cpp"
@@ -923,6 +926,7 @@ set(CORE_SOURCES
 "model/e4d/e4d_io.cpp"
 "model/e4d/e4d_build.cpp"
 "model/e4d/e4d_dump.cpp"
+"model/t3dwriter.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 )
 add_library(eu07_core STATIC ${CORE_SOURCES})

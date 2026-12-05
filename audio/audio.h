@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #if defined(__APPLE__) && !__has_include(<AL/al.h>)
@@ -68,6 +69,9 @@ public:
     // already made is returned as it is. returns: handle to the buffer
     buffer_handle
         create( std::string const &Name, std::vector<std::int16_t> const &Samples, unsigned int const Rate );
+    // forgets what find_file() found, for the next scenario load
+    void
+        clear_file_lookups();
     // provides direct access to a specified buffer. a buffer still decoded in the background is completed first
     audio::openal_buffer const &
         buffer( audio::buffer_handle const Buffer ) const;
@@ -92,13 +96,17 @@ private:
         find_buffer( std::string const &Buffername ) const;
     // checks whether specified file exists. returns: name of the located file, or empty string.
     std::string
-        find_file( std::string const &Filename ) const;
+        find_file( std::string const &Filename );
     // creates AL buffer for a file decoded in the background, waiting for the decoder if needed
     void
         complete( audio::buffer_handle const Buffer ) const;
 // members
     mutable buffer_sequence m_buffers; // buffers decoded in the background are completed on first access
     index_map m_buffermappings;
+    // what find_file() found for each name, the file or none: every vehicle of a type looks for the same sounds in its own folder
+    // first and then in the sounds folder. Kept while a scenario loads and runs, and forgotten when the next load starts, so a
+    // file put in after a failed load is found
+    std::unordered_map<std::string, std::string> m_filelookups;
     mutable std::unique_ptr<decoder> m_decoder;
 };
 

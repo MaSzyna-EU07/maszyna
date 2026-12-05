@@ -36,6 +36,17 @@ double &fixed_step()
 	return step;
 }
 
+// the simulation in frames of its own (physics.fixedstep), and the override of the delta the drawn frame had while one runs
+struct simulation_frames {
+	bool on{false};
+	double savedoverride{-1.0};
+};
+simulation_frames &frames()
+{
+	static simulation_frames state;
+	return state;
+}
+
 } // namespace
 
 double GetTime()
@@ -67,6 +78,23 @@ void set_delta_override(double t)
 void set_fixed_step(double t)
 {
 	fixed_step() = t;
+}
+
+void set_simulation_frames(bool const On)
+{
+	frames().on = On;
+}
+
+void begin_simulation_frame(double const Length)
+{
+	frames().savedoverride = override_delta;
+	override_delta = Length;
+	fSimulationTime += Length;
+}
+
+void end_simulation_frame()
+{
+	override_delta = frames().savedoverride;
 }
 
 void set_time(double t)
@@ -114,7 +142,8 @@ void UpdateTimers(bool pause)
         if (DeltaTime > 1.0)
             DeltaTime = 1.0;
 
-		fSimulationTime += GetDeltaTime();
+		if (false == frames().on)
+			fSimulationTime += GetDeltaTime();
     }
     else
         DeltaTime = 0.0; // wszystko stoi, bo czas nie płynie
