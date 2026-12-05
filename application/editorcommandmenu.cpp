@@ -15,12 +15,53 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
+#include <map>
 #include <string>
 
 namespace ui
 {
+
+namespace
+{
+
+item_place last_item_place()
+{
+	return {ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetFrameCount()};
+}
+
+std::array<item_place, static_cast<std::size_t>(editor_commands::command::count)> &item_places()
+{
+	static std::array<item_place, static_cast<std::size_t>(editor_commands::command::count)> places; // NOSONAR: the ui thread only
+	return places;
+}
+
+std::map<std::string, item_place, std::less<>> &title_places()
+{
+	static std::map<std::string, item_place, std::less<>> places; // NOSONAR: the ui thread only
+	return places;
+}
+
+} // namespace
+
+item_place command_item_place(editor_commands::command const Id)
+{
+	return item_places()[static_cast<std::size_t>(Id)];
+}
+
+void note_menu_title(std::string_view const Title)
+{
+	title_places().insert_or_assign(std::string{Title}, last_item_place());
+}
+
+item_place menu_title_place(std::string_view const Title)
+{
+	auto const &places{title_places()};
+	auto const found{places.find(Title)};
+	return found == places.end() ? item_place{} : found->second;
+}
 
 void command_tooltip(editor_commands::command const Id)
 {
@@ -54,6 +95,7 @@ bool command_menu_item(editor_commands::command const Id, bool const Enabled, st
 	auto const at{ImGui::GetCursorScreenPos()};
 	auto const clicked{ImGui::MenuItem(label.c_str(), editor_commands::key_text(Id), Checked.value_or(false), Enabled)};
 	ImGui::PopStyleVar();
+	item_places()[static_cast<std::size_t>(Id)] = last_item_place();
 	auto const colour{ImGui::GetColorU32(Enabled ? ImGuiCol_Text : ImGuiCol_TextDisabled)};
 	editor_icons::draw(ImGui::GetWindowDrawList(), item.picture, ImVec2(at.x + side * 0.5f, at.y + line * 0.5f), colour);
 	command_tooltip(Id);

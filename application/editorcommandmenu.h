@@ -10,8 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "editor/editorCommands.hpp"
+#include "imgui/imgui.h"
 
 #include <optional>
+#include <string_view>
 
 namespace ui
 {
@@ -21,5 +23,17 @@ namespace ui
 bool command_menu_item(editor_commands::command const Id, bool const Enabled, std::optional<bool> const Checked = std::nullopt);
 // the tooltip of a command, for the item just drawn: the name with the key, then what it does
 void command_tooltip(editor_commands::command const Id);
+
+// where an entry or the title of a menu was drawn last, in the frame given: for the self-test, which clicks them as the user would
+struct item_place
+{
+	ImVec2 min{};
+	ImVec2 max{};
+	int frame{-1};
+};
+item_place command_item_place(editor_commands::command const Id);
+// the title of a menu, the item just drawn: its name before it's translated
+void note_menu_title(std::string_view const Title);
+item_place menu_title_place(std::string_view const Title);
 
 } // namespace ui

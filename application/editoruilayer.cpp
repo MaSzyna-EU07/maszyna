@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editoruilayer.h"
+#include "application/editorcommandmenu.h"
 
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -1487,7 +1488,9 @@ void editor_ui::command_item(editor_commands::command const Id) const
 void editor_ui::render_menus()
 {
 	using enum editor_commands::command;
-	if (ImGui::BeginMenu(STR_C("File")))
+	auto const menu_file{ImGui::BeginMenu(STR_C("File"))};
+	ui::note_menu_title("File");
+	if (menu_file)
 	{
 		command_item(new_scenery);
 		command_item(open_scenery);
@@ -1498,7 +1501,9 @@ void editor_ui::render_menus()
 	}
 	if (m_editmenu)
 		m_editmenu();
-	if (ImGui::BeginMenu(STR_C("General")))
+	auto const menu_general{ImGui::BeginMenu(STR_C("General"))};
+	ui::note_menu_title("General");
+	if (menu_general)
 	{
 		command_item(logging);
 		command_item(screenshot);
@@ -1508,12 +1513,19 @@ void editor_ui::render_menus()
 		command_item(quit);
 		ImGui::EndMenu();
 	}
-	if (m_toolsmenu && ImGui::BeginMenu(STR_C("Tools")))
+	if (m_toolsmenu)
 	{
-		m_toolsmenu();
-		ImGui::EndMenu();
+		auto const menu_tools{ImGui::BeginMenu(STR_C("Tools"))};
+		ui::note_menu_title("Tools");
+		if (menu_tools)
+		{
+			m_toolsmenu();
+			ImGui::EndMenu();
+		}
 	}
-	if (ImGui::BeginMenu(STR_C("Windows")))
+	auto const menu_windows{ImGui::BeginMenu(STR_C("Windows"))};
+	ui::note_menu_title("Windows");
+	if (menu_windows)
 	{
 		render_windows_entries();
 		ImGui::EndMenu();

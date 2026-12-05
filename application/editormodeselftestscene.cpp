@@ -369,6 +369,54 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST palette %d", EditorSettings.palette()));
 		return selftest_result::handled;
 	}
+	// the menus and the commands of the table clicked as the user would: the mouse onto the title of a menu or onto an entry, and
+	// the left button; hover only moves the mouse there and leaves the tooltip shown
+	if (command == "menuopen" || command == "menuitem")
+	{
+		std::string what;
+		std::string mode;
+		words >> what >> mode;
+		ui::item_place place;
+		std::string label{what};
+		if (command == "menuopen")
+			place = ui::menu_title_place(what);
+		else if (auto const index{std::atoi(what.c_str())}; index >= 0 && index < static_cast<int>(editor_commands::command::count))
+		{
+			auto const id{static_cast<editor_commands::command>(index)};
+			place = ui::command_item_place(id);
+			label = editor_commands::of(id).label;
+		}
+		if (place.frame < ImGui::GetFrameCount() - 3)
+		{
+			WriteLog(format("SELFTEST %s %s: not shown", command.c_str(), label.c_str()));
+			return selftest_result::handled;
+		}
+		auto const x{(place.min.x + place.max.x) * 0.5f};
+		auto const y{(place.min.y + place.max.y) * 0.5f};
+		WriteLog(format("SELFTEST %s %s: at %.0f %.0f", command.c_str(), label.c_str(), x, y));
+		std::vector<std::string> clicks{format("mouse %.1f %.1f", x, y), "wait 2"};
+		if (mode != "hover")
+		{
+			clicks.emplace_back("button left press");
+			clicks.emplace_back("wait 1");
+			clicks.emplace_back("button left release");
+			clicks.emplace_back("wait 3");
+		}
+		test.lines.insert(test.lines.begin() + static_cast<std::ptrdiff_t>(test.next), clicks.begin(), clicks.end());
+		return selftest_result::handled;
+	}
+	if (command == "commandstate")
+	{
+		int index{-1};
+		words >> index;
+		if (index < 0 || index >= static_cast<int>(editor_commands::command::count))
+			return selftest_result::handled;
+		auto const id{static_cast<editor_commands::command>(index)};
+		auto const toggles{editor_commands::toggles(id)};
+		WriteLog(format("SELFTEST commandstate %d %s [%s] scopes %d: enabled %d, on %s", index, editor_commands::of(id).label, editor_commands::key_text(id), static_cast<int>(command_scopes()), command_enabled(id) ? 1 : 0,
+		                toggles ? (command_on(id) ? "1" : "0") : "-"));
+		return selftest_result::handled;
+	}
 	if (command == "docks")
 	{
 		WriteLog("SELFTEST docks " + editor_ui::docks_report());

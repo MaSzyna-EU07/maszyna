@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <string_view>
 
 namespace
 {
@@ -32,6 +33,12 @@ int key_named(std::string const &Name)
 	                                              {"del", GLFW_KEY_DELETE}, {"space", GLFW_KEY_SPACE}, {"tab", GLFW_KEY_TAB}, {"grave", GLFW_KEY_GRAVE_ACCENT}};
 	if (auto const found{names.find(Name)}; found != names.end())
 		return found->second;
+	static std::map<std::string, int> const more{{"insert", GLFW_KEY_INSERT}, {"home", GLFW_KEY_HOME}, {"end", GLFW_KEY_END}};
+	if (auto const found{more.find(Name)}; found != more.end())
+		return found->second;
+	// the punctuation keys glfw numbers as their characters: ' , - . / ; = [ \ ] `
+	if (Name.size() == 1 && std::string_view{"',-./;=[\\]`"}.find(Name[0]) != std::string_view::npos)
+		return static_cast<unsigned char>(Name[0]);
 	if (Name.size() == 1 && std::isalpha(static_cast<unsigned char>(Name[0])))
 		return GLFW_KEY_A + (std::toupper(static_cast<unsigned char>(Name[0])) - 'A');
 	if (Name.size() == 1 && std::isdigit(static_cast<unsigned char>(Name[0])))

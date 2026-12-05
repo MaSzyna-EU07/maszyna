@@ -4671,7 +4671,9 @@ void editor_mode::read_georeference(std::vector<std::filesystem::path> &Files, s
 
 void editor_mode::render_map_menu()
 {
-    if (false == ImGui::BeginMenu(STR_C("Map")))
+    auto const menu{ImGui::BeginMenu(STR_C("Map"))};
+    ui::note_menu_title("Map");
+    if (false == menu)
         return;
     using enum editor_commands::command;
     command_menu_item(minimap);
@@ -4972,7 +4974,9 @@ void editor_mode::update_wms_layers()
 
 void editor_mode::render_view_menu()
 {
-    if (false == ImGui::BeginMenu(STR_C("View")))
+    auto const menu{ImGui::BeginMenu(STR_C("View"))};
+    ui::note_menu_title("View");
+    if (false == menu)
         return;
     using enum editor_commands::command;
     command_menu_item(top_view);
@@ -5309,7 +5313,9 @@ void editor_mode::render_terrain_tool_options()
 
 void editor_mode::render_object_menu()
 {
-    if (false == ImGui::BeginMenu(STR_C("Objects")))
+    auto const menu{ImGui::BeginMenu(STR_C("Objects"))};
+    ui::note_menu_title("Objects");
+    if (false == menu)
         return;
     command_menu_item(editor_commands::command::drop_instances);
     ImGui::EndMenu();
@@ -6391,7 +6397,9 @@ void editor_mode::render_toolbar()
 
 void editor_mode::render_edit_menu()
 {
-	if (false == ImGui::BeginMenu(STR_C("Edit")))
+	auto const menu{ImGui::BeginMenu(STR_C("Edit"))};
+	ui::note_menu_title("Edit");
+	if (false == menu)
 		return;
 	using enum editor_commands::command;
 	command_menu_item(undo);
@@ -6412,7 +6420,9 @@ void editor_mode::render_edit_menu()
 
 void editor_mode::render_help_menu()
 {
-	if (false == ImGui::BeginMenu(STR_C("Help")))
+	auto const menu{ImGui::BeginMenu(STR_C("Help"))};
+	ui::note_menu_title("Help");
+	if (false == menu)
 		return;
 	command_menu_item(editor_commands::command::help);
 	command_menu_item(editor_commands::command::tutorial);
