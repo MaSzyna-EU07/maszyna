@@ -623,8 +623,7 @@ namespace
 // saved, so it is taken as the default name instead
 std::string patches_file_name(std::string_view const Name)
 {
-	std::filesystem::path const name{Name};
-	if (false == Name.empty() && name.filename() == name && Name != "." && Name != "..")
+	if (std::filesystem::path const name{Name}; false == Name.empty() && name.filename() == name && Name != "." && Name != "..")
 		return std::string{Name};
 	ErrorLog(std::format("Bad terrain: patches_file \"{}\" isn't a plain file name, patches.txt used instead", Name), logtype::file);
 	return "patches.txt";
@@ -1003,8 +1002,7 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 		}
 	}
 	// with the file, only the patches with heights of their own stay here
-	auto const inline_patch = [&](surface_patch const &Patch) { return sidecar.empty() || false == Patch.follow; };
-	if (std::any_of(Manifest.patches.begin(), Manifest.patches.end(), inline_patch))
+	if (auto const inline_patch = [&](surface_patch const &Patch) { return sidecar.empty() || false == Patch.follow; }; std::any_of(Manifest.patches.begin(), Manifest.patches.end(), inline_patch))
 	{
 		out << YAML::Key << "patches" << YAML::Value << YAML::BeginSeq;
 		for (auto const &patch : Manifest.patches)

@@ -456,8 +456,7 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
     };
     while( std::getline( file, line ) ) {
         ++linenumber;
-        auto const comment { line.find( "//" ) };
-        if( comment != std::string::npos ) { line.erase( comment ); }
+        if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
         line = trim( line );
         if( line.empty() ) { continue; }
         if( false == inside ) {

@@ -110,8 +110,7 @@ void type_registry::load_tables() {
             std::vector<double> gaps;
             double gap;
             while( stream >> gap ) { gaps.push_back( gap ); }
-            auto const sum { std::accumulate( gaps.begin(), gaps.end(), 0.0 ) };
-            if( span <= 0 || gaps.size() < 2 || std::abs( sum - span ) > 0.01 ) {
+            if( auto const sum { std::accumulate( gaps.begin(), gaps.end(), 0.0 ) }; span <= 0 || gaps.size() < 2 || std::abs( sum - span ) > 0.01 ) {
                 report( "Catenary: bad spacing entry in \"" + filename + "\" (line " + std::to_string( linenumber ) + "), gaps don't add up to the span length" );
                 continue;
             }
@@ -216,8 +215,7 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
 
 network_definition const *type_registry::find( std::string const &Symbol ) {
     std::lock_guard<std::mutex> lock { m_mutex };
-    auto const lookup { m_types.find( Symbol ) };
-    if( lookup != m_types.end() ) { return lookup->second.get(); }
+    if( auto const lookup { m_types.find( Symbol ) }; lookup != m_types.end() ) { return lookup->second.get(); }
     load_tables();
     auto &slot { m_types[ Symbol ] };
     slot = load_type( Symbol );

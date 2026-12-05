@@ -197,8 +197,7 @@ void sky_light::end_update(basic_light &Sunlight, glm::vec3 &Fogcolor, CSkyDome 
 	if (Global.gfx_ambient_sh)
 	{
 		// the dome changes with the sun, the weather and the light the simulation works out from them
-		std::array<glm::vec4, 3> const key{glm::vec4{Sundirection, Sunlight.direction.y}, glm::vec4{oldambient, m_overcast}, glm::vec4{olddiffuse, Global.gfx_ambient_groundalbedo}};
-		if (!m_dome_key || *m_dome_key != key)
+		if (std::array<glm::vec4, 3> const key{glm::vec4{Sundirection, Sunlight.direction.y}, glm::vec4{oldambient, m_overcast}, glm::vec4{olddiffuse, Global.gfx_ambient_groundalbedo}}; !m_dome_key || *m_dome_key != key)
 		{
 			m_dome_sh = dome_directional(Skydome, oldambient, olddiffuse, -Sunlight.direction.y);
 			m_dome_key = key;

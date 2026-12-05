@@ -3382,8 +3382,7 @@ bool editor_mode::save()
     infra_store();
     for (auto const &file : catenary_scene_new_files())
     {
-        auto const layer{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))};
-        if (layer > 1 && scene::Layers.accepts(layer))
+        if (auto const layer{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))}; layer > 1 && scene::Layers.accepts(layer))
             statements[scene::Layers.resolve(layer)].emplace_back("catenary " + file + " endcatenary");
         else
             rootstatements.emplace_back("catenary " + file + " endcatenary");

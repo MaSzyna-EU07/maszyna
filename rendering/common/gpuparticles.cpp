@@ -244,8 +244,7 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 	{
 		m_framestarted = true;
 		m_frame = Frame;
-		auto const seconds{Timer::GetDeltaTime()};
-		if (seconds > 0.0)
+		if (auto const seconds{Timer::GetDeltaTime()}; seconds > 0.0)
 		{
 			auto const wind{glm::dvec3{simulation::Environment.wind()} * WIND_SHARE};
 			for (std::size_t box = 0; box < BOX_SIZE.size(); ++box)

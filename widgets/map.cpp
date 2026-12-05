@@ -18,8 +18,7 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 
 #ifdef WITH_OPENGL_MODERN
     // the map is drawn with the geometry banks and the framebuffers of the opengl renderer
-    opengl46_renderer *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get());
-    if (!renderer) {
+    if (opengl46_renderer *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get()); !renderer) {
         WriteLog("map: drawn by the opengl renderer only");
         return;
     }

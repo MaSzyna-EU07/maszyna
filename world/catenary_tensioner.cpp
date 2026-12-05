@@ -498,8 +498,7 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
             continue;
         }
         if( keyword == "part" && words.size() >= 4 && words[ 2 ] == "length" ) {
-            double value;
-            if( number_of( words[ 3 ], value ) ) { m_lengths[ words[ 1 ] ] = value; }
+            if( double value; number_of( words[ 3 ], value ) ) { m_lengths[ words[ 1 ] ] = value; }
             else { report( "part " + words[ 1 ] + ": bad length" ); }
             continue;
         }
@@ -1132,8 +1131,7 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
     auto const rope_chain = [ & ]( vec const &Start, std::vector<tensioner_link> const &Links, std::string const &Role, double *End, double const *Target ) {
         auto const way { aimed( Start, Target ) };
         auto end { place_chain( Links, Role, Start, way, Result ) };
-        auto const clamp { type->messenger_clamp.empty() ? Device.messenger_clamp.name : type->messenger_clamp };
-        if( false == clamp.empty() ) {
+        if( auto const clamp { type->messenger_clamp.empty() ? Device.messenger_clamp.name : type->messenger_clamp }; false == clamp.empty() ) {
             Result.parts.push_back( placed_along( Role + "_clamp", clamp, end, way ) );
             end = end + way * Device.messenger_clamp.length;
         }
@@ -1193,8 +1191,7 @@ bool solve_tensioner( tensioner_catalog const &Catalog, tensioner_device const &
         }
         for( std::size_t k = 0; k < ends.size(); ++k ) {
             auto at { ends[ k ] };
-            auto const &clamp { Input.old_fittings && false == Device.contact_clamp_old.name.empty() ? Device.contact_clamp_old : Device.contact_clamp };
-            if( false == clamp.name.empty() ) {
+            if( auto const &clamp { Input.old_fittings && false == Device.contact_clamp_old.name.empty() ? Device.contact_clamp_old : Device.contact_clamp }; false == clamp.name.empty() ) {
                 Result.parts.push_back( placed_along( "contact_clamp." + std::to_string( k + 1 ), clamp.name, at, way ) );
                 at = at + way * clamp.length;
             }

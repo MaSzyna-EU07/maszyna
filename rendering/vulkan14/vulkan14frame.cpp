@@ -619,8 +619,7 @@ bool vulkan14_renderer::Render()
 		auto &submodels{scene.occlusion_submodels[slot]};
 		if (false == submodels.empty())
 		{
-			std::vector<std::uint32_t> results(submodels.size(), 1);
-			if (vkGetQueryPoolResults(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()), results.size() * sizeof(std::uint32_t), results.data(), sizeof(std::uint32_t), 0) == VK_SUCCESS)
+			if (std::vector<std::uint32_t> results(submodels.size(), 1); vkGetQueryPoolResults(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()), results.size() * sizeof(std::uint32_t), results.data(), sizeof(std::uint32_t), 0) == VK_SUCCESS)
 			{
 				for (std::size_t i = 0; i < submodels.size(); ++i)
 				{
@@ -1066,8 +1065,7 @@ bool vulkan14_renderer::Render()
 	}
 	else
 	{
-		char const *failure{nullptr};
-		if (false == ctx.execute(job, failure))
+		if (char const *failure{nullptr}; false == ctx.execute(job, failure))
 		{
 			report_device_lost(failure);
 			return false;
@@ -1108,8 +1106,7 @@ bool vulkan14_renderer::make_viewport_targets(std::size_t const Index)
 	auto const *history{targets.taa_history[0].get()};
 	auto const *upscaled{targets.dlss_output.get()};
 	auto const *reflections{targets.ssr_history.get()};
-	auto const dlss{viewport.main && dlss_active() && (viewport.output_width > 0) && (viewport.output_height > 0)};
-	if (false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
+	if (auto const dlss{viewport.main && dlss_active() && (viewport.output_width > 0) && (viewport.output_height > 0)}; false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
 	                          scene.history_format, targets, viewport.width, viewport.height, viewport.output_width, viewport.output_height, srgb, viewport.main && Global.gfx_taa(),
 	                          viewport.main && (false == Global.gfx_skippipeline) && ((Global.gfx_ssr > 0) || (m_raytracingon && scene.raytracing)), dlss))
 	{
@@ -1153,8 +1150,7 @@ void vulkan14_renderer::render_scene()
 		{
 			continue;
 		}
-		auto &targets{scene.targets[i]};
-		if (targets.ssr_history && (false == targets.ssr_cleared))
+		if (auto &targets{scene.targets[i]}; targets.ssr_history && (false == targets.ssr_cleared))
 		{
 			// the pass sets hold the history from now on, it's read (by none of the pixels) before the first frame goes to it
 			targets.ssr_cleared = true;
@@ -1599,8 +1595,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
 		auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
 		m_glasssteptime = scene_ubs.time;
-		auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
-		if (false == insects)
+		if (auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")}; false == insects)
 		{
 			if (m_wiperbugs > 0.0)
 			{
@@ -1727,8 +1722,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		render_cab_probe();
 	}
 	// the scenery around the camera the reflections are traced through, before the passes which trace them
-	auto const raytracing{raytracing_wanted(vp)};
-	if (raytracing)
+	if (auto const raytracing{raytracing_wanted(vp)}; raytracing)
 	{
 		render_ray_scene(vp);
 	}
@@ -2114,8 +2108,7 @@ bool vulkan14_renderer::contact_shadows_wanted(viewport_config const &Viewport) 
 
 void vulkan14_renderer::setup_contact_shadows(std::size_t const Index)
 {
-	auto &targets{m_context->scene.targets[Index]};
-	if (false == bool(targets.scene_depth))
+	if (auto &targets{m_context->scene.targets[Index]}; false == bool(targets.scene_depth))
 	{
 		return;
 	}
@@ -2148,8 +2141,7 @@ bool vulkan14_renderer::ssr_wanted(viewport_config const &Viewport) const
 
 void vulkan14_renderer::setup_screen_reflections(std::size_t const Index, bool const Temporal)
 {
-	auto &targets{m_context->scene.targets[Index]};
-	if ((false == bool(targets.scene_depth)) || (false == bool(targets.ssr_history)))
+	if (auto &targets{m_context->scene.targets[Index]}; (false == bool(targets.scene_depth)) || (false == bool(targets.ssr_history)))
 	{
 		return;
 	}
@@ -2792,8 +2784,7 @@ void vulkan14_renderer::render_environment(world_environment *Environment)
 		auto const &indices{skydome.indices()};
 		auto const vertexslice{ctx.ring.allocate(vertices.size() * sizeof(glm::vec3), 16)};
 		auto const colourslice{ctx.ring.allocate(colours.size() * sizeof(glm::vec3), 16)};
-		auto const indexslice{ctx.ring.allocate(indices.size() * sizeof(std::uint16_t), 16)};
-		if (vertexslice && colourslice && indexslice && bind_scene_pipeline(domeprogram, *draw.targets, draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
+		if (auto const indexslice{ctx.ring.allocate(indices.size() * sizeof(std::uint16_t), 16)}; vertexslice && colourslice && indexslice && bind_scene_pipeline(domeprogram, *draw.targets, draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
 		{
 			std::memcpy(vertexslice.data, vertices.data(), vertexslice.size);
 			std::memcpy(colourslice.data, colours.data(), colourslice.size);
@@ -2995,8 +2986,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 	{
 		return;
 	}
-	auto const &camera{m_renderpass.pass_camera};
-	if (false == grass.prepare(camera.position(), [&](scene::bounding_area const &Area) { return camera.visible(Area); }))
+	if (auto const &camera{m_renderpass.pass_camera}; false == grass.prepare(camera.position(), [&](scene::bounding_area const &Area) { return camera.visible(Area); }))
 	{
 		return;
 	}
@@ -3111,13 +3101,11 @@ bool vulkan14_renderer::setup_particles_depth(std::size_t const Index)
 	// the fading works out the distance from the depth as the contact shadows do (contact_shadows_wanted())
 	auto &ctx{*m_context};
 	auto &targets{ctx.scene.targets[Index]};
-	auto &draw{*m_draw};
-	if (Global.gfx_skippipeline || Global.bWireFrame || (false == draw.rendering) || (false == draw.resume.valid))
+	if (auto &draw{*m_draw}; Global.gfx_skippipeline || Global.bWireFrame || (false == draw.rendering) || (false == draw.resume.valid))
 	{
 		return false;
 	}
-	auto const &projection{scene_ubs.projection};
-	if ((projection[2][3] == 0.f) || (projection[2][2] != 0.f) || (projection[3][2] <= 0.f))
+	if (auto const &projection{scene_ubs.projection}; (projection[2][3] == 0.f) || (projection[2][2] != 0.f) || (projection[3][2] <= 0.f))
 	{
 		return false;
 	}
@@ -3288,8 +3276,7 @@ void vulkan14_renderer::render_precipitation()
 	}
 	::glPushMatrix();
 	// tilt the precipitation cone against the velocity vector for crude motion blur, include current wind vector while at it
-	auto const velocity{simulation::Environment.precipitation().m_cameramove * -1.0 + glm::dvec3{simulation::Environment.wind()} * 0.5};
-	if (glm::length2(velocity) > 0.0)
+	if (auto const velocity{simulation::Environment.precipitation().m_cameramove * -1.0 + glm::dvec3{simulation::Environment.wind()} * 0.5}; glm::length2(velocity) > 0.0)
 	{
 		auto const forward{glm::normalize(velocity)};
 		auto left{glm::cross(forward, {0.0, 1.0, 0.0})};
@@ -3320,8 +3307,7 @@ void vulkan14_renderer::render_precipitation()
 	auto const &mesh{precipitation()};
 	auto const vertexslice{ctx.ring.allocate(mesh.vertices.size() * sizeof(glm::vec3), 16)};
 	auto const uvslice{ctx.ring.allocate(mesh.uvs.size() * sizeof(glm::vec2), 16)};
-	auto const indexslice{ctx.ring.allocate(mesh.indices.size() * sizeof(std::uint16_t), 16)};
-	if (vertexslice && uvslice && indexslice && bind_scene_pipeline(*scene.precipitation, *draw.targets, draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
+	if (auto const indexslice{ctx.ring.allocate(mesh.indices.size() * sizeof(std::uint16_t), 16)}; vertexslice && uvslice && indexslice && bind_scene_pipeline(*scene.precipitation, *draw.targets, draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
 	{
 		std::memcpy(vertexslice.data, mesh.vertices.data(), vertexslice.size);
 		std::memcpy(uvslice.data, mesh.uvs.data(), uvslice.size);
@@ -3632,8 +3618,7 @@ void vulkan14_renderer::flip_generation_inputs(std::size_t const Index)
 	{
 		return;
 	}
-	auto const render{targets.extent};
-	if ((false == static_cast<bool>(generation.depth)) || (generation.render.width != render.width) || (generation.render.height != render.height))
+	if (auto const render{targets.extent}; (false == static_cast<bool>(generation.depth)) || (generation.render.width != render.width) || (generation.render.height != render.height))
 	{
 		auto make = [&](std::shared_ptr<vk14::image> &Image, VkFormat const Format, char const *Name) {
 			vk14::image_desc desc;
@@ -3679,8 +3664,7 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 	auto const drawn{(Index < scene.targets.size()) && scene.targets[Index].output};
 	VkClearValue clear{};
 	clear.color = {{0.f, 0.f, 0.f, 1.f}};
-	auto const ready{drawn && m_generationinputs && generation.backbuffer && generation.depth && (generation.extent.width == extent.width) && (generation.extent.height == extent.height)};
-	if (false == ready)
+	if (auto const ready{drawn && m_generationinputs && generation.backbuffer && generation.depth && (generation.extent.width == extent.width) && (generation.extent.height == extent.height)}; false == ready)
 	{
 		for (std::uint32_t i = 0; i <= window.generated_count(); ++i)
 		{
@@ -4424,8 +4408,7 @@ void vulkan14_renderer::Update_Pick_Control()
 		return;
 	}
 	auto &ctx{*m_context};
-	auto &readback{ctx.scene.pick_controls};
-	if (readback.pending)
+	if (auto &readback{ctx.scene.pick_controls}; readback.pending)
 	{
 		if (ctx.completed() < readback.value)
 		{
@@ -4469,8 +4452,7 @@ void vulkan14_renderer::Update_Pick_Node()
 		return;
 	}
 	auto &ctx{*m_context};
-	auto &readback{ctx.scene.pick_scenery};
-	if (readback.pending)
+	if (auto &readback{ctx.scene.pick_scenery}; readback.pending)
 	{
 		if (ctx.completed() < readback.value)
 		{
@@ -4717,8 +4699,7 @@ void vulkan14_renderer::update_texture_release()
 
 std::vector<texture_handle> const &vulkan14_renderer::Model_Textures(TModel3d *Model)
 {
-	auto const lookup{m_modeltextures.find(Model)};
-	if (lookup != m_modeltextures.end())
+	if (auto const lookup{m_modeltextures.find(Model)}; lookup != m_modeltextures.end())
 	{
 		return lookup->second;
 	}
