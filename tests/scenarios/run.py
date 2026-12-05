@@ -194,7 +194,16 @@ def write_vehicle_variants(case: dict, game_dir: Path, case_name: str) -> None:
             if old not in fiz:
                 sys.exit(f"vehicle_variants: {fiz_name} has no {old!r}")
             fiz = fiz.replace(old, new)
-        mmd = source.with_name(source.name + ".mmd").read_bytes().decode("latin-1").replace("(p2)", source.name)
+        # the .mmd to copy: the vehicle's own, or another file named in full (mmd_from), e.g. the .mmd.inc a vehicle's
+        # .mmd only includes, with replacements of its own (mmd_replace), e.g. sounds the shipped data doesn't have
+        mmd_source = game_dir / "dynamic" / variant["mmd_from"] if "mmd_from" in variant else source.with_name(source.name + ".mmd")
+        mmd_name = variant.get("mmd_from", f"{variant['from']}.mmd")
+        mmd = mmd_source.read_bytes().decode("latin-1")
+        for old, new in variant.get("mmd_replace", []):
+            if old not in mmd:
+                sys.exit(f"vehicle_variants: {mmd_name} has no {old!r}")
+            mmd = mmd.replace(old, new)
+        mmd = mmd.replace("(p2)", source.name)
         fiz_path, mmd_path = variant_paths(game_dir, case_name, variant)
         files[fiz_path], files[mmd_path] = fiz, mmd
     # written once every variant is made, so a case with a wrong replacement leaves nothing in the game dir

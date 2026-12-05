@@ -280,6 +280,8 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "oilfuelpump_sw:", STRN("oil and fuel pumps") },
 	    { "tractionmode_sw:", STRN("traction mode selector") },
 	    { "genset_sw:", STRN("diesel generator") },
+	    { "genset_on_bt:", STRN("diesel generator start") },
+	    { "genset_off_bt:", STRN("diesel generator stop") },
 	    { "motorblowersfront_sw:", STRN("motor blowers A") },
 	    { "motorblowersrear_sw:", STRN("motor blowers B") },
 	    { "motorblowersalloff_sw:", STRN("all motor blowers") },
