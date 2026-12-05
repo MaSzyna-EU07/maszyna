@@ -513,7 +513,9 @@ void editor_ui::render_islands_status()
 	auto *list{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	auto const size{ImGui::CalcTextSize(text.c_str())};
 	ImVec2 const padding{10.0f * s, 4.0f * s};
-	ImVec2 const position{m_viewmin.x, m_viewmax.y - size.y - 2.0f * padding.y};
+	// above the strip of the hints of the tool, where it was drawn in this frame or the last one
+	auto const bottom{ImGui::GetFrameCount() - m_bottomframe <= 1 ? std::min(m_viewmax.y, m_bottomtaken - padding.y) : m_viewmax.y};
+	ImVec2 const position{m_viewmin.x, bottom - size.y - 2.0f * padding.y};
 	list->AddRectFilled(position, ImVec2(position.x + size.x + 2.0f * padding.x, position.y + size.y + 2.0f * padding.y), ImGui::GetColorU32(ImGuiCol_WindowBg, 0.85f), 999.0f);
 	auto const colour{m_layerspanel.status_error && false == m_layerspanel.status.empty() ? IM_COL32(220, 60, 50, 255) : ImGui::GetColorU32(ImGuiCol_Text)};
 	list->AddText(ImVec2(position.x + padding.x, position.y + padding.y), colour, text.c_str());
@@ -1653,6 +1655,9 @@ bool editor_ui::window_command_on(editor_commands::command const Id) const
 		return island || m_tooloptionsopen;
 	case inspector:
 		return island || m_inspectoropen;
+	case docks:
+		// the docks unpinned, hidden at the edges
+		return false == island && false == m_autohide.empty();
 	default:
 		return false;
 	}

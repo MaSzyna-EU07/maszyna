@@ -158,6 +158,12 @@ class editor_ui : public ui_layer
 	{
 		return m_viewmax;
 	}
+	// the strip of the hints of the tool lies at the bottom of the view from this height up: the caption of the status goes above it
+	static void bottom_taken(float const Top)
+	{
+		m_bottomtaken = Top;
+		m_bottomframe = ImGui::GetFrameCount();
+	}
 	// part of the main window where the 3d view is seen, under the floating islands as well; what's drawn over the view is clipped
 	// to it. without the islands it is the part between the docked windows, as view_min() and view_max()
 	static glm::vec2 view_clip_min()
@@ -397,6 +403,8 @@ class editor_ui : public ui_layer
 	std::vector<std::size_t> m_scenematches;
 	static glm::vec2 m_viewmin;
 	static glm::vec2 m_viewmax;
+	static inline float m_bottomtaken{0.0f};
+	static inline int m_bottomframe{-1};
 	static glm::vec2 m_viewclipmin;
 	static glm::vec2 m_viewclipmax;
 	// the islands of the light and the dark palettes, laid out once a frame by editor_islands::compute()
