@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <atomic>
 #include <vector>
 #include <deque>
 #include <array>
@@ -292,6 +293,9 @@ public:
         mutable float recordradiusmax { 0.f };
         mutable bool recordlightpoints { false }; // the model of the bucket has light points seen from afar
         mutable unsigned int recordsversion { 0 };
+        // the frame the light states of the instances of a model with lights were last put in the records (gfx.instancedlights).
+        // written under the lock of the walks (gfx::walk_sync), read without it by the walkers to tell whether to take it
+        mutable std::atomic<unsigned int> lightsframe { 0 };
         // place of the records in the record buffer of the gpu culling: first record, room, and the generation of
         // the buffer it is good for. gpustale: the records changed since they were sent
         mutable std::uint32_t gpufirst { 0 };

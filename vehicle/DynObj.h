@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "interfaces/IMaterial.h"
 #include "model/materialdata.h"
+#include "model/partposes.h"
 #include "physics/vehicletypes.h"
 #include "physics/derailment.h"
 #include "physics/consistbraking.h"
@@ -972,6 +973,7 @@ public:
     TDimension const &Dimensions() const;
     double Speed() const; // along the vehicle, signed [m/s]
     int ActiveCab() const; // the cab the vehicle is driven from: 1 the front one, -1 the rear one, 0 none
+    int OccupiedCab() const; // the cab the crew is in: 1 the front one, -1 the rear one, 0 none
     float CompartmentLightIntensity() const;
     double CouplerAdapterHeight( VehicleEnd End ) const;
     double CouplerAdapterLength( VehicleEnd End ) const;
@@ -1057,6 +1059,48 @@ public:
     void SetLightDimmings();
     void RaLightsSet(int head, int rear);
     int LightList( VehicleEnd const Side ) const { return iInventory[ Side ]; }
+    // the hold of the editor on parts of the vehicle (the EU07M model window): the lamps, the coupler hooks and the hoses shown in
+    // a state of its choice, and the pantographs held up or down, whatever the vehicle does with them. nothing is held at first
+    enum class part_hold : std::uint8_t { none, off, on, xon };
+    enum class pantograph_hold : std::uint8_t { none, down, up };
+    static constexpr std::size_t held_part_total{ 24 };
+    // the name of the part, as its submodels are named in the model (headlamp11 for headlamp11_on and the like)
+    static char const *held_part_name( std::size_t Part );
+    // whether the model of the vehicle has the part
+    bool held_part_present( std::size_t Part ) const;
+    part_hold held_part( std::size_t Part ) const { return m_heldparts[ Part ]; }
+    void hold_part( std::size_t Part, part_hold Hold ) { m_heldparts[ Part ] = Hold; }
+    // the part the submodel is, or is in; held_part_total when it's none of them
+    std::size_t part_of( TSubModel const *Submodel ) const;
+    int pantograph_count() const;
+    pantograph_hold held_pantograph( int Pantograph ) const { return m_heldpantographs[ Pantograph ]; }
+    // held up or down, the pantograph goes there at its own pace, to the wire above it if there's one
+    void hold_pantograph( int Pantograph, pantograph_hold Hold );
+    // moves the held pantographs on by the time, where the simulation stands still (the editor)
+    void step_held_pantographs( double Timedelta );
+    // the pantograph the submodel is an arm of, or is in; -1 when it's none
+    int pantograph_of( TSubModel const *Submodel ) const;
+    // every hold let go of: the parts and the pantographs are the vehicle's own again (the editor closed, another vehicle picked)
+    void release_holds();
+    // the parts of the models of the vehicle (its body, its cab) the editor shows moving, set after the animations of the vehicle
+    // each time it's drawn (ABuLittleUpdate())
+    part_poses &EditorPoses() { return editorPoses; }
+    // the same set on the cab model when it's drawn (Render_cab()): the cab is drawn apart from the vehicle, after the gauges of the
+    // cab have set its levers
+    void ApplyEditorPoses() const { editorPoses.Apply(); }
+  private:
+    mutable part_poses editorPoses; // see EditorPoses(); changed by the drawing, which sees the vehicle const
+    struct held_part_entry {
+        char const *name;
+        AirCoupler TDynamicObject::*part;
+    };
+    static std::array<held_part_entry, held_part_total> const &held_part_table();
+    // the parts held by the editor shown as it holds them, after the vehicle has set them; true when any is held
+    bool apply_held_parts();
+    static void move_pantograph( TAnimPant &Pantograph, bool Up, double Timedelta );
+    std::array<part_hold, held_part_total> m_heldparts {};
+    std::array<pantograph_hold, 2> m_heldpantographs {};
+  public:
     bool has_signal_pc1_on() const;
     bool has_signal_pc2_on() const;
     bool has_signal_pc5_on() const;

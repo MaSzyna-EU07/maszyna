@@ -9,16 +9,16 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// the content of an E4D model as text, for people and for comparing two files
+// the content of an EU07M model as text, for people and for comparing two files
 
-#include "model/e4d/e4d_model.h"
+#include "model/eu07m/eu07m_model.h"
 
 #include <string>
 
-namespace e4d {
+namespace eu07m {
 
 std::string dump(model const &Model);
 
 std::string fourcc_name(std::uint32_t Id);
 
-} // namespace e4d
+} // namespace eu07m

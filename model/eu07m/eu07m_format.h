@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// the records of the E4D model format, as they lie in the file. docs/e4d-format.md describes them; the sizes and offsets
+// the records of the EU07M model format, as they lie in the file. docs/eu07m-format.md describes them; the sizes and offsets
 // below are the format, and the static_asserts keep the two the same
 
 #include <array>
@@ -18,9 +18,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <string_view>
 
-namespace e4d {
+namespace eu07m {
 
-static_assert(std::endian::native == std::endian::little, "the E4D records are read and uploaded to the gpu as they lie in the file, little-endian");
+static_assert(std::endian::native == std::endian::little, "the EU07M records are read and uploaded to the gpu as they lie in the file, little-endian");
 
 constexpr std::uint32_t fourcc(std::string_view const Code) {
 	return static_cast<std::uint32_t>(static_cast<unsigned char>(Code[0])) | (static_cast<std::uint32_t>(static_cast<unsigned char>(Code[1])) << 8) |
@@ -59,6 +59,12 @@ constexpr std::uint32_t components{fourcc("CMPT")};
 constexpr std::uint32_t component_data{fourcc("CDAT")};
 constexpr std::uint32_t bounds{fourcc("BNDS")};
 constexpr std::uint32_t edit{fourcc("EDIT")};
+constexpr std::uint32_t clips{fourcc("ACLP")};
+constexpr std::uint32_t clip_tracks{fourcc("ATRK")};
+constexpr std::uint32_t key_times{fourcc("ATIM")};
+constexpr std::uint32_t key_vectors{fourcc("AVEC")};
+constexpr std::uint32_t key_rotations{fourcc("AROT")};
+constexpr std::uint32_t geometry_references{fourcc("GREF")};
 } // namespace section
 
 // the components
@@ -78,10 +84,11 @@ constexpr std::uint32_t collision{fourcc("COLL")};
 constexpr std::uint32_t legacy_animation{fourcc("LANM")};
 constexpr std::uint32_t legacy_text{fourcc("LTXT")};
 constexpr std::uint32_t legacy_stars{fourcc("STAR")};
+constexpr std::uint32_t legacy_material{fourcc("LMAT")};
 } // namespace component
 
 struct file_header {
-	std::array<char, 4> magic{'E', '4', 'D', '\0'};
+	std::array<char, 4> magic{'E', 'U', '7', 'M'}; // the name of the format, EU07M, in four bytes
 	std::uint16_t major{version_major};
 	std::uint16_t minor{version_minor};
 	std::uint32_t flags{0};
@@ -111,6 +118,9 @@ static_assert(sizeof(section_entry) == 32);
 namespace section_flags {
 constexpr std::uint32_t required{0x1}; // a reader which doesn't know the section refuses the file
 constexpr std::uint32_t zstd{0x2};
+// a vertex stream in the vertex codec of meshoptimizer (version 1), an index stream in its index sequence codec; zstd, when
+// set too, packs the result of the codec. only the vertex and index streams may have it
+constexpr std::uint32_t meshopt{0x4};
 }
 
 // the head of a section holding a table of records. the stride lets a later version add fields at the end of a record
@@ -131,6 +141,7 @@ namespace node_flags {
 constexpr std::uint32_t animated{0x1}; // moved at run time, keeps its own transform
 constexpr std::uint32_t hidden{0x2}; // not drawn until something shows it
 constexpr std::uint32_t matrix{0x4}; // the transform is the matrix in XFRM, the TRS fields are only an approximation
+constexpr std::uint32_t no_transform{0x8}; // no transform of its own (an E3D submodel without a matrix); the TRS fields are the identity
 }
 
 struct node_record {
@@ -316,6 +327,68 @@ struct component_record {
 };
 static_assert(sizeof(component_record) == 20);
 
+// the animation clips (ACLP), their tracks (ATRK) and the keys of the tracks (ATIM, AVEC, AROT)
+namespace clip_flags {
+constexpr std::uint32_t loop{0x1}; // starts over at the end, else it stops at the last key
+constexpr std::uint32_t autoplay{0x2}; // plays from the start of the scenario, without anything starting it
+} // namespace clip_flags
+
+struct clip_record {
+	std::uint32_t name{no_index}; // string
+	std::uint32_t flags{0};
+	std::uint32_t track_first{0}; // in ATRK
+	std::uint32_t track_count{0};
+	float duration{0.f}; // seconds
+	std::array<std::uint32_t, 3> reserved{};
+};
+static_assert(sizeof(clip_record) == 32);
+
+enum class track_path : std::uint8_t {
+	translation = 0, // vectors
+	rotation = 1, // rotations
+	scale = 2, // vectors
+};
+
+enum class track_interpolation : std::uint8_t {
+	step = 0,
+	linear = 1, // lerp of vectors, slerp of rotations
+	cubic = 2, // the Hermite spline of glTF, vectors only: in-tangent, value and out-tangent for each key
+};
+
+// a track sets one part of the transform of a node (translation, rotation or scale) from its keys, replacing that part of the TRS of
+// the node; the parts without a track keep the TRS of the node
+struct track_record {
+	std::uint32_t node{0};
+	track_path path{track_path::translation};
+	track_interpolation interpolation{track_interpolation::linear};
+	std::uint16_t reserved0{0};
+	std::uint32_t key_count{0};
+	std::uint32_t time_first{0}; // in ATIM, key_count times in seconds, not decreasing
+	std::uint32_t value_first{0}; // in AVEC (key_count vectors, three times as many for cubic) or AROT (key_count rotations)
+	std::uint32_t reserved1{0};
+};
+static_assert(sizeof(track_record) == 24);
+
+// a unit quaternion in 8 bytes, "smallest three": the three components other than the largest, scaled by sqrt(2) to the range of
+// snorm16, and the index of the largest (0 x, 1 y, 2 z, 3 w), which is made positive and rebuilt from the other three
+struct packed_rotation {
+	std::array<std::int16_t, 3> components{};
+	std::uint16_t largest{3};
+};
+static_assert(sizeof(packed_rotation) == 8);
+
+// the geometry of a primitive kept in the geometry store of the family of the model (geometry.ng3p beside the file) instead of
+// in the file: its vertices in every vertex stream of the file and its indices. the writer leaves its ranges out of the streams of the
+// file, and the reader puts the block of the store back in their place, so the model in memory always has its whole streams
+struct geometry_reference_record {
+	std::uint32_t primitive{0};
+	std::uint32_t reserved{0};
+	std::array<std::uint64_t, 2> hash{}; // of the block (eu07m::block_hash())
+	std::uint32_t vertex_count{0}; // of the block, checked against the primitive and the block
+	std::uint32_t index_count{0};
+};
+static_assert(sizeof(geometry_reference_record) == 32);
+
 struct bounds_record {
 	std::array<float, 3> min{0.f, 0.f, 0.f};
 	std::array<float, 3> max{0.f, 0.f, 0.f};
@@ -465,7 +538,7 @@ static_assert(sizeof(channel) == 20);
 struct channel_binding {
 	binding_kind kind{binding_kind::joint};
 	std::array<std::uint8_t, 3> reserved{};
-	std::uint32_t target{no_index}; // component
+	std::uint32_t target{no_index}; // a JOIN component, a clip (its index in ACLP), a VARI or an LSLT component
 	float scale{1.f}; // target value = channel value * scale + offset
 	float offset{0.f};
 };
@@ -561,6 +634,13 @@ struct legacy_stars {
 static_assert(sizeof(legacy_stars) == 4);
 // STAR: the count, then count packed RGB colours (std::uint32_t), one for each vertex of the mesh of the node
 
+// LMAT: the material of a node without geometry, which E3D keeps in every submodel: the light threshold, the colours and the
+// material a light point or a rotator carries
+struct legacy_material {
+	std::uint32_t material{no_index}; // in MATL
+};
+static_assert(sizeof(legacy_material) == 4);
+
 } // namespace payload
 
-} // namespace e4d
+} // namespace eu07m
