@@ -1,0 +1,959 @@
+# The new world format of MaSzyna
+
+As of 02.12.2026. A design document: it describes a plan, not the state of the code. "Today" is `staging` at `cabd53a01`, which has
+had `master` and the OpenGL 4.6 / Vulkan 1.4 renderers of `feat/gl46-migration` since 27.11.2026 (#468, #525). Code is named by
+function and file, not by line.
+
+This version replaces the flat world system of the version of 29.11.2026 (a stereographic projection around Warsaw, int32 at
+2⁻¹⁰ m) with a space: ECEF in micrometres, tiled on a cube sphere. Why is in section 3, "Why not a flat projection". The side topics
+of the earlier versions are now documents of their own: physics on the scale of a country (`docs/physics-country-scale.md`), Lua in
+sceneries (`docs/scenery-lua.md`), the review of what loads the renderer (`docs/renderer-load-review.md`) and the findings to be
+filed as issues (`docs/world-format-findings.md`).
+
+## 1. Goal and assumptions
+
+The new world format (`.eu07`) is to let the world stream in tiles, cut the use of RAM and VRAM, and hold real and fictional
+sceneries in one space with no limit of range: the whole of Poland, several countries, or a loop around the equator (40 075 km).
+Positions in the world are exact to 0.01 mm. In the end the editor saves only this format. In the transition it saves both: `.scn`
+and `.eu07`.
+
+Assumptions:
+
+- **A space, not a map.** Absolute positions are int64 in micrometres in a Cartesian system fixed to the body, for the Earth ECEF.
+  It has no range, no scale and no centre (section 3).
+- **Tiles on a cube sphere**, each with its local frame written in the data. The curvature is in the data, and no shader corrects
+  anything.
+- **Three bodies:** the Earth, a fictional planet and a plane, with the same tiles, layers and streaming. Old `.scn` files compile
+  1:1 onto the plane and behave exactly as today (section 4).
+- **Layers streamed apart,** each with its own tiles, levels of detail and reason to load: the image by the camera, the logic by the
+  state of the simulation, the same for all players (sections 5 and 9).
+- **The source apart from the cache.** The source lies in the SVN, lives for years and knows nothing of the renderer. The cache is
+  generated, depends on the version of the game and can be thrown away without loss (section 7).
+- **Streaming instead of loading everything.** Only what can be seen, and the logic around the trains, is in memory, plus a margin.
+  The size of a world doesn't depend on the RAM.
+- **Compatibility.** `.scn` is always read, as it is today (the rules of `AGENTS.md`). The new feature has a switch in `eu07.ini`
+  and needs no change in the SVN.
+
+Out of scope: the formats of models, textures and vehicles. `.eu07` refers to models by name. One thing streaming has to know
+about the models: with EU07M (`docs/eu07m-format.md` on `feat/eu07m-gref`, the drafts #535–#545, which go in instead of #521's
+E3D1), a model is no longer always one self-contained file. Its `GREF` section can name geometry blocks kept in the store of its
+family, `geometry.eu07mpack` in the folder of the models, which other models share. Preloading a tile's models therefore includes
+the stores they read (section 11).
+
+## 2. Current state
+
+Today the world is limited by a fixed grid of 500 × 500 sections of 1 km, not by precision: positions are in double, and the region
+is ±250 km (`scene/scene.h`, `EU07_SECTIONSIZE`, `EU07_REGIONSIDESECTIONCOUNT`). The OpenGL 4.6 and Vulkan 1.4 renderers give part
+of the tools needed, but the geometry of the scene is still loaded whole.
+
+**staging** (at `cabd53a01`):
+
+| Element | State | What we take from it |
+| --- | --- | --- |
+| Positions | `glm::dvec3` in the nodes; `world_vertex` in RAM before upload, 48 B (`model/vertex.h`: 44 B of members, padded to the 8 B alignment of the `dvec3`) | rendering relative to the node's origin |
+| Section grid | dense array `std::array<basic_section*, 500²>` (`basic_region::section_array`) | to be replaced by the tile index (section 3) |
+| `.sbt` cache | only triangles and lines, loaded whole, no invalidation (`basic_region::serialize/deserialize`) | to be retired |
+| Terrain `.btf`/`.txtf` | directory of section blocks, CRC of the source, delayed loading (`scene/sceneterrain.*`) | pattern of directory and invalidation |
+| Heightmap `.tch` | tagged blocks (`CHNK`, `HGHT`…), zstd, CRC, `terrain_streamer` threads (`scene/heightmapterrain.h`) | pattern of blocks; zstd already in the project |
+| Loading | `state_serializer::deserialize_begin/continue`, main thread, every 200 ms | the place for the `.eu07` path |
+| Editor save | patching `.scn` by byte spans, `export_as_text` (`scene/scenelayerssave.cpp`) | stays for `.scn`; no write interface |
+| Georeference | the `//$g` line, read only by the editor (`editor_mode::read_georeference`) | the anchor of the package on its body (section 4) |
+| Vertex | `gfx::basic_vertex` 48 B (float), its layout fixed in `opengl46geometrybank.cpp` and in Vulkan's `vulkan14geometry.cpp` / `vulkan14scene.cpp` | a second layout of 28 B is added (section 8) |
+| Indices | always `uint32` (`gfx::basic_index`); shapes and tracks mostly without indices | indexing when a tile is compiled |
+| GL buffers | mega-buffer pages of 4M vertices with a free list (`opengl46_geometry_page`) | tiles as slices of pages |
+| Vulkan buffers | VMA, separate buffers per bank, upload on the graphics queue; the transfer queue is fetched but unused (`vulkan14device`) | suballocation and the transfer queue |
+| Culling | Hi-Z + multi-draw indirect only for instances (`rendering/common/instancecull.*`), `gfx.gpucull` off by default | extended to static geometry |
+| Precision | origin in double minus camera, baked into `modelview`; `instance_record` relative to the bucket's `recordorigin` | the same pattern with the tile's anchor, plus its rotation (section 3) |
+| Materials | no bindless; push descriptors in Vulkan | no bindless requirement |
+| Requirements | GL 4.6 core; Vulkan 1.4 + `multiDrawIndirect`; `drawIndirectCount` optional | no new hard requirements |
+
+## 3. The coordinate system
+
+An absolute position is an int64 in micrometres in a Cartesian system fixed to the body. For the Earth that is ECEF: zero in the
+centre of the WGS84 ellipsoid, the Z axis through the pole, the X axis through the prime meridian. It is a space, not a map: it has no
+range (±9.2·10⁹ km), no scale (a metre is a metre everywhere) and no centre.
+
+- **Why ECEF, not latitude and longitude.** The step between points is linear, so the difference of two positions is exact in
+  integers. Trigonometric functions are needed only when importing geographic data and for the sky, never in the simulation.
+- **Why 1 µm.** That is 0.01 mm with a tenfold margin. The unit is decimal, so 1 mm and 0.1 mm are exact, and a value typed in the
+  editor comes back unchanged. The Earth's ECEF (±6.4·10¹² µm) fits in int64 (±9.2·10¹⁸) with a margin of about 1.4·10⁶ times.
+- **Tiles.** A cube grid of the sphere, as S2 or the cube sphere of flight simulators: the 6 faces of a cube projected onto the
+  ellipsoid, each split by a quadtree. The id of a tile has 64 bits (face, level, i, j) and is ordered along a Hilbert curve, so
+  neighbouring tiles lie close together in a file, across the edges of the faces too. Level 13 gives tiles of about 1.2 km (a quarter
+  of the circumference, 10 019 km, divided by 8192). The equator passes through 4 faces with no seam, so a loop around it is an
+  ordinary path through tiles.
+- **Tiles of the plane body.** The plane has no cube, so it takes the seventh value of the 3 bits of the face, 6, which the cube
+  leaves free: a flat square split by the same quadtree, in the same Hilbert order, with ids of the same kind. Its side is
+  8192 × 1024 m ≈ 8389 km, with its middle at the zero of the `.scn` system: a tile of level 13 is exactly 1024 m, a region of the
+  logic (level 10) 8192 m, and the edges of tiles lie every 1024 m from the zero. The range of ±4194 km holds today's region
+  (±250 km) and the largest sceneries (±130 km) with a wide margin. i runs along x and j along z of `.scn`; a tile at the edge of the
+  square has no neighbour beyond it. The size of a tile needn't be decimal, as positions are in µm anyway, and the tile of a
+  position is computed in integers: a leaf of the square is 7.8125 mm, so i = ⌊2·(x + 4 194 304 000 000) / 15 625⌋ with x in µm. The
+  frame of a tile of the plane has its anchor in the middle of the tile, at the mean height of its terrain, and no rotation. So the
+  directory, the order in the files, the regions of the logic, the streaming and the neighbours are the same code for all bodies.
+- **The local frame of a tile.** The anchor (int64 µm) and the orientation (the ellipsoid's vertical plus north; the axes as in `.scn`
+  today: x to the west, y up, z to the north) are written in the tile index as data. The anchor lies on the ellipsoid's normal
+  through the middle of the tile, at the mean height of the tile's terrain, so that the int32 µm positions in the tile (±2147 m)
+  cover mountains too; on the ellipsoid itself they would end at 2147 m of height. The game doesn't compute the frames, so the result
+  doesn't depend on the maths libraries of MSVC and GCC.
+- **The curvature is in the data.** The tangent plane of a tile departs from the ellipsoid by d²/2R: 7.85 cm at 1 km, 1.33 km at
+  130 km. In a tile that is an ordinary y coordinate of the vertices, and each tile has a vertical of its own. From high up a sphere is
+  seen, because the data are a sphere, and no shader has to correct anything.
+
+| Quantity | Type | Step | Range |
+| --- | --- | --- | --- |
+| Absolute position: track nodes, tile anchors, logic objects | int64, 1 µm, ECEF | 0.001 mm | ±9.2·10⁹ km |
+| Position in a tile: model instances, editor points | int32, 1 µm, the tile's frame | 0.001 mm | ±2147 m |
+| Orientation of a tile | quaternion, float64, written in the data | about 10⁻¹⁶ rad | — |
+| Moving state: vehicles, the camera | double in ECEF, or (track, distance) | about 10⁻⁹ m at 6400 km | the whole Earth |
+| GPU vertices | float32 relative to the tile's anchor | up to 0.06 mm at 1 km | ±1 km, image only |
+| Height | ellipsoidal, part of the ECEF position | 0.001 mm | — |
+
+A track is written as a network of nodes. The ends of segments and the switches have absolute positions in int64 µm, and the control
+points of a curve are int32 µm offsets from the node (segments shorter than 2 km). The length is computed from the geometry, not by
+summing offsets, so the error doesn't add up. A loop around the equator closes exactly, because its last segment ends in the same
+node the first one starts from. A segment is a Bézier curve, as in `.scn`, or, as a new optional kind, railway geometry (straight,
+transition curve, arc, vertical curves; section 14).
+
+The precision of 0.01 mm concerns positions in the world. The geometry of rails, switch blades and wheels in the models is in small
+local numbers and has full accuracy whatever the world system.
+
+### Why not a flat projection
+
+The version of 29.11.2026 put the world on a flat stereographic projection around Warsaw, in int32 at 2⁻¹⁰ m. Most of its problems
+come from that one decision: the world system was a map, not a space. A map has a range, a scale and a centre; a space has none of
+them. The first four rows block the goal whatever the rest: with them neither a loop around the equator nor an accuracy of 0.1 mm can
+be reached.
+
+| Problem | Consequence |
+| --- | --- |
+| The world system was a flat stereographic projection around Warsaw | A sphere can't be mapped onto a plane without a cut, so a loop around the equator (40 075 km) is impossible in any flat system. A scenery farther than about 800 km got a projection of its own and didn't join the rest. |
+| The int32 range at 2⁻¹⁰ m is ±2097 km, the tile index int16 | A hard ceiling written into the format. Lisbon was already beyond it. |
+| A step of 2⁻¹⁰ m ≈ 0.98 mm, a unit that isn't decimal | The requirement of 0.01–0.1 mm missed by 1–2 orders. Neither 1 mm nor 0.1 mm has an exact representation, so a value typed in the editor doesn't come back the same on export to `.scn`. |
+| The scale error of the projection in the geometry (k₀ = 0.9992) | A kilometre of real track is 999.2 m in the game at Warsaw and 1000.9 m near Berlin. The length of a track depends on where it lies on the map, and the error is 4 orders larger than the required tolerance. |
+| Sceneries in PUWG 1992 inserted by a shift and a rotation, without the difference of scale | Two scales in one world. The drift reached a few metres at the edges, so the tracks of neighbouring sceneries couldn't be joined to the millimetre. |
+| The curvature only in the vertex shader (a drop of d²/2R) | From high up a paraboloid cut off at the edge of the projection is seen, not a sphere. Every pass (shadows, reflections, particles, GPU culling) and every query on the CPU (mouse picking in the editor, camera collisions, the range of lights) had to repeat the same correction. |
+| All layers of a tile in one block, one file per scenery | Terrain, surroundings and logic couldn't be streamed independently or with different ranges. One binary file in the SVN means no diffs and no merging of the work of several authors. |
+| GPU data (a 28 B vertex, `DRAW` records under `gl_DrawID`, QTangent) in the format that was to be the source in E3 | The source lives for years, the layout of GPU data changes with the renderer. Every change of the renderer would be a new major version and a compile of everything. |
+| The logic always all in memory | For Poland it may fit (the earlier version left that as a question). For a loop of 40 000 km or many countries there is no upper bound. |
+| Fictional sceneries as islands with a centre of their own and a flag | They didn't join each other or the rest. A fictional loop around the equator was impossible. |
+| A name table within one file | Once many sceneries are put together into one world, names collide, as there is no name space. |
+| Height as int32 "above sea level" | It mixes the height above the geoid with the geometry. On a sphere the geometry needs the ellipsoidal height; the geoid is needed only on import and for display. |
+
+### Georeference, photos and rendering
+
+**Accuracy of the georeference in the data.** The `//$g` lines in pctga give the centre of the scenery in whole kilometres:
+`PUWG1992` in 199 files, an own grid `EU07-424` in 18 (Całkowo, Zwierzyniec, Drawinowo, that is fictional sceneries). A kilometre is
+too coarse for aerial photos to match. The exact centre is set in the editor against the orthophoto map (the editor can already do
+this) and saved in the package in metres. Sceneries in `EU07-424` get a fixed place on the shared fictional planet (section 4). Only
+the `//$g` of the main `.scn` counts. Includes sometimes have their own, conflicting lines, e.g. `linia181/wielun.scm` included into
+`linia61_osobowy1.scn` through `origin 24000 0 48000`.
+
+**Aerial photos and DTM from any country.** Each source stays in its own system: Poland EPSG:2180, Germany EPSG:25833, Czechia
+EPSG:5514 and so on. The editor keeps the photo tiles in its cache in the source's system, as it keeps today's 256 m grid in PUWG
+(`editor/editorOrthophoto.*`, `editor/editorNmt.*`). It transforms them into ECEF, and from there into the frame of a tile, only when
+laying them onto the terrain, with the PROJ library (MIT licence). Today's simple mapping `easting = east − x` is replaced by the
+full transformation. Heights of a DTM are converted from the source's height system to ellipsoidal heights with a geoid model
+(section 14).
+
+**Rendering relative to the camera.** For each tile the CPU computes the offset `anchor − camera` in int64 µm, exactly, and the
+rotation of the tile's frame relative to the camera in double. Only the result, turned into float, goes to the GPU: the offset and
+the rotation of the tile from the camera. The shader applies them to the local position of the vertex. This is the pattern the
+renderers of `staging` use (the cell's origin minus the camera in `modelview`, the bucket's `recordorigin` in `instance_record`),
+extended by the rotation. There is no double on the GPU, and the cascades of shadows in the camera's frame work unchanged.
+
+## 4. Bodies and fictional sceneries
+
+The world is a body plus a list of scenery packages. There are three kinds of body, and the tiles, the layers and the streaming are
+the same for all of them, so a fictional scenery is not a second-class citizen.
+
+| Body | For whom | Terrain outside the sceneries | Curvature |
+| --- | --- | --- | --- |
+| The Earth (WGS84) | real sceneries, and fictional ones set in the real world | a global terrain model and photos in a low resolution | yes |
+| A fictional planet (the WGS84 ellipsoid, or a sphere of a given radius) | the shared world of fictional sceneries | ocean, or procedural terrain from the world's seed | yes |
+| A plane | old `.scn` compiled 1:1 | none | no; behaviour identical to today's |
+
+A fictional scenery has two places to choose from:
+
+1. **On the real Earth.** The package gives an anchor (latitude, longitude, azimuth) and a mask within which it replaces the base
+   terrain. It joins real sceneries like any other.
+2. **On the shared fictional planet.** The `EU07-424` grid of the `//$g` lines (Całkowo, Zwierzyniec, Drawinowo) gets a fixed place
+   on that planet (proposed: the whole grid one projection around latitude 0, longitude 0, its grid point of 500 km east and 500 km
+   north there, the north of the grid the north of the planet), so fictional sceneries can be joined with each other. Here a loop around the equator can be built without any
+   geographic data.
+
+The radius of the fictional planet is by default the Earth's. A smaller one would give a shorter loop, but it would change the
+horizon and the difference of the vertical per kilometre of track, so it is an option, not the default.
+
+**Putting a flat scenery onto the sphere** (an explicit import, not the default path):
+
+- A fictional scenery, or one without a georeference: the azimuthal equidistant projection around its centre, along the geodesics
+  of the body (Vincenty's direct formula; a sphere of the mean radius would make the lengths across the meridians wrong by about
+  1.3 m/km on the Earth). The radial scale is exactly 1, the transverse one grows by ρ²/6R²: 1.7 cm/km at 65 km from the centre, 7 cm/km at 130 km. Wrzosy (about 127 km across)
+  change the lengths of tracks by less than 2 cm per kilometre, against 80 cm/km in the flat system of the earlier version. Heights
+  and the vertical stay; only the plane bends over the sphere.
+- A scenery in PUWG 1992: two ways to choose from. "Faithful to geography" transforms every point through PROJ from EPSG:2180 to
+  ECEF. Lengths come back to the real ones, so against the file they change by the scale of PUWG (about −0.7 to +0.8 m/km), and aerial
+  photos and neighbouring sceneries fit as well as they were built. "Faithful to the file" works as for a fictional scenery: lengths
+  as in `.scn`, but the photos at the edges of a large scenery drift apart.
+- Both conversions change the lengths of tracks, so the PR and the import log say so. An old `.scn` read directly works as today, on
+  the plane body.
+
+**The sky** (sun, moon, stars) is computed from the latitude and longitude of the camera. It is only the image, so trigonometry is
+allowed there. On by default, with a switch to turn it off (settled 03.12.2026). Today the sky is computed from one point (`latitude`
+in `eu07.ini`), so for a scenery with a georeference the sun and the stars move to where they are at the camera: `AGENTS.md` asks for
+a change of the look to be turned on by the player or to come gradually, so the PR of the sky says plainly that it is on by default and
+what it changes.
+
+## 5. Two layers: logic and image
+
+The logic of the simulation is loaded by regions according to the state of the simulation, the same on every machine, and the
+visual layer comes in tiles by the camera. The AI, the events and the vehicles work wherever there are trains, wherever the camera
+is. Meshes, terrain and models are needed only within sight.
+
+The rule of the split: everything an event, the AI, a vehicle or another object refers to by name belongs to the logic. Everything
+that is only drawn or played belongs to the tile.
+
+| Object | Logic (by the state of the simulation) | Tile (by the camera) | Today |
+| --- | --- | --- | --- |
+| Track `TTrack` | path, connections, speeds, events, isolated sections | mesh of rails, sleepers, ballast | `simulation::Paths`, mesh in `basic_cell::create_geometry` |
+| Traction `TTraction` | the wire as a line for the pantograph, power supply (`Powergrid`) | mesh of wires and cables | `simulation::Traction`, `Powergrid` |
+| Events, memcells, launchers | all of it | — | `simulation::Events`, `Memory` |
+| Model `TAnimModel` (signal, sign) | state: lights, animations driven by events | model instance to draw | `simulation::Instances` |
+| Shapes, lines, terrain of triangles | — | all of it | region cells |
+| Static models (trees, buildings) | — | instances | `simulation::Instances` |
+| Roads (`Roads`, `Sweeps`) | — | ready mesh, today generated on every load | `create_geometry` after loading |
+| Sounds | global and event-driven | positional ambient sounds | `simulation::Sounds` |
+
+Vehicles and timetables don't belong to the world format. They are the state of the scenario.
+
+**A model in two parts.** A signal has to remember the state of its lights even when its tile isn't loaded. So `TAnimModel` splits
+into a light state in the logic and an instance in the tile. The instance reads its state from the logic once loaded. The same with a
+track: the path stays, and the mesh comes with the tile.
+
+**The spatial index of the logic.** Today the region's cells keep pointers to tracks, traction and memcells (`m_paths`, `m_traction`,
+`m_memorycells`). In the new layout a sparse map tile id → list of objects replaces them. It doesn't depend on whether the visual
+tile is loaded.
+
+**Loading the logic.** A coarse track network (stations, lines, lengths) is always in memory: the routes and the timetable motion
+of AI trains run on it. The full logic (tracks, switches, signals, events, memcells, Lua) is loaded in regions of level 10 of the
+tile grid (about 9.8 km), around the trains and the timetables, and the set of regions is the same on every player's machine. Only
+the shared state of the simulation decides it, never the camera. A region is loaded when:
+
+- it, or a region next to it, holds a consist computed at level F0 or F1, a player's or the AI's (`docs/physics-country-scale.md`);
+- it lies on the route ahead of such a consist, within the range the AI and the signals scan;
+- it holds the target of an event in the queue;
+- it lies in the area of a dispatcher's signal box.
+
+Consists in F2 (timetable motion) need only the coarse network. A region is released with a hysteresis in simulation time. Its
+state (signals, switches, memcells, the occupancy of isolated sections) stays in memory as a small record and comes back when the
+region loads again, so a reload gives the same state. Every client computes the set of regions from the same state, so every client
+gets the same set. The size of the logic per region and the reach around the trains (about 20 km) are to be measured on Wrzosy.
+
+### Positions in the logic: a review of the cases
+
+Static geometry can lie in memory as int64 µm absolute, as int32 µm in a tile, or as tile + float, with no visible loss. The moving
+state (vehicles, distance along a track, the camera) stays in double, or tile + offset with sub-millimetre accuracy. Read on
+`staging`.
+
+What is not settled is whether the positions the logic takes from `.scn` may be quantised at all:
+
+**Decision D1: the track geometry of the logic, exact or compact.** The gate of step 2 (section 13) is "the state of the logic from
+`.eu07` the same as from `.scn`". A `.scn` coordinate quantised to 1 µm converts back to the same double when it has at most six decimal
+places, as both the parser and the division of the integer by 10⁶ round correctly to the nearest double. A coordinate computed
+through the `origin`, `rotate` or `scale` of an include generally doesn't. Quantised track points that don't convert back give the
+follower other positions, gradients and curvature than the `.scn` path, so with them that gate can't hold bit for bit.
+
+- **(a) Exact.** The logic keeps the track and traction geometry in double, in memory as today. The file stores what converts back
+  exactly: int64 µm where the `.scn` value converts back, double otherwise (the compiler checks value by value). The gate of step 2
+  holds bit for bit, and the golden traces, the scenario cases and the blackbox runs from `.eu07` match those from `.scn`. The cost:
+  none of the logic memory savings below, and a somewhat larger logic layer.
+- **(b) Compact.** The logic keeps the geometry as int64 µm nodes with int32 µm offsets, as in the "target" column below. The gate
+  of step 2 becomes a tolerance (to be defined: position along the track, gradient, curvature), and it is a change of behaviour: a run from
+  `.eu07` differs from the same run from `.scn`. Under `AGENTS.md` it then goes behind a switch (`world.binary` already is one, since
+  `.eu07` is read only with it on), the PR says so, and a recorded run is valid only for the source it was recorded from. In a network
+  session every machine has to read the same source.
+
+**Proposal (02.12.2026), to be confirmed by the maintainers: (a) on the plane body, (b) on a sphere.** On the plane the gate of step
+2, the physicslog bit for bit, is the one strong proof that the compiler broke nothing; without it a compiled scenery is a change of
+behaviour with a tolerance, a switch and a note in the PR, and blackboxes and a network session between a client reading `.scn` and
+one reading the compiled scenery part ways. The cost is small now: the logic is released with its region (section 5), so the savings
+of (b) matter less, and the largest gain, `world_vertex`, comes with either option. An import onto a sphere (step 6) changes the
+lengths of tracks anyway, so there the positions are plain µm, as they are in new sceneries made in the source format. The compiler of
+step 2 reports how many values fell back to double.
+
+The table shows the target of (b), which the proposal uses on a sphere; on the plane body the rows marked D1 stay as they are today.
+
+| Object | Fields today | Target in memory | Why |
+| --- | --- | --- | --- |
+| Track `TSegment` (D1) | 7 × dvec3 (168 B) + `TTrack::m_origin` | (b): the end nodes int64 µm, the control points int32 µm offsets from the node; computations in double | static; a joint is a shared node, with no tolerance |
+| Distance along a track `TTrackFollower::fCurrentDistance` | double | unchanged (or float, as it is bounded by the segment length) | at 0.1 km/h a physics step is 0.28 mm; an int would freeze slow motion |
+| Traction `TTraction` (D1) | 5 × dvec3 (120 B) | (b): the ends int64 µm, the other points int32 µm offsets | the pantograph contact to be rewritten on differences, as today it subtracts dot products of absolute positions |
+| Vehicle `TDynamicObject` | `vPosition`, couplers, `mMatrix` (double) | double (in ECEF on a sphere) or tile + double | differences between frames and between vehicles below 1 mm |
+| `physics::Vehicle::Loc` | 3 × double | double | the coupler gap is computed from `Loc`: 1 mm of noise is noise in the buffer forces |
+| AI `TController` | dvec3, distances in double | tile + float | uses only differences; an int would give zero steps at low speed |
+| Events, memcells, launchers (D1) | dvec3, radius squared | (b): int64 µm | metre accuracy, but a launcher's radius test is logic too |
+| Scene nodes, `bounding_area` | dvec3 + float | int32 µm in the tile | culling in metres |
+| `world_vertex` | dvec3 on every vertex (48 B) | gone: GPU data in the tile | the largest memory gain |
+| Camera `TCamera` | dvec3 | double in ECEF, or tile + float | free flight needs movement below a millimetre |
+| Roads, sweeps | dvec3 | int32 µm in the tile | static, drawn only |
+
+**To rework or decide:**
+
+- **Track irregularities.** `track_uneven::field` computes the waves from absolute x and z. Moving a scenery onto another body would
+  change the waves on every track. The field must keep getting coordinates in the scenery's `.scn` system, so the package stores the
+  transformation from that system.
+- **Pantograph.** The contact formula is to be rewritten as `dot(pPoint1 − pant0, vFront)`. A condition of any compact traction type
+  (D1 (b)).
+- **Motion telemetry** (`utilities/motiontelemetry.cpp`) computes speed and acceleration from differences of the vehicle's position.
+  Quantisation of 1 mm at 60 Hz would give noise of up to 3.6 m/s². That settles it: vehicle positions stay in double.
+- **The region limit of ±250 km.** The tile index replaces the grid of 500 × 500 sections in step 3 (section 13), before any
+  scenery leaves the plane body.
+
+**External interfaces and compatibility:**
+
+| Interface | Positions today | What to do |
+| --- | --- | --- |
+| `.scn` | metres in the scenery's system; traction, memcells and launchers written with 6 significant digits | stays in the scenery's system; export in E3 at full precision |
+| Vehicles in a scenario | track name + offset | independent of the system, unchanged |
+| Blackbox `EU07BBX` v1 | double in the scenery's system, float for track lines | a new version with a body field, positions in ECEF on a sphere; v1 read as before |
+| Network (multiplayer) | `command_data::location` as float | on the plane as today; in ECEF (up to 6400 km) a float has a step of 0.5 m, too coarse, so a new protocol version sends it relative to the tile |
+| Python, Lua, WASM | don't expose positions | unchanged |
+| UDP telemetry | doesn't send positions | unchanged, but needs double in the vehicles |
+
+The memory gain in the logic, under D1 (b), is mostly tracks and traction (the points other than the nodes as int32 offsets) and
+scene nodes (int32 µm in the tile instead of dvec3). The largest item, however, is `world_vertex`, which goes away completely under
+either option, and the logic that is released with its region.
+
+## 6. What the format asks of the physics
+
+The physics and the events belong wholly to the logic layer, so they work wherever there are trains, whatever the image streams.
+The physics on the scale of a country (levels F0–F2, parallelism, a cheaper AI, road traffic, stages P0–P3) is in
+`docs/physics-country-scale.md`, and Lua in sceneries in `docs/scenery-lua.md`. This section keeps what the format itself asks of
+them.
+
+### Vehicle physics
+
+- **Input unchanged.** Vehicles are not part of the world format: the scenario places them by track name and offset. `.eu07`
+  doesn't change that.
+- **The physics reads only the logic:** the track geometry (`TTrackFollower`, `TSegment`), the traction and power supply, the track
+  irregularities, and the friction and voltage changed by events. The logic is loaded by the state of the simulation, never by the
+  camera (section 5), so an AI train 200 km from the camera runs the same as today.
+- **Determinism.** The level of the physics and what is loaded in the logic depend on the state shared by all players, never on the
+  camera. Positions are integers. The frames of tiles are data, not the result of sin and cos, because the maths libraries of MSVC and
+  GCC don't promise the same bits. The simulation uses only addition, multiplication, division and the square root. The simulation
+  code is built on GCC with an explicit `-ffp-contract=off`, so that a build with FMA doesn't change the results.
+- **Accuracy.** On the plane body the numbers are today's. On a sphere the vehicle state is double in ECEF, up to about 6400 km, where
+  double has a step of about 10⁻⁹ m, so the differences between vehicles (couplers, the pantograph, distances) are exact to
+  nanometres. The results are, however, not bit for bit identical with today's once a scenery leaves the plane. That matters when
+  comparing blackboxes and in a network game between different versions of the game, not within one version. Whether a run from
+  `.eu07` matches the same run from `.scn` depends on D1 (section 5).
+- **Along the way:** the pantograph contact and the coupler gap computed from differences of positions rather than from two large
+  numbers. In double this works today too, but it is more stable.
+- **Vehicle models** load today together with the vehicle. A distant AI train doesn't need its model in VRAM. Streaming vehicle
+  models is a separate, later step, outside the world format.
+
+### The local vertical
+
+The largest cost of the sphere is the assumption that the vertical is the y axis. On a sphere it is replaced by the local vertical,
+but the places are few and the change is mechanical.
+
+- **The gradient of a track.** Today `ts.dHtrack = -vFront.y` (`TDynamicObject::updateTrackParameters`, `vehicle/dynamic/update.cpp`).
+  On a sphere: `-dot(vFront, up(pos))`. The normal of the ellipsoid in ECEF is the vector (x/a², y/a², z/b²) normalised, with no
+  trigonometry. IEEE rounds the square root exactly, so the result is the same on MSVC and GCC. The same vertical is needed for the
+  cant, the height of the wire above the rail head, the camera and the particles.
+- **Why one vertical per segment isn't enough.** The vertical turns by 0.157 mrad per kilometre. With the vertical of the middle of a
+  segment of 1 km the error of the gradient at its ends is 0.08‰, and at 2 km already 0.16‰, that is about 1.5 N per tonne. The
+  vertical at the point of the vehicle is cheap and exact.
+- **Distances between vehicles, couplers, the pantograph** come from differences of positions in double ECEF.
+- **The plane body** has the vertical (0, 1, 0) everywhere and unit rotations of the tiles, so all the paths above give exactly
+  today's numbers on it.
+
+### Events in `.eu07`
+
+- The logic layer keeps events as records by type. `world/Event.h` has a dozen or so of them, from `updatevalues` to `message`.
+  Names are ids from the name table. The queue, delays, conditions and launchers work as today (`event_manager`).
+- Events that change how objects look (`animation`, `lights`, `visible`, `texture`) change the state in the logic. A tile reads this
+  state once loaded, as the signal in section 5.
+- Launchers with a radius work on positions from the logic, not from tiles, so streaming doesn't concern them.
+
+## 7. The source and the cache
+
+The format has two levels with conflicting requirements, so they are two formats. The source lies in the SVN, lives for years and
+knows nothing of the renderer. The cache is generated, depends on the version of the game and can be thrown away without loss.
+
+| | Source | Cache |
+| --- | --- | --- |
+| Where | the SVN (pctga) | locally with the player; ready in the Steam and GOG packages for the official sceneries |
+| Split | package → layer → region of tiles, separate files | blocks to be copied straight to the GPU, by tile and LOD |
+| Tracks | a network of nodes, curves, cant, speeds | meshes of rails, sleepers, ballast and wires |
+| Terrain | a height grid, lossless | LOD packets with skirts, compressed textures |
+| Surroundings | instances (model, position int32 µm, quaternion, scale in three axes), rules for scattering vegetation | instance records, HLOD, impostors |
+| Version | changes only add fields; an old reader skips them | a hash of the engine version and a hash of the sources; a mismatch means a rebuild |
+
+The GPU data (the 28 B vertex with QTangent, indices ordered by meshoptimizer, `DRAW` records; section 8) are the design of the cache.
+They don't go into the source, and stage E3 ("the source format as the source", section 10) concerns the source, not the cache.
+
+### Packages and names
+
+- A package is a unit of authorship (a scenery or a part of one) with an id of its own. The world is a body and an ordered list of
+  packages. On shared tiles a package of a higher priority replaces the terrain within its mask, and the objects add up.
+- The full name of an object is the package id plus the local name. A reference to an object of another package is explicit, and the
+  compiler checks for collisions.
+- The joint of the tracks of two sceneries is a shared node in ECEF, which both sides point to. There is no tolerance of joining and
+  no gap.
+- Tracks, objects and logic as text split into regions give diffs in the SVN and merging of the work of several authors. The terrain
+  and the density maps of vegetation are binary. Integers in µm are written exactly as text.
+
+### The source
+
+A package is a folder: a package file (id, body, anchor and mask on the body, priority, the list of layers and dependencies, the
+transformation from the `.scn` system of the scenery it was compiled from) and a folder per layer with files per region of tiles.
+Tracks, traction, objects and logic are text records; terrain heights and density maps are binary blocks. The editor data that today
+live in `.scn` (layers, includes, the parameters of `.inc`, comments and unknown tokens of nodes, the settings of the `//$c`, `//$o`,
+`//$z` lines) stay in the source, so that it can one day be the source of truth (section 10).
+
+### The cache file
+
+One cache file per package and layer, so that a layer streams and rebuilds on its own: a header, name tables, a directory of tiles
+and the tile blocks. The directory is read when the package loads. Each tile is then one read from disk.
+
+```
+[header]          'EU07' 'EWP1', version, flags, body, package id, layer, tile level, LOD count, engine hash, source hash
+[section table]   offset and size of each section below
+[name tables]     materials, textures, models, object names (package id + local name) → from then on only uint32 ids
+[tile directory]  for each LOD level: entries sorted by the 64-bit tile id (Hilbert order)
+[tile blocks]     aligned to 4 KB, each compressed with zstd on its own
+```
+
+**Header:**
+
+| Field | Type | Description |
+| --- | --- | --- |
+| magic, type | 2 × uint32 | `'EU07'`, `'EWP1'` (as `EU07_FILEHEADER` in `.sbt` and `.btf`) |
+| version | 2 × uint16 | major and minor ("Versioning" below) |
+| body | uint8 + float64 × 2 | Earth (WGS84), fictional planet (WGS84 or a sphere: its radius), plane; semi-axes a and b |
+| package, layer | uint32 + uint8 | ids from the name table and of the layer (section 9) |
+| tile level, LOD count | 2 × uint8 | the level of the layer's tiles (13 for the surroundings); the number of LOD levels |
+| engine hash, source hash | 2 × uint64 | the version of the engine's cache layout; the hash of the package's sources, for invalidation |
+
+**A directory entry** has 38 B of fields and takes 40 B in the file with 2 B of padding at its end, so that entries start at a
+multiple of 4 B. At 10 000 tiles the directory takes about 400 KB. The entries are read field by field (`sn_utils`, section 12),
+never mapped as a struct.
+
+| Field | Type | What for |
+| --- | --- | --- |
+| tile id | uint64 | face, level, i, j (section 3) |
+| LOD, flags | 2 × uint8 | level of detail; flag "empty in this LOD" |
+| offset | uint64 | position of the block in the file |
+| compressed size, raw size | 2 × uint32 | the read and the buffer for unpacking |
+| y min, y max | 2 × float32 | metres in the tile's frame, culling of the tile before it loads |
+| CRC-32 | uint32 | checking the block after reading |
+
+The Hilbert order puts neighbouring tiles close together in the file, across the edges of the faces too. While driving, reads are
+therefore almost sequential, and finding a tile is a binary search.
+
+**A tile block** is a list of tagged chunks, as in the `.tch` packs. Each chunk has a tag, a size and flags. A reader skips an unknown
+tag.
+
+| Tag | Content |
+| --- | --- |
+| `TINF` | tile id, anchor (int64 µm × 3), orientation (quaternion float64 × 4), counters |
+| `VPOS` | vertex positions, float32 × 3 |
+| `VATT` | QTangent and UV |
+| `VUSR` | user data vec4, only when present (as `vertex_userdata`) |
+| `IDX2`, `IDX4` | indices uint16 or uint32 |
+| `DRAW` | draw records |
+| `INST` | model instances |
+| `LGHT`, `SNDS` | lights and ambient sounds |
+| `TERR` | a terrain LOD packet |
+
+zstd compression, in frames of about 64 KB, so that a large block can be unpacked in parallel. The library is already in the project
+(the heightmap).
+
+**The logic layer** holds, by region of level 10, the definitions of the logic nodes (tracks, traction, events, memcells, launchers,
+models with a state) as the compiler met them: their tokens with the includes expanded, the parameters of templates put in and the
+`origin` / `rotate` / `scale` in force at that point. The game reads it through the same parsers as `.scn`, so the logic it builds is
+the same bit for bit by construction (D1 (a) on the plane), and the 1.2 million include directives of today's loading are gone. It is
+read when its region loads (section 5). It is a cache, tied to the engine hash, so its layout can change with any version; records of
+fields per object type are a later layout of it, once the source format exists (section 10, E2) and the cache is built from the
+source rather than from `.scn`. The coarse track network is a block of its own, read when the package loads.
+
+**Versioning.** The source only ever gains fields, which an old reader skips. A minor version of the cache adds tags and fields, and
+an old reader skips them. A major version, a different engine hash or a different source hash means the cache is rebuilt from the
+source, or from `.scn` where that is all there is.
+
+## 8. GPU data in the cache
+
+This is the cache of section 7; the source holds no GPU data. A vertex has 28 B instead of 48 B, the geometry is indexed, and the
+CPU keeps no copy of the vertices. A tile block, once unpacked, is copied into the GPU buffers without processing.
+
+**The compact vertex** (`compact_vertex`) is a second layout next to `gfx::basic_vertex`. The latter stays for the `.scn` path and for
+the models the OpenGL 4.6 renderer draws. The layout is the rigid vertex of EU07M (`docs/eu07m-format.md`, "Vertex"): the same 28 B,
+the same QTangent and the same UV, so the Vulkan renderer of the EU07M branches already has the vertex kind (`scene_compact`) and the
+shader variant (`COMPACT_VERTEX`, `compact_frame()`) that `.eu07` needs. `.eu07` uses them rather than a layout of its own.
+
+| Attribute | `basic_vertex` (today) | `compact_vertex` |
+| --- | --- | --- |
+| position | float32 × 3, 12 B | float32 × 3 relative to the tile's anchor, in its frame, 12 B |
+| normal, tangent, bitangent sign | float32 × 3 + float32 × 4, 28 B | QTangent, snorm16 × 4, 8 B |
+| UV | float32 × 2, 8 B | float32 × 2, 8 B |
+| **total** | **48 B** | **28 B** |
+
+- QTangent is the quaternion of the whole tangent frame. The bitangent's sign sits in the sign of w. Decoding in the vertex shader is a
+  dozen or so instructions.
+- UV stays in float32. Half loses precision at large values, and tracks and terrain have textures repeated hundreds of times.
+- User data (`vertex_userdata`, vec4) go in a separate stream, as today, only where there are any.
+- In the backends that is a new attribute description: normalised `GL_SHORT` in `opengl46geometrybank.cpp` (EU07M doesn't have it in
+  OpenGL 4.6 yet) and `VK_FORMAT_R16G16B16A16_SNORM` in Vulkan, plus the shader variant in `shaders/ogl46/` and `shaders/vk14/`.
+
+**Indices.** The compiler welds the vertices of shapes and tracks and optimises the order for the GPU cache (the meshoptimizer
+library, MIT licence, as a new dependency in ref/). Today they are mostly triangles without indices. The gain has to be measured on
+real sceneries. Indices are uint16 when a mesh has fewer than 65 536 vertices, uint32 otherwise.
+
+**A draw record** (48 B, goes straight into an SSBO):
+
+| Field | Type |
+| --- | --- |
+| first index, index count | 2 × uint32 |
+| vertex offset | int32 |
+| material | uint32 (id from the name table) |
+| sphere: centre relative to the tile, radius | float32 × 4 |
+| visibility range min, max | float32 × 2 |
+| flags (translucent, shadow, LOD) | uint32 |
+| padding | 4 B |
+
+The culling shader turns it into a `DrawElementsIndirectCommand`. The scene shader finds its record through `gl_DrawID`, as instances
+do today (`MODEL_DRAW = pc.draw + gl_DrawID`).
+
+**Model instances.** On disk 32 B: model id, position float32 × 3 relative to the tile, rotation as a quaternion snorm16 × 4, a scale
+for each axis as float16 × 3 and 2 B of padding. In pctga 326 thousand models have a scale that differs between axes (scale sx sy sz in
+the node). On loading they expand to `instance_record` (80 B) of `staging`, with the tile's origin as `recordorigin`. The existing GPU
+culling of instances works unchanged.
+
+**Terrain** is two layers of its own (section 9): the heights and the surface. In the cache they are LOD packets with skirts (the
+`TERR` chunk) and compressed textures. The `.tch` packs and the `.btf` / `_ter.scm` terrain are imported into the height layer once
+(section 10). A heightfield drawn straight from a height texture on the GPU is a separate, later step.
+
+**LOD and HLOD:**
+
+- L0 is the full tile of the surroundings (level 13, about 1.2 km).
+- L1 is the same tile with meshes merged by material and simplified geometry, for the farther ring.
+- HLOD at about 10 km and 80 km (levels 10 and 7 of the quadtree): silhouettes for the far view. From 100 km up the horizon is about
+  1130 km away; then only the coarse levels of the two terrain layers are drawn, and the surroundings end at the HLOD.
+
+**Memory per vertex:**
+
+| Where | Today (`staging`) | `.eu07` |
+| --- | --- | --- |
+| RAM, sections not yet drawn | 48 B (`world_vertex` with double, until the first draw) | 0 B |
+| RAM after upload to the GPU | 0 B | 0 B |
+| VRAM | 48 B | 28 B, and fewer vertices after indexing |
+| 1 million vertices in VRAM | 48 MB | 28 MB |
+
+## 9. Runtime in OpenGL 4.6 and Vulkan
+
+IO threads read and unpack tiles, the copy goes through a staging buffer, and the GPU does the culling and the drawing. Most of the
+pieces are already in `staging`: they have to be joined and extended from instances to static geometry.
+
+### Layers
+
+Each layer has its own grid of tiles, its own levels of detail and its own reason to load. The earlier version kept them all in one
+block of a tile, so terrain, surroundings and the rest came together and with the same range.
+
+| Layer | Loaded by | Content |
+| --- | --- | --- |
+| Terrain: heights | the camera, on each machine apart | a quadtree from a whole face down to the resolution of the data; the base terrain of the body plus the masks of the scenery packages |
+| Terrain: surface | the camera | aerial photos and materials, a LOD pyramid of its own |
+| Surroundings | the camera | instances and prefabs in tiles of about 1.2 km; HLOD at about 10 and 80 km; vegetation from scattering rules |
+| Infrastructure (image) | the camera | rails, sleepers, ballast and wires, generated from the logic |
+| Ambient sounds and lights | the camera | with the tiles of the surroundings, with no effect on the simulation |
+| Coarse track network | always in memory | stations, lines, lengths; the routes and the timetable motion of the AI |
+| Logic of the regions | the state of the simulation | tracks, switches, signals, events, memcells, Lua; regions of about 9.8 km within about 20 km of the trains and the timetables; the same set for every player (section 5) |
+
+The image is loaded by the camera, on each machine apart, and the logic by the state of the simulation, so it is the same for all
+players. The infrastructure in the image is generated from the logic, so a track is written once.
+
+**The far view.** From 10 km up the horizon is about 357 km away, from 100 km about 1130 km. That needs a reversed depth buffer with a
+float depth (`glClipControl` in GL 4.6 core, native in Vulkan) and an atmosphere computed for a sphere. For each tile the renderer
+applies the rotation of the tile's frame and the offset (anchor − camera), computed in int64 and double and sent to the GPU as float
+(section 3).
+
+The flow of a tile from disk to drawing:
+
+1. **Streaming policy:** a ring around the camera, lookahead along the track.
+2. **IO threads:** reading the block by the directory, zstd, CRC-32.
+3. **Staging buffer:** in GL persistent mapped, in Vulkan upload memory from VMA.
+4. **Copy to the GPU:** in GL `glCopyNamedBufferSubData`, in Vulkan the transfer queue.
+5. **Mega-buffers:** slices of tiles and a free list; a slice freed after a fence.
+6. **Culling and drawing:** compute with `DRAW` records and Hi-Z, multi-draw indirect.
+
+Unloading a tile goes back from the streaming policy to the mega-buffers and frees its slice.
+
+A tile is visible only once its copy has finished, and a slice goes back to the pool only after the fence of the frame that last drew
+it.
+
+| Element | In `staging` | To add |
+| --- | --- | --- |
+| Mega-buffers | GL: pages of 4M vertices with a free list (`opengl46_geometry_page`) | pages for `compact_vertex`; Vulkan: large buffers split by VMA virtual blocks instead of buffers per bank |
+| Upload | GL: `glNamedBufferSubData` at the first draw; Vulkan: staging on the graphics queue | GL: a persistent mapped ring and `glCopyNamedBufferSubData`; Vulkan: the existing, unused transfer queue with a timeline semaphore |
+| Culling | compute with Hi-Z for instances (`instancecull.*`, `gfx.gpucull`) | `DRAW` records of static geometry in the same pass |
+| Draw commands | the GPU fills the commands, the CPU knows their count | `glMultiDrawElementsIndirectCount` (core in GL 4.6) and `vkCmdDrawIndexedIndirectCount` where there is `drawIndirectCount`; without it, the mode of today |
+| Materials | binding per material, push descriptors | records sorted by material, one multi-draw per material; descriptor indexing in Vulkan optionally; no `ARB_bindless_texture` |
+| Threads | Vulkan: pipelines and textures in the background | an IO pool for tiles; the tile's textures through the existing loader |
+
+**Streaming policy:**
+
+- For each layer, the load range is its draw range plus one tile. Unloading happens one tile farther, so that the tiles at the
+  border don't flicker.
+- Priority: distance, the direction of the camera and the route of the train. The logic knows the tracks ahead of the train, so the
+  tiles along the route come in advance. At 160 km/h a new tile comes every 23 s or so.
+- An upload budget per frame, as in `terrain_streamer`. In RAM an LRU cache of compressed blocks, its size from `eu07.ini`.
+- A tile lists its textures and its models. A missing texture doesn't hold the tile back: it draws with a placeholder until the right
+  one comes. The models of a tile are preloaded with the EU07M family stores they read (section 11): a store is opened once per folder
+  and kept, so its cost comes with the first tile that needs a model of the family.
+- Start and a camera jump: the ring around the new position loads at once, before the first frame.
+
+**Test mode: as little RAM as possible.** The editor self-test (`EU07_EDITOR_SELFTEST`) and the unit tests load only what the test
+uses, and have a hard memory limit. `AGENTS.md` warns that a loop in a self-test can fill the RAM of the whole machine.
+
+- **Minimum ring:** the tile under the camera and its neighbours. No prefetch along the track, no L1 and no HLOD.
+- **No block cache** (0 MB). The `.eu07` file is mapped read-only (mmap), so blocks read are pages of the file the system can free,
+  not private memory of the process.
+- **Textures:** the smallest mip or placeholders. Full ones only for tiles in the frame when the script does a `screenshot`.
+- **Logic:** by regions, as in the game, since the simulation needs it. Tests of the geometry alone or of the editor load only the tiles
+  the script names (a new self-test command, working name `area`).
+- **A hard limit:** a budget in `eu07.ini` or in an environment variable (working names `world.memorybudget`, `EU07_MEMORY_BUDGET`).
+  Past it, streaming stops loading and logs it, and the self-test ends with an error instead of growing further.
+- **Unit tests:** small `.eu07` files of a few tiles, built in the test in memory, without a GPU and without game data.
+- **Measurement:** the self-test prints the peak memory use at the end, so that RAM regressions show in CI.
+
+## 10. The editor: two formats, in the end one
+
+The editor saves two formats: `.scn` for the 26.11 release and Rainsted, and `.eu07` for the new engine. In the end the source
+format of `.eu07` (section 7) becomes the source, and `.scn` comes from an export on demand. The way goes through three stages.
+
+| Stage | Source of truth | The editor saves | The game reads | Condition to go further |
+| --- | --- | --- | --- | --- |
+| E1 Compiler | `.scn` | `.scn`, as today | the cache when its source and engine hashes match; otherwise `.scn` and a compile in the background | the official sceneries work from `.eu07` |
+| E2 Double save | `.scn` | `.scn` (patching) and the source format from the region in memory | the cache | the source from the editor the same as from the compiler |
+| E3 The source format as the source | the source format | the source format; `.scn` through "Export to .scn" | the cache | — |
+
+**E1: the compiler.**
+
+- It loads `.scn` by today's path (`state_serializer`) and writes the region to the source format of the plane body, and the cache
+  from it. One library, two entries: the game compiles
+  in the background at the first load, and a command-line tool does it for the release packages.
+- Invalidation as in `.btf`: a hash of the `.scn` and all includes, with the list of files in the package. A change of any file
+  means compiling again.
+- It replaces `.sbt`. The game still reads existing `.sbt` when there is no `.eu07`, but with `.eu07` on it doesn't write new ones.
+
+**Distribution.** Where the compiled files live is not settled, for `.eu07` nor for the models (open decision D3). #521 had a rule:
+the SVN keeps the sources (`.t3d`), and the compiled format is only in the distribution, built by one command, so nobody uploads
+compiled files by hand. EU07M, which goes in instead of #521, doesn't state that rule: `docs/eu07m-format.md` on `feat/eu07m-gref`
+says nothing about the SVN or the release, and #545 leaves packing the converted models in the SVN as a separate step, not part of the
+PR. The proposal is one rule and one build command for both formats, settled together with the maintainers:
+
+- **(a) The SVN keeps the sources** (`.scn`, `.t3d` / `.e3d`, and from E3 the source format of `.eu07`), and the release tool builds
+  the caches of `.eu07`, `.eu07m` and the family stores into the packages (Steam, GOG). The SVN stays diffable, and no compiled file
+  goes out of date against its source. Those who work from the SVN (scenery makers) compile locally: the game does it in the
+  background (E1), and the release tool does it on demand.
+- **(b) Compiled files in the SVN** next to their sources. Every user of the SVN has them ready, but every change of a source needs the
+  compiled file committed again, and a stale one is detected only by its source hash.
+
+Either way the game compiles locally only sceneries without `.eu07`, sceneries the player changed (the source hash doesn't match) and
+files of an older major version of the format, so `.scn` still ships in the package next to `.eu07` until E3.
+
+**E2: double save.**
+
+- Today there is no write interface: `export_as_text` is a virtual method of `basic_node`, and the binary `serialize_` of the logic
+  nodes are mostly stubs. A `node_writer` with two implementations (text and binary) is needed, or a full `serialize_` for `TTrack`,
+  `TTraction`, `TAnimModel`, `TMemCell`, `TEventLauncher`, `road_node`, `sweep_node`, the events (`basic_event`) and `sound_source`.
+- `.scn` still comes from patching by byte spans. Unchanged definitions stay byte for byte, as `AGENTS.md` requires.
+- The source format comes from the region in memory, not from patching. Only the changed regions are written, and only the changed
+  tiles of the cache are rebuilt; unchanged blocks are copied from the previous file. The save is atomic: a temporary file, then a rename.
+- After a save, the source hash in the cache matches the freshly saved sources, so the game doesn't compile them again.
+- The editor works in the local frame of the camera or of the tile, in millimetres. Saving rounds to 1 µm, so repeated edits don't
+  move objects.
+
+**E3: the source format as the source.**
+
+- The editor loads the source format directly, with its editor data: layers, includes, comments and the parameters of `.inc`.
+- "Export to .scn" generates the text anew, split into files by layers. It is an export, so it doesn't guarantee being byte for byte
+  identical with the old file.
+- `.inc` templates with parameters stay in the source as template instances (name and parameters), expanded when the tiles are built.
+  The editor keeps that link.
+- The files `_ter.scm`, `.btf`, `.sbt` and `.tch` are imported once, into the terrain layers.
+- When `.scn` changes outside the editor (Rainsted, a hand edit), the hash doesn't match. The editor then asks whether to load `.scn`
+  or `.eu07`. Nothing is overwritten silently.
+- At E3 the source format is the source, so it goes into the SVN from then on, as text split into regions (section 7).
+
+The editor data kept today in separate files (`profile_store`, `infra_store`, `switch_store`, the settings of the `//$c`, `//$o`, `//$z`
+lines) can move into the source in E3. It isn't a condition of any stage.
+
+## 11. Includes and templates
+
+In the game the includes disappear: the compiler expands them into tiles and logic, so loading the cache parses no text file. The
+source keeps the structure of the includes, and the `.inc` templates stay separate source files.
+
+| Kind | Today | In `.eu07` |
+| --- | --- | --- |
+| Splitting a scenery into files (e.g. `_ter.scm`) | each file is an editor layer, patched by byte spans | an editor layer in the source; the content expanded into tiles and logic |
+| An `.inc` template with parameters | parameters substituted on loading; the editor treats an instance as a whole (`include_instance`) | an instance: template, parameters, transformation; the result of the expansion in tiles and logic |
+| A file included by several sceneries | loaded with every scenery | a dependency with a hash; a change rebuilds every scenery that uses it |
+| A random set (`deserialize_random_set`) | a choice on every load | all variants compiled as a group; the choice on loading with the game's seed |
+| Traction from `tr/` and `tra/` | skipped when `LoadTraction` is off | a "traction" group in tiles and logic, skipped by the reader with the option off |
+| `origin`, `rotate`, `scale` around includes | a stack of transformations on loading | applied when compiling; the instance's transformation in the source |
+
+**Variant groups.** Random sets and traction are the only includes whose result changes on loading. In tiles and logic their content
+has a group and variant mark. The reader picks a variant once, at the start of the scenario, with the game's seed, so in a network game
+everyone gets the same one. The cost is a larger file, as all variants are stored.
+
+**Dependencies.** The package keeps the list of all source files with their hashes: `.scn`, each include, each `.inc` and the
+terrain files. The release tool builds a dependency graph from these lists and rebuilds every scenery that uses a changed file. A player
+who changes a shared file gets a local compile at the next load.
+
+**Templates in E3.** When the source format becomes the source, it can't copy the content of templates, or a change of a template would stop
+spreading:
+
+- `.inc` templates stay separate files, as today.
+- The source keeps the instances (template, parameters, transformation). The expansion in the tiles is derived data, rebuilt after a
+  change of the template.
+- Export to `.scn` restores the `include` directives with their parameters, rather than pasting the expanded content.
+- The split of a scenery into files becomes editor layers inside the package. Export makes separate files of them again.
+
+**Names.** Templates build object names from parameters, e.g. the name of a signal. The full name of an object is the package id
+plus that local name (section 7). The compiler checks for name collisions after all instances are expanded and reports them in the
+log.
+
+**Streaming.** The boundaries of includes don't matter for tiles. An instance on the edge of tiles is split between them, and its
+events and memcells go to the logic layer.
+
+**Templates and Lua.** A template is today text with substituted parameters. In the end it can be a Lua function that generates
+objects, e.g. a signal with the number of chambers as a parameter. The compiler runs it when building `.eu07`, in the same sandbox as
+the scenery scripts.
+
+### Reusable elements
+
+What repeats in a scenery is stored once, and each use is only a reference with a transformation. On the GPU it is drawn with
+instancing, as models are today.
+
+| Element | Today | In `.eu07` |
+| --- | --- | --- |
+| A model (tree, mast, signal) | one copy of the model, instances in buckets per model (`instance_record`, GPU culling) | unchanged by `.eu07`: an `INST` chunk, 32 B per instance. An EU07M model may read part of its geometry from the store of its family (`GREF`, `geometry.eu07mpack`), so preloading a model includes its store |
+| Triangles from an `.inc` template (platform, crossing, fence) | go into the section separately for each instance (`basic_region::insert`) | a prefab: geometry once, instances as models |
+| The same geometry without a template | duplicated | detected by the hash of the local geometry and turned into a prefab |
+| The logic of a template (events, memcells) | a full copy per instance | the definition once, with places for parameters; an instance keeps only the parameter values |
+| Tracks and traction | a separate mesh for each segment | for now a mesh in the tile; later generated on the GPU from the logic data (section 8) |
+
+**Prefabs, and the store of EU07M.** The first plan was a prefab library of its own (`.ewl`): geometry relative to its own centre,
+content addressed, shared between sceneries and loaded once. That is the design of EU07M's family store, which already settled the
+details: a block per primitive with its vertex streams and indices, a 128-bit id (two FNV-1a 64 with fixed seeds), a byte check on
+load (the id and the counts), blocks packed with zstd when it pays, an index sorted by the id, and a loader that opens a store once and
+keeps it. Two stores of the same design would mean two hashes, two loaders and two caches. So the proposal is one:
+
+- **A prefab is an EU07M model** made by the compiler: nodes, materials and LODs, its primitives in the compact vertex of section 8.
+  `INST` refers to a model id either way, whether the model was made by hand or by the compiler.
+- **The geometry of the prefabs sits in an EU07M store** (`geometry.eu07mpack`) in the folder of the generated models, one per
+  scenery, or one shared by many sceneries with its hash in their dependencies. Shared elements then go into the package once.
+- **One loader.** The game opens the store the way it opens a family's, and the renderer's sharing of a block's range between models
+  (the next step of EU07M) is what puts a prefab in VRAM once, with a reference count: loaded with the first tile that uses it, gone
+  with the last.
+- **What stays the compiler's own:** finding the repeats. It expands a template, computes the hash of the geometry relative to the
+  instance's centre and joins identical ones. Parameters that change the geometry (length, texture) give separate prefabs, one per
+  set of values.
+- **What EU07M would need:** a store that isn't tied to a vehicle family (it is only "the folder of the models", so that holds), and
+  names for generated models that don't clash with those made by hand. To be settled with the EU07M PRs; until EU07M is merged,
+  `.eu07` doesn't depend on it, as step 2 only counts the repeats.
+
+If a store of its own turns out to be needed after all (for instance for geometry in tile space rather than model space), the
+document will say why; nothing found so far needs it.
+
+- In L1 and the HLOD the instances of prefabs can be merged into one simplified tile mesh, because from afar the number of draw calls
+  matters, not the memory.
+
+**The logic of templates.** The events and memcells of a template have names built from parameters, so each instance needs objects of
+its own in memory. In the file, however, the definition once and the parameter values per instance are enough. The objects are made
+on loading, which costs a little start time and saves space in the file.
+
+**Tracks and traction generated on the GPU.** A track mesh is a profile of rails, sleepers and ballast swept along a curve. The
+curve is in the logic anyway. A shader can therefore generate it from the id of the profile and of the segment, with no stored mesh.
+The same for traction wires from the geometry of a span. It is a separate step after the GPU blocks of the cache, which removes the
+largest part of the unique geometry from the tiles.
+
+How much it gives has to be measured on real sceneries in step 2: the compiler can count the repeats before prefabs go into the format.
+
+## 12. Backward compatibility
+
+`.eu07` is optional. Without it, or with the switch off, the game and the editor work exactly as today. Below, the rules of `AGENTS.md`
+applied to this project.
+
+- **Old files read as before.** `.scn` with includes, `.sbt`, `.btf`/`.txtf` and `.tch` stay, with no change of keywords or units.
+- **One switch in `eu07.ini`: `world.binary`** (settled 03.12.2026), for the new format and everything that comes with it: the
+  logic cache, the region reaching as far as the nodes do, and later the streaming of the layers and of the logic by regions. Every
+  combination of switches would be one more path to test and keep working, and the parts of the format make sense only together.
+  Parsed in `global_settings::ConfigParse*` and written by `export_as_text` to the log. Off by default, and then the game does exactly
+  what it did. Separate switches only for changes of the look, which the player turns on or off apart from the format (the sky,
+  section 4). There is no switch for the curvature: it is in the data, and the sphere comes only with an explicit import (section 4).
+  An existing scenery stays on the plane body. Per-vehicle random streams: open decision D2 (`docs/physics-country-scale.md`).
+- **The plane body gives today's numbers.** The vertical (0, 1, 0) everywhere and unit rotations of the tiles, so the physics, the
+  editor and the renderer compute exactly what they compute today.
+- **No requirements on the SVN.** The source and the cache are made locally from `.scn`. Whether the packages carry ready caches
+  built by the release tool, or the SVN carries them too, is open decision D3 (section 10). `.scn` stays next to them until E3.
+  Order: first a game release that reads `.eu07`, then any compiled files in the packages.
+- **The 26.11 release doesn't read `.eu07`.** In E1 and E2 `.scn` stays the format of exchange and release. E3 comes only when all
+  supported releases read `.eu07`, and the export to `.scn` stays for good.
+- **Saving `.scn` unchanged.** Still patching by byte spans. `export_as_text` doesn't lose more of an edited node than today.
+- **The image unchanged.** Streaming draws the same meshes with the same visibility ranges. L1 and the HLOD appear only beyond
+  today's draw range or behind a switch.
+- **Log.** Correct files give no new warnings. An out-of-date `.eu07` is a note about compiling, not an error.
+- **GCC and Sonar.** Reading and writing explicitly little-endian through `sn_utils::ls_*` and `ld_*`, field by field, with no `memcpy`
+  of whole structures. `static_assert` on the sizes of the records that go straight to the GPU. The simulation code with
+  `-ffp-contract=off` on GCC (section 6).
+
+### Scenery data in pctga: what has to go through the compiler
+
+A review of 124 sceneries and 5895 text files of the SVN working copy, read only. The `.eu07` compiler uses today's parser, so all the
+oddities below go through it the same as today. The numbers show what matters for the format.
+
+| What | How many | Meaning for the format |
+| --- | --- | --- |
+| extent of tracks | at most about 127 km across (Wrzosy), all within ±130 km | fits in today's region; the plane body has no limit, and an import onto the sphere changes lengths by less than 2 cm/km (section 4) |
+| includes | 1.2 million directives, of which 1.2 million are instances of 2043 `.inc` templates | the largest cost of today's loading; a compiled file removes it |
+| most frequent templates | `tree.inc` 452 thousand, `grass.inc` 179 thousand, `krzak.inc` 115 thousand | exactly the prefabs and model instances of section 11 |
+| models with a scale in three axes | 326 thousand | the instance record has three scale values |
+| includes from `tr/` and `tra/` | 62 thousand in 92 sceneries | the "traction" group is needed |
+| random sets of includes | 0 | variant groups stay in the format, but nothing uses them today |
+| `rotate` in templates | 1058 templates also rotate in X or Z; positions are rotated only about Y anyway | the compiler has to reproduce that exactly |
+| `rotate` not reset | e.g. `tr/sts160-kotwa-napr160.inc` (34 instances), `wiejskie/animal.inc` | the rotation carries over to the following nodes; the result depends on the order in the file, and so it has to stay |
+| terrain | 1 `.sbt` file (956 MB, linia 107), 14 `_ter.scm` files (1.3 GB), 20 `.txtf` files (581 MB), 2 heightmaps | importing terrain is the largest work of the compiler |
+| events | 162 thousand, of which 108 thousand `multiple` | the converter to Lua (L3) has a real scale |
+| randomness in events | 2645 `randomdelay`, 4402 `probability` conditions | drawn in the order of the queue, in phase B |
+| Lua scripts | 0 | a sandbox at no cost to compatibility |
+| road traffic `spawn` points | 0 | road traffic F2 is a new feature, not a migration |
+| unnamed tracks (`none`) | 70 thousand | the name table has to allow no name |
+| repeated track names | 21 sceneries | the compiler keeps today's rule of which one wins, and logs the repeats |
+| comments inside nodes | 424 thousand in 100 thousand nodes | the source has to keep them |
+| editor marks `//$` | `//$e` 6690, `//$o` 2680, `//$d` 1033, `//$g` 217 and others | as above |
+| encoding and line ends | mostly cp1250, 258 UTF-8 files, 3 with a BOM; 219 files LF only, 15 mixed, 1902 without a final newline | patching `.scn` in E2 has to leave that byte for byte |
+
+The errors found in the scenery files are in `docs/world-format-findings.md`. The compiler should log them.
+
+## 13. Implementation plan
+
+The first three steps don't change what the game does or shows; the sphere comes only behind a switch. Each step is a separate
+branch from `staging` and a separate PR. The renderers that step 4 builds on are in `staging` since 27.11.2026, so no step waits for a
+renderer merge.
+
+1. **The world geometry library.** The body, ECEF in int64 µm, tile ids, the frames of tiles written in the data. Unit tests: writing
+   and reading back, the neighbours of tiles across the edges of the faces, a loop around the equator closing to 1 µm.
+2. **A compiler of `.scn` onto the plane body.** The new source and the cache, with the layers apart. A run on the compiled scenery
+   gives the same numbers as from `.scn` (physicslog bit for bit, by D1 (a) on the plane). A switch in `eu07.ini`
+   (`world.binary`).
+3. **Streaming of the layers.** Terrain, surroundings and infrastructure by the camera; the logic by regions, by the state of the
+   simulation. The tile index replaces the grid of 500 × 500 sections.
+4. **The sphere in the renderer:** the rotations of tiles, the reversed depth, the atmosphere.
+5. **The local vertical in the physics.** On the plane the result is unchanged.
+6. **Import onto the sphere.** Azimuthal for fictional sceneries, PROJ for PUWG 1992, the fictional planet with a place for the
+   `EU07-424` grid.
+7. **The acceptance test.** A fictional planet, a track along the equator (40 075 km) over ocean or procedural terrain, an AI train
+   running without end. It checks that the loop closes, that there are no seams at the edges of the faces, and that the memory stays
+   the same over the laps.
+
+**Where the steps stand** (02.12.2026; each a draft PR):
+
+| Step | PR | State |
+| --- | --- | --- |
+| 1 | #598 | the geometry library, with the tiles of the plane body |
+| 2 | #600 (on #598) | the cache container, the parser tape, `world.binary`; checked in the game: the physics logs of `td.scn` and `Glinojeck.scn` the same bit for bit from the files, recorded and replayed |
+| 3c | #604 (on #600) | the statements of the scenery on the logic tape, each with its region of 8192 m and the transformations it was read with; the logic still loads whole |
+| 3a | #601 (on #604) | the sections of the region in a map by row and column instead of the grid of 500 × 500; the `.sbt` and `.btf` files byte for byte the same |
+| 3b | #603 (on #601) | with `world.binary` the region reaches as far as its nodes, with its own `.unbounded.sbt` / `.unbounded.btf`; `td.scn` moved 400 km out runs as at its own place |
+| 6 (core) | #608 (on #603) | putting a flat scenery onto a curved body (azimuthal equidistant, along the geodesics), and the grid `EU07-424` as one projection around latitude 0, longitude 0 of the fictional planet, its grid point (500 km, 500 km) there |
+| 5 | #609 (on #608) | the gradient against the vertical at the vehicle, the body of the world at run time (the plane until a curved world loads); the cant, the wire, the camera and the particles follow with step 4 |
+| 3d | #610 (on #609) | with `world.binary` the region file (`.sbt`) is only looked through, each section loads its geometry as it comes into use (drawn, or its ground read by the simulation); not unloaded yet |
+
+**The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
+infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic
+can't simply load region by region in another order than the file's, because several rules of today's loading depend on the global
+order: a repeated track name goes to the newer track, a repeated event to the first one with the others joined to it, events get
+their ids in load order, a template's node group is disbanded when it holds one node or fewer, and `onstart` events are queued as
+they are inserted. Loaded in another order, the same scenery would come out different. **D4: how the order-dependent rules hold
+under region streaming.** Proposed: the compiler settles them once, in the order of the file, and writes the outcome into the cache —
+which object a repeated name refers to, the id of each event, the group of each node and whether it survives, the queue of `onstart`
+events — so that a region loaded at any time gets the same outcome as a load of the whole scenery. The tape of each region then
+holds only its own nodes, and a region-independent part (events with no place, the time, the weather, the trainsets) loads with the
+package. Until D4 is settled the logic keeps loading whole, as step 2 does.
+
+A first check of D4 (#604, 03.12.2026): replayed statement by statement from the cache with the regions first and the statements of
+the whole package after them, `td.scn` and `Glinojeck.scn` give physics logs the same bit for bit as from their files; with the
+package first, the trainsets come before the tracks they stand on and `td.scn` is left without vehicles. So the order-dependent rules
+didn't change the outcome there, and what matters first is that the statements of the package that refer to the regions follow them.
+The outcome in the cache still stands for sceneries with repeated names, which identical physics logs don't rule out.
+
+The steps are checked by unit tests (a round trip `.scn` → source → cache → export) and the editor self-test
+(`EU07_EDITOR_SELFTEST`) with a comparison of screenshots, always on a copy of the scenery. The cache shares the compact vertex with
+EU07M (section 8), so its GPU blocks go after the EU07M Vulkan stream (#537), or carry the layout themselves if that comes later. The
+editor stages of section 10 follow the steps: E1 with step 2, E2 after step 3, E3 after releases that read `.eu07`.
+
+The Lua stages (L1–L4) are in `docs/scenery-lua.md`, and the stages of the physics on the scale of a country (P0–P3), with
+multiplayer after them, in `docs/physics-country-scale.md`. Without P2 and P3, a world of the whole of Poland with hundreds of AI
+trains won't run.
+
+## 14. Decisions and open questions
+
+Settled on 26.11.2026:
+
+| Topic | Decision |
+| --- | --- |
+| World system | stereographic projection on WGS84, zero at Warszawa Centralna station; **replaced** by the proposal of 02.12.2026 below |
+| Tile size | 1024 m; **replaced** by the proposal of 02.12.2026 below |
+| Meshes | meshoptimizer |
+| Files | one `.eu07` per scenery; **replaced** by the proposal of 02.12.2026 below |
+| Rainsted after E3 | supported through the export to `.scn` |
+| Scenery logic | in the end Lua; classic events always read (`docs/scenery-lua.md`) |
+| File name | .eu07 |
+| Sky | computed from the position of the camera; on by default since 03.12.2026, with a switch to turn it off (section 4) |
+| Full F0 physics | a radius of 5 km from the player; for a dispatcher, from the signal box |
+| Timetable motion F2 | yes, for trains far from players (`docs/physics-country-scale.md`) |
+| Tracks and traction on the GPU | a separate step after the GPU blocks of the cache |
+
+Proposed on 29.11.2026, after the first review of #516:
+
+| Topic | Proposal |
+| --- | --- |
+| Prefabs | shared between sceneries, as EU07M models with their geometry in an EU07M store, rather than a library format of their own (`.ewl`) (section 11); to be settled with the EU07M PRs |
+| Vertex of the tiles | the rigid vertex of EU07M, 28 B (section 8) |
+
+Proposed on 02.12.2026, after the second review of #516; to be confirmed by the maintainers:
+
+| Topic | Proposal |
+| --- | --- |
+| World system | ECEF in int64 µm, tiles on a cube sphere with their frames written in the data, the curvature in the data (section 3) |
+| Bodies | the Earth, a fictional planet and a plane; old `.scn` on the plane, behaving as today (section 4) |
+| Files | the source (package → layer → region, text where it can be) apart from the GPU cache (section 7) |
+| Logic | by regions, by the state of the simulation, with a coarse network always in memory (section 5) |
+| Switches | one, `world.binary`, for the format and everything that comes with it; separate ones only for changes of the look (section 12; settled 03.12.2026) |
+| Track geometry | railway geometry (straight, transition curve as a clothoid or a cubic parabola, arcs, compound arcs too, cant with its ramps, vertical curves) as a new, optional kind of segment in the source; Bézier still read. The track editor already designs it (`alignment::` in `editor/editorAlignment.hpp`) and keeps the design in `//$h` lines (`editor/editorAlignmentStore.hpp`), while `.scn` gets Bézier segments. The compiler takes the elements from `//$h` where they are, and Bézier from `.scn` elsewhere. In step 2 the physics still runs on the Bézier segments; running on the railway geometry is a later step behind a switch, as it changes the result |
+| Tile levels | the surroundings at level 13 (about 1.2 km): closest to today's 1 km sections, and the largest tile of that level on the cube grid (edges differ by about 1.4×) still fits in int32 µm (±2147 m) from its anchor; level 12 doesn't. Level 14 only if the measurement on Wrzosy shows the blocks too heavy. Logic regions at level 10 (about 9.8 km), larger than the F0 radius (5 km), so an F0 circle covers at most 3 × 3 regions |
+| Cube grid | our own, not S2: only the id, parent and children, neighbours across the edges of faces and the Hilbert order are needed, and the frames of tiles are data anyway. S2 pulls in Abseil (a large dependency to build on MSVC and GCC) and computes on a sphere in double from geographic coordinates, while the tiles lie on the ellipsoid. The documented scheme of S2 (the layout of the faces, the quadratic UV transform, the Hilbert order) is the model |
+| Terrain and photos of the Earth outside sceneries | Copernicus DEM (GLO-30, with GLO-90 as a coarser level) and our own mosaic from Sentinel-2 L2A; NASA Blue Marble as the coarsest level. Copernicus data are free for any use with attribution, Blue Marble is in the public domain. Ready cloud-free mosaics (e.g. EOX Sentinel-2 cloudless) have different licences in different years, some non-commercial, so only after reading their licence. The heights of Copernicus DEM are relative to EGM2008, so the import converts them to ellipsoidal heights. The licences are to be confirmed against their text before the first import |
+| Geoid | PL-geoid2021 (GUGiK, heights in PL-EVRF2007-NH, the system of the Polish DTM) in Poland, EGM2008 outside it. Both are grids for PROJ (PROJ-data), so the import needs no code of its own. Used only on import and to show heights in the editor, never in the simulation. The file names of the grids to be checked when it is built |
+| Logic positions (D1) | (a) on the plane body: int64 µm where the `.scn` value converts back, double elsewhere, so the gate of step 2 holds bit for bit; (b) on a sphere and in sceneries made in the source format, as an import onto the sphere changes the lengths anyway (section 5) |
+| Tiles of the plane body | the free face value 6 of the id: a square of 8192 × 1024 m with its middle at the zero of `.scn`, the same quadtree and Hilbert order, tiles of 1024 m at level 13 and regions of 8192 m at level 10, frames with no rotation (section 3) |
+| Loading the logic in multiplayer | only from the shared state of the simulation: the rules of section 5 (consists at F0 or F1 and the regions next to them, the route ahead within the scanning range, the targets of queued events, the signal boxes), released with a hysteresis in simulation time, the state of a released region kept as a small record |
+
+Open decisions for the maintainers (each with its options and consequences in the section named):
+
+| | Topic | Options | Where |
+| --- | --- | --- | --- |
+| D1 | Positions of the logic read from `.scn` | (a) exact, int64 µm where the value converts back and double elsewhere, the gate of step 2 bit for bit; (b) compact int64 µm nodes with int32 µm offsets, the gate a tolerance and a change of behaviour. Proposed: (a) on the plane, (b) on a sphere | section 5 |
+| D2 | Per-vehicle random streams | moved with the physics | `docs/physics-country-scale.md` |
+| D3 | Caches and the SVN, for `.eu07` and EU07M alike | (a) the SVN keeps the sources, the release tool builds the caches into the packages; (b) caches in the SVN too | section 10 |
+| D4 | The order-dependent rules of loading under region streaming | (a) the compiler settles them in the order of the file and the cache keeps the outcome (proposed); (b) regions load in the order of the file only, which ties streaming to it | section 13 |
+
+Still to settle:
+
+- [ ] The size of the logic per region of level 10, and the reach around the trains (about 20 km). To be measured on Wrzosy.
+- [ ] The size of a cache block of the surroundings at level 13. To be measured on Wrzosy.
+- [ ] How many vertices does indexing save on real sceneries? To be measured in step 2.
