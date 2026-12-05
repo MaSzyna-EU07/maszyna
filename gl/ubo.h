@@ -5,6 +5,7 @@
 #include "buffer.h"
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <array>
 #include <utility>
@@ -236,6 +237,33 @@ namespace gl
         auto const last{wiper_pass_bucket(std::max(From, To))};
         for (auto bucket{wiper_pass_bucket(std::min(From, To))}; bucket <= last; ++bucket)
             Scene.wiper_rain_pass[bucket][Wiper] = Value;
+    }
+
+    // the place of a blade (dWiperPos) the glasses are given: 0 where it is not a number (the park), as nothing of the glass is wiped
+    inline double wiper_place(double const Position)
+    {
+        return std::isfinite(Position) ? Position : 0.0;
+    }
+
+    // the moments blade Wiper left its park and its far end (scene_ubs::wiper_timer_out, wiper_timer_return) and the insects met
+    // then (wiper_bugs_out, wiper_bugs_return), which give the glass under the blade its insects (mat_bugs_windscreen): taken in the
+    // frames the blade goes by the end, kept while it rests at one (the moment made anew in every frame of the rest gave a place
+    // which took it a new set of insects in every frame: they flickered where the blades go, until a blade moved). Last: the place
+    // of the blade in the frame before, -1 for none yet
+    inline void wiper_moments(scene_ubs &Scene, glm::length_t const Wiper, double const Position, double const Last, float const Time, float const Bugs)
+    {
+        if ((Last >= 0.0) && (Position == Last))
+            return;
+        if (Position < .025)
+        {
+            Scene.wiper_timer_out[Wiper] = Time;
+            Scene.wiper_bugs_out[Wiper] = Bugs;
+        }
+        if (Position > .975)
+        {
+            Scene.wiper_timer_return[Wiper] = Time;
+            Scene.wiper_bugs_return[Wiper] = Bugs;
+        }
     }
 
     // the camera of a pass in the world for the scene block (scene_ubs::camera_hi, camera_lo)
