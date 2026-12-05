@@ -810,6 +810,8 @@ private:
         std::size_t vehicles { 0 }; // in its consist at the last tick (head)
         double pending { 0.0 }; // the time its consist has gone since the last tick [s] (head)
         double time { 0.0 }; // the time the vehicle goes in the tick [s]
+        double standingsince { -1.0 }; // the time its consist stands by its forces with its driver not wanting to go since, or -1 (head)
+        bool waiting { false }; // its consist went kinematically standing (head)
     };
     KinematicState kinematic;
     // the steps of Update() (vehicle/dynamic/update.cpp)
