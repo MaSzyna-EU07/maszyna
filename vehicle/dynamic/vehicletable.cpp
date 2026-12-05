@@ -400,14 +400,18 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     {
         std::size_t index { 0 };
         auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
+        // the vehicles whose hoses exchange their air after the loop are taken right after their update, while their memory
+        // is at hand: only the step of a vehicle itself leaves its hoses to exchange, and nothing else in the loop clears them
+        m_brakepipes.clear();
         for( auto *vehicle : m_items ) {
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
             // Ra 2015-01: tylko tu przelicza sieć trakcyjną
             vehicle->Update( coarsestep ? totaltime : Deltatime, totaltime );
+            collect_brake_pipes( vehicle );
             lap( index++, Timer::subsystem.vehicles_update_kind, mark );
         }
     }
-    update_brake_pipes( Deltatime );
+    exchange_brake_pipes( Deltatime );
     Timer::subsystem.vehicles_update.stop();
 
     // jeśli jest coś do usunięcia z listy, to trzeba na końcu
@@ -636,12 +640,24 @@ void
 vehicle_table::update_brake_pipes( double const Deltatime ) {
 
     m_brakepipes.clear();
-    for( auto *vehicle : m_items ) {
-        if( ( true == vehicle->physics->brakePipe.CouplersPending() )
-         || ( true == vehicle->physics->mainPipe.CouplersPending() ) ) {
-            m_brakepipes.push_back( vehicle->physics );
-        }
+    for( auto const *vehicle : m_items ) {
+        collect_brake_pipes( vehicle );
     }
+    exchange_brake_pipes( Deltatime );
+}
+
+void
+vehicle_table::collect_brake_pipes( TDynamicObject const *Vehicle ) {
+
+    if( ( true == Vehicle->physics->brakePipe.CouplersPending() )
+     || ( true == Vehicle->physics->mainPipe.CouplersPending() ) ) {
+        m_brakepipes.push_back( Vehicle->physics );
+    }
+}
+
+void
+vehicle_table::exchange_brake_pipes( double const Deltatime ) {
+
     // the clusters of the trains at once, on the threads of worker_pool: a thread for each MEMBERS_PER_THREAD vehicles
     // exchanged, up to all the cores. with fewer, waking the threads takes longer than the work, so they go one after another
     if( false == static_cast<bool>( m_hosetrains.run ) ) {
