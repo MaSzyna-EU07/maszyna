@@ -117,20 +117,13 @@ void TSpeedPos::CommandCheck()
         // przystanek, najwyżej AI zignoruje przy analizie tabelki
         fVelNext = 0.0;
         flags |= SpeedPointFlag::passengerStop; // niestety nie da się w tym miejscu współpracować z rozkładem
-/*
-        // NOTE: not used for now as it might be unnecessary
-        // special case, potentially override any set speed limits if requested
-        // NOTE: we test it here because for the time being it's only used for passenger stops
-        if( flags.HasAll(spDontApplySpeedLimit) ) {
-            fVelNext = -1;
-        }
-*/
+        // NOTE: a stop flagged to ignore speed limits could lift the limit here (velocity -1); not done for now
+        // as it might be unnecessary
         break;
     case TCommandType::cm_SetProximityVelocity:
         // musi zostać gdyż inaczej nie działają manewry
         fVelNext = -1;
         flags |= SpeedPointFlag::proximitySpeed;
-        // fSectionVelocityDist = value2;
         break;
     case TCommandType::cm_PointVelocity:
         // PointVelocity v d: the head has to be at v (-1: no limit) at the point d metres beyond the cell,
@@ -164,12 +157,6 @@ void TSpeedPos::CommandCheck()
         // nie manewrowa, nie przystanek, nie zatrzymać na SBL
         // jak nieznana komenda w komórce sygnałowej, to zatrzymujemy
         fVelNext = 0.0;
-/*
-        fVelNext = (
-            evEvent->is_command() ? 0.0 : // ask for a stop if we have a command for the vehicle
-            flags.HasAny(( spSemaphor | spShuntSemaphor )) ? fVelNext : // don't change semafor velocity
-            -1.0 ); // otherwise don't be a bother
-*/
         // TODO: check whether clearing spShuntSemaphor flag doesn't cause problems
         // potentially it can invalidate shunt semaphor used to transmit timetable or similar command
         flags = flags.Without((SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock));

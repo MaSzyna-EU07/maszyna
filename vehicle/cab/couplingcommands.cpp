@@ -136,8 +136,6 @@ void TTrain::OnCommand_nearestcarcoupleradapterremove(TTrain * /*Train*/, comman
 void TTrain::OnCommand_occupiedcarcouplingdisconnect(TTrain *Train, command_data const &Command)
 {
 
-	//    if( false == Train->m_controlmapper.contains( "couplingdisconnect_sw:" ) ) { return; }
-
 	if (Command.action == GLFW_PRESS)
 	{
 		// visual feedback
@@ -167,8 +165,6 @@ void TTrain::OnCommand_occupiedcarcouplingdisconnect(TTrain *Train, command_data
 
 void TTrain::OnCommand_occupiedcarcouplingdisconnectback(TTrain *Train, command_data const &Command)
 {
-
-	//    if( false == Train->m_controlmapper.contains( "couplingdisconnect_sw:" ) ) { return; }
 
 	if (Command.action == GLFW_PRESS)
 	{

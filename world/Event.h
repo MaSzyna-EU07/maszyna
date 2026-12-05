@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "input/command.h"
 #include "utilities/comparison.h"
+#include "world/whoismode.h"
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
@@ -34,10 +35,10 @@ public:
         value2      = 1 << 2,
         // update values
         mode_add    = 1 << 3,
-        // whois
-        mode_alt    = 1 << 3,
-        whois_load  = 1 << 4,
-        whois_name  = 1 << 5,
+        // whois, see world/whoismode.h
+        mode_alt    = whois::alternative,
+        whois_load  = whois::load,
+        whois_name  = whois::name,
         // condition values
         track_busy  = 1 << 3,
         track_free  = 1 << 4,

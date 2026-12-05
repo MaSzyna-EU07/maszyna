@@ -258,15 +258,6 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
     if (iTableDirection != iDirection ) {
         // jeśli zmiana kierunku, zaczynamy od toru ze wskazanym pojazdem
         TableClear();
-/*
-        // aktualna prędkość // changed to -1 to recognize speed limit, if any
-        fLastVel = -1.0;
-        sSpeedTable.clear();
-        iLast = -1;
-        tLast = nullptr; //żaden nie sprawdzony
-        SemNextIndex = npos;
-        SemNextStopIndex = npos;
-*/
         if( VelSignalLast == 0.0 ) {
             // don't allow potential red light overrun keep us from reversing
             VelSignalLast = -1.0;
@@ -358,12 +349,6 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
 						WriteLog("Speed table for " + OwnerName() + " found new event, " + pEvent->m_name);
 					}
 					auto &newspeedpoint = sSpeedTable[iLast];
-					/*
-					                        if( newspeedpoint.Set(
-					                            pEvent,
-					                            fCurrentDistance + ProjectEventOnTrack( pEvent, pTrack, fLastDir ),
-					                            OrderCurrentGet() ) ) {
-					*/
 					// an order of a road junction or a level crossing lies on the lane it's on. it's measured along that lane: the search
 					// for the events beside the track goes in steps of about a metre, and misplaces the ones on lanes shorter than a few metres
 					auto const eventdistance{
@@ -409,19 +394,8 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
                 if (pTrack->eType == tt_Cross) {
                     // na skrzyżowaniach trzeba wybrać segment, po którym pojedzie pojazd
                     // dopiero tutaj jest ustalany kierunek segmentu na skrzyżowaniu
-/*
-                    // NOTE: manual selection disabled due to multiplayer
-                    int routewanted;
-                    if( false == aiControlled ) {
-                        routewanted = (
-                            input::keys[ GLFW_KEY_LEFT ] != GLFW_RELEASE ? 1 :
-                            input::keys[ GLFW_KEY_RIGHT ] != GLFW_RELEASE ? 2 :
-                            3 );
-                    }
-                    else {
-                        routewanted = 1 + std::floor( Random( static_cast<double>( pTrack->RouteCount() ) - 0.001 ) );
-                    }
-*/
+                    // NOTE: a human driver no longer picks the route with the arrow keys, as that broke multiplayer;
+                    // the track draws it from its route weights for everyone
                     auto const routewanted { pTrack->RouteDraw() };
                     sSpeedTable[iLast].crossRoute = signedNibble( ( static_cast<unsigned>( sSpeedTable[iLast].crossRoute ) | static_cast<unsigned>( pTrack->CrossSegment(fLastDir < 0 ? tLast->iPrevDirection : tLast->iNextDirection,
 					                                                   /*
@@ -435,12 +409,6 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
                     if (int(fLastDir) * sSpeedTable[iLast].LegacyFlagsValue() < 0) {
                         fLastDir = -fLastDir;
                     }
-/*
-                    if (aiControlled) {
-                        // dla AI na razie losujemy kierunek na kolejnym skrzyżowaniu
-                        iRouteWanted = 1 + Random(3);
-                    }
-*/
                 }
             }
             else if ( (pTrack->fRadius != 0.0 // odległość na łuku lepiej aproksymować cięciwami
