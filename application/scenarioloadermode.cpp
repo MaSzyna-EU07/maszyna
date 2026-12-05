@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/scenarioloaderuilayer.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump.h"
 #include "utilities/translation.h"
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
@@ -136,6 +137,7 @@ void scenarioloader_mode::enter() {
     // a file the last load missed may have been put in since; the lookups are made again for this load
     audio::renderer.clear_file_lookups();
     ClearTextureTests();
+	crashdump::SetPhase(crashdump::Phase::sceneryLoading);
 
     Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
 	m_userinterface->set_progress(STR("Loading scenery"));

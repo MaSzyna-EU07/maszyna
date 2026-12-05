@@ -40,6 +40,10 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "utilities/physicslog.h"
+#include "utilities/crashdump.h"
+#include "utilities/sessionstate.h"
+#include "utilities/gpupolicy.h"
+#include "utilities/hardwareinfo.h"
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -258,6 +262,17 @@ void mark_gfx_start(bool const Starting)
 #else
 	(void)Starting;
 #endif
+}
+
+// the crash made on purpose for Moment, if armed; -crashtest fatal reports an error first, as a device lost is reported
+// before the crash it leads to
+void trigger_crash_test(crashdump::CrashTestMoment const Moment)
+{
+	if (crashdump::CrashTestReportsFirst(Moment))
+	{
+		crashdump::ReportFatal("crash_test", "crash test: an error reported before the crash");
+	}
+	crashdump::TriggerCrashTest(Moment);
 }
 
 // the question about the report of the last crash, asked before the renderer starts when that crash came while it started: the window
@@ -516,6 +531,29 @@ int eu07_application::init(int Argc, char *Argv[])
 	}
 	// fpslimit is known now
 	begin_timer_period();
+	// the crashes the simulator can't report itself go to eu07_wer.dll, unless crashdump.wer says no; not for a test run,
+	// which leaves nothing behind in the registry of whoever runs it
+	crashdump::EnableWerHelper(Global.crashdump_wer && (false == Global.test.enabled));
+	// the marker of the start, which the starter reads when the start doesn't get to the first frame: it offers the safe mode.
+	// a test run starts no marker, nobody is to recover it
+	if (false == Global.test.enabled)
+	{
+		crashdump::SessionInfo session;
+		session.folder = std::filesystem::current_path() / "crashdumps";
+		session.sessionId = crashdump::ReportUuid();
+		session.shortId = crashdump::ShortId();
+		session.gitSha = GIT_SHA;
+		session.renderer = Global.GfxRenderer;
+		auto const *launcherName{std::getenv("EU07_LAUNCHER")};
+		session.launcher = launcherName != nullptr ? launcherName : "";
+		auto const *safemode{std::getenv("EU07_SAFE_MODE")};
+		session.safeMode = (safemode != nullptr) && (std::string_view{safemode} == "1");
+		crashdump::BeginSession(session);
+		if (session.safeMode)
+			WriteLog("Started in the safe mode of the starter");
+	}
+	// a crash made on purpose at the start (-crashtest <kind> startup), the log already being written
+	trigger_crash_test(crashdump::CrashTestMoment::startup);
 
 	// the run's seed, settled once and kept in Globals: the engines come out of it.
 	// narrowed on purpose - mt19937 and seed_of() both work on 32 bits, and that is
@@ -866,6 +904,13 @@ int eu07_application::run()
 		if (m_modestack.empty())
 			break;
 
+		// the first frame of the simulation or of the editor is on the screen: the start went well
+		if (auto const shown{m_modestack.top()}; (shown == mode::driver) || (shown == mode::editor))
+		{
+			crashdump::MarkFirstFrame();
+			trigger_crash_test(crashdump::CrashTestMoment::afterLoad);
+		}
+
 		m_modes[m_modestack.top()]->on_event_poll();
 
 		if (m_screenshot_queued)
@@ -934,6 +979,7 @@ void eu07_application::release_python_lock()
 void eu07_application::exit()
 {
 	Global.applicationQuitOrder = true;
+	crashdump::SetPhase(crashdump::Phase::exit);
 	// each step of the closing in the log, to tell from it where a closing that hangs stops
 	auto const closing{std::chrono::steady_clock::now()};
 	auto const step = [closing](char const *What) {
@@ -1542,6 +1588,21 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with their values
 			i += simulation::snapshot::option_value_count(token);
 		}
+		else if (token == "-crashtest")
+		{
+			// a crash made on purpose, to try the crash report on a build as people get it: -crashtest <kind> [startup|afterload]
+			auto const kind{(i + 1 < Argc) ? std::string_view{Argv[i + 1]} : std::string_view{}};
+			auto const moment{(i + 2 < Argc) ? std::string_view{Argv[i + 2]} : std::string_view{}};
+			auto const withmoment{crashdump::ParseCrashTest(kind, moment)};
+			auto const test{withmoment ? withmoment : crashdump::ParseCrashTest(kind, {})};
+			if (false == test.has_value())
+			{
+				std::cerr << "-crashtest takes av, cpp, abort, stack or fastfail, then startup or afterload" << std::endl;
+				return -1;
+			}
+			i += withmoment ? 2 : 1;
+			crashdump::ArmCrashTest(*test);
+		}
 		else if (token == "-ini")
 		{
 			// extra settings file read on top of eu07.ini, so a run can override a few keys
@@ -1559,6 +1620,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
+			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
@@ -1635,9 +1697,86 @@ int eu07_application::init_glfw()
 		}
 	}
 
+	crashdump::SetPhase(crashdump::Phase::gfxInit);
+	apply_gpu_policy();
 	select_gfx_backend();
 
 	return create_main_window();
+}
+
+namespace
+{
+
+// the card the renderer will most likely run on: of the adapters the system lists, the one with the most memory of its own
+hardware::gpu_adapter const *main_adapter()
+{
+	hardware::gpu_adapter const *best{nullptr};
+	for (auto const &adapter : hardware::adapters())
+	{
+		if (!adapter.software && ((best == nullptr) || (adapter.dedicated_video_memory > best->dedicated_video_memory)))
+		{
+			best = &adapter;
+		}
+	}
+	return best;
+}
+
+std::string running_system()
+{
+#ifdef _WIN32
+	auto const ntdll{::GetModuleHandleW(L"ntdll.dll")};
+	return (ntdll != nullptr) && (::GetProcAddress(ntdll, "wine_get_version") != nullptr) ? "wine" : "windows";
+#else
+	return "linux";
+#endif
+}
+
+} // namespace
+
+void eu07_application::apply_gpu_policy()
+{
+	if (false == Global.gpu_policy)
+	{
+		return;
+	}
+	std::vector<std::string> problems;
+	// the starter's copy, checked against its signature, and the one of the installation: the newer counts
+	auto const policy{gpupolicy::LoadNewest({"starter/gpupolicy.json", "gpupolicy.json"}, problems)};
+	for (auto const &problem : problems)
+	{
+		WriteLog("gpu policy: " + problem + ", not used");
+	}
+	if (!policy)
+	{
+		return;
+	}
+	crashreport_add_info("gpu_policy", std::to_string(policy->version));
+	auto const *adapter{main_adapter()};
+	if (adapter == nullptr)
+	{
+		WriteLog(std::format("gpu policy {}: no graphics adapter listed before the renderer starts, nothing checked", policy->version));
+		return;
+	}
+	gpupolicy::Gpu const gpu{adapter->vendor_id, adapter->device_id, crashdump::DriverVersionFromWindows(adapter->vendor_id, adapter->driver_version),
+	                         Global.GfxRenderer == "vulkan" ? "vulkan" : "opengl", running_system()};
+	auto const verdict{gpupolicy::Evaluate(*policy, gpu)};
+	for (auto const *rule : verdict.matched)
+	{
+		WriteLog(std::format("gpu policy {}: {}, driver {}: rule {} ({}){}{}{}{}", policy->version, adapter->description, gpu.driverVersion, rule->id,
+		                     gpupolicy::ActionName(rule->action), rule->note.empty() ? "" : ": ", rule->note, rule->link.empty() ? "" : " ", rule->link));
+	}
+	// the reports of this run say it ran on a card the project doesn't support, so they don't weigh as the simulator's own bugs
+	if (auto const *unsupported{gpupolicy::FirstOf(verdict, gpupolicy::Action::unsupported)}; unsupported != nullptr)
+	{
+		crashreport_add_info("gpu_unsupported", unsupported->id);
+	}
+	// moved to opengl, the run is on a renderer the project supports: not marked for that
+	if (auto const *opengl{gpupolicy::FirstOf(verdict, gpupolicy::Action::useOpenGl)}; (opengl != nullptr) && (Global.GfxRenderer == "vulkan"))
+	{
+		WriteLog("gfxrenderer vulkan: not used on this card (gpu policy rule " + opengl->id + "), using opengl");
+		crashreport_add_info("gfxrenderer_fallback", "gpu policy rule " + opengl->id);
+		Global.GfxRenderer = "default";
+	}
 }
 
 void eu07_application::select_gfx_backend()

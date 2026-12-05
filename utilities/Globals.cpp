@@ -1769,6 +1769,18 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
         return true;
     }
 
+    if (token == "gpu.policy")
+    {
+        ParseOne(Parser, gpu_policy);
+        return true;
+    }
+
+    if (token == "crashdump.wer")
+    {
+        ParseOne(Parser, crashdump_wer);
+        return true;
+    }
+
     if (token == "showsystemconsole")
     {
         ParseOne(Parser, ShowSystemConsole);
@@ -2825,6 +2837,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "debuglog", iWriteLogEnabled );
     export_as_text( Output, "multiplelogs", MultipleLogs );
     export_as_text( Output, "crashdump.full", crashdump_full );
+    export_as_text( Output, "crashdump.wer", crashdump_wer );
+    export_as_text( Output, "gpu.policy", gpu_policy );
     export_as_text( Output, "showsystemconsole", ShowSystemConsole );
     export_as_text( Output, "logs.filter", DisabledLogTypes );
     export_as_text( Output, "logs.filecase", FileCaseLog );

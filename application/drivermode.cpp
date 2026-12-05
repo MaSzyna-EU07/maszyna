@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump.h"
 #include "physics/vehicle.h"
 #include "simulation/fixedstep.h"
 #include "simulation/renderposes.h"
@@ -388,6 +389,9 @@ bool driver_mode::update()
 // maintenance method, called when the mode is activated
 void driver_mode::enter()
 {
+	// the frames of the simulation are to come; the first one drawn ends the start (eu07_application::run)
+	crashdump::SetPhase(crashdump::Phase::firstFrame);
+	crashdump::SetVehicle(Global.local_start_vehicle);
 
 	TDynamicObject *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
 

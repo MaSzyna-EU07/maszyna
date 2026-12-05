@@ -24,11 +24,13 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump.h"
+#include "utilities/sessionstate.h"
 #include "utilities/crashsignals.h"
 #include "utilities/physicslog.h"
 #include "version_info.h"
 #include <cstdlib>
 #include <exception>
+#include <format>
 #include <new>
 #include <stdexcept>
 #include <string_view>
@@ -126,6 +128,19 @@ void raise_open_files_limit()
 #endif
 }
 
+// what the end of a start leaves for the starter; true when the start failed
+bool endOfStart(int const initResult)
+{
+	// the start ended as the player asked (a window closed before the scenery): no start to recover from
+	if (initResult > 0)
+		crashdump::EndSession();
+	if (initResult >= 0)
+		return false;
+	// a start that failed gets a report too: the starter offers the safe mode for it, and the report says how far it got
+	crashdump::ReportFatal("start_failed", std::format("the start failed with {}", initResult));
+	return true;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -211,15 +226,22 @@ int main(int argc, char *argv[])
 		catch (std::bad_alloc const &Error)
 		{
 			ErrorLog("Critical error, memory allocation failure: " + std::string(Error.what()));
+			crashdump::ReportFatal("out_of_memory", Error.what());
 			exitcode = 1;
 		}
 #ifdef _WIN32
 		catch (std::runtime_error const &Error)
 		{
 			ErrorLog("Critical error: " + std::string(Error.what()));
-			std::string msg = "Simulator crash occured :(\n";
-			msg += Error.what();
-			MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+			// the report says what and when; where it was thrown is gone with the stack, the log tells more
+			crashdump::ReportFatal("exception", Error.what());
+			// started by the starter (EU07_LAUNCHER), the starter tells of it, as of a crash: no box waits for a click
+			if (std::getenv("EU07_LAUNCHER") == nullptr)
+			{
+				std::string msg = "Simulator crash occured :(\n";
+				msg += Error.what();
+				MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+			}
 			exitcode = 1;
 		}
 #else
@@ -237,7 +259,7 @@ int main(int argc, char *argv[])
 		// after a failed start or an error caught above the log thread still runs, and what it hasn't written yet
 		// (why the start failed) would go with the process. after Application.exit() it has stopped already
 		finish_log();
-		if (initresult < 0)
+		if (endOfStart(initresult))
 			exitcode = 1;
 		// a self-test script of the editor whose expectations failed ends with a code of its own, for the runner of the scripts;
 		// without a script there's none
