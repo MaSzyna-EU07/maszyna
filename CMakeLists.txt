@@ -164,6 +164,7 @@ set(SOURCES
 "world/Sweep.cpp"
 "world/Fouling.cpp"
 "world/RoadPoint.cpp"
+"world/powerline_node.cpp"
 "world/Traction.cpp"
 "world/catenary_solver.cpp"
 "world/catenary_network.cpp"
@@ -896,6 +897,8 @@ set(CORE_SOURCES
 "world/powerline_catalog.cpp"
 "world/powerline_profile.cpp"
 "world/powerline_span.cpp"
+"world/powerline_reader.cpp"
+"world/powerline_line.cpp"
 "world/eventconditions.cpp"
 "utilities/wholefile.cpp"
 # the E4D model format: the files, their checks and the data they carry, which the unit tests read and write too
