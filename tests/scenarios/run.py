@@ -23,6 +23,7 @@ install only (--game-dir or EU07_GAME_DIR), not in CI. See README.md.
 Usage:
   python tests/scenarios/run.py --game-dir "E:/.../MaSzyna" -j 4       # all cases
   python tests/scenarios/run.py --game-dir ... eu07_td_timetable       # chosen cases
+  python tests/scenarios/run.py --game-dir ... -j 4 --no-assets        # without models, textures, sounds
 """
 
 from __future__ import annotations
@@ -483,7 +484,7 @@ class RunResult:
 
 def run_simulator(exe: Path, game_dir: Path, scenery: str, ini: Path, physicslog: Path,
                   duration: float | None, timeout: float, watch: bool, say, expect_rows: bool = True,
-                  extra_args: tuple[str, ...] = ()) -> RunResult:
+                  no_assets: bool = False, extra_args: tuple[str, ...] = ()) -> RunResult:
     """Runs the simulator on the scenery. In test mode it quits by itself and the exit code
     is the result; with watch it runs in a window and gets closed after `duration`.
     extra_args are added to the command line of the test mode (the snapshots to load and take)."""
@@ -495,6 +496,9 @@ def run_simulator(exe: Path, game_dir: Path, scenery: str, ini: Path, physicslog
         cmd = [str(exe), "--test", "-s", scenery, "-ini", str(ini), "--test-wall-timeout", f"{timeout:g}"]
         if duration is not None:
             cmd += ["--test-timeout", f"{duration:g}"]
+        if no_assets:
+            # no textures, no sounds, the models read for the layout of their parts only, no terrain (#507)
+            cmd += ["--test-no-assets"]
         cmd += extra_args
     say("  $ " + " ".join(f'"{c}"' if " " in c else c for c in cmd), progress=True)
     since = time.time() - 1
@@ -877,6 +881,38 @@ def check_log_lacks(log, pattern, before=None):
     return True, f"no log line matches /{pattern}/{where}"
 
 
+BUFFERSTOP_LINE = re.compile(r"bufferstop: (\S+) hit the buffer stop of (\S+) \((\w+)\) at (\d+) km/h: ([\w ]+), "
+                             r"stop deformed ([\d.]+) m, peak (\d+) kN, slid ([\d.]+) m, absorber ([\d.]+) m, "
+                             r"end crushed ([\d.]+) m")
+
+
+def check_bufferstop(log, vehicle=r"\S+", track=None, outcome=None, min_speed=None, max_speed=None, max_deformed=None,
+                     min_deformed=None, min_slid=None, max_slid=None, max_crushed=None, min_crushed=None, max_peak=None):
+    """A vehicle (a regex of its name) hit a buffer stop (physics.bufferstops), of the track given if one is, and the
+    log tells how the first such hit came out: the outcome (held, damaged, rode_up, demolished, overrun), the speed it
+    hit at [km/h], how far the frame of the stop deformed and the stop slid [m], the peak force [kN] and the crush of
+    the end of the vehicle [m]."""
+    hits = [m for m in (BUFFERSTOP_LINE.search(line) for line in log.splitlines())
+            if m and re.fullmatch(vehicle, m.group(1)) and (track is None or m.group(2).lower() == track.lower())]
+    if not hits:
+        return False, f"no buffer stop hit of /{vehicle}/{'' if track is None else ' on ' + track} in the log"
+    m = hits[0]
+    speed, deformed, peak, slid, crushed = int(m.group(4)), float(m.group(6)), int(m.group(7)), float(m.group(8)), float(m.group(10))
+    detail = (f"{m.group(1)} hit the {m.group(3)} stop of {m.group(2)} at {speed} km/h: {m.group(5)}, stop deformed "
+              f"{deformed:.2f} m, peak {peak} kN, slid {slid:.2f} m, end crushed {crushed:.2f} m")
+    failed = []
+    if outcome is not None and m.group(5).replace(" ", "_") != outcome.replace(" ", "_"):
+        failed.append(f"wanted {outcome}")
+    for value, low, high, name in ((speed, min_speed, max_speed, "speed"), (deformed, min_deformed, max_deformed, "deformation"),
+                                   (slid, min_slid, max_slid, "slide"), (crushed, min_crushed, max_crushed, "crush"),
+                                   (peak, None, max_peak, "peak")):
+        if low is not None and value < low:
+            failed.append(f"{name} under {low}")
+        if high is not None and value > high:
+            failed.append(f"{name} over {high}")
+    return not failed, detail + ("" if not failed else ": " + "; ".join(failed))
+
+
 # checks on the text of the run's log.txt rather than on the physicslog rows
 OVERLAP_LINE = re.compile(r"derailment: the bodies overlap by up to ([\d.]+) m(?: \((.*?)\))? over the last second, "
                           r"([\d.]+) m now(, all at rest)?")
@@ -907,6 +943,7 @@ LOG_CHECKS = {
     "log_contains": check_log_contains,
     "log_lacks": check_log_lacks,
     "no_overlap": check_no_overlap,
+    "bufferstop": check_bufferstop,
 }
 
 
@@ -1336,15 +1373,20 @@ def describe_exit(code: int | None) -> str:
     return f"{code} ({name})" if name else f"{code} (0x{code & 0xFFFFFFFF:08X}, a crash?)"
 
 
+# wall-clock seconds of the simulator run of each case, for the summary
+WALL_TIMES: dict[str, float] = {}
+
+
 def load_case(name: str) -> dict:
     return json.loads((CASES_DIR / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool, say, seed: str | None = None) -> str:
+def run_case(name: str, exe: Path, game_dir: Path, timespeed: float, watch: bool, say, seed: str | None = None,
+             no_assets: bool = False) -> str:
     """Runs the case and returns PASS or FAIL; for a case marked `xfail` (a known, reported bug) XFAIL
     when it fails as expected, and XPASS when it passes, which means the mark has to go."""
     case = load_case(name)
-    ok = _run_case(name, case, exe, game_dir, timespeed, watch, say, seed)
+    ok = _run_case(name, case, exe, game_dir, timespeed, watch, say, seed, no_assets)
     if "xfail" not in case or watch:
         return "PASS" if ok else "FAIL"
     if ok:
@@ -1511,7 +1553,7 @@ def _run_snapshot_case(name: str, case: dict, exe: Path, game_dir: Path, out: Pa
 
 
 def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float, watch: bool, say,
-              seed: str | None = None) -> bool:
+              seed: str | None = None, no_assets: bool = False) -> bool:
     say(f"\n=== {name}: {case.get('description', '')}")
     out = OUT_DIR / name
     shutil.rmtree(out, ignore_errors=True)
@@ -1554,7 +1596,8 @@ def _run_case(name: str, case: dict, exe: Path, game_dir: Path, timespeed: float
         scenery = build_scenery(case, game_dir, name, vehicle)
         result = run_simulator(exe, game_dir, scenery, ini, physicslog,
                                duration, float(case.get("timeout", 600)), watch, say,
-                               expect_rows=with_physicslog and not own_vehicle)
+                               expect_rows=with_physicslog and not own_vehicle, no_assets=no_assets)
+        WALL_TIMES[name] = result.wall_seconds
     finally:
         # the case's own files go from the game dir also when the run is broken off (ctrl+c)
         timetable_path(game_dir, name).unlink(missing_ok=True)
@@ -1673,7 +1716,13 @@ def main() -> int:
                                    "word; the default is the fixed one of the test mode. For bugs that show up only sometimes")
     ap.add_argument("--slow", action="store_true",
                     help="with no cases named: run the ones marked slow too (they are skipped otherwise)")
+    ap.add_argument("--no-assets", action="store_true",
+                    help="run the simulator without models, textures and sounds (--test-no-assets): the models are "
+                         "read for the layout of their parts only and there is no terrain. With no cases named, "
+                         "the cases marked needs_models are skipped")
     args = ap.parse_args()
+    if args.no_assets and args.watch:
+        sys.exit("--no-assets is a switch of the test mode, it can't go with --watch")
     # a case description may hold characters the console's code page lacks (², ‰), which would stop the run
     # with UnicodeEncodeError when the output goes to a file or a pipe
     for stream in (sys.stdout, sys.stderr):
@@ -1702,6 +1751,14 @@ def main() -> int:
         if slow:
             names = [n for n in names if n not in slow]
             print(f"skipped {len(slow)} slow case(s), run them by name or with --slow: {', '.join(slow)}")
+    # a case which needs what the simulator leaves out without the assets (the terrain under a derailed train, say)
+    # can't pass with --no-assets; it runs when named
+    if args.no_assets and not args.cases:
+        needing = [n for n in names if load_case(n).get("needs_models")]
+        if needing:
+            names = [n for n in names if n not in needing]
+            print(f"skipped {len(needing)} case(s) marked needs_models, which can't run with --no-assets: "
+                  f"{', '.join(needing)}")
 
     started = time.monotonic()
     results = {}
@@ -1709,7 +1766,7 @@ def main() -> int:
         def say(line, progress=False):
             print(line, flush=True)
         for n in names:
-            results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed)
+            results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed, args.no_assets)
     else:
         # a case on a mission of the base scenery removes the physicslogs written while it ran, so it runs
         # alone, after the others
@@ -1725,7 +1782,7 @@ def main() -> int:
             def say(line, progress=False):
                 if not progress:
                     lines.append(line)
-            status = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed)
+            status = run_case(n, exe, game_dir, args.timespeed, args.watch, say, args.seed, args.no_assets)
             return n, status, lines
         if slow_limit is not None and sum(bool(load_case(n).get("slow")) for n in together) > slow_limit:
             print(f"at most {slow_limit} slow cases at once, each takes up to 2.4 GB (pass -j to lift the limit)")
@@ -1734,11 +1791,12 @@ def main() -> int:
             results[n] = status
         for n in alone:
             results[n] = run_case(n, exe, game_dir, args.timespeed, args.watch,
-                                  lambda line, progress=False: print(line, flush=True), args.seed)
+                                  lambda line, progress=False: print(line, flush=True), args.seed, args.no_assets)
 
     print(f"\n=== summary ({time.monotonic() - started:.0f}s)")
     for n in names:
-        print(f"  {results[n]:5}  {n}" + (f"  ({NOTES[n]})" if n in NOTES else ""))
+        wall = f"{WALL_TIMES[n]:5.0f}s" if n in WALL_TIMES else "     -"
+        print(f"  {results[n]:5}  {wall}  {n}" + (f"  ({NOTES[n]})" if n in NOTES else ""))
     # a known failure keeps the suite green; one that stopped failing doesn't, so that its mark gets removed
     return 0 if all(status in ("PASS", "XFAIL") for status in results.values()) else 1
 
