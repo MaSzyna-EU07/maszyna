@@ -209,7 +209,7 @@ void forget(std::string const &Id)
 	for (auto const &entry : g_areas)
 		if (entry.id == Id)
 			layers.insert(entry.layer);
-	g_areas.erase(std::remove_if(g_areas.begin(), g_areas.end(), [&](area const &Entry) { return Entry.id == Id; }), g_areas.end());
+	std::erase_if(g_areas, [&](area const &Entry) { return Entry.id == Id; });
 	for (auto const layer : layers)
 		mark(layer);
 }

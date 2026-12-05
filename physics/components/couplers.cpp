@@ -70,7 +70,7 @@ bool physics::Vehicle::Attach(int ConnectNo, int ConnectToNr, physics::Vehicle *
 	// or the player (eu07/maszyna#520)
 	if (auto const compatible{CompatibleCoupling(static_cast<VehicleEnd>(ConnectNo), *ConnectTo, static_cast<VehicleEnd>(otherend), CouplingType)}; compatible != CouplingType)
 	{
-		WriteLog(std::format("Vehicles \"{}\" and \"{}\" can't share their control, coupled without the control connection", Name, ConnectTo->Name));
+		WriteLog(std::format(R"(Vehicles "{}" and "{}" can't share their control, coupled without the control connection)", Name, ConnectTo->Name));
 		CouplingType = compatible;
 		if (CouplingType == Coupling::none)
 		{

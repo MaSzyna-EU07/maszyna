@@ -2425,7 +2425,7 @@ void catenary_editor::catenary_spread_create(std::size_t const Index)
 	auto const *pole{current != nullptr && catalog != nullptr ? catalog->pole(current->pole_type) : nullptr};
 	// a cantilever without strut and stay (spread steady arms 0167) goes on the beam 4690, the others on the console 4890
 	auto const *scheme{current != nullptr && catalog != nullptr ? catalog->scheme(current->card, current->execution) : nullptr};
-	auto const steadyonly{scheme != nullptr && scheme->roles.count("strut") == 0 && scheme->roles.count("stay") == 0};
+	auto const steadyonly{scheme != nullptr && !scheme->roles.contains("strut") && !scheme->roles.contains("stay")};
 	auto const consolename{pole == nullptr ? std::string{} : steadyonly && false == pole->steady_console.empty() ? pole->steady_console : pole->console};
 	auto const *console{false == consolename.empty() && catalog != nullptr ? catalog->mount(consolename) : nullptr};
 	if (current == nullptr || found == nullptr || false == current->has_pole || false == current->umbrella.empty())
@@ -4578,7 +4578,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("%s", STR_C("Two cantilevers on one pole or drop, to the tracks on both sides of it; on adjustable mounts (band round the pole) they share the double mounts 4640-4670 at one height"));
 				auto const *ownscheme{catalog->scheme(data->card, data->execution)};
-				auto const steadyonly{ownscheme != nullptr && ownscheme->roles.count("strut") == 0 && ownscheme->roles.count("stay") == 0};
+				auto const steadyonly{ownscheme != nullptr && !ownscheme->roles.contains("strut") && !ownscheme->roles.contains("stay")};
 				if (auto const *own{catalog->pole(data->pole_type)}; own != nullptr && (steadyonly ? false == own->steady_console.empty() : false == own->console.empty()))
 				{
 					ImGui::SameLine();
@@ -4729,7 +4729,7 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 					auto const before{list[position - 1]};
 					auto const after{list[position + 1]};
 					auto &pairs{changed.messenger_from};
-					pairs.erase(std::remove_if(pairs.begin(), pairs.end(), [&](auto const &Pair) { return Pair.first == before || Pair.first == after || Pair.first == data->name; }), pairs.end());
+					std::erase_if(pairs, [&](auto const &Pair) { return Pair.first == before || Pair.first == after || Pair.first == data->name; });
 					pairs.emplace_back(before, data->name);
 					pairs.emplace_back(after, data->name);
 					changed.suspensions.erase(changed.suspensions.begin() + static_cast<std::ptrdiff_t>(position));
@@ -4767,7 +4767,7 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 				auto changed{*chain};
 				tool.undo.push_back({++tool.group, true, Chain, std::nullopt, *chain, false});
 				auto &pairs{changed.messenger_from};
-				pairs.erase(std::remove_if(pairs.begin(), pairs.end(), [&](auto const &Pair) { return Pair.first == data->name; }), pairs.end());
+				std::erase_if(pairs, [&](auto const &Pair) { return Pair.first == data->name; });
 				if (name != data->name)
 					pairs.emplace_back(data->name, name);
 				tool.status = name == data->name ? STR("The messenger goes through this cantilever again")

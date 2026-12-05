@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <fstream>
 #include <iterator>
 #include <locale>
@@ -198,14 +199,14 @@ std::unique_ptr<network_definition> type_registry::load_type( std::string const 
         if( pairs.empty() || pairs.size() % 2 != 0 ) { fail( "entry \"y_length\" needs pairs of numbers: minimum span and Y length" ); }
         for( std::size_t index = 0; index + 1 < pairs.size(); index += 2 ) { type.y_length_by_span.emplace_back( pairs[ index ], pairs[ index + 1 ] ); }
         std::sort( type.y_length_by_span.begin(), type.y_length_by_span.end(), []( auto const &Left, auto const &Right ) { return Left.first > Right.first; } );
-        if( type.y_tension >= type.messenger_tension ) { fail( "\"y_tension\" has to be lower than \"catenary_tension\"" ); }
+        if( type.y_tension >= type.messenger_tension ) { fail( R"("y_tension" has to be lower than "catenary_tension")" ); }
     }
     {
         auto const lookup { values.find( "hanger_table" ) };
         if( lookup == values.end() || lookup->second.empty() ) { fail( "missing entry \"hanger_table\"" ); }
         else {
             definition->hanger_table = lookup->second;
-            if( m_spacing.find( definition->hanger_table ) == m_spacing.end() ) { fail( "hanger table \"" + definition->hanger_table + "\" isn't listed in traction_tables.txt" ); }
+            if( !m_spacing.contains( definition->hanger_table ) ) { fail( "hanger table \"" + definition->hanger_table + "\" isn't listed in traction_tables.txt" ); }
         }
     }
     if( good ) {
@@ -368,7 +369,7 @@ double wire_diameter( wire_data const &Wire ) {
     if( Wire.diameter > 0.0 ) { return Wire.diameter; }
     if( Wire.mass <= 0.0 ) { return 0.004; }
     // linka skręcana z miedzi: przekrój z masy, wypełnienie obrysu ok. 0,76
-    constexpr double pi { 3.14159265358979323846 };
+    constexpr double pi { std::numbers::pi };
     return std::sqrt( 4.0 * ( Wire.mass / 8900.0 ) / ( pi * 0.76 ) );
 }
 
@@ -536,7 +537,7 @@ double norm( vec3 const &Vector ) { return std::sqrt( Vector.x * Vector.x + Vect
 // ściany boczne graniastosłupa wokół odcinka; trójkąty zwrócone przodem na zewnątrz (kolejność przeciwna do ruchu wskazówek zegara),
 // normalne promieniowe, żeby graniastosłup cieniował się jak walec
 void add_prism( std::vector<solid_vertex> &Output, vec3 const &From, vec3 const &To, double const Radius, int const Sides ) {
-    constexpr double pi { 3.14159265358979323846 };
+    constexpr double pi { std::numbers::pi };
     auto axis { To - From };
     auto const length { norm( axis ) };
     if( length < 1e-6 ) { return; }
