@@ -115,7 +115,8 @@ std::vector<fastened_rails::rail> fastened_rails::rails_of( TTrack &Track ) {
         line.high = glm::dvec2 { std::numeric_limits<double>::lowest() };
         for( int step = 0; step <= count; ++step ) {
             auto const distance { From + ( To - From ) * step / count };
-            glm::dvec3 point, across;
+            glm::dvec3 point;
+            glm::dvec3 across;
             segment->plan_frame( distance, point, across );
             auto const flat { plan( across ) };
             auto const inward { glm::length( flat ) > 1e-9 ? glm::normalize( flat ) * static_cast<double>( -Side ) : glm::dvec2 { 1.0, 0.0 } };
@@ -187,7 +188,8 @@ std::vector<fastened_rails::hit> fastened_rails::rails_on( beam const &Beam ) co
         for( std::size_t index = 1; index <= last; ++index ) {
             auto const from { line.points[ index - 1 ] };
             auto const chord { line.points[ index ] - from };
-            double u, v;
+            double u;
+            double v;
             if( false == track_rails::meet( start, plan( span ), from, chord, 1e-12, u, v ) ) {
                 continue;
             }
@@ -1074,7 +1076,8 @@ std::vector<check_rail_gap> check_rail_seats() {
                     auto const to { std::min( length, check.y ) };
                     auto const count { static_cast<int>( std::ceil( ( to - from ) / fastening_step ) ) };
                     for( int step = 0; step <= count && to > from; ++step ) {
-                        glm::dvec3 point, across;
+                        glm::dvec3 point;
+                        glm::dvec3 across;
                         segment->plan_frame( from + ( to - from ) * step / std::max( 1, count ), point, across );
                         auto const flat { plan( across ) };
                         if( glm::length( flat ) < 1e-9 ) {
@@ -1143,7 +1146,8 @@ std::vector<check_rail_gap> check_rail_seats() {
                 }
                 for( std::size_t point = 1; point < line.points.size(); ++point ) {
                     auto const chord { line.points[ point ] - line.points[ point - 1 ] };
-                    double u, v;
+                    double u;
+                    double v;
                     if( false == track_rails::meet( start, span, line.points[ point - 1 ], chord, 1e-12, u, v ) || u < 0.0 || u > 1.0 || v < 0.0 || v >= 1.0 ) {
                         continue;
                     }

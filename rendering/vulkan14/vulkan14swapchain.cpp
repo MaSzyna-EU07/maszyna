@@ -117,7 +117,8 @@ bool swapchain::outdated() const
 	{
 		return true;
 	}
-	int width{0}, height{0};
+	int width{0};
+	int height{0};
 	glfwGetFramebufferSize(m_window, &width, &height);
 	return (width != m_framebuffer.x) || (height != m_framebuffer.y);
 }
@@ -127,7 +128,8 @@ bool swapchain::build(std::string &Reason)
 	auto const physical{m_device->physical()};
 	auto const device{m_device->handle()};
 
-	int width{0}, height{0};
+	int width{0};
+	int height{0};
 	glfwGetFramebufferSize(m_window, &width, &height);
 	if ((width <= 0) || (height <= 0))
 	{

@@ -457,7 +457,8 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
     if (Global.gfx_skippipeline)
     {
         gl::framebuffer::unbind();
-        GLint bits, type;
+        GLint bits;
+        GLint type;
         glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE, &bits);
         glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &type);
         if (type == GL_FLOAT && bits == 32)
@@ -1236,7 +1237,9 @@ void opengl46_renderer::Update_Memory_Info()
 		}
 	}
 	if( m_nvxmemory > 0 ) {
-		GLint dedicated { 0 }, available { 0 }, evicted { 0 };
+		GLint dedicated { 0 };
+		GLint available { 0 };
+		GLint evicted { 0 };
 		::glGetIntegerv( 0x9047, &dedicated ); // GL_GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX
 		::glGetIntegerv( 0x9049, &available ); // GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX
 		::glGetIntegerv( 0x904B, &evicted ); // GL_GPU_MEMORY_INFO_EVICTED_MEMORY_NVX
@@ -1262,7 +1265,8 @@ void opengl46_renderer::Update_Memory_Info()
 		std::size_t first { 0 };
 		text += " by block size:";
 		for( auto const &item : ranges ) {
-			std::uint64_t bytes { 0 }, blocks { 0 };
+			std::uint64_t bytes { 0 };
+			std::uint64_t blocks { 0 };
 			for( auto index { first }; index <= item.last; ++index ) {
 				bytes += heap.classbytes[ index ];
 				blocks += heap.classblocks[ index ];
@@ -1278,7 +1282,8 @@ void opengl46_renderer::Update_Memory_Info()
 		auto const large { query_large_blocks() };
 		text += " blocks of " + std::to_string( large_blocks::LARGE_BLOCK / 1024 ) + " KB and more by the place which took them:\n";
 		std::size_t const shown { 15 };
-		std::uint64_t restbytes { 0 }, restblocks { 0 };
+		std::uint64_t restbytes { 0 };
+		std::uint64_t restblocks { 0 };
 		for( std::size_t index = 0; index < large.sites.size(); ++index ) {
 			auto const &site { large.sites[ index ] };
 			if( index >= shown ) {
@@ -1317,7 +1322,9 @@ void opengl46_renderer::Update_Memory_Info()
 	accounted += models.submodels.bytes;
 	text += "models: " + std::to_string( models.models ) + ", " + counted( models.submodels, "submodels" ) + ", their own geometry " + mb( models.submodels.bytes ) + "\n";
 	// scenery: the world space vertices the shapes and lines keep, the transforms of the sleepers, the model instances
-	memory_count shapes, lines, sleepers;
+	memory_count shapes;
+	memory_count lines;
+	memory_count sleepers;
 	std::uint64_t instances { 0 };
 	if( simulation::Region != nullptr ) {
 		auto const shape = [ &shapes ]( scene::shape_node const &Shape ) {
@@ -2565,7 +2572,9 @@ bool opengl46_renderer::Render_reflections(viewport_config &vp)
 glm::mat4 opengl46_renderer::perspective_projection(const viewport_proj_config &c,
                                                   float n, float f, glm::mat4 &frustum)
 {
-	glm::vec3 vr, vu, vn;
+	glm::vec3 vr;
+	glm::vec3 vu;
+	glm::vec3 vn;
 	vr = glm::normalize(c.pb - c.pa);
 	vu = glm::normalize(c.pc - c.pa);
 	vn = glm::normalize(glm::cross(vr, vu));
@@ -2576,12 +2585,18 @@ glm::mat4 opengl46_renderer::perspective_projection(const viewport_proj_config &
 	M[2] = glm::vec4(vn, 0.0f);
 	M = glm::transpose(M);
 
-	glm::vec3 va, vb, vc;
+	glm::vec3 va;
+	glm::vec3 vb;
+	glm::vec3 vc;
 	va = c.pa - c.pe;
 	vb = c.pb - c.pe;
 	vc = c.pc - c.pe;
 
-	float l, r, b, t, d;
+	float l;
+	float r;
+	float b;
+	float t;
+	float d;
 	d = -glm::dot(va, vn);
 
 	l = glm::dot(vr, va) * n / d;
@@ -2764,7 +2779,8 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		auto quantizationstep{gfx::shadow_fit::fit_slice(frustumchunkshapepoints, m_shadowfitarea, Shadow_Light_Rotation(), m_shadowslicesize)};
 
 		// ...modelview matrix: determine the centre of frustum chunk in world space...
-		glm::vec3 frustumchunkmin, frustumchunkmax;
+		glm::vec3 frustumchunkmin;
+		glm::vec3 frustumchunkmax;
 		bounding_box(frustumchunkmin, frustumchunkmax, std::begin(frustumchunkshapepoints), std::end(frustumchunkshapepoints));
 		auto const frustumchunkcentre = (frustumchunkmin + frustumchunkmax) * 0.5f;
 		// ...cap the vertical angle to keep shadows from getting too long...
@@ -6349,7 +6365,8 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 		return false;
 	}
 	// the image is drawn at double size and scaled down, for antialiased edges which blend with the white background
-	GLint maxtexturesize{0}, maxrenderbuffersize{0};
+	GLint maxtexturesize{0};
+	GLint maxrenderbuffersize{0};
 	GLint maxviewport[2]{0, 0};
 	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxtexturesize);
 	glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maxrenderbuffersize);
@@ -6453,7 +6470,8 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 		m_preview.hdr_fb->bind();
 		glReadPixels(0, 0, passsize, passsize, GL_STENCIL_INDEX, GL_UNSIGNED_BYTE, coverage.data());
 
-		glm::ivec2 pixelmin{passsize, passsize}, pixelmax{-1, -1};
+		glm::ivec2 pixelmin{passsize, passsize};
+		glm::ivec2 pixelmax{-1, -1};
 		for (auto y = 0; y < passsize; ++y)
 		{
 			auto const *row{coverage.data() + static_cast<std::size_t>(y) * passsize};
@@ -6703,7 +6721,8 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
             glm::dvec3 projector;
             glm::mat3 lightcam;
             glm::mat4 depthproj;
-            float nearplane, fieldofview;
+            float nearplane;
+            float fieldofview;
             Headlight_Projector( scenelight, projector, lightcam, depthproj, nearplane, fieldofview );
             // calculate world->headlight space projection matrix
             light->headlight_projection =
@@ -7044,7 +7063,8 @@ void opengl46_renderer::Render_headlight_shadows()
 		glm::dvec3 projector;
 		glm::mat3 rotation;
 		glm::mat4 projection;
-		float nearplane, fieldofview;
+		float nearplane;
+		float fieldofview;
 		Headlight_Projector(*light, projector, rotation, projection, nearplane, fieldofview);
 		// a vehicle on the move needs its map anew, the things around it and the vehicles passing by only now and then
 		auto const moved{(glm::length(projector - slot.projector) > 0.01) || (glm::dot(light->direction, slot.direction) < 0.99999f)};
@@ -7067,7 +7087,8 @@ void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_ar
 	glm::dvec3 projector;
 	glm::mat3 rotation;
 	glm::mat4 projection;
-	float nearplane, fieldofview;
+	float nearplane;
+	float fieldofview;
 	Headlight_Projector(Light, projector, rotation, projection, nearplane, fieldofview);
 	auto const reach{nearplane + Global.gfx_lights_shadows_headlights_range};
 	// the shadow pass from the projector of the beam, with its projection. the distances which pick the details of the models
@@ -7538,7 +7559,9 @@ std::uint64_t opengl46_renderer::opengl46_imgui_renderer::Update_Image(std::uint
 {
 	// the ui colours are made linear in its shaders, an srgb image is too, by sampling it as srgb. the bindings the renderer
 	// keeps track of are put back as they were
-	GLint texture{0}, unpack{0}, alignment{4};
+	GLint texture{0};
+	GLint unpack{0};
+	GLint alignment{4};
 	glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
 	glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
 	glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);

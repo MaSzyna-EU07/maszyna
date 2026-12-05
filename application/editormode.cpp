@@ -3308,7 +3308,8 @@ bool editor_mode::save()
     // of the layer it was made on (the scenario file when that layer can't take it)
     std::vector<std::string> catenarynew;
     auto const same_file = [](std::string const &A, std::string const &B) {
-        auto a{std::filesystem::path(A).lexically_normal().generic_string()}, b{std::filesystem::path(B).lexically_normal().generic_string()};
+        auto a{std::filesystem::path(A).lexically_normal().generic_string()};
+        auto b{std::filesystem::path(B).lexically_normal().generic_string()};
         std::transform(a.begin(), a.end(), a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
         std::transform(b.begin(), b.end(), b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
         return a == b;
@@ -3853,7 +3854,8 @@ void editor_mode::render_grass_ui()
             m_grass_edit_of = m_grass_kind;
         }
         auto &kind = m_grass_edit;
-        bool changed = false, active = false;
+        bool changed = false;
+        bool active = false;
         auto const field = [&](bool const Edited) {
             changed |= ImGui::IsItemDeactivatedAfterEdit() || (Edited && false == ImGui::IsItemActive());
             active |= ImGui::IsItemActive();
@@ -5338,7 +5340,9 @@ void editor_mode::render_fill_area_list()
         return;
     }
     // the buttons act after the list is drawn: they change the list
-    std::string edit, remove, show;
+    std::string edit;
+    std::string remove;
+    std::string show;
     if (ImGui::BeginTable("fillareas", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0.0f, std::min(10, static_cast<int>(areas.size()) + 1) * ImGui::GetFrameHeightWithSpacing())))
     {
         ImGui::TableSetupScrollFreeze(0, 1);

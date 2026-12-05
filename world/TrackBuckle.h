@@ -59,8 +59,12 @@ inline bool active( shape const &Shape ) {
 
 // the wave and the window at a distance from the centre, with their derivatives
 struct parts {
-    double wave, wave1, wave2;
-    double window, window1, window2;
+    double wave;
+    double wave1;
+    double wave2;
+    double window;
+    double window1;
+    double window2;
 };
 
 inline parts parts_at( shape const &Shape, double const Distance ) {

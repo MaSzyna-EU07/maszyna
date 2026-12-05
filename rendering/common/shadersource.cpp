@@ -137,7 +137,8 @@ std::vector<std::string> take_directive(std::string &Text, std::size_t const Sta
 
 void parse_texture_entries(std::string &Text, shader_source &Source)
 {
-	std::size_t start{0}, arguments{0};
+	std::size_t start{0};
+	std::size_t arguments{0};
 	while ((start = find_directive(Text, "texture", start, arguments)) != std::string::npos)
 	{
 		auto const args{take_directive(Text, start, arguments)};
@@ -191,7 +192,8 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 
 void parse_param_entries(std::string &Text, shader_source &Source)
 {
-	std::size_t start{0}, arguments{0};
+	std::size_t start{0};
+	std::size_t arguments{0};
 	while ((start = find_directive(Text, "param", start, arguments)) != std::string::npos)
 	{
 		auto const args{take_directive(Text, start, arguments)};
@@ -365,7 +367,9 @@ manifest_data const &manifest_of(std::string const &Directory)
 			continue;
 		}
 		std::istringstream stream(line);
-		std::string binary, source, hash;
+		std::string binary;
+		std::string source;
+		std::string hash;
 		if (stream >> binary >> source >> hash)
 		{
 			try
@@ -450,7 +454,10 @@ std::string shader_variant_of(std::string const &Defines, bool &Plain)
 	while (std::getline(stream, line))
 	{
 		std::istringstream linestream(line);
-		std::string directive, name, value, rest;
+		std::string directive;
+		std::string name;
+		std::string value;
+		std::string rest;
 		if (false == static_cast<bool>(linestream >> directive))
 		{
 			continue;
@@ -652,7 +659,9 @@ std::unordered_map<std::string, std::string> shader_file_defines(shader_api cons
 	while (std::getline(stream, line))
 	{
 		std::istringstream linestream(line);
-		std::string directive, name, value;
+		std::string directive;
+		std::string name;
+		std::string value;
 		if ((linestream >> directive >> name) && (directive == "#define"))
 		{
 			std::getline(linestream, value);
@@ -698,7 +707,9 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 	while (std::getline(stream, line))
 	{
 		std::istringstream linestream(line);
-		std::string directive, name, value;
+		std::string directive;
+		std::string name;
+		std::string value;
 		if (!(linestream >> directive >> name >> value) || (directive != "#define"))
 		{
 			continue;

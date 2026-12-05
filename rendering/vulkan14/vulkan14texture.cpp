@@ -978,7 +978,8 @@ vulkan14_texture::make_result vulkan14_texture::make(bool const Background)
 	std::vector<std::uint8_t> expanded;
 	std::uint8_t const *source{data.data()};
 	VkDeviceSize size{data.size()};
-	auto width{data_width}, height{data_height};
+	auto width{data_width};
+	auto height{data_height};
 	if (format.compressed)
 	{
 		VkDeviceSize offset{0};
@@ -1235,7 +1236,8 @@ void vulkan14_texture::update_from_memory(size_t width, size_t height, const uin
 void vulkan14_texture::apply_pending()
 {
 	std::vector<std::uint8_t> pending;
-	std::size_t width{0}, height{0};
+	std::size_t width{0};
+	std::size_t height{0};
 	{
 		std::lock_guard<std::mutex> lock(m_pendingmutex);
 		pending.swap(m_pending);
@@ -1278,7 +1280,8 @@ void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler cons
 void vulkan14_texture::upload_rgba(std::uint8_t const *Data, std::size_t Width, std::size_t Height)
 {
 	// as the opengl renderer: srgb rgba with mipmaps, the image made anew when the size changes
-	auto const width{static_cast<std::uint32_t>(Width)}, height{static_cast<std::uint32_t>(Height)};
+	auto const width{static_cast<std::uint32_t>(Width)};
+	auto const height{static_cast<std::uint32_t>(Height)};
 	auto const format{VK_FORMAT_R8G8B8A8_SRGB};
 	auto const generate{m_resources.uploads->can_blit(format)};
 	auto target{m_image};

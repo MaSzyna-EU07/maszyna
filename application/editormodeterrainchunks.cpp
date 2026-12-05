@@ -159,7 +159,8 @@ void editor_mode::render_terrain_chunks_window()
 	// summary, of all the chunks whatever the filter
 	std::vector<editor_terrain *> resident;
 	m_streamer.collect(resident);
-	std::size_t drawn{0}, unsaved{0};
+	std::size_t drawn{0};
+	std::size_t unsaved{0};
 	for (auto const *chunk : resident)
 	{
 		drawn += drawn_of(chunk);
@@ -254,7 +255,8 @@ void editor_mode::render_terrain_chunks_window()
 				if (A.first != B.first)
 					return descending ? B.first < A.first : A.first < B.first;
 				// the same value: by the place of the chunk, the same way
-				auto const &a{rows[A.second].key}, &b{rows[B.second].key};
+				auto const &a{rows[A.second].key};
+				auto const &b{rows[B.second].key};
 				return descending ? b < a : a < b;
 			});
 			std::vector<terrain_chunk_row> sorted;
