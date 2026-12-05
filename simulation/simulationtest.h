@@ -11,6 +11,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulationtestrules.h"
 
+class TDynamicObject;
+namespace derailment {
+struct notice;
+}
+
 #include <atomic>
 #include <mutex>
 #include <string_view>
@@ -36,6 +41,8 @@ public:
 	void update(double Deltatime);
 	// reported by a driver whose train went past a signal showing stop
 	void signal_passed_at_danger(std::string_view Vehicle, std::string_view Signal);
+	// the vehicle derailed: a vehicle of the tested trains ends the test with test.fail_on_derailment
+	void vehicle_derailed(TDynamicObject const &Vehicle, derailment::notice const &Notice);
 	// ends the test with given result and closes the application; the first call wins
 	void finish(test_result Result, std::string_view Reason);
 	// ends the test with given result, without closing the application: for the ways out that close it anyway
@@ -54,6 +61,8 @@ private:
 	void check_wall_clock(double Elapsed);
 	// every vehicle of the tested trains stands: the consists of test.vehicle, or every vehicle without it
 	bool tested_trains_at_rest() const;
+	// the vehicle is one of the tested trains: in a consist of test.vehicle as it is now, any vehicle without it
+	bool tested(TDynamicObject const &Vehicle) const;
 
 	// the watchdog may end the test from its own thread
 	mutable std::mutex m_lock;

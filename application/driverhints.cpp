@@ -811,7 +811,6 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         }
         case driver_hint::trainbrakerelease: {
             if( aiControlled ) {
-//                occupied->BrakeLevelSet( occupied->Handle->GetPos( bh_RP ) );
                 BrakeLevelSet( gbh_RP );
             }
             remove_train_brake_hints();
@@ -819,7 +818,6 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
                 Action,
                 [this](float const /*Parameter*/) {
                     return is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_RP), 0.2) || (occupied->brakes.driverValve->Time && occupied->brakes.driverValve->GetCP() > occupied->brakes.config.pipeHighPressure - 0.05); } );
-//                    return ( BrakeCtrlPosition == gbh_RP ); } );
             break;
         }
         case driver_hint::trainbrakeapply: {
@@ -949,7 +947,6 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
         }
         case driver_hint::directionother: {
             if( aiControlled ) {
-//                DirectionForward( occupied->DirAbsolute < 0 );
                 OrderDirectionChange( iDirectionOrder, occupied );
                 DirectionChange();
             }
@@ -1021,14 +1018,7 @@ TController::cue_action( driver_hint const Action, float const Actionparameter )
             if( aiControlled ) {
                 occupied->SetWarningSignal(0);
             }
-/*
-            // NOTE: for human driver the hint to switch horn on will disappear automatically
-            remove_hint( driver_hint::hornon );
-            hint(
-                Action,
-                [this](float const Parameter) -> bool {
-                    return ( occupied->WarningSignal() == 0 ); } );
-*/
+            // NOTE: nothing to do for human driver, the hint to switch horn on will disappear automatically
             break;
         }
         // door locks

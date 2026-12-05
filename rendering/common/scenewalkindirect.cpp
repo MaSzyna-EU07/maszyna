@@ -59,6 +59,7 @@ void scene_walk::Begin_Pass_Cull(gfx::instance_cull *Cull, bool const Mainview)
 		setup.distancerange = (reflections ? static_cast<float>(sq(Global.reflectiontune.range_instances)) : std::numeric_limits<float>::max());
 		setup.drawrange = static_cast<float>(sq(m_renderpass.draw_range + 250));
 		setup.zoom = Global.ZoomFactor;
+		setup.lightpoints = Keeps_Light_Points(true);
 		setup.drawing = (Global.gfx_gpucull == 1);
 		m_passcull->begin_pass(setup);
 	}

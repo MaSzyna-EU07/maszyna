@@ -36,6 +36,9 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 
 class script_screen; // scripting/scriptscreens.h
+namespace simulation::snapshot {
+class record; // simulation/simulationsnapshot.h
+}
 namespace driver_figure { struct cab_place; } // vehicle/driverfigure.h
 enum class script_language; // scripting/scriptscreens.h
 
@@ -669,6 +672,24 @@ private:
   private:
     TDynamicObject *ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine = false ) const;
     void ABuCheckMyTrack();
+    // forked running (world/switchfork.h): a switch thrown under the train put two axles following each other on its
+    // two ways. the vehicle whose axle came to the points after the throw keeps watch: of its two bogies, or of its end
+    // and the vehicle coupled there. none while they run on one way
+    struct fork_watch {
+        TTrack const *Switch { nullptr };
+        bool told { false }; // past what the vehicle takes: derailed, or told in the log
+    };
+    fork_watch m_forkbogies;
+    ByEnd<fork_watch> m_forkends;
+    // the axle of the vehicle coupled at the End that is nearest to this vehicle, none without one
+    TTrackFollower const *coupled_axle( VehicleEnd const End ) const;
+    // the axles that ran onto a switch from its points in the move by the Distance [m]: did the one ahead of each take
+    // the same way
+    void watch_fork_entries( double const Distance );
+    // the vehicle running forked: how far the bogies turned under the body, or the coupled ends are apart sideways
+    void update_forks();
+    // running forked past what the vehicle takes, as physics.derailment has it
+    void fork_past( fork_watch &Watch, int const Side, std::string const &Why );
 
     std::string rTypeName; // nazwa typu pojazdu
 	std::string rReplacableSkin; // nazwa tekstury pojazdu
@@ -781,13 +802,30 @@ public:
     bool FastUpdate(double dt);
     void Move(double fDistance);
     void FastMove(double fDistance);
+    // the vehicle's part of a simulation snapshot (simulation/simulationsnapshotvehicle.cpp): its place, consist, physics and
+    // what else it keeps, written to an entry of the snapshot
+    void snapshot_save( simulation::snapshot::record &Entry ) const;
+    // puts the vehicle where the entry has it, or takes it out of the simulation if it was gone by then. returns: false if it can't be done
+    // (a track which isn't there, or a place more than a metre from the one in the world the entry gives); the vehicle stays where the scenery put it then
+    bool snapshot_place( simulation::snapshot::record const &Entry );
+    // sets the rest of the vehicle as the entry has it; after the vehicles are placed and coupled
+    void snapshot_load( simulation::snapshot::record const &Entry );
     // physics.derailment new, the vehicle off the track (vehicle/derailmotion.h): the offset of its body from the axis of
     // the track at the place nearest to it, to the left of its front positive [m]; 0 while it's on the track
     double off_track_offset() const;
+    // the vehicle derailed since the last look, by any model: what the scenery and the test mode are told, once each
+    // time it leaves the rails; nothing otherwise. put back on the rails it's forgotten
+    derailment::notice const *new_derailment();
+    // its derailment while it's off the rails, nothing on them
+    derailment::notice const *derailment_notice() const { return m_derailment ? &*m_derailment : nullptr; }
     // the gap between the ends of the vehicle and the one at its End, as they meet off the track [m]: negative the
     // buffers pressed in
     double off_track_gap( VehicleEnd End ) const;
 private:
+    // what the vehicle keeps of its machinery beside its physics in its entry of a snapshot: the pantographs as they stand,
+    // the passengers getting on and off, the rail joints under it, the lights of its compartments
+    void snapshot_save_machinery( simulation::snapshot::record &Entry ) const;
+    void snapshot_load_machinery( simulation::snapshot::record const &Entry );
     // the axles moved along their tracks by the distance
     void move_axles( double Distance );
     // the vehicle placed on the track by its axles
@@ -807,6 +845,9 @@ private:
     // the path as it lies, a buckle on it
     derail_motion::formation track_bed() const;
     glm::dvec3 track_front() const;
+    // the bogies running forked on the two ways of a switch: the axle leading by the way the vehicle goes, whose track
+    // is the line of the bed. none while the axles run on one way, the bed then between them
+    TTrackFollower const *forked_leading_axle() const;
     int outward_side() const;
     // the couplings of this vehicle off the track pull the vehicles coupled to it off the rails sideways, over the step
     // of the time [s]
@@ -833,6 +874,7 @@ private:
     bool m_offtrackplaced { false }; // placed off the track: placed on it again once it's back on the rails
     ByEnd<derailment::stretch> m_pulledoff; // the distance the coupling of an end pulled the vehicle coupled there over the climbing limit
     derailment::stretch m_struck; // on the rails: the distance a body off the track pushed it sideways over the climbing limit
+    std::optional<derailment::notice> m_derailment; // of new_derailment(), while the vehicle is off the rails
     // the model, the axes and the coupling points placed by the motion off the track
     void place_off_track();
 public:
@@ -1163,6 +1205,9 @@ private:
     // the exchange of update_brake_pipes() for the vehicles in m_brakepipes
     void
         exchange_brake_pipes( double const Deltatime );
+    // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
+    void
+        report_derailments();
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
     // what the bodies overlap by goes to the log every second

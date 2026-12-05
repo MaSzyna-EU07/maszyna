@@ -60,14 +60,15 @@ TEST_CASE("derailment: a vehicle too fast in a curve") {
 		REQUIRE(eu07vehicle->DamageFlag.HasAll(VehicleDamage::derailed));
 		CHECK(eu07vehicle->Derailed() == dr::outcome::overturned);
 		CHECK_FALSE(eu07vehicle->lineBreaker.IsClosed());
-		// not stopped dead as the legacy model has it: it slows down at half of g on the 80 of its 96 t
+		// not stopped dead as the legacy model has it: it slows down at the friction of a vehicle on its side, of g on the 80 of
+		// its 96 t
 		auto const start{eu07vehicle->V()};
 		CHECK(start > 0.95 * (critical + 5.0) * kmh);
 		for (int step = 0; step < 100; ++step) {
 			eu07vehicle.step(curve);
 		}
 		auto const deceleration{(start - eu07vehicle->V()) / 1.0};
-		CHECK(deceleration == doctest::Approx(0.5 * dr::gravity * 80.0 / 96.0).epsilon(0.05));
+		CHECK(deceleration == doctest::Approx(dr::overturned_friction * dr::gravity * 80.0 / 96.0).epsilon(0.05));
 		for (int step = 0; step < 2000; ++step) {
 			eu07vehicle.step(curve);
 		}

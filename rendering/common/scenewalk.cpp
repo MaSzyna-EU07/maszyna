@@ -936,9 +936,10 @@ void scene_walk::Render(TAnimModel *Instance)
     if( distancesquared > sq(drawdistancethreshold) ) {
         return;
     }
-   // second stage visibility cull, reject modelstoo far away to be noticeable
+   // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
     auto const radiussquared { Instance->radius() * Instance->radius() };
-    if( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 ) {
+    if( ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+     && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
     if( m_modelcomparekey != nullptr ) {
@@ -1085,6 +1086,9 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 
 	Bucket.records.clear();
 	Bucket.records.reserve( Bucket.instances.size() );
+	// the light points of the model are seen from afar, however small its instances are in the view (Keeps_Light_Points())
+	auto const lightpoints { ( Model != nullptr ) && Model->HasLightPoints() };
+	Bucket.recordlightpoints = lightpoints;
 	// the range of the bucket: past it none of its instances is drawn, by its own range or by the submodels of the model
 	auto rangesquared { 0.f };
 	for( auto *instance : Bucket.instances ) {
@@ -1097,7 +1101,8 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 			rangesquared = std::max( rangesquared, record.rangesquaredmax );
 			record.flags =
 				( instance->visible() ? scene::basic_cell::instance_visible : 0u )
-				| ( instance->m_instanceable ? scene::basic_cell::instance_instanceable : 0u );
+				| ( instance->m_instanceable ? scene::basic_cell::instance_instanceable : 0u )
+				| ( lightpoints ? scene::basic_cell::instance_lightpoints : 0u );
 			auto const &rotationscale { instance->rotation_scale() };
 			for( int column = 0; column < 3; ++column ) {
 				record.rotationscale[ column ] = rotationscale[ column ];
@@ -1170,6 +1175,12 @@ scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene:
 	return Cell.m_instancessingle;
 }
 
+bool scene_walk::Keeps_Light_Points( bool const Lightpoints ) const
+{
+	// only the colour pass shows the light points: in the shadows and the reflections a small model is left out as before
+	return Lightpoints && Global.gfx_lights_freespot_far && ( m_renderpass.draw_mode == rendermode::color );
+}
+
 // whether none of the instances of a bucket can pass the tests of the culling of the pass (Render_Instanced(), on the gpu
 // instance_cull.comp): by the bounds of their records the visible ones lie wholly out of the frustum of the pass, beyond their
 // range or the draw range, or are too small on the screen. the tests are those of the culling with the nearest location and
@@ -1202,7 +1213,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) { return true; }
 	// the largest instance at the nearest location takes the largest part of the view
 	auto const radiusmax { static_cast<double>( Bucket.recordradiusmax ) };
-	if( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) { return true; }
+	if( ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( Bucket.recordlightpoints ) ) ) { return true; }
 
 	return false;
 }
@@ -1313,7 +1324,8 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		if( distancesquared > sq( drawdistancethreshold ) ) { continue; }
 
 		auto const radiussquared { record.radius * record.radius };
-		if( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 ) { continue; }
+		if( ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+		 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { continue; }
 
 		if( batch_instance == nullptr ) {
 			batch_instance = queued.bucket->instances[ queued.index ];
@@ -2884,9 +2896,10 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
     if( distancesquared > sq(drawdistancethreshold) ) {
         return;
     }
-   // second stage visibility cull, reject modelstoo far away to be noticeable
+   // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
     auto const radiussquared { Instance->radius() * Instance->radius() };
-    if( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 ) {
+    if( ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
+     && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
 

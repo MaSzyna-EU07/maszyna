@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
 #include "physics/vehicle.h"
+#include "physics/jointjolt.h"
 #include "vehicle/lightsprogrammer.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
@@ -480,22 +481,17 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
 void TDynamicObject::applyJointJolt( int const axleindex )
 {
     // crude bump simulation, drop down on even axles, move back up on
-    // the odd ones
-    // physics->AccVert() += (physics->Vel*0.1f) *
-    // the arguments keep the order they had up to 26.05.1, 0 in place of the value and the figure in place of the
-    // upper limit, so they work out as the old clamp worked them out up to 26.05.1: the headroom is
-    // Vmax - (Vel + 0.32 Vmax) whatever its sign, and the bump is capped from above only
-    double const headroom = safe_clamp( 0.0, physics->Vmax(), physics->Vmax() - ( physics->Vel + physics->Vmax() * 0.32f ) );
-    double const jolt = headroom * .05f * ( MyTrack->iDamageFlag * 0.25f );
+    // the odd ones (physics/jointjolt.h)
+    double const jolt = joint_jolt::strength( physics->Vmax(), physics->Vel, MyTrack->iDamageFlag );
     if (MyTrack->eType == tt_Normal)
     {
-        physics->ShakeVertically( safe_clamp( 0.0, 4.0, jolt ) );
+        physics->ShakeVertically( joint_jolt::on_plain_track( jolt ).vertical );
     }
     else if (MyTrack->eType == tt_Switch)
     {
-        double const accHorizontal = safe_clamp( 0.0, 1.0, jolt ) * ((axleindex % 2) != 0 ? 1 : -1);
-        physics->ShakeHorizontally( accHorizontal );
-        physics->ShakeVertically( safe_clamp( 0.0, 2.0, jolt ) );
+        auto const shake = joint_jolt::on_switch( jolt, axleindex );
+        physics->ShakeHorizontally( shake.horizontal );
+        physics->ShakeVertically( shake.vertical );
     }
 }
 
@@ -960,16 +956,14 @@ void TDynamicObject::updateWipers( double const dt1 )
     }
 }
 
-// the mirrors folded above their speed or when they may not be out, otherwise unfolded on the side of open doors
+// the mirrors folded above their speed, in an inactive cab where InactiveCabFlag says so or when they may not be out, otherwise unfolded on the side of open doors
 void TDynamicObject::updateMirrors( double const dt1 )
 {
     // mirrors
     auto const mirrorleft { dMirrorMoveL };
     auto const mirrorright { dMirrorMoveR };
-    if( physics->Vel > physics->MirrorVelClose
-		|| physics->CabActive == 0 && activation::mirrors
-		|| physics->MirrorForbidden() ) {
-        // automatically fold mirrors when above velocity threshold
+    if( physics->MirrorsFold() ) {
+        // automatically fold mirrors when above velocity threshold, in an inactive cab if the vehicle wants it, or when switched off
         if( dMirrorMoveL > 0.0 ) {
             dMirrorMoveL = std::max(
                 0.0,
