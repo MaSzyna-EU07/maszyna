@@ -3129,7 +3129,16 @@ void TModel3d::Init()
 		}
 		else if (Global.iConvertModels & 1 && false == asBinary.empty())
 		{
-			SaveToBinFile(asBinary);
+			// a tree is written whole with treegenx.generate off too: a cut copy would be taken for it once it's on again,
+			// and the text model deleted
+			if (treegenx::is_tree(m_filename))
+			{
+				save_whole(*this, asBinary);
+			}
+			else
+			{
+				SaveToBinFile(asBinary);
+			}
 			asBinary = ""; // zablokowanie powtórnego zapisu
 		}
 	}
