@@ -189,21 +189,23 @@ kinematic_vehicle( TDynamicObject const *Vehicle ) {
         && false == physics.CouplerPhysics();
 }
 
-// whether no other vehicle is near the free ends of the train
+// whether no other vehicle is near the free ends of the train. a train standing (Standing) minds only those which move
 bool
-kinematic_clear( std::vector<TDynamicObject *> const &Train ) {
+kinematic_clear( std::vector<TDynamicObject *> const &Train, bool const Standing ) {
 
-    return std::ranges::all_of( Train, []( TDynamicObject const *Vehicle ) {
+    return std::ranges::all_of( Train, [ Standing ]( TDynamicObject const *Vehicle ) {
         auto const &physics { *Vehicle->physics };
         return std::ranges::all_of( VehicleEnds, [ & ]( VehicleEnd const End ) {
             auto const &neighbour { physics.Neighbours[ End ] };
             return physics.Couplers[ End ].CouplingFlag.HasAny( Coupling::coupler )
                 || neighbour.vehicle == nullptr
-                || neighbour.distance > kinematic_clearance; } ); } );
+                || neighbour.distance > kinematic_clearance
+                || ( Standing && neighbour.vehicle->physics->Vel < kinematic_standing_speed ); } ); } );
 }
 
-// the driver of the vehicle, if it's the AI leading a consist on a plain train run: not shunting, coupling or uncoupling, changing
-// the direction, banking or starting or stopping the engine, which touch other vehicles or need the circuits
+// the driver of the vehicle, if it's the AI leading a consist on a plain train run or shunting: not coupling or uncoupling, changing
+// the direction, banking or starting or stopping the engine, which touch other vehicles or need the circuits. a shunting consist goes
+// kinematically only waiting at a stand (kinematic_speed())
 TController const *
 kinematic_driver( TDynamicObject const *Vehicle ) {
 
@@ -216,8 +218,8 @@ kinematic_driver( TDynamicObject const *Vehicle ) {
     auto const order { driver->order_current() };
     auto const others {
         DriverOrder::prepareEngine | DriverOrder::releaseEngine | DriverOrder::changeDirection | DriverOrder::connect
-        | DriverOrder::disconnect | DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::bank };
-    if( false == order.HasAny( DriverOrder::obeyTrain ) || order.HasAny( others ) ) {
+        | DriverOrder::disconnect | DriverOrder::bank };
+    if( false == order.HasAny( DriverOrder::obeyTrain | DriverOrder::shunt | DriverOrder::looseShunt ) || order.HasAny( others ) ) {
         return nullptr;
     }
     return driver;
@@ -230,13 +232,17 @@ kinematic_waiting( TController const &Driver, physics::Vehicle const &Occupied )
     return ( Occupied.Vel < kinematic_standing_speed ) && ( Driver.DesiredVelocity() <= 0.0 );
 }
 
-// whether the consist of the driver can go kinematically by its speed: running, or waiting long enough. Standing: how long it has
-// waited by its forces [s], negative if it doesn't
+// whether the consist of the driver can go kinematically by its speed: running on a train run, or waiting long enough. Standing: how
+// long it has waited by its forces [s], negative if it doesn't
 bool
 kinematic_speed( TController const &Driver, physics::Vehicle const &Occupied, bool const Active, bool const Waiting, double const Standing ) {
 
     if( Active && Waiting ) {
         return kinematic_waiting( Driver, Occupied );
+    }
+    if( false == Driver.order_current().HasAny( DriverOrder::obeyTrain ) ) {
+        // shunting, only waiting
+        return ( false == Active ) && ( Standing >= kinematic_standing_time );
     }
     if( Occupied.Vel > ( Active ? 0.0 : kinematic_entry_speed ) ) {
         return true;
@@ -407,7 +413,7 @@ vehicle_table::update_kinematic_consist( TDynamicObject &Head, TController const
         && false == std::ranges::any_of( Observers, inreach )
         && std::ranges::all_of( train, kinematic_vehicle )
         && false == std::ranges::any_of( train, others )
-        && kinematic_clear( train )
+        && kinematic_clear( train, state.active ? state.waiting : ( physics->Vel < kinematic_standing_speed ) )
         // a consist coupled or uncoupled since the last tick goes by its forces again
         && ( ( false == state.active ) || ( train.size() == state.vehicles ) ) };
     if( ( false == eligible ) && ( false == state.active ) ) {
