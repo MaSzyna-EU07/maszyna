@@ -817,15 +817,15 @@ VkPipeline pipeline_library::compute(std::shared_ptr<shader_code const> const &S
 	specialization.dataSize = Specialization.size() * sizeof(std::uint32_t);
 	specialization.pData = Specialization.data();
 
-	VkShaderModuleCreateInfo module{};
-	module.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-	module.codeSize = Shader->spirv.size() * sizeof(std::uint32_t);
-	module.pCode = Shader->spirv.data();
+	VkShaderModuleCreateInfo moduleInfo{};
+	moduleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+	moduleInfo.codeSize = Shader->spirv.size() * sizeof(std::uint32_t);
+	moduleInfo.pCode = Shader->spirv.data();
 
 	VkComputePipelineCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
 	info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	info.stage.pNext = &module;
+	info.stage.pNext = &moduleInfo;
 	info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
 	info.stage.pName = "main";
 	info.stage.pSpecializationInfo = (entries.empty() ? nullptr : &specialization);

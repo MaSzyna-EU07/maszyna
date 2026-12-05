@@ -289,7 +289,7 @@ void TDynamicObject::AttachNext(TDynamicObject *Object, int iType)
     // potentially attach automatic coupler adapter to allow the connection
     // HACK: we're doing it after establishin actual connection, as the method needs valid neighbour data
     auto &coupler { physics->Couplers[ vehicleend ] };
-    auto &othercoupler { Object->physics->Couplers[ ( othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr ) ] };
+    auto &othercoupler { Object->physics->Couplers[ othervehicleend != 2 ? othervehicleend : coupler.ConnectedNr ] };
 
     if( coupler.type() != othercoupler.type() ) {
         if( othercoupler.type() == TCouplerType::Automatic ) {

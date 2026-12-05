@@ -403,7 +403,12 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                 }
                 // następna kombinacja (kolejność: najbliższe długości najpierw, więc przy równej liczbie uwag zostaje pierwsza)
                 std::size_t index { 0 };
-                while( index < fits.size() && ++choice[ index ] == fits[ index ].second.size() ) { choice[ index ] = 0; ++index; }
+                while( index < fits.size() ) {
+                    ++choice[ index ];
+                    if( choice[ index ] != fits[ index ].second.size() ) { break; }
+                    choice[ index ] = 0;
+                    ++index;
+                }
                 if( index == fits.size() ) { break; }
             }
         }
