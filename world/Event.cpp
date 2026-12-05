@@ -948,6 +948,9 @@ whois_event::run_() {
         return;
     }
 
+    // the question asked of the vehicle (world/whoismode.h), +56 asks what +40 asks
+    auto const question { whois::question_of( m_input.flags ) };
+
     for( auto &target : m_targets ) {
         auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
@@ -959,10 +962,8 @@ whois_event::run_() {
         // +16: load type, load amount, max load amount
         // +8: destination, direction, engine power
         // +0: train name, station count, stop on next station
-        if( ( m_input.flags & ( flags::whois_name | flags::whois_load | flags::mode_alt ) )
-            == ( flags::whois_name | flags::whois_load ) ) {
-            // +48 (the whois_name | whois_load combination was unused; +56, same with mode_alt
-            // set, stays free for a future mode)
+        if( question == whois::question::station_after_next ) {
+            // +48
             // the timetable entry one past the next stop, and whether the train stops there
             auto const *owner { (
                 m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
@@ -987,10 +988,10 @@ whois_event::run_() {
                 + "[X], "
                 + "[stop there: " + ( aheadstop != 0 ? "yes" : "no" ) + "]" );
         }
-        else if( m_input.flags & flags::whois_name ) {
+        else if( question == whois::question::next_station || question == whois::question::vehicle_name ) {
             // +32 or +40
             // next station name
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::next_station ) {
                 auto const *owner { (
                     m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
                         m_activator->Mechanik :
@@ -1031,10 +1032,10 @@ whois_event::run_() {
                     + "[X]" );
             }
         }
-        else if( m_input.flags & flags::whois_load ) {
+        else if( question == whois::question::vehicle_type || question == whois::question::load ) {
             // +16 or +24
             // jeśli pytanie o ładunek
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::vehicle_type ) {
                 // jeśli typ pojazdu
                 // TODO: define and recognize individual request types
                 auto const owner { (
@@ -1078,7 +1079,7 @@ whois_event::run_() {
             }
         }
         // +8
-        else if( m_input.flags & flags::mode_alt ) { // jeśli miejsce docelowe pojazdu
+        else if( question == whois::question::destination ) { // jeśli miejsce docelowe pojazdu
             targetcell->UpdateValues(
                 m_activator->asDestination, // adres docelowy
                 m_activator->DirectionGet(), // kierunek pojazdu względem czoła składu (1=zgodny,-1=przeciwny)

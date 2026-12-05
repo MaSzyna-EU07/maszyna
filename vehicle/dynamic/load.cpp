@@ -60,20 +60,6 @@ http://mozilla.org/MPL/2.0/.
 
 // initiates load change by specified amounts, with a platform on specified side
 void TDynamicObject::LoadExchange( int const Disembark, int const Embark, int const Platforms ) {
-/*
-    if( ( physics->Doors.open_control == control_t::passenger )
-     || ( physics->Doors.open_control == control_t::mixed ) ) {
-        // jeśli jedzie do tyłu, to drzwi otwiera odwrotnie
-        auto const lewe = ( DirectionGet() > 0 ) ? 1 : 2;
-        auto const prawe = 3 - lewe;
-        if( Platform & lewe ) {
-            physics->OperateDoors( VehicleSide::left, true, range_t::local );
-        }
-        if( Platform & prawe ) {
-            physics->OperateDoors( VehicleSide::right, true, range_t::local );
-        }
-    }
-*/
     if( Platforms == 0 ) { return; } // edge case, if there's no accessible platforms discard the request
 
     m_exchange.unload_count += Disembark;
