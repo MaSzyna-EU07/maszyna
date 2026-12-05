@@ -503,7 +503,8 @@ float chunk_data::hole_value(double const X, double const Z) const
 	auto const fz{std::clamp((Z - low.y) / step, 0.0, static_cast<double>(holes))};
 	auto const ix{std::min(static_cast<int>(fx), holes - 1)};
 	auto const iz{std::min(static_cast<int>(fz), holes - 1)};
-	auto const tx{fx - ix}, tz{fz - iz};
+	auto const tx{fx - ix};
+	auto const tz{fz - iz};
 	auto const side{static_cast<std::size_t>(holes + 1)};
 	auto const at = [&](int const X_, int const Z_) { return hole_mask[static_cast<std::size_t>(Z_) * side + X_] / 255.0; };
 	return static_cast<float>((at(ix, iz) * (1.0 - tx) + at(ix + 1, iz) * tx) * (1.0 - tz) + (at(ix, iz + 1) * (1.0 - tx) + at(ix + 1, iz + 1) * tx) * tz);
@@ -1272,7 +1273,12 @@ std::shared_ptr<chunk_data> pack_file::read(chunk_key const &Key, std::string *E
 
 	auto chunk{std::make_shared<chunk_data>()};
 	chunk->key = Key;
-	slice const *heights{nullptr}, *base{nullptr}, *adjust{nullptr}, *paint{nullptr}, *holes{nullptr}, *grass{nullptr};
+	slice const *heights{nullptr};
+	slice const *base{nullptr};
+	slice const *adjust{nullptr};
+	slice const *paint{nullptr};
+	slice const *holes{nullptr};
+	slice const *grass{nullptr};
 	bool header{false};
 	for (auto const &slice : slices)
 	{

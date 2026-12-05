@@ -1,0 +1,41 @@
+{
+  "description": "physics.bufferstops (physics/bufferstop.h) on autotest_stub, the 150 m track eu07_td_off_track_end adds to td.scn, its point 2 free: the scenery is told of a hit: as rigid_ride_up, with the memory cells __simulation.bufferstop and autotest_stub:bufferstop and the events of their names declared in the fragment. the cells hold the vehicle, the outcome and the track, the speed and the code of the outcome (rode_up: 3); the event of the track checks its cell for the code, marks a cell of the case and logs both.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_off_track.scn",
+  "vars": {
+    "track": "autotest_stub",
+    "offset": "130",
+    "velocity": "15",
+    "track_nodes": "node -1 0 autotest_stub track normal 150.0 1.435 0.15 25.0 20 0 flat vis\n rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1\n-150.0 0.2 600.0  0.0  //point 1\n0.0 0.0 0.0  //control vector 1\n0.0 0.0 0.0  //control vector 2\n-150.0 0.2 750.0  0.0  //point 2\n0\nbufferstop2 rigid\nendtrack\nnode -1 0 __simulation.bufferstop memcell 0 0 0 none 0 0 none endmemcell\nnode -1 0 autotest_stub:bufferstop memcell 0 0 0 none 0 0 none endmemcell\nnode -1 0 autotest_seen memcell 0 0 0 none 0 0 none endmemcell\nevent __simulation.bufferstop logvalues 0 __simulation.bufferstop endevent\nevent autotest_stub:bufferstop multiple 0 autotest_stub:bufferstop autotest_stop_seen autotest_stop_log autotest_stop_own_log condition memcompare * * 3 endevent\nevent autotest_stop_seen UpdateValues 0 autotest_seen rode_up_seen 1 * endevent\nevent autotest_stop_log logvalues 0 autotest_seen endevent\nevent autotest_stop_own_log logvalues 0 autotest_stub:bufferstop endevent",
+    "consist": [
+      "node -1 0 {{vehicle}}_off dynamic pkp\\4e_v1 4e-004 4e 0 nobody 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_off_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_off_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608011-6 BDHPUMN_NG_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_off_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.collisions new",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "expect": "timeout",
+  "duration": 60,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Memcell __simulation\\.bufferstop: \\[autotest_\\S+_off rode_up autotest_stub\\] \\[1[45]\\.[0-9]+\\] \\[3\\.00\\]"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Memcell autotest_stub:bufferstop: \\[autotest_\\S+_off rode_up autotest_stub\\] \\[1[45]\\.[0-9]+\\] \\[3\\.00\\]"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Memcell autotest_seen: \\[rode_up_seen\\] \\[1\\.00\\]"
+    }
+  ]
+}

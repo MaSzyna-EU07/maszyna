@@ -1,0 +1,33 @@
+{
+  "description": "GE#536 stage 2: the E6ACTad of e6actad_genset_td_timetable with a genset tank of 1 l (GensetFuelCapacity=1) and the sounds of a genset (genset:, gensetinc:, gensetignition:, gensetshutdown: added to the sounds: section of its .mmd, with samples of the BR285's MTU engines). Switched to its genset by the scenery before it leaves, it starts on it and the genset runs dry some 25 s after the start, about 200 m out, at full power: the log says out of fuel, the genset stops, the line breaker opens on the falling voltage and the train takes no traction force from there on. The test mode has no sound, so of the sounds only their loading is checked. The AI knows nothing of the genset (stage 3): the case checks only what the vehicle does, not where the coasting train ends. Makes its own E6ACTad for the run (vehicle_variants g6, as e6actad_genset_td_timetable, with the tank; as its .mmd the e6acta.mmd.inc which e6actad.mmd includes, with the sounds).",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_timetable_genset.scn",
+  "vehicle_variants": [
+    { "name": "g6", "from": "pkp/e6act_v2/e6actad", "fiz_from": "pkp/e6act_v2/e6acta.fiz.inc", "replace": [
+      ["InactiveCabFlag=15", "InactiveCabFlag=15 GensetStart=Manual"],
+      ["PhysicalLayout=3", "PhysicalLayout=3 GensetPower=520 GensetVoltage=3000 GensetIdleRPM=700 GensetMaxRPM=1800 GensetStartTime=8 GensetSpinUpTime=3 GensetPmaxRatio=0.85 GensetFuelCapacity=1"]
+    ], "mmd_from": "pkp/e6act_v2/e6acta.mmd.inc", "mmd_replace": [
+      ["(p1)", "e6actad"],
+      ["endsounds", "genset: { amplitudefactor: 1.0 amplitudeoffset: 0.2 range: 150 crossfade: 150 placement: engine sound600: 26284_mtu_16v_600.wav pitch600: 600 sound850: 697_mtu_16v_850.wav pitch850: 850 sound1600: 697_mtu_16v_1600.wav pitch1600: 1600 sound1900: 697_mtu_16v_1900.wav pitch1900: 1900 }\ngensetinc: { soundmain: 26284_mtu_6h1800_800rpm.wav range: 150 }\ngensetignition: { soundmain: 26284_mtu_6h1800_start_v2.wav range: 150 }\ngensetshutdown: { soundmain: 26284_mtu_6h1800_stop.wav range: 150 }\nendsounds"]
+    ] }
+  ],
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\e6act_v2 e6actad-017 {{variant_g6}} 0 headdriver 0 0 enddynamic"
+  },
+  "ini": ["gfxrenderer null"],
+  "track_events": {
+    "tdo_n1734": "event0 autotest_genset"
+  },
+  "duration": 300,
+  "timeout": 600,
+  "checks": [
+    { "type": "log_contains", "pattern": "Genset of autotest_e6actad_genset_out_of_fuel: running" },
+    { "type": "log_contains", "pattern": "Genset of autotest_e6actad_genset_out_of_fuel: out of fuel" },
+    { "type": "log_contains", "pattern": "sound: loading file: sounds/26284_mtu_6h1800_start_v2" },
+    { "type": "log_contains", "pattern": "sound: loading file: sounds/697_mtu_16v_1600" },
+    { "type": "starts", "min_speed": 5, "within": 180 },
+    { "type": "traction_power", "max_kw": 451, "min_peak_kw": 380 },
+    { "type": "traction", "from_distance": 300, "to_distance": 1200, "at_most": 0 }
+  ]
+}

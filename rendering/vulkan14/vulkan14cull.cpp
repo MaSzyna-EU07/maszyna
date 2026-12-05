@@ -252,7 +252,7 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 	{
 		return;
 	}
-	auto &shared{*m_shared};
+	auto const &shared{*m_shared};
 	auto const &environment{shared.environment};
 	{
 		// the places of the records of the pass, the records the passes sent and the buffer they're in, together: another pass may start
@@ -337,7 +337,7 @@ void instance_cull::dispatch_second(command_stream *Commands, cull_occlusion con
 	{
 		return;
 	}
-	auto &shared{*m_shared};
+	auto const &shared{*m_shared};
 	// the draws of the first phase read the output and the commands the second phase writes (other slots of them)
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
 	               VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -363,7 +363,7 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 	{
 		return;
 	}
-	auto &shared{*m_shared};
+	auto const &shared{*m_shared};
 	auto const &environment{shared.environment};
 	// the first copy is sent, the others are made from it on the gpu
 	auto const size{static_cast<VkDeviceSize>(Commands_.size() * sizeof(gl::instance_draw_command))};
@@ -448,7 +448,7 @@ void hiz_pyramid::destroy(VkDevice Device, deletion_queue *Deletions, std::uint6
 	m_size = glm::ivec2{0};
 }
 
-bool hiz_pyramid::build(command_stream *Commands, VkDevice Device, allocator &Memory, deletion_queue &Deletions, std::uint64_t const Value, VkImageView const Depth, VkSampler const Sampler, int const Width, int const Height)
+bool hiz_pyramid::build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t const Value, VkImageView const Depth, VkSampler const Sampler, int const Width, int const Height)
 {
 	if ((Width <= 0) || (Height <= 0) || (false == bool(m_kernel)))
 	{
@@ -597,7 +597,7 @@ void shadow_fitter::measure(command_stream *Commands, VkImageView const Depth, V
 	auto const viewtolight{glm::mat4{View.light * glm::inverse(View.rotation)}};
 	auto const groupsx{(static_cast<std::uint32_t>(Width) + gl::SHADOW_FIT_GROUP_SIZE - 1) / gl::SHADOW_FIT_GROUP_SIZE};
 	auto const groupsy{(static_cast<std::uint32_t>(Height) + gl::SHADOW_FIT_GROUP_SIZE - 1) / gl::SHADOW_FIT_GROUP_SIZE};
-	std::vector<descriptor> const descriptors{image_descriptor(Sampler, Depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), buffer_descriptor(m_buffer.handle(), 0, VK_WHOLE_SIZE)};
+	std::vector const descriptors{image_descriptor(Sampler, Depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), buffer_descriptor(m_buffer.handle(), 0, VK_WHOLE_SIZE)};
 	m_depthkernel.dispatch(Commands, descriptors, fit_depth_constants{inverseprojection}, groupsx, groupsy);
 	compute_barrier(Commands);
 	m_boundskernel.dispatch(Commands, descriptors, fit_bounds_constants{inverseprojection, viewtolight, bounds_params(View), margin_params()}, groupsx, groupsy);

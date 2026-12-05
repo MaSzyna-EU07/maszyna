@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/skydome.h"
 #include "utilities/Globals.h"
 
+#include <numbers>
+
 namespace
 {
 
@@ -22,7 +24,7 @@ float const SH_IRRADIANCE_BAND[3]{1.f, 2.f / 3.f, 0.25f};
 int const SH_BAND[gl::SKY_SH_COEFFICIENTS]{0, 1, 1, 1, 2, 2, 2, 2, 2};
 float const SH_Y00{0.282095f};
 float const SH_Y1{0.488603f};
-float const PI{3.14159265359f};
+float const PI{std::numbers::pi_v<float>};
 
 // real spherical harmonics of order 2 in a world space direction, in the order of light_common.glsl
 std::array<float, gl::SKY_SH_COEFFICIENTS> sh_basis(glm::vec3 const &n)

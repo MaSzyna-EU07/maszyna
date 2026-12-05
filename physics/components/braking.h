@@ -97,7 +97,7 @@ struct SpringBrake
 // the electrodynamic brake of the traction motors and its resistors
 struct ElectrodynamicBrake
 {
-	int type = 0; // dbrake_*
+	int type = 0; // one of the dbrake_ constants
 	int ammeters = 2; // the ammeters it shows on
 	bool splitFromPneumatic = false; // its controller is apart from the one of the independent air brake
 	int controllerPositions = 10; // DBPN: the positions of its controller

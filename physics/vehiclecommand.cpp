@@ -22,7 +22,7 @@ namespace
 using enum VehicleCommand;
 
 // the names of the commands, as the scenery files write them
-constexpr std::array<std::pair<VehicleCommand, std::string_view>, 59> commandNames{{
+constexpr std::array<std::pair<VehicleCommand, std::string_view>, 60> commandNames{{
     {mainController, "MainCtrl"},
     {secondaryController, "ScndCtrl"},
     {integratedController, "EIMIC"},
@@ -52,6 +52,7 @@ constexpr std::array<std::pair<VehicleCommand, std::string_view>, 59> commandNam
     {mainSwitch, "MainSwitch"},
     {heatingSwitch, "HeatingSwitch"},
     {gensetSwitch, "GensetSwitch"},
+    {gensetFuel, "GensetFuel"},
     {pantographValve, "PantValve"},
     {pantographsValve, "PantsValve"},
     {pantographsAllDown, "PantAllDown"},

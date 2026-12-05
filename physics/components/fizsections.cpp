@@ -518,6 +518,8 @@ void scale_strength(coupler_physics::link_strength &Link, double const Factor)
 //   FcrushPeak, FcrushPlateau [kN] the force the end starts to crush at, and keeps crushing at
 //   CrushOnset, CrushDensify, CrushLimit [m] the crush the peak drops at, it packs down past, it can't go past
 //   CrushHardening [1/m] the growth of the force past CrushDensify, to the plateau for each metre
+//   FcrushMax [kN] the most force it gives at, never below the peak nor the plateau: it packs down to it, crushing on
+//     at it to CrushLimit
 //   CrashZone [yes/no] built to EN 15227: energy absorbers and anticlimbers; AntiClimber [yes/no] on its own
 //   BufferHeight [m] of the empty vehicle above the rail
 //   BufferCategory [A/B/C/L/P] the buffers of EN 15551 (P those of the coaches) in place of kB and DmaxB
@@ -545,6 +547,7 @@ collision::end_definition collision_definition(std::string const &Line)
 	definition.onset = number("CrushOnset", 1.0);
 	definition.densify = number("CrushDensify", 1.0);
 	definition.hardening = number("CrushHardening", 1.0);
+	definition.ceiling = number("FcrushMax", 1000.0);
 	definition.limit = number("CrushLimit", 1.0);
 	definition.crash_zone = flag("CrashZone");
 	definition.anticlimber = flag("AntiClimber");
@@ -1140,6 +1143,11 @@ void physics::Vehicle::LoadFIZ_Genset(std::string const &Line)
 	Genset.start_time = std::max(Genset.start_time, 0.0);
 	Genset.spinup_time = std::max(Genset.spinup_time, 0.01);
 	Genset.traction_share = std::clamp(Genset.traction_share, 0.0, 1.0);
+	extract_value(Genset.fuel_rate, "GensetNomFuelConsRate", Line, "250");
+	extract_value(Genset.fuel_capacity, "GensetFuelCapacity", Line, "0");
+	Genset.fuel_rate = std::max(Genset.fuel_rate, 0.0);
+	Genset.fuel_capacity = std::max(Genset.fuel_capacity, 0.0);
+	Genset.fuel_level = Genset.fuel_capacity; // the tank starts full
 }
 
 void physics::Vehicle::LoadFIZ_SpeedControl(std::string const &Line)

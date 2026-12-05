@@ -58,6 +58,7 @@ void consist::update_neighbours() {
 			neighbour.vehicle = reinterpret_cast<TDynamicObject *>(m_objects[other].data()); // NOSONAR see m_objects
 			neighbour.vehicle_end = NumberOf(otherend);
 			neighbour.distance = static_cast<float>(distance);
+			neighbour.other_length = otherPhysics.Dim.L;
 		}
 	}
 }

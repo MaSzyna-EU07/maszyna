@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "rendering/renderer.h"
 #include "utilities/translation.h"
+#include "application/uifonts.h"
 #include <nlohmann/json.hpp>
 #include "utilities/Logs.h"
 #include <sstream>
@@ -98,7 +99,7 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 	// divide trivia into multiple lines - UTF-8 safe implementation
 	// Different languages need different character limits due to character width differences
 	int max_line_length = 100;  // Default for Latin languages
-	if (Global.asLang == "zh")
+	if (ui_fonts::language_uses_cjk(Global.asLang))
 	{
 		max_line_length = 60;  // Reduced for Chinese
 	}

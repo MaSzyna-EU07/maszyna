@@ -68,6 +68,8 @@ struct cloud_layer
 	float base{1000.f}; // height of the base above the ground reference, metres
 	float top{2000.f}; // height of the top above the ground reference, metres
 	float density{1.f}; // multiplier of the typical density of the genus
+
+	bool operator==(cloud_layer const &) const = default;
 };
 
 enum class precipitation_type : int
@@ -101,6 +103,8 @@ struct weather_conditions
 	float overcast() const;
 	// sorts the layers by their base and keeps them within their limits
 	void normalize();
+
+	bool operator==(weather_conditions const &) const = default;
 };
 
 // reads a weather report (METAR, the body of it: the station and time may be there or not) into Conditions. what the report does

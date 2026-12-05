@@ -791,6 +791,8 @@ public: // reszta może by?publiczna
     TGauge ggOilFuelPumpButton; // joint oil and fuel pump switch
     TGauge ggTractionModeSwitch; // traction selector of a dual-mode vehicle (catenary/genset)
     TGauge ggGensetButton; // genset start switch of a dual-mode vehicle
+    TGauge ggGensetOnButton; // genset start push button of a dual-mode vehicle
+    TGauge ggGensetOffButton; // genset stop push button of a dual-mode vehicle
     TGauge ggMotorBlowersFrontButton; // front traction motor fan switch
     TGauge ggMotorBlowersRearButton; // rear traction motor fan switch
     TGauge ggMotorBlowersAllOffButton; // motor fans shutdown switch
@@ -855,6 +857,13 @@ public: // reszta może by?publiczna
     TButton btLampkaSprezarkaBOff;
     TButton btLampkaFuelPumpOff;
     TButton btLampkaOilPump;
+    // the genset and the traction selector of a dual-mode vehicle
+    TButton btLampkaGenset; // running
+    TButton btLampkaGensetStart; // the starter turns it
+    TButton btLampkaGensetB; // running, of the second unit
+    TButton btLampkaGensetFuel; // fuel reserve
+    TButton btLampkaTractionGenset; // the selector on the genset
+    TButton btLampkaTractionCatenary; // the selector on the catenary
     TButton btLampkaBocznik1;
     TButton btLampkaBocznik2;
     TButton btLampkaBocznik3;
@@ -964,6 +973,11 @@ public: // reszta może by?publiczna
     glm::vec2 pMechViewAngle { 0.0, 0.0 }; // camera pitch and yaw values, preserved while in external view
 
 private:
+    // drops the cab loaded so far: its model, its controls and its screens
+    void clearCab();
+    // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
+    bool initializeCabOrFallback(int CabNo, std::string const &FileName);
+    int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
     float fConverterTimer; // hunter-261211: dla przekaznika

@@ -4,6 +4,23 @@
 
 #include <cstring>
 
+namespace
+{
+
+// adds the length to the part of the name, or puts a new part at the end if there's none of that name yet
+void addPart(std::vector<gl::gpu_timeline::part> &Parts, char const *Name, GLuint64 const Length)
+{
+	auto lookup = Parts.begin();
+	while ((lookup != Parts.end()) && (std::strcmp(lookup->name, Name) != 0))
+		++lookup;
+	if (lookup != Parts.end())
+		lookup->time += Length;
+	else
+		Parts.push_back({Name, Length});
+}
+
+} // namespace
+
 gl::query::query(targets target)
     : target(target)
 {
@@ -218,13 +235,7 @@ void gl::gpu_timeline::collect()
 			{
 				auto const length = (time >= previous ? time - previous : 0);
 				auto const *name = frame.names[mark - 1];
-				auto lookup = m_last.begin();
-				while ((lookup != m_last.end()) && (std::strcmp(lookup->name, name) != 0))
-					++lookup;
-				if (lookup != m_last.end())
-					lookup->time += length;
-				else
-					m_last.push_back({name, length});
+				addPart(m_last, name, length);
 			}
 			previous = time;
 		}

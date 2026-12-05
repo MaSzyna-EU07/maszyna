@@ -122,7 +122,7 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 					break;
 				}
 			}
-			m_drawgroups.push_back({&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax});
+			m_drawgroups.emplace_back(&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax);
 		}
 	}
 	else
@@ -324,7 +324,7 @@ void instance_cull::end_pass()
 		std::uint64_t total{0};
 		for (auto const count : m_cpucounts)
 			total += count;
-		m_cpupasses.push_back({m_setup.frame, m_cpucounts, total});
+		m_cpupasses.emplace_back(m_setup.frame, m_cpucounts, total);
 		// the gpu is never this far behind
 		while (m_cpupasses.size() > 8)
 			m_cpupasses.pop_front();
@@ -381,7 +381,7 @@ void instance_cull::collect()
 		++m_mismatchedframes;
 }
 
-std::string instance_cull::info(std::string const &Label, bool const Occlusion)
+std::string instance_cull::info(std::string const &Label, bool const Occlusion) const
 {
 	if (Global.gfx_gpucull == 0)
 		return {};

@@ -282,7 +282,7 @@ bool device::create(instance const &Instance, std::string &Reason, std::vector<s
 	feature_chain enabled;
 	build_enabled_features(m_queried, enabled);
 
-	std::vector<std::uint32_t> families{m_families.graphics};
+	std::vector families{m_families.graphics};
 	for (auto const family : {m_families.compute, m_families.transfer})
 	{
 		if (std::find(families.begin(), families.end(), family) == families.end())

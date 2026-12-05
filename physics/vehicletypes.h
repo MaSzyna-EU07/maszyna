@@ -818,6 +818,9 @@ struct neighbour_data
 	bool off_track{false};
 	double own_share{0.0};
 	double other_share{0.0};
+	// the length of the vehicle there (its Dim.L), taken when it was found: the checks of the derailments read it in each
+	// step, and the other vehicle lies elsewhere in memory
+	double other_length{0.0};
 
 	// the facing end of the obstacle there is
 	VehicleEnd FacingEnd() const

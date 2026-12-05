@@ -12,7 +12,6 @@
 
 trainingcard_panel::trainingcard_panel() : ui_panel("Raport szkolenia", false)
 {
-	// size = {400, 500};
 	clear();
 }
 

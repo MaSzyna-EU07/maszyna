@@ -254,7 +254,9 @@ load_metals() {
         if( comment != std::string::npos ) { line.erase( comment ); }
         std::istringstream stream { line };
         stream.imbue( std::locale::classic() );
-        std::string metal, part, state;
+        std::string metal;
+        std::string part;
+        std::string state;
         if( !( stream >> metal ) ) { continue; } // pusty wiersz
         catenary_metal value {};
         stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
@@ -384,7 +386,8 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
 
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry ) ) { return {}; }
-    std::vector<catenary::solid_vertex> wires, fittings;
+    std::vector<catenary::solid_vertex> wires;
+    std::vector<catenary::solid_vertex> fittings;
     catenary::build_solid( *definition( Traction ), geometry, wires, fittings );
     if( wires.empty() ) { return {}; }
     if( span.solidbank == null_handle ) {

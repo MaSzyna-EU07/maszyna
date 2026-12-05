@@ -648,6 +648,12 @@ drivermouse_input::default_bindings() {
         { "genset_sw:", {
             gensettoggle,
             none } },
+        { "genset_on_bt:", {
+            gensetenable,
+            none } },
+        { "genset_off_bt:", {
+            gensetdisable,
+            none } },
         { "motorblowersfront_sw:", {
             motorblowerstogglefront,
             none } },

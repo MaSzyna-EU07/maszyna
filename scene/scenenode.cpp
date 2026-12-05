@@ -744,26 +744,6 @@ lines_node::compute_radius() {
 
 
 
-/*
-memory_node &
-memory_node::deserialize( cParser &Input, node_data const &Nodedata ) {
-
-    // import common data
-    m_name = Nodedata.name;
-
-    Input.getTokens( 3 );
-    Input
-        >> m_data.area.center.x
-        >> m_data.area.center.y
-        >> m_data.area.center.z;
-
-    TMemCell memorycell( Nodedata.name );
-    memorycell.Load( &Input );
-}
-*/
-
-
-
 basic_node::basic_node( scene::node_data const &Nodedata ) :
     m_name( Nodedata.name ),
     m_layer( Nodedata.layer ),

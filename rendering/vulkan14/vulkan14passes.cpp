@@ -25,6 +25,18 @@ std::uint64_t checkpoint_marker(std::uint64_t const Number, bool const Async, st
 	return (Number << 16) | (Async ? 0x8000u : 0u) | (static_cast<std::uint64_t>(std::min<std::size_t>(Index, 0x3fff)) << 1);
 }
 
+// the average time of the pass of the name, a new one at the end if the pass wasn't timed before
+double &timeOf(std::vector<std::pair<std::string, double>> &Times, std::string const &Name)
+{
+	auto lookup{std::find_if(Times.begin(), Times.end(), [&](auto const &Entry) { return Entry.first == Name; })};
+	if (lookup == Times.end())
+	{
+		Times.emplace_back(Name, 0.0);
+		lookup = std::prev(Times.end());
+	}
+	return lookup->second;
+}
+
 } // namespace
 
 image_use use_of(image &Image, VkImageLayout Layout, VkPipelineStageFlags2 Stage, VkAccessFlags2 Access)
@@ -309,13 +321,8 @@ void pass_list::collect(std::uint32_t Frame)
 			{
 				auto const ticks{((stamps[i * 2 + 1] & m_asyncmask) - (stamps[i * 2] & m_asyncmask)) & m_asyncmask};
 				auto const name{frame.async_names[i] + " (async)"};
-				auto lookup{std::find_if(m_asynctimes.begin(), m_asynctimes.end(), [&](auto const &Entry) { return Entry.first == name; })};
-				if (lookup == m_asynctimes.end())
-				{
-					m_asynctimes.emplace_back(name, 0.0);
-					lookup = std::prev(m_asynctimes.end());
-				}
-				blend(lookup->second, static_cast<double>(ticks) * m_period / 1000000.0);
+				auto &average{timeOf(m_asynctimes, name)};
+				blend(average, static_cast<double>(ticks) * m_period / 1000000.0);
 			}
 		}
 	}

@@ -280,18 +280,12 @@ void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
 // wywoływane z numerem ostatniego przetworzonego przystanku
 {
     int i = StationCount;
-    // TTVmax:=vActual;  {PROWIZORKA!!!}
     while (i >= 0 && TimeTable[i].vmax == -1)
     {
         TimeTable[i].vmax = static_cast<float>(vActual); // prędkość dojazdu do przystanku i
         --i; // ewentualnie do poprzedniego też
     }
 }
-
-// bool TTrainParameters::LoadTTfile(std::string scnpath, int iPlus, double vmax)
-//{
-//	return false;
-//}
 
 bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double vmax)
 // wczytanie pliku-tabeli z rozkładem przesuniętym o (fPlus); (vMax) nie ma znaczenia

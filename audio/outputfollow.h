@@ -69,28 +69,29 @@ public:
     template <class Probe_>
     action
     update( unsigned const Events, clock::time_point const Now, Probe_ const &Connected ) {
+        using enum action;
         if( m_lost ) {
             // no working output: whatever the system reports may be the output coming back, so it brings the next attempt
             // forward. otherwise it comes after a growing delay
             if( Events != 0u ) { m_nextcheck = std::min( m_nextcheck, m_lastattempt + event_retry_min ); }
-            return ( Now >= m_nextcheck ) ? action::reopen : action::none;
+            return ( Now >= m_nextcheck ) ? reopen : none;
         }
         if( ( Now >= m_nextcheck ) || ( ( Events & device_removed ) != 0u ) ) {
             m_nextcheck = Now + check_interval;
-            if( false == Connected() ) { return action::reopen; }
+            if( false == Connected() ) { return reopen; }
         }
-        if( follows_default() && ( ( Events & default_changed ) != 0u ) ) { return action::reopen; }
+        if( follows_default() && ( ( Events & default_changed ) != 0u ) ) { return reopen; }
         if( m_fallback ) {
             if( ( Events & device_added ) != 0u ) {
                 // a device that appears may be the one set: a fresh round of attempts
                 m_restorefailures = 0;
-                return action::restore_preferred;
+                return restore_preferred;
             }
             if( ( m_restorefailures > 0 ) && ( m_restorefailures <= restore_retries ) && ( Now >= m_nextrestore ) ) {
-                return action::restore_preferred;
+                return restore_preferred;
             }
         }
-        return action::none;
+        return none;
     }
 
     // an output was opened and works. Fallback: it is the default one, in place of the one set in eu07.ini

@@ -1,0 +1,32 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// the head-on collision of Szczekociny (3.03.2012, PKBWK 1/2013) re-created on the straight of Stacja2
+// (x = 1200.4, z from 36 to 1536; track tdo_n585 runs from z 736 to 836): TLK 31101, the EP09 with seven
+// coaches, runs +z at {{v_tlk}} km/h, IR 13126, the ET22 with four coaches, runs -z at {{v_ir}} km/h on the
+// same track, the heads 50 m apart. Neither train has a driver: they roll at the given speed, brakes off.
+// the EU07 with an AI driver standing on track 1 of Stacja1, far from the crash, is the train under test: it
+// logs the physics and keeps the run going to the timeout.
+trainset none tdo_n1734 0.0 0.0
+node -1 0 {{vehicle}} dynamic pkp\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic
+endtrainset
+
+// TLK 31101: the head of the EP09 30 m past point 1 of tdo_n585
+trainset none tdo_n585 30 {{v_tlk}}
+node -1 0 {{vehicle}}_tlk    dynamic pkp\ep09_v1  104E-035          104E_3     0 nobody 3   0 enddynamic
+node -1 0 {{vehicle}}_tlk_w1 dynamic pkp\11xa_v2 b10nou_2078594-2  111a_tlk   0 nobody 115 30 passengers enddynamic
+node -1 0 {{vehicle}}_tlk_w2 dynamic pkp\11xa_v2 b10nou_2070339-9  111aw      0 nobody 115 30 passengers enddynamic
+node -1 0 {{vehicle}}_tlk_w3 dynamic pkp\11xa_v2 a9nouz_1970686-6  112am      0 nobody 115 25 passengers enddynamic
+node -1 0 {{vehicle}}_tlk_w4 dynamic pkp\11xa_v2 wro_8870122-9     113a_braz  0 nobody 115 10 passengers enddynamic
+node -1 0 {{vehicle}}_tlk_w5 dynamic pkp\11xa_v2 a9nou_1970646-0   112am      0 nobody 115 25 passengers enddynamic
+node -1 0 {{vehicle}}_tlk_w6 dynamic pkp\11xa_v2 b10ou_2078659-3   111A2      0 nobody 115 30 passengers enddynamic
+node -1 0 {{vehicle}}_tlk_w7 dynamic pkp\11xa_v2 b10ou_2070829-9   111AU_IC   0 nobody 0   30 passengers enddynamic
+endtrainset
+
+// IR 13126: the head of the ET22 80 m past point 1 of tdo_n585, facing point 1, runs -z
+trainset none tdo_n585 80 -{{v_ir}}
+reversed
+node -1 0 {{vehicle}}_ir    dynamic pkp\et22_v3  201E-1021         201E       0 nobody 3   0 enddynamic
+node -1 0 {{vehicle}}_ir_w1 dynamic pkp\11xa_v2 b10_2008357-9     111ac      0 nobody 115 38 passengers enddynamic
+node -1 0 {{vehicle}}_ir_w2 dynamic pkp\11xa_v2 a9o_1908185-7     112aj      0 nobody 115 38 passengers enddynamic
+node -1 0 {{vehicle}}_ir_w3 dynamic pkp\11xa_v2 b10no_2008713-3   111ay_preg 0 nobody 115 38 passengers enddynamic
+node -1 0 {{vehicle}}_ir_w4 dynamic pkp\11xa_v2 b10nou_2000364-3  111an_braz 0 nobody 0   38 passengers enddynamic
+endtrainset

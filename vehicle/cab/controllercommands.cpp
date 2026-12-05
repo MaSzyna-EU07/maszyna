@@ -642,12 +642,22 @@ void TTrain::OnCommand_secondcontrollerset(TTrain *Train, command_data const &Co
 	// HACK: potentially animate push or pushtoggle control
 	if (Train->ggScndCtrl.is_push())
 	{
-		auto const activeposition{Train->ggScndCtrl.is_toggle() ?
-		                              (targetposition < Train->controlled->ScndCtrlPos() ? 0.f :
-		                               targetposition > Train->controlled->ScndCtrlPos() ? 1.f :
-		                                                                                   Train->ggScndCtrl.GetDesiredValue()) : // leave the control in its current position if it hits the limit
-		                              targetposition == 0 ? 0.f :
-		                                                    1.f};
+		auto const activeposition{[Train, targetposition]() -> float {
+			if (false == Train->ggScndCtrl.is_toggle())
+			{
+				return targetposition == 0 ? 0.f : 1.f;
+			}
+			if (targetposition < Train->controlled->ScndCtrlPos())
+			{
+				return 0.f;
+			}
+			if (targetposition > Train->controlled->ScndCtrlPos())
+			{
+				return 1.f;
+			}
+			// leave the control in its current position if it hits the limit
+			return Train->ggScndCtrl.GetDesiredValue();
+		}()};
 		auto const neutralposition{Train->ggScndCtrl.is_toggle() ? 0.5f : 0.f};
 		Train->ggScndCtrl.UpdateValue(Command.action == GLFW_RELEASE ? neutralposition : activeposition, Train->dsbSwitch);
 	}

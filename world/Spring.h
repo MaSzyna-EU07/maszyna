@@ -10,22 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #ifndef ParticlesH
 #define ParticlesH
 
-/*
-#define STATIC_THRESHOLD 0.17f
-const double m_Kd = 0.02f; // DAMPING FACTOR
-const double m_Kr = 0.8f; // 1.0 = SUPERBALL BOUNCE 0.0 = DEAD WEIGHT
-const double m_Ksh = 5.0f; // HOOK'S SPRING CONSTANT
-const double m_Ksd = 0.1f; // SPRING DAMPING CONSTANT
-
-const double m_Csf = 0.9f; // Default Static Friction
-const double m_Ckf = 0.7f; // Default Kinetic Friction
-*/
 class TSpring {
 
 public:
     TSpring() = default;
-    //    void Init(TParticnp1, TParticle *np2, double nKs= 0.5f, double nKd= 0.002f,
-    //    double nrestLen= -1.0f);
     void Init(double nKs = 0.5f, double nKd = 0.002f);
 	glm::dvec3 ComputateForces(glm::dvec3 const &pPosition1, glm::dvec3 const &pPosition2) const;
 	//private:

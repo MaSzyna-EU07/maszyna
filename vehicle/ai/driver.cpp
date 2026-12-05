@@ -58,8 +58,9 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
               aiControlled( AI ),     pVehicle( NewControll )
 {
     if( pVehicle != nullptr ) {
-        pVehicles[ VehicleEnd::front ] = pVehicle->GetFirstDynamic( VehicleEnd::front ); // pierwszy w kierunku jazdy (Np. Pc1)
-        pVehicles[ VehicleEnd::rear ] = pVehicle->GetFirstDynamic( VehicleEnd::rear ); // ostatni w kierunku jazdy (końcówki)
+        using enum VehicleEnd;
+        pVehicles[ front ] = pVehicle->GetFirstDynamic( front ); // pierwszy w kierunku jazdy (Np. Pc1)
+        pVehicles[ rear ] = pVehicle->GetFirstDynamic( rear ); // ostatni w kierunku jazdy (końcówki)
     }
     else {
         pVehicles[ VehicleEnd::front ] = nullptr;
@@ -87,21 +88,8 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
         // fAccThreshold może podlegać uczeniu się - hamowanie powinno być rejestrowane, a potem analizowane
         // próg opóźnienia dla zadziałania hamulca
         fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
-/*
-        // HACK: emu with induction motors need to start their braking a bit sooner than the ones with series motors
-        if( ( occupied->TrainType() == train_type::emu )
-         && ( mvControlling->EngineType == TEngineType::ElectricInductionMotor ) ) {
-            fAccThreshold += 0.10;
-        }
-*/
     }
-    // TrainParams=NewTrainParams;
-    // if (TrainParams)
-    // asNextStop=TrainParams.NextStop();
-    // else
     TrainParams = TTrainParameters("none"); // rozkład jazdy
-    // OrderCommand="";
-    // OrderValue=0;
     OrdersClear();
 
     if( true == Primary ) {
@@ -129,21 +117,22 @@ TController::~TController()
 };
 
 TBrakeSystem TController::consist_brake_system() const {
+    using enum VehicleEnd;
 
     if( occupied->brakes.config.kind != TBrakeSystem::ElectroPneumatic ) { return occupied->brakes.config.kind; }
 
     auto isepcapable = true;
-    if( pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] ) {
+    if( pVehicles[ front ] != pVehicles[ rear ] ) {
         // more detailed version, will use manual braking also for coupled sets of controlled vehicles
-        auto *vehicle = pVehicles[ VehicleEnd::front ]; // start from first
+        auto *vehicle = pVehicles[ front ]; // start from first
         while( true == isepcapable
             && vehicle != nullptr ) {
             // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
             // TODO: add easier ways to access front/rear coupler taking into account vehicle's direction
-            isepcapable = (vehicle->physics->Couplers[VehicleEnd::front].Connected == nullptr ||
-			               (vehicle->physics->Couplers[VehicleEnd::front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[VehicleEnd::front].Connected->Power > -1)) &&
-			              (vehicle->physics->Couplers[VehicleEnd::rear].Connected == nullptr ||
-			               (vehicle->physics->Couplers[VehicleEnd::rear].CouplingFlag & Coupling::control && vehicle->physics->Couplers[VehicleEnd::rear].Connected->Power > -1));
+            isepcapable = (vehicle->physics->Couplers[front].Connected == nullptr ||
+			               (vehicle->physics->Couplers[front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[front].Connected->Power > -1)) &&
+			              (vehicle->physics->Couplers[rear].Connected == nullptr ||
+			               (vehicle->physics->Couplers[rear].CouplingFlag & Coupling::control && vehicle->physics->Couplers[rear].Connected->Power > -1));
             vehicle = vehicle->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
         }
     }
@@ -255,10 +244,11 @@ void TController::SetVelocity(double NewVel, double NewVelNext, TStopReason r)
             eStopReason = r; // to zapamiętać nowy powód
     }
     else {
+        using enum DriverOrder;
         eStopReason = stopNone; // podana prędkość, to nie ma powodów do stania
         // to całe poniżej to warunki zatrąbienia przed ruszeniem
         if( is_train() // tylko pociągi trąbią (unimogi tylko na torach, więc trzeba raczej sprawdzać tor)
-         && OrderCurrentGet().HasAny(DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank | DriverOrder::connect | DriverOrder::prepareEngine) // jeśli jedzie w dowolnym trybie
+         && OrderCurrentGet().HasAny(shunt | looseShunt | obeyTrain | bank | connect | prepareEngine) // jeśli jedzie w dowolnym trybie
          && drivingFlags.startHorn // jezeli trąbienie włączone
          && ( false == drivingFlags.startHornDone && false == drivingFlags.connect ) // jeśli nie zatrąbione i nie jest to moment podłączania składu
          && occupied->Vel < 1.0 // jesli stoi (na razie, bo chyba powinien też, gdy hamuje przed semaforem)
@@ -280,10 +270,6 @@ double TController::BrakeAccFactor() const
        || occupied->Vel > VelDesired + fVelPlus ) ) {
         Factor += fBrakeReaction * (/*occupied->BrakeCtrlPosR*/ BrakeCtrlPosition < 0.5 ? 1.5 : 1) * occupied->Vel / ( std::max( 0.0, ActualProximityDist ) + 1 ) * ( ( AccDesired - AbsAccS ) / fAccThreshold );
     }
-/*
-	if (occupied->TrainType() == train_type::dmu && occupied->Vel > 40 && VelNext<40)
-		Factor *= 1 + 0.25 * ( (1600 - VelNext * VelNext) / (occupied->Vel * occupied->Vel) );
-*/
 	return Factor;
 }
 
@@ -316,7 +302,7 @@ void TController::SetDriverPsyche() {
 void
 TController::Update( double const Timedelta ) {
     // uruchamiać przynajmniej raz na sekundę
-    if( ( false == drivingFlags.primary ) ) { return; } // pasywny nic nie robi
+    if( false == drivingFlags.primary ) { return; } // pasywny nic nie robi
     if( false == simulation::is_ready )       { return; }
 
     update_timers( Timedelta );
@@ -326,19 +312,6 @@ TController::Update( double const Timedelta ) {
 
     if( LastReactionTime < reactiontime ) { return; }
     LastReactionTime -= reactiontime;
-/*
-    // TBD, TODO: put this in an appropriate place, or get rid of it
-    // NOTE: this section moved all cars to the edge of their respective roads
-    // it may have some use eventually for collision avoidance,
-    // but when enabled all the time it produces silly effect
-    if( occupied->Vel > 1.0 ) {
-        // przy prowadzeniu samochodu trzeba każdą oś odsuwać oddzielnie, inaczej kicha wychodzi
-        if (occupied->CategoryFlag & 2) // jeśli samochód
-            // if (fabs(occupied->OffsetTrackH())<occupied->Dim.W) //Ra: szerokość drogi tu powinna być?
-            if (!occupied->ChangeOffsetH(-0.01 * occupied->Vel * dt)) // ruch w poprzek drogi
-                occupied->ChangeOffsetH(0.01 * occupied->Vel * dt); // Ra: co to miało być, to nie wiem
-    }
-*/
     update_hints();
     // main ai update routine
     determine_consist_state();
@@ -419,17 +392,11 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
             else {
                 // jeśli nic nie robi
                 OrderNext( DriverOrder::prepareEngine );
-                if( pVehicle->physics->LitLights()[ ( occupied->CabActive < 0 ?
+                if( pVehicle->physics->LitLights()[ occupied->CabActive < 0 ?
                         VehicleEnd::rear :
-                        VehicleEnd::front ) ]
+                        VehicleEnd::front ]
                     & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) // któreś ze świateł zapalone?
                 { // od wersji 357 oczekujemy podania komend dla AI przez scenerię
-/*
-                    if( pVehicle->physics->LitLights()[ occupied->CabActive < 0 ? VehicleEnd::rear : VehicleEnd::front ] & light::headlight_upper ) // górne światło zapalone
-                        OrderNext( DriverOrder::obeyTrain ); // jazda pociągowa
-                    else
-                        OrderNext( DriverOrder::shunt ); // jazda manewrowa
-*/
                     if( occupied->Vel >= 1.0 ) // jeśli jedzie (dla 0.1 ma stać)
                         drivingFlags.stopHere = false; // to ma nie czekać na sygnał, tylko jechać
                     else
@@ -525,38 +492,6 @@ int TController::CrossRoute(TTrack *tr)
     }
     return 0; // nic nie znaleziono?
 };
-/*
-void TController::RouteSwitch(int d)
-{ // ustawienie kierunku jazdy z kabiny
-    d &= 3;
-    if( ( d != 0 )
-     && ( iRouteWanted != d ) ) { // nowy kierunek
-        iRouteWanted = d; // zapamiętanie
-        if( occupied->CategoryFlag & 2 ) {
-            // jeśli samochód
-            for( std::size_t i = 0; i < sSpeedTable.size(); ++i ) {
-                // szukanie pierwszego skrzyżowania i resetowanie kierunku na nim
-                if( true == sSpeedTable[ i ].flags.HasAll(spEnabled | spTrack) ) {
-                    // jeśli pozycja istotna (1) oraz odcinek (2)
-                    if( false == sSpeedTable[ i ].flags.HasAll(spElapsed) ) {
-                        // odcinek nie może być miniętym
-                        if( sSpeedTable[ i ].trTrack->eType == tt_Cross ) // jeśli skrzyżowanie
-                        {
-                            while( sSpeedTable.size() >= i ) {
-                                // NOTE: we're ignoring semaphor flags and not resetting them like we do for train route trimming
-                                // but what if there's street lights?
-                                // TODO: investigate
-                                sSpeedTable.pop_back();
-                            }
-                            iLast = sSpeedTable.size();
-                        }
-                    }
-                }
-            }
-        }
-    }
-};
-*/
 std::string TController::OwnerName() const
 {
     return pVehicle ? pVehicle->physics->Name : "none";

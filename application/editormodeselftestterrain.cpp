@@ -775,7 +775,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		int value{1};
 		words >> value;
 		std::vector<glm::dvec2> outline;
-		double x, z;
+		double x;
+		double z;
 		while (words >> x >> z)
 			outline.emplace_back(x, z);
 		auto const changed{command == "terraincutarea" ? m_streamer.cut(outline, value != 0) : m_streamer.grass(outline, static_cast<std::uint16_t>(std::max(0, value)), value < 0)};

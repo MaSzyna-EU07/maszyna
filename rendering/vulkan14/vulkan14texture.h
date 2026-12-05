@@ -157,7 +157,7 @@ class image_table
 	void clear();
 	std::size_t size() const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		return m_entries.size() - m_free.size();
 	}
 

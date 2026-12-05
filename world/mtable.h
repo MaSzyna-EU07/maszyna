@@ -31,8 +31,6 @@ struct TMTableLine : TMTableEntry
 
 using TMTable = TMTableLine[MaxTTableSize + 1];
 
-// typedef TTrainParameters *PTrainParameters;
-
 class TTrainParameters
 {
   public:

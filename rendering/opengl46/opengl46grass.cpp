@@ -119,7 +119,7 @@ void opengl46_grass::gpu_upload(std::uint64_t const Id, gfx::grass_chunk const &
 
 std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const &View, std::function<void(glm::mat4 const &)> const &Modelview)
 {
-	if (false == prepare(Camera.position(), [&](scene::bounding_area const &Area) { return Camera.visible(Area); }) || false == init())
+	if (false == prepare(Camera.position(), [&Camera](scene::bounding_area const &Area) { return Camera.visible(Area); }) || false == init())
 		return 0;
 
 	m_program->bind();

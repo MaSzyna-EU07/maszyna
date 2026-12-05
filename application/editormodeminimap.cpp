@@ -122,7 +122,7 @@ void minimap_tool::gather_stations()
 	if (false == stale(m_stations_seen))
 		return;
 	std::map<std::string, station> found;
-	// the texts are in windows-1250; the stop points of a station can spell it with or without its polish letters
+	// the texts are in windows-1250, some newer ones in utf-8; the stop points of a station can spell it with or without its polish letters
 	std::unordered_set<std::string> lettered;
 	auto const add = [&](std::string const &Text, glm::dvec3 const &Point, TTrack *Track) {
 		auto const name{stop_name(Text)};
@@ -136,7 +136,7 @@ void minimap_tool::gather_stations()
 		// the timetables join the words with underscores
 		if (entry.name.empty() || (letters && lettered.insert(key).second))
 		{
-			entry.name = win1250_to_utf8(name);
+			entry.name = data_text_to_utf8(name);
 			std::replace(entry.name.begin(), entry.name.end(), '_', ' ');
 		}
 		if (Track == nullptr)

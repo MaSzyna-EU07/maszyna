@@ -61,11 +61,12 @@ TEST_CASE("line contactors interlock: on the converter, they close only with the
 }
 
 TEST_CASE("line contactors interlock: on the motor blowers, they close only with all of them running") {
+	using enum VehicleEnd;
 	auto locomotive{ready("MotorBlowers")};
-	locomotive->MotorBlowers[VehicleEnd::front].is_active = true;
-	locomotive->MotorBlowers[VehicleEnd::rear].is_active = false;
+	locomotive->MotorBlowers[front].is_active = true;
+	locomotive->MotorBlowers[rear].is_active = false;
 	CHECK_FALSE(locomotive->MotorConnectorsCheck());
-	locomotive->MotorBlowers[VehicleEnd::rear].is_active = true;
+	locomotive->MotorBlowers[rear].is_active = true;
 	CHECK(locomotive->MotorConnectorsCheck());
 }
 

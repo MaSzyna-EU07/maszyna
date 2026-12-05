@@ -133,7 +133,7 @@ void opengl46_gpu_particles::collect(gl::readback &Readback, std::size_t &Drawn)
 		Drawn = command[1];
 }
 
-void opengl46_gpu_particles::draw(GLuint const Output, GLuint const Command, gl::program &Program)
+void opengl46_gpu_particles::draw(GLuint const Output, GLuint const Command, gl::program &Program) const
 {
 	auto const culling{::glIsEnabled(GL_CULL_FACE) == GL_TRUE};
 	if (culling)

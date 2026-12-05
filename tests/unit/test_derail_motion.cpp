@@ -1018,6 +1018,13 @@ TEST_CASE("derail motion: the footprint of a body and two bodies in each other")
 	CHECK(print.half_width == doctest::Approx(1.4));
 	CHECK(print.low == doctest::Approx(0.0));
 	CHECK(print.high == doctest::Approx(4.0));
+	// its front crushed by 2 m: shorter by that, its middle 1 m back from the crushed end, the rear where it was
+	auto crushed{upright};
+	crushed.crushed_front = 2.0;
+	auto const short_print{dm::footprint_of(crushed, 24.5, 2.8, 4.0)};
+	CHECK(short_print.half_length == doctest::Approx(12.25 - 1.0 - dm::buffer_length));
+	CHECK(short_print.centre.z == doctest::Approx(-1.0));
+	CHECK(short_print.centre.z - short_print.half_length == doctest::Approx(print.centre.z - print.half_length));
 	// on its side to the left: as wide on the ground as it is high, all of it to the left, as low as it is wide
 	dm::pose lying;
 	lying.left = glm::dvec3{0.0, -1.0, 0.0};

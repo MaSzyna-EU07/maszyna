@@ -216,7 +216,7 @@ std::string opengl46_sky::info_times()
 	return text;
 }
 
-void opengl46_sky::draw_debug_ui()
+void opengl46_sky::draw_debug_ui() const
 {
 	m_light.draw_debug_ui();
 }

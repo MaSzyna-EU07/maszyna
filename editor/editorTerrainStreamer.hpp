@@ -86,7 +86,7 @@ class terrain_streamer
 	// headers of the files, so it's for a list made now and then, not for every frame
 	std::vector<std::pair<chunk_key, int>> stored_chunks();
 	// removed in the editor, still in the files until saved
-	bool removed(chunk_key const &Key) const { return m_removed.count(Key) > 0; }
+	bool removed(chunk_key const &Key) const { return m_removed.contains(Key); }
 	// the chunk in memory, or nullptr; Load: read from its pack file if it isn't in memory yet
 	editor_terrain *chunk(chunk_key const &Key, bool const Load = false);
 	// true while a chunk over an XZ rectangle (Low/High are x,z) is still to come at this distance of the camera: being loaded, or

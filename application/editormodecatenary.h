@@ -212,10 +212,20 @@ struct catenary_editor
 	// the settings of the panel which make a cantilever, kept while one pole is composed with its own
 	struct panel_settings
 	{
-		int pole{0}, execution{1}, catalog_card{0}, bend{0};
-		bool swinging{true}, insulators25{false}, toward{true};
-		std::string catalog_kind, catalog_group, catalog_family;
-		float stagger{0.30f}, height{5.60f}, system_height{0.0f}, clearance{2.50f};
+		int pole{0};
+		int execution{1};
+		int catalog_card{0};
+		int bend{0};
+		bool swinging{true};
+		bool insulators25{false};
+		bool toward{true};
+		std::string catalog_kind;
+		std::string catalog_group;
+		std::string catalog_family;
+		float stagger{0.30f};
+		float height{5.60f};
+		float system_height{0.0f};
+		float clearance{2.50f};
 	};
 	panel_settings panel_save() const;
 	void panel_restore(panel_settings const &Settings);
@@ -242,7 +252,8 @@ struct catenary_editor
 	{
 		std::size_t signature{0};
 		double length{0.0};
-		double shortest{0.0}, longest{0.0};
+		double shortest{0.0};
+		double longest{0.0};
 		std::vector<chain_issue> issues;
 		std::vector<std::pair<std::size_t, double>> staggers; // the stagger at each pole, + towards its pole
 	};
@@ -304,7 +315,9 @@ struct catenary_editor
 	{
 		int chain{-1};
 		std::size_t after{0}; // the new pole goes after this position of the chain
-		std::size_t from{0}, to{0}; // the suspensions at both ends of the span
+		// the suspensions at both ends of the span
+		std::size_t from{0};
+		std::size_t to{0};
 	};
 	bool catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const;
 	// the next pole placed starts a new chain

@@ -121,7 +121,8 @@ void sky_occlusion_maps::flush(command_stream *Commands)
 	staging->flush(0, static_cast<VkDeviceSize>(m_data.size()));
 	transition(Commands, *m_heights, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 	transition(Commands, *m_occlusion, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-	std::vector<VkBufferImageCopy2> heights, occlusion;
+	std::vector<VkBufferImageCopy2> heights;
+	std::vector<VkBufferImageCopy2> occlusion;
 	for (auto const &entry : m_squares)
 	{
 		VkBufferImageCopy2 region{};
@@ -134,7 +135,7 @@ void sky_occlusion_maps::flush(command_stream *Commands)
 		region.bufferOffset += static_cast<VkDeviceSize>(entry.size) * entry.size * 4 * sizeof(float);
 		occlusion.push_back(region);
 	}
-	auto copy = [&](image &Target, std::vector<VkBufferImageCopy2> const &Regions) {
+	auto copy = [&](image const &Target, std::vector<VkBufferImageCopy2> const &Regions) {
 		VkCopyBufferToImageInfo2 info{};
 		info.sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2;
 		info.srcBuffer = staging->handle();

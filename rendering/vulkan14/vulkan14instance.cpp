@@ -45,9 +45,17 @@ bool has_extension(std::vector<VkExtensionProperties> const &Extensions, char co
 	return std::any_of(Extensions.begin(), Extensions.end(), [Name](VkExtensionProperties const &Entry) { return std::strcmp(Entry.extensionName, Name) == 0; });
 }
 
+// the kind of a message of the validation layers, as the log names it
+char const *debugMessageKind(VkDebugUtilsMessageTypeFlagsEXT const Types)
+{
+	if ((Types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) != 0)
+		return "validation";
+	return (Types & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT) != 0 ? "performance" : "general";
+}
+
 VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(VkDebugUtilsMessageSeverityFlagBitsEXT Severity, VkDebugUtilsMessageTypeFlagsEXT Types, VkDebugUtilsMessengerCallbackDataEXT const *Data, void * /*UserData*/)
 {
-	std::string message{(Types & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) != 0 ? "validation" : (Types & VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT) != 0 ? "performance" : "general"};
+	std::string message{debugMessageKind(Types)};
 	if ((Data != nullptr) && (Data->pMessageIdName != nullptr))
 	{
 		message += " [";

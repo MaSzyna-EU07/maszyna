@@ -290,7 +290,7 @@ void query_capabilities(VkPhysicalDevice Physical, feature_chain &Queried, capab
 	}
 	if (properties.properties.limits.timestampComputeAndGraphics == VK_FALSE)
 	{
-		Caps.missing.push_back("timestampComputeAndGraphics isn't supported (needed for the gpu times of the passes)");
+		Caps.missing.emplace_back("timestampComputeAndGraphics isn't supported (needed for the gpu times of the passes)");
 	}
 	for (auto const &entry : g_feature_table)
 	{

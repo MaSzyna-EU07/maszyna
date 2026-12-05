@@ -35,13 +35,13 @@ class walk_lock
   public:
 	void lock_shared()
 	{
-		std::unique_lock<std::mutex> lock(m_mutex);
+		std::unique_lock lock(m_mutex);
 		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_waiting.load(std::memory_order_relaxed) == 0); });
 		++m_readers;
 	}
 	void unlock_shared()
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		if (--m_readers == 0)
 		{
 			m_wake.notify_all();
@@ -49,7 +49,7 @@ class walk_lock
 	}
 	void lock()
 	{
-		std::unique_lock<std::mutex> lock(m_mutex);
+		std::unique_lock lock(m_mutex);
 		m_waiting.fetch_add(1, std::memory_order_relaxed);
 		m_wake.wait(lock, [this]() { return (false == m_writer) && (m_readers == 0); });
 		m_waiting.fetch_sub(1, std::memory_order_relaxed);
@@ -57,7 +57,7 @@ class walk_lock
 	}
 	void unlock()
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_writer = false;
 		m_wake.notify_all();
 	}

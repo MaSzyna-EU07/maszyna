@@ -52,22 +52,23 @@ http://mozilla.org/MPL/2.0/.
 void TController::Doors( bool const Open, int const Side ) {
     // otwieranie drzwi
     if( true == Open ) {
+        using enum driver_hint;
 
         auto const lewe = pVehicle->DirectionGet() > 0 ? 1 : 2;
         auto const prawe = 3 - lewe;
         // doorsteps as the timetable asks, before the doors open (eu07/maszyna#95)
         if( auto const doorstep { timetable::doorstep( m_stopflags ) };
             doorstep.has_value() && occupied->Doors.step_enabled != *doorstep ) {
-            cue_action( *doorstep ? driver_hint::doorstepon : driver_hint::doorstepoff );
+            cue_action( *doorstep ? doorstepon : doorstepoff );
         }
         // grant door control permission if it's not automatic
         // TBD: stricter requirements?
         if( true == pVehicle->physics->Doors.permit_needed ) {
             if( Side & prawe ) {
-                cue_action( driver_hint::doorrightpermiton );
+                cue_action( doorrightpermiton );
             }
             if( Side & lewe ) {
-                cue_action( driver_hint::doorleftpermiton );
+                cue_action( doorleftpermiton );
             }
         }
         // consist-wide remote signals to open doors doors
@@ -75,10 +76,10 @@ void TController::Doors( bool const Open, int const Side ) {
         // the driver open all the doors
         if( true == timetable::opens_doors( *pVehicle->physics, m_stopflags ) ) {
             if( Side & prawe ) {
-                cue_action( driver_hint::doorrightopen );
+                cue_action( doorrightopen );
             }
             if( Side & lewe ) {
-                cue_action( driver_hint::doorleftopen );
+                cue_action( doorleftopen );
             }
         }
     }
@@ -196,15 +197,16 @@ TController::control_doors() {
 
 void
 TController::check_departure() {
+    using enum DriverOrder;
 
-    if(false == OrderCurrentGet().HasAny( DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank | DriverOrder::connect ) ) { return; }
+    if(false == OrderCurrentGet().HasAny( shunt | looseShunt | obeyTrain | bank | connect ) ) { return; }
     // odjechać sam może tylko jeśli jest w trybie jazdy
     // automatyczne ruszanie po odstaniu albo spod SBL
     if( VelSignal == 0.0
      && WaitingTime > 0.0
      && occupied->RunningTrack.Velmax != 0.0 ) {
         // jeśli stoi, a upłynął czas oczekiwania i tor ma niezerową prędkość
-        if( OrderCurrentGet() & (DriverOrder::shunt | DriverOrder::looseShunt | DriverOrder::obeyTrain | DriverOrder::bank)
+        if( OrderCurrentGet() & (shunt | looseShunt | obeyTrain | bank)
          && drivingFlags.stopHere ) {
             // zakaz ruszania z miejsca bez otrzymania wolnej drogi
             WaitingTime = -WaitingExpireTime;

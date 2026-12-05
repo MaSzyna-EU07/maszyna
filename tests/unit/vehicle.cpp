@@ -324,6 +324,7 @@ void pair::find_neighbours() {
 		neighbour.vehicle_end = NumberOf(other.end);
 		neighbour.distance = static_cast<float>(physics::Vehicle::CouplerDist(&physics, &otherPhysics) - physics.Couplers[self.end].adapter_length -
 		                                        otherPhysics.Couplers[other.end].adapter_length);
+		neighbour.other_length = otherPhysics.Dim.L;
 		physics.Neighbours[Opposite(self.end)] = neighbour_data();
 	}
 	if (neighbours_found) {

@@ -162,7 +162,7 @@ void opengl46_terrain_materials::gpu_begin_copies()
 
 void opengl46_terrain_materials::gpu_copy(texture_array const &Array, int const Layer, texture_source *Source, std::array<float, 4> const &Default)
 {
-	auto &target{m_gltextures.texture(Array.handle)};
+	auto const &target{m_gltextures.texture(Array.handle)};
 	m_framebuffer->attach(target, GL_COLOR_ATTACHMENT0, Layer);
 	m_framebuffer->setup_drawing(1);
 	::glViewport(0, 0, Array.size, Array.size);

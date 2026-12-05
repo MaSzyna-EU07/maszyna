@@ -46,15 +46,6 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <format>
 
-/*
-namespace input {
-
-extern user_command command;
-
-}
-*/
-
-
 auto const EU07_CONTROLLER_BASERETURNDELAY{0.5f};
 
 // what the split parts of TTrain share, kept out of the global namespace

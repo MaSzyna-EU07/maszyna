@@ -279,13 +279,8 @@ bool physics::Vehicle::OperateDoors(VehicleSide const Door, bool const State, ra
 {
 
 	auto &door{Doors.instances[Door]};
-	/*
-	    if( ( State == true ? door.is_open : door.is_closed ) ) {
-	        // TBD: should the command be passed to other vehicles regardless of whether it affected the primary target?
-	        // (for the time being no, methods are often invoked blindly which would lead to commands spam)
-	        return false;
-	    }
-	*/
+	// no early return when the door already is in the requested state; one would keep the command from reaching the
+	// other vehicles (TBD: methods are often invoked blindly, and passing such calls on spams commands)
 	bool result{false};
 
 	if (Notify == range_t::local)
@@ -458,20 +453,6 @@ void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime
 	{
 		UpdateTimers(Inputs, Deltatime);
 	}
-	/*
-	    // the door are closed if their timer goes below 0, or if the vehicle is moving faster than defined threshold
-	    std::array<side, 2> const doorids { VehicleSide::right, VehicleSide::left };
-	    for( auto const doorid : doorids ) {
-	        auto const &door { instances[ doorid ] };
-	        if( true == door.is_open ) {
-	            if( ( ( auto_velocity != -1.f ) && ( Inputs.velocity > auto_velocity ) )
-	             || ( ( door.auto_timer != -1.f ) && ( door.auto_timer <= 0.f ) ) ) {
-	                // close the door and set the timer to expired state (closing may happen sooner if vehicle starts moving)
-	                OperateDoors( doorid, false, range_t::local );
-	            }
-	        }
-	    }
-	*/
 }
 
 // the permit, the state and the requests of a door, and whether it and its step open or close

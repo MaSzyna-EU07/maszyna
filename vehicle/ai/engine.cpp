@@ -51,38 +51,40 @@ http://mozilla.org/MPL/2.0/.
 // closes the line breaker, or starts the engine, the relays reset first
 void TController::close_line_breaker()
 {
-    cue_action( driver_hint::mastercontrollersetzerospeed );
+    using enum driver_hint;
+    cue_action( mastercontrollersetzerospeed );
     // consist-wide ground relay reset
-    cue_action( driver_hint::maincircuitgroundreset );
-    cue_action( driver_hint::tractionnmotoroverloadreset );
+    cue_action( maincircuitgroundreset );
+    cue_action( tractionnmotoroverloadreset );
     if( occupied->EngineType == TEngineType::DieselEngine ) {
         // specjalnie dla SN61 żeby nie zgasł
-        cue_action( driver_hint::mastercontrollersetidle );
+        cue_action( mastercontrollersetidle );
     }
-    cue_action( driver_hint::linebreakerclose );
+    cue_action( linebreakerclose );
 }
 
 bool TController::PrepareEngine()
 { // odpalanie silnika
+    using enum driver_hint;
     // HACK: don't immediately activate inert vehicle in case the simulation is about to replace us with human driver
     if( occupied->Vel < 1.0 && fActionTime < 0.0 ) { return false; }
 
     LastReactionTime = 0.0;
     ReactionTime = occupied->Vel < 5 ? PrepareTime : EasyReactionTime; // react faster with rolling start
 
-    cue_action( driver_hint::batteryon );
-	cue_action( driver_hint::cabactivation);
-    cue_action( driver_hint::radiofuseon );
-    cue_action( driver_hint::radioon );
+    cue_action( batteryon );
+	cue_action( cabactivation);
+    cue_action( radiofuseon );
+    cue_action( radioon );
 
     if( has_diesel_engine() ) {
-        cue_action( driver_hint::oilpumpon );
+        cue_action( oilpumpon );
         PrepareHeating();
         if( true == IsHeatingTemperatureOK ) {
-            cue_action( driver_hint::fuelpumpon );
+            cue_action( fuelpumpon );
         }
         else {
-            cue_action( driver_hint::waittemperaturetoolow );
+            cue_action( waittemperaturetoolow );
         }
     }
 
@@ -106,25 +108,25 @@ bool TController::PrepareEngine()
             // załączenie małej sprężarki
             if( false == pantographUnit->pantographAir.config.autoValve ) {
                 // odłączenie zbiornika głównego, bo z nim nie da rady napompować
-                cue_action( driver_hint::pantographairsourcesetauxiliary );
+                cue_action( pantographairsourcesetauxiliary );
             }
-            cue_action( driver_hint::pantographcompressoron ); // załączenie sprężarki pantografów
+            cue_action( pantographcompressoron ); // załączenie sprężarki pantografów
             if( pantographUnit->pantographAir.IsCompressorRunning() ) {
-                cue_action( driver_hint::waitpantographpressuretoolow );
+                cue_action( waitpantographpressuretoolow );
             }
         }
         else {
             // jeżeli jest wystarczające ciśnienie w pantografach
             if( false == pantographUnit->pantographAir.IsConnectedToMainReservoir()
              || pantographUnit->pantographAir.Pressure() <= pantographUnit->mainPipe.Pressure() ) { // kurek przełączony albo główna już pompuje
-                cue_action( driver_hint::pantographcompressoroff ); // sprężarkę pantografów można już wyłączyć
+                cue_action( pantographcompressoroff ); // sprężarkę pantografów można już wyłączyć
             }
         }
         // TODO: make pantograph setup a part of control_pantographs() and call it here instead
         if( fOverhead2 == -1.0 && iOverheadDown == 0 ) {
-            cue_action( driver_hint::pantographsvalveon );
-            cue_action( driver_hint::frontpantographvalveon, iDirection >= 0 ? 5 : 0 );
-            cue_action( driver_hint::rearpantographvalveon, iDirection >= 0 ? 0 : 5 );
+            cue_action( pantographsvalveon );
+            cue_action( frontpantographvalveon, iDirection >= 0 ? 5 : 0 );
+            cue_action( rearpantographvalveon, iDirection >= 0 ? 0 : 5 );
         }
     }
 
@@ -144,9 +146,9 @@ bool TController::PrepareEngine()
 
         if( IsAnyConverterOverloadRelayOpen ) {
             // wywalił bezpiecznik nadmiarowy przetwornicy
-            cue_action( driver_hint::compressoroff ); // TODO: discern whether compressor needs converter to operate
-            cue_action( driver_hint::converteroff );
-            cue_action( driver_hint::primaryconverteroverloadreset ); // reset nadmiarowego
+            cue_action( compressoroff ); // TODO: discern whether compressor needs converter to operate
+            cue_action( converteroff );
+            cue_action( primaryconverteroverloadreset ); // reset nadmiarowego
         }
         if( IsAnyLineBreakerOpen ) {
             // activate main circuit or engine
@@ -156,22 +158,22 @@ bool TController::PrepareEngine()
             // main circuit or engine is on, set up vehicle devices and controls
             if( false == IsAnyConverterOverloadRelayOpen ) {
                 if( IsAnyConverterPresent ) {
-                    cue_action( driver_hint::converteron );
+                    cue_action( converteron );
                 }
                 // w EN57 sprężarka w ra jest zasilana z silnikowego
                 // TODO: change condition to presence of required voltage type
                 if( IsAnyCompressorPresent && IsAnyConverterEnabled ) {
-                    cue_action( driver_hint::compressoron );
+                    cue_action( compressoron );
                 }
                 if( mvControlling->mainPipe.Pressure() < 4.5 && mvControlling->air.config.mainReservoirVolume > 0.0 ) {
-                    cue_action( driver_hint::waitpressuretoolow );
+                    cue_action( waitpressuretoolow );
                 }
                 // enable motor blowers
                 if( occupied->MotorBlowers[ VehicleEnd::front ].speed != 0 ) {
-                    cue_action( driver_hint::frontmotorblowerson );
+                    cue_action( frontmotorblowerson );
                 }
                 if( occupied->MotorBlowers[ VehicleEnd::rear ].speed != 0 ) {
-                    cue_action( driver_hint::rearmotorblowerson );
+                    cue_action( rearmotorblowerson );
                 }
             }
             control_field_shunting();
@@ -194,13 +196,13 @@ bool TController::PrepareEngine()
             else if( ( occupied->brakes.HandlePositionSmooth() != occupied->brakes.driverValve->GetPos( bh_RP ) )
                   && ( ( false == occupied->brakes.driverValve->Time )
                     || ( occupied->brakes.driverValve->GetCP() < occupied->brakes.config.pipeHighPressure - 0.05 ) ) ) {
-                cue_action( driver_hint::trainbrakerelease );
+                cue_action( trainbrakerelease );
             }
             // sync spring brake state across consist
             cue_action(
                 occupied->brakes.spring.activate ?
-                    driver_hint::springbrakeon :
-                    driver_hint::springbrakeoff );
+                    springbrakeon :
+                    springbrakeoff );
         }
         isready = false == IsAnyConverterOverloadRelayOpen
                && occupied->DirActive != 0
@@ -260,84 +262,68 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
 
 // wyłączanie silnika (test wyłączenia, a część wykonawcza tylko jeśli steruje komputer)
 bool TController::ReleaseEngine() {
-/*
-    if( occupied->Vel > 0.01 ) {
-        VelDesired = 0.0;
-        AccDesired = std::min( AccDesired, -1.25 ); // hamuj solidnie
-        if( true == aiControlled ) {
-            // TBD, TODO: make a dedicated braking procedure out of it for potential reuse
-            ZeroSpeed();
-            IncBrake();
-            ReactionTime = 0.1;
-        }
-        // don't bother with the rest until we're standing still
-        return false;
-    }
-*/
+    using enum driver_hint;
     // don't bother with the rest until we're standing still
     if( occupied->Vel > EU07_AI_NOMOVEMENT ) { return false; }
 
     LastReactionTime = 0.0;
     ReactionTime = PrepareTime;
 
-    cue_action( driver_hint::releaseroff );
+    cue_action( releaseroff );
     // release train brake if on flats...
     if( std::abs( fAccGravity ) < 0.01 ) {
         apply_independent_brake_only();
     }
     // ... but on slopes engage train brake
     else {
-//        AccDesired = std::min( AccDesired, -0.9 );
-        cue_action( driver_hint::trainbrakeapply );
+        cue_action( trainbrakeapply );
     }
 
-    cue_action( driver_hint::mastercontrollersetreverserunlock );
-    cue_action( driver_hint::directionnone );
+    cue_action( mastercontrollersetreverserunlock );
+    cue_action( directionnone );
     // zamykanie drzwi
-    cue_action( driver_hint::doorrightclose );
-    cue_action( driver_hint::doorleftclose );
+    cue_action( doorrightclose );
+    cue_action( doorleftclose );
     // heating
-    cue_action( driver_hint::consistheatingoff );
+    cue_action( consistheatingoff );
     // devices
-    cue_action( driver_hint::compressoroff );
-    cue_action( driver_hint::converteroff );
+    cue_action( compressoroff );
+    cue_action( converteroff );
     // line breaker/engine
-    cue_action( driver_hint::linebreakeropen );
+    cue_action( linebreakeropen );
     // pantographs
-    cue_action( driver_hint::frontpantographvalveoff );
-    cue_action( driver_hint::rearpantographvalveoff );
+    cue_action( frontpantographvalveoff );
+    cue_action( rearpantographvalveoff );
 
     if( false == mvControlling->lineBreaker.IsClosed() ) {
         // finish vehicle shutdown
         if( has_diesel_engine() ) {
             // heating/cooling subsystem
-            cue_action( driver_hint::waterheateroff );
+            cue_action( waterheateroff );
             // optionally turn off the water pump as well
             if( mvControlling->WaterPump.start_type != start_t::battery ) {
-                cue_action( driver_hint::waterpumpoff );
+                cue_action( waterpumpoff );
             }
             // fuel and oil subsystems
-            cue_action( driver_hint::fuelpumpoff );
-            cue_action( driver_hint::oilpumpoff );
+            cue_action( fuelpumpoff );
+            cue_action( oilpumpoff );
         }
         // gasimy światła
-        cue_action( driver_hint::lightsoff );
+        cue_action( lightsoff );
         // activate parking brake
         // TBD: do it earlier?
-        cue_action( driver_hint::springbrakeon );
+        cue_action( springbrakeon );
         if( occupied->brakes.config.localKind == TLocalBrake::ManualBrake
          || occupied->brakes.config.hasHandBrake == true ) {
-            cue_action( driver_hint::manualbrakon );
+            cue_action( manualbrakon );
         }
         // switch off remaining power
-        cue_action( driver_hint::radiooff );
-        cue_action( driver_hint::batteryoff );
+        cue_action( radiooff );
+        cue_action( batteryoff );
     }
 
     auto const OK {
                occupied->DirActive == 0
-//            && ( false == IsAnyCompressorEnabled )
-//            && ( false == IsAnyConverterEnabled )
             && false == mvControlling->lineBreaker.IsClosed()
             && false == occupied->lowVoltage.Is24vAvailable() };
 
@@ -363,6 +349,7 @@ TController::PrepareHeating() {
 
         case TEngineType::DieselElectric:
         case TEngineType::DieselEngine: {
+            using enum driver_hint;
 
             auto const &heat { mvControlling->diesel.heat };
 
@@ -379,24 +366,24 @@ TController::PrepareHeating() {
             if( true == heateron ) {
                 // make sure the water pump is running before enabling the heater
                 if( false == mvControlling->WaterPump.is_active ) {
-                    cue_action( driver_hint::waterpumpbreakeron );
-                    cue_action( driver_hint::waterpumpon );
+                    cue_action( waterpumpbreakeron );
+                    cue_action( waterpumpon );
                 }
                 if( true == mvControlling->WaterPump.is_active ) {
-                    cue_action( driver_hint::waterheaterbreakeron );
-                    cue_action( driver_hint::waterheateron );
-                    cue_action( driver_hint::watercircuitslinkon );
+                    cue_action( waterheaterbreakeron );
+                    cue_action( waterheateron );
+                    cue_action( watercircuitslinkon );
                 }
             }
             else {
                 // no need to heat anything up, switch the heater off
-                cue_action( driver_hint::watercircuitslinkoff );
-                cue_action( driver_hint::waterheateroff );
-                cue_action( driver_hint::waterheaterbreakeroff );
+                cue_action( watercircuitslinkoff );
+                cue_action( waterheateroff );
+                cue_action( waterheaterbreakeroff );
                 // optionally turn off the water pump as well
                 if( mvControlling->WaterPump.start_type != start_t::battery ) {
-                    cue_action( driver_hint::waterpumpoff );
-                    cue_action( driver_hint::waterpumpbreakeroff );
+                    cue_action( waterpumpoff );
+                    cue_action( waterpumpbreakeroff );
                 }
             }
 
@@ -421,19 +408,6 @@ TController::PrepareDirection() {
         // jeśli nie ma ustalonego kierunku
         if( occupied->Vel < EU07_AI_NOMOVEMENT ) { // ustalenie kierunku, gdy stoi
             iDirection = occupied->CabActive; // wg wybranej kabiny
-/*
-            if( iDirection == 0 ) {
-                // jeśli nie ma ustalonego kierunku
-                if( occupied->Couplers[ VehicleEnd::rear ].Connected == nullptr ) {
-                    // jeśli z tyłu nie ma nic
-                    iDirection = -1; // jazda w kierunku sprzęgu 1
-                }
-                if( occupied->Couplers[ VehicleEnd::front ].Connected == nullptr ) {
-                    // jeśli z przodu nie ma nic
-                    iDirection = 1; // jazda w kierunku sprzęgu 0
-                }
-            }
-*/
         }
         else {
             // ustalenie kierunku, gdy jedzie

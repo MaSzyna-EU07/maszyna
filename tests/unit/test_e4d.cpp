@@ -437,7 +437,7 @@ TEST_CASE("e4d: a file with random bytes changed is read or refused, never more"
 		auto const good{sample_file(compress)};
 		std::mt19937 random{compress ? 7u : 11u}; // NOSONAR: seeded on purpose, the test changes the same bytes every run; nothing secret
 		std::uniform_int_distribution<std::size_t> position{0, good.size() - 1};
-		std::uniform_int_distribution<int> value{0, 255};
+		std::uniform_int_distribution value{0, 255};
 		for (int attempt = 0; attempt < 3000; ++attempt) {
 			auto file{good};
 			auto const changes{1 + attempt % 4};

@@ -9,6 +9,7 @@
 #include "vehicle.h"
 
 #include <cmath>
+#include <functional>
 #include <random>
 #include <vector>
 
@@ -197,4 +198,69 @@ TEST_CASE("brake pipe: the trains of the hose exchange kept from one step to the
 	CHECK(differing == 0);
 	CHECK(sleeps > 0);
 	CHECK(wakes > 0);
+}
+
+TEST_CASE("brake pipe: the trains of the hose exchange taken a cluster at a time, in any order, come out as one after another") {
+	// a wagon which didn't step its pipe (its physics sleeps) between two locomotives ends the trains of both, which go
+	// together in one cluster; a locomotive with two wagons further on, on the same track, is another one
+	auto const build = [](test::consist &Train) {
+		Train.add(definition::fiz("st44_v2/m62-1151"));
+		Train.add(definition::fiz("3wl_v2/3wl"));
+		Train.add(definition::fiz("st44_v2/m62-1151"));
+		Train.add(definition::fiz("st44_v2/m62-1151"), 0, Coupling::none, 0.0, 50.0);
+		Train.add(definition::fiz("3wl_v2/3wl"));
+		Train.add(definition::fiz("3wl_v2/3wl"));
+		Train[0].hold_brake_pipe(5.0);
+		Train[2].hold_brake_pipe(3.5);
+		Train[3].hold_brake_pipe(4.0);
+	};
+	// each train with an engine of its own for the draws of its physics, seeded alike
+	std::mt19937 serialdraws{12345}; // NOSONAR: randomness of the simulation, not of anything security-relevant
+	std::mt19937 clusterdraws{12345}; // NOSONAR: randomness of the simulation, not of anything security-relevant
+	auto const with = [](std::mt19937 &Engine, auto const &Action) {
+		set_thread_random_engine(&Engine);
+		Action();
+		set_thread_random_engine(nullptr);
+	};
+	test::consist serial;
+	test::consist clusters;
+	with(serialdraws, [&build, &serial] { build(serial); serial.run(10.0); });
+	with(clusterdraws, [&build, &clusters] { build(clusters); clusters.run(10.0); });
+	// the exchange alone, as vehicle_table::update_brake_pipes() makes it: the clusters backwards, the last one first
+	physics::hose_trains_cache serialcache;
+	physics::hose_trains_cache clustercache;
+	std::size_t most{0};
+	// all the clusters whatever the amount of work, which vehicle_table's runner would leave to one thread here
+	clustercache.run = [&most](std::size_t const Count, std::size_t, auto const &Work) {
+		most = std::max(most, Count);
+		for (auto index = Count; index > 0; --index) {
+			Work(index - 1);
+		}
+	};
+	auto const exchange = [](test::consist &Train, physics::hose_trains_cache &Cache) {
+		std::vector<physics::Vehicle *> vehicles;
+		for (std::size_t i = 0; i < Train.size(); ++i) {
+			auto &physics{Train[i].physics()};
+			physics.brakePipe.SetCouplersPending(i != 1);
+			physics.mainPipe.SetCouplersPending(i != 1);
+			vehicles.push_back(&physics);
+		}
+		physics::UpdatePipeCouplers(vehicles, 0.01, Cache);
+	};
+	for (int step = 0; step < 500; ++step) {
+		exchange(serial, serialcache);
+		exchange(clusters, clustercache);
+	}
+	for (std::size_t i = 0; i < serial.size(); ++i) {
+		CAPTURE(i);
+		CHECK(serial[i]->brakePipe.Pressure() == clusters[i]->brakePipe.Pressure());
+		CHECK(serial[i]->brakePipe.reservoir->P() == clusters[i]->brakePipe.reservoir->P());
+		CHECK(serial[i]->mainPipe.Pressure() == clusters[i]->mainPipe.Pressure());
+		CHECK(serial[i]->mainPipe.reservoir->P() == clusters[i]->mainPipe.reservoir->P());
+	}
+	// the air went through the sleeping wagon's pipe both ways
+	CHECK(serial[1]->brakePipe.reservoir->P() < 4.9);
+	CHECK(serial[1]->brakePipe.reservoir->P() > 3.6);
+	// the two locomotives with the sleeping wagon in one cluster, the train further on in the other
+	CHECK(most == 2);
 }

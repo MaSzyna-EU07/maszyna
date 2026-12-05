@@ -150,18 +150,7 @@ void TCab::Load(cParser &Parser)
 	if (token == "cablight:")
 	{
 		Parser.getTokens(9, false);
-		/*
-		        Parser
-		            >> dimm.r
-		            >> dimm.g
-		            >> dimm.b
-		            >> intlit.r
-		            >> intlit.g
-		            >> intlit.b
-		            >> intlitlow.r
-		            >> intlitlow.g
-		            >> intlitlow.b;
-		*/
+		// the nine values (dimm, intlit and intlitlow, r g b each) are read but not used
 		Parser.getTokens();
 		Parser >> token;
 	}
@@ -175,16 +164,6 @@ void TCab::Load(cParser &Parser)
 
 TGauge &TCab::Gauge(int n)
 { // pobranie adresu obiektu aniomowanego ruchem
-	/*
-	    if (n < 0)
-	    { // rezerwacja wolnego
-	        ggList[iGauges].Clear();
-	        return ggList + iGauges++;
-	    }
-	    else if (n < iGauges)
-	        return ggList + n;
-	    return NULL;
-	*/
 	if (n < 0)
 	{
 		ggList.emplace_back();
@@ -198,15 +177,6 @@ TGauge &TCab::Gauge(int n)
 
 TButton &TCab::Button(int n)
 { // pobranie adresu obiektu animowanego wyborem 1 z 2
-	/*
-	    if (n < 0)
-	    { // rezerwacja wolnego
-	        return btList + iButtons++;
-	    }
-	    else if (n < iButtons)
-	        return btList + n;
-	    return NULL;
-	*/
 	if (n < 0)
 	{
 		btList.emplace_back();

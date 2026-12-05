@@ -24,6 +24,7 @@ char lower_ascii(char const Character) {
 
 // the controllers of the vehicle to the positions giving no power, and the vehicles it controls told so
 void cut_power(physics::Vehicle &Vehicle) {
+	using enum VehicleCommand;
 	Vehicle.SetMainCtrlPos(Vehicle.MainCtrlNoPowerPos());
 	Vehicle.SetScndCtrlPos(0);
 	// what the integrated handle and the cruise control asked for last stays in force until somebody drives
@@ -31,9 +32,9 @@ void cut_power(physics::Vehicle &Vehicle) {
 	Vehicle.SetEimicReal(0.0);
 	Vehicle.SpeedCtrlValue = 0.0;
 	Vehicle.SpeedCtrlUnit.IsActive = false;
-	Vehicle.SendCtrlToNext(VehicleCommand::mainController, Vehicle.MainCtrlPosForCoupled(), Vehicle.CabActive);
-	Vehicle.SendCtrlToNext(VehicleCommand::secondaryController, Vehicle.ScndCtrlPos(), Vehicle.CabActive);
-	Vehicle.SendCtrlToNext(VehicleCommand::integratedController, 0.0, Vehicle.CabActive);
+	Vehicle.SendCtrlToNext(mainController, Vehicle.MainCtrlPosForCoupled(), Vehicle.CabActive);
+	Vehicle.SendCtrlToNext(secondaryController, Vehicle.ScndCtrlPos(), Vehicle.CabActive);
+	Vehicle.SendCtrlToNext(integratedController, 0.0, Vehicle.CabActive);
 }
 
 } // namespace
@@ -81,7 +82,8 @@ action decide(request const &Request, vehicle_state const &State) {
 }
 
 bool changes_crew(action const Action) {
-	return Action == action::add_front || Action == action::add_rear || Action == action::remove;
+	using enum action;
+	return Action == add_front || Action == add_rear || Action == remove;
 }
 
 std::string_view describe(action const Action) {

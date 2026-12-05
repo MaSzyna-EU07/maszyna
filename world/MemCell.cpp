@@ -137,27 +137,6 @@ bool TMemCell::Compare( std::string const &szTestText, double const fTestValue1,
     comparison_operator const TextOperator, comparison_operator const Value1Operator, comparison_operator const Value2Operator,
     comparison_pass const Pass ) const {
 // porównanie zawartości komórki pamięci z podanymi wartościami
-/*
-    if( TestFlag( CheckMask, basic_event::flags::text ) ) {
-        // porównać teksty
-        auto range = szTestText.find( '*' );
-        if( range != std::string::npos ) {
-            // compare string parts
-            if( 0 != szText.compare( 0, range, szTestText, 0, range ) ) {
-                return false;
-            }
-        }
-        else {
-            // compare full strings
-            if( szText != szTestText ) {
-                return false;
-            }
-        }
-    }
-    // tekst zgodny, porównać resztę
-    return ( ( !TestFlag( CheckMask, basic_event::flags::value1 ) || ( fValue1 == fTestValue1 ) )
-          && ( !TestFlag( CheckMask, basic_event::flags::value2 ) || ( fValue2 == fTestValue2 ) ) );
-*/
     bool checkpassed { false };
     bool checkfailed { false };
 
@@ -245,6 +224,8 @@ TMemCell::deserialize_( std::istream &Input ) {
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void
 TMemCell::export_as_text_( std::ostream &Output ) const {
+    // the track name written without a resolved track binding
+    std::string const unboundtrackname { asTrackName.empty() ? "none" : asTrackName };
     // header
     Output << "memcell ";
     // location
@@ -257,7 +238,7 @@ TMemCell::export_as_text_( std::ostream &Output ) const {
         << fValue1 << ' '
         << fValue2 << ' '
     // associated track
-        << ( Track ? Track->name() : asTrackName.empty() ? "none" : asTrackName ) << ' '
+        << ( Track ? Track->name() : unboundtrackname ) << ' '
     // footer
         << "endmemcell"
         << "\n";

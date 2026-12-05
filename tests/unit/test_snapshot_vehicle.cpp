@@ -681,6 +681,22 @@ TEST_CASE("snapshot: a derailed vehicle comes back derailed, by what derailed it
 	}
 }
 
+TEST_CASE("snapshot: a vehicle derailed in a flank collision comes back derailed by it")
+{
+	derailment_model const physical{global_settings::derailment_model::physical};
+	vehicle first{definition::fiz("4e_v1/4e")};
+	first->DerailFlank(1, 3.0, "a test");
+	REQUIRE(first->DerailedBy() == derailment::reason::flank_collision);
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(saved.text("derailedby") == std::to_string(static_cast<int>(derailment::reason::flank_collision)));
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->DerailedBy() == derailment::reason::flank_collision);
+	CHECK(second->Derailed() == first->Derailed());
+	CHECK(second->DerailSide() == first->DerailSide());
+}
+
 TEST_CASE("snapshot: a vehicle on the rails has no derailment in its entry")
 {
 	vehicle locomotive{definition::fiz("4e_v1/4e")};

@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
-#include "editor/editorFouling.hpp"
+#include "world/Fouling.h"
 #include "editor/editorGauge.hpp"
 
 #include <cmath>

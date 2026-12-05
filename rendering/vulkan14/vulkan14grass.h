@@ -51,7 +51,7 @@ class grass_field : public gfx::grass_field
 	void gpu_release(std::uint64_t const Id) override;
 
   private:
-	std::shared_ptr<image> make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, char const *Name);
+	std::shared_ptr<image> make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, char const *Name) const;
 
 	resources const *m_resources{nullptr};
 	std::unordered_map<std::uint64_t, chunk_images> m_chunks;

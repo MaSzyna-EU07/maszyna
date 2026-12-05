@@ -87,7 +87,8 @@ int end_toward( TTrack const &Track, TTrack const *Other, glm::dvec3 const &Poin
             // the second path of a switch starts at p3, its p1 as well
             joined = joined || Track.SwitchExtension->pPrevs[ 1 ] == Other;
         }
-        glm::dvec3 point, inward;
+        glm::dvec3 point;
+        glm::dvec3 inward;
         if( false == joined || false == end_frame( Track, end, point, inward ) ) {
             continue;
         }
@@ -156,7 +157,8 @@ bool blends( TTrack const &Track, kind const Kind, int const End, TTrack const *
         return false;
     }
     auto const *other { neighbour( Track, End ) };
-    glm::dvec3 point, inward;
+    glm::dvec3 point;
+    glm::dvec3 inward;
     if( other == nullptr || other == &Track || false == end_frame( Track, End, point, inward ) ) {
         return false;
     }

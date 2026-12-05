@@ -225,14 +225,15 @@ TEST_CASE("couplers: a wagon hitting a standing one too fast doesn't couple, nor
 	auto coupled{false};
 	auto locked{true};
 	for (int i = 0; i < 1000; ++i) {
+		using enum VehicleEnd;
 		pair.step();
 		// as far as the couplers know: the distance between them at the start of the step
-		auto const distance{moving->Neighbours[VehicleEnd::front].distance};
+		auto const distance{moving->Neighbours[front].distance};
 		touched = touched || distance < 0.0;
 		parted = parted || (touched && distance > 0.05);
 		coupled = coupled || pair.coupled();
 		if (touched && false == parted) {
-			locked = locked && false == moving->Couplers[VehicleEnd::front].AutomaticCouplingAllowed && false == standing->Couplers[VehicleEnd::rear].AutomaticCouplingAllowed;
+			locked = locked && false == moving->Couplers[front].AutomaticCouplingAllowed && false == standing->Couplers[rear].AutomaticCouplingAllowed;
 		}
 	}
 
@@ -249,21 +250,22 @@ TEST_CASE("couplers: a wagon hitting a standing one too fast doesn't couple, nor
 }
 
 TEST_CASE("couplers: the automatic coupling locked by a hit is unlocked once the vehicles part") {
+	using enum VehicleEnd;
 	crash_damage_setting const crashdamage{true};
 	auto moving{automatic_wagon(3.0, "moving")};
 	auto standing{automatic_wagon(0.0, "standing")};
 	// as a hit too fast or manual uncoupling leaves them
-	moving->Couplers[VehicleEnd::front].AutomaticCouplingAllowed = false;
-	standing->Couplers[VehicleEnd::rear].AutomaticCouplingAllowed = false;
+	moving->Couplers[front].AutomaticCouplingAllowed = false;
+	standing->Couplers[rear].AutomaticCouplingAllowed = false;
 
 	SUBCASE("parted by more than 5 cm, they couple on the next approach") {
-		test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 0.5};
+		test::pair pair{moving, front, standing, rear, 0.5};
 		pair.step();
-		CHECK(moving->Couplers[VehicleEnd::front].AutomaticCouplingAllowed);
+		CHECK(moving->Couplers[front].AutomaticCouplingAllowed);
 		CHECK(couple_during(pair, 3.0));
 	}
 	SUBCASE("kept together, they don't") {
-		test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 0.0};
+		test::pair pair{moving, front, standing, rear, 0.0};
 		auto coupled{false};
 		for (int i = 0; i < 300; ++i) {
 			pair.step();
@@ -295,13 +297,14 @@ TEST_CASE("couplers: a hit a little too fast for the couplers bounces the vehicl
 }
 
 TEST_CASE("couplers: a hit too fast for the couplers derails the vehicles over the limit adjusted for their mass ratio") {
+	using enum VehicleEnd;
 	crash_damage_setting const crashdamage{true};
 	legacy_collisions const legacy;
 
 	SUBCASE("equal masses: both derail") {
 		auto moving{automatic_wagon(30.0, "moving")};
 		auto standing{automatic_wagon(0.0, "standing")};
-		test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 1.0};
+		test::pair pair{moving, front, standing, rear, 1.0};
 		CHECK_FALSE(couple_during(pair, 5.0));
 		CHECK(derailed(moving));
 		CHECK(derailed(standing));
@@ -309,7 +312,7 @@ TEST_CASE("couplers: a hit too fast for the couplers derails the vehicles over t
 	SUBCASE("half the mass: between the safe closing speed and twice that, only the lighter one derails") {
 		auto light{automatic_wagon(27.0, "light")};
 		auto heavy{heavy_automatic_wagon(0.0, "heavy")};
-		test::pair pair{light, VehicleEnd::front, heavy, VehicleEnd::rear, 1.0};
+		test::pair pair{light, front, heavy, rear, 1.0};
 		CHECK_FALSE(couple_during(pair, 5.0));
 		CHECK(derailed(light));
 		CHECK_FALSE(derailed(heavy));
@@ -317,7 +320,7 @@ TEST_CASE("couplers: a hit too fast for the couplers derails the vehicles over t
 	SUBCASE("half the mass: above twice the safe closing speed both derail") {
 		auto light{automatic_wagon(45.0, "light")};
 		auto heavy{heavy_automatic_wagon(0.0, "heavy")};
-		test::pair pair{light, VehicleEnd::front, heavy, VehicleEnd::rear, 1.0};
+		test::pair pair{light, front, heavy, rear, 1.0};
 		CHECK_FALSE(couple_during(pair, 5.0));
 		CHECK(derailed(light));
 		CHECK(derailed(heavy));
@@ -325,7 +328,7 @@ TEST_CASE("couplers: a hit too fast for the couplers derails the vehicles over t
 	SUBCASE("half the mass: below the safe closing speed the couplers catch, nothing derails") {
 		auto light{automatic_wagon(12.0, "light")};
 		auto heavy{heavy_automatic_wagon(0.0, "heavy")};
-		test::pair pair{light, VehicleEnd::front, heavy, VehicleEnd::rear, 1.0};
+		test::pair pair{light, front, heavy, rear, 1.0};
 		CHECK(couple_during(pair, 5.0));
 		CHECK_FALSE(derailed(light));
 		CHECK_FALSE(derailed(heavy));
@@ -333,13 +336,14 @@ TEST_CASE("couplers: a hit too fast for the couplers derails the vehicles over t
 }
 
 TEST_CASE("couplers: wagons running head-on into each other couple only up to the safe closing speed") {
+	using enum VehicleEnd;
 	crash_damage_setting const crashdamage{true};
 	legacy_collisions const legacy;
 
 	SUBCASE("7 + 7 km/h, the couplers catch") {
 		auto first{automatic_wagon(7.0, "first")};
 		auto second{automatic_wagon(7.0, "second")};
-		test::pair pair{first, VehicleEnd::front, second, VehicleEnd::front, 1.0};
+		test::pair pair{first, front, second, front, 1.0};
 		CHECK(couple_during(pair, 3.0));
 		CHECK_FALSE(derailed(first));
 		CHECK_FALSE(derailed(second));
@@ -347,7 +351,7 @@ TEST_CASE("couplers: wagons running head-on into each other couple only up to th
 	SUBCASE("8 + 8 km/h, the wagons bounce apart") {
 		auto first{automatic_wagon(8.0, "first")};
 		auto second{automatic_wagon(8.0, "second")};
-		test::pair pair{first, VehicleEnd::front, second, VehicleEnd::front, 1.0};
+		test::pair pair{first, front, second, front, 1.0};
 		CHECK_FALSE(couple_during(pair, 3.0));
 		CHECK_FALSE(derailed(first));
 		CHECK_FALSE(derailed(second));
@@ -358,7 +362,7 @@ TEST_CASE("couplers: wagons running head-on into each other couple only up to th
 	SUBCASE("backing up, 8 + 8 km/h, the wagons bounce apart") {
 		auto first{automatic_wagon(-8.0, "first")};
 		auto second{automatic_wagon(-8.0, "second")};
-		test::pair pair{first, VehicleEnd::rear, second, VehicleEnd::rear, 1.0};
+		test::pair pair{first, rear, second, rear, 1.0};
 		CHECK_FALSE(couple_during(pair, 3.0));
 		CHECK(first.speed() > 0.0);
 		CHECK(second.speed() > 0.0);
@@ -366,7 +370,7 @@ TEST_CASE("couplers: wagons running head-on into each other couple only up to th
 	SUBCASE("15 + 15 km/h, both derail") {
 		auto first{automatic_wagon(15.0, "first")};
 		auto second{automatic_wagon(15.0, "second")};
-		test::pair pair{first, VehicleEnd::front, second, VehicleEnd::front, 1.0};
+		test::pair pair{first, front, second, front, 1.0};
 		CHECK_FALSE(couple_during(pair, 5.0));
 		CHECK(derailed(first));
 		CHECK(derailed(second));
@@ -422,21 +426,22 @@ TEST_CASE("couplers: an automatic coupler doesn't catch a coupler of another typ
 }
 
 TEST_CASE("couplers: automatic couplers of different control systems couple without the control connection") {
+	using enum VehicleEnd;
 	crash_damage_setting const crashdamage{true};
 	auto const flag{Coupling::coupler | Coupling::brakeHose | Coupling::control};
 	auto moving{vehicle{automatic_definition(flag).set("BuffCoupl", "ControlType", "first"), 5.0, "moving"}};
 
 	SUBCASE("the same control system") {
 		auto standing{vehicle{automatic_definition(flag).set("BuffCoupl", "ControlType", "first"), 0.0, "standing"}};
-		REQUIRE(standing->Couplers[VehicleEnd::rear].control_type == "first");
-		test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 1.0};
+		REQUIRE(standing->Couplers[rear].control_type == "first");
+		test::pair pair{moving, front, standing, rear, 1.0};
 		REQUIRE(couple_during(pair, 3.0));
 		CHECK(pair.coupling() == flag);
 	}
 	SUBCASE("a different one") {
 		auto standing{vehicle{automatic_definition(flag).set("BuffCoupl", "ControlType", "second"), 0.0, "standing"}};
-		REQUIRE(standing->Couplers[VehicleEnd::rear].control_type == "second");
-		test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 1.0};
+		REQUIRE(standing->Couplers[rear].control_type == "second");
+		test::pair pair{moving, front, standing, rear, 1.0};
 		REQUIRE(couple_during(pair, 3.0));
 		CHECK(pair.coupling() == (Coupling::coupler | Coupling::brakeHose));
 	}
@@ -507,12 +512,13 @@ TEST_CASE("couplers: an articulated joint takes its full tensile force within it
 }
 
 TEST_CASE("couplers: an articulated set keeps its momentum when one section jerks the other") {
+	using enum VehicleEnd;
 	// the front section moving, the rear one barely (so that its brakes are released), joined: the jerk overstretches the joint, the sections collide
 	// and run on together at half the speed, as the momentum they have between them dictates
 	auto front_section{articulated_wagon(20.0, "front")};
 	auto rear_section{articulated_wagon(0.1, "rear")};
-	join(rear_section, VehicleEnd::front, front_section, VehicleEnd::rear);
-	test::pair pair{rear_section, VehicleEnd::front, front_section, VehicleEnd::rear, 0.0};
+	join(rear_section, front, front_section, rear);
+	test::pair pair{rear_section, front, front_section, rear, 0.0};
 	REQUIRE(pair.coupled());
 	// brakes released, as a locomotive keeps them
 	front_section.hold_brake_pipe(5.0);
@@ -528,11 +534,12 @@ TEST_CASE("couplers: an articulated set keeps its momentum when one section jerk
 }
 
 TEST_CASE("couplers: a collision of coupled vehicles keeps the momentum of the pair") {
+	using enum VehicleEnd;
 	// the same jerk through screw couplers, which collide when stretched beyond their travel as well
 	auto front_wagon{vehicle{definition::load("wagon"), 30.0, "front"}};
 	auto rear_wagon{vehicle{definition::load("wagon"), 0.1, "rear"}};
-	join(rear_wagon, VehicleEnd::front, front_wagon, VehicleEnd::rear);
-	test::pair pair{rear_wagon, VehicleEnd::front, front_wagon, VehicleEnd::rear, 0.0};
+	join(rear_wagon, front, front_wagon, rear);
+	test::pair pair{rear_wagon, front, front_wagon, rear, 0.0};
 	REQUIRE(pair.coupled());
 	front_wagon.hold_brake_pipe(5.0);
 	rear_wagon.hold_brake_pipe(5.0);

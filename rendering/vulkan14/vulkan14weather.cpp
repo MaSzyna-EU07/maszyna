@@ -251,7 +251,7 @@ namespace
 
 // an image of the weather made anew: the old one goes once the gpu is done with the frames which used it (Value). Shared: made by the
 // passes of the weather on the compute queue (the async compute of M6)
-std::shared_ptr<vk14::image> weather_image(vk14::allocator &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::shared_ptr<vk14::image> &Image, VkImageType const Type, VkFormat const Format, glm::ivec3 const &Size, char const *Name,
+std::shared_ptr<vk14::image> weather_image(vk14::allocator const &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::shared_ptr<vk14::image> &Image, VkImageType const Type, VkFormat const Format, glm::ivec3 const &Size, char const *Name,
                                            bool const Shared = false)
 {
 	if (Image)
@@ -464,7 +464,8 @@ void vulkan14_renderer::update_weather()
 		}
 		if (weather.panorama)
 		{
-			int first, rows;
+			int first;
+			int rows;
 			m_weatherstate.panorama_band(weather.panorama_size, first, rows);
 			vk14::barriers(commands, {vk14::use_of(*weather.panorama, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write), vk14::use_of(*weather.depth_dummy, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
 			march_constants constants{};
@@ -687,7 +688,7 @@ void vulkan14_renderer::render_sky_weather(glm::mat4 const &Projection, bool con
 		return;
 	}
 	int mode{0};
-	vk14::image *image{nullptr};
+	vk14::image const *image{nullptr};
 	if (m_weatherstate.clouds_drawn())
 	{
 		if (Mainview && m_weatherstate.clouds_view_valid() && weather.clouds_history[weather.clouds_current])

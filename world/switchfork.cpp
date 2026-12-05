@@ -10,8 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/switchfork.h"
 
+#include "utilities/Globals.h"
+
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <numbers>
 
 namespace switch_fork {
@@ -84,6 +87,51 @@ state bogies(double const Front, double const Rear, double const Pivots, double 
 
 state coupling(double const Offset) {
 	return {std::abs(Offset), buffer_head_width};
+}
+
+bool runs_through(int const Path, int const Set) {
+	return (Path == 0 || Path == 1) && Path != (Set & 1);
+}
+
+int pushed_over(int const Set) {
+	return 1 - (Set & 1);
+}
+
+bool run_through_derails(double const Speed) {
+	return std::abs(Speed) > run_through_speed;
+}
+
+run_through_rules rules_of(run_through_model const Model, bool const Damage) {
+	run_through_rules rules;
+	switch (Model) {
+	case run_through_model::physical:
+		rules.refuses_throws = Damage;
+		rules.splits = Damage;
+		rules.derails = true;
+		break;
+	case run_through_model::monitor:
+		rules.tells_damage = Damage;
+		rules.tells_derail = true;
+		break;
+	case run_through_model::legacy:
+	default: break;
+	}
+	return rules;
+}
+
+run_through_rules configured_rules() {
+	auto model{run_through_model::legacy};
+	if (Global.derailment == global_settings::derailment_model::physical) {
+		model = run_through_model::physical;
+	}
+	else if (Global.derailment == global_settings::derailment_model::monitor) {
+		model = run_through_model::monitor;
+	}
+	return rules_of(model, Global.derailment_run_through_damage);
+}
+
+std::string run_through_text(std::string_view const Switch, std::string_view const Vehicle, double const Speed) {
+	return std::format("switch {} run through by {} at {:.0f} km/h", Switch.empty() ? std::string_view{"(unnamed)"} : Switch, Vehicle, std::abs(Speed));
 }
 
 } // namespace switch_fork

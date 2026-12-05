@@ -210,7 +210,6 @@ double TNESt3::GetPF( double const PP, double const dt, double const Vel ) // pr
 {
     double const BVP{ BrakeRes->P() };
     double const VVP{ ValveRes->P() };
-    //  BCP:=BrakeCyl.P;
     double const BCP{ Przekladniki[ 1 ]->P() };
     double const CVP{ CntrlRes->P() };
     double const MPP{ Miedzypoj->P() };
@@ -231,7 +230,6 @@ double TNESt3::GetPF( double const PP, double const dt, double const Vel ) // pr
             * dt * (0.1 + 4.9 * std::min(0.2, BCP - (cel > 0.0 ? cel + 0.1 : 0.0))); // bez stopnia luzuje do zera
     else
         dV = 0.0;
-    //  BrakeCyl.Flow(-dV);
     Przekladniki[1]->Flow(-dV);
     // the flows above change the pressure of the cylinder only once applied (Act()), it's still BCP
     if ( (BrakeStatus & b_on) == b_on && BCP * HBG300 < MaxBP )
@@ -240,7 +238,6 @@ double TNESt3::GetPF( double const PP, double const dt, double const Vel ) // pr
             * dt * (0.1 + 4.9 * std::min( 0.2, cel - BCP ) );
     else
         dV = 0;
-    //  BrakeCyl.Flow(-dV);
     Przekladniki[1]->Flow(-dV);
     BrakeRes->Flow(dV);
 
@@ -387,8 +384,6 @@ double TNESt3::GetRapidRatio(double const Vel) const
 double TNESt3::GetCRP()
 {
     return CntrlRes->P();
-    //  return Przekladniki[1].P;
-    //  return Miedzypoj.P;
 }
 
 double TNESt3::GetBrakeRatio( double const Ratio ) const // udzial cisnienia w cylindrze dla udzialu spadku w PG
@@ -422,7 +417,7 @@ void TNESt3::CheckState(double const BCP, double & /*dV1*/) // glowny przyrzad r
     if (double const cel{ CelBCP( CVP, VVP ) }; BCP < cel - 0.01 * BVM && Przys_blok)
         BrakeStatus |= b_on | b_hld; // hamowanie stopniowe;
     else if (BCP - 0.1 > cel + 0.01 * BVM)
-        BrakeStatus &= ~( b_on | b_hld ); // luzowanie;
+        BrakeStatus &= ~( b_on | b_hld ); // release
     else if (BCP > cel)
         BrakeStatus &= ~b_on; // zatrzymanie napelaniania;
     else if (BCP - 0.1 < cel && BCP > 0.25) // zatrzymanie luzowania
@@ -607,8 +602,8 @@ void TNESt3::SetSize( int const size, std::string const &params ) // ustawianie 
     {
     case 16:
     { // dON,dOO,dTN,dTO,dP,dS
-        Nozzles[dON] = 5.0; // 5.0;
-        Nozzles[dOO] = 3.4; // 3.4;
+        Nozzles[dON] = 5.0;
+        Nozzles[dOO] = 3.4;
         Nozzles[dTN] = 2.0;
         Nozzles[dTO] = 1.75;
         Nozzles[dP] = 3.8;

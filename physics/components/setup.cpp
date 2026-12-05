@@ -62,13 +62,10 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		scndCtrlPosNo = MotorParametersArraySize;
 	}
 
-	// WriteLog("aa = " + AxleArangement + " " + std::string( Pos("o", AxleArangement)) );
-
 	if (contains(AxleArangement, "o") && EngineType == TEngineType::ElectricSeriesMotor)
 	{
 		// test poprawnosci ilosci osi indywidualnie napedzanych
 		OK = RList[1].Bn * RList[1].Mn == nPoweredAxles;
-		// WriteLogSS("aa ok", BoolToYN(OK));
 	}
 
 	if (brakes.config.kind == TBrakeSystem::Individual && brakes.config.subsystem != TBrakeSubSystem::ss_None)
@@ -82,7 +79,6 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	{
 		brakes.config.valveVolume = 0.01;
 	}
-	// WriteLog("BVV = "  + FloatToStr(BrakeVVolume));
 
 	CreateBrakeValve();
 
@@ -123,7 +119,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		SetReadyToDepart();
 	}
 	else
-	{ // zahamowany}
+	{ // zahamowany
 		SetBraked();
 	}
 
@@ -169,12 +165,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		brakes.delaySetting = bdelay_G;
 	if (TestFlag(brakes.config.availableDelays, bdelay_R) && !TestFlag(brakes.config.availableDelays, bdelay_G))
 		brakes.delaySetting = bdelay_R;
-	/*
-	// disabled, as test mode is used in specific situations and not really a default
-	    if (BrakeOpModes & bom_PS)
-	        BrakeOpModeFlag = bom_PS;
-	    else
-	*/
+	// the test mode (bom_PS) is not a default: it is used in specific situations only
 	brakes.operatingMode = bom_PN;
 
 	// yB: jesli pojazdy nie maja zadeklarowanych czasow, to wsadz z przepisow +-16,(6)%
@@ -188,11 +179,6 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	}
 
 	brakes.distributor->Init(brakePipe.Pressure(), brakes.config.pipeHighPressure, brakes.config.pipeLowPressure, brakes.cylinderPressure, brakes.delaySetting);
-	/*
-	    ScndPipePress = Compressor;
-	*/
-	// WriteLogSS("OK=", BoolTo10(OK));
-	// WriteLog("");
 
 	if (EIMCtrlType == 3)
 	{
@@ -389,7 +375,6 @@ void physics::Vehicle::CreateBrakePipes()
 		brakes.config.pipeSection = 0.792;
 	else
 		brakes.config.pipeSection = 0.507;
-	// WriteLog("SPG = " + FloatToStr(Spg));
 
 	brakePipe.reservoir = std::make_shared<TReservoir>();
 	mainPipe.reservoir = std::make_shared<TReservoir>(); // zabezpieczenie, bo sie PG wywala... :(
@@ -429,13 +414,7 @@ void physics::Vehicle::SetReadyToDepart()
 		brakes.SetHandlePosition(static_cast<int>(brakes.driverValve->GetPos(bh_NP)));
 	else
 		brakes.SetHandlePosition(static_cast<int>(brakes.driverValve->GetPos(bh_RP)));
-	/*
-	        // NOTE: disabled and left up to the driver, if there's any
-	        MainSwitch( false );
-	        PantFront( true );
-	        PantRear( true );
-	        MainSwitch( true );
-	*/
+	// the main switch and the pantographs are left up to the driver, if there is any
 	DirActive = 0; // Dir; //nastawnik kierunkowy - musi być ustawiane osobno!
 	DirAbsolute = DirActive * CabActive; // kierunek jazdy względem sprzęgów
 	brakes.pipeLimiterPressure = brakes.controlReservoirPressure;
@@ -449,9 +428,6 @@ void physics::Vehicle::SetBraked()
 	WriteLog("Braked");
 	brakes.reservoirAir = brakes.config.valveVolume * brakes.config.maxCylinderPressure[3];
 	air.Fill(air.config.mainReservoirVolume * air.compressor.config.minPressure * 0.55);
-	/*
-	        ScndPipePress = 5.1;
-	*/
 	mainPipe.SetPressure(InitialScndPipePress(5.1));
 	brakePipe.SetPressure(brakes.config.pipeLowPressure);
 	brakes.pipeCylinderPressure = brakes.config.maxCylinderPressure[3] * 0.5;

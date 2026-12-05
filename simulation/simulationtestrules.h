@@ -45,6 +45,7 @@ struct test_command_line {
 	bool enabled{false}; // --test
 	std::optional<double> timeout; // --test-timeout <seconds of simulation time>
 	std::optional<double> wall_timeout; // --test-wall-timeout <seconds of real time>
+	bool no_assets{false}; // --test-no-assets: no models, textures nor sounds (eu07/maszyna#507); with --test only
 	std::string error; // what's wrong with them; empty if nothing
 };
 
@@ -66,6 +67,15 @@ inline constexpr double wall_timeout_loading_allowance{600.0};
 // loading, so a simulation that runs at least as fast as real time is never cut short. no simulation time limit
 // (test.timeout 0) means none in real time either, unless given
 double wall_clock_limit(std::optional<double> Given, double Simulationtimeout);
+
+// the simulation time of a frame of a test run [s]: 3 physics steps of 10 ms
+inline constexpr double default_test_frame_step{0.03};
+// the longest frame a test run may have [s]: the simulation makes up to 20 physics steps of 10 ms in a frame
+inline constexpr double longest_test_frame_step{0.2};
+
+// the simulation time of a frame of a test run [s] for test.step Configured: the default for 0 (or less), else Configured
+// kept between one physics step (10 ms) and longest_test_frame_step
+double test_frame_step(double Configured);
 
 // the limits and switches the end conditions go by
 struct test_limits {

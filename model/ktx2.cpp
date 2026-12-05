@@ -166,6 +166,7 @@ std::optional<Supercompression> supercompressionOf(std::uint32_t const Scheme, s
 // what the key/value data says of the first row of the levels
 Origin originOf(std::span<std::uint8_t const> const KeyValues)
 {
+	using enum Origin;
 	std::string_view const orientationKey{"KTXorientation"};
 	std::size_t offset{0};
 	while (offset + 4 <= KeyValues.size())
@@ -175,7 +176,7 @@ Origin originOf(std::span<std::uint8_t const> const KeyValues)
 		if (length > KeyValues.size() - offset)
 		{
 			// a broken entry, nothing after it can be trusted
-			return Origin::unstated;
+			return unstated;
 		}
 		std::string_view const entry{reinterpret_cast<char const *>(KeyValues.data() + offset), length};
 		// each entry is padded to 4 bytes
@@ -189,15 +190,15 @@ Origin originOf(std::span<std::uint8_t const> const KeyValues)
 		auto const value{entry.substr(keyEnd + 1)};
 		if (value.size() < 2)
 		{
-			return Origin::unstated;
+			return unstated;
 		}
 		if (value[1] == 'u')
 		{
-			return Origin::bottom;
+			return bottom;
 		}
-		return (value[1] == 'd' ? Origin::top : Origin::unstated);
+		return (value[1] == 'd' ? top : unstated);
 	}
-	return Origin::unstated;
+	return unstated;
 }
 
 // the levels of the index, checked against the size of the file and of the image
@@ -484,7 +485,8 @@ bool ReadLevels(std::istream &Stream, Description const &Image, std::size_t cons
 
 bool CanFlip(Format const Value)
 {
-	return (Value != Format::bc6h) && (Value != Format::bc6hSigned) && (Value != Format::bc7);
+	using enum Format;
+	return (Value != bc6h) && (Value != bc6hSigned) && (Value != bc7);
 }
 
 void FlipLevels(Format const Value, std::span<std::uint8_t> const Data, std::uint32_t const Width, std::uint32_t const Height, std::size_t const Count)

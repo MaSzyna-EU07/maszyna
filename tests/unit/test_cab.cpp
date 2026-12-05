@@ -429,6 +429,31 @@ TEST_CASE("cab: the vigilance button held too long, its alarm not cleared by the
 	CHECK(security.is_vigilance_blinking());
 }
 
+namespace {
+
+// the mirrors of the vehicle, with the flag and the cab given, at each speed and position of the switch
+void checkMirrorsFold(physics::Vehicle &Mover, int const Flag, int const Cabactive) {
+	auto &mover{Mover};
+	auto const flag{Flag};
+	auto const cabactive{Cabactive};
+	for (auto const fast : {false, true}) {
+		for (auto const forbidden : {false, true}) {
+			CAPTURE(flag);
+			CAPTURE(cabactive);
+			CAPTURE(fast);
+			CAPTURE(forbidden);
+			mover.InactiveCabFlag = flag;
+			mover.CabActive = cabactive;
+			mover.Vel = fast ? 5.1 : 5.0;
+			mover.SetMirrorForbidden(forbidden);
+			auto const inactivefold{cabactive == 0 && (flag & activation::mirrors) != 0};
+			CHECK(mover.MirrorsFold() == (fast || forbidden || inactivefold));
+		}
+	}
+}
+
+} // namespace
+
 // the cab mirrors fold above MirrorVelClose, when switched off (MirrorForbidden), and in an inactive cab only
 // if the vehicle's InactiveCabFlag has the mirrors bit; vehicles without it leave the mirrors alone there
 TEST_CASE("cab: the mirrors folded by speed, by the switch, and in an inactive cab where InactiveCabFlag says so") {
@@ -437,20 +462,7 @@ TEST_CASE("cab: the mirrors folded by speed, by the switch, and in an inactive c
 	REQUIRE(mover.MirrorVelClose == doctest::Approx(5.0));
 	for (auto const flag : {0, int(activation::mirrors), 0xff & ~int(activation::mirrors), 0xff}) {
 		for (auto const cabactive : {0, 1, -1}) {
-			for (auto const fast : {false, true}) {
-				for (auto const forbidden : {false, true}) {
-					CAPTURE(flag);
-					CAPTURE(cabactive);
-					CAPTURE(fast);
-					CAPTURE(forbidden);
-					mover.InactiveCabFlag = flag;
-					mover.CabActive = cabactive;
-					mover.Vel = fast ? 5.1 : 5.0;
-					mover.SetMirrorForbidden(forbidden);
-					auto const inactivefold{cabactive == 0 && (flag & activation::mirrors) != 0};
-					CHECK(mover.MirrorsFold() == (fast || forbidden || inactivefold));
-				}
-			}
+			checkMirrorsFold(mover, flag, cabactive);
 		}
 	}
 }

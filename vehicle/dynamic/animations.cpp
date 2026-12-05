@@ -222,7 +222,10 @@ TAnim::~TAnim()
 
 int TDynamicObject::GetPneumatic(bool front, bool red)
 {
-    int x, y, z; // 1=prosty, 2=skośny
+    // 1=prosty, 2=skośny
+    int x;
+    int y;
+    int z;
     if (red)
     {
         if (front)
@@ -259,16 +262,14 @@ int TDynamicObject::GetPneumatic(bool front, bool red)
 
 void TDynamicObject::SetPneumatic(bool front, bool red)
 {
-	int x = 0,
-		ten = 0,
-		tamten = 0;
+	int x = 0;
+	int ten = 0;
+	int tamten = 0;
     ten = GetPneumatic(front, red); // 1=lewy skos,2=prawy skos,3=dwa proste
-    if (front)
-        if (PrevConnected()) // pojazd od strony sprzęgu 0
-            tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
-    if (!front)
-        if (NextConnected()) // pojazd od strony sprzęgu 1
-            tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
+    if (front && PrevConnected()) // pojazd od strony sprzęgu 0
+        tamten = PrevConnected()->GetPneumatic(EndOf(PrevConnectedNo()) == VehicleEnd::front ? true : false, red);
+    if (!front && NextConnected()) // pojazd od strony sprzęgu 1
+        tamten = NextConnected()->GetPneumatic(EndOf(NextConnectedNo()) == VehicleEnd::front ? true : false, red);
     if (ten == tamten) // jeśli układ jest symetryczny
         switch (ten)
         {
@@ -353,10 +354,10 @@ namespace
 // the position of the door the animated wing belongs to: its shift or angle from closed
 float door_position( physics::Vehicle const &Physics, TAnim const *Animation ) {
 
-    return Physics.Doors.instances[ (
+    return Physics.Doors.instances[
         door_wings::on_right_side( Animation->iNumber ) ?
             VehicleSide::right :
-            VehicleSide::left ) ].position;
+            VehicleSide::left ].position;
 }
 
 // the wing in the main model, and its namesake in the low poly interior; either can be missing
@@ -491,7 +492,9 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
 
 void TDynamicObject::UpdatePant(TAnim *pAnim)
 { // animacja pantografu - 4 obracane ramiona, ślizg piąty
-	float a, b, c;
+	float a;
+	float b;
+	float c;
 	a = glm::degrees(pAnim->fParamPants->fAngleL - pAnim->fParamPants->fAngleL0);
 	b = glm::degrees(pAnim->fParamPants->fAngleU - pAnim->fParamPants->fAngleU0);
 	c = a + b;
@@ -512,10 +515,10 @@ void TDynamicObject::UpdatePlatformTranslate( TAnim *pAnim ) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const &door { physics->Doors.instances[ (
+    auto const &door { physics->Doors.instances[
         ( pAnim->iNumber & 1 ) == 0 ?
             VehicleSide::right :
-            VehicleSide::left ) ] };
+            VehicleSide::left ] };
 
     pAnim->smAnimated->SetTranslate(
         glm::vec3{
@@ -529,10 +532,10 @@ void TDynamicObject::UpdatePlatformRotate( TAnim *pAnim ) {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
-    auto const &door { physics->Doors.instances[ (
+    auto const &door { physics->Doors.instances[
         ( pAnim->iNumber & 1 ) == 0 ?
             VehicleSide::right :
-            VehicleSide::left ) ] };
+            VehicleSide::left ] };
 
     pAnim->smAnimated->SetRotate(
         float3( 0, 1, 0 ),
@@ -578,27 +581,6 @@ void TDynamicObject::UpdateWiper(TAnim* pAnim)
 		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, -rotateAngle, dWiperPos[i]));
 }
 
-/*
-void TDynamicObject::UpdateLeverDouble(TAnim *pAnim)
-{ // animacja gałki zależna od double
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fSpeed * *pAnim->fDoubleBase);
-};
-void TDynamicObject::UpdateLeverFloat(TAnim *pAnim)
-{ // animacja gałki zależna od float
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fSpeed * *pAnim->fFloatBase);
-};
-void TDynamicObject::UpdateLeverInt(TAnim *pAnim)
-{ // animacja gałki zależna od int
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fSpeed * *pAnim->iIntBase);
-};
-void TDynamicObject::UpdateLeverEnum(TAnim *pAnim)
-{ // ustawienie kąta na
-    // wartość wskazaną przez
-    // int z tablicy fParam
-    // pAnim->fParam[0]; - dodać lepkość
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), pAnim->fParam[*pAnim->iIntBase]);
-};
-*/
 // sets light levels for registered interior sections
 void
 TDynamicObject::toggle_lights() {

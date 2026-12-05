@@ -18,6 +18,10 @@ namespace {
 
 // how hard the engine works, scaling the spawn rate of the source
 double engine_load(physics::Vehicle const &Physics) {
+	if (Physics.Genset.fitted()) {
+		// the genset of a dual-mode vehicle: the more of its power it gives, the more smoke
+		return Physics.Genset.smoke_load();
+	}
 	if (Physics.diesel.spinningUp) {
 		// starting up, it puffs harder the faster it turns
 		return ((Physics.enrot / 4) * 0.01);
@@ -34,7 +38,7 @@ double engine_load(physics::Vehicle const &Physics) {
 } // namespace
 
 float vehicle_spawn_count(physics::Vehicle const &Physics, bool const Ontracks, spawn_rate const &Rate, double const Timedelta) {
-	if (false == Ontracks || Physics.diesel.firingCountdown > 0.0) {
+	if (false == Ontracks || Physics.diesel.firingCountdown > 0.0 || (Physics.Genset.fitted() && false == Physics.Genset.is_active)) {
 		return 0.f;
 	}
 	// the steady rate of the source, the way a source of the scenery spawns...

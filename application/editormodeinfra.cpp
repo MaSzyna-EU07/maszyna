@@ -1381,6 +1381,8 @@ void editor_mode::track_captured(TTrack const &Track)
 
 void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 {
+	// the fouling zones of the flank contacts follow the switches moved, reshaped, connected or retired
+	simulation::Vehicles.tracks_changed();
 	nmt_track_changed(Tracks);
 	m_joints.tracks_committed(Tracks);
 	sweeps_committed(Tracks);
@@ -1515,6 +1517,7 @@ void editor_mode::track_renamed(TTrack const &Track, std::string const &Old)
 
 void editor_mode::track_split(TTrack &Original, TTrack &Created, segment_data const &First)
 {
+	simulation::Vehicles.tracks_changed();
 	sweeps_split(Original, Created);
 	grade_line_split(Original, Created);
 	signal_split(Original, Created);

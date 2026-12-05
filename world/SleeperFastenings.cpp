@@ -115,7 +115,8 @@ std::vector<fastened_rails::rail> fastened_rails::rails_of( TTrack &Track ) {
         line.high = glm::dvec2 { std::numeric_limits<double>::lowest() };
         for( int step = 0; step <= count; ++step ) {
             auto const distance { From + ( To - From ) * step / count };
-            glm::dvec3 point, across;
+            glm::dvec3 point;
+            glm::dvec3 across;
             segment->plan_frame( distance, point, across );
             auto const flat { plan( across ) };
             auto const inward { glm::length( flat ) > 1e-9 ? glm::normalize( flat ) * static_cast<double>( -Side ) : glm::dvec2 { 1.0, 0.0 } };
@@ -187,7 +188,8 @@ std::vector<fastened_rails::hit> fastened_rails::rails_on( beam const &Beam ) co
         for( std::size_t index = 1; index <= last; ++index ) {
             auto const from { line.points[ index - 1 ] };
             auto const chord { line.points[ index ] - from };
-            double u, v;
+            double u;
+            double v;
             if( false == track_rails::meet( start, plan( span ), from, chord, 1e-12, u, v ) ) {
                 continue;
             }
@@ -215,10 +217,11 @@ std::vector<fastened_rails::hit> fastened_rails::rails_on( beam const &Beam ) co
     // one rail where several lie on one another, the stock rail before the rail checked, before a plain one; a blade with no
     // other rail there slides on the chair of its stock rail
     auto const rank = []( role const Kind ) {
+        using enum role;
         switch( Kind ) {
-            case role::stock: { return 3; }
-            case role::checked: { return 2; }
-            case role::plain: { return 1; }
+            case stock: { return 3; }
+            case checked: { return 2; }
+            case plain: { return 1; }
             default: { return 0; }
         } };
     std::vector<hit> rails;
@@ -540,7 +543,7 @@ void fastened_rails::along( std::vector<fastening> &Fastenings, beam const &Beam
         while( last + 1 < stretches.size() && stretches[ last + 1 ].line == stretches[ first ].line && stretches[ last + 1 ].from <= to + 0.01 ) {
             to = std::max( to, stretches[ ++last ].to );
         }
-        std::vector<glm::dvec2> free { glm::dvec2 { std::max( stretches[ first ].from, end ), std::min( to, length - end ) } };
+        std::vector free { glm::dvec2 { std::max( stretches[ first ].from, end ), std::min( to, length - end ) } };
         for( auto const &blocked : taken ) {
             std::vector<glm::dvec2> left;
             for( auto const &room : free ) {
@@ -851,10 +854,8 @@ void fastened_rails::fit( std::vector<fastening> &Fastenings, beam const &Beam, 
                     continue;
                 }
             }
-            else if( plates( first ) && false == plates( second ) ) {
-                if( false == clip( first, 1.0, apart - extent( second ).x - fastening_gap ) ) {
-                    drop( first );
-                }
+            else if( plates( first ) && false == plates( second ) && false == clip( first, 1.0, apart - extent( second ).x - fastening_gap ) ) {
+                drop( first );
             }
         }
         // the plates of two rails still lying over each other, as of the stock rails back to back, one plate under both
@@ -1073,7 +1074,8 @@ std::vector<check_rail_gap> check_rail_seats() {
                     auto const to { std::min( length, check.y ) };
                     auto const count { static_cast<int>( std::ceil( ( to - from ) / fastening_step ) ) };
                     for( int step = 0; step <= count && to > from; ++step ) {
-                        glm::dvec3 point, across;
+                        glm::dvec3 point;
+                        glm::dvec3 across;
                         segment->plan_frame( from + ( to - from ) * step / std::max( 1, count ), point, across );
                         auto const flat { plan( across ) };
                         if( glm::length( flat ) < 1e-9 ) {
@@ -1142,7 +1144,8 @@ std::vector<check_rail_gap> check_rail_seats() {
                 }
                 for( std::size_t point = 1; point < line.points.size(); ++point ) {
                     auto const chord { line.points[ point ] - line.points[ point - 1 ] };
-                    double u, v;
+                    double u;
+                    double v;
                     if( false == track_rails::meet( start, span, line.points[ point - 1 ], chord, 1e-12, u, v ) || u < 0.0 || u > 1.0 || v < 0.0 || v >= 1.0 ) {
                         continue;
                     }

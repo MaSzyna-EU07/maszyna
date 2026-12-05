@@ -51,7 +51,7 @@ class opengl46_exposure
 	// gfx.postfx.bloom switched off
 	void init();
 	// binds the buffer the tonemapping reads; bindings are context state, so done in every context
-	void bind();
+	void bind() const;
 	// the bloom chain for an image of the given size; null if it could not be made
 	static std::unique_ptr<bloom_chain> make_bloom_chain(int const Width, int const Height);
 	// measures the luminance of the image and adapts the exposure to it. Deltatime: seconds since the last measurement
@@ -66,7 +66,7 @@ class opengl46_exposure
 	// lines for the gpu times of the debug panel
 	std::string info_times();
 	// controls of the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   private:
 	std::unique_ptr<gl::program> m_histogram_program;

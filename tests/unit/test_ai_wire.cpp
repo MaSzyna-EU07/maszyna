@@ -235,7 +235,7 @@ TEST_CASE("ai wire: the walk back asks for the places the 2 m steps give") {
 
 	// the pantograph's place and the margin ahead, then the steps back; the margin is asked only where the place is
 	// under the wire
-	std::vector<double> const expected{110.0, 108.0, 106.0, 104.0, 102.0, 100.0, 103.0, 98.0, 101.0, 96.0, 99.0};
+	std::vector const expected{110.0, 108.0, 106.0, 104.0, 102.0, 100.0, 103.0, 98.0, 101.0, 96.0, 99.0};
 	CHECK(asked == expected);
 }
 

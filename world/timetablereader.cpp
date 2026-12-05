@@ -36,7 +36,7 @@ bool read_header_flags(std::istream &fin, timetable_data &Data) {
 		auto const closing{s.ends_with(']')};
 		for (auto const &entry : Split(closing ? std::string_view{s}.substr(0, s.size() - 1) : std::string_view{s}, ',')) {
 			if (false == entry.empty() && false == timetable::read_flag(entry, Data.Flags)) {
-				ErrorLog("Bad timetable: unknown flag \"" + entry + "\" in row \"Flagi\" of " + Data.TrainName);
+				ErrorLog("Bad timetable: unknown flag \"" + entry + R"(" in row "Flagi" of )" + Data.TrainName);
 			}
 		}
 		if (closing) {
@@ -162,7 +162,7 @@ int read_timetable(std::istream &fin, timetable_data &Data) {
 				fin >> s;
 			} while (!(s == "|" || fin.fail()));
 			fin >> Data.LocSeries;
-			fin >> Data.LocLoad; // = s2rE(ReadWord(fin));
+			fin >> Data.LocLoad;
 			do {
 				fin >> s;
 			} while (!(contains(s, "[______________") || fin.fail()));

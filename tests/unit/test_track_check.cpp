@@ -156,7 +156,7 @@ TEST_CASE("trackcheck: the scan of a scenery") {
 	tracks.back().name = "siding_1";
 
 	std::vector<std::string> log;
-	auto const summary{tc::scan(tracks, [&](std::string const &Line) { log.push_back(Line); })};
+	auto const summary{tc::scan(tracks, [&log](std::string const &Line) { log.push_back(Line); })};
 	CHECK(summary.tracks == 6);
 	// the curves without a speed limit are told apart from the defects
 	CHECK(summary.suspicious == 2);

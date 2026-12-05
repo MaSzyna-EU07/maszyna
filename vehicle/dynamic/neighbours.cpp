@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
+#include "vehicle/flankcontact.h"
 
 // ABu 29.01.05 koniec przeklejenia *************************************
 
@@ -209,7 +210,7 @@ void TDynamicObject::ABuCheckMyTrack()
 
 // Ra: w poniższej funkcji jest problem ze sprzęgami
 TDynamicObject *
-TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine ) const
+TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const *Track, int const Direction, int const Mycoupler, bool const InLine, int const Path ) const
 { // Zwraca wskaźnik najbliższego obiektu znajdującego się
     // na torze w określonym kierunku, ale tylko wtedy, kiedy
     // obiekty mogą się zderzyć, tzn. nie mijają się.
@@ -248,11 +249,16 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
     }
 
     double objectposition; // robocza odległość od kolejnych pojazdów na danym odcinku
+    // physics.collisions new: on a switch the vehicles on its other way beside this one are left to the flank contacts
+    auto const byway { InLine && Path >= 0 && Track->eType == tt_Switch && Global.collisions == global_settings::collision_model::physical && Global.collisions_flank };
     for( auto dynamic : Track->Dynamics ) {
 
         if( dynamic == this ) { continue; } // szukający się nie liczy
         // physics.derailment new: one of the two off the track beside the other one, they don't meet
         if( InLine && ( physics->OffTrack.active() || dynamic->physics->OffTrack.active() ) && false == in_line_with( *dynamic ) ) {
+            continue;
+        }
+        if( byway && passes_by( *dynamic, Path, dynamic->path_on( Track ) ) ) {
             continue;
         }
 /*
@@ -310,4 +316,27 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
 
     Distance += distance; // doliczenie odległości przeszkody albo długości odcinka do przeskanowanej odległości
     return foundobject;
+}
+
+int
+TDynamicObject::path_on( TTrack const *Switch ) const {
+
+    auto path { -1 };
+    for( auto const *axle : { &Axle0, &Axle1 } ) {
+        if( axle->GetTrack() != Switch || axle->GetPath() < 0 ) { continue; }
+        if( path >= 0 && path != axle->GetPath() ) {
+            // forked: on both ways
+            return -1;
+        }
+        path = axle->GetPath();
+    }
+    return path;
+}
+
+bool
+TDynamicObject::passes_by( TDynamicObject const &Other, int const Path, int const OtherPath ) const {
+
+    auto const placed = []( TDynamicObject const &Vehicle ) {
+        return flank::Placed { Vehicle.vPosition, Vehicle.VectorFront(), Vehicle.physics->Dim.L, Vehicle.physics->Dim.W > 0.5 ? Vehicle.physics->Dim.W : 3.0 }; };
+    return flank::PassesBy( Path, OtherPath, placed( *this ), placed( Other ) );
 }

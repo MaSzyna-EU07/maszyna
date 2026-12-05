@@ -9,6 +9,7 @@ using test::definition;
 using test::vehicle;
 
 TEST_CASE("queries: the damage of a vehicle as the driver's panel describes it") {
+	using enum VehicleDamage;
 	vehicle locomotive{definition::fiz("4e_v1/4e")};
 	vehicle wagon{definition::fiz("3wl_v2/3wl")};
 	// a powered locomotive and a wagon read some of the flags differently
@@ -22,16 +23,16 @@ TEST_CASE("queries: the damage of a vehicle as the driver's panel describes it")
 	};
 	for (auto const &[flag, locomotivetext, wagontext] : {
 	         damage{{}, "OK", "OK"},
-	         damage{VehicleDamage::thinWheel, "Thin wheel", "Load shifted"},
-	         damage{VehicleDamage::wheelWear, "Wheel wear", "Wheel wear"},
-	         damage{VehicleDamage::bearing, "Bearing damaged", "Bearing damaged"},
-	         damage{VehicleDamage::coupling, "Coupler broken", "Coupler broken"},
-	         damage{VehicleDamage::loadDamage, "Ventilator damaged", "Load damaged"},
-	         damage{VehicleDamage::loadDestroyed, "Engine damaged", "LOAD DESTROYED"},
-	         damage{VehicleDamage::axle, "Axle broken", "Axle broken"},
-	         damage{VehicleDamage::derailed, "DERAILED", "DERAILED"},
+	         damage{thinWheel, "Thin wheel", "Load shifted"},
+	         damage{wheelWear, "Wheel wear", "Wheel wear"},
+	         damage{bearing, "Bearing damaged", "Bearing damaged"},
+	         damage{coupling, "Coupler broken", "Coupler broken"},
+	         damage{loadDamage, "Ventilator damaged", "Load damaged"},
+	         damage{loadDestroyed, "Engine damaged", "LOAD DESTROYED"},
+	         damage{axle, "Axle broken", "Axle broken"},
+	         damage{derailed, "DERAILED", "DERAILED"},
 	         // the last flag of the list wins
-	         damage{VehicleDamage::bearing | VehicleDamage::axle, "Axle broken", "Axle broken"},
+	         damage{bearing | axle, "Axle broken", "Axle broken"},
 	         damage{DamageSet::FromBits(255), "WRECKED", "WRECKED"},
 	     }) {
 		CAPTURE(flag);

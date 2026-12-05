@@ -1,0 +1,61 @@
+{
+  "description": "The head-on collision of Szczekociny (3.03.2012, PKBWK 1/2013) on the straight of Stacja2 of td.scn, with physics.collisions new and physics.derailment new: TLK 31101 (EP09 and seven coaches) at 98 km/h into IR 13126 (ET22 and four coaches) at 40 km/h, no drivers, brakes off. The locomotives crush for metres, the EP09 climbs and the ET22 has its body torn off its bogies; the first coaches behind them crush and leave the rails, and the cascade of the crush stops there: TLK coaches 5 to 7 stay on the rails, as they did, and none of IR coaches 2 to 4 derails in the collision. The IR coach 1 off the track still pulls the coaches behind it off the rails through its contact off the track (not part of the crush, a follow-up), so they aren't checked on the rails. The EU07 standing on Stacja1 only logs; the run ends on the 60 s test timeout.",
+  "base_scenery": "td.scn",
+  "ini": [
+    "crashdamage yes",
+    "physics.collisions new",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "fragment": "td_head_on_szczekociny.scn",
+  "vars": {
+    "v_tlk": "98",
+    "v_ir": "40"
+  },
+  "expect": "timeout",
+  "duration": 60,
+  "timeout": 300,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Bad driving: autotest_\\S+_(tlk|ir) and autotest_\\S+_(tlk|ir) collided at \\d+ km/h, the \\w+ end of autotest_\\S+_(tlk|ir) crushed"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Bad driving: autotest_\\S+_tlk derailed in a collision, overriding"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Bad driving: autotest_\\S+_ir derailed in a collision, overriding: its front end crushed by [2-4]\\.\\d+ m at \\d+ km/h, into its running gear"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving: autotest_\\S+_(tlk_w[567]|ir_w[234]) derailed"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving: autotest_\\S+_tlk_w[567] pulled off"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad scenery: autotest_\\S+ and autotest_\\S+ are inside each other"
+    },
+    {
+      "type": "leaves_track",
+      "vehicle": "{{vehicle}}_tlk",
+      "cause": "collision"
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}_tlk_w5"
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}_tlk_w6"
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}_tlk_w7"
+    }
+  ]
+}

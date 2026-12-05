@@ -117,7 +117,8 @@ bool swapchain::outdated() const
 	{
 		return true;
 	}
-	int width{0}, height{0};
+	int width{0};
+	int height{0};
 	glfwGetFramebufferSize(m_window, &width, &height);
 	return (width != m_framebuffer.x) || (height != m_framebuffer.y);
 }
@@ -127,7 +128,8 @@ bool swapchain::build(std::string &Reason)
 	auto const physical{m_device->physical()};
 	auto const device{m_device->handle()};
 
-	int width{0}, height{0};
+	int width{0};
+	int height{0};
 	glfwGetFramebufferSize(m_window, &width, &height);
 	if ((width <= 0) || (height <= 0))
 	{
@@ -414,20 +416,21 @@ swapchain::acquire_result swapchain::acquire(std::uint32_t const Frame, std::uin
 			m_generated.push_back(image);
 		}
 	}
+	using enum acquire_result;
 	switch (result)
 	{
 	case VK_SUCCESS:
-		return acquire_result::ready;
+		return ready;
 	case VK_SUBOPTIMAL_KHR:
 		// the image is acquired and its semaphore will be signalled, so it's drawn and shown; the swapchain is made anew after
 		m_rebuild = true;
-		return acquire_result::ready;
+		return ready;
 	case VK_ERROR_OUT_OF_DATE_KHR:
 		m_rebuild = true;
-		return acquire_result::skipped;
+		return skipped;
 	case VK_ERROR_DEVICE_LOST:
 		log_error(std::string("vkAcquireNextImageKHR of ") + m_name + " failed with " + result_string(result));
-		return acquire_result::failed;
+		return failed;
 	default:
 		break;
 	}

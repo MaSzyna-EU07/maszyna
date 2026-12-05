@@ -4,6 +4,7 @@
 #include "audio/railsingingmodel.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
@@ -273,4 +274,26 @@ TEST_CASE("rail singing: the plums are short falling tones near 1 kHz, one now a
 		}
 		return count; } };
 	CHECK(crossings( plums, start, start + 500 ) > crossings( plums, start + 1000, start + 1500 ));
+}
+
+TEST_CASE("rail singing: the sound is balanced over sixths of an octave from 25 Hz up to 20 kHz or half the rate") {
+	struct expected {
+		double sampleRate;
+		std::size_t count;
+		double last;
+	};
+	// 25 * 2^(57/6) = 18101.9 Hz is the last one under 20 kHz, 25 * 2^(52/6) = 10159.4 Hz the last one under 11025 Hz
+	std::array const cases { expected { 44100.0, 58, 18101.934 }, expected { 48000.0, 58, 18101.934 },
+	                         expected { 96000.0, 58, 18101.934 }, expected { 22050.0, 53, 10159.367 } };
+	for( auto const &item : cases ) {
+		CAPTURE(item.sampleRate);
+		auto const centres { rs::BalanceCentres( item.sampleRate ) };
+		REQUIRE(centres.size() == item.count);
+		CHECK(centres.front() == 25.0);
+		CHECK(centres.back() == doctest::Approx( item.last ).epsilon( 1e-6 ));
+		for( std::size_t idx = 1; idx < centres.size(); ++idx ) {
+			CHECK(centres[ idx ] / centres[ idx - 1 ] == doctest::Approx( std::pow( 2.0, 1.0 / 6.0 ) ).epsilon( 1e-12 ));
+		}
+	}
+	CHECK(rs::BalanceCentres( 0.0 ).empty());
 }

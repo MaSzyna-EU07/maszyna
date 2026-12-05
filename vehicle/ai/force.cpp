@@ -115,19 +115,20 @@ void TController::control_field_shunting() {
 
 // ensure relays are active
 void TController::control_relays() {
+    using enum driver_hint;
 
     control_field_shunting();
 
     if( fActionTime < 0.0 ) { return; }
 
     if( IsAnyMotorOverloadRelayOpen ) {
-        cue_action( driver_hint::mastercontrollersetzerospeed );
-        cue_action( driver_hint::tractionnmotoroverloadreset );
+        cue_action( mastercontrollersetzerospeed );
+        cue_action( tractionnmotoroverloadreset );
         ++iDriverFailCount;
     }
     if( IsAnyGroundRelayOpen ) {
-        cue_action( driver_hint::mastercontrollersetzerospeed );
-        cue_action( driver_hint::maincircuitgroundreset );
+        cue_action( mastercontrollersetzerospeed );
+        cue_action( maincircuitgroundreset );
         ++iDriverFailCount;
     }
 }
@@ -553,13 +554,14 @@ void TController::control_braking_force() {
     if( occupied->Vel < EU07_AI_NOMOVEMENT
      && ( VelDesired == 0.0
        || AccDesired <= EU07_AI_NOACCELERATION ) ) {
+        using enum DriverOrder;
 
-        if( false == OrderCurrentGet().HasAny(DriverOrder::disconnect | DriverOrder::connect | DriverOrder::changeDirection) // przy (p)odłączaniu nie zwalniamy tu hamulca
+        if( false == OrderCurrentGet().HasAny(disconnect | connect | changeDirection) // przy (p)odłączaniu nie zwalniamy tu hamulca
          && std::abs(fAccGravity) < 0.01 ) { // only do this on flats, on slopes keep applied the train brake
             apply_independent_brake_only();
         }
         // if told to change direction don't confuse human driver with request to leave applied brake in the cab they're about to leave
-        if( OrderCurrentGet().HasAny(DriverOrder::changeDirection) ) {
+        if( OrderCurrentGet().HasAny(changeDirection) ) {
             cue_action( driver_hint::independentbrakerelease );
         }
     }

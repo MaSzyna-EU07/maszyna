@@ -10,8 +10,15 @@ For how the lights are handled, see [clustered-lighting.md](clustered-lighting.m
 
 - A graphics card and driver that provide **OpenGL 4.6** (core profile). What the driver offers is written to
   the log at start: `Renderer:`, `Vendor:` and `GL version:`.
-- A CPU with AVX2, as before.
+- Beyond the core of OpenGL 4.6: `EXT_texture_compression_s3tc` (the DDS textures) and `EXT_texture_sRGB`, and at least
+  16 shader storage buffer binding points (`GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS`, `gl::MAX_SSBO_BINDINGS`; OpenGL 4.6
+  itself guarantees 8). A driver without them gets an error line in the log at start, and the materials which need the
+  missing points don't compile (drawn pink). The drivers of integrated Intel graphics offer exactly 16 points (see
+  `gl/ubo.h`).
+- A CPU with AVX2, as before (a build with `-DENABLE_AVX2=OFF` runs without it).
 - Windows and Linux. macOS provides OpenGL only up to 4.1, so the renderer does not run there.
+
+Which graphics cards have OpenGL 4.6 drivers, and the rest of the requirements: [README](../README.md#system-requirements).
 
 On Linux, `glxinfo -B` should report an `OpenGL core profile version string` of 4.6 or newer.
 

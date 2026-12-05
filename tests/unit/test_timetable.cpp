@@ -91,7 +91,11 @@ std::string contents(Mtable::timetable_data const &Data) {
 }
 
 std::string flags_text(service_flags const &Flags) {
-	auto const one{[](tristate const Flag) { return Flag == tristate::unset ? '-' : Flag == tristate::yes ? 'y' : 'n'; }};
+	auto const one{[](tristate const Flag) {
+		if (Flag == tristate::unset)
+			return '-';
+		return Flag == tristate::yes ? 'y' : 'n';
+	}};
 	return {one(Flags.central_doors), one(Flags.doorstep), one(Flags.conductor), one(Flags.brake_test)};
 }
 

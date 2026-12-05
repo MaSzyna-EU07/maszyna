@@ -9,7 +9,7 @@
 // a driver put in a vehicle or taken off it by a "Crew:<vehicle>" putvalues event (eu07/maszyna#510): reading the
 // command, what gets done about it in each state of the vehicle, and the state a train is left in when the driver
 // in charge of it is taken off. the game's side (finding the vehicle, creating and deleting the driver) is run by
-// the scenario cases, tests/scenarios/cases/*crew*
+// the scenario cases, the *crew* files in tests/scenarios/cases
 
 using test::consist;
 using test::definition;

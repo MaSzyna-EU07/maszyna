@@ -130,11 +130,8 @@ bool opengl46_timbers::place(std::vector<TTrack *> const &Tracks, bool const Res
 	}
 	if (needed == 0)
 		return true;
-	if (m_fill + needed > m_capacity)
-	{
-		if ((false == Restart) || (false == restart(all)))
-			return false;
-	}
+	if ((m_fill + needed > m_capacity) && ((false == Restart) || (false == restart(all))))
+		return false;
 	for (auto const *track : Tracks)
 	{
 		if (placed_now(*track))

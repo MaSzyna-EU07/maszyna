@@ -286,7 +286,7 @@ std::vector<st113_sample> st113_run() {
 	real.hold_main_reservoir(std::max(real->air.compressor.config.maxPressure, 8.0));
 	auto &handle{*real->brakes.driverValve};
 	std::vector<st113_sample> samples;
-	auto const sample{[&] { samples.push_back({handle.GetCP(), real->brakePipe.Pressure(), real->brakes.cylinderPressure, handle.GetEP()}); }};
+	auto const sample{[&] { samples.emplace_back(handle.GetCP(), real->brakePipe.Pressure(), real->brakes.cylinderPressure, handle.GetEP()); }};
 	auto const hold{[&](double Position, std::initializer_list<double> Seconds) {
 		real->BrakeLevelSet(Position);
 		for (auto const seconds : Seconds) {

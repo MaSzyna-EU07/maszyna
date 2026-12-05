@@ -76,8 +76,13 @@ class fm_radio
 	// second order filter section
 	struct biquad
 	{
-		float b0{1.f}, b1{0.f}, b2{0.f}, a1{0.f}, a2{0.f};
-		float z1{0.f}, z2{0.f};
+		float b0{1.f};
+		float b1{0.f};
+		float b2{0.f};
+		float a1{0.f};
+		float a2{0.f};
+		float z1{0.f};
+		float z2{0.f};
 
 		float process(float const Input)
 		{

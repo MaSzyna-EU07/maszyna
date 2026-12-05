@@ -165,7 +165,7 @@ void TTrain::OnCommand_radiotoggle(TTrain *Train, command_data const &Command)
 	// NOTE: works without the switch in the 3d model too, to allow system reset after receiving radio-stop signal
 	// only reacting to press, so the sound can loop uninterrupted
 	// NOTE: flips the state directly rather than through radioenable/radiodisable, so it doesn't move the radioon_sw:/radiooff_sw: buttons
-	Train->occupied->SetRadio((false == Train->occupied->Radio()));
+	Train->occupied->SetRadio(false == Train->occupied->Radio());
 }
 
 void TTrain::OnCommand_radioenable(TTrain *Train, command_data const &Command)
@@ -179,12 +179,9 @@ void TTrain::OnCommand_radioenable(TTrain *Train, command_data const &Command)
 			Train->ggRadioOnButton.UpdateValue(1.0f, Train->dsbSwitch);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->m_controlmapper.contains("radioon_sw:"))
 	{
-		if (Train->m_controlmapper.contains("radioon_sw:"))
-		{
-			Train->ggRadioOnButton.UpdateValue(0.0f, Train->dsbSwitch);
-		}
+		Train->ggRadioOnButton.UpdateValue(0.0f, Train->dsbSwitch);
 	}
 }
 
@@ -199,12 +196,9 @@ void TTrain::OnCommand_radiodisable(TTrain *Train, command_data const &Command)
 			Train->ggRadioOffButton.UpdateValue(1.0f, Train->dsbSwitch);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->m_controlmapper.contains("radiooff_sw:"))
 	{
-		if (Train->m_controlmapper.contains("radiooff_sw:"))
-		{
-			Train->ggRadioOffButton.UpdateValue(0.0f, Train->dsbSwitch);
-		}
+		Train->ggRadioOffButton.UpdateValue(0.0f, Train->dsbSwitch);
 	}
 }
 
@@ -219,7 +213,7 @@ void TTrain::OnCommand_radiofusetoggle(TTrain *Train, command_data const &Comman
 
 	// NOTE: flips the state directly rather than through radiofuseenable/radiofusedisable, so it doesn't move the
 	// radiofuseon_sw:/radiofuseoff_sw: buttons
-	Train->occupied->SetRadioFuse((false == Train->occupied->RadioFuse()));
+	Train->occupied->SetRadioFuse(false == Train->occupied->RadioFuse());
 }
 
 void TTrain::OnCommand_radiofuseenable(TTrain *Train, command_data const &Command)
@@ -233,12 +227,9 @@ void TTrain::OnCommand_radiofuseenable(TTrain *Train, command_data const &Comman
 			Train->ggRadioFuseOnButton.UpdateValue(1.0f, Train->dsbSwitch);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->m_controlmapper.contains("radiofuseon_sw:"))
 	{
-		if (Train->m_controlmapper.contains("radiofuseon_sw:"))
-		{
-			Train->ggRadioFuseOnButton.UpdateValue(0.0f, Train->dsbSwitch);
-		}
+		Train->ggRadioFuseOnButton.UpdateValue(0.0f, Train->dsbSwitch);
 	}
 }
 
@@ -253,12 +244,9 @@ void TTrain::OnCommand_radiofusedisable(TTrain *Train, command_data const &Comma
 			Train->ggRadioFuseOffButton.UpdateValue(1.0f, Train->dsbSwitch);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->m_controlmapper.contains("radiofuseoff_sw:"))
 	{
-		if (Train->m_controlmapper.contains("radiofuseoff_sw:"))
-		{
-			Train->ggRadioFuseOffButton.UpdateValue(0.0f, Train->dsbSwitch);
-		}
+		Train->ggRadioFuseOffButton.UpdateValue(0.0f, Train->dsbSwitch);
 	}
 }
 

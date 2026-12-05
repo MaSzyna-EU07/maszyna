@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "vehicle/horn.h"
 #include "vehicle/linebreaker.h"
+#include "vehicle/genset.h"
 #include "vehicle/holdcoillever.h"
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
@@ -71,14 +72,7 @@ bool TTrain::Update(double const Deltatime)
 	updateClock();
 
 	Cabine[iCabn].Update(lowvoltagepower); // nowy sposób ustawienia animacji
-	/*
-	    if (ggZbS.SubModel)
-	    {
-	        ggZbS.UpdateValue(occupied->Handle->GetCP());
-	        ggZbS.Update();
-	    }
-	*/
-	// replacement for the above. TODO: move it to a more suitable place
+	// control pressure of the brake handle. TODO: move it to a more suitable place
 	m_brakehandlecp = occupied->brakes.driverValve->GetCP();
 
 	updateEngineGauges();
@@ -292,12 +286,6 @@ void TTrain::returnMasterController(double const Deltatime)
 	{
 		// dla ET40 i EU05 automatyczne cofanie nastawnika - i tak nie będzie to działać dobrze...
 		// TODO: use deltatime to stabilize speed
-		/*
-		            if( false == (
-		                ( input::command == user_command::mastercontrollerset )
-		                || ( input::command == user_command::mastercontrollerincrease )
-		                || ( input::command == user_command::mastercontrollerdecrease ) ) ) {
-		*/
 		if (false == (m_mastercontrollerinuse || Global.ctrlState))
 		{
 			m_mastercontrollerreturndelay -= static_cast<float>(Deltatime);
@@ -537,7 +525,7 @@ void TTrain::updateUnitStates()
 			bBrakes[i][1] = false;
 			bSlip[i] = false;
 			iUnits[i] = 0;
-			cCode[i] = 0; //'0';
+			cCode[i] = 0;
 			asCarName[i] = "";
 		}
 	}
@@ -548,11 +536,6 @@ void TTrain::updateUnitStates()
 // sets the induction motor values of the whole train and clears the slots of the units after the first in ones
 void TTrain::completeUnitStates(int const in)
 {
-	//        if (controlled == occupied)
-	//            fEIMParams[0][3] = controlled->inductionMotor.state.forceDemand; // procent zadany
-	//        else
-	//            fEIMParams[0][3] =
-	//                controlled->inductionMotor.state.forceDemand - occupied->LocalBrakeRatio(); // procent zadany
 	fEIMParams[0][3] = static_cast<float>(occupied->EimicReal());
 	fEIMParams[0][4] = std::max(fEIMParams[0][3], 0.f);
 	fEIMParams[0][5] = -std::min(fEIMParams[0][3], 0.f);
@@ -756,6 +739,11 @@ void TTrain::updateEngineGauges()
 		}
 		ggIgnitionKey.Update();
 	}
+	else if (controlled->Genset.fitted())
+	{
+		// the tachometer of a dual-mode vehicle shows its genset [rev/s]
+		fEngine[1] = static_cast<float>(controlled->Genset.revolutions);
+	}
 }
 
 // sets the lamps of the wheel slip, the compressors, the dynamic brake permit and the active cab
@@ -852,6 +840,13 @@ void TTrain::updateCircuitLamps(double const Deltatime)
 	btLampkaSprezarkaOff.Turn(!controlled->air.compressor.IsRunning());
 	btLampkaFuelPumpOff.Turn(!controlled->FuelPump.is_active);
 	btLampkaOilPump.Turn(controlled->OilPump.is_active); // pre-lubrication pump, goes off once the engine is started
+	// the genset and the traction selector of a dual-mode vehicle
+	auto const gensetlamps{genset::shown(*controlled)};
+	btLampkaGenset.Turn(gensetlamps.running);
+	btLampkaGensetStart.Turn(gensetlamps.starting);
+	btLampkaGensetFuel.Turn(gensetlamps.fuel_reserve);
+	btLampkaTractionGenset.Turn(gensetlamps.on_genset);
+	btLampkaTractionCatenary.Turn(gensetlamps.on_catenary);
 
 	// boczniki
 	// Ra: w SU45 boczniki wchodzą na ScndCtrlPos, a nie na ScndCtrlActualPos
@@ -977,7 +972,7 @@ void TTrain::updateTrainLamps()
 	btLampkaRearLeftEndLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::redmarker_left) != 0);
 	btLampkaRearRightEndLight.Turn((occupied->LitLights()[VehicleEnd::rear] & light::redmarker_right) != 0);
 	// others
-	btLampkaMalfunction.Turn(controlled->diesel.heat.PA);
+	btLampkaMalfunction.Turn(controlled->diesel.heat.PA || genset::shown(*controlled).fault);
 	// overheat indicator lamps
 	btLampkaOilOverheat.Turn(controlled->diesel.heat.oil.is_hot);
 	btLampkaWaterOverheat.Turn(controlled->diesel.heat.water.is_hot);
@@ -1030,6 +1025,11 @@ void TTrain::turnOffLamps()
 	btLampkaSprezarkaOff.Turn(false);
 	btLampkaFuelPumpOff.Turn(false);
 	btLampkaOilPump.Turn(false);
+	btLampkaGenset.Turn(false);
+	btLampkaGensetStart.Turn(false);
+	btLampkaGensetFuel.Turn(false);
+	btLampkaTractionGenset.Turn(false);
+	btLampkaTractionCatenary.Turn(false);
 	btLampkaBezoporowa.Turn(false);
 	btLampkaHamowanie1zes.Turn(false);
 	btLampkaHamienie.Turn(false);
@@ -1146,7 +1146,8 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 				btLampkaPrzetwB.Turn(physics->converter.IsRunning()); // zalaczenie przetwornicy
 				btLampkaPrzetwBOff.Turn(false == physics->converter.IsRunning());
 				btLampkaHVoltageB.Turn(physics->protection.UndervoltageHolds() && physics->protection.OvervoltageHolds());
-				btLampkaMalfunctionB.Turn(physics->diesel.heat.PA);
+				btLampkaMalfunctionB.Turn(physics->diesel.heat.PA || genset::shown(*physics).fault);
+				btLampkaGensetB.Turn(genset::shown(*physics).running);
 				// motor fuse indicator turns on if the fuse was blown in any unit under control
 				if (physics->lineBreaker.IsClosed())
 				{
@@ -1168,6 +1169,7 @@ void TTrain::updateSecondUnitLamps(bool const lowvoltagepower)
 				btLampkaPrzetwBOff.Turn(false);
 				btLampkaHVoltageB.Turn(false);
 				btLampkaMalfunctionB.Turn(false);
+				btLampkaGensetB.Turn(false);
 			}
 		}
 	}
@@ -1304,8 +1306,7 @@ void TTrain::updateBrakeControllers()
 		else
 #endif
 		{
-			// else //standardowa prodedura z kranem powiązanym z klawiaturą
-			// ggBrakeCtrl.UpdateValue(double(occupied->BrakeCtrlPos));
+			// standardowa prodedura z kranem powiązanym z klawiaturą
 			ggBrakeCtrl.UpdateValue(static_cast<float>(occupied->brakes.HandlePositionSmooth()));
 			ggBrakeCtrl.Update();
 		}
@@ -1439,12 +1440,6 @@ void TTrain::updateButtons()
 	ggRadioFuseOnButton.Update();
 	ggRadioFuseOffButton.Update();
 	ggDepartureSignalButton.Update();
-	/*
-	    ggPantFrontButton.Update();
-	    ggPantRearButton.Update();
-	    ggPantFrontButtonOff.Update();
-	    ggPantRearButtonOff.Update();
-	*/
 	ggPantAllDownButton.Update();
 	ggPantSelectedDownButton.Update();
 	ggPantSelectedButton.Update();
@@ -1557,6 +1552,8 @@ void TTrain::updateAuxiliaryButtons(bool const lowvoltagepower)
 	ggOilFuelPumpButton.Update();
 	ggTractionModeSwitch.Update();
 	ggGensetButton.Update();
+	ggGensetOnButton.Update();
+	ggGensetOffButton.Update();
 	ggMotorBlowersFrontButton.Update();
 	ggMotorBlowersRearButton.Update();
 	ggMotorBlowersAllOffButton.Update();

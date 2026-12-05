@@ -690,6 +690,19 @@ band_hit band_at( station const &Station, carve_rail const &Ours, carve_rail con
     return hit;
 }
 
+// whether an obtuse end of any part of theirs lies at the mark
+bool obtuseEndNear( glm::dvec2 const &Mark, carve_rail const &Theirs ) {
+
+    for( auto const &other : Theirs.parts ) {
+        for( int otherend = 0; otherend < 2; ++otherend ) {
+            if( other.obtuse[ otherend ] && glm::length( Mark - other.marks[ otherend ] ) < 0.1 ) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // the part is the point of an obtuse crossing and theirs the knuckle it lies at, the rest of its head under the knuckle: the point keeps the
 // gauge side of its head, which tracks the crossing is split among
 bool beside_knuckle( carve_part const &Part, carve_rail const &Theirs ) {
@@ -698,12 +711,8 @@ bool beside_knuckle( carve_part const &Part, carve_rail const &Theirs ) {
         if( false == Part.obtuse[ end ] || Part.kinds[ end ] != rail_end::blunt ) {
             continue;
         }
-        for( auto const &other : Theirs.parts ) {
-            for( int otherend = 0; otherend < 2; ++otherend ) {
-                if( other.obtuse[ otherend ] && glm::length( Part.marks[ end ] - other.marks[ otherend ] ) < 0.1 ) {
-                    return true;
-                }
-            }
+        if( obtuseEndNear( Part.marks[ end ], Theirs ) ) {
+            return true;
         }
     }
     return false;

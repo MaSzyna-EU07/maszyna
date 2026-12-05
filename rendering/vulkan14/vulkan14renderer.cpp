@@ -517,8 +517,8 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 	std::vector<VkSwapchainKHR> swapchains;
 	std::vector<std::uint32_t> images;
 	std::vector<std::uint64_t> presentids;
-	std::vector<VkResult> results(Windows.size(), VK_SUCCESS);
-	for (auto *window : Windows)
+	std::vector results(Windows.size(), VK_SUCCESS);
+	for (auto const *window : Windows)
 	{
 		waits.push_back(window->present_semaphore());
 		swapchains.push_back(window->handle());
@@ -563,7 +563,7 @@ void vulkan14_renderer::context::start_render_thread()
 {
 	render_stop = false;
 	render_thread = std::thread([this]() {
-		std::unique_lock<std::mutex> lock(render_mutex);
+		std::unique_lock lock(render_mutex);
 		while (true)
 		{
 			render_wake.wait(lock, [this]() { return render_stop || render_queued; });
@@ -590,7 +590,7 @@ void vulkan14_renderer::context::start_render_thread()
 				}
 				present_last = handed;
 				{
-					std::lock_guard<std::mutex> submitted(render_mutex);
+					std::scoped_lock submitted(render_mutex);
 					render_submitted = true;
 				}
 				render_idle.notify_all();
@@ -628,7 +628,7 @@ void vulkan14_renderer::context::stop_render_thread()
 		return;
 	}
 	{
-		std::lock_guard<std::mutex> lock(render_mutex);
+		std::scoped_lock lock(render_mutex);
 		render_stop = true;
 	}
 	render_wake.notify_all();
@@ -638,7 +638,7 @@ void vulkan14_renderer::context::stop_render_thread()
 void vulkan14_renderer::context::hand_over(render_job &&Job)
 {
 	{
-		std::unique_lock<std::mutex> lock(render_mutex);
+		std::unique_lock lock(render_mutex);
 		render_idle.wait(lock, [this]() { return false == render_queued; });
 		render_pending = std::move(Job);
 		render_pending.handed = std::chrono::steady_clock::now();
@@ -655,7 +655,7 @@ void vulkan14_renderer::context::wait_submitted()
 		return;
 	}
 	auto const start{std::chrono::steady_clock::now()};
-	std::unique_lock<std::mutex> lock(render_mutex);
+	std::unique_lock lock(render_mutex);
 	render_idle.wait(lock, [this]() { return (false == render_queued) || render_submitted; });
 	render_wait = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
@@ -667,7 +667,7 @@ char const *vulkan14_renderer::context::drain()
 		return nullptr;
 	}
 	auto const start{std::chrono::steady_clock::now()};
-	std::unique_lock<std::mutex> lock(render_mutex);
+	std::unique_lock lock(render_mutex);
 	render_idle.wait(lock, [this]() { return false == render_queued; });
 	render_wait = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	auto const failure{render_failure};
@@ -1306,7 +1306,8 @@ void vulkan14_renderer::update_info()
 	              " ms, present: " + to_string(Timer::subsystem.gfx_swap.average(), 2) + " ms\n" + "command buffers recorded: " + to_string(ctx.record_time, 2) + " ms, " + std::to_string(ctx.record_calls) + " calls in " +
 	              std::to_string(ctx.record_chunks) + " chunks, " + std::to_string(ctx.record_threads) + (ctx.record_threads == 1 ? " thread" : " threads") +
 	              (ctx.render_threaded() ? ", on the render thread; waited for it: " + to_string(ctx.render_wait, 2) + " ms\n" : "\n") + "gpu frame parts:\n" + ctx.passes.info();
-	VkDeviceSize usage{0}, budget{0};
+	VkDeviceSize usage{0};
+	VkDeviceSize budget{0};
 	ctx.memory.budget(usage, budget);
 	m_infostats = "device memory: " + vk14::memory_size_string(usage) + " of " + vk14::memory_size_string(budget) + (ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)") + "\n" + memoryUsesInfo(ctx.memory) + "images: " + std::to_string(ctx.images.size()) +
 	              ", uploaded " + vk14::memory_size_string(ctx.uploads.uploaded()) + ", waiting for the gpu to be deleted: " + std::to_string(ctx.deletions.size()) + "\n" + (ctx.textures ? ctx.textures->info() + "\n" : std::string{}) + ctx.shaders.info() +

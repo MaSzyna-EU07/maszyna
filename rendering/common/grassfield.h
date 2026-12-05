@@ -59,7 +59,10 @@ class grass_field
 		glm::dvec3 offset{0.0}; // of the corner from the camera, the heights as they are
 		glm::vec4 chunk{0.f}; // grass_chunk
 		glm::vec4 camera{0.f}; // grass_camera
-		std::array<glm::vec4, 4> base{}, tip{}, shape{}, dry{};
+		std::array<glm::vec4, 4> base{};
+		std::array<glm::vec4, 4> tip{};
+		std::array<glm::vec4, 4> shape{};
+		std::array<glm::vec4, 4> dry{};
 		glm::vec4 share{0.f};
 		std::size_t first{0}; // tiles drawn, in tile_draws()
 		std::size_t count{0};
@@ -105,7 +108,9 @@ class grass_field
   private:
 	struct tile
 	{
-		float low{0.f}, high{0.f}; // of the ground
+		// of the ground
+		float low{0.f};
+		float high{0.f};
 		std::array<float, 4> most{}; // the highest density of each kind of the chunk within the tile, 0..1
 	};
 	struct chunk

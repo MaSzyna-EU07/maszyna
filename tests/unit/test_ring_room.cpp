@@ -3,12 +3,13 @@
 #include "editor/editorRingRoom.hpp"
 
 #include <cmath>
+#include <numbers>
 
 // the room a road leaving the side of a roundabout takes of the ring (eu07/maszyna GH#349): with the ring's bend
 // counted, as many roads fit on a small roundabout as there's room for between their edges
 namespace {
 
-double constexpr pi{3.14159265358979323846};
+double constexpr pi{std::numbers::pi};
 // as the road editor has them: a junction takes the road it's made on past where the edges meet by the corner room,
 // and between two junctions there's at least the shortest road left
 double constexpr kCornerRoom{4.0};
