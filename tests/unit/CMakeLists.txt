@@ -53,6 +53,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
 	# and the layout of the islands of the light and the dark palettes
 	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
+	# and the table of the commands of the editor, its keys and icons
+	"${CMAKE_SOURCE_DIR}/editor/editorCommands.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with

@@ -490,6 +490,478 @@ ICONS = [select, insert, brush, area_fill, copy_to_bank, translate, rotate, scal
          work_catenary, gantry, wires, norms]
 
 
+# the commands of the editor (editor/editorCommands.hpp), each its own picture
+
+
+def help(d):
+    circle(d, 32, 32, 26, outline=True, width=W - 6)
+    arc(d, 32, 24, 10, 180, 30, W - 6)
+    line(d, [(40, 30), (32, 36), (32, 40)], W - 6)
+    circle(d, 32, 49, 4)
+
+
+def log(d):
+    # a page with the lines written on it
+    rect(d, 12, 4, 52, 60, outline=True, width=W - 6, radius=3)
+    for y in (16, 26, 36, 46):
+        line(d, [(20, y), (44 if y != 46 else 34, y)], W - 8)
+
+
+def quit(d):
+    # the power sign
+    arc(d, 32, 34, 22, 300, 240, W - 4)
+    line(d, [(32, 6), (32, 32)], W - 4)
+
+
+def leave_editor(d):
+    # a door standing open in its frame
+    line(d, [(10, 58), (10, 6), (50, 6), (50, 58)], W - 8)
+    poly(d, [(10, 6), (34, 14), (34, 62), (10, 58)])
+    line(d, [(4, 58), (60, 58)], W - 8)
+
+
+def minimap(d):
+    # a folded map with a pin
+    line(d, [(4, 14), (22, 6), (42, 14), (60, 6), (60, 50), (42, 58), (22, 50), (4, 58), (4, 14)], W - 8)
+    line(d, [(22, 6), (22, 50)], W - 10)
+    line(d, [(42, 14), (42, 58)], W - 10)
+    circle(d, 32, 30, 6)
+
+
+def export_dump(d):
+    # a page and the arrow taking it out
+    line(d, [(40, 22), (40, 6), (6, 6), (6, 58), (40, 58), (40, 44)], W - 6)
+    line(d, [(18, 33), (52, 33)], W - 4)
+    arrowhead(d, 57, 33, 0, 14)
+
+
+def debug_mode(d):
+    # a bug
+    poly(d, [(32, 18), (44, 24), (46, 40), (40, 54), (32, 58), (24, 54), (18, 40), (20, 24)])
+    circle(d, 32, 14, 7)
+    for y, dx in ((28, 14), (40, 16), (52, 12)):
+        line(d, [(32 - dx - 2, y - 4), (20, y)], W - 10)
+        line(d, [(32 + dx + 2, y - 4), (44, y)], W - 10)
+
+
+def save(d):
+    # the floppy disk
+    poly(d, [(6, 6), (48, 6), (58, 16), (58, 58), (6, 58)], outline=True, width=W - 6)
+    rect(d, 16, 6, 42, 22, outline=True, width=W - 8)
+    rect(d, 16, 36, 48, 58, outline=True, width=W - 8)
+
+
+def undo(d):
+    arc(d, 34, 36, 18, 200, 90, W - 4)
+    arrowhead(d, 14, 26, 270, 14)
+
+
+def redo(d):
+    arc(d, 30, 36, 18, 90, 340, W - 4)
+    arrowhead(d, 50, 26, 270, 14)
+
+
+def copy(d):
+    rect(d, 6, 6, 38, 42, outline=True, width=W - 6, radius=3)
+    rect(d, 24, 22, 58, 58, radius=3)
+
+
+def paste(d):
+    # the clipboard
+    rect(d, 10, 10, 54, 60, outline=True, width=W - 6, radius=4)
+    rect(d, 22, 4, 42, 16, radius=3)
+    for y in (30, 42):
+        line(d, [(20, y), (44, y)], W - 8)
+
+
+def delete_selection(d):
+    # the bin
+    line(d, [(8, 14), (56, 14)], W - 4)
+    line(d, [(24, 14), (26, 6), (38, 6), (40, 14)], W - 8)
+    poly(d, [(14, 20), (50, 20), (46, 60), (18, 60)], outline=True, width=W - 6)
+    for x in (26, 38):
+        line(d, [(x, 28), (x, 52)], W - 10)
+
+
+def group(d):
+    # two shapes in one dashed frame
+    for a, b in (((4, 4), (60, 4)), ((60, 4), (60, 60)), ((60, 60), (4, 60)), ((4, 60), (4, 4))):
+        dashed(d, a, b, 7, 5, W - 10)
+    rect(d, 14, 14, 30, 30, radius=2)
+    circle(d, 42, 42, 9)
+
+
+def ungroup(d):
+    # the two shapes going apart
+    rect(d, 4, 4, 22, 22, radius=2)
+    circle(d, 50, 50, 10)
+    line(d, [(26, 26), (38, 38)], W - 8)
+    arrowhead(d, 22, 22, 225, 12)
+    arrowhead(d, 42, 42, 45, 12)
+
+
+def fly_to(d):
+    # the arrow flying into the middle of a target
+    circle(d, 40, 40, 18, outline=True, width=W - 8)
+    circle(d, 40, 40, 6)
+    line(d, [(6, 6), (30, 30)], W - 6)
+    arrowhead(d, 33, 33, 45, 14)
+
+
+def drop_to_ground(d):
+    rect(d, 20, 4, 44, 24, radius=2)
+    line(d, [(32, 28), (32, 44)], W - 6)
+    arrowhead(d, 32, 48, 90, 14)
+    line(d, [(4, 58), (60, 58)], W - 4)
+
+
+def docks(d):
+    # the window with the panels docked at its sides
+    rect(d, 4, 6, 60, 58, outline=True, width=W - 8, radius=3)
+    rect(d, 4, 6, 18, 58, radius=2)
+    rect(d, 46, 6, 60, 58, radius=2)
+
+
+def ride(d):
+    # the eye riding over the rails going away
+    line(d, [(10, 62), (28, 34)], W - 6)
+    line(d, [(54, 62), (36, 34)], W - 6)
+    line(d, [(18, 50), (46, 50)], W - 10)
+    poly(d, [(8, 16), (32, 4), (56, 16), (32, 28)], outline=True, width=W - 8)
+    circle(d, 32, 16, 6)
+
+
+def download_first(d):
+    # the cloud and the arrow down out of it, the first of the queue
+    arc(d, 22, 22, 12, 150, 300, W - 8)
+    arc(d, 38, 18, 14, 200, 340, W - 8)
+    arc(d, 48, 28, 8, 270, 90, W - 8)
+    line(d, [(12, 34), (48, 34)], W - 8)
+    line(d, [(32, 24), (32, 50)], W - 4)
+    arrowhead(d, 32, 54, 90, 14)
+    line(d, [(10, 60), (54, 60)], W - 6)
+
+
+def screenshot(d):
+    # the camera
+    rect(d, 4, 16, 60, 56, outline=True, width=W - 6, radius=6)
+    rect(d, 20, 8, 38, 16, radius=2)
+    circle(d, 32, 36, 11, outline=True, width=W - 6)
+
+
+def new_scenery(d):
+    line(d, [(36, 6), (8, 6), (8, 58), (48, 58), (48, 18), (36, 6), (36, 18), (48, 18)], W - 8)
+    line(d, [(28, 28), (28, 48)], W - 6)
+    line(d, [(18, 38), (38, 38)], W - 6)
+
+
+def open_scenery(d):
+    # the folder
+    poly(d, [(4, 12), (24, 12), (30, 18), (58, 18), (58, 56), (4, 56)], outline=True, width=W - 6)
+    poly(d, [(4, 56), (14, 30), (62, 30), (56, 56)])
+
+
+def tutorial(d):
+    # an open book
+    poly(d, [(32, 16), (6, 8), (6, 52), (32, 60)], outline=True, width=W - 8)
+    poly(d, [(32, 16), (58, 8), (58, 52), (32, 60)], outline=True, width=W - 8)
+    for y in (24, 34):
+        line(d, [(12, y), (24, y + 3)], W - 12)
+        line(d, [(40, y + 3), (52, y)], W - 12)
+
+
+def settings(d):
+    # the gear
+    for i in range(8):
+        a = math.radians(i * 45)
+        line(d, [(32 + math.cos(a) * 18, 32 + math.sin(a) * 18), (32 + math.cos(a) * 27, 32 + math.sin(a) * 27)], W + 2)
+    circle(d, 32, 32, 19)
+
+
+def history(d):
+    # the clock with the arrow going back round it
+    arc(d, 32, 32, 24, 230, 180, W - 6)
+    arrowhead(d, 9, 28, 270, 13)
+    line(d, [(32, 18), (32, 32), (42, 40)], W - 6)
+
+
+def weather(d):
+    # the sun behind a cloud
+    circle(d, 22, 20, 12)
+    for i in range(6):
+        a = math.radians(150 + i * 40)
+        line(d, [(22 + math.cos(a) * 16, 20 + math.sin(a) * 16), (22 + math.cos(a) * 21, 20 + math.sin(a) * 21)], W - 8)
+    poly(d, [(14, 56), (8, 48), (14, 38), (24, 36), (32, 28), (46, 28), (54, 38), (60, 46), (56, 56)])
+
+
+def layers(d):
+    for y in (36, 24, 12):
+        poly(d, [(6, y + 8), (32, y - 4), (58, y + 8), (32, y + 20)], outline=True, width=W - 8)
+
+
+def scene(d):
+    # the tree of the objects
+    line(d, [(10, 8), (10, 52)], W - 8)
+    for y in (22, 38, 52):
+        line(d, [(10, y), (22, y)], W - 8)
+        rect(d, 26, y - 6, 58, y + 6, radius=3)
+    rect(d, 4, 2, 18, 12, radius=2)
+
+
+def node_bank(d):
+    # boxes standing on a shelf
+    line(d, [(2, 58), (62, 58)], W - 6)
+    line(d, [(2, 32), (62, 32)], W - 6)
+    rect(d, 8, 38, 24, 54, radius=2)
+    rect(d, 30, 40, 44, 54, radius=2)
+    rect(d, 48, 36, 58, 54, radius=2)
+    rect(d, 10, 12, 30, 28, radius=2)
+    rect(d, 38, 16, 54, 28, radius=2)
+
+
+def model_sets(d):
+    # trees of three kinds, one of them picked at random
+    for x, h in ((12, 26), (32, 38), (52, 30)):
+        poly(d, [(x, 58 - h - 10), (x + 9, 54 - 8), (x - 9, 54 - 8)])
+        line(d, [(x, 50), (x, 60)], W - 8)
+
+
+def include_database(d):
+    # the cylinder of a database: its top, and the rims of its layers
+    def ellipse_arc(y, start, end):
+        d.arc((p(8, y - 8), p(56, y + 8)), start, end, fill=255, width=W - 8)
+    ellipse_arc(12, 0, 360)
+    ellipse_arc(32, 0, 180)
+    ellipse_arc(50, 0, 180)
+    line(d, [(8, 12), (8, 50)], W - 8)
+    line(d, [(56, 12), (56, 50)], W - 8)
+
+
+def memory_cells(d):
+    # a chip with its pins
+    rect(d, 14, 14, 50, 50, outline=True, width=W - 6, radius=3)
+    for t in (22, 32, 42):
+        line(d, [(t, 4), (t, 12)], W - 10)
+        line(d, [(t, 52), (t, 60)], W - 10)
+        line(d, [(4, t), (12, t)], W - 10)
+        line(d, [(52, t), (60, t)], W - 10)
+    rect(d, 24, 24, 40, 40, radius=2)
+
+
+def reset_layout(d):
+    # the window and the arrow turning it back
+    rect(d, 4, 6, 40, 40, outline=True, width=W - 8, radius=3)
+    line(d, [(4, 16), (40, 16)], W - 10)
+    arc(d, 42, 44, 16, 120, 30, W - 6)
+    arrowhead(d, 56, 52, 90, 12)
+
+
+def tool_options(d):
+    # three sliders
+    for y, knob in ((14, 40), (32, 20), (50, 46)):
+        line(d, [(6, y), (58, y)], W - 10)
+        circle(d, knob, y, 7)
+
+
+def inspector(d):
+    # i in a circle
+    circle(d, 32, 32, 26, outline=True, width=W - 6)
+    circle(d, 32, 18, 4)
+    line(d, [(32, 28), (32, 48)], W - 2)
+
+
+def track_labels(d):
+    # a label tied on
+    poly(d, [(4, 32), (20, 12), (60, 12), (60, 52), (20, 52)], outline=True, width=W - 6)
+    circle(d, 20, 32, 5)
+    line(d, [(32, 26), (50, 26)], W - 10)
+    line(d, [(32, 38), (46, 38)], W - 10)
+
+
+def cursor_capture(d):
+    # the cursor in a frame being recorded
+    rect(d, 4, 8, 60, 56, outline=True, width=W - 10, radius=4)
+    poly(d, [(20, 18), (20, 46), (27, 39), (32, 50), (37, 48), (32, 37), (42, 37)])
+    circle(d, 50, 18, 5)
+
+
+def track_colours(d):
+    # a palette
+    poly(d, [(32, 4), (52, 10), (60, 28), (56, 46), (42, 58), (24, 58), (12, 50), (16, 40), (8, 32), (10, 16)])
+
+
+def ortho_tracks(d):
+    # two tracks seen from straight above, in the frame of the top view
+    rect(d, 4, 4, 60, 60, outline=True, width=W - 10, radius=3)
+    for x in (18, 26, 38, 46):
+        line(d, [(x, 10), (x, 54)], W - 12)
+    for y in (16, 28, 40, 52):
+        line(d, [(14, y), (30, y)], W - 14)
+
+
+def ascii_names(d):
+    # A with a mark over it
+    line(d, [(10, 58), (28, 18), (46, 58)], W - 4)
+    line(d, [(18, 44), (38, 44)], W - 6)
+    line(d, [(44, 4), (54, 12)], W - 6)
+    poly(d, [(44, 60), (52, 52), (60, 60)])
+
+
+def logging(d):
+    # a page with a pen writing on it
+    rect(d, 4, 8, 40, 60, outline=True, width=W - 8, radius=3)
+    for y in (20, 30, 40):
+        line(d, [(12, y), (30, y)], W - 10)
+    line(d, [(60, 8), (34, 46)], W)
+    poly(d, [(30, 40), (38, 46), (30, 54)])
+
+
+def drop_instances(d):
+    # boxes of one model, each put down onto the ground
+    for x in (12, 32, 52):
+        rect(d, x - 7, 4, x + 7, 18, radius=2)
+        line(d, [(x, 24), (x, 38)], W - 10)
+        arrowhead(d, x, 42, 90, 11)
+    line(d, [(2, 56), (62, 56)], W - 4)
+
+
+def orthophoto_settings(d):
+    # the photo and a slider of its settings
+    rect(d, 4, 4, 52, 40, outline=True, width=W - 8, radius=3)
+    poly(d, [(8, 36), (22, 18), (34, 30), (40, 24), (48, 36)])
+    line(d, [(6, 54), (58, 54)], W - 10)
+    circle(d, 40, 54, 7)
+
+
+def bend_along(d):
+    # the posts of a fence standing along a curve
+    arc(d, 60, 64, 48, 180, 270, W - 8)
+    for a in (190, 215, 240, 262):
+        r = math.radians(a)
+        x, y = 60 + math.cos(r) * 48, 64 + math.sin(r) * 48
+        line(d, [(x, y), (x, y - 14)], W - 6)
+
+
+def find_track(d):
+    # the magnifying glass
+    circle(d, 26, 26, 17, outline=True, width=W - 4)
+    line(d, [(38, 38), (58, 58)], W + 2)
+
+
+def tape_measure(d):
+    # a ruler with its marks
+    rect(d, 2, 22, 62, 44, outline=True, width=W - 8, radius=2)
+    for x, h in ((10, 10), (18, 6), (26, 10), (34, 6), (42, 10), (50, 6)):
+        line(d, [(x, 24), (x, 24 + h)], W - 12)
+
+
+def throw_switch(d):
+    # the switch and the arrow of its blades going over
+    line(d, [(4, 58), (4, 32)], W - 8)
+    line(d, [(4, 32), (4, 6)], W - 8)
+    line(d, [(4, 36), (24, 10)], W - 8)
+    arc(d, 30, 34, 18, 300, 60, W - 6)
+    arrowhead(d, 40, 50, 135, 12)
+    arrowhead(d, 40, 18, 225, 12)
+
+
+def split(d):
+    # the scissors
+    circle(d, 14, 48, 9, outline=True, width=W - 8)
+    circle(d, 14, 16, 9, outline=True, width=W - 8)
+    line(d, [(21, 42), (60, 10)], W - 6)
+    line(d, [(21, 22), (60, 54)], W - 6)
+
+
+def take_properties(d):
+    # the dropper
+    line(d, [(10, 54), (36, 28)], W - 6)
+    poly(d, [(32, 20), (44, 32), (38, 38), (26, 26)])
+    rect(d, 40, 6, 58, 24, radius=6)
+    circle(d, 8, 56, 4)
+
+
+def paste_properties(d):
+    # the paint roller
+    rect(d, 4, 6, 50, 22, radius=4)
+    line(d, [(50, 14), (58, 14), (58, 32), (32, 32), (32, 42)], W - 6)
+    rect(d, 26, 42, 38, 62, radius=3)
+
+
+def ride_way(d):
+    # the way forking and the arrow choosing one
+    line(d, [(32, 62), (32, 36)], W - 4)
+    line(d, [(32, 36), (12, 10)], W - 8)
+    line(d, [(32, 36), (52, 10)], W - 4)
+    arrowhead(d, 54, 8, 300, 14)
+
+
+def no_gizmo(d):
+    # the gizmo hidden: its arrows struck through
+    line(d, [(32, 14), (32, 50)], W - 8)
+    line(d, [(14, 32), (50, 32)], W - 8)
+    circle(d, 32, 32, 27, outline=True, width=W - 8)
+    line(d, [(13, 13), (51, 51)], W - 4)
+
+
+def chain_continue(d):
+    # links of a chain and the arrow it goes on along
+    for x in (6, 22):
+        rect(d, x, 22, x + 22, 40, outline=True, width=W - 8, radius=8)
+    line(d, [(46, 31), (56, 31)], W - 6)
+    arrowhead(d, 60, 31, 0, 12)
+
+
+def cantilever_swap(d):
+    # a short and a long arm and the arrows swapping them
+    line(d, [(6, 6), (6, 58)], W - 4)
+    line(d, [(6, 16), (30, 16)], W - 6)
+    line(d, [(6, 48), (54, 48)], W - 6)
+    line(d, [(44, 12), (44, 38)], W - 10)
+    arrowhead(d, 44, 40, 90, 11)
+    line(d, [(56, 40), (56, 14)], W - 10)
+    arrowhead(d, 56, 12, 270, 11)
+
+
+def span_step(d):
+    # two poles and the span measured between them
+    for x in (8, 56):
+        line(d, [(x, 4), (x, 60)], W - 4)
+    line(d, [(16, 32), (48, 32)], W - 8)
+    arrowhead(d, 14, 32, 180, 12)
+    arrowhead(d, 50, 32, 0, 12)
+
+
+def road_profile(d):
+    # the road going over a hill, its grade line drawn above
+    line(d, [(4, 54), (20, 54), (40, 30), (60, 30)], W - 6)
+    dashed(d, (4, 44), (20, 44), 5, 4, W - 12)
+    dashed(d, (22, 42), (38, 22), 5, 4, W - 12)
+    for x, y in ((20, 54), (40, 30)):
+        circle(d, x, y, 6)
+
+
+def road_split(d):
+    # a road and the cut across it
+    line(d, [(4, 18), (26, 18)], W - 6)
+    line(d, [(4, 46), (26, 46)], W - 6)
+    line(d, [(38, 18), (60, 18)], W - 6)
+    line(d, [(38, 46), (60, 46)], W - 6)
+    dashed(d, (6, 32), (24, 32), 6, 5, W - 12)
+    dashed(d, (40, 32), (58, 32), 6, 5, W - 12)
+    line(d, [(32, 4), (32, 60)], W - 8)
+
+
+COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode, save, undo, redo, copy, paste,
+                 delete_selection, group, ungroup, fly_to, drop_to_ground, docks, ride, download_first, screenshot,
+                 new_scenery, open_scenery, tutorial, settings, history, weather, layers, scene, node_bank, model_sets,
+                 include_database, memory_cells, reset_layout, tool_options, inspector, track_labels, cursor_capture,
+                 track_colours, ortho_tracks, ascii_names, logging, drop_instances, orthophoto_settings, bend_along,
+                 find_track, tape_measure, throw_switch, split, take_properties, paste_properties, ride_way, no_gizmo,
+                 chain_continue, cantilever_swap, span_step, road_profile, road_split]
+ICONS += COMMAND_ICONS
+
+
 def cutouts(name, d):
     # the parts drawn in the colour of the ground: the plus of the insert, the hole of the pin, the lights of the signal
     if name == "insert":
@@ -517,6 +989,16 @@ def cutouts(name, d):
     elif name == "hole":
         # the opening of the portal, an arch on the ground
         poly(d, [(20, 60), (20, 42)] + [(32 + 12 * math.cos(math.radians(180 - a)), 42 - 12 * math.sin(math.radians(180 - a))) for a in range(0, 181, 10)] + [(44, 60)])
+    elif name == "track_colours":
+        for x, y in ((22, 18), (40, 16), (50, 32), (24, 40)):
+            circle(d, x, y, 5)
+        circle(d, 40, 46, 6)
+    elif name == "screenshot":
+        circle(d, 32, 36, 4)
+    elif name == "settings":
+        circle(d, 32, 32, 8)
+    elif name == "debug_mode":
+        line(d, [(32, 22), (32, 56)], 6)
     elif name == "work_roads":
         # the windows, and the gaps around the wheels
         poly(d, [(25, 22), (31, 22), (31, 30), (19, 30)])

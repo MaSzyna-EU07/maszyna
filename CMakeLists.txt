@@ -325,6 +325,7 @@ set(SOURCES
 "editor/editorTrackPresets.cpp"
 "editor/editorIncludeInfo.cpp"
 "editor/editorIslands.cpp"
+"editor/editorCommands.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
