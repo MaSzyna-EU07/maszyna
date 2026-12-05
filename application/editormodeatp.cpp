@@ -134,6 +134,34 @@ glm::dvec3 wayAt(TTrack const &Track, double const Offset)
 	return glm::length(way) > 1e-9 ? glm::normalize(way) : glm::dvec3{0.0, 0.0, 1.0};
 }
 
+// [degrees] the turn of a model of a point about its z axis which tilts it with the cant of the track at the place. the path is
+// rolled about the way it goes, its side (-way.z, 0, way.x) down for a positive roll (TSegment::roll_vertex), and a turn of a
+// model about its z axis lifts its side x; the frame of a point turns its models as a signal facing the trains it faces
+// (TrackPoint), then by their own turn about y
+double cantRotation(TTrack const &Track, double const Offset, TrackPointFacing const Facing, double const RotationY)
+{
+	auto const &segment{*Track.CurrentSegment()};
+	auto const roll{glm::degrees(static_cast<double>(segment.GetRoll(std::clamp(Offset, 0.0, segment.GetLength()))))};
+	auto const way{wayAt(Track, Offset)};
+	auto const facing{Facing == TrackPointFacing::against ? -way : way};
+	auto const axis{glm::rotateY(-facing, glm::radians(RotationY))};
+	return glm::dot(axis, way) > 0.0 ? roll : -roll;
+}
+
+// the model a point of the system gets when it's given one
+TrackPointModel defaultModel(physics::AtpSystem const System)
+{
+	return System == physics::AtpSystem::etcs ? EtcsBaliseModel() : ShpResonatorModel();
+}
+
+// the model of an ETCS balise of the definition tilted with the cant at the place it's put to; other models are left as they are
+void fitToCant(TrackPointDefinition &Definition, TTrack const &Track, double const Offset)
+{
+	if (false == Definition.model.has_value() || Definition.model->file != EtcsBaliseModel().file)
+		return;
+	Definition.model->rotation.z = cantRotation(Track, Offset, Definition.facing, Definition.model->rotation.y);
+}
+
 TrackPointFacing facingFor(int const Way)
 {
 	return Way > 0 ? TrackPointFacing::along : TrackPointFacing::against;
@@ -681,6 +709,7 @@ void AtpTool::moveSelected(TTrack const &Track, double const Offset)
 	draft.facing = facingKept(draft.facing, before, wayAt(Track, Offset));
 	if (bindNew || false == draft.signal.empty())
 		bind(draft, Track, Offset);
+	fitToCant(draft, Track, Offset);
 	commit();
 	if (refused)
 		return;
@@ -701,15 +730,13 @@ TrackPoint *AtpTool::place(TTrack const &Track, double const Offset, TrackPointF
 		definition.track = Track.name();
 	definition.facing = Facing;
 	definition.system = newSystem;
+	if (withModel)
+		definition.model = defaultModel(newSystem);
 	if (newSystem == physics::AtpSystem::etcs)
 		defineBalise(definition, Track, Offset);
-	else
-	{
-		if (withModel)
-			definition.model = ShpResonatorModel();
-		if (bindNew)
-			bind(definition, Track, Offset);
-	}
+	else if (bindNew)
+		bind(definition, Track, Offset);
+	fitToCant(definition, Track, Offset);
 	auto *point{create(definition)};
 	if (point == nullptr)
 		return nullptr;
@@ -962,8 +989,9 @@ void AtpTool::placeAtSignals()
 		definition.signal = signal.name;
 		if (false == shp)
 			definition.kind = "signal";
-		else if (withModel)
-			definition.model = ShpResonatorModel();
+		if (withModel)
+			definition.model = defaultModel(newSystem);
+		fitToCant(definition, *at.track, at.offset);
 		changes.created.push_back(create(definition));
 	}
 	if (newSystem == physics::AtpSystem::shp)
@@ -1117,6 +1145,11 @@ void AtpTool::renderNew()
 		ImGui::Checkbox(STR_C("With the model of the resonator"), &withModel);
 		item_tooltip("The point gets the model of the SHP resonator (pkp/rezonator.t3d), as rezonator.inc puts it. Its place, rotation and scale are set for the point selected");
 	}
+	else
+	{
+		ImGui::Checkbox(STR_C("With the model of the balise"), &withModel);
+		item_tooltip("The balise group gets the model of a balise (przytorowe/etcs_balisa) in the middle of the track, 0.17 m down, tilted with the cant of the track. Its place, rotation and scale are set for the point selected");
+	}
 	ImGui::Checkbox(STR_C("Belongs to the signal ahead"), &bindNew);
 	item_tooltip("A point placed or dragged by hand belongs to the nearest signal ahead of it for the trains it faces, of the kinds chosen below. Moved, the signal takes its points along");
 }
@@ -1240,6 +1273,7 @@ void AtpTool::renderSelected()
 		{
 			draftOffset = std::clamp(draftOffset, 0.0, track->CurrentSegment()->GetLength());
 			draft.position = pointAt(*track, draftOffset);
+			fitToCant(draft, *track, draftOffset);
 			changed = true;
 		}
 		renderBinding();
@@ -1257,6 +1291,9 @@ void AtpTool::renderSelected()
 		draft.facing = draft.facing == TrackPointFacing::along ? TrackPointFacing::against : TrackPointFacing::along;
 		changed = true;
 	}
+	// the model turned with the point keeps leaning with the cant
+	if (changed && track != nullptr)
+		fitToCant(draft, *track, draftOffset);
 	ImGui::SetNextItemWidth(180.0f);
 	changed = textField(STR_C("Memory cell"), draft.memcell) || changed;
 	item_tooltip("A cell the scenery switches the point by, read as a train runs over it: what it holds goes to the train with the point. Empty for a point which always acts, as an SHP resonator does");
@@ -1279,11 +1316,21 @@ void AtpTool::renderSelected()
 	auto modelled{draft.model.has_value()};
 	if (ImGui::Checkbox(STR_C("Model"), &modelled))
 	{
-		draft.model = modelled ? std::optional<TrackPointModel>{ShpResonatorModel()} : std::nullopt;
+		draft.model = modelled ? std::optional<TrackPointModel>{defaultModel(draft.system)} : std::nullopt;
+		if (track != nullptr)
+			fitToCant(draft, *track, draftOffset);
 		changed = true;
 	}
 	if (draft.model.has_value())
+	{
 		changed = renderModel(*draft.model) || changed;
+		if (track != nullptr && ImGui::Button(STR_C("Tilt with the cant")))
+		{
+			draft.model->rotation.z = cantRotation(*track, draftOffset, draft.facing, draft.model->rotation.y);
+			changed = true;
+		}
+		item_tooltip("The rotation about z set to the cant of the track at the point, so the model leans as the track does on a curve. A balise of the ETCS gets it by itself as it's placed or moved");
+	}
 	if (changed)
 		commit();
 	if (ImGui::Button(STR_C("Show")))
@@ -1459,7 +1506,7 @@ void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 	{
 		draft.model.reset();
 		if (selftestValue(Values, "model") == "1")
-			draft.model = ShpResonatorModel();
+			draft.model = defaultModel(draft.system);
 	}
 	if (auto const offset{selftestValue(Values, "offset")}; false == offset.empty() && draft.model.has_value())
 	{

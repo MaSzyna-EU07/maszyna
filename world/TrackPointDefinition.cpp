@@ -165,6 +165,14 @@ TrackPointModel ShpResonatorModel()
 	return model;
 }
 
+TrackPointModel EtcsBaliseModel()
+{
+	TrackPointModel model;
+	model.file = "przytorowe/etcs_balisa";
+	model.offset = {0.0, -0.17, 0.0};
+	return model;
+}
+
 TrackPointDefinition ReadTrackPoint(cParser &Input, std::vector<std::string> &Problems)
 {
 	TrackPointDefinition definition;

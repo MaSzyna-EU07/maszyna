@@ -86,6 +86,8 @@ bool TrackPointReadBy(TrackPointFacing const Facing, bool const Along);
 
 // the model of an SHP track resonator, placed as rezonator.inc of the scenery templates places it
 TrackPointModel ShpResonatorModel();
+// the model of an ETCS balise, in the middle of the track and down at the sleepers; the editor tilts it with the cant
+TrackPointModel EtcsBaliseModel();
 
 // reads a point from its scenery entry, which the input is at the place of, after the keyword of the node, up to and including
 // the closing "endtrackpoint". what can't be read is told in Problems, a line each; the rest is read anyway

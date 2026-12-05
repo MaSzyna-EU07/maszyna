@@ -16933,3 +16933,15 @@ msgstr "Zapowiedzi toru przed grupą"
 
 msgid "A balise group at a signal belongs to the signal ahead of it and gives the trains in level 1 the authority of the route the signal opens. One with an order tells the trains to change to a level after the distance given. One of announcements tells the trains of the track ahead: track conditions (neutral sections, lowering the pantographs, the horn), speed restrictions, a text; they are filled in once it's placed and selected"
 msgstr "Grupa balis przy sygnalizatorze należy do sygnalizatora przed nią i daje pociągom na poziomie 1 zezwolenie na jazdę przebiegu, który sygnalizator otwiera. Grupa z rozkazem każe pociągom przejść na poziom po podanej odległości. Grupa zapowiedzi mówi pociągom o torze przed nimi: warunki torowe (odcinki neutralne, opuszczanie pantografów, sygnał Rp 1), ograniczenia prędkości, tekst; wypełnia się je po postawieniu i zaznaczeniu grupy"
+
+msgid "With the model of the balise"
+msgstr "Z modelem balisy"
+
+msgid "The balise group gets the model of a balise (przytorowe/etcs_balisa) in the middle of the track, 0.17 m down, tilted with the cant of the track. Its place, rotation and scale are set for the point selected"
+msgstr "Grupa balis dostaje model balisy (przytorowe/etcs_balisa) w osi toru, 0,17 m niżej, pochylony z przechyłką toru. Jego położenie, obrót i skalę ustawia się dla zaznaczonego punktu"
+
+msgid "Tilt with the cant"
+msgstr "Pochyl z przechyłką"
+
+msgid "The rotation about z set to the cant of the track at the point, so the model leans as the track does on a curve. A balise of the ETCS gets it by itself as it's placed or moved"
+msgstr "Obrót wokół osi z ustawiony według przechyłki toru w miejscu punktu, żeby model pochylał się jak tor na łuku. Balisa ETCS dostaje go sama przy wstawianiu i przesuwaniu"
