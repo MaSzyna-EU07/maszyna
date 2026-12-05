@@ -378,8 +378,7 @@ void sky_occlusion::apply(tile_result &Result)
 
 void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera, glm::vec3 const &Keylight)
 {
-	auto const level{std::clamp(Global.gfx_skyvisibility, 0, 3)};
-	if ((level != m_level) || ((m_side > 0) && ((m_sun != Global.gfx_skyvisibility_sun) || (m_tunnels != Global.gfx_skyvisibility_tunnels))))
+	if (auto const level{std::clamp(Global.gfx_skyvisibility, 0, 3)}; (level != m_level) || ((m_side > 0) && ((m_sun != Global.gfx_skyvisibility_sun) || (m_tunnels != Global.gfx_skyvisibility_tunnels))))
 	{
 		stop();
 		if (level > 0)
@@ -681,8 +680,7 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 		auto const minx{std::min(A.x, std::min(B.x, C.x))};
 		auto const maxx{std::max(A.x, std::max(B.x, C.x))};
 		auto const minz{std::min(A.z, std::min(B.z, C.z))};
-		auto const maxz{std::max(A.z, std::max(B.z, C.z))};
-		if ((maxx < corner.x) || (minx > opposite.x) || (maxz < corner.y) || (minz > opposite.y))
+		if (auto const maxz{std::max(A.z, std::max(B.z, C.z))}; (maxx < corner.x) || (minx > opposite.x) || (maxz < corner.y) || (minz > opposite.y))
 			return;
 		// whether it faces down: the side of the normals of its vertices (the side it's seen from), its winding taken where they
 		// don't tell
@@ -780,8 +778,7 @@ void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const
 		for (auto const &cell : section->m_cells)
 		{
 			auto const &area{cell.area()};
-			auto const radius{static_cast<double>(area.radius)};
-			if ((area.center.x + radius < low.x) || (area.center.x - radius > high.x) || (area.center.z + radius < low.y) || (area.center.z - radius > high.y))
+			if (auto const radius{static_cast<double>(area.radius)}; (area.center.x + radius < low.x) || (area.center.x - radius > high.x) || (area.center.z + radius < low.y) || (area.center.z - radius > high.y))
 				continue;
 			for (auto const *path : cell.m_paths)
 			{
@@ -840,8 +837,7 @@ void sky_occlusion::gather_submodel(TSubModel *Submodel, std::uint32_t const Alp
 				auto const minx{std::min(pa.x, std::min(pb.x, pc.x))};
 				auto const maxx{std::max(pa.x, std::max(pb.x, pc.x))};
 				auto const minz{std::min(pa.z, std::min(pb.z, pc.z))};
-				auto const maxz{std::max(pa.z, std::max(pb.z, pc.z))};
-				if ((maxx < Corner.x) || (minx > Far.x) || (maxz < Corner.y) || (minz > Far.y))
+				if (auto const maxz{std::max(pa.z, std::max(pb.z, pc.z))}; (maxx < Corner.x) || (minx > Far.x) || (maxz < Corner.y) || (minz > Far.y))
 					continue;
 				glm::vec3 const normal{normalmatrix * glm::dvec3{a.normal + b.normal + c.normal}};
 				auto const geometric{glm::cross(glm::vec3{pb - pa}, glm::vec3{pc - pa})};
@@ -1215,8 +1211,7 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 				auto const sz{Z + static_cast<int>(std::lround(direction.y * distance / texel))};
 				auto const index{at(sx, sz)};
 				auto const t{top[index]};
-				auto const c{ceiling[index]};
-				if (has_ceiling(c) && (c > Origin + 0.05f))
+				if (auto const c{ceiling[index]}; has_ceiling(c) && (c > Origin + 0.05f))
 					high = std::min(high, (c - Origin) / distance);
 				else if (t > Origin)
 					low = std::max(low, (t - Origin) / distance);

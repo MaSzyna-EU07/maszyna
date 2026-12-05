@@ -252,8 +252,7 @@ std::size_t count_lines(std::string const &Text, std::size_t const End)
 // the number of the file in the list of the files of the source, added when it isn't there
 std::size_t file_number(shader_source &Source, std::string const &File)
 {
-	auto const lookup{std::find(Source.files.begin(), Source.files.end(), File)};
-	if (lookup != Source.files.end())
+	if (auto const lookup{std::find(Source.files.begin(), Source.files.end(), File)}; lookup != Source.files.end())
 	{
 		return static_cast<std::size_t>(lookup - Source.files.begin());
 	}

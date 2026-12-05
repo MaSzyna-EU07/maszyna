@@ -78,8 +78,7 @@ std::optional<float> number(std::string_view Text)
 	stream >> value;
 	if (stream.fail())
 		return std::nullopt;
-	char rest;
-	if (stream >> rest)
+	if (char rest; stream >> rest)
 		return std::nullopt;
 	return value;
 }
@@ -231,8 +230,7 @@ void parse_section(std::vector<std::string> const &Tokens, weather_conditions &C
 			if (i < Tokens.size())
 			{
 				auto const kind{lower(Tokens[i])};
-				auto const known{kind == "none" || kind == "rain" || kind == "snow" || kind == "auto" || kind == "automatic"};
-				if (known)
+				if (auto const known{kind == "none" || kind == "rain" || kind == "snow" || kind == "auto" || kind == "automatic"}; known)
 				{
 					++i;
 					Conditions.precipitation = (kind == "none") ? precipitation_type::none : (kind == "rain") ? precipitation_type::rain : (kind == "snow") ? precipitation_type::snow : precipitation_type::automatic;
@@ -626,8 +624,7 @@ std::string to_metar(weather_conditions const &Conditions)
 	auto const knots{static_cast<int>(std::round(Conditions.cloud_wind_speed / 1.5f / KNOTS))};
 	report << std::setfill('0') << std::setw(3) << static_cast<int>(std::round(Conditions.cloud_wind_direction / 10.f) * 10.f) % 360 << std::setw(2) << std::min(knots, 99) << "KT ";
 	auto const fogged{Conditions.groundfog_thickness > 0.f};
-	auto const visibility{fogged ? Conditions.groundfog_visibility : Conditions.visibility};
-	if (visibility >= 10000.f)
+	if (auto const visibility{fogged ? Conditions.groundfog_visibility : Conditions.visibility}; visibility >= 10000.f)
 		report << "9999";
 	else
 		report << std::setw(4) << static_cast<int>(std::round(visibility / 50.f) * 50.f);
@@ -797,8 +794,7 @@ void world_weather::write_globals()
 	auto changed{false};
 	if (m_described_clouds)
 	{
-		auto const overcast{m_current.overcast()};
-		if (overcast != Global.Overcast)
+		if (auto const overcast{m_current.overcast()}; overcast != Global.Overcast)
 		{
 			Global.Overcast = overcast;
 			changed = true;
@@ -872,9 +868,9 @@ void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 		turn -= 360.f * std::round(turn / 360.f);
 		mixed.cloud_wind_direction = m_from.cloud_wind_direction + turn * t;
 		// the same layers change their sizes; different ones fade out and in
-		auto const same{(m_from.clouds.size() == m_target.clouds.size()) &&
-		                std::equal(m_from.clouds.begin(), m_from.clouds.end(), m_target.clouds.begin(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.type == Right.type; })};
-		if (same)
+		if (auto const same{(m_from.clouds.size() == m_target.clouds.size()) &&
+		                    std::equal(m_from.clouds.begin(), m_from.clouds.end(), m_target.clouds.begin(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.type == Right.type; })};
+		    same)
 		{
 			for (std::size_t i = 0; i < mixed.clouds.size(); ++i)
 			{

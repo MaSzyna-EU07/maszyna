@@ -609,8 +609,7 @@ bool editor_mode::apply_waves(std::vector<glm::dvec2> const &Outline)
 
 bool editor_mode::paint_patch(heightmap::surface_patch const &Patch)
 {
-	auto const &layers{m_streamer.manifest().layers};
-	if (Patch.outline.size() < 3 || layers.empty())
+	if (auto const &layers{m_streamer.manifest().layers}; Patch.outline.size() < 3 || layers.empty())
 		return false;
 	// the material as the palette has it, turned and repeated as the surface wants it: another entry of the palette when it differs
 	std::uint16_t layer{0};
@@ -819,16 +818,14 @@ void editor_mode::render_patches_list()
         {
             auto const i{static_cast<std::size_t>(shown[row])};
             ImGui::PushID(static_cast<int>(i));
-            auto const material = patches[i].material.empty() ? std::string(STR_C("default material")) : patches[i].material;
-            if (ImGui::Selectable(format(STR_C("%s, %zu points, %s"), patches[i].name.c_str(), patches[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == m_patch_selected))
+            if (auto const material = patches[i].material.empty() ? std::string(STR_C("default material")) : patches[i].material; ImGui::Selectable(format(STR_C("%s, %zu points, %s"), patches[i].name.c_str(), patches[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == m_patch_selected))
             {
                 if (static_cast<int>(i) != m_patch_selected)
                     m_patch_reoutline.clear(); // another field chosen: the outline put back no longer stands for the one before
                 m_patch_selected = static_cast<int>(i);
             }
             // a texture dropped on an entry becomes the material of that surface
-            std::string name;
-            if (material_drop(name))
+            if (std::string name; material_drop(name))
                 dropped = std::make_pair(i, name);
             ImGui::PopID();
         }
@@ -858,8 +855,7 @@ void editor_mode::render_patches_list()
     ImGui::SetNextItemWidth(220.0f);
     if (ImGui::InputText(STR_C("Material##patch"), buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue))
         patch.material = buffer, changed = true;
-    std::string name;
-    if (material_drop(name))
+    if (std::string name; material_drop(name))
         patch.material = name, changed = true;
     ImGui::SameLine();
     auto const &layers = m_streamer.manifest().layers;
