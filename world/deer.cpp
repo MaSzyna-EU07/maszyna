@@ -642,23 +642,24 @@ bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &Train, double c
 		remove_deer(Animal.model);
 		return true;
 	}
+	using enum deer_state;
 	switch (Animal.state)
 	{
-	case deer_state::grazing:
+	case grazing:
 		// the train the time to get away from it (deer.reactiontime) off, or the horn: the faster the train, the sooner
 		if ((Horn && (distance < Global.deer_hornrange)) || (distance < std::max(static_cast<double>(Global.deer_reactiondistance), Speed * Global.deer_reactiontime)))
 		{
 			alarm(Animal, Train, Now);
 		}
 		break;
-	case deer_state::alarmed:
+	case alarmed:
 		if (Now >= Animal.time)
 		{
 			change_deer(Animal.model, Animal.heading, Startle, Animal.clip, Startframe, Animal.time, false);
-			Animal.state = deer_state::startled;
+			Animal.state = startled;
 		}
 		break;
-	case deer_state::startled:
+	case startled:
 		if (Now >= Animal.time + Startletime)
 		{
 			Animal.time += Startletime;
@@ -666,14 +667,14 @@ bool simulation::deer_herd::tend(deer &Animal, glm::dvec3 const &Train, double c
 			flee(Animal);
 		}
 		break;
-	case deer_state::fleeing:
+	case fleeing:
 		if (run(Animal, Now))
 		{
 			// grazing again, where it stopped, from the moment of the grazing the flight ends in
 			Animal.frame = Grazeafter * Grazing.fps + Startframe;
 			Animal.time += Flighttime;
 			change_deer(Animal.model, Animal.heading, Grazing, 0, Animal.frame, Animal.time, false);
-			Animal.state = deer_state::resting;
+			Animal.state = resting;
 		}
 		break;
 	default:

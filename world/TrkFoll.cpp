@@ -181,7 +181,8 @@ int TTrackFollower::CrossEntry( TTrack const &Cross, int const Wish, int const E
 
     auto const joint { End ? pCurrentSegment->FastGetPoint_1() : pCurrentSegment->FastGetPoint_0() };
     auto const starts_here = [&]( int const Code ) {
-        glm::dvec3 point, direction;
+        glm::dvec3 point;
+        glm::dvec3 direction;
         return cross_start( Cross, Code, point, direction ) && glm::distance( point, joint ) < cross_reach; };
 
     if( Owner != nullptr ) {
@@ -201,7 +202,8 @@ int TTrackFollower::CrossEntry( TTrack const &Cross, int const Wish, int const E
     auto nearest { cross_reach };
     for( int way = 1; way <= cross_count( Cross ); ++way ) {
         for( auto const code : { way, -way } ) {
-            glm::dvec3 point, direction;
+            glm::dvec3 point;
+            glm::dvec3 direction;
             if( cross_start( Cross, code, point, direction ) ) {
                 nearest = std::min( nearest, glm::distance( point, joint ) );
             }
@@ -215,7 +217,8 @@ int TTrackFollower::CrossEntry( TTrack const &Cross, int const Wish, int const E
     auto straightest { -2.0 };
     for( int way = 1; way <= cross_count( Cross ); ++way ) {
         for( auto const code : { way, -way } ) {
-            glm::dvec3 point, direction;
+            glm::dvec3 point;
+            glm::dvec3 direction;
             if( false == cross_start( Cross, code, point, direction )
              || glm::distance( point, joint ) > nearest + 0.05 ) {
                 continue;

@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "utilities/lazyrandom.h"
 #include "widgets/map_objects.h"
 #include "physics/vehicle.h"
 
@@ -962,6 +963,9 @@ whois_event::run_() {
         return;
     }
 
+    // the question asked of the vehicle (world/whoismode.h), +56 asks what +40 asks
+    auto const question { whois::question_of( m_input.flags ) };
+
     for( auto &target : m_targets ) {
         auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
@@ -973,10 +977,8 @@ whois_event::run_() {
         // +16: load type, load amount, max load amount
         // +8: destination, direction, engine power
         // +0: train name, station count, stop on next station
-        if( ( m_input.flags & ( flags::whois_name | flags::whois_load | flags::mode_alt ) )
-            == ( flags::whois_name | flags::whois_load ) ) {
-            // +48 (the whois_name | whois_load combination was unused; +56, same with mode_alt
-            // set, stays free for a future mode)
+        if( question == whois::question::station_after_next ) {
+            // +48
             // the timetable entry one past the next stop, and whether the train stops there
             auto const *owner { (
                 m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
@@ -1001,10 +1003,10 @@ whois_event::run_() {
                 + "[X], "
                 + "[stop there: " + ( aheadstop != 0 ? "yes" : "no" ) + "]" );
         }
-        else if( m_input.flags & flags::whois_name ) {
+        else if( question == whois::question::next_station || question == whois::question::vehicle_name ) {
             // +32 or +40
             // next station name
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::next_station ) {
                 auto const *owner { (
                     m_activator->Mechanik != nullptr && m_activator->Mechanik->primary() ?
                         m_activator->Mechanik :
@@ -1045,10 +1047,10 @@ whois_event::run_() {
                     + "[X]" );
             }
         }
-        else if( m_input.flags & flags::whois_load ) {
+        else if( question == whois::question::vehicle_type || question == whois::question::load ) {
             // +16 or +24
             // jeśli pytanie o ładunek
-            if( m_input.flags & flags::mode_alt ) {
+            if( question == whois::question::vehicle_type ) {
                 // jeśli typ pojazdu
                 // TODO: define and recognize individual request types
                 auto const owner { (
@@ -1092,7 +1094,7 @@ whois_event::run_() {
             }
         }
         // +8
-        else if( m_input.flags & flags::mode_alt ) { // jeśli miejsce docelowe pojazdu
+        else if( question == whois::question::destination ) { // jeśli miejsce docelowe pojazdu
             targetcell->UpdateValues(
                 m_activator->asDestination, // adres docelowy
                 m_activator->DirectionGet(), // kierunek pojazdu względem czoła składu (1=zgodny,-1=przeciwny)
@@ -1986,6 +1988,12 @@ switch_event::run_() {
     for( auto &target : m_targets ) {
         auto *targettrack { static_cast<TTrack *>( std::get<scene::basic_node *>( target ) ) };
         if( targettrack == nullptr ) { continue; }
+        // a switch run through stays as the wheels left it, out of use until checked (physics.derailment new with
+        // physics.derailment.runthrough yes)
+        if( targettrack->eType == tt_Switch
+         && targettrack->throw_refused( m_switchstate ) ) {
+            continue;
+        }
         // event effect code
         targettrack->Switch(
             m_switchstate,
@@ -2452,10 +2460,24 @@ event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &L
 void
 event_manager::update() {
 
+    auto const owndraws { Global.test.skip_assets() };
+    if( owndraws ) {
+        ++m_drawframe;
+        m_drawruns.clear();
+    }
     // process currently queued events
     CheckQuery();
     // test list of global events for possible new additions to the queue
+    lazy_random_engine engine;
+    auto *const mainengine { thread_lazy_random_engine() };
     for( auto *launcher : m_launcherqueue ) {
+        if( owndraws ) {
+            // a test run without the assets: the launcher draws from an engine of its own, see m_drawframe
+            engine.engine.reset();
+            engine.seed[ 0 ] = own_draw_seed( m_drawframe, 4 );
+            engine.seed[ 1 ] = own_draw_key( launcher->name() );
+            set_thread_lazy_random_engine( &engine );
+        }
         if( launcher->Event1 == nullptr ) {
             // nothing to launch, unless the event is in a region of the logic not loaded yet
             update_deferred_launcher( *launcher );
@@ -2475,6 +2497,7 @@ event_manager::update() {
 			}
 		}
     }
+    set_thread_lazy_random_engine( mainengine );
 }
 
 void
@@ -2736,7 +2759,19 @@ event_manager::CheckQuery() {
         if( false == m_workevent->m_ignored && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
-            m_workevent->run();
+            if( Global.test.skip_assets() ) {
+                // a test run without the assets: the run draws from an engine of its own, see m_drawframe
+                lazy_random_engine engine;
+                engine.seed[ 0 ] = own_draw_seed( m_drawframe, 3 );
+                engine.seed[ 1 ] = own_draw_key( m_workevent->m_name ) + 0x9e3779b9u * m_drawruns[ m_workevent ]++;
+                auto *const mainengine { thread_lazy_random_engine() };
+                set_thread_lazy_random_engine( &engine );
+                m_workevent->run();
+                set_thread_lazy_random_engine( mainengine );
+            }
+            else {
+                m_workevent->run();
+            }
         } // if (tmpEvent->bEnabled)
     } // while
     return true;

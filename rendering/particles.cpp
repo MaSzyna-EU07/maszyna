@@ -335,7 +335,8 @@ smoke_source::initialize( smoke_particle &Particle ) {
     Particle.position = location();
 
     if( m_ownertype == owner_type::vehicle ) {
-        float velocityscale, opacityscale;
+        float velocityscale;
+        float opacityscale;
         launch_scales( velocityscale, opacityscale );
         Particle.opacity *= opacityscale;
         Particle.velocity *= velocityscale;
@@ -430,7 +431,8 @@ smoke_source::update_gpu( double const Timedelta, bool const Onlydespawn ) {
     m_gpu.location = here;
     m_gpu.started = true;
 
-    float velocityscale, opacityscale;
+    float velocityscale;
+    float opacityscale;
     launch_scales( velocityscale, opacityscale );
     for( int limit = value_limit::min; limit <= value_limit::max; ++limit ) {
         m_gpu.inclination[ limit ] = glm::radians( m_emitter.inclination[ limit ] );

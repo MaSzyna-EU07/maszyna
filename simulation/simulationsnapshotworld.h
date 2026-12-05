@@ -17,6 +17,9 @@ http://mozilla.org/MPL/2.0/.
 class TDynamicObject;
 class TTrack;
 class basic_event;
+namespace bufferstop {
+struct installation;
+}
 
 // the simulation snapshot of the running game: taken from the scenery as it is, and put over a scenery just loaded.
 // the text of the file is in simulationsnapshot.h; the parts kept by a vehicle and by its driver are with those classes
@@ -70,6 +73,8 @@ void update();
 // names of the things of the scenery, as the entries of a snapshot give them (reference())
 std::string track_reference(TTrack const *Track);
 TTrack *find_track(std::string const &Reference);
+// the track the buffer stop stands at the end of, nullptr if none has it (physics/bufferstop.h)
+TTrack const *buffer_stop_track(bufferstop::installation const *Stop);
 std::string vehicle_reference(TDynamicObject const *Vehicle);
 TDynamicObject *find_vehicle(std::string const &Reference);
 // an event is named by its name and, among the events sharing that name, its place

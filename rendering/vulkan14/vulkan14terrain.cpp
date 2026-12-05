@@ -70,7 +70,7 @@ vulkan14_texture &terrain_materials::texture(texture_handle const Handle)
 	return static_cast<vulkan14_texture &>(m_textures.texture(Handle));
 }
 
-std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name)
+std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name) const
 {
 	image_desc desc;
 	desc.format = Format;
@@ -166,7 +166,7 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 	target.adopt(map, m_resources->sampling->repeat_aniso);
 }
 
-void terrain_materials::let_go(array_images &Images)
+void terrain_materials::let_go(array_images &Images) const
 {
 	if (Images.layers.empty() && (Images.map == nullptr))
 	{

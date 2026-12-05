@@ -813,6 +813,12 @@ void roadpoint_node::prepare()
 	{
 		return;
 	}
+	if (Global.test.skip_road_traffic())
+	{
+		// a test run without the assets has no road vehicles (test.roadtraffic)
+		m_prepared = true;
+		return;
+	}
 	if (false == m_bound)
 	{
 		bind();

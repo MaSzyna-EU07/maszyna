@@ -1122,6 +1122,27 @@ debug_panel::update_section_engine( std::vector<text_line> &Output ) const {
         }
         Output.emplace_back( "Inverter:\n frequency: " + to_string( physics.inductionMotor.inverterFrequency, 2 ), Global.UITextColor );
     }
+    // the genset of a dual-mode vehicle
+    if( physics.Genset.fitted() ) {
+        auto const &genset { physics.Genset };
+        auto const state { (
+            genset.fault != physics::genset_device::fault_t::none ? "fault" :
+            genset.is_cranking ? "starting" :
+            genset.is_active ? "running" :
+            "stopped" ) };
+        std::string parameterstext = std::string( "genset      " ) + state + ( physics.GensetSelected() ? ", traction" : "" );
+        std::vector< std::pair <std::string, double> > const gensetvalues {
+            { "  rpm: ", genset.sound_rpm() },
+            { " volt: ", genset.voltage },
+            { "power: ", genset.output },
+            { "f_act: ", genset.fuel_flow },
+            { "f_tot: ", genset.fuel_used } };
+        for( auto const &[parametername, parametervalue] : gensetvalues ) {
+            parameterstext += "\n" + parametername + to_string( parametervalue, 2, 9 );
+        }
+        parameterstext += "\nlevel: " + ( genset.has_tank() ? to_string( genset.fuel_level, 2, 9 ) : std::string( "        -" ) );
+        Output.emplace_back( parameterstext, Global.UITextColor );
+    }
     // diesel engine data
     if( physics.EngineType == TEngineType::DieselEngine ) {
 

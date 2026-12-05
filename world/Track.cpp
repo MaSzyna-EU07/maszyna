@@ -797,6 +797,11 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
                 m_cwr = track_buckle::read_cwr( values );
             }
         }
+        else if( str == "bufferstop1" || str == "bufferstop2" ) {
+            // bufferstop<n> <kind>[;<a>[;<b>[;<setback>]]]: a buffer stop at the end n of the track, see physics/bufferstop.h.
+            // checked once the tracks are joined (path_table::InitBufferStops()); the semicolons stay in the token
+            m_bufferstopattributes[ str.back() - '1' ] = parser->getToken<std::string>( false, "\n\r\t " );
+        }
         else if( str == "friction" ) {
             // memory cell holding friction value modifiers
             m_friction.first = parser->getToken<std::string>();
@@ -2305,12 +2310,45 @@ double TTrack::nose_throw() const {
 
 namespace {
 
+// the vehicle (o) ran through the switch, its blades pushed over already: the switch is damaged, the log and the scenery
+// told, and a vehicle that did it too fast derails (physics.derailment new)
+void mark_run_through( TTrack &Track, TDynamicObject &o ) {
+
+    auto const speed { o.GetVelocity() };
+    Track.SwitchExtension->m_runthrough = true;
+    WriteLog( switch_fork::run_through_text( Track.name(), o.name(), speed ) );
+    simulation::State.report_run_through( Track, o, speed );
+    if( false == switch_fork::run_through_derails( speed )
+     || o.physics->DamageFlag.HasAll( VehicleDamage::derailed )
+     || DebugModeFlag ) {
+        return;
+    }
+    auto const rules { switch_fork::configured_rules() };
+    auto const why { std::format(
+        "running through switch \"{}\" set the other way at {:.0f} km/h, more than the {:.0f} km/h its blades and lock are taken to stand",
+        Track.name(), speed, switch_fork::run_through_speed ) };
+    if( rules.derails ) {
+        o.physics->derail_at_switch( 0, derailment::reason::run_through, why );
+    }
+    else if( rules.tells_derail ) {
+        WriteLog( "derailment monitor: " + o.name() + " derailed " + why );
+    }
+}
+
 // the switch run through against the way it's set: the event of that queued, the blades pushed over, a vehicle derailed at a movable nose
-void trail_switch( TTrack &Track, int const i, TDynamicObject const *o ) {
+void trail_switch( TTrack &Track, int const i, TDynamicObject *o ) {
 
     if( i == Track.SwitchExtension->CurrentIndex ) {
         return;
     }
+    // a vehicle running on the rails of the scenery: not one laid onto the tracks as the scenery loads, nor one at a stand
+    auto const runsthrough {
+        o != nullptr
+     && simulation::is_ready
+     && ( Track.iCategoryFlag & 1 ) != 0
+     && TestFlag( o->physics->CategoryFlag, 1 )
+     && o->GetVelocity() > 0.01
+     && switch_fork::runs_through( i, Track.SwitchExtension->CurrentIndex ) };
     switch (i)
     {
     case 0:
@@ -2330,9 +2368,37 @@ void trail_switch( TTrack &Track, int const i, TDynamicObject const *o ) {
         // the wheels can't push the nose of the frog over, the vehicle runs off the rails at it
         o->physics->Derail( TRAILED_SWITCH );
     }
+    if( runsthrough ) {
+        mark_run_through( Track, *o );
+    }
 }
 
 } // namespace
+
+bool TTrack::run_through() const {
+
+    return eType == tt_Switch && SwitchExtension != nullptr && SwitchExtension->m_runthrough;
+}
+
+bool TTrack::throw_refused( int const State ) {
+
+    if( false == run_through()
+     || ( State & 1 ) == SwitchExtension->CurrentIndex ) {
+        return false;
+    }
+    auto const rules { switch_fork::configured_rules() };
+    if( false == SwitchExtension->m_throwrefusaltold ) {
+        if( rules.refuses_throws ) {
+            SwitchExtension->m_throwrefusaltold = true;
+            WriteLog( "switch " + name() + " was run through: out of use until checked, its throws refused" );
+        }
+        else if( rules.tells_damage ) {
+            SwitchExtension->m_throwrefusaltold = true;
+            WriteLog( "derailment monitor: switch " + name() + " was run through, physics.derailment new refuses its throws" );
+        }
+    }
+    return rules.refuses_throws;
+}
 
 bool TTrack::SwitchForced(int i, TDynamicObject *o)
 { // rozprucie rozjazdu
@@ -2945,6 +3011,11 @@ TTrack::export_as_text_( std::ostream &Output ) const {
     Output << track_uneven::write_attribute( m_uneven, eType == tt_Switch );
     if( eType == tt_Normal && iCategoryFlag == 1 ) {
         Output << track_buckle::write_buckle( m_buckledeclared ) << track_buckle::write_cwr( m_cwr );
+    }
+    for( std::size_t end = 0; end < m_bufferstopattributes.size(); ++end ) {
+        if( false == m_bufferstopattributes[ end ].empty() ) {
+            Output << "bufferstop" << end + 1 << ' ' << m_bufferstopattributes[ end ] << ' ';
+        }
     }
     if( false == m_friction.first.empty() ) {
         Output << "friction " << m_friction.first << ' ';

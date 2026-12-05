@@ -261,6 +261,18 @@ jobs:
             -Recurse `
             -Force
 
+          # the data the code ships itself, such as the catalogue of the power lines
+          New-Item `
+            -ItemType Directory `
+            -Force `
+            -Path "$output/data" | Out-Null
+
+          Copy-Item `
+            -Path "data/*" `
+            -Destination "$output/data" `
+            -Recurse `
+            -Force
+
           # the Python 3 version of the module every cab screen builds on; the game data still has the Python 2 one
           New-Item `
             -ItemType Directory `
@@ -690,9 +702,10 @@ jobs:
           
       - name: Copy shaders and translations
         run: |
-          mkdir -p build/bin/shaders build/bin/lang build/bin/python/local
+          mkdir -p build/bin/shaders build/bin/lang build/bin/data build/bin/python/local
           cp -R shaders/. build/bin/shaders/
           cp -R lang/. build/bin/lang/
+          cp -R data/. build/bin/data/
           # the Python 3 version of the module every cab screen builds on; the game data still has the Python 2 one
           cp -R staticFiles/python/local/. build/bin/python/local/
 

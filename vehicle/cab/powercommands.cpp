@@ -418,18 +418,15 @@ void TTrain::OnCommand_motorconnectorsopen(TTrain *Train, command_data const &Co
 			OnCommand_motorconnectorsclose(Train, Command);
 		}
 	}
-	else if (Command.action == GLFW_RELEASE)
+	else if (Command.action == GLFW_RELEASE && Train->controlled->lineContactors.config.switchType != "toggle")
 	{
 		// button released
-		if (Train->controlled->lineContactors.config.switchType != "toggle")
-		{
-			// default button type (impulse) ceases its work on button release
-			// visual feedback
-			Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
+		// default button type (impulse) ceases its work on button release
+		// visual feedback
+		Train->ggStLinOffButton.UpdateValue(0.0, Train->dsbSwitch);
 
-			Train->controlled->lineContactors.ForceOpen(false);
-			Train->set_paired_open_motor_connectors_button(false);
-		}
+		Train->controlled->lineContactors.ForceOpen(false);
+		Train->set_paired_open_motor_connectors_button(false);
 	}
 }
 
@@ -531,7 +528,6 @@ void TTrain::OnCommand_motoroverloadrelayreset(TTrain *Train, command_data const
 		{
 			WriteLog("Motor Overload Relay Reset button is missing, or wasn't defined");
 		}
-		//        return;
 	}
 
 	if (Command.action == GLFW_PRESS)

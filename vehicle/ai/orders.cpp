@@ -123,10 +123,17 @@ std::string TController::OrderCurrent() const
 				    STR_C("the engine plus %d next vehicles"), // TODO: implement plural forms
                     count );
             }
-            auto const countstring { (
-				count == 0 ? STR("the engine") :
-				count == 1 ? STR("the engine plus the next vehicle") :
-                orderbuffer.data() ) };
+            // a copy, the buffer gets overwritten below
+            std::string countstring;
+            if( count == 0 ) {
+                countstring = STR("the engine");
+            }
+            else if( count == 1 ) {
+                countstring = STR("the engine plus the next vehicle");
+            }
+            else {
+                countstring = orderbuffer.data();
+            }
 
             std::snprintf(
                 orderbuffer.data(), orderbuffer.size(),
@@ -284,30 +291,10 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
             iDirectionOrder = (v.x * d.x + v.z * d.z) * NewValue1 > 0 ?
                                   1 :
                                   -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
-            /*
-              if (NewValue1!=0.0) //jeśli ma jechać
-               if (iDirectionOrder==0) //a kierunek nie był określony (normalnie określany przez
-              reardriver/headdriver)
-                iDirectionOrder=NewValue1>0?1:-1; //ustalenie kierunku jazdy względem sprzęgów
-               else
-                if (NewValue1<0) //dla ujemnej prędkości
-                 iDirectionOrder=-iDirectionOrder; //ma jechać w drugą stronę
-            */
             if (aiControlled) // jeśli prowadzi komputer
                 Activation(); // umieszczenie obsługi we właściwym członie, ustawienie nawrotnika w
             // przód
         }
-        /*
-          else
-           if (!iDirectionOrder)
-          {//jeśli nie ma kierunku, trzeba ustalić
-           if (occupied->V()!=0.0)
-            iDirectionOrder=occupied->V()>0?1:-1;
-           else
-            iDirectionOrder=occupied->CabOccupied();
-           if (!iDirectionOrder) iDirectionOrder=1;
-          }
-        */
         // jeśli wysyłane z Trainset, to wszystko jest już odpowiednio ustawione
         // if (!NewLocation) //jeśli wysyłane z Trainset
         // if (occupied->CabActive*occupied->V()*NewValue1<0) //jeśli zadana prędkość niezgodna z
@@ -353,11 +340,6 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
 
     if (NewCommand == "SetProximityVelocity")
     {
-        /*
-          if (SetProximityVelocity(NewValue1,NewValue2))
-           if (NewLocation)
-            vCommandLocation=*NewLocation;
-        */
         return true;
     }
 
@@ -365,13 +347,11 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
     { // uruchomienie jazdy manewrowej bądź zmiana prędkości
         if (NewLocation)
             vCommandLocation = *NewLocation;
-        // if (OrderList[OrderPos]=Obey_train) and (NewValue1<>0))
         if (false == iEngineActive)
             OrderNext(DriverOrder::prepareEngine); // trzeba odpalić silnik najpierw
         OrderNext(DriverOrder::shunt); // zamieniamy w aktualnej pozycji, albo dodajey za odpaleniem silnika
         if (NewValue1 != 0.0)
         {
-            // if (iVehicleCount>=0) WriteLog("Skasowano ilosć wagonów w ShuntVelocity!");
             iVehicleCount = -2; // wartość neutralna
             CheckVehicles(); // zabrać to do OrderCheck()
         }
@@ -445,7 +425,6 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
             OrderNext( DriverOrder::prepareEngine ); // trzeba odpalić silnik najpierw
         }
         OrderNext( DriverOrder::obeyTrain );
-        // if (NewValue1>0) TrainNumber=floor(NewValue1); //i co potem ???
         OrderCheck(); // jeśli jazda pociągowa teraz, to wykonać niezbędne operacje
 
         return true;
@@ -960,10 +939,6 @@ TController::UpdateObeyTrain() {
             else {
                 // radio message
                 tsGuardSignal.owner( pVehicle );
-/*
-                tsGuardSignal.offset( { 0.f, 2.f, pVehicle->physics->Dim.L * 0.4f * ( pVehicle->physics->CabOccupied() < 0 ? -1 : 1 ) } );
-                tsGuardSignal.play( sound_flags::exclusive );
-*/
                 simulation::radio_message( &tsGuardSignal, iGuardRadio );
                 // NOTE: we can't rely on is_playing() check as sound playback is based on distance from local camera
                 fActionTime = -5.0; // niech trochę potrzyma
@@ -1116,11 +1091,6 @@ TController::UpdateDisconnect() {
                     // update trainset state
                     CheckVehicles( DriverOrder::disconnect );
                     // potentially remove coupler adapter
-/*
-                    if( decoupledvehicle->physics->Couplers[ decoupledend ].has_adapter() ) {
-                        decoupledvehicle->remove_coupler_adapter( decoupledend );
-                    }
-*/
                     if( pVehicles[ VehicleEnd::front ]->physics->Couplers[ decoupledend ].has_adapter() ) {
                         cue_action( driver_hint::couplingadapterremove, decoupledend );
                     }
@@ -1140,12 +1110,7 @@ TController::UpdateDisconnect() {
             // jeśli w miarę został zahamowany (ciśnienie mniejsze niż podane na pozycji 3, zwyle 0.37)
             else {
                 WriteLog( "Uncoupling [" + occupied->Name + "]: direction change" );
-/* // TODO: test if this block is needed
-                if( BrakeSystem == TBrakeSystem::ElectroPneumatic ) {
-                    // wyłączenie EP, gdy wystarczy (może nie być potrzebne, bo na początku jest)
-                    occupied->BrakeLevelSet( 0 );
-                }
-*/
+                // TODO: check whether the electro-pneumatic brake has to be released here before the direction change
                 iDirectionOrder = -iDirection; // zmiana kierunku jazdy na przeciwny (dociskanie)
                 drivingFlags.press = true; // następnie będzie dociskanie
             }
@@ -1177,7 +1142,6 @@ TController::handle_engine() {
     // HACK: activate route scanning if an idling vehicle is activated by a human user
     if( OrderCurrentGet() == DriverOrder::waitForOrders
      && false == iEngineActive
-//     && ( false == AIControllFlag )
      && true == occupied->lowVoltage.Is24vAvailable() ) {
         OrderNext( DriverOrder::prepareEngine );
     }
