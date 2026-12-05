@@ -1074,6 +1074,8 @@ void main()
             float reflectivity = param[1].z;
             float specularity = (tex_color.r + tex_color.g + tex_color.b) * 0.5;
             legacy_gloss();
+            // the snow lying on the scenery doesn't lie on the glass
+            snow_receiver = false;
             fragcolor = apply_lights(fragcolor, fragnormal, tex_color.rgb, reflectivity, specularity, shadow_tone);
         }
         vec4 color = vec4(fragcolor, glassA);
