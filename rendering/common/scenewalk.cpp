@@ -231,11 +231,6 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
     }
     // HACK: reduce light level for vehicle interior if there's strong global lighting source
     if( false == Alpha ) {
-/*
-        auto const luminance { static_cast<float>( std::min(
-            ( Dynamic->fShade > 0.0 ? Dynamic->fShade * Global.fLuminance : Global.fLuminance ),
-            Global.fLuminance - 0.5 * ( std::max( 0.3, Global.fLuminance - Global.Overcast ) ) ) ) };
-*/
         auto const luminance{ static_cast<float>(
             0.5
             * ( std::max(
@@ -838,10 +833,6 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
                 // TBD, TODO: bind offset value with setting variable?
                 sq(EU07_REFLECTIONFIDELITYOFFSET)
                 + glm::length2( ( data.area.center - m_renderpass.pass_camera.position() ) );
-/*
-                // TBD: take into account distance multipliers?
-                / Global.fDistanceFactor;
-*/
             break;
         }
 		default:
@@ -2349,10 +2340,6 @@ void scene_walk::Render(TSubModel *Submodel)
 			::glPopMatrix();
 		}
 	}
-	/*
-	    if( Submodel->b_Anim < at_SecondsJump )
-	        Submodel->b_Anim = at_None; // wyłączenie animacji dla kolejnego użycia subm
-	*/
 	if (Submodel->Next)
 		if (Submodel->iAlpha & Submodel->iFlags & 0x1F000000)
 			Render(Submodel->Next); // dalsze rekurencyjnie
@@ -3457,10 +3444,6 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			::glPopMatrix();
 		}
 	}
-	/*
-	    if( Submodel->b_aAnim < at_SecondsJump )
-	        Submodel->b_aAnim = at_None; // wyłączenie animacji dla kolejnego użycia submodelu
-	*/
 	if (Submodel->Next != nullptr)
 		if (Submodel->iAlpha & Submodel->iFlags & 0x2F000000)
 			Render_Alpha(Submodel->Next);

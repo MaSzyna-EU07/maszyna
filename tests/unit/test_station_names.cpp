@@ -85,6 +85,29 @@ bool matched_now(std::string const &Text, bool const Event, std::string const &N
 	return stop_point_is_for(text_seen(Text, Event), Nextstop);
 }
 
+// the W4 of the text, with the event and without it, matched now whenever it was before; the matches and those new counted
+void checkStopPoint(std::string const &Nextstop, std::string const &Name, std::string const &Text, int &Matches, int &Gained) {
+	auto const &nextstop{Nextstop};
+	auto const &name{Name};
+	auto const &text{Text};
+	for (auto const event : {true, false}) {
+		CAPTURE(nextstop);
+		CAPTURE(text);
+		CAPTURE(event);
+		auto const before{matched_before(text, event, nextstop)};
+		auto const now{matched_now(text, event, nextstop)};
+		// nothing is lost
+		CHECK((false == before || now));
+		// and nothing changes for the spellings the comparison never told apart: a name without polish letters
+		// and without spaces
+		if (name == station_ascii(name) && name.find(' ') == std::string::npos) {
+			CHECK(before == now);
+		}
+		Matches += (now ? 1 : 0);
+		Gained += (now && false == before ? 1 : 0);
+	}
+}
+
 } // namespace
 
 TEST_CASE("station names: the ascii form takes the marks off the polish letters and nothing else") {
@@ -253,22 +276,7 @@ TEST_CASE("station names: every W4 the driver matched before is matched now") {
 		for (auto const &name : names) {
 			for (auto const *suffix : {"", "#W4-1"}) {
 				auto const text{"PassengerStopPoint:" + name + suffix};
-				for (auto const event : {true, false}) {
-					CAPTURE(nextstop);
-					CAPTURE(text);
-					CAPTURE(event);
-					auto const before{matched_before(text, event, nextstop)};
-					auto const now{matched_now(text, event, nextstop)};
-					// nothing is lost
-					CHECK((false == before || now));
-					// and nothing changes for the spellings the comparison never told apart: a name without polish letters
-					// and without spaces
-					if (name == station_ascii(name) && name.find(' ') == std::string::npos) {
-						CHECK(before == now);
-					}
-					matches += (now ? 1 : 0);
-					gained += (now && false == before ? 1 : 0);
-				}
+				checkStopPoint(nextstop, name, text, matches, gained);
 			}
 		}
 	}

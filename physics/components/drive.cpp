@@ -356,8 +356,7 @@ public:
 		vehicle.EnginePower = (vehicle.diesel.standingMoment + vehicle.Mm()) * vehicle.enrot * (2.0 * M_PI / 1000.0);
 		if (vehicle.MainCtrlPowerPos() > 1)
 		{
-			// dodatkowe opory z powodu sprezarki}
-			//                dmoment -= diesel.standingMoment * ( 0.2 * enrot / diesel.maxRevolutions ); //yB: skąd to w ogóle się bierze?!
+			// dodatkowe opory z powodu sprezarki
 		}
 		return 0.0;
 	}
