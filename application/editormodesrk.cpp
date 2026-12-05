@@ -1415,7 +1415,7 @@ void srk_tool::render_station()
 			// a km typed here is the station's alone: the one of the line serves the posts and the next stations too
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(1);
-			if (ImGui::SmallButton(STR_C("Set the km of the line (X)")))
+			if (ImGui::SmallButton(ui::with_key(STR_C("Set the km of the line"), editor_commands::command::tracks_kilometrage)))
 				m_guide.open_kilometrage();
 			item_tooltip("The km typed above is this station's alone. Set with the Kilometrage tool, the km of the line serves this station, the next ones and the hectometre posts, typed once");
 		}

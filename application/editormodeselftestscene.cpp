@@ -375,7 +375,11 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		std::string what;
 		std::string mode;
-		words >> what >> mode;
+		// the title of a menu may have spaces: the rest of the line
+		if (command == "menuopen")
+			std::getline(words >> std::ws, what);
+		else
+			words >> what >> mode;
 		ui::item_place place;
 		std::string label{what};
 		if (command == "menuopen")

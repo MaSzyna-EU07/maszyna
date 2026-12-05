@@ -608,7 +608,7 @@ void editor_mode::render_switch_designer()
 		if (designer.picking)
 			designer.clicks.clear();
 	}
-	item_tooltip("Measures a switch off the orthophoto: click its points in the view, in the top view (O) they're best seen. The orthophoto is turned on in the layers");
+	item_tooltip("Measures a switch off the orthophoto: click its points in the view, in the top view (F7) they're best seen. The orthophoto is turned on in the layers");
 	if (designer.clicks.size() >= 3)
 	{
 		ImGui::Checkbox(STR_C("Show on the view"), &designer.on_view);

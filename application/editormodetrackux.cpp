@@ -655,7 +655,7 @@ editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
 				intent.track = under.track;
 				intent.path = under.path;
 				if (shift)
-					return make(kind::select, "Click: the Parallel tool (N) with this track");
+					return make(kind::select, "Click: the Parallel tool (Ctrl+Shift+N) with this track");
 				return make(kind::lay, "Click: start on the ground beside this track. Shift+click: a parallel track to it, T: a switch into it");
 			}
 		return make(kind::lay, lay.points.empty() ? "Click: start of the new track" : "Click: lay the track to here");

@@ -650,7 +650,7 @@ void hekto_tool::render_options()
 		{
 			// no km of the line yet: the one typed below is of the posts alone
 			ImGui::TextWrapped("%s", STR_C("The line has no km set yet: the posts count from the km typed here"));
-			if (ImGui::SmallButton(STR_C("Set the km of the line (X)")))
+			if (ImGui::SmallButton(ui::with_key(STR_C("Set the km of the line"), editor_commands::command::tracks_kilometrage)))
 				m_guide.open_kilometrage();
 			item_tooltip("Set with the Kilometrage tool, the km of the line serves the posts, the stations and the block signals, typed once");
 		}

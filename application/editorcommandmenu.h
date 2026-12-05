@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace ui
@@ -23,6 +24,15 @@ namespace ui
 bool command_menu_item(editor_commands::command const Id, bool const Enabled, std::optional<bool> const Checked = std::nullopt);
 // the tooltip of a command, for the item just drawn: the name with the key, then what it does
 void command_tooltip(editor_commands::command const Id);
+// the text with the key of the command after it, "Lay track (Ctrl+Shift+L)", kept for the whole run: the buttons and the tables
+// which hold their names as C strings take it as they took the translated text
+char const *with_key(char const *Text, editor_commands::command const Id);
+
+// a submenu of choices which a command goes round (the tracks in the top view, the colours of the tracks): its icon, its name and the
+// tooltip of the command. Title: the name before it's translated, for the self-test. returns: open, as ImGui::BeginMenu
+bool command_submenu(editor_commands::command const Id, char const *Title, char const *Text);
+// the name of an entry without an icon, moved to line up with the names of the entries which have one
+std::string menu_label(char const *Text);
 
 // where an entry or the title of a menu was drawn last, in the frame given: for the self-test, which clicks them as the user would
 struct item_place

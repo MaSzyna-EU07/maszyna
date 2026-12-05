@@ -2262,7 +2262,7 @@ void editor_mode::render_bend()
 				}
 				if (platform_model(source.file))
 					platform_distance();
-				auto const bend{ImGui::Button(STR_C("Bend it along the track  (B)"), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.3f))};
+				auto const bend{ImGui::Button(ui::with_key(STR_C("Bend it along the track"), editor_commands::command::bend_along), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.3f))};
 				if (ImGui::IsItemHovered())
 					ImGui::SetTooltip("%s", STR_C("The model stays where it stands and bends with the track; Ctrl+Z gives it back"));
 				ImGui::PushID("bendmore");

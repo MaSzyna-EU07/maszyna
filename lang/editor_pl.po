@@ -16692,6 +16692,7 @@ msgstr "%s obrysowane na nowo, Ctrl+Z cofa"
 
 msgid "Puts the outline of the field back as the outline being drawn; cut out again, it changes this field"
 msgstr "Wstawia obrys pola z powrotem jako rysowany obrys; wycięcie go zmienia to pole"
+
 msgid "Camera speed"
 msgstr "Prędkość kamery"
 
@@ -16905,6 +16906,7 @@ msgstr "Edytor sam rysuje kursor myszy w obrazie, żeby widzieli go oglądający
 
 msgid "The light and the dark colours lay the editor out as islands over the view: the docks are taken apart and their windows float. Back in the green or the amber colours the windows go back to the docks they had before."
 msgstr "Jasne i ciemne kolory układają edytor w wyspy nad widokiem: doki są rozbierane, a ich okna pływają. Po powrocie do zielonych albo bursztynowych kolorów okna wracają do doków, w których były wcześniej."
+
 msgid "Preparing the graphics (takes longer at the first start of a new version)"
 msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dłużej)"
 
@@ -17120,6 +17122,7 @@ msgstr "Przyspieszenie czasu: zablokowane przez pogodę na żywo (weather.live.l
 
 msgid "Date and time: the ones of the system, for the live weather (weather.live.locktime)"
 msgstr "Data i godzina: systemowe, dla pogody na żywo (weather.live.locktime)"
+
 msgid "The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it"
 msgstr "Nazwa pliku sieci trakcyjnej nie może zawierać spacji, ';', cudzysłowów, ':' ani \"..\" ani zaczynać się ukośnikiem: dyrektywa dołączająca plik nie odczytałaby jej"
 
@@ -18962,3 +18965,95 @@ msgstr "Chmury, mgła i raport pogodowy"
 
 msgid "The mouse and the keys inside the tools"
 msgstr "Mysz i klawisze wewnątrz narzędzi"
+
+# scenery editor: the texts which named the old single keys
+
+msgid "3D view"
+msgstr "Widok 3D"
+
+msgid "The switch tool"
+msgstr "Narzędzie Rozjazd"
+
+msgid "The profile tool"
+msgstr "Narzędzie Profil"
+
+msgid "The signals tool"
+msgstr "Narzędzie Sygnalizatory"
+
+msgid "The plan tool"
+msgstr "Narzędzie Plan"
+
+msgid "Go on with the chain from this pole"
+msgstr "Ciągnij łańcuch od tego słupa"
+
+msgid "Start a chain from this pole"
+msgstr "Zacznij łańcuch od tego słupa"
+
+msgid "Swap"
+msgstr "Przełóż"
+
+msgid "Swap short / long"
+msgstr "Przełóż krótki / długi"
+
+msgid "A switch"
+msgstr "Rozjazd"
+
+msgid "Set the km of the line"
+msgstr "Ustaw km linii"
+
+msgid "Lay the first track"
+msgstr "Ułóż pierwszy tor"
+
+msgid "Lay a track"
+msgstr "Ułóż tor"
+
+msgid "Edit the switch"
+msgstr "Edytuj rozjazd"
+
+msgid "Throw"
+msgstr "Przełóż"
+
+msgid "Click: the Parallel tool (Ctrl+Shift+N) with this track"
+msgstr "LPM: narzędzie Równoległy (Ctrl+Shift+N) z tym torem"
+
+msgid "a parallel track (Ctrl+Shift+N)"
+msgstr "tor równoległy (Ctrl+Shift+N)"
+
+msgid "Press F7: from above to 3D, or back"
+msgstr "Naciśnij F7: z widoku z góry do 3D albo z powrotem"
+
+msgid "Turn laying on (Ctrl+Shift+L)"
+msgstr "Włącz układanie (Ctrl+Shift+L)"
+
+msgid "The road gains or loses lanes along this piece: it gets wider or narrower, a lane it gains branches off the outermost lane\nof its direction (two at most), a lane it loses joins the outermost one left.\nWhat's next to the piece is fitted to the lanes the piece has at that end.\nThe axis goes the way the lanes drawn in green do: the start of the piece is where these come from.\nSplit the piece (Ctrl+Shift+K) first to have the lanes change over a part of it"
+msgstr "Na tym odcinku droga zyskuje albo traci pasy: poszerza się albo zwęża, nowy pas odgałęzia się od skrajnego pasa\nswojego kierunku (najwyżej dwa), znikający pas łączy się ze skrajnym, który zostaje.\nTo, co sąsiaduje z odcinkiem, dopasowuje się do pasów, jakie odcinek ma na tym końcu.\nOś biegnie tak jak pasy rysowane na zielono: początek odcinka jest tam, skąd one wychodzą.\nNajpierw podziel odcinek (Ctrl+Shift+K), żeby pasy zmieniały się tylko na jego części"
+
+msgid "Click Laying on the toolbar or press Ctrl+Shift+L, then click the points of the track"
+msgstr "Kliknij Układanie na pasku narzędzi albo naciśnij Ctrl+Shift+L, a potem klikaj punkty toru"
+
+msgid "Measures a switch off the orthophoto: click its points in the view, in the top view (F7) they're best seen. The orthophoto is turned on in the layers"
+msgstr "Mierzy rozjazd z ortofotomapy: klikaj jego punkty w widoku, najlepiej widać z góry (F7). Ortofotomapę włączasz w warstwach"
+
+msgid "Lay the tracks of the line (Ctrl+Shift+L), and the switches (Ctrl+Shift+T) where the stations are"
+msgstr "Ułóż tory linii (Ctrl+Shift+L), a rozjazdy (Ctrl+Shift+T) tam, gdzie są stacje"
+
+msgid "Kilometrage (Ctrl+Shift+X): click a track where you know the km, by a post or at a station. One point is enough: the posts, the stations and the block signals count from it"
+msgstr "Kilometraż (Ctrl+Shift+X): kliknij tor tam, gdzie znasz km, przy słupku albo na stacji. Wystarczy jeden punkt: liczą się od niego słupki, stacje i semafory blokady"
+
+msgid "Posts (Ctrl+Shift+B): click the line, then Place the posts, every 100 m along all of it"
+msgstr "Słupki (Ctrl+Shift+B): kliknij linię, potem Postaw słupki, co 100 m wzdłuż całej linii"
+
+msgid "Rides the camera along the track under the mouse pointer, as from a train; Ctrl+Shift+Y again gets off. The tools keep working on the way"
+msgstr "Kamera jedzie po torze pod kursorem, jakby z okna pociągu; ponowne Ctrl+Shift+Y kończy jazdę. Narzędzia działają po drodze"
+
+msgid "Ride along a track with Ctrl+Shift+Y"
+msgstr "Przejedź się po torze klawiszem Ctrl+Shift+Y"
+
+msgid "Next span:"
+msgstr "Następne przęsło:"
+
+msgid "%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays it by the design again or forgets the design"
+msgid_plural "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays them by the design again or forgets it"
+msgstr[0] "%d tor zszedł z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (Ctrl+Shift+G) ułożysz go znów według projektu albo usuniesz projekt"
+msgstr[1] "%d tory zeszły z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (Ctrl+Shift+G) ułożysz je znów według projektu albo go usuniesz"
+msgstr[2] "%d torów zeszło z projektu zapisanego w %s, maks. o %.2f m: Ctrl+Z cofa, a w narzędziu Plan (Ctrl+Shift+G) ułożysz je znów według projektu albo go usuniesz"

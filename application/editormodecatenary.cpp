@@ -4042,7 +4042,7 @@ void catenary_editor::render_catenary_chain_state()
 			ImGui::TextDisabled("%s", format(STR_C("In the middle of chain %s (pole %zu of %zu)"), data->name.c_str(), position + 1, data->suspensions.size()).c_str());
 			return;
 		}
-		if (ImGui::Button(data != nullptr ? STR_C("Go on with the chain from this pole (C)") : STR_C("Start a chain from this pole (C)")))
+		if (ImGui::Button(data != nullptr ? ui::with_key(STR_C("Go on with the chain from this pole"), editor_commands::command::catenary_continue) : ui::with_key(STR_C("Start a chain from this pole"), editor_commands::command::catenary_continue)))
 			tool.continue_pending = tool.selected;
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("The poles placed next by the track are joined to this one with spans, one after another; Esc ends the chain"));
@@ -4197,7 +4197,7 @@ void catenary_editor::render_catenary_zigzag_ui()
 				ImGui::SetTooltip("%s", STR_C("The first pole of a zigzag; the next ones go in turn. Off: away from the pole (a long cantilever)"));
 		}
 		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("Swap (X)")))
+		if (ImGui::SmallButton(ui::with_key(STR_C("Swap"), editor_commands::command::catenary_swap)))
 			catenary_flip();
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("The next pole the other way than the zigzag proposes: a short cantilever instead of a long one or the other way round. On a curve the wires stay at its outside"));
@@ -4216,7 +4216,7 @@ void catenary_editor::render_catenary_zigzag_ui()
 	// the span the next pole goes at from the last one (by the track; on a gantry the beam decides)
 	if (tool.page != 0)
 		return;
-	ImGui::TextUnformatted(STR_C("Next span (M):"));
+	ImGui::TextUnformatted(STR_C("Next span:"));
 	ImGui::SameLine();
 	ImGui::RadioButton(STR_C("at the cursor"), &tool.span_step, 0);
 	ImGui::SameLine();
@@ -4369,7 +4369,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Towards the pole: a short cantilever; away from it: a long one. On a straight the wires zigzag, on a curve they go to its outside"));
 		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Swap short / long (X)")))
+		if (ImGui::Button(ui::with_key(STR_C("Swap short / long"), editor_commands::command::catenary_swap)))
 			catenary_flip();
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("The wires of this pole to the other side of the track axis: the short cantilever becomes a long one or the other way round; the pole stays where it stands"));

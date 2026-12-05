@@ -4981,16 +4981,12 @@ void editor_mode::render_view_menu()
     using enum editor_commands::command;
     command_menu_item(top_view);
     // the choices in a submenu; the key goes round them
-    auto const toptracks{ImGui::BeginMenu(STR_C("Tracks in the top view"))};
-    ui::command_tooltip(top_view_tracks);
-    if (toptracks)
+    if (ui::command_submenu(top_view_tracks, "Tracks in the top view", STR_C("Tracks in the top view")))
     {
         render_top_tracks_choice(false);
         ImGui::EndMenu();
     }
-    auto const colours{ImGui::BeginMenu(STR_C("Track colours"))};
-    ui::command_tooltip(track_colours);
-    if (colours)
+    if (ui::command_submenu(track_colours, "Track colours", STR_C("Track colours")))
     {
         constexpr std::array<char const *, 4> names{"Plain", "By the radius", "By the speed", "By the grade"};
         for (std::size_t i = 0; i < names.size(); ++i)
@@ -4998,7 +4994,7 @@ void editor_mode::render_view_menu()
                 m_track_colouring = static_cast<track_colouring>(i);
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu(STR_C("Camera speed")))
+    if (ImGui::BeginMenu((ui::menu_label(STR_C("Camera speed")) + "###cameraspeed").c_str()))
     {
         render_camera_settings(false);
         ImGui::EndMenu();
@@ -6854,10 +6850,10 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	      {editor_commands::key_text(editor_commands::command::top_view), "Switches between the view from above, like a map, and the normal 3D view"},
 	      {"wheel", "Zooms in and out at the mouse pointer"},
 	      {"MMB + move", "Press the wheel down and drag to move the view, from above and in 3D"},
-	      {editor_commands::key_text(editor_commands::command::ride_start), "Rides the camera along the track under the mouse pointer, as from a train; Y again gets off. The tools keep working on the way"},
+	      {editor_commands::key_text(editor_commands::command::ride_start), "Rides the camera along the track under the mouse pointer, as from a train; Ctrl+Shift+Y again gets off. The tools keep working on the way"},
 	      {"RMB + W S A D", "While riding: W and S drive, Shift faster; A and D jump to the next track on the left or right; Z picks the way at the next switch"},
 	      {editor_commands::key_text(editor_commands::command::fly_to), "Flies to what you have selected"}},
-	     {{first_step::look, "Look around with the right mouse button held"}, {first_step::top, "Press O: from above to 3D, or back"}, {first_step::ride, "Ride along a track with Y"}},
+	     {{first_step::look, "Look around with the right mouse button held"}, {first_step::top, "Press F7: from above to 3D, or back"}, {first_step::ride, "Ride along a track with Ctrl+Shift+Y"}},
 	     trial::top},
 	    {"Laying track",
 	     "lay",
@@ -6868,7 +6864,7 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	      {"Enter", "Lays the track along the line. To carry on, click its end"},
 	      {"Backspace", "Removes the last point you clicked"},
 	      {"Esc", "Throws away the points not laid yet, but only when pressed twice within 3 seconds: the first press just warns. With no points left, Esc stops laying"}},
-	     {{first_step::tracks, "Open Tracks (F3)"}, {first_step::lay, "Turn laying on (L)"}, {first_step::laid, "Click a few points and press Enter"}},
+	     {{first_step::tracks, "Open Tracks (F3)"}, {first_step::lay, "Turn laying on (Ctrl+Shift+L)"}, {first_step::laid, "Click a few points and press Enter"}},
 	     trial::lay},
 	    {"Laying from the photo",
 	     // the clip of the curves showed Tab: none till one of the photo traced is recorded
@@ -6944,12 +6940,12 @@ std::vector<editor_mode::tutorial_lesson> const &editor_mode::tutorial_lessons()
 	     tutorial_signal_sketch},
 	    {"A whole line, step by step",
 	     nullptr,
-	     {{"1", "Lay the tracks of the line (L), and the switches (T) where the stations are"},
-	      {"2", "Kilometrage (X): click a track where you know the km, by a post or at a station. One point is enough: the posts, the stations and the block signals count from it"},
+	     {{"1", "Lay the tracks of the line (Ctrl+Shift+L), and the switches (Ctrl+Shift+T) where the stations are"},
+	      {"2", "Kilometrage (Ctrl+Shift+X): click a track where you know the km, by a post or at a station. One point is enough: the posts, the stations and the block signals count from it"},
 	      {"3", "Station (under More): click a switch of the station, then give its name, its code and the number of the line"},
 	      {"4", "Station signals (under More): Set the signals puts up the entry, exit and shunting signals of the whole station at once"},
 	      {"5", "Line block (under More): the block signals on the line out of each station, once the stations are set"},
-	      {"6", "Posts (B): click the line, then Place the posts, every 100 m along all of it"},
+	      {"6", "Posts (Ctrl+Shift+B): click the line, then Place the posts, every 100 m along all of it"},
 	      {"7", "Save with Ctrl+S, put a train on the track and drive: the last lesson"}},
 	     {},
 	     trial::station},
@@ -7308,7 +7304,7 @@ void editor_mode::render_tutorial_trial(tutorial_lesson const &Lesson)
 	using trial = tutorial_lesson::trial;
 	if (Lesson.action == trial::top)
 	{
-		if (ImGui::Button(Global.EditorOrtho ? STR_C("3D view (O)") : STR_C("Top view, orthographic (O)")))
+		if (ImGui::Button(Global.EditorOrtho ? ui::with_key(STR_C("3D view"), editor_commands::command::top_view) : ui::with_key(STR_C("Top view, orthographic"), editor_commands::command::top_view)))
 			toggle_ortho();
 		return;
 	}
@@ -7331,25 +7327,25 @@ void editor_mode::render_tutorial_trial(tutorial_lesson const &Lesson)
 	switch (Lesson.action)
 	{
 	case trial::lay:
-		button = {STR_C("Lay track (L)"), track_tab::lay, track_tab::lay};
+		button = {ui::with_key(STR_C("Lay track"), editor_commands::command::tracks_lay), track_tab::lay, track_tab::lay};
 		break;
 	case trial::turnout:
-		button = {STR_C("The switch tool (T)"), track_tab::turnout, track_tab::turnout};
+		button = {ui::with_key(STR_C("The switch tool"), editor_commands::command::tracks_switch), track_tab::turnout, track_tab::turnout};
 		break;
 	case trial::select:
 		button = {STR_C("The select tool (Esc)"), track_tab::path, track_tab::path};
 		break;
 	case trial::profile:
-		button = {STR_C("The profile tool (P)"), track_tab::profile, track_tab::profile};
+		button = {ui::with_key(STR_C("The profile tool"), editor_commands::command::tracks_profile), track_tab::profile, track_tab::profile};
 		break;
 	case trial::signals:
-		button = {STR_C("The signals tool (I)"), track_tab::signals, track_tab::signals};
+		button = {ui::with_key(STR_C("The signals tool"), editor_commands::command::tracks_signals), track_tab::signals, track_tab::signals};
 		break;
 	case trial::station:
 		button = {STR_C("The station tool"), track_tab::station, track_tab::station_signals};
 		break;
 	case trial::plan:
-		button = {STR_C("The plan tool (G)"), track_tab::straights, track_tab::route};
+		button = {ui::with_key(STR_C("The plan tool"), editor_commands::command::tracks_plan), track_tab::straights, track_tab::route};
 		break;
 	case trial::trainset:
 		button = {STR_C("The trainset tool"), track_tab::lineside, track_tab::lineside};
@@ -7652,7 +7648,7 @@ bool editor_mode::gizmo_shown() const
 
 void editor_mode::render_gizmo_options()
 {
-    if (ImGui::Button(Global.EditorOrtho ? STR_C("3D view (O)") : STR_C("Top view, orthographic (O)")))
+    if (ImGui::Button(Global.EditorOrtho ? ui::with_key(STR_C("3D view"), editor_commands::command::top_view) : ui::with_key(STR_C("Top view, orthographic"), editor_commands::command::top_view)))
         toggle_ortho();
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", Global.EditorOrtho ? STR_C("Wheel zooms. Hold the wheel and drag to pan.") : STR_C("Top-down orthographic view"));
@@ -7673,9 +7669,9 @@ void editor_mode::render_gizmo_options()
     int op{enabled ? static_cast<int>(m_gizmo_op) : -1};
     if (segmented("gizmo", op,
                   {{-1, STR_C("Off"), "The gizmo hidden: the selected things won't move by chance"},
-                   {static_cast<int>(gizmo_operation::translate), STR_C("Translate (Q)"), "Arrows which move the selected thing"},
-                   {static_cast<int>(gizmo_operation::rotate), STR_C("Rotate (W)"), "Rings which turn the selected thing"},
-                   {static_cast<int>(gizmo_operation::scale), STR_C("Scale (E)"), "Handles which scale the selected thing; a track is lengthened"}}))
+                   {static_cast<int>(gizmo_operation::translate), ui::with_key(STR_C("Translate"), editor_commands::command::gizmo_translate), "Arrows which move the selected thing"},
+                   {static_cast<int>(gizmo_operation::rotate), ui::with_key(STR_C("Rotate"), editor_commands::command::gizmo_rotate), "Rings which turn the selected thing"},
+                   {static_cast<int>(gizmo_operation::scale), ui::with_key(STR_C("Scale"), editor_commands::command::gizmo_scale), "Handles which scale the selected thing; a track is lengthened"}}))
     {
         enabled = op >= 0;
         if (enabled)
@@ -7690,7 +7686,7 @@ void editor_mode::render_gizmo_options()
     }
 
     if (m_gizmo_op != gizmo_operation::scale) // ImGuizmo always scales in local space
-        ImGui::Checkbox(STR_C("Local space (R)"), &m_gizmo_local);
+        ImGui::Checkbox(ui::with_key(STR_C("Local space"), editor_commands::command::gizmo_local), &m_gizmo_local);
     if (m_gizmo_op == gizmo_operation::translate)
     {
         ImGui::SetNextItemWidth(120.0f);

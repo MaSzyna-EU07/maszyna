@@ -46,6 +46,8 @@ editor_ui::editor_ui()
 	add_external_panel(&m_includespanel);
 	add_external_panel(&m_memcellspanel);
 	// the log (F9), which clear_panels() took away with the panels of the driving mode
+	// the log of the editor is opened with F9, not there from the start
+	m_logpanel.is_open = false;
 	add_external_panel(&m_logpanel);
 
 	// the menu is a part of the layout of the editor, not a pop-up as in the driver mode
@@ -1543,8 +1545,12 @@ void editor_ui::render_windows_entries()
 	command_item(editor_settings);
 	render_debug_windows_entries();
 	ImGui::Separator();
-	command_item(tool_options);
-	command_item(inspector);
+	// in the islands the options of the tool and the selection are always there, as cards on the right
+	if (false == islands())
+	{
+		command_item(tool_options);
+		command_item(inspector);
+	}
 	command_item(scene);
 	command_item(node_bank);
 	command_item(model_sets);

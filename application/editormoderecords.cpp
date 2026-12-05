@@ -134,8 +134,8 @@ std::vector<std::string> drift_notes(record_drift const &Drift)
 	if (Drift.followed > 0)
 		notes.push_back(STR("The kept design of the line went along with its paths"));
 	if (Drift.departed > 0)
-		notes.push_back(format(STR_P("%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (G) lays it by the design again or forgets the design",
-		                             "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (G) lays them by the design again or forgets it", Drift.departed),
+		notes.push_back(format(STR_P("%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays it by the design again or forgets the design",
+		                             "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays them by the design again or forgets it", Drift.departed),
 		                       Drift.departed, Drift.layer.c_str(), Drift.departure));
 	if (Drift.cant > 5.0)
 		notes.push_back(format(STR_C("The cant differs from the kept design by up to %.0f mm"), Drift.cant));

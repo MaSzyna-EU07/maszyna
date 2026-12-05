@@ -839,7 +839,7 @@ void editor_mode::render_track_nothing_selected()
 		if (m_track_tab != track_tab::lay)
 		{
 			ImGui::Spacing();
-			if (main_button(STR_C("Lay the first track  (L)"), ImVec2(-FLT_MIN, tall_button_height())))
+			if (main_button(ui::with_key(STR_C("Lay the first track"), editor_commands::command::tracks_lay), ImVec2(-FLT_MIN, tall_button_height())))
 				show_track_tab(track_tab::lay);
 		}
 	}
@@ -851,7 +851,7 @@ void editor_mode::render_track_nothing_selected()
 			ImGui::Spacing();
 			gesture_rows({{"LMB on a track", "its properties show here"}, {"Ctrl+F", "finds a track by its name"}});
 			ImGui::Spacing();
-			if (ImGui::Button(STR_C("Lay a track  (L)"), ImVec2(-FLT_MIN, 0.0f)))
+			if (ImGui::Button(ui::with_key(STR_C("Lay a track"), editor_commands::command::tracks_lay), ImVec2(-FLT_MIN, 0.0f)))
 				show_track_tab(track_tab::lay);
 		}
 	}
@@ -1741,15 +1741,15 @@ void editor_mode::render_path_ui()
 		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), STR_C("Geometry locked: %s"), reason.c_str());
 	if (track->eType == tt_Switch && m_track_tab == track_tab::path)
 	{
-		same_line_if_fits(STR_C("Edit the switch (T)"));
-		if (ImGui::SmallButton(STR_C("Edit the switch (T)")))
+		same_line_if_fits(ui::with_key(STR_C("Edit the switch"), editor_commands::command::tracks_switch));
+		if (ImGui::SmallButton(ui::with_key(STR_C("Edit the switch"), editor_commands::command::tracks_switch)))
 			show_track_tab(track_tab::turnout);
 		item_tooltip("A switch: the turnout tool sets its geometry, side and drive");
 	}
 	if (track->eType == tt_Switch && track->SwitchExtension != nullptr)
 	{
-		same_line_if_fits(STR_C("Throw (H)"));
-		if (ImGui::SmallButton(STR_C("Throw (H)")))
+		same_line_if_fits(ui::with_key(STR_C("Throw"), editor_commands::command::tracks_throw_switch));
+		if (ImGui::SmallButton(ui::with_key(STR_C("Throw"), editor_commands::command::tracks_throw_switch)))
 			throw_switch(*track);
 		item_tooltip(track->SwitchExtension->CurrentIndex ? "Set to the diverging track: throws it over to the main one. In the editor only, to see the blades and the route; the simulation starts with the switches set to the main track"
 		                                                   : "Set to the main track: throws it over to the diverging one. In the editor only, to see the blades and the route; the simulation starts with the switches set to the main track");
@@ -2104,7 +2104,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		auto const *next{traced ? "a point on the track" : "the next bend"};
 		auto const *alt{"the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"};
 		if (m_lay.points.empty())
-			hints = {{"LMB", traced ? "a point on the track" : "the first point"}, {"LMB on a free end", "from the end"}, {"Tab", tab}, {"Drag from a free end", "lays the shape to the cursor"}, {"Shift+click a straight", "a parallel track (N)"}, {"Alt", alt}, {"Esc", "stop laying"}};
+			hints = {{"LMB", traced ? "a point on the track" : "the first point"}, {"LMB on a free end", "from the end"}, {"Tab", tab}, {"Drag from a free end", "lays the shape to the cursor"}, {"Shift+click a straight", "a parallel track (Ctrl+Shift+N)"}, {"Alt", alt}, {"Esc", "stop laying"}};
 		else if (traced && m_lay.continuing && m_lay.points.size() == 1)
 			hints = {{"LMB", "goes on with the line laid"}, {"Esc", "ends the line"}, {"Tab", tab}};
 		else if (traced && m_lay.points.size() > 1)

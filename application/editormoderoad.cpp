@@ -2097,7 +2097,7 @@ bool editor_mode::render_road_layout(road_node::state &State)
 			             "of its direction (two at most), a lane it loses joins the outermost one left.\n"
 			             "What's next to the piece is fitted to the lanes the piece has at that end.\n"
 			             "The axis goes the way the lanes drawn in green do: the start of the piece is where these come from.\n"
-			             "Split the piece (K) first to have the lanes change over a part of it");
+			             "Split the piece (Ctrl+Shift+K) first to have the lanes change over a part of it");
 			if (tool.varied)
 			{
 				ImGui::SetNextItemWidth(120.0f);

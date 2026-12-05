@@ -3654,7 +3654,7 @@ void editor_mode::render_laid_summary()
 	ImGui::SeparatorText(STR_C("Next"));
 	if (m_track_tab != track_tab::turnout)
 	{
-		if (ImGui::Button(STR_C("A switch  (T)")))
+		if (ImGui::Button(ui::with_key(STR_C("A switch"), editor_commands::command::tracks_switch)))
 			show_track_tab(track_tab::turnout);
 		item_tooltip("The switch tool: press on a straight and drag along it and to the side");
 		ImGui::SameLine();

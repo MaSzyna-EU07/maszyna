@@ -2252,7 +2252,7 @@ void editor_mode::render_empty_scenery_hint()
 	auto const font{ImGui::GetFontSize()};
 	auto const middle{(low.y + high.y) * 0.5f};
 	line(STR_C("This scenery is still empty"), font * 1.6f, middle - font * 2.2f, IM_COL32(255, 255, 255, 255));
-	line(STR_C("Click Laying on the toolbar or press L, then click the points of the track"), font, middle, IM_COL32(210, 215, 225, 255));
+	line(STR_C("Click Laying on the toolbar or press Ctrl+Shift+L, then click the points of the track"), font, middle, IM_COL32(210, 215, 225, 255));
 }
 
 void editor_mode::render_outside_area_hint()

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "editor/editorIcons.hpp"
 #include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"
 #include "utilities/translation.h"
 
 #include <algorithm>
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <map>
 #include <string>
+#include <utility>
 
 namespace ui
 {
@@ -63,11 +65,24 @@ item_place menu_title_place(std::string_view const Title)
 	return found == places.end() ? item_place{} : found->second;
 }
 
+char const *with_key(char const *Text, editor_commands::command const Id)
+{
+	// a map keeps its strings where they are: the pointers given out stay good
+	static std::map<std::pair<std::string, editor_commands::command>, std::string> texts; // NOSONAR: the ui thread only
+	auto [place, fresh]{texts.try_emplace({std::string{Text}, Id})};
+	if (fresh)
+		place->second = std::format("{} ({})", Text, editor_commands::key_text(Id));
+	return place->second.c_str();
+}
+
 void command_tooltip(editor_commands::command const Id)
 {
 	if (false == ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 		return;
 	auto const &item{editor_commands::of(Id)};
+	// in a menu the tooltip goes beside it, so that it doesn't cover the entries under the one pointed at
+	if (auto const *window{ImGui::GetCurrentWindow()}; (window->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_ChildMenu)) != 0)
+		ImGui::SetNextWindowPos(ImVec2(window->Pos.x + window->Size.x + ImGui::GetStyle().ItemSpacing.x, ImGui::GetItemRectMin().y));
 	ImGui::BeginTooltip();
 	ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.f);
 	ImGui::TextUnformatted(STR_C(item.label));
@@ -77,6 +92,37 @@ void command_tooltip(editor_commands::command const Id)
 	ImGui::TextUnformatted(STR_C(item.description));
 	ImGui::PopTextWrapPos();
 	ImGui::EndTooltip();
+}
+
+namespace
+{
+
+// the room for an icon before the name of an entry, as spaces of the font
+std::string icon_room(float const Side)
+{
+	auto const space{ImGui::CalcTextSize(" ").x};
+	return std::string(static_cast<std::size_t>(std::ceil((Side + ImGui::GetStyle().ItemSpacing.x) / std::max(space, 1.f))), ' ');
+}
+
+} // namespace
+
+std::string menu_label(char const *Text)
+{
+	return icon_room(editor_icons::size()) + Text;
+}
+
+bool command_submenu(editor_commands::command const Id, char const *Title, char const *Text)
+{
+	auto const &item{editor_commands::of(Id)};
+	auto const side{editor_icons::size()};
+	auto const at{ImGui::GetCursorScreenPos()};
+	auto const label{std::format("{}{}###{}", icon_room(side), Text, Title)};
+	auto const open{ImGui::BeginMenu(label.c_str())};
+	note_menu_title(Title);
+	editor_icons::draw(ImGui::GetWindowDrawList(), item.picture, ImVec2(at.x + side * 0.5f, at.y + ImGui::GetTextLineHeight() * 0.5f), ImGui::GetColorU32(ImGuiCol_Text));
+	if (false == open)
+		command_tooltip(Id);
+	return open;
 }
 
 bool command_menu_item(editor_commands::command const Id, bool const Enabled, std::optional<bool> const Checked)
