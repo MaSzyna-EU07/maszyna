@@ -256,7 +256,7 @@ void windscreen_water::build(TModel3d &Cab)
 	std::vector<material_handle> materials;
 	glm::vec3 lower{std::numeric_limits<float>::max()};
 	glm::vec3 upper{std::numeric_limits<float>::lowest()};
-	visit_submodels(root, [&](TSubModel *Submodel) {
+	visit_submodels(root, [&](TSubModel const *Submodel) {
 		if (auto const &vertices{submodel_vertices(Submodel)}; false == vertices.empty())
 		{
 			auto const transform{submodel_transform(Submodel)};
