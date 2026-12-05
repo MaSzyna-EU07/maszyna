@@ -2369,6 +2369,22 @@ state_serializer::deserialize_editorterrain(cParser &Input, scene::scratch_data 
 	WriteLog("Bad scenario: obsolete \"editorterrain\" directive ignored, the editor terrain is \"heightmap_terrain\" now", logtype::generic);
 }
 
+namespace {
+
+// the regions of the statements of the tracks the vehicle stands on: the one it was put on and those under its axles. a consist
+// standing with no driver goes with them (place_trainsets()), so a load by regions finds its tracks there when it makes it
+void
+add_track_regions( std::vector<std::uint64_t> &Regions, TDynamicObject const &Vehicle ) {
+
+    for( auto const *track : { Vehicle.initial_track, Vehicle.Axle0.GetTrack(), Vehicle.Axle1.GetTrack() } ) {
+        if( track != nullptr ) {
+            Regions.push_back( world_logic_cache::statement_region( track->location().x, track->location().z ) );
+        }
+    }
+}
+
+} // namespace
+
 void
 state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -2434,6 +2450,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
         record.last = m_recording->statements.statements.size();
         for( auto const *vehicle : Scratchpad.trainset.vehicles ) {
             record.regions.push_back( world_logic_cache::statement_region( vehicle->GetPosition().x, vehicle->GetPosition().z ) );
+            add_track_regions( record.regions, *vehicle );
             record.keeps = record.keeps || keeps_regions( *vehicle );
         }
         m_recording->trainsets.push_back( std::move( record ) );
