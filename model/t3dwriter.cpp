@@ -298,15 +298,17 @@ bool Model::Write(std::filesystem::path const &Path, glm::dvec3 const &Origin) c
 		}
 	}
 	// written whole under a name of its own first, then put in place: a model being read (by the game, while another
-	// instance writes it) is never seen half written, and a write that fails leaves what was there
+	// instance writes it) is never seen half written, and a write that fails leaves what was there. Windows doesn't
+	// replace a file somebody holds open, so there the write fails
 	auto temporary{Path};
 	temporary += std::format(".{:08x}.tmp", std::random_device{}());
 	{
 		std::ofstream file{temporary, std::ios::binary};
 		file << text;
-		if (false == file.good())
+		// closed before the check: the last block is written only now, and a full disk shows up here
+		file.close();
+		if (file.fail())
 		{
-			file.close();
 			std::error_code ignored;
 			std::filesystem::remove(temporary, ignored);
 			return false;
