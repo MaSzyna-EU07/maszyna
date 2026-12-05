@@ -385,7 +385,12 @@ on `tor1k`, the track in front of the signal.
 stop, starting `vars.offset` m into `tdo_n1734`: `eu07_td_shunt_red_signal` alone and
 `eu07_td_shunt_push_red_signal` pushing three coaches, both from 30 km/h, have to stop before the signal,
 151 m from the start (the shunting AI used to coast up to it and pass it at about 28 km/h, fixed
-by #409). They stop after 145 m and 141 m.
+by #409). They stop after 145 m and 141 m. `et21_td_shunt_red_signal` is the first with an ET21, whose
+independent brake valve is worked by time (`LocBrakeHandle=Knorr`, `TH1405`): the position of its handle sets how fast
+the cylinder fills, and at the middle and below it lets the cylinder down. The AI moved its handle like that of a
+valve that sets the pressure, a step at a time from release, so the brake came on 4.5-6 s after it was asked for, and
+the ET21 passed the signal by 9.6 m. Now the AI moves it to fill, to lap just above the middle at the pressure it asks
+for, and to release when it asks for none.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the
@@ -755,6 +760,12 @@ the run which went on (the log of the loaded run mustn't say a section "counted 
 coach of eu07_td_switch_thrown_facing_behind_derails runs with its bogies on the two ways of zwr01 and hasn't
 derailed yet (that comes about a second later). Loaded, the coach has to derail running forked as in the run
 which went on, without the throw under it being found again.
+
+`snapshot_td_et21_shunt_red_signal` (fragment `td_shunt_red_signal.scn`) runs the ET21 of
+`et21_td_shunt_red_signal`, whose independent brake valve is worked by time, and takes its snapshot at 8.7 s, as
+it begins to brake: the AI asks for less than the full brake while the handle is at fill. The snapshot has to keep
+the position the AI asks for apart from the handle's; without it the loaded run took the handle's fill for the ask,
+filled the cylinder 4.1 bar higher and stood 0.8 m sooner.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.

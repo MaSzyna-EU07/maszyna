@@ -869,6 +869,7 @@ set(CORE_SOURCES
 "vehicle/brakereleaser.cpp"
 "vehicle/handover.cpp"
 "vehicle/uphillstart.cpp"
+"vehicle/timebrakevalve.cpp"
 "vehicle/crew.cpp"
 "vehicle/brakecharge.cpp"
 "vehicle/horn.cpp"

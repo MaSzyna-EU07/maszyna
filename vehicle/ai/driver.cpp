@@ -339,6 +339,8 @@ TController::Update( double const Timedelta ) {
                 occupied->ChangeOffsetH(0.01 * occupied->Vel * dt); // Ra: co to miało być, to nie wiem
     }
 */
+    // the independent brake the AI asked for, which the hints and the rest of the update read
+    restoreIndependentValve();
     update_hints();
     // main ai update routine
     determine_consist_state();
@@ -394,6 +396,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         // the autopilot switched on or off
         simulation::Blackbox.driver_changed( pVehicle, Aidriver );
     }
+    handOverIndependentValve();
     if (Aidriver) //żeby nie wykonywać dwa razy
     { // teraz AI prowadzi
         aiControlled = AIdriver;
@@ -407,6 +410,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
 		control_lights();   // reinicjalizacja swiatel
 		occupied->CabActivisation(true);
         iDirection = 0; // kierunek jazdy trzeba dopiero zgadnąć
+        takeOverIndependentValve();
         TableClear(); // ponowne utworzenie tabelki, bo człowiek mógł pojechać niezgodnie z sygnałami
         if( action() != TAction::actSleep ) {
             // gdy zgaszone światła, flaga podjeżdżania pod semafory pozostaje bez zmiany
