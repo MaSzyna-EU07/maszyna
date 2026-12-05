@@ -69,9 +69,6 @@ public:
 	// continues deserialization for given context, amount limited by time, returns true if needs to be called again
 	bool
 	    deserialize_continue(std::shared_ptr<deserializer_state> state);
-	// with world.regions: loads the regions of the logic the vehicles came near
-	void
-	    update_regions( double const Deltatime ) { m_serializer.update_regions( Deltatime ); }
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;

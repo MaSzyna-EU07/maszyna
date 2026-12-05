@@ -110,11 +110,6 @@ public:
     // legacy method, initializes traction after deserialization from scenario file
     void
         InitTraction();
-    // initializes the traction pieces added from the index on, as InitTraction() does all of them, for a region of the logic loaded
-    // during the simulation: the new pieces get their power, the open ends of all of them are joined, and the new pieces work out
-    // their resistance and their parallel runs
-    void
-        InitTraction( std::size_t First );
 };
 
 //---------------------------------------------------------------------------

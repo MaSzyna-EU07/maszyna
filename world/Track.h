@@ -577,9 +577,6 @@ public:
     // legacy method, initializes tracks after deserialization from scenario file
     void
         InitTracks();
-    // initializes the tracks added from the index on, for a region of the logic loaded during the simulation
-    void
-        InitTracks( std::size_t First );
     // physics.trackcheck: logs the geometry of the rail tracks the checks of world/TrackCheck.h find suspicious
     void
         CheckTracks() const;
@@ -592,15 +589,6 @@ public:
     // legacy method, sends state of specified path section over network
     void
         IsolatedBusy( std::string const &Name ) const;
-
-private:
-    // joins the track to the tracks around it and binds it to what it refers to by name
-    void
-        init_track( TTrack *track );
-    // binds the isolated section with its events and its memory cell, made when the scenery has none of its name
-    static
-    void
-        init_isolated( TIsolated *isolated );
 };
 
 //---------------------------------------------------------------------------

@@ -50,20 +50,8 @@ public:
     basic_event() = default;
 // destructor
     virtual ~basic_event();
-// types
-    // what an event refers to by name, for a load by regions: the places and the names of the nodes and sounds it acts on or reads,
-    // and the events it sets off
-    struct references {
-        std::vector<glm::dvec3> places;
-        std::vector<std::string> names;
-        std::vector<basic_event const *> events;
-    };
 // methods
     std::vector<scene::basic_node *> target_nodes() const;
-    // adds what the event refers to, as resolved by init(): its target nodes, and what each kind adds to them
-    virtual
-    void
-        collect_references( references &References ) const;
     // restores event data from provided stream
     virtual
     void
@@ -197,9 +185,6 @@ protected:
 
 // members
     input_data m_input;
-
-public:
-    void collect_references( references &References ) const override;
 };
 
 
@@ -362,9 +347,6 @@ public:
 	std::vector<basic_event *> children() const;
 	// the events it sets off, each with whether it's one of those set off when its condition isn't met
 	std::vector<std::pair<basic_event *, bool>> branches() const;
-	void collect_references( references &References ) const override;
-	// binds the events it sets off which weren't there when it was initialized (in a region of the logic loaded later)
-	void rebind_children();
 
 private:
 // types
@@ -392,7 +374,6 @@ public:
 // methods
     // prepares event for use
     void init() override;
-    void collect_references( references &References ) const override;
 
 private:
 // types
@@ -425,7 +406,6 @@ public:
 // methods
     // prepares event for use
     void init() override;
-    void collect_references( references &References ) const override;
 
 private:
 // types
@@ -750,37 +730,9 @@ public:
     // legacy method, initializes events after deserialization from scenario file
     void
         InitEvents();
-    // initializes the events added from the index on, for a region of the logic loaded during the simulation
-    void
-        InitEvents( std::size_t First );
     // legacy method, initializes event launchers after deserialization from scenario file
     void
         InitLaunchers();
-    // initializes the event launchers added from the indices on (of those driven by input, and of those driven by radio), for a region
-    // of the logic loaded during the simulation
-    void
-        InitLaunchers( std::pair<std::size_t, std::size_t> First );
-    // the events in regions of the logic not loaded yet which events of the whole package set off, each with its region; set for a load
-    // by regions
-    void
-        defer( std::unordered_map<std::string, std::uint64_t> Events ) {
-            m_deferred = std::move( Events ); }
-    // returns: true for an event in a region of the logic not loaded yet
-    bool
-        is_deferred( std::string const &Name ) const {
-            return m_deferred.contains( Name ); }
-    // keeps the launch of an event in a region of the logic not loaded yet until the region loads. returns: false for an event no region
-    // holds
-    bool
-        launch_deferred( std::string const &Name, TDynamicObject const *Owner );
-    // for a region of the logic loaded: binds the events which set off its events, and puts the launches kept for it into the queue, in
-    // the order they came
-    void
-        release_deferred( std::uint64_t Region );
-    // the numbers of event launchers driven by input and by radio
-    std::pair<std::size_t, std::size_t>
-        launcher_counts() const {
-            return { m_inputdrivenlaunchers.sequence().size(), m_radiodrivenlaunchers.sequence().size() }; }
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
@@ -818,10 +770,6 @@ private:
     using eventlauncher_sequence = std::vector<TEventLauncher *>;
 // members
     event_sequence m_events;
-    // the events of the regions of the logic not loaded yet, by name, with their regions; and the launches kept for each region, the
-    // name of the event and of the vehicle which launched it
-    std::unordered_map<std::string, std::uint64_t> m_deferred;
-    std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> m_deferredlaunches;
 /*
     // NOTE: disabled until event class refactoring
     event_sequence m_eventqueue;

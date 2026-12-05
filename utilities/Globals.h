@@ -127,11 +127,6 @@ struct global_settings {
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
     // stays the same and the rest takes no memory. not in the editor, nor on a curved body. off by default: then nothing changes
     bool world_chunks{ false };
-    // world.regions: with world.binary, the logic loads by its regions of 8192 m (docs/world-format-eu07.md, section 13, step 3): of
-    // a current logic cache only the statements of the whole package and of the regions around the vehicles of the scenery (with the
-    // regions bound to them by repeated names) are replayed first, and the rest comes in region by region as the vehicles come near
-    // it. off by default: then the whole logic loads
-    bool world_regions{ false };
     // sky.cameraplace: on a curved body (docs/world-format-eu07.md, section 4) the sun, the moon and the stars are worked out for the
     // latitude and the longitude of the camera, so the sky turns as the camera goes around the body. off, or on the plane, they're
     // worked out for 52 degrees north, 19 east, as always

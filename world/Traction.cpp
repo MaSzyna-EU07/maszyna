@@ -22,8 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "world/TractionPower.h"
 #include "utilities/Logs.h"
-
-#include <ranges>
 #include "rendering/renderer.h"
 #include "world/worldview.h"
 
@@ -753,22 +751,14 @@ TTraction::export_as_text_( std::ostream &Output ) const {
 void
 traction_table::InitTraction() {
 
-    InitTraction( 0 );
-}
-
-void
-traction_table::InitTraction( std::size_t const First ) {
-
  //łączenie drutów ze sobą oraz z torami i eventami
 //    TGroundNode *nCurrent, *nTemp;
 //    TTraction *tmp; // znalezione przęsło
 
     int connection { -1 };
     TTraction *matchingtraction { nullptr };
-    // the pieces added from the index on; all of them for the whole scenery
-    auto const added { m_items | std::views::drop( static_cast<std::ptrdiff_t>( First ) ) };
 
-    for( auto *traction : added ) {
+    for( auto *traction : m_items ) {
         // podłączenie do zasilacza, żeby można było sumować prąd kilku pojazdów
         // a jednocześnie z jednego miejsca zmieniać napięcie eventem
         // wykonywane najpierw, żeby można było logować podłączenie 2 zasilaczy do jednego drutu
@@ -874,7 +864,7 @@ traction_table::InitTraction( std::size_t const First ) {
     }
 
     auto endcount { 0 };
-    for( auto *traction : added ) {
+    for( auto *traction : m_items ) {
         // operacje mające na celu wykrywanie bieżni wspólnych i łączenie przęseł naprążania
         if( traction->WhereIs() ) {
             // true for outer pieces of the traction section
@@ -889,7 +879,7 @@ traction_table::InitTraction( std::size_t const First ) {
     }
 
     std::vector<TTraction *> ends; ends.reserve( endcount );
-    for( auto *traction : added ) {
+    for( auto *traction : m_items ) {
         //łączenie bieżni wspólnych, w tym oznaczanie niepodanych jawnie
         if( false == traction->asParallel.empty() ) {
             // będzie wskaźnik na inne przęsło

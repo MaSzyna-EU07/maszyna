@@ -152,8 +152,6 @@ bool chunk_instance( TAnimModel const &Instance ) {
     if( false == appearance.has_value() ) { return false; }
 
     auto &chunks { state() };
-    // an instance of a region of the logic loaded during the simulation, once the tiles are written, is made as it is
-    if( chunks.store.spilled() ) { return false; }
     scene::chunk_instance record;
     record.model = chunks.store.name( appearance->model );
     record.skin = chunks.store.name( appearance->skin );
