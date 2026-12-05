@@ -115,9 +115,40 @@ float pickFlies(std::uint32_t const number)
 	return unit(mix(number ^ 0x27D4EB2Fu));
 }
 
+// a letter of a word of a name: the bytes of the letters beyond ascii (utf-8) are parts of the words too
+bool letter(char const c)
+{
+	auto const byte{static_cast<unsigned char>(c)};
+	return (byte >= 0x80) || (std::isalpha(byte) != 0);
+}
+
+// a part of the list in a word of the name (the words are what is between the characters which aren't letters: the slashes of the
+// folders, _, -, ., the digits). the word starts with the part and goes on by at most a few letters, the endings (trawa, stawy,
+// rzeki, trawnik), not a word which only has it inside or goes on into another one (podstawa, przekaznik, polerowany)
 template <std::size_t Count> bool hasAny(std::string_view const name, std::array<std::string_view, Count> const &parts)
 {
-	return std::ranges::any_of(parts, [name](std::string_view const part) { return name.find(part) != std::string_view::npos; });
+	constexpr std::size_t ending{4};
+	std::size_t start{0};
+	while (start < name.size())
+	{
+		while ((start < name.size()) && (false == letter(name[start])))
+		{
+			++start;
+		}
+		auto end{start};
+		while ((end < name.size()) && letter(name[end]))
+		{
+			++end;
+		}
+		auto const word{name.substr(start, end - start)};
+		if ((false == word.empty()) &&
+		    std::ranges::any_of(parts, [word](std::string_view const part) { return word.starts_with(part) && (word.size() <= part.size() + ending); }))
+		{
+			return true;
+		}
+		start = end;
+	}
+	return false;
 }
 
 std::string lowered(std::string name)
@@ -126,8 +157,8 @@ std::string lowered(std::string name)
 	return name;
 }
 
-// the kind of a material by the name of its file: -1 neither, 0 grass, 1 water. not the snow, nor the names which only have the
-// words in them (nastawnia, przewody, driver, topola); the banks of the water are grass, the plowed fields nothing
+// the kind of a material by the words of the name of its file: -1 neither, 0 grass, 1 water. not the snow, nor the names of the
+// words which only start alike (nastawnia, przewody, driver, topola); the banks of the water are grass, the plowed fields nothing
 int materialKind(std::string_view const name)
 {
 	std::array<std::string_view, 8> constexpr notInsects{"snow", "snieg", "zima", "winter", "nastaw", "przewod", "driver", "topol"};
