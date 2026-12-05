@@ -117,8 +117,9 @@ TEST_CASE("wheel clatter: a double slip has the same representative whichever of
 
 TEST_CASE("wheel clatter: a double slip whose parts are joined through short plain tracks is walked whole from each of its tracks")
 {
-	// as the editor lays it: each part has a lead outside, and its two inner ends meet plain tracks that end at two other parts. Beyond
-	// the lead of part a is a short track that leads to another slip. Each track with the tracks joined to it that may belong to a slip
+	// as sceneries lay it: each part has a short lead outside, and its two inner ends meet plain tracks that end at two other parts.
+	// Beyond the lead of part a is a short track that leads to another slip. Each track with the tracks joined to it that may belong to
+	// a slip
 	enum Track { a, b, c, d, leadA, leadB, leadC, leadD, ad, bd, ac, bc, beyond };
 	std::vector<std::vector<Track>> const joined {
 		{ leadA, ac, ad }, { leadB, bc, bd }, { leadC, ac, bc }, { leadD, ad, bd },
@@ -131,6 +132,26 @@ TEST_CASE("wheel clatter: a double slip whose parts are joined through short pla
 	for( auto const track : slip ) {
 		CAPTURE( track );
 		// a plain track is looked up from the part at its end
+		auto const part { isPart( track ) ? track : joined[ track ].front() };
+		auto group { rail_clatter::SlipWalk( part, 16, neighbours, isPart ) };
+		std::ranges::sort( group );
+		CHECK( group == slip );
+	}
+}
+
+TEST_CASE("wheel clatter: a double slip laid by the editor is walked whole from each of its tracks")
+{
+	// the editor lays the parts from the outer ends, with no leads: a straight plain track joins a with b and c with d, and an arc joins
+	// a with d and c with b
+	enum Track { a, b, c, d, ab, cd, ad, cb };
+	std::vector<std::vector<Track>> const joined {
+		{ ab, ad }, { ab, cb }, { cd, cb }, { cd, ad },
+		{ a, b }, { c, d }, { a, d }, { c, b } };
+	auto const neighbours { [ &joined ]( Track const track ) { return joined[ track ]; } };
+	auto const isPart { []( Track const track ) { return track <= d; } };
+	std::vector const slip { a, b, c, d, ab, cd, ad, cb };
+	for( auto const track : slip ) {
+		CAPTURE( track );
 		auto const part { isPart( track ) ? track : joined[ track ].front() };
 		auto group { rail_clatter::SlipWalk( part, 16, neighbours, isPart ) };
 		std::ranges::sort( group );
