@@ -129,7 +129,6 @@ void TDynamicObject::RaLightsSet(int head, int rear)
             // obsługa OFF
 			if (dps.isOff)
 			{
-				//physics->SetLitLights(vehicleend, physics->LitLights()[vehicleend] & (0 | light::rearendsignals)); // zostawiamy tylko tabliczki jesli sa
 				HighBeamLights = false;
 				DimHeadlights = false;
                 // the headlights at the end of the active cab: A at the front, B at the rear
@@ -243,12 +242,6 @@ bool TDynamicObject::has_signal_pc5_on() const {
 }
 
 bool TDynamicObject::has_signal_on( VehicleEnd const Side, int const Pattern ) const {
-/*
-    auto const vehicleend { iDirection > 0 ? Side : 1 - Side };
-    auto const pattern { iInventory[ vehicleend ] & Pattern };
-
-    return ( physics->LitLights()[ vehicleend ] == pattern );
-*/
     return physics->LitLights()[Side] == (Pattern & iInventory[Side]);
 }
 

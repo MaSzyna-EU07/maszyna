@@ -158,7 +158,10 @@ bool TDynamicObject::Update(double dt, double dt1)
                       }
          }   */
 
-    updateWheelAngles( dt1 );
+    // the angles of the wheels turn the wheels and the levers of the model only: the test mode draws neither
+    if( false == Global.test.enabled ) {
+        updateWheelAngles( dt1 );
+    }
     updateCurrentCollectors( dt1 );
     // the wipers and the mirrors only move in the cab and make their sounds: the test mode shows and plays neither
     if( false == Global.test.enabled ) {
@@ -324,9 +327,16 @@ void TDynamicObject::updateDriver( double const dt1 )
         distributeInductionBraking( dt1 );
     }
 
-    Timer::subsystem.vehicles_ai.start();
+    // the time of the ai is for the debug panel only, which the test mode doesn't show: there it isn't measured, which took
+    // two readings of the clock for each vehicle with a driver
+    auto const timed { false == Global.test.enabled };
+    if( timed ) {
+        Timer::subsystem.vehicles_ai.start();
+    }
     Mechanik->Update(dt1); // przebłyski świadomości AI
-    Timer::subsystem.vehicles_ai.stop();
+    if( timed ) {
+        Timer::subsystem.vehicles_ai.stop();
+    }
 }
 
 // the consist with induction motors driven and braked as a whole: its braking blended between the ED and the EP brakes
@@ -409,7 +419,10 @@ double TDynamicObject::moveByPhysics( double const dt, double const dt1 )
     Move(dDOMoveLen);
     update_off_track( dt1 );
 
-	m_future_movement = (vPosition - old_pos) / dt1 * Timer::GetDeltaRenderTime();
+    // the movement ahead is for drawing the vehicle between the steps only: the test mode doesn't draw it
+    if( false == Global.test.enabled ) {
+        m_future_movement = (vPosition - old_pos) / dt1 * Timer::GetDeltaRenderTime();
+    }
     return dDOMoveLen;
 }
 

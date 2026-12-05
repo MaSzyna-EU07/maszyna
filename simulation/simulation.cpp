@@ -132,29 +132,51 @@ state_manager::init_scripting_interface() {
     simulation::test().init_result_cell();
 }
 
+namespace {
+
+// the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
+// for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
+void tellDerailment( std::string const &Name, std::string const &Text, derailment::notice const &Notice, TDynamicObject const &Vehicle ) {
+
+    if( auto *cell { Memory.find( Name ) } ) {
+        cell->UpdateValues(
+            Text,
+            Notice.velocity,
+            static_cast<double>( static_cast<int>( Notice.why ) ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( Name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
+}
+
+} // namespace
+
 void
 state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) {
 
     WriteLog( "derailment: " + derailment::describe( Notice ) );
     auto const text { derailment::cell_text( Notice ) };
-    // the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
-    // for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
-    auto const tell { [ & ]( std::string const &Name ) {
-        if( auto *cell { Memory.find( Name ) } ) {
-            cell->UpdateValues(
-                text,
-                Notice.velocity,
-                static_cast<double>( static_cast<int>( Notice.why ) ),
-                basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
-        }
-        if( auto *launched { Events.FindEvent( Name ) } ) {
-            Events.AddToQuery( launched, &Vehicle );
-        }
-    } };
-    tell( std::string( derailment_name ) );
-    tell( derailment::derailed_name( Vehicle.name() ) );
+    tellDerailment( std::string( derailment_name ), text, Notice, Vehicle );
+    tellDerailment( derailment::derailed_name( Vehicle.name() ), text, Notice, Vehicle );
     Blackbox.derailed( &Vehicle, Notice );
     test().vehicle_derailed( Vehicle, Notice );
+}
+
+void
+state_manager::report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double const Speed ) {
+
+    auto const name { std::string( run_through_name ) };
+    if( auto *cell { Memory.find( name ) } ) {
+        cell->UpdateValues(
+            ( Switch.name().empty() ? std::string( "none" ) : Switch.name() ) + " " + Vehicle.name(),
+            Speed,
+            static_cast<double>( Switch.SwitchExtension != nullptr ? Switch.SwitchExtension->CurrentIndex : 0 ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
 }
 
 // legacy method, calculates changes in simulation state over specified time
@@ -218,6 +240,32 @@ state_manager::update_clocks() {
     Global.fClockAngleDeg[ 5 ] = 36.0 * ( time.wHour / 10 ); // dziesiątki godzin
 }
 
+namespace {
+
+// the weather report of the conditions, put together again only when they or the air temperature it reads change: the
+// scripting interface is brought up to date every frame, and the conditions change seldom
+std::string const &metar_of( weather_conditions const &Conditions ) {
+
+    struct made_of {
+        weather_conditions conditions;
+        float airtemperature { 0.f };
+        std::string report;
+        bool made { false };
+    };
+    static made_of last;
+    if( false == last.made
+     || Conditions != last.conditions
+     || Global.AirTemperature != last.airtemperature ) {
+        last.conditions = Conditions;
+        last.airtemperature = Global.AirTemperature;
+        last.report = to_metar( Conditions );
+        last.made = true;
+    }
+    return last.report;
+}
+
+} // namespace
+
 void
 state_manager::update_scripting_interface() {
 
@@ -254,7 +302,7 @@ state_manager::update_scripting_interface() {
             // a script or an event put a report or weather entries in, the change takes value1 seconds
             simulation::Environment.weather().apply_text( metar->Text(), static_cast<float>( metar->Value1() ) );
         }
-        auto const report { to_metar( simulation::Environment.weather().target() ) };
+        auto const &report { metar_of( simulation::Environment.weather().target() ) };
         if( report != metar->Text() ) {
             metar->UpdateValues( report, 0, 0, basic_event::flags::text );
         }

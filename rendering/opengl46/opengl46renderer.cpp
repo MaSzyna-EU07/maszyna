@@ -50,8 +50,6 @@ void scene_camera_place(gl::scene_ubs &Ubs, glm::dvec3 const &Place)
 #include <string_view>
 #include <vector>
 
-//#define EU07_DEBUG_OPENGL
-
 int constexpr EU07_PICKBUFFERSIZE{ 1024 }; // size of (square) textures bound with the pick framebuffer
 
 void GLAPIENTRY
@@ -818,18 +816,7 @@ bool opengl46_renderer::Render()
 	m_current_viewport = &(*m_viewports.front());
 	m_gputimeline.end();
 	m_cputimeline.end();
-/*
-	m_debugtimestext += "cpu: " + to_string(Timer::subsystem.gfx_color.average(), 2) + " ms (" + std::to_string(m_cellqueue.size()) + " sectors)\n" +=
-	    "cpu swap: " + to_string(Timer::subsystem.gfx_swap.average(), 2) + " ms\n" += "uilayer: " + to_string(Timer::subsystem.gfx_gui.average(), 2) + "ms\n" +=
-	    "mainloop total: " + to_string(Timer::subsystem.mainloop_total.average(), 2) + "ms\n";
-
-*/
 	m_timequery->end();
-
-/*
-	if (m_gllasttime)
-		m_debugtimestext += "gpu: " + to_string((double)(m_gllasttime / 1000ULL) / 1000.0, 3) + "ms";
-*/
 
     ++m_framestamp;
     Timer::subsystem.gfx_total.stop();
@@ -3016,19 +3003,16 @@ void opengl46_renderer::setup_environment_light(TEnvironmentType const Environme
 	case e_flat:
 	{
         setup_sunlight_intensity();
-		//            m_environment = Environment;
 		break;
 	}
 	case e_canyon:
 	{
 		setup_sunlight_intensity(0.4f);
-		//            m_environment = Environment;
 		break;
 	}
 	case e_tunnel:
 	{
 		setup_sunlight_intensity(0.2f);
-		//            m_environment = Environment;
 		break;
 	}
 	default:
@@ -3494,20 +3478,6 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
 			for (size_t j = 0; j < entry.size; j++)
 				model_ubs.param[entry.location][entry.offset + j] = src[j];
 		}
-/*
-		if (m_blendingenabled)
-		{
-			model_ubs.opacity = -1.0f;
-		}
-		else
-		{
-			if (!std::isnan(material.opacity))
-				model_ubs.opacity = material.opacity;
-			else
-				model_ubs.opacity = 0.5f;
-		}
-*/
-
         if( material.opacity ) {
             model_ubs.opacity = (
                 m_blendingenabled ?
@@ -6797,7 +6767,7 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
     light_data.lights_clustered = Clustered ? 1 : 0;
     light_data.env_ggx = ( Global.gfx_envmap_ggx && m_envmap_bound ) ? 1 : 0;
     // fill sunlight data
-    light_data.ambient = m_sunlight.ambient * m_sunlight.factor;// *simulation::Environment.light_intensity();
+    light_data.ambient = m_sunlight.ambient * m_sunlight.factor;
     light_data.sky_ambient_factor = ( Global.gfx_ambient_sh ? m_sunlight.factor : 0.f );
 	light_data.lights[0].type = gl::light_element::DIR;
 	light_data.lights[0].dir = mv * glm::vec4(m_sunlight.direction, 0.0f);
@@ -7036,12 +7006,6 @@ void opengl46_renderer::Headlight_Projector(light_array::light_record const &Lig
 	Position = Light.owner->GetPosition() - glm::dvec3(Light.direction * offset) + up * (size * 0.5);
 	Near = static_cast<float>(ownerdimensions.L * 0.5 + offset - 0.25);
 	Fieldofview = glm::radians(cone);
-/*
-	Projection = ortho_projection(
-		-size, size,
-		-size, size,
-		ownerdimensions.L * 0.5 - 0.5, 1000.0f );
-*/
 	Projection = perspective_projection_raw(Fieldofview, 1.0, Near, 1000.0f);
 	glm::dmat4 viewmatrix{1.0};
 	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, glm::dvec3{0.f, 1.f, 0.f});

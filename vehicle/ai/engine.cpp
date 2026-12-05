@@ -263,20 +263,6 @@ TController::report_power_stall( bool const Poweravailable, double const Pantogr
 // wyłączanie silnika (test wyłączenia, a część wykonawcza tylko jeśli steruje komputer)
 bool TController::ReleaseEngine() {
     using enum driver_hint;
-/*
-    if( occupied->Vel > 0.01 ) {
-        VelDesired = 0.0;
-        AccDesired = std::min( AccDesired, -1.25 ); // hamuj solidnie
-        if( true == aiControlled ) {
-            // TBD, TODO: make a dedicated braking procedure out of it for potential reuse
-            ZeroSpeed();
-            IncBrake();
-            ReactionTime = 0.1;
-        }
-        // don't bother with the rest until we're standing still
-        return false;
-    }
-*/
     // don't bother with the rest until we're standing still
     if( occupied->Vel > EU07_AI_NOMOVEMENT ) { return false; }
 
@@ -290,7 +276,6 @@ bool TController::ReleaseEngine() {
     }
     // ... but on slopes engage train brake
     else {
-//        AccDesired = std::min( AccDesired, -0.9 );
         cue_action( trainbrakeapply );
     }
 
@@ -339,8 +324,6 @@ bool TController::ReleaseEngine() {
 
     auto const OK {
                occupied->DirActive == 0
-//            && ( false == IsAnyCompressorEnabled )
-//            && ( false == IsAnyConverterEnabled )
             && false == mvControlling->lineBreaker.IsClosed()
             && false == occupied->lowVoltage.Is24vAvailable() };
 
@@ -425,19 +408,6 @@ TController::PrepareDirection() {
         // jeśli nie ma ustalonego kierunku
         if( occupied->Vel < EU07_AI_NOMOVEMENT ) { // ustalenie kierunku, gdy stoi
             iDirection = occupied->CabActive; // wg wybranej kabiny
-/*
-            if( iDirection == 0 ) {
-                // jeśli nie ma ustalonego kierunku
-                if( occupied->Couplers[ VehicleEnd::rear ].Connected == nullptr ) {
-                    // jeśli z tyłu nie ma nic
-                    iDirection = -1; // jazda w kierunku sprzęgu 1
-                }
-                if( occupied->Couplers[ VehicleEnd::front ].Connected == nullptr ) {
-                    // jeśli z przodu nie ma nic
-                    iDirection = 1; // jazda w kierunku sprzęgu 0
-                }
-            }
-*/
         }
         else {
             // ustalenie kierunku, gdy jedzie
