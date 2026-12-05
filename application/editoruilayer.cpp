@@ -139,6 +139,39 @@ void editor_ui::build_default_layout(unsigned int const Dockspace)
 
 namespace
 {
+// whether the window floats over the view by itself and is to be kept on the screen: drawn in the last frame, not docked, not a part
+// of another window, nor a tooltip or a menu, which ImGui puts on the screen itself
+bool floats_free(ImGuiWindow const &Window)
+{
+	constexpr ImGuiWindowFlags placed_elsewhere{ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_ChildMenu};
+	return Window.WasActive && false == Window.Hidden && false == Window.DockIsActive && (Window.Flags & placed_elsewhere) == 0;
+}
+
+// every window and popup of the editor floating over the view stays whole on the screen: no larger than the
+// screen, and moved back in where it went past an edge (one which sizes itself to what's in it is only moved)
+void keep_windows_on_screen()
+{
+	auto const *viewport{ImGui::GetMainViewport()};
+	// the whole screen: the bar of the main menu and the host of the docks are windows too, lying at its top
+	auto const low{viewport->Pos};
+	auto const room{viewport->Size};
+	for (auto *window : ImGui::GetCurrentContext()->Windows)
+	{
+		if (window == nullptr || false == floats_free(*window))
+			continue;
+		auto size{window->Size};
+		if ((window->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0 && (size.x > room.x || size.y > room.y))
+		{
+			size = ImVec2(std::min(size.x, room.x), std::min(size.y, room.y));
+			ImGui::SetWindowSize(window, size, ImGuiCond_Always);
+		}
+		ImVec2 const position{std::clamp(window->Pos.x, low.x, std::max(low.x, low.x + room.x - size.x)),
+		                      std::clamp(window->Pos.y, low.y, std::max(low.y, low.y + room.y - size.y))};
+		if (position.x != window->Pos.x || position.y != window->Pos.y)
+			ImGui::SetWindowPos(window, position, ImGuiCond_Always);
+	}
+}
+
 // the islands are laid out at the scale the tools of the editor are drawn at
 float island_scale()
 {
@@ -1086,6 +1119,7 @@ void editor_ui::render_()
 	autohide_strips();
 	autohide_pins();
 	render_refusal();
+	keep_windows_on_screen();
 }
 
 // updates state of UI elements
