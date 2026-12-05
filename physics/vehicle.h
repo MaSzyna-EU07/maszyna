@@ -12,12 +12,14 @@ http://mozilla.org/MPL/2.0/.
 // Q: 20160805 - odlaczenie pliku fizyki .pas od kompilacji
 #include <array>
 #include <map>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include "physics/brakes.h"
 #include "physics/couplerphysics.h"
 #include "physics/derailment.h"
 #include "physics/collision.h"
+#include "physics/bufferstop.h"
 #include "scripting/ladderlogic.h"
 #include "vehicle/derailmotion.h"
 #include "vehicle/odometerreading.h"
@@ -591,6 +593,22 @@ struct TCoupling
 	}
 };
 
+// physics.bufferstops: the buffer stop ahead of an end of the vehicle at a free end of its track, with nothing in
+// between, found at the start of the frame (TDynamicObject::update_track_ends()); see physics/bufferstop.h
+struct track_end_contact
+{
+	std::shared_ptr<bufferstop::installation> stop; // owned by the end of the track, shared by every vehicle meeting it
+	double gap{10000.0}; // from the buffer face of the vehicle to the face of the stop along the track, at the start of the frame [m]
+	// the hit under way: its speed [km/h] at the first touch, the worst it came to, the crush of the end in it, and
+	// whether the log and the scenery were told of it (physics.collisions monitor: what it would be)
+	bool touching{false};
+	double speed{0.0};
+	bufferstop::outcome worst{bufferstop::outcome::none};
+	double vehicle_crush{0.0};
+	bool reported{false};
+	// for the scenery, told on the main thread at the start of the next frame
+	std::optional<bufferstop::notice> pending;
+};
 
 struct speed_control
 {
@@ -870,6 +888,7 @@ class Vehicle
 	bool const &CouplerPhysics() const { return couplerPhysics; }
 	void SetCouplerPhysics(bool const Value) { couplerPhysics = Value; }
 	ByEnd<neighbour_data> Neighbours; // potential collision sources
+	ByEnd<track_end_contact> TrackEnds; // the buffer stops ahead of the ends, past the neighbours there
 	// something out of the ordinary happened (the line breaker knocked out, a derailment), for the sounds to follow up
 	bool EventFlag() const { return eventFlag; }
 	void RaiseEventFlag() { eventFlag = true; }
@@ -1233,6 +1252,10 @@ class Vehicle
 	// the force pressing the ends pushes the vehicle off the track (physics.collisions new), the step travelled the
 	// Distance [m]: the flange climbs while the wheels roll on
 	void check_pushed_off(double dt, double Distance);
+	// physics.bufferstops with physics.collisions new: the ends of the vehicle meet the buffer stops ahead of them
+	// (TrackEnds), see physics/bufferstop.h. the velocity takes the hit; a ride-up derails the vehicle onto the stop.
+	// physics.collisions monitor: the log tells what the hit would be, once for a hit, nothing changes
+	void buffer_stop_contact(double dt);
 	// the vehicle leaves the rails in a collision, the reason told in the log, and slides on as the criteria of
 	// derailment.h have it
 	void derail_in_collision(DerailReason Reason, std::string const &Why);

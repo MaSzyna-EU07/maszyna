@@ -19,6 +19,10 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/lua.h"
 #endif
 
+namespace bufferstop {
+struct notice;
+}
+
 namespace simulation {
 
 class state_manager {
@@ -82,6 +86,14 @@ public:
         report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice );
     // name of the memory cell and of the event of a derailment of any vehicle
     static constexpr std::string_view derailment_name { "__simulation.derailment" };
+    // the vehicle hit a buffer stop (physics/bufferstop.h): the scenery's memory cells __simulation.bufferstop and
+    // <track>:bufferstop get the notice (bufferstop::cell_text(), value 1 the speed [km/h], value 2 the code of the
+    // outcome) at once, then its events of those names run, the vehicle their activator. as for a derailment, the
+    // scenery declares those it wants, nothing is made otherwise
+    void
+        report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice );
+    // name of the memory cell and of the event of a hit on any buffer stop
+    static constexpr std::string_view bufferstop_name { "__simulation.bufferstop" };
 
 private:
 // members

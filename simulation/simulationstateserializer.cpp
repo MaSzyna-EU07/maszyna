@@ -479,6 +479,8 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     if( Global.track_check ) {
         simulation::Paths.CheckTracks();
     }
+    // the buffer stops at the free ends the joining left
+    simulation::Paths.InitBufferStops();
     // the roads tie up their own lanes where they gain or lose some, the junctions tie the lanes of the roads together,
     // what's left loose after that gets closed by the roads
     simulation::Roads.InitLanes();

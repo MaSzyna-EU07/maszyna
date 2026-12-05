@@ -256,6 +256,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
         vehicle->physics->ComputeConstans();
         vehicle->update_neighbours();
+        vehicle->update_track_ends();
     }
     update_coupler_physics();
     Timer::subsystem.vehicles_prepare.stop();
