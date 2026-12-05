@@ -92,7 +92,7 @@ void TSpeedPos::CommandCheck()
         // SetVelocity -1 100 -> można jechać, przy następnym ograniczenie (SBL)
         // SetVelocity 40 -1  -> PutValues: jechać 40 aż do minięcia (koniec ograniczenia(
         fVelNext = value1;
-        flags = flags.Without((SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock));
+        flags = flags.Without(SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock);
         flags |= SpeedPointFlag::signal;// nie manewrowa, nie przystanek, nie zatrzymać na SBL, ale semafor
         if (value1 == 0.0 && value2 != 0.0) // jeśli pierwsza zerowa
 		// a druga nie
@@ -131,7 +131,7 @@ void TSpeedPos::CommandCheck()
         // what it says then holds for the point (the warning disc of a level crossing, Osp1/Osp2)
         fVelNext = value1;
         fPointDist = std::max( value2, 0.0 );
-        flags = flags.Without((SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock | SpeedPointFlag::signal)); // not a signal, even if the cell was one before
+        flags = flags.Without(SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock | SpeedPointFlag::signal); // not a signal, even if the cell was one before
         flags |= SpeedPointFlag::pointSpeed;
         break;
     case TCommandType::cm_OutsideStation:
@@ -159,7 +159,7 @@ void TSpeedPos::CommandCheck()
         fVelNext = 0.0;
         // TODO: check whether clearing spShuntSemaphor flag doesn't cause problems
         // potentially it can invalidate shunt semaphor used to transmit timetable or similar command
-        flags = flags.Without((SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock));
+        flags = flags.Without(SpeedPointFlag::shuntSignal | SpeedPointFlag::passengerStop | SpeedPointFlag::stopOnAutomaticBlock);
     }
 };
 

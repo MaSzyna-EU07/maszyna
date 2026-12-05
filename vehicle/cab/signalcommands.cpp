@@ -165,7 +165,7 @@ void TTrain::OnCommand_radiotoggle(TTrain *Train, command_data const &Command)
 	// NOTE: works without the switch in the 3d model too, to allow system reset after receiving radio-stop signal
 	// only reacting to press, so the sound can loop uninterrupted
 	// NOTE: flips the state directly rather than through radioenable/radiodisable, so it doesn't move the radioon_sw:/radiooff_sw: buttons
-	Train->occupied->SetRadio((false == Train->occupied->Radio()));
+	Train->occupied->SetRadio(false == Train->occupied->Radio());
 }
 
 void TTrain::OnCommand_radioenable(TTrain *Train, command_data const &Command)
@@ -219,7 +219,7 @@ void TTrain::OnCommand_radiofusetoggle(TTrain *Train, command_data const &Comman
 
 	// NOTE: flips the state directly rather than through radiofuseenable/radiofusedisable, so it doesn't move the
 	// radiofuseon_sw:/radiofuseoff_sw: buttons
-	Train->occupied->SetRadioFuse((false == Train->occupied->RadioFuse()));
+	Train->occupied->SetRadioFuse(false == Train->occupied->RadioFuse());
 }
 
 void TTrain::OnCommand_radiofuseenable(TTrain *Train, command_data const &Command)

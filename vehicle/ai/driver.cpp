@@ -316,7 +316,7 @@ void TController::SetDriverPsyche() {
 void
 TController::Update( double const Timedelta ) {
     // uruchamiać przynajmniej raz na sekundę
-    if( ( false == drivingFlags.primary ) ) { return; } // pasywny nic nie robi
+    if( false == drivingFlags.primary ) { return; } // pasywny nic nie robi
     if( false == simulation::is_ready )       { return; }
 
     update_timers( Timedelta );
@@ -419,9 +419,9 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
             else {
                 // jeśli nic nie robi
                 OrderNext( DriverOrder::prepareEngine );
-                if( pVehicle->physics->LitLights()[ ( occupied->CabActive < 0 ?
+                if( pVehicle->physics->LitLights()[ occupied->CabActive < 0 ?
                         VehicleEnd::rear :
-                        VehicleEnd::front ) ]
+                        VehicleEnd::front ]
                     & ( light::headlight_left | light::headlight_right | light::headlight_upper ) ) // któreś ze świateł zapalone?
                 { // od wersji 357 oczekujemy podania komend dla AI przez scenerię
 /*

@@ -204,9 +204,13 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 				{
 					break;
 				}
-				if (it->dedicated && (++count <= 8))
+				if (it->dedicated)
 				{
-					recent += (recent.empty() ? "" : ", ") + std::string("\"") + it->name + "\" (" + bytes(it->size) + ", " + std::to_string(static_cast<long long>(ago)) + " ms ago)";
+					++count;
+					if (count <= 8)
+					{
+						recent += (recent.empty() ? "" : ", ") + std::string("\"") + it->name + "\" (" + bytes(it->size) + ", " + std::to_string(static_cast<long long>(ago)) + " ms ago)";
+					}
 				}
 			}
 			std::size_t live{0};

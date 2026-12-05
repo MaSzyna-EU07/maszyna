@@ -837,7 +837,7 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
             distancesquared =
                 // TBD, TODO: bind offset value with setting variable?
                 sq(EU07_REFLECTIONFIDELITYOFFSET)
-                + glm::length2( ( data.area.center - m_renderpass.pass_camera.position() ) );
+                + glm::length2( data.area.center - m_renderpass.pass_camera.position() );
 /*
                 // TBD: take into account distance multipliers?
                 / Global.fDistanceFactor;
@@ -912,7 +912,7 @@ void scene_walk::Render(TAnimModel *Instance)
         // reflection mode draws simplified version of the shapes, by artificially increasing view range
         // it also ignores zoom settings and distance multipliers
         // TBD: take into account distance multipliers?
-        distancesquared = glm::length2((Instance->location() - m_renderpass.pass_camera.position())) /* / Global.fDistanceFactor */;
+        distancesquared = glm::length2(Instance->location() - m_renderpass.pass_camera.position()) /* / Global.fDistanceFactor */;
         // NOTE: arbitrary draw range limit
         if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) {
             return;
@@ -1309,7 +1309,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 			distancesquared = glm::length2( ( location - m_renderpass.viewport_camera.position() ) / (double)Global.ZoomFactor ) / Global.fDistanceFactor;
 			break;
 		case rendermode::reflections:
-			distancesquared = glm::length2( ( location - m_renderpass.pass_camera.position() ) );
+			distancesquared = glm::length2( location - m_renderpass.pass_camera.position() );
 			if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) { continue; }
 			distancesquared += sq( EU07_REFLECTIONFIDELITYOFFSET );
 			break;
