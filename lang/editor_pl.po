@@ -19063,3 +19063,6 @@ msgstr "Bank obiektów: narzędzia torów z niego nie korzystają"
 
 msgid "The saved sets of the properties of a track: choose one to give it to the selected tracks"
 msgstr "Zapisane zestawy właściwości toru: wybierz jeden, żeby nadać go zaznaczonym torom"
+
+msgid "Click a model in the scene: it goes with its settings to the end of the node bank list, and is kept in nodebank.txt"
+msgstr "Kliknij model w scenie: trafi z jego ustawieniami na koniec listy banku obiektów i zostanie zapisany w nodebank.txt"

@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui_internal.h"
 
 #include <array>
+#include <cfloat>
 #include <cstring>
 #include <filesystem>
 #include <set>
@@ -144,6 +145,14 @@ char const *node_type_name(std::string const &Type)
 		if (key == Type)
 			return STR_C(text);
 	return Type.c_str();
+}
+// three values of the brush under their name, as wide as the window: the name with the axes doesn't fit beside them
+bool drag3_below(char const *Label, float *Values, float const Speed, float const Min, float const Max, char const *Format)
+{
+	ImGui::TextUnformatted(Label, ImGui::FindRenderedTextEnd(Label));
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	auto const id{std::string{"##"} + Label};
+	return ImGui::DragFloat3(id.c_str(), Values, Speed, Min, Max, Format, ImGuiSliderFlags_AlwaysClamp);
 }
 } // namespace
 
@@ -737,10 +746,10 @@ void brush_object_list::render_look()
 	if (ImGui::RadioButton(STR_C("Random##brushturn"), turn_random))
 		look.turn = random;
 	if (look.turn == fixed)
-		ImGui::DragFloat3(STR_C("Angles x y z##brush"), &look.angles.x, 0.5f, -180.0f, 180.0f, "%.1f°", ImGuiSliderFlags_AlwaysClamp);
+		drag3_below(STR_C("Angles x y z##brush"), &look.angles.x, 0.5f, -180.0f, 180.0f, "%.1f°");
 	else
 	{
-		ImGui::DragFloat3(STR_C("Each way x y z##brushturn"), &look.angle_range.x, 0.5f, 0.0f, 180.0f, "±%.1f°", ImGuiSliderFlags_AlwaysClamp);
+		drag3_below(STR_C("Each way x y z##brushturn"), &look.angle_range.x, 0.5f, 0.0f, 180.0f, "±%.1f°");
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Each model turned by a random angle up to this much each way: x and z tilt it, y turns it round (180: any way)"));
 	}
@@ -752,14 +761,14 @@ void brush_object_list::render_look()
 	if (ImGui::RadioButton(STR_C("Random##brushscale"), size_random))
 		look.size = random;
 	if (look.size == fixed)
-		ImGui::DragFloat3(STR_C("Percent x y z##brush"), &look.scale.x, 0.5f, 1.0f, 1000.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+		drag3_below(STR_C("Percent x y z##brush"), &look.scale.x, 0.5f, 1.0f, 1000.0f, "%.0f%%");
 	else
 	{
 		ImGui::Checkbox(STR_C("The same on every axis##brush"), &look.same_scale);
 		if (look.same_scale)
 			ImGui::DragFloat(STR_C("Each way##brushscale"), &look.scale_range.x, 0.5f, 0.0f, 99.0f, "±%.0f%%", ImGuiSliderFlags_AlwaysClamp);
 		else
-			ImGui::DragFloat3(STR_C("Each way x y z##brushscale"), &look.scale_range.x, 0.5f, 0.0f, 99.0f, "±%.0f%%", ImGuiSliderFlags_AlwaysClamp);
+			drag3_below(STR_C("Each way x y z##brushscale"), &look.scale_range.x, 0.5f, 0.0f, 99.0f, "±%.0f%%");
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Each model scaled by a random share up to this much each way from its own size"));
 	}
@@ -1421,19 +1430,19 @@ void nodebank_panel::manual_list(char const *Id, std::vector<std::string> &List,
 	{
 		ImGui::SetTooltip(STR_C("Adds the template selected in the node bank list"));
 	}
-	ImGui::SameLine();
+	same_line_if_fits(STR_C("Remove"));
 	if (ImGui::Button(STR_C("Remove")) && Selected >= 0 && Selected < static_cast<int>(List.size()))
 	{
 		List.erase(List.begin() + Selected);
 		Selected = -1;
 	}
-	ImGui::SameLine();
+	same_line_if_fits(STR_C("Clear"));
 	if (ImGui::Button(STR_C("Clear")))
 	{
 		List.clear();
 		Selected = -1;
 	}
-	ImGui::SameLine();
+	same_line_if_fits(STR_C("Save as set"));
 	if (ImGui::Button(STR_C("Save as set")) && false == List.empty())
 	{
 		open_sets_window(EditorModelSets.create(STR_C("New set"), List));

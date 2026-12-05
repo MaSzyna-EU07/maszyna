@@ -1184,6 +1184,9 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 		if (m_filloptions)
 			m_filloptions();
 		break;
+	case nodebank_panel::COPY:
+		ImGui::TextDisabled("%s", STR_C("Click a model in the scene: it goes with its settings to the end of the node bank list, and is kept in nodebank.txt"));
+		break;
 	default:
 		break;
 	}
