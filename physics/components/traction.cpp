@@ -337,7 +337,9 @@ void physics::Vehicle::MotorBlowersCheck(double const Timestep)
 	for (auto &fan : MotorBlowers)
 	{
 
-		auto const revolutionstarget{(fan.is_active ? (fan.speed > 0.f ? fan.speed * static_cast<float>(enrot) * 60 : fan.speed * -1) : 0.f)};
+		// the revolutions of a working fan: a fraction of the engine revolutions, or a fixed speed given as a negative number
+		auto const activerevolutions{(fan.speed > 0.f ? fan.speed * static_cast<float>(enrot) * 60 : fan.speed * -1)};
+		auto const revolutionstarget{(fan.is_active ? activerevolutions : 0.f)};
 
 		if (std::abs(fan.revolutions - revolutionstarget) < 0.01f)
 		{
