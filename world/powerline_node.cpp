@@ -25,6 +25,9 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
+// a fixing of a pole farther than this from the point of a line naming it is told
+double constexpr farFromWritten{5.0};
+
 // the tube near the camera, round; far from it, a thin prism: a conductor of a few centimetres is a line there anyway
 int constexpr nearSides{8};
 int constexpr farSides{3};
@@ -195,6 +198,11 @@ powerline::LineDefinition powerline_node::hungLine() const
 		}
 		if (auto const fixing{pole->NearestFixing(point.position)}; fixing.has_value())
 		{
+			// far from where it was written: another pole named by mistake, or a pole moved without its lines
+			if (auto const moved{glm::distance(point.position, *fixing)}; moved > farFromWritten)
+			{
+				ErrorLog(std::format(R"(Bad scenario: power line "{}" is drawn to pole "{}", {:.1f} m from the point written for it)", name(), point.pole, moved));
+			}
 			point.position = *fixing;
 		}
 	}
