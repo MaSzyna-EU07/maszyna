@@ -152,7 +152,11 @@ class submodel_reader
 		m_result.light = (m_result.type == "freespotlight");
 		skip(6);
 		// the token after the name is taken whatever it is; the value follows when it's anim:
-		if (has(1) && is(take(), "anim:") && has(1))
+		if (false == has(1))
+		{
+			return true;
+		}
+		if (is(take(), "anim:") && has(1))
 		{
 			m_result.animated = (lowered(take().text) != "false");
 		}
@@ -445,11 +449,11 @@ std::string Number(double const Value)
 
 std::string MatrixText(glm::mat4 const &Matrix, std::string_view const Newline)
 {
-	auto const *values{glm::value_ptr(Matrix)};
 	std::string text;
 	for (int row = 0; row < 4; ++row)
 	{
-		text += std::format("    {} {} {} {}{}", Number(values[row * 4]), Number(values[row * 4 + 1]), Number(values[row * 4 + 2]), Number(values[row * 4 + 3]), Newline);
+		auto const &column{Matrix[row]};
+		text += std::format("    {} {} {} {}{}", Number(column.x), Number(column.y), Number(column.z), Number(column.w), Newline);
 	}
 	return text;
 }

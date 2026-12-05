@@ -4760,7 +4760,12 @@ void vulkan14_renderer::Prefetch_Material(material_handle const Material, glm::d
 	{
 		return;
 	}
-	auto &textures{*m_context->textures};
+	auto *const bank{m_context->textures.get()};
+	if (bank == nullptr)
+	{
+		return;
+	}
+	auto &textures{*bank};
 	auto const &material{m_materials.material(Material)};
 	auto const prefetch{[this, &textures, &Origin](texture_handle const Texture) {
 		textures.prefetch(Texture, Origin);

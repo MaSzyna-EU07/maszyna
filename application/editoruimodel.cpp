@@ -695,18 +695,20 @@ bool transform_edits(t3d_edit::Submodel const &Record, bool const Turned, glm::m
 {
 	auto const turn{Turned ? t3d_edit::AxesTurn() : glm::mat4{1.f}};
 	auto const matrix{turn * Change * turn * Record.matrix};
-	auto const *values{glm::value_ptr(matrix)};
-	if (false == std::ranges::all_of(std::span{values, 16}, [](float const Value) { return std::isfinite(Value); }))
+	// the numbers in the order of the file, column by column as glm holds them
+	auto const element{[](glm::mat4 const &Matrix, std::size_t const Index) { return Matrix[static_cast<glm::length_t>(Index / 4)][static_cast<glm::length_t>(Index % 4)]; }};
+	if (false == std::ranges::all_of(std::views::iota(std::size_t{0}, std::size_t{16}), [&](std::size_t const Index) { return std::isfinite(element(matrix, Index)); }))
 	{
 		return false;
 	}
 	// a number which comes out as it was stays as the file writes it ("1.0" isn't made "1")
-	auto const *old{glm::value_ptr(Record.matrix)};
 	for (std::size_t idx = 0; idx < Record.transform.size(); ++idx)
 	{
-		if (std::abs(values[idx] - old[idx]) > 1e-6f * std::max(1.f, std::abs(old[idx])))
+		auto const value{element(matrix, idx)};
+		auto const old{element(Record.matrix, idx)};
+		if (std::abs(value - old) > 1e-6f * std::max(1.f, std::abs(old)))
 		{
-			Edits.push_back({Record.transform[idx], t3d_edit::Number(values[idx])});
+			Edits.push_back({Record.transform[idx], t3d_edit::Number(value)});
 		}
 	}
 	return true;
