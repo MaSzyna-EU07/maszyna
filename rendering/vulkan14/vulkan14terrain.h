@@ -69,10 +69,10 @@ class terrain_materials : public gfx::terrain_materials
 
 	vulkan14_texture &texture(texture_handle const Handle);
 	// an image of Format, Width x Height, a single layer, with Mips levels, sampled and uploaded to
-	std::shared_ptr<image> make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name);
+	std::shared_ptr<image> make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name) const;
 	// Data into the image of the texture, made anew of Format when there is none of the size; mipmaps made of the first level when Mips
 	void upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, bool const Mips, VkSampler const Sampler);
-	void let_go(array_images &Images);
+	void let_go(array_images &Images) const;
 	void make_mipmaps(image &Map);
 
 	resources const *m_resources{nullptr};

@@ -331,7 +331,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     void setup_shadow_empty_map();
     void setup_shadow_bind_map();
     void setup_shadow_color( glm::vec4 const &Shadowcolor );
-    void setup_env_map(gl::cubemap *tex);
+    void setup_env_map(gl::cubemap const *tex);
 	void setup_environment_light(TEnvironmentType const Environment = e_flat);
     void setup_sunlight_intensity( float const Factor = 1.f);
     // sends the header of the light buffer and the sun to the gpu
@@ -349,11 +349,11 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// draws the parts of the cube shadow maps of the scenery lamps which need it in this frame
 	void Render_lamp_shadows();
 	// one part of the map of a scenery lamp: the scenery, or the vehicles by it (and Cab, the occupied cab) over a copy of it
-	void Render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject *Cab);
+	void Render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject const *Cab);
 	// picks the headlights which get shadow maps in this frame and draws the maps which need it
 	void Render_headlight_shadows();
 	// the map of the headlights in the slot: the scene within reach ahead of them (and Cab, the occupied cab), without their vehicle
-	void Render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject *Cab);
+	void Render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject const *Cab);
 	// the culling of one of the maps of lamps and headlights (Global.gfx_gpucull_shadows_headlights, _lamps), the one at Index of
 	// Culls, made when it's first needed; nullptr when the instances of the map go through the cpu
 	opengl46_instance_cull *Light_Shadow_Cull(std::vector<std::unique_ptr<opengl46_instance_cull>> &Culls, std::size_t const Index, bool const Enabled);
@@ -363,7 +363,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// end of the vehicle. the beam texture is projected with it (Update_Lights()) and the shadow map of the headlights drawn with it.
 	// Position in world space, Rotation from world axes to its axes; Near is the distance of the near plane from the projector
 	void Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview);
-	bool Render(world_environment *Environment);
+	bool Render(world_environment const *Environment);
 	// places supplied modelview matrices in the instance buffer of the frame. returns: base instance of the first of them
 	std::uint32_t Upload_Instance_Modelviews( glm::mat4 const *Modelviews, std::size_t const Count );
 	// the room for Count modelviews in the instance buffer of the frame, for the gpu to write. returns: base instance of the first
@@ -551,9 +551,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	opengl46_ao m_ao;
 	// true while the environment map bound for the shading is the real one (not the empty stand-in of the reflection pass)
 	bool m_envmap_bound{false};
-	/*
-	    float m_sunandviewangle; // cached dot product of sunlight and camera vectors
-    */
 	texture_handle m_suntexture{-1};
     texture_handle m_moontexture{-1};
 	texture_handle m_smoketexture{-1};
@@ -579,7 +576,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	double m_updateaccumulator{0.0};
 	std::string m_debugtimestext;
 	std::string m_pickdebuginfo;
-	//debug_stats m_debugstats;
 	std::string m_debugstatstext;
 	std::vector<info_section> m_debugsections; // the same data in sections, for the debug panel
 	// what the process and its parts keep in memory, for the debug panel, gathered every 2 s; whether the card tells its memory
@@ -595,7 +591,6 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 
 	glm::vec4 m_baseambient{0.0f, 0.0f, 0.0f, 1.0f};
 	glm::vec4 m_shadowcolor{colors::shadow};
-	//    TEnvironmentType m_environment { e_flat };
 	float m_specularopaquescalefactor{1.f};
     float m_speculartranslucentscalefactor{1.f};
 

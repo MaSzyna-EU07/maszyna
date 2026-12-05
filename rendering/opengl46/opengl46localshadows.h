@@ -36,7 +36,7 @@ class opengl46_local_shadows : public gfx::local_shadows
 	void init();
 	// puts the maps (or the stand-ins, which shadow nothing) on their texture units, gl::LOCAL_SHADOW_TEX and
 	// gl::LOCAL_SHADOW_LAMPS_TEX. once per context and frame
-	void bind();
+	void bind() const;
 	// shadow program of the cube maps, of the alpha tested materials when Alpha
 	gl::program &program(bool const Alpha)
 	{
@@ -70,8 +70,8 @@ class opengl46_local_shadows : public gfx::local_shadows
   private:
 	// throws gl::shader_exception
 	void init_programs();
-	void set_layer(int const Layer);
-	void set_near(float const Near);
+	void set_layer(int const Layer) const;
+	void set_near(float const Near) const;
 
 	std::unique_ptr<gl::program> m_program;
 	std::unique_ptr<gl::program> m_alpha_program;

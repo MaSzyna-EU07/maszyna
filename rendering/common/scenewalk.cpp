@@ -231,11 +231,6 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
     }
     // HACK: reduce light level for vehicle interior if there's strong global lighting source
     if( false == Alpha ) {
-/*
-        auto const luminance { static_cast<float>( std::min(
-            ( Dynamic->fShade > 0.0 ? Dynamic->fShade * Global.fLuminance : Global.fLuminance ),
-            Global.fLuminance - 0.5 * ( std::max( 0.3, Global.fLuminance - Global.Overcast ) ) ) ) };
-*/
         auto const luminance{ static_cast<float>(
             0.5
             * ( std::max(
@@ -447,12 +442,13 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 		}
 
 		// render shapes held by the section
+		using enum rendermode;
 		switch (m_renderpass.draw_mode)
 		{
-		case rendermode::color:
-		case rendermode::reflections:
-		case rendermode::shadows:
-        case rendermode::pickscenery:
+		case color:
+		case reflections:
+		case shadows:
+        case pickscenery:
 		{
 			if (false == section->m_shapes.empty() && false == editor_far_tracks_only(far_paths, section->m_area, camera, scenery_limit))
 			{
@@ -470,7 +466,7 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 			}
 			break;
 		}
-		case rendermode::pickcontrols:
+		case pickcontrols:
 		default:
 		{
 			break;
@@ -718,7 +714,7 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
 			}
 			// opaque parts of vehicles. the kept scenery part of the map of a lamp is drawn without them
 			if( false == m_cubescenery ) {
-				for (auto *path : cell->m_paths)
+				for (auto const *path : cell->m_paths)
 				{
 					for (auto *dynamic : path->Dynamics)
 					{
@@ -751,7 +747,7 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
             }
             if( Global.reflectiontune.fidelity >= 2 ) {
                 // opaque parts of vehicles, but the one the backend leaves out (the vehicle of the cab, seen from the inside)
-                for( auto *path : cell->m_paths ) {
+                for( auto const *path : cell->m_paths ) {
                     for( auto *dynamic : path->Dynamics ) {
                         if( dynamic == m_shadowskipvehicle ) { continue; }
                         Render( dynamic );
@@ -837,11 +833,7 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
             distancesquared =
                 // TBD, TODO: bind offset value with setting variable?
                 sq(EU07_REFLECTIONFIDELITYOFFSET)
-                + glm::length2( ( data.area.center - m_renderpass.pass_camera.position() ) );
-/*
-                // TBD: take into account distance multipliers?
-                / Global.fDistanceFactor;
-*/
+                + glm::length2( data.area.center - m_renderpass.pass_camera.position() );
             break;
         }
 		default:
@@ -857,20 +849,21 @@ void scene_walk::Render(scene::shape_node const &Shape, bool const Ignorerange)
 	}
 
 	// setup
+	using enum rendermode;
 	switch (m_renderpass.draw_mode)
 	{
-	case rendermode::color:
-	case rendermode::reflections:
+	case color:
+	case reflections:
 		walk_material(data.material, nullptr, &Shape.data().lighting );
 		break;
-	case rendermode::shadows:
+	case shadows:
 		// skip if the shadow caster rank is too low for currently set threshold
 		if( walk_material_data( data.material ).shadow_rank > Global.gfx_shadow_rank_cutoff )
 			return;
 		walk_shadow_material(data.material);
 		break;
-	case rendermode::pickscenery:
-	case rendermode::pickcontrols:
+	case pickscenery:
+	case pickcontrols:
 		walk_program( walk_shader::pick );
 		break;
 	default:
@@ -912,7 +905,7 @@ void scene_walk::Render(TAnimModel *Instance)
         // reflection mode draws simplified version of the shapes, by artificially increasing view range
         // it also ignores zoom settings and distance multipliers
         // TBD: take into account distance multipliers?
-        distancesquared = glm::length2((Instance->location() - m_renderpass.pass_camera.position())) /* / Global.fDistanceFactor */;
+        distancesquared = glm::length2(Instance->location() - m_renderpass.pass_camera.position()) /* / Global.fDistanceFactor */;
         // NOTE: arbitrary draw range limit
         if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) {
             return;
@@ -1309,7 +1302,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 			distancesquared = glm::length2( ( location - m_renderpass.viewport_camera.position() ) / (double)Global.ZoomFactor ) / Global.fDistanceFactor;
 			break;
 		case rendermode::reflections:
-			distancesquared = glm::length2( ( location - m_renderpass.pass_camera.position() ) );
+			distancesquared = glm::length2( location - m_renderpass.pass_camera.position() );
 			if( distancesquared > Global.reflectiontune.range_instances * Global.reflectiontune.range_instances ) { continue; }
 			distancesquared += sq( EU07_REFLECTIONFIDELITYOFFSET );
 			break;
@@ -1666,21 +1659,20 @@ void scene_walk::Render_Timbers( scene::basic_cell::path_sequence::const_iterato
 			continue;
 		}
 		auto const fastened = ( trackdistance < fasteningrange + track->radius() );
-		if( track->m_sleepers3d.dirty || ( fastened && false == track->m_sleepers3d.fastened ) ) {
-			// the nearest at once, the others while the frame has the time, the cells nearest coming first; till then a track draws
-			// what it had
-			if( trackdistance < track_sleepers::lay_near + track->radius() || m_timberlaying < track_sleepers::lay_budget ) {
-				// laid by one walk at a time (walk_sync)
-				gfx::walk_sync::change change;
-				auto const start = std::chrono::steady_clock::now();
-				if( track->m_sleepers3d.dirty ) {
-					track_sleepers::lay( *track, fastened );
-				}
-				else if( fastened && false == track->m_sleepers3d.fastened ) {
-					track_sleepers::fasten( *track );
-				}
-				m_timberlaying += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count();
+		// the nearest at once, the others while the frame has the time, the cells nearest coming first; till then a track draws
+		// what it had
+		if( ( track->m_sleepers3d.dirty || ( fastened && false == track->m_sleepers3d.fastened ) )
+		 && ( trackdistance < track_sleepers::lay_near + track->radius() || m_timberlaying < track_sleepers::lay_budget ) ) {
+			// laid by one walk at a time (walk_sync)
+			gfx::walk_sync::change change;
+			auto const start = std::chrono::steady_clock::now();
+			if( track->m_sleepers3d.dirty ) {
+				track_sleepers::lay( *track, fastened );
 			}
+			else if( fastened && false == track->m_sleepers3d.fastened ) {
+				track_sleepers::fasten( *track );
+			}
+			m_timberlaying += std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count();
 		}
 		if( track->m_sleepers3d.timbers == nullptr || track->m_sleepers3d.chunks.empty() ) { continue; }
 		m_timbertracks.push_back( track );
@@ -1709,7 +1701,7 @@ void scene_walk::Render_Timbers( scene::basic_cell::path_sequence::const_iterato
 			}
 		}
 		Bucket.count += Count; };
-	for( auto *track : m_timbertracks ) {
+	for( auto const *track : m_timbertracks ) {
 		auto const &laid = track->m_sleepers3d;
 		// where the instances of the parts, of the whole timbers and of the plain sleepers of the track start on the gpu
 		std::array<std::uint32_t, track_sleepers::part_count> partfirst;
@@ -1774,7 +1766,7 @@ void scene_walk::Flush_Timbers()
 			}
 		}
 		auto const alpha = ( 0x30300030 ^ 0x0F0F000F );
-		for( auto &bucket : m_timberbuckets ) {
+		for( auto const &bucket : m_timberbuckets ) {
 			if( bucket.count == 0 ) { continue; }
 			auto const &beammodel = *bucket.model;
 			auto *model = beammodel.model;
@@ -2339,9 +2331,8 @@ void scene_walk::Render(TSubModel *Submodel)
 			}
 			}
 		}
-		if (Submodel->Child != nullptr)
-			if (Submodel->iAlpha & Submodel->iFlags & 0x001F0000)
-				Render_children(Submodel);
+		if (Submodel->Child != nullptr && (Submodel->iAlpha & Submodel->iFlags & 0x001F0000))
+			Render_children(Submodel);
 
 		if (Submodel->iFlags & 0xC000)
 		{
@@ -2349,13 +2340,8 @@ void scene_walk::Render(TSubModel *Submodel)
 			::glPopMatrix();
 		}
 	}
-	/*
-	    if( Submodel->b_Anim < at_SecondsJump )
-	        Submodel->b_Anim = at_None; // wyłączenie animacji dla kolejnego użycia subm
-	*/
-	if (Submodel->Next)
-		if (Submodel->iAlpha & Submodel->iFlags & 0x1F000000)
-			Render(Submodel->Next); // dalsze rekurencyjnie
+	if (Submodel->Next && (Submodel->iAlpha & Submodel->iFlags & 0x1F000000))
+		Render(Submodel->Next); // dalsze rekurencyjnie
 }
 
 void scene_walk::Render(TTrack *Track)
@@ -2731,19 +2717,20 @@ void scene_walk::Render(TMemCell *Memcell)
 	auto const position = Memcell->location() - m_renderpass.pass_camera.position();
 	::glTranslated(position.x, position.y + 0.5, position.z);
 
+	using enum rendermode;
 	switch (m_renderpass.draw_mode)
 	{
-	case rendermode::color:
+	case color:
 	{
 		break;
 	}
-	case rendermode::shadows:
-    case rendermode::pickscenery:
+	case shadows:
+    case pickscenery:
 	{
 		break;
 	}
-	case rendermode::reflections:
-	case rendermode::pickcontrols:
+	case reflections:
+	case pickcontrols:
 	{
 		break;
 	}
@@ -2821,7 +2808,7 @@ void scene_walk::Render_Alpha(cell_sequence::reverse_iterator First, cell_sequen
 				Render_Alpha(instance);
 			}
 			// translucent parts of vehicles
-			for (auto *path : cell->m_paths)
+			for (auto const *path : cell->m_paths)
 			{
 				for (auto *dynamic : path->Dynamics)
 				{
@@ -3333,45 +3320,42 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			// a point light (FalloffAngle 360) is seen all around
 			auto const pointlight{Submodel->fCosFalloffAngle <= -1.f};
 
-			if (Global.fLuminance < Submodel->fLight || Global.Overcast > 1.0f)
+			if ((Global.fLuminance < Submodel->fLight || Global.Overcast > 1.0f) && (pointlight || (Submodel->fCosViewAngle > Submodel->fCosFalloffAngle)))
 			{
-				if (pointlight || (Submodel->fCosViewAngle > Submodel->fCosFalloffAngle))
+				// only bother if the viewer is inside the visibility cone
+				// luminosity at night is at level of ~0.1, so the overall resulting transparency in clear conditions is ~0.5 at full 'brightness'
+				auto glarelevel{std::clamp(std::max<float>(0.6f - Global.fLuminance, // reduce the glare in bright daylight
+					                                  Global.Overcast - 1.f), // ensure some glare in rainy/foggy conditions
+					                  0.f, 1.f)};
+				// view angle attenuation
+				float const anglefactor{pointlight ? 1.f : std::clamp((Submodel->fCosViewAngle - Submodel->fCosFalloffAngle) / (Submodel->fCosHotspotAngle - Submodel->fCosFalloffAngle), 0.f, 1.f)};
+
+				glarelevel *= anglefactor;
+
+				if (glarelevel > 0.0f)
 				{
-					// only bother if the viewer is inside the visibility cone
-					// luminosity at night is at level of ~0.1, so the overall resulting transparency in clear conditions is ~0.5 at full 'brightness'
-					auto glarelevel{std::clamp(std::max<float>(0.6f - Global.fLuminance, // reduce the glare in bright daylight
-						                                  Global.Overcast - 1.f), // ensure some glare in rainy/foggy conditions
-						                  0.f, 1.f)};
-					// view angle attenuation
-					float const anglefactor{pointlight ? 1.f : std::clamp((Submodel->fCosViewAngle - Submodel->fCosFalloffAngle) / (Submodel->fCosHotspotAngle - Submodel->fCosFalloffAngle), 0.f, 1.f)};
+					walk_glare(true);
 
-					glarelevel *= anglefactor;
+					::glPushMatrix();
+					::glLoadIdentity(); // macierz jedynkowa
+					::glTranslatef(lightcenter.x, lightcenter.y, lightcenter.z); // początek układu zostaje bez zmian
+					::glRotated(std::atan2(lightcenter.x, lightcenter.z) * 180.0 / M_PI, 0.0, 1.0, 0.0); // jedynie obracamy w pionie o kąt
 
-					if (glarelevel > 0.0f)
-					{
-						walk_glare(true);
+					auto const lightcolor = glm::vec3(Submodel->DiffuseOverride.r < 0.f ? // -1 indicates no override
+					                           Submodel->f4Diffuse :
+					                           Submodel->DiffuseOverride);
 
-						::glPushMatrix();
-						::glLoadIdentity(); // macierz jedynkowa
-						::glTranslatef(lightcenter.x, lightcenter.y, lightcenter.z); // początek układu zostaje bez zmian
-						::glRotated(std::atan2(lightcenter.x, lightcenter.z) * 180.0 / M_PI, 0.0, 1.0, 0.0); // jedynie obracamy w pionie o kąt
+					walk_program( walk_shader::billboard );
+					walk_texture(0, m_glaretexture);
+					model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * glarelevel);
 
-						auto const lightcolor = glm::vec3(Submodel->DiffuseOverride.r < 0.f ? // -1 indicates no override
-						                           Submodel->f4Diffuse :
-						                           Submodel->DiffuseOverride);
+					// main draw call
+					// drawn where the light itself was seen in the last frame (an occlusion query of the opengl renderer)
+					walk_glare_draw(Submodel, m_billboardgeometry);
 
-						walk_program( walk_shader::billboard );
-						walk_texture(0, m_glaretexture);
-						model_ubs.param[0] = glm::vec4(glm::vec3(lightcolor), Submodel->fVisible * glarelevel);
+					walk_glare(false);
 
-						// main draw call
-						// drawn where the light itself was seen in the last frame (an occlusion query of the opengl renderer)
-						walk_glare_draw(Submodel, m_billboardgeometry);
-
-						walk_glare(false);
-
-						::glPopMatrix();
-					}
+					::glPopMatrix();
 				}
 			}
 
@@ -3457,13 +3441,8 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			::glPopMatrix();
 		}
 	}
-	/*
-	    if( Submodel->b_aAnim < at_SecondsJump )
-	        Submodel->b_aAnim = at_None; // wyłączenie animacji dla kolejnego użycia submodelu
-	*/
-	if (Submodel->Next != nullptr)
-		if (Submodel->iAlpha & Submodel->iFlags & 0x2F000000)
-			Render_Alpha(Submodel->Next);
+	if (Submodel->Next != nullptr && (Submodel->iAlpha & Submodel->iFlags & 0x2F000000))
+		Render_Alpha(Submodel->Next);
 };
 
 } // namespace gfx

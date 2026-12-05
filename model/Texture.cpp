@@ -139,6 +139,7 @@ void read_ktx2( texture_request &Request, bool const Check ) {
 
 // the alpha test of the shadow maps checked on the data of a dds file, block by block of its format
 std::optional<bool> dds_alpha_kept( texture_request const &Request ) {
+    using enum gfx::alpha_layout;
     switch( Request.fourcc ) {
         case FOURCC_DXT1: { return gfx::texels_pass_alpha_test( gfx::alpha_layout::bc1, Request.data ); }
         case FOURCC_DXT3: { return gfx::texels_pass_alpha_test( gfx::alpha_layout::bc2, Request.data ); }
@@ -158,7 +159,7 @@ public:
 
     void submit( std::shared_ptr<texture_request> Request ) {
         {
-            std::lock_guard<std::mutex> lock( m_mutex );
+            std::scoped_lock lock( m_mutex );
             if( m_workers.empty() ) {
                 // reading the data is mostly waiting for the disk, a few threads are enough
                 auto const count { std::clamp<unsigned int>( std::thread::hardware_concurrency(), 2, 5 ) - 1 };
@@ -190,12 +191,12 @@ public:
 
     // bytes of the data read for a request, 0 while it isn't there yet
     std::size_t read_size( texture_request const &Request ) {
-        std::lock_guard<std::mutex> lock( m_mutex );
+        std::scoped_lock lock( m_mutex );
         return ( Request.done ? Request.data.capacity() : 0 ); }
 
     // gives back the data read for a request, once it's there. the request can be submitted again then
     bool drop( texture_request &Request ) {
-        std::lock_guard<std::mutex> lock( m_mutex );
+        std::scoped_lock lock( m_mutex );
         if( false == Request.done ) {
             return false;
         }
@@ -207,7 +208,7 @@ public:
 
     ~texture_loader() {
         {
-            std::lock_guard<std::mutex> lock( m_mutex );
+            std::scoped_lock lock( m_mutex );
             m_stop = true;
         }
         m_queued.notify_all();

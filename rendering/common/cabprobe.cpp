@@ -263,7 +263,7 @@ std::string cab_probe::info() const
 	       std::to_string(m_updatecount);
 }
 
-void cab_probe::draw_debug_ui()
+void cab_probe::draw_debug_ui() const
 {
 	char const *levels[]{"off", "low (64)", "medium (128)", "high (256)"};
 	ImGui::Combo("cab probe (gfx.cabprobe)", &Global.gfx_cabprobe, levels, IM_ARRAYSIZE(levels));

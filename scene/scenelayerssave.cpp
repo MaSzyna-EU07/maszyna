@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenelayers.h"
+#include "scene/scenerytext.h"
 #include "world/Track.h"
 #include "world/Road.h"
 #include "world/Sweep.h"
@@ -43,216 +44,7 @@ namespace scene
 namespace
 {
 
-struct text_token
-{
-	std::size_t begin;
-	std::size_t end;
-	std::string text; // lower case
-};
-
-struct text_change
-{
-	std::size_t begin;
-	std::size_t end;
-	std::string text;
-};
-
-bool is_separator(char const Char)
-{
-	return Char == ' ' || Char == '\t' || Char == '\n' || Char == '\r' || Char == ';';
-}
-
-// splits scenery text into tokens the same way the scenery parser does: comments are skipped, quoted text is kept together
-std::vector<text_token> tokenize(std::string const &Text)
-{
-	std::vector<text_token> tokens;
-	auto const size{Text.size()};
-	std::size_t idx{0};
-	auto const starts = [&](char const *Mark) { return Text.compare(idx, 2, Mark) == 0; };
-	while (idx < size)
-	{
-		if (is_separator(Text[idx]))
-		{
-			++idx;
-			continue;
-		}
-		if (starts("//"))
-		{
-			idx = Text.find('\n', idx);
-			idx = (idx == std::string::npos ? size : idx + 1);
-			continue;
-		}
-		if (starts("/*"))
-		{
-			idx = Text.find("*/", idx + 2);
-			idx = (idx == std::string::npos ? size : idx + 2);
-			continue;
-		}
-		auto const begin{idx};
-		while (idx < size && false == is_separator(Text[idx]) && false == starts("//") && false == starts("/*"))
-		{
-			if (Text[idx] == '\"')
-			{
-				// quoted part runs up to the closing quote, whatever is inside
-				++idx;
-				while (idx < size && Text[idx] != '\"')
-				{
-					idx += (Text[idx] == '\\' ? 2 : 1);
-				}
-			}
-			++idx;
-		}
-		idx = std::min(idx, size);
-		tokens.push_back({begin, idx, ToLower(Text.substr(begin, idx - begin))});
-	}
-	return tokens;
-}
-
-std::string number(double const Value)
-{
-	std::ostringstream converter;
-	converter.imbue(std::locale::classic());
-	converter << std::fixed << std::setprecision(3) << Value;
-	auto text{converter.str()};
-	return text == "-0.000" ? "0.000" : text;
-}
-
-std::string numbers(glm::dvec3 const &Values)
-{
-	return number(Values.x) + ' ' + number(Values.y) + ' ' + number(Values.z);
-}
-
-void apply(std::string &Text, std::vector<text_change> Changes)
-{
-	// from the end, so the locations of pending changes stay valid
-	std::sort(std::begin(Changes), std::end(Changes), [](text_change const &Left, text_change const &Right) { return Left.begin > Right.begin; });
-	for (auto const &change : Changes)
-	{
-		Text.replace(change.begin, change.end - change.begin, change.text);
-	}
-}
-
-// placement to write into definition of a model instance. empty parts are left as they are
-struct model_placement
-{
-	std::optional<glm::dvec3> location; // in the coordinates used by the definition
-	std::optional<glm::vec3> angles; // complete rotation of the instance
-	glm::vec3 rotation{0.f}; // rotation the loader adds to the angle specified in the definition
-	std::optional<glm::vec3> scale; // scale factor to put in the definition
-	std::optional<std::string> name; // name of the node
-};
-
-bool about_equal(float const Left, float const Right)
-{
-	return std::abs(Left - Right) < 1e-3f;
-}
-
-// definition layout: node <max> <min> <name> model <x> <y> <z> <angle> <model file> <texture> [options] endmodel
-bool patch_model(std::string &Text, model_placement const &Placement, std::string &Error)
-{
-	auto const tokens{tokenize(Text)};
-	if (tokens.size() < 12 || tokens[0].text != "node" || tokens[4].text != "model" || tokens.back().text != "endmodel")
-	{
-		Error = "unexpected layout of model definition";
-		return false;
-	}
-	std::vector<text_change> changes;
-	auto const replace = [&](std::size_t const Index, std::string const &Value) { changes.push_back({tokens[Index].begin, tokens[Index].end, Value}); };
-	// optional blocks of three values, located past the texture
-	auto const last{tokens.size() - 1};
-	auto const find_block = [&](char const *Keyword) {
-		for (std::size_t idx = 11; idx + 3 < last; ++idx)
-		{
-			if (tokens[idx].text == Keyword)
-			{
-				return idx;
-			}
-		}
-		return std::size_t{0};
-	};
-	std::string additions; // blocks to insert ahead of the closing keyword
-
-	if (Placement.name)
-	{
-		replace(3, *Placement.name);
-	}
-	if (Placement.location)
-	{
-		replace(5, number(Placement.location->x));
-		replace(6, number(Placement.location->y));
-		replace(7, number(Placement.location->z));
-	}
-	if (Placement.angles)
-	{
-		auto const &angles{*Placement.angles};
-		auto const block{find_block("angles")};
-		if (block != 0)
-		{
-			// the block specifies complete rotation of the instance, regardless of anything else
-			replace(block + 1, number(angles.x));
-			replace(block + 2, number(angles.y));
-			replace(block + 3, number(angles.z));
-		}
-		else if (about_equal(angles.x, Placement.rotation.x) && about_equal(angles.z, Placement.rotation.z))
-		{
-			// rotation around the vertical axis alone fits in the basic angle parameter
-			replace(8, number(angles.y - Placement.rotation.y));
-		}
-		else
-		{
-			additions += "angles " + numbers(angles) + ' ';
-		}
-	}
-	if (Placement.scale)
-	{
-		auto const &scale{*Placement.scale};
-		auto const unit{about_equal(scale.x, 1.f) && about_equal(scale.y, 1.f) && about_equal(scale.z, 1.f)};
-		auto const block{find_block("scale")};
-		if (block != 0)
-		{
-			if (unit)
-			{
-				// drop the block along with the whitespace separating it from the next token
-				changes.push_back({tokens[block].begin, tokens[block + 4].begin, ""});
-			}
-			else
-			{
-				replace(block + 1, number(scale.x));
-				replace(block + 2, number(scale.y));
-				replace(block + 3, number(scale.z));
-			}
-		}
-		else if (false == unit)
-		{
-			additions += "scale " + numbers(scale) + ' ';
-		}
-	}
-	if (false == additions.empty())
-	{
-		changes.push_back({tokens[last].begin, tokens[last].begin, additions});
-	}
-	apply(Text, changes);
-	return true;
-}
-
-// definition layout: node <max> <min> <name> memcell <x> <y> <z> <text> <value 1> <value 2> <track> endmemcell
-bool patch_memcell(std::string &Text, std::optional<glm::dvec3> const &Location, std::string const &Track, std::string &Error)
-{
-	auto const tokens{tokenize(Text)};
-	if (tokens.size() < 13 || tokens[0].text != "node" || tokens[4].text != "memcell" || tokens.back().text != "endmemcell")
-	{
-		Error = "unexpected layout of memory cell definition";
-		return false;
-	}
-	std::vector<text_change> changes;
-	if (Location)
-		changes.insert(changes.end(), {{tokens[5].begin, tokens[5].end, number(Location->x)}, {tokens[6].begin, tokens[6].end, number(Location->y)}, {tokens[7].begin, tokens[7].end, number(Location->z)}});
-	auto const &track{tokens[tokens.size() - 2]};
-	if (false == Track.empty() && track.text != Track)
-		changes.push_back({track.begin, track.end, Track});
-	apply(Text, changes);
-	return true;
-}
+using namespace scenery_text;
 
 // definition layout: node <max> <min> <name> traction <supply> <voltage> <current> <resistivity> <material> <thickness> <damage>
 //   <point 1> <point 2> <point 3> <point 4> <minimal height> <segment length> <wires> <offset> <vis> [parallel <name>] endtraction
@@ -287,37 +79,6 @@ bool patch_traction(std::string &Text, TTraction const &Traction, glm::dvec3 con
 	}
 	apply(Text, changes);
 	return true;
-}
-
-// definition layout: node <max> <min> <name> eventlauncher <x> <y> <z> <radius> ... end
-bool patch_launcher(std::string &Text, glm::dvec3 const &Location, std::string &Error)
-{
-	auto const tokens{tokenize(Text)};
-	if (tokens.size() < 9 || tokens[0].text != "node" || tokens[4].text != "eventlauncher")
-	{
-		Error = "unexpected layout of event launcher definition";
-		return false;
-	}
-	apply(Text, {{tokens[5].begin, tokens[5].end, number(Location.x)}, {tokens[6].begin, tokens[6].end, number(Location.y)}, {tokens[7].begin, tokens[7].end, number(Location.z)}});
-	return true;
-}
-
-std::string detect_eol(std::string const &Text, std::string const &Fallback)
-{
-	auto const linebreak{Text.find('\n')};
-	if (linebreak == std::string::npos)
-	{
-		return Fallback;
-	}
-	return (linebreak > 0 && Text[linebreak - 1] == '\r') ? "\r\n" : "\n";
-}
-
-void ensure_newline(std::string &Text, std::string const &Eol)
-{
-	if (false == Text.empty() && Text.back() != '\n')
-	{
-		Text += Eol;
-	}
 }
 
 bool read_file(std::string const &Path, std::string &Content)
@@ -634,74 +395,6 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 }
 
 // writes changes made in the editor to the scenery files
-namespace
-{
-
-// locations of the node definitions of specified kinds in the text of a scenery file: from "node" to the closing "end<kind>",
-// tokens split as the parser does it, comments skipped
-std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string> const &Kinds)
-{
-	std::vector<source_span> result;
-	std::size_t position{0};
-	auto const size{Text.size()};
-	auto const separator = [&](std::size_t const At) { return Text[At] == ' ' || Text[At] == '\t' || Text[At] == '\n' || Text[At] == '\r' || Text[At] == ';'; };
-	auto const comment = [&](std::size_t const At) { return At + 1 < size && Text[At] == '/' && (Text[At + 1] == '/' || Text[At + 1] == '*'); };
-	// the next token: its range, false at the end of the text
-	auto const next = [&](std::size_t &Begin, std::size_t &End) {
-		while (position < size)
-		{
-			if (separator(position))
-				++position;
-			else if (comment(position))
-			{
-				auto const block{Text[position + 1] == '*'};
-				auto const close{block ? Text.find("*/", position + 2) : Text.find('\n', position + 2)};
-				position = close == std::string::npos ? size : close + (block ? 2 : 1);
-			}
-			else
-				break;
-		}
-		if (position >= size)
-			return false;
-		Begin = position;
-		while (position < size && false == separator(position) && false == comment(position))
-			++position;
-		End = position;
-		return true;
-	};
-	auto const word = [&](std::size_t const Begin, std::size_t const End) {
-		auto text{Text.substr(Begin, End - Begin)};
-		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
-		return text;
-	};
-	std::size_t begin{0}, end{0};
-	while (next(begin, end))
-	{
-		if (word(begin, end) != "node")
-			continue;
-		auto const start{begin};
-		// range max, range min, name, type
-		auto complete{true};
-		for (int k = 0; k < 4 && complete; ++k)
-			complete = next(begin, end);
-		if (false == complete)
-			break;
-		auto const kind{word(begin, end)};
-		if (Kinds.count(kind) == 0)
-			continue;
-		auto const closing{"end" + kind};
-		while (next(begin, end))
-			if (word(begin, end) == closing)
-			{
-				result.push_back({static_cast<std::streamoff>(start), static_cast<std::streamoff>(end)});
-				break;
-			}
-	}
-	return result;
-}
-
-} // namespace
-
 save_result node_layers::save(std::vector<std::string> const &Rootstatements, std::vector<std::string> const &Trailingstatements, std::map<layer_handle, std::vector<std::string>> const &Layerstatements, node_blocks const *Blocks)
 {
 	save_result result;
@@ -1565,9 +1258,9 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			continue;
 		}
-		if (layer(candidate).created || state.patches.count(candidate) != 0 || appended.count(candidate) != 0 || created.count(candidate) != 0 || placed.count(candidate) != 0 ||
-		    markedtext.count(candidate) != 0 || (candidate == root && (false == Rootstatements.empty() || false == Trailingstatements.empty())) || Layerstatements.count(candidate) != 0 ||
-		    blocktext.count(candidate) != 0)
+		if (layer(candidate).created || state.patches.contains(candidate) || appended.contains(candidate) || created.contains(candidate) || placed.contains(candidate) ||
+		    markedtext.contains(candidate) || (candidate == root && (false == Rootstatements.empty() || false == Trailingstatements.empty())) || Layerstatements.contains(candidate) ||
+		    blocktext.contains(candidate))
 		{
 			outputs.emplace_back(candidate);
 		}

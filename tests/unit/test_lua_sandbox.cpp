@@ -478,6 +478,7 @@ int test_track(lua_State *L) {
 class handle_state : public sandboxed_state {
   public:
 	handle_state() {
+		using enum lua_sandbox::handle_kind;
 		auto *L{get()};
 		lua_sandbox::open_handles(L);
 		lua_register(L, "test_memcell", test_memcell);
