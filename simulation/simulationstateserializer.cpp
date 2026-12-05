@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/powerline_directives.h"
 #include "world/powerline_node.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
@@ -174,8 +175,19 @@ private:
 // block isn't applied to them, which the log tells
 void reportUnturned( std::string_view const Kind, std::string const &Name, cParser const &Input, std::size_t const Line, scene::scratch_data const &Scratchpad ) {
 
-    if( Scratchpad.location.rotation == glm::vec3( 0.f ) && Scratchpad.location.scale.empty() ) { return; }
+    auto const &location { Scratchpad.location };
+    // a block scaled by 1 1 1 changes nothing: the top of the stack is the whole scale
+    bool const unscaled { location.scale.empty() || location.scale.top() == glm::vec3( 1.f ) };
+    if( location.rotation == glm::vec3( 0.f ) && unscaled ) { return; }
     ErrorLog( std::format( R"(Bad scenario: {} "{}" in file "{}" (line {}) is in a rotated or scaled block: only the offset of the block is applied to it)", Kind, Name, Input.Name(), Line ) );
+}
+
+// a release before the power lines reads the words of an entry one by one: a pole named as a directive of its starts one
+void reportDirectivePoles( powerline::LineDefinition const &Line, std::string const &Name, cParser const &Input, std::size_t const Number ) {
+
+    auto const found { std::ranges::find_if( Line.points, []( powerline::LinePoint const &Point ) { return powerline::IsSceneryDirective( Point.pole ); } ) };
+    if( found == Line.points.end() ) { return; }
+    ErrorLog( std::format( R"(Bad scenario: power line "{}" in file "{}" (line {}) names a pole "{}", which an older release takes for a directive)", Name, Input.Name(), Number, found->pole ) );
 }
 
 } // namespace
@@ -840,6 +852,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             return;
         }
         reportUnturned( "power line", line->name(), Input, inputline, Scratchpad );
+        reportDirectivePoles( line->Definition(), line->name(), Input, inputline );
         if( false == simulation::PowerLines.insert( line ) ) {
             ErrorLog( "Bad scenario: duplicate power line name \"" + line->name() + "\" defined in file \"" + Input.Name() + "\" (line " + std::to_string( inputline ) + ")" );
         }

@@ -276,3 +276,12 @@ TEST_CASE("power line entry: no word of it is a directive of a release reading i
 	// the old name of the key is no key of the entry any more
 	CHECK_FALSE(read("powerline conductor x diameter 1 mass 1 cores 1 area 1 modulus 1 expansion 1 stress 1 temperature 0 point 0 0 0 point 1 0 0 endpowerline", line, error));
 }
+
+TEST_CASE("power line: a word is a directive of an older release whatever its case")
+{
+	CHECK(powerline::IsSceneryDirective("area"));
+	CHECK(powerline::IsSceneryDirective("Event"));
+	CHECK(powerline::IsSceneryDirective("NODE"));
+	CHECK_FALSE(powerline::IsSceneryDirective("pole_12"));
+	CHECK_FALSE(powerline::IsSceneryDirective(""));
+}
