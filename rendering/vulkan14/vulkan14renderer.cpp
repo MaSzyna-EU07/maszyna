@@ -517,7 +517,7 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 	std::vector<std::uint32_t> images;
 	std::vector<std::uint64_t> presentids;
 	std::vector results(Windows.size(), VK_SUCCESS);
-	for (auto *window : Windows)
+	for (auto const *window : Windows)
 	{
 		waits.push_back(window->present_semaphore());
 		swapchains.push_back(window->handle());

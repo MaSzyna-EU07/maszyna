@@ -764,7 +764,7 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 	}
 }
 
-void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points)
+void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const
 {
 	auto const tilesize{static_cast<double>(m_layout.tile)};
 	auto const reach{static_cast<double>(TUNNEL_MASK_REACH)};
@@ -775,9 +775,9 @@ void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const
 	std::vector<TTrack const *> done;
 	auto const &found{Region->sections(center, static_cast<float>(tilesize * 0.75 + reach))};
 	std::vector<scene::basic_section *> const sections{found.begin(), found.end()};
-	for (auto *section : sections)
+	for (auto const *section : sections)
 	{
-		for (auto &cell : section->m_cells)
+		for (auto const &cell : section->m_cells)
 		{
 			auto const &area{cell.area()};
 			auto const radius{static_cast<double>(area.radius)};
@@ -973,7 +973,7 @@ void sky_occlusion::work()
 }
 
 // the triangles laid out over the texels of the tile from above: the highest of them and the lowest of those facing down
-void sky_occlusion::rasterize(raster_job &Job)
+void sky_occlusion::rasterize(raster_job const &Job)
 {
 	auto const px{m_layout.tile_texels};
 	auto const texel{m_layout.texel()};

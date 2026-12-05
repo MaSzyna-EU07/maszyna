@@ -32,7 +32,7 @@ class opengl46_cab_probe : public gfx::cab_probe
 	// puts the maps (or the stand-ins) on their texture units, gl::CAB_PROBE_TEX, gl::CAB_PROBE_ALBEDO_TEX and the mask on
 	// gl::CAB_PROBE_MASK_TEX, and the spherical harmonics on the uniform block of
 	// gl::CAB_PROBE_UBO_BINDING. once per context and frame
-	void bind();
+	void bind() const;
 	// program of the probe, of the alpha tested materials when Alpha
 	gl::program &program(bool const Alpha)
 	{

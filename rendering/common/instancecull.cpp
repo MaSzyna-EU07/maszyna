@@ -381,7 +381,7 @@ void instance_cull::collect()
 		++m_mismatchedframes;
 }
 
-std::string instance_cull::info(std::string const &Label, bool const Occlusion)
+std::string instance_cull::info(std::string const &Label, bool const Occlusion) const
 {
 	if (Global.gfx_gpucull == 0)
 		return {};
