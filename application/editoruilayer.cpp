@@ -328,7 +328,7 @@ void editor_ui::lay_islands()
 	in.capsule_width = m_capsulewidth;
 	in.capsule_height = m_capsuleheight;
 	in.tool_content = m_toolheight;
-	in.tray = m_trayshown;
+	in.tray = m_trayshown && false == m_nodebankpanel.suppressed; // the track mode hides the bank, so the tray takes no room there
 	in.sets = m_setsshown;
 	m_islandlayout = editor_islands::compute(in);
 }
