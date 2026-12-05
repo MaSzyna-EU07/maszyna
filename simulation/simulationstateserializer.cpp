@@ -46,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTerrainStreamer.hpp"
 #include "physics/vehicle.h"
 #include "simulation/logicregions.h"
+#include "world/SleeperWorker.h"
 
 #include <format>
 #include <unordered_set>
@@ -862,6 +863,18 @@ create_added_geometry( std::size_t const Firstpath, std::size_t const Firsttract
     }
 }
 
+// the layouts of the 3D sleepers worked out before the regions came hold no more: the tracks the regions made join the old ones, change
+// their links and the cant at their ends, and run beside them. the beams of the old tracks near the new ones are laid anew
+void
+unsettle_added_tracks( std::size_t const Firstpath ) {
+
+    track_sleepers::outdate_layouts();
+    auto const &paths { simulation::Paths.sequence() };
+    for( auto index { Firstpath }; index < paths.size(); ++index ) {
+        track_sleepers::unsettle_around( *paths[ index ] );
+    }
+}
+
 } // namespace
 
 void
@@ -884,6 +897,9 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     auto const firstevent { simulation::Events.sequence().size() };
     auto const firstcell { simulation::Memory.sequence().size() };
     auto const firstlaunchers { simulation::Events.launcher_counts() };
+    // the thread laying out the sleepers reads the links of the tracks with no lock: it finishes what it's on and takes nothing new
+    // while the old tracks are joined to the new ones
+    track_sleepers::settle_background();
     for( auto const index : std::span { indices }.first( firstconsist ) ) {
         replay_statement( *m_regions.state, index );
     }
@@ -900,6 +916,7 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
     for( auto const region : Regions ) {
         simulation::Events.release_deferred( region );
     }
+    unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
     WriteLog( std::format(
         "Logic regions: {} loaded (world.regions), {} statements, {} tracks, {} events, {} memory cells in {} ms; {} regions left",
