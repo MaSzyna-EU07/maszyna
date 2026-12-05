@@ -693,9 +693,14 @@ bool transform_edits(t3d_edit::Submodel const &Record, bool const Turned, glm::m
 	{
 		return false;
 	}
+	// a number which comes out as it was stays as the file writes it ("1.0" isn't made "1")
+	auto const *old{glm::value_ptr(Record.matrix)};
 	for (std::size_t idx = 0; idx < Record.transform.size(); ++idx)
 	{
-		Edits.push_back({Record.transform[idx], t3d_edit::Number(values[idx])});
+		if (std::abs(values[idx] - old[idx]) > 1e-6f * std::max(1.f, std::abs(old[idx])))
+		{
+			Edits.push_back({Record.transform[idx], t3d_edit::Number(values[idx])});
+		}
 	}
 	return true;
 }
@@ -1781,6 +1786,43 @@ bool eu07m_model_panel::set_brightness(float const Brightness)
 	changed();
 	show_change(*light);
 	return true;
+}
+
+bool eu07m_model_panel::MoveSelectedForTest(glm::dvec3 const &Offset, double const Turn)
+{
+	auto const where{placement()};
+	auto const index{static_cast<std::uint32_t>(std::max<std::int64_t>(m_selected, 0))};
+	auto const *target{m_selected >= 0 ? submodel(index) : nullptr};
+	if ((false == where.has_value()) || (target == nullptr) || (false == writable(index)) || ((m_model.nodes[index].flags & eu07m::node_flags::matrix) != 0))
+	{
+		return false;
+	}
+	// the place in the world turned about the vertical through the part and moved, then back into the space of the parent, as
+	// render_gizmo() does with what the gizmo gives
+	auto const before{*where * model_space(*target)};
+	auto const origin{point_of(before, glm::dvec3{0.0})};
+	auto const turn{glm::translate(glm::dmat4{1.0}, origin) * glm::rotate(glm::dmat4{1.0}, glm::radians(Turn), glm::dvec3{0.0, 1.0, 0.0}) * glm::translate(glm::dmat4{1.0}, -origin)};
+	auto const world{glm::translate(glm::dmat4{1.0}, Offset) * turn * before};
+	auto const parent{target->Parent != nullptr ? model_space(*target->Parent) : glm::dmat4{1.0}};
+	if (false == eu07m::set_transform(m_model.nodes[index], glm::mat4{glm::inverse(*where * parent) * world}, 1e-3f))
+	{
+		return false;
+	}
+	moved(index);
+	return true;
+}
+
+std::optional<std::array<glm::dvec3, 3>> eu07m_model_panel::SelectedPlaceForTest() const
+{
+	auto const where{placement()};
+	auto const *target{m_selected >= 0 ? submodel(static_cast<std::uint32_t>(m_selected)) : nullptr};
+	if ((false == where.has_value()) || (target == nullptr))
+	{
+		return std::nullopt;
+	}
+	auto const space{*where * model_space(*target)};
+	auto const origin{point_of(space, glm::dvec3{0.0})};
+	return std::array{origin, glm::normalize(point_of(space, glm::dvec3{0.0, 0.0, -1.0}) - origin), glm::normalize(point_of(space, glm::dvec3{1.0, 0.0, 0.0}) - origin)};
 }
 
 bool eu07m_model_panel::select_node(std::string_view const Name)

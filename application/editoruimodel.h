@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -115,6 +116,12 @@ class eu07m_model_panel
 	bool save_model();
 	// the brightness of the light source picked, as its slider sets it; false when no light is picked (the self-test of the editor)
 	bool set_brightness(float Brightness);
+	// the part picked turned by Turn degrees about the vertical through it and moved by Offset in the world, as the gizmo turns and
+	// moves it; false when it can't be (the self-test of the editor)
+	bool MoveSelectedForTest(glm::dvec3 const &Offset, double Turn);
+	// where in the world the part picked is, its origin, the way its -z points (the axis of a spot) and the way its x points; none
+	// when nothing is picked (the self-test of the editor)
+	std::optional<std::array<glm::dvec3, 3>> SelectedPlaceForTest() const;
 
   private:
 	enum class gizmo : int

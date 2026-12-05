@@ -457,6 +457,25 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST " + command + (done ? "" : ": nothing done"));
 		return selftest_result::handled;
 	}
+	if (command == "modelmove")
+	{
+		// the part picked in the model shown moved by an offset in the world, x y z in metres, and turned about the vertical, degrees
+		glm::dvec3 offset{0.0};
+		double turn{0.0};
+		words >> offset.x >> offset.y >> offset.z >> turn;
+		auto const done{ui()->model_panel().MoveSelectedForTest(offset, turn)};
+		WriteLog(format("SELFTEST modelmove %.3f %.3f %.3f turn %.1f", offset.x, offset.y, offset.z, turn) + (done ? "" : ": not moved"));
+		return selftest_result::handled;
+	}
+	if (command == "modelwhere")
+	{
+		// where in the world the part picked in the model shown is
+		if (auto const place{ui()->model_panel().SelectedPlaceForTest()}; place.has_value())
+			WriteLog(format("SELFTEST modelwhere %.4f %.4f %.4f facing %.4f %.4f %.4f x %.4f %.4f %.4f", (*place)[0].x, (*place)[0].y, (*place)[0].z, (*place)[1].x, (*place)[1].y, (*place)[1].z, (*place)[2].x, (*place)[2].y, (*place)[2].z));
+		else
+			WriteLog("SELFTEST modelwhere: nothing picked");
+		return selftest_result::handled;
+	}
 	if (command == "modelnode")
 	{
 		// a node picked in the window of the EU07M model shown
