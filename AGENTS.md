@@ -4,6 +4,54 @@ These are the instructions for every coding agent that works in this repository:
 other tool that reads `AGENTS.md`. `CLAUDE.md` and `GEMINI.md` only point to this file, so a rule is added or changed here, never
 there.
 
+## How to work: think first, keep it simple, change only what the task needs
+
+These rules are against the mistakes coding agents tend to make. The ideas come from Andrej Karpathy's observations, as collected
+in `https://github.com/multica-ai/andrej-karpathy-skills`; the wording here is the project's own. Where one of these rules and a
+project rule in the sections below say different things, the project rule wins. The rules favour care over speed; a trivial task
+doesn't need the whole procedure.
+
+### Before writing code
+
+- Write down what you assume. When something is unclear, ask before you build on a guess.
+- When the request can be read in more than one way, list the readings rather than picking one quietly.
+- When there is a simpler way than the one asked for, say so, and argue against the request where it is wrong.
+- When nobody can answer (a CI or cloud run without a person), don't stop: state the assumption in the PR and go on with the most
+  conservative reading.
+
+### Keep it small
+
+Write the least code that solves the task:
+
+- Nothing beyond what was asked: no extra features, no abstraction for something used once, no error handling for cases that
+  can't happen.
+- No settings or options nobody asked for, except the `eu07.ini` switch that the compatibility rules ("Game data and backward
+  compatibility") ask for whenever a change alters what existing sceneries or vehicles do.
+- If the result looks longer than the problem deserves, rewrite it shorter. Would an experienced reviewer call it overbuilt? Then
+  it is.
+
+### Change only what the task needs
+
+- Leave neighbouring code, comments and formatting alone, and don't refactor what works.
+- Fit the code around it in naming and layout. New code still follows the Sonar rules below (explicit lambda captures,
+  `std::ranges`, `std::format`, no nested `?:` and the rest), even where the old code around it doesn't.
+- Remove what your own change left unused (includes, variables, functions). Dead code that was there before stays; mention it
+  instead.
+- Every changed line should be explainable by the request.
+
+### Work towards a check
+
+Turn the task into something that can be checked, and keep going until the check passes:
+
+- a bug fix starts with a test that shows the bug, then makes it pass;
+- new validation comes with tests for the bad input;
+- a refactor passes the same tests before and after.
+
+For a task of several steps, write a short plan first, each step with how you will check it, for example
+`1. <step> -> check: <how>`. A clear check lets you work without asking at every turn; a vague one ("make it work") doesn't. The
+rules are doing their job when diffs carry fewer unrelated changes, fewer rewrites are needed, and questions come before the code
+rather than after the mistake.
+
 ## The code builds and works with GCC, not only MSVC
 
 The Linux CI (`.github/workflows/build.yml`) builds with GCC 13 on ubuntu-24.04, through the Sonar build-wrapper, and `sonar.yml`
