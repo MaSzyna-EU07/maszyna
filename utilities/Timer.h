@@ -189,6 +189,7 @@ struct subsystem_stopwatches {
     stopwatch sim_commands;
     stopwatch sim_ui; // 50 Hz routines: ui panels, tooltips
     stopwatch sim_camera;
+    stopwatch sim_poses; // physics.fixedstep: the poses of the vehicles kept before the last frame of the simulation
     // parts of sim_dynamics, simulation::state_manager::update() and vehicle_table::update(), made a few times in a frame
     frame_stopwatch sim_animations; // queued animations of the scenery models
     frame_stopwatch sim_powergrid;
@@ -260,6 +261,10 @@ struct subsystem_stopwatches {
     stopwatch loop_renderer_update; // gfx_renderer::Update()
     stopwatch loop_terrain; // terrain streaming
     stopwatch loop_tasks; // task queue
+    stopwatch loop_frame_start; // gfx_renderer::Frame_Start()
+    stopwatch loop_sync; // the continuous commands and the sum of the positions for the network
+    stopwatch loop_poses; // physics.fixedstep: the vehicles put where they are drawn
+    stopwatch loop_swap; // the vehicles put back where they are, the swap of the buffers, the events of the mode, the network
     stopwatch mainloop_period; // start to start, the wait for fpslimit included
 };
 

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "vehicle/Camera.h"
 #include "vehicle/DynObj.h"
+#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
 #include <algorithm>
@@ -40,24 +41,47 @@ void set_pose(TDynamicObject &Vehicle, fixed_step::pose const &Pose) {
 	Vehicle.mMatrix = Pose.matrix;
 }
 
+// how far from the camera a vehicle can be drawn [m]: the range of the scenery with the margins of the walk of the cells, for the
+// zoom and the factor of the distances, twice over for the viewports which draw farther
+double near_range() {
+	auto const range { static_cast<double>(Global.BaseDrawRange) * std::max(1.0, static_cast<double>(Global.fDistanceFactor)) * 2.0 + 250.0 };
+	return range * std::max(1.0, static_cast<double>(Global.ZoomFactor)) + 1000.0;
+}
+
 } // namespace
 
-void render_poses::before_frame() {
-	for (auto *vehicle : Vehicles.sequence()) {
-		auto const now { pose_of(*vehicle) };
-		update_tick(*vehicle, now);
-		vehicle->m_stepbefore = now;
-		vehicle->m_hasstepbefore = true;
+void render_poses::select_near(TCamera const &Camera) {
+	m_near.clear();
+	auto const &vehicles { Vehicles.sequence() };
+	auto const &positions { Vehicles.positions() };
+	auto const range { near_range() };
+	auto const rangesquared { range * range };
+	for (std::size_t index = 0; index < vehicles.size(); ++index) {
+		// one the update hasn't seen yet is taken as near
+		if (index >= positions.size() || glm::length2(positions[index] - Camera.Pos) <= rangesquared || vehicles[index] == Camera.m_owner)
+			m_near.emplace_back(vehicles[index]);
 	}
 }
 
-// physics.lod: a vehicle going kinematically moved since the last drawn frame when its pose changed: a tick of its consist
+void render_poses::before_frame() {
+	++m_frame;
+	select_near(Global.pCamera);
+	for (auto *vehicle : m_near) {
+		auto const now { pose_of(*vehicle) };
+		update_tick(*vehicle, now);
+		vehicle->m_stepbefore = now;
+		vehicle->m_stepframe = m_frame;
+	}
+}
+
+// physics.lod: a vehicle going kinematically moved since the last drawn frame when its pose changed: a tick of its consist. one which
+// wasn't near in the frame before starts without one
 void render_poses::update_tick(TDynamicObject &Vehicle, fixed_step::pose const &Now) const {
-	if (false == Vehicle.IsKinematic()) {
+	if (false == Vehicle.IsKinematic() || Vehicle.m_stepframe + 1 != m_frame) {
 		Vehicle.m_hastick = false;
 		return;
 	}
-	if (Vehicle.m_hasstepbefore && Now.position != Vehicle.m_stepbefore.position) {
+	if (Now.position != Vehicle.m_stepbefore.position) {
 		// drawn from where it was before the tick, or where it's drawn now if it was still on its way there, to where it got
 		Vehicle.m_tickfrom = Vehicle.m_hastick ? Vehicle.m_tickto : Vehicle.m_stepbefore;
 		Vehicle.m_tickto = Now;
@@ -77,9 +101,9 @@ void render_poses::apply(double const Leftover, TCamera &Camera) {
 	auto const fraction { fixed_step::drawn_fraction(Leftover) };
 	m_camerapos = Camera.Pos;
 	m_cameralookat = Camera.LookAt;
-	for (auto *vehicle : Vehicles.sequence()) {
+	for (auto *vehicle : m_near) {
 		vehicle->m_physicspose = pose_of(*vehicle);
-		if (false == vehicle->m_hasstepbefore)
+		if (vehicle->m_stepframe != m_frame)
 			continue;
 		// the time of the simulation the vehicle is drawn at, one frame of it behind
 		auto const drawnat { Timer::GetTime() - ( 1.0 - fraction ) * fixed_step::frame };
@@ -101,7 +125,7 @@ void render_poses::apply(double const Leftover, TCamera &Camera) {
 void render_poses::restore(TCamera &Camera) {
 	if (false == m_applied)
 		return;
-	for (auto *vehicle : Vehicles.sequence())
+	for (auto *vehicle : m_near)
 		set_pose(*vehicle, vehicle->m_physicspose);
 	Camera.Pos = m_camerapos;
 	Camera.LookAt = m_cameralookat;

@@ -203,6 +203,14 @@ kinematic( std::vector<std::uint8_t> const &Coarse, std::size_t const Index ) {
     return ( Index < Coarse.size() ) && ( Coarse[ Index ] >= kinematic_tick );
 }
 
+// whether the vehicle goes kinematically without its tick in this update: nothing to do for it, and the loops of the update go
+// past it without reading it
+bool
+left_alone( std::vector<std::uint8_t> const &Coarse, std::size_t const Index ) {
+
+    return ( Index < Coarse.size() ) && ( Coarse[ Index ] == kinematic_idle );
+}
+
 // whether the vehicle can be in a consist going kinematically: a rail vehicle on the track, nobody in it, out of the physical
 // coupler model
 bool
@@ -417,7 +425,20 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
     if( simulation::Train != nullptr ) {
         observers.emplace_back( simulation::Train->Dynamic()->GetPosition() );
     }
-    for( auto *vehicle : m_items ) {
+    // the drivers move between the vehicles seldom: one which came to another one is seen in a period at most, and its consist
+    // goes by its forces till then
+    if( m_kinematicdriversdue <= 0 ) {
+        m_kinematicdrivers.clear();
+        for( std::size_t index = 0; index < m_items.size(); ++index ) {
+            if( m_items[ index ]->Mechanik != nullptr ) {
+                m_kinematicdrivers.emplace_back( static_cast<std::uint32_t>( index ) );
+            }
+        }
+        m_kinematicdriversdue = kinematic_period;
+    }
+    --m_kinematicdriversdue;
+    for( auto const place : m_kinematicdrivers ) {
+        auto *vehicle { m_items[ place ] };
         auto const *driver { kinematic_driver( vehicle ) };
         if( driver == nullptr ) {
             continue;
@@ -439,17 +460,17 @@ vehicle_table::update_kinematic_consists( double const Deltatime, std::vector<st
     // the vehicles of the consists without a tick in this step are left alone, but those which left their consist
     auto count { 0u };
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        auto &state { m_items[ index ]->kinematic };
-        if( state.ticked == m_kinematicstep ) {
+        if( m_kinematicticked[ index ] == m_kinematicstep ) {
             Coarse[ index ] = kinematic_tick;
-            count += ( state.active ? 1 : 0 );
+            count += m_kinematicactive[ index ];
             continue;
         }
-        if( false == state.active ) {
+        if( m_kinematicactive[ index ] == 0 ) {
             continue;
         }
-        if( m_kinematicstep - state.ticked > kinematic_period ) {
-            state.active = false;
+        if( m_kinematicstep - m_kinematicticked[ index ] > kinematic_period ) {
+            m_kinematicactive[ index ] = 0;
+            m_items[ index ]->kinematic.active = false;
             continue;
         }
         Coarse[ index ] = kinematic_idle;
@@ -513,7 +534,28 @@ vehicle_table::update_kinematic_consist( TDynamicObject &Head, TController const
         vehicle->kinematic.active = eligible;
         vehicle->kinematic.ticked = m_kinematicstep;
         vehicle->kinematic.time = time;
+        m_kinematicticked[ vehicle->m_tableindex ] = m_kinematicstep;
+        m_kinematicactive[ vehicle->m_tableindex ] = ( eligible ? 1 : 0 );
     }
+}
+
+void
+vehicle_table::index_new_vehicles() {
+
+    if( m_indexed == m_items.size() ) {
+        return;
+    }
+    for( auto index { m_indexed }; index < m_items.size(); ++index ) {
+        m_items[ index ]->m_tableindex = static_cast<std::uint32_t>( index );
+    }
+    m_indexed = m_items.size();
+    m_kinematicticked.resize( m_indexed, 0 );
+    m_kinematicactive.resize( m_indexed, 0 );
+    m_positions.reserve( m_indexed );
+    for( auto index { m_positions.size() }; index < m_indexed; ++index ) {
+        m_positions.emplace_back( m_items[ index ]->GetPosition() );
+    }
+    m_kinematicdriversdue = 0;
 }
 
 // legacy method, calculates changes in simulation state over specified time
@@ -551,7 +593,18 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     // the counts and the times by kind are for the debug panel only, which the test mode doesn't show: there the loop is
     // gone through only for the coarse steps, and the vehicles aren't timed
     auto const counted { false == Global.test.enabled };
+    index_new_vehicles();
     for( std::size_t index = 0; ( counted || roadlod ) && index < m_items.size(); ++index ) {
+        if( m_kinematicactive[ index ] != 0 ) {
+            // physics.lod: a rail vehicle going kinematically in the last update, with nobody in it, isn't read: counted by the
+            // kind it had, not among the standing ones
+            if( counted ) {
+                ++counts.kind[ kinds[ index ] ];
+                ++counts.enabled;
+                ++counts.active;
+            }
+            continue;
+        }
         auto const *vehicle { m_items[ index ] };
         auto const road { ( vehicle->physics->CategoryFlag & 2 ) != 0 };
         auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem.VEHICLE_NEAR * Timer::subsystem.VEHICLE_NEAR };
@@ -561,6 +614,10 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         if( false == vehicle->bEnabled ) { continue; }
         ++counts.kind[ kinds[ index ] ];
         auto const *physics { vehicle->physics };
+        ++counts.enabled;
+        if( road ) { ++counts.road; }
+        if( ( vehicle->Mechanik != nullptr ) && vehicle->Mechanik->AIControllFlag() ) { ++counts.ai; }
+        if( physics->PhysicActivation() || vehicle->MechInside ) { ++counts.active; }
         if( physics->Vel < 0.01 ) {
             ++counts.standing[ kinds[ index ] ];
             if( ( false == road ) && physics->PhysicActivation() ) {
@@ -587,18 +644,17 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
         Mark = now;
     };
-    for( auto const *vehicle : m_items ) {
+    for( auto const place : m_kinematicdrivers ) {
+        // the drivers of the consists not read above
         if( false == counted ) { break; }
-        if( false == vehicle->bEnabled ) { continue; }
-        ++counts.enabled;
-        if( vehicle->physics->CategoryFlag & 2 ) { ++counts.road; }
-        if( ( vehicle->Mechanik != nullptr ) && vehicle->Mechanik->AIControllFlag() ) { ++counts.ai; }
-        if( vehicle->physics->PhysicActivation() || vehicle->MechInside ) { ++counts.active; }
+        auto const *driver { m_items[ place ]->Mechanik };
+        if( ( m_kinematicactive[ place ] != 0 ) && ( driver != nullptr ) && driver->AIControllFlag() ) { ++counts.ai; }
     }
 
     Timer::subsystem.vehicles_prepare.start();
     update_kinematic_consists( Deltatime * Iterationcount, coarse );
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( left_alone( coarse, index ) ) { continue; }
         auto *vehicle { m_items[ index ] };
         if( false == vehicle->bEnabled ) { continue; }
         // Ra: zmienić warunek na sprawdzanie pantografów w jednej zmiennej: czy pantografy i czy podniesione
@@ -662,6 +718,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
             std::size_t index { 0 };
             for( auto *vehicle : m_items ) {
+                if( left_alone( coarse, index ) ) { ++index; continue; }
                 if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
                     vehicle->UpdateForce( Deltatime );
                 }
@@ -669,17 +726,19 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
             }
             index = 0;
             for( auto *vehicle : m_items ) {
+                if( left_alone( coarse, index ) ) { ++index; continue; }
                 if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
                     vehicle->FastUpdate( Deltatime );
                 }
                 lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
             }
-            update_brake_pipes( Deltatime );
+            update_brake_pipes( Deltatime, coarse );
         }
     }
     {
         std::size_t index { 0 };
         for( auto *vehicle : m_items ) {
+            if( left_alone( coarse, index ) ) { ++index; continue; }
             // the vehicles going by one step take it with the time of all of them
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
             if( false == kinematic( coarse, index ) ) {
@@ -698,6 +757,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         std::size_t index { 0 };
         auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
         for( auto *vehicle : m_items ) {
+            if( left_alone( coarse, index ) ) { ++index; continue; }
             auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
             if( kinematic( coarse, index ) ) {
                 if( coarse[ index ] == kinematic_tick ) {
@@ -708,13 +768,14 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
                 // Ra 2015-01: tylko tu przelicza sieć trakcyjną
                 vehicle->Update( coarsestep ? totaltime : Deltatime, totaltime );
             }
+            m_positions[ index ] = vehicle->GetPosition();
             lap( index++, Timer::subsystem.vehicles_update_kind, mark );
         }
     }
-    update_brake_pipes( Deltatime );
+    update_brake_pipes( Deltatime, coarse );
     Timer::subsystem.vehicles_update.stop();
 
-    report_derailments();
+    report_derailments( coarse );
 
     // jeśli jest coś do usunięcia z listy, to trzeba na końcu
     erase_disabled();
@@ -793,9 +854,11 @@ std::string_view overlap_kind( TDynamicObject const &First, TDynamicObject const
 } // namespace
 
 void
-vehicle_table::report_derailments() {
+vehicle_table::report_derailments( std::vector<std::uint8_t> const &Coarse ) {
 
-    for( auto *vehicle : m_items ) {
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( left_alone( Coarse, index ) ) { continue; }
+        auto *vehicle { m_items[ index ] };
         if( false == vehicle->bEnabled ) { continue; }
         if( auto const *notice { vehicle->new_derailment() } ) {
             simulation::State.report_derailment( *vehicle, *notice );
@@ -950,10 +1013,13 @@ vehicle_table::share_off_track_terrain( std::shared_ptr<derail_motion::mesh_grou
 
 // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
 void
-vehicle_table::update_brake_pipes( double const Deltatime ) {
+vehicle_table::update_brake_pipes( double const Deltatime, std::vector<std::uint8_t> const &Coarse ) {
 
+    // the vehicles going kinematically step no air: none of them has any to exchange
     m_brakepipes.clear();
-    for( auto *vehicle : m_items ) {
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( left_alone( Coarse, index ) ) { continue; }
+        auto *vehicle { m_items[ index ] };
         if( ( true == vehicle->physics->brakePipe.CouplersPending() )
          || ( true == vehicle->physics->mainPipe.CouplersPending() ) ) {
             m_brakepipes.push_back( vehicle->physics );
@@ -986,10 +1052,9 @@ vehicle_table::save_odometers() {
 bool
 vehicle_table::update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads ) {
 
+    // the places of the vehicles are given by update(), index_new_vehicles(). the vehicles going kinematically without their tick
+    // are in no group
     auto const itemcount { m_items.size() };
-    for( std::size_t index = 0; index < itemcount; ++index ) {
-        m_items[ index ]->m_tableindex = static_cast<std::uint32_t>( index );
-    }
     // the groups, by joining the vehicles with the ones they act on. the coupled ones are those next to them
     m_groupparent.resize( itemcount );
     std::iota( std::begin( m_groupparent ), std::end( m_groupparent ), 0u );
@@ -1000,6 +1065,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
         }
         return Index; };
     for( std::size_t index = 0; index < itemcount; ++index ) {
+        if( left_alone( Coarse, index ) ) { continue; }
         auto const *physics { m_items[ index ]->physics };
         for (auto const end : VehicleEnds) {
             auto const *neighbour { physics->Neighbours[ end ].vehicle };
@@ -1024,6 +1090,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
     m_groupof.assign( itemcount, none );
     std::size_t groupcount { 0 };
     for( std::size_t index = 0; index < itemcount; ++index ) {
+        if( left_alone( Coarse, index ) ) { continue; }
         auto &group { m_groupof[ root( static_cast<std::uint32_t>( index ) ) ] };
         if( group == none ) {
             group = static_cast<std::uint32_t>( groupcount++ );

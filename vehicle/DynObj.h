@@ -228,7 +228,7 @@ public:
     // is drawn in a pose between the two (simulation/renderposes.h)
     simulation::fixed_step::pose m_stepbefore;
     simulation::fixed_step::pose m_physicspose;
-    bool m_hasstepbefore { false };
+    std::uint64_t m_stepframe { 0 }; // the frame of render_poses the pose before was kept in, 0 none
     // physics.lod: a vehicle going kinematically moves only in the ticks of its consist. it's drawn going from where it was before
     // the last tick to where the tick put it, over the time of the tick: one tick behind, and smooth instead of a jump every tick
     simulation::fixed_step::pose m_tickfrom;
@@ -1198,6 +1198,10 @@ public:
         off_track_terrain( glm::dvec2 const &Min, glm::dvec2 const &Max );
     void
         share_off_track_terrain( std::shared_ptr<derail_motion::mesh_ground const> const &Terrain );
+    // the positions of the vehicles by their places in the table, as the last update left them: for what picks the vehicles by
+    // where they are without reading each of them. a vehicle moved outside the update is seen there after the next update
+    std::vector<glm::dvec3> const &
+        positions() const { return m_positions; }
 
 private:
     // maintenance; removes from tracks consists with vehicles marked as disabled
@@ -1224,12 +1228,26 @@ private:
     std::uint64_t m_kinematicstep { 0 }; // the steps of update_kinematic_consists()
     int m_kinematicphases { 0 }; // the phases given out to the consists, for the next one
     unsigned int m_kinematiccount { 0 }; // the vehicles going kinematically after the last step
-    // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did
+    // gives the vehicles added to the table since the last update their places (TDynamicObject::m_tableindex) and room in the
+    // arrays kept by the places. the table only grows, a vehicle keeps its place
     void
-        update_brake_pipes( double const Deltatime );
+        index_new_vehicles();
+    std::size_t m_indexed { 0 }; // the vehicles given their places
+    // physics.lod, by the places of the vehicles: the step of the last tick of each and whether it goes kinematically, as in
+    // TDynamicObject::kinematic, so that the updates go past the vehicles left alone without reading them
+    std::vector<std::uint64_t> m_kinematicticked;
+    std::vector<std::uint8_t> m_kinematicactive;
+    // the places of the vehicles with a driver, gathered anew every kinematic period and when vehicles come
+    std::vector<std::uint32_t> m_kinematicdrivers;
+    int m_kinematicdriversdue { 0 }; // the steps till they are gathered anew
+    // the air exchange through the brake and main reservoir hoses of the vehicles which stepped their physics, after all of them did.
+    // Coarse: as in update()
+    void
+        update_brake_pipes( double const Deltatime, std::vector<std::uint8_t> const &Coarse );
     // the vehicles which derailed in the update, after all of them moved: told to the scenery and the test mode
     void
-        report_derailments();
+        report_derailments( std::vector<std::uint8_t> const &Coarse );
+    std::vector<glm::dvec3> m_positions; // of positions()
     // physics.derailment new: the bodies of the vehicles off the track and those near them run into each other instead
     // of into one another: the impulses of the hits, the bodies moved apart, a vehicle on the rails pushed off them;
     // what the bodies overlap by goes to the log every second
