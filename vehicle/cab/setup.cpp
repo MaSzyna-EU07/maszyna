@@ -774,6 +774,8 @@ void TTrain::clear_cab_controls()
 	ggOilFuelPumpButton.Clear();
 	ggTractionModeSwitch.Clear();
 	ggGensetButton.Clear();
+	ggGensetOnButton.Clear();
+	ggGensetOffButton.Clear();
 	ggMotorBlowersFrontButton.Clear();
 	ggMotorBlowersRearButton.Clear();
 	ggMotorBlowersAllOffButton.Clear();
@@ -836,6 +838,12 @@ void TTrain::clear_cab_controls()
 	btLampkaSprezarkaBOff.Clear();
 	btLampkaFuelPumpOff.Clear();
 	btLampkaOilPump.Clear();
+	btLampkaGenset.Clear();
+	btLampkaGensetStart.Clear();
+	btLampkaGensetB.Clear();
+	btLampkaGensetFuel.Clear();
+	btLampkaTractionGenset.Clear();
+	btLampkaTractionCatenary.Clear();
 	btLampkaNapNastHam.Clear();
 	btLampkaOporyB.Clear();
 	btLampkaStycznB.Clear();
@@ -1287,6 +1295,12 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 	    {"i-compressorboff:", btLampkaSprezarkaBOff},
 	    {"i-fuelpumpoff:", btLampkaFuelPumpOff},
 	    {"i-oilpump:", btLampkaOilPump},
+	    {"i-genset:", btLampkaGenset},
+	    {"i-gensetstart:", btLampkaGensetStart},
+	    {"i-gensetb:", btLampkaGensetB},
+	    {"i-gensetfuel:", btLampkaGensetFuel},
+	    {"i-tractiongenset:", btLampkaTractionGenset},
+	    {"i-tractioncatenary:", btLampkaTractionCatenary},
 	    {"i-voltbrake:", btLampkaNapNastHam},
 	    {"i-resistorsb:", btLampkaOporyB},
 	    {"i-contactorsb:", btLampkaStycznB},
@@ -1482,6 +1496,8 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"oilfuelpump_sw:", ggOilFuelPumpButton},
 	                                                          {"tractionmode_sw:", ggTractionModeSwitch},
 	                                                          {"genset_sw:", ggGensetButton},
+	                                                          {"genset_on_bt:", ggGensetOnButton},
+	                                                          {"genset_off_bt:", ggGensetOffButton},
 	                                                          {"oilpressb:", ggOilPressB},
 	                                                          {"motorblowersfront_sw:", ggMotorBlowersFrontButton},
 	                                                          {"motorblowersrear_sw:", ggMotorBlowersRearButton},
@@ -1874,6 +1890,13 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
 		gauge.AssignFloat(&controlled->OilPump.pressure);
+	}
+	else if (Label == "gensetfuellevel:")
+	{
+		// the fuel in the tank of the genset of a dual-mode vehicle [l]
+		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
+		gauge.Load(Parser, DynamicObject);
+		gauge.AssignDouble(&controlled->Genset.fuel_level);
 	}
 	else if (Label == "oiltemp:")
 	{

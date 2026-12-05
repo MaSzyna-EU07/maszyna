@@ -298,6 +298,8 @@ std::string_view reason_name(reason const Reason) {
 	case reason::track_type: return "track_type";
 	case reason::trailed_switch: return "trailed_switch";
 	case reason::other: return "other";
+	case reason::run_through: return "run_through";
+	case reason::split_switch: return "split_switch";
 	case reason::flank_collision: return "flank_collision";
 	}
 	return "other";

@@ -40,6 +40,9 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_scene.h"
 #include "physics/vehicle.h"
 
+#include <format>
+#include <utility>
+
 namespace simulation {
 
 state_manager State;
@@ -129,29 +132,51 @@ state_manager::init_scripting_interface() {
     simulation::test().init_result_cell();
 }
 
+namespace {
+
+// the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
+// for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
+void tellDerailment( std::string const &Name, std::string const &Text, derailment::notice const &Notice, TDynamicObject const &Vehicle ) {
+
+    if( auto *cell { Memory.find( Name ) } ) {
+        cell->UpdateValues(
+            Text,
+            Notice.velocity,
+            static_cast<double>( static_cast<int>( Notice.why ) ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( Name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
+}
+
+} // namespace
+
 void
 state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) {
 
     WriteLog( "derailment: " + derailment::describe( Notice ) );
     auto const text { derailment::cell_text( Notice ) };
-    // the cell of the name gets the notice at once, its event runs later (Events.update()): each with a cell of its own
-    // for the events of one vehicle, which the derailment of another one in the same frame doesn't overwrite
-    auto const tell { [ & ]( std::string const &Name ) {
-        if( auto *cell { Memory.find( Name ) } ) {
-            cell->UpdateValues(
-                text,
-                Notice.velocity,
-                static_cast<double>( static_cast<int>( Notice.why ) ),
-                basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
-        }
-        if( auto *launched { Events.FindEvent( Name ) } ) {
-            Events.AddToQuery( launched, &Vehicle );
-        }
-    } };
-    tell( std::string( derailment_name ) );
-    tell( derailment::derailed_name( Vehicle.name() ) );
+    tellDerailment( std::string( derailment_name ), text, Notice, Vehicle );
+    tellDerailment( derailment::derailed_name( Vehicle.name() ), text, Notice, Vehicle );
     Blackbox.derailed( &Vehicle, Notice );
     test().vehicle_derailed( Vehicle, Notice );
+}
+
+void
+state_manager::report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double const Speed ) {
+
+    auto const name { std::string( run_through_name ) };
+    if( auto *cell { Memory.find( name ) } ) {
+        cell->UpdateValues(
+            ( Switch.name().empty() ? std::string( "none" ) : Switch.name() ) + " " + Vehicle.name(),
+            Speed,
+            static_cast<double>( Switch.SwitchExtension != nullptr ? Switch.SwitchExtension->CurrentIndex : 0 ),
+            basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2 );
+    }
+    if( auto *launched { Events.FindEvent( name ) } ) {
+        Events.AddToQuery( launched, &Vehicle );
+    }
 }
 
 // legacy method, calculates changes in simulation state over specified time
@@ -159,6 +184,9 @@ void
 state_manager::update( double const Deltatime, int Iterationcount ) {
     // aktualizacja animacji krokiem FPS: dt=krok czasu [s], dt*iter=czas od ostatnich przeliczeń
     if (Deltatime == 0.0) { return; }
+
+    // ahead of everything which goes through the vehicles, as the added ones change their list
+    place_queued_trainsets();
 
     auto const totaltime { Deltatime * Iterationcount };
     // NOTE: we perform animations first, as they can determine factors like contact with powergrid
@@ -177,6 +205,25 @@ state_manager::update( double const Deltatime, int Iterationcount ) {
     simulation::Vehicles.update( Deltatime, Iterationcount );
     // the tracks the heat buckles, by itself or under the trains just moved
     TTrack::update_buckling( totaltime );
+}
+
+void
+state_manager::queue_trainsets( std::string Definition ) {
+
+    m_queuedtrainsets.emplace_back( std::move( Definition ) );
+}
+
+void
+state_manager::place_queued_trainsets() {
+
+    if( true == m_queuedtrainsets.empty() ) { return; }
+    // taken out of the queue first, so that what placing the vehicles leads to can queue more for the next update
+    auto const queued { std::exchange( m_queuedtrainsets, {} ) };
+    for( auto const &definition : queued ) {
+        if( auto const vehicles { m_serializer.insert_trainsets( definition ) }; false == vehicles.empty() ) {
+            WriteLog( std::format( "Placed {} vehicle(s) of the trainsets given while the simulation runs, the first of them \"{}\"", vehicles.size(), vehicles.front()->name() ) );
+        }
+    }
 }
 
 void

@@ -274,6 +274,18 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 	dict->insert("epfuse", occupied->EpFuse());
 	dict->insert("power_drawn", occupied->EnergyMeter.first);
 	dict->insert("power_returned", occupied->EnergyMeter.second);
+	// the genset and the traction selector of a dual-mode vehicle
+	auto const &genset{controlled->Genset};
+	dict->insert("genset_fitted", genset.fitted());
+	dict->insert("genset_running", genset.is_active);
+	dict->insert("genset_starting", genset.is_cranking);
+	dict->insert("genset_rpm", genset.sound_rpm());
+	dict->insert("genset_voltage", genset.voltage);
+	dict->insert("genset_power", genset.output);
+	dict->insert("genset_fuel", genset.fuel_level);
+	dict->insert("genset_fuel_capacity", genset.fuel_capacity);
+	dict->insert("genset_fault", static_cast<int>(genset.fault));
+	dict->insert("traction_mode", controlled->GensetSelected() ? 1 : 0);
 
 	// induction motor state data
 	std::array<char const *, 10> const TXTT{"fd", "fdt", "fdb", "pd", "pdt", "pdb", "itothv", "1", "2", "3"};

@@ -127,11 +127,20 @@ existing data.
   test fold where 23 did). Needs: nothing; `old` and `monitor` are not affected.
 - **Flank collisions at switches** (#591, `physics.collisions.flank`, default `yes`): with `physics.collisions new`, two
   vehicles on the rails on the two ways of a switch, short of its fouling point, meet by their bodies: they slow down,
-  their sides crush, the corner that strikes may derail (new cause `flank_collision`). Before, they went through each
+  their sides crush, the corner that strikes may derail (new cause `flank_collision`, 16). Before, they went through each
   other. Notices: a train running past a vehicle that a scenery placed foul of a switch now hits it. With `monitor` the
   log tells of such contacts (`flank collision monitor:`) and nothing acts; `physics.trackcheck yes` lists at the start
   the vehicles standing foul of a switch (`trackcheck: <vehicle>: stands foul of the switch ...`). Needs: nothing;
   `physics.collisions.flank no` or `physics.collisions old` bring back the earlier behaviour.
+- **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
+  <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
+  and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`
+  a run-through over 60 km/h derails the vehicle doing it (cause 14). What the damage does has its own key,
+  `physics.derailment.runthrough`, default `no`: existing sceneries trail through switches set against the train in
+  ordinary play (four td.scn cases do), so the switch obeys the throws and is run over from its points as before. With
+  `yes` and `new` the switch refuses the throws of the events for the rest of the run and a vehicle running onto it from
+  its points splits on its loose blades (cause 15); with `yes` and `monitor` the log tells both, once for a switch.
+  Notices: one log line per run-through. Needs: nothing.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).

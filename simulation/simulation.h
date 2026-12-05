@@ -43,6 +43,10 @@ public:
 	// places the vehicles, given as their node statements, as a trainset on the path. returns: the vehicles made
 	std::vector<TDynamicObject *>
 	    insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed = false);
+	// places the trainsets of the definition, written as in a scenery file (trainset ... endtrainset), at the start of the next
+	// update of the simulation. a script can ask for it while the vehicles are being updated, or while the scenery loads
+	void
+	    queue_trainsets(std::string Definition);
 	// create eventlauncher from node string
 	TEventLauncher *
 	    create_eventlauncher(const std::string &src, const std::string &name, const glm::dvec3 &position);
@@ -82,10 +86,22 @@ public:
         report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice );
     // name of the memory cell and of the event of a derailment of any vehicle
     static constexpr std::string_view derailment_name { "__simulation.derailment" };
+    // the vehicle ran through the switch (world/switchfork.h) at the Speed [km/h]: the scenery which asked for it. its
+    // memory cell __simulation.runthrough gets "<switch> <vehicle>", value 1 the speed, value 2 the way the blades were
+    // pushed over to, then its event of that name runs, the vehicle its activator. the events <switch>:forced+ and
+    // <switch>:forced- of the scenery run as they always did. as with the derailment, nothing is made at the start
+    void
+        report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double Speed );
+    static constexpr std::string_view run_through_name { "__simulation.runthrough" };
 
 private:
+// methods
+    // places the trainsets queued since the last update
+    void
+        place_queued_trainsets();
 // members
     state_serializer m_serializer;
+    std::vector<std::string> m_queuedtrainsets; // definitions of the trainsets to be placed at the next update
     struct {
         std::shared_ptr<TMemCell> weather, time, date;
         // the weather report last written to __simulation.metar, to tell when something else changed it

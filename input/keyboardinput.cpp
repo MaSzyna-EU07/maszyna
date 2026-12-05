@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include <algorithm>
 #include "input/keyboardinput.h"
+#include "input/movementaxis.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
@@ -317,8 +318,8 @@ keyboard_input::key( int const Key, int const Action ) {
     // include active modifiers for currently pressed key, except if the key is a modifier itself
     auto key =
         Key
-        | ( modifier ? 0 : input::key_shift ? keymodifier::shift : 0 )
-        | ( modifier ? 0 : input::key_ctrl ? keymodifier::control : 0 );
+        | ( ( false == modifier && input::key_shift ) ? keymodifier::shift : 0 )
+        | ( ( false == modifier && input::key_ctrl ) ? keymodifier::control : 0 );
 
     if( Action == GLFW_RELEASE ) {
         if( auto const stored = m_modsforkeys.find( Key ); stored != m_modsforkeys.end() ) {
@@ -392,17 +393,15 @@ keyboard_input::is_movement_key( int const Key ) const {
 void
 keyboard_input::poll() {
 
+    auto const isheld { []( int const Key ) { return input::keys[ Key ] != GLFW_RELEASE; } };
+
     glm::vec2 const movementhorizontal {
         // x-axis
         ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
-        ( input::keys[ m_bindingscache.left ] != GLFW_RELEASE ? -1.f :
-          input::keys[ m_bindingscache.right ] != GLFW_RELEASE ? 1.f :
-          0.f ),
+        input::movement_axis( isheld, m_bindingscache.left, -1.f, m_bindingscache.right, 1.f ),
         // z-axis
         ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
-        ( input::keys[ m_bindingscache.forward ] != GLFW_RELEASE ? 1.f :
-          input::keys[ m_bindingscache.back ] != GLFW_RELEASE ?   -1.f :
-          0.f ) };
+        input::movement_axis( isheld, m_bindingscache.forward, 1.f, m_bindingscache.back, -1.f ) };
 
     if( movementhorizontal.x != 0.f || movementhorizontal.y != 0.f
      || m_movementhorizontal.x != 0.f || m_movementhorizontal.y != 0.f ) {
@@ -419,9 +418,7 @@ keyboard_input::poll() {
     float const movementvertical {
         // y-axis
         ( Global.shiftState ? 1.f : 2.0f / 3.0f ) *
-        ( input::keys[ m_bindingscache.up ] != GLFW_RELEASE ?    1.f :
-          input::keys[ m_bindingscache.down ] != GLFW_RELEASE ? -1.f :
-          0.f ) };
+        input::movement_axis( isheld, m_bindingscache.up, 1.f, m_bindingscache.down, -1.f ) };
 
     if( movementvertical != 0.f
      || m_movementvertical != 0.f ) {

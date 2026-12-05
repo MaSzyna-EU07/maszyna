@@ -1242,6 +1242,10 @@ class Vehicle
 	// the rail: it leaves the rails upright, the reason told in the log. Side is the side of its front the way the
 	// switch was thrown to lies on (1 the left, -1 the right, 0 unknown), the way it goes off the track to
 	void derail_forked(int Side, std::string const &Why);
+	// physics.derailment new: the vehicle leaves the rails upright at a switch, as derail_forked() has it, for the
+	// Reason (none: not told, as running forked): it ran through the switch too fast, or the switch run through before
+	// split it (world/switchfork.h). Why goes to the log after "Bad driving: <name> derailed "
+	void derail_at_switch(int Side, derailment::reason Reason, std::string const &Why);
 	bool DirectionForward();
 	bool DirectionBackward(void); /*! kierunek ruchu*/
 	bool EIMDirectionChangeAllow(void) const;
@@ -1628,6 +1632,7 @@ class Vehicle
 	double EnginePowerSourceVoltage() const; // returns voltage of defined main engine power source
 	bool TractionModeSwitch(traction_mode const Mode, range_t const Notify = range_t::consist); // traction selector of a dual-mode vehicle
 	bool GensetSwitch(bool const State, range_t const Notify = range_t::consist); // genset start/stop request
+	bool GensetFuel(double const Litres); // the fuel in the tank of the genset, from a scenery; false without a tank
 	double TractionSourceVoltage() const; // of the vehicle's own source the traction selector picks: the pantographs' or the genset's
 	double TractionSupplyVoltage() const; // what the traction circuit gets: the own source's, or the train's high voltage line's
 	double TractionSupplyMinVoltage() const; // below it the line breaker opens (undervoltage)

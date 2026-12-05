@@ -351,9 +351,6 @@ opengl46_vaogeometrybank::draw_( gfx::geometry_handle const &Geometry, gfx::stre
         bind_vao();
         ::glDrawArrays( chunk.type, chunkrecord.vertex_offset, chunkrecord.vertex_count );
     }
-/*
-    m_vao->unbind();
-*/
     auto const vertexcount { ( chunkrecord.index_count > 0 ? chunkrecord.index_count : chunkrecord.vertex_count ) };
     switch( chunk.type ) {
         case GL_TRIANGLES:      { return vertexcount / 3; }

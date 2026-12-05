@@ -283,6 +283,7 @@ set(SOURCES
 "model/vertex.cpp"
 "audio/audio.cpp"
 "audio/audiorenderer.cpp"
+"audio/railsinging.cpp"
 "audio/radiostream.cpp"
 "audio/fmradio.cpp"
 "utilities/motiontelemetry.cpp"
@@ -808,6 +809,7 @@ add_library(eu07_settings INTERFACE)
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
 "audio/startsample.cpp"
+"audio/railsingingmodel.cpp"
 "physics/friction.cpp"
 "physics/brakes.cpp"
 "physics/vehiclecommand.cpp"
@@ -832,6 +834,7 @@ set(CORE_SOURCES
 "physics/consistbraking.cpp"
 "physics/derailment.cpp"
 "physics/collision.cpp"
+"physics/jointjolt.cpp"
 "vehicle/derailmotion.cpp"
 "vehicle/flankcontact.cpp"
 "world/TrackCheck.cpp"
@@ -844,8 +847,11 @@ set(CORE_SOURCES
 "utilities/hardwareinfo.cpp"
 "scene/sn_utils.cpp"
 "scene/regionfile.cpp"
+"scene/scenerytext.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
+# which glyphs the fonts of the interface get with the language
+"application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"
@@ -873,6 +879,7 @@ set(CORE_SOURCES
 "vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
 "vehicle/smoke.cpp"
+"vehicle/genset.cpp"
 "vehicle/odometer.cpp"
 "world/timetablestart.cpp"
 "vehicle/timetableservice.cpp"
