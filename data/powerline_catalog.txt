@@ -1,4 +1,4 @@
-# Power lines: the catalogue of the editor's power line tool (data/powerline_catalog.txt in the game data).
+# Power lines: the catalogue of the editor's power line tool (data/powerline_catalog.txt beside the program).
 # This file in the code repository is the one copy: the unit tests check it at every build, and it goes into the data/
 # folder of the game as it is, with the executable.
 # Concrete poles, arms, conductors and luminaires as their makers give them, one entry a line:
