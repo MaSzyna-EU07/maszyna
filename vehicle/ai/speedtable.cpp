@@ -94,7 +94,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
         auto &point { sSpeedTable[ idx ] };
 
         if( point.flags.HasAll(SpeedPointFlag::passengerStop) ) {
-            if( TableUpdateStopPoint( go, point, d_to_next_sem ) ) { continue; }
+            if( TableUpdateStopPoint( go, point, d_to_next_sem ) ) { continue; };
         }
         v = point.fVelNext; // odczyt prędkości do zmiennej pomocniczej
         if( point.flags.HasAll(SpeedPointFlag::switchTrack) ) {
@@ -163,7 +163,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                     if( v < VelLimitLastDist.first ) {
                         VelLimitLastDist.second = d + point.trTrack->Length() + fLength;
                     }
-                    else if( VelLimitLastDist.second > 0 && false == point.flags.HasAny(SpeedPointFlag::switchTrack | SpeedPointFlag::passengerStop) ) { // the speed limit can potentially start afterwards, so don't mark it as broken too soon
+                    else if( VelLimitLastDist.second > 0 && false == point.flags.HasAny((SpeedPointFlag::switchTrack | SpeedPointFlag::passengerStop)) ) { // the speed limit can potentially start afterwards, so don't mark it as broken too soon
 						speedlimitiscontinuous = false;
 					}
                     if( false == railwaytrackend ) {
@@ -224,7 +224,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
                     VelLimitLastDist.second += point.trTrack->Length();
                 }
             }
-            else if( false == point.flags.HasAny(SpeedPointFlag::switchTrack | SpeedPointFlag::passengerStop | SpeedPointFlag::pointSpeed) ) {
+            else if( false == point.flags.HasAny(( SpeedPointFlag::switchTrack | SpeedPointFlag::passengerStop | SpeedPointFlag::pointSpeed )) ) {
                 // if we found a point which isn't part of the current speed limit mark the limit as broken
                 // NOTE: we exclude switches from this rule, as speed limits generally extend through these
                 speedlimitiscontinuous = false;
@@ -232,7 +232,7 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
         } // if (v>=0.0)
         // finding a point which doesn't impose speed limit means any potential active speed limit can't extend through entire scan table
         // NOTE: we test actual speed value for the given point, as events may receive (v = -1) as a way to disable them in irrelevant modes
-        if( point.fVelNext < 0 && false == point.flags.HasAny(SpeedPointFlag::switchTrack | SpeedPointFlag::passengerStop | SpeedPointFlag::pointSpeed) ) {
+        if( point.fVelNext < 0 && false == point.flags.HasAny((SpeedPointFlag::switchTrack | SpeedPointFlag::passengerStop | SpeedPointFlag::pointSpeed)) ) {
             // NOTE: we exclude switches from this rule, as speed limits generally extend through these
             // and point limits, which say nothing of the line they lie on
 			speedlimitiscontinuous = false;
@@ -1006,14 +1006,14 @@ TController::TableUpdateEvent( double &Velocity, TCommandType &Command, TSpeedPo
 			if ( Point.fDist < 0.0) { // jeśli wskaźnik został minięty
                 VelSignalLast = Velocity; //ustawienie prędkości na -1
             }
-            else if( false == drivingFlags.switchFound ) { // jeśli rozjazdy już minięte
+            else if( ( false == drivingFlags.switchFound ) ) { // jeśli rozjazdy już minięte
                 VelSignalLast = Velocity; //!!! to też koniec ograniczenia
             }
         }
         else
         { // w trybie manewrowym: skanować od niego wstecz, stanąć po wyjechaniu za sygnalizator i zmienić kierunek
             Velocity = 0.0; // zmiana kierunku może być podanym sygnałem, ale wypadało by zmienić światło wcześniej
-            if( false == drivingFlags.switchFound ) { // jeśli nie ma rozjazdu
+            if( ( false == drivingFlags.switchFound ) ) { // jeśli nie ma rozjazdu
                 // check for presence of a signal facing the opposite direction
                 // if there's one, we'll want to pass it before changing direction
                 basic_event *foundevent = nullptr;

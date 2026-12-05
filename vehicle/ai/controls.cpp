@@ -914,11 +914,11 @@ void TController::SpeedSet() {
         if (mvControlling->MainCtrlPosNo > 0)
         { // jeśli ma czym kręcić
             // TODO: sprawdzanie innego czlonu //if (!FuseFlagCheck())
-            if( false == drivingFlags.incSpeed ) {
+            if( ( false == drivingFlags.incSpeed ) ) {
                 // przetok rozłączać od razu (no dependency on fActionTime)
                 while( mvControlling->MainCtrlPos()
                     && mvControlling->DecMainCtrl(1) ) {
-                    // na zero
+                    ; // na zero
                 }
                 if( fActionTime >= 0.0 ) {
                     fActionTime = -5.0; // niech trochę potrzyma
@@ -1044,7 +1044,7 @@ void TController::SpeedSet() {
                     mvControlling->DecMainCtrl( 2 );
                     while( mvControlling->IncScndCtrl(1)
                         && mvControlling->MotorParam[mvControlling->ScndCtrlPos()].mIsat == 0.0 ) { // jeśli bieg jałowy to kolejny
-                        // all work is done in the loop condition
+                        ;
                     }
                 }
             }
@@ -1055,7 +1055,7 @@ void TController::SpeedSet() {
 				while (mvControlling->ScndCtrlPos() > 1 // repeat the entry check as we're working in a loop
 				       && mvControlling->DecScndCtrl(1) && mvControlling->MotorParam[mvControlling->ScndCtrlPos()].mIsat == 0.0)
 				{ // jeśli bieg jałowy to kolejny
-					// all work is done in the loop condition
+					;
 				}
 			}
         }
@@ -1179,7 +1179,7 @@ void TController::SetTimeControllers()
 */
     if( occupied->UniCtrlIntegratedLocalBrakeCtrl()
      && occupied->brakes.IndependentPosition() > 0.95 ) {
-        while( IncBrakeEIM() ) { /* all work is done in the loop condition */ }
+        while( IncBrakeEIM() ) { ; }
     }
 
 	//4. Check Speed Control System
@@ -1307,11 +1307,11 @@ void TController::SetTimeControllers()
 
 		while (mvControlling->MainCtrlPos() > DesiredPos && mvControlling->DecMainCtrl(1))
 		{
-			// all work is done in the loop condition
+			;
 		}
 		while (mvControlling->MainCtrlPos() < DesiredPos && mvControlling->IncMainCtrl(1))
 		{
-			// all work is done in the loop condition
+			;
 		}
 	}
 	//6. UniversalBrakeButtons

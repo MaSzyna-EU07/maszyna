@@ -865,7 +865,7 @@ bool vulkan14_renderer::Render()
 			scene.raytracing->clear(ctx.uploads.current_value());
 		}
 	}
-	if (EditorModeFlag || (m_nodestateversion != scene::node_state_version))
+	if ((EditorModeFlag) || (m_nodestateversion != scene::node_state_version))
 	{
 		// the editor moves and resizes model instances in place, events show and hide them: the instance records are out of date
 		++m_instancerecordsversion;
