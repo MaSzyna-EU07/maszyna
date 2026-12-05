@@ -5852,7 +5852,10 @@ bool editor_mode::enter_cab(TDynamicObject &Vehicle)
 		// a vehicle nobody drives has no cab taken, and the driver would sit in the room between the cabs: the one taken is the front
 		// cab, the one a player gets into
 		if ((Vehicle.Mechanik == nullptr) && (Vehicle.physics->CabOccupied() == 0))
+		{
 			Vehicle.physics->SetCabOccupied(1);
+			m_cabstaken.insert(Vehicle.name());
+		}
 		train = new TTrain();
 		if (false == train->Init(&Vehicle))
 		{
@@ -7843,6 +7846,13 @@ void editor_mode::exit()
     // the cab drawn for the editor is drawn as it was before
     display_cab(nullptr);
     m_cabview = false;
+    // a cab the editor took in a vehicle nobody drove is free again, as the starts and the tests of the vehicle go by it
+    for (auto const &name : m_cabstaken)
+    {
+        if (auto *vehicle{simulation::Vehicles.find(name)}; (vehicle != nullptr) && (vehicle->Mechanik == nullptr))
+            vehicle->physics->SetCabOccupied(0);
+    }
+    m_cabstaken.clear();
     // the vehicle driven before a cab was entered in the editor is the player's again
     if (m_driven_before_cab.has_value())
     {

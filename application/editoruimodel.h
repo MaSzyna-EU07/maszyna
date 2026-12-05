@@ -231,6 +231,9 @@ class eu07m_model_panel
 	// the texts of the files of t3dFiles with their Edits put in (a file with none left out, but for the .t3d of the model when
 	// nothing changed at all); false with the message saying why when one can't be made or was changed on the disk since
 	bool editedTexts(std::vector<std::vector<t3d_edit::Edit>> const &Edits, std::vector<std::pair<std::size_t, std::string>> &Written);
+	// the texts of editedTexts written into their files, which are read again from them; false with the message saying which file
+	// couldn't be written, and which were (when one was replaced before the fault, the parts are read again from the files)
+	bool writeTexts(std::vector<std::pair<std::size_t, std::string>> const &Written);
 	// what a save which wrote the files of t3dFiles given says
 	std::string savedMessage(std::vector<std::pair<std::size_t, std::string>> const &Written) const;
 	// the part can be changed and saved: one of the files read writes it, under a name no other part of the model has

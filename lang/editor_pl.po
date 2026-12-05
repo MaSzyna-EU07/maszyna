@@ -17435,6 +17435,12 @@ msgstr "Zapisano też w {}; liczba plików .t3d, które go dołączają: {}."
 msgid "Written into {} too: every model which includes it changes with it."
 msgstr "Zapisano też w {}: zmienia się każdy model, który go dołącza."
 
+msgid "A model with an .e3d of its own beside its .t3d keeps loading the old version from it, till that .e3d is made anew or moved away."
+msgstr "Model, który ma obok swojego .t3d własny plik .e3d, nadal wczytuje z niego starą wersję, dopóki ten .e3d nie zostanie utworzony na nowo albo przeniesiony."
+
+msgid "Saved in part: {} can't be written, the files before it are: {}"
+msgstr "Zapisano tylko część: nie można zapisać pliku {}, wcześniejsze pliki zapisano: {}"
+
 msgid "This part can't be changed here: another part of the model has the same name, or the file it comes from can't be read."
 msgstr "Tej części nie można tu zmienić: inna część modelu ma tę samą nazwę albo nie da się odczytać pliku, z którego pochodzi."
 msgid "Assign from the camera"

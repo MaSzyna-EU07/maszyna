@@ -620,22 +620,44 @@ std::optional<std::string> whole_file(std::string const &Path)
 	return text;
 }
 
-// the file replaced whole or not at all: the text goes into a file beside it, which then takes its place
-bool write_whole(std::string const &Path, std::string const &Text)
+// a file is replaced whole or not at all: the text goes into a file beside it (write_beside), which then takes its place
+// (put_in_place)
+std::string temporary_of(std::string const &Path)
 {
-	auto const temporary{Path + ".tmp"};
+	return Path + ".tmp";
+}
+
+// the text written beside the file, which can be replaced: not one marked read-only (a lock of the SVN, a folder of Steam)
+bool write_beside(std::string const &Path, std::string const &Text)
+{
+	std::error_code error;
+	if (auto const status{std::filesystem::status(Path, error)};
+	    (false == static_cast<bool>(error)) && ((status.permissions() & std::filesystem::perms::owner_write) == std::filesystem::perms::none))
+	{
+		return false;
+	}
+	auto const temporary{temporary_of(Path)};
 	std::ofstream file{temporary, std::ios::binary | std::ios::trunc};
 	file.write(Text.data(), static_cast<std::streamsize>(Text.size()));
 	// closed before the check: the buffer is written out there, and a fault of it (a full disk) is seen
 	file.close();
-	std::error_code error;
-	if (false == file.fail())
+	if (file.fail())
 	{
-		std::filesystem::rename(temporary, Path, error);
+		// the one cut short goes
+		std::filesystem::remove(temporary, error);
+		return false;
 	}
-	if (file.fail() || error)
+	return true;
+}
+
+// the text written beside the file takes its place; failing, the file stays as it was
+bool put_in_place(std::string const &Path)
+{
+	auto const temporary{temporary_of(Path)};
+	std::error_code error;
+	std::filesystem::rename(temporary, Path, error);
+	if (error)
 	{
-		// the file stays as it was, the one cut short goes
 		std::filesystem::remove(temporary, error);
 		return false;
 	}
@@ -2572,17 +2594,9 @@ void eu07m_model_panel::save()
 	{
 		return;
 	}
-	for (auto const &[file, text] : written)
+	if (false == writeTexts(written))
 	{
-		if (false == write_whole(t3dFiles[file].path, text))
-		{
-			auto const name{std::filesystem::path{t3dFiles[file].path}.filename().string()};
-			m_message = std::vformat(STR("Not saved: {} can't be written"), std::make_format_args(name));
-			return;
-		}
-		// what the file holds now is where the next save starts from
-		std::string error;
-		t3d_edit::Parse(text, t3dFiles[file].text, error);
+		return;
 	}
 	linkText(true);
 	m_dirty = false;
@@ -2593,6 +2607,66 @@ void eu07m_model_panel::save()
 		m_message += ' ';
 		m_message += aside;
 	}
+}
+
+bool eu07m_model_panel::writeTexts(std::vector<std::pair<std::size_t, std::string>> const &Written)
+{
+	// every text is written beside its file before any file is replaced: a file which can't be written leaves them all as they
+	// were
+	for (auto idx = std::size_t{0}; idx < Written.size(); ++idx)
+	{
+		if (write_beside(t3dFiles[Written[idx].first].path, Written[idx].second))
+		{
+			continue;
+		}
+		for (auto const &done : std::span{Written}.first(idx))
+		{
+			std::error_code error;
+			std::filesystem::remove(temporary_of(t3dFiles[done.first].path), error);
+		}
+		auto const name{std::filesystem::path{t3dFiles[Written[idx].first].path}.filename().string()};
+		m_message = std::vformat(STR("Not saved: {} can't be written"), std::make_format_args(name));
+		return false;
+	}
+	std::vector<std::string> placed;
+	std::optional<std::size_t> failed;
+	for (auto const &[file, text] : Written)
+	{
+		if (failed.has_value())
+		{
+			std::error_code error;
+			std::filesystem::remove(temporary_of(t3dFiles[file].path), error);
+			continue;
+		}
+		if (false == put_in_place(t3dFiles[file].path))
+		{
+			failed = file;
+			continue;
+		}
+		// what the file holds now is where the next save starts from
+		std::string error;
+		t3d_edit::Parse(text, t3dFiles[file].text, error);
+		placed.push_back(t3dFiles[file].name);
+	}
+	if (false == failed.has_value())
+	{
+		return true;
+	}
+	auto const name{std::filesystem::path{t3dFiles[*failed].path}.filename().string()};
+	if (placed.empty())
+	{
+		m_message = std::vformat(STR("Not saved: {} can't be written"), std::make_format_args(name));
+		return false;
+	}
+	// a file taken by another program in the meantime: those replaced before it hold the change, the rest is saved by the next save
+	linkText(true);
+	std::string list;
+	for (auto const &file : placed)
+	{
+		list += list.empty() ? file : ", " + file;
+	}
+	m_message = std::vformat(STR("Saved in part: {} can't be written, the files before it are: {}"), std::make_format_args(name, list));
+	return false;
 }
 
 bool eu07m_model_panel::nodeEdits(std::uint32_t const Node, std::vector<std::vector<t3d_edit::Edit>> &Edits, std::string &Appended, std::string &Fault) const
@@ -2765,6 +2839,12 @@ std::string eu07m_model_panel::savedMessage(std::vector<std::pair<std::size_t, s
 		{
 			message += std::vformat(STR("Written into {} too: every model which includes it changes with it."), std::make_format_args(name));
 		}
+	}
+	if (std::ranges::any_of(Written, [](std::pair<std::size_t, std::string> const &File) { return File.first != 0; }))
+	{
+		// only the .e3d of the model edited is set aside (setBinaryAside)
+		message += ' ';
+		message += STR("A model with an .e3d of its own beside its .t3d keeps loading the old version from it, till that .e3d is made anew or moved away.");
 	}
 	return message;
 }

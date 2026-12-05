@@ -917,6 +917,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::optional<std::string> m_driven_before_cab;
 	bool m_cabview{false};            // the cab of the vehicle driven is drawn, as from the seat of the driver
 	std::optional<std::pair<std::string, bool>> m_cabdisplayed; // the vehicle whose cab model is drawn for the editor, and whether it was before
+	// the vehicles nobody drove whose front cab the editor took to get in, given back as the editor is left
+	std::set<std::string> m_cabstaken;
 	float m_terrain_spacing{2.0f};    // point spacing of the chunks made and of the spacing tool
 	float m_terrain_baseheight{0.0f}; // height of chunks made where there's no ground
 	int m_terrain_add_count{4};       // chunks along a side added around the camera
