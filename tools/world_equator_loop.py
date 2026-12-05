@@ -19,6 +19,7 @@ test goes over their edges once a lap each. Python 3.8 or later, no other packag
 """
 import argparse
 import math
+import os
 import pathlib
 
 TRACK_HEAD = "node -1 0 {name} track normal {length:.3f} 1.435 0.25 25.0 20 0 flat vis"
@@ -115,8 +116,22 @@ def main():
         "endtrainset",
         "",
     ])
-    arguments.output.write_text("\n".join(parts), encoding="ascii", newline="\r\n")  # NOSONAR: a developer's tool, run by hand; the path is the user's own argument
+    output = inside_working_folder(arguments.output, (".scn",))
+    with open(output, "w", encoding="ascii", newline="\r\n") as scenery:
+        scenery.write("\n".join(parts))
     print(f"{arguments.output}: {count} tracks of {2.0 * math.pi * arguments.radius / count:.3f} m, a lap of {2.0 * math.pi * arguments.radius / 1000.0:.3f} km")
+
+
+def inside_working_folder(path, suffixes):
+    """The path resolved, refused when it leads out of the working folder (the game folder the tool is run from) or doesn't end
+    in one of the suffixes, so a wrong argument can't touch a file elsewhere."""
+    folder = os.path.realpath(os.getcwd())
+    resolved = os.path.realpath(path)
+    if os.path.commonpath([folder, resolved]) != folder:
+        raise SystemExit(f"{path}: not inside the working folder {folder}")
+    if not resolved.lower().endswith(suffixes):
+        raise SystemExit(f"{path}: expected a file ending in {' or '.join(suffixes)}")
+    return resolved
 
 
 if __name__ == "__main__":

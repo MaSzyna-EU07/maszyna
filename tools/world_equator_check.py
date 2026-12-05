@@ -19,6 +19,7 @@ Exit code 0 when everything holds. Python 3.8 or later, no other packages.
 import argparse
 import csv
 import math
+import os
 import pathlib
 import struct
 import sys
@@ -39,9 +40,22 @@ def text(data, at):
     return data[at:at + length].decode("utf-8", "replace"), at + length
 
 
+def inside_working_folder(path, suffixes):
+    """The path resolved, refused when it leads out of the working folder (the game folder the tool is run from) or doesn't end
+    in one of the suffixes, so a wrong argument can't touch a file elsewhere."""
+    folder = os.path.realpath(os.getcwd())
+    resolved = os.path.realpath(path)
+    if os.path.commonpath([folder, resolved]) != folder:
+        raise SystemExit(f"{path}: not inside the working folder {folder}")
+    if not resolved.lower().endswith(suffixes):
+        raise SystemExit(f"{path}: expected a file ending in {' or '.join(suffixes)}")
+    return resolved
+
+
 def read_blackbox(path):
     """The names of the vehicles, the samples (t, number, x, y, z, speed) and the derailments of a black box."""
-    data = path.read_bytes()  # NOSONAR: a developer's tool, run by hand; the path is the user's own argument
+    with open(inside_working_folder(path, (".blackbox",)), "rb") as source:
+        data = source.read()
     if data[:7] != b"EU07BBX":
         raise ValueError(f"{path} is not a black box")
     names = {}

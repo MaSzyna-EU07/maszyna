@@ -21,6 +21,7 @@ packages.
 import argparse
 import bisect
 import math
+import os
 import pathlib
 import random
 
@@ -320,9 +321,23 @@ def main():
         "endtrainset",
         "",
     ]
-    arguments.output.write_text("\n".join(head + writer.lines + tail), encoding="ascii", newline="\r\n")  # NOSONAR: a developer's tool, run by hand; the path is the user's own argument
+    output = inside_working_folder(arguments.output, (".scn",))
+    with open(output, "w", encoding="ascii", newline="\r\n") as scenery:
+        scenery.write("\n".join(head + writer.lines + tail))
     print(f"{arguments.output}: {len(tour)} towns, {writer.length / 1000.0:.0f} km of track, {writer.counts['tracks']} tracks,"
           f" {writer.counts['signals']} signals, {writer.counts['models']} models, area {area(polygon) / 1e6:.0f} km2")
+
+
+def inside_working_folder(path, suffixes):
+    """The path resolved, refused when it leads out of the working folder (the game folder the tool is run from) or doesn't end
+    in one of the suffixes, so a wrong argument can't touch a file elsewhere."""
+    folder = os.path.realpath(os.getcwd())
+    resolved = os.path.realpath(path)
+    if os.path.commonpath([folder, resolved]) != folder:
+        raise SystemExit(f"{path}: not inside the working folder {folder}")
+    if not resolved.lower().endswith(suffixes):
+        raise SystemExit(f"{path}: expected a file ending in {' or '.join(suffixes)}")
+    return resolved
 
 
 if __name__ == "__main__":
